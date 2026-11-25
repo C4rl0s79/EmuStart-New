@@ -1,0 +1,16 @@
+# Tekst: LF w repozytorium i w katalogu roboczym (build i testy nie zależą od autocrlf).
+* text=auto eol=lf
+
+# Windows: skrypty wsadowe wymagają CRLF.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binaria.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.ico binary
+*.7z binary
+*.zip binary
+*.bin binary

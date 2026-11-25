@@ -1,0 +1,44 @@
+cmake_minimum_required(VERSION 3.28)
+
+project(EmuStartNew VERSION 0.1.0 LANGUAGES CXX)
+
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+# Bez rozszerzeń GNU: `-std=gnu++23` definiuje makro `linux`, które psuje enumerator `OsPlatform::linux`.
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+option(ES_BUILD_TESTS "Buduj testy (ctest, etykieta fast)" ON)
+option(ES_REQUIRE_PYTHON "Wymagaj Pythona 3 (testy kontraktu i lint); w CI zawsze ON" OFF)
+option(ES_CLANG_TIDY "Uruchom clang-tidy podczas budowania bibliotek i exe" OFF)
+set(ES_BUILD_CLIENT "AUTO" CACHE STRING "Buduj es-client i test QML: AUTO (gdy jest Qt 6), ON (wymagaj Qt 6), OFF")
+set_property(CACHE ES_BUILD_CLIENT PROPERTY STRINGS AUTO ON OFF)
+set(ES_SANITIZE "" CACHE STRING "Sanitizery (tylko GCC/Clang), np. address;undefined")
+
+include(EsTargets)
+
+if(ES_BUILD_TESTS)
+  enable_testing()
+  find_package(Catch2 3 CONFIG REQUIRED)
+  include(Catch)
+  if(ES_REQUIRE_PYTHON OR DEFINED ENV{CI})
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  else()
+    find_package(Python3 COMPONENTS Interpreter)
+  endif()
+endif()
+
+find_package(OpenSSL REQUIRED)
+
+add_subdirectory(libs/common)
+add_subdirectory(libs/crypto)
+add_subdirectory(libs/api)
+add_subdirectory(server)
+add_subdirectory(admin)
+add_subdirectory(client)
+if(ES_BUILD_TESTS)
+  add_subdirectory(tests)
+endif()

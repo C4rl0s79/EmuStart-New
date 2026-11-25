@@ -1,0 +1,27 @@
+# Testy poza bibliotekami (testy jednostkowe leżą w libs/*/tests).
+
+# Test dymny okna QML (tylko gdy zbudowano klienta, czyli jest Qt 6).
+if(ES_CLIENT_ENABLED)
+  add_subdirectory(qml)
+endif()
+
+# R2-05: workflow GitHub Actions (akcje przypięte do SHA, permissions, brak pull_request_target).
+if(Python3_Interpreter_FOUND)
+  add_test(NAME ci.workflows
+    COMMAND "${Python3_EXECUTABLE}" -I "${PROJECT_SOURCE_DIR}/tools/check_workflows.py"
+            "${PROJECT_SOURCE_DIR}/.github/workflows")
+  set_tests_properties(ci.workflows PROPERTIES LABELS fast TIMEOUT 60)
+  add_test(NAME ci.workflows_selftest
+    COMMAND "${Python3_EXECUTABLE}" -I "${PROJECT_SOURCE_DIR}/tools/check_workflows.py" --selftest)
+  set_tests_properties(ci.workflows_selftest PROPERTIES LABELS fast TIMEOUT 60)
+endif()
+
+# R2-03: sekrety porównuje wyłącznie ct_equal (lint tekstowy z selftestem).
+if(Python3_Interpreter_FOUND)
+  add_test(NAME lint.secret_compare
+    COMMAND "${Python3_EXECUTABLE}" -I "${PROJECT_SOURCE_DIR}/tools/check_secret_compare.py" "${PROJECT_SOURCE_DIR}")
+  set_tests_properties(lint.secret_compare PROPERTIES LABELS fast TIMEOUT 60)
+  add_test(NAME lint.secret_compare_selftest
+    COMMAND "${Python3_EXECUTABLE}" -I "${PROJECT_SOURCE_DIR}/tools/check_secret_compare.py" --selftest)
+  set_tests_properties(lint.secret_compare_selftest PROPERTIES LABELS fast TIMEOUT 60)
+endif()
