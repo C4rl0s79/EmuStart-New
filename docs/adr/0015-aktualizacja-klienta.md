@@ -1,0 +1,37 @@
+# ADR 0015: aktualizacja klienta z serwera EmuStart
+
+**Status:** przyjęta (O-9, 2026-11-25). Zamyka T-79 i rozbieżność z THREAT-MODEL §0 pkt 5.
+
+## Kontekst
+Klient łączy się tylko z serwerem (ARCHITECTURE §3). Użytkownik wybrał aktualizację z serwera EmuStart: serwer pobiera wydanie z GitHub Releases i sprawdza podpis, bez Authenticode w 1.0 (O-9). Klient jest przenośny (ADR 0014), więc program leży w `<root>/app/`, zapisywalnym przez użytkownika, i działa w trakcie sprawdzania.
+
+## Decyzja
+- **Wydanie (pipeline `release.yml`):** ZIP klienta Windows i `release.json`:
+  ```json
+  {"api":1,"files":[{"path":"app/es-client.exe","sha256":"…","size":123}],"min_server":"1.0.0",
+   "product":"es-client-windows","published_at":1764068400000,"version":"1.0.1"}
+  ```
+  kanoniczny JSON (reguły es-manifest-v1 §2) podpisany Ed25519 (`release.json.sig`). Klucz prywatny tylko w chronionym środowisku GitHub z wymaganym zatwierdzeniem (T-80). Klucz publiczny wkompilowany w serwer i w klienta (nowy klucz, D11).
+- **Serwer:** zadanie `client_release_check` (co `client.check_interval`, domyślnie 24 h) pyta `api.github.com` o najnowsze wydanie repozytorium z pliku konfiguracyjnego serwera (nie z API). Pobiera `release.json`, podpis i ZIP do kwarantanny, sprawdza podpis, `product`, `version` > ostatnio przyjętej i SHA-256 każdego pliku. Wynik publikuje jako pakiet `client:windows` (`PackageKind client_app`, jedna jednostka `files`, `ReleaseSourceType client_release`) i trasę `GET /client/release` (podpisane bajty `release.json` + podpis). Niezgodność → wydanie odrzucone, wpis w `audit_log`, alarm w panelu lokalnym.
+- **Klient:** przy sprawdzaniu aktualizacji (ADR 0002) woła `GET /client/release`:
+  1. weryfikuje podpis **własnym** kluczem publicznym, zanim odczyta pole;
+  2. `product` zgodny, `version` > zainstalowanej (anti-rollback; niższej wersji nie instaluje nigdy), `api` obsługiwane, `min_server` spełnione;
+  3. pobiera pakiet `client:windows` zwykłym mechanizmem (diff względem bieżącego `app/`, tylko zmienione chunki) do `<root>/app.new/`;
+  4. sprawdza, że lista plików i SHA-256 w manifeście pakietu są **identyczne** z podpisanym `release.json`; inaczej przerywa.
+- **Podmiana procesem zewnętrznym z kopią i rollbackiem (`<root>/EmuStart.exe` = `es-launcher`):**
+  1. klient zapisuje `client_update.state = staged`, kopiuje `client.sqlite` do `<root>/data/backup/client-<wersja>.sqlite` i uruchamia `EmuStart.exe --apply-update`, po czym kończy pracę;
+  2. launcher czeka na zakończenie procesu klienta (uchwyt procesu, limit 60 s), zmienia nazwy `app/` → `app.old/`, `app.new/` → `app/` (rename w obrębie jednego wolumenu), uruchamia nowy klient z `--post-update`;
+  3. nowy klient po udanym starcie (baza otwarta, migracje wykonane, połączenie z serwerem albo poprawny tryb offline) zapisuje znacznik sukcesu; launcher usuwa `app.old/`;
+  4. brak znacznika w 120 s albo awaria nowego klienta dwa razy z rzędu → rollback: `app/` → `app.failed/`, `app.old/` → `app/`, przywrócenie kopii `client.sqlite`, start starego klienta z komunikatem; wersja zapamiętana jako nieudana i nieinstalowana automatycznie ponownie;
+  5. przerwanie w dowolnym kroku: launcher przy następnym starcie kończy albo cofa operację według `client_update.state` i obecności katalogów.
+- **Aktualizacja samego launchera:** nowy `EmuStart.exe` jest w pakiecie jako `app/launcher/EmuStart.exe`; nowy klient po sukcesie podmienia `<root>/EmuStart.exe` przez rename (działający plik można przenieść, nie usunąć), stary usuwany przy następnym starcie.
+- **Bez UAC i bez Authenticode** w 1.0. SmartScreen może ostrzegać przy pierwszym uruchomieniu (zaakceptowane, O-9).
+- **Serwer** aktualizuje administrator ręcznie na komputerze serwera (poza zakresem tego ADR).
+
+## Konsekwencje
+- Kompromitacja serwera nie pozwala podmienić programu klienta, bo klient sprawdza podpis własnym kluczem. Pozwala co najwyżej wstrzymać aktualizacje (atak zamrożenia), czego nie chronimy.
+- Wyciek klucza podpisu = RCE na wszystkich klientach; dlatego klucz tylko w chronionym środowisku CI z zatwierdzeniem, a procedura rotacji (nowy klucz w kolejnym wydaniu podpisanym starym) jest opisana w Etapie 8.
+- Rollback bazy po nieudanej migracji jest możliwy dzięki kopii; dane zapisane przez nową wersję między startem a awarią są tracone.
+
+## Historia zmian
+- 2026-11-25: pierwsza wersja.

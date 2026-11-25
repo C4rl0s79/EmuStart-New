@@ -1,0 +1,3275 @@
+openapi: 3.1.0
+info:
+  title: EmuStart New API
+  version: 1.0.0-draft.2
+  summary: Kontrakt HTTP serwera es-server, prefiks /api/v1.
+  description: |
+    Status: Etap 1, rewizja 2026-11-25 (decyzje użytkownika z PODSUMOWANIE części 3–5). Właściciel: solution-architect (ADR 0013).
+    Źródła: docs/ARCHITECTURE.md §2, §4, §6, §11; docs/adr/0001–0013; docs/spec/enums.md;
+    docs/spec/es-manifest-v1.md; docs/db/server-schema.md; docs/db/client-schema.md.
+    Protokół WebSocket: docs/api/events.md. Proponowane zmiany innych kontraktów: docs/api/CHANGES-TO-CONTRACTS.md (odwołania „C-n”, tabela statusu na końcu pliku).
+
+    ## Konwencje
+    - Transport: HTTPS, TLS 1.3 poza loopbackiem, klient przypina SHA-256 klucza publicznego (SPKI) certyfikatu (ADR 0006). HTTP/1.1 keep-alive. Strefy sieci według ADR 0007 (niżej).
+    - JSON: UTF-8 bez BOM, `application/json`. Obiekty żądań mają `additionalProperties: false`; nieznane pole → 422 `validation_failed`.
+    - Czas: `UnixMs` (liczba całkowita, ms UTC). Rozmiary w bajtach. Identyfikatory liczbowe 1 … 2^53−1.
+    - Hashe: `sha256` jako 64 znaki hex, małe litery.
+    - Token wyłącznie w nagłówku `Authorization: Bearer esa_…`. Żądanie z parametrem query `access_token`, `device_token`, `token` albo `code` → 400 `bad_request`. Serwer nie loguje nagłówka `Authorization` ani treści tras auth.
+    - Ścieżki plików z dysku serwera przyjmuje wyłącznie lokalny panel (`admin-local.yaml`: `POST /admin/library-roots`, schemat `ServerAbsPath` + walidacja po stronie serwera). Sieciowe API nie przyjmuje ścieżek z dysku serwera. Wszystkie inne pola z „path” lub „name” to ścieżki względne według es-manifest-v1 §5 (`RelPath`) albo nazwy pojedynczych plików.
+    - Paginacja kursorem: `cursor` (nieprzezroczysty, base64url ≤ 256 znaków) i `limit`; odpowiedź ma `next_cursor` (`null` oznacza koniec). Kursor jest ważny 24 h. Nieważny lub obcy kursor → 422 `validation_failed`.
+    - Limit treści żądania: `x-es-max-body` (bajty) na operacji, domyślnie 65536. Przekroczenie (także zadeklarowane w `Content-Length`) → 413 `limit_exceeded` przed odczytem treści. Nagłówki ≤ 16 KiB, URL ≤ 2048 bajtów, `Transfer-Encoding: chunked` dozwolone z tym samym limitem.
+    - Błędy: `application/problem+json` (RFC 9457) z polem `code` (`ErrorCode`). Kody możliwe na trasie są w `x-es-errors`; `internal` (500) jest możliwy zawsze i nie jest wymieniany.
+    - Każda odpowiedź ma nagłówek `X-Request-Id`; ta sama wartość trafia do `Problem.instance`.
+
+    ## Rozszerzenia
+    - `x-es-requires.auth`: `none` albo `bearer`.
+    - `x-es-requires.role`: `admin` (brak pola = dowolna rola).
+    - `x-es-requires.network`: `private` = trasa dostępna tylko w strefie prywatnej (ADR 0007). Żądanie ze strefy publicznej → 403 `forbidden`.
+    - `x-es-errors`, `x-es-max-body`, `x-es-rate-limit`.
+
+    ## Administracja (ADR 0019)
+    Sieciowe API nie ma tras administracji serwera. Konta, kody rejestracji, logowanie GOG, sekrety serwera, importy, emulatory, DAT-y, BIOS-y, opisy, grafiki, zadania i ustawienia obsługuje wyłącznie lokalny panel na komputerze serwera przez osobny kontrakt `docs/api/admin-local.yaml` (named pipe, bez sieci). Rola `admin` w kliencie daje tylko: zatwierdzanie urządzeń (`/devices/pending*`) i wyszukiwanie grafik kluczami API serwera (`/me/games/{id}/media/search`).
+
+    ## ErrorCode → HTTP
+    | code | status |
+    |---|---|
+    | bad_request | 400 (także 415 i 416) |
+    | validation_failed | 422 |
+    | unauthorized | 401 |
+    | forbidden | 403 |
+    | not_found | 404 |
+    | chunk_not_in_version | 404 |
+    | conflict | 409 |
+    | gog_auth_required | 409 |
+    | version_gone | 410 |
+    | limit_exceeded | 413 |
+    | decompression_limit | 413 |
+    | unsupported_format | 422 |
+    | non_canonical | 422 |
+    | invalid_path | 422 |
+    | hash_mismatch | 422 |
+    | rate_limited | 429 (nagłówek Retry-After) |
+    | internal | 500 |
+    | upstream_unavailable | 502 |
+    | insufficient_space | 507 |
+
+    ## Uprawnienia (ADR 0018)
+    - Jedyna rola z dodatkowymi uprawnieniami to `admin` (zakres: sekcja „Administracja”). Nie ma praw per konto: każde aktywne konto widzi całą bibliotekę i pobiera każdy pakiet (gry, ROM-y, emulatory, rdzenie, BIOS-y).
+    - Rola, stan konta i stan urządzenia są sprawdzane przy każdym żądaniu (cache ≤ 5 s), nie są zapisane w `access_token`.
+    - Trasy z hashem (`/manifests/{sha256}`, chunki) serwują tylko obiekty należące do wersji `current` albo niewygasłej `retiring` istniejącego pakietu (T-20, T-22).
+
+    ## Strefy sieci (ADR 0007)
+    - `private`: nasłuch prywatny (adresy LAN i Tailscale serwera, loopback) i adres peera TCP z loopbacka, RFC 1918, link-local, ULA `fc00::/7`, Tailscale `100.64.0.0/10` i `fd7a:115c:a1e0::/48`. Adres IPv4-mapped normalizowany przed sprawdzeniem; `X-Forwarded-For` ignorowany.
+    - `public`: nasłuch publiczny (osobny port, domyślnie wyłączony). Każde żądanie z tego nasłuchu jest publiczne, także z adresu prywatnego (hairpin NAT).
+    - W strefie publicznej niedostępne są: `/devices/pending*` i domyślnie `POST /devices/enroll*` (opcja `public.allow_enroll` w pliku konfiguracyjnym serwera, nie w API).
+    - Strefa publiczna ma ostrzejsze limity: ≤ 32 połączenia łącznie, ≤ 4 na adres, ≤ 10 żądań/s na adres; 20 nieudanych uwierzytelnień (zły `device_token`, `access_token`, hasło) w 10 min z adresu → blokada adresu 30 min, kolejne blokady podwajane do 24 h.
+
+    ## Limity wspólne (T-19)
+    - Nagłówki ≤ 16 KiB, URL ≤ 2048 B, odczyt nagłówków ≤ 10 s, bezczynne keep-alive ≤ 60 s, cała treść żądania ≤ 30 s na każde rozpoczęte 1 MiB.
+    - Połączenia w strefie prywatnej: ≤ 256 łącznie, ≤ 16 na adres, ≤ 32 na urządzenie.
+    - `Host` musi być jedną z nazw lub adresów serwera z konfiguracji (inaczej 400; ochrona przed DNS rebinding, T-15). Żądania `POST`, `PUT`, `PATCH` z treścią JSON wymagają `Content-Type: application/json` (inaczej 415). Nagłówek `Origin` na dowolnej trasie → 403.
+  contact:
+    name: solution-architect
+servers:
+  - url: https://{host}:{port}/api/v1
+    variables:
+      host:
+        default: emustart.lan
+      port:
+        default: '8443'
+security:
+  - bearerAuth: []
+tags:
+  - name: public
+  - name: auth
+  - name: devices
+  - name: library
+  - name: runtime
+  - name: media
+  - name: packages
+  - name: updates
+  - name: reports
+  - name: client
+  - name: events
+
+paths:
+  /info:
+    get:
+      operationId: getInfo
+      tags: [public]
+      summary: Informacje o serwerze (bez autoryzacji)
+      description: >-
+        Pole spki_sha256 ma charakter informacyjny. Klient porównuje SPKI z połączenia TLS z wartością przypiętą
+        z kodu lub QR rejestracji, a nie z tym polem. W strefie publicznej odpowiedź zawiera tylko server_id, api, zone
+        i server_time (T-10).
+      security: []
+      x-es-requires: {auth: none}
+      x-es-rate-limit: 60 żądań na minutę na adres
+      x-es-errors: [rate_limited]
+      responses:
+        '200':
+          description: OK
+          headers:
+            Cache-Control: {$ref: '#/components/headers/CacheControlNoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ServerInfo'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  /devices/enroll:
+    post:
+      operationId: enrollDevice
+      tags: [auth]
+      summary: Rejestracja urządzenia (login, hasło, opcjonalnie jednorazowy kod)
+      description: |
+        - Z ważnym `enroll_code` przypisanym do tego konta: urządzenie jest aktywne od razu, odpowiedź 200 z `device_token` (jedyny raz).
+        - Bez kodu: zgłoszenie czeka na decyzję administratora (`/devices/pending` w kliencie albo panel lokalny), odpowiedź 202 z `enroll_id` i `poll_secret`; zgłoszenie wygasa po 10 min.
+        - Złe hasło, nieznany login, konto wyłączone, kod zły, zużyty, wygasły albo cudzy: zawsze ta sama odpowiedź 401 (bez rozróżnienia), czas odpowiedzi wyrównany.
+        - Hasło weryfikuje argon2id (ADR 0006): semafor ≤ 2 równoczesnych haszowań, limit prób sprawdzany przed haszowaniem, dla nieznanego loginu haszowanie atrapy (stały czas, T-04).
+        - Kod jest jednorazowy (`used_at`), limit prób liczony per adres, per login i per kod (T-01).
+        - W strefie publicznej trasa jest domyślnie wyłączona (403, ADR 0007).
+      security: []
+      x-es-requires: {auth: none}
+      x-es-max-body: 4096
+      x-es-rate-limit: 20 nieudanych prób w 10 min na adres → blokada 30 min (auth_throttle), wspólny licznik z /auth/token
+      x-es-errors: [bad_request, validation_failed, unauthorized, limit_exceeded, rate_limited]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EnrollRequest'}
+      responses:
+        '200':
+          description: Urządzenie aktywne, zwrócono device_token.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/CacheControlNoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/EnrollResponse'}
+        '202':
+          description: Zgłoszenie czeka na decyzję administratora.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/CacheControlNoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/EnrollResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  /devices/enroll/poll:
+    post:
+      operationId: pollEnrollment
+      tags: [auth]
+      summary: Stan zgłoszenia rejestracji
+      description: |
+        - `pending`: czekaj co najmniej `poll_interval_s` (5 s); szybsze odpytywanie → 429.
+        - `approved`: `device_token` jest zwracany **tylko w tej jednej odpowiedzi**; kolejne odpytanie → 404 `not_found`.
+        - `denied` / `expired`: stan końcowy; zgłoszenie znika po pierwszym odczycie tego stanu.
+      security: []
+      x-es-requires: {auth: none}
+      x-es-max-body: 1024
+      x-es-rate-limit: 1 żądanie na 5 s na enroll_id
+      x-es-errors: [bad_request, validation_failed, not_found, limit_exceeded, rate_limited]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EnrollPollRequest'}
+      responses:
+        '200':
+          description: Bieżący stan zgłoszenia.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/CacheControlNoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/EnrollResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  /auth/token:
+    post:
+      operationId: issueAccessToken
+      tags: [auth]
+      summary: device_token → access_token (1 h)
+      description: >-
+        Urządzenie unieważnione, nieznany token albo konto wyłączone → 401 unauthorized (jedna odpowiedź dla wszystkich przypadków).
+        Aktualizuje devices.last_seen. Nowy access_token nie unieważnia poprzedniego przed jego wygaśnięciem.
+      security: []
+      x-es-requires: {auth: none}
+      x-es-max-body: 1024
+      x-es-rate-limit: 20 nieudanych prób w 10 min na adres → blokada 30 min; 60 udanych na godzinę na urządzenie
+      x-es-errors: [bad_request, validation_failed, unauthorized, limit_exceeded, rate_limited]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TokenRequest'}
+      responses:
+        '200':
+          description: OK
+          headers:
+            Cache-Control: {$ref: '#/components/headers/CacheControlNoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TokenResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  /auth/logout:
+    post:
+      operationId: logout
+      tags: [auth]
+      summary: Unieważnia bieżący access_token
+      description: >-
+        Urządzenie pozostaje aktywne. Trwałe wylogowanie urządzenia to DELETE /devices/{device_id}.
+        Otwarte połączenia WS z tym tokenem są zamykane kodem 4001.
+      x-es-requires: {auth: bearer}
+      x-es-max-body: 0
+      x-es-errors: [unauthorized, rate_limited]
+      responses:
+        '204': {description: Wylogowano.}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  /devices:
+    get:
+      operationId: listMyDevices
+      tags: [devices]
+      summary: Urządzenia własnego konta
+      x-es-requires: {auth: bearer}
+      x-es-errors: [unauthorized, rate_limited]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DeviceList'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  /devices/{device_id}:
+    delete:
+      operationId: revokeMyDevice
+      tags: [devices]
+      summary: Unieważnia urządzenie własnego konta
+      description: >-
+        Cudze albo nieistniejące urządzenie → 404 (bez ujawniania). Skutek: devices.state = revoked, usunięcie access_tokens urządzenia,
+        zdarzenie device.revoked i zamknięcie WS kodem 4004. Dozwolone także dla bieżącego urządzenia.
+      x-es-requires: {auth: bearer}
+      x-es-errors: [unauthorized, not_found, validation_failed, rate_limited]
+      parameters:
+        - $ref: '#/components/parameters/DeviceIdPath'
+      responses:
+        '204': {description: Unieważniono.}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  /devices/pending:
+    get:
+      operationId: listPendingDevices
+      tags: [devices]
+      summary: Zgłoszenia rejestracji czekające na zatwierdzenie (rola admin)
+      description: >-
+        Jedyna operacja administracyjna dostępna z klienta (ADR 0019). Te same zgłoszenia widzi lokalny panel serwera.
+        Nowe zgłoszenie wysyła do połączeń kont admin zdarzenie device.enroll_requested.
+      x-es-requires: {auth: bearer, role: admin, network: private}
+      x-es-errors: [unauthorized, forbidden, rate_limited]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/EnrollRequestList'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  /devices/pending/{request_id}/decision:
+    post:
+      operationId: decidePendingDevice
+      tags: [devices]
+      summary: Zatwierdzenie albo odrzucenie nowego urządzenia (rola admin)
+      description: >-
+        Zgłoszenie już rozstrzygnięte albo wygasłe → 409. Okno w kliencie pokazuje login, nazwę urządzenia, czas i adres
+        zgłoszenia. Wpis w audit_log (kto, z którego urządzenia).
+      x-es-requires: {auth: bearer, role: admin, network: private}
+      x-es-max-body: 256
+      x-es-errors: [unauthorized, forbidden, not_found, conflict, bad_request, validation_failed, limit_exceeded, rate_limited]
+      parameters:
+        - name: request_id
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/Id64'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EnrollDecision'}
+      responses:
+        '204': {description: Zapisano decyzję.}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  /library:
+    get:
+      operationId: getLibrary
+      tags: [library]
+      summary: Biblioteka, pełna migawka albo delty po rev
+      description: |
+        Biblioteka jest wspólna dla wszystkich kont (C-22).
+        - **Migawka** (bez `since`): strony po `id` rosnąco, tylko gry nieusunięte. `rev` w każdej stronie migawki = `rev` z chwili pierwszej strony (zakodowany w kursorze). Po ostatniej stronie klient zapisuje `library_rev = rev` i od razu woła `?since=rev`, żeby przejąć zmiany z czasu stronicowania.
+        - **Delta** (`since=N`): wpisy `change_log` o `rev > N` posortowane po `rev`, `upserts` z bieżącym stanem gry, `deletes` z id usuniętych. `rev` strony = największy `rev` w stronie. Klient stosuje stronę w jednej transakcji i dopiero wtedy ustawia `library_rev = rev`. Zastosowanie strony jest idempotentne.
+        - `reset = true`: `since` < `library.min_rev` (wpisy usunięte z dziennika, C-8) albo `since > server_rev` (inna baza serwera). Klient czyści lokalną bibliotekę i robi migawkę.
+        - `cursor` wyklucza `since` (kursor niesie tryb i pozycję); oba naraz → 400.
+        Koszt: O(strona). Budżet: 51 tys. gier ≤ 5 s w LAN (11 stron po 5000); cel projektowy 100 tys. ≤ 10 s.
+      x-es-requires: {auth: bearer}
+      x-es-errors: [unauthorized, bad_request, validation_failed, rate_limited]
+      parameters:
+        - name: since
+          in: query
+          required: false
+          schema: {type: integer, minimum: 0, maximum: 9007199254740991}
+        - $ref: '#/components/parameters/Cursor'
+        - name: limit
+          in: query
+          required: false
+          schema: {type: integer, minimum: 1, maximum: 5000, default: 1000}
+      responses:
+        '200':
+          description: OK
+          headers:
+            Cache-Control: {$ref: '#/components/headers/CacheControlNoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LibraryPage'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  /games/{id}:
+    get:
+      operationId: getGame
+      tags: [library]
+      summary: Szczegóły gry
+      description: >-
+        Gotowy, zsanityzowany opis (ADR 0012) i jego źródło, media, pakiety z podsumowaniem jednostek bieżącej wersji,
+        języki i DLC. ETag = SHA-256 treści odpowiedzi; If-None-Match → 304. Pole me zależy
+        od konta, więc ETag jest liczony per konto.
+      x-es-requires: {auth: bearer}
+      x-es-errors: [unauthorized, not_found, validation_failed, rate_limited]
+      parameters:
+        - $ref: '#/components/parameters/GameIdPath'
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: OK
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control: {$ref: '#/components/headers/CacheControlNoCache'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GameDetails'}
+        '304': {$ref: '#/components/responses/NotModified'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  /games/{id}/runtime:
+    get:
+      operationId: getGameRuntime
+      tags: [runtime]
+      summary: Rozstrzygnięty zestaw pakietów do uruchomienia gry emulowanej
+      description: >-
+        Serwer rozstrzyga wybór w kolejności gra na koncie > system na koncie > domyślne (CORES). Gra spoza emulacji → 404.
+        Brak bieżącego wydania wybranego emulatora lub rdzenia → 409 conflict (klient pokazuje informację, nie próbuje innego emulatora).
+        Argv nie jest przesyłane; szablon należy do adaptera rodziny w kliencie (es_cli_emu).
+      x-es-requires: {auth: bearer}
+      x-es-errors: [unauthorized, not_found, conflict, validation_failed, rate_limited]
+      parameters:
+        - $ref: '#/components/parameters/GameIdPath'
+        - name: variant
+          in: query
+          required: false
+          description: Rozstrzygnięcie dla wskazanego wariantu bez zmiany wyboru konta (instalacja innej wersji); wariant spoza gry → 422.
+          schema: {$ref: '#/components/schemas/Id64'}
+      responses:
+        '200':
+          description: OK
+          headers:
+            Cache-Control: {$ref: '#/components/headers/CacheControlNoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RuntimeResolution'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  /me/games/{id}/emulator:
+    put:
+      operationId: setGameEmulatorChoice
+      tags: [runtime]
+      summary: Wybór emulatora dla gry na koncie (null = przywróć dziedziczenie)
+      description: >-
+        Wybór spoza options z GET /games/{id}/runtime → 422 validation_failed. Zapis w user_game_choice.
+        Odpowiedź zawiera nowe rozstrzygnięcie.
+      x-es-requires: {auth: bearer}
+      x-es-max-body: 1024
+      x-es-errors: [unauthorized, not_found, bad_request, validation_failed, limit_exceeded, rate_limited]
+      parameters:
+        - $ref: '#/components/parameters/GameIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EmulatorChoiceRequest'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RuntimeResolution'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  /me/games/{id}/favorite:
+    put:
+      operationId: setGameFavorite
+      tags: [library]
+      summary: Ulubiona gra na koncie (C-26)
+      x-es-requires: {auth: bearer}
+      x-es-max-body: 256
+      x-es-errors: [unauthorized, not_found, bad_request, validation_failed, limit_exceeded, rate_limited]
+      parameters:
+        - $ref: '#/components/parameters/GameIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/FavoriteRequest'}
+      responses:
+        '204': {description: Zapisano.}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  /me/games/{id}/variant:
+    put:
+      operationId: setGameVariantChoice
+      tags: [runtime]
+      summary: Wybór wariantu ROM-u gry na koncie (null = wariant domyślny według preferencji)
+      description: >-
+        variant_id musi należeć do gry (GameDetails.variants), inaczej 422. Zapis w user_variant_choice. Zainstalowany inny
+        wariant zostaje na dysku; klient proponuje instalację wybranego (ADR 0021). Odpowiedź zawiera nowe rozstrzygnięcie.
+      x-es-requires: {auth: bearer}
+      x-es-max-body: 256
+      x-es-errors: [unauthorized, not_found, bad_request, validation_failed, limit_exceeded, rate_limited]
+      parameters:
+        - $ref: '#/components/parameters/GameIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/VariantChoiceRequest'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RuntimeResolution'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  /me/preferences:
+    get:
+      operationId: getMyPreferences
+      tags: [runtime]
+      summary: Preferencje konta dla wyboru domyślnego wariantu (regiony, języki, warianty ukryte)
+      x-es-requires: {auth: bearer}
+      x-es-errors: [unauthorized, rate_limited]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AccountPreferences'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+    put:
+      operationId: putMyPreferences
+      tags: [runtime]
+      summary: Zapis preferencji konta
+      x-es-requires: {auth: bearer}
+      x-es-max-body: 2048
+      x-es-errors: [unauthorized, bad_request, validation_failed, limit_exceeded, rate_limited]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AccountPreferences'}
+      responses:
+        '204': {description: Zapisano.}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  /me/systems/{system_id}/emulator:
+    put:
+      operationId: setSystemEmulatorChoice
+      tags: [runtime]
+      summary: Wybór emulatora dla systemu na koncie (null = domyślne)
+      x-es-requires: {auth: bearer}
+      x-es-max-body: 1024
+      x-es-errors: [unauthorized, not_found, bad_request, validation_failed, limit_exceeded, rate_limited]
+      parameters:
+        - $ref: '#/components/parameters/SystemIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EmulatorChoiceRequest'}
+      responses:
+        '204': {description: Zapisano.}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  /runtime/packages:
+    get:
+      operationId: listRuntimePackages
+      tags: [runtime]
+      summary: Wszystkie pakiety środowisk (emulatory, rdzenie, BIOS-y) do automatycznej instalacji
+      description: |
+        Lista **wszystkich** pakietów `emulator`, `emu_core` i `bios_set` z wersją `current`, z rozmiarem i liczbą gier
+        systemów, które obsługują. Przy pierwszej instalacji klient pobiera całość; sprawdzane jest tylko wolne miejsce
+        (ADR 0018, PODSUMOWANIE część 7 pkt 4). Gry pobiera na żądanie. Odpowiedź nie zależy od konta.
+        ETag = SHA-256 treści; zmienia się przy nowym pakiecie albo nowym wydaniu.
+      x-es-requires: {auth: bearer}
+      x-es-errors: [unauthorized, rate_limited]
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: OK
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control: {$ref: '#/components/headers/CacheControlNoCache'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RuntimeSet'}
+        '304': {$ref: '#/components/responses/NotModified'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  /me/secrets:
+    get:
+      operationId: listMySecrets
+      tags: [media]
+      summary: Które własne klucze API konta są ustawione (nigdy wartości)
+      x-es-requires: {auth: bearer}
+      x-es-errors: [unauthorized, rate_limited]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UserSecretStatusList'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  /me/secrets/{provider}:
+    put:
+      operationId: putMySecret
+      tags: [media]
+      summary: Zapis własnego klucza API konta (tylko zapis)
+      description: >-
+        Klucz trafia do SecretStore serwera pod nazwą powiązaną z kontem (ADR 0020); nigdy nie jest zwracany ani logowany.
+        Klient trzyma kopię klucza lokalnie (DPAPI w `<root>/data/keys.bin`) wyłącznie do pobierania grafik bez serwera.
+        Serwer sprawdza klucz jednym zapytaniem do dostawcy; odrzucony → 422, dostawca niedostępny → 502 (klucz nie jest zapisany).
+        Przyjęte domyślnie, do potwierdzenia.
+      x-es-requires: {auth: bearer}
+      x-es-max-body: 4096
+      x-es-rate-limit: 10 na godzinę na konto
+      x-es-errors: [unauthorized, bad_request, validation_failed, limit_exceeded, upstream_unavailable, rate_limited]
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/UserSecretProvider'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/UserSecretPut'}
+      responses:
+        '204': {description: Zapisano.}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '502': {$ref: '#/components/responses/BadGateway'}
+    delete:
+      operationId: deleteMySecret
+      tags: [media]
+      summary: Usunięcie własnego klucza API konta
+      x-es-requires: {auth: bearer}
+      x-es-errors: [unauthorized, not_found, validation_failed, rate_limited]
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/UserSecretProvider'}
+      responses:
+        '204': {description: Usunięto.}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  /me/games/{id}/media/search:
+    post:
+      operationId: searchGameMedia
+      tags: [media]
+      summary: Dodatkowe grafiki gry z SteamGridDB albo IGDB (pobiera serwer w imieniu konta)
+      description: |
+        - Konto `admin`: serwer używa kluczy API serwera. Inne konto: tylko własnych kluczy z `/me/secrets` (brak klucza → 409 `conflict`).
+        - Serwer pobiera obrazy z hostów z allowlisty dostawcy, z limitami rozmiaru i wymiarów, dekoduje w osobnym procesie i koduje ponownie (T-65, T-66). Klient nigdy nie łączy się z dostawcą.
+        - Wynik trafia do wspólnej puli grafik gry (`game_media.source`, `fetched_by`). Wybór grafiki jest per konto (`PUT /me/games/{id}/media/{kind}`); domyślna grafika biblioteki pochodzi z LaunchBox, GOG albo Steam.
+        - Klient pobiera wybrane grafiki do lokalnej kopii według `GET /me/media-plan` (ADR 0020).
+      x-es-requires: {auth: bearer}
+      x-es-max-body: 1024
+      x-es-rate-limit: 30 na godzinę na konto
+      x-es-errors: [unauthorized, not_found, conflict, bad_request, validation_failed, limit_exceeded, upstream_unavailable, rate_limited]
+      parameters:
+        - $ref: '#/components/parameters/GameIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MediaSearchRequest'}
+      responses:
+        '200':
+          description: Kandydaci (już przekodowani przez serwer).
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MediaSearchResult'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '502': {$ref: '#/components/responses/BadGateway'}
+
+  /me/games/{id}/media/{kind}:
+    put:
+      operationId: chooseGameMedia
+      tags: [media]
+      summary: Wybór grafiki danego rodzaju na koncie (null = domyślna)
+      description: sha256 musi należeć do puli grafik tej gry, inaczej 422.
+      x-es-requires: {auth: bearer}
+      x-es-max-body: 256
+      x-es-errors: [unauthorized, not_found, bad_request, validation_failed, limit_exceeded, rate_limited]
+      parameters:
+        - $ref: '#/components/parameters/GameIdPath'
+        - name: kind
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/MediaKind'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MediaChoiceRequest'}
+      responses:
+        '204': {description: Zapisano.}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  /me/media-choices:
+    get:
+      operationId: listMyMediaChoices
+      tags: [media]
+      summary: Wybory grafik konta (nakładka na cover_sha256 z biblioteki)
+      description: Mała lista; klient trzyma ją w client.sqlite i odświeża po zmianie ETag.
+      x-es-requires: {auth: bearer}
+      x-es-errors: [unauthorized, rate_limited]
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: OK
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MediaChoices'}
+        '304': {$ref: '#/components/responses/NotModified'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  /me/media-plan:
+    get:
+      operationId: getMediaPlan
+      tags: [media]
+      summary: Co i skąd klient ma pobrać do lokalnej kopii grafik (ADR 0020)
+      description: |
+        Klient trzyma **wszystkie** grafiki lokalnie (`<root>/data/images`). Serwer zna wybór konta i to, co urządzenie już ma
+        (`PUT /devices/me/media`), i zwraca tylko brakujące albo zmienione pozycje, stronicowane.
+        - `sources[0]` to zawsze `server` (`GET /media/{sha256}?v=`), kolejne to źródła zapasowe dla trybu bez serwera:
+          dostawca + identyfikator zasobu (`ref`), nigdy dowolny URL; adres składa klient z wbudowanego szablonu hosta dostawcy.
+        - Źródło zapasowe jest używane tylko, gdy serwer jest niedostępny; klient pobiera wtedy bezpośrednio od dostawcy
+          kluczem użytkownika (DPAPI w `<root>`), dekoduje w `es-imgdec` i zapisuje wynik ponownego kodowania.
+      x-es-requires: {auth: bearer}
+      x-es-errors: [unauthorized, validation_failed, rate_limited]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - name: limit
+          in: query
+          required: false
+          schema: {type: integer, minimum: 1, maximum: 5000, default: 1000}
+      responses:
+        '200':
+          description: OK
+          headers:
+            Cache-Control: {$ref: '#/components/headers/CacheControlNoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MediaPlanPage'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  /devices/me/media:
+    put:
+      operationId: reportDeviceMedia
+      tags: [media]
+      summary: Raport, które grafiki urządzenie ma lokalnie (i skąd je pobrało)
+      description: >-
+        Wsadowo, ≤ 1000 pozycji. sha256 = hash pliku zapisanego u klienta (wariant z serwera albo wynik ponownego kodowania
+        po pobraniu od dostawcy). Serwer zapisuje device_media i nie wysyła już tych pozycji w /me/media-plan.
+      x-es-requires: {auth: bearer}
+      x-es-max-body: 262144
+      x-es-errors: [unauthorized, bad_request, validation_failed, limit_exceeded, rate_limited]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DeviceMediaReport'}
+      responses:
+        '204': {description: Zapisano.}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  /media/{sha256}:
+    get:
+      operationId: getMedia
+      tags: [media]
+      summary: Grafika niezmienna (oryginał albo wariant)
+      description: >-
+        sha256 = hash oryginału (media.sha256). Parametr v wybiera wariant (MediaVariant, C-16). Treść pod danym adresem
+        nigdy się nie zmienia; zmiana potoku obrazów oznacza nową nazwę wariantu. ETag = sha256 zwracanych bajtów.
+        Brak wariantu → 404 (klient prosi o orig).
+      x-es-requires: {auth: bearer}
+      x-es-rate-limit: 600 żądań na minutę na urządzenie
+      x-es-errors: [unauthorized, not_found, validation_failed, rate_limited]
+      parameters:
+        - $ref: '#/components/parameters/Sha256Path'
+        - name: v
+          in: query
+          required: false
+          schema: {$ref: '#/components/schemas/MediaVariant'}
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Bajty obrazu.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control: {$ref: '#/components/headers/CacheControlImmutable'}
+            X-Content-Type-Options: {$ref: '#/components/headers/NoSniff'}
+          content:
+            image/webp:
+              schema: {type: string, contentMediaType: image/webp}
+            image/png:
+              schema: {type: string, contentMediaType: image/png}
+            image/jpeg:
+              schema: {type: string, contentMediaType: image/jpeg}
+        '304': {$ref: '#/components/responses/NotModified'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  /packages/{pkg}/index:
+    get:
+      operationId: getPackageIndex
+      tags: [packages]
+      summary: Bieżący EsIndex pakietu
+      description: >-
+        Treść to kanoniczne bajty EsIndex (es-manifest-v1 §4). ETag = index_sha256. Klient i tak liczy SHA-256 bajtów
+        i porównuje z ETag oraz z X-Es-Index-Sha256 (łańcuch zaufania, ARCHITECTURE §2). Pakiet bez wersji current → 404.
+        Identyfikator pakietu zawiera dwukropek; dopuszczalny literalnie i jako %3A (dekodowany raz).
+      x-es-requires: {auth: bearer}
+      x-es-errors: [unauthorized, not_found, validation_failed, rate_limited]
+      parameters:
+        - $ref: '#/components/parameters/PackageIdPath'
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: OK
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            X-Es-Index-Sha256: {$ref: '#/components/headers/XEsIndexSha256'}
+            Cache-Control: {$ref: '#/components/headers/CacheControlNoCache'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/EsIndex'}
+        '304': {$ref: '#/components/responses/NotModified'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  /manifests/{sha256}:
+    get:
+      operationId: getManifest
+      tags: [packages]
+      summary: EsManifest (niezmienny)
+      description: >-
+        Kanoniczne bajty EsManifest (≤ 64 MiB). Dostęp tylko, gdy manifest należy do wersji current albo niewygasłej retiring
+        co najmniej jednego pakietu; inaczej 404 (bez rozróżnienia od nieznanego). Obsługa
+        Accept-Encoding gzip opcjonalna (Content-Encoding gzip); hash liczony z bajtów po zdjęciu kodowania transportowego.
+      x-es-requires: {auth: bearer}
+      x-es-errors: [unauthorized, not_found, validation_failed, rate_limited]
+      parameters:
+        - $ref: '#/components/parameters/Sha256Path'
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: OK
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control: {$ref: '#/components/headers/CacheControlImmutable'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/EsManifest'}
+        '304': {$ref: '#/components/responses/NotModified'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  /packages/{pkg}/v/{index_sha256}/chunks/{sha256}:
+    get:
+      operationId: getChunk
+      tags: [packages]
+      summary: Chunk w postaci przechowywanej (zlib albo surowej)
+      description: |
+        - Treść: bajty chunka w postaci z magazynu (`comp` z manifestu); `Content-Length = csize`. Klient: inflate z limitem `size` → SHA-256 = `{sha256}`.
+        - 410 `version_gone`: `index_sha256` nie jest wersją `current` ani niewygasłą `retiring` pakietu. Klient pobiera nowy indeks i liczy plan ponownie (ARCHITECTURE §6.1 pkt 8, §6.3 pkt 6).
+        - 404 `chunk_not_in_version`: wersja istnieje, chunka nie ma w jej `chunksets/<version>.bin`.
+        - 404 `not_found`: nieznany pakiet.
+        - `Range`: jeden zakres bajtów postaci przechowywanej (wznowienie dużych chunków ≤ 16 MiB); 206 z `Content-Range`. Zły zakres → 416 (`bad_request`).
+        - Serwer: ≤ 8 chunków w locie na połączenie, strumieniowo, bufor ≤ 1 MiB (ARCHITECTURE §5). Bajty pochodzą z magazynu (`store`), z pliku chunka GOG w przejętym archiwum (`gog_chunk`) albo z zakresu pliku ROM-u lub extras (`root_file`, ADR 0016); dla `root_file` serwer przed wysłaniem sprawdza `size`/`mtime_ns` pliku i SHA-256 zakresu, niezgodność → 404 i oznaczenie pliku `changed`.
+      x-es-requires: {auth: bearer}
+      x-es-errors: [unauthorized, not_found, chunk_not_in_version, version_gone, bad_request, validation_failed, rate_limited]
+      parameters:
+        - $ref: '#/components/parameters/PackageIdPath'
+        - name: index_sha256
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/Sha256'}
+        - $ref: '#/components/parameters/Sha256Path'
+        - $ref: '#/components/parameters/Range'
+      responses:
+        '200':
+          description: Cały chunk.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control: {$ref: '#/components/headers/CacheControlImmutable'}
+            Accept-Ranges: {$ref: '#/components/headers/AcceptRanges'}
+            X-Es-Chunk-Comp: {$ref: '#/components/headers/XEsChunkComp'}
+            X-Es-Chunk-Size: {$ref: '#/components/headers/XEsChunkSize'}
+          content:
+            application/octet-stream:
+              schema: {type: string, contentMediaType: application/octet-stream}
+        '206':
+          description: Fragment chunka.
+          headers:
+            Content-Range: {$ref: '#/components/headers/ContentRange'}
+            ETag: {$ref: '#/components/headers/ETag'}
+            X-Es-Chunk-Comp: {$ref: '#/components/headers/XEsChunkComp'}
+            X-Es-Chunk-Size: {$ref: '#/components/headers/XEsChunkSize'}
+          content:
+            application/octet-stream:
+              schema: {type: string, contentMediaType: application/octet-stream}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFoundOrChunk'}
+        '410': {$ref: '#/components/responses/VersionGone'}
+        '416': {$ref: '#/components/responses/RangeNotSatisfiable'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  /updates/check:
+    post:
+      operationId: checkUpdates
+      tags: [updates]
+      summary: Które pakiety mają inny bieżący index_sha256
+      description: |
+        Bezstanowe: odpowiedź zależy tylko od żądania i bieżących wersji. Serwer niczego nie zapisuje (ADR 0002).
+        - `changed`: pakiety, których bieżący `index_sha256` różni się od podanego.
+        - `gone`: pakiet nie istnieje albo nie ma wersji `current`.
+        - Pakiety bez zmian są pomijane.
+        Duplikat `package` w `items` → 422. Budżet: 1000 pozycji ≤ 50 ms; odpowiedź ≤ 160 KiB (C-4).
+      x-es-requires: {auth: bearer}
+      x-es-max-body: 262144
+      x-es-rate-limit: 12 żądań na minutę na urządzenie
+      x-es-errors: [unauthorized, bad_request, validation_failed, limit_exceeded, rate_limited]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/UpdateCheckRequest'}
+      responses:
+        '200':
+          description: OK
+          headers:
+            Cache-Control: {$ref: '#/components/headers/CacheControlNoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UpdateCheckResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  /devices/me/installs/{pkg}:
+    put:
+      operationId: reportInstall
+      tags: [reports]
+      summary: Raport stanu instalacji pakietu (tylko informacyjnie)
+      description: >-
+        Zapis w device_installs, wyłącznie do wglądu administratora. Serwer nie używa raportu do szukania aktualizacji
+        (ADR 0002). state = not_installed usuwa wiersz. Raport tylko przy zmianie stanu, ≤ 0,2 Hz na urządzenie łącznie.
+      x-es-requires: {auth: bearer}
+      x-es-max-body: 1024
+      x-es-rate-limit: 12 żądań na minutę na urządzenie (wszystkie trasy /devices/me/*)
+      x-es-errors: [unauthorized, bad_request, validation_failed, limit_exceeded, rate_limited]
+      parameters:
+        - $ref: '#/components/parameters/PackageIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/InstallReport'}
+      responses:
+        '204': {description: Przyjęto.}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  /devices/me/jobs/{job_id}:
+    put:
+      operationId: reportJob
+      tags: [reports]
+      summary: Raport zadania klienta (postęp pobierania; tylko informacyjnie)
+      description: >-
+        job_id to lokalny id z client.sqlite jobs. Zapis w device_jobs. Postęp ≤ 0,2 Hz na urządzenie; stan końcowy
+        (completed, failed, cancelled) zawsze wysyłany. Wiersze starsze niż 7 dni serwer usuwa.
+      x-es-requires: {auth: bearer}
+      x-es-max-body: 1024
+      x-es-rate-limit: 12 żądań na minutę na urządzenie (wspólny limit /devices/me/*)
+      x-es-errors: [unauthorized, bad_request, validation_failed, limit_exceeded, rate_limited]
+      parameters:
+        - name: job_id
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/Id64'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/JobReport'}
+      responses:
+        '204': {description: Przyjęto.}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  /devices/me/steam:
+    put:
+      operationId: reportSteam
+      tags: [reports]
+      summary: Pełna lista gier Steam wykrytych na urządzeniu (zastępuje poprzednią)
+      x-es-requires: {auth: bearer}
+      x-es-max-body: 1048576
+      x-es-rate-limit: 1 żądanie na minutę na urządzenie
+      x-es-errors: [unauthorized, bad_request, validation_failed, limit_exceeded, rate_limited]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SteamReport'}
+      responses:
+        '204': {description: Przyjęto.}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  /me/sessions:
+    post:
+      operationId: uploadPlaySessions
+      tags: [reports]
+      summary: Sesje gry (czas gry), wysyłka wsadowa i idempotentna
+      description: >-
+        Idempotentne po (device_id, client_session_id); powtórzona sesja jest przyjmowana bez ponownego liczenia (C-9).
+        Walidacja ended_at ≥ started_at, czas ≤ 7 dni, ended_at ≤ teraz + 5 min. Aktualizuje user_game_stats.
+      x-es-requires: {auth: bearer}
+      x-es-max-body: 65536
+      x-es-errors: [unauthorized, bad_request, validation_failed, limit_exceeded, rate_limited]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PlaySessionsRequest'}
+      responses:
+        '200':
+          description: Przyjęte identyfikatory (także wcześniej przyjęte).
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PlaySessionsResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  /client/release:
+    get:
+      operationId: getClientRelease
+      tags: [client]
+      summary: Bieżące wydanie klienta Windows z podpisem Ed25519 (ADR 0015)
+      description: |
+        Serwer pobiera wydanie z GitHub Releases (zadanie `client_release_check`), sprawdza podpis Ed25519 `release.json`
+        kluczem wkompilowanym w serwer i publikuje pliki jako pakiet `client:windows` (zwykłe trasy pakietów).
+        Klient sam sprawdza podpis kluczem wkompilowanym w klienta, zgodność `version` (> zainstalowanej, anti-rollback),
+        `api` i SHA-256 każdego pliku z manifestem pakietu. Brak wydania → 404.
+      x-es-requires: {auth: bearer}
+      x-es-errors: [unauthorized, not_found, rate_limited]
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: OK
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control: {$ref: '#/components/headers/CacheControlNoCache'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ClientRelease'}
+        '304': {$ref: '#/components/responses/NotModified'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  /events:
+    get:
+      operationId: openEvents
+      tags: [events]
+      summary: WebSocket zdarzeń (protokół w docs/api/events.md)
+      description: >-
+        Upgrade do WebSocket. Uwierzytelnienie nagłówkiem Authorization w żądaniu upgrade albo pierwszą wiadomością auth
+        w ciągu 5 s. Token nigdy w URL; jakikolwiek parametr query → 400. Żądanie z nagłówkiem Origin → 403
+        (klient nie jest przeglądarką; ochrona przed cross-site WebSocket hijacking).
+      security:
+        - bearerAuth: []
+        - {}
+      x-es-requires: {auth: bearer}
+      x-es-errors: [bad_request, unauthorized, forbidden, rate_limited]
+      responses:
+        '101': {description: Switching Protocols.}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: esa
+      description: >-
+        access_token z POST /auth/token (1 h), postać esa_ + 43 znaki base64url. Wyłącznie w nagłówku Authorization.
+        Serwer przechowuje tylko SHA-256 tokenu (access_tokens.token_hash).
+
+  parameters:
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      schema: {$ref: '#/components/schemas/Cursor'}
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema: {type: integer, minimum: 1, maximum: 1000, default: 200}
+    IfNoneMatch:
+      name: If-None-Match
+      in: header
+      required: false
+      schema:
+        type: string
+        maxLength: 70
+        pattern: '^(W/)?"[0-9a-f]{64}"$'
+    Range:
+      name: Range
+      in: header
+      required: false
+      description: Jeden zakres bajtów; wiele zakresów → 416.
+      schema:
+        type: string
+        maxLength: 32
+        pattern: '^bytes=[0-9]{1,10}-([0-9]{1,10})?$'
+    GameIdPath:
+      name: id
+      in: path
+      required: true
+      schema: {$ref: '#/components/schemas/Id64'}
+    AdminGameIdPath:
+      name: game_id
+      in: path
+      required: true
+      schema: {$ref: '#/components/schemas/Id64'}
+    UserIdPath:
+      name: user_id
+      in: path
+      required: true
+      schema: {$ref: '#/components/schemas/Id64'}
+    DeviceIdPath:
+      name: device_id
+      in: path
+      required: true
+      schema: {$ref: '#/components/schemas/Id64'}
+    JobIdPath:
+      name: job_id
+      in: path
+      required: true
+      schema: {$ref: '#/components/schemas/Id64'}
+    LibraryRootIdPath:
+      name: root_id
+      in: path
+      required: true
+      schema: {$ref: '#/components/schemas/Id64'}
+    ReleaseIdPath:
+      name: release_id
+      in: path
+      required: true
+      schema: {$ref: '#/components/schemas/Id64'}
+    PackageIdPath:
+      name: pkg
+      in: path
+      required: true
+      schema: {$ref: '#/components/schemas/PackageId'}
+    Sha256Path:
+      name: sha256
+      in: path
+      required: true
+      schema: {$ref: '#/components/schemas/Sha256'}
+    SystemIdPath:
+      name: system_id
+      in: path
+      required: true
+      schema: {$ref: '#/components/schemas/SystemId'}
+    EmulatorIdPath:
+      name: emulator_id
+      in: path
+      required: true
+      schema: {$ref: '#/components/schemas/EmulatorId'}
+    GogProductIdPath:
+      name: product_id
+      in: path
+      required: true
+      schema: {$ref: '#/components/schemas/GogProductId'}
+    SecretNamePath:
+      name: name
+      in: path
+      required: true
+      schema: {$ref: '#/components/schemas/SecretName'}
+
+  headers:
+    ETag:
+      description: Silny ETag, sha256 zwracanych bajtów w cudzysłowie.
+      schema: {type: string, pattern: '^"[0-9a-f]{64}"$'}
+    CacheControlImmutable:
+      description: Treść adresowana hashem.
+      schema: {type: string, const: 'private, max-age=31536000, immutable'}
+    CacheControlNoCache:
+      description: Wolno buforować, ale zawsze z rewalidacją przez If-None-Match.
+      schema: {type: string, const: 'private, no-cache'}
+    CacheControlNoStore:
+      description: Nie buforować (tokeny, stan bieżący).
+      schema: {type: string, const: no-store}
+    AcceptRanges:
+      schema: {type: string, const: bytes}
+    ContentRange:
+      schema: {type: string, pattern: '^bytes [0-9]{1,10}-[0-9]{1,10}/[0-9]{1,10}$'}
+    XEsIndexSha256:
+      description: index_sha256 zwracanego EsIndex.
+      schema: {$ref: '#/components/schemas/Sha256'}
+    XEsChunkComp:
+      description: Postać chunka w treści.
+      schema: {$ref: '#/components/schemas/ChunkCompression'}
+    XEsChunkSize:
+      description: Rozmiar po dekompresji (size z manifestu).
+      schema: {type: integer, minimum: 1, maximum: 16777216}
+    RetryAfter:
+      description: Sekundy do ponowienia.
+      schema: {type: integer, minimum: 1, maximum: 86400}
+    NoSniff:
+      schema: {type: string, const: nosniff}
+    WwwAuthenticate:
+      schema: {type: string, const: Bearer}
+
+  responses:
+    NotModified:
+      description: Zasób bez zmian (If-None-Match).
+      headers:
+        ETag: {$ref: '#/components/headers/ETag'}
+    BadRequest:
+      description: bad_request (składnia JSON, nagłówki, sprzeczne parametry, token w query).
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    Unauthorized:
+      description: unauthorized (brak, nieważny lub wygasły token; złe dane logowania).
+      headers:
+        WWW-Authenticate: {$ref: '#/components/headers/WwwAuthenticate'}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    Forbidden:
+      description: forbidden (rola, prawa konta, sieć spoza lan, nagłówek Origin na /events).
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    NotFound:
+      description: not_found.
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    NotFoundOrChunk:
+      description: not_found (pakiet) albo chunk_not_in_version.
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    Conflict:
+      description: conflict albo gog_auth_required.
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    VersionGone:
+      description: version_gone (wersja wycofana; pobierz nowy indeks).
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    PayloadTooLarge:
+      description: limit_exceeded albo decompression_limit.
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    UnsupportedMediaType:
+      description: bad_request (niedozwolony Content-Type).
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    RangeNotSatisfiable:
+      description: bad_request (zakres poza chunkiem albo wiele zakresów).
+      headers:
+        Content-Range: {$ref: '#/components/headers/ContentRange'}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    Unprocessable:
+      description: validation_failed, unsupported_format, non_canonical, invalid_path albo hash_mismatch.
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    RateLimited:
+      description: rate_limited.
+      headers:
+        Retry-After: {$ref: '#/components/headers/RetryAfter'}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    Internal:
+      description: internal (bez szczegółów wewnętrznych w detail).
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    BadGateway:
+      description: upstream_unavailable (GOG, GitHub, buildbot, IGDB, Steam, SteamGridDB).
+      headers:
+        Retry-After: {$ref: '#/components/headers/RetryAfter'}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    InsufficientStorage:
+      description: insufficient_space (magazyn serwera).
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+
+  schemas:
+    # ---------------- prymitywy
+    Id64:
+      type: integer
+      minimum: 1
+      maximum: 9007199254740991
+    UnixMs:
+      type: integer
+      minimum: 0
+      maximum: 9007199254740991
+    Bytes:
+      type: integer
+      minimum: 0
+      maximum: 9007199254740991
+    Sha256:
+      type: string
+      pattern: '^[0-9a-f]{64}$'
+    Cursor:
+      type: string
+      minLength: 1
+      maxLength: 256
+      pattern: '^[A-Za-z0-9_-]+$'
+    PackageId:
+      type: string
+      maxLength: 80
+      description: |
+        Wyrażenie zależne od `PackageKind` (C-24):
+        - `gog_game`: `^gog:[0-9]{1,20}$`
+        - `gog_extras`: `^gogx:[0-9]{1,20}$`
+        - `gog_redist`: `^gogr:[A-Za-z0-9_-]{1,64}$`
+        - `rom`: `^rom:[0-9]{1,20}$` (id **wariantu** ROM-u, ADR 0021)
+        - `emulator`: `^emu:[a-z0-9_]{1,32}:(stable|nightly)$`
+        - `emu_core`: `^core:[a-z0-9_]{1,64}:(stable|nightly)$`
+        - `bios_set`: `^bios:[a-z0-9_]{1,32}$`
+        - `client_app`: `^client:windows$` (ADR 0015)
+      pattern: '^(gog:[0-9]{1,20}|gogx:[0-9]{1,20}|gogr:[A-Za-z0-9_-]{1,64}|rom:[0-9]{1,20}|emu:[a-z0-9_]{1,32}:(stable|nightly)|core:[a-z0-9_]{1,64}:(stable|nightly)|bios:[a-z0-9_]{1,32}|client:windows)$'
+    GogProductId:
+      type: string
+      pattern: '^[0-9]{1,20}$'
+    SteamAppId:
+      type: integer
+      minimum: 1
+      maximum: 4294967295
+    SystemId:
+      type: string
+      pattern: '^[a-z0-9_]{1,32}$'
+    EmulatorId:
+      type: string
+      pattern: '^[a-z0-9_]{1,32}$'
+    CoreName:
+      type: string
+      pattern: '^[a-z0-9_]{1,64}$'
+    LanguageTag:
+      type: string
+      description: BCP 47.
+      maxLength: 35
+      pattern: '^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$'
+    Login:
+      type: string
+      pattern: '^[a-z0-9._-]{3,32}$'
+    Password:
+      type: string
+      minLength: 12
+      maxLength: 256
+      writeOnly: true
+    DeviceName:
+      type: string
+      minLength: 1
+      maxLength: 64
+      pattern: '^[^\u0000-\u001F\u007F]+$'
+    DisplayText:
+      type: string
+      maxLength: 256
+      pattern: '^[^\u0000-\u001F\u007F]*$'
+    DeviceToken:
+      type: string
+      description: 256 bitów, base64url bez dopełnienia, prefiks esd_ (C-25).
+      pattern: '^esd_[A-Za-z0-9_-]{43}$'
+      writeOnly: true
+    AccessToken:
+      type: string
+      pattern: '^esa_[A-Za-z0-9_-]{43}$'
+    EnrollCode:
+      type: string
+      description: 13 znaków Crockford base32 (65 bitów, T-01); klient usuwa myślniki i spacje przed wysłaniem.
+      pattern: '^[0-9A-HJKMNP-TV-Z]{13}$'
+    PollSecret:
+      type: string
+      pattern: '^[A-Za-z0-9_-]{43}$'
+    RelPath:
+      type: string
+      description: >-
+        Ścieżka względna według es-manifest-v1 §5. Wzorzec to filtr wstępny; obowiązuje pełne safe_rel
+        (nazwy zarezerwowane, długości segmentów, końcowa spacja i kropka) po stronie serwera i klienta.
+      maxLength: 1024
+      pattern: '^(?!.*//)(?!.*/$)(?!(?:.*/)?\.{1,2}(?:/|$))[^/\\<>:"|?*\u0000-\u001F\u007F][^\\<>:"|?*\u0000-\u001F\u007F]*$'
+    RelPathShort:
+      type: string
+      description: RelPath o ≤ 4 segmentach po ≤ 128 znaków (nazwy BIOS).
+      maxLength: 516
+      pattern: '^[A-Za-z0-9 ._()+-]{1,128}(/[A-Za-z0-9 ._()+-]{1,128}){0,3}$'
+    ServerAbsPath:
+      type: string
+      description: |
+        Ścieżka bezwzględna na dysku lokalnym serwera (np. `<rom_root>\roms`, `<server_data>\store\gog`). Tylko w `admin-local.yaml` (`POST /admin/library-roots`, `POST /admin/gog/adopt`).
+        Postacie: `C:\…`, UNC `\\host\share\…`, POSIX `/…`. Bez segmentów `.` i `..`, bez `:` poza literą dysku, bez znaków sterujących.
+        Wzorzec to filtr wstępny; serwer kanonizuje i sprawdza reguły z opisu trasy.
+      minLength: 1
+      maxLength: 1024
+      pattern: '^(?:[A-Za-z]:\\|\\\\[^\\/<>:"|?*\u0000-\u001F]+\\[^\\/<>:"|?*\u0000-\u001F]+|/)(?!(?:.*[\\/])?\.{1,2}(?:[\\/]|$))[^<>:"|?*\u0000-\u001F]*$'
+    Semver:
+      type: string
+      maxLength: 64
+      pattern: '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$'
+
+    # ---------------- enumy z docs/spec/enums.md (dokładnie)
+    PackageKind:
+      type: string
+      enum: [gog_game, gog_extras, gog_redist, rom, emulator, emu_core, bios_set, client_app]
+    UnitKind:
+      type: string
+      enum: [depot, dependency, extras, files]
+    ChunkCompression:
+      type: string
+      enum: [none, zlib]
+    FileFlag:
+      type: string
+      enum: [support, keep]
+    ReleaseSourceType:
+      type: string
+      enum: [gog_build, gog_adopt, github_release, buildbot_stable, rom_index, admin_upload, client_release]
+    GameSource:
+      type: string
+      enum: [gog, steam, emu]
+    OsPlatform:
+      type: string
+      enum: [windows, linux, mac]
+    ReleaseChannel:
+      type: string
+      enum: [stable, nightly]
+    EmulatorFamily:
+      type: string
+      enum: [retroarch, duckstation, pcsx2, ppsspp, dolphin, cemu, melonds, ares, snes9x, mgba, flycast, xemu, mame, rpcs3, vita3k]
+    VerificationMethod:
+      type: string
+      enum: [github_digest, vendor_checksums, tofu_pinned]
+    EmulatorReleaseState:
+      type: string
+      enum: [pending_approval, approved, current, retired, rejected]
+    UpdatePolicy:
+      type: string
+      enum: [auto, manual]
+    VersionState:
+      type: string
+      enum: [staging, current, retiring, retired]
+    InstallState:
+      type: string
+      enum: [not_installed, queued, downloading, paused, verifying, finalizing, installed, update_available, updating, repair_needed, uninstalling, failed]
+    JobKind:
+      type: string
+      enum: [install, update, repair, verify, uninstall, finalize]
+    JobState:
+      type: string
+      enum: [queued, running, pausing, paused, cancelling, cancelled, failed, completed]
+    ServerJobKind:
+      type: string
+      enum: [gog_library_refresh, gog_check, gog_ingest, gog_adopt, gog_verify, rom_index, dat_load, emu_check, emu_ingest, launchbox_sync, media_fetch, description_resolve, client_release_check, gc]
+    ServerJobState:
+      type: string
+      enum: [queued, running, paused, retry_wait, failed, completed, cancelled]
+    MediaKind:
+      type: string
+      enum: [cover, background, logo, icon, screenshot, hero]
+    DescriptionSource:
+      type: string
+      enum: [manual, gog, steam, igdb, local_file]
+    DescriptionRefState:
+      type: string
+      enum: [none, resolved, unresolved, cycle, fetch_failed]
+    RomIdentityMethod:
+      type: string
+      enum: [dat_sha1, dat_crc32_size, arcade_set, disc_serial, file_sha256, name]
+    ExtrasClass:
+      type: string
+      enum: [manual, soundtrack, artwork, wallpaper, video, goodies, game_version, language_patch, patch, installer, other]
+    ExtrasDecision:
+      type: string
+      enum: [include, exclude_auto, include_admin, exclude_admin]
+    UserRole:
+      type: string
+      enum: [admin, user]
+    DeviceState:
+      type: string
+      enum: [pending, active, revoked]
+    ErrorCode:
+      type: string
+      enum: [bad_request, validation_failed, unauthorized, forbidden, not_found, conflict, rate_limited, version_gone, chunk_not_in_version, unsupported_format, non_canonical, invalid_path, hash_mismatch, decompression_limit, limit_exceeded, gog_auth_required, upstream_unavailable, insufficient_space, internal]
+
+    # ---------------- enumy z C-2 i z rewizji 2026-11-25 (też w enums.md)
+    EnrollState:
+      description: (C-2).
+      type: string
+      enum: [pending, approved, denied, expired]
+    GogAccountState:
+      description: (C-2), gog_account.state.
+      type: string
+      enum: [disconnected, connected, auth_required]
+    ImportRecordState:
+      description: (C-2), adopt_records.state (przejęcie GogGui).
+      type: string
+      enum: [pending, importing, imported, incomplete, skipped, failed]
+    DatKind:
+      description: (C-2), dat_sources.kind.
+      type: string
+      enum: [no_intro, redump, mame, fbneo, libretro_rdb]
+    BiosVerification:
+      description: (C-2), bios_files.verified.
+      type: string
+      enum: [verified, unverified, mismatch]
+    MediaSource:
+      description: (C-2), game_media.source.
+      type: string
+      enum: [manual, gog, steam, steamgriddb, igdb, launchbox]
+    MediaVariant:
+      description: >-
+        (C-2, C-16, ADR 0020). orig = oryginał po ponownym kodowaniu, zmniejszony do ≤ 2000 px po dłuższym boku
+        (okładki, logo, ikony, hero); wN = szerokość N px, proporcje zachowane, WebP (tła i zrzuty: w1920, opcjonalnie w3840).
+        Miniatury do siatek i list generuje klient lokalnie, serwer ich nie udostępnia.
+      type: string
+      enum: [orig, w256, w512, w1024, w1920, w3840]
+      default: orig
+    GameFlag:
+      description: (C-2, C-11). Kolejność = bity w client.sqlite library.flags.
+      type: string
+      enum: [has_dlc, has_extras, multi_disc, needs_bios, multi_variant]
+    RuntimeChoiceSource:
+      description: (C-2).
+      type: string
+      enum: [game, system, default]
+    ServerFeature:
+      description: (C-2).
+      type: string
+      enum: [gog, steam, emulation, gog_adopt, client_updates, public_access]
+    SecretName:
+      description: (C-2). Tokeny GOG nie są na tej liście.
+      type: string
+      enum: [igdb_client_id, igdb_client_secret, steam_web_api_key, steamgriddb_api_key, github_token]
+    ServerJobAction:
+      description: (C-2).
+      type: string
+      enum: [pause, resume, cancel, retry]
+    GameChangedField:
+      description: (C-2, C-23). Używane w zdarzeniu game.changed.
+      type: string
+      enum: [meta, description, media, packages, dlcs, runtime]
+    ResyncReason:
+      description: (C-2). Używane w zdarzeniu library.resync_hint.
+      type: string
+      enum: [delta_too_large, queue_overflow, bulk_change]
+    UserSecretProvider:
+      description: Dostawca, dla którego konto podaje własny klucz API (ADR 0020, PODSUMOWANIE część 7 pkt 5).
+      type: string
+      enum: [steamgriddb, igdb]
+    NetworkZone:
+      description: Strefa sieci żądania (ADR 0007).
+      type: string
+      enum: [private, public]
+    RomVariantTag:
+      description: Oznaczenia wariantu ROM-u (ADR 0021); hidden domyślnie dla beta, demo, pirate, unlicensed, program, bad_dump.
+      type: string
+      enum: [translation, hack, revision, alternate, beta, demo, prototype, unlicensed, pirate, program, bad_dump]
+    VariantChoiceSource:
+      description: Skąd pochodzi wariant w RuntimeResolution (ADR 0021).
+      type: string
+      enum: [account, request, default]
+    LibraryRootKind:
+      description: Rodzaj korzenia biblioteki na dysku serwera (ADR 0016).
+      type: string
+      enum: [gog, roms]
+    ChunkLocation:
+      description: Gdzie serwer czyta bajty chunka (ADR 0016).
+      type: string
+      enum: [store, gog_chunk, root_file]
+    RootFileState:
+      description: Stan pliku w korzeniu biblioteki (ADR 0016).
+      type: string
+      enum: [ok, changed, missing]
+    MediaFetchSource:
+      description: Skąd klient pobiera grafikę (ADR 0020).
+      type: string
+      enum: [server, steamgriddb, launchbox, igdb]
+    ReleaseHoldReason:
+      description: Powód wstrzymania wydania emulatora w pending_approval (ADR 0017).
+      type: string
+      enum: [manual_policy, savestate_incompatible, savestate_unknown, version_jump]
+    SavestateRuleKind:
+      description: Rodzaj reguły zgodności stanów zapisu w emulators.json (ADR 0017).
+      type: string
+      enum: [none, source_constant, core_info_version, manual]
+    DescriptionBlockType:
+      description: Typ bloku zsanityzowanego opisu (ADR 0012).
+      type: string
+      enum: [paragraph, heading, list_item]
+
+    # ---------------- błędy
+    Problem:
+      type: object
+      required: [type, title, status, code]
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+          maxLength: 64
+          description: urn:es:problem:{code}
+          pattern: '^urn:es:problem:[a-z_]{1,32}$'
+        title: {type: string, maxLength: 128}
+        status: {type: integer, minimum: 400, maximum: 599}
+        detail: {type: string, maxLength: 1024}
+        instance:
+          type: string
+          maxLength: 64
+          description: X-Request-Id.
+        code: {$ref: '#/components/schemas/ErrorCode'}
+        errors:
+          type: array
+          maxItems: 32
+          items:
+            type: object
+            required: [pointer, reason]
+            additionalProperties: false
+            properties:
+              pointer: {type: string, maxLength: 256, description: JSON Pointer do pola żądania.}
+              reason: {type: string, maxLength: 256}
+        retry_after_s: {type: integer, minimum: 1, maximum: 86400}
+
+    # ---------------- public, auth
+    ServerInfo:
+      type: object
+      required: [server_id, api, zone, server_time]
+      additionalProperties: false
+      description: Pola name, version, features i spki_sha256 tylko w strefie prywatnej.
+      properties:
+        server_id: {type: string, pattern: '^[0-9a-f]{32}$'}
+        name: {$ref: '#/components/schemas/DisplayText'}
+        version: {$ref: '#/components/schemas/Semver'}
+        api: {type: integer, const: 1}
+        zone: {$ref: '#/components/schemas/NetworkZone'}
+        features:
+          type: array
+          uniqueItems: true
+          maxItems: 16
+          items: {$ref: '#/components/schemas/ServerFeature'}
+        spki_sha256: {$ref: '#/components/schemas/Sha256'}
+        server_time: {$ref: '#/components/schemas/UnixMs'}
+    EnrollRequest:
+      type: object
+      required: [login, password, device_name]
+      additionalProperties: false
+      properties:
+        login: {$ref: '#/components/schemas/Login'}
+        password: {$ref: '#/components/schemas/Password'}
+        device_name: {$ref: '#/components/schemas/DeviceName'}
+        enroll_code: {$ref: '#/components/schemas/EnrollCode'}
+    EnrollPollRequest:
+      type: object
+      required: [enroll_id, poll_secret]
+      additionalProperties: false
+      properties:
+        enroll_id: {$ref: '#/components/schemas/Id64'}
+        poll_secret: {$ref: '#/components/schemas/PollSecret'}
+    EnrollResponse:
+      type: object
+      required: [state, server_id]
+      additionalProperties: false
+      properties:
+        state: {$ref: '#/components/schemas/EnrollState'}
+        server_id: {type: string, pattern: '^[0-9a-f]{32}$'}
+        enroll_id: {$ref: '#/components/schemas/Id64'}
+        poll_secret: {$ref: '#/components/schemas/PollSecret'}
+        poll_interval_s: {type: integer, minimum: 5, maximum: 60}
+        expires_at: {$ref: '#/components/schemas/UnixMs'}
+        device_id: {$ref: '#/components/schemas/Id64'}
+        device_token:
+          type: string
+          description: Tylko przy state = approved i tylko raz.
+          pattern: '^esd_[A-Za-z0-9_-]{43}$'
+    TokenRequest:
+      type: object
+      required: [device_token]
+      additionalProperties: false
+      properties:
+        device_token: {$ref: '#/components/schemas/DeviceToken'}
+    UserSelf:
+      type: object
+      required: [id, login, role]
+      additionalProperties: false
+      properties:
+        id: {$ref: '#/components/schemas/Id64'}
+        login: {$ref: '#/components/schemas/Login'}
+        role: {$ref: '#/components/schemas/UserRole'}
+    TokenResponse:
+      type: object
+      required: [access_token, token_type, zone, expires_in, expires_at, device_id, user]
+      additionalProperties: false
+      properties:
+        access_token: {$ref: '#/components/schemas/AccessToken'}
+        token_type: {type: string, const: Bearer}
+        zone: {$ref: '#/components/schemas/NetworkZone'}
+        expires_in: {type: integer, const: 3600}
+        expires_at: {$ref: '#/components/schemas/UnixMs'}
+        device_id: {$ref: '#/components/schemas/Id64'}
+        user: {$ref: '#/components/schemas/UserSelf'}
+    Device:
+      type: object
+      required: [id, name, state, created_at, current]
+      additionalProperties: false
+      properties:
+        id: {$ref: '#/components/schemas/Id64'}
+        name: {$ref: '#/components/schemas/DeviceName'}
+        state: {$ref: '#/components/schemas/DeviceState'}
+        created_at: {$ref: '#/components/schemas/UnixMs'}
+        last_seen: {anyOf: [{$ref: '#/components/schemas/UnixMs'}, {type: 'null'}]}
+        revoked_at: {anyOf: [{$ref: '#/components/schemas/UnixMs'}, {type: 'null'}]}
+        current: {type: boolean, description: Urządzenie tego żądania.}
+    DeviceList:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 64
+          items: {$ref: '#/components/schemas/Device'}
+
+    # ---------------- biblioteka
+    LibraryItem:
+      type: object
+      required: [id, source, title, sort_title, rev]
+      additionalProperties: false
+      properties:
+        id: {$ref: '#/components/schemas/Id64'}
+        source: {$ref: '#/components/schemas/GameSource'}
+        system_id: {anyOf: [{$ref: '#/components/schemas/SystemId'}, {type: 'null'}]}
+        title: {type: string, minLength: 1, maxLength: 256}
+        sort_title: {type: string, minLength: 1, maxLength: 256}
+        year: {anyOf: [{type: integer, minimum: 1950, maximum: 2100}, {type: 'null'}]}
+        cover_sha256: {anyOf: [{$ref: '#/components/schemas/Sha256'}, {type: 'null'}]}
+        flags:
+          type: array
+          uniqueItems: true
+          maxItems: 16
+          items: {$ref: '#/components/schemas/GameFlag'}
+        rev: {type: integer, minimum: 1, maximum: 9007199254740991}
+    LibraryPage:
+      type: object
+      required: [rev, server_rev, reset, upserts, deletes, next_cursor]
+      additionalProperties: false
+      properties:
+        rev: {type: integer, minimum: 0, maximum: 9007199254740991}
+        server_rev: {type: integer, minimum: 0, maximum: 9007199254740991}
+        reset: {type: boolean}
+        upserts:
+          type: array
+          maxItems: 5000
+          items: {$ref: '#/components/schemas/LibraryItem'}
+        deletes:
+          type: array
+          maxItems: 5000
+          items: {$ref: '#/components/schemas/Id64'}
+        next_cursor: {anyOf: [{$ref: '#/components/schemas/Cursor'}, {type: 'null'}]}
+
+    MediaRef:
+      type: object
+      required: [kind, sha256, mime, w, h, animated, variants]
+      additionalProperties: false
+      properties:
+        kind: {$ref: '#/components/schemas/MediaKind'}
+        sha256: {$ref: '#/components/schemas/Sha256'}
+        mime: {type: string, enum: [image/webp, image/png, image/jpeg]}
+        w: {type: integer, minimum: 1, maximum: 16384}
+        h: {type: integer, minimum: 1, maximum: 16384}
+        animated: {type: boolean}
+        variants:
+          type: array
+          uniqueItems: true
+          maxItems: 6
+          items: {$ref: '#/components/schemas/MediaVariant'}
+    UnitSummary:
+      type: object
+      required: [key, kind, size, csize, files]
+      additionalProperties: false
+      properties:
+        key: {type: string, minLength: 1, maxLength: 256}
+        kind: {$ref: '#/components/schemas/UnitKind'}
+        languages:
+          type: array
+          maxItems: 64
+          items: {$ref: '#/components/schemas/LanguageTag'}
+        product_id: {$ref: '#/components/schemas/GogProductId'}
+        size: {$ref: '#/components/schemas/Bytes'}
+        csize: {$ref: '#/components/schemas/Bytes'}
+        files: {type: integer, minimum: 0, maximum: 500000}
+    PackageSummary:
+      type: object
+      required: [id, kind, title, release_label, units, requires]
+      additionalProperties: false
+      properties:
+        id: {$ref: '#/components/schemas/PackageId'}
+        kind: {$ref: '#/components/schemas/PackageKind'}
+        title: {$ref: '#/components/schemas/DisplayText'}
+        release_label: {type: string, maxLength: 64}
+        units:
+          type: array
+          maxItems: 1024
+          items: {$ref: '#/components/schemas/UnitSummary'}
+        requires:
+          type: array
+          maxItems: 64
+          items: {$ref: '#/components/schemas/PackageId'}
+    GameDescription:
+      type: object
+      required: [blocks, source, lang, ref_state]
+      additionalProperties: false
+      properties:
+        blocks: {$ref: '#/components/schemas/DescriptionBlocks'}
+        source: {$ref: '#/components/schemas/DescriptionSource'}
+        lang: {$ref: '#/components/schemas/LanguageTag'}
+        ref_state: {$ref: '#/components/schemas/DescriptionRefState'}
+    DescriptionBlocks:
+      type: array
+      maxItems: 512
+      description: >-
+        Zsanityzowany opis jako struktura, nie HTML (ADR 0012, T-63). Klient renderuje każdy span jako Text.PlainText;
+        brak linków, obrazów i atrybutów.
+      items:
+        type: object
+        required: [type, spans]
+        additionalProperties: false
+        properties:
+          type: {$ref: '#/components/schemas/DescriptionBlockType'}
+          spans:
+            type: array
+            minItems: 1
+            maxItems: 64
+            items:
+              type: object
+              required: [t]
+              additionalProperties: false
+              properties:
+                t: {type: string, minLength: 1, maxLength: 4096, pattern: '^[^\u0000-\u0008\u000B-\u001F\u007F]+$'}
+                b: {type: boolean, default: false}
+                i: {type: boolean, default: false}
+    DlcInfo:
+      type: object
+      required: [product_id, title, owned]
+      additionalProperties: false
+      properties:
+        product_id: {$ref: '#/components/schemas/GogProductId'}
+        title: {$ref: '#/components/schemas/DisplayText'}
+        owned: {type: boolean}
+    GameDetails:
+      type: object
+      required: [id, source, title, sort_title, rev, media, packages, languages, dlcs]
+      additionalProperties: false
+      properties:
+        id: {$ref: '#/components/schemas/Id64'}
+        source: {$ref: '#/components/schemas/GameSource'}
+        system_id: {anyOf: [{$ref: '#/components/schemas/SystemId'}, {type: 'null'}]}
+        title: {type: string, minLength: 1, maxLength: 256}
+        sort_title: {type: string, minLength: 1, maxLength: 256}
+        year: {anyOf: [{type: integer, minimum: 1950, maximum: 2100}, {type: 'null'}]}
+        rev: {type: integer, minimum: 1, maximum: 9007199254740991}
+        ext:
+          type: object
+          additionalProperties: false
+          properties:
+            gog_product_id: {$ref: '#/components/schemas/GogProductId'}
+            steam_appid: {$ref: '#/components/schemas/SteamAppId'}
+        meta:
+          type: object
+          additionalProperties: false
+          properties:
+            developer: {$ref: '#/components/schemas/DisplayText'}
+            publisher: {$ref: '#/components/schemas/DisplayText'}
+            genres:
+              type: array
+              maxItems: 16
+              items: {type: string, maxLength: 64}
+            release_date: {type: string, format: date}
+            serial: {type: string, pattern: '^[A-Z0-9._-]{1,32}$'}
+            discs: {type: integer, minimum: 1, maximum: 16}
+        description: {anyOf: [{$ref: '#/components/schemas/GameDescription'}, {type: 'null'}]}
+        media:
+          type: array
+          maxItems: 64
+          items: {$ref: '#/components/schemas/MediaRef'}
+        packages:
+          type: array
+          maxItems: 16
+          items: {$ref: '#/components/schemas/PackageSummary'}
+        languages:
+          type: array
+          uniqueItems: true
+          maxItems: 64
+          items: {$ref: '#/components/schemas/LanguageTag'}
+        dlcs:
+          type: array
+          maxItems: 512
+          items: {$ref: '#/components/schemas/DlcInfo'}
+        variants:
+          type: array
+          maxItems: 512
+          description: Tylko gry emulowane; warianty ukryte tylko przy show_hidden_variants (ADR 0021).
+          items: {$ref: '#/components/schemas/RomVariant'}
+        me:
+          type: object
+          additionalProperties: false
+          properties:
+            playtime_s: {type: integer, minimum: 0, maximum: 9007199254740991}
+            last_played: {anyOf: [{$ref: '#/components/schemas/UnixMs'}, {type: 'null'}]}
+            favorite: {type: boolean}
+            steam_owned: {type: boolean, description: Gra Steam posiadana przez konto Steam przypisane do tego konta (Q4).}
+            variant_id: {anyOf: [{$ref: '#/components/schemas/Id64'}, {type: 'null'}], description: Wariant wybrany na koncie; null = domyślny.}
+    FavoriteRequest:
+      type: object
+      required: [favorite]
+      additionalProperties: false
+      properties:
+        favorite: {type: boolean}
+
+    RomVariant:
+      type: object
+      required: [id, package, name, regions, languages, tags, discs, size, hidden, is_default]
+      additionalProperties: false
+      description: Wariant ROM-u gry (region, rewizja, tłumaczenie fanowskie itp.; ADR 0021). Pakiet rom:<id> per wariant.
+      properties:
+        id: {$ref: '#/components/schemas/Id64'}
+        package: {$ref: '#/components/schemas/PackageId'}
+        name: {type: string, minLength: 1, maxLength: 256, description: Nazwa z DAT albo pliku (np. Chrono Trigger, region USA, tłumaczenie T-Pl).}
+        regions:
+          type: array
+          maxItems: 16
+          items: {type: string, pattern: '^[A-Za-z][A-Za-z ]{1,31}$'}
+        languages:
+          type: array
+          maxItems: 32
+          items: {$ref: '#/components/schemas/LanguageTag'}
+        revision: {anyOf: [{type: string, maxLength: 32}, {type: 'null'}]}
+        tags:
+          type: array
+          uniqueItems: true
+          maxItems: 12
+          items: {$ref: '#/components/schemas/RomVariantTag'}
+        translation:
+          anyOf:
+            - type: object
+              required: [lang]
+              additionalProperties: false
+              properties:
+                lang: {$ref: '#/components/schemas/LanguageTag'}
+                by: {type: string, maxLength: 64}
+                version: {type: string, maxLength: 32}
+            - type: 'null'
+        serial: {anyOf: [{type: string, pattern: '^[A-Z0-9._-]{1,32}$'}, {type: 'null'}]}
+        discs: {type: integer, minimum: 1, maximum: 16}
+        size: {$ref: '#/components/schemas/Bytes'}
+        verified: {type: boolean, description: Wariant dopasowany do DAT po sumie.}
+        hidden: {type: boolean, description: Domyślnie ukryty (tagi beta, demo, pirate, unlicensed, program, bad_dump; koncepcja HIDE_GROUPS).}
+        is_default: {type: boolean, description: Wariant domyślny dla tego konta według preferencji.}
+    VariantChoiceRequest:
+      type: object
+      required: [variant_id]
+      additionalProperties: false
+      properties:
+        variant_id: {anyOf: [{$ref: '#/components/schemas/Id64'}, {type: 'null'}]}
+    AccountPreferences:
+      type: object
+      required: [rom_regions, rom_languages, prefer_translation, show_hidden_variants]
+      additionalProperties: false
+      properties:
+        rom_regions:
+          type: array
+          maxItems: 16
+          description: Kolejność regionów przy wyborze domyślnego wariantu, np. [Europe, World, USA, Japan].
+          items: {type: string, pattern: '^[A-Za-z][A-Za-z ]{1,31}$'}
+        rom_languages:
+          type: array
+          maxItems: 16
+          items: {$ref: '#/components/schemas/LanguageTag'}
+        prefer_translation: {type: boolean, description: true = tłumaczenie fanowskie na pierwszy język z rom_languages wygrywa z oryginałem.}
+        show_hidden_variants: {type: boolean}
+
+    # ---------------- runtime
+    EmulatorChoice:
+      type: object
+      required: [emulator, channel]
+      additionalProperties: false
+      properties:
+        emulator: {$ref: '#/components/schemas/EmulatorId'}
+        core: {anyOf: [{$ref: '#/components/schemas/CoreName'}, {type: 'null'}]}
+        channel: {$ref: '#/components/schemas/ReleaseChannel'}
+    EmulatorChoiceRequest:
+      type: object
+      required: [choice]
+      additionalProperties: false
+      properties:
+        choice: {anyOf: [{$ref: '#/components/schemas/EmulatorChoice'}, {type: 'null'}]}
+    EmulatorOption:
+      type: object
+      required: [emulator, channel, display, is_default]
+      additionalProperties: false
+      properties:
+        emulator: {$ref: '#/components/schemas/EmulatorId'}
+        core: {anyOf: [{$ref: '#/components/schemas/CoreName'}, {type: 'null'}]}
+        channel: {$ref: '#/components/schemas/ReleaseChannel'}
+        display: {type: string, maxLength: 64}
+        is_default: {type: boolean}
+    EmulatorSetting:
+      type: object
+      required: [section, key, value]
+      additionalProperties: false
+      description: >-
+        Wymagane ustawienie z polityki serwera (allowlista w emulators.json). Klient odrzuca klucze katalogów,
+        którymi zarządza adapter (savefile_directory itd.), i wartości ze znakami sterującymi.
+      properties:
+        section: {type: string, pattern: '^[A-Za-z0-9_.]{0,64}$'}
+        key: {type: string, pattern: '^[A-Za-z0-9_.]{1,64}$'}
+        value: {type: string, maxLength: 256, pattern: '^[^\u0000-\u001F\u007F]*$'}
+    LaunchProfile:
+      type: object
+      required: [family, entry, disc_count, settings]
+      additionalProperties: false
+      description: Dane do szablonu argv adaptera rodziny w kliencie; argv nie jest przesyłane.
+      properties:
+        family: {$ref: '#/components/schemas/EmulatorFamily'}
+        entry:
+          allOf: [{$ref: '#/components/schemas/RelPath'}]
+          description: Plik w pakiecie rom przekazywany jako {rom}; musi być w manifeście instalacji.
+        set: {anyOf: [{type: string, pattern: '^[a-z0-9_]{1,32}$'}, {type: 'null'}]}
+        serial: {anyOf: [{type: string, pattern: '^[A-Z0-9._-]{1,32}$'}, {type: 'null'}]}
+        disc_count: {type: integer, minimum: 1, maximum: 16}
+        settings:
+          type: array
+          maxItems: 64
+          items: {$ref: '#/components/schemas/EmulatorSetting'}
+    RuntimeResolution:
+      type: object
+      required: [game_id, system_id, variant_id, variant_source, rom, emulator, core, bios, choice_source, launch_profile, options]
+      additionalProperties: false
+      properties:
+        game_id: {$ref: '#/components/schemas/Id64'}
+        system_id: {$ref: '#/components/schemas/SystemId'}
+        variant_id: {$ref: '#/components/schemas/Id64'}
+        variant_source: {$ref: '#/components/schemas/VariantChoiceSource'}
+        rom:
+          allOf: [{$ref: '#/components/schemas/PackageId'}]
+          description: rom:<variant_id>.
+        emulator: {$ref: '#/components/schemas/PackageId'}
+        core: {anyOf: [{$ref: '#/components/schemas/PackageId'}, {type: 'null'}]}
+        bios:
+          type: array
+          maxItems: 8
+          items: {$ref: '#/components/schemas/PackageId'}
+        choice_source: {$ref: '#/components/schemas/RuntimeChoiceSource'}
+        launch_profile: {$ref: '#/components/schemas/LaunchProfile'}
+        options:
+          type: array
+          maxItems: 32
+          items: {$ref: '#/components/schemas/EmulatorOption'}
+
+    RuntimeSet:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 4096
+          items:
+            type: object
+            required: [package, kind, index_sha256, size, systems, games]
+            additionalProperties: false
+            properties:
+              package: {$ref: '#/components/schemas/PackageId'}
+              kind: {$ref: '#/components/schemas/PackageKind'}
+              index_sha256: {$ref: '#/components/schemas/Sha256'}
+              size: {$ref: '#/components/schemas/Bytes'}
+              systems:
+                type: array
+                maxItems: 64
+                items: {$ref: '#/components/schemas/SystemId'}
+              games: {type: integer, minimum: 0, maximum: 1000000}
+    ClientRelease:
+      type: object
+      required: [version, package, index_sha256, release_json, signature]
+      additionalProperties: false
+      description: >-
+        release_json to bajty podpisanego dokumentu (base64) z polami version, api, published_at i files[{path, sha256, size}];
+        signature = Ed25519 tych bajtów (base64). Klient weryfikuje podpis przed odczytem jakiegokolwiek pola.
+      properties:
+        version: {$ref: '#/components/schemas/Semver'}
+        package: {type: string, const: 'client:windows'}
+        index_sha256: {$ref: '#/components/schemas/Sha256'}
+        release_json: {type: string, maxLength: 1048576, contentEncoding: base64}
+        signature: {type: string, pattern: '^[A-Za-z0-9+/]{86}==$'}
+
+    # ---------------- pakiety (dokumenty kanoniczne, pełne reguły w es-manifest-v1)
+    EsIndex:
+      type: object
+      description: Kanoniczny EsIndex v1 (es-manifest-v1 §2, §4, §8). Walidację wykonuje libs/manifest.
+      required: [format, version, package, release, units]
+      properties:
+        format: {type: string, const: es-index}
+        version: {type: integer, const: 1}
+        package:
+          type: object
+          required: [id, kind]
+          properties:
+            id: {$ref: '#/components/schemas/PackageId'}
+            kind: {$ref: '#/components/schemas/PackageKind'}
+        release:
+          type: object
+          required: [label, source]
+          properties:
+            label: {type: string, maxLength: 64}
+            source:
+              type: object
+              required: [type]
+              properties:
+                type: {$ref: '#/components/schemas/ReleaseSourceType'}
+        install:
+          type: object
+          properties:
+            dir: {type: string, maxLength: 255}
+        requires:
+          type: array
+          maxItems: 64
+          items:
+            type: object
+            required: [package]
+            properties:
+              package: {$ref: '#/components/schemas/PackageId'}
+        signature:
+          type: object
+          description: >-
+            Zarezerwowane (O-3, ADR 0003). W 1.0 serwer go nie zapisuje, a klient 1.0 ignoruje to pole, jeśli wystąpi.
+            Zawartość zdefiniuje przyszła wersja formatu.
+        units:
+          type: array
+          maxItems: 1024
+          items:
+            type: object
+            required: [key, kind, manifest, size, csize, files]
+            properties:
+              key: {type: string, maxLength: 256}
+              kind: {$ref: '#/components/schemas/UnitKind'}
+              manifest: {$ref: '#/components/schemas/Sha256'}
+              languages:
+                type: array
+                maxItems: 64
+                items: {$ref: '#/components/schemas/LanguageTag'}
+              product_id: {$ref: '#/components/schemas/GogProductId'}
+              os: {$ref: '#/components/schemas/OsPlatform'}
+              bitness:
+                type: array
+                maxItems: 2
+                items: {type: string, enum: ['32', '64']}
+              size: {$ref: '#/components/schemas/Bytes'}
+              csize: {$ref: '#/components/schemas/Bytes'}
+              files: {type: integer, minimum: 0, maximum: 500000}
+    EsManifest:
+      type: object
+      description: Kanoniczny EsManifest v1 (es-manifest-v1 §3, §5, §8).
+      required: [format, version, unit, files, size, chunks_total]
+      properties:
+        format: {type: string, const: es-manifest}
+        version: {type: integer, const: 1}
+        unit:
+          type: object
+          required: [key, kind]
+          properties:
+            key: {type: string, maxLength: 256}
+            kind: {$ref: '#/components/schemas/UnitKind'}
+        size: {$ref: '#/components/schemas/Bytes'}
+        chunks_total: {type: integer, minimum: 0, maximum: 4000000}
+        files:
+          type: array
+          maxItems: 500000
+          items:
+            type: object
+            required: [path, size, sha256, chunks]
+            properties:
+              path: {$ref: '#/components/schemas/RelPath'}
+              size: {type: integer, minimum: 0, maximum: 281474976710656}
+              sha256: {$ref: '#/components/schemas/Sha256'}
+              flags:
+                type: array
+                uniqueItems: true
+                maxItems: 2
+                items: {$ref: '#/components/schemas/FileFlag'}
+              chunks:
+                type: array
+                items:
+                  type: object
+                  required: [sha256, offset, size, csize, comp]
+                  properties:
+                    sha256: {$ref: '#/components/schemas/Sha256'}
+                    offset: {$ref: '#/components/schemas/Bytes'}
+                    size: {type: integer, minimum: 1, maximum: 16777216}
+                    csize: {type: integer, minimum: 1, maximum: 16794048}
+                    comp: {$ref: '#/components/schemas/ChunkCompression'}
+
+    # ---------------- aktualizacje
+    PackageVersionRef:
+      type: object
+      required: [package, index_sha256]
+      additionalProperties: false
+      properties:
+        package: {$ref: '#/components/schemas/PackageId'}
+        index_sha256: {$ref: '#/components/schemas/Sha256'}
+    UpdateCheckRequest:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items: {$ref: '#/components/schemas/PackageVersionRef'}
+    UpdateCheckResponse:
+      type: object
+      required: [changed, gone]
+      additionalProperties: false
+      properties:
+        changed:
+          type: array
+          maxItems: 1000
+          items: {$ref: '#/components/schemas/PackageVersionRef'}
+        gone:
+          type: array
+          maxItems: 1000
+          items: {$ref: '#/components/schemas/PackageId'}
+
+    # ---------------- raporty
+    InstallReport:
+      type: object
+      required: [state]
+      additionalProperties: false
+      properties:
+        state: {$ref: '#/components/schemas/InstallState'}
+        index_sha256:
+          allOf: [{$ref: '#/components/schemas/Sha256'}]
+          description: Wymagane, gdy state ≠ not_installed i pakiet był kiedykolwiek zainstalowany.
+    JobReport:
+      type: object
+      required: [package, kind, state, done, total]
+      additionalProperties: false
+      properties:
+        package: {$ref: '#/components/schemas/PackageId'}
+        kind: {$ref: '#/components/schemas/JobKind'}
+        state: {$ref: '#/components/schemas/JobState'}
+        done: {$ref: '#/components/schemas/Bytes'}
+        total: {$ref: '#/components/schemas/Bytes'}
+        rate_bps: {$ref: '#/components/schemas/Bytes'}
+        eta_s: {type: integer, minimum: 0, maximum: 31536000}
+        error: {anyOf: [{type: string, maxLength: 256, pattern: '^[^\u0000-\u001F\u007F]*$'}, {type: 'null'}]}
+    SteamReport:
+      type: object
+      required: [apps]
+      additionalProperties: false
+      properties:
+        apps:
+          type: array
+          maxItems: 20000
+          items:
+            type: object
+            required: [appid, state]
+            additionalProperties: false
+            properties:
+              appid: {$ref: '#/components/schemas/SteamAppId'}
+              state:
+                description: Podzbiór InstallState.
+                type: string
+                enum: [installed, downloading, updating, update_available, paused, failed]
+              size: {$ref: '#/components/schemas/Bytes'}
+    PlaySession:
+      type: object
+      required: [client_session_id, game_id, started_at, ended_at]
+      additionalProperties: false
+      properties:
+        client_session_id: {$ref: '#/components/schemas/Id64'}
+        game_id: {$ref: '#/components/schemas/Id64'}
+        started_at: {$ref: '#/components/schemas/UnixMs'}
+        ended_at: {$ref: '#/components/schemas/UnixMs'}
+    PlaySessionsRequest:
+      type: object
+      required: [sessions]
+      additionalProperties: false
+      properties:
+        sessions:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items: {$ref: '#/components/schemas/PlaySession'}
+    PlaySessionsResponse:
+      type: object
+      required: [accepted]
+      additionalProperties: false
+      properties:
+        accepted:
+          type: array
+          maxItems: 100
+          items: {$ref: '#/components/schemas/Id64'}
+
+    UserSecretPut:
+      type: object
+      required: [key]
+      additionalProperties: false
+      description: steamgriddb = key; igdb = client_id + key (client secret).
+      properties:
+        key: {type: string, minLength: 1, maxLength: 512, writeOnly: true, pattern: '^[\x21-\x7E]+$'}
+        client_id: {type: string, minLength: 1, maxLength: 128, pattern: '^[\x21-\x7E]+$'}
+    UserSecretStatusList:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 8
+          items:
+            type: object
+            required: [provider, set, updated_at]
+            additionalProperties: false
+            properties:
+              provider: {$ref: '#/components/schemas/UserSecretProvider'}
+              set: {type: boolean}
+              updated_at: {anyOf: [{$ref: '#/components/schemas/UnixMs'}, {type: 'null'}]}
+    MediaSearchRequest:
+      type: object
+      required: [provider, kinds]
+      additionalProperties: false
+      properties:
+        provider: {$ref: '#/components/schemas/UserSecretProvider'}
+        kinds:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          maxItems: 6
+          items: {$ref: '#/components/schemas/MediaKind'}
+        limit: {type: integer, minimum: 1, maximum: 20, default: 8}
+    MediaSearchResult:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 120
+          items: {$ref: '#/components/schemas/MediaRef'}
+    MediaPlanPage:
+      type: object
+      required: [items, next_cursor]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 5000
+          items:
+            type: object
+            required: [game_id, kind, sha256, variant, sources]
+            additionalProperties: false
+            properties:
+              game_id: {$ref: '#/components/schemas/Id64'}
+              kind: {$ref: '#/components/schemas/MediaKind'}
+              sha256: {$ref: '#/components/schemas/Sha256'}
+              variant:
+                allOf: [{$ref: '#/components/schemas/MediaVariant'}]
+                description: orig dla okładek i logo, w1920 dla teł (w3840, gdy klient ma media.backgrounds_4k i poda to w zapytaniu).
+              sources:
+                type: array
+                minItems: 1
+                maxItems: 4
+                items:
+                  type: object
+                  required: [type]
+                  additionalProperties: false
+                  properties:
+                    type: {$ref: '#/components/schemas/MediaFetchSource'}
+                    ref: {type: string, maxLength: 256, pattern: '^[A-Za-z0-9._/-]{1,256}$', description: Identyfikator zasobu u dostawcy (bez schematu i hosta); brak dla server.}
+        next_cursor: {anyOf: [{$ref: '#/components/schemas/Cursor'}, {type: 'null'}]}
+    DeviceMediaReport:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items:
+            type: object
+            required: [game_id, kind, sha256, source]
+            additionalProperties: false
+            properties:
+              game_id: {$ref: '#/components/schemas/Id64'}
+              kind: {$ref: '#/components/schemas/MediaKind'}
+              sha256: {$ref: '#/components/schemas/Sha256'}
+              source: {$ref: '#/components/schemas/MediaFetchSource'}
+    MediaChoiceRequest:
+      type: object
+      required: [sha256]
+      additionalProperties: false
+      properties:
+        sha256: {anyOf: [{$ref: '#/components/schemas/Sha256'}, {type: 'null'}]}
+    MediaChoices:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 100000
+          items:
+            type: object
+            required: [game_id, kind, sha256]
+            additionalProperties: false
+            properties:
+              game_id: {$ref: '#/components/schemas/Id64'}
+              kind: {$ref: '#/components/schemas/MediaKind'}
+              sha256: {$ref: '#/components/schemas/Sha256'}
+
+    # ---------------- admin: konta (schematy używane przez admin-local.yaml)
+    AdminUser:
+      type: object
+      required: [id, login, role, steam_id64, created_at, disabled_at, devices]
+      additionalProperties: false
+      properties:
+        id: {$ref: '#/components/schemas/Id64'}
+        login: {$ref: '#/components/schemas/Login'}
+        role: {$ref: '#/components/schemas/UserRole'}
+        steam_id64: {anyOf: [{type: string, pattern: '^[0-9]{17}$'}, {type: 'null'}], description: Konto Steam przypisane do konta EmuStart (Q4).}
+        created_at: {$ref: '#/components/schemas/UnixMs'}
+        disabled_at: {anyOf: [{$ref: '#/components/schemas/UnixMs'}, {type: 'null'}]}
+        devices: {type: integer, minimum: 0, maximum: 64}
+    AdminUserPage:
+      type: object
+      required: [items, next_cursor]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 1000
+          items: {$ref: '#/components/schemas/AdminUser'}
+        next_cursor: {anyOf: [{$ref: '#/components/schemas/Cursor'}, {type: 'null'}]}
+    AdminUserCreate:
+      type: object
+      required: [login, password, role]
+      additionalProperties: false
+      properties:
+        login: {$ref: '#/components/schemas/Login'}
+        password: {$ref: '#/components/schemas/Password'}
+        role: {$ref: '#/components/schemas/UserRole'}
+        steam_id64: {anyOf: [{type: string, pattern: '^[0-9]{17}$'}, {type: 'null'}], description: Konto Steam przypisane do konta EmuStart (Q4).}
+    AdminUserPatch:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        role: {$ref: '#/components/schemas/UserRole'}
+        password: {$ref: '#/components/schemas/Password'}
+        steam_id64: {anyOf: [{type: string, pattern: '^[0-9]{17}$'}, {type: 'null'}], description: Konto Steam przypisane do konta EmuStart (Q4).}
+        disabled: {type: boolean}
+    EnrollCodeCreate:
+      type: object
+      required: [user_id]
+      additionalProperties: false
+      properties:
+        user_id: {$ref: '#/components/schemas/Id64'}
+        ttl_s: {type: integer, minimum: 60, maximum: 600, default: 600}
+    EnrollCodeCreated:
+      type: object
+      required: [id, code, user_id, expires_at, server_id, cert_sha256, enroll_uri]
+      additionalProperties: false
+      properties:
+        id: {$ref: '#/components/schemas/Id64'}
+        code: {$ref: '#/components/schemas/EnrollCode'}
+        user_id: {$ref: '#/components/schemas/Id64'}
+        expires_at: {$ref: '#/components/schemas/UnixMs'}
+        server_id: {type: string, pattern: '^[0-9a-f]{32}$'}
+        cert_sha256: {$ref: '#/components/schemas/Sha256'}
+        enroll_uri:
+          type: string
+          maxLength: 512
+          description: Treść kodu QR, postać esn-enroll:?host=…&port=…&code=…&fp=… (nie adres HTTP).
+          pattern: '^esn-enroll:\?'
+    EnrollCodeInfo:
+      type: object
+      required: [id, user_id, created_at, expires_at, used_at]
+      additionalProperties: false
+      properties:
+        id: {$ref: '#/components/schemas/Id64'}
+        user_id: {$ref: '#/components/schemas/Id64'}
+        created_at: {$ref: '#/components/schemas/UnixMs'}
+        expires_at: {$ref: '#/components/schemas/UnixMs'}
+        used_at: {anyOf: [{$ref: '#/components/schemas/UnixMs'}, {type: 'null'}]}
+    EnrollCodeList:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 256
+          items: {$ref: '#/components/schemas/EnrollCodeInfo'}
+    EnrollRequestInfo:
+      type: object
+      required: [id, user_id, login, device_name, created_at, expires_at, state]
+      additionalProperties: false
+      properties:
+        id: {$ref: '#/components/schemas/Id64'}
+        user_id: {$ref: '#/components/schemas/Id64'}
+        login: {$ref: '#/components/schemas/Login'}
+        device_name: {$ref: '#/components/schemas/DeviceName'}
+        created_at: {$ref: '#/components/schemas/UnixMs'}
+        expires_at: {$ref: '#/components/schemas/UnixMs'}
+        state: {$ref: '#/components/schemas/EnrollState'}
+    EnrollRequestList:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 256
+          items: {$ref: '#/components/schemas/EnrollRequestInfo'}
+    EnrollDecision:
+      type: object
+      required: [allow]
+      additionalProperties: false
+      properties:
+        allow: {type: boolean}
+    AdminDevice:
+      type: object
+      required: [id, user_id, login, name, state, created_at]
+      additionalProperties: false
+      properties:
+        id: {$ref: '#/components/schemas/Id64'}
+        user_id: {$ref: '#/components/schemas/Id64'}
+        login: {$ref: '#/components/schemas/Login'}
+        name: {$ref: '#/components/schemas/DeviceName'}
+        state: {$ref: '#/components/schemas/DeviceState'}
+        created_at: {$ref: '#/components/schemas/UnixMs'}
+        last_seen: {anyOf: [{$ref: '#/components/schemas/UnixMs'}, {type: 'null'}]}
+        revoked_at: {anyOf: [{$ref: '#/components/schemas/UnixMs'}, {type: 'null'}]}
+    AdminDevicePage:
+      type: object
+      required: [items, next_cursor]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 1000
+          items: {$ref: '#/components/schemas/AdminDevice'}
+        next_cursor: {anyOf: [{$ref: '#/components/schemas/Cursor'}, {type: 'null'}]}
+    AdminDeviceDetail:
+      type: object
+      required: [device, installs, jobs, steam_apps]
+      additionalProperties: false
+      properties:
+        device: {$ref: '#/components/schemas/AdminDevice'}
+        installs:
+          type: array
+          maxItems: 10000
+          items:
+            type: object
+            required: [package, state, updated_at]
+            additionalProperties: false
+            properties:
+              package: {$ref: '#/components/schemas/PackageId'}
+              index_sha256: {anyOf: [{$ref: '#/components/schemas/Sha256'}, {type: 'null'}]}
+              state: {$ref: '#/components/schemas/InstallState'}
+              updated_at: {$ref: '#/components/schemas/UnixMs'}
+        jobs:
+          type: array
+          maxItems: 256
+          items:
+            allOf:
+              - {$ref: '#/components/schemas/JobReport'}
+            properties:
+              job_id: {$ref: '#/components/schemas/Id64'}
+              updated_at: {$ref: '#/components/schemas/UnixMs'}
+        steam_apps: {type: integer, minimum: 0, maximum: 20000}
+
+    # ---------------- admin: GOG
+    GogLoginStart:
+      type: object
+      required: [login_id, auth_url, expires_at]
+      additionalProperties: false
+      properties:
+        login_id: {type: string, pattern: '^[A-Za-z0-9_-]{22}$'}
+        auth_url:
+          type: string
+          format: uri
+          maxLength: 2048
+          pattern: '^https://auth\.gog\.com/'
+        expires_at: {$ref: '#/components/schemas/UnixMs'}
+    GogLoginFinish:
+      type: object
+      required: [login_id]
+      additionalProperties: false
+      oneOf:
+        - required: [redirect_url]
+        - required: [code]
+      properties:
+        login_id: {type: string, pattern: '^[A-Za-z0-9_-]{22}$'}
+        redirect_url:
+          type: string
+          maxLength: 4096
+          pattern: '^https://embed\.gog\.com/on_login_success\?'
+          writeOnly: true
+        code:
+          type: string
+          maxLength: 2048
+          pattern: '^[A-Za-z0-9._~-]{1,2048}$'
+          writeOnly: true
+    GogStatus:
+      type: object
+      required: [state, products_owned, products_ingested]
+      additionalProperties: false
+      properties:
+        state: {$ref: '#/components/schemas/GogAccountState'}
+        gog_user_id: {anyOf: [{type: string, pattern: '^[0-9]{1,20}$'}, {type: 'null'}]}
+        products_owned: {type: integer, minimum: 0, maximum: 1000000}
+        products_ingested: {type: integer, minimum: 0, maximum: 1000000}
+        last_library_refresh_at: {anyOf: [{$ref: '#/components/schemas/UnixMs'}, {type: 'null'}]}
+        next_check_at: {anyOf: [{$ref: '#/components/schemas/UnixMs'}, {type: 'null'}]}
+        last_error: {anyOf: [{type: string, maxLength: 512}, {type: 'null'}]}
+    GogSyncRequest:
+      type: object
+      required: [job]
+      additionalProperties: false
+      properties:
+        job:
+          description: Podzbiór ServerJobKind.
+          type: string
+          enum: [gog_library_refresh, gog_check]
+        product_ids:
+          type: array
+          uniqueItems: true
+          maxItems: 1000
+          description: Tylko dla gog_check; brak = wszystkie posiadane.
+          items: {$ref: '#/components/schemas/GogProductId'}
+    JobsCreated:
+      type: object
+      required: [job_ids]
+      additionalProperties: false
+      properties:
+        job_ids:
+          type: array
+          maxItems: 1000
+          items: {$ref: '#/components/schemas/Id64'}
+
+    # ---------------- admin: przejęcie GogGui
+    GogAdoptRequest:
+      type: object
+      required: [root_id]
+      additionalProperties: false
+      properties:
+        root_id: {$ref: '#/components/schemas/Id64'}
+        target:
+          allOf: [{$ref: '#/components/schemas/ServerAbsPath'}]
+          description: Katalog docelowy w magazynie serwera; domyślnie <server_data>\store\gog (<server_data>\store\gog). Ten sam wolumin co root_id, nie może istnieć.
+    ImportRecord:
+      type: object
+      required: [product_id, build_id, state, chunks_total, chunks_done, bytes_done]
+      additionalProperties: false
+      properties:
+        product_id: {$ref: '#/components/schemas/GogProductId'}
+        build_id: {type: string, pattern: '^[0-9A-Za-z_-]{1,64}$'}
+        state: {$ref: '#/components/schemas/ImportRecordState'}
+        chunks_total: {type: integer, minimum: 0, maximum: 4000000}
+        chunks_done: {type: integer, minimum: 0, maximum: 4000000}
+        bytes_done: {$ref: '#/components/schemas/Bytes'}
+        error: {anyOf: [{type: string, maxLength: 512}, {type: 'null'}]}
+    GogAdoptStatus:
+      type: object
+      required: [root_id, root, state, job_id, started_at, counts, bytes_done]
+      additionalProperties: false
+      properties:
+        root_id: {$ref: '#/components/schemas/Id64'}
+        root: {$ref: '#/components/schemas/ServerAbsPath'}
+        state: {$ref: '#/components/schemas/ServerJobState'}
+        job_id: {$ref: '#/components/schemas/Id64'}
+        started_at: {$ref: '#/components/schemas/UnixMs'}
+        finished_at: {anyOf: [{$ref: '#/components/schemas/UnixMs'}, {type: 'null'}]}
+        counts:
+          type: object
+          required: [products_total, imported, incomplete, skipped, failed]
+          additionalProperties: false
+          properties:
+            products_total: {type: integer, minimum: 0}
+            imported: {type: integer, minimum: 0}
+            incomplete: {type: integer, minimum: 0}
+            skipped: {type: integer, minimum: 0}
+            failed: {type: integer, minimum: 0}
+        bytes_done: {$ref: '#/components/schemas/Bytes'}
+        records:
+          type: array
+          maxItems: 1000
+          items: {$ref: '#/components/schemas/ImportRecord'}
+        next_cursor: {anyOf: [{$ref: '#/components/schemas/Cursor'}, {type: 'null'}]}
+
+    # ---------------- admin: treść
+    GogExtra:
+      type: object
+      required: [extra_id, name, type, size, class, decision, admin_override]
+      additionalProperties: false
+      properties:
+        extra_id: {type: string, pattern: '^[0-9A-Za-z_-]{1,64}$'}
+        name: {$ref: '#/components/schemas/DisplayText'}
+        type: {type: string, maxLength: 64}
+        size: {$ref: '#/components/schemas/Bytes'}
+        class: {$ref: '#/components/schemas/ExtrasClass'}
+        decision: {$ref: '#/components/schemas/ExtrasDecision'}
+        admin_override: {type: boolean}
+    ExtrasList:
+      type: object
+      required: [product_id, items, package]
+      additionalProperties: false
+      properties:
+        product_id: {$ref: '#/components/schemas/GogProductId'}
+        package: {anyOf: [{$ref: '#/components/schemas/PackageId'}, {type: 'null'}]}
+        job_id: {anyOf: [{$ref: '#/components/schemas/Id64'}, {type: 'null'}]}
+        items:
+          type: array
+          maxItems: 256
+          items: {$ref: '#/components/schemas/GogExtra'}
+    ExtrasPatch:
+      type: object
+      required: [overrides]
+      additionalProperties: false
+      properties:
+        overrides:
+          type: array
+          minItems: 1
+          maxItems: 256
+          items:
+            type: object
+            required: [extra_id, decision]
+            additionalProperties: false
+            properties:
+              extra_id: {type: string, pattern: '^[0-9A-Za-z_-]{1,64}$'}
+              decision:
+                description: Podzbiór ExtrasDecision; null = powrót do decyzji automatycznej.
+                type: [string, 'null']
+                enum: [include_admin, exclude_admin, null]
+    DescriptionVariant:
+      type: object
+      required: [source, lang, ref_state, blocks, fetched_at, checked_at]
+      additionalProperties: false
+      properties:
+        source: {$ref: '#/components/schemas/DescriptionSource'}
+        lang: {$ref: '#/components/schemas/LanguageTag'}
+        ref_state: {$ref: '#/components/schemas/DescriptionRefState'}
+        resolved_from: {anyOf: [{type: string, maxLength: 128}, {type: 'null'}]}
+        blocks: {$ref: '#/components/schemas/DescriptionBlocks'}
+        fetched_at: {anyOf: [{$ref: '#/components/schemas/UnixMs'}, {type: 'null'}]}
+        checked_at: {anyOf: [{$ref: '#/components/schemas/UnixMs'}, {type: 'null'}]}
+    AdminDescriptions:
+      type: object
+      required: [game_id, choice, effective_source, variants]
+      additionalProperties: false
+      properties:
+        game_id: {$ref: '#/components/schemas/Id64'}
+        choice:
+          description: null = automat (manual > gog > steam > igdb).
+          anyOf: [{$ref: '#/components/schemas/DescriptionSource'}, {type: 'null'}]
+        effective_source: {anyOf: [{$ref: '#/components/schemas/DescriptionSource'}, {type: 'null'}]}
+        variants:
+          type: array
+          maxItems: 32
+          items: {$ref: '#/components/schemas/DescriptionVariant'}
+    AdminDescriptionsPut:
+      type: object
+      required: [choice]
+      additionalProperties: false
+      properties:
+        choice: {anyOf: [{$ref: '#/components/schemas/DescriptionSource'}, {type: 'null'}]}
+        manual:
+          anyOf:
+            - type: object
+              required: [lang, html]
+              additionalProperties: false
+              properties:
+                lang: {$ref: '#/components/schemas/LanguageTag'}
+                html: {type: string, maxLength: 65536}
+            - type: 'null'
+        refresh: {type: boolean, default: false, description: Kolejkuje description_resolve.}
+    AdminMediaItem:
+      type: object
+      required: [kind, sha256, source, chosen, w, h, mime, animated]
+      additionalProperties: false
+      properties:
+        kind: {$ref: '#/components/schemas/MediaKind'}
+        sha256: {$ref: '#/components/schemas/Sha256'}
+        source: {$ref: '#/components/schemas/MediaSource'}
+        chosen: {type: boolean}
+        w: {type: integer, minimum: 1, maximum: 16384}
+        h: {type: integer, minimum: 1, maximum: 16384}
+        mime: {type: string, enum: [image/webp, image/png, image/jpeg]}
+        animated: {type: boolean}
+    AdminMediaList:
+      type: object
+      required: [game_id, items]
+      additionalProperties: false
+      properties:
+        game_id: {$ref: '#/components/schemas/Id64'}
+        items:
+          type: array
+          maxItems: 256
+          items: {$ref: '#/components/schemas/AdminMediaItem'}
+    AdminMediaChoose:
+      type: object
+      required: [chosen]
+      additionalProperties: false
+      properties:
+        chosen:
+          type: array
+          minItems: 1
+          maxItems: 6
+          items:
+            type: object
+            required: [kind, sha256]
+            additionalProperties: false
+            properties:
+              kind: {$ref: '#/components/schemas/MediaKind'}
+              sha256: {$ref: '#/components/schemas/Sha256'}
+
+    # ---------------- admin: emulacja
+    LibraryRoot:
+      type: object
+      required: [id, kind, path, label, io_threads, files, games, adopted]
+      additionalProperties: false
+      properties:
+        id: {$ref: '#/components/schemas/Id64'}
+        kind: {$ref: '#/components/schemas/LibraryRootKind'}
+        path: {$ref: '#/components/schemas/ServerAbsPath'}
+        label: {$ref: '#/components/schemas/DisplayText'}
+        system_hint: {anyOf: [{$ref: '#/components/schemas/SystemId'}, {type: 'null'}]}
+        io_threads: {type: integer, minimum: 1, maximum: 4}
+        scan_interval_h: {type: integer, minimum: 1, maximum: 168, description: Tylko roms; domyślnie 24.}
+        files: {type: integer, minimum: 0}
+        files_changed: {type: integer, minimum: 0}
+        files_missing: {type: integer, minimum: 0}
+        games: {type: integer, minimum: 0}
+        adopted: {type: boolean, description: Tylko gog; true po zakończonym przejęciu.}
+        last_scan_at: {anyOf: [{$ref: '#/components/schemas/UnixMs'}, {type: 'null'}]}
+    LibraryRootList:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 64
+          items: {$ref: '#/components/schemas/LibraryRoot'}
+    LibraryRootCreate:
+      type: object
+      required: [kind, path]
+      additionalProperties: false
+      properties:
+        kind: {$ref: '#/components/schemas/LibraryRootKind'}
+        path: {$ref: '#/components/schemas/ServerAbsPath'}
+        label: {$ref: '#/components/schemas/DisplayText'}
+        system_hint: {anyOf: [{$ref: '#/components/schemas/SystemId'}, {type: 'null'}]}
+        io_threads: {type: integer, minimum: 1, maximum: 4, default: 2}
+        scan_interval_h: {type: integer, minimum: 1, maximum: 168, default: 24}
+    LibraryRootPatch:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        label: {$ref: '#/components/schemas/DisplayText'}
+        system_hint: {anyOf: [{$ref: '#/components/schemas/SystemId'}, {type: 'null'}]}
+        io_threads: {type: integer, minimum: 1, maximum: 4}
+        scan_interval_h: {type: integer, minimum: 1, maximum: 168}
+    DatSource:
+      type: object
+      required: [id, kind, system_id, version, sha256, entries, loaded_at]
+      additionalProperties: false
+      properties:
+        id: {$ref: '#/components/schemas/Id64'}
+        kind: {$ref: '#/components/schemas/DatKind'}
+        system_id: {anyOf: [{$ref: '#/components/schemas/SystemId'}, {type: 'null'}]}
+        version: {anyOf: [{type: string, maxLength: 64}, {type: 'null'}]}
+        sha256: {$ref: '#/components/schemas/Sha256'}
+        entries: {type: integer, minimum: 0, maximum: 2000000}
+        loaded_at: {anyOf: [{$ref: '#/components/schemas/UnixMs'}, {type: 'null'}]}
+        job_id: {anyOf: [{$ref: '#/components/schemas/Id64'}, {type: 'null'}]}
+    DatSourcePage:
+      type: object
+      required: [items, next_cursor]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 1000
+          items: {$ref: '#/components/schemas/DatSource'}
+        next_cursor: {anyOf: [{$ref: '#/components/schemas/Cursor'}, {type: 'null'}]}
+    BiosFile:
+      type: object
+      required: [sha256, name, system_id, size, md5, crc32, verified]
+      additionalProperties: false
+      properties:
+        sha256: {$ref: '#/components/schemas/Sha256'}
+        name: {$ref: '#/components/schemas/RelPathShort'}
+        system_id: {anyOf: [{$ref: '#/components/schemas/SystemId'}, {type: 'null'}]}
+        size: {type: integer, minimum: 0, maximum: 67108864}
+        md5: {type: string, pattern: '^[0-9a-f]{32}$'}
+        crc32: {type: integer, minimum: 0, maximum: 4294967295}
+        verified: {$ref: '#/components/schemas/BiosVerification'}
+    BiosOverview:
+      type: object
+      required: [systems, unassigned]
+      additionalProperties: false
+      properties:
+        systems:
+          type: array
+          maxItems: 128
+          items:
+            type: object
+            required: [system_id, package, requirements]
+            additionalProperties: false
+            properties:
+              system_id: {$ref: '#/components/schemas/SystemId'}
+              package: {anyOf: [{$ref: '#/components/schemas/PackageId'}, {type: 'null'}]}
+              requirements:
+                type: array
+                maxItems: 128
+                items:
+                  type: object
+                  required: [name, required, present]
+                  additionalProperties: false
+                  properties:
+                    name: {$ref: '#/components/schemas/RelPathShort'}
+                    md5: {anyOf: [{type: string, pattern: '^[0-9a-f]{32}$'}, {type: 'null'}]}
+                    required: {type: boolean}
+                    present: {type: boolean}
+                    sha256: {anyOf: [{$ref: '#/components/schemas/Sha256'}, {type: 'null'}]}
+                    verified: {anyOf: [{$ref: '#/components/schemas/BiosVerification'}, {type: 'null'}]}
+        unassigned:
+          type: array
+          maxItems: 1024
+          items: {$ref: '#/components/schemas/BiosFile'}
+    EmulatorRelease:
+      type: object
+      required: [id, emulator_id, channel, version, source_url, sha256, verified_by, state, package_ids, fetched_at]
+      additionalProperties: false
+      properties:
+        id: {$ref: '#/components/schemas/Id64'}
+        emulator_id: {$ref: '#/components/schemas/EmulatorId'}
+        channel: {$ref: '#/components/schemas/ReleaseChannel'}
+        version: {type: string, maxLength: 64}
+        source_url: {type: string, format: uri, maxLength: 2048, pattern: '^https://'}
+        source_digest: {anyOf: [{$ref: '#/components/schemas/Sha256'}, {type: 'null'}]}
+        sha256: {$ref: '#/components/schemas/Sha256'}
+        verified_by: {$ref: '#/components/schemas/VerificationMethod'}
+        state: {$ref: '#/components/schemas/EmulatorReleaseState'}
+        hold_reason: {anyOf: [{$ref: '#/components/schemas/ReleaseHoldReason'}, {type: 'null'}]}
+        savestate_version:
+          anyOf: [{type: string, maxLength: 64}, {type: 'null'}]
+          description: Wartość odczytana regułą stanów zapisu (ADR 0017); null = reguła none albo brak odczytu.
+        revoked_at: {anyOf: [{$ref: '#/components/schemas/UnixMs'}, {type: 'null'}]}
+        package_ids:
+          type: array
+          maxItems: 512
+          description: Pakiet emulatora i (dla RetroArch) pakiety rdzeni z tego wydania.
+          items: {$ref: '#/components/schemas/PackageId'}
+        fetched_at: {$ref: '#/components/schemas/UnixMs'}
+    EmulatorReleasePage:
+      type: object
+      required: [items, next_cursor]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 1000
+          items: {$ref: '#/components/schemas/EmulatorRelease'}
+        next_cursor: {anyOf: [{$ref: '#/components/schemas/Cursor'}, {type: 'null'}]}
+    AdminEmulator:
+      type: object
+      required: [id, family, display, source_type, update_policy, savestate_rule, channels]
+      additionalProperties: false
+      properties:
+        id: {$ref: '#/components/schemas/EmulatorId'}
+        family: {$ref: '#/components/schemas/EmulatorFamily'}
+        display: {type: string, maxLength: 64}
+        source_type:
+          description: Podzbiór ReleaseSourceType.
+          type: string
+          enum: [github_release, buildbot_stable]
+        update_policy: {$ref: '#/components/schemas/UpdatePolicy'}
+        savestate_rule: {$ref: '#/components/schemas/SavestateRuleKind'}
+        channels:
+          type: array
+          maxItems: 2
+          items:
+            type: object
+            required: [channel, current, pending]
+            additionalProperties: false
+            properties:
+              channel: {$ref: '#/components/schemas/ReleaseChannel'}
+              current: {anyOf: [{$ref: '#/components/schemas/EmulatorRelease'}, {type: 'null'}]}
+              pending:
+                type: array
+                maxItems: 16
+                items: {$ref: '#/components/schemas/EmulatorRelease'}
+    AdminEmulatorList:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 128
+          items: {$ref: '#/components/schemas/AdminEmulator'}
+    AdminEmulatorPatch:
+      type: object
+      required: [update_policy]
+      additionalProperties: false
+      properties:
+        update_policy: {$ref: '#/components/schemas/UpdatePolicy'}
+    ReleaseApprove:
+      type: object
+      required: [expected_sha256]
+      additionalProperties: false
+      properties:
+        expected_sha256: {$ref: '#/components/schemas/Sha256'}
+    ReleaseReject:
+      type: object
+      additionalProperties: false
+      properties:
+        reason: {type: string, maxLength: 256, pattern: '^[^\u0000-\u001F\u007F]*$'}
+
+    # ---------------- admin: system
+    Job:
+      type: object
+      required: [id, kind, target, state, priority, attempts, progress, created_at, updated_at]
+      additionalProperties: false
+      properties:
+        id: {$ref: '#/components/schemas/Id64'}
+        kind: {$ref: '#/components/schemas/ServerJobKind'}
+        target: {anyOf: [{type: string, maxLength: 128}, {type: 'null'}]}
+        state: {$ref: '#/components/schemas/ServerJobState'}
+        priority: {type: integer, minimum: 0, maximum: 100}
+        attempts: {type: integer, minimum: 0, maximum: 1000}
+        next_run_at: {anyOf: [{$ref: '#/components/schemas/UnixMs'}, {type: 'null'}]}
+        progress:
+          type: object
+          required: [done, total]
+          additionalProperties: false
+          properties:
+            done: {$ref: '#/components/schemas/Bytes'}
+            total: {$ref: '#/components/schemas/Bytes'}
+        error:
+          anyOf:
+            - type: object
+              required: [code]
+              additionalProperties: false
+              properties:
+                code: {$ref: '#/components/schemas/ErrorCode'}
+                detail: {type: string, maxLength: 512}
+            - type: 'null'
+        created_at: {$ref: '#/components/schemas/UnixMs'}
+        updated_at: {$ref: '#/components/schemas/UnixMs'}
+    JobPage:
+      type: object
+      required: [items, next_cursor]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 1000
+          items: {$ref: '#/components/schemas/Job'}
+        next_cursor: {anyOf: [{$ref: '#/components/schemas/Cursor'}, {type: 'null'}]}
+    JobCreate:
+      type: object
+      required: [kind]
+      additionalProperties: false
+      properties:
+        kind:
+          description: Podzbiór ServerJobKind.
+          type: string
+          enum: [emu_check, rom_index, gog_verify, client_release_check, launchbox_sync, media_fetch, description_resolve, gc]
+        target:
+          anyOf:
+            - {type: string, pattern: '^([0-9]{1,16}|[a-z0-9_]{1,32})$'}
+            - type: 'null'
+    Settings:
+      type: object
+      additionalProperties: false
+      description: Klucze ustawień serwera (C-17). Jednostka w opisie. Ustawienia bezpieczeństwa (nasłuchy, strefa publiczna, UPnP, TLS) są tylko w pliku konfiguracyjnym serwera (T-62).
+      properties:
+        gog.check_interval: {type: integer, minimum: 1, maximum: 30, description: Dni; domyślnie 7.}
+        gog.library_refresh_interval: {type: integer, minimum: 1, maximum: 168, description: Godziny; domyślnie 24.}
+        emu.check_interval: {type: integer, minimum: 1, maximum: 168, description: Godziny; domyślnie 24.}
+        media.fetch_concurrency: {type: integer, minimum: 1, maximum: 8, description: Domyślnie 4.}
+        gog.adopt_io_threads: {type: integer, minimum: 1, maximum: 8, description: Wątki I/O przejęcia; domyślnie 4.}
+        gog.verify_interval: {type: integer, minimum: 7, maximum: 365, description: Dni między pełną weryfikacją magazynu GOG (gog_verify); domyślnie 90.}
+        client.check_interval: {type: integer, minimum: 1, maximum: 168, description: Godziny; sprawdzanie wydań klienta w GitHub Releases; domyślnie 24.}
+        descriptions.recheck_days: {type: integer, minimum: 1, maximum: 90, description: Domyślnie 7.}
+        library.tombstone_days: {type: integer, minimum: 7, maximum: 365, description: Dni przechowywania usuniętych gier w dzienniku zmian; domyślnie 90.}
+    SettingsView:
+      type: object
+      required: [values, defaults]
+      additionalProperties: false
+      properties:
+        values: {$ref: '#/components/schemas/Settings'}
+        defaults: {$ref: '#/components/schemas/Settings'}
+    SettingsPatch:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      description: Te same klucze co Settings; wartość null przywraca domyślną.
+      properties:
+        gog.check_interval: {type: [integer, 'null'], minimum: 1, maximum: 30}
+        gog.library_refresh_interval: {type: [integer, 'null'], minimum: 1, maximum: 168}
+        emu.check_interval: {type: [integer, 'null'], minimum: 1, maximum: 168}
+        media.fetch_concurrency: {type: [integer, 'null'], minimum: 1, maximum: 8}
+        gog.adopt_io_threads: {type: [integer, 'null'], minimum: 1, maximum: 8}
+        gog.verify_interval: {type: [integer, 'null'], minimum: 7, maximum: 365}
+        client.check_interval: {type: [integer, 'null'], minimum: 1, maximum: 168}
+        descriptions.recheck_days: {type: [integer, 'null'], minimum: 1, maximum: 90}
+        library.tombstone_days: {type: [integer, 'null'], minimum: 7, maximum: 365}
+    SecretPut:
+      type: object
+      required: [value]
+      additionalProperties: false
+      properties:
+        value:
+          type: string
+          minLength: 1
+          maxLength: 4096
+          writeOnly: true
+          pattern: '^[^\u0000-\u001F\u007F]+$'
+    SecretStatusList:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 16
+          items:
+            type: object
+            required: [name, set, updated_at]
+            additionalProperties: false
+            properties:
+              name: {$ref: '#/components/schemas/SecretName'}
+              set: {type: boolean}
+              updated_at: {anyOf: [{$ref: '#/components/schemas/UnixMs'}, {type: 'null'}]}

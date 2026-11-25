@@ -1,0 +1,34 @@
+# ADR 0007: sieć: LAN, Tailscale i port publiczny
+
+**Status:** przyjęta (D10, O-8, decyzja części 5 z 2026-11-25). Zrewidowana 2026-11-25: zastępuje wariant „LAN + Tailscale, bez portu publicznego” (D5).
+
+## Kontekst
+Konta mają tylko domownicy, ale system musi działać poza domem, jak dziś: przez Tailscale i przez publiczny port (O-8). Stary serwer miał port publiczny z opcjonalnym UPnP, limitem połączeń i blokadami po błędnych kluczach (`public.py`, AUDYT-EMUSTARTNXT §2.1, §2.3: 20 złych kluczy w 10 min → blokada 30 min, max 32 połączenia). Administracja serwera jest wyłącznie lokalna (ADR 0019).
+
+## Decyzja
+- **Dwa nasłuchy, dwie strefy (`NetworkZone`):**
+  - **prywatny** (`private`): adresy LAN i Tailscale serwera z konfiguracji (nie `0.0.0.0`) i loopback; akceptuje peera z loopbacka, RFC 1918, link-local, ULA `fc00::/7`, Tailscale `100.64.0.0/10` i `fd7a:115c:a1e0::/48`; IPv4-mapped normalizowany przed sprawdzeniem; tylko adres peera TCP, nigdy `X-Forwarded-For` (T-14);
+  - **publiczny** (`public`): osobny port, **domyślnie wyłączony**, włączany w pliku konfiguracyjnym serwera (nie przez API, T-62). Każde żądanie z tego nasłuchu jest publiczne, także z adresu prywatnego.
+- **UPnP opcjonalnie:** `public.upnp = false` domyślnie; mapuje tylko port publiczny, odnawia dzierżawę, a adres sterujący IGD musi leżeć w LAN (koncepcja testu `test_from_location_rejects_control_url_outside_lan`).
+- **Ochrona strefy publicznej (koncepcja `public.py`):**
+  - ≤ 32 połączenia łącznie, ≤ 4 na adres, ≤ 10 żądań/s na adres;
+  - 20 nieudanych uwierzytelnień (zły `device_token`, `access_token`, hasło, kod) w 10 min z adresu → blokada adresu 30 min, kolejne blokady podwajane do 24 h; licznik także per login (T-05);
+  - `/info` zwraca tylko `server_id`, `api`, `zone`, `server_time` (T-10);
+  - rejestracja urządzeń domyślnie wyłączona (`public.allow_enroll`);
+  - zatwierdzanie urządzeń (`/devices/pending*`) niedostępne;
+  - pozostałe trasy klienta (biblioteka, pakiety, chunki, aktualizacje, WS) działają jak w LAN, z tym samym TLS i pinem SPKI.
+- **Administracja tylko lokalnie:** sieciowe API nie ma tras administracji serwera (logowanie GOG, sekrety, importy, konta, emulatory, ustawienia). Panel działa przez named pipe na komputerze serwera (ADR 0019), więc żaden port, także prywatny i Tailscale, go nie udostępnia.
+- **Klient:** trzyma adresy LAN, Tailscale i publiczny (`server.urls_json`) i próbuje ich po kolei z tym samym pinem; strefę zna z `TokenResponse.zone` i `hello.zone`.
+- **API:** prefiks `/api/v1`. Ruch wychodzący (GOG, GitHub, buildbot, LaunchBox, IGDB, Steam, SteamGridDB) z serwera, z allowlistą hostów per źródło (T-28, T-52, T-65). **Jedyny wyjątek po stronie klienta:** pobieranie awaryjne grafik bezpośrednio od SteamGridDB, LaunchBox i IGDB, gdy serwer jest niedostępny (ADR 0020, część 7 pkt 5).
+- **Zapora Windows:** reguła dla portu prywatnego ograniczona do zakresów prywatnych; reguła portu publicznego tworzona tylko przy włączonym nasłuchu publicznym.
+- **Wspólne:** walidacja `Host` (lista nazw serwera), `Origin` → 403, `Content-Type: application/json` dla treści JSON (T-15); limity nagłówków, treści, czasów i połączeń z `openapi.yaml` (T-19).
+
+## Konsekwencje
+- Port publiczny wystawia na internet uwierzytelnianie, parser HTTP/TLS i serwowanie chunków. Bez tras administracji i rejestracji skutkiem przejęcia `device_token` jest dostęp do biblioteki (gry, ROM-y, BIOS-y), nie do serwera.
+- Filtr adresów to druga linia obrony, nie zastępuje uwierzytelniania.
+- `100.64.0.0/10` jest też używane przez CGNAT dostawców; dlatego nasłuch prywatny wiąże się z konkretnym adresem interfejsu Tailscale, a nie z całą przestrzenią.
+
+## Historia zmian
+- 2026-11-25: pierwsza wersja (LAN + Tailscale, bez portu publicznego).
+- 2026-11-25 (rewizja): port publiczny i opcjonalne UPnP (O-8, część 5); dwie strefy; limity i blokady jak w `public.py`; administracja wyłącznie lokalna (ADR 0019), więc C-14 („tylko z sieci prywatnej” dla tras admin) jest nieaktualne.
+- 2026-11-25 (rewizja, część 7 pkt 5): wyjątek dla pobierania awaryjnego grafik przez klienta.

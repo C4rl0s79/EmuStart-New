@@ -1,0 +1,1495 @@
+openapi: 3.1.0
+info:
+  title: EmuStart New, lokalne API panelu administracji
+  version: 1.0.0-draft.2
+  summary: Kontrakt panelu administracji es-admin ↔ es-server, wyłącznie lokalnie na komputerze serwera.
+  description: |
+    Status: Etap 1, rewizja 2026-11-25 (PODSUMOWANIE części 6–8: administracja lokalna bez UAC, biblioteka na dyskach serwera). Właściciel: solution-architect (ADR 0013). Mechanizm dostępu: ADR 0019.
+
+    ## Transport i dostęp
+    - Windows: named pipe `\\.\pipe\es-server-admin` tworzony przez proces serwera z `FILE_FLAG_FIRST_PIPE_INSTANCE`, `PIPE_REJECT_REMOTE_CLIENTS` i deskryptorem bezpieczeństwa: dostęp tylko dla **SID konta Windows, na którym działa serwer** (i `SYSTEM`). Panel `es-admin.exe` działa **bez UAC** (manifest `asInvoker`) na tym samym koncie.
+    - Serwer przy każdym połączeniu: `ImpersonateNamedPipeClient` → SID użytkownika tokenu klienta = SID konta serwera; `GetNamedPipeClientSessionId` = `WTSGetActiveConsoleSessionId()` (sesja konsoli: lokalnie, zdalny dostęp do sesji konsoli, zdalny dostęp do sesji konsoli; sesja RDP odrzucana). Inaczej rozłączenie bez odpowiedzi. Szczegóły i wariant usługi: ADR 0019.
+    - Linux (budowany w CI, ADR 0019): gniazdo Unix `/run/es-server/admin.sock`, tryb 0660, grupa `es-admin`, `SO_PEERCRED` z uid w grupie.
+    - Protokół: HTTP/1.1 + JSON jak w `openapi.yaml` (ten sam router, problem+json, `ErrorCode`), ale po pipe, bez TLS, bez tokenów i bez hasła. Prefiks `/api/v1`. Brak nasłuchu TCP dla tych tras: żądanie `/admin/*` przez sieć → 404.
+    - Pliki: schematy, parametry i odpowiedzi są w `openapi.yaml` (`openapi.yaml#/components/...`), żeby nie duplikować kontraktu.
+
+    ## Rozszerzenia
+    - `x-es-requires.auth: local` = połączenie przez pipe/gniazdo po kontrolach wyżej.
+    - Każda operacja zmieniająca stan zapisuje `audit_log` z `actor = local:<SID|uid>`.
+    - Zdarzenia `job.progress` i `gog.auth_required` panel odbiera przez `GET /admin/events` (WebSocket po tym samym pipe, protokół z events.md bez `auth`).
+servers:
+  - url: http://localpipe/api/v1
+    description: Adres symboliczny; transport to named pipe albo gniazdo Unix.
+security: []
+tags:
+  - name: admin-accounts
+  - name: admin-gog
+  - name: admin-library
+  - name: admin-content
+  - name: admin-emulation
+  - name: admin-system
+
+paths:
+  # ---------------------------------------------------------------- konta i urządzenia
+  /admin/users:
+    get:
+      operationId: adminListUsers
+      tags: [admin-accounts]
+      summary: Konta
+      x-es-requires: {auth: local}
+      x-es-errors: [unauthorized, forbidden, validation_failed, rate_limited]
+      parameters:
+        - $ref: 'openapi.yaml#/components/parameters/Cursor'
+        - $ref: 'openapi.yaml#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/AdminUserPage'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+    post:
+      operationId: adminCreateUser
+      tags: [admin-accounts]
+      summary: Nowe konto
+      x-es-requires: {auth: local}
+      x-es-max-body: 4096
+      x-es-errors: [unauthorized, forbidden, bad_request, validation_failed, conflict, limit_exceeded, rate_limited]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: 'openapi.yaml#/components/schemas/AdminUserCreate'}
+      responses:
+        '201':
+          description: Utworzono.
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/AdminUser'}
+        '400': {$ref: 'openapi.yaml#/components/responses/BadRequest'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '409': {$ref: 'openapi.yaml#/components/responses/Conflict'}
+        '413': {$ref: 'openapi.yaml#/components/responses/PayloadTooLarge'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
+  /admin/users/{user_id}:
+    patch:
+      operationId: adminPatchUser
+      tags: [admin-accounts]
+      summary: Zmiana roli, hasła, konta Steam, blokady konta
+      description: >-
+        Zabrania odebrania roli admin lub zablokowania ostatniego aktywnego administratora (409). disabled = true
+        unieważnia access_tokens wszystkich urządzeń konta i zamyka ich WS kodem 4001. Zmiana roli wysyła ponownie hello
+        do połączeń konta (events.md §4).
+      x-es-requires: {auth: local}
+      x-es-max-body: 4096
+      x-es-errors: [unauthorized, forbidden, not_found, bad_request, validation_failed, conflict, limit_exceeded, rate_limited]
+      parameters:
+        - $ref: 'openapi.yaml#/components/parameters/UserIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: 'openapi.yaml#/components/schemas/AdminUserPatch'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/AdminUser'}
+        '400': {$ref: 'openapi.yaml#/components/responses/BadRequest'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '409': {$ref: 'openapi.yaml#/components/responses/Conflict'}
+        '413': {$ref: 'openapi.yaml#/components/responses/PayloadTooLarge'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+    delete:
+      operationId: adminDeleteUser
+      tags: [admin-accounts]
+      summary: Usunięcie konta (kaskadowo urządzenia)
+      x-es-requires: {auth: local}
+      x-es-errors: [unauthorized, forbidden, not_found, conflict, validation_failed, rate_limited]
+      parameters:
+        - $ref: 'openapi.yaml#/components/parameters/UserIdPath'
+      responses:
+        '204': {description: Usunięto.}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '409': {$ref: 'openapi.yaml#/components/responses/Conflict'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
+  /admin/enroll-codes:
+    get:
+      operationId: adminListEnrollCodes
+      tags: [admin-accounts]
+      summary: Aktywne kody rejestracji (bez treści kodu)
+      x-es-requires: {auth: local}
+      x-es-errors: [unauthorized, forbidden, rate_limited]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/EnrollCodeList'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+    post:
+      operationId: adminCreateEnrollCode
+      tags: [admin-accounts]
+      summary: Jednorazowy kod rejestracji (≤ 10 min)
+      description: >-
+        Treść kodu zwracana tylko raz; w bazie tylko hash (enroll_codes.code_hash). enroll_uri służy do kodu QR
+        i zawiera adres serwera, kod i odcisk certyfikatu; nie jest adresem HTTP.
+      x-es-requires: {auth: local}
+      x-es-max-body: 1024
+      x-es-errors: [unauthorized, forbidden, not_found, bad_request, validation_failed, limit_exceeded, rate_limited]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: 'openapi.yaml#/components/schemas/EnrollCodeCreate'}
+      responses:
+        '201':
+          description: Utworzono.
+          headers:
+            Cache-Control: {$ref: 'openapi.yaml#/components/headers/CacheControlNoStore'}
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/EnrollCodeCreated'}
+        '400': {$ref: 'openapi.yaml#/components/responses/BadRequest'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '413': {$ref: 'openapi.yaml#/components/responses/PayloadTooLarge'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
+  /admin/enroll-codes/{code_id}:
+    delete:
+      operationId: adminRevokeEnrollCode
+      tags: [admin-accounts]
+      summary: Unieważnienie niewykorzystanego kodu
+      x-es-requires: {auth: local}
+      x-es-errors: [unauthorized, forbidden, not_found, validation_failed, rate_limited]
+      parameters:
+        - name: code_id
+          in: path
+          required: true
+          schema: {$ref: 'openapi.yaml#/components/schemas/Id64'}
+      responses:
+        '204': {description: Unieważniono.}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
+  /admin/enroll-requests:
+    get:
+      operationId: adminListEnrollRequests
+      tags: [admin-accounts]
+      summary: Zgłoszenia rejestracji bez kodu, czekające na decyzję
+      x-es-requires: {auth: local}
+      x-es-errors: [unauthorized, forbidden, rate_limited]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/EnrollRequestList'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
+  /admin/enroll-requests/{request_id}/decision:
+    post:
+      operationId: adminDecideEnrollRequest
+      tags: [admin-accounts]
+      summary: Zatwierdzenie albo odrzucenie zgłoszenia
+      description: Zgłoszenie już rozstrzygnięte albo wygasłe → 409.
+      x-es-requires: {auth: local}
+      x-es-max-body: 256
+      x-es-errors: [unauthorized, forbidden, not_found, conflict, bad_request, validation_failed, limit_exceeded, rate_limited]
+      parameters:
+        - name: request_id
+          in: path
+          required: true
+          schema: {$ref: 'openapi.yaml#/components/schemas/Id64'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: 'openapi.yaml#/components/schemas/EnrollDecision'}
+      responses:
+        '204': {description: Zapisano decyzję.}
+        '400': {$ref: 'openapi.yaml#/components/responses/BadRequest'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '409': {$ref: 'openapi.yaml#/components/responses/Conflict'}
+        '413': {$ref: 'openapi.yaml#/components/responses/PayloadTooLarge'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
+  /admin/devices:
+    get:
+      operationId: adminListDevices
+      tags: [admin-accounts]
+      summary: Urządzenia wszystkich kont
+      x-es-requires: {auth: local}
+      x-es-errors: [unauthorized, forbidden, validation_failed, rate_limited]
+      parameters:
+        - name: user_id
+          in: query
+          required: false
+          schema: {$ref: 'openapi.yaml#/components/schemas/Id64'}
+        - name: state
+          in: query
+          required: false
+          schema: {$ref: 'openapi.yaml#/components/schemas/DeviceState'}
+        - $ref: 'openapi.yaml#/components/parameters/Cursor'
+        - $ref: 'openapi.yaml#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/AdminDevicePage'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
+  /admin/devices/{device_id}:
+    get:
+      operationId: adminGetDevice
+      tags: [admin-accounts]
+      summary: Urządzenie z raportami instalacji i zadań (wgląd)
+      x-es-requires: {auth: local}
+      x-es-errors: [unauthorized, forbidden, not_found, validation_failed, rate_limited]
+      parameters:
+        - $ref: 'openapi.yaml#/components/parameters/DeviceIdPath'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/AdminDeviceDetail'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+    delete:
+      operationId: adminRevokeDevice
+      tags: [admin-accounts]
+      summary: Unieważnienie dowolnego urządzenia
+      description: Skutek jak DELETE /devices/{device_id} (device.revoked, zamknięcie WS 4004).
+      x-es-requires: {auth: local}
+      x-es-errors: [unauthorized, forbidden, not_found, validation_failed, rate_limited]
+      parameters:
+        - $ref: 'openapi.yaml#/components/parameters/DeviceIdPath'
+      responses:
+        '204': {description: Unieważniono.}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
+  # ---------------------------------------------------------------- admin: GOG
+  /admin/gog/login/start:
+    post:
+      operationId: adminGogLoginStart
+      tags: [admin-gog]
+      summary: Początek logowania serwera do GOG
+      description: |
+        Zwraca `auth_url` (strona logowania GOG z publicznym `client_id` Galaxy i `redirect_uri`, bez sekretów i tokenów) i `login_id` ważny 10 min.
+        Klient otwiera `auth_url` w przeglądarce. Administrator wkleja adres końcowy z `code=` do `finish`.
+        Stan logowania trzyma pamięć serwera (restart unieważnia `login_id`). Nowy `start` unieważnia poprzedni `login_id`.
+      x-es-requires: {auth: local}
+      x-es-max-body: 0
+      x-es-errors: [unauthorized, forbidden, rate_limited]
+      responses:
+        '200':
+          description: OK
+          headers:
+            Cache-Control: {$ref: 'openapi.yaml#/components/headers/CacheControlNoStore'}
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/GogLoginStart'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
+  /admin/gog/login/finish:
+    post:
+      operationId: adminGogLoginFinish
+      tags: [admin-gog]
+      summary: Zakończenie logowania (kod w treści żądania, nigdy w URL)
+      description: |
+        - Treść: `redirect_url` (wklejony adres; host musi być `embed.gog.com`, ścieżka `/on_login_success`) albo sam `code`.
+        - Serwer wyciąga `code` i wymienia go na tokeny wyłącznie przez POST z treścią formularza (ADR 0001).
+        - Tokeny trafiają do `SecretStore`; odpowiedź ich nie zawiera.
+        - GOG odrzucił kod → 422 `validation_failed`; GOG niedostępny → 502.
+        - Nie loguje treści żądania.
+      x-es-requires: {auth: local}
+      x-es-max-body: 8192
+      x-es-errors: [unauthorized, forbidden, not_found, bad_request, validation_failed, limit_exceeded, upstream_unavailable, rate_limited]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: 'openapi.yaml#/components/schemas/GogLoginFinish'}
+      responses:
+        '200':
+          description: Połączono.
+          headers:
+            Cache-Control: {$ref: 'openapi.yaml#/components/headers/CacheControlNoStore'}
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/GogStatus'}
+        '400': {$ref: 'openapi.yaml#/components/responses/BadRequest'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '413': {$ref: 'openapi.yaml#/components/responses/PayloadTooLarge'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+        '502': {$ref: 'openapi.yaml#/components/responses/BadGateway'}
+
+  /admin/gog/status:
+    get:
+      operationId: adminGogStatus
+      tags: [admin-gog]
+      summary: Stan konta GOG serwera i harmonogramu
+      x-es-requires: {auth: local}
+      x-es-errors: [unauthorized, forbidden, rate_limited]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/GogStatus'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
+  /admin/gog/sync:
+    post:
+      operationId: adminGogSync
+      tags: [admin-gog]
+      summary: Ręczne odświeżenie listy gier albo sprawdzenie buildów
+      description: >-
+        Kolejkuje zadania gog_library_refresh albo gog_check (dla wskazanych produktów lub wszystkich, rozłożone z limitem
+        1 żądanie/s). Zadanie tego samego rodzaju i celu już w kolejce → zwracany jest jego id (bez duplikatu).
+        Konto GOG niepołączone lub wymaga logowania → 409 gog_auth_required.
+      x-es-requires: {auth: local}
+      x-es-max-body: 32768
+      x-es-errors: [unauthorized, forbidden, bad_request, validation_failed, gog_auth_required, limit_exceeded, rate_limited]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: 'openapi.yaml#/components/schemas/GogSyncRequest'}
+      responses:
+        '202':
+          description: Zakolejkowano.
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/JobsCreated'}
+        '400': {$ref: 'openapi.yaml#/components/responses/BadRequest'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '409': {$ref: 'openapi.yaml#/components/responses/Conflict'}
+        '413': {$ref: 'openapi.yaml#/components/responses/PayloadTooLarge'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
+  /admin/gog/account:
+    delete:
+      operationId: adminGogDisconnect
+      tags: [admin-gog]
+      summary: Odłączenie konta GOG (usuwa tokeny z SecretStore)
+      description: Pobrane gry i wersje zostają; zadania GOG w kolejce przechodzą w cancelled.
+      x-es-requires: {auth: local}
+      x-es-errors: [unauthorized, forbidden, rate_limited]
+      responses:
+        '204': {description: Odłączono.}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
+  # ---------------------------------------------------------------- admin: przejęcie archiwum GogGui na miejscu (ADR 0016)
+  /admin/gog/adopt:
+    post:
+      operationId: adminStartGogAdopt
+      tags: [admin-library]
+      summary: Jednorazowe przejęcie archiwum GogGui na miejscu jako magazynu GOG serwera (zadanie gog_adopt)
+      description: |
+        `root_id` wskazuje korzeń `kind = gog` (np. `<rom_root>\gog`), `target` to katalog w magazynie serwera (domyślnie `<server_data>\store\gog`). Przejęcie **nie kopiuje danych** (ADR 0016, PODSUMOWANIE część 9):
+        - archiwum jest **przenoszone** jedną zmianą nazwy katalogu (`MoveFileExW` bez `MOVEFILE_COPY_ALLOWED`, atomowo na NTFS); źródło i cel muszą być na tym samym woluminie (`GetVolumePathNameW`, `VolumeSerialNumber`), inaczej 409 `conflict` bez kopiowania; cel nie może istnieć (409);
+        - kolejność faz (`gog_adoption.phase`): `checked` → `marked` (znacznik) → `moving` → `moved` (`library_roots.path` = cel) → `cleaned` → `indexing` → `done`; po awarii serwer wznawia według fazy i istnienia źródła i celu;
+        - warunki: `archive.json` ma `format = goggui-depot-archive` i `version = 1` (inaczej 422 `unsupported_format`); brak pliku blokady GogGui w użyciu (inaczej 409);
+        - znacznik (blokada drugiego piszącego): zapis atomowy `archive.json` jako `{"format":"es-server-gog-store","version":1,"server_id":…}` (kopia `archive.json.goggui`), od tej chwili GogGui odmawia otwarcia; plik `es-server.lock` otwarty na wyłączność przez proces serwera;
+        - krok 2: dokończenie faz `committed`, `cleanup`, `cleanup_failed` według zamrożonej listy, tylko dla plików bez odwołań z rekordów `complete`; usunięcie `*.tmp`, `*.gogpart`; `exchange/` pomijany;
+        - krok 3 (wznawialny, `adopt_records`): dla każdego chunka z rekordów `complete`: MD5 skompresowanego = nazwa → inflate z limitem → MD5 po dekompresji → SHA-256 → wiersz `chunks` z lokalizacją `gog_chunk` (plik zostaje pod `chunks/ab/cd/<md5>`); chunk zły albo brakujący → rekord `incomplete` i `gog_ingest` dociąga go z CDN na to samo miejsce;
+        - krok 4: extras GogGui indeksowane jako `file_objects` i `root_file_paths` (SHA-256 pliku), EsManifest i EsIndex do `<server_data>/store`, commit wersji.
+        Przejęcie już trwa albo zakończone → 409. Po zakończeniu korzeń GOG jest wyłącznym magazynem GOG serwera; tylko serwer w nim pisze.
+      x-es-requires: {auth: local}
+      x-es-max-body: 1024
+      x-es-errors: [bad_request, validation_failed, not_found, unsupported_format, conflict, insufficient_space, limit_exceeded]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: 'openapi.yaml#/components/schemas/GogAdoptRequest'}
+      responses:
+        '202':
+          description: Zadanie gog_adopt zakolejkowane.
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/GogAdoptStatus'}
+        '400': {$ref: 'openapi.yaml#/components/responses/BadRequest'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '409': {$ref: 'openapi.yaml#/components/responses/Conflict'}
+        '413': {$ref: 'openapi.yaml#/components/responses/PayloadTooLarge'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+        '507': {$ref: 'openapi.yaml#/components/responses/InsufficientStorage'}
+    get:
+      operationId: adminGetGogAdopt
+      tags: [admin-library]
+      summary: Stan przejęcia i opcjonalnie strona rekordów
+      x-es-requires: {auth: local}
+      x-es-errors: [not_found, validation_failed]
+      parameters:
+        - name: records
+          in: query
+          required: false
+          schema: {$ref: 'openapi.yaml#/components/schemas/ImportRecordState'}
+        - $ref: 'openapi.yaml#/components/parameters/Cursor'
+        - $ref: 'openapi.yaml#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/GogAdoptStatus'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
+  /admin/gog/adopt/{action}:
+    post:
+      operationId: adminControlGogAdopt
+      tags: [admin-library]
+      summary: Pauza (dokańcza bieżący chunk) albo wznowienie przejęcia
+      x-es-requires: {auth: local}
+      x-es-max-body: 0
+      x-es-errors: [not_found, conflict, validation_failed]
+      parameters:
+        - name: action
+          in: path
+          required: true
+          schema: {type: string, enum: [pause, resume]}
+      responses:
+        '202':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/GogAdoptStatus'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '409': {$ref: 'openapi.yaml#/components/responses/Conflict'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
+  # ---------------------------------------------------------------- admin: treść
+  /admin/extras/{product_id}:
+    get:
+      operationId: adminGetExtras
+      tags: [admin-content]
+      summary: Extras produktu z klasyfikacją
+      x-es-requires: {auth: local}
+      x-es-errors: [unauthorized, forbidden, not_found, validation_failed, rate_limited]
+      parameters:
+        - $ref: 'openapi.yaml#/components/parameters/GogProductIdPath'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/ExtrasList'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+    patch:
+      operationId: adminPatchExtras
+      tags: [admin-content]
+      summary: Ręczna korekta decyzji (include_admin, exclude_admin, null = automat)
+      description: Zmiana kolejkuje gog_ingest pakietu gogx:{product_id}; odpowiedź zawiera job_id.
+      x-es-requires: {auth: local}
+      x-es-max-body: 32768
+      x-es-errors: [unauthorized, forbidden, not_found, bad_request, validation_failed, gog_auth_required, limit_exceeded, rate_limited]
+      parameters:
+        - $ref: 'openapi.yaml#/components/parameters/GogProductIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: 'openapi.yaml#/components/schemas/ExtrasPatch'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/ExtrasList'}
+        '400': {$ref: 'openapi.yaml#/components/responses/BadRequest'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '409': {$ref: 'openapi.yaml#/components/responses/Conflict'}
+        '413': {$ref: 'openapi.yaml#/components/responses/PayloadTooLarge'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
+  /admin/descriptions/{game_id}:
+    get:
+      operationId: adminGetDescriptions
+      tags: [admin-content]
+      summary: Wszystkie warianty opisu gry, wybór źródła
+      x-es-requires: {auth: local}
+      x-es-errors: [unauthorized, forbidden, not_found, validation_failed, rate_limited]
+      parameters:
+        - $ref: 'openapi.yaml#/components/parameters/AdminGameIdPath'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/AdminDescriptions'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+    put:
+      operationId: adminPutDescriptions
+      tags: [admin-content]
+      summary: Wybór źródła, opis ręczny, ponowne rozwiązanie odwołań
+      description: >-
+        Opis ręczny jest sanityzowany na serwerze tą samą allowlistą co inne (p, br, ul, li, b, i, h3; ADR 0012);
+        usunięte znaczniki nie powodują błędu. Wynik wysyła game.changed z polem description.
+      x-es-requires: {auth: local}
+      x-es-max-body: 131072
+      x-es-errors: [unauthorized, forbidden, not_found, bad_request, validation_failed, limit_exceeded, rate_limited]
+      parameters:
+        - $ref: 'openapi.yaml#/components/parameters/AdminGameIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: 'openapi.yaml#/components/schemas/AdminDescriptionsPut'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/AdminDescriptions'}
+        '400': {$ref: 'openapi.yaml#/components/responses/BadRequest'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '413': {$ref: 'openapi.yaml#/components/responses/PayloadTooLarge'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
+  /admin/media/{game_id}:
+    get:
+      operationId: adminGetMedia
+      tags: [admin-content]
+      summary: Wszystkie grafiki gry ze źródłami
+      x-es-requires: {auth: local}
+      x-es-errors: [unauthorized, forbidden, not_found, validation_failed, rate_limited]
+      parameters:
+        - $ref: 'openapi.yaml#/components/parameters/AdminGameIdPath'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/AdminMediaList'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+    patch:
+      operationId: adminChooseMedia
+      tags: [admin-content]
+      summary: Wybór grafiki dla rodzajów (wysyła media.changed)
+      x-es-requires: {auth: local}
+      x-es-max-body: 4096
+      x-es-errors: [unauthorized, forbidden, not_found, bad_request, validation_failed, limit_exceeded, rate_limited]
+      parameters:
+        - $ref: 'openapi.yaml#/components/parameters/AdminGameIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: 'openapi.yaml#/components/schemas/AdminMediaChoose'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/AdminMediaList'}
+        '400': {$ref: 'openapi.yaml#/components/responses/BadRequest'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '413': {$ref: 'openapi.yaml#/components/responses/PayloadTooLarge'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
+  /admin/media/{game_id}/{kind}:
+    post:
+      operationId: adminUploadMedia
+      tags: [admin-content]
+      summary: Wgranie własnej grafiki (source = manual, od razu wybrana)
+      description: >-
+        Typ ustalany z sygnatury bajtów, nie z Content-Type; niezgodność → 422 unsupported_format. Dekodowanie z limitem
+        16384 × 16384 px i 256 klatek animacji (bomby dekompresji → 413 decompression_limit). Metadane EXIF/ICC usuwane.
+      x-es-requires: {auth: local}
+      x-es-max-body: 16777216
+      x-es-errors: [unauthorized, forbidden, not_found, bad_request, validation_failed, unsupported_format, decompression_limit, limit_exceeded, insufficient_space, rate_limited]
+      parameters:
+        - $ref: 'openapi.yaml#/components/parameters/AdminGameIdPath'
+        - name: kind
+          in: path
+          required: true
+          schema: {$ref: 'openapi.yaml#/components/schemas/MediaKind'}
+      requestBody:
+        required: true
+        content:
+          image/png:
+            schema: {type: string, contentMediaType: image/png}
+          image/jpeg:
+            schema: {type: string, contentMediaType: image/jpeg}
+          image/webp:
+            schema: {type: string, contentMediaType: image/webp}
+      responses:
+        '201':
+          description: Dodano.
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/AdminMediaItem'}
+        '400': {$ref: 'openapi.yaml#/components/responses/BadRequest'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '413': {$ref: 'openapi.yaml#/components/responses/PayloadTooLarge'}
+        '415': {$ref: 'openapi.yaml#/components/responses/UnsupportedMediaType'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+        '507': {$ref: 'openapi.yaml#/components/responses/InsufficientStorage'}
+
+  # ---------------------------------------------------------------- admin: emulacja
+  /admin/library-roots:
+    get:
+      operationId: adminListLibraryRoots
+      tags: [admin-library]
+      summary: Korzenie biblioteki na dyskach serwera (GOG i ROM-y, ADR 0016)
+      x-es-requires: {auth: local}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/LibraryRootList'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+    post:
+      operationId: adminCreateLibraryRoot
+      tags: [admin-library]
+      summary: Dodanie korzenia biblioteki (lokalny katalog serwera, np. <rom_root>\roms)
+      description: |
+        Walidacja `path`: kanonizacja (`GetFinalPathNameByHandleW` / `realpath`), istniejący katalog na dysku lokalnym serwera (UNC odrzucane, ADR 0016), poza `<server_data>` i katalogami systemowymi; korzeń równy, nadrzędny albo podrzędny względem innego korzenia → 409.
+        Co najwyżej jeden korzeń `kind = gog`. Dodanie korzenia `roms` kolejkuje `rom_index`; dodanie korzenia `gog` nie uruchamia przejęcia (`POST /admin/gog/adopt`).
+      x-es-requires: {auth: local}
+      x-es-max-body: 4096
+      x-es-errors: [bad_request, validation_failed, invalid_path, conflict, limit_exceeded]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: 'openapi.yaml#/components/schemas/LibraryRootCreate'}
+      responses:
+        '201':
+          description: Dodano.
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/LibraryRoot'}
+        '400': {$ref: 'openapi.yaml#/components/responses/BadRequest'}
+        '409': {$ref: 'openapi.yaml#/components/responses/Conflict'}
+        '413': {$ref: 'openapi.yaml#/components/responses/PayloadTooLarge'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
+  /admin/library-roots/{root_id}:
+    patch:
+      operationId: adminPatchLibraryRoot
+      tags: [admin-library]
+      summary: Etykieta, podpowiedź systemu, wątki I/O, interwał wykrywania nowych plików (ścieżka niezmienna)
+      x-es-requires: {auth: local}
+      x-es-max-body: 1024
+      x-es-errors: [not_found, bad_request, validation_failed, limit_exceeded]
+      parameters:
+        - $ref: 'openapi.yaml#/components/parameters/LibraryRootIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: 'openapi.yaml#/components/schemas/LibraryRootPatch'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/LibraryRoot'}
+        '400': {$ref: 'openapi.yaml#/components/responses/BadRequest'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '413': {$ref: 'openapi.yaml#/components/responses/PayloadTooLarge'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+    delete:
+      operationId: adminDeleteLibraryRoot
+      tags: [admin-library]
+      summary: Usunięcie korzenia ROM-ów z biblioteki
+      description: >-
+        Pliki na dysku nie są ruszane. Gry, których pliki leżą tylko w tym korzeniu, są oznaczane deleted (library.delta),
+        ich pakiety rom:* tracą wersję current (gone w /updates/check). Korzeń gog po przejęciu → 409.
+      x-es-requires: {auth: local}
+      x-es-errors: [not_found, conflict, validation_failed]
+      parameters:
+        - $ref: 'openapi.yaml#/components/parameters/LibraryRootIdPath'
+      responses:
+        '204': {description: Usunięto.}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '409': {$ref: 'openapi.yaml#/components/responses/Conflict'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
+  /admin/library-roots/{root_id}/scan:
+    post:
+      operationId: adminScanLibraryRoot
+      tags: [admin-library]
+      summary: Natychmiastowe wykrywanie nowych plików ROM-ów (zadanie rom_index; poza harmonogramem)
+      description: |
+        - Indeksowanie na miejscu, bez kopii: nowy plik (ścieżka nieznana w `root_file_paths`; hardlink do znanego obiektu tylko dopisuje ścieżkę, ADR 0021) → jeden odczyt liczy CRC32, SHA-1, SHA-256 pliku i SHA-256 chunków 1 MiB; chunki mają lokalizację `root_file` (plik + offset), dane zostają w pliku.
+        - Tylko dodawanie (PODSUMOWANIE część 7, pkt 1): plik znany o tym samym `(size, mtime_ns)` jest pomijany; zmieniony `size`/`mtime_ns` → stan `changed`, ponowne hashowanie i nowa wersja pakietu z wpisem w `audit_log`; brak pliku → stan `missing`, gra zostaje, serwowanie jej chunków zwraca 404 i alarm w panelu.
+        - Serwer nigdy nie zapisuje, nie zmienia ani nie usuwa plików w korzeniu ROM-ów.
+        - Skan tego korzenia już trwa → 409. Korzeń `gog` → 422.
+      x-es-requires: {auth: local}
+      x-es-max-body: 0
+      x-es-errors: [not_found, conflict, validation_failed]
+      parameters:
+        - $ref: 'openapi.yaml#/components/parameters/LibraryRootIdPath'
+      responses:
+        '202':
+          description: Zakolejkowano.
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/JobsCreated'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '409': {$ref: 'openapi.yaml#/components/responses/Conflict'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
+  /admin/games/{game_id}/variants:
+    get:
+      operationId: adminListGameVariants
+      tags: [admin-library]
+      summary: Warianty ROM-u gry z pochodzeniem grupowania (DAT parent/clone, reguła nazwy, ręczna korekta)
+      x-es-requires: {auth: local}
+      parameters:
+        - $ref: 'openapi.yaml#/components/parameters/GameIdPath'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 512
+                items: {$ref: 'openapi.yaml#/components/schemas/RomVariant'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
+  /admin/variants/{variant_id}/move:
+    post:
+      operationId: adminMoveVariant
+      tags: [admin-library]
+      summary: Ręczna korekta grupowania – przeniesienie wariantu do innej gry albo do nowej gry
+      description: >-
+        Treść {target_game_id: Id64 | null}; null = nowa gra. Korekta jest trwała (variant_overrides) i ma pierwszeństwo przed
+        regułami przy kolejnych indeksowaniach. game_id wariantu się zmienia, variant_id i pakiet rom:<variant_id> nie, więc
+        instalacje i zapisy u klientów zostają (ADR 0021). Gra bez wariantów → deleted (library.delta).
+      x-es-requires: {auth: local}
+      x-es-max-body: 256
+      parameters:
+        - name: variant_id
+          in: path
+          required: true
+          schema: {$ref: 'openapi.yaml#/components/schemas/Id64'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [target_game_id]
+              additionalProperties: false
+              properties:
+                target_game_id: {anyOf: [{$ref: 'openapi.yaml#/components/schemas/Id64'}, {type: 'null'}]}
+      responses:
+        '200':
+          description: Przeniesiono.
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/RomVariant'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
+  /admin/dats:
+    get:
+      operationId: adminListDats
+      tags: [admin-emulation]
+      summary: Wgrane DAT-y i bazy RDB
+      x-es-requires: {auth: local}
+      x-es-errors: [unauthorized, forbidden, validation_failed, rate_limited]
+      parameters:
+        - $ref: 'openapi.yaml#/components/parameters/Cursor'
+        - $ref: 'openapi.yaml#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/DatSourcePage'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+    post:
+      operationId: adminUploadDat
+      tags: [admin-emulation]
+      summary: Wgranie DAT-u (treść żądania, nie ścieżka) → zadanie dat_load
+      description: >-
+        XML (No-Intro, Redump, MAME, FBNeo) albo ZIP z jednym DAT-em; RDB w formacie libretro. Parser XML bez DTD
+        i encji zewnętrznych, limit głębokości 32, ≤ 2 mln wpisów. ZIP rozpakowywany z limitem 1 GiB.
+        Ten sam sha256 już wgrany → 409.
+      x-es-requires: {auth: local}
+      x-es-max-body: 268435456
+      x-es-errors: [unauthorized, forbidden, bad_request, validation_failed, unsupported_format, decompression_limit, limit_exceeded, conflict, insufficient_space, rate_limited]
+      parameters:
+        - name: kind
+          in: query
+          required: true
+          schema: {$ref: 'openapi.yaml#/components/schemas/DatKind'}
+        - name: system_id
+          in: query
+          required: false
+          schema: {$ref: 'openapi.yaml#/components/schemas/SystemId'}
+      requestBody:
+        required: true
+        content:
+          application/xml:
+            schema: {type: string, contentMediaType: application/xml}
+          application/zip:
+            schema: {type: string, contentMediaType: application/zip}
+          application/octet-stream:
+            schema: {type: string, contentMediaType: application/octet-stream}
+      responses:
+        '202':
+          description: Zakolejkowano dat_load.
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/DatSource'}
+        '400': {$ref: 'openapi.yaml#/components/responses/BadRequest'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '409': {$ref: 'openapi.yaml#/components/responses/Conflict'}
+        '413': {$ref: 'openapi.yaml#/components/responses/PayloadTooLarge'}
+        '415': {$ref: 'openapi.yaml#/components/responses/UnsupportedMediaType'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+        '507': {$ref: 'openapi.yaml#/components/responses/InsufficientStorage'}
+
+  /admin/dats/{dat_id}:
+    delete:
+      operationId: adminDeleteDat
+      tags: [admin-emulation]
+      summary: Usunięcie DAT-u (tożsamości dat_* przeliczane w tle)
+      x-es-requires: {auth: local}
+      x-es-errors: [unauthorized, forbidden, not_found, validation_failed, rate_limited]
+      parameters:
+        - name: dat_id
+          in: path
+          required: true
+          schema: {$ref: 'openapi.yaml#/components/schemas/Id64'}
+      responses:
+        '204': {description: Usunięto.}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
+  /admin/bios:
+    get:
+      operationId: adminGetBios
+      tags: [admin-emulation]
+      summary: Wymagania BIOS-ów per system i wgrane pliki
+      x-es-requires: {auth: local}
+      x-es-errors: [unauthorized, forbidden, validation_failed, rate_limited]
+      parameters:
+        - name: system_id
+          in: query
+          required: false
+          schema: {$ref: 'openapi.yaml#/components/schemas/SystemId'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/BiosOverview'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+    post:
+      operationId: adminUploadBios
+      tags: [admin-emulation]
+      summary: Wgranie pliku BIOS lub Kickstartu (treść żądania)
+      description: >-
+        name to ścieżka względna w pakiecie bios:{set} (RelPath, ≤ 4 segmenty, np. dc/dc_boot.bin), nie ścieżka z dysku.
+        Serwer liczy SHA-256, MD5, CRC32 i porównuje z bios_requirements. Ten sam name w systemie z inną treścią → 409
+        (najpierw DELETE). Zmiana tworzy nową wersję pakietu bios:{set}; klienci dowiadują się przez /updates/check.
+      x-es-requires: {auth: local}
+      x-es-max-body: 67108864
+      x-es-errors: [unauthorized, forbidden, bad_request, validation_failed, invalid_path, conflict, limit_exceeded, insufficient_space, rate_limited]
+      parameters:
+        - name: name
+          in: query
+          required: true
+          schema: {$ref: 'openapi.yaml#/components/schemas/RelPathShort'}
+        - name: system_id
+          in: query
+          required: false
+          schema: {$ref: 'openapi.yaml#/components/schemas/SystemId'}
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, contentMediaType: application/octet-stream}
+      responses:
+        '201':
+          description: Dodano.
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/BiosFile'}
+        '400': {$ref: 'openapi.yaml#/components/responses/BadRequest'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '409': {$ref: 'openapi.yaml#/components/responses/Conflict'}
+        '413': {$ref: 'openapi.yaml#/components/responses/PayloadTooLarge'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+        '507': {$ref: 'openapi.yaml#/components/responses/InsufficientStorage'}
+
+  /admin/bios/{sha256}:
+    delete:
+      operationId: adminDeleteBios
+      tags: [admin-emulation]
+      summary: Usunięcie pliku BIOS
+      x-es-requires: {auth: local}
+      x-es-errors: [unauthorized, forbidden, not_found, validation_failed, rate_limited]
+      parameters:
+        - $ref: 'openapi.yaml#/components/parameters/Sha256Path'
+      responses:
+        '204': {description: Usunięto.}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
+  /admin/emulators:
+    get:
+      operationId: adminListEmulators
+      tags: [admin-emulation]
+      summary: Katalog emulatorów z bieżącymi i oczekującymi wydaniami
+      x-es-requires: {auth: local}
+      x-es-errors: [unauthorized, forbidden, rate_limited]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/AdminEmulatorList'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
+  /admin/emulators/{emulator_id}:
+    patch:
+      operationId: adminPatchEmulator
+      tags: [admin-emulation]
+      summary: Polityka aktualizacji emulatora
+      description: >-
+        auto: wydanie przechodzi do current od razu, gdy reguła stanów zapisu rodziny (ADR 0017) potwierdza zgodność; zmiana formatu
+        albo niepewność → pending_approval. manual: każde wydanie czeka na decyzję. MAME i FBNeo: tylko manual (auto → 422).
+      x-es-requires: {auth: local}
+      x-es-max-body: 1024
+      x-es-errors: [unauthorized, forbidden, not_found, bad_request, validation_failed, limit_exceeded, rate_limited]
+      parameters:
+        - $ref: 'openapi.yaml#/components/parameters/EmulatorIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: 'openapi.yaml#/components/schemas/AdminEmulatorPatch'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/AdminEmulator'}
+        '400': {$ref: 'openapi.yaml#/components/responses/BadRequest'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '413': {$ref: 'openapi.yaml#/components/responses/PayloadTooLarge'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
+  /admin/emulators/{emulator_id}/releases:
+    get:
+      operationId: adminListEmulatorReleases
+      tags: [admin-emulation]
+      summary: Historia wydań emulatora
+      x-es-requires: {auth: local}
+      x-es-errors: [unauthorized, forbidden, not_found, validation_failed, rate_limited]
+      parameters:
+        - $ref: 'openapi.yaml#/components/parameters/EmulatorIdPath'
+        - name: state
+          in: query
+          required: false
+          schema: {$ref: 'openapi.yaml#/components/schemas/EmulatorReleaseState'}
+        - $ref: 'openapi.yaml#/components/parameters/Cursor'
+        - $ref: 'openapi.yaml#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/EmulatorReleasePage'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
+  /admin/emulators/{emulator_id}/releases/{release_id}/approve:
+    post:
+      operationId: adminApproveEmulatorRelease
+      tags: [admin-emulation]
+      summary: Zatwierdzenie wydania pending_approval
+      description: >-
+        expected_sha256 musi równać się emulator_releases.sha256 widzianemu przez administratora (ochrona przed
+        zatwierdzeniem innego pliku); niezgodność → 422 hash_mismatch. Stan inny niż pending_approval → 409.
+        Kolejkuje emu_ingest; commit wersji jak w ARCHITECTURE §6.4 pkt 4. Zatwierdzenie wydania z
+        hold_reason = savestate_incompatible oznacza świadomą zgodę na utratę zgodności stanów zapisu.
+      x-es-requires: {auth: local}
+      x-es-max-body: 1024
+      x-es-errors: [unauthorized, forbidden, not_found, conflict, bad_request, validation_failed, hash_mismatch, limit_exceeded, rate_limited]
+      parameters:
+        - $ref: 'openapi.yaml#/components/parameters/EmulatorIdPath'
+        - $ref: 'openapi.yaml#/components/parameters/ReleaseIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: 'openapi.yaml#/components/schemas/ReleaseApprove'}
+      responses:
+        '202':
+          description: Zatwierdzono, zakolejkowano emu_ingest.
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/EmulatorRelease'}
+        '400': {$ref: 'openapi.yaml#/components/responses/BadRequest'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '409': {$ref: 'openapi.yaml#/components/responses/Conflict'}
+        '413': {$ref: 'openapi.yaml#/components/responses/PayloadTooLarge'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
+  /admin/emulators/{emulator_id}/releases/{release_id}/reject:
+    post:
+      operationId: adminRejectEmulatorRelease
+      tags: [admin-emulation]
+      summary: Odrzucenie wydania pending_approval (state = rejected, plik z kwarantanny usuwany)
+      x-es-requires: {auth: local}
+      x-es-max-body: 1024
+      x-es-errors: [unauthorized, forbidden, not_found, conflict, bad_request, validation_failed, limit_exceeded, rate_limited]
+      parameters:
+        - $ref: 'openapi.yaml#/components/parameters/EmulatorIdPath'
+        - $ref: 'openapi.yaml#/components/parameters/ReleaseIdPath'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: 'openapi.yaml#/components/schemas/ReleaseReject'}
+      responses:
+        '200':
+          description: Odrzucono.
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/EmulatorRelease'}
+        '400': {$ref: 'openapi.yaml#/components/responses/BadRequest'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '409': {$ref: 'openapi.yaml#/components/responses/Conflict'}
+        '413': {$ref: 'openapi.yaml#/components/responses/PayloadTooLarge'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
+  /admin/emulators/{emulator_id}/releases/{release_id}/revoke:
+    post:
+      operationId: adminRevokeEmulatorRelease
+      tags: [admin-emulation]
+      summary: Natychmiastowe wycofanie wydania current (revoke now, T-86)
+      description: >-
+        Wersje pakietów z tego wydania przechodzą od razu w retired (bez okresu łaski 24 h); chunki i manifesty przestają być
+        serwowane (410 version_gone). Bieżącą wersją staje się poprzednie wydanie retired, o ile jego chunki są jeszcze
+        w magazynie; inaczej pakiet nie ma wersji current (gone w /updates/check). Wpis w audit_log.
+      x-es-requires: {auth: local}
+      x-es-max-body: 1024
+      x-es-errors: [unauthorized, forbidden, not_found, conflict, bad_request, validation_failed, limit_exceeded, rate_limited]
+      parameters:
+        - $ref: 'openapi.yaml#/components/parameters/EmulatorIdPath'
+        - $ref: 'openapi.yaml#/components/parameters/ReleaseIdPath'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: 'openapi.yaml#/components/schemas/ReleaseReject'}
+      responses:
+        '200':
+          description: Wycofano.
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/EmulatorRelease'}
+        '400': {$ref: 'openapi.yaml#/components/responses/BadRequest'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '409': {$ref: 'openapi.yaml#/components/responses/Conflict'}
+        '413': {$ref: 'openapi.yaml#/components/responses/PayloadTooLarge'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
+  # ---------------------------------------------------------------- admin: system
+  /admin/jobs:
+    get:
+      operationId: adminListJobs
+      tags: [admin-system]
+      summary: Zadania serwera
+      x-es-requires: {auth: local}
+      x-es-errors: [unauthorized, forbidden, validation_failed, rate_limited]
+      parameters:
+        - name: state
+          in: query
+          required: false
+          schema: {$ref: 'openapi.yaml#/components/schemas/ServerJobState'}
+        - name: kind
+          in: query
+          required: false
+          schema: {$ref: 'openapi.yaml#/components/schemas/ServerJobKind'}
+        - $ref: 'openapi.yaml#/components/parameters/Cursor'
+        - $ref: 'openapi.yaml#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/JobPage'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+    post:
+      operationId: adminCreateJob
+      tags: [admin-system]
+      summary: Ręczne uruchomienie zadania z listy dozwolonych rodzajów
+      description: |
+        Dozwolone `kind` i `target`:
+        - `emu_check`: `target` = `EmulatorId` albo brak (wszystkie);
+        - `client_release_check`, `launchbox_sync`: bez `target`;
+        - `rom_index`: `target` = id korzenia ROM-ów (cyfry) albo brak (wszystkie korzenie);
+        - `gog_verify`: pełna weryfikacja chunków magazynu GOG (SHA-256), bez `target`;
+        - `media_fetch`, `description_resolve`: `target` = id gry (cyfry);
+        - `gc`: bez `target`.
+        Zadania GOG: `/admin/gog/sync`; przejęcie GogGui: `/admin/gog/adopt`; skan korzenia: `/admin/library-roots/{root_id}/scan`; `dat_load`, `emu_ingest`, `gog_ingest` tylko pośrednio.
+        To samo zadanie już w kolejce → 200 z istniejącym zadaniem.
+      x-es-requires: {auth: local}
+      x-es-max-body: 1024
+      x-es-errors: [unauthorized, forbidden, not_found, bad_request, validation_failed, limit_exceeded, rate_limited]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: 'openapi.yaml#/components/schemas/JobCreate'}
+      responses:
+        '200':
+          description: Istniejące zadanie.
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/Job'}
+        '202':
+          description: Zakolejkowano.
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/Job'}
+        '400': {$ref: 'openapi.yaml#/components/responses/BadRequest'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '413': {$ref: 'openapi.yaml#/components/responses/PayloadTooLarge'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
+  /admin/jobs/{job_id}:
+    get:
+      operationId: adminGetJob
+      tags: [admin-system]
+      summary: Zadanie serwera
+      x-es-requires: {auth: local}
+      x-es-errors: [unauthorized, forbidden, not_found, validation_failed, rate_limited]
+      parameters:
+        - $ref: 'openapi.yaml#/components/parameters/JobIdPath'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/Job'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
+  /admin/jobs/{job_id}/{action}:
+    post:
+      operationId: adminJobAction
+      tags: [admin-system]
+      summary: pause, resume, cancel, retry
+      description: >-
+        Przejścia: pause z queued/running/retry_wait → paused; resume z paused → queued; cancel z każdego niekońcowego → cancelled;
+        retry z failed → queued. Inne przejście → 409. Zadania gc nie można wstrzymać w fazie usuwania (409).
+      x-es-requires: {auth: local}
+      x-es-max-body: 0
+      x-es-errors: [unauthorized, forbidden, not_found, conflict, validation_failed, rate_limited]
+      parameters:
+        - $ref: 'openapi.yaml#/components/parameters/JobIdPath'
+        - name: action
+          in: path
+          required: true
+          schema: {$ref: 'openapi.yaml#/components/schemas/ServerJobAction'}
+      responses:
+        '202':
+          description: Przyjęto.
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/Job'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '409': {$ref: 'openapi.yaml#/components/responses/Conflict'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
+  /admin/settings:
+    get:
+      operationId: adminGetSettings
+      tags: [admin-system]
+      summary: Ustawienia serwera z wartościami domyślnymi
+      x-es-requires: {auth: local}
+      x-es-errors: [unauthorized, forbidden, rate_limited]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/SettingsView'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+    patch:
+      operationId: adminPatchSettings
+      tags: [admin-system]
+      summary: Zmiana ustawień (null = wartość domyślna; nieznany klucz → 422)
+      description: Zmiana interwałów przelicza next_run_at bez uruchamiania wszystkich zadań naraz (jitter, ARCHITECTURE §5).
+      x-es-requires: {auth: local}
+      x-es-max-body: 8192
+      x-es-errors: [unauthorized, forbidden, bad_request, validation_failed, limit_exceeded, rate_limited]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: 'openapi.yaml#/components/schemas/SettingsPatch'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/SettingsView'}
+        '400': {$ref: 'openapi.yaml#/components/responses/BadRequest'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '413': {$ref: 'openapi.yaml#/components/responses/PayloadTooLarge'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
+  /admin/secrets:
+    get:
+      operationId: adminListSecrets
+      tags: [admin-system]
+      summary: Które sekrety są ustawione (nigdy wartości)
+      x-es-requires: {auth: local}
+      x-es-errors: [unauthorized, forbidden, rate_limited]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/SecretStatusList'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
+  /admin/secrets/{name}:
+    put:
+      operationId: adminPutSecret
+      tags: [admin-system]
+      summary: Zapis sekretu (tylko zapis; wartość nigdy nie jest zwracana ani logowana)
+      description: >-
+        Zapis atomowy do SecretStore (DPAPI albo AES-256-GCM; ADR 0001). Tokenów GOG nie da się ustawić tą trasą
+        (tylko /admin/gog/login/*). Wpis w audit_log bez wartości.
+      x-es-requires: {auth: local}
+      x-es-max-body: 8192
+      x-es-errors: [unauthorized, forbidden, not_found, bad_request, validation_failed, limit_exceeded, rate_limited]
+      parameters:
+        - $ref: 'openapi.yaml#/components/parameters/SecretNamePath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: 'openapi.yaml#/components/schemas/SecretPut'}
+      responses:
+        '204': {description: Zapisano.}
+        '400': {$ref: 'openapi.yaml#/components/responses/BadRequest'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '413': {$ref: 'openapi.yaml#/components/responses/PayloadTooLarge'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+    delete:
+      operationId: adminDeleteSecret
+      tags: [admin-system]
+      summary: Usunięcie sekretu
+      x-es-requires: {auth: local}
+      x-es-errors: [unauthorized, forbidden, not_found, validation_failed, rate_limited]
+      parameters:
+        - $ref: 'openapi.yaml#/components/parameters/SecretNamePath'
+      responses:
+        '204': {description: Usunięto.}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
+  /admin/events:
+    get:
+      operationId: adminOpenEvents
+      tags: [admin-system]
+      summary: Zdarzenia panelu (job.progress, gog.auth_required, device.enroll_requested), WebSocket po pipe
+      x-es-requires: {auth: local}
+      responses:
+        '101': {description: Switching Protocols.}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+

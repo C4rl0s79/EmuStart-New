@@ -1,0 +1,69 @@
+# Schemat SQLite klienta (`client.sqlite`)
+
+Stan: Etap 1, rewizja 2026-11-25. Klient jest w pełni przenośny (ADR 0014): baza leży w `<root>/data/client.sqlite`, wszystkie ścieżki w bazie są **względne wobec `<root>`** (katalogu wybranego przy instalacji). WAL, `foreign_keys=ON`, migracje tylko do przodu (`user_version`); przed migracją kopia bazy do `<root>/data/backup/` (rollback aktualizacji, ADR 0015). Enumy: `TEXT` z nazwą z `docs/spec/enums.md`.
+
+`device_token` nie jest w bazie. Leży w `<root>/data/device.bin`, zaszyfrowany DPAPI (`CryptProtectData`, zakres bieżącego użytkownika Windows, entropia = `server_id` + `device_id`). Własne klucze API użytkownika (SteamGridDB, IGDB) leżą w `<root>/data/keys.bin`, też DPAPI, wyłącznie do pobierania grafik bez serwera (ADR 0020). Klient nie używa systemowego magazynu poświadczeń, rejestru (poza wpisami gier GOG, ADR 0010) ani `AppData`.
+
+```
+server(id INTEGER PK CHECK(id=1), server_id TEXT, device_id INTEGER,
+       spki_sha256 BLOB,                               -- pin z kodu lub QR rejestracji (`enroll_uri.fp`), nie z GET /info (C-12)
+       urls_json TEXT)                                 -- adresy w kolejności prób: LAN, Tailscale, publiczny (ADR 0007)
+meta(key TEXT PK, value TEXT) WITHOUT ROWID            -- library_rev, server_id, schemat biblioteki (C-11)
+library(game_id INTEGER PK, source TEXT, system_id TEXT NULL, title, sort_title, year,
+        cover_sha256 BLOB, flags INTEGER,              -- bitmaska GameFlag
+        rev INTEGER)                                   IDX(sort_title), IDX(system_id, sort_title)
+media_choice(game_id INTEGER, kind TEXT, sha256 BLOB, PK(game_id, kind)) WITHOUT ROWID   -- wybory konta (/me/media-choices)
+packages_installed(package_id TEXT PK, kind TEXT,      -- PackageKind
+                   game_id NULL, rel_dir TEXT,         -- względem <root>, np. games/<dir>, emulators/<id>/<kanał>
+                   index_sha256 BLOB, install_manifest_sha256 BLOB, selection_json TEXT,
+                   state TEXT,                         -- InstallState
+                   auto_installed INTEGER DEFAULT 0,   -- emulatory, rdzenie, BIOS-y z zestawu środowisk (ADR 0018)
+                   installed_at, last_checked_at) WITHOUT ROWID   IDX(game_id), IDX(state)
+installed_units(package_id → packages_installed ON DELETE CASCADE, unit_key TEXT, manifest_sha256 BLOB,
+                PK(package_id, unit_key)) WITHOUT ROWID
+manifest_blobs(sha256 BLOB PK, kind TEXT, rel_path TEXT, refcount INTEGER) WITHOUT ROWID
+runtime_bindings(game_id INTEGER PK, variant_id INTEGER,     -- wariant wybrany do uruchomienia (ADR 0021)
+                 rom_pkg TEXT,                                -- rom:<variant_id>
+                 emulator_pkg TEXT, core_pkg TEXT NULL,
+                 bios_pkgs_json TEXT, launch_profile_json TEXT, updated_at)
+runtime_packages(package_id TEXT PK, kind TEXT, index_sha256 BLOB, size INTEGER,
+                 systems_json TEXT, state TEXT) WITHOUT ROWID       -- kopia GET /runtime/packages (wszystkie, ADR 0018)
+save_locations(game_id, variant_id, emu_family TEXT, core TEXT, config_dir TEXT, serial TEXT NULL,
+               rom_sha256 BLOB, path TEXT,                                      -- path względna wobec <root>
+               PK(game_id, variant_id, emu_family, core)) WITHOUT ROWID         -- zapisy zależą od wariantu (ADR 0021)
+local_files(sha256 BLOB, rel_path TEXT, PK(sha256, rel_path)) WITHOUT ROWID     -- deduplikacja: ta sama treść → hardlink zamiast pobrania
+jobs(id PK,                                            -- wysyłany jako {job_id} w PUT /devices/me/jobs/{job_id} (C-12)
+     package_id, kind TEXT,                            -- JobKind
+     state TEXT,                                       -- JobState
+     target_index_sha256 BLOB, bytes_total, bytes_done,
+     error TEXT, created_at, updated_at)                IDX(state)
+job_files(job_id → jobs ON DELETE CASCADE, file_idx INTEGER, path TEXT, state TEXT, tmp_name TEXT,
+          chunk_bitmap BLOB, PK(job_id, file_idx)) WITHOUT ROWID   -- bitmapa to tylko optymalizacja; po wznowieniu SHA-256 pliku z treści (T-39)
+job_chunks(job_id → jobs ON DELETE CASCADE, sha256 BLOB, file_idx, offset, PK(job_id, sha256)) WITHOUT ROWID  -- ponowne użycie po 410
+update_journal(job_id → jobs, seq INTEGER, op TEXT, path TEXT, state TEXT, PK(job_id, seq)) WITHOUT ROWID
+finalize_steps(package_id, idx, kind TEXT, args_json, undo_json,
+               needs_uac INTEGER,                      -- redist albo HKLM przez reg import (ADR 0010)
+               state, PK(package_id, idx)) WITHOUT ROWID
+play_sessions(id PK,                                   -- = client_session_id w POST /me/sessions (C-9)
+              game_id, started_at, ended_at, uploaded INTEGER DEFAULT 0)   IDX(uploaded)
+steam_installs(appid INTEGER PK, library_dir TEXT, state TEXT, size, last_seen)
+images(game_id INTEGER, kind TEXT, sha256 BLOB,
+       variant TEXT,                                                -- MediaVariant: orig (okładka, logo ≤ 2000 px), w1920 albo w3840 (tła)
+       rel_path TEXT, source TEXT,                                  -- lokalna kopia WSZYSTKICH grafik biblioteki (ADR 0020); MediaFetchSource
+       thumb_rel TEXT NULL,                                         -- miniatura 360×540 (okładka) / 360 px (logo), generowana lokalnie w es-imgdec
+       reported INTEGER DEFAULT 0, fetched_at, PK(game_id, kind)) WITHOUT ROWID   IDX(reported)
+settings(key TEXT PK, value TEXT) WITHOUT ROWID        -- updates.check_interval, updates.apply_policy, profile,
+                                                       -- media.fallback (pobieranie bez serwera), media.backgrounds_4k, ui.*
+update_schedule(id INTEGER PK CHECK(id=1), next_check_at INTEGER, last_result TEXT)
+client_update(id INTEGER PK CHECK(id=1), installed_version TEXT, pending_version TEXT NULL,
+              state TEXT, backup_rel TEXT NULL, updated_at)            -- ADR 0015
+```
+
+Zmiany w rewizji 2026-11-25:
+- usunięte `install_roots`: wszystko leży w stałych podkatalogach `<root>` (ADR 0014);
+- usunięte `themes_local` (motywy odłożone, ADR 0008);
+- `server.cert_sha256` → `server.spki_sha256` (pin klucza publicznego, T-12), dodane `urls_json`;
+- `finalize_steps.needs_admin` → `needs_uac` (bez pomocnika `es-elevate`);
+- dodane `variant_id` w `runtime_bindings` i `save_locations`, `local_files` (ADR 0021), `media_choice`, `runtime_packages`, `images` (zamiast LRU `image_cache`: klient trzyma wszystkie grafiki), `client_update`, `packages_installed.auto_installed`, plik `keys.bin`.
+
+Przeniesienie katalogu `<root>` na inny dysk tego samego komputera i konta Windows działa bez zmian. Przeniesienie na inny komputer albo do innego konta Windows: `device.bin` nie da się odszyfrować, więc klient prosi o ponowną rejestrację urządzenia (ADR 0014); gry i baza zostają, a po rejestracji klient weryfikuje pakiety przy pierwszym sprawdzeniu aktualizacji.
