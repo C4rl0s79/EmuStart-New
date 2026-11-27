@@ -39,6 +39,11 @@ nie udostępnia `std::expected` → zadania Clang, ASan/UBSan i clang-tidy kompi
 niewidoczny w `tests/qml` (targety z `find_package` w `client/` są lokalne dla katalogu) → `find_package` także w
 `tests/qml`; gitleaks zgłaszał kanarki z testów redakcji → `.gitleaks.toml` z allowlistą tylko dla tych plików.
 
+Decyzja użytkownika (2026-11-27): **tylko Windows** (serwer, `es-admin` i klient). Usunięte presety i zadania CI
+Linux (GCC, Clang, Clang ASan/UBSan, clang-tidy na Linuksie); w zamian zadanie Windows z ASan MSVC
+(`/fsanitize=address`, preset `ci-windows-msvc-asan`) i clang-tidy na Windows (compile_commands z MSVC, preset
+`ci-windows-tidy`). Sprawdzenie formatowania i gitleaks zostają na runnerach Ubuntu (narzędzia CI, nie budują programu).
+
 Czego NIE dotyka: logiki serwera i klienta (Etapy 3–4), formatu EsManifest i `es_manifest` (Etap 3), schematów baz,
 dokumentów w `docs/` poza ewentualną poprawką odnośników, starych repozytoriów EmustartNXT i GogGui.
 

@@ -17,7 +17,7 @@ W GogGui nie ma harmonogramu (AUDYT-GOGGUI §4). Użytkownik zaakceptował ryzyk
   - serwer jest **stale zalogowany jednym kontem GOG** (G4, O-8), jak dziś GogGui. Klienci nie logują się do GOG; widzą udostępnioną bibliotekę;
   - logowanie wyłącznie w **lokalnym panelu serwera** (ADR 0019): start → przeglądarka → wklejenie adresu z `code=` → finish; `state` OAuth losowy, trzymany w pamięci serwera, `finish` bez zgodnego `state` odrzucany (T-46);
   - wymiana i odświeżanie tokenu wyłącznie przez **POST z treścią formularza**, nigdy przez query string;
-  - tokeny w `SecretStore`: DPAPI (zakres konta usługi) na Windows; na Linuksie AES-256-GCM, klucz poza `<server_data>` (zmienna środowiskowa albo `systemd-creds`), losowy nonce 96 bit, nazwa sekretu w AAD (T-82); zapis atomowy (`tmp` + `fsync` + `rename`); nigdy w logach ani w API.
+  - tokeny w `SecretStore`: DPAPI (zakres konta usługi; projekt jest tylko na Windows); zapis atomowy (`tmp` + `fsync` + `rename`); nigdy w logach ani w API.
 - **Zakres i harmonogram:**
   - **tylko depoty Windows** (`os/windows`), także dla gier v1 przez konwersję `main.bin` (G1); redist; extras;
   - posiadane gry odświeżane co 24 h; sprawdzanie buildów w interwale `gog.check_interval` (dni, 1–30, domyślnie 7, twarde minimum w kodzie, T-51), rozłożone slotem `SHA-256(pid) mod interval` (G3);
@@ -47,3 +47,4 @@ W GogGui nie ma harmonogramu (AUDYT-GOGGUI §4). Użytkownik zaakceptował ryzyk
 - 2026-11-25 (rewizja): tylko depoty Windows; extras wyłącznie dodatki (nowe klasy `language_patch`, `patch`, `installer`); logowanie GOG i import tylko w panelu lokalnym (ADR 0019); GOG stale zalogowany jednym kontem; źródło importu tylko do odczytu (ADR 0016); allowlista hostów, `state` OAuth, klucz dedupe z rozmiarami, klucz Linux poza katalogiem danych.
 - 2026-11-25 (rewizja, część 8): import GogGui zastąpiony przejęciem archiwum na miejscu (`gog_adopt`), serwer dalej aktualizuje archiwum jako swój magazyn GOG.
 - 2026-11-25 (rewizja, część 9): przeniesienie archiwum do `<server_data>\store\gog` przy przejęciu.
+- 2026-11-27: decyzja użytkownika „tylko Windows” — usunięty wariant `SecretStore` dla Linuksa.

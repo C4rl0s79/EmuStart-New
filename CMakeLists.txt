@@ -10,13 +10,14 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+# Projekt nie używa modułów C++; skanowanie modułów (domyślne od C++20 w CMake ≥ 3.28) tylko wydłuża build.
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
 option(ES_BUILD_TESTS "Buduj testy (ctest, etykieta fast)" ON)
 option(ES_REQUIRE_PYTHON "Wymagaj Pythona 3 (testy kontraktu i lint); w CI zawsze ON" OFF)
-option(ES_CLANG_TIDY "Uruchom clang-tidy podczas budowania bibliotek i exe" OFF)
 set(ES_BUILD_CLIENT "AUTO" CACHE STRING "Buduj es-client i test QML: AUTO (gdy jest Qt 6), ON (wymagaj Qt 6), OFF")
 set_property(CACHE ES_BUILD_CLIENT PROPERTY STRINGS AUTO ON OFF)
-set(ES_SANITIZE "" CACHE STRING "Sanitizery (tylko GCC/Clang), np. address;undefined")
+set(ES_SANITIZE "" CACHE STRING "Sanitizery MSVC: address (jedyna obsługiwana wartość)")
 
 include(EsTargets)
 

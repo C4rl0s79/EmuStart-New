@@ -1,6 +1,6 @@
 # Plan etapów 2–8
 
-Stan: zaakceptowany przez użytkownika 2026-11-25 (rewizja z decyzji części 3–10). Każdy PR: zielone `ci.yml` (build Windows + Linux dla libs i serwera, Windows dla klienta i `es-admin`; `ctest -L fast` < 60 s na etap; clang-format; clang-tidy). Merge tylko po zielonym CI. Szybkie testy po każdej zmianie: `ctest --preset <agent> -L fast`. Wymagania bezpieczeństwa per etap: `docs/security/THREAT-MODEL.md` §4 (z poprawkami ze statusu rewizji).
+Stan: zaakceptowany przez użytkownika 2026-11-25 (rewizja z decyzji części 3–10). Każdy PR: zielone `ci.yml` (tylko Windows — decyzja użytkownika 2026-11-27: build MSVC bibliotek, serwera i `es-admin`, klient z Qt, ASan MSVC; `ctest -L fast` < 60 s na etap; clang-format; clang-tidy). Merge tylko po zielonym CI. Szybkie testy po każdej zmianie: `ctest --preset <agent> -L fast`. Wymagania bezpieczeństwa per etap: `docs/security/THREAT-MODEL.md` §4 (z poprawkami ze statusu rewizji).
 
 | Etap | Zakres | Kryteria ukończenia (szybkie / CI) | Agenci | Równoległość |
 |---|---|---|---|---|

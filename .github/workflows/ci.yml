@@ -70,10 +70,27 @@ jobs:
         run: '"$RUNNER_TEMP/gitleaks/gitleaks" detect --no-banner --redact --source . --verbose'
 
   windows-msvc:
-    name: Windows MSVC (biblioteki i serwer)
+    name: Windows MSVC ${{ matrix.name }}
     runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: (biblioteki i serwer)
+            preset: ci-windows-msvc
+            tests: 'yes'
+            tidy: 'no'
+          # Projekt jest tylko na Windows (decyzja 2026-11-27): ASan z MSVC zastępuje ASan/UBSan z Linuksa.
+          - name: ASan
+            preset: ci-windows-msvc-asan
+            tests: 'yes'
+            tidy: 'no'
+          - name: clang-tidy
+            preset: ci-windows-tidy
+            tests: 'no'
+            tidy: 'yes'
     env:
-      PRESET: ci-windows-msvc
+      PRESET: ${{ matrix.preset }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -102,11 +119,22 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756  # v1.13.0
         with:
           arch: x64
+      - name: Zainstaluj clang-tidy (wersja i hashe z tools/ci-requirements.txt)
+        if: ${{ matrix.tidy == 'yes' }}
+        run: |
+          python -m venv "$RUNNER_TEMP/tools-venv"
+          "$RUNNER_TEMP/tools-venv/Scripts/pip" install --require-hashes --no-deps -r tools/ci-requirements.txt
+          echo "$RUNNER_TEMP/tools-venv/Scripts" >> "$GITHUB_PATH"
       - name: Konfiguracja
         run: cmake --preset "$PRESET" -DES_BUILD_CLIENT=OFF
       - name: Build
+        if: ${{ matrix.tidy != 'yes' }}
         run: cmake --build --preset "$PRESET"
+      - name: clang-tidy (compile_commands.json, ostrzeżenia jako błędy)
+        if: ${{ matrix.tidy == 'yes' }}
+        run: python tools/run_clang_tidy.py "build/$PRESET" -j 4
       - name: Testy (ctest -L fast)
+        if: ${{ matrix.tests == 'yes' }}
         run: ctest --preset "$PRESET" --no-tests=error -j 4
       - name: Zapisz binary cache vcpkg (tylko main)
         if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' }}
@@ -165,146 +193,6 @@ jobs:
         run: build/$PRESET/client/es-client.exe --version
       - name: Testy (ctest -L fast, w tym qml.smoke)
         run: ctest --preset "$PRESET" --no-tests=error -j 4
-      - name: Zapisz binary cache vcpkg (tylko main)
-        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
-        with:
-          path: .vcpkg-bincache
-          key: vcpkg-${{ runner.os }}-${{ env.PRESET }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
-
-  linux:
-    name: Linux ${{ matrix.name }}
-    runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: GCC
-            preset: ci-linux-gcc
-            cxx: g++
-            apt: ''
-          # Clang 18.1.3 z obrazu ubuntu-24.04 + libstdc++ GCC 13 nie udostępnia std::expected
-          # (<expected> wymaga __cpp_concepts >= 202002L, Clang 18 zgłasza niższą wartość) — Clang 19 z apt.
-          - name: Clang
-            preset: ci-linux-clang
-            cxx: clang++-19
-            apt: clang-19
-          - name: Clang ASan/UBSan
-            preset: ci-linux-clang-asan
-            cxx: clang++-19
-            apt: clang-19 libclang-rt-19-dev
-    env:
-      PRESET: ${{ matrix.preset }}
-      ES_CXX: ${{ matrix.cxx }}
-      ES_APT: ${{ matrix.apt }}
-      ASAN_OPTIONS: detect_leaks=1:strict_string_checks=1
-      UBSAN_OPTIONS: print_stacktrace=1
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          repository: microsoft/vcpkg
-          ref: ${{ env.VCPKG_BASELINE }}
-          path: vcpkg
-          persist-credentials: false
-          fetch-depth: 0
-          filter: blob:none
-      - name: Katalog binary cache
-        run: mkdir -p .vcpkg-bincache
-      - name: Przywróć binary cache vcpkg
-        id: cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
-        with:
-          path: .vcpkg-bincache
-          key: vcpkg-${{ runner.os }}-${{ matrix.preset }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
-          restore-keys: |
-            vcpkg-${{ runner.os }}-${{ matrix.preset }}-
-      - name: Bootstrap vcpkg
-        run: ./vcpkg/bootstrap-vcpkg.sh -disableMetrics
-      - name: Zainstaluj kompilator
-        if: ${{ matrix.apt != '' }}
-        run: |
-          sudo apt-get update
-          # shellcheck disable=SC2086
-          sudo apt-get install -y --no-install-recommends $ES_APT
-      - name: Konfiguracja
-        run: |
-          # Clang na ubuntu-24.04 wybiera najnowszy katalog GCC (14), który na obrazie nie ma kompletnych bibliotek
-          # deweloperskich; przypinamy GCC 13 (ten sam, którym przechodzi zadanie GCC). -v pokazuje wybór w logu.
-          if [ "$ES_CXX" != "g++" ]; then
-            export CXXFLAGS="--gcc-install-dir=/usr/lib/gcc/x86_64-linux-gnu/13"
-          fi
-          "$ES_CXX" -v 2>&1 | head -12
-          cmake --preset "$PRESET" -DCMAKE_CXX_COMPILER="$ES_CXX"
-      - name: Diagnostyka konfiguracji
-        if: ${{ failure() }}
-        run: |
-          log="build/$PRESET/CMakeFiles/CMakeConfigureLog.yaml"
-          [ -f "$log" ] && grep -n -A60 "CMAKE_HAVE_LIBC_PTHREAD" "$log" | head -150 || echo "brak $log"
-      - name: Build
-        run: cmake --build --preset "$PRESET"
-      - name: Testy (ctest -L fast)
-        run: ctest --preset "$PRESET" --no-tests=error -j 4
-      - name: Zapisz binary cache vcpkg (tylko main)
-        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
-        with:
-          path: .vcpkg-bincache
-          key: vcpkg-${{ runner.os }}-${{ matrix.preset }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
-
-  clang-tidy:
-    name: clang-tidy
-    runs-on: ubuntu-24.04
-    env:
-      PRESET: ci-linux-tidy
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          repository: microsoft/vcpkg
-          ref: ${{ env.VCPKG_BASELINE }}
-          path: vcpkg
-          persist-credentials: false
-          fetch-depth: 0
-          filter: blob:none
-      - name: Katalog binary cache
-        run: mkdir -p .vcpkg-bincache
-      - name: Przywróć binary cache vcpkg
-        id: cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
-        with:
-          path: .vcpkg-bincache
-          key: vcpkg-${{ runner.os }}-${{ env.PRESET }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
-          restore-keys: |
-            vcpkg-${{ runner.os }}-${{ env.PRESET }}-
-      - name: Bootstrap vcpkg
-        run: ./vcpkg/bootstrap-vcpkg.sh -disableMetrics
-      - name: Zainstaluj clang-tidy (wersja i hashe z tools/ci-requirements.txt)
-        run: |
-          python3 -m venv "$RUNNER_TEMP/tools-venv"
-          "$RUNNER_TEMP/tools-venv/bin/pip" install --require-hashes --no-deps -r tools/ci-requirements.txt
-          echo "$RUNNER_TEMP/tools-venv/bin" >> "$GITHUB_PATH"
-      - name: Zainstaluj Clang 19 (Clang 18 z obrazu nie ma std::expected z libstdc++ GCC 13)
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang-19
-      - name: Konfiguracja
-        run: |
-          export CXXFLAGS="--gcc-install-dir=/usr/lib/gcc/x86_64-linux-gnu/13"
-          clang++-19 -v 2>&1 | head -12
-          clang-tidy --version
-          cmake --preset "$PRESET" -DCMAKE_CXX_COMPILER=clang++-19
-      - name: Diagnostyka konfiguracji
-        if: ${{ failure() }}
-        run: |
-          log="build/$PRESET/CMakeFiles/CMakeConfigureLog.yaml"
-          [ -f "$log" ] && grep -n -A60 "CMAKE_HAVE_LIBC_PTHREAD" "$log" | head -150 || echo "brak $log"
-      - name: Build z clang-tidy (ostrzeżenia jako błędy)
-        run: cmake --build --preset "$PRESET"
       - name: Zapisz binary cache vcpkg (tylko main)
         if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0

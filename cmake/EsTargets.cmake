@@ -10,12 +10,9 @@ function(es_target_defaults target)
   es_apply_warnings(${target})
   es_apply_hardening(${target})
   es_apply_sanitizers(${target})
-  if(ES_CLANG_TIDY)
-    find_program(ES_CLANG_TIDY_EXE NAMES clang-tidy REQUIRED)
-    set_target_properties(${target} PROPERTIES
-      CXX_CLANG_TIDY "${ES_CLANG_TIDY_EXE};--warnings-as-errors=*")
-  endif()
 endfunction()
+# clang-tidy nie jest wpięty w build (CXX_CLANG_TIDY): na MSVC wywołanie przez CMake gubi /EHsc ("cannot use
+# 'throw' with exceptions disabled"). Uruchamia go tools/run_clang_tidy.py na compile_commands.json.
 
 # es_add_library(<nazwa> ALIAS <es::x>
 #   SOURCES ... [PUBLIC_LINK ...] [PRIVATE_LINK ...]

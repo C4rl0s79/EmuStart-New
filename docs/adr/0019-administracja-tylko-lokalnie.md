@@ -24,7 +24,6 @@ Administracja serwera (logowanie GOG, sekrety, importy GogGui i ROM-ów, konta, 
 - **Bez hasła do panelu:** uwierzytelnienie = zalogowana sesja konsoli konta serwera. Pierwszy administrator EmuStart (konto do klienta) powstaje w panelu przy pierwszym uruchomieniu (T-08).
 - **Zakres panelu:** konta i role, konta Steam kont (SteamID64), kody rejestracji i zatwierdzanie urządzeń, unieważnianie urządzeń, logowanie i odłączanie GOG, sekrety serwera (tylko zapis), źródła importu i importy (GogGui, ROM-y), extras, opisy, grafiki, DAT-y, BIOS-y, emulatory (polityka, zatwierdzanie, odrzucanie, `revoke now`), zadania, ustawienia, wgląd w urządzenia i ich raporty, zdarzenia (`job.progress`, `gog.auth_required`).
 - **Sieciowe API:** brak tras administracji serwera. Rola `admin` w kliencie daje tylko: `GET /devices/pending`, `POST /devices/pending/{id}/decision` (strefa prywatna) i wyszukiwanie grafik kluczami serwera (ADR 0020). Żądanie `/admin/*` przez TCP → 404.
-- **Linux** (serwer budowany w CI, D13): gniazdo Unix `/run/es-server/admin.sock`, tryb 0600, właściciel = użytkownik serwera, `SO_PEERCRED` (uid = uid serwera); kontrola sesji fizycznej przez `loginctl` jest poza 1.0 (dokumentowane ograniczenie).
 
 ## Zagrożenia i środki
 | Zagrożenie | Środek |
@@ -51,3 +50,4 @@ Administracja serwera (logowanie GOG, sekrety, importy GogGui i ROM-ów, konta, 
 
 - 2026-11-25 (rewizja, część 7): panel bez UAC (`asInvoker`), ACL pipe dla SID konta serwera zamiast Administrators, usługa na koncie użytkownika, tylko sesja konsoli (zdalny dostęp do sesji konsoli, zdalny dostęp do sesji konsoli), RDP odrzucany.
 - 2026-11-25 (rewizja, część 9): usługa serwera na koncie użytkownika przyjęta.
+- 2026-11-27: decyzja użytkownika „tylko Windows” — usunięty wariant panelu przez gniazdo Unix na Linuksie.

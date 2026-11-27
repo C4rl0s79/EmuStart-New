@@ -198,6 +198,14 @@ Emulatory:
 2. **Ta sama zawartość w dwóch systemach** (np. MAME i FBNeo): **dwie osobne gry** dzielące zawartość.
 3. **Kolejność regionów** Europe, World, USA, Japan; tłumaczenia fanowskie domyślne tylko po włączeniu `prefer_translation`: tak.
 
+### Decyzje użytkownika, część 11 (2026-11-27)
+
+- **D13: tylko Windows.** Serwer, `es-admin` i klient działają wyłącznie na Windows. Zastępuje domyślną rekomendację
+  „Windows główny, kod przenośny, Linux budowany w CI”. CI buduje tylko na Windows (MSVC Release, ASan MSVC,
+  clang-tidy, klient z Qt); sprawdzanie formatowania i gitleaks zostają na runnerach Ubuntu jako narzędzia CI.
+- Ochrona gałęzi `main` niedostępna (prywatne repozytorium w darmowym planie GitHub); „merge tylko po zielonym CI”
+  pilnowane w procesie.
+
 Pełna lista pytań z uzasadnieniem: `ARCHITEKTURA-I-PLAN.md` §1.5 (P1–P21) i `AUDYT-EMUSTARTNXT.md` §8.
 
 ## Zmiany względem kolejności etapów w spec

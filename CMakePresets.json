@@ -1,6 +1,10 @@
 {
   "version": 6,
-  "cmakeMinimumRequired": { "major": 3, "minor": 28, "patch": 0 },
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 28,
+    "patch": 0
+  },
   "configurePresets": [
     {
       "name": "base",
@@ -17,8 +21,15 @@
       "name": "windows-base",
       "hidden": true,
       "inherits": "base",
-      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" },
-      "architecture": { "value": "x64", "strategy": "external" },
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
+      "architecture": {
+        "value": "x64",
+        "strategy": "external"
+      },
       "cacheVariables": {
         "CMAKE_CXX_COMPILER": "cl",
         "VCPKG_TARGET_TRIPLET": "x64-windows-static-md",
@@ -26,122 +37,125 @@
       }
     },
     {
-      "name": "linux-base",
-      "hidden": true,
-      "inherits": "base",
-      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" },
-      "cacheVariables": {
-        "VCPKG_TARGET_TRIPLET": "x64-linux"
-      }
-    },
-    {
-      "name": "gcc-base",
-      "hidden": true,
-      "cacheVariables": { "CMAKE_CXX_COMPILER": "g++" }
-    },
-    {
-      "name": "clang-base",
-      "hidden": true,
-      "cacheVariables": { "CMAKE_CXX_COMPILER": "clang++" }
-    },
-    {
       "name": "windows-msvc-debug",
       "displayName": "Windows MSVC Debug",
       "inherits": "windows-base",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
     },
     {
       "name": "windows-msvc-release",
       "displayName": "Windows MSVC Release",
       "inherits": "windows-base",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
-    },
-    {
-      "name": "linux-gcc-debug",
-      "displayName": "Linux GCC Debug",
-      "inherits": ["linux-base", "gcc-base"],
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
-    },
-    {
-      "name": "linux-clang-asan",
-      "displayName": "Linux Clang Debug + ASan/UBSan",
-      "inherits": ["linux-base", "clang-base"],
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Debug",
-        "ES_SANITIZE": "address;undefined"
+        "CMAKE_BUILD_TYPE": "Release"
       }
     },
     {
       "name": "ci-windows-msvc",
       "displayName": "CI Windows MSVC Release",
       "inherits": "windows-base",
-      "cacheVariables": { "ES_REQUIRE_PYTHON": "ON", "CMAKE_BUILD_TYPE": "Release" }
+      "cacheVariables": {
+        "ES_REQUIRE_PYTHON": "ON",
+        "CMAKE_BUILD_TYPE": "Release"
+      }
     },
     {
-      "name": "ci-linux-gcc",
-      "displayName": "CI Linux GCC Release",
-      "inherits": ["linux-base", "gcc-base"],
-      "cacheVariables": { "ES_REQUIRE_PYTHON": "ON",
-        "CMAKE_BUILD_TYPE": "Release",
+      "name": "windows-msvc-asan",
+      "displayName": "Windows MSVC RelWithDebInfo + ASan",
+      "inherits": "windows-base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "ES_SANITIZE": "address",
         "ES_BUILD_CLIENT": "OFF"
       }
     },
     {
-      "name": "ci-linux-clang",
-      "displayName": "CI Linux Clang Release",
-      "inherits": ["linux-base", "clang-base"],
-      "cacheVariables": { "ES_REQUIRE_PYTHON": "ON",
-        "CMAKE_BUILD_TYPE": "Release",
+      "name": "ci-windows-msvc-asan",
+      "displayName": "CI Windows MSVC ASan",
+      "inherits": "windows-base",
+      "cacheVariables": {
+        "ES_REQUIRE_PYTHON": "ON",
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "ES_SANITIZE": "address",
         "ES_BUILD_CLIENT": "OFF"
       }
     },
     {
-      "name": "ci-linux-clang-asan",
-      "displayName": "CI Linux Clang ASan/UBSan",
-      "inherits": ["linux-base", "clang-base"],
-      "cacheVariables": { "ES_REQUIRE_PYTHON": "ON",
-        "CMAKE_BUILD_TYPE": "Debug",
-        "ES_BUILD_CLIENT": "OFF",
-        "ES_SANITIZE": "address;undefined"
-      }
-    },
-    {
-      "name": "ci-linux-tidy",
-      "displayName": "CI Linux Clang + clang-tidy",
-      "inherits": ["linux-base", "clang-base"],
+      "name": "ci-windows-tidy",
+      "displayName": "CI Windows MSVC (compile_commands dla clang-tidy)",
+      "inherits": "windows-base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "ES_BUILD_CLIENT": "OFF",
-        "ES_BUILD_TESTS": "OFF",
-        "ES_CLANG_TIDY": "ON"
+        "ES_BUILD_TESTS": "OFF"
       }
     }
   ],
   "buildPresets": [
-    { "name": "windows-msvc-debug", "configurePreset": "windows-msvc-debug" },
-    { "name": "windows-msvc-release", "configurePreset": "windows-msvc-release" },
-    { "name": "linux-gcc-debug", "configurePreset": "linux-gcc-debug" },
-    { "name": "linux-clang-asan", "configurePreset": "linux-clang-asan" },
-    { "name": "ci-windows-msvc", "configurePreset": "ci-windows-msvc" },
-    { "name": "ci-linux-gcc", "configurePreset": "ci-linux-gcc" },
-    { "name": "ci-linux-clang", "configurePreset": "ci-linux-clang" },
-    { "name": "ci-linux-clang-asan", "configurePreset": "ci-linux-clang-asan" },
-    { "name": "ci-linux-tidy", "configurePreset": "ci-linux-tidy" }
+    {
+      "name": "windows-msvc-debug",
+      "configurePreset": "windows-msvc-debug"
+    },
+    {
+      "name": "windows-msvc-release",
+      "configurePreset": "windows-msvc-release"
+    },
+    {
+      "name": "ci-windows-msvc",
+      "configurePreset": "ci-windows-msvc"
+    },
+    {
+      "name": "windows-msvc-asan",
+      "configurePreset": "windows-msvc-asan"
+    },
+    {
+      "name": "ci-windows-msvc-asan",
+      "configurePreset": "ci-windows-msvc-asan"
+    },
+    {
+      "name": "ci-windows-tidy",
+      "configurePreset": "ci-windows-tidy"
+    }
   ],
   "testPresets": [
     {
       "name": "test-base",
       "hidden": true,
-      "output": { "outputOnFailure": true },
-      "filter": { "include": { "label": "fast" } }
+      "output": {
+        "outputOnFailure": true
+      },
+      "filter": {
+        "include": {
+          "label": "fast"
+        }
+      }
     },
-    { "name": "windows-msvc-debug", "inherits": "test-base", "configurePreset": "windows-msvc-debug" },
-    { "name": "windows-msvc-release", "inherits": "test-base", "configurePreset": "windows-msvc-release" },
-    { "name": "linux-gcc-debug", "inherits": "test-base", "configurePreset": "linux-gcc-debug" },
-    { "name": "linux-clang-asan", "inherits": "test-base", "configurePreset": "linux-clang-asan" },
-    { "name": "ci-windows-msvc", "inherits": "test-base", "configurePreset": "ci-windows-msvc" },
-    { "name": "ci-linux-gcc", "inherits": "test-base", "configurePreset": "ci-linux-gcc" },
-    { "name": "ci-linux-clang", "inherits": "test-base", "configurePreset": "ci-linux-clang" },
-    { "name": "ci-linux-clang-asan", "inherits": "test-base", "configurePreset": "ci-linux-clang-asan" }
+    {
+      "name": "windows-msvc-debug",
+      "inherits": "test-base",
+      "configurePreset": "windows-msvc-debug"
+    },
+    {
+      "name": "windows-msvc-release",
+      "inherits": "test-base",
+      "configurePreset": "windows-msvc-release"
+    },
+    {
+      "name": "ci-windows-msvc",
+      "inherits": "test-base",
+      "configurePreset": "ci-windows-msvc"
+    },
+    {
+      "name": "windows-msvc-asan",
+      "inherits": "test-base",
+      "configurePreset": "windows-msvc-asan"
+    },
+    {
+      "name": "ci-windows-msvc-asan",
+      "inherits": "test-base",
+      "configurePreset": "ci-windows-msvc-asan"
+    }
   ]
 }

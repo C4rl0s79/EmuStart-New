@@ -327,7 +327,7 @@ Każdy punkt to test lub sprawdzalny wynik. Tag `[fast]` = `ctest -L fast`; `[ci
 - **R2-04** `[fast]` round-trip i odrzucenie nieznanej wartości każdego enumu z granicy (`parse("nieistniejaca")` → błąd, nie wartość domyślna).
 - **R2-05** `[ci]` workflow: `permissions` domyślnie `contents: read`; brak `pull_request_target`; wszystkie akcje przypięte do SHA commitu; sekretów nie widzą PR-y z forków (test: skrypt sprawdzający pliki workflow w CI); skan sekretów (np. gitleaks) w `ci.yml`.
 - **R2-06** `[fast]` jedna funkcja `es_common::redact` (nagłówki `Authorization`, `Cookie`; parametry `code`, `token`, `access_token`, `refresh_token`, `client_secret`, `key`, `secure_link`-podpis; wartości po `password=`): testy na URL-ach, nagłówkach i komunikatach wyjątków; spdlog korzysta wyłącznie przez nią.
-- **R2-07** `[ci]` flagi budowania: `/GS /guard:cf /DYNAMICBASE /NXCOMPAT /CETCOMPAT` (MSVC); `-fstack-protector-strong -D_FORTIFY_SOURCE=2 -fPIE -Wl,-z,relro,-z,now` (Linux); ASan/UBSan na zestawie `fast` w jednym zadaniu; `clang-tidy` z `bugprone-*`, `cert-*`, `clang-analyzer-security.*`.
+- **R2-07** `[ci]` flagi budowania: `/GS /guard:cf /DYNAMICBASE /NXCOMPAT /CETCOMPAT` (MSVC); ASan MSVC na zestawie `fast` w jednym zadaniu (projekt tylko na Windows, decyzja 2026-11-27; UBSan nie istnieje w MSVC, a wariant Linux z T-82 i flagami GCC/Clang odpada); `clang-tidy` z `bugprone-*`, `cert-*`, `clang-analyzer-security.*`.
 - **R2-08** `[ci]` vcpkg: baseline przypięty, `vcpkg-configuration.json` w repozytorium; binary cache zapisywany tylko z gałęzi `main`.
 
 ### Etap 3: serwer core
@@ -609,3 +609,7 @@ Decyzje części 7–8 mają pierwszeństwo przed wpisami wyżej, gdzie się ró
 - **Klient:** tworzy hardlinki tylko wewnątrz `<root>` między plikami o tym samym `sha256` z własnych pakietów, z atrybutem tylko do odczytu; podmiana przy aktualizacji zmienia ścieżkę, nie treść drugiego linku. Bez nowego ryzyka poza granicą „proces tego samego użytkownika” (§1.3).
 
 **Skala (51 tys. gier dziś, cel 100 tys. gier, 400 tys. wariantów, 500 tys. obiektów, 1 mln ścieżek):** T-19, T-23 i budżety DoS bez zmian; `/library` i delty skalują się liniowo w O(strona) i O(zmienione).
+
+## Status: decyzja „tylko Windows” (2026-11-27)
+
+T-82 (szyfrowanie `secrets.bin` na Linuksie) oraz flagi GCC/Clang z R2-07 są nieaktualne: projekt buduje się i działa wyłącznie na Windows (DPAPI). Sanitizer w CI: ASan MSVC.

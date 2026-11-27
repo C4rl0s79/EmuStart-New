@@ -118,7 +118,7 @@ Wybór emulatora dla gry **nie** jest w indeksie, bo zależy od konta (`/games/{
 | P4 | każdy chunk w `download_set` występuje raz; `Σ csize(download_set) ≤ Σ csize(unikalne chunki B)` |
 | P5 | chunk dostępny w `local` nigdy nie jest w `download_set` |
 | P6 | idempotencja po przerwaniu: diff liczony z dziennika (A częściowo zastosowane) daje plan, który kończy się stanem B |
-| P7 | determinizm: ta sama para wejść daje identyczne bajty planu na Windows i Linux |
+| P7 | determinizm: ta sama para wejść daje identyczne bajty planu na każdym komputerze (niezależnie od ustawień regionalnych i kolejności plików na dysku) |
 | P8 | zmiana tylko wielkości liter → wyłącznie `rename_case` |
 | P9 | zgodność z przypadkami `DiffManifests` (17 testów, `GogGui/tests/test_archive.py:1206–1340`) po zamianie MD5 → SHA-256 i bez SFC |
 
