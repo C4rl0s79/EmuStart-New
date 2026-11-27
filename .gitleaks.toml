@@ -1,0 +1,11 @@
+# Konfiguracja gitleaks (zadanie „Skan sekretów” w .github/workflows/ci.yml, THREAT-MODEL R2-05).
+# Domyślne reguły gitleaks zostają w całości; wyjątek dotyczy wyłącznie testów funkcji redact, które celowo
+# zawierają sztuczne sekrety („kanarki”, np. fałszywe bloki PEM PRIVATE KEY), żeby sprawdzić, że redakcja je usuwa.
+# Nowy plik testów redakcji musi pasować do wzorca niżej; każdy inny plik z sekretem dalej wywala CI.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Kanarki w testach redakcji sekretów (libs/common/tests/test_redact*.cpp)"
+paths = ['''^libs/common/tests/test_redact[A-Za-z0-9_]*\.cpp$''']

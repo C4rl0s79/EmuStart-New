@@ -1,5 +1,8 @@
 # Test dymny QML (Qt Quick Test): ładuje client/qml/Main.qml i sprawdza, że okno powstaje. Działa w trybie
 # offscreen, więc nie wymaga ekranu (CI Windows z Qt z install-qt-action).
+# Targety importowane przez find_package są widoczne tylko w katalogu, który je znalazł (i niżej). Klient szuka Qt w
+# client/, a ten katalog jest obok, więc Qt trzeba znaleźć tutaj ponownie (CI run 45632759517: Qt6::QuickTest not found).
+find_package(Qt6 6.8 REQUIRED COMPONENTS Quick QuickTest)
 add_executable(es_qml_smoke tst_main.cpp)
 target_link_libraries(es_qml_smoke PRIVATE Qt6::QuickTest Qt6::Quick)
 target_compile_features(es_qml_smoke PRIVATE cxx_std_23)

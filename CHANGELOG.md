@@ -34,6 +34,11 @@ camelCase, JSON w łańcuchu, hasło z `@` w URL, tabulator po `Bearer`, samotny
 niezaufanych w komunikatach `safe_rel`, jawne sprawdzenie `S < L` w Ed25519, limit `random_token`, `persist-credentials:
 false` i instalacja narzędzi z hashami w CI, ścisłe reguły `tools/check_workflows.py`, wymagany Python w CI.
 
+Poprawki po pierwszym przebiegu CI (run 45632759517, 2026-11-27): Clang 18.1.3 z libstdc++ GCC 13 na `ubuntu-24.04`
+nie udostępnia `std::expected` → zadania Clang, ASan/UBSan i clang-tidy kompilują Clangiem 19 z apt; `Qt6::QuickTest`
+niewidoczny w `tests/qml` (targety z `find_package` w `client/` są lokalne dla katalogu) → `find_package` także w
+`tests/qml`; gitleaks zgłaszał kanarki z testów redakcji → `.gitleaks.toml` z allowlistą tylko dla tych plików.
+
 Czego NIE dotyka: logiki serwera i klienta (Etapy 3–4), formatu EsManifest i `es_manifest` (Etap 3), schematów baz,
 dokumentów w `docs/` poza ewentualną poprawką odnośników, starych repozytoriów EmustartNXT i GogGui.
 

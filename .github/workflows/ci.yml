@@ -181,12 +181,22 @@ jobs:
         include:
           - name: GCC
             preset: ci-linux-gcc
+            cxx: g++
+            apt: ''
+          # Clang 18.1.3 z obrazu ubuntu-24.04 + libstdc++ GCC 13 nie udostępnia std::expected
+          # (<expected> wymaga __cpp_concepts >= 202002L, Clang 18 zgłasza niższą wartość) — Clang 19 z apt.
           - name: Clang
             preset: ci-linux-clang
+            cxx: clang++-19
+            apt: clang-19
           - name: Clang ASan/UBSan
             preset: ci-linux-clang-asan
+            cxx: clang++-19
+            apt: clang-19 libclang-rt-19-dev
     env:
       PRESET: ${{ matrix.preset }}
+      ES_CXX: ${{ matrix.cxx }}
+      ES_APT: ${{ matrix.apt }}
       ASAN_OPTIONS: detect_leaks=1:strict_string_checks=1
       UBSAN_OPTIONS: print_stacktrace=1
     steps:
@@ -213,8 +223,16 @@ jobs:
             vcpkg-${{ runner.os }}-${{ matrix.preset }}-
       - name: Bootstrap vcpkg
         run: ./vcpkg/bootstrap-vcpkg.sh -disableMetrics
+      - name: Zainstaluj kompilator
+        if: ${{ matrix.apt != '' }}
+        run: |
+          sudo apt-get update
+          # shellcheck disable=SC2086
+          sudo apt-get install -y --no-install-recommends $ES_APT
       - name: Konfiguracja
-        run: cmake --preset "$PRESET"
+        run: |
+          "$ES_CXX" --version
+          cmake --preset "$PRESET" -DCMAKE_CXX_COMPILER="$ES_CXX"
       - name: Build
         run: cmake --build --preset "$PRESET"
       - name: Testy (ctest -L fast)
@@ -260,8 +278,15 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/tools-venv"
           "$RUNNER_TEMP/tools-venv/bin/pip" install --require-hashes --no-deps -r tools/ci-requirements.txt
           echo "$RUNNER_TEMP/tools-venv/bin" >> "$GITHUB_PATH"
+      - name: Zainstaluj Clang 19 (Clang 18 z obrazu nie ma std::expected z libstdc++ GCC 13)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-19
       - name: Konfiguracja
-        run: cmake --preset "$PRESET"
+        run: |
+          clang++-19 --version
+          clang-tidy --version
+          cmake --preset "$PRESET" -DCMAKE_CXX_COMPILER=clang++-19
       - name: Build z clang-tidy (ostrzeżenia jako błędy)
         run: cmake --build --preset "$PRESET"
       - name: Zapisz binary cache vcpkg (tylko main)
