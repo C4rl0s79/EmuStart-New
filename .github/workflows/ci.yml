@@ -231,8 +231,18 @@ jobs:
           sudo apt-get install -y --no-install-recommends $ES_APT
       - name: Konfiguracja
         run: |
-          "$ES_CXX" --version
+          # Clang na ubuntu-24.04 wybiera najnowszy katalog GCC (14), który na obrazie nie ma kompletnych bibliotek
+          # deweloperskich; przypinamy GCC 13 (ten sam, którym przechodzi zadanie GCC). -v pokazuje wybór w logu.
+          if [ "$ES_CXX" != "g++" ]; then
+            export CXXFLAGS="--gcc-install-dir=/usr/lib/gcc/x86_64-linux-gnu/13"
+          fi
+          "$ES_CXX" -v 2>&1 | head -12
           cmake --preset "$PRESET" -DCMAKE_CXX_COMPILER="$ES_CXX"
+      - name: Diagnostyka konfiguracji
+        if: ${{ failure() }}
+        run: |
+          log="build/$PRESET/CMakeFiles/CMakeConfigureLog.yaml"
+          [ -f "$log" ] && grep -n -A60 "CMAKE_HAVE_LIBC_PTHREAD" "$log" | head -150 || echo "brak $log"
       - name: Build
         run: cmake --build --preset "$PRESET"
       - name: Testy (ctest -L fast)
@@ -284,9 +294,15 @@ jobs:
           sudo apt-get install -y --no-install-recommends clang-19
       - name: Konfiguracja
         run: |
-          clang++-19 --version
+          export CXXFLAGS="--gcc-install-dir=/usr/lib/gcc/x86_64-linux-gnu/13"
+          clang++-19 -v 2>&1 | head -12
           clang-tidy --version
           cmake --preset "$PRESET" -DCMAKE_CXX_COMPILER=clang++-19
+      - name: Diagnostyka konfiguracji
+        if: ${{ failure() }}
+        run: |
+          log="build/$PRESET/CMakeFiles/CMakeConfigureLog.yaml"
+          [ -f "$log" ] && grep -n -A60 "CMAKE_HAVE_LIBC_PTHREAD" "$log" | head -150 || echo "brak $log"
       - name: Build z clang-tidy (ostrzeżenia jako błędy)
         run: cmake --build --preset "$PRESET"
       - name: Zapisz binary cache vcpkg (tylko main)
