@@ -156,7 +156,8 @@ TEST_CASE("redact: duze i zlosliwe wejscia nie zawieszaja", "[fast][redact][edge
         repeated += "token=";
     }
     CHECK_NOTHROW(redact(repeated));
-    const std::string huge_value = "password=" + std::string(2'000'000, 'S') + "&x=1";
+    // Sztuczna wartość 2 mln znaków 'S' (test wydajności redakcji), nie prawdziwe hasło.
+    const std::string huge_value = "password=" + std::string(2'000'000, 'S') + "&x=1";  // skipcq: SCT-A000
     const std::string out = redact(huge_value);
     CHECK(out.size() < 100);
     CHECK(out.find("x=1") != std::string::npos);
