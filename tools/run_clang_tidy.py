@@ -26,6 +26,9 @@ EXTRA_ARGS = ["--extra-arg=-Wno-unused-command-line-argument"]
 # `-std:c++latest` było pomijane i kod analizowano jako C++14 („no type named 'string_view' in namespace 'std'”).
 if os.name == "nt":
     EXTRA_ARGS.insert(0, "--extra-arg-before=--driver-mode=cl")
+    # Nowszy CMake zapisuje dla C++23 na MSVC 19.4x+ flagę `/std:c++23preview`, której clang-cl nie zna: clang-tidy
+    # wraca wtedy do C++14. Ostatnia flaga /std wygrywa, więc dokładamy standard rozumiany przez clang-cl.
+    EXTRA_ARGS.append("--extra-arg=/std:c++latest")
 
 
 def project_sources(build_dir: Path) -> list[Path]:
@@ -60,6 +63,10 @@ def main() -> int:
     ap.add_argument("-j", type=int, default=min(4, os.cpu_count() or 1))
     args = ap.parse_args()
 
+    db = json.loads((args.build_dir.resolve() / "compile_commands.json").read_text(encoding="utf-8"))
+    stds = sorted({tok for e in db for tok in e.get("command", " ".join(e.get("arguments", []))).split()
+                   if tok.lstrip("-/").startswith("std")})
+    print(f"flagi standardu w compile_commands.json: {', '.join(stds) or '(brak)'}")
     sources = project_sources(args.build_dir.resolve())
     if not sources:
         print("run_clang_tidy: brak plików projektu w compile_commands.json", file=sys.stderr)
