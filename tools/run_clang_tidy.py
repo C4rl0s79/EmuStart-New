@@ -22,6 +22,10 @@ ROOT = Path(__file__).resolve().parent.parent
 SOURCE_DIRS = ("libs", "server", "admin", "client")
 # Flagi MSVC, których sterownik clang-cl nie zna; bez tego clang-tidy zgłasza „argument unused during compilation”.
 EXTRA_ARGS = ["--extra-arg=-Wno-unused-command-line-argument"]
+# Tryb sterownika cl wymuszony jawnie: w CI (clang-tidy z PyPI) nie był rozpoznawany z nazwy kompilatora, przez co
+# `-std:c++latest` było pomijane i kod analizowano jako C++14 („no type named 'string_view' in namespace 'std'”).
+if os.name == "nt":
+    EXTRA_ARGS.insert(0, "--extra-arg-before=--driver-mode=cl")
 
 
 def project_sources(build_dir: Path) -> list[Path]:
