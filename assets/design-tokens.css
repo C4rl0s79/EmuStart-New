@@ -1,0 +1,32 @@
+/* EmuStart design tokens. Source of truth: docs/brand-guidelines.md (edited by hand, keep in sync). */
+:root {
+  --es-noc-lesna: #0E1712;
+  --es-igliwie: #17261C;
+  --es-sosna: #24402E;
+  --es-mech: #5E8C3F;
+  --es-paproc: #9CC26A;
+  --es-swietlik: #F2C14E;
+  --es-swietlik-cien: #B8862A;
+  --es-muchomor: #C8553D;
+  --es-kora: #7A5534;
+  --es-mgla: #E9EFE4;
+  --es-szalwia: #A9BCA3;
+
+  --es-font-display: "Bungee", sans-serif;
+  --es-font-pixel: "Press Start 2P", monospace;
+  --es-font-body: "Segoe UI", sans-serif;
+
+  --es-background: var(--es-noc-lesna);
+  --es-surface: var(--es-igliwie);
+  --es-surface-raised: var(--es-sosna);
+  --es-border: var(--es-sosna);
+  --es-text: var(--es-mgla);
+  --es-text-muted: var(--es-szalwia);
+  --es-accent-pixel: var(--es-paproc);
+  --es-primary: var(--es-swietlik);
+  --es-on-primary: var(--es-noc-lesna);
+  --es-secondary: var(--es-mech);
+  --es-on-secondary: var(--es-noc-lesna);
+  --es-warning: var(--es-muchomor);
+  --es-focus-ring: var(--es-swietlik);
+}

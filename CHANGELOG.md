@@ -13,8 +13,12 @@ Zmienia / dodaje:
   `docs/SPECIFICATION.md` §10; dokumenty `docs/etap0/` i ADR 0011 opisują stary produkt Lumen z EmustartNXT i zostają.
 - Identyfikacja wizualna: `docs/brand-guidelines.md` (paleta z kontrastami WCAG, typografia, logo, ton, zasady grafik
   i szablon promptów ComfyUI), logo w SVG (`assets/brand/`), tokeny (`assets/design-tokens.json`, `.css`).
-- Grafiki z ComfyUI (lokalnie, SDXL Juggernaut XI): grafika nagłówkowa i ilustracje README w `assets/brand/`.
-- `README.md` zgodny z identyfikacją.
+- Kierunek (decyzje użytkownika 2026-11-30): akcja salonu gier arcade i radość z grania; paleta „Las nocą” (las tylko
+  jako źródło kolorów, nie motyw grafik); znak: joystick w akcji; czcionki Bungee i Press Start 2P (SIL OFL,
+  dołączone z licencją w `assets/brand/fonts/`).
+- Grafiki z ComfyUI (lokalnie, SDXL Juggernaut XI): tylko grafika nagłówkowa (salon automatów w barwach palety).
+  Zdjęcia paneli sterowania odrzucone (model nie oddaje prawdziwego panelu); sekcje README dostają ikony SVG w stylu znaku.
+- `README.md` zgodny z identyfikacją; baner README renderowany z HTML (logo, napis, grafika) do PNG.
 
 Czego NIE dotyka: kodu C++, CMake, CI, kontraktów API i schematów baz; starych repozytoriów.
 

@@ -1,0 +1,41 @@
+{
+  "$description": "EmuStart design tokens. Source of truth: docs/brand-guidelines.md (edited by hand, keep in sync).",
+  "brand": "EmuStart",
+  "primitive": {
+    "color": {
+      "noc-lesna": { "$value": "#0E1712", "$type": "color" },
+      "igliwie": { "$value": "#17261C", "$type": "color" },
+      "sosna": { "$value": "#24402E", "$type": "color" },
+      "mech": { "$value": "#5E8C3F", "$type": "color" },
+      "paproc": { "$value": "#9CC26A", "$type": "color" },
+      "swietlik": { "$value": "#F2C14E", "$type": "color" },
+      "swietlik-cien": { "$value": "#B8862A", "$type": "color" },
+      "muchomor": { "$value": "#C8553D", "$type": "color" },
+      "kora": { "$value": "#7A5534", "$type": "color" },
+      "mgla": { "$value": "#E9EFE4", "$type": "color" },
+      "szalwia": { "$value": "#A9BCA3", "$type": "color" }
+    },
+    "font": {
+      "display": { "$value": "Bungee", "$type": "fontFamily" },
+      "pixel": { "$value": "Press Start 2P", "$type": "fontFamily" },
+      "body": { "$value": "Segoe UI, sans-serif", "$type": "fontFamily" }
+    }
+  },
+  "semantic": {
+    "color": {
+      "background": { "$value": "{primitive.color.noc-lesna}", "$type": "color" },
+      "surface": { "$value": "{primitive.color.igliwie}", "$type": "color" },
+      "surface-raised": { "$value": "{primitive.color.sosna}", "$type": "color" },
+      "border": { "$value": "{primitive.color.sosna}", "$type": "color" },
+      "text": { "$value": "{primitive.color.mgla}", "$type": "color" },
+      "text-muted": { "$value": "{primitive.color.szalwia}", "$type": "color" },
+      "accent-pixel": { "$value": "{primitive.color.paproc}", "$type": "color" },
+      "primary": { "$value": "{primitive.color.swietlik}", "$type": "color" },
+      "on-primary": { "$value": "{primitive.color.noc-lesna}", "$type": "color" },
+      "secondary": { "$value": "{primitive.color.mech}", "$type": "color" },
+      "on-secondary": { "$value": "{primitive.color.noc-lesna}", "$type": "color" },
+      "warning": { "$value": "{primitive.color.muchomor}", "$type": "color" },
+      "focus-ring": { "$value": "{primitive.color.swietlik}", "$type": "color" }
+    }
+  }
+}
