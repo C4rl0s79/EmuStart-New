@@ -15,7 +15,7 @@ Status: kontrakt Etapu 1 (rewizja 2026-11-25), zamrożony po Etapie 3. Właścic
   - liczby wyłącznie całkowite `0 ≤ n < 2^53`, bez wiodących zer, bez `-0`;
   - stringi: escape tylko `"` i `\`;
   - pola opcjonalne o wartości domyślnej są **pomijane**, nie zapisujemy `null`.
-- **Kolejność tablic:** `files` posortowane po `fold(path)` bajtowo (`fold` = Unicode simple case folding z `CaseFolding.txt`, statusy C i S, tabela w `es_common`); `chunks` po `offset`; pozostałe tablice opisanych typów jak w §3 i §4.
+- **Kolejność tablic:** `files` posortowane po `fold(path)` bajtowo (`fold` = Unicode simple case folding z `CaseFolding.txt`, statusy C i S, jak $UpCase NTFS: `ẞ` = `ß`, ale `ß` ≠ `ss`; wyjątek `ı` → `i`; `es_common::fold_path_utf8`); `chunks` po `offset`; pozostałe tablice opisanych typów jak w §3 i §4.
 - **Hash:** `sha256` dokumentu = SHA-256 kanonicznych bajtów.
 - **Walidacja:** parser odrzuca dokument, który po ponownej serializacji nie daje identycznych bajtów (`non_canonical`).
 

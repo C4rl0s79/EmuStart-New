@@ -75,8 +75,8 @@ struct EsManifest {
 [[nodiscard]] std::string serialize(const EsManifest& m);  // waliduj przed zapisem; zapis zawsze kanoniczny
 [[nodiscard]] Digest document_hash(std::string_view canonical_bytes);
 
-// Klucz porządku i unikalności ścieżek (§2: fold, potem bajty). Jedno miejsce, w którym biblioteka składa
-// wielkość liter (es_common::fold_utf8).
+// Klucz porządku i unikalności ścieżek (§2: proste składanie C+S jak NTFS, es_common::fold_path_utf8). Jedno
+// miejsce, w którym biblioteka składa wielkość liter.
 [[nodiscard]] MResult<std::string> fold_path(std::string_view path);
 
 // ---------------------------------------------------------------------------------------------- EsIndex

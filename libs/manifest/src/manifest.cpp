@@ -539,7 +539,7 @@ bool File::has_flag(api::FileFlag f) const noexcept {
 }
 
 MResult<std::string> fold_path(std::string_view path) {
-    auto folded = common::fold_utf8(path);
+    auto folded = common::fold_path_utf8(path);
     if (!folded) {
         return fail(ManifestErrc::invalid_path, "ścieżka nie jest poprawnym UTF-8");
     }
