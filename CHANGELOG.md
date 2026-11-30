@@ -49,9 +49,9 @@ Zmienia / dodaje:
 
 Czego NIE dotyka: nasłuchu HTTP, auth, TLS, WS, `es_manifest`, ContentStore, named pipe, `es-admin`, klienta Qt,
 CI poza tym, czego wymagają nowe zależności vcpkg. Z `docs/` zmienia tylko `server-schema.md` (utwardzenie wyżej);
-pozostałe rozbieżności kontraktów zgłaszane użytkownikowi, nie poprawiane po cichu: limit `POST /updates/check`
-(128 KB vs 256 KB), kody 431/400/422 dla limitów, cache stanu urządzenia ≤ 5 s vs R3-07, limit treści tras GET/DELETE
-(`openapi.yaml` daje 65536, przegląd sugeruje 0).
+pozostałe rozbieżności kontraktów zgłaszane użytkownikowi, nie poprawiane po cichu. Rozstrzygnięte 2026-11-30:
+limit `POST /updates/check` 256 KB (THREAT-MODEL poprawiony), stan urządzenia bez cache (R3-07, `server-schema.md`).
+Otwarte: kody 400/422 w R3-15, limit treści tras GET/DELETE (`openapi.yaml` 65536, przegląd sugeruje 0).
 
 ### Plan: identyfikacja wizualna i README (2026-11-30)
 

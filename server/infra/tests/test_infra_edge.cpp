@@ -581,22 +581,23 @@ TEST_CASE("SQLite krawedzie: komunikat bledu nie zawiera wartosci parametru", "[
     REQUIRE(exec_ok(*db, "CREATE TABLE t(login TEXT UNIQUE, k TEXT CHECK(k IN ('a','b')))"));
     auto ins = db->prepare("INSERT INTO t(login, k) VALUES(?1, ?2)");
     REQUIRE(ins.has_value());
-    const std::string secret = "Tajne-Kanarek-7731";
-    REQUIRE(ins->bind_text(1, secret));
+    // Kanarek: sztuczna wartość, nie sekret (sprawdzamy, że nie trafia do komunikatu błędu).
+    const std::string kanarek = "Tajne-Kanarek-7731";  // skipcq: SCT-A000
+    REQUIRE(ins->bind_text(1, kanarek));
     REQUIRE(ins->bind_text(2, "a"));
     REQUIRE(ins->step().has_value());
     REQUIRE(ins->reset().has_value());
-    REQUIRE(ins->bind_text(1, secret));
+    REQUIRE(ins->bind_text(1, kanarek));
     REQUIRE(ins->bind_text(2, "a"));
     const auto dup = ins->step();
     REQUIRE_FALSE(dup.has_value());
-    CHECK(dup.error().message.find(secret) == std::string::npos);
+    CHECK(dup.error().message.find(kanarek) == std::string::npos);
     REQUIRE(ins->reset().has_value());
     REQUIRE(ins->bind_text(1, "inny"));
-    REQUIRE(ins->bind_text(2, secret));
+    REQUIRE(ins->bind_text(2, kanarek));
     const auto check = ins->step();
     REQUIRE_FALSE(check.has_value());
-    CHECK(check.error().message.find(secret) == std::string::npos);
+    CHECK(check.error().message.find(kanarek) == std::string::npos);
 }
 
 // ------------------------------------------------------------------------ opakowanie: zapytania, tx

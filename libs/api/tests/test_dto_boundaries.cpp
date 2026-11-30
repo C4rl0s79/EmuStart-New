@@ -19,7 +19,9 @@ namespace {
 const std::string kTail(43, 'A');
 const std::string kServerId(32, 'a');
 
-std::string enroll_json(std::string_view login = "jan", std::string_view password = "bardzo-dlugie-haslo",
+// Testowe hasło z fikstury, nie dane logowania.
+std::string enroll_json(std::string_view login = "jan",
+                        std::string_view password = "bardzo-dlugie-haslo",  // skipcq: SCT-A000
                         std::string_view name = "Laptop") {
     return R"({"login":")" + std::string(login) + R"(","password":")" + std::string(password) +
            R"(","device_name":")" + std::string(name) + "\"}";

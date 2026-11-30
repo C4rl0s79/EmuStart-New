@@ -25,8 +25,9 @@ auth_throttle(zone TEXT, addr TEXT, login TEXT,        -- '' = licznik tylko po 
 user_secrets(user_id → users ON DELETE CASCADE, provider TEXT,  -- UserSecretProvider; wartość w secrets.bin
              secret_ref TEXT NOT NULL, updated_at, PK(user_id, provider)) WITHOUT ROWID   -- ADR 0020
 ```
-- Każde żądanie sprawdza `devices.state`, `users.disabled_at` i rolę (cache ≤ 5 s — **sprzeczność z R3-07** „odrzucenie
-  w następnym żądaniu”, do decyzji użytkownika przed ścieżką 3b). Unieważnienie urządzenia usuwa jego `access_tokens` (T-06).
+- Każde żądanie sprawdza `devices.state`, `users.disabled_at` i rolę **bez pamięci podręcznej** (R3-07: unieważniony
+  token odrzucony już w następnym żądaniu; decyzja użytkownika 2026-11-30, zastępuje wcześniejsze „cache ≤ 5 s”).
+  Unieważnienie urządzenia usuwa jego `access_tokens` (T-06).
 
 ### Utwardzenie 3.0 (przegląd bezpieczeństwa, 2026-11-30)
 - Triggery: `devices_revoke_tokens` (ustawienie `revoked_at` albo `state` inny niż `active` → usuwa `access_tokens`
