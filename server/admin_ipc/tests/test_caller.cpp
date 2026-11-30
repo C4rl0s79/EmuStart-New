@@ -53,4 +53,6 @@ TEST_CASE("DACL pipe: tylko konto serwera, SID-y dodatkowe i SYSTEM, bez dziedzi
     // Wstrzyknięcie SDDL z konfiguracji (np. "BA" albo dodatkowy wpis) jest pomijane.
     CHECK(pipe_sddl(kServer, {"BA", "S-1-5-21-1)(A;;GA;;;WD"}) == "D:P(A;;GA;;;" + kServer + ")(A;;GA;;;SY)");
     CHECK(pipe_sddl(kServer, {kServer}) == "D:P(A;;GA;;;" + kServer + ")(A;;GA;;;SY)");
+    // Serwer działający jako SYSTEM: jeden wpis, bez duplikatu.
+    CHECK(pipe_sddl("S-1-5-18", {"S-1-5-18"}) == "D:P(A;;GA;;;SY)");
 }

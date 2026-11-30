@@ -1,6 +1,7 @@
 #include "es/srv/admin_ipc/caller.hpp"
 
 #include <algorithm>
+#include <string_view>
 
 namespace es::srv::admin_ipc {
 
@@ -46,11 +47,12 @@ std::string pipe_sddl(const std::string& server_sid, const std::vector<std::stri
     // D:P = chroniona DACL; GA = GENERIC_ALL; SY = SYSTEM.
     std::string sddl = "D:P";
     const auto ace = [&](const std::string& sid) { sddl += "(A;;GA;;;" + sid + ")"; };
-    if (plain_sid(server_sid)) {
+    constexpr std::string_view kSystem = "S-1-5-18";  // zawsze jako „SY” na końcu
+    if (plain_sid(server_sid) && server_sid != kSystem) {
         ace(server_sid);
     }
     for (const std::string& sid : extra_sids) {
-        if (plain_sid(sid) && sid != server_sid) {
+        if (plain_sid(sid) && sid != server_sid && sid != kSystem) {
             ace(sid);
         }
     }

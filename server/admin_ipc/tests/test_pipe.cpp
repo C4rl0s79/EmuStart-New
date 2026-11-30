@@ -7,6 +7,7 @@
 
 #include <chrono>
 #include <random>
+#include <set>
 #include <string>
 #include <thread>
 
@@ -176,18 +177,32 @@ TEST_CASE("Pipe: system zapisal DACL tylko z kontem serwera i SYSTEM", "[fast][a
     LocalFree(text);
     LocalFree(sd);
     CloseHandle(h);
-    const std::string sid = current_process_sid().value();
-    const std::wstring wsid(sid.begin(), sid.end());
-    // Kolejność wpisów i skróty praw zwraca system; sprawdzamy zestaw: chroniona DACL, konto serwera, SYSTEM.
+    // System zapisuje znane konta skrótami (SY, LA, NS...), więc porównujemy zbiory pełnych SID-ów: każdy
+    // wpis ACE zamieniony z powrotem na SID przez ConvertStringSidToSidW (rozumie skróty i pełne SID-y).
     CHECK(got.starts_with(L"D:P"));
-    CHECK(got.find(L";;;" + wsid + L")") != std::wstring::npos);
-    CHECK(got.find(L";;;SY)") != std::wstring::npos);
-    CHECK(got.find(L";;;BA)") == std::wstring::npos);  // Administrators
-    CHECK(got.find(L";;;WD)") == std::wstring::npos);  // Everyone
-    CHECK(got.find(L";;;AN)") == std::wstring::npos);  // Anonymous
+    std::set<std::string> trustees;
     std::size_t aces = 0;
-    for (std::size_t pos = got.find(L"(A;"); pos != std::wstring::npos; pos = got.find(L"(A;", pos + 1)) {
+    for (std::size_t open = got.find(L'('); open != std::wstring::npos; open = got.find(L'(', open + 1)) {
+        const std::size_t close = got.find(L')', open);
+        REQUIRE(close != std::wstring::npos);
+        const std::wstring ace = got.substr(open + 1, close - open - 1);
+        CHECK(ace.starts_with(L"A;"));  // tylko wpisy zezwalające
+        const std::wstring trustee = ace.substr(ace.rfind(L';') + 1);
+        PSID psid = nullptr;
+        REQUIRE(ConvertStringSidToSidW(trustee.c_str(), &psid));
+        LPWSTR full = nullptr;
+        REQUIRE(ConvertSidToStringSidW(psid, &full));
+        const std::wstring wfull(full);
+        std::string ascii;  // SID w postaci tekstowej to wyłącznie ASCII
+        for (const wchar_t c : wfull) {
+            ascii.push_back(static_cast<char>(c));
+        }
+        trustees.insert(ascii);
+        LocalFree(full);
+        LocalFree(psid);
         ++aces;
     }
-    CHECK(aces == 2);
+    std::set<std::string> expected = {current_process_sid().value(), "S-1-5-18"};
+    CHECK(trustees == expected);
+    CHECK(aces == expected.size());
 }
