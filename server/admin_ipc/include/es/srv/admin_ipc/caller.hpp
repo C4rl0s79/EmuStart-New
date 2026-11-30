@@ -28,7 +28,7 @@ struct CallerPolicy {
 enum class CallerReject {
     no_identity,         // nie udało się ustalić SID albo sesji klienta
     foreign_sid,         // inny użytkownik niż konto serwera (i spoza listy dodatkowej)
-    not_console_session  // np. sesja RDP; narzędzia zdalnego dostępu do sesji konsoli działają w sesji konsoli
+    not_console_session  // np. sesja RDP (zdalny podgląd konsoli jest sesją konsoli)
 };
 
 [[nodiscard]] const char* to_string(CallerReject r) noexcept;
