@@ -5,6 +5,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 3b-2b — transport TLS i certyfikat serwera (2026-11-30)
+
+Źródło: ADR 0006 (TLS 1.3, EC P-256, pin SHA-256 SPKI, klucz w DPAPI), ADR 0007 (dwa nasłuchy, limity strefy
+publicznej), THREAT-MODEL R3-11, R3-15, T-12, T-13, T-19. Zmienia / dodaje:
+- `es_srv_infra`: `CertStore` — `<server_data>/tls/cert.pem` i `key.bin` (klucz prywatny w DPAPI konta serwera);
+  przy braku tworzy klucz EC P-256 i certyfikat z SAN z listy nazw i adresów serwera; podaje SHA-256 SPKI (hex);
+  ten sam klucz przy ponownym otwarciu (pin się nie zmienia).
+- `es_srv_http`: `TlsServer` (korutyny Boost.Asio, Beast, OpenSSL): tylko TLS 1.3; nasłuchy prywatne (peer spoza
+  sieci prywatnej → rozłączenie) i opcjonalny publiczny (≤ 32 połączenia, ≤ 4 na adres, ≤ 10 żądań/s na adres →
+  429); czasy: uzgadnianie 10 s, bezczynność 30 s; nagłówek ponad 16 KiB → 431; `Content-Length` ponad limit trasy
+  → 413 przed odczytem treści; żądania do `Dispatcher` ze strefą nasłuchu.
+- `es_api`: `parse_problem` dopuszcza status 431 dla `limit_exceeded` (jak 415/416 dla `bad_request`).
+- Testy `fast`: certyfikat (pin stały po ponownym otwarciu, klucz nie leży jawnie, zmieniony plik odrzucony),
+  serwer na loopbacku z klientem sprawdzającym pin SPKI, TLS 1.2 odrzucony, 431, 413, limity strefy publicznej.
+
+Czego NIE dotyka: `es-server` main i konfiguracji (koniec Etapu 3), WS (3b-3), UPnP, zapory Windows.
+
 ### Plan: Etap 3b-2a — logika HTTP serwera bez gniazd (2026-11-30)
 
 3b-2 podzielone: 3b-2a (ten PR) — czysta logika żądań; 3b-2b — transport TLS 1.3, certyfikat EC P-256 z pinem SPKI

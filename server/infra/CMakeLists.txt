@@ -5,6 +5,7 @@ es_add_library(es_srv_infra
   ALIAS es::srv_infra
   SOURCES
     src/account_store.cpp
+    src/cert_store.cpp
     src/migrations.cpp
     src/schema_0001.cpp
     src/secret_store.cpp
@@ -16,7 +17,9 @@ es_add_library(es_srv_infra
   PRIVATE_LINK
     unofficial::sqlite3::sqlite3
     Crypt32
+    OpenSSL::Crypto
   TEST_SOURCES
+    tests/test_cert_store.cpp
     tests/test_hardening.cpp
     tests/test_infra_edge.cpp
     tests/test_migrations.cpp

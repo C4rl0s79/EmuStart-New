@@ -24,7 +24,7 @@ int http_status(ErrorCode code) noexcept {
             return 409;
         case ErrorCode::version_gone:
             return 410;
-        case ErrorCode::limit_exceeded:
+        case ErrorCode::limit_exceeded:  // także 431 dla nagłówków (wybiera warstwa HTTP)
         case ErrorCode::decompression_limit:
             return 413;
         case ErrorCode::rate_limited:
