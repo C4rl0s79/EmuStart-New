@@ -206,6 +206,12 @@ Emulatory:
 - Ochrona gałęzi `main` niedostępna (prywatne repozytorium w darmowym planie GitHub); „merge tylko po zielonym CI”
   pilnowane w procesie.
 
+### Decyzje użytkownika, część 12 (2026-11-30)
+
+- **Nazwa:** „Lumen” był tylko roboczą nazwą klienta i znika (koliduje z Lumen w Unreal Engine). Wszędzie **EmuStart**:
+  klient „EmuStart”, serwer „EmuStart Server”, panel „EmuStart Admin”. Wzmianki o Lumenie w audytach `etap0/`
+  dotyczą starego programu z EmustartNXT i zostają.
+
 Pełna lista pytań z uzasadnieniem: `ARCHITEKTURA-I-PLAN.md` §1.5 (P1–P21) i `AUDYT-EMUSTARTNXT.md` §8.
 
 ## Zmiany względem kolejności etapów w spec
