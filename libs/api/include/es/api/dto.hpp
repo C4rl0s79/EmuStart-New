@@ -1,0 +1,229 @@
+#pragma once
+
+// DTO tras Etapu 3.0 (konta, urządzenia, rejestracja, tokeny) z docs/api/openapi.yaml, `components/schemas`.
+//
+// Parsowanie jest ścisłe (openapi.yaml, „Konwencje”): treść > limit trasy → `limit_exceeded` (413);
+// niepoprawny JSON albo pusta treść → `bad_request` (400); zły typ, brak pola wymaganego, nieznane pole,
+// wartość poza wzorcem lub zakresem, nadmiarowa tablica → `validation_failed` (422). Wynik zawsze niesie
+// `ErrorCode` z `es_api`; nigdy wartość domyślna w miejsce błędu (THREAT-MODEL R2-04). Parsery nie rzucają
+// wyjątków.
+//
+// `to_json` zwraca zwarty JSON UTF-8; `parse_*(to_json(x)) == x` dla każdej poprawnej wartości (round-trip).
+// Pola opcjonalne `anyOf [UnixMs, null]` są pomijane, gdy puste; przy parsowaniu `null` równa się brakowi
+// pola.
+//
+// DTO zawierające sekrety (`EnrollRequest::password`, tokeny) nie mają `operator<<` ani formatowania: nie
+// trafiają do logów (redakcja: es::common::redact).
+
+#include "es/api/enums.hpp"
+#include "es/api/errors.hpp"
+#include "es/api/routes.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace es::api {
+
+// Błąd walidacji: kod z `ErrorCode`, wskaźnik JSON Pointer do pola (puste = cała treść) i powód (bez wartości
+// pola).
+struct ApiError {
+    ErrorCode code = ErrorCode::internal;
+    std::string pointer;
+    std::string reason;
+
+    friend bool operator==(const ApiError&, const ApiError&) = default;
+};
+
+template <class T>
+using ParseResult = std::expected<T, ApiError>;
+
+// Limity z openapi.yaml.
+inline constexpr std::size_t kMaxResponseBody = 1U << 20;  // odpowiedzi serwera parsowane przez klienta
+inline constexpr std::int64_t kMaxId = 9007199254740991;   // Id64 / UnixMs: 2^53 - 1
+inline constexpr std::size_t kMaxDevices = 64;             // DeviceList.items
+inline constexpr std::size_t kMaxEnrollRequests = 256;     // EnrollRequestList.items
+inline constexpr std::size_t kMaxFeatures = 16;            // ServerInfo.features
+inline constexpr std::size_t kMaxProblemErrors = 32;       // Problem.errors
+inline constexpr int kTokenExpiresInS = 3600;              // TokenResponse.expires_in
+
+// ----------------------------------------------------------------------------------------------------
+// public, auth
+struct ServerInfo {
+    std::string server_id;  // 32 znaki hex
+    std::optional<std::string> name;
+    std::optional<std::string> version;  // Semver
+    int api = kApiVersion;
+    NetworkZone zone = NetworkZone::private_;
+    std::optional<std::vector<ServerFeature>> features;
+    std::optional<std::string> spki_sha256;
+    std::int64_t server_time = 0;
+
+    friend bool operator==(const ServerInfo&, const ServerInfo&) = default;
+};
+
+struct EnrollRequest {
+    std::string login;                       // ^[a-z0-9._-]{3,32}$
+    std::string password;                    // 12..256 znaków
+    std::string device_name;                 // 1..64 znaków bez znaków sterujących
+    std::optional<std::string> enroll_code;  // 13 znaków Crockford base32
+
+    friend bool operator==(const EnrollRequest&, const EnrollRequest&) = default;
+};
+
+struct EnrollPollRequest {
+    std::int64_t enroll_id = 0;
+    std::string poll_secret;  // 43 znaki base64url
+
+    friend bool operator==(const EnrollPollRequest&, const EnrollPollRequest&) = default;
+};
+
+struct EnrollResponse {
+    EnrollState state = EnrollState::pending;
+    std::string server_id;
+    std::optional<std::int64_t> enroll_id;
+    std::optional<std::string> poll_secret;
+    std::optional<int> poll_interval_s;  // 5..60
+    std::optional<std::int64_t> expires_at;
+    std::optional<std::int64_t> device_id;
+    std::optional<std::string> device_token;  // esd_ + 43 znaki; tylko przy state = approved
+
+    friend bool operator==(const EnrollResponse&, const EnrollResponse&) = default;
+};
+
+struct TokenRequest {
+    std::string device_token;
+
+    friend bool operator==(const TokenRequest&, const TokenRequest&) = default;
+};
+
+struct UserSelf {
+    std::int64_t id = 0;
+    std::string login;
+    UserRole role = UserRole::user;
+
+    friend bool operator==(const UserSelf&, const UserSelf&) = default;
+};
+
+struct TokenResponse {
+    std::string access_token;  // esa_ + 43 znaki
+    NetworkZone zone = NetworkZone::private_;
+    std::int64_t expires_at = 0;
+    std::int64_t device_id = 0;
+    UserSelf user;
+    // `token_type` ("Bearer") i `expires_in` (3600) są stałymi kontraktu: to_json je dopisuje, parser je
+    // wymaga.
+
+    friend bool operator==(const TokenResponse&, const TokenResponse&) = default;
+};
+
+// ----------------------------------------------------------------------------------------------------
+// urządzenia
+struct Device {
+    std::int64_t id = 0;
+    std::string name;
+    DeviceState state = DeviceState::pending;
+    std::int64_t created_at = 0;
+    std::optional<std::int64_t> last_seen;
+    std::optional<std::int64_t> revoked_at;
+    bool current = false;
+
+    friend bool operator==(const Device&, const Device&) = default;
+};
+
+struct DeviceList {
+    std::vector<Device> items;  // ≤ kMaxDevices
+
+    friend bool operator==(const DeviceList&, const DeviceList&) = default;
+};
+
+struct EnrollRequestInfo {
+    std::int64_t id = 0;
+    std::int64_t user_id = 0;
+    std::string login;
+    std::string device_name;
+    std::int64_t created_at = 0;
+    std::int64_t expires_at = 0;
+    EnrollState state = EnrollState::pending;
+
+    friend bool operator==(const EnrollRequestInfo&, const EnrollRequestInfo&) = default;
+};
+
+struct EnrollRequestList {
+    std::vector<EnrollRequestInfo> items;  // ≤ kMaxEnrollRequests
+
+    friend bool operator==(const EnrollRequestList&, const EnrollRequestList&) = default;
+};
+
+struct EnrollDecision {
+    bool allow = false;
+
+    friend bool operator==(const EnrollDecision&, const EnrollDecision&) = default;
+};
+
+// ---------------------------------------------------------------------------------------------------- błędy
+struct ProblemError {
+    std::string pointer;
+    std::string reason;
+
+    friend bool operator==(const ProblemError&, const ProblemError&) = default;
+};
+
+// application/problem+json (RFC 9457). `type` = "urn:es:problem:<code>", `status` = http_status(code).
+struct Problem {
+    std::string type;
+    std::string title;
+    int status = 500;
+    std::optional<std::string> detail;
+    std::optional<std::string> instance;  // X-Request-Id
+    ErrorCode code = ErrorCode::internal;
+    std::optional<std::vector<ProblemError>> errors;
+    std::optional<int> retry_after_s;
+
+    friend bool operator==(const Problem&, const Problem&) = default;
+};
+
+// Problem dla kodu: `type`, `title` (nazwa kodu) i `status` z tablic es_api. `detail` i `instance` są
+// obcinane do limitów schematu (1024 i 64 bajty), żeby zbudowana odpowiedź zawsze przechodziła
+// `parse_problem`.
+[[nodiscard]] Problem make_problem(ErrorCode code, std::string_view detail = {},
+                                   std::string_view instance = {});
+
+// Problem opisujący błąd walidacji żądania (`errors[0]` = {pointer, reason}).
+[[nodiscard]] Problem make_problem(const ApiError& error, std::string_view instance = {});
+
+// ----------------------------------------------------------------------------------------------------
+// parsery Żądania: limit treści z tablicy tras (`route(...).max_body`).
+[[nodiscard]] ParseResult<EnrollRequest> parse_enroll_request(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<EnrollPollRequest> parse_enroll_poll_request(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<TokenRequest> parse_token_request(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<EnrollDecision> parse_enroll_decision(std::string_view body) noexcept;
+
+// Odpowiedzi (klient): limit `kMaxResponseBody`.
+[[nodiscard]] ParseResult<ServerInfo> parse_server_info(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<EnrollResponse> parse_enroll_response(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<TokenResponse> parse_token_response(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<DeviceList> parse_device_list(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<EnrollRequestList> parse_enroll_request_list(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<Problem> parse_problem(std::string_view body) noexcept;
+
+// ----------------------------------------------------------------------------------------------------
+// serializacja
+[[nodiscard]] std::string to_json(const ServerInfo& value);
+[[nodiscard]] std::string to_json(const EnrollRequest& value);
+[[nodiscard]] std::string to_json(const EnrollPollRequest& value);
+[[nodiscard]] std::string to_json(const EnrollResponse& value);
+[[nodiscard]] std::string to_json(const TokenRequest& value);
+[[nodiscard]] std::string to_json(const TokenResponse& value);
+[[nodiscard]] std::string to_json(const Device& value);
+[[nodiscard]] std::string to_json(const DeviceList& value);
+[[nodiscard]] std::string to_json(const EnrollRequestInfo& value);
+[[nodiscard]] std::string to_json(const EnrollRequestList& value);
+[[nodiscard]] std::string to_json(const EnrollDecision& value);
+[[nodiscard]] std::string to_json(const Problem& value);
+
+}  // namespace es::api

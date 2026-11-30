@@ -1,31 +1,44 @@
 # Schemat SQLite serwera (`server.sqlite`)
 
-Stan: Etap 1, rewizja 2026-11-25 (z PODSUMOWANIE częściami 7–8). `PRAGMA journal_mode=WAL; foreign_keys=ON; synchronous=NORMAL`. Migracje tylko do przodu, wersja w `PRAGMA user_version`, jeden zapisujący. Czas: `INTEGER` ms UTC. Hashe: `BLOB(32)`. Enumy: `TEXT` z nazwą z `docs/spec/enums.md`, `CHECK` generowany z X-macro (C-10; typ podany w komentarzu `-- Enum`). Sekrety nie trafiają do bazy (`secrets.bin`, ADR 0001). Baza leży w `<server_data>` na dysku serwera (ADR 0016).
+Stan: Etap 1, rewizja 2026-11-25 (z PODSUMOWANIE częściami 7–8); utwardzenie z przeglądu bezpieczeństwa Etapu 3.0 (2026-11-30, niżej „Utwardzenie 3.0”). `PRAGMA journal_mode=WAL; foreign_keys=ON; synchronous=NORMAL; application_id=0x45534E31` („ESN1”). Migracje tylko do przodu, wersja w `PRAGMA user_version`, jeden zapisujący. Czas: `INTEGER` ms UTC. Hashe: `BLOB(32)`. Enumy: `TEXT` z nazwą z `docs/spec/enums.md`, `CHECK` generowany z X-macro (C-10; typ podany w komentarzu `-- Enum`). Sekrety nie trafiają do bazy (`secrets.bin`, ADR 0001). Baza leży w `<server_data>` na dysku serwera (ADR 0016).
 
 ## Konta i urządzenia
 ```
 users(id INTEGER PK, login TEXT UNIQUE NOT NULL, pw_hash TEXT NOT NULL,
       role TEXT NOT NULL,                              -- UserRole; brak praw per konto (ADR 0018)
       steam_id64 TEXT NULL UNIQUE,                     -- osobne konto Steam per konto EmuStart (Q4)
-      created_at INTEGER, disabled_at INTEGER)
+      created_at INTEGER NOT NULL, disabled_at INTEGER)
 devices(id INTEGER PK, user_id → users ON DELETE CASCADE, name TEXT,
         state TEXT,                                    -- DeviceState
-        token_hash BLOB UNIQUE, created_at, last_seen, revoked_at)          IDX(user_id)
-access_tokens(token_hash BLOB PK, device_id → devices ON DELETE CASCADE, expires_at) WITHOUT ROWID  IDX(expires_at)
+        token_hash BLOB UNIQUE, created_at NOT NULL, last_seen, revoked_at)  IDX(user_id)
+access_tokens(token_hash BLOB PK, device_id → devices ON DELETE CASCADE, expires_at NOT NULL) WITHOUT ROWID  IDX(expires_at)
 enroll_codes(id INTEGER PK, code_hash BLOB UNIQUE NOT NULL, user_id → users ON DELETE CASCADE,
              created_by TEXT NOT NULL,                 -- local:<SID|uid> (panel lokalny, ADR 0019)
-             created_at, expires_at, used_at)          -- C-7
+             created_at NOT NULL, expires_at NOT NULL, used_at)  -- C-7
 enroll_pending(id INTEGER PK, user_id → users ON DELETE CASCADE, device_name, poll_hash BLOB UNIQUE NOT NULL,
                peer_addr TEXT, zone TEXT,              -- NetworkZone
-               created_at, expires_at, decided_at, decided_by TEXT NULL, allowed INTEGER NULL,
-               device_id NULL → devices, token_issued_at)                  -- C-7, T-02
+               created_at NOT NULL, expires_at NOT NULL, decided_at, decided_by TEXT NULL, allowed INTEGER NULL,
+               device_id NULL → devices ON DELETE SET NULL, token_issued_at)  -- C-7, T-02
 auth_throttle(zone TEXT, addr TEXT, login TEXT,        -- '' = licznik tylko po adresie; zone = NetworkZone
-              fails INTEGER, window_start, blocked_until, block_level INTEGER DEFAULT 0,
+              fails, window_start, blocked_until, block_level  -- INTEGER NOT NULL DEFAULT 0 (wszystkie cztery)
               PK(zone, addr, login)) WITHOUT ROWID      -- T-05; poziom podwaja blokadę w strefie publicznej
 user_secrets(user_id → users ON DELETE CASCADE, provider TEXT,  -- UserSecretProvider; wartość w secrets.bin
              secret_ref TEXT NOT NULL, updated_at, PK(user_id, provider)) WITHOUT ROWID   -- ADR 0020
 ```
-- Każde żądanie sprawdza `devices.state`, `users.disabled_at` i rolę (cache ≤ 5 s). Unieważnienie urządzenia usuwa jego `access_tokens` (T-06).
+- Każde żądanie sprawdza `devices.state`, `users.disabled_at` i rolę (cache ≤ 5 s — **sprzeczność z R3-07** „odrzucenie
+  w następnym żądaniu”, do decyzji użytkownika przed ścieżką 3b). Unieważnienie urządzenia usuwa jego `access_tokens` (T-06).
+
+### Utwardzenie 3.0 (przegląd bezpieczeństwa, 2026-11-30)
+- Triggery: `devices_revoke_tokens` (ustawienie `revoked_at` albo `state` inny niż `active` → usuwa `access_tokens`
+  urządzenia) i `users_disable_tokens` (ustawienie `disabled_at` → usuwa tokeny wszystkich urządzeń konta). Tokeny
+  znikają w tej samej transakcji, nie zależą od kodu ścieżki 3b.
+- Każda kolumna SHA-256 (`*sha256`, `token_hash`, `code_hash`, `poll_hash`) ma `CHECK(length(kol) = 32)`; NULL dalej
+  dozwolony tam, gdzie kolumna jest nullable. MD5, SHA-1 i `source_digest` bez tej kontroli.
+- Plik bez `application_id` serwera (wersja > 0), z ujemną wersją albo z tabelami przy wersji 0 nie jest migrowany
+  (`foreign_database`), bez żadnej zmiany w pliku; WAL włączany dopiero po tej kontroli. Wersja czytana ponownie
+  wewnątrz transakcji każdej migracji.
+- Otwarcie odrzuca nazwę pustą, `:memory:` i URI `file:`, nie podąża za dowiązaniem symbolicznym
+  (`SQLITE_OPEN_NOFOLLOW`) i sprawdza, że `foreign_keys` faktycznie jest włączone. ACL pliku bazy: ścieżki 3c/3d.
 - Pierwsze konto `admin` tworzy wyłącznie panel lokalny (ADR 0019, T-08). Sieciowe API nie ma trasy tworzącej konto.
 - Logowanie GOG (`login_id`, `state` OAuth) trzymane w pamięci procesu; restart unieważnia rozpoczęte logowanie.
 

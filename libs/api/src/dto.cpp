@@ -1,0 +1,946 @@
+#include "es/api/dto.hpp"
+
+#include <boost/json.hpp>
+
+#include <algorithm>
+#include <cstddef>
+#include <exception>
+#include <functional>
+#include <initializer_list>
+#include <string>
+#include <type_traits>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+namespace es::api {
+
+namespace json = boost::json;
+
+namespace {
+
+// ------------------------------------------------------------------------------------------------ błąd
+// wewnętrzny Walidacja rzuca `Reject`; publiczne parsery łapią go na granicy i zwracają `std::unexpected`.
+struct Reject {
+    ApiError error;
+};
+
+[[noreturn]] void reject(ErrorCode code, const std::string& pointer, std::string reason) {
+    throw Reject{ApiError{code, pointer, std::move(reason)}};
+}
+
+[[noreturn]] void invalid(const std::string& pointer, std::string reason) {
+    reject(ErrorCode::validation_failed, pointer, std::move(reason));
+}
+
+std::string child_pointer(const std::string& parent, std::string_view key) {
+    std::string out = parent;
+    out.push_back('/');
+    // RFC 6901: ~ -> ~0, / -> ~1; znaki sterujące jako \u00XX (wskaźnik trafia tylko do komunikatu błędu).
+    for (const char c : key) {
+        const auto u = static_cast<unsigned char>(c);
+        if (c == '~') {
+            out += "~0";
+        } else if (c == '/') {
+            out += "~1";
+        } else if (u < 0x20U || u == 0x7FU) {
+            constexpr std::string_view kHex = "0123456789ABCDEF";
+            out += "\\u00";
+            out.push_back(kHex[u >> 4U]);
+            out.push_back(kHex[u & 0x0FU]);
+        } else {
+            out.push_back(c);
+        }
+    }
+    return out;
+}
+
+std::string index_pointer(const std::string& parent, std::size_t index) {
+    return parent + "/" + std::to_string(index);
+}
+
+// ------------------------------------------------------------------------------------------------ walidatory
+// napisów
+constexpr bool is_hex_lower(char c) noexcept {
+    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+}
+constexpr bool is_base64url(char c) noexcept {
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
+}
+constexpr bool is_alnum(char c) noexcept {
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+}
+
+bool all_of_chars(std::string_view s, bool (*pred)(char) noexcept) noexcept {
+    return std::ranges::all_of(s, [pred](char c) { return pred(c); });
+}
+
+// Liczba punktów kodowych w poprawnym UTF-8 (JSON z Boost.JSON jest już zwalidowany).
+std::size_t code_points(std::string_view s) noexcept {
+    std::size_t n = 0;
+    for (const char c : s) {
+        if ((static_cast<unsigned char>(c) & 0xC0U) != 0x80U) {
+            ++n;
+        }
+    }
+    return n;
+}
+
+// Punkt kodowy zabroniony w tekście wyświetlanym (DeviceName, DisplayText): sterujące C0, DEL i C1,
+// separatory wiersza i akapitu, znaki sterujące kierunkiem (bidi) i znaki zerowej szerokości. Takimi znakami
+// da się ukryć albo odwrócić fragment nazwy w oknie zatwierdzania urządzenia.
+constexpr bool forbidden_display_cp(char32_t cp) noexcept {
+    return cp < 0x20U || (cp >= 0x7FU && cp <= 0x9FU) || cp == 0x061CU || (cp >= 0x200BU && cp <= 0x200FU) ||
+           cp == 0x2028U || cp == 0x2029U || (cp >= 0x202AU && cp <= 0x202EU) || cp == 0x2060U ||
+           (cp >= 0x2066U && cp <= 0x2069U) || cp == 0xFEFFU;
+}
+
+// Wejście to poprawny UTF-8 (Boost.JSON z allow_invalid_utf8 = false); ucięta sekwencja = odrzucenie.
+bool no_controls(std::string_view s) noexcept {
+    std::size_t i = 0;
+    while (i < s.size()) {
+        const auto lead = static_cast<unsigned char>(s[i]);
+        std::size_t len = 1;
+        char32_t cp = lead;
+        if (lead >= 0xF0U) {
+            len = 4;
+            cp = lead & 0x07U;
+        } else if (lead >= 0xE0U) {
+            len = 3;
+            cp = lead & 0x0FU;
+        } else if (lead >= 0xC0U) {
+            len = 2;
+            cp = lead & 0x1FU;
+        }
+        if (i + len > s.size()) {
+            return false;
+        }
+        for (std::size_t k = 1; k < len; ++k) {
+            cp = (cp << 6U) | (static_cast<unsigned char>(s[i + k]) & 0x3FU);
+        }
+        if (forbidden_display_cp(cp)) {
+            return false;
+        }
+        i += len;
+    }
+    return true;
+}
+
+bool valid_server_id(std::string_view s) noexcept {
+    return s.size() == 32 && all_of_chars(s, is_hex_lower);
+}
+bool valid_sha256(std::string_view s) noexcept {
+    return s.size() == 64 && all_of_chars(s, is_hex_lower);
+}
+bool valid_login(std::string_view s) noexcept {
+    return s.size() >= 3 && s.size() <= 32 && std::ranges::all_of(s, [](char c) {
+               return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-';
+           });
+}
+bool valid_password(std::string_view s) noexcept {
+    const std::size_t n = code_points(s);
+    return n >= 12 && n <= 256 && s.find('\0') == std::string_view::npos;
+}
+bool valid_device_name(std::string_view s) noexcept {
+    const std::size_t n = code_points(s);
+    return n >= 1 && n <= 64 && no_controls(s);
+}
+bool valid_display_text(std::string_view s) noexcept {
+    return code_points(s) <= 256 && no_controls(s);
+}
+bool has_token_body(std::string_view s, std::string_view prefix) noexcept {
+    return s.size() == prefix.size() + 43 && s.starts_with(prefix) &&
+           all_of_chars(s.substr(prefix.size()), is_base64url);
+}
+bool valid_device_token(std::string_view s) noexcept {
+    return has_token_body(s, "esd_");
+}
+bool valid_access_token(std::string_view s) noexcept {
+    return has_token_body(s, "esa_");
+}
+bool valid_poll_secret(std::string_view s) noexcept {
+    return s.size() == 43 && all_of_chars(s, is_base64url);
+}
+// Crockford base32 bez I, L, O, U (wzorzec openapi: [0-9A-HJKMNP-TV-Z]).
+bool valid_enroll_code(std::string_view s) noexcept {
+    return s.size() == 13 && std::ranges::all_of(s, [](char c) {
+               return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'H') || c == 'J' || c == 'K' || c == 'M' ||
+                      c == 'N' || (c >= 'P' && c <= 'T') || (c >= 'V' && c <= 'Z');
+           });
+}
+
+// ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$, ≤ 64 znaków.
+bool valid_semver(std::string_view s) noexcept {
+    if (s.empty() || s.size() > 64) {
+        return false;
+    }
+    std::size_t i = 0;
+    for (int part = 0; part < 3; ++part) {
+        const std::size_t start = i;
+        while (i < s.size() && s[i] >= '0' && s[i] <= '9') {
+            ++i;
+        }
+        if (i == start) {
+            return false;
+        }
+        if (part < 2) {
+            if (i >= s.size() || s[i] != '.') {
+                return false;
+            }
+            ++i;
+        }
+    }
+    const auto ident_char = [](char c) { return is_alnum(c) || c == '.' || c == '-'; };
+    const auto optional_tail = [&](char lead) {
+        if (i < s.size() && s[i] == lead) {
+            ++i;
+            const std::size_t start = i;
+            while (i < s.size() && ident_char(s[i])) {
+                ++i;
+            }
+            return i > start;
+        }
+        return true;
+    };
+    return optional_tail('-') && optional_tail('+') && i == s.size();
+}
+
+// ------------------------------------------------------------------------------------------------ czytnik
+// obiektu Ścisły czytnik: każde pole czytane jest jednokrotnie, a `finish()` odrzuca pola, których nikt nie
+// zażądał.
+class Obj {
+public:
+    Obj(const json::value& v, std::string pointer) : pointer_(std::move(pointer)) {
+        obj_ = v.if_object();
+        if (obj_ == nullptr) {
+            invalid(pointer_, "oczekiwano obiektu");
+        }
+    }
+
+    [[nodiscard]] const std::string& pointer() const noexcept { return pointer_; }
+
+    // Pole opcjonalne; JSON `null` równa się brakowi (anyOf [typ, null]).
+    const json::value* find(std::string_view key) {
+        const auto it = obj_->find(key);
+        if (it == obj_->end()) {
+            return nullptr;
+        }
+        ++used_;
+        return it->value().is_null() ? nullptr : &it->value();
+    }
+
+    const json::value& require(std::string_view key) {
+        const json::value* v = find(key);
+        if (v == nullptr) {
+            invalid(child_pointer(pointer_, key), "pole wymagane");
+        }
+        return *v;
+    }
+
+    // Pola, których nie zażądał żaden getter, są nieznane (additionalProperties: false).
+    void finish() const {
+        if (used_ == obj_->size()) {
+            return;
+        }
+        for (const auto& kv : *obj_) {
+            if (!known_.contains(std::string(kv.key()))) {
+                invalid(child_pointer(pointer_, kv.key()), "nieznane pole");
+            }
+        }
+        invalid(pointer_, "nieznane pole");
+    }
+
+    void declare(std::initializer_list<std::string_view> keys) {
+        for (const auto k : keys) {
+            known_.emplace(k);
+        }
+    }
+
+    // Typowane gettery. `*_opt` zwraca nullopt dla braku albo null.
+    std::int64_t id(std::string_view key) { return int_in(require(key), key, 1, kMaxId); }
+    std::optional<std::int64_t> id_opt(std::string_view key) {
+        const json::value* v = find(key);
+        return v == nullptr ? std::nullopt : std::optional<std::int64_t>(int_in(*v, key, 1, kMaxId));
+    }
+    std::int64_t unix_ms(std::string_view key) { return int_in(require(key), key, 0, kMaxId); }
+    std::optional<std::int64_t> unix_ms_opt(std::string_view key) {
+        const json::value* v = find(key);
+        return v == nullptr ? std::nullopt : std::optional<std::int64_t>(int_in(*v, key, 0, kMaxId));
+    }
+    std::optional<int> small_int_opt(std::string_view key, std::int64_t lo, std::int64_t hi) {
+        const json::value* v = find(key);
+        return v == nullptr ? std::nullopt : std::optional<int>(static_cast<int>(int_in(*v, key, lo, hi)));
+    }
+    int small_int(std::string_view key, std::int64_t lo, std::int64_t hi) {
+        return static_cast<int>(int_in(require(key), key, lo, hi));
+    }
+
+    bool boolean(std::string_view key) {
+        const json::value& v = require(key);
+        if (!v.is_bool()) {
+            invalid(child_pointer(pointer_, key), "oczekiwano wartości logicznej");
+        }
+        return v.get_bool();
+    }
+
+    std::string str(std::string_view key, bool (*valid)(std::string_view) noexcept, const char* what) {
+        return string_of(require(key), key, valid, what);
+    }
+    std::optional<std::string> str_opt(std::string_view key, bool (*valid)(std::string_view) noexcept,
+                                       const char* what) {
+        const json::value* v = find(key);
+        return v == nullptr ? std::nullopt : std::optional<std::string>(string_of(*v, key, valid, what));
+    }
+
+    template <class E>
+    E enum_of(std::string_view key) {
+        return enum_value<E>(require(key), key);
+    }
+    template <class E>
+    std::optional<E> enum_opt(std::string_view key) {
+        const json::value* v = find(key);
+        return v == nullptr ? std::nullopt : std::optional<E>(enum_value<E>(*v, key));
+    }
+
+    // Tablica z limitem długości; elementy czyta `read(element, pointer)`.
+    template <class Read>
+    auto array(std::string_view key, std::size_t max_items, Read&& read) {
+        return array_of(require(key), key, max_items, std::forward<Read>(read));
+    }
+    template <class Read>
+    auto array_opt(std::string_view key, std::size_t max_items, Read&& read) {
+        using Elem = std::decay_t<std::invoke_result_t<Read&, const json::value&, const std::string&>>;
+        std::optional<std::vector<Elem>> out;
+        if (const json::value* v = find(key)) {
+            out = array_of(*v, key, max_items, read);
+        }
+        return out;
+    }
+
+    const json::value& child(std::string_view key) { return require(key); }
+
+private:
+    [[nodiscard]] std::int64_t int_in(const json::value& v, std::string_view key, std::int64_t lo,
+                                      std::int64_t hi) const {
+        const std::string ptr = child_pointer(pointer_, key);
+        if (!v.is_int64()) {
+            // Liczby zmiennoprzecinkowe (także 1.0) i uint64 > INT64_MAX nie są liczbami całkowitymi
+            // kontraktu.
+            invalid(ptr,
+                    v.is_number() ? "liczba poza zakresem lub niecałkowita" : "oczekiwano liczby całkowitej");
+        }
+        const std::int64_t n = v.get_int64();
+        if (n < lo || n > hi) {
+            invalid(ptr, "liczba poza zakresem");
+        }
+        return n;
+    }
+
+    [[nodiscard]] std::string string_of(const json::value& v, std::string_view key,
+                                        bool (*valid)(std::string_view) noexcept, const char* what) const {
+        const std::string ptr = child_pointer(pointer_, key);
+        if (!v.is_string()) {
+            invalid(ptr, "oczekiwano napisu");
+        }
+        const std::string_view s{v.get_string()};
+        if (!valid(s)) {
+            invalid(ptr, std::string("niepoprawna wartość: ") + what);  // bez wartości (może być sekretem)
+        }
+        return std::string(s);
+    }
+
+    template <class E>
+    [[nodiscard]] E enum_value(const json::value& v, std::string_view key) const {
+        const std::string ptr = child_pointer(pointer_, key);
+        if (!v.is_string()) {
+            invalid(ptr, "oczekiwano napisu");
+        }
+        const auto parsed = parse<E>(std::string_view{v.get_string()});
+        if (!parsed) {
+            invalid(ptr, "nieznana wartość wyliczenia");
+        }
+        return *parsed;
+    }
+
+    template <class Read>
+    [[nodiscard]] auto array_of(const json::value& v, std::string_view key, std::size_t max_items,
+                                Read&& read) const {
+        const std::string ptr = child_pointer(pointer_, key);
+        const json::array* arr = v.if_array();
+        if (arr == nullptr) {
+            invalid(ptr, "oczekiwano tablicy");
+        }
+        if (arr->size() > max_items) {
+            invalid(ptr, "za dużo elementów");
+        }
+        std::vector<std::decay_t<std::invoke_result_t<Read&, const json::value&, const std::string&>>> out;
+        out.reserve(arr->size());
+        for (std::size_t i = 0; i < arr->size(); ++i) {
+            out.push_back(read((*arr)[i], index_pointer(ptr, i)));
+        }
+        return out;
+    }
+
+    const json::object* obj_ = nullptr;
+    std::string pointer_;
+    std::size_t used_ = 0;
+    std::unordered_set<std::string> known_;
+};
+
+// Rejestruje pola, które czytnik zna, i odrzuca nieznane. Wywołuj PO odczycie wszystkich pól.
+class Scope {
+public:
+    Scope(const json::value& v, std::string pointer, std::initializer_list<std::string_view> keys)
+        : obj_(v, std::move(pointer)) {
+        obj_.declare(keys);
+    }
+    Obj& operator*() noexcept { return obj_; }
+    Obj* operator->() noexcept { return &obj_; }
+    void done() const { obj_.finish(); }
+
+private:
+    Obj obj_;
+};
+
+// ------------------------------------------------------------------------------------------------ parsowanie
+// treści Wykrywa powtórzone klucze w tym samym obiekcie (Boost.JSON zachowałby ostatni). Wejście jest już
+// poprawnym JSON.
+bool has_duplicate_keys(std::string_view text) {
+    struct Frame {
+        bool is_object;
+        std::unordered_set<std::string> keys;
+    };
+    std::vector<Frame> stack;
+    std::size_t i = 0;
+    while (i < text.size()) {
+        const char c = text[i];
+        if (c == '{' || c == '[') {
+            stack.push_back(Frame{c == '{', {}});
+            ++i;
+        } else if (c == '}' || c == ']') {
+            if (!stack.empty()) {
+                stack.pop_back();
+            }
+            ++i;
+        } else if (c == '"') {
+            const std::size_t start = i++;
+            while (i < text.size() && text[i] != '"') {
+                i += (text[i] == '\\') ? 2 : 1;
+            }
+            const std::size_t end = std::min(i + 1, text.size());
+            i = end;
+            std::size_t j = end;
+            while (j < text.size() &&
+                   (text[j] == ' ' || text[j] == '\t' || text[j] == '\n' || text[j] == '\r')) {
+                ++j;
+            }
+            if (!stack.empty() && stack.back().is_object && j < text.size() && text[j] == ':') {
+                // Klucz: dekodowanie escape'ów przez parser, żeby "a" i "a" były tym samym kluczem.
+                boost::system::error_code ec;
+                const json::value key = json::parse(text.substr(start, end - start), ec);
+                if (ec || !key.is_string()) {
+                    return false;  // niemożliwe dla zwalidowanego wejścia; poprzedni parser już zgłosił błąd
+                }
+                if (!stack.back().keys.emplace(std::string(key.get_string())).second) {
+                    return true;
+                }
+            }
+        } else {
+            ++i;
+        }
+    }
+    return false;
+}
+
+// `-0` poza napisami. Boost.JSON czyta je jako int64 0, więc różnicę widać tylko w tekście; wejście jest już
+// poprawnym JSON-em, więc wystarczy pominąć napisy i ich escape'y.
+bool has_negative_zero(std::string_view text) noexcept {
+    bool in_string = false;
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        const char c = text[i];
+        if (in_string) {
+            if (c == '\\') {
+                ++i;
+            } else if (c == '"') {
+                in_string = false;
+            }
+            continue;
+        }
+        if (c == '"') {
+            in_string = true;
+        } else if (c == '-' && i + 1 < text.size() && text[i + 1] == '0') {
+            const std::size_t next = i + 2;
+            const bool fraction =
+                next < text.size() && (text[next] == '.' || text[next] == 'e' || text[next] == 'E');
+            if (!fraction) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+json::value parse_body(std::string_view body, std::size_t max_body) {
+    if (body.size() > max_body) {
+        reject(ErrorCode::limit_exceeded, "", "treść żądania przekracza limit trasy");
+    }
+    if (body.empty()) {
+        reject(ErrorCode::bad_request, "", "pusta treść");
+    }
+    json::parse_options opts;
+    opts.max_depth = 8;  // najgłębszy DTO tras Etapu 3 ma 4 poziomy
+    opts.allow_comments = false;
+    opts.allow_trailing_commas = false;
+    opts.allow_invalid_utf8 = false;
+    boost::system::error_code ec;
+    json::value v = json::parse(body, ec, json::storage_ptr{}, opts);
+    if (ec == json::error::too_deep) {
+        reject(ErrorCode::limit_exceeded, "", "zbyt głęboko zagnieżdżony JSON");
+    }
+    if (ec) {
+        reject(ErrorCode::bad_request, "", "niepoprawny JSON");
+    }
+    if (has_negative_zero(body)) {
+        invalid("", "liczba -0 nie jest dozwolona");
+    }
+    if (has_duplicate_keys(body)) {
+        invalid("", "powtórzony klucz");
+    }
+    return v;
+}
+
+// Wspólne obramowanie parsera: limit, JSON, odczyt, odrzucenie nieznanych pól; wyjątki zamieniane na błąd.
+template <class T, class Read>
+ParseResult<T> parse_dto(std::string_view body, std::size_t max_body, Read&& read) noexcept {
+    try {
+        const json::value v = parse_body(body, max_body);
+        return read(v);
+    } catch (const Reject& r) {
+        return std::unexpected(r.error);
+    } catch (const std::exception&) {
+        return std::unexpected(ApiError{ErrorCode::internal, "", "błąd wewnętrzny parsera"});
+    }
+}
+
+std::size_t request_limit(RouteId id) noexcept {
+    return route(id).max_body;
+}
+
+// ------------------------------------------------------------------------------------------------ czytniki
+// DTO
+UserSelf read_user_self(const json::value& v, const std::string& ptr) {
+    Scope o(v, ptr, {"id", "login", "role"});
+    UserSelf out;
+    out.id = o->id("id");
+    out.login = o->str("login", valid_login, "login");
+    out.role = o->enum_of<UserRole>("role");
+    o.done();
+    return out;
+}
+
+Device read_device(const json::value& v, const std::string& ptr) {
+    Scope o(v, ptr, {"id", "name", "state", "created_at", "last_seen", "revoked_at", "current"});
+    Device out;
+    out.id = o->id("id");
+    out.name = o->str("name", valid_device_name, "nazwa urządzenia");
+    out.state = o->enum_of<DeviceState>("state");
+    out.created_at = o->unix_ms("created_at");
+    out.last_seen = o->unix_ms_opt("last_seen");
+    out.revoked_at = o->unix_ms_opt("revoked_at");
+    out.current = o->boolean("current");
+    o.done();
+    return out;
+}
+
+EnrollRequestInfo read_enroll_request_info(const json::value& v, const std::string& ptr) {
+    Scope o(v, ptr, {"id", "user_id", "login", "device_name", "created_at", "expires_at", "state"});
+    EnrollRequestInfo out;
+    out.id = o->id("id");
+    out.user_id = o->id("user_id");
+    out.login = o->str("login", valid_login, "login");
+    out.device_name = o->str("device_name", valid_device_name, "nazwa urządzenia");
+    out.created_at = o->unix_ms("created_at");
+    out.expires_at = o->unix_ms("expires_at");
+    out.state = o->enum_of<EnrollState>("state");
+    o.done();
+    return out;
+}
+
+ProblemError read_problem_error(const json::value& v, const std::string& ptr) {
+    Scope o(v, ptr, {"pointer", "reason"});
+    const auto any_text = +[](std::string_view s) noexcept { return code_points(s) <= 256; };
+    ProblemError out;
+    out.pointer = o->str("pointer", any_text, "pointer");
+    out.reason = o->str("reason", any_text, "reason");
+    o.done();
+    return out;
+}
+
+bool valid_problem_type(std::string_view s) noexcept {
+    constexpr std::string_view prefix = "urn:es:problem:";
+    if (!s.starts_with(prefix) || s.size() > 64) {
+        return false;
+    }
+    const std::string_view tail = s.substr(prefix.size());
+    return !tail.empty() && tail.size() <= 32 &&
+           std::ranges::all_of(tail, [](char c) { return (c >= 'a' && c <= 'z') || c == '_'; });
+}
+
+// ------------------------------------------------------------------------------------------------
+// serializacja
+json::value to_value(const UserSelf& v) {
+    return json::object{{"id", v.id}, {"login", v.login}, {"role", std::string(to_string(v.role))}};
+}
+
+json::value to_value(const Device& v) {
+    json::object o{{"id", v.id},
+                   {"name", v.name},
+                   {"state", std::string(to_string(v.state))},
+                   {"created_at", v.created_at},
+                   {"current", v.current}};
+    if (v.last_seen) {
+        o["last_seen"] = *v.last_seen;
+    }
+    if (v.revoked_at) {
+        o["revoked_at"] = *v.revoked_at;
+    }
+    return o;
+}
+
+json::value to_value(const EnrollRequestInfo& v) {
+    return json::object{{"id", v.id},
+                        {"user_id", v.user_id},
+                        {"login", v.login},
+                        {"device_name", v.device_name},
+                        {"created_at", v.created_at},
+                        {"expires_at", v.expires_at},
+                        {"state", std::string(to_string(v.state))}};
+}
+
+template <class T>
+json::array items_of(const std::vector<T>& items) {
+    json::array arr;
+    arr.reserve(items.size());
+    for (const T& item : items) {
+        arr.push_back(to_value(item));
+    }
+    return arr;
+}
+
+std::string dump(const json::value& v) {
+    return json::serialize(v);
+}
+
+std::string_view truncate_utf8(std::string_view s, std::size_t max_bytes) noexcept {
+    if (s.size() <= max_bytes) {
+        return s;
+    }
+    std::size_t n = max_bytes;
+    while (n > 0 && (static_cast<unsigned char>(s[n]) & 0xC0U) == 0x80U) {
+        --n;  // nie tnij w środku znaku
+    }
+    return s.substr(0, n);
+}
+
+}  // namespace
+
+// ================================================================================================ problem
+Problem make_problem(ErrorCode code, std::string_view detail, std::string_view instance) {
+    Problem p;
+    p.code = code;
+    p.type = "urn:es:problem:" + std::string(to_string(code));
+    p.title = std::string(to_string(code));
+    p.status = http_status(code);
+    if (!detail.empty()) {
+        p.detail = std::string(truncate_utf8(detail, 1024));
+    }
+    if (!instance.empty()) {
+        p.instance = std::string(truncate_utf8(instance, 64));
+    }
+    return p;
+}
+
+Problem make_problem(const ApiError& error, std::string_view instance) {
+    Problem p = make_problem(error.code, error.reason, instance);
+    p.errors = std::vector<ProblemError>{ProblemError{std::string(truncate_utf8(error.pointer, 256)),
+                                                      std::string(truncate_utf8(error.reason, 256))}};
+    return p;
+}
+
+// ================================================================================================ parsery
+ParseResult<EnrollRequest> parse_enroll_request(std::string_view body) noexcept {
+    return parse_dto<EnrollRequest>(body, request_limit(RouteId::enrollDevice), [](const json::value& v) {
+        Scope o(v, "", {"login", "password", "device_name", "enroll_code"});
+        EnrollRequest out;
+        out.login = o->str("login", valid_login, "login");
+        out.password = o->str("password", valid_password, "hasło");
+        out.device_name = o->str("device_name", valid_device_name, "nazwa urządzenia");
+        out.enroll_code = o->str_opt("enroll_code", valid_enroll_code, "kod rejestracji");
+        o.done();
+        return out;
+    });
+}
+
+ParseResult<EnrollPollRequest> parse_enroll_poll_request(std::string_view body) noexcept {
+    return parse_dto<EnrollPollRequest>(
+        body, request_limit(RouteId::pollEnrollment), [](const json::value& v) {
+            Scope o(v, "", {"enroll_id", "poll_secret"});
+            EnrollPollRequest out;
+            out.enroll_id = o->id("enroll_id");
+            out.poll_secret = o->str("poll_secret", valid_poll_secret, "poll_secret");
+            o.done();
+            return out;
+        });
+}
+
+ParseResult<TokenRequest> parse_token_request(std::string_view body) noexcept {
+    return parse_dto<TokenRequest>(body, request_limit(RouteId::issueAccessToken), [](const json::value& v) {
+        Scope o(v, "", {"device_token"});
+        TokenRequest out;
+        out.device_token = o->str("device_token", valid_device_token, "device_token");
+        o.done();
+        return out;
+    });
+}
+
+ParseResult<EnrollDecision> parse_enroll_decision(std::string_view body) noexcept {
+    return parse_dto<EnrollDecision>(body, request_limit(RouteId::decidePendingDevice),
+                                     [](const json::value& v) {
+                                         Scope o(v, "", {"allow"});
+                                         EnrollDecision out;
+                                         out.allow = o->boolean("allow");
+                                         o.done();
+                                         return out;
+                                     });
+}
+
+ParseResult<ServerInfo> parse_server_info(std::string_view body) noexcept {
+    return parse_dto<ServerInfo>(body, kMaxResponseBody, [](const json::value& v) {
+        Scope o(v, "",
+                {"server_id", "name", "version", "api", "zone", "features", "spki_sha256", "server_time"});
+        ServerInfo out;
+        out.server_id = o->str("server_id", valid_server_id, "server_id");
+        out.name = o->str_opt("name", valid_display_text, "name");
+        out.version = o->str_opt("version", valid_semver, "version");
+        out.api = o->small_int("api", kApiVersion, kApiVersion);
+        out.zone = o->enum_of<NetworkZone>("zone");
+        out.features =
+            o->array_opt("features", kMaxFeatures, [](const json::value& e, const std::string& ptr) {
+                if (!e.is_string()) {
+                    invalid(ptr, "oczekiwano napisu");
+                }
+                const auto f = parse<ServerFeature>(std::string_view{e.get_string()});
+                if (!f) {
+                    invalid(ptr, "nieznana wartość wyliczenia");
+                }
+                return *f;
+            });
+        if (out.features) {
+            auto sorted = *out.features;
+            std::ranges::sort(sorted);
+            if (std::ranges::adjacent_find(sorted) != sorted.end()) {
+                invalid("/features", "powtórzone elementy");
+            }
+        }
+        out.spki_sha256 = o->str_opt("spki_sha256", valid_sha256, "spki_sha256");
+        out.server_time = o->unix_ms("server_time");
+        o.done();
+        return out;
+    });
+}
+
+ParseResult<EnrollResponse> parse_enroll_response(std::string_view body) noexcept {
+    return parse_dto<EnrollResponse>(body, kMaxResponseBody, [](const json::value& v) {
+        Scope o(v, "",
+                {"state", "server_id", "enroll_id", "poll_secret", "poll_interval_s", "expires_at",
+                 "device_id", "device_token"});
+        EnrollResponse out;
+        out.state = o->enum_of<EnrollState>("state");
+        out.server_id = o->str("server_id", valid_server_id, "server_id");
+        out.enroll_id = o->id_opt("enroll_id");
+        out.poll_secret = o->str_opt("poll_secret", valid_poll_secret, "poll_secret");
+        out.poll_interval_s = o->small_int_opt("poll_interval_s", 5, 60);
+        out.expires_at = o->unix_ms_opt("expires_at");
+        out.device_id = o->id_opt("device_id");
+        out.device_token = o->str_opt("device_token", valid_device_token, "device_token");
+        o.done();
+        return out;
+    });
+}
+
+ParseResult<TokenResponse> parse_token_response(std::string_view body) noexcept {
+    return parse_dto<TokenResponse>(body, kMaxResponseBody, [](const json::value& v) {
+        Scope o(v, "",
+                {"access_token", "token_type", "zone", "expires_in", "expires_at", "device_id", "user"});
+        TokenResponse out;
+        out.access_token = o->str("access_token", valid_access_token, "access_token");
+        const auto only_bearer = +[](std::string_view s) noexcept { return s == "Bearer"; };
+        (void)o->str("token_type", only_bearer, "token_type");
+        out.zone = o->enum_of<NetworkZone>("zone");
+        (void)o->small_int("expires_in", kTokenExpiresInS, kTokenExpiresInS);
+        out.expires_at = o->unix_ms("expires_at");
+        out.device_id = o->id("device_id");
+        out.user = read_user_self(o->child("user"), "/user");
+        o.done();
+        return out;
+    });
+}
+
+ParseResult<DeviceList> parse_device_list(std::string_view body) noexcept {
+    return parse_dto<DeviceList>(body, kMaxResponseBody, [](const json::value& v) {
+        Scope o(v, "", {"items"});
+        DeviceList out;
+        out.items = o->array("items", kMaxDevices, read_device);
+        o.done();
+        return out;
+    });
+}
+
+ParseResult<EnrollRequestList> parse_enroll_request_list(std::string_view body) noexcept {
+    return parse_dto<EnrollRequestList>(body, kMaxResponseBody, [](const json::value& v) {
+        Scope o(v, "", {"items"});
+        EnrollRequestList out;
+        out.items = o->array("items", kMaxEnrollRequests, read_enroll_request_info);
+        o.done();
+        return out;
+    });
+}
+
+ParseResult<Problem> parse_problem(std::string_view body) noexcept {
+    return parse_dto<Problem>(body, kMaxResponseBody, [](const json::value& v) {
+        Scope o(v, "", {"type", "title", "status", "detail", "instance", "code", "errors", "retry_after_s"});
+        Problem out;
+        out.type = o->str("type", valid_problem_type, "type");
+        const auto short_text = +[](std::string_view s) noexcept { return s.size() <= 128; };
+        const auto detail_text = +[](std::string_view s) noexcept { return s.size() <= 1024; };
+        const auto instance_text = +[](std::string_view s) noexcept { return s.size() <= 64; };
+        out.title = o->str("title", short_text, "title");
+        out.status = o->small_int("status", 400, 599);
+        out.detail = o->str_opt("detail", detail_text, "detail");
+        out.instance = o->str_opt("instance", instance_text, "instance");
+        out.code = o->enum_of<ErrorCode>("code");
+        out.errors = o->array_opt("errors", kMaxProblemErrors, read_problem_error);
+        out.retry_after_s = o->small_int_opt("retry_after_s", 1, 86400);
+        o.done();
+        return out;
+    });
+}
+
+// ================================================================================================
+// serializacja
+std::string to_json(const ServerInfo& v) {
+    json::object o{{"server_id", v.server_id},
+                   {"api", v.api},
+                   {"zone", std::string(to_string(v.zone))},
+                   {"server_time", v.server_time}};
+    if (v.name) {
+        o["name"] = *v.name;
+    }
+    if (v.version) {
+        o["version"] = *v.version;
+    }
+    if (v.features) {
+        json::array arr;
+        for (const ServerFeature f : *v.features) {
+            arr.emplace_back(std::string(to_string(f)));
+        }
+        o["features"] = std::move(arr);
+    }
+    if (v.spki_sha256) {
+        o["spki_sha256"] = *v.spki_sha256;
+    }
+    return dump(o);
+}
+
+std::string to_json(const EnrollRequest& v) {
+    json::object o{{"login", v.login}, {"password", v.password}, {"device_name", v.device_name}};
+    if (v.enroll_code) {
+        o["enroll_code"] = *v.enroll_code;
+    }
+    return dump(o);
+}
+
+std::string to_json(const EnrollPollRequest& v) {
+    return dump(json::object{{"enroll_id", v.enroll_id}, {"poll_secret", v.poll_secret}});
+}
+
+std::string to_json(const EnrollResponse& v) {
+    json::object o{{"state", std::string(to_string(v.state))}, {"server_id", v.server_id}};
+    if (v.enroll_id) {
+        o["enroll_id"] = *v.enroll_id;
+    }
+    if (v.poll_secret) {
+        o["poll_secret"] = *v.poll_secret;
+    }
+    if (v.poll_interval_s) {
+        o["poll_interval_s"] = *v.poll_interval_s;
+    }
+    if (v.expires_at) {
+        o["expires_at"] = *v.expires_at;
+    }
+    if (v.device_id) {
+        o["device_id"] = *v.device_id;
+    }
+    if (v.device_token) {
+        o["device_token"] = *v.device_token;
+    }
+    return dump(o);
+}
+
+std::string to_json(const TokenRequest& v) {
+    return dump(json::object{{"device_token", v.device_token}});
+}
+
+std::string to_json(const TokenResponse& v) {
+    return dump(json::object{{"access_token", v.access_token},
+                             {"token_type", "Bearer"},
+                             {"zone", std::string(to_string(v.zone))},
+                             {"expires_in", kTokenExpiresInS},
+                             {"expires_at", v.expires_at},
+                             {"device_id", v.device_id},
+                             {"user", to_value(v.user)}});
+}
+
+std::string to_json(const Device& v) {
+    return dump(to_value(v));
+}
+
+std::string to_json(const DeviceList& v) {
+    return dump(json::object{{"items", items_of(v.items)}});
+}
+
+std::string to_json(const EnrollRequestInfo& v) {
+    return dump(to_value(v));
+}
+
+std::string to_json(const EnrollRequestList& v) {
+    return dump(json::object{{"items", items_of(v.items)}});
+}
+
+std::string to_json(const EnrollDecision& v) {
+    return dump(json::object{{"allow", v.allow}});
+}
+
+std::string to_json(const Problem& v) {
+    json::object o{
+        {"type", v.type}, {"title", v.title}, {"status", v.status}, {"code", std::string(to_string(v.code))}};
+    if (v.detail) {
+        o["detail"] = *v.detail;
+    }
+    if (v.instance) {
+        o["instance"] = *v.instance;
+    }
+    if (v.errors) {
+        json::array arr;
+        for (const ProblemError& e : *v.errors) {
+            arr.push_back(json::object{{"pointer", e.pointer}, {"reason", e.reason}});
+        }
+        o["errors"] = std::move(arr);
+    }
+    if (v.retry_after_s) {
+        o["retry_after_s"] = *v.retry_after_s;
+    }
+    return dump(o);
+}
+
+}  // namespace es::api

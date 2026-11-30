@@ -1,0 +1,39 @@
+# es_srv_infra: SQLite serwera (opakowanie, migracje, schemat 0001). Bez sieci i bez logiki biznesowej.
+# libsodium (SecretStore) i zlib (ContentStore) są w vcpkg.json, ale ich użycie dodają ścieżki 3b/3c.
+es_add_library(es_srv_infra
+  ALIAS es::srv_infra
+  SOURCES
+    src/migrations.cpp
+    src/schema_0001.cpp
+    src/sqlite.cpp
+  PUBLIC_LINK
+    es::api
+    es::srv_domain
+  PRIVATE_LINK
+    unofficial::sqlite3::sqlite3
+  TEST_SOURCES
+    tests/test_hardening.cpp
+    tests/test_infra_edge.cpp
+    tests/test_migrations.cpp
+    tests/test_schema.cpp
+    tests/test_sqlite.cpp
+  TEST_LINK
+    unofficial::sqlite3::sqlite3)
+
+if(ES_BUILD_TESTS)
+  # Test zgodności schematu z docs/db/server-schema.md czyta dokument z drzewa źródeł.
+  target_compile_definitions(es_srv_infra_tests PRIVATE ES_DOCS_DIR="${PROJECT_SOURCE_DIR}/docs")
+endif()
+
+if(ES_BUILD_TESTS)
+  # R3-17: `Sql` (consteval) przyjmuje tylko tablice o zawartości stałej. Kontrola pozytywna musi się zbudować,
+  # negatywna nie; oba cele są poza `all` i budowane przez CTest.
+  foreach(case IN ITEMS sql_literal_ok sql_static_array)
+    add_library(es_compile_${case} OBJECT EXCLUDE_FROM_ALL tests/compile/${case}.cpp)
+    target_link_libraries(es_compile_${case} PRIVATE es::srv_infra)
+    add_test(NAME infra.compile.${case}
+      COMMAND "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --target es_compile_${case})
+    set_tests_properties(infra.compile.${case} PROPERTIES LABELS fast TIMEOUT 120)
+  endforeach()
+  set_tests_properties(infra.compile.sql_static_array PROPERTIES WILL_FAIL TRUE)
+endif()
