@@ -1,0 +1,28 @@
+---
+# Rozsądny zestaw (THREAT-MODEL R2-07: bugprone-*, cert-*, clang-analyzer-security.*), bez stylu i bez reguł,
+# które w kodzie z Catch2/Qt dają głównie fałszywe alarmy. Uruchamiane przez preset ci-linux-tidy tylko dla
+# bibliotek i plików wykonywalnych (testy są pomijane).
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-exception-escape,
+  cert-*,
+  -cert-err58-cpp,
+  clang-analyzer-*,
+  performance-*,
+  -performance-enum-size,
+  misc-misplaced-const,
+  misc-redundant-expression,
+  misc-static-assert,
+  misc-unused-using-decls,
+  modernize-use-nullptr,
+  modernize-use-override,
+  modernize-use-nodiscard,
+  readability-container-size-empty,
+  readability-redundant-string-init,
+  readability-string-compare
+WarningsAsErrors: '*'
+HeaderFilterRegex: '.*/(libs|server|client|admin)/.*/(include|src)/.*'
+FormatStyle: file
+...

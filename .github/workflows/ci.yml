@@ -1,0 +1,209 @@
+name: CI
+
+# Bez sekretów. Uprawnienia: tylko odczyt zawartości. Akcje przypięte do pełnego SHA commita (komentarz z wersją);
+# pilnuje tego tools/check_workflows.py (CTest: ci.workflows). Binary cache vcpkg: odczyt na każdym przebiegu,
+# zapis tylko z gałęzi main (zadanie `push` na refs/heads/main), więc PR-y nie mogą zatruć cache.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Ten sam commit co `builtin-baseline` w vcpkg.json (sprawdza krok "Zgodność baseline").
+  VCPKG_BASELINE: 9290f1a2049af5fdd6d580efbb765baaa85a3623
+  VCPKG_ROOT: ${{ github.workspace }}/vcpkg
+  VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}/.vcpkg-bincache,readwrite
+  VCPKG_DISABLE_METRICS: "1"
+  CMAKE_BUILD_PARALLEL_LEVEL: "4"
+  QT_VERSION: 6.8.3
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  format:
+    name: Format i baseline vcpkg
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Zgodność baseline
+        run: |
+          grep -q "\"builtin-baseline\": \"$VCPKG_BASELINE\"" vcpkg.json
+      - name: Zainstaluj clang-format (wersja i hashe z tools/ci-requirements.txt)
+        run: |
+          python3 -m venv "$RUNNER_TEMP/tools-venv"
+          "$RUNNER_TEMP/tools-venv/bin/pip" install --require-hashes --no-deps -r tools/ci-requirements.txt
+      - name: clang-format --dry-run --Werror
+        run: |
+          git ls-files -z '*.cpp' '*.hpp' '*.h' \
+            | xargs -0 "$RUNNER_TEMP/tools-venv/bin/clang-format" --dry-run --Werror
+
+  gitleaks:
+    name: Skan sekretow (gitleaks)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      # SHA-256 gitleaks_8.30.1_linux_x64.tar.gz z gitleaks_8.30.1_checksums.txt wydania v8.30.1.
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Pobierz gitleaks (oficjalne wydanie, weryfikacja SHA-256)
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/gitleaks.tar.gz"             "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum --check --strict
+          mkdir "$RUNNER_TEMP/gitleaks"
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP/gitleaks" gitleaks
+      - name: gitleaks detect
+        run: '"$RUNNER_TEMP/gitleaks/gitleaks" detect --no-banner --redact --source . --verbose'
+
+  windows-msvc:
+    name: Windows MSVC ${{ matrix.name }}
+    runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: (biblioteki i serwer)
+            preset: ci-windows-msvc
+            tests: 'yes'
+            tidy: 'no'
+          # Projekt jest tylko na Windows (decyzja 2026-11-27): ASan z MSVC zastępuje ASan/UBSan z Linuksa.
+          - name: ASan
+            preset: ci-windows-msvc-asan
+            tests: 'yes'
+            tidy: 'no'
+          - name: clang-tidy
+            preset: ci-windows-tidy
+            tests: 'no'
+            tidy: 'yes'
+    env:
+      PRESET: ${{ matrix.preset }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: microsoft/vcpkg
+          ref: ${{ env.VCPKG_BASELINE }}
+          path: vcpkg
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: Katalog binary cache
+        run: mkdir -p .vcpkg-bincache
+      - name: Przywróć binary cache vcpkg
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: .vcpkg-bincache
+          key: vcpkg-${{ runner.os }}-${{ env.PRESET }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
+          restore-keys: |
+            vcpkg-${{ runner.os }}-${{ env.PRESET }}-
+      - name: Bootstrap vcpkg
+        shell: cmd
+        run: vcpkg\bootstrap-vcpkg.bat -disableMetrics
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756  # v1.13.0
+        with:
+          arch: x64
+      # clang-tidy z Visual Studio runnera: wersja dobrana do jego STL MSVC. Samodzielny clang-tidy z PyPI (22.1.8)
+      # nie widział std::string_view w STL runnera, choć lokalnie clang-tidy z VS (22.1.3) analizuje ten sam kod.
+      - name: Znajdź clang-tidy z Visual Studio
+        if: ${{ matrix.tidy == 'yes' }}
+        run: |
+          vswhere="/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe"
+          tidy="$("$vswhere" -latest -products '*' -find 'VC/Tools/Llvm/x64/bin/clang-tidy.exe' | head -1)"
+          if [ -z "$tidy" ]; then echo "Brak clang-tidy w Visual Studio runnera"; exit 1; fi
+          "$tidy" --version
+          echo "ES_CLANG_TIDY_EXE=$tidy" >> "$GITHUB_ENV"
+      - name: Konfiguracja
+        run: cmake --preset "$PRESET" -DES_BUILD_CLIENT=OFF
+      - name: Build
+        if: ${{ matrix.tidy != 'yes' }}
+        run: cmake --build --preset "$PRESET"
+      - name: clang-tidy (compile_commands.json, ostrzeżenia jako błędy)
+        if: ${{ matrix.tidy == 'yes' }}
+        run: python tools/run_clang_tidy.py "build/$PRESET" -j 4 --clang-tidy "$ES_CLANG_TIDY_EXE"
+      - name: Testy (ctest -L fast)
+        if: ${{ matrix.tests == 'yes' }}
+        run: ctest --preset "$PRESET" --no-tests=error -j 4
+      - name: Zapisz binary cache vcpkg (tylko main)
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: .vcpkg-bincache
+          key: vcpkg-${{ runner.os }}-${{ env.PRESET }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
+
+  windows-client:
+    name: Windows MSVC + Qt (klient i test dymny QML)
+    runs-on: windows-2025
+    env:
+      PRESET: ci-windows-msvc
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: microsoft/vcpkg
+          ref: ${{ env.VCPKG_BASELINE }}
+          path: vcpkg
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: Katalog binary cache
+        run: mkdir -p .vcpkg-bincache
+      - name: Przywróć binary cache vcpkg
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: .vcpkg-bincache
+          key: vcpkg-${{ runner.os }}-${{ env.PRESET }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
+          restore-keys: |
+            vcpkg-${{ runner.os }}-${{ env.PRESET }}-
+      - name: Bootstrap vcpkg
+        shell: cmd
+        run: vcpkg\bootstrap-vcpkg.bat -disableMetrics
+      - name: Qt 6.8 LTS
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06  # v4.5.0
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+          cache: true
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756  # v1.13.0
+        with:
+          arch: x64
+      - name: Konfiguracja (klient wymagany)
+        run: cmake --preset "$PRESET" -DES_BUILD_CLIENT=ON "-DCMAKE_PREFIX_PATH=$QT_ROOT_DIR"
+      - name: Build
+        run: cmake --build --preset "$PRESET"
+      - name: es-client --version
+        run: build/$PRESET/client/es-client.exe --version
+      - name: Testy (ctest -L fast, w tym qml.smoke)
+        run: ctest --preset "$PRESET" --no-tests=error -j 4
+      - name: Zapisz binary cache vcpkg (tylko main)
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: .vcpkg-bincache
+          key: vcpkg-${{ runner.os }}-${{ env.PRESET }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}

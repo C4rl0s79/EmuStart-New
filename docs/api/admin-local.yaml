@@ -9,7 +9,6 @@ info:
     ## Transport i dostęp
     - Windows: named pipe `\\.\pipe\es-server-admin` tworzony przez proces serwera z `FILE_FLAG_FIRST_PIPE_INSTANCE`, `PIPE_REJECT_REMOTE_CLIENTS` i deskryptorem bezpieczeństwa: dostęp tylko dla **SID konta Windows, na którym działa serwer** (i `SYSTEM`). Panel `es-admin.exe` działa **bez UAC** (manifest `asInvoker`) na tym samym koncie.
     - Serwer przy każdym połączeniu: `ImpersonateNamedPipeClient` → SID użytkownika tokenu klienta = SID konta serwera; `GetNamedPipeClientSessionId` = `WTSGetActiveConsoleSessionId()` (sesja konsoli: lokalnie, zdalny dostęp do sesji konsoli, zdalny dostęp do sesji konsoli; sesja RDP odrzucana). Inaczej rozłączenie bez odpowiedzi. Szczegóły i wariant usługi: ADR 0019.
-    - Linux (budowany w CI, ADR 0019): gniazdo Unix `/run/es-server/admin.sock`, tryb 0660, grupa `es-admin`, `SO_PEERCRED` z uid w grupie.
     - Protokół: HTTP/1.1 + JSON jak w `openapi.yaml` (ten sam router, problem+json, `ErrorCode`), ale po pipe, bez TLS, bez tokenów i bez hasła. Prefiks `/api/v1`. Brak nasłuchu TCP dla tych tras: żądanie `/admin/*` przez sieć → 404.
     - Pliki: schematy, parametry i odpowiedzi są w `openapi.yaml` (`openapi.yaml#/components/...`), żeby nie duplikować kontraktu.
 

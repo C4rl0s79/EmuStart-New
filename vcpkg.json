@@ -1,0 +1,11 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
+  "name": "emustart-new",
+  "version": "0.1.0",
+  "description": "EmuStart New: biblioteki wspólne Etapu 2 (bez Qt: Qt z instalatora, ADR 0009).",
+  "builtin-baseline": "9290f1a2049af5fdd6d580efbb765baaa85a3623",
+  "dependencies": [
+    "catch2",
+    "openssl"
+  ]
+}
