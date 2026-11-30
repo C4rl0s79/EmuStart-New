@@ -32,7 +32,7 @@ TEST_CASE("Tabela tras: trasy z kontraktu maja oczekiwane wymagania", "[fast][ro
     const RouteSpec& info = route(RouteId::getInfo);
     CHECK(info.auth == AuthRequirement::none);
     CHECK(info.method == HttpMethod::get);
-    CHECK(info.max_body == kDefaultMaxBody);
+    CHECK(info.max_body == kDefaultMaxBodyNoContent);
 
     const RouteSpec& enroll = route(RouteId::enrollDevice);
     CHECK(enroll.auth == AuthRequirement::none);

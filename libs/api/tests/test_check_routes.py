@@ -47,9 +47,16 @@ class Mismatches(unittest.TestCase):
                 if found != ["Failure"]:
                     self.assertTrue(any(label in p for p in found), found)
 
-    def test_default_limit_is_65536_and_explicit_65536_is_equal(self) -> None:
-        explicit = YAML.replace("      security: []\n", "      security: []\n      x-es-max-body: 65536\n")
+    def test_default_limit_get_is_0_and_explicit_0_is_equal(self) -> None:
+        explicit = YAML.replace("      security: []\n", "      security: []\n      x-es-max-body: 0\n")
         self.assertEqual(problems(yaml=explicit), [])
+
+    def test_default_limit_depends_on_method(self) -> None:
+        # POST bez x-es-max-body ma 65536, DELETE bez niego 0.
+        post = cr.parse_openapi(YAML.replace("  /info:\n    get:", "  /info:\n    post:"))
+        self.assertEqual(post["getInfo"][6], 65536)
+        no_limit = cr.parse_openapi(YAML.replace("      x-es-max-body: 256\n", ""))
+        self.assertEqual(no_limit["dropDev"][6], 0)
 
     def test_operation_only_on_one_side(self) -> None:
         extra = YAML.replace(
