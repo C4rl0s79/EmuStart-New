@@ -5,6 +5,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 3c-1 — `SecretStore` (`secrets.bin`) (2026-11-30)
+
+Źródło: ADR 0001 (DPAPI w zakresie konta usługi, zapis atomowy, nigdy w logach ani API), THREAT-MODEL R3-20, T-45,
+T-82, ARCHITECTURE §8 (`es_srv_infra`). Pierwszy, samodzielny kawałek ścieżki 3c; odblokowuje sekrety panelu (3d-2)
+i tokeny GOG (5a). Zmienia / dodaje:
+- `es_srv_infra`: `SecretStore` — plik `secrets.bin` = nagłówek wersji + blob DPAPI (`CryptProtectData`, entropia
+  aplikacji, bez UI) z mapą nazwa → wartość; nazwy `[a-z0-9._:-]{1,128}`; zapis atomowy (plik tymczasowy w tym samym
+  katalogu, `FlushFileBuffers`, `MoveFileExW` z zastąpieniem i zapisem przez pamięć podręczną); wartości zerowane
+  w pamięci po użyciu; brak metody wypisującej wartości.
+- Testy `fast` (R3-20): round-trip, zmieniony bajt → odrzucenie, ten sam sekret dwa razy → różne bajty pliku,
+  zapis przerwany przed podmianą zostawia poprzedni plik i nie zostawia pliku tymczasowego, plik obcego formatu.
+
+Czego NIE dotyka: tras API i panelu (3d-2), GOG (5a), schematu bazy (`user_secrets` już istnieje).
+
 ### Plan: Etap 3d-1 — nasłuch panelu lokalnego po named pipe (2026-11-30)
 
 Źródło: ADR 0019, `docs/api/admin-local.yaml` („Transport i dostęp”), ETAPY wiersz 3 (testy pipe). Ścieżka 3d

@@ -1,21 +1,25 @@
 # es_srv_infra: SQLite serwera (opakowanie, migracje, schemat 0001). Bez sieci i bez logiki biznesowej.
-# libsodium (SecretStore) i zlib (ContentStore) są w vcpkg.json, ale ich użycie dodają ścieżki 3b/3c.
+# SecretStore (secrets.bin) szyfruje DPAPI (Crypt32, ADR 0001). libsodium (argon2id, 3b) i zlib (ContentStore, 3c)
+# są w vcpkg.json, ale ich użycie dodają kolejne ścieżki.
 es_add_library(es_srv_infra
   ALIAS es::srv_infra
   SOURCES
     src/migrations.cpp
     src/schema_0001.cpp
+    src/secret_store.cpp
     src/sqlite.cpp
   PUBLIC_LINK
     es::api
     es::srv_domain
   PRIVATE_LINK
     unofficial::sqlite3::sqlite3
+    Crypt32
   TEST_SOURCES
     tests/test_hardening.cpp
     tests/test_infra_edge.cpp
     tests/test_migrations.cpp
     tests/test_schema.cpp
+    tests/test_secret_store.cpp
     tests/test_sqlite.cpp
   TEST_LINK
     unofficial::sqlite3::sqlite3)
