@@ -444,6 +444,20 @@ AuthResult<void> AuthService::revoke_device(Id device_id) {
     return {};
 }
 
+AuthResult<std::vector<domain::DeviceRecord>> AuthService::list_devices(Id user_id) {
+    ES_DB(devices, store_->list_devices(user_id));
+    return std::move(*devices);
+}
+
+AuthResult<void> AuthService::revoke_own_device(Id user_id, Id device_id) {
+    ES_DB(found, store_->find_device(device_id));
+    if (!found->has_value() || found->value().user_id != user_id) {
+        return std::unexpected(ErrorCode::not_found);
+    }
+    ES_DB(done, store_->revoke_device(device_id, now_()));
+    return {};
+}
+
 #undef ES_DB
 #undef ES_OK
 

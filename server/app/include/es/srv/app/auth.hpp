@@ -87,6 +87,10 @@ public:
     [[nodiscard]] AuthResult<std::vector<api::EnrollRequestInfo>> list_pending();
     [[nodiscard]] AuthResult<void> decide(Id request_id, bool allow, std::string_view decided_by);
     [[nodiscard]] AuthResult<void> revoke_device(Id device_id);
+    // Urządzenia konta (`GET /devices`) i unieważnienie własnego (`DELETE /devices/{id}`): cudze i
+    // nieistniejące dają ten sam `not_found`.
+    [[nodiscard]] AuthResult<std::vector<domain::DeviceRecord>> list_devices(Id user_id);
+    [[nodiscard]] AuthResult<void> revoke_own_device(Id user_id, Id device_id);
 
 private:
     struct Key {

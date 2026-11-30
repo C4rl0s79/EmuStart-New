@@ -1,0 +1,375 @@
+#include "es/srv/http/http.hpp"
+
+#include "es/api/errors.hpp"
+
+#include <boost/beast/http/field.hpp>
+
+#include <algorithm>
+#include <cctype>
+#include <charconv>
+
+namespace es::srv::http {
+
+namespace ip = boost::asio::ip;
+using api::ErrorCode;
+
+// ------------------------------------------------------------------------------------------------ strefy
+ip::address normalize(const ip::address& peer) noexcept {
+    if (peer.is_v6() && peer.to_v6().is_v4_mapped()) {
+        return ip::make_address_v4(ip::v4_mapped, peer.to_v6());
+    }
+    return peer;
+}
+
+bool is_private_peer(const ip::address& raw) noexcept {
+    const ip::address peer = normalize(raw);
+    if (peer.is_loopback()) {
+        return true;
+    }
+    if (peer.is_v4()) {
+        const std::uint32_t a = peer.to_v4().to_uint();
+        const auto in = [a](std::uint32_t net, int bits) {
+            const std::uint32_t mask = bits == 0 ? 0 : ~std::uint32_t{0} << (32 - bits);
+            return (a & mask) == (net & mask);
+        };
+        return in(0x0A000000, 8) ||   // 10.0.0.0/8
+               in(0xAC100000, 12) ||  // 172.16.0.0/12
+               in(0xC0A80000, 16) ||  // 192.168.0.0/16
+               in(0xA9FE0000, 16) ||  // 169.254.0.0/16 link-local
+               in(0x64400000, 10);    // 100.64.0.0/10 Tailscale (nasłuch związany z adresem interfejsu)
+    }
+    const ip::address_v6::bytes_type b = peer.to_v6().to_bytes();
+    const bool ula = (b[0] & 0xFEU) == 0xFCU;                         // fc00::/7
+    const bool link_local = b[0] == 0xFE && (b[1] & 0xC0U) == 0x80U;  // fe80::/10
+    const bool tailscale = b[0] == 0xFD && b[1] == 0x7A && b[2] == 0x11 && b[3] == 0x5C && b[4] == 0xA1 &&
+                           b[5] == 0xE0;  // fd7a:115c:a1e0::/48
+    return ula || link_local || tailscale;
+}
+
+// ------------------------------------------------------------------------------------------------ router
+std::optional<std::string_view> RouteMatch::param(std::string_view name) const {
+    for (const auto& [k, v] : params) {
+        if (k == name) {
+            return std::string_view(v);
+        }
+    }
+    return std::nullopt;
+}
+
+namespace {
+
+std::vector<std::string_view> segments(std::string_view path) {
+    std::vector<std::string_view> out;
+    std::size_t start = 1;  // pomija wiodący '/'
+    while (start <= path.size()) {
+        const std::size_t end = path.find('/', start);
+        out.push_back(
+            path.substr(start, end == std::string_view::npos ? std::string_view::npos : end - start));
+        if (end == std::string_view::npos) {
+            break;
+        }
+        start = end + 1;
+    }
+    return out;
+}
+
+api::HttpMethod method_of(bhttp::verb v, bool& known) {
+    known = true;
+    switch (v) {
+        case bhttp::verb::get:
+            return api::HttpMethod::get;
+        case bhttp::verb::post:
+            return api::HttpMethod::post;
+        case bhttp::verb::put:
+            return api::HttpMethod::put;
+        case bhttp::verb::delete_:
+            return api::HttpMethod::delete_;
+        default:
+            known = false;
+            return api::HttpMethod::get;
+    }
+}
+
+}  // namespace
+
+std::optional<RouteMatch> match_route(api::HttpMethod method, std::string_view path) {
+    if (!path.starts_with(api::kApiPrefix) || path.size() == api::kApiPrefix.size() ||
+        path[api::kApiPrefix.size()] != '/') {
+        return std::nullopt;
+    }
+    const std::string_view rel = path.substr(api::kApiPrefix.size());
+    const std::vector<std::string_view> have = segments(rel);
+    std::optional<RouteMatch> best;
+    std::size_t best_params = 0;
+    for (const api::RouteSpec& spec : api::kRoutes) {
+        if (spec.method != method) {
+            continue;
+        }
+        const std::vector<std::string_view> want = segments(spec.path);
+        if (want.size() != have.size()) {
+            continue;
+        }
+        RouteMatch m{spec.id, {}};
+        bool ok = true;
+        for (std::size_t i = 0; i < want.size() && ok; ++i) {
+            if (want[i].starts_with('{') && want[i].ends_with('}')) {
+                ok = !have[i].empty();
+                m.params.emplace_back(std::string(want[i].substr(1, want[i].size() - 2)),
+                                      std::string(have[i]));
+            } else {
+                ok = want[i] == have[i];
+            }
+        }
+        if (ok && (!best || m.params.size() < best_params)) {
+            best_params = m.params.size();
+            best = std::move(m);
+        }
+    }
+    return best;
+}
+
+// ------------------------------------------------------------------------------------------- dyspozytor
+namespace {
+
+Response json_response(bhttp::status status, std::string body) {
+    Response res{status, 11};
+    res.set(bhttp::field::content_type, "application/json");
+    res.set(bhttp::field::cache_control, "no-store");
+    res.body() = std::move(body);
+    return res;
+}
+
+Response problem(const api::Problem& p) {
+    Response res{static_cast<bhttp::status>(p.status), 11};
+    res.set(bhttp::field::content_type, "application/problem+json");
+    res.set(bhttp::field::cache_control, "no-store");
+    if (p.status == 401) {
+        res.set(bhttp::field::www_authenticate, "Bearer");
+    }
+    res.body() = api::to_json(p);
+    return res;
+}
+
+Response problem(ErrorCode code, std::string_view detail = {}) {
+    return problem(api::make_problem(code, detail));
+}
+
+Response unsupported_media() {
+    api::Problem p = api::make_problem(ErrorCode::bad_request, "treść musi być application/json");
+    p.status = 415;
+    return problem(p);
+}
+
+Response no_content() {
+    Response res{bhttp::status::no_content, 11};
+    res.set(bhttp::field::cache_control, "no-store");
+    return res;
+}
+
+std::string lower(std::string_view s) {
+    std::string out(s);
+    std::ranges::transform(out, out.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return out;
+}
+
+std::string host_without_port(std::string_view host) {
+    if (host.starts_with('[')) {  // [::1]:8443
+        const std::size_t close = host.find(']');
+        return close == std::string_view::npos ? std::string{} : lower(host.substr(1, close - 1));
+    }
+    const std::size_t colon = host.rfind(':');
+    return lower(colon == std::string_view::npos ? host : host.substr(0, colon));
+}
+
+bool is_json(std::string_view content_type) {
+    const std::string ct = lower(content_type.substr(0, content_type.find(';')));
+    std::string_view v = ct;
+    while (!v.empty() && v.back() == ' ') {
+        v.remove_suffix(1);
+    }
+    return v == "application/json";
+}
+
+std::optional<std::int64_t> id_param(const RouteMatch& m, std::string_view name) {
+    const auto text = m.param(name);
+    if (!text || text->empty() || text->size() > 16 || text->front() == '0') {
+        return std::nullopt;
+    }
+    std::int64_t v = 0;
+    const auto [ptr, ec] = std::from_chars(text->data(), text->data() + text->size(), v);
+    if (ec != std::errc{} || ptr != text->data() + text->size() || v < 1) {
+        return std::nullopt;
+    }
+    return v;
+}
+
+template <class T>
+Response from_parse(const api::ParseResult<T>& r) {
+    return problem(api::make_problem(r.error()));
+}
+
+}  // namespace
+
+Dispatcher::Dispatcher(app::AuthService& auth, ServerIdentity identity, std::function<app::UnixMs()> now)
+    : auth_(&auth), identity_(std::move(identity)), now_(std::move(now)) {
+    for (std::string& h : identity_.hosts) {
+        h = lower(h);
+    }
+}
+
+Response Dispatcher::handle(const Request& req, const Context& ctx) {
+    // 1. Host z listy nazw serwera (DNS rebinding, R3-11).
+    const auto host_it = req.find(bhttp::field::host);
+    if (host_it == req.end() ||
+        std::ranges::find(identity_.hosts, host_without_port(host_it->value())) == identity_.hosts.end()) {
+        return problem(ErrorCode::bad_request, "nieznany Host");
+    }
+    // 2. Żądanie z przeglądarki (Origin) nie ma tu czego szukać (T-15).
+    if (req.find(bhttp::field::origin) != req.end()) {
+        return problem(ErrorCode::forbidden);
+    }
+    // 3. Trasa. Brak (także /admin/*, które w sieci nie istnieją) i zła metoda → 404.
+    bool known_method = false;
+    const api::HttpMethod method = method_of(req.method(), known_method);
+    std::string_view path = req.target();
+    path = path.substr(0, path.find('?'));
+    const std::optional<RouteMatch> m = known_method ? match_route(method, path) : std::nullopt;
+    if (!m) {
+        return problem(ErrorCode::not_found);
+    }
+    const api::RouteSpec& spec = api::route(m->id);
+    // 4. Trasy tylko dla sieci prywatnej (zatwierdzanie urządzeń) ze strefy publicznej → 403 (ADR 0007).
+    if (spec.network == api::NetworkRequirement::private_ && ctx.zone != api::NetworkZone::private_) {
+        return problem(ErrorCode::forbidden);
+    }
+    // 5. Limit treści trasy i typ treści.
+    if (req.body().size() > spec.max_body) {
+        return problem(ErrorCode::limit_exceeded);
+    }
+    if (!req.body().empty()) {
+        const auto ct = req.find(bhttp::field::content_type);
+        if (ct == req.end() || !is_json(ct->value())) {
+            return unsupported_media();
+        }
+    }
+    // 6. Uwierzytelnienie i rola.
+    std::optional<app::Principal> principal;
+    std::string access_token;
+    if (spec.auth == api::AuthRequirement::bearer) {
+        const auto auth_it = req.find(bhttp::field::authorization);
+        const std::string_view value =
+            auth_it == req.end() ? std::string_view{} : std::string_view(auth_it->value());
+        if (!value.starts_with("Bearer ")) {
+            return problem(ErrorCode::unauthorized);
+        }
+        access_token = std::string(value.substr(7));
+        auto who = auth_->authenticate(access_token);
+        if (!who) {
+            return problem(who.error());
+        }
+        principal = std::move(*who);
+        if (spec.role == api::RoleRequirement::admin && !principal->user.is_admin()) {
+            return problem(ErrorCode::forbidden);
+        }
+    }
+    const app::Peer peer{ctx.zone, ctx.peer_addr};
+
+    // 7. Obsługa tras.
+    switch (m->id) {
+        case api::RouteId::getInfo: {
+            api::ServerInfo info;
+            info.server_id = identity_.server_id;
+            info.zone = ctx.zone;
+            info.server_time = now_();
+            if (ctx.zone == api::NetworkZone::private_) {  // T-10: strefa publiczna dostaje minimum
+                info.name = identity_.name;
+                info.version = identity_.version;
+                info.spki_sha256 = identity_.spki_sha256;
+            }
+            return json_response(bhttp::status::ok, api::to_json(info));
+        }
+        case api::RouteId::enrollDevice: {
+            const auto body = api::parse_enroll_request(req.body());
+            if (!body) {
+                return from_parse(body);
+            }
+            const auto res = auth_->enroll(*body, peer);
+            if (!res) {
+                return problem(res.error());
+            }
+            return json_response(
+                res->state == api::EnrollState::pending ? bhttp::status::accepted : bhttp::status::ok,
+                api::to_json(*res));
+        }
+        case api::RouteId::pollEnrollment: {
+            const auto body = api::parse_enroll_poll_request(req.body());
+            if (!body) {
+                return from_parse(body);
+            }
+            const auto res = auth_->poll(*body, peer);
+            if (!res) {
+                // Nieznane zgłoszenie i zły sekret wyglądają tak samo (kontrakt: 404, T-02).
+                return problem(res.error() == ErrorCode::unauthorized ? ErrorCode::not_found : res.error());
+            }
+            return json_response(bhttp::status::ok, api::to_json(*res));
+        }
+        case api::RouteId::issueAccessToken: {
+            const auto body = api::parse_token_request(req.body());
+            if (!body) {
+                return from_parse(body);
+            }
+            const auto res = auth_->issue_access_token(body->device_token, peer);
+            return res ? json_response(bhttp::status::ok, api::to_json(*res)) : problem(res.error());
+        }
+        case api::RouteId::logout: {
+            const auto res = auth_->logout(access_token);
+            return res ? no_content() : problem(res.error());
+        }
+        case api::RouteId::listMyDevices: {
+            const auto devices = auth_->list_devices(principal->user.id);
+            if (!devices) {
+                return problem(devices.error());
+            }
+            api::DeviceList list;
+            for (const domain::DeviceRecord& d : *devices) {
+                list.items.push_back(domain::to_dto(d, principal->device.id));
+            }
+            return json_response(bhttp::status::ok, api::to_json(list));
+        }
+        case api::RouteId::revokeMyDevice: {
+            const auto id = id_param(*m, "device_id");
+            if (!id) {
+                return problem(ErrorCode::validation_failed, "device_id");
+            }
+            // Tylko własne urządzenia: cudze i nieistniejące wyglądają tak samo (404).
+            const auto res = auth_->revoke_own_device(principal->user.id, *id);
+            return res ? no_content() : problem(res.error());
+        }
+        case api::RouteId::listPendingDevices: {
+            const auto items = auth_->list_pending();
+            if (!items) {
+                return problem(items.error());
+            }
+            return json_response(bhttp::status::ok, api::to_json(api::EnrollRequestList{*items}));
+        }
+        case api::RouteId::decidePendingDevice: {
+            const auto id = id_param(*m, "request_id");
+            if (!id) {
+                return problem(ErrorCode::validation_failed, "request_id");
+            }
+            const auto body = api::parse_enroll_decision(req.body());
+            if (!body) {
+                return from_parse(body);
+            }
+            const auto res =
+                auth_->decide(*id, body->allow, "device:" + std::to_string(principal->device.id));
+            return res ? no_content() : problem(res.error());
+        }
+        default:
+            // Trasy kolejnych ścieżek (biblioteka, pakiety, media...) jeszcze nie istnieją.
+            return problem(ErrorCode::not_found, "trasa niedostępna w tej wersji serwera");
+    }
+}
+
+}  // namespace es::srv::http
