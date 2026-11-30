@@ -11,15 +11,19 @@
 
 using namespace es::srv::app;
 
+// Hasła testowe, nie dane logowania.
+const std::string kHasloTestowe = "bardzo-dlugie-haslo";  // skipcq: SCT-A000
+const std::string kInneHaslo = "bardzo-dlugie-hasl0";     // skipcq: SCT-A000
+
 TEST_CASE("Haslo: argon2id zapisuje parametry w hashu i weryfikuje tylko wlasciwe haslo",
           "[fast][password]") {
     Argon2Hasher hasher(Argon2Params::minimum());
-    const std::string h = hasher.hash("bardzo-dlugie-haslo");
+    const std::string h = hasher.hash(kHasloTestowe);
     CHECK(h.starts_with("$argon2id$"));
-    CHECK(hasher.verify(h, "bardzo-dlugie-haslo"));
-    CHECK_FALSE(hasher.verify(h, "bardzo-dlugie-hasl0"));
-    CHECK_FALSE(hasher.verify("nie-hash", "bardzo-dlugie-haslo"));
-    CHECK(hasher.hash("bardzo-dlugie-haslo") != h);  // losowa sól
+    CHECK(hasher.verify(h, kHasloTestowe));
+    CHECK_FALSE(hasher.verify(h, kInneHaslo));
+    CHECK_FALSE(hasher.verify("nie-hash", kHasloTestowe));
+    CHECK(hasher.hash(kHasloTestowe) != h);  // losowa sól
     CHECK(Argon2Params::moderate().memlimit >= std::size_t{256} * 1024U * 1024U);
 }
 

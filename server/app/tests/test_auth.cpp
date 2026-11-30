@@ -15,6 +15,11 @@ using es::api::UserRole;
 
 namespace {
 
+// Hasła testowe z fikstury, nie dane logowania.
+const std::string kHasloTestowe = "bardzo-dlugie-haslo";  // skipcq: SCT-A000
+const std::string kHasloAdmina = "haslo-administratora";  // skipcq: SCT-A000
+const std::string kZleHaslo = "zle-haslo-zle-haslo";      // skipcq: SCT-A000
+
 // Szybka atrapa (argon2id testuje test_password.cpp); liczy weryfikacje, żeby sprawdzić atrapę dla nieznanego
 // loginu.
 class FakeHasher final : public PasswordHasher {
@@ -47,11 +52,11 @@ struct Fixture {
         : db(migrated()),
           store(db),
           auth(store, hasher, AuthConfig{std::string(32, 'a')}, [this] { return clock; }) {
-        alice = auth.create_user("alice", "bardzo-dlugie-haslo", UserRole::user).value();
-        admin = auth.create_user("admin", "haslo-administratora", UserRole::admin).value();
+        alice = auth.create_user("alice", kHasloTestowe, UserRole::user).value();
+        admin = auth.create_user("admin", kHasloAdmina, UserRole::admin).value();
     }
 
-    static es::api::EnrollRequest request(std::string password = "bardzo-dlugie-haslo",
+    static es::api::EnrollRequest request(std::string password = kHasloTestowe,
                                           std::optional<std::string> code = std::nullopt,
                                           std::string login = "alice") {
         return es::api::EnrollRequest{std::move(login), std::move(password), "Laptop", std::move(code)};
@@ -72,7 +77,7 @@ TEST_CASE("Auth: kod rejestracji daje aktywne urzadzenie i token, a token dostep
     Fixture f;
     const EnrollCode code = f.auth.create_enroll_code(f.alice, "local:S-1-5-21-1").value();
     CHECK(code.code.size() == 13);
-    const auto res = f.auth.enroll(Fixture::request("bardzo-dlugie-haslo", code.code), kHome);
+    const auto res = f.auth.enroll(Fixture::request(kHasloTestowe, code.code), kHome);
     REQUIRE(res.has_value());
     CHECK(res->state == EnrollState::approved);
     REQUIRE(res->device_token.has_value());
@@ -93,26 +98,25 @@ TEST_CASE("Auth: kod rejestracji daje aktywne urzadzenie i token, a token dostep
 TEST_CASE("Auth R3-06: kod nie dziala po uzyciu ani po 10 min", "[fast][auth]") {
     Fixture f;
     const EnrollCode used = f.auth.create_enroll_code(f.alice, "local:x").value();
-    REQUIRE(f.auth.enroll(Fixture::request("bardzo-dlugie-haslo", used.code), kHome).has_value());
-    CHECK(code_of(f.auth.enroll(Fixture::request("bardzo-dlugie-haslo", used.code), kHome)) ==
+    REQUIRE(f.auth.enroll(Fixture::request(kHasloTestowe, used.code), kHome).has_value());
+    CHECK(code_of(f.auth.enroll(Fixture::request(kHasloTestowe, used.code), kHome)) ==
           ErrorCode::unauthorized);
 
     const EnrollCode late = f.auth.create_enroll_code(f.alice, "local:x").value();
     f.clock += 10 * 60 * 1000;
-    CHECK(code_of(f.auth.enroll(Fixture::request("bardzo-dlugie-haslo", late.code), kHome)) ==
+    CHECK(code_of(f.auth.enroll(Fixture::request(kHasloTestowe, late.code), kHome)) ==
           ErrorCode::unauthorized);
 
     // Kod innego konta też nie działa.
     const EnrollCode admins = f.auth.create_enroll_code(f.admin, "local:x").value();
-    CHECK(code_of(f.auth.enroll(Fixture::request("bardzo-dlugie-haslo", admins.code), kHome)) ==
+    CHECK(code_of(f.auth.enroll(Fixture::request(kHasloTestowe, admins.code), kHome)) ==
           ErrorCode::unauthorized);
 }
 
 TEST_CASE("Auth R3-06: 21. proba z jednego adresu w 10 min jest blokowana", "[fast][auth]") {
     Fixture f;
     for (int i = 0; i < 20; ++i) {
-        CHECK(code_of(f.auth.enroll(Fixture::request("zle-haslo-zle-haslo"), kHome)) ==
-              ErrorCode::unauthorized);
+        CHECK(code_of(f.auth.enroll(Fixture::request(kZleHaslo), kHome)) == ErrorCode::unauthorized);
     }
     // Teraz nawet poprawne hasło: blokada przed haszowaniem.
     const int before = f.hasher.verifies;
@@ -128,18 +132,16 @@ TEST_CASE("Auth R3-06: 21 prob z roznych adresow na jeden kod blokuje kod", "[fa
     const std::string guess = "0000000000000";
     for (int i = 0; i < 20; ++i) {
         const Peer p{NetworkZone::private_, "10.0.0." + std::to_string(i)};
-        CHECK(code_of(f.auth.enroll(Fixture::request("bardzo-dlugie-haslo", guess), p)) ==
-              ErrorCode::unauthorized);
+        CHECK(code_of(f.auth.enroll(Fixture::request(kHasloTestowe, guess), p)) == ErrorCode::unauthorized);
     }
     const Peer fresh{NetworkZone::private_, "10.0.1.1"};
-    CHECK(code_of(f.auth.enroll(Fixture::request("bardzo-dlugie-haslo", guess), fresh)) ==
-          ErrorCode::rate_limited);
+    CHECK(code_of(f.auth.enroll(Fixture::request(kHasloTestowe, guess), fresh)) == ErrorCode::rate_limited);
 }
 
 TEST_CASE("Auth: nieznany login weryfikuje atrape i daje to samo unauthorized", "[fast][auth]") {
     Fixture f;
     const int before = f.hasher.verifies;
-    CHECK(code_of(f.auth.enroll(Fixture::request("bardzo-dlugie-haslo", std::nullopt, "nikt"), kHome)) ==
+    CHECK(code_of(f.auth.enroll(Fixture::request(kHasloTestowe, std::nullopt, "nikt"), kHome)) ==
           ErrorCode::unauthorized);
     CHECK(f.hasher.verifies == before + 1);
 }
@@ -189,7 +191,7 @@ TEST_CASE("Auth R3-07: uniewaznienie urzadzenia i wylaczenie konta dzialaja w na
     Fixture f;
     const auto enroll = [&] {
         const EnrollCode c = f.auth.create_enroll_code(f.alice, "local:x").value();
-        const auto r = f.auth.enroll(Fixture::request("bardzo-dlugie-haslo", c.code), kHome).value();
+        const auto r = f.auth.enroll(Fixture::request(kHasloTestowe, c.code), kHome).value();
         return std::pair(*r.device_id,
                          f.auth.issue_access_token(*r.device_token, kHome).value().access_token);
     };
@@ -208,7 +210,7 @@ TEST_CASE("Auth R3-07: uniewaznienie urzadzenia i wylaczenie konta dzialaja w na
 TEST_CASE("Auth: token dostepu wygasa po godzinie", "[fast][auth]") {
     Fixture f;
     const EnrollCode c = f.auth.create_enroll_code(f.alice, "local:x").value();
-    const auto r = f.auth.enroll(Fixture::request("bardzo-dlugie-haslo", c.code), kHome).value();
+    const auto r = f.auth.enroll(Fixture::request(kHasloTestowe, c.code), kHome).value();
     const auto t = f.auth.issue_access_token(*r.device_token, kHome).value();
     f.clock += 60 * 60 * 1000 - 1;
     CHECK(f.auth.authenticate(t.access_token).has_value());
@@ -234,10 +236,9 @@ TEST_CASE("Auth: limity zgloszen, strefa publiczna i zle tokeny", "[fast][auth]"
 
 TEST_CASE("Auth: zakladanie kont waliduje login i haslo, duplikat to conflict", "[fast][auth]") {
     Fixture f;
-    CHECK(code_of(f.auth.create_user("Al", "bardzo-dlugie-haslo", UserRole::user)) ==
-          ErrorCode::validation_failed);
+    CHECK(code_of(f.auth.create_user("Al", kHasloTestowe, UserRole::user)) == ErrorCode::validation_failed);
     CHECK(code_of(f.auth.create_user("bob", "krotkie", UserRole::user)) == ErrorCode::validation_failed);
-    CHECK(code_of(f.auth.create_user("alice", "bardzo-dlugie-haslo", UserRole::user)) == ErrorCode::conflict);
+    CHECK(code_of(f.auth.create_user("alice", kHasloTestowe, UserRole::user)) == ErrorCode::conflict);
     CHECK(generate_enroll_code().find_first_not_of("0123456789ABCDEFGHJKMNPQRSTVWXYZ") == std::string::npos);
 }
 
@@ -249,8 +250,7 @@ TEST_CASE("Auth: w strefie publicznej kolejne blokady sa dluzsze, najwyzej 24 h"
     const Peer outside{NetworkZone::public_, "8.8.8.8"};
     const auto block_once = [&] {
         for (int i = 0; i < 20; ++i) {
-            CHECK(code_of(pub.enroll(Fixture::request("zle-haslo-zle-haslo"), outside)) ==
-                  ErrorCode::unauthorized);
+            CHECK(code_of(pub.enroll(Fixture::request(kZleHaslo), outside)) == ErrorCode::unauthorized);
         }
         CHECK(code_of(pub.enroll(Fixture::request(), outside)) == ErrorCode::rate_limited);
     };

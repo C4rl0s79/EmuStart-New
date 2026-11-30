@@ -18,6 +18,7 @@ using infra::Hash;
 
 constexpr std::string_view kDeviceTokenPrefix = "esd_";
 constexpr std::string_view kAccessTokenPrefix = "esa_";
+constexpr std::string_view kAtrapa = "atrapa-hasla-dla-stalego-czasu";  // skipcq: SCT-A000
 constexpr std::string_view kCrockford = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
 Hash sha(std::string_view s) {
@@ -96,7 +97,8 @@ AuthService::AuthService(infra::AccountStore& store, PasswordHasher& hasher, Aut
                          std::function<UnixMs()> now)
     : store_(&store), hasher_(&hasher), config_(std::move(config)), now_(std::move(now)) {
     // Atrapa: weryfikacja dla nieznanego loginu kosztuje tyle samo co prawdziwa (T-04).
-    dummy_hash_ = hasher_->hash("atrapa-hasla-dla-stalego-czasu");
+    // Stała treść bez znaczenia, nie hasło żadnego konta.
+    dummy_hash_ = hasher_->hash(kAtrapa);
 }
 
 // ------------------------------------------------------------------------------------------- limity prób
