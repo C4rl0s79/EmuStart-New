@@ -1,0 +1,111 @@
+#pragma once
+
+// Uwierzytelnianie urządzeń i kont (ADR 0006, 0018, 0019; THREAT-MODEL T-01…T-06, T-09, R3-06…R3-08).
+// Bez HTTP: warstwa http (3b-2) i panel lokalny (3d-2) wołają te operacje z danymi wejścia po walidacji DTO.
+// Zasady:
+//  - każdy błąd uwierzytelnienia to jedno `unauthorized` (nie zdradza, czy konto lub kod istnieje);
+//  - limit prób sprawdzany PRZED haszowaniem; nieznany login haszuje atrapę (stały czas, T-04);
+//  - 20 błędów w 10 min na adres, na login i na kod → blokada 30 min (`rate_limited`); w strefie publicznej
+//  każda
+//    kolejna blokada dwa razy dłuższa;
+//  - sekrety (tokeny, `poll_secret`, kody) przechowywane jako SHA-256, porównywane w stałym czasie;
+//  - uwierzytelnienie żądania czyta stan urządzenia i konta przy każdym wywołaniu (R3-07, bez pamięci
+//  podręcznej).
+
+#include "es/api/dto.hpp"
+#include "es/api/enums.hpp"
+#include "es/api/errors.hpp"
+#include "es/srv/app/password.hpp"
+#include "es/srv/infra/account_store.hpp"
+
+#include <cstdint>
+#include <expected>
+#include <functional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace es::srv::app {
+
+using domain::Id;
+using domain::UnixMs;
+
+template <class T>
+using AuthResult = std::expected<T, api::ErrorCode>;
+
+struct Peer {
+    api::NetworkZone zone = api::NetworkZone::private_;
+    std::string addr;  // adres źródłowy po kanonizacji (3b-2)
+};
+
+struct AuthConfig {
+    std::string server_id;                    // 32 znaki hex
+    bool allow_public_enroll = false;         // rejestracja w strefie publicznej (ADR 0007)
+    UnixMs enroll_ttl_ms = 10LL * 60 * 1000;  // kod i zgłoszenie
+    UnixMs access_ttl_ms = 60LL * 60 * 1000;  // access_token
+    int max_fails = 20;                       // w oknie
+    UnixMs fail_window_ms = 10LL * 60 * 1000;
+    UnixMs block_ms = 30LL * 60 * 1000;
+    std::int64_t max_pending_per_user = 8;
+    std::int64_t max_pending_total = 32;
+    int poll_interval_s = 5;
+};
+
+struct Principal {
+    domain::User user;
+    domain::DeviceRecord device;
+};
+
+struct EnrollCode {
+    std::string code;  // 13 znaków Crockford base32; pokazywany raz w panelu
+    UnixMs expires_at = 0;
+};
+
+class AuthService {
+public:
+    // `now` podaje czas w ms UTC (w testach sterowany).
+    AuthService(infra::AccountStore& store, PasswordHasher& hasher, AuthConfig config,
+                std::function<UnixMs()> now);
+
+    // -------------------------------------------------------------------- panel lokalny (ADR 0019, T-08)
+    [[nodiscard]] AuthResult<Id> create_user(std::string_view login, std::string_view password,
+                                             api::UserRole role);
+    [[nodiscard]] AuthResult<void> set_password(Id user_id, std::string_view password);
+    [[nodiscard]] AuthResult<void> set_disabled(Id user_id, bool disabled);
+    [[nodiscard]] AuthResult<EnrollCode> create_enroll_code(Id user_id, std::string_view created_by);
+
+    // ------------------------------------------------------------------------------- API sieciowe
+    [[nodiscard]] AuthResult<api::EnrollResponse> enroll(const api::EnrollRequest& req, const Peer& peer);
+    [[nodiscard]] AuthResult<api::EnrollResponse> poll(const api::EnrollPollRequest& req, const Peer& peer);
+    [[nodiscard]] AuthResult<api::TokenResponse> issue_access_token(std::string_view device_token,
+                                                                    const Peer& peer);
+    [[nodiscard]] AuthResult<Principal> authenticate(std::string_view access_token);
+    [[nodiscard]] AuthResult<void> logout(std::string_view access_token);
+
+    // -------------------------------------------------------- zatwierdzanie (admin w kliencie albo panel)
+    [[nodiscard]] AuthResult<std::vector<api::EnrollRequestInfo>> list_pending();
+    [[nodiscard]] AuthResult<void> decide(Id request_id, bool allow, std::string_view decided_by);
+    [[nodiscard]] AuthResult<void> revoke_device(Id device_id);
+
+private:
+    struct Key {
+        std::string addr;
+        std::string login;
+    };
+    [[nodiscard]] AuthResult<bool> blocked(const Peer& peer, const std::vector<Key>& keys);
+    [[nodiscard]] AuthResult<void> record_failure(const Peer& peer, const std::vector<Key>& keys);
+    [[nodiscard]] static std::vector<Key> keys_for(const Peer& peer, std::string_view login,
+                                                   std::string_view code_key = {});
+
+    infra::AccountStore* store_;
+    PasswordHasher* hasher_;
+    AuthConfig config_;
+    std::function<UnixMs()> now_;
+    std::string dummy_hash_;
+};
+
+// Format tokenów (ADR 0006, C-25).
+[[nodiscard]] bool valid_password(std::string_view password) noexcept;  // 12..256 punktów kodowych, bez NUL
+[[nodiscard]] std::string generate_enroll_code();                       // 13 znaków Crockford base32
+
+}  // namespace es::srv::app

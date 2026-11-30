@@ -2,6 +2,7 @@
 add_subdirectory(domain)
 add_subdirectory(infra)
 add_subdirectory(admin_ipc)
+add_subdirectory(app)
 
 # Stuby plików wykonywalnych serwera (Etap 2): drukują wersję. Logika w Etapie 3 (ARCHITECTURE §7).
 es_add_executable(es-server SOURCES main/main.cpp LINK es::common es::api)

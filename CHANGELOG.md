@@ -5,6 +5,26 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 3b-1 — konta, rejestracja urządzeń i tokeny (bez HTTP) (2026-11-30)
+
+Ścieżka 3b podzielona: 3b-1 rdzeń uwierzytelniania (ten PR), 3b-2 serwer HTTPS (TLS z pinem SPKI, strefy sieci,
+router z tabeli tras, limity, problem+json), 3b-3 biblioteka i `change_log` z WS deltami, 3b-4 opisy z sanityzatorem
+i media. Źródło: ADR 0006, 0018, 0019, THREAT-MODEL T-01…T-06, T-09, R3-06…R3-08 (R3-09 nieaktualne — ADR 0019).
+Zmienia / dodaje:
+- `es_srv_infra`: `AccountStore` — repozytorium `users`, `devices`, `access_tokens`, `enroll_codes`, `enroll_pending`,
+  `auth_throttle` (tylko zapytania z parametrami); operacje jednorazowe (zużycie kodu, wydanie tokenu) atomowe.
+- `es_srv_app` (nowy target): `PasswordHasher` (argon2id libsodium `crypto_pwhash_str`, parametry z konfiguracji,
+  produkcyjnie MODERATE; semafor ≤ 2 haszowań; atrapa dla nieznanego loginu) i `AuthService`: zakładanie kont
+  (tylko panel lokalny), kody rejestracji (13 znaków Crockford base32, 65 bit, 10 min, hash, jednorazowe),
+  rejestracja z kodem (urządzenie od razu aktywne) i bez kodu (zgłoszenie 10 min, ≤ 8 na konto, ≤ 32 łącznie,
+  `poll_secret` 256 bit), decyzja administratora, `poll` (token wydany raz), `access_token` 1 h, uwierzytelnienie
+  żądania bez pamięci podręcznej (R3-07), wylogowanie, unieważnienie urządzenia; limity 20 błędów / 10 min →
+  blokada 30 min per adres, per login i per kod, w strefie publicznej podwajana; rejestracja w strefie publicznej
+  domyślnie wyłączona; wszystkie błędy uwierzytelnienia jako jedno `unauthorized`; sekrety porównywane `ct_equal`.
+- Testy `fast`: R3-06, R3-07, R3-08 (atrapa haszera liczy równoległość), argon2id na niskich parametrach.
+
+Czego NIE dotyka: nasłuchu HTTP/TLS i tras (3b-2), WS (3b-3), panelu (3d-2), schematu bazy (tabele już są).
+
 ### Plan: Etap 3c-1 — `SecretStore` (`secrets.bin`) (2026-11-30)
 
 Źródło: ADR 0001 (DPAPI w zakresie konta usługi, zapis atomowy, nigdy w logach ani API), THREAT-MODEL R3-20, T-45,

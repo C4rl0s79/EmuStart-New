@@ -1,0 +1,470 @@
+#include "es/srv/infra/account_store.hpp"
+
+#include <cstring>
+#include <span>
+#include <utility>
+
+namespace es::srv::infra {
+
+namespace {
+
+std::span<const std::byte> bytes_of(const Hash& h) noexcept {
+    return std::as_bytes(std::span(h));
+}
+
+Hash hash_of(const std::vector<std::byte>& v) {
+    Hash h{};
+    if (v.size() == h.size()) {
+        std::memcpy(h.data(), v.data(), h.size());
+    }
+    return h;
+}
+
+std::optional<UnixMs> opt_int(const Statement& s, int col) {
+    return s.column_is_null(col) ? std::nullopt : std::optional<UnixMs>(s.column_int(col));
+}
+
+// Wykonuje przygotowane zapytanie do końca (INSERT/UPDATE/DELETE).
+DbResult<void> run(DbResult<Statement>& stmt) {
+    if (!stmt) {
+        return std::unexpected(stmt.error());
+    }
+    for (;;) {
+        auto row = stmt->step();
+        if (!row) {
+            return std::unexpected(std::move(row.error()));
+        }
+        if (!*row) {
+            return {};
+        }
+    }
+}
+
+// Pierwszy wiersz (true) albo brak (false).
+DbResult<bool> first_row(DbResult<Statement>& stmt) {
+    if (!stmt) {
+        return std::unexpected(stmt.error());
+    }
+    return stmt->step();
+}
+
+#define ES_TRY(expr)                                  \
+    do {                                              \
+        if (auto&& es_try_r = (expr); !es_try_r) {    \
+            return std::unexpected(es_try_r.error()); \
+        }                                             \
+    } while (false)
+
+domain::User read_user(const Statement& s) {
+    domain::User u;
+    u.id = s.column_int(0);
+    u.login = s.column_text(1);
+    u.role = api::parse<api::UserRole>(s.column_text(2)).value_or(api::UserRole::user);
+    u.created_at = opt_int(s, 3);
+    u.disabled_at = opt_int(s, 4);
+    return u;
+}
+
+domain::DeviceRecord read_device(const Statement& s) {
+    domain::DeviceRecord d;
+    d.id = s.column_int(0);
+    d.user_id = s.column_int(1);
+    d.name = s.column_text(2);
+    d.state = api::parse<api::DeviceState>(s.column_text(3)).value_or(api::DeviceState::revoked);
+    d.created_at = s.column_int(4);
+    d.last_seen = opt_int(s, 5);
+    d.revoked_at = opt_int(s, 6);
+    return d;
+}
+
+PendingRow read_pending(const Statement& s) {
+    PendingRow p;
+    p.request.id = s.column_int(0);
+    p.request.user_id = s.column_int(1);
+    p.request.device_name = s.column_text(2);
+    p.request.created_at = s.column_int(3);
+    p.request.expires_at = s.column_int(4);
+    p.request.decided_at = opt_int(s, 5);
+    if (!s.column_is_null(6)) {
+        p.request.allowed = s.column_int(6) != 0;
+    }
+    p.poll_hash = hash_of(s.column_blob(7));
+    if (!s.column_is_null(8)) {
+        p.device_id = s.column_int(8);
+    }
+    p.token_issued_at = opt_int(s, 9);
+    return p;
+}
+
+constexpr std::string_view kZonePrivate = "private";
+constexpr std::string_view kZonePublic = "public";
+
+std::string_view zone_name(api::NetworkZone z) noexcept {
+    return z == api::NetworkZone::public_ ? kZonePublic : kZonePrivate;
+}
+
+}  // namespace
+
+// ---------------------------------------------------------------------------------------------------- konta
+DbResult<Id> AccountStore::create_user(std::string_view login, std::string_view pw_hash, api::UserRole role,
+                                       UnixMs now) {
+    auto s = db_->prepare("INSERT INTO users(login, pw_hash, role, created_at) VALUES(?1, ?2, ?3, ?4)");
+    ES_TRY(s);
+    ES_TRY(s->bind_text(1, login));
+    ES_TRY(s->bind_text(2, pw_hash));
+    ES_TRY(s->bind_text(3, api::to_string(role)));
+    ES_TRY(s->bind_int(4, now));
+    ES_TRY(run(s));
+    return db_->last_insert_rowid();
+}
+
+DbResult<std::optional<domain::User>> AccountStore::find_user(Id id) {
+    auto s = db_->prepare("SELECT id, login, role, created_at, disabled_at FROM users WHERE id = ?1");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, id));
+    auto row = first_row(s);
+    ES_TRY(row);
+    return *row ? std::optional<domain::User>(read_user(*s)) : std::nullopt;
+}
+
+DbResult<std::optional<std::pair<domain::User, std::string>>> AccountStore::find_user_by_login(
+    std::string_view login) {
+    auto s =
+        db_->prepare("SELECT id, login, role, created_at, disabled_at, pw_hash FROM users WHERE login = ?1");
+    ES_TRY(s);
+    ES_TRY(s->bind_text(1, login));
+    auto row = first_row(s);
+    ES_TRY(row);
+    if (!*row) {
+        return std::optional<std::pair<domain::User, std::string>>{};
+    }
+    return std::optional<std::pair<domain::User, std::string>>(std::pair(read_user(*s), s->column_text(5)));
+}
+
+DbResult<std::vector<domain::User>> AccountStore::list_users() {
+    auto s = db_->prepare("SELECT id, login, role, created_at, disabled_at FROM users ORDER BY login");
+    ES_TRY(s);
+    std::vector<domain::User> out;
+    for (;;) {
+        auto row = s->step();
+        ES_TRY(row);
+        if (!*row) {
+            return out;
+        }
+        out.push_back(read_user(*s));
+    }
+}
+
+DbResult<std::int64_t> AccountStore::count_users() {
+    auto s = db_->prepare("SELECT COUNT(*) FROM users");
+    ES_TRY(s);
+    auto row = first_row(s);
+    ES_TRY(row);
+    return s->column_int(0);
+}
+
+DbResult<void> AccountStore::set_password(Id user_id, std::string_view pw_hash) {
+    auto s = db_->prepare("UPDATE users SET pw_hash = ?2 WHERE id = ?1");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, user_id));
+    ES_TRY(s->bind_text(2, pw_hash));
+    return run(s);
+}
+
+DbResult<void> AccountStore::set_disabled(Id user_id, std::optional<UnixMs> disabled_at) {
+    auto s = db_->prepare("UPDATE users SET disabled_at = ?2 WHERE id = ?1");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, user_id));
+    ES_TRY(disabled_at ? s->bind_int(2, *disabled_at) : s->bind_null(2));
+    return run(s);
+}
+
+// ----------------------------------------------------------------------------------------------- urządzenia
+DbResult<Id> AccountStore::create_device(Id user_id, std::string_view name,
+                                         const std::optional<Hash>& token_hash, UnixMs now) {
+    auto s = db_->prepare(
+        "INSERT INTO devices(user_id, name, state, token_hash, created_at) VALUES(?1, ?2, 'active', ?3, ?4)");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, user_id));
+    ES_TRY(s->bind_text(2, name));
+    ES_TRY(token_hash ? s->bind_blob(3, bytes_of(*token_hash)) : s->bind_null(3));
+    ES_TRY(s->bind_int(4, now));
+    ES_TRY(run(s));
+    return db_->last_insert_rowid();
+}
+
+DbResult<std::optional<domain::DeviceRecord>> AccountStore::find_device(Id id) {
+    auto s = db_->prepare(
+        "SELECT id, user_id, name, state, created_at, last_seen, revoked_at FROM devices WHERE id = ?1");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, id));
+    auto row = first_row(s);
+    ES_TRY(row);
+    return *row ? std::optional<domain::DeviceRecord>(read_device(*s)) : std::nullopt;
+}
+
+DbResult<std::optional<domain::DeviceRecord>> AccountStore::find_device_by_token(const Hash& token_hash) {
+    auto s = db_->prepare(
+        "SELECT id, user_id, name, state, created_at, last_seen, revoked_at FROM devices WHERE token_hash = "
+        "?1");
+    ES_TRY(s);
+    ES_TRY(s->bind_blob(1, bytes_of(token_hash)));
+    auto row = first_row(s);
+    ES_TRY(row);
+    return *row ? std::optional<domain::DeviceRecord>(read_device(*s)) : std::nullopt;
+}
+
+DbResult<std::vector<domain::DeviceRecord>> AccountStore::list_devices(Id user_id) {
+    auto s = db_->prepare(
+        "SELECT id, user_id, name, state, created_at, last_seen, revoked_at FROM devices WHERE user_id = ?1 "
+        "ORDER BY id");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, user_id));
+    std::vector<domain::DeviceRecord> out;
+    for (;;) {
+        auto row = s->step();
+        ES_TRY(row);
+        if (!*row) {
+            return out;
+        }
+        out.push_back(read_device(*s));
+    }
+}
+
+DbResult<void> AccountStore::set_device_token(Id device_id, const Hash& token_hash) {
+    auto s = db_->prepare("UPDATE devices SET token_hash = ?2 WHERE id = ?1");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, device_id));
+    ES_TRY(s->bind_blob(2, bytes_of(token_hash)));
+    return run(s);
+}
+
+DbResult<void> AccountStore::touch_device(Id device_id, UnixMs now) {
+    auto s = db_->prepare("UPDATE devices SET last_seen = ?2 WHERE id = ?1");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, device_id));
+    ES_TRY(s->bind_int(2, now));
+    return run(s);
+}
+
+DbResult<bool> AccountStore::revoke_device(Id device_id, UnixMs now) {
+    auto s = db_->prepare(
+        "UPDATE devices SET state = 'revoked', revoked_at = ?2 WHERE id = ?1 AND revoked_at IS NULL");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, device_id));
+    ES_TRY(s->bind_int(2, now));
+    ES_TRY(run(s));
+    return db_->changes() == 1;
+}
+
+// ------------------------------------------------------------------------------------------- tokeny dostępu
+DbResult<void> AccountStore::insert_access_token(const Hash& token_hash, Id device_id, UnixMs expires_at) {
+    auto s = db_->prepare("INSERT INTO access_tokens(token_hash, device_id, expires_at) VALUES(?1, ?2, ?3)");
+    ES_TRY(s);
+    ES_TRY(s->bind_blob(1, bytes_of(token_hash)));
+    ES_TRY(s->bind_int(2, device_id));
+    ES_TRY(s->bind_int(3, expires_at));
+    return run(s);
+}
+
+DbResult<std::optional<AccessTokenRow>> AccountStore::find_access_token(const Hash& token_hash) {
+    auto s = db_->prepare("SELECT device_id, expires_at FROM access_tokens WHERE token_hash = ?1");
+    ES_TRY(s);
+    ES_TRY(s->bind_blob(1, bytes_of(token_hash)));
+    auto row = first_row(s);
+    ES_TRY(row);
+    return *row ? std::optional<AccessTokenRow>(AccessTokenRow{s->column_int(0), s->column_int(1)})
+                : std::nullopt;
+}
+
+DbResult<void> AccountStore::delete_access_token(const Hash& token_hash) {
+    auto s = db_->prepare("DELETE FROM access_tokens WHERE token_hash = ?1");
+    ES_TRY(s);
+    ES_TRY(s->bind_blob(1, bytes_of(token_hash)));
+    return run(s);
+}
+
+DbResult<int> AccountStore::delete_expired_access_tokens(UnixMs now) {
+    auto s = db_->prepare("DELETE FROM access_tokens WHERE expires_at <= ?1");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, now));
+    ES_TRY(run(s));
+    return db_->changes();
+}
+
+// ------------------------------------------------------------------------------------------ kody rejestracji
+DbResult<Id> AccountStore::insert_enroll_code(const Hash& code_hash, Id user_id, std::string_view created_by,
+                                              UnixMs now, UnixMs expires_at) {
+    auto s = db_->prepare(
+        "INSERT INTO enroll_codes(code_hash, user_id, created_by, created_at, expires_at) VALUES(?1, ?2, ?3, "
+        "?4, ?5)");
+    ES_TRY(s);
+    ES_TRY(s->bind_blob(1, bytes_of(code_hash)));
+    ES_TRY(s->bind_int(2, user_id));
+    ES_TRY(s->bind_text(3, created_by));
+    ES_TRY(s->bind_int(4, now));
+    ES_TRY(s->bind_int(5, expires_at));
+    ES_TRY(run(s));
+    return db_->last_insert_rowid();
+}
+
+DbResult<std::optional<EnrollCodeRow>> AccountStore::find_enroll_code(const Hash& code_hash) {
+    auto s = db_->prepare("SELECT id, user_id, expires_at, used_at FROM enroll_codes WHERE code_hash = ?1");
+    ES_TRY(s);
+    ES_TRY(s->bind_blob(1, bytes_of(code_hash)));
+    auto row = first_row(s);
+    ES_TRY(row);
+    if (!*row) {
+        return std::optional<EnrollCodeRow>{};
+    }
+    return std::optional<EnrollCodeRow>(
+        EnrollCodeRow{s->column_int(0), s->column_int(1), s->column_int(2), opt_int(*s, 3)});
+}
+
+DbResult<bool> AccountStore::use_enroll_code(Id code_id, UnixMs now) {
+    auto s = db_->prepare(
+        "UPDATE enroll_codes SET used_at = ?2 WHERE id = ?1 AND used_at IS NULL AND expires_at > ?2");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, code_id));
+    ES_TRY(s->bind_int(2, now));
+    ES_TRY(run(s));
+    return db_->changes() == 1;
+}
+
+// ---------------------------------------------------------------------------------------- zgłoszenia
+// rejestracji
+DbResult<Id> AccountStore::insert_pending(Id user_id, std::string_view device_name, const Hash& poll_hash,
+                                          std::string_view peer_addr, api::NetworkZone zone, UnixMs now,
+                                          UnixMs expires_at) {
+    auto s = db_->prepare(
+        "INSERT INTO enroll_pending(user_id, device_name, poll_hash, peer_addr, zone, created_at, "
+        "expires_at) "
+        "VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7)");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, user_id));
+    ES_TRY(s->bind_text(2, device_name));
+    ES_TRY(s->bind_blob(3, bytes_of(poll_hash)));
+    ES_TRY(s->bind_text(4, peer_addr));
+    ES_TRY(s->bind_text(5, zone_name(zone)));
+    ES_TRY(s->bind_int(6, now));
+    ES_TRY(s->bind_int(7, expires_at));
+    ES_TRY(run(s));
+    return db_->last_insert_rowid();
+}
+
+DbResult<std::optional<PendingRow>> AccountStore::find_pending(Id id) {
+    auto s = db_->prepare(
+        "SELECT id, user_id, device_name, created_at, expires_at, decided_at, allowed, poll_hash, device_id, "
+        "token_issued_at FROM enroll_pending WHERE id = ?1");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, id));
+    auto row = first_row(s);
+    ES_TRY(row);
+    return *row ? std::optional<PendingRow>(read_pending(*s)) : std::nullopt;
+}
+
+DbResult<std::vector<PendingRow>> AccountStore::list_open_pending(UnixMs now) {
+    auto s = db_->prepare(
+        "SELECT id, user_id, device_name, created_at, expires_at, decided_at, allowed, poll_hash, device_id, "
+        "token_issued_at FROM enroll_pending WHERE decided_at IS NULL AND expires_at > ?1 ORDER BY id");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, now));
+    std::vector<PendingRow> out;
+    for (;;) {
+        auto row = s->step();
+        ES_TRY(row);
+        if (!*row) {
+            return out;
+        }
+        out.push_back(read_pending(*s));
+    }
+}
+
+DbResult<std::int64_t> AccountStore::count_open_pending(std::optional<Id> user_id, UnixMs now) {
+    auto s = db_->prepare(
+        "SELECT COUNT(*) FROM enroll_pending WHERE decided_at IS NULL AND expires_at > ?1 "
+        "AND (?2 IS NULL OR user_id = ?2)");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, now));
+    ES_TRY(user_id ? s->bind_int(2, *user_id) : s->bind_null(2));
+    auto row = first_row(s);
+    ES_TRY(row);
+    return s->column_int(0);
+}
+
+DbResult<bool> AccountStore::decide_pending(Id id, bool allow, std::string_view decided_by,
+                                            std::optional<Id> device_id, UnixMs now) {
+    auto s = db_->prepare(
+        "UPDATE enroll_pending SET decided_at = ?2, decided_by = ?3, allowed = ?4, device_id = ?5 "
+        "WHERE id = ?1 AND decided_at IS NULL AND expires_at > ?2");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, id));
+    ES_TRY(s->bind_int(2, now));
+    ES_TRY(s->bind_text(3, decided_by));
+    ES_TRY(s->bind_int(4, allow ? 1 : 0));
+    ES_TRY(device_id ? s->bind_int(5, *device_id) : s->bind_null(5));
+    ES_TRY(run(s));
+    return db_->changes() == 1;
+}
+
+DbResult<bool> AccountStore::mark_token_issued(Id id, UnixMs now) {
+    auto s = db_->prepare(
+        "UPDATE enroll_pending SET token_issued_at = ?2 WHERE id = ?1 AND allowed = 1 AND token_issued_at IS "
+        "NULL");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, id));
+    ES_TRY(s->bind_int(2, now));
+    ES_TRY(run(s));
+    return db_->changes() == 1;
+}
+
+// --------------------------------------------------------------------------------------------- limity prób
+DbResult<ThrottleRow> AccountStore::throttle(api::NetworkZone zone, std::string_view addr,
+                                             std::string_view login) {
+    auto s = db_->prepare(
+        "SELECT fails, window_start, blocked_until, block_level FROM auth_throttle "
+        "WHERE zone = ?1 AND addr = ?2 AND login = ?3");
+    ES_TRY(s);
+    ES_TRY(s->bind_text(1, zone_name(zone)));
+    ES_TRY(s->bind_text(2, addr));
+    ES_TRY(s->bind_text(3, login));
+    auto row = first_row(s);
+    ES_TRY(row);
+    if (!*row) {
+        return ThrottleRow{};
+    }
+    return ThrottleRow{s->column_int(0), s->column_int(1), s->column_int(2), s->column_int(3)};
+}
+
+DbResult<void> AccountStore::put_throttle(api::NetworkZone zone, std::string_view addr,
+                                          std::string_view login, const ThrottleRow& row) {
+    auto s = db_->prepare(
+        "INSERT INTO auth_throttle(zone, addr, login, fails, window_start, blocked_until, block_level) "
+        "VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT(zone, addr, login) DO UPDATE SET fails = "
+        "excluded.fails, "
+        "window_start = excluded.window_start, blocked_until = excluded.blocked_until, "
+        "block_level = excluded.block_level");
+    ES_TRY(s);
+    ES_TRY(s->bind_text(1, zone_name(zone)));
+    ES_TRY(s->bind_text(2, addr));
+    ES_TRY(s->bind_text(3, login));
+    ES_TRY(s->bind_int(4, row.fails));
+    ES_TRY(s->bind_int(5, row.window_start));
+    ES_TRY(s->bind_int(6, row.blocked_until));
+    ES_TRY(s->bind_int(7, row.block_level));
+    return run(s);
+}
+
+DbResult<void> AccountStore::clear_throttle(api::NetworkZone zone, std::string_view addr,
+                                            std::string_view login) {
+    auto s = db_->prepare("DELETE FROM auth_throttle WHERE zone = ?1 AND addr = ?2 AND login = ?3");
+    ES_TRY(s);
+    ES_TRY(s->bind_text(1, zone_name(zone)));
+    ES_TRY(s->bind_text(2, addr));
+    ES_TRY(s->bind_text(3, login));
+    return run(s);
+}
+
+#undef ES_TRY
+
+}  // namespace es::srv::infra
