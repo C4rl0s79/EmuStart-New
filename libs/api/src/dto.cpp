@@ -837,10 +837,13 @@ ParseResult<Problem> parse_problem(std::string_view body) noexcept {
         out.errors = o->array_opt("errors", kMaxProblemErrors, read_problem_error);
         out.retry_after_s = o->small_int_opt("retry_after_s", 1, 86400);
         o.done();
-        // Pola muszą się zgadzać tak, jak buduje je make_problem (bad_request może mieć też 415 i 416).
+        // Pola muszą się zgadzać tak, jak buduje je make_problem (bad_request może mieć też 415 i 416,
+        // limit_exceeded także 431 dla zbyt dużych nagłówków — R3-15).
         const int expected = http_status(out.code);
-        const bool status_ok = out.status == expected || (out.code == ErrorCode::bad_request &&
-                                                          (out.status == 415 || out.status == 416));
+        const bool status_ok =
+            out.status == expected ||
+            (out.code == ErrorCode::bad_request && (out.status == 415 || out.status == 416)) ||
+            (out.code == ErrorCode::limit_exceeded && out.status == 431);
         if (!status_ok) {
             invalid("/status", "status niezgodny z code");
         }

@@ -877,4 +877,6 @@ TEST_CASE("DTO Problem: type i status musza zgadzac sie z code", "[fast][dto][st
     CHECK(code_of(problem("not_found", 403, "forbidden")) == ErrorCode::validation_failed);
     CHECK(code_of(problem("forbidden", 401, "forbidden")) == ErrorCode::validation_failed);
     CHECK(code_of(problem("forbidden", 415, "forbidden")) == ErrorCode::validation_failed);
+    CHECK(problem("limit_exceeded", 431, "limit_exceeded").has_value());
+    CHECK(code_of(problem("limit_exceeded", 415, "limit_exceeded")) == ErrorCode::validation_failed);
 }
