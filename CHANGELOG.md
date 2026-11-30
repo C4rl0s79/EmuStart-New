@@ -5,6 +5,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 3d-1 — nasłuch panelu lokalnego po named pipe (2026-11-30)
+
+Źródło: ADR 0019, `docs/api/admin-local.yaml` („Transport i dostęp”), ETAPY wiersz 3 (testy pipe). Ścieżka 3d
+podzielona: 3d-1 to transport i bezpieczeństwo; trasy panelu (konta, kody, urządzenia, ustawienia, sekrety)
+i ekrany `es-admin` to 3d-2, bo zależą od haseł i kodów z 3b oraz `secrets.bin` z 3c. Zmienia / dodaje:
+- `server/admin_ipc` (target `es_srv_admin_ipc`): serwer pipe `\\.\pipe\es-server-admin` — DACL tylko SID konta
+  serwera i SYSTEM (plus jawne SID-y z konfiguracji), `FILE_FLAG_FIRST_PIPE_INSTANCE`, `PIPE_REJECT_REMOTE_CLIENTS`,
+  najwyżej 4 instancje stale nasłuchujące; przy połączeniu `ImpersonateNamedPipeClient` → SID tokenu = SID serwera
+  i `GetNamedPipeClientSessionId` = sesja konsoli, inaczej rozłączenie bez odpowiedzi; HTTP/1.1 (Boost.Beast)
+  z limitem nagłówków i treści, błędy jako problem+json z `es_api`; dyspozytor tras wstrzykiwany (trasy w 3d-2);
+  klient pipe dla `es-admin`: `SECURITY_IDENTIFICATION`, sprawdzenie procesu serwera (`GetNamedPipeServerProcessId`
+  → ścieżka obrazu = oczekiwana).
+- Testy `fast`: reguły kontroli wywołującego (obcy SID, inna sesja, brak sesji konsoli, SID dodatkowy), DACL, druga
+  instancja serwera odrzucona, wymiana żądań in-process, klient odrzuca obcy proces serwera, limity, zatrzymanie.
+
+Czego NIE dotyka: tras `/admin/*` (3d-2), sieciowego API i routera HTTP (3b), `es-admin` poza biblioteką klienta,
+schematu bazy, kontraktów w `docs/`.
+
 ### Plan: dwa rodzaje składania wielkości liter — ścieżki i nazwy gier (2026-11-30)
 
 Decyzja użytkownika 2026-11-30: pełny case folding (C+F, np. „ß” = „ss”) służy do porównywania nazw gier
