@@ -23,7 +23,7 @@ potrzebujesz, i uruchamia grę jednym przyciskiem. Działa w domu i poza nim.
 
 | | |
 |---|---|
-| <img src="assets/brand/icons/biblioteka.svg" width="40"> | **Jedna biblioteka.** Ponad 50 tys. gier w jednym miejscu, z okładkami, opisami, wariantami ROM-ów i tłumaczeniami. |
+| <img src="assets/brand/icons/biblioteka.svg" width="40"> | **Jedna biblioteka.** Twoje ROM-y, gry z GOG i Steam w jednej kolekcji — serwer sam je rozpoznaje, dobiera okładki i opisy, a różne wersje tej samej gry (regiony, tłumaczenia) łączy w jedną pozycję. Działa płynnie także przy dziesiątkach tysięcy gier. |
 | <img src="assets/brand/icons/pobieranie.svg" width="40"> | **Pobierz i graj.** Emulatory, rdzenie i BIOS-y instalują się same; gry pobierasz, kiedy chcesz, ze wznawianiem i weryfikacją SHA-256. |
 | <img src="assets/brand/icons/serwer.svg" width="40"> | **Serwer, który pilnuje porządku.** Aktualizuje GOG i emulatory (bez psucia stanów zapisu), czyta ROM-y na miejscu, nigdy ich nie rusza. |
 | <img src="assets/brand/icons/gracze.svg" width="40"> | **Dla domowników.** Konto dla każdego, zatwierdzanie nowych urządzeń, własne grafiki i ustawienia. |
