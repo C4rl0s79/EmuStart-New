@@ -1,0 +1,71 @@
+#pragma once
+
+// Logika żądań sieciowego API serwera (ADR 0006, 0007, 0019; openapi.yaml) bez gniazd i TLS: strefy sieci,
+// router z tabeli tras i dyspozytor z kontrolami. Transport (3b-2b) przekazuje tu sparsowane żądanie i strefę
+// nasłuchu, z którego przyszło.
+
+#include "es/api/dto.hpp"
+#include "es/api/enums.hpp"
+#include "es/api/routes.hpp"
+#include "es/srv/app/auth.hpp"
+
+#include <boost/asio/ip/address.hpp>
+#include <boost/beast/http/message.hpp>
+#include <boost/beast/http/string_body.hpp>
+
+#include <functional>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace es::srv::http {
+
+namespace bhttp = boost::beast::http;
+using Request = bhttp::request<bhttp::string_body>;
+using Response = bhttp::response<bhttp::string_body>;
+
+// ------------------------------------------------------------------------------------------------ strefy
+// Adres peera TCP dopuszczony na nasłuchu prywatnym (ADR 0007): loopback, RFC 1918, link-local, ULA fc00::/7,
+// Tailscale 100.64.0.0/10 i fd7a:115c:a1e0::/48. IPv4-mapped (::ffff:a.b.c.d) oceniany jak IPv4.
+[[nodiscard]] bool is_private_peer(const boost::asio::ip::address& peer) noexcept;
+[[nodiscard]] boost::asio::ip::address normalize(const boost::asio::ip::address& peer) noexcept;
+
+// ------------------------------------------------------------------------------------------------ router
+struct RouteMatch {
+    api::RouteId id;
+    std::vector<std::pair<std::string, std::string>> params;  // nazwa → wartość segmentu
+    [[nodiscard]] std::optional<std::string_view> param(std::string_view name) const;
+};
+
+// Ścieżka bez zapytania, z prefiksem /api/v1. Trasa dosłowna wygrywa z parametryczną.
+[[nodiscard]] std::optional<RouteMatch> match_route(api::HttpMethod method, std::string_view path);
+
+// -------------------------------------------------------------------------------------------- dyspozytor
+struct Context {
+    api::NetworkZone zone = api::NetworkZone::private_;  // strefa nasłuchu, nie nagłówek
+    std::string peer_addr;
+};
+
+struct ServerIdentity {
+    std::string server_id;                   // 32 hex
+    std::optional<std::string> name;         // tylko w strefie prywatnej
+    std::optional<std::string> version;      // tylko w strefie prywatnej
+    std::optional<std::string> spki_sha256;  // tylko w strefie prywatnej (pin i tak pochodzi z rejestracji)
+    std::vector<std::string> hosts;          // dopuszczalne wartości `Host` (bez portu, małe litery)
+};
+
+class Dispatcher {
+public:
+    Dispatcher(app::AuthService& auth, ServerIdentity identity, std::function<app::UnixMs()> now);
+
+    [[nodiscard]] Response handle(const Request& request, const Context& ctx);
+
+private:
+    app::AuthService* auth_;
+    ServerIdentity identity_;
+    std::function<app::UnixMs()> now_;
+};
+
+}  // namespace es::srv::http

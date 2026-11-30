@@ -5,6 +5,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 3b-2a — logika HTTP serwera bez gniazd (2026-11-30)
+
+3b-2 podzielone: 3b-2a (ten PR) — czysta logika żądań; 3b-2b — transport TLS 1.3, certyfikat EC P-256 z pinem SPKI
+(`CertStore`), nasłuchy prywatny i publiczny, limity połączeń. Źródło: ADR 0006, 0007, 0019, `openapi.yaml`,
+THREAT-MODEL R3-11 (Host, Origin), R3-15 (limity), T-10, T-14, T-15. Zmienia / dodaje:
+- `es_srv_http` (nowy target): klasyfikacja adresu peera do strefy prywatnej (loopback, RFC 1918, link-local, ULA,
+  Tailscale; IPv4-mapped normalizowany); router z tabeli `routes.hpp` (prefiks `/api/v1`, parametry ścieżki,
+  trasy dosłowne przed parametrycznymi, `/admin/*` → 404); dyspozytor: `Host` z listy serwera, `Origin` → 403,
+  trasa tylko prywatna ze strefy publicznej → 403, limit treści trasy → 413, treść nie-JSON → 415, `Bearer` przez
+  `AuthService::authenticate` (401 z `WWW-Authenticate`), rola `admin` → 403, problem+json; obsługa tras
+  `/info` (w strefie publicznej tylko `server_id`, `api`, `zone`, `server_time`), `/devices/enroll` (200/202),
+  `/devices/enroll/poll` (zły sekret → 404), `/auth/token`, `/auth/logout`, `/devices`, `/devices/{id}` (tylko własne
+  urządzenia), `/devices/pending`, `/devices/pending/{id}/decision`; pozostałe trasy → 404 do czasu ich ścieżek.
+- Testy `fast`: strefy, router, kolejność kontroli, przepływ rejestracja → token → `/devices`, 403 strefy publicznej.
+
+Czego NIE dotyka: gniazd, TLS i certyfikatów (3b-2b), WS (3b-3), schematu bazy, kontraktów w `docs/`.
+
 ### Plan: Etap 3b-1 — konta, rejestracja urządzeń i tokeny (bez HTTP) (2026-11-30)
 
 Ścieżka 3b podzielona: 3b-1 rdzeń uwierzytelniania (ten PR), 3b-2 serwer HTTPS (TLS z pinem SPKI, strefy sieci,

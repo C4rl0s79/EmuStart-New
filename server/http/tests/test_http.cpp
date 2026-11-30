@@ -1,0 +1,222 @@
+// Logika sieciowego API (ADR 0006, 0007): strefy, router, kontrole dyspozytora i trasy kont.
+#include "es/srv/http/http.hpp"
+#include "es/srv/infra/migrations.hpp"
+
+#include <boost/beast/http/field.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+using namespace es::srv;
+using namespace es::srv::http;
+namespace ip = boost::asio::ip;
+using es::api::NetworkZone;
+using es::api::RouteId;
+
+namespace {
+
+// Hasło testowe z fikstury, nie dane logowania.
+const std::string kHasloTestowe = "bardzo-dlugie-haslo";  // skipcq: SCT-A000
+
+class FakeHasher final : public app::PasswordHasher {
+public:
+    std::string hash(std::string_view p) override { return "h:" + std::string(p); }
+    bool verify(std::string_view stored, std::string_view p) override {
+        return stored == "h:" + std::string(p);
+    }
+};
+
+struct Server {
+    infra::Database db;
+    infra::AccountStore store;
+    FakeHasher hasher;
+    app::UnixMs clock = 5'000'000;
+    app::AuthService auth;
+    Dispatcher dispatcher;
+
+    static infra::Database migrated() {
+        auto db = infra::Database::open_memory();
+        REQUIRE(db.has_value());
+        REQUIRE(infra::migrate(*db, infra::server_migrations()).has_value());
+        return std::move(*db);
+    }
+
+    Server()
+        : db(migrated()),
+          store(db),
+          auth(store, hasher, app::AuthConfig{std::string(32, 'a')}, [this] { return clock; }),
+          dispatcher(
+              auth,
+              ServerIdentity{
+                  std::string(32, 'a'), "Dom", "0.1.0", std::string(64, 'b'), {"emustart.lan", "127.0.0.1"}},
+              [this] { return clock; }) {
+        REQUIRE(auth.create_user("alice", kHasloTestowe, es::api::UserRole::user).has_value());
+        REQUIRE(auth.create_user("admin", kHasloTestowe, es::api::UserRole::admin).has_value());
+    }
+
+    Response call(bhttp::verb verb, std::string target, std::string body = {}, std::string token = {},
+                  NetworkZone zone = NetworkZone::private_) {
+        Request req{verb, target, 11};
+        req.set(bhttp::field::host, "emustart.lan:8443");
+        if (!body.empty()) {
+            req.set(bhttp::field::content_type, "application/json");
+        }
+        if (!token.empty()) {
+            req.set(bhttp::field::authorization, "Bearer " + token);
+        }
+        req.body() = std::move(body);
+        req.prepare_payload();
+        return dispatcher.handle(req, Context{zone, "192.168.1.5"});
+    }
+
+    // Rejestracja przez kod z panelu i token dostępu: (device_token, access_token).
+    std::pair<std::string, std::string> login(const std::string& who) {
+        const auto user = store.find_user_by_login(who).value().value().first;
+        const auto code = auth.create_enroll_code(user.id, "local:x").value();
+        const Response enrolled = call(bhttp::verb::post, "/api/v1/devices/enroll",
+                                       R"({"login":")" + who + R"(","password":")" + kHasloTestowe +
+                                           R"(","device_name":"PC","enroll_code":")" + code.code + R"("})");
+        REQUIRE(enrolled.result() == bhttp::status::ok);
+        const auto device = es::api::parse_enroll_response(enrolled.body()).value();
+        const Response token = call(bhttp::verb::post, "/api/v1/auth/token",
+                                    R"({"device_token":")" + *device.device_token + R"("})");
+        REQUIRE(token.result() == bhttp::status::ok);
+        return {*device.device_token, es::api::parse_token_response(token.body()).value().access_token};
+    }
+};
+
+}  // namespace
+
+TEST_CASE("Strefy: adresy prywatne i publiczne (ADR 0007)", "[fast][http]") {
+    for (const char* a : {"127.0.0.1", "::1", "10.1.2.3", "172.16.0.1", "172.31.255.255", "192.168.1.1",
+                          "169.254.1.1", "100.64.0.1", "100.127.255.254", "fd00::1", "fc00::1", "fe80::1",
+                          "fd7a:115c:a1e0::1", "::ffff:192.168.1.1"}) {
+        INFO(a);
+        CHECK(is_private_peer(ip::make_address(a)));
+    }
+    for (const char* a : {"8.8.8.8", "172.32.0.1", "100.128.0.1", "192.169.0.1", "2001:4860::8888",
+                          "::ffff:8.8.8.8", "11.0.0.1"}) {
+        INFO(a);
+        CHECK_FALSE(is_private_peer(ip::make_address(a)));
+    }
+}
+
+TEST_CASE("Router: prefiks, parametry i trasy doslowne przed parametrycznymi", "[fast][http]") {
+    using es::api::HttpMethod;
+    CHECK(match_route(HttpMethod::get, "/api/v1/info")->id == RouteId::getInfo);
+    CHECK(match_route(HttpMethod::get, "/api/v1/devices/pending")->id == RouteId::listPendingDevices);
+    const auto revoke = match_route(HttpMethod::delete_, "/api/v1/devices/42");
+    REQUIRE(revoke.has_value());
+    CHECK(revoke->id == RouteId::revokeMyDevice);
+    CHECK(revoke->param("device_id") == "42");
+    CHECK_FALSE(match_route(HttpMethod::get, "/info").has_value());
+    CHECK_FALSE(match_route(HttpMethod::get, "/api/v1").has_value());
+    CHECK_FALSE(match_route(HttpMethod::get, "/api/v1/admin/users").has_value());
+    CHECK_FALSE(match_route(HttpMethod::post, "/api/v1/info").has_value());
+    CHECK_FALSE(match_route(HttpMethod::delete_, "/api/v1/devices/").has_value());
+}
+
+TEST_CASE("Dyspozytor: Host, Origin, nieznane trasy i /admin przez siec", "[fast][http]") {
+    Server s;
+    Request req{bhttp::verb::get, "/api/v1/info", 11};
+    req.set(bhttp::field::host, "evil.example");
+    CHECK(s.dispatcher.handle(req, Context{}).result() == bhttp::status::bad_request);
+    req.set(bhttp::field::host, "EmuStart.LAN");
+    CHECK(s.dispatcher.handle(req, Context{}).result() == bhttp::status::ok);
+    req.set(bhttp::field::origin, "https://evil.example");
+    CHECK(s.dispatcher.handle(req, Context{}).result() == bhttp::status::forbidden);
+    CHECK(s.call(bhttp::verb::get, "/api/v1/admin/users").result() == bhttp::status::not_found);
+    CHECK(s.call(bhttp::verb::get, "/api/v1/nie-ma").result() == bhttp::status::not_found);
+    CHECK(s.call(bhttp::verb::patch, "/api/v1/info").result() == bhttp::status::not_found);
+}
+
+TEST_CASE("Dyspozytor: /info w strefie publicznej bez nazwy, wersji i odcisku (T-10)", "[fast][http]") {
+    Server s;
+    const auto priv = es::api::parse_server_info(s.call(bhttp::verb::get, "/api/v1/info").body()).value();
+    CHECK(priv.name == "Dom");
+    CHECK(priv.spki_sha256.has_value());
+    const Response pub_res = s.call(bhttp::verb::get, "/api/v1/info", {}, {}, NetworkZone::public_);
+    const auto pub = es::api::parse_server_info(pub_res.body()).value();
+    CHECK(pub.zone == NetworkZone::public_);
+    CHECK_FALSE(pub.name.has_value());
+    CHECK_FALSE(pub.version.has_value());
+    CHECK_FALSE(pub.spki_sha256.has_value());
+}
+
+TEST_CASE("Dyspozytor: limit tresci 413, tresc nie-JSON 415, zly JSON 400", "[fast][http]") {
+    Server s;
+    CHECK(s.call(bhttp::verb::post, "/api/v1/auth/token", std::string(2048, 'x')).result() ==
+          bhttp::status::payload_too_large);
+    Request req{bhttp::verb::post, "/api/v1/auth/token", 11};
+    req.set(bhttp::field::host, "emustart.lan");
+    req.set(bhttp::field::content_type, "text/plain");
+    req.body() = "{}";
+    req.prepare_payload();
+    CHECK(s.dispatcher.handle(req, Context{}).result() == bhttp::status::unsupported_media_type);
+    CHECK(s.call(bhttp::verb::post, "/api/v1/auth/token", "{zly").result() == bhttp::status::bad_request);
+    CHECK(s.call(bhttp::verb::post, "/api/v1/auth/token", R"({"device_token":"x"})").result() ==
+          bhttp::status::unprocessable_entity);
+}
+
+TEST_CASE("Dyspozytor: rejestracja, token, lista urzadzen, wylogowanie", "[fast][http]") {
+    Server s;
+    const auto [device_token, access] = s.login("alice");
+    const Response devices = s.call(bhttp::verb::get, "/api/v1/devices", {}, access);
+    REQUIRE(devices.result() == bhttp::status::ok);
+    const auto list = es::api::parse_device_list(devices.body()).value();
+    REQUIRE(list.items.size() == 1);
+    CHECK(list.items[0].current);
+
+    CHECK(s.call(bhttp::verb::get, "/api/v1/devices").result() == bhttp::status::unauthorized);
+    CHECK(s.call(bhttp::verb::get, "/api/v1/devices").at(bhttp::field::www_authenticate) == "Bearer");
+    CHECK(s.call(bhttp::verb::post, "/api/v1/auth/logout", {}, access).result() == bhttp::status::no_content);
+    CHECK(s.call(bhttp::verb::get, "/api/v1/devices", {}, access).result() == bhttp::status::unauthorized);
+}
+
+TEST_CASE("Dyspozytor: rejestracja bez kodu 202, poll ze zlym sekretem 404, zatwierdzenie przez admina",
+          "[fast][http]") {
+    Server s;
+    const auto [admin_device, admin_access] = s.login("admin");
+    const Response pending =
+        s.call(bhttp::verb::post, "/api/v1/devices/enroll",
+               R"({"login":"alice","password":")" + kHasloTestowe + R"(","device_name":"TV"})");
+    REQUIRE(pending.result() == bhttp::status::accepted);
+    const auto p = es::api::parse_enroll_response(pending.body()).value();
+    const std::string id = std::to_string(*p.enroll_id);
+    CHECK(s.call(bhttp::verb::post, "/api/v1/devices/enroll/poll",
+                 R"({"enroll_id":)" + id + R"(,"poll_secret":")" + std::string(43, 'A') + R"("})")
+              .result() == bhttp::status::not_found);
+
+    // Zwykły użytkownik nie zatwierdza; admin ze strefy publicznej też nie.
+    const auto [user_device, user_access] = s.login("alice");
+    CHECK(s.call(bhttp::verb::get, "/api/v1/devices/pending", {}, user_access).result() ==
+          bhttp::status::forbidden);
+    CHECK(s.call(bhttp::verb::get, "/api/v1/devices/pending", {}, admin_access, NetworkZone::public_)
+              .result() == bhttp::status::forbidden);
+    const Response list = s.call(bhttp::verb::get, "/api/v1/devices/pending", {}, admin_access);
+    REQUIRE(list.result() == bhttp::status::ok);
+    CHECK(es::api::parse_enroll_request_list(list.body()).value().items.size() == 1);
+    CHECK(s.call(bhttp::verb::post, "/api/v1/devices/pending/" + id + "/decision", R"({"allow":true})",
+                 admin_access)
+              .result() == bhttp::status::no_content);
+    const Response done = s.call(bhttp::verb::post, "/api/v1/devices/enroll/poll",
+                                 R"({"enroll_id":)" + id + R"(,"poll_secret":")" + *p.poll_secret + R"("})");
+    REQUIRE(done.result() == bhttp::status::ok);
+    CHECK(es::api::parse_enroll_response(done.body()).value().device_token.has_value());
+}
+
+TEST_CASE("Dyspozytor: uniewaznienie tylko wlasnego urzadzenia", "[fast][http]") {
+    Server s;
+    const auto [alice_device, alice_access] = s.login("alice");
+    const auto [admin_device, admin_access] = s.login("admin");
+    const auto admin_list =
+        es::api::parse_device_list(s.call(bhttp::verb::get, "/api/v1/devices", {}, admin_access).body())
+            .value();
+    const std::string admin_id = std::to_string(admin_list.items[0].id);
+    CHECK(s.call(bhttp::verb::delete_, "/api/v1/devices/" + admin_id, {}, alice_access).result() ==
+          bhttp::status::not_found);
+    CHECK(s.call(bhttp::verb::delete_, "/api/v1/devices/0", {}, alice_access).result() ==
+          bhttp::status::unprocessable_entity);
+    CHECK(s.call(bhttp::verb::delete_, "/api/v1/devices/" + admin_id, {}, admin_access).result() ==
+          bhttp::status::no_content);
+    CHECK(s.call(bhttp::verb::get, "/api/v1/devices", {}, admin_access).result() ==
+          bhttp::status::unauthorized);
+}
