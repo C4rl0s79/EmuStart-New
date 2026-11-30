@@ -5,6 +5,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: kontrakt — kody błędów walidacji i limit treści GET/DELETE (2026-11-30)
+
+Decyzje użytkownika 2026-11-30. Zmienia:
+- `docs/security/THREAT-MODEL.md` (T-23, R3-15): poprawny JSON z błędną wartością (1001 pozycji, zły `sha256`) → 422
+  `validation_failed` jak w `openapi.yaml`; 400 zostaje dla uszkodzonego JSON-a; 413 dla treści ponad limit, 431 dla
+  nagłówków.
+- `docs/api/openapi.yaml`: domyślny `x-es-max-body` zależy od metody — GET i DELETE 0 (żądanie z treścią → 413 przed
+  odczytem), pozostałe 65536.
+- `libs/api`: `routes.hpp` (limity GET/DELETE = 0, stałe domyślne per metoda), `check_routes.py` (domyślny limit per
+  metoda) i ich testy.
+
+Czego NIE dotyka: tras z jawnym `x-es-max-body`, kodu serwera HTTP (powstaje w ścieżce 3b), schematu bazy.
+
 ### Plan: Etap 3 — serwer core, podział na PR-y (2026-11-30)
 
 Zaakceptowany przez użytkownika 2026-11-30. Źródło: `docs/plan/ETAPY.md` (wiersz „3. Serwer core”), ADR 0013,

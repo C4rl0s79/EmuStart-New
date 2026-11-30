@@ -5,7 +5,7 @@ Tylko stdlib, bez parsera YAML (jak check_openapi_enums.py). Czyta:
   * routes.hpp: liste X-macro `#define ES_ROUTES(R)` z wpisami
     `R(operationId, metoda, "sciezka", auth, rola, siec, limit)`;
   * openapi.yaml: sekcje `paths:` (do `components:`): `  /sciezka:`, `    metoda:`, `      operationId:`,
-    `      x-es-requires: {auth: .., role: .., network: ..}`, `      x-es-max-body: N` (domyslnie 65536).
+    `      x-es-requires: {auth: .., role: .., network: ..}`, `      x-es-max-body: N` (domyslnie 0 dla get/delete, 65536 dla pozostalych).
 
 Porownanie jest dokladne w obie strony: kazda operacja openapi ma wiersz w tabeli i odwrotnie (po operationId),
 a metoda, sciezka, auth, rola, siec i limit tresci sa identyczne. Siec w API nie ma tras `/admin/*` (ADR 0019):
@@ -23,6 +23,8 @@ import sys
 from pathlib import Path
 
 DEFAULT_MAX_BODY = 65536
+DEFAULT_MAX_BODY_NO_CONTENT = 0  # get i delete: operacje bez tresci
+NO_CONTENT_METHODS = ("get", "delete")
 METHODS = ("get", "post", "put", "patch", "delete")
 AUTH = ("none", "bearer")
 BACKSLASH = chr(92)
@@ -124,7 +126,9 @@ def parse_openapi(text: str) -> dict[str, Route]:
                 state["cur"] = {
                     "method": m.group(1),
                     "path": state["path"],
-                    "max_body": DEFAULT_MAX_BODY,
+                    "max_body": DEFAULT_MAX_BODY_NO_CONTENT
+                    if m.group(1) in NO_CONTENT_METHODS
+                    else DEFAULT_MAX_BODY,
                     "security_empty": False,
                 }
             continue
@@ -197,7 +201,7 @@ def run(header_path: Path, openapi_path: Path) -> int:
 # ------------------------------------------------------------------------------------------------ selftest
 _HDR = (
     "#define ES_ROUTES(R) " + BACKSLASH + "\n"
-    '    R(getInfo, get, "/info", none, any_role, any_network, 65536) ' + BACKSLASH + "\n"
+    '    R(getInfo, get, "/info", none, any_role, any_network, 0) ' + BACKSLASH + "\n"
     '    R(dropDev, delete_, "/devices/{id}", bearer, admin, private_, 256)\n'
 )
 _YAML = """paths:
@@ -225,7 +229,7 @@ def selftest() -> int:
 
     h, y = parse_header(_HDR), parse_openapi(_YAML)
     expect("zgodne wejscie bez problemow", compare(h, y) == [])
-    expect("domyslny limit 65536", y["getInfo"][6] == 65536)
+    expect("domyslny limit GET to 0", y["getInfo"][6] == 0)
     expect("delete_ -> delete", h["dropDev"][1] == "delete")
 
     def mutated(old: str, new: str) -> list[str]:

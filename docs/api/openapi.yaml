@@ -17,7 +17,7 @@ info:
     - Token wyłącznie w nagłówku `Authorization: Bearer esa_…`. Żądanie z parametrem query `access_token`, `device_token`, `token` albo `code` → 400 `bad_request`. Serwer nie loguje nagłówka `Authorization` ani treści tras auth.
     - Ścieżki plików z dysku serwera przyjmuje wyłącznie lokalny panel (`admin-local.yaml`: `POST /admin/library-roots`, schemat `ServerAbsPath` + walidacja po stronie serwera). Sieciowe API nie przyjmuje ścieżek z dysku serwera. Wszystkie inne pola z „path” lub „name” to ścieżki względne według es-manifest-v1 §5 (`RelPath`) albo nazwy pojedynczych plików.
     - Paginacja kursorem: `cursor` (nieprzezroczysty, base64url ≤ 256 znaków) i `limit`; odpowiedź ma `next_cursor` (`null` oznacza koniec). Kursor jest ważny 24 h. Nieważny lub obcy kursor → 422 `validation_failed`.
-    - Limit treści żądania: `x-es-max-body` (bajty) na operacji, domyślnie 65536. Przekroczenie (także zadeklarowane w `Content-Length`) → 413 `limit_exceeded` przed odczytem treści. Nagłówki ≤ 16 KiB, URL ≤ 2048 bajtów, `Transfer-Encoding: chunked` dozwolone z tym samym limitem.
+    - Limit treści żądania: `x-es-max-body` (bajty) na operacji; domyślnie 0 dla GET i DELETE (operacje bez treści: każde żądanie z treścią → 413 przed odczytem), 65536 dla pozostałych. Przekroczenie (także zadeklarowane w `Content-Length`) → 413 `limit_exceeded` przed odczytem treści. Nagłówki ≤ 16 KiB, URL ≤ 2048 bajtów, `Transfer-Encoding: chunked` dozwolone z tym samym limitem.
     - Błędy: `application/problem+json` (RFC 9457) z polem `code` (`ErrorCode`). Kody możliwe na trasie są w `x-es-errors`; `internal` (500) jest możliwy zawsze i nie jest wymieniany.
     - Każda odpowiedź ma nagłówek `X-Request-Id`; ta sama wartość trafia do `Problem.instance`.
 

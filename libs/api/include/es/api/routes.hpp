@@ -18,44 +18,44 @@
 
 // clang-format off
 #define ES_ROUTES(R) \
-    R(getInfo, get, "/info", none, any_role, any_network, 65536) \
+    R(getInfo, get, "/info", none, any_role, any_network, 0) \
     R(enrollDevice, post, "/devices/enroll", none, any_role, any_network, 4096) \
     R(pollEnrollment, post, "/devices/enroll/poll", none, any_role, any_network, 1024) \
     R(issueAccessToken, post, "/auth/token", none, any_role, any_network, 1024) \
     R(logout, post, "/auth/logout", bearer, any_role, any_network, 0) \
-    R(listMyDevices, get, "/devices", bearer, any_role, any_network, 65536) \
-    R(revokeMyDevice, delete_, "/devices/{device_id}", bearer, any_role, any_network, 65536) \
-    R(listPendingDevices, get, "/devices/pending", bearer, admin, private_, 65536) \
+    R(listMyDevices, get, "/devices", bearer, any_role, any_network, 0) \
+    R(revokeMyDevice, delete_, "/devices/{device_id}", bearer, any_role, any_network, 0) \
+    R(listPendingDevices, get, "/devices/pending", bearer, admin, private_, 0) \
     R(decidePendingDevice, post, "/devices/pending/{request_id}/decision", bearer, admin, private_, 256) \
-    R(getLibrary, get, "/library", bearer, any_role, any_network, 65536) \
-    R(getGame, get, "/games/{id}", bearer, any_role, any_network, 65536) \
-    R(getGameRuntime, get, "/games/{id}/runtime", bearer, any_role, any_network, 65536) \
+    R(getLibrary, get, "/library", bearer, any_role, any_network, 0) \
+    R(getGame, get, "/games/{id}", bearer, any_role, any_network, 0) \
+    R(getGameRuntime, get, "/games/{id}/runtime", bearer, any_role, any_network, 0) \
     R(setGameEmulatorChoice, put, "/me/games/{id}/emulator", bearer, any_role, any_network, 1024) \
     R(setGameFavorite, put, "/me/games/{id}/favorite", bearer, any_role, any_network, 256) \
     R(setGameVariantChoice, put, "/me/games/{id}/variant", bearer, any_role, any_network, 256) \
-    R(getMyPreferences, get, "/me/preferences", bearer, any_role, any_network, 65536) \
+    R(getMyPreferences, get, "/me/preferences", bearer, any_role, any_network, 0) \
     R(putMyPreferences, put, "/me/preferences", bearer, any_role, any_network, 2048) \
     R(setSystemEmulatorChoice, put, "/me/systems/{system_id}/emulator", bearer, any_role, any_network, 1024) \
-    R(listRuntimePackages, get, "/runtime/packages", bearer, any_role, any_network, 65536) \
-    R(listMySecrets, get, "/me/secrets", bearer, any_role, any_network, 65536) \
+    R(listRuntimePackages, get, "/runtime/packages", bearer, any_role, any_network, 0) \
+    R(listMySecrets, get, "/me/secrets", bearer, any_role, any_network, 0) \
     R(putMySecret, put, "/me/secrets/{provider}", bearer, any_role, any_network, 4096) \
-    R(deleteMySecret, delete_, "/me/secrets/{provider}", bearer, any_role, any_network, 65536) \
+    R(deleteMySecret, delete_, "/me/secrets/{provider}", bearer, any_role, any_network, 0) \
     R(searchGameMedia, post, "/me/games/{id}/media/search", bearer, any_role, any_network, 1024) \
     R(chooseGameMedia, put, "/me/games/{id}/media/{kind}", bearer, any_role, any_network, 256) \
-    R(listMyMediaChoices, get, "/me/media-choices", bearer, any_role, any_network, 65536) \
-    R(getMediaPlan, get, "/me/media-plan", bearer, any_role, any_network, 65536) \
+    R(listMyMediaChoices, get, "/me/media-choices", bearer, any_role, any_network, 0) \
+    R(getMediaPlan, get, "/me/media-plan", bearer, any_role, any_network, 0) \
     R(reportDeviceMedia, put, "/devices/me/media", bearer, any_role, any_network, 262144) \
-    R(getMedia, get, "/media/{sha256}", bearer, any_role, any_network, 65536) \
-    R(getPackageIndex, get, "/packages/{pkg}/index", bearer, any_role, any_network, 65536) \
-    R(getManifest, get, "/manifests/{sha256}", bearer, any_role, any_network, 65536) \
-    R(getChunk, get, "/packages/{pkg}/v/{index_sha256}/chunks/{sha256}", bearer, any_role, any_network, 65536) \
+    R(getMedia, get, "/media/{sha256}", bearer, any_role, any_network, 0) \
+    R(getPackageIndex, get, "/packages/{pkg}/index", bearer, any_role, any_network, 0) \
+    R(getManifest, get, "/manifests/{sha256}", bearer, any_role, any_network, 0) \
+    R(getChunk, get, "/packages/{pkg}/v/{index_sha256}/chunks/{sha256}", bearer, any_role, any_network, 0) \
     R(checkUpdates, post, "/updates/check", bearer, any_role, any_network, 262144) \
     R(reportInstall, put, "/devices/me/installs/{pkg}", bearer, any_role, any_network, 1024) \
     R(reportJob, put, "/devices/me/jobs/{job_id}", bearer, any_role, any_network, 1024) \
     R(reportSteam, put, "/devices/me/steam", bearer, any_role, any_network, 1048576) \
     R(uploadPlaySessions, post, "/me/sessions", bearer, any_role, any_network, 65536) \
-    R(getClientRelease, get, "/client/release", bearer, any_role, any_network, 65536) \
-    R(openEvents, get, "/events", bearer, any_role, any_network, 65536)
+    R(getClientRelease, get, "/client/release", bearer, any_role, any_network, 0) \
+    R(openEvents, get, "/events", bearer, any_role, any_network, 0)
 // clang-format on
 
 namespace es::api {
@@ -65,8 +65,9 @@ enum class AuthRequirement : std::uint8_t { none, bearer };
 enum class RoleRequirement : std::uint8_t { any_role, admin };
 enum class NetworkRequirement : std::uint8_t { any_network, private_ };
 
-// Domyślny limit treści żądania (openapi.yaml, „Limit treści żądania”).
+// Domyślne limity treści żądania (openapi.yaml, „Limit treści żądania”): GET i DELETE nie mają treści.
 inline constexpr std::uint32_t kDefaultMaxBody = 65536;
+inline constexpr std::uint32_t kDefaultMaxBodyNoContent = 0;
 
 #define ES_ROUTE_ID(id, method, path, auth, role, network, max_body) id,
 enum class RouteId : std::uint8_t { ES_ROUTES(ES_ROUTE_ID) };
