@@ -47,9 +47,67 @@ Serwer serwuje chunk po SHA-256 z jednej z trzech lokalizacji zapisanych w `chun
 - `moving`: źródło istnieje i cel nie → przeniesienie nie nastąpiło, ponowienie kroku 3; cel istnieje i źródło nie → przeniesienie się udało, przejście do kroku 4; oba istnieją albo żadne → stan niejednoznaczny, zadanie `failed` i decyzja administratora w panelu (serwer niczego nie usuwa);
 - `moved` i dalej: wznowienie od punktu kontrolnego; dane są w jednej kopii pod ostateczną ścieżką.
 
-Po przejęciu serwer jest **jedynym piszącym** w `<gog_root>`: nowe chunki (nazwa po `md5c`; plik o tej nazwie z inną treścią → odrzucenie i alarm, nigdy nadpisanie), manifesty GOG do `manifests/`, extras, a GC usuwa dane zastąpione aktualizacją (zamrożona lista w `gc_runs`). Okresowa pełna weryfikacja `gog_verify` (`gog.verify_interval`, domyślnie 90 dni). Powrót do GogGui nie jest obsługiwany.
+Po przejęciu serwer jest **jedynym piszącym** w `<gog_root>`: nowe chunki (nazwa po `md5c`; plik o tej nazwie z inną treścią → odrzucenie i alarm, nigdy nadpisanie), manifesty GOG do `manifests/`, extras, a GC usuwa dane zastąpione aktualizacją (zamrożona lista w `gc_runs`). Weryfikacja archiwum w tle według sekcji „Weryfikacja archiwum GOG w tle” niżej (zastępuje okresową pełną weryfikację co 90 dni). Powrót do GogGui nie jest obsługiwany.
 
 **Małe pliki z SFC:** rozpakowywane do `store/chunks` jako osobne chunki zlib (ADR 0003). To jedyne dane GOG poza `store/gog`; są małe i zastępują dostęp do środka kontenera.
+
+### Weryfikacja archiwum GOG w tle (`gog_verify`, rewizja 2026-11-30)
+
+**Kontekst liczbowy (użytkownik):** archiwum około 3,2 TB, około 1500 plików na 2,5 GB, czyli około 2 mln plików
+(średnio około 1,6 MB). Macierz dyskowa współdzielona z innymi programami serwera (niektóre potrafią
+zająć cały dysk przeglądem biblioteki). Jednorazowa pełna weryfikacja w GogGui (z extras) trwała prawie 3 dni na tym
+komputerze, czyli około 12 MB/s i 8 plików/s. Szacunek możliwości macierzy (do potwierdzenia pomiarem): kilka godzin
+na pełny odczyt. Hipoteza (niesprawdzona): czas GogGui wynikał z pobierania extras z CDN, zapytań do API GOG,
+Pythona i jednego odczytu naraz, a nie z dysku. Macierz ma osobną kopię zapasową (decyzja użytkownika).
+
+**Źródło sum — manifest depotu GOG v2, nie sieć.** Każdy chunk w `depot.items[].chunks[]` i
+`depot.smallFilesContainer.chunks[]` ma `compressedMd5`, `compressedSize`, `md5` (po dekompresji) i `size`
+(GogGui `depot_archive.py:181–205`). Plik chunka w archiwum nazywa się swoim `compressedMd5`. Extras nie mają
+manifestu: ich suma to MD5 pliku z GOG (ETag = MD5, potwierdzone w GogGui 1.6.0) zapisany przy przejęciu i pobraniu.
+Weryfikacja nie łączy się z GOG; sprawdzanie aktualizacji to osobne zadanie.
+
+**Trzy warstwy:**
+1. **Przy wysyłce (zawsze, bez wstrzymywania).** Pełna kontrola czytanego chunka (MD5 skompresowanych bajtów,
+   dekompresja z limitem, MD5 po dekompresji, SHA-256); wynik zapisywany zbiorczo w `chunks.verified_at`. Chunk
+   uszkodzony nie trafia do klienta: odpowiedź „spróbuj ponownie”, chunk oznaczony, naprawa z CDN w kolejce.
+2. **Przegląd metadanych (codziennie, w oknie nocnym).** Lista katalogów `chunks/<ab>/<cd>/` (rozmiar z samej listy,
+   bez otwierania plików) porównana z bazą: brak pliku, rozmiar różny od `compressedSize`, katalog nieczytelny
+   (np. `WinError 1392`). Szacunek: minuty.
+3. **Weryfikacja treści (ciągła, w tle).** Chunk: MD5 surowych bajtów porównane z nazwą pliku, bez dekompresji
+   (dekompresję i SHA-256 sprawdzono przy przejęciu albo pobraniu; plik adresowany treścią o niezmienionych bajtach
+   nie może się zepsuć przy rozpakowaniu). Extras: MD5 całego pliku, odczyt ciągły. Kolejność: najpierw nigdy
+   niesprawdzone, potem najstarsze `verified_at`; w paczce według ścieżki (bliskie odczyty na dysku). Paczki do
+   około 100 ms pracy, zapis `verified_at` w jednej transakcji na paczkę (restart nic nie traci). Cel: pełny cykl
+   co 30 dni (`gog.verify_cycle_days`).
+
+**Dzielenie macierzy z innymi programami (bramka):**
+- serwowanie klientom nigdy nie jest wstrzymywane; wstrzymywane są warstwy 2 i 3;
+- przed każdą paczką: aktywne transfery EmuStart → czekaj;
+- opóźnienie własnych odczytów względem wartości bazowej: rośnie → mniej równoległych odczytów aż do pauzy,
+  spada → powolny wzrost (AIMD, 1–8 odczytów naraz; więcej niż jeden, bo macierz ma kilka dysków). Działa niezależnie od
+  tego, kto obciąża macierz (inne programy serwera, kopia zapasowa);
+- liczniki Windows dysku fizycznego (długość kolejki, czas bezczynności): duża kolejka od innych programów → bez startu
+  paczki;
+- wątek w trybie tła Windows (`THREAD_MODE_BACKGROUND_BEGIN`: niski priorytet I/O i pamięci, bez wypychania pamięci
+  podręcznej plików serwowanych klientom);
+- limity tempa i okno nocne w ustawieniach; okno nie wystarcza samo (inne programy też pracują w nocy), więc bramka
+  opóźnienia działa zawsze.
+
+**Defragmentacja:** bez własnej defragmentacji w locie. `FSCTL_MOVE_FILE` wymaga uprawnień administratora do woluminu
+(serwer działa na koncie użytkownika), chunki ≤ 1 MiB zwykle mają jeden fragment, a ciężkie zapisy na macierz
+konkurowałyby z klientami i innymi programami. Warstwa 3 liczy fragmenty otwieranego pliku (bez uprawnień administratora)
+i panel pokazuje statystykę. Opcja (domyślnie wyłączona): przepisanie mocno pofragmentowanego pliku extras kopią
+i zmianą nazwy (serwer jest jedynym piszącym). Resztę robi systemowa „Optymalizacja dysków” Windows.
+
+**Po wykryciu problemu:** chunk albo plik extras dostaje stan `corrupt` lub `missing` (kolumna stanu w migracji
+schematu ścieżki 3c); gry, których dotyczy, mają w panelu „wymaga naprawy” i zostają w bibliotece; naprawa dociąga
+z CDN GOG tylko brakujące dane; build niedostępny już w GOG → alarm w panelu (odtworzenie z kopii zapasowej).
+Ręczne „sprawdź tę grę” w panelu.
+
+**Podział prac:** ścieżka 3c — mechanizm zadań w tle z bramką (opóźnienie, liczniki dysku, tryb tła, okna, paczki
+z punktami kontrolnymi), wspólny dla `gog_verify`, `rom_index` i GC; pomiar na prawdziwej macierzy narzędziem tylko
+do odczytu z listą dozwolonych operacji (odczyty/s i MB/s przy 1, 4 i 8 odczytach naraz) do ustawienia domyślnych
+limitów. Etap 5b — warstwy 1–3 dla archiwum GOG i naprawa.
 
 ### ROM-y: indeksowanie na miejscu (`rom_index`)
 - Okresowo (`scan_interval_h` korzenia, domyślnie 24 h) i na żądanie z panelu.
@@ -72,3 +130,4 @@ Progi wolnego miejsca dla woluminu z `<server_data>` (magazyn GOG); poniżej pro
 - 2026-11-25: pierwsza wersja (źródła importu, kopia do magazynu).
 - 2026-11-25 (rewizja, części 7–8): biblioteka na lokalnych dyskach serwera; przejęcie archiwum GogGui na miejscu z blokadą drugiego piszącego; ROM-y indeksowane na miejscu, tylko dodawanie, serwowanie zakresów plików; lokalizacje chunków.
 - 2026-11-25 (rewizja, część 9): archiwum przenoszone jedną zmianą nazwy do `<server_data>\store\gog`, tylko w obrębie woluminu; dziennik faz przejęcia z przeniesieniem przed weryfikacją; katalog danych serwera `<server_data>`.
+- 2026-11-30 (rewizja): weryfikacja archiwum GOG w tle zamiast pełnej co 90 dni — sumy z manifestu depotu GOG v2 (chunk = `compressedMd5` w nazwie pliku), trzy warstwy (przy wysyłce, metadane, treść), bramka dzielenia macierzy z innymi programami serwera, bez własnej defragmentacji.
