@@ -133,11 +133,11 @@ AuthResult<void> AuthService::record_failure(const Peer& peer, const std::vector
             r.fails = 0;
         }
         if (++r.fails >= config_.max_fails) {
-            // Strefa publiczna: każda kolejna blokada dwa razy dłuższa (ADR 0007), najwyżej 2^6.
+            // Strefa publiczna: każda kolejna blokada dwa razy dłuższa, najwyżej 24 h (ADR 0007).
             const UnixMs factor = peer.zone == api::NetworkZone::public_
-                                      ? (UnixMs{1} << std::min<std::int64_t>(r.block_level, 6))
+                                      ? (UnixMs{1} << std::min<std::int64_t>(r.block_level, 16))
                                       : 1;
-            r.blocked_until = now + config_.block_ms * factor;
+            r.blocked_until = now + std::min(config_.block_ms * factor, config_.max_block_ms);
             r.block_level += 1;
             r.fails = 0;
             r.window_start = now;

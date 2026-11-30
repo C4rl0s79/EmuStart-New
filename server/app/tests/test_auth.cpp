@@ -240,3 +240,26 @@ TEST_CASE("Auth: zakladanie kont waliduje login i haslo, duplikat to conflict", 
     CHECK(code_of(f.auth.create_user("alice", "bardzo-dlugie-haslo", UserRole::user)) == ErrorCode::conflict);
     CHECK(generate_enroll_code().find_first_not_of("0123456789ABCDEFGHJKMNPQRSTVWXYZ") == std::string::npos);
 }
+
+TEST_CASE("Auth: w strefie publicznej kolejne blokady sa dluzsze, najwyzej 24 h", "[fast][auth]") {
+    Fixture f;
+    AuthConfig cfg{std::string(32, 'a')};
+    cfg.allow_public_enroll = true;
+    AuthService pub(f.store, f.hasher, cfg, [&f] { return f.clock; });
+    const Peer outside{NetworkZone::public_, "8.8.8.8"};
+    const auto block_once = [&] {
+        for (int i = 0; i < 20; ++i) {
+            CHECK(code_of(pub.enroll(Fixture::request("zle-haslo-zle-haslo"), outside)) ==
+                  ErrorCode::unauthorized);
+        }
+        CHECK(code_of(pub.enroll(Fixture::request(), outside)) == ErrorCode::rate_limited);
+    };
+    UnixMs expected = 30 * 60 * 1000;
+    for (int level = 0; level < 8; ++level) {
+        block_once();
+        f.clock += expected - 1;  // tuż przed końcem blokady: nadal zablokowane
+        CHECK(code_of(pub.enroll(Fixture::request(), outside)) == ErrorCode::rate_limited);
+        f.clock += 1;
+        expected = std::min<UnixMs>(expected * 2, 24LL * 60 * 60 * 1000);
+    }
+}

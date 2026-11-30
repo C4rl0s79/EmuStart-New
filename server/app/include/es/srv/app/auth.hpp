@@ -46,6 +46,7 @@ struct AuthConfig {
     int max_fails = 20;                       // w oknie
     UnixMs fail_window_ms = 10LL * 60 * 1000;
     UnixMs block_ms = 30LL * 60 * 1000;
+    UnixMs max_block_ms = 24LL * 60 * 60 * 1000;  // górna granica podwajania w strefie publicznej
     std::int64_t max_pending_per_user = 8;
     std::int64_t max_pending_total = 32;
     int poll_interval_s = 5;
