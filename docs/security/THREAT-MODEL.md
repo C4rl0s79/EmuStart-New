@@ -375,7 +375,7 @@ Każdy punkt to test lub sprawdzalny wynik. Tag `[fast]` = `ctest -L fast`; `[ci
 
 - **R5-01** `[fast]` OAuth: wymiana i odświeżenie tokenu wyłącznie przez POST z ciałem; test atrapy GOG zgłasza błąd, gdy `client_secret` lub `refresh_token` pojawi się w query string lub w logu; `finish` bez zgodnego `state` odrzucony.
 - **R5-02** `[fast]` `secure_link` i URL-e z odpowiedzi GOG: host spoza allowlisty, schemat `http`, przekierowanie na adres RFC1918 → odrzucone (SSRF).
-- **R5-03** `[fast]` bomby: manifest 64 MiB+1, chunk deklarujący `size` 16 MiB a dający 1 GiB, `main.bin` v1 z falszywymi rozmiarami, SFC z milionem wpisów → błąd i brak wzrostu pamięci powyżej limitu.
+- **R5-03** `[fast]` bomby: manifest 64 MiB+1, chunk deklarujący `size` 32 MiB a dający 1 GiB, `main.bin` v1 z falszywymi rozmiarami, SFC z milionem wpisów → błąd i brak wzrostu pamięci powyżej limitu.
 - **R5-04** `[fast]` extras: `../x`, `..\x`, `CON`, `a:b`, ścieżka bezwzględna, UNC w nazwie → odrzucone; plik nie powstaje poza magazynem.
 - **R5-05** `[fast]` manifest/meta z polami `clientSecret`, `refreshToken` → po `strip_secrets` nie ma ich w magazynie, w `source_json` ani w odpowiedzi API (test przeszukania całego `store/` i odpowiedzi).
 - **R5-06** `[fast]` dedupe `chunk_md5c`: dwa różne chunki o tym samym `md5c` (konstrukcja testowa przez atrapę), ale innym `csize`/`size` → nie są utożsamiane.

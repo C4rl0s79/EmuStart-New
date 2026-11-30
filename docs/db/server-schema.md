@@ -101,7 +101,7 @@ chunk_md5c(md5c BLOB, csize INTEGER, size INTEGER, sha256 BLOB NOT NULL,
            PK(md5c, csize, size)) WITHOUT ROWID       -- GOG: MD5 skompresowanego = nazwa pliku w <gog_root>/chunks/ab/cd/ (T-47)
 gc_runs(id PK, started_at, phase TEXT, frozen_list_path TEXT, finished_at, error)
 ```
-- Lokalizacja chunka: `store` = `<server_data>/store/chunks/<aa>/<bb>/<sha256>` (emulatory, rdzenie, BIOS-y, wydania klienta, małe pliki z SFC); `gog_chunk` = `<gog_root>/chunks/<ab>/<cd>/<md5c>` (plik chunka GOG w przejętym archiwum, bez kopii); `root_file` = zakres `[loc_offset, loc_offset + size)` pliku z `file_objects` (ROM-y i extras GOG, bez kopii). Ten sam SHA-256 w kilku miejscach: jedna lokalizacja wystarcza, pierwsza znaleziona.
+- Lokalizacja chunka: `store` = `<server_data>/store/chunks/<aa>/<bb>/<sha256>` (emulatory, rdzenie, BIOS-y, wydania klienta); małe pliki GOG z `sfcRef` = wycinek rozpakowanego kontenera SFC (lokalizacja `sfc_slice`: chunk SFC + offset + rozmiar; wartość enumu i kolumna przychodzą migracją w etapie 5a, ADR 0016); `gog_chunk` = `<gog_root>/chunks/<ab>/<cd>/<md5c>` (plik chunka GOG w przejętym archiwum, bez kopii); `root_file` = zakres `[loc_offset, loc_offset + size)` pliku z `file_objects` (ROM-y i extras GOG, bez kopii). Ten sam SHA-256 w kilku miejscach: jedna lokalizacja wystarcza, pierwsza znaleziona.
 - Przynależność chunka do wersji: `store/chunksets/<version_id>.bin` (posortowane 32-bajtowe klucze, SHA-256 pliku w `package_versions.source_json`). Plan B po benchmarku: `version_chunks(version_id, sha256, PK) WITHOUT ROWID`.
 - Usunięta kolumna praw pakietu (ADR 0018). Każde konto pobiera każdy pakiet.
 - `revoked_at`: wersja wycofana natychmiast (`revoke now`, T-86), stan `retired` bez okresu łaski.

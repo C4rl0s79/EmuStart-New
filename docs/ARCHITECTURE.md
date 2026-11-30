@@ -164,7 +164,7 @@ Zewnętrzne usługi wywołuje serwer: GOG, GitHub (emulatory i wydania klienta),
    - brakujące chunki (szukanie po `(md5c, csize, size)` w `chunk_md5c`) → `secure_link` (`app.py:2752`) → pobranie z hostów z allowlisty;
    - weryfikacja: MD5 skompresowanego → inflate z limitem `size` → MD5 po dekompresji (gdy znane) → SHA-256;
    - zapis `.tmp` → `fsync` → `rename` → wiersz w `chunks`;
-   - rozpakowanie SFC: każdy mały plik staje się własnym chunkiem zlib;
+   - małe pliki z `sfcRef`: pobierany jest tylko kontener SFC (bez osobnych mikrochunków, około 28% mniej żądań niż w GogGui); każdy mały plik dostaje chunk `sfc_slice` = wycinek rozpakowanego SFC (ADR 0016);
    - v1: `main.bin` przez Range, chunki 1 MiB (koncepcja `app.py:3868–4177`);
    - redist: `dependencies/repository?generation=2` (`app.py:2832, 2871`) → pakiety `gogr:*`.
 4. EsManifest na jednostkę → EsIndex → sprawdzenie kompletności (każdy chunk w magazynie i zweryfikowany) → **jedna transakcja**: nowa wersja `current`, stara `retiring` z `retire_after = now + 24 h`.
@@ -302,7 +302,7 @@ Reguły:
 **Dane serwera** (`<server_data>`, ścieżka z pliku konfiguracyjnego, poza udziałem; ADR 0016)
 ```
 server.sqlite  secrets.bin  tls/  config/ (nasłuchy, strefa publiczna, UPnP, repozytorium wydań klienta)
-store/chunks/<aa>/<bb>/<sha256>        chunk wytworzony przez serwer (emulatory, rdzenie, BIOS-y, klient, małe pliki z SFC)
+store/chunks/<aa>/<bb>/<sha256>        chunk wytworzony przez serwer (emulatory, rdzenie, BIOS-y, klient)
 store/manifests/<aa>/<sha256>.json     kanoniczne EsManifest
 store/indexes/<aa>/<sha256>.json       kanoniczne EsIndex
 store/chunksets/<version_id>.bin       posortowane 32-bajtowe sha256 chunków wersji

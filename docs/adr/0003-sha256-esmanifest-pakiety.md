@@ -23,7 +23,7 @@ GOG identyfikuje chunki przez MD5 skompresowanego, a SHA-256 pliku nie zawsze je
 ## Konsekwencje
 - Jeden mechanizm pobierania, weryfikacji, diffu i aktualizacji dla wszystkich treści.
 - Format jest zamrożony po Etapie 3; zmiana oznacza `version: 2` bez zgodności wstecznej.
-- Rozpakowanie SFC zwiększa liczbę chunków (małe pliki), ale upraszcza klienta.
+- Małe pliki GOG mają w manifeście własne chunki (prosty klient), ale serwer nie trzyma ich jako osobnych plików: serwuje je jako wycinki kontenera SFC (rewizja 2026-11-30, ADR 0016).
 - Kompromitacja serwera albo jego klucza TLS daje kontrolę nad kodem gier i emulatorów na klientach. Ryzyko przyjęte decyzją O-3.
 
 ## Historia zmian

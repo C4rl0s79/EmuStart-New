@@ -49,12 +49,12 @@ Serwer serwuje chunk po SHA-256 z jednej z trzech lokalizacji zapisanych w `chun
 
 Po przejęciu serwer jest **jedynym piszącym** w `<gog_root>`: nowe chunki (nazwa po `md5c`; plik o tej nazwie z inną treścią → odrzucenie i alarm, nigdy nadpisanie), manifesty GOG do `manifests/`, extras, a GC usuwa dane zastąpione aktualizacją (zamrożona lista w `gc_runs`). Weryfikacja archiwum w tle według sekcji „Weryfikacja archiwum GOG w tle” niżej (zastępuje okresową pełną weryfikację co 90 dni). Powrót do GogGui nie jest obsługiwany.
 
-**Małe pliki z SFC:** rozpakowywane do `store/chunks` jako osobne chunki zlib (ADR 0003). To jedyne dane GOG poza `store/gog`; są małe i zastępują dostęp do środka kontenera.
+**Małe pliki z SFC:** według sekcji „Kontener małych plików (SFC)” niżej (rewizja 2026-11-30; zastępuje rozpakowywanie do `store/chunks`).
 
 ### Weryfikacja archiwum GOG w tle (`gog_verify`, rewizja 2026-11-30)
 
 **Kontekst liczbowy (użytkownik):** archiwum około 3,2 TB, około 1500 plików na 2,5 GB, czyli około 2 mln plików
-(średnio około 1,6 MB). Macierz dyskowa współdzielona z innymi programami serwera (niektóre potrafią
+(średnio około 1,6 MB; po sprzątaniu mikrochunków SFC szacunkowo około 1,5 mln). Macierz dyskowa współdzielona z innymi programami serwera (niektóre potrafią
 zająć cały dysk przeglądem biblioteki). Jednorazowa pełna weryfikacja w GogGui (z extras) trwała prawie 3 dni na tym
 komputerze, czyli około 12 MB/s i 8 plików/s. Szacunek możliwości macierzy (do potwierdzenia pomiarem): kilka godzin
 na pełny odczyt. Hipoteza (niesprawdzona): czas GogGui wynikał z pobierania extras z CDN, zapytań do API GOG,
@@ -94,20 +94,52 @@ Weryfikacja nie łączy się z GOG; sprawdzanie aktualizacji to osobne zadanie.
   opóźnienia działa zawsze.
 
 **Defragmentacja:** bez własnej defragmentacji w locie. `FSCTL_MOVE_FILE` wymaga uprawnień administratora do woluminu
-(serwer działa na koncie użytkownika), chunki ≤ 1 MiB zwykle mają jeden fragment, a ciężkie zapisy na macierz
-konkurowałyby z klientami i innymi programami. Warstwa 3 liczy fragmenty otwieranego pliku (bez uprawnień administratora)
-i panel pokazuje statystykę. Opcja (domyślnie wyłączona): przepisanie mocno pofragmentowanego pliku extras kopią
-i zmianą nazwy (serwer jest jedynym piszącym). Resztę robi systemowa „Optymalizacja dysków” Windows.
+(serwer działa na koncie użytkownika), a ciężkie zapisy na macierz konkurowałyby z klientami i innymi programami. Rozmiary
+chunków (pomiar 2026-11-30, MaSzyna): około połowa ≤ 4 KiB, ale około 13% ponad 2 MiB; w próbce 40 gier największe około 20 MiB, więc
+fragmentacja dotyczy dużych chunków i extras. Warstwa 3 liczy fragmenty każdego otwieranego pliku (bez uprawnień
+administratora) i panel pokazuje statystykę. Opcja (domyślnie wyłączona): przepisanie mocno pofragmentowanego
+pliku (duży chunk albo extras) kopią i zmianą nazwy (serwer jest jedynym piszącym; nazwa = treść, więc zamiana
+jest bezpieczna). Resztę robi systemowa „Optymalizacja dysków” Windows.
 
 **Po wykryciu problemu:** chunk albo plik extras dostaje stan `corrupt` lub `missing` (kolumna stanu w migracji
 schematu ścieżki 3c); gry, których dotyczy, mają w panelu „wymaga naprawy” i zostają w bibliotece; naprawa dociąga
 z CDN GOG tylko brakujące dane; build niedostępny już w GOG → alarm w panelu (odtworzenie z kopii zapasowej).
 Ręczne „sprawdź tę grę” w panelu.
 
+### Kontener małych plików (SFC, rewizja 2026-11-30)
+
+**Pomiar na archiwum (tylko odczyt, 2026-11-30):** manifest GOG v2 przechowuje mały plik dwa razy — jako osobny
+chunk pliku i jako fragment kontenera `smallFilesContainer` (`sfcRef: {offset, size}` w pozycji pliku). GogGui
+pobiera i trzyma oba. W losowej próbce 40 gier (405 manifestów, 429 GB, 222 tys. plików chunków) 27,9% plików
+chunków to takie mikrochunki (do około 2 KB). W MaSzynie (73 910 plików) wycinek SFC był identyczny z chunkiem
+pliku dla 28 249 z 28 249 plików z `sfcRef`. Pliki z `md5` lub `sha256` całego pliku to tylko 1,7% i 0,04%
+(integralność opiera się na MD5 chunków).
+
+**Decyzje (użytkownik, 2026-11-30):**
+- **Pobieranie (5a):** dla plików z `sfcRef` serwer pobiera tylko chunk SFC, bez osobnych mikrochunków (około 28%
+  mniej żądań do CDN niż w GogGui; mikro-żądania są ograniczone opóźnieniem sieci, nie przepustowością).
+- **Serwowanie (5a):** mały plik ma w EsManifest własny chunk (`sha256` treści, `comp: none`); serwer wycina go
+  z kontenera SFC rozpakowanego raz w pamięci (pamięć podręczna LRU z limitem; SFC ma typowo około 10 MB po
+  rozpakowaniu) i weryfikuje SHA-256 wycinka przed wysłaniem. Lokalizacja `sfc_slice` (chunk SFC, offset, rozmiar)
+  przychodzi nową wartością `ChunkLocation` i kolumną w migracji etapu 5a. Klient bez zmian. Bez rozpakowywania małych
+  plików do `store/chunks`.
+- **Sprzątanie archiwum po przejęciu (5b, domyślnie włączone):** mikrochunki, z których korzysta wyłącznie plik
+  z `sfcRef`, są usuwane dopiero po sprawdzeniu, że wycinek SFC ma ten sam MD5 i rozmiar co rozpakowany chunk;
+  chunk używany także przez plik bez `sfcRef` zostaje. Dziennik usunięć jak w GC (`gc_runs`, zamrożona lista),
+  ustępuje klientom przez tę samą bramkę co weryfikacja. Dane nie przepadają (są w SFC); GogGui po przejęciu i tak
+  nie wraca do archiwum. Szacunek: około 28% mniej plików do przeglądu, weryfikacji i kopii zapasowej.
+
+**Limit chunka:** największy chunk GOG w próbce ma 20 969 016 B (814 chunków ponad 16 MiB), więc limit `size`
+w `es-manifest-v1` i `openapi.yaml` to 32 MiB (`csize ≤ size + size/1000 + 64`).
+
+**Sekrety w meta buildu:** `*.meta.json` buildu zawiera `clientSecret` GOG; serwer nie wysyła go klientom i nie
+zapisuje w logach (GogGui: `strip_secrets`, etap 5a).
+
 **Podział prac:** ścieżka 3c — mechanizm zadań w tle z bramką (opóźnienie, liczniki dysku, tryb tła, okna, paczki
 z punktami kontrolnymi), wspólny dla `gog_verify`, `rom_index` i GC; pomiar na prawdziwej macierzy narzędziem tylko
 do odczytu z listą dozwolonych operacji (odczyty/s i MB/s przy 1, 4 i 8 odczytach naraz) do ustawienia domyślnych
-limitów. Etap 5b — warstwy 1–3 dla archiwum GOG i naprawa.
+limitów. Etap 5a — pobieranie samego SFC, serwowanie `sfc_slice`, `strip_secrets`. Etap 5b — warstwy 1–3 dla archiwum
+GOG, naprawa i sprzątanie mikrochunków SFC.
 
 ### ROM-y: indeksowanie na miejscu (`rom_index`)
 - Okresowo (`scan_interval_h` korzenia, domyślnie 24 h) i na żądanie z panelu.
@@ -130,4 +162,4 @@ Progi wolnego miejsca dla woluminu z `<server_data>` (magazyn GOG); poniżej pro
 - 2026-11-25: pierwsza wersja (źródła importu, kopia do magazynu).
 - 2026-11-25 (rewizja, części 7–8): biblioteka na lokalnych dyskach serwera; przejęcie archiwum GogGui na miejscu z blokadą drugiego piszącego; ROM-y indeksowane na miejscu, tylko dodawanie, serwowanie zakresów plików; lokalizacje chunków.
 - 2026-11-25 (rewizja, część 9): archiwum przenoszone jedną zmianą nazwy do `<server_data>\store\gog`, tylko w obrębie woluminu; dziennik faz przejęcia z przeniesieniem przed weryfikacją; katalog danych serwera `<server_data>`.
-- 2026-11-30 (rewizja): weryfikacja archiwum GOG w tle zamiast pełnej co 90 dni — sumy z manifestu depotu GOG v2 (chunk = `compressedMd5` w nazwie pliku), trzy warstwy (przy wysyłce, metadane, treść), bramka dzielenia macierzy z innymi programami serwera, bez własnej defragmentacji.
+- 2026-11-30 (rewizja): weryfikacja archiwum GOG w tle zamiast pełnej co 90 dni — sumy z manifestu depotu GOG v2 (chunk = `compressedMd5` w nazwie pliku), trzy warstwy (przy wysyłce, metadane, treść), bramka dzielenia macierzy z innymi programami serwera, bez własnej defragmentacji; kontener małych plików SFC (pobieranie samego SFC, wycinki `sfc_slice`, sprzątanie mikrochunków po przejęciu), limit chunka 32 MiB.
