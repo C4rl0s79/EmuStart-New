@@ -1,0 +1,499 @@
+#include "es/srv/admin_ipc/pipe.hpp"
+
+#include "es/api/dto.hpp"
+#include "es/api/enums.hpp"
+#include "es/common/utf8.hpp"
+
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+// windows.h musi być pierwszy
+#include <boost/asio/buffer.hpp>
+#include <boost/asio/error.hpp>
+#include <boost/beast/core/flat_buffer.hpp>
+#include <boost/beast/http/error.hpp>
+#include <boost/beast/http/parser.hpp>
+#include <boost/beast/http/read.hpp>
+#include <boost/beast/http/write.hpp>
+#include <boost/system/system_error.hpp>
+#include <sddl.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cstdlib>
+#include <exception>
+#include <thread>
+#include <utility>
+
+namespace es::srv::admin_ipc {
+
+namespace net = boost::asio;
+namespace beast = boost::beast;
+
+namespace {
+
+// ----------------------------------------------------------------------------------------- uchwyty i błędy
+struct HandleCloser {
+    void operator()(HANDLE h) const noexcept {
+        if (h != nullptr && h != INVALID_HANDLE_VALUE) {
+            CloseHandle(h);
+        }
+    }
+};
+using UniqueHandle = std::unique_ptr<void, HandleCloser>;
+
+std::unexpected<IpcError> os_fail(IpcErrc code, std::string what, DWORD err = GetLastError()) {
+    return std::unexpected(IpcError{code, err, std::move(what) + " (błąd " + std::to_string(err) + ")"});
+}
+
+std::string narrow(std::wstring_view w) {
+    auto r = common::utf16_to_utf8(
+        std::u16string_view(reinterpret_cast<const char16_t*>(w.data()), w.size()));  // NOLINT
+    return r ? std::move(*r) : std::string{};
+}
+
+std::wstring widen(std::string_view s) {
+    auto r = common::utf8_to_utf16(s);
+    return r ? std::wstring(reinterpret_cast<const wchar_t*>(r->data()), r->size())
+             : std::wstring{};  // NOLINT
+}
+
+std::optional<std::string> sid_string(PSID sid) {
+    LPWSTR text = nullptr;
+    if (!ConvertSidToStringSidW(sid, &text)) {
+        return std::nullopt;
+    }
+    std::string out = narrow(text);
+    LocalFree(text);
+    return out;
+}
+
+std::optional<std::string> token_user_sid(HANDLE token) {
+    DWORD size = 0;
+    GetTokenInformation(token, TokenUser, nullptr, 0, &size);
+    if (size == 0) {
+        return std::nullopt;
+    }
+    std::vector<std::byte> buf(size);
+    if (!GetTokenInformation(token, TokenUser, buf.data(), size, &size)) {
+        return std::nullopt;
+    }
+    return sid_string(reinterpret_cast<TOKEN_USER*>(buf.data())->User.Sid);  // NOLINT: bufor TOKEN_USER
+}
+
+// ------------------------------------------------------------------------- strumień synchroniczny na HANDLE
+// Spełnia SyncReadStream i SyncWriteStream z Asio, więc Beast czyta i pisze HTTP wprost po pipe.
+class HandleStream {
+public:
+    explicit HandleStream(HANDLE h) noexcept : h_(h) {}
+
+    template <class MutableBufferSequence>
+    std::size_t read_some(const MutableBufferSequence& buffers, boost::system::error_code& ec) {
+        for (auto it = net::buffer_sequence_begin(buffers); it != net::buffer_sequence_end(buffers); ++it) {
+            const net::mutable_buffer b = *it;
+            if (b.size() == 0) {
+                continue;
+            }
+            DWORD got = 0;
+            const DWORD want = static_cast<DWORD>(std::min<std::size_t>(b.size(), std::size_t{1} << 20U));
+            if (!ReadFile(h_, b.data(), want, &got, nullptr)) {
+                const DWORD e = GetLastError();
+                if (e == ERROR_MORE_DATA) {
+                    ec = {};
+                    return got;
+                }
+                ec = (e == ERROR_BROKEN_PIPE || e == ERROR_PIPE_NOT_CONNECTED || e == ERROR_NO_DATA)
+                         ? boost::system::error_code(net::error::eof)
+                         : boost::system::error_code(static_cast<int>(e), boost::system::system_category());
+                return got;
+            }
+            ec = got == 0 ? boost::system::error_code(net::error::eof) : boost::system::error_code{};
+            return got;
+        }
+        ec = {};
+        return 0;
+    }
+
+    template <class MutableBufferSequence>
+    std::size_t read_some(const MutableBufferSequence& buffers) {
+        boost::system::error_code ec;
+        const std::size_t n = read_some(buffers, ec);
+        if (ec) {
+            throw boost::system::system_error(ec);
+        }
+        return n;
+    }
+
+    template <class ConstBufferSequence>
+    std::size_t write_some(const ConstBufferSequence& buffers, boost::system::error_code& ec) {
+        for (auto it = net::buffer_sequence_begin(buffers); it != net::buffer_sequence_end(buffers); ++it) {
+            const net::const_buffer b = *it;
+            if (b.size() == 0) {
+                continue;
+            }
+            DWORD put = 0;
+            const DWORD want = static_cast<DWORD>(std::min<std::size_t>(b.size(), std::size_t{1} << 20U));
+            if (!WriteFile(h_, b.data(), want, &put, nullptr)) {
+                const DWORD e = GetLastError();
+                ec = (e == ERROR_BROKEN_PIPE || e == ERROR_NO_DATA)
+                         ? boost::system::error_code(net::error::broken_pipe)
+                         : boost::system::error_code(static_cast<int>(e), boost::system::system_category());
+                return put;
+            }
+            ec = {};
+            return put;
+        }
+        ec = {};
+        return 0;
+    }
+
+    template <class ConstBufferSequence>
+    std::size_t write_some(const ConstBufferSequence& buffers) {
+        boost::system::error_code ec;
+        const std::size_t n = write_some(buffers, ec);
+        if (ec) {
+            throw boost::system::system_error(ec);
+        }
+        return n;
+    }
+
+private:
+    HANDLE h_;
+};
+
+Response problem_response(api::ErrorCode code, std::string_view detail) {
+    const api::Problem p = api::make_problem(code, detail);
+    Response res{static_cast<http::status>(p.status), 11};
+    res.set(http::field::content_type, "application/problem+json");
+    res.body() = api::to_json(p);
+    return res;
+}
+
+}  // namespace
+
+// ------------------------------------------------------------------------------------------- funkcje
+// pomocnicze
+IpcResult<std::string> current_process_sid() {
+    HANDLE raw = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw)) {
+        return os_fail(IpcErrc::os_error, "OpenProcessToken");
+    }
+    const UniqueHandle token(raw);
+    auto sid = token_user_sid(raw);
+    if (!sid) {
+        return os_fail(IpcErrc::os_error, "GetTokenInformation(TokenUser)");
+    }
+    return *sid;
+}
+
+std::uint32_t current_process_session() {
+    DWORD session = kNoConsoleSession;
+    ProcessIdToSessionId(GetCurrentProcessId(), &session);
+    return session;
+}
+
+std::filesystem::path current_process_image() {
+    std::wstring buf(32768, L'\0');
+    DWORD size = static_cast<DWORD>(buf.size());
+    if (!QueryFullProcessImageNameW(GetCurrentProcess(), 0, buf.data(), &size)) {
+        return {};
+    }
+    buf.resize(size);
+    return std::filesystem::path(buf);
+}
+
+// --------------------------------------------------------------------------------------------------- serwer
+struct PipeServer::Impl {
+    ServerOptions options;
+    Handler handler;
+    CallerPolicy policy;
+    std::vector<UniqueHandle> pipes;
+    std::vector<std::thread> threads;
+    std::atomic<bool> stopping{false};
+    std::atomic<unsigned> running{0};
+    std::atomic<std::uint64_t> rejected{0};
+    std::atomic<std::uint64_t> served{0};
+
+    void log(std::string_view msg) const {
+        if (options.log) {
+            options.log(msg);
+        }
+    }
+
+    // SID i sesja klienta. Impersonacja trwa tylko na czas odczytu tokenu.
+    std::optional<CallerInfo> identify(HANDLE pipe) const {
+        if (!ImpersonateNamedPipeClient(pipe)) {
+            return std::nullopt;
+        }
+        HANDLE raw = nullptr;
+        const BOOL opened = OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, &raw);
+        if (!RevertToSelf()) {
+            std::abort();  // wątek dalej działałby z tokenem klienta: nie wolno kontynuować
+        }
+        if (!opened) {
+            return std::nullopt;
+        }
+        const UniqueHandle token(raw);
+        auto sid = token_user_sid(raw);
+        ULONG session = 0;
+        if (!sid || !GetNamedPipeClientSessionId(pipe, &session)) {
+            return std::nullopt;
+        }
+        return CallerInfo{std::move(*sid), static_cast<std::uint32_t>(session)};
+    }
+
+    // Kontrola wywołującego. ImpersonateNamedPipeClient działa dopiero po odczytaniu danych z pipe, dlatego
+    // wywoływana jest po pierwszym odczycie żądania, ale przed jakąkolwiek odpowiedzią.
+    std::optional<LocalCaller> authorize(HANDLE pipe) {
+        const std::optional<CallerInfo> info = identify(pipe);
+        CallerPolicy current = policy;
+        current.console_session = options.console_session
+                                      ? options.console_session()
+                                      : static_cast<std::uint32_t>(WTSGetActiveConsoleSessionId());
+        const auto reject = check_caller(info, current);
+        if (reject || !info) {
+            rejected.fetch_add(1);
+            log(std::string("panel lokalny: odrzucony wywołujący (") +
+                to_string(reject.value_or(CallerReject::no_identity)) + ")");
+            return std::nullopt;
+        }
+        return LocalCaller{info->sid, info->session};
+    }
+
+    void serve(HANDLE pipe) {
+        HandleStream stream(pipe);
+        beast::flat_buffer buffer;
+        std::optional<LocalCaller> caller;
+        while (!stopping.load()) {
+            http::request_parser<http::string_body> parser;
+            parser.header_limit(static_cast<std::uint32_t>(options.max_header_bytes));
+            parser.body_limit(options.max_body_bytes);
+            boost::system::error_code ec;
+            http::read(stream, buffer, parser, ec);
+            if (ec == http::error::end_of_stream || ec == net::error::eof) {
+                return;
+            }
+            if (!caller) {
+                caller = authorize(pipe);
+                if (!caller) {
+                    return;  // rozłączenie bez odpowiedzi
+                }
+            }
+            Response res;
+            bool keep_alive = false;
+            if (ec == http::error::header_limit || ec == http::error::body_limit) {
+                res = problem_response(api::ErrorCode::limit_exceeded, "żądanie przekracza limit");
+            } else if (ec) {
+                res = problem_response(api::ErrorCode::bad_request, "niepoprawne żądanie HTTP");
+            } else {
+                Request req = parser.release();
+                keep_alive = req.keep_alive();
+                try {
+                    res = handler(req, *caller);
+                } catch (const std::exception&) {
+                    res = problem_response(api::ErrorCode::internal, "błąd wewnętrzny");
+                }
+                served.fetch_add(1);
+            }
+            res.version(11);
+            res.keep_alive(keep_alive);
+            res.prepare_payload();
+            http::write(stream, res, ec);
+            if (ec || !keep_alive) {
+                return;
+            }
+        }
+    }
+
+    void worker(HANDLE pipe) {
+        while (!stopping.load()) {
+            const BOOL connected = ConnectNamedPipe(pipe, nullptr);
+            const DWORD err = connected ? ERROR_SUCCESS : GetLastError();
+            if (stopping.load()) {
+                break;
+            }
+            if (connected || err == ERROR_PIPE_CONNECTED) {
+                serve(pipe);
+                FlushFileBuffers(pipe);
+            }
+            DisconnectNamedPipe(pipe);
+        }
+        running.fetch_sub(1);
+    }
+};
+
+PipeServer::PipeServer(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
+
+PipeServer::~PipeServer() {
+    stop();
+}
+
+std::uint64_t PipeServer::rejected() const noexcept {
+    return impl_->rejected.load();
+}
+
+std::uint64_t PipeServer::served() const noexcept {
+    return impl_->served.load();
+}
+
+IpcResult<std::unique_ptr<PipeServer>> PipeServer::start(ServerOptions options, Handler handler) {
+    if (!handler || options.instances == 0 || options.instances > kMaxInstances) {
+        return std::unexpected(IpcError{IpcErrc::os_error, 0, "nieprawidłowe opcje serwera pipe"});
+    }
+    auto own = current_process_sid();
+    if (!own) {
+        return std::unexpected(own.error());
+    }
+    auto impl = std::make_unique<Impl>();
+    impl->policy.server_sid = options.server_sid.empty() ? *own : options.server_sid;
+    impl->policy.extra_sids = options.extra_sids;
+    std::vector<std::string> acl_extra = options.extra_sids;
+    if (impl->policy.server_sid != *own) {
+        acl_extra.push_back(impl->policy.server_sid);
+    }
+    const std::wstring sddl = widen(pipe_sddl(*own, acl_extra));
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1, &sd, nullptr)) {
+        return os_fail(IpcErrc::os_error, "ConvertStringSecurityDescriptorToSecurityDescriptorW");
+    }
+    SECURITY_ATTRIBUTES sa{sizeof(SECURITY_ATTRIBUTES), sd, FALSE};
+    for (unsigned i = 0; i < options.instances; ++i) {
+        const DWORD open_mode = PIPE_ACCESS_DUPLEX | (i == 0 ? FILE_FLAG_FIRST_PIPE_INSTANCE : 0);
+        HANDLE h =
+            CreateNamedPipeW(options.pipe_name.c_str(), open_mode,
+                             PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+                             options.instances, 64 * 1024, 64 * 1024, 0, &sa);
+        if (h == INVALID_HANDLE_VALUE) {
+            const DWORD err = GetLastError();
+            LocalFree(sd);
+            return os_fail(err == ERROR_ACCESS_DENIED || err == ERROR_PIPE_BUSY ? IpcErrc::pipe_taken
+                                                                                : IpcErrc::os_error,
+                           "CreateNamedPipeW", err);
+        }
+        impl->pipes.emplace_back(h);
+    }
+    LocalFree(sd);
+    impl->options = std::move(options);
+    impl->handler = std::move(handler);
+    impl->running = static_cast<unsigned>(impl->pipes.size());
+    Impl* raw = impl.get();
+    for (const UniqueHandle& pipe : impl->pipes) {
+        HANDLE h = pipe.get();
+        impl->threads.emplace_back([raw, h] { raw->worker(h); });
+    }
+    return std::unique_ptr<PipeServer>(new PipeServer(std::move(impl)));
+}
+
+void PipeServer::stop() noexcept {
+    if (!impl_ || impl_->stopping.exchange(true)) {
+        return;
+    }
+    // Wątki czekają w ConnectNamedPipe albo ReadFile (wywołania synchroniczne): CancelSynchronousIo je
+    // przerywa. Powtarzamy, bo wątek mógł być między wywołaniami.
+    for (int attempt = 0; attempt < 500 && impl_->running.load() > 0; ++attempt) {
+        for (std::thread& t : impl_->threads) {
+            if (t.joinable()) {
+                CancelSynchronousIo(static_cast<HANDLE>(t.native_handle()));
+            }
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    for (std::thread& t : impl_->threads) {
+        if (t.joinable()) {
+            t.join();
+        }
+    }
+    impl_->pipes.clear();
+}
+
+// --------------------------------------------------------------------------------------------------- klient
+struct PipeClient::Impl {
+    UniqueHandle pipe;
+    beast::flat_buffer buffer;
+};
+
+PipeClient::PipeClient(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
+PipeClient::PipeClient(PipeClient&& other) noexcept = default;
+PipeClient& PipeClient::operator=(PipeClient&& other) noexcept = default;
+PipeClient::~PipeClient() = default;
+
+IpcResult<PipeClient> PipeClient::connect(std::wstring_view pipe_name,
+                                          const std::filesystem::path& expected_server_image,
+                                          std::chrono::milliseconds timeout) {
+    const std::wstring name(pipe_name);
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    HANDLE h = INVALID_HANDLE_VALUE;
+    for (;;) {
+        h = CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
+                        SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr);
+        if (h != INVALID_HANDLE_VALUE) {
+            break;
+        }
+        const DWORD err = GetLastError();
+        if (err == ERROR_FILE_NOT_FOUND) {
+            return os_fail(IpcErrc::not_running, "serwer nie nasłuchuje", err);
+        }
+        if (err != ERROR_PIPE_BUSY) {
+            return os_fail(IpcErrc::os_error, "CreateFileW", err);
+        }
+        const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
+            deadline - std::chrono::steady_clock::now());
+        if (left.count() <= 0 || !WaitNamedPipeW(name.c_str(), static_cast<DWORD>(left.count()))) {
+            return os_fail(IpcErrc::timeout, "wszystkie instancje pipe zajęte", ERROR_PIPE_BUSY);
+        }
+    }
+    UniqueHandle pipe(h);
+
+    // Czy po drugiej stronie jest oczekiwany serwer (podszycie: obcy proces z tą samą nazwą pipe).
+    ULONG pid = 0;
+    if (!GetNamedPipeServerProcessId(h, &pid)) {
+        return os_fail(IpcErrc::server_identity, "GetNamedPipeServerProcessId");
+    }
+    const UniqueHandle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
+    if (!process) {
+        return os_fail(IpcErrc::server_identity, "OpenProcess(serwer pipe)");
+    }
+    std::wstring image(32768, L'\0');
+    DWORD size = static_cast<DWORD>(image.size());
+    if (!QueryFullProcessImageNameW(process.get(), 0, image.data(), &size)) {
+        return os_fail(IpcErrc::server_identity, "QueryFullProcessImageNameW");
+    }
+    image.resize(size);
+    const std::wstring expected = expected_server_image.lexically_normal().wstring();
+    const std::wstring actual = std::filesystem::path(image).lexically_normal().wstring();
+    if (CompareStringOrdinal(expected.c_str(), static_cast<int>(expected.size()), actual.c_str(),
+                             static_cast<int>(actual.size()), TRUE) != CSTR_EQUAL) {
+        return std::unexpected(
+            IpcError{IpcErrc::server_identity, 0, "pipe należy do innego procesu niż serwer"});
+    }
+    auto impl = std::make_unique<Impl>();
+    impl->pipe = std::move(pipe);
+    return PipeClient(std::move(impl));
+}
+
+IpcResult<Response> PipeClient::send(Request request) {
+    HandleStream stream(impl_->pipe.get());
+    request.version(11);
+    request.prepare_payload();
+    boost::system::error_code ec;
+    http::write(stream, request, ec);
+    if (ec) {
+        return std::unexpected(IpcError{IpcErrc::closed, 0, "zapis żądania: " + ec.message()});
+    }
+    http::response_parser<http::string_body> parser;
+    parser.body_limit(std::size_t{64} * 1024U * 1024U);
+    http::read(stream, impl_->buffer, parser, ec);
+    if (ec == http::error::end_of_stream || ec == net::error::eof) {
+        return std::unexpected(IpcError{IpcErrc::closed, 0, "serwer rozłączył bez odpowiedzi"});
+    }
+    if (ec) {
+        return std::unexpected(IpcError{IpcErrc::protocol, 0, "odczyt odpowiedzi: " + ec.message()});
+    }
+    return parser.release();
+}
+
+}  // namespace es::srv::admin_ipc

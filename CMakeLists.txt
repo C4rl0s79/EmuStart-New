@@ -34,7 +34,7 @@ endif()
 
 find_package(OpenSSL REQUIRED)
 # Etap 3: es_api (DTO) i serwer. Asio, Beast, libsodium i zlib są w vcpkg.json, ale ich targety dodają dopiero PR-y 3a-3d.
-find_package(Boost CONFIG REQUIRED COMPONENTS json)
+find_package(Boost CONFIG REQUIRED COMPONENTS json beast)
 find_package(unofficial-sqlite3 CONFIG REQUIRED)
 find_package(ZLIB REQUIRED)
 
