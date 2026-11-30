@@ -5,6 +5,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: dwa rodzaje składania wielkości liter — ścieżki i nazwy gier (2026-11-30)
+
+Decyzja użytkownika 2026-11-30: pełny case folding (C+F, np. „ß” = „ss”) służy do porównywania nazw gier
+(deduplikacja, łączenie wersji z tłumaczeniem); ścieżki w manifestach i na dysku porównuje się prostym (C+S),
+jak NTFS. Zmienia:
+- `es_common`: `fold_path`/`fold_path_utf8` (proste C+S z `CaseFolding.txt` Unicode 16.0.0, wyjątek „ı” → „i”
+  jak w $UpCase NTFS) i `fold_name`/`fold_name_utf8` (pełne C+F, dotychczasowe `fold`); `check_no_case_duplicates`
+  na prostym; generator `tools/gen_casefold.py` tworzy obie tabele (prostą z pliku `CaseFolding.txt`).
+- `es_manifest::fold_path` na prostym; testy `es_common` i `es_manifest`.
+- THREAT-MODEL R2-02 i `es-manifest-v1` §2: opis reguły dla ścieżek.
+
+Czego NIE dotyka: kontraktu API, schematu bazy, serwera, klienta; porównywania nazw gier (powstanie w 6b).
+
 ### Plan: Etap 3a — `es_manifest` (2026-11-30)
 
 Źródło: `docs/spec/es-manifest-v1.md` (z limitem chunka 32 MiB), THREAT-MODEL R3-01…R3-04, ARCHITECTURE §8

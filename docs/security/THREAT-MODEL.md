@@ -322,7 +322,7 @@ Każdy punkt to test lub sprawdzalny wynik. Tag `[fast]` = `ctest -L fast`; `[ci
 ### Etap 2: repo i szkielet
 
 - **R2-01** `[fast]` `safe_rel` odrzuca: `..`, `.`, `a//b`, `/abs`, `C:x`, `\\?\C:\x`, `a\..\b` (po normalizacji separatorów), `CON`, `con.txt`, `COM1.`, `COM¹`, `a:b` (ADS), `a.` , `a `, segment 256 jednostek UTF-16, ścieżka 1025 bajtów UTF-8, `U+0000–U+001F`, `U+007F`. Przypadki z `test_security.py:67–72` i `depot_archive`.
-- **R2-02** `[fast]` `fold(path)`: dwie ścieżki różniące się tylko wielkością liter (w tym `ß`/`ẞ`, `İ`) dają `duplicate_path`; wynik identyczny na Windows i Linuksie.
+- **R2-02** `[fast]` `fold_path(path)` (proste składanie C+S jak NTFS, decyzja użytkownika 2026-11-30): dwie ścieżki różniące się tylko wielkością liter (w tym `ß`/`ẞ`, `ı`/`I`) dają `duplicate_path`; `ß` i `ss` oraz `İ` i `i` to różne ścieżki; wynik identyczny na Windows i Linuksie. Pełne składanie (`fold_name`, `ß` = `ss`) tylko dla nazw gier.
 - **R2-03** `[fast]` wektory NIST dla SHA-256/SHA-1/MD5, porównanie w stałym czasie testowane (brak wczesnego wyjścia: test strukturalny lub wywołanie przez jedyną funkcję `ct_equal`); lint zakazuje `==`/`memcmp` na sekretach i skrótach tokenów.
 - **R2-04** `[fast]` round-trip i odrzucenie nieznanej wartości każdego enumu z granicy (`parse("nieistniejaca")` → błąd, nie wartość domyślna).
 - **R2-05** `[ci]` workflow: `permissions` domyślnie `contents: read`; brak `pull_request_target`; wszystkie akcje przypięte do SHA commitu; sekretów nie widzą PR-y z forków (test: skrypt sprawdzający pliki workflow w CI); skan sekretów (np. gitleaks) w `ci.yml`.
