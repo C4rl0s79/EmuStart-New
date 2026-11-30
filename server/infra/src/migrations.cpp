@@ -38,7 +38,7 @@ DbResult<std::int64_t> int_pragma(Database& db, Sql sql) {
         return std::unexpected(fail_with(DbErrc::sql_error, "brak wyniku odczytu ustawienia bazy"));
     }
     std::int64_t value = 0;
-    const std::string_view s = **text;
+    const std::string& s = **text;
     const char* const end = s.data() + s.size();
     const auto [ptr, ec] = std::from_chars(s.data(), end, value);
     const bool whole = ec == std::errc{} && ptr == end;

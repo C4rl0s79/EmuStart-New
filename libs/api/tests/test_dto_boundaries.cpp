@@ -758,20 +758,21 @@ TEST_CASE("DTO round-trip: make_problem(ApiError) z parsera zawsze przechodzi pa
 // ------------------------------------------------------------------------- brak wycieku wartosci pol
 TEST_CASE("DTO sekrety: ApiError nie zawiera wartosci pola ani w reason, ani w pointer",
           "[fast][dto][secrets]") {
-    const std::string secret = "TajneHaslo-Kanarek-8f3a";
+    // Kanarek: sztuczna wartość pola, nie sekret (sprawdzamy, że nie wraca w komunikacie błędu).
+    const std::string kanarek = "TajneHaslo-Kanarek-8f3a";  // skipcq: SCT-A000
     const auto check = [&](const std::string& body, const auto& parse) {
         const auto r = parse(body);
         REQUIRE_FALSE(r.has_value());
-        CHECK(r.error().reason.find(secret) == std::string::npos);
-        CHECK(r.error().pointer.find(secret) == std::string::npos);
+        CHECK(r.error().reason.find(kanarek) == std::string::npos);
+        CHECK(r.error().pointer.find(kanarek) == std::string::npos);
         const std::string problem = to_json(make_problem(r.error()));
-        CHECK(problem.find(secret) == std::string::npos);
+        CHECK(problem.find(kanarek) == std::string::npos);
     };
-    check(enroll_json("jan", secret.substr(0, 11)), parse_enroll_request);  // za krotkie haslo
-    check(enroll_json(secret), parse_enroll_request);                       // zly login
-    check(R"({"device_token":")" + secret + "\"}", parse_token_request);
-    check(R"({"enroll_id":1,"poll_secret":")" + secret + "\"}", parse_enroll_poll_request);
-    check(R"({"device_token":"esd_)" + kTail + R"(","x":")" + secret + "\"}", parse_token_request);
+    check(enroll_json("jan", kanarek.substr(0, 11)), parse_enroll_request);  // za krotkie haslo
+    check(enroll_json(kanarek), parse_enroll_request);                       // zly login
+    check(R"({"device_token":")" + kanarek + "\"}", parse_token_request);
+    check(R"({"enroll_id":1,"poll_secret":")" + kanarek + "\"}", parse_enroll_poll_request);
+    check(R"({"device_token":"esd_)" + kTail + R"(","x":")" + kanarek + "\"}", parse_token_request);
 }
 
 TEST_CASE("DTO sekrety: DTO z sekretami nie da sie wypisac do strumienia", "[fast][dto][secrets]") {
