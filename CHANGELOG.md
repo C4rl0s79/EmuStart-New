@@ -5,6 +5,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: weryfikacja archiwum GOG w tle — rewizja ADR 0016 (2026-11-30)
+
+Decyzje użytkownika 2026-11-30. Zmienia tylko dokumenty: ADR 0016 (nowa sekcja „Weryfikacja archiwum GOG w tle”:
+sumy z manifestu depotu GOG v2, trzy warstwy, bramka dzielenia macierzy z innymi programami serwera, bez własnej
+defragmentacji, podział prac 3c/5a/5b), kontener małych plików SFC (pobieranie samego SFC, wycinki `sfc_slice`, sprzątanie mikrochunków po przejęciu — decyzja użytkownika), limit chunka 32 MiB w `es-manifest-v1` i `openapi.yaml` (pomiar archiwum), ADR 0003, ARCHITECTURE.md, `server-schema.md`, THREAT-MODEL R5-03. Czego NIE dotyka: kodu, schematu bazy
+(kolumna stanu chunka przyjdzie migracją w ścieżce 3c), kontraktu API.
+
 ### Plan: kontrakt — kody błędów walidacji i limit treści GET/DELETE (2026-11-30)
 
 Decyzje użytkownika 2026-11-30. Zmienia:

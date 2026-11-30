@@ -164,7 +164,7 @@ Zewnętrzne usługi wywołuje serwer: GOG, GitHub (emulatory i wydania klienta),
    - brakujące chunki (szukanie po `(md5c, csize, size)` w `chunk_md5c`) → `secure_link` (`app.py:2752`) → pobranie z hostów z allowlisty;
    - weryfikacja: MD5 skompresowanego → inflate z limitem `size` → MD5 po dekompresji (gdy znane) → SHA-256;
    - zapis `.tmp` → `fsync` → `rename` → wiersz w `chunks`;
-   - rozpakowanie SFC: każdy mały plik staje się własnym chunkiem zlib;
+   - małe pliki z `sfcRef`: pobierany jest tylko kontener SFC (bez osobnych mikrochunków, około 28% mniej żądań niż w GogGui); każdy mały plik dostaje chunk `sfc_slice` = wycinek rozpakowanego SFC (ADR 0016);
    - v1: `main.bin` przez Range, chunki 1 MiB (koncepcja `app.py:3868–4177`);
    - redist: `dependencies/repository?generation=2` (`app.py:2832, 2871`) → pakiety `gogr:*`.
 4. EsManifest na jednostkę → EsIndex → sprawdzenie kompletności (każdy chunk w magazynie i zweryfikowany) → **jedna transakcja**: nowa wersja `current`, stara `retiring` z `retire_after = now + 24 h`.
@@ -192,7 +192,7 @@ Zewnętrzne usługi wywołuje serwer: GOG, GitHub (emulatory i wydania klienta),
    - na rekord `complete` (stan w `adopt_records`, wznawialny): meta i manifesty (`safe_rel`, `strip_secrets`); każdy chunk: MD5 skompresowanego = nazwa → inflate z limitem → MD5 po dekompresji → SHA-256 → `chunks` (`gog_chunk`) i `chunk_md5c`; **żaden chunk nie jest uznany po samym rozmiarze** (`has_chunk`, `depot_archive.py:525–531`); plik zostaje pod `chunks/ab/cd/<md5>`;
    - braki i złe chunki → rekord `incomplete` → `gog_ingest` pobiera je z CDN na to samo miejsce;
    - extras jako `file_objects` i `root_file_paths`; EsManifest i EsIndex do `store/` → commit.
-   Po przejęciu serwer jest jedynym piszącym w `<gog_root>` i aktualizuje go według §6.4 (nowe chunki pod nazwą `md5c`, manifesty, extras, GC zastąpionych danych); `gog_verify` co `gog.verify_interval` dni.
+   Po przejęciu serwer jest jedynym piszącym w `<gog_root>` i aktualizuje go według §6.4 (nowe chunki pod nazwą `md5c`, manifesty, extras, GC zastąpionych danych); `gog_verify` działa w tle stale, w paczkach, z bramką dzielenia dysku (ADR 0016, „Weryfikacja archiwum GOG w tle”).
 3. **ROM-y (`rom_index`, co `scan_interval_h`, domyślnie 24 h, i na żądanie):** wyliczenie ścieżek z rozszerzeniami systemów; dla każdej ścieżki uchwyt z `FILE_FLAG_OPEN_REPARSE_POINT` (dowiązania i junction pomijane) → `FileIdInfo` (`VolumeSerialNumber` + FileId), `size`, `mtime_ns`, `NumberOfLinks`; znany obiekt bez zmian → tylko ścieżka (hardlinki i aliasy hashowane raz); nowy obiekt → jeden odczyt: CRC32, SHA-1, SHA-256 i SHA-256 chunków 1 MiB (`root_file`: zakresy pliku, bez kopii); warianty i ich grupowanie w gry (ADR 0021: ręczna korekta > DAT parent/clone > tytuł bazowy > kolekcja tłumaczeń), wiele płyt w jednym wariancie; ta sama treść w jednym systemie = jeden wariant, w różnych systemach = osobne gry dzielące zawartość; nowa wersja pakietu `rom:<variant_id>`; `library.delta` albo `resync_hint{bulk_change}`.
 4. **Tylko dodawanie:** zmieniony `size`/`mtime_ns` → `changed`, ponowne hashowanie, nowa wersja pakietu, `audit_log`; brak pliku → `missing`, gra zostaje, chunki → 404, alarm w panelu. Serwer nigdy nie zmienia ani nie usuwa plików w korzeniach ROM-ów.
 5. **Serwowanie `root_file`:** odczyt zakresu pliku, kontrola `size`/`mtime_ns` (cache 5 s) i SHA-256 zakresu przed wysłaniem; niezgodność → 404, `changed`, `rom_index`.
@@ -302,7 +302,7 @@ Reguły:
 **Dane serwera** (`<server_data>`, ścieżka z pliku konfiguracyjnego, poza udziałem; ADR 0016)
 ```
 server.sqlite  secrets.bin  tls/  config/ (nasłuchy, strefa publiczna, UPnP, repozytorium wydań klienta)
-store/chunks/<aa>/<bb>/<sha256>        chunk wytworzony przez serwer (emulatory, rdzenie, BIOS-y, klient, małe pliki z SFC)
+store/chunks/<aa>/<bb>/<sha256>        chunk wytworzony przez serwer (emulatory, rdzenie, BIOS-y, klient)
 store/manifests/<aa>/<sha256>.json     kanoniczne EsManifest
 store/indexes/<aa>/<sha256>.json       kanoniczne EsIndex
 store/chunksets/<version_id>.bin       posortowane 32-bajtowe sha256 chunków wersji

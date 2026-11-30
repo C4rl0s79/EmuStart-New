@@ -35,14 +35,14 @@ Status: kontrakt Etapu 1 (rewizja 2026-11-25), zamrożony po Etapie 3. Właścic
 | `files[].size` | int ≤ 2^48 | suma `chunks[].size` |
 | `files[].sha256` | hex64 małe litery | SHA-256 całego pliku |
 | `files[].flags` | tablica `FileFlag`, posortowana, unikalna | `support` (GOG: instalacja do podkatalogu wsparcia), `keep` (nie nadpisuj istniejącego, nie usuwaj) |
-| `files[].chunks[]` | `{sha256, offset, size, csize, comp}` | offsety ciągłe od 0, bez dziur i nakładania; `1 ≤ size ≤ 16 MiB`; `comp ∈ {none, zlib}`; `csize = size`, gdy `none`; `csize ≤ size + size/1000 + 64`, gdy `zlib` |
+| `files[].chunks[]` | `{sha256, offset, size, csize, comp}` | offsety ciągłe od 0, bez dziur i nakładania; `1 ≤ size ≤ 32 MiB` (w GOG są chunki do około 20 MiB: 814 ponad 16 MiB w próbce 40 gier, 2026-11-30); `comp ∈ {none, zlib}`; `csize = size`, gdy `none`; `csize ≤ size + size/1000 + 64`, gdy `zlib` |
 | `size` | int | suma `files[].size` |
 | `chunks_total` | int | liczba wpisów chunków (z powtórzeniami) |
 
 Plik pusty: `size = 0`, `chunks = []`, `sha256` pustego ciągu. Dowiązania i katalogi puste nie istnieją.
 
 **Warianty:**
-- **Gra GOG (depot):** jednostka = grupa depotów o tym samym kluczu (koncepcja `depot_group_key`, `depot_archive.py:391–400`). SFC jest rozpakowany przy wczytywaniu: każdy mały plik ma własny chunk `zlib`.
+- **Gra GOG (depot):** jednostka = grupa depotów o tym samym kluczu (koncepcja `depot_group_key`, `depot_archive.py:391–400`). Mały plik z `sfcRef` ma w manifeście własny chunk (`sha256` jego treści, `comp: none`), który serwer serwuje jako wycinek rozpakowanego kontenera SFC (ADR 0016, „Kontener małych plików”); klient nie widzi różnicy.
 - **Gra v1:** chunki 1 MiB z `main.bin`.
 - **Gra emulowana:** pakiet `rom:<variant_id>` per wariant (ADR 0021); jedna jednostka `files` z plikami wariantu (chunki to zakresy plików w korzeniu ROM-ów na serwerze, bez kopii, ADR 0016) (wszystkie płyty, `.cue`, `.bin`, `.chd`, `.m3u`), chunki 1 MiB, `comp = none` dla już skompresowanych formatów (zip, 7z, chd, rvz, cso).
 - **Program klienta (`client_app`):** jedna jednostka `files`; ścieżki i SHA-256 plików muszą być identyczne z podpisanym `release.json` (ADR 0015).

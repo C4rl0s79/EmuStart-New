@@ -944,7 +944,7 @@ paths:
         - 410 `version_gone`: `index_sha256` nie jest wersją `current` ani niewygasłą `retiring` pakietu. Klient pobiera nowy indeks i liczy plan ponownie (ARCHITECTURE §6.1 pkt 8, §6.3 pkt 6).
         - 404 `chunk_not_in_version`: wersja istnieje, chunka nie ma w jej `chunksets/<version>.bin`.
         - 404 `not_found`: nieznany pakiet.
-        - `Range`: jeden zakres bajtów postaci przechowywanej (wznowienie dużych chunków ≤ 16 MiB); 206 z `Content-Range`. Zły zakres → 416 (`bad_request`).
+        - `Range`: jeden zakres bajtów postaci przechowywanej (wznowienie dużych chunków ≤ 32 MiB); 206 z `Content-Range`. Zły zakres → 416 (`bad_request`).
         - Serwer: ≤ 8 chunków w locie na połączenie, strumieniowo, bufor ≤ 1 MiB (ARCHITECTURE §5). Bajty pochodzą z magazynu (`store`), z pliku chunka GOG w przejętym archiwum (`gog_chunk`) albo z zakresu pliku ROM-u lub extras (`root_file`, ADR 0016); dla `root_file` serwer przed wysłaniem sprawdza `size`/`mtime_ns` pliku i SHA-256 zakresu, niezgodność → 404 i oznaczenie pliku `changed`.
       x-es-requires: {auth: bearer}
       x-es-errors: [unauthorized, not_found, chunk_not_in_version, version_gone, bad_request, validation_failed, rate_limited]
@@ -1312,7 +1312,7 @@ components:
       schema: {$ref: '#/components/schemas/ChunkCompression'}
     XEsChunkSize:
       description: Rozmiar po dekompresji (size z manifestu).
-      schema: {type: integer, minimum: 1, maximum: 16777216}
+      schema: {type: integer, minimum: 1, maximum: 33554432}
     RetryAfter:
       description: Sekundy do ponowienia.
       schema: {type: integer, minimum: 1, maximum: 86400}
@@ -2318,8 +2318,8 @@ components:
                   properties:
                     sha256: {$ref: '#/components/schemas/Sha256'}
                     offset: {$ref: '#/components/schemas/Bytes'}
-                    size: {type: integer, minimum: 1, maximum: 16777216}
-                    csize: {type: integer, minimum: 1, maximum: 16794048}
+                    size: {type: integer, minimum: 1, maximum: 33554432}
+                    csize: {type: integer, minimum: 1, maximum: 33588050}
                     comp: {$ref: '#/components/schemas/ChunkCompression'}
 
     # ---------------- aktualizacje
