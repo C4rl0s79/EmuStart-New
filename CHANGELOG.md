@@ -5,7 +5,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
-### Plan: Etap 2 — repozytorium i szkielet (2026-11-25)
+### Plan: identyfikacja wizualna i README (2026-11-30)
+
+Zmienia / dodaje:
+- Nazwa: „Lumen” był tylko placeholderem (koliduje z Lumen w Unreal Engine). Decyzja użytkownika: wszędzie
+  **EmuStart** — klient „EmuStart”, serwer „EmuStart Server”, panel „EmuStart Admin”. Zmiana w
+  `docs/SPECIFICATION.md` §10; dokumenty `docs/etap0/` i ADR 0011 opisują stary produkt Lumen z EmustartNXT i zostają.
+- Identyfikacja wizualna: `docs/brand-guidelines.md` (paleta z kontrastami WCAG, typografia, logo, ton, zasady grafik
+  i szablon promptów ComfyUI), logo w SVG (`assets/brand/`), tokeny (`assets/design-tokens.json`, `.css`).
+- Kierunek (decyzje użytkownika 2026-11-30): akcja salonu gier arcade i radość z grania; paleta „Las nocą” (las tylko
+  jako źródło kolorów, nie motyw grafik); znak: joystick w akcji; czcionki Bungee i Press Start 2P (SIL OFL,
+  dołączone z licencją w `assets/brand/fonts/`).
+- Grafiki z ComfyUI (lokalnie, SDXL Juggernaut XI): tylko grafika nagłówkowa (salon automatów w barwach palety).
+  Zdjęcia paneli sterowania odrzucone (model nie oddaje prawdziwego panelu); sekcje README dostają ikony SVG w stylu znaku.
+- `README.md` zgodny z identyfikacją; baner README renderowany z HTML (logo, napis, grafika) do PNG.
+
+Czego NIE dotyka: kodu C++, CMake, CI, kontraktów API i schematów baz; starych repozytoriów.
+
+### Plan: Etap 2 — repozytorium i szkielet (2026-11-25) — scalone do `main` (PR #1)
 
 Źródło: `docs/plan/ETAPY.md` (wiersz „2. Repo i szkielet”), `docs/ARCHITECTURE.md` §7–9, ADR 0009 i 0013,
 `docs/spec/enums.md`, `docs/security/THREAT-MODEL.md` §4 (Etap 2).

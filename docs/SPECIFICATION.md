@@ -241,11 +241,13 @@ Aktualizacje muszą działać w modelu:
 7. Klient stosuje zmiany.
 8. Klient zapisuje nowy manifest jako stan instalacji.
 
-## 10. Interfejs Lumen
+## 10. Interfejs klienta EmuStart
 
-Lumen to klient z interfejsem Qt 6 / QML.
+Klient EmuStart to program z interfejsem Qt 6 / QML. (Wcześniejsza robocza nazwa „Lumen” została zastąpiona
+2026-11-30: koliduje z systemem oświetlenia Lumen w Unreal Engine. Całość nosi jedną nazwę: klient „EmuStart”,
+serwer „EmuStart Server”, panel „EmuStart Admin”.)
 
-Lumen obsługuje:
+Klient EmuStart obsługuje:
 
 - bibliotekę gier,
 - siatki gier,

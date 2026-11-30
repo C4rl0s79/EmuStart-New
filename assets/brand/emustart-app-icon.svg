@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="EmuStart">
+  <defs><radialGradient id="ball" cx="35%" cy="30%" r="70%"><stop offset="0" stop-color="#FFE08A"/><stop offset=".5" stop-color="#F2C14E"/><stop offset="1" stop-color="#B8862A"/></radialGradient></defs>
+  <rect width="64" height="64" rx="14" fill="#17261C"/>
+  <g transform="translate(5 5) scale(.84)">
+  <path d="M6 16h12M3 24h12M7 32h9" stroke="#9CC26A" stroke-width="3.4" stroke-linecap="round"/>
+  <ellipse cx="34" cy="52" rx="20" ry="7" fill="#24402E" stroke="#5E8C3F" stroke-width="3"/>
+  <path d="M34 50l9-26" stroke="#E9EFE4" stroke-width="6" stroke-linecap="round"/>
+  <circle cx="44" cy="19" r="12" fill="url(#ball)"/>
+  <circle cx="40" cy="15" r="3.4" fill="#FFFFFF" opacity=".45"/>
+  </g>
+</svg>
