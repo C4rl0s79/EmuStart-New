@@ -16,7 +16,10 @@ bool can_decide(const EnrollPending& request, UnixMs now) noexcept {
 }
 
 bool can_issue_access_token(const DeviceRecord& device, const User& owner) noexcept {
-    return device.state == api::DeviceState::active && !owner.disabled() && device.user_id == owner.id;
+    // Ta sama reguła co trigger `devices_revoke_tokens`: unieważnione = `revoked_at` ustawione albo stan !=
+    // active.
+    return device.state == api::DeviceState::active && !device.revoked_at.has_value() && !owner.disabled() &&
+           device.user_id == owner.id;
 }
 
 bool can_manage_enrollments(const User& user) noexcept {

@@ -258,20 +258,23 @@ TEST_CASE("Schemat 0001: CHECK kolumn enumow dokladnie z listy X-macro", "[fast]
 
 TEST_CASE("Schemat 0001: CHECK odrzuca nieznana wartosc enumu, przyjmuje znana", "[fast][schema]") {
     Database db = migrated_memory();
-    CHECK(exec_code(db, "INSERT INTO users(login, pw_hash, role, created_at) VALUES('a', 'h', 'root', 0)") ==
+    CHECK(
+        exec_code(db, "INSERT INTO users(login, pw_hash, role, created_at) VALUES('aaa', 'h', 'root', 0)") ==
+        DbErrc::constraint);
+    CHECK(
+        exec_code(db, "INSERT INTO users(login, pw_hash, role, created_at) VALUES('aaa', 'h', 'ADMIN', 0)") ==
+        DbErrc::constraint);
+    CHECK(exec_code(db, "INSERT INTO users(login, pw_hash, role, created_at) VALUES('aaa', 'h', '', 0)") ==
           DbErrc::constraint);
-    CHECK(exec_code(db, "INSERT INTO users(login, pw_hash, role, created_at) VALUES('a', 'h', 'ADMIN', 0)") ==
-          DbErrc::constraint);
-    CHECK(exec_code(db, "INSERT INTO users(login, pw_hash, role, created_at) VALUES('a', 'h', '', 0)") ==
-          DbErrc::constraint);
-    CHECK(exec_ok(db, "INSERT INTO users(login, pw_hash, role, created_at) VALUES('a', 'h', 'admin', 0)"));
-    CHECK(exec_ok(db, "INSERT INTO users(login, pw_hash, role, created_at) VALUES('b', 'h', 'user', 0)"));
+    CHECK(exec_ok(db, "INSERT INTO users(login, pw_hash, role, created_at) VALUES('aaa', 'h', 'admin', 0)"));
+    CHECK(exec_ok(db, "INSERT INTO users(login, pw_hash, role, created_at) VALUES('bbb', 'h', 'user', 0)"));
 
-    CHECK(exec_code(db, "INSERT INTO devices(user_id, state, created_at) VALUES(1, 'enabled', 0)") ==
+    CHECK(exec_code(db,
+                    "INSERT INTO devices(user_id, state, created_at, name) VALUES(1, 'enabled', 0, 'tv')") ==
           DbErrc::constraint);
-    CHECK(exec_ok(db, "INSERT INTO devices(user_id, state, created_at) VALUES(1, 'active', 0)"));
+    CHECK(exec_ok(db, "INSERT INTO devices(user_id, state, created_at, name) VALUES(1, 'active', 0, 'tv')"));
     // Enum bez NULL w dokumencie jest NOT NULL.
-    CHECK(exec_code(db, "INSERT INTO devices(user_id, state, created_at) VALUES(1, NULL, 0)") ==
+    CHECK(exec_code(db, "INSERT INTO devices(user_id, state, created_at, name) VALUES(1, NULL, 0, 'tv')") ==
           DbErrc::constraint);
 
     CHECK(exec_code(db, "INSERT INTO games(source, rev) VALUES('epic', 1)") == DbErrc::constraint);
@@ -315,12 +318,14 @@ TEST_CASE("Schemat 0001: MAME ma wylacznie reczna polityke aktualizacji", "[fast
 
 TEST_CASE("Schemat 0001: klucze obce dzialaja, kaskady zgodne z dokumentem", "[fast][schema]") {
     Database db = migrated_memory();
-    CHECK(exec_code(db, "INSERT INTO devices(user_id, state, created_at) VALUES(404, 'active', 0)") ==
+    CHECK(exec_code(db,
+                    "INSERT INTO devices(user_id, state, created_at, name) VALUES(404, 'active', 0, 'tv')") ==
           DbErrc::constraint);
 
     REQUIRE(exec_ok(
-        db, "INSERT INTO users(id, login, pw_hash, role, created_at) VALUES(1, 'a', 'h', 'user', 0)"));
-    REQUIRE(exec_ok(db, "INSERT INTO devices(id, user_id, state, created_at) VALUES(10, 1, 'active', 0)"));
+        db, "INSERT INTO users(id, login, pw_hash, role, created_at) VALUES(1, 'aaa', 'h', 'user', 0)"));
+    REQUIRE(exec_ok(
+        db, "INSERT INTO devices(id, user_id, state, created_at, name) VALUES(10, 1, 'active', 0, 'tv')"));
     REQUIRE(exec_ok(db,
                     "INSERT INTO access_tokens(token_hash, device_id, expires_at) "
                     "VALUES(x'0101010101010101010101010101010101010101010101010101010101010101', 10, 5)"));
@@ -341,7 +346,7 @@ TEST_CASE("Schemat 0001: fetched_by usuwanego konta zamienia sie w NULL (ON DELE
           "[fast][schema]") {
     Database db = migrated_memory();
     REQUIRE(exec_ok(
-        db, "INSERT INTO users(id, login, pw_hash, role, created_at) VALUES(1, 'a', 'h', 'user', 0)"));
+        db, "INSERT INTO users(id, login, pw_hash, role, created_at) VALUES(1, 'aaa', 'h', 'user', 0)"));
     REQUIRE(exec_ok(db, "INSERT INTO games(id, source, rev) VALUES(1, 'gog', 1)"));
     REQUIRE(exec_ok(db, "INSERT INTO media(id) VALUES(1)"));
     REQUIRE(exec_ok(db,
@@ -353,17 +358,18 @@ TEST_CASE("Schemat 0001: fetched_by usuwanego konta zamienia sie w NULL (ON DELE
 
 TEST_CASE("Schemat 0001: ograniczenia unikalnosci z dokumentu", "[fast][schema]") {
     Database db = migrated_memory();
-    REQUIRE(exec_ok(
-        db,
-        "INSERT INTO users(login, pw_hash, role, steam_id64, created_at) VALUES('a', 'h', 'user', '76', 0)"));
-    CHECK(exec_code(db, "INSERT INTO users(login, pw_hash, role, created_at) VALUES('a', 'h', 'user', 0)") ==
-          DbErrc::constraint);
+    REQUIRE(exec_ok(db,
+                    "INSERT INTO users(login, pw_hash, role, steam_id64, created_at) VALUES('aaa', 'h', "
+                    "'user', '76', 0)"));
+    CHECK(
+        exec_code(db, "INSERT INTO users(login, pw_hash, role, created_at) VALUES('aaa', 'h', 'user', 0)") ==
+        DbErrc::constraint);
     CHECK(exec_code(db,
-                    "INSERT INTO users(login, pw_hash, role, steam_id64, created_at) VALUES('b', 'h', "
+                    "INSERT INTO users(login, pw_hash, role, steam_id64, created_at) VALUES('bbb', 'h', "
                     "'user', '76', 0)") == DbErrc::constraint);
     // Dwa konta bez Steam (NULL) są dozwolone.
-    CHECK(exec_ok(db, "INSERT INTO users(login, pw_hash, role, created_at) VALUES('c', 'h', 'user', 0)"));
-    CHECK(exec_ok(db, "INSERT INTO users(login, pw_hash, role, created_at) VALUES('d', 'h', 'user', 0)"));
+    CHECK(exec_ok(db, "INSERT INTO users(login, pw_hash, role, created_at) VALUES('ccc', 'h', 'user', 0)"));
+    CHECK(exec_ok(db, "INSERT INTO users(login, pw_hash, role, created_at) VALUES('ddd', 'h', 'user', 0)"));
 
     // `gog_account` i `gog_adoption` mają jeden wiersz (id = 1).
     CHECK(exec_code(db, "INSERT INTO gog_account(id, state) VALUES(2, 'connected')") == DbErrc::constraint);

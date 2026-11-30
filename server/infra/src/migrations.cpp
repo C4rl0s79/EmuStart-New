@@ -193,7 +193,14 @@ DbResult<int> migrate(Database& db, std::span<const Migration> migrations) {
 
 DbResult<std::optional<std::int64_t>> read_file_version(const std::filesystem::path& file) {
     std::error_code ec;
-    if (!std::filesystem::exists(file, ec)) {
+    const bool present = std::filesystem::exists(file, ec);
+    if (ec) {
+        // Nie wiemy, czy plik jest: bez kontroli tożsamości nie wolno go otworzyć do zapisu (WAL zmienia
+        // plik).
+        return std::unexpected(
+            fail_with(DbErrc::open_failed, "nie da się sprawdzić pliku bazy: " + ec.message()));
+    }
+    if (!present) {
         return std::optional<std::int64_t>{};
     }
     auto ro = Database::open_read_only(file);

@@ -50,12 +50,15 @@ Database migrated_memory() {
 Database with_tokens() {
     Database db = migrated_memory();
     REQUIRE(exec_ok(
-        db, "INSERT INTO users(id, login, pw_hash, role, created_at) VALUES(1, 'a', 'h', 'user', 0)"));
+        db, "INSERT INTO users(id, login, pw_hash, role, created_at) VALUES(1, 'aaa', 'h', 'user', 0)"));
     REQUIRE(exec_ok(
-        db, "INSERT INTO users(id, login, pw_hash, role, created_at) VALUES(2, 'b', 'h', 'user', 0)"));
-    REQUIRE(exec_ok(db, "INSERT INTO devices(id, user_id, state, created_at) VALUES(10, 1, 'active', 0)"));
-    REQUIRE(exec_ok(db, "INSERT INTO devices(id, user_id, state, created_at) VALUES(11, 1, 'active', 0)"));
-    REQUIRE(exec_ok(db, "INSERT INTO devices(id, user_id, state, created_at) VALUES(20, 2, 'active', 0)"));
+        db, "INSERT INTO users(id, login, pw_hash, role, created_at) VALUES(2, 'bbb', 'h', 'user', 0)"));
+    REQUIRE(exec_ok(
+        db, "INSERT INTO devices(id, user_id, state, created_at, name) VALUES(10, 1, 'active', 0, 'tv')"));
+    REQUIRE(exec_ok(
+        db, "INSERT INTO devices(id, user_id, state, created_at, name) VALUES(11, 1, 'active', 0, 'tv')"));
+    REQUIRE(exec_ok(
+        db, "INSERT INTO devices(id, user_id, state, created_at, name) VALUES(20, 2, 'active', 0, 'tv')"));
     REQUIRE(exec_ok(
         db, "INSERT INTO access_tokens(token_hash, device_id, expires_at) VALUES(zeroblob(32), 10, 9)"));
     REQUIRE(exec_ok(db,
@@ -80,7 +83,9 @@ std::map<std::string, std::string> snapshot(const fs::path& dir) {
 // ------------------------------------------------------------------------------------- triggery (R3-07)
 TEST_CASE("Utwardzenie: uniewaznienie urzadzenia usuwa tylko jego tokeny", "[fast][schema][hardening]") {
     Database db = with_tokens();
-    REQUIRE(exec_ok(db, "UPDATE devices SET revoked_at = 5 WHERE id = 10"));
+    // revoked_at bez zmiany stanu jest sprzeczne (CHECK), wiec uniewaznienie ustawia oba pola.
+    CHECK(exec_code(db, "UPDATE devices SET revoked_at = 5 WHERE id = 10") == DbErrc::constraint);
+    REQUIRE(exec_ok(db, "UPDATE devices SET revoked_at = 5, state = 'revoked' WHERE id = 10"));
     CHECK(scalar(db, "SELECT COUNT(*) FROM access_tokens WHERE device_id = 10") == 0);
     CHECK(scalar(db, "SELECT COUNT(*) FROM access_tokens") == 2);
 }
@@ -142,9 +147,10 @@ TEST_CASE("Utwardzenie: kolumny SHA-256 przyjmuja tylko 32 bajty albo NULL", "[f
 
 TEST_CASE("Utwardzenie: wymagane czasy i liczniki blokad", "[fast][schema][hardening]") {
     Database db = with_tokens();
-    CHECK(exec_code(db, "INSERT INTO users(login, pw_hash, role) VALUES('c', 'h', 'user')") ==
+    CHECK(exec_code(db, "INSERT INTO users(login, pw_hash, role) VALUES('ccc', 'h', 'user')") ==
           DbErrc::constraint);
-    CHECK(exec_code(db, "INSERT INTO devices(user_id, state) VALUES(1, 'active')") == DbErrc::constraint);
+    CHECK(exec_code(db, "INSERT INTO devices(user_id, state, name) VALUES(1, 'active', 'tv')") ==
+          DbErrc::constraint);
     CHECK(exec_code(db,
                     "INSERT INTO access_tokens(token_hash, device_id) "
                     "VALUES(x'0404040404040404040404040404040404040404040404040404040404040404', 10)") ==
@@ -161,8 +167,8 @@ TEST_CASE("Utwardzenie: usuniecie urzadzenia zeruje enroll_pending.device_id", "
     Database db = with_tokens();
     REQUIRE(
         exec_ok(db,
-                "INSERT INTO enroll_pending(id, user_id, poll_hash, zone, created_at, expires_at, device_id) "
-                "VALUES(1, 1, zeroblob(32), 'private', 0, 9, 10)"));
+                "INSERT INTO enroll_pending(id, user_id, poll_hash, zone, created_at, expires_at, device_id, "
+                "device_name) VALUES(1, 1, zeroblob(32), 'private', 0, 9, 10, 'tv')"));
     REQUIRE(exec_ok(db, "DELETE FROM devices WHERE id = 10"));
     CHECK(scalar(db, "SELECT COUNT(*) FROM enroll_pending WHERE id = 1 AND device_id IS NULL") == 1);
 }
@@ -239,4 +245,28 @@ TEST_CASE("Utwardzenie: polaczenie ma wlaczone klucze obce", "[fast][sqlite][har
     auto db = Database::open(dir.file("x.sqlite"));
     REQUIRE(db.has_value());
     CHECK(scalar(*db, "PRAGMA foreign_keys") == 1);
+}
+
+// ---------------------------------------------------------------------------- po code review PR #4
+TEST_CASE("Utwardzenie: login i nazwa urzadzenia zgodne z kontraktem API", "[fast][schema][hardening]") {
+    Database db = with_tokens();
+    CHECK(exec_code(db, "INSERT INTO users(login, pw_hash, role, created_at) VALUES('ab', 'h', 'user', 0)") ==
+          DbErrc::constraint);
+    CHECK(
+        exec_code(db, "INSERT INTO users(login, pw_hash, role, created_at) VALUES('Jan', 'h', 'user', 0)") ==
+        DbErrc::constraint);
+    CHECK(exec_ok(db,
+                  "INSERT INTO users(login, pw_hash, role, created_at) VALUES('jan.k_1-x', 'h', 'user', 0)"));
+    CHECK(exec_code(db, "INSERT INTO devices(user_id, state, created_at, name) VALUES(1, 'active', 0, '')") ==
+          DbErrc::constraint);
+    CHECK(exec_code(db, "INSERT INTO devices(user_id, state, created_at) VALUES(1, 'active', 0)") ==
+          DbErrc::constraint);
+}
+
+TEST_CASE("Utwardzenie: usuniecie konta kasuje jego wybory emulatorow", "[fast][schema][hardening]") {
+    Database db = with_tokens();
+    REQUIRE(
+        exec_ok(db, "INSERT INTO user_system_choice(user_id, system_id, choice_key) VALUES(2, 'snes', 'k')"));
+    REQUIRE(exec_ok(db, "DELETE FROM users WHERE id = 2"));
+    CHECK(scalar(db, "SELECT COUNT(*) FROM user_system_choice") == 0);
 }

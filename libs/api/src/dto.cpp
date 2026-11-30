@@ -89,10 +89,20 @@ std::size_t code_points(std::string_view s) noexcept {
 // Punkt kodowy zabroniony w tekście wyświetlanym (DeviceName, DisplayText): sterujące C0, DEL i C1,
 // separatory wiersza i akapitu, znaki sterujące kierunkiem (bidi) i znaki zerowej szerokości. Takimi znakami
 // da się ukryć albo odwrócić fragment nazwy w oknie zatwierdzania urządzenia.
+// Do tego znaki formatujące i niewidoczne, którymi da się ukryć tekst: miękki dywiz, łącznik grafemów,
+// wypełniacze Hangul, niewidoczne samogłoski khmerskie, selektory wariantów (też mongolskie), niewidoczne
+// operatory, adnotacje międzyliniowe, formatowanie muzyczne, znaki tagów i obszary prywatne.
+constexpr bool in(char32_t cp, char32_t lo, char32_t hi) noexcept {
+    return cp >= lo && cp <= hi;
+}
 constexpr bool forbidden_display_cp(char32_t cp) noexcept {
-    return cp < 0x20U || (cp >= 0x7FU && cp <= 0x9FU) || cp == 0x061CU || (cp >= 0x200BU && cp <= 0x200FU) ||
-           cp == 0x2028U || cp == 0x2029U || (cp >= 0x202AU && cp <= 0x202EU) || cp == 0x2060U ||
-           (cp >= 0x2066U && cp <= 0x2069U) || cp == 0xFEFFU;
+    return cp < 0x20U || in(cp, 0x7FU, 0x9FU) || cp == 0x00ADU || cp == 0x034FU || cp == 0x061CU ||
+           cp == 0x115FU || cp == 0x1160U || in(cp, 0x17B4U, 0x17B5U) || in(cp, 0x180BU, 0x180FU) ||
+           in(cp, 0x200BU, 0x200FU) || in(cp, 0x2028U, 0x202EU) || in(cp, 0x2060U, 0x2064U) ||
+           in(cp, 0x2066U, 0x206FU) || cp == 0x3164U || in(cp, 0xE000U, 0xF8FFU) ||
+           in(cp, 0xFE00U, 0xFE0FU) || cp == 0xFEFFU || cp == 0xFFA0U || in(cp, 0xFFF0U, 0xFFFBU) ||
+           in(cp, 0x1D173U, 0x1D17AU) || in(cp, 0xE0000U, 0xE007FU) || in(cp, 0xE0100U, 0xE01EFU) ||
+           cp >= 0xF0000U;
 }
 
 // Wejście to poprawny UTF-8 (Boost.JSON z allow_invalid_utf8 = false); ucięta sekwencja = odrzucenie.
@@ -468,7 +478,8 @@ bool has_negative_zero(std::string_view text) noexcept {
         }
         if (c == '"') {
             in_string = true;
-        } else if (c == '-' && i + 1 < text.size() && text[i + 1] == '0') {
+        } else if (c == '-' && i + 1 < text.size() && text[i + 1] == '0' &&
+                   (i == 0 || (text[i - 1] != 'e' && text[i - 1] != 'E'))) {  // `1e-05` to wykładnik
             const std::size_t next = i + 2;
             const bool fraction =
                 next < text.size() && (text[next] == '.' || text[next] == 'e' || text[next] == 'E');
@@ -764,6 +775,10 @@ ParseResult<EnrollResponse> parse_enroll_response(std::string_view body) noexcep
         out.device_id = o->id_opt("device_id");
         out.device_token = o->str_opt("device_token", valid_device_token, "device_token");
         o.done();
+        // Urządzenie i jego token istnieją tylko po zatwierdzeniu.
+        if (out.state != EnrollState::approved && (out.device_token || out.device_id)) {
+            invalid(out.device_token ? "/device_token" : "/device_id", "tylko dla state = approved");
+        }
         return out;
     });
 }
@@ -822,6 +837,16 @@ ParseResult<Problem> parse_problem(std::string_view body) noexcept {
         out.errors = o->array_opt("errors", kMaxProblemErrors, read_problem_error);
         out.retry_after_s = o->small_int_opt("retry_after_s", 1, 86400);
         o.done();
+        // Pola muszą się zgadzać tak, jak buduje je make_problem (bad_request może mieć też 415 i 416).
+        const int expected = http_status(out.code);
+        const bool status_ok = out.status == expected || (out.code == ErrorCode::bad_request &&
+                                                          (out.status == 415 || out.status == 416));
+        if (!status_ok) {
+            invalid("/status", "status niezgodny z code");
+        }
+        if (out.type != "urn:es:problem:" + std::string(to_string(out.code))) {
+            invalid("/type", "type niezgodny z code");
+        }
         return out;
     });
 }

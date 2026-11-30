@@ -38,6 +38,9 @@ user_secrets(user_id → users ON DELETE CASCADE, provider TEXT,  -- UserSecretP
 - Plik bez `application_id` serwera (wersja > 0), z ujemną wersją albo z tabelami przy wersji 0 nie jest migrowany
   (`foreign_database`), bez żadnej zmiany w pliku; WAL włączany dopiero po tej kontroli. Wersja czytana ponownie
   wewnątrz transakcji każdej migracji.
+- Ograniczenia zgodne z kontraktem API: `users.login` 3–32 znaki `[a-z0-9._-]`; `devices.name`
+  i `enroll_pending.device_name` `NOT NULL`, 1–64 znaki; `devices`: `revoked_at` tylko przy `state = 'revoked'`.
+  `user_system_choice` i `user_game_choice` kasowane razem z kontem (`ON DELETE CASCADE`).
 - Otwarcie odrzuca nazwę pustą, `:memory:` i URI `file:`, nie podąża za dowiązaniem symbolicznym
   (`SQLITE_OPEN_NOFOLLOW`) i sprawdza, że `foreign_keys` faktycznie jest włączone. ACL pliku bazy: ścieżki 3c/3d.
 - Pierwsze konto `admin` tworzy wyłącznie panel lokalny (ADR 0019, T-08). Sieciowe API nie ma trasy tworzącej konto.
@@ -194,8 +197,8 @@ emulator_releases(id PK, emulator_id → emulators, channel TEXT,       -- Relea
                   fetched_at, UNIQUE(emulator_id, channel, version))   IDX(state)
 cores(name TEXT PK, display, systems_json, info_display_version TEXT NULL) WITHOUT ROWID
 system_defaults(system_id → systems, choice_key TEXT, priority INTEGER, PK(system_id, choice_key)) WITHOUT ROWID
-user_system_choice(user_id → users, system_id, choice_key, PK(user_id, system_id)) WITHOUT ROWID
-user_game_choice(user_id → users, game_id → games, choice_key, PK(user_id, game_id)) WITHOUT ROWID
+user_system_choice(user_id → users ON DELETE CASCADE, system_id, choice_key, PK(user_id, system_id)) WITHOUT ROWID
+user_game_choice(user_id → users ON DELETE CASCADE, game_id → games, choice_key, PK(user_id, game_id)) WITHOUT ROWID
 emulator_policy(emulator_id → emulators, section TEXT, key TEXT, value TEXT,
                 value_type TEXT, domain_json TEXT,     -- typ i dziedzina wartości (T-74)
                 PK(emulator_id, section, key)) WITHOUT ROWID

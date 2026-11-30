@@ -415,17 +415,18 @@ TEST_CASE("Schemat krawedzie: usuniecie konta kaskadowo czysci wszystkie tabele 
           "[fast][schema][edge]") {
     Database db = migrated_memory();
     REQUIRE(exec_ok(
-        db, "INSERT INTO users(id, login, pw_hash, role, created_at) VALUES(1, 'a', 'h', 'user', 0)"));
+        db, "INSERT INTO users(id, login, pw_hash, role, created_at) VALUES(1, 'aaa', 'h', 'user', 0)"));
     REQUIRE(exec_ok(
-        db, "INSERT INTO users(id, login, pw_hash, role, created_at) VALUES(2, 'b', 'h', 'user', 0)"));
+        db, "INSERT INTO users(id, login, pw_hash, role, created_at) VALUES(2, 'bbb', 'h', 'user', 0)"));
     REQUIRE(exec_ok(db, "INSERT INTO games(id, source, rev) VALUES(1, 'gog', 1)"));
     REQUIRE(exec_ok(
         db,
         "INSERT INTO enroll_codes(code_hash, user_id, created_by, created_at, expires_at) "
         "VALUES(x'0101010101010101010101010101010101010101010101010101010101010101', 1, 'cli', 0, 0)"));
-    REQUIRE(exec_ok(db,
-                    "INSERT INTO enroll_pending(user_id, poll_hash, zone, created_at, expires_at) VALUES(1, "
-                    "x'0202020202020202020202020202020202020202020202020202020202020202', 'private', 0, 0)"));
+    REQUIRE(exec_ok(
+        db,
+        "INSERT INTO enroll_pending(user_id, poll_hash, zone, created_at, expires_at, device_name) VALUES(1, "
+        "x'0202020202020202020202020202020202020202020202020202020202020202', 'private', 0, 0, 'tv')"));
     REQUIRE(
         exec_ok(db, "INSERT INTO user_secrets(user_id, provider, secret_ref) VALUES(1, 'steamgriddb', 'r')"));
     REQUIRE(exec_ok(db, "INSERT INTO user_prefs(user_id) VALUES(1)"));
@@ -446,9 +447,11 @@ TEST_CASE("Schemat krawedzie: usuniecie urzadzenia kaskadowo czysci tokeny, sesj
           "[fast][schema][edge]") {
     Database db = migrated_memory();
     REQUIRE(exec_ok(
-        db, "INSERT INTO users(id, login, pw_hash, role, created_at) VALUES(1, 'a', 'h', 'user', 0)"));
-    REQUIRE(exec_ok(db, "INSERT INTO devices(id, user_id, state, created_at) VALUES(10, 1, 'active', 0)"));
-    REQUIRE(exec_ok(db, "INSERT INTO devices(id, user_id, state, created_at) VALUES(11, 1, 'active', 0)"));
+        db, "INSERT INTO users(id, login, pw_hash, role, created_at) VALUES(1, 'aaa', 'h', 'user', 0)"));
+    REQUIRE(exec_ok(
+        db, "INSERT INTO devices(id, user_id, state, created_at, name) VALUES(10, 1, 'active', 0, 'tv')"));
+    REQUIRE(exec_ok(
+        db, "INSERT INTO devices(id, user_id, state, created_at, name) VALUES(11, 1, 'active', 0, 'tv')"));
     REQUIRE(exec_ok(db,
                     "INSERT INTO access_tokens(token_hash, device_id, expires_at) "
                     "VALUES(x'0101010101010101010101010101010101010101010101010101010101010101', 10, 0)"));
@@ -467,7 +470,7 @@ TEST_CASE("Schemat krawedzie: usuniecie urzadzenia kaskadowo czysci tokeny, sesj
 TEST_CASE("Schemat krawedzie: klucz obcy bez ON DELETE blokuje usuniecie rodzica", "[fast][schema][edge]") {
     Database db = migrated_memory();
     REQUIRE(exec_ok(
-        db, "INSERT INTO users(id, login, pw_hash, role, created_at) VALUES(1, 'a', 'h', 'user', 0)"));
+        db, "INSERT INTO users(id, login, pw_hash, role, created_at) VALUES(1, 'aaa', 'h', 'user', 0)"));
     REQUIRE(exec_ok(db, "INSERT INTO games(id, source, rev) VALUES(1, 'gog', 1)"));
     REQUIRE(exec_ok(db, "INSERT INTO user_steam_games(user_id, game_id) VALUES(1, 1)"));
     // `game_id → games` bez ON DELETE: NO ACTION, czyli odmowa (gry usuwa się miękko: deleted = 1).
@@ -479,7 +482,7 @@ TEST_CASE("Schemat krawedzie: klucz obcy bez ON DELETE blokuje usuniecie rodzica
 TEST_CASE("Schemat krawedzie: CHECK dziala takze przy UPDATE, nie tylko INSERT", "[fast][schema][edge]") {
     Database db = migrated_memory();
     REQUIRE(exec_ok(
-        db, "INSERT INTO users(id, login, pw_hash, role, created_at) VALUES(1, 'a', 'h', 'user', 0)"));
+        db, "INSERT INTO users(id, login, pw_hash, role, created_at) VALUES(1, 'aaa', 'h', 'user', 0)"));
     CHECK(exec_code(db, "UPDATE users SET role = 'root' WHERE id = 1") == DbErrc::constraint);
     CHECK(exec_code(db, "UPDATE users SET role = NULL WHERE id = 1") == DbErrc::constraint);
     CHECK(scalar(db, "SELECT COUNT(*) FROM users WHERE role = 'user'") == 1);

@@ -32,8 +32,12 @@ if(ES_BUILD_TESTS)
     add_library(es_compile_${case} OBJECT EXCLUDE_FROM_ALL tests/compile/${case}.cpp)
     target_link_libraries(es_compile_${case} PRIVATE es::srv_infra)
     add_test(NAME infra.compile.${case}
-      COMMAND "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --target es_compile_${case})
-    set_tests_properties(infra.compile.${case} PROPERTIES LABELS fast TIMEOUT 120)
+      COMMAND "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --config $<CONFIG> --target es_compile_${case})
+    # Oba testy budują w tym samym drzewie: nigdy równolegle.
+    set_tests_properties(infra.compile.${case} PROPERTIES LABELS fast TIMEOUT 120 RESOURCE_LOCK es_build_tree)
   endforeach()
-  set_tests_properties(infra.compile.sql_static_array PROPERTIES WILL_FAIL TRUE)
+  # Negatywny przechodzi tylko na diagnostyce consteval (MSVC C7595, clang „consteval”/„immediate function”),
+  # a nie na dowolnym błędzie budowania (brak nagłówka, blokada pliku).
+  set_tests_properties(infra.compile.sql_static_array PROPERTIES
+    PASS_REGULAR_EXPRESSION "C7595|immediate function|consteval")
 endif()

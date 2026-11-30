@@ -145,8 +145,10 @@ TEST_CASE("DTO granice: poll_interval_s i status Problem na granicach zakresu", 
         return parse_problem(R"({"type":"urn:es:problem:internal","title":"t","status":)" +
                              std::to_string(s) + R"(,"code":"internal"})");
     };
-    CHECK(status(400).has_value());
-    CHECK(status(599).has_value());
+    // W zakresie 400..599 status musi jeszcze zgadzac sie z code (internal = 500).
+    CHECK(status(500).has_value());
+    CHECK(code_of(status(400)) == ErrorCode::validation_failed);
+    CHECK(code_of(status(599)) == ErrorCode::validation_failed);
     CHECK_FALSE(status(399).has_value());
     CHECK_FALSE(status(600).has_value());
     CHECK_FALSE(status(std::numeric_limits<int>::max()).has_value());
@@ -238,7 +240,9 @@ TEST_CASE("DTO UTF-8: poprawne znaki wielobajtowe przechodza i licza sie jako je
     REQUIRE(parsed.has_value());
     CHECK(parsed->password == emoji12);
     // Granica U+10FFFF; U+0080..U+009F to sterujace C1 (odrzucone), U+00A0 to juz zwykly znak.
-    CHECK(parse_enroll_request(enroll_json("jan", "bardzo-dlugie-haslo", "\xF4\x8F\xBF\xBF")).has_value());
+    // U+10FFFF to niewidoczny znak spoza standardu (obszar prywatny planu 16): odrzucony.
+    CHECK_FALSE(
+        parse_enroll_request(enroll_json("jan", "bardzo-dlugie-haslo", "\xF4\x8F\xBF\xBF")).has_value());
     CHECK_FALSE(parse_enroll_request(enroll_json("jan", "bardzo-dlugie-haslo", "\xC2\x80")).has_value());
     CHECK_FALSE(parse_enroll_request(enroll_json("jan", "bardzo-dlugie-haslo", "\xC2\x9F")).has_value());
     CHECK(parse_enroll_request(enroll_json("jan", "bardzo-dlugie-haslo", "\xC2\xA0")).has_value());
@@ -802,8 +806,8 @@ TEST_CASE("DTO nazwa urzadzenia: znaki bidi, zerowej szerokosci i separatory wie
     // Ten sam znak zapisany surowo w UTF-8 (U+202E = E2 80 AE).
     CHECK_FALSE(
         parse_enroll_request(enroll_json("jan", "bardzo-dlugie-haslo", "Lap\xE2\x80\xAEtop")).has_value());
-    // Sasiedzi zakresow przechodza: U+00A0, U+200A, U+2030, U+206A, U+FEFE.
-    for (const char* cp : {"\\u00A0", "\\u200A", "\\u2030", "\\u206A", "\\uFEFE"}) {
+    // Sasiedzi zakresow przechodza: U+00A0, U+200A, U+2030, U+2070, U+FEFE.
+    for (const char* cp : {"\\u00A0", "\\u200A", "\\u2030", "\\u2070", "\\uFEFE"}) {
         INFO(cp);
         CHECK(parse_enroll_request(enroll_json("jan", "bardzo-dlugie-haslo", std::string("Lap") + cp + "top"))
                   .has_value());
@@ -827,4 +831,50 @@ TEST_CASE("DTO wskaznik bledu: znak sterujacy w kluczu jest zapisany jako uciecz
     const auto r = parse_enroll_decision(R"({"allow":true,"a\u0001b":1})");
     REQUIRE_FALSE(r.has_value());
     CHECK(r.error().pointer == R"(/a\u0001b)");
+}
+
+// ------------------------------------------------------------------------------------ po code review PR #4
+TEST_CASE("DTO nazwa urzadzenia: znaki tagow, selektory wariantow, wypelniacze i miekki dywiz sa odrzucone",
+          "[fast][dto][utf8]") {
+    // U+E0020 (tag), U+E0100 (selektor wariantu), U+FE0F, U+3164 i U+FFA0 (wypelniacze), U+00AD, U+034F,
+    // U+180E, U+2061, U+206F, U+E000 (obszar prywatny), U+FFF9.
+    for (const char* cp : {"\\uDB40\\uDC20", "\\uDB40\\uDD00", "\\uFE0F", "\\u3164", "\\uFFA0", "\\u00AD",
+                           "\\u034F", "\\u180E", "\\u2061", "\\u206F", "\\uE000", "\\uFFF9"}) {
+        INFO(cp);
+        CHECK(code_of(parse_enroll_request(
+                  enroll_json("jan", "bardzo-dlugie-haslo", std::string("Lap") + cp + "top"))) ==
+              ErrorCode::validation_failed);
+    }
+}
+
+TEST_CASE("DTO liczby: ujemny wykladnik to nie -0", "[fast][dto][strict]") {
+    const auto r = parse_enroll_decision(R"({"allow":true,"x":1e-05})");
+    REQUIRE_FALSE(r.has_value());
+    CHECK(r.error().reason.find("-0") == std::string::npos);
+}
+
+TEST_CASE("DTO odpowiedz enrollment: token i urzadzenie tylko przy approved", "[fast][dto][strict]") {
+    const auto body = [](std::string_view state, std::string_view extra) {
+        return R"({"state":")" + std::string(state) + R"(","server_id":")" + kServerId + "\"" +
+               std::string(extra) + "}";
+    };
+    const std::string token = R"(,"device_token":"esd_)" + kTail + "\"";
+    CHECK(parse_enroll_response(body("approved", token + R"(,"device_id":3)")).has_value());
+    CHECK(code_of(parse_enroll_response(body("pending", token))) == ErrorCode::validation_failed);
+    CHECK(code_of(parse_enroll_response(body("denied", R"(,"device_id":3)"))) ==
+          ErrorCode::validation_failed);
+    CHECK(parse_enroll_response(body("pending", "")).has_value());
+}
+
+TEST_CASE("DTO Problem: type i status musza zgadzac sie z code", "[fast][dto][strict]") {
+    const auto problem = [](std::string_view type, int status, std::string_view code) {
+        return parse_problem(R"({"type":"urn:es:problem:)" + std::string(type) +
+                             R"(","title":"t","status":)" + std::to_string(status) + R"(,"code":")" +
+                             std::string(code) + "\"}");
+    };
+    CHECK(problem("forbidden", 403, "forbidden").has_value());
+    CHECK(problem("bad_request", 415, "bad_request").has_value());
+    CHECK(code_of(problem("not_found", 403, "forbidden")) == ErrorCode::validation_failed);
+    CHECK(code_of(problem("forbidden", 401, "forbidden")) == ErrorCode::validation_failed);
+    CHECK(code_of(problem("forbidden", 415, "forbidden")) == ErrorCode::validation_failed);
 }

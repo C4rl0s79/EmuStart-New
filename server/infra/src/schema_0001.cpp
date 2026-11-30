@@ -78,7 +78,7 @@ std::string expand_enums(std::string_view text) {
 constexpr std::string_view kAccounts = R"sql(
 CREATE TABLE users(
   id INTEGER PRIMARY KEY,
-  login TEXT NOT NULL UNIQUE,
+  login TEXT NOT NULL UNIQUE CHECK(length(login) BETWEEN 3 AND 32 AND login NOT GLOB '*[^a-z0-9._-]*'),
   pw_hash TEXT NOT NULL,
   role TEXT NOT NULL CHECK(role IN (@UserRole@)),
   steam_id64 TEXT UNIQUE,
@@ -88,12 +88,13 @@ CREATE TABLE users(
 CREATE TABLE devices(
   id INTEGER PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  name TEXT,
+  name TEXT NOT NULL CHECK(length(name) BETWEEN 1 AND 64),
   state TEXT NOT NULL CHECK(state IN (@DeviceState@)),
   token_hash BLOB UNIQUE CHECK(length(token_hash) = 32),
   created_at INTEGER NOT NULL,
   last_seen INTEGER,
-  revoked_at INTEGER
+  revoked_at INTEGER,
+  CHECK(revoked_at IS NULL OR state = 'revoked')
 );
 CREATE INDEX devices_user_id ON devices(user_id);
 CREATE TABLE access_tokens(
@@ -114,7 +115,7 @@ CREATE TABLE enroll_codes(
 CREATE TABLE enroll_pending(
   id INTEGER PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  device_name TEXT,
+  device_name TEXT NOT NULL CHECK(length(device_name) BETWEEN 1 AND 64),
   poll_hash BLOB NOT NULL UNIQUE CHECK(length(poll_hash) = 32),
   peer_addr TEXT,
   zone TEXT NOT NULL CHECK(zone IN (@NetworkZone@)),
@@ -571,13 +572,13 @@ CREATE TABLE system_defaults(
   PRIMARY KEY(system_id, choice_key)
 ) WITHOUT ROWID;
 CREATE TABLE user_system_choice(
-  user_id INTEGER NOT NULL REFERENCES users(id),
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   system_id TEXT NOT NULL,
   choice_key TEXT,
   PRIMARY KEY(user_id, system_id)
 ) WITHOUT ROWID;
 CREATE TABLE user_game_choice(
-  user_id INTEGER NOT NULL REFERENCES users(id),
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   game_id INTEGER NOT NULL REFERENCES games(id),
   choice_key TEXT,
   PRIMARY KEY(user_id, game_id)

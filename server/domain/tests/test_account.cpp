@@ -75,6 +75,11 @@ TEST_CASE("Domena: token dostepu tylko dla aktywnego urzadzenia aktywnego konta"
     User other = owner;
     other.id = 5;
     CHECK_FALSE(can_issue_access_token(make_device(), other));  // urzadzenie cudzego konta
+
+    // Ta sama regula co trigger devices_revoke_tokens: ustawione revoked_at wystarcza.
+    DeviceRecord revoked_active = make_device();
+    revoked_active.revoked_at = 9;
+    CHECK_FALSE(can_issue_access_token(revoked_active, owner));
 }
 
 TEST_CASE("Domena: zatwierdzanie urzadzen tylko dla aktywnego admina", "[fast][domain]") {
