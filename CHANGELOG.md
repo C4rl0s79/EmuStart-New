@@ -5,6 +5,54 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 3 — serwer core, podział na PR-y (2026-11-30)
+
+Zaakceptowany przez użytkownika 2026-11-30. Źródło: `docs/plan/ETAPY.md` (wiersz „3. Serwer core”), ADR 0013,
+`docs/security/THREAT-MODEL.md` §4 (R3-01…R3-21). Kolejność: PR 3.0, potem ścieżki a‖d, potem b‖c (najwyżej dwie
+naraz, osobne worktree i katalogi build). Każdy PR: test-engineer, security-reviewer (obowiązkowo dla b, c, d),
+scalenie po zielonym CI; przegląd bezpieczeństwa całego etapu (R3-21) przed jego zamknięciem.
+- **3.0 kontrakty i fundament** (ta gałąź, `etap3/kontrakty`) — szczegóły niżej.
+- **a** `es_manifest`: kanoniczny JSON, P1–P9, konflikty ścieżek, inflate z limitem (R3-01…05).
+- **b** auth, TLS z pinem SPKI, strefy sieci i blokady, router i limity HTTP, WS z deltami, library i `change_log`,
+  opisy z sanityzatorem, media (R3-06…12, 14…18).
+- **c** ContentStore, ChunkSets, pakiety, `/updates/check`, serwowanie chunków, GC z dzierżawami, `revoke now`,
+  Scheduler, JobExecutor, `secrets.bin` (R3-13, 19, 20).
+- **d** nasłuch named pipe (ADR 0019), szkielet `es-admin`, `/devices/pending`.
+
+Zasady z wcześniejszych projektów (NotebookLM): dane synchronizowane „zastąp całość” kluczowane urządzeniem (`did`),
+nie kontem; WS i synchronizacja tylko deltami; GC raz na przebieg i tylko wśród chunków usuniętych wersji; zapis
+częściowy pamięci podręcznej nie zmniejsza jej; „plan = wykonanie” dla `/updates/check`.
+
+### Plan: Etap 3.0 — kontrakty i fundament serwera (2026-11-30)
+
+Zmienia / dodaje:
+- `vcpkg.json`: wszystkie zależności Etapu 3 naraz (Boost.Asio, Boost.Beast, Boost.JSON, SQLite3, libsodium, zlib),
+  żeby równoległe ścieżki nie zmieniały manifestu i cache vcpkg jednocześnie.
+- `es_api`: DTO tras Etapu 3 z `docs/api/openapi.yaml` (Boost.JSON, parsowanie ze ścisłą walidacją i limitami),
+  tabela tras (metoda, ścieżka, strefa, wymagane uwierzytelnienie, limity ciała), problem+json, wersja API;
+  test zgodności tabeli tras ze ścieżkami `openapi.yaml`.
+- `es_srv_infra` (nowy target): opakowanie SQLite (tylko zapytania z parametrami; lint zakazujący składania SQL z
+  łańcuchów, R3-17), silnik migracji (tylko do przodu, `PRAGMA user_version`, każda migracja w transakcji, WAL,
+  `foreign_keys=ON`), migracja 0001 = pełny schemat z `docs/db/server-schema.md` z `CHECK` generowanymi z X-macro
+  enumów.
+- `es_srv_domain` (nowy target): szkielet encji kont i urządzeń używanych przez DTO.
+- Testy `fast`: migracja pustej bazy, ponowne otwarcie bez zmian, odrzucenie bazy z nowszą wersją, `CHECK` odrzuca
+  nieznaną wartość enumu, klucze obce działają, round-trip DTO, odrzucenie nadmiarowych i błędnych pól, tabela tras
+  zgodna z `openapi.yaml`.
+
+- Utwardzenie z przeglądu bezpieczeństwa (2026-11-30): `Sql` przyjmuje tylko tablice o stałej zawartości (test
+  kompilacji negatywnej), szerszy lint składania SQL, triggery usuwające tokeny przy unieważnieniu urządzenia
+  i wyłączeniu konta, `CHECK(length = 32)` dla hashy SHA-256, `NOT NULL` dla czasów i liczników blokad,
+  `application_id` bazy i odmowa migracji obcego pliku, odrzucanie nazw `:memory:`/`file:`, nazwy urządzeń bez znaków
+  bidi i zerowej szerokości, hasło bez NUL, `-0` i zbyt głęboki JSON odrzucane, testy bez modalnych okien CRT.
+  Odstępstwa schematu dopisane do `docs/db/server-schema.md` („Utwardzenie 3.0”).
+
+Czego NIE dotyka: nasłuchu HTTP, auth, TLS, WS, `es_manifest`, ContentStore, named pipe, `es-admin`, klienta Qt,
+CI poza tym, czego wymagają nowe zależności vcpkg. Z `docs/` zmienia tylko `server-schema.md` (utwardzenie wyżej);
+pozostałe rozbieżności kontraktów zgłaszane użytkownikowi, nie poprawiane po cichu. Rozstrzygnięte 2026-11-30:
+limit `POST /updates/check` 256 KB (THREAT-MODEL poprawiony), stan urządzenia bez cache (R3-07, `server-schema.md`).
+Otwarte: kody 400/422 w R3-15, limit treści tras GET/DELETE (`openapi.yaml` 65536, przegląd sugeruje 0).
+
 ### Plan: identyfikacja wizualna i README (2026-11-30)
 
 Zmienia / dodaje:

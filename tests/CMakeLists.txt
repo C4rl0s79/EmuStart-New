@@ -25,3 +25,16 @@ if(Python3_Interpreter_FOUND)
     COMMAND "${Python3_EXECUTABLE}" -I "${PROJECT_SOURCE_DIR}/tools/check_secret_compare.py" --selftest)
   set_tests_properties(lint.secret_compare_selftest PROPERTIES LABELS fast TIMEOUT 60)
 endif()
+
+# R3-17: SQL serwera tylko z parametrami (lint tekstowy z selftestem; `Sql` jest dodatkowo consteval).
+if(Python3_Interpreter_FOUND)
+  add_test(NAME lint.sql_concat
+    COMMAND "${Python3_EXECUTABLE}" -I "${PROJECT_SOURCE_DIR}/tools/check_sql_concat.py" "${PROJECT_SOURCE_DIR}")
+  set_tests_properties(lint.sql_concat PROPERTIES LABELS fast TIMEOUT 60)
+  add_test(NAME lint.sql_concat_selftest
+    COMMAND "${Python3_EXECUTABLE}" -I "${PROJECT_SOURCE_DIR}/tools/check_sql_concat.py" --selftest)
+  set_tests_properties(lint.sql_concat_selftest PROPERTIES LABELS fast TIMEOUT 60)
+  add_test(NAME lint.sql_concat_cases
+    COMMAND "${Python3_EXECUTABLE}" -I "${PROJECT_SOURCE_DIR}/tools/tests/test_check_sql_concat.py")
+  set_tests_properties(lint.sql_concat_cases PROPERTIES LABELS fast TIMEOUT 60)
+endif()

@@ -31,7 +31,8 @@ function(es_add_library name)
   es_target_defaults(${name})
 
   if(ES_BUILD_TESTS AND ARG_TEST_SOURCES)
-    add_executable(${name}_tests ${ARG_TEST_SOURCES})
+    # Bez modalnych okien asercji CRT/STL na pulpicie (tests/support/no_crt_dialogs.cpp).
+    add_executable(${name}_tests ${ARG_TEST_SOURCES} "${PROJECT_SOURCE_DIR}/tests/support/no_crt_dialogs.cpp")
     target_link_libraries(${name}_tests PRIVATE ${name} ${ARG_TEST_LINK} Catch2::Catch2WithMain)
     # Nazwy przypadków testowych Catch2 muszą być ASCII: CTest przekazuje je w wierszu poleceń (strona kodowa Windows).
     # Testy nie przechodzą przez clang-tidy (makra Catch2 dają szum), reszta ustawień jest wspólna.

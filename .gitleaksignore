@@ -1,0 +1,3 @@
+# Znaleziska gitleaks w historii, które są fałszywymi alarmami (format: commit:plik:reguła:linia).
+# Kanarek testu DTO (sztuczna wartość pola, nie sekret); w nowszym commicie zmienna ma nazwę `kanarek`.
+07c74c9ead31e36a377df927650f328b474bc14c:libs/api/tests/test_dto_boundaries.cpp:generic-api-key:761
