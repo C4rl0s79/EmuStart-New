@@ -5,6 +5,29 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 3a — `es_manifest` (2026-11-30)
+
+Źródło: `docs/spec/es-manifest-v1.md` (z limitem chunka 32 MiB), THREAT-MODEL R3-01…R3-04, ARCHITECTURE §8
+(`es_manifest`: common, crypto, Boost.JSON, zlib; bez Qt i SQLite). Zmienia / dodaje:
+- `libs/manifest` (target `es_manifest`, alias `es::manifest`), wspólny dla serwera i klienta:
+  - kanoniczny JSON: zapis (klucze bajtowo, bez białych znaków, escape tylko `"` i `\`, liczby całkowite < 2^53,
+    bez `null`) i ścisły odczyt (BOM, duplikat klucza, `-0`, wiodące zero, liczba ≥ 2^53, ułamek, `null`, tekst
+    spoza NFC, znak U+0000–U+001F, inna kolejność kluczy albo białe znaki → `non_canonical`; głębokość > 32 →
+    `limit_exceeded`; dokument > 64 MiB → `limit_exceeded`); NFC sprawdzane przez `IsNormalizedString` (Windows);
+  - EsManifest i EsIndex: typy, odczyt, zapis, budowa z sortowaniem, walidacja (§3, §4, §5, §8, §9): ścieżki
+    przez `es_common::safe_rel`, `duplicate_path` i `path_prefix_conflict` po `fold`, ciągłość chunków
+    (`chunk_gap`, `chunk_overlap`, `size_mismatch`), limity, wyrażenia id pakietów (C-24); zgodność manifestu
+    z wpisem jednostki w indeksie (R3-02);
+  - `select_units`, `merge_units` (priorytety §6, `ambiguous_path`), `diff` (§7: `add`, `replace`, `rename_case`,
+    `remove`, źródła chunków, `download_set`, `reuse_bytes`) z kanonicznym zapisem planu;
+  - inflate z limitem: chunk dokładnie do `size` (`decompression_limit`, `size_mismatch`, dane za końcem
+    strumienia, słownik zlib odrzucony), dokument do 64 MiB; weryfikacja SHA-256 chunka (`hash_mismatch`).
+- Testy `fast`: R3-01…R3-04, własności P1–P8 na losowych manifestach (stałe ziarna), P9 jako przeniesione przypadki
+  `DiffManifests` z GogGui (bez SFC i MD5, §7), wydajność odczytu manifestu rzędu MaSzyny (75 tys. chunków).
+
+Czego NIE dotyka: `es_common` (folding zostaje jak w Etapie 2 — rozbieżność z §2 zgłoszona użytkownikowi),
+`es_api`, serwera, klienta, schematu bazy, CI; R3-05 (chunk ze złym SHA-256 poza magazynem) należy do 3c.
+
 ### Plan: weryfikacja archiwum GOG w tle — rewizja ADR 0016 (2026-11-30)
 
 Decyzje użytkownika 2026-11-30. Zmienia tylko dokumenty: ADR 0016 (nowa sekcja „Weryfikacja archiwum GOG w tle”:
