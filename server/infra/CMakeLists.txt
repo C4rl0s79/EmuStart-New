@@ -4,12 +4,14 @@
 es_add_library(es_srv_infra
   ALIAS es::srv_infra
   SOURCES
+    src/account_store.cpp
     src/migrations.cpp
     src/schema_0001.cpp
     src/secret_store.cpp
     src/sqlite.cpp
   PUBLIC_LINK
     es::api
+    es::crypto
     es::srv_domain
   PRIVATE_LINK
     unofficial::sqlite3::sqlite3

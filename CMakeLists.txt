@@ -37,6 +37,7 @@ find_package(OpenSSL REQUIRED)
 find_package(Boost CONFIG REQUIRED COMPONENTS json beast)
 find_package(unofficial-sqlite3 CONFIG REQUIRED)
 find_package(ZLIB REQUIRED)
+find_package(unofficial-sodium CONFIG REQUIRED)
 
 add_subdirectory(libs/common)
 add_subdirectory(libs/crypto)

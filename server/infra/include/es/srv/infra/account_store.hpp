@@ -1,0 +1,119 @@
+#pragma once
+
+// Repozytorium kont, urządzeń, tokenów, kodów i zgłoszeń rejestracji (docs/db/server-schema.md „Konta
+// i urządzenia”). Tylko zapytania z parametrami (R3-17). Hashe sekretów (SHA-256) przychodzą z warstwy wyżej;
+// repozytorium nigdy nie widzi tokenów ani haseł w postaci jawnej. Operacje jednorazowe (zużycie kodu,
+// wydanie tokenu z zgłoszenia) są atomowe: warunek w samym UPDATE i sprawdzenie liczby zmienionych wierszy.
+
+#include "es/api/enums.hpp"
+#include "es/crypto/hash.hpp"
+#include "es/srv/domain/account.hpp"
+#include "es/srv/infra/sqlite.hpp"
+
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace es::srv::infra {
+
+using domain::Id;
+using domain::UnixMs;
+using Hash = crypto::Sha256Digest;
+
+struct EnrollCodeRow {
+    Id id = 0;
+    Id user_id = 0;
+    UnixMs expires_at = 0;
+    std::optional<UnixMs> used_at;
+};
+
+struct PendingRow {
+    domain::EnrollPending request;
+    Hash poll_hash{};
+    std::optional<Id> device_id;
+    std::optional<UnixMs> token_issued_at;
+};
+
+struct AccessTokenRow {
+    Id device_id = 0;
+    UnixMs expires_at = 0;
+};
+
+struct ThrottleRow {
+    std::int64_t fails = 0;
+    UnixMs window_start = 0;
+    UnixMs blocked_until = 0;
+    std::int64_t block_level = 0;
+};
+
+class AccountStore {
+public:
+    explicit AccountStore(Database& db) noexcept : db_(&db) {}
+
+    // ---------------------------------------------------------------------------------------------- konta
+    [[nodiscard]] DbResult<Id> create_user(std::string_view login, std::string_view pw_hash,
+                                           api::UserRole role, UnixMs now);
+    [[nodiscard]] DbResult<std::optional<domain::User>> find_user(Id id);
+    [[nodiscard]] DbResult<std::optional<std::pair<domain::User, std::string>>> find_user_by_login(
+        std::string_view login);  // (konto, pw_hash)
+    [[nodiscard]] DbResult<std::vector<domain::User>> list_users();
+    [[nodiscard]] DbResult<std::int64_t> count_users();
+    [[nodiscard]] DbResult<void> set_password(Id user_id, std::string_view pw_hash);
+    [[nodiscard]] DbResult<void> set_disabled(Id user_id, std::optional<UnixMs> disabled_at);
+
+    // ------------------------------------------------------------------------------------------ urządzenia
+    // `token_hash` może być pusty (urządzenie z zatwierdzonego zgłoszenia przed pierwszym `poll`).
+    [[nodiscard]] DbResult<Id> create_device(Id user_id, std::string_view name,
+                                             const std::optional<Hash>& token_hash, UnixMs now);
+    [[nodiscard]] DbResult<std::optional<domain::DeviceRecord>> find_device(Id id);
+    [[nodiscard]] DbResult<std::optional<domain::DeviceRecord>> find_device_by_token(const Hash& token_hash);
+    [[nodiscard]] DbResult<std::vector<domain::DeviceRecord>> list_devices(Id user_id);
+    [[nodiscard]] DbResult<void> set_device_token(Id device_id, const Hash& token_hash);
+    [[nodiscard]] DbResult<void> touch_device(Id device_id, UnixMs now);
+    // Stan `revoked` + `revoked_at`; trigger usuwa tokeny dostępu. false = brak urządzenia.
+    [[nodiscard]] DbResult<bool> revoke_device(Id device_id, UnixMs now);
+
+    // ---------------------------------------------------------------------------------------- tokeny dostępu
+    [[nodiscard]] DbResult<void> insert_access_token(const Hash& token_hash, Id device_id, UnixMs expires_at);
+    [[nodiscard]] DbResult<std::optional<AccessTokenRow>> find_access_token(const Hash& token_hash);
+    [[nodiscard]] DbResult<void> delete_access_token(const Hash& token_hash);
+    [[nodiscard]] DbResult<int> delete_expired_access_tokens(UnixMs now);
+
+    // ---------------------------------------------------------------------------------------- kody
+    // rejestracji
+    [[nodiscard]] DbResult<Id> insert_enroll_code(const Hash& code_hash, Id user_id,
+                                                  std::string_view created_by, UnixMs now, UnixMs expires_at);
+    [[nodiscard]] DbResult<std::optional<EnrollCodeRow>> find_enroll_code(const Hash& code_hash);
+    // Atomowo: tylko nieużyty i nieprzeterminowany kod. false = ktoś zużył go wcześniej albo wygasł.
+    [[nodiscard]] DbResult<bool> use_enroll_code(Id code_id, UnixMs now);
+
+    // ------------------------------------------------------------------------------------ zgłoszenia
+    // rejestracji
+    [[nodiscard]] DbResult<Id> insert_pending(Id user_id, std::string_view device_name, const Hash& poll_hash,
+                                              std::string_view peer_addr, api::NetworkZone zone, UnixMs now,
+                                              UnixMs expires_at);
+    [[nodiscard]] DbResult<std::optional<PendingRow>> find_pending(Id id);
+    [[nodiscard]] DbResult<std::vector<PendingRow>> list_open_pending(UnixMs now);
+    [[nodiscard]] DbResult<std::int64_t> count_open_pending(std::optional<Id> user_id, UnixMs now);
+    // Atomowo: tylko nierozstrzygnięte i nieprzeterminowane. false = już rozstrzygnięte albo wygasłe.
+    [[nodiscard]] DbResult<bool> decide_pending(Id id, bool allow, std::string_view decided_by,
+                                                std::optional<Id> device_id, UnixMs now);
+    // Atomowo: token urządzenia ze zgłoszenia wydawany tylko raz. false = już wydany.
+    [[nodiscard]] DbResult<bool> mark_token_issued(Id id, UnixMs now);
+
+    // --------------------------------------------------------------------------------------- limity prób
+    [[nodiscard]] DbResult<ThrottleRow> throttle(api::NetworkZone zone, std::string_view addr,
+                                                 std::string_view login);
+    [[nodiscard]] DbResult<void> put_throttle(api::NetworkZone zone, std::string_view addr,
+                                              std::string_view login, const ThrottleRow& row);
+    [[nodiscard]] DbResult<void> clear_throttle(api::NetworkZone zone, std::string_view addr,
+                                                std::string_view login);
+
+    [[nodiscard]] Database& db() noexcept { return *db_; }
+
+private:
+    Database* db_;
+};
+
+}  // namespace es::srv::infra
