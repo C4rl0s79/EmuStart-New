@@ -14,6 +14,7 @@ es_add_library(es_api
     tests/test_enums.cpp
     tests/test_enums_edge.cpp
     tests/test_errors.cpp
+    tests/test_events.cpp
     tests/test_routes.cpp)
 
 # Zgodność enumów z docs/spec/enums.md i docs/api/openapi.yaml (stdlib Pythona, bez parsera YAML).

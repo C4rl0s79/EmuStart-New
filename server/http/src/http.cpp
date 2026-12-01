@@ -219,16 +219,49 @@ Dispatcher::Dispatcher(app::AuthService& auth, app::LibraryService& library, Ser
     }
 }
 
-Response Dispatcher::handle(const Request& req, const Context& ctx) {
+std::optional<Response> Dispatcher::check_host_and_origin(const Request& req) const {
     // 1. Host z listy nazw serwera (DNS rebinding, R3-11).
     const auto host_it = req.find(bhttp::field::host);
     if (host_it == req.end() ||
         std::ranges::find(identity_.hosts, host_without_port(host_it->value())) == identity_.hosts.end()) {
         return problem(ErrorCode::bad_request, "nieznany Host");
     }
-    // 2. Żądanie z przeglądarki (Origin) nie ma tu czego szukać (T-15).
+    // 2. Żądanie z przeglądarki (Origin) nie ma tu czego szukać (T-15, cross-site WebSocket hijacking).
     if (req.find(bhttp::field::origin) != req.end()) {
         return problem(ErrorCode::forbidden);
+    }
+    return std::nullopt;
+}
+
+std::expected<EventsAdmission, Response> Dispatcher::admit_events(const Request& req) {
+    if (auto rejected = check_host_and_origin(req)) {
+        return std::unexpected(std::move(*rejected));
+    }
+    // Token nigdy w URL: jakikolwiek parametr query → 400 przed upgrade.
+    if (req.target().find('?') != std::string_view::npos) {
+        return std::unexpected(problem(ErrorCode::bad_request, "kanał zdarzeń nie przyjmuje parametrów"));
+    }
+    EventsAdmission out;
+    const auto auth_it = req.find(bhttp::field::authorization);
+    if (auth_it == req.end()) {
+        return out;
+    }
+    const std::string_view value = auth_it->value();
+    if (!value.starts_with("Bearer ")) {
+        return std::unexpected(problem(ErrorCode::unauthorized));
+    }
+    out.access_token = std::string(value.substr(7));
+    auto who = auth_->authenticate(out.access_token);
+    if (!who) {
+        return std::unexpected(problem(who.error()));
+    }
+    out.principal = std::move(*who);
+    return out;
+}
+
+Response Dispatcher::handle(const Request& req, const Context& ctx) {
+    if (auto rejected = check_host_and_origin(req)) {
+        return std::move(*rejected);
     }
     // 3. Trasa. Brak (także /admin/*, które w sieci nie istnieją) i zła metoda → 404.
     bool known_method = false;
