@@ -80,6 +80,7 @@ public:
         --total_;
         if (--per_addr_[addr] == 0) {
             per_addr_.erase(addr);
+            rate_.erase(addr);  // limit na sekundę dotyczy otwartych połączeń; bez tego mapa rośnie bez końca
         }
     }
     bool allow_request(const std::string& addr) {
@@ -120,6 +121,22 @@ struct TlsServer::Impl {
             return dispatcher->handle(req, ctx_);
         } catch (const std::exception&) {
             return problem(api::ErrorCode::internal);
+        }
+    }
+
+    awaitable<void> maintenance_loop() {
+        asio::steady_timer timer(ioc);
+        for (;;) {
+            timer.expires_after(options.maintenance_period);
+            auto [ec] = co_await timer.async_wait(kTuple);
+            if (ec) {
+                co_return;
+            }
+            const std::lock_guard lock(hub->db_mutex());
+            try {
+                options.maintenance();
+            } catch (const std::exception&) {  // NOLINT(bugprone-empty-catch): następny takt spróbuje znowu
+            }
         }
     }
 
@@ -175,24 +192,8 @@ struct TlsServer::Impl {
                 break;
             }
             // Limit treści z tabeli tras, sprawdzany przed odczytem treści (413 bez czytania).
-            bool known = true;
-            api::HttpMethod method = api::HttpMethod::get;
-            switch (parser.get().method()) {
-                case bhttp::verb::get:
-                    method = api::HttpMethod::get;
-                    break;
-                case bhttp::verb::post:
-                    method = api::HttpMethod::post;
-                    break;
-                case bhttp::verb::put:
-                    method = api::HttpMethod::put;
-                    break;
-                case bhttp::verb::delete_:
-                    method = api::HttpMethod::delete_;
-                    break;
-                default:
-                    known = false;
-            }
+            bool known = false;
+            const api::HttpMethod method = method_of(parser.get().method(), known);
             std::string_view target = parser.get().target();
             target = target.substr(0, target.find('?'));
             const bool is_events = target == kEventsPath;
@@ -649,6 +650,9 @@ std::expected<std::unique_ptr<TlsServer>, std::string> TlsServer::start(TlsServe
     asio::co_spawn(impl->ioc, impl->every(impl->options.events.tick, &EventHub::tick), asio::detached);
     asio::co_spawn(impl->ioc, impl->every(impl->options.events.revalidate, &EventHub::revalidate),
                    asio::detached);
+    if (impl->options.maintenance) {
+        asio::co_spawn(impl->ioc, impl->maintenance_loop(), asio::detached);
+    }
     for (unsigned i = 0; i < std::max(1U, impl->options.threads); ++i) {
         impl->threads.emplace_back([raw = impl.get()] { raw->ioc.run(); });
     }

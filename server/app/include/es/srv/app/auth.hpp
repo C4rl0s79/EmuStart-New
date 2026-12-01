@@ -88,6 +88,10 @@ public:
     // `revoked`: urządzenie unieważnione albo usunięte; `denied`: konto wyłączone lub inny powód odmowy.
     [[nodiscard]] AuthResult<DeviceAccess> device_access(Id device_id);
     [[nodiscard]] AuthResult<void> logout(std::string_view access_token);
+    // Sprzątanie okresowe (audyt 2026-12-01 pkt 1 i 3): wygasłe tokeny dostępu i wiersze limitów prób,
+    // których blokada i okno minęły dawniej niż `max(fail_window_ms, max_block_ms)` (eskalacja blokad zostaje
+    // na ten czas).
+    [[nodiscard]] AuthResult<void> purge_expired();
 
     // -------------------------------------------------------- zatwierdzanie (admin w kliencie albo panel)
     [[nodiscard]] AuthResult<std::vector<api::EnrollRequestInfo>> list_pending();

@@ -263,3 +263,32 @@ TEST_CASE("Auth: w strefie publicznej kolejne blokady sa dluzsze, najwyzej 24 h"
         expected = std::min<UnixMs>(expected * 2, 24LL * 60 * 60 * 1000);
     }
 }
+
+TEST_CASE("Auth audyt 2026-12-01: sprzatanie usuwa wygasle tokeny i stare limity prob", "[fast][auth]") {
+    Fixture f;
+    const auto count = [&f](es::srv::infra::Sql sql) {
+        auto s = f.db.prepare(sql);
+        REQUIRE(s.has_value());
+        REQUIRE(s->step().value());
+        return s->column_int(0);
+    };
+    const EnrollCode code = f.auth.create_enroll_code(f.alice, "local:x").value();
+    const auto dev = f.auth.enroll(Fixture::request(kHasloTestowe, code.code), kHome).value();
+    REQUIRE(f.auth.issue_access_token(*dev.device_token, kHome).has_value());
+    CHECK(f.auth.enroll(Fixture::request(kZleHaslo), kHome).has_value() == false);
+    CHECK(count("SELECT COUNT(*) FROM access_tokens") == 1);
+    REQUIRE(count("SELECT COUNT(*) FROM auth_throttle") > 0);
+
+    REQUIRE(f.auth.purge_expired().has_value());  // nic jeszcze nie wygasło
+    CHECK(count("SELECT COUNT(*) FROM access_tokens") == 1);
+    REQUIRE(count("SELECT COUNT(*) FROM auth_throttle") > 0);
+
+    f.clock += 60LL * 60 * 1000;  // token dostępu wygasa po 1 h, limity zostają (eskalacja do 24 h)
+    REQUIRE(f.auth.purge_expired().has_value());
+    CHECK(count("SELECT COUNT(*) FROM access_tokens") == 0);
+    REQUIRE(count("SELECT COUNT(*) FROM auth_throttle") > 0);
+
+    f.clock += 24LL * 60 * 60 * 1000;
+    REQUIRE(f.auth.purge_expired().has_value());
+    CHECK(count("SELECT COUNT(*) FROM auth_throttle") == 0);
+}

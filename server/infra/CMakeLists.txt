@@ -8,6 +8,7 @@ es_add_library(es_srv_infra
     src/atomic_file.cpp
     src/cert_store.cpp
     src/game_store.cpp
+    src/job_store.cpp
     src/library_store.cpp
     src/media_store.cpp
     src/migrations.cpp
@@ -26,6 +27,7 @@ es_add_library(es_srv_infra
     tests/test_cert_store.cpp
     tests/test_hardening.cpp
     tests/test_infra_edge.cpp
+    tests/test_job_store.cpp
     tests/test_library_store.cpp
     tests/test_media_store.cpp
     tests/test_migrations.cpp

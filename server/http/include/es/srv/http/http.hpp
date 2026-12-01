@@ -44,6 +44,9 @@ struct RouteMatch {
     [[nodiscard]] std::optional<std::string_view> param(std::string_view name) const;
 };
 
+// Metoda Beast → `HttpMethod`; `known = false` dla metod spoza kontraktu (jedyne mapowanie, także TlsServer).
+[[nodiscard]] api::HttpMethod method_of(bhttp::verb v, bool& known) noexcept;
+
 // Ścieżka bez zapytania, z prefiksem /api/v1. Trasa dosłowna wygrywa z parametryczną.
 [[nodiscard]] std::optional<RouteMatch> match_route(api::HttpMethod method, std::string_view path);
 

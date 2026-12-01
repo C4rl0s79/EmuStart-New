@@ -5,6 +5,48 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 3c-1 — framework zadań w tle z bramką dysku i poprawki audytu 2026-12-01 (2026-12-01)
+
+Decyzje użytkownika (2026-12-01): `es-imgdec` przechodzi z 3b-4c do 3c, razem z `launchbox_sync` i `media_fetch`,
+jedynymi jego wywołującymi; audyt `docs/security/AUDYT-2026-12-01.md` wchodzi w tym PR razem z poprawkami. Źródło:
+ADR 0016 („Dzielenie macierzy z innymi programami”, „Podział prac”), server-schema `jobs`, `job_checkpoints`, enumy
+`ServerJobKind`, `ServerJobState`. Zmienia / dodaje:
+- `es_srv_domain` (czysta logika, bez I/O):
+  - opóźnienie ponowienia po błędzie (wykładnicze z górnym limitem) i limit prób;
+  - `DiskGate` — sterownik AIMD liczby równoległych odczytów (1–8): opóźnienie odczytu powyżej progu względem
+    wartości bazowej → połowa odczytów, a na 1 → pauza; poniżej → +1; aktywne transfery klientów → czekaj.
+    Wejściem są pomiary, które podaje wywołujący.
+- `es_srv_infra`: `JobStore` na `jobs` i `job_checkpoints`:
+  - dodanie zadania bez duplikatu: aktywne zadanie tego samego `kind` i `target` jest zwracane, a nie dublowane;
+  - pobranie najbliższego zadania do wykonania (`queued` albo `retry_wait` z minionym `next_run_at`, potem
+    priorytet), z przejściem w `running` w jednej transakcji;
+  - postęp, punkty kontrolne (klucz → wartość), zakończenie, błąd (`retry_wait` z `next_run_at` albo `failed`
+    po limicie prób), anulowanie;
+  - przy starcie: `running` → `queued`, czyli wznowienie od punktu kontrolnego.
+- `es_srv_app`: `JobExecutor` — rejestr obsługi według `ServerJobKind`. `run_one(now)` wykonuje jedną paczkę pracy
+  najbliższego zadania. Obsługa zwraca jeden z wyników: koniec, „jest dalej” (wraca do kolejki od punktu
+  kontrolnego), błąd przejściowy albo błąd trwały. Wyjątek obsługi = błąd przejściowy, nigdy utrata zadania.
+- Poprawki z audytu:
+  - pkt 1: `PublicGate::leave` usuwa `rate_[addr]` razem z `per_addr_[addr]`; `AccountStore` kasuje wiersze
+    `auth_throttle` z minioną blokadą i oknem;
+  - pkt 3: `AuthService::purge_expired` usuwa wygasłe tokeny dostępu i wiersze `auth_throttle`, których blokada
+    i okno minęły dawniej niż `max(fail_window_ms, max_block_ms)` (eskalacja blokad zostaje na ten czas);
+    `TlsServerOptions::maintenance` woła je co godzinę pod `db_mutex` (podłączenie przy spięciu `es-server`);
+  - pkt 4: jedno mapowanie `verb` → `HttpMethod` (`method_of` w `http.hpp`, użyte w `tls_server.cpp`);
+  - pkt 5: `Cache-Control: private` w `getMedia`.
+- Testy `fast`: zadanie nie jest dublowane; kolejność według `next_run_at` i priorytetu; przejęte `running` wraca do
+  kolejki po restarcie z zachowanymi punktami kontrolnymi; `retry_wait` aż do `failed`; anulowanie; wyjątek obsługi;
+  AIMD (spadek do pauzy, powolny wzrost, granice 1–8); czyszczenie tokenów i `auth_throttle`; `Cache-Control`.
+  Czyszczenie `rate_` bez testu (klasa wewnętrzna `tls_server.cpp`, jedna linia).
+
+Czego NIE dotyka:
+- pętli wątku wykonawcy i spięcia z `server/main` (zaślepka zostaje do spięcia `es-server`);
+- trybu tła Windows (`THREAD_MODE_BACKGROUND_BEGIN`), liczników dysku Windows i okna nocnego;
+- harmonogramu zadań okresowych (Scheduler);
+- konkretnych zadań (`gc`, `rom_index`, `gog_verify`), ContentStore, ChunkSets, `/updates/check`;
+- audytu pkt 2 (praca pod `db_mutex`; wejdzie przy spięciu `main`);
+- enumów i schematu (bez migracji).
+
 ### Plan: Etap 3b-4b — magazyn grafik i `GET /media/{sha256}` (2026-12-01)
 
 3b-4 dalej podzielone: 3b-4b (ten PR) — przechowywanie i serwowanie wariantów; 3b-4c — `es-imgdec` (osobny proces

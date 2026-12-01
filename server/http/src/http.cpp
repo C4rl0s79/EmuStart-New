@@ -75,7 +75,9 @@ std::vector<std::string_view> segments(std::string_view path) {
     return out;
 }
 
-api::HttpMethod method_of(bhttp::verb v, bool& known) {
+}  // namespace
+
+api::HttpMethod method_of(bhttp::verb v, bool& known) noexcept {
     known = true;
     switch (v) {
         case bhttp::verb::get:
@@ -91,8 +93,6 @@ api::HttpMethod method_of(bhttp::verb v, bool& known) {
             return api::HttpMethod::get;
     }
 }
-
-}  // namespace
 
 std::optional<RouteMatch> match_route(api::HttpMethod method, std::string_view path) {
     if (!path.starts_with(api::kApiPrefix) || path.size() == api::kApiPrefix.size() ||
@@ -499,7 +499,7 @@ Response Dispatcher::handle(const Request& req, const Context& ctx) {
             const std::string etag = "\"" + crypto::to_hex((*file)->sha256) + "\"";
             Response res{bhttp::status::ok, 11};
             res.set(bhttp::field::etag, etag);
-            res.set(bhttp::field::cache_control, "public, max-age=31536000, immutable");
+            res.set(bhttp::field::cache_control, "private, max-age=31536000, immutable");
             res.set("X-Content-Type-Options", "nosniff");
             if (etag_matches(req, etag)) {
                 res.result(bhttp::status::not_modified);

@@ -400,6 +400,14 @@ AuthResult<void> AuthService::logout(std::string_view access_token) {
     return {};
 }
 
+AuthResult<void> AuthService::purge_expired() {
+    const UnixMs now = now_();
+    ES_DB(tokens, store_->delete_expired_access_tokens(now));
+    ES_DB(throttle,
+          store_->delete_stale_throttle(now - std::max(config_.fail_window_ms, config_.max_block_ms)));
+    return {};
+}
+
 // --------------------------------------------------------------------------------------------- zatwierdzanie
 AuthResult<std::vector<api::EnrollRequestInfo>> AuthService::list_pending() {
     const UnixMs now = now_();

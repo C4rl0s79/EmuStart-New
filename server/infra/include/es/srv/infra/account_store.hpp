@@ -107,6 +107,8 @@ public:
                                                  std::string_view login);
     [[nodiscard]] DbResult<void> put_throttle(api::NetworkZone zone, std::string_view addr,
                                               std::string_view login, const ThrottleRow& row);
+    // Wiersze z blokadą i oknem zakończonymi najpóźniej w `cutoff` (audyt 2026-12-01 pkt 1); zwraca liczbę.
+    [[nodiscard]] DbResult<int> delete_stale_throttle(UnixMs cutoff);
     [[nodiscard]] DbResult<void> clear_throttle(api::NetworkZone zone, std::string_view addr,
                                                 std::string_view login);
 

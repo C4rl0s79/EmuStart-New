@@ -12,6 +12,7 @@
 #include <chrono>
 #include <cstddef>
 #include <expected>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -50,6 +51,9 @@ struct TlsServerOptions {
     std::chrono::milliseconds idle_timeout{30'000};
     PublicLimits public_limits;
     EventsOptions events;
+    // Sprzątanie bazy (np. `AuthService::purge_expired`), wołane co `maintenance_period` pod `db_mutex`.
+    std::function<void()> maintenance;
+    std::chrono::milliseconds maintenance_period{60LL * 60 * 1000};
 };
 
 class TlsServer {
