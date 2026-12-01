@@ -198,6 +198,74 @@ struct LibraryPage {
     friend bool operator==(const LibraryPage&, const LibraryPage&) = default;
 };
 
+// ---------------------------------------------------------------------------------------------- szczegóły
+// gry
+inline constexpr std::size_t kMaxDescriptionBlocks = 512;
+inline constexpr std::size_t kMaxDescriptionSpans = 64;
+inline constexpr std::size_t kMaxSpanChars = 4096;  // punkty kodowe
+
+// Zsanityzowany opis (ADR 0012, T-63): struktura, nie HTML. Klient renderuje span jako `Text.PlainText`.
+struct DescriptionSpan {
+    std::string t;  // 1–4096 znaków, bez znaków sterujących poza \t i \n
+    bool b = false;
+    bool i = false;
+
+    friend bool operator==(const DescriptionSpan&, const DescriptionSpan&) = default;
+};
+
+struct DescriptionBlock {
+    DescriptionBlockType type = DescriptionBlockType::paragraph;
+    std::vector<DescriptionSpan> spans;  // 1–64
+
+    friend bool operator==(const DescriptionBlock&, const DescriptionBlock&) = default;
+};
+
+struct GameDescription {
+    std::vector<DescriptionBlock> blocks;  // ≤ 512
+    DescriptionSource source = DescriptionSource::manual;
+    std::string lang;  // BCP 47
+    DescriptionRefState ref_state = DescriptionRefState::none;
+
+    friend bool operator==(const GameDescription&, const GameDescription&) = default;
+};
+
+struct GameExt {
+    std::optional<std::string> gog_product_id;  // ^[0-9]{1,20}$
+    std::optional<std::int64_t> steam_appid;    // 1–4294967295
+
+    friend bool operator==(const GameExt&, const GameExt&) = default;
+};
+
+struct GameMeta {
+    std::optional<std::string> developer;
+    std::optional<std::string> publisher;
+    std::optional<std::vector<std::string>> genres;  // ≤ 16, każdy ≤ 64 znaki
+    std::optional<std::string> release_date;         // RRRR-MM-DD
+    std::optional<std::string> serial;               // ^[A-Z0-9._-]{1,32}$
+    std::optional<int> discs;                        // 1–16
+
+    friend bool operator==(const GameMeta&, const GameMeta&) = default;
+};
+
+// `GET /games/{id}`. `media`, `packages` i `dlcs` są w JSON zawsze (puste), dopóki nie powstaną ścieżki
+// grafik (3b-4b), pakietów (3c) i GOG (5a); parser odrzuca niepuste, bo ich elementów ten DTO jeszcze nie
+// opisuje. `variants` i `me` dochodzą z ROM-ami (Etap 4).
+struct GameDetails {
+    std::int64_t id = 0;
+    GameSource source = GameSource::gog;
+    std::optional<std::string> system_id;
+    std::string title;
+    std::string sort_title;
+    std::optional<int> year;
+    std::int64_t rev = 1;
+    std::optional<GameExt> ext;
+    std::optional<GameMeta> meta;
+    std::optional<GameDescription> description;
+    std::vector<std::string> languages;  // unikalne, ≤ 64
+
+    friend bool operator==(const GameDetails&, const GameDetails&) = default;
+};
+
 // Parametry zapytania `GET /library` (bez `?`). Tryb wynika z `since` albo `cursor` (oba naraz → 400).
 struct LibraryQuery {
     std::optional<std::int64_t> since;
@@ -248,7 +316,8 @@ struct Problem {
 // Zapytanie `GET /library`: nieznany albo powtórzony parametr, `since` razem z `cursor`, pusta wartość →
 // `bad_request` (400); liczba spoza zakresu albo kursor spoza wzorca → `validation_failed` (422).
 [[nodiscard]] ParseResult<LibraryQuery> parse_library_query(std::string_view query) noexcept;
-[[nodiscard]] bool valid_cursor(std::string_view s) noexcept;  // ^[A-Za-z0-9_-]{1,256}$
+[[nodiscard]] bool valid_cursor(std::string_view s) noexcept;     // ^[A-Za-z0-9_-]{1,256}$
+[[nodiscard]] bool is_language_tag(std::string_view s) noexcept;  // BCP 47 wg wzorca `LanguageTag`
 
 // Odpowiedzi (klient): limit `kMaxResponseBody`.
 [[nodiscard]] ParseResult<ServerInfo> parse_server_info(std::string_view body) noexcept;
@@ -259,6 +328,10 @@ struct Problem {
 [[nodiscard]] ParseResult<Problem> parse_problem(std::string_view body) noexcept;
 // Limit `kMaxLibraryPageBody`.
 [[nodiscard]] ParseResult<LibraryPage> parse_library_page(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<GameDetails> parse_game_details(std::string_view body) noexcept;
+// Bloki opisu zapisane przez serwer (`descriptions.blocks_json`); te same reguły co w `GameDetails`.
+[[nodiscard]] ParseResult<std::vector<DescriptionBlock>> parse_description_blocks(
+    std::string_view body) noexcept;
 
 // ----------------------------------------------------------------------------------------------------
 // serializacja
@@ -276,5 +349,7 @@ struct Problem {
 [[nodiscard]] std::string to_json(const Problem& value);
 [[nodiscard]] std::string to_json(const LibraryItem& value);
 [[nodiscard]] std::string to_json(const LibraryPage& value);
+[[nodiscard]] std::string to_json(const GameDetails& value);
+[[nodiscard]] std::string to_json(const std::vector<DescriptionBlock>& blocks);
 
 }  // namespace es::api

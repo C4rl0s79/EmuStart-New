@@ -8,6 +8,7 @@
 #include "es/api/enums.hpp"
 #include "es/api/routes.hpp"
 #include "es/srv/app/auth.hpp"
+#include "es/srv/app/games.hpp"
 #include "es/srv/app/library.hpp"
 
 #include <boost/asio/ip/address.hpp>
@@ -67,8 +68,8 @@ struct EventsAdmission {
 
 class Dispatcher {
 public:
-    Dispatcher(app::AuthService& auth, app::LibraryService& library, ServerIdentity identity,
-               std::function<app::UnixMs()> now);
+    Dispatcher(app::AuthService& auth, app::LibraryService& library, app::GameService& games,
+               ServerIdentity identity, std::function<app::UnixMs()> now);
 
     [[nodiscard]] Response handle(const Request& request, const Context& ctx);
 
@@ -87,6 +88,7 @@ private:
 
     app::AuthService* auth_;
     app::LibraryService* library_;
+    app::GameService* games_;
     ServerIdentity identity_;
     std::function<app::UnixMs()> now_;
 };

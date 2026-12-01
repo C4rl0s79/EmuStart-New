@@ -170,6 +170,80 @@ bool valid_system_id(std::string_view s) noexcept {
         return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
     });
 }
+// Tekst spanu: bez znaków sterujących poza \t i \n (wzorzec openapi `DescriptionBlocks`).
+bool valid_span_text(std::string_view s) noexcept {
+    const std::size_t n = code_points(s);
+    return n >= 1 && n <= kMaxSpanChars && std::ranges::none_of(s, [](char c) {
+               const auto u = static_cast<unsigned char>(c);
+               return (u < 0x20U && u != 0x09U && u != 0x0AU) || u == 0x7FU;
+           });
+}
+bool valid_language_tag(std::string_view s) noexcept {
+    if (s.size() > 35) {
+        return false;
+    }
+    std::size_t i = 0;
+    const auto alpha = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); };
+    while (i < s.size() && alpha(s[i])) {
+        ++i;
+    }
+    if (i < 2 || i > 3) {
+        return false;
+    }
+    int subtags = 0;
+    while (i < s.size()) {
+        if (s[i] != '-' || ++subtags > 3) {
+            return false;
+        }
+        const std::size_t start = ++i;
+        while (i < s.size() && is_alnum(s[i])) {
+            ++i;
+        }
+        if (i - start < 2 || i - start > 8) {
+            return false;
+        }
+    }
+    return true;
+}
+bool valid_gog_product_id(std::string_view s) noexcept {
+    return !s.empty() && s.size() <= 20 &&
+           std::ranges::all_of(s, [](char c) { return c >= '0' && c <= '9'; });
+}
+bool valid_serial(std::string_view s) noexcept {
+    return !s.empty() && s.size() <= 32 && std::ranges::all_of(s, [](char c) {
+        return (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-';
+    });
+}
+bool valid_genre(std::string_view s) noexcept {
+    return code_points(s) <= 64 && no_controls(s);
+}
+// RRRR-MM-DD z poprawnym miesiącem i dniem (z latami przestępnymi).
+bool valid_date(std::string_view s) noexcept {
+    if (s.size() != 10 || s[4] != '-' || s[7] != '-') {
+        return false;
+    }
+    int v[3] = {0, 0, 0};
+    const std::size_t starts[3] = {0, 5, 8};
+    const std::size_t lens[3] = {4, 2, 2};
+    for (int k = 0; k < 3; ++k) {
+        for (std::size_t j = 0; j < lens[k]; ++j) {
+            const char c = s[starts[k] + j];
+            if (c < '0' || c > '9') {
+                return false;
+            }
+            v[k] = (v[k] * 10) + (c - '0');
+        }
+    }
+    const int y = v[0];
+    const int m = v[1];
+    const int d = v[2];
+    if (m < 1 || m > 12 || d < 1) {
+        return false;
+    }
+    const bool leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+    constexpr int kDays[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    return d <= kDays[m - 1] + ((m == 2 && leap) ? 1 : 0);
+}
 bool has_token_body(std::string_view s, std::string_view prefix) noexcept {
     return s.size() == prefix.size() + 43 && s.starts_with(prefix) &&
            all_of_chars(s.substr(prefix.size()), is_base64url);
@@ -295,6 +369,15 @@ public:
     }
     int small_int(std::string_view key, std::int64_t lo, std::int64_t hi) {
         return static_cast<int>(int_in(require(key), key, lo, hi));
+    }
+
+    // Wartość logiczna pola już znalezionego przez `find` (pole opcjonalne z domyślnym false).
+    bool boolean_value(std::string_view key) {
+        const json::value* v = obj_->if_contains(key);
+        if (v == nullptr || !v->is_bool()) {
+            invalid(child_pointer(pointer_, key), "oczekiwano wartości logicznej");
+        }
+        return v->get_bool();
     }
 
     bool boolean(std::string_view key) {
@@ -640,6 +723,70 @@ LibraryItem read_library_item(const json::value& v, const std::string& ptr) {
     return out;
 }
 
+DescriptionSpan read_span(const json::value& v, const std::string& ptr) {
+    Scope o(v, ptr, {"t", "b", "i"});
+    DescriptionSpan out;
+    out.t = o->str("t", valid_span_text, "t");
+    out.b = o->find("b") != nullptr && o->boolean_value("b");
+    out.i = o->find("i") != nullptr && o->boolean_value("i");
+    o.done();
+    return out;
+}
+
+DescriptionBlock read_block(const json::value& v, const std::string& ptr) {
+    Scope o(v, ptr, {"type", "spans"});
+    DescriptionBlock out;
+    out.type = o->enum_of<DescriptionBlockType>("type");
+    out.spans = o->array("spans", kMaxDescriptionSpans, read_span);
+    if (out.spans.empty()) {
+        invalid(child_pointer(ptr, "spans"), "blok bez tekstu");
+    }
+    o.done();
+    return out;
+}
+
+std::vector<DescriptionBlock> read_blocks(const json::value& v, const std::string& ptr) {
+    const json::array* arr = v.if_array();
+    if (arr == nullptr) {
+        invalid(ptr, "oczekiwano tablicy");
+    }
+    if (arr->size() > kMaxDescriptionBlocks) {
+        invalid(ptr, "za dużo elementów");
+    }
+    std::vector<DescriptionBlock> out;
+    out.reserve(arr->size());
+    for (std::size_t i = 0; i < arr->size(); ++i) {
+        out.push_back(read_block((*arr)[i], index_pointer(ptr, i)));
+    }
+    return out;
+}
+
+std::vector<std::string> read_unique_strings(const json::value& v, const std::string& ptr, std::size_t max,
+                                             bool (*valid)(std::string_view) noexcept) {
+    const json::array* arr = v.if_array();
+    if (arr == nullptr || arr->size() > max) {
+        invalid(ptr, arr == nullptr ? "oczekiwano tablicy" : "za dużo elementów");
+    }
+    std::vector<std::string> out;
+    out.reserve(arr->size());
+    for (std::size_t i = 0; i < arr->size(); ++i) {
+        const json::value& e = (*arr)[i];
+        if (!e.is_string() || !valid(std::string_view{e.get_string()})) {
+            invalid(index_pointer(ptr, i), "niepoprawna wartość");
+        }
+        out.emplace_back(e.get_string());
+    }
+    return out;
+}
+
+void require_empty_array(Obj& o, std::string_view key) {
+    const json::value& v = o.child(key);
+    const json::array* arr = v.if_array();
+    if (arr == nullptr || !arr->empty()) {
+        invalid(child_pointer(o.pointer(), key), "elementy tej tablicy nie są jeszcze obsługiwane");
+    }
+}
+
 bool valid_problem_type(std::string_view s) noexcept {
     constexpr std::string_view prefix = "urn:es:problem:";
     if (!s.starts_with(prefix) || s.size() > 64) {
@@ -705,6 +852,36 @@ json::value to_value(const LibraryItem& v) {
         o["flags"] = std::move(flags);
     }
     return o;
+}
+
+json::value blocks_value(const std::vector<DescriptionBlock>& blocks) {
+    json::array arr;
+    arr.reserve(blocks.size());
+    for (const DescriptionBlock& b : blocks) {
+        json::array spans;
+        spans.reserve(b.spans.size());
+        for (const DescriptionSpan& s : b.spans) {
+            json::object span{{"t", s.t}};
+            if (s.b) {
+                span["b"] = true;
+            }
+            if (s.i) {
+                span["i"] = true;
+            }
+            spans.emplace_back(std::move(span));
+        }
+        arr.emplace_back(json::object{{"type", std::string(to_string(b.type))}, {"spans", std::move(spans)}});
+    }
+    return arr;
+}
+
+json::array strings_value(const std::vector<std::string>& items) {
+    json::array arr;
+    arr.reserve(items.size());
+    for (const std::string& s : items) {
+        arr.emplace_back(s);
+    }
+    return arr;
 }
 
 // Liczba całkowita zapytania: same cyfry, bez zer wiodących (poza "0"), ≤ 16 cyfr.
@@ -951,6 +1128,10 @@ Problem make_problem(const ApiError& error, std::string_view instance) {
 }
 
 // ================================================================================================ parsery
+bool is_language_tag(std::string_view s) noexcept {
+    return valid_language_tag(s);
+}
+
 bool valid_cursor(std::string_view s) noexcept {
     return !s.empty() && s.size() <= 256 && all_of_chars(s, is_base64url);
 }
@@ -1175,6 +1356,75 @@ ParseResult<LibraryPage> parse_library_page(std::string_view body) noexcept {
     });
 }
 
+ParseResult<std::vector<DescriptionBlock>> parse_description_blocks(std::string_view body) noexcept {
+    return parse_dto<std::vector<DescriptionBlock>>(body, kMaxResponseBody,
+                                                    [](const json::value& v) { return read_blocks(v, ""); });
+}
+
+ParseResult<GameDetails> parse_game_details(std::string_view body) noexcept {
+    return parse_dto<GameDetails>(body, kMaxResponseBody, [](const json::value& v) {
+        Scope o(v, "",
+                {"id", "source", "system_id", "title", "sort_title", "year", "rev", "ext", "meta",
+                 "description", "media", "packages", "languages", "dlcs"});
+        GameDetails out;
+        out.id = o->id("id");
+        out.source = o->enum_of<GameSource>("source");
+        out.system_id = o->str_opt("system_id", valid_system_id, "system_id");
+        out.title = o->str("title", valid_title, "title");
+        out.sort_title = o->str("sort_title", valid_title, "sort_title");
+        out.year = o->small_int_opt("year", 1950, 2100);
+        out.rev = o->id("rev");
+        if (const json::value* ext = o->find("ext")) {
+            Scope e(*ext, "/ext", {"gog_product_id", "steam_appid"});
+            GameExt g;
+            g.gog_product_id = e->str_opt("gog_product_id", valid_gog_product_id, "gog_product_id");
+            if (const json::value* app = e->find("steam_appid")) {
+                if (!app->is_int64() || app->get_int64() < 1 || app->get_int64() > 4294967295LL) {
+                    invalid("/ext/steam_appid", "liczba poza zakresem");
+                }
+                g.steam_appid = app->get_int64();
+            }
+            e.done();
+            out.ext = std::move(g);
+        }
+        if (const json::value* meta = o->find("meta")) {
+            Scope m(*meta, "/meta", {"developer", "publisher", "genres", "release_date", "serial", "discs"});
+            GameMeta g;
+            g.developer = m->str_opt("developer", valid_display_text, "developer");
+            g.publisher = m->str_opt("publisher", valid_display_text, "publisher");
+            if (const json::value* genres = m->find("genres")) {
+                g.genres = read_unique_strings(*genres, "/meta/genres", 16, valid_genre);
+            }
+            g.release_date = m->str_opt("release_date", valid_date, "release_date");
+            g.serial = m->str_opt("serial", valid_serial, "serial");
+            g.discs = m->small_int_opt("discs", 1, 16);
+            m.done();
+            out.meta = std::move(g);
+        }
+        if (const json::value* d = o->find("description")) {
+            Scope s(*d, "/description", {"blocks", "source", "lang", "ref_state"});
+            GameDescription g;
+            g.blocks = read_blocks(s->child("blocks"), "/description/blocks");
+            g.source = s->enum_of<DescriptionSource>("source");
+            g.lang = s->str("lang", valid_language_tag, "lang");
+            g.ref_state = s->enum_of<DescriptionRefState>("ref_state");
+            s.done();
+            out.description = std::move(g);
+        }
+        require_empty_array(*o, "media");
+        require_empty_array(*o, "packages");
+        require_empty_array(*o, "dlcs");
+        out.languages = read_unique_strings(o->child("languages"), "/languages", 64, valid_language_tag);
+        auto sorted = out.languages;
+        std::ranges::sort(sorted);
+        if (std::ranges::adjacent_find(sorted) != sorted.end()) {
+            invalid("/languages", "powtórzone elementy");
+        }
+        o.done();
+        return out;
+    });
+}
+
 ParseResult<Problem> parse_problem(std::string_view body) noexcept {
     return parse_dto<Problem>(body, kMaxResponseBody, [](const json::value& v) {
         Scope o(v, "", {"type", "title", "status", "detail", "instance", "code", "errors", "retry_after_s"});
@@ -1342,6 +1592,67 @@ std::string to_json(const LibraryPage& v) {
                      {"upserts", items_of(v.upserts)},
                      {"deletes", std::move(deletes)},
                      {"next_cursor", v.next_cursor ? json::value(*v.next_cursor) : json::value(nullptr)}});
+}
+
+std::string to_json(const std::vector<DescriptionBlock>& blocks) {
+    return dump(blocks_value(blocks));
+}
+
+std::string to_json(const GameDetails& v) {
+    json::object o{{"id", v.id},
+                   {"source", std::string(to_string(v.source))},
+                   {"title", v.title},
+                   {"sort_title", v.sort_title},
+                   {"rev", v.rev},
+                   {"media", json::array{}},
+                   {"packages", json::array{}},
+                   {"languages", strings_value(v.languages)},
+                   {"dlcs", json::array{}}};
+    if (v.system_id) {
+        o["system_id"] = *v.system_id;
+    }
+    if (v.year) {
+        o["year"] = *v.year;
+    }
+    if (v.ext) {
+        json::object e;
+        if (v.ext->gog_product_id) {
+            e["gog_product_id"] = *v.ext->gog_product_id;
+        }
+        if (v.ext->steam_appid) {
+            e["steam_appid"] = *v.ext->steam_appid;
+        }
+        o["ext"] = std::move(e);
+    }
+    if (v.meta) {
+        json::object m;
+        if (v.meta->developer) {
+            m["developer"] = *v.meta->developer;
+        }
+        if (v.meta->publisher) {
+            m["publisher"] = *v.meta->publisher;
+        }
+        if (v.meta->genres) {
+            m["genres"] = strings_value(*v.meta->genres);
+        }
+        if (v.meta->release_date) {
+            m["release_date"] = *v.meta->release_date;
+        }
+        if (v.meta->serial) {
+            m["serial"] = *v.meta->serial;
+        }
+        if (v.meta->discs) {
+            m["discs"] = *v.meta->discs;
+        }
+        o["meta"] = std::move(m);
+    }
+    if (v.description) {
+        o["description"] = json::object{{"blocks", blocks_value(v.description->blocks)},
+                                        {"source", std::string(to_string(v.description->source))},
+                                        {"lang", v.description->lang},
+                                        {"ref_state", std::string(to_string(v.description->ref_state))}};
+    }
+    return dump(o);
 }
 
 }  // namespace es::api

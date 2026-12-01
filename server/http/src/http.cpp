@@ -1,6 +1,8 @@
 #include "es/srv/http/http.hpp"
 
 #include "es/api/errors.hpp"
+#include "es/crypto/hash.hpp"
+#include "es/crypto/hex.hpp"
 
 #include <boost/beast/http/field.hpp>
 
@@ -204,6 +206,38 @@ std::optional<std::int64_t> id_param(const RouteMatch& m, std::string_view name)
     return v;
 }
 
+// Treść z ETag = SHA-256 treści (openapi `ETag`); pasujące `If-None-Match` → 304 bez treści.
+Response with_etag(const Request& req, std::string body) {
+    const std::string etag = "\"" + crypto::to_hex(crypto::sha256(body)) + "\"";
+    bool match = false;
+    if (const auto inm = req.find(bhttp::field::if_none_match); inm != req.end()) {
+        std::string_view list = inm->value();
+        while (!list.empty() && !match) {
+            const std::size_t comma = list.find(',');
+            std::string_view tag = list.substr(0, comma);
+            list = comma == std::string_view::npos ? std::string_view{} : list.substr(comma + 1);
+            while (!tag.empty() && tag.front() == ' ') {
+                tag.remove_prefix(1);
+            }
+            while (!tag.empty() && tag.back() == ' ') {
+                tag.remove_suffix(1);
+            }
+            if (tag.starts_with("W/")) {
+                tag.remove_prefix(2);  // porównanie słabe (RFC 9110 §13.1.2)
+            }
+            match = tag == "*" || tag == etag;
+        }
+    }
+    Response res{match ? bhttp::status::not_modified : bhttp::status::ok, 11};
+    res.set(bhttp::field::etag, etag);
+    res.set(bhttp::field::cache_control, "no-cache");
+    if (!match) {
+        res.set(bhttp::field::content_type, "application/json");
+        res.body() = std::move(body);
+    }
+    return res;
+}
+
 template <class T>
 Response from_parse(const api::ParseResult<T>& r) {
     return problem(api::make_problem(r.error()));
@@ -211,9 +245,9 @@ Response from_parse(const api::ParseResult<T>& r) {
 
 }  // namespace
 
-Dispatcher::Dispatcher(app::AuthService& auth, app::LibraryService& library, ServerIdentity identity,
-                       std::function<app::UnixMs()> now)
-    : auth_(&auth), library_(&library), identity_(std::move(identity)), now_(std::move(now)) {
+Dispatcher::Dispatcher(app::AuthService& auth, app::LibraryService& library, app::GameService& games,
+                       ServerIdentity identity, std::function<app::UnixMs()> now)
+    : auth_(&auth), library_(&library), games_(&games), identity_(std::move(identity)), now_(std::move(now)) {
     for (std::string& h : identity_.hosts) {
         h = lower(h);
     }
@@ -413,6 +447,20 @@ Response Dispatcher::handle(const Request& req, const Context& ctx) {
                 return problem(api::make_problem(page.error()));
             }
             return json_response(bhttp::status::ok, api::to_json(*page));
+        }
+        case api::RouteId::getGame: {
+            const auto id = id_param(*m, "id");
+            if (!id) {
+                return problem(ErrorCode::validation_failed, "id");
+            }
+            const auto details = games_->details(*id);
+            if (!details) {
+                return problem(details.error());
+            }
+            if (!*details) {
+                return problem(ErrorCode::not_found);
+            }
+            return with_etag(req, api::to_json(**details));
         }
         default:
             // Trasy kolejnych ścieżek (biblioteka, pakiety, media...) jeszcze nie istnieją.
