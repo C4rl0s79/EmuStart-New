@@ -9,7 +9,15 @@
     "boost-beast",
     "boost-json",
     "catch2",
+    {
+      "name": "libjpeg-turbo",
+      "features": [
+        "turbojpeg"
+      ]
+    },
+    "libpng",
     "libsodium",
+    "libwebp",
     "openssl",
     "sqlite3",
     "zlib"

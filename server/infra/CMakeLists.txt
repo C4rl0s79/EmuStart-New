@@ -9,6 +9,7 @@ es_add_library(es_srv_infra
     src/cert_store.cpp
     src/content_store.cpp
     src/game_store.cpp
+    src/image_decoder.cpp
     src/job_store.cpp
     src/library_store.cpp
     src/media_store.cpp
@@ -24,11 +25,13 @@ es_add_library(es_srv_infra
   PRIVATE_LINK
     unofficial::sqlite3::sqlite3
     Crypt32
+    Userenv
     OpenSSL::Crypto
   TEST_SOURCES
     tests/test_cert_store.cpp
     tests/test_content_store.cpp
     tests/test_hardening.cpp
+    tests/test_image_decoder.cpp
     tests/test_infra_edge.cpp
     tests/test_job_store.cpp
     tests/test_library_store.cpp
@@ -39,11 +42,18 @@ es_add_library(es_srv_infra
     tests/test_sqlite.cpp
   TEST_LINK
     unofficial::sqlite3::sqlite3
-    ZLIB::ZLIB)
+    ZLIB::ZLIB
+    WebP::webp
+    WebP::webpdecoder
+    PNG::PNG
+    ${ES_TURBOJPEG}
+    ws2_32)
 
 if(ES_BUILD_TESTS)
   # Test zgodności schematu z docs/db/server-schema.md czyta dokument z drzewa źródeł.
-  target_compile_definitions(es_srv_infra_tests PRIVATE ES_DOCS_DIR="${PROJECT_SOURCE_DIR}/docs")
+  target_compile_definitions(es_srv_infra_tests PRIVATE ES_DOCS_DIR="${PROJECT_SOURCE_DIR}/docs"
+                                                        ES_IMGDEC_EXE="$<TARGET_FILE:es-imgdec>")
+  add_dependencies(es_srv_infra_tests es-imgdec)
 endif()
 
 if(ES_BUILD_TESTS)
