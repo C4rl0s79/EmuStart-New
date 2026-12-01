@@ -150,6 +150,10 @@ jobs:
       - name: Testy (ctest -L fast)
         if: ${{ matrix.tests == 'yes' }}
         run: ctest --preset "$PRESET" --no-tests=error -j 4
+      # Budżety wydajności (ARCHITECTURE §10, ETAPY Etap 3): tylko Release, sekwencyjnie.
+      - name: Testy wydajności (ctest -L perf, Release)
+        if: ${{ matrix.preset == 'ci-windows-msvc' }}
+        run: ctest --preset ci-windows-msvc-perf --no-tests=error
       - name: Zapisz binary cache vcpkg (tylko main)
         if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
