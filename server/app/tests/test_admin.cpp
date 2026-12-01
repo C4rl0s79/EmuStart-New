@@ -1,0 +1,193 @@
+// Panel lokalny (ADR 0019, admin-local.yaml): konta, ostatni administrator, kody, zgłoszenia, urządzenia,
+// sekrety.
+#include "es/srv/app/admin.hpp"
+#include "es/srv/infra/migrations.hpp"
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <filesystem>
+#include <random>
+#include <string>
+
+using namespace es::srv::app;
+using namespace es::srv::infra;
+using es::api::ErrorCode;
+using es::api::NetworkZone;
+using es::api::UserRole;
+
+namespace {
+
+// Hasła testowe z fikstury, nie dane logowania.
+const std::string kHaslo = "bardzo-dlugie-haslo";  // skipcq: SCT-A000
+const std::string kActor = "local:S-1-5-21-1";
+const std::string kSekret = "wartosc-sekretu-github";  // skipcq: SCT-A000
+
+class FakeHasher final : public PasswordHasher {
+public:
+    std::string hash(std::string_view p) override { return "h:" + std::string(p); }
+    bool verify(std::string_view stored, std::string_view p) override {
+        return stored == "h:" + std::string(p);
+    }
+};
+
+struct Dir {
+    std::filesystem::path path =
+        std::filesystem::temp_directory_path() / ("es_admin_test_" + std::to_string(std::random_device{}()));
+    Dir() { std::filesystem::create_directories(path); }
+    Dir(const Dir&) = delete;
+    Dir& operator=(const Dir&) = delete;
+    ~Dir() {
+        std::error_code ec;
+        std::filesystem::remove_all(path, ec);
+    }
+};
+
+Database migrated() {
+    auto db = Database::open_memory();
+    REQUIRE(db.has_value());
+    REQUIRE(migrate(*db, server_migrations()).has_value());
+    return std::move(*db);
+}
+
+struct Fixture {
+    Dir dir;
+    Database db = migrated();
+    AccountStore store{db};
+    FakeHasher hasher;
+    UnixMs clock = 1'000'000;
+    AuthService auth{store, hasher, AuthConfig{std::string(32, 'a')}, [this] { return clock; }};
+    SecretStore secrets = SecretStore::open(dir.path / "secrets.bin").value();
+    AdminService admin{store, auth, secrets,
+                       AdminConfig{std::string(32, 'a'), std::string(64, 'b'), "emustart.lan", 8443},
+                       [this] { return clock; }};
+
+    Id add(const std::string& login, UserRole role) {
+        return admin.create_user(es::api::AdminUserCreate{login, kHaslo, role, std::nullopt}, kActor)
+            .value()
+            .id;
+    }
+
+    std::int64_t audit_count(const std::string& action) {
+        auto s = db.prepare("SELECT COUNT(*) FROM audit_log WHERE action = ?1 AND actor = ?2");
+        REQUIRE(s.has_value());
+        REQUIRE(s->bind_text(1, action).has_value());
+        REQUIRE(s->bind_text(2, kActor).has_value());
+        REQUIRE(s->step().value());
+        return s->column_int(0);
+    }
+};
+
+template <class T>
+ErrorCode code_of(const AdminResult<T>& r) {
+    REQUIRE_FALSE(r.has_value());
+    return r.error();
+}
+
+const Peer kHome{NetworkZone::private_, "192.168.1.10"};
+
+}  // namespace
+
+TEST_CASE("Panel: pierwsze konto administratora i ochrona ostatniego administratora", "[fast][admin]") {
+    Fixture f;
+    CHECK(f.admin.users().value().items.empty());
+    const Id root = f.add("root", UserRole::admin);  // T-08: pierwszy administrator z panelu
+    CHECK(f.audit_count("user.create") == 1);
+
+    CHECK(code_of(f.admin.patch_user(root, {UserRole::user, {}, {}, {}}, kActor)) == ErrorCode::conflict);
+    CHECK(code_of(f.admin.patch_user(root, {{}, {}, {}, true}, kActor)) == ErrorCode::conflict);
+    CHECK(code_of(f.admin.delete_user(root, kActor)) == ErrorCode::conflict);
+    CHECK(code_of(f.admin.patch_user(999, {{}, {}, {}, true}, kActor)) == ErrorCode::not_found);
+
+    const Id second = f.add("drugi", UserRole::admin);
+    const auto disabled = f.admin.patch_user(root, {{}, {}, {}, true}, kActor).value();
+    CHECK(disabled.disabled_at.has_value());
+    CHECK(code_of(f.admin.delete_user(second, kActor)) == ErrorCode::conflict);  // jedyny aktywny
+    CHECK(code_of(f.admin.create_user({"root", kHaslo, UserRole::user, std::nullopt}, kActor)) ==
+          ErrorCode::conflict);
+}
+
+TEST_CASE("Panel: steam_id64 unikalny, zmiana roli i hasla", "[fast][admin]") {
+    Fixture f;
+    f.add("root", UserRole::admin);
+    const Id alice =
+        f.admin.create_user({"alice", kHaslo, UserRole::user, "76561198000000001"}, kActor).value().id;
+    CHECK(code_of(f.admin.create_user({"bob", kHaslo, UserRole::user, "76561198000000001"}, kActor)) ==
+          ErrorCode::conflict);
+    CHECK_FALSE(f.store.find_user_by_login("bob").value().has_value());  // konto nie zostało
+
+    const auto patched =
+        f.admin
+            .patch_user(alice, {UserRole::admin, "nowe-dlugie-haslo", std::optional<std::string>{}, {}},
+                        kActor)
+            .value();
+    CHECK(patched.role == UserRole::admin);
+    CHECK_FALSE(patched.steam_id64.has_value());
+    CHECK(f.store.find_user_by_login("alice").value()->second == "h:nowe-dlugie-haslo");
+    CHECK(f.admin.users().value().items.size() == 2);
+}
+
+TEST_CASE("Panel: kod rejestracji pokazany raz, enroll_uri, uniewaznienie", "[fast][admin]") {
+    Fixture f;
+    f.add("root", UserRole::admin);
+    const Id alice = f.add("alice", UserRole::user);
+    const auto code = f.admin.create_enroll_code({alice, 120}, kActor).value();
+    CHECK(code.expires_at == f.clock + 120'000);
+    CHECK(code.enroll_uri ==
+          "esn-enroll:?host=emustart.lan&port=8443&code=" + code.code + "&fp=" + std::string(64, 'b'));
+    const auto list = f.admin.enroll_codes().value();
+    REQUIRE(list.items.size() == 1);
+    CHECK(list.items[0].id == code.id);
+
+    REQUIRE(f.admin.revoke_enroll_code(code.id, kActor).has_value());
+    CHECK(f.admin.enroll_codes().value().items.empty());
+    CHECK(code_of(f.admin.revoke_enroll_code(code.id, kActor)) == ErrorCode::not_found);
+    const auto enrolled = f.auth.enroll(es::api::EnrollRequest{"alice", kHaslo, "PC", code.code}, kHome);
+    REQUIRE_FALSE(enrolled.has_value());
+    CHECK(enrolled.error() == ErrorCode::unauthorized);
+    CHECK(code_of(f.admin.create_enroll_code({999, 600}, kActor)) == ErrorCode::not_found);
+}
+
+TEST_CASE("Panel: zgloszenie zatwierdzone w panelu, urzadzenie uniewaznione", "[fast][admin]") {
+    Fixture f;
+    f.add("root", UserRole::admin);
+    const Id alice = f.add("alice", UserRole::user);
+    REQUIRE(
+        f.auth.enroll(es::api::EnrollRequest{"alice", kHaslo, "Laptop", std::nullopt}, kHome).has_value());
+    const auto requests = f.admin.enroll_requests().value();
+    REQUIRE(requests.items.size() == 1);
+    REQUIRE(f.admin.decide(requests.items[0].id, true, kActor).has_value());
+    CHECK(code_of(f.admin.decide(requests.items[0].id, true, kActor)) == ErrorCode::conflict);
+
+    const auto devices = f.admin.devices(alice, std::nullopt).value();
+    REQUIRE(devices.items.size() == 1);
+    CHECK(devices.items[0].login == "alice");
+    CHECK(devices.items[0].name == "Laptop");
+    REQUIRE(f.admin.revoke_device(devices.items[0].id, kActor).has_value());
+    CHECK(f.admin.devices(std::nullopt, es::api::DeviceState::revoked).value().items.size() == 1);
+    CHECK(f.admin.devices(std::nullopt, es::api::DeviceState::active).value().items.empty());
+    CHECK(f.audit_count("device.revoke") == 1);
+}
+
+TEST_CASE("Panel: sekret zapisany bez zwracania wartosci, dziennik bez wartosci", "[fast][admin]") {
+    Fixture f;
+    CHECK_FALSE(f.admin.secrets().value().items.empty());
+    REQUIRE(f.admin.put_secret(es::api::SecretName::github_token, kSekret, kActor).has_value());
+    bool github_set = false;
+    for (const auto& s : f.admin.secrets().value().items) {
+        if (s.name == es::api::SecretName::github_token) {
+            github_set = s.set;
+        }
+    }
+    CHECK(github_set);
+    CHECK(f.secrets.get("github_token").has_value());
+
+    auto s = f.db.prepare("SELECT COUNT(*) FROM audit_log WHERE detail LIKE ?1 OR action LIKE ?1");
+    REQUIRE(s.has_value());
+    REQUIRE(s->bind_text(1, "%" + kSekret + "%").has_value());
+    REQUIRE(s->step().value());
+    CHECK(s->column_int(0) == 0);
+    CHECK(f.audit_count("secret.put") == 1);
+
+    REQUIRE(f.admin.delete_secret(es::api::SecretName::github_token, kActor).has_value());
+    CHECK(code_of(f.admin.delete_secret(es::api::SecretName::github_token, kActor)) == ErrorCode::not_found);
+}

@@ -424,6 +424,8 @@ public:
 
     const json::value& child(std::string_view key) { return require(key); }
 
+    // Czy pole występuje (także z wartością `null`); `find` liczy je jako użyte.
+    [[nodiscard]] bool present(std::string_view key) const { return obj_->contains(key); }
     // Pole wymagane, które może mieć wartość `null` (`required` + `anyOf [typ, null]`).
     void require_present(std::string_view key) const {
         if (!obj_->contains(key)) {
@@ -863,6 +865,117 @@ json::value to_value(const EnrollRequestInfo& v) {
 
 json::value to_value(const PackageVersionRef& v) {
     return json::object{{"package", v.package}, {"index_sha256", v.index_sha256}};
+}
+
+// ----------------------------------------------------------------------- panel lokalny (admin-local.yaml)
+bool valid_steam_id64(std::string_view s) noexcept {
+    return s.size() == 17 && all_of_chars(s, [](char c) noexcept { return c >= '0' && c <= '9'; });
+}
+bool valid_secret_value(std::string_view s) noexcept {
+    return !s.empty() && s.size() <= kMaxSecretValue &&
+           std::ranges::none_of(s, [](char c) { return static_cast<unsigned char>(c) < 0x20 || c == 0x7F; });
+}
+bool valid_enroll_uri(std::string_view s) noexcept {
+    return s.starts_with("esn-enroll:?") && s.size() <= 512 && no_controls(s);
+}
+bool valid_page_cursor(std::string_view s) noexcept {
+    return !s.empty() && s.size() <= 256 && all_of_chars(s, is_base64url);
+}
+
+json::value opt_value(const std::optional<std::int64_t>& v) {
+    return v ? json::value(*v) : json::value(nullptr);
+}
+json::value opt_value(const std::optional<std::string>& v) {
+    return v ? json::value(*v) : json::value(nullptr);
+}
+
+AdminUser read_admin_user(const json::value& v, const std::string& ptr) {
+    Scope o(v, ptr, {"id", "login", "role", "steam_id64", "created_at", "disabled_at", "devices"});
+    AdminUser out;
+    out.id = o->id("id");
+    out.login = o->str("login", valid_login, "login");
+    out.role = o->enum_of<UserRole>("role");
+    o->require_present("steam_id64");
+    out.steam_id64 = o->str_opt("steam_id64", valid_steam_id64, "steam_id64");
+    out.created_at = o->unix_ms("created_at");
+    o->require_present("disabled_at");
+    out.disabled_at = o->unix_ms_opt("disabled_at");
+    out.devices = o->small_int("devices", 0, 64);
+    o.done();
+    return out;
+}
+
+json::value to_value(const AdminUser& v) {
+    return json::object{{"id", v.id},
+                        {"login", v.login},
+                        {"role", std::string(to_string(v.role))},
+                        {"steam_id64", opt_value(v.steam_id64)},
+                        {"created_at", v.created_at},
+                        {"disabled_at", opt_value(v.disabled_at)},
+                        {"devices", v.devices}};
+}
+
+EnrollCodeInfo read_enroll_code_info(const json::value& v, const std::string& ptr) {
+    Scope o(v, ptr, {"id", "user_id", "created_at", "expires_at", "used_at"});
+    EnrollCodeInfo out;
+    out.id = o->id("id");
+    out.user_id = o->id("user_id");
+    out.created_at = o->unix_ms("created_at");
+    out.expires_at = o->unix_ms("expires_at");
+    o->require_present("used_at");
+    out.used_at = o->unix_ms_opt("used_at");
+    o.done();
+    return out;
+}
+
+json::value to_value(const EnrollCodeInfo& v) {
+    return json::object{{"id", v.id},
+                        {"user_id", v.user_id},
+                        {"created_at", v.created_at},
+                        {"expires_at", v.expires_at},
+                        {"used_at", opt_value(v.used_at)}};
+}
+
+AdminDevice read_admin_device(const json::value& v, const std::string& ptr) {
+    Scope o(v, ptr, {"id", "user_id", "login", "name", "state", "created_at", "last_seen", "revoked_at"});
+    AdminDevice out;
+    out.id = o->id("id");
+    out.user_id = o->id("user_id");
+    out.login = o->str("login", valid_login, "login");
+    out.name = o->str("name", valid_device_name, "nazwa urządzenia");
+    out.state = o->enum_of<DeviceState>("state");
+    out.created_at = o->unix_ms("created_at");
+    out.last_seen = o->unix_ms_opt("last_seen");
+    out.revoked_at = o->unix_ms_opt("revoked_at");
+    o.done();
+    return out;
+}
+
+json::value to_value(const AdminDevice& v) {
+    return json::object{{"id", v.id},
+                        {"user_id", v.user_id},
+                        {"login", v.login},
+                        {"name", v.name},
+                        {"state", std::string(to_string(v.state))},
+                        {"created_at", v.created_at},
+                        {"last_seen", opt_value(v.last_seen)},
+                        {"revoked_at", opt_value(v.revoked_at)}};
+}
+
+SecretStatus read_secret_status(const json::value& v, const std::string& ptr) {
+    Scope o(v, ptr, {"name", "set", "updated_at"});
+    SecretStatus out;
+    out.name = o->enum_of<SecretName>("name");
+    out.set = o->boolean("set");
+    o->require_present("updated_at");
+    out.updated_at = o->unix_ms_opt("updated_at");
+    o.done();
+    return out;
+}
+
+json::value to_value(const SecretStatus& v) {
+    return json::object{
+        {"name", std::string(to_string(v.name))}, {"set", v.set}, {"updated_at", opt_value(v.updated_at)}};
 }
 
 json::value to_value(const LibraryItem& v) {
@@ -1859,6 +1972,189 @@ std::string to_json(const GameDetails& v) {
                                         {"ref_state", std::string(to_string(v.description->ref_state))}};
     }
     return dump(o);
+}
+
+// ----------------------------------------------------------------------- panel lokalny (admin-local.yaml)
+ParseResult<AdminUserCreate> parse_admin_user_create(std::string_view body) noexcept {
+    return parse_dto<AdminUserCreate>(body, 4096, [](const json::value& v) {
+        Scope o(v, "", {"login", "password", "role", "steam_id64"});
+        AdminUserCreate out;
+        out.login = o->str("login", valid_login, "login");
+        out.password = o->str("password", valid_password, "hasło");
+        out.role = o->enum_of<UserRole>("role");
+        out.steam_id64 = o->str_opt("steam_id64", valid_steam_id64, "steam_id64");
+        o.done();
+        return out;
+    });
+}
+
+ParseResult<AdminUserPatch> parse_admin_user_patch(std::string_view body) noexcept {
+    return parse_dto<AdminUserPatch>(body, 4096, [](const json::value& v) {
+        Scope o(v, "", {"role", "password", "steam_id64", "disabled"});
+        AdminUserPatch out;
+        out.role = o->enum_opt<UserRole>("role");
+        out.password = o->str_opt("password", valid_password, "hasło");
+        if (o->present("steam_id64")) {
+            out.steam_id64 = o->str_opt("steam_id64", valid_steam_id64, "steam_id64");
+        }
+        if (o->present("disabled")) {
+            out.disabled = o->boolean("disabled");
+        }
+        if (!out.role && !out.password && !out.steam_id64 && !out.disabled) {
+            invalid("", "co najmniej jedno pole");
+        }
+        o.done();
+        return out;
+    });
+}
+
+ParseResult<EnrollCodeCreate> parse_enroll_code_create(std::string_view body) noexcept {
+    return parse_dto<EnrollCodeCreate>(body, 1024, [](const json::value& v) {
+        Scope o(v, "", {"user_id", "ttl_s"});
+        EnrollCodeCreate out;
+        out.user_id = o->id("user_id");
+        out.ttl_s = o->small_int_opt("ttl_s", 60, 600).value_or(600);
+        o.done();
+        return out;
+    });
+}
+
+ParseResult<SecretPut> parse_secret_put(std::string_view body) noexcept {
+    return parse_dto<SecretPut>(body, 8192, [](const json::value& v) {
+        Scope o(v, "", {"value"});
+        SecretPut out;
+        out.value = o->str("value", valid_secret_value, "wartość sekretu");
+        o.done();
+        return out;
+    });
+}
+
+ParseResult<AdminUser> parse_admin_user(std::string_view body) noexcept {
+    return parse_dto<AdminUser>(body, kMaxResponseBody,
+                                [](const json::value& v) { return read_admin_user(v, ""); });
+}
+
+ParseResult<AdminUserPage> parse_admin_user_page(std::string_view body) noexcept {
+    return parse_dto<AdminUserPage>(body, kMaxResponseBody, [](const json::value& v) {
+        Scope o(v, "", {"items", "next_cursor"});
+        AdminUserPage out;
+        out.items = o->array("items", kMaxAdminPage, read_admin_user);
+        o->require_present("next_cursor");
+        out.next_cursor = o->str_opt("next_cursor", valid_page_cursor, "next_cursor");
+        o.done();
+        return out;
+    });
+}
+
+ParseResult<EnrollCodeCreated> parse_enroll_code_created(std::string_view body) noexcept {
+    return parse_dto<EnrollCodeCreated>(body, kMaxResponseBody, [](const json::value& v) {
+        Scope o(v, "", {"id", "code", "user_id", "expires_at", "server_id", "cert_sha256", "enroll_uri"});
+        EnrollCodeCreated out;
+        out.id = o->id("id");
+        out.code = o->str("code", valid_enroll_code, "kod rejestracji");
+        out.user_id = o->id("user_id");
+        out.expires_at = o->unix_ms("expires_at");
+        out.server_id = o->str("server_id", valid_server_id, "server_id");
+        out.cert_sha256 = o->str("cert_sha256", valid_sha256, "cert_sha256");
+        out.enroll_uri = o->str("enroll_uri", valid_enroll_uri, "enroll_uri");
+        o.done();
+        return out;
+    });
+}
+
+ParseResult<EnrollCodeList> parse_enroll_code_list(std::string_view body) noexcept {
+    return parse_dto<EnrollCodeList>(body, kMaxResponseBody, [](const json::value& v) {
+        Scope o(v, "", {"items"});
+        EnrollCodeList out;
+        out.items = o->array("items", kMaxEnrollCodes, read_enroll_code_info);
+        o.done();
+        return out;
+    });
+}
+
+ParseResult<AdminDevicePage> parse_admin_device_page(std::string_view body) noexcept {
+    return parse_dto<AdminDevicePage>(body, kMaxResponseBody, [](const json::value& v) {
+        Scope o(v, "", {"items", "next_cursor"});
+        AdminDevicePage out;
+        out.items = o->array("items", kMaxAdminPage, read_admin_device);
+        o->require_present("next_cursor");
+        out.next_cursor = o->str_opt("next_cursor", valid_page_cursor, "next_cursor");
+        o.done();
+        return out;
+    });
+}
+
+ParseResult<SecretStatusList> parse_secret_status_list(std::string_view body) noexcept {
+    return parse_dto<SecretStatusList>(body, kMaxResponseBody, [](const json::value& v) {
+        Scope o(v, "", {"items"});
+        SecretStatusList out;
+        out.items = o->array("items", 16, read_secret_status);
+        o.done();
+        return out;
+    });
+}
+
+std::string to_json(const AdminUser& v) {
+    return dump(to_value(v));
+}
+
+std::string to_json(const AdminUserPage& v) {
+    return dump(json::object{{"items", items_of(v.items)}, {"next_cursor", opt_value(v.next_cursor)}});
+}
+
+std::string to_json(const AdminUserCreate& v) {
+    json::object o{{"login", v.login}, {"password", v.password}, {"role", std::string(to_string(v.role))}};
+    if (v.steam_id64) {
+        o["steam_id64"] = *v.steam_id64;
+    }
+    return dump(o);
+}
+
+std::string to_json(const AdminUserPatch& v) {
+    json::object o;
+    if (v.role) {
+        o["role"] = std::string(to_string(*v.role));
+    }
+    if (v.password) {
+        o["password"] = *v.password;
+    }
+    if (v.steam_id64) {
+        o["steam_id64"] = opt_value(*v.steam_id64);
+    }
+    if (v.disabled) {
+        o["disabled"] = *v.disabled;
+    }
+    return dump(o);
+}
+
+std::string to_json(const EnrollCodeCreate& v) {
+    return dump(json::object{{"user_id", v.user_id}, {"ttl_s", v.ttl_s}});
+}
+
+std::string to_json(const EnrollCodeCreated& v) {
+    return dump(json::object{{"id", v.id},
+                             {"code", v.code},
+                             {"user_id", v.user_id},
+                             {"expires_at", v.expires_at},
+                             {"server_id", v.server_id},
+                             {"cert_sha256", v.cert_sha256},
+                             {"enroll_uri", v.enroll_uri}});
+}
+
+std::string to_json(const EnrollCodeList& v) {
+    return dump(json::object{{"items", items_of(v.items)}});
+}
+
+std::string to_json(const AdminDevicePage& v) {
+    return dump(json::object{{"items", items_of(v.items)}, {"next_cursor", opt_value(v.next_cursor)}});
+}
+
+std::string to_json(const SecretStatusList& v) {
+    return dump(json::object{{"items", items_of(v.items)}});
+}
+
+std::string to_json(const SecretPut& v) {
+    return dump(json::object{{"value", v.value}});
 }
 
 }  // namespace es::api

@@ -444,6 +444,132 @@ DbResult<void> AccountStore::clear_throttle(api::NetworkZone zone, std::string_v
     return run(s);
 }
 
+// ---------------------------------------------------------------------------------------- panel lokalny
+
+namespace {
+
+AdminUserRow read_admin_user(const Statement& s) {
+    AdminUserRow r;
+    r.user = read_user(s);
+    if (!s.column_is_null(5)) {
+        r.steam_id64 = s.column_text(5);
+    }
+    r.devices = static_cast<int>(s.column_int(6));
+    return r;
+}
+
+}  // namespace
+
+DbResult<std::vector<AdminUserRow>> AccountStore::admin_users(std::size_t limit) {
+    auto s = db_->prepare(
+        "SELECT u.id, u.login, u.role, u.created_at, u.disabled_at, u.steam_id64, "
+        "(SELECT COUNT(*) FROM devices d WHERE d.user_id = u.id AND d.state != 'revoked') "
+        "FROM users u ORDER BY u.login LIMIT ?1");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, static_cast<std::int64_t>(limit)));
+    std::vector<AdminUserRow> out;
+    for (;;) {
+        auto row = s->step();
+        ES_TRY(row);
+        if (!*row) {
+            return out;
+        }
+        out.push_back(read_admin_user(*s));
+    }
+}
+
+DbResult<std::optional<AdminUserRow>> AccountStore::admin_user(Id id) {
+    auto s = db_->prepare(
+        "SELECT u.id, u.login, u.role, u.created_at, u.disabled_at, u.steam_id64, "
+        "(SELECT COUNT(*) FROM devices d WHERE d.user_id = u.id AND d.state != 'revoked') "
+        "FROM users u WHERE u.id = ?1");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, id));
+    auto row = first_row(s);
+    ES_TRY(row);
+    return *row ? std::optional<AdminUserRow>(read_admin_user(*s)) : std::nullopt;
+}
+
+DbResult<void> AccountStore::set_role(Id user_id, api::UserRole role) {
+    auto s = db_->prepare("UPDATE users SET role = ?2 WHERE id = ?1");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, user_id));
+    ES_TRY(s->bind_text(2, api::to_string(role)));
+    return run(s);
+}
+
+DbResult<void> AccountStore::set_steam_id(Id user_id, const std::optional<std::string>& steam_id64) {
+    auto s = db_->prepare("UPDATE users SET steam_id64 = ?2 WHERE id = ?1");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, user_id));
+    ES_TRY(steam_id64 ? s->bind_text(2, *steam_id64) : s->bind_null(2));
+    return run(s);
+}
+
+DbResult<bool> AccountStore::delete_user(Id user_id) {
+    auto s = db_->prepare("DELETE FROM users WHERE id = ?1");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, user_id));
+    ES_TRY(run(s));
+    return db_->changes() == 1;
+}
+
+DbResult<std::int64_t> AccountStore::count_active_admins() {
+    auto s = db_->prepare("SELECT COUNT(*) FROM users WHERE role = 'admin' AND disabled_at IS NULL");
+    ES_TRY(s);
+    auto row = first_row(s);
+    ES_TRY(row);
+    return s->column_int(0);
+}
+
+DbResult<std::vector<EnrollCodeInfoRow>> AccountStore::active_enroll_codes(UnixMs now) {
+    auto s = db_->prepare(
+        "SELECT id, user_id, created_at, expires_at, used_at FROM enroll_codes "
+        "WHERE used_at IS NULL AND expires_at > ?1 ORDER BY id LIMIT 256");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, now));
+    std::vector<EnrollCodeInfoRow> out;
+    for (;;) {
+        auto row = s->step();
+        ES_TRY(row);
+        if (!*row) {
+            return out;
+        }
+        out.push_back(EnrollCodeInfoRow{s->column_int(0), s->column_int(1), s->column_int(2),
+                                        s->column_int(3), opt_int(*s, 4)});
+    }
+}
+
+DbResult<bool> AccountStore::revoke_enroll_code(Id code_id) {
+    auto s = db_->prepare("DELETE FROM enroll_codes WHERE id = ?1 AND used_at IS NULL");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, code_id));
+    ES_TRY(run(s));
+    return db_->changes() == 1;
+}
+
+DbResult<std::vector<AdminDeviceRow>> AccountStore::admin_devices(std::optional<Id> user_id,
+                                                                  std::optional<api::DeviceState> state,
+                                                                  std::size_t limit) {
+    auto s = db_->prepare(
+        "SELECT d.id, d.user_id, d.name, d.state, d.created_at, d.last_seen, d.revoked_at, u.login "
+        "FROM devices d JOIN users u ON u.id = d.user_id "
+        "WHERE (?1 IS NULL OR d.user_id = ?1) AND (?2 IS NULL OR d.state = ?2) ORDER BY d.id LIMIT ?3");
+    ES_TRY(s);
+    ES_TRY(user_id ? s->bind_int(1, *user_id) : s->bind_null(1));
+    ES_TRY(state ? s->bind_text(2, api::to_string(*state)) : s->bind_null(2));
+    ES_TRY(s->bind_int(3, static_cast<std::int64_t>(limit)));
+    std::vector<AdminDeviceRow> out;
+    for (;;) {
+        auto row = s->step();
+        ES_TRY(row);
+        if (!*row) {
+            return out;
+        }
+        out.push_back(AdminDeviceRow{read_device(*s), s->column_text(7)});
+    }
+}
+
 #undef ES_TRY
 
 }  // namespace es::srv::infra

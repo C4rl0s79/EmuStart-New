@@ -3,6 +3,7 @@
 // Złożenie `es-server` (ARCHITECTURE §5, §7): dane w `<server_data>`, usługi, nasłuchy TLS i wątek zadań w
 // tle. Jedno połączenie SQLite; każdy dostęp (HTTP, hub, zadania) bierze `db_mutex` hubu.
 
+#include "es/srv/admin_ipc/pipe.hpp"
 #include "es/srv/main/config.hpp"
 
 #include <boost/asio/ip/tcp.hpp>
@@ -12,6 +13,7 @@
 #include <expected>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -21,6 +23,10 @@ struct ServerOptions {
     bool test_hashing = false;                  // Argon2 MINIMUM zamiast MODERATE (tylko testy)
     std::chrono::milliseconds job_tick{1'000};  // okres pętli zadań, gdy nic nie czeka
     std::function<std::int64_t()> now;          // ms UTC; puste = zegar systemowy
+    // Panel lokalny (ADR 0019): nazwa named pipe; nullopt = bez panelu (testy, które go nie potrzebują).
+    std::optional<std::wstring> admin_pipe = std::wstring(admin_ipc::kDefaultPipeName);
+    // Sesja konsoli dla kontroli wywołującego; puste = WTSGetActiveConsoleSessionId (produkcja).
+    std::function<std::uint32_t()> admin_console_session;
 };
 
 class Server {

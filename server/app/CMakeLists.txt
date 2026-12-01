@@ -2,6 +2,7 @@
 es_add_library(es_srv_app
   ALIAS es::srv_app
   SOURCES
+    src/admin.cpp
     src/auth.cpp
     src/db_lock.cpp
     src/gc.cpp
@@ -19,6 +20,7 @@ es_add_library(es_srv_app
   PRIVATE_LINK
     unofficial-sodium::sodium
   TEST_SOURCES
+    tests/test_admin.cpp
     tests/test_auth.cpp
     tests/test_db_lock.cpp
     tests/test_gc.cpp

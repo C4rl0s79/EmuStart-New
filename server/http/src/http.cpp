@@ -4,6 +4,7 @@
 #include "es/crypto/hash.hpp"
 #include "es/crypto/hex.hpp"
 #include "es/srv/app/db_lock.hpp"
+#include "es/srv/http/admin.hpp"
 
 #include <boost/beast/http/field.hpp>
 
@@ -194,17 +195,22 @@ bool is_json(std::string_view content_type) {
     return v == "application/json";
 }
 
-std::optional<std::int64_t> id_param(const RouteMatch& m, std::string_view name) {
-    const auto text = m.param(name);
-    if (!text || text->empty() || text->size() > 16 || text->front() == '0') {
+// Id w ścieżce: dodatnia liczba dziesiętna bez zer wiodących, ≤ 16 cyfr.
+std::optional<std::int64_t> parse_id(std::string_view text) {
+    if (text.empty() || text.size() > 16 || text.front() == '0') {
         return std::nullopt;
     }
     std::int64_t v = 0;
-    const auto [ptr, ec] = std::from_chars(text->data(), text->data() + text->size(), v);
-    if (ec != std::errc{} || ptr != text->data() + text->size() || v < 1) {
+    const auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), v);
+    if (ec != std::errc{} || ptr != text.data() + text.size() || v < 1) {
         return std::nullopt;
     }
     return v;
+}
+
+std::optional<std::int64_t> id_param(const RouteMatch& m, std::string_view name) {
+    const auto text = m.param(name);
+    return text ? parse_id(*text) : std::nullopt;
 }
 
 // `If-None-Match` (lista, słaby ETag, `*`) pasuje do `etag`.
@@ -692,6 +698,218 @@ Response Dispatcher::handle(const Request& req, const Context& ctx) {
             // Trasy kolejnych ścieżek (biblioteka, pakiety, media...) jeszcze nie istnieją.
             return problem(ErrorCode::not_found, "trasa niedostępna w tej wersji serwera");
     }
+}
+
+// ------------------------------------------------------------------------------------------ panel lokalny
+
+namespace {
+
+Response created(std::string body) {
+    Response res = json_response(bhttp::status::created, std::move(body));
+    return res;
+}
+
+// `user_id=N&state=x` (`GET /admin/devices`); inny parametr → 400, zła wartość → 422.
+struct DeviceQuery {
+    std::optional<std::int64_t> user_id;
+    std::optional<api::DeviceState> state;
+};
+
+std::expected<DeviceQuery, Response> parse_device_query(std::string_view query) {
+    DeviceQuery q;
+    while (!query.empty()) {
+        const std::size_t amp = query.find('&');
+        const std::string_view pair = query.substr(0, amp);
+        query = amp == std::string_view::npos ? std::string_view{} : query.substr(amp + 1);
+        const std::size_t eq = pair.find('=');
+        const std::string_view key = pair.substr(0, eq);
+        const std::string_view value =
+            eq == std::string_view::npos ? std::string_view{} : pair.substr(eq + 1);
+        if (key == "user_id") {
+            q.user_id = parse_id(value);
+            if (!q.user_id) {
+                return std::unexpected(problem(ErrorCode::validation_failed, "user_id"));
+            }
+        } else if (key == "state") {
+            q.state = api::parse<api::DeviceState>(value);
+            if (!q.state) {
+                return std::unexpected(problem(ErrorCode::validation_failed, "state"));
+            }
+        } else {
+            return std::unexpected(problem(ErrorCode::bad_request, "nieznany parametr"));
+        }
+    }
+    return q;
+}
+
+template <class T, class F>
+Response reply(const app::AdminResult<T>& r, F&& ok) {
+    return r ? std::forward<F>(ok)(*r) : problem(r.error());
+}
+
+Response reply_void(const app::AdminResult<void>& r) {
+    return r ? no_content() : problem(r.error());
+}
+
+}  // namespace
+
+Response AdminDispatcher::handle(const Request& req, std::string_view actor) {
+    constexpr std::string_view kPrefix = "/api/v1/admin/";
+    const std::string_view target = req.target();
+    const std::size_t question = target.find('?');
+    const std::string_view path = target.substr(0, question);
+    const std::string_view query =
+        question == std::string_view::npos ? std::string_view{} : target.substr(question + 1);
+    if (!path.starts_with(kPrefix)) {
+        return problem(ErrorCode::not_found);
+    }
+    std::vector<std::string_view> seg;
+    for (std::string_view rest = path.substr(kPrefix.size());;) {
+        const std::size_t slash = rest.find('/');
+        seg.push_back(rest.substr(0, slash));
+        if (slash == std::string_view::npos) {
+            break;
+        }
+        rest = rest.substr(slash + 1);
+    }
+    const bhttp::verb verb = req.method();
+    const auto is = [&](bhttp::verb v, std::initializer_list<std::string_view> pattern) {
+        if (v != verb || pattern.size() != seg.size()) {
+            return false;
+        }
+        std::size_t i = 0;
+        for (const std::string_view p : pattern) {
+            if (p != "*" && p != seg[i]) {
+                return false;
+            }
+            ++i;
+        }
+        return true;
+    };
+    // Limit treści z kontraktu (x-es-max-body) i JSON dla treści niepustej.
+    const auto body_ok = [&](std::size_t max) -> std::optional<Response> {
+        if (req.body().size() > max) {
+            return problem(ErrorCode::limit_exceeded);
+        }
+        if (!req.body().empty()) {
+            const auto ct = req.find(bhttp::field::content_type);
+            if (ct == req.end() || !is_json(ct->value())) {
+                return unsupported_media();
+            }
+        }
+        return std::nullopt;
+    };
+    const auto id_at = [&](std::size_t i) { return parse_id(seg[i]); };
+    if (!query.empty() && !is(bhttp::verb::get, {"devices"})) {
+        return problem(ErrorCode::bad_request, "parametry zapytania niedozwolone");
+    }
+
+    if (is(bhttp::verb::get, {"users"})) {
+        return reply(admin_->users(),
+                     [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });
+    }
+    if (is(bhttp::verb::post, {"users"})) {
+        if (auto bad = body_ok(4096)) {
+            return std::move(*bad);
+        }
+        const auto body = api::parse_admin_user_create(req.body());
+        if (!body) {
+            return from_parse(body);
+        }
+        return reply(admin_->create_user(*body, actor),
+                     [](const auto& v) { return created(api::to_json(v)); });
+    }
+    if (is(bhttp::verb::patch, {"users", "*"}) || is(bhttp::verb::delete_, {"users", "*"})) {
+        const auto id = id_at(1);
+        if (!id) {
+            return problem(ErrorCode::validation_failed, "user_id");
+        }
+        if (verb == bhttp::verb::delete_) {
+            return reply_void(admin_->delete_user(*id, actor));
+        }
+        if (auto bad = body_ok(4096)) {
+            return std::move(*bad);
+        }
+        const auto body = api::parse_admin_user_patch(req.body());
+        if (!body) {
+            return from_parse(body);
+        }
+        return reply(admin_->patch_user(*id, *body, actor),
+                     [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });
+    }
+    if (is(bhttp::verb::get, {"enroll-codes"})) {
+        return reply(admin_->enroll_codes(),
+                     [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });
+    }
+    if (is(bhttp::verb::post, {"enroll-codes"})) {
+        if (auto bad = body_ok(1024)) {
+            return std::move(*bad);
+        }
+        const auto body = api::parse_enroll_code_create(req.body());
+        if (!body) {
+            return from_parse(body);
+        }
+        return reply(admin_->create_enroll_code(*body, actor),
+                     [](const auto& v) { return created(api::to_json(v)); });
+    }
+    if (is(bhttp::verb::delete_, {"enroll-codes", "*"})) {
+        const auto id = id_at(1);
+        return id ? reply_void(admin_->revoke_enroll_code(*id, actor))
+                  : problem(ErrorCode::validation_failed, "code_id");
+    }
+    if (is(bhttp::verb::get, {"enroll-requests"})) {
+        return reply(admin_->enroll_requests(),
+                     [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });
+    }
+    if (is(bhttp::verb::post, {"enroll-requests", "*", "decision"})) {
+        const auto id = id_at(1);
+        if (!id) {
+            return problem(ErrorCode::validation_failed, "request_id");
+        }
+        if (auto bad = body_ok(256)) {
+            return std::move(*bad);
+        }
+        const auto body = api::parse_enroll_decision(req.body());
+        if (!body) {
+            return from_parse(body);
+        }
+        return reply_void(admin_->decide(*id, body->allow, actor));
+    }
+    if (is(bhttp::verb::get, {"devices"})) {
+        const auto q = parse_device_query(query);
+        if (!q) {
+            return q.error();
+        }
+        return reply(admin_->devices(q->user_id, q->state),
+                     [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });
+    }
+    if (is(bhttp::verb::delete_, {"devices", "*"})) {
+        const auto id = id_at(1);
+        return id ? reply_void(admin_->revoke_device(*id, actor))
+                  : problem(ErrorCode::validation_failed, "device_id");
+    }
+    if (is(bhttp::verb::get, {"secrets"})) {
+        return reply(admin_->secrets(),
+                     [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });
+    }
+    if (is(bhttp::verb::put, {"secrets", "*"}) || is(bhttp::verb::delete_, {"secrets", "*"})) {
+        const auto name = api::parse<api::SecretName>(seg[1]);
+        if (!name) {
+            return problem(ErrorCode::not_found);  // tokenów GOG i nieznanych nazw nie ma na liście
+        }
+        if (verb == bhttp::verb::delete_) {
+            return reply_void(admin_->delete_secret(*name, actor));
+        }
+        if (auto bad = body_ok(8192)) {
+            return std::move(*bad);
+        }
+        auto body = api::parse_secret_put(req.body());
+        if (!body) {
+            return from_parse(body);
+        }
+        return reply_void(admin_->put_secret(*name, std::move(body->value), actor));
+    }
+    return problem(ErrorCode::not_found);
 }
 
 }  // namespace es::srv::http

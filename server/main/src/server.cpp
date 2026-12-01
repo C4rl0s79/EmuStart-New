@@ -3,6 +3,8 @@
 #include "es/common/version.hpp"
 #include "es/crypto/hex.hpp"
 #include "es/crypto/random.hpp"
+#include "es/srv/admin_ipc/pipe.hpp"
+#include "es/srv/app/admin.hpp"
 #include "es/srv/app/auth.hpp"
 #include "es/srv/app/db_lock.hpp"
 #include "es/srv/app/games.hpp"
@@ -12,6 +14,7 @@
 #include "es/srv/app/media.hpp"
 #include "es/srv/app/packages.hpp"
 #include "es/srv/app/password.hpp"
+#include "es/srv/http/admin.hpp"
 #include "es/srv/http/events.hpp"
 #include "es/srv/http/http.hpp"
 #include "es/srv/http/tls_server.hpp"
@@ -130,6 +133,10 @@ struct Server::Impl {
     std::unique_ptr<http::Dispatcher> dispatcher;
     std::unique_ptr<http::EventHub> hub;
     std::unique_ptr<http::TlsServer> server;
+    // Panel lokalny (ADR 0019): powstaje po nasłuchu TLS, bo `enroll_uri` potrzebuje rzeczywistego portu.
+    std::unique_ptr<app::AdminService> admin;
+    std::unique_ptr<http::AdminDispatcher> admin_dispatcher;
+    std::unique_ptr<admin_ipc::PipeServer> pipe;
 
     milliseconds job_tick;
     std::atomic<std::uint64_t> job_steps{0};
@@ -266,6 +273,28 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
         return std::unexpected("nasłuch: " + server.error());
     }
     impl->server = std::move(*server);
+
+    if (options.admin_pipe) {
+        const std::uint16_t port = impl->server->bound().front().port();
+        impl->admin = std::make_unique<app::AdminService>(
+            impl->accounts, *impl->auth, impl->secrets,
+            app::AdminConfig{impl->server_id, impl->tls.spki_sha256, cfg.hosts.front(), port},
+            [raw] { return raw->now(); });
+        impl->admin_dispatcher = std::make_unique<http::AdminDispatcher>(*impl->admin);
+        admin_ipc::ServerOptions po;
+        po.pipe_name = *options.admin_pipe;
+        po.console_session = options.admin_console_session;
+        auto pipe = admin_ipc::PipeServer::start(
+            std::move(po), [raw](const admin_ipc::Request& req, const admin_ipc::LocalCaller& caller) {
+                const app::DbLock lock(raw->hub->db_mutex());
+                return raw->admin_dispatcher->handle(req, "local:" + caller.sid);
+            });
+        if (!pipe) {
+            impl->server->stop();
+            return std::unexpected("panel lokalny (named pipe): " + pipe.error().message);
+        }
+        impl->pipe = std::move(*pipe);
+    }
     impl->job_thread = std::jthread([raw](const std::stop_token& st) { raw->run_jobs(st); });
     return std::unique_ptr<Server>(new Server(std::move(impl)));
 }
@@ -277,6 +306,9 @@ void Server::stop() noexcept {
     if (impl_->job_thread.joinable()) {
         impl_->job_thread.request_stop();
         impl_->job_thread.join();
+    }
+    if (impl_->pipe) {
+        impl_->pipe->stop();
     }
     if (impl_->server) {
         impl_->server->stop();

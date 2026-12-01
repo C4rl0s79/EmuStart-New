@@ -320,6 +320,147 @@ struct UpdateCheckResponse {
     friend bool operator==(const UpdateCheckResponse&, const UpdateCheckResponse&) = default;
 };
 
+// ----------------------------------------------------------------------- panel lokalny (admin-local.yaml)
+inline constexpr std::size_t kMaxAdminPage = 1000;
+inline constexpr std::size_t kMaxEnrollCodes = 256;
+inline constexpr std::size_t kMaxSecretValue = 4096;
+
+struct AdminUser {
+    std::int64_t id = 0;
+    std::string login;
+    UserRole role = UserRole::user;
+    std::optional<std::string> steam_id64;  // 17 cyfr
+    std::int64_t created_at = 0;
+    std::optional<std::int64_t> disabled_at;
+    int devices = 0;
+
+    friend bool operator==(const AdminUser&, const AdminUser&) = default;
+};
+
+struct AdminUserPage {
+    std::vector<AdminUser> items;  // ≤ kMaxAdminPage
+    std::optional<std::string> next_cursor;
+
+    friend bool operator==(const AdminUserPage&, const AdminUserPage&) = default;
+};
+
+struct AdminUserCreate {
+    std::string login;
+    std::string password;
+    UserRole role = UserRole::user;
+    std::optional<std::string> steam_id64;
+
+    friend bool operator==(const AdminUserCreate&, const AdminUserCreate&) = default;
+};
+
+// Zmiana konta: brak pola = bez zmiany; `steam_id64` może zostać jawnie wyczyszczone (`null`).
+struct AdminUserPatch {
+    std::optional<UserRole> role;
+    std::optional<std::string> password;
+    std::optional<std::optional<std::string>> steam_id64;
+    std::optional<bool> disabled;
+
+    friend bool operator==(const AdminUserPatch&, const AdminUserPatch&) = default;
+};
+
+struct EnrollCodeCreate {
+    std::int64_t user_id = 0;
+    int ttl_s = 600;  // 60–600
+
+    friend bool operator==(const EnrollCodeCreate&, const EnrollCodeCreate&) = default;
+};
+
+struct EnrollCodeCreated {
+    std::int64_t id = 0;
+    std::string code;
+    std::int64_t user_id = 0;
+    std::int64_t expires_at = 0;
+    std::string server_id;
+    std::string cert_sha256;
+    std::string enroll_uri;  // esn-enroll:?host=…&port=…&code=…&fp=…
+
+    friend bool operator==(const EnrollCodeCreated&, const EnrollCodeCreated&) = default;
+};
+
+struct EnrollCodeInfo {
+    std::int64_t id = 0;
+    std::int64_t user_id = 0;
+    std::int64_t created_at = 0;
+    std::int64_t expires_at = 0;
+    std::optional<std::int64_t> used_at;
+
+    friend bool operator==(const EnrollCodeInfo&, const EnrollCodeInfo&) = default;
+};
+
+struct EnrollCodeList {
+    std::vector<EnrollCodeInfo> items;  // ≤ kMaxEnrollCodes
+
+    friend bool operator==(const EnrollCodeList&, const EnrollCodeList&) = default;
+};
+
+struct AdminDevice {
+    std::int64_t id = 0;
+    std::int64_t user_id = 0;
+    std::string login;
+    std::string name;
+    DeviceState state = DeviceState::active;
+    std::int64_t created_at = 0;
+    std::optional<std::int64_t> last_seen;
+    std::optional<std::int64_t> revoked_at;
+
+    friend bool operator==(const AdminDevice&, const AdminDevice&) = default;
+};
+
+struct AdminDevicePage {
+    std::vector<AdminDevice> items;  // ≤ kMaxAdminPage
+    std::optional<std::string> next_cursor;
+
+    friend bool operator==(const AdminDevicePage&, const AdminDevicePage&) = default;
+};
+
+struct SecretStatus {
+    SecretName name = SecretName::github_token;
+    bool set = false;
+    std::optional<std::int64_t> updated_at;
+
+    friend bool operator==(const SecretStatus&, const SecretStatus&) = default;
+};
+
+struct SecretStatusList {
+    std::vector<SecretStatus> items;
+
+    friend bool operator==(const SecretStatusList&, const SecretStatusList&) = default;
+};
+
+// Tylko zapis: wartości nie ma w żadnej odpowiedzi ani logu.
+struct SecretPut {
+    std::string value;  // 1–4096 znaków, bez znaków sterujących
+
+    friend bool operator==(const SecretPut&, const SecretPut&) = default;
+};
+
+[[nodiscard]] ParseResult<AdminUserCreate> parse_admin_user_create(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<AdminUserPatch> parse_admin_user_patch(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<EnrollCodeCreate> parse_enroll_code_create(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<SecretPut> parse_secret_put(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<AdminUser> parse_admin_user(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<AdminUserPage> parse_admin_user_page(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<EnrollCodeCreated> parse_enroll_code_created(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<EnrollCodeList> parse_enroll_code_list(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<AdminDevicePage> parse_admin_device_page(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<SecretStatusList> parse_secret_status_list(std::string_view body) noexcept;
+
+[[nodiscard]] std::string to_json(const AdminUser& value);
+[[nodiscard]] std::string to_json(const AdminUserPage& value);
+[[nodiscard]] std::string to_json(const AdminUserCreate& value);
+[[nodiscard]] std::string to_json(const AdminUserPatch& value);
+[[nodiscard]] std::string to_json(const EnrollCodeCreate& value);
+[[nodiscard]] std::string to_json(const EnrollCodeCreated& value);
+[[nodiscard]] std::string to_json(const EnrollCodeList& value);
+[[nodiscard]] std::string to_json(const AdminDevicePage& value);
+[[nodiscard]] std::string to_json(const SecretStatusList& value);
+[[nodiscard]] std::string to_json(const SecretPut& value);
+
 // ---------------------------------------------------------------------------------------------------- błędy
 struct ProblemError {
     std::string pointer;
