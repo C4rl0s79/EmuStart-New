@@ -5,6 +5,27 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 3d-2b — `es-admin` jako program konsoli (2026-12-01)
+
+Decyzja użytkownika (2026-12-01): w Etapie 3 `es-admin` to CLI na trasach `/admin/*` z 3d-2a; panel QML na `es_ui`
+w etapie 4 (te same trasy). Źródło: ADR 0019 (bez UAC, ten sam użytkownik co serwer, klient sprawdza proces
+serwera). Zmienia / dodaje:
+- Biblioteka `es_admin_cli` (`admin/`) i cienki `main.cpp`. Bez logiki biznesowej (ARCHITECTURE §8): każde
+  polecenie to jedno żądanie HTTP przez `PipeClient`, wynik z DTO `es_api`.
+- Polecenia: `users list|add|set|delete`, `codes list|create|revoke`, `requests list|approve|deny`,
+  `devices list|revoke`, `secrets list|set|delete`. Opcje globalne `--pipe`, `--server` (oczekiwany obraz
+  procesu serwera; domyślnie `es-server.exe` obok `es-admin.exe`) i `--json` (surowa odpowiedź).
+- Hasła i wartości sekretów nigdy w argumentach (zostałyby w historii powłoki i liście procesów): czytane z
+  konsoli bez echa (dwa razy dla hasła), a bez konsoli — jeden wiersz ze stdin.
+- Wynik czytelny: tabela albo jedna linia; błąd serwera (`problem+json`) → komunikat z kodem i kod wyjścia 1, zły
+  argument → 2, brak połączenia z serwerem → 3.
+- Testy `fast`: każde polecenie daje właściwą metodę, ścieżkę i treść (atrapa transportu); hasło i sekret nie
+  trafiają do argumentów ani wyjścia; tabela i błąd z `problem+json`; złe argumenty → kod 2.
+
+Czego NIE dotyka:
+- panelu QML (etap 4), zadań, ustawień i zdarzeń (3d-2c);
+- tras serwera (bez zmian w kontrakcie).
+
 ### Plan: Etap 3d-2a — panel lokalny w serwerze: konta, kody, zgłoszenia, urządzenia, sekrety (2026-12-01)
 
 Decyzja użytkownika (2026-12-01): `es-admin` w Etapie 3 jako program konsoli (krok 3d-2b); panel QML na `es_ui` w
