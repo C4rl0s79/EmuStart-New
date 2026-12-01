@@ -1,0 +1,79 @@
+#pragma once
+
+// Magazyn grafik (docs/db/server-schema.md: `media`, `media_variants`, `game_media`; ADR 0020; T-66).
+// Przyjmuje wyłącznie wynik ponownego kodowania (`ReencodedImage`), nigdy bajtów źródłowych z internetu:
+// klient dostaje tylko to, co serwer sam zakodował. Producentem `ReencodedImage` jest potok `es-imgdec`
+// (3b-4c).
+//
+// Pliki wariantów leżą pod `<dir>/<aa>/<bb>/<sha256>.<ext>`: nazwa pochodzi wyłącznie z SHA-256 zapisanych
+// bajtów, więc żadna wartość z wejścia nie trafia do ścieżki. Odczyt sprawdza SHA-256 pliku: plik zmieniony
+// na dysku nie jest serwowany.
+
+#include "es/api/dto.hpp"
+#include "es/crypto/hash.hpp"
+#include "es/srv/domain/account.hpp"
+#include "es/srv/infra/sqlite.hpp"
+
+#include <cstdint>
+#include <expected>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace es::srv::infra {
+
+struct ReencodedVariant {
+    api::MediaVariant variant = api::MediaVariant::orig;
+    std::vector<std::uint8_t> bytes;  // zakodowany obraz w formacie `ReencodedImage::mime`
+};
+
+struct ReencodedImage {
+    crypto::Sha256Digest source_sha256{};  // hash bajtów źródłowych: identyfikator grafiki (`media.sha256`)
+    std::string mime;                      // image/webp, image/png, image/jpeg
+    int w = 0;                             // wymiary wariantu `orig`
+    int h = 0;
+    bool animated = false;
+    std::vector<ReencodedVariant> variants;  // musi zawierać `orig`
+};
+
+enum class MediaErrc { invalid, io_error, db_error };
+
+struct MediaError {
+    MediaErrc code = MediaErrc::io_error;
+    std::string message;
+};
+
+template <class T>
+using MediaResult = std::expected<T, MediaError>;
+
+struct MediaFile {
+    std::string mime;
+    crypto::Sha256Digest sha256{};  // hash bajtów wariantu (ETag)
+    std::filesystem::path path;
+};
+
+class MediaStore {
+public:
+    MediaStore(std::filesystem::path dir, Database& db) : dir_(std::move(dir)), db_(&db) {}
+
+    // Zapis grafiki; ten sam `source_sha256` drugi raz zwraca istniejące `media.id` bez zmian.
+    [[nodiscard]] MediaResult<domain::Id> add(const ReencodedImage& image);
+    // Powiązanie z grą; `is_default` zdejmuje domyślność z innych grafik tego rodzaju tej gry.
+    [[nodiscard]] MediaResult<void> link(domain::Id game_id, api::MediaKind kind, domain::Id media_id,
+                                         api::MediaSource source, bool is_default);
+    // Grafiki gry (domyślne najpierw), najwyżej `kMaxGameMedia`.
+    [[nodiscard]] MediaResult<std::vector<api::MediaRef>> game_media(domain::Id game_id);
+
+    // Wariant do serwowania; `nullopt` = brak grafiki albo wariantu.
+    [[nodiscard]] MediaResult<std::optional<MediaFile>> find(const crypto::Sha256Digest& source_sha256,
+                                                             api::MediaVariant variant);
+    // Bajty pliku po sprawdzeniu SHA-256; niezgodność → `io_error`.
+    [[nodiscard]] MediaResult<std::string> read(const MediaFile& file) const;
+
+private:
+    std::filesystem::path dir_;
+    Database* db_;
+};
+
+}  // namespace es::srv::infra

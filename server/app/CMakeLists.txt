@@ -5,6 +5,7 @@ es_add_library(es_srv_app
     src/auth.cpp
     src/games.cpp
     src/library.cpp
+    src/media.cpp
     src/password.cpp
   PUBLIC_LINK
     es::api

@@ -1,0 +1,292 @@
+#include "es/srv/infra/media_store.hpp"
+
+#include "atomic_file.hpp"
+#include "store_util.hpp"
+
+#include "es/crypto/hex.hpp"
+
+#include <algorithm>
+#include <cstring>
+#include <fstream>
+#include <span>
+
+namespace es::srv::infra {
+
+namespace {
+
+using detail::first_row;
+using detail::run;
+using domain::Id;
+
+constexpr std::uintmax_t kMaxVariantBytes = std::uintmax_t{64} << 20U;
+
+std::unexpected<MediaError> fail(MediaErrc code, std::string message) {
+    return std::unexpected(MediaError{code, std::move(message)});
+}
+
+std::unexpected<MediaError> db_fail(const DbError& e) {
+    return fail(MediaErrc::db_error, e.message);
+}
+
+std::span<const std::byte> bytes_of(const crypto::Sha256Digest& d) noexcept {
+    return std::as_bytes(std::span(d));
+}
+
+crypto::Sha256Digest digest_of(const std::vector<std::byte>& blob) {
+    crypto::Sha256Digest d{};
+    if (blob.size() == d.size()) {
+        std::memcpy(d.data(), blob.data(), d.size());
+    }
+    return d;
+}
+
+std::string_view extension(std::string_view mime) {
+    if (mime == "image/png") {
+        return "png";
+    }
+    if (mime == "image/jpeg") {
+        return "jpg";
+    }
+    return "webp";
+}
+
+// Ścieżka względna wyłącznie z hasha i stałego rozszerzenia.
+std::string rel_path_of(const crypto::Sha256Digest& sha, std::string_view mime) {
+    const std::string hex = crypto::to_hex(sha);
+    return hex.substr(0, 2) + "/" + hex.substr(2, 2) + "/" + hex + "." + std::string(extension(mime));
+}
+
+}  // namespace
+
+MediaResult<Id> MediaStore::add(const ReencodedImage& image) {
+    if (!api::is_media_mime(image.mime) || image.w < 1 || image.w > 16384 || image.h < 1 || image.h > 16384) {
+        return fail(MediaErrc::invalid, "niepoprawny typ albo wymiary grafiki");
+    }
+    const auto orig = std::ranges::find_if(
+        image.variants, [](const ReencodedVariant& v) { return v.variant == api::MediaVariant::orig; });
+    if (orig == image.variants.end() || image.variants.size() > api::kMaxMediaVariants) {
+        return fail(MediaErrc::invalid, "brak wariantu orig albo za dużo wariantów");
+    }
+    {
+        auto existing = db_->prepare("SELECT id FROM media WHERE sha256 = ?1");
+        if (existing) {
+            ES_TRY(existing->bind_blob(1, bytes_of(image.source_sha256)).transform_error([](DbError e) {
+                return MediaError{MediaErrc::db_error, std::move(e.message)};
+            }));
+        }
+        auto row = first_row(existing);
+        if (!row) {
+            return db_fail(row.error());
+        }
+        if (*row) {
+            return existing->column_int(0);
+        }
+    }
+
+    // Najpierw pliki (atomowo), potem wiersze: przerwanie zostawia najwyżej osierocone pliki, nigdy wiersz
+    // bez pliku.
+    struct Written {
+        api::MediaVariant variant;
+        crypto::Sha256Digest sha;
+        std::string rel;
+        std::size_t size;
+    };
+    std::vector<Written> written;
+    for (const ReencodedVariant& v : image.variants) {
+        if (v.bytes.empty() || v.bytes.size() > kMaxVariantBytes) {
+            return fail(MediaErrc::invalid, "pusty albo za duży wariant");
+        }
+        const crypto::Sha256Digest sha = crypto::sha256(std::span(v.bytes));
+        const std::string rel = rel_path_of(sha, image.mime);
+        const std::filesystem::path path = dir_ / rel;
+        std::error_code ec;
+        if (!std::filesystem::exists(path, ec)) {
+            std::filesystem::create_directories(path.parent_path(), ec);
+            if (detail::write_file_atomic(path, v.bytes) != detail::AtomicWrite::ok) {
+                return fail(MediaErrc::io_error, "zapis pliku wariantu nie powiódł się");
+            }
+        }
+        written.push_back(Written{v.variant, sha, rel, v.bytes.size()});
+    }
+
+    auto tx = db_->begin();
+    if (!tx) {
+        return db_fail(tx.error());
+    }
+    const auto& orig_written =
+        *std::ranges::find_if(written, [](const Written& w) { return w.variant == api::MediaVariant::orig; });
+    auto ins = db_->prepare(
+        "INSERT INTO media(sha256, mime, w, h, animated, bytes, rel_path) VALUES(?1, ?2, ?3, ?4, ?5, ?6, "
+        "?7)");
+    const auto as_media = [](DbError e) { return MediaError{MediaErrc::db_error, std::move(e.message)}; };
+    if (ins) {
+        ES_TRY(ins->bind_blob(1, bytes_of(image.source_sha256)).transform_error(as_media));
+        ES_TRY(ins->bind_text(2, image.mime).transform_error(as_media));
+        ES_TRY(ins->bind_int(3, image.w).transform_error(as_media));
+        ES_TRY(ins->bind_int(4, image.h).transform_error(as_media));
+        ES_TRY(ins->bind_int(5, image.animated ? 1 : 0).transform_error(as_media));
+        ES_TRY(ins->bind_int(6, static_cast<std::int64_t>(orig_written.size)).transform_error(as_media));
+        ES_TRY(ins->bind_text(7, orig_written.rel).transform_error(as_media));
+    }
+    if (auto r = run(ins); !r) {
+        return db_fail(r.error());
+    }
+    const Id media_id = db_->last_insert_rowid();
+    for (const Written& w : written) {
+        auto v = db_->prepare(
+            "INSERT INTO media_variants(media_id, variant, sha256, rel_path) VALUES(?1, ?2, ?3, ?4)");
+        if (v) {
+            ES_TRY(v->bind_int(1, media_id).transform_error(as_media));
+            ES_TRY(v->bind_text(2, api::to_string(w.variant)).transform_error(as_media));
+            ES_TRY(v->bind_blob(3, bytes_of(w.sha)).transform_error(as_media));
+            ES_TRY(v->bind_text(4, w.rel).transform_error(as_media));
+        }
+        if (auto r = run(v); !r) {
+            return db_fail(r.error());  // także powtórzony wariant (PK)
+        }
+    }
+    if (auto c = tx->commit(); !c) {
+        return db_fail(c.error());
+    }
+    return media_id;
+}
+
+MediaResult<void> MediaStore::link(Id game_id, api::MediaKind kind, Id media_id, api::MediaSource source,
+                                   bool is_default) {
+    const auto as_media = [](DbError e) { return MediaError{MediaErrc::db_error, std::move(e.message)}; };
+    auto tx = db_->begin();
+    if (!tx) {
+        return db_fail(tx.error());
+    }
+    if (is_default) {
+        auto clear = db_->prepare("UPDATE game_media SET is_default = 0 WHERE game_id = ?1 AND kind = ?2");
+        if (clear) {
+            ES_TRY(clear->bind_int(1, game_id).transform_error(as_media));
+            ES_TRY(clear->bind_text(2, api::to_string(kind)).transform_error(as_media));
+        }
+        if (auto r = run(clear); !r) {
+            return db_fail(r.error());
+        }
+    }
+    auto s = db_->prepare(
+        "INSERT INTO game_media(game_id, kind, media_id, source, fetched_by, is_default) "
+        "VALUES(?1, ?2, ?3, ?4, NULL, ?5) ON CONFLICT(game_id, kind, media_id) DO UPDATE SET "
+        "source = excluded.source, is_default = excluded.is_default");
+    if (s) {
+        ES_TRY(s->bind_int(1, game_id).transform_error(as_media));
+        ES_TRY(s->bind_text(2, api::to_string(kind)).transform_error(as_media));
+        ES_TRY(s->bind_int(3, media_id).transform_error(as_media));
+        ES_TRY(s->bind_text(4, api::to_string(source)).transform_error(as_media));
+        ES_TRY(s->bind_int(5, is_default ? 1 : 0).transform_error(as_media));
+    }
+    if (auto r = run(s); !r) {
+        return db_fail(r.error());
+    }
+    if (auto c = tx->commit(); !c) {
+        return db_fail(c.error());
+    }
+    return {};
+}
+
+MediaResult<std::vector<api::MediaRef>> MediaStore::game_media(Id game_id) {
+    const auto as_media = [](DbError e) { return MediaError{MediaErrc::db_error, std::move(e.message)}; };
+    auto s = db_->prepare(
+        "SELECT gm.kind, m.id, m.sha256, m.mime, m.w, m.h, m.animated FROM game_media gm "
+        "JOIN media m ON m.id = gm.media_id WHERE gm.game_id = ?1 "
+        "ORDER BY gm.is_default DESC, gm.kind, m.id LIMIT ?2");
+    if (s) {
+        ES_TRY(s->bind_int(1, game_id).transform_error(as_media));
+        ES_TRY(s->bind_int(2, static_cast<std::int64_t>(api::kMaxGameMedia)).transform_error(as_media));
+    }
+    struct Row {
+        api::MediaRef ref;
+        Id media_id;
+    };
+    std::vector<Row> rows;
+    for (;;) {
+        auto row = first_row(s);
+        if (!row) {
+            return db_fail(row.error());
+        }
+        if (!*row) {
+            break;
+        }
+        const auto kind = api::parse<api::MediaKind>(s->column_text(0));
+        if (!kind) {
+            continue;
+        }
+        api::MediaRef ref;
+        ref.kind = *kind;
+        ref.sha256 = crypto::to_hex(digest_of(s->column_blob(2)));
+        ref.mime = s->column_text(3);
+        ref.w = static_cast<int>(s->column_int(4));
+        ref.h = static_cast<int>(s->column_int(5));
+        ref.animated = s->column_int(6) != 0;
+        rows.push_back(Row{std::move(ref), s->column_int(1)});
+    }
+    std::vector<api::MediaRef> out;
+    out.reserve(rows.size());
+    for (Row& r : rows) {
+        auto v = db_->prepare("SELECT variant FROM media_variants WHERE media_id = ?1 ORDER BY variant");
+        if (v) {
+            ES_TRY(v->bind_int(1, r.media_id).transform_error(as_media));
+        }
+        for (;;) {
+            auto row = first_row(v);
+            if (!row) {
+                return db_fail(row.error());
+            }
+            if (!*row) {
+                break;
+            }
+            if (const auto variant = api::parse<api::MediaVariant>(v->column_text(0))) {
+                r.ref.variants.push_back(*variant);
+            }
+        }
+        std::ranges::sort(r.ref.variants);
+        out.push_back(std::move(r.ref));
+    }
+    return out;
+}
+
+MediaResult<std::optional<MediaFile>> MediaStore::find(const crypto::Sha256Digest& source_sha256,
+                                                       api::MediaVariant variant) {
+    const auto as_media = [](DbError e) { return MediaError{MediaErrc::db_error, std::move(e.message)}; };
+    auto s = db_->prepare(
+        "SELECT m.mime, v.sha256, v.rel_path FROM media m JOIN media_variants v ON v.media_id = m.id "
+        "WHERE m.sha256 = ?1 AND v.variant = ?2");
+    if (s) {
+        ES_TRY(s->bind_blob(1, bytes_of(source_sha256)).transform_error(as_media));
+        ES_TRY(s->bind_text(2, api::to_string(variant)).transform_error(as_media));
+    }
+    auto row = first_row(s);
+    if (!row) {
+        return db_fail(row.error());
+    }
+    if (!*row) {
+        return std::nullopt;
+    }
+    const crypto::Sha256Digest sha = digest_of(s->column_blob(1));
+    const std::string mime = s->column_text(0);
+    // Ścieżka zawsze odtwarzana z hasha: wartość `rel_path` z bazy nie wskazuje pliku.
+    return MediaFile{mime, sha, dir_ / rel_path_of(sha, mime)};
+}
+
+MediaResult<std::string> MediaStore::read(const MediaFile& file) const {
+    std::ifstream in(file.path, std::ios::binary | std::ios::ate);
+    const std::streamoff size = in ? static_cast<std::streamoff>(in.tellg()) : -1;
+    if (size < 0 || static_cast<std::uintmax_t>(size) > kMaxVariantBytes) {
+        return fail(MediaErrc::io_error, "brak pliku wariantu");
+    }
+    std::string bytes(static_cast<std::size_t>(size), '\0');
+    in.seekg(0);
+    if (!in.read(bytes.data(), size)) {
+        return fail(MediaErrc::io_error, "odczyt pliku wariantu");
+    }
+    if (crypto::sha256(bytes) != file.sha256) {
+        return fail(MediaErrc::io_error, "plik wariantu zmieniony na dysku");
+    }
+    return bytes;
+}
+
+}  // namespace es::srv::infra

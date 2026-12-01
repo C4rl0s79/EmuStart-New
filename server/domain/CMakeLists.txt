@@ -5,10 +5,12 @@ es_add_library(es_srv_domain
     src/account.cpp
     src/description.cpp
     src/library.cpp
+    src/media.cpp
   PUBLIC_LINK
     es::common
     es::api
   TEST_SOURCES
     tests/test_account.cpp
     tests/test_description.cpp
-    tests/test_library.cpp)
+    tests/test_library.cpp
+    tests/test_media.cpp)

@@ -10,6 +10,7 @@
 #include "es/srv/app/auth.hpp"
 #include "es/srv/app/games.hpp"
 #include "es/srv/app/library.hpp"
+#include "es/srv/app/media.hpp"
 
 #include <boost/asio/ip/address.hpp>
 #include <boost/beast/http/message.hpp>
@@ -17,6 +18,7 @@
 
 #include <expected>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -69,7 +71,7 @@ struct EventsAdmission {
 class Dispatcher {
 public:
     Dispatcher(app::AuthService& auth, app::LibraryService& library, app::GameService& games,
-               ServerIdentity identity, std::function<app::UnixMs()> now);
+               app::MediaService& media, ServerIdentity identity, std::function<app::UnixMs()> now);
 
     [[nodiscard]] Response handle(const Request& request, const Context& ctx);
 
@@ -89,6 +91,9 @@ private:
     app::AuthService* auth_;
     app::LibraryService* library_;
     app::GameService* games_;
+    app::MediaService* media_;
+    // `getMedia`: ≤ 600 żądań na minutę na urządzenie (openapi `x-es-rate-limit`); okno minutowe.
+    std::map<app::Id, std::pair<std::int64_t, int>> media_rate_;
     ServerIdentity identity_;
     std::function<app::UnixMs()> now_;
 };

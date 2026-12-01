@@ -5,6 +5,29 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 3b-4b — magazyn grafik i `GET /media/{sha256}` (2026-12-01)
+
+3b-4 dalej podzielone: 3b-4b (ten PR) — przechowywanie i serwowanie wariantów; 3b-4c — `es-imgdec` (osobny proces
+z Job Object, ograniczonym tokenem i bez sieci; dekodowanie i ponowne kodowanie, T-65, T-66) jako jedyny producent
+danych dla magazynu. Źródło: openapi `getMedia`, `MediaRef`, server-schema („media”, „media_variants”,
+„game_media”), ADR 0020 (rozdzielczości). Zmienia / dodaje:
+- `es_api`: DTO `MediaRef`; `GameDetails.media` (≤ 64) zamiast pustej tablicy; parametr `v` trasy `getMedia`.
+- `es_srv_domain`: warianty na rodzaj grafiki (okładka, logo, ikona, hero: `orig` ≤ 2000 px; tło i zrzut: `orig`,
+  `w1920`, `w3840`) i reguła wymiarów wariantu (nigdy powiększany).
+- `es_srv_infra`: `MediaStore` — przyjmuje wyłącznie typ `ReencodedImage` (wynik ponownego kodowania; w 3b-4c tworzy
+  go tylko `es-imgdec`), zapisuje pliki wariantów atomowo pod `<server_data>/media/<aa>/<bb>/<sha256>.<ext>` (nazwa
+  z hasha bajtów, nie z danych wejściowych), wiersze `media` i `media_variants` w jednej transakcji, deduplikacja po
+  SHA-256 oryginału; powiązanie z grą (`game_media`, domyślna grafika rodzaju); odczyt wariantu do serwowania.
+- `es_srv_http`: `GET /media/{sha256}?v=` — bajty wariantu (domyślnie `orig`), `Content-Type` z magazynu, ETag =
+  SHA-256 zwracanych bajtów, `If-None-Match` → 304 bez czytania pliku, `Cache-Control: public, max-age=31536000,
+  immutable`, `X-Content-Type-Options: nosniff`; brak grafiki albo wariantu → 404, zły hash albo wariant → 422;
+  ≤ 600 żądań na minutę na urządzenie → 429. Szczegóły gry zawierają grafiki gry (domyślne najpierw).
+- Testy `fast`: zapis i deduplikacja, plik poza katalogiem niemożliwy (nazwa tylko z hasha), plik uszkodzony na dysku
+  nie jest serwowany (kontrola SHA-256 przy odczycie), 304, 404/422, limit 429, round-trip `MediaRef`.
+
+Czego NIE dotyka: dekodowania i kodowania obrazów (3b-4c), pobierania grafik (`launchbox_sync`, `media_fetch`, 3c),
+wyborów per konto i planu grafik (`/me/media-*`, `/devices/me/media`), zdarzenia `media.changed`.
+
 ### Plan: Etap 3b-4a — sanityzator opisów i `GET /games/{id}` (2026-12-01)
 
 3b-4 podzielone: 3b-4a (ten PR) — opisy (ADR 0012, T-63, R3-16) i szczegóły gry; 3b-4b — grafiki (ADR 0020,

@@ -1,5 +1,7 @@
 #include "es/srv/infra/cert_store.hpp"
 
+#include "atomic_file.hpp"
+
 #include "es/crypto/hash.hpp"
 #include "es/crypto/hex.hpp"
 #include "es/crypto/random.hpp"
@@ -105,17 +107,9 @@ CertResult<std::string> make_cert(EVP_PKEY* key, const CertSubject& subject) {
 CertResult<void> write_file(const std::filesystem::path& path, const std::string& data) {
     std::error_code ec;
     std::filesystem::create_directories(path.parent_path(), ec);
-    const std::filesystem::path tmp = path.string() + ".tmp";
-    {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        out.write(data.data(), static_cast<std::streamsize>(data.size()));
-        if (!out) {
-            return fail(CertErrc::io_error, "zapis certyfikatu");
-        }
-    }
-    std::filesystem::rename(tmp, path, ec);
-    if (ec) {
-        return fail(CertErrc::io_error, "podmiana certyfikatu");
+    const auto* bytes = reinterpret_cast<const std::uint8_t*>(data.data());  // NOLINT: bajty tekstu PEM
+    if (detail::write_file_atomic(path, std::span(bytes, data.size())) != detail::AtomicWrite::ok) {
+        return fail(CertErrc::io_error, "zapis certyfikatu");
     }
     return {};
 }
