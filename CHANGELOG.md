@@ -5,6 +5,26 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 3e — testy wydajności serwera z kryteriów Etapu 3 (2026-12-01)
+
+Źródło: `docs/plan/ETAPY.md` (Etap 3, kryteria CI), ARCHITECTURE §10 (budżety), ADR 0003 (ChunkSet kontra tabela:
+„decyzja po benchmarku w Etapie 3”). Zmienia / dodaje:
+- `cmake/EsTargets.cmake`: przypadki Catch2 z tagiem `[budget]` dostają etykietę CTest `perf` (limit 600 s) i nie
+  wchodzą do `fast` (istniejące szybkie pomiary `[perf]` w `es_manifest` zostają w `fast`); preset testów `ci-windows-msvc-perf` (Release, tylko `perf`).
+- CI: w zadaniu Release krok „Testy wydajności (ctest -L perf)” po testach `fast`, sekwencyjnie (`-j 1`).
+- Testy `[perf]` (budżety dla 51 tys. i 100 tys.):
+  - pełny sync biblioteki: strony po 5000 z `LibraryService` → `to_json` → `parse_library_page` (strona
+    serwera i parsowanie klienta) ≤ 5 s dla 51 tys. i ≤ 10 s dla 100 tys.;
+  - `POST /updates/check`: 1000 pakietów ≤ 50 ms na serwerze (`ContentStore::check_updates`);
+  - benchmark ChunkSet kontra tabela SQLite `version_chunks` (1 mln chunków: zapis, otwarcie ze sprawdzeniem
+    SHA-256, 1 mln wyszukiwań). Wyniki wypisywane w logu testu; budżet: otwarcie i wyszukiwania ChunkSet ≤ 1 s.
+- ADR 0003: zapis decyzji z wynikami benchmarku (pomiar lokalny w Release).
+
+Czego NIE dotyka:
+- budżetów klienta (zimny start, 60 FPS, RAM — etap 4) i pobierania (etap 4);
+- mmap ChunkSetu: wybór zależy od wyniku; zmiana sposobu odczytu, jeśli będzie potrzebna, osobnym krokiem;
+- testów `fast` (bez zmian w czasie ich trwania).
+
 ### Plan: Etap 3d-2c — zadania i ustawienia w panelu lokalnym (2026-12-01)
 
 Decyzja użytkownika (2026-12-01): `/admin/events` (WebSocket po pipe: `device.enroll_requested`, `job.progress`,

@@ -148,6 +148,20 @@
       "configurePreset": "ci-windows-msvc"
     },
     {
+      "name": "windows-msvc-release-perf",
+      "configurePreset": "windows-msvc-release",
+      "output": {"outputOnFailure": true, "verbosity": "verbose"},
+      "filter": {"include": {"label": "perf"}},
+      "execution": {"jobs": 1}
+    },
+    {
+      "name": "ci-windows-msvc-perf",
+      "configurePreset": "ci-windows-msvc",
+      "output": {"outputOnFailure": true, "verbosity": "verbose"},
+      "filter": {"include": {"label": "perf"}},
+      "execution": {"jobs": 1}
+    },
+    {
       "name": "windows-msvc-asan",
       "inherits": "test-base",
       "configurePreset": "windows-msvc-asan"

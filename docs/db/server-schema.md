@@ -102,7 +102,7 @@ chunk_md5c(md5c BLOB, csize INTEGER, size INTEGER, sha256 BLOB NOT NULL,
 gc_runs(id PK, started_at, phase TEXT, frozen_list_path TEXT, finished_at, error)
 ```
 - Lokalizacja chunka: `store` = `<server_data>/store/chunks/<aa>/<bb>/<sha256>` (emulatory, rdzenie, BIOS-y, wydania klienta); małe pliki GOG z `sfcRef` = wycinek rozpakowanego kontenera SFC (lokalizacja `sfc_slice`: chunk SFC + offset + rozmiar; wartość enumu i kolumna przychodzą migracją w etapie 5a, ADR 0016); `gog_chunk` = `<gog_root>/chunks/<ab>/<cd>/<md5c>` (plik chunka GOG w przejętym archiwum, bez kopii); `root_file` = zakres `[loc_offset, loc_offset + size)` pliku z `file_objects` (ROM-y i extras GOG, bez kopii). Ten sam SHA-256 w kilku miejscach: jedna lokalizacja wystarcza, pierwsza znaleziona.
-- Przynależność chunka do wersji: `store/chunksets/<version_id>.bin` (posortowane 32-bajtowe klucze, SHA-256 pliku w `package_versions.source_json`). Plan B po benchmarku: `version_chunks(version_id, sha256, PK) WITHOUT ROWID`.
+- Przynależność chunka do wersji: `store/chunksets/<version_id>.bin` (posortowane 32-bajtowe klucze, SHA-256 pliku w `package_versions.source_json`). Tabela `version_chunks` (plan B) odrzucona po benchmarku z Etapu 3 (ADR 0003, 2026-12-01).
 - Usunięta kolumna praw pakietu (ADR 0018). Każde konto pobiera każdy pakiet.
 - `revoked_at`: wersja wycofana natychmiast (`revoke now`, T-86), stan `retired` bez okresu łaski.
 - GC nie usuwa chunków z wersji `current`, `staging`, niewygasłych `retiring` ani objętych aktywną dzierżawą odczytu (T-87). GC usuwa pliki tylko w `store` i w magazynie GOG (`gog_chunk`, zastąpione manifesty i extras w `<gog_root>`), **nigdy w korzeniach ROM-ów**.

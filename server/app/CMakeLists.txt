@@ -28,5 +28,6 @@ es_add_library(es_srv_app
     tests/test_jobs.cpp
     tests/test_library.cpp
     tests/test_password.cpp
+    tests/test_perf.cpp
   TEST_LINK
     unofficial-sodium::sodium)

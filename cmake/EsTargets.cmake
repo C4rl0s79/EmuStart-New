@@ -41,8 +41,15 @@ function(es_add_library name)
     es_apply_sanitizers(${name}_tests)
     catch_discover_tests(${name}_tests
       TEST_PREFIX "${name}."
+      TEST_SPEC "~[budget]"
       DISCOVERY_MODE PRE_TEST
       PROPERTIES LABELS fast TIMEOUT 60)
+    # Budżety wydajności (tag Catch2 [budget], ARCHITECTURE §10): etykieta perf, w CI tylko Release (preset *-perf).
+    catch_discover_tests(${name}_tests
+      TEST_PREFIX "${name}.perf."
+      TEST_SPEC "[budget]"
+      DISCOVERY_MODE PRE_TEST
+      PROPERTIES LABELS perf TIMEOUT 600 RUN_SERIAL TRUE)
   endif()
 endfunction()
 

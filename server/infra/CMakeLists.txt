@@ -39,6 +39,7 @@ es_add_library(es_srv_infra
     tests/test_library_store.cpp
     tests/test_media_store.cpp
     tests/test_migrations.cpp
+    tests/test_perf.cpp
     tests/test_schema.cpp
     tests/test_secret_store.cpp
     tests/test_settings_store.cpp

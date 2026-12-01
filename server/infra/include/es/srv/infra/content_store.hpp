@@ -62,8 +62,8 @@ public:
     [[nodiscard]] const std::vector<crypto::Sha256Digest>& keys() const noexcept { return keys_; }
 
 private:
-    // shortcut: plik czytany do pamięci (32 MB na 1 mln chunków) zamiast mmap; mmap albo tabela po benchmarku
-    // ChunkSet kontra tabela przy `/updates/check` (ETAPY, Etap 3).
+    // shortcut: plik czytany do pamięci (32 MB na 1 mln chunków; benchmark 2026-12-01: otwarcie 48 ms, 1 mln
+    // wyszukiwań 341 ms, ADR 0003); mmap, gdy pomiar pamięci przy pełnym magazynie przekroczy 512 MB.
     std::vector<crypto::Sha256Digest> keys_;
 };
 

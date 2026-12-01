@@ -15,7 +15,7 @@ GOG identyfikuje chunki przez MD5 skompresowanego, a SHA-256 pliku nie zawsze je
 - **Pakiety:**
   - wszystkie instalowalne treści są pakietami jednego modelu (`PackageKind`), w tym program klienta (`client_app`, ADR 0015);
   - wersja pakietu ma stany `staging → current → retiring → retired`; `revoke now` przenosi wersję od razu do `retired` (T-86);
-  - przynależność chunka do wersji jest w posortowanym pliku `chunksets/<version>.bin` (mmap, wyszukiwanie binarne; koncepcja ChunkSet). Tabela SQLite to plan B, decyzja po benchmarku w Etapie 3.
+  - przynależność chunka do wersji jest w posortowanym pliku `chunksets/<version>.bin` (wyszukiwanie binarne; koncepcja ChunkSet). **Decyzja po benchmarku z Etapu 3 (2026-12-01): plik ChunkSet zostaje, tabela SQLite nie jest potrzebna** (wyniki w historii zmian). Plik jest czytany do pamięci (32 MB na 1 mln chunków); mmap dopiero, gdy pomiar pamięci serwera przy pełnym magazynie przekroczy budżet 512 MB (ARCHITECTURE §10).
 - **Emulacja:** ROM-y i emulatory dzielone przez serwer na chunki 1 MiB. Kompresja zlib tylko wtedy, gdy zysk ≥ 5%.
 - **Podpis indeksów (O-3, wariant b):** w 1.0 indeksy **nie są podpisywane**. EsIndex v1 ma zarezerwowane, opcjonalne pole `signature` (obiekt). Serwer 1.0 go nie zapisuje, a klient 1.0 ignoruje je, jeśli wystąpi, i nie wlicza go do weryfikacji. Korzeniem zaufania pozostaje serwer (THREAT-MODEL §0 pkt 2); model zaufania jest taki sam jak w starym systemie. Podpis kluczem trzymanym poza serwerem może dojść w 1.x bez zmiany wersji formatu, bo pole już istnieje; zawartość pola zdefiniuje wtedy osobny ADR.
 - **Wyjątek: program klienta** jest podpisany Ed25519 niezależnie od indeksu (ADR 0015), bo jego podmiana działa na wszystkich klientach i przed jakąkolwiek inną kontrolą.
@@ -29,3 +29,4 @@ GOG identyfikuje chunki przez MD5 skompresowanego, a SHA-256 pliku nie zawsze je
 ## Historia zmian
 - 2026-11-25: pierwsza wersja.
 - 2026-11-25 (rewizja): zarezerwowane pole `signature` w EsIndex v1, bez podpisu w 1.0 (O-3); rodzaj `client_app`; `revoke now`.
+- 2026-12-01 (Etap 3e, benchmark `[budget]` w `server/infra/tests/test_perf.cpp`, Release, komputer deweloperski): 1 mln chunków — ChunkSet: zapis 221 ms, otwarcie ze sprawdzeniem SHA-256 i porządku 48 ms, 1 mln wyszukiwań (połowa trafień) 341 ms; tabela `version_chunks(version_id, sha256) WITHOUT ROWID` w pamięci: wstawienie 1302 ms, 1 mln wyszukiwań 1236 ms. ChunkSet jest ok. 3,6× szybszy w wyszukiwaniu i nie powiększa bazy, więc plan B (tabela) odpada.
