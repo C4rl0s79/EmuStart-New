@@ -47,4 +47,21 @@ es::common::Result<std::vector<std::uint8_t>> from_hex(std::string_view hex) {
     return out;
 }
 
+std::optional<Sha256Digest> sha256_from_hex(std::string_view hex) noexcept {
+    Sha256Digest out{};
+    if (hex.size() != out.size() * 2) {
+        return std::nullopt;
+    }
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        const char a = hex[2 * i];
+        const char b = hex[2 * i + 1];
+        const auto lower = [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); };
+        if (!lower(a) || !lower(b)) {
+            return std::nullopt;
+        }
+        out[i] = static_cast<std::uint8_t>((hex_value(a) << 4) | hex_value(b));
+    }
+    return out;
+}
+
 }  // namespace es::crypto

@@ -861,6 +861,10 @@ json::value to_value(const EnrollRequestInfo& v) {
                         {"state", std::string(to_string(v.state))}};
 }
 
+json::value to_value(const PackageVersionRef& v) {
+    return json::object{{"package", v.package}, {"index_sha256", v.index_sha256}};
+}
+
 json::value to_value(const LibraryItem& v) {
     json::object o{{"id", v.id},
                    {"source", std::string(to_string(v.source))},
@@ -1177,6 +1181,138 @@ Problem make_problem(const ApiError& error, std::string_view instance) {
     p.errors = std::vector<ProblemError>{ProblemError{std::string(truncate_utf8(error.pointer, 256)),
                                                       std::string(truncate_utf8(error.reason, 256))}};
     return p;
+}
+
+// ================================================================================================ pakiety
+namespace {
+
+constexpr bool is_digit(char c) noexcept {
+    return c >= '0' && c <= '9';
+}
+constexpr bool is_lower_ident(char c) noexcept {
+    return (c >= 'a' && c <= 'z') || is_digit(c) || c == '_';
+}
+
+bool chars_in(std::string_view s, std::size_t max, bool (*pred)(char) noexcept) noexcept {
+    return !s.empty() && s.size() <= max && all_of_chars(s, pred);
+}
+
+// `<nazwa>:(stable|nightly)` emulatorów i rdzeni.
+bool channel_id(std::string_view rest, std::size_t max_name) noexcept {
+    const auto colon = rest.find(':');
+    if (colon == std::string_view::npos) {
+        return false;
+    }
+    const std::string_view channel = rest.substr(colon + 1);
+    return chars_in(rest.substr(0, colon), max_name, is_lower_ident) &&
+           (channel == "stable" || channel == "nightly");
+}
+
+}  // namespace
+
+bool valid_package_id(PackageKind kind, std::string_view id) noexcept {
+    // Wyrażenia C-24 (es-manifest-v1 §4).
+    const auto after = [id](std::string_view prefix) {
+        return id.starts_with(prefix) ? id.substr(prefix.size()) : std::string_view{};
+    };
+    switch (kind) {
+        case PackageKind::gog_game:
+            return chars_in(after("gog:"), 20, is_digit);
+        case PackageKind::gog_extras:
+            return chars_in(after("gogx:"), 20, is_digit);
+        case PackageKind::gog_redist:
+            return chars_in(after("gogr:"), 64, is_base64url);
+        case PackageKind::rom:
+            return chars_in(after("rom:"), 20, is_digit);
+        case PackageKind::emulator:
+            return channel_id(after("emu:"), 32);
+        case PackageKind::emu_core:
+            return channel_id(after("core:"), 64);
+        case PackageKind::bios_set:
+            return chars_in(after("bios:"), 32, is_lower_ident);
+        case PackageKind::client_app:
+            return id == "client:windows";
+    }
+    return false;
+}
+
+std::optional<PackageKind> package_kind_of(std::string_view id) noexcept {
+    const std::string_view prefix = id.substr(0, id.find(':'));
+    std::optional<PackageKind> kind;
+    if (prefix == "gog") {
+        kind = PackageKind::gog_game;
+    } else if (prefix == "gogx") {
+        kind = PackageKind::gog_extras;
+    } else if (prefix == "gogr") {
+        kind = PackageKind::gog_redist;
+    } else if (prefix == "rom") {
+        kind = PackageKind::rom;
+    } else if (prefix == "emu") {
+        kind = PackageKind::emulator;
+    } else if (prefix == "core") {
+        kind = PackageKind::emu_core;
+    } else if (prefix == "bios") {
+        kind = PackageKind::bios_set;
+    } else if (prefix == "client") {
+        kind = PackageKind::client_app;
+    }
+    return kind && valid_package_id(*kind, id) ? kind : std::nullopt;
+}
+
+namespace {
+
+bool valid_package_ref_id(std::string_view s) noexcept {
+    return package_kind_of(s).has_value();
+}
+
+PackageVersionRef read_package_version_ref(const json::value& v, const std::string& ptr) {
+    Scope o(v, ptr, {"package", "index_sha256"});
+    PackageVersionRef out;
+    out.package = o->str("package", valid_package_ref_id, "id pakietu");
+    out.index_sha256 = o->str("index_sha256", valid_sha256, "index_sha256");
+    o.done();
+    return out;
+}
+
+}  // namespace
+
+ParseResult<UpdateCheckRequest> parse_update_check_request(std::string_view body) noexcept {
+    return parse_dto<UpdateCheckRequest>(
+        body, request_limit(RouteId::checkUpdates), [](const json::value& v) {
+            Scope o(v, "", {"items"});
+            UpdateCheckRequest out;
+            out.items = o->array("items", kMaxUpdateCheckItems, read_package_version_ref);
+            if (out.items.empty()) {
+                invalid("/items", "co najmniej jeden pakiet");
+            }
+            std::unordered_set<std::string_view> seen;
+            for (std::size_t i = 0; i < out.items.size(); ++i) {
+                if (!seen.insert(out.items[i].package).second) {
+                    invalid(index_pointer("/items", i), "powtórzony pakiet");
+                }
+            }
+            o.done();
+            return out;
+        });
+}
+
+ParseResult<UpdateCheckResponse> parse_update_check_response(std::string_view body) noexcept {
+    return parse_dto<UpdateCheckResponse>(body, kMaxResponseBody, [](const json::value& v) {
+        Scope o(v, "", {"changed", "gone"});
+        UpdateCheckResponse out;
+        out.changed = o->array("changed", kMaxUpdateCheckItems, read_package_version_ref);
+        out.gone = read_unique_strings(o->child("gone"), "/gone", kMaxUpdateCheckItems, valid_package_ref_id);
+        o.done();
+        return out;
+    });
+}
+
+std::string to_json(const UpdateCheckRequest& v) {
+    return dump(json::object{{"items", items_of(v.items)}});
+}
+
+std::string to_json(const UpdateCheckResponse& v) {
+    return dump(json::object{{"changed", items_of(v.changed)}, {"gone", strings_value(v.gone)}});
 }
 
 // ================================================================================================ parsery

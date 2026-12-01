@@ -1,0 +1,126 @@
+#include "es/srv/app/packages.hpp"
+
+#include "es/crypto/hex.hpp"
+
+#include <utility>
+
+namespace es::srv::app {
+
+namespace {
+
+std::unexpected<api::ErrorCode> err(api::ErrorCode code) {
+    return std::unexpected(code);
+}
+
+// Błąd magazynu w odpowiedzi HTTP: brak lub uszkodzenie pliku to błąd serwera, nie klienta.
+std::unexpected<api::ErrorCode> internal() {
+    return err(api::ErrorCode::internal);
+}
+
+}  // namespace
+
+std::expected<std::optional<std::string>, api::ErrorCode> PackageService::current_index(
+    std::string_view package_id) {
+    if (!api::package_kind_of(package_id)) {
+        return err(api::ErrorCode::validation_failed);
+    }
+    const auto sha = store_->current_index(package_id);
+    if (!sha) {
+        return internal();
+    }
+    if (!*sha) {
+        return std::nullopt;
+    }
+    return crypto::to_hex(**sha);
+}
+
+std::expected<std::string, api::ErrorCode> PackageService::index_bytes(std::string_view index_hex) {
+    const auto sha = crypto::sha256_from_hex(index_hex);
+    if (!sha) {
+        return err(api::ErrorCode::validation_failed);
+    }
+    auto bytes = store_->read_index(*sha);
+    if (!bytes) {
+        return internal();
+    }
+    return std::move(*bytes);
+}
+
+std::expected<std::optional<std::string>, api::ErrorCode> PackageService::manifest(std::string_view sha_hex,
+                                                                                   domain::UnixMs now) {
+    const auto sha = crypto::sha256_from_hex(sha_hex);
+    if (!sha) {
+        return err(api::ErrorCode::validation_failed);
+    }
+    const auto servable = store_->manifest_servable(*sha, now);
+    if (!servable) {
+        return internal();
+    }
+    if (!*servable) {
+        return std::nullopt;
+    }
+    auto bytes = store_->read_manifest(*sha);
+    if (!bytes) {
+        return internal();
+    }
+    return std::move(*bytes);
+}
+
+std::expected<ChunkBody, api::ErrorCode> PackageService::chunk(std::string_view package_id,
+                                                               std::string_view index_hex,
+                                                               std::string_view chunk_hex,
+                                                               domain::UnixMs now) {
+    const auto index_sha = crypto::sha256_from_hex(index_hex);
+    const auto chunk_sha = crypto::sha256_from_hex(chunk_hex);
+    if (!api::package_kind_of(package_id) || !index_sha || !chunk_sha) {
+        return err(api::ErrorCode::validation_failed);
+    }
+    const auto version = store_->servable_version(package_id, *index_sha, now);
+    if (!version) {
+        return internal();
+    }
+    if (!version->package_known) {
+        return err(api::ErrorCode::not_found);
+    }
+    if (!version->version_id) {
+        return err(api::ErrorCode::version_gone);
+    }
+    const domain::Id id = *version->version_id;
+    auto it = sets_.find(id);
+    if (it == sets_.end()) {
+        auto set = store_->chunk_set(id);
+        if (!set) {
+            return internal();
+        }
+        if (sets_.size() >= kMaxCachedSets) {
+            sets_.clear();
+        }
+        it = sets_.emplace(id, std::make_shared<const infra::ChunkSet>(std::move(*set))).first;
+    }
+    if (!it->second->contains(*chunk_sha)) {
+        return err(api::ErrorCode::chunk_not_in_version);
+    }
+    const auto stored = store_->find_chunk(*chunk_sha);
+    if (!stored) {
+        return internal();
+    }
+    if (!*stored || (*stored)->location != api::ChunkLocation::store) {
+        return err(api::ErrorCode::not_found);  // lokalizacje GOG i ROM dochodzą w etapach 5–6
+    }
+    auto bytes = infra::ContentStore::read_chunk(**stored);
+    if (!bytes) {
+        return internal();
+    }
+    return ChunkBody{std::move(*bytes), (*stored)->comp, (*stored)->size};
+}
+
+std::expected<api::UpdateCheckResponse, api::ErrorCode> PackageService::check(
+    const api::UpdateCheckRequest& req) {
+    auto res = store_->check_updates(req.items);
+    if (!res) {
+        return internal();
+    }
+    return std::move(*res);
+}
+
+}  // namespace es::srv::app

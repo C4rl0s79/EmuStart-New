@@ -1,5 +1,6 @@
 // Logika sieciowego API (ADR 0006, 0007): strefy, router, kontrole dyspozytora i trasy kont.
 #include "es/crypto/hex.hpp"
+#include "es/manifest/manifest.hpp"
 #include "es/srv/http/http.hpp"
 #include "es/srv/infra/migrations.hpp"
 
@@ -57,6 +58,8 @@ struct Server {
     infra::MediaStore media_store;
     app::GameService games;
     app::MediaService media;
+    infra::ContentStore content_store;
+    app::PackageService packages;
     Dispatcher dispatcher;
 
     static infra::Database migrated() {
@@ -76,8 +79,10 @@ struct Server {
           media_store(media_dir.path, db),
           games(library_store, game_store, media_store, app::GameConfig{}, [this] { return clock; }),
           media(media_store),
+          content_store(media_dir.path / "store", db),
+          packages(content_store),
           dispatcher(
-              auth, library, games, media,
+              auth, library, games, media, packages,
               ServerIdentity{
                   std::string(32, 'a'), "Dom", "0.1.0", std::string(64, 'b'), {"emustart.lan", "127.0.0.1"}},
               [this] { return clock; }) {
@@ -381,4 +386,181 @@ TEST_CASE("Dyspozytor: GET /media/{sha256} - bajty wariantu, naglowki, 304, 404,
     CHECK(limited > 0);
     s.clock += 60'000;  // nowa minuta
     CHECK(s.call(bhttp::verb::get, "/api/v1/media/" + hex, {}, token).result() == bhttp::status::ok);
+}
+
+namespace {
+
+namespace mf = es::manifest;
+
+// Pakiet `gog:7` z dwiema wersjami: v1 (chunk "alpha-bajty") i v2 (chunk "gamma-bajty", bieżąca).
+struct Published {
+    std::string v1_index;
+    std::string v2_index;
+    std::string v2_manifest;
+    es::srv::domain::Id v2 = 0;
+};
+
+Published publish(Server& s) {
+    const auto version = [&](const std::string& piece, const std::string& label) {
+        const es::crypto::Sha256Digest sha = es::crypto::sha256(piece);
+        const mf::Chunk c{sha, 0, piece.size(), piece.size(), es::api::ChunkCompression::none};
+        REQUIRE(
+            s.content_store.put_chunk(c, std::vector<std::uint8_t>(piece.begin(), piece.end())).has_value());
+        mf::File f;
+        f.path = "a.bin";
+        f.size = piece.size();
+        f.sha256 = sha;
+        f.chunks = {c};
+        const auto m = mf::make_manifest(mf::Unit{es::api::UnitKind::depot, "u"}, {f});
+        REQUIRE(m.has_value());
+        const std::string mbytes = mf::serialize(*m);
+        REQUIRE(s.content_store.put_manifest(mbytes).has_value());
+        mf::EsIndex x;
+        x.package_kind = es::api::PackageKind::gog_game;
+        x.package_id = "gog:7";
+        x.release_label = label;
+        x.source_type = es::api::ReleaseSourceType::gog_build;
+        x.source_fields["build_id"] = "1";
+        x.install_dir = "Gra";
+        x.units = {mf::describe_unit(*m, mbytes)};
+        const std::string ibytes = mf::serialize(x);
+        const auto id = s.content_store.stage_version(ibytes, "gog:7", "Gra", s.clock).value();
+        REQUIRE(s.content_store.commit_version(id, s.clock, 60'000).has_value());  // okres łaski 1 min
+        return std::tuple{es::crypto::to_hex(mf::document_hash(ibytes)),
+                          es::crypto::to_hex(mf::document_hash(mbytes)), id};
+    };
+    Published p;
+    p.v1_index = std::get<0>(version("alpha-bajty", "1"));
+    const auto [i2, m2, id2] = version("gamma-bajty", "2");
+    p.v2_index = i2;
+    p.v2_manifest = m2;
+    p.v2 = id2;
+    return p;
+}
+
+Request get_with(const std::string& target, const std::string& token, bhttp::field field,
+                 const std::string& value) {
+    Request req{bhttp::verb::get, target, 11};
+    req.set(bhttp::field::host, "emustart.lan");
+    req.set(bhttp::field::authorization, "Bearer " + token);
+    req.set(field, value);
+    return req;
+}
+
+}  // namespace
+
+TEST_CASE("Dyspozytor: GET /packages/{pkg}/index i /manifests/{sha256} - ETag, 304, 404, 422, %3A",
+          "[fast][http][packages]") {
+    Server s;
+    const Published p = publish(s);
+    const auto [device_token, token] = s.login("alice");
+
+    const Response idx = s.call(bhttp::verb::get, "/api/v1/packages/gog:7/index", {}, token);
+    REQUIRE(idx.result() == bhttp::status::ok);
+    CHECK(idx[bhttp::field::etag] == "\"" + p.v2_index + "\"");
+    CHECK(idx["X-Es-Index-Sha256"] == p.v2_index);
+    CHECK(idx[bhttp::field::cache_control] == "no-cache");
+    CHECK(es::crypto::to_hex(es::crypto::sha256(idx.body())) == p.v2_index);
+    CHECK(s.call(bhttp::verb::get, "/api/v1/packages/gog%3A7/index", {}, token).body() == idx.body());
+    const Context ctx{NetworkZone::private_, "192.168.1.5"};
+    CHECK(s.dispatcher
+              .handle(get_with("/api/v1/packages/gog:7/index", token, bhttp::field::if_none_match,
+                               "\"" + p.v2_index + "\""),
+                      ctx)
+              .result() == bhttp::status::not_modified);
+    CHECK(s.call(bhttp::verb::get, "/api/v1/packages/gog:8/index", {}, token).result() ==
+          bhttp::status::not_found);
+    CHECK(s.call(bhttp::verb::get, "/api/v1/packages/gog:x/index", {}, token).result_int() == 422);
+    CHECK(s.call(bhttp::verb::get, "/api/v1/packages/gog%3/index", {}, token).result_int() == 422);
+    CHECK(s.call(bhttp::verb::get, "/api/v1/packages/gog:7/index").result_int() == 401);
+
+    const Response man = s.call(bhttp::verb::get, "/api/v1/manifests/" + p.v2_manifest, {}, token);
+    REQUIRE(man.result() == bhttp::status::ok);
+    CHECK(es::crypto::to_hex(es::crypto::sha256(man.body())) == p.v2_manifest);
+    CHECK(man[bhttp::field::cache_control] == "private, max-age=31536000, immutable");
+    CHECK(s.call(bhttp::verb::get, "/api/v1/manifests/" + std::string(64, 'a'), {}, token).result() ==
+          bhttp::status::not_found);
+    CHECK(s.call(bhttp::verb::get, "/api/v1/manifests/xyz", {}, token).result_int() == 422);
+}
+
+TEST_CASE(
+    "Dyspozytor: GET chunka - 200, Range 206 i 416, 404 chunk_not_in_version, 410 po revoke now (R3-13)",
+    "[fast][http][packages]") {
+    Server s;
+    const Published p = publish(s);
+    const auto [device_token, token] = s.login("alice");
+    const std::string gamma = es::crypto::to_hex(es::crypto::sha256(std::string("gamma-bajty")));
+    const std::string alpha = es::crypto::to_hex(es::crypto::sha256(std::string("alpha-bajty")));
+    const std::string v2 = "/api/v1/packages/gog:7/v/" + p.v2_index + "/chunks/";
+    const std::string v1 = "/api/v1/packages/gog:7/v/" + p.v1_index + "/chunks/";
+
+    const Response ok = s.call(bhttp::verb::get, v2 + gamma, {}, token);
+    REQUIRE(ok.result() == bhttp::status::ok);
+    CHECK(ok.body() == "gamma-bajty");
+    CHECK(ok["X-Es-Chunk-Comp"] == "none");
+    CHECK(ok["X-Es-Chunk-Size"] == "11");
+    CHECK(ok[bhttp::field::accept_ranges] == "bytes");
+
+    const Context ctx{NetworkZone::private_, "192.168.1.5"};
+    const Response part =
+        s.dispatcher.handle(get_with(v2 + gamma, token, bhttp::field::range, "bytes=6-"), ctx);
+    REQUIRE(part.result() == bhttp::status::partial_content);
+    CHECK(part.body() == "bajty");
+    CHECK(part[bhttp::field::content_range] == "bytes 6-10/11");
+    CHECK(s.dispatcher.handle(get_with(v2 + gamma, token, bhttp::field::range, "bytes=-3"), ctx).body() ==
+          "jty");
+    const Response bad =
+        s.dispatcher.handle(get_with(v2 + gamma, token, bhttp::field::range, "bytes=11-"), ctx);
+    CHECK(bad.result_int() == 416);
+    CHECK(bad[bhttp::field::content_range] == "bytes */11");
+    CHECK(s.dispatcher.handle(get_with(v2 + gamma, token, bhttp::field::range, "bytes=0-1,3-4"), ctx)
+              .result_int() == 416);
+
+    // Chunk innej wersji i nieznany pakiet.
+    CHECK(es::api::parse_problem(s.call(bhttp::verb::get, v2 + alpha, {}, token).body()).value().code ==
+          es::api::ErrorCode::chunk_not_in_version);
+    CHECK(s.call(bhttp::verb::get, "/api/v1/packages/gog:8/v/" + p.v2_index + "/chunks/" + gamma, {}, token)
+              .result() == bhttp::status::not_found);
+    // Poprzednia wersja jest jeszcze w okresie łaski; po nim 410.
+    CHECK(s.call(bhttp::verb::get, v1 + alpha, {}, token).result() == bhttp::status::ok);
+    s.clock += 60'000;
+    CHECK(s.call(bhttp::verb::get, v1 + alpha, {}, token).result_int() == 410);
+    s.clock -= 60'000;
+
+    // revoke now: 410 od razu, poprzednia wersja znów bieżąca.
+    REQUIRE(s.content_store.revoke_now(p.v2, s.clock).has_value());
+    const Response gone = s.call(bhttp::verb::get, v2 + gamma, {}, token);
+    CHECK(gone.result_int() == 410);
+    CHECK(es::api::parse_problem(gone.body()).value().code == es::api::ErrorCode::version_gone);
+    CHECK(s.call(bhttp::verb::get, "/api/v1/packages/gog:7/index", {}, token)["X-Es-Index-Sha256"] ==
+          p.v1_index);
+}
+
+TEST_CASE("Dyspozytor: POST /updates/check - changed, gone, 422 duplikatu, 429", "[fast][http][packages]") {
+    Server s;
+    const Published p = publish(s);
+    const auto [device_token, token] = s.login("alice");
+    const auto body = [](const std::string& items) { return R"({"items":[)" + items + "]}"; };
+    const auto item = [](const std::string& pkg, const std::string& sha) {
+        return R"({"package":")" + pkg + R"(","index_sha256":")" + sha + R"("})";
+    };
+
+    const Response r = s.call(bhttp::verb::post, "/api/v1/updates/check",
+                              body(item("gog:7", p.v1_index) + "," + item("gog:9", p.v1_index)), token);
+    REQUIRE(r.result() == bhttp::status::ok);
+    CHECK(r[bhttp::field::cache_control] == "no-store");
+    const auto res = es::api::parse_update_check_response(r.body()).value();
+    CHECK(res.changed == std::vector<es::api::PackageVersionRef>{{"gog:7", p.v2_index}});
+    CHECK(res.gone == std::vector<std::string>{"gog:9"});
+
+    CHECK(s.call(bhttp::verb::post, "/api/v1/updates/check",
+                 body(item("gog:7", p.v1_index) + "," + item("gog:7", p.v2_index)), token)
+              .result_int() == 422);
+
+    int limited = 0;
+    for (int i = 0; i < 12; ++i) {
+        limited += s.call(bhttp::verb::post, "/api/v1/updates/check", body(item("gog:7", p.v2_index)), token)
+                       .result_int() == 429;
+    }
+    CHECK(limited == 2);  // 12 na minutę, dwa żądania wyżej też się liczą
 }

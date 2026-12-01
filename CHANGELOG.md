@@ -5,6 +5,51 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 3c-3 — trasy pakietów, `/updates/check` i `revoke now` (2026-12-01)
+
+Źródło: ADR 0002 (aktualizacje z inicjatywy klienta, 410 `version_gone`), ADR 0003, ADR 0017 (`revoke now`),
+openapi `getPackageIndex`, `getManifest`, `getChunk`, `checkUpdates` (C-4, C-20), THREAT-MODEL T-41, T-86, R3-13.
+Zmienia / dodaje:
+- `es_api`: DTO `UpdateCheckRequest` / `UpdateCheckResponse` (`PackageVersionRef`): parser (1–1000 pozycji,
+  poprawne id pakietu i SHA-256, duplikat `package` → `validation_failed`) i `to_json`, round-trip.
+  Reguła id pakietu (C-24) przechodzi z `es_manifest` do `es_api` (`valid_package_id`, `package_kind_of`), bez
+  wyrażeń regularnych; `es_manifest` używa jej przez `using`, więc reguła jest w jednym miejscu.
+- `es_crypto`: `sha256_from_hex` (dokładnie 64 małe znaki hex) — wspólne dla `MediaService`, `PackageService`
+  i odczytu ChunkSetu.
+- `es_srv_infra` (`ContentStore`):
+  - wersja do serwowania: `current` albo `retiring` z `retire_after > now` i bez `revoked_at`; inaczej
+    „wersja niedostępna” (→ 410), nieznany pakiet osobno (→ 404);
+  - bieżący indeks pakietu i bajty indeksu / manifestu z dysku ze sprawdzeniem SHA-256 (ścieżka zawsze z hasha);
+  - manifest dostępny tylko, gdy należy do wersji do serwowania (inaczej 404, bez rozróżnienia);
+  - bajty chunka `store` (kontrola `csize`); treść weryfikuje klient (inflate z limitem, SHA-256);
+  - `check_updates(items)`: `changed` (inny `index_sha256` wersji `current`) i `gone` (brak pakietu albo
+    `current`), bez zapisu;
+  - `revoke_now(version_id, now)`: wersja → `retired` z `revoked_at`. Jeśli była `current`, najnowsza
+    niewycofana `retiring` wraca do `current`; bez niej pakiet nie ma `current` (`gone`). Jedna transakcja.
+- `es_srv_app`: `PackageService` mapuje błędy na `ErrorCode` i trzyma podręczny zbiór otwartych ChunkSetów
+  (wersja jest niezmienna; limit liczby wpisów).
+- `es_srv_http`, cztery trasy:
+  - `GET /packages/{pkg}/index`: ETag i `X-Es-Index-Sha256` = `index_sha256`, 304, `no-cache`, 404 bez
+    `current`; id z dwukropkiem także jako `%3A`, dekodowane raz;
+  - `GET /manifests/{sha256}`: `immutable`, 304, 404;
+  - `GET /packages/{pkg}/v/{index_sha256}/chunks/{sha256}`: 410 `version_gone`, 404 `chunk_not_in_version`,
+    404 `not_found`, `X-Es-Chunk-Comp`, `X-Es-Chunk-Size`, `Accept-Ranges`; jeden zakres `Range` → 206 z
+    `Content-Range`, zły zakres → 416;
+  - `POST /updates/check`: 12 żądań na minutę na urządzenie (jak licznik `getMedia`), `no-store`.
+- Testy `fast`: każda trasa (200, 304, 404, 410, 206, 416, 422 duplikatu, 429); R3-13 w części `revoke now`
+  (po wycofaniu chunk → 410 od razu, poprzednia wersja znów `current`); manifest spoza wersji do serwowania → 404;
+  plik indeksu zmieniony na dysku → błąd, nie podmienione bajty.
+
+Czego NIE dotyka:
+- GC, dzierżaw odczytu i przejścia przeterminowanych `retiring` w `retired` (krok 3c-4 razem z drugą częścią
+  R3-13);
+- strumieniowania: chunk (≤ 32 MiB) czytany do pamięci w całości (`shortcut:` w kodzie, strumień 1 MiB przy
+  spięciu `main` razem z audytem pkt 2); `Accept-Encoding: gzip` dla manifestów (opcjonalne w kontrakcie);
+- lokalizacji `gog_chunk`, `root_file`, `sfc_slice` (→ 404 `not_found` do etapów 5–6);
+- akcji administratora `revoke now` w panelu (`/admin/*` przez pipe, 3d-2) — tu tylko operacja magazynu;
+- benchmarku ChunkSet kontra tabela i budżetu 1000 pakietów ≤ 50 ms (CI `perf`, przegląd R3-21);
+- schematu i enumów (bez migracji).
+
 ### Plan: Etap 3c-2 — Scheduler, ContentStore i ChunkSets (2026-12-01)
 
 Źródło: ADR 0003 (chunk = SHA-256 treści, ChunkSet), ADR 0016, ARCHITECTURE §5 (`Scheduler`: terminy w bazie,

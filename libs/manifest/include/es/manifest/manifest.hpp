@@ -4,6 +4,7 @@
 // kanoniczna, schemat bez pól dodatkowych, walidacja), zapis zawsze kanoniczny. Budowa (`make_*`) sortuje
 // tablice i liczy sumy, potem waliduje tak samo jak odczyt.
 
+#include "es/api/dto.hpp"
 #include "es/api/enums.hpp"
 #include "es/crypto/hash.hpp"
 #include "es/manifest/errors.hpp"
@@ -110,8 +111,8 @@ struct EsIndex {
 [[nodiscard]] MResult<void> validate(const EsIndex& index);
 [[nodiscard]] MResult<EsIndex> parse_index(std::string_view bytes);
 [[nodiscard]] std::string serialize(const EsIndex& index);
-// Id pakietu zgodne z wyrażeniem rodzaju (C-24).
-[[nodiscard]] bool valid_package_id(api::PackageKind kind, std::string_view id) noexcept;
+// Id pakietu zgodne z wyrażeniem rodzaju (C-24); reguła mieszka w es_api.
+using api::valid_package_id;
 
 // R3-02: manifest pobrany dla jednostki `unit_key` należy do indeksu — hash bajtów, klucz, rodzaj, rozmiary.
 [[nodiscard]] MResult<EsManifest> check_manifest_for_unit(const EsIndex& index, std::string_view unit_key,

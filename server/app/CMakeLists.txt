@@ -7,6 +7,7 @@ es_add_library(es_srv_app
     src/jobs.cpp
     src/library.cpp
     src/media.cpp
+    src/packages.cpp
     src/password.cpp
   PUBLIC_LINK
     es::api

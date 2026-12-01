@@ -615,40 +615,6 @@ MResult<EsManifest> parse_manifest(std::string_view bytes) {
 }
 
 // ----------------------------------------------------------------------------------------------- EsIndex
-bool valid_package_id(api::PackageKind kind, std::string_view id) noexcept {
-    // Wyrażenia C-24 (es-manifest-v1 §4).
-    static const std::regex gog("^gog:[0-9]{1,20}$");
-    static const std::regex gogx("^gogx:[0-9]{1,20}$");
-    static const std::regex gogr("^gogr:[A-Za-z0-9_-]{1,64}$");
-    static const std::regex rom("^rom:[0-9]{1,20}$");
-    static const std::regex emu("^emu:[a-z0-9_]{1,32}:(stable|nightly)$");
-    static const std::regex core("^core:[a-z0-9_]{1,64}:(stable|nightly)$");
-    static const std::regex bios("^bios:[a-z0-9_]{1,32}$");
-    try {
-        switch (kind) {
-            case api::PackageKind::gog_game:
-                return matches(id, gog);
-            case api::PackageKind::gog_extras:
-                return matches(id, gogx);
-            case api::PackageKind::gog_redist:
-                return matches(id, gogr);
-            case api::PackageKind::rom:
-                return matches(id, rom);
-            case api::PackageKind::emulator:
-                return matches(id, emu);
-            case api::PackageKind::emu_core:
-                return matches(id, core);
-            case api::PackageKind::bios_set:
-                return matches(id, bios);
-            case api::PackageKind::client_app:
-                return id == "client:windows";
-        }
-    } catch (...) {  // std::regex może rzucić przy złożoności; traktujemy jak niezgodność
-        return false;
-    }
-    return false;
-}
-
 MResult<void> validate(const EsIndex& index) {
     return guarded<void>([&] { validate_index(index); });
 }

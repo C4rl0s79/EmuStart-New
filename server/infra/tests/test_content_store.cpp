@@ -2,6 +2,7 @@
 // stany wersji i ChunkSet.
 #include "temp_dir.hpp"
 
+#include "es/crypto/hex.hpp"
 #include "es/srv/infra/content_store.hpp"
 #include "es/srv/infra/migrations.hpp"
 
@@ -225,4 +226,110 @@ TEST_CASE("ChunkSet: duplikaty usuniete, plik zmieniony, nieposortowany i o zlym
     CHECK(code_of(ChunkSet::open(path, crypto::sha256(low + low))) == ContentErrc::invalid);
 
     CHECK(code_of(ChunkSet::open(dir.file("brak.bin"), sha)) == ContentErrc::io_error);
+}
+
+namespace {
+
+struct TwoVersions {
+    es::srv::domain::Id v1 = 0;
+    es::srv::domain::Id v2 = 0;
+    crypto::Sha256Digest i1{};
+    crypto::Sha256Digest i2{};
+    crypto::Sha256Digest m1{};
+    crypto::Sha256Digest m2{};
+};
+
+// v1 (alpha, beta) zatwierdzona w t=20, v2 (gamma) w t=40; okres łaski 1000.
+TwoVersions two_versions(ContentStore& store) {
+    for (const char* c : {"alpha", "beta", "gamma"}) {
+        put_raw(store, c);
+    }
+    const std::string m1 = manifest_bytes({file_of("a.bin", {"alpha", "beta"})});
+    const std::string m2 = manifest_bytes({file_of("a.bin", {"gamma"})});
+    TwoVersions t;
+    t.m1 = store.put_manifest(m1).value();
+    t.m2 = store.put_manifest(m2).value();
+    const std::string x1 = index_bytes(m1, "1.0");
+    const std::string x2 = index_bytes(m2, "2.0");
+    t.i1 = mf::document_hash(x1);
+    t.i2 = mf::document_hash(x2);
+    t.v1 = store.stage_version(x1, "gog:1207664663", "Gra", 10).value();
+    REQUIRE(store.commit_version(t.v1, 20, 1000).has_value());
+    t.v2 = store.stage_version(x2, "gog:1207664663", "Gra", 30).value();
+    REQUIRE(store.commit_version(t.v2, 40, 1000).has_value());
+    return t;
+}
+
+}  // namespace
+
+TEST_CASE("ContentStore: wersje do serwowania, manifesty i /updates/check", "[fast][content]") {
+    const testing::TempDir dir;
+    Database db = migrated();
+    ContentStore store(dir.path() / "store", db);
+    const TwoVersions t = two_versions(store);
+
+    CHECK(store.current_index("gog:1207664663").value() == t.i2);
+    CHECK_FALSE(store.current_index("gog:1").value().has_value());
+    CHECK(store.read_index(t.i2).value() == index_bytes(store.read_manifest(t.m2).value(), "2.0"));
+
+    // retiring v1 do serwowania do retire_after = 1040, potem 410.
+    CHECK(store.servable_version("gog:1207664663", t.i1, 1039).value().version_id == t.v1);
+    const auto expired = store.servable_version("gog:1207664663", t.i1, 1040).value();
+    CHECK(expired.package_known);
+    CHECK_FALSE(expired.version_id.has_value());
+    CHECK_FALSE(store.servable_version("gog:2", t.i1, 0).value().package_known);
+    CHECK(store.manifest_servable(t.m1, 1039).value());
+    CHECK_FALSE(store.manifest_servable(t.m1, 1040).value());
+    CHECK(store.manifest_servable(t.m2, 1040).value());
+
+    const auto chunk = store.find_chunk(crypto::sha256("gamma")).value();
+    REQUIRE(chunk.has_value());
+    CHECK(ContentStore::read_chunk(*chunk).value() == "gamma");
+
+    const std::string i1_hex = crypto::to_hex(t.i1);
+    const std::string i2_hex = crypto::to_hex(t.i2);
+    const auto r = store.check_updates({{"gog:1207664663", i1_hex}, {"gog:5", i1_hex}}).value();
+    CHECK(r.changed == std::vector<api::PackageVersionRef>{{"gog:1207664663", i2_hex}});
+    CHECK(r.gone == std::vector<std::string>{"gog:5"});
+    const auto same = store.check_updates({{"gog:1207664663", i2_hex}}).value();
+    CHECK(same.changed.empty());
+    CHECK(same.gone.empty());
+}
+
+TEST_CASE("ContentStore: revoke now od razu wylacza wersje i przywraca poprzednia (R3-13, T-86)",
+          "[fast][content]") {
+    const testing::TempDir dir;
+    Database db = migrated();
+    ContentStore store(dir.path() / "store", db);
+    const TwoVersions t = two_versions(store);
+
+    REQUIRE(store.revoke_now(t.v2, 50).has_value());
+    CHECK(state_of(db, t.v2) == "retired");
+    CHECK(state_of(db, t.v1) == "current");
+    CHECK_FALSE(store.servable_version("gog:1207664663", t.i2, 50).value().version_id.has_value());
+    CHECK(store.current_index("gog:1207664663").value() == t.i1);
+    // Przywrócona wersja nie wygasa po starym retire_after.
+    CHECK(store.servable_version("gog:1207664663", t.i1, 999'999).value().version_id == t.v1);
+
+    REQUIRE(store.revoke_now(t.v1, 60).has_value());
+    CHECK_FALSE(store.current_index("gog:1207664663").value().has_value());
+    const auto r = store.check_updates({{"gog:1207664663", crypto::to_hex(t.i1)}}).value();
+    CHECK(r.gone == std::vector<std::string>{"gog:1207664663"});
+
+    CHECK(code_of(store.revoke_now(9999, 70)) == ContentErrc::invalid);
+}
+
+TEST_CASE("ContentStore: indeks zmieniony na dysku nie jest serwowany", "[fast][content]") {
+    const testing::TempDir dir;
+    Database db = migrated();
+    ContentStore store(dir.path() / "store", db);
+    const TwoVersions t = two_versions(store);
+    const std::string hex = crypto::to_hex(t.i2);
+    {
+        std::ofstream out(dir.path() / "store" / "indexes" / hex.substr(0, 2) / (hex + ".json"),
+                          std::ios::binary | std::ios::app);
+        out << " ";
+    }
+    CHECK(code_of(store.read_index(t.i2)) == ContentErrc::io_error);
+    CHECK(code_of(store.read_index(crypto::sha256("brak"))) == ContentErrc::io_error);
 }

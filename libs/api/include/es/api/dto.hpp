@@ -291,6 +291,35 @@ struct LibraryQuery {
     friend bool operator==(const LibraryQuery&, const LibraryQuery&) = default;
 };
 
+// --------------------------------------------------------------------------------------------------- pakiety
+inline constexpr std::size_t kMaxUpdateCheckItems = 1000;
+
+// Id pakietu zgodne z wyrażeniem rodzaju (C-24); jedno miejsce reguły dla serwera, klienta i es_manifest.
+[[nodiscard]] bool valid_package_id(PackageKind kind, std::string_view id) noexcept;
+// Rodzaj pakietu z prefiksu id; nullopt, gdy id nie pasuje do żadnego wyrażenia.
+[[nodiscard]] std::optional<PackageKind> package_kind_of(std::string_view id) noexcept;
+
+struct PackageVersionRef {
+    std::string package;
+    std::string index_sha256;  // 64 znaki hex, małe litery
+
+    friend bool operator==(const PackageVersionRef&, const PackageVersionRef&) = default;
+};
+
+// `POST /updates/check` (ADR 0002): 1–1000 pozycji, każdy pakiet raz (duplikat → `validation_failed`).
+struct UpdateCheckRequest {
+    std::vector<PackageVersionRef> items;
+
+    friend bool operator==(const UpdateCheckRequest&, const UpdateCheckRequest&) = default;
+};
+
+struct UpdateCheckResponse {
+    std::vector<PackageVersionRef> changed;  // bieżący `index_sha256` inny niż podany
+    std::vector<std::string> gone;           // brak pakietu albo wersji `current`
+
+    friend bool operator==(const UpdateCheckResponse&, const UpdateCheckResponse&) = default;
+};
+
 // ---------------------------------------------------------------------------------------------------- błędy
 struct ProblemError {
     std::string pointer;
@@ -328,6 +357,7 @@ struct Problem {
 [[nodiscard]] ParseResult<EnrollPollRequest> parse_enroll_poll_request(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<TokenRequest> parse_token_request(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<EnrollDecision> parse_enroll_decision(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<UpdateCheckRequest> parse_update_check_request(std::string_view body) noexcept;
 
 // Zapytanie `GET /library`: nieznany albo powtórzony parametr, `since` razem z `cursor`, pusta wartość →
 // `bad_request` (400); liczba spoza zakresu albo kursor spoza wzorca → `validation_failed` (422).
@@ -345,6 +375,7 @@ struct Problem {
 [[nodiscard]] ParseResult<TokenResponse> parse_token_response(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<DeviceList> parse_device_list(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<EnrollRequestList> parse_enroll_request_list(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<UpdateCheckResponse> parse_update_check_response(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<Problem> parse_problem(std::string_view body) noexcept;
 // Limit `kMaxLibraryPageBody`.
 [[nodiscard]] ParseResult<LibraryPage> parse_library_page(std::string_view body) noexcept;
@@ -366,6 +397,8 @@ struct Problem {
 [[nodiscard]] std::string to_json(const EnrollRequestInfo& value);
 [[nodiscard]] std::string to_json(const EnrollRequestList& value);
 [[nodiscard]] std::string to_json(const EnrollDecision& value);
+[[nodiscard]] std::string to_json(const UpdateCheckRequest& value);
+[[nodiscard]] std::string to_json(const UpdateCheckResponse& value);
 [[nodiscard]] std::string to_json(const Problem& value);
 [[nodiscard]] std::string to_json(const LibraryItem& value);
 [[nodiscard]] std::string to_json(const LibraryPage& value);
