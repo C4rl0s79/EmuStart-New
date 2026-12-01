@@ -153,3 +153,29 @@ TEST_CASE("es-admin: blad serwera, brak serwera i surowy JSON", "[fast][cli]") {
     REQUIRE(raw.run({"--json", "users", "list"}) == kOk);
     CHECK(raw.out.str() == "{\"items\":[],\"next_cursor\":null}\n");
 }
+
+TEST_CASE("es-admin: zadania i ustawienia", "[fast][cli]") {
+    Harness h;
+    h.respond(bhttp::status::accepted,
+              api::to_json(api::Job{1, api::ServerJobKind::gc, std::nullopt, api::ServerJobState::queued, 0,
+                                    0, 5, 0, 0, std::nullopt, 5, 5}));
+    REQUIRE(h.run({"jobs", "run", "gc"}) == kOk);
+    CHECK(h.sent.back().target() == "/api/v1/admin/jobs");
+    CHECK(api::parse_job_create(h.sent.back().body()).value().kind == api::ServerJobKind::gc);
+    REQUIRE(h.run({"jobs", "pause", "1"}) == kOk);
+    CHECK(h.sent.back().target() == "/api/v1/admin/jobs/1/pause");
+    CHECK(h.sent.back().body().empty());
+    REQUIRE(h.run({"jobs", "list", "--state", "failed", "--kind", "gc"}) == kOk);
+    CHECK(h.sent.back().target() == "/api/v1/admin/jobs?state=failed&kind=gc");
+    CHECK(h.run({"jobs", "run", "nieznany"}) == kUsage);
+    CHECK(h.run({"jobs", "stop", "1"}) == kUsage);
+
+    h.respond(bhttp::status::ok,
+              api::to_json(api::SettingsView{{{"gog.check_interval", 3}}, {{"gog.check_interval", 7}}}));
+    REQUIRE(h.run({"settings", "set", "gog.check_interval", "default"}) == kOk);
+    CHECK(h.sent.back().method() == bhttp::verb::patch);
+    CHECK(h.sent.back().body() == R"({"gog.check_interval":null})");
+    CHECK(h.out.str().find("(zmienione)") != std::string::npos);
+    CHECK(h.run({"settings", "set", "gog.check_interval", "99"}) == kUsage);
+    CHECK(h.run({"settings", "set", "public.enabled", "1"}) == kUsage);
+}

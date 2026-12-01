@@ -1,5 +1,6 @@
 #include "es/srv/app/admin.hpp"
 
+#include <algorithm>
 #include <utility>
 
 namespace es::srv::app {
@@ -28,6 +29,49 @@ api::AdminUser to_dto(const infra::AdminUserRow& r) {
     u.disabled_at = r.user.disabled_at;
     u.devices = r.devices;
     return u;
+}
+
+api::Job to_dto(const infra::JobRecord& r) {
+    api::Job j;
+    j.id = r.id;
+    j.kind = r.kind;
+    if (!r.target.empty()) {
+        j.target = r.target;
+    }
+    j.state = r.state;
+    j.priority = r.priority;
+    j.attempts = r.attempts;
+    j.next_run_at = r.next_run_at;
+    j.progress_done = r.progress_done;
+    j.progress_total = r.progress_total;
+    if (r.error) {
+        j.error = api::JobError{ErrorCode::internal, r.error->substr(0, 512)};
+    }
+    j.created_at = r.created_at;
+    j.updated_at = r.updated_at;
+    return j;
+}
+
+// Rodzaje i cele z kontraktu `POST /admin/jobs` (admin-local.yaml).
+bool target_allowed(api::ServerJobKind kind, const std::optional<std::string>& target) {
+    using K = api::ServerJobKind;
+    const bool digits = target && std::ranges::all_of(*target, [](char c) { return c >= '0' && c <= '9'; });
+    switch (kind) {
+        case K::gc:
+        case K::client_release_check:
+        case K::launchbox_sync:
+        case K::gog_verify:
+            return !target;
+        case K::rom_index:
+            return !target || digits;
+        case K::media_fetch:
+        case K::description_resolve:
+            return digits;
+        case K::emu_check:
+            return true;  // EmulatorId albo brak (wszystkie); wzorzec sprawdza parser
+        default:
+            return false;  // GOG, import i DAT tylko pośrednio
+    }
 }
 
 }  // namespace
@@ -283,6 +327,126 @@ AdminResult<void> AdminService::delete_secret(api::SecretName name, std::string_
         return err(ErrorCode::internal);
     }
     return {};
+}
+
+AdminResult<api::JobPage> AdminService::jobs(std::optional<api::ServerJobState> state,
+                                             std::optional<api::ServerJobKind> kind) {
+    const auto rows = jobs_->list(state, kind, kPage);
+    if (!rows) {
+        return err(ErrorCode::internal);
+    }
+    api::JobPage page;
+    for (const infra::JobRecord& r : *rows) {
+        page.items.push_back(to_dto(r));
+    }
+    return page;
+}
+
+AdminResult<api::Job> AdminService::job(Id job_id) {
+    const auto row = jobs_->find(job_id);
+    if (!row) {
+        return err(ErrorCode::internal);
+    }
+    if (!*row) {
+        return err(ErrorCode::not_found);
+    }
+    return to_dto(**row);
+}
+
+AdminResult<JobStarted> AdminService::start_job(const api::JobCreate& req, std::string_view actor) {
+    if (!target_allowed(req.kind, req.target) ||
+        std::ranges::find(config_.runnable_jobs, req.kind) == config_.runnable_jobs.end()) {
+        return err(ErrorCode::validation_failed);  // spoza kontraktu albo rodzaj jeszcze niedostępny
+    }
+    bool created = false;
+    const UnixMs now = now_();
+    const auto id = jobs_->enqueue(req.kind, req.target.value_or(""), 0, now, now, &created);
+    if (!id) {
+        return err(ErrorCode::internal);
+    }
+    if (created && !audit(actor, "job.start", std::nullopt, std::nullopt, api::to_string(req.kind))) {
+        return err(ErrorCode::internal);
+    }
+    auto j = job(*id);
+    if (!j) {
+        return err(j.error());
+    }
+    return JobStarted{std::move(*j), created};
+}
+
+AdminResult<api::Job> AdminService::job_action(Id job_id, api::ServerJobAction action,
+                                               std::string_view actor) {
+    const auto current = jobs_->find(job_id);
+    if (!current) {
+        return err(ErrorCode::internal);
+    }
+    if (!*current) {
+        return err(ErrorCode::not_found);
+    }
+    const UnixMs now = now_();
+    infra::DbResult<bool> done = false;
+    switch (action) {
+        case api::ServerJobAction::pause: {
+            // GC w trakcie usuwania nie czeka: wstrzymanie zostawiłoby zamrożoną listę bez końca przebiegu.
+            const auto cp = jobs_->checkpoint(job_id, "gc");
+            if (!cp) {
+                return err(ErrorCode::internal);
+            }
+            if ((*current)->kind == api::ServerJobKind::gc && *cp) {
+                return err(ErrorCode::conflict);
+            }
+            done = jobs_->pause(job_id, now);
+            break;
+        }
+        case api::ServerJobAction::resume:
+            done = jobs_->resume(job_id, now);
+            break;
+        case api::ServerJobAction::cancel:
+            done = jobs_->cancel(job_id, now);
+            break;
+        case api::ServerJobAction::retry:
+            done = jobs_->retry(job_id, now);
+            break;
+    }
+    if (!done) {
+        return err(ErrorCode::internal);
+    }
+    if (!*done) {
+        return err(ErrorCode::conflict);
+    }
+    const std::string what = "job." + std::string(api::to_string(action));
+    if (!audit(actor, what, std::nullopt, std::nullopt, std::to_string(job_id))) {
+        return err(ErrorCode::internal);
+    }
+    return job(job_id);
+}
+
+AdminResult<api::SettingsView> AdminService::settings() {
+    const auto values = settings_.values();
+    if (!values) {
+        return err(ErrorCode::internal);
+    }
+    api::SettingsView view;
+    view.values = *values;
+    for (const api::SettingSpec& spec : api::kSettings) {
+        view.defaults.emplace(std::string(spec.key), spec.def);
+    }
+    return view;
+}
+
+AdminResult<api::SettingsView> AdminService::patch_settings(const api::SettingsPatch& req,
+                                                            std::string_view actor) {
+    for (const auto& [key, value] : req.changes) {
+        if (auto r = settings_.set(key, value); !r) {
+            return err(r.error().code == infra::DbErrc::misuse ? ErrorCode::validation_failed
+                                                               : ErrorCode::internal);
+        }
+        const std::string detail = key + "=" + (value ? std::to_string(*value) : std::string("default"));
+        if (!audit(actor, "settings.set", std::nullopt, std::nullopt, detail)) {
+            return err(ErrorCode::internal);
+        }
+    }
+    return settings();
 }
 
 }  // namespace es::srv::app

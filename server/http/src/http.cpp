@@ -742,6 +742,39 @@ std::expected<DeviceQuery, Response> parse_device_query(std::string_view query) 
     return q;
 }
 
+// `state=…&kind=…` (`GET /admin/jobs`); inny parametr → 400, zła wartość → 422.
+struct JobQuery {
+    std::optional<api::ServerJobState> state;
+    std::optional<api::ServerJobKind> kind;
+};
+
+std::expected<JobQuery, Response> parse_job_query(std::string_view query) {
+    JobQuery q;
+    while (!query.empty()) {
+        const std::size_t amp = query.find('&');
+        const std::string_view pair = query.substr(0, amp);
+        query = amp == std::string_view::npos ? std::string_view{} : query.substr(amp + 1);
+        const std::size_t eq = pair.find('=');
+        const std::string_view key = pair.substr(0, eq);
+        const std::string_view value =
+            eq == std::string_view::npos ? std::string_view{} : pair.substr(eq + 1);
+        if (key == "state") {
+            q.state = api::parse<api::ServerJobState>(value);
+            if (!q.state) {
+                return std::unexpected(problem(ErrorCode::validation_failed, "state"));
+            }
+        } else if (key == "kind") {
+            q.kind = api::parse<api::ServerJobKind>(value);
+            if (!q.kind) {
+                return std::unexpected(problem(ErrorCode::validation_failed, "kind"));
+            }
+        } else {
+            return std::unexpected(problem(ErrorCode::bad_request, "nieznany parametr"));
+        }
+    }
+    return q;
+}
+
 template <class T, class F>
 Response reply(const app::AdminResult<T>& r, F&& ok) {
     return r ? std::forward<F>(ok)(*r) : problem(r.error());
@@ -800,7 +833,7 @@ Response AdminDispatcher::handle(const Request& req, std::string_view actor) {
         return std::nullopt;
     };
     const auto id_at = [&](std::size_t i) { return parse_id(seg[i]); };
-    if (!query.empty() && !is(bhttp::verb::get, {"devices"})) {
+    if (!query.empty() && !is(bhttp::verb::get, {"devices"}) && !is(bhttp::verb::get, {"jobs"})) {
         return problem(ErrorCode::bad_request, "parametry zapytania niedozwolone");
     }
 
@@ -908,6 +941,60 @@ Response AdminDispatcher::handle(const Request& req, std::string_view actor) {
             return from_parse(body);
         }
         return reply_void(admin_->put_secret(*name, std::move(body->value), actor));
+    }
+    if (is(bhttp::verb::get, {"jobs"})) {
+        const auto q = parse_job_query(query);
+        if (!q) {
+            return q.error();
+        }
+        return reply(admin_->jobs(q->state, q->kind),
+                     [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });
+    }
+    if (is(bhttp::verb::post, {"jobs"})) {
+        if (auto bad = body_ok(1024)) {
+            return std::move(*bad);
+        }
+        const auto body = api::parse_job_create(req.body());
+        if (!body) {
+            return from_parse(body);
+        }
+        return reply(admin_->start_job(*body, actor), [](const app::JobStarted& v) {
+            return json_response(v.created ? bhttp::status::accepted : bhttp::status::ok,
+                                 api::to_json(v.job));
+        });
+    }
+    if (is(bhttp::verb::get, {"jobs", "*"})) {
+        const auto id = id_at(1);
+        return id ? reply(admin_->job(*id),
+                          [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); })
+                  : problem(ErrorCode::validation_failed, "job_id");
+    }
+    if (is(bhttp::verb::post, {"jobs", "*", "*"})) {
+        const auto id = id_at(1);
+        const auto action = api::parse<api::ServerJobAction>(seg[2]);
+        if (!id || !action) {
+            return problem(ErrorCode::validation_failed, id ? "action" : "job_id");
+        }
+        if (!req.body().empty()) {
+            return problem(ErrorCode::limit_exceeded);  // x-es-max-body: 0
+        }
+        return reply(admin_->job_action(*id, *action, actor),
+                     [](const auto& v) { return json_response(bhttp::status::accepted, api::to_json(v)); });
+    }
+    if (is(bhttp::verb::get, {"settings"})) {
+        return reply(admin_->settings(),
+                     [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });
+    }
+    if (is(bhttp::verb::patch, {"settings"})) {
+        if (auto bad = body_ok(8192)) {
+            return std::move(*bad);
+        }
+        const auto body = api::parse_settings_patch(req.body());
+        if (!body) {
+            return from_parse(body);
+        }
+        return reply(admin_->patch_settings(*body, actor),
+                     [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });
     }
     return problem(ErrorCode::not_found);
 }

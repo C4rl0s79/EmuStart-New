@@ -19,9 +19,11 @@
 #include "es/api/errors.hpp"
 #include "es/api/routes.hpp"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -438,6 +440,95 @@ struct SecretPut {
 
     friend bool operator==(const SecretPut&, const SecretPut&) = default;
 };
+
+// Zadanie serwera w panelu (`Job`). `error.code` = `internal` z opisem z kolejki (bez danych wrażliwych).
+struct JobError {
+    ErrorCode code = ErrorCode::internal;
+    std::optional<std::string> detail;  // ≤ 512 bajtów
+
+    friend bool operator==(const JobError&, const JobError&) = default;
+};
+
+struct Job {
+    std::int64_t id = 0;
+    ServerJobKind kind = ServerJobKind::gc;
+    std::optional<std::string> target;
+    ServerJobState state = ServerJobState::queued;
+    int priority = 0;  // 0–100
+    int attempts = 0;  // 0–1000
+    std::optional<std::int64_t> next_run_at;
+    std::int64_t progress_done = 0;
+    std::int64_t progress_total = 0;
+    std::optional<JobError> error;
+    std::int64_t created_at = 0;
+    std::int64_t updated_at = 0;
+
+    friend bool operator==(const Job&, const Job&) = default;
+};
+
+struct JobPage {
+    std::vector<Job> items;  // ≤ kMaxAdminPage
+    std::optional<std::string> next_cursor;
+
+    friend bool operator==(const JobPage&, const JobPage&) = default;
+};
+
+// Ręczne uruchomienie (`POST /admin/jobs`): rodzaje z listy kontraktu, `target` = id (cyfry) albo nazwa.
+struct JobCreate {
+    ServerJobKind kind = ServerJobKind::gc;
+    std::optional<std::string> target;
+
+    friend bool operator==(const JobCreate&, const JobCreate&) = default;
+};
+
+// Ustawienia serwera (C-17): stała lista kluczy z zakresem i wartością domyślną; jedno miejsce reguły.
+struct SettingSpec {
+    std::string_view key;
+    int min = 0;
+    int max = 0;
+    int def = 0;
+};
+
+inline constexpr std::array<SettingSpec, 9> kSettings{{
+    {"gog.check_interval", 1, 30, 7},
+    {"gog.library_refresh_interval", 1, 168, 24},
+    {"emu.check_interval", 1, 168, 24},
+    {"media.fetch_concurrency", 1, 8, 4},
+    {"gog.adopt_io_threads", 1, 8, 4},
+    {"gog.verify_interval", 7, 365, 90},
+    {"client.check_interval", 1, 168, 24},
+    {"descriptions.recheck_days", 1, 90, 7},
+    {"library.tombstone_days", 7, 365, 90},
+}};
+
+[[nodiscard]] const SettingSpec* setting_spec(std::string_view key) noexcept;
+
+using Settings = std::map<std::string, int, std::less<>>;
+
+struct SettingsView {
+    Settings values;
+    Settings defaults;
+
+    friend bool operator==(const SettingsView&, const SettingsView&) = default;
+};
+
+// Zmiana ustawień: wartość `nullopt` (JSON `null`) przywraca domyślną.
+struct SettingsPatch {
+    std::map<std::string, std::optional<int>, std::less<>> changes;
+
+    friend bool operator==(const SettingsPatch&, const SettingsPatch&) = default;
+};
+
+[[nodiscard]] ParseResult<Job> parse_job(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<JobPage> parse_job_page(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<JobCreate> parse_job_create(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<SettingsView> parse_settings_view(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<SettingsPatch> parse_settings_patch(std::string_view body) noexcept;
+[[nodiscard]] std::string to_json(const Job& value);
+[[nodiscard]] std::string to_json(const JobPage& value);
+[[nodiscard]] std::string to_json(const JobCreate& value);
+[[nodiscard]] std::string to_json(const SettingsView& value);
+[[nodiscard]] std::string to_json(const SettingsPatch& value);
 
 [[nodiscard]] ParseResult<AdminUserCreate> parse_admin_user_create(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<AdminUserPatch> parse_admin_user_patch(std::string_view body) noexcept;

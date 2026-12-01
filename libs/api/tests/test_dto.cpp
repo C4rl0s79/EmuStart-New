@@ -248,3 +248,45 @@ TEST_CASE("DTO: panel lokalny odrzuca puste zmiany, zle wartosci i nieznane pola
     CHECK(code(parse_secret_put(R"({"value":"a\nb"})")) == ErrorCode::validation_failed);
     CHECK(code(parse_secret_put(R"({"value":"a","extra":1})")) == ErrorCode::validation_failed);
 }
+
+TEST_CASE("DTO round-trip: zadania i ustawienia panelu", "[fast][dto][admin]") {
+    const Job job{7,
+                  ServerJobKind::gc,
+                  std::nullopt,
+                  ServerJobState::failed,
+                  0,
+                  8,
+                  2000,
+                  3,
+                  10,
+                  JobError{ErrorCode::internal, "dysk"},
+                  1000,
+                  2000};
+    check_round_trip(job, parse_job);
+    check_round_trip(JobPage{{job, Job{8, ServerJobKind::rom_index, "12", ServerJobState::queued, 5, 0,
+                                       std::nullopt, 0, 0, std::nullopt, 1, 1}},
+                             std::nullopt},
+                     parse_job_page);
+    check_round_trip(JobCreate{ServerJobKind::gc, std::nullopt}, parse_job_create);
+    check_round_trip(JobCreate{ServerJobKind::media_fetch, "123"}, parse_job_create);
+    check_round_trip(SettingsView{{{"gog.check_interval", 3}}, {{"gog.check_interval", 7}}},
+                     parse_settings_view);
+    SettingsPatch patch;
+    patch.changes["library.tombstone_days"] = 30;
+    patch.changes["gog.check_interval"] = std::nullopt;
+    check_round_trip(patch, parse_settings_patch);
+}
+
+TEST_CASE("DTO: ustawienia spoza listy i zakresu, zly cel zadania", "[fast][dto][admin]") {
+    const auto code = [](const auto& r) {
+        REQUIRE_FALSE(r.has_value());
+        return r.error().code;
+    };
+    CHECK(code(parse_settings_patch(R"({"gog.check_interval":31})")) == ErrorCode::validation_failed);
+    CHECK(code(parse_settings_patch(R"({"public.enabled":1})")) == ErrorCode::validation_failed);  // T-62
+    CHECK(code(parse_settings_patch("{}")) == ErrorCode::validation_failed);
+    CHECK(code(parse_job_create(R"({"kind":"gc","target":"../x"})")) == ErrorCode::validation_failed);
+    CHECK(code(parse_job_create(R"({"kind":"nieznany"})")) == ErrorCode::validation_failed);
+    CHECK(setting_spec("library.tombstone_days")->def == 90);
+    CHECK(setting_spec("server.id") == nullptr);
+}

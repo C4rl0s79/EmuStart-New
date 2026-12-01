@@ -143,3 +143,41 @@ TEST_CASE("JobStore: anulowane w trakcie paczki zostaje anulowane", "[fast][jobs
     CHECK(state_of(store, id) == ServerJobState::cancelled);
     CHECK_FALSE(store.find(12345).value().has_value());
 }
+
+TEST_CASE("JobStore: pause, resume i retry tylko z dozwolonych stanow; lista z filtrem", "[fast][jobs]") {
+    Database db = migrated();
+    JobStore store(db);
+    const Id a = store.enqueue(ServerJobKind::gc, "", 0, 0, 10).value();
+    bool created = true;
+    CHECK(store.enqueue(ServerJobKind::gc, "", 0, 0, 11, &created).value() == a);
+    CHECK_FALSE(created);
+    CHECK(store.resume(a, 20).value() == false);  // nie jest wstrzymane
+    CHECK(store.pause(a, 20).value());
+    CHECK(state_of(store, a) == ServerJobState::paused);
+    CHECK_FALSE(store.claim_due(100).value().has_value());  // wstrzymane nie rusza
+    CHECK(store.resume(a, 30).value());
+    CHECK(store.claim_due(100).value()->id == a);
+    REQUIRE(store.fail(a, "zly", true, 40).value());
+    CHECK(store.pause(a, 50).value() == false);
+    CHECK(store.retry(a, 60).value());
+    const auto again = store.find(a).value().value();
+    CHECK(again.state == ServerJobState::queued);
+    CHECK(again.attempts == 0);
+    CHECK(again.created_at == 10);
+    CHECK(again.updated_at == 60);
+    const Id b = store.enqueue(ServerJobKind::rom_index, "1", 0, 0, 70).value();
+    CHECK(store.list(std::nullopt, std::nullopt, 10).value().front().id == b);  // najnowsze najpierw
+    CHECK(store.list(std::nullopt, ServerJobKind::gc, 10).value().size() == 1);
+    CHECK(store.list(ServerJobState::failed, std::nullopt, 10).value().empty());
+}
+
+TEST_CASE("JobStore: zadanie wstrzymane w trakcie paczki zostaje wstrzymane", "[fast][jobs]") {
+    Database db = migrated();
+    JobStore store(db);
+    const Id id = store.enqueue(ServerJobKind::gc, "", 0, 0, 0).value();
+    REQUIRE(store.claim_due(1).value().has_value());  // paczka w toku (running)
+    REQUIRE(store.pause(id, 2).value());              // panel wstrzymuje
+    CHECK_FALSE(store.complete(id, 3).value());       // koniec paczki nie zmienia stanu
+    CHECK_FALSE(store.requeue(id, 3).value());
+    CHECK(state_of(store, id) == ServerJobState::paused);
+}

@@ -17,6 +17,7 @@ es_add_library(es_srv_infra
     src/migrations.cpp
     src/schema_0001.cpp
     src/secret_store.cpp
+    src/settings_store.cpp
     src/sqlite.cpp
   PUBLIC_LINK
     es::api
@@ -40,6 +41,7 @@ es_add_library(es_srv_infra
     tests/test_migrations.cpp
     tests/test_schema.cpp
     tests/test_secret_store.cpp
+    tests/test_settings_store.cpp
     tests/test_sqlite.cpp
   TEST_LINK
     unofficial::sqlite3::sqlite3

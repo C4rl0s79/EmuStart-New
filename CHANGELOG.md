@@ -5,6 +5,39 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 3d-2c — zadania i ustawienia w panelu lokalnym (2026-12-01)
+
+Decyzja użytkownika (2026-12-01): `/admin/events` (WebSocket po pipe: `device.enroll_requested`, `job.progress`,
+`gog.auth_required`) przechodzi do etapu 4 razem z panelem QML, jedynym odbiorcą zdarzeń push (CLI ich nie
+używa). Źródło: admin-local.yaml `/admin/jobs*`, `/admin/settings`, openapi `Job`, `JobPage`, `JobCreate`,
+`Settings`, `SettingsView`, `SettingsPatch` (C-17). Zmienia / dodaje:
+- `es_api`: DTO `Job`, `JobPage`, `JobCreate`, `SettingsView`, `SettingsPatch` z parserami i `to_json`; tabela
+  9 kluczy ustawień z zakresami i wartościami domyślnymi (jedno miejsce reguły).
+- `es_srv_infra`:
+  - `JobStore`: lista z filtrem stanu i rodzaju, `created_at`/`updated_at` w rekordzie; przejścia `pause`
+    (`queued`/`running`/`retry_wait` → `paused`), `resume` (`paused` → `queued`), `retry` (`failed` →
+    `queued`, próby od zera); `cancel` już jest. Paczka wstrzymanego w trakcie zadania nie zmienia jego stanu
+    (zmiany po paczce działają tylko na `running`);
+  - `SettingsStore` na tabeli `settings`: odczyt i zapis kluczy z tabeli `es_api` (zakres sprawdzany także tutaj).
+- `es_srv_app::AdminService`:
+  - zadania: lista, szczegóły, akcje (niedozwolone przejście → 409, wstrzymanie `gc` w trakcie usuwania → 409);
+  - ręczne uruchomienie tylko rodzajów z zarejestrowaną obsługą (dziś `gc`); inne z listy kontraktu →
+    `validation_failed` „rodzaj jeszcze niedostępny”; to samo zadanie w kolejce → 200 z istniejącym;
+  - ustawienia: wartości i domyślne, zmiana (`null` = domyślna, nieznany klucz → 422), wpis w `audit_log`.
+- `AdminDispatcher`: `GET/POST /admin/jobs`, `GET /admin/jobs/{id}`, `POST /admin/jobs/{id}/{action}`,
+  `GET/PATCH /admin/settings`.
+- `es-admin`: `jobs list|show|run|pause|resume|cancel|retry`, `settings show|set <klucz> <wartość|default>`.
+- `docs/plan/ETAPY.md`: zdarzenia panelu w etapie 4.
+- Testy `fast`: DTO round-trip i zakresy; przejścia zadań (dozwolone i 409), wstrzymane w trakcie paczki zostaje
+  wstrzymane, ponowienie `failed`; uruchomienie `gc` i odmowa rodzaju bez obsługi; ustawienia: domyślne, zmiana,
+  powrót do domyślnej, klucz spoza listy i wartość poza zakresem; trasy i polecenia CLI.
+
+Czego NIE dotyka:
+- `/admin/events` i zdarzeń panelu (etap 4);
+- przeliczania terminów zadań po zmianie interwałów: dziś żaden interwał z ustawień nie steruje `Scheduler`
+  (pierwsze zadania okresowe z ustawień: etapy 5–7);
+- schematu (tabela `settings` już jest).
+
 ### Plan: Etap 3d-2b — `es-admin` jako program konsoli (2026-12-01)
 
 Decyzja użytkownika (2026-12-01): w Etapie 3 `es-admin` to CLI na trasach `/admin/*` z 3d-2a; panel QML na `es_ui`
