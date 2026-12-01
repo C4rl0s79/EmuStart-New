@@ -29,6 +29,9 @@ enum class ClientErrc {
     cancelled,
     protocol,  // odpowiedź spoza kontraktu
     storage,   // błąd lokalnej bazy klienta
+    disk,      // błąd plików na dysku klienta
+    no_space,  // za mało wolnego miejsca (T-44)
+    paused,    // przerwane na żądanie; stan zostaje do wznowienia
 };
 
 struct ClientError {

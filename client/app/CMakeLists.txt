@@ -5,15 +5,19 @@ es_add_library(es_cli_app
   SOURCES
     src/enrollment.cpp
     src/library_sync.cpp
+    src/package_installer.cpp
   PUBLIC_LINK
     es::api
     es::cli_infra
+    es::manifest
     es::net
   TEST_SOURCES
     tests/test_enrollment.cpp
     tests/test_library_sync.cpp
+    tests/test_package_installer.cpp
   TEST_LINK
-    es::srv_main)
+    es::srv_main
+    ZLIB::ZLIB)
 if(MSVC AND TARGET es_cli_app_tests)
   target_compile_options(es_cli_app_tests PRIVATE /bigobj)
 endif()
