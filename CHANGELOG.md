@@ -5,6 +5,41 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 4c — instalacja pakietu, weryfikacja i deinstalacja w kliencie (2026-12-01)
+
+Źródło: ARCHITECTURE §6.1 kroki 2–4, 7–8, T-39, T-40, T-41, T-44, `docs/spec/es-manifest-v1.md` (§6 wybór i
+scalanie, §7 diff), `docs/db/client-schema.md`. Zmienia / dodaje:
+- **`es_cli_infra`**:
+  - `OffsetFileWriter`: plik tworzony `CREATE_NEW` (istniejący plik ani dowiązanie nie zostaną nadpisane, T-40),
+    zapis pod offsetem;
+  - `sha256_file` strumieniowo;
+  - `PackageStore` w bazie klienta: `packages_installed` (stan `installing` → `installed`), zadanie instalacji
+    w `jobs`/`job_files` (plik gotowy = `done`), manifest instalacji w `<root>/data/manifests/<sha256>.json`.
+- **`es_cli_app::PackageInstaller`**:
+  - `install(package_id, rel_dir, Selection)`: indeks (`check_index_package`, T-41) → `select_units` → manifesty
+    jednostek sprawdzone hashem (`check_manifest_for_unit`) → `merge_units` → `diff(∅, M)`;
+  - sprawdzenie wolnego miejsca (rozmiar + 5%, T-44);
+  - chunki z `GET /packages/{pkg}/v/{index}/chunks/{sha}` przez `verify_chunk` (limit rozmiaru i SHA-256) → zapis
+    pod offsetem do `<plik>.es-part` → SHA-256 całego pliku → zmiana nazwy na docelową;
+  - na końcu `installed` z `index_sha256` i manifestem;
+  - restart: pliki `done` sprawdzane SHA-256 z treści (T-39) i pomijane, niedokończone `.es-part` od zera;
+  - anulowanie usuwa tylko pliki z planu;
+  - `verify(package_id)`: lista plików, których treść nie zgadza się z manifestem;
+  - `uninstall(package_id)`: usuwa pliki manifestu (oprócz `keep`) i puste katalogi, potem wpis.
+- Testy `fast` przeciw `es-server` w procesie z pakietem opublikowanym przez `ContentStore`:
+  - instalacja (plik wielochunkowy, chunk `zlib`, plik pusty);
+  - weryfikacja wykrywa zmieniony plik;
+  - wznowienie po przerwaniu;
+  - deinstalacja (pliki `keep` zostają);
+  - katalog spoza `<root>` odrzucony;
+  - `OffsetFile` nie otwiera istniejącego pliku.
+
+Czego NIE dotyka:
+- serwera (bez zmian w API);
+- równoległych workerów DownloadEngine (pobieranie po kolei; pula workerów w 4h razem z pomiarami);
+- bitmapy chunków w obrębie pliku (wznowienie ma ziarno pliku);
+- finalizacji GOG (skrypty, rejestr, redist — etap 5), aktualizacji (4d), środowisk emulacji (4e) i UI (4f).
+
 ### Plan: Etap 4b — wspólne SQLite, baza klienta i LibrarySync (2026-12-01)
 
 Źródło: `docs/db/client-schema.md`, ARCHITECTURE §6.1 (synchronizacja biblioteki), C-8, C-11, `docs/api/events.md`

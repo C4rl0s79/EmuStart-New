@@ -51,9 +51,14 @@ struct Fixture {
         o.test_hashing = true;
         o.admin_pipe = pipe;
         o.admin_console_session = ipc::current_process_session;
-        server = std::move(es::srv::main::Server::start(cfg, o).value());
-        admin.emplace(
-            ipc::PipeClient::connect(pipe, ipc::current_process_image(), std::chrono::seconds(5)).value());
+        auto started = es::srv::main::Server::start(cfg, o);
+        INFO("start serwera: " << (started ? std::string("ok") : started.error()));
+        REQUIRE(started.has_value());
+        server = std::move(*started);
+        auto client = ipc::PipeClient::connect(pipe, ipc::current_process_image(), std::chrono::seconds(5));
+        INFO("pipe panelu: " << (client ? std::string("ok") : client.error().message));
+        REQUIRE(client.has_value());
+        admin.emplace(std::move(*client));
         REQUIRE(call(bhttp::verb::post, "users",
                      R"({"login":"alice","password":")" + kHaslo + R"(","role":"user"})")
                     .result() == bhttp::status::created);
@@ -66,7 +71,10 @@ struct Fixture {
             req.body() = body;
         }
         req.prepare_payload();
-        return admin->send(req).value();
+        auto res = admin->send(req);
+        INFO("panel: " << (res ? std::string("ok") : res.error().message));
+        REQUIRE(res.has_value());
+        return std::move(*res);
     }
 
     api::EnrollCodeCreated code() {
