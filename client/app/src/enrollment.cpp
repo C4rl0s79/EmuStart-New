@@ -1,0 +1,220 @@
+#include "es/cli/app/enrollment.hpp"
+
+#include "es/api/dto.hpp"
+#include "es/crypto/hex.hpp"
+
+#include <boost/beast/http/verb.hpp>
+
+#include <charconv>
+#include <thread>
+#include <utility>
+
+namespace es::cli::app {
+
+namespace {
+
+namespace bhttp = boost::beast::http;
+
+constexpr auto kTokenLifetime = std::chrono::seconds(3600);  // `expires_in` z kontraktu `TokenResponse`
+constexpr auto kRenewBefore = std::chrono::seconds(60);
+constexpr int kMaxPolls = 1000;  // zgłoszenie żyje 10 min, odpytanie co ≥ 5 s
+
+std::unexpected<ClientError> fail(ClientErrc code, std::string message) {
+    return std::unexpected(ClientError{code, std::move(message)});
+}
+
+std::unexpected<ClientError> from_net(const net::NetError& e) {
+    return fail(e.code == net::NetErrc::pin_mismatch ? ClientErrc::pin_mismatch : ClientErrc::network,
+                e.message);
+}
+
+// Błąd HTTP (problem+json) na kod klienta.
+std::unexpected<ClientError> from_status(const net::Response& res) {
+    const unsigned s = res.result_int();
+    const ClientErrc code = s == 401 || s == 404 ? ClientErrc::rejected
+                            : s == 403           ? ClientErrc::forbidden
+                            : s == 429           ? ClientErrc::rate_limited
+                                                 : ClientErrc::protocol;
+    return fail(code, "serwer odpowiedział " + std::to_string(s));
+}
+
+net::HttpsClient client_for(const std::vector<infra::ServerEndpoint>& endpoints, const std::string& pin,
+                            const std::string& host, const net::HttpsOptions& options) {
+    std::vector<net::Endpoint> eps;
+    eps.reserve(endpoints.size());
+    for (const auto& e : endpoints) {
+        eps.push_back({e.host, e.port});
+    }
+    return net::HttpsClient(std::move(eps), pin, host, options);
+}
+
+net::Request post(std::string target, std::string body) {
+    return net::Request{bhttp::verb::post, std::move(target), std::move(body), std::nullopt};
+}
+
+infra::DeviceIdentity identity_of(const EnrollTarget& t, const api::EnrollResponse& r) {
+    return infra::DeviceIdentity{
+        r.server_id, r.device_id.value_or(0), r.device_token.value_or(""), t.spki_sha256, t.host,
+        t.endpoints};
+}
+
+}  // namespace
+
+std::optional<EnrollTarget> parse_enroll_uri(std::string_view uri) {
+    constexpr std::string_view kPrefix = "esn-enroll:?";
+    if (!uri.starts_with(kPrefix) || uri.size() > 512) {
+        return std::nullopt;
+    }
+    EnrollTarget t;
+    std::optional<std::uint16_t> port;
+    std::string_view rest = uri.substr(kPrefix.size());
+    while (!rest.empty()) {
+        const std::size_t amp = rest.find('&');
+        const std::string_view pair = rest.substr(0, amp);
+        rest = amp == std::string_view::npos ? std::string_view{} : rest.substr(amp + 1);
+        const std::size_t eq = pair.find('=');
+        if (eq == std::string_view::npos) {
+            return std::nullopt;
+        }
+        const std::string_view key = pair.substr(0, eq);
+        const std::string_view value = pair.substr(eq + 1);
+        if (key == "host" && !value.empty() && value.size() <= 253) {
+            t.host = std::string(value);
+        } else if (key == "port") {
+            std::uint16_t p = 0;
+            const auto [ptr, ec] = std::from_chars(value.data(), value.data() + value.size(), p);  // NOLINT
+            if (ec != std::errc{} || ptr != value.data() + value.size() || p == 0) {               // NOLINT
+                return std::nullopt;
+            }
+            port = p;
+        } else if (key == "code" && !value.empty() && value.size() <= 32) {
+            t.code = std::string(value);
+        } else if (key == "fp" && crypto::sha256_from_hex(value)) {
+            t.spki_sha256 = std::string(value);
+        } else {
+            return std::nullopt;
+        }
+    }
+    if (t.host.empty() || !port || t.spki_sha256.empty()) {
+        return std::nullopt;
+    }
+    t.endpoints = {{t.host, *port}};
+    return t;
+}
+
+ClientResult<infra::DeviceIdentity> enroll(const EnrollTarget& target, const Credentials& who,
+                                           const EnrollOptions& options) {
+    net::HttpsClient http = client_for(target.endpoints, target.spki_sha256, target.host, options.http);
+    const auto res = http.send(
+        post("/api/v1/devices/enroll",
+             api::to_json(api::EnrollRequest{who.login, who.password, who.device_name, target.code})));
+    if (!res) {
+        return from_net(res.error());
+    }
+    if (res->result_int() != 200 && res->result_int() != 202) {
+        return from_status(*res);
+    }
+    auto state = api::parse_enroll_response(res->body());
+    if (!state) {
+        return fail(ClientErrc::protocol, "niepoprawna odpowiedź rejestracji");
+    }
+    if (state->state == api::EnrollState::approved) {
+        if (!state->device_token || !state->device_id) {
+            return fail(ClientErrc::protocol, "brak tokenu urządzenia");
+        }
+        return identity_of(target, *state);
+    }
+    if (state->state != api::EnrollState::pending || !state->enroll_id || !state->poll_secret) {
+        return fail(ClientErrc::protocol, "nieoczekiwany stan rejestracji");
+    }
+    // Zgłoszenie bez kodu: odpytanie co `poll_interval_s`, aż administrator zdecyduje albo zgłoszenie
+    // wygaśnie.
+    const api::EnrollPollRequest poll{*state->enroll_id, *state->poll_secret};
+    const auto interval = std::chrono::seconds(state->poll_interval_s.value_or(5));
+    for (int i = 0; i < kMaxPolls; ++i) {
+        if (options.cancelled && options.cancelled()) {
+            return fail(ClientErrc::cancelled, "przerwano oczekiwanie");
+        }
+        if (options.sleep) {
+            options.sleep(interval);
+        } else {
+            std::this_thread::sleep_for(interval);
+        }
+        const auto pr = http.send(post("/api/v1/devices/enroll/poll", api::to_json(poll)));
+        if (!pr) {
+            return from_net(pr.error());
+        }
+        if (pr->result_int() != 200 && pr->result_int() != 202) {
+            return from_status(*pr);
+        }
+        const auto next = api::parse_enroll_response(pr->body());
+        if (!next) {
+            return fail(ClientErrc::protocol, "niepoprawna odpowiedź odpytania");
+        }
+        switch (next->state) {
+            case api::EnrollState::approved:
+                if (!next->device_token || !next->device_id) {
+                    return fail(ClientErrc::protocol, "brak tokenu urządzenia");
+                }
+                return identity_of(target, *next);
+            case api::EnrollState::denied:
+                return fail(ClientErrc::denied, "administrator odrzucił zgłoszenie");
+            case api::EnrollState::expired:
+                return fail(ClientErrc::expired, "zgłoszenie wygasło");
+            case api::EnrollState::pending:
+                break;
+        }
+    }
+    return fail(ClientErrc::expired, "zgłoszenie wygasło");
+}
+
+Session::Session(infra::DeviceIdentity identity, const net::HttpsOptions& http, Clock clock)
+    : identity_(std::move(identity)),
+      http_(client_for(identity_.endpoints, identity_.spki_sha256, identity_.host, http)),
+      clock_(clock ? std::move(clock) : Clock([] { return std::chrono::steady_clock::now(); })) {}
+
+ClientResult<std::string> Session::refresh() {
+    const auto res =
+        http_.send(post("/api/v1/auth/token", api::to_json(api::TokenRequest{identity_.device_token})));
+    if (!res) {
+        return from_net(res.error());
+    }
+    if (res->result_int() != 200) {
+        token_.reset();
+        return from_status(*res);
+    }
+    auto parsed = api::parse_token_response(res->body());
+    if (!parsed) {
+        return fail(ClientErrc::protocol, "niepoprawna odpowiedź tokenu");
+    }
+    token_ = std::move(parsed->access_token);
+    renew_at_ = clock_() + kTokenLifetime - kRenewBefore;
+    return *token_;
+}
+
+ClientResult<std::string> Session::access_token() {
+    if (token_ && clock_() < renew_at_) {
+        return *token_;
+    }
+    return refresh();
+}
+
+ClientResult<net::Response> Session::send(net::Request request) {
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        auto token = attempt == 0 ? access_token() : refresh();
+        if (!token) {
+            return std::unexpected(std::move(token.error()));
+        }
+        request.bearer = std::move(*token);
+        auto res = http_.send(request);
+        if (!res) {
+            return from_net(res.error());
+        }
+        if (res->result_int() != 401) {
+            return std::move(*res);
+        }
+    }
+    return fail(ClientErrc::rejected, "serwer odrzuca token urządzenia");
+}
+
+}  // namespace es::cli::app

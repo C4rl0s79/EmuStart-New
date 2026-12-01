@@ -8,6 +8,7 @@ es_add_library(es_crypto
     src/hash.cpp
     src/hex.cpp
     src/random.cpp
+    src/spki.cpp
   PUBLIC_LINK es_common
   PRIVATE_LINK OpenSSL::Crypto
   TEST_SOURCES

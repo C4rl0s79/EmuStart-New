@@ -5,6 +5,7 @@
 #include "es/crypto/hash.hpp"
 #include "es/crypto/hex.hpp"
 #include "es/crypto/random.hpp"
+#include "es/crypto/spki.hpp"
 
 #include <openssl/bio.h>
 #include <openssl/bn.h>
@@ -39,17 +40,6 @@ std::string bio_string(BIO* bio) {
     char* data = nullptr;
     const long n = BIO_get_mem_data(bio, &data);
     return std::string(data, static_cast<std::size_t>(n));
-}
-
-CertResult<std::string> spki_hex(EVP_PKEY* key) {
-    unsigned char* der = nullptr;
-    const int n = i2d_PUBKEY(key, &der);
-    if (n <= 0) {
-        return fail(CertErrc::crypto_error, "i2d_PUBKEY");
-    }
-    const auto digest = crypto::sha256(std::span<const std::uint8_t>(der, static_cast<std::size_t>(n)));
-    OPENSSL_free(der);
-    return crypto::to_hex(digest);
 }
 
 bool add_ext(X509* cert, int nid, const std::string& value) {
@@ -131,7 +121,17 @@ CertResult<std::string> spki_sha256_of_cert(std::string_view cert_pem) {
     if (!cert) {
         return fail(CertErrc::crypto_error, "niepoprawny certyfikat PEM");
     }
-    return spki_hex(X509_get0_pubkey(cert.get()));
+    unsigned char* der = nullptr;
+    const int n = i2d_X509(cert.get(), &der);
+    if (n <= 0) {
+        return fail(CertErrc::crypto_error, "i2d_X509");
+    }
+    auto pin = crypto::spki_sha256_hex(std::span<const std::uint8_t>(der, static_cast<std::size_t>(n)));
+    OPENSSL_free(der);
+    if (!pin) {
+        return fail(CertErrc::crypto_error, "SPKI certyfikatu");
+    }
+    return std::move(*pin);
 }
 
 CertResult<TlsMaterial> CertStore::load_or_create(const CertSubject& subject) {
@@ -164,7 +164,7 @@ CertResult<TlsMaterial> CertStore::load_or_create(const CertSubject& subject) {
         if (auto written = write_file(cert_path(), *cert); !written) {
             return std::unexpected(written.error());
         }
-        auto spki = spki_hex(key.get());
+        auto spki = spki_sha256_of_cert(*cert);
         if (!spki) {
             return std::unexpected(spki.error());
         }
@@ -180,7 +180,7 @@ CertResult<TlsMaterial> CertStore::load_or_create(const CertSubject& subject) {
     if (X509_check_private_key(cert.get(), key.get()) != 1) {
         return fail(CertErrc::mismatch, "klucz w sejfie nie pasuje do certyfikatu");
     }
-    auto spki = spki_hex(key.get());
+    auto spki = spki_sha256_of_cert(cert_pem);
     if (!spki) {
         return std::unexpected(spki.error());
     }
@@ -203,7 +203,7 @@ CertResult<TlsMaterial> CertStore::renew(const CertSubject& subject) {
     if (auto written = write_file(cert_path(), *cert); !written) {
         return std::unexpected(written.error());
     }
-    auto spki = spki_hex(key.get());
+    auto spki = spki_sha256_of_cert(*cert);
     if (!spki) {
         return std::unexpected(spki.error());
     }

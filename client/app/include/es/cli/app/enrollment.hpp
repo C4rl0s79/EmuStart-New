@@ -1,0 +1,91 @@
+#pragma once
+
+// Rejestracja urządzenia i sesja klienta (ADR 0006): login i hasło zawsze, kod administratora opcjonalnie
+// (bez kodu: zgłoszenie i odpytywanie `poll`). Pin SPKI pochodzi z kodu albo QR (`enroll_uri`), nigdy z
+// `/info`. `Session` trzyma `device_token` tylko w pamięci i wydaje `access_token` (1 h), odnawiany przed
+// wygaśnięciem i po 401. Bez Qt.
+
+#include "es/cli/infra/device_file.hpp"
+#include "es/net/https_client.hpp"
+
+#include <chrono>
+#include <expected>
+#include <functional>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace es::cli::app {
+
+enum class ClientErrc {
+    network,       // serwer niedostępny
+    pin_mismatch,  // klucz serwera inny niż przypięty (T-11)
+    rejected,      // 401: zły login, hasło, kod albo unieważnione urządzenie
+    forbidden,     // 403: np. rejestracja wyłączona w strefie publicznej
+    rate_limited,  // 429
+    denied,        // zgłoszenie odrzucone przez administratora
+    expired,       // zgłoszenie wygasło bez decyzji
+    cancelled,
+    protocol,  // odpowiedź spoza kontraktu
+};
+
+struct ClientError {
+    ClientErrc code = ClientErrc::protocol;
+    std::string message;
+};
+
+template <class T>
+using ClientResult = std::expected<T, ClientError>;
+
+struct EnrollTarget {
+    std::vector<infra::ServerEndpoint> endpoints;
+    std::string spki_sha256;  // pin z kodu albo QR
+    std::string host;         // nagłówek Host
+    std::optional<std::string> code;
+};
+
+// `esn-enroll:?host=…&port=…&code=…&fp=…` (ADR 0006); nullopt dla każdej innej postaci.
+[[nodiscard]] std::optional<EnrollTarget> parse_enroll_uri(std::string_view uri);
+
+struct Credentials {
+    std::string login;
+    std::string password;
+    std::string device_name;
+};
+
+struct EnrollOptions {
+    net::HttpsOptions http;
+    std::function<void(std::chrono::seconds)>
+        sleep;                        // między odpytaniami; puste = std::this_thread::sleep_for
+    std::function<bool()> cancelled;  // przerwanie oczekiwania na decyzję administratora
+};
+
+// Zwraca tożsamość gotową do `infra::save_device`.
+[[nodiscard]] ClientResult<infra::DeviceIdentity> enroll(const EnrollTarget& target, const Credentials& who,
+                                                         const EnrollOptions& options = {});
+
+class Session {
+public:
+    using Clock = std::function<std::chrono::steady_clock::time_point()>;
+
+    explicit Session(infra::DeviceIdentity identity, const net::HttpsOptions& http = {}, Clock clock = {});
+
+    // Ważny `access_token` (odnawiany na minutę przed końcem godziny).
+    [[nodiscard]] ClientResult<std::string> access_token();
+    // Żądanie z `Authorization`; po 401 jedno odnowienie tokenu i ponowienie.
+    [[nodiscard]] ClientResult<net::Response> send(net::Request request);
+
+    [[nodiscard]] const infra::DeviceIdentity& identity() const noexcept { return identity_; }
+
+private:
+    [[nodiscard]] ClientResult<std::string> refresh();
+
+    infra::DeviceIdentity identity_;
+    net::HttpsClient http_;
+    Clock clock_;
+    std::optional<std::string> token_;
+    std::chrono::steady_clock::time_point renew_at_{};
+};
+
+}  // namespace es::cli::app

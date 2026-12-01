@@ -5,6 +5,35 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 4a — `es_net` i rejestracja urządzenia w kliencie przenośnym (2026-12-01)
+
+Podział Etapu 4 (propozycja; każdy krok z osobnym planem do akceptacji):
+4a `es_net` + `<root>` + `device.bin` + rejestracja; 4b baza klienta, LibrarySync i kanał zdarzeń;
+4c DownloadEngine, OffsetFileWriter, PackageInstaller, verify, uninstall; 4d UpdateScheduler i UpdateApplier
+z dziennikiem; 4e RuntimeProvisioner i uruchamianie ogólne; 4f warstwa Qt i ekrany (`es_cli_qt`, `es_ui`);
+4g panel `es-admin` w QML i `/admin/events`; 4h integracja z prawdziwym serwerem w CI, test przenośności,
+przegląd bezpieczeństwa (w tym otwarte R3-11, R3-19 z Etapu 3).
+
+Źródło: ARCHITECTURE §8 (`es_net`, `es_cli_infra`), ADR 0006 (TLS, pin SPKI), ADR 0007 (lista adresów), ADR 0014
+(klient przenośny), THREAT-MODEL T-07, R3-11. Zmienia / dodaje:
+- `es_net` (bez Qt i bez logiki biznesowej): klient HTTPS na Asio/Beast/OpenSSL, TLS 1.3, przypięcie SPKI
+  (SHA-256 klucza publicznego) zamiast CA; połączenie z niezgodnym pinem kończy się przed wysłaniem
+  czegokolwiek (R3-11, także nagłówka `Authorization`); lista adresów serwera próbowana po kolei; limity
+  czasu, rozmiaru odpowiedzi i ponowienia z wykładniczym opóźnieniem dla błędów sieci (nie dla 4xx).
+- `es_cli_infra`: katalog `<root>` klienta przenośnego (obok programu, bez `QStandardPaths`, bez rejestru) i
+  `device.bin` (token urządzenia, `server_id`, pin, adresy) szyfrowany DPAPI bieżącego użytkownika, zapis
+  atomowy; obcy `device.bin` (inny użytkownik albo komputer) wykrywany i odrzucany.
+- `es_cli_app::Enrollment`: `/info` → rejestracja kodem albo zgłoszenie z odpytywaniem `poll` → `device_token`
+  → `access_token` (odnawiany przed wygaśnięciem); pin zapamiętany przy pierwszym połączeniu tylko po
+  potwierdzeniu odcisku z kodu (`enroll_uri` zawiera `fp`).
+- Testy `fast`: przeciw prawdziwemu `es-server` uruchomionemu w procesie testu (port 0): rejestracja kodem i
+  przez zgłoszenie, odnowienie tokenu, niezgodny pin → brak wysłanych bajtów aplikacyjnych, kolejny adres z
+  listy po niedostępnym pierwszym, `device.bin` round-trip i odrzucenie zmienionego lub obcego.
+
+Czego NIE dotyka:
+- Qt, ekranów i modeli (4f); bazy klienta i synchronizacji (4b); pobierania pakietów (4c+);
+- serwera (bez zmian w API).
+
 ### Plan: Etap 3 R3-21 — przegląd bezpieczeństwa Etapu 3 (2026-12-01)
 
 Źródło: THREAT-MODEL R3-21 (przegląd ręczny przed zamknięciem etapu). Zmienia / dodaje:
