@@ -4,6 +4,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <functional>
 #include <string>
 
 using namespace es::srv::app;
@@ -25,9 +26,13 @@ const std::string kZleHaslo = "zle-haslo-zle-haslo";      // skipcq: SCT-A000
 class FakeHasher final : public PasswordHasher {
 public:
     int verifies = 0;
+    std::function<void()> during_verify;  // np. zmiana konta w trakcie weryfikacji bez blokady bazy
     std::string hash(std::string_view p) override { return "h:" + std::string(p); }
     bool verify(std::string_view stored, std::string_view p) override {
         ++verifies;
+        if (during_verify) {
+            during_verify();
+        }
         return stored == "h:" + std::string(p);
     }
 };
@@ -291,4 +296,16 @@ TEST_CASE("Auth audyt 2026-12-01: sprzatanie usuwa wygasle tokeny i stare limity
     f.clock += 24LL * 60 * 60 * 1000;
     REQUIRE(f.auth.purge_expired().has_value());
     CHECK(count("SELECT COUNT(*) FROM auth_throttle") == 0);
+}
+
+TEST_CASE("Auth: konto wylaczone w trakcie weryfikacji hasla nie dostaje urzadzenia (audyt pkt 2)",
+          "[fast][auth]") {
+    Fixture f;
+    const EnrollCode code = f.auth.create_enroll_code(f.alice, "local:x").value();
+    f.hasher.during_verify = [&] { REQUIRE(f.auth.set_disabled(f.alice, true).has_value()); };
+    CHECK(code_of(f.auth.enroll(Fixture::request(kHasloTestowe, code.code), kHome)) ==
+          ErrorCode::unauthorized);
+    f.hasher.during_verify = nullptr;
+    REQUIRE(f.auth.set_disabled(f.alice, false).has_value());
+    CHECK(f.auth.enroll(Fixture::request(kHasloTestowe, code.code), kHome).has_value());  // kod nie zużyty
 }

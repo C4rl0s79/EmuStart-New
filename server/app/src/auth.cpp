@@ -229,6 +229,12 @@ AuthResult<api::EnrollResponse> AuthService::enroll(const api::EnrollRequest& re
     if (!hasher_->verify(pw_hash, req.password) || user.disabled()) {
         return fail();
     }
+    // Weryfikacja mogła trwać bez blokady bazy (`UnlockedHasher`): konto mogło zostać w tym czasie wyłączone
+    // albo usunięte.
+    ES_DB(again, store_->find_user_by_login(req.login));
+    if (!again->has_value() || again->value().first.id != user.id || again->value().first.disabled()) {
+        return fail();
+    }
     const UnixMs now = now_();
 
     if (req.enroll_code) {

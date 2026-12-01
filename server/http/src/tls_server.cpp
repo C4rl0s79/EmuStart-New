@@ -1,5 +1,7 @@
 #include "es/srv/http/tls_server.hpp"
 
+#include "es/srv/app/db_lock.hpp"
+
 #include <boost/asio/as_tuple.hpp>
 #include <boost/asio/co_spawn.hpp>
 #include <boost/asio/detached.hpp>
@@ -116,7 +118,8 @@ struct TlsServer::Impl {
     std::unique_ptr<PublicGate> gate;
 
     Response dispatch(const Request& req, const Context& ctx_) {
-        const std::lock_guard lock(hub->db_mutex());  // jedno połączenie SQLite: żądania po kolei
+        // Jedno połączenie SQLite: żądania po kolei; wolną pracę trasy wykonują w `DbLock::unlocked`.
+        const app::DbLock lock(hub->db_mutex());
         try {
             return dispatcher->handle(req, ctx_);
         } catch (const std::exception&) {

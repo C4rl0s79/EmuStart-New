@@ -52,4 +52,17 @@ private:
     std::counting_semaphore<> slots_;
 };
 
+// Haszowanie bez blokady bazy (audyt 2026-12-01 pkt 2): `hash` i `verify` (Argon2, około 0,7 s) działają
+// w `DbLock::unlocked`, więc inne żądania nie czekają, a `LimitedHasher` pod spodem naprawdę ogranicza
+// równoległość.
+class UnlockedHasher final : public PasswordHasher {
+public:
+    explicit UnlockedHasher(PasswordHasher& inner) noexcept : inner_(&inner) {}
+    [[nodiscard]] std::string hash(std::string_view password) override;
+    [[nodiscard]] bool verify(std::string_view stored, std::string_view password) override;
+
+private:
+    PasswordHasher* inner_;
+};
+
 }  // namespace es::srv::app
