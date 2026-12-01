@@ -1,6 +1,7 @@
 #include "es/srv/app/packages.hpp"
 
 #include "es/crypto/hex.hpp"
+#include "es/srv/app/db_lock.hpp"
 
 #include <utility>
 
@@ -108,7 +109,8 @@ std::expected<ChunkBody, api::ErrorCode> PackageService::chunk(std::string_view 
     if (!*stored || (*stored)->location != api::ChunkLocation::store) {
         return err(api::ErrorCode::not_found);  // lokalizacje GOG i ROM dochodzą w etapach 5–6
     }
-    auto bytes = store_->read_chunk(**stored);
+    // Odczyt pliku bez blokady bazy; dzierżawa chroni chunk przed GC.
+    auto bytes = DbLock::unlocked([&] { return store_->read_chunk(**stored); });
     if (!bytes) {
         return internal();
     }

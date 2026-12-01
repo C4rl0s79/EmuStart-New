@@ -4,6 +4,7 @@
 #include "es/crypto/hex.hpp"
 #include "es/crypto/random.hpp"
 #include "es/srv/app/auth.hpp"
+#include "es/srv/app/db_lock.hpp"
 #include "es/srv/app/games.hpp"
 #include "es/srv/app/gc.hpp"
 #include "es/srv/app/jobs.hpp"
@@ -112,7 +113,8 @@ struct Server::Impl {
     std::string server_id;
     infra::AccountStore accounts;
     std::unique_ptr<app::PasswordHasher> argon;
-    std::unique_ptr<app::LimitedHasher> hasher;
+    std::unique_ptr<app::LimitedHasher> limited;
+    std::unique_ptr<app::UnlockedHasher> hasher;
     std::unique_ptr<app::AuthService> auth;
     infra::LibraryStore library_store;
     app::LibraryService library;
@@ -145,7 +147,8 @@ struct Server::Impl {
           accounts(db),
           argon(std::make_unique<app::Argon2Hasher>(opt.test_hashing ? app::Argon2Params::minimum()
                                                                      : app::Argon2Params::moderate())),
-          hasher(std::make_unique<app::LimitedHasher>(*argon, kConcurrentHashes)),
+          limited(std::make_unique<app::LimitedHasher>(*argon, kConcurrentHashes)),
+          hasher(std::make_unique<app::UnlockedHasher>(*limited)),
           library_store(db),
           library(library_store),
           game_store(db),
@@ -182,7 +185,7 @@ struct Server::Impl {
         while (!stop.stop_requested()) {
             bool worked = false;
             {
-                const std::scoped_lock lock(hub->db_mutex());
+                const app::DbLock lock(hub->db_mutex());
                 const std::int64_t t = now();
                 if (auto s = scheduler.tick(t); !s) {
                     std::cerr << "es-server: harmonogram: " << s.error().message << '\n';

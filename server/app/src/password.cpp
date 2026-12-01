@@ -1,5 +1,7 @@
 #include "es/srv/app/password.hpp"
 
+#include "es/srv/app/db_lock.hpp"
+
 #include <sodium.h>
 
 #include <stdexcept>
@@ -66,6 +68,14 @@ std::string LimitedHasher::hash(std::string_view password) {
 bool LimitedHasher::verify(std::string_view stored, std::string_view password) {
     const SlotGuard guard(slots_);
     return inner_->verify(stored, password);
+}
+
+std::string UnlockedHasher::hash(std::string_view password) {
+    return DbLock::unlocked([&] { return inner_->hash(password); });
+}
+
+bool UnlockedHasher::verify(std::string_view stored, std::string_view password) {
+    return DbLock::unlocked([&] { return inner_->verify(stored, password); });
 }
 
 }  // namespace es::srv::app

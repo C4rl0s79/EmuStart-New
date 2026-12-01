@@ -5,6 +5,32 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 3c-5b — wolna praca poza blokadą bazy (audyt 2026-12-01 pkt 2) (2026-12-01)
+
+Źródło: `docs/security/AUDYT-2026-12-01.md` pkt 2, ARCHITECTURE §5. Zmienia / dodaje:
+- `es_srv_app`: `DbLock` — blokada `db_mutex` jako obiekt z zakresem. Zapamiętuje się w wątku, więc kod niżej
+  może ją na chwilę zwolnić (`DbLock::unlocked(f)`: zwalnia, wykonuje `f`, odzyskuje także przy wyjątku). Bez
+  aktywnego `DbLock` w wątku `unlocked` po prostu wykonuje `f`, np. w konstruktorach i testach.
+- `UnlockedHasher`: dekorator `PasswordHasher`. `hash` i `verify` (Argon2, około 0,7 s) wykonuje bez `db_mutex`.
+  Dopiero teraz `LimitedHasher` naprawdę ogranicza równoległe haszowania, bo wcześniej globalna blokada
+  przepuszczała tylko jedno naraz.
+- `AuthService::enroll`: po weryfikacji hasła (wykonanej już bez blokady) konto jest czytane ponownie. Konto
+  wyłączone albo usunięte w trakcie weryfikacji kończy się odmową, a nie nowym urządzeniem.
+- Odczyt pliku bez blokady:
+  - `getMedia`: `MediaService::read`;
+  - `getChunk`: `ContentStore::read_chunk`, chroniony dzierżawą odczytu z 3c-4, więc GC nie usunie pliku.
+- `TlsServer::dispatch` i `es-server` (`Server`, zadania w tle) biorą `DbLock` zamiast `lock_guard`.
+- Testy `fast`: `unlocked` zwalnia muteks (inny wątek go dostaje) i odzyskuje go także po wyjątku; bez `DbLock`
+  działa bez blokady; hasher pod `DbLock` weryfikuje bez muteksu; konto wyłączone w trakcie weryfikacji →
+  `unauthorized`.
+
+Czego NIE dotyka:
+- strumieniowania chunków: chunk (≤ 32 MiB) nadal czytany w całości, ale już poza blokadą. Strumień 1 MiB i limit
+  8 chunków w locie zostają oznaczone `shortcut:` do pomiarów R3-21;
+- puli połączeń SQLite tylko do odczytu (ARCHITECTURE §5) — jedno połączenie wystarcza po zdjęciu wolnej pracy;
+- kanału zdarzeń i sprzątania (bez Argon2 i plików);
+- schematu i API.
+
 ### Plan: Etap 3c-5a — `es-server`: konfiguracja, złożenie serwera i pętla zadań w tle (2026-12-01)
 
 Decyzja użytkownika (2026-12-01): do końca Etapu 3 plany są realizowane bez osobnej akceptacji każdego kroku.

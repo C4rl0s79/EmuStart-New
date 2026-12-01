@@ -3,6 +3,7 @@
 #include "es/api/errors.hpp"
 #include "es/crypto/hash.hpp"
 #include "es/crypto/hex.hpp"
+#include "es/srv/app/db_lock.hpp"
 
 #include <boost/beast/http/field.hpp>
 
@@ -575,7 +576,8 @@ Response Dispatcher::handle(const Request& req, const Context& ctx) {
                 res.result(bhttp::status::not_modified);
                 return res;
             }
-            auto bytes = media_->read(**file);
+            auto bytes =
+                app::DbLock::unlocked([&] { return media_->read(**file); });  // plik bez blokady bazy
             if (!bytes) {
                 return problem(bytes.error());
             }
