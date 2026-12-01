@@ -1,12 +1,13 @@
 # es_srv_infra: SQLite serwera (opakowanie, migracje, schemat 0001). Bez sieci i bez logiki biznesowej.
 # SecretStore (secrets.bin) szyfruje DPAPI (Crypt32, ADR 0001). libsodium (argon2id, 3b) i zlib (ContentStore, 3c)
-# są w vcpkg.json, ale ich użycie dodają kolejne ścieżki.
+# są w vcpkg.json; zlib przychodzi przez es::manifest (ContentStore, 3c-2).
 es_add_library(es_srv_infra
   ALIAS es::srv_infra
   SOURCES
     src/account_store.cpp
     src/atomic_file.cpp
     src/cert_store.cpp
+    src/content_store.cpp
     src/game_store.cpp
     src/job_store.cpp
     src/library_store.cpp
@@ -18,6 +19,7 @@ es_add_library(es_srv_infra
   PUBLIC_LINK
     es::api
     es::crypto
+    es::manifest
     es::srv_domain
   PRIVATE_LINK
     unofficial::sqlite3::sqlite3
@@ -25,6 +27,7 @@ es_add_library(es_srv_infra
     OpenSSL::Crypto
   TEST_SOURCES
     tests/test_cert_store.cpp
+    tests/test_content_store.cpp
     tests/test_hardening.cpp
     tests/test_infra_edge.cpp
     tests/test_job_store.cpp
@@ -35,7 +38,8 @@ es_add_library(es_srv_infra
     tests/test_secret_store.cpp
     tests/test_sqlite.cpp
   TEST_LINK
-    unofficial::sqlite3::sqlite3)
+    unofficial::sqlite3::sqlite3
+    ZLIB::ZLIB)
 
 if(ES_BUILD_TESTS)
   # Test zgodności schematu z docs/db/server-schema.md czyta dokument z drzewa źródeł.

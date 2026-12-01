@@ -12,8 +12,10 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <random>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace es::srv::app {
 
@@ -68,6 +70,31 @@ public:
 private:
     infra::JobStore* store_;
     std::map<api::ServerJobKind, JobHandler> handlers_;
+};
+
+// Zadanie okresowe (np. `gc` raz na dobę).
+struct ScheduleEntry {
+    api::ServerJobKind kind = api::ServerJobKind::gc;
+    std::string target;
+    domain::UnixMs interval_ms = 0;
+    int priority = 0;
+};
+
+// Harmonogram zadań okresowych (ARCHITECTURE §5): jeden zegar, terminy wynikają z `jobs` (ostatnie
+// zakończenie), więc restart niczego nie gubi. `tick` dodaje do kolejki każde zadanie okresowe z terminem
+// `periodic_run_at`; aktywne zadanie nie jest dublowane (`JobStore::enqueue`), więc `tick` można wołać
+// dowolnie często.
+class Scheduler {
+public:
+    Scheduler(infra::JobStore& store, std::vector<ScheduleEntry> entries, std::uint64_t seed)
+        : store_(&store), entries_(std::move(entries)), rng_(seed) {}
+
+    [[nodiscard]] infra::DbResult<void> tick(domain::UnixMs now);
+
+private:
+    infra::JobStore* store_;
+    std::vector<ScheduleEntry> entries_;
+    std::mt19937_64 rng_;
 };
 
 }  // namespace es::srv::app

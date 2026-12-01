@@ -7,6 +7,7 @@
 #include "es/srv/domain/account.hpp"
 
 #include <cstdint>
+#include <optional>
 
 namespace es::srv::domain {
 
@@ -15,6 +16,13 @@ inline constexpr int kJobMaxAttempts = 8;
 
 // Opóźnienie ponowienia po `attempts` nieudanych próbach (≥ 1): 30 s · 2^(attempts−1), najwyżej 6 h.
 [[nodiscard]] UnixMs job_retry_delay_ms(int attempts) noexcept;
+
+// Termin następnego uruchomienia zadania okresowego (ARCHITECTURE §5 `Scheduler`): ostatnie zakończenie +
+// `interval_ms` ±10%. Gdy zadanie nie biegło nigdy albo termin już minął (np. po przestoju serwera): `now` +
+// przesunięcie w oknie `startup_spread_ms`, żeby zaległe zadania nie ruszały naraz. `u` ∈ [0, 1) to losowość
+// od wywołującego.
+[[nodiscard]] UnixMs periodic_run_at(std::optional<UnixMs> last_finished, UnixMs interval_ms, UnixMs now,
+                                     double u, UnixMs startup_spread_ms = 600'000) noexcept;
 
 // Sterownik AIMD liczby równoległych odczytów zadania w tle (1–8; więcej niż jeden, bo macierz ma kilka
 // dysków). Opóźnienie odczytu powyżej `slow_factor` × wartość bazowa → połowa odczytów; przy jednym → pauza

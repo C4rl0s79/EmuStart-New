@@ -86,3 +86,27 @@ TEST_CASE("JobExecutor: zadanie anulowane w trakcie paczki zostaje anulowane", "
     CHECK(exec.run_one(0).value().value().state == ServerJobState::cancelled);
     CHECK_FALSE(exec.run_one(1).value().has_value());
 }
+
+TEST_CASE("Scheduler: tick nie dubluje, kolejny termin po interwale z jitterem", "[fast][jobs]") {
+    constexpr es::srv::domain::UnixMs kHour = 3'600'000;
+    Database db = migrated();
+    JobStore store(db);
+    Scheduler sched(store, {ScheduleEntry{ServerJobKind::gc, "", kHour, 0}}, 42);
+
+    const es::srv::domain::UnixMs t0 = 100 * kHour;
+    REQUIRE(sched.tick(t0).has_value());
+    REQUIRE(sched.tick(t0 + 1).has_value());
+    // Nigdy nie biegło: termin w oknie rozruchu (10 min), jedno zadanie.
+    const auto first = store.claim_due(t0 + 600'000).value();
+    REQUIRE(first.has_value());
+    CHECK_FALSE(store.claim_due(t0 + 600'000).value().has_value());
+
+    const es::srv::domain::UnixMs done_at = t0 + 700'000;
+    REQUIRE(store.complete(first->id, done_at).value());
+    REQUIRE(sched.tick(done_at + 1).has_value());
+    CHECK_FALSE(store.claim_due(done_at + kHour * 9 / 10 - 1).value().has_value());
+    const auto second = store.claim_due(done_at + kHour * 11 / 10).value();
+    REQUIRE(second.has_value());
+    CHECK(second->id != first->id);
+    CHECK(second->next_run_at >= done_at + kHour * 9 / 10);
+}

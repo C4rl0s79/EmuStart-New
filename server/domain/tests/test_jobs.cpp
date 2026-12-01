@@ -52,3 +52,16 @@ TEST_CASE("DiskGate: transfery klientow wstrzymuja zadanie w tle, pomiar zerowy 
     CHECK(gate.baseline_us() == 0);
     CHECK(gate.reads() == 1);
 }
+
+TEST_CASE("Harmonogram: termin z jitterem 10 procent, zalegle w oknie rozruchu", "[fast][jobs]") {
+    constexpr UnixMs kHour = 3'600'000;
+    CHECK(periodic_run_at(1'000, kHour, 2'000, 0.0) == 1'000 + kHour * 9 / 10);
+    CHECK(periodic_run_at(1'000, kHour, 2'000, 0.5) == 1'000 + kHour);
+    CHECK(periodic_run_at(1'000, kHour, 2'000, 0.999) <= 1'000 + kHour * 11 / 10);
+
+    // Nigdy nie biegło albo termin minął: teraz + przesunięcie w oknie rozruchu.
+    CHECK(periodic_run_at(std::nullopt, kHour, 50'000, 0.0, 600'000) == 50'000);
+    CHECK(periodic_run_at(std::nullopt, kHour, 50'000, 0.5, 600'000) == 350'000);
+    CHECK(periodic_run_at(0, kHour, 10 * kHour, 0.25, 600'000) == 10 * kHour + 150'000);
+    CHECK(periodic_run_at(0, kHour, 10 * kHour, 7.0, 600'000) == 10 * kHour + 600'000);  // u przycięte
+}
