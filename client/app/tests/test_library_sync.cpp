@@ -6,7 +6,6 @@
 #include "es/cli/app/library_sync.hpp"
 #include "es/cli/infra/client_db.hpp"
 #include "es/srv/infra/library_store.hpp"
-#include "es/srv/infra/migrations.hpp"
 
 #include <chrono>
 
@@ -21,7 +20,7 @@ struct ServerLibrary {
     srv::infra::LibraryStore store{db};
 
     explicit ServerLibrary(Fixture& f)
-        : db(srv::infra::open_and_migrate(f.dir.path / "server" / "server.sqlite").value()) {}
+        : db(es::db::Database::open(f.dir.path / "server" / "server.sqlite").value()) {}  // jak publish()
 
     std::int64_t add(const std::string& title) {
         srv::domain::Game g;

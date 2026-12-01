@@ -7,7 +7,6 @@
 #include "es/crypto/hash.hpp"
 #include "es/manifest/manifest.hpp"
 #include "es/srv/infra/content_store.hpp"
-#include "es/srv/infra/migrations.hpp"
 
 #include <zlib.h>
 
@@ -54,7 +53,12 @@ const std::string kConfig = "[ustawienia]";
 // Pakiet `gog:7`: `bin/game.exe` (chunk bez kompresji + chunk zlib), `docs/readme.txt`, `empty.dat` (pusty),
 // `config.ini` (`keep`).
 void publish(Fixture& f) {
-    auto db = es::srv::infra::open_and_migrate(f.dir.path / "server" / "server.sqlite").value();
+    // Baza zmigrowana przez serwer; samo połączenie (busy_timeout), bez kontroli tożsamości na połączeniu
+    // tylko do odczytu, która przy działającym serwerze potrafi dostać SQLITE_BUSY bez czekania.
+    auto opened = es::db::Database::open(f.dir.path / "server" / "server.sqlite");
+    INFO("baza serwera: " << (opened ? std::string("ok") : opened.error().message));
+    REQUIRE(opened.has_value());
+    auto db = std::move(*opened);
     es::srv::infra::ContentStore store(f.dir.path / "server" / "store", db);
     const auto put = [&](const std::string& data, std::uint64_t offset, bool zlib) {
         const auto stored = zlib ? deflate(data) : bytes_of(data);
@@ -90,7 +94,10 @@ void publish(Fixture& f) {
     x.source_fields["build_id"] = "1";
     x.install_dir = "Gra";
     x.units = {mf::describe_unit(*m, mbytes)};
-    const auto id = store.stage_version(mf::serialize(x), "gog:7", "Gra", now_ms()).value();
+    const auto staged = store.stage_version(mf::serialize(x), "gog:7", "Gra", now_ms());
+    INFO("stage_version: " << (staged ? std::string("ok") : staged.error().message));
+    REQUIRE(staged.has_value());
+    const auto id = *staged;
     REQUIRE(store.commit_version(id, now_ms(), 60'000).has_value());
 }
 
