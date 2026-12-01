@@ -5,6 +5,32 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 3b-3a — dziennik zmian i `GET /library` (2026-12-01)
+
+3b-3 podzielone: 3b-3a (ten PR) — biblioteka i `change_log` z migawką i deltami po HTTP; 3b-3b — WebSocket
+`/events` z hubem delt (takt 250 ms), `hello`, `ping`, `device.revoked`. Źródło: openapi `getLibrary`,
+`LibraryItem`, `LibraryPage`; server-schema („Biblioteka”, C-8); events.md §4.2–4.3 (reguły `rev`). Zmienia / dodaje:
+- `es_api`: DTO `LibraryItem`, `LibraryPage` (`to_json`, ścisłe `parse_library_page` dla klienta) i
+  `parse_library_query` (`since`, `cursor`, `limit` 1–5000, domyślnie 1000; `since` z `cursor` → 400, nieznany
+  parametr albo powtórzony → 400, wartość poza zakresem → 422).
+- `es_srv_domain`: `Game` i odwzorowanie na `LibraryItem` (maska `games.flags` ↔ `GameFlag[]`); kursor stronicowania
+  (`s<rev>-<id>` migawka, `d<rev>` delta; tylko znaki wzorca `Cursor`, ścisły odczyt bez zer wiodących).
+- `es_srv_infra`: `LibraryStore` — zapis gry i usunięcie (tombstone) w jednej transakcji z wpisem `change_log`
+  (stary wiersz `(entity, entity_id)` usuwany, nowy `rev` z AUTOINCREMENT, `games.rev` = ten `rev`), `server_rev`,
+  `library.min_rev` z `settings`, strona migawki po `id` i strona zmian po `rev` (limit + 1 do wykrycia końca).
+  Wspólne pomocniki zapytań (`run`, `first_row`, `ES_TRY`) przeniesione z `account_store.cpp` do pliku
+  wewnętrznego, bez zmian zachowania.
+- `es_srv_app`: `LibraryService::page` — migawka (`rev` z pierwszej strony niesiony w kursorze), delta (`rev` strony
+  = największy `rev` w stronie; usunięte w `deletes`), `reset = true` dla `since < min_rev` albo `since > server_rev`.
+- `es_srv_http`: trasa `GET /library` w `Dispatcher` (`Cache-Control: no-store`); `Dispatcher` dostaje
+  `LibraryService`.
+- Testy `fast`: round-trip DTO i odrzucenia, kursory, migawka przez kilka stron z równoległą zmianą (po migawce
+  `since` oddaje zmianę), delty z usunięciem, ponowny zapis tej samej gry zostawia jeden wiersz `change_log`,
+  reset, trasa przez dyspozytor (400/422/401).
+
+Czego NIE dotyka: WebSocket i hubu (3b-3b), `/games/{id}` z opisami i mediami (3b-4), importu gier (GOG 5a, ROM-y
+4), czyszczenia tombstone'ów (zadanie `gc`, 3c), schematu bazy (tabele już są).
+
 ### Plan: Etap 3b-2b — transport TLS i certyfikat serwera (2026-11-30)
 
 Źródło: ADR 0006 (TLS 1.3, EC P-256, pin SHA-256 SPKI, klucz w DPAPI), ADR 0007 (dwa nasłuchy, limity strefy

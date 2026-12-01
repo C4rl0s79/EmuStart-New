@@ -158,6 +158,15 @@ bool valid_device_name(std::string_view s) noexcept {
 bool valid_display_text(std::string_view s) noexcept {
     return code_points(s) <= 256 && no_controls(s);
 }
+bool valid_title(std::string_view s) noexcept {
+    const std::size_t n = code_points(s);
+    return n >= 1 && n <= 256 && no_controls(s);
+}
+bool valid_system_id(std::string_view s) noexcept {
+    return !s.empty() && s.size() <= 32 && std::ranges::all_of(s, [](char c) {
+        return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+    });
+}
 bool has_token_body(std::string_view s, std::string_view prefix) noexcept {
     return s.size() == prefix.size() + 43 && s.starts_with(prefix) &&
            all_of_chars(s.substr(prefix.size()), is_base64url);
@@ -328,6 +337,13 @@ public:
     }
 
     const json::value& child(std::string_view key) { return require(key); }
+
+    // Pole wymagane, które może mieć wartość `null` (`required` + `anyOf [typ, null]`).
+    void require_present(std::string_view key) const {
+        if (!obj_->contains(key)) {
+            invalid(child_pointer(pointer_, key), "pole wymagane");
+        }
+    }
 
 private:
     [[nodiscard]] std::int64_t int_in(const json::value& v, std::string_view key, std::int64_t lo,
@@ -587,6 +603,40 @@ ProblemError read_problem_error(const json::value& v, const std::string& ptr) {
     return out;
 }
 
+LibraryItem read_library_item(const json::value& v, const std::string& ptr) {
+    Scope o(v, ptr,
+            {"id", "source", "system_id", "title", "sort_title", "year", "cover_sha256", "flags", "rev"});
+    LibraryItem out;
+    out.id = o->id("id");
+    out.source = o->enum_of<GameSource>("source");
+    out.system_id = o->str_opt("system_id", valid_system_id, "system_id");
+    out.title = o->str("title", valid_title, "title");
+    out.sort_title = o->str("sort_title", valid_title, "sort_title");
+    out.year = o->small_int_opt("year", 1950, 2100);
+    out.cover_sha256 = o->str_opt("cover_sha256", valid_sha256, "cover_sha256");
+    auto flags = o->array_opt("flags", kMaxGameFlags, [](const json::value& e, const std::string& p) {
+        if (!e.is_string()) {
+            invalid(p, "oczekiwano napisu");
+        }
+        const auto f = parse<GameFlag>(std::string_view{e.get_string()});
+        if (!f) {
+            invalid(p, "nieznana wartość wyliczenia");
+        }
+        return *f;
+    });
+    if (flags) {
+        auto sorted = *flags;
+        std::ranges::sort(sorted);
+        if (std::ranges::adjacent_find(sorted) != sorted.end()) {
+            invalid(child_pointer(ptr, "flags"), "powtórzone elementy");
+        }
+        out.flags = std::move(*flags);
+    }
+    out.rev = o->id("rev");
+    o.done();
+    return out;
+}
+
 bool valid_problem_type(std::string_view s) noexcept {
     constexpr std::string_view prefix = "urn:es:problem:";
     if (!s.starts_with(prefix) || s.size() > 64) {
@@ -626,6 +676,49 @@ json::value to_value(const EnrollRequestInfo& v) {
                         {"created_at", v.created_at},
                         {"expires_at", v.expires_at},
                         {"state", std::string(to_string(v.state))}};
+}
+
+json::value to_value(const LibraryItem& v) {
+    json::object o{{"id", v.id},
+                   {"source", std::string(to_string(v.source))},
+                   {"title", v.title},
+                   {"sort_title", v.sort_title},
+                   {"rev", v.rev}};
+    if (v.system_id) {
+        o["system_id"] = *v.system_id;
+    }
+    if (v.year) {
+        o["year"] = *v.year;
+    }
+    if (v.cover_sha256) {
+        o["cover_sha256"] = *v.cover_sha256;
+    }
+    if (!v.flags.empty()) {
+        json::array flags;
+        flags.reserve(v.flags.size());
+        for (const GameFlag f : v.flags) {
+            flags.emplace_back(std::string(to_string(f)));
+        }
+        o["flags"] = std::move(flags);
+    }
+    return o;
+}
+
+// Liczba całkowita zapytania: same cyfry, bez zer wiodących (poza "0"), ≤ 16 cyfr.
+std::optional<std::int64_t> query_int(std::string_view s) noexcept {
+    if (s.empty() || s.size() > 16 || (s.size() > 1 && s.front() == '0') ||
+        !std::ranges::all_of(s, [](char c) { return c >= '0' && c <= '9'; })) {
+        return std::nullopt;
+    }
+    std::int64_t v = 0;
+    for (const char c : s) {
+        v = (v * 10) + (c - '0');
+    }
+    return v;
+}
+
+std::unexpected<ApiError> query_error(ErrorCode code, std::string pointer, std::string reason) {
+    return std::unexpected(ApiError{code, std::move(pointer), std::move(reason)});
 }
 
 template <class T>
@@ -679,6 +772,66 @@ Problem make_problem(const ApiError& error, std::string_view instance) {
 }
 
 // ================================================================================================ parsery
+bool valid_cursor(std::string_view s) noexcept {
+    return !s.empty() && s.size() <= 256 && all_of_chars(s, is_base64url);
+}
+
+ParseResult<LibraryQuery> parse_library_query(std::string_view query) noexcept {
+    LibraryQuery out;
+    bool seen_since = false;
+    bool seen_cursor = false;
+    bool seen_limit = false;
+    while (!query.empty()) {
+        const std::size_t amp = query.find('&');
+        const std::string_view pair = query.substr(0, amp);
+        query = amp == std::string_view::npos ? std::string_view{} : query.substr(amp + 1);
+        const std::size_t eq = pair.find('=');
+        if (eq == std::string_view::npos || eq == 0 || eq + 1 == pair.size()) {
+            return query_error(ErrorCode::bad_request, "", "niepoprawny parametr zapytania");
+        }
+        const std::string_view key = pair.substr(0, eq);
+        const std::string_view value = pair.substr(eq + 1);
+        bool* seen = nullptr;
+        if (key == "since") {
+            seen = &seen_since;
+        } else if (key == "cursor") {
+            seen = &seen_cursor;
+        } else if (key == "limit") {
+            seen = &seen_limit;
+        }
+        if (seen == nullptr) {
+            return query_error(ErrorCode::bad_request, "", "nieznany parametr zapytania");
+        }
+        if (*seen) {
+            return query_error(ErrorCode::bad_request, "/" + std::string(key), "powtórzony parametr");
+        }
+        *seen = true;
+        if (key == "cursor") {
+            if (!valid_cursor(value)) {
+                return query_error(ErrorCode::validation_failed, "/cursor", "niepoprawny kursor");
+            }
+            out.cursor = std::string(value);
+            continue;
+        }
+        const auto n = query_int(value);
+        if (key == "since") {
+            if (!n || *n > kMaxId) {
+                return query_error(ErrorCode::validation_failed, "/since", "liczba poza zakresem");
+            }
+            out.since = *n;
+        } else {
+            if (!n || *n < 1 || *n > static_cast<std::int64_t>(kMaxLibraryPageItems)) {
+                return query_error(ErrorCode::validation_failed, "/limit", "liczba poza zakresem");
+            }
+            out.limit = static_cast<std::size_t>(*n);
+        }
+    }
+    if (out.since && out.cursor) {
+        return query_error(ErrorCode::bad_request, "", "since i cursor wykluczają się");
+    }
+    return out;
+}
+
 ParseResult<EnrollRequest> parse_enroll_request(std::string_view body) noexcept {
     return parse_dto<EnrollRequest>(body, request_limit(RouteId::enrollDevice), [](const json::value& v) {
         Scope o(v, "", {"login", "password", "device_name", "enroll_code"});
@@ -816,6 +969,28 @@ ParseResult<EnrollRequestList> parse_enroll_request_list(std::string_view body) 
         Scope o(v, "", {"items"});
         EnrollRequestList out;
         out.items = o->array("items", kMaxEnrollRequests, read_enroll_request_info);
+        o.done();
+        return out;
+    });
+}
+
+ParseResult<LibraryPage> parse_library_page(std::string_view body) noexcept {
+    return parse_dto<LibraryPage>(body, kMaxLibraryPageBody, [](const json::value& v) {
+        Scope o(v, "", {"rev", "server_rev", "reset", "upserts", "deletes", "next_cursor"});
+        LibraryPage out;
+        out.rev = o->unix_ms("rev");
+        out.server_rev = o->unix_ms("server_rev");
+        out.reset = o->boolean("reset");
+        out.upserts = o->array("upserts", kMaxLibraryPageItems, read_library_item);
+        out.deletes =
+            o->array("deletes", kMaxLibraryPageItems, [](const json::value& e, const std::string& p) {
+                if (!e.is_int64() || e.get_int64() < 1 || e.get_int64() > kMaxId) {
+                    invalid(p, "oczekiwano Id64");
+                }
+                return e.get_int64();
+            });
+        o->require_present("next_cursor");
+        out.next_cursor = o->str_opt("next_cursor", valid_cursor, "next_cursor");
         o.done();
         return out;
     });
@@ -969,6 +1144,25 @@ std::string to_json(const Problem& v) {
         o["retry_after_s"] = *v.retry_after_s;
     }
     return dump(o);
+}
+
+std::string to_json(const LibraryItem& v) {
+    return dump(to_value(v));
+}
+
+std::string to_json(const LibraryPage& v) {
+    json::array deletes;
+    deletes.reserve(v.deletes.size());
+    for (const std::int64_t id : v.deletes) {
+        deletes.emplace_back(id);
+    }
+    return dump(
+        json::object{{"rev", v.rev},
+                     {"server_rev", v.server_rev},
+                     {"reset", v.reset},
+                     {"upserts", items_of(v.upserts)},
+                     {"deletes", std::move(deletes)},
+                     {"next_cursor", v.next_cursor ? json::value(*v.next_cursor) : json::value(nullptr)}});
 }
 
 }  // namespace es::api

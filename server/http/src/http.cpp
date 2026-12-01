@@ -211,8 +211,9 @@ Response from_parse(const api::ParseResult<T>& r) {
 
 }  // namespace
 
-Dispatcher::Dispatcher(app::AuthService& auth, ServerIdentity identity, std::function<app::UnixMs()> now)
-    : auth_(&auth), identity_(std::move(identity)), now_(std::move(now)) {
+Dispatcher::Dispatcher(app::AuthService& auth, app::LibraryService& library, ServerIdentity identity,
+                       std::function<app::UnixMs()> now)
+    : auth_(&auth), library_(&library), identity_(std::move(identity)), now_(std::move(now)) {
     for (std::string& h : identity_.hosts) {
         h = lower(h);
     }
@@ -232,8 +233,11 @@ Response Dispatcher::handle(const Request& req, const Context& ctx) {
     // 3. Trasa. Brak (także /admin/*, które w sieci nie istnieją) i zła metoda → 404.
     bool known_method = false;
     const api::HttpMethod method = method_of(req.method(), known_method);
-    std::string_view path = req.target();
-    path = path.substr(0, path.find('?'));
+    const std::string_view target = req.target();
+    const std::size_t question = target.find('?');
+    const std::string_view path = target.substr(0, question);
+    const std::string_view query =
+        question == std::string_view::npos ? std::string_view{} : target.substr(question + 1);
     const std::optional<RouteMatch> m = known_method ? match_route(method, path) : std::nullopt;
     if (!m) {
         return problem(ErrorCode::not_found);
@@ -365,6 +369,17 @@ Response Dispatcher::handle(const Request& req, const Context& ctx) {
             const auto res =
                 auth_->decide(*id, body->allow, "device:" + std::to_string(principal->device.id));
             return res ? no_content() : problem(res.error());
+        }
+        case api::RouteId::getLibrary: {
+            const auto q = api::parse_library_query(query);
+            if (!q) {
+                return from_parse(q);
+            }
+            const auto page = library_->page(*q);
+            if (!page) {
+                return problem(api::make_problem(page.error()));
+            }
+            return json_response(bhttp::status::ok, api::to_json(*page));
         }
         default:
             // Trasy kolejnych ścieżek (biblioteka, pakiety, media...) jeszcze nie istnieją.

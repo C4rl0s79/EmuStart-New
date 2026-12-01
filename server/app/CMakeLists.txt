@@ -3,6 +3,7 @@ es_add_library(es_srv_app
   ALIAS es::srv_app
   SOURCES
     src/auth.cpp
+    src/library.cpp
     src/password.cpp
   PUBLIC_LINK
     es::api
@@ -13,6 +14,7 @@ es_add_library(es_srv_app
     unofficial-sodium::sodium
   TEST_SOURCES
     tests/test_auth.cpp
+    tests/test_library.cpp
     tests/test_password.cpp
   TEST_LINK
     unofficial-sodium::sodium)
