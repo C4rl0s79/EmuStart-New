@@ -4,6 +4,7 @@
 // i opcjonalny publiczny, limity połączeń, czasów, nagłówków i treści. Każde żądanie trafia do `Dispatcher`
 // ze strefą nasłuchu, z którego przyszło (nigdy z nagłówka).
 
+#include "es/srv/http/events.hpp"
 #include "es/srv/http/http.hpp"
 
 #include <boost/asio/ip/tcp.hpp>
@@ -28,6 +29,17 @@ struct PublicLimits {
     std::size_t max_requests_per_second = 10;
 };
 
+// Czasy i limity kanału zdarzeń (events.md §2, §4.11, §5); w testach skracane.
+struct EventsOptions {
+    std::chrono::milliseconds auth_timeout{5'000};
+    std::chrono::milliseconds heartbeat{30'000};
+    std::chrono::milliseconds watchdog{1'000};  // okres sprawdzania terminów połączenia
+    std::chrono::milliseconds write_stall{30'000};
+    std::chrono::milliseconds tick{250};
+    std::chrono::milliseconds revalidate{1'000};
+    std::size_t max_client_frames_per_second = 10;
+};
+
 struct TlsServerOptions {
     std::vector<Listener> listeners;
     std::string cert_pem;
@@ -37,12 +49,14 @@ struct TlsServerOptions {
     std::chrono::milliseconds handshake_timeout{10'000};
     std::chrono::milliseconds idle_timeout{30'000};
     PublicLimits public_limits;
+    EventsOptions events;
 };
 
 class TlsServer {
 public:
+    // Dyspozytor i hub korzystają z jednej bazy: każde żądanie i każdy takt hubu bierze `hub.db_mutex()`.
     [[nodiscard]] static std::expected<std::unique_ptr<TlsServer>, std::string> start(
-        TlsServerOptions options, Dispatcher& dispatcher);
+        TlsServerOptions options, Dispatcher& dispatcher, EventHub& hub);
     TlsServer(const TlsServer&) = delete;
     TlsServer& operator=(const TlsServer&) = delete;
     ~TlsServer();

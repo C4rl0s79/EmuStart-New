@@ -5,6 +5,33 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 3b-3b — WebSocket `/events` i hub delt biblioteki (2026-12-01)
+
+Źródło: docs/api/events.md (§2 połączenie, §3 ramka, §4.2–4.4, §4.9, §4.11, §5, §6), openapi `openEvents`, ADR 0007.
+Zmienia / dodaje:
+- `es_api`: ramki zdarzeń `hello`, `auth`, `ping`, `pong`, `library.delta`, `library.resync_hint`, `device.revoked`
+  (`to_json`, ścisły `parse_event_frame` z limitem rozmiaru; nieznany `type` rozpoznawalny osobno) i koperta
+  `{type, seq, data}` składana z gotowego `data`, żeby hub serializował zdarzenie raz.
+- `es_srv_app`: `Principal` niesie `token_expires_at`; `AuthService::device_access` (urządzenie aktywne / unieważnione
+  / odmowa) do ponownej kontroli połączeń bez tokenu.
+- `es_srv_http`: `Dispatcher::admit_events` — te same kontrole co trasy (Host, `Origin` → 403) plus parametr query →
+  400, a nagłówek `Authorization` sprawdzony przed upgrade (401). `FrameQueue` (czysta logika §5: ≤ 64 ramki
+  i ≤ 512 KiB, przepełnienie → jedna `resync_hint{queue_overflow}`, dalej pełna → 4009). `EventHub`: rejestr
+  połączeń z limitami (≤ 4 na urządzenie, ≤ 128 łącznie → 429 albo 1013, ≤ 16 nieuwierzytelnionych na adres),
+  takt 250 ms czytający `change_log` od ostatniego `rev` (jedna delta dla wszystkich, `from_rev` = poprzednia;
+  > 500 upserts, > 2000 wierszy albo > 64 KiB → `resync_hint{delta_too_large}`), co 1 s ponowna kontrola każdego
+  połączenia (unieważnione urządzenie → `device.revoked` + 4004; konto wyłączone, wylogowanie, token wygasły
+  ponad 60 s → 4001). `TlsServer`: upgrade na `/api/v1/events`, uwierzytelnienie nagłówkiem albo ramką `auth`
+  w 5 s (brak → 4000, zły token → 4001, inna ramka → 1008), `hello`, odnowienie tokenu (inne urządzenie → 1008),
+  `ping` co 30 s (2 bez `pong` → 4008), ramka > 4 KiB → 1009, binarna → 1003, zły JSON → 1002, > 10 ramek/s →
+  1008; permessage-deflate wyłączone; zapis stojący > 30 s → 4009. Sesje na strandzie, hub nie czeka na gniazdo.
+- Testy `fast`: `FrameQueue` (łączenie, przepełnienie, 4009), ramki (round-trip, odrzucenia), WebSocket przez TLS:
+  400/403/401 przed upgrade, `hello` po nagłówku i po `auth`, 4000, 1008, delta po zapisie gry, `resync_hint` dla
+  dużej zmiany, `device.revoked` + 4004, 4001 po wylogowaniu, 4008, odnowienie tokenu, limit na urządzenie.
+
+Czego NIE dotyka: `game.changed` i `media.changed` (brak producentów do 3b-4/3c), `job.progress`, `gog.auth_required`
+i `device.enroll_requested` oraz kanału `/admin/events` panelu (3d-2), klienta Qt (Etap 4), schematu bazy.
+
 ### Plan: Etap 3b-3a — dziennik zmian i `GET /library` (2026-12-01)
 
 3b-3 podzielone: 3b-3a (ten PR) — biblioteka i `change_log` z migawką i deltami po HTTP; 3b-3b — WebSocket

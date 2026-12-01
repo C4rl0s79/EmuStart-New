@@ -2,6 +2,7 @@
 es_add_library(es_srv_http
   ALIAS es::srv_http
   SOURCES
+    src/events.cpp
     src/http.cpp
     src/tls_server.cpp
   PUBLIC_LINK
@@ -10,6 +11,7 @@ es_add_library(es_srv_http
     Boost::beast
     OpenSSL::SSL
   TEST_SOURCES
+    tests/test_events.cpp
     tests/test_http.cpp
     tests/test_tls.cpp)
 target_compile_definitions(es_srv_http PUBLIC _WIN32_WINNT=0x0A00)

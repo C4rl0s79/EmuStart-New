@@ -55,7 +55,11 @@ struct AuthConfig {
 struct Principal {
     domain::User user;
     domain::DeviceRecord device;
+    UnixMs token_expires_at = 0;
 };
+
+// Stan urządzenia dla długich połączeń (WebSocket), sprawdzany bez tokenu.
+enum class DeviceAccess { active, revoked, denied };
 
 struct EnrollCode {
     std::string code;  // 13 znaków Crockford base32; pokazywany raz w panelu
@@ -81,6 +85,8 @@ public:
     [[nodiscard]] AuthResult<api::TokenResponse> issue_access_token(std::string_view device_token,
                                                                     const Peer& peer);
     [[nodiscard]] AuthResult<Principal> authenticate(std::string_view access_token);
+    // `revoked`: urządzenie unieważnione albo usunięte; `denied`: konto wyłączone lub inny powód odmowy.
+    [[nodiscard]] AuthResult<DeviceAccess> device_access(Id device_id);
     [[nodiscard]] AuthResult<void> logout(std::string_view access_token);
 
     // -------------------------------------------------------- zatwierdzanie (admin w kliencie albo panel)

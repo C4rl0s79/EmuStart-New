@@ -1,5 +1,7 @@
 #include "es/api/dto.hpp"
 
+#include "es/api/events.hpp"
+
 #include <boost/json.hpp>
 
 #include <algorithm>
@@ -11,6 +13,7 @@
 #include <type_traits>
 #include <unordered_set>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace es::api {
@@ -747,6 +750,182 @@ std::string_view truncate_utf8(std::string_view s, std::size_t max_bytes) noexce
 }
 
 }  // namespace
+
+// ------------------------------------------------------------------------------------------------ zdarzenia
+namespace {
+
+std::int64_t read_id(const json::value& e, const std::string& p) {
+    if (!e.is_int64() || e.get_int64() < 1 || e.get_int64() > kMaxId) {
+        invalid(p, "oczekiwano Id64");
+    }
+    return e.get_int64();
+}
+
+EventData read_event_data(EventType type, const json::value& v) {
+    switch (type) {
+        case EventType::hello: {
+            Scope o(v, "/data",
+                    {"server_id", "server_rev", "api", "heartbeat_s", "device_id", "user", "zone",
+                     "token_expires_at"});
+            HelloEvent h;
+            h.server_id = o->str("server_id", valid_server_id, "server_id");
+            h.server_rev = o->unix_ms("server_rev");
+            (void)o->small_int("api", kApiVersion, kApiVersion);
+            (void)o->small_int("heartbeat_s", kHeartbeatS, kHeartbeatS);
+            h.device_id = o->id("device_id");
+            {
+                Scope u(o->child("user"), "/data/user", {"id", "role"});
+                h.user_id = u->id("id");
+                h.role = u->enum_of<UserRole>("role");
+                u.done();
+            }
+            h.zone = o->enum_of<NetworkZone>("zone");
+            h.token_expires_at = o->unix_ms("token_expires_at");
+            o.done();
+            return h;
+        }
+        case EventType::auth: {
+            Scope o(v, "/data", {"access_token"});
+            AuthEvent a;
+            a.access_token = o->str("access_token", valid_access_token, "access_token");
+            o.done();
+            return a;
+        }
+        case EventType::ping:
+        case EventType::pong: {
+            Scope o(v, "/data", {"t"});
+            const std::int64_t t = o->unix_ms("t");
+            o.done();
+            return type == EventType::ping ? EventData{PingEvent{t}} : EventData{PongEvent{t}};
+        }
+        case EventType::library_delta: {
+            Scope o(v, "/data", {"from_rev", "rev", "upserts", "deletes"});
+            LibraryDeltaEvent d;
+            d.from_rev = o->unix_ms("from_rev");
+            d.rev = o->unix_ms("rev");
+            d.upserts = o->array("upserts", kMaxDeltaUpserts, read_library_item);
+            d.deletes = o->array("deletes", kMaxDeltaDeletes, read_id);
+            o.done();
+            if (d.rev <= d.from_rev) {
+                invalid("/data/rev", "rev musi być większe od from_rev");
+            }
+            return d;
+        }
+        case EventType::library_resync_hint: {
+            Scope o(v, "/data", {"rev", "reason"});
+            ResyncHintEvent r;
+            r.rev = o->unix_ms("rev");
+            r.reason = o->enum_of<ResyncReason>("reason");
+            o.done();
+            return r;
+        }
+        case EventType::device_revoked: {
+            Scope o(v, "/data", {"device_id"});
+            DeviceRevokedEvent d;
+            d.device_id = o->id("device_id");
+            o.done();
+            return d;
+        }
+        default:
+            invalid("/type", "zdarzenie nieobsługiwane w tym kanale");
+    }
+}
+
+json::value event_value(const EventData& data) {
+    return std::visit(
+        [](const auto& e) -> json::value {
+            using E = std::decay_t<decltype(e)>;
+            if constexpr (std::is_same_v<E, HelloEvent>) {
+                return json::object{
+                    {"server_id", e.server_id},
+                    {"server_rev", e.server_rev},
+                    {"api", kApiVersion},
+                    {"heartbeat_s", kHeartbeatS},
+                    {"device_id", e.device_id},
+                    {"user", json::object{{"id", e.user_id}, {"role", std::string(to_string(e.role))}}},
+                    {"zone", std::string(to_string(e.zone))},
+                    {"token_expires_at", e.token_expires_at}};
+            } else if constexpr (std::is_same_v<E, AuthEvent>) {
+                return json::object{{"access_token", e.access_token}};
+            } else if constexpr (std::is_same_v<E, PingEvent> || std::is_same_v<E, PongEvent>) {
+                return json::object{{"t", e.t}};
+            } else if constexpr (std::is_same_v<E, LibraryDeltaEvent>) {
+                json::array deletes;
+                deletes.reserve(e.deletes.size());
+                for (const std::int64_t id : e.deletes) {
+                    deletes.emplace_back(id);
+                }
+                return json::object{{"from_rev", e.from_rev},
+                                    {"rev", e.rev},
+                                    {"upserts", items_of(e.upserts)},
+                                    {"deletes", std::move(deletes)}};
+            } else if constexpr (std::is_same_v<E, ResyncHintEvent>) {
+                return json::object{{"rev", e.rev}, {"reason", std::string(to_string(e.reason))}};
+            } else {
+                return json::object{{"device_id", e.device_id}};
+            }
+        },
+        data);
+}
+
+}  // namespace
+
+EventType type_of(const EventData& data) noexcept {
+    switch (data.index()) {
+        case 0:
+            return EventType::hello;
+        case 1:
+            return EventType::auth;
+        case 2:
+            return EventType::ping;
+        case 3:
+            return EventType::pong;
+        case 4:
+            return EventType::library_delta;
+        case 5:
+            return EventType::library_resync_hint;
+        default:
+            return EventType::device_revoked;
+    }
+}
+
+std::string event_data(const EventData& data) {
+    return dump(event_value(data));
+}
+
+std::string wrap_event(EventType type, std::int64_t seq, std::string_view data_json) {
+    std::string out;
+    out.reserve(data_json.size() + 64);
+    out += R"({"type":")";
+    out += to_string(type);  // nazwy typów to [a-z._], bez znaków do ucieczki
+    out += R"(","seq":)";
+    out += std::to_string(seq);
+    out += R"(,"data":)";
+    out += data_json;
+    out += '}';
+    return out;
+}
+
+std::string to_json(const EventFrame& frame) {
+    return wrap_event(type_of(frame.data), frame.seq, event_data(frame.data));
+}
+
+ParseResult<EventFrame> parse_event_frame(std::string_view text, std::size_t max_bytes) noexcept {
+    return parse_dto<EventFrame>(text, max_bytes, [](const json::value& v) {
+        Scope o(v, "", {"type", "seq", "data"});
+        EventFrame out;
+        const auto known = +[](std::string_view s) noexcept { return s.size() <= 64; };
+        const std::string type_name = o->str("type", known, "type");
+        const auto type = parse<EventType>(type_name);
+        if (!type) {
+            invalid("/type", "nieznany typ zdarzenia");
+        }
+        out.seq = o->id("seq");
+        out.data = read_event_data(*type, o->child("data"));
+        o.done();
+        return out;
+    });
+}
 
 // ================================================================================================ problem
 Problem make_problem(ErrorCode code, std::string_view detail, std::string_view instance) {

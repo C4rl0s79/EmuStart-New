@@ -382,7 +382,17 @@ AuthResult<Principal> AuthService::authenticate(std::string_view access_token) {
     if (!*user || !domain::can_issue_access_token(**device, **user)) {
         return std::unexpected(ErrorCode::unauthorized);
     }
-    return Principal{**user, **device};
+    return Principal{**user, **device, (*row)->expires_at};
+}
+
+AuthResult<DeviceAccess> AuthService::device_access(Id device_id) {
+    ES_DB(device, store_->find_device(device_id));
+    if (!*device || (*device)->state == api::DeviceState::revoked || (*device)->revoked_at) {
+        return DeviceAccess::revoked;
+    }
+    ES_DB(user, store_->find_user((*device)->user_id));
+    return *user && domain::can_issue_access_token(**device, **user) ? DeviceAccess::active
+                                                                     : DeviceAccess::denied;
 }
 
 AuthResult<void> AuthService::logout(std::string_view access_token) {

@@ -14,6 +14,7 @@
 #include <boost/beast/http/message.hpp>
 #include <boost/beast/http/string_body.hpp>
 
+#include <expected>
 #include <functional>
 #include <optional>
 #include <string>
@@ -57,6 +58,13 @@ struct ServerIdentity {
     std::vector<std::string> hosts;          // dopuszczalne wartości `Host` (bez portu, małe litery)
 };
 
+// Wynik kontroli żądania upgrade na `/api/v1/events`: uwierzytelnienie nagłówkiem (wariant A) albo brak
+// (wariant B: ramka `auth` po upgrade).
+struct EventsAdmission {
+    std::optional<app::Principal> principal;
+    std::string access_token;
+};
+
 class Dispatcher {
 public:
     Dispatcher(app::AuthService& auth, app::LibraryService& library, ServerIdentity identity,
@@ -64,7 +72,19 @@ public:
 
     [[nodiscard]] Response handle(const Request& request, const Context& ctx);
 
+    // Kontrole przed upgrade WebSocket (events.md §2): Host i `Origin` jak dla tras, parametr query → 400,
+    // nagłówek `Authorization` sprawdzony od razu (zły → 401). Błąd zwracany jako gotowa odpowiedź.
+    [[nodiscard]] std::expected<EventsAdmission, Response> admit_events(const Request& request);
+
+    [[nodiscard]] const ServerIdentity& identity() const noexcept { return identity_; }
+    // Token z ramki `auth` kanału zdarzeń; te same reguły co nagłówek `Authorization`.
+    [[nodiscard]] app::AuthResult<app::Principal> authenticate(std::string_view access_token) {
+        return auth_->authenticate(access_token);
+    }
+
 private:
+    [[nodiscard]] std::optional<Response> check_host_and_origin(const Request& request) const;
+
     app::AuthService* auth_;
     app::LibraryService* library_;
     ServerIdentity identity_;
