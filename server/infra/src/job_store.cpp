@@ -1,0 +1,236 @@
+#include "es/srv/infra/job_store.hpp"
+
+#include "store_util.hpp"
+
+#include "es/srv/domain/jobs.hpp"
+
+#include <utility>
+
+namespace es::srv::infra {
+
+namespace {
+
+using detail::first_row;
+using detail::opt_int;
+using detail::run;
+using domain::Id;
+using domain::UnixMs;
+
+// Kolumny w kolejności: id, kind, target, state, priority, attempts, next_run_at, progress_done,
+// progress_total, error.
+JobRecord read_job(const Statement& s) {
+    JobRecord j;
+    j.id = s.column_int(0);
+    j.kind = api::parse<api::ServerJobKind>(s.column_text(1)).value_or(api::ServerJobKind::gc);
+    j.target = s.column_is_null(2) ? std::string{} : s.column_text(2);
+    j.state = api::parse<api::ServerJobState>(s.column_text(3)).value_or(api::ServerJobState::failed);
+    j.priority = static_cast<int>(opt_int(s, 4).value_or(0));
+    j.attempts = static_cast<int>(opt_int(s, 5).value_or(0));
+    j.next_run_at = opt_int(s, 6).value_or(0);
+    j.progress_done = opt_int(s, 7).value_or(0);
+    j.progress_total = opt_int(s, 8).value_or(0);
+    if (!s.column_is_null(9)) {
+        j.error = s.column_text(9);
+    }
+    return j;
+}
+
+// Wynik UPDATE/DELETE jednego wiersza: true = zmieniony.
+DbResult<bool> changed_one(Database& db, DbResult<Statement>& s) {
+    ES_TRY(run(s));
+    return db.changes() == 1;
+}
+
+DbResult<void> drop_checkpoints(Database& db, Id id) {
+    auto s = db.prepare("DELETE FROM job_checkpoints WHERE job_id = ?1");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, id));
+    return run(s);
+}
+
+}  // namespace
+
+DbResult<Id> JobStore::enqueue(api::ServerJobKind kind, std::string_view target, int priority, UnixMs run_at,
+                               UnixMs now) {
+    auto tx = db_->begin();
+    ES_TRY(tx);
+    auto existing = db_->prepare(
+        "SELECT id FROM jobs WHERE kind = ?1 AND target = ?2 "
+        "AND state IN ('queued', 'running', 'paused', 'retry_wait') LIMIT 1");
+    ES_TRY(existing);
+    ES_TRY(existing->bind_text(1, api::to_string(kind)));
+    ES_TRY(existing->bind_text(2, target));
+    auto row = first_row(existing);
+    ES_TRY(row);
+    if (*row) {
+        return existing->column_int(0);
+    }
+    auto ins = db_->prepare(
+        "INSERT INTO jobs(kind, target, state, priority, attempts, next_run_at, progress_done, "
+        "progress_total, "
+        "created_at, updated_at) VALUES(?1, ?2, 'queued', ?3, 0, ?4, 0, 0, ?5, ?5)");
+    ES_TRY(ins);
+    ES_TRY(ins->bind_text(1, api::to_string(kind)));
+    ES_TRY(ins->bind_text(2, target));
+    ES_TRY(ins->bind_int(3, priority));
+    ES_TRY(ins->bind_int(4, run_at));
+    ES_TRY(ins->bind_int(5, now));
+    ES_TRY(run(ins));
+    const Id id = db_->last_insert_rowid();
+    ES_TRY(tx->commit());
+    return id;
+}
+
+DbResult<std::optional<JobRecord>> JobStore::claim_due(UnixMs now) {
+    auto tx = db_->begin();
+    ES_TRY(tx);
+    auto pick = db_->prepare(
+        "SELECT id FROM jobs WHERE state IN ('queued', 'retry_wait') AND next_run_at <= ?1 "
+        "ORDER BY priority DESC, next_run_at, id LIMIT 1");
+    ES_TRY(pick);
+    ES_TRY(pick->bind_int(1, now));
+    auto row = first_row(pick);
+    ES_TRY(row);
+    if (!*row) {
+        return std::optional<JobRecord>{};
+    }
+    const Id id = pick->column_int(0);
+    ES_TRY(pick->reset());
+    auto upd = db_->prepare("UPDATE jobs SET state = 'running', updated_at = ?2 WHERE id = ?1");
+    ES_TRY(upd);
+    ES_TRY(upd->bind_int(1, id));
+    ES_TRY(upd->bind_int(2, now));
+    ES_TRY(run(upd));
+    auto job = find(id);
+    ES_TRY(job);
+    ES_TRY(tx->commit());
+    return job;
+}
+
+DbResult<std::optional<JobRecord>> JobStore::find(Id id) {
+    auto s = db_->prepare(
+        "SELECT id, kind, target, state, priority, attempts, next_run_at, progress_done, progress_total, "
+        "error "
+        "FROM jobs WHERE id = ?1");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, id));
+    auto row = first_row(s);
+    ES_TRY(row);
+    if (!*row) {
+        return std::optional<JobRecord>{};
+    }
+    return std::optional<JobRecord>{read_job(*s)};
+}
+
+DbResult<void> JobStore::set_progress(Id id, std::int64_t done, std::int64_t total, UnixMs now) {
+    auto s = db_->prepare(
+        "UPDATE jobs SET progress_done = ?2, progress_total = ?3, updated_at = ?4 WHERE id = ?1");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, id));
+    ES_TRY(s->bind_int(2, done));
+    ES_TRY(s->bind_int(3, total));
+    ES_TRY(s->bind_int(4, now));
+    return run(s);
+}
+
+DbResult<std::optional<std::string>> JobStore::checkpoint(Id id, std::string_view key) {
+    auto s = db_->prepare("SELECT value FROM job_checkpoints WHERE job_id = ?1 AND key = ?2");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, id));
+    ES_TRY(s->bind_text(2, key));
+    auto row = first_row(s);
+    ES_TRY(row);
+    if (!*row || s->column_is_null(0)) {
+        return std::optional<std::string>{};
+    }
+    return std::optional<std::string>{s->column_text(0)};
+}
+
+DbResult<void> JobStore::set_checkpoint(Id id, std::string_view key, std::string_view value) {
+    auto s = db_->prepare(
+        "INSERT INTO job_checkpoints(job_id, key, value) VALUES(?1, ?2, ?3) "
+        "ON CONFLICT(job_id, key) DO UPDATE SET value = excluded.value");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, id));
+    ES_TRY(s->bind_text(2, key));
+    ES_TRY(s->bind_text(3, value));
+    return run(s);
+}
+
+DbResult<bool> JobStore::complete(Id id, UnixMs now) {
+    auto tx = db_->begin();
+    ES_TRY(tx);
+    auto s = db_->prepare(
+        "UPDATE jobs SET state = 'completed', attempts = 0, error = NULL, updated_at = ?2 "
+        "WHERE id = ?1 AND state = 'running'");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, id));
+    ES_TRY(s->bind_int(2, now));
+    auto done = changed_one(*db_, s);
+    ES_TRY(done);
+    if (*done) {
+        ES_TRY(drop_checkpoints(*db_, id));
+    }
+    ES_TRY(tx->commit());
+    return *done;
+}
+
+DbResult<bool> JobStore::requeue(Id id, UnixMs now) {
+    auto s = db_->prepare(
+        "UPDATE jobs SET state = 'queued', attempts = 0, error = NULL, next_run_at = ?2, updated_at = ?2 "
+        "WHERE id = ?1 AND state = 'running'");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, id));
+    ES_TRY(s->bind_int(2, now));
+    return changed_one(*db_, s);
+}
+
+DbResult<bool> JobStore::fail(Id id, std::string_view error, bool permanent, UnixMs now) {
+    auto job = find(id);
+    ES_TRY(job);
+    if (!*job || (*job)->state != api::ServerJobState::running) {
+        return false;
+    }
+    const int attempts = (*job)->attempts + 1;
+    const bool give_up = permanent || attempts >= domain::kJobMaxAttempts;
+    auto s = db_->prepare(
+        "UPDATE jobs SET state = ?2, attempts = ?3, error = ?4, next_run_at = ?5, updated_at = ?6 "
+        "WHERE id = ?1 AND state = 'running'");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, id));
+    ES_TRY(s->bind_text(2, give_up ? "failed" : "retry_wait"));
+    ES_TRY(s->bind_int(3, attempts));
+    ES_TRY(s->bind_text(4, error));
+    ES_TRY(s->bind_int(5, give_up ? now : now + domain::job_retry_delay_ms(attempts)));
+    ES_TRY(s->bind_int(6, now));
+    return changed_one(*db_, s);
+}
+
+DbResult<bool> JobStore::cancel(Id id, UnixMs now) {
+    auto tx = db_->begin();
+    ES_TRY(tx);
+    auto s = db_->prepare(
+        "UPDATE jobs SET state = 'cancelled', updated_at = ?2 "
+        "WHERE id = ?1 AND state IN ('queued', 'running', 'paused', 'retry_wait')");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, id));
+    ES_TRY(s->bind_int(2, now));
+    auto done = changed_one(*db_, s);
+    ES_TRY(done);
+    if (*done) {
+        ES_TRY(drop_checkpoints(*db_, id));
+    }
+    ES_TRY(tx->commit());
+    return *done;
+}
+
+DbResult<int> JobStore::recover_running(UnixMs now) {
+    auto s = db_->prepare(
+        "UPDATE jobs SET state = 'queued', next_run_at = ?1, updated_at = ?1 WHERE state = 'running'");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, now));
+    ES_TRY(run(s));
+    return db_->changes();
+}
+
+}  // namespace es::srv::infra

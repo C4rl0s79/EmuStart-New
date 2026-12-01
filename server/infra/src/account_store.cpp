@@ -426,6 +426,14 @@ DbResult<void> AccountStore::put_throttle(api::NetworkZone zone, std::string_vie
     return run(s);
 }
 
+DbResult<int> AccountStore::delete_stale_throttle(UnixMs cutoff) {
+    auto s = db_->prepare("DELETE FROM auth_throttle WHERE blocked_until <= ?1 AND window_start <= ?1");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, cutoff));
+    ES_TRY(run(s));
+    return db_->changes();
+}
+
 DbResult<void> AccountStore::clear_throttle(api::NetworkZone zone, std::string_view addr,
                                             std::string_view login) {
     auto s = db_->prepare("DELETE FROM auth_throttle WHERE zone = ?1 AND addr = ?2 AND login = ?3");

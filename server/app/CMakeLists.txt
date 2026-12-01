@@ -4,6 +4,7 @@ es_add_library(es_srv_app
   SOURCES
     src/auth.cpp
     src/games.cpp
+    src/jobs.cpp
     src/library.cpp
     src/media.cpp
     src/password.cpp
@@ -17,6 +18,7 @@ es_add_library(es_srv_app
   TEST_SOURCES
     tests/test_auth.cpp
     tests/test_games.cpp
+    tests/test_jobs.cpp
     tests/test_library.cpp
     tests/test_password.cpp
   TEST_LINK

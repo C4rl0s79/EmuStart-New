@@ -346,7 +346,7 @@ TEST_CASE("Dyspozytor: GET /media/{sha256} - bajty wariantu, naglowki, 304, 404,
     CHECK(ok.body() == png);
     CHECK(ok[bhttp::field::content_type] == "image/png");
     CHECK(ok["X-Content-Type-Options"] == "nosniff");
-    CHECK(ok[bhttp::field::cache_control] == "public, max-age=31536000, immutable");
+    CHECK(ok[bhttp::field::cache_control] == "private, max-age=31536000, immutable");
     const std::string etag(ok[bhttp::field::etag]);
     CHECK(etag == "\"" + es::crypto::to_hex(es::crypto::sha256(png)) + "\"");
 

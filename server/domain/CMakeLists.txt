@@ -4,6 +4,7 @@ es_add_library(es_srv_domain
   SOURCES
     src/account.cpp
     src/description.cpp
+    src/jobs.cpp
     src/library.cpp
     src/media.cpp
   PUBLIC_LINK
@@ -12,5 +13,6 @@ es_add_library(es_srv_domain
   TEST_SOURCES
     tests/test_account.cpp
     tests/test_description.cpp
+    tests/test_jobs.cpp
     tests/test_library.cpp
     tests/test_media.cpp)

@@ -1,0 +1,145 @@
+// Kolejka zadań w tle: `jobs` i `job_checkpoints` (ADR 0016).
+#include "es/srv/domain/jobs.hpp"
+#include "es/srv/infra/job_store.hpp"
+#include "es/srv/infra/migrations.hpp"
+
+#include <catch2/catch_test_macros.hpp>
+
+using namespace es::srv::infra;
+using es::api::ServerJobKind;
+using es::api::ServerJobState;
+using es::srv::domain::Id;
+using es::srv::domain::job_retry_delay_ms;
+using es::srv::domain::kJobMaxAttempts;
+
+namespace {
+
+Database migrated() {
+    auto db = Database::open_memory();
+    REQUIRE(db.has_value());
+    REQUIRE(migrate(*db, server_migrations()).has_value());
+    return std::move(*db);
+}
+
+ServerJobState state_of(JobStore& store, Id id) {
+    return store.find(id).value().value().state;
+}
+
+}  // namespace
+
+TEST_CASE("JobStore: aktywne zadanie nie jest dublowane, zakonczone tak", "[fast][jobs]") {
+    Database db = migrated();
+    JobStore store(db);
+    const Id a = store.enqueue(ServerJobKind::rom_index, "root:1", 0, 100, 100).value();
+    CHECK(store.enqueue(ServerJobKind::rom_index, "root:1", 5, 200, 200).value() == a);
+    const Id other = store.enqueue(ServerJobKind::rom_index, "root:2", 0, 100, 100).value();
+    CHECK(other != a);
+    CHECK(store.enqueue(ServerJobKind::gc, "root:1", 0, 100, 100).value() != a);
+
+    REQUIRE(store.claim_due(100).value().value().id == a);
+    CHECK(store.enqueue(ServerJobKind::rom_index, "root:1", 0, 300, 300).value() ==
+          a);  // running też aktywne
+    REQUIRE(store.complete(a, 300).value());
+    CHECK(store.enqueue(ServerJobKind::rom_index, "root:1", 0, 400, 400).value() != a);
+}
+
+TEST_CASE("JobStore: kolejnosc wedlug priorytetu, potem terminu; przyszly termin czeka", "[fast][jobs]") {
+    Database db = migrated();
+    JobStore store(db);
+    const Id late = store.enqueue(ServerJobKind::gc, "a", 0, 50, 0).value();
+    const Id early = store.enqueue(ServerJobKind::gc, "b", 0, 10, 0).value();
+    const Id urgent = store.enqueue(ServerJobKind::gc, "c", 9, 40, 0).value();
+    const Id future = store.enqueue(ServerJobKind::gc, "d", 99, 1'000, 0).value();
+
+    const auto first = store.claim_due(100).value();
+    REQUIRE(first);
+    CHECK(first->id == urgent);
+    CHECK(first->state == ServerJobState::running);
+    CHECK(store.claim_due(100).value().value().id == early);
+    CHECK(store.claim_due(100).value().value().id == late);
+    CHECK_FALSE(store.claim_due(100).value().has_value());
+    CHECK(state_of(store, future) == ServerJobState::queued);
+    CHECK(store.claim_due(1'000).value().value().id == future);
+}
+
+TEST_CASE("JobStore: po restarcie running wraca do kolejki z punktami kontrolnymi", "[fast][jobs]") {
+    Database db = migrated();
+    JobStore store(db);
+    const Id id = store.enqueue(ServerJobKind::gog_verify, "gog", 0, 0, 0).value();
+    REQUIRE(store.claim_due(0).value());
+    REQUIRE(store.set_checkpoint(id, "cursor", "ab/cd").has_value());
+    REQUIRE(store.set_checkpoint(id, "cursor", "ab/ce").has_value());
+    REQUIRE(store.set_progress(id, 7, 10, 5).has_value());
+
+    // Awaria serwera w trakcie paczki: nowy proces, ta sama baza.
+    CHECK(store.recover_running(1'000).value() == 1);
+    CHECK(state_of(store, id) == ServerJobState::queued);
+    const auto again = store.claim_due(1'000).value();
+    REQUIRE(again);
+    CHECK(again->id == id);
+    CHECK(again->progress_done == 7);
+    CHECK(again->progress_total == 10);
+    CHECK(store.checkpoint(id, "cursor").value() == "ab/ce");
+    CHECK_FALSE(store.checkpoint(id, "brak").value().has_value());
+
+    REQUIRE(store.complete(id, 2'000).value());
+    CHECK_FALSE(store.checkpoint(id, "cursor").value().has_value());
+}
+
+TEST_CASE("JobStore: blad przejsciowy czeka z wykladniczym opoznieniem az do failed", "[fast][jobs]") {
+    Database db = migrated();
+    JobStore store(db);
+    const Id id = store.enqueue(ServerJobKind::gog_check, "", 0, 0, 0).value();
+    std::int64_t now = 0;
+    for (int attempt = 1; attempt < kJobMaxAttempts; ++attempt) {
+        REQUIRE(store.claim_due(now).value().value().id == id);
+        REQUIRE(store.fail(id, "siec", false, now).value());
+        const JobRecord j = store.find(id).value().value();
+        CHECK(j.state == ServerJobState::retry_wait);
+        CHECK(j.attempts == attempt);
+        CHECK(j.error == "siec");
+        CHECK(j.next_run_at == now + job_retry_delay_ms(attempt));
+        CHECK_FALSE(store.claim_due(j.next_run_at - 1).value().has_value());
+        now = j.next_run_at;
+    }
+    REQUIRE(store.claim_due(now).value());
+    REQUIRE(store.fail(id, "siec", false, now).value());
+    CHECK(state_of(store, id) == ServerJobState::failed);
+    CHECK_FALSE(store.claim_due(now + 100'000'000).value().has_value());
+}
+
+TEST_CASE("JobStore: requeue zeruje proby, blad trwaly konczy od razu", "[fast][jobs]") {
+    Database db = migrated();
+    JobStore store(db);
+    const Id id = store.enqueue(ServerJobKind::gc, "", 0, 0, 0).value();
+    REQUIRE(store.claim_due(0).value());
+    REQUIRE(store.fail(id, "x", false, 0).value());
+    const auto retry_at = store.find(id).value().value().next_run_at;
+    REQUIRE(store.claim_due(retry_at).value());
+    REQUIRE(store.requeue(id, retry_at).value());
+    const JobRecord j = store.find(id).value().value();
+    CHECK(j.state == ServerJobState::queued);
+    CHECK(j.attempts == 0);
+    CHECK_FALSE(j.error.has_value());
+
+    REQUIRE(store.claim_due(retry_at).value());
+    REQUIRE(store.fail(id, "zly format", true, retry_at).value());
+    CHECK(state_of(store, id) == ServerJobState::failed);
+}
+
+TEST_CASE("JobStore: anulowane w trakcie paczki zostaje anulowane", "[fast][jobs]") {
+    Database db = migrated();
+    JobStore store(db);
+    const Id id = store.enqueue(ServerJobKind::gc, "", 0, 0, 0).value();
+    REQUIRE(store.claim_due(0).value());
+    REQUIRE(store.set_checkpoint(id, "k", "v").has_value());
+    REQUIRE(store.cancel(id, 1).value());
+    CHECK_FALSE(store.checkpoint(id, "k").value().has_value());
+
+    CHECK_FALSE(store.complete(id, 2).value());
+    CHECK_FALSE(store.requeue(id, 2).value());
+    CHECK_FALSE(store.fail(id, "x", false, 2).value());
+    CHECK_FALSE(store.cancel(id, 2).value());
+    CHECK(state_of(store, id) == ServerJobState::cancelled);
+    CHECK_FALSE(store.find(12345).value().has_value());
+}
