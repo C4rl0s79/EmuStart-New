@@ -20,6 +20,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
   - `getMedia`: `MediaService::read`;
   - `getChunk`: `ContentStore::read_chunk`, chroniony dzierżawą odczytu z 3c-4, więc GC nie usunie pliku.
 - `TlsServer::dispatch` i `es-server` (`Server`, zadania w tle) biorą `DbLock` zamiast `lock_guard`.
+- CI: krok „Bootstrap vcpkg” ponawiany do 3 razy co 20 s (pobieranie `vcpkg.exe` padało dziś trzy razy na HTTP
+  618).
 - Testy `fast`: `unlocked` zwalnia muteks (inny wątek go dostaje) i odzyskuje go także po wyjątku; bez `DbLock`
   działa bez blokady; hasher pod `DbLock` weryfikuje bez muteksu; konto wyłączone w trakcie weryfikacji →
   `unauthorized`.
