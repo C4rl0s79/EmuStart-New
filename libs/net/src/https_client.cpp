@@ -1,8 +1,8 @@
 #include "es/net/https_client.hpp"
 
+#include "pinned_tls.hpp"
+
 #include "es/common/version.hpp"
-#include "es/crypto/ct.hpp"
-#include "es/crypto/spki.hpp"
 
 #include <boost/asio/as_tuple.hpp>
 #include <boost/asio/co_spawn.hpp>
@@ -91,27 +91,8 @@ NetResult<Response> HttpsClient::send(const Request& request) {
 NetResult<Response> HttpsClient::attempt(const Endpoint& endpoint, const Request& request) const {
     asio::io_context ioc;
     ssl::context ctx(ssl::context::tls_client);
-    SSL_CTX_set_min_proto_version(ctx.native_handle(), TLS1_3_VERSION);
-    ctx.set_verify_mode(ssl::verify_peer);
     bool pin_failed = false;
-    // Zamiast łańcucha CA: certyfikat serwera (głębokość 0) musi mieć przypięty klucz publiczny.
-    ctx.set_verify_callback([this, &pin_failed](bool /*preverified*/, ssl::verify_context& vc) {
-        X509_STORE_CTX* store = vc.native_handle();
-        if (X509_STORE_CTX_get_error_depth(store) != 0) {
-            return true;
-        }
-        X509* cert = X509_STORE_CTX_get_current_cert(store);
-        unsigned char* der = nullptr;
-        const int n = cert != nullptr ? i2d_X509(cert, &der) : 0;
-        std::optional<std::string> pin;
-        if (n > 0) {
-            pin = crypto::spki_sha256_hex(std::span<const std::uint8_t>(der, static_cast<std::size_t>(n)));
-            OPENSSL_free(der);
-        }
-        const bool ok = pin && crypto::ct_equal(*pin, spki_sha256_);
-        pin_failed = pin_failed || !ok;
-        return ok;
-    });
+    detail::pin_context(ctx, spki_sha256_, pin_failed);
 
     beast::ssl_stream<beast::tcp_stream> stream(ioc, ctx);
     if (!is_ip(host_header_)) {

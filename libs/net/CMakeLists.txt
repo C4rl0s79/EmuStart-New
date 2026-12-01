@@ -3,6 +3,7 @@
 es_add_library(es_net
   ALIAS es::net
   SOURCES
+    src/events_client.cpp
     src/https_client.cpp
   PUBLIC_LINK
     es::common

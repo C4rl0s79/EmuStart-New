@@ -1,0 +1,130 @@
+// LibrarySync i kanał zdarzeń przeciw prawdziwemu es-server w procesie testu (ARCHITECTURE §6.1, events.md
+// §4). Gry dopisuje drugie połączenie SQLite do bazy serwera przez `LibraryStore` (jak skaner), więc hub
+// widzi je w `change_log` tak samo jak zmiany z produkcji.
+#include "server_fixture.hpp"
+
+#include "es/cli/app/library_sync.hpp"
+#include "es/cli/infra/client_db.hpp"
+#include "es/srv/infra/library_store.hpp"
+#include "es/srv/infra/migrations.hpp"
+
+#include <chrono>
+
+using namespace es::cli;
+using namespace es_cli_test;
+namespace srv = es::srv;
+
+namespace {
+
+struct ServerLibrary {
+    es::db::Database db;
+    srv::infra::LibraryStore store{db};
+
+    explicit ServerLibrary(Fixture& f)
+        : db(srv::infra::open_and_migrate(f.dir.path / "server" / "server.sqlite").value()) {}
+
+    std::int64_t add(const std::string& title) {
+        srv::domain::Game g;
+        g.title = title;
+        g.sort_title = title;
+        return store.save_game(g).value().id;
+    }
+    void rename(std::int64_t id, const std::string& title) {
+        auto g = store.find_game(id).value().value();
+        g.title = title;
+        REQUIRE(store.save_game(g).has_value());
+    }
+    std::int64_t rev() { return store.server_rev().value(); }
+};
+
+struct Client {
+    app::Session session;
+    es::db::Database db;
+    infra::LibraryCache cache{db};
+    app::LibrarySync sync{session, cache};
+
+    Client(Fixture& f, infra::DeviceIdentity id)
+        : session(std::move(id), quick()), db(infra::open_client_db(f.dir.path / "client.sqlite").value()) {}
+};
+
+}  // namespace
+
+TEST_CASE("LibrarySync: migawka, delta zmian i usuniec, reset przy obcym rev", "[fast][client]") {
+    Fixture f;
+    ServerLibrary lib(f);
+    const auto a = lib.add("Alfa");
+    const auto b = lib.add("Beta");
+    lib.add("Gamma");
+    Client c(f, enrolled(f));
+
+    REQUIRE(c.sync.sync().value() == lib.rev());
+    CHECK(c.cache.count().value() == 3);
+
+    lib.rename(b, "Beta II");
+    REQUIRE(lib.store.delete_game(a).value());
+    REQUIRE(c.sync.sync().value() == lib.rev());
+    CHECK(c.cache.count().value() == 2);
+    CHECK(c.cache.find(b).value()->title == "Beta II");
+    CHECK_FALSE(c.cache.find(a).value().has_value());
+
+    // `rev` spoza dziennika serwera (np. kopia z innej bazy) → serwer każe zacząć od nowa.
+    REQUIRE(c.db.execute("UPDATE meta SET value = '999999' WHERE key = 'library_rev'").has_value());
+    REQUIRE(c.sync.sync().value() == lib.rev());
+    CHECK(c.cache.count().value() == 2);
+
+    // `hello` z mniejszym `server_rev` (baza serwera cofnięta) → migawka; równy → nic.
+    api::HelloEvent hello;
+    hello.server_id = f.server->server_id();
+    hello.server_rev = lib.rev();
+    CHECK(c.sync.on_hello(hello).value() == lib.rev());
+    hello.server_rev = lib.rev() - 1;
+    CHECK(c.sync.on_hello(hello).value() == lib.rev());
+
+    // Delta z luką → pełna delta od lokalnego `rev`, nie zapis wprost.
+    lib.add("Delta");
+    api::LibraryDeltaEvent gap;
+    gap.from_rev = lib.rev() + 5;
+    gap.rev = lib.rev() + 6;
+    CHECK(c.sync.on_delta(gap).value() == lib.rev());
+    CHECK(c.cache.count().value() == 3);
+}
+
+TEST_CASE("Kanal zdarzen: hello synchronizuje, library.delta dopisuje gre, uniewaznienie konczy",
+          "[fast][client]") {
+    Fixture f;
+    ServerLibrary lib(f);
+    lib.add("Alfa");
+    const auto id = enrolled(f);
+    Client c(f, id);
+
+    const auto& ident = c.session.identity();
+    net::EventsClient events({{"127.0.0.1", f.port()}}, ident.spki_sha256, ident.host);
+    REQUIRE(events.connect(c.session.access_token().value()).has_value());
+
+    const auto pump_until = [&](auto done) {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+        while (!done() && std::chrono::steady_clock::now() < deadline) {
+            const auto r = app::pump_event(events, c.sync, std::chrono::milliseconds(200));
+            INFO((r ? std::string("ok") : r.error().message));
+            REQUIRE(r.has_value());
+            REQUIRE(*r == app::EventsState::running);
+        }
+        return done();
+    };
+    CHECK(pump_until([&] { return c.cache.count().value() == 1; }));  // `hello` → migawka
+
+    // Zmiana zaraz po `hello` (zwykle przed pierwszym taktem huba) też przychodzi deltą.
+    lib.add("Beta");
+    CHECK(pump_until([&] { return c.cache.count().value() == 2; }));  // `library.delta`
+    CHECK(c.cache.rev().value() == lib.rev());
+
+    REQUIRE(f.call(bhttp::verb::delete_, "devices/" + std::to_string(id.device_id)).result() ==
+            bhttp::status::no_content);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+    bool ended = false;
+    while (!ended && std::chrono::steady_clock::now() < deadline) {
+        const auto r = app::pump_event(events, c.sync, std::chrono::milliseconds(200));
+        ended = (r && *r == app::EventsState::revoked) || (!r && r.error().code == app::ClientErrc::rejected);
+    }
+    CHECK(ended);
+}

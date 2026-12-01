@@ -1,11 +1,11 @@
-#include "es/srv/infra/sqlite.hpp"
+#include "es/db/sqlite.hpp"
 
 #include <sqlite3.h>
 
 #include <limits>
 #include <utility>
 
-namespace es::srv::infra {
+namespace es::db {
 
 namespace {
 
@@ -374,4 +374,4 @@ DbResult<void> Database::exec_script(std::string_view script) noexcept {
     return {};
 }
 
-}  // namespace es::srv::infra
+}  // namespace es::db

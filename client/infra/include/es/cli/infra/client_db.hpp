@@ -1,0 +1,46 @@
+#pragma once
+
+// Baza klienta `<root>/data/client.sqlite` (docs/db/client-schema.md) na wspólnym `es_db`: schemat 0001,
+// `application_id` „ESC1” (inny niż serwera), ścieżki w bazie zawsze względne wobec `<root>` (ADR 0014).
+// `LibraryCache`: lokalna kopia biblioteki (`library`, `meta.library_rev`) zapisywana stronami z `GET
+// /library`.
+
+#include "es/api/dto.hpp"
+#include "es/db/migrations.hpp"
+#include "es/db/sqlite.hpp"
+
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace es::cli::infra {
+
+inline constexpr std::int64_t kClientApplicationId = 0x45534331;  // „ESC1”
+
+[[nodiscard]] std::span<const db::Migration> client_migrations() noexcept;
+[[nodiscard]] std::string client_schema_0001_script();
+
+// Otwiera i migruje `file` (WAL, klucze obce).
+[[nodiscard]] db::DbResult<db::Database> open_client_db(const std::filesystem::path& file);
+
+class LibraryCache {
+public:
+    explicit LibraryCache(db::Database& database) noexcept : db_(&database) {}
+
+    // Zapis strony w jednej transakcji: upserty, usunięcia, a dla ostatniej strony (`next_cursor` puste)
+    // także `meta.library_rev = page.rev`. `clear_first` = pierwsza strona migawki: czyści bibliotekę i
+    // `library_rev` (przerwana migawka nie zostawia starego `rev` przy niepełnych danych).
+    [[nodiscard]] db::DbResult<void> apply(const api::LibraryPage& page, bool clear_first);
+    // `rev` ostatniej zakończonej synchronizacji; nullopt = jeszcze żadnej.
+    [[nodiscard]] db::DbResult<std::optional<std::int64_t>> rev();
+    [[nodiscard]] db::DbResult<std::int64_t> count();
+    [[nodiscard]] db::DbResult<std::optional<api::LibraryItem>> find(std::int64_t game_id);
+
+private:
+    db::Database* db_;
+};
+
+}  // namespace es::cli::infra

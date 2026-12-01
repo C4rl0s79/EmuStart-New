@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Lint R3-17: zapytania SQL w kodzie serwera tylko jako literaly z parametrami (heurystyka tekstowa, stdlib).
 
-Skanuje pliki C/C++ (.cpp .hpp .h .cc .cxx .hh .hxx .inl .ipp .c) w server/ i libs/ (pomija tylko katalog `tests`
+Skanuje pliki C/C++ (.cpp .hpp .h .cc .cxx .hh .hxx .inl .ipp .c) w server/, libs/ i client/ (pomija tylko katalog `tests`
 lezacy bezposrednio pod celem, np. server/infra/tests) i zglasza:
   1. skladanie SQL: instrukcja z literalem wygladajacym na SQL (zaczyna sie od SELECT/INSERT/UPDATE/DELETE/REPLACE/
      CREATE/DROP/ALTER/PRAGMA/WITH/BEGIN/COMMIT/ROLLBACK/ATTACH/VACUUM/REINDEX, albo zawiera FROM/WHERE/JOIN/VALUES/
@@ -11,7 +11,7 @@ lezacy bezposrednio pod celem, np. server/infra/tests) i zglasza:
      `.replace(`, `.push_back(`, `fmt::`;
   1b. to samo dla zmiennej, do ktorej trafil taki literal: pozniejsza instrukcja budujaca na niej lancuch (jw.);
   2. znaczniki formatowania (`%s`, `%lld`, `{}`, `{0}`, `{:d}`) wewnatrz takiego literalu;
-  3. surowe API SQLite (`sqlite3_...`, `#include <sqlite3.h>` lub `"sqlite3.h"`) poza server/infra/src/sqlite.cpp
+  3. surowe API SQLite (`sqlite3_...`, `#include <sqlite3.h>` lub `"sqlite3.h"`) poza libs/db/src/sqlite.cpp
      (i naglowkiem opakowania);
   4. `exec_script(` i `DdlAccess` (skrypty wielu instrukcji, tylko migracje) poza migrations.cpp / sqlite.*.
 Komentarze sa ignorowane, zawartosc literalow (takze surowych z przedrostkami u8R/LR/uR/UR) jest analizowana.
@@ -27,17 +27,17 @@ import re
 import sys
 from pathlib import Path
 
-SCAN_DIRS = ("server", "libs")
+SCAN_DIRS = ("server", "libs", "client")
 EXTENSIONS = {".cpp", ".hpp", ".h", ".cc", ".cxx", ".hh", ".hxx", ".inl", ".ipp", ".c"}
 # Pliki z prawem do surowego API SQLite i do skryptow wielu instrukcji (plik -> powod).
 SQLITE_API_ALLOW = {
-    "server/infra/src/sqlite.cpp": "jedyne opakowanie sqlite3_*",
-    "server/infra/include/es/srv/infra/sqlite.hpp": "deklaracje wyprzedzajace typow C",
+    "libs/db/src/sqlite.cpp": "jedyne opakowanie sqlite3_*",
+    "libs/db/include/es/db/sqlite.hpp": "deklaracje wyprzedzajace typow C",
 }
 DDL_ALLOW = {
-    "server/infra/src/migrations.cpp": "silnik migracji",
-    "server/infra/src/sqlite.cpp": "implementacja exec_script",
-    "server/infra/include/es/srv/infra/sqlite.hpp": "deklaracja exec_script i DdlAccess",
+    "libs/db/src/migrations.cpp": "silnik migracji",
+    "libs/db/src/sqlite.cpp": "implementacja exec_script",
+    "libs/db/include/es/db/sqlite.hpp": "deklaracja exec_script i DdlAccess",
 }
 
 SQL_START = re.compile(
@@ -300,7 +300,7 @@ def run(root: Path) -> int:
         for pr in problems:
             print("  - " + pr, file=sys.stderr)
         return 1
-    print(f"OK: {files} plik(ow) w server/ i libs/ bez skladania SQL z lancuchow")
+    print(f"OK: {files} plik(ow) w server/, libs/ i client/ bez skladania SQL z lancuchow")
     return 0
 
 
@@ -355,9 +355,9 @@ def selftest() -> int:
         if found:
             failures.append(f"nie powinno byc zgloszone: {name}: {found}")
     # Wyjatki plikowe.
-    if check_text("server/infra/src/sqlite.cpp", "#include <sqlite3.h>\nvoid f(){ sqlite3_exec(a,b,c,d,e); }"):
+    if check_text("libs/db/src/sqlite.cpp", "#include <sqlite3.h>\nvoid f(){ sqlite3_exec(a,b,c,d,e); }"):
         failures.append("sqlite.cpp powinien moc uzywac sqlite3_*")
-    if check_text("server/infra/src/migrations.cpp", "void f(){ DdlAccess::run(db, s); }"):
+    if check_text("libs/db/src/migrations.cpp", "void f(){ DdlAccess::run(db, s); }"):
         failures.append("migrations.cpp powinien moc uzywac DdlAccess")
     if not check_text("server/http/src/a.cpp", "void f(){ DdlAccess::run(db, s); }"):
         failures.append("poza migracjami DdlAccess powinien byc zgloszony")
