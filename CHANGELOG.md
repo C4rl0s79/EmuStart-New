@@ -5,6 +5,51 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 3c-2 — Scheduler, ContentStore i ChunkSets (2026-12-01)
+
+Źródło: ADR 0003 (chunk = SHA-256 treści, ChunkSet), ADR 0016, ARCHITECTURE §5 (`Scheduler`: terminy w bazie,
+zaległe po restarcie z jitterem) i układ `<server_data>/store/`, server-schema „Pakiety i magazyn treści”. Tabele
+`packages`, `package_versions`, `version_units`, `manifests`, `chunks` już są w schemacie 0001. Zmienia / dodaje:
+- `es_srv_domain`: termin następnego uruchomienia zadania okresowego (czysta funkcja). Termin to ostatnie
+  zakończenie + interwał ±10%. Gdy termin już minął albo zadanie nie biegło nigdy: teraz + losowe przesunięcie
+  w oknie rozruchu, więc zaległe zadania nie ruszają naraz. Losowość podaje wywołujący.
+- `es_srv_infra`:
+  - `JobStore::last_finished(kind, target)` — czas ostatniego zakończenia (`completed`, `failed` albo
+    `cancelled`: anulowane zadanie okresowe czeka na następny termin, nie rusza od razu);
+  - `ChunkSet`:
+    - zapis posortowanych, unikalnych 32-bajtowych SHA-256 chunków wersji do `store/chunksets/<version_id>.bin`
+      (zapis atomowy) i zwrot SHA-256 pliku;
+    - odczyt ze sprawdzeniem SHA-256, rozmiaru (wielokrotność 32) i posortowania;
+    - `contains` przez wyszukiwanie binarne;
+  - `ContentStore` (`store/chunks/<aa>/<bb>/<sha256>`, `store/manifests/<aa>/<sha256>.json`,
+    `store/indexes/<aa>/<sha256>.json`):
+    - `put_chunk`: weryfikacja `verify_chunk` z `es_manifest` (inflate z limitem, SHA-256 treści) przed zapisem,
+      wiersz `chunks` z `loc_kind = store`; ten sam chunk drugi raz nic nie zmienia;
+    - `put_manifest`: `parse_manifest` (kanoniczny JSON), odmowa, gdy któregoś chunka nie ma w `chunks`;
+    - `stage_version`: `parse_index` i `check_index_package`, odmowa, gdy brak któregoś manifestu. Zapisuje
+      indeks, `packages` (gdy nowy), `package_versions` w stanie `staging`, `version_units` i ChunkSet wersji
+      (SHA-256 pliku w `source_json`);
+    - `commit_version`: `staging` → `current`, poprzednia `current` → `retiring` z `retire_after = now + okres
+      łaski`, `packages.current_version_id`; jedna transakcja;
+    - `find_chunk` (lokalizacja i rozmiary) dla późniejszego serwowania.
+  - `es_srv_infra` dostaje zależność `es::manifest` (zlib przez nią).
+- `es_srv_app`: `Scheduler` — lista wpisów (`ServerJobKind`, `target`, interwał, priorytet) od wywołującego.
+  `tick(now)` dodaje do `JobStore` zadania, których termin minął. Dzięki deduplikacji `enqueue` aktywne zadanie
+  nie jest dublowane. Terminy wynikają z `jobs`, bez nowej tabeli.
+- Testy `fast`: termin z jitterem w granicach ±10% i rozruch zaległych w oknie; `tick` nie dubluje i respektuje
+  interwał; chunk z błędnym SHA-256 i bomba zlib odrzucone; manifest bez chunka i indeks bez manifestu
+  odrzucone; `stage` → `commit` → poprzednia wersja `retiring`; ChunkSet: `contains`, duplikaty, plik
+  uszkodzony, nieposortowany i o złym rozmiarze odrzucony.
+
+Czego NIE dotyka:
+- `/updates/check`, serwowania chunków i dzierżaw, GC i natychmiastowego unieważnienia (`revoke now`) — kolejny krok;
+- lokalizacji `gog_chunk`, `root_file`, `sfc_slice` i 48-bajtowych ChunkSetów ROM-ów (etapy 5 i 6);
+- benchmarku ChunkSet kontra tabela: plik jest czytany do pamięci, nie mapowany (`shortcut:` w kodzie, decyzja
+  po benchmarku z `/updates/check`);
+- pętli wątku wykonawcy, trybu tła, liczników dysku, okna nocnego i spięcia z `server/main`;
+- czyszczenia starych wierszy `completed` w `jobs`;
+- `es-imgdec`, enumów i schematu (bez migracji).
+
 ### Plan: Etap 3c-1 — framework zadań w tle z bramką dysku i poprawki audytu 2026-12-01 (2026-12-01)
 
 Decyzje użytkownika (2026-12-01): `es-imgdec` przechodzi z 3b-4c do 3c, razem z `launchbox_sync` i `media_fetch`,

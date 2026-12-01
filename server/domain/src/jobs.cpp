@@ -11,6 +11,19 @@ UnixMs job_retry_delay_ms(int attempts) noexcept {
     return std::min(kBase << shift, kMax);
 }
 
+UnixMs periodic_run_at(std::optional<UnixMs> last_finished, UnixMs interval_ms, UnixMs now, double u,
+                       UnixMs startup_spread_ms) noexcept {
+    u = std::clamp(u, 0.0, 1.0);
+    if (last_finished) {
+        const auto jitter = static_cast<double>(interval_ms) * (0.9 + 0.2 * u);
+        const UnixMs due = *last_finished + static_cast<UnixMs>(jitter);
+        if (due > now) {
+            return due;
+        }
+    }
+    return now + static_cast<UnixMs>(static_cast<double>(startup_spread_ms) * u);
+}
+
 void DiskGate::observe(std::int64_t latency_us, UnixMs now) noexcept {
     if (latency_us <= 0) {
         return;

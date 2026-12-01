@@ -1,5 +1,7 @@
 #include "es/srv/app/jobs.hpp"
 
+#include "es/srv/domain/jobs.hpp"
+
 #include <exception>
 #include <utility>
 
@@ -48,6 +50,21 @@ infra::DbResult<std::optional<infra::JobRecord>> JobExecutor::run_one(domain::Un
         return std::unexpected(std::move(applied.error()));
     }
     return store_->find(job.id);
+}
+
+infra::DbResult<void> Scheduler::tick(domain::UnixMs now) {
+    std::uniform_real_distribution<double> unit(0.0, 1.0);
+    for (const ScheduleEntry& e : entries_) {
+        auto last = store_->last_finished(e.kind, e.target);
+        if (!last) {
+            return std::unexpected(std::move(last.error()));
+        }
+        const domain::UnixMs run_at = domain::periodic_run_at(*last, e.interval_ms, now, unit(rng_));
+        if (auto id = store_->enqueue(e.kind, e.target, e.priority, run_at, now); !id) {
+            return std::unexpected(std::move(id.error()));
+        }
+    }
+    return {};
 }
 
 }  // namespace es::srv::app

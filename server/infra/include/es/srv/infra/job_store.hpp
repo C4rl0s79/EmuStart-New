@@ -60,6 +60,10 @@ public:
                                       domain::UnixMs now);
     // Aktywne zadanie → `cancelled`; punkty kontrolne są usuwane. false = zadanie nie było aktywne.
     [[nodiscard]] DbResult<bool> cancel(domain::Id id, domain::UnixMs now);
+    // Czas ostatniego zakończenia (`completed`, `failed`, `cancelled`) zadania `kind` + `target`; nullopt =
+    // nigdy. Podstawa terminów `Scheduler`.
+    [[nodiscard]] DbResult<std::optional<domain::UnixMs>> last_finished(api::ServerJobKind kind,
+                                                                        std::string_view target);
     // Przy starcie serwera: każde `running` (przerwane awarią) → `queued`. Zwraca liczbę zadań.
     [[nodiscard]] DbResult<int> recover_running(domain::UnixMs now);
 

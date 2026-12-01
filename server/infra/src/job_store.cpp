@@ -224,6 +224,18 @@ DbResult<bool> JobStore::cancel(Id id, UnixMs now) {
     return *done;
 }
 
+DbResult<std::optional<UnixMs>> JobStore::last_finished(api::ServerJobKind kind, std::string_view target) {
+    auto s = db_->prepare(
+        "SELECT MAX(updated_at) FROM jobs WHERE kind = ?1 AND target = ?2 "
+        "AND state IN ('completed', 'failed', 'cancelled')");
+    ES_TRY(s);
+    ES_TRY(s->bind_text(1, api::to_string(kind)));
+    ES_TRY(s->bind_text(2, target));
+    auto row = first_row(s);
+    ES_TRY(row);
+    return *row ? opt_int(*s, 0) : std::optional<UnixMs>{};
+}
+
 DbResult<int> JobStore::recover_running(UnixMs now) {
     auto s = db_->prepare(
         "UPDATE jobs SET state = 'queued', next_run_at = ?1, updated_at = ?1 WHERE state = 'running'");
