@@ -206,9 +206,8 @@ std::optional<std::int64_t> id_param(const RouteMatch& m, std::string_view name)
     return v;
 }
 
-// Treść z ETag = SHA-256 treści (openapi `ETag`); pasujące `If-None-Match` → 304 bez treści.
-Response with_etag(const Request& req, std::string body) {
-    const std::string etag = "\"" + crypto::to_hex(crypto::sha256(body)) + "\"";
+// `If-None-Match` (lista, słaby ETag, `*`) pasuje do `etag`.
+bool etag_matches(const Request& req, std::string_view etag) {
     bool match = false;
     if (const auto inm = req.find(bhttp::field::if_none_match); inm != req.end()) {
         std::string_view list = inm->value();
@@ -228,6 +227,13 @@ Response with_etag(const Request& req, std::string body) {
             match = tag == "*" || tag == etag;
         }
     }
+    return match;
+}
+
+// Treść z ETag = SHA-256 treści (openapi `ETag`); pasujące `If-None-Match` → 304 bez treści.
+Response with_etag(const Request& req, std::string body) {
+    const std::string etag = "\"" + crypto::to_hex(crypto::sha256(body)) + "\"";
+    const bool match = etag_matches(req, etag);
     Response res{match ? bhttp::status::not_modified : bhttp::status::ok, 11};
     res.set(bhttp::field::etag, etag);
     res.set(bhttp::field::cache_control, "no-cache");
@@ -246,8 +252,13 @@ Response from_parse(const api::ParseResult<T>& r) {
 }  // namespace
 
 Dispatcher::Dispatcher(app::AuthService& auth, app::LibraryService& library, app::GameService& games,
-                       ServerIdentity identity, std::function<app::UnixMs()> now)
-    : auth_(&auth), library_(&library), games_(&games), identity_(std::move(identity)), now_(std::move(now)) {
+                       app::MediaService& media, ServerIdentity identity, std::function<app::UnixMs()> now)
+    : auth_(&auth),
+      library_(&library),
+      games_(&games),
+      media_(&media),
+      identity_(std::move(identity)),
+      now_(std::move(now)) {
     for (std::string& h : identity_.hosts) {
         h = lower(h);
     }
@@ -461,6 +472,46 @@ Response Dispatcher::handle(const Request& req, const Context& ctx) {
                 return problem(ErrorCode::not_found);
             }
             return with_etag(req, api::to_json(**details));
+        }
+        case api::RouteId::getMedia: {
+            constexpr int kMediaPerMinute = 600;
+            auto& [window, count] = media_rate_[principal->device.id];
+            const std::int64_t minute = now_() / 60'000;
+            if (window != minute) {
+                window = minute;
+                count = 0;
+            }
+            if (++count > kMediaPerMinute) {
+                return problem(ErrorCode::rate_limited);
+            }
+            const auto variant = api::parse_media_query(query);
+            if (!variant) {
+                return from_parse(variant);
+            }
+            const auto sha = m->param("sha256");
+            const auto file = media_->find(sha ? *sha : std::string_view{}, *variant);
+            if (!file) {
+                return problem(file.error());
+            }
+            if (!*file) {
+                return problem(ErrorCode::not_found);
+            }
+            const std::string etag = "\"" + crypto::to_hex((*file)->sha256) + "\"";
+            Response res{bhttp::status::ok, 11};
+            res.set(bhttp::field::etag, etag);
+            res.set(bhttp::field::cache_control, "public, max-age=31536000, immutable");
+            res.set("X-Content-Type-Options", "nosniff");
+            if (etag_matches(req, etag)) {
+                res.result(bhttp::status::not_modified);
+                return res;
+            }
+            auto bytes = media_->read(**file);
+            if (!bytes) {
+                return problem(bytes.error());
+            }
+            res.set(bhttp::field::content_type, (*file)->mime);
+            res.body() = std::move(*bytes);
+            return res;
         }
         default:
             // Trasy kolejnych ścieżek (biblioteka, pakiety, media...) jeszcze nie istnieją.

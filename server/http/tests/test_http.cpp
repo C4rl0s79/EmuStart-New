@@ -1,9 +1,13 @@
 // Logika sieciowego API (ADR 0006, 0007): strefy, router, kontrole dyspozytora i trasy kont.
+#include "es/crypto/hex.hpp"
 #include "es/srv/http/http.hpp"
 #include "es/srv/infra/migrations.hpp"
 
 #include <boost/beast/http/field.hpp>
 #include <catch2/catch_test_macros.hpp>
+
+#include <filesystem>
+#include <random>
 
 using namespace es::srv;
 using namespace es::srv::http;
@@ -24,7 +28,24 @@ public:
     }
 };
 
+// Katalog tymczasowy magazynu grafik testu.
+struct MediaDir {
+    std::filesystem::path path;
+    MediaDir() {
+        std::random_device rd;
+        path = std::filesystem::temp_directory_path() /
+               ("es_media_test_" + std::to_string(rd()) + std::to_string(rd()));
+    }
+    MediaDir(const MediaDir&) = delete;
+    MediaDir& operator=(const MediaDir&) = delete;
+    ~MediaDir() {
+        std::error_code ec;
+        std::filesystem::remove_all(path, ec);
+    }
+};
+
 struct Server {
+    MediaDir media_dir;
     infra::Database db;
     infra::AccountStore store;
     FakeHasher hasher;
@@ -33,7 +54,9 @@ struct Server {
     infra::LibraryStore library_store;
     app::LibraryService library;
     infra::GameStore game_store;
+    infra::MediaStore media_store;
     app::GameService games;
+    app::MediaService media;
     Dispatcher dispatcher;
 
     static infra::Database migrated() {
@@ -50,9 +73,11 @@ struct Server {
           library_store(db),
           library(library_store),
           game_store(db),
-          games(library_store, game_store, app::GameConfig{}, [this] { return clock; }),
+          media_store(media_dir.path, db),
+          games(library_store, game_store, media_store, app::GameConfig{}, [this] { return clock; }),
+          media(media_store),
           dispatcher(
-              auth, library, games,
+              auth, library, games, media,
               ServerIdentity{
                   std::string(32, 'a'), "Dom", "0.1.0", std::string(64, 'b'), {"emustart.lan", "127.0.0.1"}},
               [this] { return clock; }) {
@@ -293,4 +318,67 @@ TEST_CASE("Dyspozytor: GET /games/{id} - ETag, If-None-Match 304, 404 i 422", "[
 
     CHECK(s.call(bhttp::verb::get, "/api/v1/games/999", {}, token).result() == bhttp::status::not_found);
     CHECK(s.call(bhttp::verb::get, "/api/v1/games/0", {}, token).result_int() == 422);
+}
+
+TEST_CASE("Dyspozytor: GET /media/{sha256} - bajty wariantu, naglowki, 304, 404, 422, 429",
+          "[fast][http][media]") {
+    Server s;
+    infra::ReencodedImage img;
+    img.source_sha256 = es::crypto::sha256(std::string("zrodlo"));
+    img.mime = "image/png";
+    img.w = 10;
+    img.h = 10;
+    const std::string png = "\x89PNG-ponownie-zakodowany";
+    img.variants.push_back(infra::ReencodedVariant{es::api::MediaVariant::orig, {png.begin(), png.end()}});
+    const auto media_id = s.media_store.add(img).value();
+    domain::Game g;
+    g.title = "Gra";
+    g.sort_title = "gra";
+    const auto game = s.library_store.save_game(g).value();
+    REQUIRE(
+        s.media_store.link(game.id, es::api::MediaKind::cover, media_id, es::api::MediaSource::manual, true)
+            .has_value());
+    const auto [device_token, token] = s.login("alice");
+    const std::string hex = es::crypto::to_hex(img.source_sha256);
+
+    const Response ok = s.call(bhttp::verb::get, "/api/v1/media/" + hex, {}, token);
+    REQUIRE(ok.result() == bhttp::status::ok);
+    CHECK(ok.body() == png);
+    CHECK(ok[bhttp::field::content_type] == "image/png");
+    CHECK(ok["X-Content-Type-Options"] == "nosniff");
+    CHECK(ok[bhttp::field::cache_control] == "public, max-age=31536000, immutable");
+    const std::string etag(ok[bhttp::field::etag]);
+    CHECK(etag == "\"" + es::crypto::to_hex(es::crypto::sha256(png)) + "\"");
+
+    Request again{bhttp::verb::get, "/api/v1/media/" + hex + "?v=orig", 11};
+    again.set(bhttp::field::host, "emustart.lan");
+    again.set(bhttp::field::authorization, "Bearer " + token);
+    again.set(bhttp::field::if_none_match, etag);
+    CHECK(s.dispatcher.handle(again, Context{NetworkZone::private_, "192.168.1.5"}).result() ==
+          bhttp::status::not_modified);
+
+    // Szczegóły gry zawierają grafikę.
+    const auto details = es::api::parse_game_details(
+        s.call(bhttp::verb::get, "/api/v1/games/" + std::to_string(game.id), {}, token).body());
+    REQUIRE(details.value().media.size() == 1);
+    CHECK(details.value().media[0].sha256 == hex);
+
+    CHECK(s.call(bhttp::verb::get, "/api/v1/media/" + hex + "?v=w1920", {}, token).result() ==
+          bhttp::status::not_found);
+    CHECK(s.call(bhttp::verb::get, "/api/v1/media/" + std::string(64, 'a'), {}, token).result() ==
+          bhttp::status::not_found);
+    CHECK(s.call(bhttp::verb::get, "/api/v1/media/" + std::string(64, 'A'), {}, token).result_int() == 422);
+    CHECK(s.call(bhttp::verb::get, "/api/v1/media/" + hex + "?v=duzy", {}, token).result_int() == 422);
+    CHECK(s.call(bhttp::verb::get, "/api/v1/media/" + hex + "?x=1", {}, token).result_int() == 400);
+
+    int limited = 0;
+    for (int i = 0; i < 600; ++i) {
+        limited += s.call(bhttp::verb::get, "/api/v1/media/" + hex, {}, token).result() ==
+                           bhttp::status::too_many_requests
+                       ? 1
+                       : 0;
+    }
+    CHECK(limited > 0);
+    s.clock += 60'000;  // nowa minuta
+    CHECK(s.call(bhttp::verb::get, "/api/v1/media/" + hex, {}, token).result() == bhttp::status::ok);
 }

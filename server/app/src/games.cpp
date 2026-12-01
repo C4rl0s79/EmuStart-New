@@ -17,9 +17,9 @@ bool usable(api::DescriptionRefState state) noexcept {
 
 }  // namespace
 
-GameService::GameService(infra::LibraryStore& library, infra::GameStore& games, GameConfig config,
-                         std::function<domain::UnixMs()> now)
-    : library_(&library), games_(&games), config_(std::move(config)), now_(std::move(now)) {}
+GameService::GameService(infra::LibraryStore& library, infra::GameStore& games, infra::MediaStore& media,
+                         GameConfig config, std::function<domain::UnixMs()> now)
+    : library_(&library), games_(&games), media_(&media), config_(std::move(config)), now_(std::move(now)) {}
 
 std::expected<SavedDescription, ErrorCode> GameService::save_description(domain::Id game_id,
                                                                          api::DescriptionSource source,
@@ -131,6 +131,11 @@ std::expected<std::optional<api::GameDetails>, ErrorCode> GameService::details(d
         out.ext = std::move(e);
     }
     out.description = pick_description(*rows, *choice);
+    auto media = media_->game_media(game_id);
+    if (!media) {
+        return std::unexpected(ErrorCode::internal);
+    }
+    out.media = std::move(*media);
     // Metadane zapisują importery; wartość spoza kontraktu nie może zepsuć odpowiedzi, więc jest pomijana.
     if (!api::parse_game_details(api::to_json(out))) {
         out.meta.reset();

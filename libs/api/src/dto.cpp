@@ -723,6 +723,39 @@ LibraryItem read_library_item(const json::value& v, const std::string& ptr) {
     return out;
 }
 
+MediaRef read_media_ref(const json::value& v, const std::string& ptr) {
+    Scope o(v, ptr, {"kind", "sha256", "mime", "w", "h", "animated", "variants"});
+    MediaRef out;
+    out.kind = o->enum_of<MediaKind>("kind");
+    out.sha256 = o->str("sha256", valid_sha256, "sha256");
+    out.mime = o->str(
+        "mime",
+        +[](std::string_view s) noexcept {
+            return s == "image/webp" || s == "image/png" || s == "image/jpeg";
+        },
+        "mime");
+    out.w = o->small_int("w", 1, 16384);
+    out.h = o->small_int("h", 1, 16384);
+    out.animated = o->boolean("animated");
+    out.variants = o->array("variants", kMaxMediaVariants, [](const json::value& e, const std::string& p) {
+        if (!e.is_string()) {
+            invalid(p, "oczekiwano napisu");
+        }
+        const auto variant = parse<MediaVariant>(std::string_view{e.get_string()});
+        if (!variant) {
+            invalid(p, "nieznana wartość wyliczenia");
+        }
+        return *variant;
+    });
+    auto sorted = out.variants;
+    std::ranges::sort(sorted);
+    if (std::ranges::adjacent_find(sorted) != sorted.end()) {
+        invalid(child_pointer(ptr, "variants"), "powtórzone elementy");
+    }
+    o.done();
+    return out;
+}
+
 DescriptionSpan read_span(const json::value& v, const std::string& ptr) {
     Scope o(v, ptr, {"t", "b", "i"});
     DescriptionSpan out;
@@ -871,6 +904,25 @@ json::value blocks_value(const std::vector<DescriptionBlock>& blocks) {
             spans.emplace_back(std::move(span));
         }
         arr.emplace_back(json::object{{"type", std::string(to_string(b.type))}, {"spans", std::move(spans)}});
+    }
+    return arr;
+}
+
+json::array media_value(const std::vector<MediaRef>& items) {
+    json::array arr;
+    arr.reserve(items.size());
+    for (const MediaRef& m : items) {
+        json::array variants;
+        for (const MediaVariant mv : m.variants) {
+            variants.emplace_back(std::string(to_string(mv)));
+        }
+        arr.emplace_back(json::object{{"kind", std::string(to_string(m.kind))},
+                                      {"sha256", m.sha256},
+                                      {"mime", m.mime},
+                                      {"w", m.w},
+                                      {"h", m.h},
+                                      {"animated", m.animated},
+                                      {"variants", std::move(variants)}});
     }
     return arr;
 }
@@ -1128,6 +1180,24 @@ Problem make_problem(const ApiError& error, std::string_view instance) {
 }
 
 // ================================================================================================ parsery
+bool is_media_mime(std::string_view s) noexcept {
+    return s == "image/webp" || s == "image/png" || s == "image/jpeg";
+}
+
+ParseResult<MediaVariant> parse_media_query(std::string_view query) noexcept {
+    if (query.empty()) {
+        return MediaVariant::orig;
+    }
+    if (!query.starts_with("v=") || query.find('&') != std::string_view::npos) {
+        return query_error(ErrorCode::bad_request, "", "dozwolony jest tylko parametr v");
+    }
+    const auto variant = parse<MediaVariant>(query.substr(2));
+    if (!variant) {
+        return query_error(ErrorCode::validation_failed, "/v", "nieznany wariant");
+    }
+    return *variant;
+}
+
 bool is_language_tag(std::string_view s) noexcept {
     return valid_language_tag(s);
 }
@@ -1411,7 +1481,7 @@ ParseResult<GameDetails> parse_game_details(std::string_view body) noexcept {
             s.done();
             out.description = std::move(g);
         }
-        require_empty_array(*o, "media");
+        out.media = o->array("media", kMaxGameMedia, read_media_ref);
         require_empty_array(*o, "packages");
         require_empty_array(*o, "dlcs");
         out.languages = read_unique_strings(o->child("languages"), "/languages", 64, valid_language_tag);
@@ -1604,7 +1674,7 @@ std::string to_json(const GameDetails& v) {
                    {"title", v.title},
                    {"sort_title", v.sort_title},
                    {"rev", v.rev},
-                   {"media", json::array{}},
+                   {"media", media_value(v.media)},
                    {"packages", json::array{}},
                    {"languages", strings_value(v.languages)},
                    {"dlcs", json::array{}}};

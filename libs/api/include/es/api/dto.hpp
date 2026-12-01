@@ -247,9 +247,24 @@ struct GameMeta {
     friend bool operator==(const GameMeta&, const GameMeta&) = default;
 };
 
-// `GET /games/{id}`. `media`, `packages` i `dlcs` są w JSON zawsze (puste), dopóki nie powstaną ścieżki
-// grafik (3b-4b), pakietów (3c) i GOG (5a); parser odrzuca niepuste, bo ich elementów ten DTO jeszcze nie
-// opisuje. `variants` i `me` dochodzą z ROM-ami (Etap 4).
+// Grafika gry: `sha256` to hash oryginału, warianty pod `GET /media/{sha256}?v=` (ADR 0020).
+inline constexpr std::size_t kMaxGameMedia = 64;
+inline constexpr std::size_t kMaxMediaVariants = 6;
+struct MediaRef {
+    MediaKind kind = MediaKind::cover;
+    std::string sha256;
+    std::string mime;  // image/webp, image/png, image/jpeg
+    int w = 1;         // 1–16384
+    int h = 1;
+    bool animated = false;
+    std::vector<MediaVariant> variants;  // unikalne, ≤ 6
+
+    friend bool operator==(const MediaRef&, const MediaRef&) = default;
+};
+
+// `GET /games/{id}`. `packages` i `dlcs` są w JSON zawsze (puste), dopóki nie powstaną ścieżki pakietów (3c)
+// i GOG (5a); parser odrzuca niepuste, bo ich elementów ten DTO jeszcze nie opisuje. `variants` i `me`
+// dochodzą z ROM-ami (Etap 4).
 struct GameDetails {
     std::int64_t id = 0;
     GameSource source = GameSource::gog;
@@ -261,6 +276,7 @@ struct GameDetails {
     std::optional<GameExt> ext;
     std::optional<GameMeta> meta;
     std::optional<GameDescription> description;
+    std::vector<MediaRef> media;         // ≤ kMaxGameMedia
     std::vector<std::string> languages;  // unikalne, ≤ 64
 
     friend bool operator==(const GameDetails&, const GameDetails&) = default;
@@ -318,6 +334,10 @@ struct Problem {
 [[nodiscard]] ParseResult<LibraryQuery> parse_library_query(std::string_view query) noexcept;
 [[nodiscard]] bool valid_cursor(std::string_view s) noexcept;     // ^[A-Za-z0-9_-]{1,256}$
 [[nodiscard]] bool is_language_tag(std::string_view s) noexcept;  // BCP 47 wg wzorca `LanguageTag`
+[[nodiscard]] bool is_media_mime(std::string_view s) noexcept;
+// Zapytanie `GET /media/{sha256}`: puste → `orig`; nieznany albo powtórzony parametr → 400; zły wariant →
+// 422.
+[[nodiscard]] ParseResult<MediaVariant> parse_media_query(std::string_view query) noexcept;
 
 // Odpowiedzi (klient): limit `kMaxResponseBody`.
 [[nodiscard]] ParseResult<ServerInfo> parse_server_info(std::string_view body) noexcept;

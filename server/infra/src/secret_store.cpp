@@ -1,5 +1,7 @@
 #include "es/srv/infra/secret_store.hpp"
 
+#include "atomic_file.hpp"
+
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -251,39 +253,17 @@ SecretResult<void> SecretStore::save(const std::map<std::string, SecretValue, st
     bytes.insert(bytes.end(), cipher.pbData, cipher.pbData + cipher.cbData);
     LocalFree(cipher.pbData);
 
-    // Plik tymczasowy w tym samym katalogu (podmiana w obrębie woluminu), nazwa losowa, tworzony tylko jako
-    // nowy.
-    std::random_device rd;
-    const std::filesystem::path tmp = file_.parent_path() / (file_.filename().wstring() + L".tmp-" +
-                                                             std::to_wstring(rd()) + std::to_wstring(rd()));
-    HANDLE h =
-        CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (h == INVALID_HANDLE_VALUE) {
-        return fail(SecretErrc::io_error, "nie da się utworzyć pliku tymczasowego sejfu");
-    }
-    DWORD written = 0;
-    const BOOL wrote = WriteFile(h, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr);
-    const BOOL flushed = wrote ? FlushFileBuffers(h) : FALSE;
-    CloseHandle(h);
-    const auto cleanup = [&] {
-        std::error_code ignored;
-        std::filesystem::remove(tmp, ignored);
-    };
-    if (!wrote || written != bytes.size() || !flushed) {
-        cleanup();
-        return fail(SecretErrc::io_error, "zapis pliku tymczasowego sejfu nie powiódł się");
-    }
-    try {
-        if (before_replace_for_tests) {
-            before_replace_for_tests();
-        }
-    } catch (...) {
-        cleanup();
-        return fail(SecretErrc::io_error, "zapis sejfu przerwany przed podmianą");
-    }
-    if (!MoveFileExW(tmp.c_str(), file_.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-        cleanup();
-        return fail(SecretErrc::io_error, "podmiana pliku sejfu nie powiodła się");
+    switch (detail::write_file_atomic(file_, bytes, before_replace_for_tests)) {
+        case detail::AtomicWrite::ok:
+            break;
+        case detail::AtomicWrite::create_failed:
+            return fail(SecretErrc::io_error, "nie da się utworzyć pliku tymczasowego sejfu");
+        case detail::AtomicWrite::write_failed:
+            return fail(SecretErrc::io_error, "zapis pliku tymczasowego sejfu nie powiódł się");
+        case detail::AtomicWrite::interrupted:
+            return fail(SecretErrc::io_error, "zapis sejfu przerwany przed podmianą");
+        case detail::AtomicWrite::replace_failed:
+            return fail(SecretErrc::io_error, "podmiana pliku sejfu nie powiodła się");
     }
     return {};
 }

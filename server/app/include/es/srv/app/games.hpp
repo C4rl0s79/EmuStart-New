@@ -8,6 +8,7 @@
 #include "es/srv/domain/description.hpp"
 #include "es/srv/infra/game_store.hpp"
 #include "es/srv/infra/library_store.hpp"
+#include "es/srv/infra/media_store.hpp"
 
 #include <expected>
 #include <functional>
@@ -30,8 +31,8 @@ struct SavedDescription {
 
 class GameService {
 public:
-    GameService(infra::LibraryStore& library, infra::GameStore& games, GameConfig config,
-                std::function<domain::UnixMs()> now);
+    GameService(infra::LibraryStore& library, infra::GameStore& games, infra::MediaStore& media,
+                GameConfig config, std::function<domain::UnixMs()> now);
 
     // Błędy: `not_found` (brak gry), `validation_failed` (zły tag języka), `internal` (baza).
     [[nodiscard]] std::expected<SavedDescription, api::ErrorCode> save_description(
@@ -46,6 +47,7 @@ private:
 
     infra::LibraryStore* library_;
     infra::GameStore* games_;
+    infra::MediaStore* media_;
     GameConfig config_;
     std::function<domain::UnixMs()> now_;
 };

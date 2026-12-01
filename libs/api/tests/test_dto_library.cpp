@@ -109,6 +109,15 @@ TEST_CASE("DTO round-trip: GameDetails pelne i minimalne, odrzucenia", "[fast][d
                         "pt-BR",
                         DescriptionRefState::resolved};
     d.languages = {"en", "pl"};
+    d.media = {
+        MediaRef{MediaKind::cover, std::string(64, 'a'), "image/webp", 600, 900, false, {MediaVariant::orig}},
+        MediaRef{MediaKind::background,
+                 std::string(64, 'b'),
+                 "image/jpeg",
+                 3840,
+                 2160,
+                 false,
+                 {MediaVariant::orig, MediaVariant::w1920}}};
     const std::string json = to_json(d);
     INFO(json);
     const auto full = parse_game_details(json);
@@ -121,7 +130,14 @@ TEST_CASE("DTO round-trip: GameDetails pelne i minimalne, odrzucenia", "[fast][d
         REQUIRE(at != std::string::npos);
         return t.replace(at, from.size(), to);
     };
-    CHECK_FALSE(parse_game_details(replace("\"media\":[]", "\"media\":[{}]")).has_value());
+    CHECK_FALSE(parse_game_details(replace("\"image/webp\"", "\"image/gif\"")).has_value());
+    CHECK_FALSE(parse_game_details(replace("[\"orig\",\"w1920\"]", "[\"orig\",\"orig\"]")).has_value());
+    CHECK_FALSE(parse_game_details(replace("\"w\":600", "\"w\":0")).has_value());
+    CHECK(parse_media_query("").value() == MediaVariant::orig);
+    CHECK(parse_media_query("v=w1920").value() == MediaVariant::w1920);
+    CHECK(parse_media_query("v=w99").error().code == ErrorCode::validation_failed);
+    CHECK(parse_media_query("x=1").error().code == ErrorCode::bad_request);
+    CHECK(parse_media_query("v=orig&v=orig").error().code == ErrorCode::bad_request);
     CHECK_FALSE(parse_game_details(replace("2000-02-29", "2001-02-29")).has_value());
     CHECK_FALSE(parse_game_details(replace("\"pt-BR\"", "\"p\"")).has_value());
     CHECK_FALSE(

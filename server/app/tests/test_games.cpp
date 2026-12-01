@@ -4,6 +4,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <filesystem>
+
 using namespace es::srv;
 namespace api = es::api;
 
@@ -13,6 +15,7 @@ struct Games {
     infra::Database db;
     infra::LibraryStore library;
     infra::GameStore store;
+    infra::MediaStore media;
     app::GameService service;
 
     static infra::Database migrated() {
@@ -25,7 +28,8 @@ struct Games {
         : db(migrated()),
           library(db),
           store(db),
-          service(library, store, app::GameConfig{}, [] { return 7; }) {}
+          media(std::filesystem::temp_directory_path() / "es_games_test_media_unused", db),
+          service(library, store, media, app::GameConfig{}, [] { return 7; }) {}
 
     domain::Game add(const std::string& title) {
         domain::Game g;
