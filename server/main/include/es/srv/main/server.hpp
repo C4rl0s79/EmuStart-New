@@ -1,0 +1,51 @@
+#pragma once
+
+// Złożenie `es-server` (ARCHITECTURE §5, §7): dane w `<server_data>`, usługi, nasłuchy TLS i wątek zadań w
+// tle. Jedno połączenie SQLite; każdy dostęp (HTTP, hub, zadania) bierze `db_mutex` hubu.
+
+#include "es/srv/main/config.hpp"
+
+#include <boost/asio/ip/tcp.hpp>
+
+#include <chrono>
+#include <cstdint>
+#include <expected>
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace es::srv::main {
+
+struct ServerOptions {
+    bool test_hashing = false;                  // Argon2 MINIMUM zamiast MODERATE (tylko testy)
+    std::chrono::milliseconds job_tick{1'000};  // okres pętli zadań, gdy nic nie czeka
+    std::function<std::int64_t()> now;          // ms UTC; puste = zegar systemowy
+};
+
+class Server {
+public:
+    // Błąd startu jako tekst do pokazania (bez sekretów).
+    [[nodiscard]] static std::expected<std::unique_ptr<Server>, std::string> start(
+        const ServerConfig& config, const ServerOptions& options = {});
+    Server(const Server&) = delete;
+    Server& operator=(const Server&) = delete;
+    ~Server();
+
+    // Zatrzymuje nasłuchy i wątek zadań; idempotentne.
+    void stop() noexcept;
+
+    [[nodiscard]] std::vector<boost::asio::ip::tcp::endpoint> bound() const;
+    [[nodiscard]] const std::string& server_id() const noexcept;
+    [[nodiscard]] const std::string& spki_sha256() const noexcept;
+    // Liczba paczek zadań wykonanych przez wątek w tle (testy i diagnostyka).
+    [[nodiscard]] std::uint64_t job_steps() const noexcept;
+
+    struct Impl;
+
+private:
+    explicit Server(std::unique_ptr<Impl> impl);
+    std::unique_ptr<Impl> impl_;
+};
+
+}  // namespace es::srv::main

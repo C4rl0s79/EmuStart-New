@@ -4,8 +4,8 @@ add_subdirectory(infra)
 add_subdirectory(admin_ipc)
 add_subdirectory(app)
 add_subdirectory(http)
+add_subdirectory(main)
 
-# Stuby plików wykonywalnych serwera (Etap 2): drukują wersję. Logika w Etapie 3 (ARCHITECTURE §7).
-es_add_executable(es-server SOURCES main/main.cpp LINK es::common es::api)
+# Stuby procesów pomocniczych (Etap 2): drukują wersję. es-server powstaje w main/ (Etap 3c-5a).
 es_add_executable(es-extract SOURCES helpers/extract/main.cpp LINK es::common)
 es_add_executable(es-imgdec SOURCES helpers/imgdec/main.cpp LINK es::common)

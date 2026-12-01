@@ -1,0 +1,37 @@
+#pragma once
+
+// Plik konfiguracyjny `es-server.json` (ADR 0007, ADR 0016). Nasłuch publiczny i rejestracja w strefie
+// publicznej włączają się tylko tutaj, nigdy przez API (T-62). Parser jest ścisły: nieznane pole albo zła
+// wartość zatrzymuje start z nazwą pola.
+
+#include <cstdint>
+#include <expected>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace es::srv::main {
+
+struct ListenAddress {
+    std::string address;     // konkretny adres IPv4/IPv6
+    std::uint16_t port = 0;  // 0 tylko w testach (wolny port)
+    friend bool operator==(const ListenAddress&, const ListenAddress&) = default;
+};
+
+struct ServerConfig {
+    std::filesystem::path data_dir;  // `<server_data>`, ścieżka bezwzględna
+    std::string name = "EmuStart";   // nazwa w `/info` (strefa prywatna)
+    std::vector<std::string> hosts;  // dopuszczalne `Host` i SAN certyfikatu
+    std::vector<ListenAddress> private_listeners;
+    std::optional<ListenAddress> public_listener;  // nullopt = nasłuch publiczny wyłączony (domyślnie)
+    bool allow_public_enroll = false;
+    friend bool operator==(const ServerConfig&, const ServerConfig&) = default;
+};
+
+// Błąd z nazwą pola (np. "private[0].address: adres nieokreślony 0.0.0.0").
+[[nodiscard]] std::expected<ServerConfig, std::string> parse_config(std::string_view json);
+[[nodiscard]] std::expected<ServerConfig, std::string> load_config(const std::filesystem::path& file);
+
+}  // namespace es::srv::main

@@ -5,6 +5,40 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 3c-5a — `es-server`: konfiguracja, złożenie serwera i pętla zadań w tle (2026-12-01)
+
+Decyzja użytkownika (2026-12-01): do końca Etapu 3 plany są realizowane bez osobnej akceptacji każdego kroku.
+Źródło: ARCHITECTURE §5 (model wątków), §7 (dane serwera), ADR 0006, ADR 0007 (nasłuchy i strefy), ADR 0016,
+audyt 2026-12-01 pkt 3. Zmienia / dodaje:
+- Nowa biblioteka `es_srv_main` (`server/main/`) i cienki `main.cpp`:
+  - **plik konfiguracyjny** `es-server.json` (ścieżka z `--config`, domyślnie obok programu): `data_dir`
+    (bezwzględna, wymagana), `name`, `hosts` (nazwy i adresy dla `Host` i SAN certyfikatu), `private` (lista
+    `{address, port}`, adres konkretny, nigdy `0.0.0.0` ani `::`), `public` (`enabled` domyślnie `false`,
+    `address`, `port`, `allow_enroll` domyślnie `false`). Parser ścisły: nieznane pole, zły adres albo port,
+    względna ścieżka → błąd z polem, bez startu;
+  - **złożenie**: `data_dir` z `server.sqlite` (migracje), `secrets.bin`, `tls/` (`CertStore::load_or_create`
+    z `hosts`), `store/`, `media/`; `server_id` (16 bajtów z CSPRNG, hex) tworzony raz i trzymany w `settings`
+    (`server.id`); `Argon2Hasher` (MODERATE) za `LimitedHasher`; usługi, dyspozytor, hub i `TlsServer`;
+  - **sprzątanie**: `TlsServerOptions::maintenance` = `AuthService::purge_expired` (audyt pkt 3);
+  - **zadania w tle**: przy starcie `JobStore::recover_running`; wątek wykonawcy (`std::jthread`) w trybie tła
+    Windows (`THREAD_MODE_BACKGROUND_BEGIN`). Co sekundę pod `db_mutex`: `Scheduler::tick` (wpis `gc` co 24 h)
+    i `JobExecutor::run_one` (obsługa `gc` z 3c-4), muteks zwalniany między paczkami;
+  - **zatrzymanie**: Ctrl+C / Ctrl+Break / zamknięcie konsoli → `TlsServer::stop`, koniec wątku zadań, kod 0;
+    błąd startu → komunikat na stderr (bez sekretów) i kod ≠ 0.
+- Testy `fast`: parser konfiguracji (poprawna, brak `data_dir`, ścieżka względna, `0.0.0.0` w `private`, nieznane
+  pole, zły port); start na pustym katalogu tworzy bazę, certyfikat i `server_id`, a drugi start ma ten sam
+  `server_id` i pin SPKI; `GET /api/v1/info` przez TLS na `127.0.0.1` z portem 0; zadanie `running` sprzed
+  restartu wraca do kolejki; wątek zadań wykonuje zadanie `gc` i kończy się przy zatrzymaniu.
+
+Czego NIE dotyka:
+- audytu pkt 2 (Argon2 i odczyt grafiki pod `db_mutex`) i strumieniowania chunków — krok 3c-5b;
+- usługi Windows (SCM), instalatora, reguł zapory i UPnP (etap wydania; serwer działa jako program konsoli);
+- `DiskGate` i okna nocnego: pierwsze zadanie czytające dysk (`gog_verify`, `rom_index`, etapy 5–6) poda pomiary;
+  dziś jedyne zadanie (`gc`) tylko usuwa pliki;
+- nasłuchu panelu lokalnego (named pipe) i tras `/admin/*` — krok 3d-2; do tego czasu nie da się założyć konta;
+- logowania do pliku (stderr wystarcza do 3d-2);
+- schematu i enumów (bez migracji).
+
 ### Plan: Etap 3c-4 — GC magazynu z dzierżawami odczytu (2026-12-01)
 
 Źródło: ARCHITECTURE §6.4 pkt 6 (`gc` codziennie, zamrożona lista w dzienniku), server-schema „Pakiety i magazyn
