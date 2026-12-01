@@ -284,7 +284,7 @@ TEST_CASE("ContentStore: wersje do serwowania, manifesty i /updates/check", "[fa
 
     const auto chunk = store.find_chunk(crypto::sha256("gamma")).value();
     REQUIRE(chunk.has_value());
-    CHECK(ContentStore::read_chunk(*chunk).value() == "gamma");
+    CHECK(store.read_chunk(*chunk).value() == "gamma");
 
     const std::string i1_hex = crypto::to_hex(t.i1);
     const std::string i2_hex = crypto::to_hex(t.i2);
@@ -332,4 +332,133 @@ TEST_CASE("ContentStore: indeks zmieniony na dysku nie jest serwowany", "[fast][
     }
     CHECK(code_of(store.read_index(t.i2)) == ContentErrc::io_error);
     CHECK(code_of(store.read_index(crypto::sha256("brak"))) == ContentErrc::io_error);
+}
+
+namespace {
+
+bool chunk_file(const testing::TempDir& dir, const std::string& content) {
+    const std::string h = crypto::to_hex(crypto::sha256(content));
+    return std::filesystem::exists(dir.path() / "store" / "chunks" / h.substr(0, 2) / h.substr(2, 2) / h);
+}
+
+bool chunk_row(ContentStore& store, const std::string& content) {
+    return store.find_chunk(crypto::sha256(content)).value().has_value();
+}
+
+// Pełny przebieg GC paczkami po `batch`.
+void gc_all(ContentStore& store, es::srv::domain::UnixMs now, std::size_t batch = 1000) {
+    GcRun run = store.gc_freeze(now).value();
+    while (auto next = store.gc_delete(run, batch).value()) {
+        run = *next;
+    }
+    REQUIRE(store.gc_finish(run.run_id, now).has_value());
+}
+
+}  // namespace
+
+TEST_CASE("GC: wygasla retiring znika z plikami, current i staging zostaja", "[fast][content][gc]") {
+    const testing::TempDir dir;
+    Database db = migrated();
+    ContentStore store(dir.path() / "store", db);
+    const TwoVersions t = two_versions(store);
+    put_raw(store, "delta");
+    const std::string m3 = manifest_bytes({file_of("a.bin", {"delta"})});
+    REQUIRE(store.put_manifest(m3).has_value());
+    const auto v3 = store.stage_version(index_bytes(m3, "3.0"), "gog:1207664663", "Gra", 50).value();
+
+    gc_all(store, 1039);  // v1 jeszcze w okresie łaski
+    CHECK(chunk_row(store, "alpha"));
+    CHECK(state_of(db, t.v1) == "retiring");
+
+    gc_all(store, 1040);
+    CHECK(state_of(db, t.v1) == "retired");
+    CHECK(state_of(db, v3) == "staging");
+    for (const char* gone : {"alpha", "beta"}) {
+        CHECK_FALSE(chunk_row(store, gone));
+        CHECK_FALSE(chunk_file(dir, gone));
+    }
+    for (const char* kept : {"gamma", "delta"}) {
+        CHECK(chunk_row(store, kept));
+        CHECK(chunk_file(dir, kept));
+    }
+    CHECK(code_of(store.read_manifest(t.m1)) == ContentErrc::io_error);
+    CHECK(store.read_manifest(t.m2).has_value());
+    CHECK(code_of(store.read_index(t.i1)) == ContentErrc::io_error);
+    CHECK(store.read_index(t.i2).has_value());
+    CHECK_FALSE(
+        std::filesystem::exists(dir.path() / "store" / "chunksets" / (std::to_string(t.v1) + ".bin")));
+
+    auto s = db.prepare("SELECT COUNT(*) FROM gc_runs WHERE phase = 'done' AND finished_at = 1040");
+    REQUIRE(s.has_value());
+    REQUIRE(s->step().value());
+    CHECK(s->column_int(0) == 1);
+}
+
+TEST_CASE("GC: chunk wspoldzielony z biezaca wersja zostaje", "[fast][content][gc]") {
+    const testing::TempDir dir;
+    Database db = migrated();
+    ContentStore store(dir.path() / "store", db);
+    for (const char* c : {"alpha", "beta"}) {
+        put_raw(store, c);
+    }
+    const std::string m1 = manifest_bytes({file_of("a.bin", {"alpha", "beta"})});
+    const std::string m2 = manifest_bytes({file_of("a.bin", {"alpha"})});
+    REQUIRE(store.put_manifest(m1).has_value());
+    REQUIRE(store.put_manifest(m2).has_value());
+    const auto v1 = store.stage_version(index_bytes(m1, "1.0"), "gog:1207664663", "Gra", 10).value();
+    REQUIRE(store.commit_version(v1, 10, 5).has_value());
+    const auto v2 = store.stage_version(index_bytes(m2, "2.0"), "gog:1207664663", "Gra", 20).value();
+    REQUIRE(store.commit_version(v2, 20, 5).has_value());
+
+    gc_all(store, 100);
+    CHECK(chunk_file(dir, "alpha"));
+    CHECK_FALSE(chunk_file(dir, "beta"));
+}
+
+TEST_CASE("GC: dzierzawa odczytu chroni chunk, nastepny przebieg go usuwa (R3-13, T-87)",
+          "[fast][content][gc]") {
+    const testing::TempDir dir;
+    Database db = migrated();
+    ContentStore store(dir.path() / "store", db);
+    const TwoVersions t = two_versions(store);
+    REQUIRE(store.revoke_now(t.v2, 50).has_value());  // v1 znów current
+    REQUIRE(store.revoke_now(t.v1, 60).has_value());  // nic do serwowania
+
+    {
+        const ChunkLease reading = store.lease(crypto::sha256("gamma"));
+        gc_all(store, 70);
+        CHECK(chunk_row(store, "gamma"));
+        CHECK(chunk_file(dir, "gamma"));
+        CHECK_FALSE(chunk_file(dir, "alpha"));
+    }
+    gc_all(store, 80);
+    CHECK_FALSE(chunk_row(store, "gamma"));
+    CHECK_FALSE(chunk_file(dir, "gamma"));
+}
+
+TEST_CASE("GC: wersja dodana po zamrozeniu chroni swoj chunk; wznowienie paczkami", "[fast][content][gc]") {
+    const testing::TempDir dir;
+    Database db = migrated();
+    ContentStore store(dir.path() / "store", db);
+    const TwoVersions t = two_versions(store);
+
+    GcRun run = store.gc_freeze(2000).value();  // alpha, beta, m1 na liście
+    CHECK(run.position == 0);
+    CHECK(run.max_version_id == t.v2);
+    // Nowa wersja korzysta z alpha, zanim GC ją usunie.
+    const std::string m3 = manifest_bytes({file_of("x.bin", {"alpha"})});
+    REQUIRE(store.put_manifest(m3).has_value());
+    REQUIRE(store.stage_version(index_bytes(m3, "3.0"), "gog:1207664663", "Gra", 2001).has_value());
+
+    int batches = 0;
+    while (auto next = store.gc_delete(run, 1).value()) {
+        CHECK(next->position == run.position + 1);
+        run = *next;
+        ++batches;
+    }
+    CHECK(batches == 2);  // trzy wpisy po jednym: dwie paczki „jest dalej”, trzecia kończy
+    REQUIRE(store.gc_finish(run.run_id, 2002).has_value());
+    CHECK(chunk_file(dir, "alpha"));
+    CHECK_FALSE(chunk_file(dir, "beta"));
+    CHECK(chunk_file(dir, "gamma"));
 }

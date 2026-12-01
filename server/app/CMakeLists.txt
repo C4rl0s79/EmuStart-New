@@ -3,6 +3,7 @@ es_add_library(es_srv_app
   ALIAS es::srv_app
   SOURCES
     src/auth.cpp
+    src/gc.cpp
     src/games.cpp
     src/jobs.cpp
     src/library.cpp
@@ -18,6 +19,7 @@ es_add_library(es_srv_app
     unofficial-sodium::sodium
   TEST_SOURCES
     tests/test_auth.cpp
+    tests/test_gc.cpp
     tests/test_games.cpp
     tests/test_jobs.cpp
     tests/test_library.cpp

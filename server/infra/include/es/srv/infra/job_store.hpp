@@ -12,6 +12,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -64,6 +65,8 @@ public:
     // nigdy. Podstawa terminów `Scheduler`.
     [[nodiscard]] DbResult<std::optional<domain::UnixMs>> last_finished(api::ServerJobKind kind,
                                                                         std::string_view target);
+    // Czy trwa (`queued`, `running`, `paused`, `retry_wait`) zadanie któregoś z rodzajów `kinds`.
+    [[nodiscard]] DbResult<bool> any_active(std::span<const api::ServerJobKind> kinds);
     // Przy starcie serwera: każde `running` (przerwane awarią) → `queued`. Zwraca liczbę zadań.
     [[nodiscard]] DbResult<int> recover_running(domain::UnixMs now);
 

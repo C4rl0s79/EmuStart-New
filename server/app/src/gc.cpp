@@ -1,0 +1,89 @@
+#include "es/srv/app/gc.hpp"
+
+#include <array>
+#include <charconv>
+#include <optional>
+#include <string>
+
+namespace es::srv::app {
+
+namespace {
+
+constexpr std::array kStoreWriters{api::ServerJobKind::gog_ingest, api::ServerJobKind::gog_adopt,
+                                   api::ServerJobKind::emu_ingest, api::ServerJobKind::rom_index,
+                                   api::ServerJobKind::client_release_check};
+
+constexpr std::string_view kCheckpoint = "gc";
+
+std::string encode(const infra::GcRun& r) {
+    return std::to_string(r.run_id) + " " + std::to_string(r.max_version_id) + " " +
+           std::to_string(r.position);
+}
+
+std::optional<infra::GcRun> decode(std::string_view s) {
+    infra::GcRun r;
+    const char* p = s.data();
+    const char* end = s.data() + s.size();  // NOLINT(*-pointer-arithmetic)
+    for (auto* field : {&r.run_id, &r.max_version_id}) {
+        const auto [next, ec] = std::from_chars(p, end, *field);
+        if (ec != std::errc{} || next == end || *next != ' ') {
+            return std::nullopt;
+        }
+        p = next + 1;  // NOLINT(*-pointer-arithmetic)
+    }
+    const auto [next, ec] = std::from_chars(p, end, r.position);
+    if (ec != std::errc{} || next != end) {
+        return std::nullopt;
+    }
+    return r;
+}
+
+}  // namespace
+
+JobHandler make_gc_handler(infra::ContentStore& store, infra::JobStore& jobs, std::size_t batch) {
+    return [&store, &jobs, batch](JobContext& ctx) -> JobStep {
+        const auto writing = jobs.any_active(kStoreWriters);
+        const auto saved = ctx.checkpoint(kCheckpoint);
+        if (!writing || !saved) {
+            return {JobOutcome::retry, "baza: stan zadań"};
+        }
+        std::optional<infra::GcRun> run;
+        if (*saved) {
+            run = decode(**saved);
+            if (!run) {
+                return {JobOutcome::fatal, "uszkodzony punkt kontrolny GC"};
+            }
+        }
+        if (*writing) {
+            if (run) {
+                if (auto f = store.gc_finish(run->run_id, ctx.now(), "przerwane: zapis magazynu"); !f) {
+                    return {JobOutcome::retry, f.error().message};
+                }
+            }
+            return {JobOutcome::done, {}};
+        }
+        if (!run) {
+            auto frozen = store.gc_freeze(ctx.now());
+            if (!frozen) {
+                return {JobOutcome::retry, frozen.error().message};
+            }
+            run = *frozen;
+        }
+        auto next = store.gc_delete(*run, batch);
+        if (!next) {
+            return {JobOutcome::retry, next.error().message};
+        }
+        if (!*next) {
+            if (auto f = store.gc_finish(run->run_id, ctx.now()); !f) {
+                return {JobOutcome::retry, f.error().message};
+            }
+            return {JobOutcome::done, {}};
+        }
+        if (auto cp = ctx.set_checkpoint(kCheckpoint, encode(**next)); !cp) {
+            return {JobOutcome::retry, cp.error().message};
+        }
+        return {JobOutcome::more, {}};
+    };
+}
+
+}  // namespace es::srv::app

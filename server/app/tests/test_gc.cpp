@@ -1,0 +1,137 @@
+// Zadanie `gc` w wykonawcy: paczki z punktem kontrolnym i wyłączność z zapisem magazynu (ARCHITECTURE §5).
+#include "es/srv/app/gc.hpp"
+#include "es/srv/infra/migrations.hpp"
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <filesystem>
+#include <random>
+#include <string>
+#include <vector>
+
+using namespace es::srv::app;
+using namespace es::srv::infra;
+using es::api::ServerJobKind;
+using es::api::ServerJobState;
+namespace mf = es::manifest;
+namespace crypto = es::crypto;
+
+namespace {
+
+struct Dir {
+    std::filesystem::path path =
+        std::filesystem::temp_directory_path() / ("es_gc_test_" + std::to_string(std::random_device{}()));
+    Dir() { std::filesystem::create_directories(path); }
+    Dir(const Dir&) = delete;
+    Dir& operator=(const Dir&) = delete;
+    ~Dir() {
+        std::error_code ec;
+        std::filesystem::remove_all(path, ec);
+    }
+};
+
+Database migrated() {
+    auto db = Database::open_memory();
+    REQUIRE(db.has_value());
+    REQUIRE(migrate(*db, server_migrations()).has_value());
+    return std::move(*db);
+}
+
+// Wersja z jednym plikiem z podanych kawałków, zatwierdzona z okresem łaski 10 ms.
+void publish(ContentStore& store, const std::vector<std::string>& pieces, const std::string& label,
+             std::int64_t now) {
+    mf::File f;
+    f.path = "a.bin";
+    std::string whole;
+    for (const std::string& p : pieces) {
+        const mf::Chunk c{crypto::sha256(p), whole.size(), p.size(), p.size(),
+                          es::api::ChunkCompression::none};
+        REQUIRE(store.put_chunk(c, std::vector<std::uint8_t>(p.begin(), p.end())).has_value());
+        f.chunks.push_back(c);
+        whole += p;
+    }
+    f.size = whole.size();
+    f.sha256 = crypto::sha256(whole);
+    const auto m = mf::make_manifest(mf::Unit{es::api::UnitKind::depot, "u"}, {f});
+    REQUIRE(m.has_value());
+    const std::string mbytes = mf::serialize(*m);
+    REQUIRE(store.put_manifest(mbytes).has_value());
+    mf::EsIndex x;
+    x.package_kind = es::api::PackageKind::gog_game;
+    x.package_id = "gog:3";
+    x.release_label = label;
+    x.source_type = es::api::ReleaseSourceType::gog_build;
+    x.source_fields["build_id"] = "1";
+    x.install_dir = "Gra";
+    x.units = {mf::describe_unit(*m, mbytes)};
+    const auto id = store.stage_version(mf::serialize(x), "gog:3", "Gra", now).value();
+    REQUIRE(store.commit_version(id, now, 10).has_value());
+}
+
+}  // namespace
+
+TEST_CASE("Zadanie gc: paczki z punktem kontrolnym az do konca", "[fast][jobs][gc]") {
+    const Dir dir;
+    Database db = migrated();
+    ContentStore content(dir.path, db);
+    JobStore jobs(db);
+    JobExecutor exec(jobs);
+    exec.on(ServerJobKind::gc, make_gc_handler(content, jobs, 1));
+    publish(content, {"a1", "a2", "a3"}, "1", 0);
+    publish(content, {"b1"}, "2", 1);
+
+    const auto id = jobs.enqueue(ServerJobKind::gc, "", 0, 100, 100).value();
+    int steps = 0;
+    for (;;) {
+        const auto job = exec.run_one(100).value();
+        REQUIRE(job.has_value());
+        ++steps;
+        if (job->state != ServerJobState::queued) {
+            CHECK(job->state == ServerJobState::completed);
+            break;
+        }
+        CHECK(jobs.checkpoint(id, "gc").value().has_value());
+    }
+    CHECK(steps == 4);  // a1, a2, a3, manifest wersji 1
+    CHECK_FALSE(content.find_chunk(crypto::sha256("a1")).value().has_value());
+    CHECK(content.find_chunk(crypto::sha256("b1")).value().has_value());
+}
+
+TEST_CASE("Zadanie gc: aktywne zadanie piszace wstrzymuje GC i konczy rozpoczety przebieg",
+          "[fast][jobs][gc]") {
+    const Dir dir;
+    Database db = migrated();
+    ContentStore content(dir.path, db);
+    JobStore jobs(db);
+    JobExecutor exec(jobs);
+    exec.on(ServerJobKind::gc, make_gc_handler(content, jobs, 1));
+    publish(content, {"a1", "a2", "a3"}, "1", 0);
+    publish(content, {"b1"}, "2", 1);
+
+    const auto gc = jobs.enqueue(ServerJobKind::gc, "", 5, 100, 100).value();
+    REQUIRE(exec.run_one(100).value().value().state == ServerJobState::queued);  // jedna paczka usunięta
+    // Import zaczyna przesyłać chunki do magazynu.
+    REQUIRE(jobs.enqueue(ServerJobKind::emu_ingest, "retroarch", 0, 1'000'000, 100).has_value());
+    const auto done = exec.run_one(101).value().value();
+    CHECK(done.id == gc);
+    CHECK(done.state == ServerJobState::completed);
+    const auto left = [&] {
+        int n = 0;
+        for (const char* c : {"a1", "a2", "a3"}) {
+            n += content.find_chunk(crypto::sha256(c)).value().has_value() ? 1 : 0;
+        }
+        return n;
+    };
+    CHECK(left() == 2);  // usunięta tylko pierwsza paczka
+
+    auto s = db.prepare("SELECT phase, error FROM gc_runs");
+    REQUIRE(s.has_value());
+    REQUIRE(s->step().value());
+    CHECK(s->column_text(0) == "done");
+    CHECK(s->column_text(1) == "przerwane: zapis magazynu");
+
+    // Nowy przebieg przy trwającym imporcie nie zaczyna się wcale.
+    REQUIRE(jobs.enqueue(ServerJobKind::gc, "", 5, 200, 200).has_value());
+    CHECK(exec.run_one(200).value().value().state == ServerJobState::completed);
+    CHECK(left() == 2);
+}

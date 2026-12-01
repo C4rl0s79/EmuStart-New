@@ -100,6 +100,7 @@ std::expected<ChunkBody, api::ErrorCode> PackageService::chunk(std::string_view 
     if (!it->second->contains(*chunk_sha)) {
         return err(api::ErrorCode::chunk_not_in_version);
     }
+    const infra::ChunkLease lease = store_->lease(*chunk_sha);  // GC nie usunie chunka w trakcie odczytu
     const auto stored = store_->find_chunk(*chunk_sha);
     if (!stored) {
         return internal();
@@ -107,7 +108,7 @@ std::expected<ChunkBody, api::ErrorCode> PackageService::chunk(std::string_view 
     if (!*stored || (*stored)->location != api::ChunkLocation::store) {
         return err(api::ErrorCode::not_found);  // lokalizacje GOG i ROM dochodzą w etapach 5–6
     }
-    auto bytes = infra::ContentStore::read_chunk(**stored);
+    auto bytes = store_->read_chunk(**stored);
     if (!bytes) {
         return internal();
     }

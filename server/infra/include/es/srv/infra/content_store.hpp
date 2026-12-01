@@ -19,10 +19,14 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <map>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace es::srv::infra {
@@ -55,6 +59,7 @@ public:
 
     [[nodiscard]] bool contains(const crypto::Sha256Digest& sha) const noexcept;
     [[nodiscard]] std::size_t size() const noexcept { return keys_.size(); }
+    [[nodiscard]] const std::vector<crypto::Sha256Digest>& keys() const noexcept { return keys_; }
 
 private:
     // shortcut: plik czytany do pamięci (32 MB na 1 mln chunków) zamiast mmap; mmap albo tabela po benchmarku
@@ -62,7 +67,42 @@ private:
     std::vector<crypto::Sha256Digest> keys_;
 };
 
+// Dzierżawy odczytu chunków (T-87): GC nie usuwa chunka, dopóki ktoś go czyta. Dzierżawa żyje, dopóki żyje
+// zwrócony obiekt (także po skończeniu metody, np. na czas strumienia). Bezpieczne wątkowo.
+using ChunkLease = std::shared_ptr<const void>;
+
+class ReadLeases {
+public:
+    [[nodiscard]] ChunkLease acquire(const crypto::Sha256Digest& sha);
+    // `remove` wołane pod blokadą dzierżaw, tylko gdy chunk nie jest czytany: nowa dzierżawa nie wejdzie
+    // między sprawdzeniem a usunięciem. Zwraca, czy wołano `remove`.
+    template <class Remove>
+    bool remove_if_unleased(const crypto::Sha256Digest& sha, Remove&& remove) {
+        const std::scoped_lock lock(mutex_);
+        if (counts_.contains(sha)) {
+            return false;
+        }
+        std::forward<Remove>(remove)();
+        return true;
+    }
+
+private:
+    void release(const crypto::Sha256Digest& sha) noexcept;
+
+    std::mutex mutex_;
+    std::map<crypto::Sha256Digest, int> counts_;
+};
+
+// Stan przebiegu GC między paczkami (punkt kontrolny zadania `gc`).
+struct GcRun {
+    domain::Id run_id = 0;
+    domain::Id max_version_id = 0;  // najwyższe `package_versions.id` w chwili zamrożenia
+    std::uint64_t position = 0;     // następny wpis zamrożonej listy
+    friend bool operator==(const GcRun&, const GcRun&) = default;
+};
+
 struct StoredChunk {
+    crypto::Sha256Digest sha256{};
     std::uint64_t size = 0;
     std::uint64_t csize = 0;
     api::ChunkCompression comp = api::ChunkCompression::none;
@@ -115,10 +155,12 @@ public:
     // Bajty dokumentu z dysku po sprawdzeniu SHA-256 (`io_error`, gdy pliku brak albo zmienił się).
     [[nodiscard]] ContentResult<std::string> read_index(const crypto::Sha256Digest& sha) const;
     [[nodiscard]] ContentResult<std::string> read_manifest(const crypto::Sha256Digest& sha) const;
+    // Dzierżawa odczytu chunka; brać przed `find_chunk`, żeby GC nie usunął go w trakcie.
+    [[nodiscard]] ChunkLease lease(const crypto::Sha256Digest& sha) { return leases_.acquire(sha); }
     // Bajty chunka `store` w postaci przechowywanej (kontrola `csize`; treść sprawdza klient).
     // shortcut: cały chunk (≤ 32 MiB) w pamięci; strumień po 1 MiB przy spięciu `es-server` (ARCHITECTURE
     // §5).
-    [[nodiscard]] static ContentResult<std::string> read_chunk(const StoredChunk& chunk);
+    [[nodiscard]] ContentResult<std::string> read_chunk(const StoredChunk& chunk);
     // `POST /updates/check`: `changed` = inny `index_sha256` wersji `current`, `gone` = brak pakietu albo
     // `current`. Bez zapisu.
     [[nodiscard]] ContentResult<api::UpdateCheckResponse> check_updates(
@@ -128,9 +170,22 @@ public:
     // transakcja.
     [[nodiscard]] ContentResult<void> revoke_now(domain::Id version_id, domain::UnixMs now);
 
+    // ----------------------------------------------------------------------------- GC (ARCHITECTURE §6.4)
+    // Fazy 1–3: wygasłe `retiring` → `retired`; chunki `store` i manifesty spoza wersji `current`, `staging`,
+    // `retiring` → zamrożona lista `gc/<run_id>.bin` i wiersz `gc_runs`. Wołający zapewnia wyłączność z
+    // zapisem magazynu (przesłane, a jeszcze nie w wersji, wyglądają jak śmieci).
+    [[nodiscard]] ContentResult<GcRun> gc_freeze(domain::UnixMs now);
+    // Faza 4: do `batch` wpisów od `run.position`. Pomija czytane chunki i treść wersji dodanych po
+    // zamrożeniu. Zwraca stan po paczce albo nullopt, gdy lista się skończyła.
+    [[nodiscard]] ContentResult<std::optional<GcRun>> gc_delete(const GcRun& run, std::size_t batch);
+    // Faza 5: pliki indeksów i ChunkSetów wersji `retired`, lista zamrożona, `gc_runs.phase = done`.
+    [[nodiscard]] ContentResult<void> gc_finish(domain::Id run_id, domain::UnixMs now,
+                                                std::string_view error = {});
+
 private:
     std::filesystem::path dir_;
     Database* db_;
+    ReadLeases leases_;
 };
 
 }  // namespace es::srv::infra
