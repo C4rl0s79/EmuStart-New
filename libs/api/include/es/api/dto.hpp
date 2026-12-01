@@ -50,6 +50,11 @@ inline constexpr std::size_t kMaxEnrollRequests = 256;     // EnrollRequestList.
 inline constexpr std::size_t kMaxFeatures = 16;            // ServerInfo.features
 inline constexpr std::size_t kMaxProblemErrors = 32;       // Problem.errors
 inline constexpr int kTokenExpiresInS = 3600;              // TokenResponse.expires_in
+inline constexpr std::size_t kMaxLibraryPageItems = 5000;  // LibraryPage.upserts / deletes, limit strony
+inline constexpr std::size_t kDefaultLibraryPage = 1000;   // GET /library?limit, wartość domyślna
+inline constexpr std::size_t kMaxGameFlags = 16;           // LibraryItem.flags
+// Strona biblioteki to do 5000 pozycji po około 300 B: większy limit niż ogólny dla odpowiedzi.
+inline constexpr std::size_t kMaxLibraryPageBody = std::size_t{8} << 20U;
 
 // ----------------------------------------------------------------------------------------------------
 // public, auth
@@ -165,6 +170,43 @@ struct EnrollDecision {
     friend bool operator==(const EnrollDecision&, const EnrollDecision&) = default;
 };
 
+// ------------------------------------------------------------------------------------------------ biblioteka
+// Pozycja biblioteki (wspólnej dla wszystkich kont, C-22): to, co widać na liście gier.
+struct LibraryItem {
+    std::int64_t id = 0;
+    GameSource source = GameSource::gog;
+    std::optional<std::string> system_id;  // ^[a-z0-9_]{1,32}$
+    std::string title;                     // 1–256 znaków
+    std::string sort_title;                // 1–256 znaków
+    std::optional<int> year;               // 1950–2100
+    std::optional<std::string> cover_sha256;
+    std::vector<GameFlag> flags;  // unikalne, ≤ kMaxGameFlags; serializacja zachowuje kolejność
+    std::int64_t rev = 1;
+
+    friend bool operator==(const LibraryItem&, const LibraryItem&) = default;
+};
+
+// Strona `GET /library`: migawka (bez `since`) albo delta (`since`), openapi `getLibrary`.
+struct LibraryPage {
+    std::int64_t rev = 0;
+    std::int64_t server_rev = 0;
+    bool reset = false;
+    std::vector<LibraryItem> upserts;        // ≤ kMaxLibraryPageItems
+    std::vector<std::int64_t> deletes;       // ≤ kMaxLibraryPageItems
+    std::optional<std::string> next_cursor;  // w JSON zawsze obecne, `null` = koniec
+
+    friend bool operator==(const LibraryPage&, const LibraryPage&) = default;
+};
+
+// Parametry zapytania `GET /library` (bez `?`). Tryb wynika z `since` albo `cursor` (oba naraz → 400).
+struct LibraryQuery {
+    std::optional<std::int64_t> since;
+    std::optional<std::string> cursor;
+    std::size_t limit = kDefaultLibraryPage;
+
+    friend bool operator==(const LibraryQuery&, const LibraryQuery&) = default;
+};
+
 // ---------------------------------------------------------------------------------------------------- błędy
 struct ProblemError {
     std::string pointer;
@@ -203,6 +245,11 @@ struct Problem {
 [[nodiscard]] ParseResult<TokenRequest> parse_token_request(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<EnrollDecision> parse_enroll_decision(std::string_view body) noexcept;
 
+// Zapytanie `GET /library`: nieznany albo powtórzony parametr, `since` razem z `cursor`, pusta wartość →
+// `bad_request` (400); liczba spoza zakresu albo kursor spoza wzorca → `validation_failed` (422).
+[[nodiscard]] ParseResult<LibraryQuery> parse_library_query(std::string_view query) noexcept;
+[[nodiscard]] bool valid_cursor(std::string_view s) noexcept;  // ^[A-Za-z0-9_-]{1,256}$
+
 // Odpowiedzi (klient): limit `kMaxResponseBody`.
 [[nodiscard]] ParseResult<ServerInfo> parse_server_info(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<EnrollResponse> parse_enroll_response(std::string_view body) noexcept;
@@ -210,6 +257,8 @@ struct Problem {
 [[nodiscard]] ParseResult<DeviceList> parse_device_list(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<EnrollRequestList> parse_enroll_request_list(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<Problem> parse_problem(std::string_view body) noexcept;
+// Limit `kMaxLibraryPageBody`.
+[[nodiscard]] ParseResult<LibraryPage> parse_library_page(std::string_view body) noexcept;
 
 // ----------------------------------------------------------------------------------------------------
 // serializacja
@@ -225,5 +274,7 @@ struct Problem {
 [[nodiscard]] std::string to_json(const EnrollRequestList& value);
 [[nodiscard]] std::string to_json(const EnrollDecision& value);
 [[nodiscard]] std::string to_json(const Problem& value);
+[[nodiscard]] std::string to_json(const LibraryItem& value);
+[[nodiscard]] std::string to_json(const LibraryPage& value);
 
 }  // namespace es::api

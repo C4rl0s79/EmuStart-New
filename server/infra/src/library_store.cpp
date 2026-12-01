@@ -1,0 +1,256 @@
+#include "es/srv/infra/library_store.hpp"
+
+#include "store_util.hpp"
+
+#include <algorithm>
+#include <charconv>
+#include <cstring>
+#include <span>
+#include <string>
+#include <utility>
+
+namespace es::srv::infra {
+
+namespace {
+
+using detail::first_row;
+using detail::opt_int;
+using detail::run;
+using domain::Game;
+using domain::Id;
+
+constexpr std::string_view kEntityGame = "game";
+constexpr std::string_view kOpUpsert = "upsert";
+constexpr std::string_view kOpDelete = "delete";
+
+// Kolumny gry w stałej kolejności (od `first`): id, source, system_id, title, sort_title, year, flags,
+// cover_sha256, rev, deleted.
+Game read_game(const Statement& s, int first) {
+    Game g;
+    g.id = s.column_int(first);
+    g.source = api::parse<api::GameSource>(s.column_text(first + 1)).value_or(api::GameSource::gog);
+    if (!s.column_is_null(first + 2)) {
+        g.system_id = s.column_text(first + 2);
+    }
+    g.title = s.column_text(first + 3);
+    g.sort_title = s.column_text(first + 4);
+    if (const auto year = opt_int(s, first + 5)) {
+        g.year = static_cast<int>(*year);
+    }
+    g.flags = static_cast<std::uint32_t>(s.column_int(first + 6));
+    if (!s.column_is_null(first + 7)) {
+        const std::vector<std::byte> blob = s.column_blob(first + 7);
+        if (blob.size() == 32) {
+            domain::Sha256 digest{};
+            std::memcpy(digest.data(), blob.data(), digest.size());
+            g.cover_sha256 = digest;
+        }
+    }
+    g.rev = s.column_int(first + 8);
+    g.deleted = s.column_int(first + 9) != 0;
+    return g;
+}
+
+DbError invalid_game(std::string message) {
+    return DbError{DbErrc::constraint, 0, std::move(message)};
+}
+
+// Nowy wpis dziennika dla gry: stary wiersz znika, nowy dostaje kolejny `rev`.
+DbResult<std::int64_t> log_change(Database& db, Id id, std::string_view op) {
+    auto del = db.prepare("DELETE FROM change_log WHERE entity = ?1 AND entity_id = ?2");
+    if (del) {
+        ES_TRY(del->bind_text(1, kEntityGame));
+        ES_TRY(del->bind_int(2, id));
+    }
+    ES_TRY(run(del));
+    auto ins = db.prepare("INSERT INTO change_log(entity, entity_id, op) VALUES(?1, ?2, ?3)");
+    if (ins) {
+        ES_TRY(ins->bind_text(1, kEntityGame));
+        ES_TRY(ins->bind_int(2, id));
+        ES_TRY(ins->bind_text(3, op));
+    }
+    ES_TRY(run(ins));
+    const std::int64_t rev = db.last_insert_rowid();
+    auto upd = db.prepare("UPDATE games SET rev = ?1 WHERE id = ?2");
+    if (upd) {
+        ES_TRY(upd->bind_int(1, rev));
+        ES_TRY(upd->bind_int(2, id));
+    }
+    ES_TRY(run(upd));
+    return rev;
+}
+
+}  // namespace
+
+DbResult<Game> LibraryStore::save_game(Game game) {
+    if (game.title.empty() || game.sort_title.empty()) {
+        return std::unexpected(invalid_game("gra bez tytułu"));
+    }
+    if (game.year && (*game.year < 1950 || *game.year > 2100)) {
+        return std::unexpected(invalid_game("rok spoza 1950–2100"));
+    }
+    auto tx = db_->begin();
+    if (!tx) {
+        return std::unexpected(tx.error());
+    }
+    auto bind_fields = [&](Statement& s) -> DbResult<void> {
+        ES_TRY(s.bind_text(1, api::to_string(game.source)));
+        ES_TRY(game.system_id ? s.bind_text(2, *game.system_id) : s.bind_null(2));
+        ES_TRY(s.bind_text(3, game.title));
+        ES_TRY(s.bind_text(4, game.sort_title));
+        ES_TRY(game.year ? s.bind_int(5, *game.year) : s.bind_null(5));
+        ES_TRY(s.bind_int(6, game.flags));
+        ES_TRY(game.cover_sha256 ? s.bind_blob(7, std::as_bytes(std::span(*game.cover_sha256)))
+                                 : s.bind_null(7));
+        return {};
+    };
+    if (game.id == 0) {
+        auto ins = db_->prepare(
+            "INSERT INTO games(source, system_id, title, sort_title, year, flags, cover_sha256, rev, "
+            "deleted) "
+            "VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, 0)");
+        if (ins) {
+            ES_TRY(bind_fields(*ins));
+        }
+        ES_TRY(run(ins));
+        game.id = db_->last_insert_rowid();
+    } else {
+        auto upd = db_->prepare(
+            "UPDATE games SET source = ?1, system_id = ?2, title = ?3, sort_title = ?4, year = ?5, flags = "
+            "?6, "
+            "cover_sha256 = ?7, deleted = 0 WHERE id = ?8");
+        if (upd) {
+            ES_TRY(bind_fields(*upd));
+            ES_TRY(upd->bind_int(8, game.id));
+        }
+        ES_TRY(run(upd));
+        if (db_->changes() == 0) {
+            return std::unexpected(invalid_game("brak gry o tym id"));
+        }
+    }
+    auto rev = log_change(*db_, game.id, kOpUpsert);
+    if (!rev) {
+        return std::unexpected(rev.error());
+    }
+    ES_TRY(tx->commit());
+    game.rev = *rev;
+    game.deleted = false;
+    return game;
+}
+
+DbResult<bool> LibraryStore::delete_game(Id id) {
+    auto tx = db_->begin();
+    if (!tx) {
+        return std::unexpected(tx.error());
+    }
+    auto upd = db_->prepare("UPDATE games SET deleted = 1 WHERE id = ?1 AND deleted = 0");
+    if (upd) {
+        ES_TRY(upd->bind_int(1, id));
+    }
+    ES_TRY(run(upd));
+    if (db_->changes() == 0) {
+        return false;
+    }
+    ES_TRY(log_change(*db_, id, kOpDelete));
+    ES_TRY(tx->commit());
+    return true;
+}
+
+DbResult<std::optional<Game>> LibraryStore::find_game(Id id) {
+    auto s = db_->prepare(
+        "SELECT id, source, system_id, title, sort_title, year, flags, cover_sha256, rev, deleted "
+        "FROM games WHERE id = ?1");
+    if (s) {
+        ES_TRY(s->bind_int(1, id));
+    }
+    auto row = first_row(s);
+    if (!row) {
+        return std::unexpected(row.error());
+    }
+    return *row ? std::optional<Game>(read_game(*s, 0)) : std::nullopt;
+}
+
+DbResult<std::int64_t> LibraryStore::server_rev() {
+    auto s = db_->prepare("SELECT COALESCE(MAX(rev), 0) FROM change_log");
+    auto row = first_row(s);
+    if (!row) {
+        return std::unexpected(row.error());
+    }
+    return *row ? s->column_int(0) : 0;
+}
+
+DbResult<std::int64_t> LibraryStore::min_rev() {
+    auto s = db_->prepare("SELECT value FROM settings WHERE key = 'library.min_rev'");
+    auto row = first_row(s);
+    if (!row) {
+        return std::unexpected(row.error());
+    }
+    if (!*row || s->column_is_null(0)) {
+        return 0;
+    }
+    const std::string text = s->column_text(0);
+    std::int64_t v = 0;
+    const auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), v);
+    if (ec != std::errc{} || ptr != text.data() + text.size() || v < 0) {
+        return std::unexpected(DbError{DbErrc::constraint, 0, "settings library.min_rev nie jest liczbą"});
+    }
+    return v;
+}
+
+DbResult<std::vector<Game>> LibraryStore::snapshot(Id after_id, std::size_t limit) {
+    auto s = db_->prepare(
+        "SELECT id, source, system_id, title, sort_title, year, flags, cover_sha256, rev, deleted "
+        "FROM games WHERE deleted = 0 AND id > ?1 ORDER BY id LIMIT ?2");
+    if (s) {
+        ES_TRY(s->bind_int(1, after_id));
+        ES_TRY(s->bind_int(2, static_cast<std::int64_t>(limit)));
+    }
+    std::vector<Game> out;
+    out.reserve(std::min<std::size_t>(limit, 5001));
+    for (;;) {
+        auto row = first_row(s);
+        if (!row) {
+            return std::unexpected(row.error());
+        }
+        if (!*row) {
+            return out;
+        }
+        out.push_back(read_game(*s, 0));
+    }
+}
+
+DbResult<std::vector<ChangeRow>> LibraryStore::changes_since(std::int64_t after_rev, std::size_t limit) {
+    auto s = db_->prepare(
+        "SELECT c.rev, c.entity_id, c.op, "
+        "g.id, g.source, g.system_id, g.title, g.sort_title, g.year, g.flags, g.cover_sha256, g.rev, "
+        "g.deleted "
+        "FROM change_log c LEFT JOIN games g ON g.id = c.entity_id "
+        "WHERE c.entity = 'game' AND c.rev > ?1 ORDER BY c.rev LIMIT ?2");
+    if (s) {
+        ES_TRY(s->bind_int(1, after_rev));
+        ES_TRY(s->bind_int(2, static_cast<std::int64_t>(limit)));
+    }
+    std::vector<ChangeRow> out;
+    out.reserve(std::min<std::size_t>(limit, 5001));
+    for (;;) {
+        auto row = first_row(s);
+        if (!row) {
+            return std::unexpected(row.error());
+        }
+        if (!*row) {
+            return out;
+        }
+        ChangeRow c;
+        c.rev = s->column_int(0);
+        c.id = s->column_int(1);
+        if (s->column_text(2) != kOpDelete && !s->column_is_null(3)) {
+            Game g = read_game(*s, 3);
+            if (!g.deleted) {
+                c.game = std::move(g);
+            }
+        }
+        out.push_back(std::move(c));
+    }
+}
+
+}  // namespace es::srv::infra

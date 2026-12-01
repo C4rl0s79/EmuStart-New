@@ -30,6 +30,8 @@ struct Server {
     FakeHasher hasher;
     app::UnixMs clock = 5'000'000;
     app::AuthService auth;
+    infra::LibraryStore library_store;
+    app::LibraryService library;
     Dispatcher dispatcher;
 
     static infra::Database migrated() {
@@ -43,8 +45,10 @@ struct Server {
         : db(migrated()),
           store(db),
           auth(store, hasher, app::AuthConfig{std::string(32, 'a')}, [this] { return clock; }),
+          library_store(db),
+          library(library_store),
           dispatcher(
-              auth,
+              auth, library,
               ServerIdentity{
                   std::string(32, 'a'), "Dom", "0.1.0", std::string(64, 'b'), {"emustart.lan", "127.0.0.1"}},
               [this] { return clock; }) {
@@ -219,4 +223,34 @@ TEST_CASE("Dyspozytor: uniewaznienie tylko wlasnego urzadzenia", "[fast][http]")
           bhttp::status::no_content);
     CHECK(s.call(bhttp::verb::get, "/api/v1/devices", {}, admin_access).result() ==
           bhttp::status::unauthorized);
+}
+
+TEST_CASE("Dyspozytor: GET /library - token, tryby zapytania, 400 i 422", "[fast][http][library]") {
+    Server s;
+    domain::Game g;
+    g.title = "Gra";
+    g.sort_title = "gra";
+    REQUIRE(s.library_store.save_game(g).has_value());
+    const auto [device_token, token] = s.login("alice");
+
+    CHECK(s.call(bhttp::verb::get, "/api/v1/library").result() == bhttp::status::unauthorized);
+
+    const Response ok = s.call(bhttp::verb::get, "/api/v1/library?limit=10", {}, token);
+    REQUIRE(ok.result() == bhttp::status::ok);
+    CHECK(ok[bhttp::field::cache_control] == "no-store");
+    const auto page = es::api::parse_library_page(ok.body()).value();
+    REQUIRE(page.upserts.size() == 1);
+    CHECK(page.upserts[0].title == "Gra");
+    CHECK(page.server_rev == page.rev);
+
+    const auto delta = es::api::parse_library_page(
+        s.call(bhttp::verb::get, "/api/v1/library?since=" + std::to_string(page.rev), {}, token).body());
+    CHECK(delta.value().upserts.empty());
+
+    CHECK(s.call(bhttp::verb::get, "/api/v1/library?since=1&cursor=d1", {}, token).result() ==
+          bhttp::status::bad_request);
+    CHECK(s.call(bhttp::verb::get, "/api/v1/library?bogus=1", {}, token).result() ==
+          bhttp::status::bad_request);
+    CHECK(s.call(bhttp::verb::get, "/api/v1/library?limit=0", {}, token).result_int() == 422);
+    CHECK(s.call(bhttp::verb::get, "/api/v1/library?cursor=zzz", {}, token).result_int() == 422);
 }

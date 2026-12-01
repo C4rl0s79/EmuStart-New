@@ -10,6 +10,7 @@ es_add_library(es_api
     tests/test_dto.cpp
     tests/test_dto_boundaries.cpp
     tests/test_dto_edge.cpp
+    tests/test_dto_library.cpp
     tests/test_enums.cpp
     tests/test_enums_edge.cpp
     tests/test_errors.cpp

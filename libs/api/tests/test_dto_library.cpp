@@ -1,0 +1,88 @@
+// DTO biblioteki (openapi `LibraryItem`, `LibraryPage`, parametry `getLibrary`).
+#include "es/api/dto.hpp"
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <string>
+
+using namespace es::api;
+
+namespace {
+
+LibraryItem item(std::int64_t id) {
+    LibraryItem it;
+    it.id = id;
+    it.source = GameSource::emu;
+    it.system_id = "snes";
+    it.title = "Gra " + std::to_string(id);
+    it.sort_title = "gra " + std::to_string(id);
+    it.year = 1994;
+    it.cover_sha256 = std::string(64, 'c');
+    it.flags = {GameFlag::has_dlc, GameFlag::multi_disc};
+    it.rev = 7;
+    return it;
+}
+
+}  // namespace
+
+TEST_CASE("DTO round-trip: LibraryPage z kursorem i bez", "[fast][dto][library]") {
+    LibraryPage page;
+    page.rev = 12;
+    page.server_rev = 15;
+    page.upserts = {item(1), item(2)};
+    page.upserts[1].system_id.reset();
+    page.upserts[1].year.reset();
+    page.upserts[1].cover_sha256.reset();
+    page.upserts[1].flags.clear();
+    page.deletes = {5, 9};
+    page.next_cursor = "d12";
+    for (int i = 0; i < 2; ++i) {
+        const std::string json = to_json(page);
+        INFO(json);
+        const auto parsed = parse_library_page(json);
+        REQUIRE(parsed.has_value());
+        CHECK(*parsed == page);
+        page.next_cursor.reset();
+    }
+    CHECK(to_json(page).find("\"next_cursor\":null") != std::string::npos);
+}
+
+TEST_CASE("DTO LibraryPage: brak next_cursor, powtorzona flaga, zly rok i pusty tytul odrzucone",
+          "[fast][dto][library]") {
+    const std::string ok =
+        R"({"rev":1,"server_rev":1,"reset":false,"upserts":[],"deletes":[],"next_cursor":null})";
+    REQUIRE(parse_library_page(ok).has_value());
+    CHECK(parse_library_page(R"({"rev":1,"server_rev":1,"reset":false,"upserts":[],"deletes":[]})")
+              .error()
+              .code == ErrorCode::validation_failed);
+    const auto with_item = [](const std::string& fields) {
+        return R"({"rev":1,"server_rev":1,"reset":false,"deletes":[],"next_cursor":null,"upserts":[{"id":1,"source":"gog","rev":1,)" +
+               fields + "}]}";
+    };
+    CHECK(parse_library_page(with_item(R"("title":"A","sort_title":"a")")).has_value());
+    CHECK_FALSE(parse_library_page(with_item(R"("title":"","sort_title":"a")")).has_value());
+    CHECK_FALSE(parse_library_page(with_item(R"("title":"A","sort_title":"a","year":1949)")).has_value());
+    CHECK_FALSE(parse_library_page(with_item(R"("title":"A","sort_title":"a","flags":["has_dlc","has_dlc"])"))
+                    .has_value());
+    CHECK_FALSE(
+        parse_library_page(with_item(R"("title":"A","sort_title":"a","system_id":"SNES")")).has_value());
+    CHECK_FALSE(parse_library_page(with_item(R"("title":"A","sort_title":"a","extra":1)")).has_value());
+}
+
+TEST_CASE("Zapytanie /library: tryby, limity i bledy 400/422", "[fast][dto][library]") {
+    CHECK(parse_library_query("").value() == LibraryQuery{});
+    CHECK(parse_library_query("since=0").value().since == 0);
+    CHECK(parse_library_query("limit=5000&since=42").value() == LibraryQuery{42, std::nullopt, 5000});
+    CHECK(parse_library_query("cursor=s1-2").value().cursor == "s1-2");
+
+    for (const char* bad :
+         {"since=1&cursor=d1", "foo=1", "since=1&since=2", "since", "since=", "=1", "a&&b"}) {
+        INFO(bad);
+        CHECK(parse_library_query(bad).error().code == ErrorCode::bad_request);
+    }
+    for (const char* bad : {"limit=0", "limit=5001", "since=-1", "since=01", "since=9007199254740992",
+                            "limit=1e3", "cursor=a%20b", "cursor=a.b"}) {
+        INFO(bad);
+        CHECK(parse_library_query(bad).error().code == ErrorCode::validation_failed);
+    }
+}

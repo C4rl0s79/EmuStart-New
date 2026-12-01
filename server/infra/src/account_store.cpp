@@ -1,5 +1,7 @@
 #include "es/srv/infra/account_store.hpp"
 
+#include "store_util.hpp"
+
 #include <cstring>
 #include <span>
 #include <utility>
@@ -20,40 +22,9 @@ Hash hash_of(const std::vector<std::byte>& v) {
     return h;
 }
 
-std::optional<UnixMs> opt_int(const Statement& s, int col) {
-    return s.column_is_null(col) ? std::nullopt : std::optional<UnixMs>(s.column_int(col));
-}
-
-// Wykonuje przygotowane zapytanie do końca (INSERT/UPDATE/DELETE).
-DbResult<void> run(DbResult<Statement>& stmt) {
-    if (!stmt) {
-        return std::unexpected(stmt.error());
-    }
-    for (;;) {
-        auto row = stmt->step();
-        if (!row) {
-            return std::unexpected(std::move(row.error()));
-        }
-        if (!*row) {
-            return {};
-        }
-    }
-}
-
-// Pierwszy wiersz (true) albo brak (false).
-DbResult<bool> first_row(DbResult<Statement>& stmt) {
-    if (!stmt) {
-        return std::unexpected(stmt.error());
-    }
-    return stmt->step();
-}
-
-#define ES_TRY(expr)                                  \
-    do {                                              \
-        if (auto&& es_try_r = (expr); !es_try_r) {    \
-            return std::unexpected(es_try_r.error()); \
-        }                                             \
-    } while (false)
+using detail::first_row;
+using detail::opt_int;
+using detail::run;
 
 domain::User read_user(const Statement& s) {
     domain::User u;

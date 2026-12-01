@@ -8,6 +8,7 @@
 #include "es/api/enums.hpp"
 #include "es/api/routes.hpp"
 #include "es/srv/app/auth.hpp"
+#include "es/srv/app/library.hpp"
 
 #include <boost/asio/ip/address.hpp>
 #include <boost/beast/http/message.hpp>
@@ -58,12 +59,14 @@ struct ServerIdentity {
 
 class Dispatcher {
 public:
-    Dispatcher(app::AuthService& auth, ServerIdentity identity, std::function<app::UnixMs()> now);
+    Dispatcher(app::AuthService& auth, app::LibraryService& library, ServerIdentity identity,
+               std::function<app::UnixMs()> now);
 
     [[nodiscard]] Response handle(const Request& request, const Context& ctx);
 
 private:
     app::AuthService* auth_;
+    app::LibraryService* library_;
     ServerIdentity identity_;
     std::function<app::UnixMs()> now_;
 };

@@ -56,6 +56,8 @@ struct Fixture {
     FakeHasher hasher;
     app::AuthService auth;
     infra::TlsMaterial tls;
+    infra::LibraryStore library_store;
+    app::LibraryService library;
     Dispatcher dispatcher;
     std::unique_ptr<TlsServer> server;
 
@@ -76,7 +78,9 @@ struct Fixture {
           store(db),
           auth(store, hasher, app::AuthConfig{std::string(32, 'a')}, [] { return app::UnixMs{1'000}; }),
           tls(material(dir.path)),
-          dispatcher(auth,
+          library_store(db),
+          library(library_store),
+          dispatcher(auth, library,
                      ServerIdentity{std::string(32, 'a'), "Dom", "0.1.0", tls.spki_sha256, {"127.0.0.1"}},
                      [] { return app::UnixMs{1'000}; }) {
         TlsServerOptions o;
