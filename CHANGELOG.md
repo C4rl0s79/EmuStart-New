@@ -5,6 +5,48 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 3c-4 — GC magazynu z dzierżawami odczytu (2026-12-01)
+
+Źródło: ARCHITECTURE §6.4 pkt 6 (`gc` codziennie, zamrożona lista w dzienniku), server-schema „Pakiety i magazyn
+treści” (`gc_runs`, reguły GC), THREAT-MODEL T-87, R3-13 (druga część: GC nie usuwa chunka w trakcie odczytu).
+Zmienia / dodaje:
+- `es_srv_infra`:
+  - `ReadLeases` — licznik dzierżaw odczytu chunków (muteks, RAII `ChunkLease`). `ContentStore::read_chunk` bierze
+    dzierżawę na czas odczytu; obiekt dzierżawy można trzymać dłużej (strumień przy spięciu `main`).
+  - GC w `ContentStore`, praca w paczkach z punktem kontrolnym:
+    1. `retiring` z `retire_after ≤ now` → `retired`;
+    2. oznaczenie: żywe = chunki z ChunkSetów wersji `current`, `staging`, `retiring`; żywe manifesty =
+       `version_units` tych wersji;
+    3. zamrożenie: wiersze `chunks` (`loc_kind = store`) i `manifests` spoza żywych → lista w pliku
+       `store/gc/<run_id>.bin`, wiersz `gc_runs` (`phase = frozen`, ścieżka listy); najwyższe
+       `package_versions.id` w chwili zamrożenia idzie do punktu kontrolnego zadania;
+    4. usuwanie paczkami od pozycji z punktu kontrolnego: najpierw wiersz, potem plik. Pomija chunk z aktywną
+       dzierżawą oraz chunk z ChunkSetu wersji dodanej po zamrożeniu (tylko nowe wersje mogą dodać odwołanie; stare
+       tylko je tracą). Pominięte wracają w następnym przebiegu;
+    5. koniec: pliki indeksów i ChunkSetów wersji `retired` usunięte (wiersze wersji zostają jako historia,
+       `revoked_at`), `gc_runs.phase = done`, `finished_at`.
+  - GC usuwa tylko w `store/` (lokalizacja `store`); nigdy w korzeniach ROM-ów ani w magazynie GOG (etapy 5–6).
+- `es_srv_infra`: `JobStore::any_active(kinds)` — czy trwa zadanie któregoś z rodzajów.
+- `es_srv_app`: obsługa zadania `gc` dla `JobExecutor` (`more` po każdej paczce, `done` na końcu; przerwany
+  przebieg wznawia się od punktu kontrolnego tej samej zamrożonej listy). GC działa na wyłączność z zapisem
+  magazynu (ARCHITECTURE §5): chunki i manifesty przesłane przed utworzeniem wersji nie należą jeszcze do żadnej
+  wersji. Dlatego przy aktywnym zadaniu piszącym (`gog_ingest`, `gog_adopt`, `emu_ingest`, `rom_index`,
+  `client_release_check`) GC nie zaczyna, a rozpoczęty przebieg kończy się bez dalszych usunięć (następny za dobę).
+- Testy `fast`: wygasła `retiring` → `retired` i jej chunki usunięte, chunki `current`/`staging`/niewygasłej
+  `retiring` zostają; chunk współdzielony przez starą i bieżącą wersję zostaje; dzierżawa chroni chunk, po jej
+  zwolnieniu następny przebieg go usuwa (R3-13); wersja dodana między zamrożeniem a usuwaniem chroni swój chunk;
+  aktywne zadanie piszące wstrzymuje GC;
+  wznowienie po przerwaniu w połowie listy; manifest bez żywej wersji usunięty.
+
+Czego NIE dotyka:
+- osieroconych plików bez wiersza (przerwany zapis): zostają do osobnego przeglądu katalogów (`shortcut:` w kodzie);
+- bramki dysku `DiskGate`, trybu tła i harmonogramu `gc` raz na dobę (podłączenie przy spięciu `main`, wpis
+  `Scheduler` już jest gotowy);
+- magazynu GOG i lokalizacji `gog_chunk`, `root_file`, `sfc_slice` (etapy 5–6);
+- strumieniowania chunków (dzierżawa jest gotowa, strumień przy spięciu `main`);
+- usuwania wierszy `package_versions` i pakietów;
+- schematu i enumów (bez migracji; `gc_runs` już jest).
+
 ### Plan: Etap 3c-3 — trasy pakietów, `/updates/check` i `revoke now` (2026-12-01)
 
 Źródło: ADR 0002 (aktualizacje z inicjatywy klienta, 410 `version_gone`), ADR 0003, ADR 0017 (`revoke now`),

@@ -144,6 +144,24 @@ bool ChunkSet::contains(const Digest& sha) const noexcept {
     return std::ranges::binary_search(keys_, sha);
 }
 
+// ----------------------------------------------------------------------------------------------- ReadLeases
+
+ChunkLease ReadLeases::acquire(const Digest& sha) {
+    {
+        const std::scoped_lock lock(mutex_);
+        ++counts_[sha];
+    }
+    // Obiekt dzierżawy nie niesie danych; liczy się tylko jego czas życia (deleter zwalnia licznik).
+    return {static_cast<const void*>(this), [this, sha](const void*) { release(sha); }};
+}
+
+void ReadLeases::release(const Digest& sha) noexcept {
+    const std::scoped_lock lock(mutex_);
+    if (const auto it = counts_.find(sha); it != counts_.end() && --it->second == 0) {
+        counts_.erase(it);
+    }
+}
+
 // -------------------------------------------------------------------------------------------- ContentStore
 
 ContentResult<void> ContentStore::put_chunk(const manifest::Chunk& chunk,
@@ -372,6 +390,7 @@ ContentResult<std::optional<StoredChunk>> ContentStore::find_chunk(const Digest&
             return std::nullopt;
         }
         StoredChunk c;
+        c.sha256 = sha;
         c.size = static_cast<std::uint64_t>(s->column_int(0));
         c.csize = static_cast<std::uint64_t>(s->column_int(1));
         c.comp = api::parse<api::ChunkCompression>(s->column_text(2)).value_or(api::ChunkCompression::none);
@@ -510,6 +529,7 @@ ContentResult<std::string> ContentStore::read_manifest(const Digest& sha) const 
 }
 
 ContentResult<std::string> ContentStore::read_chunk(const StoredChunk& chunk) {
+    const ChunkLease lease = leases_.acquire(chunk.sha256);
     if (chunk.location != api::ChunkLocation::store ||
         chunk.csize > manifest::max_zlib_csize(manifest::kMaxChunkSize)) {
         return fail(ContentErrc::missing, "chunk poza magazynem store");
@@ -599,6 +619,213 @@ ContentResult<void> ContentStore::revoke_now(Id version_id, UnixMs now) {
         return fail(ContentErrc::invalid, "brak wersji");
     }
     return tx->commit().transform_error(from_db);
+}
+
+// ------------------------------------------------------------------------------------------------------ GC
+
+namespace {
+
+constexpr std::uint8_t kGcChunk = 0;
+constexpr std::uint8_t kGcManifest = 1;
+constexpr std::size_t kGcRecord = 1 + sizeof(Digest);
+constexpr std::uintmax_t kMaxGcListBytes = std::uintmax_t{2} * manifest::kMaxChunks * kGcRecord;
+
+std::filesystem::path gc_list_rel(Id run_id) {
+    return std::filesystem::path("gc") / (std::to_string(run_id) + ".bin");
+}
+
+Digest digest_of(const std::vector<std::byte>& blob) {
+    Digest d{};
+    if (blob.size() == d.size()) {
+        std::memcpy(d.data(), blob.data(), d.size());
+    }
+    return d;
+}
+
+// Każdy wiersz zapytania bez parametrów poza `?1 = bind`: `each(statement)`.
+template <class Each>
+DbResult<void> for_rows(Database& db, Sql sql, std::optional<std::int64_t> bind, Each&& each) {
+    auto s = db.prepare(sql);
+    ES_TRY(s);
+    if (bind) {
+        ES_TRY(s->bind_int(1, *bind));
+    }
+    for (;;) {
+        auto row = first_row(s);
+        ES_TRY(row);
+        if (!*row) {
+            return {};
+        }
+        each(*s);
+    }
+}
+
+}  // namespace
+
+ContentResult<GcRun> ContentStore::gc_freeze(UnixMs now) {
+    auto expire = db_->prepare(
+        "UPDATE package_versions SET state = 'retired' WHERE state = 'retiring' AND retire_after <= ?1");
+    const auto step1 = [&]() -> DbResult<void> {
+        ES_TRY(expire);
+        ES_TRY(expire->bind_int(1, now));
+        return run(expire);
+    };
+    ES_TRY(step1().transform_error(from_db));
+
+    std::vector<Id> live_versions;
+    GcRun out;
+    ES_TRY(for_rows(*db_, "SELECT id, state FROM package_versions", std::nullopt, [&](const Statement& st) {
+               const Id id = st.column_int(0);
+               out.max_version_id = std::max(out.max_version_id, id);
+               if (st.column_text(1) != "retired") {
+                   live_versions.push_back(id);
+               }
+           }).transform_error(from_db));
+    // Brak lub uszkodzenie ChunkSetu żywej wersji przerywa GC: lepiej nic nie usunąć niż usunąć żywe chunki.
+    std::vector<Digest> live;
+    for (const Id id : live_versions) {
+        auto set = chunk_set(id);
+        ES_TRY(set);
+        live.insert(live.end(), set->keys().begin(), set->keys().end());
+    }
+    std::ranges::sort(live);
+
+    std::vector<std::uint8_t> list;
+    const auto add = [&list](std::uint8_t kind, const Digest& d) {
+        list.push_back(kind);
+        list.insert(list.end(), d.begin(), d.end());
+    };
+    ES_TRY(for_rows(*db_, "SELECT sha256 FROM chunks WHERE loc_kind = 'store'", std::nullopt,
+                    [&](const Statement& st) {
+                        const Digest d = digest_of(st.column_blob(0));
+                        if (!std::ranges::binary_search(live, d)) {
+                            add(kGcChunk, d);
+                        }
+                    })
+               .transform_error(from_db));
+    ES_TRY(for_rows(*db_,
+                    "SELECT m.sha256 FROM manifests m WHERE NOT EXISTS (SELECT 1 FROM version_units u "
+                    "JOIN package_versions v ON v.id = u.version_id WHERE u.manifest_sha256 = m.sha256 "
+                    "AND v.state IN ('current', 'staging', 'retiring'))",
+                    std::nullopt,
+                    [&](const Statement& st) { add(kGcManifest, digest_of(st.column_blob(0))); })
+               .transform_error(from_db));
+
+    auto ins = db_->prepare("INSERT INTO gc_runs(started_at, phase) VALUES(?1, 'frozen')");
+    const auto start = [&]() -> DbResult<void> {
+        ES_TRY(ins);
+        ES_TRY(ins->bind_int(1, now));
+        return run(ins);
+    };
+    ES_TRY(start().transform_error(from_db));
+    out.run_id = db_->last_insert_rowid();
+    const std::filesystem::path rel = gc_list_rel(out.run_id);
+    std::error_code ec;
+    std::filesystem::create_directories((dir_ / rel).parent_path(), ec);
+    if (detail::write_file_atomic(dir_ / rel, list) != detail::AtomicWrite::ok) {
+        return fail(ContentErrc::io_error, "zapis listy GC nie powiódł się");
+    }
+    auto upd = db_->prepare("UPDATE gc_runs SET frozen_list_path = ?2 WHERE id = ?1");
+    const auto set_path = [&]() -> DbResult<void> {
+        ES_TRY(upd);
+        ES_TRY(upd->bind_int(1, out.run_id));
+        ES_TRY(upd->bind_text(2, rel.generic_string()));
+        return run(upd);
+    };
+    ES_TRY(set_path().transform_error(from_db));
+    return out;
+}
+
+ContentResult<std::optional<GcRun>> ContentStore::gc_delete(const GcRun& run_state, std::size_t batch) {
+    const auto list = read_file(dir_ / gc_list_rel(run_state.run_id), kMaxGcListBytes);
+    if (!list || list->size() % kGcRecord != 0) {
+        return fail(ContentErrc::io_error, "brak albo uszkodzona lista GC");
+    }
+    // Treść wersji dodanych po zamrożeniu jest chroniona: tylko nowe wersje mogą dodać odwołanie do wpisu
+    // listy.
+    std::vector<Digest> protected_chunks;
+    std::vector<Id> newer;
+    ES_TRY(for_rows(*db_, "SELECT id FROM package_versions WHERE id > ?1", run_state.max_version_id,
+                    [&](const Statement& st) { newer.emplace_back(st.column_int(0)); })
+               .transform_error(from_db));
+    for (const Id id : newer) {
+        auto set = chunk_set(id);
+        ES_TRY(set);
+        protected_chunks.insert(protected_chunks.end(), set->keys().begin(), set->keys().end());
+    }
+    std::ranges::sort(protected_chunks);
+    std::vector<Digest> protected_manifests;
+    ES_TRY(
+        for_rows(*db_, "SELECT manifest_sha256 FROM version_units WHERE version_id > ?1",
+                 run_state.max_version_id,
+                 [&](const Statement& st) { protected_manifests.emplace_back(digest_of(st.column_blob(0))); })
+            .transform_error(from_db));
+    std::ranges::sort(protected_manifests);
+
+    const std::uint64_t count = list->size() / kGcRecord;
+    const std::uint64_t end = std::min<std::uint64_t>(count, run_state.position + batch);
+    for (std::uint64_t i = run_state.position; i < end; ++i) {
+        const auto* rec = reinterpret_cast<const std::uint8_t*>(list->data()) + (i * kGcRecord);  // NOLINT
+        Digest sha{};
+        std::memcpy(sha.data(), rec + 1, sha.size());  // NOLINT(*-pointer-arithmetic)
+        const bool is_chunk = rec[0] == kGcChunk;      // NOLINT(*-pointer-arithmetic)
+        if (std::ranges::binary_search(is_chunk ? protected_chunks : protected_manifests, sha)) {
+            continue;
+        }
+        DbResult<void> removed;
+        const auto remove = [&] {
+            auto del =
+                db_->prepare(is_chunk ? Sql{"DELETE FROM chunks WHERE sha256 = ?1 AND loc_kind = 'store'"}
+                                      : Sql{"DELETE FROM manifests WHERE sha256 = ?1"});
+            removed = [&]() -> DbResult<void> {
+                ES_TRY(del);
+                ES_TRY(del->bind_blob(1, bytes_of(sha)));
+                return run(del);
+            }();
+            if (removed) {  // najpierw wiersz, potem plik: nigdy wiersz bez pliku
+                std::error_code ec;
+                std::filesystem::remove(dir_ / (is_chunk ? chunk_rel(sha) : document_rel("manifests", sha)),
+                                        ec);
+            }
+        };
+        if (is_chunk) {
+            (void)leases_.remove_if_unleased(sha, remove);  // czytany chunk zostaje do następnego przebiegu
+        } else {
+            remove();
+        }
+        ES_TRY(removed.transform_error(from_db));
+    }
+    if (end == count) {
+        return std::nullopt;
+    }
+    return GcRun{run_state.run_id, run_state.max_version_id, end};
+}
+
+ContentResult<void> ContentStore::gc_finish(Id run_id, UnixMs now, std::string_view error) {
+    std::vector<std::pair<Id, Digest>> retired;
+    ES_TRY(for_rows(*db_, "SELECT id, index_sha256 FROM package_versions WHERE state = 'retired'",
+                    std::nullopt,
+                    [&](const Statement& st) {
+                        retired.emplace_back(st.column_int(0), digest_of(st.column_blob(1)));
+                    })
+               .transform_error(from_db));
+    std::error_code ec;
+    for (const auto& [id, index_sha] : retired) {
+        std::filesystem::remove(dir_ / document_rel("indexes", index_sha), ec);
+        std::filesystem::remove(dir_ / chunk_set_rel(id), ec);
+    }
+    std::filesystem::remove(dir_ / gc_list_rel(run_id), ec);
+    // shortcut: pliki bez wiersza (przerwany zapis przed INSERT) zostają; przegląd katalogów `store/`, gdy
+    // pomiar pokaże, że rosną.
+    auto upd = db_->prepare("UPDATE gc_runs SET phase = 'done', finished_at = ?2, error = ?3 WHERE id = ?1");
+    const auto done = [&]() -> DbResult<void> {
+        ES_TRY(upd);
+        ES_TRY(upd->bind_int(1, run_id));
+        ES_TRY(upd->bind_int(2, now));
+        ES_TRY(error.empty() ? upd->bind_null(3) : upd->bind_text(3, error));
+        return run(upd);
+    };
+    return done().transform_error(from_db);
 }
 
 }  // namespace es::srv::infra
