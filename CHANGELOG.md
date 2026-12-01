@@ -5,6 +5,46 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 3d-2a — panel lokalny w serwerze: konta, kody, zgłoszenia, urządzenia, sekrety (2026-12-01)
+
+Decyzja użytkownika (2026-12-01): `es-admin` w Etapie 3 jako program konsoli (krok 3d-2b); panel QML na `es_ui` w
+etapie 4. Źródło: ADR 0019, `docs/api/admin-local.yaml` (konta i urządzenia, sekrety), T-08 (pierwszy
+administrator w panelu). Zmienia / dodaje:
+- `es_api`: DTO panelu `AdminUser`, `AdminUserPage`, `AdminUserCreate`, `AdminUserPatch`, `EnrollCodeCreate`,
+  `EnrollCodeCreated`, `EnrollCodeInfo`/`List`, `AdminDevice`, `AdminDevicePage`, `SecretStatusList`, `SecretPut`;
+  parser i `to_json` dla każdego (round-trip; CLI użyje drugiej strony).
+- `es_srv_infra`:
+  - `AccountStore`: lista kont z liczbą urządzeń i `steam_id64`, zmiana roli i `steam_id64`, usunięcie konta,
+    lista aktywnych kodów i ich unieważnienie, lista urządzeń wszystkich kont (filtr konta i stanu), liczba
+    aktywnych administratorów;
+  - `AuditStore`: wpis `audit_log` (`actor = local:<SID>`, akcja, bez wartości sekretów).
+- `es_srv_app::AdminService`:
+  - konta: tworzenie (także pierwsze, T-08), zmiana roli, hasła, `steam_id64` i blokady, usuwanie. Odebranie roli,
+    blokada albo usunięcie ostatniego aktywnego administratora → `conflict`;
+  - kody rejestracji z `ttl_s` (60–600 s) i `enroll_uri` (`esn-enroll:?host=…&port=…&code=…&fp=…`), lista,
+    unieważnienie;
+  - zgłoszenia i decyzje; urządzenia: lista i unieważnienie;
+  - sekrety: stan (`set`, bez wartości) i zapis/usunięcie nazw z `SecretName`;
+  - każda zmiana stanu → `audit_log`.
+- `es_srv_http::AdminDispatcher`: trasy `/api/v1/admin/...` powyższych operacji (limity treści z kontraktu,
+  `problem+json`, `Cache-Control: no-store` przy kodzie). Mieszka w `http.cpp` obok `Dispatcher` i używa tych
+  samych pomocników odpowiedzi; parsowanie id ze ścieżki wydzielone do jednej funkcji (`parse_id`).
+- `es-server`: nasłuch `PipeServer` (`\\.\pipe\es-server-admin`, kontrole ADR 0019 z `admin_ipc`), obsługa pod
+  `DbLock`.
+- Testy `fast`: DTO round-trip i odrzucenia; pierwsze konto administratora; ostatni administrator chroniony (rola,
+  blokada, usunięcie → 409); kod: treść tylko raz, `enroll_uri`, unieważnienie, rejestracja unieważnionym kodem
+  się nie udaje; zgłoszenie zatwierdzone przez panel; urządzenie unieważnione; sekret ustawiony bez zwracania
+  wartości i z wpisem `audit_log` bez wartości; nieznana trasa `/admin/*` → 404; całość przez prawdziwy pipe w
+  `es-server`.
+
+Czego NIE dotyka:
+- `es-admin` (3d-2b) ani zadań, ustawień i `/admin/events` (3d-2c);
+- `GET /admin/devices/{id}` z raportami instalacji, zadań i Steam (tabele raportów w etapie 4);
+- tras GOG, korzeni, DAT, BIOS, emulatorów, opisów i grafik (etapy 5–7);
+- stronicowania kursorem: listy kont i urządzeń zwracają do 1000 pozycji, `next_cursor = null`
+  (`shortcut:` do czasu, gdy pomiar pokaże potrzebę);
+- schematu (bez migracji).
+
 ### Plan: Etap 3c-6 — `es-imgdec`: dekodowanie grafik w izolowanym procesie (2026-12-01)
 
 Decyzje użytkownika (2026-12-01): izolacja przez AppContainer bez uprawnień (capabilities) i ACL odczytu dla

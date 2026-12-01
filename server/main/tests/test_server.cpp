@@ -1,5 +1,6 @@
 // Złożenie es-server: dane w katalogu serwera, stały server_id i pin, /info przez TLS, zadania w tle.
 #include "es/api/dto.hpp"
+#include "es/srv/admin_ipc/pipe.hpp"
 #include "es/srv/infra/job_store.hpp"
 #include "es/srv/infra/migrations.hpp"
 #include "es/srv/main/server.hpp"
@@ -52,6 +53,7 @@ ServerOptions fast() {
     ServerOptions o;
     o.test_hashing = true;
     o.job_tick = std::chrono::milliseconds(20);
+    o.admin_pipe = std::nullopt;
     return o;
 }
 
@@ -141,4 +143,35 @@ TEST_CASE("Serwer: zly katalog danych to blad startu, nie wyjatek", "[fast][serv
     const auto s = Server::start(c, fast());
     REQUIRE_FALSE(s.has_value());
     CHECK_FALSE(s.error().empty());
+}
+
+TEST_CASE("Serwer: panel lokalny przez named pipe tworzy pierwsze konto administratora (T-08)",
+          "[fast][server]") {
+    namespace ipc = es::srv::admin_ipc;
+    const Dir dir;
+    ServerOptions o = fast();
+    o.admin_pipe = LR"(\\.\pipe\es-server-admin-test-)" + std::to_wstring(std::random_device{}());
+    o.admin_console_session = ipc::current_process_session;
+    auto s = Server::start(config_for(dir), o);
+    REQUIRE(s.has_value());
+
+    auto client =
+        ipc::PipeClient::connect(*o.admin_pipe, ipc::current_process_image(), std::chrono::seconds(5));
+    REQUIRE(client.has_value());
+    ipc::Request create{bhttp::verb::post, "/api/v1/admin/users", 11};
+    create.set(bhttp::field::content_type, "application/json");
+    create.body() =
+        R"({"login":"root","password":"bardzo-dlugie-haslo","role":"admin"})";  // skipcq: SCT-A000
+    create.prepare_payload();
+    const auto created = client->send(create);
+    REQUIRE(created.has_value());
+    CHECK(created->result() == bhttp::status::created);
+    CHECK(es::api::parse_admin_user(created->body()).value().login == "root");
+
+    ipc::Request list{bhttp::verb::get, "/api/v1/admin/users", 11};
+    const auto users = client->send(list);
+    REQUIRE(users.has_value());
+    CHECK(es::api::parse_admin_user_page(users->body()).value().items.size() == 1);
+    ipc::Request unknown{bhttp::verb::get, "/api/v1/admin/nieznane", 11};
+    CHECK(client->send(unknown).value().result() == bhttp::status::not_found);
 }

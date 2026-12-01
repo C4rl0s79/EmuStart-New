@@ -6,6 +6,7 @@ es_add_library(es_srv_main
     src/config.cpp
     src/server.cpp
   PUBLIC_LINK
+    es::srv_admin_ipc
     es::srv_http
     Boost::json
   TEST_SOURCES

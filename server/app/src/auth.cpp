@@ -182,17 +182,18 @@ AuthResult<void> AuthService::set_disabled(Id user_id, bool disabled) {
     return {};
 }
 
-AuthResult<EnrollCode> AuthService::create_enroll_code(Id user_id, std::string_view created_by) {
+AuthResult<EnrollCode> AuthService::create_enroll_code(Id user_id, std::string_view created_by,
+                                                       std::optional<UnixMs> ttl_ms) {
     ES_DB(user, store_->find_user(user_id));
     if (!*user || (*user)->disabled()) {
         return std::unexpected(ErrorCode::not_found);
     }
-    const UnixMs expires = now_() + config_.enroll_ttl_ms;
+    const UnixMs expires = now_() + ttl_ms.value_or(config_.enroll_ttl_ms);
     for (int attempt = 0; attempt < 3; ++attempt) {  // kolizja hashy 65-bitowych kodów praktycznie niemożliwa
         std::string code = generate_enroll_code();
         auto id = store_->insert_enroll_code(sha(code), user_id, created_by, now_(), expires);
         if (id) {
-            return EnrollCode{std::move(code), expires};
+            return EnrollCode{std::move(code), expires, *id};
         }
         if (id.error().code != infra::DbErrc::constraint) {
             return std::unexpected(ErrorCode::internal);

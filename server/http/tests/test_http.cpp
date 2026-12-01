@@ -1,6 +1,7 @@
 // Logika sieciowego API (ADR 0006, 0007): strefy, router, kontrole dyspozytora i trasy kont.
 #include "es/crypto/hex.hpp"
 #include "es/manifest/manifest.hpp"
+#include "es/srv/http/admin.hpp"
 #include "es/srv/http/http.hpp"
 #include "es/srv/infra/migrations.hpp"
 
@@ -563,4 +564,50 @@ TEST_CASE("Dyspozytor: POST /updates/check - changed, gone, 422 duplikatu, 429",
                        .result_int() == 429;
     }
     CHECK(limited == 2);  // 12 na minutę, dwa żądania wyżej też się liczą
+}
+
+TEST_CASE("Panel lokalny: AdminDispatcher - kody bledow, limity, sekret bez wartosci w odpowiedzi",
+          "[fast][http][admin]") {
+    Server s;
+    std::filesystem::create_directories(s.media_dir.path);
+    auto secrets = infra::SecretStore::open(s.media_dir.path / "secrets.bin").value();
+    app::AdminService admin(s.store, s.auth, secrets,
+                            app::AdminConfig{std::string(32, 'a'), std::string(64, 'b'), "h", 1},
+                            [&s] { return s.clock; });
+    AdminDispatcher d(admin);
+    const auto call = [&d](bhttp::verb verb, const std::string& target, const std::string& body = {},
+                           bool json = true) {
+        Request req{verb, target, 11};
+        if (!body.empty() && json) {
+            req.set(bhttp::field::content_type, "application/json");
+        }
+        req.body() = body;
+        req.prepare_payload();
+        return d.handle(req, "local:S-1-5-21-1");
+    };
+    CHECK(call(bhttp::verb::get, "/api/v1/admin/users").result() == bhttp::status::ok);
+    CHECK(call(bhttp::verb::get, "/api/v1/admin/gog/status").result() == bhttp::status::not_found);
+    CHECK(call(bhttp::verb::get, "/api/v1/devices").result() == bhttp::status::not_found);
+    CHECK(call(bhttp::verb::post, "/api/v1/admin/users", std::string(5000, 'x')).result_int() == 413);
+    CHECK(call(bhttp::verb::post, "/api/v1/admin/users", "{}", false).result_int() == 415);
+    CHECK(call(bhttp::verb::post, "/api/v1/admin/users", "{}").result_int() == 422);
+    CHECK(call(bhttp::verb::patch, "/api/v1/admin/users/0", R"({"disabled":true})").result_int() == 422);
+    CHECK(call(bhttp::verb::get, "/api/v1/admin/devices?state=zly").result_int() == 422);
+    CHECK(call(bhttp::verb::get, "/api/v1/admin/devices?x=1").result_int() == 400);
+    CHECK(call(bhttp::verb::get, "/api/v1/admin/users?x=1").result_int() == 400);
+    CHECK(call(bhttp::verb::get, "/api/v1/admin/devices?user_id=1&state=active").result() ==
+          bhttp::status::ok);
+    CHECK(call(bhttp::verb::put, "/api/v1/admin/secrets/gog_token", R"({"value":"x"})").result() ==
+          bhttp::status::not_found);
+
+    const std::string secret = "sekretna-wartosc-testowa";  // skipcq: SCT-A000
+    CHECK(call(bhttp::verb::put, "/api/v1/admin/secrets/github_token", R"({"value":")" + secret + R"("})")
+              .result() == bhttp::status::no_content);
+    const Response list = call(bhttp::verb::get, "/api/v1/admin/secrets");
+    CHECK(list.body().find(secret) == std::string::npos);
+    CHECK(list.body().find(R"("name":"github_token","set":true)") != std::string::npos);
+    const Response bad = call(bhttp::verb::put, "/api/v1/admin/secrets/github_token",
+                              R"({"value":"a\u0001)" + secret + R"("})");
+    CHECK(bad.result_int() == 422);
+    CHECK(bad.body().find(secret) == std::string::npos);  // błąd walidacji nie powtarza wartości
 }

@@ -35,6 +35,26 @@ struct PendingRow {
     std::optional<UnixMs> token_issued_at;
 };
 
+// Konto w panelu lokalnym: dane konta, `steam_id64` i liczba nieunieważnionych urządzeń.
+struct AdminUserRow {
+    domain::User user;
+    std::optional<std::string> steam_id64;
+    int devices = 0;
+};
+
+struct EnrollCodeInfoRow {
+    Id id = 0;
+    Id user_id = 0;
+    UnixMs created_at = 0;
+    UnixMs expires_at = 0;
+    std::optional<UnixMs> used_at;
+};
+
+struct AdminDeviceRow {
+    domain::DeviceRecord device;
+    std::string login;
+};
+
 struct AccessTokenRow {
     Id device_id = 0;
     UnixMs expires_at = 0;
@@ -61,6 +81,25 @@ public:
     [[nodiscard]] DbResult<std::int64_t> count_users();
     [[nodiscard]] DbResult<void> set_password(Id user_id, std::string_view pw_hash);
     [[nodiscard]] DbResult<void> set_disabled(Id user_id, std::optional<UnixMs> disabled_at);
+
+    // -------------------------------------------------------------------- panel lokalny (ADR 0019)
+    // shortcut: najwyżej `limit` pozycji bez kursora (`next_cursor = null`); kursor, gdy pomiar pokaże
+    // potrzebę.
+    [[nodiscard]] DbResult<std::vector<AdminUserRow>> admin_users(std::size_t limit);
+    [[nodiscard]] DbResult<std::optional<AdminUserRow>> admin_user(Id id);
+    [[nodiscard]] DbResult<void> set_role(Id user_id, api::UserRole role);
+    // UNIQUE: `steam_id64` innego konta → `constraint`.
+    [[nodiscard]] DbResult<void> set_steam_id(Id user_id, const std::optional<std::string>& steam_id64);
+    // Kaskadowo urządzenia, tokeny, kody i zgłoszenia konta. false = brak konta.
+    [[nodiscard]] DbResult<bool> delete_user(Id user_id);
+    [[nodiscard]] DbResult<std::int64_t> count_active_admins();
+    // Nieużyte i nieprzeterminowane kody (bez treści: w bazie jest tylko hash).
+    [[nodiscard]] DbResult<std::vector<EnrollCodeInfoRow>> active_enroll_codes(UnixMs now);
+    // Usuwa niewykorzystany kod. false = brak albo już użyty.
+    [[nodiscard]] DbResult<bool> revoke_enroll_code(Id code_id);
+    [[nodiscard]] DbResult<std::vector<AdminDeviceRow>> admin_devices(std::optional<Id> user_id,
+                                                                      std::optional<api::DeviceState> state,
+                                                                      std::size_t limit);
 
     // ------------------------------------------------------------------------------------------ urządzenia
     // `token_hash` może być pusty (urządzenie z zatwierdzonego zgłoszenia przed pierwszym `poll`).

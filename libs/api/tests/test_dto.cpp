@@ -197,3 +197,54 @@ TEST_CASE("DTO: id pakietu wedlug rodzaju (C-24)", "[fast][dto]") {
     CHECK_FALSE(package_kind_of("").has_value());
     CHECK_FALSE(valid_package_id(PackageKind::gog_game, "gogx:1"));
 }
+
+TEST_CASE("DTO round-trip: panel lokalny (konta, kody, urzadzenia, sekrety)", "[fast][dto][admin]") {
+    const AdminUser alice{7, "alice", UserRole::admin, "76561198000000001", 1000, std::nullopt, 2};
+    check_round_trip(alice, parse_admin_user);
+    check_round_trip(
+        AdminUserPage{{alice, AdminUser{8, "bob", UserRole::user, std::nullopt, 5, 9, 0}}, std::nullopt},
+        parse_admin_user_page);
+    check_round_trip(AdminUserCreate{"carol", "bardzo-dlugie-haslo", UserRole::user, std::nullopt},
+                     parse_admin_user_create);
+    check_round_trip(AdminUserPatch{UserRole::user, std::nullopt, std::optional<std::string>{}, true},
+                     parse_admin_user_patch);
+    check_round_trip(AdminUserPatch{std::nullopt, "nowe-dlugie-haslo", std::nullopt, std::nullopt},
+                     parse_admin_user_patch);
+    check_round_trip(EnrollCodeCreate{7, 120}, parse_enroll_code_create);
+    check_round_trip(
+        EnrollCodeCreated{3, "0123456789ABC", 7, 5000, kServerId, kSha,
+                          "esn-enroll:?host=emustart.lan&port=8443&code=0123456789ABC&fp=" + kSha},
+        parse_enroll_code_created);
+    check_round_trip(
+        EnrollCodeList{{EnrollCodeInfo{3, 7, 1000, 5000, std::nullopt}, EnrollCodeInfo{4, 7, 1, 2, 2}}},
+        parse_enroll_code_list);
+    check_round_trip(
+        AdminDevicePage{{AdminDevice{1, 7, "alice", "PC", DeviceState::active, 10, 20, std::nullopt}},
+                        std::nullopt},
+        parse_admin_device_page);
+    check_round_trip(SecretStatusList{{SecretStatus{SecretName::github_token, true, std::nullopt},
+                                       SecretStatus{SecretName::igdb_client_id, false, std::nullopt}}},
+                     parse_secret_status_list);
+    check_round_trip(SecretPut{"ghp_wartosc"}, parse_secret_put);
+}
+
+TEST_CASE("DTO: panel lokalny odrzuca puste zmiany, zle wartosci i nieznane pola", "[fast][dto][admin]") {
+    const auto code = [](const auto& r) {
+        REQUIRE_FALSE(r.has_value());
+        return r.error().code;
+    };
+    CHECK(code(parse_admin_user_patch("{}")) == ErrorCode::validation_failed);
+    CHECK(code(parse_admin_user_patch(R"({"steam_id64":"123"})")) == ErrorCode::validation_failed);
+    CHECK(parse_admin_user_patch(R"({"steam_id64":null})").value().steam_id64 ==
+          std::optional<std::optional<std::string>>(std::optional<std::string>{}));
+    CHECK(code(parse_admin_user_create(R"({"login":"x","password":"bardzo-dlugie-haslo","role":"user"})")) ==
+          ErrorCode::validation_failed);
+    CHECK(code(parse_admin_user_create(
+              R"({"login":"carol","password":"bardzo-dlugie-haslo","role":"root"})")) ==
+          ErrorCode::validation_failed);
+    CHECK(code(parse_enroll_code_create(R"({"user_id":7,"ttl_s":601})")) == ErrorCode::validation_failed);
+    CHECK(parse_enroll_code_create(R"({"user_id":7})").value().ttl_s == 600);
+    CHECK(code(parse_secret_put(R"({"value":""})")) == ErrorCode::validation_failed);
+    CHECK(code(parse_secret_put(R"({"value":"a\nb"})")) == ErrorCode::validation_failed);
+    CHECK(code(parse_secret_put(R"({"value":"a","extra":1})")) == ErrorCode::validation_failed);
+}

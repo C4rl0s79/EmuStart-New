@@ -64,6 +64,7 @@ enum class DeviceAccess { active, revoked, denied };
 struct EnrollCode {
     std::string code;  // 13 znaków Crockford base32; pokazywany raz w panelu
     UnixMs expires_at = 0;
+    Id id = 0;
 };
 
 class AuthService {
@@ -77,7 +78,9 @@ public:
                                              api::UserRole role);
     [[nodiscard]] AuthResult<void> set_password(Id user_id, std::string_view password);
     [[nodiscard]] AuthResult<void> set_disabled(Id user_id, bool disabled);
-    [[nodiscard]] AuthResult<EnrollCode> create_enroll_code(Id user_id, std::string_view created_by);
+    // `ttl_ms` puste = `AuthConfig::enroll_ttl_ms`.
+    [[nodiscard]] AuthResult<EnrollCode> create_enroll_code(Id user_id, std::string_view created_by,
+                                                            std::optional<UnixMs> ttl_ms = std::nullopt);
 
     // ------------------------------------------------------------------------------- API sieciowe
     [[nodiscard]] AuthResult<api::EnrollResponse> enroll(const api::EnrollRequest& req, const Peer& peer);

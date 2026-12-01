@@ -6,6 +6,7 @@ es_add_library(es_srv_infra
   SOURCES
     src/account_store.cpp
     src/atomic_file.cpp
+    src/audit_store.cpp
     src/cert_store.cpp
     src/content_store.cpp
     src/game_store.cpp
