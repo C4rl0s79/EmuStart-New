@@ -1,0 +1,299 @@
+#include "es/srv/main/server.hpp"
+
+#include "es/common/version.hpp"
+#include "es/crypto/hex.hpp"
+#include "es/crypto/random.hpp"
+#include "es/srv/app/auth.hpp"
+#include "es/srv/app/games.hpp"
+#include "es/srv/app/gc.hpp"
+#include "es/srv/app/jobs.hpp"
+#include "es/srv/app/library.hpp"
+#include "es/srv/app/media.hpp"
+#include "es/srv/app/packages.hpp"
+#include "es/srv/app/password.hpp"
+#include "es/srv/http/events.hpp"
+#include "es/srv/http/http.hpp"
+#include "es/srv/http/tls_server.hpp"
+#include "es/srv/infra/account_store.hpp"
+#include "es/srv/infra/cert_store.hpp"
+#include "es/srv/infra/content_store.hpp"
+#include "es/srv/infra/game_store.hpp"
+#include "es/srv/infra/job_store.hpp"
+#include "es/srv/infra/library_store.hpp"
+#include "es/srv/infra/media_store.hpp"
+#include "es/srv/infra/migrations.hpp"
+#include "es/srv/infra/secret_store.hpp"
+
+#include <boost/asio/ip/address.hpp>
+
+#include <atomic>
+#include <condition_variable>
+#include <iostream>
+#include <mutex>
+#include <stop_token>
+#include <thread>
+#include <utility>
+
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
+namespace es::srv::main {
+
+namespace {
+
+namespace infra = es::srv::infra;
+namespace app = es::srv::app;
+namespace http = es::srv::http;
+using std::chrono::milliseconds;
+
+constexpr std::int64_t kGcIntervalMs = 24LL * 60 * 60 * 1000;
+constexpr std::ptrdiff_t kConcurrentHashes = 2;
+
+std::int64_t system_now() {
+    return std::chrono::duration_cast<milliseconds>(std::chrono::system_clock::now().time_since_epoch())
+        .count();
+}
+
+// `server_id` serwera: tworzony raz (16 bajtów z CSPRNG), potem stały (pin klienta wiąże się z nim w
+// `/info`).
+std::expected<std::string, std::string> load_or_create_server_id(infra::Database& db) {
+    auto sel = db.prepare("SELECT value FROM settings WHERE key = 'server.id'");
+    if (!sel) {
+        return std::unexpected("baza: " + sel.error().message);
+    }
+    auto row = sel->step();
+    if (!row) {
+        return std::unexpected("baza: " + row.error().message);
+    }
+    if (*row && !sel->column_is_null(0)) {
+        return sel->column_text(0);
+    }
+    auto bytes = crypto::random_bytes(16);
+    if (!bytes) {
+        return std::unexpected(std::string("CSPRNG niedostępny"));
+    }
+    std::string id = crypto::to_hex(*bytes);
+    auto ins = db.prepare("INSERT INTO settings(key, value) VALUES('server.id', ?1)");
+    if (!ins || !ins->bind_text(1, id) || !ins->step()) {
+        return std::unexpected(std::string("baza: zapis server.id"));
+    }
+    return id;
+}
+
+infra::CertSubject subject_of(const ServerConfig& cfg) {
+    infra::CertSubject s;
+    for (const std::string& h : cfg.hosts) {
+        boost::system::error_code ec;
+        (void)boost::asio::ip::make_address(h, ec);
+        (ec ? s.dns_names : s.ip_addresses).push_back(h);
+    }
+    return s;
+}
+
+http::Listener listener_of(const ListenAddress& a, api::NetworkZone zone) {
+    return {boost::asio::ip::tcp::endpoint(boost::asio::ip::make_address(a.address), a.port), zone};
+}
+
+}  // namespace
+
+// Kolejność pól = kolejność budowy (zależności) i odwrotna kolejność niszczenia.
+struct Server::Impl {
+    std::function<std::int64_t()> now;
+    infra::Database db;
+    infra::SecretStore secrets;
+    infra::TlsMaterial tls;
+    std::string server_id;
+    infra::AccountStore accounts;
+    std::unique_ptr<app::PasswordHasher> argon;
+    std::unique_ptr<app::LimitedHasher> hasher;
+    std::unique_ptr<app::AuthService> auth;
+    infra::LibraryStore library_store;
+    app::LibraryService library;
+    infra::GameStore game_store;
+    infra::MediaStore media_store;
+    app::GameService games;
+    app::MediaService media;
+    infra::ContentStore content;
+    app::PackageService packages;
+    infra::JobStore jobs;
+    app::JobExecutor executor;
+    app::Scheduler scheduler;
+    std::unique_ptr<http::Dispatcher> dispatcher;
+    std::unique_ptr<http::EventHub> hub;
+    std::unique_ptr<http::TlsServer> server;
+
+    milliseconds job_tick;
+    std::atomic<std::uint64_t> job_steps{0};
+    std::mutex wake_mu;
+    std::condition_variable_any wake;
+    std::jthread job_thread;
+
+    Impl(const ServerConfig& cfg, const ServerOptions& opt, infra::Database database, infra::SecretStore sec,
+         infra::TlsMaterial material, std::string id)
+        : now(opt.now ? opt.now : std::function<std::int64_t()>(system_now)),
+          db(std::move(database)),
+          secrets(std::move(sec)),
+          tls(std::move(material)),
+          server_id(std::move(id)),
+          accounts(db),
+          argon(std::make_unique<app::Argon2Hasher>(opt.test_hashing ? app::Argon2Params::minimum()
+                                                                     : app::Argon2Params::moderate())),
+          hasher(std::make_unique<app::LimitedHasher>(*argon, kConcurrentHashes)),
+          library_store(db),
+          library(library_store),
+          game_store(db),
+          media_store(cfg.data_dir / "media", db),
+          games(library_store, game_store, media_store, app::GameConfig{}, [this] { return now(); }),
+          media(media_store),
+          content(cfg.data_dir / "store", db),
+          packages(content),
+          jobs(db),
+          executor(jobs),
+          scheduler(jobs, {app::ScheduleEntry{api::ServerJobKind::gc, "", kGcIntervalMs, 0}},
+                    static_cast<std::uint64_t>(system_now())),
+          job_tick(opt.job_tick) {
+        app::AuthConfig auth_cfg;
+        auth_cfg.server_id = server_id;
+        auth_cfg.allow_public_enroll = cfg.allow_public_enroll;
+        auth = std::make_unique<app::AuthService>(accounts, *hasher, auth_cfg, [this] { return now(); });
+        executor.on(api::ServerJobKind::gc, app::make_gc_handler(content, jobs));
+        dispatcher = std::make_unique<http::Dispatcher>(
+            *auth, library, games, media, packages,
+            http::ServerIdentity{server_id, cfg.name, std::string(common::kVersion), tls.spki_sha256,
+                                 cfg.hosts},
+            [this] { return now(); });
+        hub = std::make_unique<http::EventHub>(*auth, library_store, http::EventHubOptions{},
+                                               [this] { return now(); });
+    }
+
+    // Pętla zadań w tle (ARCHITECTURE §5): jedna paczka pod `db_mutex`, muteks zwalniany między paczkami.
+    void run_jobs(const std::stop_token& stop) {
+#ifdef _WIN32
+        // Priorytet I/O i CPU tła: zadania ustępują serwowaniu klientów (ADR 0016).
+        (void)SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
+#endif
+        while (!stop.stop_requested()) {
+            bool worked = false;
+            {
+                const std::scoped_lock lock(hub->db_mutex());
+                const std::int64_t t = now();
+                if (auto s = scheduler.tick(t); !s) {
+                    std::cerr << "es-server: harmonogram: " << s.error().message << '\n';
+                }
+                auto job = executor.run_one(t);
+                if (!job) {
+                    std::cerr << "es-server: zadanie: " << job.error().message << '\n';
+                } else if (*job) {
+                    worked = true;
+                    ++job_steps;
+                }
+            }
+            if (!worked) {
+                std::unique_lock lock(wake_mu);
+                (void)wake.wait_for(lock, stop, job_tick, [] { return false; });
+            }
+        }
+    }
+};
+
+Server::Server(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
+
+Server::~Server() {
+    stop();
+}
+
+std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerConfig& cfg,
+                                                                  const ServerOptions& options) {
+    std::error_code ec;
+    std::filesystem::create_directories(cfg.data_dir / "tls", ec);
+    if (ec) {
+        return std::unexpected("nie można utworzyć " + cfg.data_dir.string() + ": " + ec.message());
+    }
+    auto db = infra::Database::open(cfg.data_dir / "server.sqlite");
+    if (!db) {
+        return std::unexpected("baza: " + db.error().message);
+    }
+    if (auto m = infra::migrate(*db, infra::server_migrations()); !m) {
+        return std::unexpected("migracje: " + m.error().message);
+    }
+    auto id = load_or_create_server_id(*db);
+    if (!id) {
+        return std::unexpected(id.error());
+    }
+    auto secrets = infra::SecretStore::open(cfg.data_dir / "secrets.bin");
+    if (!secrets) {
+        return std::unexpected("sejf secrets.bin: " + secrets.error().message);
+    }
+    infra::CertStore certs(cfg.data_dir / "tls", *secrets);
+    auto tls = certs.load_or_create(subject_of(cfg));
+    if (!tls) {
+        return std::unexpected("certyfikat TLS: " + tls.error().message);
+    }
+    if (auto recovered = infra::JobStore(*db).recover_running(options.now ? options.now() : system_now());
+        !recovered) {
+        return std::unexpected("zadania: " + recovered.error().message);
+    }
+
+    auto impl = std::make_unique<Impl>(cfg, options, std::move(*db), std::move(*secrets), std::move(*tls),
+                                       std::move(*id));
+    http::TlsServerOptions o;
+    for (const ListenAddress& a : cfg.private_listeners) {
+        o.listeners.push_back(listener_of(a, api::NetworkZone::private_));
+    }
+    if (cfg.public_listener) {
+        o.listeners.push_back(listener_of(*cfg.public_listener, api::NetworkZone::public_));
+    }
+    o.cert_pem = impl->tls.cert_pem;
+    o.key_pem = std::string(impl->tls.key_pem.reveal());
+    Impl* raw = impl.get();
+    o.maintenance = [raw] {
+        if (auto r = raw->auth->purge_expired(); !r) {
+            std::cerr << "es-server: sprzątanie tokenów nie powiodło się\n";
+        }
+    };
+    auto server = http::TlsServer::start(std::move(o), *impl->dispatcher, *impl->hub);
+    if (!server) {
+        return std::unexpected("nasłuch: " + server.error());
+    }
+    impl->server = std::move(*server);
+    impl->job_thread = std::jthread([raw](const std::stop_token& st) { raw->run_jobs(st); });
+    return std::unique_ptr<Server>(new Server(std::move(impl)));
+}
+
+void Server::stop() noexcept {
+    if (!impl_) {
+        return;
+    }
+    if (impl_->job_thread.joinable()) {
+        impl_->job_thread.request_stop();
+        impl_->job_thread.join();
+    }
+    if (impl_->server) {
+        impl_->server->stop();
+    }
+}
+
+std::vector<boost::asio::ip::tcp::endpoint> Server::bound() const {
+    return impl_->server->bound();
+}
+
+const std::string& Server::server_id() const noexcept {
+    return impl_->server_id;
+}
+
+const std::string& Server::spki_sha256() const noexcept {
+    return impl_->tls.spki_sha256;
+}
+
+std::uint64_t Server::job_steps() const noexcept {
+    return impl_->job_steps.load();
+}
+
+}  // namespace es::srv::main
