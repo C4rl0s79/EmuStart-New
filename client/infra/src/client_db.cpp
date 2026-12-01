@@ -1,0 +1,213 @@
+#include "es/cli/infra/client_db.hpp"
+
+#include "es/crypto/hex.hpp"
+
+#include <array>
+#include <cstring>
+#include <utility>
+
+namespace es::cli::infra {
+
+namespace {
+
+constexpr std::array<db::Migration, 1> kMigrations{{
+    {1, "schemat_klienta", &client_schema_0001_script},
+}};
+
+template <class T>
+db::DbResult<T> fail_db(db::DbError e) {
+    return std::unexpected(std::move(e));
+}
+
+}  // namespace
+
+std::span<const db::Migration> client_migrations() noexcept {
+    return kMigrations;
+}
+
+// Pełny schemat z docs/db/client-schema.md; ścieżki (`rel_*`, `path`) względne wobec <root>.
+std::string client_schema_0001_script() {
+    return R"sql(
+CREATE TABLE server(id INTEGER PRIMARY KEY CHECK(id = 1), server_id TEXT, device_id INTEGER, spki_sha256 BLOB,
+  urls_json TEXT);
+CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT) WITHOUT ROWID;
+CREATE TABLE library(game_id INTEGER PRIMARY KEY, source TEXT NOT NULL, system_id TEXT, title TEXT NOT NULL,
+  sort_title TEXT NOT NULL, year INTEGER, cover_sha256 BLOB, flags INTEGER NOT NULL DEFAULT 0, rev INTEGER NOT NULL);
+CREATE INDEX library_sort ON library(sort_title);
+CREATE INDEX library_system_sort ON library(system_id, sort_title);
+CREATE TABLE media_choice(game_id INTEGER, kind TEXT, sha256 BLOB, PRIMARY KEY(game_id, kind)) WITHOUT ROWID;
+CREATE TABLE packages_installed(package_id TEXT PRIMARY KEY, kind TEXT, game_id INTEGER, rel_dir TEXT,
+  index_sha256 BLOB, install_manifest_sha256 BLOB, selection_json TEXT, state TEXT,
+  auto_installed INTEGER DEFAULT 0, installed_at INTEGER, last_checked_at INTEGER) WITHOUT ROWID;
+CREATE INDEX packages_installed_game ON packages_installed(game_id);
+CREATE INDEX packages_installed_state ON packages_installed(state);
+CREATE TABLE installed_units(package_id TEXT REFERENCES packages_installed(package_id) ON DELETE CASCADE,
+  unit_key TEXT, manifest_sha256 BLOB, PRIMARY KEY(package_id, unit_key)) WITHOUT ROWID;
+CREATE TABLE manifest_blobs(sha256 BLOB PRIMARY KEY, kind TEXT, rel_path TEXT, refcount INTEGER) WITHOUT ROWID;
+CREATE TABLE runtime_bindings(game_id INTEGER PRIMARY KEY, variant_id INTEGER, rom_pkg TEXT, emulator_pkg TEXT,
+  core_pkg TEXT, bios_pkgs_json TEXT, launch_profile_json TEXT, updated_at INTEGER);
+CREATE TABLE runtime_packages(package_id TEXT PRIMARY KEY, kind TEXT, index_sha256 BLOB, size INTEGER,
+  systems_json TEXT, state TEXT) WITHOUT ROWID;
+CREATE TABLE save_locations(game_id INTEGER, variant_id INTEGER, emu_family TEXT, core TEXT, config_dir TEXT,
+  serial TEXT, rom_sha256 BLOB, path TEXT, PRIMARY KEY(game_id, variant_id, emu_family, core)) WITHOUT ROWID;
+CREATE TABLE local_files(sha256 BLOB, rel_path TEXT, PRIMARY KEY(sha256, rel_path)) WITHOUT ROWID;
+CREATE TABLE jobs(id INTEGER PRIMARY KEY, package_id TEXT, kind TEXT, state TEXT, target_index_sha256 BLOB,
+  bytes_total INTEGER, bytes_done INTEGER, error TEXT, created_at INTEGER, updated_at INTEGER);
+CREATE INDEX jobs_state ON jobs(state);
+CREATE TABLE job_files(job_id INTEGER REFERENCES jobs(id) ON DELETE CASCADE, file_idx INTEGER, path TEXT,
+  state TEXT, tmp_name TEXT, chunk_bitmap BLOB, PRIMARY KEY(job_id, file_idx)) WITHOUT ROWID;
+CREATE TABLE job_chunks(job_id INTEGER REFERENCES jobs(id) ON DELETE CASCADE, sha256 BLOB, file_idx INTEGER,
+  offset INTEGER, PRIMARY KEY(job_id, sha256)) WITHOUT ROWID;
+CREATE TABLE update_journal(job_id INTEGER REFERENCES jobs(id), seq INTEGER, op TEXT, path TEXT, state TEXT,
+  PRIMARY KEY(job_id, seq)) WITHOUT ROWID;
+CREATE TABLE finalize_steps(package_id TEXT, idx INTEGER, kind TEXT, args_json TEXT, undo_json TEXT,
+  needs_uac INTEGER, state TEXT, PRIMARY KEY(package_id, idx)) WITHOUT ROWID;
+CREATE TABLE play_sessions(id INTEGER PRIMARY KEY, game_id INTEGER, started_at INTEGER, ended_at INTEGER,
+  uploaded INTEGER DEFAULT 0);
+CREATE INDEX play_sessions_uploaded ON play_sessions(uploaded);
+CREATE TABLE steam_installs(appid INTEGER PRIMARY KEY, library_dir TEXT, state TEXT, size INTEGER,
+  last_seen INTEGER);
+CREATE TABLE images(game_id INTEGER, kind TEXT, sha256 BLOB, variant TEXT, rel_path TEXT, source TEXT,
+  thumb_rel TEXT, reported INTEGER DEFAULT 0, fetched_at INTEGER, PRIMARY KEY(game_id, kind)) WITHOUT ROWID;
+CREATE INDEX images_reported ON images(reported);
+CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT) WITHOUT ROWID;
+CREATE TABLE update_schedule(id INTEGER PRIMARY KEY CHECK(id = 1), next_check_at INTEGER, last_result TEXT);
+CREATE TABLE client_update(id INTEGER PRIMARY KEY CHECK(id = 1), installed_version TEXT, pending_version TEXT,
+  state TEXT, backup_rel TEXT, updated_at INTEGER);
+)sql";
+}
+
+db::DbResult<db::Database> open_client_db(const std::filesystem::path& file) {
+    return db::open_and_migrate(file, client_migrations(), kClientApplicationId);
+}
+
+db::DbResult<void> LibraryCache::apply(const api::LibraryPage& page, bool clear_first) {
+    auto tx = db_->begin();
+    if (!tx) {
+        return fail_db<void>(std::move(tx.error()));
+    }
+    const auto run = [](db::DbResult<db::Statement>& s) -> db::DbResult<void> {
+        if (!s) {
+            return std::unexpected(s.error());
+        }
+        for (;;) {
+            auto row = s->step();
+            if (!row) {
+                return std::unexpected(std::move(row.error()));
+            }
+            if (!*row) {
+                return {};
+            }
+        }
+    };
+    if (clear_first) {
+        auto del = db_->prepare("DELETE FROM library");
+        if (auto r = run(del); !r) {
+            return r;
+        }
+        auto forget = db_->prepare("DELETE FROM meta WHERE key = 'library_rev'");
+        if (auto r = run(forget); !r) {
+            return r;
+        }
+    }
+    for (const api::LibraryItem& item : page.upserts) {
+        auto s = db_->prepare(
+            "INSERT INTO library(game_id, source, system_id, title, sort_title, year, cover_sha256, flags, "
+            "rev) "
+            "VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) ON CONFLICT(game_id) DO UPDATE SET source = "
+            "excluded.source, "
+            "system_id = excluded.system_id, title = excluded.title, sort_title = excluded.sort_title, "
+            "year = excluded.year, cover_sha256 = excluded.cover_sha256, flags = excluded.flags, rev = "
+            "excluded.rev");
+        if (!s) {
+            return std::unexpected(std::move(s.error()));
+        }
+        std::uint32_t flags = 0;
+        for (const api::GameFlag f : item.flags) {
+            flags |= api::mask_bit(f);
+        }
+        const auto cover = item.cover_sha256 ? crypto::sha256_from_hex(*item.cover_sha256) : std::nullopt;
+        const bool bound = s->bind_int(1, item.id) && s->bind_text(2, api::to_string(item.source)) &&
+                           (item.system_id ? s->bind_text(3, *item.system_id) : s->bind_null(3)) &&
+                           s->bind_text(4, item.title) && s->bind_text(5, item.sort_title) &&
+                           (item.year ? s->bind_int(6, *item.year) : s->bind_null(6)) &&
+                           (cover ? s->bind_blob(7, std::as_bytes(std::span(*cover))) : s->bind_null(7)) &&
+                           s->bind_int(8, flags) && s->bind_int(9, item.rev);
+        if (!bound) {
+            return std::unexpected(db::DbError{db::DbErrc::misuse, 0, "wiązanie wiersza biblioteki"});
+        }
+        if (auto r = run(s); !r) {
+            return r;
+        }
+    }
+    for (const std::int64_t id : page.deletes) {
+        auto s = db_->prepare("DELETE FROM library WHERE game_id = ?1");
+        if (!s || !s->bind_int(1, id)) {
+            return std::unexpected(db::DbError{db::DbErrc::misuse, 0, "usuwanie gry z biblioteki"});
+        }
+        if (auto r = run(s); !r) {
+            return r;
+        }
+    }
+    if (!page.next_cursor) {
+        auto s = db_->prepare(
+            "INSERT INTO meta(key, value) VALUES('library_rev', ?1) ON CONFLICT(key) DO UPDATE SET value = "
+            "excluded.value");
+        if (!s || !s->bind_text(1, std::to_string(page.rev))) {
+            return std::unexpected(db::DbError{db::DbErrc::misuse, 0, "zapis library_rev"});
+        }
+        if (auto r = run(s); !r) {
+            return r;
+        }
+    }
+    return tx->commit();
+}
+
+db::DbResult<std::optional<std::int64_t>> LibraryCache::rev() {
+    auto text = db_->query_text("SELECT value FROM meta WHERE key = 'library_rev'");
+    if (!text) {
+        return std::unexpected(std::move(text.error()));
+    }
+    if (!*text) {
+        return std::optional<std::int64_t>{};
+    }
+    return std::optional<std::int64_t>(std::stoll(**text));
+}
+
+db::DbResult<std::int64_t> LibraryCache::count() {
+    auto text = db_->query_text("SELECT COUNT(*) FROM library");
+    if (!text) {
+        return std::unexpected(std::move(text.error()));
+    }
+    return text->has_value() ? std::stoll(**text) : 0;
+}
+
+db::DbResult<std::optional<api::LibraryItem>> LibraryCache::find(std::int64_t game_id) {
+    auto s = db_->prepare(
+        "SELECT game_id, source, system_id, title, sort_title, year, rev FROM library WHERE game_id = ?1");
+    if (!s || !s->bind_int(1, game_id)) {
+        return std::unexpected(db::DbError{db::DbErrc::misuse, 0, "odczyt gry"});
+    }
+    auto row = s->step();
+    if (!row) {
+        return std::unexpected(std::move(row.error()));
+    }
+    if (!*row) {
+        return std::optional<api::LibraryItem>{};
+    }
+    api::LibraryItem item;
+    item.id = s->column_int(0);
+    item.source = api::parse<api::GameSource>(s->column_text(1)).value_or(api::GameSource::gog);
+    if (!s->column_is_null(2)) {
+        item.system_id = s->column_text(2);
+    }
+    item.title = s->column_text(3);
+    item.sort_title = s->column_text(4);
+    if (!s->column_is_null(5)) {
+        item.year = static_cast<int>(s->column_int(5));
+    }
+    item.rev = s->column_int(6);
+    return std::optional<api::LibraryItem>(std::move(item));
+}
+
+}  // namespace es::cli::infra

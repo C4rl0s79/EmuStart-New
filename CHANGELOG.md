@@ -5,6 +5,38 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 4b — wspólne SQLite, baza klienta i LibrarySync (2026-12-01)
+
+Źródło: `docs/db/client-schema.md`, ARCHITECTURE §6.1 (synchronizacja biblioteki), C-8, C-11, `docs/api/events.md`
+(`library.delta`, `library.resync_hint`), CLAUDE.md („nie duplikuj logiki między serwerem a klientem”). Zmienia /
+dodaje:
+- **`libs/db` (`es_db`)**: opakowanie SQLite (`Database`, `Statement`, `Transaction`, `Sql` consteval, R3-17) i
+  silnik migracji (wersja w `user_version`, `application_id`, tylko do przodu) przeniesione z `server/infra` bez
+  zmian zachowania; `application_id` staje się parametrem. Serwer używa ich przez aliasy w dotychczasowych
+  nagłówkach (`es::srv::infra::Database` itd.), więc reszta kodu serwera się nie zmienia. Listy dozwolonych
+  plików lintera SQL wskazują nowe ścieżki.
+- **`es_cli_infra`**: schemat klienta 0001 z `client-schema.md` (`application_id` „ESC1”, osobny od serwera),
+  `open_client_db(<root>)`; `LibraryCache`: zapis stron biblioteki (upsert, usunięcia, `meta.library_rev`) w jednej
+  transakcji na stronę, odczyt listy do UI.
+- **`es_cli_app::LibrarySync`**: pierwszy sync (migawka po kursorze, strony po 5000), potem delta od
+  `library_rev`; `reset = true` → pełny sync od zera; przerwany sync zaczyna od początku migawki (rev zapisywany
+  dopiero po ostatniej stronie).
+- **`es_net`**: klient WebSocket z tym samym pinem SPKI (`EventsClient`): `Authorization` w żądaniu upgrade,
+  odczyt ramek z limitem, `pong` na `ping`.
+- **`es_cli_app::LibraryEvents`**: `library.delta` z `rev` ponad lokalny → sync delta; `library.resync_hint` →
+  sync; `device.revoked` → stan „unieważnione” (rejestracja od nowa).
+- **Serwer, poprawka wyścigu w `EventHub`** (znaleziona testem klienta): pierwszy takt huba tylko zapamiętywał
+  `rev`, więc zmiana między `hello` a tym taktem nie szła deltą. Teraz `hello` ustawia punkt startu delt, jeśli
+  hub go jeszcze nie ma.
+- Testy `fast`: przeciw `es-server` w procesie — pierwszy sync, zmiana gry na serwerze → delta, usunięcie gry,
+  `reset` przy `since` spoza dziennika, przerwany sync; zdarzenie `library.delta` przez WebSocket wywołuje sync;
+  wspólne SQLite: istniejące testy serwera przechodzą bez zmian.
+
+Czego NIE dotyka:
+- modeli Qt i ekranów (4f); pobierania i instalacji (4c+);
+- serwera poza przeniesieniem opakowania SQLite (bez zmian w API i schemacie serwera);
+- grafik w bazie klienta (`images`, `media_choice`) — zostają w schemacie, wypełnia je MediaSync (etap 7).
+
 ### Plan: Etap 4a — `es_net` i rejestracja urządzenia w kliencie przenośnym (2026-12-01)
 
 Podział Etapu 4 (propozycja; każdy krok z osobnym planem do akceptacji):

@@ -163,7 +163,14 @@ std::size_t EventHub::connections() const {
 
 std::int64_t EventHub::server_rev() {
     const std::lock_guard lock(db_mu_);
-    return library_->server_rev().value_or(0);
+    const std::int64_t rev = library_->server_rev().value_or(0);
+    // `hello` przed pierwszym taktem: zmiany po tym `rev` muszą pójść deltą, a nie zniknąć w starcie huba
+    // (pierwszy takt tylko zapamiętuje `rev`). Kolejność blokad jak w `tick`: db_mu_, potem mu_.
+    const std::lock_guard reg(mu_);
+    if (last_rev_ < 0) {
+        last_rev_ = rev;
+    }
+    return rev;
 }
 
 void EventHub::broadcast(const QueuedFrame& frame, std::int64_t rev) {

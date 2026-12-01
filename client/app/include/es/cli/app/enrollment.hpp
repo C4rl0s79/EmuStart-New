@@ -28,6 +28,7 @@ enum class ClientErrc {
     expired,       // zgłoszenie wygasło bez decyzji
     cancelled,
     protocol,  // odpowiedź spoza kontraktu
+    storage,   // błąd lokalnej bazy klienta
 };
 
 struct ClientError {

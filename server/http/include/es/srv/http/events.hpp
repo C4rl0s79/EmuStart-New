@@ -101,7 +101,7 @@ public:
     void renew(const EventSink* sink, const app::Principal& who, std::string token);
     void leave(const EventSink* sink);
 
-    // Największy `rev` dziennika (dla `hello`).
+    // Największy `rev` dziennika (dla `hello`); przed pierwszym taktem ustawia też punkt startu delt.
     [[nodiscard]] std::int64_t server_rev();
     // Takt 250 ms: zmiany od ostatniej rozesłanej delty jako jedna delta albo `resync_hint` (§4.3).
     void tick();

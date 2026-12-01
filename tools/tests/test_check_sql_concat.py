@@ -88,13 +88,13 @@ class MustNotFlag(unittest.TestCase):
 class AllowList(unittest.TestCase):
     def test_wrapper_may_use_raw_api_only_in_listed_files(self) -> None:
         src = "void f(){ sqlite3_exec(a,b,c,d,e); }"
-        self.assertFalse(flagged(src, "server/infra/src/sqlite.cpp"))
-        self.assertTrue(flagged(src, "server/infra/src/migrations.cpp"))
-        self.assertTrue(flagged(src, "server/infra/src/sqlite2.cpp"))
+        self.assertFalse(flagged(src, "libs/db/src/sqlite.cpp"))
+        self.assertTrue(flagged(src, "libs/db/src/migrations.cpp"))
+        self.assertTrue(flagged(src, "libs/db/src/sqlite2.cpp"))
         self.assertTrue(flagged(src, "server/http/src/sqlite.cpp"))
 
     def test_ddl_scripts_only_in_migrations(self) -> None:
-        self.assertFalse(flagged("void f(){ DdlAccess::run(db, s); }", "server/infra/src/migrations.cpp"))
+        self.assertFalse(flagged("void f(){ DdlAccess::run(db, s); }", "libs/db/src/migrations.cpp"))
         self.assertTrue(flagged("void f(){ DdlAccess::run(db, s); }", "server/infra/src/schema_0001.cpp"))
 
     def test_allow_comment_applies_to_one_statement_only(self) -> None:
@@ -139,7 +139,7 @@ class TreeScan(unittest.TestCase):
 
     def test_missing_allowlisted_file_is_a_problem(self) -> None:
         root = self._tree({})
-        (root / "server/infra/src/migrations.cpp").unlink()
+        (root / "libs/db/src/migrations.cpp").unlink()
         self.assertEqual(self._run(root), 1)
 
     def test_empty_repo_reports_missing_allowlisted_files(self) -> None:

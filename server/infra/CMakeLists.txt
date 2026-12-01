@@ -18,9 +18,9 @@ es_add_library(es_srv_infra
     src/schema_0001.cpp
     src/secret_store.cpp
     src/settings_store.cpp
-    src/sqlite.cpp
   PUBLIC_LINK
     es::api
+    es::db
     es::crypto
     es::manifest
     es::srv_domain
