@@ -9,9 +9,13 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <iostream>
+#include <latch>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace es::srv::infra;
@@ -144,4 +148,66 @@ TEST_CASE("Wydajnosc: ChunkSet kontra tabela SQLite dla 1 mln chunkow (ADR 0003)
               << " ms\n";
     CHECK(set_open <= 1000);
     CHECK(set_lookup_us <= 1'000'000.0);
+}
+
+TEST_CASE("Wydajnosc R3-19: /updates/check 1000 pakietow przy 8 rownoleglych klientach <= 50 ms",
+          "[budget][content]") {
+    const testing::TempDir dir;
+    auto db = Database::open_memory().value();
+    REQUIRE(migrate(db, server_migrations()).has_value());
+    ContentStore store(dir.path() / "store", db);
+    const std::string piece = "wspolny-chunk";
+    const mf::Chunk chunk{crypto::sha256(piece), 0, piece.size(), piece.size(), api::ChunkCompression::none};
+    REQUIRE(store.put_chunk(chunk, std::vector<std::uint8_t>(piece.begin(), piece.end())).has_value());
+    mf::File f;
+    f.path = "a.bin";
+    f.size = piece.size();
+    f.sha256 = chunk.sha256;
+    f.chunks = {chunk};
+    const auto m = mf::make_manifest(mf::Unit{api::UnitKind::depot, "u"}, {f}).value();
+    const std::string mbytes = mf::serialize(m);
+    REQUIRE(store.put_manifest(mbytes).has_value());
+    std::vector<api::PackageVersionRef> items;
+    for (int i = 1; i <= 1000; ++i) {
+        mf::EsIndex x;
+        x.package_kind = api::PackageKind::gog_game;
+        x.package_id = "gog:" + std::to_string(i);
+        x.release_label = "1";
+        x.source_type = api::ReleaseSourceType::gog_build;
+        x.source_fields["build_id"] = "1";
+        x.install_dir = "Gra";
+        x.units = {mf::describe_unit(m, mbytes)};
+        const auto v = store.stage_version(mf::serialize(x), x.package_id, "Gra", 1).value();
+        REQUIRE(store.commit_version(v, 1, 1000).has_value());
+        items.push_back({x.package_id, std::string(64, 'a')});
+    }
+
+    // Jedno połączenie SQLite pod muteksem (jak `db_mutex` serwera). Klient wysyła najwyżej 12 żądań na
+    // minutę, więc model to 8 klientów, każdy z jednym żądaniem w tej samej chwili; 5 takich rund. Liczy się
+    // najgorsze opóźnienie od wysłania do odpowiedzi, z oczekiwaniem w kolejce do bazy.
+    std::mutex db_mutex;
+    std::atomic<std::int64_t> worst_us{0};
+    for (int round = 0; round < 5; ++round) {
+        std::latch go(8);
+        std::vector<std::thread> clients;
+        for (int c = 0; c < 8; ++c) {
+            clients.emplace_back([&] {
+                go.arrive_and_wait();
+                const auto start = Clock::now();
+                const std::scoped_lock lock(db_mutex);
+                const auto res = store.check_updates(items);
+                const auto us = static_cast<std::int64_t>(us_since(start));
+                std::int64_t seen = worst_us.load();
+                const std::int64_t value = res && res->changed.size() == 1000 ? us : 1'000'000'000;
+                while (value > seen && !worst_us.compare_exchange_weak(seen, value)) {
+                }
+            });
+        }
+        for (auto& t : clients) {
+            t.join();
+        }
+    }
+    std::cout << "/updates/check 1000 pakietów, 8 klientów: najgorsze " << worst_us.load() / 1000
+              << " ms (budżet 50 ms)\n";
+    CHECK(worst_us.load() <= 50'000);
 }
