@@ -76,6 +76,9 @@ public:
         }
         return positional_[i];
     }
+    [[nodiscard]] const std::string* positional(std::size_t i) const {
+        return i < positional_.size() ? &positional_[i] : nullptr;
+    }
     [[nodiscard]] bool flag(const std::string& name) {
         const auto it = options_.find(name);
         if (it == options_.end()) {
@@ -143,6 +146,9 @@ enum class Show {
     request_list,
     device_page,
     secret_list,
+    job_page,
+    job,
+    settings_view,
 };
 
 // Jedno polecenie: żądanie, sposób pokazania wyniku i komunikat dla `Show::message`.
@@ -324,6 +330,91 @@ Command secrets(const std::vector<std::string>& all, std::size_t at, Io& io) {
     usage("nieznane polecenie secrets " + sub);
 }
 
+Command jobs(const std::vector<std::string>& all, std::size_t at) {
+    Args a(all, at + 1);
+    const std::string& sub = a.at(0, "jobs list|show|run|pause|resume|cancel|retry");
+    if (sub == "list") {
+        std::string query;
+        if (const auto state = a.value("--state")) {
+            if (!api::parse<api::ServerJobState>(*state)) {
+                usage("nieznany stan zadania: " + *state);
+            }
+            query = "state=" + *state;
+        }
+        if (const auto kind = a.value("--kind")) {
+            if (!api::parse<api::ServerJobKind>(*kind)) {
+                usage("nieznany rodzaj zadania: " + *kind);
+            }
+            query += (query.empty() ? "" : "&") + std::string("kind=") + *kind;
+        }
+        a.done(1);
+        return {make(bhttp::verb::get, query.empty() ? "jobs" : "jobs?" + query), Show::job_page};
+    }
+    if (sub == "show") {
+        const std::int64_t id = parse_id(a.at(1, "id zadania"));
+        a.done(2);
+        return {make(bhttp::verb::get, "jobs/" + std::to_string(id)), Show::job};
+    }
+    if (sub == "run") {
+        api::JobCreate req;
+        const std::string& kind = a.at(1, "rodzaj zadania");
+        const auto parsed = api::parse<api::ServerJobKind>(kind);
+        if (!parsed) {
+            usage("nieznany rodzaj zadania: " + kind);
+        }
+        req.kind = *parsed;
+        a.done(3);
+        if (const std::string* target = a.positional(2)) {
+            req.target = *target;
+        }
+        return {make(bhttp::verb::post, "jobs", api::to_json(req)), Show::job};
+    }
+    if (const auto action = api::parse<api::ServerJobAction>(sub)) {
+        const std::int64_t id = parse_id(a.at(1, "id zadania"));
+        a.done(2);
+        return {make(bhttp::verb::post, "jobs/" + std::to_string(id) + "/" + sub), Show::job};
+    }
+    usage("nieznane polecenie jobs " + sub);
+}
+
+Command settings(const std::vector<std::string>& all, std::size_t at) {
+    Args a(all, at + 1);
+    const std::string& sub = a.at(0, "settings show|set");
+    if (sub == "show") {
+        a.done(1);
+        return {make(bhttp::verb::get, "settings"), Show::settings_view};
+    }
+    if (sub == "set") {
+        const std::string& key = a.at(1, "klucz");
+        const std::string& value = a.at(2, "wartość");
+        a.done(3);
+        const api::SettingSpec* spec = api::setting_spec(key);
+        if (spec == nullptr) {
+            usage("nieznany klucz ustawienia: " + key);
+        }
+        api::SettingsPatch patch;
+        if (value == "default") {
+            patch.changes[key] = std::nullopt;
+        } else {
+            int v = 0;
+            const auto [ptr, ec] = std::from_chars(value.data(), value.data() + value.size(), v);  // NOLINT
+            if (ec != std::errc{} || ptr != value.data() + value.size() || v < spec->min ||
+                v > spec->max) {  // NOLINT
+                usage(std::format("{}: liczba {}–{} albo default", key, spec->min, spec->max));
+            }
+            patch.changes[key] = v;
+        }
+        return {make(bhttp::verb::patch, "settings", api::to_json(patch)), Show::settings_view};
+    }
+    usage("nieznane polecenie settings " + sub);
+}
+
+void print_job(const api::Job& j, std::ostream& out) {
+    out << std::format("{:>6}  {:<22}  {:<10}  {:<12}  {:>3}  {}/{}  {}\n", j.id, api::to_string(j.kind),
+                       j.target.value_or("-"), api::to_string(j.state), j.attempts, j.progress_done,
+                       j.progress_total, j.error ? j.error->detail.value_or("błąd") : "");
+}
+
 template <class Parse, class Print>
 void print_as(const std::string& body, std::ostream& out, Parse parse, Print print) {
     const auto v = parse(body);
@@ -389,6 +480,24 @@ void print(const Command& cmd, const std::string& body, std::ostream& out) {
                                        api::to_string(d.state), when(d.last_seen));
                 }
             });
+        case Show::job_page:
+            return print_as(body, out, api::parse_job_page, [&out](const api::JobPage& p) {
+                out << std::format("{:>6}  {:<22}  {:<10}  {:<12}  {:>3}  {}  {}\n", "id", "rodzaj", "cel",
+                                   "stan", "pr", "postęp", "błąd");
+                for (const api::Job& j : p.items) {
+                    print_job(j, out);
+                }
+            });
+        case Show::job:
+            return print_as(body, out, api::parse_job, [&out](const api::Job& j) { print_job(j, out); });
+        case Show::settings_view:
+            return print_as(body, out, api::parse_settings_view, [&out](const api::SettingsView& v) {
+                for (const auto& [key, value] : v.values) {
+                    const auto def = v.defaults.find(key);
+                    const bool is_default = def != v.defaults.end() && def->second == value;
+                    out << std::format("{:<30}  {:>4}{}\n", key, value, is_default ? "" : "  (zmienione)");
+                }
+            });
         case Show::secret_list:
             return print_as(body, out, api::parse_secret_status_list, [&out](const api::SecretStatusList& l) {
                 for (const api::SecretStatus& s : l.items) {
@@ -430,6 +539,8 @@ int run(const std::vector<std::string>& args, const Connect& connect, Io& io) {
                       : group == "requests" ? requests(args, i)
                       : group == "devices"  ? devices(args, i)
                       : group == "secrets"  ? secrets(args, i, io)
+                      : group == "jobs"     ? jobs(args, i)
+                      : group == "settings" ? settings(args, i)
                                             : (usage("nieznane polecenie: " + group), Command{});
         auto send = connect(opt);
         if (!send) {

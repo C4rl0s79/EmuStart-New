@@ -277,8 +277,12 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
     if (options.admin_pipe) {
         const std::uint16_t port = impl->server->bound().front().port();
         impl->admin = std::make_unique<app::AdminService>(
-            impl->accounts, *impl->auth, impl->secrets,
-            app::AdminConfig{impl->server_id, impl->tls.spki_sha256, cfg.hosts.front(), port},
+            impl->accounts, *impl->auth, impl->secrets, impl->jobs,
+            app::AdminConfig{impl->server_id,
+                             impl->tls.spki_sha256,
+                             cfg.hosts.front(),
+                             port,
+                             {api::ServerJobKind::gc}},  // rodzaje z obsługą zarejestrowaną w `executor`
             [raw] { return raw->now(); });
         impl->admin_dispatcher = std::make_unique<http::AdminDispatcher>(*impl->admin);
         admin_ipc::ServerOptions po;

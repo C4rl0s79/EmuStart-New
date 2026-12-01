@@ -571,9 +571,11 @@ TEST_CASE("Panel lokalny: AdminDispatcher - kody bledow, limity, sekret bez wart
     Server s;
     std::filesystem::create_directories(s.media_dir.path);
     auto secrets = infra::SecretStore::open(s.media_dir.path / "secrets.bin").value();
-    app::AdminService admin(s.store, s.auth, secrets,
-                            app::AdminConfig{std::string(32, 'a'), std::string(64, 'b'), "h", 1},
-                            [&s] { return s.clock; });
+    infra::JobStore jobs(s.db);
+    app::AdminService admin(
+        s.store, s.auth, secrets, jobs,
+        app::AdminConfig{std::string(32, 'a'), std::string(64, 'b'), "h", 1, {es::api::ServerJobKind::gc}},
+        [&s] { return s.clock; });
     AdminDispatcher d(admin);
     const auto call = [&d](bhttp::verb verb, const std::string& target, const std::string& body = {},
                            bool json = true) {
@@ -610,4 +612,39 @@ TEST_CASE("Panel lokalny: AdminDispatcher - kody bledow, limity, sekret bez wart
                               R"({"value":"a\u0001)" + secret + R"("})");
     CHECK(bad.result_int() == 422);
     CHECK(bad.body().find(secret) == std::string::npos);  // błąd walidacji nie powtarza wartości
+}
+
+TEST_CASE("Panel lokalny: AdminDispatcher - zadania i ustawienia", "[fast][http][admin]") {
+    Server s;
+    std::filesystem::create_directories(s.media_dir.path);
+    auto secrets = infra::SecretStore::open(s.media_dir.path / "secrets.bin").value();
+    infra::JobStore jobs(s.db);
+    app::AdminService admin(
+        s.store, s.auth, secrets, jobs,
+        app::AdminConfig{std::string(32, 'a'), std::string(64, 'b'), "h", 1, {es::api::ServerJobKind::gc}},
+        [&s] { return s.clock; });
+    AdminDispatcher d(admin);
+    const auto call = [&d](bhttp::verb verb, const std::string& target, const std::string& body = {}) {
+        Request req{verb, target, 11};
+        if (!body.empty()) {
+            req.set(bhttp::field::content_type, "application/json");
+        }
+        req.body() = body;
+        req.prepare_payload();
+        return d.handle(req, "local:S-1-5-21-1");
+    };
+    CHECK(call(bhttp::verb::post, "/api/v1/admin/jobs", R"({"kind":"gc"})").result() ==
+          bhttp::status::accepted);
+    CHECK(call(bhttp::verb::post, "/api/v1/admin/jobs", R"({"kind":"gc"})").result() == bhttp::status::ok);
+    CHECK(call(bhttp::verb::get, "/api/v1/admin/jobs?kind=gc").result() == bhttp::status::ok);
+    CHECK(call(bhttp::verb::get, "/api/v1/admin/jobs?kind=zly").result_int() == 422);
+    CHECK(call(bhttp::verb::get, "/api/v1/admin/jobs/1").result() == bhttp::status::ok);
+    CHECK(call(bhttp::verb::post, "/api/v1/admin/jobs/1/stop").result_int() == 422);
+    CHECK(call(bhttp::verb::post, "/api/v1/admin/jobs/1/resume").result_int() == 409);
+    CHECK(call(bhttp::verb::post, "/api/v1/admin/jobs/1/pause").result() == bhttp::status::accepted);
+    CHECK(call(bhttp::verb::post, "/api/v1/admin/jobs/1/pause", "{}").result_int() == 413);
+    CHECK(call(bhttp::verb::get, "/api/v1/admin/settings").result() == bhttp::status::ok);
+    CHECK(call(bhttp::verb::patch, "/api/v1/admin/settings", R"({"gog.check_interval":3})").result() ==
+          bhttp::status::ok);
+    CHECK(call(bhttp::verb::patch, "/api/v1/admin/settings", R"({"public.enabled":1})").result_int() == 422);
 }

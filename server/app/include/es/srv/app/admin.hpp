@@ -9,7 +9,9 @@
 #include "es/srv/app/auth.hpp"
 #include "es/srv/infra/account_store.hpp"
 #include "es/srv/infra/audit_store.hpp"
+#include "es/srv/infra/job_store.hpp"
 #include "es/srv/infra/secret_store.hpp"
+#include "es/srv/infra/settings_store.hpp"
 
 #include <cstdint>
 #include <expected>
@@ -17,6 +19,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace es::srv::app {
 
@@ -26,6 +29,14 @@ struct AdminConfig {
     std::string cert_sha256;
     std::string host;
     std::uint16_t port = 0;
+    // Rodzaje zadań z zarejestrowaną obsługą w `JobExecutor`: tylko je wolno uruchomić ręcznie.
+    std::vector<api::ServerJobKind> runnable_jobs;
+};
+
+// Wynik ręcznego uruchomienia: `created = false` → to samo zadanie było już w kolejce (200 zamiast 202).
+struct JobStarted {
+    api::Job job;
+    bool created = false;
 };
 
 template <class T>
@@ -34,11 +45,13 @@ using AdminResult = std::expected<T, api::ErrorCode>;
 class AdminService {
 public:
     AdminService(infra::AccountStore& accounts, AuthService& auth, infra::SecretStore& secrets,
-                 AdminConfig config, std::function<UnixMs()> now)
+                 infra::JobStore& jobs, AdminConfig config, std::function<UnixMs()> now)
         : accounts_(&accounts),
           audit_(accounts.db()),
+          settings_(accounts.db()),
           auth_(&auth),
           secrets_(&secrets),
+          jobs_(&jobs),
           config_(std::move(config)),
           now_(std::move(now)) {}
 
@@ -69,6 +82,18 @@ public:
                                                std::string_view actor);
     [[nodiscard]] AdminResult<void> delete_secret(api::SecretName name, std::string_view actor);
 
+    [[nodiscard]] AdminResult<api::JobPage> jobs(std::optional<api::ServerJobState> state,
+                                                 std::optional<api::ServerJobKind> kind);
+    [[nodiscard]] AdminResult<api::Job> job(Id job_id);
+    [[nodiscard]] AdminResult<JobStarted> start_job(const api::JobCreate& req, std::string_view actor);
+    // Niedozwolone przejście → conflict; wstrzymanie `gc` w trakcie usuwania → conflict.
+    [[nodiscard]] AdminResult<api::Job> job_action(Id job_id, api::ServerJobAction action,
+                                                   std::string_view actor);
+
+    [[nodiscard]] AdminResult<api::SettingsView> settings();
+    [[nodiscard]] AdminResult<api::SettingsView> patch_settings(const api::SettingsPatch& req,
+                                                                std::string_view actor);
+
 private:
     [[nodiscard]] AdminResult<api::AdminUser> user_dto(Id user_id);
     [[nodiscard]] AdminResult<bool> is_last_admin(Id user_id);
@@ -78,8 +103,10 @@ private:
 
     infra::AccountStore* accounts_;
     infra::AuditStore audit_;
+    infra::SettingsStore settings_;
     AuthService* auth_;
     infra::SecretStore* secrets_;
+    infra::JobStore* jobs_;
     AdminConfig config_;
     std::function<UnixMs()> now_;
 };

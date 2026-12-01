@@ -57,9 +57,15 @@ struct Fixture {
     UnixMs clock = 1'000'000;
     AuthService auth{store, hasher, AuthConfig{std::string(32, 'a')}, [this] { return clock; }};
     SecretStore secrets = SecretStore::open(dir.path / "secrets.bin").value();
-    AdminService admin{store, auth, secrets,
-                       AdminConfig{std::string(32, 'a'), std::string(64, 'b'), "emustart.lan", 8443},
-                       [this] { return clock; }};
+    JobStore jobs{db};
+    AdminService admin{
+        store,
+        auth,
+        secrets,
+        jobs,
+        AdminConfig{
+            std::string(32, 'a'), std::string(64, 'b'), "emustart.lan", 8443, {es::api::ServerJobKind::gc}},
+        [this] { return clock; }};
 
     Id add(const std::string& login, UserRole role) {
         return admin.create_user(es::api::AdminUserCreate{login, kHaslo, role, std::nullopt}, kActor)
@@ -190,4 +196,49 @@ TEST_CASE("Panel: sekret zapisany bez zwracania wartosci, dziennik bez wartosci"
 
     REQUIRE(f.admin.delete_secret(es::api::SecretName::github_token, kActor).has_value());
     CHECK(code_of(f.admin.delete_secret(es::api::SecretName::github_token, kActor)) == ErrorCode::not_found);
+}
+
+TEST_CASE("Panel: zadania - uruchomienie gc, rodzaj bez obslugi, akcje i 409", "[fast][admin]") {
+    Fixture f;
+    const auto started = f.admin.start_job({es::api::ServerJobKind::gc, std::nullopt}, kActor).value();
+    CHECK(started.created);
+    CHECK(started.job.state == es::api::ServerJobState::queued);
+    const auto same = f.admin.start_job({es::api::ServerJobKind::gc, std::nullopt}, kActor).value();
+    CHECK_FALSE(same.created);
+    CHECK(same.job.id == started.job.id);
+    CHECK(code_of(f.admin.start_job({es::api::ServerJobKind::emu_check, std::nullopt}, kActor)) ==
+          ErrorCode::validation_failed);  // brak obsługi w tej wersji
+    CHECK(code_of(f.admin.start_job({es::api::ServerJobKind::gc, "1"}, kActor)) ==
+          ErrorCode::validation_failed);
+    CHECK(code_of(f.admin.start_job({es::api::ServerJobKind::gog_ingest, std::nullopt}, kActor)) ==
+          ErrorCode::validation_failed);
+
+    const Id id = started.job.id;
+    CHECK(code_of(f.admin.job_action(id, es::api::ServerJobAction::resume, kActor)) == ErrorCode::conflict);
+    CHECK(f.admin.job_action(id, es::api::ServerJobAction::pause, kActor).value().state ==
+          es::api::ServerJobState::paused);
+    CHECK(f.admin.job_action(id, es::api::ServerJobAction::resume, kActor).value().state ==
+          es::api::ServerJobState::queued);
+    // GC w trakcie usuwania (punkt kontrolny listy) nie daje się wstrzymać.
+    REQUIRE(f.jobs.set_checkpoint(id, "gc", "1 1 0").has_value());
+    CHECK(code_of(f.admin.job_action(id, es::api::ServerJobAction::pause, kActor)) == ErrorCode::conflict);
+    CHECK(f.admin.job_action(id, es::api::ServerJobAction::cancel, kActor).value().state ==
+          es::api::ServerJobState::cancelled);
+    CHECK(code_of(f.admin.job_action(999, es::api::ServerJobAction::cancel, kActor)) == ErrorCode::not_found);
+    CHECK(f.admin.jobs(std::nullopt, std::nullopt).value().items.size() == 1);
+    CHECK(f.audit_count("job.cancel") == 1);
+}
+
+TEST_CASE("Panel: ustawienia - domyslne, zmiana i dziennik", "[fast][admin]") {
+    Fixture f;
+    const auto view = f.admin.settings().value();
+    CHECK(view.values == view.defaults);
+    es::api::SettingsPatch patch;
+    patch.changes["gog.check_interval"] = 3;
+    const auto changed = f.admin.patch_settings(patch, kActor).value();
+    CHECK(changed.values.at("gog.check_interval") == 3);
+    CHECK(changed.defaults.at("gog.check_interval") == 7);
+    CHECK(f.audit_count("settings.set") == 1);
+    patch.changes["gog.check_interval"] = std::nullopt;
+    CHECK(f.admin.patch_settings(patch, kActor).value().values.at("gog.check_interval") == 7);
 }

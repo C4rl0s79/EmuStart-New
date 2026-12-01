@@ -15,6 +15,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace es::srv::infra {
 
@@ -29,6 +30,8 @@ struct JobRecord {
     std::int64_t progress_done = 0;
     std::int64_t progress_total = 0;
     std::optional<std::string> error;
+    domain::UnixMs created_at = 0;
+    domain::UnixMs updated_at = 0;
 
     friend bool operator==(const JobRecord&, const JobRecord&) = default;
 };
@@ -39,8 +42,10 @@ public:
 
     // Nowe zadanie `queued` do wykonania od `run_at`. Aktywne zadanie (`queued`, `running`, `paused`,
     // `retry_wait`) tego samego `kind` i `target` nie jest dublowane: zwracane jest jego `id`.
+    // `created` (opcjonalnie): true = nowe zadanie, false = zwrócono istniejące.
     [[nodiscard]] DbResult<domain::Id> enqueue(api::ServerJobKind kind, std::string_view target, int priority,
-                                               domain::UnixMs run_at, domain::UnixMs now);
+                                               domain::UnixMs run_at, domain::UnixMs now,
+                                               bool* created = nullptr);
     // Najbliższe zadanie do wykonania (`queued` albo `retry_wait` z `next_run_at ≤ now`; najpierw priorytet,
     // potem termin) przechodzi w `running` w jednej transakcji. nullopt = nic do zrobienia.
     [[nodiscard]] DbResult<std::optional<JobRecord>> claim_due(domain::UnixMs now);
@@ -65,6 +70,17 @@ public:
     // nigdy. Podstawa terminów `Scheduler`.
     [[nodiscard]] DbResult<std::optional<domain::UnixMs>> last_finished(api::ServerJobKind kind,
                                                                         std::string_view target);
+    // Panel lokalny: najnowsze najpierw, filtr stanu i rodzaju.
+    // shortcut: najwyżej `limit` pozycji bez kursora; kursor, gdy pomiar pokaże potrzebę.
+    [[nodiscard]] DbResult<std::vector<JobRecord>> list(std::optional<api::ServerJobState> state,
+                                                        std::optional<api::ServerJobKind> kind,
+                                                        std::size_t limit);
+    // `queued`/`running`/`retry_wait` → `paused`. false = inny stan.
+    [[nodiscard]] DbResult<bool> pause(domain::Id id, domain::UnixMs now);
+    // `paused` → `queued` od razu.
+    [[nodiscard]] DbResult<bool> resume(domain::Id id, domain::UnixMs now);
+    // `failed` → `queued` od razu, próby od zera (punkty kontrolne zostają).
+    [[nodiscard]] DbResult<bool> retry(domain::Id id, domain::UnixMs now);
     // Czy trwa (`queued`, `running`, `paused`, `retry_wait`) zadanie któregoś z rodzajów `kinds`.
     [[nodiscard]] DbResult<bool> any_active(std::span<const api::ServerJobKind> kinds);
     // Przy starcie serwera: każde `running` (przerwane awarią) → `queued`. Zwraca liczbę zadań.

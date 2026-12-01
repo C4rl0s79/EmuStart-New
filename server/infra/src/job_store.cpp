@@ -17,7 +17,7 @@ using domain::Id;
 using domain::UnixMs;
 
 // Kolumny w kolejności: id, kind, target, state, priority, attempts, next_run_at, progress_done,
-// progress_total, error.
+// progress_total, error, created_at, updated_at.
 JobRecord read_job(const Statement& s) {
     JobRecord j;
     j.id = s.column_int(0);
@@ -32,6 +32,8 @@ JobRecord read_job(const Statement& s) {
     if (!s.column_is_null(9)) {
         j.error = s.column_text(9);
     }
+    j.created_at = opt_int(s, 10).value_or(0);
+    j.updated_at = opt_int(s, 11).value_or(0);
     return j;
 }
 
@@ -51,7 +53,7 @@ DbResult<void> drop_checkpoints(Database& db, Id id) {
 }  // namespace
 
 DbResult<Id> JobStore::enqueue(api::ServerJobKind kind, std::string_view target, int priority, UnixMs run_at,
-                               UnixMs now) {
+                               UnixMs now, bool* created) {
     auto tx = db_->begin();
     ES_TRY(tx);
     auto existing = db_->prepare(
@@ -62,6 +64,9 @@ DbResult<Id> JobStore::enqueue(api::ServerJobKind kind, std::string_view target,
     ES_TRY(existing->bind_text(2, target));
     auto row = first_row(existing);
     ES_TRY(row);
+    if (created != nullptr) {
+        *created = !*row;
+    }
     if (*row) {
         return existing->column_int(0);
     }
@@ -110,8 +115,7 @@ DbResult<std::optional<JobRecord>> JobStore::claim_due(UnixMs now) {
 DbResult<std::optional<JobRecord>> JobStore::find(Id id) {
     auto s = db_->prepare(
         "SELECT id, kind, target, state, priority, attempts, next_run_at, progress_done, progress_total, "
-        "error "
-        "FROM jobs WHERE id = ?1");
+        "error, created_at, updated_at FROM jobs WHERE id = ?1");
     ES_TRY(s);
     ES_TRY(s->bind_int(1, id));
     auto row = first_row(s);
@@ -234,6 +238,58 @@ DbResult<std::optional<UnixMs>> JobStore::last_finished(api::ServerJobKind kind,
     auto row = first_row(s);
     ES_TRY(row);
     return *row ? opt_int(*s, 0) : std::optional<UnixMs>{};
+}
+
+DbResult<std::vector<JobRecord>> JobStore::list(std::optional<api::ServerJobState> state,
+                                                std::optional<api::ServerJobKind> kind, std::size_t limit) {
+    auto s = db_->prepare(
+        "SELECT id, kind, target, state, priority, attempts, next_run_at, progress_done, progress_total, "
+        "error, created_at, updated_at FROM jobs WHERE (?1 IS NULL OR state = ?1) AND (?2 IS NULL OR kind = "
+        "?2) "
+        "ORDER BY id DESC LIMIT ?3");
+    ES_TRY(s);
+    ES_TRY(state ? s->bind_text(1, api::to_string(*state)) : s->bind_null(1));
+    ES_TRY(kind ? s->bind_text(2, api::to_string(*kind)) : s->bind_null(2));
+    ES_TRY(s->bind_int(3, static_cast<std::int64_t>(limit)));
+    std::vector<JobRecord> out;
+    for (;;) {
+        auto row = first_row(s);
+        ES_TRY(row);
+        if (!*row) {
+            return out;
+        }
+        out.push_back(read_job(*s));
+    }
+}
+
+DbResult<bool> JobStore::pause(Id id, UnixMs now) {
+    auto s = db_->prepare(
+        "UPDATE jobs SET state = 'paused', updated_at = ?2 "
+        "WHERE id = ?1 AND state IN ('queued', 'running', 'retry_wait')");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, id));
+    ES_TRY(s->bind_int(2, now));
+    return changed_one(*db_, s);
+}
+
+DbResult<bool> JobStore::resume(Id id, UnixMs now) {
+    auto s = db_->prepare(
+        "UPDATE jobs SET state = 'queued', next_run_at = ?2, updated_at = ?2 WHERE id = ?1 AND state = "
+        "'paused'");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, id));
+    ES_TRY(s->bind_int(2, now));
+    return changed_one(*db_, s);
+}
+
+DbResult<bool> JobStore::retry(Id id, UnixMs now) {
+    auto s = db_->prepare(
+        "UPDATE jobs SET state = 'queued', attempts = 0, error = NULL, next_run_at = ?2, updated_at = ?2 "
+        "WHERE id = ?1 AND state = 'failed'");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, id));
+    ES_TRY(s->bind_int(2, now));
+    return changed_one(*db_, s);
 }
 
 DbResult<bool> JobStore::any_active(std::span<const api::ServerJobKind> kinds) {

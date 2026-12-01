@@ -889,6 +889,117 @@ json::value opt_value(const std::optional<std::string>& v) {
     return v ? json::value(*v) : json::value(nullptr);
 }
 
+bool valid_job_target(std::string_view s) noexcept {
+    const bool digits =
+        !s.empty() && s.size() <= 16 && all_of_chars(s, [](char c) noexcept { return c >= '0' && c <= '9'; });
+    const bool name = !s.empty() && s.size() <= 32 && all_of_chars(s, [](char c) noexcept {
+        return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+    });
+    return digits || name;
+}
+bool valid_job_detail(std::string_view s) noexcept {
+    return s.size() <= 512;
+}
+bool valid_stored_job_target(std::string_view s) noexcept {
+    return s.size() <= 128;
+}
+
+Job read_job(const json::value& v, const std::string& ptr) {
+    Scope o(v, ptr,
+            {"id", "kind", "target", "state", "priority", "attempts", "next_run_at", "progress", "error",
+             "created_at", "updated_at"});
+    Job out;
+    out.id = o->id("id");
+    out.kind = o->enum_of<ServerJobKind>("kind");
+    o->require_present("target");
+    out.target = o->str_opt("target", valid_stored_job_target, "target");
+    out.state = o->enum_of<ServerJobState>("state");
+    out.priority = o->small_int("priority", 0, 100);
+    out.attempts = o->small_int("attempts", 0, 1000);
+    out.next_run_at = o->unix_ms_opt("next_run_at");
+    {
+        Scope p(o->child("progress"), child_pointer(ptr, "progress"), {"done", "total"});
+        out.progress_done = p->unix_ms("done");
+        out.progress_total = p->unix_ms("total");
+        p.done();
+    }
+    if (const json::value* e = o->find("error")) {
+        Scope eo(*e, child_pointer(ptr, "error"), {"code", "detail"});
+        JobError err;
+        err.code = eo->enum_of<ErrorCode>("code");
+        err.detail = eo->str_opt("detail", valid_job_detail, "detail");
+        eo.done();
+        out.error = std::move(err);
+    }
+    out.created_at = o->unix_ms("created_at");
+    out.updated_at = o->unix_ms("updated_at");
+    o.done();
+    return out;
+}
+
+json::value to_value(const Job& v) {
+    json::value error = nullptr;
+    if (v.error) {
+        json::object e{{"code", std::string(to_string(v.error->code))}};
+        if (v.error->detail) {
+            e["detail"] = *v.error->detail;
+        }
+        error = std::move(e);
+    }
+    return json::object{{"id", v.id},
+                        {"kind", std::string(to_string(v.kind))},
+                        {"target", opt_value(v.target)},
+                        {"state", std::string(to_string(v.state))},
+                        {"priority", v.priority},
+                        {"attempts", v.attempts},
+                        {"next_run_at", opt_value(v.next_run_at)},
+                        {"progress", json::object{{"done", v.progress_done}, {"total", v.progress_total}}},
+                        {"error", std::move(error)},
+                        {"created_at", v.created_at},
+                        {"updated_at", v.updated_at}};
+}
+
+// Obiekt ustawień: tylko klucze z `kSettings`, wartości w zakresie; `allow_null` dla `SettingsPatch`.
+template <class Map>
+Map read_settings(const json::value& v, const std::string& ptr, bool allow_null) {
+    const json::object* obj = v.if_object();
+    if (obj == nullptr) {
+        invalid(ptr, "oczekiwano obiektu");
+    }
+    Map out;
+    for (const auto& kv : *obj) {
+        const std::string key(kv.key());
+        const SettingSpec* spec = setting_spec(key);
+        const std::string p = child_pointer(ptr, key);
+        if (spec == nullptr) {
+            invalid(p, "nieznany klucz ustawienia");
+        }
+        if (kv.value().is_null()) {
+            if (!allow_null) {
+                invalid(p, "oczekiwano liczby całkowitej");
+            }
+            if constexpr (std::is_same_v<typename Map::mapped_type, std::optional<int>>) {
+                out[key] = std::nullopt;
+            }
+            continue;
+        }
+        if (!kv.value().is_int64() || kv.value().get_int64() < spec->min ||
+            kv.value().get_int64() > spec->max) {
+            invalid(p, "liczba poza zakresem");
+        }
+        out[key] = static_cast<int>(kv.value().get_int64());
+    }
+    return out;
+}
+
+json::object settings_value(const Settings& s) {
+    json::object o;
+    for (const auto& [k, v] : s) {
+        o[k] = v;
+    }
+    return o;
+}
+
 AdminUser read_admin_user(const json::value& v, const std::string& ptr) {
     Scope o(v, ptr, {"id", "login", "role", "steam_id64", "created_at", "disabled_at", "devices"});
     AdminUser out;
@@ -2155,6 +2266,88 @@ std::string to_json(const SecretStatusList& v) {
 
 std::string to_json(const SecretPut& v) {
     return dump(json::object{{"value", v.value}});
+}
+
+const SettingSpec* setting_spec(std::string_view key) noexcept {
+    const auto it = std::ranges::find(kSettings, key, &SettingSpec::key);
+    return it == kSettings.end() ? nullptr : &*it;
+}
+
+ParseResult<Job> parse_job(std::string_view body) noexcept {
+    return parse_dto<Job>(body, kMaxResponseBody, [](const json::value& v) { return read_job(v, ""); });
+}
+
+ParseResult<JobPage> parse_job_page(std::string_view body) noexcept {
+    return parse_dto<JobPage>(body, kMaxResponseBody, [](const json::value& v) {
+        Scope o(v, "", {"items", "next_cursor"});
+        JobPage out;
+        out.items = o->array("items", kMaxAdminPage, read_job);
+        o->require_present("next_cursor");
+        out.next_cursor = o->str_opt("next_cursor", valid_page_cursor, "next_cursor");
+        o.done();
+        return out;
+    });
+}
+
+ParseResult<JobCreate> parse_job_create(std::string_view body) noexcept {
+    return parse_dto<JobCreate>(body, 1024, [](const json::value& v) {
+        Scope o(v, "", {"kind", "target"});
+        JobCreate out;
+        out.kind = o->enum_of<ServerJobKind>("kind");
+        out.target = o->str_opt("target", valid_job_target, "target");
+        o.done();
+        return out;
+    });
+}
+
+ParseResult<SettingsView> parse_settings_view(std::string_view body) noexcept {
+    return parse_dto<SettingsView>(body, kMaxResponseBody, [](const json::value& v) {
+        Scope o(v, "", {"values", "defaults"});
+        SettingsView out;
+        out.values = read_settings<Settings>(o->child("values"), "/values", false);
+        out.defaults = read_settings<Settings>(o->child("defaults"), "/defaults", false);
+        o.done();
+        return out;
+    });
+}
+
+ParseResult<SettingsPatch> parse_settings_patch(std::string_view body) noexcept {
+    return parse_dto<SettingsPatch>(body, 8192, [](const json::value& v) {
+        SettingsPatch out;
+        out.changes = read_settings<std::map<std::string, std::optional<int>, std::less<>>>(v, "", true);
+        if (out.changes.empty()) {
+            invalid("", "co najmniej jedno ustawienie");
+        }
+        return out;
+    });
+}
+
+std::string to_json(const Job& v) {
+    return dump(to_value(v));
+}
+
+std::string to_json(const JobPage& v) {
+    return dump(json::object{{"items", items_of(v.items)}, {"next_cursor", opt_value(v.next_cursor)}});
+}
+
+std::string to_json(const JobCreate& v) {
+    json::object o{{"kind", std::string(to_string(v.kind))}};
+    if (v.target) {
+        o["target"] = *v.target;
+    }
+    return dump(o);
+}
+
+std::string to_json(const SettingsView& v) {
+    return dump(json::object{{"values", settings_value(v.values)}, {"defaults", settings_value(v.defaults)}});
+}
+
+std::string to_json(const SettingsPatch& v) {
+    json::object o;
+    for (const auto& [k, val] : v.changes) {
+        o[k] = val ? json::value(*val) : json::value(nullptr);
+    }
+    return dump(o);
 }
 
 }  // namespace es::api
