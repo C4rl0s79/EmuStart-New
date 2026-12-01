@@ -159,3 +159,41 @@ TEST_CASE("DTO: kazdy ErrorCode daje Problem, ktory przechodzi parse_problem", "
         CHECK(parsed->status == http_status(code));
     }
 }
+
+TEST_CASE("DTO round-trip: UpdateCheckRequest i UpdateCheckResponse", "[fast][dto]") {
+    check_round_trip(UpdateCheckRequest{{{"gog:1207664663", kSha}, {"emu:retroarch:stable", kSha}}},
+                     parse_update_check_request);
+    check_round_trip(UpdateCheckResponse{{{"gog:1", kSha}}, {"bios:psx", "client:windows"}},
+                     parse_update_check_response);
+    check_round_trip(UpdateCheckResponse{}, parse_update_check_response);
+}
+
+TEST_CASE("DTO: UpdateCheckRequest odrzuca duplikat, pusta liste, zle id i hash", "[fast][dto]") {
+    const auto code = [](std::string_view body) {
+        const auto r = parse_update_check_request(body);
+        REQUIRE_FALSE(r.has_value());
+        return r.error().code;
+    };
+    const std::string item = R"({"package":"gog:1","index_sha256":")" + kSha + R"("})";
+    CHECK(code(R"({"items":[)" + item + "," + item + "]}") == ErrorCode::validation_failed);
+    CHECK(code(R"({"items":[]})") == ErrorCode::validation_failed);
+    CHECK(code(R"({"items":[{"package":"gog:x","index_sha256":")" + kSha + R"("}]})") ==
+          ErrorCode::validation_failed);
+    CHECK(code(R"({"items":[{"package":"gog:1","index_sha256":"ABC"}]})") == ErrorCode::validation_failed);
+}
+
+TEST_CASE("DTO: id pakietu wedlug rodzaju (C-24)", "[fast][dto]") {
+    CHECK(package_kind_of("gog:1207664663") == PackageKind::gog_game);
+    CHECK(package_kind_of("gogr:MSVC2017_x64") == PackageKind::gog_redist);
+    CHECK(package_kind_of("core:snes9x:nightly") == PackageKind::emu_core);
+    CHECK(package_kind_of("client:windows") == PackageKind::client_app);
+    CHECK_FALSE(package_kind_of("gog:12a").has_value());
+    CHECK_FALSE(package_kind_of("gog:").has_value());
+    CHECK_FALSE(package_kind_of("gog:" + std::string(21, '1')).has_value());
+    CHECK_FALSE(package_kind_of("emu:RetroArch:stable").has_value());
+    CHECK_FALSE(package_kind_of("emu:retroarch:beta").has_value());
+    CHECK_FALSE(package_kind_of("gogr:MSVC 2017").has_value());
+    CHECK_FALSE(package_kind_of("client:linux").has_value());
+    CHECK_FALSE(package_kind_of("").has_value());
+    CHECK_FALSE(valid_package_id(PackageKind::gog_game, "gogx:1"));
+}

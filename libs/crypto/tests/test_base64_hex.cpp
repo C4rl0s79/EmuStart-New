@@ -44,3 +44,15 @@ TEST_CASE("hex: round-trip i bledy", "[fast][hex]") {
     CHECK(from_hex("zz").error().code == es::common::Errc::invalid_argument);
     CHECK(from_hex("0x").error().code == es::common::Errc::invalid_argument);
 }
+
+TEST_CASE("sha256_from_hex: tylko 64 male znaki hex", "[fast][crypto]") {
+    const std::string ok(64, 'a');
+    const auto d = es::crypto::sha256_from_hex(ok);
+    REQUIRE(d.has_value());
+    CHECK((*d)[0] == 0xaa);
+    CHECK(es::crypto::to_hex(*d) == ok);
+    CHECK_FALSE(es::crypto::sha256_from_hex(std::string(64, 'A')).has_value());
+    CHECK_FALSE(es::crypto::sha256_from_hex(std::string(63, 'a')).has_value());
+    CHECK_FALSE(es::crypto::sha256_from_hex(std::string(64, 'g')).has_value());
+    CHECK_FALSE(es::crypto::sha256_from_hex("").has_value());
+}

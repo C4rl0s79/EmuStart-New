@@ -249,14 +249,90 @@ Response from_parse(const api::ParseResult<T>& r) {
     return problem(api::make_problem(r.error()));
 }
 
+// Okno minutowe licznika na urządzenie: true = limit przekroczony.
+bool over_limit(std::pair<std::int64_t, int>& slot, std::int64_t now_ms, int per_minute) {
+    auto& [window, count] = slot;
+    const std::int64_t minute = now_ms / 60'000;
+    if (window != minute) {
+        window = minute;
+        count = 0;
+    }
+    return ++count > per_minute;
+}
+
+// Id pakietu z dwukropkiem jest dopuszczalne literalnie i jako `%3A` (openapi `PackageIdPath`): jedno
+// dekodowanie procentowe; wynik i tak przechodzi walidację id.
+std::optional<std::string> decode_once(std::string_view s) {
+    std::string out;
+    out.reserve(s.size());
+    for (std::size_t i = 0; i < s.size(); ++i) {
+        if (s[i] != '%') {
+            out.push_back(s[i]);
+            continue;
+        }
+        if (i + 2 >= s.size()) {
+            return std::nullopt;
+        }
+        const auto bytes = crypto::from_hex(s.substr(i + 1, 2));
+        if (!bytes || bytes->size() != 1) {
+            return std::nullopt;
+        }
+        out.push_back(static_cast<char>((*bytes)[0]));
+        i += 2;
+    }
+    return out;
+}
+
+// Jeden zakres `Range: bytes=a-b | a- | -n` w obrębie `size` bajtów → [first, last]; nullopt = zły zakres.
+std::optional<std::pair<std::uint64_t, std::uint64_t>> byte_range(std::string_view header,
+                                                                  std::uint64_t size) {
+    constexpr std::string_view kUnit = "bytes=";
+    if (!header.starts_with(kUnit) || size == 0) {
+        return std::nullopt;
+    }
+    const std::string_view spec = header.substr(kUnit.size());
+    const std::size_t dash = spec.find('-');
+    if (dash == std::string_view::npos || spec.find(',') != std::string_view::npos) {
+        return std::nullopt;
+    }
+    const auto number = [](std::string_view t) -> std::optional<std::uint64_t> {
+        if (t.empty() || t.size() > 19 ||
+            !std::ranges::all_of(t, [](char c) { return c >= '0' && c <= '9'; })) {
+            return std::nullopt;
+        }
+        std::uint64_t v = 0;
+        for (const char c : t) {
+            v = v * 10 + static_cast<std::uint64_t>(c - '0');
+        }
+        return v;
+    };
+    const std::string_view a = spec.substr(0, dash);
+    const std::string_view b = spec.substr(dash + 1);
+    if (a.empty()) {  // sufiks: ostatnie n bajtów
+        const auto n = number(b);
+        if (!n || *n == 0) {
+            return std::nullopt;
+        }
+        return std::pair{size - std::min(*n, size), size - 1};
+    }
+    const auto first = number(a);
+    const auto last = b.empty() ? std::optional<std::uint64_t>(size - 1) : number(b);
+    if (!first || !last || *first > *last || *first >= size) {
+        return std::nullopt;
+    }
+    return std::pair{*first, std::min(*last, size - 1)};
+}
+
 }  // namespace
 
 Dispatcher::Dispatcher(app::AuthService& auth, app::LibraryService& library, app::GameService& games,
-                       app::MediaService& media, ServerIdentity identity, std::function<app::UnixMs()> now)
+                       app::MediaService& media, app::PackageService& packages, ServerIdentity identity,
+                       std::function<app::UnixMs()> now)
     : auth_(&auth),
       library_(&library),
       games_(&games),
       media_(&media),
+      packages_(&packages),
       identity_(std::move(identity)),
       now_(std::move(now)) {
     for (std::string& h : identity_.hosts) {
@@ -475,13 +551,7 @@ Response Dispatcher::handle(const Request& req, const Context& ctx) {
         }
         case api::RouteId::getMedia: {
             constexpr int kMediaPerMinute = 600;
-            auto& [window, count] = media_rate_[principal->device.id];
-            const std::int64_t minute = now_() / 60'000;
-            if (window != minute) {
-                window = minute;
-                count = 0;
-            }
-            if (++count > kMediaPerMinute) {
+            if (over_limit(media_rate_[principal->device.id], now_(), kMediaPerMinute)) {
                 return problem(ErrorCode::rate_limited);
             }
             const auto variant = api::parse_media_query(query);
@@ -512,6 +582,109 @@ Response Dispatcher::handle(const Request& req, const Context& ctx) {
             res.set(bhttp::field::content_type, (*file)->mime);
             res.body() = std::move(*bytes);
             return res;
+        }
+        case api::RouteId::getPackageIndex: {
+            const auto pkg = decode_once(m->param("pkg").value_or(""));
+            if (!pkg) {
+                return problem(ErrorCode::validation_failed, "pkg");
+            }
+            const auto hex = packages_->current_index(*pkg);
+            if (!hex) {
+                return problem(hex.error());
+            }
+            if (!*hex) {
+                return problem(ErrorCode::not_found);
+            }
+            const std::string etag = "\"" + **hex + "\"";
+            Response res{bhttp::status::ok, 11};
+            res.set(bhttp::field::etag, etag);
+            res.set("X-Es-Index-Sha256", **hex);
+            res.set(bhttp::field::cache_control, "no-cache");
+            if (etag_matches(req, etag)) {
+                res.result(bhttp::status::not_modified);
+                return res;
+            }
+            auto bytes = packages_->index_bytes(**hex);
+            if (!bytes) {
+                return problem(bytes.error());
+            }
+            res.set(bhttp::field::content_type, "application/json");
+            res.body() = std::move(*bytes);
+            return res;
+        }
+        case api::RouteId::getManifest: {
+            const std::string_view sha = m->param("sha256").value_or("");
+            auto bytes = packages_->manifest(sha, now_());
+            if (!bytes) {
+                return problem(bytes.error());
+            }
+            if (!*bytes) {
+                return problem(ErrorCode::not_found);
+            }
+            const std::string etag = "\"" + std::string(sha) + "\"";
+            Response res{bhttp::status::ok, 11};
+            res.set(bhttp::field::etag, etag);
+            res.set(bhttp::field::cache_control, "private, max-age=31536000, immutable");
+            if (etag_matches(req, etag)) {
+                res.result(bhttp::status::not_modified);
+                return res;
+            }
+            res.set(bhttp::field::content_type, "application/json");
+            res.body() = std::move(**bytes);
+            return res;
+        }
+        case api::RouteId::getChunk: {
+            const auto pkg = decode_once(m->param("pkg").value_or(""));
+            if (!pkg) {
+                return problem(ErrorCode::validation_failed, "pkg");
+            }
+            const std::string_view sha = m->param("sha256").value_or("");
+            auto chunk = packages_->chunk(*pkg, m->param("index_sha256").value_or(""), sha, now_());
+            if (!chunk) {
+                return problem(chunk.error());
+            }
+            const std::uint64_t csize = chunk->bytes.size();
+            Response res{bhttp::status::ok, 11};
+            res.set(bhttp::field::etag, "\"" + std::string(sha) + "\"");
+            res.set(bhttp::field::cache_control, "private, max-age=31536000, immutable");
+            res.set(bhttp::field::accept_ranges, "bytes");
+            res.set("X-Es-Chunk-Comp", api::to_string(chunk->comp));
+            res.set("X-Es-Chunk-Size", std::to_string(chunk->size));
+            res.set(bhttp::field::content_type, "application/octet-stream");
+            if (const auto range = req.find(bhttp::field::range); range != req.end()) {
+                const auto r = byte_range(range->value(), csize);
+                if (!r) {
+                    api::Problem p = api::make_problem(ErrorCode::bad_request, "zły zakres");
+                    p.status = 416;
+                    Response bad = problem(p);
+                    bad.set(bhttp::field::content_range, "bytes */" + std::to_string(csize));
+                    return bad;
+                }
+                res.result(bhttp::status::partial_content);
+                res.set(bhttp::field::content_range, "bytes " + std::to_string(r->first) + "-" +
+                                                         std::to_string(r->second) + "/" +
+                                                         std::to_string(csize));
+                res.body() = chunk->bytes.substr(static_cast<std::size_t>(r->first),
+                                                 static_cast<std::size_t>(r->second - r->first + 1));
+                return res;
+            }
+            res.body() = std::move(chunk->bytes);
+            return res;
+        }
+        case api::RouteId::checkUpdates: {
+            constexpr int kChecksPerMinute = 12;
+            if (over_limit(updates_rate_[principal->device.id], now_(), kChecksPerMinute)) {
+                return problem(ErrorCode::rate_limited);
+            }
+            const auto body = api::parse_update_check_request(req.body());
+            if (!body) {
+                return from_parse(body);
+            }
+            const auto res = packages_->check(*body);
+            if (!res) {
+                return problem(res.error());
+            }
+            return json_response(bhttp::status::ok, api::to_json(*res));
         }
         default:
             // Trasy kolejnych ścieżek (biblioteka, pakiety, media...) jeszcze nie istnieją.

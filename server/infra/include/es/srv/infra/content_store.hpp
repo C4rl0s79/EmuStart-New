@@ -9,6 +9,7 @@
 // wyłącznie z SHA-256. Najpierw pliki (atomowo), potem wiersze: przerwanie zostawia najwyżej osierocone pliki
 // (sprząta je GC), nigdy wiersz bez pliku.
 
+#include "es/api/dto.hpp"
 #include "es/api/enums.hpp"
 #include "es/crypto/hash.hpp"
 #include "es/manifest/manifest.hpp"
@@ -94,6 +95,38 @@ public:
     [[nodiscard]] ContentResult<std::optional<StoredChunk>> find_chunk(const crypto::Sha256Digest& sha);
     // ChunkSet wersji (plik sprawdzony z SHA-256 z bazy).
     [[nodiscard]] ContentResult<ChunkSet> chunk_set(domain::Id version_id);
+
+    // ------------------------------------------------------------------- serwowanie (ADR 0002, openapi)
+    // `index_sha256` wersji `current` pakietu; nullopt = brak pakietu albo wersji `current`.
+    [[nodiscard]] ContentResult<std::optional<crypto::Sha256Digest>> current_index(
+        std::string_view package_id);
+    // Wersja `index_sha256` pakietu, jeśli wolno ją serwować: `current` albo `retiring` z `retire_after >
+    // now` (wycofana `revoke now` jest `retired`). `package_known = false` → nieznany pakiet (404),
+    // `version_id` puste przy znanym pakiecie → wersja niedostępna (410).
+    struct VersionLookup {
+        bool package_known = false;
+        std::optional<domain::Id> version_id;
+    };
+    [[nodiscard]] ContentResult<VersionLookup> servable_version(std::string_view package_id,
+                                                                const crypto::Sha256Digest& index_sha,
+                                                                domain::UnixMs now);
+    // Czy manifest należy do co najmniej jednej wersji do serwowania.
+    [[nodiscard]] ContentResult<bool> manifest_servable(const crypto::Sha256Digest& sha, domain::UnixMs now);
+    // Bajty dokumentu z dysku po sprawdzeniu SHA-256 (`io_error`, gdy pliku brak albo zmienił się).
+    [[nodiscard]] ContentResult<std::string> read_index(const crypto::Sha256Digest& sha) const;
+    [[nodiscard]] ContentResult<std::string> read_manifest(const crypto::Sha256Digest& sha) const;
+    // Bajty chunka `store` w postaci przechowywanej (kontrola `csize`; treść sprawdza klient).
+    // shortcut: cały chunk (≤ 32 MiB) w pamięci; strumień po 1 MiB przy spięciu `es-server` (ARCHITECTURE
+    // §5).
+    [[nodiscard]] static ContentResult<std::string> read_chunk(const StoredChunk& chunk);
+    // `POST /updates/check`: `changed` = inny `index_sha256` wersji `current`, `gone` = brak pakietu albo
+    // `current`. Bez zapisu.
+    [[nodiscard]] ContentResult<api::UpdateCheckResponse> check_updates(
+        const std::vector<api::PackageVersionRef>& items);
+    // `revoke now` (T-86): wersja → `retired` z `revoked_at`, od razu niedostępna. Jeśli była `current`,
+    // najnowsza niewycofana `retiring` wraca do `current`; bez niej pakiet nie ma `current`. Jedna
+    // transakcja.
+    [[nodiscard]] ContentResult<void> revoke_now(domain::Id version_id, domain::UnixMs now);
 
 private:
     std::filesystem::path dir_;
