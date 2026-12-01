@@ -84,6 +84,8 @@ struct Fixture {
     infra::TlsMaterial tls;
     infra::LibraryStore library_store;
     app::LibraryService library;
+    infra::GameStore game_store;
+    app::GameService games;
     Dispatcher dispatcher;
     EventHub hub;
     std::map<std::string, std::string> device_tokens;  // login → token ostatniego urządzenia
@@ -109,7 +111,9 @@ struct Fixture {
           tls(material(dir.path)),
           library_store(db),
           library(library_store),
-          dispatcher(auth, library,
+          game_store(db),
+          games(library_store, game_store, app::GameConfig{}, [this] { return clock.load(); }),
+          dispatcher(auth, library, games,
                      ServerIdentity{std::string(32, 'a'), "Dom", "0.1.0", tls.spki_sha256, {"127.0.0.1"}},
                      [this] { return clock.load(); }),
           hub(auth, library_store, hub_options, [this] { return clock.load(); }) {

@@ -32,6 +32,8 @@ struct Server {
     app::AuthService auth;
     infra::LibraryStore library_store;
     app::LibraryService library;
+    infra::GameStore game_store;
+    app::GameService games;
     Dispatcher dispatcher;
 
     static infra::Database migrated() {
@@ -47,8 +49,10 @@ struct Server {
           auth(store, hasher, app::AuthConfig{std::string(32, 'a')}, [this] { return clock; }),
           library_store(db),
           library(library_store),
+          game_store(db),
+          games(library_store, game_store, app::GameConfig{}, [this] { return clock; }),
           dispatcher(
-              auth, library,
+              auth, library, games,
               ServerIdentity{
                   std::string(32, 'a'), "Dom", "0.1.0", std::string(64, 'b'), {"emustart.lan", "127.0.0.1"}},
               [this] { return clock; }) {
@@ -253,4 +257,40 @@ TEST_CASE("Dyspozytor: GET /library - token, tryby zapytania, 400 i 422", "[fast
           bhttp::status::bad_request);
     CHECK(s.call(bhttp::verb::get, "/api/v1/library?limit=0", {}, token).result_int() == 422);
     CHECK(s.call(bhttp::verb::get, "/api/v1/library?cursor=zzz", {}, token).result_int() == 422);
+}
+
+TEST_CASE("Dyspozytor: GET /games/{id} - ETag, If-None-Match 304, 404 i 422", "[fast][http][games]") {
+    Server s;
+    domain::Game g;
+    g.title = "Gra";
+    g.sort_title = "gra";
+    const auto game = s.library_store.save_game(g).value();
+    REQUIRE(s.games.save_description(game.id, es::api::DescriptionSource::manual, "pl", "<p>Opis</p>")
+                .has_value());
+    const auto [device_token, token] = s.login("alice");
+    const std::string path = "/api/v1/games/" + std::to_string(game.id);
+
+    CHECK(s.call(bhttp::verb::get, path).result() == bhttp::status::unauthorized);
+    const Response ok = s.call(bhttp::verb::get, path, {}, token);
+    REQUIRE(ok.result() == bhttp::status::ok);
+    CHECK(ok[bhttp::field::cache_control] == "no-cache");
+    const std::string etag(ok[bhttp::field::etag]);
+    CHECK(etag.size() == 66);
+    const auto details = es::api::parse_game_details(ok.body()).value();
+    CHECK(details.description->blocks.at(0).spans.at(0).t == "Opis");
+
+    Request again{bhttp::verb::get, path, 11};
+    again.set(bhttp::field::host, "emustart.lan");
+    again.set(bhttp::field::authorization, "Bearer " + token);
+    again.set(bhttp::field::if_none_match, "\"inny\", W/" + etag);
+    const Response cached = s.dispatcher.handle(again, Context{NetworkZone::private_, "192.168.1.5"});
+    CHECK(cached.result() == bhttp::status::not_modified);
+    CHECK(cached.body().empty());
+
+    REQUIRE(s.games.save_description(game.id, es::api::DescriptionSource::manual, "pl", "Nowy").has_value());
+    CHECK(s.dispatcher.handle(again, Context{NetworkZone::private_, "192.168.1.5"}).result() ==
+          bhttp::status::ok);
+
+    CHECK(s.call(bhttp::verb::get, "/api/v1/games/999", {}, token).result() == bhttp::status::not_found);
+    CHECK(s.call(bhttp::verb::get, "/api/v1/games/0", {}, token).result_int() == 422);
 }

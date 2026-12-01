@@ -86,3 +86,50 @@ TEST_CASE("Zapytanie /library: tryby, limity i bledy 400/422", "[fast][dto][libr
         CHECK(parse_library_query(bad).error().code == ErrorCode::validation_failed);
     }
 }
+
+TEST_CASE("DTO round-trip: GameDetails pelne i minimalne, odrzucenia", "[fast][dto][games]") {
+    GameDetails d;
+    d.id = 4;
+    d.source = GameSource::gog;
+    d.title = "Gra";
+    d.sort_title = "gra";
+    d.rev = 9;
+    const auto minimal = parse_game_details(to_json(d));
+    REQUIRE(minimal.has_value());
+    CHECK(*minimal == d);
+
+    d.system_id = "psx";
+    d.year = 2001;
+    d.ext = GameExt{"1207664663", 220};
+    d.meta = GameMeta{"Studio", "Wydawca", std::vector<std::string>{"RPG"}, "2000-02-29", "SLUS-00001", 2};
+    d.description =
+        GameDescription{{{DescriptionBlockType::heading, {{"Nagłówek", true, false}}},
+                         {DescriptionBlockType::paragraph, {{"a", false, false}, {"b", false, true}}}},
+                        DescriptionSource::gog,
+                        "pt-BR",
+                        DescriptionRefState::resolved};
+    d.languages = {"en", "pl"};
+    const std::string json = to_json(d);
+    INFO(json);
+    const auto full = parse_game_details(json);
+    REQUIRE(full.has_value());
+    CHECK(*full == d);
+
+    const auto replace = [&](const std::string& from, const std::string& to) {
+        std::string t = json;
+        const auto at = t.find(from);
+        REQUIRE(at != std::string::npos);
+        return t.replace(at, from.size(), to);
+    };
+    CHECK_FALSE(parse_game_details(replace("\"media\":[]", "\"media\":[{}]")).has_value());
+    CHECK_FALSE(parse_game_details(replace("2000-02-29", "2001-02-29")).has_value());
+    CHECK_FALSE(parse_game_details(replace("\"pt-BR\"", "\"p\"")).has_value());
+    CHECK_FALSE(
+        parse_game_details(replace("\"spans\":[{\"t\":\"a\"}", "\"spans\":[{\"t\":\"\"}")).has_value());
+    CHECK_FALSE(parse_game_details(replace("[\"en\",\"pl\"]", "[\"en\",\"en\"]")).has_value());
+    CHECK_FALSE(parse_game_details(replace("\"steam_appid\":220", "\"steam_appid\":4294967296")).has_value());
+    CHECK(parse_description_blocks("[]").value().empty());
+    CHECK_FALSE(parse_description_blocks(R"([{"type":"paragraph","spans":[]}])").has_value());
+    CHECK_FALSE(
+        parse_description_blocks("[{\"type\":\"paragraph\",\"spans\":[{\"t\":\"a\\u0001\"}]}]").has_value());
+}

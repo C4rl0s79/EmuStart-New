@@ -5,6 +5,32 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 3b-4a — sanityzator opisów i `GET /games/{id}` (2026-12-01)
+
+3b-4 podzielone: 3b-4a (ten PR) — opisy (ADR 0012, T-63, R3-16) i szczegóły gry; 3b-4b — grafiki (ADR 0020,
+T-65, T-66: dekodowanie w osobnym procesie, ponowne kodowanie, warianty, `GET /media/{sha256}`). Zmienia / dodaje:
+- `es_api`: DTO `DescriptionBlock`/`DescriptionSpan`, `GameDescription`, `GameDetails` (bez `variants` i `me`,
+  które przyjdą z ROM-ami i grami na koncie), `to_json` i ścisłe `parse_game_details`, `parse_description_blocks`.
+- `es_srv_domain`: sanityzator HTML na tokenizerze (bez wyrażeń regularnych): zostają akapity, nagłówki, elementy
+  list, pogrubienie i kursywa; znaczniki spoza listy usuwane z zachowaniem tekstu, zawartość `script`, `style`,
+  `template`, `svg`, `math` i podobnych usuwana w całości, komentarze i deklaracje pomijane, encje (nazwane z małej
+  tablicy i liczbowe) dekodowane do tekstu, znaki sterujące usuwane, niepoprawny UTF-8 → U+FFFD, białe znaki
+  zwijane; limity kontraktu (span ≤ 4096 znaków, ≤ 64 spany w bloku, ≤ 512 bloków) przez podział, nie przez błąd.
+  Wykrywanie odwołań `Product Description|Feature NNNNNN` (ADR 0012) bez ich rozwiązywania (GOG, etap 5a).
+  Kolejność źródeł: wybór administratora, potem ręczny > GOG > Steam > IGDB > plik lokalny; język z listy
+  serwera (domyślnie `pl`, `en`), potem pierwszy dostępny.
+- `es_srv_infra`: `GameStore` — metadane (`game_meta`), identyfikatory zewnętrzne (`game_ext_ids`), opisy
+  (`descriptions`, `description_choice`): zapis i odczyt.
+- `es_srv_app`: `GameService` — zapis opisu (sanityzacja i stan odwołania przy zapisie; `text_raw` zostaje
+  w bazie do diagnostyki) i szczegóły gry; `media`, `packages`, `dlcs` puste do kolejnych ścieżek.
+- `es_srv_http`: trasa `GET /games/{id}`: ETag = SHA-256 treści, `If-None-Match` → 304, `Cache-Control: no-cache`,
+  usunięta lub nieznana gra → 404.
+- Testy `fast`: wektory OWASP XSS (R3-16) — w wyniku nie ma znaczników, atrybutów, schematów URL ani tekstu
+  skryptów; zagnieżdżenia, niezamknięte znaczniki, encje, limity podziału; round-trip DTO; ETag i 304.
+
+Czego NIE dotyka: rozwiązywania odwołań przez API GOG (5a), pobierania opisów ze Steam i IGDB, panelu z ręcznym
+opisem (3d-2), grafik (3b-4b), zdarzenia `game.changed` (pojawi się z pierwszym producentem zmian opisu).
+
 ### Plan: Etap 3b-3b — WebSocket `/events` i hub delt biblioteki (2026-12-01)
 
 Źródło: docs/api/events.md (§2 połączenie, §3 ramka, §4.2–4.4, §4.9, §4.11, §5, §6), openapi `openEvents`, ADR 0007.
