@@ -1,3 +1,7 @@
+# Biblioteki klienta bez Qt (budowane zawsze, testowane w CI bez Qt).
+add_subdirectory(infra)
+add_subdirectory(app)
+
 # es-launcher: bez Qt (EmuStart.exe: start klienta, --apply-update, rollback; Etap 8).
 es_add_executable(es-launcher SOURCES launcher/main.cpp LINK es::common es::crypto)
 

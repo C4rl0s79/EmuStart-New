@@ -1,0 +1,190 @@
+// Klient HTTPS (ADR 0006, ADR 0007, R3-11): pin SPKI w handshake, lista adresów, ponowienia, limity.
+#include "es/net/https_client.hpp"
+#include "es/srv/infra/cert_store.hpp"
+#include "es/srv/infra/secret_store.hpp"
+
+#include <boost/asio/io_context.hpp>
+#include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/ssl.hpp>
+#include <boost/beast/core/flat_buffer.hpp>
+#include <boost/beast/http.hpp>
+#include <boost/beast/ssl/ssl_stream.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <atomic>
+#include <filesystem>
+#include <random>
+#include <string>
+#include <thread>
+
+using namespace es::net;
+namespace asio = boost::asio;
+namespace ssl = asio::ssl;
+namespace beast = boost::beast;
+namespace bhttp = beast::http;
+using tcp = asio::ip::tcp;
+
+namespace {
+
+struct Dir {
+    std::filesystem::path path =
+        std::filesystem::temp_directory_path() / ("es_net_test_" + std::to_string(std::random_device{}()));
+    Dir() { std::filesystem::create_directories(path); }
+    Dir(const Dir&) = delete;
+    Dir& operator=(const Dir&) = delete;
+    ~Dir() {
+        std::error_code ec;
+        std::filesystem::remove_all(path, ec);
+    }
+};
+
+es::srv::infra::TlsMaterial material(const Dir& dir) {
+    auto secrets = es::srv::infra::SecretStore::open(dir.path / "secrets.bin").value();
+    es::srv::infra::CertStore certs(dir.path / "tls", secrets);
+    return certs.load_or_create({{"localhost"}, {"127.0.0.1"}}).value();
+}
+
+// Serwer TLS obsługujący `connections` połączeń po kolei: zapisuje, czy dotarły bajty aplikacyjne i nagłówek
+// `Authorization`, odpowiada `body`.
+class TestServer {
+public:
+    TestServer(const es::srv::infra::TlsMaterial& tls, int connections, std::string body = "ok")
+        : ctx_(ssl::context::tls_server),
+          acceptor_(ioc_, tcp::endpoint(asio::ip::make_address("127.0.0.1"), 0)) {
+        ctx_.use_certificate_chain(asio::buffer(tls.cert_pem));
+        const std::string key(tls.key_pem.reveal());
+        ctx_.use_private_key(asio::buffer(key), ssl::context::pem);
+        thread_ = std::thread([this, connections, body = std::move(body)] {
+            for (int i = 0; i < connections; ++i) {
+                beast::ssl_stream<tcp::socket> stream(ioc_, ctx_);
+                boost::system::error_code ec;
+                acceptor_.accept(stream.next_layer(), ec);
+                if (ec) {
+                    return;
+                }
+                stream.handshake(ssl::stream_base::server, ec);
+                if (ec) {
+                    ++handshake_failures;
+                    continue;
+                }
+                beast::flat_buffer buf;
+                bhttp::request<bhttp::string_body> req;
+                bhttp::read(stream, buf, req, ec);
+                if (ec) {
+                    continue;
+                }
+                ++requests;
+                authorization = std::string(req[bhttp::field::authorization]);
+                bhttp::response<bhttp::string_body> res{bhttp::status::ok, 11};
+                res.body() = body;
+                res.prepare_payload();
+                bhttp::write(stream, res, ec);
+                stream.shutdown(ec);
+            }
+        });
+    }
+    TestServer(const TestServer&) = delete;
+    TestServer& operator=(const TestServer&) = delete;
+    ~TestServer() { join(); }
+    // Czeka na obsłużenie zadanej liczby połączeń (albo zamknięcie nasłuchu); potem liczniki są ostateczne.
+    void join() {
+        if (thread_.joinable()) {
+            thread_.join();
+        }
+        boost::system::error_code ec;
+        acceptor_.close(ec);
+    }
+    [[nodiscard]] Endpoint endpoint() const { return {"127.0.0.1", acceptor_.local_endpoint().port()}; }
+
+    std::atomic<int> requests{0};
+    std::atomic<int> handshake_failures{0};
+    std::string authorization;
+
+private:
+    asio::io_context ioc_;
+    ssl::context ctx_;
+    tcp::acceptor acceptor_;
+    std::thread thread_;
+};
+
+// Port, na którym na pewno nikt nie słucha (zajęty i zwolniony).
+std::uint16_t closed_port() {
+    asio::io_context ioc;
+    tcp::acceptor a(ioc, tcp::endpoint(asio::ip::make_address("127.0.0.1"), 0));
+    return a.local_endpoint().port();
+}
+
+HttpsOptions quick() {
+    HttpsOptions o;
+    o.timeout = std::chrono::seconds(5);
+    o.sleep = [](std::chrono::milliseconds) {};
+    return o;
+}
+
+Request get_with_token() {
+    return Request{bhttp::verb::get, "/api/v1/info", {}, std::string("esa_tajny_token")};  // skipcq: SCT-A000
+}
+
+}  // namespace
+
+TEST_CASE("es_net: przypiety klucz serwera - odpowiedz i naglowek Authorization", "[fast][net]") {
+    const Dir dir;
+    const auto tls = material(dir);
+    TestServer server(tls, 1);
+    HttpsClient client({server.endpoint()}, tls.spki_sha256, "127.0.0.1", quick());
+    const auto res = client.send(get_with_token());
+    REQUIRE(res.has_value());
+    CHECK(res->result() == bhttp::status::ok);
+    CHECK(res->body() == "ok");
+    CHECK(server.authorization == "Bearer esa_tajny_token");
+}
+
+TEST_CASE("es_net R3-11: inny klucz serwera - blad pinu, zadne dane aplikacji nie wychodza", "[fast][net]") {
+    const Dir dir;
+    const auto tls = material(dir);
+    TestServer server(tls, 1);
+    HttpsClient client({server.endpoint(), server.endpoint()}, std::string(64, 'a'), "127.0.0.1", quick());
+    const auto res = client.send(get_with_token());
+    REQUIRE_FALSE(res.has_value());
+    CHECK(res.error().code == NetErrc::pin_mismatch);
+    server.join();  // jedno połączenie: bez prób kolejnego adresu
+    CHECK(server.handshake_failures == 1);
+    CHECK(server.requests == 0);  // ani żądanie, ani nagłówek Authorization nie dotarły
+    CHECK(server.authorization.empty());
+}
+
+TEST_CASE("es_net: niedostepny pierwszy adres - nastepny z listy, potem zapamietany", "[fast][net]") {
+    const Dir dir;
+    const auto tls = material(dir);
+    TestServer server(tls, 2);
+    const Endpoint dead{"127.0.0.1", closed_port()};
+    HttpsClient client({dead, server.endpoint()}, tls.spki_sha256, "127.0.0.1", quick());
+    REQUIRE(client.send(get_with_token()).has_value());
+    CHECK(client.preferred() == server.endpoint());
+    REQUIRE(client.send(get_with_token()).has_value());  // od razu właściwy adres
+    CHECK(server.requests == 2);
+}
+
+TEST_CASE("es_net: wszystkie adresy niedostepne - ponowienia z rosnacym opoznieniem", "[fast][net]") {
+    std::vector<std::chrono::milliseconds> waits;
+    HttpsOptions o = quick();
+    o.sleep = [&waits](std::chrono::milliseconds d) { waits.push_back(d); };
+    HttpsClient client({{"127.0.0.1", closed_port()}}, std::string(64, 'a'), "127.0.0.1", o);
+    const auto res = client.send(get_with_token());
+    REQUIRE_FALSE(res.has_value());
+    CHECK(res.error().code == NetErrc::unreachable);
+    CHECK(waits == std::vector<std::chrono::milliseconds>{std::chrono::milliseconds(500),
+                                                          std::chrono::milliseconds(1000)});
+}
+
+TEST_CASE("es_net: odpowiedz ponad limit", "[fast][net]") {
+    const Dir dir;
+    const auto tls = material(dir);
+    TestServer server(tls, 1, std::string(2000, 'x'));
+    HttpsOptions o = quick();
+    o.max_response_bytes = 1000;
+    HttpsClient client({server.endpoint()}, tls.spki_sha256, "127.0.0.1", o);
+    const auto res = client.send(get_with_token());
+    REQUIRE_FALSE(res.has_value());
+    CHECK(res.error().code == NetErrc::too_large);
+}

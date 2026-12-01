@@ -1,0 +1,88 @@
+#pragma once
+
+// Klient HTTPS klienta EmuStart (ARCHITECTURE §8 `es_net`, ADR 0006, ADR 0007): TLS 1.3, przypięty SHA-256
+// SPKI serwera zamiast CA. Pin jest sprawdzany w handshake, więc przy niezgodnym kluczu nie wychodzi żaden
+// bajt aplikacyjny (ani hasło, ani `Authorization`, R3-11, T-11): to twardy błąd bez „zaufaj nowemu”. Adresy
+// serwera (LAN, Tailscale, publiczny) próbowane po kolei; ponowienia z rosnącym opóźnieniem tylko dla błędów
+// sieci. Bez logiki biznesowej i bez Qt.
+
+#include <boost/beast/http/message.hpp>
+#include <boost/beast/http/string_body.hpp>
+#include <boost/beast/http/verb.hpp>
+
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <functional>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace es::net {
+
+struct Endpoint {
+    std::string host;  // adres IP albo nazwa
+    std::uint16_t port = 0;
+    friend bool operator==(const Endpoint&, const Endpoint&) = default;
+};
+
+struct HttpsOptions {
+    std::chrono::milliseconds timeout{10'000};                // na jedno połączenie z żądaniem
+    std::size_t max_response_bytes = std::size_t{16} << 20U;  // treść odpowiedzi
+    int rounds = 3;                                           // przejścia przez listę adresów
+    std::chrono::milliseconds backoff{500};                   // przed 2. przejściem; potem ×2
+    std::function<void(std::chrono::milliseconds)> sleep;     // puste = std::this_thread::sleep_for
+};
+
+enum class NetErrc {
+    unreachable,   // żaden adres nie odpowiedział (połączenie)
+    timeout,       // przekroczony limit czasu
+    pin_mismatch,  // klucz serwera inny niż przypięty: twardy błąd, bez ponowień
+    tls,           // inny błąd TLS (np. brak TLS 1.3)
+    too_large,     // odpowiedź ponad limit
+    protocol,      // niepoprawna odpowiedź HTTP
+};
+
+struct NetError {
+    NetErrc code = NetErrc::unreachable;
+    std::string message;
+};
+
+template <class T>
+using NetResult = std::expected<T, NetError>;
+
+struct Request {
+    boost::beast::http::verb method = boost::beast::http::verb::get;
+    std::string target;                 // np. "/api/v1/info"
+    std::string body;                   // JSON albo pusty
+    std::optional<std::string> bearer;  // access_token (tylko w nagłówku, nigdy w URL)
+};
+
+using Response = boost::beast::http::response<boost::beast::http::string_body>;
+
+class HttpsClient {
+public:
+    // `spki_sha256` = 64 znaki hex (pin z kodu albo QR rejestracji, nigdy z `/info`); `host_header` = nazwa
+    // serwera dla nagłówka `Host` (jedna z `hosts` w konfiguracji serwera).
+    HttpsClient(std::vector<Endpoint> endpoints, std::string spki_sha256, std::string host_header,
+                HttpsOptions options = {});
+
+    // Odpowiedź HTTP każdego statusu (4xx/5xx to też odpowiedź); błąd tylko dla sieci, TLS i protokołu.
+    [[nodiscard]] NetResult<Response> send(const Request& request);
+
+    // Adres, który odpowiedział ostatnio (próbowany jako pierwszy przy następnym żądaniu).
+    [[nodiscard]] const Endpoint& preferred() const { return endpoints_.at(preferred_); }
+
+private:
+    [[nodiscard]] NetResult<Response> attempt(const Endpoint& endpoint, const Request& request) const;
+
+    std::vector<Endpoint> endpoints_;
+    std::string spki_sha256_;
+    std::string host_header_;
+    HttpsOptions options_;
+    std::size_t preferred_ = 0;
+};
+
+}  // namespace es::net
