@@ -5,6 +5,46 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 3c-6 — `es-imgdec`: dekodowanie grafik w izolowanym procesie (2026-12-01)
+
+Decyzje użytkownika (2026-12-01): izolacja przez AppContainer bez uprawnień (capabilities) i ACL odczytu dla
+ALL APPLICATION PACKAGES na plikach programu. Kodeki z vcpkg jak cała reszta: tryplet `x64-windows-static-md`
+linkuje je statycznie do `es-imgdec.exe`, więc ACL dotyczy exe (i ewentualnych DLL obok niego). R3-05 przechodzi do etapu 5a (GogIngest,
+`chunk_md5c`); ContentStore już odrzuca chunk o złym SHA-256. Źródło: ADR 0020, THREAT-MODEL T-65, T-66,
+ARCHITECTURE §5 (pula ≤ 2 procesy). Zmienia / dodaje:
+- vcpkg: `libwebp`, `libpng`, `libjpeg-turbo` (statycznie, tryplet projektu).
+- **`es-imgdec.exe`** (`server/helpers/imgdec/`): treść obrazu na stdin, wynik na stdout, bez plików i sieci:
+  - limity: ≤ 16 MB wejścia; wymiary czytane z nagłówka **przed** dekodowaniem, ≤ 64 Mpx i ≤ 16384 px na bok;
+    formaty PNG, JPEG, WebP rozpoznawane po sygnaturze; animacje (APNG, animowany WebP, GIF) → `unsupported`;
+  - wynik zawsze kodowany ponownie do WebP (jakość 90, z kanałem alfa): `orig` = ≤ `--orig-max` px po dłuższym
+    boku (domyślnie 2000), `wNNNN` = szerokość NNNN; nigdy powiększanie (wariant szerszy niż źródło jest
+    pomijany). Skalowanie `WebPPictureRescale`;
+  - odpowiedź: wiersz JSON (wymiary źródła, lista wariantów z wymiarami i długością), potem bajty wariantów;
+    błąd → kod wyjścia ≠ 0 i jeden wiersz JSON z kodem (`invalid`, `too_large`, `unsupported`);
+  - tryby `--probe-network <host:port>` i `--probe-file <ścieżka>` tylko do testów izolacji (próba połączenia
+    lub odczytu; w AppContainer muszą się nie udać).
+- **`es_srv_infra::ImageDecoder`** (klient procesu, tylko Windows):
+  - profil AppContainer `EmuStart.imgdec` bez capabilities; przed pierwszym użyciem ACL: odczyt i wykonanie dla
+    ALL APPLICATION PACKAGES (`S-1-15-2-1`), dopisane do exe i do każdego `*.dll` w jego katalogu, bez
+    zastępowania istniejących wpisów;
+  - Job Object: 1 proces, limit pamięci (512 MiB), `KILL_ON_JOB_CLOSE`, ograniczenia UI; limit czasu ścienny
+    (domyślnie 20 s) → zakończenie zadania;
+  - tylko przekazane uchwyty potoków stdin/stdout/stderr (`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`);
+  - wynik jako `ReencodedImage` (`source_sha256` = SHA-256 wejścia, `mime = image/webp`) gotowy dla
+    `MediaStore::add`; odpowiedź procesu sprawdzana (długości, wymiary ≤ limitów, każdy wariant to WebP z
+    poprawnym nagłówkiem).
+- Testy `fast`: PNG, JPEG i WebP (generowane w teście) → warianty `orig` i `w256`, bez powiększania; nagłówek
+  PNG z 20000×20000 → `too_large` bez dekodowania; śmieci → `invalid`; GIF → `unsupported`; izolacja:
+  `--probe-network` do nasłuchującego gniazda testu i `--probe-file` do pliku testu kończą się odmową; proces
+  zawieszony (`--probe-hang`) zabity po limicie czasu.
+
+Czego NIE dotyka:
+- animowanych okładek (WebP/GIF) — etap 7 (`shortcut:` w kodzie: odrzucane jako `unsupported`);
+- `media_fetch` i `launchbox_sync` (pobieranie z internetu) — etap 7; `ImageDecoder` jest gotowy do ich użycia;
+- klienta i miniatur u klienta (etapy 4 i 7; ten sam `es-imgdec`);
+- puli 2 procesów (jeden dekoder naraz wystarcza do czasu `media_fetch`);
+- schematu i API.
+
 ### Plan: Etap 3c-5b — wolna praca poza blokadą bazy (audyt 2026-12-01 pkt 2) (2026-12-01)
 
 Źródło: `docs/security/AUDYT-2026-12-01.md` pkt 2, ARCHITECTURE §5. Zmienia / dodaje:

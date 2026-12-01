@@ -1,0 +1,375 @@
+#include "es/srv/infra/image_decoder.hpp"
+
+#include "es/crypto/hash.hpp"
+
+#include <boost/json/parse.hpp>
+#include <boost/json/value.hpp>
+
+#include <algorithm>
+#include <cstring>
+#include <mutex>
+#include <set>
+#include <string_view>
+#include <system_error>
+#include <thread>
+#include <utility>
+
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <aclapi.h>
+#include <sddl.h>
+#include <userenv.h>
+#include <windows.h>
+
+namespace es::srv::infra {
+
+namespace {
+
+constexpr wchar_t kProfile[] = L"EmuStart.imgdec";
+constexpr wchar_t kAllAppPackages[] = L"S-1-15-2-1";
+constexpr std::size_t kMaxOutput = std::size_t{128} << 20U;
+constexpr int kMaxSide = 16384;
+
+std::unexpected<MediaError> fail(MediaErrc code, std::string message) {
+    return std::unexpected(MediaError{code, std::move(message)});
+}
+
+class Handle {
+public:
+    Handle() = default;
+    explicit Handle(HANDLE h) noexcept : h_(h) {}
+    Handle(const Handle&) = delete;
+    Handle& operator=(const Handle&) = delete;
+    Handle(Handle&& o) noexcept : h_(std::exchange(o.h_, nullptr)) {}
+    Handle& operator=(Handle&& o) noexcept {
+        if (this != &o) {
+            reset();
+            h_ = std::exchange(o.h_, nullptr);
+        }
+        return *this;
+    }
+    ~Handle() { reset(); }
+    void reset() noexcept {
+        if (h_ != nullptr && h_ != INVALID_HANDLE_VALUE) {
+            CloseHandle(h_);
+        }
+        h_ = nullptr;
+    }
+    [[nodiscard]] HANDLE get() const noexcept { return h_; }
+    HANDLE* out() noexcept { return &h_; }
+    [[nodiscard]] explicit operator bool() const noexcept {
+        return h_ != nullptr && h_ != INVALID_HANDLE_VALUE;
+    }
+
+private:
+    HANDLE h_ = nullptr;
+};
+
+// SID profilu AppContainer (tworzony przy pierwszym użyciu, potem odczytywany).
+struct ContainerSid {
+    PSID sid = nullptr;
+    ContainerSid() {
+        HRESULT hr = CreateAppContainerProfile(kProfile, L"EmuStart imgdec",
+                                               L"Dekoder grafik EmuStart bez sieci", nullptr, 0, &sid);
+        if (hr == HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS)) {
+            hr = DeriveAppContainerSidFromAppContainerName(kProfile, &sid);
+        }
+        if (FAILED(hr)) {
+            sid = nullptr;
+        }
+    }
+    ContainerSid(const ContainerSid&) = delete;
+    ContainerSid& operator=(const ContainerSid&) = delete;
+    ContainerSid(ContainerSid&&) = delete;
+    ContainerSid& operator=(ContainerSid&&) = delete;
+    ~ContainerSid() {
+        if (sid != nullptr) {
+            FreeSid(sid);
+        }
+    }
+};
+
+// Odczyt i wykonanie dla ALL APPLICATION PACKAGES, dopisane do istniejącej DACL (decyzja użytkownika
+// 2026-12-01). Błąd (np. brak WRITE_DAC w katalogu instalacji, który i tak daje ten dostęp) nie jest
+// krytyczny: o tym, czy proces wystartuje, decyduje `CreateProcessW`.
+void grant_app_packages(const std::filesystem::path& file) {
+    PSID packages = nullptr;
+    if (ConvertStringSidToSidW(kAllAppPackages, &packages) == 0) {
+        return;
+    }
+    PACL dacl = nullptr;
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    if (GetNamedSecurityInfoW(file.c_str(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr,
+                              &dacl, nullptr, &sd) == ERROR_SUCCESS) {
+        EXPLICIT_ACCESS_W ea{};
+        ea.grfAccessPermissions = GENERIC_READ | GENERIC_EXECUTE;
+        ea.grfAccessMode = GRANT_ACCESS;
+        ea.grfInheritance = NO_INHERITANCE;
+        ea.Trustee.TrusteeForm = TRUSTEE_IS_SID;
+        ea.Trustee.TrusteeType = TRUSTEE_IS_WELL_KNOWN_GROUP;
+        ea.Trustee.ptstrName = static_cast<LPWSTR>(packages);
+        PACL updated = nullptr;
+        if (SetEntriesInAclW(1, &ea, dacl, &updated) == ERROR_SUCCESS) {
+            std::wstring name = file.native();
+            (void)SetNamedSecurityInfoW(name.data(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr,
+                                        nullptr, updated, nullptr);
+            LocalFree(updated);
+        }
+        LocalFree(sd);
+    }
+    LocalFree(packages);
+}
+
+// Raz na proces dla każdego programu: exe i każdy *.dll obok niego.
+void ensure_access(const std::filesystem::path& exe) {
+    static std::mutex mu;
+    static std::set<std::filesystem::path> done;
+    const std::scoped_lock lock(mu);
+    if (!done.insert(exe).second) {
+        return;
+    }
+    grant_app_packages(exe);
+    std::error_code ec;
+    for (const auto& e : std::filesystem::directory_iterator(exe.parent_path(), ec)) {
+        if (e.path().extension() == L".dll") {
+            grant_app_packages(e.path());
+        }
+    }
+}
+
+// Cytowanie argumentu wg reguł CommandLineToArgvW.
+std::wstring quote(const std::wstring& arg) {
+    std::wstring out = L"\"";
+    std::size_t slashes = 0;
+    for (const wchar_t c : arg) {
+        if (c == L'\\') {
+            ++slashes;
+            continue;
+        }
+        out.append(c == L'"' ? (slashes * 2) + 1 : slashes, L'\\');
+        slashes = 0;
+        out.push_back(c);
+    }
+    out.append(slashes * 2, L'\\');
+    out.push_back(L'"');
+    return out;
+}
+
+bool is_webp(std::string_view b) {
+    return b.size() >= 12 && b.substr(0, 4) == "RIFF" && b.substr(8, 4) == "WEBP";
+}
+
+}  // namespace
+
+MediaResult<ProcessRun> ImageDecoder::run(std::span<const std::uint8_t> input,
+                                          const std::vector<std::wstring>& args,
+                                          std::chrono::milliseconds timeout, std::size_t memory_limit) {
+    static const ContainerSid container;
+    if (container.sid == nullptr) {
+        return fail(MediaErrc::io_error, "profil AppContainer niedostępny");
+    }
+    ensure_access(exe_);
+
+    SECURITY_ATTRIBUTES sa{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
+    Handle in_r;
+    Handle in_w;
+    Handle out_r;
+    Handle out_w;
+    if (CreatePipe(in_r.out(), in_w.out(), &sa, 0) == 0 ||
+        CreatePipe(out_r.out(), out_w.out(), &sa, 0) == 0 ||
+        SetHandleInformation(in_w.get(), HANDLE_FLAG_INHERIT, 0) == 0 ||
+        SetHandleInformation(out_r.get(), HANDLE_FLAG_INHERIT, 0) == 0) {
+        return fail(MediaErrc::io_error, "potoki es-imgdec");
+    }
+    Handle nul(CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0,
+                           nullptr));
+    if (!nul) {
+        return fail(MediaErrc::io_error, "NUL");
+    }
+
+    SECURITY_CAPABILITIES caps{};
+    caps.AppContainerSid = container.sid;  // bez capabilities: brak sieci i dostępu do plików użytkownika
+    SIZE_T attr_size = 0;
+    (void)InitializeProcThreadAttributeList(nullptr, 2, 0, &attr_size);
+    std::vector<std::byte> attr_buf(attr_size);
+    auto* attrs = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attr_buf.data());  // NOLINT
+    std::array<HANDLE, 3> inherit{in_r.get(), out_w.get(), nul.get()};
+    if (InitializeProcThreadAttributeList(attrs, 2, 0, &attr_size) == 0) {
+        return fail(MediaErrc::io_error, "atrybuty procesu");
+    }
+    const auto free_attrs =
+        std::unique_ptr<std::remove_pointer_t<LPPROC_THREAD_ATTRIBUTE_LIST>,
+                        decltype(&DeleteProcThreadAttributeList)>(attrs, DeleteProcThreadAttributeList);
+    if (UpdateProcThreadAttribute(attrs, 0, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, &caps, sizeof caps,
+                                  nullptr, nullptr) == 0 ||
+        UpdateProcThreadAttribute(attrs, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+                                  static_cast<void*>(inherit.data()), sizeof(HANDLE) * inherit.size(),
+                                  nullptr, nullptr) == 0) {
+        return fail(MediaErrc::io_error, "atrybuty procesu");
+    }
+
+    STARTUPINFOEXW si{};
+    si.StartupInfo.cb = sizeof si;
+    si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+    si.StartupInfo.hStdInput = in_r.get();
+    si.StartupInfo.hStdOutput = out_w.get();
+    si.StartupInfo.hStdError = nul.get();
+    si.lpAttributeList = attrs;
+    std::wstring cmd = quote(exe_.native());
+    for (const std::wstring& a : args) {
+        cmd += L" " + quote(a);
+    }
+    const std::wstring cwd = exe_.parent_path().native();
+    PROCESS_INFORMATION pi{};
+    if (CreateProcessW(exe_.c_str(), cmd.data(), nullptr, nullptr, TRUE,
+                       EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | CREATE_NO_WINDOW, nullptr,
+                       cwd.c_str(), &si.StartupInfo, &pi) == 0) {
+        return fail(MediaErrc::io_error, "uruchomienie es-imgdec: błąd " + std::to_string(GetLastError()));
+    }
+    Handle process(pi.hProcess);
+    Handle thread(pi.hThread);
+
+    Handle job(CreateJobObjectW(nullptr, nullptr));
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+    limits.BasicLimitInformation.LimitFlags =
+        JOB_OBJECT_LIMIT_PROCESS_MEMORY | JOB_OBJECT_LIMIT_ACTIVE_PROCESS |
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION;
+    limits.BasicLimitInformation.ActiveProcessLimit = 1;
+    limits.ProcessMemoryLimit = memory_limit;
+    JOBOBJECT_BASIC_UI_RESTRICTIONS ui{
+        JOB_OBJECT_UILIMIT_DESKTOP | JOB_OBJECT_UILIMIT_DISPLAYSETTINGS | JOB_OBJECT_UILIMIT_EXITWINDOWS |
+        JOB_OBJECT_UILIMIT_GLOBALATOMS | JOB_OBJECT_UILIMIT_HANDLES | JOB_OBJECT_UILIMIT_READCLIPBOARD |
+        JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS | JOB_OBJECT_UILIMIT_WRITECLIPBOARD};
+    if (!job ||
+        SetInformationJobObject(job.get(), JobObjectExtendedLimitInformation, &limits, sizeof limits) == 0 ||
+        SetInformationJobObject(job.get(), JobObjectBasicUIRestrictions, &ui, sizeof ui) == 0 ||
+        AssignProcessToJobObject(job.get(), process.get()) == 0) {
+        TerminateProcess(process.get(), 1);
+        return fail(MediaErrc::io_error, "Job Object es-imgdec");
+    }
+    // Końce potoków dziecka zamknięte u nas: EOF przychodzi, gdy proces się skończy.
+    in_r.reset();
+    out_w.reset();
+    nul.reset();
+    ResumeThread(thread.get());
+
+    ProcessRun result;
+    {
+        std::jthread writer([&in_w, input] {
+            std::size_t off = 0;
+            while (off < input.size()) {
+                DWORD n = 0;
+                const auto chunk = static_cast<DWORD>(std::min<std::size_t>(input.size() - off, 1U << 20U));
+                if (WriteFile(in_w.get(), input.data() + off, chunk, &n, nullptr) == 0) {  // NOLINT
+                    break;  // proces skończył się przed odczytem całości
+                }
+                off += n;
+            }
+            in_w.reset();
+        });
+        std::jthread reader([&out_r, &result] {
+            std::array<char, 65536> buf{};
+            for (;;) {
+                DWORD n = 0;
+                if (ReadFile(out_r.get(), buf.data(), static_cast<DWORD>(buf.size()), &n, nullptr) == 0 ||
+                    n == 0) {
+                    break;
+                }
+                if (result.out.size() + n > kMaxOutput) {
+                    break;
+                }
+                result.out.append(buf.data(), n);
+            }
+        });
+        if (WaitForSingleObject(process.get(), static_cast<DWORD>(timeout.count())) == WAIT_TIMEOUT) {
+            result.timed_out = true;
+            TerminateJobObject(job.get(), 1);
+            (void)WaitForSingleObject(process.get(), 5000);
+        }
+    }
+    DWORD code = 1;
+    (void)GetExitCodeProcess(process.get(), &code);
+    result.exit_code = static_cast<int>(code);
+    return result;
+}
+
+MediaResult<ReencodedImage> ImageDecoder::decode(std::span<const std::uint8_t> bytes,
+                                                 const DecodeRequest& request) {
+    std::vector<std::wstring> args{L"--orig-max", std::to_wstring(request.orig_max)};
+    if (!request.widths.empty()) {
+        std::wstring list;
+        for (const api::MediaVariant v : request.widths) {
+            const std::string_view name = api::to_string(v);
+            list += (list.empty() ? L"" : L",") + std::wstring(name.begin(), name.end());
+        }
+        args.insert(args.end(), {L"--variants", list});
+    }
+    auto run_result = run(bytes, args, request.timeout, request.memory_limit);
+    if (!run_result) {
+        return std::unexpected(run_result.error());
+    }
+    if (run_result->timed_out) {
+        return fail(MediaErrc::invalid, "timeout");
+    }
+    const std::string& out = run_result->out;
+    const std::size_t eol = out.find('\n');
+    std::error_code ec;
+    const boost::json::value head = eol == std::string::npos
+                                        ? boost::json::value{}
+                                        : boost::json::parse(std::string_view(out).substr(0, eol), ec);
+    const auto* obj = (!ec && head.is_object()) ? &head.as_object() : nullptr;
+    if (obj == nullptr) {
+        return fail(MediaErrc::invalid, "internal");
+    }
+    if (const auto* e = obj->if_contains("error"); e != nullptr || run_result->exit_code != 0) {
+        return fail(MediaErrc::invalid,
+                    e != nullptr && e->is_string() ? std::string(e->as_string()) : "internal");
+    }
+    const auto* variants = obj->if_contains("variants");
+    if (variants == nullptr || !variants->is_array()) {
+        return fail(MediaErrc::invalid, "internal");
+    }
+    ReencodedImage img;
+    img.source_sha256 = crypto::sha256(bytes);
+    img.mime = "image/webp";
+    std::size_t pos = eol + 1;
+    for (const boost::json::value& v : variants->as_array()) {
+        const auto* o = v.if_object();
+        const auto num = [o](std::string_view k) -> std::int64_t {
+            const auto* x = o != nullptr ? o->if_contains(k) : nullptr;
+            return x != nullptr && x->is_int64() ? x->as_int64() : -1;
+        };
+        const auto* name = o != nullptr ? o->if_contains("name") : nullptr;
+        const auto variant = name != nullptr && name->is_string()
+                                 ? api::parse<api::MediaVariant>(name->as_string().c_str())
+                                 : std::nullopt;
+        const std::int64_t w = num("w");
+        const std::int64_t h = num("h");
+        const std::int64_t len = num("bytes");
+        if (!variant || w < 1 || w > kMaxSide || h < 1 || h > kMaxSide || len < 1 ||
+            static_cast<std::size_t>(len) > out.size() - pos) {
+            return fail(MediaErrc::invalid, "internal");
+        }
+        const std::string_view blob = std::string_view(out).substr(pos, static_cast<std::size_t>(len));
+        if (!is_webp(blob)) {
+            return fail(MediaErrc::invalid, "internal");
+        }
+        pos += static_cast<std::size_t>(len);
+        if (*variant == api::MediaVariant::orig) {
+            img.w = static_cast<int>(w);
+            img.h = static_cast<int>(h);
+        }
+        img.variants.push_back(
+            ReencodedVariant{*variant, std::vector<std::uint8_t>(blob.begin(), blob.end())});
+    }
+    if (pos != out.size() || img.w == 0) {
+        return fail(MediaErrc::invalid, "internal");
+    }
+    return img;
+}
+
+}  // namespace es::srv::infra

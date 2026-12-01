@@ -336,7 +336,7 @@ Każdy punkt to test lub sprawdzalny wynik. Tag `[fast]` = `ctest -L fast`; `[ci
 - **R3-02** `[fast]` P1–P9 z es-manifest-v1 §7 oraz test: `unit.key`/`package.id` niezgodne z indeksem → odrzucone.
 - **R3-03** `[fast]` konflikty ścieżek: `duplicate_path`, `path_prefix_conflict`, `ambiguous_path`.
 - **R3-04** `[fast]` inflate: chunk zlib dekompresujący się do `size+1` bajtów → `decompression_limit`; do `size−1` → `size_mismatch`; dane po końcu strumienia → błąd; manifest 64 MiB+1 po dekompresji → `decompression_limit`.
-- **R3-05** `[fast]` chunk o poprawnym MD5 skompresowanego i złym SHA-256 po dekompresji nie wchodzi do magazynu (stan `staging` bez wiersza w `chunks`).
+- **R3-05** `[fast]` chunk o poprawnym MD5 skompresowanego i złym SHA-256 po dekompresji nie wchodzi do magazynu (stan `staging` bez wiersza w `chunks`). Przeniesione do etapu 5a (GogIngest, `chunk_md5c`) decyzją użytkownika z 2026-12-01; w Etapie 3 `ContentStore::put_chunk` odrzuca każdy chunk o złym SHA-256.
 - **R3-06** `[fast]` auth: kod rejestracji nie działa po użyciu i po 10 min; 21. próba w 10 min z jednego adresu blokuje; 21 prób z różnych adresów na jeden kod blokuje kod; `enroll/poll` bez/z błędnym `poll_secret` nie zwraca tokenu; token wydawany raz.
 - **R3-07** `[fast]` unieważnienie urządzenia: `access_token` odrzucony w następnym żądaniu (nie po 1 h); wyłączenie konta tak samo; WS zamknięty po `device.revoked`.
 - **R3-08** `[fast]` jednoczesne logowania: > 2 równoległych haszowań argon2 czeka w kolejce, RAM serwera nie przekracza limitu (test z licznikiem alokacji lub atrapą haszera).
