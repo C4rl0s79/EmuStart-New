@@ -44,6 +44,14 @@ std::span<const std::byte> bytes_of(const Digest& d) noexcept {
     return std::as_bytes(std::span(d));
 }
 
+Digest digest_of(const std::vector<std::byte>& blob) {
+    Digest d{};
+    if (blob.size() == d.size()) {
+        std::memcpy(d.data(), blob.data(), d.size());
+    }
+    return d;
+}
+
 std::string hex_of(const Digest& d) {
     return crypto::to_hex(d);
 }
@@ -543,19 +551,43 @@ ContentResult<std::string> ContentStore::read_chunk(const StoredChunk& chunk) {
 
 ContentResult<api::UpdateCheckResponse> ContentStore::check_updates(
     const std::vector<api::PackageVersionRef>& items) {
-    api::UpdateCheckResponse out;
+    // Całe żądanie jednym zapytaniem: lista id jako tablica JSON (`json_each`), wiersz na pozycję w
+    // kolejności żądania; brak wersji `current` → NULL (R3-19: 1000 pozycji × 8 klientów pod jednym
+    // `db_mutex`).
+    boost::json::array ids;
+    ids.reserve(items.size());
     for (const api::PackageVersionRef& item : items) {
-        auto current = current_index(item.package);
-        if (!current) {
-            return std::unexpected(std::move(current.error()));
-        }
-        if (!*current) {
-            out.gone.push_back(item.package);
-        } else if (const std::string hex = hex_of(**current); hex != item.index_sha256) {
-            out.changed.push_back(api::PackageVersionRef{item.package, hex});
-        }
+        ids.emplace_back(item.package);
     }
-    return out;
+    auto s = db_->prepare(
+        "SELECT j.key, v.index_sha256 FROM json_each(?1) j "
+        "LEFT JOIN packages p ON p.id = j.value "
+        "LEFT JOIN package_versions v ON v.id = p.current_version_id AND v.state = 'current' "
+        "ORDER BY j.key");
+    const auto checked = [&]() -> DbResult<api::UpdateCheckResponse> {
+        ES_TRY(s);
+        ES_TRY(s->bind_text(1, boost::json::serialize(ids)));
+        api::UpdateCheckResponse out;
+        for (;;) {
+            auto row = first_row(s);
+            ES_TRY(row);
+            if (!*row) {
+                return out;
+            }
+            const auto index = static_cast<std::size_t>(s->column_int(0));
+            if (index >= items.size()) {
+                continue;
+            }
+            const api::PackageVersionRef& item = items[index];
+            if (s->column_is_null(1)) {
+                out.gone.push_back(item.package);
+            } else if (const std::string hex = hex_of(digest_of(s->column_blob(1)));
+                       hex != item.index_sha256) {
+                out.changed.push_back(api::PackageVersionRef{item.package, hex});
+            }
+        }
+    }();
+    return checked.transform_error(from_db);
 }
 
 ContentResult<void> ContentStore::revoke_now(Id version_id, UnixMs now) {
@@ -632,14 +664,6 @@ constexpr std::uintmax_t kMaxGcListBytes = std::uintmax_t{2} * manifest::kMaxChu
 
 std::filesystem::path gc_list_rel(Id run_id) {
     return std::filesystem::path("gc") / (std::to_string(run_id) + ".bin");
-}
-
-Digest digest_of(const std::vector<std::byte>& blob) {
-    Digest d{};
-    if (blob.size() == d.size()) {
-        std::memcpy(d.data(), blob.data(), d.size());
-    }
-    return d;
 }
 
 // Każdy wiersz zapytania bez parametrów poza `?1 = bind`: `each(statement)`.

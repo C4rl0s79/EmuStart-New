@@ -352,7 +352,7 @@ Każdy punkt to test lub sprawdzalny wynik. Tag `[fast]` = `ctest -L fast`; `[ci
 - **R3-18** `[fast]` `PUT /devices/me/installs/{pkg}`, `/jobs/{id}`, `/me/sessions`, `/devices/me/steam`: limity rozmiaru ciała i liczby wierszy per urządzenie; `pkg` musi istnieć i być dozwolony.
 - **R3-19** `[ci]` benchmark `POST /updates/check` 1000 pozycji ≤ 50 ms przy 8 równoległych klientach; serwer przy 200 jednoczesnych połączeniach WS nie przekracza budżetu pamięci.
 - **R3-20** `[fast]` `secrets.bin`: round-trip; zmodyfikowany bajt szyfrogramu → odrzucony; ten sam sekret zapisany dwa razy daje różne nonce; zapis przerwany w połowie (symulacja) zostawia poprzedni plik.
-- **R3-21** `[ręcznie]` przegląd bezpieczeństwa Etapu 3 (auth, TLS, ścieżki, serwowanie plików, parsery) przed scaleniem.
+- **R3-21** `[ręcznie]` przegląd bezpieczeństwa Etapu 3 (auth, TLS, ścieżki, serwowanie plików, parsery) przed scaleniem. Wykonany 2026-12-01: `docs/security/PRZEGLAD-ETAP3.md`.
 
 ### Etap 4: klient core + szkielet UI
 

@@ -5,6 +5,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 3 R3-21 — przegląd bezpieczeństwa Etapu 3 (2026-12-01)
+
+Źródło: THREAT-MODEL R3-21 (przegląd ręczny przed zamknięciem etapu). Zmienia / dodaje:
+- `docs/security/PRZEGLAD-ETAP3.md`: każde R3 ze stanem i testem, który je pokrywa; przegląd powierzchni ataku
+  z Etapu 3; otwarte punkty; wpis w THREAT-MODEL przy R3-21.
+- Poprawki znalezisk w tym samym PR:
+  - `ContentStore::check_updates` jednym zapytaniem (`json_each`), żeby R3-19 (8 równoległych klientów ≤ 50 ms)
+    miało zapas także na runnerze CI;
+  - brakujące testy R3-15 (`/updates/check`: 413 i 422) i R3-19 (8 klientów, `[budget]`);
+  - niezmiennik `UnlockedHasher` (nie wołać w otwartej transakcji) zapisany przy klasie.
+
+Czego NIE dotyka:
+- punktów zależnych od klienta (R3-11 test klienta, R3-19 200 połączeń WS, strumieniowanie): etap 4, opisane
+  w dokumencie przeglądu;
+- API i schematu.
+
 ### Plan: Etap 3e — testy wydajności serwera z kryteriów Etapu 3 (2026-12-01)
 
 Źródło: `docs/plan/ETAPY.md` (Etap 3, kryteria CI), ARCHITECTURE §10 (budżety), ADR 0003 (ChunkSet kontra tabela:

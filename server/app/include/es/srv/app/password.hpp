@@ -55,6 +55,9 @@ private:
 // Haszowanie bez blokady bazy (audyt 2026-12-01 pkt 2): `hash` i `verify` (Argon2, około 0,7 s) działają
 // w `DbLock::unlocked`, więc inne żądania nie czekają, a `LimitedHasher` pod spodem naprawdę ogranicza
 // równoległość.
+// Niezmiennik (przegląd R3-21): nie wołać wewnątrz otwartej transakcji SQLite. Na czas haszowania inny wątek
+// dostaje to samo połączenie, a jego polecenia trafiłyby do cudzej transakcji. Dziś każde wywołanie
+// (`enroll`, `create_user`, `set_password`) haszuje przed `begin()`.
 class UnlockedHasher final : public PasswordHasher {
 public:
     explicit UnlockedHasher(PasswordHasher& inner) noexcept : inner_(&inner) {}

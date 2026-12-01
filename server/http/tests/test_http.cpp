@@ -648,3 +648,25 @@ TEST_CASE("Panel lokalny: AdminDispatcher - zadania i ustawienia", "[fast][http]
           bhttp::status::ok);
     CHECK(call(bhttp::verb::patch, "/api/v1/admin/settings", R"({"public.enabled":1})").result_int() == 422);
 }
+
+TEST_CASE("R3-15: /updates/check - tresc ponad 256 KiB to 413, 1001 pozycji to 422, zly sha256 to 422",
+          "[fast][http][packages]") {
+    Server s;
+    const auto [device_token, token] = s.login("alice");
+    const std::string sha(64, 'a');
+    const auto item = [&sha](int i) {
+        return R"({"package":"gog:)" + std::to_string(i) + R"(","index_sha256":")" + sha + R"("})";
+    };
+    std::string many = R"({"items":[)";
+    for (int i = 1; i <= 1001; ++i) {
+        many += (i == 1 ? "" : ",") + item(i);
+    }
+    many += "]}";
+    REQUIRE(many.size() < 262144);
+    CHECK(s.call(bhttp::verb::post, "/api/v1/updates/check", many, token).result_int() == 422);
+    CHECK(s.call(bhttp::verb::post, "/api/v1/updates/check", std::string(262145, ' '), token).result_int() ==
+          413);
+    CHECK(s.call(bhttp::verb::post, "/api/v1/updates/check",
+                 R"({"items":[{"package":"gog:1","index_sha256":"zly"}]})", token)
+              .result_int() == 422);
+}
