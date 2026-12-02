@@ -257,7 +257,7 @@ Zewnętrzne usługi wywołuje serwer: GOG, GitHub (emulatory i wydania klienta),
 | `es_cli_infra` | lib | domain, net, SQLite | SQLite, OffsetFileWriter, ManifestStore, DeviceTokenFile (DPAPI), Win32 (procesy, rejestr gier, UAC, WinVerifyTrust, Job Object), SDL3, VDF/ACF |
 | `es_cli_app` | lib | domain, emu, infra, manifest | PackageInstaller, RuntimeProvisioner, UpdateScheduler, DownloadEngine, UpdateApplier, GogFinalizer, Launcher, EmuSession, SteamScanner, ClientUpdater, MediaSync (plan grafik, pobieranie awaryjne, klient `es-imgdec`) |
 | `es_cli_qt` | lib | app, Qt6::Quick | modele, ImageProvider, most Asio ↔ Qt, przekierowanie cache Qt do `<root>/data` |
-| `es_ui` | moduł QML | Qt6::Quick | widoki, profile, `ThemeManager` z jednym motywem, fokus |
+| `es_ui` | moduł QML `EmuStart` (statyczny) | Qt6::Quick, cli_infra | modele biblioteki (`LibraryModel`, `SourcesModel`), `AppState` (profil pulpit/TV), widoki, `Theme` z tokenów marki, mapowanie wejścia `Input` |
 | `es-client` | exe | cli_qt, es_ui | `main` |
 | `es-launcher` | exe | common, crypto | `EmuStart.exe`: start klienta, `--apply-update`, rollback |
 | `es_tests_*` | testy | – | `unit_<lib>`, `api`, `qml`, `integration`, `perf`, `portability` (etykiety `fast` / `full`) |
@@ -291,8 +291,7 @@ Reguły:
 /server/data/           systems.json, emulators.json (z regułami stanów zapisu), cores.json, extras-rules.json,
                         redist-allowlist.json (dane, nie kod)
 /admin/                 es-admin (panel lokalny)
-/client/{domain,emu,infra,app,qt,main,launcher}/
-/client/qml/{components,desktop,tv,deck,theme}/
+/client/{domain,emu,infra,app,ui,main,launcher}/   ui = moduł QML `EmuStart` (es_ui): modele Qt + client/ui/qml
 /tests/{integration,perf,qml,portability,fixtures}/   fixtures: mini-GOG, mini-archiwum GogGui, ROM-y syntetyczne
 /tools/                 generator archiwum testowego, generator biblioteki (51 tys. i 100 tys. gier)
 /docs/                  SPECIFICATION.md, ARCHITECTURE.md, adr/, spec/, db/, api/, plan/, security/

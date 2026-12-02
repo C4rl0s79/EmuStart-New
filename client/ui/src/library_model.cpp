@@ -1,0 +1,200 @@
+#include "es/ui/library_model.hpp"
+
+#include <map>
+#include <utility>
+
+namespace es::ui {
+
+namespace {
+
+QString qs(const std::string& s) {
+    return QString::fromUtf8(s.data(), static_cast<qsizetype>(s.size()));
+}
+
+QString source_key(const api::LibraryItem& g) {
+    return QStringLiteral("src:") + qs(std::string(api::to_string(g.source)));
+}
+
+QString system_key(const api::LibraryItem& g) {
+    return g.system_id ? QStringLiteral("sys:") + qs(*g.system_id) : QString();
+}
+
+QString source_label(api::GameSource s) {
+    switch (s) {
+        case api::GameSource::gog:
+            return QStringLiteral("GOG");
+        case api::GameSource::steam:
+            return QStringLiteral("Steam");
+        case api::GameSource::emu:
+            return QStringLiteral("Emulacja");
+    }
+    return {};
+}
+
+}  // namespace
+
+LibraryModel::LibraryModel(QObject* parent) : QAbstractListModel(parent) {}
+
+void LibraryModel::setItems(std::vector<api::LibraryItem> items) {
+    beginResetModel();
+    items_ = std::move(items);
+    visible_.clear();
+    endResetModel();
+    rebuild();
+}
+
+void LibraryModel::rebuild() {
+    const int before = count();
+    beginResetModel();
+    visible_.clear();
+    const QString needle = search_.trimmed();
+    for (int i = 0; i < static_cast<int>(items_.size()); ++i) {
+        const api::LibraryItem& g = items_[static_cast<std::size_t>(i)];
+        if (!filter_.isEmpty() && filter_ != source_key(g) && filter_ != system_key(g)) {
+            continue;
+        }
+        if (!needle.isEmpty() && !qs(g.title).contains(needle, Qt::CaseInsensitive)) {
+            continue;
+        }
+        visible_.push_back(i);
+    }
+    endResetModel();
+    if (count() != before) {
+        emit countChanged();
+    }
+}
+
+int LibraryModel::rowCount(const QModelIndex& parent) const {
+    return parent.isValid() ? 0 : count();
+}
+
+QVariant LibraryModel::data(const QModelIndex& index, int role) const {
+    if (!index.isValid() || index.row() < 0 || index.row() >= count()) {
+        return {};
+    }
+    const api::LibraryItem& g =
+        items_[static_cast<std::size_t>(visible_[static_cast<std::size_t>(index.row())])];
+    switch (role) {
+        case GameIdRole:
+            return QVariant::fromValue<qint64>(g.id);
+        case Qt::DisplayRole:
+        case TitleRole:
+            return qs(g.title);
+        case SystemRole:
+            return g.system_id ? qs(*g.system_id).toUpper() : source_label(g.source);
+        case SourceRole:
+            return qs(std::string(api::to_string(g.source)));
+        case YearRole:
+            return g.year ? QVariant(*g.year) : QVariant();
+        default:
+            return {};
+    }
+}
+
+QHash<int, QByteArray> LibraryModel::roleNames() const {
+    return {{GameIdRole, "gameId"},
+            {TitleRole, "title"},
+            {SystemRole, "system"},
+            {SourceRole, "source"},
+            {YearRole, "year"}};
+}
+
+void LibraryModel::setFilter(const QString& filter) {
+    if (filter == filter_) {
+        return;
+    }
+    filter_ = filter;
+    emit filterChanged();
+    rebuild();
+}
+
+void LibraryModel::setSearch(const QString& search) {
+    if (search == search_) {
+        return;
+    }
+    search_ = search;
+    emit searchChanged();
+    rebuild();
+}
+
+int LibraryModel::rowOf(qint64 gameId) const {
+    for (int r = 0; r < count(); ++r) {
+        if (items_[static_cast<std::size_t>(visible_[static_cast<std::size_t>(r)])].id == gameId) {
+            return r;
+        }
+    }
+    return -1;
+}
+
+QVariantMap LibraryModel::get(int row) const {
+    QVariantMap out;
+    const QModelIndex i = index(row);
+    for (const auto& [role, name] : roleNames().asKeyValueRange()) {
+        out.insert(QString::fromLatin1(name), data(i, role));
+    }
+    return out;
+}
+
+SourcesModel::SourcesModel(QObject* parent) : QAbstractListModel(parent) {}
+
+void SourcesModel::rebuild(const std::vector<api::LibraryItem>& items) {
+    std::map<QString, int> sources;
+    std::map<QString, int> systems;  // posortowane po kluczu = po nazwie systemu
+    for (const api::LibraryItem& g : items) {
+        if (g.system_id) {
+            ++systems[system_key(g)];
+        } else {
+            ++sources[source_key(g)];
+        }
+    }
+    beginResetModel();
+    entries_.clear();
+    entries_.push_back({QString(), QStringLiteral("Wszystkie"), static_cast<int>(items.size())});
+    for (const api::GameSource s : {api::GameSource::gog, api::GameSource::steam, api::GameSource::emu}) {
+        const QString key = QStringLiteral("src:") + qs(std::string(api::to_string(s)));
+        if (const auto it = sources.find(key); it != sources.end()) {
+            entries_.push_back({key, source_label(s), it->second});
+        }
+    }
+    for (const auto& [key, n] : systems) {
+        entries_.push_back({key, key.mid(4).toUpper(), n});
+    }
+    endResetModel();
+    emit countChanged();
+}
+
+int SourcesModel::rowCount(const QModelIndex& parent) const {
+    return parent.isValid() ? 0 : count();
+}
+
+QVariant SourcesModel::data(const QModelIndex& index, int role) const {
+    if (!index.isValid() || index.row() < 0 || index.row() >= count()) {
+        return {};
+    }
+    const Entry& e = entries_[static_cast<std::size_t>(index.row())];
+    switch (role) {
+        case KeyRole:
+            return e.key;
+        case Qt::DisplayRole:
+        case LabelRole:
+            return e.label;
+        case CountRole:
+            return e.count;
+        default:
+            return {};
+    }
+}
+
+QHash<int, QByteArray> SourcesModel::roleNames() const {
+    return {{KeyRole, "key"}, {LabelRole, "label"}, {CountRole, "games"}};
+}
+
+QString SourcesModel::keyAt(int row) const {
+    return row >= 0 && row < count() ? entries_[static_cast<std::size_t>(row)].key : QString();
+}
+
+QString SourcesModel::labelAt(int row) const {
+    return row >= 0 && row < count() ? entries_[static_cast<std::size_t>(row)].label : QString();
+}
+
+}  // namespace es::ui

@@ -38,6 +38,8 @@ public:
     [[nodiscard]] db::DbResult<std::optional<std::int64_t>> rev();
     [[nodiscard]] db::DbResult<std::int64_t> count();
     [[nodiscard]] db::DbResult<std::optional<api::LibraryItem>> find(std::int64_t game_id);
+    // Cała biblioteka do UI (bez okładek i flag), posortowana po `sort_title`, potem `game_id`.
+    [[nodiscard]] db::DbResult<std::vector<api::LibraryItem>> all();
 
 private:
     db::Database* db_;

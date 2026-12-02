@@ -69,6 +69,10 @@ TEST_CASE("Baza klienta: strony biblioteki, rev dopiero po ostatniej stronie, us
     REQUIRE(cache.apply(last, false).has_value());
     CHECK(cache.rev().value() == 10);
     CHECK(cache.count().value() == 3);
+    const auto list = cache.all().value();
+    REQUIRE(list.size() == 3);
+    CHECK(list[0].title == "Alfa");
+    CHECK(list[2].title == "Gamma");
 
     api::LibraryPage delta{12, 12, false, {game(2, "Beta 2", 12)}, {1}, std::nullopt};
     REQUIRE(cache.apply(delta, false).has_value());

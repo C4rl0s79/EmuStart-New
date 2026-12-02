@@ -215,7 +215,7 @@ jobs:
         run: cmake --build --preset "$PRESET"
       - name: es-client --version
         run: build/$PRESET/client/es-client.exe --version
-      - name: Testy (ctest -L fast, w tym qml.smoke)
+      - name: Testy (ctest -L fast, w tym testy QML)
         run: ctest --preset "$PRESET" --no-tests=error -j 4
       - name: Zapisz binary cache vcpkg (tylko main)
         if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' }}

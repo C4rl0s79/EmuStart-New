@@ -1,16 +1,25 @@
 #include "es/common/version.hpp"
+#include "es/ui/app_state.hpp"
 
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
+#include <QtQml/qqmlextensionplugin.h>
 
 #include <cstring>
+#include <filesystem>
 #include <iostream>
 
+Q_IMPORT_QML_PLUGIN(EmuStartPlugin)
+
 int main(int argc, char* argv[]) {
+    bool tv = false;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--version") == 0) {
             std::cout << "es-client " << es::common::kVersion << '\n';
             return 0;
+        }
+        if (std::strcmp(argv[i], "--tv") == 0) {
+            tv = true;
         }
     }
 
@@ -18,6 +27,13 @@ int main(int argc, char* argv[]) {
     QGuiApplication::setApplicationName(QStringLiteral("EmuStart"));
     QGuiApplication::setApplicationVersion(
         QString::fromUtf8(es::common::kVersion.data(), static_cast<qsizetype>(es::common::kVersion.size())));
+
+    // Klient przenośny (ADR 0014): <root> = katalog programu, bez QStandardPaths.
+    const std::filesystem::path root =
+        std::filesystem::path(QCoreApplication::applicationDirPath().toStdWString());
+    es::ui::AppState* state = es::ui::AppState::instance();
+    state->loadFromRoot(root);
+    state->setTv(tv);
 
     QQmlApplicationEngine engine;
     QObject::connect(

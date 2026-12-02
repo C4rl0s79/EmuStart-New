@@ -1,0 +1,231 @@
+import QtQuick
+
+// Biblioteka na pulpicie (decyzja 2026-12-02): panel boczny źródeł i systemów, wyszukiwanie, wirtualizowana siatka,
+// pasek zadań na dole. Klawiatura: strzałki między strefami, Enter otwiera szczegóły.
+FocusScope {
+    id: page
+
+    property var restoreGameId: null
+    signal opened(var game)
+
+    readonly property alias grid: grid
+    readonly property alias sidebar: sidebar
+    readonly property alias searchField: search
+
+    function open(row) {
+        if (row >= 0 && row < AppState.library.count)
+            page.opened(AppState.library.get(row))
+    }
+
+    Component.onCompleted: {
+        if (restoreGameId !== null) {
+            var row = AppState.library.rowOf(restoreGameId)
+            if (row >= 0)
+                grid.currentIndex = row
+        }
+        grid.forceActiveFocus()
+    }
+
+    Rectangle {
+        id: side
+        width: 260
+        anchors.top: parent.top
+        anchors.bottom: jobs.top
+        anchors.left: parent.left
+        color: Theme.surface
+
+        Text {
+            id: logo
+            x: 24; y: 20
+            text: "EMUSTART"
+            color: Theme.primary
+            font.family: Theme.displayFont
+            font.pixelSize: 28
+            textFormat: Text.PlainText
+        }
+
+        ListView {
+            id: sidebar
+            anchors.top: logo.bottom
+            anchors.topMargin: 20
+            anchors.bottom: parent.bottom
+            width: parent.width
+            clip: true
+            model: AppState.sources
+            keyNavigationEnabled: false
+            onCurrentIndexChanged: AppState.library.filter = AppState.sources.keyAt(currentIndex)
+
+            delegate: Rectangle {
+                required property int index
+                required property string label
+                required property int games
+                width: ListView.view.width
+                height: 44
+                color: ListView.isCurrentItem ? Theme.surfaceRaised : "transparent"
+                border.color: ListView.isCurrentItem && sidebar.activeFocus ? Theme.focusRing : "transparent"
+                border.width: 2
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    x: 24
+                    text: label
+                    color: Theme.text
+                    font.family: Theme.bodyFont
+                    font.pixelSize: 17
+                    textFormat: Text.PlainText
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.right: parent.right
+                    anchors.rightMargin: 20
+                    text: games
+                    color: Theme.textMuted
+                    font.family: Theme.bodyFont
+                    font.pixelSize: 15
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    enabled: !AppState.tv
+                    onClicked: { sidebar.currentIndex = index; sidebar.forceActiveFocus() }
+                }
+            }
+
+            Keys.onPressed: (event) => {
+                switch (Input.action(event)) {
+                case "up": decrementCurrentIndex(); break
+                case "down": incrementCurrentIndex(); break
+                case "right": case "accept": grid.forceActiveFocus(); break
+                default: return
+                }
+                event.accepted = true
+            }
+        }
+    }
+
+    Rectangle {
+        id: searchBox
+        anchors.left: side.right
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.margins: 16
+        height: 48
+        radius: 8
+        color: Theme.surface
+        border.color: search.activeFocus ? Theme.focusRing : Theme.surfaceRaised
+        border.width: 2
+
+        TextInput {
+            id: search
+            anchors.fill: parent
+            anchors.leftMargin: 16
+            anchors.rightMargin: 16
+            verticalAlignment: TextInput.AlignVCenter
+            color: Theme.text
+            font.family: Theme.bodyFont
+            font.pixelSize: 18
+            selectByMouse: !AppState.tv
+            onTextChanged: AppState.library.search = text
+            Keys.onPressed: (event) => {
+                var a = Input.action(event)
+                if (a === "down" || a === "accept" || (a === "back" && text.length === 0)) {
+                    grid.forceActiveFocus()
+                    event.accepted = true
+                }
+            }
+        }
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            x: 16
+            visible: search.text.length === 0
+            text: "Szukaj gry…"
+            color: Theme.textMuted
+            font.family: Theme.bodyFont
+            font.pixelSize: 18
+        }
+    }
+
+    GridView {
+        id: grid
+        anchors.left: side.right
+        anchors.right: parent.right
+        anchors.top: searchBox.bottom
+        anchors.bottom: jobs.top
+        anchors.margins: 16
+        clip: true
+        cellWidth: 184
+        cellHeight: 264
+        model: AppState.library
+        keyNavigationEnabled: false
+        highlightFollowsCurrentItem: false
+        cacheBuffer: cellHeight * 2
+
+        readonly property int columns: Math.max(1, Math.floor(width / cellWidth))
+
+        delegate: Item {
+            required property int index
+            required property string title
+            required property string system
+            width: GridView.view.cellWidth
+            height: GridView.view.cellHeight
+            CoverTile {
+                anchors.fill: parent
+                anchors.margins: 12
+                title: parent.title
+                system: parent.system
+                textSize: 17
+                focused: parent.GridView.isCurrentItem && grid.activeFocus
+            }
+            MouseArea {
+                anchors.fill: parent
+                enabled: !AppState.tv
+                onClicked: { grid.currentIndex = index; grid.forceActiveFocus(); page.open(index) }
+            }
+        }
+
+        Keys.onPressed: (event) => {
+            switch (Input.action(event)) {
+            case "left":
+                if (currentIndex % columns === 0) sidebar.forceActiveFocus()
+                else moveCurrentIndexLeft()
+                break
+            case "right": moveCurrentIndexRight(); break
+            case "up":
+                if (currentIndex < columns) search.forceActiveFocus()
+                else moveCurrentIndexUp()
+                break
+            case "down": moveCurrentIndexDown(); break
+            case "accept": page.open(currentIndex); break
+            default: return
+            }
+            event.accepted = true
+        }
+    }
+
+    Text {
+        anchors.centerIn: grid
+        visible: AppState.library.count === 0
+        text: AppState.notice.length > 0 ? AppState.notice : "Brak gier dla tego filtra."
+        color: Theme.textMuted
+        font.family: Theme.bodyFont
+        font.pixelSize: 20
+        textFormat: Text.PlainText
+    }
+
+    Rectangle {
+        id: jobs
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: 40
+        color: Theme.surface
+        border.color: Theme.surfaceRaised
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            x: 24
+            text: "Zadania: brak aktywnych  ·  Gier: " + AppState.library.count
+            color: Theme.textMuted
+            font.family: Theme.bodyFont
+            font.pixelSize: 15
+            textFormat: Text.PlainText
+        }
+    }
+}
