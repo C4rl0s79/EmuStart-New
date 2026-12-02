@@ -51,8 +51,7 @@ if(MSVC)
   target_compile_options(es_ui INTERFACE /wd4702)
 endif()
 
-# Pad: SDL3 z funkcji manifestu vcpkg `client`; bez niej klient działa bez pada.
-find_package(SDL3 CONFIG QUIET)
+# Pad: SDL3 z funkcji manifestu vcpkg `client` (find_package w głównym CMakeLists.txt); bez niej bez pada.
 if(SDL3_FOUND)
   target_link_libraries(es_ui PRIVATE SDL3::SDL3)
   target_compile_definitions(es_ui PRIVATE ES_HAVE_SDL3)

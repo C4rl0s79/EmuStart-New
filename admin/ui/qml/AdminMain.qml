@@ -1,0 +1,257 @@
+import QtQuick
+import EmuStart
+
+// Okno es-admin (decyzja 2026-12-02): panel boczny z sekcjami, tabela sekcji z akcjami, pasek stanu z postępem
+// zadań na żywo. Tylko pulpit: mysz i klawiatura (Tab między panelem a tabelą, strzałki w obrębie).
+Window {
+    id: root
+
+    width: 1280
+    height: 760
+    visible: true
+    title: "EmuStart — panel serwera"
+    color: Theme.background
+
+    property int section: 0
+    readonly property var sections: [
+        {key: "requests", label: "Zgłoszenia"}, {key: "users", label: "Konta"}, {key: "codes", label: "Kody"},
+        {key: "devices", label: "Urządzenia"}, {key: "jobs", label: "Zadania"}, {key: "settings", label: "Ustawienia"}]
+
+    function count(key) { return AdminState[key].length }
+
+    Rectangle {
+        id: side
+        width: 240
+        anchors.top: parent.top
+        anchors.bottom: status.top
+        color: Theme.surface
+
+        Text {
+            id: logo
+            x: 20; y: 18
+            text: "ES ADMIN"
+            color: Theme.primary
+            font.family: Theme.displayFont
+            font.pixelSize: 26
+        }
+
+        ListView {
+            id: nav
+            objectName: "nav"
+            anchors.top: logo.bottom
+            anchors.topMargin: 20
+            anchors.bottom: parent.bottom
+            width: parent.width
+            model: root.sections
+            currentIndex: root.section
+            focus: true
+            activeFocusOnTab: true
+            delegate: Rectangle {
+                required property var modelData
+                required property int index
+                width: ListView.view.width
+                height: 44
+                color: index === root.section ? Theme.surfaceRaised : "transparent"
+                border.color: index === root.section && nav.activeFocus ? Theme.focusRing : "transparent"
+                border.width: 2
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    x: 20
+                    text: modelData.label
+                    color: Theme.text
+                    font.family: Theme.bodyFont
+                    font.pixelSize: 17
+                }
+                Rectangle {
+                    // licznik oczekujących zgłoszeń: liczba, nie sam kolor (brand-guidelines §2)
+                    visible: modelData.key === "requests" && AdminState.requests.length > 0
+                    objectName: "requestsBadge"
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.right: parent.right
+                    anchors.rightMargin: 16
+                    width: badge.implicitWidth + 16
+                    height: 24
+                    radius: 12
+                    color: Theme.primary
+                    Text {
+                        id: badge
+                        anchors.centerIn: parent
+                        text: AdminState.requests.length
+                        color: Theme.primaryInk
+                        font.family: Theme.bodyFont
+                        font.bold: true
+                        font.pixelSize: 14
+                    }
+                }
+                MouseArea { anchors.fill: parent; onClicked: { root.section = index; nav.forceActiveFocus() } }
+            }
+            Keys.onPressed: (event) => {
+                switch (Input.action(event)) {
+                case "up": root.section = Math.max(0, root.section - 1); break
+                case "down": root.section = Math.min(root.sections.length - 1, root.section + 1); break
+                case "right": case "accept": pages.itemAt(root.section).forceActiveFocus(); break
+                default: return
+                }
+                event.accepted = true
+            }
+        }
+    }
+
+    Item {
+        id: content
+        anchors.left: side.right
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.bottom: status.top
+        anchors.margins: 24
+
+        Text {
+            id: heading
+            text: root.sections[root.section].label.toUpperCase()
+                  + (root.count(root.sections[root.section].key) > 0 ? "  (" + root.count(root.sections[root.section].key) + ")" : "")
+            color: Theme.text
+            font.family: Theme.displayFont
+            font.pixelSize: 24
+        }
+
+        Row {
+            id: tools
+            anchors.right: parent.right
+            spacing: 10
+            Rectangle {
+                visible: root.sections[root.section].key === "jobs"
+                width: gcLabel.implicitWidth + 24; height: 32; radius: 6; color: Theme.secondary
+                Text { id: gcLabel; anchors.centerIn: parent; text: "URUCHOM GC"; color: Theme.primaryInk; font.family: Theme.displayFont; font.pixelSize: 13 }
+                MouseArea { anchors.fill: parent; onClicked: AdminState.startGc() }
+            }
+            Rectangle {
+                width: refreshLabel.implicitWidth + 24; height: 32; radius: 6; color: Theme.surfaceRaised
+                Text { id: refreshLabel; anchors.centerIn: parent; text: "Odśwież"; color: Theme.text; font.family: Theme.bodyFont; font.pixelSize: 14 }
+                MouseArea { anchors.fill: parent; onClicked: AdminState.refresh(root.sections[root.section].key) }
+            }
+        }
+
+        NewUserForm {
+            id: newUser
+            visible: root.sections[root.section].key === "users"
+            anchors.top: heading.bottom
+            anchors.topMargin: 16
+        }
+
+        Text {
+            id: newCode
+            objectName: "newCode"
+            visible: root.sections[root.section].key === "codes" && AdminState.newCode.link !== undefined
+            anchors.top: heading.bottom
+            anchors.topMargin: 16
+            width: parent.width
+            wrapMode: Text.WrapAnywhere
+            text: visible ? "Nowy kod: " + AdminState.newCode.code + " (ważny do " + AdminState.newCode.expires
+                            + ")\nLink do klienta: " + AdminState.newCode.link : ""
+            color: Theme.text
+            font.family: Theme.bodyFont
+            font.pixelSize: 15
+            textFormat: Text.PlainText
+        }
+
+        Repeater {
+            id: pages
+            model: root.sections
+            DataTable {
+                required property var modelData
+                required property int index
+                objectName: "table_" + modelData.key
+                visible: index === root.section
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: (modelData.key === "users" ? newUser : modelData.key === "codes" ? newCode : heading).bottom
+                anchors.topMargin: 20
+                anchors.bottom: parent.bottom
+                rows: AdminState[modelData.key]
+                columns: ({
+                    requests: [{key: "login", label: "Konto", width: 180}, {key: "deviceName", label: "Urządzenie", width: 220},
+                               {key: "expires", label: "Wygasa", width: 160}],
+                    users: [{key: "login", label: "Login", width: 200}, {key: "role", label: "Rola", width: 90},
+                            {key: "devices", label: "Urządzeń", width: 90}, {key: "disabledText", label: "Stan", width: 120}],
+                    codes: [{key: "id", label: "Kod nr", width: 80}, {key: "userId", label: "Konto nr", width: 90},
+                            {key: "expires", label: "Wygasa", width: 160}, {key: "usedText", label: "Stan", width: 120}],
+                    devices: [{key: "login", label: "Konto", width: 150}, {key: "name", label: "Urządzenie", width: 200},
+                              {key: "state", label: "Stan", width: 100}, {key: "lastSeen", label: "Ostatnio", width: 160}],
+                    jobs: [{key: "id", label: "Nr", width: 60}, {key: "kind", label: "Rodzaj", width: 160},
+                           {key: "state", label: "Stan", width: 110}, {key: "progress", label: "Postęp", width: 200}],
+                    settings: [{key: "key", label: "Ustawienie", width: 300}, {key: "value", label: "Wartość", width: 90},
+                               {key: "range", label: "Zakres", width: 120}]
+                })[modelData.key]
+                actions: function (row) { return root.actionsFor(modelData.key, row) }
+                emptyText: modelData.key === "requests" ? "Brak zgłoszeń. Nowe pojawią się tu same." : "Brak pozycji."
+                Keys.onPressed: (event) => {
+                    if (Input.action(event) === "back" || (event.key === Qt.Key_Left && currentAction === 0)) {
+                        nav.forceActiveFocus()
+                        event.accepted = true
+                    }
+                }
+            }
+        }
+    }
+
+    function actionsFor(key, row) {
+        switch (key) {
+        case "requests": return [{label: "ZEZWÓL", primary: true, run: function () { AdminState.decide(row.id, true) }},
+                                 {label: "ODRZUĆ", primary: false, run: function () { AdminState.decide(row.id, false) }}]
+        case "users": return [{label: "KOD", primary: true, run: function () { AdminState.createCode(row.id); root.section = 2 }},
+                              {label: row.disabled ? "WŁĄCZ" : "WYŁĄCZ", primary: false,
+                               run: function () { AdminState.setDisabled(row.id, !row.disabled) }}]
+        case "codes": return row.used ? [] : [{label: "UNIEWAŻNIJ", primary: false, run: function () { AdminState.revokeCode(row.id) }}]
+        case "devices": return row.state === "active"
+                        ? [{label: "UNIEWAŻNIJ", primary: false, run: function () { AdminState.revokeDevice(row.id) }}] : []
+        case "jobs":
+            var a = []
+            if (row.state === "queued" || row.state === "running" || row.state === "retry_wait")
+                a.push({label: "PAUZA", primary: false, run: function () { AdminState.jobAction(row.id, "pause") }})
+            if (row.state === "paused")
+                a.push({label: "WZNÓW", primary: true, run: function () { AdminState.jobAction(row.id, "resume") }})
+            if (row.state === "failed")
+                a.push({label: "PONÓW", primary: true, run: function () { AdminState.jobAction(row.id, "retry") }})
+            if (row.state !== "completed" && row.state !== "failed" && row.state !== "cancelled")
+                a.push({label: "ANULUJ", primary: false, run: function () { AdminState.jobAction(row.id, "cancel") }})
+            return a
+        case "settings": return [{label: "−", primary: false,
+                                  run: function () { if (row.value > row.min) AdminState.setSetting(row.key, row.value - 1) }},
+                                 {label: "+", primary: true,
+                                  run: function () { if (row.value < row.max) AdminState.setSetting(row.key, row.value + 1) }}]
+        }
+        return []
+    }
+
+    Rectangle {
+        id: status
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: 44
+        color: Theme.surface
+        Text {
+            objectName: "statusText"
+            anchors.verticalCenter: parent.verticalCenter
+            x: 20
+            width: parent.width - 40
+            elide: Text.ElideRight
+            text: (AdminState.connection === "ready" ? "Serwer: połączono" : AdminState.connection === "offline"
+                   ? "Serwer: brak połączenia" : "Serwer: łączę…")
+                  + (AdminState.message.length > 0 ? "  ·  " + AdminState.message : "")
+                  + root.runningJobs()
+            color: AdminState.message.length > 0 ? Theme.text : Theme.textMuted
+            font.family: Theme.bodyFont
+            font.pixelSize: 15
+            textFormat: Text.PlainText
+        }
+    }
+    function runningJobs() {
+        var s = ""
+        for (var i = 0; i < AdminState.jobs.length; ++i) {
+            var j = AdminState.jobs[i]
+            if (j.state === "running") s += "  ·  " + j.kind + ": " + j.done + " z " + j.total
+        }
+        return s
+    }
+}

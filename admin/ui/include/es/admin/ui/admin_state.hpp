@@ -1,0 +1,114 @@
+#pragma once
+
+// Stan okna es-admin (singleton `AdminState` w module QML `EsAdmin`): sekcje panelu jako listy map dla QML,
+// wywołania `AdminClient` na wątku roboczym (pipe jest synchroniczny), zdarzenia `/admin/events` w drugim
+// wątku → odświeżenie sekcji i postęp zadań. Bez logiki biznesowej: każdą operację wykonuje serwer
+// (ARCHITECTURE §8).
+
+#include "es/admin/admin_client.hpp"
+
+#include <QObject>
+#include <QQmlEngine>
+#include <QString>
+#include <QThread>
+#include <QVariantList>
+#include <QVariantMap>
+#include <QtQmlIntegration/qqmlintegration.h>
+
+#include <atomic>
+#include <filesystem>
+#include <memory>
+#include <thread>
+
+namespace es::admin::ui {
+
+class AdminWorker;
+
+class AdminState : public QObject {
+    Q_OBJECT
+    QML_ELEMENT
+    QML_SINGLETON
+    // "connecting", "ready", "offline"
+    Q_PROPERTY(QString connection READ connection NOTIFY connectionChanged)
+    Q_PROPERTY(QString message READ message NOTIFY messageChanged)
+    // Sekcje: lista map z polami jak w admin-local.yaml (id, login, …).
+    Q_PROPERTY(QVariantList requests READ requests NOTIFY requestsChanged)
+    Q_PROPERTY(QVariantList users READ users NOTIFY usersChanged)
+    Q_PROPERTY(QVariantList codes READ codes NOTIFY codesChanged)
+    Q_PROPERTY(QVariantList devices READ devices NOTIFY devicesChanged)
+    Q_PROPERTY(QVariantList jobs READ jobs NOTIFY jobsChanged)
+    Q_PROPERTY(QVariantList settings READ settings NOTIFY settingsChanged)
+    // Ostatni utworzony kod (code, link, expiresAt) do pokazania raz.
+    Q_PROPERTY(QVariantMap newCode READ newCode NOTIFY newCodeChanged)
+
+public:
+    static AdminState* instance();
+    static AdminState* create(QQmlEngine*, QJSEngine*);
+    AdminState(const AdminState&) = delete;
+    AdminState& operator=(const AdminState&) = delete;
+    AdminState(AdminState&&) = delete;
+    AdminState& operator=(AdminState&&) = delete;
+    ~AdminState() override;
+
+    [[nodiscard]] QString connection() const { return connection_; }
+    [[nodiscard]] QString message() const { return message_; }
+    [[nodiscard]] QVariantList requests() const { return requests_; }
+    [[nodiscard]] QVariantList users() const { return users_; }
+    [[nodiscard]] QVariantList codes() const { return codes_; }
+    [[nodiscard]] QVariantList devices() const { return devices_; }
+    [[nodiscard]] QVariantList jobs() const { return jobs_; }
+    [[nodiscard]] QVariantList settings() const { return settings_; }
+    [[nodiscard]] QVariantMap newCode() const { return new_code_; }
+
+    // Łączy z serwerem na wątku roboczym (aplikacja; testy QML podstawiają dane przez `setSection`).
+    void start(std::wstring pipe, std::filesystem::path server_image);
+    // Testy QML: dane sekcji bez serwera; wywołania akcji trafiają wtedy do `lastAction`.
+    Q_INVOKABLE void setSection(const QString& name, const QVariantList& items);
+    Q_PROPERTY(QString lastAction READ lastAction NOTIFY lastActionChanged)
+    [[nodiscard]] QString lastAction() const { return last_action_; }
+
+    Q_INVOKABLE void refresh(const QString& section);
+    Q_INVOKABLE void decide(qint64 requestId, bool allow);
+    Q_INVOKABLE void createUser(const QString& login, const QString& password, bool admin);
+    Q_INVOKABLE void setDisabled(qint64 userId, bool disabled);
+    Q_INVOKABLE void createCode(qint64 userId);
+    Q_INVOKABLE void revokeCode(qint64 codeId);
+    Q_INVOKABLE void revokeDevice(qint64 deviceId);
+    Q_INVOKABLE void startGc();
+    Q_INVOKABLE void jobAction(qint64 jobId, const QString& action);
+    Q_INVOKABLE void setSetting(const QString& key, int value);
+
+signals:
+    void connectionChanged();
+    void messageChanged();
+    void requestsChanged();
+    void usersChanged();
+    void codesChanged();
+    void devicesChanged();
+    void jobsChanged();
+    void settingsChanged();
+    void newCodeChanged();
+    void lastActionChanged();
+
+private:
+    explicit AdminState(QObject* parent = nullptr);
+    void setMessage(const QString& m);
+    template <class F>
+    void post(F&& f, const QString& testAction);
+    void applySection(const QString& name, const QVariantList& items);
+    void eventsLoop();
+
+    QString connection_ = QStringLiteral("connecting");
+    QString message_;
+    QVariantList requests_, users_, codes_, devices_, jobs_, settings_;
+    QVariantMap new_code_;
+    QString last_action_;
+    QThread worker_;
+    AdminWorker* core_ = nullptr;
+    std::wstring pipe_;
+    std::filesystem::path image_;
+    std::thread events_;
+    std::atomic<bool> stopping_{false};
+};
+
+}  // namespace es::admin::ui

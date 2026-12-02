@@ -44,6 +44,11 @@ find_package(Boost CONFIG REQUIRED COMPONENTS json beast)
 find_package(unofficial-sqlite3 CONFIG REQUIRED)
 find_package(ZLIB REQUIRED)
 find_package(unofficial-sodium CONFIG REQUIRED)
+# Pad klienta (funkcja vcpkg `client`): tutaj, bo target musi być widoczny we wszystkich katalogach z modułami QML
+# linkującymi es_ui (client/, admin/ui, tests/qml).
+if(NOT ES_BUILD_CLIENT STREQUAL "OFF")
+  find_package(SDL3 CONFIG QUIET)
+endif()
 
 add_subdirectory(libs/common)
 add_subdirectory(libs/crypto)

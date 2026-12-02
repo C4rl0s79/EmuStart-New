@@ -1,0 +1,225 @@
+#include "es/admin/admin_client.hpp"
+
+#include <boost/beast/http/field.hpp>
+
+#include <chrono>
+#include <utility>
+
+namespace es::admin {
+
+namespace {
+
+namespace bhttp = boost::beast::http;
+namespace ipc = srv::admin_ipc;
+
+constexpr auto kConnectTimeout = std::chrono::seconds(5);
+
+std::unexpected<AdminError> fail(int status, std::string message) {
+    return std::unexpected(AdminError{status, std::move(message)});
+}
+
+template <class T>
+AdminResult<T> parsed(const api::ParseResult<T>& r, std::string_view what) {
+    if (!r) {
+        return fail(0, "odpowiedź serwera spoza kontraktu: " + std::string(what));
+    }
+    return *r;
+}
+
+}  // namespace
+
+AdminClient::AdminClient(std::wstring pipe, std::filesystem::path image, ipc::PipeClient client)
+    : pipe_(std::move(pipe)), image_(std::move(image)), client_(std::move(client)) {}
+
+AdminResult<AdminClient> AdminClient::connect(std::wstring_view pipe,
+                                              const std::filesystem::path& server_image) {
+    auto c = ipc::PipeClient::connect(pipe, server_image, kConnectTimeout);
+    if (!c) {
+        return fail(0, c.error().message);
+    }
+    return AdminClient(std::wstring(pipe), server_image, std::move(*c));
+}
+
+AdminResult<std::string> AdminClient::call(bhttp::verb verb, const std::string& path, std::string body,
+                                           unsigned expected, unsigned also) {
+    ipc::Request req{verb, "/api/v1/admin/" + path, 11};
+    req.keep_alive(true);
+    if (!body.empty()) {
+        req.set(bhttp::field::content_type, "application/json");
+        req.body() = std::move(body);
+    }
+    auto res = client_.send(std::move(req));
+    if (!res) {
+        return fail(0, res.error().message);
+    }
+    if (res->result_int() != expected && (also == 0 || res->result_int() != also)) {
+        // Szczegół z problem+json, gdy jest; bez treści żądania (hasła).
+        const auto problem = api::parse_problem(res->body());
+        return fail(static_cast<int>(res->result_int()),
+                    problem && problem->detail ? *problem->detail
+                                               : "serwer odpowiedział " + std::to_string(res->result_int()));
+    }
+    return std::move(res->body());
+}
+
+AdminResult<std::vector<api::AdminUser>> AdminClient::users() {
+    auto body = call(bhttp::verb::get, "users", {}, 200);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    auto page = parsed(api::parse_admin_user_page(*body), "konta");
+    if (!page) {
+        return std::unexpected(std::move(page.error()));
+    }
+    return std::move(page->items);
+}
+
+AdminResult<api::AdminUser> AdminClient::create_user(const api::AdminUserCreate& user) {
+    auto body = call(bhttp::verb::post, "users", api::to_json(user), 201);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return parsed(api::parse_admin_user(*body), "konto");
+}
+
+AdminResult<void> AdminClient::set_disabled(std::int64_t user_id, bool disabled) {
+    api::AdminUserPatch patch;
+    patch.disabled = disabled;
+    auto body = call(bhttp::verb::patch, "users/" + std::to_string(user_id), api::to_json(patch), 200);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return {};
+}
+
+AdminResult<std::vector<api::EnrollCodeInfo>> AdminClient::enroll_codes() {
+    auto body = call(bhttp::verb::get, "enroll-codes", {}, 200);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    auto list = parsed(api::parse_enroll_code_list(*body), "kody");
+    if (!list) {
+        return std::unexpected(std::move(list.error()));
+    }
+    return std::move(list->items);
+}
+
+AdminResult<api::EnrollCodeCreated> AdminClient::create_enroll_code(std::int64_t user_id) {
+    auto body =
+        call(bhttp::verb::post, "enroll-codes", api::to_json(api::EnrollCodeCreate{user_id, 600}), 201);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return parsed(api::parse_enroll_code_created(*body), "kod");
+}
+
+AdminResult<void> AdminClient::revoke_enroll_code(std::int64_t code_id) {
+    auto body = call(bhttp::verb::delete_, "enroll-codes/" + std::to_string(code_id), {}, 204);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return {};
+}
+
+AdminResult<std::vector<api::EnrollRequestInfo>> AdminClient::enroll_requests() {
+    auto body = call(bhttp::verb::get, "enroll-requests", {}, 200);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    auto list = parsed(api::parse_enroll_request_list(*body), "zgłoszenia");
+    if (!list) {
+        return std::unexpected(std::move(list.error()));
+    }
+    return std::move(list->items);
+}
+
+AdminResult<void> AdminClient::decide(std::int64_t request_id, bool allow) {
+    auto body = call(bhttp::verb::post, "enroll-requests/" + std::to_string(request_id) + "/decision",
+                     api::to_json(api::EnrollDecision{allow}), 204);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return {};
+}
+
+AdminResult<std::vector<api::AdminDevice>> AdminClient::devices() {
+    auto body = call(bhttp::verb::get, "devices", {}, 200);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    auto page = parsed(api::parse_admin_device_page(*body), "urządzenia");
+    if (!page) {
+        return std::unexpected(std::move(page.error()));
+    }
+    return std::move(page->items);
+}
+
+AdminResult<void> AdminClient::revoke_device(std::int64_t device_id) {
+    auto body = call(bhttp::verb::delete_, "devices/" + std::to_string(device_id), {}, 204);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return {};
+}
+
+AdminResult<std::vector<api::Job>> AdminClient::jobs() {
+    auto body = call(bhttp::verb::get, "jobs", {}, 200);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    auto page = parsed(api::parse_job_page(*body), "zadania");
+    if (!page) {
+        return std::unexpected(std::move(page.error()));
+    }
+    return std::move(page->items);
+}
+
+AdminResult<api::Job> AdminClient::start_job(api::ServerJobKind kind) {
+    // 201 = nowe zadanie, 200 = to samo już czeka (admin-local.yaml); w obu razach odpowiedź to zadanie.
+    auto body = call(bhttp::verb::post, "jobs", api::to_json(api::JobCreate{kind, std::nullopt}), 201, 200);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return parsed(api::parse_job(*body), "zadanie");
+}
+
+AdminResult<api::Job> AdminClient::job_action(std::int64_t job_id, api::ServerJobAction action) {
+    auto body = call(bhttp::verb::post,
+                     "jobs/" + std::to_string(job_id) + "/" + std::string(api::to_string(action)), {}, 202);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return parsed(api::parse_job(*body), "zadanie");
+}
+
+AdminResult<api::SettingsView> AdminClient::settings() {
+    auto body = call(bhttp::verb::get, "settings", {}, 200);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return parsed(api::parse_settings_view(*body), "ustawienia");
+}
+
+AdminResult<api::SettingsView> AdminClient::set_setting(const std::string& key, std::optional<int> value) {
+    api::SettingsPatch patch;
+    patch.changes.emplace(key, value);
+    auto body = call(bhttp::verb::patch, "settings", api::to_json(patch), 200);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return parsed(api::parse_settings_view(*body), "ustawienia");
+}
+
+AdminResult<ipc::PipeClient::Events> AdminClient::open_events() {
+    auto c = ipc::PipeClient::connect(pipe_, image_, kConnectTimeout);
+    if (!c) {
+        return fail(0, c.error().message);
+    }
+    auto ev = c->open_events();
+    if (!ev) {
+        return fail(0, ev.error().message);
+    }
+    return std::move(*ev);
+}
+
+}  // namespace es::admin

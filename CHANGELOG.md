@@ -5,6 +5,39 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 4g-2 — panel `es-admin` w QML (2026-12-02)
+
+Decyzja użytkownika (2026-12-02): panel boczny z sekcjami i tabele z akcjami (jak pulpit klienta), postęp na żywo
+z `/admin/events`; `es-admin.exe` dostaje okno, CLI zostaje jako `es-admin-cli.exe`. Źródło:
+`docs/api/admin-local.yaml` (trasy obsługiwane przez serwer od etapu 3), ADR 0019 (pipe, ten sam użytkownik
+Windows), `docs/brand-guidelines.md`. Zmienia / dodaje:
+- **`admin/` (`es_admin_core`, bez Qt)**: `AdminClient` nad `PipeClient`:
+  - konta (lista, dodanie, wyłączenie/włączenie);
+  - kody rejestracji (lista, nowy z linkiem `esn-enroll:`, unieważnienie);
+  - zgłoszenia (lista, decyzja);
+  - urządzenia (lista, unieważnienie);
+  - zadania (lista, uruchomienie `gc`, pauza/wznowienie/anulowanie/ponowienie);
+  - ustawienia (lista, zmiana);
+  - kanał zdarzeń w osobnym połączeniu.
+- **`admin/ui` (moduł QML `EsAdmin`, Qt)**:
+  - `AdminState`: modele sekcji, wywołania przez wątek roboczy, zdarzenia → odświeżenie sekcji i postęp zadań;
+  - QML: panel boczny (Zgłoszenia z licznikiem, Konta, Kody, Urządzenia, Zadania, Ustawienia), tabela sekcji z
+    przyciskami akcji, pasek stanu (połączenie, postęp zadań);
+  - motyw: `Theme` i czcionki z `es_ui` (bez kopii);
+  - tylko pulpit, mysz i klawiatura;
+  - hasło przy dodawaniu konta: pole maskowane, nigdy w logach.
+- **Programy**: `es-admin.exe` (okno QML, budowany z klientem, gdy jest Qt) i `es-admin-cli.exe` (dotychczasowy
+  CLI bez zmian zachowania).
+- Testy:
+  - Catch2 `AdminClient` przeciw serwerowi w procesie (konta, kod, zgłoszenie, urządzenie, zadanie, ustawienie,
+    zdarzenie);
+  - Qt Quick Test: przejście sekcji klawiaturą, licznik zgłoszeń, akcja ZEZWÓL wywołuje decyzję.
+
+Czego NIE dotyka:
+- serwera;
+- ekranów GOG, bibliotek, emulatorów, sekretów (trasy bez obsługi po stronie serwera; etapy 5–6);
+- klienta gry.
+
 ### Plan: Etap 4g-1 — zdarzenia panelu i `/admin/events` po pipe (2026-12-02)
 
 4g dzielę na 4g-1 (ten plan, serwer) i 4g-2 (panel `es-admin` w QML). Źródło: `docs/api/events.md` §4 (odbiorcy,
