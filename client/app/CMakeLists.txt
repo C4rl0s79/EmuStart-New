@@ -4,6 +4,7 @@ es_add_library(es_cli_app
   ALIAS es::cli_app
   SOURCES
     src/enrollment.cpp
+    src/launcher.cpp
     src/library_sync.cpp
     src/package_installer.cpp
     src/update_scheduler.cpp
@@ -14,6 +15,7 @@ es_add_library(es_cli_app
     es::net
   TEST_SOURCES
     tests/test_enrollment.cpp
+    tests/test_launcher.cpp
     tests/test_library_sync.cpp
     tests/test_package_installer.cpp
     tests/test_updates.cpp
@@ -22,4 +24,8 @@ es_add_library(es_cli_app
     ZLIB::ZLIB)
 if(MSVC AND TARGET es_cli_app_tests)
   target_compile_options(es_cli_app_tests PRIVATE /bigobj)
+endif()
+if(TARGET es_cli_app_tests)
+  add_dependencies(es_cli_app_tests es_launch_probe)
+  target_compile_definitions(es_cli_app_tests PRIVATE ES_LAUNCH_PROBE="$<TARGET_FILE:es_launch_probe>")
 endif()

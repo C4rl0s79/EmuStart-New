@@ -43,4 +43,19 @@ private:
     db::Database* db_;
 };
 
+// Sesje gry (`play_sessions`): zapis przy końcu gry, wysyłka do serwera paczkami, oznaczenie przyjętych.
+class PlayLog {
+public:
+    explicit PlayLog(db::Database& database) noexcept : db_(&database) {}
+
+    // Id sesji = `client_session_id` po stronie serwera.
+    [[nodiscard]] db::DbResult<std::int64_t> add(std::int64_t game_id, std::int64_t started_at,
+                                                 std::int64_t ended_at);
+    [[nodiscard]] db::DbResult<std::vector<api::PlaySession>> pending(std::size_t limit);
+    [[nodiscard]] db::DbResult<void> mark_uploaded(const std::vector<std::int64_t>& ids);
+
+private:
+    db::Database* db_;
+};
+
 }  // namespace es::cli::infra

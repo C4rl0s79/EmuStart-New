@@ -283,9 +283,8 @@ void remove_empty_parents(const fs::path& start, const fs::path& dir) {
     }
 }
 
-ClientResult<std::pair<infra::InstalledPackage, mf::EsManifest>> installed(infra::PackageStore& store,
-                                                                           const infra::ClientRoot& root,
-                                                                           const std::string& package_id) {
+ClientResult<std::pair<infra::InstalledPackage, mf::EsManifest>> load_installed(
+    infra::PackageStore& store, const infra::ClientRoot& root, const std::string& package_id) {
     auto found = store.find(package_id);
     if (!found) {
         return from_db(found.error());
@@ -389,8 +388,17 @@ ClientResult<void> PackageInstaller::install(const std::string& package_id, cons
     return {};
 }
 
+ClientResult<std::pair<infra::InstalledPackage, mf::EsManifest>> PackageInstaller::installed(
+    const std::string& package_id) {
+    return load_installed(store_, root_, package_id);
+}
+
+fs::path PackageInstaller::dir_of(const infra::InstalledPackage& package) const {
+    return root_.root / fs::path(package.rel_dir).make_preferred();
+}
+
 ClientResult<std::vector<std::string>> PackageInstaller::verify(const std::string& package_id) {
-    auto pkg = installed(store_, root_, package_id);
+    auto pkg = load_installed(store_, root_, package_id);
     if (!pkg) {
         return std::unexpected(std::move(pkg.error()));
     }
@@ -409,7 +417,7 @@ ClientResult<std::vector<std::string>> PackageInstaller::verify(const std::strin
 }
 
 ClientResult<void> PackageInstaller::uninstall(const std::string& package_id) {
-    auto pkg = installed(store_, root_, package_id);
+    auto pkg = load_installed(store_, root_, package_id);
     if (!pkg) {
         return std::unexpected(std::move(pkg.error()));
     }
@@ -480,7 +488,7 @@ ClientResult<void> PackageInstaller::update(const std::string& package_id, const
 
 ClientResult<void> PackageInstaller::update_once(const std::string& package_id,
                                                  const InstallOptions& options) {
-    auto pkg = installed(store_, root_, package_id);
+    auto pkg = load_installed(store_, root_, package_id);
     if (!pkg) {
         return std::unexpected(std::move(pkg.error()));
     }

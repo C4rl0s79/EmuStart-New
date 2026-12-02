@@ -483,6 +483,33 @@ AuthResult<void> AuthService::revoke_own_device(Id user_id, Id device_id) {
     return {};
 }
 
+std::expected<std::vector<Id>, api::ApiError> AuthService::record_play_sessions(
+    const Principal& who, const std::vector<api::PlaySession>& sessions) {
+    constexpr UnixMs kMaxSessionMs = 7LL * 24 * 60 * 60 * 1000;
+    constexpr UnixMs kClockSkewMs = 5LL * 60 * 1000;
+    const UnixMs now = now_();
+    for (std::size_t i = 0; i < sessions.size(); ++i) {
+        const api::PlaySession& p = sessions[i];
+        const std::string at = "/sessions/" + std::to_string(i) + "/ended_at";
+        if (p.ended_at < p.started_at) {
+            return std::unexpected(
+                api::ApiError{ErrorCode::validation_failed, at, "koniec przed początkiem"});
+        }
+        if (p.ended_at - p.started_at > kMaxSessionMs) {
+            return std::unexpected(
+                api::ApiError{ErrorCode::validation_failed, at, "sesja dłuższa niż 7 dni"});
+        }
+        if (p.ended_at > now + kClockSkewMs) {
+            return std::unexpected(api::ApiError{ErrorCode::validation_failed, at, "koniec w przyszłości"});
+        }
+    }
+    auto accepted = store_->add_play_sessions(who.device.id, who.user.id, sessions);
+    if (!accepted) {
+        return std::unexpected(api::ApiError{ErrorCode::internal, "", "zapis sesji"});
+    }
+    return std::move(*accepted);
+}
+
 #undef ES_DB
 #undef ES_OK
 

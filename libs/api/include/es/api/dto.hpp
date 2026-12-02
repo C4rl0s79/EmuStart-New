@@ -322,6 +322,30 @@ struct UpdateCheckResponse {
     friend bool operator==(const UpdateCheckResponse&, const UpdateCheckResponse&) = default;
 };
 
+// ------------------------------------------------------------------------------------------ sesje gry
+inline constexpr std::size_t kMaxPlaySessions = 100;  // PlaySessionsRequest.sessions
+
+struct PlaySession {
+    std::int64_t client_session_id = 0;
+    std::int64_t game_id = 0;
+    std::int64_t started_at = 0;
+    std::int64_t ended_at = 0;
+
+    friend bool operator==(const PlaySession&, const PlaySession&) = default;
+};
+
+struct PlaySessionsRequest {
+    std::vector<PlaySession> sessions;  // 1–100
+
+    friend bool operator==(const PlaySessionsRequest&, const PlaySessionsRequest&) = default;
+};
+
+struct PlaySessionsResponse {
+    std::vector<std::int64_t> accepted;  // także wcześniej przyjęte (C-9)
+
+    friend bool operator==(const PlaySessionsResponse&, const PlaySessionsResponse&) = default;
+};
+
 // ----------------------------------------------------------------------- panel lokalny (admin-local.yaml)
 inline constexpr std::size_t kMaxAdminPage = 1000;
 inline constexpr std::size_t kMaxEnrollCodes = 256;
@@ -590,6 +614,8 @@ struct Problem {
 [[nodiscard]] ParseResult<TokenRequest> parse_token_request(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<EnrollDecision> parse_enroll_decision(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<UpdateCheckRequest> parse_update_check_request(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<PlaySessionsRequest> parse_play_sessions_request(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<PlaySessionsResponse> parse_play_sessions_response(std::string_view body) noexcept;
 
 // Zapytanie `GET /library`: nieznany albo powtórzony parametr, `since` razem z `cursor`, pusta wartość →
 // `bad_request` (400); liczba spoza zakresu albo kursor spoza wzorca → `validation_failed` (422).
@@ -631,6 +657,8 @@ struct Problem {
 [[nodiscard]] std::string to_json(const EnrollDecision& value);
 [[nodiscard]] std::string to_json(const UpdateCheckRequest& value);
 [[nodiscard]] std::string to_json(const UpdateCheckResponse& value);
+[[nodiscard]] std::string to_json(const PlaySessionsRequest& value);
+[[nodiscard]] std::string to_json(const PlaySessionsResponse& value);
 [[nodiscard]] std::string to_json(const Problem& value);
 [[nodiscard]] std::string to_json(const LibraryItem& value);
 [[nodiscard]] std::string to_json(const LibraryPage& value);

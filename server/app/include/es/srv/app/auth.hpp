@@ -105,6 +105,11 @@ public:
     [[nodiscard]] AuthResult<std::vector<domain::DeviceRecord>> list_devices(Id user_id);
     [[nodiscard]] AuthResult<void> revoke_own_device(Id user_id, Id device_id);
 
+    // `POST /me/sessions` (C-9): koniec ≥ początek, czas ≤ 7 dni, koniec ≤ teraz + 5 min; powtórki
+    // przyjmowane bez ponownego liczenia.
+    [[nodiscard]] std::expected<std::vector<Id>, api::ApiError> record_play_sessions(
+        const Principal& who, const std::vector<api::PlaySession>& sessions);
+
 private:
     struct Key {
         std::string addr;

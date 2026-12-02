@@ -1539,6 +1539,70 @@ std::string to_json(const UpdateCheckResponse& v) {
     return dump(json::object{{"changed", items_of(v.changed)}, {"gone", strings_value(v.gone)}});
 }
 
+namespace {
+
+PlaySession read_play_session(const json::value& v, const std::string& ptr) {
+    Scope o(v, ptr, {"client_session_id", "game_id", "started_at", "ended_at"});
+    PlaySession out;
+    out.client_session_id = o->id("client_session_id");
+    out.game_id = o->id("game_id");
+    out.started_at = o->unix_ms("started_at");
+    out.ended_at = o->unix_ms("ended_at");
+    o.done();
+    return out;
+}
+
+json::array ids_value(const std::vector<std::int64_t>& ids) {
+    json::array a;
+    a.reserve(ids.size());
+    for (const std::int64_t id : ids) {
+        a.emplace_back(id);
+    }
+    return a;
+}
+
+}  // namespace
+
+ParseResult<PlaySessionsRequest> parse_play_sessions_request(std::string_view body) noexcept {
+    return parse_dto<PlaySessionsRequest>(
+        body, request_limit(RouteId::uploadPlaySessions), [](const json::value& v) {
+            Scope o(v, "", {"sessions"});
+            PlaySessionsRequest out;
+            out.sessions = o->array("sessions", kMaxPlaySessions, read_play_session);
+            if (out.sessions.empty()) {
+                invalid("/sessions", "co najmniej jedna sesja");
+            }
+            o.done();
+            return out;
+        });
+}
+
+ParseResult<PlaySessionsResponse> parse_play_sessions_response(std::string_view body) noexcept {
+    return parse_dto<PlaySessionsResponse>(body, kMaxResponseBody, [](const json::value& v) {
+        Scope o(v, "", {"accepted"});
+        PlaySessionsResponse out;
+        out.accepted = o->array("accepted", kMaxPlaySessions, read_id);
+        o.done();
+        return out;
+    });
+}
+
+std::string to_json(const PlaySessionsRequest& v) {
+    json::array a;
+    a.reserve(v.sessions.size());
+    for (const PlaySession& s : v.sessions) {
+        a.emplace_back(json::object{{"client_session_id", s.client_session_id},
+                                    {"game_id", s.game_id},
+                                    {"started_at", s.started_at},
+                                    {"ended_at", s.ended_at}});
+    }
+    return dump(json::object{{"sessions", std::move(a)}});
+}
+
+std::string to_json(const PlaySessionsResponse& v) {
+    return dump(json::object{{"accepted", ids_value(v.accepted)}});
+}
+
 // ================================================================================================ parsery
 bool is_media_mime(std::string_view s) noexcept {
     return s == "image/webp" || s == "image/png" || s == "image/jpeg";

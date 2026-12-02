@@ -1,0 +1,67 @@
+// Cytowanie argv (sprawdzane przez CommandLineToArgvW) i czekanie na całe drzewo procesów gry.
+#include "es/cli/infra/process.hpp"
+
+#include <catch2/catch_test_macros.hpp>
+#include <windows.h>
+// Po windows.h: shellapi korzysta z jego typów.
+#include <shellapi.h>
+
+#include <filesystem>
+#include <fstream>
+#include <random>
+
+using namespace es::cli::infra;
+namespace fs = std::filesystem;
+
+namespace {
+
+std::vector<std::wstring> split(const std::wstring& cmdline) {
+    int n = 0;
+    LPWSTR* argv = CommandLineToArgvW(cmdline.c_str(), &n);
+    std::vector<std::wstring> out(argv, argv + n);
+    LocalFree(static_cast<HLOCAL>(argv));
+    return out;
+}
+
+}  // namespace
+
+TEST_CASE("quote_argv: CommandLineToArgvW odtwarza argumenty", "[fast][client]") {
+    const std::wstring bs(1, L'\x5C');  // ukośnik wsteczny
+    const std::vector<std::wstring> args{
+        L"C:" + bs + L"Gry" + bs + L"gra.exe",
+        L"zwykly",
+        L"ze spacja",
+        L"",
+        L"cudzy\"slow",
+        L"koncowy" + bs,
+        L"koncowy ze spacja" + bs,
+        bs + bs + L"\"" + bs,
+        L"a" + bs + bs + L"b",
+        L"tab\tulator",
+    };
+    CHECK(split(quote_argv(args)) == args);
+}
+
+TEST_CASE("GameProcess: czeka na potomka, ktory zyje dluzej niz rodzic", "[fast][client]") {
+    const fs::path dir = fs::temp_directory_path() / ("es proc " + std::to_string(std::random_device{}()));
+    fs::create_directories(dir);
+    const fs::path marker = dir / "znacznik z spacja.txt";
+    auto p = GameProcess::start(ES_LAUNCH_PROBE, {marker.wstring(), L"a b", L"c\"d"}, dir);
+    REQUIRE(p.has_value());
+    CHECK(p->wait(std::chrono::seconds(20)));
+    std::wifstream in(marker);
+    std::wstring got;
+    std::getline(in, got);
+    CHECK(got == L"a b|c\"d|");
+    in.close();
+
+    auto quick = GameProcess::start(ES_LAUNCH_PROBE, {(dir / "drugi.txt").wstring()}, dir);
+    REQUIRE(quick.has_value());
+    CHECK_FALSE(quick->wait(std::chrono::milliseconds(50)));  // potomek jeszcze śpi
+    CHECK(quick->wait(std::chrono::seconds(20)));
+    CHECK(fs::exists(dir / "drugi.txt"));
+
+    CHECK_FALSE(GameProcess::start(dir / "brak.exe", {}, dir).has_value());
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}

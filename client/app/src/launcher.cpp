@@ -1,0 +1,218 @@
+#include "es/cli/app/launcher.hpp"
+
+#include "es/cli/infra/process.hpp"
+
+#include <boost/beast/http/verb.hpp>
+#include <boost/json.hpp>
+#include <windows.h>
+// Po windows.h: shellapi korzysta z jego typów.
+#include <shellapi.h>
+
+#include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+
+namespace es::cli::app {
+
+namespace {
+
+namespace fs = std::filesystem;
+namespace mf = es::manifest;
+
+std::unexpected<ClientError> fail(ClientErrc code, std::string message) {
+    return std::unexpected(ClientError{code, std::move(message)});
+}
+
+std::int64_t now_ms() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::system_clock::now().time_since_epoch())
+        .count();
+}
+
+std::string slashes(std::string p) {
+    std::ranges::replace(p, '\\', '/');
+    while (p.starts_with("./")) {
+        p.erase(0, 2);
+    }
+    return p;
+}
+
+fs::path utf8_path(const std::string& s) {
+    return fs::path(std::u8string(s.begin(), s.end()));
+}
+
+std::wstring wide(const std::string& s) {
+    return utf8_path(s).wstring();
+}
+
+// Ścieżka względna wewnątrz katalogu: bez `..`, `.`, korzenia i nazwy dysku.
+bool safe_relative(const std::string& rel) {
+    const fs::path p = utf8_path(rel);
+    if (p.has_root_name() || p.has_root_directory()) {
+        return false;
+    }
+    return std::ranges::none_of(p, [](const fs::path& seg) { return seg == ".." || seg == "."; });
+}
+
+// Każdy segment od `dir` (włącznie) do `target` istnieje i nie jest punktem ponownej analizy (T-71).
+bool plain_path(const fs::path& dir, const fs::path& rel) {
+    fs::path cur = dir;
+    const auto check = [](const fs::path& p) {
+        const DWORD a = GetFileAttributesW(p.c_str());
+        return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_REPARSE_POINT) == 0;
+    };
+    if (!check(cur)) {
+        return false;
+    }
+    for (const fs::path& seg : rel) {
+        cur /= seg;
+        if (!check(cur)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+std::vector<std::wstring> split_args(const std::string& arguments) {
+    if (arguments.empty()) {
+        return {};
+    }
+    // Pierwszy token to nazwa programu (inne reguły cytowania), więc stała atrapa przed argumentami.
+    const std::wstring line = L"x " + wide(arguments);
+    int n = 0;
+    LPWSTR* argv = CommandLineToArgvW(line.c_str(), &n);
+    std::vector<std::wstring> out;
+    if (argv != nullptr) {
+        out.assign(argv + 1, argv + n);
+        LocalFree(static_cast<HLOCAL>(argv));
+    }
+    return out;
+}
+
+std::string text(const boost::json::object& o, const char* key) {
+    const auto* v = o.if_contains(key);
+    return v != nullptr && v->is_string() ? std::string(v->as_string()) : std::string();
+}
+
+}  // namespace
+
+ClientResult<std::vector<LaunchTask>> Launcher::tasks(const std::string& package_id) {
+    auto pkg = installer_->installed(package_id);
+    if (!pkg) {
+        return std::unexpected(std::move(pkg.error()));
+    }
+    const fs::path dir = installer_->dir_of(pkg->first);
+    std::vector<LaunchTask> out;
+    for (const mf::File& f : pkg->second.files) {
+        // Tylko pliki z manifestu w katalogu głównym pakietu.
+        if (f.path.find('/') != std::string::npos || !f.path.starts_with("goggame-") ||
+            !f.path.ends_with(".info")) {
+            continue;
+        }
+        std::ifstream in(dir / utf8_path(f.path), std::ios::binary);
+        const std::string body{std::istreambuf_iterator<char>(in), {}};
+        boost::system::error_code ec;
+        const auto v = boost::json::parse(body, ec);
+        const auto* tasks = !ec && v.is_object() ? v.as_object().if_contains("playTasks") : nullptr;
+        if (tasks == nullptr || !tasks->is_array()) {
+            continue;
+        }
+        for (const auto& t : tasks->as_array()) {
+            if (!t.is_object()) {
+                continue;
+            }
+            const auto& o = t.as_object();
+            if (text(o, "type") != "FileTask" || text(o, "category") != "game" || text(o, "path").empty()) {
+                continue;
+            }
+            const auto* primary = o.if_contains("isPrimary");
+            out.push_back(LaunchTask{text(o, "name"), slashes(text(o, "path")), text(o, "arguments"),
+                                     slashes(text(o, "workingDir")),
+                                     primary != nullptr && primary->is_bool() && primary->as_bool()});
+        }
+    }
+    std::ranges::stable_partition(out, [](const LaunchTask& t) { return t.primary; });
+    return out;
+}
+
+ClientResult<PlayResult> Launcher::play(const std::string& package_id, std::int64_t game_id,
+                                        const LaunchTask& task) {
+    auto pkg = installer_->installed(package_id);
+    if (!pkg) {
+        return std::unexpected(std::move(pkg.error()));
+    }
+    const fs::path dir = installer_->dir_of(pkg->first);
+    const std::string rel = slashes(task.path);
+    const auto key = mf::fold_path(rel);
+    const auto in_manifest = std::ranges::find_if(pkg->second.files, [&](const mf::File& f) {
+        const auto k = mf::fold_path(f.path);
+        return key && k && *k == *key;
+    });
+    if (!key || in_manifest == pkg->second.files.end()) {
+        return fail(ClientErrc::protocol, "plik startowy spoza manifestu pakietu");
+    }
+    const fs::path exe_rel = utf8_path(in_manifest->path);
+    std::wstring ext = exe_rel.extension().wstring();
+    std::ranges::transform(ext, ext.begin(), [](wchar_t c) { return static_cast<wchar_t>(towlower(c)); });
+    if (ext != L".exe") {
+        return fail(ClientErrc::protocol, "plik startowy musi mieć rozszerzenie .exe");
+    }
+    if (!plain_path(dir, exe_rel)) {
+        return fail(ClientErrc::protocol, "ścieżka pliku startowego zawiera dowiązanie albo nie istnieje");
+    }
+    fs::path cwd = (dir / exe_rel).parent_path();
+    if (!task.working_dir.empty()) {
+        if (!safe_relative(task.working_dir) || !plain_path(dir, utf8_path(task.working_dir))) {
+            return fail(ClientErrc::protocol, "katalog roboczy poza katalogiem gry");
+        }
+        cwd = dir / utf8_path(task.working_dir);
+    }
+
+    const std::int64_t started = now_ms();
+    auto game =
+        infra::GameProcess::start((dir / exe_rel).lexically_normal(), split_args(task.arguments), cwd);
+    if (!game) {
+        return fail(ClientErrc::disk, game.error());
+    }
+    while (!game->wait(std::chrono::hours(1))) {
+    }
+    const std::int64_t ended = now_ms();
+    auto id = log_.add(game_id, started, ended);
+    if (!id) {
+        return fail(ClientErrc::storage, "zapis sesji gry: " + id.error().message);
+    }
+    return PlayResult{*id, started, ended};
+}
+
+ClientResult<std::size_t> Launcher::upload_sessions() {
+    std::size_t total = 0;
+    for (;;) {
+        auto batch = log_.pending(api::kMaxPlaySessions);
+        if (!batch) {
+            return fail(ClientErrc::storage, "sesje gry: " + batch.error().message);
+        }
+        if (batch->empty()) {
+            return total;
+        }
+        auto res = session_->send(net::Request{boost::beast::http::verb::post, "/api/v1/me/sessions",
+                                               api::to_json(api::PlaySessionsRequest{*batch}), std::nullopt});
+        if (!res) {
+            return std::unexpected(std::move(res.error()));
+        }
+        if (res->result_int() != 200) {
+            return fail(ClientErrc::protocol,
+                        "sesje gry: serwer odpowiedział " + std::to_string(res->result_int()));
+        }
+        auto accepted = api::parse_play_sessions_response(res->body());
+        if (!accepted || accepted->accepted.empty()) {
+            return fail(ClientErrc::protocol, "sesje gry: odpowiedź spoza kontraktu");
+        }
+        if (auto m = log_.mark_uploaded(accepted->accepted); !m) {
+            return fail(ClientErrc::storage, "sesje gry: " + m.error().message);
+        }
+        total += accepted->accepted.size();
+    }
+}
+
+}  // namespace es::cli::app

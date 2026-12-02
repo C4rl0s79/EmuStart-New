@@ -5,6 +5,7 @@
 // repozytorium nigdy nie widzi tokenów ani haseł w postaci jawnej. Operacje jednorazowe (zużycie kodu,
 // wydanie tokenu z zgłoszenia) są atomowe: warunek w samym UPDATE i sprawdzenie liczby zmienionych wierszy.
 
+#include "es/api/dto.hpp"
 #include "es/api/enums.hpp"
 #include "es/crypto/hash.hpp"
 #include "es/srv/domain/account.hpp"
@@ -152,6 +153,11 @@ public:
                                                 std::string_view login);
 
     [[nodiscard]] Database& db() noexcept { return *db_; }
+
+    // Sesje gry urządzenia (C-9): nowy (device_id, client_session_id) dodaje czas do `user_game_stats` w tej
+    // samej transakcji, powtórzony niczego nie zmienia. Zwraca id wszystkich przyjętych (także wcześniej).
+    [[nodiscard]] DbResult<std::vector<std::int64_t>> add_play_sessions(
+        Id device_id, Id user_id, const std::vector<api::PlaySession>& sessions);
 
 private:
     Database* db_;
