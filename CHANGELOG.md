@@ -5,6 +5,38 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 4f-2b — ustawienia, zatwierdzanie urządzeń przez admina i pad SDL3 (2026-12-02)
+
+Decyzja użytkownika (2026-12-02): klucze API konta i `/me/secrets` przechodzą do etapu 7 razem z MediaSync
+(ETAPY zaktualizowane). Źródło: ARCHITECTURE §5 (pad: SDL3 → `InputRouter`), §6.3 (harmonogram aktualizacji),
+§6.8 pkt 3 (zatwierdzanie w kliencie przez konto `admin`, strefa prywatna), SPECIFICATION §11, reguły TV
+(`ui-ux-pro-max-extras`). Zmienia / dodaje:
+- **Ustawienia (QML + `ClientCore`)**:
+  - profil (pulpit / TV), interwał sprawdzania aktualizacji (codziennie / co tydzień), polityka (pytaj /
+    automatycznie), w `client.sqlite` (`settings`);
+  - przycisk „Sprawdź teraz” (`UpdateScheduler::run_if_due(force)`) z wynikiem w liczbach;
+  - harmonogram sprawdza termin co godzinę w tle;
+  - wejście: akcja `menu` (F10 albo klawisz Menu, przycisk Start pada), pozycja w panelu bocznym na pulpicie.
+- **Zatwierdzanie urządzeń (admin)**:
+  - `ClientCore` co 30 s odpytuje `GET /devices/pending` (po 403 przestaje: konto nie jest adminem albo strefa
+    publiczna);
+  - nakładka z loginem i nazwą urządzenia, ZEZWÓL / ODRZUĆ (`POST /devices/pending/{id}/decision`); fokus
+    uwięziony w nakładce.
+- **Pad SDL3** (vcpkg `sdl3`, funkcja manifestu `client`, tylko przy budowie klienta):
+  - `GamepadInput` na wątku UI zamienia przyciski pada i drążek (próg, powtarzanie) na te same klawisze, które
+    obsługuje `Input` (A = Enter, B = Esc, krzyżak / drążek = strzałki, LB/RB = PageUp/PageDown, Start = F10);
+  - bez SDL3 klient działa bez pada.
+- Testy:
+  - Catch2 `es_ui_tests`: mapowanie przycisków i drążka (martwa strefa, powtarzanie);
+  - Qt Quick Test: ustawienia samą klawiaturą (zmiana wartości lewo/prawo), nakładka zatwierdzania (fokus,
+    decyzja);
+  - Catch2 `es_cli_app`: zatwierdzenie zgłoszenia urządzenia z klienta admina przeciw serwerowi w procesie.
+
+Czego NIE dotyka:
+- serwera (trasy `/devices/pending` już są);
+- kluczy API (etap 7);
+- panelu `es-admin` w QML (4g).
+
 ### Plan: Etap 4f-2a — rdzeń klienta w UI: rejestracja, synchronizacja, akcje gry i pasek zadań (2026-12-02)
 
 4f-2 dzielę dalej: 4f-2a (ten plan) i 4f-2b (ustawienia, zatwierdzanie urządzeń przez admina, klucze API, pad SDL3).

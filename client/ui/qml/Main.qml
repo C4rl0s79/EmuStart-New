@@ -7,6 +7,7 @@ Window {
 
     property var details: null
     property var lastGameId: null
+    property bool settingsOpen: false
 
     width: 1280
     height: 720
@@ -19,10 +20,28 @@ Window {
         objectName: "screen"
         anchors.fill: parent
         focus: true
+        enabled: !approval.visible
         sourceComponent: AppState.phase === "loading" ? loadingPage
                        : AppState.phase === "enroll" ? enrollPage
+                       : root.settingsOpen ? settingsPage
                        : root.details !== null ? detailsPage
                        : (AppState.tv ? tvPage : desktopPage)
+        // Start / F10 z biblioteki otwiera ustawienia (klawisz, którego ekran nie obsłużył).
+        Keys.onPressed: (event) => {
+            if (Input.action(event) === "menu" && root.details === null && AppState.phase !== "enroll") {
+                root.settingsOpen = true
+                event.accepted = true
+            }
+        }
+    }
+
+    // Nad wszystkim: zgłoszenia nowych urządzeń dla konta admin.
+    DeviceApproval {
+        id: approval
+        objectName: "approval"
+        anchors.fill: parent
+        z: 10
+        onVisibleChanged: if (!visible) screen.forceActiveFocus()
     }
 
     Component {
@@ -43,9 +62,14 @@ Window {
         }
     }
     Component {
+        id: settingsPage
+        SettingsScreen { onClosed: root.settingsOpen = false }
+    }
+    Component {
         id: desktopPage
         LibraryDesktop {
             restoreGameId: root.lastGameId
+            onSettingsRequested: root.settingsOpen = true
             onOpened: (game) => { root.lastGameId = game.gameId; root.details = game; AppState.openGame(game.gameId) }
         }
     }

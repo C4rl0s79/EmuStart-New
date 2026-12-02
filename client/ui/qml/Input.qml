@@ -2,7 +2,7 @@ pragma Singleton
 import QtQuick
 
 // Jedno miejsce mapowania wejścia na akcje (pad w 4f-2 przyjdzie jako te same akcje): strzałki, Enter = A,
-// Esc/Backspace = B, PageUp/PageDown = LB/RB.
+// Esc/Backspace = B, PageUp/PageDown = LB/RB, F10/Menu = Start. Pad (GamepadInput) wysyła te same klawisze.
 QtObject {
     function action(event) {
         switch (event.key) {
@@ -17,6 +17,8 @@ QtObject {
         case Qt.Key_Backspace: return "back"
         case Qt.Key_PageUp: return "prev"
         case Qt.Key_PageDown: return "next"
+        case Qt.Key_F10:
+        case Qt.Key_Menu: return "menu"
         }
         return ""
     }

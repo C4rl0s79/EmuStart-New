@@ -1,5 +1,11 @@
 cmake_minimum_required(VERSION 3.28)
 
+# Funkcja manifestu vcpkg `client` (SDL3 dla pada) tylko, gdy klient może być budowany: musi być ustawiona przed
+# project(), bo wtedy toolchain vcpkg instaluje zależności.
+if(NOT DEFINED ES_BUILD_CLIENT OR NOT ES_BUILD_CLIENT STREQUAL "OFF")
+  list(APPEND VCPKG_MANIFEST_FEATURES client)
+endif()
+
 project(EmuStartNew VERSION 0.1.0 LANGUAGES CXX)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")

@@ -3,6 +3,7 @@
 es_add_library(es_cli_app
   ALIAS es::cli_app
   SOURCES
+    src/device_approvals.cpp
     src/enrollment.cpp
     src/game_actions.cpp
     src/launcher.cpp
@@ -15,6 +16,7 @@ es_add_library(es_cli_app
     es::manifest
     es::net
   TEST_SOURCES
+    tests/test_device_approvals.cpp
     tests/test_enrollment.cpp
     tests/test_game_actions.cpp
     tests/test_launcher.cpp

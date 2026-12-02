@@ -120,11 +120,11 @@ FocusScope {
                 id: slot
                 required property string title
                 required property string system
-                readonly property real itemAngle: PathView.itemAngle
+                readonly property real itemAngle: PathView.itemAngle ?? 0  // delegat usuwany: bez atrybutów ścieżki
                 width: flow.height * 0.75
                 height: flow.height
-                z: PathView.itemZ
-                scale: PathView.itemScale
+                z: PathView.itemZ ?? 0
+                scale: PathView.itemScale ?? 0
                 opacity: PathView.isCurrentItem ? 1.0 : 0.7
                 transform: Rotation {
                     origin.x: slot.width / 2
@@ -182,7 +182,7 @@ FocusScope {
             anchors.horizontalCenter: parent.horizontalCenter
             textSize: page.bodySize
             hints: [{button: "A", label: "Szczegóły"}, {button: "LB", label: "Poprzedni system"},
-                    {button: "RB", label: "Następny system"}]
+                    {button: "RB", label: "Następny system"}, {button: "START", label: "Ustawienia"}]
         }
     }
 }

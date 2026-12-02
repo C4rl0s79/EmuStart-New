@@ -7,6 +7,7 @@ FocusScope {
 
     property var restoreGameId: null
     signal opened(var game)
+    signal settingsRequested()
 
     readonly property alias grid: grid
     readonly property alias sidebar: sidebar
@@ -44,11 +45,29 @@ FocusScope {
             textFormat: Text.PlainText
         }
 
+        Text {
+            id: settingsLink
+            objectName: "settingsLink"
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 16
+            x: 24
+            text: "Ustawienia  (F10)"
+            color: Theme.textMuted
+            font.family: Theme.bodyFont
+            font.pixelSize: 16
+            textFormat: Text.PlainText
+            MouseArea {
+                anchors.fill: parent
+                enabled: !AppState.tv
+                onClicked: page.settingsRequested()
+            }
+        }
+
         ListView {
             id: sidebar
             anchors.top: logo.bottom
             anchors.topMargin: 20
-            anchors.bottom: parent.bottom
+            anchors.bottom: settingsLink.top
             width: parent.width
             clip: true
             model: AppState.sources
