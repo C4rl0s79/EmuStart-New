@@ -108,7 +108,7 @@ void FrameQueue::clear() noexcept {
 // ------------------------------------------------------------------------------------------------ EventHub
 EventHub::EventHub(app::AuthService& auth, infra::LibraryStore& library, EventHubOptions options,
                    std::function<app::UnixMs()> now)
-    : auth_(&auth), library_(&library), options_(options), now_(std::move(now)) {}
+    : auth_(&auth), library_(&library), options_(options), now_(std::move(now)), started_at_(now_()) {}
 
 bool EventHub::enter_unauthenticated(const std::string& addr) {
     const std::lock_guard lock(mu_);
@@ -128,7 +128,8 @@ void EventHub::leave_unauthenticated(const std::string& addr) {
     }
 }
 
-bool EventHub::join(const std::shared_ptr<EventSink>& sink, const app::Principal& who, std::string token) {
+bool EventHub::join(const std::shared_ptr<EventSink>& sink, const app::Principal& who, std::string token,
+                    api::NetworkZone zone) {
     const std::lock_guard lock(mu_);
     if (entries_.size() >= options_.max_total) {
         return false;
@@ -138,8 +139,14 @@ bool EventHub::join(const std::shared_ptr<EventSink>& sink, const app::Principal
     if (static_cast<std::size_t>(same_device) >= options_.max_per_device) {
         return false;
     }
-    entries_[sink.get()] = Entry{sink, who.device.id, std::move(token), who.token_expires_at};
+    const bool admin = who.user.is_admin() && zone == api::NetworkZone::private_;
+    entries_[sink.get()] = Entry{sink, who.device.id, std::move(token), who.token_expires_at, admin, false};
     return true;
+}
+
+void EventHub::join_panel(const std::shared_ptr<EventSink>& sink) {
+    const std::lock_guard lock(mu_);
+    entries_[sink.get()] = Entry{sink, 0, {}, 0, false, true};
 }
 
 void EventHub::renew(const EventSink* sink, const app::Principal& who, std::string token) {
@@ -173,12 +180,18 @@ std::int64_t EventHub::server_rev() {
     return rev;
 }
 
-void EventHub::broadcast(const QueuedFrame& frame, std::int64_t rev) {
+void EventHub::broadcast(const QueuedFrame& frame, std::int64_t rev, Audience audience) {
     std::vector<std::shared_ptr<EventSink>> sinks;
     {
         const std::lock_guard lock(mu_);
         sinks.reserve(entries_.size());
         for (const auto& [key, e] : entries_) {
+            const bool wanted = audience == Audience::clients            ? !e.panel
+                                : audience == Audience::admins_and_panel ? e.panel || e.admin
+                                                                         : e.panel;
+            if (!wanted) {
+                continue;
+            }
             if (auto s = e.sink.lock()) {
                 sinks.push_back(std::move(s));
             }
@@ -190,6 +203,91 @@ void EventHub::broadcast(const QueuedFrame& frame, std::int64_t rev) {
 }
 
 void EventHub::tick() {
+    library_tick();
+    enroll_tick();
+    jobs_tick();
+}
+
+void EventHub::enroll_tick() {
+    std::vector<api::EnrollRequestInfo> fresh;
+    {
+        const std::lock_guard lock(db_mu_);
+        const auto pending = auth_->list_pending();
+        if (!pending) {
+            return;
+        }
+        std::int64_t top = last_enroll_id_;
+        for (const api::EnrollRequestInfo& r : *pending) {
+            // Pierwszy takt: tylko zgłoszenia z czasu działania hubu (starsze panel zobaczy na liście).
+            const bool fresh_one =
+                last_enroll_id_ >= 0 ? r.id > last_enroll_id_ : r.created_at >= started_at_;
+            if (fresh_one) {
+                fresh.push_back(r);
+            }
+            top = std::max(top, r.id);
+        }
+        last_enroll_id_ = std::max<std::int64_t>(top, 0);
+    }
+    for (const api::EnrollRequestInfo& r : fresh) {
+        broadcast(make_frame(api::EnrollRequestedEvent{r.id, r.login, r.device_name, r.expires_at}), 0,
+                  Audience::admins_and_panel);
+    }
+}
+
+void EventHub::jobs_tick() {
+    if (jobs_ == nullptr) {
+        return;
+    }
+    {
+        const std::lock_guard lock(mu_);
+        if (std::ranges::none_of(entries_, [](const auto& kv) { return kv.second.panel; })) {
+            sent_jobs_.clear();
+            return;
+        }
+    }
+    constexpr app::UnixMs kMinInterval = 1000;  // ≤ 1 Hz na zadanie (events.md §4.7)
+    const app::UnixMs now = now_();
+    std::vector<infra::JobRecord> jobs;
+    {
+        const std::lock_guard lock(db_mu_);
+        for (const auto state : {api::ServerJobState::queued, api::ServerJobState::running,
+                                 api::ServerJobState::paused, api::ServerJobState::retry_wait}) {
+            if (auto list = jobs_->list(state, std::nullopt, 32); list) {
+                jobs.insert(jobs.end(), list->begin(), list->end());
+            }
+        }
+        // Zadania śledzone, które zniknęły z aktywnych: stan końcowy wychodzi zawsze, raz.
+        for (const auto& [id, sent] : sent_jobs_) {
+            const bool active =
+                std::ranges::any_of(jobs, [id](const infra::JobRecord& j) { return j.id == id; });
+            if (!active) {
+                if (auto j = jobs_->find(id); j && *j) {
+                    jobs.push_back(**j);
+                }
+            }
+        }
+    }
+    for (const infra::JobRecord& j : jobs) {
+        SentJob& sent = sent_jobs_[j.id];
+        const bool state_changed = sent.done < 0 || sent.state != j.state;
+        const bool progressed = j.progress_done != sent.done && now - sent.at >= kMinInterval;
+        if (!state_changed && !progressed) {
+            continue;
+        }
+        sent = SentJob{j.state, j.progress_done, now};
+        broadcast(make_frame(api::JobProgressEvent{
+                      j.id, j.kind, j.state, j.progress_done, j.progress_total,
+                      j.target.empty() ? std::nullopt : std::optional<std::string>(j.target)}),
+                  0, Audience::panel);
+    }
+    std::erase_if(sent_jobs_, [](const auto& kv) {
+        const auto st = kv.second.state;
+        return st == api::ServerJobState::completed || st == api::ServerJobState::failed ||
+               st == api::ServerJobState::cancelled;
+    });
+}
+
+void EventHub::library_tick() {
     std::int64_t from = 0;
     {
         const std::lock_guard lock(mu_);
@@ -263,6 +361,9 @@ void EventHub::revalidate() {
         const std::lock_guard lock(mu_);
         checks.reserve(entries_.size());
         for (const auto& [key, e] : entries_) {
+            if (e.panel) {
+                continue;  // panel: kontrola wywołującego przy połączeniu pipe (ADR 0019), bez tokenu
+            }
             if (auto s = e.sink.lock()) {
                 checks.push_back(Check{std::move(s), e});
             }

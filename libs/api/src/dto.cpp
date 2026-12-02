@@ -1283,6 +1283,29 @@ EventData read_event_data(EventType type, const json::value& v) {
             o.done();
             return d;
         }
+        case EventType::job_progress: {
+            Scope o(v, "/data", {"job_id", "kind", "state", "done", "total", "target"});
+            JobProgressEvent j;
+            j.job_id = o->id("job_id");
+            j.kind = o->enum_of<ServerJobKind>("kind");
+            j.state = o->enum_of<ServerJobState>("state");
+            j.done = o->unix_ms("done");
+            j.total = o->unix_ms("total");
+            o->require_present("target");
+            j.target = o->str_opt("target", valid_stored_job_target, "target");
+            o.done();
+            return j;
+        }
+        case EventType::device_enroll_requested: {
+            Scope o(v, "/data", {"request_id", "login", "device_name", "expires_at"});
+            EnrollRequestedEvent e;
+            e.request_id = o->id("request_id");
+            e.login = o->str("login", valid_login, "login");
+            e.device_name = o->str("device_name", valid_device_name, "nazwa urządzenia");
+            e.expires_at = o->unix_ms("expires_at");
+            o.done();
+            return e;
+        }
         default:
             invalid("/type", "zdarzenie nieobsługiwane w tym kanale");
     }
@@ -1318,6 +1341,18 @@ json::value event_value(const EventData& data) {
                                     {"deletes", std::move(deletes)}};
             } else if constexpr (std::is_same_v<E, ResyncHintEvent>) {
                 return json::object{{"rev", e.rev}, {"reason", std::string(to_string(e.reason))}};
+            } else if constexpr (std::is_same_v<E, JobProgressEvent>) {
+                return json::object{{"job_id", e.job_id},
+                                    {"kind", std::string(to_string(e.kind))},
+                                    {"state", std::string(to_string(e.state))},
+                                    {"done", e.done},
+                                    {"total", e.total},
+                                    {"target", e.target ? json::value(*e.target) : json::value(nullptr)}};
+            } else if constexpr (std::is_same_v<E, EnrollRequestedEvent>) {
+                return json::object{{"request_id", e.request_id},
+                                    {"login", e.login},
+                                    {"device_name", e.device_name},
+                                    {"expires_at", e.expires_at}};
             } else {
                 return json::object{{"device_id", e.device_id}};
             }
@@ -1341,6 +1376,10 @@ EventType type_of(const EventData& data) noexcept {
             return EventType::library_delta;
         case 5:
             return EventType::library_resync_hint;
+        case 7:
+            return EventType::job_progress;
+        case 8:
+            return EventType::device_enroll_requested;
         default:
             return EventType::device_revoked;
     }

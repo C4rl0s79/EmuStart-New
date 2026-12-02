@@ -30,7 +30,10 @@ TEST_CASE("Ramki zdarzen: round-trip kazdego typu i koperta z gotowego data", "[
         PongEvent{0},
         LibraryDeltaEvent{18234, 18240, {item()}, {77}},
         ResyncHintEvent{20511, ResyncReason::queue_overflow},
-        DeviceRevokedEvent{7}};
+        DeviceRevokedEvent{7},
+        JobProgressEvent{88, ServerJobKind::gc, ServerJobState::running, 1048576, 73400320, "gog:1207664663"},
+        JobProgressEvent{89, ServerJobKind::gc, ServerJobState::completed, 5, 5, std::nullopt},
+        EnrollRequestedEvent{12, "ania", "Laptop", 1764069000000}};
     std::int64_t seq = 1;
     for (const EventData& d : all) {
         const EventFrame frame{seq++, d};
@@ -45,15 +48,39 @@ TEST_CASE("Ramki zdarzen: round-trip kazdego typu i koperta z gotowego data", "[
               .starts_with(R"({"type":"library.delta","seq":9,)"));
 }
 
+TEST_CASE("Ramki zdarzen: job.progress i device.enroll_requested - przyklady z events.md i odrzucenia",
+          "[fast][events]") {
+    const auto job = parse_event_frame(
+        R"({"type":"job.progress","seq":13,"data":{"job_id":88,"kind":"gc","state":"running","done":1048576,"total":73400320,"target":null}})",
+        kMaxServerFrame);
+    REQUIRE(job.has_value());
+    CHECK(std::get<JobProgressEvent>(job->data).done == 1048576);
+    const auto enroll = parse_event_frame(
+        R"({"type":"device.enroll_requested","seq":17,"data":{"request_id":12,"login":"ania","device_name":"Laptop","expires_at":1764069000000}})",
+        kMaxServerFrame);
+    REQUIRE(enroll.has_value());
+    CHECK(std::get<EnrollRequestedEvent>(enroll->data).login == "ania");
+    // Brak `target` (musi być obecne, choćby null), zły login, nieznany stan.
+    CHECK_FALSE(parse_event_frame(
+        R"({"type":"job.progress","seq":1,"data":{"job_id":1,"kind":"gc","state":"running","done":0,"total":0}})",
+        kMaxServerFrame));
+    CHECK_FALSE(parse_event_frame(
+        R"({"type":"device.enroll_requested","seq":1,"data":{"request_id":1,"login":"A B","device_name":"x","expires_at":1}})",
+        kMaxServerFrame));
+    CHECK_FALSE(parse_event_frame(
+        R"({"type":"job.progress","seq":1,"data":{"job_id":1,"kind":"gc","state":"nowy","done":0,"total":0,"target":null}})",
+        kMaxServerFrame));
+}
+
 TEST_CASE("Ramki zdarzen: odrzucenia - zly JSON, nieznany typ, zakresy, rozmiar", "[fast][events]") {
     CHECK(parse_event_frame("{", kMaxClientFrame).error().code == ErrorCode::bad_request);
     const auto unknown = parse_event_frame(R"({"type":"cos.innego","seq":1,"data":{}})", kMaxClientFrame);
     CHECK(unknown.error().code == ErrorCode::validation_failed);
     CHECK(unknown.error().pointer == "/type");
-    // Znany typ spoza kanału klienta nadal jest parsowany przez nadawcę, ale `job.progress` nie istnieje tu.
-    CHECK(
-        parse_event_frame(R"({"type":"job.progress","seq":1,"data":{}})", kMaxClientFrame).error().pointer ==
-        "/type");
+    // Znany typ bez obsługi w tej wersji (`gog.auth_required`, etap 5a) → odrzucony na `/type`.
+    CHECK(parse_event_frame(R"({"type":"gog.auth_required","seq":1,"data":{}})", kMaxClientFrame)
+              .error()
+              .pointer == "/type");
     CHECK_FALSE(parse_event_frame(R"({"type":"ping","seq":0,"data":{"t":1}})", kMaxClientFrame).has_value());
     CHECK_FALSE(
         parse_event_frame(R"({"type":"ping","seq":1,"data":{"t":1,"x":2}})", kMaxClientFrame).has_value());

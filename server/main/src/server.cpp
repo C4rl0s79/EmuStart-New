@@ -32,6 +32,7 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <deque>
 #include <iostream>
 #include <mutex>
 #include <stop_token>
@@ -103,6 +104,66 @@ infra::CertSubject subject_of(const ServerConfig& cfg) {
 
 http::Listener listener_of(const ListenAddress& a, api::NetworkZone zone) {
     return {boost::asio::ip::tcp::endpoint(boost::asio::ip::make_address(a.address), a.port), zone};
+}
+
+// Kanał panelu lokalnego jako odbiorca hubu: ramki czekają w kolejce wątku instancji pipe (events.md §4,
+// odbiorca „panel”).
+class PanelSink final : public http::EventSink {
+public:
+    void deliver(http::QueuedFrame frame, std::int64_t /*current_rev*/) override {
+        const std::lock_guard lock(mu_);
+        // shortcut: przy zawieszonym panelu najstarsze ramki wypadają (stan końcowy zadania może zginąć);
+        // kolejka jak FrameQueue klientów, gdy panel dostanie więcej rodzajów zdarzeń.
+        if (frames_.size() >= kMaxFrames) {
+            frames_.pop_front();
+        }
+        frames_.push_back(std::move(frame));
+        cv_.notify_one();
+    }
+    void close(std::uint16_t /*code*/, std::optional<http::QueuedFrame> /*last*/) override {
+        const std::lock_guard lock(mu_);
+        closed_ = true;
+        cv_.notify_one();
+    }
+    // Czeka do `timeout` na ramki; false = hub zamknął kanał.
+    bool take(std::deque<http::QueuedFrame>& out, std::chrono::milliseconds timeout) {
+        std::unique_lock lock(mu_);
+        cv_.wait_for(lock, timeout, [this] { return closed_ || !frames_.empty(); });
+        out.swap(frames_);
+        return !closed_;
+    }
+
+private:
+    static constexpr std::size_t kMaxFrames = 1024;
+    std::mutex mu_;
+    std::condition_variable cv_;
+    std::deque<http::QueuedFrame> frames_;
+    bool closed_ = false;
+};
+
+void serve_panel(http::EventHub& hub, admin_ipc::EventsChannel& channel,
+                 const std::function<app::UnixMs()>& now) {
+    auto sink = std::make_shared<PanelSink>();
+    hub.join_panel(sink);
+    std::int64_t seq = 0;
+    auto next_ping = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    std::deque<http::QueuedFrame> frames;
+    while (!channel.stopping()) {
+        const bool open = sink->take(frames, std::chrono::milliseconds(250));
+        bool ok = open;
+        for (const http::QueuedFrame& f : frames) {
+            ok = ok && channel.send(api::wrap_event(f.type, ++seq, *f.data));
+        }
+        frames.clear();
+        if (ok && std::chrono::steady_clock::now() >= next_ping) {
+            next_ping += std::chrono::seconds(30);
+            ok = channel.send(api::to_json(api::EventFrame{++seq, api::PingEvent{now()}}));
+        }
+        if (!ok || !channel.poll()) {
+            break;
+        }
+    }
+    hub.leave(sink.get());
 }
 
 }  // namespace
@@ -181,6 +242,7 @@ struct Server::Impl {
             [this] { return now(); });
         hub = std::make_unique<http::EventHub>(*auth, library_store, http::EventHubOptions{},
                                                [this] { return now(); });
+        hub->set_jobs(&jobs);  // postęp zadań dla panelu lokalnego
     }
 
     // Pętla zadań w tle (ARCHITECTURE §5): jedna paczka pod `db_mutex`, muteks zwalniany między paczkami.
@@ -288,6 +350,9 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
         admin_ipc::ServerOptions po;
         po.pipe_name = *options.admin_pipe;
         po.console_session = options.admin_console_session;
+        po.events = [raw](admin_ipc::EventsChannel& channel) {
+            serve_panel(*raw->hub, channel, [raw] { return raw->now(); });
+        };
         auto pipe = admin_ipc::PipeServer::start(
             std::move(po), [raw](const admin_ipc::Request& req, const admin_ipc::LocalCaller& caller) {
                 const app::DbLock lock(raw->hub->db_mutex());

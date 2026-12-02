@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -58,6 +59,23 @@ struct LocalCaller {
 // Obsługa żądania po pozytywnej kontroli wywołującego. Wyjątek → 500 problem+json.
 using Handler = std::function<Response(const Request&, const LocalCaller&)>;
 
+// Kanał zdarzeń panelu (`GET /api/v1/admin/events`, WebSocket na tym samym pipe, ten sam protokół co
+// events.md bez `auth`). Obsługa trwa w wątku instancji pipe do rozłączenia albo zatrzymania serwera.
+class EventsChannel {
+public:
+    EventsChannel() = default;
+    EventsChannel(const EventsChannel&) = delete;
+    EventsChannel& operator=(const EventsChannel&) = delete;
+    EventsChannel(EventsChannel&&) = delete;
+    EventsChannel& operator=(EventsChannel&&) = delete;
+    virtual ~EventsChannel() = default;
+    // Ramka tekstowa do panelu; false = połączenie zamknięte.
+    [[nodiscard]] virtual bool send(std::string_view text) = 0;
+    // Odbiera bez czekania to, co panel przysłał (pong, zamknięcie); false = rozłączony.
+    [[nodiscard]] virtual bool poll() = 0;
+    [[nodiscard]] virtual bool stopping() const noexcept = 0;
+};
+
 struct ServerOptions {
     std::wstring pipe_name{kDefaultPipeName};
     unsigned instances = kMaxInstances;  // 1..4
@@ -70,6 +88,8 @@ struct ServerOptions {
     std::size_t max_header_bytes = kMaxHeaderBytes;
     std::size_t max_body_bytes = kMaxBodyBytes;
     std::function<void(std::string_view)> log;  // zdarzenia bez danych żądań
+    // Obsługa `/api/v1/admin/events` (po kontroli wywołującego); puste = 404 jak każda nieznana trasa.
+    std::function<void(EventsChannel&)> events;
 };
 
 class PipeServer {
@@ -109,6 +129,27 @@ public:
     ~PipeClient();
 
     [[nodiscard]] IpcResult<Response> send(Request request);
+
+    // Kanał zdarzeń panelu na tym połączeniu (upgrade WebSocket). Po nim `send` nie działa: połączenie należy
+    // do kanału.
+    class Events {
+    public:
+        Events(Events&&) noexcept;
+        Events& operator=(Events&&) noexcept;
+        Events(const Events&) = delete;
+        Events& operator=(const Events&) = delete;
+        ~Events();
+        // Następna ramka tekstowa; nullopt = nic w `timeout`. Błąd = rozłączenie. Kanał tylko do odbioru:
+        // panel nic nie wysyła (serwer nie wymaga `pong` od panelu).
+        [[nodiscard]] IpcResult<std::optional<std::string>> read(std::chrono::milliseconds timeout);
+        struct Impl;
+
+    private:
+        friend class PipeClient;
+        explicit Events(std::unique_ptr<Impl> impl);
+        std::unique_ptr<Impl> impl_;
+    };
+    [[nodiscard]] IpcResult<Events> open_events();
 
     struct Impl;
 
