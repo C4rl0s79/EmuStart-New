@@ -1,0 +1,44 @@
+#pragma once
+
+// Uruchamianie gry (ARCHITECTURE §6.7): `CreateProcessW` z jawnym `lpApplicationName`, argv cytowanym według
+// reguł `CommandLineToArgvW`, bez powłoki i bez podniesienia. Proces w Job Object z `BREAKAWAY_OK`; koniec
+// gry = brak procesów w zadaniu (całe drzewo). Nic tu nie czyta tytułów okien (T-83).
+
+#include "es/cli/infra/package_files.hpp"
+
+#include <chrono>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+namespace es::cli::infra {
+
+// Wiersz poleceń, który `CommandLineToArgvW` rozbije dokładnie na `args`.
+[[nodiscard]] std::wstring quote_argv(const std::vector<std::wstring>& args);
+
+class GameProcess {
+public:
+    // `exe` i `cwd` bezwzględne; `args` bez nazwy programu.
+    [[nodiscard]] static FileResult<GameProcess> start(const std::filesystem::path& exe,
+                                                       const std::vector<std::wstring>& args,
+                                                       const std::filesystem::path& cwd);
+    GameProcess(GameProcess&& other) noexcept;
+    GameProcess& operator=(GameProcess&& other) noexcept;
+    GameProcess(const GameProcess&) = delete;
+    GameProcess& operator=(const GameProcess&) = delete;
+    // Zamyka uchwyty; gra działa dalej (zamknięcie klienta jej nie kończy).
+    ~GameProcess();
+
+    // true = w zadaniu nie ma już procesów.
+    [[nodiscard]] bool wait(std::chrono::milliseconds timeout);
+
+private:
+    GameProcess(void* job, void* port) noexcept : job_(job), port_(port) {}
+    void close() noexcept;
+
+    void* job_ = nullptr;
+    void* port_ = nullptr;
+    bool finished_ = false;
+};
+
+}  // namespace es::cli::infra

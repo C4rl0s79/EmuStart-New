@@ -5,6 +5,41 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 4e — uruchamianie gry natywnej i sesje gry (2026-12-02)
+
+Decyzja użytkownika (2026-12-02): RuntimeProvisioner i uruchamianie emulatorów przechodzą do 6b, bo zależą od
+`/runtime/packages` i RuntimeResolver z 6b (ETAPY zaktualizowane). Źródło: ARCHITECTURE §6.7 (gra GOG, pkt 5),
+T-71, T-83, openapi `uploadPlaySessions`, `docs/db/server-schema.md` (`play_sessions`, `user_game_stats`, C-9).
+Zmienia / dodaje:
+- **`es_cli_infra::launch_process`**:
+  - `CreateProcessW` z jawnym `lpApplicationName`, argv cytowanym według reguł `CommandLineToArgvW`, bez powłoki
+    i bez podniesienia;
+  - proces w Job Object z `BREAKAWAY_OK`; koniec = brak procesów w zadaniu (całe drzewo);
+  - bez tytułów okien w logach (T-83).
+- **`es_cli_app::Launcher`**:
+  - zadania z `goggame-<pid>.info` (`playTasks`: `FileTask`, kategoria `game`, `isPrimary` pierwsze);
+  - `exe` musi być w manifeście instalacji pakietu, w jego katalogu, mieć rozszerzenie `.exe`, a na ścieżce nie może
+    być punktu ponownej analizy w chwili startu (T-71);
+  - sesja gry zapisana lokalnie (`play_sessions`) przy końcu;
+  - `upload_sessions()`: `POST /me/sessions` paczkami po 100, oznaczenie przyjętych.
+- **Serwer `uploadPlaySessions`**:
+  - DTO w `es_api`;
+  - walidacja: koniec ≥ start, czas ≤ 7 dni, koniec ≤ teraz + 5 min;
+  - idempotencja po (`device_id`, `client_session_id`);
+  - `user_game_stats` zmieniane tylko przy nowym wierszu, w tej samej transakcji (C-9).
+- Testy `fast`:
+  - cytowanie argv sprawdzone przez `CommandLineToArgvW`;
+  - pomocniczy program testowy uruchamia potomka i kończy się, a `Launcher` czeka na całe drzewo;
+  - `exe` spoza manifestu, bez `.exe`, poza katalogiem i przez junction odrzucone;
+  - `goggame-*.info` z kilkoma zadaniami;
+  - sesje: wysyłka, powtórka idempotentna, walidacja na serwerze, `user_game_stats` liczony raz.
+
+Czego NIE dotyka:
+- emulatorów i RuntimeProvisioner (6b);
+- Steam (6a);
+- finalizacji GOG i rejestru (5c);
+- UI (4f).
+
 ### Plan: Etap 4d — sprawdzanie i nakładanie aktualizacji w kliencie (2026-12-02)
 
 Źródło: ARCHITECTURE §6.3 (kroki 1–6), T-39, T-40, `docs/db/client-schema.md` (`update_journal`,

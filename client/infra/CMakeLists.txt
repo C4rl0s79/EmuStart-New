@@ -6,6 +6,7 @@ es_add_library(es_cli_infra
     src/device_file.cpp
     src/package_files.cpp
     src/package_store.cpp
+    src/process.cpp
   PUBLIC_LINK
     es::api
     es::common
@@ -17,4 +18,15 @@ es_add_library(es_cli_infra
   TEST_SOURCES
     tests/test_client_db.cpp
     tests/test_device_file.cpp
-    tests/test_package_files.cpp)
+    tests/test_package_files.cpp
+    tests/test_process.cpp)
+
+# Program testowy uruchamiania (drzewo procesów) dla testów es_cli_infra i es_cli_app.
+if(ES_BUILD_TESTS)
+  add_executable(es_launch_probe tests/launch_probe.cpp)
+  es_apply_warnings(es_launch_probe)
+  if(TARGET es_cli_infra_tests)
+    add_dependencies(es_cli_infra_tests es_launch_probe)
+    target_compile_definitions(es_cli_infra_tests PRIVATE ES_LAUNCH_PROBE=L"$<TARGET_FILE:es_launch_probe>")
+  endif()
+endif()

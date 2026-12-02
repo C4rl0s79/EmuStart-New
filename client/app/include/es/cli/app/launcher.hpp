@@ -1,0 +1,54 @@
+#pragma once
+
+// Uruchamianie gry natywnej (ARCHITECTURE §6.7, T-71): zadania z `goggame-<pid>.info`, `exe` tylko z
+// manifestu instalacji, w katalogu pakietu, z rozszerzeniem `.exe` i bez punktów ponownej analizy na ścieżce
+// w chwili startu. Czas gry zapisywany lokalnie i wysyłany `POST /me/sessions`.
+
+#include "es/cli/app/package_installer.hpp"
+#include "es/cli/infra/client_db.hpp"
+
+#include <chrono>
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace es::cli::app {
+
+struct LaunchTask {
+    std::string name;
+    std::string path;         // względem katalogu pakietu
+    std::string arguments;    // dzielone jak przez `CommandLineToArgvW`, bez powłoki
+    std::string working_dir;  // względem katalogu pakietu; puste = katalog `exe`
+    bool primary = false;
+
+    friend bool operator==(const LaunchTask&, const LaunchTask&) = default;
+};
+
+struct PlayResult {
+    std::int64_t session_id = 0;
+    std::int64_t started_at = 0;
+    std::int64_t ended_at = 0;
+};
+
+class Launcher {
+public:
+    Launcher(Session& session, PackageInstaller& installer, db::Database& database) noexcept
+        : session_(&session), installer_(&installer), log_(database) {}
+
+    // Zadania `FileTask` kategorii `game` z plików `goggame-*.info` w katalogu pakietu; `isPrimary` pierwsze.
+    [[nodiscard]] ClientResult<std::vector<LaunchTask>> tasks(const std::string& package_id);
+    // Uruchamia i czeka na koniec całego drzewa procesów; sesja zapisana lokalnie. Blokuje (wątek roboczy
+    // UI).
+    [[nodiscard]] ClientResult<PlayResult> play(const std::string& package_id, std::int64_t game_id,
+                                                const LaunchTask& task);
+    // Wysyła niewysłane sesje paczkami po 100; wynik: liczba przyjętych.
+    [[nodiscard]] ClientResult<std::size_t> upload_sessions();
+
+private:
+    Session* session_;
+    PackageInstaller* installer_;
+    infra::PlayLog log_;
+};
+
+}  // namespace es::cli::app

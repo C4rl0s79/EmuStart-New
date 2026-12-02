@@ -210,4 +210,54 @@ db::DbResult<std::optional<api::LibraryItem>> LibraryCache::find(std::int64_t ga
     return std::optional<api::LibraryItem>(std::move(item));
 }
 
+db::DbResult<std::int64_t> PlayLog::add(std::int64_t game_id, std::int64_t started_at,
+                                        std::int64_t ended_at) {
+    auto s = db_->prepare(
+        "INSERT INTO play_sessions(game_id, started_at, ended_at, uploaded) VALUES(?1, ?2, ?3, 0)");
+    if (!s || !s->bind_int(1, game_id) || !s->bind_int(2, started_at) || !s->bind_int(3, ended_at)) {
+        return std::unexpected(db::DbError{db::DbErrc::misuse, 0, "zapis sesji gry"});
+    }
+    if (auto r = s->step(); !r) {
+        return std::unexpected(std::move(r.error()));
+    }
+    return db_->last_insert_rowid();
+}
+
+db::DbResult<std::vector<api::PlaySession>> PlayLog::pending(std::size_t limit) {
+    auto s = db_->prepare(
+        "SELECT id, game_id, started_at, ended_at FROM play_sessions WHERE uploaded = 0 ORDER BY id LIMIT "
+        "?1");
+    if (!s || !s->bind_int(1, static_cast<std::int64_t>(limit))) {
+        return std::unexpected(db::DbError{db::DbErrc::misuse, 0, "odczyt sesji gry"});
+    }
+    std::vector<api::PlaySession> out;
+    for (;;) {
+        auto row = s->step();
+        if (!row) {
+            return std::unexpected(std::move(row.error()));
+        }
+        if (!*row) {
+            return out;
+        }
+        out.push_back({s->column_int(0), s->column_int(1), s->column_int(2), s->column_int(3)});
+    }
+}
+
+db::DbResult<void> PlayLog::mark_uploaded(const std::vector<std::int64_t>& ids) {
+    auto tx = db_->begin();
+    if (!tx) {
+        return std::unexpected(std::move(tx.error()));
+    }
+    for (const std::int64_t id : ids) {
+        auto s = db_->prepare("UPDATE play_sessions SET uploaded = 1 WHERE id = ?1");
+        if (!s || !s->bind_int(1, id)) {
+            return std::unexpected(db::DbError{db::DbErrc::misuse, 0, "oznaczenie sesji gry"});
+        }
+        if (auto r = s->step(); !r) {
+            return std::unexpected(std::move(r.error()));
+        }
+    }
+    return tx->commit();
+}
+
 }  // namespace es::cli::infra

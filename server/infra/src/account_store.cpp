@@ -570,6 +570,43 @@ DbResult<std::vector<AdminDeviceRow>> AccountStore::admin_devices(std::optional<
     }
 }
 
+DbResult<std::vector<std::int64_t>> AccountStore::add_play_sessions(
+    Id device_id, Id user_id, const std::vector<api::PlaySession>& sessions) {
+    auto tx = db_->begin();
+    ES_TRY(tx);
+    std::vector<std::int64_t> accepted;
+    accepted.reserve(sessions.size());
+    for (const api::PlaySession& p : sessions) {
+        auto ins = db_->prepare(
+            "INSERT INTO play_sessions(device_id, client_session_id, user_id, game_id, started_at, ended_at) "
+            "VALUES(?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(device_id, client_session_id) DO NOTHING");
+        ES_TRY(ins);
+        ES_TRY(ins->bind_int(1, device_id));
+        ES_TRY(ins->bind_int(2, p.client_session_id));
+        ES_TRY(ins->bind_int(3, user_id));
+        ES_TRY(ins->bind_int(4, p.game_id));
+        ES_TRY(ins->bind_int(5, p.started_at));
+        ES_TRY(ins->bind_int(6, p.ended_at));
+        ES_TRY(run(ins));
+        if (db_->changes() == 1) {
+            auto stats = db_->prepare(
+                "INSERT INTO user_game_stats(user_id, game_id, playtime_s, last_played) VALUES(?1, ?2, ?3, "
+                "?4) "
+                "ON CONFLICT(user_id, game_id) DO UPDATE SET playtime_s = coalesce(playtime_s, 0) + "
+                "excluded.playtime_s, last_played = max(coalesce(last_played, 0), excluded.last_played)");
+            ES_TRY(stats);
+            ES_TRY(stats->bind_int(1, user_id));
+            ES_TRY(stats->bind_int(2, p.game_id));
+            ES_TRY(stats->bind_int(3, (p.ended_at - p.started_at) / 1000));
+            ES_TRY(stats->bind_int(4, p.ended_at));
+            ES_TRY(run(stats));
+        }
+        accepted.push_back(p.client_session_id);
+    }
+    ES_TRY(tx->commit());
+    return accepted;
+}
+
 #undef ES_TRY
 
 }  // namespace es::srv::infra

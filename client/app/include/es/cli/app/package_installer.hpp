@@ -12,8 +12,10 @@
 #include "es/manifest/plan.hpp"
 
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace es::cli::app {
@@ -46,6 +48,12 @@ public:
     // podmiany. Pakiet już na bieżącej wersji: nic. 410 w trakcie: nowy indeks i plan (do 2 razy).
     [[nodiscard]] ClientResult<void> update(const std::string& package_id,
                                             const InstallOptions& options = {});
+    // Zainstalowany pakiet (stan `installed`) i jego manifest instalacji.
+    [[nodiscard]] ClientResult<std::pair<infra::InstalledPackage, manifest::EsManifest>> installed(
+        const std::string& package_id);
+    // Katalog pakietu na dysku (`<root>/<rel_dir>`).
+    [[nodiscard]] std::filesystem::path dir_of(const infra::InstalledPackage& package) const;
+
     // Po awarii: kończy aktualizacje z zapisanym dziennikiem; zadania bez dziennika porzuca (pliki bez
     // zmian).
     [[nodiscard]] ClientResult<void> recover();

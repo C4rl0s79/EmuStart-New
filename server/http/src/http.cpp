@@ -694,6 +694,17 @@ Response Dispatcher::handle(const Request& req, const Context& ctx) {
             }
             return json_response(bhttp::status::ok, api::to_json(*res));
         }
+        case api::RouteId::uploadPlaySessions: {
+            const auto body = api::parse_play_sessions_request(req.body());
+            if (!body) {
+                return from_parse(body);
+            }
+            const auto accepted = auth_->record_play_sessions(*principal, body->sessions);
+            if (!accepted) {
+                return problem(api::make_problem(accepted.error()));
+            }
+            return json_response(bhttp::status::ok, api::to_json(api::PlaySessionsResponse{*accepted}));
+        }
         default:
             // Trasy kolejnych ścieżek (biblioteka, pakiety, media...) jeszcze nie istnieją.
             return problem(ErrorCode::not_found, "trasa niedostępna w tej wersji serwera");

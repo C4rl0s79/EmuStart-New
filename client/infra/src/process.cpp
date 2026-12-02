@@ -1,0 +1,144 @@
+#include "es/cli/infra/process.hpp"
+
+#include <windows.h>
+
+#include <system_error>
+#include <utility>
+
+namespace es::cli::infra {
+
+namespace {
+
+std::unexpected<std::string> win_fail(const std::string& what) {
+    return std::unexpected(what + ": " + std::system_category().message(static_cast<int>(GetLastError())));
+}
+
+void quote_one(std::wstring& out, const std::wstring& arg) {
+    if (!arg.empty() && arg.find_first_of(L" \t\n\v\"") == std::wstring::npos) {
+        out += arg;
+        return;
+    }
+    out += L'"';
+    std::size_t slashes = 0;
+    for (const wchar_t c : arg) {
+        if (c == L'\\') {
+            ++slashes;
+            continue;
+        }
+        // Ukośniki przed cudzysłowem są podwajane, sam cudzysłów poprzedzony ukośnikiem.
+        out.append(c == L'"' ? slashes * 2 + 1 : slashes, L'\\');
+        slashes = 0;
+        out += c;
+    }
+    out.append(slashes * 2, L'\\');  // przed zamykającym cudzysłowem
+    out += L'"';
+}
+
+}  // namespace
+
+std::wstring quote_argv(const std::vector<std::wstring>& args) {
+    std::wstring out;
+    for (const std::wstring& a : args) {
+        if (!out.empty()) {
+            out += L' ';
+        }
+        quote_one(out, a);
+    }
+    return out;
+}
+
+FileResult<GameProcess> GameProcess::start(const std::filesystem::path& exe,
+                                           const std::vector<std::wstring>& args,
+                                           const std::filesystem::path& cwd) {
+    HANDLE job = CreateJobObjectW(nullptr, nullptr);
+    if (job == nullptr) {
+        return win_fail("Job Object");
+    }
+    HANDLE port =
+        CreateIoCompletionPort(INVALID_HANDLE_VALUE, nullptr, 0, 1);  // NOLINT(performance-no-int-to-ptr)
+    GameProcess self(job, port);
+    if (port == nullptr) {
+        return win_fail("port zakończenia");
+    }
+    // Gra może sama wyjść z zadania (np. launcher, który uruchamia właściwą grę z flagą breakaway).
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+    JOBOBJECT_ASSOCIATE_COMPLETION_PORT assoc{job, port};
+    if (SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof limits) == 0 ||
+        SetInformationJobObject(job, JobObjectAssociateCompletionPortInformation, &assoc, sizeof assoc) ==
+            0) {
+        return win_fail("ustawienia Job Object");
+    }
+    std::vector<std::wstring> argv{exe.wstring()};
+    argv.insert(argv.end(), args.begin(), args.end());
+    std::wstring cmdline = quote_argv(argv);
+    STARTUPINFOW si{};
+    si.cb = sizeof si;
+    PROCESS_INFORMATION pi{};
+    if (CreateProcessW(exe.c_str(), cmdline.data(), nullptr, nullptr, FALSE,
+                       CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT, nullptr, cwd.c_str(), &si, &pi) == 0) {
+        return win_fail("uruchomienie gry");
+    }
+    if (AssignProcessToJobObject(job, pi.hProcess) == 0) {
+        auto err = win_fail("przypisanie gry do Job Object");
+        TerminateProcess(pi.hProcess, 1);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        return err;
+    }
+    ResumeThread(pi.hThread);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return self;
+}
+
+GameProcess::GameProcess(GameProcess&& other) noexcept
+    : job_(std::exchange(other.job_, nullptr)),
+      port_(std::exchange(other.port_, nullptr)),
+      finished_(other.finished_) {}
+
+GameProcess& GameProcess::operator=(GameProcess&& other) noexcept {
+    if (this != &other) {
+        close();
+        job_ = std::exchange(other.job_, nullptr);
+        port_ = std::exchange(other.port_, nullptr);
+        finished_ = other.finished_;
+    }
+    return *this;
+}
+
+GameProcess::~GameProcess() {
+    close();
+}
+
+void GameProcess::close() noexcept {
+    if (job_ != nullptr) {
+        CloseHandle(job_);
+        job_ = nullptr;
+    }
+    if (port_ != nullptr) {
+        CloseHandle(port_);
+        port_ = nullptr;
+    }
+}
+
+bool GameProcess::wait(std::chrono::milliseconds timeout) {
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    while (!finished_) {
+        const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
+            deadline - std::chrono::steady_clock::now());
+        if (left.count() < 0) {
+            return false;
+        }
+        DWORD msg = 0;
+        ULONG_PTR key = 0;
+        LPOVERLAPPED ov = nullptr;
+        if (GetQueuedCompletionStatus(port_, &msg, &key, &ov, static_cast<DWORD>(left.count())) == 0) {
+            return false;  // limit czasu
+        }
+        finished_ = msg == JOB_OBJECT_MSG_ACTIVE_PROCESS_ZERO;
+    }
+    return true;
+}
+
+}  // namespace es::cli::infra
