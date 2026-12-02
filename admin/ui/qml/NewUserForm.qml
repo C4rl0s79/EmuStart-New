@@ -48,7 +48,7 @@ Row {
         border.color: activeFocus ? Theme.focusRing : Theme.surfaceRaised; border.width: 2
         activeFocusOnTab: true
         Keys.onSpacePressed: checked = !checked
-        Text { id: adminLabel; anchors.centerIn: parent; text: (admin.checked ? "☑ " : "☐ ") + "administrator"; color: Theme.text; font.family: Theme.bodyFont; font.pixelSize: 15 }
+        Text { id: adminLabel; anchors.centerIn: parent; text: (admin.checked ? "☑ " : "☐ ") + "administrator"; color: Theme.text; font.family: Theme.bodyFont; font.pixelSize: 15; textFormat: Text.PlainText }
         MouseArea { anchors.fill: parent; onClicked: admin.checked = !admin.checked }
     }
     Rectangle {

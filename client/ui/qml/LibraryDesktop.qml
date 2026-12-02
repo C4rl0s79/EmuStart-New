@@ -93,6 +93,7 @@ FocusScope {
                     textFormat: Text.PlainText
                 }
                 Text {
+                    textFormat: Text.PlainText
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.right: parent.right
                     anchors.rightMargin: 20

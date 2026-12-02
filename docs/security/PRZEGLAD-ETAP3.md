@@ -74,8 +74,10 @@ Zakres: auth, TLS, strefy sieci, ścieżki i serwowanie plików, parsery, magazy
 
 ## Otwarte
 
-- **R3-19, 200 połączeń WS:** limit `EventHubOptions::max_total = 128` (T-16) jest niższy niż 200 z wymagania. Do
-  rozstrzygnięcia z pomiarem pamięci w etapie 4, gdy powstanie harness klientów: albo limit, albo wymaganie.
+- **R3-19, 200 połączeń WS:** ~~limit `EventHubOptions::max_total = 128` (T-16) jest niższy niż 200 z wymagania.~~
+  **Zamknięte w etapie 4h-1 (2026-12-02):** pomiar w osobnym procesie serwera (Debug, lokalnie): 200 połączeń =
+  27,2 MiB przyrostu pamięci prywatnej (~139 KiB na połączenie), budżet 64 MiB; `max_total` = 256, limit na
+  urządzenie 4 bez zmian. Test `[budget]` w `client/app/tests/test_ws_budget.cpp` (CI: preset perf).
 - **R3-11, test klienta:** klient z niezgodnym pinem nie wysyła `Authorization` — etap 4 (klient).
 - **Strumieniowanie chunków:** chunk do 32 MiB czytany do pamięci poza blokadą (`shortcut:`). Pomiar pamięci przy
   8 klientach × 8 chunków w locie razem z harnessem z etapu 4.

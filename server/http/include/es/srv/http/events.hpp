@@ -79,7 +79,7 @@ public:
 
 struct EventHubOptions {
     std::size_t max_per_device = 4;
-    std::size_t max_total = 128;
+    std::size_t max_total = 256;  // R3-19: 200 połączeń w budżecie pamięci (pomiar 4h-1, test [budget])
     std::size_t max_unauthenticated_per_addr = 16;
     std::chrono::milliseconds token_grace{60'000};
 };

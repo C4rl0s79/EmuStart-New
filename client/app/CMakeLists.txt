@@ -23,6 +23,8 @@ es_add_library(es_cli_app
     tests/test_launcher.cpp
     tests/test_library_sync.cpp
     tests/test_package_installer.cpp
+    tests/test_portability.cpp
+    tests/test_ws_budget.cpp
     tests/test_updates.cpp
   TEST_LINK
     es::srv_main
@@ -33,4 +35,5 @@ endif()
 if(TARGET es_cli_app_tests)
   add_dependencies(es_cli_app_tests es_launch_probe)
   target_compile_definitions(es_cli_app_tests PRIVATE ES_LAUNCH_PROBE="$<TARGET_FILE:es_launch_probe>")
+  target_link_libraries(es_cli_app_tests PRIVATE shell32 ole32 psapi)  # SHGetKnownFolderPath, GetProcessMemoryInfo
 endif()

@@ -5,6 +5,32 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 4h-1 — utwardzenie: niestabilne testy, lint QML, przenośność, R3-19 (2026-12-02)
+
+4h dzielę na 4h-1 (ten plan) i 4h-2 (pula pobierania, bitmapa chunków w pliku, przegląd bezpieczeństwa Etapu 4).
+Źródło: ETAPY wiersz 4 (testy: lint `textFormat: Text.PlainText`, test przenośności, przeniesienie `<root>`, obcy
+`device.bin`), decyzja R3-19 (2026-12-01), uwagi z CI PR #23 i #24. Zmienia / dodaje:
+- **`ImageDecoder::ensure_access`**: DACL `es-imgdec.exe` zmieniana tylko, gdy wpisu „ALL APPLICATION PACKAGES” brak.
+  Dwa procesy (testy albo pula serwera) nie przepisują już DACL pliku, który drugi właśnie uruchamia — podejrzana
+  przyczyna niestabilnego testu z PR #23.
+- **Test serwera „przerwane zadanie wraca do kolejki”**: limit czekania 10 s → 60 s (kończy się, gdy krok nastąpi;
+  pod ASan na obciążonym runnerze 10 s nie wystarczało, PR #24).
+- **Lint QML (`tools/check_qml_text.py`, test `lint.qml_text`)**: każdy `Text` w `client/ui/qml` i `admin/ui/qml`
+  ma `textFormat: Text.PlainText` albo stały tekst bez wiązania (dane z serwera nie mogą być interpretowane jako
+  rich text, XSS w QML); brakujące miejsca poprawione.
+- **Test przenośności (`client/app`, `[fast]`)**: przebieg klienta (rejestracja, synchronizacja, instalacja,
+  deinstalacja) przeciw serwerowi w procesie z migawką HKCU (`Software`), `%APPDATA%`, `%LOCALAPPDATA%` i
+  `Dokumentów` przed i po — bez nowych wpisów poza `<root>`; `<root>` skopiowany w inne miejsce działa dalej
+  (ścieżki w bazie względne, ADR 0014); `device.bin` z innego konta lub zmieniony → `foreign`.
+- **R3-19**: test `[budget]` 200 połączeń WebSocket z pomiarem pamięci prywatnej serwera; przy wyniku w budżecie
+  (≤ 64 MiB przyrostu) `EventHubOptions::max_total` 128 → 256 (limit na urządzenie 4 bez zmian).
+- **Pamięć strumieniowania chunków**: przeniesiona do 4h-2 — w jednym procesie z klientem pomiar mierzyłby bufory
+  klienta (całe odpowiedzi), nie serwera; potrzebny osobny proces `es-server`.
+
+Czego NIE dotyka:
+- puli pobierania i bitmapy chunków (4h-2);
+- API i schematów.
+
 ### Plan: Etap 4g-2 — panel `es-admin` w QML (2026-12-02)
 
 Decyzja użytkownika (2026-12-02): panel boczny z sekcjami i tabele z akcjami (jak pulpit klienta), postęp na żywo

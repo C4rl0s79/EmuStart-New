@@ -113,6 +113,7 @@ FocusScope {
                         border.color: selected && table.activeFocus ? Theme.text : "transparent"
                         border.width: 2
                         Text {
+                            textFormat: Text.PlainText
                             id: actionLabel
                             anchors.centerIn: parent
                             text: modelData.label
