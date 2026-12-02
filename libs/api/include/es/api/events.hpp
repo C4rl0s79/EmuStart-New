@@ -74,8 +74,27 @@ struct DeviceRevokedEvent {
     friend bool operator==(const DeviceRevokedEvent&, const DeviceRevokedEvent&) = default;
 };
 
+// Postęp zadania serwera (events.md §4.7, tylko kanał panelu): jednostka `done`/`total` zależy od `kind`.
+struct JobProgressEvent {
+    std::int64_t job_id = 0;
+    ServerJobKind kind = ServerJobKind::gc;
+    ServerJobState state = ServerJobState::queued;
+    std::int64_t done = 0;
+    std::int64_t total = 0;
+    std::optional<std::string> target;  // ≤ 128
+    friend bool operator==(const JobProgressEvent&, const JobProgressEvent&) = default;
+};
+// Nowe zgłoszenie urządzenia (events.md §4.10): konta `admin` w strefie prywatnej i panel.
+struct EnrollRequestedEvent {
+    std::int64_t request_id = 0;
+    std::string login;
+    std::string device_name;
+    std::int64_t expires_at = 0;
+    friend bool operator==(const EnrollRequestedEvent&, const EnrollRequestedEvent&) = default;
+};
+// Nowe typy tylko na końcu: `type_of` korzysta z indeksów wariantu.
 using EventData = std::variant<HelloEvent, AuthEvent, PingEvent, PongEvent, LibraryDeltaEvent,
-                               ResyncHintEvent, DeviceRevokedEvent>;
+                               ResyncHintEvent, DeviceRevokedEvent, JobProgressEvent, EnrollRequestedEvent>;
 
 struct EventFrame {
     std::int64_t seq = 1;

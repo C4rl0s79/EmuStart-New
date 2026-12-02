@@ -6,6 +6,7 @@
 
 #include "es/api/events.hpp"
 #include "es/srv/app/auth.hpp"
+#include "es/srv/infra/job_store.hpp"
 #include "es/srv/infra/library_store.hpp"
 
 #include <chrono>
@@ -94,16 +95,23 @@ public:
     [[nodiscard]] bool enter_unauthenticated(const std::string& addr);
     void leave_unauthenticated(const std::string& addr);
 
-    // false = limit połączeń (na urządzenie albo łączny).
+    // false = limit połączeń (na urządzenie albo łączny). Konto `admin` w strefie prywatnej dostaje też
+    // `device.enroll_requested` (events.md §4).
     [[nodiscard]] bool join(const std::shared_ptr<EventSink>& sink, const app::Principal& who,
-                            std::string token);
+                            std::string token, api::NetworkZone zone = api::NetworkZone::private_);
+    // Kanał panelu lokalnego (`/admin/events` po pipe): bez tokenu i bez limitów połączeń klientów; dostaje
+    // `job.progress` i `device.enroll_requested`, nie dostaje biblioteki.
+    void join_panel(const std::shared_ptr<EventSink>& sink);
+    // Źródło postępu zadań dla panelu (nullptr = brak).
+    void set_jobs(infra::JobStore* jobs) noexcept { jobs_ = jobs; }
     // Odnowienie tokenu tego samego urządzenia (§2 pkt 5).
     void renew(const EventSink* sink, const app::Principal& who, std::string token);
     void leave(const EventSink* sink);
 
     // Największy `rev` dziennika (dla `hello`); przed pierwszym taktem ustawia też punkt startu delt.
     [[nodiscard]] std::int64_t server_rev();
-    // Takt 250 ms: zmiany od ostatniej rozesłanej delty jako jedna delta albo `resync_hint` (§4.3).
+    // Takt 250 ms: zmiany od ostatniej rozesłanej delty jako jedna delta albo `resync_hint` (§4.3), nowe
+    // zgłoszenia urządzeń i postęp zadań dla panelu (≤ 1 Hz na zadanie, zmiana stanu od razu).
     void tick();
     // Co 1 s: unieważnione urządzenie → `device.revoked` + 4004; inne utraty uprawnień → 4001.
     void revalidate();
@@ -116,9 +124,20 @@ private:
         app::Id device_id = 0;
         std::string token;
         app::UnixMs token_expires_at = 0;
+        bool admin = false;  // konto admin w strefie prywatnej
+        bool panel = false;  // kanał panelu lokalnego
+    };
+    enum class Audience { clients, admins_and_panel, panel };
+    struct SentJob {
+        api::ServerJobState state = api::ServerJobState::queued;
+        std::int64_t done = -1;
+        app::UnixMs at = 0;
     };
 
-    void broadcast(const QueuedFrame& frame, std::int64_t rev);
+    void library_tick();
+    void enroll_tick();
+    void jobs_tick();
+    void broadcast(const QueuedFrame& frame, std::int64_t rev, Audience audience = Audience::clients);
 
     app::AuthService* auth_;
     infra::LibraryStore* library_;
@@ -130,6 +149,10 @@ private:
     std::map<const EventSink*, Entry> entries_;
     std::map<std::string, std::size_t> unauthenticated_;
     std::int64_t last_rev_ = -1;  // -1 = jeszcze nie odczytany
+    app::UnixMs started_at_ = 0;
+    std::int64_t last_enroll_id_ = -1;  // -1 = jeszcze nie odczytany
+    infra::JobStore* jobs_ = nullptr;
+    std::map<app::Id, SentJob> sent_jobs_;  // tylko wątek taktu
 };
 
 }  // namespace es::srv::http

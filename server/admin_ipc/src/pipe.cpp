@@ -14,18 +14,25 @@
 // windows.h musi być pierwszy
 #include <boost/asio/buffer.hpp>
 #include <boost/asio/error.hpp>
+#include <boost/asio/io_context.hpp>
+#include <boost/beast/core/buffers_to_string.hpp>
 #include <boost/beast/core/flat_buffer.hpp>
 #include <boost/beast/http/error.hpp>
 #include <boost/beast/http/parser.hpp>
 #include <boost/beast/http/read.hpp>
 #include <boost/beast/http/write.hpp>
+#include <boost/beast/websocket.hpp>
 #include <boost/system/system_error.hpp>
 #include <sddl.h>
 
 #include <algorithm>
 #include <atomic>
+#include <condition_variable>
 #include <cstdlib>
+#include <deque>
 #include <exception>
+#include <mutex>
+#include <optional>
 #include <thread>
 #include <utility>
 
@@ -33,6 +40,7 @@ namespace es::srv::admin_ipc {
 
 namespace net = boost::asio;
 namespace beast = boost::beast;
+namespace websocket = boost::beast::websocket;
 
 namespace {
 
@@ -90,6 +98,14 @@ std::optional<std::string> token_user_sid(HANDLE token) {
 class HandleStream {
 public:
     explicit HandleStream(HANDLE h) noexcept : h_(h) {}
+
+    // Wymagany przez `websocket::stream`, który tworzy na nim timer także dla operacji synchronicznych.
+    // Kontekst nigdy nie jest uruchamiany: używane są tylko operacje synchroniczne.
+    using executor_type = net::io_context::executor_type;
+    [[nodiscard]] static executor_type get_executor() noexcept {
+        static net::io_context unused;
+        return unused.get_executor();
+    }
 
     template <class MutableBufferSequence>
     std::size_t read_some(const MutableBufferSequence& buffers, boost::system::error_code& ec) {
@@ -161,9 +177,26 @@ public:
         return n;
     }
 
+    [[nodiscard]] HANDLE native_handle() const noexcept { return h_; }
+
 private:
     HANDLE h_;
 };
+
+// Beast woła `teardown` przy zamknięciu WebSocket; pipe zamyka właściciel uchwytu.
+void teardown(beast::role_type /*role*/, HandleStream& /*stream*/, boost::system::error_code& ec) {
+    ec = {};
+}
+
+// Bajty czekające w pipe bez blokowania; false = pipe rozłączony.
+bool pipe_available(HANDLE h, DWORD& avail) {
+    avail = 0;
+    return PeekNamedPipe(h, nullptr, 0, nullptr, &avail, nullptr) != 0;
+}
+
+using PipeWebSocket = websocket::stream<HandleStream>;
+
+constexpr std::string_view kEventsTarget = "/api/v1/admin/events";
 
 Response problem_response(api::ErrorCode code, std::string_view detail) {
     const api::Problem p = api::make_problem(code, detail);
@@ -264,6 +297,60 @@ struct PipeServer::Impl {
         return LocalCaller{info->sid, info->session};
     }
 
+    // Kanał zdarzeń panelu na tym połączeniu: WebSocket po pipe, obsługa przez `options.events`.
+    void run_events(HANDLE pipe, const Request& req) {
+        class Channel final : public EventsChannel {
+        public:
+            Channel(HANDLE h, const std::atomic<bool>& stopping)
+                : ws_(HandleStream(h)), h_(h), stopping_(stopping) {}
+            bool accept(const Request& req) {
+                boost::system::error_code ec;
+                ws_.read_message_max(4096);  // ramki od panelu: tylko pong i zamknięcie
+                ws_.accept(req, ec);
+                ws_.text(true);
+                return !ec;
+            }
+            bool send(std::string_view text) override {
+                boost::system::error_code ec;
+                ws_.write(net::buffer(text.data(), text.size()), ec);
+                return !ec;
+            }
+            // shortcut: czyta tylko, gdy pipe ma bajty; ramka zbuforowana w WebSocket czeka do następnych
+            // bajtów. Panel wysyła najwyżej pong i zamknięcie, a rozłączenie i tak wykrywa PeekNamedPipe albo
+            // zapis.
+            bool poll() override {
+                DWORD avail = 0;
+                while (pipe_available(h_, avail) && avail > 0) {
+                    boost::system::error_code ec;
+                    beast::flat_buffer buf;
+                    ws_.read(buf, ec);  // pong albo ping od panelu; treść pomijana
+                    if (ec) {
+                        return false;
+                    }
+                }
+                return pipe_available(h_, avail);
+            }
+            [[nodiscard]] bool stopping() const noexcept override { return stopping_.load(); }
+
+        private:
+            PipeWebSocket ws_;
+            HANDLE h_;
+            const std::atomic<bool>& stopping_;
+        };
+        Channel channel(pipe, stopping);
+        if (!channel.accept(req)) {
+            return;
+        }
+        try {
+            options.events(channel);
+        } catch (const std::exception&) {
+            // Kanał kończy się razem z połączeniem; wątek instancji pipe obsługuje następne.
+            if (options.log) {
+                options.log("kanał zdarzeń panelu przerwany wyjątkiem");
+            }
+        }
+    }
+
     void serve(HANDLE pipe) {
         HandleStream stream(pipe);
         beast::flat_buffer buffer;
@@ -291,6 +378,10 @@ struct PipeServer::Impl {
                 res = problem_response(api::ErrorCode::bad_request, "niepoprawne żądanie HTTP");
             } else {
                 Request req = parser.release();
+                if (options.events && websocket::is_upgrade(req) && req.target() == kEventsTarget) {
+                    run_events(pipe, req);
+                    return;  // pipe należy do kanału do końca połączenia
+                }
                 keep_alive = req.keep_alive();
                 try {
                     res = handler(req, *caller);
@@ -473,6 +564,83 @@ IpcResult<PipeClient> PipeClient::connect(std::wstring_view pipe_name,
     auto impl = std::make_unique<Impl>();
     impl->pipe = std::move(pipe);
     return PipeClient(std::move(impl));
+}
+
+// Odbiór w osobnym wątku blokującym w `ws.read`: WebSocket buforuje bajty kolejnych ramek u siebie, więc
+// sprawdzanie pipe (PeekNamedPipe) gubiłoby ramkę, która przyszła razem z poprzednią.
+struct PipeClient::Events::Impl {
+    UniqueHandle pipe;
+    PipeWebSocket ws;
+    std::mutex mu;
+    std::condition_variable cv;
+    std::deque<std::string> frames;
+    std::optional<std::string> error;  // rozłączenie albo błąd protokołu
+    std::thread reader;
+
+    explicit Impl(UniqueHandle h) : pipe(std::move(h)), ws(HandleStream(pipe.get())) {}
+    Impl(const Impl&) = delete;
+    Impl& operator=(const Impl&) = delete;
+    Impl(Impl&&) = delete;
+    Impl& operator=(Impl&&) = delete;
+    ~Impl() {
+        if (reader.joinable()) {
+            // ReadFile w wątku odbioru jest synchroniczne: przerwanie, potem rozłączenie, gdyby trafiło
+            // między odczytami.
+            CancelSynchronousIo(reader.native_handle());
+            DisconnectNamedPipe(pipe.get());
+            CancelIoEx(pipe.get(), nullptr);
+            reader.join();
+        }
+    }
+
+    void start() {
+        reader = std::thread([this] {
+            for (;;) {
+                beast::flat_buffer buf;
+                boost::system::error_code ec;
+                ws.read(buf, ec);
+                const std::lock_guard lock(mu);
+                if (ec) {
+                    error = "kanał zdarzeń: " + ec.message();
+                    cv.notify_all();
+                    return;
+                }
+                frames.push_back(beast::buffers_to_string(buf.data()));
+                cv.notify_all();
+            }
+        });
+    }
+};
+
+PipeClient::Events::Events(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
+PipeClient::Events::Events(Events&&) noexcept = default;
+PipeClient::Events& PipeClient::Events::operator=(Events&&) noexcept = default;
+PipeClient::Events::~Events() = default;
+
+IpcResult<std::optional<std::string>> PipeClient::Events::read(std::chrono::milliseconds timeout) {
+    std::unique_lock lock(impl_->mu);
+    impl_->cv.wait_for(lock, timeout, [this] { return !impl_->frames.empty() || impl_->error.has_value(); });
+    if (!impl_->frames.empty()) {
+        std::string text = std::move(impl_->frames.front());
+        impl_->frames.pop_front();
+        return std::optional<std::string>(std::move(text));
+    }
+    if (impl_->error) {
+        return std::unexpected(IpcError{IpcErrc::closed, 0, *impl_->error});
+    }
+    return std::optional<std::string>{};
+}
+
+IpcResult<PipeClient::Events> PipeClient::open_events() {
+    auto events = std::make_unique<Events::Impl>(std::move(impl_->pipe));
+    events->ws.read_message_max(std::size_t{128} * 1024U);  // events.md: klient odrzuca ramki > 128 KiB
+    boost::system::error_code ec;
+    events->ws.handshake("localhost", kEventsTarget, ec);
+    if (ec) {
+        return std::unexpected(IpcError{IpcErrc::protocol, 0, "upgrade kanału zdarzeń: " + ec.message()});
+    }
+    events->start();
+    return Events(std::move(events));
 }
 
 IpcResult<Response> PipeClient::send(Request request) {

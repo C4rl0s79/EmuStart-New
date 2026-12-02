@@ -5,6 +5,33 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 4g-1 — zdarzenia panelu i `/admin/events` po pipe (2026-12-02)
+
+4g dzielę na 4g-1 (ten plan, serwer) i 4g-2 (panel `es-admin` w QML). Źródło: `docs/api/events.md` §4 (odbiorcy,
+§4.7 `job.progress`, §4.10 `device.enroll_requested`, §4.11 ping), `docs/api/admin-local.yaml` (`adminOpenEvents`),
+ADR 0019 (pipe, kontrole wywołującego). Zmienia / dodaje:
+- **`es_api`**: `JobProgressEvent`, `EnrollRequestedEvent` w `EventData` (parsowanie i zapis według events.md).
+- **`EventHub`**:
+  - odbiorcy „panel” (połączenia pipe) i „admin” (konta `admin` w strefie prywatnej);
+  - takt co 250 ms czyta nowe zgłoszenia urządzeń → `device.enroll_requested` do adminów i panelu;
+  - postęp zadań (`jobs`) do panelu: ≤ 1 Hz na zadanie, zmiana stanu od razu, stan końcowy zawsze.
+- **`PipeServer`**: `GET /api/v1/admin/events` z nagłówkiem upgrade → WebSocket na tym samym pipe po kontroli
+  wywołującego; ten sam protokół bez `auth` (ping co 30 s); zajmuje jedną instancję pipe do rozłączenia.
+- **`PipeClient::open_events()`**: kanał zdarzeń panelu dla es-admin (odczyt z limitem czasu, tylko odbiór;
+  wątek odbioru blokuje w `ws.read`, bo WebSocket buforuje bajty kolejnej ramki i sprawdzanie pipe by ją gubiło).
+- **`EventHub`, pierwszy takt**: ogłaszane są zgłoszenia utworzone od startu hubu (wcześniej pomijane, gdy
+  powstały przed pierwszym taktem).
+- Testy `fast`:
+  - zgłoszenie urządzenia bez kodu → `device.enroll_requested` w kanale panelu i u klienta admina;
+  - zwykłe konto go nie dostaje;
+  - zadanie `gc` → `job.progress` aż do stanu końcowego;
+  - ramki `es_api` (round-trip, odrzucenia).
+
+Czego NIE dotyka:
+- `gog.auth_required` (logowanie GOG to etap 5a);
+- panelu QML (4g-2);
+- klienta Qt (zgłoszenia nadal odpytywane co 30 s; przejście na zdarzenie w 4g-2 albo 4h).
+
 ### Plan: Etap 4f-2b — ustawienia, zatwierdzanie urządzeń przez admina i pad SDL3 (2026-12-02)
 
 Decyzja użytkownika (2026-12-02): klucze API konta i `/me/secrets` przechodzą do etapu 7 razem z MediaSync

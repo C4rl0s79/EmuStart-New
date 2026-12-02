@@ -324,7 +324,7 @@ public:
         }
         EventsAdmission admission = std::move(**admitted);
         if (admission.principal) {
-            if (!server_->hub->join(self, *admission.principal, admission.access_token)) {
+            if (!server_->hub->join(self, *admission.principal, admission.access_token, context_.zone)) {
                 co_await reject(problem(api::ErrorCode::rate_limited));
                 co_return;
             }
@@ -506,7 +506,7 @@ private:
             principal_ = std::move(*who);
             return;
         }
-        if (!server_->hub->join(shared_from_this(), *who, token)) {
+        if (!server_->hub->join(shared_from_this(), *who, token, context_.zone)) {
             begin_close(api::ws_close::try_again_later, std::nullopt);
             return;
         }

@@ -16,6 +16,7 @@ es_add_library(es_cli_app
     es::manifest
     es::net
   TEST_SOURCES
+    tests/test_admin_events.cpp
     tests/test_device_approvals.cpp
     tests/test_enrollment.cpp
     tests/test_game_actions.cpp
