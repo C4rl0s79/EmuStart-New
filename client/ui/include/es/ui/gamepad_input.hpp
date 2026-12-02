@@ -1,0 +1,39 @@
+#pragma once
+
+// Pad przez SDL3 na wątku UI (ARCHITECTURE §5): zdarzenia pada co 16 ms zamieniane na klawisze, które
+// obsługuje `Input.qml` (A = Enter, B = Esc, krzyżak / drążek = strzałki, LB/RB = PageUp/PageDown, Start =
+// F10), i wysyłane do okna z fokusem. Bez SDL3 w buildzie (ES_HAVE_SDL3) klasa nic nie robi.
+
+#include "es/ui/pad_mapping.hpp"
+
+#include <QObject>
+#include <QTimer>
+
+namespace es::ui {
+
+class GamepadInput : public QObject {
+    Q_OBJECT
+
+public:
+    explicit GamepadInput(QObject* parent = nullptr);
+    GamepadInput(const GamepadInput&) = delete;
+    GamepadInput& operator=(const GamepadInput&) = delete;
+    GamepadInput(GamepadInput&&) = delete;
+    GamepadInput& operator=(GamepadInput&&) = delete;
+    ~GamepadInput() override;
+
+    // Klawisz Qt dla akcji (ten sam, który mapuje Input.qml).
+    [[nodiscard]] static int key_of(PadAction action) noexcept;
+
+private:
+    void poll();
+    static void send(PadAction action);
+
+    QTimer timer_;
+    StickRepeat stick_;
+    std::int16_t x_ = 0;
+    std::int16_t y_ = 0;
+    bool started_ = false;
+};
+
+}  // namespace es::ui

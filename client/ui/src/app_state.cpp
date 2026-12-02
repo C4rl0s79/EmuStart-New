@@ -112,6 +112,13 @@ void AppState::startCore(const std::filesystem::path& root) {
         job_message_ = ok ? QString() : message;
         emit jobChanged();
     });
+    connect(core_, &ClientCore::settingsLoaded, this, [this](const QVariantMap& m) { setSettings(m); });
+    connect(core_, &ClientCore::updatesChecked, this, [this](const QString& summary) {
+        updates_summary_ = summary;
+        emit updatesSummaryChanged();
+    });
+    connect(core_, &ClientCore::pendingDevices, this,
+            [this](const QVariantList& items) { setPendingDevices(items); });
     worker_.start();
     const QString r = QString::fromStdWString(root.wstring());
     post([c = core_, r] { c->start(r); });
@@ -148,6 +155,48 @@ void AppState::cancelJob() {
     if (core_ != nullptr) {
         core_->requestCancel();  // flaga atomowa: zadanie trwa na wątku roboczym, kolejka by czekała
     }
+}
+
+void AppState::setSettings(const QVariantMap& settings) {
+    settings_ = settings;
+    emit settingsChanged();
+    setTv(settings_.value(QStringLiteral("profile")).toString() == QStringLiteral("tv") || force_tv_);
+}
+
+void AppState::setPendingDevices(const QVariantList& items) {
+    pending_devices_ = items;
+    emit pendingDevicesChanged();
+}
+
+void AppState::setSetting(const QString& key, const QString& value) {
+    if (core_ == nullptr) {  // testy QML: bez rdzenia
+        static const QMap<QString, QString> kNames{
+            {QStringLiteral("profile"), QStringLiteral("profile")},
+            {QStringLiteral("updates.check_interval"), QStringLiteral("interval")},
+            {QStringLiteral("updates.apply_policy"), QStringLiteral("policy")}};
+        QVariantMap m = settings_;
+        m.insert(kNames.value(key, key), value);
+        setSettings(m);
+        return;
+    }
+    post([c = core_, key, value] { c->setSetting(key, value); });
+}
+
+void AppState::checkUpdatesNow() {
+    updates_summary_ = QStringLiteral("Sprawdzam…");
+    emit updatesSummaryChanged();
+    post([c = core_] { c->checkUpdatesNow(); });
+}
+
+void AppState::decideDevice(qint64 requestId, bool allow) {
+    QVariantList rest;
+    for (const QVariant& v : std::as_const(pending_devices_)) {
+        if (v.toMap().value(QStringLiteral("id")).toLongLong() != requestId) {
+            rest.push_back(v);
+        }
+    }
+    setPendingDevices(rest);
+    post([c = core_, requestId, allow] { c->decideDevice(requestId, allow); });
 }
 
 QString AppState::defaultDeviceName() const {

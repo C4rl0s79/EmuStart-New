@@ -12,6 +12,7 @@
 #include <QQmlEngine>
 #include <QString>
 #include <QThread>
+#include <QVariantList>
 #include <QVariantMap>
 #include <QtQmlIntegration/qqmlintegration.h>
 
@@ -38,6 +39,11 @@ class AppState : public QObject {
     Q_PROPERTY(double jobTotal READ jobTotal NOTIFY jobChanged)
     // Wynik ostatniego zadania (błąd albo pusty).
     Q_PROPERTY(QString jobMessage READ jobMessage NOTIFY jobChanged)
+    // Ustawienia: profile (desktop/tv), interval (daily/weekly), policy (ask/auto).
+    Q_PROPERTY(QVariantMap settings READ settings NOTIFY settingsChanged)
+    Q_PROPERTY(QString updatesSummary READ updatesSummary NOTIFY updatesSummaryChanged)
+    // Zgłoszenia urządzeń dla konta admin (id, login, deviceName); puste = brak albo nie admin.
+    Q_PROPERTY(QVariantList pendingDevices READ pendingDevices NOTIFY pendingDevicesChanged)
 
 public:
     // Jedna instancja na proces (aplikacja i testy wypełniają ją przed załadowaniem QML). Konstruktor jest
@@ -54,6 +60,11 @@ public:
     [[nodiscard]] SourcesModel* sources() noexcept { return &sources_; }
     [[nodiscard]] bool tv() const noexcept { return tv_; }
     void setTv(bool tv);
+    // `--tv`: profil TV bez względu na ustawienie.
+    void forceTv() {
+        force_tv_ = true;
+        setTv(true);
+    }
     [[nodiscard]] QString notice() const { return notice_; }
     [[nodiscard]] QString phase() const { return phase_; }
     [[nodiscard]] QString enrollError() const { return enroll_error_; }
@@ -64,6 +75,12 @@ public:
     [[nodiscard]] double jobDone() const noexcept { return job_done_; }
     [[nodiscard]] double jobTotal() const noexcept { return job_total_; }
     [[nodiscard]] QString jobMessage() const { return job_message_; }
+    [[nodiscard]] QVariantMap settings() const { return settings_; }
+    [[nodiscard]] QString updatesSummary() const { return updates_summary_; }
+    [[nodiscard]] QVariantList pendingDevices() const { return pending_devices_; }
+    // Testy QML: zgłoszenia i ustawienia bez rdzenia.
+    Q_INVOKABLE void setPendingDevices(const QVariantList& items);
+    void setSettings(const QVariantMap& settings);
 
     void setLibrary(std::vector<api::LibraryItem> items);
     // Rdzeń klienta dla `<root>` na wątku roboczym (aplikacja; testy QML go nie uruchamiają).
@@ -76,6 +93,9 @@ public:
     Q_INVOKABLE void play(qint64 gameId);
     Q_INVOKABLE void uninstall(qint64 gameId);
     Q_INVOKABLE void cancelJob();
+    Q_INVOKABLE void setSetting(const QString& key, const QString& value);
+    Q_INVOKABLE void checkUpdatesNow();
+    Q_INVOKABLE void decideDevice(qint64 requestId, bool allow);
     Q_INVOKABLE [[nodiscard]] QString defaultDeviceName() const;
 
 signals:
@@ -86,6 +106,9 @@ signals:
     void enrollingChanged();
     void gameChanged();
     void jobChanged();
+    void settingsChanged();
+    void updatesSummaryChanged();
+    void pendingDevicesChanged();
 
 private:
     explicit AppState(QObject* parent = nullptr);
@@ -97,6 +120,7 @@ private:
     LibraryModel library_;
     SourcesModel sources_;
     bool tv_ = false;
+    bool force_tv_ = false;
     QString notice_;
     QString phase_ = QStringLiteral("ready");
     QString enroll_error_;
@@ -107,6 +131,11 @@ private:
     double job_done_ = 0;
     double job_total_ = 0;
     QString job_message_;
+    QVariantMap settings_{{QStringLiteral("profile"), QStringLiteral("desktop")},
+                          {QStringLiteral("interval"), QStringLiteral("daily")},
+                          {QStringLiteral("policy"), QStringLiteral("ask")}};
+    QString updates_summary_;
+    QVariantList pending_devices_;
     QThread worker_;
     ClientCore* core_ = nullptr;
 };

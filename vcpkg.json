@@ -21,5 +21,13 @@
     "openssl",
     "sqlite3",
     "zlib"
-  ]
+  ],
+  "features": {
+    "client": {
+      "description": "Klient Qt: pad przez SDL3 (ARCHITECTURE §5, InputRouter).",
+      "dependencies": [
+        "sdl3"
+      ]
+    }
+  }
 }

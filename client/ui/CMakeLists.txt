@@ -10,13 +10,16 @@ qt_add_qml_module(es_ui
   SOURCES
     include/es/ui/app_state.hpp
     include/es/ui/client_core.hpp
+    include/es/ui/gamepad_input.hpp
     include/es/ui/library_model.hpp
     src/app_state.cpp
     src/client_core.cpp
+    src/gamepad_input.cpp
     src/library_model.cpp
   QML_FILES
     qml/ActionButton.qml
     qml/CoverTile.qml
+    qml/DeviceApproval.qml
     qml/EnrollScreen.qml
     qml/FormField.qml
     qml/GameDetails.qml
@@ -26,6 +29,7 @@ qt_add_qml_module(es_ui
     qml/LibraryDesktop.qml
     qml/LibraryTv.qml
     qml/Main.qml
+    qml/SettingsScreen.qml
     qml/Theme.qml)
 # Czcionki marki (licencje OFL leżą obok i idą do dystrybucji razem z nimi).
 qt_add_resources(es_ui "es_ui_fonts"
@@ -45,4 +49,26 @@ if(MSVC)
   # /external:W0 go nie obejmuje, a /WX zamienia go w błąd. Tylko cele Qt.
   target_compile_options(es_ui PRIVATE /wd4702)
   target_compile_options(es_ui INTERFACE /wd4702)
+endif()
+
+# Pad: SDL3 z funkcji manifestu vcpkg `client`; bez niej klient działa bez pada.
+find_package(SDL3 CONFIG QUIET)
+if(SDL3_FOUND)
+  target_link_libraries(es_ui PRIVATE SDL3::SDL3)
+  target_compile_definitions(es_ui PRIVATE ES_HAVE_SDL3)
+  message(STATUS "es_ui: pad przez SDL3 ${SDL3_VERSION}")
+else()
+  message(STATUS "es_ui: SDL3 nie znaleziony, klient bez pada")
+endif()
+
+# Mapowanie pada bez Qt i SDL (Catch2).
+if(ES_BUILD_TESTS)
+  add_executable(es_ui_tests tests/test_pad_mapping.cpp "${PROJECT_SOURCE_DIR}/tests/support/no_crt_dialogs.cpp")
+  target_include_directories(es_ui_tests PRIVATE include)
+  target_link_libraries(es_ui_tests PRIVATE Catch2::Catch2WithMain)
+  es_apply_warnings(es_ui_tests)
+  es_apply_hardening(es_ui_tests)
+  es_apply_sanitizers(es_ui_tests)
+  catch_discover_tests(es_ui_tests TEST_PREFIX "es_ui." TEST_SPEC "~[budget]" DISCOVERY_MODE PRE_TEST
+                       PROPERTIES LABELS fast TIMEOUT 60)
 endif()

@@ -1,5 +1,6 @@
 #include "es/common/version.hpp"
 #include "es/ui/app_state.hpp"
+#include "es/ui/gamepad_input.hpp"
 
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
@@ -32,9 +33,12 @@ int main(int argc, char* argv[]) {
     const std::filesystem::path root =
         std::filesystem::path(QCoreApplication::applicationDirPath().toStdWString());
     es::ui::AppState* state = es::ui::AppState::instance();
+    if (tv) {
+        state->forceTv();
+    }
     state->startCore(root);
-    state->setTv(tv);
 
+    es::ui::GamepadInput pad;
     QQmlApplicationEngine engine;
     QObject::connect(
         &engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); },

@@ -6,6 +6,8 @@
 
 #include <QDateTime>
 
+#include <algorithm>
+#include <array>
 #include <utility>
 
 namespace es::ui {
@@ -74,6 +76,8 @@ void ClientCore::start(const QString& root) {
     }
     db_ = std::make_unique<db::Database>(std::move(*db));
     cache_ = std::make_unique<infra::LibraryCache>(*db_);
+    updates_ = std::make_unique<infra::UpdateStore>(*db_);
+    publishSettings();
     publishLibrary();
     pump_ = new QTimer(this);  // NOLINT(cppcoreguidelines-owning-memory): rodzicem jest ten obiekt
     pump_->setInterval(250);
@@ -97,6 +101,8 @@ void ClientCore::openSession() {
     launcher_ = std::make_unique<app::Launcher>(*session_, *installer_, *db_);
     actions_ = std::make_unique<app::GameActions>(*session_, *installer_, *launcher_);
     sync_ = std::make_unique<app::LibrarySync>(*session_, *cache_);
+    scheduler_ = std::make_unique<app::UpdateScheduler>(*installer_, *updates_);
+    approvals_ = std::make_unique<app::DeviceApprovals>(*session_);
     (void)installer_->recover();  // dziennik aktualizacji po awarii
     if (auto synced = sync_->sync(); !synced) {
         emit phaseChanged(QStringLiteral("offline"), describe(synced.error()));
@@ -105,6 +111,110 @@ void ClientCore::openSession() {
     }
     publishLibrary();
     pump_->start();
+    // Harmonogram aktualizacji (§6.3 pkt 1): przy starcie, jeśli zaległe, potem co godzinę sprawdzenie
+    // terminu.
+    hourly_ = new QTimer(this);  // NOLINT(cppcoreguidelines-owning-memory): rodzicem jest ten obiekt
+    hourly_->setInterval(std::chrono::hours(1));
+    connect(hourly_, &QTimer::timeout, this, [this] { runScheduler(false); });
+    hourly_->start();
+    runScheduler(false);
+    pending_ = new QTimer(this);  // NOLINT(cppcoreguidelines-owning-memory): rodzicem jest ten obiekt
+    pending_->setInterval(std::chrono::seconds(30));
+    connect(pending_, &QTimer::timeout, this, &ClientCore::pollPending);
+    pending_->start();
+    pollPending();
+}
+
+void ClientCore::publishSettings() {
+    QVariantMap m;
+    const auto get = [this](const char* key, const char* fallback) {
+        auto v = updates_->setting(key);
+        return v && *v ? qs(**v) : QString::fromLatin1(fallback);
+    };
+    m.insert(QStringLiteral("profile"), get("profile", "desktop"));
+    m.insert(QStringLiteral("interval"), get("updates.check_interval", "daily"));
+    m.insert(QStringLiteral("policy"), get("updates.apply_policy", "ask"));
+    emit settingsLoaded(m);
+}
+
+void ClientCore::setSetting(const QString& key, const QString& value) {
+    static const std::array<std::pair<const char*, std::array<const char*, 2>>, 3> kAllowed{{
+        {"profile", {"desktop", "tv"}},
+        {"updates.check_interval", {"daily", "weekly"}},
+        {"updates.apply_policy", {"ask", "auto"}},
+    }};
+    const std::string k = utf8(key);
+    const std::string v = utf8(value);
+    const bool ok = std::ranges::any_of(
+        kAllowed, [&](const auto& e) { return k == e.first && (v == e.second[0] || v == e.second[1]); });
+    if (ok && updates_ && updates_->set_setting(k, v)) {
+        publishSettings();
+    }
+}
+
+void ClientCore::runScheduler(bool force) {
+    if (!scheduler_) {
+        emit updatesChecked(QStringLiteral("Brak połączenia z serwerem."));
+        return;
+    }
+    const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                         std::chrono::system_clock::now().time_since_epoch())
+                         .count();
+    auto run = scheduler_->run_if_due(now, force);
+    if (!run) {
+        emit updatesChecked(describe(run.error()));
+        return;
+    }
+    if (!*run) {
+        return;  // jeszcze nie pora
+    }
+    const auto& r = **run;
+    QString s = r.applied.empty() && r.pending.empty()
+                    ? QStringLiteral("Wszystko aktualne.")
+                    : QStringLiteral("Zaktualizowano: %1, czeka na decyzję: %2.")
+                          .arg(r.applied.size())
+                          .arg(r.pending.size());
+    if (!r.failed.empty()) {
+        s += QStringLiteral(" Nie udało się: %1.").arg(r.failed.size());
+    }
+    emit updatesChecked(s);
+}
+
+void ClientCore::checkUpdatesNow() {
+    runScheduler(true);
+}
+
+void ClientCore::pollPending() {
+    if (!approvals_ || !admin_) {
+        return;
+    }
+    auto list = approvals_->list();
+    if (!list) {
+        return;  // serwer niedostępny: następna próba za 30 s
+    }
+    if (!*list) {
+        admin_ = false;  // 403: nie admin albo strefa publiczna
+        pending_->stop();
+        return;
+    }
+    QVariantList out;
+    for (const api::EnrollRequestInfo& r : **list) {
+        QVariantMap m;
+        m.insert(QStringLiteral("id"), QVariant::fromValue<qint64>(r.id));
+        m.insert(QStringLiteral("login"), qs(r.login));
+        m.insert(QStringLiteral("deviceName"), qs(r.device_name));
+        out.push_back(m);
+    }
+    emit pendingDevices(out);
+}
+
+void ClientCore::decideDevice(qint64 requestId, bool allow) {
+    if (approvals_) {
+        if (auto r = approvals_->decide(requestId, allow); !r) {
+            emit jobFinished(false, describe(r.error()));
+        }
+    }
+    pollPending();
 }
 
 void ClientCore::publishLibrary() {

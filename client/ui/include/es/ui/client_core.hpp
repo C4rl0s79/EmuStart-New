@@ -5,12 +5,15 @@
 // 250 ms.
 
 #include "es/api/dto.hpp"
+#include "es/cli/app/device_approvals.hpp"
 #include "es/cli/app/game_actions.hpp"
 #include "es/cli/app/library_sync.hpp"
+#include "es/cli/app/update_scheduler.hpp"
 
 #include <QObject>
 #include <QString>
 #include <QTimer>
+#include <QVariantList>
 #include <QVariantMap>
 
 #include <atomic>
@@ -42,6 +45,10 @@ public slots:
     void install(qint64 gameId);
     void play(qint64 gameId);
     void uninstall(qint64 gameId);
+    // Klucze: profile (desktop/tv), updates.check_interval (daily/weekly), updates.apply_policy (ask/auto).
+    void setSetting(const QString& key, const QString& value);
+    void checkUpdatesNow();
+    void decideDevice(qint64 requestId, bool allow);
 
 signals:
     // phase: "enroll" (brak rejestracji), "ready", "offline" (biblioteka z bazy, serwer niedostępny).
@@ -52,11 +59,19 @@ signals:
     void gameLoaded(const QVariantMap& game);
     void jobProgress(const QString& title, double done, double total);
     void jobFinished(bool ok, const QString& message);
+    void settingsLoaded(const QVariantMap& settings);
+    // Wynik sprawdzenia aktualizacji w zdaniu dla gracza.
+    void updatesChecked(const QString& summary);
+    // Zgłoszenia urządzeń dla konta admin: id, login, deviceName.
+    void pendingDevices(const QVariantList& items);
 
 private:
     void openSession();
     void publishLibrary();
     void pumpEvents();
+    void publishSettings();
+    void pollPending();
+    void runScheduler(bool force);
     [[nodiscard]] std::optional<cli::app::GameView> view(qint64 gameId);
     void runJob(const QString& title, qint64 gameId,
                 const std::function<cli::app::ClientResult<void>(const cli::app::GameView&,
@@ -72,6 +87,12 @@ private:
     std::unique_ptr<cli::app::Launcher> launcher_;
     std::unique_ptr<cli::app::GameActions> actions_;
     std::unique_ptr<net::EventsClient> events_;
+    std::unique_ptr<cli::infra::UpdateStore> updates_;
+    std::unique_ptr<cli::app::UpdateScheduler> scheduler_;
+    std::unique_ptr<cli::app::DeviceApprovals> approvals_;
+    bool admin_ = true;  // do pierwszego 403 z /devices/pending
+    QTimer* hourly_ = nullptr;
+    QTimer* pending_ = nullptr;
     std::optional<std::int64_t> published_rev_;
     std::chrono::steady_clock::time_point next_connect_{};
     QTimer* pump_ = nullptr;
