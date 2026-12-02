@@ -5,6 +5,41 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 4d — sprawdzanie i nakładanie aktualizacji w kliencie (2026-12-02)
+
+Źródło: ARCHITECTURE §6.3 (kroki 1–6), T-39, T-40, `docs/db/client-schema.md` (`update_journal`,
+`update_schedule`, `settings`), `docs/spec/enums.md` (`UpdateApplyPolicy`), openapi `checkUpdates` i 410
+`version_gone`. Zmienia / dodaje:
+- **`es_cli_infra`**:
+  - `PackageStore`: lista zainstalowanych (`package_id`, `index_sha256`) i dziennik aktualizacji (`update_journal`:
+    `move`, `case`, `remove`, `commit`; stan `pending` → `done`);
+  - `UpdateStore`: `update_schedule` i ustawienia `updates.check_interval` (`daily`/`weekly`, domyślnie `daily`) oraz
+    `updates.apply_policy` (`auto`/`ask`, domyślnie `ask`).
+- **`es_cli_app::PackageInstaller`** (wspólny kod z instalacją, bez kopii):
+  - `check()`: `POST /updates/check` paczkami po 1000 → `changed`, `gone`;
+  - `update(package_id)`: nowy indeks → zapamiętany wybór → M′ → `diff(M, M′)`;
+  - plik nowy albo zmieniony budowany w `<plik>.es-new` (`CREATE_NEW`, T-40) z chunków lokalnych (sprawdzanych
+    SHA-256, przy niezgodności z serwera) i z serwera, potem SHA-256 pliku;
+  - dopiero potem dziennik w jednej transakcji i podmiany `MoveFileExW(REPLACE_EXISTING)`, zmiany wielkości liter,
+    usunięcia (pliki `keep` zostają), zapis M′ i nowego `index_sha256`;
+  - `recover()`: dziennik po awarii dokańczany do przodu (ten sam wynik przy powtórzeniu);
+  - 410 `version_gone` przy chunku → nowy indeks i plan od nowa (do 2 razy).
+- **`es_cli_app::UpdateScheduler`**: termin z interwału ±10% (losowo), `run_if_due(now)`: zaległe → `check()` →
+  polityka `auto` nakłada, `ask` zostawia do decyzji; pakiety środowisk (`emulator`, `emu_core`, `bios_set`) zawsze
+  `auto`; wynik w `update_schedule.last_result`.
+- Testy `fast` przeciw `es-server` w procesie:
+  - nowa wersja pakietu: plik zmieniony, nowy, usunięty, zmiana wielkości liter, plik `keep` nietknięty;
+  - chunk z lokalnego pliku nie jest pobierany ponownie;
+  - awaria po zapisie dziennika → `recover()` kończy aktualizację;
+  - 410 po zmianie wersji w trakcie → nowy plan;
+  - harmonogram: termin w przedziale ±10%, `ask` nie nakłada, `auto` nakłada.
+
+Czego NIE dotyka:
+- serwera (bez zmian w API);
+- aktualizacji samego programu klienta (`GET /client/release`, ADR 0015 — etap 5);
+- nowej DLC przy `auto_dlc` (ustawienie wchodzi z UI w 4f; wybór zostaje zapamiętany bez zmian);
+- równoległego pobierania (4h).
+
 ### Plan: Etap 4c — instalacja pakietu, weryfikacja i deinstalacja w kliencie (2026-12-01)
 
 Źródło: ARCHITECTURE §6.1 kroki 2–4, 7–8, T-39, T-40, T-41, T-44, `docs/spec/es-manifest-v1.md` (§6 wybór i

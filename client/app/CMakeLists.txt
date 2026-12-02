@@ -6,6 +6,7 @@ es_add_library(es_cli_app
     src/enrollment.cpp
     src/library_sync.cpp
     src/package_installer.cpp
+    src/update_scheduler.cpp
   PUBLIC_LINK
     es::api
     es::cli_infra
@@ -15,6 +16,7 @@ es_add_library(es_cli_app
     tests/test_enrollment.cpp
     tests/test_library_sync.cpp
     tests/test_package_installer.cpp
+    tests/test_updates.cpp
   TEST_LINK
     es::srv_main
     ZLIB::ZLIB)
