@@ -9,12 +9,18 @@ qt_add_qml_module(es_ui
   OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/EmuStart"
   SOURCES
     include/es/ui/app_state.hpp
+    include/es/ui/client_core.hpp
     include/es/ui/library_model.hpp
     src/app_state.cpp
+    src/client_core.cpp
     src/library_model.cpp
   QML_FILES
+    qml/ActionButton.qml
     qml/CoverTile.qml
+    qml/EnrollScreen.qml
+    qml/FormField.qml
     qml/GameDetails.qml
+    qml/JobBar.qml
     qml/HintsBar.qml
     qml/Input.qml
     qml/LibraryDesktop.qml
@@ -31,7 +37,7 @@ qt_add_resources(es_ui "es_ui_fonts"
 target_include_directories(es_ui PUBLIC include)
 # Rejestracja typów generowana przez Qt dołącza nagłówki po samej nazwie pliku.
 target_include_directories(es_ui PRIVATE include/es/ui)
-target_link_libraries(es_ui PUBLIC Qt6::Quick es::api es::cli_infra)
+target_link_libraries(es_ui PUBLIC Qt6::Quick es::api es::cli_infra es::cli_app)
 target_compile_features(es_ui PUBLIC cxx_std_23)
 es_target_defaults(es_ui)
 if(MSVC)

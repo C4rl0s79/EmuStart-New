@@ -32,7 +32,7 @@ int main(int argc, char* argv[]) {
     const std::filesystem::path root =
         std::filesystem::path(QCoreApplication::applicationDirPath().toStdWString());
     es::ui::AppState* state = es::ui::AppState::instance();
-    state->loadFromRoot(root);
+    state->startCore(root);
     state->setTv(tv);
 
     QQmlApplicationEngine engine;

@@ -1,16 +1,21 @@
 #include "es/ui/app_state.hpp"
 
-#include "es/cli/infra/client_db.hpp"
-
 #include <QCursor>
 #include <QGuiApplication>
-#include <QQmlEngine>
+#include <QSysInfo>
 
-#include <system_error>
+#include <utility>
 
 namespace es::ui {
 
 AppState::AppState(QObject* parent) : QObject(parent) {}
+
+AppState::~AppState() {
+    if (core_ != nullptr) {
+        worker_.quit();
+        worker_.wait();
+    }
+}
 
 AppState* AppState::instance() {
     static auto* state = new AppState();  // żyje do końca procesu, właściciel: C++ (nie silnik QML)
@@ -46,36 +51,107 @@ void AppState::setNotice(const QString& notice) {
     }
 }
 
+void AppState::setPhase(const QString& phase) {
+    if (phase != phase_) {
+        phase_ = phase;
+        emit phaseChanged();
+    }
+}
+
 void AppState::setLibrary(std::vector<api::LibraryItem> items) {
     sources_.rebuild(items);
     library_.setItems(std::move(items));
-    setNotice(library_.items().empty() ? QStringLiteral("Biblioteka jest pusta.") : QString());
 }
 
-void AppState::loadFromRoot(const std::filesystem::path& root) {
-    const auto file = root / "data" / "client.sqlite";
-    std::error_code ec;
-    if (!std::filesystem::exists(file, ec)) {
-        setLibrary({});
-        setNotice(QStringLiteral("Ten komputer nie jest jeszcze połączony z serwerem."));
-        return;
+template <class F>
+void AppState::post(F&& f) {
+    if (core_ != nullptr) {
+        QMetaObject::invokeMethod(core_, std::forward<F>(f), Qt::QueuedConnection);
     }
-    auto db = cli::infra::open_client_db(file);
-    if (!db) {
-        setLibrary({});
-        setNotice(QStringLiteral("Nie da się otworzyć biblioteki: ") +
-                  QString::fromStdString(db.error().message));
-        return;
+}
+
+void AppState::startCore(const std::filesystem::path& root) {
+    setPhase(QStringLiteral("loading"));
+    core_ = new ClientCore();  // NOLINT(cppcoreguidelines-owning-memory): usuwany przez deleteLater wątku
+    core_->moveToThread(&worker_);
+    connect(&worker_, &QThread::finished, core_, &QObject::deleteLater);
+    connect(core_, &ClientCore::phaseChanged, this, [this](const QString& phase, const QString& message) {
+        setPhase(phase);
+        setNotice(message);
+        if (enrolling_) {
+            enrolling_ = false;
+            emit enrollingChanged();
+        }
+        if (phase == QStringLiteral("enroll") && !message.isEmpty()) {
+            enroll_error_ = message;
+            emit enrollErrorChanged();
+        }
+    });
+    connect(core_, &ClientCore::libraryLoaded, this,
+            [this](const LibraryItems& items) { setLibrary(std::vector<api::LibraryItem>(*items)); });
+    connect(core_, &ClientCore::enrollFailed, this, [this](const QString& message) {
+        enroll_error_ = message;
+        enrolling_ = false;
+        emit enrollErrorChanged();
+        emit enrollingChanged();
+    });
+    connect(core_, &ClientCore::gameLoaded, this, [this](const QVariantMap& game) {
+        game_ = game;
+        emit gameChanged();
+    });
+    connect(core_, &ClientCore::jobProgress, this, [this](const QString& title, double done, double total) {
+        job_active_ = true;
+        job_title_ = title;
+        job_done_ = done;
+        job_total_ = total;
+        job_message_.clear();
+        emit jobChanged();
+    });
+    connect(core_, &ClientCore::jobFinished, this, [this](bool ok, const QString& message) {
+        job_active_ = false;
+        job_message_ = ok ? QString() : message;
+        emit jobChanged();
+    });
+    worker_.start();
+    const QString r = QString::fromStdWString(root.wstring());
+    post([c = core_, r] { c->start(r); });
+}
+
+void AppState::enroll(const QString& link, const QString& login, const QString& password,
+                      const QString& deviceName) {
+    enroll_error_.clear();
+    enrolling_ = true;
+    emit enrollErrorChanged();
+    emit enrollingChanged();
+    post([c = core_, link, login, password, deviceName] { c->enroll(link, login, password, deviceName); });
+}
+
+void AppState::openGame(qint64 gameId) {
+    game_ = {};
+    emit gameChanged();
+    post([c = core_, gameId] { c->openGame(gameId); });
+}
+
+void AppState::install(qint64 gameId) {
+    post([c = core_, gameId] { c->install(gameId); });
+}
+
+void AppState::play(qint64 gameId) {
+    post([c = core_, gameId] { c->play(gameId); });
+}
+
+void AppState::uninstall(qint64 gameId) {
+    post([c = core_, gameId] { c->uninstall(gameId); });
+}
+
+void AppState::cancelJob() {
+    if (core_ != nullptr) {
+        core_->requestCancel();  // flaga atomowa: zadanie trwa na wątku roboczym, kolejka by czekała
     }
-    cli::infra::LibraryCache cache(*db);
-    auto items = cache.all();
-    if (!items) {
-        setLibrary({});
-        setNotice(QStringLiteral("Nie da się odczytać biblioteki: ") +
-                  QString::fromStdString(items.error().message));
-        return;
-    }
-    setLibrary(std::move(*items));
+}
+
+QString AppState::defaultDeviceName() const {
+    return QSysInfo::machineHostName();
 }
 
 }  // namespace es::ui

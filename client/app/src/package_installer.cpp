@@ -305,14 +305,19 @@ ClientResult<std::pair<infra::InstalledPackage, mf::EsManifest>> load_installed(
 
 }  // namespace
 
-ClientResult<void> PackageInstaller::install(const std::string& package_id, const std::string& rel_dir,
+ClientResult<void> PackageInstaller::install(const std::string& package_id, const std::string& requested_dir,
                                              const mf::Selection& selection, const InstallOptions& options) {
-    if (!safe_rel_dir(rel_dir)) {
+    if (!requested_dir.empty() && !safe_rel_dir(requested_dir)) {
         return fail(ClientErrc::protocol, "katalog pakietu musi być względny wobec <root>, bez ..");
     }
     auto r = resolve(*session_, root_, package_id, selection);
     if (!r) {
         return std::unexpected(std::move(r.error()));
+    }
+    // Domyślnie `games/<install_dir>`: jeden segment ścieżki sprawdzony przy walidacji indeksu.
+    const std::string rel_dir = requested_dir.empty() ? "games/" + r->index.install_dir : requested_dir;
+    if (!safe_rel_dir(rel_dir)) {
+        return fail(ClientErrc::protocol, "katalog instalacji z indeksu poza <root>");
     }
     const mf::Plan plan = mf::diff(mf::EsManifest{}, r->manifest);
     const infra::InstalledPackage record{package_id,      std::string(api::to_string(r->index.package_kind)),
@@ -391,6 +396,14 @@ ClientResult<void> PackageInstaller::install(const std::string& package_id, cons
 ClientResult<std::pair<infra::InstalledPackage, mf::EsManifest>> PackageInstaller::installed(
     const std::string& package_id) {
     return load_installed(store_, root_, package_id);
+}
+
+ClientResult<std::optional<std::string>> PackageInstaller::state_of(const std::string& package_id) {
+    auto found = store_.find(package_id);
+    if (!found) {
+        return from_db(found.error());
+    }
+    return *found ? std::optional<std::string>((*found)->state) : std::nullopt;
 }
 
 fs::path PackageInstaller::dir_of(const infra::InstalledPackage& package) const {

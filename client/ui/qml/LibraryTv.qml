@@ -147,7 +147,10 @@ FocusScope {
             anchors.topMargin: 32 * page.u
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: 10 * page.u
-            readonly property var game: AppState.library.count > 0 ? AppState.library.get(flow.currentIndex) : null
+            readonly property var game: {
+                var g = AppState.library.count > 0 ? AppState.library.get(flow.currentIndex) : null
+                return g && g.title !== undefined ? g : null  // wiersz chwilowo pusty przy zmianie filtra
+            }
             Text {
                 id: focusedTitle
                 objectName: "focusedTitle"

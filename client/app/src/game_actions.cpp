@@ -1,0 +1,109 @@
+#include "es/cli/app/game_actions.hpp"
+
+#include <boost/beast/http/verb.hpp>
+
+#include <utility>
+
+namespace es::cli::app {
+
+namespace {
+
+std::unexpected<ClientError> fail(ClientErrc code, std::string message) {
+    return std::unexpected(ClientError{code, std::move(message)});
+}
+
+ClientResult<std::string> need_package(const GameView& game) {
+    if (!game.package) {
+        return fail(ClientErrc::protocol, "ta gra nie ma pakietu do instalacji w tej wersji klienta");
+    }
+    return *game.package;
+}
+
+}  // namespace
+
+std::string plain_description(const api::GameDescription& description) {
+    std::string out;
+    for (const api::DescriptionBlock& block : description.blocks) {
+        if (!out.empty()) {
+            out += "\n\n";
+        }
+        if (block.type == api::DescriptionBlockType::list_item) {
+            out += "• ";
+        }
+        for (const api::DescriptionSpan& span : block.spans) {
+            out += span.t;
+        }
+    }
+    return out;
+}
+
+ClientResult<GameView> GameActions::view(std::int64_t game_id) {
+    auto res = session_->send(net::Request{
+        boost::beast::http::verb::get, "/api/v1/games/" + std::to_string(game_id), {}, std::nullopt});
+    if (!res) {
+        return std::unexpected(std::move(res.error()));
+    }
+    if (res->result_int() != 200) {
+        return fail(ClientErrc::protocol,
+                    "szczegóły gry: serwer odpowiedział " + std::to_string(res->result_int()));
+    }
+    auto details = api::parse_game_details(res->body());
+    if (!details) {
+        return fail(ClientErrc::protocol, "szczegóły gry: odpowiedź spoza kontraktu");
+    }
+    GameView v;
+    v.details = std::move(*details);
+    if (v.details.description) {
+        v.description = plain_description(*v.details.description);
+    }
+    if (v.details.source == api::GameSource::gog && v.details.ext && v.details.ext->gog_product_id) {
+        v.package = "gog:" + *v.details.ext->gog_product_id;
+    }
+    if (v.package) {
+        auto installed = installer_->installed(*v.package);
+        if (installed) {
+            v.state = PackageState::installed;
+        } else if (auto any = installer_->state_of(*v.package); any && *any == "installing") {
+            v.state = PackageState::installing;
+        }
+    }
+    return v;
+}
+
+ClientResult<void> GameActions::install(const GameView& game, const InstallOptions& options) {
+    auto pkg = need_package(game);
+    if (!pkg) {
+        return std::unexpected(std::move(pkg.error()));
+    }
+    return installer_->install(*pkg, {}, {}, options);
+}
+
+ClientResult<PlayResult> GameActions::play(const GameView& game) {
+    auto pkg = need_package(game);
+    if (!pkg) {
+        return std::unexpected(std::move(pkg.error()));
+    }
+    auto tasks = launcher_->tasks(*pkg);
+    if (!tasks) {
+        return std::unexpected(std::move(tasks.error()));
+    }
+    if (tasks->empty()) {
+        return fail(ClientErrc::protocol, "gra nie ma zadania startowego");
+    }
+    auto played = launcher_->play(*pkg, game.details.id, tasks->front());
+    if (played) {
+        // Niewysłane sesje zostają w bazie do następnej próby.
+        [[maybe_unused]] const auto uploaded = launcher_->upload_sessions();
+    }
+    return played;
+}
+
+ClientResult<void> GameActions::uninstall(const GameView& game) {
+    auto pkg = need_package(game);
+    if (!pkg) {
+        return std::unexpected(std::move(pkg.error()));
+    }
+    return installer_->uninstall(*pkg);
+}
+
+}  // namespace es::cli::app
