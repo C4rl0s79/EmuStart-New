@@ -55,6 +55,7 @@ Window {
                 border.color: index === root.section && nav.activeFocus ? Theme.focusRing : "transparent"
                 border.width: 2
                 Text {
+                    textFormat: Text.PlainText
                     anchors.verticalCenter: parent.verticalCenter
                     x: 20
                     text: modelData.label
@@ -74,6 +75,7 @@ Window {
                     radius: 12
                     color: Theme.primary
                     Text {
+                        textFormat: Text.PlainText
                         id: badge
                         anchors.centerIn: parent
                         text: AdminState.requests.length
@@ -106,6 +108,7 @@ Window {
         anchors.margins: 24
 
         Text {
+            textFormat: Text.PlainText
             id: heading
             text: root.sections[root.section].label.toUpperCase()
                   + (root.count(root.sections[root.section].key) > 0 ? "  (" + root.count(root.sections[root.section].key) + ")" : "")

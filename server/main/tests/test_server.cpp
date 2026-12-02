@@ -117,7 +117,9 @@ TEST_CASE("Serwer: przerwane zadanie wraca do kolejki, watek w tle wykonuje gc i
     }
     auto s = Server::start(config_for(dir), fast());
     REQUIRE(s.has_value());
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    // 60 s: pętla kończy się przy pierwszym kroku; pod ASan na obciążonym runnerze 10 s nie wystarczało (PR
+    // #24).
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
     while ((*s)->job_steps() == 0 && std::chrono::steady_clock::now() < deadline) {
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }

@@ -93,6 +93,25 @@ struct ContainerSid {
     }
 };
 
+// Czy DACL ma już wpis zezwalający dla `sid` (obojętnie jakie prawa: wpis dodaje tylko ta funkcja).
+bool has_allow_ace(PACL dacl, PSID sid) {
+    if (dacl == nullptr) {
+        return true;  // brak DACL = pełny dostęp, nic do dodania
+    }
+    for (DWORD i = 0; i < dacl->AceCount; ++i) {
+        void* ace = nullptr;
+        if (GetAce(dacl, i, &ace) == 0) {
+            continue;
+        }
+        const auto* header = static_cast<const ACE_HEADER*>(ace);
+        if (header->AceType == ACCESS_ALLOWED_ACE_TYPE &&
+            EqualSid(&static_cast<ACCESS_ALLOWED_ACE*>(ace)->SidStart, sid) != 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Odczyt i wykonanie dla ALL APPLICATION PACKAGES, dopisane do istniejącej DACL (decyzja użytkownika
 // 2026-12-01). Błąd (np. brak WRITE_DAC w katalogu instalacji, który i tak daje ten dostęp) nie jest
 // krytyczny: o tym, czy proces wystartuje, decyduje `CreateProcessW`.
@@ -104,7 +123,10 @@ void grant_app_packages(const std::filesystem::path& file) {
     PACL dacl = nullptr;
     PSECURITY_DESCRIPTOR sd = nullptr;
     if (GetNamedSecurityInfoW(file.c_str(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr,
-                              &dacl, nullptr, &sd) == ERROR_SUCCESS) {
+                              &dacl, nullptr, &sd) == ERROR_SUCCESS &&
+        !has_allow_ace(dacl, packages)) {
+        // Zapis tylko przy braku wpisu: inny proces może właśnie uruchamiać ten plik, a przepisanie DACL w
+        // tym czasie psuło jego CreateProcessW (niestabilny test przy dwóch procesach testów, PR #23).
         EXPLICIT_ACCESS_W ea{};
         ea.grfAccessPermissions = GENERIC_READ | GENERIC_EXECUTE;
         ea.grfAccessMode = GRANT_ACCESS;
@@ -119,6 +141,8 @@ void grant_app_packages(const std::filesystem::path& file) {
                                         nullptr, updated, nullptr);
             LocalFree(updated);
         }
+    }
+    if (sd != nullptr) {
         LocalFree(sd);
     }
     LocalFree(packages);

@@ -37,4 +37,11 @@ if(Python3_Interpreter_FOUND)
   add_test(NAME lint.sql_concat_cases
     COMMAND "${Python3_EXECUTABLE}" -I "${PROJECT_SOURCE_DIR}/tools/tests/test_check_sql_concat.py")
   set_tests_properties(lint.sql_concat_cases PROPERTIES LABELS fast TIMEOUT 60)
+  # QML: Text z wiązaniem tylko jako zwykły tekst (dane z serwera bez rich text, ETAPY wiersz 4).
+  add_test(NAME lint.qml_text
+    COMMAND "${Python3_EXECUTABLE}" -I "${PROJECT_SOURCE_DIR}/tools/check_qml_text.py" "${PROJECT_SOURCE_DIR}")
+  set_tests_properties(lint.qml_text PROPERTIES LABELS fast TIMEOUT 60)
+  add_test(NAME lint.qml_text_selftest
+    COMMAND "${Python3_EXECUTABLE}" -I "${PROJECT_SOURCE_DIR}/tools/check_qml_text.py" --selftest)
+  set_tests_properties(lint.qml_text_selftest PROPERTIES LABELS fast TIMEOUT 60)
 endif()
