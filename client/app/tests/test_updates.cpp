@@ -1,0 +1,186 @@
+// Aktualizacje klienta przeciw prawdziwemu es-server w procesie testu (ARCHITECTURE §6.3).
+#include "package_fixture.hpp"
+
+#include "es/cli/app/package_installer.hpp"
+#include "es/cli/app/update_scheduler.hpp"
+#include "es/cli/infra/client_db.hpp"
+#include "es/crypto/hex.hpp"
+
+#include <windows.h>
+
+using namespace es::cli;
+using namespace es_cli_test;
+namespace fs = std::filesystem;
+
+namespace {
+
+const std::string kBig(100'000, 'A');  // pierwszy chunk `game.exe`, wspólny dla obu wersji
+
+std::vector<TestFile> v1() {
+    return {{"bin/game.exe", {kBig, "stary koniec"}},
+            {"docs/readme.txt", {"czytaj"}},
+            {"old.txt", {"do usunięcia"}},
+            {"Data/Case.txt", {"wielkość liter"}},
+            {"config.ini", {"[domyślne]"}, false, true}};
+}
+
+std::vector<TestFile> v2() {
+    return {{"bin/game.exe", {kBig, "nowy koniec"}, true},
+            {"docs/readme.txt", {"czytaj"}},
+            {"new.txt", {"nowy plik"}},
+            {"data/case.txt", {"wielkość liter"}},
+            {"config.ini", {"[nowe domyślne]"}, false, true}};
+}
+
+struct Client {
+    app::Session session;
+    es::db::Database db;
+    infra::ClientRoot root;
+    app::PackageInstaller installer;
+    infra::PackageStore store{db};
+
+    explicit Client(Fixture& f)
+        : session(enrolled(f), quick()),
+          db(infra::open_client_db(f.dir.path / "klient" / "data" / "client.sqlite").value()),
+          root(infra::ClientRoot::open(f.dir.path / "klient").value()),
+          installer(session, db, root) {}
+
+    [[nodiscard]] fs::path game() const { return root.root / "games" / "Gra"; }
+};
+
+// Nazwy wpisów katalogu dokładnie jak na dysku (wielkość liter).
+std::vector<std::string> names(const fs::path& dir) {
+    std::vector<std::string> out;
+    for (const auto& e : fs::directory_iterator(dir)) {
+        out.push_back(e.path().filename().string());
+    }
+    std::ranges::sort(out);
+    return out;
+}
+
+// Chunk na serwerze zastąpiony śmieciami: klient, który go pobierze, odrzuci go (verify_chunk).
+void corrupt_on_server(Fixture& f, const std::string& piece) {
+    auto db = es::db::Database::open(f.dir.path / "server" / "server.sqlite").value();
+    es::srv::infra::ContentStore store(f.dir.path / "server" / "store", db);
+    const auto found = store.find_chunk(es::crypto::sha256(piece)).value();
+    REQUIRE(found.has_value());
+    std::ofstream(found->path, std::ios::binary | std::ios::trunc) << std::string(found->csize, 'X');
+}
+
+void install_v1(Fixture& f, Client& c) {
+    publish(f, v1(), "1");
+    REQUIRE(c.installer.install("gog:7", "games/Gra", {}).has_value());
+    std::ofstream(c.game() / "config.ini", std::ios::trunc) << "moje";  // użytkownik zmienił konfigurację
+}
+
+}  // namespace
+
+TEST_CASE("Aktualizacja: zmiana, nowy, usuniety, wielkosc liter, keep i chunk z dysku", "[fast][client]") {
+    Fixture f;
+    fs::create_directories(f.dir.path / "klient" / "data");
+    Client c(f);
+    install_v1(f, c);
+    const auto before = c.store.find("gog:7").value()->index_sha256;
+
+    CHECK(c.installer.check().value().changed.empty());
+    publish(f, v2(), "2");
+    corrupt_on_server(f, kBig);  // wspólny chunk musi przyjść z dysku, nie z serwera
+    const auto checked = c.installer.check().value();
+    REQUIRE(checked.changed.size() == 1);
+    CHECK(checked.changed.front().package == "gog:7");
+
+    REQUIRE(c.installer.update("gog:7").has_value());
+    CHECK(read_file(c.game() / "bin" / "game.exe") == kBig + "nowy koniec");
+    CHECK(read_file(c.game() / "new.txt") == "nowy plik");
+    CHECK_FALSE(fs::exists(c.game() / "old.txt"));
+    CHECK(names(c.game()) == std::vector<std::string>{"bin", "config.ini", "data", "docs", "new.txt"});
+    CHECK(names(c.game() / "data") == std::vector<std::string>{"case.txt"});
+    CHECK(read_file(c.game() / "config.ini") == "moje");
+    CHECK_FALSE(fs::exists(c.game() / "bin" / "game.exe.es-new"));
+    CHECK(c.installer.verify("gog:7").value().empty());
+    CHECK(c.store.find("gog:7").value()->index_sha256 != before);
+    CHECK(c.installer.check().value().changed.empty());
+    CHECK(c.installer.update("gog:7").has_value());  // już bieżąca: nic
+}
+
+TEST_CASE("Aktualizacja: plik zablokowany przy podmianie, recover() konczy z dziennika", "[fast][client]") {
+    Fixture f;
+    fs::create_directories(f.dir.path / "klient" / "data");
+    Client c(f);
+    install_v1(f, c);
+    publish(f, v2(), "2");
+
+    // Uruchomiona gra trzyma plik bez współdzielenia usuwania: podmiana się nie uda, dziennik zostaje.
+    const fs::path exe = c.game() / "bin" / "game.exe";
+    HANDLE h = CreateFileW(exe.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    REQUIRE(h != INVALID_HANDLE_VALUE);  // NOLINT(performance-no-int-to-ptr)
+    CHECK(c.installer.update("gog:7").error().code == app::ClientErrc::disk);
+    CloseHandle(h);
+    CHECK(read_file(exe) == kBig + "stary koniec");
+
+    REQUIRE(c.installer.recover().has_value());
+    CHECK(read_file(exe) == kBig + "nowy koniec");
+    CHECK_FALSE(fs::exists(c.game() / "old.txt"));
+    CHECK(c.installer.verify("gog:7").value().empty());
+    CHECK(c.installer.check().value().changed.empty());
+    REQUIRE(c.installer.recover().has_value());  // nic do zrobienia
+}
+
+TEST_CASE("Aktualizacja: wersja wycofana w trakcie (410) - nowy indeks i plan", "[fast][client]") {
+    Fixture f;
+    fs::create_directories(f.dir.path / "klient" / "data");
+    Client c(f);
+    install_v1(f, c);
+    publish(f, v2(), "2");
+
+    // Przed pierwszym chunkiem serwer publikuje v3 bez okresu łaski: chunki v2 dają 410.
+    bool published = false;
+    app::InstallOptions o;
+    o.pause = [&] {
+        if (!published) {
+            published = true;
+            auto v3 = v2();
+            v3[0].pieces.back() = "trzeci koniec";
+            publish(f, v3, "3", 0);
+        }
+        return false;
+    };
+    REQUIRE(c.installer.update("gog:7", o).has_value());
+    CHECK(published);
+    CHECK(read_file(c.game() / "bin" / "game.exe") == kBig + "trzeci koniec");
+    CHECK(c.installer.check().value().changed.empty());
+}
+
+TEST_CASE("Harmonogram: termin z rozrzutem, ask zostawia, auto naklada", "[fast][client]") {
+    Fixture f;
+    fs::create_directories(f.dir.path / "klient" / "data");
+    Client c(f);
+    install_v1(f, c);
+    infra::UpdateStore store(c.db);
+    double r = 0.0;
+    app::UpdateScheduler sched(c.installer, store, [&] { return r; });
+    constexpr std::int64_t kDay = 24LL * 60 * 60 * 1000;
+
+    CHECK(sched.next_after(1000).value() == 1000 + kDay * 9 / 10);
+    r = 1.0;
+    CHECK(sched.next_after(1000).value() == 1000 + kDay * 11 / 10);
+    REQUIRE(store.set_setting("updates.check_interval", "weekly").has_value());
+    r = 0.5;
+    CHECK(sched.next_after(0).value() == 7 * kDay);
+
+    publish(f, v2(), "2");
+    const std::int64_t t0 = now_ms();
+    const auto asked = sched.run_if_due(t0).value();  // brak terminu = zaległe
+    REQUIRE(asked.has_value());
+    CHECK(asked->pending == std::vector<std::string>{"gog:7"});
+    CHECK(asked->applied.empty());
+    CHECK(store.next_check_at().value() == t0 + 7 * kDay);
+    CHECK_FALSE(sched.run_if_due(t0 + 1000).value().has_value());  // jeszcze nie pora
+
+    REQUIRE(store.set_setting("updates.apply_policy", "auto").has_value());
+    const auto applied = sched.run_if_due(t0 + 1000, true).value();
+    REQUIRE(applied.has_value());
+    CHECK(applied->applied == std::vector<std::string>{"gog:7"});
+    CHECK(read_file(c.game() / "bin" / "game.exe") == kBig + "nowy koniec");
+    CHECK(store.last_result().value().value().find("gog:7") != std::string::npos);
+}

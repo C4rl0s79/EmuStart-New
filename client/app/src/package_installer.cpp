@@ -6,10 +6,12 @@
 
 #include <boost/beast/http/verb.hpp>
 #include <boost/json.hpp>
+#include <windows.h>
 
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <system_error>
 #include <utility>
 
@@ -38,16 +40,24 @@ std::int64_t now_ms() {
         .count();
 }
 
-// GET z oczekiwanym 200; inny status to odpowiedź spoza kontraktu (410/404 obsłuży aktualizacja, 4d).
-ClientResult<std::string> get(Session& session, std::string target) {
-    auto res = session.send(net::Request{boost::beast::http::verb::get, std::move(target), {}, std::nullopt});
+// Żądanie z oczekiwanym 200; 410 = wersja wycofana (nowy indeks i plan), reszta poza kontraktem.
+ClientResult<std::string> call(Session& session, boost::beast::http::verb verb, std::string target,
+                               std::string body = {}) {
+    auto res = session.send(net::Request{verb, std::move(target), std::move(body), std::nullopt});
     if (!res) {
         return std::unexpected(std::move(res.error()));
+    }
+    if (res->result_int() == 410) {
+        return fail(ClientErrc::version_gone, "wersja pakietu wycofana");
     }
     if (res->result_int() != 200) {
         return fail(ClientErrc::protocol, "serwer odpowiedział " + std::to_string(res->result_int()));
     }
     return std::move(res->body());
+}
+
+ClientResult<std::string> get(Session& session, std::string target) {
+    return call(session, boost::beast::http::verb::get, std::move(target));
 }
 
 std::span<const std::uint8_t> as_u8(const std::string& s) {
@@ -71,30 +81,62 @@ std::string selection_json(const mf::Selection& s) {
     return boost::json::serialize(o);
 }
 
+// Zapis z `selection_json` (dane klienta); uszkodzony → pusty wybór (jak pierwsza instalacja bez języków i
+// DLC).
+mf::Selection selection_of(const std::string& text) {
+    mf::Selection s;
+    boost::system::error_code ec;
+    const auto v = boost::json::parse(text, ec);
+    if (ec || !v.is_object()) {
+        return s;
+    }
+    const auto& o = v.as_object();
+    const auto strings = [&](const char* key) {
+        std::vector<std::string> out;
+        if (const auto* a = o.if_contains(key); a != nullptr && a->is_array()) {
+            for (const auto& x : a->as_array()) {
+                if (x.is_string()) {
+                    out.emplace_back(x.as_string());
+                }
+            }
+        }
+        return out;
+    };
+    s.languages = strings("languages");
+    s.dlcs = strings("dlcs");
+    if (const auto* p = o.if_contains("primary_language"); p != nullptr && p->is_string()) {
+        s.primary_language = std::string(p->as_string());
+    }
+    return s;
+}
+
 fs::path file_in(const fs::path& dir, const std::string& rel) {
     return dir / fs::path(std::u8string(rel.begin(), rel.end())).make_preferred();
 }
 
-fs::path part_of(const fs::path& target) {
+fs::path with_suffix(const fs::path& target, const char* suffix) {
     auto p = target;
-    p += ".es-part";
+    p += suffix;
     return p;
 }
 
-}  // namespace
+// Bieżąca wersja pakietu: indeks (T-41), wybrane jednostki (R3-02), manifest M′ zapisany w <root>/data.
+struct Resolved {
+    mf::EsIndex index;
+    crypto::Sha256Digest index_sha{};
+    std::string chunks_url;  // `/api/v1/packages/{pkg}/v/{index}/chunks/`
+    mf::EsManifest manifest;
+    crypto::Sha256Digest manifest_sha{};
+};
 
-ClientResult<void> PackageInstaller::install(const std::string& package_id, const std::string& rel_dir,
-                                             const mf::Selection& selection, const InstallOptions& options) {
-    if (!safe_rel_dir(rel_dir)) {
-        return fail(ClientErrc::protocol, "katalog pakietu musi być względny wobec <root>, bez ..");
-    }
-    // 1. Indeks: ETag = SHA-256 treści; musi należeć do żądanego pakietu (T-41).
-    auto index_body = get(*session_, "/api/v1/packages/" + package_id + "/index");
+ClientResult<Resolved> resolve(Session& session, const infra::ClientRoot& root, const std::string& package_id,
+                               const mf::Selection& selection) {
+    auto index_body = get(session, "/api/v1/packages/" + package_id + "/index");
     if (!index_body) {
         return std::unexpected(std::move(index_body.error()));
     }
-    const auto index_sha = crypto::sha256(*index_body);
-    const std::string index_hex = crypto::to_hex(index_sha);
+    Resolved r;
+    r.index_sha = crypto::sha256(*index_body);
     auto index = mf::parse_index(*index_body);
     if (!index) {
         return from_manifest(index.error(), "indeks pakietu");
@@ -102,150 +144,144 @@ ClientResult<void> PackageInstaller::install(const std::string& package_id, cons
     if (auto own = mf::check_index_package(*index, package_id); !own) {
         return from_manifest(own.error(), "indeks innego pakietu");
     }
-
-    // 2. Manifesty wybranych jednostek, każdy sprawdzony względem wpisu indeksu (R3-02).
+    r.index = std::move(*index);
     std::vector<std::pair<mf::IndexUnit, mf::EsManifest>> units;
-    for (const mf::IndexUnit& u : mf::select_units(*index, selection)) {
-        auto body = get(*session_, "/api/v1/manifests/" + crypto::to_hex(u.manifest));
+    for (const mf::IndexUnit& u : mf::select_units(r.index, selection)) {
+        auto body = get(session, "/api/v1/manifests/" + crypto::to_hex(u.manifest));
         if (!body) {
             return std::unexpected(std::move(body.error()));
         }
-        auto m = mf::check_manifest_for_unit(*index, u.key, *body);
+        auto m = mf::check_manifest_for_unit(r.index, u.key, *body);
         if (!m) {
             return from_manifest(m.error(), "manifest jednostki " + u.key);
         }
         units.emplace_back(u, std::move(*m));
     }
-    auto merged = mf::merge_units(*index, selection, units);
+    auto merged = mf::merge_units(r.index, selection, units);
     if (!merged) {
         return from_manifest(merged.error(), "scalanie jednostek");
     }
-    const std::string mbytes = mf::serialize(*merged);
-    const auto msha = mf::document_hash(mbytes);
-    if (auto saved = infra::save_manifest(root_.data(), crypto::to_hex(msha), mbytes); !saved) {
+    r.manifest = std::move(*merged);
+    const std::string mbytes = mf::serialize(r.manifest);
+    r.manifest_sha = mf::document_hash(mbytes);
+    if (auto saved = infra::save_manifest(root.data(), crypto::to_hex(r.manifest_sha), mbytes); !saved) {
         return fail(ClientErrc::disk, saved.error());
     }
+    r.chunks_url = "/api/v1/packages/";
+    r.chunks_url.append(package_id).append("/v/").append(crypto::to_hex(r.index_sha)).append("/chunks/");
+    return r;
+}
 
-    // 3. Plan i zadanie (to samo zadanie przy wznowieniu z tym samym indeksem).
-    const mf::Plan plan = mf::diff(mf::EsManifest{}, *merged);
-    const infra::InstalledPackage record{package_id,  std::string(api::to_string(index->package_kind)),
-                                         rel_dir,     index_sha,
-                                         msha,        selection_json(selection),
-                                         "installing"};
-    auto job = store_.begin(record, static_cast<std::int64_t>(merged->size), now_ms());
-    if (!job) {
-        return from_db(job.error());
+// Chunk z lokalnego pliku (aktualizacja): tylko gdy jego bajty mają oczekiwany SHA-256 (użytkownik mógł plik
+// zmienić); inaczej nullopt i chunk idzie z serwera.
+std::optional<std::vector<std::uint8_t>> local_chunk(const fs::path& dir, const mf::Chunk& chunk,
+                                                     const mf::LocalSource& local) {
+    std::ifstream in(file_in(dir, local.path), std::ios::binary);
+    std::vector<std::uint8_t> buf(chunk.size);
+    in.seekg(static_cast<std::streamoff>(local.offset));
+    in.read(reinterpret_cast<char*>(buf.data()), static_cast<std::streamsize>(buf.size()));  // NOLINT: bajty
+    if (!in || crypto::sha256(std::span<const std::uint8_t>(buf)) != chunk.sha256) {
+        return std::nullopt;
     }
-    auto done = store_.done_files(*job);
-    if (!done) {
-        return from_db(done.error());
-    }
-    const fs::path dir = root_.root / fs::path(rel_dir).make_preferred();
+    return buf;
+}
 
-    // Pliki gotowe z poprzedniego przebiegu sprawdzane z treści (T-39); reszta liczy się do miejsca (T-44).
-    std::uint64_t needed = 0;
-    std::vector<bool> skip(plan.add.size(), false);
-    for (std::size_t i = 0; i < plan.add.size(); ++i) {
-        const mf::File& f = plan.add[i].target;
-        if (done->contains(static_cast<std::int64_t>(i))) {
-            const auto sha = infra::sha256_file(file_in(dir, f.path));
-            skip[i] = sha && *sha == f.sha256;
-        }
-        if (!skip[i]) {
-            needed += f.size;
-        }
-    }
+struct Progress {
+    std::uint64_t done = 0;
+    std::uint64_t total = 0;
+};
+
+// Plik z planu do `tmp` (tworzony od zera, T-40): chunki lokalne albo z serwera, potem SHA-256 całego pliku.
+ClientResult<void> build_file(Session& session, const Resolved& r, const mf::FilePlan& fp,
+                              const fs::path& tmp, const fs::path& dir, const InstallOptions& options,
+                              Progress& progress) {
     std::error_code ec;
-    fs::create_directories(dir, ec);
-    const auto space = fs::space(root_.root, ec);
-    if (!ec && space.available < needed + needed / 20U) {
-        return fail(ClientErrc::no_space, "za mało miejsca: potrzeba " +
-                                              std::to_string(needed + needed / 20U) + " B, wolne " +
-                                              std::to_string(space.available) + " B");
+    fs::create_directories(tmp.parent_path(), ec);
+    if (ec) {
+        return fail(ClientErrc::disk, "katalog " + fp.target.path + ": " + ec.message());
     }
-
-    const auto cancel_all = [&]() -> ClientResult<void> {
-        for (const mf::FilePlan& fp : plan.add) {  // tylko pliki z planu (§6.1 pkt 8)
-            fs::remove(part_of(file_in(dir, fp.target.path)), ec);
-            fs::remove(file_in(dir, fp.target.path), ec);
-        }
-        if (auto r = store_.remove(package_id); !r) {
-            return from_db(r.error());
-        }
-        return fail(ClientErrc::cancelled, "instalacja anulowana");
-    };
-
-    // 4. Chunki z serwera → `.es-part` pod offsetem → SHA-256 pliku → nazwa docelowa.
-    std::string chunks_url = "/api/v1/packages/";
-    chunks_url.append(package_id).append("/v/").append(index_hex).append("/chunks/");
-    std::uint64_t bytes_done = 0;
-    for (std::size_t i = 0; i < plan.add.size(); ++i) {
-        const mf::FilePlan& fp = plan.add[i];
-        const fs::path target = file_in(dir, fp.target.path);
-        if (skip[i]) {
-            bytes_done += fp.target.size;
-            continue;
-        }
-        fs::create_directories(target.parent_path(), ec);
-        if (ec) {
-            return fail(ClientErrc::disk, "katalog " + fp.target.path + ": " + ec.message());
-        }
-        const fs::path part = part_of(target);
-        fs::remove(part, ec);  // niedokończony plik z przerwanego przebiegu zaczyna się od zera
-        auto out = infra::OffsetFile::create(part);
+    fs::remove(tmp, ec);  // nasz niedokończony plik z przerwanego przebiegu zaczyna się od zera
+    {
+        auto out = infra::OffsetFile::create(tmp);
         if (!out) {
             return fail(ClientErrc::disk, out.error());
         }
         for (const mf::ChunkPlan& cp : fp.chunks) {
             if (options.cancel && options.cancel()) {
-                {
-                    const infra::OffsetFile closing = std::move(*out);
-                }  // uchwyt zamknięty przed usunięciem
-                return cancel_all();
+                return fail(ClientErrc::cancelled, "przerwane na żądanie");
             }
             if (options.pause && options.pause()) {
-                return fail(ClientErrc::paused, "instalacja wstrzymana");
+                return fail(ClientErrc::paused, "wstrzymane");
             }
-            // shortcut: chunk powtórzony w kilku plikach pobierany za każdym razem; ponowne użycie przy
-            // diffie aktualizacji (4d).
-            auto stored = get(*session_, chunks_url + crypto::to_hex(cp.chunk.sha256));
-            if (!stored) {
-                return std::unexpected(std::move(stored.error()));
+            std::optional<std::vector<std::uint8_t>> data;
+            if (cp.local) {
+                data = local_chunk(dir, cp.chunk, *cp.local);
             }
-            auto data = mf::verify_chunk(cp.chunk, as_u8(*stored));
             if (!data) {
-                return from_manifest(data.error(), "chunk pliku " + fp.target.path);
+                // shortcut: chunk powtórzony w kilku plikach pobierany za każdym razem; pamięć podręczna
+                // chunków razem z pulą pobierania (4h).
+                auto stored = get(session, r.chunks_url + crypto::to_hex(cp.chunk.sha256));
+                if (!stored) {
+                    return std::unexpected(std::move(stored.error()));
+                }
+                auto checked = mf::verify_chunk(cp.chunk, as_u8(*stored));
+                if (!checked) {
+                    return from_manifest(checked.error(), "chunk pliku " + fp.target.path);
+                }
+                data = std::move(*checked);
             }
             if (auto w = out->write_at(cp.chunk.offset, *data); !w) {
                 return fail(ClientErrc::disk, w.error());
             }
-            bytes_done += cp.chunk.size;
+            progress.done += cp.chunk.size;
             if (options.progress) {
-                options.progress(bytes_done, merged->size);
+                options.progress(progress.done, progress.total);
             }
         }
         if (auto fin = out->finish(fp.target.size); !fin) {
             return fail(ClientErrc::disk, fin.error());
         }
-        const auto sha = infra::sha256_file(part);
-        if (!sha || *sha != fp.target.sha256) {
-            return fail(ClientErrc::protocol, "plik " + fp.target.path + " ma inną treść niż w manifeście");
-        }
-        fs::rename(part, target, ec);
-        if (ec) {
-            return fail(ClientErrc::disk, "zmiana nazwy " + fp.target.path + ": " + ec.message());
-        }
-        if (auto r = store_.file_done(*job, static_cast<std::int64_t>(i), fp.target.path); !r) {
-            return from_db(r.error());
-        }
     }
-    if (auto r = store_.finish(package_id, *job, now_ms()); !r) {
-        return from_db(r.error());
+    const auto sha = infra::sha256_file(tmp);
+    if (!sha || *sha != fp.target.sha256) {
+        return fail(ClientErrc::protocol, "plik " + fp.target.path + " ma inną treść niż w manifeście");
     }
     return {};
 }
 
-namespace {
+// Plik `keep` (konfiguracja użytkownika) już obecny nie jest nadpisywany (ARCHITECTURE §6.2 pkt 4).
+bool keep_existing(const fs::path& dir, const mf::File& f) {
+    std::error_code ec;
+    return f.has_flag(api::FileFlag::keep) && fs::exists(file_in(dir, f.path), ec);
+}
+
+std::uint64_t space_needed(const std::vector<mf::FilePlan>& files) {
+    std::uint64_t n = 0;
+    for (const mf::FilePlan& fp : files) {
+        n += fp.target.size;
+    }
+    return n + n / 20U;  // + 5% (T-44)
+}
+
+ClientResult<void> check_space(const fs::path& root, std::uint64_t needed) {
+    std::error_code ec;
+    const auto space = fs::space(root, ec);
+    if (!ec && space.available < needed) {
+        return fail(ClientErrc::no_space, "za mało miejsca: potrzeba " + std::to_string(needed) +
+                                              " B, wolne " + std::to_string(space.available) + " B");
+    }
+    return {};
+}
+
+// Puste katalogi od `start` w górę, do `dir` włącznie; niepusty (pliki `keep`, zapisy gry) zostaje.
+void remove_empty_parents(const fs::path& start, const fs::path& dir) {
+    std::error_code ec;
+    for (fs::path cur = start; cur.native().size() >= dir.native().size(); cur = cur.parent_path()) {
+        if (!fs::remove(cur, ec)) {
+            break;
+        }
+    }
+}
 
 ClientResult<std::pair<infra::InstalledPackage, mf::EsManifest>> installed(infra::PackageStore& store,
                                                                            const infra::ClientRoot& root,
@@ -254,7 +290,7 @@ ClientResult<std::pair<infra::InstalledPackage, mf::EsManifest>> installed(infra
     if (!found) {
         return from_db(found.error());
     }
-    if (!*found) {
+    if (!*found || (*found)->state != "installed") {
         return fail(ClientErrc::protocol, "pakiet " + package_id + " nie jest zainstalowany");
     }
     auto bytes = infra::load_manifest(root.data(), crypto::to_hex((*found)->manifest_sha256));
@@ -269,6 +305,89 @@ ClientResult<std::pair<infra::InstalledPackage, mf::EsManifest>> installed(infra
 }
 
 }  // namespace
+
+ClientResult<void> PackageInstaller::install(const std::string& package_id, const std::string& rel_dir,
+                                             const mf::Selection& selection, const InstallOptions& options) {
+    if (!safe_rel_dir(rel_dir)) {
+        return fail(ClientErrc::protocol, "katalog pakietu musi być względny wobec <root>, bez ..");
+    }
+    auto r = resolve(*session_, root_, package_id, selection);
+    if (!r) {
+        return std::unexpected(std::move(r.error()));
+    }
+    const mf::Plan plan = mf::diff(mf::EsManifest{}, r->manifest);
+    const infra::InstalledPackage record{package_id,      std::string(api::to_string(r->index.package_kind)),
+                                         rel_dir,         r->index_sha,
+                                         r->manifest_sha, selection_json(selection),
+                                         "installing"};
+    // To samo zadanie przy wznowieniu z tym samym indeksem.
+    auto job = store_.begin(record, static_cast<std::int64_t>(r->manifest.size), now_ms());
+    if (!job) {
+        return from_db(job.error());
+    }
+    auto done = store_.done_files(*job);
+    if (!done) {
+        return from_db(done.error());
+    }
+    const fs::path dir = root_.root / fs::path(rel_dir).make_preferred();
+
+    // Pliki gotowe z poprzedniego przebiegu sprawdzane z treści (T-39); reszta liczy się do miejsca (T-44).
+    std::vector<mf::FilePlan> todo;
+    std::vector<std::size_t> todo_idx;
+    Progress progress{0, r->manifest.size};
+    for (std::size_t i = 0; i < plan.add.size(); ++i) {
+        const mf::File& f = plan.add[i].target;
+        bool ready = keep_existing(dir, f);
+        if (!ready && done->contains(static_cast<std::int64_t>(i))) {
+            const auto sha = infra::sha256_file(file_in(dir, f.path));
+            ready = sha && *sha == f.sha256;
+        }
+        if (ready) {
+            progress.done += f.size;
+        } else {
+            todo.push_back(plan.add[i]);
+            todo_idx.push_back(i);
+        }
+    }
+    if (auto space = check_space(root_.root, space_needed(todo)); !space) {
+        return space;
+    }
+
+    for (std::size_t k = 0; k < todo.size(); ++k) {
+        const mf::FilePlan& fp = todo[k];
+        const fs::path target = file_in(dir, fp.target.path);
+        const fs::path part = with_suffix(target, ".es-part");
+        auto built = build_file(*session_, *r, fp, part, dir, options, progress);
+        if (!built && built.error().code == ClientErrc::cancelled) {
+            std::error_code ec;
+            for (const mf::FilePlan& p : plan.add) {  // tylko pliki z planu (§6.1 pkt 8), bez `keep`
+                fs::remove(with_suffix(file_in(dir, p.target.path), ".es-part"), ec);
+                if (!p.target.has_flag(api::FileFlag::keep)) {
+                    fs::remove(file_in(dir, p.target.path), ec);
+                }
+            }
+            if (auto rm = store_.remove(package_id); !rm) {
+                return from_db(rm.error());
+            }
+            return fail(ClientErrc::cancelled, "instalacja anulowana");
+        }
+        if (!built) {
+            return built;
+        }
+        std::error_code ec;
+        fs::rename(part, target, ec);
+        if (ec) {
+            return fail(ClientErrc::disk, "zmiana nazwy " + fp.target.path + ": " + ec.message());
+        }
+        if (auto d = store_.file_done(*job, static_cast<std::int64_t>(todo_idx[k]), fp.target.path); !d) {
+            return from_db(d.error());
+        }
+    }
+    if (auto f = store_.finish(package_id, *job, now_ms()); !f) {
+        return from_db(f.error());
+    }
+    return {};
+}
 
 ClientResult<std::vector<std::string>> PackageInstaller::verify(const std::string& package_id) {
     auto pkg = installed(store_, root_, package_id);
@@ -307,22 +426,204 @@ ClientResult<void> PackageInstaller::uninstall(const std::string& package_id) {
         if (ec) {
             return fail(ClientErrc::disk, "usuwanie " + f.path + ": " + ec.message());
         }
-        fs::remove(part_of(target), ec);
+        fs::remove(with_suffix(target, ".es-part"), ec);
+        fs::remove(with_suffix(target, ".es-new"), ec);
     }
-    // Puste katalogi od najgłębszych; niepuste (np. pliki `keep`, zapisy gry) zostają.
     parents.push_back(dir);
     std::ranges::sort(parents, [](const fs::path& a, const fs::path& b) {
         return std::distance(a.begin(), a.end()) > std::distance(b.begin(), b.end());
     });
     for (const fs::path& p : parents) {
-        for (fs::path cur = p; cur.native().size() >= dir.native().size(); cur = cur.parent_path()) {
-            if (!fs::remove(cur, ec)) {  // niepusty katalog nie jest usuwany
-                break;
-            }
-        }
+        remove_empty_parents(p, dir);
     }
     if (auto r = store_.remove(package_id); !r) {
         return from_db(r.error());
+    }
+    return {};
+}
+
+ClientResult<api::UpdateCheckResponse> PackageInstaller::check() {
+    auto list = store_.installed();
+    if (!list) {
+        return from_db(list.error());
+    }
+    api::UpdateCheckResponse all;
+    for (std::size_t from = 0; from < list->size(); from += api::kMaxUpdateCheckItems) {
+        api::UpdateCheckRequest req;
+        const std::size_t to = std::min(list->size(), from + api::kMaxUpdateCheckItems);
+        for (std::size_t i = from; i < to; ++i) {
+            req.items.push_back({(*list)[i].package_id, crypto::to_hex((*list)[i].index_sha256)});
+        }
+        auto body =
+            call(*session_, boost::beast::http::verb::post, "/api/v1/updates/check", api::to_json(req));
+        if (!body) {
+            return std::unexpected(std::move(body.error()));
+        }
+        auto res = api::parse_update_check_response(*body);
+        if (!res) {
+            return fail(ClientErrc::protocol, "odpowiedź sprawdzenia aktualizacji spoza kontraktu");
+        }
+        all.changed.insert(all.changed.end(), res->changed.begin(), res->changed.end());
+        all.gone.insert(all.gone.end(), res->gone.begin(), res->gone.end());
+    }
+    return all;
+}
+
+ClientResult<void> PackageInstaller::update(const std::string& package_id, const InstallOptions& options) {
+    for (int attempt = 0;; ++attempt) {
+        auto r = update_once(package_id, options);
+        if (r || r.error().code != ClientErrc::version_gone || attempt == 2) {
+            return r;
+        }
+    }
+}
+
+ClientResult<void> PackageInstaller::update_once(const std::string& package_id,
+                                                 const InstallOptions& options) {
+    auto pkg = installed(store_, root_, package_id);
+    if (!pkg) {
+        return std::unexpected(std::move(pkg.error()));
+    }
+    auto r = resolve(*session_, root_, package_id, selection_of(pkg->first.selection_json));
+    if (!r) {
+        return std::unexpected(std::move(r.error()));
+    }
+    if (r->index_sha == pkg->first.index_sha256) {
+        return {};  // już bieżąca wersja
+    }
+    const mf::Plan plan = mf::diff(pkg->second, r->manifest);
+    const fs::path dir = root_.root / fs::path(pkg->first.rel_dir).make_preferred();
+
+    std::vector<mf::FilePlan> todo;
+    for (const auto* list : {&plan.add, &plan.replace}) {
+        for (const mf::FilePlan& fp : *list) {
+            if (!keep_existing(dir, fp.target)) {
+                todo.push_back(fp);
+            }
+        }
+    }
+    Progress progress;
+    for (const mf::FilePlan& fp : todo) {
+        progress.total += fp.target.size;
+    }
+    if (auto space = check_space(root_.root, space_needed(todo)); !space) {
+        return space;
+    }
+    auto job = store_.begin_job(package_id, "update", r->index_sha, static_cast<std::int64_t>(progress.total),
+                                now_ms());
+    if (!job) {
+        return from_db(job.error());
+    }
+    // Nowe pliki obok starych (`.es-new`); stare pliki zostają nietknięte aż do dziennika.
+    for (const mf::FilePlan& fp : todo) {
+        auto built = build_file(*session_, *r, fp, with_suffix(file_in(dir, fp.target.path), ".es-new"), dir,
+                                options, progress);
+        if (!built) {
+            return built;
+        }
+    }
+    std::vector<infra::JournalStep> steps;
+    steps.reserve(todo.size() + plan.rename_case.size() + plan.remove.size() + 1);
+    for (const mf::FilePlan& fp : todo) {
+        steps.push_back({static_cast<std::int64_t>(steps.size()), "move", fp.target.path});
+    }
+    for (const mf::RenameCase& rc : plan.rename_case) {
+        steps.push_back({static_cast<std::int64_t>(steps.size()), "case", rc.from + "\n" + rc.to});
+    }
+    for (const std::string& path : plan.remove) {
+        steps.push_back({static_cast<std::int64_t>(steps.size()), "remove", path});
+    }
+    const std::int64_t last = static_cast<std::int64_t>(steps.size());
+    steps.push_back(
+        {last, "commit", crypto::to_hex(r->manifest_sha)});  // sql-lint-allow: krok dziennika, nie SQL
+    if (auto w = store_.write_journal(*job, steps); !w) {
+        return from_db(w.error());
+    }
+    return replay(package_id, *job);
+}
+
+// Kroki dziennika są idempotentne: powtórzenie po awarii daje ten sam stan (§6.3 pkt 5).
+ClientResult<void> PackageInstaller::replay(const std::string& package_id, std::int64_t job_id) {
+    auto found = store_.find(package_id);
+    if (!found) {
+        return from_db(found.error());
+    }
+    if (!*found) {
+        return fail(ClientErrc::protocol, "dziennik aktualizacji bez pakietu " + package_id);
+    }
+    const fs::path dir = root_.root / fs::path((*found)->rel_dir).make_preferred();
+    auto steps = store_.pending_steps(job_id);
+    if (!steps) {
+        return from_db(steps.error());
+    }
+    std::error_code ec;
+    for (const infra::JournalStep& st : *steps) {
+        if (st.op == "move") {
+            const fs::path target = file_in(dir, st.path);
+            const fs::path tmp = with_suffix(target, ".es-new");
+            if (fs::exists(tmp, ec) && MoveFileExW(tmp.c_str(), target.c_str(),
+                                                   MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) == 0) {
+                return fail(ClientErrc::disk,
+                            "podmiana " + st.path + ": " +
+                                std::system_category().message(static_cast<int>(GetLastError())));
+            }
+        } else if (st.op == "case") {
+            // Katalogi po drodze, potem plik; nazwy różnią się tylko wielkością liter, więc powtórzenie po
+            // awarii niczego nie psuje (zmiana na tę samą nazwę).
+            const auto nl = st.path.find('\n');
+            const fs::path from = file_in({}, st.path.substr(0, nl));
+            const fs::path to = file_in({}, st.path.substr(nl + 1));
+            fs::path base = dir;
+            auto f = from.begin();
+            for (auto t = to.begin(); t != to.end() && f != from.end(); ++t, ++f) {
+                if (*f != *t &&
+                    MoveFileExW((base / *f).c_str(), (base / *t).c_str(), MOVEFILE_WRITE_THROUGH) == 0 &&
+                    GetLastError() != ERROR_FILE_NOT_FOUND) {
+                    return fail(ClientErrc::disk, "zmiana wielkości liter " + st.path.substr(nl + 1));
+                }
+                base /= *t;
+            }
+        } else if (st.op == "remove") {
+            const fs::path target = file_in(dir, st.path);
+            fs::remove(target, ec);
+            if (ec) {
+                return fail(ClientErrc::disk, "usuwanie " + st.path + ": " + ec.message());
+            }
+            remove_empty_parents(target.parent_path(), dir);
+        } else if (st.op == "commit") {
+            const auto msha = crypto::sha256_from_hex(st.path);
+            if (!msha) {
+                return fail(ClientErrc::storage, "dziennik aktualizacji: zły manifest");
+            }
+            if (auto c = store_.commit_update(package_id, job_id, *msha, now_ms()); !c) {
+                return from_db(c.error());
+            }
+            continue;  // dziennik usunięty razem z zadaniem
+        }
+        if (auto d = store_.step_done(job_id, st.seq); !d) {
+            return from_db(d.error());
+        }
+    }
+    return {};
+}
+
+ClientResult<void> PackageInstaller::recover() {
+    auto jobs = store_.update_jobs();
+    if (!jobs) {
+        return from_db(jobs.error());
+    }
+    for (const auto& job : *jobs) {
+        if (!job.journaled) {
+            // Pliki `.es-new` przerwanej budowy zostają: następna aktualizacja tworzy je od zera,
+            // deinstalacja usuwa.
+            if (auto d = store_.drop_job(job.id); !d) {
+                return from_db(d.error());
+            }
+            continue;
+        }
+        if (auto r = replay(job.package_id, job.id); !r) {
+            return r;
+        }
     }
     return {};
 }

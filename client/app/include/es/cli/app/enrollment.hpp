@@ -27,11 +27,12 @@ enum class ClientErrc {
     denied,        // zgłoszenie odrzucone przez administratora
     expired,       // zgłoszenie wygasło bez decyzji
     cancelled,
-    protocol,  // odpowiedź spoza kontraktu
-    storage,   // błąd lokalnej bazy klienta
-    disk,      // błąd plików na dysku klienta
-    no_space,  // za mało wolnego miejsca (T-44)
-    paused,    // przerwane na żądanie; stan zostaje do wznowienia
+    protocol,      // odpowiedź spoza kontraktu
+    storage,       // błąd lokalnej bazy klienta
+    disk,          // błąd plików na dysku klienta
+    no_space,      // za mało wolnego miejsca (T-44)
+    paused,        // przerwane na żądanie; stan zostaje do wznowienia
+    version_gone,  // 410: wersja pakietu wycofana w trakcie (nowy indeks i plan)
 };
 
 struct ClientError {

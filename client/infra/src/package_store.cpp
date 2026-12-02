@@ -64,53 +64,66 @@ db::DbResult<std::int64_t> PackageStore::begin(const InstalledPackage& p, std::i
     if (auto r = run(up); !r) {
         return std::unexpected(std::move(r.error()));
     }
+    auto job = begin_job(p.package_id, "install", p.index_sha256, bytes_total, now_ms);
+    if (!job) {
+        return std::unexpected(std::move(job.error()));
+    }
+    if (auto c = tx->commit(); !c) {
+        return std::unexpected(std::move(c.error()));
+    }
+    return *job;
+}
+
+db::DbResult<std::int64_t> PackageStore::begin_job(const std::string& package_id, const std::string& kind,
+                                                   const crypto::Sha256Digest& index_sha256,
+                                                   std::int64_t bytes_total, std::int64_t now_ms) {
     // Wznowienie: zadanie tego pakietu z tym samym indeksem; inny indeks = nowy plan od zera.
-    auto find =
-        db_->prepare("SELECT id, target_index_sha256 FROM jobs WHERE package_id = ?1 AND kind = 'install'");
-    if (!find || !find->bind_text(1, p.package_id)) {
+    auto find = db_->prepare("SELECT id, target_index_sha256 FROM jobs WHERE package_id = ?1 AND kind = ?2");
+    if (!find || !find->bind_text(1, package_id) || !find->bind_text(2, kind)) {
         return std::unexpected(bind_error());
     }
     auto row = find->step();
     if (!row) {
         return std::unexpected(std::move(row.error()));
     }
-    std::optional<std::int64_t> job;
     if (*row) {
         const std::int64_t id = find->column_int(0);
-        if (digest(find->column_blob(1)) == p.index_sha256) {
-            job = id;
-        } else {
-            auto del = db_->prepare("DELETE FROM jobs WHERE id = ?1");
-            if (!del || !del->bind_int(1, id)) {
-                return std::unexpected(bind_error());
-            }
-            if (auto r = run(del); !r) {
-                return std::unexpected(std::move(r.error()));
-            }
+        if (digest(find->column_blob(1)) == index_sha256) {
+            return id;
+        }
+        if (auto r = drop_job(id); !r) {
+            return std::unexpected(std::move(r.error()));
         }
     }
-    if (!job) {
-        auto ins = db_->prepare(
-            "INSERT INTO jobs(package_id, kind, state, target_index_sha256, bytes_total, bytes_done, "
-            "created_at, "
-            "updated_at) VALUES(?1, 'install', 'running', ?2, ?3, 0, ?4, ?4) RETURNING id");
-        if (!ins || !ins->bind_text(1, p.package_id) || !ins->bind_blob(2, bytes(p.index_sha256)) ||
-            !ins->bind_int(3, bytes_total) || !ins->bind_int(4, now_ms)) {
-            return std::unexpected(bind_error());
-        }
-        auto r = ins->step();
-        if (!r || !*r) {
-            return std::unexpected(r ? db::DbError{db::DbErrc::sql_error, 0, "brak id zadania"} : r.error());
-        }
-        job = ins->column_int(0);
-        if (auto done = ins->step(); !done) {
-            return std::unexpected(std::move(done.error()));
-        }
+    auto ins = db_->prepare(
+        "INSERT INTO jobs(package_id, kind, state, target_index_sha256, bytes_total, bytes_done, created_at, "
+        "updated_at) VALUES(?1, ?2, 'running', ?3, ?4, 0, ?5, ?5) RETURNING id");
+    if (!ins || !ins->bind_text(1, package_id) || !ins->bind_text(2, kind) ||
+        !ins->bind_blob(3, bytes(index_sha256)) || !ins->bind_int(4, bytes_total) ||
+        !ins->bind_int(5, now_ms)) {
+        return std::unexpected(bind_error());
     }
-    if (auto c = tx->commit(); !c) {
-        return std::unexpected(std::move(c.error()));
+    auto r = ins->step();
+    if (!r || !*r) {
+        return std::unexpected(r ? db::DbError{db::DbErrc::sql_error, 0, "brak id zadania"} : r.error());
     }
-    return *job;
+    const std::int64_t id = ins->column_int(0);
+    if (auto done = ins->step(); !done) {
+        return std::unexpected(std::move(done.error()));
+    }
+    return id;
+}
+
+db::DbResult<void> PackageStore::drop_job(std::int64_t job_id) {
+    auto journal = db_->prepare("DELETE FROM update_journal WHERE job_id = ?1");
+    auto job = db_->prepare("DELETE FROM jobs WHERE id = ?1");
+    if (!journal || !journal->bind_int(1, job_id) || !job || !job->bind_int(1, job_id)) {
+        return std::unexpected(bind_error());
+    }
+    if (auto r = run(journal); !r) {
+        return r;
+    }
+    return run(job);
 }
 
 db::DbResult<void> PackageStore::file_done(std::int64_t job_id, std::int64_t file_idx,
@@ -157,11 +170,7 @@ db::DbResult<void> PackageStore::finish(const std::string& package_id, std::int6
     if (auto r = run(up); !r) {
         return r;
     }
-    auto del = db_->prepare("DELETE FROM jobs WHERE id = ?1");
-    if (!del || !del->bind_int(1, job_id)) {
-        return std::unexpected(bind_error());
-    }
-    if (auto r = run(del); !r) {
+    if (auto r = drop_job(job_id); !r) {
         return r;
     }
     return tx->commit();
@@ -191,6 +200,14 @@ db::DbResult<void> PackageStore::remove(const std::string& package_id) {
     if (!tx) {
         return std::unexpected(std::move(tx.error()));
     }
+    auto journal = db_->prepare(
+        "DELETE FROM update_journal WHERE job_id IN (SELECT id FROM jobs WHERE package_id = ?1)");
+    if (!journal || !journal->bind_text(1, package_id)) {
+        return std::unexpected(bind_error());
+    }
+    if (auto r = run(journal); !r) {
+        return r;
+    }
     auto jobs = db_->prepare("DELETE FROM jobs WHERE package_id = ?1");
     auto pkg = db_->prepare("DELETE FROM packages_installed WHERE package_id = ?1");
     if (!jobs || !jobs->bind_text(1, package_id) || !pkg || !pkg->bind_text(1, package_id)) {
@@ -203,6 +220,170 @@ db::DbResult<void> PackageStore::remove(const std::string& package_id) {
         return r;
     }
     return tx->commit();
+}
+
+db::DbResult<std::vector<PackageRef>> PackageStore::installed() {
+    auto s = db_->prepare(
+        "SELECT package_id, index_sha256 FROM packages_installed WHERE state = 'installed' ORDER BY "
+        "package_id");
+    if (!s) {
+        return std::unexpected(std::move(s.error()));
+    }
+    std::vector<PackageRef> out;
+    for (;;) {
+        auto row = s->step();
+        if (!row) {
+            return std::unexpected(std::move(row.error()));
+        }
+        if (!*row) {
+            return out;
+        }
+        out.push_back(PackageRef{s->column_text(0), digest(s->column_blob(1))});
+    }
+}
+
+db::DbResult<void> PackageStore::write_journal(std::int64_t job_id, const std::vector<JournalStep>& steps) {
+    auto tx = db_->begin();
+    if (!tx) {
+        return std::unexpected(std::move(tx.error()));
+    }
+    for (const JournalStep& st : steps) {
+        auto s = db_->prepare(
+            "INSERT INTO update_journal(job_id, seq, op, path, state) VALUES(?1, ?2, ?3, ?4, 'pending')");
+        if (!s || !s->bind_int(1, job_id) || !s->bind_int(2, st.seq) || !s->bind_text(3, st.op) ||
+            !s->bind_text(4, st.path)) {
+            return std::unexpected(bind_error());
+        }
+        if (auto r = run(s); !r) {
+            return r;
+        }
+    }
+    return tx->commit();
+}
+
+db::DbResult<std::vector<JournalStep>> PackageStore::pending_steps(std::int64_t job_id) {
+    auto s = db_->prepare(
+        "SELECT seq, op, path FROM update_journal WHERE job_id = ?1 AND state = 'pending' ORDER BY seq");
+    if (!s || !s->bind_int(1, job_id)) {
+        return std::unexpected(bind_error());
+    }
+    std::vector<JournalStep> out;
+    for (;;) {
+        auto row = s->step();
+        if (!row) {
+            return std::unexpected(std::move(row.error()));
+        }
+        if (!*row) {
+            return out;
+        }
+        out.push_back(JournalStep{s->column_int(0), s->column_text(1), s->column_text(2)});
+    }
+}
+
+db::DbResult<void> PackageStore::step_done(std::int64_t job_id, std::int64_t seq) {
+    auto s = db_->prepare("UPDATE update_journal SET state = 'done' WHERE job_id = ?1 AND seq = ?2");
+    if (!s || !s->bind_int(1, job_id) || !s->bind_int(2, seq)) {
+        return std::unexpected(bind_error());
+    }
+    return run(s);
+}
+
+db::DbResult<void> PackageStore::commit_update(const std::string& package_id, std::int64_t job_id,
+                                               const crypto::Sha256Digest& manifest_sha256,
+                                               std::int64_t now_ms) {
+    auto tx = db_->begin();
+    if (!tx) {
+        return std::unexpected(std::move(tx.error()));
+    }
+    auto up = db_->prepare(
+        "UPDATE packages_installed SET index_sha256 = (SELECT target_index_sha256 FROM jobs WHERE id = ?2), "
+        "install_manifest_sha256 = ?3, last_checked_at = ?4 WHERE package_id = ?1");
+    if (!up || !up->bind_text(1, package_id) || !up->bind_int(2, job_id) ||
+        !up->bind_blob(3, bytes(manifest_sha256)) || !up->bind_int(4, now_ms)) {
+        return std::unexpected(bind_error());
+    }
+    if (auto r = run(up); !r) {
+        return r;
+    }
+    if (auto r = drop_job(job_id); !r) {
+        return r;
+    }
+    return tx->commit();
+}
+
+db::DbResult<std::vector<PackageStore::UpdateJob>> PackageStore::update_jobs() {
+    auto s = db_->prepare(
+        "SELECT id, package_id, EXISTS(SELECT 1 FROM update_journal WHERE job_id = jobs.id) FROM jobs "
+        "WHERE kind = 'update' ORDER BY id");
+    if (!s) {
+        return std::unexpected(std::move(s.error()));
+    }
+    std::vector<UpdateJob> out;
+    for (;;) {
+        auto row = s->step();
+        if (!row) {
+            return std::unexpected(std::move(row.error()));
+        }
+        if (!*row) {
+            return out;
+        }
+        out.push_back(UpdateJob{s->column_int(0), s->column_text(1), s->column_int(2) != 0});
+    }
+}
+
+db::DbResult<std::optional<std::int64_t>> UpdateStore::next_check_at() {
+    auto s = db_->prepare("SELECT next_check_at FROM update_schedule WHERE id = 1");
+    if (!s) {
+        return std::unexpected(std::move(s.error()));
+    }
+    auto row = s->step();
+    if (!row) {
+        return std::unexpected(std::move(row.error()));
+    }
+    if (!*row || s->column_is_null(0)) {
+        return std::optional<std::int64_t>{};
+    }
+    return std::optional<std::int64_t>(s->column_int(0));
+}
+
+db::DbResult<std::optional<std::string>> UpdateStore::last_result() {
+    return db_->query_text("SELECT last_result FROM update_schedule WHERE id = 1");
+}
+
+db::DbResult<void> UpdateStore::schedule(std::int64_t next_check_at, const std::string& last_result) {
+    auto s = db_->prepare(
+        "INSERT INTO update_schedule(id, next_check_at, last_result) VALUES(1, ?1, ?2) ON CONFLICT(id) DO "
+        "UPDATE "
+        "SET next_check_at = excluded.next_check_at, last_result = excluded.last_result");
+    if (!s || !s->bind_int(1, next_check_at) || !s->bind_text(2, last_result)) {
+        return std::unexpected(bind_error());
+    }
+    return run(s);
+}
+
+db::DbResult<std::optional<std::string>> UpdateStore::setting(const std::string& key) {
+    auto s = db_->prepare("SELECT value FROM settings WHERE key = ?1");
+    if (!s || !s->bind_text(1, key)) {
+        return std::unexpected(bind_error());
+    }
+    auto row = s->step();
+    if (!row) {
+        return std::unexpected(std::move(row.error()));
+    }
+    if (!*row) {
+        return std::optional<std::string>{};
+    }
+    return std::optional<std::string>(s->column_text(0));
+}
+
+db::DbResult<void> UpdateStore::set_setting(const std::string& key, const std::string& value) {
+    auto s = db_->prepare(
+        "INSERT INTO settings(key, value) VALUES(?1, ?2) ON CONFLICT(key) DO UPDATE SET value = "
+        "excluded.value");
+    if (!s || !s->bind_text(1, key) || !s->bind_text(2, value)) {
+        return std::unexpected(bind_error());
+    }
+    return run(s);
 }
 
 }  // namespace es::cli::infra

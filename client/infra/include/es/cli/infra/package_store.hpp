@@ -10,6 +10,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <vector>
 
 namespace es::cli::infra {
 
@@ -23,6 +24,19 @@ struct InstalledPackage {
     std::string state;  // installing | installed
 };
 
+// Krok dziennika aktualizacji (ARCHITECTURE §6.3 pkt 4–5). `move`: `<path>.es-new` → `path`; `case`: `path` =
+// „stara\nnowa”; `remove`: `path`; `commit`: `path` = hex manifestu M′ (indeks w `jobs.target_index_sha256`).
+struct JournalStep {
+    std::int64_t seq = 0;
+    std::string op;
+    std::string path;
+};
+
+struct PackageRef {
+    std::string package_id;
+    crypto::Sha256Digest index_sha256{};
+};
+
 class PackageStore {
 public:
     explicit PackageStore(db::Database& database) noexcept : db_(&database) {}
@@ -31,6 +45,10 @@ public:
     // zadania.
     [[nodiscard]] db::DbResult<std::int64_t> begin(const InstalledPackage& package, std::int64_t bytes_total,
                                                    std::int64_t now_ms);
+    // Zadanie `kind` pakietu dla indeksu `index_sha256`: istniejące albo nowe (inny indeks → stare usunięte).
+    [[nodiscard]] db::DbResult<std::int64_t> begin_job(const std::string& package_id, const std::string& kind,
+                                                       const crypto::Sha256Digest& index_sha256,
+                                                       std::int64_t bytes_total, std::int64_t now_ms);
     [[nodiscard]] db::DbResult<void> file_done(std::int64_t job_id, std::int64_t file_idx,
                                                const std::string& path);
     [[nodiscard]] db::DbResult<std::set<std::int64_t>> done_files(std::int64_t job_id);
@@ -40,6 +58,41 @@ public:
     [[nodiscard]] db::DbResult<std::optional<InstalledPackage>> find(const std::string& package_id);
     // Wpis pakietu i jego zadania.
     [[nodiscard]] db::DbResult<void> remove(const std::string& package_id);
+    // Pakiety w stanie `installed`, po `package_id`.
+    [[nodiscard]] db::DbResult<std::vector<PackageRef>> installed();
+
+    // Dziennik aktualizacji zapisany w jednej transakcji (wszystkie kroki `pending`).
+    [[nodiscard]] db::DbResult<void> write_journal(std::int64_t job_id,
+                                                   const std::vector<JournalStep>& steps);
+    [[nodiscard]] db::DbResult<std::vector<JournalStep>> pending_steps(std::int64_t job_id);
+    [[nodiscard]] db::DbResult<void> step_done(std::int64_t job_id, std::int64_t seq);
+    // Ostatni krok: nowy indeks i manifest pakietu, usunięcie dziennika i zadania — jedna transakcja.
+    [[nodiscard]] db::DbResult<void> commit_update(const std::string& package_id, std::int64_t job_id,
+                                                   const crypto::Sha256Digest& manifest_sha256,
+                                                   std::int64_t now_ms);
+    // Zadania aktualizacji z dziennikiem (do `recover`) i bez niego (przerwane przed podmianą).
+    struct UpdateJob {
+        std::int64_t id = 0;
+        std::string package_id;
+        bool journaled = false;
+    };
+    [[nodiscard]] db::DbResult<std::vector<UpdateJob>> update_jobs();
+    [[nodiscard]] db::DbResult<void> drop_job(std::int64_t job_id);
+
+private:
+    db::Database* db_;
+};
+
+// Termin sprawdzania aktualizacji (`update_schedule`) i ustawienia klienta (`settings`).
+class UpdateStore {
+public:
+    explicit UpdateStore(db::Database& database) noexcept : db_(&database) {}
+
+    [[nodiscard]] db::DbResult<std::optional<std::int64_t>> next_check_at();
+    [[nodiscard]] db::DbResult<std::optional<std::string>> last_result();
+    [[nodiscard]] db::DbResult<void> schedule(std::int64_t next_check_at, const std::string& last_result);
+    [[nodiscard]] db::DbResult<std::optional<std::string>> setting(const std::string& key);
+    [[nodiscard]] db::DbResult<void> set_setting(const std::string& key, const std::string& value);
 
 private:
     db::Database* db_;

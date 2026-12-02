@@ -5,6 +5,7 @@
 // pliku → zmiana nazwy. Stan „zainstalowane” tylko w bazie klienta. Weryfikacja i deinstalacja według
 // zapisanego M.
 
+#include "es/api/dto.hpp"
 #include "es/cli/app/enrollment.hpp"
 #include "es/cli/infra/device_file.hpp"
 #include "es/cli/infra/package_store.hpp"
@@ -39,7 +40,21 @@ public:
     // Usuwa pliki manifestu (bez `keep`) i puste katalogi, potem wpis w bazie.
     [[nodiscard]] ClientResult<void> uninstall(const std::string& package_id);
 
+    // `POST /updates/check` dla zainstalowanych pakietów (paczki po 1000, ARCHITECTURE §6.3 pkt 2).
+    [[nodiscard]] ClientResult<api::UpdateCheckResponse> check();
+    // Nakłada bieżącą wersję pakietu (§6.3 pkt 3–6): pliki budowane obok (`.es-new`), potem dziennik i
+    // podmiany. Pakiet już na bieżącej wersji: nic. 410 w trakcie: nowy indeks i plan (do 2 razy).
+    [[nodiscard]] ClientResult<void> update(const std::string& package_id,
+                                            const InstallOptions& options = {});
+    // Po awarii: kończy aktualizacje z zapisanym dziennikiem; zadania bez dziennika porzuca (pliki bez
+    // zmian).
+    [[nodiscard]] ClientResult<void> recover();
+
 private:
+    [[nodiscard]] ClientResult<void> update_once(const std::string& package_id,
+                                                 const InstallOptions& options);
+    [[nodiscard]] ClientResult<void> replay(const std::string& package_id, std::int64_t job_id);
+
     Session* session_;
     infra::PackageStore store_;
     infra::ClientRoot root_;
