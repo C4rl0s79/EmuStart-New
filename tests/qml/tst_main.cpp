@@ -9,6 +9,7 @@
 #include <vector>
 
 Q_IMPORT_QML_PLUGIN(EmuStartPlugin)
+Q_IMPORT_QML_PLUGIN(EsAdminPlugin)
 
 namespace {
 

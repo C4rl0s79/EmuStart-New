@@ -4,7 +4,7 @@
 # client/, a ten katalog jest obok, więc Qt trzeba znaleźć tutaj ponownie (CI run 45632759517: Qt6::QuickTest not found).
 find_package(Qt6 6.8 REQUIRED COMPONENTS Quick QuickTest)
 qt_add_executable(es_qml_tests tst_main.cpp)
-target_link_libraries(es_qml_tests PRIVATE Qt6::QuickTest Qt6::Quick es_ui es_uiplugin)
+target_link_libraries(es_qml_tests PRIVATE Qt6::QuickTest Qt6::Quick es_ui es_uiplugin es_admin_ui es_admin_uiplugin)
 target_compile_features(es_qml_tests PRIVATE cxx_std_23)
 # Program konsolowy: inaczej wynik testów i komunikaty Qt nie trafiają do ctest.
 set_target_properties(es_qml_tests PROPERTIES AUTOMOC ON WIN32_EXECUTABLE OFF)

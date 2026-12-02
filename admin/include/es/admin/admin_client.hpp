@@ -1,0 +1,69 @@
+#pragma once
+
+// Klient panelu lokalnego (docs/api/admin-local.yaml, ADR 0019) dla okna es-admin: typowane wywołania tras
+// obsługiwanych przez serwer i kanał zdarzeń. Bez Qt; jedno połączenie pipe na obiekt, wywołania po kolei.
+
+#include "es/api/dto.hpp"
+#include "es/srv/admin_ipc/pipe.hpp"
+
+#include <cstdint>
+#include <expected>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace es::admin {
+
+// Błąd dla operatora: co się stało (problem+json `detail` albo opis połączenia), bez danych żądania.
+struct AdminError {
+    int status = 0;  // 0 = brak odpowiedzi (pipe)
+    std::string message;
+};
+
+template <class T>
+using AdminResult = std::expected<T, AdminError>;
+
+class AdminClient {
+public:
+    // `server_image` = oczekiwany obraz procesu serwera (kontrola tożsamości po stronie klienta, ADR 0019).
+    [[nodiscard]] static AdminResult<AdminClient> connect(std::wstring_view pipe,
+                                                          const std::filesystem::path& server_image);
+
+    [[nodiscard]] AdminResult<std::vector<api::AdminUser>> users();
+    [[nodiscard]] AdminResult<api::AdminUser> create_user(const api::AdminUserCreate& user);
+    [[nodiscard]] AdminResult<void> set_disabled(std::int64_t user_id, bool disabled);
+
+    [[nodiscard]] AdminResult<std::vector<api::EnrollCodeInfo>> enroll_codes();
+    [[nodiscard]] AdminResult<api::EnrollCodeCreated> create_enroll_code(std::int64_t user_id);
+    [[nodiscard]] AdminResult<void> revoke_enroll_code(std::int64_t code_id);
+
+    [[nodiscard]] AdminResult<std::vector<api::EnrollRequestInfo>> enroll_requests();
+    [[nodiscard]] AdminResult<void> decide(std::int64_t request_id, bool allow);
+
+    [[nodiscard]] AdminResult<std::vector<api::AdminDevice>> devices();
+    [[nodiscard]] AdminResult<void> revoke_device(std::int64_t device_id);
+
+    [[nodiscard]] AdminResult<std::vector<api::Job>> jobs();
+    [[nodiscard]] AdminResult<api::Job> start_job(api::ServerJobKind kind);
+    [[nodiscard]] AdminResult<api::Job> job_action(std::int64_t job_id, api::ServerJobAction action);
+
+    [[nodiscard]] AdminResult<api::SettingsView> settings();
+    [[nodiscard]] AdminResult<api::SettingsView> set_setting(const std::string& key,
+                                                             std::optional<int> value);
+
+    // Kanał zdarzeń w nowym połączeniu (to połączenie zostaje dla wywołań).
+    [[nodiscard]] AdminResult<srv::admin_ipc::PipeClient::Events> open_events();
+
+private:
+    AdminClient(std::wstring pipe, std::filesystem::path image, srv::admin_ipc::PipeClient client);
+    // `also` = drugi dopuszczalny status (0 = brak).
+    [[nodiscard]] AdminResult<std::string> call(boost::beast::http::verb verb, const std::string& path,
+                                                std::string body, unsigned expected, unsigned also = 0);
+
+    std::wstring pipe_;
+    std::filesystem::path image_;
+    srv::admin_ipc::PipeClient client_;
+};
+
+}  // namespace es::admin

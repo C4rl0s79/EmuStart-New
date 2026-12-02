@@ -50,7 +50,7 @@ Pakiet ma dokładnie jedną **bieżącą wersję** na serwerze. Wersję opisuje 
    procesy pomocnicze serwera: es-extract (libarchive), es-imgdec (dekodowanie
    obrazów); osobny proces, Job Object, ograniczony token, bez sieci (T-27, T-66)
 
-┌──────── es-admin.exe (komputer serwera, bez UAC, konto serwera, konsola) ┐
+┌──────── es-admin.exe (okno) / es-admin-cli.exe (komputer serwera, bez UAC) ┐
 │ QML (es_ui) panel administracji; tylko klient pipe, bez logiki       │
 └───────────────────────────────────────────────────────────────────────┘
           ▲ HTTPS JSON /api/v1     ▲ WSS /api/v1/events     ▲ chunki (binarne)
@@ -251,7 +251,9 @@ Zewnętrzne usługi wywołuje serwer: GOG, GitHub (emulatory i wydania klienta),
 | `es_srv_admin_ipc` | lib | http | nasłuch named pipe / gniazda Unix z kontrolami ADR 0019 |
 | `es-server` | exe | http, admin_ipc | `main`, konfiguracja, usługa Windows (pierwszy administrator powstaje w panelu lokalnym, T-08) |
 | `es-extract`, `es-imgdec` | exe | common, libarchive / libwebp, libpng, libjpeg-turbo | procesy pomocnicze bez sieci, z limitami; `es-imgdec` także w paczce klienta (ADR 0020) |
-| `es-admin` | exe | api, net (pipe), Qt6::Quick, es_ui | panel administracji (QML) |
+| `es-admin` | exe | admin_core, es_admin_ui (moduł QML `EsAdmin`), es_ui | okno panelu administracji (QML): sekcje, tabele z akcjami, postęp z `/admin/events` |
+| `es-admin-cli` | exe | admin_cli, admin_ipc | ten sam panel w konsoli, do skryptów |
+| `es_admin_core` | lib | api, admin_ipc | `AdminClient`: typowane trasy `/admin/*` i kanał zdarzeń, bez Qt |
 | `es_cli_domain` | lib | common, api | InstallState, Job, filtr/sort/litery |
 | `es_cli_emu` | lib | common, api | adaptery rodzin: nakładki, katalogi, argv (czysta logika) |
 | `es_cli_infra` | lib | domain, net, SQLite | SQLite, OffsetFileWriter, ManifestStore, DeviceTokenFile (DPAPI), Win32 (procesy, rejestr gier, UAC, WinVerifyTrust, Job Object), SDL3, VDF/ACF |
@@ -268,7 +270,7 @@ es_common ◄─ es_crypto ◄─ es_manifest            es_api ◄─ (wszystki
      └── es_net ──┘            │                    │
 server: srv_domain ◄─ srv_infra ◄─ {srv_gog, srv_emu, srv_media, srv_gog_adopt} ◄─ srv_app ◄─ srv_http ◄─ srv_admin_ipc ◄─ es-server
         es-extract, es-imgdec (osobne procesy)
-admin:  es-admin (es_api, es_net, es_ui)
+admin:  es_admin_core ◄─ es_admin_ui ◄─ es-admin (+ es_ui);  es_admin_cli ◄─ es-admin-cli
 client: cli_domain ◄─ cli_infra ◄─ cli_app ◄─ cli_qt ◄─ es-client (+ es_ui)
         cli_emu ◄──────────────────┘
         es-launcher: es_common, es_crypto

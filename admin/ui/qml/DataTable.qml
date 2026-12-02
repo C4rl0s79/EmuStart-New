@@ -1,0 +1,139 @@
+import QtQuick
+import EmuStart
+
+// Tabela sekcji panelu: nagłówek, wiersze z kolumnami i przyciskami akcji. `columns` = [{key, label, width}],
+// `actions(row)` = [{label, primary, run: function}]. Góra/dół wybiera wiersz, lewo/prawo przycisk, Enter wywołuje.
+FocusScope {
+    id: table
+
+    property var rows: []
+    property var columns: []
+    property var actions: function (row) { return [] }
+    property string emptyText: "Brak pozycji."
+    property int currentRow: 0
+    property int currentAction: 0
+    readonly property alias list: view
+
+    function activate() {
+        if (rows.length === 0) return
+        var acts = actions(rows[currentRow])
+        if (currentAction < acts.length) acts[currentAction].run()
+    }
+
+    onRowsChanged: currentRow = Math.min(currentRow, Math.max(0, rows.length - 1))
+
+    Keys.onPressed: (event) => {
+        switch (Input.action(event)) {
+        case "up": currentRow = Math.max(0, currentRow - 1); currentAction = 0; break
+        case "down": currentRow = Math.min(rows.length - 1, currentRow + 1); currentAction = 0; break
+        case "left": currentAction = Math.max(0, currentAction - 1); break
+        case "right":
+            if (rows.length > 0) currentAction = Math.min(actions(rows[currentRow]).length - 1, currentAction + 1)
+            break
+        case "accept": activate(); break
+        default: return
+        }
+        event.accepted = true
+    }
+
+    Row {
+        id: header
+        x: 16
+        spacing: 16
+        Repeater {
+            model: table.columns
+            Text {
+                width: modelData.width
+                text: modelData.label.toUpperCase()
+                color: Theme.accentPixel
+                font.family: Theme.pixelFont
+                font.pixelSize: 11
+                textFormat: Text.PlainText
+            }
+        }
+    }
+
+    ListView {
+        id: view
+        anchors.top: header.bottom
+        anchors.topMargin: 10
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        clip: true
+        model: table.rows
+        currentIndex: table.currentRow
+        delegate: Rectangle {
+            id: rowItem
+            required property var modelData
+            required property int index
+            readonly property bool current: index === table.currentRow
+            width: ListView.view.width
+            height: 48
+            color: current ? Theme.surfaceRaised : (index % 2 === 0 ? Theme.surface : Theme.background)
+            border.color: current && table.activeFocus ? Theme.focusRing : "transparent"
+            border.width: 2
+            MouseArea {
+                anchors.fill: parent
+                onClicked: { table.currentRow = rowItem.index; table.forceActiveFocus() }
+            }
+            Row {
+                anchors.verticalCenter: parent.verticalCenter
+                x: 16
+                spacing: 16
+                Repeater {
+                    model: table.columns
+                    Text {
+                        width: modelData.width
+                        elide: Text.ElideRight
+                        text: rowItem.modelData[modelData.key] === undefined ? "" : String(rowItem.modelData[modelData.key])
+                        color: Theme.text
+                        font.family: Theme.bodyFont
+                        font.pixelSize: 15
+                        textFormat: Text.PlainText
+                    }
+                }
+            }
+            Row {
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.right: parent.right
+                anchors.rightMargin: 12
+                spacing: 8
+                Repeater {
+                    model: table.actions(rowItem.modelData)
+                    Rectangle {
+                        required property var modelData
+                        required property int index
+                        objectName: "action_" + modelData.label
+                        readonly property bool selected: rowItem.current && table.currentAction === index
+                        width: actionLabel.implicitWidth + 24
+                        height: 30
+                        radius: 6
+                        color: modelData.primary ? Theme.primary : Theme.secondary
+                        border.color: selected && table.activeFocus ? Theme.text : "transparent"
+                        border.width: 2
+                        Text {
+                            id: actionLabel
+                            anchors.centerIn: parent
+                            text: modelData.label
+                            color: Theme.primaryInk
+                            font.family: Theme.displayFont
+                            font.pixelSize: 13
+                        }
+                        MouseArea { anchors.fill: parent; onClicked: modelData.run() }
+                    }
+                }
+            }
+        }
+    }
+
+    Text {
+        anchors.centerIn: view
+        visible: table.rows.length === 0
+        text: table.emptyText
+        color: Theme.textMuted
+        font.family: Theme.bodyFont
+        font.pixelSize: 16
+        textFormat: Text.PlainText
+    }
+}

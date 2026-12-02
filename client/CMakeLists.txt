@@ -24,6 +24,8 @@ if(NOT ES_BUILD_CLIENT STREQUAL "OFF" AND Qt6_FOUND)
 
   qt_standard_project_setup(REQUIRES 6.8)
   add_subdirectory(ui)
+  # Okno es-admin (moduł EsAdmin) korzysta z motywu i czcionek es_ui, więc powstaje tutaj, po es_ui.
+  add_subdirectory("${PROJECT_SOURCE_DIR}/admin/ui" "${CMAKE_BINARY_DIR}/admin/ui")
   qt_add_executable(es-client main/main.cpp)
   target_link_libraries(es-client PRIVATE es::common es_ui es_uiplugin Qt6::Quick)
   target_compile_features(es-client PRIVATE cxx_std_23)

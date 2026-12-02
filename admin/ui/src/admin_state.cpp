@@ -1,0 +1,386 @@
+#include "es/admin/ui/admin_state.hpp"
+
+#include "es/api/events.hpp"
+
+#include <QDateTime>
+#include <QMetaObject>
+
+#include <chrono>
+#include <utility>
+
+namespace es::admin::ui {
+
+namespace {
+
+QString qs(const std::string& s) {
+    return QString::fromUtf8(s.data(), static_cast<qsizetype>(s.size()));
+}
+
+std::string utf8(const QString& s) {
+    return s.toUtf8().toStdString();
+}
+
+// Jednostka zależy od rodzaju zadania (events.md §4.7), więc same liczby.
+QString progress_text(std::int64_t done, std::int64_t total) {
+    return total > 0 ? QStringLiteral("%1 z %2").arg(done).arg(total) : QStringLiteral("—");
+}
+
+QString when(std::int64_t ms) {
+    return QDateTime::fromMSecsSinceEpoch(ms).toString(QStringLiteral("yyyy-MM-dd HH:mm"));
+}
+
+}  // namespace
+
+// Obiekt na wątku roboczym: jedno połączenie pipe, wywołania po kolei, wyniki sygnałami.
+class AdminWorker : public QObject {
+    Q_OBJECT
+public:
+    void connectTo(const std::wstring& pipe, const std::filesystem::path& image) {
+        auto c = AdminClient::connect(pipe, image);
+        if (!c) {
+            emit failed(QStringLiteral("Nie da się połączyć z serwerem: ") + qs(c.error().message), true);
+            return;
+        }
+        client_ = std::make_unique<AdminClient>(std::move(*c));
+        emit connected();
+        for (const char* s : {"requests", "users", "codes", "devices", "jobs", "settings"}) {
+            refresh(QString::fromLatin1(s));
+        }
+    }
+
+    void refresh(const QString& section) {
+        if (!client_) {
+            return;
+        }
+        QVariantList out;
+        if (section == QStringLiteral("requests")) {
+            auto r = client_->enroll_requests();
+            if (!report(r))
+                return;
+            for (const auto& x : *r) {
+                out.push_back(QVariantMap{{"id", QVariant::fromValue<qint64>(x.id)},
+                                          {"login", qs(x.login)},
+                                          {"deviceName", qs(x.device_name)},
+                                          {"expires", when(x.expires_at)}});
+            }
+        } else if (section == QStringLiteral("users")) {
+            auto r = client_->users();
+            if (!report(r))
+                return;
+            for (const auto& x : *r) {
+                out.push_back(QVariantMap{{"id", QVariant::fromValue<qint64>(x.id)},
+                                          {"login", qs(x.login)},
+                                          {"role", qs(std::string(api::to_string(x.role)))},
+                                          {"devices", x.devices},
+                                          {"disabled", x.disabled_at.has_value()},
+                                          {"disabledText", x.disabled_at ? "wyłączone" : "aktywne"}});
+            }
+        } else if (section == QStringLiteral("codes")) {
+            auto r = client_->enroll_codes();
+            if (!report(r))
+                return;
+            for (const auto& x : *r) {
+                out.push_back(QVariantMap{{"id", QVariant::fromValue<qint64>(x.id)},
+                                          {"userId", QVariant::fromValue<qint64>(x.user_id)},
+                                          {"expires", when(x.expires_at)},
+                                          {"used", x.used_at.has_value()},
+                                          {"usedText", x.used_at ? "użyty" : "ważny"}});
+            }
+        } else if (section == QStringLiteral("devices")) {
+            auto r = client_->devices();
+            if (!report(r))
+                return;
+            for (const auto& x : *r) {
+                out.push_back(QVariantMap{{"id", QVariant::fromValue<qint64>(x.id)},
+                                          {"login", qs(x.login)},
+                                          {"name", qs(x.name)},
+                                          {"state", qs(std::string(api::to_string(x.state)))},
+                                          {"lastSeen", x.last_seen ? when(*x.last_seen) : QString()}});
+            }
+        } else if (section == QStringLiteral("jobs")) {
+            auto r = client_->jobs();
+            if (!report(r))
+                return;
+            for (const auto& x : *r) {
+                out.push_back(QVariantMap{{"id", QVariant::fromValue<qint64>(x.id)},
+                                          {"kind", qs(std::string(api::to_string(x.kind)))},
+                                          {"state", qs(std::string(api::to_string(x.state)))},
+                                          {"done", QVariant::fromValue<qint64>(x.progress_done)},
+                                          {"total", QVariant::fromValue<qint64>(x.progress_total)},
+                                          {"progress", progress_text(x.progress_done, x.progress_total)}});
+            }
+        } else if (section == QStringLiteral("settings")) {
+            auto r = client_->settings();
+            if (!report(r))
+                return;
+            for (const auto& spec : api::kSettings) {
+                const std::string key(spec.key);
+                const auto v = r->values.find(key);
+                out.push_back(QVariantMap{{"key", qs(key)},
+                                          {"value", v != r->values.end() ? v->second : spec.def},
+                                          {"min", spec.min},
+                                          {"max", spec.max},
+                                          {"def", spec.def},
+                                          {"range", QStringLiteral("%1–%2").arg(spec.min).arg(spec.max)}});
+            }
+        }
+        emit section_loaded(section, out);
+    }
+
+    template <class T>
+    bool report(const AdminResult<T>& r) {
+        if (!r) {
+            emit failed(qs(r.error().message), r.error().status == 0);
+        }
+        return r.has_value();
+    }
+
+    template <class T>
+    void act(const AdminResult<T>& r, std::initializer_list<const char*> sections) {
+        if (report(r)) {
+            emit failed(QString(), false);  // czyści komunikat
+        }
+        for (const char* s : sections) {
+            refresh(QString::fromLatin1(s));
+        }
+    }
+
+    std::unique_ptr<AdminClient> client_;
+
+signals:
+    void connected();
+    void failed(const QString& message, bool offline);
+    void section_loaded(const QString& section, const QVariantList& items);
+    void code_created(const QVariantMap& code);
+};
+
+AdminState::AdminState(QObject* parent) : QObject(parent) {}
+
+AdminState::~AdminState() {
+    stopping_ = true;
+    if (events_.joinable()) {
+        events_.join();
+    }
+    if (core_ != nullptr) {
+        worker_.quit();
+        worker_.wait();
+    }
+}
+
+AdminState* AdminState::instance() {
+    static auto* state = new AdminState();  // żyje do końca procesu, właściciel: C++
+    return state;
+}
+
+AdminState* AdminState::create(QQmlEngine* /*qml*/, QJSEngine* /*js*/) {
+    AdminState* s = instance();
+    QQmlEngine::setObjectOwnership(s, QQmlEngine::CppOwnership);
+    return s;
+}
+
+void AdminState::setMessage(const QString& m) {
+    if (m != message_) {
+        message_ = m;
+        emit messageChanged();
+    }
+}
+
+void AdminState::applySection(const QString& name, const QVariantList& items) {
+    if (name == QStringLiteral("requests")) {
+        requests_ = items;
+        emit requestsChanged();
+    } else if (name == QStringLiteral("users")) {
+        users_ = items;
+        emit usersChanged();
+    } else if (name == QStringLiteral("codes")) {
+        codes_ = items;
+        emit codesChanged();
+    } else if (name == QStringLiteral("devices")) {
+        devices_ = items;
+        emit devicesChanged();
+    } else if (name == QStringLiteral("jobs")) {
+        jobs_ = items;
+        emit jobsChanged();
+    } else if (name == QStringLiteral("settings")) {
+        settings_ = items;
+        emit settingsChanged();
+    }
+}
+
+void AdminState::setSection(const QString& name, const QVariantList& items) {
+    applySection(name, items);
+    if (connection_ != QStringLiteral("ready")) {
+        connection_ = QStringLiteral("ready");
+        emit connectionChanged();
+    }
+}
+
+template <class F>
+void AdminState::post(F&& f, const QString& testAction) {
+    if (core_ == nullptr) {  // testy QML: bez serwera
+        last_action_ = testAction;
+        emit lastActionChanged();
+        return;
+    }
+    QMetaObject::invokeMethod(core_, std::forward<F>(f), Qt::QueuedConnection);
+}
+
+void AdminState::start(std::wstring pipe, std::filesystem::path server_image) {
+    pipe_ = std::move(pipe);
+    image_ = std::move(server_image);
+    core_ = new AdminWorker();  // NOLINT(cppcoreguidelines-owning-memory): usuwany przez deleteLater wątku
+    core_->moveToThread(&worker_);
+    connect(&worker_, &QThread::finished, core_, &QObject::deleteLater);
+    connect(core_, &AdminWorker::connected, this, [this] {
+        connection_ = QStringLiteral("ready");
+        emit connectionChanged();
+        setMessage({});
+        if (!events_.joinable()) {
+            events_ = std::thread([this] { eventsLoop(); });
+        }
+    });
+    connect(core_, &AdminWorker::failed, this, [this](const QString& m, bool offline) {
+        setMessage(m);
+        if (offline) {
+            connection_ = QStringLiteral("offline");
+            emit connectionChanged();
+        }
+    });
+    connect(core_, &AdminWorker::section_loaded, this, &AdminState::applySection);
+    connect(core_, &AdminWorker::code_created, this, [this](const QVariantMap& code) {
+        new_code_ = code;
+        emit newCodeChanged();
+    });
+    worker_.start();
+    post([c = core_, p = pipe_, i = image_] { c->connectTo(p, i); }, {});
+}
+
+// Kanał zdarzeń: zgłoszenie → odśwież zgłoszenia; postęp → zaktualizuj wiersz zadania na wątku UI.
+void AdminState::eventsLoop() {
+    while (!stopping_) {
+        auto c = AdminClient::connect(pipe_, image_);
+        auto ev = c ? c->open_events()
+                    : AdminResult<srv::admin_ipc::PipeClient::Events>(std::unexpected(c.error()));
+        while (ev && !stopping_) {
+            auto text = ev->read(std::chrono::milliseconds(250));
+            if (!text) {
+                break;  // rozłączony: ponowne połączenie niżej
+            }
+            if (!*text) {
+                continue;
+            }
+            const auto frame = api::parse_event_frame(**text, api::kMaxServerFrame);
+            if (!frame) {
+                continue;
+            }
+            if (std::holds_alternative<api::EnrollRequestedEvent>(frame->data)) {
+                QMetaObject::invokeMethod(
+                    this, [this] { refresh(QStringLiteral("requests")); }, Qt::QueuedConnection);
+            } else if (const auto* j = std::get_if<api::JobProgressEvent>(&frame->data)) {
+                const qint64 id = j->job_id;
+                const QString state = qs(std::string(api::to_string(j->state)));
+                const qint64 done = j->done;
+                const qint64 total = j->total;
+                const QString kind = qs(std::string(api::to_string(j->kind)));
+                QMetaObject::invokeMethod(
+                    this,
+                    [this, id, state, done, total, kind] {
+                        QVariantList list = jobs_;
+                        bool found = false;
+                        for (QVariant& v : list) {
+                            QVariantMap m = v.toMap();
+                            if (m.value(QStringLiteral("id")).toLongLong() == id) {
+                                m.insert(QStringLiteral("state"), state);
+                                m.insert(QStringLiteral("done"), done);
+                                m.insert(QStringLiteral("total"), total);
+                                m.insert(QStringLiteral("progress"), progress_text(done, total));
+                                v = m;
+                                found = true;
+                            }
+                        }
+                        if (!found) {
+                            list.push_front(QVariantMap{{"id", id},
+                                                        {"kind", kind},
+                                                        {"state", state},
+                                                        {"done", done},
+                                                        {"total", total},
+                                                        {"progress", progress_text(done, total)}});
+                        }
+                        applySection(QStringLiteral("jobs"), list);
+                    },
+                    Qt::QueuedConnection);
+            }
+        }
+        for (int i = 0; i < 20 && !stopping_; ++i) {  // 5 s przed ponownym połączeniem
+            std::this_thread::sleep_for(std::chrono::milliseconds(250));
+        }
+    }
+}
+
+void AdminState::refresh(const QString& section) {
+    post([c = core_, section] { c->refresh(section); }, QStringLiteral("refresh:") + section);
+}
+
+void AdminState::decide(qint64 requestId, bool allow) {
+    post([c = core_, requestId,
+          allow] { c->act(c->client_->decide(requestId, allow), {"requests", "devices"}); },
+         QStringLiteral("decide:%1:%2").arg(requestId).arg(allow ? 1 : 0));
+}
+
+void AdminState::createUser(const QString& login, const QString& password, bool admin) {
+    const api::AdminUserCreate u{utf8(login), utf8(password),
+                                 admin ? api::UserRole::admin : api::UserRole::user, std::nullopt};
+    post([c = core_, u] { c->act(c->client_->create_user(u), {"users"}); },
+         QStringLiteral("createUser:") + login);
+}
+
+void AdminState::setDisabled(qint64 userId, bool disabled) {
+    post([c = core_, userId, disabled] { c->act(c->client_->set_disabled(userId, disabled), {"users"}); },
+         QStringLiteral("setDisabled:%1:%2").arg(userId).arg(disabled ? 1 : 0));
+}
+
+void AdminState::createCode(qint64 userId) {
+    post(
+        [c = core_, userId] {
+            auto r = c->client_->create_enroll_code(userId);
+            if (r) {
+                emit c->code_created(QVariantMap{
+                    {"code", qs(r->code)}, {"link", qs(r->enroll_uri)}, {"expires", when(r->expires_at)}});
+            }
+            c->act(r, {"codes"});
+        },
+        QStringLiteral("createCode:%1").arg(userId));
+}
+
+void AdminState::revokeCode(qint64 codeId) {
+    post([c = core_, codeId] { c->act(c->client_->revoke_enroll_code(codeId), {"codes"}); },
+         QStringLiteral("revokeCode:%1").arg(codeId));
+}
+
+void AdminState::revokeDevice(qint64 deviceId) {
+    post([c = core_, deviceId] { c->act(c->client_->revoke_device(deviceId), {"devices"}); },
+         QStringLiteral("revokeDevice:%1").arg(deviceId));
+}
+
+void AdminState::startGc() {
+    post([c = core_] { c->act(c->client_->start_job(api::ServerJobKind::gc), {"jobs"}); },
+         QStringLiteral("startGc"));
+}
+
+void AdminState::jobAction(qint64 jobId, const QString& action) {
+    const auto a = api::parse<api::ServerJobAction>(utf8(action));
+    if (!a) {
+        return;
+    }
+    post([c = core_, jobId, act = *a] { c->act(c->client_->job_action(jobId, act), {"jobs"}); },
+         QStringLiteral("jobAction:%1:").arg(jobId) + action);
+}
+
+void AdminState::setSetting(const QString& key, int value) {
+    post([c = core_, k = utf8(key), value] { c->act(c->client_->set_setting(k, value), {"settings"}); },
+         QStringLiteral("setSetting:") + key + QStringLiteral(":%1").arg(value));
+}
+
+}  // namespace es::admin::ui
+
+#include "admin_state.moc"
