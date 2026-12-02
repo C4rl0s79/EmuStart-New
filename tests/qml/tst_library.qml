@@ -1,0 +1,138 @@
+import QtQuick
+import QtTest
+import EmuStart
+
+// Biblioteka bez myszy (SPECIFICATION §11): pulpit (panel + siatka) i TV (Cover Flow) samą klawiaturą
+// odwzorowaną jak pad; model: filtr i wyszukiwanie. Dane: tst_main.cpp (70 gier).
+TestCase {
+    id: tc
+    name: "Library"
+    when: windowShown
+    width: 1280
+    height: 720
+
+    property var win: null
+
+    function init() {
+        AppState.tv = false
+        AppState.library.filter = ""
+        AppState.library.search = ""
+        var component = Qt.createComponent("EmuStart", "Main")
+        compare(component.status, Component.Ready, component.errorString())
+        win = component.createObject(null)
+        verify(win !== null)
+        tryVerify(function () { return win.visible }, 5000)
+        // Klawisze trafiają do aktywnego okna: bez tego trafiają do okna poprzedniego testu.
+        win.requestActivate()
+        tryVerify(function () { return win.active }, 5000)
+        tryVerify(function () { return screen().item !== null })
+    }
+
+    function cleanup() {
+        if (win) win.destroy()
+        win = null
+        AppState.tv = false
+    }
+
+    function screen() { return findChild(win.contentItem, "screen") }
+
+    function key(k) {
+        keyClick(k)
+        wait(0)
+    }
+
+    function test_model_filter_and_search() {
+        compare(AppState.library.count, 70)
+        compare(AppState.sources.labelAt(0), "Wszystkie")
+        AppState.library.filter = "sys:snes"
+        compare(AppState.library.count, 20)
+        AppState.library.search = "sNeS 1"
+        compare(AppState.library.count, 10)  // 10–19
+        AppState.library.filter = "src:steam"
+        AppState.library.search = ""
+        compare(AppState.library.count, 12)
+        compare(AppState.library.get(0).system, "Steam")
+        compare(AppState.library.rowOf(999), -1)
+    }
+
+    function test_desktop_keyboard_walk_and_details() {
+        var page = screen().item
+        tryVerify(function () { return page.grid.activeFocus })
+        compare(page.grid.currentIndex, 0)
+        key(Qt.Key_Right); key(Qt.Key_Down)
+        verify(page.grid.currentIndex === 1 + page.grid.columns)
+        var expected = AppState.library.get(page.grid.currentIndex).title
+
+        key(Qt.Key_Return)
+        tryVerify(function () { return win.details !== null })
+        var title = findChild(screen().item, "detailsTitle")
+        compare(title.text, expected.toUpperCase())
+
+        key(Qt.Key_Escape)
+        tryVerify(function () { return win.details === null && screen().item.grid !== undefined })
+        page = screen().item
+        tryCompare(page.grid, "currentIndex", 1 + page.grid.columns)  // powrót na tę samą grę
+
+        // Lewo z pierwszej kolumny → panel; w dół → GOG; prawo → siatka z filtrem GOG.
+        key(Qt.Key_Left)
+        key(Qt.Key_Left)
+        verify(page.sidebar.activeFocus)
+        key(Qt.Key_Down)
+        compare(AppState.library.filter, "src:gog")
+        compare(AppState.library.count, 30)
+        key(Qt.Key_Right)
+        verify(page.grid.activeFocus)
+
+        // Góra z pierwszego wiersza → wyszukiwanie; wpisany tekst filtruje.
+        page.grid.currentIndex = 0
+        key(Qt.Key_Up)
+        verify(page.searchField.activeFocus)
+        keyClick(Qt.Key_2); keyClick(Qt.Key_5)
+        compare(AppState.library.count, 1)
+        key(Qt.Key_Down)
+        verify(page.grid.activeFocus)
+    }
+
+    function test_tv_cover_flow_with_pad_keys_only() {
+        AppState.tv = true
+        tryVerify(function () { return screen().item.flow !== undefined })
+        var page = screen().item
+        tryVerify(function () { return page.flow.activeFocus })
+        compare(page.flow.currentIndex, 0)
+        key(Qt.Key_Right)
+        compare(page.flow.currentIndex, 1, "po pierwszym")
+        key(Qt.Key_Right)
+        compare(page.flow.currentIndex, 2, "po drugim")
+        key(Qt.Key_Left)
+        compare(page.flow.currentIndex, 1)
+        key(Qt.Key_Left); key(Qt.Key_Left)
+        compare(page.flow.currentIndex, AppState.library.count - 1)  // zawija się jak karuzela
+
+        // RB: następny system (GOG), LB wraca do „Wszystkie”.
+        key(Qt.Key_PageDown)
+        compare(AppState.library.filter, "src:gog")
+        compare(page.flow.currentIndex, 0)
+        key(Qt.Key_PageUp)
+        compare(AppState.library.filter, "")
+
+        // Kliknięcie myszą nie zmienia fokusu ani elementu (mysz nie steruje w TV).
+        verify(!page.flow.interactive)
+        mouseClick(page.flow, page.flow.width * 0.9, page.flow.height / 2)
+        compare(page.flow.currentIndex, 0)
+
+        key(Qt.Key_Return)
+        tryVerify(function () { return win.details !== null })
+        key(Qt.Key_Backspace)
+        tryVerify(function () { return win.details === null && screen().item.flow !== undefined })
+    }
+
+    function test_tv_text_scales_with_screen_height() {
+        AppState.tv = true
+        tryVerify(function () { return screen().item.flow !== undefined })
+        win.width = 1920; win.height = 1080
+        var meta = findChild(screen().item, "focusedMeta")
+        tryCompare(meta.font, "pixelSize", 28)
+        win.width = 3840; win.height = 2160
+        tryCompare(meta.font, "pixelSize", 56)  // bez górnego limitu na 4K
+    }
+}

@@ -5,6 +5,48 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 4f-1 — warstwa Qt i ekran biblioteki na pulpicie i w TV (2026-12-02)
+
+Decyzje użytkownika (2026-12-02):
+- pulpit: panel boczny (źródła i systemy z liczbą gier, pasek zadań na dole) + wirtualizowana siatka okładek,
+  szczegóły jako osobny ekran;
+- TV: Cover Flow (pozioma karuzela z perspektywą, systemy przełączane bumperami);
+- motyw z `docs/brand-guidelines.md` (zatwierdzony 2026-11-30);
+- 4f podzielony na 4f-1 (ten plan) i 4f-2 (akcje gry, zadania, ustawienia, rejestracja, zatwierdzanie urządzeń,
+  klucze API, pad SDL3).
+
+Źródło: SPECIFICATION §11 (jedno drzewo widoków, dwa profile, TV bez myszy), §12 (wirtualizacja), ARCHITECTURE §5
+(klient: QML nigdy nie blokuje), ADR 0014 (przenośność, bez `QStandardPaths`), reguły TV z `ui-ux-pro-max-extras`.
+Zmienia / dodaje:
+- **`es_cli_infra`**: `LibraryCache::all()` (lista do UI: id, źródło, system, tytuł, rok, posortowana po `sort_title`).
+- **`client/ui` (`es_ui`, Qt)**:
+  - `LibraryModel` (`QAbstractListModel`): filtr źródła lub systemu i wyszukiwanie po tytule bez wielkości liter;
+  - `SourcesModel`: wpisy panelu („Wszystkie”, GOG, Steam, systemy) z liczbą gier;
+  - `Profile`: `desktop`/`tv`; w TV kursor ukryty i mysz wyłączona jako sterowanie (§11).
+- **QML (`client/qml`)**:
+  - `Theme` (singleton z tokenów marki) i czcionki Bungee / Press Start 2P z `assets/brand/fonts` (licencje OFL
+    obok w dystrybucji);
+  - `LibraryDesktop`: panel boczny, pole wyszukiwania, `GridView` z kafelkami;
+  - `LibraryTv`: `PathView` Cover Flow (tylko transform i przezroczystość), pasek systemów, pasek podpowiedzi z
+    przyciskami pada, marginesy 5% (overscan), tekst ≥ 24 px przy 1080p skalowany wysokością ekranu bez górnego limitu;
+  - `GameDetails`: tytuł, system, rok, przycisk GRAJ (akcje w 4f-2);
+  - kafelek okładki: zastępczy (tytuł na Igliwiu), bo grafiki dochodzą w etapie 7.
+- **Klawiatura jako pad**: strzałki, Enter = A, Esc/Backspace = B, PageUp/PageDown = LB/RB; ta sama obsługa
+  przyjmie pad w 4f-2.
+- **`es-client`**: `<root>` = katalog programu, `client.sqlite` z `<root>/data`, `--tv` albo ustawienie `profile`;
+  bez bazy pusta biblioteka z komunikatem.
+- Testy:
+  - Qt Quick Test (offscreen): przejście siatki i karuzeli samą klawiaturą, Enter otwiera szczegóły, Esc wraca,
+    LB/RB zmienia system, TV ignoruje kliknięcie myszą, filtr i wyszukiwanie w modelu;
+  - zrzuty ekranu 1080p i 4K z pomiarem wielkości tekstu w TV.
+
+Czego NIE dotyka:
+- akcji instalacji, aktualizacji i uruchamiania z UI (4f-2);
+- pada SDL3 (4f-2);
+- grafik i ImageProvider (etap 7);
+- panelu `es-admin` w QML (4g);
+- serwera.
+
 ### Plan: Etap 4e — uruchamianie gry natywnej i sesje gry (2026-12-02)
 
 Decyzja użytkownika (2026-12-02): RuntimeProvisioner i uruchamianie emulatorów przechodzą do 6b, bo zależą od

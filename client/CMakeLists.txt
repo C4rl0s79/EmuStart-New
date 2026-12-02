@@ -23,12 +23,9 @@ if(NOT ES_BUILD_CLIENT STREQUAL "OFF" AND Qt6_FOUND)
   set(ES_CLIENT_ENABLED ON CACHE INTERNAL "es-client i test QML są budowane")
 
   qt_standard_project_setup(REQUIRES 6.8)
+  add_subdirectory(ui)
   qt_add_executable(es-client main/main.cpp)
-  qt_add_qml_module(es-client
-    URI EmuStart
-    VERSION 1.0
-    QML_FILES qml/Main.qml)
-  target_link_libraries(es-client PRIVATE es::common Qt6::Quick)
+  target_link_libraries(es-client PRIVATE es::common es_ui es_uiplugin Qt6::Quick)
   target_compile_features(es-client PRIVATE cxx_std_23)
   es_target_defaults(es-client)
 else()

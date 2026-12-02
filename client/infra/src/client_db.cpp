@@ -210,6 +210,38 @@ db::DbResult<std::optional<api::LibraryItem>> LibraryCache::find(std::int64_t ga
     return std::optional<api::LibraryItem>(std::move(item));
 }
 
+db::DbResult<std::vector<api::LibraryItem>> LibraryCache::all() {
+    auto s = db_->prepare(
+        "SELECT game_id, source, system_id, title, sort_title, year, rev FROM library ORDER BY sort_title, "
+        "game_id");
+    if (!s) {
+        return std::unexpected(std::move(s.error()));
+    }
+    std::vector<api::LibraryItem> out;
+    for (;;) {
+        auto row = s->step();
+        if (!row) {
+            return std::unexpected(std::move(row.error()));
+        }
+        if (!*row) {
+            return out;
+        }
+        api::LibraryItem item;
+        item.id = s->column_int(0);
+        item.source = api::parse<api::GameSource>(s->column_text(1)).value_or(api::GameSource::gog);
+        if (!s->column_is_null(2)) {
+            item.system_id = s->column_text(2);
+        }
+        item.title = s->column_text(3);
+        item.sort_title = s->column_text(4);
+        if (!s->column_is_null(5)) {
+            item.year = static_cast<int>(s->column_int(5));
+        }
+        item.rev = s->column_int(6);
+        out.push_back(std::move(item));
+    }
+}
+
 db::DbResult<std::int64_t> PlayLog::add(std::int64_t game_id, std::int64_t started_at,
                                         std::int64_t ended_at) {
     auto s = db_->prepare(

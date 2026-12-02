@@ -1,18 +1,25 @@
-# Test dymny QML (Qt Quick Test): ładuje client/qml/Main.qml i sprawdza, że okno powstaje. Działa w trybie
-# offscreen, więc nie wymaga ekranu (CI Windows z Qt z install-qt-action).
+# Testy QML (Qt Quick Test): moduł EmuStart (es_ui) z przykładową biblioteką; tryb offscreen, bez ekranu (CI Windows
+# z Qt z install-qt-action).
 # Targety importowane przez find_package są widoczne tylko w katalogu, który je znalazł (i niżej). Klient szuka Qt w
 # client/, a ten katalog jest obok, więc Qt trzeba znaleźć tutaj ponownie (CI run 45632759517: Qt6::QuickTest not found).
 find_package(Qt6 6.8 REQUIRED COMPONENTS Quick QuickTest)
-add_executable(es_qml_smoke tst_main.cpp)
-target_link_libraries(es_qml_smoke PRIVATE Qt6::QuickTest Qt6::Quick)
-target_compile_features(es_qml_smoke PRIVATE cxx_std_23)
-target_compile_definitions(es_qml_smoke PRIVATE QUICK_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+qt_add_executable(es_qml_tests tst_main.cpp)
+target_link_libraries(es_qml_tests PRIVATE Qt6::QuickTest Qt6::Quick es_ui es_uiplugin)
+target_compile_features(es_qml_tests PRIVATE cxx_std_23)
+# Program konsolowy: inaczej wynik testów i komunikaty Qt nie trafiają do ctest.
+set_target_properties(es_qml_tests PROPERTIES AUTOMOC ON WIN32_EXECUTABLE OFF)
+target_compile_definitions(es_qml_tests PRIVATE QUICK_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 # Ostrzeżenia jako błędy tylko w kodzie projektu: makro QUICK_TEST_MAIN pochodzi z Qt.
-es_apply_hardening(es_qml_smoke)
-es_apply_sanitizers(es_qml_smoke)
+es_apply_hardening(es_qml_tests)
+es_apply_sanitizers(es_qml_tests)
 
-add_test(NAME qml.smoke COMMAND es_qml_smoke)
-set_tests_properties(qml.smoke PROPERTIES
+# DLL-e Qt z katalogu instalacji Qt: bez tego lokalnie (Qt spoza PATH) Windows pokazuje okno błędu brakującej
+# biblioteki zamiast porażki testu.
+get_target_property(_es_qmake Qt6::qmake IMPORTED_LOCATION)
+get_filename_component(ES_QT_BIN_DIR "${_es_qmake}" DIRECTORY)
+add_test(NAME qml.ui COMMAND es_qml_tests)
+set_tests_properties(qml.ui PROPERTIES
   LABELS "fast;qml"
   ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
-  TIMEOUT 60)
+  ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${ES_QT_BIN_DIR}"
+  TIMEOUT 120)

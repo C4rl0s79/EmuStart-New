@@ -1,0 +1,23 @@
+pragma Singleton
+import QtQuick
+
+// Jedno miejsce mapowania wejścia na akcje (pad w 4f-2 przyjdzie jako te same akcje): strzałki, Enter = A,
+// Esc/Backspace = B, PageUp/PageDown = LB/RB.
+QtObject {
+    function action(event) {
+        switch (event.key) {
+        case Qt.Key_Up: return "up"
+        case Qt.Key_Down: return "down"
+        case Qt.Key_Left: return "left"
+        case Qt.Key_Right: return "right"
+        case Qt.Key_Return:
+        case Qt.Key_Enter:
+        case Qt.Key_Space: return "accept"
+        case Qt.Key_Escape:
+        case Qt.Key_Backspace: return "back"
+        case Qt.Key_PageUp: return "prev"
+        case Qt.Key_PageDown: return "next"
+        }
+        return ""
+    }
+}
