@@ -1,22 +1,59 @@
 import QtQuick
 
-// Szczegóły gry: tytuł, system, rok, przycisk GRAJ (akcje instalacji i uruchamiania dochodzą w 4f-2). B wraca.
+// Szczegóły gry: okładka, tytuł, system, rok, opis z serwera (w TV 8–10 linii) i akcje zależne od stanu pakietu:
+// ZAINSTALUJ / GRAJ + ODINSTALUJ / WZNÓW; w trakcie zadania postęp i ANULUJ. Lewo/prawo między przyciskami, B wraca.
 FocusScope {
     id: page
 
-    property var game: null
+    property var game: null  // wiersz biblioteki (gameId, title, system, year)
+    property var view: ({})  // AppState.game: package, state, description; pusty = jeszcze się ładuje
+    property bool jobActive: false
     signal closed()
+    signal install()
+    signal play()
+    signal uninstall()
+    signal cancel()
 
     readonly property real u: AppState.tv ? height / 1080 : 1
     readonly property real bodySize: AppState.tv ? 28 * u : 18
+    readonly property bool loaded: view !== undefined && view.gameId !== undefined
+    readonly property string pkgState: loaded ? view.state : ""
+    readonly property bool hasPackage: loaded && view.package.length > 0
+    // Przyciski widoczne w bieżącym stanie, od lewej.
+    readonly property var actions: jobActive ? ["cancel"]
+                                   : !hasPackage ? []
+                                   : pkgState === "installed" ? ["play", "uninstall"]
+                                   : pkgState === "installing" ? ["resume"] : ["install"]
 
-    Component.onCompleted: play.forceActiveFocus()
+    function buttonFor(name) {
+        return {cancel: cancelButton, play: playButton, uninstall: uninstallButton,
+                resume: resumeButton, install: installButton}[name]
+    }
+    function focusFirst() {
+        if (actions.length > 0)
+            buttonFor(actions[0]).forceActiveFocus()
+        else
+            page.forceActiveFocus()
+    }
+    onActionsChanged: focusFirst()
+    Component.onCompleted: focusFirst()
 
     Keys.onPressed: (event) => {
-        if (Input.action(event) === "back") {
+        var a = Input.action(event)
+        if (a === "back") {
             page.closed()
-            event.accepted = true
+        } else if (a === "left" || a === "right") {
+            for (var i = 0; i < actions.length; ++i) {
+                if (buttonFor(actions[i]).activeFocus) {
+                    var j = Math.max(0, Math.min(actions.length - 1, i + (a === "right" ? 1 : -1)))
+                    buttonFor(actions[j]).forceActiveFocus()
+                    break
+                }
+            }
+        } else {
+            return
         }
+        event.accepted = true
     }
 
     Item {
@@ -54,25 +91,51 @@ FocusScope {
                 font.pixelSize: page.bodySize
                 textFormat: Text.PlainText
             }
-            Rectangle {
-                id: play
-                objectName: "playButton"
-                width: label.implicitWidth + 64 * page.u
-                height: label.implicitHeight + 28 * page.u
-                radius: 10 * page.u
-                color: Theme.primary
-                border.color: activeFocus ? Theme.text : Theme.primary
-                border.width: activeFocus ? 4 : 0
-                scale: activeFocus ? 1.04 : 1
-                Behavior on scale { NumberAnimation { duration: 120 } }
-                Text {
-                    id: label
-                    anchors.centerIn: parent
-                    text: "GRAJ"
-                    color: Theme.primaryInk
-                    font.family: Theme.displayFont
-                    font.pixelSize: AppState.tv ? 36 * page.u : 24
-                }
+            Row {
+                objectName: "actions"
+                spacing: 24 * page.u
+                ActionButton { id: installButton; objectName: "install"; text: "ZAINSTALUJ"; size: AppState.tv ? 36 * page.u : 24
+                               visible: page.actions.indexOf("install") >= 0; onActivated: page.install() }
+                ActionButton { id: resumeButton; objectName: "resume"; text: "WZNÓW INSTALACJĘ"; size: AppState.tv ? 36 * page.u : 24
+                               visible: page.actions.indexOf("resume") >= 0; onActivated: page.install() }
+                ActionButton { id: playButton; objectName: "play"; text: "GRAJ"; size: AppState.tv ? 36 * page.u : 24
+                               visible: page.actions.indexOf("play") >= 0; onActivated: page.play() }
+                ActionButton { id: uninstallButton; objectName: "uninstall"; text: "ODINSTALUJ"; primary: false
+                               size: AppState.tv ? 28 * page.u : 18
+                               visible: page.actions.indexOf("uninstall") >= 0; onActivated: page.uninstall() }
+                ActionButton { id: cancelButton; objectName: "cancel"; text: "ANULUJ"; primary: false
+                               size: AppState.tv ? 28 * page.u : 18
+                               visible: page.actions.indexOf("cancel") >= 0; onActivated: page.cancel() }
+            }
+            Text {
+                objectName: "status"
+                width: parent.width
+                wrapMode: Text.WordWrap
+                visible: text.length > 0
+                text: !page.loaded ? "Wczytuję szczegóły…"
+                      : !page.hasPackage ? "Ta gra nie ma jeszcze pakietu do instalacji na tym komputerze." : ""
+                color: Theme.textMuted
+                font.family: Theme.bodyFont
+                font.pixelSize: page.bodySize
+                textFormat: Text.PlainText
+            }
+            JobBar {
+                width: parent.width
+                visible: page.jobActive || AppState.jobMessage.length > 0
+                size: page.bodySize
+            }
+            Text {
+                objectName: "description"
+                width: parent.width
+                text: page.loaded ? page.view.description : ""
+                color: Theme.text
+                font.family: Theme.bodyFont
+                font.pixelSize: page.bodySize
+                lineHeight: 1.25
+                wrapMode: Text.WordWrap
+                maximumLineCount: 10
+                elide: Text.ElideRight
+                textFormat: Text.PlainText
             }
         }
 
@@ -80,7 +143,7 @@ FocusScope {
             visible: AppState.tv
             anchors.bottom: parent.bottom
             textSize: page.bodySize
-            hints: [{button: "A", label: "Graj"}, {button: "B", label: "Wróć"}]
+            hints: [{button: "A", label: "Wybierz"}, {button: "B", label: "Wróć"}]
         }
 
         Text {

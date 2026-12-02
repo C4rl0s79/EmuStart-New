@@ -4,6 +4,7 @@ es_add_library(es_cli_app
   ALIAS es::cli_app
   SOURCES
     src/enrollment.cpp
+    src/game_actions.cpp
     src/launcher.cpp
     src/library_sync.cpp
     src/package_installer.cpp
@@ -15,6 +16,7 @@ es_add_library(es_cli_app
     es::net
   TEST_SOURCES
     tests/test_enrollment.cpp
+    tests/test_game_actions.cpp
     tests/test_launcher.cpp
     tests/test_library_sync.cpp
     tests/test_package_installer.cpp

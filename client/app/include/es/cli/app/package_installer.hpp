@@ -33,7 +33,8 @@ public:
     PackageInstaller(Session& session, db::Database& database, infra::ClientRoot root) noexcept
         : session_(&session), store_(database), root_(std::move(root)) {}
 
-    // `rel_dir` względem <root> (np. `games/<install_dir>`), bez `..` i bez ścieżki bezwzględnej.
+    // `rel_dir` względem <root>, bez `..` i bez ścieżki bezwzględnej; pusty = `games/<install_dir>` z
+    // indeksu.
     [[nodiscard]] ClientResult<void> install(const std::string& package_id, const std::string& rel_dir,
                                              const manifest::Selection& selection,
                                              const InstallOptions& options = {});
@@ -51,6 +52,8 @@ public:
     // Zainstalowany pakiet (stan `installed`) i jego manifest instalacji.
     [[nodiscard]] ClientResult<std::pair<infra::InstalledPackage, manifest::EsManifest>> installed(
         const std::string& package_id);
+    // Stan wpisu pakietu (`installing`, `installed`); nullopt = brak wpisu.
+    [[nodiscard]] ClientResult<std::optional<std::string>> state_of(const std::string& package_id);
     // Katalog pakietu na dysku (`<root>/<rel_dir>`).
     [[nodiscard]] std::filesystem::path dir_of(const infra::InstalledPackage& package) const;
 

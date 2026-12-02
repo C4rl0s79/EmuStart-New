@@ -5,6 +5,40 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 4f-2a — rdzeń klienta w UI: rejestracja, synchronizacja, akcje gry i pasek zadań (2026-12-02)
+
+4f-2 dzielę dalej: 4f-2a (ten plan) i 4f-2b (ustawienia, zatwierdzanie urządzeń przez admina, klucze API, pad SDL3).
+Źródło: ARCHITECTURE §5 (klient: jeden wątek roboczy dla sieci i bazy, Core → Qt wsadowo co 250 ms, QML nigdy nie
+blokuje), §6.1, §6.7, §6.8, SPECIFICATION §11, reguły TV z `ui-ux-pro-max-extras` (opis 8–10 linii).
+Zmienia / dodaje:
+- **`es_cli_app::GameActions`** (bez Qt, testowane przeciw serwerowi w procesie):
+  - szczegóły gry (`GET /games/{id}`);
+  - pakiet gry GOG (`gog:<gog_product_id>`; Steam i emulacja w 6a/6b);
+  - stan pakietu (brak / instalowanie / zainstalowany), instalacja do `games/<install_dir>` z indeksu;
+  - uruchomienie zadania głównego z `goggame-*.info` i wysyłka sesji gry;
+  - deinstalacja.
+- **`PackageInstaller::install`**: pusty `rel_dir` = `games/<install_dir>` z indeksu.
+- **`es_ui::ClientCore`** (wątek roboczy z własnym połączeniem do `client.sqlite`; jedyny piszący):
+  - start: `device.bin` → `Session` → synchronizacja biblioteki → kanał zdarzeń co 250 ms;
+  - rejestracja kodem z QR/linku (`esn-enroll:`) z loginem i hasłem;
+  - polecenia z QML kolejkowane na wątek roboczy;
+  - postęp do UI co ≥ 250 ms;
+  - anulowanie instalacji flagą.
+- **QML**:
+  - ekran rejestracji (link/kod, login, hasło, nazwa urządzenia; pulpit i TV, sama klawiatura);
+  - szczegóły gry z opisem (TV: 8–10 linii) i przyciskami zależnymi od stanu (ZAINSTALUJ / GRAJ / ODINSTALUJ);
+  - pasek zadań z postępem („3,2 z 120 MB”) i anulowaniem.
+- Testy:
+  - Catch2 `GameActions` (szczegóły, pakiet, instalacja, uruchomienie, sesja, deinstalacja) przeciw `es-server`
+    w procesie;
+  - Qt Quick Test: formularz rejestracji samą klawiaturą, przyciski szczegółów według stanu.
+
+Czego NIE dotyka:
+- serwera;
+- Steam i emulacji;
+- ustawień, okna zatwierdzania urządzeń, kluczy API, pada SDL3 (4f-2b);
+- równoległego pobierania (4h).
+
 ### Plan: Etap 4f-1 — warstwa Qt i ekran biblioteki na pulpicie i w TV (2026-12-02)
 
 Decyzje użytkownika (2026-12-02):

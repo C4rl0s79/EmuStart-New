@@ -215,17 +215,13 @@ FocusScope {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        height: 40
+        height: 48
         color: Theme.surface
         border.color: Theme.surfaceRaised
-        Text {
+        JobBar {
             anchors.verticalCenter: parent.verticalCenter
             x: 24
-            text: "Zadania: brak aktywnych  ·  Gier: " + AppState.library.count
-            color: Theme.textMuted
-            font.family: Theme.bodyFont
-            font.pixelSize: 15
-            textFormat: Text.PlainText
+            width: parent.width - 48
         }
     }
 }
