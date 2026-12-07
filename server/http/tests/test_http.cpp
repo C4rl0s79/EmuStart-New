@@ -614,6 +614,65 @@ TEST_CASE("Panel lokalny: AdminDispatcher - kody bledow, limity, sekret bez wart
     CHECK(bad.body().find(secret) == std::string::npos);  // błąd walidacji nie powtarza wartości
 }
 
+TEST_CASE("Panel lokalny: AdminDispatcher - logowanie GOG, status, odlaczenie", "[fast][http][admin][gog]") {
+    Server s;
+    std::filesystem::create_directories(s.media_dir.path);
+    auto secrets = infra::SecretStore::open(s.media_dir.path / "secrets.bin").value();
+    infra::JobStore jobs(s.db);
+    app::AdminService admin(s.store, s.auth, secrets, jobs,
+                            app::AdminConfig{std::string(32, 'a'), std::string(64, 'b'), "h", 1, {}},
+                            [&s] { return s.clock; });
+    int requests = 0;
+    es::srv::gog::GogAuth gog(
+        s.db, secrets,
+        [&requests](const es::net::PublicRequest&) -> es::net::NetResult<es::net::Response> {
+            ++requests;
+            es::net::Response r{bhttp::status::ok, 11};
+            r.body() = R"({"access_token":"a1","refresh_token":"r1","expires_in":3600,"user_id":"42"})";
+            return r;
+        },
+        [&s] { return s.clock; });
+    AdminDispatcher d(admin, &gog);
+    const auto call = [&d](bhttp::verb verb, const std::string& target, const std::string& body = {}) {
+        Request req{verb, target, 11};
+        if (!body.empty()) {
+            req.set(bhttp::field::content_type, "application/json");
+        }
+        req.body() = body;
+        req.prepare_payload();
+        return d.handle(req, "local:S-1-5-21-1");
+    };
+    CHECK(
+        call(bhttp::verb::put, "/api/v1/admin/secrets/gog_client_secret", R"({"value":"x"})").result_int() ==
+        404);  // danych programu Galaxy nie ma na liście sekretów
+    CHECK(call(bhttp::verb::post, "/api/v1/admin/gog/login/start", "{}").result_int() == 413);  // treść 0
+    const Response started = call(bhttp::verb::post, "/api/v1/admin/gog/login/start");
+    REQUIRE(started.result() == bhttp::status::ok);
+    const auto st = es::api::parse_gog_login_start(started.body()).value();
+
+    CHECK(
+        call(bhttp::verb::post, "/api/v1/admin/gog/login/finish", R"({"login_id":")" + st.login_id + R"("})")
+            .result_int() == 422);
+    CHECK(call(bhttp::verb::post, "/api/v1/admin/gog/login/finish",
+               R"({"login_id":"AAAAAAAAAAAAAAAAAAAAAA","code":"abc"})")
+              .result_int() == 404);
+    const Response done = call(bhttp::verb::post, "/api/v1/admin/gog/login/finish",
+                               R"({"login_id":")" + st.login_id +
+                                   R"(","redirect_url":"https://embed.gog.com/on_login_success?code=abc"})");
+    REQUIRE(done.result() == bhttp::status::ok);
+    CHECK(done.body().find("a1") == std::string::npos);
+    CHECK(es::api::parse_gog_status(done.body()).value().state == es::api::GogAccountState::connected);
+    CHECK(requests == 1);
+
+    const Response status = call(bhttp::verb::get, "/api/v1/admin/gog/status");
+    REQUIRE(status.result() == bhttp::status::ok);
+    CHECK(es::api::parse_gog_status(status.body()).value().gog_user_id == "42");
+    CHECK(call(bhttp::verb::delete_, "/api/v1/admin/gog/account").result_int() == 204);
+    CHECK(
+        es::api::parse_gog_status(call(bhttp::verb::get, "/api/v1/admin/gog/status").body()).value().state ==
+        es::api::GogAccountState::disconnected);
+}
+
 TEST_CASE("Panel lokalny: AdminDispatcher - zadania i ustawienia", "[fast][http][admin]") {
     Server s;
     std::filesystem::create_directories(s.media_dir.path);

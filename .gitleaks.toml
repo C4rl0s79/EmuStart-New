@@ -1,10 +1,15 @@
 # Konfiguracja gitleaks (zadanie „Skan sekretów” w .github/workflows/ci.yml, THREAT-MODEL R2-05).
-# Domyślne reguły gitleaks zostają w całości; wyjątek dotyczy wyłącznie testów funkcji redact, które celowo
-# zawierają sztuczne sekrety („kanarki”, np. fałszywe bloki PEM PRIVATE KEY), żeby sprawdzić, że redakcja je usuwa.
-# Nowy plik testów redakcji musi pasować do wzorca niżej; każdy inny plik z sekretem dalej wywala CI.
+# Domyślne reguły gitleaks zostają w całości. Wyjątki: (1) jedna wartość — publiczny `client_secret` programu
+# GOG Galaxy (ten sam w każdej instalacji, nie sekret użytkownika; decyzja 2026-12-07, ADR 0001); (2) testy funkcji
+# redact, które celowo zawierają sztuczne sekrety („kanarki”, np. fałszywe bloki PEM PRIVATE KEY), żeby sprawdzić,
+# że redakcja je usuwa. Nowy plik testów redakcji musi pasować do wzorca niżej; każdy inny sekret dalej wywala CI.
 
 [extend]
 useDefault = true
+
+[[allowlists]]
+description = "Publiczny identyfikator programu GOG Galaxy (client_secret OAuth, ten sam dla wszystkich; ADR 0001, 5a-2)"
+regexes = ['''9d85c43b1482497dbbce61f6e4aa173a433796eeae2ca8c5f6129f2dc4de46d9''']
 
 [[allowlists]]
 description = "Kanarki w testach redakcji sekretów (libs/common/tests/test_redact*.cpp)"

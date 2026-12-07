@@ -230,3 +230,32 @@ TEST_CASE("EventHub: kontrola uprawnien - uniewaznienie 4004, wylogowanie 4001, 
     CHECK(s3->closed == api::ws_close::unauthorized);
     CHECK(h.hub.connections() == 0);
 }
+
+TEST_CASE("EventHub: gog.auth_required tylko do panelu - przy przejsciu stanu i po polaczeniu panelu",
+          "[fast][events]") {
+    Hub h;
+    std::optional<api::GogAuthRequiredEvent> state;
+    h.hub.set_gog([&state] { return state; });
+    auto panel = std::make_shared<Sink>();
+    h.hub.join_panel(panel);
+    h.hub.tick();
+    CHECK(panel->frames.empty());
+
+    state = api::GogAuthRequiredEvent{1'000, "refresh token rejected"};
+    h.hub.tick();
+    h.hub.tick();  // raz na przejście
+    REQUIRE(panel->frames.size() == 1);
+    CHECK(panel->frames[0].type == api::EventType::gog_auth_required);
+    CHECK(std::get<api::GogAuthRequiredEvent>(parse(panel->frames[0]).data) == *state);
+
+    auto late = std::make_shared<Sink>();
+    h.hub.join_panel(late);  // stan trwa: ramka od razu
+    CHECK(late->frames.size() == 1);
+
+    state.reset();
+    h.hub.tick();
+    state = api::GogAuthRequiredEvent{2'000, std::nullopt};  // nowe przejście
+    h.hub.tick();
+    CHECK(panel->frames.size() == 2);
+    CHECK(late->frames.size() == 2);
+}

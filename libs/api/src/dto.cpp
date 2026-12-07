@@ -878,6 +878,25 @@ bool valid_secret_value(std::string_view s) noexcept {
 bool valid_enroll_uri(std::string_view s) noexcept {
     return s.starts_with("esn-enroll:?") && s.size() <= 512 && no_controls(s);
 }
+bool valid_gog_login_id(std::string_view s) noexcept {
+    return s.size() == 22 && all_of_chars(s, is_base64url);
+}
+bool valid_gog_auth_url(std::string_view s) noexcept {
+    return s.starts_with("https://auth.gog.com/") && s.size() <= 2048 && no_controls(s);
+}
+bool valid_gog_redirect_url(std::string_view s) noexcept {
+    return s.starts_with("https://embed.gog.com/on_login_success?") && s.size() <= 4096 && no_controls(s);
+}
+bool valid_gog_last_error(std::string_view s) noexcept {
+    return s.size() <= 512 && no_controls(s);
+}
+bool valid_gog_code(std::string_view s) noexcept {
+    return !s.empty() && s.size() <= 2048 &&
+           all_of_chars(s, [](char c) noexcept { return is_base64url(c) || c == '.' || c == '~'; });
+}
+bool valid_gog_detail(std::string_view s) noexcept {
+    return s.size() <= 256 && no_controls(s);
+}
 bool valid_page_cursor(std::string_view s) noexcept {
     return !s.empty() && s.size() <= 256 && all_of_chars(s, is_base64url);
 }
@@ -1296,6 +1315,15 @@ EventData read_event_data(EventType type, const json::value& v) {
             o.done();
             return j;
         }
+        case EventType::gog_auth_required: {
+            Scope o(v, "/data", {"since", "detail"});
+            GogAuthRequiredEvent e;
+            e.since = o->unix_ms("since");
+            o->require_present("detail");
+            e.detail = o->str_opt("detail", valid_gog_detail, "detail");
+            o.done();
+            return e;
+        }
         case EventType::device_enroll_requested: {
             Scope o(v, "/data", {"request_id", "login", "device_name", "expires_at"});
             EnrollRequestedEvent e;
@@ -1348,6 +1376,8 @@ json::value event_value(const EventData& data) {
                                     {"done", e.done},
                                     {"total", e.total},
                                     {"target", e.target ? json::value(*e.target) : json::value(nullptr)}};
+            } else if constexpr (std::is_same_v<E, GogAuthRequiredEvent>) {
+                return json::object{{"since", e.since}, {"detail", opt_value(e.detail)}};
             } else if constexpr (std::is_same_v<E, EnrollRequestedEvent>) {
                 return json::object{{"request_id", e.request_id},
                                     {"login", e.login},
@@ -1380,6 +1410,8 @@ EventType type_of(const EventData& data) noexcept {
             return EventType::job_progress;
         case 8:
             return EventType::device_enroll_requested;
+        case 9:
+            return EventType::gog_auth_required;
         default:
             return EventType::device_revoked;
     }
@@ -2233,6 +2265,51 @@ ParseResult<EnrollCodeCreate> parse_enroll_code_create(std::string_view body) no
     });
 }
 
+ParseResult<GogLoginStart> parse_gog_login_start(std::string_view body) noexcept {
+    return parse_dto<GogLoginStart>(body, kMaxResponseBody, [](const json::value& v) {
+        Scope o(v, "", {"login_id", "auth_url", "expires_at"});
+        GogLoginStart out;
+        out.login_id = o->str("login_id", valid_gog_login_id, "login_id");
+        out.auth_url = o->str("auth_url", valid_gog_auth_url, "auth_url");
+        out.expires_at = o->unix_ms("expires_at");
+        o.done();
+        return out;
+    });
+}
+
+ParseResult<GogLoginFinish> parse_gog_login_finish(std::string_view body) noexcept {
+    return parse_dto<GogLoginFinish>(body, 8192, [](const json::value& v) {
+        Scope o(v, "", {"login_id", "redirect_url", "code"});
+        GogLoginFinish out;
+        out.login_id = o->str("login_id", valid_gog_login_id, "login_id");
+        out.redirect_url = o->str_opt("redirect_url", valid_gog_redirect_url, "redirect_url");
+        out.code = o->str_opt("code", valid_gog_code, "code");
+        if (out.redirect_url.has_value() == out.code.has_value()) {
+            invalid("", "wymagane dokładnie jedno z redirect_url i code");
+        }
+        o.done();
+        return out;
+    });
+}
+
+ParseResult<GogStatus> parse_gog_status(std::string_view body) noexcept {
+    return parse_dto<GogStatus>(body, kMaxResponseBody, [](const json::value& v) {
+        Scope o(v, "",
+                {"state", "gog_user_id", "products_owned", "products_ingested", "last_library_refresh_at",
+                 "next_check_at", "last_error"});
+        GogStatus out;
+        out.state = o->enum_of<GogAccountState>("state");
+        out.gog_user_id = o->str_opt("gog_user_id", valid_gog_product_id, "gog_user_id");
+        out.products_owned = o->small_int("products_owned", 0, 1'000'000);
+        out.products_ingested = o->small_int("products_ingested", 0, 1'000'000);
+        out.last_library_refresh_at = o->unix_ms_opt("last_library_refresh_at");
+        out.next_check_at = o->unix_ms_opt("next_check_at");
+        out.last_error = o->str_opt("last_error", valid_gog_last_error, "last_error");
+        o.done();
+        return out;
+    });
+}
+
 ParseResult<SecretPut> parse_secret_put(std::string_view body) noexcept {
     return parse_dto<SecretPut>(body, 8192, [](const json::value& v) {
         Scope o(v, "", {"value"});
@@ -2369,6 +2446,32 @@ std::string to_json(const SecretStatusList& v) {
 
 std::string to_json(const SecretPut& v) {
     return dump(json::object{{"value", v.value}});
+}
+
+std::string to_json(const GogLoginStart& v) {
+    return dump(
+        json::object{{"login_id", v.login_id}, {"auth_url", v.auth_url}, {"expires_at", v.expires_at}});
+}
+
+std::string to_json(const GogLoginFinish& v) {
+    json::object o{{"login_id", v.login_id}};
+    if (v.redirect_url) {
+        o["redirect_url"] = *v.redirect_url;
+    }
+    if (v.code) {
+        o["code"] = *v.code;
+    }
+    return dump(o);
+}
+
+std::string to_json(const GogStatus& v) {
+    return dump(json::object{{"state", std::string(to_string(v.state))},
+                             {"gog_user_id", opt_value(v.gog_user_id)},
+                             {"products_owned", v.products_owned},
+                             {"products_ingested", v.products_ingested},
+                             {"last_library_refresh_at", opt_value(v.last_library_refresh_at)},
+                             {"next_check_at", opt_value(v.next_check_at)},
+                             {"last_error", opt_value(v.last_error)}});
 }
 
 const SettingSpec* setting_spec(std::string_view key) noexcept {

@@ -953,6 +953,35 @@ Response AdminDispatcher::handle(const Request& req, std::string_view actor) {
         return id ? reply_void(admin_->revoke_device(*id, actor))
                   : problem(ErrorCode::validation_failed, "device_id");
     }
+    if (gog_ != nullptr && is(bhttp::verb::post, {"gog", "login", "start"})) {
+        if (auto bad = body_ok(0)) {
+            return std::move(*bad);
+        }
+        return reply(gog_->start(),
+                     [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });
+    }
+    if (gog_ != nullptr && is(bhttp::verb::post, {"gog", "login", "finish"})) {
+        if (auto bad = body_ok(8192)) {
+            return std::move(*bad);
+        }
+        // Treść (kod logowania) nie trafia do logów ani `audit_log`.
+        const auto body = api::parse_gog_login_finish(req.body());
+        if (!body) {
+            return from_parse(body);
+        }
+        if (auto r = gog_->finish(*body, actor); !r) {
+            return problem(r.error());
+        }
+        return reply(gog_->status(),
+                     [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });
+    }
+    if (gog_ != nullptr && is(bhttp::verb::get, {"gog", "status"})) {
+        return reply(gog_->status(),
+                     [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });
+    }
+    if (gog_ != nullptr && is(bhttp::verb::delete_, {"gog", "account"})) {
+        return reply_void(gog_->disconnect(actor));
+    }
     if (is(bhttp::verb::get, {"secrets"})) {
         return reply(admin_->secrets(),
                      [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });

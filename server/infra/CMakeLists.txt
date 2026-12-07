@@ -10,6 +10,7 @@ es_add_library(es_srv_infra
     src/cert_store.cpp
     src/content_store.cpp
     src/game_store.cpp
+    src/gog_store.cpp
     src/image_decoder.cpp
     src/job_store.cpp
     src/library_store.cpp

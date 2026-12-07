@@ -77,10 +77,20 @@ TEST_CASE("Ramki zdarzen: odrzucenia - zly JSON, nieznany typ, zakresy, rozmiar"
     const auto unknown = parse_event_frame(R"({"type":"cos.innego","seq":1,"data":{}})", kMaxClientFrame);
     CHECK(unknown.error().code == ErrorCode::validation_failed);
     CHECK(unknown.error().pointer == "/type");
-    // Znany typ bez obsługi w tej wersji (`gog.auth_required`, etap 5a) → odrzucony na `/type`.
-    CHECK(parse_event_frame(R"({"type":"gog.auth_required","seq":1,"data":{}})", kMaxClientFrame)
-              .error()
-              .pointer == "/type");
+    // Znany typ bez obsługi w tej wersji (`game.changed`) → odrzucony na `/type`.
+    CHECK(
+        parse_event_frame(R"({"type":"game.changed","seq":1,"data":{}})", kMaxClientFrame).error().pointer ==
+        "/type");
+    // `gog.auth_required` (5a-2): przykład z events.md §4.8, `detail` wymagane (może być null).
+    const auto gog = parse_event_frame(
+        R"({"type":"gog.auth_required","seq":14,"data":{"since":1764068400000,"detail":"refresh token rejected"}})",
+        kMaxClientFrame);
+    REQUIRE(gog.has_value());
+    CHECK(std::get<GogAuthRequiredEvent>(gog->data) ==
+          GogAuthRequiredEvent{1764068400000, "refresh token rejected"});
+    CHECK_FALSE(
+        parse_event_frame(R"({"type":"gog.auth_required","seq":1,"data":{"since":1}})", kMaxClientFrame)
+            .has_value());
     CHECK_FALSE(parse_event_frame(R"({"type":"ping","seq":0,"data":{"t":1}})", kMaxClientFrame).has_value());
     CHECK_FALSE(
         parse_event_frame(R"({"type":"ping","seq":1,"data":{"t":1,"x":2}})", kMaxClientFrame).has_value());
