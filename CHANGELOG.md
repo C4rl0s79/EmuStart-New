@@ -5,6 +5,30 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 4h-4 — przegląd bezpieczeństwa Etapu 4 i domknięcie braków R4 (2026-12-07)
+
+Źródło: THREAT-MODEL §„Etap 4” (R4-01…R4-14), T-37, T-38, T-39. Przegląd wymagań pokazał trzy braki w kodzie
+klienta; ten krok je zamyka i spisuje stan wszystkich wymagań. Zmienia / dodaje:
+- **R4-07 (T-38)**: `no_reparse(dir, ścieżka)` — żaden istniejący składnik od katalogu gier do pliku (z katalogiem
+  gry i samym plikiem) nie jest punktem ponownej analizy. Sprawdzane przed każdą operacją na pliku gry: budowa
+  (`.es-part`, `.es-new`), podmiana i zmiana nazwy, anulowanie, kroki dziennika aktualizacji (move, case, remove),
+  odczyt do weryfikacji, odinstalowanie (najpierw sprawdzenie wszystkich plików, potem usuwanie).
+- **R4-01 (T-37)**: chunk z błędnym SHA-256 albo rozmiarem pobierany ponownie do 3 razy z rosnącym odstępem
+  (0,2 s, 0,4 s), potem błąd `protocol`; złe bajty nigdy nie trafiają do pliku.
+- **R4-13**: `.es-new` będący punktem ponownej analizy → błąd (przez `no_reparse`); zwykły plik o tej nazwie to
+  pozostałość przerwanej aktualizacji i jest budowany od zera, jak dotąd.
+- **R4-12**: pomiar `[budget]` największego manifestu mieszczącego się w 64 MiB (230 tys. plików). Wynik Release
+  +531 MiB; drzewo JSON odczytu zwalniane przed kontrolnym ponownym zapisem → +343 MiB. Wymóg 200 MB zostaje
+  otwarty (parser strumieniowy, Etap 5); test pilnuje 384 MiB.
+- Testy `fast`: junction jako katalog gry i junction w środku gry przy instalacji, aktualizacji i
+  odinstalowaniu (odmowa, plik poza korzeniem nietknięty); zepsuty chunk w magazynie serwera (3 pobrania, plik
+  docelowy nie powstaje); `.es-new` jako junction.
+- `docs/security/PRZEGLAD-ETAP4.md` (R4-14): R4-01…R4-13 ze stanem i dowodem w testach, rzeczy odłożone.
+
+Czego NIE dotyka:
+- serwera (poza wspólnym `es_manifest`: zakres drzewa JSON w `parse_manifest`);
+- UI (R4-11: interfejs nie wyświetla jeszcze obrazów z danych — stan opisany w przeglądzie).
+
 ### Plan: Etap 4h-3 — strumieniowanie chunków na serwerze i pomiar pamięci (2026-12-07)
 
 Źródło: ARCHITECTURE §5 (serwowanie chunków strumieniowo, bez ładowania pliku do RAM poza buforem 1 MiB),

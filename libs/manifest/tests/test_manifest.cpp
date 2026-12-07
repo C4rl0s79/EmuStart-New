@@ -4,10 +4,16 @@
 #include "es/manifest/manifest.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <windows.h>
+// Po windows.h: psapi korzysta z jego typów.
+#include <psapi.h>
 
+#include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <string>
+#include <thread>
 
 using namespace es::manifest;
 using namespace es::manifest::testing;
@@ -25,6 +31,17 @@ ManifestErrc code_of(const MResult<T>& r) {
 
 ManifestErrc make_code(std::vector<File> files) {
     return code_of(make_manifest(Unit{UnitKind::depot, "u"}, std::move(files)));
+}
+
+std::size_t private_bytes() {
+    PROCESS_MEMORY_COUNTERS_EX pmc{};
+    pmc.cb = sizeof pmc;
+    if (GetProcessMemoryInfo(GetCurrentProcess(),
+                             reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc),  // NOLINT: API Win32
+                             sizeof pmc) == 0) {
+        return 0;
+    }
+    return pmc.PrivateUsage;
 }
 
 EsIndex sample_index(const EsManifest& m) {
@@ -287,4 +304,43 @@ TEST_CASE("Manifest: pomiar skali MaSzyny 74 tys. plikow", "[.][perf]") {
     };
     WARN("rozmiar " << bytes.size() << " B; budowa " << ms(t0, t1) << " ms, zapis " << ms(t1, t2)
                     << " ms, odczyt " << ms(t2, t3) << " ms");
+}
+
+// R4-12: największy manifest, jaki przechodzi limit dokumentu 64 MiB (R3-01); szczyt pamięci prywatnej
+// procesu w trakcie parsowania, próbkowany co 1 ms. Release: 54 MiB, 230 tys. plików → +343 MiB. shortcut:
+// wymóg R4-12 to 200 MB; test pilnuje 384 MiB (brak regresji), parser strumieniowy dopiero w Etapie 5
+// (PRZEGLAD-ETAP4).
+TEST_CASE("Manifest R4-12: manifest blisko 64 MiB, szczyt pamieci przy parsowaniu", "[budget]") {
+    std::string bytes;
+    {
+        std::vector<File> files;
+        for (std::size_t i = 0; i < 230'000; ++i) {
+            File f;
+            f.path = "d" + std::to_string(i % 97) + "/f" + std::to_string(i);
+            f.chunks = {Chunk{sha(std::to_string(i)), 0, 1000, 500, ChunkCompression::zlib}};
+            f.size = 1000;
+            f.sha256 = sha(std::to_string(i));
+            files.push_back(std::move(f));
+        }
+        bytes = serialize(manifest_of(std::move(files)));
+    }
+    REQUIRE(bytes.size() <= std::size_t{64} << 20U);
+    const std::size_t before = private_bytes();
+    std::atomic<bool> done{false};
+    std::size_t peak = before;
+    std::thread sampler([&] {
+        while (!done.load()) {
+            peak = std::max(peak, private_bytes());
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    });
+    {
+        const auto back = parse_manifest(bytes);
+        CHECK(back.has_value());
+    }
+    done = true;
+    sampler.join();
+    WARN("R4-12: manifest " << (bytes.size() >> 20U) << " MiB, szczyt przy parsowaniu +"
+                            << ((peak - before) >> 20U) << " MiB");
+    CHECK(peak - before <= std::size_t{384} << 20U);
 }

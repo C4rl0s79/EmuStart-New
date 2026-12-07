@@ -38,6 +38,9 @@ TEST_CASE("quote_argv: CommandLineToArgvW odtwarza argumenty", "[fast][client]")
         bs + bs + L"\"" + bs,
         L"a" + bs + bs + L"b",
         L"tab\tulator",
+        L"%PATH%",  // R4-08: znaki powłoki przechodzą dosłownie (bez cmd.exe)
+        L"a^b&c|d",
+        L"x & del y",
     };
     CHECK(split(quote_argv(args)) == args);
 }
