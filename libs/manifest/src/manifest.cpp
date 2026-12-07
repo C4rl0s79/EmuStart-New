@@ -258,7 +258,7 @@ void validate_manifest(const EsManifest& m) {
     }
     check_text(m.unit.key, "unit.key");
     if (m.files.size() > kMaxFiles) {
-        raise(ManifestErrc::limit_exceeded, "więcej niż 500 tys. plików");
+        raise(ManifestErrc::limit_exceeded, "więcej niż 1 mln plików");
     }
     std::uint64_t size = 0;
     std::uint64_t chunks = 0;
@@ -603,7 +603,7 @@ MResult<EsManifest> parse_manifest(std::string_view bytes) {
             out.chunks_total = f.uint("chunks_total");
             const json::array& files = f.arr("files");
             if (files.size() > kMaxFiles) {
-                raise(ManifestErrc::limit_exceeded, "więcej niż 500 tys. plików");
+                raise(ManifestErrc::limit_exceeded, "więcej niż 1 mln plików");
             }
             out.files.reserve(files.size());
             for (std::size_t i = 0; i < files.size(); ++i) {

@@ -89,8 +89,9 @@ TEST_CASE("Inflate R3-04: bomba - maly strumien deklarujacy size, dajacy duzo wi
     CHECK(code_of(inflate_chunk(bomb, kMaxChunkSize + 1)) == ManifestErrc::limit_exceeded);
 }
 
-TEST_CASE("Inflate R3-04: dokument 64 MiB przechodzi, 64 MiB + 1 to decompression_limit", "[fast][inflate]") {
-    const std::size_t limit = std::size_t{64} * 1024U * 1024U;
+TEST_CASE("Inflate R3-04: dokument 256 MiB przechodzi, 256 MiB + 1 to decompression_limit",
+          "[fast][inflate]") {
+    const std::size_t limit = kMaxDocumentBytes;
     const std::string exact(limit, 'x');
     const auto z_exact = deflate_bytes(exact, 9);
     const auto ok = inflate_document(z_exact);

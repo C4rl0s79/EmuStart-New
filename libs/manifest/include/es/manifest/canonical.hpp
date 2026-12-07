@@ -18,14 +18,15 @@
 namespace es::manifest {
 
 inline constexpr std::uint64_t kMaxSafeInteger = (std::uint64_t{1} << 53U) - 1U;
-inline constexpr std::size_t kMaxDocumentBytes = std::size_t{64} * 1024U * 1024U;
+inline constexpr std::size_t kMaxDocumentBytes =
+    std::size_t{256} * 1024U * 1024U;  // decyzja 2026-12-07 (R4-12)
 inline constexpr std::size_t kMaxJsonDepth = 32;
 
 // Zapis kanoniczny wartości. Wartość musi spełniać reguły (liczby całkowite w zakresie, bez null i bez
 // ułamków); inaczej `non_canonical`.
 [[nodiscard]] MResult<std::string> to_canonical(const boost::json::value& value);
 
-// Ścisły odczyt: dokument > 64 MiB lub głębokość > 32 → `limit_exceeded`; każde odstępstwo od postaci
+// Ścisły odczyt: dokument > 256 MiB lub głębokość > 32 → `limit_exceeded`; każde odstępstwo od postaci
 // kanonicznej (BOM, białe znaki, kolejność kluczy, duplikat klucza, escape inny niż `"` i `\`, `-0`, ułamek,
 // liczba >= 2^53, `null`, tekst spoza NFC, znak sterujący) → `non_canonical`.
 [[nodiscard]] MResult<boost::json::value> parse_canonical(std::string_view bytes);

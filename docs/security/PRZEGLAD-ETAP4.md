@@ -73,11 +73,13 @@ serwerze, szkielet UI.
 
 ## Otwarte
 
-- **R4-12, budżet 200 MB:** największy manifest mieszczący się w limicie dokumentu 64 MiB (54 MiB, 230 tys. plików)
+- **R4-12, budżet 200 MB:** ~~największy manifest mieszczący się w limicie dokumentu 64 MiB (54 MiB, 230 tys. plików)
   zajmuje przy parsowaniu +343 MiB (Release). Wymóg zakłada 500 tys. plików w 200 MB, a 500 tys. plików nie
   mieści się w 64 MiB, więc wymaganie trzeba uzgodnić z limitem dokumentu. Do decyzji użytkownika w Etapie 5:
   parser strumieniowy (bez drzewa JSON) albo zmiana budżetu. Test `[budget]` pilnuje 384 MiB, żeby nie było
-  regresji.
+  regresji.~~
+  **Zamknięte decyzją użytkownika (2026-12-07), wdrożone w Etapie 5-0:** limit dokumentu 256 MiB, 1 mln plików,
+  bez parsera strumieniowego; budżet ~1,5 GB (Release: 237 MiB → +1561 MiB, próg testu 1,6 GiB).
 - **R4-02, SHA-256 indeksu z `/updates/check`:** klient liczy SHA-256 odebranego indeksu i używa go jako
   identyfikatora wersji (adres chunków). Nie porównuje go z `index_sha256` z odpowiedzi `/updates/check`.
   Podstawienie indeksu wymaga dziś złamania kanału TLS z przypiętym kluczem. Porównanie warto dodać razem

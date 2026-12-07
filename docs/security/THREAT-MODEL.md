@@ -151,7 +151,7 @@ Przepływ: klient zapisuje plik kroków, liczy jego SHA-256, uruchamia `es-eleva
 | T-39 | T: bitmapa chunków i dziennik w `client.sqlite` (wznowienie) | uznanie niepobranych danych za zapisane (stary błąd: „spreparowany indeks wznowień na NAS”, AUDYT-EMUSTARTNXT §7.2) | `chunk_bitmap` w bazie (client-schema) | brak wymogu weryfikacji treści przy wznowieniu | po wznowieniu SHA-256 pliku liczone z faktycznej zawartości pliku przed podmianą; bitmapa to tylko optymalizacja; test R4-04 | W |
 | T-40 | T: podmiana atomowa i dziennik | stan pośredni widoczny dla gry | `update_journal`, `MoveFileExW(REPLACE_EXISTING)` (§6.3) | nazwy `*.es-new` przewidywalne (stary błąd `arcade.py:108,158`) | tworzenie `CREATE_NEW`, bez podążania za reparse, katalog tymczasowy w korzeniu gry | S |
 | T-41 | S/T: manifest/indeks z serwera niezgodny z żądanym | podstawienie innego pakietu | `index_sha256` liczone przez klienta, walidacja kanoniczności (es-manifest-v1 §2) | brak jawnego wymogu sprawdzenia, że `package.id` w indeksie = żądany, a `unit.key` = klucz w indeksie | klient weryfikuje: sha256 odebranego ciała = `index_sha256` z `/updates/check`; `package.id`, `unit.key`, `manifest` zgodne; test R4-02 | W |
-| T-42 | D: bomba manifestu (64 MiB, 500 tys. plików, 4 mln chunków) | wyczerpanie pamięci | limity w es-manifest-v1 §8, inflate z limitem | brak limitów głębokości JSON i pamięci parsera | Boost.JSON z limitem głębokości, `max_size`, własnym `memory_resource` z limitem; fuzzing (R8-01) | S |
+| T-42 | D: bomba manifestu (256 MiB, 1 mln plików, 4 mln chunków) | wyczerpanie pamięci | limity w es-manifest-v1 §8, inflate z limitem | brak limitów głębokości JSON i pamięci parsera | Boost.JSON z limitem głębokości, `max_size`, własnym `memory_resource` z limitem; fuzzing (R8-01) | S |
 | T-43 | D: `requires` (rekurencja gogr → gogr), cykle | pętla instalacji | `requires` tylko statyczne, ≤64 (es-manifest-v1 §8) | brak reguły cykli i uprawnień | wykrywanie cykli, głębokość ≤ 4; `requires` do pakietów wymagających `can_emulate` odrzucane, gdy konto bez prawa | S |
 | T-44 | D: brak miejsca na dysku, ogromny `size` (≤2^48) | zapełnienie dysku | sprawdzenie miejsca + 5% (§6.1 krok 3) | sprawdzenie przed instalacją, nie w trakcie; limit `size` jest teoretyczny | ponowne sprawdzenie przy aktualizacji, błąd `insufficient_space` w trakcie, rezerwacja plików przed zapisem | N |
 
@@ -164,7 +164,7 @@ Przepływ: klient zapisuje plik kroków, liczy jego SHA-256, uruchamia `es-eleva
 | T-47 | T: poisoning dedupe przez `chunk_md5c` | podstawienie innej treści pod znany MD5 skompresowanego (MD5 jest złamany; wystarczy złośliwy wydawca na GOG) | szukanie po `md5c` pomija pobieranie (ARCHITECTURE §6.4 krok 3) | brak kluczowania dodatkowym polem | klucz dedupe `(md5c, csize, size)` oraz, gdy manifest GOG podaje, MD5 po dekompresji; w ingeście zawsze SHA-256 z faktycznych bajtów, a przy trafieniu z `md5c` weryfikacja rozmiarów | S |
 | T-48 | T: zaufanie do CDN GOG (TLS + MD5) | złośliwa gra trafia do magazynu | weryfikacja MD5 → inflate z limitem → SHA-256 (ADR 0001) | SHA-256 liczy serwer, więc pierwszy kontakt to TOFU wobec GOG | zaakceptowane (wydawca = GOG); gdy GOG podaje własne sumy plików, porównać; bez dalszych środków | N |
 | T-49 | T: nazwy extras z URL, `../` | zapis poza magazynem (stary błąd `app.py:2196–2198`) | `safe_rel`/`safe_join` (ADR 0001) | – | test R5-04 (extras z `../`, `..\`, `CON`) | W |
-| T-50 | D: bomba zlib, manifest 64 MiB, v1 `main.bin` z fałszywymi rozmiarami | OOM/dysk | inflate z limitem (ADR 0001) | – | R5-03 | W |
+| T-50 | D: bomba zlib, manifest 256 MiB, v1 `main.bin` z fałszywymi rozmiarami | OOM/dysk | inflate z limitem (ADR 0001) | – | R5-03 | W |
 | T-51 | D: `gog.check_interval` ustawione na 0 przez API | zalew żądań, blokada konta GOG | limit 1 żądanie/s (ARCHITECTURE §6.4) | limit tylko jako konfiguracja | twarde minimum interwału w kodzie; limit globalny nieobchodzony przez `/admin/gog/sync` | S |
 | T-52 | S/SSRF: URL-e z odpowiedzi GOG (CDN, obrazy) | żądania do sieci wewnętrznej | brak | brak allowlisty | jak T-28; `secure_link` tylko HTTPS do hostów z allowlisty | W |
 
@@ -335,7 +335,7 @@ Każdy punkt to test lub sprawdzalny wynik. Tag `[fast]` = `ctest -L fast`; `[ci
 - **R3-01** `[fast]` kanonizacja: dokument z duplikatem klucza, liczbą ≥ 2^53, `-0`, wiodącym zerem, BOM, tekstem nie-NFC, `null` zamiast pominięcia → `non_canonical`; głębokość JSON > 32 → `limit_exceeded`.
 - **R3-02** `[fast]` P1–P9 z es-manifest-v1 §7 oraz test: `unit.key`/`package.id` niezgodne z indeksem → odrzucone.
 - **R3-03** `[fast]` konflikty ścieżek: `duplicate_path`, `path_prefix_conflict`, `ambiguous_path`.
-- **R3-04** `[fast]` inflate: chunk zlib dekompresujący się do `size+1` bajtów → `decompression_limit`; do `size−1` → `size_mismatch`; dane po końcu strumienia → błąd; manifest 64 MiB+1 po dekompresji → `decompression_limit`.
+- **R3-04** `[fast]` inflate: chunk zlib dekompresujący się do `size+1` bajtów → `decompression_limit`; do `size−1` → `size_mismatch`; dane po końcu strumienia → błąd; manifest 256 MiB+1 po dekompresji → `decompression_limit`.
 - **R3-05** `[fast]` chunk o poprawnym MD5 skompresowanego i złym SHA-256 po dekompresji nie wchodzi do magazynu (stan `staging` bez wiersza w `chunks`). Przeniesione do etapu 5a (GogIngest, `chunk_md5c`) decyzją użytkownika z 2026-12-01; w Etapie 3 `ContentStore::put_chunk` odrzuca każdy chunk o złym SHA-256.
 - **R3-06** `[fast]` auth: kod rejestracji nie działa po użyciu i po 10 min; 21. próba w 10 min z jednego adresu blokuje; 21 prób z różnych adresów na jeden kod blokuje kod; `enroll/poll` bez/z błędnym `poll_secret` nie zwraca tokenu; token wydawany raz.
 - **R3-07** `[fast]` unieważnienie urządzenia: `access_token` odrzucony w następnym żądaniu (nie po 1 h); wyłączenie konta tak samo; WS zamknięty po `device.revoked`.
@@ -367,7 +367,7 @@ Każdy punkt to test lub sprawdzalny wynik. Tag `[fast]` = `ctest -L fast`; `[ci
 - **R4-09** `[fast]` pin TLS: niezgodny odcisk → błąd, żadne dane uwierzytelniające nie wychodzą (atrapa serwera rejestruje bajty); pin nie jest nadpisywany automatycznie.
 - **R4-10** `[fast]` log klienta z kanarkami (jak R3-14); w logach nie ma tytułów cudzych okien i URL-i z podpisem.
 - **R4-11** `[fast]` obrazy: `ImageProvider` odpowiada tylko na `image://es/<sha256>` i odrzuca dowolny inny `source`; test QML: `Image { source: "https://…" }` i `file:///…` z danych nie wykonują żądania/odczytu (blokada schematu).
-- **R4-12** `[fast]` limity pamięci/liczby: manifest 500 tys. plików parsowany w limicie 200 MB; `workers × inflight × 2 MiB` nie jest przekroczone.
+- **R4-12** `[fast]` + `[budget]` limity pamięci/liczby (decyzja 2026-12-07): manifest 1 mln plików / 256 MiB parsowany w budżecie ~1,5 GB (Release; parser bez strumieniowania), 1 mln + 1 plików odrzucone; `workers × inflight × 2 MiB` nie jest przekroczone.
 - **R4-13** `[fast]` `*.es-new` tworzone `CREATE_NEW`; istniejący plik/reparse o tej nazwie → błąd, nie nadpisanie.
 - **R4-14** `[ręcznie]` przegląd bezpieczeństwa Etapu 4.
 
@@ -375,7 +375,7 @@ Każdy punkt to test lub sprawdzalny wynik. Tag `[fast]` = `ctest -L fast`; `[ci
 
 - **R5-01** `[fast]` OAuth: wymiana i odświeżenie tokenu wyłącznie przez POST z ciałem; test atrapy GOG zgłasza błąd, gdy `client_secret` lub `refresh_token` pojawi się w query string lub w logu; `finish` bez zgodnego `state` odrzucony.
 - **R5-02** `[fast]` `secure_link` i URL-e z odpowiedzi GOG: host spoza allowlisty, schemat `http`, przekierowanie na adres RFC1918 → odrzucone (SSRF).
-- **R5-03** `[fast]` bomby: manifest 64 MiB+1, chunk deklarujący `size` 32 MiB a dający 1 GiB, `main.bin` v1 z falszywymi rozmiarami, SFC z milionem wpisów → błąd i brak wzrostu pamięci powyżej limitu.
+- **R5-03** `[fast]` bomby: manifest 256 MiB+1, chunk deklarujący `size` 32 MiB a dający 1 GiB, `main.bin` v1 z falszywymi rozmiarami, SFC z milionem wpisów → błąd i brak wzrostu pamięci powyżej limitu.
 - **R5-04** `[fast]` extras: `../x`, `..\x`, `CON`, `a:b`, ścieżka bezwzględna, UNC w nazwie → odrzucone; plik nie powstaje poza magazynem.
 - **R5-05** `[fast]` manifest/meta z polami `clientSecret`, `refreshToken` → po `strip_secrets` nie ma ich w magazynie, w `source_json` ani w odpowiedzi API (test przeszukania całego `store/` i odpowiedzi).
 - **R5-06** `[fast]` dedupe `chunk_md5c`: dwa różne chunki o tym samym `md5c` (konstrukcja testowa przez atrapę), ale innym `csize`/`size` → nie są utożsamiane.
