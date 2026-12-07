@@ -284,7 +284,10 @@ TEST_CASE("ContentStore: wersje do serwowania, manifesty i /updates/check", "[fa
 
     const auto chunk = store.find_chunk(crypto::sha256("gamma")).value();
     REQUIRE(chunk.has_value());
-    CHECK(store.read_chunk(*chunk).value() == "gamma");
+    auto file = store.open_chunk(*chunk).value();
+    std::string bytes(file.csize, '\0');
+    REQUIRE(file.in.read(bytes.data(), static_cast<std::streamsize>(bytes.size())));
+    CHECK(bytes == "gamma");
 
     const std::string i1_hex = crypto::to_hex(t.i1);
     const std::string i2_hex = crypto::to_hex(t.i2);

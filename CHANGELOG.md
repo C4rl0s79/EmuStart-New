@@ -5,6 +5,26 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 4h-3 — strumieniowanie chunków na serwerze i pomiar pamięci (2026-12-07)
+
+Źródło: ARCHITECTURE §5 (serwowanie chunków strumieniowo, bez ładowania pliku do RAM poza buforem 1 MiB),
+`shortcut:` w `ContentStore::read_chunk` z Etapu 3, decyzja 2026-12-01 (pomiar w 4h). Zmienia / dodaje:
+- **`ContentStore::open_chunk`** zamiast `read_chunk`: otwarty plik chunka po sprawdzeniu rozmiaru (`csize`),
+  bez czytania treści; dzierżawa (T-87) żyje razem z plikiem do końca wysyłki.
+- **`PackageService::chunk`** zwraca otwarty plik zamiast bajtów; **`Dispatcher::handle`** dostaje opcjonalne
+  wyjście `FileSlice` (plik, offset, długość, dzierżawa): trasa `getChunk` z nim podaje tylko nagłówki i
+  wycinek (Range jak dotąd), bez niego czyta wycinek do treści (wywołania bez sesji TLS, testy dyspozytora).
+- **Sesja TLS** wysyła `FileSlice` po 1 MiB (`buffer_body`), poza blokadą bazy; błąd odczytu w trakcie zamyka
+  połączenie (długość już wysłana).
+- Test `[budget]` w osobnym procesie serwera (jak R3-19): 8 klientów naraz pobiera chunk 32 MiB, przyrost
+  pamięci prywatnej serwera (najwyższy z próbek) ≤ 64 MiB; wynik w `WARN` i w CHANGELOG po CI.
+  Wynik lokalnie (Debug): przyrost 9,2 MiB przy 8 × 32 MiB (bez strumienia byłoby ~256 MiB).
+
+Czego NIE dotyka:
+- klienta (pobieranie, bitmapa — 4h-2);
+- formatu trasy, nagłówków i kodów błędów `getChunk`;
+- przeglądu bezpieczeństwa Etapu 4 (4h-4).
+
 ### Plan: Etap 4h-2 — równoległa pula pobierania i bitmapa chunków w pliku (2026-12-02)
 
 Reszta 4h dzieli się na 4h-2 (ten plan), 4h-3 (strumieniowanie chunków na serwerze z pomiarem pamięci w osobnym

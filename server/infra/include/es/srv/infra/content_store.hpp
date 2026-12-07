@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <fstream>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -110,6 +111,14 @@ struct StoredChunk {
     std::filesystem::path path;  // tylko `store`: plik chunka w postaci przechowywanej
 };
 
+// Otwarty plik chunka `store` do wysyłki strumieniem (ARCHITECTURE §5): rozmiar sprawdzony, treść nie czytana
+// (sprawdza ją klient). Dzierżawa trzyma chunk z dala od GC, dopóki żyje ten obiekt.
+struct ChunkFile {
+    std::ifstream in;
+    std::uint64_t csize = 0;
+    ChunkLease lease;
+};
+
 class ContentStore {
 public:
     // `dir` = `<server_data>/store`.
@@ -157,10 +166,8 @@ public:
     [[nodiscard]] ContentResult<std::string> read_manifest(const crypto::Sha256Digest& sha) const;
     // Dzierżawa odczytu chunka; brać przed `find_chunk`, żeby GC nie usunął go w trakcie.
     [[nodiscard]] ChunkLease lease(const crypto::Sha256Digest& sha) { return leases_.acquire(sha); }
-    // Bajty chunka `store` w postaci przechowywanej (kontrola `csize`; treść sprawdza klient).
-    // shortcut: cały chunk (≤ 32 MiB) w pamięci; strumień po 1 MiB przy spięciu `es-server` (ARCHITECTURE
-    // §5).
-    [[nodiscard]] ContentResult<std::string> read_chunk(const StoredChunk& chunk);
+    // Plik chunka `store` w postaci przechowywanej, otwarty po kontroli rozmiaru `csize`.
+    [[nodiscard]] ContentResult<ChunkFile> open_chunk(const StoredChunk& chunk);
     // `POST /updates/check`: `changed` = inny `index_sha256` wersji `current`, `gone` = brak pakietu albo
     // `current`. Bez zapisu.
     [[nodiscard]] ContentResult<api::UpdateCheckResponse> check_updates(

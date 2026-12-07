@@ -109,12 +109,12 @@ std::expected<ChunkBody, api::ErrorCode> PackageService::chunk(std::string_view 
     if (!*stored || (*stored)->location != api::ChunkLocation::store) {
         return err(api::ErrorCode::not_found);  // lokalizacje GOG i ROM dochodzą w etapach 5–6
     }
-    // Odczyt pliku bez blokady bazy; dzierżawa chroni chunk przed GC.
-    auto bytes = DbLock::unlocked([&] { return store_->read_chunk(**stored); });
-    if (!bytes) {
+    // Otwarcie pliku bez blokady bazy; dzierżawa w `ChunkFile` chroni chunk przed GC do końca wysyłki.
+    auto file = DbLock::unlocked([&] { return store_->open_chunk(**stored); });
+    if (!file) {
         return internal();
     }
-    return ChunkBody{std::move(*bytes), (*stored)->comp, (*stored)->size};
+    return ChunkBody{std::move(*file), (*stored)->comp, (*stored)->size};
 }
 
 std::expected<api::UpdateCheckResponse, api::ErrorCode> PackageService::check(
