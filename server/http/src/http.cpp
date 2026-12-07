@@ -291,6 +291,16 @@ std::optional<std::string> decode_once(std::string_view s) {
 }
 
 // Jeden zakres `Range: bytes=a-b | a- | -n` w obrębie `size` bajtów → [first, last]; nullopt = zły zakres.
+// Wycinek pliku w pamięci (odpowiedź bez transportu strumieniowego).
+std::optional<std::string> read_slice(FileSlice& slice) {
+    std::string out(static_cast<std::size_t>(slice.length), '\0');
+    slice.file.in.seekg(static_cast<std::streamoff>(slice.offset));
+    if (!slice.file.in.read(out.data(), static_cast<std::streamsize>(out.size()))) {
+        return std::nullopt;
+    }
+    return out;
+}
+
 std::optional<std::pair<std::uint64_t, std::uint64_t>> byte_range(std::string_view header,
                                                                   std::uint64_t size) {
     constexpr std::string_view kUnit = "bytes=";
@@ -387,7 +397,7 @@ std::expected<EventsAdmission, Response> Dispatcher::admit_events(const Request&
     return out;
 }
 
-Response Dispatcher::handle(const Request& req, const Context& ctx) {
+Response Dispatcher::handle(const Request& req, const Context& ctx, std::optional<FileSlice>* stream) {
     if (auto rejected = check_host_and_origin(req)) {
         return std::move(*rejected);
     }
@@ -651,7 +661,7 @@ Response Dispatcher::handle(const Request& req, const Context& ctx) {
             if (!chunk) {
                 return problem(chunk.error());
             }
-            const std::uint64_t csize = chunk->bytes.size();
+            const std::uint64_t csize = chunk->file.csize;
             Response res{bhttp::status::ok, 11};
             res.set(bhttp::field::etag, "\"" + std::string(sha) + "\"");
             res.set(bhttp::field::cache_control, "private, max-age=31536000, immutable");
@@ -659,6 +669,8 @@ Response Dispatcher::handle(const Request& req, const Context& ctx) {
             res.set("X-Es-Chunk-Comp", api::to_string(chunk->comp));
             res.set("X-Es-Chunk-Size", std::to_string(chunk->size));
             res.set(bhttp::field::content_type, "application/octet-stream");
+            std::uint64_t first = 0;
+            std::uint64_t length = csize;
             if (const auto range = req.find(bhttp::field::range); range != req.end()) {
                 const auto r = byte_range(range->value(), csize);
                 if (!r) {
@@ -672,11 +684,20 @@ Response Dispatcher::handle(const Request& req, const Context& ctx) {
                 res.set(bhttp::field::content_range, "bytes " + std::to_string(r->first) + "-" +
                                                          std::to_string(r->second) + "/" +
                                                          std::to_string(csize));
-                res.body() = chunk->bytes.substr(static_cast<std::size_t>(r->first),
-                                                 static_cast<std::size_t>(r->second - r->first + 1));
+                first = r->first;
+                length = r->second - r->first + 1;
+            }
+            FileSlice slice{std::move(chunk->file), first, length};
+            if (stream != nullptr) {
+                res.content_length(length);
+                *stream = std::move(slice);
                 return res;
             }
-            res.body() = std::move(chunk->bytes);
+            auto body = read_slice(slice);
+            if (!body) {
+                return problem(ErrorCode::internal);
+            }
+            res.body() = std::move(*body);
             return res;
         }
         case api::RouteId::checkUpdates: {

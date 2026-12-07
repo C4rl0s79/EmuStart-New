@@ -72,13 +72,23 @@ struct EventsAdmission {
     std::string access_token;
 };
 
+// Wycinek pliku do wysłania przez transport strumieniem (trasa `getChunk`, ARCHITECTURE §5).
+struct FileSlice {
+    infra::ChunkFile file;
+    std::uint64_t offset = 0;
+    std::uint64_t length = 0;
+};
+
 class Dispatcher {
 public:
     Dispatcher(app::AuthService& auth, app::LibraryService& library, app::GameService& games,
                app::MediaService& media, app::PackageService& packages, ServerIdentity identity,
                std::function<app::UnixMs()> now);
 
-    [[nodiscard]] Response handle(const Request& request, const Context& ctx);
+    // `stream` podany: trasa z treścią z pliku zostawia w nim wycinek, a odpowiedź ma tylko nagłówki z
+    // `Content-Length`. Bez niego wycinek trafia do treści odpowiedzi.
+    [[nodiscard]] Response handle(const Request& request, const Context& ctx,
+                                  std::optional<FileSlice>* stream = nullptr);
 
     // Kontrole przed upgrade WebSocket (events.md §2): Host i `Origin` jak dla tras, parametr query → 400,
     // nagłówek `Authorization` sprawdzony od razu (zły → 401). Błąd zwracany jako gotowa odpowiedź.

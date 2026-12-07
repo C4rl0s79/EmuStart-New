@@ -20,7 +20,7 @@
 namespace es::srv::app {
 
 struct ChunkBody {
-    std::string bytes;  // postać przechowywana (`comp`)
+    infra::ChunkFile file;  // postać przechowywana (`comp`), wysyłana strumieniem
     api::ChunkCompression comp = api::ChunkCompression::none;
     std::uint64_t size = 0;  // rozmiar po dekompresji
 };

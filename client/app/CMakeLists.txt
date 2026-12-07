@@ -24,6 +24,7 @@ es_add_library(es_cli_app
     tests/test_library_sync.cpp
     tests/test_package_installer.cpp
     tests/test_portability.cpp
+    tests/test_chunk_budget.cpp
     tests/test_ws_budget.cpp
     tests/test_updates.cpp
   TEST_LINK

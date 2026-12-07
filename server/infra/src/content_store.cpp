@@ -536,17 +536,18 @@ ContentResult<std::string> ContentStore::read_manifest(const Digest& sha) const 
     return read_document(dir_ / document_rel("manifests", sha), sha);
 }
 
-ContentResult<std::string> ContentStore::read_chunk(const StoredChunk& chunk) {
-    const ChunkLease lease = leases_.acquire(chunk.sha256);
+ContentResult<ChunkFile> ContentStore::open_chunk(const StoredChunk& chunk) {
+    ChunkFile out{std::ifstream{}, chunk.csize, leases_.acquire(chunk.sha256)};
     if (chunk.location != api::ChunkLocation::store ||
         chunk.csize > manifest::max_zlib_csize(manifest::kMaxChunkSize)) {
         return fail(ContentErrc::missing, "chunk poza magazynem store");
     }
-    auto bytes = read_file(chunk.path, chunk.csize);
-    if (!bytes || bytes->size() != chunk.csize) {
+    out.in.open(chunk.path, std::ios::binary | std::ios::ate);
+    if (!out.in || static_cast<std::uint64_t>(static_cast<std::streamoff>(out.in.tellg())) != chunk.csize) {
         return fail(ContentErrc::io_error, "brak albo zły rozmiar pliku chunka");
     }
-    return std::move(*bytes);
+    out.in.seekg(0);
+    return out;
 }
 
 ContentResult<api::UpdateCheckResponse> ContentStore::check_updates(

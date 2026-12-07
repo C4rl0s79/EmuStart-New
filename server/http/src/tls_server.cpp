@@ -13,15 +13,18 @@
 #include <boost/beast/core/buffers_to_string.hpp>
 #include <boost/beast/core/flat_buffer.hpp>
 #include <boost/beast/core/tcp_stream.hpp>
+#include <boost/beast/http/buffer_body.hpp>
 #include <boost/beast/http/error.hpp>
 #include <boost/beast/http/parser.hpp>
 #include <boost/beast/http/read.hpp>
+#include <boost/beast/http/serializer.hpp>
 #include <boost/beast/http/write.hpp>
 #include <boost/beast/ssl/ssl_stream.hpp>
 #include <boost/beast/websocket.hpp>
 #include <boost/beast/websocket/ssl.hpp>
 #include <openssl/ssl.h>
 
+#include <algorithm>
 #include <map>
 #include <mutex>
 #include <thread>
@@ -117,14 +120,47 @@ struct TlsServer::Impl {
     std::vector<std::thread> threads;
     std::unique_ptr<PublicGate> gate;
 
-    Response dispatch(const Request& req, const Context& ctx_) {
+    Response dispatch(const Request& req, const Context& ctx_, std::optional<FileSlice>& slice) {
         // Jedno połączenie SQLite: żądania po kolei; wolną pracę trasy wykonują w `DbLock::unlocked`.
         const app::DbLock lock(hub->db_mutex());
         try {
-            return dispatcher->handle(req, ctx_);
+            return dispatcher->handle(req, ctx_, &slice);
         } catch (const std::exception&) {
+            slice.reset();
             return problem(api::ErrorCode::internal);
         }
+    }
+
+    // Wycinek pliku po 1 MiB, poza blokadą bazy (ARCHITECTURE §5). `false`: połączenie do zamknięcia (błąd
+    // zapisu albo odczytu po wysłaniu długości).
+    static awaitable<bool> write_slice(TlsStream& stream, const Response& head, FileSlice& slice) {
+        constexpr std::uint64_t kBuffer = std::uint64_t{1} << 20U;
+        bhttp::response<bhttp::buffer_body> res{head.result(), 11};
+        for (const auto& field : head) {
+            res.set(field.name_string(), field.value());
+        }
+        res.keep_alive(head.keep_alive());
+        res.content_length(slice.length);
+        bhttp::response_serializer<bhttp::buffer_body> sr{res};
+        std::vector<char> buf(static_cast<std::size_t>(std::min(slice.length, kBuffer)));
+        slice.file.in.seekg(static_cast<std::streamoff>(slice.offset));
+        // Pierwszy zapis niesie nagłówek; pusty wycinek to sam nagłówek.
+        std::uint64_t left = slice.length;
+        do {
+            const auto n = static_cast<std::size_t>(std::min<std::uint64_t>(left, buf.size()));
+            if (n > 0 && !slice.file.in.read(buf.data(), static_cast<std::streamsize>(n))) {
+                co_return false;
+            }
+            left -= n;
+            res.body().data = n > 0 ? buf.data() : nullptr;
+            res.body().size = n;
+            res.body().more = left > 0;
+            auto [ec, w] = co_await bhttp::async_write(stream, sr, kTuple);
+            if (ec && ec != bhttp::error::need_buffer) {
+                co_return false;
+            }
+        } while (left > 0);
+        co_return true;
     }
 
     awaitable<void> maintenance_loop() {
@@ -228,9 +264,16 @@ struct TlsServer::Impl {
                 co_return;
             }
             const bool keep_alive = req.keep_alive();
-            Response res = dispatch(req, context);
+            std::optional<FileSlice> slice;  // plik i dzierżawa chunka żyją do końca wysyłki
+            Response res = dispatch(req, context, slice);
             res.version(11);
             res.keep_alive(keep_alive);
+            if (slice) {
+                if (!co_await write_slice(stream, res, *slice) || !keep_alive) {
+                    break;
+                }
+                continue;
+            }
             res.prepare_payload();
             auto [w_ec, w_n] = co_await bhttp::async_write(stream, res, kTuple);
             if (w_ec || !keep_alive) {
