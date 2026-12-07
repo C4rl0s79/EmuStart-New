@@ -5,6 +5,53 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 5 — podział na kroki (2026-12-07, zaakceptowany; kolejność 5a → 5b → 5c → 5d)
+
+Źródło: ETAPY §5, ADR 0001, 0010, 0012, 0016, ARCHITECTURE §6.1, §6.4, §6.6, THREAT-MODEL R5-01…R5-12. Każdy krok
+to osobny PR z planem do akceptacji użytkownika.
+- **5a-1** klient HTTPS do usług zewnętrznych (ten plan, niżej).
+- **5a-2** GogAuth: logowanie w panelu lokalnym (start → wklejony adres z `code=` → finish, `state`), tokeny
+  w `SecretStore`, odświeżanie przez POST, `gog_account.state`, zdarzenie `gog.auth_required` (R5-01).
+- **5a-3** GogApi i harmonogram: `gog_library_refresh` (24 h), sloty `gog_check`, wybór buildu, twarde minimum
+  interwału (T-51).
+- **5a-4** GogIngest v2: manifesty depotów → EsManifest/EsIndex, chunki z CDN przez `secure_link` do
+  `<gog_root>/chunks` (`gog_chunk`, `chunk_md5c`), weryfikacja MD5 → inflate → SHA-256, wersje `staging` →
+  `current`, GC (R5-03, R5-05, R5-06).
+- **5a-5** SFC (`sfc_slice`, migracja). **5a-6** konwersja v1 (`main.bin` przez Range). **5a-7** redist `gogr:*`.
+- **5a-8** extras + `ExtrasClassifier` + korekta w panelu (R5-04, R5-07). **5a-9** opisy „Product Description N”
+  (ADR 0012, R5-11).
+- **5a-10** ekrany GOG i extras w `es-admin` (wygląd do decyzji użytkownika).
+- **5b** przejęcie archiwum GogGui (`gog_adopt`, fazy, ten sam wolumin) i `gog_verify` (R5-08).
+- **5c** klient: GogFinalizer (rejestr, redist przez UAC po Authenticode, ADR 0010), wybór zadania, uruchamianie
+  gier GOG (R5-10).
+- **5d** przegląd bezpieczeństwa Etapu 5 (R5-12); przy okazji R5-09 (opisuje usunięty `es-elevate`) do
+  przepisania pod ADR 0010.
+
+### Plan: Etap 5a-1 — klient HTTPS do usług zewnętrznych (2026-12-07, zaakceptowany)
+
+Źródło: ADR 0001 („Sieć wychodząca”), T-52, R5-02, ARCHITECTURE §10 (≤ 1 żądanie/s do API GOG, ≤ 4 połączenia
+CDN). Dziś `es_net` łączy się tylko z serwerem EmuStart z przypiętym kluczem. Zmienia / dodaje:
+- **`es_net`: `PublicHttpsClient`** (osobna klasa obok `HttpsClient`, wspólny kod HTTP/Beast):
+  - TLS 1.2+ z weryfikacją łańcucha i nazwy hosta; zaufane CA z magazynu Windows (`ROOT`, decyzja użytkownika),
+    w `es_net` wspólnym z klientem (ADR 0020: pobieranie awaryjne grafik);
+  - **allowlista hostów** podawana przez wołającego (dokładna nazwa albo `*.domena`), tylko `https`;
+  - **kontrola adresu po DNS:** odrzucone loopback, RFC 1918, link-local, CGNAT 100.64/10, multicast,
+    nieokreślony, IPv6 ULA/link-local i IPv4 zmapowane w IPv6; połączenie do sprawdzonego adresu (bez drugiego
+    rozwiązywania nazwy, ochrona przed DNS rebinding);
+  - przekierowania: ≤ 3, każde ponownie przez allowlistę i kontrolę adresu, nigdy na `http`;
+  - limit treści odpowiedzi, limit czasu, nagłówki bez `Authorization` po przekierowaniu na inny host;
+  - **limit tempa** na host (np. 1 żądanie/s dla API) i limit równoczesnych połączeń (np. 4 dla CDN),
+    ustawiany przez wołającego;
+  - `Range` (pod v1 `main.bin` w 5a-6) i odpowiedź strumieniowa do pliku (chunki CDN bez trzymania w pamięci).
+- **Testy `fast`** z lokalną atrapą HTTPS (certyfikat testowego CA dodany tylko w teście): host spoza allowlisty,
+  `http`, przekierowanie na 127.0.0.1 / 10.x / 192.168.x / [::1] / 169.254.169.254, 4. przekierowanie, zły
+  certyfikat, zła nazwa hosta, odpowiedź ponad limit, limit tempa i połączeń, brak `Authorization` po
+  przekierowaniu na inny host (R5-02).
+
+Czego NIE dotyka:
+- `HttpsClient` z pinem (klient ↔ serwer EmuStart) ani jego testów;
+- żadnych wywołań GOG (pierwsze w 5a-2); konfiguracji serwera i panelu.
+
 ### Plan: Etap 5-0 — limity dokumentów 256 MiB / 1 mln plików (2026-12-07, zaakceptowany)
 
 Źródło: decyzje użytkownika 2026-12-07 (R4-12, PRZEGLAD-ETAP4 „Otwarte”): manifest do 256 MiB i 1 mln plików,
