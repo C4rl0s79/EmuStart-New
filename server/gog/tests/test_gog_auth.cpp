@@ -25,8 +25,6 @@ namespace bhttp = boost::beast::http;
 namespace {
 
 // Wartości testowe atrapy, nie prawdziwe dane logowania.
-const std::string kClientId = "klient-testowy";
-const std::string kClientSecret = "sekret-klienta-testowy";  // skipcq: SCT-A000
 const std::string kCode = "kod-logowania-123";
 const std::string kAccess1 = "dostep-pierwszy";
 const std::string kRefresh1 = "odswiezenie-pierwsze";  // skipcq: SCT-A000
@@ -115,17 +113,12 @@ struct Fixture {
         return std::make_unique<GogAuth>(
             db, secrets, [this](const auto& r) { return gog(r); }, [this] { return clock; });
     }
-    void set_client() {
-        REQUIRE(secrets.set("gog_client_id", SecretValue(kClientId)).has_value());
-        REQUIRE(secrets.set("gog_client_secret", SecretValue(kClientSecret)).has_value());
-    }
     std::string start() {
         const auto s = auth->start();
         REQUIRE(s.has_value());
         return s->login_id;
     }
     void login() {
-        set_client();
         const std::string id = start();
         REQUIRE(auth->finish({id, "https://embed.gog.com/on_login_success?origin=client&code=" + kCode, {}},
                              kActor)
@@ -146,17 +139,14 @@ struct Fixture {
 
 }  // namespace
 
-TEST_CASE("GogAuth: start bez danych aplikacji GOG - 409; z nimi login_id i auth_url bez sekretu",
-          "[fast][gog]") {
+TEST_CASE("GogAuth: start - login_id, auth_url z identyfikatorem Galaxy, bez sekretu", "[fast][gog]") {
     Fixture f;
-    CHECK(f.auth->start().error() == ErrorCode::conflict);
-    f.set_client();
     const auto s = f.auth->start();
     REQUIRE(s.has_value());
     CHECK(s->login_id.size() == 22);
     CHECK(s->expires_at == f.clock + GogAuth::kLoginTtlMs);
-    CHECK(s->auth_url.starts_with("https://auth.gog.com/auth?client_id=klient-testowy&redirect_uri="));
-    CHECK(s->auth_url.find(kClientSecret) == std::string::npos);
+    CHECK(s->auth_url.starts_with("https://auth.gog.com/auth?client_id=46899977096215655&redirect_uri="));
+    CHECK(s->auth_url.find("client_secret") == std::string::npos);
     CHECK(es::api::parse_gog_login_start(es::api::to_json(*s)).has_value());  // zgodne z kontraktem
     CHECK(f.gog.count() == 0);
 }
@@ -170,7 +160,7 @@ TEST_CASE("GogAuth R5-01: logowanie - kod i sekret tylko w tresci POST, tokeny w
     CHECK(req.url == "https://auth.gog.com/token");
     CHECK(req.body.find("grant_type=authorization_code") != std::string::npos);
     CHECK(req.body.find("code=" + kCode) != std::string::npos);
-    CHECK(req.body.find("client_secret=" + kClientSecret) != std::string::npos);
+    CHECK(req.body.find("&client_secret=") != std::string::npos);
 
     const auto st = f.auth->status();
     REQUIRE(st.has_value());
@@ -184,7 +174,7 @@ TEST_CASE("GogAuth R5-01: logowanie - kod i sekret tylko w tresci POST, tokeny w
 
     const std::string audit = f.audit_text();
     CHECK(audit.find("gog.connect") != std::string::npos);
-    for (const std::string& canary : {kCode, kAccess1, kRefresh1, kClientSecret}) {
+    for (const std::string& canary : {kCode, kAccess1, kRefresh1}) {
         CHECK(audit.find(canary) == std::string::npos);
         CHECK(status_json.find(canary) == std::string::npos);
     }
@@ -198,7 +188,6 @@ TEST_CASE("GogAuth R5-01: logowanie - kod i sekret tylko w tresci POST, tokeny w
 TEST_CASE("GogAuth T-46: zly, wygasly, zastapiony i zuzyty login_id - 404 bez zadania do GOG",
           "[fast][gog]") {
     Fixture f;
-    f.set_client();
     const std::string first = f.start();
     const std::string second = f.start();  // unieważnia pierwszy
     CHECK(f.auth->finish({first, {}, kCode}, kActor).error() == ErrorCode::not_found);
@@ -215,7 +204,6 @@ TEST_CASE("GogAuth T-46: zly, wygasly, zastapiony i zuzyty login_id - 404 bez za
 
 TEST_CASE("GogAuth: adres koncowy bez kodu, z dwoma kodami, zly host w DTO", "[fast][gog]") {
     Fixture f;
-    f.set_client();
     const std::string id = f.start();
     CHECK(f.auth->finish({id, "https://embed.gog.com/on_login_success?origin=client", {}}, kActor).error() ==
           ErrorCode::validation_failed);
@@ -236,7 +224,6 @@ TEST_CASE("GogAuth: adres koncowy bez kodu, z dwoma kodami, zly host w DTO", "[f
 
 TEST_CASE("GogAuth: GOG odrzuca kod - 422; GOG niedostepny - 502 i login_id zostaje", "[fast][gog]") {
     Fixture f;
-    f.set_client();
     std::string id = f.start();
     f.gog.reply = [](const auto&) -> es::net::NetResult<es::net::Response> {
         return std::unexpected(es::net::NetError{es::net::NetErrc::unreachable, "brak"});
@@ -347,7 +334,6 @@ TEST_CASE("GogAuth: odlaczenie usuwa tokeny i stan", "[fast][gog]") {
 }
 
 // Ręczny test na prawdziwym GOG (ukryty, `[.live]`), przed scaleniem 5a-2. Zmienne środowiska:
-//   ES_GOG_CLIENT_ID, ES_GOG_CLIENT_SECRET — dane aplikacji GOG Galaxy;
 //   ES_GOG_REDIRECT_URL — adres końcowy z przeglądarki po zalogowaniu na adresie z `auth_url`
 //   (https://embed.gog.com/on_login_success?origin=client&code=…; kod jest ważny krótko).
 // Sprawdza wymianę kodu i odświeżenie tokenu POST-em. Tokeny trafiają do sejfu w katalogu tymczasowym, który
@@ -363,17 +349,13 @@ TEST_CASE("GogAuth [.live]: logowanie i odswiezenie na prawdziwym auth.gog.com",
         }
         return v;
     };
-    const std::string id = env("ES_GOG_CLIENT_ID");
-    const std::string secret = env("ES_GOG_CLIENT_SECRET");
     const std::string redirect = env("ES_GOG_REDIRECT_URL");
-    if (id.empty() || secret.empty() || redirect.empty()) {
-        SKIP("ustaw ES_GOG_CLIENT_ID, ES_GOG_CLIENT_SECRET i ES_GOG_REDIRECT_URL");
+    if (redirect.empty()) {
+        SKIP("ustaw ES_GOG_REDIRECT_URL");
     }
     Dir dir;
     Database db = migrated();
     SecretStore secrets = SecretStore::open(dir.path / "secrets.bin").value();
-    REQUIRE(secrets.set("gog_client_id", SecretValue(id)).has_value());
-    REQUIRE(secrets.set("gog_client_secret", SecretValue(secret)).has_value());
     es::net::PublicHttpsOptions o;
     o.allowed_hosts = {"auth.gog.com"};
     es::net::PublicHttpsClient http(std::move(o));

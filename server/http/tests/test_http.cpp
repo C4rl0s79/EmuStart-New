@@ -642,11 +642,9 @@ TEST_CASE("Panel lokalny: AdminDispatcher - logowanie GOG, status, odlaczenie", 
         req.prepare_payload();
         return d.handle(req, "local:S-1-5-21-1");
     };
-    CHECK(call(bhttp::verb::post, "/api/v1/admin/gog/login/start").result_int() == 409);  // brak client_id
-    CHECK(call(bhttp::verb::put, "/api/v1/admin/secrets/gog_client_id", R"({"value":"id"})").result_int() ==
-          204);
-    CHECK(call(bhttp::verb::put, "/api/v1/admin/secrets/gog_client_secret", R"({"value":"sekret"})")
-              .result_int() == 204);
+    CHECK(
+        call(bhttp::verb::put, "/api/v1/admin/secrets/gog_client_secret", R"({"value":"x"})").result_int() ==
+        404);  // danych programu Galaxy nie ma na liście sekretów
     CHECK(call(bhttp::verb::post, "/api/v1/admin/gog/login/start", "{}").result_int() == 413);  // treść 0
     const Response started = call(bhttp::verb::post, "/api/v1/admin/gog/login/start");
     REQUIRE(started.result() == bhttp::status::ok);

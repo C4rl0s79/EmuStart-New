@@ -16,6 +16,11 @@ namespace json = boost::json;
 namespace bhttp = boost::beast::http;
 
 constexpr std::string_view kTokenUrl = "https://auth.gog.com/token";
+// Identyfikator programu GOG Galaxy (decyzja użytkownika 2026-12-07, ADR 0001): publiczny, ten sam w każdej
+// instalacji Galaxy, w GogGui i w otwartych klientach GOG; nie jest sekretem użytkownika ani serwera.
+// Użytkownik loguje się tylko w przeglądarce. Wyjątek gitleaks: .gitleaks.toml.
+constexpr std::string_view kClientId = "46899977096215655";
+constexpr std::string_view kClientSecret = "9d85c43b1482497dbbce61f6e4aa173a433796eeae2ca8c5f6129f2dc4de46d9";
 constexpr std::string_view kRedirectUri = "https://embed.gog.com/on_login_success?origin=client";
 constexpr std::size_t kMaxTokenResponse = std::size_t{64} * 1024;
 constexpr std::int64_t kMaxExpiresInS = 30LL * 24 * 60 * 60;
@@ -138,20 +143,7 @@ GogAuth::GogAuth(infra::Database& db, infra::SecretStore& secrets, GogTransport 
     }
 }
 
-std::optional<std::pair<infra::SecretValue, infra::SecretValue>> GogAuth::client() const {
-    auto id = secrets_->get(api::to_string(api::SecretName::gog_client_id));
-    auto secret = secrets_->get(api::to_string(api::SecretName::gog_client_secret));
-    if (!id || !secret) {
-        return std::nullopt;
-    }
-    return std::pair{std::move(*id), std::move(*secret)};
-}
-
 GogResult<api::GogLoginStart> GogAuth::start() {
-    const auto c = client();
-    if (!c) {
-        return std::unexpected(api::ErrorCode::conflict);
-    }
     auto id = crypto::random_token(16);  // 16 bajtów = 22 znaki base64url
     if (!id) {
         return std::unexpected(api::ErrorCode::internal);
@@ -161,7 +153,7 @@ GogResult<api::GogLoginStart> GogAuth::start() {
         const std::lock_guard lock(mu_);
         pending_ = Pending{*id, expires_at};  // poprzedni `login_id` przestaje działać
     }
-    std::string url = "https://auth.gog.com/auth?client_id=" + encode(c->first.reveal()) +
+    std::string url = "https://auth.gog.com/auth?client_id=" + encode(kClientId) +
                       "&redirect_uri=" + encode(kRedirectUri) + "&response_type=code&layout=client2";
     return api::GogLoginStart{std::move(*id), std::move(url), expires_at};
 }
@@ -235,13 +227,9 @@ GogResult<void> GogAuth::finish(const api::GogLoginFinish& req, std::string_view
     if (!code || !valid_code(*code)) {
         return std::unexpected(api::ErrorCode::validation_failed);
     }
-    const auto c = client();
-    if (!c) {
-        return std::unexpected(api::ErrorCode::conflict);
-    }
-    const std::string form =
-        "client_id=" + encode(c->first.reveal()) + "&client_secret=" + encode(c->second.reveal()) +
-        "&grant_type=authorization_code&code=" + encode(*code) + "&redirect_uri=" + encode(kRedirectUri);
+    const std::string form = "client_id=" + encode(kClientId) + "&client_secret=" + encode(kClientSecret) +
+                             "&grant_type=authorization_code&code=" + encode(*code) +
+                             "&redirect_uri=" + encode(kRedirectUri);
     Tokens t;
     const Exchange r = app::DbLock::unlocked([&] { return exchange(form, t); });
     const std::lock_guard lock(mu_);
@@ -357,16 +345,13 @@ GogResult<infra::SecretValue> GogAuth::access_token() {
             return cache_->access;
         }
     }
-    const auto c = client();
     bool have_tokens = false;
     {
         const std::lock_guard lock(mu_);
         have_tokens = cache_.has_value();
     }
-    if (!have_tokens || !c) {
-        return std::unexpected(
-            require_auth(!c ? "brak gog_client_id albo gog_client_secret" : "brak tokenów GOG w sejfie")
-                .error());
+    if (!have_tokens) {
+        return std::unexpected(require_auth("brak tokenów GOG w sejfie").error());
     }
     // Jedno odświeżenie naraz; kolejne wołanie po odblokowaniu bierze już nowy token z pamięci.
     std::optional<Tokens> fresh;
@@ -385,8 +370,8 @@ GogResult<infra::SecretValue> GogAuth::access_token() {
             }
             refresh = std::string(cache_->refresh.reveal());
         }
-        const std::string form = "client_id=" + encode(c->first.reveal()) +
-                                 "&client_secret=" + encode(c->second.reveal()) +
+        const std::string form = "client_id=" + encode(kClientId) +
+                                 "&client_secret=" + encode(kClientSecret) +
                                  "&grant_type=refresh_token&refresh_token=" + encode(refresh);
         Tokens t;
         r = exchange(form, t);

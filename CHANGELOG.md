@@ -34,8 +34,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
   wołaniach; `invalid_grant` → `auth_required` + zdarzenie; odłączenie usuwa tokeny; kanarki: tokeny i kod nie
   pojawiają się w odpowiedziach API, `audit_log` ani w logu serwera.
 
-Decyzje użytkownika: `client_id` i `client_secret` aplikacji GOG Galaxy wpisywane w panelu (`SecretName` +
-`gog_client_id`, `gog_client_secret`; bez nich `login/start` → 409), nie w repozytorium; test na prawdziwym GOG
+Decyzje użytkownika: `client_id` i `client_secret` aplikacji GOG Galaxy są stałymi w kodzie (publiczny
+identyfikator programu; użytkownik serwera nie jest z góry znany i loguje się tylko w przeglądarce; wcześniejszy
+wariant „wpisywane w panelu” odrzucony tego samego dnia); jedno konto GOG na serwer; test na prawdziwym GOG
 (ręczny `[.live]`, logowanie w przeglądarce robi użytkownik) przed scaleniem.
 
 Wykonanie: `GogStore` (infra, `gog_account` i liczniki `gog_products`); `GogAuth` dostaje transport

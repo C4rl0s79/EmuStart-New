@@ -1,8 +1,9 @@
 #pragma once
 
 // Logowanie serwera do GOG (ADR 0001 „Konto i tokeny”, admin-local.yaml `/admin/gog/*`, T-46, R5-01).
-// - `client_id` i `client_secret` aplikacji GOG Galaxy wpisuje administrator (`SecretName` gog_client_id,
-//   gog_client_secret); nie ma ich w repozytorium.
+// - Jedno konto GOG na serwer. Użytkownik (nieznany z góry) loguje się tylko w przeglądarce na stronie GOG;
+//   hasło nie trafia na serwer. `client_id` i `client_secret` to publiczny identyfikator programu GOG Galaxy,
+//   stałe w kodzie.
 // - `login_id` zastępuje `state` OAuth (GOG nie oddaje `state` w adresie końcowym): jeden naraz, w pamięci,
 //   ważny 10 min, jednorazowy.
 // - Kod i tokeny idą wyłącznie w treści POST (formularz), nigdy w adresie; tokeny w `SecretStore` (wpis
@@ -42,7 +43,6 @@ public:
     GogAuth(infra::Database& db, infra::SecretStore& secrets, GogTransport transport,
             std::function<std::int64_t()> now);
 
-    // Brak `gog_client_id` / `gog_client_secret` → conflict.
     [[nodiscard]] GogResult<api::GogLoginStart> start();
     // Zły, wygasły albo zastąpiony `login_id` → not_found; GOG odrzucił kod → validation_failed (422);
     // GOG niedostępny albo odpowiedź niezrozumiała → upstream_unavailable (502).
@@ -72,7 +72,6 @@ private:
     enum class Exchange : std::uint8_t { ok, rejected, unavailable };
 
     [[nodiscard]] Exchange exchange(const std::string& form, Tokens& out);
-    [[nodiscard]] std::optional<std::pair<infra::SecretValue, infra::SecretValue>> client() const;
     [[nodiscard]] GogResult<void> save(const Tokens& t, api::GogAccountState state);
     GogResult<void> require_auth(std::string detail);
     void audit(std::string_view actor, std::string_view action);
