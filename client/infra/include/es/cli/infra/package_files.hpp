@@ -22,6 +22,9 @@ using FileResult = std::expected<T, std::string>;
 class OffsetFile {
 public:
     [[nodiscard]] static FileResult<OffsetFile> create(const std::filesystem::path& file);
+    // Własny niedokończony plik (wznowienie z bitmapą): tylko zwykły plik, punkt ponownej analizy odrzucony
+    // (T-40).
+    [[nodiscard]] static FileResult<OffsetFile> open_existing(const std::filesystem::path& file);
     OffsetFile(OffsetFile&& other) noexcept;
     OffsetFile& operator=(OffsetFile&& other) noexcept;
     OffsetFile(const OffsetFile&) = delete;

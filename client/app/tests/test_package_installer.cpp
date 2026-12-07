@@ -5,6 +5,9 @@
 #include "es/cli/app/package_installer.hpp"
 #include "es/cli/infra/client_db.hpp"
 
+#include <atomic>
+#include <thread>
+
 using namespace es::cli;
 using namespace es_cli_test;
 namespace fs = std::filesystem;
@@ -85,8 +88,9 @@ TEST_CASE("Instalacja: wstrzymanie i wznowienie, anulowanie usuwa pliki planu", 
     Client c(f);
 
     // Wstrzymanie po pierwszym pliku: stan `installing`, gotowy plik zostaje.
-    int chunks = 0;
+    std::atomic<int> chunks{0};
     app::InstallOptions pause;
+    pause.workers = 1;                           // kolejność chunków jak w opisie poniżej
     pause.pause = [&] { return ++chunks > 3; };  // 3 chunki = game.exe (2) + pierwszy następnego pliku
     CHECK(c.installer.install("gog:7", "games/Gra", {}, pause).error().code == app::ClientErrc::paused);
     CHECK(c.store.find("gog:7").value()->state == "installing");
@@ -97,10 +101,109 @@ TEST_CASE("Instalacja: wstrzymanie i wznowienie, anulowanie usuwa pliki planu", 
 
     // Anulowanie nowej instalacji w innym katalogu: pliki planu i wpis znikają.
     REQUIRE(c.installer.uninstall("gog:7").has_value());
-    int n = 0;
+    std::atomic<int> n{0};
     app::InstallOptions cancel;
     cancel.cancel = [&] { return ++n > 2; };
     CHECK(c.installer.install("gog:7", "games/Inna", {}, cancel).error().code == app::ClientErrc::cancelled);
     CHECK_FALSE(fs::exists(c.root.root / "games" / "Inna" / "bin" / "game.exe"));
     CHECK_FALSE(c.store.find("gog:7").value().has_value());
+}
+
+namespace {
+
+// Plik z wieloma chunkami o różnej treści (pula pobierania i bitmapa).
+std::vector<std::string> pieces(int n, std::size_t size) {
+    std::vector<std::string> out;
+    for (int i = 0; i < n; ++i) {
+        out.emplace_back(size, static_cast<char>('a' + i % 26));
+        out.back() += std::to_string(i);
+    }
+    return out;
+}
+
+std::string joined(const std::vector<std::string>& parts) {
+    std::string out;
+    for (const auto& p : parts) {
+        out += p;
+    }
+    return out;
+}
+
+}  // namespace
+
+TEST_CASE("Pula pobierania: chunki pliku w wielu watkach, postep do konca", "[fast][client]") {
+    Fixture f;
+    const auto parts = pieces(40, 20'000);
+    es_cli_test::publish(f, {{"big.bin", parts, true}}, "1");
+    fs::create_directories(f.dir.path / "klient" / "data");
+    Client c(f);
+    std::atomic<int> fetched{0};
+    std::uint64_t last = 0;
+    app::InstallOptions o;
+    o.workers = 6;
+    o.fetched = [&](std::uint64_t) { ++fetched; };
+    o.progress = [&](std::uint64_t done, std::uint64_t total) {
+        CHECK(done >= last);  // pod blokadą: postęp nie cofa się
+        last = done;
+        CHECK(done <= total);
+    };
+    REQUIRE(c.installer.install("gog:7", "games/Gra", {}, o).has_value());
+    CHECK(fetched == 40);
+    CHECK(last == joined(parts).size());
+    CHECK(read_file(c.game() / "big.bin") == joined(parts));
+}
+
+TEST_CASE("Bitmapa chunkow: wznowienie w srodku pliku pobiera tylko brakujace, zly chunk ponownie",
+          "[fast][client]") {
+    Fixture f;
+    const auto parts = pieces(30, 10'000);
+    es_cli_test::publish(f, {{"big.bin", parts}}, "1");
+    fs::create_directories(f.dir.path / "klient" / "data");
+    Client c(f);
+
+    // Pauza po 12 chunkach (jeden wątek: dokładnie chunki 0–11 w bitmapie).
+    std::atomic<int> seen{0};
+    app::InstallOptions first;
+    first.workers = 1;
+    first.pause = [&] { return ++seen > 12; };
+    CHECK(c.installer.install("gog:7", "games/Gra", {}, first).error().code == app::ClientErrc::paused);
+    const fs::path part = c.game() / "big.bin.es-part";
+    REQUIRE(fs::exists(part));
+
+    // Zepsuty bajt w chunku 3 (w bitmapie): przy wznowieniu SHA-256 z pliku się nie zgadza → pobrany
+    // ponownie.
+    {
+        std::fstream io(part, std::ios::in | std::ios::out | std::ios::binary);
+        io.seekp(static_cast<std::streamoff>(3 * parts[0].size() + 5));
+        io.put('Z');
+    }
+    std::atomic<int> fetched{0};
+    app::InstallOptions second;
+    second.workers = 4;
+    second.fetched = [&](std::uint64_t) { ++fetched; };
+    REQUIRE(c.installer.install("gog:7", "games/Gra", {}, second).has_value());
+    CHECK(fetched == 30 - 12 + 1);  // brakujące 18 + zepsuty
+    CHECK(read_file(c.game() / "big.bin") == joined(parts));
+    CHECK(c.installer.verify("gog:7").value().empty());
+}
+
+TEST_CASE("Session: zadania z wielu watkow naraz", "[fast][client]") {
+    Fixture f;
+    app::Session session(enrolled(f), quick());
+    std::atomic<int> ok{0};
+    std::vector<std::thread> threads;
+    for (int t = 0; t < 8; ++t) {
+        threads.emplace_back([&] {
+            for (int i = 0; i < 5; ++i) {
+                const auto r = session.send({bhttp::verb::get, "/api/v1/library", {}, std::nullopt});
+                if (r && r->result() == bhttp::status::ok) {
+                    ++ok;
+                }
+            }
+        });
+    }
+    for (auto& t : threads) {
+        t.join();
+    }
+    CHECK(ok == 40);
 }

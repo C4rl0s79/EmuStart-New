@@ -1,6 +1,7 @@
 #include "es/cli/app/enrollment.hpp"
 
 #include "es/api/dto.hpp"
+#include "es/crypto/ct.hpp"
 #include "es/crypto/hex.hpp"
 
 #include <boost/beast/http/verb.hpp>
@@ -173,7 +174,15 @@ Session::Session(infra::DeviceIdentity identity, const net::HttpsOptions& http, 
       http_(client_for(identity_.endpoints, identity_.spki_sha256, identity_.host, http)),
       clock_(clock ? std::move(clock) : Clock([] { return std::chrono::steady_clock::now(); })) {}
 
-ClientResult<std::string> Session::refresh() {
+ClientResult<std::string> Session::refresh(const std::optional<std::string>& seen) {
+    const std::lock_guard lock(token_mu_);
+    if (seen && token_ && !crypto::ct_equal(*token_, *seen) && clock_() < renew_at_) {
+        return *token_;  // inny wątek już odnowił token po tym samym 401
+    }
+    return refresh_locked();
+}
+
+ClientResult<std::string> Session::refresh_locked() {
     const auto res =
         http_.send(post("/api/v1/auth/token", api::to_json(api::TokenRequest{identity_.device_token})));
     if (!res) {
@@ -193,18 +202,21 @@ ClientResult<std::string> Session::refresh() {
 }
 
 ClientResult<std::string> Session::access_token() {
+    const std::lock_guard lock(token_mu_);
     if (token_ && clock_() < renew_at_) {
         return *token_;
     }
-    return refresh();
+    return refresh_locked();
 }
 
 ClientResult<net::Response> Session::send(net::Request request) {
+    std::optional<std::string> rejected;
     for (int attempt = 0; attempt < 2; ++attempt) {
-        auto token = attempt == 0 ? access_token() : refresh();
+        auto token = attempt == 0 ? access_token() : refresh(rejected);
         if (!token) {
             return std::unexpected(std::move(token.error()));
         }
+        rejected = *token;
         request.bearer = std::move(*token);
         auto res = http_.send(request);
         if (!res) {

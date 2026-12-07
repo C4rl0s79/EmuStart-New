@@ -10,11 +10,13 @@
 #include <boost/beast/http/string_body.hpp>
 #include <boost/beast/http/verb.hpp>
 
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -70,10 +72,11 @@ public:
                 HttpsOptions options = {});
 
     // Odpowiedź HTTP każdego statusu (4xx/5xx to też odpowiedź); błąd tylko dla sieci, TLS i protokołu.
+    // Bezpieczne z wielu wątków naraz: każde żądanie ma własne połączenie.
     [[nodiscard]] NetResult<Response> send(const Request& request);
 
     // Adres, który odpowiedział ostatnio (próbowany jako pierwszy przy następnym żądaniu).
-    [[nodiscard]] const Endpoint& preferred() const { return endpoints_.at(preferred_); }
+    [[nodiscard]] const Endpoint& preferred() const { return endpoints_.at(preferred_->load()); }
 
 private:
     [[nodiscard]] NetResult<Response> attempt(const Endpoint& endpoint, const Request& request) const;
@@ -82,7 +85,8 @@ private:
     std::string spki_sha256_;
     std::string host_header_;
     HttpsOptions options_;
-    std::size_t preferred_ = 0;
+    // Wspólne dla wątków pobierania; w unique_ptr, żeby klient zostawał przenośny (move).
+    std::unique_ptr<std::atomic<std::size_t>> preferred_ = std::make_unique<std::atomic<std::size_t>>(0);
 };
 
 }  // namespace es::net

@@ -28,6 +28,22 @@ FileResult<OffsetFile> OffsetFile::create(const std::filesystem::path& file) {
     return OffsetFile(h);
 }
 
+FileResult<OffsetFile> OffsetFile::open_existing(const std::filesystem::path& file) {
+    // Odczyt współdzielony: wznowienie sprawdza chunki z bitmapy, czytając ten sam plik.
+    HANDLE h = CreateFileW(file.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                           FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (h == INVALID_HANDLE_VALUE) {  // NOLINT(performance-no-int-to-ptr): stała Win32
+        return win_fail("nie można otworzyć pliku " + file.filename().string());
+    }
+    OffsetFile out(h);
+    BY_HANDLE_FILE_INFORMATION info{};
+    if (GetFileInformationByHandle(h, &info) == 0 ||
+        (info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) != 0) {
+        return std::unexpected("plik " + file.filename().string() + " nie jest zwykłym plikiem");
+    }
+    return out;
+}
+
 OffsetFile::OffsetFile(OffsetFile&& other) noexcept : handle_(std::exchange(other.handle_, nullptr)) {}
 
 OffsetFile& OffsetFile::operator=(OffsetFile&& other) noexcept {

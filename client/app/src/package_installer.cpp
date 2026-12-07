@@ -9,10 +9,13 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
 #include <system_error>
+#include <thread>
 #include <utility>
 
 namespace es::cli::app {
@@ -114,6 +117,12 @@ fs::path file_in(const fs::path& dir, const std::string& rel) {
     return dir / fs::path(std::u8string(rel.begin(), rel.end())).make_preferred();
 }
 
+// Nazwa pliku jako UTF-8 (ścieżka względna dla `local_chunk`).
+std::string utf8_name(const fs::path& p) {
+    const std::u8string u = p.filename().u8string();
+    return {u.begin(), u.end()};
+}
+
 fs::path with_suffix(const fs::path& target, const char* suffix) {
     auto p = target;
     p += suffix;
@@ -191,52 +200,138 @@ struct Progress {
     std::uint64_t total = 0;
 };
 
-// Plik z planu do `tmp` (tworzony od zera, T-40): chunki lokalne albo z serwera, potem SHA-256 całego pliku.
+// Bitmapa chunków pliku (bit i = chunk i w planie pliku) i jej zapis co ≤ 1 s (ARCHITECTURE §6.1 pkt 4).
+struct ChunkResume {
+    std::vector<std::uint8_t> bitmap;
+    std::function<void(const std::vector<std::uint8_t>&)> save;
+};
+
+bool bit(const std::vector<std::uint8_t>& bitmap, std::size_t i) {
+    return i / 8 < bitmap.size() && ((bitmap[i / 8] >> (i % 8)) & 1U) != 0;
+}
+
+void set_bit(std::vector<std::uint8_t>& bitmap, std::size_t i) {
+    if (bitmap.size() <= i / 8) {
+        bitmap.resize(i / 8 + 1, 0);
+    }
+    bitmap[i / 8] = static_cast<std::uint8_t>(bitmap[i / 8] | (1U << (i % 8)));
+}
+
+// Plik z planu do `tmp` (T-40: tworzony od zera, a przy wznowieniu z bitmapą otwierany tylko jako zwykły
+// plik): chunki lokalne albo z serwera, pobierane równolegle przez `options.workers` wątków; chunki z bitmapy
+// sprawdzane SHA-256 z pliku (T-39); na końcu SHA-256 całego pliku.
 ClientResult<void> build_file(Session& session, const Resolved& r, const mf::FilePlan& fp,
                               const fs::path& tmp, const fs::path& dir, const InstallOptions& options,
-                              Progress& progress) {
+                              Progress& progress, ChunkResume* resume = nullptr) {
     std::error_code ec;
     fs::create_directories(tmp.parent_path(), ec);
     if (ec) {
         return fail(ClientErrc::disk, "katalog " + fp.target.path + ": " + ec.message());
     }
-    fs::remove(tmp, ec);  // nasz niedokończony plik z przerwanego przebiegu zaczyna się od zera
+    const bool resuming = resume != nullptr && !resume->bitmap.empty() && fs::exists(tmp, ec);
+    if (!resuming) {
+        fs::remove(tmp, ec);  // nasz niedokończony plik bez bitmapy zaczyna się od zera
+        if (resume != nullptr) {
+            resume->bitmap.clear();
+        }
+    }
     {
-        auto out = infra::OffsetFile::create(tmp);
+        auto out = resuming ? infra::OffsetFile::open_existing(tmp) : infra::OffsetFile::create(tmp);
         if (!out) {
             return fail(ClientErrc::disk, out.error());
         }
-        for (const mf::ChunkPlan& cp : fp.chunks) {
-            if (options.cancel && options.cancel()) {
-                return fail(ClientErrc::cancelled, "przerwane na żądanie");
-            }
-            if (options.pause && options.pause()) {
-                return fail(ClientErrc::paused, "wstrzymane");
-            }
-            std::optional<std::vector<std::uint8_t>> data;
-            if (cp.local) {
-                data = local_chunk(dir, cp.chunk, *cp.local);
-            }
-            if (!data) {
-                // shortcut: chunk powtórzony w kilku plikach pobierany za każdym razem; pamięć podręczna
-                // chunków razem z pulą pobierania (4h).
-                auto stored = get(session, r.chunks_url + crypto::to_hex(cp.chunk.sha256));
-                if (!stored) {
-                    return std::unexpected(std::move(stored.error()));
+        // Bitmapa z poprzedniego przebiegu: kopia czytana bez blokady (wątki zmieniają `resume->bitmap`).
+        const std::vector<std::uint8_t> prior = resuming ? resume->bitmap : std::vector<std::uint8_t>{};
+        std::mutex mu;  // postęp, bitmapa, pierwszy błąd
+        std::optional<ClientError> error;
+        std::atomic<std::size_t> next{0};
+        std::atomic<bool> stop{false};
+        auto last_save = std::chrono::steady_clock::now();
+
+        const auto work = [&] {
+            for (;;) {
+                const std::size_t i = next.fetch_add(1);
+                if (i >= fp.chunks.size() || stop.load()) {
+                    return;
                 }
-                auto checked = mf::verify_chunk(cp.chunk, as_u8(*stored));
-                if (!checked) {
-                    return from_manifest(checked.error(), "chunk pliku " + fp.target.path);
+                const mf::ChunkPlan& cp = fp.chunks[i];
+                const auto failed = [&](ClientError e) {
+                    const std::lock_guard lock(mu);
+                    if (!error) {
+                        error = std::move(e);
+                    }
+                    stop = true;
+                };
+                if (options.cancel && options.cancel()) {
+                    return failed({ClientErrc::cancelled, "przerwane na żądanie"});
                 }
-                data = std::move(*checked);
+                if (options.pause && options.pause()) {
+                    return failed({ClientErrc::paused, "wstrzymane"});
+                }
+                std::optional<std::vector<std::uint8_t>> data;
+                bool have = false;
+                if (bit(prior, i)) {
+                    // Chunk z poprzedniego przebiegu: tylko gdy bajty w pliku się zgadzają (T-39).
+                    have = local_chunk(tmp.parent_path(), cp.chunk,
+                                       mf::LocalSource{utf8_name(tmp), cp.chunk.offset})
+                               .has_value();
+                }
+                if (!have && cp.local) {
+                    data = local_chunk(dir, cp.chunk, *cp.local);
+                }
+                if (!have && !data) {
+                    // shortcut: chunk powtórzony w kilku plikach pobierany za każdym razem; pamięć podręczna
+                    // chunków, gdy pomiar pokaże zysk.
+                    auto stored = get(session, r.chunks_url + crypto::to_hex(cp.chunk.sha256));
+                    if (!stored) {
+                        return failed(std::move(stored.error()));
+                    }
+                    if (options.fetched) {
+                        const std::lock_guard lock(mu);
+                        options.fetched(stored->size());
+                    }
+                    auto checked = mf::verify_chunk(cp.chunk, as_u8(*stored));
+                    if (!checked) {
+                        return failed(
+                            {ClientErrc::protocol, "chunk pliku " + fp.target.path + ": " +
+                                                       std::string(mf::to_string(checked.error().code))});
+                    }
+                    data = std::move(*checked);
+                }
+                if (data) {
+                    if (auto w = out->write_at(cp.chunk.offset, *data); !w) {
+                        return failed({ClientErrc::disk, w.error()});
+                    }
+                }
+                const std::lock_guard lock(mu);
+                progress.done += cp.chunk.size;
+                if (options.progress) {
+                    options.progress(progress.done, progress.total);
+                }
+                if (resume != nullptr) {
+                    set_bit(resume->bitmap, i);
+                    const auto now = std::chrono::steady_clock::now();
+                    if (resume->save && now - last_save >= std::chrono::seconds(1)) {
+                        last_save = now;
+                        resume->save(resume->bitmap);
+                    }
+                }
             }
-            if (auto w = out->write_at(cp.chunk.offset, *data); !w) {
-                return fail(ClientErrc::disk, w.error());
+        };
+        const unsigned n = std::clamp<unsigned>(options.workers, 1U, 16U);
+        std::vector<std::thread> pool;
+        for (unsigned t = 1; t < std::min<std::size_t>(n, fp.chunks.size()); ++t) {
+            pool.emplace_back(work);
+        }
+        work();
+        for (std::thread& t : pool) {
+            t.join();
+        }
+        if (error) {
+            if (resume != nullptr && resume->save) {
+                resume->save(resume->bitmap);  // przerwanie: stan do wznowienia
             }
-            progress.done += cp.chunk.size;
-            if (options.progress) {
-                options.progress(progress.done, progress.total);
-            }
+            return std::unexpected(std::move(*error));
         }
         if (auto fin = out->finish(fp.target.size); !fin) {
             return fail(ClientErrc::disk, fin.error());
@@ -361,7 +456,16 @@ ClientResult<void> PackageInstaller::install(const std::string& package_id, cons
         const mf::FilePlan& fp = todo[k];
         const fs::path target = file_in(dir, fp.target.path);
         const fs::path part = with_suffix(target, ".es-part");
-        auto built = build_file(*session_, *r, fp, part, dir, options, progress);
+        const auto file_idx = static_cast<std::int64_t>(todo_idx[k]);
+        ChunkResume resume;
+        if (auto saved = store_.partial(*job, file_idx); saved && *saved) {
+            resume.bitmap = std::move(**saved);
+        }
+        resume.save = [&](const std::vector<std::uint8_t>& bitmap) {
+            // Błąd zapisu bitmapy nie przerywa pobierania: najwyżej wznowienie pobierze więcej.
+            [[maybe_unused]] const auto saved = store_.save_partial(*job, file_idx, fp.target.path, bitmap);
+        };
+        auto built = build_file(*session_, *r, fp, part, dir, options, progress, &resume);
         if (!built && built.error().code == ClientErrc::cancelled) {
             std::error_code ec;
             for (const mf::FilePlan& p : plan.add) {  // tylko pliki z planu (§6.1 pkt 8), bez `keep`

@@ -137,6 +137,42 @@ db::DbResult<void> PackageStore::file_done(std::int64_t job_id, std::int64_t fil
     return run(s);
 }
 
+db::DbResult<void> PackageStore::save_partial(std::int64_t job_id, std::int64_t file_idx,
+                                              const std::string& path,
+                                              const std::vector<std::uint8_t>& bitmap) {
+    auto s = db_->prepare(
+        "INSERT INTO job_files(job_id, file_idx, path, state, chunk_bitmap) VALUES(?1, ?2, ?3, 'partial', "
+        "?4) "
+        "ON CONFLICT(job_id, file_idx) DO UPDATE SET path = excluded.path, state = 'partial', "
+        "chunk_bitmap = excluded.chunk_bitmap");
+    if (!s || !s->bind_int(1, job_id) || !s->bind_int(2, file_idx) || !s->bind_text(3, path) ||
+        !s->bind_blob(4, std::as_bytes(std::span(bitmap)))) {
+        return std::unexpected(bind_error());
+    }
+    return run(s);
+}
+
+db::DbResult<std::optional<std::vector<std::uint8_t>>> PackageStore::partial(std::int64_t job_id,
+                                                                             std::int64_t file_idx) {
+    auto s = db_->prepare(
+        "SELECT chunk_bitmap FROM job_files WHERE job_id = ?1 AND file_idx = ?2 AND state = 'partial'");
+    if (!s || !s->bind_int(1, job_id) || !s->bind_int(2, file_idx)) {
+        return std::unexpected(bind_error());
+    }
+    auto row = s->step();
+    if (!row) {
+        return std::unexpected(std::move(row.error()));
+    }
+    if (!*row) {
+        return std::optional<std::vector<std::uint8_t>>{};
+    }
+    std::vector<std::uint8_t> out;
+    for (const std::byte b : s->column_blob(0)) {
+        out.push_back(static_cast<std::uint8_t>(b));
+    }
+    return std::optional<std::vector<std::uint8_t>>(std::move(out));
+}
+
 db::DbResult<std::set<std::int64_t>> PackageStore::done_files(std::int64_t job_id) {
     auto s = db_->prepare("SELECT file_idx FROM job_files WHERE job_id = ?1 AND state = 'done'");
     if (!s || !s->bind_int(1, job_id)) {

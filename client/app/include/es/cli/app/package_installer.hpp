@@ -21,11 +21,16 @@
 namespace es::cli::app {
 
 struct InstallOptions {
-    // Sprawdzane przed każdym chunkiem. `pause` zostawia stan do wznowienia, `cancel` usuwa pliki z planu i
-    // wpis.
+    // Sprawdzane przed każdym chunkiem, z wątków puli pobierania naraz (muszą być bezpieczne wątkowo).
+    // `pause` zostawia stan do wznowienia (bitmapa chunków), `cancel` usuwa pliki z planu i wpis.
+    // `progress` i `fetched` są wołane pod blokadą puli, po jednym naraz.
     std::function<bool()> pause;
     std::function<bool()> cancel;
     std::function<void(std::uint64_t done, std::uint64_t total)> progress;
+    // Chunk pobrany z serwera (bajty w postaci przechowywanej): statystyka sieci w UI i testy wznowienia.
+    std::function<void(std::uint64_t stored_bytes)> fetched;
+    // Wątki pobierania chunków jednego pliku (ARCHITECTURE §5: domyślnie 6).
+    unsigned workers = 6;
 };
 
 class PackageInstaller {
