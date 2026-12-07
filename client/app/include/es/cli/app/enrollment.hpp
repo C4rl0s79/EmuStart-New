@@ -11,6 +11,7 @@
 #include <chrono>
 #include <expected>
 #include <functional>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -78,17 +79,21 @@ public:
 
     // Ważny `access_token` (odnawiany na minutę przed końcem godziny).
     [[nodiscard]] ClientResult<std::string> access_token();
-    // Żądanie z `Authorization`; po 401 jedno odnowienie tokenu i ponowienie.
+    // Żądanie z `Authorization`; po 401 jedno odnowienie tokenu i ponowienie. Bezpieczne z wielu wątków
+    // (pula pobierania): token pod muteksem, żądania równolegle.
     [[nodiscard]] ClientResult<net::Response> send(net::Request request);
 
     [[nodiscard]] const infra::DeviceIdentity& identity() const noexcept { return identity_; }
 
 private:
-    [[nodiscard]] ClientResult<std::string> refresh();
+    // Odnowienie tokenu; `seen` = token, który serwer odrzucił (inny wątek mógł go już odnowić).
+    [[nodiscard]] ClientResult<std::string> refresh(const std::optional<std::string>& seen = std::nullopt);
+    [[nodiscard]] ClientResult<std::string> refresh_locked();
 
     infra::DeviceIdentity identity_;
     net::HttpsClient http_;
     Clock clock_;
+    std::mutex token_mu_;
     std::optional<std::string> token_;
     std::chrono::steady_clock::time_point renew_at_{};
 };

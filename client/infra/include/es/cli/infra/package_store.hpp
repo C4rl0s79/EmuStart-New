@@ -52,6 +52,12 @@ public:
     [[nodiscard]] db::DbResult<void> file_done(std::int64_t job_id, std::int64_t file_idx,
                                                const std::string& path);
     [[nodiscard]] db::DbResult<std::set<std::int64_t>> done_files(std::int64_t job_id);
+    // Niedokończony plik: bitmapa pobranych chunków (bit i = chunk i pliku w planie), §6.1 pkt 4.
+    [[nodiscard]] db::DbResult<void> save_partial(std::int64_t job_id, std::int64_t file_idx,
+                                                  const std::string& path,
+                                                  const std::vector<std::uint8_t>& bitmap);
+    [[nodiscard]] db::DbResult<std::optional<std::vector<std::uint8_t>>> partial(std::int64_t job_id,
+                                                                                 std::int64_t file_idx);
     // `installed` i usunięcie zadania, w jednej transakcji.
     [[nodiscard]] db::DbResult<void> finish(const std::string& package_id, std::int64_t job_id,
                                             std::int64_t now_ms);

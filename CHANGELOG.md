@@ -5,6 +5,32 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 4h-2 — równoległa pula pobierania i bitmapa chunków w pliku (2026-12-02)
+
+Reszta 4h dzieli się na 4h-2 (ten plan), 4h-3 (strumieniowanie chunków na serwerze z pomiarem pamięci w osobnym
+procesie) i 4h-4 (przegląd bezpieczeństwa Etapu 4). Źródło: ARCHITECTURE §5 (DownloadEngine: `workers` 6 ×
+`inflight` 2, pamięć ≤ `workers × inflight × 2 MiB` przy typowych chunkach), §6.1 pkt 4 i 8 (bitmapa chunków zapisywana
+co ≤ 1 s, restart wznawia z bitmapy, SHA-256 pliku z treści przed podmianą — T-39), `client-schema.md`
+(`job_files.chunk_bitmap`, `tmp_name`). Zmienia / dodaje:
+- **`Session` i `HttpsClient`**: bezpieczne dla wielu wątków (token pod muteksem, `preferred_` atomowe); każde
+  żądanie i tak ma własne połączenie TLS.
+- **`build_file`** (instalacja i aktualizacja, wspólny kod): chunki pliku z serwera pobierane równolegle przez pulę
+  `workers` (domyślnie 6, `InstallOptions::workers`), zapis pod offsetem z wielu wątków do jednego `OffsetFile`;
+  chunki lokalne bez zmian; pauza i anulowanie sprawdzane przed każdym chunkiem; pierwszy błąd zatrzymuje pulę.
+- **Bitmapa chunków** (instalacja): `job_files.chunk_bitmap` i `tmp_name` zapisywane co ≤ 1 s i na końcu przerwania;
+  przy wznowieniu `.es-part` z bitmapą nie jest kasowany, a chunki z bitmapy są sprawdzane SHA-256 z pliku
+  (T-39) — złe pobierane ponownie; plik gotowy = SHA-256 całości jak dotąd.
+- Testy `fast`:
+  - pula: plik z wieloma chunkami w kilku wątkach, wynik i postęp jak przy jednym wątku;
+  - pauza w środku pliku → wznowienie pobiera tylko brakujące chunki (licznik żądań chunków);
+  - zepsuty bajt w `.es-part` w obszarze z bitmapy → chunk pobrany ponownie, plik poprawny;
+  - `Session` z wielu wątków naraz.
+
+Czego NIE dotyka:
+- serwera;
+- bitmapy w aktualizacji (`.es-new` budowany od zera, jak dotąd);
+- priorytetów RuntimeProvisioner (6b).
+
 ### Plan: Etap 4h-1 — utwardzenie: niestabilne testy, lint QML, przenośność, R3-19 (2026-12-02)
 
 4h dzielę na 4h-1 (ten plan) i 4h-2 (pula pobierania, bitmapa chunków w pliku, przegląd bezpieczeństwa Etapu 4).

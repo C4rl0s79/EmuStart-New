@@ -64,10 +64,10 @@ NetResult<Response> HttpsClient::send(const Request& request) {
     auto delay = options_.backoff;
     for (int round = 0; round < options_.rounds; ++round) {
         for (std::size_t k = 0; k < endpoints_.size(); ++k) {
-            const std::size_t idx = (preferred_ + k) % endpoints_.size();
+            const std::size_t idx = (preferred_->load() + k) % endpoints_.size();
             auto res = attempt(endpoints_[idx], request);
             if (res) {
-                preferred_ = idx;
+                preferred_->store(idx);
                 return res;
             }
             // Pin, TLS i protokół to nie problem sieci: inny adres tego samego serwera da to samo.
