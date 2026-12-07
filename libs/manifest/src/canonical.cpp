@@ -193,7 +193,7 @@ MResult<std::string> to_canonical(const json::value& value) {
 
 MResult<json::value> parse_canonical(std::string_view bytes) {
     if (bytes.size() > kMaxDocumentBytes) {
-        return fail(ManifestErrc::limit_exceeded, "dokument większy niż 64 MiB");
+        return fail(ManifestErrc::limit_exceeded, "dokument większy niż 256 MiB");
     }
     if (bytes.starts_with("\xEF\xBB\xBF")) {
         return fail(ManifestErrc::non_canonical, "BOM");

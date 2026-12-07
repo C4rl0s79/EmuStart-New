@@ -108,9 +108,8 @@ TEST_CASE("Chunk 32 MiB: 8 pobran naraz w budzecie pamieci serwera", "[client][b
     target.endpoints.front().port = port;
     app::EnrollOptions o;
     o.http = quick();
-    auto http = quick();
-    http.max_response_bytes = kChunkBytes + (std::size_t{1} << 20U);
-    app::Session session(app::enroll(target, {"alice", kHaslo, "Pomiar"}, o).value(), http);
+    app::Session session(app::enroll(target, {"alice", kHaslo, "Pomiar"}, o).value(),
+                         quick());  // domyślny limit
 
     const auto index = session.send({bhttp::verb::get, "/api/v1/packages/gog:7/index", {}, {}});
     REQUIRE(index.has_value());

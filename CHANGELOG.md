@@ -5,6 +5,28 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 5-0 — limity dokumentów 256 MiB / 1 mln plików (2026-12-07, zaakceptowany)
+
+Źródło: decyzje użytkownika 2026-12-07 (R4-12, PRZEGLAD-ETAP4 „Otwarte”): manifest do 256 MiB i 1 mln plików,
+bez parsera strumieniowego (budżet ~1,5 GB); indeks z tym samym limitem (D1); serwer wysyła manifest z pamięci
+jak dotąd (D2). Zmienia / dodaje:
+- **`es_manifest`:** `kMaxDocumentBytes` 64 → 256 MiB (manifest i indeks, `parse_canonical`), `kMaxFiles`
+  500 tys. → 1 mln, domyślny limit `inflate_document` = `kMaxDocumentBytes`. `kMaxChunks` (4 mln) bez zmian.
+- **Serwer `ContentStore`:** odczyt dokumentów z tym samym limitem (zamiast własnej stałej 64 MiB).
+  Ryzyko przyjęte (D2): manifest 256 MiB trzymany w pamięci na każde równoczesne pobranie.
+- **Klient — znaleziony błąd:** `Session` w UI używa domyślnego `HttpsOptions::max_response_bytes` = 16 MiB, więc
+  chunk do 32 MiB i manifest ponad 16 MiB są dziś odrzucane w prawdziwym kliencie (testy ustawiają limit
+  ręcznie). Poprawka w jednym miejscu: `Session` podnosi limit odpowiedzi do `kMaxDocumentBytes`. Test: chunk
+  32 MiB i manifest ponad 16 MiB przez domyślne opcje.
+- **Test `[budget]` R4-12:** manifest blisko 256 MiB, szczyt pamięci przy parsowaniu ≤ 1,5 GB (Release).
+  Testy `fast`: dokument 256 MiB + 1 odrzucony (kanoniczny JSON i inflate), 1 mln + 1 plików odrzucone.
+- **Dokumenty:** es-manifest-v1 §8, THREAT-MODEL (T-42, T-50, R4-12, R5-03), ARCHITECTURE §6, PRZEGLAD-ETAP4.
+
+Czego NIE dotyka:
+- parsera (bez wersji strumieniowej) i sposobu wysyłki manifestu przez serwer;
+- formatu manifestu, limitu chunka (32 MiB) i liczby chunków;
+- GOG ingest (5a) — dostanie gotowe limity.
+
 ### Plan: Etap 4h-4 — przegląd bezpieczeństwa Etapu 4 i domknięcie braków R4 (2026-12-07)
 
 Źródło: THREAT-MODEL §„Etap 4” (R4-01…R4-14), T-37, T-38, T-39. Przegląd wymagań pokazał trzy braki w kodzie

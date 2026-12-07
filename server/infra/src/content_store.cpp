@@ -25,7 +25,7 @@ using domain::Id;
 using domain::UnixMs;
 using Digest = crypto::Sha256Digest;
 
-constexpr std::uintmax_t kMaxDocumentBytes = std::uintmax_t{64} << 20U;
+constexpr std::uintmax_t kMaxDocumentBytes = manifest::kMaxDocumentBytes;
 constexpr std::uintmax_t kMaxChunkSetBytes = std::uintmax_t{manifest::kMaxChunks} * sizeof(Digest);
 
 std::unexpected<ContentError> fail(ContentErrc code, std::string message) {

@@ -123,8 +123,8 @@ Wybór emulatora dla gry **nie** jest w indeksie, bo zależy od konta (`/games/{
 | P9 | zgodność z przypadkami `DiffManifests` (17 testów, `GogGui/tests/test_archive.py:1206–1340`) po zamianie MD5 → SHA-256 i bez SFC |
 
 ## 8. Limity
-- Dokument ≤ 64 MiB po dekompresji; ≤ 500 tys. plików; ≤ 4 mln chunków; ≤ 1024 jednostek w indeksie; ≤ 64 `requires`.
-- Inflate zawsze z limitem: chunk do `size`, manifest do 64 MiB. Przekroczenie → `decompression_limit`.
+- Dokument (manifest i indeks) ≤ 256 MiB po dekompresji; ≤ 1 mln plików; ≤ 4 mln chunków; ≤ 1024 jednostek w indeksie; ≤ 64 `requires`.
+- Inflate zawsze z limitem: chunk do `size`, manifest do 256 MiB. Przekroczenie → `decompression_limit`.
 
 ## 9. Błędy walidacji (`ManifestError`)
 `unsupported_format`, `non_canonical`, `invalid_path`, `duplicate_path`, `path_prefix_conflict`, `chunk_gap`, `chunk_overlap`, `size_mismatch`, `limit_exceeded`, `decompression_limit`, `ambiguous_path`, `hash_mismatch`.

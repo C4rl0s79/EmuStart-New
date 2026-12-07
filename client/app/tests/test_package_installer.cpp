@@ -313,3 +313,13 @@ TEST_CASE("R4-01: zly chunk z serwera - 3 pobrania z odstepem, potem blad, plik 
     CHECK(std::chrono::steady_clock::now() - start >= std::chrono::milliseconds(600));  // 0,2 s + 0,4 s
     CHECK_FALSE(fs::exists(c.game() / "docs" / "readme.txt"));
 }
+
+TEST_CASE("Etap 5-0: chunk ponad 16 MiB przez domyslne opcje sesji", "[fast][client]") {
+    Fixture f;
+    const std::string big(std::size_t{17} << 20U, 'z');  // bez kompresji: odpowiedź ma 17 MiB
+    es_cli_test::publish(f, {{"duzy.bin", {big}}}, "1");
+    fs::create_directories(f.dir.path / "klient" / "data");
+    Client c(f);
+    REQUIRE(c.installer.install("gog:7", "games/Gra", {}).has_value());
+    CHECK(fs::file_size(c.game() / "duzy.bin") == big.size());
+}

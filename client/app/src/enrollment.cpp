@@ -3,9 +3,11 @@
 #include "es/api/dto.hpp"
 #include "es/crypto/ct.hpp"
 #include "es/crypto/hex.hpp"
+#include "es/manifest/canonical.hpp"
 
 #include <boost/beast/http/verb.hpp>
 
+#include <algorithm>
 #include <charconv>
 #include <thread>
 #include <utility>
@@ -169,9 +171,18 @@ ClientResult<infra::DeviceIdentity> enroll(const EnrollTarget& target, const Cre
     return fail(ClientErrc::expired, "zgłoszenie wygasło");
 }
 
+// Odpowiedzi sesji to także chunki (do 32 MiB) i dokumenty (do 256 MiB); domyślne 16 MiB `es_net` by je
+// odrzuciło.
+namespace {
+net::HttpsOptions session_http(net::HttpsOptions http) {
+    http.max_response_bytes = std::max(http.max_response_bytes, es::manifest::kMaxDocumentBytes);
+    return http;
+}
+}  // namespace
+
 Session::Session(infra::DeviceIdentity identity, const net::HttpsOptions& http, Clock clock)
     : identity_(std::move(identity)),
-      http_(client_for(identity_.endpoints, identity_.spki_sha256, identity_.host, http)),
+      http_(client_for(identity_.endpoints, identity_.spki_sha256, identity_.host, session_http(http))),
       clock_(clock ? std::move(clock) : Clock([] { return std::chrono::steady_clock::now(); })) {}
 
 ClientResult<std::string> Session::refresh(const std::optional<std::string>& seen) {

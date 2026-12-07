@@ -24,7 +24,7 @@ using Digest = crypto::Sha256Digest;
 
 inline constexpr std::uint64_t kMaxChunkSize = std::uint64_t{32} * 1024U * 1024U;
 inline constexpr std::uint64_t kMaxFileSize = std::uint64_t{1} << 48U;
-inline constexpr std::size_t kMaxFiles = 500'000;
+inline constexpr std::size_t kMaxFiles = 1'000'000;
 inline constexpr std::size_t kMaxChunks = 4'000'000;
 inline constexpr std::size_t kMaxUnits = 1024;
 inline constexpr std::size_t kMaxRequires = 64;

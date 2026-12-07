@@ -58,7 +58,7 @@ TEST_CASE("Kanoniczny JSON R3-01: kazde odstepstwo to non_canonical", "[fast][ca
     }
 }
 
-TEST_CASE("Kanoniczny JSON R3-01: glebokosc ponad 32 i dokument ponad 64 MiB to limit_exceeded",
+TEST_CASE("Kanoniczny JSON R3-01: glebokosc ponad 32 i dokument ponad 256 MiB to limit_exceeded",
           "[fast][canonical]") {
     std::string deep32(31, '[');
     deep32 += std::string(31, ']');

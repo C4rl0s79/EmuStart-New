@@ -160,7 +160,7 @@ Zewnętrzne usługi wywołuje serwer: GOG, GitHub (emulatory i wydania klienta),
    - extras: `api.gog.com/products/{pid}?expand=downloads`, porównanie listy (id, rozmiar, suma), klasyfikacja `ExtrasClassifier` (tylko dodatki).
 3. Zmiana → `gog_ingest` (wersja `staging`):
    - meta buildu;
-   - manifesty depotów: inflate z limitem 64 MiB, `safe_rel`, `strip_secrets`;
+   - manifesty depotów: inflate z limitem 256 MiB, `safe_rel`, `strip_secrets`;
    - brakujące chunki (szukanie po `(md5c, csize, size)` w `chunk_md5c`) → `secure_link` (`app.py:2752`) → pobranie z hostów z allowlisty;
    - weryfikacja: MD5 skompresowanego → inflate z limitem `size` → MD5 po dekompresji (gdy znane) → SHA-256;
    - zapis `.tmp` → `fsync` → `rename` → wiersz w `chunks`;
