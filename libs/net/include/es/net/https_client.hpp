@@ -45,6 +45,7 @@ enum class NetErrc {
     tls,           // inny błąd TLS (np. brak TLS 1.3)
     too_large,     // odpowiedź ponad limit
     protocol,      // niepoprawna odpowiedź HTTP
+    blocked,       // host, schemat, adres albo przekierowanie poza polityką (T-52), bez połączenia
 };
 
 struct NetError {
