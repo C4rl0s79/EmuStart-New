@@ -6,6 +6,8 @@
 #include "es/cli/infra/client_db.hpp"
 
 #include <atomic>
+#include <chrono>
+#include <cstdlib>
 #include <thread>
 
 using namespace es::cli;
@@ -206,4 +208,108 @@ TEST_CASE("Session: zadania z wielu watkow naraz", "[fast][client]") {
         t.join();
     }
     CHECK(ok == 40);
+}
+
+namespace {
+
+void junction(const fs::path& link, const fs::path& target) {
+    const std::string cmd = "mklink /J \"" + link.string() + "\" \"" + target.string() + "\" >nul";
+    REQUIRE(std::system(cmd.c_str()) == 0);  // NOLINT(cert-env33-c): test tworzy junction narzędziem systemu
+}
+
+// Obcy katalog poza korzeniem klienta z jednym plikiem, który nie może się zmienić.
+fs::path outside(Fixture& f) {
+    const fs::path dir = f.dir.path / "poza";
+    fs::create_directories(dir);
+    std::ofstream(dir / "readme.txt", std::ios::binary) << "obce";
+    return dir;
+}
+
+void publish_v2(Fixture& f) {
+    es_cli_test::publish(f,
+                         {{"bin/game.exe", {kPart1, kPart2}, true},
+                          {"docs/readme.txt", {"Czytaj mnie, wersja 2"}},
+                          {"empty.dat", {}},
+                          {"config.ini", {kConfig}, false, true}},
+                         "2");
+}
+
+}  // namespace
+
+TEST_CASE(
+    "R4-07: junction jako katalog gry i w srodku gry - instalacja, aktualizacja, deinstalacja odmawiaja",
+    "[fast][client]") {
+    Fixture f;
+    publish(f);
+    fs::create_directories(f.dir.path / "klient" / "data");
+    Client c(f);
+    const fs::path out = outside(f);
+
+    // (a) Katalog gry to junction poza korzeń: instalacja odmawia, nic nie powstaje poza korzeniem.
+    fs::create_directories(c.game().parent_path());
+    junction(c.game(), out);
+    CHECK(c.installer.install("gog:7", "games/Gra", {}).error().code == app::ClientErrc::disk);
+    CHECK_FALSE(fs::exists(out / "bin"));
+    CHECK(read_file(out / "readme.txt") == "obce");
+    fs::remove(c.game());  // sam junction, nie cel
+    REQUIRE(c.store.remove("gog:7").has_value());
+
+    // (b) Po instalacji gra podmienia `docs` na junction poza korzeń.
+    REQUIRE(c.installer.install("gog:7", "games/Gra", {}).has_value());
+    fs::remove_all(c.game() / "docs");
+    junction(c.game() / "docs", out);
+    CHECK(c.installer.verify("gog:7").value() ==
+          std::vector<std::string>{"docs/readme.txt"});  // nie czyta obcego
+    publish_v2(f);
+    CHECK(c.installer.update("gog:7").error().code == app::ClientErrc::disk);
+    CHECK(read_file(out / "readme.txt") == "obce");
+    CHECK(c.installer.uninstall("gog:7").error().code == app::ClientErrc::disk);
+    CHECK(read_file(out / "readme.txt") == "obce");
+    CHECK(fs::exists(c.game() / "bin" / "game.exe"));  // odmowa przed usunięciem czegokolwiek
+    fs::remove(c.game() / "docs");
+}
+
+TEST_CASE("R4-13: .es-new jako junction - aktualizacja odmawia, cel nietkniety", "[fast][client]") {
+    Fixture f;
+    publish(f);
+    fs::create_directories(f.dir.path / "klient" / "data");
+    Client c(f);
+    const fs::path out = outside(f);
+    REQUIRE(c.installer.install("gog:7", "games/Gra", {}).has_value());
+    publish_v2(f);
+    junction(c.game() / "docs" / "readme.txt.es-new", out);
+    CHECK(c.installer.update("gog:7").error().code == app::ClientErrc::disk);
+    CHECK(read_file(out / "readme.txt") == "obce");
+    CHECK(read_file(c.game() / "docs" / "readme.txt") == kReadme);
+    fs::remove(c.game() / "docs" / "readme.txt.es-new");
+}
+
+TEST_CASE("R4-01: zly chunk z serwera - 3 pobrania z odstepem, potem blad, plik nie powstaje",
+          "[fast][client]") {
+    Fixture f;
+    publish(f);
+    // Chunk `readme.txt` w magazynie serwera z tą samą długością, inną treścią (serwer nie liczy SHA przy
+    // wysyłce; sprawdza klient).
+    bool corrupted = false;
+    for (const auto& e : fs::recursive_directory_iterator(f.dir.path / "server" / "store")) {
+        if (e.is_regular_file() && read_file(e.path()) == kReadme) {
+            std::ofstream(e.path(), std::ios::binary | std::ios::trunc) << "Czytaj mniE";
+            corrupted = true;
+        }
+    }
+    REQUIRE(corrupted);
+    fs::create_directories(f.dir.path / "klient" / "data");
+    Client c(f);
+    std::atomic<int> readme_fetches{0};
+    app::InstallOptions o;
+    o.fetched = [&](std::uint64_t bytes) {
+        if (bytes == kReadme.size()) {
+            readme_fetches.fetch_add(1);
+        }
+    };
+    const auto start = std::chrono::steady_clock::now();
+    CHECK(c.installer.install("gog:7", "games/Gra", {}, o).error().code == app::ClientErrc::protocol);
+    CHECK(readme_fetches.load() == 3);
+    CHECK(std::chrono::steady_clock::now() - start >= std::chrono::milliseconds(600));  // 0,2 s + 0,4 s
+    CHECK_FALSE(fs::exists(c.game() / "docs" / "readme.txt"));
 }

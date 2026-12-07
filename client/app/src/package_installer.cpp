@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <fstream>
 #include <mutex>
+#include <optional>
 #include <system_error>
 #include <thread>
 #include <utility>
@@ -123,6 +124,35 @@ std::string utf8_name(const fs::path& p) {
     return {u.begin(), u.end()};
 }
 
+// R4-07 (T-38): żaden istniejący składnik ścieżki `p` — od katalogu gier (rodzic `dir`) przez katalog gry do
+// samego pliku — nie jest punktem ponownej analizy (junction, dowiązanie). Wołane tuż przed każdą operacją na
+// pliku gry, bo junction może założyć sama gra między instalacją a aktualizacją.
+ClientResult<void> no_reparse(const fs::path& dir, const fs::path& p) {
+    const fs::path base = dir.parent_path();
+    const fs::path rel = p.lexically_relative(base);
+    if (rel.empty() || *rel.begin() == "..") {
+        return fail(ClientErrc::disk, "ścieżka poza katalogiem gier");
+    }
+    fs::path cur = base;
+    for (const fs::path& part : rel) {
+        cur /= part;
+        const DWORD a = GetFileAttributesW(cur.c_str());
+        if (a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+            return fail(ClientErrc::disk, "punkt ponownej analizy (junction, dowiązanie) w ścieżce gry");
+        }
+    }
+    return {};
+}
+
+// SHA-256 pliku gry; plik za punktem ponownej analizy liczy się jak brak pliku.
+std::optional<crypto::Sha256Digest> game_file_sha(const fs::path& dir, const fs::path& file) {
+    if (!no_reparse(dir, file)) {
+        return std::nullopt;
+    }
+    auto sha = infra::sha256_file(file);
+    return sha ? std::optional(*sha) : std::nullopt;
+}
+
 fs::path with_suffix(const fs::path& target, const char* suffix) {
     auto p = target;
     p += suffix;
@@ -200,6 +230,8 @@ struct Progress {
     std::uint64_t total = 0;
 };
 
+constexpr int kChunkAttempts = 3;
+
 // Bitmapa chunków pliku (bit i = chunk i w planie pliku) i jej zapis co ≤ 1 s (ARCHITECTURE §6.1 pkt 4).
 struct ChunkResume {
     std::vector<std::uint8_t> bitmap;
@@ -223,6 +255,9 @@ void set_bit(std::vector<std::uint8_t>& bitmap, std::size_t i) {
 ClientResult<void> build_file(Session& session, const Resolved& r, const mf::FilePlan& fp,
                               const fs::path& tmp, const fs::path& dir, const InstallOptions& options,
                               Progress& progress, ChunkResume* resume = nullptr) {
+    if (auto safe = no_reparse(dir, tmp); !safe) {
+        return safe;
+    }
     std::error_code ec;
     fs::create_directories(tmp.parent_path(), ec);
     if (ec) {
@@ -279,9 +314,10 @@ ClientResult<void> build_file(Session& session, const Resolved& r, const mf::Fil
                 if (!have && cp.local) {
                     data = local_chunk(dir, cp.chunk, *cp.local);
                 }
-                if (!have && !data) {
-                    // shortcut: chunk powtórzony w kilku plikach pobierany za każdym razem; pamięć podręczna
-                    // chunków, gdy pomiar pokaże zysk.
+                // shortcut: chunk powtórzony w kilku plikach pobierany za każdym razem; pamięć podręczna
+                // chunków, gdy pomiar pokaże zysk. R4-01 (T-37): zły chunk (SHA-256, rozmiar) pobierany
+                // ponownie do 3 razy z rosnącym odstępem; złe bajty nigdy nie trafiają do pliku.
+                for (int attempt = 0; !have && !data; ++attempt) {
                     auto stored = get(session, r.chunks_url + crypto::to_hex(cp.chunk.sha256));
                     if (!stored) {
                         return failed(std::move(stored.error()));
@@ -291,12 +327,15 @@ ClientResult<void> build_file(Session& session, const Resolved& r, const mf::Fil
                         options.fetched(stored->size());
                     }
                     auto checked = mf::verify_chunk(cp.chunk, as_u8(*stored));
-                    if (!checked) {
+                    if (checked) {
+                        data = std::move(*checked);
+                    } else if (attempt == kChunkAttempts - 1 || stop.load()) {
                         return failed(
                             {ClientErrc::protocol, "chunk pliku " + fp.target.path + ": " +
                                                        std::string(mf::to_string(checked.error().code))});
+                    } else {
+                        std::this_thread::sleep_for(std::chrono::milliseconds(200) * (1 << attempt));
                     }
-                    data = std::move(*checked);
                 }
                 if (data) {
                     if (auto w = out->write_at(cp.chunk.offset, *data); !w) {
@@ -438,7 +477,7 @@ ClientResult<void> PackageInstaller::install(const std::string& package_id, cons
         const mf::File& f = plan.add[i].target;
         bool ready = keep_existing(dir, f);
         if (!ready && done->contains(static_cast<std::int64_t>(i))) {
-            const auto sha = infra::sha256_file(file_in(dir, f.path));
+            const auto sha = game_file_sha(dir, file_in(dir, f.path));
             ready = sha && *sha == f.sha256;
         }
         if (ready) {
@@ -469,6 +508,9 @@ ClientResult<void> PackageInstaller::install(const std::string& package_id, cons
         if (!built && built.error().code == ClientErrc::cancelled) {
             std::error_code ec;
             for (const mf::FilePlan& p : plan.add) {  // tylko pliki z planu (§6.1 pkt 8), bez `keep`
+                if (!no_reparse(dir, with_suffix(file_in(dir, p.target.path), ".es-part"))) {
+                    continue;
+                }
                 fs::remove(with_suffix(file_in(dir, p.target.path), ".es-part"), ec);
                 if (!p.target.has_flag(api::FileFlag::keep)) {
                     fs::remove(file_in(dir, p.target.path), ec);
@@ -481,6 +523,9 @@ ClientResult<void> PackageInstaller::install(const std::string& package_id, cons
         }
         if (!built) {
             return built;
+        }
+        if (auto safe = no_reparse(dir, target); !safe) {
+            return safe;
         }
         std::error_code ec;
         fs::rename(part, target, ec);
@@ -525,7 +570,7 @@ ClientResult<std::vector<std::string>> PackageInstaller::verify(const std::strin
         if (f.has_flag(api::FileFlag::keep)) {
             continue;  // konfiguracja użytkownika może się różnić
         }
-        const auto sha = infra::sha256_file(file_in(dir, f.path));
+        const auto sha = game_file_sha(dir, file_in(dir, f.path));
         if (!sha || *sha != f.sha256) {
             bad.push_back(f.path);
         }
@@ -539,6 +584,14 @@ ClientResult<void> PackageInstaller::uninstall(const std::string& package_id) {
         return std::unexpected(std::move(pkg.error()));
     }
     const fs::path dir = root_.root / fs::path(pkg->first.rel_dir).make_preferred();
+    // Najpierw wszystkie ścieżki: odmowa zanim cokolwiek zostanie usunięte (R4-07).
+    for (const mf::File& f : pkg->second.files) {
+        for (const char* suffix : {"", ".es-part", ".es-new"}) {
+            if (auto safe = no_reparse(dir, with_suffix(file_in(dir, f.path), suffix)); !safe) {
+                return safe;
+            }
+        }
+    }
     std::vector<fs::path> parents;
     std::error_code ec;
     for (const mf::File& f : pkg->second.files) {
@@ -686,6 +739,11 @@ ClientResult<void> PackageInstaller::replay(const std::string& package_id, std::
         if (st.op == "move") {
             const fs::path target = file_in(dir, st.path);
             const fs::path tmp = with_suffix(target, ".es-new");
+            for (const fs::path& x : {tmp, target}) {
+                if (auto safe = no_reparse(dir, x); !safe) {
+                    return safe;
+                }
+            }
             if (fs::exists(tmp, ec) && MoveFileExW(tmp.c_str(), target.c_str(),
                                                    MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) == 0) {
                 return fail(ClientErrc::disk,
@@ -698,6 +756,11 @@ ClientResult<void> PackageInstaller::replay(const std::string& package_id, std::
             const auto nl = st.path.find('\n');
             const fs::path from = file_in({}, st.path.substr(0, nl));
             const fs::path to = file_in({}, st.path.substr(nl + 1));
+            for (const fs::path& x : {dir / from, dir / to}) {
+                if (auto safe = no_reparse(dir, x); !safe) {
+                    return safe;
+                }
+            }
             fs::path base = dir;
             auto f = from.begin();
             for (auto t = to.begin(); t != to.end() && f != from.end(); ++t, ++f) {
@@ -710,6 +773,9 @@ ClientResult<void> PackageInstaller::replay(const std::string& package_id, std::
             }
         } else if (st.op == "remove") {
             const fs::path target = file_in(dir, st.path);
+            if (auto safe = no_reparse(dir, target); !safe) {
+                return safe;
+            }
             fs::remove(target, ec);
             if (ec) {
                 return fail(ClientErrc::disk, "usuwanie " + st.path + ": " + ec.message());

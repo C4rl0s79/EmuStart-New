@@ -585,32 +585,42 @@ std::string serialize(const EsManifest& m) {
 }
 
 MResult<EsManifest> parse_manifest(std::string_view bytes) {
-    auto doc = parse_canonical(bytes);
-    if (!doc) {
-        return std::unexpected(std::move(doc.error()));
+    // R4-12: drzewo odczytu żyje tylko w tym zakresie, więc nie spotyka się w pamięci z drzewem ponownego
+    // zapisu.
+    auto m = [&]() -> MResult<EsManifest> {
+        auto doc = parse_canonical(bytes);
+        if (!doc) {
+            return std::unexpected(std::move(doc.error()));
+        }
+        return guarded<EsManifest>([&] {
+            const Fields f(*doc, "manifest", {"chunks_total", "files", "format", "size", "unit", "version"});
+            check_format(f, "es-manifest");
+            EsManifest out;
+            const Fields unit(f.need("unit"), "unit", {"key", "kind"});
+            out.unit.key = unit.str("key");
+            out.unit.kind = unit.enum_of<api::UnitKind>("kind");
+            out.size = f.uint("size");
+            out.chunks_total = f.uint("chunks_total");
+            const json::array& files = f.arr("files");
+            if (files.size() > kMaxFiles) {
+                raise(ManifestErrc::limit_exceeded, "więcej niż 500 tys. plików");
+            }
+            out.files.reserve(files.size());
+            for (std::size_t i = 0; i < files.size(); ++i) {
+                out.files.push_back(read_file(files[i], i));
+            }
+            return out;
+        });
+    }();
+    if (!m) {
+        return m;
     }
     return guarded<EsManifest>([&] {
-        const Fields f(*doc, "manifest", {"chunks_total", "files", "format", "size", "unit", "version"});
-        check_format(f, "es-manifest");
-        EsManifest m;
-        const Fields unit(f.need("unit"), "unit", {"key", "kind"});
-        m.unit.key = unit.str("key");
-        m.unit.kind = unit.enum_of<api::UnitKind>("kind");
-        m.size = f.uint("size");
-        m.chunks_total = f.uint("chunks_total");
-        const json::array& files = f.arr("files");
-        if (files.size() > kMaxFiles) {
-            raise(ManifestErrc::limit_exceeded, "więcej niż 500 tys. plików");
-        }
-        m.files.reserve(files.size());
-        for (std::size_t i = 0; i < files.size(); ++i) {
-            m.files.push_back(read_file(files[i], i));
-        }
-        validate_manifest(m);
-        if (serialize(m) != bytes) {
+        validate_manifest(*m);
+        if (serialize(*m) != bytes) {
             raise(ManifestErrc::non_canonical, "ponowny zapis daje inne bajty");
         }
-        return m;
+        return std::move(*m);
     });
 }
 
