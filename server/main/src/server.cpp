@@ -14,6 +14,7 @@
 #include "es/srv/app/media.hpp"
 #include "es/srv/app/packages.hpp"
 #include "es/srv/app/password.hpp"
+#include "es/srv/gog/gog_auth.hpp"
 #include "es/srv/http/admin.hpp"
 #include "es/srv/http/events.hpp"
 #include "es/srv/http/http.hpp"
@@ -193,6 +194,9 @@ struct Server::Impl {
     app::Scheduler scheduler;
     std::unique_ptr<http::Dispatcher> dispatcher;
     std::unique_ptr<http::EventHub> hub;
+    // GOG (ADR 0001): klient HTTPS z allowlistą hostów GOG i logowanie serwera.
+    std::unique_ptr<net::PublicHttpsClient> gog_http;
+    std::unique_ptr<gog::GogAuth> gog_auth;
     std::unique_ptr<http::TlsServer> server;
     // Panel lokalny (ADR 0019): powstaje po nasłuchu TLS, bo `enroll_uri` potrzebuje rzeczywistego portu.
     std::unique_ptr<app::AdminService> admin;
@@ -243,6 +247,13 @@ struct Server::Impl {
         hub = std::make_unique<http::EventHub>(*auth, library_store, http::EventHubOptions{},
                                                [this] { return now(); });
         hub->set_jobs(&jobs);  // postęp zadań dla panelu lokalnego
+        net::PublicHttpsOptions gog_opt;
+        gog_opt.allowed_hosts = {"auth.gog.com"};
+        gog_http = std::make_unique<net::PublicHttpsClient>(std::move(gog_opt));
+        gog_auth = std::make_unique<gog::GogAuth>(
+            db, secrets, [this](const net::PublicRequest& r) { return gog_http->send(r); },
+            [this] { return now(); });
+        hub->set_gog([this] { return gog_auth->auth_required(); });
     }
 
     // Pętla zadań w tle (ARCHITECTURE §5): jedna paczka pod `db_mutex`, muteks zwalniany między paczkami.
@@ -346,7 +357,7 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
                              port,
                              {api::ServerJobKind::gc}},  // rodzaje z obsługą zarejestrowaną w `executor`
             [raw] { return raw->now(); });
-        impl->admin_dispatcher = std::make_unique<http::AdminDispatcher>(*impl->admin);
+        impl->admin_dispatcher = std::make_unique<http::AdminDispatcher>(*impl->admin, impl->gog_auth.get());
         admin_ipc::ServerOptions po;
         po.pipe_name = *options.admin_pipe;
         po.console_session = options.admin_console_session;

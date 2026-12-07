@@ -1654,9 +1654,11 @@ components:
       type: string
       enum: [gog, steam, emulation, gog_adopt, client_updates, public_access]
     SecretName:
-      description: (C-2). Tokeny GOG nie są na tej liście.
+      description: >-
+        (C-2). Tokeny GOG nie są na tej liście. `gog_client_id` i `gog_client_secret` (identyfikator aplikacji
+        GOG Galaxy do logowania serwera) wpisuje administrator, nie ma ich w repozytorium (decyzja 2026-12-07).
       type: string
-      enum: [igdb_client_id, igdb_client_secret, steam_web_api_key, steamgriddb_api_key, github_token]
+      enum: [igdb_client_id, igdb_client_secret, steam_web_api_key, steamgriddb_api_key, github_token, gog_client_id, gog_client_secret]
     ServerJobAction:
       description: (C-2).
       type: string

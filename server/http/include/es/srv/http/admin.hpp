@@ -5,6 +5,7 @@
 // sesja); `actor` = `local:<SID>`.
 
 #include "es/srv/app/admin.hpp"
+#include "es/srv/gog/gog_auth.hpp"
 
 #include <boost/beast/http/message.hpp>
 #include <boost/beast/http/string_body.hpp>
@@ -15,13 +16,16 @@ namespace es::srv::http {
 
 class AdminDispatcher {
 public:
-    explicit AdminDispatcher(app::AdminService& admin) noexcept : admin_(&admin) {}
+    // `gog` = nullptr: trasy `/admin/gog/*` zwracają 404.
+    explicit AdminDispatcher(app::AdminService& admin, gog::GogAuth* gog = nullptr) noexcept
+        : admin_(&admin), gog_(gog) {}
 
     [[nodiscard]] boost::beast::http::response<boost::beast::http::string_body> handle(
         const boost::beast::http::request<boost::beast::http::string_body>& req, std::string_view actor);
 
 private:
     app::AdminService* admin_;
+    gog::GogAuth* gog_;
 };
 
 }  // namespace es::srv::http

@@ -53,7 +53,7 @@ Stan: Etap 1, rewizja 2026-11-25 (z PODSUMOWANIE częściami 7–8). Jedno źró
 | `GameFlag` (bitmaska) | `has_dlc`, `has_extras`, `multi_disc`, `needs_bios`, `multi_variant` | `games.flags`, `LibraryItem.flags`, `client.library.flags` (bit = pozycja w X-macro) |
 | `RuntimeChoiceSource` | `game`, `system`, `default` | `RuntimeResolution.choice_source` |
 | `ServerFeature` | `gog`, `steam`, `emulation`, `gog_adopt`, `client_updates`, `public_access` | `GET /info` (`gog_adopt` znika po 1.0) |
-| `SecretName` | `igdb_client_id`, `igdb_client_secret`, `steam_web_api_key`, `steamgriddb_api_key`, `github_token` | sekrety serwera, tylko panel lokalny (`admin-local.yaml`) |
+| `SecretName` | `igdb_client_id`, `igdb_client_secret`, `steam_web_api_key`, `steamgriddb_api_key`, `github_token`, `gog_client_id`, `gog_client_secret` | sekrety serwera, tylko panel lokalny (`admin-local.yaml`) |
 | `UserSecretProvider` | `steamgriddb`, `igdb` | `/me/secrets/{provider}` (ADR 0020) |
 | `MediaFetchSource` | `server`, `steamgriddb`, `launchbox`, `igdb` | `/me/media-plan`, `/devices/me/media` (ADR 0020) |
 | `ServerJobAction` | `pause`, `resume`, `cancel`, `retry` | panel lokalny `/admin/jobs/{id}/{action}` |

@@ -145,8 +145,16 @@ bool EventHub::join(const std::shared_ptr<EventSink>& sink, const app::Principal
 }
 
 void EventHub::join_panel(const std::shared_ptr<EventSink>& sink) {
-    const std::lock_guard lock(mu_);
-    entries_[sink.get()] = Entry{sink, 0, {}, 0, false, true};
+    {
+        const std::lock_guard lock(mu_);
+        entries_[sink.get()] = Entry{sink, 0, {}, 0, false, true};
+    }
+    if (gog_) {
+        if (auto ev = gog_()) {
+            // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks): fałszywy alarm, zob. make_frame
+            sink->deliver(make_frame(*ev), 0);  // stan trwa: nowy panel dostaje go od razu
+        }
+    }
 }
 
 void EventHub::renew(const EventSink* sink, const app::Principal& who, std::string token) {
@@ -206,6 +214,22 @@ void EventHub::tick() {
     library_tick();
     enroll_tick();
     jobs_tick();
+    gog_tick();
+}
+
+void EventHub::gog_tick() {
+    if (!gog_) {
+        return;
+    }
+    const auto ev = gog_();
+    if (!ev) {
+        gog_sent_since_.reset();
+        return;
+    }
+    if (gog_sent_since_ != ev->since) {
+        gog_sent_since_ = ev->since;
+        broadcast(make_frame(*ev), 0, Audience::panel);
+    }
 }
 
 void EventHub::enroll_tick() {

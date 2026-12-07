@@ -92,9 +92,17 @@ struct EnrollRequestedEvent {
     std::int64_t expires_at = 0;
     friend bool operator==(const EnrollRequestedEvent&, const EnrollRequestedEvent&) = default;
 };
+// Panel lokalny: konto GOG wymaga ponownego logowania (events.md §4.8). `detail` bez tokenów i surowych
+// odpowiedzi GOG.
+struct GogAuthRequiredEvent {
+    std::int64_t since = 0;
+    std::optional<std::string> detail;
+    friend bool operator==(const GogAuthRequiredEvent&, const GogAuthRequiredEvent&) = default;
+};
 // Nowe typy tylko na końcu: `type_of` korzysta z indeksów wariantu.
-using EventData = std::variant<HelloEvent, AuthEvent, PingEvent, PongEvent, LibraryDeltaEvent,
-                               ResyncHintEvent, DeviceRevokedEvent, JobProgressEvent, EnrollRequestedEvent>;
+using EventData =
+    std::variant<HelloEvent, AuthEvent, PingEvent, PongEvent, LibraryDeltaEvent, ResyncHintEvent,
+                 DeviceRevokedEvent, JobProgressEvent, EnrollRequestedEvent, GogAuthRequiredEvent>;
 
 struct EventFrame {
     std::int64_t seq = 1;

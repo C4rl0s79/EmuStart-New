@@ -104,6 +104,8 @@ public:
     void join_panel(const std::shared_ptr<EventSink>& sink);
     // Źródło postępu zadań dla panelu (nullptr = brak).
     void set_jobs(infra::JobStore* jobs) noexcept { jobs_ = jobs; }
+    // Źródło `gog.auth_required` dla panelu (events.md §4.8): przy przejściu stanu i po połączeniu panelu.
+    void set_gog(std::function<std::optional<api::GogAuthRequiredEvent>()> gog) { gog_ = std::move(gog); }
     // Odnowienie tokenu tego samego urządzenia (§2 pkt 5).
     void renew(const EventSink* sink, const app::Principal& who, std::string token);
     void leave(const EventSink* sink);
@@ -137,6 +139,7 @@ private:
     void library_tick();
     void enroll_tick();
     void jobs_tick();
+    void gog_tick();
     void broadcast(const QueuedFrame& frame, std::int64_t rev, Audience audience = Audience::clients);
 
     app::AuthService* auth_;
@@ -153,6 +156,8 @@ private:
     std::int64_t last_enroll_id_ = -1;  // -1 = jeszcze nie odczytany
     infra::JobStore* jobs_ = nullptr;
     std::map<app::Id, SentJob> sent_jobs_;  // tylko wątek taktu
+    std::function<std::optional<api::GogAuthRequiredEvent>()> gog_;
+    std::optional<std::int64_t> gog_sent_since_;  // tylko wątek taktu
 };
 
 }  // namespace es::srv::http

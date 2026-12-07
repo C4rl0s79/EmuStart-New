@@ -8,6 +8,7 @@ es_add_library(es_srv_http
   PUBLIC_LINK
     es::api
     es::srv_app
+    es::srv_gog
     Boost::beast
     OpenSSL::SSL
   TEST_SOURCES

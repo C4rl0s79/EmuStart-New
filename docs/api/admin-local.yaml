@@ -328,9 +328,10 @@ paths:
         Zwraca `auth_url` (strona logowania GOG z publicznym `client_id` Galaxy i `redirect_uri`, bez sekretów i tokenów) i `login_id` ważny 10 min.
         Klient otwiera `auth_url` w przeglądarce. Administrator wkleja adres końcowy z `code=` do `finish`.
         Stan logowania trzyma pamięć serwera (restart unieważnia `login_id`). Nowy `start` unieważnia poprzedni `login_id`.
+        Brak sekretów `gog_client_id` albo `gog_client_secret` (`/admin/secrets`) → 409 `conflict`.
       x-es-requires: {auth: local}
       x-es-max-body: 0
-      x-es-errors: [unauthorized, forbidden, rate_limited]
+      x-es-errors: [unauthorized, forbidden, conflict, rate_limited]
       responses:
         '200':
           description: OK
@@ -341,6 +342,7 @@ paths:
               schema: {$ref: 'openapi.yaml#/components/schemas/GogLoginStart'}
         '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
         '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '409': {$ref: 'openapi.yaml#/components/responses/Conflict'}
         '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
         '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
 

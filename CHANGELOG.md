@@ -5,6 +5,47 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 5a-2 — logowanie serwera do GOG (GogAuth) (2026-12-07, zaakceptowany)
+
+Źródło: ADR 0001 („Konto i tokeny”), ADR 0019, admin-local.yaml (`/admin/gog/login/start`, `/finish`, `/status`,
+`DELETE /admin/gog/account`), events.md (`gog.auth_required`), T-46, R5-01. Zmienia / dodaje:
+- **`es_api`:** DTO `GogLoginStart`, `GogLoginFinish`, `GogStatus` z walidacją wg openapi (wzorce `login_id`,
+  `redirect_url` tylko `https://embed.gog.com/on_login_success?…`, `code`).
+- **Nowa biblioteka `es_srv_gog` (`server/gog`), `GogAuth`:**
+  - `start`: losowy `login_id` (22 znaki base64url), ważny 10 min, w pamięci serwera; nowy `start` unieważnia
+    poprzedni; `auth_url` = `https://auth.gog.com/auth?client_id=…&redirect_uri=…&response_type=code&layout=client2`
+    (bez sekretów);
+  - `finish`: zgodny `login_id` (inaczej 404, T-46: ochronę `state` daje `login_id` po stronie serwera, bo GOG nie
+    oddaje `state` w adresie końcowym); z `redirect_url` brany tylko parametr `code`; wymiana kodu **POST
+    z treścią formularza** do `auth.gog.com/token` przez `PublicHttpsClient` (allowlista `auth.gog.com`);
+  - tokeny (`access_token`, `refresh_token`, czas wygaśnięcia, `user_id`) w `SecretStore` pod jedną nazwą,
+    zapis atomowy; `gog_account`: `state = connected`, `gog_user_id`;
+  - `access_token()` dla dalszych kroków: odświeżenie POST-em na 5 min przed wygaśnięciem, jedno naraz
+    (mutex); odmowa GOG (`invalid_grant`, 400/401) → `state = auth_required`, zdarzenie `gog.auth_required`
+    do panelu (raz na przejście stanu);
+  - `disconnect`: usuwa tokeny, `state = disconnected`.
+- **Panel lokalny (`AdminDispatcher`):** trasy `login/start`, `login/finish` (422 przy odrzuconym kodzie, 502 gdy
+  GOG niedostępny), `status` (liczniki produktów na razie z bazy, zwykle 0), `DELETE account`. Treść `finish` nie
+  trafia do logów ani do `audit_log` (tylko fakt połączenia/odłączenia).
+- **Testy `fast`** z atrapą `auth.gog.com` jako funkcją transportu `GogAuth` (zmiana w trakcie: klient HTTPS
+  z atrapą TLS ma własne testy w `es_net`, tu sprawdzany jest kształt żądań): pełne logowanie; R5-01 — atrapa
+  odrzuca żądanie, gdy `client_secret`, `code` lub `refresh_token` pojawi się w query stringu; zły / wygasły /
+  zastąpiony `login_id`; `redirect_url` z innym hostem; odświeżenie przed wygaśnięciem i jedno przy równoczesnych
+  wołaniach; `invalid_grant` → `auth_required` + zdarzenie; odłączenie usuwa tokeny; kanarki: tokeny i kod nie
+  pojawiają się w odpowiedziach API, `audit_log` ani w logu serwera.
+
+Decyzje użytkownika: `client_id` i `client_secret` aplikacji GOG Galaxy wpisywane w panelu (`SecretName` +
+`gog_client_id`, `gog_client_secret`; bez nich `login/start` → 409), nie w repozytorium; test na prawdziwym GOG
+(ręczny `[.live]`, logowanie w przeglądarce robi użytkownik) przed scaleniem.
+
+Wykonanie: `GogStore` (infra, `gog_account` i liczniki `gog_products`); `GogAuth` dostaje transport
+(w serwerze `PublicHttpsClient::send`); hub panelu pyta `GogAuth::auth_required()` w takcie i przy połączeniu
+panelu. Tokeny po odmowie odświeżenia zostają w sejfie do ponownego logowania albo odłączenia.
+
+Czego NIE dotyka:
+- listy gier, harmonogramu i `/admin/gog/sync` (5a-3), pobierania (5a-4+);
+- ekranów `es-admin` (5a-10); do tego czasu trasy testowane bezpośrednio przez pipe.
+
 ### Plan: Etap 5 — podział na kroki (2026-12-07, zaakceptowany; kolejność 5a → 5b → 5c → 5d)
 
 Źródło: ETAPY §5, ADR 0001, 0010, 0012, 0016, ARCHITECTURE §6.1, §6.4, §6.6, THREAT-MODEL R5-01…R5-12. Każdy krok

@@ -459,6 +459,36 @@ struct SecretStatusList {
 };
 
 // Tylko zapis: wartości nie ma w żadnej odpowiedzi ani logu.
+// Logowanie serwera do GOG (admin-local.yaml `/admin/gog/*`, ADR 0001).
+struct GogLoginStart {
+    std::string login_id;  // 22 znaki base64url
+    std::string auth_url;  // https://auth.gog.com/…, bez sekretów
+    std::int64_t expires_at = 0;
+
+    friend bool operator==(const GogLoginStart&, const GogLoginStart&) = default;
+};
+
+// Dokładnie jedno z `redirect_url` (wklejony adres końcowy) i `code`.
+struct GogLoginFinish {
+    std::string login_id;
+    std::optional<std::string> redirect_url;
+    std::optional<std::string> code;
+
+    friend bool operator==(const GogLoginFinish&, const GogLoginFinish&) = default;
+};
+
+struct GogStatus {
+    GogAccountState state = GogAccountState::disconnected;
+    std::optional<std::string> gog_user_id;
+    int products_owned = 0;
+    int products_ingested = 0;
+    std::optional<std::int64_t> last_library_refresh_at;
+    std::optional<std::int64_t> next_check_at;
+    std::optional<std::string> last_error;
+
+    friend bool operator==(const GogStatus&, const GogStatus&) = default;
+};
+
 struct SecretPut {
     std::string value;  // 1–4096 znaków, bez znaków sterujących
 
@@ -558,6 +588,9 @@ struct SettingsPatch {
 [[nodiscard]] ParseResult<AdminUserPatch> parse_admin_user_patch(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<EnrollCodeCreate> parse_enroll_code_create(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<SecretPut> parse_secret_put(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<GogLoginStart> parse_gog_login_start(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<GogLoginFinish> parse_gog_login_finish(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<GogStatus> parse_gog_status(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<AdminUser> parse_admin_user(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<AdminUserPage> parse_admin_user_page(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<EnrollCodeCreated> parse_enroll_code_created(std::string_view body) noexcept;
@@ -575,6 +608,9 @@ struct SettingsPatch {
 [[nodiscard]] std::string to_json(const AdminDevicePage& value);
 [[nodiscard]] std::string to_json(const SecretStatusList& value);
 [[nodiscard]] std::string to_json(const SecretPut& value);
+[[nodiscard]] std::string to_json(const GogLoginStart& value);
+[[nodiscard]] std::string to_json(const GogLoginFinish& value);
+[[nodiscard]] std::string to_json(const GogStatus& value);
 
 // ---------------------------------------------------------------------------------------------------- błędy
 struct ProblemError {
