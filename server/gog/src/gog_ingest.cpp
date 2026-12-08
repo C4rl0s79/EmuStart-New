@@ -4,6 +4,7 @@
 #include "es/manifest/manifest.hpp"
 #include "es/srv/app/db_lock.hpp"
 
+#include <boost/beast/http/field.hpp>
 #include <boost/json.hpp>
 
 #include <algorithm>
@@ -132,6 +133,9 @@ JobStep GogIngest::ingest(app::JobContext& ctx) {
     if (!*phase) {
         return start(ctx, pid);
     }
+    if (**phase == "v1") {
+        return convert(ctx, pid);
+    }
     if (**phase == "chunks") {
         return chunks(ctx, pid);
     }
@@ -163,11 +167,9 @@ JobStep GogIngest::start(app::JobContext& ctx, const std::string& pid) {
     if (build == builds->end()) {
         return fail(pid, api::ErrorCode::unsupported_format, "build zniknął z listy GOG");
     }
-    if (build->generation == 1) {
-        return fail(pid, api::ErrorCode::unsupported_format, "build v1: pobieranie w kroku 5a-6");
-    }
+    const bool v1 = build->generation == 1;
     const auto meta_path = galaxy_path(std::string_view(build->link).substr(build->link.rfind('/') + 1));
-    if (!meta_path || build->link != std::string(kMetaPrefix) + *meta_path) {
+    if (!v1 && (!meta_path || build->link != std::string(kMetaPrefix) + *meta_path)) {
         return fail(pid, api::ErrorCode::unsupported_format, "niepoprawny adres meta buildu");
     }
     auto dlcs = gog_.owned_dlcs(pid);
@@ -180,6 +182,8 @@ JobStep GogIngest::start(app::JobContext& ctx, const std::string& pid) {
         std::optional<BuildMeta> meta;
         std::string meta_text;
         std::vector<std::string> depots;  // wybrane manifesty
+        std::string v1_ts;
+        std::vector<std::pair<std::string, std::string>> v1_manifests;  // id → manifest v1 bez sekretów
         api::ErrorCode error = api::ErrorCode::upstream_unavailable;
         std::string what;
     };
@@ -200,7 +204,17 @@ JobStep GogIngest::start(app::JobContext& ctx, const std::string& pid) {
             f.what = "meta buildu";
             return f;
         }
-        const json::value clean_meta = strip_secrets(*meta_doc);
+        std::optional<V1Repository> repo;
+        if (v1) {
+            auto r = parse_v1_repository(strip_secrets(*meta_doc), build->link, pid);
+            if (!r) {
+                f.error = r.error();
+                f.what = "repository.json buildu v1";
+                return f;
+            }
+            repo = std::move(*r);
+        }
+        const json::value clean_meta = repo ? json::value(repo->meta) : strip_secrets(*meta_doc);
         auto meta = parse_meta(clean_meta);
         if (!meta) {
             f.error = meta.error();
@@ -212,6 +226,28 @@ JobStep GogIngest::start(app::JobContext& ctx, const std::string& pid) {
             if (mine && std::ranges::find(f.depots, d.manifest) == f.depots.end()) {
                 f.depots.push_back(d.manifest);
             }
+        }
+        if (repo) {
+            for (const std::string& id : f.depots) {
+                auto doc = get(repo->base + "/" + repo->manifests.at(id), kMaxDepotManifestBytes);
+                if (!doc) {
+                    f.error = doc.error();
+                    f.what = "manifest depotu v1 " + id;
+                    return f;
+                }
+                const json::value clean = strip_secrets(*doc);
+                const auto d = std::ranges::find(meta->depots, id, &MetaDepot::manifest);
+                if (auto files = parse_v1_manifest(clean, d->product_id); !files) {
+                    f.error = files.error();
+                    f.what = "manifest depotu v1 " + id;
+                    return f;
+                }
+                f.v1_manifests.emplace_back(id, json::serialize(clean));
+            }
+            f.v1_ts = repo->timestamp;
+            f.meta_text = json::serialize(clean_meta);
+            f.meta = std::move(*meta);
+            return f;
         }
         for (const std::string& id : f.depots) {
             auto doc = get(std::string(kManifestBase) + *galaxy_path(id), kMaxDepotManifestBytes);
@@ -246,6 +282,12 @@ JobStep GogIngest::start(app::JobContext& ctx, const std::string& pid) {
     if (!store_->write_gog_file(fs::path("work") / pid / "meta.json", as_u8(got.meta_text))) {
         return retry("zapis stanu pobierania");
     }
+    for (const auto& [id, text] : got.v1_manifests) {
+        if (!store_->write_gog_file(fs::path("work") / pid / "v1" / (id + ".json"), as_u8(text))) {
+            return retry("zapis stanu pobierania");
+        }
+    }
+    v1_urls_.clear();
     std::string list;
     for (const std::string& id : got.depots) {
         list += list.empty() ? id : "," + id;
@@ -253,7 +295,8 @@ JobStep GogIngest::start(app::JobContext& ctx, const std::string& pid) {
     for (const auto& [k, v] : {std::pair<std::string_view, std::string_view>{"build", **build_id},
                                {"depots", list},
                                {"label", build->version_name},
-                               {"phase", "chunks"}}) {
+                               {"v1ts", got.v1_ts},
+                               {"phase", v1 ? "v1" : "chunks"}}) {
         if (auto r = ctx.set_checkpoint(k, v); !r) {
             return retry("baza: " + r.error().message);
         }
@@ -338,6 +381,309 @@ GogResult<const GogIngest::Work*> GogIngest::load(app::JobContext& ctx, const st
     }
     work_ = std::move(w);
     return &*work_;
+}
+
+// --------------------------------------------------------------------------------------------- build v1
+namespace {
+
+json::object chunk_json(const CdnChunk& c) {
+    json::object o{{"compressedMd5", crypto::to_hex(c.md5c)}, {"compressedSize", c.csize}, {"size", c.size}};
+    if (c.md5) {
+        o["md5"] = crypto::to_hex(*c.md5);
+    }
+    return o;
+}
+
+// Wynik jednego zapytania (albo kilku dla dużego pliku) bez bazy.
+struct V1Out {
+    std::map<V1Key, std::vector<CdnChunk>> done;
+    std::vector<infra::GogChunk> stored;
+    api::ErrorCode error = api::ErrorCode::upstream_unavailable;
+    std::string what;
+    bool ok = false;
+};
+
+}  // namespace
+
+JobStep GogIngest::convert(app::JobContext& ctx, const std::string& pid) {
+    auto depots = ctx.checkpoint("depots");
+    auto ts = ctx.checkpoint("v1ts");
+    if (!depots || !ts) {
+        return retry("baza: stan pobierania v1");
+    }
+    if (!*depots || !*ts || (*ts)->empty()) {
+        return fail(pid, api::ErrorCode::internal, "stan pobierania v1");
+    }
+    const fs::path dir = work_dir(pid) / "v1";
+
+    // Bez blokady: manifesty v1 i gotowe paczki (`done-<n>.json`: manifest v2, ścieżka = `gid/offset/size`).
+    struct Depot {
+        std::string id;
+        std::vector<V1File> files;
+    };
+    struct State {
+        std::vector<Depot> depots;
+        std::map<V1Key, std::vector<CdnChunk>> done;
+        std::size_t batches = 0;
+        bool ok = false;
+    };
+    State st = app::DbLock::unlocked([&] {
+        State s;
+        const auto meta_text = read_all(work_dir(pid) / "meta.json", kMaxMetaBytes);
+        boost::system::error_code ec;
+        const json::value meta_doc = meta_text ? json::parse(*meta_text, ec) : json::value{};
+        auto meta =
+            meta_text && !ec ? parse_meta(meta_doc) : std::unexpected(api::ErrorCode::unsupported_format);
+        if (!meta) {
+            return s;
+        }
+        std::string_view rest = **depots;
+        while (!rest.empty()) {
+            const std::string id(rest.substr(0, rest.find(',')));
+            rest = rest.find(',') == std::string_view::npos ? std::string_view{}
+                                                            : rest.substr(rest.find(',') + 1);
+            const auto d = std::ranges::find(meta->depots, id, &MetaDepot::manifest);
+            const auto text = read_all(dir / (id + ".json"), kMaxDepotManifestBytes);
+            const json::value doc = text ? json::parse(*text, ec) : json::value{};
+            auto files = d == meta->depots.end() || !text || ec
+                             ? std::unexpected(api::ErrorCode::unsupported_format)
+                             : parse_v1_manifest(doc, d->product_id);
+            if (!files) {
+                return s;
+            }
+            s.depots.push_back({id, std::move(*files)});
+        }
+        for (;; ++s.batches) {
+            const auto text =
+                read_all(dir / ("done-" + std::to_string(s.batches) + ".json"), kMaxDepotManifestBytes);
+            const json::value doc = text ? json::parse(*text, ec) : json::value{};
+            auto got =
+                !text || ec ? std::unexpected(api::ErrorCode::unsupported_format) : parse_depot_manifest(doc);
+            if (!got) {
+                break;  // brak albo urwany zapis: ta paczka od nowa
+            }
+            for (CdnFile& f : got->files) {
+                const auto a = f.path.find('/');
+                const auto b = f.path.find('/', a + 1);
+                s.done[{f.path.substr(0, a), std::stoull(f.path.substr(a + 1, b - a - 1)),
+                        std::stoull(f.path.substr(b + 1))}] = std::move(f.chunks);
+            }
+        }
+        s.ok = true;
+        return s;
+    });
+    if (!st.ok) {
+        return fail(pid, api::ErrorCode::internal, "stan pobierania v1");
+    }
+    std::map<V1Key, std::vector<crypto::Md5Digest>> expect;  // MD5 z manifestów v1 dla zakresu
+    for (const Depot& d : st.depots) {
+        for (const V1File& f : d.files) {
+            if (f.size > 0) {
+                auto& e = expect[{f.gid, f.offset, f.size}];
+                if (f.md5) {
+                    e.push_back(*f.md5);
+                }
+            }
+        }
+    }
+    std::vector<V1Key> todo;
+    for (const auto& [k, md5s] : expect) {
+        if (!st.done.contains(k)) {
+            todo.push_back(k);
+        }
+    }
+
+    if (todo.empty()) {  // wszystko pobrane: manifesty depotów w kształcie v2 i dalej jak v2
+        for (const Depot& d : st.depots) {
+            json::array items;
+            for (const V1File& f : d.files) {
+                json::array chunks;
+                if (f.size > 0) {
+                    for (const CdnChunk& c : st.done.at({f.gid, f.offset, f.size})) {
+                        chunks.push_back(chunk_json(c));
+                    }
+                }
+                json::object it{{"type", "DepotFile"}, {"path", f.path}, {"chunks", std::move(chunks)}};
+                if (f.support) {
+                    it["flags"] = json::array{"support"};
+                }
+                items.push_back(std::move(it));
+            }
+            const std::string text = json::serialize(
+                json::object{{"version", 2}, {"depot", json::object{{"items", std::move(items)}}}});
+            if (!store_->write_gog_file(manifest_rel(d.id), as_u8(text))) {
+                return retry("zapis manifestu depotu");
+            }
+        }
+        if (auto r = ctx.set_checkpoint("phase", "chunks"); !r) {
+            return retry("baza: " + r.error().message);
+        }
+        return more();
+    }
+
+    // Paczka: zapytania po kolei, aż suma plików ≥ `kBatchBytes` albo `kBatchFiles` plików.
+    std::vector<V1Unit> batch;
+    std::uint64_t bytes = 0;
+    std::size_t files = 0;
+    for (V1Unit& u : v1_units(todo)) {
+        if (!batch.empty() && (bytes >= kBatchBytes || files >= kBatchFiles)) {
+            break;
+        }
+        for (const auto& [off, size] : u.files) {
+            bytes += size;
+        }
+        files += u.files.size();
+        batch.push_back(std::move(u));
+    }
+    std::map<std::string, std::vector<std::vector<std::string>>> candidates;  // gid → adresy dla `tail`
+    for (const V1Unit& u : batch) {
+        if (v1_urls_.contains(u.gid) || candidates.contains(u.gid)) {
+            continue;
+        }
+        for (const std::string& tail : {std::string("main.bin"), u.gid + "/main.bin"}) {
+            auto links = api_->secure_link_v1(u.gid, **ts, tail);
+            if (!links) {
+                return fail(pid, links.error(), "secure_link v1");
+            }
+            candidates[u.gid].push_back(std::move(*links));
+        }
+    }
+
+    // Bez blokady: wybór wariantu adresu, zapytania Range, cięcie na chunki, zapis plików chunków.
+    const auto range = [this](const std::string& url, std::uint64_t start,
+                              std::uint64_t len) -> std::optional<std::string> {
+        net::PublicRequest req;
+        req.url = url;
+        const std::string want = std::to_string(start) + "-" + std::to_string(start + len - 1);
+        req.headers.emplace_back("Range", "bytes=" + want);
+        auto res = cdn_(req);
+        if (!res || res->result_int() != 206 || res->body().size() != len ||
+            !std::string_view((*res)[boost::beast::http::field::content_range])
+                 .starts_with("bytes " + want + "/")) {
+            return std::nullopt;  // bez prawdziwego 206 nie wiadomo, które bajty przyszły
+        }
+        return std::move(res->body());
+    };
+    std::vector<V1Out> outs = app::DbLock::unlocked([&] {
+        for (const auto& [gid, lists] : candidates) {
+            for (const auto& list : lists) {
+                for (const std::string& url : list) {
+                    if (!v1_urls_.contains(gid) && range(url, 0, 1)) {
+                        v1_urls_[gid] = url;
+                    }
+                }
+            }
+        }
+        const auto one = [&](const V1Unit& u) -> V1Out {
+            V1Out out;
+            const auto url = v1_urls_.find(u.gid);
+            if (url == v1_urls_.end()) {
+                out.what = "main.bin produktu " + u.gid + " niedostępny na CDN";
+                return out;
+            }
+            const auto cut = [&](std::string_view data, std::vector<CdnChunk>& chunks, crypto::Md5& whole) {
+                for (std::size_t at = 0; at < data.size(); at += kV1Chunk) {
+                    const auto piece = as_u8(data.substr(at, kV1Chunk));
+                    const auto comp = deflate_chunk(piece);
+                    const auto md5c = crypto::md5(comp);
+                    if (comp.empty() || !store_->write_gog_chunk(md5c, comp)) {
+                        return false;
+                    }
+                    out.stored.push_back({md5c, comp.size(), piece.size(), crypto::sha256(piece)});
+                    chunks.push_back({md5c, crypto::md5(piece), piece.size(), comp.size()});
+                    whole.update(piece);
+                }
+                return true;
+            };
+            const std::uint64_t first = u.files.front().first;
+            std::optional<std::string> body;
+            if (u.files.size() > 1) {  // pliki z przerwami w jednym zapytaniu (≤ kV1Span)
+                body = range(url->second, first, u.files.back().first + u.files.back().second - first);
+                if (!body) {
+                    out.what = "zakres main.bin produktu " + u.gid;
+                    return out;
+                }
+            }
+            for (const auto& [off, size] : u.files) {
+                std::vector<CdnChunk> chunks;
+                crypto::Md5 whole;
+                for (std::uint64_t pos = 0; pos < size; pos += kV1Span) {  // duży plik: kilka zapytań
+                    const std::uint64_t len = std::min(kV1Span, size - pos);
+                    std::optional<std::string> part;
+                    if (!body) {
+                        part = range(url->second, off + pos, len);
+                        if (!part) {
+                            out.what = "zakres main.bin produktu " + u.gid;
+                            return out;
+                        }
+                    }
+                    const std::string_view data =
+                        body ? std::string_view(*body).substr(off - first + pos, len) : *part;
+                    if (!cut(data, chunks, whole)) {
+                        out.error = api::ErrorCode::internal;
+                        out.what = "zapis chunka v1";
+                        return out;
+                    }
+                }
+                const auto md5 = whole.finalize();
+                for (const crypto::Md5Digest& e : expect.at({u.gid, off, size})) {
+                    if (e != md5) {
+                        out.error = api::ErrorCode::unsupported_format;
+                        out.what = "MD5 pliku z main.bin produktu " + u.gid + " niezgodny z manifestem v1";
+                        return out;
+                    }
+                }
+                out.done[{u.gid, off, size}] = std::move(chunks);
+            }
+            out.ok = true;
+            return out;
+        };
+        std::vector<V1Out> out(batch.size());
+        for (std::size_t i = 0; i < batch.size(); i += kParallel) {
+            std::vector<std::future<V1Out>> group;
+            for (std::size_t j = i; j < std::min(batch.size(), i + kParallel); ++j) {
+                group.push_back(std::async(std::launch::async, one, std::cref(batch[j])));
+            }
+            for (std::size_t j = 0; j < group.size(); ++j) {
+                out[i + j] = group[j].get();
+            }
+        }
+        return out;
+    });
+    json::array items;
+    for (const V1Out& o : outs) {
+        if (!o.ok) {
+            v1_urls_.clear();  // podpis adresu mógł wygasnąć: przy ponowieniu nowy
+            return fail(pid, o.error, o.what);
+        }
+        for (const infra::GogChunk& c : o.stored) {
+            if (auto r = store_->record_gog_chunk(c); !r) {
+                return retry("baza: " + r.error().message);
+            }
+        }
+        for (const auto& [k, chunks] : o.done) {
+            json::array cs;
+            for (const CdnChunk& c : chunks) {
+                cs.push_back(chunk_json(c));
+            }
+            items.push_back(json::object{{"type", "DepotFile"},
+                                         {"path", std::get<0>(k) + "/" + std::to_string(std::get<1>(k)) +
+                                                      "/" + std::to_string(std::get<2>(k))},
+                                         {"chunks", std::move(cs)}});
+        }
+    }
+    const std::string text =
+        json::serialize(json::object{{"depot", json::object{{"items", std::move(items)}}}});
+    if (!store_->write_gog_file(
+            fs::path("work") / pid / "v1" / ("done-" + std::to_string(st.batches) + ".json"), as_u8(text))) {
+        return retry("zapis stanu pobierania v1");
+    }
+    const auto all = static_cast<std::int64_t>(expect.size());
+    const auto now_done = all - static_cast<std::int64_t>(todo.size()) + static_cast<std::int64_t>(files);
+    if (auto r = ctx.set_progress(std::min(now_done, all), all); !r) {
+        return retry("baza: " + r.error().message);
+    }
+    return more();
 }
 
 // ------------------------------------------------------------------------------------------------ chunki

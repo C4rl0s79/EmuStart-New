@@ -83,6 +83,26 @@ std::string manifest_url(const std::string& id) {
     return "https://gog-cdn-fastly.gog.com/content-system/v2/meta/" + galaxy(id);
 }
 
+es::net::Response range_reply(const std::string& data, const es::net::PublicRequest& r) {
+    std::string range;
+    for (const auto& [k, v] : r.headers) {
+        if (k == "Range") {
+            range = v;
+        }
+    }
+    REQUIRE(range.starts_with("bytes="));
+    const auto dash = range.find('-');
+    const std::uint64_t first = std::stoull(range.substr(6, dash - 6));
+    const std::uint64_t last = std::stoull(range.substr(dash + 1));
+    REQUIRE(first <= last);
+    REQUIRE(last < data.size());
+    auto res = reply(206, data.substr(first, last - first + 1));
+    res.set(
+        boost::beast::http::field::content_range,
+        "bytes " + std::to_string(first) + "-" + std::to_string(last) + "/" + std::to_string(data.size()));
+    return res;
+}
+
 struct Fixture {
     Dir dir{"es_gog_ingest_"};
     Database db = migrated();
@@ -96,7 +116,9 @@ struct Fixture {
     ContentStore store{dir.path / "store", db};
     std::map<std::string, std::string> cdn;  // adres → treść 200
     std::map<std::string, int> cdn_hits;
-    std::set<std::string> cdn_down;  // adres → 503
+    std::set<std::string> cdn_down;            // adres → 503
+    std::map<std::string, std::string> blobs;  // adres `main.bin` → treść (zapytania Range → 206)
+    bool blob_no_range = false;                // CDN ignoruje Range i oddaje 200 z całością
     GogIngest ingest{db, api, store,
                      [this](const es::net::PublicRequest& r) -> es::net::NetResult<es::net::Response> {
                          ++cdn_hits[r.url];
@@ -105,6 +127,14 @@ struct Fixture {
                          }
                          if (cdn_down.contains(r.url)) {
                              return reply(503, "{}");
+                         }
+                         if (auto blob = blobs.find(r.url); blob != blobs.end() && !blob_no_range) {
+                             return range_reply(blob->second, r);
+                         }
+                         if (blob_no_range) {
+                             if (auto blob = blobs.find(r.url); blob != blobs.end()) {
+                                 return reply(200, blob->second);
+                             }
                          }
                          auto it = cdn.find(r.url);
                          return it == cdn.end() ? reply(404, "{}") : reply(200, it->second);
@@ -425,7 +455,7 @@ TEST_CASE("GogIngest: sciezki, SFC bez chunkow, build v1, klucz jednostki", "[fa
     f.drain();
     CHECK(f.job(id).state == ServerJobState::failed);
     CHECK(f.col("SELECT last_error FROM gog_products WHERE product_id = '10'") ==
-          "build v1: pobieranie w kroku 5a-6");
+          "repository.json buildu v1");  // adres meta v2 zamiast `repository.json`
     CHECK(f.col("SELECT state FROM gog_builds_seen WHERE build_id = '111'") == "new");
 }
 
@@ -685,6 +715,248 @@ TEST_CASE("GogIngest SFC: GC trzyma chunki kontenera zywego wycinka, usuwa martw
     CHECK_FALSE(std::filesystem::exists(gog_root / "chunks" / galaxy(dead.md5c)));
 }
 
+namespace {
+
+const std::string kV1Link = std::string(kV1Prefix) + "10/windows/777/repository.json";
+const std::string kV1Base = std::string(kV1Prefix) + "10/windows/777";
+const std::string kV1Blob =
+    "https://gog-cdn-fastly.gog.com/content-system/v1/depots/sig=abc/windows/777/10/main.bin";
+
+// Gra v1: dwa małe pliki obok siebie (jedno zapytanie), plik większy niż kV1Span (kilka zapytań), plik pusty,
+// plik support z prefiksem produktu, katalog; depot redist i depot Mac pominięte.
+struct V1Game {
+    std::string s1 = "pierwszy plik gry v1";
+    std::string s2 = "drugi plik, support";
+    std::string big;
+    std::string bin;
+    std::uint64_t o2 = 0;
+    std::uint64_t ob = 0;
+    json::array files;
+
+    V1Game() {
+        big.resize(static_cast<std::size_t>(kV1Span + (std::uint64_t{3} << 20U) + 123));
+        for (std::size_t i = 0; i < big.size(); ++i) {
+            big[i] = static_cast<char>('a' + ((i * 7) + (i >> 12U)) % 26);
+        }
+        bin = s1 + std::string(100, '#');
+        o2 = bin.size();
+        bin += s2 + std::string(300 * 1024, '#');
+        ob = bin.size();
+        bin += big;
+        files = json::array{
+            entry("/data/s1.txt", s1, 0),
+            json::object{{"path", "/10/support/s2.txt"},
+                         {"support", true},
+                         {"size", s2.size()},
+                         {"offset", o2},
+                         {"hash", md5_hex(s2)},
+                         {"url", "10/main.bin"}},
+            json::object{{"path", "/empty.txt"}, {"size", 0}},
+            json::object{{"path", "/saves"}, {"directory", true}},
+            entry("/big.dat", big, ob),
+        };
+    }
+    static json::object entry(const std::string& path, const std::string& data, std::uint64_t offset) {
+        return {{"path", path},
+                {"size", data.size()},
+                {"offset", offset},
+                {"hash", md5_hex(data)},
+                {"url", "10/main.bin"}};
+    }
+    void install(Fixture& f) const {
+        const json::object repo{
+            {"product",
+             json::object{{"timestamp", 777},
+                          {"installDirectory", "Gra V1"},
+                          {"gameIDs", json::array{json::object{{"gameID", "10"},
+                                                               {"name", json::object{{"en", "Gra V1"}}}}}},
+                          {"depots", json::array{json::object{{"languages", json::array{"English", "Polish"}},
+                                                              {"gameIDs", json::array{"10"}},
+                                                              {"systems", json::array{"Windows"}},
+                                                              {"manifest", "d1.json"}},
+                                                 json::object{{"redist", "DOSBOX"}, {"targetDir", "dosbox"}},
+                                                 json::object{{"languages", json::array{"Neutral"}},
+                                                              {"gameIDs", json::array{"10"}},
+                                                              {"systems", json::array{"Mac"}},
+                                                              {"manifest", "mac.json"}}}}}}};
+        f.cdn[kV1Link] = deflate_text(json::serialize(repo));
+        f.cdn[kV1Base + "/d1.json"] =
+            deflate_text(json::serialize(json::object{{"depot", json::object{{"files", files}}}}));
+        f.blobs[kV1Blob] = bin;
+        f.gog.pages[builds_url(kPid)] =
+            R"({"items":[{"build_id":"111","generation":1,"version_name":"1.0","link":")" + kV1Link +
+            R"("}]})";
+        f.gog.pages
+            ["https://content-system.gog.com/products/10/secure_link?_version=2&type=depot&path=/windows/"
+             "777/"] =
+            R"({"urls":[{"endpoint_name":"fastly","url_format":"{base_url}/sig=abc{path}","parameters":)"
+            R"({"base_url":"https://gog-cdn-fastly.gog.com/content-system/v1/depots","path":"/windows/777/"}}]})";
+    }
+};
+
+}  // namespace
+
+TEST_CASE("GogIngest v1: main.bin przez Range na chunki 1 MiB, EsManifest jak v2",
+          "[fast][gog][ingest][v1]") {
+    Fixture f;
+    const V1Game g;
+    g.install(f);
+    f.login();
+    const auto id = f.start();
+    f.drain();
+    REQUIRE(f.job(id).state == ServerJobState::completed);
+    CHECK(f.col("SELECT state FROM gog_builds_seen WHERE build_id = '111'") == "ingested");
+    // próba wariantu `main.bin` (404), próba `10/main.bin`, małe pliki razem, duży plik w dwóch zapytaniach
+    CHECK(f.cdn_hits[kV1Blob] == 4);
+
+    const auto idx = f.index();
+    CHECK(idx.release_label == "1.0");
+    CHECK(idx.install_dir == "Gra V1");
+    REQUIRE(idx.units.size() == 1);
+    auto m = es::manifest::parse_manifest(f.store.read_manifest(idx.units[0].manifest).value());
+    REQUIRE(m.has_value());
+    REQUIRE(m->files.size() == 4);  // bez katalogu
+    const auto find = [&](const std::string& path) {
+        const auto it = std::ranges::find(m->files, path, &es::manifest::File::path);
+        REQUIRE(it != m->files.end());
+        return *it;
+    };
+    const auto big = find("big.dat");
+    CHECK(big.sha256 == es::crypto::sha256(g.big));
+    CHECK(big.size == g.big.size());
+    REQUIRE(big.chunks.size() == 20);  // 16 + 3 MiB i reszta
+    for (const auto& c : big.chunks) {
+        CHECK(c.size <= kV1Chunk);
+        CHECK(c.comp == es::api::ChunkCompression::zlib);
+    }
+    CHECK(find("data/s1.txt").sha256 == es::crypto::sha256(g.s1));
+    const auto s2 = find("support/s2.txt");  // prefiks produktu zdjęty
+    CHECK(s2.sha256 == es::crypto::sha256(g.s2));
+    CHECK(std::ranges::find(s2.flags, es::api::FileFlag::support) != s2.flags.end());
+    CHECK(find("empty.txt").chunks.empty());
+
+    // Chunk 1 MiB serwowany jak chunk GOG v2.
+    auto found = f.store.find_chunk(big.chunks[0].sha256);
+    REQUIRE(found.has_value());
+    REQUIRE(found->has_value());
+    CHECK((*found)->location == es::api::ChunkLocation::gog_chunk);
+    auto data = f.store.read_chunk_data(**found);
+    REQUIRE(data.has_value());
+    CHECK(std::string(data->begin(), data->end()) == g.big.substr(0, kV1Chunk));
+}
+
+TEST_CASE("GogIngest v1: zly MD5 pliku, CDN bez 206, wznowienie z zapisanej paczki",
+          "[fast][gog][ingest][v1]") {
+    SECTION("MD5 pliku z main.bin niezgodny z manifestem: blad zadania") {
+        Fixture f;
+        V1Game g;
+        g.files[0].as_object()["hash"] = md5_hex("inna tresc");
+        g.install(f);
+        f.login();
+        const auto id = f.start();
+        f.drain();
+        CHECK(f.job(id).state == ServerJobState::failed);
+        CHECK(f.col("SELECT last_error FROM gog_products WHERE product_id = '10'").starts_with("MD5 pliku"));
+    }
+    SECTION("CDN oddaje 200 zamiast 206: nic nie jest przyjete, zadanie czeka na ponowienie") {
+        Fixture f;
+        const V1Game g;
+        g.install(f);
+        f.blob_no_range = true;
+        f.login();
+        const auto id = f.start();
+        f.drain();
+        CHECK(f.job(id).state == ServerJobState::retry_wait);
+        CHECK(f.col("SELECT COUNT(*) FROM chunks") == "0");
+    }
+    SECTION("paczka zapisana na dysku: dalsze kroki nie pytaja CDN o te zakresy") {
+        Fixture f;
+        const V1Game g;
+        g.install(f);
+        f.login();
+        const auto id = f.start();
+        const auto done = f.dir.path / "store" / "gog" / "work" / "10" / "v1" / "done-0.json";
+        for (int n = 0; !std::filesystem::exists(done); ++n) {
+            REQUIRE(n < 10);
+            auto r = f.executor.run_one(f.clock);
+            REQUIRE(r.has_value());
+            REQUIRE(*r);
+        }
+        f.cdn_hits.clear();
+        f.drain();
+        CHECK(f.job(id).state == ServerJobState::completed);
+        CHECK(f.cdn_hits[kV1Blob] == 0);
+    }
+}
+
+TEST_CASE("GogIngest v1 R5-03: nakladajace sie zakresy, falszywe rozmiary, jezyki, laczenie zapytan",
+          "[fast][gog][ingest][v1]") {
+    const auto manifest = [](json::array files) {
+        return json::value(json::object{{"depot", json::object{{"files", std::move(files)}}}});
+    };
+    const auto file = [](std::uint64_t offset, std::uint64_t size) {
+        return json::object{{"path", "f" + std::to_string(offset)}, {"size", size}, {"offset", offset}};
+    };
+    CHECK(parse_v1_manifest(manifest({file(0, 10), file(10, 10), file(0, 10)}),
+                            "10"));  // ten sam zakres dozwolony
+    CHECK_FALSE(parse_v1_manifest(manifest({file(0, 10), file(5, 10)}), "10"));
+    CHECK_FALSE(parse_v1_manifest(manifest({file(0, es::manifest::kMaxFileSize + 1)}), "10"));
+    CHECK_FALSE(parse_v1_manifest(manifest({file(UINT64_MAX - 5, 10)}), "10"));
+    CHECK_FALSE(
+        parse_v1_manifest(manifest({json::object{{"path", "a"}, {"size", 5}}}), "10"));  // bez offsetu
+    CHECK_FALSE(parse_v1_manifest(
+        manifest({json::object{{"path", "a"}, {"size", 0}, {"hash", md5_hex("x")}}}), "10"));
+    CHECK_FALSE(parse_v1_manifest(
+        manifest({json::object{{"path", "a"}, {"size", 1}, {"offset", 0}, {"url", "../main.bin"}}}), "10"));
+    auto up = parse_v1_manifest(manifest({json::object{{"path", "/../x.dll"}, {"size", 0}}}), "10");
+    REQUIRE_FALSE(up);
+    CHECK(up.error() == es::api::ErrorCode::validation_failed);
+
+    CHECK(v1_language("Polish") == "pl");
+    CHECK(v1_language("Brazilian Portuguese") == "pt-BR");
+    CHECK(v1_language("Neutral") == "*");
+    CHECK(v1_language("Klingon") == "klingon");
+    CHECK(v1_manifest_id("10", "777", "d1.json") == md5_hex("gog-cs-v1:10:777:d1.json"));
+
+    const auto units = v1_units({{"10", 0, 10},
+                                 {"10", 20, 10},
+                                 {"10", 20, 10},
+                                 {"10", 30 + kV1Gap + 1, 5},
+                                 {"20", 0, 3},
+                                 {"10", 1'000'000, kV1Span + 1},
+                                 {"10", 0, 0}});
+    REQUIRE(units.size() == 4);
+    CHECK(units[0].files.size() == 2);                    // 0 i 20: przerwa ≤ kV1Gap
+    CHECK(units[1].files.size() == 1);                    // przerwa > kV1Gap
+    CHECK(units[2].files.front().second == kV1Span + 1);  // duży plik sam
+    CHECK(units[3].gid == "20");
+
+    const json::value repo{
+        {"product",
+         json::object{{"timestamp", "777"},
+                      {"installDirectory", "X"},
+                      {"depots",
+                       json::array{json::object{{"gameIDs", json::array{"20", "10"}}, {"manifest", "d.json"}},
+                                   json::object{{"gameIDs", json::array{"30"}}, {"manifest", "e.json"}}}}}}};
+    auto r = parse_v1_repository(repo, kV1Link, "10");
+    REQUIRE(r.has_value());
+    auto meta = parse_meta(json::value(r->meta));
+    REQUIRE(meta.has_value());
+    REQUIRE(meta->depots.size() == 2);
+    CHECK(meta->depots[0].product_id == "10");  // pid w gameIDs
+    CHECK(meta->depots[1].product_id == "30");
+    CHECK(r->manifests.at(meta->depots[0].manifest) == "d.json");
+    CHECK(parse_v1_repository(repo, std::string(kV1PrefixFastly) + "10/windows/777/repository.json", "10"));
+    const std::string spaced = "\n{\"product\":1}";  // `repository.json` v1 z CDN zaczyna się od nowej linii
+    CHECK(decode_document({reinterpret_cast<const std::uint8_t*>(spaced.data()), spaced.size()},  // NOLINT
+                          kMaxMetaBytes));
+    CHECK_FALSE(parse_v1_repository(repo, "https://example.com/repository.json", "10"));
+    CHECK_FALSE(parse_v1_repository(repo, std::string(kV1Prefix) + "10/../repository.json", "10"));
+    json::value bad_name = repo;
+    bad_name.at("product").at("depots").as_array()[0].as_object()["manifest"] = "../d.json";
+    CHECK_FALSE(parse_v1_repository(bad_name, kV1Link, "10"));
+}
+
 // Ręcznie: meta, manifesty i kilka chunków jednej gry z prawdziwego GOG do katalogu tymczasowego (nic nie
 // trafia do magazynu serwera). Uruchomienie: tools\gog-live-test.ps1 -Filter "[.live][ingest]".
 TEST_CASE("GogIngest [.live]: meta, manifesty i chunki gry z prawdziwego GOG", "[.live][gog][ingest]") {
@@ -848,4 +1120,138 @@ TEST_CASE("GogIngest [.live]: meta, manifesty i chunki gry z prawdziwego GOG", "
         return;
     }
     FAIL("brak posiadanej gry z buildem v2");
+}
+
+// Ręcznie: pierwsza posiadana gra, której wybrany build to v1 (albo `ES_GOG_V1_PID`): repository.json,
+// manifest depotu, wariant adresu `main.bin`, kilka plików z MD5 zapytaniami Range. Uruchamianie:
+// tools/gog-live-test.ps1 -Filter "[.live][gog][v1]".
+TEST_CASE("GogIngest [.live]: build v1 z prawdziwego GOG, pliki z main.bin przez Range", "[.live][gog][v1]") {
+    const char* url = std::getenv("ES_GOG_REDIRECT_URL");  // NOLINT(concurrency-mt-unsafe)
+    REQUIRE(url != nullptr);
+    const char* only = std::getenv("ES_GOG_V1_PID");  // NOLINT(concurrency-mt-unsafe)
+    Dir dir{"es_gog_v1_live_"};
+    Database db = migrated();
+    SecretStore secrets = SecretStore::open(dir.path / "secrets.bin").value();
+    es::net::PublicHttpsOptions api_opt;
+    api_opt.allowed_hosts = {"auth.gog.com", "embed.gog.com", "api.gog.com", "content-system.gog.com"};
+    api_opt.min_interval = std::chrono::milliseconds{1000};
+    es::net::PublicHttpsClient http(std::move(api_opt));
+    es::net::PublicHttpsOptions cdn_opt;
+    cdn_opt.allowed_hosts = {"cdn.gog.com", "gog-cdn-fastly.gog.com", "gog-cdn.gcdn.co"};
+    cdn_opt.max_response_bytes = std::size_t{64} << 20U;
+    es::net::PublicHttpsClient cdn_http(std::move(cdn_opt));
+    GogTransport transport = [&](const es::net::PublicRequest& r) { return http.send(r); };
+    const auto now = [] {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(
+                   std::chrono::system_clock::now().time_since_epoch())
+            .count();
+    };
+    GogAuth auth{db, secrets, transport, now};
+    GogApi api{auth, transport};
+    const auto s = auth.start();
+    REQUIRE(s.has_value());
+    REQUIRE(auth.finish({s->login_id, std::string(url), std::nullopt}, kActor).has_value());
+    const auto get_doc = [&](const std::string& u, std::size_t limit) {
+        auto res = cdn_http.send({boost::beast::http::verb::get, u, {}, {}, {}});
+        REQUIRE(res.has_value());
+        if (res->result_int() != 200) {
+            std::cout << "status " << res->result_int() << " dla dokumentu v1\n";
+        }
+        REQUIRE(res->result_int() == 200);
+        auto doc = decode_document(
+            {reinterpret_cast<const std::uint8_t*>(res->body().data()), res->body().size()},  // NOLINT
+            limit);
+        REQUIRE(doc.has_value());
+        return strip_secrets(*doc);
+    };
+
+    std::vector<std::string> pids;
+    if (only != nullptr) {
+        pids.emplace_back(only);
+    } else {
+        auto owned = api.owned();
+        REQUIRE(owned.has_value());
+        pids = *owned;
+    }
+    std::size_t checked = 0;
+    for (const std::string& pid : pids) {
+        if (++checked % 50 == 0) {
+            std::cout << "sprawdzono " << checked << " z " << pids.size() << " produktow\n";
+        }
+        auto builds = api.builds(pid);
+        if (!builds) {
+            continue;
+        }
+        const auto* b = GogApi::pick(*builds);
+        if (b == nullptr || b->generation != 1) {
+            continue;
+        }
+        std::cout << "gra " << pid << ", build v1, etykieta '" << b->version_name << "'\n";
+        const bool link_ok = (b->link.starts_with(kV1Prefix) || b->link.starts_with(kV1PrefixFastly)) &&
+                             b->link.ends_with("/repository.json");
+        // Adres bez zapytania (tam mógłby być podpis): host i ścieżka.
+        std::cout << "repository.json: " << b->link.substr(0, b->link.find('?'))
+                  << (b->link.find('?') == std::string::npos ? "" : " (+ zapytanie)") << '\n';
+        REQUIRE(link_ok);
+        auto repo = parse_v1_repository(get_doc(b->link, kMaxMetaBytes), b->link, pid);
+        REQUIRE(repo.has_value());
+        auto meta = parse_meta(json::value(repo->meta));
+        REQUIRE(meta.has_value());
+        std::cout << "depoty Windows bez redist: " << meta->depots.size() << ", katalog '"
+                  << meta->install_dir << "'\n";
+        REQUIRE_FALSE(meta->depots.empty());
+        const MetaDepot& depot = meta->depots.front();
+        std::cout << "jezyki pierwszego depotu:";
+        for (const std::string& l : depot.languages) {
+            std::cout << ' ' << l;
+        }
+        std::cout << '\n';
+        auto files = parse_v1_manifest(
+            get_doc(repo->base + "/" + repo->manifests.at(depot.manifest), kMaxDepotManifestBytes),
+            depot.product_id);
+        REQUIRE(files.has_value());
+        std::cout << "pliki w pierwszym depocie: " << files->size() << '\n';
+
+        // Wariant adresu `main.bin`: próba 1 bajtu.
+        std::string blob;
+        const auto& first = *std::ranges::find_if(*files, [](const V1File& f) { return f.size > 0; });
+        for (const std::string& tail : {std::string("main.bin"), first.gid + "/main.bin"}) {
+            auto links = api.secure_link_v1(first.gid, repo->timestamp, tail);
+            REQUIRE(links.has_value());
+            for (const std::string& l : *links) {
+                es::net::PublicRequest req{
+                    boost::beast::http::verb::get, l, {{"Range", "bytes=0-0"}}, {}, {}};
+                auto res = cdn_http.send(req);
+                const std::string host = l.substr(8, l.find('/', 8) - 8);
+                std::cout << "wariant '" << (tail == "main.bin" ? "main.bin" : "<gid>/main.bin") << "' host "
+                          << host << ": "
+                          << (res ? std::to_string(res->result_int()) : std::string("blad sieci/allowlisty"))
+                          << '\n';
+                if (blob.empty() && res && res->result_int() == 206) {
+                    blob = l;
+                }
+            }
+        }
+        REQUIRE_FALSE(blob.empty());
+        int verified = 0;
+        for (const V1File& f : *files) {
+            if (f.size == 0 || f.size > kV1Span || !f.md5 || f.gid != first.gid || verified == 3) {
+                continue;
+            }
+            const std::string want = std::to_string(f.offset) + "-" + std::to_string(f.offset + f.size - 1);
+            es::net::PublicRequest req{
+                boost::beast::http::verb::get, blob, {{"Range", "bytes=" + want}}, {}, {}};
+            auto res = cdn_http.send(req);
+            REQUIRE(res.has_value());
+            REQUIRE(res->result_int() == 206);
+            CHECK(std::string_view((*res)[boost::beast::http::field::content_range])
+                      .starts_with("bytes " + want + "/"));
+            CHECK(es::crypto::md5(res->body()) == *f.md5);
+            ++verified;
+        }
+        std::cout << "pliki z main.bin sprawdzone MD5: " << verified << '\n';
+        CHECK(verified > 0);
+        return;
+    }
+    FAIL("brak posiadanej gry z buildem v1");
 }

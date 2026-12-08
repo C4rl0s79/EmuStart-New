@@ -7,10 +7,12 @@
 #include "es/srv/infra/content_store.hpp"
 
 #include <boost/json.hpp>
+#include <zlib.h>
 
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <iostream>
 
 namespace es::srv::gog {
 namespace {
@@ -101,7 +103,10 @@ bool hidden_key(std::string_view k) {
 
 GogResult<json::value> decode_document(std::span<const std::uint8_t> bytes, std::size_t limit) {
     std::string text;
-    if (!bytes.empty() && (bytes.front() == '{' || bytes.front() == '[')) {
+    // Czysty JSON może zaczynać się od białych znaków (`repository.json` v1 od nowej linii); zlib od 0x78.
+    const auto first = std::ranges::find_if(
+        bytes, [](std::uint8_t c) { return c != ' ' && c != '\t' && c != '\r' && c != '\n'; });
+    if (first != bytes.end() && (*first == '{' || *first == '[')) {
         if (bytes.size() > limit) {
             return bad();
         }
@@ -329,6 +334,344 @@ std::string unit_key(const MetaDepot& d) {
     const auto sha = crypto::sha256(std::span(reinterpret_cast<const std::uint8_t*>(text.data()),
                                               text.size()));  // NOLINT(*-reinterpret-cast)
     return d.product_id + ":" + crypto::to_hex(sha).substr(0, 16);
+}
+
+// ----------------------------------------------------------------------------------- build v1 (5a-6)
+namespace {
+
+bool all_digits(std::string_view s, std::size_t max) noexcept {
+    return !s.empty() && s.size() <= max &&
+           std::ranges::all_of(s, [](char c) { return c >= '0' && c <= '9'; });
+}
+
+std::string lower(std::string_view s) {
+    std::string n(s);
+    std::ranges::transform(n, n.begin(),
+                           [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; });
+    return n;
+}
+
+std::optional<std::string> id_text(const json::value& v) {
+    std::string s;
+    if (v.is_string()) {
+        s = std::string(v.get_string());
+    } else if (v.is_int64() && v.get_int64() > 0) {
+        s = std::to_string(v.get_int64());
+    } else if (v.is_uint64()) {
+        s = std::to_string(v.get_uint64());
+    }
+    return all_digits(s, 20) ? std::optional(s) : std::nullopt;
+}
+
+constexpr std::pair<std::string_view, std::string_view> kV1Languages[] = {
+    {"english", "en"},
+    {"polish", "pl"},
+    {"german", "de"},
+    {"french", "fr"},
+    {"spanish", "es"},
+    {"italian", "it"},
+    {"russian", "ru"},
+    {"portuguese", "pt"},
+    {"brazilian-portuguese", "pt-BR"},
+    {"brazilian portuguese", "pt-BR"},
+    {"czech", "cs"},
+    {"hungarian", "hu"},
+    {"turkish", "tr"},
+    {"chinese", "zh"},
+    {"japanese", "ja"},
+    {"korean", "ko"},
+    {"dutch", "nl"},
+    {"swedish", "sv"},
+    {"norwegian", "no"},
+    {"danish", "da"},
+    {"finnish", "fi"},
+    {"greek", "el"},
+    {"ukrainian", "uk"},
+    {"arabic", "ar"},
+    {"romanian", "ro"},
+    {"bulgarian", "bg"},
+    {"slovak", "sk"},
+    {"serbian", "sr"},
+    {"thai", "th"},
+    {"latin american spanish", "es-MX"},
+    {"spanish (latin american)", "es-MX"},
+    {"portuguese (brazil)", "pt-BR"},
+    {"simplified chinese", "zh-Hans"},
+    {"chinese simplified", "zh-Hans"},
+    {"traditional chinese", "zh-Hant"},
+    {"chinese traditional", "zh-Hant"},
+    {"hebrew", "he"},
+    {"icelandic", "is"},
+    {"estonian", "et"},
+    {"latvian", "lv"},
+    {"lithuanian", "lt"},
+    {"slovenian", "sl"},
+    {"croatian", "hr"},
+    {"vietnamese", "vi"},
+    {"indonesian", "id"},
+    {"persian", "fa"},
+    {"catalan", "ca"},
+};
+
+}  // namespace
+
+std::string v1_language(std::string_view name) {
+    std::string n = lower(name);
+    while (!n.empty() && n.front() == ' ') {
+        n.erase(0, 1);
+    }
+    while (!n.empty() && n.back() == ' ') {
+        n.pop_back();
+    }
+    if (n.empty() || n == "neutral" || n == "*") {
+        return "*";
+    }
+    for (const auto& [k, code] : kV1Languages) {
+        if (k == n) {
+            return std::string(code);
+        }
+    }
+    std::cerr << "es-server: GOG v1: nieznana nazwa jezyka, zapisana jako '" << n.substr(0, 64) << "'\n";
+    return n.substr(0, 64);
+}
+
+std::string v1_manifest_id(std::string_view gid, std::string_view timestamp, std::string_view name) {
+    return crypto::to_hex(crypto::md5("gog-cs-v1:" + std::string(gid) + ":" + std::string(timestamp) + ":" +
+                                      std::string(name)));
+}
+
+GogResult<V1Repository> parse_v1_repository(const json::value& v, std::string_view link,
+                                            std::string_view pid) {
+    if ((!link.starts_with(kV1Prefix) && !link.starts_with(kV1PrefixFastly)) ||
+        !link.ends_with("/repository.json") || link.find_first_of("?#\\ {}") != std::string_view::npos ||
+        link.find("..") != std::string_view::npos) {
+        return bad();
+    }
+    const json::object* o = v.if_object();
+    const json::value* product = o == nullptr ? nullptr : o->if_contains("product");
+    const json::object* p = product == nullptr ? nullptr : product->if_object();
+    const json::value* depots = p == nullptr ? nullptr : p->if_contains("depots");
+    if (depots == nullptr || !depots->is_array() || depots->get_array().size() > manifest::kMaxUnits) {
+        return bad();
+    }
+    V1Repository out;
+    out.base = std::string(link.substr(0, link.rfind('/')));
+    const json::value* ts = p->if_contains("timestamp");
+    auto stamp = ts == nullptr ? std::nullopt : id_text(*ts);
+    if (!stamp) {
+        return bad();
+    }
+    out.timestamp = *stamp;
+    json::array meta_depots;
+    for (const json::value& e : depots->get_array()) {
+        const json::object* d = e.if_object();
+        if (d == nullptr) {
+            return bad();
+        }
+        if (const json::value* r = d->if_contains("redist"); r != nullptr && !r->is_null()) {
+            continue;  // redist v1 (`targetDir`): 5a-7
+        }
+        const json::value* man = d->if_contains("manifest");
+        const json::value* gids = d->if_contains("gameIDs");
+        if (man == nullptr || !man->is_string() || gids == nullptr || !gids->is_array() ||
+            gids->get_array().empty()) {
+            continue;
+        }
+        const std::string name(man->get_string());
+        if (name.empty() || name.size() > 128 || name.front() == '.' ||
+            name.find_first_not_of("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ._-") !=
+                std::string::npos) {
+            return bad();
+        }
+        bool windows = true;
+        if (const json::value* sys = d->if_contains("systems");
+            sys != nullptr && sys->is_array() && !sys->get_array().empty()) {
+            windows = std::ranges::any_of(sys->get_array(), [](const json::value& s) {
+                return s.is_string() && lower(s.get_string()) == "windows";
+            });
+        }
+        if (!windows) {
+            continue;
+        }
+        std::vector<std::string> ids;
+        for (const json::value& g : gids->get_array()) {
+            auto id = id_text(g);
+            if (!id) {
+                return bad();
+            }
+            ids.push_back(std::move(*id));
+        }
+        const std::string owner = std::ranges::find(ids, pid) != ids.end() ? std::string(pid) : ids.front();
+        std::vector<std::string> langs;
+        if (const json::value* ls = d->if_contains("languages"); ls != nullptr && ls->is_array()) {
+            for (const json::value& l : ls->get_array()) {
+                if (l.is_string()) {
+                    langs.push_back(v1_language(l.get_string()));
+                }
+            }
+        }
+        std::ranges::sort(langs);
+        langs.erase(std::ranges::unique(langs).begin(), langs.end());
+        if (langs.empty()) {
+            langs.emplace_back("*");
+        }
+        const std::string id = v1_manifest_id(owner, out.timestamp, name);
+        json::array lang_json;
+        for (const std::string& l : langs) {
+            lang_json.emplace_back(l);
+        }
+        meta_depots.push_back(
+            json::object{{"productId", owner}, {"languages", std::move(lang_json)}, {"manifest", id}});
+        out.manifests.emplace(id, name);
+    }
+    const json::value* dir = p->if_contains("installDirectory");
+    json::array products;
+    if (const json::value* g = p->if_contains("gameIDs"); g != nullptr && g->is_array()) {
+        for (const json::value& e : g->get_array()) {
+            const json::object* x = e.if_object();
+            const json::value* gid = x == nullptr ? nullptr : x->if_contains("gameID");
+            auto id = gid == nullptr ? std::nullopt : id_text(*gid);
+            const json::value* n = x == nullptr ? nullptr : x->if_contains("name");
+            std::string name;
+            if (n != nullptr && n->is_string()) {
+                name = std::string(n->get_string());
+            } else if (n != nullptr && n->is_object()) {
+                const json::value* en = n->get_object().if_contains("en");
+                if (en != nullptr && en->is_string()) {
+                    name = std::string(en->get_string());
+                } else if (!n->get_object().empty() && n->get_object().begin()->value().is_string()) {
+                    name = std::string(n->get_object().begin()->value().get_string());
+                }
+            }
+            if (id) {
+                products.push_back(json::object{{"productId", *id}, {"name", name}});
+            }
+        }
+    }
+    out.meta = json::object{{"installDirectory", dir != nullptr && dir->is_string() ? dir->get_string() : ""},
+                            {"depots", std::move(meta_depots)},
+                            {"dependencies", json::array{}},
+                            {"products", std::move(products)}};
+    return out;
+}
+
+GogResult<std::vector<V1File>> parse_v1_manifest(const json::value& v, std::string_view owner) {
+    const json::object* o = v.if_object();
+    const json::value* depot = o == nullptr ? nullptr : o->if_contains("depot");
+    const json::object* d = depot == nullptr ? nullptr : depot->if_object();
+    const json::value* files = d == nullptr ? nullptr : d->if_contains("files");
+    if (files == nullptr || !files->is_array() || files->get_array().size() > manifest::kMaxFiles) {
+        return bad();
+    }
+    std::vector<V1File> out;
+    for (const json::value& e : files->get_array()) {
+        const json::object* f = e.if_object();
+        if (f == nullptr) {
+            return bad();
+        }
+        if (const json::value* dir = f->if_contains("directory");
+            dir != nullptr && dir->is_bool() && dir->get_bool()) {
+            continue;
+        }
+        const json::value* path = f->if_contains("path");
+        if (path == nullptr || !path->is_string()) {
+            return bad();
+        }
+        V1File out_file;
+        out_file.gid = std::string(owner);
+        if (const json::value* url = f->if_contains("url");
+            url != nullptr && url->is_string() && !url->get_string().empty()) {
+            const std::string_view u = url->get_string();
+            const auto slash = u.find('/');
+            if (slash == std::string_view::npos || u.substr(slash) != "/main.bin" ||
+                !all_digits(u.substr(0, slash), 20)) {
+                return bad();
+            }
+            out_file.gid = std::string(u.substr(0, slash));
+        }
+        std::string rel(path->get_string());
+        std::ranges::replace(rel, '\\', '/');
+        while (rel.starts_with('/')) {
+            rel.erase(0, 1);
+        }
+        const json::value* support = f->if_contains("support");
+        out_file.support = support != nullptr && support->is_bool() && support->get_bool();
+        if (out_file.support && rel.starts_with(out_file.gid + "/")) {
+            rel.erase(0, out_file.gid.size() + 1);  // pliki support bez katalogu produktu (jak w v2)
+        }
+        auto safe = common::safe_rel(rel);
+        if (!safe) {
+            return std::unexpected(api::ErrorCode::validation_failed);
+        }
+        out_file.path = std::move(*safe);
+        const json::value* size = f->if_contains("size");
+        out_file.size = size == nullptr ? 0 : uint_of(size).value_or(manifest::kMaxFileSize + 1);
+        if (out_file.size > manifest::kMaxFileSize) {
+            return bad();
+        }
+        if (const json::value* h = f->if_contains("hash");
+            h != nullptr && h->is_string() && !h->get_string().empty()) {
+            out_file.md5 = md5_hex(h);
+            if (!out_file.md5) {
+                return bad();
+            }
+        }
+        if (out_file.size > 0) {
+            auto offset = uint_of(f->if_contains("offset"));
+            if (!offset || *offset > UINT64_MAX - out_file.size) {
+                return bad();
+            }
+            out_file.offset = *offset;
+        } else if (out_file.md5 && *out_file.md5 != crypto::md5(std::string_view{})) {
+            return bad();  // pusty plik z niepustym MD5
+        }
+        out.push_back(std::move(out_file));
+    }
+    std::vector<V1Key> keys;
+    for (const V1File& f : out) {
+        if (f.size > 0) {
+            keys.emplace_back(f.gid, f.offset, f.size);
+        }
+    }
+    std::ranges::sort(keys);
+    keys.erase(std::ranges::unique(keys).begin(), keys.end());
+    for (std::size_t i = 1; i < keys.size(); ++i) {
+        const auto& [g0, o0, s0] = keys[i - 1];
+        const auto& [g1, o1, s1] = keys[i];
+        if (g0 == g1 && o1 < o0 + s0) {
+            return bad();  // R5-03: zakresy jednego `main.bin` nakładają się częściowo
+        }
+    }
+    return out;
+}
+
+std::vector<V1Unit> v1_units(std::vector<V1Key> keys) {
+    std::erase_if(keys, [](const V1Key& k) { return std::get<2>(k) == 0; });
+    std::ranges::sort(keys);
+    keys.erase(std::ranges::unique(keys).begin(), keys.end());
+    std::vector<V1Unit> units;
+    for (const auto& [gid, off, size] : keys) {
+        if (!units.empty() && units.back().gid == gid) {
+            auto& cur = units.back().files;
+            const std::uint64_t end = cur.back().first + cur.back().second;
+            if (off >= end && off - end <= kV1Gap && off + size - cur.front().first <= kV1Span) {
+                cur.emplace_back(off, size);
+                continue;
+            }
+        }
+        units.push_back({gid, {{off, size}}});
+    }
+    return units;
+}
+
+std::vector<std::uint8_t> deflate_chunk(std::span<const std::uint8_t> data) {
+    uLongf len = compressBound(static_cast<uLong>(data.size()));
+    std::vector<std::uint8_t> out(len);
+    if (compress2(out.data(), &len, data.data(), static_cast<uLong>(data.size()), 6) != Z_OK) {
+        return {};
+    }
+    out.resize(len);
+    return out;
 }
 
 }  // namespace es::srv::gog

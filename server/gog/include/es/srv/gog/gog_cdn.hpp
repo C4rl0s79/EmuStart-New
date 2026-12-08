@@ -8,14 +8,18 @@
 #include "es/crypto/hash.hpp"
 #include "es/srv/gog/gog_auth.hpp"
 
+#include <boost/json/object.hpp>
 #include <boost/json/value.hpp>
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 namespace es::srv::gog {
@@ -90,5 +94,65 @@ struct DepotContent {
 
 // Klucz jednostki EsIndex dla grupy depotów (≤ 256 znaków): `<pid>:<16 hex SHA-256 pełnego klucza grupy>`.
 [[nodiscard]] std::string unit_key(const MetaDepot& d);
+
+// ----------------------------------------------------------------------------------- build v1 (5a-6)
+// Gra v1 trzyma wszystkie pliki produktu w jednym `main.bin`; serwer przepisuje je na chunki 1 MiB w
+// kształcie v2 (koncepcja konwersji GogGui), więc dalej działa ścieżka v2 z 5a-4.
+inline constexpr std::string_view kV1Prefix = "https://cdn.gog.com/content-system/v1/manifests/";
+// Ten sam katalog na drugim hoście CDN (test live 2026-12-08: `link` buildów v1 wskazuje fastly).
+inline constexpr std::string_view kV1PrefixFastly =
+    "https://gog-cdn-fastly.gog.com/content-system/v1/manifests/";
+inline constexpr std::uint64_t kV1Chunk = std::uint64_t{1} << 20U;  // bajtów treści na chunk (jak w v2)
+inline constexpr std::uint64_t kV1Span = std::uint64_t{16} << 20U;  // jedno zapytanie Range najwyżej tyle
+inline constexpr std::uint64_t kV1Gap = std::uint64_t{256}
+                                        << 10U;  // przerwa między plikami: pobrana i odrzucona
+
+struct V1Repository {
+    boost::json::object meta;                      // meta w kształcie v2 (dla `parse_meta`)
+    std::string timestamp;                         // katalog buildu na CDN
+    std::string base;                              // adres katalogu `repository.json`
+    std::map<std::string, std::string> manifests;  // id manifestu v2 → nazwa pliku manifestu v1
+};
+
+// `repository.json` buildu v1 (`link` = `kV1Prefix…/repository.json`) → meta v2. Depoty z `redist` pominięte
+// (5a-7), tylko Windows; właściciel depotu = `pid`, gdy jest w `gameIDs`, inaczej pierwszy; języki przez
+// `v1_language`; id manifestu = `v1_manifest_id`.
+[[nodiscard]] GogResult<V1Repository> parse_v1_repository(const boost::json::value& v, std::string_view link,
+                                                          std::string_view pid);
+
+struct V1File {
+    std::string path;  // safe_rel z `/`
+    bool support = false;
+    std::string gid;  // produkt, którego `main.bin` trzyma treść
+    std::uint64_t offset = 0;
+    std::uint64_t size = 0;
+    std::optional<crypto::Md5Digest> md5;
+};
+
+// Manifest depotu v1 (`depot.files`). Katalogi pominięte; plik `support` bez prefiksu `<gameID>/`. R5-03:
+// liczba plików, rozmiar pliku, offset + rozmiar bez przepełnienia, zakresy jednego `main.bin` bez
+// częściowego nakładania się (te same dozwolone), pusty plik z niepustym MD5 → unsupported_format.
+[[nodiscard]] GogResult<std::vector<V1File>> parse_v1_manifest(const boost::json::value& v,
+                                                               std::string_view owner);
+
+// Nazwa języka v1 („english”, „polish”) → kod (tablica GogGui); nieznana → małe litery, `neutral` → `*`.
+[[nodiscard]] std::string v1_language(std::string_view name);
+// Stały identyfikator przepisanego manifestu (ten sam co w archiwum GogGui).
+[[nodiscard]] std::string v1_manifest_id(std::string_view gid, std::string_view timestamp,
+                                         std::string_view name);
+
+using V1Key = std::tuple<std::string, std::uint64_t, std::uint64_t>;  // (gid, offset, size)
+
+// Zapytania Range jednego `main.bin`: pliki (offset, rozmiar) po kolei.
+struct V1Unit {
+    std::string gid;
+    std::vector<std::pair<std::uint64_t, std::uint64_t>> files;
+};
+// Unikalne niepuste zakresy po kolei; sąsiad odległy o ≤ `kV1Gap` dołącza, dopóki całość ≤ `kV1Span`; plik
+// większy niż `kV1Span` sam (pobierany kilkoma zapytaniami).
+[[nodiscard]] std::vector<V1Unit> v1_units(std::vector<V1Key> keys);
+
+// Kawałek treści skompresowany zlib (poziom 6, jak GogGui); puste = błąd zlib.
+[[nodiscard]] std::vector<std::uint8_t> deflate_chunk(std::span<const std::uint8_t> data);
 
 }  // namespace es::srv::gog

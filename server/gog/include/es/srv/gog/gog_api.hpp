@@ -47,12 +47,19 @@ public:
     // `content-system.gog.com/products/{pid}/secure_link`: adresy bazowe CDN chunków (tylko `https`, najpierw
     // fastly; koncepcja `_secure_endpoint` GogGui). Adres zawiera podpis dostępu: nie logować.
     [[nodiscard]] GogResult<std::vector<std::string>> secure_link(std::string_view product_id);
+    // Build v1: adresy pliku `<timestamp>/<tail>` (`main.bin` albo `<gameID>/main.bin`) produktu
+    // `product_id`.
+    [[nodiscard]] GogResult<std::vector<std::string>> secure_link_v1(std::string_view product_id,
+                                                                     std::string_view timestamp,
+                                                                     std::string_view tail);
 
     // Wybór buildu (koncepcja `_pick_build` GogGui): pierwszy bez gałęzi, inaczej pierwszy; nullptr = brak.
     [[nodiscard]] static const infra::GogBuild* pick(std::span<const infra::GogBuild> builds) noexcept;
 
 private:
     [[nodiscard]] GogResult<net::Response> get(const std::string& url);
+    [[nodiscard]] GogResult<std::vector<std::string>> links(std::string_view product_id,
+                                                            std::string_view query, std::string_view tail);
 
     GogAuth* auth_;
     GogTransport transport_;
