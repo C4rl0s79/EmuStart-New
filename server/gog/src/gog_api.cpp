@@ -188,6 +188,119 @@ GogResult<std::optional<GogProductInfo>> GogApi::product(std::string_view produc
     return std::optional<GogProductInfo>{std::move(out)};
 }
 
+namespace {
+
+std::optional<std::uint64_t> u64_of(const json::value* v) {
+    if (v == nullptr) {
+        return std::nullopt;
+    }
+    if (v->is_uint64()) {
+        return v->get_uint64();
+    }
+    if (v->is_int64() && v->get_int64() >= 0) {
+        return static_cast<std::uint64_t>(v->get_int64());
+    }
+    return std::nullopt;
+}
+
+// Adres `https://<host>/…` bez znaków sterujących, spacji i `\`; host z `allowed_prefix`, gdy podany.
+bool plain_https(std::string_view url, std::string_view allowed_prefix) {
+    return url.starts_with(allowed_prefix) && url.starts_with("https://") && url.size() <= 4096 &&
+           std::ranges::none_of(
+               url, [](char c) { return static_cast<unsigned char>(c) <= 0x20 || c == '\\' || c == 0x7f; });
+}
+
+}  // namespace
+
+GogResult<std::vector<GogExtra>> GogApi::extras(std::string_view product_id) {
+    if (!digits(product_id, 20)) {
+        return std::unexpected(api::ErrorCode::validation_failed);
+    }
+    auto res = get("https://api.gog.com/products/" + std::string(product_id) + "?expand=downloads");
+    if (!res) {
+        return std::unexpected(res.error());
+    }
+    if (res->result_int() == 404) {
+        return std::vector<GogExtra>{};
+    }
+    if (res->result_int() != 200) {
+        return std::unexpected(api::ErrorCode::upstream_unavailable);
+    }
+    const auto v = body_of(*res);
+    const json::object* o = v ? v->if_object() : nullptr;
+    if (o == nullptr) {
+        return std::unexpected(api::ErrorCode::unsupported_format);
+    }
+    const json::value* dl = o->if_contains("downloads");
+    const json::value* bonus =
+        dl != nullptr && dl->is_object() ? dl->get_object().if_contains("bonus_content") : nullptr;
+    std::vector<GogExtra> out;
+    if (bonus == nullptr || bonus->is_null()) {
+        return out;
+    }
+    if (!bonus->is_array() || bonus->get_array().size() > kMaxExtras) {
+        return std::unexpected(api::ErrorCode::unsupported_format);
+    }
+    const std::string prefix = "https://api.gog.com/products/" + std::string(product_id) + "/downlink/";
+    for (const json::value& e : bonus->get_array()) {
+        const json::object* x = e.if_object();
+        auto id = id_of(x == nullptr ? nullptr : x->if_contains("id"));
+        const json::value* files = x == nullptr ? nullptr : x->if_contains("files");
+        if (!id || files == nullptr || !files->is_array() || files->get_array().size() > kMaxExtras) {
+            return std::unexpected(api::ErrorCode::unsupported_format);
+        }
+        GogExtra ex;
+        ex.id = std::move(*id);
+        ex.name = text_of(x->if_contains("name"), 512).value_or("");
+        ex.type = text_of(x->if_contains("type"), 64).value_or("");
+        for (const json::value& f : files->get_array()) {
+            const json::object* fo = f.if_object();
+            auto fid = id_of(fo == nullptr ? nullptr : fo->if_contains("id"));
+            if (!fid) {  // identyfikator pliku bywa tekstem (np. `en1manual`)
+                fid = text_of(fo == nullptr ? nullptr : fo->if_contains("id"), 128);
+            }
+            auto size = u64_of(fo == nullptr ? nullptr : fo->if_contains("size"));
+            auto link = text_of(fo == nullptr ? nullptr : fo->if_contains("downlink"), 4096);
+            if (!fid || !size || !link || !plain_https(*link, prefix) ||
+                link->find("..") != std::string::npos) {
+                return std::unexpected(api::ErrorCode::unsupported_format);
+            }
+            ex.size += *size;
+            ex.files.push_back({std::move(*fid), *size, std::move(*link)});
+        }
+        out.push_back(std::move(ex));
+    }
+    return out;
+}
+
+GogResult<GogDownlink> GogApi::downlink(const std::string& url) {
+    if (!plain_https(url, "https://api.gog.com/products/") || url.find("/downlink/") == std::string::npos ||
+        url.find("..") != std::string::npos) {
+        return std::unexpected(api::ErrorCode::validation_failed);
+    }
+    auto res = get(url);
+    if (!res) {
+        return std::unexpected(res.error());
+    }
+    if (res->result_int() != 200) {
+        return std::unexpected(api::ErrorCode::upstream_unavailable);
+    }
+    const auto v = body_of(*res);
+    const json::object* o = v ? v->if_object() : nullptr;
+    auto link = text_of(o == nullptr ? nullptr : o->if_contains("downlink"), 4096);
+    if (!link || !plain_https(*link, "https://")) {
+        return std::unexpected(api::ErrorCode::unsupported_format);
+    }
+    GogDownlink out{std::move(*link), std::nullopt};
+    if (auto sum = text_of(o->if_contains("checksum"), 4096); sum && !sum->empty()) {
+        if (!plain_https(*sum, "https://")) {
+            return std::unexpected(api::ErrorCode::unsupported_format);
+        }
+        out.checksum = std::move(*sum);
+    }
+    return out;
+}
+
 GogResult<std::vector<infra::GogBuild>> GogApi::builds(std::string_view product_id) {
     if (!digits(product_id, 20)) {
         return std::unexpected(api::ErrorCode::validation_failed);
