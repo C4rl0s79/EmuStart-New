@@ -24,6 +24,28 @@ struct GogProductInfo {
     std::vector<std::string> dlc_ids;
 };
 
+// Plik extras (`downloads.bonus_content[].files[]`); `downlink` = adres
+// `api.gog.com/products/{pid}/downlink/…`.
+struct GogExtraFile {
+    std::string id;
+    std::uint64_t size = 0;
+    std::string downlink;
+};
+
+struct GogExtra {
+    std::string id;
+    std::string name;
+    std::string type;  // np. `manuals`, `audio`, `game add-ons`
+    std::uint64_t size = 0;
+    std::vector<GogExtraFile> files;
+};
+
+// Odpowiedź `downlink`: adres pliku na CDN (z podpisem: nie logować) i adres XML z MD5 (opcjonalny).
+struct GogDownlink {
+    std::string url;
+    std::optional<std::string> checksum;
+};
+
 // Błędy: gog_auth_required; upstream_unavailable (sieć, 5xx, inny status); unsupported_format (odpowiedź
 // 200, ale niezrozumiała albo za duża).
 class GogApi {
@@ -33,6 +55,7 @@ public:
     static constexpr std::size_t kMaxBuilds = 1000;
     static constexpr std::size_t kMaxDlcs = 1000;
     static constexpr std::size_t kMaxCdnUrls = 16;
+    static constexpr std::size_t kMaxExtras = 1000;
 
     GogApi(GogAuth& auth, GogTransport transport) : auth_(&auth), transport_(std::move(transport)) {}
 
@@ -40,6 +63,10 @@ public:
     [[nodiscard]] GogResult<std::vector<std::string>> owned();
     // `api.gog.com/products/{pid}`; nullopt = 404 (produktu nie ma w API: paczka goodies, wycofany).
     [[nodiscard]] GogResult<std::optional<GogProductInfo>> product(std::string_view product_id);
+    // `api.gog.com/products/{pid}?expand=downloads`: extras (`bonus_content`); 404 → pusta lista.
+    [[nodiscard]] GogResult<std::vector<GogExtra>> extras(std::string_view product_id);
+    // `downlink` pliku extras (tylko `https://api.gog.com/products/…/downlink/…`) → adres CDN i XML sumy.
+    [[nodiscard]] GogResult<GogDownlink> downlink(const std::string& url);
     // `content-system.gog.com/products/{pid}/os/windows/builds?generation=2` (zwraca też buildy v1); 404 =
     // brak.
     [[nodiscard]] GogResult<std::vector<infra::GogBuild>> builds(std::string_view product_id);

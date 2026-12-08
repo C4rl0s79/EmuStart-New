@@ -5,6 +5,67 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 5a-8 — extras GOG (dodatki) (2026-12-08, zaakceptowany)
+
+Źródła: ADR 0001 („Extras”, klasy i `exclude_auto`), ADR 0016 (`root_file`: zakres pliku, `comp = none`, kontrola
+przy serwowaniu), ARCHITECTURE §6.4 (lista z `api.gog.com/products/{pid}?expand=downloads`, porównanie id,
+rozmiaru, sumy), enums `ExtrasClass`/`ExtrasDecision`, tabela `gog_extras`. Koncepcja z GogGui: `bonus_content[]`
+→ `files[].downlink` (`api.gog.com`, z tokenem) → `{downlink: adres CDN, checksum: adres XML}`; MD5 całego pliku
+w `<file md5="…">`, dla większości extras XML nie istnieje (404); `_HEAVY_RE` i „Part N” jako stare wersje gry.
+
+Co się zmienia:
+1. Próba na żywo przed kodem pobierania: `[.live][gog][extras]` wypisuje dla jednej gry liczbę extras, typy,
+   hosty adresów `downlink` i `checksum` (bez ścieżek i podpisów) i czy XML istnieje. Hosty CDN extras dopisane do
+   allowlisty dopiero po tej próbie (dziś znane są tylko hosty content-system).
+2. `ExtrasClassifier` (`es_srv_domain`) z regułami w `server/data/extras-rules.json`: `game_version` (`_HEAVY_RE`,
+   „Part N” z grupą > 1, `game add-ons` > 1 GB), `language_patch`, `patch`, `installer` (nazwy i rozszerzenia
+   wykonywalne) → `exclude_auto`; `manual`, `soundtrack`, `artwork`, `wallpaper`, `video`, `goodies` po `type`,
+   reszta `other` → `include`. Ręczne `include_admin`/`exclude_admin` w bazie są zachowywane (panel w 5b).
+3. `gog_check`/`GogIngest`: lista extras z `expand=downloads`, zapis do `gog_extras` (id, nazwa, typ, rozmiar,
+   klasa, decyzja); zmiana listy (id, rozmiar) uruchamia pobranie także bez nowego buildu.
+4. Pobieranie: `downlink` → adres CDN (nie logowany) → plik strumieniowo do `<gog_root>/extras/<pid>/<nazwa>`
+   (`.tmp` → `rename`, nazwa przez `safe_rel`), wznawianie Range, MD5 z XML, gdy jest; SHA-256 chunków 1 MiB i
+   całego pliku liczone przy zapisie. Plik → `file_objects` + chunki `root_file` (`loc_offset`, `size`).
+5. Serwowanie `root_file` w `packages.cpp` (dziś 404): odczyt zakresu, kontrola `size`/`mtime_ns` i SHA-256
+   zakresu przed wysłaniem; niezgodność → 404 i `file_objects.state = changed`.
+6. Pakiet `gog_extras` `gogx:<pid>`: jedna jednostka `extras`, pliki `extras/<nazwa>`, nowa wersja tylko przy
+   innych bajtach indeksu; wykluczone i usunięte z GOG pliki znikają z kolejnej wersji (GC jak dla chunków).
+7. Testy szybkie: klasyfikator (tabela przypadków z nazw GogGui), lista → `gog_extras`, pobranie z MD5 i bez,
+   zły MD5, wznowienie, `..` w nazwie, serwowanie `root_file` i wykrycie zmiany pliku, brak nowej wersji bez
+   zmian; ręczny `[.live][gog][extras]`.
+
+Otwarte z 5a-7: tabele `gog_redist`/`gog_game_redist` nie są wypełniane (pakiety `gogr:*` istnieją tylko jako
+wersje) — do uzupełnienia tu albo w 5b.
+
+Czego NIE dotyka: panelu `/admin/extras/{pid}` (5b), przejęcia extras z archiwum GogGui (5b), rozpakowywania
+archiwów extras (zip zostaje plikiem), klienta, ROM-ów (`rom_index`, etap 6; `root_file` wspólny).
+
+Decyzje użytkownika: extras jako całe pliki w `<gog_root>/extras/<pid>/` serwowane jako `root_file` (wariant
+„chunki w `store/`” odrzucony); u klienta w katalogu gry, podkatalog `extras/` (wariant „osobny katalog” odrzucony).
+
+Próba na żywo (2026-12-08, gra z 9 extras): pliki i XML sum na `gog-cdn-fastly.gog.com` (już na allowliście), XML
+sumy 404 dla wszystkich sprawdzonych plików, Range → 206 z `Content-Range`; rozmiary w API zaokrąglone do MiB.
+Odstępstwa od planu wynikające z próby i z kodu: MD5 z XML nie jest sprawdzany (brak XML; SHA-256 liczony przy
+zapisie), rozmiar pliku z `Content-Range`, rozmiar z API tylko do wykrycia zmiany listy; reguły klasyfikatora w
+kodzie (`domain/extras.cpp`, `shortcut:`) zamiast `extras-rules.json`; pierwszy plik extras tworzy wiersz
+`library_roots` `gog` wskazujący `<gog_root>` (przejęcie w 5b go uzgodni); GC nie usuwa plików extras, a gdy lista
+dodatków się opróżni, poprzednia wersja `gogx:*` zostaje (oba do panelu 5b).
+
+Wykonanie (2026-12-08): migracja 0004 `gog_extra_files`. `ContentStore` — `record_root_file` (obiekt pliku,
+ścieżka w korzeniu, chunki `root_file` 1 MiB w jednej transakcji; poprzedni obiekt pod tą ścieżką → `missing`),
+`find_chunk`/`open_chunk` dla `root_file` (rozmiar, czas zmiany, SHA-256 zakresu; niezgodność → `invalid`),
+`mark_root_file_changed`; `packages.cpp` serwuje `root_file`, a zmieniony plik oznacza `changed` (pod blokadą) i
+zwraca 404. `GogStore` — `extras`, `put_extras` (ręczne decyzje zachowane), `reclassify_extra`, `extra_files`,
+`put_extra_file`, `keep_extra_files`, tytuł produktu. `domain::classify_extra`, `executable_file`,
+`default_decision`. `GogApi::extras` (tylko `downlink` własnego produktu) i `downlink`. `GogIngest` — faza
+`extras` po pakiecie gry albo bez nowego buildu: lista i klasyfikacja, jeden plik na krok (Range po 16 MiB do
+`.part`, wznowienie z przeliczeniem części, nazwa z adresu CDN przez `safe_rel`, plik wykonywalny → `installer`,
+kolizja nazw → prefiks id), na końcu pakiet `gog_extras` `gogx:<pid>` (jednostka `extras`, `extras/<nazwa>`,
+katalog i etykieta z indeksu gry). `GogSync::check` kolejkuje `gog_ingest` także przy zmianie listy extras. Testy:
+klasyfikator, API extras/downlink, pobranie z pominięciem patcha i instalatora, serwowanie i wykrycie zmiany
+pliku, brak nowej wersji przy tej samej liście, wznowienie `.part`, `..` w nazwie z CDN, wyzwolenie z
+`gog_check`; ręczny `[.live][gog][extras]`.
+
 ### Plan: Etap 5a-7 — zależności GOG (redist) (2026-12-08, zaakceptowany)
 
 Źródło: ADR 0001, ADR 0010 (instalatory redist uruchamia klient przez UAC), ARCHITECTURE §6.1 pkt 5 i §6.4

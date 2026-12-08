@@ -1,14 +1,18 @@
 #include "es/srv/gog/gog_ingest.hpp"
 
+#include "es/common/casefold.hpp"
+#include "es/common/path.hpp"
 #include "es/crypto/hex.hpp"
 #include "es/manifest/manifest.hpp"
 #include "es/srv/app/db_lock.hpp"
+#include "es/srv/domain/extras.hpp"
 
 #include <boost/beast/http/field.hpp>
 #include <boost/json.hpp>
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cstring>
 #include <fstream>
 #include <future>
@@ -140,6 +144,9 @@ JobStep GogIngest::ingest(app::JobContext& ctx) {
     if (**phase == "chunks") {
         return chunks(ctx, pid);
     }
+    if (**phase == "extras") {
+        return extras(ctx, pid);
+    }
     return finish(ctx, pid);
 }
 
@@ -158,7 +165,7 @@ JobStep GogIngest::start(app::JobContext& ctx, const std::string& pid) {
         return retry("baza: " + build_id.error().message);
     }
     if (!*build_id) {
-        return {JobOutcome::done, {}};  // nic nowego do pobrania
+        return to_extras(ctx, pid);  // bez nowego buildu: tylko extras (lista mogła się zmienić)
     }
     auto builds = api_->builds(pid);
     if (!builds) {
@@ -1223,6 +1230,404 @@ JobStep GogIngest::finish(app::JobContext& ctx, const std::string& pid) {
     work_.reset();
     std::error_code ec;
     fs::remove_all(work_dir(pid), ec);
+    return to_extras(ctx, pid);
+}
+
+// ------------------------------------------------------------------------------------------------ extras
+namespace {
+
+constexpr std::uint64_t kExtraPiece = std::uint64_t{16} << 20U;     // jedno zapytanie Range
+constexpr std::uint64_t kMaxExtraBytes = std::uint64_t{64} << 30U;  // plik extras
+constexpr std::size_t kMaxExtrasList = std::size_t{1} << 20U;
+
+std::string percent_decode(std::string_view s) {
+    std::string out;
+    for (std::size_t i = 0; i < s.size(); ++i) {
+        const auto hex = [](char c) -> int {
+            if (c >= '0' && c <= '9') {
+                return c - '0';
+            }
+            if (c >= 'a' && c <= 'f') {
+                return c - 'a' + 10;
+            }
+            if (c >= 'A' && c <= 'F') {
+                return c - 'A' + 10;
+            }
+            return -1;
+        };
+        if (s[i] == '%' && i + 2 < s.size() && hex(s[i + 1]) >= 0 && hex(s[i + 2]) >= 0) {
+            out.push_back(static_cast<char>((hex(s[i + 1]) * 16) + hex(s[i + 2])));
+            i += 2;
+        } else {
+            out.push_back(s[i]);
+        }
+    }
+    return out;
+}
+
+// Nazwa pliku z adresu CDN (ostatni segment ścieżki): jeden bezpieczny segment albo nullopt.
+std::optional<std::string> file_name_of(const std::string& url) {
+    const auto path_end = url.find_first_of("?#", 8);
+    const std::string_view path = std::string_view(url).substr(0, path_end);
+    std::string name = percent_decode(path.substr(path.rfind('/') + 1));
+    auto safe = common::safe_rel(name);
+    if (name.empty() || name.size() > 200 || !safe || *safe != name || name.ends_with(".part")) {
+        return std::nullopt;
+    }
+    return name;
+}
+
+// `bytes <a>-<b>/<total>` → (a, b, total).
+std::optional<std::tuple<std::uint64_t, std::uint64_t, std::uint64_t>> content_range(std::string_view v) {
+    std::uint64_t a = 0;
+    std::uint64_t b = 0;
+    std::uint64_t t = 0;
+    if (!v.starts_with("bytes ")) {
+        return std::nullopt;
+    }
+    v.remove_prefix(6);
+    const auto dash = v.find('-');
+    const auto slash = v.find('/');
+    if (dash == std::string_view::npos || slash == std::string_view::npos || dash > slash) {
+        return std::nullopt;
+    }
+    const auto num = [](std::string_view x, std::uint64_t& out) {
+        auto [p, ec] = std::from_chars(x.data(), x.data() + x.size(), out);
+        return ec == std::errc{} && p == x.data() + x.size() && !x.empty();
+    };
+    if (!num(v.substr(0, dash), a) || !num(v.substr(dash + 1, slash - dash - 1), b) ||
+        !num(v.substr(slash + 1), t) || a > b || b >= t) {
+        return std::nullopt;
+    }
+    return std::tuple{a, b, t};
+}
+
+}  // namespace
+
+JobStep GogIngest::to_extras(app::JobContext& ctx, const std::string& pid) {
+    auto game = store_->current_index("gog:" + pid);
+    if (!game) {
+        return retry("baza: " + game.error().message);
+    }
+    if (!*game) {
+        return {JobOutcome::done, {}};
+    }
+    if (auto r = ctx.set_checkpoint("phase", "extras"); !r) {
+        return retry("baza: " + r.error().message);
+    }
+    return more();
+}
+
+JobStep GogIngest::extras(app::JobContext& ctx, const std::string& pid) {
+    const fs::path list_rel = fs::path("work") / pid / "extras.json";
+    auto pos = ctx.checkpoint("xpos");
+    if (!pos) {
+        return retry("baza: " + pos.error().message);
+    }
+    if (!*pos) {
+        // Lista z GOG → `gog_extras` (ręczne decyzje zostają) → pliki do pobrania.
+        auto list = api_->extras(pid);
+        if (!list) {
+            return fail(pid, list.error(), "lista extras");
+        }
+        auto saved = gog_.extras(pid);
+        if (!saved) {
+            return retry("baza: " + saved.error().message);
+        }
+        std::vector<infra::GogExtraRow> rows;
+        for (const GogExtra& e : *list) {
+            infra::GogExtraRow r{e.id, e.name, e.type, e.size};
+            r.cls = domain::classify_extra(e.name, e.type, e.size);
+            // Plik wykonywalny rozpoznany przy poprzednim pobraniu (nazwa z CDN) zostaje instalatorem.
+            const auto was = std::ranges::find(*saved, e.id, &infra::GogExtraRow::extra_id);
+            if (was != saved->end() && was->cls == api::ExtrasClass::installer && was->size == e.size) {
+                r.cls = api::ExtrasClass::installer;
+            }
+            r.decision = domain::default_decision(r.cls);
+            rows.push_back(std::move(r));
+        }
+        if (auto r = gog_.put_extras(pid, rows); !r) {
+            return retry("baza: " + r.error().message);
+        }
+        auto now_rows = gog_.extras(pid);
+        if (!now_rows) {
+            return retry("baza: " + now_rows.error().message);
+        }
+        json::array want;
+        for (const GogExtra& e : *list) {
+            const auto row = std::ranges::find(*now_rows, e.id, &infra::GogExtraRow::extra_id);
+            if (row == now_rows->end() || !domain::included(row->decision)) {
+                continue;
+            }
+            for (const GogExtraFile& f : e.files) {
+                want.push_back(
+                    json::object{{"extra", e.id}, {"file", f.id}, {"size", f.size}, {"link", f.downlink}});
+            }
+        }
+        const std::string text = json::serialize(want);
+        auto written = app::DbLock::unlocked([&] { return store_->write_gog_file(list_rel, as_u8(text)); });
+        if (!written) {
+            return retry("zapis listy extras: " + written.error().message);
+        }
+        if (auto r = ctx.set_checkpoint("xpos", "0"); !r) {
+            return retry("baza: " + r.error().message);
+        }
+        return more();
+    }
+    const auto text =
+        app::DbLock::unlocked([&] { return read_all(*store_->gog_root() / list_rel, kMaxExtrasList); });
+    boost::system::error_code ec;
+    const json::value doc = text ? json::parse(*text, ec) : json::value{};
+    std::uint64_t n = 0;
+    const auto [p, perr] = std::from_chars((*pos)->data(), (*pos)->data() + (*pos)->size(), n);
+    if (!text || ec || !doc.is_array() || perr != std::errc{} || n > doc.get_array().size()) {
+        return {JobOutcome::fatal, "stan pobierania extras uszkodzony"};
+    }
+    const json::array& list = doc.get_array();
+    if (n == list.size()) {
+        return extras_publish(pid, list);
+    }
+    const auto next = [&]() -> JobStep {
+        if (auto r = ctx.set_checkpoint("xpos", std::to_string(n + 1)); !r) {
+            return retry("baza: " + r.error().message);
+        }
+        return more();
+    };
+    const json::object& e = list[n].as_object();
+    const std::string extra_id(e.at("extra").as_string());
+    const std::string file_id(e.at("file").as_string());
+    const auto api_size = e.at("size").to_number<std::uint64_t>();
+    auto files = gog_.extra_files(pid);
+    if (!files) {
+        return retry("baza: " + files.error().message);
+    }
+    const auto have = std::ranges::find_if(*files, [&](const infra::GogExtraFileRow& r) {
+        return r.extra_id == extra_id && r.file_id == file_id;
+    });
+    if (have != files->end() && have->ok && have->api_size == api_size) {
+        return next();  // ten sam plik GOG (rozmiar z API) już w magazynie
+    }
+    auto link = api_->downlink(std::string(e.at("link").as_string()));
+    if (!link) {
+        return fail(pid, link.error(), "downlink extras");
+    }
+    auto name = file_name_of(link->url);  // adres z podpisem: nie logować
+    if (!name) {
+        return fail(pid, api::ErrorCode::unsupported_format, "nazwa pliku extras " + extra_id);
+    }
+    if (domain::executable_file(*name)) {
+        if (auto r = gog_.reclassify_extra(pid, extra_id, api::ExtrasClass::installer,
+                                           api::ExtrasDecision::exclude_auto);
+            !r) {
+            return retry("baza: " + r.error().message);
+        }
+        return next();
+    }
+    const auto taken = [&](const std::string& candidate) {
+        const auto folded = common::fold_path_utf8(candidate).value_or(candidate);
+        return std::ranges::any_of(*files, [&](const infra::GogExtraFileRow& r) {
+            return !(r.extra_id == extra_id && r.file_id == file_id) &&
+                   common::fold_path_utf8(r.name).value_or(r.name) == folded;
+        });
+    };
+    if (taken(*name)) {
+        *name = extra_id + "_" + file_id + "_" + *name;
+    }
+    const fs::path dir = *store_->gog_root() / "extras" / pid;
+    const fs::path final_path = dir / fs::path(std::u8string(name->begin(), name->end()));
+    const fs::path part = fs::path(final_path).concat(".part");
+
+    struct Got {
+        bool ok = false;
+        api::ErrorCode error = api::ErrorCode::upstream_unavailable;
+        std::string what;
+        infra::RootFile file;
+    };
+    const Got got = app::DbLock::unlocked([&]() -> Got {
+        Got g;
+        std::error_code fec;
+        fs::create_directories(dir, fec);
+        // Wznowienie: istniejąca część jest przeliczana (SHA-256 pliku i chunków 1 MiB), potem Range od jej
+        // końca.
+        crypto::Sha256 whole;
+        crypto::Sha256 chunk;
+        std::uint64_t in_chunk = 0;
+        std::uint64_t at = 0;
+        const auto feed = [&](std::string_view data) {
+            whole.update(data);
+            while (!data.empty()) {
+                const auto take =
+                    std::min<std::uint64_t>(data.size(), infra::ContentStore::kRootChunk - in_chunk);
+                chunk.update(data.substr(0, take));
+                in_chunk += take;
+                data.remove_prefix(take);
+                if (in_chunk == infra::ContentStore::kRootChunk) {
+                    g.file.chunks.push_back(chunk.finalize());
+                    chunk = crypto::Sha256{};
+                    in_chunk = 0;
+                }
+            }
+        };
+        {
+            std::ifstream old(part, std::ios::binary);
+            std::string buf(std::size_t{1} << 20U, '\0');
+            while (old) {
+                old.read(buf.data(), static_cast<std::streamsize>(buf.size()));
+                const auto got_n = static_cast<std::size_t>(old.gcount());
+                feed(std::string_view(buf.data(), got_n));
+                at += got_n;
+            }
+        }
+        std::ofstream out(part, std::ios::binary | std::ios::app);
+        std::uint64_t total = 0;
+        for (bool first = true; first || at < total; first = false) {
+            net::PublicRequest req;
+            req.url = link->url;
+            req.headers.emplace_back(
+                "Range", "bytes=" + std::to_string(at) + "-" + std::to_string(at + kExtraPiece - 1));
+            auto res = cdn_(req);
+            if (!res) {
+                g.what = "CDN extras niedostępny";
+                return g;
+            }
+            const auto cr = res->find(boost::beast::http::field::content_range);
+            const auto range = cr == res->end() ? std::nullopt : content_range(cr->value());
+            if (res->result_int() == 416 && at > 0) {
+                g.what = "CDN extras: plik krótszy niż pobrana część";  // inny plik pod tą nazwą: od nowa
+                out.close();
+                fs::remove(part, fec);
+                return g;
+            }
+            if (res->result_int() != 206 || !range || std::get<0>(*range) != at ||
+                std::get<1>(*range) - at + 1 != res->body().size() || std::get<2>(*range) > kMaxExtraBytes ||
+                (total != 0 && std::get<2>(*range) != total)) {
+                g.what = "CDN extras: odpowiedź bez poprawnego zakresu";
+                return g;
+            }
+            total = std::get<2>(*range);
+            out.write(res->body().data(), static_cast<std::streamsize>(res->body().size()));
+            feed(res->body());
+            at += res->body().size();
+        }
+        out.close();
+        if (!out || at != total) {
+            g.what = "zapis pliku extras";
+            g.error = api::ErrorCode::internal;
+            return g;
+        }
+        if (in_chunk > 0) {
+            g.file.chunks.push_back(chunk.finalize());
+        }
+        fs::rename(part, final_path, fec);
+        const auto mtime = infra::ContentStore::file_mtime_ns(final_path);
+        if (fec || !mtime) {
+            g.what = "zapis pliku extras";
+            g.error = api::ErrorCode::internal;
+            return g;
+        }
+        g.file.root = *store_->gog_root();
+        g.file.rel = "extras/" + pid + "/" + *name;
+        g.file.size = total;
+        g.file.mtime_ns = *mtime;
+        g.file.sha256 = whole.finalize();
+        g.ok = true;
+        return g;
+    });
+    if (!got.ok) {
+        return fail(pid, got.error, got.what);
+    }
+    auto object = store_->record_root_file(got.file, now_());
+    if (!object) {
+        return retry("magazyn: " + object.error().message);
+    }
+    infra::GogExtraFileRow row;
+    row.extra_id = extra_id;
+    row.file_id = file_id;
+    row.api_size = api_size;
+    row.name = *name;
+    row.object_id = *object;
+    for (const crypto::Sha256Digest& c : got.file.chunks) {
+        const auto* b = reinterpret_cast<const std::byte*>(c.data());  // NOLINT(*-reinterpret-cast)
+        row.chunks.insert(row.chunks.end(), b, b + c.size());          // NOLINT(*-pointer-arithmetic)
+    }
+    if (auto r = gog_.put_extra_file(pid, row); !r) {
+        return retry("baza: " + r.error().message);
+    }
+    return next();
+}
+
+JobStep GogIngest::extras_publish(const std::string& pid, const json::array& list) {
+    auto files = gog_.extra_files(pid);
+    if (!files) {
+        return retry("baza: " + files.error().message);
+    }
+    std::vector<std::pair<std::string, std::string>> keep;
+    std::vector<manifest::File> out;
+    for (const json::value& v : list) {
+        const json::object& e = v.as_object();
+        std::pair<std::string, std::string> key{std::string(e.at("extra").as_string()),
+                                                std::string(e.at("file").as_string())};
+        const auto row = std::ranges::find_if(*files, [&](const infra::GogExtraFileRow& r) {
+            return r.extra_id == key.first && r.file_id == key.second;
+        });
+        keep.push_back(std::move(key));
+        if (row == files->end() || !row->ok || row->sha256.size() != 32) {
+            continue;  // plik wykonywalny (pominięty) albo zmieniony poza serwerem
+        }
+        manifest::File f;
+        f.path = "extras/" + row->name;
+        f.size = row->size;
+        std::memcpy(f.sha256.data(), row->sha256.data(), 32);
+        for (std::size_t i = 0; i * 32 < row->chunks.size(); ++i) {
+            manifest::Chunk c;
+            std::memcpy(c.sha256.data(), row->chunks.data() + (i * 32), 32);  // NOLINT(*-pointer-arithmetic)
+            c.offset = i * infra::ContentStore::kRootChunk;
+            c.size = std::min(infra::ContentStore::kRootChunk, f.size - c.offset);
+            c.csize = c.size;
+            c.comp = api::ChunkCompression::none;
+            f.chunks.push_back(c);
+        }
+        out.push_back(std::move(f));
+    }
+    if (auto r = gog_.keep_extra_files(pid, keep); !r) {
+        return retry("baza: " + r.error().message);
+    }
+    std::error_code ec;
+    fs::remove_all(work_dir(pid), ec);
+    if (out.empty()) {
+        return {JobOutcome::done,
+                {}};  // shortcut: wcześniejsza wersja `gogx:*` zostaje; wycofanie z panelu (5b)
+    }
+    auto game_sha = store_->current_index("gog:" + pid);
+    if (!game_sha || !*game_sha) {
+        return retry("baza: brak indeksu gry");
+    }
+    auto game_text = store_->read_index(**game_sha);
+    auto game = game_text ? manifest::parse_index(*game_text) : std::unexpected(manifest::ManifestError{});
+    if (!game) {
+        return {JobOutcome::fatal, "indeks gry nieczytelny"};
+    }
+    auto m = manifest::make_manifest({api::UnitKind::extras, "extras"}, std::move(out));
+    if (!m) {
+        return fail(pid, api::ErrorCode::unsupported_format, "manifest extras: " + m.error().detail);
+    }
+    const std::string canonical = manifest::serialize(*m);
+    if (auto put = store_->put_manifest(canonical); !put) {
+        return retry("magazyn: " + put.error().message);
+    }
+    manifest::EsIndex index;
+    index.package_kind = api::PackageKind::gog_extras;
+    index.package_id = "gogx:" + pid;
+    index.release_label = game->release_label;
+    index.source_type = game->source_type;
+    index.source_fields = game->source_fields;
+    index.install_dir = game->install_dir;
+    index.units.push_back(manifest::describe_unit(*m, canonical));
+    auto product = gog_.product(pid);
+    const std::string title = product && *product && (*product)->title ? *(*product)->title : pid;
+    if (auto failed = publish(pid, index, title)) {
+        return *failed;
+    }
     return {JobOutcome::done, {}};
 }
 

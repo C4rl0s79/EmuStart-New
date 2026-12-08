@@ -106,9 +106,9 @@ es::net::Response range_reply(const std::string& data, const es::net::PublicRequ
     REQUIRE(range.starts_with("bytes="));
     const auto dash = range.find('-');
     const std::uint64_t first = std::stoull(range.substr(6, dash - 6));
-    const std::uint64_t last = std::stoull(range.substr(dash + 1));
+    // Zakres poza końcem pliku przycinany jak w prawdziwym CDN.
+    const std::uint64_t last = std::min<std::uint64_t>(std::stoull(range.substr(dash + 1)), data.size() - 1);
     REQUIRE(first <= last);
-    REQUIRE(last < data.size());
     auto res = reply(206, data.substr(first, last - first + 1));
     res.set(
         boost::beast::http::field::content_range,
@@ -292,6 +292,10 @@ struct Fixture {
         auto j = jobs.find(id);
         REQUIRE(j.has_value());
         REQUIRE(j->has_value());
+        UNSCOPED_INFO(
+            "zadanie: "
+            << (*j)->error.value_or("-") << ", produkt: "
+            << col("SELECT coalesce((SELECT last_error FROM gog_products WHERE product_id = '10'), '-')"));
         return **j;
     }
     es::manifest::EsIndex index() {
@@ -1117,6 +1121,141 @@ TEST_CASE("GogIngest redist: zaleznosc nieznana w repozytorium, sciezka .. w man
 
 // Ręcznie: meta, manifesty i kilka chunków jednej gry z prawdziwego GOG do katalogu tymczasowego (nic nie
 // trafia do magazynu serwera). Uruchomienie: tools\gog-live-test.ps1 -Filter "[.live][ingest]".
+namespace {
+
+const std::string kExtrasPage = "https://api.gog.com/products/10?expand=downloads";
+
+std::string x_link(const std::string& id) {
+    return "https://api.gog.com/products/10/downlink/product_extra/" + id;
+}
+
+std::string x_cdn(const std::string& name) {
+    return "https://gog-cdn-fastly.gog.com/secure/extras/" + name + "?t=podpis";
+}
+
+// Extras gry 10: instrukcja (3 chunki), soundtrack, pakiet z instalatorem (.exe) i patch (wykluczony z
+// nazwy).
+void extras_fixture(Fixture& f, std::string& manual) {
+    manual.clear();
+    for (int i = 0; manual.size() < (std::size_t{5} << 19U); ++i) {  // 2,5 MiB
+        manual += "strona " + std::to_string(i) + " instrukcji\n";
+    }
+    const auto ex = [](const std::string& id, const std::string& name, const std::string& type) {
+        json::object file{{"id", "en1" + id}, {"size", 1048576}, {"downlink", x_link(id)}};
+        return json::object{
+            {"id", std::stoll(id)}, {"name", name}, {"type", type}, {"files", json::array{file}}};
+    };
+    f.gog.pages[kExtrasPage] = json::serialize(json::object{
+        {"downloads",
+         json::object{{"bonus_content",
+                       json::array{ex("1", "Manual", "manuals"), ex("2", "Soundtrack", "audio"),
+                                   ex("3", "Goodies pack", "goodies"), ex("4", "Patch 1.1", "goodies")}}}}});
+    f.gog.pages[x_link("1")] = R"({"downlink":")" + x_cdn("manual%20EN.pdf") + R"(","checksum":""})";
+    f.gog.pages[x_link("2")] = R"({"downlink":")" + x_cdn("ost.zip") + R"("})";
+    f.gog.pages[x_link("3")] = R"({"downlink":")" + x_cdn("setup_goodies.exe") + R"("})";
+    f.gog.pages[x_link("4")] = R"({"downlink":")" + x_cdn("patch.zip") + R"("})";
+    f.blobs[x_cdn("manual%20EN.pdf")] = manual;
+    f.blobs[x_cdn("ost.zip")] = "muzyka";
+    f.blobs[x_cdn("setup_goodies.exe")] = "MZ";
+}
+
+}  // namespace
+
+TEST_CASE("GogIngest extras: dodatki jako root_file w gogx, instalatory i patche pominiete, zmiana pliku 404",
+          "[fast][gog][ingest][extras]") {
+    Fixture f;
+    std::string manual;
+    extras_fixture(f, manual);
+    f.login();
+    const auto id = f.start();
+    f.drain();
+    REQUIRE(f.job(id).state == ServerJobState::completed);
+    CHECK(f.gog.count(x_link("4")) == 0);  // patch: wykluczony z nazwy, bez pobierania
+    CHECK(f.col("SELECT class || '/' || decision FROM gog_extras WHERE extra_id = '3'") ==
+          "installer/exclude_auto");
+    CHECK(f.col("SELECT class || '/' || decision FROM gog_extras WHERE extra_id = '4'") ==
+          "patch/exclude_auto");
+    CHECK(f.col("SELECT class FROM gog_extras WHERE extra_id = '1'") == "manual");
+
+    auto sha = f.store.current_index("gogx:10");
+    REQUIRE(sha.has_value());
+    REQUIRE(sha->has_value());
+    auto idx = es::manifest::parse_index(f.store.read_index(**sha).value());
+    REQUIRE(idx.has_value());
+    CHECK(idx->package_kind == es::api::PackageKind::gog_extras);
+    CHECK(idx->install_dir == f.index().install_dir);
+    REQUIRE(idx->units.size() == 1);
+    CHECK(idx->units[0].kind == es::api::UnitKind::extras);
+    auto m = es::manifest::parse_manifest(f.store.read_manifest(idx->units[0].manifest).value());
+    REQUIRE(m.has_value());
+    REQUIRE(m->files.size() == 2);
+    const auto& man = m->files[0].path == "extras/manual EN.pdf" ? m->files[0] : m->files[1];
+    CHECK(man.path == "extras/manual EN.pdf");
+    CHECK(man.sha256 == es::crypto::sha256(manual));
+    REQUIRE(man.chunks.size() == 3);
+    CHECK(std::filesystem::exists(f.dir.path / "store" / "gog" / "extras" / "10" / "manual EN.pdf"));
+
+    // Serwowanie chunka `root_file`: zakres pliku, SHA-256 sprawdzony.
+    auto stored = f.store.find_chunk(man.chunks[1].sha256);
+    REQUIRE(stored.has_value());
+    REQUIRE(stored->has_value());
+    CHECK((*stored)->location == es::api::ChunkLocation::root_file);
+    auto file = f.store.open_chunk(**stored);
+    REQUIRE(file.has_value());
+    std::string got(std::istreambuf_iterator<char>(*file->in), {});
+    CHECK(got == manual.substr(std::size_t{1} << 20U, std::size_t{1} << 20U));
+
+    // Ta sama lista: bez pobierania i bez nowej wersji `gogx:10`.
+    const int hits = f.cdn_hits[x_cdn("manual%20EN.pdf")];
+    const auto id2 = f.start();
+    f.drain();
+    REQUIRE(f.job(id2).state == ServerJobState::completed);
+    CHECK(f.cdn_hits[x_cdn("manual%20EN.pdf")] == hits);
+    CHECK(f.col("SELECT COUNT(*) FROM package_versions WHERE package_id = 'gogx:10'") == "1");
+
+    // Plik zmieniony poza serwerem: zakres nie przechodzi, po oznaczeniu chunk nie jest serwowany.
+    {
+        std::ofstream out(f.dir.path / "store" / "gog" / "extras" / "10" / "manual EN.pdf",
+                          std::ios::binary | std::ios::in | std::ios::out);
+        out.seekp(static_cast<std::streamoff>((std::size_t{1} << 20U) + 5));
+        out << "ZMIANA";
+    }
+    auto again = f.store.open_chunk(**stored);
+    REQUIRE_FALSE(again.has_value());
+    CHECK(again.error().code == es::srv::infra::ContentErrc::invalid);
+    REQUIRE(f.store.mark_root_file_changed((*stored)->file_object).has_value());
+    CHECK_FALSE(f.store.find_chunk(man.chunks[1].sha256).value().has_value());
+}
+
+TEST_CASE("GogIngest extras: wznowienie czesciowego pliku i nazwa .. z CDN", "[fast][gog][ingest][extras]") {
+    SECTION("czesc pliku na dysku: pobierana tylko reszta") {
+        Fixture f;
+        std::string manual;
+        extras_fixture(f, manual);
+        const auto dir = f.dir.path / "store" / "gog" / "extras" / "10";
+        std::filesystem::create_directories(dir);
+        std::ofstream(dir / "manual EN.pdf.part", std::ios::binary) << manual.substr(0, 1000);
+        f.login();
+        const auto id = f.start();
+        f.drain();
+        REQUIRE(f.job(id).state == ServerJobState::completed);
+        CHECK(f.cdn_hits[x_cdn("manual%20EN.pdf")] == 1);
+        std::ifstream in(dir / "manual EN.pdf", std::ios::binary);
+        CHECK(std::string(std::istreambuf_iterator<char>(in), {}) == manual);
+    }
+    SECTION("nazwa pliku z .. w adresie CDN: blad zadania") {
+        Fixture f;
+        std::string manual;
+        extras_fixture(f, manual);
+        f.gog.pages[x_link("1")] = R"({"downlink":")" + x_cdn("%2E%2E%2Fevil.pdf") + R"("})";
+        f.login();
+        const auto id = f.start();
+        f.drain();
+        CHECK(f.job(id).state == ServerJobState::failed);
+        CHECK(f.col("SELECT last_error FROM gog_products WHERE product_id = '10'") == "nazwa pliku extras 1");
+    }
+}
+
 TEST_CASE("GogIngest [.live]: meta, manifesty i chunki gry z prawdziwego GOG", "[.live][gog][ingest]") {
     const char* url = std::getenv("ES_GOG_REDIRECT_URL");  // NOLINT(concurrency-mt-unsafe)
     REQUIRE(url != nullptr);

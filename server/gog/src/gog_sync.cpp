@@ -174,7 +174,28 @@ app::JobStep GogSync::check(app::JobContext& ctx) {
         if (!fresh) {
             return retry("baza: " + fresh.error().message);
         }
-        if (*fresh) {
+        // 5a-8: zmiana listy extras (id, rozmiar z API) też uruchamia pobranie; błąd API extras = bez zmiany.
+        bool extras_changed = false;
+        if (!*fresh) {
+            auto extras = api_->extras(pid);
+            auto saved = store_.extras(pid);
+            if (!saved) {
+                return retry("baza: " + saved.error().message);
+            }
+            if (extras) {
+                std::vector<std::pair<std::string, std::uint64_t>> a;
+                std::vector<std::pair<std::string, std::uint64_t>> b;
+                for (const GogExtra& e : *extras) {
+                    a.emplace_back(e.id, e.size);
+                }
+                for (const infra::GogExtraRow& r : *saved) {
+                    b.emplace_back(r.extra_id, r.size);
+                }
+                std::ranges::sort(a);
+                extras_changed = a != b;  // zapisane są posortowane po extra_id
+            }
+        }
+        if (*fresh || extras_changed) {
             if (auto r = jobs_->enqueue(api::ServerJobKind::gog_ingest, pid, 0, ctx.now(), ctx.now()); !r) {
                 return retry("baza: " + r.error().message);
             }
