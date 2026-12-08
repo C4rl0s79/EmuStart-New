@@ -48,6 +48,15 @@ tylko w trakcie logowania.
   adresu najpierw zdejmuje z niego fokus.
 - Testy: debug 600/600, ASan 597/597, clang-tidy (`admin_client.cpp`) czysty, lintery sekretów, SQL i QML czyste.
 
+**Poprawki po teście na żywo (2026-12-08):** serwer nie wystartował (plik `es-server.json` zapisany przez
+`Set-Content -Encoding utf8` w PowerShell 5.1 ma BOM → „niepoprawny JSON”), a panel bez połączenia zawiesił się po
+„Zaloguj”.
+- `es-admin`: akcja bez połączenia wywoływała metodę na pustym kliencie (dotyczyło wszystkich akcji, nie tylko GOG)
+  i panel nie próbował połączyć się ponownie. Teraz każda akcja i „Odśwież” najpierw próbuje się połączyć; gdy się
+  nie uda, komunikat na pasku stanu i nic więcej.
+- `load_config`: BOM UTF-8 na początku pliku pomijany (Notatnik i PowerShell 5.1 go dopisują).
+- Testy: konfiguracja z BOM przyjęta; debug 600/600, ASan 597/597, clang-tidy (`config.cpp`) czysty.
+
 ### Plan: Etap 5a-9 — opisy GOG i klucze `product_description_N` (2026-12-08, zaakceptowany)
 
 Źródło: ADR 0012, spec §7 „Opisy GOG”, THREAT-MODEL R5-11, R5-12 (≥ 50 przypadków), ARCHITECTURE §6.1 (`GET

@@ -36,6 +36,8 @@ class AdminWorker : public QObject {
     Q_OBJECT
 public:
     void connectTo(const std::wstring& pipe, const std::filesystem::path& image) {
+        pipe_ = pipe;
+        image_ = image;
         auto c = AdminClient::connect(pipe, image);
         if (!c) {
             emit failed(QStringLiteral("Nie da się połączyć z serwerem: ") + qs(c.error().message), true);
@@ -166,7 +168,17 @@ public:
         }
     }
 
+    // Przed każdą akcją: bez połączenia (serwer nie działał przy starcie albo padł) jedna próba połączenia.
+    bool ensure_connected() {
+        if (!client_) {
+            connectTo(pipe_, image_);
+        }
+        return client_ != nullptr;
+    }
+
     std::unique_ptr<AdminClient> client_;
+    std::wstring pipe_;
+    std::filesystem::path image_;
 
 signals:
     void connected();
@@ -252,7 +264,14 @@ void AdminState::post(F&& f, const QString& testAction) {
         emit lastActionChanged();
         return;
     }
-    QMetaObject::invokeMethod(core_, std::forward<F>(f), Qt::QueuedConnection);
+    QMetaObject::invokeMethod(
+        core_,
+        [c = core_, f = std::forward<F>(f)]() mutable {
+            if (c->ensure_connected()) {
+                f();
+            }
+        },
+        Qt::QueuedConnection);
 }
 
 void AdminState::start(std::wstring pipe, std::filesystem::path server_image) {
@@ -287,7 +306,8 @@ void AdminState::start(std::wstring pipe, std::filesystem::path server_image) {
         emit gogLoginUrlChanged();
     });
     worker_.start();
-    post([c = core_, p = pipe_, i = image_] { c->connectTo(p, i); }, {});
+    QMetaObject::invokeMethod(
+        core_, [c = core_, p = pipe_, i = image_] { c->connectTo(p, i); }, Qt::QueuedConnection);
 }
 
 // Kanał zdarzeń: zgłoszenie → odśwież zgłoszenia; postęp → zaktualizuj wiersz zadania na wątku UI.
