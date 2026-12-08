@@ -56,6 +56,8 @@ private:
         MetaDepot depot;  // opis grupy (pierwszy depot o tym kluczu)
         std::string key;
         std::vector<CdnFile> files;
+        std::string redist;      // id zależności GOG (puste = depot gry)
+        bool installer = false;  // zależność-instalator: osobny pakiet `gogr:<id>`
     };
     using ChunkKey = std::tuple<crypto::Md5Digest, std::uint64_t, std::uint64_t>;  // (md5c, csize, size)
     [[nodiscard]] static ChunkKey key_of(const CdnChunk& c) { return {c.md5c, c.csize, c.size}; }
@@ -77,8 +79,12 @@ private:
     // Chunki `want` w `known`: z bazy, z pliku w magazynie albo z CDN; nullopt = gotowe, inaczej krok błędu.
     [[nodiscard]] std::optional<app::JobStep> ensure(const std::string& pid,
                                                      const std::vector<CdnChunk>& want,
-                                                     std::map<ChunkKey, infra::StoredChunk>& known);
+                                                     std::map<ChunkKey, infra::StoredChunk>& known,
+                                                     bool dependency);
     [[nodiscard]] app::JobStep finish(app::JobContext& ctx, const std::string& pid);
+    // Indeks jako wersja `staging` → `current` (bez nowej wersji, gdy bieżąca ma te same bajty).
+    [[nodiscard]] std::optional<app::JobStep> publish(const std::string& pid, const manifest::EsIndex& index,
+                                                      const std::string& title);
     [[nodiscard]] GogResult<const Work*> load(app::JobContext& ctx, const std::string& pid);
     [[nodiscard]] app::JobStep fail(const std::string& pid, api::ErrorCode code, const std::string& what);
     [[nodiscard]] std::filesystem::path work_dir(const std::string& pid) const;

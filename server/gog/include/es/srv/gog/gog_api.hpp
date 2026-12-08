@@ -53,6 +53,12 @@ public:
                                                                      std::string_view timestamp,
                                                                      std::string_view tail);
 
+    // `content-system.gog.com/dependencies/repository?generation=2` → adres manifestu repozytorium zależności
+    // (`https`, ścieżka `…/content-system/v2/dependencies/meta/`).
+    [[nodiscard]] GogResult<std::string> dependency_repository();
+    // `open_link …/dependencies/store/`: adresy bazowe chunków zależności (bez podpisu konta).
+    [[nodiscard]] GogResult<std::vector<std::string>> dependency_links();
+
     // Wybór buildu (koncepcja `_pick_build` GogGui): pierwszy bez gałęzi, inaczej pierwszy; nullptr = brak.
     [[nodiscard]] static const infra::GogBuild* pick(std::span<const infra::GogBuild> builds) noexcept;
 
@@ -60,6 +66,8 @@ private:
     [[nodiscard]] GogResult<net::Response> get(const std::string& url);
     [[nodiscard]] GogResult<std::vector<std::string>> links(std::string_view product_id,
                                                             std::string_view query, std::string_view tail);
+    [[nodiscard]] GogResult<std::vector<std::string>> endpoints(const std::string& url,
+                                                                std::string_view tail);
 
     GogAuth* auth_;
     GogTransport transport_;

@@ -8,6 +8,7 @@
 #include <boost/json.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <fstream>
 #include <future>
@@ -276,6 +277,82 @@ JobStep GogIngest::start(app::JobContext& ctx, const std::string& pid) {
     if (!got.meta) {
         return fail(pid, got.error, got.what);
     }
+
+    // Zależności (5a-7): adres repozytorium pod blokadą (`GogApi`), dokumenty bez blokady. `internal`
+    // pomijane.
+    std::string dep_list;  // `id:manifest:i|f:bitness+…` po przecinku
+    if (!got.meta->dependencies.empty()) {
+        auto repo_url = api_->dependency_repository();
+        if (!repo_url) {
+            return fail(pid, repo_url.error(), "repozytorium zależności");
+        }
+        struct Deps {
+            std::vector<Dependency> chosen;
+            api::ErrorCode error = api::ErrorCode::upstream_unavailable;
+            std::string what;
+            bool ok = false;
+        };
+        const Deps deps = app::DbLock::unlocked([&]() -> Deps {
+            Deps d;
+            const auto get = [&](const std::string& url, std::size_t limit) -> GogResult<json::value> {
+                net::PublicRequest req;
+                req.url = url;
+                auto res = cdn_(req);
+                if (!res || res->result_int() != 200) {
+                    return std::unexpected(api::ErrorCode::upstream_unavailable);
+                }
+                return decode_document(as_u8(res->body()), limit);
+            };
+            auto doc = get(*repo_url, kMaxMetaBytes);
+            auto all = doc ? parse_dependency_repository(*doc)
+                           : GogResult<std::vector<Dependency>>(std::unexpected(doc.error()));
+            if (!all) {
+                d.error = all.error();
+                d.what = "repozytorium zależności";
+                return d;
+            }
+            for (const std::string& id : got.meta->dependencies) {
+                const auto it = std::ranges::find(*all, id, &Dependency::id);
+                if (it == all->end()) {
+                    d.error = api::ErrorCode::unsupported_format;
+                    d.what = "zależność " + id.substr(0, 64) + " nieznana w repozytorium GOG";
+                    return d;
+                }
+                if (std::ranges::contains(kGalaxyTools, it->id)) {
+                    continue;
+                }
+                auto mdoc = get(std::string(kDependencyMetaBase) + *galaxy_path(it->manifest),
+                                kMaxDepotManifestBytes);
+                const json::value clean = mdoc ? strip_secrets(*mdoc) : json::value{};
+                auto files = mdoc ? parse_depot_manifest(clean)
+                                  : GogResult<DepotContent>(std::unexpected(mdoc.error()));
+                if (!files) {
+                    d.error = files.error();
+                    d.what = "manifest zależności " + id;
+                    return d;
+                }
+                if (!store_->write_gog_file(manifest_rel(it->manifest), as_u8(json::serialize(clean)))) {
+                    d.error = api::ErrorCode::internal;
+                    d.what = "zapis manifestu zależności";
+                    return d;
+                }
+                d.chosen.push_back(*it);
+            }
+            d.ok = true;
+            return d;
+        });
+        if (!deps.ok) {
+            return fail(pid, deps.error, deps.what);
+        }
+        for (const Dependency& d : deps.chosen) {
+            std::string bits;
+            for (const std::string& b : d.bitness) {
+                bits += bits.empty() ? b : "+" + b;
+            }
+            dep_list += (dep_list.empty() ? "" : ",") + d.id + ":" + d.manifest + ":" +
+                        (d.installer ? "i" : "f") + ":" + bits;
+        }
+    }
     const fs::path work = work_dir(pid);
     std::error_code ec;
     fs::remove_all(work, ec);
@@ -296,6 +373,7 @@ JobStep GogIngest::start(app::JobContext& ctx, const std::string& pid) {
                                {"depots", list},
                                {"label", build->version_name},
                                {"v1ts", got.v1_ts},
+                               {"deps", dep_list},
                                {"phase", v1 ? "v1" : "chunks"}}) {
         if (auto r = ctx.set_checkpoint(k, v); !r) {
             return retry("baza: " + r.error().message);
@@ -312,9 +390,11 @@ GogResult<const GogIngest::Work*> GogIngest::load(app::JobContext& ctx, const st
     work_.reset();
     auto build = ctx.checkpoint("build");
     auto depots = ctx.checkpoint("depots");
-    if (!build || !depots || !*build || !*depots) {
+    auto deps = ctx.checkpoint("deps");
+    if (!build || !depots || !deps || !*build || !*depots) {
         return std::unexpected(api::ErrorCode::internal);
     }
+    const std::string dep_list = deps->value_or(std::string{});
     Work w;
     w.job = ctx.job().id;
     w.build = **build;
@@ -367,6 +447,56 @@ GogResult<const GogIngest::Work*> GogIngest::load(app::JobContext& ctx, const st
             std::ranges::move(content->files, std::back_inserter(it->second.files));
         }
         for (auto& [k, u] : units) {
+            w.units.push_back(std::move(u));
+        }
+        // Zależności: jednostka na zależność; v1 przenosi pliki pod `targetDir` (`v1RedistTargets` w meta).
+        const json::object* mo = meta_doc.if_object();
+        const json::value* targets = mo == nullptr ? nullptr : mo->if_contains("v1RedistTargets");
+        std::string_view dl = dep_list;
+        while (!dl.empty()) {
+            const std::string entry(dl.substr(0, dl.find(',')));
+            dl = dl.find(',') == std::string_view::npos ? std::string_view{} : dl.substr(dl.find(',') + 1);
+            std::vector<std::string> part;
+            for (std::size_t at = 0;;) {
+                const auto next = entry.find(':', at);
+                part.push_back(entry.substr(at, next - at));
+                if (next == std::string::npos) {
+                    break;
+                }
+                at = next + 1;
+            }
+            if (part.size() != 4) {
+                return std::unexpected(api::ErrorCode::internal);
+            }
+            const auto text = read_all(*store_->gog_root() / manifest_rel(part[1]), kMaxDepotManifestBytes);
+            const json::value doc = text ? json::parse(*text, ec) : json::value{};
+            auto content =
+                !text || ec ? std::unexpected(api::ErrorCode::unsupported_format) : parse_depot_manifest(doc);
+            if (!content) {
+                return std::unexpected(content.error());
+            }
+            const std::size_t box = w.containers.size();
+            if (!content->sfc.empty()) {
+                w.containers.push_back(std::move(content->sfc));
+            }
+            for (CdnFile& f : content->files) {
+                f.container = box;
+            }
+            const json::value* t = targets != nullptr && targets->is_object()
+                                       ? targets->get_object().if_contains(part[0])
+                                       : nullptr;
+            move_under(content->files, t != nullptr && t->is_string() ? std::string_view(t->get_string())
+                                                                      : std::string_view{});
+            Unit u;
+            u.depot.manifest = part[1];
+            for (std::string_view b = part[3]; !b.empty();) {
+                u.depot.bitness.emplace_back(b.substr(0, b.find('+')));
+                b = b.find('+') == std::string_view::npos ? std::string_view{} : b.substr(b.find('+') + 1);
+            }
+            u.key = "dep:" + part[0];
+            u.redist = part[0];
+            u.installer = part[2] == "i";
+            u.files = std::move(content->files);
             w.units.push_back(std::move(u));
         }
         for (std::size_t i = 0; i < w.units.size(); ++i) {
@@ -688,7 +818,7 @@ JobStep GogIngest::convert(app::JobContext& ctx, const std::string& pid) {
 
 // ------------------------------------------------------------------------------------------------ chunki
 std::optional<JobStep> GogIngest::ensure(const std::string& pid, const std::vector<CdnChunk>& want,
-                                         std::map<ChunkKey, infra::StoredChunk>& known) {
+                                         std::map<ChunkKey, infra::StoredChunk>& known, bool dependency) {
     // Pod blokadą: co już jest w bazie, czego brak.
     std::vector<CdnChunk> missing;
     for (const CdnChunk& c : want) {
@@ -715,9 +845,9 @@ std::optional<JobStep> GogIngest::ensure(const std::string& pid, const std::vect
     if (missing.empty()) {
         return std::nullopt;
     }
-    auto links = api_->secure_link(pid);
+    auto links = dependency ? api_->dependency_links() : api_->secure_link(pid);
     if (!links) {
-        return fail(pid, links.error(), "secure_link");
+        return fail(pid, links.error(), dependency ? "open_link zależności" : "secure_link");
     }
     if (links->empty()) {
         return fail(pid, api::ErrorCode::unsupported_format, "secure_link bez adresu https");
@@ -826,19 +956,23 @@ JobStep GogIngest::chunks(app::JobContext& ctx, const std::string& pid) {
 
     // Chunki zwykłych plików i kontenerów SFC paczki (mikrochunki plików z `sfcRef` nie są pobierane).
     std::vector<std::size_t> boxes;
-    std::vector<CdnChunk> want;
+    std::array<std::vector<CdnChunk>, 2> want;  // [0] gra (secure_link), [1] zależności (open_link)
+    const auto dep_of = [&w](std::size_t i) { return w.units[w.order[i].first].redist.empty() ? 0 : 1; };
     for (std::size_t i = pos; i < end; ++i) {
         const CdnFile& f = file_at(i);
+        auto& into = want.at(dep_of(i));
         if (!f.sfc) {
-            want.insert(want.end(), f.chunks.begin(), f.chunks.end());
+            into.insert(into.end(), f.chunks.begin(), f.chunks.end());
         } else if (f.sfc->size > 0 && std::ranges::find(boxes, f.container) == boxes.end()) {
             boxes.push_back(f.container);
-            want.insert(want.end(), w.containers[f.container].begin(), w.containers[f.container].end());
+            into.insert(into.end(), w.containers[f.container].begin(), w.containers[f.container].end());
         }
     }
     std::map<ChunkKey, infra::StoredChunk> known;
-    if (auto failed = ensure(pid, want, known)) {
-        return *failed;
+    for (int d = 0; d < 2; ++d) {
+        if (auto failed = ensure(pid, want.at(d), known, d == 1)) {
+            return *failed;
+        }
     }
 
     // Bez blokady: kontener po kontenerze rozpakowany w pamięci, wycinki sprawdzone z manifestem.
@@ -895,7 +1029,7 @@ JobStep GogIngest::chunks(app::JobContext& ctx, const std::string& pid) {
         }
     }
     // Wycinek niezgodny z manifestem: ten plik dostaje swoje mikrochunki (decyzja użytkownika 2026-12-08).
-    std::vector<CdnChunk> spare;
+    std::array<std::vector<CdnChunk>, 2> spare;
     for (const auto& [i, sha] : slice_of) {
         if (sha) {
             continue;
@@ -905,10 +1039,13 @@ JobStep GogIngest::chunks(app::JobContext& ctx, const std::string& pid) {
         }
         std::cerr << "es-server: GOG " << pid
                   << ": wycinek SFC niezgodny, plik pobierany osobno: " << file_at(i).path << '\n';
-        spare.insert(spare.end(), file_at(i).chunks.begin(), file_at(i).chunks.end());
+        auto& into = spare.at(dep_of(i));
+        into.insert(into.end(), file_at(i).chunks.begin(), file_at(i).chunks.end());
     }
-    if (auto failed = ensure(pid, spare, known)) {
-        return *failed;
+    for (int d = 0; d < 2; ++d) {
+        if (auto failed = ensure(pid, spare.at(d), known, d == 1)) {
+            return *failed;
+        }
     }
 
     // Bez blokady: rekord każdego pliku — wycinek SFC albo SHA-256 z treści chunków (sprawdzanych przy
@@ -963,6 +1100,31 @@ JobStep GogIngest::chunks(app::JobContext& ctx, const std::string& pid) {
 }
 
 // ------------------------------------------------------------------------------------------------- koniec
+std::optional<JobStep> GogIngest::publish(const std::string& pid, const manifest::EsIndex& index,
+                                          const std::string& title) {
+    if (auto v = manifest::validate(index); !v) {
+        return fail(pid, api::ErrorCode::unsupported_format,
+                    "indeks " + index.package_id + ": " + v.error().detail);
+    }
+    const std::string canonical = manifest::serialize(index);
+    const std::int64_t now = now_();
+    auto version = store_->stage_version(canonical, index.package_id, title, now);
+    if (!version) {
+        return fail(pid, api::ErrorCode::unsupported_format, "wersja: " + version.error().message);
+    }
+    auto current = store_->current_index(index.package_id);
+    if (!current) {
+        return retry("baza: " + current.error().message);
+    }
+    // Ponowienie po udanym `commit_version` (stage zwraca istniejącą wersję): drugi commit byłby `invalid`.
+    if (*current != manifest::document_hash(canonical)) {
+        if (auto r = store_->commit_version(*version, now, kGraceMs); !r) {
+            return retry("wersja: " + r.error().message);
+        }
+    }
+    return std::nullopt;
+}
+
 JobStep GogIngest::finish(app::JobContext& ctx, const std::string& pid) {
     auto loaded = load(ctx, pid);
     if (!loaded) {
@@ -1016,7 +1178,8 @@ JobStep GogIngest::finish(app::JobContext& ctx, const std::string& pid) {
             }
             files.push_back(std::move(f));
         }
-        auto m = manifest::make_manifest({api::UnitKind::depot, u.key}, std::move(files));
+        auto m = manifest::make_manifest(
+            {u.redist.empty() ? api::UnitKind::depot : api::UnitKind::dependency, u.key}, std::move(files));
         if (!m) {
             return fail(pid, api::ErrorCode::unsupported_format, "manifest jednostki: " + m.error().detail);
         }
@@ -1025,30 +1188,34 @@ JobStep GogIngest::finish(app::JobContext& ctx, const std::string& pid) {
             return fail(pid, api::ErrorCode::unsupported_format, "manifest jednostki: " + r.error().message);
         }
         manifest::IndexUnit unit = manifest::describe_unit(*m, canonical);
-        unit.languages = u.depot.languages;
-        unit.product_id = u.depot.product_id;
         unit.os = "windows";
         unit.bitness = u.depot.bitness;
-        index.units.push_back(std::move(unit));
-    }
-    if (auto v = manifest::validate(index); !v) {
-        return fail(pid, api::ErrorCode::unsupported_format, "indeks: " + v.error().detail);
-    }
-    const std::string canonical = manifest::serialize(index);
-    const std::int64_t now = now_();
-    auto version = store_->stage_version(canonical, index.package_id, w.title, now);
-    if (!version) {
-        return fail(pid, api::ErrorCode::unsupported_format, "wersja: " + version.error().message);
-    }
-    auto current = store_->current_index(index.package_id);
-    if (!current) {
-        return retry("baza: " + current.error().message);
-    }
-    // Ponowienie po udanym `commit_version` (stage zwraca istniejącą wersję): drugi commit byłby `invalid`.
-    if (*current != manifest::document_hash(canonical)) {
-        if (auto r = store_->commit_version(*version, now, kGraceMs); !r) {
-            return retry("wersja: " + r.error().message);
+        if (u.redist.empty()) {
+            unit.languages = u.depot.languages;
+            unit.product_id = u.depot.product_id;
         }
+        if (!u.installer) {
+            index.units.push_back(std::move(unit));
+            continue;
+        }
+        // Instalator: osobny pakiet `gogr:<id>`; nowa wersja tylko przy innym manifeście (ten sam indeks).
+        manifest::EsIndex redist;
+        redist.package_kind = api::PackageKind::gog_redist;
+        redist.package_id = "gogr:" + u.redist;
+        redist.release_label = u.redist;
+        redist.source_type = api::ReleaseSourceType::gog_build;
+        redist.source_fields = json::object{{"manifest", u.depot.manifest}};
+        redist.install_dir = u.redist;
+        redist.units.push_back(std::move(unit));
+        if (auto failed = publish(pid, redist, u.redist)) {
+            return *failed;
+        }
+        index.requires_.push_back(redist.package_id);
+    }
+    std::ranges::sort(index.units, {}, &manifest::IndexUnit::key);
+    std::ranges::sort(index.requires_);
+    if (auto failed = publish(pid, index, w.title)) {
+        return *failed;
     }
     if (auto r = gog_.finish_ingest(pid, w.build); !r) {
         return retry("baza: " + r.error().message);

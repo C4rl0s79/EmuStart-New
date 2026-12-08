@@ -1,5 +1,6 @@
 #include "es/srv/gog/gog_cdn.hpp"
 
+#include "es/common/casefold.hpp"
 #include "es/common/path.hpp"
 #include "es/crypto/hex.hpp"
 #include "es/manifest/inflate.hpp"
@@ -469,7 +470,28 @@ GogResult<V1Repository> parse_v1_repository(const json::value& v, std::string_vi
             return bad();
         }
         if (const json::value* r = d->if_contains("redist"); r != nullptr && !r->is_null()) {
-            continue;  // redist v1 (`targetDir`): 5a-7
+            const json::value* t = d->if_contains("targetDir");
+            std::string target =
+                t != nullptr && t->is_string() ? std::string(t->get_string()) : std::string();
+            std::ranges::replace(target, '\\', '/');
+            while (target.starts_with('/')) {
+                target.erase(0, 1);
+            }
+            while (target.ends_with('/')) {
+                target.pop_back();
+            }
+            if (!target.empty()) {
+                auto safe = common::safe_rel(target);
+                if (!safe) {
+                    return bad();
+                }
+                target = std::move(*safe);
+            }
+            if (!r->is_string() || !valid_dependency_id(r->get_string())) {
+                return bad();
+            }
+            out.redist[std::string(r->get_string())] = std::move(target);
+            continue;
         }
         const json::value* man = d->if_contains("manifest");
         const json::value* gids = d->if_contains("gameIDs");
@@ -548,9 +570,18 @@ GogResult<V1Repository> parse_v1_repository(const json::value& v, std::string_vi
             }
         }
     }
+    json::array deps;
+    json::object targets;
+    for (const auto& [id, target] : out.redist) {
+        deps.emplace_back(id);
+        if (!target.empty()) {
+            targets[id] = target;
+        }
+    }
     out.meta = json::object{{"installDirectory", dir != nullptr && dir->is_string() ? dir->get_string() : ""},
                             {"depots", std::move(meta_depots)},
-                            {"dependencies", json::array{}},
+                            {"dependencies", std::move(deps)},
+                            {"v1RedistTargets", std::move(targets)},
                             {"products", std::move(products)}};
     return out;
 }
@@ -672,6 +703,61 @@ std::vector<std::uint8_t> deflate_chunk(std::span<const std::uint8_t> data) {
     }
     out.resize(len);
     return out;
+}
+
+// ------------------------------------------------------------------------------- zależności (5a-7)
+bool valid_dependency_id(std::string_view id) noexcept {
+    return !id.empty() && id.size() <= 64 && std::ranges::all_of(id, [](char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' ||
+               c == '-';
+    });
+}
+
+GogResult<std::vector<Dependency>> parse_dependency_repository(const json::value& v) {
+    const json::object* o = v.if_object();
+    const json::value* depots = o == nullptr ? nullptr : o->if_contains("depots");
+    if (depots == nullptr || !depots->is_array() || depots->get_array().size() > 4096) {
+        return bad();
+    }
+    std::vector<Dependency> out;
+    for (const json::value& e : depots->get_array()) {
+        const json::object* d = e.if_object();
+        const json::value* id = d == nullptr ? nullptr : d->if_contains("dependencyId");
+        const json::value* man = d == nullptr ? nullptr : d->if_contains("manifest");
+        if (id == nullptr || !id->is_string() || !valid_dependency_id(id->get_string()) || man == nullptr ||
+            !man->is_string() || man->get_string().size() != 32 || !lower_hex(man->get_string())) {
+            return bad();
+        }
+        Dependency dep;
+        dep.id = std::string(id->get_string());
+        dep.manifest = std::string(man->get_string());
+        if (const json::value* ex = d->if_contains("executable"); ex != nullptr && ex->is_object()) {
+            const json::value* path = ex->get_object().if_contains("path");
+            dep.installer = path != nullptr && path->is_string() && !path->get_string().empty();
+        }
+        dep.bitness = sorted_strings(d->if_contains("osBitness"), 2);
+        if (std::ranges::any_of(dep.bitness, [](const std::string& b) { return b != "32" && b != "64"; })) {
+            return bad();
+        }
+        out.push_back(std::move(dep));
+    }
+    return out;
+}
+
+void move_under(std::vector<CdnFile>& files, std::string_view target) {
+    if (target.empty()) {
+        return;
+    }
+    const std::string prefix =
+        common::fold_path_utf8(std::string(target) + "/").value_or(std::string(target) + "/");
+    if (std::ranges::all_of(files, [&](const CdnFile& f) {
+            return common::fold_path_utf8(f.path).value_or(f.path).starts_with(prefix);
+        })) {
+        return;
+    }
+    for (CdnFile& f : files) {
+        f.path = std::string(target) + "/" + f.path;
+    }
 }
 
 }  // namespace es::srv::gog

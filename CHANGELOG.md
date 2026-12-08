@@ -5,6 +5,55 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 5a-7 — zależności GOG (redist) (2026-12-08, zaakceptowany)
+
+Źródło: ADR 0001, ADR 0010 (instalatory redist uruchamia klient przez UAC), ARCHITECTURE §6.1 pkt 5 i §6.4
+pkt 3 („redist: `dependencies/repository?generation=2` → pakiety `gogr:*`”), es-manifest-v1 (`requires[]`,
+`UnitKind::dependency`, wyrażenie `gogr:`), koncepcja GogGui (`_dependency_manifests`, `_v1_redist_manifest`).
+Stan GOG sprawdzony 2026-12-08: publiczne repozytorium zależności (69 pozycji) — instalatory (`executable.path`
+pod `__redist/`, np. DirectX, dotNet4, MSVC2017_x64), pliki do katalogu gry (pusta ścieżka, np. DOSBox074_2CS) i
+narzędzia Galaxy (`internal: true`, np. ISI, SuspendLauncher); chunki z `open_link` bez logowania. Zmienia /
+dodaje:
+- **Lista zależności gry:** v2 — `dependencies` z meta buildu; v1 — depoty `redist` z `repository.json` (te same
+  id co w v2) z `targetDir`.
+- **Repozytorium zależności:** `content-system.gog.com/dependencies/repository?generation=2` →
+  `repository_manifest` (CDN) → depoty `dependencyId` → manifest v2 z `…/v2/dependencies/meta/ab/cd/<id>`;
+  te same limity i `strip_secrets` co manifesty gier; chunki z adresów `open_link …/dependencies/store/`
+  (`gog_chunk` w magazynie GOG, weryfikacja jak w 5a-4).
+- **Kształt w pakietach (decyzja niżej):** instalator → osobny pakiet `gogr:<dependencyId>` (EsIndex, jednostka
+  `dependency`, wersja `current` jak gra) i wpis w `requires[]` gry; pliki do katalogu gry → jednostka `dependency`
+  w EsIndex gry (v1: ścieżki przeniesione pod `targetDir`, jak GogGui).
+- **Aktualizacja:** pakiet `gogr:*` dostaje nową wersję tylko, gdy zmieni się manifest zależności; wiele gier
+  dzieli jeden pakiet.
+- **Testy `fast`:** gra v2 z instalatorem i zależnością plikową, gra v1 z `targetDir`, zależność nieznana w
+  repozytorium → błąd zadania, zależność `internal` (decyzja niżej), drugi build gry nie tworzy nowej wersji
+  niezmienionego `gogr:*`, ścieżka `..` w manifeście zależności. `[.live][gog][redist]`: repozytorium, manifest i
+  chunk jednej zależności.
+
+Decyzje użytkownika: instalator → pakiet `gogr:<id>` w `requires[]`, pliki do katalogu gry → jednostka
+`dependency` w pakiecie gry (wariant „wszystko jako `gogr:*`” odrzucony); zależności `internal` (narzędzia Galaxy)
+pomijane (wariant „pobierać jak inne” odrzucony). Korekta po teście na żywo (2026-12-08): w repozytorium GOG
+wszystkie zależności plikowe (pusta `executable.path`, np. DOSBox) mają `internal: true`, więc pomijane są tylko
+`internal` z programem (ISI, SuspendLauncher); `internal` z plikami trafiają do gry jak inne zależności plikowe.
+Druga korekta (2026-12-08, lista z testu na żywo): `internal` mają też QuickTime, AdobeAir, Foxit, nGlide,
+ScummVM — flaga ignorowana, pomijana jest stała lista narzędzi Galaxy
+(`kGalaxyTools`: ISI, SuspendLauncher, language_setup); reszta wymaganych przez grę zależności pobierana.
+
+Czego NIE dotyka: uruchamiania instalatorów (klient, 5c, ADR 0010), extras (5a-8), przejęcia GogGui (5b), klienta.
+
+Wykonanie (2026-12-08): `gog_cdn` — `parse_dependency_repository` (`depots[]`: id z wyrażenia `gogr:`, manifest
+32 hex, `internal`, instalator = niepuste `executable.path`, `osBitness`), `move_under` (v1: ścieżki pod
+`targetDir`, chyba że już pod nim), `parse_v1_repository` zbiera redist v1 do `meta.dependencies` i
+`v1RedistTargets`. `GogApi::dependency_repository` (adres manifestu repozytorium, tylko `https` i ścieżka
+`…/v2/dependencies/meta/`) i `dependency_links` (`open_link …/dependencies/store/`); wspólne `endpoints` z
+`secure_link`. `GogIngest` — `start` pobiera repozytorium i manifesty zależności (nieznana zależność → błąd
+zadania, narzędzia Galaxy z `kGalaxyTools` pominięte), punkt kontrolny `deps`; `load` dodaje jednostkę `dep:<id>` na zależność;
+`chunks` pobiera chunki zależności z baz `open_link`, gry z `secure_link`; `finish` — zależność plikowa jako
+jednostka `dependency` w `gog:<pid>`, instalator jako pakiet `gog_redist` `gogr:<id>` (nowa wersja tylko przy
+innych bajtach indeksu) i wpis w `requires`; wspólne `publish`. Testy: instalator + pliki + internal, drugi build
+bez nowej wersji `gogr:*`, nieznana zależność, `..` w manifeście zależności, v1 `targetDir`; ręczny
+`[.live][gog][redist]` (repozytorium, manifest MSVC2017_x64, chunk z bazy `open_link`).
+
 ### Plan: Etap 5a-6 — gry GOG tylko z buildem v1 (`main.bin`) (2026-12-08, zaakceptowany)
 
 Źródło: ADR 0001 (G1: konwersja v1 wchodzi do 1.0), ARCHITECTURE §6.4 pkt 3 („v1: `main.bin` przez Range, chunki

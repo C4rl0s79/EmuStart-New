@@ -78,6 +78,19 @@ const std::string kCdnBase = "https://gog-cdn-fastly.gog.com/content-system/v2/s
 const std::string kM1 = "11111111111111111111111111111111";
 const std::string kM2 = "22222222222222222222222222222222";
 const std::string kM3 = "33333333333333333333333333333333";
+const std::string kD1 = "d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1";  // MSVC2017: instalator
+const std::string kD2 = "d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2";  // DOSBox074: pliki do katalogu gry
+const std::string kD3 = "d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3";  // ISI: internal
+const std::string kDepRepoUrl = "https://gog-cdn-fastly.gog.com/content-system/v2/dependencies/meta/" +
+                                galaxy("abababababababababababababababab");
+const std::string kDepRepoPage = "https://content-system.gog.com/dependencies/repository?generation=2";
+const std::string kDepLinkPage =
+    "https://content-system.gog.com/open_link?generation=2&_version=2&path=/dependencies/store/";
+const std::string kDepBase = "https://gog-cdn-fastly.gog.com/content-system/v2/dependencies/store";
+
+std::string dep_manifest_url(const std::string& id) {
+    return std::string(kDependencyMetaBase) + galaxy(id);
+}
 
 std::string manifest_url(const std::string& id) {
     return "https://gog-cdn-fastly.gog.com/content-system/v2/meta/" + galaxy(id);
@@ -167,6 +180,24 @@ struct Fixture {
                        json::object{{"type", "DepotDirectory"}, {"path", "saves"}}};
     json::array items2{file("dlc/data.pak", {&d, &a})};
     json::array items3{file("dlc30/x.pak", {&e})};
+    Chunk msvc{"instalator msvc 2017"};
+    Chunk dos{"dosbox.exe z zaleznosci"};
+    json::array dep_items1{file("__redist/MSVC2017/vcredist_x86.exe", {&msvc})};
+    json::array dep_items2{file("DOSBOX/dosbox.exe", {&dos})};
+    json::array dep_repo{
+        json::object{{"dependencyId", "MSVC2017"},
+                     {"manifest", kD1},
+                     {"internal", true},  // flaga ignorowana (QuickTime, AdobeAir też ją mają)
+                     {"executable",
+                      json::object{{"path", "__redist/MSVC2017/vcredist_x86.exe"}, {"arguments", "/q"}}}},
+        json::object{{"dependencyId", "DOSBox074"},
+                     {"manifest", kD2},
+                     {"internal", true},
+                     {"executable", json::object{{"path", ""}}}},
+        json::object{{"dependencyId", "ISI"},
+                     {"manifest", kD3},
+                     {"internal", true},
+                     {"executable", json::object{{"path", "__redist/ISI/scriptinterpreter.exe"}}}}};
     json::array sfc1;                 // chunki kontenera SFC depotu 1 (puste = brak)
     std::vector<const Chunk*> extra;  // dodatkowe chunki w atrapie CDN
 
@@ -193,6 +224,9 @@ struct Fixture {
             R"({"urls":[{"endpoint_name":"akamai","url_format":"http://x.gog.com/{path}","parameters":{"path":"/"}},)"
             R"({"endpoint_name":"fastly","url_format":"{base_url}/sig=abc{path}","parameters":)"
             R"({"base_url":"https://gog-cdn-fastly.gog.com/content-system/v2/store/10","path":"/"}}]})";
+        gog.pages[kDepRepoPage] = R"({"repository_manifest":")" + kDepRepoUrl + R"(","generation":2})";
+        gog.pages[kDepLinkPage] =
+            R"({"urls":[{"endpoint_name":"fastly","url_format":")" + kDepBase + R"(","parameters":{}}]})";
         publish();
     }
     // Atrapa CDN z bieżącymi meta i manifestami (meta skompresowana, manifest 1 czysty JSON).
@@ -213,6 +247,14 @@ struct Fixture {
         }
         for (const Chunk* ch : extra) {
             cdn[kCdnBase + "/" + galaxy(ch->md5c)] = ch->z;
+        }
+        cdn[kDepRepoUrl] = json::serialize(json::object{{"depots", dep_repo}});
+        cdn[dep_manifest_url(kD1)] =
+            deflate_text(json::serialize(json::object{{"depot", json::object{{"items", dep_items1}}}}));
+        cdn[dep_manifest_url(kD2)] =
+            json::serialize(json::object{{"depot", json::object{{"items", dep_items2}}}});
+        for (const Chunk* ch : {&msvc, &dos}) {
+            cdn[kDepBase + "/" + galaxy(ch->md5c)] = ch->z;
         }
     }
     void login() {
@@ -305,8 +347,9 @@ TEST_CASE("GogIngest: pelne pobranie gry z posiadanym DLC, bez nieposiadanego", 
     CHECK(f.cdn_hits[kCdnBase + "/" + galaxy(f.a.md5c)] == 1);
     CHECK(f.cdn_hits[manifest_url(kM3)] == 0);
     CHECK(f.cdn_hits[kCdnBase + "/" + galaxy(f.e.md5c)] == 0);
-    CHECK(f.col("SELECT COUNT(*) FROM chunks WHERE loc_kind = 'gog_chunk'") == "4");
-    CHECK(f.col("SELECT COUNT(*) FROM chunk_md5c") == "4");
+    CHECK(f.col("SELECT COUNT(*) FROM chunks WHERE loc_kind = 'gog_chunk'") ==
+          "5");  // a, b, c, d i instalator MSVC2017
+    CHECK(f.col("SELECT COUNT(*) FROM chunk_md5c") == "5");
 
     // R5-05: zapisane meta i manifest bez sekretów; stan pobierania usunięty.
     const auto gog_root = f.dir.path / "store" / "gog";
@@ -491,8 +534,8 @@ TEST_CASE("GogIngest: bez magazynu GOG zadanie konczy sie bledem, GC usuwa nieuz
     }
     REQUIRE(f.store.gc_finish(run->run_id, f.clock).has_value());
     CHECK_FALSE(std::filesystem::exists(orphan_file));
-    CHECK(f.col("SELECT COUNT(*) FROM chunks WHERE loc_kind = 'gog_chunk'") == "4");
-    CHECK(f.col("SELECT COUNT(*) FROM chunk_md5c") == "4");
+    CHECK(f.col("SELECT COUNT(*) FROM chunks WHERE loc_kind = 'gog_chunk'") == "5");
+    CHECK(f.col("SELECT COUNT(*) FROM chunk_md5c") == "5");
     CHECK(std::filesystem::exists(f.dir.path / "store" / "gog" / "chunks" / galaxy(f.a.md5c)));
 
     Fixture g;
@@ -766,19 +809,20 @@ struct V1Game {
     void install(Fixture& f) const {
         const json::object repo{
             {"product",
-             json::object{{"timestamp", 777},
-                          {"installDirectory", "Gra V1"},
-                          {"gameIDs", json::array{json::object{{"gameID", "10"},
-                                                               {"name", json::object{{"en", "Gra V1"}}}}}},
-                          {"depots", json::array{json::object{{"languages", json::array{"English", "Polish"}},
-                                                              {"gameIDs", json::array{"10"}},
-                                                              {"systems", json::array{"Windows"}},
-                                                              {"manifest", "d1.json"}},
-                                                 json::object{{"redist", "DOSBOX"}, {"targetDir", "dosbox"}},
-                                                 json::object{{"languages", json::array{"Neutral"}},
-                                                              {"gameIDs", json::array{"10"}},
-                                                              {"systems", json::array{"Mac"}},
-                                                              {"manifest", "mac.json"}}}}}}};
+             json::object{
+                 {"timestamp", 777},
+                 {"installDirectory", "Gra V1"},
+                 {"gameIDs",
+                  json::array{json::object{{"gameID", "10"}, {"name", json::object{{"en", "Gra V1"}}}}}},
+                 {"depots", json::array{json::object{{"languages", json::array{"English", "Polish"}},
+                                                     {"gameIDs", json::array{"10"}},
+                                                     {"systems", json::array{"Windows"}},
+                                                     {"manifest", "d1.json"}},
+                                        json::object{{"redist", "DOSBox074"}, {"targetDir", "dosbox"}},
+                                        json::object{{"languages", json::array{"Neutral"}},
+                                                     {"gameIDs", json::array{"10"}},
+                                                     {"systems", json::array{"Mac"}},
+                                                     {"manifest", "mac.json"}}}}}}};
         f.cdn[kV1Link] = deflate_text(json::serialize(repo));
         f.cdn[kV1Base + "/d1.json"] =
             deflate_text(json::serialize(json::object{{"depot", json::object{{"files", files}}}}));
@@ -812,7 +856,11 @@ TEST_CASE("GogIngest v1: main.bin przez Range na chunki 1 MiB, EsManifest jak v2
     const auto idx = f.index();
     CHECK(idx.release_label == "1.0");
     CHECK(idx.install_dir == "Gra V1");
-    REQUIRE(idx.units.size() == 1);
+    REQUIRE(idx.units.size() == 2);  // gra i redist v1 DOSBox074 (pliki już pod `targetDir` dosbox)
+    CHECK(idx.units[1].key == "dep:DOSBox074");
+    auto dm = es::manifest::parse_manifest(f.store.read_manifest(idx.units[1].manifest).value());
+    REQUIRE(dm.has_value());
+    CHECK(dm->files.at(0).path == "DOSBOX/dosbox.exe");
     auto m = es::manifest::parse_manifest(f.store.read_manifest(idx.units[0].manifest).value());
     REQUIRE(m.has_value());
     REQUIRE(m->files.size() == 4);  // bez katalogu
@@ -955,6 +1003,116 @@ TEST_CASE("GogIngest v1 R5-03: nakladajace sie zakresy, falszywe rozmiary, jezyk
     json::value bad_name = repo;
     bad_name.at("product").at("depots").as_array()[0].as_object()["manifest"] = "../d.json";
     CHECK_FALSE(parse_v1_repository(bad_name, kV1Link, "10"));
+}
+
+TEST_CASE(
+    "GogIngest redist: instalator jako gogr w requires, pliki w jednostce dependency, internal pominiete",
+    "[fast][gog][ingest][redist]") {
+    Fixture f;
+    f.meta["dependencies"] = json::array{"MSVC2017", "DOSBox074", "ISI"};
+    f.publish();
+    f.login();
+    const auto id = f.start();
+    f.drain();
+    REQUIRE(f.job(id).state == ServerJobState::completed);
+    CHECK(f.cdn_hits[dep_manifest_url(kD3)] == 0);  // ISI (narzędzie Galaxy): ani manifest, ani chunki
+    CHECK(f.cdn_hits[kDepBase + "/" + galaxy(f.msvc.md5c)] == 1);
+
+    const auto idx = f.index();
+    REQUIRE(idx.requires_ == std::vector<std::string>{"gogr:MSVC2017"});
+    const auto dos =
+        std::ranges::find(idx.units, std::string("dep:DOSBox074"), &es::manifest::IndexUnit::key);
+    REQUIRE(dos != idx.units.end());
+    CHECK(dos->kind == es::api::UnitKind::dependency);
+    CHECK_FALSE(dos->product_id.has_value());
+    auto dm = es::manifest::parse_manifest(f.store.read_manifest(dos->manifest).value());
+    REQUIRE(dm.has_value());
+    REQUIRE(dm->files.size() == 1);
+    CHECK(dm->files[0].path == "DOSBOX/dosbox.exe");
+
+    auto sha = f.store.current_index("gogr:MSVC2017");
+    REQUIRE(sha.has_value());
+    REQUIRE(sha->has_value());
+    auto redist = es::manifest::parse_index(f.store.read_index(**sha).value());
+    REQUIRE(redist.has_value());
+    CHECK(redist->package_kind == es::api::PackageKind::gog_redist);
+    REQUIRE(redist->units.size() == 1);
+    CHECK(redist->units[0].kind == es::api::UnitKind::dependency);
+    auto rm = es::manifest::parse_manifest(f.store.read_manifest(redist->units[0].manifest).value());
+    REQUIRE(rm.has_value());
+    CHECK(rm->files[0].path == "__redist/MSVC2017/vcredist_x86.exe");
+    CHECK(rm->files[0].sha256 == es::crypto::sha256(f.msvc.data));
+
+    // Drugi build gry z tą samą zależnością: `gogr:MSVC2017` bez nowej wersji.
+    f.exec("UPDATE gog_builds_seen SET state = 'ingested'");
+    f.exec(
+        "INSERT INTO gog_builds_seen(product_id, os, build_id, generation, state) "
+        "VALUES('10', 'windows', '112', 2, 'new')");
+    f.gog.pages[builds_url(kPid)] =
+        R"({"items":[{"build_id":"112","generation":2,"version_name":"1.0.3","link":")" + kMetaUrl +
+        R"("}]})";
+    f.items1.push_back(file("nowy.txt", {&f.c}));
+    f.publish();
+    const auto id2 = f.start();
+    f.drain();
+    REQUIRE(f.job(id2).state == ServerJobState::completed);
+    CHECK(f.index().release_label == "1.0.3");
+    CHECK(f.col("SELECT COUNT(*) FROM package_versions WHERE package_id = 'gogr:MSVC2017'") == "1");
+}
+
+TEST_CASE("GogIngest redist: zaleznosc nieznana w repozytorium, sciezka .. w manifescie zaleznosci",
+          "[fast][gog][ingest][redist]") {
+    SECTION("nieznana zaleznosc: blad zadania") {
+        Fixture f;
+        f.meta["dependencies"] = json::array{"NieMaTakiej"};
+        f.publish();
+        f.login();
+        const auto id = f.start();
+        f.drain();
+        CHECK(f.job(id).state == ServerJobState::failed);
+        CHECK(f.col("SELECT last_error FROM gog_products WHERE product_id = '10'") ==
+              "zależność NieMaTakiej nieznana w repozytorium GOG");
+    }
+    SECTION("sciezka .. w manifescie zaleznosci") {
+        Fixture f;
+        f.dep_items2 = json::array{json::object{{"type", "DepotFile"}, {"path", "..\\evil.dll"}}};
+        f.meta["dependencies"] = json::array{"DOSBox074"};
+        f.publish();
+        f.login();
+        const auto id = f.start();
+        f.drain();
+        CHECK(f.job(id).state == ServerJobState::failed);
+        CHECK(f.col("SELECT last_error FROM gog_products WHERE product_id = '10'") ==
+              "manifest zależności DOSBox074");
+    }
+    SECTION("v1: zaleznosc plikowa przeniesiona pod targetDir, repozytorium bez redist v1 odrzuca zle id") {
+        const json::value repo{
+            {"product", json::object{{"timestamp", "777"},
+                                     {"installDirectory", "X"},
+                                     {"depots", json::array{json::object{{"redist", "DOSBox074"},
+                                                                         {"targetDir", "\\dosbox\\"}},
+                                                            json::object{{"redist", "dotNet4"}}}}}}};
+        auto r = parse_v1_repository(repo, kV1Link, "10");
+        REQUIRE(r.has_value());
+        CHECK(r->redist.at("DOSBox074") == "dosbox");
+        CHECK(r->redist.at("dotNet4").empty());
+        auto meta = parse_meta(json::value(r->meta));
+        REQUIRE(meta.has_value());
+        CHECK(meta->dependencies == std::vector<std::string>{"DOSBox074", "dotNet4"});
+        json::value bad = repo;
+        bad.at("product").at("depots").as_array()[0].as_object()["redist"] = "../x";
+        CHECK_FALSE(parse_v1_repository(bad, kV1Link, "10"));
+
+        std::vector<CdnFile> files(2);
+        files[0].path = "DOSBOX/a.exe";
+        files[1].path = "dosbox/b.conf";
+        move_under(files, "dosbox");  // już pod katalogiem: bez zmian
+        CHECK(files[0].path == "DOSBOX/a.exe");
+        files[1].path = "b.conf";
+        move_under(files, "dosbox");
+        CHECK(files[0].path == "dosbox/DOSBOX/a.exe");
+        CHECK(files[1].path == "dosbox/b.conf");
+    }
 }
 
 // Ręcznie: meta, manifesty i kilka chunków jednej gry z prawdziwego GOG do katalogu tymczasowego (nic nie
@@ -1254,4 +1412,93 @@ TEST_CASE("GogIngest [.live]: build v1 z prawdziwego GOG, pliki z main.bin przez
         return;
     }
     FAIL("brak posiadanej gry z buildem v1");
+}
+
+// Ręcznie: repozytorium zależności GOG, manifest i chunk jednej zależności-instalatora (bez logowania do
+// CDN).
+TEST_CASE("GogIngest [.live]: repozytorium zaleznosci GOG, manifest i chunk", "[.live][gog][redist]") {
+    const char* url = std::getenv("ES_GOG_REDIRECT_URL");  // NOLINT(concurrency-mt-unsafe)
+    REQUIRE(url != nullptr);
+    Dir dir{"es_gog_redist_live_"};
+    Database db = migrated();
+    SecretStore secrets = SecretStore::open(dir.path / "secrets.bin").value();
+    es::net::PublicHttpsOptions api_opt;
+    api_opt.allowed_hosts = {"auth.gog.com", "embed.gog.com", "api.gog.com", "content-system.gog.com"};
+    api_opt.min_interval = std::chrono::milliseconds{1000};
+    es::net::PublicHttpsClient http(std::move(api_opt));
+    es::net::PublicHttpsOptions cdn_opt;
+    cdn_opt.allowed_hosts = {"cdn.gog.com", "gog-cdn-fastly.gog.com", "gog-cdn.gcdn.co"};
+    cdn_opt.max_response_bytes = std::size_t{64} << 20U;
+    es::net::PublicHttpsClient cdn_http(std::move(cdn_opt));
+    GogTransport transport = [&](const es::net::PublicRequest& r) { return http.send(r); };
+    const auto now = [] {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(
+                   std::chrono::system_clock::now().time_since_epoch())
+            .count();
+    };
+    GogAuth auth{db, secrets, transport, now};
+    GogApi api{auth, transport};
+    const auto s = auth.start();
+    REQUIRE(s.has_value());
+    REQUIRE(auth.finish({s->login_id, std::string(url), std::nullopt}, kActor).has_value());
+
+    auto repo_url = api.dependency_repository();
+    REQUIRE(repo_url.has_value());
+    std::cout << "repozytorium: host " << repo_url->substr(8, repo_url->find('/', 8) - 8) << '\n';
+    auto res = cdn_http.send({boost::beast::http::verb::get, *repo_url, {}, {}, {}});
+    REQUIRE(res.has_value());
+    REQUIRE(res->result_int() == 200);
+    auto doc =
+        decode_document({reinterpret_cast<const std::uint8_t*>(res->body().data()), res->body().size()},
+                        kMaxMetaBytes);  // NOLINT
+    REQUIRE(doc.has_value());
+    auto deps = parse_dependency_repository(strip_secrets(*doc));
+    REQUIRE(deps.has_value());
+    const auto installers = std::ranges::count_if(*deps, [](const Dependency& d) { return d.installer; });
+    const auto files = std::ranges::count_if(*deps, [](const Dependency& d) { return !d.installer; });
+    std::cout << "zaleznosci: " << deps->size() << " (instalatory " << installers << ", pliki " << files
+              << ")\n";
+    for (std::string_view tool : kGalaxyTools) {
+        std::cout << "  narzedzie Galaxy (pomijane) " << tool << ": "
+                  << (std::ranges::contains(*deps, tool, &Dependency::id) ? "jest" : "brak") << '\n';
+    }
+    const auto msvc = std::ranges::find(*deps, std::string("MSVC2017_x64"), &Dependency::id);
+    REQUIRE(msvc != deps->end());
+    CHECK(msvc->installer);
+    auto mres = cdn_http.send({boost::beast::http::verb::get,
+                               std::string(kDependencyMetaBase) + *galaxy_path(msvc->manifest),
+                               {},
+                               {},
+                               {}});
+    REQUIRE(mres.has_value());
+    REQUIRE(mres->result_int() == 200);
+    auto mdoc =
+        decode_document({reinterpret_cast<const std::uint8_t*>(mres->body().data()), mres->body().size()},
+                        kMaxDepotManifestBytes);  // NOLINT
+    REQUIRE(mdoc.has_value());
+    auto content = parse_depot_manifest(strip_secrets(*mdoc));
+    REQUIRE(content.has_value());
+    REQUIRE_FALSE(content->files.empty());
+    std::cout << "MSVC2017_x64: plikow " << content->files.size() << ", pierwszy " << content->files[0].path
+              << '\n';
+    auto links = api.dependency_links();
+    REQUIRE(links.has_value());
+    REQUIRE_FALSE(links->empty());
+    for (const std::string& l : *links) {
+        std::cout << "host chunkow: " << l.substr(8, l.find('/', 8) - 8) << '\n';
+    }
+    const CdnChunk& c = content->files[0].chunks.at(0);
+    auto cres = cdn_http.send({boost::beast::http::verb::get,
+                               links->front() + "/" + *galaxy_path(es::crypto::to_hex(c.md5c)),
+                               {},
+                               {},
+                               {}});
+    REQUIRE(cres.has_value());
+    REQUIRE(cres->result_int() == 200);
+    CHECK(ContentStore::verify_gog_chunk(
+              {reinterpret_cast<const std::uint8_t*>(cres->body().data()), cres->body().size()},
+              c.md5c,  // NOLINT
+              c.size, c.md5)
+              .has_value());
+    std::cout << "chunk zaleznosci sprawdzony\n";
 }
