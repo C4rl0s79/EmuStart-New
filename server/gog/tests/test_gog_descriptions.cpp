@@ -15,6 +15,7 @@
 #include <map>
 #include <optional>
 #include <regex>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -172,29 +173,6 @@ TEST_CASE("GogApi [.live]: format odwolan Product Description na posiadanych gra
         return std::ranges::any_of(t,
                                    [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0; });
     };
-    const auto related_of = [&](const std::string& body) {
-        std::vector<std::string> ids;
-        const auto at = body.find("products?ids=");
-        if (at == std::string::npos) {
-            return ids;
-        }
-        std::string cur;
-        for (auto i = at + 13; i < body.size(); ++i) {
-            const char c = body[i];
-            if (std::isdigit(static_cast<unsigned char>(c)) != 0) {
-                cur += c;
-            } else if (c == ',') {
-                ids.push_back(cur);
-                cur.clear();
-            } else {
-                break;
-            }
-        }
-        if (!cur.empty()) {
-            ids.push_back(cur);
-        }
-        return ids;
-    };
     auto owned = api.owned();
     REQUIRE(owned.has_value());
     std::size_t from = 0;
@@ -221,32 +199,37 @@ TEST_CASE("GogApi [.live]: format odwolan Product Description na posiadanych gra
             ++n[full.empty() ? "full pusty" : "bez kluczy"];
             continue;
         }
-        if (m[2].str() != pid) {
-            ++n["klucz z obcym id"];
+        // Klucze z obcym id: czy wskazany produkt ma tekst (hipoteza „GOTY/reedycja → opis podstawki”).
+        const bool own_text = has_text(full);
+        ++n[own_text ? "klucze + tekst" : "same klucze"];
+        std::set<std::string> foreign;
+        std::string kinds;
+        for (std::sregex_iterator it(full.begin(), full.end(), key_re), e; it != e; ++it) {
+            if ((*it)[2].str() != pid) {
+                foreign.insert((*it)[2].str());
+                kinds += (*it)[1].str() + " ";
+            }
         }
-        if (has_text(full)) {
-            ++n["klucze + tekst"];
+        if (foreign.empty()) {
             continue;
         }
-        ++n["same klucze"];
-        const auto v1_url = "https://api.gog.com/products/" + pid + "?expand=description&locale=en-US";
-        auto v2 = api.description_v2(pid, "en-US");
-        const bool v2_text = v2 && v2->has_value() && has_text(**v2);
-        ++n[v2_text ? "same klucze: v2 ma tekst" : "same klucze: v2 bez tekstu"];
-        std::string rel_info = "brak";
-        const auto rel = related_of(bodies[v1_url]);
-        if (!rel.empty()) {
-            rel_info = std::to_string(rel.size()) + " (";
-            for (const auto& id : rel) {
-                auto d = api.description(id, "en-US");
-                const bool t = d && d->has_value() && (*d)->full && has_text(*(*d)->full);
-                rel_info += id + (t ? ":tekst " : ":bez ");
-                ++n[t ? "same klucze: powiazany ma tekst" : "same klucze: powiazany bez tekstu"];
+        ++n[own_text ? "obce id: gra ma tekst" : "obce id: gra bez tekstu"];
+        std::string info;
+        for (const auto& id : foreign) {
+            auto d = api.description(id, "en-US");
+            std::string st = "blad";
+            if (d && !d->has_value()) {
+                st = "404";
+            } else if (d && (*d)->full && has_text(*(*d)->full)) {
+                st = "tekst";
+            } else if (d) {
+                st = "bez tekstu";
             }
-            rel_info += ")";
+            ++n["obce id: cel " + st];
+            info += id + ":" + st + " ";
         }
-        std::cout << "same klucze: gra " << pid << ", v2 " << (v2_text ? "tekst" : "bez") << ", powiazane "
-                  << rel_info << "\n";
+        std::cout << "obce id: gra " << pid << (own_text ? " (ma tekst)" : " (bez tekstu)") << ", klucze "
+                  << kinds << "-> " << info << "\n";
     }
     std::cout << "sprawdzono " << checked << " od " << from << " z " << owned->size() << " posiadanych\n";
     for (const auto& [k, v] : n) {
