@@ -1,0 +1,56 @@
+#pragma once
+
+// Odczyty z API GOG potrzebne do listy gier i sprawdzania buildów (ARCHITECTURE §6.4 pkt 1–2). Token dostępu
+// tylko w nagłówku `Authorization`, nigdy w adresie; żądania idą z `db_mutex` zwolnionym
+// (`DbLock::unlocked`), wywołujący trzyma blokadę. 401 → jedno wymuszone odświeżenie tokenu i powtórka; drugi
+// 401 → konto `auth_required` (zdarzenie dla panelu).
+
+#include "es/srv/gog/gog_auth.hpp"
+#include "es/srv/infra/gog_store.hpp"
+
+#include <cstddef>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace es::srv::gog {
+
+struct GogProductInfo {
+    std::string kind;  // `game`, `dlc`, `pack` albo `other`
+    std::optional<std::string> title;
+    std::vector<std::string> dlc_ids;
+};
+
+// Błędy: gog_auth_required; upstream_unavailable (sieć, 5xx, inny status); unsupported_format (odpowiedź
+// 200, ale niezrozumiała albo za duża).
+class GogApi {
+public:
+    static constexpr std::size_t kMaxResponse = std::size_t{4} << 20U;
+    static constexpr std::size_t kMaxOwned = 100'000;
+    static constexpr std::size_t kMaxBuilds = 1000;
+    static constexpr std::size_t kMaxDlcs = 1000;
+
+    GogApi(GogAuth& auth, GogTransport transport) : auth_(&auth), transport_(std::move(transport)) {}
+
+    // `embed.gog.com/user/data/games`: identyfikatory posiadanych produktów.
+    [[nodiscard]] GogResult<std::vector<std::string>> owned();
+    // `api.gog.com/products/{pid}`; nullopt = 404 (produktu nie ma w API: paczka goodies, wycofany).
+    [[nodiscard]] GogResult<std::optional<GogProductInfo>> product(std::string_view product_id);
+    // `content-system.gog.com/products/{pid}/os/windows/builds?generation=2` (zwraca też buildy v1); 404 =
+    // brak.
+    [[nodiscard]] GogResult<std::vector<infra::GogBuild>> builds(std::string_view product_id);
+
+    // Wybór buildu (koncepcja `_pick_build` GogGui): pierwszy bez gałęzi, inaczej pierwszy; nullptr = brak.
+    [[nodiscard]] static const infra::GogBuild* pick(std::span<const infra::GogBuild> builds) noexcept;
+
+private:
+    [[nodiscard]] GogResult<net::Response> get(const std::string& url);
+
+    GogAuth* auth_;
+    GogTransport transport_;
+};
+
+}  // namespace es::srv::gog

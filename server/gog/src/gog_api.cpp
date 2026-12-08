@@ -1,0 +1,249 @@
+#include "es/srv/gog/gog_api.hpp"
+
+#include "es/srv/app/db_lock.hpp"
+
+#include <boost/json.hpp>
+
+#include <algorithm>
+#include <charconv>
+#include <chrono>
+#include <cstdint>
+
+namespace es::srv::gog {
+namespace {
+
+namespace json = boost::json;
+
+bool digits(std::string_view s, std::size_t max) noexcept {
+    return !s.empty() && s.size() <= max &&
+           std::ranges::all_of(s, [](char c) { return c >= '0' && c <= '9'; });
+}
+
+// Identyfikator GOG jako liczba albo tekst cyfr (T-54: tylko `^[0-9]{1,20}$`).
+std::optional<std::string> id_of(const json::value* v) {
+    if (v == nullptr) {
+        return std::nullopt;
+    }
+    if (const auto* n = v->if_int64(); n != nullptr && *n > 0) {
+        return std::to_string(*n);
+    }
+    if (const auto* u = v->if_uint64(); u != nullptr && *u > 0) {
+        return std::to_string(*u);
+    }
+    if (const auto* s = v->if_string(); s != nullptr && digits(*s, 20)) {
+        return std::string(*s);
+    }
+    return std::nullopt;
+}
+
+// Tekst do bazy: ≤ `max` bajtów, bez znaków sterujących.
+std::optional<std::string> text_of(const json::value* v, std::size_t max) {
+    const json::string* s = v == nullptr ? nullptr : v->if_string();
+    if (s == nullptr || s->empty() || s->size() > max ||
+        std::ranges::any_of(*s, [](char c) { return static_cast<unsigned char>(c) < 0x20 || c == 0x7F; })) {
+        return std::nullopt;
+    }
+    return std::string(*s);
+}
+
+// „2023-05-15T13:12:47+0000” → ms od epoki. shortcut: przesunięcie strefy pomijane (GOG podaje +0000),
+// uwzględnić, gdy pojawi się inne.
+std::optional<std::int64_t> time_of(const json::value* v) {
+    const json::string* s = v == nullptr ? nullptr : v->if_string();
+    if (s == nullptr || s->size() < 19 || (*s)[4] != '-' || (*s)[7] != '-' || (*s)[10] != 'T' ||
+        (*s)[13] != ':' || (*s)[16] != ':') {
+        return std::nullopt;
+    }
+    const auto num = [&](std::size_t at, std::size_t len) -> int {
+        int out = -1;
+        const char* b = s->data() + at;
+        if (const auto r = std::from_chars(b, b + len, out); r.ec != std::errc{} || r.ptr != b + len) {
+            return -1;
+        }
+        return out;
+    };
+    const int y = num(0, 4);
+    const int mo = num(5, 2);
+    const int d = num(8, 2);
+    const int h = num(11, 2);
+    const int mi = num(14, 2);
+    const int se = num(17, 2);
+    const std::chrono::year_month_day ymd{std::chrono::year{y}, std::chrono::month{static_cast<unsigned>(mo)},
+                                          std::chrono::day{static_cast<unsigned>(d)}};
+    if (y < 0 || mo < 0 || d < 0 || !ymd.ok() || h < 0 || h > 23 || mi < 0 || mi > 59 || se < 0 || se > 60) {
+        return std::nullopt;
+    }
+    const std::int64_t days = std::chrono::sys_days{ymd}.time_since_epoch().count();
+    return ((days * 24 + h) * 60 + mi) * 60'000 + std::int64_t{se} * 1000;
+}
+
+std::optional<json::value> body_of(const net::Response& r) {
+    if (r.body().size() > GogApi::kMaxResponse) {
+        return std::nullopt;
+    }
+    boost::system::error_code ec;
+    json::value v = json::parse(r.body(), ec);
+    return ec ? std::nullopt : std::optional<json::value>(std::move(v));
+}
+
+}  // namespace
+
+GogResult<net::Response> GogApi::get(const std::string& url) {
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        auto token = auth_->access_token();
+        if (!token) {
+            return std::unexpected(token.error());
+        }
+        net::PublicRequest req;
+        req.url = url;
+        req.headers.emplace_back("Authorization", "Bearer " + std::string(token->reveal()));
+        req.headers.emplace_back("Accept", "application/json");
+        auto res = app::DbLock::unlocked([&] { return transport_(req); });
+        if (!res) {
+            return std::unexpected(api::ErrorCode::upstream_unavailable);
+        }
+        if (res->result_int() != 401) {
+            return std::move(*res);
+        }
+        auth_->expire(*token);  // następne `access_token()` odświeży token
+    }
+    return std::unexpected(auth_->require_auth("GOG odrzucił token dostępu").error());
+}
+
+GogResult<std::vector<std::string>> GogApi::owned() {
+    auto res = get("https://embed.gog.com/user/data/games");
+    if (!res) {
+        return std::unexpected(res.error());
+    }
+    if (res->result_int() != 200) {
+        return std::unexpected(api::ErrorCode::upstream_unavailable);
+    }
+    const auto v = body_of(*res);
+    const json::object* o = v ? v->if_object() : nullptr;
+    const json::value* list = o == nullptr ? nullptr : o->if_contains("owned");
+    const json::array* arr = list == nullptr ? nullptr : list->if_array();
+    if (arr == nullptr || arr->size() > kMaxOwned) {
+        return std::unexpected(api::ErrorCode::unsupported_format);
+    }
+    std::vector<std::string> out;
+    out.reserve(arr->size());
+    for (const json::value& e : *arr) {
+        auto id = id_of(&e);
+        if (!id) {
+            return std::unexpected(api::ErrorCode::unsupported_format);
+        }
+        out.push_back(std::move(*id));
+    }
+    std::ranges::sort(out);
+    const auto dup = std::ranges::unique(out);
+    out.erase(dup.begin(), dup.end());
+    return out;
+}
+
+GogResult<std::optional<GogProductInfo>> GogApi::product(std::string_view product_id) {
+    if (!digits(product_id, 20)) {
+        return std::unexpected(api::ErrorCode::validation_failed);
+    }
+    auto res = get("https://api.gog.com/products/" + std::string(product_id) + "?expand=expanded_dlcs");
+    if (!res) {
+        return std::unexpected(res.error());
+    }
+    if (res->result_int() == 404) {
+        return std::optional<GogProductInfo>{};
+    }
+    if (res->result_int() != 200) {
+        return std::unexpected(api::ErrorCode::upstream_unavailable);
+    }
+    const auto v = body_of(*res);
+    const json::object* o = v ? v->if_object() : nullptr;
+    if (o == nullptr) {
+        return std::unexpected(api::ErrorCode::unsupported_format);
+    }
+    GogProductInfo out;
+    const auto type = text_of(o->if_contains("game_type"), 32);
+    out.kind = type && (*type == "game" || *type == "dlc" || *type == "pack") ? *type : "other";
+    out.title = text_of(o->if_contains("title"), 512);
+    // DLC gry: `expanded_dlcs` (z `expand`) albo `dlcs.products`.
+    const json::array* dlcs = nullptr;
+    if (const json::value* e = o->if_contains("expanded_dlcs"); e != nullptr) {
+        dlcs = e->if_array();
+    }
+    if (dlcs == nullptr) {
+        const json::value* d = o->if_contains("dlcs");
+        const json::object* dobj = d == nullptr ? nullptr : d->if_object();
+        const json::value* p = dobj == nullptr ? nullptr : dobj->if_contains("products");
+        dlcs = p == nullptr ? nullptr : p->if_array();
+    }
+    if (dlcs != nullptr) {
+        if (dlcs->size() > kMaxDlcs) {
+            return std::unexpected(api::ErrorCode::unsupported_format);
+        }
+        for (const json::value& e : *dlcs) {
+            const json::object* d = e.if_object();
+            if (auto id = id_of(d == nullptr ? nullptr : d->if_contains("id"))) {
+                out.dlc_ids.push_back(std::move(*id));
+            }
+        }
+    }
+    return std::optional<GogProductInfo>{std::move(out)};
+}
+
+GogResult<std::vector<infra::GogBuild>> GogApi::builds(std::string_view product_id) {
+    if (!digits(product_id, 20)) {
+        return std::unexpected(api::ErrorCode::validation_failed);
+    }
+    auto res = get("https://content-system.gog.com/products/" + std::string(product_id) +
+                   "/os/windows/builds?generation=2");
+    if (!res) {
+        return std::unexpected(res.error());
+    }
+    if (res->result_int() == 404) {
+        return std::vector<infra::GogBuild>{};
+    }
+    if (res->result_int() != 200) {
+        return std::unexpected(api::ErrorCode::upstream_unavailable);
+    }
+    const auto v = body_of(*res);
+    const json::object* o = v ? v->if_object() : nullptr;
+    const json::value* items = o == nullptr ? nullptr : o->if_contains("items");
+    const json::array* arr = items == nullptr ? nullptr : items->if_array();
+    if (arr == nullptr || arr->size() > kMaxBuilds) {
+        return std::unexpected(api::ErrorCode::unsupported_format);
+    }
+    std::vector<infra::GogBuild> out;
+    for (const json::value& e : *arr) {
+        const json::object* b = e.if_object();
+        auto id = id_of(b == nullptr ? nullptr : b->if_contains("build_id"));
+        if (!id) {
+            continue;  // wpis bez poprawnego identyfikatora pomijany
+        }
+        infra::GogBuild g;
+        g.build_id = std::move(*id);
+        const json::value* gen = b->if_contains("generation");
+        if (gen != nullptr && gen->is_int64() && gen->as_int64() == 1) {
+            g.generation = 1;
+        }
+        g.date_published = time_of(b->if_contains("date_published"));
+        const json::value* branch = b->if_contains("branch");
+        const bool no_branch =
+            branch == nullptr || branch->is_null() || (branch->is_string() && branch->get_string().empty());
+        if (!no_branch) {
+            g.branch = text_of(branch, 128);
+            if (!g.branch) {
+                continue;  // gałąź, której nie da się zapisać: nie zgadujemy, że to build główny
+            }
+        }
+        out.push_back(std::move(g));
+    }
+    return out;
+}
+
+const infra::GogBuild* GogApi::pick(std::span<const infra::GogBuild> builds) noexcept {
+    const auto main = std::ranges::find_if(builds, [](const infra::GogBuild& b) { return !b.branch; });
+    if (main != builds.end()) {
+        return &*main;
+    }
+    return builds.empty() ? nullptr : builds.data();
+}
+
+}  // namespace es::srv::gog

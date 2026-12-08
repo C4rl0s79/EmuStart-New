@@ -489,6 +489,20 @@ struct GogStatus {
     friend bool operator==(const GogStatus&, const GogStatus&) = default;
 };
 
+// Ręczne odświeżenie listy gier albo sprawdzenie buildów (`POST /admin/gog/sync`).
+struct GogSyncRequest {
+    ServerJobKind job = ServerJobKind::gog_library_refresh;  // tylko `gog_library_refresh` i `gog_check`
+    std::optional<std::vector<std::string>> product_ids;     // tylko `gog_check`; brak = wszystkie posiadane
+
+    friend bool operator==(const GogSyncRequest&, const GogSyncRequest&) = default;
+};
+
+struct JobsCreated {
+    std::vector<std::int64_t> job_ids;
+
+    friend bool operator==(const JobsCreated&, const JobsCreated&) = default;
+};
+
 struct SecretPut {
     std::string value;  // 1–4096 znaków, bez znaków sterujących
 
@@ -591,6 +605,8 @@ struct SettingsPatch {
 [[nodiscard]] ParseResult<GogLoginStart> parse_gog_login_start(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<GogLoginFinish> parse_gog_login_finish(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<GogStatus> parse_gog_status(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<GogSyncRequest> parse_gog_sync_request(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<JobsCreated> parse_jobs_created(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<AdminUser> parse_admin_user(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<AdminUserPage> parse_admin_user_page(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<EnrollCodeCreated> parse_enroll_code_created(std::string_view body) noexcept;
@@ -611,6 +627,8 @@ struct SettingsPatch {
 [[nodiscard]] std::string to_json(const GogLoginStart& value);
 [[nodiscard]] std::string to_json(const GogLoginFinish& value);
 [[nodiscard]] std::string to_json(const GogStatus& value);
+[[nodiscard]] std::string to_json(const GogSyncRequest& value);
+[[nodiscard]] std::string to_json(const JobsCreated& value);
 
 // ---------------------------------------------------------------------------------------------------- błędy
 struct ProblemError {

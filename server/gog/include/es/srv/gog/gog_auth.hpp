@@ -31,7 +31,7 @@ namespace es::srv::gog {
 template <class T>
 using GogResult = std::expected<T, api::ErrorCode>;
 
-// Wysyłka żądania do GOG; w serwerze `PublicHttpsClient::send` z allowlistą `auth.gog.com`.
+// Wysyłka żądania do GOG; w serwerze `PublicHttpsClient::send` z allowlistą hostów GOG.
 using GogTransport = std::function<net::NetResult<net::Response>(const net::PublicRequest&)>;
 
 class GogAuth {
@@ -54,6 +54,12 @@ public:
     // odświeżeniu → gog_auth_required (stan `auth_required`, zdarzenie dla panelu).
     [[nodiscard]] GogResult<infra::SecretValue> access_token();
 
+    // API GOG odrzuciło `used` (401): następne `access_token()` odświeży token. Nic nie robi, gdy w pamięci
+    // jest już inny token (odświeżył go inny wątek).
+    void expire(const infra::SecretValue& used);
+    // Konto wymaga ponownego logowania: stan `auth_required`, zdarzenie dla panelu; zwraca gog_auth_required.
+    GogResult<void> require_auth(std::string detail);
+
     // Trwający stan `auth_required` jako zdarzenie dla panelu (events.md §4.8); `since` zmienia się przy
     // każdym przejściu.
     [[nodiscard]] std::optional<api::GogAuthRequiredEvent> auth_required() const;
@@ -73,7 +79,6 @@ private:
 
     [[nodiscard]] Exchange exchange(const std::string& form, Tokens& out);
     [[nodiscard]] GogResult<void> save(const Tokens& t, api::GogAccountState state);
-    GogResult<void> require_auth(std::string detail);
     void audit(std::string_view actor, std::string_view action);
 
     infra::GogStore store_;

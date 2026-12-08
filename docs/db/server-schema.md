@@ -124,6 +124,12 @@ gog_extras(product_id, extra_id TEXT, name, type, size, md5 BLOB NULL,
 gog_redist(dep_id TEXT PK, package_id → packages, updated_at) WITHOUT ROWID
 gog_game_redist(product_id, dep_id, PK(product_id, dep_id)) WITHOUT ROWID
 ```
+- `gog_products` (5a-3): wiersz dla każdego produktu z listy posiadanych; zniknięty z konta → `owned = 0`, wiersz
+  i pobrane wersje zostają. `kind`: `game`, `dlc`, `pack`, `other`, `unavailable` (brak w API GOG); `NULL` =
+  metadane jeszcze nie pobrane. `base_product_id` DLC = gra, której lista DLC go wymienia. `check_slot` w minutach
+  okresu `gog.check_interval` (`SHA-256(pid) mod okres`); `next_check_at` przesuwa takt harmonogramu w chwili
+  kolejkowania `gog_check`. Sprawdzane są tylko gry (`kind = game`); DLC mają depoty w buildzie gry.
+- `gog_builds_seen.state`: `NULL` = widziany; `new` = wybrany build inny niż `current_build_id`, do pobrania (5a-4).
 
 ## Korzenie biblioteki i przejęcie GogGui (ADR 0016)
 ```

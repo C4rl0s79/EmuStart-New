@@ -7,6 +7,7 @@
 #include <boost/json.hpp>
 
 #include <algorithm>
+#include <ranges>
 #include <utility>
 
 namespace es::srv::gog {
@@ -223,7 +224,15 @@ GogResult<void> GogAuth::finish(const api::GogLoginFinish& req, std::string_view
             return std::unexpected(api::ErrorCode::not_found);
         }
     }
-    const std::optional<std::string> code = req.code ? req.code : code_from(*req.redirect_url);
+    std::optional<std::string> code = req.code ? req.code : code_from(*req.redirect_url);
+    if (code) {
+        // Wklejony adres często kończy się spacją albo nową linią: białe znaki na brzegach nie są częścią
+        // kodu.
+        const auto blank = [](char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
+        const auto b = std::ranges::find_if_not(*code, blank);
+        const auto e = std::ranges::find_if_not(std::views::reverse(*code), blank).base();
+        *code = b < e ? std::string(b, e) : std::string{};
+    }
     if (!code || !valid_code(*code)) {
         return std::unexpected(api::ErrorCode::validation_failed);
     }
@@ -268,6 +277,13 @@ GogResult<api::GogStatus> GogAuth::status() {
     s.gog_user_id = a->gog_user_id;
     s.products_owned = static_cast<int>(*owned);
     s.products_ingested = static_cast<int>(*ingested);
+    const auto refreshed = store_.last_library_refresh();
+    const auto next = store_.next_check();
+    if (!refreshed || !next) {
+        return std::unexpected(api::ErrorCode::internal);
+    }
+    s.last_library_refresh_at = *refreshed;
+    s.next_check_at = *next;
     const std::lock_guard lock(mu_);
     s.last_error = last_error_;
     return s;
@@ -399,6 +415,13 @@ GogResult<infra::SecretValue> GogAuth::access_token() {
         return std::unexpected(api::ErrorCode::gog_auth_required);
     }
     return cache_->access;
+}
+
+void GogAuth::expire(const infra::SecretValue& used) {
+    const std::lock_guard lock(mu_);
+    if (cache_ && crypto::ct_equal(cache_->access.reveal(), used.reveal())) {
+        cache_->expires_at = 0;
+    }
 }
 
 std::optional<api::GogAuthRequiredEvent> GogAuth::auth_required() const {

@@ -623,16 +623,17 @@ TEST_CASE("Panel lokalny: AdminDispatcher - logowanie GOG, status, odlaczenie", 
                             app::AdminConfig{std::string(32, 'a'), std::string(64, 'b'), "h", 1, {}},
                             [&s] { return s.clock; });
     int requests = 0;
-    es::srv::gog::GogAuth gog(
-        s.db, secrets,
+    const es::srv::gog::GogTransport transport =
         [&requests](const es::net::PublicRequest&) -> es::net::NetResult<es::net::Response> {
-            ++requests;
-            es::net::Response r{bhttp::status::ok, 11};
-            r.body() = R"({"access_token":"a1","refresh_token":"r1","expires_in":3600,"user_id":"42"})";
-            return r;
-        },
-        [&s] { return s.clock; });
-    AdminDispatcher d(admin, &gog);
+        ++requests;
+        es::net::Response r{bhttp::status::ok, 11};
+        r.body() = R"({"access_token":"a1","refresh_token":"r1","expires_in":3600,"user_id":"42"})";
+        return r;
+    };
+    es::srv::gog::GogAuth gog(s.db, secrets, transport, [&s] { return s.clock; });
+    es::srv::gog::GogApi gog_api(gog, transport);
+    es::srv::gog::GogSync sync(s.db, gog, gog_api, jobs, [&s] { return s.clock; });
+    AdminDispatcher d(admin, &gog, &sync);
     const auto call = [&d](bhttp::verb verb, const std::string& target, const std::string& body = {}) {
         Request req{verb, target, 11};
         if (!body.empty()) {
@@ -645,6 +646,9 @@ TEST_CASE("Panel lokalny: AdminDispatcher - logowanie GOG, status, odlaczenie", 
     CHECK(
         call(bhttp::verb::put, "/api/v1/admin/secrets/gog_client_secret", R"({"value":"x"})").result_int() ==
         404);  // danych programu Galaxy nie ma na liście sekretów
+    CHECK(
+        call(bhttp::verb::post, "/api/v1/admin/gog/sync", R"({"job":"gog_library_refresh"})").result_int() ==
+        409);  // konto niepołączone
     CHECK(call(bhttp::verb::post, "/api/v1/admin/gog/login/start", "{}").result_int() == 413);  // treść 0
     const Response started = call(bhttp::verb::post, "/api/v1/admin/gog/login/start");
     REQUIRE(started.result() == bhttp::status::ok);
@@ -667,7 +671,15 @@ TEST_CASE("Panel lokalny: AdminDispatcher - logowanie GOG, status, odlaczenie", 
     const Response status = call(bhttp::verb::get, "/api/v1/admin/gog/status");
     REQUIRE(status.result() == bhttp::status::ok);
     CHECK(es::api::parse_gog_status(status.body()).value().gog_user_id == "42");
+    CHECK(call(bhttp::verb::post, "/api/v1/admin/gog/sync", R"({"job":"gc"})").result_int() == 422);
+    CHECK(call(bhttp::verb::post, "/api/v1/admin/gog/sync", R"({"job":"gog_check","product_ids":["7"]})")
+              .result_int() == 422);  // gry nie ma wśród posiadanych
+    const Response queued =
+        call(bhttp::verb::post, "/api/v1/admin/gog/sync", R"({"job":"gog_library_refresh"})");
+    REQUIRE(queued.result() == bhttp::status::accepted);
+    const auto job_id = es::api::parse_jobs_created(queued.body()).value().job_ids.at(0);
     CHECK(call(bhttp::verb::delete_, "/api/v1/admin/gog/account").result_int() == 204);
+    CHECK(jobs.find(job_id).value()->state == es::api::ServerJobState::cancelled);  // odłączenie anuluje
     CHECK(
         es::api::parse_gog_status(call(bhttp::verb::get, "/api/v1/admin/gog/status").body()).value().state ==
         es::api::GogAccountState::disconnected);

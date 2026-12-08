@@ -1,0 +1,281 @@
+#include "es/srv/gog/gog_sync.hpp"
+
+#include "es/crypto/hash.hpp"
+#include "es/srv/infra/settings_store.hpp"
+
+#include <algorithm>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace es::srv::gog {
+namespace {
+
+constexpr std::int64_t kMinuteMs = 60'000;
+constexpr std::int64_t kDayMinutes = std::int64_t{24} * 60;
+
+app::JobStep retry(std::string error) {
+    return {app::JobOutcome::retry, std::move(error)};
+}
+
+// Błąd API → wynik zadania: brak logowania nie minie sam (takt wznowi pracę po zalogowaniu), sieć tak.
+app::JobStep from_error(api::ErrorCode e) {
+    if (e == api::ErrorCode::gog_auth_required) {
+        return {app::JobOutcome::fatal, "konto GOG wymaga logowania"};
+    }
+    if (e == api::ErrorCode::unsupported_format) {
+        return {app::JobOutcome::fatal, "niezrozumiała odpowiedź GOG"};
+    }
+    return retry("GOG niedostępny");
+}
+
+int setting(const api::Settings& s, std::string_view key) {
+    const auto it = s.find(key);
+    return it == s.end() ? api::setting_spec(key)->def : it->second;
+}
+
+}  // namespace
+
+GogSync::GogSync(infra::Database& db, GogAuth& auth, GogApi& api, infra::JobStore& jobs,
+                 std::function<std::int64_t()> now)
+    : db_(&db), store_(db), auth_(&auth), api_(&api), jobs_(&jobs), now_(std::move(now)) {}
+
+std::int64_t GogSync::slot_of(std::string_view product_id, std::int64_t days) {
+    const auto d = crypto::sha256(product_id);
+    std::uint64_t v = 0;
+    for (std::size_t i = 0; i < 8; ++i) {
+        v = (v << 8U) | d[i];
+    }
+    return static_cast<std::int64_t>(v % static_cast<std::uint64_t>(days * kDayMinutes));
+}
+
+std::int64_t GogSync::slot_time(std::int64_t slot, std::int64_t days, std::int64_t from) {
+    const std::int64_t period = days * kDayMinutes * kMinuteMs;
+    std::int64_t t = from - (from % period) + slot * kMinuteMs;
+    if (t < from) {
+        t += period;
+    }
+    return t;
+}
+
+infra::DbResult<std::int64_t> GogSync::interval_days() {
+    const auto s = infra::SettingsStore(*db_).values();
+    if (!s) {
+        return std::unexpected(s.error());
+    }
+    return std::max<std::int64_t>(setting(*s, "gog.check_interval"), kMinCheckIntervalDays);
+}
+
+infra::DbResult<void> GogSync::reslot(std::int64_t days, std::int64_t now) {
+    auto all = store_.slots();
+    if (!all) {
+        return std::unexpected(all.error());
+    }
+    auto tx = db_->begin();
+    if (!tx) {
+        return std::unexpected(tx.error());
+    }
+    for (const auto& [pid, current] : *all) {
+        const std::int64_t slot = slot_of(pid, days);
+        if (current != slot) {
+            if (auto r = store_.set_slot(pid, slot, slot_time(slot, days, now)); !r) {
+                return r;
+            }
+        }
+    }
+    if (auto c = tx->commit(); !c) {
+        return c;
+    }
+    slotted_days_ = days;
+    return {};
+}
+
+bool GogSync::connected() {
+    const auto a = store_.account();
+    return a && a->state == api::GogAccountState::connected;
+}
+
+app::JobStep GogSync::library_refresh(app::JobContext& ctx) {
+    const auto phase = ctx.checkpoint("phase");
+    if (!phase) {
+        return retry("baza: " + phase.error().message);
+    }
+    if (!*phase) {
+        auto owned = api_->owned();
+        if (!owned) {
+            return from_error(owned.error());
+        }
+        if (auto r = store_.set_owned(*owned); !r) {
+            return retry("baza: " + r.error().message);
+        }
+        if (auto r = ctx.set_checkpoint("phase", "meta"); !r) {
+            return retry("baza: " + r.error().message);
+        }
+        return {app::JobOutcome::more, {}};
+    }
+    auto pending = store_.pending_meta(kMetaBatch);
+    if (!pending) {
+        return retry("baza: " + pending.error().message);
+    }
+    for (const std::string& pid : *pending) {
+        auto info = api_->product(pid);
+        if (!info && info.error() != api::ErrorCode::unsupported_format) {
+            return from_error(info.error());
+        }
+        // 404 albo niezrozumiała odpowiedź: produkt oznaczony, żeby nie blokował reszty.
+        const GogProductInfo* known = info && *info ? &**info : nullptr;
+        auto r = known != nullptr ? store_.set_meta(pid, known->kind, known->title, known->dlc_ids)
+                                  : store_.set_meta(pid, "unavailable", std::nullopt, {});
+        if (!r) {
+            return retry("baza: " + r.error().message);
+        }
+    }
+    if (!pending->empty()) {
+        return {app::JobOutcome::more, {}};
+    }
+    const auto days = interval_days();
+    if (!days) {
+        return retry("baza: " + days.error().message);
+    }
+    if (auto r = reslot(*days, ctx.now()); !r) {
+        return retry("baza: " + r.error().message);
+    }
+    return {};
+}
+
+app::JobStep GogSync::check(app::JobContext& ctx) {
+    const std::string& pid = ctx.job().target;
+    const auto p = store_.product(pid);
+    if (!p) {
+        return retry("baza: " + p.error().message);
+    }
+    if (!*p || !(*p)->owned || (*p)->kind != "game") {
+        return {};  // DLC mają depoty w buildzie gry; nieposiadane nie są sprawdzane
+    }
+    auto builds = api_->builds(pid);
+    std::optional<std::string> error;
+    std::vector<infra::GogBuild> list;
+    if (builds) {
+        list = std::move(*builds);
+    } else if (builds.error() == api::ErrorCode::unsupported_format) {
+        error = "niezrozumiała odpowiedź GOG o buildach";
+    } else {
+        return from_error(builds.error());
+    }
+    const infra::GogBuild* picked = GogApi::pick(list);
+    if (!picked && !error) {
+        error = "brak buildu Windows";
+    }
+    if (auto r = store_.record_check(pid, list, picked, ctx.now(), error); !r) {
+        return retry("baza: " + r.error().message);
+    }
+    return {};
+}
+
+infra::DbResult<void> GogSync::tick(std::int64_t now) {
+    if (last_tick_ && now - *last_tick_ < kTickMs) {
+        return {};
+    }
+    last_tick_ = now;
+    if (!connected()) {
+        return {};
+    }
+    const auto settings = infra::SettingsStore(*db_).values();
+    if (!settings) {
+        return std::unexpected(settings.error());
+    }
+    const std::int64_t days =
+        std::max<std::int64_t>(setting(*settings, "gog.check_interval"), kMinCheckIntervalDays);
+    const std::int64_t hours =
+        std::max<std::int64_t>(setting(*settings, "gog.library_refresh_interval"), kMinLibraryIntervalHours);
+    if (slotted_days_ != days) {
+        if (auto r = reslot(days, now); !r) {
+            return r;
+        }
+    }
+    const auto last = jobs_->last_finished(api::ServerJobKind::gog_library_refresh, "");
+    if (!last) {
+        return std::unexpected(last.error());
+    }
+    if (!*last || now - **last >= hours * 60 * kMinuteMs) {
+        if (auto id = jobs_->enqueue(api::ServerJobKind::gog_library_refresh, "", 0, now, now); !id) {
+            return std::unexpected(id.error());
+        }
+    }
+    const auto due = store_.due_games(now, kDueBatch);
+    if (!due) {
+        return std::unexpected(due.error());
+    }
+    for (const std::string& pid : *due) {
+        if (auto id = jobs_->enqueue(api::ServerJobKind::gog_check, pid, 0, now, now); !id) {
+            return std::unexpected(id.error());
+        }
+        if (auto r = store_.set_next_check(pid, slot_time(slot_of(pid, days), days, now + 1)); !r) {
+            return r;
+        }
+    }
+    return {};
+}
+
+GogResult<api::JobsCreated> GogSync::sync(const api::GogSyncRequest& req) {
+    if (!connected()) {
+        return std::unexpected(api::ErrorCode::gog_auth_required);
+    }
+    const std::int64_t now = now_();
+    api::JobsCreated out;
+    if (req.job == api::ServerJobKind::gog_library_refresh) {
+        const auto id = jobs_->enqueue(req.job, "", 1, now, now);
+        if (!id) {
+            return std::unexpected(api::ErrorCode::internal);
+        }
+        out.job_ids.push_back(*id);
+        return out;
+    }
+    std::vector<std::string> targets;
+    if (req.product_ids) {
+        for (const std::string& pid : *req.product_ids) {
+            const auto p = store_.product(pid);
+            if (!p) {
+                return std::unexpected(api::ErrorCode::internal);
+            }
+            if (!*p || !(*p)->owned || (*p)->kind != "game") {
+                return std::unexpected(api::ErrorCode::validation_failed);
+            }
+        }
+        targets = *req.product_ids;
+    } else {
+        auto all = store_.owned_games();
+        if (!all) {
+            return std::unexpected(api::ErrorCode::internal);
+        }
+        targets = std::move(*all);
+    }
+    // shortcut: więcej niż 1000 gier naraz → limit_exceeded (maxItems kontraktu); paczkami, gdy będzie
+    // potrzeba.
+    if (targets.size() > kMaxSyncJobs) {
+        return std::unexpected(api::ErrorCode::limit_exceeded);
+    }
+    for (const std::string& pid : targets) {
+        const auto id = jobs_->enqueue(api::ServerJobKind::gog_check, pid, 1, now, now);
+        if (!id) {
+            return std::unexpected(api::ErrorCode::internal);
+        }
+        out.job_ids.push_back(*id);
+    }
+    return out;
+}
+
+GogResult<void> GogSync::disconnect(std::string_view actor) {
+    if (auto r = auth_->disconnect(actor); !r) {
+        return r;
+    }
+    const std::int64_t now = now_();
+    for (const auto kind : {api::ServerJobKind::gog_library_refresh, api::ServerJobKind::gog_check}) {
+        if (!jobs_->cancel_kind(kind, now)) {
+            return std::unexpected(api::ErrorCode::internal);
+        }
+    }
+    return {};
+}
+
+}  // namespace es::srv::gog

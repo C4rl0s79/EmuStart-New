@@ -1,0 +1,70 @@
+#pragma once
+
+// Lista gier GOG i harmonogram sprawdzania buildów (ADR 0001 „Zakres i harmonogram”, ARCHITECTURE §6.4,
+// T-51):
+// - `gog_library_refresh` (co `gog.library_refresh_interval` godzin): posiadane produkty, metadane nowych
+//   paczkami (wznawialnie: produkt bez `kind` to praca do zrobienia), sloty;
+// - `gog_check` (jedno zadanie na grę, `target = pid`): buildy Windows do `gog_builds_seen`, nowy wybrany
+//   build dostaje stan `new` (pobiera go 5a-4);
+// - slot gry: `SHA-256(pid) mod okres` w minutach, okres = `gog.check_interval` dni z twardym minimum
+//   w kodzie; takt kolejkuje gry z terminem i od razu przesuwa termin o okres (błąd sprawdzenia nie zapętla).
+// Tempo żądań ogranicza klient HTTPS (1 s na host), więc ręczne `/admin/gog/sync` go nie obchodzi.
+// Wątki: wszystko pod `db_mutex` (pętla zadań, panel); sieć tylko przez `GogApi` z blokadą zwolnioną.
+
+#include "es/api/dto.hpp"
+#include "es/srv/app/jobs.hpp"
+#include "es/srv/gog/gog_api.hpp"
+#include "es/srv/infra/job_store.hpp"
+
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <string_view>
+
+namespace es::srv::gog {
+
+class GogSync {
+public:
+    static constexpr std::int64_t kMinCheckIntervalDays = 1;     // T-51: niezależnie od ustawień
+    static constexpr std::int64_t kMinLibraryIntervalHours = 1;  // T-51
+    static constexpr std::int64_t kTickMs = 60'000;
+    static constexpr std::size_t kMetaBatch = 10;      // metadane na jedną paczkę zadania
+    static constexpr std::size_t kMaxSyncJobs = 1000;  // `JobsCreated.job_ids` maxItems
+    static constexpr std::size_t kDueBatch = 1000;
+
+    GogSync(infra::Database& db, GogAuth& auth, GogApi& api, infra::JobStore& jobs,
+            std::function<std::int64_t()> now);
+
+    [[nodiscard]] app::JobStep library_refresh(app::JobContext& ctx);
+    [[nodiscard]] app::JobStep check(app::JobContext& ctx);
+
+    // Wołany z pętli zadań dowolnie często; pracuje najwyżej raz na `kTickMs` i tylko przy koncie
+    // `connected`.
+    [[nodiscard]] infra::DbResult<void> tick(std::int64_t now);
+
+    // `POST /admin/gog/sync`. Konto nie `connected` → gog_auth_required; produkt spoza posiadanych gier →
+    // validation_failed; więcej niż `kMaxSyncJobs` gier → limit_exceeded.
+    [[nodiscard]] GogResult<api::JobsCreated> sync(const api::GogSyncRequest& req);
+    // `DELETE /admin/gog/account`: odłączenie i anulowanie zadań GOG w kolejce.
+    [[nodiscard]] GogResult<void> disconnect(std::string_view actor);
+
+    // Slot w minutach okresu i najbliższy termin slotu `≥ from`.
+    [[nodiscard]] static std::int64_t slot_of(std::string_view product_id, std::int64_t days);
+    [[nodiscard]] static std::int64_t slot_time(std::int64_t slot, std::int64_t days, std::int64_t from);
+
+private:
+    [[nodiscard]] infra::DbResult<std::int64_t> interval_days();
+    [[nodiscard]] infra::DbResult<void> reslot(std::int64_t days, std::int64_t now);
+    [[nodiscard]] bool connected();
+
+    infra::Database* db_;
+    infra::GogStore store_;
+    GogAuth* auth_;
+    GogApi* api_;
+    infra::JobStore* jobs_;
+    std::function<std::int64_t()> now_;
+    std::optional<std::int64_t> last_tick_;
+    std::optional<std::int64_t> slotted_days_;  // okres, dla którego sloty są aktualne
+};
+
+}  // namespace es::srv::gog
