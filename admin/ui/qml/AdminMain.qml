@@ -15,9 +15,11 @@ Window {
     property int section: 0
     readonly property var sections: [
         {key: "requests", label: "Zgłoszenia"}, {key: "users", label: "Konta"}, {key: "codes", label: "Kody"},
-        {key: "devices", label: "Urządzenia"}, {key: "jobs", label: "Zadania"}, {key: "settings", label: "Ustawienia"}]
+        {key: "devices", label: "Urządzenia"}, {key: "jobs", label: "Zadania"}, {key: "settings", label: "Ustawienia"},
+        {key: "gog", label: "GOG"}]
 
-    function count(key) { return AdminState[key].length }
+    function count(key) { return key === "gog" ? 0 : AdminState[key].length }
+    function page(i) { return root.sections[i].key === "gog" ? gogPage : pages.itemAt(i) }
 
     Rectangle {
         id: side
@@ -91,7 +93,7 @@ Window {
                 switch (Input.action(event)) {
                 case "up": root.section = Math.max(0, root.section - 1); break
                 case "down": root.section = Math.min(root.sections.length - 1, root.section + 1); break
-                case "right": case "accept": pages.itemAt(root.section).forceActiveFocus(); break
+                case "right": case "accept": root.page(root.section).forceActiveFocus(); break
                 default: return
                 }
                 event.accepted = true
@@ -157,6 +159,18 @@ Window {
             textFormat: Text.PlainText
         }
 
+        GogPage {
+            id: gogPage
+            objectName: "gogPage"
+            visible: root.sections[root.section].key === "gog"
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: heading.bottom
+            anchors.topMargin: 20
+            anchors.bottom: parent.bottom
+            onLeave: nav.forceActiveFocus()
+        }
+
         Repeater {
             id: pages
             model: root.sections
@@ -164,13 +178,13 @@ Window {
                 required property var modelData
                 required property int index
                 objectName: "table_" + modelData.key
-                visible: index === root.section
+                visible: index === root.section && modelData.key !== "gog"
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: (modelData.key === "users" ? newUser : modelData.key === "codes" ? newCode : heading).bottom
                 anchors.topMargin: 20
                 anchors.bottom: parent.bottom
-                rows: AdminState[modelData.key]
+                rows: modelData.key === "gog" ? [] : AdminState[modelData.key]
                 columns: ({
                     requests: [{key: "login", label: "Konto", width: 180}, {key: "deviceName", label: "Urządzenie", width: 220},
                                {key: "expires", label: "Wygasa", width: 160}],

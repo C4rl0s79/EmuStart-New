@@ -59,4 +59,47 @@ TestCase {
         keyClick(Qt.Key_Return)  // PAUZA
         compare(AdminState.lastAction, "jobAction:3:pause")
     }
+
+    function test_gog_section() {
+        AdminState.setSection("gog", [{state: "auth_required", stateText: "wymaga logowania", userId: "48151623",
+                                       owned: 954, ingested: 0, refreshed: "2026-12-08 14:02", nextCheck: "—",
+                                       error: "refresh token rejected"}])
+        var nav = findChild(win.contentItem, "nav")
+        tryVerify(function () { return nav.activeFocus })
+        for (var i = 0; i < 6; ++i) keyClick(Qt.Key_Down)
+        compare(win.section, 6)
+        compare(findChild(win.contentItem, "gog_Konto").text, "WYMAGA LOGOWANIA (id 48151623)")
+        compare(findChild(win.contentItem, "gog_Produkty").text, "954 posiadane / 0 pobrane")
+
+        keyClick(Qt.Key_Right)  // do sekcji GOG
+        var page = findChild(win.contentItem, "gogPage")
+        verify(page.activeFocus)
+        keyClick(Qt.Key_Right)  // SYNCHRONIZUJ LISTĘ
+        keyClick(Qt.Key_Return)
+        compare(AdminState.lastAction, "gogSync:gog_library_refresh")
+        keyClick(Qt.Key_Right)  // SPRAWDŹ BUILDY
+        keyClick(Qt.Key_Return)
+        compare(AdminState.lastAction, "gogSync:gog_check")
+        keyClick(Qt.Key_Right)  // ODŁĄCZ: pierwsze naciśnięcie tylko prosi o potwierdzenie
+        keyClick(Qt.Key_Return)
+        compare(AdminState.lastAction, "gogSync:gog_check")
+        keyClick(Qt.Key_Return)
+        compare(AdminState.lastAction, "gogDisconnect")
+
+        keyClick(Qt.Key_Left); keyClick(Qt.Key_Left); keyClick(Qt.Key_Left)  // ZALOGUJ
+        keyClick(Qt.Key_Return)
+        compare(AdminState.lastAction, "gogLoginStart")
+        keyClick(Qt.Key_Down)   // pole adresu
+        var url = findChild(win.contentItem, "gogUrl")
+        verify(url.visible && url.activeFocus)
+        keyClick(Qt.Key_H); keyClick(Qt.Key_T)
+        keyClick(Qt.Key_Return)
+        compare(AdminState.lastAction, "gogLoginFinish")  // bez wklejonego adresu
+        compare(url.text, "")
+
+        keyClick(Qt.Key_Escape)  // z pola do przycisków
+        verify(page.activeFocus && !url.activeFocus)
+        keyClick(Qt.Key_Escape)  // do menu
+        verify(nav.activeFocus)
+    }
 }

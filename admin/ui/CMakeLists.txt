@@ -11,6 +11,7 @@ qt_add_qml_module(es_admin_ui
   QML_FILES
     qml/AdminMain.qml
     qml/DataTable.qml
+    qml/GogPage.qml
     qml/NewUserForm.qml
   IMPORTS
     EmuStart)

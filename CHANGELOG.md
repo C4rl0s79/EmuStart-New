@@ -5,6 +5,49 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 5a-10 — sekcja GOG w `es-admin` (2026-12-08, zaakceptowany)
+
+Źródło: ETAPY §5 („ekrany GOG i extras w `es-admin`”), `admin-local.yaml` (`/admin/gog/*`), events.md §4.8
+(`gog.auth_required`), ADR 0019. Stan: trasy `/admin/gog/login/start|finish`, `status`, `sync`, `account` działają
+od 5a-2/5a-3, ale panel ich nie używa (testy live szły przez `tools/gog-live-test.ps1`).
+
+1. **`AdminClient`:** `gog_status`, `gog_login_start`, `gog_login_finish(login_id, redirect_url)`, `gog_sync(job)`,
+   `gog_disconnect` — te same wzorce co istniejące metody (JSON z `es_api`, błędy jako problem+json).
+2. **`AdminState`:** sekcja `gog` (mapa stanu: `state`, `products_owned`, `products_ingested`, czasy, `last_error`)
+   i akcje `gogLoginStart` (otwiera `auth_url` w przeglądarce przez `Qt.openUrlExternally` po stronie QML),
+   `gogLoginFinish(url)`, `gogSync(job)`, `gogDisconnect`; zdarzenie `gog.auth_required` odświeża sekcję i pokazuje
+   komunikat. `login_id` trzymany tylko w pamięci okna. Wklejony adres nie trafia do logów ani do `lastAction`
+   (testy widzą samą nazwę akcji).
+3. **QML: sekcja „GOG”** w menu po lewej (wygląd według decyzji niżej): stan konta, liczby produktów, ostatnie
+   odświeżenie, następne sprawdzenie, ostatni błąd; przyciski „Zaloguj”, „Synchronizuj listę gier”
+   (`gog_library_refresh`), „Sprawdź buildy” (`gog_check`, wszystkie), „Odłącz konto” (z potwierdzeniem); po
+   „Zaloguj” pole na wklejony adres i „Zakończ logowanie”. Postęp zadań widać w istniejącej sekcji „Zadania”.
+   Nawigacja padem/klawiaturą jak w innych sekcjach; teksty `PlainText` (lint).
+4. **Testy:** `test_admin_client` (ścieżki i treści żądań na atrapie pipe), Qt Quick Test sekcji GOG (fokus,
+   przyciski wywołują akcje, adres nie trafia do `lastAction`).
+
+Czego NIE dotyka: tras serwera (bez zmian), panelu extras `/admin/extras/{pid}` (5b, decyzja z 5a-8: do magazynu GOG
+nic się nie pobiera), przejęcia `/admin/gog/adopt*` (5b), CLI `es-admin` (bez poleceń GOG), klienta gier.
+
+Decyzje użytkownika: tylko sekcja GOG (ekran opisów i `/admin/descriptions` w Etapie 7 zgodnie z ETAPY, a nie
+w 5a-10, jak zapowiadał plan 5a-9; extras w 5b); logowanie: „Zaloguj” otwiera stronę GOG w przeglądarce, adres
+końcowy wklejany w pole (przycisk „Wklej” ze schowka); wygląd: karta stanu, pod nią rząd przycisków, pole logowania
+tylko w trakcie logowania.
+
+**Wykonanie (2026-12-08):**
+- `AdminClient`: `gog_status`, `gog_login_start`, `gog_login_finish`, `gog_sync`, `gog_disconnect`.
+- `AdminState`: właściwości `gog` i `gogLoginUrl`, akcje `gogLoginStart`, `gogLoginFinish`, `gogSync`, `gogDisconnect`;
+  `login_id` tylko w pamięci okna; `gog.auth_required` → komunikat i odświeżenie sekcji; po stanie `connected`
+  pole logowania znika.
+- `GogPage.qml` (karta stanu, przyciski, pole adresu z „Wklej” i „Zakończ”; „Odłącz” wymaga drugiego naciśnięcia),
+  sekcja „GOG” w menu `AdminMain.qml`.
+- Testy: `AdminClient` na serwerze w procesie (stan, start logowania, adres spoza `embed.gog.com` odrzucony bez
+  wklejonego kodu w komunikacie, sync → 409, odłączenie); Qt Quick Test sekcji (klawiatura, akcje, adres poza
+  `lastAction`, wyjście z pola i do menu).
+- Pułapka: `forceActiveFocus()` na `FocusScope` oddaje fokus dziecku, które miało go ostatnio — wyjście z pola
+  adresu najpierw zdejmuje z niego fokus.
+- Testy: debug 600/600, ASan 597/597, clang-tidy (`admin_client.cpp`) czysty, lintery sekretów, SQL i QML czyste.
+
 ### Plan: Etap 5a-9 — opisy GOG i klucze `product_description_N` (2026-12-08, zaakceptowany)
 
 Źródło: ADR 0012, spec §7 „Opisy GOG”, THREAT-MODEL R5-11, R5-12 (≥ 50 przypadków), ARCHITECTURE §6.1 (`GET

@@ -52,6 +52,14 @@ public:
     [[nodiscard]] AdminResult<api::SettingsView> set_setting(const std::string& key,
                                                              std::optional<int> value);
 
+    // Konto GOG serwera (`/admin/gog/*`). Wklejony adres logowania nie trafia do komunikatów błędów.
+    [[nodiscard]] AdminResult<api::GogStatus> gog_status();
+    [[nodiscard]] AdminResult<api::GogLoginStart> gog_login_start();
+    [[nodiscard]] AdminResult<api::GogStatus> gog_login_finish(const std::string& login_id,
+                                                               const std::string& redirect_url);
+    [[nodiscard]] AdminResult<api::JobsCreated> gog_sync(api::ServerJobKind job);
+    [[nodiscard]] AdminResult<void> gog_disconnect();
+
     // Kanał zdarzeń w nowym połączeniu (to połączenie zostaje dla wywołań).
     [[nodiscard]] AdminResult<srv::admin_ipc::PipeClient::Events> open_events();
 
