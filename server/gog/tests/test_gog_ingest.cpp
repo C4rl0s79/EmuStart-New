@@ -187,6 +187,7 @@ struct Fixture {
     json::array dep_repo{
         json::object{{"dependencyId", "MSVC2017"},
                      {"manifest", kD1},
+                     {"internal", true},  // flaga ignorowana (QuickTime, AdobeAir też ją mają)
                      {"executable",
                       json::object{{"path", "__redist/MSVC2017/vcredist_x86.exe"}, {"arguments", "/q"}}}},
         json::object{{"dependencyId", "DOSBox074"},
@@ -1014,7 +1015,7 @@ TEST_CASE(
     const auto id = f.start();
     f.drain();
     REQUIRE(f.job(id).state == ServerJobState::completed);
-    CHECK(f.cdn_hits[dep_manifest_url(kD3)] == 0);  // internal: ani manifest, ani chunki
+    CHECK(f.cdn_hits[dep_manifest_url(kD3)] == 0);  // ISI (narzędzie Galaxy): ani manifest, ani chunki
     CHECK(f.cdn_hits[kDepBase + "/" + galaxy(f.msvc.md5c)] == 1);
 
     const auto idx = f.index();
@@ -1453,18 +1454,13 @@ TEST_CASE("GogIngest [.live]: repozytorium zaleznosci GOG, manifest i chunk", "[
     REQUIRE(doc.has_value());
     auto deps = parse_dependency_repository(strip_secrets(*doc));
     REQUIRE(deps.has_value());
-    const auto installers =
-        std::ranges::count_if(*deps, [](const Dependency& d) { return d.installer && !d.internal; });
-    const auto files =
-        std::ranges::count_if(*deps, [](const Dependency& d) { return !d.installer && !d.internal; });
-    const auto internal = std::ranges::count_if(*deps, [](const Dependency& d) { return d.internal; });
+    const auto installers = std::ranges::count_if(*deps, [](const Dependency& d) { return d.installer; });
+    const auto files = std::ranges::count_if(*deps, [](const Dependency& d) { return !d.installer; });
     std::cout << "zaleznosci: " << deps->size() << " (instalatory " << installers << ", pliki " << files
-              << ", internal " << internal << ")\n";
-    for (const Dependency& d : *deps) {
-        if (d.internal) {
-            std::cout << "  internal " << (d.installer ? "z programem (pomijana): " : "z plikami (brana): ")
-                      << d.id << '\n';
-        }
+              << ")\n";
+    for (std::string_view tool : kGalaxyTools) {
+        std::cout << "  narzedzie Galaxy (pomijane) " << tool << ": "
+                  << (std::ranges::contains(*deps, tool, &Dependency::id) ? "jest" : "brak") << '\n';
     }
     const auto msvc = std::ranges::find(*deps, std::string("MSVC2017_x64"), &Dependency::id);
     REQUIRE(msvc != deps->end());

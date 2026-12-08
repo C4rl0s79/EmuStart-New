@@ -731,8 +731,6 @@ GogResult<std::vector<Dependency>> parse_dependency_repository(const json::value
         Dependency dep;
         dep.id = std::string(id->get_string());
         dep.manifest = std::string(man->get_string());
-        const json::value* internal = d->if_contains("internal");
-        dep.internal = internal != nullptr && internal->is_bool() && internal->get_bool();
         if (const json::value* ex = d->if_contains("executable"); ex != nullptr && ex->is_object()) {
             const json::value* path = ex->get_object().if_contains("path");
             dep.installer = path != nullptr && path->is_string() && !path->get_string().empty();

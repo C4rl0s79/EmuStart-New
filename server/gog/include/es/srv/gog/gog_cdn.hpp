@@ -11,6 +11,7 @@
 #include <boost/json/object.hpp>
 #include <boost/json/value.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -161,10 +162,14 @@ struct V1Unit {
 inline constexpr std::string_view kDependencyMetaBase =
     "https://gog-cdn-fastly.gog.com/content-system/v2/dependencies/meta/";
 
+// Narzędzia Galaxy pomijane mimo wpisu w zależnościach gry (decyzja 2026-12-08). Flaga `internal`
+// repozytorium nie rozróżnia ich od zależności gier (ma ją też DOSBox, nGlide, QuickTime), więc jest
+// ignorowana.
+inline constexpr std::array<std::string_view, 3> kGalaxyTools{"ISI", "SuspendLauncher", "language_setup"};
+
 struct Dependency {
     std::string id;          // `dependencyId`, np. MSVC2017_x64
     std::string manifest;    // 32 hex
-    bool internal = false;   // z programem (ISI, SuspendLauncher…) pomijane; bez programu (DOSBox) brane
     bool installer = false;  // `executable.path` niepuste: pakiet `gogr:<id>`; inaczej pliki do katalogu gry
     std::vector<std::string> bitness;
 };
