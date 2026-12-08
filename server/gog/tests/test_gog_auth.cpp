@@ -333,6 +333,18 @@ TEST_CASE("GogAuth: odlaczenie usuwa tokeny i stan", "[fast][gog]") {
     CHECK(f.audit_text().find("gog.disconnect") != std::string::npos);
 }
 
+TEST_CASE("GogAuth: bialy znak na koncu wklejonego adresu nie psuje kodu", "[fast][gog]") {
+    Fixture f;
+    const std::string id = f.start();
+    REQUIRE(
+        f.auth
+            ->finish({id, "https://embed.gog.com/on_login_success?origin=client&code=" + kCode + " \r\n", {}},
+                     kActor)
+            .has_value());
+    const auto& sent = f.gog.requests.back();
+    CHECK(sent.body.find("code=" + kCode + "&") != std::string::npos);
+}
+
 // Ręczny test na prawdziwym GOG (ukryty, `[.live]`), przed scaleniem 5a-2. Zmienne środowiska:
 //   ES_GOG_REDIRECT_URL — adres końcowy z przeglądarki po zalogowaniu na adresie z `auth_url`
 //   (https://embed.gog.com/on_login_success?origin=client&code=…; kod jest ważny krótko).

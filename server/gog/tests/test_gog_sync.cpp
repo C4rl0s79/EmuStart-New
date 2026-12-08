@@ -6,6 +6,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cctype>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
@@ -418,6 +419,8 @@ TEST_CASE("GogSync [.live]: lista posiadanych i buildy gry na prawdziwym GOG", "
     if (redirect.empty()) {
         SKIP("ustaw ES_GOG_REDIRECT_URL");
     }
+    INFO("biale znaki na koncu adresu: "
+         << (std::isspace(static_cast<unsigned char>(redirect.back())) != 0 ? "tak" : "nie"));
     Dir dir;
     Database db = migrated();
     SecretStore secrets = SecretStore::open(dir.path / "secrets.bin").value();
@@ -436,8 +439,10 @@ TEST_CASE("GogSync [.live]: lista posiadanych i buildy gry na prawdziwym GOG", "
 
     const auto started = auth.start();
     REQUIRE(started.has_value());
+    INFO("adres ma parametr code=: " << (redirect.find("code=") != std::string::npos ? "tak" : "nie"));
     const auto finished = auth.finish({started->login_id, redirect, {}}, "local:live-test");
-    INFO("finish: kod błędu " << (finished ? -1 : static_cast<int>(finished.error())));
+    INFO("finish: " << (finished ? "ok" : std::string(es::api::to_string(finished.error()))) << ", "
+                    << auth.status().value().last_error.value_or("bez odpowiedzi GOG"));
     REQUIRE(finished.has_value());
 
     const auto owned = api.owned();

@@ -7,6 +7,7 @@
 #include <boost/json.hpp>
 
 #include <algorithm>
+#include <ranges>
 #include <utility>
 
 namespace es::srv::gog {
@@ -223,7 +224,15 @@ GogResult<void> GogAuth::finish(const api::GogLoginFinish& req, std::string_view
             return std::unexpected(api::ErrorCode::not_found);
         }
     }
-    const std::optional<std::string> code = req.code ? req.code : code_from(*req.redirect_url);
+    std::optional<std::string> code = req.code ? req.code : code_from(*req.redirect_url);
+    if (code) {
+        // Wklejony adres często kończy się spacją albo nową linią: białe znaki na brzegach nie są częścią
+        // kodu.
+        const auto blank = [](char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
+        const auto b = std::ranges::find_if_not(*code, blank);
+        const auto e = std::ranges::find_if_not(std::views::reverse(*code), blank).base();
+        *code = b < e ? std::string(b, e) : std::string{};
+    }
     if (!code || !valid_code(*code)) {
         return std::unexpected(api::ErrorCode::validation_failed);
     }
