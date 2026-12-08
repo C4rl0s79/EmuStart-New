@@ -1,10 +1,12 @@
 # es_srv_gog: integracja GOG na serwerze (ADR 0001). 5a-2: logowanie i tokeny (GogAuth); 5a-3: lista gier
-# i harmonogram sprawdzania buildów (GogApi, GogSync).
+# i harmonogram sprawdzania buildów (GogApi, GogSync); 5a-4: pobieranie gier v2 (GogCdn, GogIngest).
 es_add_library(es_srv_gog
   ALIAS es::srv_gog
   SOURCES
     src/gog_api.cpp
     src/gog_auth.cpp
+    src/gog_cdn.cpp
+    src/gog_ingest.cpp
     src/gog_sync.cpp
   PUBLIC_LINK
     es::api
@@ -13,4 +15,7 @@ es_add_library(es_srv_gog
     es::srv_infra
   TEST_SOURCES
     tests/test_gog_auth.cpp
-    tests/test_gog_sync.cpp)
+    tests/test_gog_ingest.cpp
+    tests/test_gog_sync.cpp
+  TEST_LINK
+    ZLIB::ZLIB)

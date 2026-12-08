@@ -16,6 +16,7 @@
 #include "es/srv/app/password.hpp"
 #include "es/srv/gog/gog_api.hpp"
 #include "es/srv/gog/gog_auth.hpp"
+#include "es/srv/gog/gog_ingest.hpp"
 #include "es/srv/gog/gog_sync.hpp"
 #include "es/srv/http/admin.hpp"
 #include "es/srv/http/events.hpp"
@@ -201,6 +202,8 @@ struct Server::Impl {
     std::unique_ptr<gog::GogAuth> gog_auth;
     std::unique_ptr<gog::GogApi> gog_api;
     std::unique_ptr<gog::GogSync> gog_sync;
+    std::unique_ptr<net::PublicHttpsClient> gog_cdn;  // CDN GOG: bez limitu tempa na host, bez tokenu
+    std::unique_ptr<gog::GogIngest> gog_ingest;
     std::unique_ptr<http::TlsServer> server;
     // Panel lokalny (ADR 0019): powstaje po nasłuchu TLS, bo `enroll_uri` potrzebuje rzeczywistego portu.
     std::unique_ptr<app::AdminService> admin;
@@ -265,6 +268,20 @@ struct Server::Impl {
         executor.on(api::ServerJobKind::gog_library_refresh,
                     [this](app::JobContext& c) { return gog_sync->library_refresh(c); });
         executor.on(api::ServerJobKind::gog_check, [this](app::JobContext& c) { return gog_sync->check(c); });
+        // Magazyn GOG (ADR 0016) `<server_data>/store/gog`; do przejęcia archiwum GogGui (5b) go nie ma, więc
+        // nic nie jest pobierane (decyzja użytkownika 2026-12-08).
+        content.set_gog_root(cfg.data_dir / "store" / "gog");
+        net::PublicHttpsOptions cdn_opt;
+        cdn_opt.allowed_hosts = {"cdn.gog.com", "gog-cdn-fastly.gog.com"};
+        cdn_opt.max_response_bytes = std::size_t{64} << 20U;  // manifest depotu skompresowany, chunk ≤ 32 MiB
+        cdn_opt.max_connections = gog::GogIngest::kParallel;
+        gog_cdn = std::make_unique<net::PublicHttpsClient>(std::move(cdn_opt));
+        gog_ingest = std::make_unique<gog::GogIngest>(
+            db, *gog_api, content, [this](const net::PublicRequest& r) { return gog_cdn->send(r); },
+            [this] { return now(); });
+        gog_sync->set_ingest_ready([this] { return gog_ingest->ready(); });
+        executor.on(api::ServerJobKind::gog_ingest,
+                    [this](app::JobContext& c) { return gog_ingest->ingest(c); });
     }
 
     // Pętla zadań w tle (ARCHITECTURE §5): jedna paczka pod `db_mutex`, muteks zwalniany między paczkami.

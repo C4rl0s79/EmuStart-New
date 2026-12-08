@@ -52,13 +52,13 @@ std::int64_t version_of(Database& db) {
 
 }  // namespace
 
-TEST_CASE("Migracje: pusta baza w pamieci dostaje wersje 1 i pelny schemat", "[fast][migrations]") {
+TEST_CASE("Migracje: pusta baza w pamieci dostaje najnowsza wersje i pelny schemat", "[fast][migrations]") {
     auto db = Database::open_memory();
     REQUIRE(db.has_value());
     const auto version = migrate(*db, server_migrations());
     REQUIRE(version.has_value());
-    CHECK(*version == 1);
-    CHECK(version_of(*db) == 1);
+    CHECK(*version == latest_version(server_migrations()));
+    CHECK(version_of(*db) == latest_version(server_migrations()));
     CHECK(table_exists(*db, "users"));
     CHECK(table_exists(*db, "change_log"));
     CHECK(table_exists(*db, "audit_log"));
@@ -71,16 +71,16 @@ TEST_CASE("Migracje: ponowne migrate na aktualnej bazie niczego nie zmienia", "[
     const std::string before = schema_dump(*db);
     const auto again = migrate(*db, server_migrations());
     REQUIRE(again.has_value());
-    CHECK(*again == 1);
+    CHECK(*again == latest_version(server_migrations()));
     CHECK(schema_dump(*db) == before);
 }
 
-TEST_CASE("Migracje: plik - WAL, synchronous NORMAL, klucze obce, wersja 1", "[fast][migrations]") {
+TEST_CASE("Migracje: plik - WAL, synchronous NORMAL, klucze obce, najnowsza wersja", "[fast][migrations]") {
     const testing::TempDir dir;
     auto db = open_and_migrate(dir.file("server.sqlite"));
     INFO((db ? std::string() : db.error().message));
     REQUIRE(db.has_value());
-    CHECK(version_of(*db) == 1);
+    CHECK(version_of(*db) == latest_version(server_migrations()));
     CHECK(db->query_text("PRAGMA journal_mode")->value_or("") == "wal");
     CHECK(db->query_text("PRAGMA synchronous")->value_or("") == "1");  // 1 = NORMAL
     CHECK(db->query_text("PRAGMA foreign_keys")->value_or("") == "1");
@@ -97,7 +97,7 @@ TEST_CASE("Migracje: ponowne otwarcie pliku nie zmienia schematu ani wersji", "[
     }
     auto db = open_and_migrate(file);
     REQUIRE(db.has_value());
-    CHECK(version_of(*db) == 1);
+    CHECK(version_of(*db) == latest_version(server_migrations()));
     CHECK(schema_dump(*db) == before);
 }
 
@@ -223,5 +223,5 @@ TEST_CASE("Migracje: wersja pliku bez pliku to nullopt, z plikiem to user_versio
     REQUIRE(open_and_migrate(dir.file("ok.sqlite")).has_value());
     const auto some = read_file_version(dir.file("ok.sqlite"));
     REQUIRE(some.has_value());
-    CHECK(some->value_or(-1) == 1);
+    CHECK(some->value_or(-1) == latest_version(server_migrations()));
 }

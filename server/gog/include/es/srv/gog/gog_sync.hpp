@@ -5,7 +5,7 @@
 // - `gog_library_refresh` (co `gog.library_refresh_interval` godzin): posiadane produkty, metadane nowych
 //   paczkami (wznawialnie: produkt bez `kind` to praca do zrobienia), sloty;
 // - `gog_check` (jedno zadanie na grę, `target = pid`): buildy Windows do `gog_builds_seen`, nowy wybrany
-//   build dostaje stan `new` (pobiera go 5a-4);
+//   build dostaje stan `new` i, gdy jest magazyn GOG, zadanie `gog_ingest` (5a-4);
 // - slot gry: `SHA-256(pid) mod okres` w minutach, okres = `gog.check_interval` dni z twardym minimum
 //   w kodzie; takt kolejkuje gry z terminem i od razu przesuwa termin o okres (błąd sprawdzenia nie zapętla).
 // Tempo żądań ogranicza klient HTTPS (1 s na host), więc ręczne `/admin/gog/sync` go nie obchodzi.
@@ -37,6 +37,8 @@ public:
 
     [[nodiscard]] app::JobStep library_refresh(app::JobContext& ctx);
     [[nodiscard]] app::JobStep check(app::JobContext& ctx);
+    // 5a-4: `gog_check` kolejkuje `gog_ingest` dla buildu `new`, gdy `ready()` (magazyn GOG istnieje).
+    void set_ingest_ready(std::function<bool()> ready) { ingest_ready_ = std::move(ready); }
 
     // Wołany z pętli zadań dowolnie często; pracuje najwyżej raz na `kTickMs` i tylko przy koncie
     // `connected`.
@@ -65,6 +67,7 @@ private:
     std::function<std::int64_t()> now_;
     std::optional<std::int64_t> last_tick_;
     std::optional<std::int64_t> slotted_days_;  // okres, dla którego sloty są aktualne
+    std::function<bool()> ingest_ready_;
 };
 
 }  // namespace es::srv::gog
