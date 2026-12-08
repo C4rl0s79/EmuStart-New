@@ -2,6 +2,8 @@
 
 // Pobieranie gry GOG v2 do magazynu serwera (ARCHITECTURE §6.4 pkt 3, ADR 0016; Etap 5a-4). Zadanie
 // `gog_ingest`, `target = pid`, dla buildu Windows w stanie `new`. Paczki, wznawialnie:
+// - v1 (tylko build v1, 5a-6): `repository.json` jako meta, pliki z `main.bin` zapytaniami Range pocięte na
+//   chunki 1 MiB (zlib), MD5 pliku z manifestu v1 sprawdzone, manifesty depotów w kształcie v2; dalej jak v2;
 // - start: meta buildu (`cdn.gog.com`), depoty gry i posiadanych DLC, manifesty depotów (limit 256 MiB,
 //   safe_rel, `strip_secrets`) do `<gog_root>/manifests/depot/`, stan w `<gog_root>/work/<pid>/`;
 // - chunki: paczka plików; brakujący chunk najpierw z pliku w magazynie, potem z CDN (`secure_link`,
@@ -70,6 +72,8 @@ private:
 
     [[nodiscard]] app::JobStep start(app::JobContext& ctx, const std::string& pid);
     [[nodiscard]] app::JobStep chunks(app::JobContext& ctx, const std::string& pid);
+    // Build v1: paczka zakresów `main.bin` → chunki 1 MiB; na końcu manifesty depotów w kształcie v2.
+    [[nodiscard]] app::JobStep convert(app::JobContext& ctx, const std::string& pid);
     // Chunki `want` w `known`: z bazy, z pliku w magazynie albo z CDN; nullopt = gotowe, inaczej krok błędu.
     [[nodiscard]] std::optional<app::JobStep> ensure(const std::string& pid,
                                                      const std::vector<CdnChunk>& want,
@@ -84,7 +88,8 @@ private:
     infra::ContentStore* store_;
     GogTransport cdn_;
     std::function<std::int64_t()> now_;
-    std::optional<Work> work_;  // stan bieżącego zadania między paczkami
+    std::optional<Work> work_;                    // stan bieżącego zadania między paczkami
+    std::map<std::string, std::string> v1_urls_;  // gid → podpisany adres `main.bin` (bieżące zadanie)
 };
 
 }  // namespace es::srv::gog

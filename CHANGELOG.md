@@ -5,6 +5,50 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 5a-6 — gry GOG tylko z buildem v1 (`main.bin`) (2026-12-08, zaakceptowany)
+
+Źródło: ADR 0001 (G1: konwersja v1 wchodzi do 1.0), ARCHITECTURE §6.4 pkt 3 („v1: `main.bin` przez Range, chunki
+1 MiB”), es-manifest-v1 §3 („Gra v1: chunki 1 MiB z `main.bin`”), THREAT-MODEL T-50, R5-03; koncepcja z GogGui
+(konwersja v1 → v2 podczas archiwizacji). Zmienia / dodaje:
+- **Metadane v1:** build z `generation: 1` przestaje być błędem. `repository.json` z pola `link` (zlib, limit
+  `kMaxMetaBytes`) zamieniony na `BuildMeta` jak v2: depoty Windows bez `redist`, właściciel = `pid`, gdy jest
+  w `gameIDs`, inaczej pierwszy; języki v1 („english”, „polish”…) na kody krótkie tablicą z GogGui (nieznana
+  nazwa → małe litery i ostrzeżenie w logu); identyfikator manifestu = MD5 z `gog-cs-v1:<gid>:<timestamp>:<nazwa>`
+  (stały między uruchomieniami, ten sam co w archiwum GogGui).
+- **Manifest depotu v1:** pliki `path`, `size`, `offset`, `hash` (MD5), `url` (`<gameID>/main.bin`), `support`
+  (prefiks `<gameID>/` zdejmowany), katalogi pomijane, pliki puste bez offsetu. Limity R5-03 przed pobraniem:
+  liczba plików, rozmiar pliku, zakres `[offset, offset + size)` bez nakładania się plików, pusty plik z
+  niepustym MD5 → odrzucenie.
+- **Pobieranie `main.bin` (nowa faza `v1` przed `chunks`):** adres z `secure_link` w wariancie v1
+  (`type=depot&path=/windows/<timestamp>/` + `main.bin` albo `<gameID>/main.bin`; wariant do potwierdzenia testem
+  live na początku kroku), zapytania Range (odpowiedź musi być 206 z pasującym `Content-Range`), sąsiednie małe
+  pliki łączone w jedno zapytanie (decyzja niżej), plik cięty na kawałki 1 MiB, każdy kompresowany zlib i
+  zapisywany jako chunk GOG (decyzja niżej), MD5 całego pliku porównany z manifestem v1 przed przyjęciem.
+  Postęp w pliku pracy po każdej paczce (wznowienie po restarcie nie pobiera gotowych plików). Gotowy depot
+  dostaje manifest w kształcie v2 w magazynie; dalej zwykła faza `chunks` i `finish` z 5a-4 (bez pobierania, bo
+  wszystkie chunki już są).
+- **Allowlista CDN:** host `main.bin` dopisany tylko, jeśli test live pokaże inny niż obecne trzy.
+- **Testy `fast`:** syntetyczny `main.bin` w atrapie CDN z obsługą Range: gra v1 → EsIndex i EsManifest z
+  chunkami 1 MiB, plik większy niż 1 MiB, plik pusty, plik `support`, zły MD5 pliku → błąd, CDN bez 206 → błąd,
+  fałszywe rozmiary i nakładające się offsety (R5-03), wznowienie w połowie, język spoza tablicy.
+  `[.live][gog][v1]`: pierwsza posiadana gra tylko z buildem v1 — `repository.json`, manifest, kilka plików z
+  `main.bin` z kontrolą MD5.
+
+Decyzje użytkownika: chunki z `main.bin` w magazynie GOG (`gog_chunk`, zlib poziom 6, jak w GogGui; wariant
+„zwykły magazyn serwera” odrzucony); sąsiednie pliki odległe o ≤ 256 KiB w jednym zapytaniu Range do 16 MiB
+(wariant „jedno zapytanie na plik” odrzucony).
+
+Czego NIE dotyka: redist v1 (`depots[].redist`, `targetDir`) — 5a-7; extras — 5a-8; przejęcia archiwum GogGui
+(5b); klienta (EsManifest bez zmian); buildów v2.
+
+Wykonanie (2026-12-08): `gog_cdn` — `parse_v1_repository` (meta v2 z `repository.json`, redist i depoty spoza
+Windows pominięte), `parse_v1_manifest` (R5-03: rozmiary, przepełnienie offsetu, nakładające się zakresy, pusty
+plik z MD5, `url` tylko `<gameID>/main.bin`), `v1_language`, `v1_manifest_id`, `v1_units` (16 MiB / 256 KiB),
+`deflate_chunk`. `GogApi::secure_link_v1` (ścieżka z podpisem + `main.bin` albo `<gameID>/main.bin`; wariant
+wybierany próbą 1 bajtu). `GogIngest` — faza `v1`: paczki zapytań Range (tylko 206 z pasującym `Content-Range`),
+kawałki 1 MiB jako `gog_chunk`, MD5 pliku sprawdzone, paczka zapisana w `work/<pid>/v1/done-<n>.json`
+(wznowienie bez ponownego pobierania), na końcu manifesty depotów w kształcie v2 i dalej faza `chunks` z 5a-4.
+
 ### Plan: Etap 5a-5 — kontener małych plików GOG (SFC) (2026-12-08, zaakceptowany)
 
 Źródło: ADR 0016 „Kontener małych plików (SFC, rewizja 2026-11-30)”, ARCHITECTURE §6.4 pkt 3, es-manifest-v1 §3

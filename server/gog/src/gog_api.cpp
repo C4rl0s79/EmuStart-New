@@ -245,11 +245,26 @@ GogResult<std::vector<infra::GogBuild>> GogApi::builds(std::string_view product_
 }
 
 GogResult<std::vector<std::string>> GogApi::secure_link(std::string_view product_id) {
+    return links(product_id, "_version=2&generation=2&path=/", {});
+}
+
+GogResult<std::vector<std::string>> GogApi::secure_link_v1(std::string_view product_id,
+                                                           std::string_view timestamp,
+                                                           std::string_view tail) {
+    if (!digits(timestamp, 20) || tail.empty() ||
+        tail.find_first_not_of("0123456789/main.b") != std::string_view::npos) {
+        return std::unexpected(api::ErrorCode::validation_failed);
+    }
+    return links(product_id, "_version=2&type=depot&path=/windows/" + std::string(timestamp) + "/", tail);
+}
+
+GogResult<std::vector<std::string>> GogApi::links(std::string_view product_id, std::string_view query,
+                                                  std::string_view tail) {
     if (!digits(product_id, 20)) {
         return std::unexpected(api::ErrorCode::validation_failed);
     }
-    auto res = get("https://content-system.gog.com/products/" + std::string(product_id) +
-                   "/secure_link?_version=2&generation=2&path=/");
+    auto res = get("https://content-system.gog.com/products/" + std::string(product_id) + "/secure_link?" +
+                   std::string(query));
     if (!res) {
         return std::unexpected(res.error());
     }
@@ -282,6 +297,13 @@ GogResult<std::vector<std::string>> GogApi::secure_link(std::string_view product
                 text = std::to_string(val.get_uint64());
             } else {
                 continue;
+            }
+            if (k == "path" &&
+                !tail.empty()) {  // plik pod katalogiem z podpisem (koncepcja `_V1Blob` GogGui)
+                while (text.ends_with('/')) {
+                    text.pop_back();
+                }
+                text += "/" + std::string(tail);
             }
             const std::string key = "{" + std::string(k) + "}";
             for (auto at = link.find(key); at != std::string::npos; at = link.find(key, at + text.size())) {

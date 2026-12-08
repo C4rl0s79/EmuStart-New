@@ -13,6 +13,8 @@ es_add_library(es_srv_gog
     es::net
     es::srv_app
     es::srv_infra
+  PRIVATE_LINK
+    ZLIB::ZLIB
   TEST_SOURCES
     tests/test_gog_auth.cpp
     tests/test_gog_ingest.cpp
