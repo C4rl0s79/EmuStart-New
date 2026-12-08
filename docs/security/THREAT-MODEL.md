@@ -388,7 +388,7 @@ Każdy punkt to test lub sprawdzalny wynik. Tag `[fast]` = `ctest -L fast`; `[ci
   - krok uruchomienia redist z plikiem o innym SHA-256, niepodpisanym lub podpisanym przez podmiot spoza allowlisty → odrzucony; plik zmieniony po weryfikacji nie jest uruchamiany (uruchamiana jest kopia w katalogu chronionym);
   - nieznany typ kroku → odrzucony, cała lista nie jest wykonywana w części.
 - **R5-10** `[fast]` wybór zadania GOG: `exe` z `goggame-*.info` spoza manifestu instalacji, z `..`, z `.bat` → odrzucone.
-- **R5-11** `[fast]` „Product Description N”: `NNNN` niecyfrowe, > 12 cyfr, cykle, głębokość 4 → brak żądania HTTP, stan `unresolved`/`cycle`; wynik sanityzowany jak R3-16.
+- **R5-11** `[fast]` klucze opisu GOG `product_description_N` (ADR 0012): `N` < 6 albo > 12 cyfr, cykle, głębokość 4 → brak żądania HTTP, stan `unresolved`/`cycle`; wynik sanityzowany jak R3-16.
 - **R5-12** `[ręcznie]` obowiązkowy przegląd bezpieczeństwa Etapu 5 (GOG OAuth, sekrety, `es-elevate`, ingest, import) przed scaleniem; weryfikacja ≥ 50 przypadków opisów (ADR 0012) obejmuje też sprawdzenie, że rozwiązany opis nie zawiera aktywnej treści.
 
 ### Etap 6a: Steam

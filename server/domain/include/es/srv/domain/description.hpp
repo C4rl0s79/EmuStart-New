@@ -23,14 +23,22 @@ inline constexpr std::size_t kMaxDescriptionInput = std::size_t{1} << 20U;
 
 [[nodiscard]] std::vector<api::DescriptionBlock> sanitize_description(std::string_view html);
 
-// Odwołanie „Product Description NNNN” / „Product Feature NNNN” (ADR 0012, 6–12 cyfr) jako całe pole albo
-// cały blok opisu. Rozwiązanie odwołania (API GOG) należy do etapu 5a.
+// Klucz opisu GOG `product_description_N` / `product_feature_N` (ADR 0012): zaślepka zamiast tekstu albo
+// odwołanie do opisu produktu N. Rozwiązanie (API GOG): `es_srv_gog`.
 struct DescriptionRef {
-    bool feature = false;  // false = Description
-    std::string product_id;
+    bool feature = false;    // false = description
+    std::string product_id;  // same cyfry; poprawne odwołanie ma 6–12
 
     friend bool operator==(const DescriptionRef&, const DescriptionRef&) = default;
 };
+struct DescriptionKey {
+    std::size_t pos = 0;
+    std::size_t len = 0;
+    DescriptionRef ref;
+};
+// Wszystkie klucze w tekście (co najmniej jedna cyfra po prefiksie), w kolejności wystąpienia.
+[[nodiscard]] std::vector<DescriptionKey> find_keys(std::string_view text);
+// Całe pole albo cały blok opisu jest kluczem z 6–12 cyframi.
 [[nodiscard]] std::optional<DescriptionRef> find_reference(std::string_view text);
 [[nodiscard]] std::optional<DescriptionRef> find_reference(const std::vector<api::DescriptionBlock>& blocks);
 

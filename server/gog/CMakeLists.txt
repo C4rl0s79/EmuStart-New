@@ -7,6 +7,7 @@ es_add_library(es_srv_gog
     src/gog_auth.cpp
     src/gog_cdn.cpp
     src/gog_ingest.cpp
+    src/gog_library.cpp
     src/gog_sync.cpp
   PUBLIC_LINK
     es::api

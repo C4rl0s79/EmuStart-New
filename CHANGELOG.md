@@ -5,7 +5,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
-### Plan: Etap 5a-9 — opisy GOG i odwołania „Product Description N” (2026-12-08, zaakceptowany)
+### Plan: Etap 5a-9 — opisy GOG i klucze `product_description_N` (2026-12-08, zaakceptowany)
 
 Źródło: ADR 0012, spec §7 „Opisy GOG”, THREAT-MODEL R5-11, R5-12 (≥ 50 przypadków), ARCHITECTURE §6.1 (`GET
 /games/{id}` → pakiety `gog:<pid>`). Stan: sanityzator do bloków, `find_reference`, `source_rank`, tabela
@@ -37,6 +37,44 @@ Czego NIE dotyka: opisów Steam/IGDB/pliku lokalnego, ręcznego opisu i wyboru �
 Decyzje użytkownika: gra GOG w bibliotece (`games` + `game_ext_ids`), opis w istniejącej `descriptions` (wariant
 „osobna tabela GOG” odrzucony); najpierw próba na żywo, kod resolvera według jej wyniku; opisy po polsku i angielsku
 (dwa wiersze, `lang` `pl` i `en`; próba podaje `locale=pl-PL` i `en-US`).
+
+**Wynik próby na żywo (954 posiadane gry, v1 `full`, en-US; 2026-12-08)** — format z ADR („Product Description
+NNNN” ze spacjami) nie występuje. GOG zwraca klucze-zaślepki `product_description_N` i `product_feature_N`
+(podkreślenia, w `lead`, `full`, `whats_cool_about_it`, w akapicie albo w `<li>`), te same w `pl-PL`:
+- 413 gier bez kluczy, 430 z kluczami obok prawdziwego tekstu, 67 z samymi kluczami (brak tekstu), 28 z pustym
+  `full`, 16 z 404;
+- klucz z **własnym** id gry to brak tekstu, nie odwołanie; klucz z **obcym** id (88 gier) to odwołanie
+  (reedycja/GOTY → inny produkt): 85 z nich to `product_feature_N` przy własnym opisie gry, 3 to
+  `product_description_N` przy grze bez tekstu; wskazany produkt ma tekst w 87 z 88 przypadków (1 → 404);
+- `api.gog.com/v2/games/{pid}` nie pomaga (0 z 67 gier z samymi kluczami ma tam tekst), a produkty z linku
+  `products?ids=` to dodatki (DLC), nie gra bazowa — oba kroki odpadają.
+
+**Zmiany planu po próbie** (decyzje użytkownika 2026-12-08):
+- pkt 3: wykrywanie kluczy `product_(description|feature)_N` (6–12 cyfr) w HTML `full` v1; klucz z własnym id
+  usuwany; obcy `product_feature_N` usuwany (decyzja: „usunąć klucz”); obcy `product_description_N` zastępowany
+  opisem `full` wskazanego produktu w tym samym języku (rekurencja: głębokość ≤ 3, cykl → `cycle`, 404 →
+  `unresolved`; błąd sieci przerywa odświeżenie, poprzedni opis zostaje); brak tekstu po rozwiązaniu →
+  `unresolved` (decyzja: „brak opisu GOG”, opis z innego źródła w 5a-10); bez kroku v2. `domain::find_reference`
+  rozpoznaje nowy format (stary nie istnieje).
+- ADR 0012 zaktualizowany (format kluczy, kolejność, wynik próby); SPECIFICATION „Opisy GOG” i R5-11 w THREAT-MODEL
+  z nowym formatem.
+
+**Wykonanie (2026-12-08):**
+- `domain::find_keys` (wszystkie klucze z pozycją) i `find_reference` (całe pole/blok, 6–12 cyfr) w nowym formacie.
+- `es_srv_gog`: `resolve_description` (reguła wyżej) i `GogLibrary`: `ensure_game` (`games` + `game_ext_ids(gog,
+  pid)`, istniejąca gra bez zmian), `refresh` (en-US → `en`, pl-PL → `pl`, `full` v1), `refresh_if_stale` (7 dni).
+  Wywołania: `GogIngest::finish` po publikacji `gog:<pid>` (gra + opisy; błąd opisów nie przerywa zadania) i
+  `GogSync::check` (odświeżenie przestarzałych). `server.cpp` łączy je z `GameService`.
+- `GameService::save_description` przyjmuje `ResolvedText` (treść po rozwiązaniu, stan, `resolved_from`); bez
+  tekstu po rozwiązaniu → `unresolved`. `GameStore::game_by_ext_id`.
+- Testy szybkie: klucze w domenie; resolver (zaślepki, obcy feature, odwołanie, łańcuch, głębokość 4 bez żądania,
+  cykl, N spoza 6–12 cyfr bez żądania, 404, błąd sieci); `GogLibrary` (gra raz, en i pl, aktywna treść usunięta,
+  świeży opis bez zapytań, po 7 dniach pobranie, błąd sieci zostawia opis); `GogIngest` → gra z opisem po publikacji.
+- Odstępstwa: `fetch_failed` nie jest zapisywany (błąd sieci = brak zapisu); `ensure_game` w dwóch transakcjach
+  (`shortcut:` w kodzie); `whats_cool_about_it` i `lead` pomijane.
+- Przy okazji: atrapa CDN w `test_gog_ingest.cpp` liczyła zapytania z 4 wątków bez muteksu — przyczyna losowych
+  porażek testów redist i „wznowienie po błędzie CDN” (5a-8); teraz pod muteksem.
+- Testy: debug 599/599, ASan 596/596, clang-tidy (zmienione pliki źródłowe) czysty, lintery sekretów i SQL czyste.
 
 ### Plan: Etap 5a-8 — extras GOG (dodatki) (2026-12-08, zaakceptowany)
 

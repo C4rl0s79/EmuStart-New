@@ -17,6 +17,7 @@
 #include "es/srv/gog/gog_api.hpp"
 #include "es/srv/gog/gog_auth.hpp"
 #include "es/srv/gog/gog_ingest.hpp"
+#include "es/srv/gog/gog_library.hpp"
 #include "es/srv/gog/gog_sync.hpp"
 #include "es/srv/http/admin.hpp"
 #include "es/srv/http/events.hpp"
@@ -204,6 +205,7 @@ struct Server::Impl {
     std::unique_ptr<gog::GogSync> gog_sync;
     std::unique_ptr<net::PublicHttpsClient> gog_cdn;  // CDN GOG: bez limitu tempa na host, bez tokenu
     std::unique_ptr<gog::GogIngest> gog_ingest;
+    std::unique_ptr<gog::GogLibrary> gog_library;  // gra GOG w bibliotece i opisy (5a-9)
     std::unique_ptr<http::TlsServer> server;
     // Panel lokalny (ADR 0019): powstaje po nasłuchu TLS, bo `enroll_uri` potrzebuje rzeczywistego portu.
     std::unique_ptr<app::AdminService> admin;
@@ -281,6 +283,9 @@ struct Server::Impl {
             db, *gog_api, content, [this](const net::PublicRequest& r) { return gog_cdn->send(r); },
             [this] { return now(); });
         gog_sync->set_ingest_ready([this] { return gog_ingest->ready(); });
+        gog_library = std::make_unique<gog::GogLibrary>(db, *gog_api, games, [this] { return now(); });
+        gog_sync->set_library(gog_library.get());
+        gog_ingest->set_library(gog_library.get());
         executor.on(api::ServerJobKind::gog_ingest,
                     [this](app::JobContext& c) { return gog_ingest->ingest(c); });
     }

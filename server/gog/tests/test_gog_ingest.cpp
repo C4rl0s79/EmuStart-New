@@ -6,9 +6,14 @@
 #include "es/crypto/hex.hpp"
 #include "es/manifest/inflate.hpp"
 #include "es/manifest/manifest.hpp"
+#include "es/srv/app/games.hpp"
 #include "es/srv/gog/gog_ingest.hpp"
+#include "es/srv/gog/gog_library.hpp"
 #include "es/srv/infra/content_store.hpp"
+#include "es/srv/infra/game_store.hpp"
 #include "es/srv/infra/job_store.hpp"
+#include "es/srv/infra/library_store.hpp"
+#include "es/srv/infra/media_store.hpp"
 
 #include <boost/json.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -17,6 +22,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
+#include <mutex>
 
 using namespace es_gog_test;
 using es::api::ServerJobKind;
@@ -132,8 +138,10 @@ struct Fixture {
     std::set<std::string> cdn_down;            // adres → 503
     std::map<std::string, std::string> blobs;  // adres `main.bin` → treść (zapytania Range → 206)
     bool blob_no_range = false;                // CDN ignoruje Range i oddaje 200 z całością
+    std::mutex cdn_mu;  // GogIngest pyta CDN z kParallel wątków; liczniki i mapy atrapy pod muteksem
     GogIngest ingest{db, api, store,
                      [this](const es::net::PublicRequest& r) -> es::net::NetResult<es::net::Response> {
+                         const std::lock_guard lock(cdn_mu);
                          ++cdn_hits[r.url];
                          for (const auto& [k, v] : r.headers) {
                              CHECK(k != "Authorization");  // CDN nigdy nie dostaje tokenu
@@ -381,6 +389,30 @@ TEST_CASE("GogIngest: pelne pobranie gry z posiadanym DLC, bez nieposiadanego", 
     auto gone = f.store.find_chunk(exe->chunks[0].sha256);
     REQUIRE(gone.has_value());
     CHECK_FALSE(gone->has_value());
+}
+
+TEST_CASE("GogIngest 5a-9: po publikacji gra w bibliotece z opisem, druga publikacja jej nie dubluje",
+          "[fast][gog][ingest][descriptions]") {
+    Fixture f;
+    LibraryStore library{f.db};
+    GameStore games_store{f.db};
+    MediaStore media{f.dir.path / "media", f.db};
+    es::srv::app::GameService games{library, games_store, media, {}, [&] { return f.clock; }};
+    GogLibrary lib{f.db, f.api, games, [&] { return f.clock; }};
+    f.ingest.set_library(&lib);
+    f.gog.pages["https://api.gog.com/products/10?expand=description&locale=en-US"] =
+        R"({"description":{"full":"<p>Opis gry</p>"}})";
+    f.login();
+    (void)f.start();
+    f.drain();
+    const auto game = games_store.game_by_ext_id(es::api::GameSource::gog, "10").value();
+    REQUIRE(game.has_value());
+    CHECK(library.find_game(*game).value()->title == "Gra");  // tytuł produktu, nie katalog instalacji
+    const auto details = games.details(*game).value();
+    REQUIRE(details->description.has_value());
+    CHECK(details->description->lang == "en");
+    CHECK(lib.ensure_game("10", "Gra Testowa").value() == *game);
+    CHECK(f.col("SELECT COUNT(*) FROM games") == "1");
 }
 
 TEST_CASE("GogIngest: wznowienie po bledzie CDN bez ponownego pobierania gotowych", "[fast][gog][ingest]") {

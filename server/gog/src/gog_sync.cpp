@@ -1,10 +1,12 @@
 #include "es/srv/gog/gog_sync.hpp"
 
 #include "es/crypto/hash.hpp"
+#include "es/srv/gog/gog_library.hpp"
 #include "es/srv/infra/settings_store.hpp"
 
 #include <algorithm>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -200,6 +202,10 @@ app::JobStep GogSync::check(app::JobContext& ctx) {
                 return retry("baza: " + r.error().message);
             }
         }
+    }
+    if (library_ != nullptr) {
+        // Błąd: zapisane opisy zostają, próba przy następnym sprawdzeniu.
+        std::ignore = library_->refresh_if_stale(pid);
     }
     return {};
 }

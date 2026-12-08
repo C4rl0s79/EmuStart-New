@@ -32,6 +32,8 @@
 
 namespace es::srv::gog {
 
+class GogLibrary;
+
 class GogIngest {
 public:
     static constexpr std::size_t kBatchFiles = 256;
@@ -50,6 +52,8 @@ public:
     [[nodiscard]] static bool create_store(const std::filesystem::path& root);
 
     [[nodiscard]] app::JobStep ingest(app::JobContext& ctx);
+    // 5a-9: po publikacji `gog:<pid>` gra w bibliotece i jej opisy (błąd opisów nie przerywa zadania).
+    void set_library(GogLibrary* library) noexcept { library_ = library; }
 
 private:
     struct Unit {
@@ -101,6 +105,7 @@ private:
     std::function<std::int64_t()> now_;
     std::optional<Work> work_;                    // stan bieżącego zadania między paczkami
     std::map<std::string, std::string> v1_urls_;  // gid → podpisany adres `main.bin` (bieżące zadanie)
+    GogLibrary* library_ = nullptr;
 };
 
 }  // namespace es::srv::gog

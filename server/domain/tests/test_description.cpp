@@ -143,17 +143,24 @@ TEST_CASE("Sanityzator: limity kontraktu przez podzial, nadmiar blokow obciety",
     CHECK(capped.size() == api::kMaxDescriptionBlocks);
 }
 
-TEST_CASE("Odwolania opisu GOG: cale pole albo caly blok, 6-12 cyfr", "[fast][description]") {
-    CHECK(find_reference("  Product Description 1207664663 ") == DescriptionRef{false, "1207664663"});
-    CHECK(find_reference("Product Feature 123456") == DescriptionRef{true, "123456"});
-    for (const char* no :
-         {"Product Description 12345", "Product Description 1234567890123", "product description 123456",
-          "Product Description 123456 i więcej", "Opis: Product Description 123456"}) {
+TEST_CASE("Klucze opisu GOG: cale pole albo caly blok, 6-12 cyfr", "[fast][description]") {
+    CHECK(find_reference("  product_description_1207664663 ") == DescriptionRef{false, "1207664663"});
+    CHECK(find_reference("product_feature_123456") == DescriptionRef{true, "123456"});
+    for (const char* no : {"product_description_12345", "product_description_1234567890123",
+                           "Product Description 123456", "product_description_123456 i więcej",
+                           "Opis: product_description_123456", "product_description_"}) {
         INFO(no);
         CHECK_FALSE(find_reference(no).has_value());
     }
-    const auto blocks = sanitize_description("<p>Wstęp</p><p><b>Product Description</b> 1207664663</p>");
-    CHECK(find_reference(blocks) == DescriptionRef{false, "1207664663"});
+    const auto blocks = sanitize_description("<p>Wstęp</p><ul><li>product_feature_1207664663</li></ul>");
+    CHECK(find_reference(blocks) == DescriptionRef{true, "1207664663"});
+
+    const std::string html = "<p>A</p>product_description_12\n<li>product_feature_1207664663</li>product_x_1";
+    const auto keys = find_keys(html);
+    REQUIRE(keys.size() == 2);
+    CHECK(keys[0].ref == DescriptionRef{false, "12"});
+    CHECK(html.substr(keys[0].pos, keys[0].len) == "product_description_12");
+    CHECK(html.substr(keys[1].pos, keys[1].len) == "product_feature_1207664663");
     CHECK(source_rank(api::DescriptionSource::manual) < source_rank(api::DescriptionSource::gog));
     CHECK(source_rank(api::DescriptionSource::igdb) < source_rank(api::DescriptionSource::local_file));
 }

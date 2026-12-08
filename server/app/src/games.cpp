@@ -24,7 +24,8 @@ GameService::GameService(infra::LibraryStore& library, infra::GameStore& games, 
 std::expected<SavedDescription, ErrorCode> GameService::save_description(domain::Id game_id,
                                                                          api::DescriptionSource source,
                                                                          std::string_view lang,
-                                                                         std::string_view raw) {
+                                                                         std::string_view raw,
+                                                                         const ResolvedText* resolved) {
     if (!api::is_language_tag(lang)) {
         return std::unexpected(ErrorCode::validation_failed);
     }
@@ -35,10 +36,16 @@ std::expected<SavedDescription, ErrorCode> GameService::save_description(domain:
     if (!*game || (*game)->deleted) {
         return std::unexpected(ErrorCode::not_found);
     }
-    const std::vector<api::DescriptionBlock> blocks = domain::sanitize_description(raw);
+    const std::vector<api::DescriptionBlock> blocks =
+        domain::sanitize_description(resolved != nullptr ? std::string_view(resolved->text) : raw);
     SavedDescription out;
-    out.ref = domain::find_reference(blocks);
-    out.ref_state = out.ref ? api::DescriptionRefState::unresolved : api::DescriptionRefState::none;
+    if (resolved != nullptr) {
+        out.ref_state = blocks.empty() && usable(resolved->ref_state) ? api::DescriptionRefState::unresolved
+                                                                      : resolved->ref_state;
+    } else {
+        out.ref = domain::find_reference(blocks);
+        out.ref_state = out.ref ? api::DescriptionRefState::unresolved : api::DescriptionRefState::none;
+    }
 
     infra::DescriptionRow row;
     row.source = source;
@@ -46,6 +53,9 @@ std::expected<SavedDescription, ErrorCode> GameService::save_description(domain:
     row.text_raw = std::string(raw.substr(0, domain::kMaxDescriptionInput));
     row.blocks_json = api::to_json(blocks);
     row.ref_state = out.ref_state;
+    if (resolved != nullptr) {
+        row.resolved_from = resolved->resolved_from;
+    }
     row.fetched_at = now_();
     row.checked_at = row.fetched_at;
     if (!games_->save_description(game_id, row)) {

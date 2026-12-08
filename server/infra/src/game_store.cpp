@@ -127,6 +127,22 @@ DbResult<std::vector<std::pair<api::GameSource, std::string>>> GameStore::ext_id
     }
 }
 
+DbResult<std::optional<Id>> GameStore::game_by_ext_id(api::GameSource source, std::string_view ext_id) {
+    auto s = db_->prepare("SELECT game_id FROM game_ext_ids WHERE source = ?1 AND ext_id = ?2");
+    if (s) {
+        ES_TRY(s->bind_text(1, api::to_string(source)));
+        ES_TRY(s->bind_text(2, ext_id));
+    }
+    auto row = first_row(s);
+    if (!row) {
+        return std::unexpected(row.error());
+    }
+    if (!*row) {
+        return std::nullopt;
+    }
+    return s->column_int(0);
+}
+
 DbResult<void> GameStore::save_description(Id game_id, const DescriptionRow& row) {
     auto s = db_->prepare(
         "INSERT INTO descriptions(game_id, source, lang, text_raw, text_resolved, blocks_json, ref_state, "

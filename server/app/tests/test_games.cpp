@@ -97,7 +97,7 @@ TEST_CASE("Opisy: nierozwiazane odwolanie GOG nie jest pokazywane, wybor przecho
     Games g;
     const auto game = g.add("Gra");
     const auto ref = g.service.save_description(game.id, api::DescriptionSource::gog, "en",
-                                                "Product Description 1207664663");
+                                                "<p>product_description_1207664663</p>");
     REQUIRE(ref.has_value());
     CHECK(ref->ref_state == api::DescriptionRefState::unresolved);
     REQUIRE(ref->ref.has_value());
