@@ -56,6 +56,9 @@ tylko w trakcie logowania.
   nie uda, komunikat na pasku stanu i nic więcej.
 - `load_config`: BOM UTF-8 na początku pliku pomijany (Notatnik i PowerShell 5.1 go dopisują).
 - Testy: konfiguracja z BOM przyjęta; debug 600/600, ASan 597/597, clang-tidy (`config.cpp`) czysty.
+- Wskaźnik pracy (prośba użytkownika po teście: „Zakończ” czekał kilka sekund na wymianę kodu w GOG bez żadnego
+  znaku): `AdminState.busy` = trwa co najmniej jedno wywołanie; pasek stanu pokazuje „Czekam na serwer” z animowanymi
+  kropkami, a przy logowaniu GOG „Łączę z GOG”.
 
 ### Plan: Etap 5a-9 — opisy GOG i klucze `product_description_N` (2026-12-08, zaakceptowany)
 

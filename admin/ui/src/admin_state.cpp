@@ -258,18 +258,30 @@ void AdminState::setSection(const QString& name, const QVariantList& items) {
 }
 
 template <class F>
-void AdminState::post(F&& f, const QString& testAction) {
+void AdminState::post(F&& f, const QString& testAction, const QString& busyText) {
     if (core_ == nullptr) {  // testy QML: bez serwera
         last_action_ = testAction;
         emit lastActionChanged();
         return;
     }
+    ++pending_;
+    busy_text_ = busyText;
+    emit busyChanged();
     QMetaObject::invokeMethod(
         core_,
-        [c = core_, f = std::forward<F>(f)]() mutable {
+        [this, c = core_, f = std::forward<F>(f)]() mutable {
             if (c->ensure_connected()) {
                 f();
             }
+            QMetaObject::invokeMethod(
+                this,
+                [this] {
+                    if (--pending_ == 0) {
+                        busy_text_.clear();
+                        emit busyChanged();
+                    }
+                },
+                Qt::QueuedConnection);
         },
         Qt::QueuedConnection);
 }
@@ -459,7 +471,7 @@ void AdminState::gogLoginStart() {
 void AdminState::gogLoginFinish(const QString& url) {
     post([c = core_, id = utf8(gog_login_id_),
           u = utf8(url.trimmed())] { c->act(c->client_->gog_login_finish(id, u), {"gog"}); },
-         QStringLiteral("gogLoginFinish"));
+         QStringLiteral("gogLoginFinish"), QStringLiteral("Łączę z GOG"));
 }
 
 void AdminState::gogSync(const QString& job) {

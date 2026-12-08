@@ -255,6 +255,7 @@ Window {
             elide: Text.ElideRight
             text: (AdminState.connection === "ready" ? "Serwer: połączono" : AdminState.connection === "offline"
                    ? "Serwer: brak połączenia" : "Serwer: łączę…")
+                  + (AdminState.busyText.length > 0 ? "  ·  " + AdminState.busyText + ".".repeat(root.dots) : "")
                   + (AdminState.message.length > 0 ? "  ·  " + AdminState.message : "")
                   + root.runningJobs()
             color: AdminState.message.length > 0 ? Theme.text : Theme.textMuted
@@ -262,6 +263,14 @@ Window {
             font.pixelSize: 15
             textFormat: Text.PlainText
         }
+    }
+    // Kropki co 400 ms przy trwającym wywołaniu: widać, że okno pracuje, a nie wisi.
+    property int dots: 1
+    Timer {
+        interval: 400
+        repeat: true
+        running: AdminState.busyText.length > 0
+        onTriggered: root.dots = root.dots % 3 + 1
     }
     function runningJobs() {
         var s = ""
