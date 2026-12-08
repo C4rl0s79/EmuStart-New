@@ -58,7 +58,7 @@ buildów; `gog_check` kolejkuje `gog_ingest` przy gotowym magazynie. `ContentSto
 `write_gog_chunk`, `record_gog_chunk`, `find_gog_chunk`, `read_chunk_data`, serwowanie i GC `gog_chunk`;
 migracja 0002 = indeks `chunk_md5c(sha256)`. Serwer: `<gog_root>` = `<server_data>\store\gog`, osobny klient
 HTTPS dla CDN (bez tokenu, bez limitu 1 żądanie/s na host, 4 połączenia; allowlista `cdn.gog.com`,
-`gog-cdn-fastly.gog.com`, reszta po teście live). Testy wspólnie z `fake_gog.hpp` (atrapa wydzielona z testów
+`gog-cdn-fastly.gog.com`, `gog-cdn.gcdn.co` — hosty z `secure_link` w teście live 2026-12-08). Testy wspólnie z `fake_gog.hpp` (atrapa wydzielona z testów
 5a-3); testy migracji liczą najnowszą wersję zamiast stałej 1. Odstępstwa od planu: ponowienia według wspólnej
 reguły zadań (30 s · 2^n, najwyżej 6 h, 8 prób) zamiast 1 h / 6 h / 24 h; zapis chunka przez wspólny zapis
 atomowy (`FlushFileBuffers` + `MoveFileEx`) zamiast osobnego `.tmp`; bomba manifestu sprawdzana na tym samym

@@ -272,7 +272,8 @@ struct Server::Impl {
         // nic nie jest pobierane (decyzja użytkownika 2026-12-08).
         content.set_gog_root(cfg.data_dir / "store" / "gog");
         net::PublicHttpsOptions cdn_opt;
-        cdn_opt.allowed_hosts = {"cdn.gog.com", "gog-cdn-fastly.gog.com"};
+        cdn_opt.allowed_hosts = {"cdn.gog.com", "gog-cdn-fastly.gog.com",
+                                 "gog-cdn.gcdn.co"};          // test live 2026-12-08
         cdn_opt.max_response_bytes = std::size_t{64} << 20U;  // manifest depotu skompresowany, chunk ≤ 32 MiB
         cdn_opt.max_connections = gog::GogIngest::kParallel;
         gog_cdn = std::make_unique<net::PublicHttpsClient>(std::move(cdn_opt));

@@ -477,7 +477,7 @@ TEST_CASE("GogIngest [.live]: meta, manifesty i chunki gry z prawdziwego GOG", "
     api_opt.min_interval = std::chrono::milliseconds{1000};
     es::net::PublicHttpsClient http(std::move(api_opt));
     es::net::PublicHttpsOptions cdn_opt;
-    cdn_opt.allowed_hosts = {"cdn.gog.com", "gog-cdn-fastly.gog.com"};
+    cdn_opt.allowed_hosts = {"cdn.gog.com", "gog-cdn-fastly.gog.com", "gog-cdn.gcdn.co"};
     cdn_opt.max_response_bytes = std::size_t{64} << 20U;
     es::net::PublicHttpsClient cdn_http(std::move(cdn_opt));
     GogTransport transport = [&](const es::net::PublicRequest& r) { return http.send(r); };
