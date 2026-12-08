@@ -14,7 +14,9 @@
 #include "es/srv/app/media.hpp"
 #include "es/srv/app/packages.hpp"
 #include "es/srv/app/password.hpp"
+#include "es/srv/gog/gog_api.hpp"
 #include "es/srv/gog/gog_auth.hpp"
+#include "es/srv/gog/gog_sync.hpp"
 #include "es/srv/http/admin.hpp"
 #include "es/srv/http/events.hpp"
 #include "es/srv/http/http.hpp"
@@ -197,6 +199,8 @@ struct Server::Impl {
     // GOG (ADR 0001): klient HTTPS z allowlistą hostów GOG i logowanie serwera.
     std::unique_ptr<net::PublicHttpsClient> gog_http;
     std::unique_ptr<gog::GogAuth> gog_auth;
+    std::unique_ptr<gog::GogApi> gog_api;
+    std::unique_ptr<gog::GogSync> gog_sync;
     std::unique_ptr<http::TlsServer> server;
     // Panel lokalny (ADR 0019): powstaje po nasłuchu TLS, bo `enroll_uri` potrzebuje rzeczywistego portu.
     std::unique_ptr<app::AdminService> admin;
@@ -248,12 +252,19 @@ struct Server::Impl {
                                                [this] { return now(); });
         hub->set_jobs(&jobs);  // postęp zadań dla panelu lokalnego
         net::PublicHttpsOptions gog_opt;
-        gog_opt.allowed_hosts = {"auth.gog.com"};
+        gog_opt.allowed_hosts = {"auth.gog.com", "embed.gog.com", "api.gog.com", "content-system.gog.com"};
+        gog_opt.min_interval = std::chrono::milliseconds{1000};  // T-51: 1 żądanie/s na host
         gog_http = std::make_unique<net::PublicHttpsClient>(std::move(gog_opt));
         gog_auth = std::make_unique<gog::GogAuth>(
             db, secrets, [this](const net::PublicRequest& r) { return gog_http->send(r); },
             [this] { return now(); });
         hub->set_gog([this] { return gog_auth->auth_required(); });
+        gog_api = std::make_unique<gog::GogApi>(
+            *gog_auth, [this](const net::PublicRequest& r) { return gog_http->send(r); });
+        gog_sync = std::make_unique<gog::GogSync>(db, *gog_auth, *gog_api, jobs, [this] { return now(); });
+        executor.on(api::ServerJobKind::gog_library_refresh,
+                    [this](app::JobContext& c) { return gog_sync->library_refresh(c); });
+        executor.on(api::ServerJobKind::gog_check, [this](app::JobContext& c) { return gog_sync->check(c); });
     }
 
     // Pętla zadań w tle (ARCHITECTURE §5): jedna paczka pod `db_mutex`, muteks zwalniany między paczkami.
@@ -269,6 +280,9 @@ struct Server::Impl {
                 const std::int64_t t = now();
                 if (auto s = scheduler.tick(t); !s) {
                     std::cerr << "es-server: harmonogram: " << s.error().message << '\n';
+                }
+                if (auto s = gog_sync->tick(t); !s) {
+                    std::cerr << "es-server: harmonogram GOG: " << s.error().message << '\n';
                 }
                 auto job = executor.run_one(t);
                 if (!job) {
@@ -357,7 +371,8 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
                              port,
                              {api::ServerJobKind::gc}},  // rodzaje z obsługą zarejestrowaną w `executor`
             [raw] { return raw->now(); });
-        impl->admin_dispatcher = std::make_unique<http::AdminDispatcher>(*impl->admin, impl->gog_auth.get());
+        impl->admin_dispatcher =
+            std::make_unique<http::AdminDispatcher>(*impl->admin, impl->gog_auth.get(), impl->gog_sync.get());
         admin_ipc::ServerOptions po;
         po.pipe_name = *options.admin_pipe;
         po.console_session = options.admin_console_session;

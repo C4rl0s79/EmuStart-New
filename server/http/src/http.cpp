@@ -979,8 +979,19 @@ Response AdminDispatcher::handle(const Request& req, std::string_view actor) {
         return reply(gog_->status(),
                      [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });
     }
+    if (sync_ != nullptr && is(bhttp::verb::post, {"gog", "sync"})) {
+        if (auto bad = body_ok(32768)) {
+            return std::move(*bad);
+        }
+        const auto body = api::parse_gog_sync_request(req.body());
+        if (!body) {
+            return from_parse(body);
+        }
+        return reply(sync_->sync(*body),
+                     [](const auto& v) { return json_response(bhttp::status::accepted, api::to_json(v)); });
+    }
     if (gog_ != nullptr && is(bhttp::verb::delete_, {"gog", "account"})) {
-        return reply_void(gog_->disconnect(actor));
+        return reply_void(sync_ != nullptr ? sync_->disconnect(actor) : gog_->disconnect(actor));
     }
     if (is(bhttp::verb::get, {"secrets"})) {
         return reply(admin_->secrets(),

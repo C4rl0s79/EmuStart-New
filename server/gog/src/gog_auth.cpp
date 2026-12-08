@@ -268,6 +268,13 @@ GogResult<api::GogStatus> GogAuth::status() {
     s.gog_user_id = a->gog_user_id;
     s.products_owned = static_cast<int>(*owned);
     s.products_ingested = static_cast<int>(*ingested);
+    const auto refreshed = store_.last_library_refresh();
+    const auto next = store_.next_check();
+    if (!refreshed || !next) {
+        return std::unexpected(api::ErrorCode::internal);
+    }
+    s.last_library_refresh_at = *refreshed;
+    s.next_check_at = *next;
     const std::lock_guard lock(mu_);
     s.last_error = last_error_;
     return s;
@@ -399,6 +406,13 @@ GogResult<infra::SecretValue> GogAuth::access_token() {
         return std::unexpected(api::ErrorCode::gog_auth_required);
     }
     return cache_->access;
+}
+
+void GogAuth::expire(const infra::SecretValue& used) {
+    const std::lock_guard lock(mu_);
+    if (cache_ && crypto::ct_equal(cache_->access.reveal(), used.reveal())) {
+        cache_->expires_at = 0;
+    }
 }
 
 std::optional<api::GogAuthRequiredEvent> GogAuth::auth_required() const {

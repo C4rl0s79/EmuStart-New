@@ -228,6 +228,27 @@ DbResult<bool> JobStore::cancel(Id id, UnixMs now) {
     return *done;
 }
 
+DbResult<int> JobStore::cancel_kind(api::ServerJobKind kind, UnixMs now) {
+    auto tx = db_->begin();
+    ES_TRY(tx);
+    auto drop = db_->prepare(
+        "DELETE FROM job_checkpoints WHERE job_id IN (SELECT id FROM jobs WHERE kind = ?1 "
+        "AND state IN ('queued', 'running', 'paused', 'retry_wait'))");
+    ES_TRY(drop);
+    ES_TRY(drop->bind_text(1, api::to_string(kind)));
+    ES_TRY(run(drop));
+    auto s = db_->prepare(
+        "UPDATE jobs SET state = 'cancelled', updated_at = ?2 "
+        "WHERE kind = ?1 AND state IN ('queued', 'running', 'paused', 'retry_wait')");
+    ES_TRY(s);
+    ES_TRY(s->bind_text(1, api::to_string(kind)));
+    ES_TRY(s->bind_int(2, now));
+    ES_TRY(run(s));
+    const int n = db_->changes();
+    ES_TRY(tx->commit());
+    return n;
+}
+
 DbResult<std::optional<UnixMs>> JobStore::last_finished(api::ServerJobKind kind, std::string_view target) {
     auto s = db_->prepare(
         "SELECT MAX(updated_at) FROM jobs WHERE kind = ?1 AND target = ?2 "

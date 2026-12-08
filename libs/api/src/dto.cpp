@@ -2310,6 +2310,42 @@ ParseResult<GogStatus> parse_gog_status(std::string_view body) noexcept {
     });
 }
 
+ParseResult<GogSyncRequest> parse_gog_sync_request(std::string_view body) noexcept {
+    return parse_dto<GogSyncRequest>(body, 32768, [](const json::value& v) {
+        Scope o(v, "", {"job", "product_ids"});
+        GogSyncRequest out;
+        out.job = o->enum_of<ServerJobKind>("job");
+        if (out.job != ServerJobKind::gog_library_refresh && out.job != ServerJobKind::gog_check) {
+            invalid("/job", "tylko gog_library_refresh albo gog_check");
+        }
+        if (o->present("product_ids")) {
+            if (out.job != ServerJobKind::gog_check) {
+                invalid("/product_ids", "tylko dla gog_check");
+            }
+            auto ids =
+                read_unique_strings(o->child("product_ids"), "/product_ids", 1000, valid_gog_product_id);
+            auto sorted = ids;
+            std::ranges::sort(sorted);
+            if (std::ranges::adjacent_find(sorted) != sorted.end()) {
+                invalid("/product_ids", "powtórzony identyfikator");
+            }
+            out.product_ids = std::move(ids);
+        }
+        o.done();
+        return out;
+    });
+}
+
+ParseResult<JobsCreated> parse_jobs_created(std::string_view body) noexcept {
+    return parse_dto<JobsCreated>(body, kMaxResponseBody, [](const json::value& v) {
+        Scope o(v, "", {"job_ids"});
+        JobsCreated out;
+        out.job_ids = o->array("job_ids", 1000, read_id);
+        o.done();
+        return out;
+    });
+}
+
 ParseResult<SecretPut> parse_secret_put(std::string_view body) noexcept {
     return parse_dto<SecretPut>(body, 8192, [](const json::value& v) {
         Scope o(v, "", {"value"});
@@ -2472,6 +2508,18 @@ std::string to_json(const GogStatus& v) {
                              {"last_library_refresh_at", opt_value(v.last_library_refresh_at)},
                              {"next_check_at", opt_value(v.next_check_at)},
                              {"last_error", opt_value(v.last_error)}});
+}
+
+std::string to_json(const GogSyncRequest& v) {
+    json::object o{{"job", std::string(to_string(v.job))}};
+    if (v.product_ids) {
+        o["product_ids"] = json::array(v.product_ids->begin(), v.product_ids->end());
+    }
+    return dump(o);
+}
+
+std::string to_json(const JobsCreated& v) {
+    return dump(json::object{{"job_ids", json::array(v.job_ids.begin(), v.job_ids.end())}});
 }
 
 const SettingSpec* setting_spec(std::string_view key) noexcept {

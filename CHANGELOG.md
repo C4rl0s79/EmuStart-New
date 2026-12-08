@@ -5,6 +5,61 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 5a-3 — lista gier GOG i harmonogram sprawdzania (GogApi) (2026-12-07, zaakceptowany)
+
+Źródło: ADR 0001 („Zakres i harmonogram”), ARCHITECTURE §6.4 pkt 1–2 i 5, admin-local.yaml (`/admin/gog/sync`,
+`/admin/gog/status`, `DELETE /admin/gog/account`), openapi `GogSyncRequest`, `JobsCreated`, T-51, T-52, T-54.
+Zmienia / dodaje:
+- **`GogApi` (`es_srv_gog`):** żądania GET przez ten sam transport co `GogAuth`, `access_token` tylko w nagłówku
+  `Authorization`, nigdy w adresie:
+  - `owned()`: `embed.gog.com/user/data/games` → identyfikatory produktów (tylko cyfry, T-54; limit liczby);
+  - `product(pid)`: `api.gog.com/products/{pid}?expand=expanded_dlcs` → tytuł, `game_type` (`game`, `dlc`,
+    `pack`), identyfikatory DLC gry; 404 = produktu nie ma w API (paczka goodies, wycofany);
+  - `builds(pid)`: `content-system.gog.com/products/{pid}/os/windows/builds?generation=2` → buildy (id,
+    `generation`, data publikacji, gałąź); wybór: pierwszy bez gałęzi, inaczej pierwszy (koncepcja `_pick_build`);
+  - 401 → jedno wymuszone odświeżenie tokenu i powtórka; drugi 401 → `auth_required` i zdarzenie jak w 5a-2;
+  - limit rozmiaru odpowiedzi i walidacja pól przed zapisem do bazy.
+- **Klient HTTPS GOG w serwerze:** allowlista `auth.gog.com`, `embed.gog.com`, `api.gog.com`,
+  `content-system.gog.com`; `min_interval` 1 s na host (T-51), tego limitu nie obchodzi `/admin/gog/sync`.
+- **`gog_library_refresh` (co 24 h w `Scheduler`):** zapis w `gog_products`: posiadane → `owned = 1`, nieobecne na
+  liście → `owned = 0` (pobrane wersje zostają); nowy produkt dostaje metadane z `product(pid)` (1 żądanie/s,
+  wznawialnie z punktem kontrolnym), `kind`, `base_product_id` dla DLC (z listy DLC gry), `check_slot`
+  i `next_check_at`.
+- **Sloty (T-51):** okres = `gog.check_interval` dni, twarde minimum 1 dzień w kodzie niezależnie od ustawień;
+  `check_slot = SHA-256(pid) mod (okres w minutach)`; `next_check_at` = najbliższy moment slotu; zmiana interwału
+  przelicza sloty.
+- **`gog_check` (jedno zadanie na produkt, `target = pid`, tylko `kind = game`; DLC mają depoty w buildzie gry):**
+  zapis buildów w `gog_builds_seen`, `generation`, `last_checked_at`, `next_check_at` + okres; wybrany build inny
+  niż `current_build_id` → `gog_builds_seen.state = new` (podejmie go 5a-4; zadanie `gog_ingest` dodaje 5a-4); brak
+  buildu Windows → `last_error`, bez ponowień; błąd sieci → ponowienia po 1 h, 6 h, 24 h (§6.4 pkt 5).
+- **Takt harmonogramu GOG:** co minutę kolejkuje `gog_check` dla gier z `next_check_at <= now` (bez duplikatów,
+  `JobStore::enqueue`); gdy konto nie jest `connected`, nic nie kolejkuje.
+- **Panel lokalny:**
+  - `POST /admin/gog/sync`: DTO `GogSyncRequest` (walidacja wg openapi), 202 `JobsCreated`; konto niepołączone
+    albo `auth_required` → 409 `gog_auth_required`; zadanie tego samego rodzaju i celu już w kolejce → jego id;
+    `product_ids` spoza posiadanych gier → 422;
+  - `GET /admin/gog/status`: `last_library_refresh_at` (ostatnie zakończone odświeżenie) i `next_check_at`
+    (najbliższy termin);
+  - `DELETE /admin/gog/account`: zadania GOG w kolejce przechodzą w `cancelled`.
+- **Testy `fast`** z atrapą transportu: odświeżenie biblioteki (nowe, zniknięte, DLC z grą bazową, 404),
+  wznowienie po przerwaniu, sloty rozłożone w okresie, twarde minimum interwału, wybór buildu (gałąź pomijana, v1
+  rozpoznany po `generation`), 401 → odświeżenie → powtórka, drugi 401 → `auth_required`, token tylko
+  w nagłówku, `/admin/gog/sync` (409, 422, bez duplikatów), anulowanie przy odłączeniu. Ręczny test `[.live]`:
+  lista posiadanych gier i buildy jednej gry z prawdziwego GOG.
+
+Wykonanie: `GogApi` i `GogSync` w `es_srv_gog`; `GogAuth::expire` (wymuszone odświeżenie po 401)
+i publiczne `require_auth`; `GogStore` z operacjami na `gog_products` i `gog_builds_seen`; `JobStore::cancel_kind`.
+Metadane są wznawialne bez punktów kontrolnych: produkt bez `kind` to praca do zrobienia. Produkt, którego nie ma
+w API GOG (404) albo ma niezrozumiałą odpowiedź, dostaje `kind = unavailable`, żeby nie blokował reszty. Takt
+przesuwa `next_check_at` w chwili kolejkowania, więc nieudane sprawdzenie nie zapętla się co minutę. `/admin/gog/sync`
+dla więcej niż 1000 gier naraz zwraca `limit_exceeded` (`maxItems` kontraktu `JobsCreated`).
+
+Czego NIE dotyka:
+- manifestów, chunków i zadania `gog_ingest` (5a-4); nowy build jest tylko zapisany;
+- extras i klasyfikatora (5a-8), opisów (5a-9), grafik;
+- kolejności zakupów z `getFilteredProducts` (jest w GogGui, nie ma jej w specyfikacji);
+- ekranów `es-admin` (5a-10).
+
 ### Plan: Etap 5a-2 — logowanie serwera do GOG (GogAuth) (2026-12-07, zaakceptowany)
 
 Źródło: ADR 0001 („Konto i tokeny”), ADR 0019, admin-local.yaml (`/admin/gog/login/start`, `/finish`, `/status`,

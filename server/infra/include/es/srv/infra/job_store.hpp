@@ -66,6 +66,9 @@ public:
                                       domain::UnixMs now);
     // Aktywne zadanie → `cancelled`; punkty kontrolne są usuwane. false = zadanie nie było aktywne.
     [[nodiscard]] DbResult<bool> cancel(domain::Id id, domain::UnixMs now);
+    // Każde aktywne zadanie rodzaju `kind` → `cancelled` (np. zadania GOG po odłączeniu konta). Zwraca
+    // liczbę.
+    [[nodiscard]] DbResult<int> cancel_kind(api::ServerJobKind kind, domain::UnixMs now);
     // Czas ostatniego zakończenia (`completed`, `failed`, `cancelled`) zadania `kind` + `target`; nullopt =
     // nigdy. Podstawa terminów `Scheduler`.
     [[nodiscard]] DbResult<std::optional<domain::UnixMs>> last_finished(api::ServerJobKind kind,
