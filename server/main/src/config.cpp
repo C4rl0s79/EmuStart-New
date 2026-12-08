@@ -85,6 +85,10 @@ ListenAddress listen_of(const json::value& v, const std::string& field, bool any
 }  // namespace
 
 std::expected<ServerConfig, std::string> parse_config(std::string_view text) {
+    // Notatnik i `Set-Content -Encoding utf8` (PowerShell 5.1) dopisują BOM UTF-8.
+    if (text.starts_with("\xEF\xBB\xBF")) {
+        text.remove_prefix(3);
+    }
     try {
         boost::system::error_code ec;
         const json::value root = json::parse(text, ec);

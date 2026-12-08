@@ -38,6 +38,13 @@ class AdminState : public QObject {
     Q_PROPERTY(QVariantList devices READ devices NOTIFY devicesChanged)
     Q_PROPERTY(QVariantList jobs READ jobs NOTIFY jobsChanged)
     Q_PROPERTY(QVariantList settings READ settings NOTIFY settingsChanged)
+    // Konto GOG serwera: state, stateText, userId, owned, ingested, refreshed, nextCheck, error.
+    Q_PROPERTY(QVariantMap gog READ gog NOTIFY gogChanged)
+    // Strona logowania GOG z ostatniego `gogLoginStart` (QML otwiera ją w przeglądarce); pusta = brak
+    // logowania.
+    Q_PROPERTY(QString gogLoginUrl READ gogLoginUrl NOTIFY gogLoginUrlChanged)
+    // Opis trwającego wywołania (np. „Łączę z GOG”); pusty = panel na nic nie czeka.
+    Q_PROPERTY(QString busyText READ busyText NOTIFY busyChanged)
     // Ostatni utworzony kod (code, link, expiresAt) do pokazania raz.
     Q_PROPERTY(QVariantMap newCode READ newCode NOTIFY newCodeChanged)
 
@@ -59,6 +66,9 @@ public:
     [[nodiscard]] QVariantList jobs() const { return jobs_; }
     [[nodiscard]] QVariantList settings() const { return settings_; }
     [[nodiscard]] QVariantMap newCode() const { return new_code_; }
+    [[nodiscard]] QVariantMap gog() const { return gog_; }
+    [[nodiscard]] QString gogLoginUrl() const { return gog_login_url_; }
+    [[nodiscard]] QString busyText() const { return busy_text_; }
 
     // Łączy z serwerem na wątku roboczym (aplikacja; testy QML podstawiają dane przez `setSection`).
     void start(std::wstring pipe, std::filesystem::path server_image);
@@ -77,6 +87,11 @@ public:
     Q_INVOKABLE void startGc();
     Q_INVOKABLE void jobAction(qint64 jobId, const QString& action);
     Q_INVOKABLE void setSetting(const QString& key, int value);
+    Q_INVOKABLE void gogLoginStart();
+    // `url` = wklejony adres końcowy z `code=`; nie trafia do `lastAction` ani komunikatów.
+    Q_INVOKABLE void gogLoginFinish(const QString& url);
+    Q_INVOKABLE void gogSync(const QString& job);
+    Q_INVOKABLE void gogDisconnect();
 
 signals:
     void connectionChanged();
@@ -88,13 +103,16 @@ signals:
     void jobsChanged();
     void settingsChanged();
     void newCodeChanged();
+    void gogChanged();
+    void gogLoginUrlChanged();
+    void busyChanged();
     void lastActionChanged();
 
 private:
     explicit AdminState(QObject* parent = nullptr);
     void setMessage(const QString& m);
     template <class F>
-    void post(F&& f, const QString& testAction);
+    void post(F&& f, const QString& testAction, const QString& busyText = QStringLiteral("Czekam na serwer"));
     void applySection(const QString& name, const QVariantList& items);
     void eventsLoop();
 
@@ -102,6 +120,11 @@ private:
     QString message_;
     QVariantList requests_, users_, codes_, devices_, jobs_, settings_;
     QVariantMap new_code_;
+    QVariantMap gog_;
+    QString gog_login_url_;
+    QString gog_login_id_;
+    QString busy_text_;
+    int pending_ = 0;  // wywołania wysłane do wątku roboczego, jeszcze nie zakończone
     QString last_action_;
     QThread worker_;
     AdminWorker* core_ = nullptr;

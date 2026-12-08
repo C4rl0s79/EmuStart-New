@@ -36,6 +36,8 @@ class AdminWorker : public QObject {
     Q_OBJECT
 public:
     void connectTo(const std::wstring& pipe, const std::filesystem::path& image) {
+        pipe_ = pipe;
+        image_ = image;
         auto c = AdminClient::connect(pipe, image);
         if (!c) {
             emit failed(QStringLiteral("Nie da się połączyć z serwerem: ") + qs(c.error().message), true);
@@ -43,7 +45,7 @@ public:
         }
         client_ = std::make_unique<AdminClient>(std::move(*c));
         emit connected();
-        for (const char* s : {"requests", "users", "codes", "devices", "jobs", "settings"}) {
+        for (const char* s : {"requests", "users", "codes", "devices", "jobs", "settings", "gog"}) {
             refresh(QString::fromLatin1(s));
         }
     }
@@ -123,8 +125,29 @@ public:
                                           {"def", spec.def},
                                           {"range", QStringLiteral("%1–%2").arg(spec.min).arg(spec.max)}});
             }
+        } else if (section == QStringLiteral("gog")) {
+            auto r = client_->gog_status();
+            if (!report(r))
+                return;
+            out.push_back(gog_map(*r));
         }
         emit section_loaded(section, out);
+    }
+
+    static QVariantMap gog_map(const api::GogStatus& s) {
+        const QString state = qs(std::string(api::to_string(s.state)));
+        return QVariantMap{
+            {"state", state},
+            {"stateText", s.state == api::GogAccountState::connected ? QStringLiteral("połączone")
+                          : s.state == api::GogAccountState::auth_required
+                              ? QStringLiteral("wymaga logowania")
+                              : QStringLiteral("niepołączone")},
+            {"userId", s.gog_user_id ? qs(*s.gog_user_id) : QString()},
+            {"owned", s.products_owned},
+            {"ingested", s.products_ingested},
+            {"refreshed", s.last_library_refresh_at ? when(*s.last_library_refresh_at) : QStringLiteral("—")},
+            {"nextCheck", s.next_check_at ? when(*s.next_check_at) : QStringLiteral("—")},
+            {"error", s.last_error ? qs(*s.last_error) : QStringLiteral("—")}};
     }
 
     template <class T>
@@ -145,13 +168,24 @@ public:
         }
     }
 
+    // Przed każdą akcją: bez połączenia (serwer nie działał przy starcie albo padł) jedna próba połączenia.
+    bool ensure_connected() {
+        if (!client_) {
+            connectTo(pipe_, image_);
+        }
+        return client_ != nullptr;
+    }
+
     std::unique_ptr<AdminClient> client_;
+    std::wstring pipe_;
+    std::filesystem::path image_;
 
 signals:
     void connected();
     void failed(const QString& message, bool offline);
     void section_loaded(const QString& section, const QVariantList& items);
     void code_created(const QVariantMap& code);
+    void gog_login_started(const QString& login_id, const QString& url);
 };
 
 AdminState::AdminState(QObject* parent) : QObject(parent) {}
@@ -204,6 +238,14 @@ void AdminState::applySection(const QString& name, const QVariantList& items) {
     } else if (name == QStringLiteral("settings")) {
         settings_ = items;
         emit settingsChanged();
+    } else if (name == QStringLiteral("gog")) {
+        gog_ = items.value(0).toMap();
+        emit gogChanged();
+        if (gog_.value(QStringLiteral("state")) == QStringLiteral("connected") && !gog_login_url_.isEmpty()) {
+            gog_login_id_.clear();
+            gog_login_url_.clear();
+            emit gogLoginUrlChanged();
+        }
     }
 }
 
@@ -216,13 +258,32 @@ void AdminState::setSection(const QString& name, const QVariantList& items) {
 }
 
 template <class F>
-void AdminState::post(F&& f, const QString& testAction) {
+void AdminState::post(F&& f, const QString& testAction, const QString& busyText) {
     if (core_ == nullptr) {  // testy QML: bez serwera
         last_action_ = testAction;
         emit lastActionChanged();
         return;
     }
-    QMetaObject::invokeMethod(core_, std::forward<F>(f), Qt::QueuedConnection);
+    ++pending_;
+    busy_text_ = busyText;
+    emit busyChanged();
+    QMetaObject::invokeMethod(
+        core_,
+        [this, c = core_, f = std::forward<F>(f)]() mutable {
+            if (c->ensure_connected()) {
+                f();
+            }
+            QMetaObject::invokeMethod(
+                this,
+                [this] {
+                    if (--pending_ == 0) {
+                        busy_text_.clear();
+                        emit busyChanged();
+                    }
+                },
+                Qt::QueuedConnection);
+        },
+        Qt::QueuedConnection);
 }
 
 void AdminState::start(std::wstring pipe, std::filesystem::path server_image) {
@@ -251,8 +312,14 @@ void AdminState::start(std::wstring pipe, std::filesystem::path server_image) {
         new_code_ = code;
         emit newCodeChanged();
     });
+    connect(core_, &AdminWorker::gog_login_started, this, [this](const QString& id, const QString& url) {
+        gog_login_id_ = id;
+        gog_login_url_ = url;
+        emit gogLoginUrlChanged();
+    });
     worker_.start();
-    post([c = core_, p = pipe_, i = image_] { c->connectTo(p, i); }, {});
+    QMetaObject::invokeMethod(
+        core_, [c = core_, p = pipe_, i = image_] { c->connectTo(p, i); }, Qt::QueuedConnection);
 }
 
 // Kanał zdarzeń: zgłoszenie → odśwież zgłoszenia; postęp → zaktualizuj wiersz zadania na wątku UI.
@@ -273,7 +340,15 @@ void AdminState::eventsLoop() {
             if (!frame) {
                 continue;
             }
-            if (std::holds_alternative<api::EnrollRequestedEvent>(frame->data)) {
+            if (std::holds_alternative<api::GogAuthRequiredEvent>(frame->data)) {
+                QMetaObject::invokeMethod(
+                    this,
+                    [this] {
+                        setMessage(QStringLiteral("GOG wymaga ponownego logowania (sekcja GOG)"));
+                        refresh(QStringLiteral("gog"));
+                    },
+                    Qt::QueuedConnection);
+            } else if (std::holds_alternative<api::EnrollRequestedEvent>(frame->data)) {
                 QMetaObject::invokeMethod(
                     this, [this] { refresh(QStringLiteral("requests")); }, Qt::QueuedConnection);
             } else if (const auto* j = std::get_if<api::JobProgressEvent>(&frame->data)) {
@@ -379,6 +454,39 @@ void AdminState::jobAction(qint64 jobId, const QString& action) {
 void AdminState::setSetting(const QString& key, int value) {
     post([c = core_, k = utf8(key), value] { c->act(c->client_->set_setting(k, value), {"settings"}); },
          QStringLiteral("setSetting:") + key + QStringLiteral(":%1").arg(value));
+}
+
+void AdminState::gogLoginStart() {
+    post(
+        [c = core_] {
+            auto r = c->client_->gog_login_start();
+            if (r) {
+                emit c->gog_login_started(qs(r->login_id), qs(r->auth_url));
+            }
+            c->act(r, {});
+        },
+        QStringLiteral("gogLoginStart"));
+}
+
+void AdminState::gogLoginFinish(const QString& url) {
+    post([c = core_, id = utf8(gog_login_id_),
+          u = utf8(url.trimmed())] { c->act(c->client_->gog_login_finish(id, u), {"gog"}); },
+         QStringLiteral("gogLoginFinish"), QStringLiteral("Łączę z GOG"));
+}
+
+void AdminState::gogSync(const QString& job) {
+    const auto kind = api::parse<api::ServerJobKind>(utf8(job));
+    if (!kind ||
+        (*kind != api::ServerJobKind::gog_library_refresh && *kind != api::ServerJobKind::gog_check)) {
+        return;
+    }
+    post([c = core_, k = *kind] { c->act(c->client_->gog_sync(k), {"jobs", "gog"}); },
+         QStringLiteral("gogSync:") + job);
+}
+
+void AdminState::gogDisconnect() {
+    post([c = core_] { c->act(c->client_->gog_disconnect(), {"gog", "jobs"}); },
+         QStringLiteral("gogDisconnect"));
 }
 
 }  // namespace es::admin::ui

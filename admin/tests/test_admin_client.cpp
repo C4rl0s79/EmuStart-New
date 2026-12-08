@@ -75,3 +75,23 @@ TEST_CASE("AdminClient: konta, kody, zgloszenia, urzadzenia, zadania, ustawienia
     CHECK(c->set_setting("gog.check_interval", 99).error().status == 422);
     CHECK(c->set_setting("gog.check_interval", std::nullopt).value().values.at("gog.check_interval") == 7);
 }
+
+TEST_CASE("AdminClient: konto GOG bez polaczenia z GOG", "[fast][admin][gog]") {
+    Fixture f;
+    auto c = admin::AdminClient::connect(f.pipe, ipc::current_process_image());
+    REQUIRE(c.has_value());
+
+    CHECK(c->gog_status().value().state == api::GogAccountState::disconnected);
+    const auto start = c->gog_login_start().value();
+    CHECK(start.auth_url.starts_with("https://auth.gog.com/"));
+    CHECK(start.login_id.size() == 22);
+    // Adres spoza embed.gog.com odrzucony przed jakimkolwiek żądaniem do GOG; komunikat bez wklejonego
+    // adresu.
+    const auto bad = c->gog_login_finish(start.login_id, "https://example.com/?code=tajny-kod-123");
+    REQUIRE_FALSE(bad.has_value());
+    CHECK(bad.error().status / 100 == 4);
+    CHECK(bad.error().message.find("tajny-kod-123") == std::string::npos);
+    // Bez konta: synchronizacja → 409 gog_auth_required; odłączenie zawsze 204.
+    CHECK(c->gog_sync(api::ServerJobKind::gog_library_refresh).error().status == 409);
+    REQUIRE(c->gog_disconnect().has_value());
+}

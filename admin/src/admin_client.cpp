@@ -210,6 +210,49 @@ AdminResult<api::SettingsView> AdminClient::set_setting(const std::string& key, 
     return parsed(api::parse_settings_view(*body), "ustawienia");
 }
 
+AdminResult<api::GogStatus> AdminClient::gog_status() {
+    auto body = call(bhttp::verb::get, "gog/status", {}, 200);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return parsed(api::parse_gog_status(*body), "stan GOG");
+}
+
+AdminResult<api::GogLoginStart> AdminClient::gog_login_start() {
+    auto body = call(bhttp::verb::post, "gog/login/start", {}, 200);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return parsed(api::parse_gog_login_start(*body), "logowanie GOG");
+}
+
+AdminResult<api::GogStatus> AdminClient::gog_login_finish(const std::string& login_id,
+                                                          const std::string& redirect_url) {
+    auto body = call(bhttp::verb::post, "gog/login/finish",
+                     api::to_json(api::GogLoginFinish{login_id, redirect_url, std::nullopt}), 200);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return parsed(api::parse_gog_status(*body), "stan GOG");
+}
+
+AdminResult<api::JobsCreated> AdminClient::gog_sync(api::ServerJobKind job) {
+    auto body =
+        call(bhttp::verb::post, "gog/sync", api::to_json(api::GogSyncRequest{job, std::nullopt}), 202);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return parsed(api::parse_jobs_created(*body), "zadania GOG");
+}
+
+AdminResult<void> AdminClient::gog_disconnect() {
+    auto body = call(bhttp::verb::delete_, "gog/account", {}, 204);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return {};
+}
+
 AdminResult<ipc::PipeClient::Events> AdminClient::open_events() {
     auto c = ipc::PipeClient::connect(pipe_, image_, kConnectTimeout);
     if (!c) {
