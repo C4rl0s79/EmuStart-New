@@ -946,6 +946,7 @@ TEST_CASE("GogIngest v1 R5-03: nakladajace sie zakresy, falszywe rozmiary, jezyk
     CHECK(meta->depots[0].product_id == "10");  // pid w gameIDs
     CHECK(meta->depots[1].product_id == "30");
     CHECK(r->manifests.at(meta->depots[0].manifest) == "d.json");
+    CHECK(parse_v1_repository(repo, std::string(kV1PrefixFastly) + "10/windows/777/repository.json", "10"));
     CHECK_FALSE(parse_v1_repository(repo, "https://example.com/repository.json", "10"));
     CHECK_FALSE(parse_v1_repository(repo, std::string(kV1Prefix) + "10/../repository.json", "10"));
     json::value bad_name = repo;
@@ -1183,11 +1184,11 @@ TEST_CASE("GogIngest [.live]: build v1 z prawdziwego GOG, pliki z main.bin przez
             continue;
         }
         std::cout << "gra " << pid << ", build v1, etykieta '" << b->version_name << "'\n";
-        const bool link_ok = b->link.starts_with(kV1Prefix) && b->link.ends_with("/repository.json");
-        if (!link_ok) {
-            std::cout << "adres repository.json poza wzorcem: host "
-                      << b->link.substr(8, b->link.find('/', 8) - 8) << '\n';
-        }
+        const bool link_ok = (b->link.starts_with(kV1Prefix) || b->link.starts_with(kV1PrefixFastly)) &&
+                             b->link.ends_with("/repository.json");
+        // Adres bez zapytania (tam mógłby być podpis): host i ścieżka.
+        std::cout << "repository.json: " << b->link.substr(0, b->link.find('?'))
+                  << (b->link.find('?') == std::string::npos ? "" : " (+ zapytanie)") << '\n';
         REQUIRE(link_ok);
         auto repo = parse_v1_repository(get_doc(b->link, kMaxMetaBytes), b->link, pid);
         REQUIRE(repo.has_value());

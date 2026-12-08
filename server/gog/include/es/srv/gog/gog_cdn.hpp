@@ -99,6 +99,9 @@ struct DepotContent {
 // Gra v1 trzyma wszystkie pliki produktu w jednym `main.bin`; serwer przepisuje je na chunki 1 MiB w
 // kształcie v2 (koncepcja konwersji GogGui), więc dalej działa ścieżka v2 z 5a-4.
 inline constexpr std::string_view kV1Prefix = "https://cdn.gog.com/content-system/v1/manifests/";
+// Ten sam katalog na drugim hoście CDN (test live 2026-12-08: `link` buildów v1 wskazuje fastly).
+inline constexpr std::string_view kV1PrefixFastly =
+    "https://gog-cdn-fastly.gog.com/content-system/v1/manifests/";
 inline constexpr std::uint64_t kV1Chunk = std::uint64_t{1} << 20U;  // bajtów treści na chunk (jak w v2)
 inline constexpr std::uint64_t kV1Span = std::uint64_t{16} << 20U;  // jedno zapytanie Range najwyżej tyle
 inline constexpr std::uint64_t kV1Gap = std::uint64_t{256}

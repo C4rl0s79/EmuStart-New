@@ -439,8 +439,8 @@ std::string v1_manifest_id(std::string_view gid, std::string_view timestamp, std
 
 GogResult<V1Repository> parse_v1_repository(const json::value& v, std::string_view link,
                                             std::string_view pid) {
-    if (!link.starts_with(kV1Prefix) || !link.ends_with("/repository.json") ||
-        link.find_first_of("?#\\ {}") != std::string_view::npos ||
+    if ((!link.starts_with(kV1Prefix) && !link.starts_with(kV1PrefixFastly)) ||
+        !link.ends_with("/repository.json") || link.find_first_of("?#\\ {}") != std::string_view::npos ||
         link.find("..") != std::string_view::npos) {
         return bad();
     }
