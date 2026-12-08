@@ -108,7 +108,7 @@ struct StoredChunk {
     std::uint64_t csize = 0;
     api::ChunkCompression comp = api::ChunkCompression::none;
     api::ChunkLocation location = api::ChunkLocation::store;
-    std::filesystem::path path;  // tylko `store`: plik chunka w postaci przechowywanej
+    std::filesystem::path path;  // plik chunka w postaci przechowywanej (`store` albo `gog_chunk`)
 };
 
 // Otwarty plik chunka `store` do wysyłki strumieniem (ARCHITECTURE §5): rozmiar sprawdzony, treść nie czytana
@@ -117,6 +117,16 @@ struct ChunkFile {
     std::ifstream in;
     std::uint64_t csize = 0;
     ChunkLease lease;
+};
+
+// Chunk GOG (ADR 0016, `gog_chunk`): blob zlib z CDN pod `<gog_root>/chunks/<ab>/<cd>/<md5c>`, klucz dedupe
+// `(md5c, csize, size)` (T-47).
+struct GogChunk {
+    crypto::Md5Digest md5c{};
+    std::uint64_t csize = 0;
+    std::uint64_t size = 0;
+    crypto::Sha256Digest sha256{};
+    friend bool operator==(const GogChunk&, const GogChunk&) = default;
 };
 
 class ContentStore {
@@ -177,10 +187,39 @@ public:
     // transakcja.
     [[nodiscard]] ContentResult<void> revoke_now(domain::Id version_id, domain::UnixMs now);
 
+    // -------------------------------------------------------------------------- magazyn GOG (ADR 0016)
+    // `<gog_root>`; nullopt = brak magazynu GOG: chunki `gog_chunk` nie są serwowane ani sprzątane. Ustawiane
+    // przy starcie (przed wątkami), potem tylko czytane.
+    void set_gog_root(std::optional<std::filesystem::path> root) { gog_root_ = std::move(root); }
+    [[nodiscard]] const std::optional<std::filesystem::path>& gog_root() const noexcept { return gog_root_; }
+    // `chunks/<ab>/<cd>/<md5c hex>` względem `<gog_root>`.
+    [[nodiscard]] static std::filesystem::path gog_chunk_rel(const crypto::Md5Digest& md5c);
+    // Pełna weryfikacja bajtów chunka GOG bez bazy i zapisu (wolno wołać bez `db_mutex`): MD5 skompresowanego
+    // = `md5c`, inflate z limitem i dokładnym rozmiarem `size`, MD5 po dekompresji (gdy znane), SHA-256.
+    [[nodiscard]] static ContentResult<GogChunk> verify_gog_chunk(
+        std::span<const std::uint8_t> stored, const crypto::Md5Digest& md5c, std::uint64_t size,
+        const std::optional<crypto::Md5Digest>& md5);
+    // Zapis atomowy sprawdzonych bajtów do `<gog_root>` (nadpisuje: plik pod tą nazwą mógł być uszkodzony).
+    // Bez bazy.
+    [[nodiscard]] ContentResult<void> write_gog_chunk(const crypto::Md5Digest& md5c,
+                                                      std::span<const std::uint8_t> stored) const;
+    // Zapis atomowy pliku pomocniczego pod `<gog_root>` (manifesty depotów, stan pobierania); `rel` względna,
+    // bez `..`. Bez bazy.
+    [[nodiscard]] ContentResult<void> write_gog_file(const std::filesystem::path& rel,
+                                                     std::span<const std::uint8_t> bytes) const;
+    // Wiersze `chunks` (`gog_chunk`, `zlib`) i `chunk_md5c` dla chunka zapisanego `write_gog_chunk`.
+    [[nodiscard]] ContentResult<void> record_gog_chunk(const GogChunk& chunk);
+    // Dedupe: SHA-256 chunka o kluczu `(md5c, csize, size)` z wierszem w `chunks`; nullopt = brak.
+    [[nodiscard]] ContentResult<std::optional<crypto::Sha256Digest>> find_gog_chunk(
+        const crypto::Md5Digest& md5c, std::uint64_t csize, std::uint64_t size);
+    // Treść chunka po dekompresji ze sprawdzeniem rozmiaru i SHA-256 (`store` albo `gog_chunk`; bez bazy).
+    [[nodiscard]] ContentResult<std::vector<std::uint8_t>> read_chunk_data(const StoredChunk& chunk) const;
+
     // ----------------------------------------------------------------------------- GC (ARCHITECTURE §6.4)
-    // Fazy 1–3: wygasłe `retiring` → `retired`; chunki `store` i manifesty spoza wersji `current`, `staging`,
-    // `retiring` → zamrożona lista `gc/<run_id>.bin` i wiersz `gc_runs`. Wołający zapewnia wyłączność z
-    // zapisem magazynu (przesłane, a jeszcze nie w wersji, wyglądają jak śmieci).
+    // Fazy 1–3: wygasłe `retiring` → `retired`; chunki `store`, `gog_chunk` (gdy jest magazyn GOG) i
+    // manifesty spoza wersji `current`, `staging`, `retiring` → zamrożona lista `gc/<run_id>.bin` i wiersz
+    // `gc_runs`. Wołający zapewnia wyłączność z zapisem magazynu (przesłane, a jeszcze nie w wersji,
+    // wyglądają jak śmieci).
     [[nodiscard]] ContentResult<GcRun> gc_freeze(domain::UnixMs now);
     // Faza 4: do `batch` wpisów od `run.position`. Pomija czytane chunki i treść wersji dodanych po
     // zamrożeniu. Zwraca stan po paczce albo nullopt, gdy lista się skończyła.
@@ -190,9 +229,12 @@ public:
                                                 std::string_view error = {});
 
 private:
+    [[nodiscard]] DbResult<void> remove_gog_chunk(const crypto::Sha256Digest& sha);
+
     std::filesystem::path dir_;
     Database* db_;
     ReadLeases leases_;
+    std::optional<std::filesystem::path> gog_root_;
 };
 
 }  // namespace es::srv::infra

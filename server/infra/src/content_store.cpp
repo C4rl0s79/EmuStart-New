@@ -44,6 +44,10 @@ std::span<const std::byte> bytes_of(const Digest& d) noexcept {
     return std::as_bytes(std::span(d));
 }
 
+std::span<const std::byte> bytes_of(const crypto::Md5Digest& d) noexcept {
+    return std::as_bytes(std::span(d));
+}
+
 Digest digest_of(const std::vector<std::byte>& blob) {
     Digest d{};
     if (blob.size() == d.size()) {
@@ -59,6 +63,19 @@ std::string hex_of(const Digest& d) {
 std::filesystem::path chunk_rel(const Digest& d) {
     const std::string h = hex_of(d);
     return std::filesystem::path("chunks") / h.substr(0, 2) / h.substr(2, 2) / h;
+}
+
+std::filesystem::path md5_rel(const crypto::Md5Digest& d) {
+    const std::string h = crypto::to_hex(d);
+    return std::filesystem::path("chunks") / h.substr(0, 2) / h.substr(2, 2) / h;
+}
+
+crypto::Md5Digest md5_of(const std::vector<std::byte>& b) {
+    crypto::Md5Digest d{};
+    if (b.size() == d.size()) {
+        std::memcpy(d.data(), b.data(), d.size());
+    }
+    return d;
 }
 
 std::filesystem::path document_rel(std::string_view kind, const Digest& d) {
@@ -409,6 +426,26 @@ ContentResult<std::optional<StoredChunk>> ContentStore::find_chunk(const Digest&
     std::optional<StoredChunk> out = *found;
     if (out && out->location == api::ChunkLocation::store) {
         out->path = dir_ / chunk_rel(sha);  // ścieżka zawsze z hasha, nigdy z bazy
+    } else if (out && out->location == api::ChunkLocation::gog_chunk) {
+        if (!gog_root_) {
+            return std::optional<StoredChunk>{};  // brak magazynu GOG: chunka nie da się serwować
+        }
+        auto m = db_->prepare(
+            "SELECT md5c FROM chunk_md5c WHERE sha256 = ?1 AND csize = ?2 AND size = ?3 LIMIT 1");
+        const auto md5c = [&]() -> DbResult<std::optional<crypto::Md5Digest>> {
+            ES_TRY(m);
+            ES_TRY(m->bind_blob(1, bytes_of(sha)));
+            ES_TRY(m->bind_int(2, static_cast<std::int64_t>(out->csize)));
+            ES_TRY(m->bind_int(3, static_cast<std::int64_t>(out->size)));
+            auto row = first_row(m);
+            ES_TRY(row);
+            return *row ? std::optional(md5_of(m->column_blob(0))) : std::nullopt;
+        }();
+        ES_TRY(md5c.transform_error(from_db));
+        if (!*md5c) {
+            return std::optional<StoredChunk>{};
+        }
+        out->path = *gog_root_ / md5_rel(**md5c);  // nazwa z md5c, katalog z konfiguracji
     }
     return out;
 }
@@ -538,9 +575,9 @@ ContentResult<std::string> ContentStore::read_manifest(const Digest& sha) const 
 
 ContentResult<ChunkFile> ContentStore::open_chunk(const StoredChunk& chunk) {
     ChunkFile out{std::ifstream{}, chunk.csize, leases_.acquire(chunk.sha256)};
-    if (chunk.location != api::ChunkLocation::store ||
-        chunk.csize > manifest::max_zlib_csize(manifest::kMaxChunkSize)) {
-        return fail(ContentErrc::missing, "chunk poza magazynem store");
+    if ((chunk.location != api::ChunkLocation::store && chunk.location != api::ChunkLocation::gog_chunk) ||
+        chunk.path.empty() || chunk.csize > manifest::max_zlib_csize(manifest::kMaxChunkSize)) {
+        return fail(ContentErrc::missing, "chunk poza magazynem serwera");
     }
     out.in.open(chunk.path, std::ios::binary | std::ios::ate);
     if (!out.in || static_cast<std::uint64_t>(static_cast<std::streamoff>(out.in.tellg())) != chunk.csize) {
@@ -548,6 +585,113 @@ ContentResult<ChunkFile> ContentStore::open_chunk(const StoredChunk& chunk) {
     }
     out.in.seekg(0);
     return out;
+}
+
+std::filesystem::path ContentStore::gog_chunk_rel(const crypto::Md5Digest& md5c) {
+    return md5_rel(md5c);
+}
+
+ContentResult<GogChunk> ContentStore::verify_gog_chunk(std::span<const std::uint8_t> stored,
+                                                       const crypto::Md5Digest& md5c, std::uint64_t size,
+                                                       const std::optional<crypto::Md5Digest>& md5) {
+    if (size == 0 || size > manifest::kMaxChunkSize || stored.size() > manifest::max_zlib_csize(size)) {
+        return fail(ContentErrc::invalid, "rozmiar chunka GOG poza limitem");
+    }
+    if (crypto::md5(stored) != md5c) {
+        return fail(ContentErrc::invalid, "MD5 skompresowanego chunka GOG niezgodny z nazwą");
+    }
+    auto data = manifest::inflate_chunk(stored, size);  // dokładnie `size` bajtów (R5-03)
+    if (!data) {
+        return fail(data.error());
+    }
+    if (md5 && crypto::md5(*data) != *md5) {
+        return fail(ContentErrc::invalid, "MD5 chunka GOG po dekompresji niezgodny");
+    }
+    return GogChunk{md5c, stored.size(), size, crypto::sha256(*data)};
+}
+
+ContentResult<void> ContentStore::write_gog_chunk(const crypto::Md5Digest& md5c,
+                                                  std::span<const std::uint8_t> stored) const {
+    return write_gog_file(md5_rel(md5c), stored);
+}
+
+ContentResult<void> ContentStore::write_gog_file(const std::filesystem::path& rel,
+                                                 std::span<const std::uint8_t> stored) const {
+    if (!gog_root_) {
+        return fail(ContentErrc::missing, "brak magazynu GOG");
+    }
+    if (rel.empty() || rel.has_root_path() ||
+        std::ranges::any_of(rel, [](const auto& seg) { return seg == ".."; })) {
+        return fail(ContentErrc::invalid, "ścieżka spoza magazynu GOG");
+    }
+    const std::filesystem::path path = *gog_root_ / rel;
+    std::error_code ec;
+    std::filesystem::create_directories(path.parent_path(), ec);
+    if (detail::write_file_atomic(path, stored) != detail::AtomicWrite::ok) {
+        return fail(ContentErrc::io_error, "zapis chunka GOG nie powiódł się");
+    }
+    return {};
+}
+
+ContentResult<void> ContentStore::record_gog_chunk(const GogChunk& c) {
+    auto tx = db_->begin();
+    if (!tx) {
+        return std::unexpected(from_db(tx.error()));
+    }
+    const auto put = [&]() -> DbResult<void> {
+        auto ch = db_->prepare(
+            "INSERT INTO chunks(sha256, size, csize, comp, loc_kind) VALUES(?1, ?2, ?3, 'zlib', 'gog_chunk') "
+            "ON CONFLICT(sha256) DO NOTHING");
+        ES_TRY(ch);
+        ES_TRY(ch->bind_blob(1, bytes_of(c.sha256)));
+        ES_TRY(ch->bind_int(2, static_cast<std::int64_t>(c.size)));
+        ES_TRY(ch->bind_int(3, static_cast<std::int64_t>(c.csize)));
+        ES_TRY(run(ch));
+        auto m = db_->prepare(
+            "INSERT INTO chunk_md5c(md5c, csize, size, sha256) VALUES(?1, ?2, ?3, ?4) "
+            "ON CONFLICT(md5c, csize, size) DO NOTHING");
+        ES_TRY(m);
+        ES_TRY(m->bind_blob(1, bytes_of(c.md5c)));
+        ES_TRY(m->bind_int(2, static_cast<std::int64_t>(c.csize)));
+        ES_TRY(m->bind_int(3, static_cast<std::int64_t>(c.size)));
+        ES_TRY(m->bind_blob(4, bytes_of(c.sha256)));
+        return run(m);
+    };
+    ES_TRY(put().transform_error(from_db));
+    return tx->commit().transform_error(from_db);
+}
+
+ContentResult<std::optional<Digest>> ContentStore::find_gog_chunk(const crypto::Md5Digest& md5c,
+                                                                  std::uint64_t csize, std::uint64_t size) {
+    auto s = db_->prepare(
+        "SELECT m.sha256 FROM chunk_md5c m JOIN chunks c ON c.sha256 = m.sha256 "
+        "WHERE m.md5c = ?1 AND m.csize = ?2 AND m.size = ?3");
+    const auto found = [&]() -> DbResult<std::optional<Digest>> {
+        ES_TRY(s);
+        ES_TRY(s->bind_blob(1, bytes_of(md5c)));
+        ES_TRY(s->bind_int(2, static_cast<std::int64_t>(csize)));
+        ES_TRY(s->bind_int(3, static_cast<std::int64_t>(size)));
+        auto row = first_row(s);
+        ES_TRY(row);
+        return *row ? std::optional(digest_of(s->column_blob(0))) : std::nullopt;
+    }();
+    return found.transform_error(from_db);
+}
+
+ContentResult<std::vector<std::uint8_t>> ContentStore::read_chunk_data(const StoredChunk& chunk) const {
+    if (chunk.path.empty() || chunk.csize > manifest::max_zlib_csize(manifest::kMaxChunkSize)) {
+        return fail(ContentErrc::missing, "chunk bez pliku");
+    }
+    const auto bytes = read_file(chunk.path, chunk.csize);
+    if (!bytes || bytes->size() != chunk.csize) {
+        return fail(ContentErrc::io_error, "brak albo zły rozmiar pliku chunka");
+    }
+    auto data = manifest::verify_chunk(manifest::Chunk{chunk.sha256, 0, chunk.size, chunk.csize, chunk.comp},
+                                       as_u8(*bytes));
+    if (!data) {
+        return fail(data.error());
+    }
+    return std::move(*data);
 }
 
 ContentResult<api::UpdateCheckResponse> ContentStore::check_updates(
@@ -660,6 +804,7 @@ namespace {
 
 constexpr std::uint8_t kGcChunk = 0;
 constexpr std::uint8_t kGcManifest = 1;
+constexpr std::uint8_t kGcGogChunk = 2;  // chunk `gog_chunk`: wiersze i plik(i) w `<gog_root>`
 constexpr std::size_t kGcRecord = 1 + sizeof(Digest);
 constexpr std::uintmax_t kMaxGcListBytes = std::uintmax_t{2} * manifest::kMaxChunks * kGcRecord;
 
@@ -728,6 +873,16 @@ ContentResult<GcRun> ContentStore::gc_freeze(UnixMs now) {
                         }
                     })
                .transform_error(from_db));
+    if (gog_root_) {
+        ES_TRY(for_rows(*db_, "SELECT sha256 FROM chunks WHERE loc_kind = 'gog_chunk'", std::nullopt,
+                        [&](const Statement& st) {
+                            const Digest d = digest_of(st.column_blob(0));
+                            if (!std::ranges::binary_search(live, d)) {
+                                add(kGcGogChunk, d);
+                            }
+                        })
+                   .transform_error(from_db));
+    }
     ES_TRY(for_rows(*db_,
                     "SELECT m.sha256 FROM manifests m WHERE NOT EXISTS (SELECT 1 FROM version_units u "
                     "JOIN package_versions v ON v.id = u.version_id WHERE u.manifest_sha256 = m.sha256 "
@@ -793,11 +948,21 @@ ContentResult<std::optional<GcRun>> ContentStore::gc_delete(const GcRun& run_sta
         const auto* rec = reinterpret_cast<const std::uint8_t*>(list->data()) + (i * kGcRecord);  // NOLINT
         Digest sha{};
         std::memcpy(sha.data(), rec + 1, sha.size());  // NOLINT(*-pointer-arithmetic)
-        const bool is_chunk = rec[0] == kGcChunk;      // NOLINT(*-pointer-arithmetic)
+        const std::uint8_t kind = rec[0];              // NOLINT(*-pointer-arithmetic)
+        const bool is_chunk = kind != kGcManifest;
         if (std::ranges::binary_search(is_chunk ? protected_chunks : protected_manifests, sha)) {
             continue;
         }
         DbResult<void> removed;
+        if (kind == kGcGogChunk) {
+            if (!gog_root_) {
+                continue;  // magazyn GOG zniknął z konfiguracji: nic nie usuwamy
+            }
+            const auto remove_gog = [&] { removed = remove_gog_chunk(sha); };
+            (void)leases_.remove_if_unleased(sha, remove_gog);
+            ES_TRY(removed.transform_error(from_db));
+            continue;
+        }
         const auto remove = [&] {
             auto del =
                 db_->prepare(is_chunk ? Sql{"DELETE FROM chunks WHERE sha256 = ?1 AND loc_kind = 'store'"}
@@ -824,6 +989,37 @@ ContentResult<std::optional<GcRun>> ContentStore::gc_delete(const GcRun& run_sta
         return std::nullopt;
     }
     return GcRun{run_state.run_id, run_state.max_version_id, end};
+}
+
+DbResult<void> ContentStore::remove_gog_chunk(const Digest& sha) {
+    std::vector<crypto::Md5Digest> names;
+    auto q = db_->prepare("SELECT md5c FROM chunk_md5c WHERE sha256 = ?1");
+    ES_TRY(q);
+    ES_TRY(q->bind_blob(1, bytes_of(sha)));
+    for (;;) {
+        auto row = q->step();
+        ES_TRY(row);
+        if (!*row) {
+            break;
+        }
+        names.push_back(md5_of(q->column_blob(0)));
+    }
+    auto tx = db_->begin();
+    ES_TRY(tx);
+    auto c = db_->prepare("DELETE FROM chunks WHERE sha256 = ?1 AND loc_kind = 'gog_chunk'");
+    ES_TRY(c);
+    ES_TRY(c->bind_blob(1, bytes_of(sha)));
+    ES_TRY(run(c));
+    auto m = db_->prepare("DELETE FROM chunk_md5c WHERE sha256 = ?1");
+    ES_TRY(m);
+    ES_TRY(m->bind_blob(1, bytes_of(sha)));
+    ES_TRY(run(m));
+    ES_TRY(tx->commit());
+    for (const auto& n : names) {  // najpierw wiersze, potem pliki: nigdy wiersz bez pliku
+        std::error_code ec;
+        std::filesystem::remove(*gog_root_ / md5_rel(n), ec);
+    }
+    return {};
 }
 
 ContentResult<void> ContentStore::gc_finish(Id run_id, UnixMs now, std::string_view error) {

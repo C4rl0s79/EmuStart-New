@@ -169,6 +169,17 @@ app::JobStep GogSync::check(app::JobContext& ctx) {
     if (auto r = store_.record_check(pid, list, picked, ctx.now(), error); !r) {
         return retry("baza: " + r.error().message);
     }
+    if (ingest_ready_ && ingest_ready_()) {  // 5a-4: nowy build do pobrania, gdy jest magazyn GOG
+        auto fresh = store_.new_build(pid);
+        if (!fresh) {
+            return retry("baza: " + fresh.error().message);
+        }
+        if (*fresh) {
+            if (auto r = jobs_->enqueue(api::ServerJobKind::gog_ingest, pid, 0, ctx.now(), ctx.now()); !r) {
+                return retry("baza: " + r.error().message);
+            }
+        }
+    }
     return {};
 }
 

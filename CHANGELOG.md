@@ -5,6 +5,70 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 5a-4 — pobieranie gier GOG v2 (GogIngest) (2026-12-08, zaakceptowany)
+
+Źródło: ADR 0001, ADR 0016 („Lokalizacja chunka”, układ magazynu GOG), ARCHITECTURE §6.4 pkt 3–5,
+es-manifest-v1 §3–5 i §8, server-schema.md (`chunks`, `chunk_md5c`), THREAT-MODEL T-47, T-50, T-52, T-56,
+R5-02, R5-03, R5-05, R5-06. Zmienia / dodaje:
+- **Magazyn GOG serwera (`<gog_root>`):** katalog ze znacznikiem `archive.json` `{"format":"es-server-gog-store",
+  "version":1}`; chunki pod `chunks/<ab>/<cd>/<md5c>` (bloby zlib jak z CDN), surowe manifesty depotów pod
+  `manifests/depot/<ab>/<cd>/<id>.json` po `strip_secrets` (do wznowienia). Bez magazynu pobieranie nie startuje
+  (decyzja niżej).
+- **`GogIngest` (zadanie `gog_ingest`, jedna gra naraz, `target = pid`), dla buildu w stanie `new`:**
+  - meta buildu z adresu `link` z listy buildów (tylko `https://cdn.gog.com/content-system/v2/meta/…`), inflate
+    z limitem; depoty Windows gry i **posiadanych** DLC (inne DLC GOG i tak nie wyda); zależności (redist) tylko
+    zapisane do 5a-7;
+  - manifesty depotów: inflate z limitem 256 MiB (R5-03), `safe_rel`, `strip_secrets` (R5-05), zapis w magazynie;
+  - chunki: najpierw `chunk_md5c` po `(md5c, csize, size)` (T-47, R5-06), potem plik w magazynie bez wiersza
+    (sprawdzony jak pobrany), na końcu CDN: `secure_link` (`content-system.gog.com/products/{pid}/secure_link`,
+    token w nagłówku), host z odpowiedzi tylko z allowlisty, tylko HTTPS (R5-02); pobranie do pliku `.tmp`
+    (4 połączenia naraz, 1 gra naraz);
+  - weryfikacja każdego chunka: MD5 skompresowanego = `md5c` → inflate z limitem i dokładnym rozmiarem `size`
+    → MD5 po dekompresji (gdy znane) → SHA-256; potem `fsync` → `rename` → wiersze `chunks` (`gog_chunk`,
+    `comp = zlib`) i `chunk_md5c`;
+  - małe pliki z `sfcRef` w 5a-4 przez własne chunki (kontener SFC dopiero w 5a-5);
+  - EsManifest na jednostkę (grupa depotów o tym samym kluczu: produkt, języki, bitowość; koncepcja
+    `depot_group_key`), SHA-256 każdego pliku liczony z treści chunków, flaga `support`; EsIndex `gog:<pid>`
+    (`release.label` = `version_name`, `source` = `gog_build` z `build_id`, `install.dir` z meta) →
+    `stage_version` → `commit_version` (stara wersja `retiring` na 24 h); `current_build_id` produktu, stan
+    buildu `ingested`;
+  - wznawialnie paczkami (punkty kontrolne; chunk z wierszem w bazie to praca zrobiona); błąd → bieżąca wersja
+    zostaje, ponowienia po 1 h, 6 h, 24 h; 401 → jak w 5a-3.
+- **`gog_check`** kolejkuje `gog_ingest`, gdy wybrany build jest `new`, a magazyn GOG istnieje.
+- **`ContentStore`:** serwowanie chunków `gog_chunk` (`find_chunk`, `open_chunk` z `<gog_root>`); GC usuwa
+  nieużywane chunki `gog_chunk` i ich pliki z `<gog_root>` (nigdy poza nim).
+- **Klient HTTPS GOG:** allowlista o `cdn.gog.com` i hosty CDN z `secure_link` (dokładna lista po teście live).
+- **Testy `fast`** z atrapą GOG/CDN: pełne pobranie małej gry z DLC (posiadane / nieposiadane), wznowienie po
+  przerwaniu, dedupe po `chunk_md5c` i ten sam `md5c` z innym rozmiarem (R5-06), bomby: manifest 256 MiB + 1,
+  chunk z fałszywym `size` (R5-03), zły MD5 i zły host / `http` w `secure_link` (R5-02), `clientSecret`
+  w manifeście nie trafia do magazynu ani API (R5-05), ścieżka `..` w manifeście, serwowanie chunka `gog_chunk`
+  klientowi, GC. Ręczny `[.live]`: meta, manifesty i kilka pierwszych chunków jednej gry do katalogu
+  tymczasowego (skrypt `tools\gog-live-test.ps1`).
+
+Decyzja użytkownika: pobieranie na serwerze rusza dopiero po przejęciu archiwum GogGui (5b), które tworzy magazyn
+GOG jedną zmianą nazwy; do tego czasu nowe buildy czekają w stanie `new`, a kod sprawdzają testy i test live do
+katalogu tymczasowego (wariant „pobieranie od razu” do `<server_data>\store\gog` odrzucony: przejęcie musiałoby
+łączyć dwa magazyny).
+
+Wykonanie (2026-12-08): `es_srv_gog` — `gog_cdn` (formaty v2 bez sieci: dokument zlib albo czysty JSON z limitem,
+`strip_secrets` z kluczami GogGui i `clientSecret`, meta, manifest depotu, klucz jednostki `<pid>:<16 hex>`),
+`GogIngest` (fazy start → chunki → koniec, stan w `<gog_root>/work/<pid>/`: `meta.json` i `files.bin` z SHA-256
+plików), `GogApi::secure_link` (adresy `https`, najpierw fastly; `http` odrzucane), `version_name` i `link` z listy
+buildów; `gog_check` kolejkuje `gog_ingest` przy gotowym magazynie. `ContentStore`: `verify_gog_chunk`,
+`write_gog_chunk`, `record_gog_chunk`, `find_gog_chunk`, `read_chunk_data`, serwowanie i GC `gog_chunk`;
+migracja 0002 = indeks `chunk_md5c(sha256)`. Serwer: `<gog_root>` = `<server_data>\store\gog`, osobny klient
+HTTPS dla CDN (bez tokenu, bez limitu 1 żądanie/s na host, 4 połączenia; allowlista `cdn.gog.com`,
+`gog-cdn-fastly.gog.com`, `gog-cdn.gcdn.co` — hosty z `secure_link` w teście live 2026-12-08). Testy wspólnie z `fake_gog.hpp` (atrapa wydzielona z testów
+5a-3); testy migracji liczą najnowszą wersję zamiast stałej 1. Odstępstwa od planu: ponowienia według wspólnej
+reguły zadań (30 s · 2^n, najwyżej 6 h, 8 prób) zamiast 1 h / 6 h / 24 h; zapis chunka przez wspólny zapis
+atomowy (`FlushFileBuffers` + `MoveFileEx`) zamiast osobnego `.tmp`; bomba manifestu sprawdzana na tym samym
+mechanizmie z małym limitem (stała 256 MiB w kodzie), bez generowania 256 MiB w teście.
+
+Czego NIE dotyka:
+- kontenera SFC (5a-5), gier v1 / `main.bin` (5a-6: build v1 zostaje `new` z `last_error`), redist `gogr:*`
+  (5a-7), extras (5a-8), opisów (5a-9), ekranów `es-admin` (5a-10);
+- przejęcia archiwum GogGui (5b) ani tworzenia magazynu GOG z panelu.
+
 ### Plan: Etap 5a-3 — lista gier GOG i harmonogram sprawdzania (GogApi) (2026-12-07, zaakceptowany)
 
 Źródło: ADR 0001 („Zakres i harmonogram”), ARCHITECTURE §6.4 pkt 1–2 i 5, admin-local.yaml (`/admin/gog/sync`,

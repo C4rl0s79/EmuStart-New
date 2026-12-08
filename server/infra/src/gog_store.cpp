@@ -193,6 +193,53 @@ DbResult<void> GogStore::set_next_check(std::string_view product_id, std::int64_
     return run(s);
 }
 
+DbResult<std::optional<std::string>> GogStore::new_build(std::string_view product_id) {
+    auto s = db_->prepare(
+        "SELECT build_id FROM gog_builds_seen WHERE product_id = ?1 AND os = 'windows' AND state = 'new' "
+        "ORDER BY date_published DESC LIMIT 1");
+    ES_TRY(s);
+    ES_TRY(s->bind_text(1, product_id));
+    auto out = ids(s);
+    ES_TRY(out);
+    return out->empty() ? std::nullopt : std::optional(out->front());
+}
+
+DbResult<void> GogStore::finish_ingest(std::string_view product_id, std::string_view build_id) {
+    auto tx = db_->begin();
+    ES_TRY(tx);
+    auto p = db_->prepare(
+        "UPDATE gog_products SET current_build_id = ?2, last_error = NULL WHERE product_id = ?1");
+    ES_TRY(p);
+    ES_TRY(p->bind_text(1, product_id));
+    ES_TRY(p->bind_text(2, build_id));
+    ES_TRY(run(p));
+    auto b = db_->prepare(
+        "UPDATE gog_builds_seen SET state = 'ingested' WHERE product_id = ?1 AND os = 'windows' AND build_id "
+        "= ?2");
+    ES_TRY(b);
+    ES_TRY(b->bind_text(1, product_id));
+    ES_TRY(b->bind_text(2, build_id));
+    ES_TRY(run(b));
+    return tx->commit();
+}
+
+DbResult<void> GogStore::set_error(std::string_view product_id, std::string_view error) {
+    auto s = db_->prepare("UPDATE gog_products SET last_error = ?2 WHERE product_id = ?1");
+    ES_TRY(s);
+    ES_TRY(s->bind_text(1, product_id));
+    ES_TRY(s->bind_text(2, error));
+    return run(s);
+}
+
+DbResult<std::vector<std::string>> GogStore::owned_dlcs(std::string_view base_product_id) {
+    auto s = db_->prepare(
+        "SELECT product_id FROM gog_products WHERE owned = 1 AND kind = 'dlc' AND base_product_id = ?1 "
+        "ORDER BY product_id");
+    ES_TRY(s);
+    ES_TRY(s->bind_text(1, base_product_id));
+    return ids(s);
+}
+
 DbResult<std::vector<std::string>> GogStore::owned_games() {
     auto s = db_->prepare(
         "SELECT product_id FROM gog_products WHERE owned = 1 AND kind = 'game' ORDER BY product_id");

@@ -99,6 +99,7 @@ chunks(sha256 BLOB PK, size INTEGER, csize INTEGER, comp TEXT,  -- ChunkCompress
        verified_at INTEGER) WITHOUT ROWID             IDX(loc_file_id)
 chunk_md5c(md5c BLOB, csize INTEGER, size INTEGER, sha256 BLOB NOT NULL,
            PK(md5c, csize, size)) WITHOUT ROWID       -- GOG: MD5 skompresowanego = nazwa pliku w <gog_root>/chunks/ab/cd/ (T-47)
+           IDX(sha256)                                -- migracja 0002: serwowanie i GC `gog_chunk` po SHA-256
 gc_runs(id PK, started_at, phase TEXT, frozen_list_path TEXT, finished_at, error)
 ```
 - Lokalizacja chunka: `store` = `<server_data>/store/chunks/<aa>/<bb>/<sha256>` (emulatory, rdzenie, BIOS-y, wydania klienta); małe pliki GOG z `sfcRef` = wycinek rozpakowanego kontenera SFC (lokalizacja `sfc_slice`: chunk SFC + offset + rozmiar; wartość enumu i kolumna przychodzą migracją w etapie 5a, ADR 0016); `gog_chunk` = `<gog_root>/chunks/<ab>/<cd>/<md5c>` (plik chunka GOG w przejętym archiwum, bez kopii); `root_file` = zakres `[loc_offset, loc_offset + size)` pliku z `file_objects` (ROM-y i extras GOG, bez kopii). Ten sam SHA-256 w kilku miejscach: jedna lokalizacja wystarcza, pierwsza znaleziona.
@@ -129,7 +130,7 @@ gog_game_redist(product_id, dep_id, PK(product_id, dep_id)) WITHOUT ROWID
   metadane jeszcze nie pobrane. `base_product_id` DLC = gra, której lista DLC go wymienia. `check_slot` w minutach
   okresu `gog.check_interval` (`SHA-256(pid) mod okres`); `next_check_at` przesuwa takt harmonogramu w chwili
   kolejkowania `gog_check`. Sprawdzane są tylko gry (`kind = game`); DLC mają depoty w buildzie gry.
-- `gog_builds_seen.state`: `NULL` = widziany; `new` = wybrany build inny niż `current_build_id`, do pobrania (5a-4).
+- `gog_builds_seen.state`: `NULL` = widziany; `new` = wybrany build inny niż `current_build_id`, do pobrania (5a-4); `ingested` = pobrany do magazynu (wersja `current` pakietu `gog:<pid>`).
 
 ## Korzenie biblioteki i przejęcie GogGui (ADR 0016)
 ```

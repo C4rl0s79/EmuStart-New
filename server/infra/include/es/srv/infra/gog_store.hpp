@@ -40,6 +40,8 @@ struct GogBuild {
     int generation = 2;
     std::optional<std::int64_t> date_published;
     std::optional<std::string> branch;
+    std::string link;          // adres meta buildu z API (nie w bazie)
+    std::string version_name;  // etykieta wydania z API (nie w bazie)
 };
 
 class GogStore {
@@ -75,6 +77,15 @@ public:
     [[nodiscard]] DbResult<void> record_check(std::string_view product_id, std::span<const GogBuild> builds,
                                               const GogBuild* picked, std::int64_t now,
                                               const std::optional<std::string>& error);
+    // 5a-4: najnowszy build Windows gry w stanie `new` (do pobrania); nullopt = brak.
+    [[nodiscard]] DbResult<std::optional<std::string>> new_build(std::string_view product_id);
+    // Build pobrany: `current_build_id`, stan buildu `ingested`, `last_error` czyszczony.
+    [[nodiscard]] DbResult<void> finish_ingest(std::string_view product_id, std::string_view build_id);
+    // Błąd pobierania widoczny w panelu (`gog_products.last_error`); build zostaje `new`.
+    [[nodiscard]] DbResult<void> set_error(std::string_view product_id, std::string_view error);
+    // Posiadane DLC (`owned = 1`, `kind = dlc`) gry `base_product_id`.
+    [[nodiscard]] DbResult<std::vector<std::string>> owned_dlcs(std::string_view base_product_id);
+
     // Ostatnie zakończone (`completed`) odświeżenie biblioteki; najbliższy termin sprawdzenia posiadanej gry.
     [[nodiscard]] DbResult<std::optional<std::int64_t>> last_library_refresh();
     [[nodiscard]] DbResult<std::optional<std::int64_t>> next_check();

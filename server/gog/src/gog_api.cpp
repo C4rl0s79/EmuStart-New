@@ -224,6 +224,12 @@ GogResult<std::vector<infra::GogBuild>> GogApi::builds(std::string_view product_
             g.generation = 1;
         }
         g.date_published = time_of(b->if_contains("date_published"));
+        if (auto link = text_of(b->if_contains("link"), 1024)) {
+            g.link = std::move(*link);
+        }
+        if (auto name = text_of(b->if_contains("version_name"), 64)) {
+            g.version_name = std::move(*name);
+        }
         const json::value* branch = b->if_contains("branch");
         const bool no_branch =
             branch == nullptr || branch->is_null() || (branch->is_string() && branch->get_string().empty());
@@ -234,6 +240,66 @@ GogResult<std::vector<infra::GogBuild>> GogApi::builds(std::string_view product_
             }
         }
         out.push_back(std::move(g));
+    }
+    return out;
+}
+
+GogResult<std::vector<std::string>> GogApi::secure_link(std::string_view product_id) {
+    if (!digits(product_id, 20)) {
+        return std::unexpected(api::ErrorCode::validation_failed);
+    }
+    auto res = get("https://content-system.gog.com/products/" + std::string(product_id) +
+                   "/secure_link?_version=2&generation=2&path=/");
+    if (!res) {
+        return std::unexpected(res.error());
+    }
+    if (res->result_int() != 200) {
+        return std::unexpected(api::ErrorCode::upstream_unavailable);
+    }
+    const auto v = body_of(*res);
+    const json::object* o = v ? v->if_object() : nullptr;
+    const json::value* urls = o == nullptr ? nullptr : o->if_contains("urls");
+    const json::array* arr = urls == nullptr ? nullptr : urls->if_array();
+    if (arr == nullptr || arr->size() > kMaxCdnUrls) {
+        return std::unexpected(api::ErrorCode::unsupported_format);
+    }
+    std::vector<std::pair<bool, std::string>> found;  // (nie fastly, adres)
+    for (const json::value& e : *arr) {
+        const json::object* u = e.if_object();
+        auto format = text_of(u == nullptr ? nullptr : u->if_contains("url_format"), 2048);
+        const json::value* params = u == nullptr ? nullptr : u->if_contains("parameters");
+        if (!format || params == nullptr || !params->is_object()) {
+            continue;
+        }
+        std::string link = *format;
+        for (const auto& [k, val] : params->get_object()) {
+            std::string text;
+            if (val.is_string()) {
+                text = val.get_string();
+            } else if (val.is_int64()) {
+                text = std::to_string(val.get_int64());
+            } else if (val.is_uint64()) {
+                text = std::to_string(val.get_uint64());
+            } else {
+                continue;
+            }
+            const std::string key = "{" + std::string(k) + "}";
+            for (auto at = link.find(key); at != std::string::npos; at = link.find(key, at + text.size())) {
+                link.replace(at, key.size(), text);
+            }
+        }
+        // R5-02: tylko https; host sprawdza allowlista klienta CDN.
+        if (!link.starts_with("https://") || link.find_first_of("{}\\ ") != std::string::npos) {
+            continue;
+        }
+        const auto name = text_of(u->if_contains("endpoint_name"), 128);
+        found.emplace_back(!(name && name->find("fastly") != std::string::npos), std::move(link));
+    }
+    std::ranges::stable_sort(found, {}, &std::pair<bool, std::string>::first);
+    std::vector<std::string> out;
+    out.reserve(found.size());
+    for (auto& f : found) {
+        out.push_back(std::move(f.second));
     }
     return out;
 }

@@ -22,11 +22,13 @@ inline constexpr std::int64_t kApplicationId = 0x45534E31;
 using db::latest_version;
 using db::Migration;
 
-// Migracje schematu serwera (0001 = pełny schemat z docs/db/server-schema.md).
+// Migracje schematu serwera (0001 = pełny schemat z docs/db/server-schema.md, 0002 = indeks
+// `chunk_md5c(sha256)`).
 [[nodiscard]] std::span<const Migration> server_migrations() noexcept;
 
 // Skrypt migracji 0001 (eksportowany dla testów).
 [[nodiscard]] std::string schema_0001_script();
+[[nodiscard]] std::string schema_0002_script();
 
 [[nodiscard]] inline DbResult<int> migrate(Database& database, std::span<const Migration> migrations) {
     return db::migrate(database, migrations, kApplicationId);

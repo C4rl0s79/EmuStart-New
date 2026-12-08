@@ -1,0 +1,80 @@
+#pragma once
+
+// Pobieranie gry GOG v2 do magazynu serwera (ARCHITECTURE §6.4 pkt 3, ADR 0016; Etap 5a-4). Zadanie
+// `gog_ingest`, `target = pid`, dla buildu Windows w stanie `new`. Paczki, wznawialnie:
+// - start: meta buildu (`cdn.gog.com`), depoty gry i posiadanych DLC, manifesty depotów (limit 256 MiB,
+//   safe_rel, `strip_secrets`) do `<gog_root>/manifests/depot/`, stan w `<gog_root>/work/<pid>/`;
+// - chunki: paczka plików; brakujący chunk najpierw z pliku w magazynie, potem z CDN (`secure_link`,
+//   do `kParallel` naraz); pełna weryfikacja (`ContentStore::verify_gog_chunk`), zapis, wiersze; SHA-256
+//   plików z treści chunków do `files.bin` (32 bajty na plik, kolejność stała);
+// - koniec: EsManifest na jednostkę (grupa depotów), EsIndex `gog:<pid>`, wersja `staging` → `current`
+//   (poprzednia `retiring` na 24 h), build `ingested`.
+// Sieć i dysk z `db_mutex` zwolnionym (`DbLock::unlocked`); baza pod blokadą. Bez magazynu GOG (do przejęcia
+// archiwum GogGui w 5b) zadanie kończy się błędem, a `gog_check` go nie kolejkuje.
+
+#include "es/srv/app/jobs.hpp"
+#include "es/srv/gog/gog_api.hpp"
+#include "es/srv/gog/gog_cdn.hpp"
+#include "es/srv/infra/content_store.hpp"
+#include "es/srv/infra/gog_store.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace es::srv::gog {
+
+class GogIngest {
+public:
+    static constexpr std::size_t kBatchFiles = 256;
+    static constexpr std::uint64_t kBatchBytes = std::uint64_t{256} << 20U;  // suma `csize` chunków paczki
+    static constexpr std::size_t kParallel = 4;
+    static constexpr std::int64_t kGraceMs = std::int64_t{24} * 3600 * 1000;
+
+    // `cdn`: klient bez nagłówka `Authorization` (meta, manifesty, chunki).
+    GogIngest(infra::Database& db, GogApi& api, infra::ContentStore& store, GogTransport cdn,
+              std::function<std::int64_t()> now);
+
+    // Magazyn GOG gotowy: `ContentStore::gog_root()` z `archive.json` w formacie `es-server-gog-store` v1.
+    [[nodiscard]] bool ready() const;
+    [[nodiscard]] static bool store_ready(const std::filesystem::path& root);
+    // Pusty magazyn GOG (`archive.json`); dla testów i przyszłego tworzenia z panelu.
+    [[nodiscard]] static bool create_store(const std::filesystem::path& root);
+
+    [[nodiscard]] app::JobStep ingest(app::JobContext& ctx);
+
+private:
+    struct Unit {
+        MetaDepot depot;  // opis grupy (pierwszy depot o tym kluczu)
+        std::string key;
+        std::vector<CdnFile> files;
+    };
+    struct Work {
+        std::int64_t job = 0;
+        std::string build;
+        std::string install_dir;
+        std::string title;
+        std::vector<Unit> units;                                 // posortowane po key
+        std::vector<std::pair<std::size_t, std::size_t>> order;  // (unit, plik) w kolejności `files.bin`
+    };
+
+    [[nodiscard]] app::JobStep start(app::JobContext& ctx, const std::string& pid);
+    [[nodiscard]] app::JobStep chunks(app::JobContext& ctx, const std::string& pid);
+    [[nodiscard]] app::JobStep finish(app::JobContext& ctx, const std::string& pid);
+    [[nodiscard]] GogResult<const Work*> load(app::JobContext& ctx, const std::string& pid);
+    [[nodiscard]] app::JobStep fail(const std::string& pid, api::ErrorCode code, const std::string& what);
+    [[nodiscard]] std::filesystem::path work_dir(const std::string& pid) const;
+
+    infra::GogStore gog_;
+    GogApi* api_;
+    infra::ContentStore* store_;
+    GogTransport cdn_;
+    std::function<std::int64_t()> now_;
+    std::optional<Work> work_;  // stan bieżącego zadania między paczkami
+};
+
+}  // namespace es::srv::gog

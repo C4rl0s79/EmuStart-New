@@ -32,6 +32,7 @@ public:
     static constexpr std::size_t kMaxOwned = 100'000;
     static constexpr std::size_t kMaxBuilds = 1000;
     static constexpr std::size_t kMaxDlcs = 1000;
+    static constexpr std::size_t kMaxCdnUrls = 16;
 
     GogApi(GogAuth& auth, GogTransport transport) : auth_(&auth), transport_(std::move(transport)) {}
 
@@ -42,6 +43,10 @@ public:
     // `content-system.gog.com/products/{pid}/os/windows/builds?generation=2` (zwraca też buildy v1); 404 =
     // brak.
     [[nodiscard]] GogResult<std::vector<infra::GogBuild>> builds(std::string_view product_id);
+
+    // `content-system.gog.com/products/{pid}/secure_link`: adresy bazowe CDN chunków (tylko `https`, najpierw
+    // fastly; koncepcja `_secure_endpoint` GogGui). Adres zawiera podpis dostępu: nie logować.
+    [[nodiscard]] GogResult<std::vector<std::string>> secure_link(std::string_view product_id);
 
     // Wybór buildu (koncepcja `_pick_build` GogGui): pierwszy bez gałęzi, inaczej pierwszy; nullptr = brak.
     [[nodiscard]] static const infra::GogBuild* pick(std::span<const infra::GogBuild> builds) noexcept;
