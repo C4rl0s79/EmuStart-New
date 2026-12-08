@@ -454,28 +454,41 @@ std::vector<api::DescriptionBlock> sanitize_description(std::string_view html) {
     return out.finish();
 }
 
+std::vector<DescriptionKey> find_keys(std::string_view text) {
+    constexpr std::string_view kPrefix = "product_";
+    std::vector<DescriptionKey> out;
+    for (std::size_t at = text.find(kPrefix); at != std::string_view::npos; at = text.find(kPrefix, at + 1)) {
+        std::string_view rest = text.substr(at + kPrefix.size());
+        DescriptionRef ref;
+        if (rest.starts_with("description_")) {
+            rest.remove_prefix(12);
+        } else if (rest.starts_with("feature_")) {
+            ref.feature = true;
+            rest.remove_prefix(8);
+        } else {
+            continue;
+        }
+        const auto digits = static_cast<std::size_t>(
+            std::ranges::find_if(rest, [](char c) { return c < '0' || c > '9'; }) - rest.begin());
+        if (digits == 0) {
+            continue;
+        }
+        ref.product_id = std::string(rest.substr(0, digits));
+        const std::size_t len = text.size() - at - rest.size() + digits;
+        out.push_back({at, len, std::move(ref)});
+        at += len - 1;
+    }
+    return out;
+}
+
 std::optional<DescriptionRef> find_reference(std::string_view text) {
     text = trim(text);
-    constexpr std::string_view kPrefix = "Product ";
-    if (!text.starts_with(kPrefix)) {
+    auto keys = find_keys(text);
+    if (keys.size() != 1 || keys[0].pos != 0 || keys[0].len != text.size() ||
+        keys[0].ref.product_id.size() < 6 || keys[0].ref.product_id.size() > 12) {
         return std::nullopt;
     }
-    text.remove_prefix(kPrefix.size());
-    DescriptionRef ref;
-    if (text.starts_with("Description ")) {
-        text.remove_prefix(12);
-    } else if (text.starts_with("Feature ")) {
-        ref.feature = true;
-        text.remove_prefix(8);
-    } else {
-        return std::nullopt;
-    }
-    if (text.size() < 6 || text.size() > 12 ||
-        !std::ranges::all_of(text, [](char c) { return c >= '0' && c <= '9'; })) {
-        return std::nullopt;
-    }
-    ref.product_id = std::string(text);
-    return ref;
+    return std::move(keys[0].ref);
 }
 
 std::optional<DescriptionRef> find_reference(const std::vector<api::DescriptionBlock>& blocks) {

@@ -46,6 +46,13 @@ struct GogDownlink {
     std::optional<std::string> checksum;
 };
 
+// Opis produktu: HTML z GOG przed sanityzacją (ADR 0012); treści nie logować.
+struct GogDescription {
+    std::optional<std::string> lead;
+    std::optional<std::string> full;
+    std::optional<std::string> whats_cool;
+};
+
 // Błędy: gog_auth_required; upstream_unavailable (sieć, 5xx, inny status); unsupported_format (odpowiedź
 // 200, ale niezrozumiała albo za duża).
 class GogApi {
@@ -65,6 +72,12 @@ public:
     [[nodiscard]] GogResult<std::optional<GogProductInfo>> product(std::string_view product_id);
     // `api.gog.com/products/{pid}?expand=downloads`: extras (`bonus_content`); 404 → pusta lista.
     [[nodiscard]] GogResult<std::vector<GogExtra>> extras(std::string_view product_id);
+    // `api.gog.com/products/{pid}?expand=description&locale=…` (`en-US`, `pl-PL`); nullopt = 404.
+    [[nodiscard]] GogResult<std::optional<GogDescription>> description(std::string_view product_id,
+                                                                       std::string_view locale);
+    // `api.gog.com/v2/games/{pid}?locale=…`: pole `description` (krok 2 ADR 0012); nullopt = 404 albo brak.
+    [[nodiscard]] GogResult<std::optional<std::string>> description_v2(std::string_view product_id,
+                                                                       std::string_view locale);
     // `downlink` pliku extras (tylko `https://api.gog.com/products/…/downlink/…`) → adres CDN i XML sumy.
     [[nodiscard]] GogResult<GogDownlink> downlink(const std::string& url);
     // `content-system.gog.com/products/{pid}/os/windows/builds?generation=2` (zwraca też buildy v1); 404 =

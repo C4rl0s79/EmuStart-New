@@ -41,6 +41,9 @@ public:
     [[nodiscard]] DbResult<void> save_ext_id(domain::Id game_id, api::GameSource source,
                                              std::string_view ext_id);
     [[nodiscard]] DbResult<std::vector<std::pair<api::GameSource, std::string>>> ext_ids(domain::Id game_id);
+    // Gra o identyfikatorze źródła (także usunięta); nullopt = brak.
+    [[nodiscard]] DbResult<std::optional<domain::Id>> game_by_ext_id(api::GameSource source,
+                                                                     std::string_view ext_id);
 
     [[nodiscard]] DbResult<void> save_description(domain::Id game_id, const DescriptionRow& row);
     [[nodiscard]] DbResult<std::vector<DescriptionRow>> descriptions(domain::Id game_id);

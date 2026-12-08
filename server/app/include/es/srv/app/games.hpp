@@ -1,8 +1,8 @@
 #pragma once
 
 // Szczegóły gry (`GET /games/{id}`) i zapis opisów (ADR 0012). Każdy opis przechodzi przez sanityzator przy
-// zapisie; do klienta trafiają wyłącznie bloki. Opis z nierozwiązanym odwołaniem („Product Description NNNN”)
-// nie jest pokazywany: wybór przechodzi do następnego źródła w kolejności.
+// zapisie; do klienta trafiają wyłącznie bloki. Opis z nierozwiązanym kluczem GOG (`product_description_N`)
+// albo bez tekstu po rozwiązaniu nie jest pokazywany: wybór przechodzi do następnego źródła w kolejności.
 
 #include "es/api/dto.hpp"
 #include "es/srv/domain/description.hpp"
@@ -26,7 +26,14 @@ struct GameConfig {
 
 struct SavedDescription {
     api::DescriptionRefState ref_state = api::DescriptionRefState::none;
-    std::optional<domain::DescriptionRef> ref;  // do rozwiązania przez GOG (etap 5a)
+    std::optional<domain::DescriptionRef> ref;  // klucz bez rozwiązania (zapis bez `ResolvedText`)
+};
+
+// Treść po rozwiązaniu kluczy przez źródło (GOG, ADR 0012); `raw` zostaje w `text_raw` do diagnostyki.
+struct ResolvedText {
+    std::string text;
+    api::DescriptionRefState ref_state = api::DescriptionRefState::none;
+    std::optional<std::string> resolved_from;  // łańcuch id produktów
 };
 
 class GameService {
@@ -35,8 +42,11 @@ public:
                 GameConfig config, std::function<domain::UnixMs()> now);
 
     // Błędy: `not_found` (brak gry), `validation_failed` (zły tag języka), `internal` (baza).
+    // Bez `resolved` blok-klucz oznacza `unresolved`; z `resolved` bloki powstają z `resolved->text`, a brak
+    // tekstu w `none`/`resolved` daje `unresolved`.
     [[nodiscard]] std::expected<SavedDescription, api::ErrorCode> save_description(
-        domain::Id game_id, api::DescriptionSource source, std::string_view lang, std::string_view raw);
+        domain::Id game_id, api::DescriptionSource source, std::string_view lang, std::string_view raw,
+        const ResolvedText* resolved = nullptr);
 
     // `nullopt` = brak gry albo gra usunięta.
     [[nodiscard]] std::expected<std::optional<api::GameDetails>, api::ErrorCode> details(domain::Id game_id);

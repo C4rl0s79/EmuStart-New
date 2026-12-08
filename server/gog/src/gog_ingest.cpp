@@ -6,6 +6,7 @@
 #include "es/manifest/manifest.hpp"
 #include "es/srv/app/db_lock.hpp"
 #include "es/srv/domain/extras.hpp"
+#include "es/srv/gog/gog_library.hpp"
 
 #include <boost/beast/http/field.hpp>
 #include <boost/json.hpp>
@@ -1223,6 +1224,13 @@ JobStep GogIngest::finish(app::JobContext& ctx, const std::string& pid) {
     std::ranges::sort(index.requires_);
     if (auto failed = publish(pid, index, w.title)) {
         return *failed;
+    }
+    if (library_ != nullptr) {
+        const auto game = library_->ensure_game(pid, w.title);
+        if (!game) {
+            return retry("baza: " + game.error().message);
+        }
+        std::ignore = library_->refresh(pid, *game);  // błąd sieci: opis przy następnym `gog_check`
     }
     if (auto r = gog_.finish_ingest(pid, w.build); !r) {
         return retry("baza: " + r.error().message);

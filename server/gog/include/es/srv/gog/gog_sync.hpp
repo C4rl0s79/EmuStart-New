@@ -23,6 +23,8 @@
 
 namespace es::srv::gog {
 
+class GogLibrary;
+
 class GogSync {
 public:
     static constexpr std::int64_t kMinCheckIntervalDays = 1;     // T-51: niezależnie od ustawień
@@ -39,6 +41,8 @@ public:
     [[nodiscard]] app::JobStep check(app::JobContext& ctx);
     // 5a-4: `gog_check` kolejkuje `gog_ingest` dla buildu `new`, gdy `ready()` (magazyn GOG istnieje).
     void set_ingest_ready(std::function<bool()> ready) { ingest_ready_ = std::move(ready); }
+    // 5a-9: `gog_check` odświeża opisy gry w bibliotece starsze niż 7 dni.
+    void set_library(GogLibrary* library) noexcept { library_ = library; }
 
     // Wołany z pętli zadań dowolnie często; pracuje najwyżej raz na `kTickMs` i tylko przy koncie
     // `connected`.
@@ -68,6 +72,7 @@ private:
     std::optional<std::int64_t> last_tick_;
     std::optional<std::int64_t> slotted_days_;  // okres, dla którego sloty są aktualne
     std::function<bool()> ingest_ready_;
+    GogLibrary* library_ = nullptr;
 };
 
 }  // namespace es::srv::gog

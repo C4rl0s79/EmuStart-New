@@ -7,6 +7,7 @@ es_add_library(es_srv_gog
     src/gog_auth.cpp
     src/gog_cdn.cpp
     src/gog_ingest.cpp
+    src/gog_library.cpp
     src/gog_sync.cpp
   PUBLIC_LINK
     es::api
@@ -18,6 +19,7 @@ es_add_library(es_srv_gog
   TEST_SOURCES
     tests/test_gog_auth.cpp
     tests/test_gog_extras.cpp
+    tests/test_gog_descriptions.cpp
     tests/test_gog_ingest.cpp
     tests/test_gog_sync.cpp
   TEST_LINK

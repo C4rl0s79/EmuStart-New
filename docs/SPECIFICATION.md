@@ -179,14 +179,14 @@ Klient obsługuje:
 
 ### Opisy GOG
 
-Niektóre opisy GOG są odwołaniami do innych opisów, np.:
+Niektóre opisy GOG zawierają klucze-zaślepki zamiast tekstu albo odwołania do opisu innego produktu, np.:
 
 ```text
-Product Description 2038522517
-Product Feature 2038522517
+product_description_2038522517
+product_feature_2038522517
 ```
 
-Serwer musi rozwiązywać takie odwołania i dostarczać gotowy opis.
+Serwer musi usuwać zaślepki, rozwiązywać odwołania i dostarczać gotowy opis (ADR 0012).
 
 Serwer musi obsługiwać źródła opisów:
 
