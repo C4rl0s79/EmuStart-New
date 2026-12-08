@@ -192,4 +192,44 @@ TEST_CASE("GogApi [.live]: extras z prawdziwego GOG, hosty downlink", "[.live][g
         }
     }
     CHECK(checked > 0);
+
+    // Najmniejszy plik: nazwa z adresu CDN (ostatni segment ścieżki, bez zapytania z podpisem) i pełne
+    // pobranie zakresami po 16 MiB jak w GogIngest; rozmiar z Content-Range porównany z zaokrąglonym z API.
+    const GogExtraFile* smallest = nullptr;
+    for (const GogExtra& e : extras) {
+        for (const GogExtraFile& f : e.files) {
+            if (smallest == nullptr || f.size < smallest->size) {
+                smallest = &f;
+            }
+        }
+    }
+    REQUIRE(smallest != nullptr);
+    auto d = api.downlink(smallest->downlink);
+    REQUIRE(d.has_value());
+    const std::string path = d->url.substr(0, d->url.find_first_of("?#", 8));
+    std::cout << "najmniejszy: nazwa w adresie '" << path.substr(path.rfind('/') + 1) << "', API "
+              << smallest->size << " B\n";
+    es::net::PublicHttpsOptions full_opt;
+    full_opt.allowed_hosts = {"cdn.gog.com", "gog-cdn-fastly.gog.com", "gog-cdn.gcdn.co"};  // jak serwer
+    full_opt.max_response_bytes = std::size_t{64} << 20U;
+    es::net::PublicHttpsClient full(std::move(full_opt));
+    std::uint64_t at = 0;
+    std::uint64_t total = 1;
+    int pieces = 0;
+    while (at < total) {
+        const std::uint64_t piece = std::uint64_t{16} << 20U;
+        auto r = full.send({boost::beast::http::verb::get,
+                            d->url,
+                            {{"Range", "bytes=" + std::to_string(at) + "-" + std::to_string(at + piece - 1)}},
+                            {},
+                            {}});
+        REQUIRE(r.has_value());
+        REQUIRE(r->result_int() == 206);
+        const std::string cr(r->find(boost::beast::http::field::content_range)->value());
+        total = std::stoull(cr.substr(cr.find('/') + 1));
+        at += r->body().size();
+        ++pieces;
+    }
+    std::cout << "pobrano " << at << " B w " << pieces << " zapytaniach (Content-Range " << total << ")\n";
+    CHECK(at == total);
 }
