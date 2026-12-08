@@ -7,10 +7,12 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cctype>
 #include <chrono>
 #include <cstdlib>
 #include <iostream>
 #include <map>
+#include <optional>
 #include <string>
 
 using namespace es_gog_test;
@@ -97,59 +99,73 @@ TEST_CASE("GogApi [.live]: format odwolan Product Description na posiadanych gra
 
     auto owned = api.owned();
     REQUIRE(owned.has_value());
-    std::size_t limit = 150;
+    std::size_t from = 0;
+    std::size_t limit = owned->size();
+    if (const char* f = std::getenv("ES_GOG_DESC_FROM")) {  // NOLINT(concurrency-mt-unsafe)
+        from = std::stoul(f);
+    }
     if (const char* l = std::getenv("ES_GOG_DESC_LIMIT")) {  // NOLINT(concurrency-mt-unsafe)
         limit = std::stoul(l);
     }
+    const auto lower = [](std::string t) {
+        for (char& c : t) {
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        }
+        return t;
+    };
     std::map<std::string, int> n;
     std::map<std::size_t, int> digits;
     std::vector<std::pair<std::string, std::string>> refs;  // (gra, odwołanie)
-    for (std::size_t i = 0; i < owned->size() && i < limit; ++i) {
+    std::size_t checked = 0;
+    for (std::size_t i = from; i < owned->size() && checked < limit; ++i, ++checked) {
         const std::string& pid = (*owned)[i];
-        auto en = api.description(pid, "en-US");
-        REQUIRE(en.has_value());
-        if (!en->has_value()) {
-            ++n["404"];
-            continue;
-        }
-        ++n["gry"];
-        const auto& d = **en;
-        if (!d.full) {
-            ++n["full pusty"];
-            continue;
-        }
-        const auto whole = es::srv::domain::find_reference(*d.full);
-        const auto blocks = es::srv::domain::sanitize_description(*d.full);
-        const auto in_block = es::srv::domain::find_reference(blocks);
-        if (d.lead && es::srv::domain::find_reference(*d.lead)) {
-            ++n["odwolanie w lead"];
-        }
-        if (d.whats_cool && es::srv::domain::find_reference(*d.whats_cool)) {
-            ++n["odwolanie w whats_cool"];
-        }
-        if (!whole && !in_block) {
-            ++n[d.full->find("Product Description") != std::string::npos ||
-                        d.full->find("Product Feature") != std::string::npos
-                    ? "tekst 'Product ...' poza regula ADR"
-                    : "zwykly opis"];
-        } else {
-            const auto& ref = whole ? *whole : *in_block;
-            ++n[whole ? "odwolanie: cale pole" : "odwolanie: jeden blok"];
-            ++n[ref.feature ? "odwolanie Feature" : "odwolanie Description"];
-            if (!whole && blocks.size() > 1) {
-                ++n["odwolanie obok innej tresci"];
+        std::optional<std::string> en_full;
+        for (const char* loc : {"en-US", "pl-PL"}) {
+            auto r = api.description(pid, loc);
+            REQUIRE(r.has_value());
+            if (!r->has_value()) {
+                ++n[std::string(loc) + ": 404"];
+                break;
             }
-            ++digits[ref.product_id.size()];
-            refs.emplace_back(pid, ref.product_id);
-        }
-        auto pl = api.description(pid, "pl-PL");
-        REQUIRE(pl.has_value());
-        if (pl->has_value() && (*pl)->full) {
-            ++n[*(*pl)->full == *d.full ? "pl = en" : "pl rozny od en"];
+            const auto& d = **r;
+            ++n[std::string(loc) + ": gry"];
+            if (!d.full) {
+                ++n[std::string(loc) + ": full pusty"];
+            }
+            const std::pair<const char*, const std::optional<std::string>*> fields[] = {
+                {"lead", &d.lead}, {"full", &d.full}, {"whats_cool", &d.whats_cool}};
+            for (const auto& [name, text] : fields) {
+                if (!*text) {
+                    continue;
+                }
+                const std::string low = lower(**text);
+                const bool mention = low.find("product description") != std::string::npos ||
+                                     low.find("product feature") != std::string::npos;
+                const auto whole = es::srv::domain::find_reference(**text);
+                const auto blocks = es::srv::domain::sanitize_description(**text);
+                const auto in_block = whole ? whole : es::srv::domain::find_reference(blocks);
+                if (!mention && !in_block) {
+                    continue;
+                }
+                std::cout << "trafienie: gra " << pid << ", " << loc << ", pole " << name << ", "
+                          << (whole      ? "cale pole"
+                              : in_block ? "jeden blok"
+                                         : "tekst poza regula ADR")
+                          << ", blokow " << blocks.size() << "\n";
+                ++n[std::string("trafienia ") + name];
+                if (in_block) {
+                    ++digits[in_block->product_id.size()];
+                    refs.emplace_back(pid, in_block->product_id);
+                }
+            }
+            if (std::string(loc) == "en-US") {
+                en_full = d.full;
+            } else if (d.full && en_full) {
+                ++n[*d.full == *en_full ? "full pl = en" : "full pl rozny od en"];
+            }
         }
     }
-    std::cout << "sprawdzono " << std::min(limit, owned->size()) << " z " << owned->size()
-              << " posiadanych\n";
+    std::cout << "sprawdzono " << checked << " od " << from << " z " << owned->size() << " posiadanych\n";
     for (const auto& [k, v] : n) {
         std::cout << "  " << k << ": " << v << "\n";
     }
