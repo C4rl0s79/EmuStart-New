@@ -13,6 +13,7 @@
 #include <cstring>
 #include <fstream>
 #include <functional>
+#include <sstream>
 #include <utility>
 
 namespace es::srv::infra {
@@ -405,7 +406,8 @@ ContentResult<void> ContentStore::commit_version(Id version_id, UnixMs now, Unix
 }
 
 ContentResult<std::optional<StoredChunk>> ContentStore::find_chunk(const Digest& sha) {
-    auto s = db_->prepare("SELECT size, csize, comp, loc_kind FROM chunks WHERE sha256 = ?1");
+    auto s =
+        db_->prepare("SELECT size, csize, comp, loc_kind, loc_sfc, loc_offset FROM chunks WHERE sha256 = ?1");
     const auto found = [&]() -> DbResult<std::optional<StoredChunk>> {
         ES_TRY(s);
         ES_TRY(s->bind_blob(1, bytes_of(sha)));
@@ -420,6 +422,10 @@ ContentResult<std::optional<StoredChunk>> ContentStore::find_chunk(const Digest&
         c.csize = static_cast<std::uint64_t>(s->column_int(1));
         c.comp = api::parse<api::ChunkCompression>(s->column_text(2)).value_or(api::ChunkCompression::none);
         c.location = api::parse<api::ChunkLocation>(s->column_text(3)).value_or(api::ChunkLocation::store);
+        if (c.location == api::ChunkLocation::sfc_slice) {
+            c.sfc = digest_of(s->column_blob(4));
+            c.offset = static_cast<std::uint64_t>(s->column_int(5));
+        }
         return c;
     }();
     ES_TRY(found.transform_error(from_db));
@@ -446,6 +452,38 @@ ContentResult<std::optional<StoredChunk>> ContentStore::find_chunk(const Digest&
             return std::optional<StoredChunk>{};
         }
         out->path = *gog_root_ / md5_rel(**md5c);  // nazwa z md5c, katalog z konfiguracji
+    } else if (out && out->location == api::ChunkLocation::sfc_slice) {
+        if (!gog_root_) {
+            return std::optional<StoredChunk>{};
+        }
+        auto q = db_->prepare("SELECT size, chunks FROM sfc_containers WHERE sha256 = ?1");
+        std::vector<Digest> parts;
+        const auto container = [&]() -> DbResult<bool> {
+            ES_TRY(q);
+            ES_TRY(q->bind_blob(1, bytes_of(out->sfc)));
+            auto row = first_row(q);
+            ES_TRY(row);
+            if (!*row) {
+                return false;
+            }
+            out->sfc_size = static_cast<std::uint64_t>(q->column_int(0));
+            const std::vector<std::byte> blob = q->column_blob(1);
+            parts.resize(blob.size() / sizeof(Digest));
+            std::memcpy(parts.data(), blob.data(), parts.size() * sizeof(Digest));
+            return true;
+        }();
+        ES_TRY(container.transform_error(from_db));
+        if (!*container) {
+            return std::optional<StoredChunk>{};
+        }
+        for (const Digest& p : parts) {
+            auto part = find_chunk(p);
+            ES_TRY(part);
+            if (!*part || (*part)->location != api::ChunkLocation::gog_chunk) {
+                return std::optional<StoredChunk>{};  // kontener niekompletny: wycinka nie da się serwować
+            }
+            out->sfc_parts.push_back(std::move(**part));
+        }
     }
     return out;
 }
@@ -574,16 +612,32 @@ ContentResult<std::string> ContentStore::read_manifest(const Digest& sha) const 
 }
 
 ContentResult<ChunkFile> ContentStore::open_chunk(const StoredChunk& chunk) {
-    ChunkFile out{std::ifstream{}, chunk.csize, leases_.acquire(chunk.sha256)};
+    if (chunk.location == api::ChunkLocation::sfc_slice) {
+        // Dzierżawa wycinka i chunków jego kontenera (GC nie usunie ich w trakcie wysyłki).
+        auto leases = std::make_shared<std::vector<ChunkLease>>();
+        leases->push_back(leases_.acquire(chunk.sha256));
+        for (const StoredChunk& p : chunk.sfc_parts) {
+            leases->push_back(leases_.acquire(p.sha256));
+        }
+        auto data = read_chunk_data(chunk);
+        if (!data) {
+            return std::unexpected(data.error());
+        }
+        return ChunkFile{std::make_unique<std::istringstream>(std::string(data->begin(), data->end())),
+                         chunk.size, ChunkLease(leases)};
+    }
+    auto file = std::make_unique<std::ifstream>();
+    ChunkFile out{nullptr, chunk.csize, leases_.acquire(chunk.sha256)};
     if ((chunk.location != api::ChunkLocation::store && chunk.location != api::ChunkLocation::gog_chunk) ||
         chunk.path.empty() || chunk.csize > manifest::max_zlib_csize(manifest::kMaxChunkSize)) {
         return fail(ContentErrc::missing, "chunk poza magazynem serwera");
     }
-    out.in.open(chunk.path, std::ios::binary | std::ios::ate);
-    if (!out.in || static_cast<std::uint64_t>(static_cast<std::streamoff>(out.in.tellg())) != chunk.csize) {
+    file->open(chunk.path, std::ios::binary | std::ios::ate);
+    if (!*file || static_cast<std::uint64_t>(static_cast<std::streamoff>(file->tellg())) != chunk.csize) {
         return fail(ContentErrc::io_error, "brak albo zły rozmiar pliku chunka");
     }
-    out.in.seekg(0);
+    file->seekg(0);
+    out.in = std::move(file);
     return out;
 }
 
@@ -679,6 +733,22 @@ ContentResult<std::optional<Digest>> ContentStore::find_gog_chunk(const crypto::
 }
 
 ContentResult<std::vector<std::uint8_t>> ContentStore::read_chunk_data(const StoredChunk& chunk) const {
+    if (chunk.location == api::ChunkLocation::sfc_slice) {
+        auto container = sfc_container(chunk);
+        if (!container) {
+            return std::unexpected(container.error());
+        }
+        const auto& c = **container;
+        if (chunk.size == 0 || chunk.offset > c.size() || chunk.size > c.size() - chunk.offset) {
+            return fail(ContentErrc::invalid, "wycinek poza kontenerem SFC");
+        }
+        const auto first = c.begin() + static_cast<std::ptrdiff_t>(chunk.offset);
+        std::vector<std::uint8_t> out(first, first + static_cast<std::ptrdiff_t>(chunk.size));
+        if (crypto::sha256(out) != chunk.sha256) {
+            return fail(ContentErrc::invalid, "SHA-256 wycinka SFC niezgodny");
+        }
+        return out;
+    }
     if (chunk.path.empty() || chunk.csize > manifest::max_zlib_csize(manifest::kMaxChunkSize)) {
         return fail(ContentErrc::missing, "chunk bez pliku");
     }
@@ -692,6 +762,97 @@ ContentResult<std::vector<std::uint8_t>> ContentStore::read_chunk_data(const Sto
         return fail(data.error());
     }
     return std::move(*data);
+}
+
+ContentResult<std::shared_ptr<const std::vector<std::uint8_t>>> ContentStore::sfc_container(
+    const StoredChunk& slice) const {
+    if (auto hit = sfc_cache_.get(slice.sfc)) {
+        return hit;
+    }
+    if (slice.sfc_size > kMaxSfcBytes || slice.sfc_parts.empty()) {
+        return fail(ContentErrc::invalid, "kontener SFC poza limitem");
+    }
+    auto data = std::make_shared<std::vector<std::uint8_t>>();
+    data->reserve(static_cast<std::size_t>(slice.sfc_size));
+    for (const StoredChunk& p : slice.sfc_parts) {
+        auto part = read_chunk_data(p);
+        if (!part) {
+            return std::unexpected(part.error());
+        }
+        if (data->size() + part->size() > slice.sfc_size) {
+            return fail(ContentErrc::invalid, "kontener SFC większy niż zapisany");
+        }
+        data->insert(data->end(), part->begin(), part->end());
+    }
+    if (data->size() != slice.sfc_size || crypto::sha256(*data) != slice.sfc) {
+        return fail(ContentErrc::invalid, "SHA-256 kontenera SFC niezgodny");
+    }
+    std::shared_ptr<const std::vector<std::uint8_t>> out = std::move(data);
+    sfc_cache_.put(slice.sfc, out);
+    return out;
+}
+
+ContentResult<void> ContentStore::record_sfc(const Digest& container, std::uint64_t size,
+                                             std::span<const Digest> parts,
+                                             std::span<const SfcSlice> slices) {
+    auto tx = db_->begin();
+    if (!tx) {
+        return std::unexpected(from_db(tx.error()));
+    }
+    const auto put = [&]() -> DbResult<void> {
+        auto c = db_->prepare(
+            "INSERT INTO sfc_containers(sha256, size, chunks) VALUES(?1, ?2, ?3) ON CONFLICT(sha256) DO "
+            "NOTHING");
+        ES_TRY(c);
+        ES_TRY(c->bind_blob(1, bytes_of(container)));
+        ES_TRY(c->bind_int(2, static_cast<std::int64_t>(size)));
+        ES_TRY(c->bind_blob(3, std::as_bytes(parts)));
+        ES_TRY(run(c));
+        for (const SfcSlice& sl : slices) {
+            auto s = db_->prepare(
+                "INSERT INTO chunks(sha256, size, csize, comp, loc_kind, loc_sfc, loc_offset) "
+                "VALUES(?1, ?2, ?2, 'none', 'sfc_slice', ?3, ?4) ON CONFLICT(sha256) DO NOTHING");
+            ES_TRY(s);
+            ES_TRY(s->bind_blob(1, bytes_of(sl.sha256)));
+            ES_TRY(s->bind_int(2, static_cast<std::int64_t>(sl.size)));
+            ES_TRY(s->bind_blob(3, bytes_of(container)));
+            ES_TRY(s->bind_int(4, static_cast<std::int64_t>(sl.offset)));
+            ES_TRY(run(s));
+        }
+        return {};
+    };
+    ES_TRY(put().transform_error(from_db));
+    return tx->commit().transform_error(from_db);
+}
+
+std::shared_ptr<const std::vector<std::uint8_t>> SfcCache::get(const Digest& id) {
+    const std::scoped_lock lock(mutex_);
+    const auto it = index_.find(id);
+    if (it == index_.end()) {
+        return nullptr;
+    }
+    lru_.splice(lru_.begin(), lru_, it->second);
+    return it->second->second;
+}
+
+void SfcCache::put(const Digest& id, std::shared_ptr<const std::vector<std::uint8_t>> data) {
+    const std::scoped_lock lock(mutex_);
+    if (data == nullptr || data->size() > limit_ || index_.contains(id)) {
+        return;
+    }
+    bytes_ += data->size();
+    lru_.emplace_front(id, std::move(data));
+    index_[id] = lru_.begin();
+    while (bytes_ > limit_) {
+        bytes_ -= lru_.back().second->size();
+        index_.erase(lru_.back().first);
+        lru_.pop_back();
+    }
+}
+
+std::size_t SfcCache::bytes() const {
+    const std::scoped_lock lock(mutex_);
+    return bytes_;
 }
 
 ContentResult<api::UpdateCheckResponse> ContentStore::check_updates(
@@ -805,6 +966,7 @@ namespace {
 constexpr std::uint8_t kGcChunk = 0;
 constexpr std::uint8_t kGcManifest = 1;
 constexpr std::uint8_t kGcGogChunk = 2;  // chunk `gog_chunk`: wiersze i plik(i) w `<gog_root>`
+constexpr std::uint8_t kGcSfcSlice = 3;  // wycinek SFC: tylko wiersz (treść jest w kontenerze)
 constexpr std::size_t kGcRecord = 1 + sizeof(Digest);
 constexpr std::uintmax_t kMaxGcListBytes = std::uintmax_t{2} * manifest::kMaxChunks * kGcRecord;
 
@@ -859,6 +1021,7 @@ ContentResult<GcRun> ContentStore::gc_freeze(UnixMs now) {
         live.insert(live.end(), set->keys().begin(), set->keys().end());
     }
     std::ranges::sort(live);
+    ES_TRY(add_sfc_parts(live).transform_error(from_db));
 
     std::vector<std::uint8_t> list;
     const auto add = [&list](std::uint8_t kind, const Digest& d) {
@@ -870,6 +1033,14 @@ ContentResult<GcRun> ContentStore::gc_freeze(UnixMs now) {
                         const Digest d = digest_of(st.column_blob(0));
                         if (!std::ranges::binary_search(live, d)) {
                             add(kGcChunk, d);
+                        }
+                    })
+               .transform_error(from_db));
+    ES_TRY(for_rows(*db_, "SELECT sha256 FROM chunks WHERE loc_kind = 'sfc_slice'", std::nullopt,
+                    [&](const Statement& st) {
+                        const Digest d = digest_of(st.column_blob(0));
+                        if (!std::ranges::binary_search(live, d)) {
+                            add(kGcSfcSlice, d);
                         }
                     })
                .transform_error(from_db));
@@ -934,6 +1105,7 @@ ContentResult<std::optional<GcRun>> ContentStore::gc_delete(const GcRun& run_sta
         protected_chunks.insert(protected_chunks.end(), set->keys().begin(), set->keys().end());
     }
     std::ranges::sort(protected_chunks);
+    ES_TRY(add_sfc_parts(protected_chunks).transform_error(from_db));
     std::vector<Digest> protected_manifests;
     ES_TRY(
         for_rows(*db_, "SELECT manifest_sha256 FROM version_units WHERE version_id > ?1",
@@ -954,6 +1126,19 @@ ContentResult<std::optional<GcRun>> ContentStore::gc_delete(const GcRun& run_sta
             continue;
         }
         DbResult<void> removed;
+        if (kind == kGcSfcSlice) {
+            const auto remove_slice = [&] {
+                auto del = db_->prepare("DELETE FROM chunks WHERE sha256 = ?1 AND loc_kind = 'sfc_slice'");
+                removed = [&]() -> DbResult<void> {
+                    ES_TRY(del);
+                    ES_TRY(del->bind_blob(1, bytes_of(sha)));
+                    return run(del);
+                }();
+            };
+            (void)leases_.remove_if_unleased(sha, remove_slice);
+            ES_TRY(removed.transform_error(from_db));
+            continue;
+        }
         if (kind == kGcGogChunk) {
             if (!gog_root_) {
                 continue;  // magazyn GOG zniknął z konfiguracji: nic nie usuwamy
@@ -989,6 +1174,28 @@ ContentResult<std::optional<GcRun>> ContentStore::gc_delete(const GcRun& run_sta
         return std::nullopt;
     }
     return GcRun{run_state.run_id, run_state.max_version_id, end};
+}
+
+DbResult<void> ContentStore::add_sfc_parts(std::vector<Digest>& sorted) {
+    std::vector<Digest> extra;
+    ES_TRY(for_rows(*db_,
+                    "SELECT c.sha256, s.chunks FROM chunks c JOIN sfc_containers s ON s.sha256 = c.loc_sfc "
+                    "WHERE c.loc_kind = 'sfc_slice'",
+                    std::nullopt, [&](const Statement& st) {
+                        if (!std::ranges::binary_search(sorted, digest_of(st.column_blob(0)))) {
+                            return;
+                        }
+                        const std::vector<std::byte> blob = st.column_blob(1);
+                        const std::size_t first = extra.size();
+                        extra.resize(first + (blob.size() / sizeof(Digest)));
+                        std::memcpy(extra.data() + first, blob.data(),
+                                    (extra.size() - first) * sizeof(Digest));
+                    }));
+    sorted.insert(sorted.end(), extra.begin(), extra.end());
+    std::ranges::sort(sorted);
+    const auto dup = std::ranges::unique(sorted);
+    sorted.erase(dup.begin(), dup.end());
+    return {};
 }
 
 DbResult<void> ContentStore::remove_gog_chunk(const Digest& sha) {
@@ -1036,6 +1243,10 @@ ContentResult<void> ContentStore::gc_finish(Id run_id, UnixMs now, std::string_v
         std::filesystem::remove(dir_ / chunk_set_rel(id), ec);
     }
     std::filesystem::remove(dir_ / gc_list_rel(run_id), ec);
+    // Kontenery SFC bez żadnego wycinka (ich chunki `gog_chunk` sprząta ten sam lub następny przebieg).
+    ES_TRY(db_->execute("DELETE FROM sfc_containers WHERE NOT EXISTS "
+                        "(SELECT 1 FROM chunks WHERE chunks.loc_sfc = sfc_containers.sha256)")
+               .transform_error(from_db));
     // shortcut: pliki bez wiersza (przerwany zapis przed INSERT) zostają; przegląd katalogów `store/`, gdy
     // pomiar pokaże, że rosną.
     auto upd = db_->prepare("UPDATE gc_runs SET phase = 'done', finished_at = ?2, error = ?3 WHERE id = ?1");

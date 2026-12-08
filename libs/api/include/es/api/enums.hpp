@@ -112,7 +112,7 @@
 #define ES_LIBRARY_ROOT_KIND(X) \
     X(gog) X(roms)
 #define ES_CHUNK_LOCATION(X) \
-    X(store) X(gog_chunk) X(root_file)
+    X(store) X(gog_chunk) X(root_file) X(sfc_slice)
 #define ES_ROOT_FILE_STATE(X) \
     X(ok) X(changed) X(missing)
 #define ES_IMPORT_RECORD_STATE(X) \

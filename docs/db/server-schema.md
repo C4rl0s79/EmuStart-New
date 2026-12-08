@@ -93,16 +93,18 @@ version_units(version_id → package_versions ON DELETE CASCADE, unit_key TEXT, 
               PK(version_id, unit_key)) WITHOUT ROWID                 IDX(manifest_sha256)
 manifests(sha256 BLOB PK, files INTEGER, size INTEGER, chunks INTEGER, rel_path TEXT) WITHOUT ROWID
 chunks(sha256 BLOB PK, size INTEGER, csize INTEGER, comp TEXT,  -- ChunkCompression
-       loc_kind TEXT NOT NULL,                        -- ChunkLocation: store | gog_chunk | root_file (ADR 0016)
+       loc_kind TEXT NOT NULL,                        -- ChunkLocation: store | gog_chunk | root_file | sfc_slice (ADR 0016)
        loc_file_id INTEGER NULL → file_objects,       -- root_file: tylko extras GOG; chunki ROM-ów mają lokalizację w chunksets (ADR 0021)
-       loc_offset INTEGER NULL,                       -- root_file: offset zakresu w pliku (comp = none)
-       verified_at INTEGER) WITHOUT ROWID             IDX(loc_file_id)
+       loc_offset INTEGER NULL,                       -- root_file: offset zakresu w pliku; sfc_slice: offset w kontenerze (comp = none)
+       verified_at INTEGER,
+       loc_sfc BLOB NULL → sfc_containers) WITHOUT ROWID   IDX(loc_file_id), IDX(loc_sfc)  -- migracja 0003; sfc_slice ⇔ loc_sfc i loc_offset
+sfc_containers(sha256 PK, size, chunks BLOB)                  -- migracja 0003: kontener SFC = SHA-256 rozpakowanej treści; chunks = SHA-256 jego chunków gog_chunk po kolei
 chunk_md5c(md5c BLOB, csize INTEGER, size INTEGER, sha256 BLOB NOT NULL,
            PK(md5c, csize, size)) WITHOUT ROWID       -- GOG: MD5 skompresowanego = nazwa pliku w <gog_root>/chunks/ab/cd/ (T-47)
            IDX(sha256)                                -- migracja 0002: serwowanie i GC `gog_chunk` po SHA-256
 gc_runs(id PK, started_at, phase TEXT, frozen_list_path TEXT, finished_at, error)
 ```
-- Lokalizacja chunka: `store` = `<server_data>/store/chunks/<aa>/<bb>/<sha256>` (emulatory, rdzenie, BIOS-y, wydania klienta); małe pliki GOG z `sfcRef` = wycinek rozpakowanego kontenera SFC (lokalizacja `sfc_slice`: chunk SFC + offset + rozmiar; wartość enumu i kolumna przychodzą migracją w etapie 5a, ADR 0016); `gog_chunk` = `<gog_root>/chunks/<ab>/<cd>/<md5c>` (plik chunka GOG w przejętym archiwum, bez kopii); `root_file` = zakres `[loc_offset, loc_offset + size)` pliku z `file_objects` (ROM-y i extras GOG, bez kopii). Ten sam SHA-256 w kilku miejscach: jedna lokalizacja wystarcza, pierwsza znaleziona.
+- Lokalizacja chunka: `store` = `<server_data>/store/chunks/<aa>/<bb>/<sha256>` (emulatory, rdzenie, BIOS-y, wydania klienta); małe pliki GOG z `sfcRef` = wycinek rozpakowanego kontenera SFC (lokalizacja `sfc_slice`: kontener `loc_sfc` + `loc_offset` + `size`, migracja 0003, ADR 0016); `gog_chunk` = `<gog_root>/chunks/<ab>/<cd>/<md5c>` (plik chunka GOG w przejętym archiwum, bez kopii); `root_file` = zakres `[loc_offset, loc_offset + size)` pliku z `file_objects` (ROM-y i extras GOG, bez kopii). Ten sam SHA-256 w kilku miejscach: jedna lokalizacja wystarcza, pierwsza znaleziona.
 - Przynależność chunka do wersji: `store/chunksets/<version_id>.bin` (posortowane 32-bajtowe klucze, SHA-256 pliku w `package_versions.source_json`). Tabela `version_chunks` (plan B) odrzucona po benchmarku z Etapu 3 (ADR 0003, 2026-12-01).
 - Usunięta kolumna praw pakietu (ADR 0018). Każde konto pobiera każdy pakiet.
 - `revoked_at`: wersja wycofana natychmiast (`revoke now`, T-86), stan `retired` bez okresu łaski.

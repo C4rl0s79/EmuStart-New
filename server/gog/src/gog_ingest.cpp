@@ -10,6 +10,7 @@
 #include <cstring>
 #include <fstream>
 #include <future>
+#include <iostream>
 #include <map>
 #include <tuple>
 #include <utility>
@@ -58,11 +59,8 @@ std::string hex_of(const crypto::Md5Digest& d) {
     return crypto::to_hex(d);
 }
 
-using ChunkKey = std::tuple<crypto::Md5Digest, std::uint64_t, std::uint64_t>;  // (md5c, csize, size)
-
-ChunkKey key_of(const CdnChunk& c) {
-    return {c.md5c, c.csize, c.size};
-}
+constexpr std::size_t kRecord =
+    1 + sizeof(crypto::Sha256Digest);  // `files.bin`: 0 chunki / 1 wycinek SFC + SHA-256
 
 // Wynik pracy nad jednym brakującym chunkiem bez bazy.
 struct Fetched {
@@ -305,9 +303,17 @@ GogResult<const GogIngest::Work*> GogIngest::load(app::JobContext& ctx, const st
                 return std::unexpected(api::ErrorCode::unsupported_format);
             }
             const json::value doc = json::parse(*text, ec);
-            auto files = ec ? std::unexpected(api::ErrorCode::unsupported_format) : parse_depot_manifest(doc);
-            if (!files) {
-                return std::unexpected(files.error());
+            auto content =
+                ec ? std::unexpected(api::ErrorCode::unsupported_format) : parse_depot_manifest(doc);
+            if (!content) {
+                return std::unexpected(content.error());
+            }
+            const std::size_t box = w.containers.size();
+            if (!content->sfc.empty()) {
+                w.containers.push_back(std::move(content->sfc));
+            }
+            for (CdnFile& f : content->files) {
+                f.container = box;  // każdy depot ma własny kontener (offsety `sfcRef` wskazują w niego)
             }
             const std::string key = unit_key(*d);
             auto [it, fresh] = units.try_emplace(key);
@@ -315,7 +321,7 @@ GogResult<const GogIngest::Work*> GogIngest::load(app::JobContext& ctx, const st
                 it->second.depot = *d;
                 it->second.key = key;
             }
-            std::ranges::move(*files, std::back_inserter(it->second.files));
+            std::ranges::move(content->files, std::back_inserter(it->second.files));
         }
         for (auto& [k, u] : units) {
             w.units.push_back(std::move(u));
@@ -335,68 +341,42 @@ GogResult<const GogIngest::Work*> GogIngest::load(app::JobContext& ctx, const st
 }
 
 // ------------------------------------------------------------------------------------------------ chunki
-JobStep GogIngest::chunks(app::JobContext& ctx, const std::string& pid) {
-    auto loaded = load(ctx, pid);
-    if (!loaded) {
-        return fail(pid, loaded.error(), "stan pobierania");
-    }
-    const Work& w = **loaded;
-    const fs::path results = work_dir(pid) / "files.bin";
-    std::string done = read_all(results, std::uintmax_t{manifest::kMaxFiles} * sizeof(crypto::Sha256Digest))
-                           .value_or(std::string{});
-    if (done.size() % sizeof(crypto::Sha256Digest) != 0) {  // urwany zapis: ostatni plik liczony od nowa
-        done.resize(done.size() - (done.size() % sizeof(crypto::Sha256Digest)));
-        std::ofstream(results, std::ios::binary | std::ios::trunc)
-            .write(done.data(), static_cast<std::streamsize>(done.size()));
-    }
-    const std::size_t pos = done.size() / sizeof(crypto::Sha256Digest);
-    const std::size_t total = w.order.size();
-    std::size_t end = pos;
-    std::uint64_t bytes = 0;
-    while (end < total && end - pos < kBatchFiles && (end == pos || bytes < kBatchBytes)) {
-        for (const CdnChunk& c : w.units[w.order[end].first].files[w.order[end].second].chunks) {
-            bytes += c.csize;
-        }
-        ++end;
-    }
-
+std::optional<JobStep> GogIngest::ensure(const std::string& pid, const std::vector<CdnChunk>& want,
+                                         std::map<ChunkKey, infra::StoredChunk>& known) {
     // Pod blokadą: co już jest w bazie, czego brak.
-    std::map<ChunkKey, infra::StoredChunk> known;
     std::vector<CdnChunk> missing;
-    for (std::size_t i = pos; i < end; ++i) {
-        for (const CdnChunk& c : w.units[w.order[i].first].files[w.order[i].second].chunks) {
-            if (known.contains(key_of(c)) || std::ranges::find(missing, key_of(c), [](const CdnChunk& m) {
-                                                 return key_of(m);
-                                             }) != missing.end()) {
-                continue;
-            }
-            auto sha = store_->find_gog_chunk(c.md5c, c.csize, c.size);
-            if (!sha) {
-                return retry("baza: " + sha.error().message);
-            }
-            auto stored =
-                *sha ? store_->find_chunk(**sha) : infra::ContentResult<std::optional<infra::StoredChunk>>{};
-            if (!stored) {
-                return retry("baza: " + stored.error().message);
-            }
-            if (*stored) {
-                known.emplace(key_of(c), **stored);
-            } else {
-                missing.push_back(c);
-            }
+    for (const CdnChunk& c : want) {
+        if (known.contains(key_of(c)) || std::ranges::find(missing, key_of(c), [](const CdnChunk& m) {
+                                             return key_of(m);
+                                         }) != missing.end()) {
+            continue;
+        }
+        auto sha = store_->find_gog_chunk(c.md5c, c.csize, c.size);
+        if (!sha) {
+            return retry("baza: " + sha.error().message);
+        }
+        auto stored =
+            *sha ? store_->find_chunk(**sha) : infra::ContentResult<std::optional<infra::StoredChunk>>{};
+        if (!stored) {
+            return retry("baza: " + stored.error().message);
+        }
+        if (*stored) {
+            known.emplace(key_of(c), **stored);
+        } else {
+            missing.push_back(c);
         }
     }
-    std::vector<std::string> bases;
-    if (!missing.empty()) {
-        auto links = api_->secure_link(pid);
-        if (!links) {
-            return fail(pid, links.error(), "secure_link");
-        }
-        if (links->empty()) {
-            return fail(pid, api::ErrorCode::unsupported_format, "secure_link bez adresu https");
-        }
-        bases = std::move(*links);
+    if (missing.empty()) {
+        return std::nullopt;
     }
+    auto links = api_->secure_link(pid);
+    if (!links) {
+        return fail(pid, links.error(), "secure_link");
+    }
+    if (links->empty()) {
+        return fail(pid, api::ErrorCode::unsupported_format, "secure_link bez adresu https");
+    }
+    const std::vector<std::string> bases = std::move(*links);
 
     // Bez blokady: plik w magazynie albo CDN, weryfikacja, zapis; do `kParallel` naraz.
     std::vector<Fetched> fetched = app::DbLock::unlocked([&] {
@@ -465,20 +445,153 @@ JobStep GogIngest::chunks(app::JobContext& ctx, const std::string& pid) {
         }
         known.emplace(key_of(missing[i]), **stored);
     }
+    return std::nullopt;
+}
 
-    // Bez blokady: SHA-256 plików z treści chunków (każdy chunk sprawdzony jeszcze raz przy odczycie).
-    auto shas = app::DbLock::unlocked([&]() -> infra::ContentResult<std::string> {
+JobStep GogIngest::chunks(app::JobContext& ctx, const std::string& pid) {
+    auto loaded = load(ctx, pid);
+    if (!loaded) {
+        return fail(pid, loaded.error(), "stan pobierania");
+    }
+    const Work& w = **loaded;
+    const auto file_at = [&w](std::size_t i) -> const CdnFile& {
+        return w.units[w.order[i].first].files[w.order[i].second];
+    };
+    const fs::path results = work_dir(pid) / "files.bin";
+    std::string done =
+        read_all(results, std::uintmax_t{manifest::kMaxFiles} * kRecord).value_or(std::string{});
+    if (done.size() % kRecord != 0) {  // urwany zapis: ostatni plik liczony od nowa
+        done.resize(done.size() - (done.size() % kRecord));
+        std::ofstream(results, std::ios::binary | std::ios::trunc)
+            .write(done.data(), static_cast<std::streamsize>(done.size()));
+    }
+    const std::size_t pos = done.size() / kRecord;
+    const std::size_t total = w.order.size();
+    std::size_t end = pos;
+    std::uint64_t bytes = 0;
+    while (end < total && end - pos < kBatchFiles && (end == pos || bytes < kBatchBytes)) {
+        if (!file_at(end).sfc) {
+            for (const CdnChunk& c : file_at(end).chunks) {
+                bytes += c.csize;
+            }
+        }
+        ++end;
+    }
+
+    // Chunki zwykłych plików i kontenerów SFC paczki (mikrochunki plików z `sfcRef` nie są pobierane).
+    std::vector<std::size_t> boxes;
+    std::vector<CdnChunk> want;
+    for (std::size_t i = pos; i < end; ++i) {
+        const CdnFile& f = file_at(i);
+        if (!f.sfc) {
+            want.insert(want.end(), f.chunks.begin(), f.chunks.end());
+        } else if (f.sfc->size > 0 && std::ranges::find(boxes, f.container) == boxes.end()) {
+            boxes.push_back(f.container);
+            want.insert(want.end(), w.containers[f.container].begin(), w.containers[f.container].end());
+        }
+    }
+    std::map<ChunkKey, infra::StoredChunk> known;
+    if (auto failed = ensure(pid, want, known)) {
+        return *failed;
+    }
+
+    // Bez blokady: kontener po kontenerze rozpakowany w pamięci, wycinki sprawdzone z manifestem.
+    struct Box {
+        crypto::Sha256Digest id{};
+        std::uint64_t size = 0;
+        std::vector<crypto::Sha256Digest> parts;
+        std::vector<infra::SfcSlice> slices;
+    };
+    std::map<std::size_t, std::optional<crypto::Sha256Digest>>
+        slice_of;  // plik → SHA-256 wycinka (brak = zapas)
+    auto opened = app::DbLock::unlocked([&]() -> infra::ContentResult<std::vector<Box>> {
+        std::vector<Box> out;
+        for (const std::size_t b : boxes) {
+            Box box;
+            std::vector<std::uint8_t> data;
+            for (const CdnChunk& c : w.containers[b]) {
+                const infra::StoredChunk& sc = known.at(key_of(c));
+                auto part = store_->read_chunk_data(sc);
+                if (!part) {
+                    return std::unexpected(part.error());
+                }
+                box.parts.push_back(sc.sha256);
+                data.insert(data.end(), part->begin(), part->end());
+            }
+            box.size = data.size();
+            box.id = crypto::sha256(data);
+            for (std::size_t i = pos; i < end; ++i) {
+                const CdnFile& f = file_at(i);
+                if (!f.sfc || f.sfc->size == 0 || f.container != b) {
+                    continue;
+                }
+                if (!slice_matches(f, data)) {
+                    slice_of[i] = std::nullopt;
+                    continue;
+                }
+                const auto sha = crypto::sha256(std::span(data).subspan(f.sfc->offset, f.sfc->size));
+                box.slices.push_back({sha, f.sfc->offset, f.sfc->size});
+                slice_of[i] = sha;
+            }
+            out.push_back(std::move(box));
+        }
+        return out;
+    });
+    if (!opened) {
+        return retry("kontener SFC: " + opened.error().message);
+    }
+    for (const Box& box : *opened) {
+        if (box.slices.empty()) {
+            continue;
+        }
+        if (auto r = store_->record_sfc(box.id, box.size, box.parts, box.slices); !r) {
+            return retry("baza: " + r.error().message);
+        }
+    }
+    // Wycinek niezgodny z manifestem: ten plik dostaje swoje mikrochunki (decyzja użytkownika 2026-12-08).
+    std::vector<CdnChunk> spare;
+    for (const auto& [i, sha] : slice_of) {
+        if (sha) {
+            continue;
+        }
+        if (file_at(i).chunks.empty()) {
+            return fail(pid, api::ErrorCode::unsupported_format, "wycinek SFC niezgodny: " + file_at(i).path);
+        }
+        std::cerr << "es-server: GOG " << pid
+                  << ": wycinek SFC niezgodny, plik pobierany osobno: " << file_at(i).path << '\n';
+        spare.insert(spare.end(), file_at(i).chunks.begin(), file_at(i).chunks.end());
+    }
+    if (auto failed = ensure(pid, spare, known)) {
+        return *failed;
+    }
+
+    // Bez blokady: rekord każdego pliku — wycinek SFC albo SHA-256 z treści chunków (sprawdzanych przy
+    // odczycie).
+    auto written = app::DbLock::unlocked([&]() -> infra::ContentResult<void> {
         std::string out;
         for (std::size_t i = pos; i < end; ++i) {
-            crypto::Sha256 h;
-            for (const CdnChunk& c : w.units[w.order[i].first].files[w.order[i].second].chunks) {
-                auto data = store_->read_chunk_data(known.at(key_of(c)));
-                if (!data) {
-                    return std::unexpected(data.error());
+            const CdnFile& f = file_at(i);
+            const auto slice = slice_of.find(i);
+            crypto::Sha256Digest d{};
+            char kind = 0;
+            if (f.sfc && f.sfc->size == 0) {
+                kind = 1;
+                d = crypto::sha256(std::string_view{});
+            } else if (slice != slice_of.end() && slice->second) {
+                kind = 1;
+                d = *slice->second;
+            } else {
+                crypto::Sha256 h;
+                for (const CdnChunk& c : f.chunks) {
+                    auto data = store_->read_chunk_data(known.at(key_of(c)));
+                    if (!data) {
+                        return std::unexpected(data.error());
+                    }
+                    h.update(*data);
                 }
-                h.update(*data);
+                d = h.finalize();
             }
-            const auto d = h.finalize();
+            out.push_back(kind);
             out.append(reinterpret_cast<const char*>(d.data()), d.size());  // NOLINT(*-reinterpret-cast)
         }
         std::ofstream f(results, std::ios::binary | std::ios::app);
@@ -487,10 +600,10 @@ JobStep GogIngest::chunks(app::JobContext& ctx, const std::string& pid) {
         if (!f) {
             return std::unexpected(infra::ContentError{infra::ContentErrc::io_error, "zapis files.bin"});
         }
-        return out;
+        return {};
     });
-    if (!shas) {
-        return retry("chunki: " + shas.error().message);
+    if (!written) {
+        return retry("chunki: " + written.error().message);
     }
     if (auto r = ctx.set_progress(static_cast<std::int64_t>(end), static_cast<std::int64_t>(total)); !r) {
         return retry("baza: " + r.error().message);
@@ -510,8 +623,8 @@ JobStep GogIngest::finish(app::JobContext& ctx, const std::string& pid) {
         return fail(pid, loaded.error(), "stan pobierania");
     }
     const Work& w = **loaded;
-    const auto shas = read_all(work_dir(pid) / "files.bin", w.order.size() * sizeof(crypto::Sha256Digest));
-    if (!shas || shas->size() != w.order.size() * sizeof(crypto::Sha256Digest)) {
+    const auto shas = read_all(work_dir(pid) / "files.bin", w.order.size() * kRecord);
+    if (!shas || shas->size() != w.order.size() * kRecord) {
         return fail(pid, api::ErrorCode::internal, "niepełny files.bin");
     }
     std::map<ChunkKey, crypto::Sha256Digest> chunk_sha;
@@ -530,9 +643,18 @@ JobStep GogIngest::finish(app::JobContext& ctx, const std::string& pid) {
         for (const CdnFile& cf : u.files) {
             manifest::File f;
             f.path = cf.path;
-            std::memcpy(f.sha256.data(), shas->data() + (at++ * f.sha256.size()), f.sha256.size());
+            const char* rec = shas->data() + (at++ * kRecord);       // NOLINT(*-pointer-arithmetic)
+            std::memcpy(f.sha256.data(), rec + 1, f.sha256.size());  // NOLINT(*-pointer-arithmetic)
             if (cf.support) {
                 f.flags.push_back(api::FileFlag::support);
+            }
+            if (rec[0] == 1) {  // wycinek SFC: jeden chunk `comp: none` z treścią pliku (es-manifest-v1 §3)
+                f.size = cf.sfc ? cf.sfc->size : 0;
+                if (f.size > 0) {
+                    f.chunks.push_back({f.sha256, 0, f.size, f.size, api::ChunkCompression::none});
+                }
+                files.push_back(std::move(f));
+                continue;
             }
             for (const CdnChunk& c : cf.chunks) {
                 auto it = chunk_sha.find(key_of(c));

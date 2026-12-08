@@ -225,3 +225,29 @@ TEST_CASE("Migracje: wersja pliku bez pliku to nullopt, z plikiem to user_versio
     REQUIRE(some.has_value());
     CHECK(some->value_or(-1) == latest_version(server_migrations()));
 }
+
+TEST_CASE("Migracje 0003: przebudowa chunks zachowuje wiersze, sfc_slice wymaga kontenera i offsetu",
+          "[fast][migrations]") {
+    auto db = Database::open_memory();
+    REQUIRE(db.has_value());
+    const auto all = server_migrations();
+    REQUIRE(migrate(*db, all.first(2)).has_value());
+    REQUIRE(db->execute("INSERT INTO chunks(sha256, size, csize, comp, loc_kind) "
+                        "VALUES(zeroblob(32), 5, 5, 'none', 'store')")
+                .has_value());
+    REQUIRE(migrate(*db, all).has_value());
+    auto n = db->prepare("SELECT COUNT(*) FROM chunks WHERE loc_kind = 'store' AND size = 5");
+    REQUIRE(n.has_value());
+    REQUIRE(n->step().value());
+    CHECK(n->column_int(0) == 1);
+    // sfc_slice bez kontenera albo offsetu odrzucony; z kontenerem przyjęty.
+    CHECK_FALSE(db->execute("INSERT INTO chunks(sha256, size, csize, comp, loc_kind) "
+                            "VALUES(randomblob(32), 1, 1, 'none', 'sfc_slice')")
+                    .has_value());
+    REQUIRE(
+        db->execute("INSERT INTO sfc_containers(sha256, size, chunks) VALUES(zeroblob(32), 10, zeroblob(32))")
+            .has_value());
+    CHECK(db->execute("INSERT INTO chunks(sha256, size, csize, comp, loc_kind, loc_sfc, loc_offset) "
+                      "VALUES(randomblob(32), 1, 1, 'none', 'sfc_slice', zeroblob(32), 3)")
+              .has_value());
+}

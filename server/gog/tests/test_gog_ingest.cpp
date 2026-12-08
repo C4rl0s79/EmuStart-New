@@ -4,6 +4,7 @@
 #include "fake_gog.hpp"
 
 #include "es/crypto/hex.hpp"
+#include "es/manifest/inflate.hpp"
 #include "es/manifest/manifest.hpp"
 #include "es/srv/gog/gog_ingest.hpp"
 #include "es/srv/infra/content_store.hpp"
@@ -136,6 +137,8 @@ struct Fixture {
                        json::object{{"type", "DepotDirectory"}, {"path", "saves"}}};
     json::array items2{file("dlc/data.pak", {&d, &a})};
     json::array items3{file("dlc30/x.pak", {&e})};
+    json::array sfc1;                 // chunki kontenera SFC depotu 1 (puste = brak)
+    std::vector<const Chunk*> extra;  // dodatkowe chunki w atrapie CDN
 
     Fixture() {
         REQUIRE(GogIngest::create_store(dir.path / "store" / "gog"));
@@ -165,13 +168,20 @@ struct Fixture {
     // Atrapa CDN z bieżącymi meta i manifestami (meta skompresowana, manifest 1 czysty JSON).
     void publish() {
         cdn[kMetaUrl] = deflate_text(json::serialize(meta));
-        json::object m1{{"version", 2}, {"depot", json::object{{"items", items1}, {"secure_link", "x"}}}};
+        json::object depot1{{"items", items1}, {"secure_link", "x"}};
+        if (!sfc1.empty()) {
+            depot1["smallFilesContainer"] = json::object{{"chunks", sfc1}};
+        }
+        json::object m1{{"version", 2}, {"depot", depot1}};
         cdn[manifest_url(kM1)] = json::serialize(m1);
         cdn[manifest_url(kM2)] =
             deflate_text(json::serialize(json::object{{"depot", json::object{{"items", items2}}}}));
         cdn[manifest_url(kM3)] =
             deflate_text(json::serialize(json::object{{"depot", json::object{{"items", items3}}}}));
         for (const Chunk* ch : {&a, &b, &c, &d, &e}) {
+            cdn[kCdnBase + "/" + galaxy(ch->md5c)] = ch->z;
+        }
+        for (const Chunk* ch : extra) {
             cdn[kCdnBase + "/" + galaxy(ch->md5c)] = ch->z;
         }
     }
@@ -464,6 +474,217 @@ TEST_CASE("GogIngest: bez magazynu GOG zadanie konczy sie bledem, GC usuwa nieuz
     CHECK(g.job(id2).error.value_or("") == "brak magazynu GOG");
 }
 
+namespace {
+
+// Depot 1 z kontenerem SFC: dwa małe pliki (z mikrochunkami) i plik pusty w kontenerze.
+struct SfcGame {
+    Chunk s1{"maly plik pierwszy"};
+    Chunk s2{"drugi maly plik, troche dluzszy"};
+    std::string box_data = s1.data + s2.data;
+    Chunk box{box_data};
+    static json::object small(const std::string& path, const Chunk* micro, std::uint64_t offset,
+                              std::uint64_t size) {
+        json::object o{{"type", "DepotFile"},
+                       {"path", path},
+                       {"sfcRef", json::object{{"offset", offset}, {"size", size}}}};
+        o["chunks"] = micro == nullptr ? json::array{} : json::array{micro->entry()};
+        return o;
+    }
+    void install(Fixture& f) {
+        f.items1.push_back(small("data/s1.txt", &s1, 0, s1.data.size()));
+        f.items1.push_back(small("data/s2.txt", &s2, s1.data.size(), s2.data.size()));
+        f.items1.push_back(small("data/empty.txt", nullptr, 0, 0));
+        f.sfc1 = json::array{box.entry()};
+        f.extra = {&s1, &s2, &box};
+        f.publish();
+    }
+};
+
+}  // namespace
+
+TEST_CASE("GogIngest SFC: pobierany tylko kontener, maly plik jako wycinek comp none",
+          "[fast][gog][ingest][sfc]") {
+    Fixture f;
+    SfcGame g;
+    g.install(f);
+    f.login();
+    const auto id = f.start();
+    f.drain();
+    REQUIRE(f.job(id).state == ServerJobState::completed);
+    CHECK(f.cdn_hits[kCdnBase + "/" + galaxy(g.box.md5c)] == 1);
+    CHECK(f.cdn_hits[kCdnBase + "/" + galaxy(g.s1.md5c)] == 0);  // mikrochunki nie są pobierane
+    CHECK(f.cdn_hits[kCdnBase + "/" + galaxy(g.s2.md5c)] == 0);
+    CHECK(f.col("SELECT COUNT(*) FROM chunks WHERE loc_kind = 'sfc_slice'") == "2");
+    CHECK(f.col("SELECT COUNT(*) FROM sfc_containers") == "1");
+
+    const auto idx = f.index();
+    const auto game =
+        std::ranges::find(idx.units, std::optional<std::string>("10"), &es::manifest::IndexUnit::product_id);
+    REQUIRE(game != idx.units.end());
+    auto m = es::manifest::parse_manifest(f.store.read_manifest(game->manifest).value());
+    REQUIRE(m.has_value());
+    const auto s2 = std::ranges::find(m->files, std::string("data/s2.txt"), &es::manifest::File::path);
+    REQUIRE(s2 != m->files.end());
+    CHECK(s2->sha256 == es::crypto::sha256(g.s2.data));
+    REQUIRE(s2->chunks.size() == 1);
+    CHECK(s2->chunks[0].comp == es::api::ChunkCompression::none);
+    CHECK(s2->chunks[0].csize == g.s2.data.size());
+    const auto empty = std::ranges::find(m->files, std::string("data/empty.txt"), &es::manifest::File::path);
+    REQUIRE(empty != m->files.end());
+    CHECK(empty->chunks.empty());
+
+    // Serwowanie: wycinek z kontenera rozpakowanego w pamięci, SHA-256 sprawdzony.
+    auto found = f.store.find_chunk(s2->chunks[0].sha256);
+    REQUIRE(found.has_value());
+    REQUIRE(found->has_value());
+    CHECK((*found)->location == es::api::ChunkLocation::sfc_slice);
+    CHECK((*found)->offset == g.s1.data.size());
+    auto opened = f.store.open_chunk(**found);
+    REQUIRE(opened.has_value());
+    CHECK(opened->csize == g.s2.data.size());
+    std::string sent(g.s2.data.size(), '\0');
+    REQUIRE(opened->in->read(sent.data(), static_cast<std::streamsize>(sent.size())));
+    CHECK(sent == g.s2.data);
+
+    // Uszkodzony plik chunka kontenera: wycinek nie jest wysyłany (SHA-256 nie przejdzie).
+    ContentStore fresh{f.dir.path / "store", f.db};  // bez pamięci podręcznej
+    fresh.set_gog_root(f.dir.path / "store" / "gog");
+    std::string broken = g.box.z;
+    broken[broken.size() / 2] = static_cast<char>(broken[broken.size() / 2] ^ 1);
+    std::ofstream(f.dir.path / "store" / "gog" / "chunks" / galaxy(g.box.md5c),
+                  std::ios::binary | std::ios::trunc)
+        << broken;
+    auto again = fresh.find_chunk(s2->chunks[0].sha256);
+    REQUIRE(again.has_value());
+    REQUIRE(again->has_value());
+    CHECK_FALSE(fresh.open_chunk(**again).has_value());
+}
+
+TEST_CASE("GogIngest SFC: wycinek niezgodny z mikrochunkiem - plik pobierany osobno",
+          "[fast][gog][ingest][sfc]") {
+    Fixture f;
+    SfcGame g;
+    // Kontener z innym bajtem w s1: wycinek nie pasuje do MD5 mikrochunka s1, s2 pasuje.
+    std::string other = g.box_data;
+    other[0] = 'X';
+    g.box = Chunk{other};
+    g.install(f);
+    f.login();
+    const auto id = f.start();
+    f.drain();
+    REQUIRE(f.job(id).state == ServerJobState::completed);
+    CHECK(f.cdn_hits[kCdnBase + "/" + galaxy(g.s1.md5c)] == 1);  // zapas: mikrochunk s1
+    CHECK(f.cdn_hits[kCdnBase + "/" + galaxy(g.s2.md5c)] == 0);
+    const auto idx = f.index();
+    const auto game =
+        std::ranges::find(idx.units, std::optional<std::string>("10"), &es::manifest::IndexUnit::product_id);
+    REQUIRE(game != idx.units.end());
+    auto m = es::manifest::parse_manifest(f.store.read_manifest(game->manifest).value());
+    REQUIRE(m.has_value());
+    const auto s1 = std::ranges::find(m->files, std::string("data/s1.txt"), &es::manifest::File::path);
+    REQUIRE(s1 != m->files.end());
+    CHECK(s1->sha256 == es::crypto::sha256(g.s1.data));
+    REQUIRE(s1->chunks.size() == 1);
+    CHECK(s1->chunks[0].comp == es::api::ChunkCompression::zlib);
+
+    // Bez MD5 nie da się wykryć niezgodności: plik z samym `sfcRef` przechodzi, więc ten przypadek sprawdza
+    // `slice_matches` wprost.
+    CdnFile bare;
+    bare.sfc = SfcRef{5, 100};
+    CHECK_FALSE(slice_matches(bare, std::vector<std::uint8_t>(50)));
+    bare.sfc = SfcRef{0, 50};
+    CHECK(slice_matches(bare, std::vector<std::uint8_t>(50)));
+}
+
+TEST_CASE("GogIngest SFC R5-03: kontener ponad limit, za duzo malych plikow, sfcRef poza kontenerem",
+          "[fast][gog][ingest][sfc]") {
+    const auto chunk = [](std::uint64_t size) {
+        return json::object{{"compressedMd5", kM1}, {"compressedSize", 100}, {"size", size}};
+    };
+    const auto depot = [](json::array items, json::array sfc) {
+        return json::value(json::object{
+            {"depot", json::object{{"items", std::move(items)},
+                                   {"smallFilesContainer", json::object{{"chunks", std::move(sfc)}}}}}});
+    };
+    // Kontener: 9 chunków po 30 MiB = 270 MiB > 256 MiB.
+    json::array big;
+    for (int i = 0; i < 9; ++i) {
+        big.push_back(chunk(std::uint64_t{30} << 20U));
+    }
+    CHECK_FALSE(parse_depot_manifest(depot({}, big)));
+    // sfcRef poza kontenerem i plik z sfcRef bez kontenera.
+    const json::object out_of_box{
+        {"type", "DepotFile"}, {"path", "a"}, {"sfcRef", json::object{{"offset", 90}, {"size", 20}}}};
+    CHECK_FALSE(parse_depot_manifest(depot({out_of_box}, {chunk(100)})));
+    CHECK_FALSE(parse_depot_manifest(
+        json::value(json::object{{"depot", json::object{{"items", json::array{out_of_box}}}}})));
+    // Ponad kMaxSfcFiles małych plików w jednym kontenerze.
+    json::array many;
+    many.reserve(kMaxSfcFiles + 1);
+    for (std::size_t i = 0; i <= kMaxSfcFiles; ++i) {
+        many.push_back(json::object{{"type", "DepotFile"},
+                                    {"path", "f" + std::to_string(i)},
+                                    {"sfcRef", json::object{{"offset", 0}, {"size", 1}}}});
+    }
+    CHECK_FALSE(parse_depot_manifest(depot(std::move(many), {chunk(100)})));
+}
+
+TEST_CASE("SfcCache: najdawniej uzywany wypada po przekroczeniu limitu", "[fast][gog][sfc]") {
+    SfcCache cache{100};
+    const auto bytes = [](std::size_t n) { return std::make_shared<const std::vector<std::uint8_t>>(n); };
+    const auto id = [](char c) { return es::crypto::sha256(std::string(1, c)); };
+    cache.put(id('a'), bytes(40));
+    cache.put(id('b'), bytes(40));
+    CHECK(cache.get(id('a')) != nullptr);  // a teraz najnowszy
+    cache.put(id('c'), bytes(40));         // 120 > 100: wypada b
+    CHECK(cache.get(id('b')) == nullptr);
+    CHECK(cache.get(id('a')) != nullptr);
+    CHECK(cache.get(id('c')) != nullptr);
+    CHECK(cache.bytes() == 80);
+    cache.put(id('d'), bytes(101));  // większy niż limit: nie trafia do pamięci
+    CHECK(cache.get(id('d')) == nullptr);
+}
+
+TEST_CASE("GogIngest SFC: GC trzyma chunki kontenera zywego wycinka, usuwa martwy kontener",
+          "[fast][gog][ingest][sfc]") {
+    Fixture f;
+    SfcGame g;
+    g.install(f);
+    f.login();
+    const auto id = f.start();
+    f.drain();
+    REQUIRE(f.job(id).state == ServerJobState::completed);
+
+    // Martwy kontener z jednym wycinkiem poza wszystkimi wersjami.
+    const Chunk dead{"martwy kontener z jednym plikiem"};
+    const auto md5c = es::crypto::md5(dead.z);
+    const std::span<const std::uint8_t> raw{reinterpret_cast<const std::uint8_t*>(dead.z.data()),
+                                            dead.z.size()};  // NOLINT
+    auto checked = ContentStore::verify_gog_chunk(raw, md5c, dead.data.size(), std::nullopt);
+    REQUIRE(checked.has_value());
+    REQUIRE(f.store.write_gog_chunk(md5c, raw).has_value());
+    REQUIRE(f.store.record_gog_chunk(*checked).has_value());
+    const auto dead_id = es::crypto::sha256(dead.data);
+    const SfcSlice slice{es::crypto::sha256(dead.data.substr(0, 6)), 0, 6};
+    REQUIRE(f.store.record_sfc(dead_id, dead.data.size(), std::vector{checked->sha256}, std::vector{slice})
+                .has_value());
+
+    auto run = f.store.gc_freeze(f.clock);
+    REQUIRE(run.has_value());
+    std::optional<GcRun> cur = *run;
+    while (cur) {
+        auto next = f.store.gc_delete(*cur, 100);
+        REQUIRE(next.has_value());
+        cur = *next;
+    }
+    REQUIRE(f.store.gc_finish(run->run_id, f.clock).has_value());
+    CHECK(f.col("SELECT COUNT(*) FROM chunks WHERE loc_kind = 'sfc_slice'") == "2");
+    CHECK(f.col("SELECT COUNT(*) FROM sfc_containers") == "1");
+    const auto gog_root = f.dir.path / "store" / "gog";
+    CHECK(std::filesystem::exists(gog_root / "chunks" / galaxy(g.box.md5c)));  // żywy przez wycinki
+    CHECK_FALSE(std::filesystem::exists(gog_root / "chunks" / galaxy(dead.md5c)));
+}
+
 // Ręcznie: meta, manifesty i kilka chunków jednej gry z prawdziwego GOG do katalogu tymczasowego (nic nie
 // trafia do magazynu serwera). Uruchomienie: tools\gog-live-test.ps1 -Filter "[.live][ingest]".
 TEST_CASE("GogIngest [.live]: meta, manifesty i chunki gry z prawdziwego GOG", "[.live][gog][ingest]") {
@@ -529,12 +750,12 @@ TEST_CASE("GogIngest [.live]: meta, manifesty i chunki gry z prawdziwego GOG", "
                                         man_res->body().size()},  // NOLINT
                                        kMaxDepotManifestBytes);
         REQUIRE(man_doc.has_value());
-        auto files = parse_depot_manifest(strip_secrets(*man_doc));
-        if (!files) {
-            std::cout << "manifest depotu: blad " << static_cast<int>(files.error())
-                      << " (SFC bez chunkow?)\n";
+        auto content = parse_depot_manifest(strip_secrets(*man_doc));
+        if (!content) {
+            std::cout << "manifest depotu: blad " << static_cast<int>(content.error()) << '\n';
         }
-        REQUIRE(files.has_value());
+        REQUIRE(content.has_value());
+        const std::vector<CdnFile>* files = &content->files;
         std::cout << "pliki w pierwszym depocie: " << files->size() << '\n';
         auto links = api.secure_link(pid);
         REQUIRE(links.has_value());
@@ -567,6 +788,63 @@ TEST_CASE("GogIngest [.live]: meta, manifesty i chunki gry z prawdziwego GOG", "
         }
         std::cout << "chunki sprawdzone: " << got << '\n';
         CHECK(got > 0);
+
+        // 5a-5: pierwszy depot gry z kontenerem SFC; kontener pobrany, wycinki porównane z mikrochunkami.
+        const auto fetch = [&](const CdnChunk& c) {
+            const std::string hex = es::crypto::to_hex(c.md5c);
+            auto res = cdn_http.send(
+                {boost::beast::http::verb::get, links->front() + "/" + *galaxy_path(hex), {}, {}, {}});
+            REQUIRE(res.has_value());
+            REQUIRE(res->result_int() == 200);
+            const std::span<const std::uint8_t> raw{reinterpret_cast<const std::uint8_t*>(res->body().data()),
+                                                    res->body().size()};  // NOLINT(*-reinterpret-cast)
+            REQUIRE(ContentStore::verify_gog_chunk(raw, c.md5c, c.size, c.md5).has_value());
+            auto data = es::manifest::inflate_chunk(raw, c.size);
+            REQUIRE(data.has_value());
+            return *data;
+        };
+        for (const MetaDepot& d : meta->depots) {
+            auto res = cdn_http.send({boost::beast::http::verb::get,
+                                      std::string(kManifestBase) + *galaxy_path(d.manifest),
+                                      {},
+                                      {},
+                                      {}});
+            REQUIRE(res.has_value());
+            REQUIRE(res->result_int() == 200);
+            auto doc = decode_document(
+                {reinterpret_cast<const std::uint8_t*>(res->body().data()), res->body().size()},  // NOLINT
+                kMaxDepotManifestBytes);
+            REQUIRE(doc.has_value());
+            auto dc = parse_depot_manifest(strip_secrets(*doc));
+            REQUIRE(dc.has_value());
+            if (dc->sfc.empty()) {
+                continue;
+            }
+            std::vector<std::uint8_t> box;
+            for (const CdnChunk& c : dc->sfc) {
+                const auto part = fetch(c);
+                box.insert(box.end(), part.begin(), part.end());
+            }
+            std::size_t small = 0;
+            std::size_t ok = 0;
+            std::size_t with_md5 = 0;
+            for (const CdnFile& f : dc->files) {
+                if (f.sfc) {
+                    ++small;
+                    ok += slice_matches(f, box) ? 1 : 0;
+                    with_md5 +=
+                        std::ranges::any_of(f.chunks, [](const CdnChunk& c) { return c.md5.has_value(); })
+                            ? 1
+                            : 0;
+                }
+            }
+            std::cout << "SFC: kontener " << box.size() << " B w " << dc->sfc.size()
+                      << " chunkach, male pliki " << small << ", zgodne wycinki " << ok
+                      << ", z MD5 mikrochunka " << with_md5 << '\n';
+            CHECK(ok == small);
+            return;
+        }
+        std::cout << "SFC: zaden depot tej gry nie ma kontenera\n";
         return;
     }
     FAIL("brak posiadanej gry z buildem v2");
