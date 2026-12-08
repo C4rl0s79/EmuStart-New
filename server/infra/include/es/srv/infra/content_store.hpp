@@ -20,6 +20,7 @@
 #include <expected>
 #include <filesystem>
 #include <fstream>
+#include <list>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -109,14 +110,46 @@ struct StoredChunk {
     api::ChunkCompression comp = api::ChunkCompression::none;
     api::ChunkLocation location = api::ChunkLocation::store;
     std::filesystem::path path;  // plik chunka w postaci przechowywanej (`store` albo `gog_chunk`)
+    // `sfc_slice`: kontener (SHA-256 rozpakowanej treści, rozmiar, jego chunki `gog_chunk` po kolei) i
+    // offset.
+    crypto::Sha256Digest sfc{};
+    std::uint64_t sfc_size = 0;
+    std::uint64_t offset = 0;
+    std::vector<StoredChunk> sfc_parts;
 };
 
-// Otwarty plik chunka `store` do wysyłki strumieniem (ARCHITECTURE §5): rozmiar sprawdzony, treść nie czytana
-// (sprawdza ją klient). Dzierżawa trzyma chunk z dala od GC, dopóki żyje ten obiekt.
+// Chunk do wysyłki strumieniem (ARCHITECTURE §5): plik (`store`, `gog_chunk`; rozmiar sprawdzony, treść
+// sprawdza klient) albo wycinek kontenera SFC w pamięci (SHA-256 sprawdzony przed wysłaniem). Dzierżawa
+// trzyma chunk (i chunki kontenera) z dala od GC, dopóki żyje ten obiekt.
 struct ChunkFile {
-    std::ifstream in;
+    std::unique_ptr<std::istream> in;
     std::uint64_t csize = 0;
     ChunkLease lease;
+};
+
+// Wycinek małego pliku w kontenerze SFC (ADR 0016).
+struct SfcSlice {
+    crypto::Sha256Digest sha256{};
+    std::uint64_t offset = 0;
+    std::uint64_t size = 0;
+};
+
+// Rozpakowane kontenery SFC w pamięci, najdawniej używane wypadają po przekroczeniu limitu bajtów (decyzja
+// użytkownika 2026-12-08: 1 GiB). Bezpieczne wątkowo.
+class SfcCache {
+public:
+    explicit SfcCache(std::size_t limit) noexcept : limit_(limit) {}
+    [[nodiscard]] std::shared_ptr<const std::vector<std::uint8_t>> get(const crypto::Sha256Digest& id);
+    void put(const crypto::Sha256Digest& id, std::shared_ptr<const std::vector<std::uint8_t>> data);
+    [[nodiscard]] std::size_t bytes() const;
+
+private:
+    mutable std::mutex mutex_;
+    std::size_t limit_;
+    std::size_t bytes_ = 0;
+    std::list<std::pair<crypto::Sha256Digest, std::shared_ptr<const std::vector<std::uint8_t>>>>
+        lru_;  // najnowszy z przodu
+    std::map<crypto::Sha256Digest, decltype(lru_)::iterator> index_;
 };
 
 // Chunk GOG (ADR 0016, `gog_chunk`): blob zlib z CDN pod `<gog_root>/chunks/<ab>/<cd>/<md5c>`, klucz dedupe
@@ -131,6 +164,9 @@ struct GogChunk {
 
 class ContentStore {
 public:
+    static constexpr std::size_t kSfcCacheBytes = std::size_t{1} << 30U;
+    static constexpr std::uint64_t kMaxSfcBytes = std::uint64_t{256} << 20U;  // jeden kontener (R5-03)
+
     // `dir` = `<server_data>/store`.
     ContentStore(std::filesystem::path dir, Database& db) : dir_(std::move(dir)), db_(&db) {}
 
@@ -212,7 +248,12 @@ public:
     // Dedupe: SHA-256 chunka o kluczu `(md5c, csize, size)` z wierszem w `chunks`; nullopt = brak.
     [[nodiscard]] ContentResult<std::optional<crypto::Sha256Digest>> find_gog_chunk(
         const crypto::Md5Digest& md5c, std::uint64_t csize, std::uint64_t size);
-    // Treść chunka po dekompresji ze sprawdzeniem rozmiaru i SHA-256 (`store` albo `gog_chunk`; bez bazy).
+    // Kontener SFC i wycinki jego małych plików (`sfc_slice`); chunki kontenera muszą już mieć wiersze.
+    [[nodiscard]] ContentResult<void> record_sfc(const crypto::Sha256Digest& container, std::uint64_t size,
+                                                 std::span<const crypto::Sha256Digest> parts,
+                                                 std::span<const SfcSlice> slices);
+    // Treść chunka po dekompresji ze sprawdzeniem rozmiaru i SHA-256 (`store`, `gog_chunk`, `sfc_slice`; bez
+    // bazy).
     [[nodiscard]] ContentResult<std::vector<std::uint8_t>> read_chunk_data(const StoredChunk& chunk) const;
 
     // ----------------------------------------------------------------------------- GC (ARCHITECTURE §6.4)
@@ -230,10 +271,17 @@ public:
 
 private:
     [[nodiscard]] DbResult<void> remove_gog_chunk(const crypto::Sha256Digest& sha);
+    // Rozpakowany kontener wycinka (z pamięci podręcznej albo złożony z chunków i sprawdzony SHA-256).
+    [[nodiscard]] ContentResult<std::shared_ptr<const std::vector<std::uint8_t>>> sfc_container(
+        const StoredChunk& slice) const;
+    // Dopisuje do posortowanego zbioru chunki kontenerów wycinków, które w nim są (żywy wycinek = żywy
+    // kontener).
+    [[nodiscard]] DbResult<void> add_sfc_parts(std::vector<crypto::Sha256Digest>& sorted);
 
     std::filesystem::path dir_;
     Database* db_;
     ReadLeases leases_;
+    mutable SfcCache sfc_cache_{kSfcCacheBytes};
     std::optional<std::filesystem::path> gog_root_;
 };
 

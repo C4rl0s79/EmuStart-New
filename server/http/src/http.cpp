@@ -294,8 +294,8 @@ std::optional<std::string> decode_once(std::string_view s) {
 // Wycinek pliku w pamięci (odpowiedź bez transportu strumieniowego).
 std::optional<std::string> read_slice(FileSlice& slice) {
     std::string out(static_cast<std::size_t>(slice.length), '\0');
-    slice.file.in.seekg(static_cast<std::streamoff>(slice.offset));
-    if (!slice.file.in.read(out.data(), static_cast<std::streamsize>(out.size()))) {
+    slice.file.in->seekg(static_cast<std::streamoff>(slice.offset));
+    if (!slice.file.in->read(out.data(), static_cast<std::streamsize>(out.size()))) {
         return std::nullopt;
     }
     return out;

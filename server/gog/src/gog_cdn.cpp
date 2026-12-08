@@ -4,6 +4,7 @@
 #include "es/crypto/hex.hpp"
 #include "es/manifest/inflate.hpp"
 #include "es/manifest/manifest.hpp"
+#include "es/srv/infra/content_store.hpp"
 
 #include <boost/json.hpp>
 
@@ -200,7 +201,7 @@ GogResult<BuildMeta> parse_meta(const json::value& v) {
     return out;
 }
 
-GogResult<std::vector<CdnFile>> parse_depot_manifest(const json::value& v) {
+GogResult<DepotContent> parse_depot_manifest(const json::value& v) {
     const json::object* o = v.if_object();
     const json::value* depot = o == nullptr ? nullptr : o->if_contains("depot");
     const json::object* dobj = depot == nullptr ? nullptr : depot->if_object();
@@ -208,7 +209,38 @@ GogResult<std::vector<CdnFile>> parse_depot_manifest(const json::value& v) {
     if (items == nullptr || !items->is_array() || items->get_array().size() > manifest::kMaxFiles) {
         return bad();
     }
-    std::vector<CdnFile> out;
+    DepotContent content;
+    std::vector<CdnFile>& out = content.files;
+    const auto chunk_of = [](const json::value& ce) -> std::optional<CdnChunk> {
+        const json::object* c = ce.if_object();
+        auto md5c = md5_hex(c == nullptr ? nullptr : c->if_contains("compressedMd5"));
+        auto size = uint_of(c == nullptr ? nullptr : c->if_contains("size"));
+        auto csize = uint_of(c == nullptr ? nullptr : c->if_contains("compressedSize"));
+        // R5-03: rozmiary z manifestu ograniczone, zanim cokolwiek zostanie pobrane.
+        if (!md5c || !size || !csize || *size == 0 || *size > manifest::kMaxChunkSize || *csize == 0 ||
+            *csize > manifest::max_zlib_csize(*size)) {
+            return std::nullopt;
+        }
+        return CdnChunk{*md5c, md5_hex(c->if_contains("md5")), *size, *csize};
+    };
+    std::uint64_t sfc_size = 0;
+    if (const json::value* sfc = dobj->if_contains("smallFilesContainer");
+        sfc != nullptr && !sfc->is_null()) {
+        const json::object* so = sfc->if_object();
+        const json::value* chunks = so == nullptr ? nullptr : so->if_contains("chunks");
+        if (chunks == nullptr || !chunks->is_array() || chunks->get_array().empty()) {
+            return bad();
+        }
+        for (const json::value& ce : chunks->get_array()) {
+            auto c = chunk_of(ce);
+            if (!c || c->size > infra::ContentStore::kMaxSfcBytes - sfc_size) {
+                return bad();
+            }
+            sfc_size += c->size;
+            content.sfc.push_back(*c);
+        }
+    }
+    std::size_t sfc_files = 0;
     for (const json::value& e : items->get_array()) {
         const json::object* it = e.if_object();
         const json::value* type = it == nullptr ? nullptr : it->if_contains("type");
@@ -241,32 +273,51 @@ GogResult<std::vector<CdnFile>> parse_depot_manifest(const json::value& v) {
                 return bad();
             }
             for (const json::value& ce : chunks->get_array()) {
-                const json::object* c = ce.if_object();
-                auto md5c = md5_hex(c == nullptr ? nullptr : c->if_contains("compressedMd5"));
-                auto size = uint_of(c == nullptr ? nullptr : c->if_contains("size"));
-                auto csize = uint_of(c == nullptr ? nullptr : c->if_contains("compressedSize"));
-                // R5-03: rozmiary z manifestu ograniczone, zanim cokolwiek zostanie pobrane.
-                if (!md5c || !size || !csize || *size == 0 || *size > manifest::kMaxChunkSize ||
-                    *csize == 0 || *csize > manifest::max_zlib_csize(*size)) {
+                auto c = chunk_of(ce);
+                if (!c) {
                     return bad();
                 }
-                f.chunks.push_back(CdnChunk{*md5c, md5_hex(c->if_contains("md5")), *size, *csize});
-                total += *size;
+                f.chunks.push_back(*c);
+                total += c->size;
             }
         }
         if (const json::value* sfc = it->if_contains("sfcRef"); sfc != nullptr && !sfc->is_null()) {
             const json::object* so = sfc->if_object();
-            const auto ref = uint_of(so == nullptr ? nullptr : so->if_contains("size"));
-            if (!ref || f.chunks.empty() || *ref != total) {
-                return bad();  // treść tylko w kontenerze SFC: 5a-5
+            const auto offset = uint_of(so == nullptr ? nullptr : so->if_contains("offset"));
+            const auto size = uint_of(so == nullptr ? nullptr : so->if_contains("size"));
+            if (!offset || !size || content.sfc.empty() || *offset > sfc_size || *size > sfc_size - *offset ||
+                (!f.chunks.empty() && *size != total) || ++sfc_files > kMaxSfcFiles) {
+                return bad();
             }
+            f.sfc = SfcRef{*offset, *size};
+            total = *size;
         }
         if (total > manifest::kMaxFileSize) {
             return bad();
         }
         out.push_back(std::move(f));
     }
-    return out;
+    return content;
+}
+
+bool slice_matches(const CdnFile& file, std::span<const std::uint8_t> container) {
+    if (!file.sfc || file.sfc->offset > container.size() ||
+        file.sfc->size > container.size() - file.sfc->offset) {
+        return false;
+    }
+    std::uint64_t at = file.sfc->offset;
+    std::uint64_t total = 0;
+    for (const CdnChunk& c : file.chunks) {
+        total += c.size;
+        if (total > file.sfc->size) {
+            return false;
+        }
+        if (c.md5 && crypto::md5(container.subspan(at, c.size)) != *c.md5) {
+            return false;
+        }
+        at += c.size;
+    }
+    return file.chunks.empty() || total == file.sfc->size;
 }
 
 std::string unit_key(const MetaDepot& d) {

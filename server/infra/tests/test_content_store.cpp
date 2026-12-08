@@ -286,7 +286,7 @@ TEST_CASE("ContentStore: wersje do serwowania, manifesty i /updates/check", "[fa
     REQUIRE(chunk.has_value());
     auto file = store.open_chunk(*chunk).value();
     std::string bytes(file.csize, '\0');
-    REQUIRE(file.in.read(bytes.data(), static_cast<std::streamsize>(bytes.size())));
+    REQUIRE(file.in->read(bytes.data(), static_cast<std::streamsize>(bytes.size())));
     CHECK(bytes == "gamma");
 
     const std::string i1_hex = crypto::to_hex(t.i1);

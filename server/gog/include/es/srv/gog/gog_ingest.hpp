@@ -22,8 +22,10 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace es::srv::gog {
@@ -53,17 +55,25 @@ private:
         std::string key;
         std::vector<CdnFile> files;
     };
+    using ChunkKey = std::tuple<crypto::Md5Digest, std::uint64_t, std::uint64_t>;  // (md5c, csize, size)
+    [[nodiscard]] static ChunkKey key_of(const CdnChunk& c) { return {c.md5c, c.csize, c.size}; }
+
     struct Work {
         std::int64_t job = 0;
         std::string build;
         std::string install_dir;
         std::string title;
-        std::vector<Unit> units;                                 // posortowane po key
+        std::vector<Unit> units;                        // posortowane po key
+        std::vector<std::vector<CdnChunk>> containers;  // kontenery SFC depotów (`CdnFile::container`)
         std::vector<std::pair<std::size_t, std::size_t>> order;  // (unit, plik) w kolejności `files.bin`
     };
 
     [[nodiscard]] app::JobStep start(app::JobContext& ctx, const std::string& pid);
     [[nodiscard]] app::JobStep chunks(app::JobContext& ctx, const std::string& pid);
+    // Chunki `want` w `known`: z bazy, z pliku w magazynie albo z CDN; nullopt = gotowe, inaczej krok błędu.
+    [[nodiscard]] std::optional<app::JobStep> ensure(const std::string& pid,
+                                                     const std::vector<CdnChunk>& want,
+                                                     std::map<ChunkKey, infra::StoredChunk>& known);
     [[nodiscard]] app::JobStep finish(app::JobContext& ctx, const std::string& pid);
     [[nodiscard]] GogResult<const Work*> load(app::JobContext& ctx, const std::string& pid);
     [[nodiscard]] app::JobStep fail(const std::string& pid, api::ErrorCode code, const std::string& what);

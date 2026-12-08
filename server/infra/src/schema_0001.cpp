@@ -44,35 +44,6 @@ const std::vector<std::pair<std::string_view, std::string>>& enum_lists() {
 }
 #undef ES_SCHEMA_ENUM
 
-std::string expand_enums(std::string_view text) {
-    std::string out;
-    out.reserve(text.size() * 2);
-    std::size_t i = 0;
-    while (i < text.size()) {
-        if (text[i] != '@') {
-            out.push_back(text[i++]);
-            continue;
-        }
-        const std::size_t close = text.find('@', i + 1);
-        bool replaced = false;
-        if (close != std::string_view::npos) {
-            const std::string_view name = text.substr(i + 1, close - i - 1);
-            for (const auto& [enum_name, list] : enum_lists()) {
-                if (enum_name == name) {
-                    out += list;
-                    i = close + 1;
-                    replaced = true;
-                    break;
-                }
-            }
-        }
-        if (!replaced) {
-            out.push_back(text[i++]);  // nieznany znacznik zostaje i psuje migrację
-        }
-    }
-    return out;
-}
-
 // ---------------------------------------------------------------------------------------------- konta i
 // urządzenia
 constexpr std::string_view kAccounts = R"sql(
@@ -716,10 +687,39 @@ CREATE INDEX audit_log_at ON audit_log(at);
 
 }  // namespace
 
+std::string expand_schema_enums(std::string_view text) {
+    std::string out;
+    out.reserve(text.size() * 2);
+    std::size_t i = 0;
+    while (i < text.size()) {
+        if (text[i] != '@') {
+            out.push_back(text[i++]);
+            continue;
+        }
+        const std::size_t close = text.find('@', i + 1);
+        bool replaced = false;
+        if (close != std::string_view::npos) {
+            const std::string_view name = text.substr(i + 1, close - i - 1);
+            for (const auto& [enum_name, list] : enum_lists()) {
+                if (enum_name == name) {
+                    out += list;
+                    i = close + 1;
+                    replaced = true;
+                    break;
+                }
+            }
+        }
+        if (!replaced) {
+            out.push_back(text[i++]);  // nieznany znacznik zostaje i psuje migrację
+        }
+    }
+    return out;
+}
+
 std::string schema_0001_script() {
     std::string script;
     for (const std::string_view part : {kAccounts, kLibrary, kPackages, kRootsAndEmulation, kClientAndJobs}) {
-        script += expand_enums(part);
+        script += expand_schema_enums(part);
     }
     return script;
 }

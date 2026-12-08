@@ -1692,7 +1692,7 @@ components:
     ChunkLocation:
       description: Gdzie serwer czyta bajty chunka (ADR 0016).
       type: string
-      enum: [store, gog_chunk, root_file]
+      enum: [store, gog_chunk, root_file, sfc_slice]
     RootFileState:
       description: Stan pliku w korzeniu biblioteki (ADR 0016).
       type: string

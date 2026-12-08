@@ -5,6 +5,51 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 5a-5 — kontener małych plików GOG (SFC) (2026-12-08, zaakceptowany)
+
+Źródło: ADR 0016 „Kontener małych plików (SFC, rewizja 2026-11-30)”, ARCHITECTURE §6.4 pkt 3, es-manifest-v1 §3
+(„Mały plik z `sfcRef` ma własny chunk `comp: none`”), server-schema.md (lokalizacja `sfc_slice`), THREAT-MODEL 3.4,
+R5-03. Zmienia / dodaje:
+- **Pobieranie (`GogIngest`):** dla pliku z `sfcRef` serwer nie pobiera jego mikrochunków, tylko chunki kontenera
+  `smallFilesContainer` depotu (ADR 0016: około 28% mniej żądań). Kontener = chunki GOG jak każdy inny
+  (`gog_chunk`, ta sama weryfikacja), rozpakowany w pamięci z limitem rozmiaru i liczby plików (R5-03).
+  Wycinek `[offset, offset + size)` każdego małego pliku sprawdzany przed przyjęciem: mieści się w kontenerze,
+  `size` = suma rozmiarów chunków pliku z manifestu i MD5 wycinka = `md5` mikrochunka z manifestu, gdy plik ma
+  jeden chunk (pomiar ADR: 28 249 / 28 249 zgodnych). Niezgodność → zachowanie według decyzji niżej.
+- **EsManifest:** mały plik ma jeden chunk `{sha256 treści, size, csize = size, comp: none}`; plik pusty bez
+  chunków. Klient bez zmian.
+- **Lokalizacja `sfc_slice`:** nowa wartość `ChunkLocation`; tabela `sfc_containers(sha256 PK = SHA-256 całego
+  rozpakowanego kontenera, size, chunks BLOB = SHA-256 jego chunków po kolei)`; wiersz `chunks` małego pliku:
+  `loc_kind = 'sfc_slice'`, nowa kolumna `loc_sfc` (kontener) i istniejąca `loc_offset`. Migracja 0003
+  przebudowuje `chunks` (CHECK enumu w SQLite nie da się zmienić w miejscu).
+- **Serwowanie:** `find_chunk` / `open_chunk` dla `sfc_slice` składają kontener z jego chunków, trzymają
+  rozpakowany w pamięci podręcznej LRU z limitem (decyzja niżej), wycinają, sprawdzają SHA-256 wycinka i wysyłają
+  z pamięci (`ChunkFile` dostaje wariant z bajtami w pamięci). Dzierżawa GC obejmuje kontener.
+- **GC:** chunk `gog_chunk` kontenera jest żywy, dopóki żywy jest jakikolwiek wycinek z niego; nieużywane wiersze
+  `sfc_slice` i `sfc_containers` są usuwane (pliki w `<gog_root>` tylko przez chunki kontenera).
+- **Testy `fast`:** gra z plikami w SFC (mikrochunki nie są pobierane), plik z `sfcRef` bez mikrochunków, wycinek
+  poza kontenerem, niezgodny MD5 wycinka, kontener z fałszywym rozmiarem i ponad limit wpisów (R5-03),
+  serwowanie wycinka z kontrolą SHA-256, pamięć podręczna nie rośnie ponad limit, GC kontenera. `[.live][ingest]`
+  dostaje sprawdzenie wycinków SFC pierwszego depotu z kontenerem.
+
+Decyzje użytkownika: pamięć podręczna rozpakowanych kontenerów do 1 GiB (około 100 kontenerów; warianty 64 MiB
+i 256 MiB odrzucone); wycinek niezgodny z manifestem → ten jeden plik dostaje swoje mikrochunki z CDN jak w 5a-4,
+pobieranie gry trwa dalej (wariant „przerwij pobieranie gry” odrzucony).
+
+Czego NIE dotyka: sprzątania mikrochunków w przejętym archiwum GogGui (5b), weryfikacji w tle (5b), buildów v1
+(5a-6), redist (5a-7), extras (5a-8), klienta (bez zmian), allowlisty CDN.
+
+Wykonanie (2026-12-08): `gog_cdn` — `parse_depot_manifest` zwraca pliki i chunki kontenera (`DepotContent`),
+plik z `sfcRef` dostaje `SfcRef{offset,size}`; limity R5-03: kontener ≤ `kMaxSfcBytes` (256 MiB), ≤ `kMaxSfcFiles`
+(200 000) małych plików, wycinek w granicach kontenera; `slice_matches` porównuje MD5 mikrochunków z wycinkiem.
+`GogIngest` — wspólne `ensure` (baza → plik w magazynie → CDN), kontenery paczki składane bez blokady, zgodne
+wycinki zapisywane przez `ContentStore::record_sfc`, niezgodne pobierają mikrochunki (log na stderr; bez
+mikrochunków błąd zadania); `files.bin` ma rekordy 33 B (rodzaj + SHA-256). `ContentStore` — `sfc_slice` w
+`find_chunk` / `open_chunk` / `read_chunk_data` (strumień z pamięci, SHA-256 wycinka), `SfcCache` LRU 1 GiB, GC
+trzyma chunki kontenerów żywych wycinków i usuwa osierocone `sfc_containers`. Migracja 0003 (`kontener_sfc`).
+Przy okazji naprawione z 5a-4: `packages.cpp` odrzucał każdą lokalizację poza `store`, więc chunki GOG nie były
+wysyłane klientowi; teraz odrzucany jest tylko `root_file` (5a-8 i Etap 6).
+
 ### Plan: Etap 5a-4 — pobieranie gier GOG v2 (GogIngest) (2026-12-08, zaakceptowany)
 
 Źródło: ADR 0001, ADR 0016 („Lokalizacja chunka”, układ magazynu GOG), ARCHITECTURE §6.4 pkt 3–5,

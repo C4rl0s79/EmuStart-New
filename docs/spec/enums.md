@@ -45,7 +45,7 @@ Stan: Etap 1, rewizja 2026-11-25 (z PODSUMOWANIE częściami 7–8). Jedno źró
 | `NetworkZone` | `private`, `public` | strefa żądania (ADR 0007), `TokenResponse.zone`, `hello.zone`, `ServerInfo.zone` |
 | `GogAccountState` | `disconnected`, `connected`, `auth_required` | `gog_account.state` |
 | `LibraryRootKind` | `gog`, `roms` | `library_roots.kind` (ADR 0016) |
-| `ChunkLocation` | `store`, `gog_chunk`, `root_file` | `chunks.loc_kind`: magazyn serwera, plik chunka w przejętym archiwum GOG, zakres pliku w korzeniu (ADR 0016) |
+| `ChunkLocation` | `store`, `gog_chunk`, `root_file`, `sfc_slice` | `chunks.loc_kind`: magazyn serwera, plik chunka w magazynie GOG, zakres pliku w korzeniu, wycinek kontenera SFC (ADR 0016) |
 | `RootFileState` | `ok`, `changed`, `missing` | `file_objects.state` (ADR 0016) |
 | `ImportRecordState` | `pending`, `importing`, `imported`, `incomplete`, `skipped`, `failed` | `adopt_records.state` (przejęcie GogGui) |
 | `DatKind` | `no_intro`, `redump`, `mame`, `fbneo`, `libretro_rdb` | `dat_sources.kind` |

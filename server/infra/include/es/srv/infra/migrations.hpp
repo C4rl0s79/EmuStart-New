@@ -29,6 +29,9 @@ using db::Migration;
 // Skrypt migracji 0001 (eksportowany dla testów).
 [[nodiscard]] std::string schema_0001_script();
 [[nodiscard]] std::string schema_0002_script();
+[[nodiscard]] std::string schema_0003_script();
+// Podmiana znaczników `@NazwaEnumu@` na listę nazw enumu z drogi (dla skryptów migracji).
+[[nodiscard]] std::string expand_schema_enums(std::string_view text);
 
 [[nodiscard]] inline DbResult<int> migrate(Database& database, std::span<const Migration> migrations) {
     return db::migrate(database, migrations, kApplicationId);

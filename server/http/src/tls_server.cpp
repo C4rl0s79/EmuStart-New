@@ -143,12 +143,12 @@ struct TlsServer::Impl {
         res.content_length(slice.length);
         bhttp::response_serializer<bhttp::buffer_body> sr{res};
         std::vector<char> buf(static_cast<std::size_t>(std::min(slice.length, kBuffer)));
-        slice.file.in.seekg(static_cast<std::streamoff>(slice.offset));
+        slice.file.in->seekg(static_cast<std::streamoff>(slice.offset));
         // Pierwszy zapis niesie nagłówek; pusty wycinek to sam nagłówek.
         std::uint64_t left = slice.length;
         do {
             const auto n = static_cast<std::size_t>(std::min<std::uint64_t>(left, buf.size()));
-            if (n > 0 && !slice.file.in.read(buf.data(), static_cast<std::streamsize>(n))) {
+            if (n > 0 && !slice.file.in->read(buf.data(), static_cast<std::streamsize>(n))) {
                 co_return false;
             }
             left -= n;
