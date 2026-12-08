@@ -32,7 +32,9 @@ dodaje:
 
 Decyzje użytkownika: instalator → pakiet `gogr:<id>` w `requires[]`, pliki do katalogu gry → jednostka
 `dependency` w pakiecie gry (wariant „wszystko jako `gogr:*`” odrzucony); zależności `internal` (narzędzia Galaxy)
-pomijane (wariant „pobierać jak inne” odrzucony).
+pomijane (wariant „pobierać jak inne” odrzucony). Korekta po teście na żywo (2026-12-08): w repozytorium GOG
+wszystkie zależności plikowe (pusta `executable.path`, np. DOSBox) mają `internal: true`, więc pomijane są tylko
+`internal` z programem (ISI, SuspendLauncher); `internal` z plikami trafiają do gry jak inne zależności plikowe.
 
 Czego NIE dotyka: uruchamiania instalatorów (klient, 5c, ADR 0010), extras (5a-8), przejęcia GogGui (5b), klienta.
 
@@ -42,7 +44,7 @@ Wykonanie (2026-12-08): `gog_cdn` — `parse_dependency_repository` (`depots[]`:
 `v1RedistTargets`. `GogApi::dependency_repository` (adres manifestu repozytorium, tylko `https` i ścieżka
 `…/v2/dependencies/meta/`) i `dependency_links` (`open_link …/dependencies/store/`); wspólne `endpoints` z
 `secure_link`. `GogIngest` — `start` pobiera repozytorium i manifesty zależności (nieznana zależność → błąd
-zadania, `internal` pominięte), punkt kontrolny `deps`; `load` dodaje jednostkę `dep:<id>` na zależność;
+zadania, `internal` z programem pominięte), punkt kontrolny `deps`; `load` dodaje jednostkę `dep:<id>` na zależność;
 `chunks` pobiera chunki zależności z baz `open_link`, gry z `secure_link`; `finish` — zależność plikowa jako
 jednostka `dependency` w `gog:<pid>`, instalator jako pakiet `gog_redist` `gogr:<id>` (nowa wersja tylko przy
 innych bajtach indeksu) i wpis w `requires`; wspólne `publish`. Testy: instalator + pliki + internal, drugi build

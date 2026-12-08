@@ -318,7 +318,7 @@ JobStep GogIngest::start(app::JobContext& ctx, const std::string& pid) {
                     d.what = "zależność " + id.substr(0, 64) + " nieznana w repozytorium GOG";
                     return d;
                 }
-                if (it->internal) {
+                if (it->internal && it->installer) {  // narzędzie Galaxy; internal z plikami (DOSBox) brane
                     continue;
                 }
                 auto mdoc = get(std::string(kDependencyMetaBase) + *galaxy_path(it->manifest),

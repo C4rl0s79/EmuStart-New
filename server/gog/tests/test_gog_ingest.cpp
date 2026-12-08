@@ -189,8 +189,10 @@ struct Fixture {
                      {"manifest", kD1},
                      {"executable",
                       json::object{{"path", "__redist/MSVC2017/vcredist_x86.exe"}, {"arguments", "/q"}}}},
-        json::object{
-            {"dependencyId", "DOSBox074"}, {"manifest", kD2}, {"executable", json::object{{"path", ""}}}},
+        json::object{{"dependencyId", "DOSBox074"},
+                     {"manifest", kD2},
+                     {"internal", true},
+                     {"executable", json::object{{"path", ""}}}},
         json::object{{"dependencyId", "ISI"},
                      {"manifest", kD3},
                      {"internal", true},
@@ -1458,6 +1460,12 @@ TEST_CASE("GogIngest [.live]: repozytorium zaleznosci GOG, manifest i chunk", "[
     const auto internal = std::ranges::count_if(*deps, [](const Dependency& d) { return d.internal; });
     std::cout << "zaleznosci: " << deps->size() << " (instalatory " << installers << ", pliki " << files
               << ", internal " << internal << ")\n";
+    for (const Dependency& d : *deps) {
+        if (d.internal) {
+            std::cout << "  internal " << (d.installer ? "z programem (pomijana): " : "z plikami (brana): ")
+                      << d.id << '\n';
+        }
+    }
     const auto msvc = std::ranges::find(*deps, std::string("MSVC2017_x64"), &Dependency::id);
     REQUIRE(msvc != deps->end());
     CHECK(msvc->installer);

@@ -164,7 +164,7 @@ inline constexpr std::string_view kDependencyMetaBase =
 struct Dependency {
     std::string id;          // `dependencyId`, np. MSVC2017_x64
     std::string manifest;    // 32 hex
-    bool internal = false;   // narzędzie Galaxy (ISI, SuspendLauncher…): pomijane (decyzja 2026-12-08)
+    bool internal = false;   // z programem (ISI, SuspendLauncher…) pomijane; bez programu (DOSBox) brane
     bool installer = false;  // `executable.path` niepuste: pakiet `gogr:<id>`; inaczej pliki do katalogu gry
     std::vector<std::string> bitness;
 };
