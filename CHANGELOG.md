@@ -5,6 +5,62 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 5b — podział (2026-12-08, zaakceptowany)
+
+Źródło: ETAPY §5 (5b), ADR 0016 (przejęcie, `gog_verify`, SFC), ARCHITECTURE §6.6, `admin-local.yaml`
+(`/admin/gog/adopt*`, `/admin/extras/{pid}`), THREAT-MODEL R5-08, AUDYT-GOGGUI §3, otwarte punkty z 5a-7 i 5a-8.
+Każdy krok to osobny PR z planem do akceptacji.
+- **5b-1** czytnik archiwum GogGui i próba na żywo tylko do odczytu (niżej).
+- **5b-2** `gog_adopt`, fazy `checked` → `marked` → `moving` → `moved`: znacznik, ten sam wolumin, przeniesienie
+  jedną zmianą nazwy, `library_roots.path`, `es-server.lock`, odporność na awarię w każdej fazie; trasy
+  `/admin/gog/adopt*` i przycisk w sekcji GOG panelu.
+- **5b-3** fazy `cleaned` → `indexing` → `done`: dokończenie faz GogGui, indeks chunków (MD5 → inflate → MD5 →
+  SHA-256, nigdy po samym rozmiarze), rekordy `incomplete` → `gog_ingest` z CDN, extras, EsManifest/EsIndex.
+- **5b-4** `gog_verify` (warstwy 1–3 z `DiskGate`), naprawa z CDN, sprzątanie mikrochunków SFC.
+- **5b-5** panel extras (`/admin/extras/{pid}`), GC plików extras, wycofanie `gogx:*` przy pustej liście, tabele
+  `gog_redist`/`gog_game_redist`.
+
+### Plan: Etap 5b-1 — czytnik archiwum GogGui i próba na żywo (2026-12-08, zaakceptowany)
+
+Stan: magazyn GOG serwera (`<server_data>/store/gog`) jeszcze nie istnieje, więc nic się nie pobiera; `ContentStore`
+tworzy wiersz `library_roots(gog)` na `<gog_root>` (5a-8). Kod GogGui (`depot_archive.py`, `app.py`) pokazuje, że
+extras leżą w folderach gier (`<katalog pobierania>/<gra>/extras/`), a nie w archiwum `_depots/` — ADR 0016 zakłada
+jedno archiwum pod `<rom_root>\gog`. Ten krok niczego nie zapisuje w archiwum.
+
+1. **`es_srv_gog_adopt` (nowa biblioteka, ARCHITECTURE §9): `GogGuiArchiveReader`** — `archive.json` (format
+   `goggui-depot-archive` v1; nowsza wersja i obcy format odrzucane), wyliczenie `products/<pid>/<build>.json` z
+   `.meta.json` (tylko `^[0-9]+$`, T-54), stan rekordu (`complete`/`incomplete`, zakres), fazy z `migrations/<pid>.json`
+   (`committed`/`cleanup`/`cleanup_failed` = do dokończenia), ścieżki manifestów i chunków (`safe_rel`), sekrety z meta
+   usuwane (`strip_secrets`). Tylko odczyt, uchwyty bez blokowania zapisu innym.
+2. **Próba na żywo `[.live][gog][adopt]`** (ścieżka z `ES_GOGGUI_ARCHIVE`, tylko odczyt): liczba produktów, buildów,
+   rekordów wg stanu, fazy w toku, manifesty brakujące, liczba i łączny rozmiar chunków (lista katalogów, bez
+   czytania treści), w próbce N chunków pełna kontrola MD5 → inflate → MD5; gdzie leżą extras i instalatory względem
+   `_depots/` (ścieżki względne, bez nazw gier w wyniku), wolumin archiwum. Wynik ustala układ dla 5b-2 (co dokładnie
+   jest przenoszone) i ewentualną poprawkę ADR 0016.
+3. **Testy szybkie:** mini-archiwum w katalogu tymczasowym: poprawny odczyt, obcy/nowszy format, `pid` z `..`,
+   rekord bez meta, faza `cleanup` wykryta, chunk dobry, uszkodzony i brakujący.
+
+Czego NIE dotyka: zapisu w archiwum (znacznik, przeniesienie — 5b-2), bazy serwera (indeks — 5b-3), panelu, `gog_verify`.
+
+Decyzje użytkownika: podział 5b-1…5b-5 jak wyżej; próba na żywo na tym komputerze przez udział sieciowy (tylko
+odczyt; pomiar woluminu dotyczy wtedy udziału, nie dysku serwera); pełna kontrola treści losowych 2000 chunków.
+
+Uzgodnienia z kodem (przed implementacją): czytnik nie zwraca treści meta (tylko obecność), więc `strip_secrets`
+wchodzi dopiero z zapisem meta w 5b-3; `es_srv_gog_adopt` używa `parse_depot_manifest` (`es_srv_gog`) i
+`ContentStore::verify_gog_chunk` (`es_srv_infra`) zamiast kopii — zależność od `es_srv_gog` jest odstępstwem od
+ARCHITECTURE §9 (tam biblioteki obok siebie), bo `es_srv_gog` i tak zależy już od `es_srv_app`.
+
+**Wykonanie (2026-12-08):**
+- `server/gog_adopt` (`es_srv_gog_adopt`): `GogGuiArchive::open` (znacznik v1), `scan` (rekordy z manifestami,
+  obecność meta, dzienniki faz, odrzucone pliki), `manifest_chunks` (przez `parse_depot_manifest`), `check_chunk`
+  (przez `ContentStore::verify_gog_chunk`: brak / uszkodzony / dobry). Pliki czytane w całości z limitem, bez
+  `fs::file_size` (fałszywy alarm clang-tidy).
+- Próba `[.live][gog][adopt]` (`ES_GOGGUI_ROOT` = katalog pobierania GogGui): układ obok `_depots` (katalogi gier,
+  pliki w katalogu gry, `extras/`), rekordy i fazy, manifesty i suma chunków, lista plików chunków porównana z
+  manifestami, pełna kontrola 2000 losowych chunków. Wolumin pominięty: przez udział i tak dotyczyłby udziału.
+- ARCHITECTURE §9: zależności `es_srv_gog_adopt`.
+- Testy: debug 602/602, ASan 599/599, clang-tidy (`goggui_archive.cpp`) czysty, lintery sekretów i SQL czyste.
+
 ### Plan: Etap 5a-10 — sekcja GOG w `es-admin` (2026-12-08, zaakceptowany)
 
 Źródło: ETAPY §5 („ekrany GOG i extras w `es-admin`”), `admin-local.yaml` (`/admin/gog/*`), events.md §4.8

@@ -245,7 +245,7 @@ Zewnętrzne usługi wywołuje serwer: GOG, GitHub (emulatory i wydania klienta),
 | `es_srv_gog` | lib | domain, infra, net | GogAuth, GogApi, GogCdn, GogSync, GogIngest, DescriptionRefResolver |
 | `es_srv_emu` | lib | domain, infra, net | katalogi, ReleaseWatcher, ReleaseVerifier, RomIndexer, DatIndex, BiosStore |
 | `es_srv_media` | lib | domain, infra, net | LaunchBoxSync, MediaFetcher, ImagePipeline (klient `es-imgdec`) |
-| `es_srv_gog_adopt` | lib | domain, infra, manifest | czytnik archiwum GogGui v1, AdoptJob (przejęcie na miejscu); **do usunięcia po 1.0** |
+| `es_srv_gog_adopt` | lib | infra, gog (parser manifestu depotu) | czytnik archiwum GogGui v1, AdoptJob (przejęcie na miejscu); **do usunięcia po 1.0** |
 | `es_srv_app` | lib | domain, infra, gog, emu, media, gog_adopt | przypadki użycia, Scheduler, JobExecutor, ClientReleases, AdminLocal |
 | `es_srv_http` | lib | app, api, Beast | router, auth, strefy sieci, blokady, WS hub, problem+json |
 | `es_srv_admin_ipc` | lib | http | nasłuch named pipe / gniazda Unix z kontrolami ADR 0019 |

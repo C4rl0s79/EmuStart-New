@@ -10,6 +10,7 @@ add_subdirectory(infra)
 add_subdirectory(admin_ipc)
 add_subdirectory(app)
 add_subdirectory(gog)
+add_subdirectory(gog_adopt)
 add_subdirectory(http)
 add_subdirectory(main)
 
