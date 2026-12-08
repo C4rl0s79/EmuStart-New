@@ -1,5 +1,11 @@
 #include "es/srv/infra/content_store.hpp"
 
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include "atomic_file.hpp"
 #include "store_util.hpp"
 
@@ -8,6 +14,7 @@
 
 #include <boost/json/parse.hpp>
 #include <boost/json/serialize.hpp>
+#include <windows.h>
 
 #include <algorithm>
 #include <cstring>
@@ -55,6 +62,15 @@ Digest digest_of(const std::vector<std::byte>& blob) {
         std::memcpy(d.data(), blob.data(), d.size());
     }
     return d;
+}
+
+std::string utf8_of(const std::filesystem::path& p) {
+    const std::u8string u = p.u8string();
+    return {u.begin(), u.end()};
+}
+
+std::filesystem::path path_of(const std::string& utf8) {
+    return {std::u8string(utf8.begin(), utf8.end())};
 }
 
 std::string hex_of(const Digest& d) {
@@ -406,8 +422,8 @@ ContentResult<void> ContentStore::commit_version(Id version_id, UnixMs now, Unix
 }
 
 ContentResult<std::optional<StoredChunk>> ContentStore::find_chunk(const Digest& sha) {
-    auto s =
-        db_->prepare("SELECT size, csize, comp, loc_kind, loc_sfc, loc_offset FROM chunks WHERE sha256 = ?1");
+    auto s = db_->prepare(
+        "SELECT size, csize, comp, loc_kind, loc_sfc, loc_offset, loc_file_id FROM chunks WHERE sha256 = ?1");
     const auto found = [&]() -> DbResult<std::optional<StoredChunk>> {
         ES_TRY(s);
         ES_TRY(s->bind_blob(1, bytes_of(sha)));
@@ -425,11 +441,37 @@ ContentResult<std::optional<StoredChunk>> ContentStore::find_chunk(const Digest&
         if (c.location == api::ChunkLocation::sfc_slice) {
             c.sfc = digest_of(s->column_blob(4));
             c.offset = static_cast<std::uint64_t>(s->column_int(5));
+        } else if (c.location == api::ChunkLocation::root_file) {
+            c.offset = static_cast<std::uint64_t>(s->column_int(5));
+            c.file_object = s->column_int(6);
         }
         return c;
     }();
     ES_TRY(found.transform_error(from_db));
     std::optional<StoredChunk> out = *found;
+    if (out && out->location == api::ChunkLocation::root_file) {
+        auto q = db_->prepare(
+            "SELECT r.path, p.rel_path, o.size, o.mtime_ns FROM file_objects o "
+            "JOIN root_file_paths p ON p.object_id = o.id JOIN library_roots r ON r.id = p.root_id "
+            "WHERE o.id = ?1 AND o.state = 'ok'");
+        const auto where = [&]() -> DbResult<bool> {
+            ES_TRY(q);
+            ES_TRY(q->bind_int(1, out->file_object));
+            auto row = first_row(q);
+            ES_TRY(row);
+            if (*row) {
+                out->path = path_of(q->column_text(0)) / path_of(q->column_text(1));
+                out->file_size = static_cast<std::uint64_t>(q->column_int(2));
+                out->file_mtime_ns = q->column_int(3);
+            }
+            return *row;
+        }();
+        ES_TRY(where.transform_error(from_db));
+        if (!*where) {
+            return std::optional<StoredChunk>{};  // plik zmieniony albo brak: chunk nie jest serwowany
+        }
+        return out;
+    }
     if (out && out->location == api::ChunkLocation::store) {
         out->path = dir_ / chunk_rel(sha);  // ścieżka zawsze z hasha, nigdy z bazy
     } else if (out && out->location == api::ChunkLocation::gog_chunk) {
@@ -626,6 +668,25 @@ ContentResult<ChunkFile> ContentStore::open_chunk(const StoredChunk& chunk) {
         return ChunkFile{std::make_unique<std::istringstream>(std::string(data->begin(), data->end())),
                          chunk.size, ChunkLease(leases)};
     }
+    if (chunk.location == api::ChunkLocation::root_file) {
+        ChunkLease lease = leases_.acquire(chunk.sha256);
+        std::ifstream in(chunk.path, std::ios::binary | std::ios::ate);
+        const auto size = in ? static_cast<std::uint64_t>(static_cast<std::streamoff>(in.tellg())) : 0;
+        bool ok = in && size == chunk.file_size && file_mtime_ns(chunk.path) == chunk.file_mtime_ns &&
+                  chunk.size <= manifest::kMaxChunkSize && chunk.offset <= size &&
+                  chunk.size <= size - chunk.offset;
+        std::string data;
+        if (ok) {
+            data.resize(chunk.size);
+            in.seekg(static_cast<std::streamoff>(chunk.offset));
+            in.read(data.data(), static_cast<std::streamsize>(data.size()));
+            ok = in.good() && crypto::sha256(std::string_view(data)) == chunk.sha256;
+        }
+        if (!ok) {
+            return fail(ContentErrc::invalid, "plik w korzeniu zmieniony poza serwerem");
+        }
+        return ChunkFile{std::make_unique<std::istringstream>(std::move(data)), chunk.size, std::move(lease)};
+    }
     auto file = std::make_unique<std::ifstream>();
     ChunkFile out{nullptr, chunk.csize, leases_.acquire(chunk.sha256)};
     if ((chunk.location != api::ChunkLocation::store && chunk.location != api::ChunkLocation::gog_chunk) ||
@@ -713,6 +774,122 @@ ContentResult<void> ContentStore::record_gog_chunk(const GogChunk& c) {
     };
     ES_TRY(put().transform_error(from_db));
     return tx->commit().transform_error(from_db);
+}
+
+ContentResult<void> ContentStore::mark_root_file_changed(Id file_object) {
+    auto mark = db_->prepare("UPDATE file_objects SET state = 'changed' WHERE id = ?1 AND state = 'ok'");
+    const auto marked = [&]() -> DbResult<void> {
+        ES_TRY(mark);
+        ES_TRY(mark->bind_int(1, file_object));
+        return run(mark);
+    }();
+    return marked.transform_error(from_db);
+}
+
+std::optional<std::int64_t> ContentStore::file_mtime_ns(const std::filesystem::path& file) {
+    // Win32 zamiast `std::filesystem::last_write_time` (fałszywy alarm analizatora clang-tidy o enumie).
+    WIN32_FILE_ATTRIBUTE_DATA d{};
+    if (GetFileAttributesExW(file.c_str(), GetFileExInfoStandard, &d) == 0) {
+        return std::nullopt;
+    }
+    const auto ticks =
+        static_cast<std::int64_t>((static_cast<std::uint64_t>(d.ftLastWriteTime.dwHighDateTime) << 32U) |
+                                  d.ftLastWriteTime.dwLowDateTime);
+    return ticks * 100;  // jednostki 100 ns
+}
+
+ContentResult<Id> ContentStore::record_root_file(const RootFile& f, UnixMs now) {
+    std::uint64_t covered = 0;
+    for (std::size_t i = 0; i < f.chunks.size(); ++i) {
+        covered += std::min(kRootChunk, f.size - std::min(f.size, i * kRootChunk));
+    }
+    if (covered != f.size || f.chunks.size() != (f.size + kRootChunk - 1) / kRootChunk || f.rel.empty()) {
+        return fail(ContentErrc::invalid, "chunki pliku w korzeniu nie pokrywają pliku");
+    }
+    auto tx = db_->begin();
+    if (!tx) {
+        return std::unexpected(from_db(tx.error()));
+    }
+    const std::string root = utf8_of(f.root);
+    const auto put = [&]() -> DbResult<Id> {
+        auto r = db_->prepare("SELECT id, path FROM library_roots WHERE kind = 'gog'");
+        ES_TRY(r);
+        auto row = first_row(r);
+        ES_TRY(row);
+        Id root_id = 0;
+        if (*row) {
+            if (r->column_text(1) != root) {
+                return std::unexpected(
+                    DbError{DbErrc::constraint, 0, "korzeń gog w bazie wskazuje inny katalog"});
+            }
+            root_id = r->column_int(0);
+        } else {
+            auto ins =
+                db_->prepare("INSERT INTO library_roots(kind, path, created_at) VALUES('gog', ?1, ?2)");
+            ES_TRY(ins);
+            ES_TRY(ins->bind_text(1, root));
+            ES_TRY(ins->bind_int(2, now));
+            ES_TRY(run(ins));
+            root_id = db_->last_insert_rowid();
+        }
+        auto old = db_->prepare("SELECT object_id FROM root_file_paths WHERE root_id = ?1 AND rel_path = ?2");
+        ES_TRY(old);
+        ES_TRY(old->bind_int(1, root_id));
+        ES_TRY(old->bind_text(2, f.rel));
+        auto had = first_row(old);
+        ES_TRY(had);
+        if (*had) {
+            const Id prev = old->column_int(0);
+            auto drop = db_->prepare("DELETE FROM chunks WHERE loc_kind = 'root_file' AND loc_file_id = ?1");
+            ES_TRY(drop);
+            ES_TRY(drop->bind_int(1, prev));
+            ES_TRY(run(drop));
+            auto gone = db_->prepare("UPDATE file_objects SET state = 'missing' WHERE id = ?1");
+            ES_TRY(gone);
+            ES_TRY(gone->bind_int(1, prev));
+            ES_TRY(run(gone));
+        }
+        auto obj = db_->prepare(
+            "INSERT INTO file_objects(size, mtime_ns, sha256, state, indexed_at) VALUES(?1, ?2, ?3, 'ok', "
+            "?4)");
+        ES_TRY(obj);
+        ES_TRY(obj->bind_int(1, static_cast<std::int64_t>(f.size)));
+        ES_TRY(obj->bind_int(2, f.mtime_ns));
+        ES_TRY(obj->bind_blob(3, bytes_of(f.sha256)));
+        ES_TRY(obj->bind_int(4, now));
+        ES_TRY(run(obj));
+        const Id id = db_->last_insert_rowid();
+        auto path = db_->prepare(
+            "INSERT INTO root_file_paths(root_id, rel_path, object_id, seen_at) VALUES(?1, ?2, ?3, ?4) "
+            "ON CONFLICT(root_id, rel_path) DO UPDATE SET object_id = excluded.object_id, seen_at = "
+            "excluded.seen_at");
+        ES_TRY(path);
+        ES_TRY(path->bind_int(1, root_id));
+        ES_TRY(path->bind_text(2, f.rel));
+        ES_TRY(path->bind_int(3, id));
+        ES_TRY(path->bind_int(4, now));
+        ES_TRY(run(path));
+        auto ch = db_->prepare(
+            "INSERT INTO chunks(sha256, size, csize, comp, loc_kind, loc_file_id, loc_offset) "
+            "VALUES(?1, ?2, ?2, 'none', 'root_file', ?3, ?4) ON CONFLICT(sha256) DO NOTHING");
+        ES_TRY(ch);
+        for (std::size_t i = 0; i < f.chunks.size(); ++i) {
+            const std::uint64_t at = i * kRootChunk;
+            ES_TRY(ch->reset());
+            ES_TRY(ch->bind_blob(1, bytes_of(f.chunks[i])));
+            ES_TRY(ch->bind_int(2, static_cast<std::int64_t>(std::min(kRootChunk, f.size - at))));
+            ES_TRY(ch->bind_int(3, id));
+            ES_TRY(ch->bind_int(4, static_cast<std::int64_t>(at)));
+            ES_TRY(run(ch));
+        }
+        return id;
+    };
+    auto id = put();
+    if (!id) {
+        return std::unexpected(from_db(id.error()));
+    }
+    ES_TRY(tx->commit().transform_error(from_db));
+    return *id;
 }
 
 ContentResult<std::optional<Digest>> ContentStore::find_gog_chunk(const crypto::Md5Digest& md5c,

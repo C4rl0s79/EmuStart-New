@@ -82,6 +82,11 @@ private:
                                                      std::map<ChunkKey, infra::StoredChunk>& known,
                                                      bool dependency);
     [[nodiscard]] app::JobStep finish(app::JobContext& ctx, const std::string& pid);
+    // Extras (5a-8): lista z GOG i klasyfikacja, potem jeden plik na krok, na końcu pakiet `gogx:<pid>`.
+    [[nodiscard]] app::JobStep extras(app::JobContext& ctx, const std::string& pid);
+    [[nodiscard]] app::JobStep extras_publish(const std::string& pid, const boost::json::array& list);
+    // Faza `extras` po pakiecie gry (bez gry w magazynie nie ma katalogu instalacji: koniec zadania).
+    [[nodiscard]] app::JobStep to_extras(app::JobContext& ctx, const std::string& pid);
     // Indeks jako wersja `staging` → `current` (bez nowej wersji, gdy bieżąca ma te same bajty).
     [[nodiscard]] std::optional<app::JobStep> publish(const std::string& pid, const manifest::EsIndex& index,
                                                       const std::string& title);

@@ -32,6 +32,7 @@ struct GogProduct {
     std::string kind;
     bool owned = false;
     std::optional<std::string> current_build_id;
+    std::optional<std::string> title;
 };
 
 // Build z `content-system…/builds` (tylko Windows).
@@ -42,6 +43,30 @@ struct GogBuild {
     std::optional<std::string> branch;
     std::string link;          // adres meta buildu z API (nie w bazie)
     std::string version_name;  // etykieta wydania z API (nie w bazie)
+};
+
+// Extras GOG (ADR 0001): wpis z `bonus_content`, klasa i decyzja (`admin_override` = ręczna, zachowywana).
+struct GogExtraRow {
+    std::string extra_id;
+    std::string name;
+    std::string type;
+    std::uint64_t size = 0;  // z API, zaokrąglony
+    api::ExtrasClass cls = api::ExtrasClass::other;
+    api::ExtrasDecision decision = api::ExtrasDecision::include;
+    bool admin_override = false;
+};
+
+// Pobrany plik extras (migracja 0004) z danymi obiektu pliku.
+struct GogExtraFileRow {
+    std::string extra_id;
+    std::string file_id;
+    std::uint64_t api_size = 0;
+    std::string name;  // nazwa w `<gog_root>/extras/<pid>/`
+    std::int64_t object_id = 0;
+    std::vector<std::byte> chunks;  // SHA-256 po 32 bajty
+    std::vector<std::byte> sha256;
+    std::uint64_t size = 0;
+    bool ok = false;  // `file_objects.state = 'ok'`
 };
 
 class GogStore {
@@ -85,6 +110,19 @@ public:
     [[nodiscard]] DbResult<void> set_error(std::string_view product_id, std::string_view error);
     // Posiadane DLC (`owned = 1`, `kind = dlc`) gry `base_product_id`.
     [[nodiscard]] DbResult<std::vector<std::string>> owned_dlcs(std::string_view base_product_id);
+
+    // Extras produktu po `extra_id`.
+    [[nodiscard]] DbResult<std::vector<GogExtraRow>> extras(std::string_view product_id);
+    // Lista z GOG zastępuje zapisaną; wpisy z `admin_override` zachowują klasę i decyzję.
+    [[nodiscard]] DbResult<void> put_extras(std::string_view product_id, std::span<const GogExtraRow> rows);
+    // Zmiana klasy po nazwie pliku (np. plik wykonywalny → `installer`, `exclude_auto`), bez ręcznych.
+    [[nodiscard]] DbResult<void> reclassify_extra(std::string_view product_id, std::string_view extra_id,
+                                                  api::ExtrasClass cls, api::ExtrasDecision decision);
+    [[nodiscard]] DbResult<std::vector<GogExtraFileRow>> extra_files(std::string_view product_id);
+    [[nodiscard]] DbResult<void> put_extra_file(std::string_view product_id, const GogExtraFileRow& row);
+    // Usuwa wpisy plików spoza `keep` (pary `extra_id`, `file_id`).
+    [[nodiscard]] DbResult<void> keep_extra_files(std::string_view product_id,
+                                                  std::span<const std::pair<std::string, std::string>> keep);
 
     // Ostatnie zakończone (`completed`) odświeżenie biblioteki; najbliższy termin sprawdzenia posiadanej gry.
     [[nodiscard]] DbResult<std::optional<std::int64_t>> last_library_refresh();

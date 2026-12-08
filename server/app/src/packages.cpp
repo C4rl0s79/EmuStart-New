@@ -106,11 +106,19 @@ std::expected<ChunkBody, api::ErrorCode> PackageService::chunk(std::string_view 
     if (!stored) {
         return internal();
     }
-    if (!*stored || (*stored)->location == api::ChunkLocation::root_file) {
-        return err(api::ErrorCode::not_found);  // ROM-y i extras GOG (root_file) dochodzą w etapach 5a-8 i 6
+    if (!*stored) {
+        return err(api::ErrorCode::not_found);
     }
     // Otwarcie pliku bez blokady bazy; dzierżawa w `ChunkFile` chroni chunk przed GC do końca wysyłki.
     auto file = DbLock::unlocked([&] { return store_->open_chunk(**stored); });
+    if (!file && (*stored)->location == api::ChunkLocation::root_file &&
+        file.error().code == infra::ContentErrc::invalid) {
+        // ADR 0016: plik w korzeniu zmieniony poza serwerem → `changed`, 404.
+        if (auto r = store_->mark_root_file_changed((*stored)->file_object); !r) {
+            return internal();
+        }
+        return err(api::ErrorCode::not_found);
+    }
     if (!file) {
         return internal();
     }

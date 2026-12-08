@@ -245,6 +245,29 @@ TEST_CASE("GogSync: sprawdzenie - build bez galezi, generacja, stan new", "[fast
     }
 }
 
+TEST_CASE("GogSync: zmiana listy extras bez nowego buildu kolejkuje pobranie", "[fast][gog][extras]") {
+    Fixture f;
+    f.sync.set_ingest_ready([] { return true; });
+    f.login();
+    f.refresh_library();
+    f.exec("UPDATE gog_products SET current_build_id = '400' WHERE product_id = '10'");
+    f.gog.pages[builds_url("10")] = R"({"items":[{"build_id":"400","generation":2,"branch":null}]})";
+    f.gog.pages["https://api.gog.com/products/10?expand=downloads"] =
+        R"({"downloads":{"bonus_content":[{"id":7,"name":"Manual","type":"manuals","files":[]}]}})";
+    const auto ingests = [&] { return f.col("SELECT COUNT(*) FROM jobs WHERE kind = 'gog_ingest'"); };
+    REQUIRE(f.jobs.enqueue(ServerJobKind::gog_check, "10", 0, f.clock, f.clock).has_value());
+    f.drain();
+    CHECK(ingests() == "1");
+    // Lista zapisana (po pobraniu): kolejne sprawdzenie bez zmian nie kolejkuje.
+    f.exec("DELETE FROM jobs WHERE kind = 'gog_ingest'");
+    f.exec(
+        "INSERT INTO gog_extras(product_id, extra_id, name, type, size, class, decision) "
+        "VALUES('10', '7', 'Manual', 'manuals', 0, 'manual', 'include')");
+    REQUIRE(f.jobs.enqueue(ServerJobKind::gog_check, "10", 0, f.clock, f.clock).has_value());
+    f.drain();
+    CHECK(ingests() == "0");
+}
+
 TEST_CASE("GogSync: 401 - odswiezenie tokenu i powtorka, drugi 401 - auth_required", "[fast][gog]") {
     Fixture f;
     f.login();

@@ -2,6 +2,7 @@
 
 #include "store_util.hpp"
 
+#include <algorithm>
 #include <cstddef>
 
 namespace es::srv::infra {
@@ -134,8 +135,8 @@ DbResult<void> GogStore::set_meta(std::string_view product_id, std::string_view 
 
 DbResult<std::optional<GogProduct>> GogStore::product(std::string_view product_id) {
     auto s = db_->prepare(
-        "SELECT coalesce(kind, ''), coalesce(owned, 0), current_build_id FROM gog_products WHERE product_id "
-        "= ?1");
+        "SELECT coalesce(kind, ''), coalesce(owned, 0), current_build_id, title FROM gog_products WHERE "
+        "product_id = ?1");
     ES_TRY(s);
     ES_TRY(s->bind_text(1, product_id));
     auto row = s->step();
@@ -143,9 +144,13 @@ DbResult<std::optional<GogProduct>> GogStore::product(std::string_view product_i
     if (!*row) {
         return std::optional<GogProduct>{};
     }
-    GogProduct p{std::string(product_id), s->column_text(0), s->column_int(1) == 1, std::nullopt};
+    GogProduct p{std::string(product_id), s->column_text(0), s->column_int(1) == 1, std::nullopt,
+                 std::nullopt};
     if (!s->column_is_null(2)) {
         p.current_build_id = s->column_text(2);
+    }
+    if (!s->column_is_null(3)) {
+        p.title = s->column_text(3);
     }
     return std::optional<GogProduct>{std::move(p)};
 }
@@ -298,6 +303,142 @@ DbResult<std::optional<std::int64_t>> GogStore::last_library_refresh() {
 DbResult<std::optional<std::int64_t>> GogStore::next_check() {
     return single(
         db_->prepare("SELECT MIN(next_check_at) FROM gog_products WHERE owned = 1 AND kind = 'game'"));
+}
+
+DbResult<std::vector<GogExtraRow>> GogStore::extras(std::string_view product_id) {
+    auto s = db_->prepare(
+        "SELECT extra_id, name, type, size, class, decision, admin_override FROM gog_extras "
+        "WHERE product_id = ?1 ORDER BY extra_id");
+    ES_TRY(s);
+    ES_TRY(s->bind_text(1, product_id));
+    std::vector<GogExtraRow> out;
+    for (;;) {
+        auto row = s->step();
+        ES_TRY(row);
+        if (!*row) {
+            return out;
+        }
+        GogExtraRow r;
+        r.extra_id = s->column_text(0);
+        r.name = s->column_text(1);
+        r.type = s->column_text(2);
+        r.size = static_cast<std::uint64_t>(s->column_int(3));
+        r.cls = api::parse<api::ExtrasClass>(s->column_text(4)).value_or(api::ExtrasClass::other);
+        r.decision =
+            api::parse<api::ExtrasDecision>(s->column_text(5)).value_or(api::ExtrasDecision::include);
+        r.admin_override = s->column_int(6) != 0;
+        out.push_back(std::move(r));
+    }
+}
+
+DbResult<void> GogStore::put_extras(std::string_view product_id, std::span<const GogExtraRow> rows) {
+    auto tx = db_->begin();
+    ES_TRY(tx);
+    auto mark = db_->prepare("UPDATE gog_extras SET size = -1 WHERE product_id = ?1");
+    ES_TRY(mark);
+    ES_TRY(mark->bind_text(1, product_id));
+    ES_TRY(run(mark));
+    auto up = db_->prepare(
+        "INSERT INTO gog_extras(product_id, extra_id, name, type, size, class, decision, admin_override) "
+        "VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, 0) ON CONFLICT(product_id, extra_id) DO UPDATE SET "
+        "name = excluded.name, type = excluded.type, size = excluded.size, "
+        "class = CASE WHEN admin_override = 1 THEN class ELSE excluded.class END, "
+        "decision = CASE WHEN admin_override = 1 THEN decision ELSE excluded.decision END");
+    ES_TRY(up);
+    for (const GogExtraRow& r : rows) {
+        ES_TRY(up->reset());
+        ES_TRY(up->bind_text(1, product_id));
+        ES_TRY(up->bind_text(2, r.extra_id));
+        ES_TRY(up->bind_text(3, r.name));
+        ES_TRY(up->bind_text(4, r.type));
+        ES_TRY(up->bind_int(5, static_cast<std::int64_t>(r.size)));
+        ES_TRY(up->bind_text(6, api::to_string(r.cls)));
+        ES_TRY(up->bind_text(7, api::to_string(r.decision)));
+        ES_TRY(run(up));
+    }
+    auto gone = db_->prepare("DELETE FROM gog_extras WHERE product_id = ?1 AND size = -1");
+    ES_TRY(gone);
+    ES_TRY(gone->bind_text(1, product_id));
+    ES_TRY(run(gone));
+    return tx->commit();
+}
+
+DbResult<void> GogStore::reclassify_extra(std::string_view product_id, std::string_view extra_id,
+                                          api::ExtrasClass cls, api::ExtrasDecision decision) {
+    auto s = db_->prepare(
+        "UPDATE gog_extras SET class = ?3, decision = ?4 WHERE product_id = ?1 AND extra_id = ?2 "
+        "AND admin_override = 0");
+    ES_TRY(s);
+    ES_TRY(s->bind_text(1, product_id));
+    ES_TRY(s->bind_text(2, extra_id));
+    ES_TRY(s->bind_text(3, api::to_string(cls)));
+    ES_TRY(s->bind_text(4, api::to_string(decision)));
+    return run(s);
+}
+
+DbResult<std::vector<GogExtraFileRow>> GogStore::extra_files(std::string_view product_id) {
+    auto s = db_->prepare(
+        "SELECT f.extra_id, f.file_id, f.api_size, f.name, f.object_id, f.chunks, o.sha256, o.size, o.state "
+        "FROM gog_extra_files f JOIN file_objects o ON o.id = f.object_id WHERE f.product_id = ?1 "
+        "ORDER BY f.extra_id, f.file_id");
+    ES_TRY(s);
+    ES_TRY(s->bind_text(1, product_id));
+    std::vector<GogExtraFileRow> out;
+    for (;;) {
+        auto row = s->step();
+        ES_TRY(row);
+        if (!*row) {
+            return out;
+        }
+        GogExtraFileRow r;
+        r.extra_id = s->column_text(0);
+        r.file_id = s->column_text(1);
+        r.api_size = static_cast<std::uint64_t>(s->column_int(2));
+        r.name = s->column_text(3);
+        r.object_id = s->column_int(4);
+        r.chunks = s->column_blob(5);
+        r.sha256 = s->column_blob(6);
+        r.size = static_cast<std::uint64_t>(s->column_int(7));
+        r.ok = s->column_text(8) == "ok";
+        out.push_back(std::move(r));
+    }
+}
+
+DbResult<void> GogStore::put_extra_file(std::string_view product_id, const GogExtraFileRow& r) {
+    auto s = db_->prepare(
+        "INSERT INTO gog_extra_files(product_id, extra_id, file_id, api_size, name, object_id, chunks) "
+        "VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT(product_id, extra_id, file_id) DO UPDATE SET "
+        "api_size = excluded.api_size, name = excluded.name, object_id = excluded.object_id, "
+        "chunks = excluded.chunks");
+    ES_TRY(s);
+    ES_TRY(s->bind_text(1, product_id));
+    ES_TRY(s->bind_text(2, r.extra_id));
+    ES_TRY(s->bind_text(3, r.file_id));
+    ES_TRY(s->bind_int(4, static_cast<std::int64_t>(r.api_size)));
+    ES_TRY(s->bind_text(5, r.name));
+    ES_TRY(s->bind_int(6, r.object_id));
+    ES_TRY(s->bind_blob(7, r.chunks));
+    return run(s);
+}
+
+DbResult<void> GogStore::keep_extra_files(std::string_view product_id,
+                                          std::span<const std::pair<std::string, std::string>> keep) {
+    auto rows = extra_files(product_id);
+    ES_TRY(rows);
+    auto del =
+        db_->prepare("DELETE FROM gog_extra_files WHERE product_id = ?1 AND extra_id = ?2 AND file_id = ?3");
+    ES_TRY(del);
+    for (const GogExtraFileRow& r : *rows) {
+        if (std::ranges::find(keep, std::pair{r.extra_id, r.file_id}) != keep.end()) {
+            continue;
+        }
+        ES_TRY(del->reset());
+        ES_TRY(del->bind_text(1, product_id));
+        ES_TRY(del->bind_text(2, r.extra_id));
+        ES_TRY(del->bind_text(3, r.file_id));
+        ES_TRY(run(del));
+    }
+    return {};
 }
 
 }  // namespace es::srv::infra

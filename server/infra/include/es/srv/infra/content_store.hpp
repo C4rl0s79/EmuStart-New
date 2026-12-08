@@ -116,6 +116,22 @@ struct StoredChunk {
     std::uint64_t sfc_size = 0;
     std::uint64_t offset = 0;
     std::vector<StoredChunk> sfc_parts;
+    // `root_file`: obiekt pliku (`path` = korzeń + ścieżka względna, `offset` = początek zakresu) i stan
+    // pliku z chwili indeksowania; inny rozmiar albo czas zmiany przy serwowaniu → plik `changed`, chunk 404.
+    domain::Id file_object = 0;
+    std::uint64_t file_size = 0;
+    std::int64_t file_mtime_ns = 0;
+};
+
+// Plik w korzeniu biblioteki (ADR 0016 `root_file`), np. extras GOG: chunki po `kRootChunk` od początku
+// pliku.
+struct RootFile {
+    std::filesystem::path root;  // korzeń `gog` (jeden w bazie)
+    std::string rel;             // ścieżka względna, separator `/`
+    std::uint64_t size = 0;
+    std::int64_t mtime_ns = 0;
+    crypto::Sha256Digest sha256{};
+    std::vector<crypto::Sha256Digest> chunks;  // po kolei; ostatni krótszy
 };
 
 // Chunk do wysyłki strumieniem (ARCHITECTURE §5): plik (`store`, `gog_chunk`; rozmiar sprawdzony, treść
@@ -245,6 +261,16 @@ public:
                                                      std::span<const std::uint8_t> bytes) const;
     // Wiersze `chunks` (`gog_chunk`, `zlib`) i `chunk_md5c` dla chunka zapisanego `write_gog_chunk`.
     [[nodiscard]] ContentResult<void> record_gog_chunk(const GogChunk& chunk);
+    // Rozmiar chunka `root_file` (ADR 0016: zakresy 1 MiB).
+    static constexpr std::uint64_t kRootChunk = std::uint64_t{1} << 20U;
+    // Czas zmiany pliku w ns (porównywany przy serwowaniu); nullopt = brak pliku.
+    [[nodiscard]] static std::optional<std::int64_t> file_mtime_ns(const std::filesystem::path& file);
+    // Plik już zapisany w korzeniu `gog` → `file_objects`, `root_file_paths` i chunki `root_file` w jednej
+    // transakcji; poprzedni obiekt pod tą ścieżką traci chunki i dostaje stan `missing`. Zwraca id obiektu.
+    [[nodiscard]] ContentResult<domain::Id> record_root_file(const RootFile& file, domain::UnixMs now);
+    // Plik w korzeniu zmieniony poza serwerem (`open_chunk` → `invalid`): stan `changed`, chunki nie są
+    // serwowane.
+    [[nodiscard]] ContentResult<void> mark_root_file_changed(domain::Id file_object);
     // Dedupe: SHA-256 chunka o kluczu `(md5c, csize, size)` z wierszem w `chunks`; nullopt = brak.
     [[nodiscard]] ContentResult<std::optional<crypto::Sha256Digest>> find_gog_chunk(
         const crypto::Md5Digest& md5c, std::uint64_t csize, std::uint64_t size);
