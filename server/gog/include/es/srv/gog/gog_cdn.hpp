@@ -112,11 +112,13 @@ struct V1Repository {
     std::string timestamp;                         // katalog buildu na CDN
     std::string base;                              // adres katalogu `repository.json`
     std::map<std::string, std::string> manifests;  // id manifestu v2 → nazwa pliku manifestu v1
+    std::map<std::string, std::string> redist;     // id zależności → `targetDir` (puste = bez przeniesienia)
 };
 
-// `repository.json` buildu v1 (`link` = `kV1Prefix…/repository.json`) → meta v2. Depoty z `redist` pominięte
-// (5a-7), tylko Windows; właściciel depotu = `pid`, gdy jest w `gameIDs`, inaczej pierwszy; języki przez
-// `v1_language`; id manifestu = `v1_manifest_id`.
+// `repository.json` buildu v1 (`link` = `kV1Prefix…/repository.json`) → meta v2. Depoty z `redist` →
+// zależności
+// (`meta.dependencies` i `v1RedistTargets` z `targetDir`), tylko Windows; właściciel depotu = `pid`, gdy jest
+// w `gameIDs`, inaczej pierwszy; języki przez `v1_language`; id manifestu = `v1_manifest_id`.
 [[nodiscard]] GogResult<V1Repository> parse_v1_repository(const boost::json::value& v, std::string_view link,
                                                           std::string_view pid);
 
@@ -154,5 +156,26 @@ struct V1Unit {
 
 // Kawałek treści skompresowany zlib (poziom 6, jak GogGui); puste = błąd zlib.
 [[nodiscard]] std::vector<std::uint8_t> deflate_chunk(std::span<const std::uint8_t> data);
+
+// ------------------------------------------------------------------------------- zależności (5a-7)
+inline constexpr std::string_view kDependencyMetaBase =
+    "https://gog-cdn-fastly.gog.com/content-system/v2/dependencies/meta/";
+
+struct Dependency {
+    std::string id;          // `dependencyId`, np. MSVC2017_x64
+    std::string manifest;    // 32 hex
+    bool internal = false;   // narzędzie Galaxy (ISI, SuspendLauncher…): pomijane (decyzja 2026-12-08)
+    bool installer = false;  // `executable.path` niepuste: pakiet `gogr:<id>`; inaczej pliki do katalogu gry
+    std::vector<std::string> bitness;
+};
+
+// `[A-Za-z0-9_-]{1,64}` (wyrażenie `gogr:` z es-manifest-v1).
+[[nodiscard]] bool valid_dependency_id(std::string_view id) noexcept;
+// Manifest repozytorium zależności (`depots[]`); id spoza wyrażenia, manifest nie 32 hex →
+// unsupported_format.
+[[nodiscard]] GogResult<std::vector<Dependency>> parse_dependency_repository(const boost::json::value& v);
+// v1: ścieżki zależności przeniesione pod `target` (koncepcja `_v1_redist_manifest` GogGui); bez zmian, gdy
+// `target` puste albo wszystkie ścieżki już są pod nim.
+void move_under(std::vector<CdnFile>& files, std::string_view target);
 
 }  // namespace es::srv::gog

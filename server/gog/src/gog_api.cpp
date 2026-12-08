@@ -263,8 +263,37 @@ GogResult<std::vector<std::string>> GogApi::links(std::string_view product_id, s
     if (!digits(product_id, 20)) {
         return std::unexpected(api::ErrorCode::validation_failed);
     }
-    auto res = get("https://content-system.gog.com/products/" + std::string(product_id) + "/secure_link?" +
-                   std::string(query));
+    return endpoints("https://content-system.gog.com/products/" + std::string(product_id) + "/secure_link?" +
+                         std::string(query),
+                     tail);
+}
+
+GogResult<std::vector<std::string>> GogApi::dependency_links() {
+    return endpoints(
+        "https://content-system.gog.com/open_link?generation=2&_version=2&path=/dependencies/store/", {});
+}
+
+GogResult<std::string> GogApi::dependency_repository() {
+    auto res = get("https://content-system.gog.com/dependencies/repository?generation=2");
+    if (!res) {
+        return std::unexpected(res.error());
+    }
+    if (res->result_int() != 200) {
+        return std::unexpected(api::ErrorCode::upstream_unavailable);
+    }
+    const auto v = body_of(*res);
+    const json::object* o = v ? v->if_object() : nullptr;
+    auto link = text_of(o == nullptr ? nullptr : o->if_contains("repository_manifest"), 2048);
+    if (!link || !link->starts_with("https://") ||
+        link->find("/content-system/v2/dependencies/meta/") == std::string::npos ||
+        link->find_first_of("?#\\ {}") != std::string::npos || link->find("..") != std::string::npos) {
+        return std::unexpected(api::ErrorCode::unsupported_format);
+    }
+    return *link;
+}
+
+GogResult<std::vector<std::string>> GogApi::endpoints(const std::string& url, std::string_view tail) {
+    auto res = get(url);
     if (!res) {
         return std::unexpected(res.error());
     }
