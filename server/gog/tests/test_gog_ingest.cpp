@@ -947,6 +947,9 @@ TEST_CASE("GogIngest v1 R5-03: nakladajace sie zakresy, falszywe rozmiary, jezyk
     CHECK(meta->depots[1].product_id == "30");
     CHECK(r->manifests.at(meta->depots[0].manifest) == "d.json");
     CHECK(parse_v1_repository(repo, std::string(kV1PrefixFastly) + "10/windows/777/repository.json", "10"));
+    const std::string spaced = "\n{\"product\":1}";  // `repository.json` v1 z CDN zaczyna się od nowej linii
+    CHECK(decode_document({reinterpret_cast<const std::uint8_t*>(spaced.data()), spaced.size()},  // NOLINT
+                          kMaxMetaBytes));
     CHECK_FALSE(parse_v1_repository(repo, "https://example.com/repository.json", "10"));
     CHECK_FALSE(parse_v1_repository(repo, std::string(kV1Prefix) + "10/../repository.json", "10"));
     json::value bad_name = repo;

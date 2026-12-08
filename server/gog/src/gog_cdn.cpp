@@ -103,7 +103,10 @@ bool hidden_key(std::string_view k) {
 
 GogResult<json::value> decode_document(std::span<const std::uint8_t> bytes, std::size_t limit) {
     std::string text;
-    if (!bytes.empty() && (bytes.front() == '{' || bytes.front() == '[')) {
+    // Czysty JSON może zaczynać się od białych znaków (`repository.json` v1 od nowej linii); zlib od 0x78.
+    const auto first = std::ranges::find_if(
+        bytes, [](std::uint8_t c) { return c != ' ' && c != '\t' && c != '\r' && c != '\n'; });
+    if (first != bytes.end() && (*first == '{' || *first == '[')) {
         if (bytes.size() > limit) {
             return bad();
         }
