@@ -85,7 +85,14 @@ TEST_CASE("GogApi [.live]: format odwolan Product Description na posiadanych gra
     api_opt.allowed_hosts = {"auth.gog.com", "embed.gog.com", "api.gog.com"};
     api_opt.min_interval = std::chrono::milliseconds{1000};
     es::net::PublicHttpsClient http(std::move(api_opt));
-    GogTransport transport = [&](const es::net::PublicRequest& r) { return http.send(r); };
+    std::map<std::string, std::string> bodies;  // adres → surowa odpowiedź (szukanie we wszystkich polach)
+    GogTransport transport = [&](const es::net::PublicRequest& r) {
+        auto res = http.send(r);
+        if (res) {
+            bodies[r.url] = res->body();
+        }
+        return res;
+    };
     const auto now = [] {
         return std::chrono::duration_cast<std::chrono::milliseconds>(
                    std::chrono::system_clock::now().time_since_epoch())
@@ -96,6 +103,61 @@ TEST_CASE("GogApi [.live]: format odwolan Product Description na posiadanych gra
     const auto s = auth.start();
     REQUIRE(s.has_value());
     REQUIRE(auth.finish({s->login_id, std::string(url), std::nullopt}, kActor).has_value());
+
+    // Surowa odpowiedź: każde wystąpienie „product description/feature” z fragmentem otoczenia.
+    const auto scan_raw = [&](const std::string& pid, const std::string& label, const std::string& u) {
+        const auto it = bodies.find(u);
+        if (it == bodies.end()) {
+            std::cout << "gra " << pid << ", " << label << ": brak odpowiedzi\n";
+            return 0;
+        }
+        std::string low = it->second;
+        for (char& c : low) {
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        }
+        int hits = 0;
+        for (const char* needle : {"product description", "product feature"}) {
+            for (auto at = low.find(needle); at != std::string::npos; at = low.find(needle, at + 1)) {
+                const auto b = at < 80 ? 0 : at - 80;
+                std::string ctx = it->second.substr(b, 200);
+                for (char& c : ctx) {
+                    if (static_cast<unsigned char>(c) < 0x20) {
+                        c = ' ';
+                    }
+                }
+                std::cout << "gra " << pid << ", " << label << ": ..." << ctx << "...\n";
+                ++hits;
+            }
+        }
+        return hits;
+    };
+    if (const char* list = std::getenv("ES_GOG_DESC_PIDS")) {  // NOLINT(concurrency-mt-unsafe)
+        std::string rest = list;
+        while (!rest.empty()) {
+            const auto comma = rest.find(',');
+            const std::string pid = rest.substr(0, comma);
+            rest = comma == std::string::npos ? "" : rest.substr(comma + 1);
+            for (const char* loc : {"en-US", "pl-PL"}) {
+                const std::string l = loc;
+                auto v1 = api.description(pid, loc);
+                const auto v1_url = "https://api.gog.com/products/" + pid + "?expand=description&locale=" + l;
+                const auto v1_hits = scan_raw(pid, "v1 " + l, v1_url);
+                auto v2 = api.description_v2(pid, loc);
+                const auto v2_url = "https://api.gog.com/v2/games/" + pid + "?locale=" + l;
+                const auto v2_hits = scan_raw(pid, "v2 " + l, v2_url);
+                std::cout << "gra " << pid << " " << l << ": v1 "
+                          << (!v1                ? "blad"
+                              : !v1->has_value() ? "404"
+                                                 : "200")
+                          << " (" << bodies[v1_url].size() << " B, trafien " << v1_hits << "), v2 "
+                          << (!v2                ? "blad"
+                              : !v2->has_value() ? "404/brak pola"
+                                                 : "200")
+                          << " (" << bodies[v2_url].size() << " B, trafien " << v2_hits << ")\n";
+            }
+        }
+        return;
+    }
 
     auto owned = api.owned();
     REQUIRE(owned.has_value());
@@ -198,5 +260,5 @@ TEST_CASE("GogApi [.live]: format odwolan Product Description na posiadanych gra
         std::cout << "gra " << pid << " -> " << ref << ": jako produkt " << step1 << ", v2 gry " << step2
                   << (ref == pid ? " (samo do siebie)" : "") << "\n";
     }
-    CHECK(n["gry"] > 0);
+    CHECK(checked > 0);
 }
