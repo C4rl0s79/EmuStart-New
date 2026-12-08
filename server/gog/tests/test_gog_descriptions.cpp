@@ -116,7 +116,8 @@ TEST_CASE("GogApi [.live]: format odwolan Product Description na posiadanych gra
             c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
         }
         int hits = 0;
-        for (const char* needle : {"product description", "product feature"}) {
+        for (const char* needle :
+             {"product description", "product feature", "product_description", "product_feature"}) {
             for (auto at = low.find(needle); at != std::string::npos; at = low.find(needle, at + 1)) {
                 const auto b = at < 80 ? 0 : at - 80;
                 std::string ctx = it->second.substr(b, 200);
@@ -202,6 +203,7 @@ TEST_CASE("GogApi [.live]: format odwolan Product Description na posiadanych gra
                 }
                 const std::string low = lower(**text);
                 const bool mention = low.find("product description") != std::string::npos ||
+                                     low.find("product_") != std::string::npos ||
                                      low.find("product feature") != std::string::npos;
                 const auto whole = es::srv::domain::find_reference(**text);
                 const auto blocks = es::srv::domain::sanitize_description(**text);
