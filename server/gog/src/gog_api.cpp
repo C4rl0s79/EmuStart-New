@@ -46,6 +46,23 @@ std::optional<std::string> text_of(const json::value* v, std::size_t max) {
     return std::string(*s);
 }
 
+// HTML opisu: ≤ 1 MiB, znaki sterujące poza \t \n \r odrzucane (sanityzator czyta resztę).
+std::optional<std::string> html_of(const json::value* v) {
+    const json::string* s = v == nullptr ? nullptr : v->if_string();
+    if (s == nullptr || s->empty() || s->size() > (std::size_t{1} << 20U) ||
+        std::ranges::any_of(*s, [](char c) {
+            const auto u = static_cast<unsigned char>(c);
+            return (u < 0x20 && c != '\t' && c != '\n' && c != '\r') || u == 0x7F;
+        })) {
+        return std::nullopt;
+    }
+    return std::string(*s);
+}
+
+bool known_locale(std::string_view locale) noexcept {
+    return locale == "en-US" || locale == "pl-PL";
+}
+
 // „2023-05-15T13:12:47+0000” → ms od epoki. shortcut: przesunięcie strefy pomijane (GOG podaje +0000),
 // uwzględnić, gdy pojawi się inne.
 std::optional<std::int64_t> time_of(const json::value* v) {
@@ -211,6 +228,60 @@ bool plain_https(std::string_view url, std::string_view allowed_prefix) {
 }
 
 }  // namespace
+
+GogResult<std::optional<GogDescription>> GogApi::description(std::string_view product_id,
+                                                             std::string_view locale) {
+    if (!digits(product_id, 20) || !known_locale(locale)) {
+        return std::unexpected(api::ErrorCode::validation_failed);
+    }
+    auto res = get("https://api.gog.com/products/" + std::string(product_id) +
+                   "?expand=description&locale=" + std::string(locale));
+    if (!res) {
+        return std::unexpected(res.error());
+    }
+    if (res->result_int() == 404) {
+        return std::nullopt;
+    }
+    if (res->result_int() != 200) {
+        return std::unexpected(api::ErrorCode::upstream_unavailable);
+    }
+    const auto v = body_of(*res);
+    const json::object* o = v ? v->if_object() : nullptr;
+    if (o == nullptr) {
+        return std::unexpected(api::ErrorCode::unsupported_format);
+    }
+    GogDescription out;
+    if (const json::value* d = o->if_contains("description"); d != nullptr && d->is_object()) {
+        out.lead = html_of(d->get_object().if_contains("lead"));
+        out.full = html_of(d->get_object().if_contains("full"));
+        out.whats_cool = html_of(d->get_object().if_contains("whats_cool_about_it"));
+    }
+    return out;
+}
+
+GogResult<std::optional<std::string>> GogApi::description_v2(std::string_view product_id,
+                                                             std::string_view locale) {
+    if (!digits(product_id, 20) || !known_locale(locale)) {
+        return std::unexpected(api::ErrorCode::validation_failed);
+    }
+    auto res =
+        get("https://api.gog.com/v2/games/" + std::string(product_id) + "?locale=" + std::string(locale));
+    if (!res) {
+        return std::unexpected(res.error());
+    }
+    if (res->result_int() == 404) {
+        return std::nullopt;
+    }
+    if (res->result_int() != 200) {
+        return std::unexpected(api::ErrorCode::upstream_unavailable);
+    }
+    const auto v = body_of(*res);
+    const json::object* o = v ? v->if_object() : nullptr;
+    if (o == nullptr) {
+        return std::unexpected(api::ErrorCode::unsupported_format);
+    }
+    return html_of(o->if_contains("description"));
+}
 
 GogResult<std::vector<GogExtra>> GogApi::extras(std::string_view product_id) {
     if (!digits(product_id, 20)) {

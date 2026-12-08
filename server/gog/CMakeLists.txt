@@ -18,6 +18,7 @@ es_add_library(es_srv_gog
   TEST_SOURCES
     tests/test_gog_auth.cpp
     tests/test_gog_extras.cpp
+    tests/test_gog_descriptions.cpp
     tests/test_gog_ingest.cpp
     tests/test_gog_sync.cpp
   TEST_LINK

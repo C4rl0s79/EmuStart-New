@@ -5,6 +5,39 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 5a-9 — opisy GOG i odwołania „Product Description N” (2026-12-08, zaakceptowany)
+
+Źródło: ADR 0012, spec §7 „Opisy GOG”, THREAT-MODEL R5-11, R5-12 (≥ 50 przypadków), ARCHITECTURE §6.1 (`GET
+/games/{id}` → pakiety `gog:<pid>`). Stan: sanityzator do bloków, `find_reference`, `source_rank`, tabela
+`descriptions` i `GameService::save_description` istnieją od Etapu 3b; produkt GOG nie ma jeszcze wiersza w `games`,
+więc opis GOG nie ma do czego się przypiąć.
+
+1. **Próba na żywo najpierw** (`[.live][gog][descriptions]`): dla wszystkich posiadanych gier
+   `api.gog.com/products/{pid}?expand=description` (z `locale`), liczba opisów pustych, zwykłych i odwołań; dla
+   odwołań: gdzie stoją (całe pole, akapit), liczba cyfr, czy `NNNN` jest id produktu (krok 1 ADR), czy pomaga
+   `api.gog.com/v2/games/{pid}` (krok 2), głębokość łańcuchów. Wypisywane tylko liczby i id, bez treści opisów.
+   Wynik potwierdza albo zmienia regułę ADR 0012 przed kodem (ADR aktualizowany w tym PR).
+2. **Gra w bibliotece dla produktu GOG:** przy publikacji `gog:<pid>` (gra bazowa, nie DLC) `GogIngest` tworzy
+   albo odświeża wiersz `games` (`source = gog`, tytuł z produktu) i `game_ext_ids(gog, pid)`; jedna funkcja,
+   której użyje też przejęcie w 5b.
+3. **`DescriptionRefResolver`** (`es_srv_gog`): wykrycie przez `domain::find_reference`, kolejność prób z ADR,
+   głębokość ≤ 3, wykrywanie cykli, `NNNN` niecyfrowe lub > 12 cyfr → bez żądania HTTP (R5-11); wynik
+   sanityzowany (`sanitize_description`), stany `none` / `resolved` / `unresolved` / `cycle` / `fetch_failed`,
+   `resolved_from` = łańcuch id.
+4. **Pobieranie:** zaraz po publikacji gry i w `gog_check`, gdy `checked_at` starszy niż 7 dni (ADR); zapis przez
+   istniejące `GameStore::save_description` (`source = gog`). Błąd sieci nie psuje poprzedniego opisu.
+5. **Testy szybkie:** zwykły opis, odwołanie rozwiązane, łańcuch, cykl, głębokość 4, `NNNN` niecyfrowe i za długie
+   bez żądania, 404 → `unresolved`, aktywna treść w rozwiązanym opisie usunięta, gra tworzona raz (druga publikacja
+   nie dubluje), odświeżenie po 7 dniach.
+
+Czego NIE dotyka: opisów Steam/IGDB/pliku lokalnego, ręcznego opisu i wyboru źródła w panelu (trasa
+`/admin/descriptions` i ekrany — 5a-10), klienta (renderowanie bloków jest od 3b), okładek i mediów GOG, metadanych
+`game_meta` (gatunki, wydawca), DLC jako osobnych gier.
+
+Decyzje użytkownika: gra GOG w bibliotece (`games` + `game_ext_ids`), opis w istniejącej `descriptions` (wariant
+„osobna tabela GOG” odrzucony); najpierw próba na żywo, kod resolvera według jej wyniku; opisy po polsku i angielsku
+(dwa wiersze, `lang` `pl` i `en`; próba podaje `locale=pl-PL` i `en-US`).
+
 ### Plan: Etap 5a-8 — extras GOG (dodatki) (2026-12-08, zaakceptowany)
 
 Źródła: ADR 0001 („Extras”, klasy i `exclude_auto`), ADR 0016 (`root_file`: zakres pliku, `comp = none`, kontrola
