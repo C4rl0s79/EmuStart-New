@@ -464,8 +464,9 @@ AdminResult<api::LibraryRoot> AdminService::create_library_root(const api::Libra
     if (!dir) {
         return err(ErrorCode::invalid_path);
     }
-    if (!config_.data_dir.empty() &&
-        (infra::path_within(*dir, config_.data_dir) || infra::path_within(config_.data_dir, *dir))) {
+    // Ta sama postać co korzeń (krótkie nazwy 8.3, np. `RUNNER~1`, i wielkość liter z dysku).
+    const std::filesystem::path data = infra::check_root_dir(config_.data_dir).value_or(config_.data_dir);
+    if (!config_.data_dir.empty() && (infra::path_within(*dir, data) || infra::path_within(data, *dir))) {
         return err(ErrorCode::invalid_path);
     }
     auto existing = roots_.list();
