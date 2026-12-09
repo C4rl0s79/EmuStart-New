@@ -424,6 +424,42 @@ struct EnrollCodeList {
     friend bool operator==(const EnrollCodeList&, const EnrollCodeList&) = default;
 };
 
+// Korzeń biblioteki na dysku serwera (`/admin/library-roots`, ADR 0016).
+inline constexpr std::size_t kMaxLibraryRoots = 64;
+
+struct LibraryRoot {
+    std::int64_t id = 0;
+    LibraryRootKind kind = LibraryRootKind::roms;
+    std::string path;
+    std::string label;
+    std::optional<std::string> system_hint;
+    int io_threads = 2;
+    std::optional<int> scan_interval_h;
+    int files = 0;
+    int games = 0;
+    bool adopted = false;
+    std::optional<std::int64_t> last_scan_at;
+
+    friend bool operator==(const LibraryRoot&, const LibraryRoot&) = default;
+};
+
+struct LibraryRootList {
+    std::vector<LibraryRoot> items;  // ≤ kMaxLibraryRoots
+
+    friend bool operator==(const LibraryRootList&, const LibraryRootList&) = default;
+};
+
+struct LibraryRootCreate {
+    LibraryRootKind kind = LibraryRootKind::roms;
+    std::string path;  // filtr wstępny `ServerAbsPath`; reguły dysku sprawdza serwer
+    std::string label;
+    std::optional<std::string> system_hint;
+    int io_threads = 2;
+    int scan_interval_h = 24;
+
+    friend bool operator==(const LibraryRootCreate&, const LibraryRootCreate&) = default;
+};
+
 struct AdminDevice {
     std::int64_t id = 0;
     std::int64_t user_id = 0;
@@ -613,6 +649,9 @@ struct SettingsPatch {
 [[nodiscard]] ParseResult<EnrollCodeList> parse_enroll_code_list(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<AdminDevicePage> parse_admin_device_page(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<SecretStatusList> parse_secret_status_list(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<LibraryRootCreate> parse_library_root_create(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<LibraryRoot> parse_library_root(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<LibraryRootList> parse_library_root_list(std::string_view body) noexcept;
 
 [[nodiscard]] std::string to_json(const AdminUser& value);
 [[nodiscard]] std::string to_json(const AdminUserPage& value);
@@ -623,6 +662,9 @@ struct SettingsPatch {
 [[nodiscard]] std::string to_json(const EnrollCodeList& value);
 [[nodiscard]] std::string to_json(const AdminDevicePage& value);
 [[nodiscard]] std::string to_json(const SecretStatusList& value);
+[[nodiscard]] std::string to_json(const LibraryRoot& value);
+[[nodiscard]] std::string to_json(const LibraryRootList& value);
+[[nodiscard]] std::string to_json(const LibraryRootCreate& value);
 [[nodiscard]] std::string to_json(const SecretPut& value);
 [[nodiscard]] std::string to_json(const GogLoginStart& value);
 [[nodiscard]] std::string to_json(const GogLoginFinish& value);

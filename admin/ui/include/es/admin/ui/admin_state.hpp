@@ -38,6 +38,7 @@ class AdminState : public QObject {
     Q_PROPERTY(QVariantList devices READ devices NOTIFY devicesChanged)
     Q_PROPERTY(QVariantList jobs READ jobs NOTIFY jobsChanged)
     Q_PROPERTY(QVariantList settings READ settings NOTIFY settingsChanged)
+    Q_PROPERTY(QVariantList roots READ roots NOTIFY rootsChanged)
     // Konto GOG serwera: state, stateText, userId, owned, ingested, refreshed, nextCheck, error.
     Q_PROPERTY(QVariantMap gog READ gog NOTIFY gogChanged)
     // Strona logowania GOG z ostatniego `gogLoginStart` (QML otwiera ją w przeglądarce); pusta = brak
@@ -65,6 +66,7 @@ public:
     [[nodiscard]] QVariantList devices() const { return devices_; }
     [[nodiscard]] QVariantList jobs() const { return jobs_; }
     [[nodiscard]] QVariantList settings() const { return settings_; }
+    [[nodiscard]] QVariantList roots() const { return roots_; }
     [[nodiscard]] QVariantMap newCode() const { return new_code_; }
     [[nodiscard]] QVariantMap gog() const { return gog_; }
     [[nodiscard]] QString gogLoginUrl() const { return gog_login_url_; }
@@ -92,6 +94,9 @@ public:
     Q_INVOKABLE void gogLoginFinish(const QString& url);
     Q_INVOKABLE void gogSync(const QString& job);
     Q_INVOKABLE void gogDisconnect();
+    // `kind` = "gog" albo "roms"; `path` = ścieżka na dysku serwera.
+    Q_INVOKABLE void addRoot(const QString& kind, const QString& path);
+    Q_INVOKABLE void deleteRoot(qint64 rootId);
 
 signals:
     void connectionChanged();
@@ -102,6 +107,7 @@ signals:
     void devicesChanged();
     void jobsChanged();
     void settingsChanged();
+    void rootsChanged();
     void newCodeChanged();
     void gogChanged();
     void gogLoginUrlChanged();
@@ -118,7 +124,7 @@ private:
 
     QString connection_ = QStringLiteral("connecting");
     QString message_;
-    QVariantList requests_, users_, codes_, devices_, jobs_, settings_;
+    QVariantList requests_, users_, codes_, devices_, jobs_, settings_, roots_;
     QVariantMap new_code_;
     QVariantMap gog_;
     QString gog_login_url_;

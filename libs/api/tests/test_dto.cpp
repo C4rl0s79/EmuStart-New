@@ -211,6 +211,13 @@ TEST_CASE("DTO round-trip: panel lokalny (konta, kody, urzadzenia, sekrety)", "[
     check_round_trip(AdminUserPatch{std::nullopt, "nowe-dlugie-haslo", std::nullopt, std::nullopt},
                      parse_admin_user_patch);
     check_round_trip(EnrollCodeCreate{7, 120}, parse_enroll_code_create);
+    check_round_trip(LibraryRootList{{LibraryRoot{1, LibraryRootKind::gog, "D:\\gog", "", std::nullopt, 2,
+                                                  std::nullopt, 5, 0, true, std::nullopt},
+                                      LibraryRoot{2, LibraryRootKind::roms, "/srv/roms", "ROM-y", "snes", 4,
+                                                  24, 0, 0, false, 1000}}},
+                     parse_library_root_list);
+    check_round_trip(LibraryRootCreate{LibraryRootKind::roms, "D:\\roms", "ROM-y", std::nullopt, 2, 24},
+                     parse_library_root_create);
     check_round_trip(
         EnrollCodeCreated{3, "0123456789ABC", 7, 5000, kServerId, kSha,
                           "esn-enroll:?host=emustart.lan&port=8443&code=0123456789ABC&fp=" + kSha},
@@ -244,6 +251,11 @@ TEST_CASE("DTO: panel lokalny odrzuca puste zmiany, zle wartosci i nieznane pola
           ErrorCode::validation_failed);
     CHECK(code(parse_enroll_code_create(R"({"user_id":7,"ttl_s":601})")) == ErrorCode::validation_failed);
     CHECK(parse_enroll_code_create(R"({"user_id":7})").value().ttl_s == 600);
+    for (const char* bad : {R"({"kind":"roms","path":"roms"})", R"({"kind":"roms","path":"D:\\a\\..\\b"})",
+                            R"({"kind":"roms","path":"D:\\a:b"})", R"({"kind":"extras","path":"D:\\a"})"}) {
+        CHECK(code(parse_library_root_create(bad)) == ErrorCode::validation_failed);
+    }
+    CHECK(parse_library_root_create(R"({"kind":"gog","path":"\\\\host\\share\\gog"})").has_value());
     CHECK(code(parse_secret_put(R"({"value":""})")) == ErrorCode::validation_failed);
     CHECK(code(parse_secret_put(R"({"value":"a\nb"})")) == ErrorCode::validation_failed);
     CHECK(code(parse_secret_put(R"({"value":"a","extra":1})")) == ErrorCode::validation_failed);

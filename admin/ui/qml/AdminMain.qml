@@ -16,7 +16,8 @@ Window {
     readonly property var sections: [
         {key: "requests", label: "Zgłoszenia"}, {key: "users", label: "Konta"}, {key: "codes", label: "Kody"},
         {key: "devices", label: "Urządzenia"}, {key: "jobs", label: "Zadania"}, {key: "settings", label: "Ustawienia"},
-        {key: "gog", label: "GOG"}]
+        {key: "roots", label: "Biblioteka"}, {key: "gog", label: "GOG"}]
+    property var confirmRoot: -1  // USUŃ korzeń: drugie naciśnięcie potwierdza
 
     function count(key) { return key === "gog" ? 0 : AdminState[key].length }
     function page(i) { return root.sections[i].key === "gog" ? gogPage : pages.itemAt(i) }
@@ -143,6 +144,13 @@ Window {
             anchors.topMargin: 16
         }
 
+        NewRootForm {
+            id: newRoot
+            visible: root.sections[root.section].key === "roots"
+            anchors.top: heading.bottom
+            anchors.topMargin: 16
+        }
+
         Text {
             id: newCode
             objectName: "newCode"
@@ -181,7 +189,8 @@ Window {
                 visible: index === root.section && modelData.key !== "gog"
                 anchors.left: parent.left
                 anchors.right: parent.right
-                anchors.top: (modelData.key === "users" ? newUser : modelData.key === "codes" ? newCode : heading).bottom
+                anchors.top: (modelData.key === "users" ? newUser : modelData.key === "codes" ? newCode
+                              : modelData.key === "roots" ? newRoot : heading).bottom
                 anchors.topMargin: 20
                 anchors.bottom: parent.bottom
                 rows: modelData.key === "gog" ? [] : AdminState[modelData.key]
@@ -197,7 +206,9 @@ Window {
                     jobs: [{key: "id", label: "Nr", width: 60}, {key: "kind", label: "Rodzaj", width: 160},
                            {key: "state", label: "Stan", width: 110}, {key: "progress", label: "Postęp", width: 200}],
                     settings: [{key: "key", label: "Ustawienie", width: 300}, {key: "value", label: "Wartość", width: 90},
-                               {key: "range", label: "Zakres", width: 120}]
+                               {key: "range", label: "Zakres", width: 120}],
+                    roots: [{key: "kindText", label: "Rodzaj", width: 90}, {key: "path", label: "Ścieżka", width: 420},
+                            {key: "files", label: "Plików", width: 90}, {key: "stateText", label: "Stan", width: 130}]
                 })[modelData.key]
                 actions: function (row) { return root.actionsFor(modelData.key, row) }
                 emptyText: modelData.key === "requests" ? "Brak zgłoszeń. Nowe pojawią się tu same." : "Brak pozycji."
@@ -232,6 +243,11 @@ Window {
             if (row.state !== "completed" && row.state !== "failed" && row.state !== "cancelled")
                 a.push({label: "ANULUJ", primary: false, run: function () { AdminState.jobAction(row.id, "cancel") }})
             return a
+        case "roots": return [{label: root.confirmRoot === row.id ? "POTWIERDŹ USUNIĘCIE" : "USUŃ", primary: false,
+                               run: function () {
+                                   if (root.confirmRoot === row.id) { AdminState.deleteRoot(row.id); root.confirmRoot = -1 }
+                                   else root.confirmRoot = row.id
+                               }}]
         case "settings": return [{label: "−", primary: false,
                                   run: function () { if (row.value > row.min) AdminState.setSetting(row.key, row.value - 1) }},
                                  {label: "+", primary: true,
