@@ -709,13 +709,14 @@ std::filesystem::path ContentStore::gog_chunk_rel(const crypto::Md5Digest& md5c)
 ContentResult<GogChunk> ContentStore::verify_gog_chunk(std::span<const std::uint8_t> stored,
                                                        const crypto::Md5Digest& md5c, std::uint64_t size,
                                                        const std::optional<crypto::Md5Digest>& md5) {
-    if (size == 0 || size > manifest::kMaxChunkSize || stored.size() > manifest::max_zlib_csize(size)) {
+    // Limit kontenera SFC: rozmiar chunka pliku (32 MiB) pilnuje już parser manifestu.
+    if (size == 0 || size > kMaxSfcBytes || stored.size() > manifest::max_zlib_csize(size)) {
         return fail(ContentErrc::invalid, "rozmiar chunka GOG poza limitem");
     }
     if (crypto::md5(stored) != md5c) {
         return fail(ContentErrc::invalid, "MD5 skompresowanego chunka GOG niezgodny z nazwą");
     }
-    auto data = manifest::inflate_chunk(stored, size);  // dokładnie `size` bajtów (R5-03)
+    auto data = manifest::inflate_chunk(stored, size, kMaxSfcBytes);  // dokładnie `size` bajtów (R5-03)
     if (!data) {
         return fail(data.error());
     }
@@ -926,7 +927,10 @@ ContentResult<std::vector<std::uint8_t>> ContentStore::read_chunk_data(const Sto
         }
         return out;
     }
-    if (chunk.path.empty() || chunk.csize > manifest::max_zlib_csize(manifest::kMaxChunkSize)) {
+    // Chunk GOG (także część kontenera SFC) do `kMaxSfcBytes`; reszta magazynu do 32 MiB.
+    const std::uint64_t limit =
+        chunk.location == api::ChunkLocation::gog_chunk ? kMaxSfcBytes : manifest::kMaxChunkSize;
+    if (chunk.path.empty() || chunk.csize > manifest::max_zlib_csize(limit)) {
         return fail(ContentErrc::missing, "chunk bez pliku");
     }
     const auto bytes = read_file(chunk.path, chunk.csize);
@@ -934,7 +938,7 @@ ContentResult<std::vector<std::uint8_t>> ContentStore::read_chunk_data(const Sto
         return fail(ContentErrc::io_error, "brak albo zły rozmiar pliku chunka");
     }
     auto data = manifest::verify_chunk(manifest::Chunk{chunk.sha256, 0, chunk.size, chunk.csize, chunk.comp},
-                                       as_u8(*bytes));
+                                       as_u8(*bytes), limit);
     if (!data) {
         return fail(data.error());
     }

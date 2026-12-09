@@ -538,6 +538,33 @@ TEST_CASE("GogIngest: sciezki, SFC bez chunkow, build v1, klucz jednostki", "[fa
     CHECK(f.col("SELECT state FROM gog_builds_seen WHERE build_id = '111'") == "new");
 }
 
+// 5b-1a: w archiwum GOG części kontenera SFC mają do ~100 MiB; ścieżka `/plik` w katalogu gry.
+TEST_CASE("GogIngest: chunk SFC ponad 32 MiB, wiodacy ukosnik w sciezce", "[fast][gog][ingest]") {
+    const json::object big{
+        {"md5", kM1}, {"size", std::uint64_t{40} << 20U}, {"compressedMd5", kM2}, {"compressedSize", 100}};
+    const auto depot = [](json::object d) { return json::value(json::object{{"depot", std::move(d)}}); };
+    auto sfc = parse_depot_manifest(depot(
+        {{"items", json::array{}}, {"smallFilesContainer", json::object{{"chunks", json::array{big}}}}}));
+    REQUIRE(sfc);
+    CHECK(sfc->sfc.size() == 1);
+    CHECK_FALSE(parse_depot_manifest(
+        depot({{"items", json::array{json::object{
+                             {"type", "DepotFile"}, {"path", "a.bin"}, {"chunks", json::array{big}}}}}})));
+    auto lead = parse_depot_manifest(
+        depot({{"items", json::array{json::object{{"type", "DepotFile"}, {"path", "/a.bin"}}}}}));
+    REQUIRE(lead);
+    CHECK(lead->files.at(0).path == "a.bin");
+    CHECK_FALSE(parse_depot_manifest(
+        depot({{"items", json::array{json::object{{"type", "DepotFile"}, {"path", "a//b.bin"}}}}})));
+
+    const Chunk part{std::string(std::size_t{40} << 20U, 'x')};
+    auto checked = ContentStore::verify_gog_chunk(
+        {reinterpret_cast<const std::uint8_t*>(part.z.data()), part.z.size()},  // NOLINT(*-reinterpret-cast)
+        es::crypto::md5(part.z), part.data.size(), std::nullopt);
+    REQUIRE(checked.has_value());
+    CHECK(checked->size == part.data.size());
+}
+
 TEST_CASE("GogIngest: bez magazynu GOG zadanie konczy sie bledem, GC usuwa nieuzywane gog_chunk",
           "[fast][gog][ingest]") {
     Fixture f;

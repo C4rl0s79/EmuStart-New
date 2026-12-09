@@ -5,6 +5,37 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 5b-1a — parser depotu GOG: duże chunki SFC i wiodący `/` (2026-12-09, zaakceptowany)
+
+Próba 5b-1 pokazała 28 z 5059 manifestów, których serwer nie przyjmuje — ani przy pobieraniu z GOG, ani przy
+przejęciu archiwum. Decyzje użytkownika: chunk kontenera SFC do `ContentStore::kMaxSfcBytes` (256 MiB); wiodący `/`
+w ścieżce pliku usuwany.
+
+- `parse_depot_manifest`: chunki `smallFilesContainer` z limitem rozpakowanego rozmiaru `kMaxSfcBytes` (suma
+  kontenera już ograniczona tym samym limitem); chunki plików bez zmian (`kMaxChunkSize`, 32 MiB). Ścieżka pliku:
+  usuwane wiodące `/` (po zamianie `\` na `/`); puste segmenty w środku dalej odrzucane.
+- `manifest::inflate_chunk` i `manifest::verify_chunk`: parametr `limit` (domyślnie `kMaxChunkSize`).
+- `ContentStore::verify_gog_chunk` i `read_chunk_data` (części kontenera SFC): limit `kMaxSfcBytes` dla chunków GOG —
+  bramką rozmiaru jest parser; chunki w magazynie serwera i u klienta bez zmian.
+- Wszystkie miejsca, które sprawdzają rozmiar chunka (grep `kMaxChunkSize`, `max_zlib_csize`, `inflate_chunk`,
+  `verify_gog_chunk`): parser, `verify_gog_chunk` (pobieranie i `gog_adopt`), `read_chunk_data`, `inflate_chunk`.
+  Bez zmian: `chunk_file` (wysyłka do klienta — części SFC nie są wysyłane, tylko wycinki), plik w korzeniu,
+  `manifest.cpp` (EsManifest klienta).
+- Testy szybkie: manifest z chunkiem SFC 40 MiB przyjęty, z chunkiem pliku 40 MiB odrzucony, ścieżka `/a.bin` →
+  `a.bin`, `a//b` odrzucona; `verify_gog_chunk` dla chunka ponad 32 MiB.
+
+Pamięć: chunk SFC do 256 MiB w buforze, przy pobieraniu do `kParallel` = 4 naraz — w praktyce do ok. 100 MiB
+(maksimum w archiwum użytkownika). `shortcut:` w kodzie, jeśli wyjdzie poza budżet R4-12.
+
+Czego NIE dotyka: klienta, formatu EsManifest, limitu 32 MiB dla chunków plików, bazy, panelu, archiwum GogGui.
+
+**Wykonanie (2026-12-09):**
+- `parse_depot_manifest`: chunki SFC do `kMaxSfcBytes`, wiodące `/` usuwane (jak już w parserze v1).
+- `inflate_chunk` / `verify_chunk`: parametr `limit`; `verify_gog_chunk` i `read_chunk_data` (lokalizacja
+  `gog_chunk`) z limitem `kMaxSfcBytes`.
+- Próba `[.live]`: `ES_GOGGUI_ONLY_MANIFESTS` kończy po kroku 3 (kroki 4–5 przez udział trwają ok. 2 h).
+- Testy: debug 603/603, ASan 600/600, clang-tidy (zmienione pliki) czysty, lintery czyste.
+
 ### Plan: Etap 5b — podział (2026-12-08, zaakceptowany)
 
 Źródło: ETAPY §5 (5b), ADR 0016 (przejęcie, `gog_verify`, SFC), ARCHITECTURE §6.6, `admin-local.yaml`
