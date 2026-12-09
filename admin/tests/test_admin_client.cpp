@@ -4,6 +4,10 @@
 #include "es/admin/admin_client.hpp"
 #include "es/api/events.hpp"
 
+#include <filesystem>
+#include <random>
+#include <string>
+
 using namespace es_cli_test;
 namespace admin = es::admin;
 namespace app = es::cli::app;
@@ -94,4 +98,22 @@ TEST_CASE("AdminClient: konto GOG bez polaczenia z GOG", "[fast][admin][gog]") {
     // Bez konta: synchronizacja → 409 gog_auth_required; odłączenie zawsze 204.
     CHECK(c->gog_sync(api::ServerJobKind::gog_library_refresh).error().status == 409);
     REQUIRE(c->gog_disconnect().has_value());
+}
+
+TEST_CASE("AdminClient: korzenie biblioteki", "[fast][admin]") {
+    Fixture f;
+    auto c = admin::AdminClient::connect(f.pipe, ipc::current_process_image());
+    REQUIRE(c.has_value());
+    const auto dir =
+        std::filesystem::temp_directory_path() / ("es_roots_" + std::to_string(std::random_device{}()));
+    std::filesystem::create_directories(dir);
+    const std::u8string u = dir.u8string();
+    const auto root = c->create_library_root(api::LibraryRootKind::roms, std::string(u.begin(), u.end()));
+    REQUIRE(root.has_value());
+    CHECK(c->library_roots().value().size() == 1);
+    CHECK(c->create_library_root(api::LibraryRootKind::gog, "C:/Windows").error().status == 422);
+    REQUIRE(c->delete_library_root(root->id).has_value());
+    CHECK(c->library_roots().value().empty());
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
 }

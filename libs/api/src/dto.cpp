@@ -897,6 +897,31 @@ bool valid_gog_code(std::string_view s) noexcept {
 bool valid_gog_detail(std::string_view s) noexcept {
     return s.size() <= 256 && no_controls(s);
 }
+// `ServerAbsPath`: `C:\…`, UNC `\\host\share\…` albo `/…`; bez `.`/`..`, `:` tylko po literze dysku.
+bool valid_server_abs_path(std::string_view s) noexcept {
+    if (s.empty() || s.size() > 1024 || !no_controls(s)) {
+        return false;
+    }
+    const bool drive = s.size() >= 3 && ((s[0] >= 'A' && s[0] <= 'Z') || (s[0] >= 'a' && s[0] <= 'z')) &&
+                       s[1] == ':' && s[2] == '\\';
+    if (!drive && !s.starts_with("\\\\") && !s.starts_with('/')) {
+        return false;
+    }
+    const std::string_view rest = drive ? s.substr(2) : s;
+    if (rest.find_first_of(":<>\"|?*") != std::string_view::npos) {
+        return false;
+    }
+    std::size_t start = 0;
+    while (start <= rest.size()) {
+        const std::size_t end = std::min(rest.find_first_of("\\/", start), rest.size());
+        const std::string_view seg = rest.substr(start, end - start);
+        if (seg == "." || seg == "..") {
+            return false;
+        }
+        start = end + 1;
+    }
+    return true;
+}
 bool valid_page_cursor(std::string_view s) noexcept {
     return !s.empty() && s.size() <= 256 && all_of_chars(s, is_base64url);
 }
@@ -1064,6 +1089,43 @@ json::value to_value(const EnrollCodeInfo& v) {
                         {"created_at", v.created_at},
                         {"expires_at", v.expires_at},
                         {"used_at", opt_value(v.used_at)}};
+}
+
+LibraryRoot read_library_root(const json::value& v, const std::string& ptr) {
+    Scope o(v, ptr,
+            {"id", "kind", "path", "label", "system_hint", "io_threads", "scan_interval_h", "files", "games",
+             "adopted", "last_scan_at"});
+    LibraryRoot out;
+    out.id = o->id("id");
+    out.kind = o->enum_of<LibraryRootKind>("kind");
+    out.path = o->str("path", valid_server_abs_path, "path");
+    out.label = o->str("label", valid_display_text, "label");
+    out.system_hint = o->str_opt("system_hint", valid_system_id, "system_hint");
+    out.io_threads = o->small_int("io_threads", 1, 4);
+    out.scan_interval_h = o->small_int_opt("scan_interval_h", 1, 168);
+    out.files = o->small_int("files", 0, 2'000'000'000);
+    out.games = o->small_int("games", 0, 2'000'000'000);
+    out.adopted = o->boolean("adopted");
+    out.last_scan_at = o->unix_ms_opt("last_scan_at");
+    o.done();
+    return out;
+}
+
+json::value to_value(const LibraryRoot& v) {
+    json::object o{{"id", v.id},
+                   {"kind", std::string(to_string(v.kind))},
+                   {"path", v.path},
+                   {"label", v.label},
+                   {"system_hint", opt_value(v.system_hint)},
+                   {"io_threads", v.io_threads},
+                   {"files", v.files},
+                   {"games", v.games},
+                   {"adopted", v.adopted},
+                   {"last_scan_at", opt_value(v.last_scan_at)}};
+    if (v.scan_interval_h) {
+        o["scan_interval_h"] = *v.scan_interval_h;
+    }
+    return o;
 }
 
 AdminDevice read_admin_device(const json::value& v, const std::string& ptr) {
@@ -2399,6 +2461,36 @@ ParseResult<EnrollCodeList> parse_enroll_code_list(std::string_view body) noexce
     });
 }
 
+ParseResult<LibraryRootCreate> parse_library_root_create(std::string_view body) noexcept {
+    return parse_dto<LibraryRootCreate>(body, 4096, [](const json::value& v) {
+        Scope o(v, "", {"kind", "path", "label", "system_hint", "io_threads", "scan_interval_h"});
+        LibraryRootCreate out;
+        out.kind = o->enum_of<LibraryRootKind>("kind");
+        out.path = o->str("path", valid_server_abs_path, "path");
+        out.label = o->str_opt("label", valid_display_text, "label").value_or("");
+        out.system_hint = o->str_opt("system_hint", valid_system_id, "system_hint");
+        out.io_threads = o->small_int_opt("io_threads", 1, 4).value_or(2);
+        out.scan_interval_h = o->small_int_opt("scan_interval_h", 1, 168).value_or(24);
+        o.done();
+        return out;
+    });
+}
+
+ParseResult<LibraryRoot> parse_library_root(std::string_view body) noexcept {
+    return parse_dto<LibraryRoot>(body, kMaxResponseBody,
+                                  [](const json::value& v) { return read_library_root(v, ""); });
+}
+
+ParseResult<LibraryRootList> parse_library_root_list(std::string_view body) noexcept {
+    return parse_dto<LibraryRootList>(body, kMaxResponseBody, [](const json::value& v) {
+        Scope o(v, "", {"items"});
+        LibraryRootList out;
+        out.items = o->array("items", kMaxLibraryRoots, read_library_root);
+        o.done();
+        return out;
+    });
+}
+
 ParseResult<AdminDevicePage> parse_admin_device_page(std::string_view body) noexcept {
     return parse_dto<AdminDevicePage>(body, kMaxResponseBody, [](const json::value& v) {
         Scope o(v, "", {"items", "next_cursor"});
@@ -2470,6 +2562,23 @@ std::string to_json(const EnrollCodeCreated& v) {
 
 std::string to_json(const EnrollCodeList& v) {
     return dump(json::object{{"items", items_of(v.items)}});
+}
+
+std::string to_json(const LibraryRoot& v) {
+    return dump(to_value(v));
+}
+
+std::string to_json(const LibraryRootList& v) {
+    return dump(json::object{{"items", items_of(v.items)}});
+}
+
+std::string to_json(const LibraryRootCreate& v) {
+    return dump(json::object{{"kind", std::string(to_string(v.kind))},
+                             {"path", v.path},
+                             {"label", v.label},
+                             {"system_hint", opt_value(v.system_hint)},
+                             {"io_threads", v.io_threads},
+                             {"scan_interval_h", v.scan_interval_h}});
 }
 
 std::string to_json(const AdminDevicePage& v) {

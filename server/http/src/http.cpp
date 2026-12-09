@@ -993,6 +993,26 @@ Response AdminDispatcher::handle(const Request& req, std::string_view actor) {
     if (gog_ != nullptr && is(bhttp::verb::delete_, {"gog", "account"})) {
         return reply_void(sync_ != nullptr ? sync_->disconnect(actor) : gog_->disconnect(actor));
     }
+    if (is(bhttp::verb::get, {"library-roots"})) {
+        return reply(admin_->library_roots(),
+                     [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });
+    }
+    if (is(bhttp::verb::post, {"library-roots"})) {
+        if (auto bad = body_ok(4096)) {
+            return std::move(*bad);
+        }
+        const auto body = api::parse_library_root_create(req.body());
+        if (!body) {
+            return from_parse(body);
+        }
+        return reply(admin_->create_library_root(*body, actor),
+                     [](const auto& v) { return created(api::to_json(v)); });
+    }
+    if (is(bhttp::verb::delete_, {"library-roots", "*"})) {
+        const auto id = id_at(1);
+        return id ? reply_void(admin_->delete_library_root(*id, actor))
+                  : problem(ErrorCode::validation_failed, "root_id");
+    }
     if (is(bhttp::verb::get, {"secrets"})) {
         return reply(admin_->secrets(),
                      [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });

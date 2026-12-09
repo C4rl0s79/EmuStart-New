@@ -45,7 +45,7 @@ public:
         }
         client_ = std::make_unique<AdminClient>(std::move(*c));
         emit connected();
-        for (const char* s : {"requests", "users", "codes", "devices", "jobs", "settings", "gog"}) {
+        for (const char* s : {"requests", "users", "codes", "devices", "jobs", "settings", "gog", "roots"}) {
             refresh(QString::fromLatin1(s));
         }
     }
@@ -124,6 +124,21 @@ public:
                                           {"max", spec.max},
                                           {"def", spec.def},
                                           {"range", QStringLiteral("%1–%2").arg(spec.min).arg(spec.max)}});
+            }
+        } else if (section == QStringLiteral("roots")) {
+            auto r = client_->library_roots();
+            if (!report(r))
+                return;
+            for (const auto& x : *r) {
+                const bool gog = x.kind == api::LibraryRootKind::gog;
+                out.push_back(QVariantMap{{"id", QVariant::fromValue<qint64>(x.id)},
+                                          {"kind", qs(std::string(api::to_string(x.kind)))},
+                                          {"kindText", gog ? QStringLiteral("GOG") : QStringLiteral("ROM-y")},
+                                          {"path", qs(x.path)},
+                                          {"files", x.files},
+                                          {"stateText", gog ? (x.adopted ? QStringLiteral("przejęty")
+                                                                         : QStringLiteral("do przejęcia"))
+                                                            : QStringLiteral("—")}});
             }
         } else if (section == QStringLiteral("gog")) {
             auto r = client_->gog_status();
@@ -238,6 +253,9 @@ void AdminState::applySection(const QString& name, const QVariantList& items) {
     } else if (name == QStringLiteral("settings")) {
         settings_ = items;
         emit settingsChanged();
+    } else if (name == QStringLiteral("roots")) {
+        roots_ = items;
+        emit rootsChanged();
     } else if (name == QStringLiteral("gog")) {
         gog_ = items.value(0).toMap();
         emit gogChanged();
@@ -487,6 +505,20 @@ void AdminState::gogSync(const QString& job) {
 void AdminState::gogDisconnect() {
     post([c = core_] { c->act(c->client_->gog_disconnect(), {"gog", "jobs"}); },
          QStringLiteral("gogDisconnect"));
+}
+
+void AdminState::addRoot(const QString& kind, const QString& path) {
+    const auto k = api::parse<api::LibraryRootKind>(utf8(kind));
+    if (!k) {
+        return;
+    }
+    post([c = core_, k = *k, p = utf8(path)] { c->act(c->client_->create_library_root(k, p), {"roots"}); },
+         QStringLiteral("addRoot:%1:%2").arg(kind, path));
+}
+
+void AdminState::deleteRoot(qint64 rootId) {
+    post([c = core_, rootId] { c->act(c->client_->delete_library_root(rootId), {"roots"}); },
+         QStringLiteral("deleteRoot:%1").arg(rootId));
 }
 
 }  // namespace es::admin::ui

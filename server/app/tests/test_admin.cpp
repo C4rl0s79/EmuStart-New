@@ -58,14 +58,17 @@ struct Fixture {
     AuthService auth{store, hasher, AuthConfig{std::string(32, 'a')}, [this] { return clock; }};
     SecretStore secrets = SecretStore::open(dir.path / "secrets.bin").value();
     JobStore jobs{db};
-    AdminService admin{
-        store,
-        auth,
-        secrets,
-        jobs,
-        AdminConfig{
-            std::string(32, 'a'), std::string(64, 'b'), "emustart.lan", 8443, {es::api::ServerJobKind::gc}},
-        [this] { return clock; }};
+    AdminService admin{store,
+                       auth,
+                       secrets,
+                       jobs,
+                       AdminConfig{std::string(32, 'a'),
+                                   std::string(64, 'b'),
+                                   "emustart.lan",
+                                   8443,
+                                   {es::api::ServerJobKind::gc},
+                                   dir.path / "data"},
+                       [this] { return clock; }};
 
     Id add(const std::string& login, UserRole role) {
         return admin.create_user(es::api::AdminUserCreate{login, kHaslo, role, std::nullopt}, kActor)
@@ -241,4 +244,49 @@ TEST_CASE("Panel: ustawienia - domyslne, zmiana i dziennik", "[fast][admin]") {
     CHECK(f.audit_count("settings.set") == 1);
     patch.changes["gog.check_interval"] = std::nullopt;
     CHECK(f.admin.patch_settings(patch, kActor).value().values.at("gog.check_interval") == 7);
+}
+
+TEST_CASE("Panel: korzenie biblioteki - walidacja sciezki, jeden gog, zagniezdzenie, usuniecie",
+          "[fast][admin]") {
+    Fixture f;
+    namespace fs = std::filesystem;
+    for (const char* d : {"data/x", "lib/roms/sub", "gog", "gog2"}) {
+        fs::create_directories(f.dir.path / d);
+    }
+    const auto make = [&](es::api::LibraryRootKind kind, const fs::path& p) {
+        es::api::LibraryRootCreate req;
+        req.kind = kind;
+        const std::u8string u = p.u8string();
+        req.path.assign(u.begin(), u.end());
+        return f.admin.create_library_root(req, kActor);
+    };
+    using es::api::LibraryRootKind;
+    const auto roms = make(LibraryRootKind::roms, f.dir.path / "lib" / "roms");
+    REQUIRE(roms.has_value());
+    CHECK(roms->files == 0);
+    CHECK(roms->scan_interval_h == 24);
+    CHECK(code_of(make(LibraryRootKind::roms, f.dir.path / "lib" / "roms" / "sub")) == ErrorCode::conflict);
+    CHECK(code_of(make(LibraryRootKind::roms, f.dir.path / "lib")) ==
+          ErrorCode::conflict);  // zawiera inny korzeń
+    CHECK(code_of(make(LibraryRootKind::roms, f.dir.path / "data" / "x")) == ErrorCode::invalid_path);
+    CHECK(code_of(make(LibraryRootKind::roms, f.dir.path / "brak")) == ErrorCode::invalid_path);
+    CHECK(code_of(make(LibraryRootKind::roms, fs::path(R"(\\host\share\roms)"))) == ErrorCode::invalid_path);
+    CHECK(code_of(make(LibraryRootKind::roms, fs::path("C:/Windows/System32"))) == ErrorCode::invalid_path);
+
+    const auto gog = make(LibraryRootKind::gog, f.dir.path / "gog");
+    REQUIRE(gog.has_value());
+    CHECK_FALSE(gog->adopted);
+    CHECK(code_of(make(LibraryRootKind::gog, f.dir.path / "gog2")) == ErrorCode::conflict);
+    CHECK(f.admin.library_roots().value().items.size() == 2);
+    CHECK(f.audit_count("library_root.create") == 2);
+
+    // Przejęty magazyn GOG nie znika z panelu; korzeń ROM-ów — tak.
+    auto s = f.db.prepare("UPDATE library_roots SET adopted_at = 1 WHERE id = ?1");
+    REQUIRE(s->bind_int(1, gog->id).has_value());
+    REQUIRE(s->step().has_value());
+    CHECK(f.admin.library_roots().value().items.at(1).adopted);
+    CHECK(code_of(f.admin.delete_library_root(gog->id, kActor)) == ErrorCode::conflict);
+    CHECK(f.admin.delete_library_root(roms->id, kActor).has_value());
+    CHECK(code_of(f.admin.delete_library_root(roms->id, kActor)) == ErrorCode::not_found);
+    CHECK(f.audit_count("library_root.delete") == 1);
 }

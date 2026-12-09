@@ -60,14 +60,34 @@ TestCase {
         compare(AdminState.lastAction, "jobAction:3:pause")
     }
 
+    function test_library_roots() {
+        AdminState.setSection("roots", [{id: 5, kind: "roms", kindText: "ROM-y", path: "D:\\ROMS", files: 0,
+                                         stateText: "—"}])
+        var nav = findChild(win.contentItem, "nav")
+        tryVerify(function () { return nav.activeFocus })
+        for (var i = 0; i < 6; ++i) keyClick(Qt.Key_Down)
+        compare(win.section, 6)
+        keyClick(Qt.Key_Right) // tabela korzeni, USUŃ
+        verify(findChild(win.contentItem, "table_roots").activeFocus)
+        keyClick(Qt.Key_Return) // pierwsze naciśnięcie tylko prosi o potwierdzenie
+        verify(AdminState.lastAction.indexOf("deleteRoot") < 0)
+        keyClick(Qt.Key_Return)
+        compare(AdminState.lastAction, "deleteRoot:5")
+
+        findChild(win.contentItem, "rootPath").text = "E:\\GOG\\_depots"
+        mouseClick(findChild(win.contentItem, "rootKind_gog")) // wybór GOG
+        mouseClick(findChild(win.contentItem, "addRoot"))
+        compare(AdminState.lastAction, "addRoot:gog:E:\\GOG\\_depots")
+    }
+
     function test_gog_section() {
         AdminState.setSection("gog", [{state: "auth_required", stateText: "wymaga logowania", userId: "48151623",
                                        owned: 954, ingested: 0, refreshed: "2026-12-08 14:02", nextCheck: "—",
                                        error: "refresh token rejected"}])
         var nav = findChild(win.contentItem, "nav")
         tryVerify(function () { return nav.activeFocus })
-        for (var i = 0; i < 6; ++i) keyClick(Qt.Key_Down)
-        compare(win.section, 6)
+        for (var i = 0; i < 7; ++i) keyClick(Qt.Key_Down)
+        compare(win.section, 7)
         compare(findChild(win.contentItem, "gog_Konto").text, "WYMAGA LOGOWANIA (id 48151623)")
         compare(findChild(win.contentItem, "gog_Produkty").text, "954 posiadane / 0 pobrane")
 

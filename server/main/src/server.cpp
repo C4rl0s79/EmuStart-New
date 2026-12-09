@@ -392,7 +392,8 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
                              impl->tls.spki_sha256,
                              cfg.hosts.front(),
                              port,
-                             {api::ServerJobKind::gc}},  // rodzaje z obsługą zarejestrowaną w `executor`
+                             {api::ServerJobKind::gc},  // rodzaje z obsługą zarejestrowaną w `executor`
+                             cfg.data_dir},
             [raw] { return raw->now(); });
         impl->admin_dispatcher =
             std::make_unique<http::AdminDispatcher>(*impl->admin, impl->gog_auth.get(), impl->gog_sync.get());

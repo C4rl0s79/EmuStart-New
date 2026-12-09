@@ -253,6 +253,37 @@ AdminResult<void> AdminClient::gog_disconnect() {
     return {};
 }
 
+AdminResult<std::vector<api::LibraryRoot>> AdminClient::library_roots() {
+    auto body = call(bhttp::verb::get, "library-roots", {}, 200);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    auto list = parsed(api::parse_library_root_list(*body), "korzenie");
+    if (!list) {
+        return std::unexpected(std::move(list.error()));
+    }
+    return std::move(list->items);
+}
+
+AdminResult<api::LibraryRoot> AdminClient::create_library_root(api::LibraryRootKind kind, std::string path) {
+    api::LibraryRootCreate req;
+    req.kind = kind;
+    req.path = std::move(path);
+    auto body = call(bhttp::verb::post, "library-roots", api::to_json(req), 201);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return parsed(api::parse_library_root(*body), "korzeń");
+}
+
+AdminResult<void> AdminClient::delete_library_root(std::int64_t root_id) {
+    auto body = call(bhttp::verb::delete_, "library-roots/" + std::to_string(root_id), {}, 204);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return {};
+}
+
 AdminResult<ipc::PipeClient::Events> AdminClient::open_events() {
     auto c = ipc::PipeClient::connect(pipe_, image_, kConnectTimeout);
     if (!c) {

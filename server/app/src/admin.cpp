@@ -449,4 +449,70 @@ AdminResult<api::SettingsView> AdminService::patch_settings(const api::SettingsP
     return settings();
 }
 
+AdminResult<api::LibraryRootList> AdminService::library_roots() {
+    auto items = roots_.list();
+    if (!items) {
+        return err(ErrorCode::internal);
+    }
+    return api::LibraryRootList{std::move(*items)};
+}
+
+AdminResult<api::LibraryRoot> AdminService::create_library_root(const api::LibraryRootCreate& req,
+                                                                std::string_view actor) {
+    const auto dir = infra::check_root_dir(std::filesystem::path(std::u8string(
+        reinterpret_cast<const char8_t*>(req.path.data()), req.path.size())));  // NOLINT(*-reinterpret-cast)
+    if (!dir) {
+        return err(ErrorCode::invalid_path);
+    }
+    // Ta sama postać co korzeń (krótkie nazwy 8.3, np. `RUNNER~1`, i wielkość liter z dysku).
+    const std::filesystem::path data = infra::check_root_dir(config_.data_dir).value_or(config_.data_dir);
+    if (!config_.data_dir.empty() && (infra::path_within(*dir, data) || infra::path_within(data, *dir))) {
+        return err(ErrorCode::invalid_path);
+    }
+    auto existing = roots_.list();
+    if (!existing) {
+        return err(ErrorCode::internal);
+    }
+    for (const api::LibraryRoot& r : *existing) {
+        const std::filesystem::path other(std::u8string(r.path.begin(), r.path.end()));
+        if ((r.kind == api::LibraryRootKind::gog && req.kind == api::LibraryRootKind::gog) ||
+            infra::path_within(*dir, other) || infra::path_within(other, *dir)) {
+            return err(ErrorCode::conflict);  // drugi `gog` albo korzenie zagnieżdżone
+        }
+    }
+    const std::u8string u = dir->u8string();
+    const std::string path(u.begin(), u.end());
+    const auto id = roots_.insert(req, path, now_());
+    if (!id) {
+        return err(db_error(id.error()));
+    }
+    if (!audit(actor, "library_root.create", std::nullopt, std::nullopt,
+               std::string(api::to_string(req.kind)) + " " + std::to_string(*id))) {
+        return err(ErrorCode::internal);
+    }
+    auto all = roots_.list();
+    if (!all) {
+        return err(ErrorCode::internal);
+    }
+    const auto it = std::ranges::find(*all, *id, &api::LibraryRoot::id);
+    return it == all->end() ? err(ErrorCode::internal) : AdminResult<api::LibraryRoot>(*it);
+}
+
+AdminResult<void> AdminService::delete_library_root(Id root_id, std::string_view actor) {
+    const auto r = roots_.remove(root_id);
+    if (!r) {
+        return err(ErrorCode::internal);
+    }
+    if (*r == infra::RootRemoval::not_found) {
+        return err(ErrorCode::not_found);
+    }
+    if (*r == infra::RootRemoval::in_use) {
+        return err(ErrorCode::conflict);
+    }
+    if (!audit(actor, "library_root.delete", std::nullopt, std::nullopt, std::to_string(root_id))) {
+        return err(ErrorCode::internal);
+    }
+    return {};
+}
+
 }  // namespace es::srv::app

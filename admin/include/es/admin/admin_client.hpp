@@ -59,6 +59,11 @@ public:
                                                                const std::string& redirect_url);
     [[nodiscard]] AdminResult<api::JobsCreated> gog_sync(api::ServerJobKind job);
     [[nodiscard]] AdminResult<void> gog_disconnect();
+    // Korzenie biblioteki (`/admin/library-roots`).
+    [[nodiscard]] AdminResult<std::vector<api::LibraryRoot>> library_roots();
+    [[nodiscard]] AdminResult<api::LibraryRoot> create_library_root(api::LibraryRootKind kind,
+                                                                    std::string path);
+    [[nodiscard]] AdminResult<void> delete_library_root(std::int64_t root_id);
 
     // Kanał zdarzeń w nowym połączeniu (to połączenie zostaje dla wywołań).
     [[nodiscard]] AdminResult<srv::admin_ipc::PipeClient::Events> open_events();

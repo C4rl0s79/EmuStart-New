@@ -10,11 +10,13 @@
 #include "es/srv/infra/account_store.hpp"
 #include "es/srv/infra/audit_store.hpp"
 #include "es/srv/infra/job_store.hpp"
+#include "es/srv/infra/library_root_store.hpp"
 #include "es/srv/infra/secret_store.hpp"
 #include "es/srv/infra/settings_store.hpp"
 
 #include <cstdint>
 #include <expected>
+#include <filesystem>
 #include <functional>
 #include <optional>
 #include <string>
@@ -31,6 +33,8 @@ struct AdminConfig {
     std::uint16_t port = 0;
     // Rodzaje zadań z zarejestrowaną obsługą w `JobExecutor`: tylko je wolno uruchomić ręcznie.
     std::vector<api::ServerJobKind> runnable_jobs;
+    // `<server_data>`: korzeń biblioteki nie może być w nim ani go zawierać (ADR 0016).
+    std::filesystem::path data_dir;
 };
 
 // Wynik ręcznego uruchomienia: `created = false` → to samo zadanie było już w kolejce (200 zamiast 202).
@@ -49,6 +53,7 @@ public:
         : accounts_(&accounts),
           audit_(accounts.db()),
           settings_(accounts.db()),
+          roots_(accounts.db()),
           auth_(&auth),
           secrets_(&secrets),
           jobs_(&jobs),
@@ -94,6 +99,12 @@ public:
     [[nodiscard]] AdminResult<api::SettingsView> patch_settings(const api::SettingsPatch& req,
                                                                 std::string_view actor);
 
+    // Korzenie biblioteki (`/admin/library-roots`): lista, dodanie po walidacji ścieżki, usunięcie.
+    [[nodiscard]] AdminResult<api::LibraryRootList> library_roots();
+    [[nodiscard]] AdminResult<api::LibraryRoot> create_library_root(const api::LibraryRootCreate& req,
+                                                                    std::string_view actor);
+    [[nodiscard]] AdminResult<void> delete_library_root(Id root_id, std::string_view actor);
+
 private:
     [[nodiscard]] AdminResult<api::AdminUser> user_dto(Id user_id);
     [[nodiscard]] AdminResult<bool> is_last_admin(Id user_id);
@@ -104,6 +115,7 @@ private:
     infra::AccountStore* accounts_;
     infra::AuditStore audit_;
     infra::SettingsStore settings_;
+    infra::LibraryRootStore roots_;
     AuthService* auth_;
     infra::SecretStore* secrets_;
     infra::JobStore* jobs_;

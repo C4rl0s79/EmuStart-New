@@ -5,6 +5,48 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 5b-1b — korzenie biblioteki: trasy i sekcja w panelu (2026-12-09, zaakceptowany)
+
+Decyzje użytkownika (2026-12-09):
+- Przejęcie (5b-2) przenosi **tylko `_depots`** (właściwe archiwum GogGui) do `<server_data>\store\gog`. Katalog
+  pobierania GogGui z folderami gier zostaje na udziale: to będzie osobny korzeń `extras` (czytelna struktura
+  `<tytuł gry>\extras\`, udostępniana na zewnątrz), indeksowany na miejscu; nowe extras serwera też tam. Rodzaj
+  korzenia `extras`, poprawka ADR 0016 i zmiana zapisu extras z 5a-8 — w 5b-5. Instalatorów serwer nie dotyka.
+- Próba na żywo 5b-2 na sztucznym archiwum; prawdziwe przejęcie osobno, gdy serwer będzie działał na komputerze
+  z macierzą, za zgodą użytkownika.
+- Przed przejęciem: korzenie biblioteki (`POST /admin/gog/adopt` przyjmuje `root_id` korzenia `gog`), w zakresie
+  lista, dodanie, usunięcie.
+
+Zakres:
+- `libs/api`: `LibraryRoot`, `LibraryRootList`, `LibraryRootCreate` (parse / `to_json`) według `openapi.yaml`.
+- `es_srv_app`: lista korzeni (liczba plików z `root_file_paths`, `adopted` = `adopted_at` ustawione), dodanie
+  i usunięcie z wpisem w `audit_log`. Walidacja ścieżki (kontrakt `adminCreateLibraryRoot`): ścieżka bezwzględna
+  na dysku lokalnym serwera (UNC i dyski sieciowe odrzucane: `GetDriveTypeW` = `DRIVE_FIXED`), istniejący katalog,
+  kanonizacja `GetFinalPathNameByHandleW`, poza `<server_data>` i katalogiem Windows, bez zagnieżdżania z innym
+  korzeniem (409), co najwyżej jeden `gog` (409). Usunięcie: `gog` po przejęciu albo korzeń z plikami w
+  `root_file_paths` → 409 (gry ROM-ów jeszcze nie istnieją, więc reszta kontraktu `delete` — w etapie ROM-ów).
+- `http`: `GET/POST /admin/library-roots`, `DELETE /admin/library-roots/{root_id}`.
+- `es-admin`: `AdminClient` (trzy wywołania), `AdminState` (sekcja), nowa sekcja BIBLIOTEKA: tabela korzeni,
+  rodzaj (GOG / ROM-y), pole ścieżki, DODAJ, USUŃ z drugim naciśnięciem jako potwierdzeniem.
+- Testy szybkie: walidacja (UNC, względna, nieistniejąca, wewnątrz danych serwera, zagnieżdżona, drugi `gog`),
+  lista, usunięcie (w tym 409), trasy HTTP, `AdminClient`, sekcja QML.
+
+Czego NIE dotyka: przejęcia (5b-2), indeksowania ROM-ów i `rom_index` (`PATCH`, `/scan` — później), rodzaju
+`extras`, magazynu GOG i `ContentStore::set_gog_root`, klienta.
+
+**Wykonanie (2026-12-09):**
+- `libs/api`: `LibraryRoot`, `LibraryRootList`, `LibraryRootCreate`, filtr `ServerAbsPath`.
+- `infra::LibraryRootStore` (lista z liczbą plików, wstawienie, usunięcie w transakcji z kontrolą użycia) i
+  `check_root_dir` (Win32: `GetDriveTypeW` = dysk stały, katalog, `GetFinalPathNameByHandleW`; sterowniki bez
+  menedżera montowania, np. RAM-dysk, zwracają ERROR_INVALID_FUNCTION — wtedy `GetFullPathNameW` +
+  `GetLongPathNameW`; poza katalogiem Windows), `path_within` (bez wielkości liter, po segmentach).
+- `AdminService`: lista, dodanie (poza `<server_data>`, bez zagnieżdżania, jeden `gog`), usunięcie; `audit_log`
+  `library_root.create` / `library_root.delete`. Trasy `GET/POST /admin/library-roots`, `DELETE …/{root_id}`.
+- `es-admin`: `AdminClient` (trzy wywołania), sekcja BIBLIOTEKA (`NewRootForm`: rodzaj, ścieżka, DODAJ; USUŃ
+  z potwierdzeniem drugim naciśnięciem).
+- `shortcut:` `games` = 0 do indeksowania ROM-ów.
+- Testy: debug 605/605, ASan 602/602, clang-tidy (zmienione pliki serwera i `libs/api`) czysty, lintery czyste.
+
 ### Plan: Etap 5b-1a — parser depotu GOG: duże chunki SFC i wiodący `/` (2026-12-09, zaakceptowany)
 
 Próba 5b-1 pokazała 28 z 5059 manifestów, których serwer nie przyjmuje — ani przy pobieraniu z GOG, ani przy
