@@ -263,7 +263,7 @@ TEST_CASE("GogGuiArchive live: proba tylko do odczytu", "[.live][gog][adopt]") {
               << static_cast<double>(ref_bytes) / kGiB << " GiB) [" << secs() << " s]\n";
 
     if (std::getenv("ES_GOGGUI_ONLY_MANIFESTS") != nullptr) {  // NOLINT(concurrency-mt-unsafe)
-        return;  // kroki 4–5 trwają przez udział ok. 2 h
+        return;                                                // kroki 4–5 trwają przez udział ok. 2 h
     }
 
     // 4. Lista plików chunków (rozmiar z katalogu, bez otwierania) porównana z manifestami.
