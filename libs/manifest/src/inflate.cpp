@@ -47,10 +47,10 @@ std::unexpected<ManifestError> from_zlib(int rc) {
 
 }  // namespace
 
-MResult<std::vector<std::uint8_t>> inflate_chunk(std::span<const std::uint8_t> compressed,
-                                                 std::uint64_t size) {
-    if (size > kMaxChunkSize) {
-        return fail(ManifestErrc::limit_exceeded, "rozmiar chunka ponad 32 MiB");
+MResult<std::vector<std::uint8_t>> inflate_chunk(std::span<const std::uint8_t> compressed, std::uint64_t size,
+                                                 std::uint64_t limit) {
+    if (size > limit) {
+        return fail(ManifestErrc::limit_exceeded, "rozmiar chunka ponad limit");
     }
     if (compressed.size() > kMaxZlibInput) {
         return fail(ManifestErrc::limit_exceeded, "za duże dane skompresowane");
@@ -133,7 +133,8 @@ MResult<std::vector<std::uint8_t>> inflate_document(std::span<const std::uint8_t
     return out;
 }
 
-MResult<std::vector<std::uint8_t>> verify_chunk(const Chunk& chunk, std::span<const std::uint8_t> stored) {
+MResult<std::vector<std::uint8_t>> verify_chunk(const Chunk& chunk, std::span<const std::uint8_t> stored,
+                                                std::uint64_t limit) {
     if (stored.size() != chunk.csize) {
         return fail(ManifestErrc::size_mismatch, "rozmiar przechowywanego chunka różny od csize");
     }
@@ -144,7 +145,7 @@ MResult<std::vector<std::uint8_t>> verify_chunk(const Chunk& chunk, std::span<co
         }
         data.assign(stored.begin(), stored.end());
     } else {
-        auto inflated = inflate_chunk(stored, chunk.size);
+        auto inflated = inflate_chunk(stored, chunk.size, limit);
         if (!inflated) {
             return inflated;
         }

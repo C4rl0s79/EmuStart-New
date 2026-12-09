@@ -217,13 +217,16 @@ GogResult<DepotContent> parse_depot_manifest(const json::value& v) {
     }
     DepotContent content;
     std::vector<CdnFile>& out = content.files;
-    const auto chunk_of = [](const json::value& ce) -> std::optional<CdnChunk> {
+    // `limit`: rozpakowany rozmiar; chunk pliku 32 MiB, część kontenera SFC do `kMaxSfcBytes` (do ~100 MiB w
+    // GOG).
+    const auto chunk_of = [](const json::value& ce,
+                             std::uint64_t limit = manifest::kMaxChunkSize) -> std::optional<CdnChunk> {
         const json::object* c = ce.if_object();
         auto md5c = md5_hex(c == nullptr ? nullptr : c->if_contains("compressedMd5"));
         auto size = uint_of(c == nullptr ? nullptr : c->if_contains("size"));
         auto csize = uint_of(c == nullptr ? nullptr : c->if_contains("compressedSize"));
         // R5-03: rozmiary z manifestu ograniczone, zanim cokolwiek zostanie pobrane.
-        if (!md5c || !size || !csize || *size == 0 || *size > manifest::kMaxChunkSize || *csize == 0 ||
+        if (!md5c || !size || !csize || *size == 0 || *size > limit || *csize == 0 ||
             *csize > manifest::max_zlib_csize(*size)) {
             return std::nullopt;
         }
@@ -238,7 +241,7 @@ GogResult<DepotContent> parse_depot_manifest(const json::value& v) {
             return bad();
         }
         for (const json::value& ce : chunks->get_array()) {
-            auto c = chunk_of(ce);
+            auto c = chunk_of(ce, infra::ContentStore::kMaxSfcBytes);
             if (!c || c->size > infra::ContentStore::kMaxSfcBytes - sfc_size) {
                 return bad();
             }
@@ -262,6 +265,9 @@ GogResult<DepotContent> parse_depot_manifest(const json::value& v) {
         }
         std::string rel(path->get_string());
         std::ranges::replace(rel, '\\', '/');
+        while (rel.starts_with('/')) {  // jak w v1: zdarza się `/plik` w katalogu gry
+            rel.erase(0, 1);
+        }
         auto safe = common::safe_rel(rel);
         if (!safe) {
             return std::unexpected(api::ErrorCode::validation_failed);
