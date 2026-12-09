@@ -75,7 +75,7 @@ TestCase {
         compare(AdminState.lastAction, "deleteRoot:5")
 
         findChild(win.contentItem, "rootPath").text = "E:\\GOG\\_depots"
-        mouseClick(findChild(win.contentItem, "rootKind")) // ROM-y → GOG
+        mouseClick(findChild(win.contentItem, "rootKind_gog")) // wybór GOG
         mouseClick(findChild(win.contentItem, "addRoot"))
         compare(AdminState.lastAction, "addRoot:gog:E:\\GOG\\_depots")
     }

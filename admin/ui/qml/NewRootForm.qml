@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Dialogs
 import EmuStart
 
 // Nowy korzeń biblioteki: rodzaj (GOG albo ROM-y) i ścieżka na dysku serwera. Reguły ścieżki sprawdza serwer.
@@ -13,18 +14,29 @@ Row {
             AdminState.addRoot(form.kind, path.text)
     }
 
-    Rectangle {
-        id: kindButton
-        objectName: "rootKind"
-        width: kindLabel.implicitWidth + 24; height: 40; radius: 6; color: Theme.surface
-        border.color: activeFocus ? Theme.focusRing : Theme.surfaceRaised; border.width: 2
-        activeFocusOnTab: true
-        Keys.onSpacePressed: form.kind = form.kind === "roms" ? "gog" : "roms"
-        Text { id: kindLabel; anchors.centerIn: parent; text: form.kind === "gog" ? "GOG" : "ROM-y"; color: Theme.text; font.family: Theme.bodyFont; font.pixelSize: 15; textFormat: Text.PlainText }
-        MouseArea { anchors.fill: parent; onClicked: form.kind = form.kind === "roms" ? "gog" : "roms" }
+    Text {
+        anchors.verticalCenter: parent.verticalCenter
+        text: "Rodzaj:"; color: Theme.textMuted; font.family: Theme.bodyFont; font.pixelSize: 15
+    }
+    // Dwa przyciski wyboru: zaznaczony wypełniony kolorem i z ●.
+    Repeater {
+        model: [{key: "roms", label: "ROM-y"}, {key: "gog", label: "GOG"}]
+        Rectangle {
+            required property var modelData
+            readonly property bool selected: form.kind === modelData.key
+            objectName: "rootKind_" + modelData.key
+            width: kindLabel.implicitWidth + 24; height: 40; radius: 6
+            color: selected ? Theme.secondary : Theme.surface
+            border.color: activeFocus ? Theme.focusRing : Theme.surfaceRaised; border.width: 2
+            activeFocusOnTab: true
+            Keys.onSpacePressed: form.kind = modelData.key
+            Keys.onReturnPressed: form.kind = modelData.key
+            Text { id: kindLabel; anchors.centerIn: parent; text: (parent.selected ? "● " : "○ ") + modelData.label; color: Theme.text; font.family: Theme.bodyFont; font.pixelSize: 15; textFormat: Text.PlainText }
+            MouseArea { anchors.fill: parent; onClicked: form.kind = modelData.key }
+        }
     }
     Rectangle {
-        width: 520; height: 40; radius: 6; color: Theme.surface
+        width: 440; height: 40; radius: 6; color: Theme.surface
         border.color: path.activeFocus ? Theme.focusRing : Theme.surfaceRaised; border.width: 2
         TextInput {
             id: path
@@ -37,6 +49,22 @@ Row {
             Keys.onReturnPressed: form.submit()
             Text { visible: parent.text.length === 0; text: "Ścieżka na dysku serwera, np. D:\\ROMS"; color: Theme.textMuted; font: parent.font }
         }
+    }
+    // Panel działa na komputerze serwera (pipe lokalny), więc folder wybrany tutaj leży na dysku serwera.
+    FolderDialog {
+        id: picker
+        title: "Wybierz katalog biblioteki"
+        onAccepted: path.text = decodeURIComponent(selectedFolder.toString().replace(/^file:\/{2,3}/, "")).replace(/\//g, "\\")
+    }
+    Rectangle {
+        objectName: "pickRoot"
+        width: pickLabel.implicitWidth + 24; height: 40; radius: 6; color: Theme.surface
+        border.color: activeFocus ? Theme.focusRing : Theme.surfaceRaised; border.width: 2
+        activeFocusOnTab: true
+        Keys.onReturnPressed: picker.open()
+        Keys.onSpacePressed: picker.open()
+        Text { id: pickLabel; anchors.centerIn: parent; text: "WYBIERZ…"; color: Theme.text; font.family: Theme.displayFont; font.pixelSize: 13 }
+        MouseArea { anchors.fill: parent; onClicked: picker.open() }
     }
     Rectangle {
         objectName: "addRoot"
