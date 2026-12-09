@@ -60,6 +60,14 @@ ARCHITECTURE §9 (tam biblioteki obok siebie), bo `es_srv_gog` i tak zależy ju�
   manifestami, pełna kontrola 2000 losowych chunków. Wolumin pominięty: przez udział i tak dotyczyłby udziału.
 - ARCHITECTURE §9: zależności `es_srv_gog_adopt`.
 - Testy: debug 602/602, ASan 599/599, clang-tidy (`goggui_archive.cpp`) czysty, lintery sekretów i SQL czyste.
+- Próba na żywo (przez udział, ok. 3 h 20 min): 570 buildów `complete`, dzienniki wszystkie `done`; 5059 manifestów,
+  z czego 28 odrzuconych; 1,84 mln chunków w manifestach (3488 GiB), 2,29 mln plików chunków (3733 GiB), brakujących
+  0, z innym rozmiarem 0; 446 599 chunków bez odwołań z odczytanych manifestów; próbka 2000 chunków: wszystkie dobre,
+  ok. 4,8 MiB/s (debug przez udział). Obok `_depots`: 585 katalogów gier, ok. 156 GiB plików w katalogach gier
+  i 144 GiB w `extras/` (poza ADR 0016 — decyzja przed 5b-2).
+- Przyczyny 28 odrzuconych manifestów (skrypt tylko do odczytu): 25 — chunk kontenera SFC rozpakowany ponad 32 MiB
+  (do 100 MiB, skompresowany ok. 20 MiB); 3 — ścieżka z wiodącym `/`. Ten sam parser służy pobieraniu z GOG, więc
+  te depoty nie dają się dziś też pobrać — osobny krok przed 5b-2.
 
 ### Plan: Etap 5a-10 — sekcja GOG w `es-admin` (2026-12-08, zaakceptowany)
 

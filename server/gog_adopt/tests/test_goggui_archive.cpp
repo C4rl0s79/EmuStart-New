@@ -295,7 +295,7 @@ TEST_CASE("GogGuiArchive live: proba tylko do odczytu", "[.live][gog][adopt]") {
     }
     std::cout << "4. pliki chunkow: " << files << " (" << static_cast<double>(file_bytes) / kGiB
               << " GiB), nazwy nie-MD5 (np. tmp) " << tmp << ", bez odwolan " << orphans << ", brakujace "
-              << referenced.size() - present.size() << ", rozmiar inny niz w manifeście " << size_diff
+              << referenced.size() - present.size() << ", rozmiar inny niz w manifescie " << size_diff
               << (ec ? ", blad listy: " + ec.message() : std::string()) << " [" << secs() << " s]\n";
 
     // 5. Pełna kontrola treści losowych 2000 obecnych chunków.
