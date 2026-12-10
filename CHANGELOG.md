@@ -5,6 +5,52 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 5b-3 — przejęcie archiwum GogGui: sprzątanie, kolejka gier, koniec (2026-12-10, zaakceptowany)
+
+Źródło: ADR 0016 (kroki 5–7 przejęcia), 5b-2. Decyzje użytkownika (2026-12-10):
+- **indeksowanie przez zwykłe pobieranie GOG** zamiast osobnego indeksu chunków: przejęcie kończy się od razu
+  i kolejkuje `gog_check` dla każdej gry z archiwum; `gog_ingest` bierze najnowszy build, chunki czyta z
+  magazynu (`ensure`: pełna weryfikacja MD5 → inflate → MD5 → SHA-256, nigdy po rozmiarze), z CDN tylko
+  brakujące, uszkodzone i zmienione. Archiwalne buildy nie są publikowane osobno. Rewizja ADR 0016;
+- **sprzątanie: tylko `*.tmp` i `*.gogpart`**; chunki z niedokończonych list GogGui zostają jako sieroty do
+  sprzątania w 5b-4 (wtedy serwer zna wszystkie używane chunki).
+
+Zmiany:
+- `GogAdopt::step` po `moved`:
+  - `cleaned`: przejście drzewa `<gog_root>` bez `db_mutex` (`DbLock::unlocked`), usunięcie `*.tmp`,
+    `*.gogpart`; `exchange/` pomijany; postęp zadania co 10 000 plików;
+  - `indexing`: rekordy archiwum (`GogGuiArchive::scan`, archiwum otwarte ze znacznikiem serwera) →
+    `adopt_records` (`pending`; rekord GogGui niekompletny → `incomplete`; gra spoza posiadanych albo nie-gra →
+    `skipped`); `gog_check` w kolejce dla każdej posiadanej gry. Brak listy gier GOG (0 posiadanych) albo konto
+    niepołączone → zadanie `failed` z komunikatem „połącz konto GOG i zsynchronizuj listę gier, potem ponów”;
+  - `done`: `library_roots.adopted_at`, stan `completed`; od tej chwili `gog_ingest` może ruszyć.
+- `GET /admin/gog/adopt`: `counts` z `adopt_records` (`products_total`, `incomplete`, `skipped`; `imported` =
+  gry z pobranym buildem w `gog_products`).
+- `es-admin`: STAN korzenia GOG „przejęty, gry w bibliotece: X z Y”.
+- ADR 0016: wpis rewizji (indeksowanie przez `gog_ingest`, sprzątanie tylko plików tymczasowych).
+
+Testy: fazy `cleaned` → `indexing` → `done` na sztucznym archiwum (pliki tymczasowe usunięte, chunki i
+`exchange/` nietknięte, rekordy i zadania `gog_check` tylko dla posiadanych gier, `skipped` dla reszty,
+`adopted_at`, bramka `gog_ingest` otwarta), brak posiadanych → `failed` i ponowienie, wznowienie w każdej
+fazie, liczniki w stanie; QML. Próba na żywo: sztuczne archiwum (bez pobierania — konto GOG w teście nie jest
+połączone, więc spodziewany komunikat o koncie), potem decyzja o prawdziwym archiwum na komputerze serwera.
+
+Czego NIE dotyka: `gog_ingest` (bez zmian w pobieraniu), sierot w magazynie (5b-4), `gog_verify`, extras
+(5b-5), buildów v1 z archiwum (GogGui mógł je pociąć inaczej niż serwer; wtedy pobierane z CDN od nowa),
+prawdziwego archiwum.
+
+**Wykonanie (2026-12-10):**
+- `GogAdopt::step`: po `moved` fazy `cleaned` (`cleanup` bez `db_mutex`), `indexing` (`index`: konto `connected`
+  i niepusta lista posiadanych gier, inaczej `failed` z `kNoGog`; gra → kompletny rekord ma pierwszeństwo),
+  `done` (`GogAdoptionStore::finish`: `adopted_at`, `completed` w jednej transakcji). Stan `paused` po `moved` z
+  5b-2 usunięty.
+- `GogAdoptionStore`: `put_record`, `counts`, `finish`; `GET /admin/gog/adopt` z licznikami.
+- `es-admin`: „przejęty, gry w bibliotece: X z Y”; stan „przeniesiony, czeka na indeksowanie” usunięty.
+- ADR 0016 kroki 5–7 i wpis rewizji 2026-12-10; `admin-local.yaml`.
+- Odstępstwo od planu: `cleaned` bez paska postępu (przejście drzewa idzie bez blokady bazy, a postęp zadania
+  jest w bazie); na dysku lokalnym serwera kilka minut dla ~2,3 mln plików.
+- Testy: debug 614/614, ASan 611/611, clang-tidy, lintery.
+
 ### Plan: Etap 5b-2 — przejęcie archiwum GogGui: sprawdzenie, znacznik, przeniesienie (2026-12-10, zaakceptowany)
 
 Źródło: ADR 0016 („przejęcie archiwum GogGui”, kroki 1–4 i odporność na awarię), `admin-local.yaml`

@@ -123,6 +123,52 @@ DbResult<void> GogAdoptionStore::mark_moved() {
     return tx->commit();
 }
 
+DbResult<void> GogAdoptionStore::put_record(std::string_view product_id, std::string_view build_id,
+                                            api::ImportRecordState state) {
+    auto s = db_->prepare(
+        "INSERT INTO adopt_records(product_id, build_id, state) VALUES(?1, ?2, ?3) "
+        "ON CONFLICT(product_id) DO UPDATE SET build_id = excluded.build_id, state = excluded.state");
+    ES_TRY(s);
+    ES_TRY(s->bind_text(1, product_id));
+    ES_TRY(s->bind_text(2, build_id));
+    ES_TRY(s->bind_text(3, api::to_string(state)));
+    return detail::run(s);
+}
+
+DbResult<api::GogAdoptCounts> GogAdoptionStore::counts() {
+    auto s = db_->prepare(
+        "SELECT count(*), "
+        "(SELECT count(*) FROM adopt_records r JOIN gog_products p ON p.product_id = r.product_id "
+        " WHERE r.state <> 'skipped' AND p.current_build_id IS NOT NULL), "
+        "coalesce(sum(state = 'incomplete'), 0), coalesce(sum(state = 'skipped'), 0) FROM adopt_records");
+    ES_TRY(s);
+    auto row = detail::first_row(s);
+    ES_TRY(row);
+    api::GogAdoptCounts c;
+    c.products_total = static_cast<int>(s->column_int(0));
+    c.imported = static_cast<int>(s->column_int(1));
+    c.incomplete = static_cast<int>(s->column_int(2));
+    c.skipped = static_cast<int>(s->column_int(3));
+    return c;
+}
+
+DbResult<void> GogAdoptionStore::finish(std::int64_t now) {
+    auto tx = db_->begin();
+    ES_TRY(tx);
+    auto root = db_->prepare(
+        "UPDATE library_roots SET adopted_at = ?1 WHERE id = (SELECT root_id FROM gog_adoption WHERE id = "
+        "1)");
+    ES_TRY(root);
+    ES_TRY(root->bind_int(1, now));
+    ES_TRY(detail::run(root));
+    auto done = db_->prepare(
+        "UPDATE gog_adoption SET phase = 'done', state = 'completed', finished_at = ?1 WHERE id = 1");
+    ES_TRY(done);
+    ES_TRY(done->bind_int(1, now));
+    ES_TRY(detail::run(done));
+    return tx->commit();
+}
+
 std::optional<bool> same_volume(const std::filesystem::path& a, const std::filesystem::path& b) {
     const auto va = volume_path(a);
     const auto vb = volume_path(b);

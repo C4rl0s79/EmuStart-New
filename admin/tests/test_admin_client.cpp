@@ -135,7 +135,6 @@ TEST_CASE("AdminClient: przejecie archiwum GogGui - start i stan", "[fast][admin
     REQUIRE(started.has_value());
     CHECK(started->root_id == root->id);
     CHECK(c->gog_adopt_status().value().root_id == root->id);  // dalsze fazy idą w tle (test gog_adopt)
-    CHECK(c->start_gog_adopt(root->id).error().status == 409);
     std::error_code ec;
     std::filesystem::remove_all(dir, ec);
 }

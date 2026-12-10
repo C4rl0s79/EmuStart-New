@@ -4,6 +4,7 @@
 // operacje Win32 na katalogu archiwum: ten sam wolumin, przeniesienie jedną zmianą nazwy, zapis atomowy
 // znacznika, proces po nazwie, blokada `es-server.lock`.
 
+#include "es/api/dto.hpp"
 #include "es/api/enums.hpp"
 #include "es/srv/infra/sqlite.hpp"
 
@@ -41,6 +42,13 @@ public:
                                            std::optional<std::int64_t> finished_at);
     // Faza `moved` i `library_roots.path` = cel w jednej transakcji.
     [[nodiscard]] DbResult<void> mark_moved();
+    // Rekord gry z archiwum (`adopt_records`); ten sam `product_id` drugi raz nadpisuje.
+    [[nodiscard]] DbResult<void> put_record(std::string_view product_id, std::string_view build_id,
+                                            api::ImportRecordState state);
+    // `products_total`, `imported` (gra z pobranym buildem w `gog_products`), `incomplete`, `skipped`.
+    [[nodiscard]] DbResult<api::GogAdoptCounts> counts();
+    // Koniec: `library_roots.adopted_at`, faza `done`, stan `completed` w jednej transakcji.
+    [[nodiscard]] DbResult<void> finish(std::int64_t now);
 
 private:
     Database* db_;
