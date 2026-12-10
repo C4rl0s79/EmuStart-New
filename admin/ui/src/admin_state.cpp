@@ -140,14 +140,17 @@ public:
                 bool can_adopt = false;
                 if (gog && x.adopted) {
                     state = QStringLiteral("przejęty");
+                    if (a != nullptr) {  // gry z archiwum trafiają do biblioteki przez pobieranie GOG
+                        state += QStringLiteral(", gry w bibliotece: %1 z %2")
+                                     .arg(a->counts.imported)
+                                     .arg(a->counts.products_total - a->counts.skipped);
+                    }
                 } else if (gog && a == nullptr) {
                     state = QStringLiteral("do przejęcia");
                     can_adopt = !adopt;  // drugi korzeń GOG nie istnieje, ale przejęcie innego już było
                 } else if (a != nullptr && a->state == api::ServerJobState::failed) {
                     state = QStringLiteral("błąd przejęcia: ") + qs(a->error.value_or(""));
                     can_adopt = true;  // ponowienie od zapisanej fazy
-                } else if (a != nullptr && a->phase == api::GogAdoptPhase::moved) {
-                    state = QStringLiteral("przeniesiony, czeka na indeksowanie");
                 } else if (a != nullptr) {
                     state = QStringLiteral("przejmowanie…");
                 }

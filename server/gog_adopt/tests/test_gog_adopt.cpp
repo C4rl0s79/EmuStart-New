@@ -2,6 +2,7 @@
 // plik otwarty w źródle, wznowienie po awarii w fazie `moving`.
 #include "es/srv/app/jobs.hpp"
 #include "es/srv/gog_adopt/gog_adopt.hpp"
+#include "es/srv/infra/gog_store.hpp"
 #include "es/srv/infra/migrations.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -32,6 +33,11 @@ void write(const fs::path& p, std::string_view text) {
     std::ofstream(p, std::ios::binary) << text;
 }
 
+std::string record(std::string_view state) {
+    return std::string(R"({"format":"goggui-depot-archive","state":")") + std::string(state) +
+           R"(","depots":[]})";
+}
+
 std::string utf8(const fs::path& p) {
     const std::u8string u = p.u8string();
     return {u.begin(), u.end()};
@@ -41,8 +47,21 @@ struct Fixture {
     Fixture() : dir(fs::temp_directory_path() / ("es_adopt_" + std::to_string(std::random_device{}()))) {
         write(source() / "archive.json", kGogGui);
         write(source() / "chunks" / "ab" / "cd" / "abcd0000", "chunk");
+        write(source() / "chunks" / "ab" / "cd" / "abcd1111.tmp", "x");          // GogGui przerwany w zapisie
+        write(source() / "exchange" / "plan.tmp", "x");                          // `exchange/` nietknięty
+        write(source() / "products" / "100" / "11.json", record("complete"));    // posiadana, kompletna
+        write(source() / "products" / "200" / "22.json", record("incomplete"));  // posiadana, niekompletna
+        write(source() / "products" / "300" / "33.json", record("complete"));    // nieposiadana
         REQUIRE(infra::migrate(db, infra::server_migrations()).has_value());
         add_root("gog", source());
+        infra::GogAccount acc;
+        acc.state = es::api::GogAccountState::connected;
+        REQUIRE(infra::GogStore(db).put(acc).has_value());
+        for (const char* pid : {"100", "200"}) {
+            auto g = db.prepare("INSERT INTO gog_products(product_id, kind, owned) VALUES(?1, 'game', 1)");
+            REQUIRE(g->bind_text(1, pid).has_value());
+            REQUIRE(g->step().has_value());
+        }
     }
     Fixture(const Fixture&) = delete;
     Fixture& operator=(const Fixture&) = delete;
@@ -87,7 +106,8 @@ struct Fixture {
 
 }  // namespace
 
-TEST_CASE("GogAdopt: przejecie do fazy moved, znacznik, blokada, drugie przejecie", "[fast][gog_adopt]") {
+TEST_CASE("GogAdopt: pelne przejecie - znacznik, blokada, sprzatanie, gry w kolejce, koniec",
+          "[fast][gog_adopt]") {
     Fixture f;
     auto& a = f.make();
     CHECK(a.status().error() == ErrorCode::not_found);
@@ -102,9 +122,23 @@ TEST_CASE("GogAdopt: przejecie do fazy moved, znacznik, blokada, drugie przejeci
 
     f.run();
     const auto s = a.status().value();
-    CHECK(s.phase == GogAdoptPhase::moved);
-    CHECK(s.state == ServerJobState::paused);
+    CHECK(s.phase == GogAdoptPhase::done);
+    CHECK(s.state == ServerJobState::completed);
     CHECK(s.root == utf8(f.target()));
+    CHECK(s.counts.products_total == 3);
+    CHECK(s.counts.incomplete == 1);
+    CHECK(s.counts.skipped == 1);
+    CHECK(s.counts.imported == 0);
+    CHECK_FALSE(fs::exists(f.target() / "chunks" / "ab" / "cd" / "abcd1111.tmp"));
+    CHECK(fs::exists(f.target() / "exchange" / "plan.tmp"));
+    // `gog_check` tylko dla posiadanych gier; dalej zwykłe pobieranie z chunkami z dysku.
+    const auto checks = f.jobs.list(std::nullopt, es::api::ServerJobKind::gog_check, 10).value();
+    REQUIRE(checks.size() == 2);
+    CHECK(((checks[0].target == "100" && checks[1].target == "200") ||
+           (checks[0].target == "200" && checks[1].target == "100")));
+    auto adopted = f.db.prepare("SELECT adopted_at FROM library_roots WHERE id = 1");
+    REQUIRE(adopted->step().value());
+    CHECK(adopted->column_int(0) == 2000);
     CHECK_FALSE(fs::exists(f.source()));
     CHECK(read(f.target() / "chunks" / "ab" / "cd" / "abcd0000") == "chunk");
     CHECK(read(f.target() / "archive.json.goggui") == kGogGui);
@@ -112,8 +146,30 @@ TEST_CASE("GogAdopt: przejecie do fazy moved, znacznik, blokada, drugie przejeci
           R"({"format":"es-server-gog-store","server_id":"srv-1","version":1})");
     CHECK(f.root_path() == utf8(f.target()));
     CHECK_FALSE(infra::ExclusiveLock::open(f.target() / "es-server.lock").has_value());  // serwer trzyma
-    CHECK_FALSE(a.ingest_allowed());
+    CHECK(a.ingest_allowed());
     CHECK(a.start({1}, "local:test").error() == ErrorCode::conflict);
+}
+
+TEST_CASE("GogAdopt: bez konta GOG staje w indexing, po polaczeniu ponowienie konczy", "[fast][gog_adopt]") {
+    Fixture f;
+    auto& a = f.make();
+    REQUIRE(infra::GogStore(f.db).put(infra::GogAccount{}).has_value());  // odłączone
+    REQUIRE(a.start({1}, "t").has_value());
+    f.run();
+    auto s = a.status().value();
+    CHECK(s.state == ServerJobState::failed);
+    CHECK(s.phase == GogAdoptPhase::indexing);
+    CHECK(s.error == std::string(gog_adopt::GogAdopt::kNoGog));
+    CHECK_FALSE(a.ingest_allowed());
+
+    infra::GogAccount acc;
+    acc.state = es::api::GogAccountState::connected;
+    REQUIRE(infra::GogStore(f.db).put(acc).has_value());
+    REQUIRE(a.start({1}, "t").has_value());
+    f.run();
+    s = a.status().value();
+    CHECK(s.phase == GogAdoptPhase::done);
+    CHECK(s.counts.products_total == 3);
 }
 
 TEST_CASE("GogAdopt: odmowy przed startem", "[fast][gog_adopt]") {
@@ -156,7 +212,7 @@ TEST_CASE("GogAdopt: plik otwarty w zrodle wraca do marked, ponowienie konczy pr
     REQUIRE(a.start({1}, "t").has_value());  // znacznik serwera już jest: przyjęty przy ponowieniu
     f.run();
     s = a.status().value();
-    CHECK(s.phase == GogAdoptPhase::moved);
+    CHECK(s.phase == GogAdoptPhase::done);
     CHECK(read(f.target() / "archive.json.goggui") == kGogGui);  // kopia oryginału, nie znacznika
 }
 
@@ -171,7 +227,7 @@ TEST_CASE("GogAdopt: awaria w fazie moving - przeniesione wznawia, oba katalogi 
         fs::create_directories(f.target().parent_path());
         fs::rename(f.source(), f.target());
         f.run();
-        CHECK(a.status().value().phase == GogAdoptPhase::moved);
+        CHECK(a.status().value().phase == GogAdoptPhase::done);
         CHECK(f.root_path() == utf8(f.target()));
     }
     SECTION("oba katalogi: nic nie jest usuwane") {

@@ -1,10 +1,12 @@
 #include "es/srv/gog_adopt/gog_adopt.hpp"
 
+#include "es/srv/app/db_lock.hpp"
 #include "es/srv/gog_adopt/goggui_archive.hpp"
 
 #include <boost/json.hpp>
 
 #include <algorithm>
+#include <map>
 #include <system_error>
 #include <tuple>
 #include <utility>
@@ -38,7 +40,13 @@ bool present(const fs::path& p) {
 
 GogAdopt::GogAdopt(infra::Database& db, infra::JobStore& jobs, AdoptConfig config,
                    std::function<std::int64_t()> now)
-    : store_(db), roots_(db), audit_(db), jobs_(&jobs), config_(std::move(config)), now_(std::move(now)) {}
+    : store_(db),
+      roots_(db),
+      audit_(db),
+      gog_(db),
+      jobs_(&jobs),
+      config_(std::move(config)),
+      now_(std::move(now)) {}
 
 std::optional<GogAdopt::Refusal> GogAdopt::check(const fs::path& source) {
     if (auto a = GogGuiArchive::open(source, config_.server_id); !a) {
@@ -141,6 +149,9 @@ gog::GogResult<api::GogAdoptStatus> GogAdopt::status() {
     s.phase = r.phase;
     s.job_id = jobs->front().id;
     s.started_at = r.started_at.value_or(0);
+    if (auto c = store_.counts()) {
+        s.counts = *c;
+    }
     s.finished_at = r.finished_at;
     if (const auto& e = jobs->front().error; r.state == ServerJobState::failed && e) {
         s.error = e->substr(0, 512);
@@ -148,7 +159,7 @@ gog::GogResult<api::GogAdoptStatus> GogAdopt::status() {
     return s;
 }
 
-JobStep GogAdopt::step(app::JobContext& /*ctx*/) {
+JobStep GogAdopt::step(app::JobContext& ctx) {
     auto row = store_.get();
     if (!row) {
         return {JobOutcome::retry, "baza danych"};
@@ -210,15 +221,90 @@ JobStep GogAdopt::step(app::JobContext& /*ctx*/) {
         if (!store_.mark_moved()) {
             return {JobOutcome::retry, "baza danych"};
         }
+        phase = GogAdoptPhase::moved;
     }
     if (!lock_store()) {
         return fail("nie można otworzyć es-server.lock w magazynie GOG");
     }
-    // shortcut: po `moved` zadanie kończy się, a przejęcie czeka (`paused`) na fazy `cleaned`…`done` z 5b-3.
-    if (!store_.set_state(ServerJobState::paused, std::nullopt)) {
-        return {JobOutcome::retry, "baza danych"};
+    if (phase == GogAdoptPhase::moved || phase == GogAdoptPhase::cleaned) {
+        if (!enter(GogAdoptPhase::cleaned)) {
+            return {JobOutcome::retry, "baza danych"};
+        }
+        if (!cleanup()) {
+            return fail("nie można usunąć plików tymczasowych GogGui z magazynu");
+        }
+        phase = GogAdoptPhase::indexing;
+    }
+    if (phase == GogAdoptPhase::indexing) {
+        if (!enter(GogAdoptPhase::indexing)) {
+            return {JobOutcome::retry, "baza danych"};
+        }
+        if (auto refused = index(ctx.now())) {
+            return fail(std::move(*refused));
+        }
+        if (!store_.finish(ctx.now())) {
+            return {JobOutcome::retry, "baza danych"};
+        }
     }
     return {JobOutcome::done, {}};
+}
+
+bool GogAdopt::cleanup() {
+    return app::DbLock::unlocked([&] {
+        std::error_code ec;
+        fs::recursive_directory_iterator it(config_.target, fs::directory_options::skip_permission_denied,
+                                            ec);
+        for (; !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+            if (it.depth() == 0 && it->is_directory(ec) && it->path().filename() == "exchange") {
+                it.disable_recursion_pending();  // dane pomocnicze GogGui, nie archiwum
+                continue;
+            }
+            const fs::path ext = it->path().extension();
+            if ((ext == ".tmp" || ext == ".gogpart") && it->is_regular_file(ec)) {
+                fs::remove(it->path(), ec);
+            }
+        }
+        return !ec;
+    });
+}
+
+std::optional<std::string> GogAdopt::index(std::int64_t now) {
+    const auto account = gog_.account();
+    auto owned = gog_.owned_games();
+    if (!account || !owned) {
+        return "baza danych";
+    }
+    if (account->state != api::GogAccountState::connected || owned->empty()) {
+        return std::string(kNoGog);
+    }
+    const auto archive = GogGuiArchive::open(config_.target, config_.server_id);
+    if (!archive) {
+        return "archiwum: " + archive.error().message;
+    }
+    auto scan = archive->scan();
+    if (!scan) {
+        return "archiwum: " + scan.error().message;
+    }
+    // Gra → build: kompletny rekord ma pierwszeństwo przed niekompletnym.
+    std::map<std::string, std::pair<std::string, bool>> games;
+    for (const BuildRecord& r : scan->records) {
+        auto [it, added] = games.try_emplace(r.product_id, r.build_id, r.complete);
+        if (!added && r.complete && !it->second.second) {
+            it->second = {r.build_id, true};
+        }
+    }
+    std::ranges::sort(*owned);
+    for (const auto& [pid, build] : games) {
+        const bool mine = std::ranges::binary_search(*owned, pid);
+        const auto state = !mine          ? api::ImportRecordState::skipped
+                           : build.second ? api::ImportRecordState::pending
+                                          : api::ImportRecordState::incomplete;
+        if (!store_.put_record(pid, build.first, state) ||
+            (mine && !jobs_->enqueue(api::ServerJobKind::gog_check, pid, 0, now, now))) {
+            return "baza danych";
+        }
+    }
+    return std::nullopt;
 }
 
 bool GogAdopt::lock_store() {
