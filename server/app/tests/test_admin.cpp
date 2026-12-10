@@ -223,7 +223,7 @@ TEST_CASE("Panel: zadania - uruchomienie gc, rodzaj bez obslugi, akcje i 409", "
     CHECK(f.admin.job_action(id, es::api::ServerJobAction::resume, kActor).value().state ==
           es::api::ServerJobState::queued);
     // GC w trakcie usuwania (punkt kontrolny listy) nie daje się wstrzymać.
-    REQUIRE(f.jobs.set_checkpoint(id, "gc", "1 1 0").has_value());
+    REQUIRE(f.jobs.set_checkpoint(id, "gc", "1 1 0 0").has_value());
     CHECK(code_of(f.admin.job_action(id, es::api::ServerJobAction::pause, kActor)) == ErrorCode::conflict);
     CHECK(f.admin.job_action(id, es::api::ServerJobAction::cancel, kActor).value().state ==
           es::api::ServerJobState::cancelled);

@@ -156,18 +156,29 @@ Zmiana wersji pakietu (`index_sha256`) **nie** wywołuje `game.changed` (ADR 000
 
 ### 4.7 `job.progress` (panel lokalny)
 ```json
-{"type":"job.progress","seq":13,"data":{"job_id":88,"kind":"gog_ingest","state":"running","done":1048576,"total":73400320,"target":"gog:1207664663"}}
+{"type":"job.progress","seq":13,"data":{"job_id":88,"kind":"gog_ingest","state":"running","done":1048576,"total":73400320,"phase":"chunks","target":"gog:1207664663"}}
 ```
-`data`: `{job_id: Id64, kind: ServerJobKind, state: ServerJobState, done: int, total: int, target: string ≤ 128 | null}`. Pole `state` jest dodane (C-5).
+`data`: `{job_id: Id64, kind: ServerJobKind, state: ServerJobState, done: int, total: int, phase: string ^[a-z_]{1,32}$ | null, target: string ≤ 128 | null}`. Pole `state` jest dodane (C-5). `phase` = faza zadania wieloetapowego (2026-12-10); zmiana fazy, jak zmiana `state`, wychodzi od razu.
+
+**Zasada (wymaganie użytkownika 2026-12-10):** każde zadanie zgłasza postęp `done`/`total` w jednostce z tabeli niżej (`total` = 0 tylko, gdy nieznany) i fazę, gdy ma kilka etapów; panel pokazuje opis, postęp i szacowany czas do końca bez ręcznego odświeżania. Plan każdego nowego zadania zawiera ten punkt i test.
+
+| `kind` | fazy (`phase`) |
+|---|---|
+| `gog_adopt` | `checking`, `moving`, `cleaning`, `indexing` (etap z 5) |
+| `gog_verify` | `scan` (katalogi z 256), `content` (chunki) |
+| `gog_ingest` | `start`, `v1` (pliki), `chunks` (pliki), `finish`, `extras` (pliki extras) |
+| `gc` | `freeze`, `delete` (chunki) |
+| `gog_library_refresh` | `owned`, `meta` (produkty z metadanymi / posiadane) |
+| `gog_check` | brak (jeden krok, cel = produkt) |
 
 | `kind` | jednostka `done`/`total` |
 |---|---|
-| `gog_ingest`, `gog_adopt`, `gog_verify`, `rom_index`, `emu_ingest`, `client_release_check` | bajty |
+| `rom_index`, `emu_ingest`, `client_release_check` | bajty |
+| `gog_ingest`, `gog_adopt`, `gog_verify`, `gc` | według fazy (tabela wyżej) |
 | `gog_library_refresh`, `gog_check` | produkty |
 | `dat_load` | wpisy |
 | `emu_check` | emulatory |
 | `media_fetch`, `description_resolve`, `launchbox_sync` | gry |
-| `gc` | chunki |
 
 Częstotliwość: ≤ 1 Hz na zadanie. Przy ponad 32 aktywnych zadaniach hub wysyła w takcie postęp najwyżej 32 zadań z najstarszą wysyłką (karuzela).
 

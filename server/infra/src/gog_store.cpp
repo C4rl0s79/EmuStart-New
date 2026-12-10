@@ -111,6 +111,15 @@ DbResult<std::vector<std::string>> GogStore::pending_meta(std::size_t limit) {
     return ids(s);
 }
 
+DbResult<std::pair<std::int64_t, std::int64_t>> GogStore::meta_progress() {
+    auto s =
+        db_->prepare("SELECT coalesce(sum(kind IS NOT NULL), 0), count(*) FROM gog_products WHERE owned = 1");
+    ES_TRY(s);
+    auto row = s->step();
+    ES_TRY(row);
+    return std::pair{s->column_int(0), s->column_int(1)};
+}
+
 DbResult<void> GogStore::set_meta(std::string_view product_id, std::string_view kind,
                                   const std::optional<std::string>& title,
                                   std::span<const std::string> dlc_ids) {

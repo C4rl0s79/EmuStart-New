@@ -10,13 +10,16 @@
 #include <QObject>
 #include <QQmlEngine>
 #include <QString>
+#include <QStringList>
 #include <QThread>
+#include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
 #include <QtQmlIntegration/qqmlintegration.h>
 
 #include <atomic>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <thread>
 
@@ -46,6 +49,10 @@ class AdminState : public QObject {
     Q_PROPERTY(QString gogLoginUrl READ gogLoginUrl NOTIFY gogLoginUrlChanged)
     // Opis trwającego wywołania (np. „Łączę z GOG”); pusty = panel na nic nie czeka.
     Q_PROPERTY(QString busyText READ busyText NOTIFY busyChanged)
+    // Trwająca praca serwera (zadania queued/running/paused/retry_wait): lista `{text}` z opisem, fazą,
+    // postępem i szacowanym czasem; odświeżana co sekundę (wymaganie: zawsze widać, co się robi i kiedy
+    // skończy).
+    Q_PROPERTY(QVariantList activity READ activity NOTIFY activityChanged)
     // Ostatni utworzony kod (code, link, expiresAt) do pokazania raz.
     Q_PROPERTY(QVariantMap newCode READ newCode NOTIFY newCodeChanged)
 
@@ -71,6 +78,11 @@ public:
     [[nodiscard]] QVariantMap gog() const { return gog_; }
     [[nodiscard]] QString gogLoginUrl() const { return gog_login_url_; }
     [[nodiscard]] QString busyText() const { return busy_text_; }
+    [[nodiscard]] QVariantList activity() const { return activity_; }
+    // Szacunek czasu z tempa postępu od początku fazy (testy QML wołają bezpośrednio).
+    Q_INVOKABLE static QString etaText(qint64 done0, qint64 done, qint64 total, qint64 elapsedMs);
+    // Sekcje panelu zależne od rodzaju zadania (odświeżane w trakcie i po końcu zadania).
+    Q_INVOKABLE static QStringList sectionsFor(const QString& kind);
 
     // Łączy z serwerem na wątku roboczym (aplikacja; testy QML podstawiają dane przez `setSection`).
     void start(std::wstring pipe, std::filesystem::path server_image);
@@ -117,6 +129,7 @@ signals:
     void gogLoginUrlChanged();
     void busyChanged();
     void lastActionChanged();
+    void activityChanged();
 
 private:
     explicit AdminState(QObject* parent = nullptr);
@@ -125,6 +138,8 @@ private:
     void post(F&& f, const QString& testAction, const QString& busyText = QStringLiteral("Czekam na serwer"));
     void applySection(const QString& name, const QVariantList& items);
     void eventsLoop();
+    void rebuildActivity();
+    void liveRefresh(const QString& kind, bool finished);
 
     QString connection_ = QStringLiteral("connecting");
     QString message_;
@@ -134,6 +149,15 @@ private:
     QString gog_login_url_;
     QString gog_login_id_;
     QString busy_text_;
+    QVariantList activity_;
+    struct Track {
+        qint64 since = 0;  // początek fazy (ms)
+        qint64 done0 = 0;  // postęp na początku fazy
+        QString phase;
+    };
+    std::map<qint64, Track> track_;        // zadanie → początek bieżącej fazy (szacunek czasu)
+    std::map<QString, qint64> refreshed_;  // sekcja → ostatnie odświeżenie na żywo (ms)
+    QTimer tick_;
     int pending_ = 0;  // wywołania wysłane do wątku roboczego, jeszcze nie zakończone
     QString last_action_;
     QThread worker_;

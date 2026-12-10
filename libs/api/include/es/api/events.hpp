@@ -81,6 +81,7 @@ struct JobProgressEvent {
     ServerJobState state = ServerJobState::queued;
     std::int64_t done = 0;
     std::int64_t total = 0;
+    std::optional<std::string> phase;   // faza zadania wieloetapowego, ≤ 32 znaki `[a-z_]`
     std::optional<std::string> target;  // ≤ 128
     friend bool operator==(const JobProgressEvent&, const JobProgressEvent&) = default;
 };

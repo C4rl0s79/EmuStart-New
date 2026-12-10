@@ -105,6 +105,7 @@ struct GcRun {
     domain::Id run_id = 0;
     domain::Id max_version_id = 0;  // najwyższe `package_versions.id` w chwili zamrożenia
     std::uint64_t position = 0;     // następny wpis zamrożonej listy
+    std::uint64_t total = 0;        // długość zamrożonej listy (postęp zadania)
     friend bool operator==(const GcRun&, const GcRun&) = default;
 };
 

@@ -84,6 +84,8 @@ public:
     [[nodiscard]] DbResult<void> set_owned(std::span<const std::string> product_ids);
     // Posiadane bez metadanych (`kind IS NULL`), najwyżej `limit`.
     [[nodiscard]] DbResult<std::vector<std::string>> pending_meta(std::size_t limit);
+    // Postęp pobierania metadanych: {posiadane z metadanymi, posiadane}.
+    [[nodiscard]] DbResult<std::pair<std::int64_t, std::int64_t>> meta_progress();
     // Metadane produktu; DLC gry (już w tabeli) dostają `base_product_id`.
     [[nodiscard]] DbResult<void> set_meta(std::string_view product_id, std::string_view kind,
                                           const std::optional<std::string>& title,

@@ -44,6 +44,9 @@ api::Job to_dto(const infra::JobRecord& r) {
     j.next_run_at = r.next_run_at;
     j.progress_done = r.progress_done;
     j.progress_total = r.progress_total;
+    if (!r.progress_phase.empty()) {
+        j.progress_phase = r.progress_phase;
+    }
     if (r.error) {
         j.error = api::JobError{ErrorCode::internal, r.error->substr(0, 512)};
     }

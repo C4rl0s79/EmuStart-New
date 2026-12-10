@@ -6,6 +6,7 @@
 #include <boost/json.hpp>
 
 #include <algorithm>
+#include <array>
 #include <map>
 #include <system_error>
 #include <tuple>
@@ -173,8 +174,22 @@ JobStep GogAdopt::step(app::JobContext& ctx) {
     const fs::path source = path_of((*row)->source_path);
     const fs::path& target = config_.target;
     GogAdoptPhase phase = (*row)->phase.value_or(GogAdoptPhase::checked);
-    // Każda faza najpierw w bazie, potem krok (ADR 0016: dziennik przed krokiem).
-    const auto enter = [&](GogAdoptPhase p) { return store_.set_phase(p).has_value(); };
+    // Każda faza najpierw w bazie, potem krok (ADR 0016: dziennik przed krokiem); postęp = etap z 5 i jego
+    // nazwa (events.md §4.7).
+    const auto enter = [&](GogAdoptPhase p) {
+        static constexpr std::array<std::string_view, 5> kStages{"checking", "moving", "moving", "cleaning",
+                                                                 "indexing"};
+        const auto i = std::min<std::size_t>(p == GogAdoptPhase::checked   ? 0
+                                             : p == GogAdoptPhase::marked  ? 1
+                                             : p == GogAdoptPhase::moving  ? 2
+                                             : p == GogAdoptPhase::cleaned ? 3
+                                                                           : 4,
+                                             kStages.size() - 1);
+        return store_.set_phase(p).has_value() &&
+               ctx.set_progress(static_cast<std::int64_t>(i), static_cast<std::int64_t>(kStages.size()),
+                                kStages[i])
+                   .has_value();
+    };
 
     if (phase == GogAdoptPhase::checked) {
         if (!enter(GogAdoptPhase::checked)) {

@@ -123,6 +123,12 @@ TEST_CASE("GogAdopt: pelne przejecie - znacznik, blokada, sprzatanie, gry w kole
     f.run();
     const auto s = a.status().value();
     CHECK(s.phase == GogAdoptPhase::done);
+    {
+        const auto j = f.jobs.list(std::nullopt, es::api::ServerJobKind::gog_adopt, 1).value().at(0);
+        CHECK(j.progress_phase == "indexing");  // postęp: etap 5 z 5
+        CHECK(j.progress_done == 4);
+        CHECK(j.progress_total == 5);
+    }
     CHECK(s.state == ServerJobState::completed);
     CHECK(s.root == utf8(f.target()));
     CHECK(s.counts.products_total == 3);

@@ -46,8 +46,11 @@ public:
     [[nodiscard]] infra::DbResult<void> set_checkpoint(std::string_view key, std::string_view value) {
         return store_->set_checkpoint(job_->id, key, value);
     }
-    [[nodiscard]] infra::DbResult<void> set_progress(std::int64_t done, std::int64_t total) {
-        return store_->set_progress(job_->id, done, total, now_);
+    // Każde zadanie zgłasza postęp w jednostce rodzaju (events.md §4.7) i fazę, gdy ma kilka etapów
+    // (SPECIFICATION: co robi, postęp, kiedy skończy). `total` = 0 tylko, gdy nieznany.
+    [[nodiscard]] infra::DbResult<void> set_progress(std::int64_t done, std::int64_t total,
+                                                     std::string_view phase = {}) {
+        return store_->set_progress(job_->id, done, total, phase, now_);
     }
 
 private:

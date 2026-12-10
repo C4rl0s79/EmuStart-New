@@ -24,6 +24,7 @@ es_add_library(es_srv_infra
     src/schema_0004.cpp
     src/schema_0005.cpp
     src/schema_0006.cpp
+    src/schema_0007.cpp
     src/secret_store.cpp
     src/settings_store.cpp
   PUBLIC_LINK

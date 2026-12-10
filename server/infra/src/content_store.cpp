@@ -1251,6 +1251,7 @@ ContentResult<GcRun> ContentStore::gc_freeze(UnixMs now) {
     };
     ES_TRY(start().transform_error(from_db));
     out.run_id = db_->last_insert_rowid();
+    out.total = list.size() / kGcRecord;
     const std::filesystem::path rel = gc_list_rel(out.run_id);
     std::error_code ec;
     std::filesystem::create_directories((dir_ / rel).parent_path(), ec);
@@ -1354,7 +1355,7 @@ ContentResult<std::optional<GcRun>> ContentStore::gc_delete(const GcRun& run_sta
     if (end == count) {
         return std::nullopt;
     }
-    return GcRun{run_state.run_id, run_state.max_version_id, end};
+    return GcRun{run_state.run_id, run_state.max_version_id, end, count};
 }
 
 DbResult<void> ContentStore::add_sfc_parts(std::vector<Digest>& sorted) {

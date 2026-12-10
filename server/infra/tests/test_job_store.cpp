@@ -69,7 +69,7 @@ TEST_CASE("JobStore: po restarcie running wraca do kolejki z punktami kontrolnym
     REQUIRE(store.claim_due(0).value());
     REQUIRE(store.set_checkpoint(id, "cursor", "ab/cd").has_value());
     REQUIRE(store.set_checkpoint(id, "cursor", "ab/ce").has_value());
-    REQUIRE(store.set_progress(id, 7, 10, 5).has_value());
+    REQUIRE(store.set_progress(id, 7, 10, "scan", 5).has_value());
 
     // Awaria serwera w trakcie paczki: nowy proces, ta sama baza.
     CHECK(store.recover_running(1'000).value() == 1);
@@ -79,6 +79,7 @@ TEST_CASE("JobStore: po restarcie running wraca do kolejki z punktami kontrolnym
     CHECK(again->id == id);
     CHECK(again->progress_done == 7);
     CHECK(again->progress_total == 10);
+    CHECK(again->progress_phase == "scan");
     CHECK(store.checkpoint(id, "cursor").value() == "ab/ce");
     CHECK_FALSE(store.checkpoint(id, "brak").value().has_value());
 

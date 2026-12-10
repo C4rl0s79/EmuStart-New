@@ -134,6 +134,7 @@ private:
         api::ServerJobState state = api::ServerJobState::queued;
         std::int64_t done = -1;
         app::UnixMs at = 0;
+        std::string phase;
     };
 
     void library_tick();

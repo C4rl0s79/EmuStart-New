@@ -941,6 +941,10 @@ bool valid_job_target(std::string_view s) noexcept {
     });
     return digits || name;
 }
+bool valid_job_phase(std::string_view s) noexcept {
+    return !s.empty() && s.size() <= 32 &&
+           std::ranges::all_of(s, [](char c) { return (c >= 'a' && c <= 'z') || c == '_'; });
+}
 bool valid_job_detail(std::string_view s) noexcept {
     return s.size() <= 512;
 }
@@ -962,9 +966,11 @@ Job read_job(const json::value& v, const std::string& ptr) {
     out.attempts = o->small_int("attempts", 0, 1000);
     out.next_run_at = o->unix_ms_opt("next_run_at");
     {
-        Scope p(o->child("progress"), child_pointer(ptr, "progress"), {"done", "total"});
+        Scope p(o->child("progress"), child_pointer(ptr, "progress"), {"done", "total", "phase"});
         out.progress_done = p->unix_ms("done");
         out.progress_total = p->unix_ms("total");
+        p->require_present("phase");
+        out.progress_phase = p->str_opt("phase", valid_job_phase, "phase");
         p.done();
     }
     if (const json::value* e = o->find("error")) {
@@ -997,7 +1003,9 @@ json::value to_value(const Job& v) {
                         {"priority", v.priority},
                         {"attempts", v.attempts},
                         {"next_run_at", opt_value(v.next_run_at)},
-                        {"progress", json::object{{"done", v.progress_done}, {"total", v.progress_total}}},
+                        {"progress", json::object{{"done", v.progress_done},
+                                                  {"total", v.progress_total},
+                                                  {"phase", opt_value(v.progress_phase)}}},
                         {"error", std::move(error)},
                         {"created_at", v.created_at},
                         {"updated_at", v.updated_at}};
@@ -1365,13 +1373,15 @@ EventData read_event_data(EventType type, const json::value& v) {
             return d;
         }
         case EventType::job_progress: {
-            Scope o(v, "/data", {"job_id", "kind", "state", "done", "total", "target"});
+            Scope o(v, "/data", {"job_id", "kind", "state", "done", "total", "phase", "target"});
             JobProgressEvent j;
             j.job_id = o->id("job_id");
             j.kind = o->enum_of<ServerJobKind>("kind");
             j.state = o->enum_of<ServerJobState>("state");
             j.done = o->unix_ms("done");
             j.total = o->unix_ms("total");
+            o->require_present("phase");
+            j.phase = o->str_opt("phase", valid_job_phase, "phase");
             o->require_present("target");
             j.target = o->str_opt("target", valid_stored_job_target, "target");
             o.done();
@@ -1437,6 +1447,7 @@ json::value event_value(const EventData& data) {
                                     {"state", std::string(to_string(e.state))},
                                     {"done", e.done},
                                     {"total", e.total},
+                                    {"phase", opt_value(e.phase)},
                                     {"target", e.target ? json::value(*e.target) : json::value(nullptr)}};
             } else if constexpr (std::is_same_v<E, GogAuthRequiredEvent>) {
                 return json::object{{"since", e.since}, {"detail", opt_value(e.detail)}};

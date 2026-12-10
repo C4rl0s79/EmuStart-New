@@ -648,6 +648,7 @@ TEST_CASE("GogIngest SFC: pobierany tylko kontener, maly plik jako wycinek comp 
     const auto id = f.start();
     f.drain();
     REQUIRE(f.job(id).state == ServerJobState::completed);
+    CHECK(f.job(id).progress_phase == "extras");  // ostatnia faza: pliki extras (tu żadnych)
     CHECK(f.cdn_hits[kCdnBase + "/" + galaxy(g.box.md5c)] == 1);
     CHECK(f.cdn_hits[kCdnBase + "/" + galaxy(g.s1.md5c)] == 0);  // mikrochunki nie są pobierane
     CHECK(f.cdn_hits[kCdnBase + "/" + galaxy(g.s2.md5c)] == 0);
@@ -1725,6 +1726,12 @@ TEST_CASE("GogVerify: przeglad katalogow, MD5 chunkow, naprawa ponownym pobranie
 
     REQUIRE(f.jobs.enqueue(ServerJobKind::gog_verify, "", 0, f.clock, f.clock).has_value());
     f.drain();  // weryfikacja, potem naprawa: `gog_ingest` tej samej gry
+    {
+        const auto vj = f.jobs.list(std::nullopt, ServerJobKind::gog_verify, 1).value().at(0);
+        CHECK(vj.progress_phase == "content");  // postęp fazy treści: sprawdzone z wszystkich chunków
+        CHECK(vj.progress_total > 0);
+        CHECK(vj.progress_done == vj.progress_total);
+    }
 
     auto s = verify.status().value();
     CHECK(s.bad_total == 2);

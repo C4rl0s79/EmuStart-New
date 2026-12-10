@@ -293,14 +293,15 @@ void EventHub::jobs_tick() {
     }
     for (const infra::JobRecord& j : jobs) {
         SentJob& sent = sent_jobs_[j.id];
-        const bool state_changed = sent.done < 0 || sent.state != j.state;
+        const bool state_changed = sent.done < 0 || sent.state != j.state || sent.phase != j.progress_phase;
         const bool progressed = j.progress_done != sent.done && now - sent.at >= kMinInterval;
         if (!state_changed && !progressed) {
             continue;
         }
-        sent = SentJob{j.state, j.progress_done, now};
+        sent = SentJob{j.state, j.progress_done, now, j.progress_phase};
         broadcast(make_frame(api::JobProgressEvent{
                       j.id, j.kind, j.state, j.progress_done, j.progress_total,
+                      j.progress_phase.empty() ? std::nullopt : std::optional<std::string>(j.progress_phase),
                       j.target.empty() ? std::nullopt : std::optional<std::string>(j.target)}),
                   0, Audience::panel);
     }
