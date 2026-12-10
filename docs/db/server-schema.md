@@ -241,7 +241,8 @@ client_releases(version TEXT PK, published_at, release_json BLOB NOT NULL, signa
 jobs(id PK, kind TEXT,                                 -- ServerJobKind
      target TEXT, state TEXT,                          -- ServerJobState
      priority INTEGER, attempts, next_run_at,
-     progress_done, progress_total, error, created_at, updated_at)      IDX(state, next_run_at), IDX(kind, target)
+     progress_done, progress_total, error, created_at, updated_at,
+     progress_phase TEXT)                              IDX(state, next_run_at), IDX(kind, target)  -- progress_phase: migracja 0007, faza ≤ 32 znaki
 job_checkpoints(job_id → jobs ON DELETE CASCADE, key TEXT, value TEXT, PK(job_id, key)) WITHOUT ROWID
 settings(key TEXT PK, value TEXT) WITHOUT ROWID       -- klucze Settings z openapi.yaml; zakresy sprawdzane przy zapisie
 audit_log(id PK, at, actor TEXT,                       -- local:<SID|uid> albo device:<id>

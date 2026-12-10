@@ -17,7 +17,7 @@ constexpr std::string_view kCheckpoint = "gc";
 
 std::string encode(const infra::GcRun& r) {
     return std::to_string(r.run_id) + " " + std::to_string(r.max_version_id) + " " +
-           std::to_string(r.position);
+           std::to_string(r.position) + " " + std::to_string(r.total);
 }
 
 std::optional<infra::GcRun> decode(std::string_view s) {
@@ -31,9 +31,13 @@ std::optional<infra::GcRun> decode(std::string_view s) {
         }
         p = next + 1;  // NOLINT(*-pointer-arithmetic)
     }
-    const auto [next, ec] = std::from_chars(p, end, r.position);
-    if (ec != std::errc{} || next != end) {
-        return std::nullopt;
+    for (auto* field : {&r.position, &r.total}) {
+        const auto [next, ec] = std::from_chars(p, end, *field);
+        const bool last = field == &r.total;
+        if (ec != std::errc{} || (last ? next != end : next == end || *next != ' ')) {
+            return std::nullopt;
+        }
+        p = last ? end : next + 1;  // NOLINT(*-pointer-arithmetic)
     }
     return r;
 }
@@ -63,6 +67,9 @@ JobHandler make_gc_handler(infra::ContentStore& store, infra::JobStore& jobs, st
             return {JobOutcome::done, {}};
         }
         if (!run) {
+            if (auto p = ctx.set_progress(0, 0, "freeze"); !p) {
+                return {JobOutcome::retry, p.error().message};
+            }
             auto frozen = store.gc_freeze(ctx.now());
             if (!frozen) {
                 return {JobOutcome::retry, frozen.error().message};
@@ -81,6 +88,10 @@ JobHandler make_gc_handler(infra::ContentStore& store, infra::JobStore& jobs, st
         }
         if (auto cp = ctx.set_checkpoint(kCheckpoint, encode(**next)); !cp) {
             return {JobOutcome::retry, cp.error().message};
+        }
+        const auto done = static_cast<std::int64_t>((*next)->position);
+        if (auto p = ctx.set_progress(done, static_cast<std::int64_t>((*next)->total), "delete"); !p) {
+            return {JobOutcome::retry, p.error().message};
         }
         return {JobOutcome::more, {}};
     };

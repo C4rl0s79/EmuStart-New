@@ -16,7 +16,8 @@ TestCase {
                                            {id: 8, login: "jan", deviceName: "TV", expires: "2026-12-02 12:05"}])
         AdminState.setSection("users", [{id: 1, login: "alice", role: "user", devices: 1, disabled: false,
                                          disabledText: "aktywne"}])
-        AdminState.setSection("jobs", [{id: 3, kind: "gc", state: "running", done: 10, total: 40, progress: "10 z 40"}])
+        AdminState.setSection("jobs", [{id: 3, kind: "gc", state: "running", done: 10, total: 40, phase: "delete",
+                                        progress: "10 z 40"}])
         var c = Qt.createComponent("EsAdmin", "AdminMain")
         compare(c.status, Component.Ready, c.errorString())
         win = c.createObject(null)
@@ -31,7 +32,9 @@ TestCase {
     function test_badge_keyboard_and_actions() {
         var badge = findChild(win.contentItem, "requestsBadge")
         verify(badge.visible)
-        verify(findChild(win.contentItem, "statusText").text.indexOf("gc: 10 z 40") >= 0)
+        var bar = findChild(win.contentItem, "workBar")
+        verify(bar.visible)
+        verify(findChild(bar, "activityText").text.indexOf("Sprzątanie magazynu — usuwanie: 10 z 40") === 0)
         var nav = findChild(win.contentItem, "nav")
         tryVerify(function () { return nav.activeFocus })
 
@@ -140,5 +143,36 @@ TestCase {
         verify(page.activeFocus && !url.activeFocus)
         keyClick(Qt.Key_Escape)  // do menu
         verify(nav.activeFocus)
+    }
+
+    // Pasek pracy (2026-12-10): widoczny w każdej sekcji, zadania w kolejce i postęp z fazą; znika po końcu.
+    function test_work_bar() {
+        var bar = findChild(win.contentItem, "workBar")
+        win.section = 7  // GOG: inna sekcja niż Zadania
+        AdminState.setSection("jobs", [
+            {id: 5, kind: "gog_verify", state: "running", done: 120, total: 256, phase: "scan", progress: "120 z 256"},
+            {id: 6, kind: "gog_ingest", state: "queued", done: 0, total: 0, target: "1207658924", progress: "—"}])
+        tryVerify(function () { return bar.visible })
+        var col = findChild(bar, "activityText")
+        verify(col.text.indexOf("Sprawdzanie magazynu GOG — katalogi: 120 z 256, szacuję czas") === 0, col.text)
+        compare(AdminState.activity.length, 2)
+        verify(AdminState.activity[1].text.indexOf("Pobieranie gry GOG 1207658924 — w kolejce") === 0)
+        tryVerify(function () { return bar.height > 40 })  // dwie linie
+        AdminState.setSection("jobs", [
+            {id: 5, kind: "gog_verify", state: "completed", done: 256, total: 256, phase: "scan", progress: "256 z 256"},
+            {id: 6, kind: "gog_ingest", state: "completed", done: 0, total: 0, target: "1207658924", progress: "—"}])
+        tryVerify(function () { return !bar.visible })
+    }
+
+    function test_eta_and_sections() {
+        compare(AdminState.etaText(0, 10, 100, 5000), "szacuję czas…")
+        compare(AdminState.etaText(0, 50, 100, 600000), "zostało ok. 10 min")
+        compare(AdminState.etaText(0, 1, 100, 60000), "zostało ok. 1 godz. 39 min")
+        compare(AdminState.etaText(0, 0, 0, 125000), "trwa ok. 2 min, czas nieznany")
+        compare(AdminState.etaText(0, 0, 0, 3000), "")
+        compare(AdminState.sectionsFor("gog_verify"), ["gog"])
+        compare(AdminState.sectionsFor("gog_adopt"), ["gog", "roots"])
+        compare(AdminState.sectionsFor("media_fetch"), ["roots"])
+        compare(AdminState.sectionsFor("gc"), [])
     }
 }

@@ -146,6 +146,9 @@ TEST_CASE("GogSync: metadane wznawiane po bledzie sieci bez powtarzania gotowych
     f.clock = f.job(*id).next_run_at;
     f.drain();
     CHECK(f.job(*id).state == ServerJobState::completed);
+    CHECK(f.job(*id).progress_phase == "meta");  // postęp: produkty z metadanymi z posiadanych
+    CHECK(f.job(*id).progress_total > 0);
+    CHECK(f.job(*id).progress_done == f.job(*id).progress_total);
     CHECK(f.col("SELECT kind FROM gog_products WHERE product_id = '40'") == "pack");
     CHECK(f.gog.count(product_url("10")) == 1);
     CHECK(f.gog.count(kOwnedUrl) == 1);

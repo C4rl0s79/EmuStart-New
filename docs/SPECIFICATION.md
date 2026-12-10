@@ -230,6 +230,11 @@ Pobieranie musi obsługiwać:
 - prędkość,
 - czas pozostały.
 
+Każda długa praca serwera i aplikacji (zadania serwera: GOG, LaunchBox, grafiki, ROM-y, DAT, emulatory,
+weryfikacja i sprzątanie magazynu; długie operacje klienta) pokazuje wyraźnie, **co robi, postęp i kiedy
+skończy**, i aktualizuje widok sama, bez ręcznego odświeżania (wymaganie 2026-12-10). Zadania serwera zgłaszają
+fazę i postęp `done`/`total` w jednostce z events.md §4.7; plan każdego nowego zadania zawiera ten punkt i test.
+
 Aktualizacje muszą działać w modelu:
 
 1. Klient przechowuje manifest wersji instalacji.

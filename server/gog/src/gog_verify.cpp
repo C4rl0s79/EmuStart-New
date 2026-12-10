@@ -44,6 +44,16 @@ JobStep retry(std::string what) {
     return {JobOutcome::retry, std::move(what)};
 }
 
+// Chunki GOG: wszystkie i sprawdzone od `fresh` (status i postęp fazy `content`).
+std::optional<std::pair<std::int64_t, std::int64_t>> chunk_counts(infra::Database& db, domain::UnixMs fresh) {
+    auto c = db.prepare(
+        "SELECT count(*), coalesce(sum(verified_at >= ?1), 0) FROM chunks WHERE loc_kind = 'gog_chunk'");
+    if (!c || !c->bind_int(1, fresh) || !c->step()) {
+        return std::nullopt;
+    }
+    return std::pair{c->column_int(0), c->column_int(1)};
+}
+
 std::optional<crypto::Md5Digest> md5_name(const std::string& name) {
     if (name.size() != 32) {
         return std::nullopt;
@@ -231,7 +241,7 @@ JobStep GogVerify::scan(app::JobContext& ctx, int dir, std::int64_t files, std::
         ++dir;
         const std::string next =
             "scan " + std::to_string(dir) + " " + std::to_string(files) + " " + std::to_string(bytes);
-        if (!ctx.set_checkpoint(kCheckpoint, next) || !ctx.set_progress(dir, kDirs)) {
+        if (!ctx.set_checkpoint(kCheckpoint, next) || !ctx.set_progress(dir, kDirs, "scan")) {
             return retry("baza danych");
         }
         return {JobOutcome::more, {}};
@@ -290,6 +300,10 @@ JobStep GogVerify::content(app::JobContext& ctx) {
     if (!store_->mark_verified(good, ctx.now()) || !repair(bad, ctx.now())) {
         return retry("baza danych");
     }
+    const auto counts = chunk_counts(*db_, ctx.now() - *interval);
+    if (!counts || !ctx.set_progress(counts->second, counts->first, "content")) {
+        return retry("baza danych");
+    }
     return {JobOutcome::more, {}};
 }
 
@@ -326,19 +340,12 @@ GogResult<api::GogVerifyStatus> GogVerify::status() {
         return std::unexpected(api::ErrorCode::internal);
     }
     api::GogVerifyStatus out;
-    auto c = db_->prepare(
-        "SELECT count(*), coalesce(sum(verified_at >= ?1), 0) FROM chunks WHERE loc_kind = 'gog_chunk'");
-    if (!c) {
+    const auto counts = chunk_counts(*db_, now - *interval);
+    if (!counts) {
         return std::unexpected(api::ErrorCode::internal);
     }
-    if (auto r = c->bind_int(1, now - *interval); !r) {
-        return std::unexpected(api::ErrorCode::internal);
-    }
-    if (auto r = c->step(); !r) {
-        return std::unexpected(api::ErrorCode::internal);
-    }
-    out.chunks_total = c->column_int(0);
-    out.chunks_verified = c->column_int(1);
+    out.chunks_total = counts->first;
+    out.chunks_verified = counts->second;
     auto st = db_->prepare(
         "SELECT bad_total, last_bad_at, orphan_files, orphan_bytes, scanned_at, micro_deleted, micro_bytes "
         "FROM "

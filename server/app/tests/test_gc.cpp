@@ -91,6 +91,10 @@ TEST_CASE("Zadanie gc: paczki z punktem kontrolnym az do konca", "[fast][jobs][g
             break;
         }
         CHECK(jobs.checkpoint(id, "gc").value().has_value());
+        const auto rec = jobs.find(id).value().value();  // postęp: pozycja na zamrożonej liście z 4
+        CHECK(rec.progress_phase == "delete");
+        CHECK(rec.progress_done == steps);
+        CHECK(rec.progress_total == 4);
     }
     CHECK(steps == 4);  // a1, a2, a3, manifest wersji 1
     CHECK_FALSE(content.find_chunk(crypto::sha256("a1")).value().has_value());

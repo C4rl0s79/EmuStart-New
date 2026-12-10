@@ -29,6 +29,7 @@ struct JobRecord {
     domain::UnixMs next_run_at = 0;
     std::int64_t progress_done = 0;
     std::int64_t progress_total = 0;
+    std::string progress_phase;  // faza zadania wieloetapowego (≤ 32 znaki `[a-z_]`); puste = brak
     std::optional<std::string> error;
     domain::UnixMs created_at = 0;
     domain::UnixMs updated_at = 0;
@@ -51,8 +52,9 @@ public:
     [[nodiscard]] DbResult<std::optional<JobRecord>> claim_due(domain::UnixMs now);
     [[nodiscard]] DbResult<std::optional<JobRecord>> find(domain::Id id);
 
+    // Postęp `done`/`total` w jednostce rodzaju (events.md §4.7) i faza (puste = brak).
     [[nodiscard]] DbResult<void> set_progress(domain::Id id, std::int64_t done, std::int64_t total,
-                                              domain::UnixMs now);
+                                              std::string_view phase, domain::UnixMs now);
     [[nodiscard]] DbResult<std::optional<std::string>> checkpoint(domain::Id id, std::string_view key);
     [[nodiscard]] DbResult<void> set_checkpoint(domain::Id id, std::string_view key, std::string_view value);
 

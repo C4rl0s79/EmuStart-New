@@ -3197,11 +3197,14 @@ components:
         next_run_at: {anyOf: [{$ref: '#/components/schemas/UnixMs'}, {type: 'null'}]}
         progress:
           type: object
-          required: [done, total]
+          required: [done, total, phase]
           additionalProperties: false
           properties:
             done: {$ref: '#/components/schemas/Bytes'}
             total: {$ref: '#/components/schemas/Bytes'}
+            phase:
+              anyOf: [{type: string, pattern: '^[a-z_]{1,32}$'}, {type: 'null'}]
+              description: Faza zadania wieloetapowego (events.md §4.7); null = zadanie jednoetapowe.
         error:
           anyOf:
             - type: object

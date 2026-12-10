@@ -3,6 +3,8 @@
 #include "es/api/events.hpp"
 
 #include <QDateTime>
+#include <QHash>
+#include <QLocale>
 #include <QMetaObject>
 
 #include <chrono>
@@ -28,6 +30,50 @@ QString progress_text(std::int64_t done, std::int64_t total) {
 QString when(std::int64_t ms) {
     return QDateTime::fromMSecsSinceEpoch(ms).toString(QStringLiteral("yyyy-MM-dd HH:mm"));
 }
+
+// Pasek pracy: co robi zadanie (rodzaj i faza z events.md §4.7) po polsku.
+QString kind_label(const QString& kind) {
+    static const QHash<QString, QString> kLabels{{"gc", "Sprzątanie magazynu"},
+                                                 {"gog_library_refresh", "Odświeżanie listy gier GOG"},
+                                                 {"gog_check", "Sprawdzanie buildów GOG"},
+                                                 {"gog_ingest", "Pobieranie gry GOG"},
+                                                 {"gog_adopt", "Przejęcie archiwum GogGui"},
+                                                 {"gog_verify", "Sprawdzanie magazynu GOG"},
+                                                 {"rom_index", "Indeksowanie ROM-ów"},
+                                                 {"dat_load", "Wczytywanie bazy DAT"},
+                                                 {"emu_check", "Sprawdzanie emulatorów"},
+                                                 {"emu_ingest", "Pobieranie emulatora"},
+                                                 {"launchbox_sync", "Aktualizacja bazy LaunchBox"},
+                                                 {"media_fetch", "Pobieranie grafik"},
+                                                 {"description_resolve", "Pobieranie opisów gier"},
+                                                 {"client_release_check", "Sprawdzanie wersji klienta"}};
+    return kLabels.value(kind, kind);
+}
+
+QString phase_label(const QString& phase) {
+    static const QHash<QString, QString> kLabels{
+        {"scan", "katalogi"},       {"content", "treść chunków"}, {"freeze", "przygotowanie listy"},
+        {"delete", "usuwanie"},     {"owned", "lista gier"},      {"meta", "dane gier"},
+        {"start", "przygotowanie"}, {"v1", "stary format"},       {"chunks", "pliki"},
+        {"finish", "publikacja"},   {"extras", "dodatki"},        {"checking", "sprawdzanie"},
+        {"moving", "przenoszenie"}, {"cleaning", "sprzątanie"},   {"indexing", "kolejka gier"}};
+    return kLabels.value(phase, phase);
+}
+
+QString duration_text(qint64 ms) {
+    const qint64 min = (ms + 30'000) / 60'000;
+    if (min < 1) {
+        return QStringLiteral("mniej niż minuta");
+    }
+    if (min < 90) {
+        return QStringLiteral("ok. %1 min").arg(min);
+    }
+    return QStringLiteral("ok. %1 godz. %2 min").arg(min / 60).arg(min % 60);
+}
+
+constexpr qint64 kEtaAfterMs = 10'000;    // szacunek dopiero po 10 s fazy
+constexpr qint64 kLiveRefreshMs = 2'000;  // odświeżenie sekcji w trakcie zadania najwyżej co 2 s
+constexpr int kActivityLines = 3;
 
 }  // namespace
 
@@ -109,6 +155,8 @@ public:
                                           {"state", qs(std::string(api::to_string(x.state)))},
                                           {"done", QVariant::fromValue<qint64>(x.progress_done)},
                                           {"total", QVariant::fromValue<qint64>(x.progress_total)},
+                                          {"phase", qs(x.progress_phase.value_or(std::string{}))},
+                                          {"target", qs(x.target.value_or(std::string{}))},
                                           {"progress", progress_text(x.progress_done, x.progress_total)}});
             }
         } else if (section == QStringLiteral("settings")) {
@@ -247,7 +295,119 @@ signals:
     void gog_login_started(const QString& login_id, const QString& url);
 };
 
-AdminState::AdminState(QObject* parent) : QObject(parent) {}
+AdminState::AdminState(QObject* parent) : QObject(parent) {
+    tick_.setInterval(1000);
+    connect(&tick_, &QTimer::timeout, this, &AdminState::rebuildActivity);
+}
+
+QString AdminState::etaText(qint64 done0, qint64 done, qint64 total, qint64 elapsedMs) {
+    if (total <= 0) {
+        return elapsedMs >= kEtaAfterMs
+                   ? QStringLiteral("trwa %1, czas nieznany").arg(duration_text(elapsedMs))
+                   : QString();
+    }
+    if (elapsedMs < kEtaAfterMs || done <= done0) {
+        return QStringLiteral("szacuję czas…");
+    }
+    const double rest = static_cast<double>(total - done) * static_cast<double>(elapsedMs) /
+                        static_cast<double>(done - done0);
+    return QStringLiteral("zostało ") + duration_text(static_cast<qint64>(rest));
+}
+
+QStringList AdminState::sectionsFor(const QString& kind) {
+    QStringList out;
+    if (kind.startsWith(QStringLiteral("gog_"))) {
+        out << QStringLiteral("gog");
+    }
+    static const QStringList kLibrary{"gog_adopt",   "gog_ingest",     "rom_index",          "dat_load",
+                                      "media_fetch", "launchbox_sync", "description_resolve"};
+    if (kLibrary.contains(kind)) {
+        out << QStringLiteral("roots");
+    }
+    return out;
+}
+
+void AdminState::rebuildActivity() {
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const QLocale pl(QLocale::Polish);
+    QVariantList lines;
+    std::map<qint64, Track> seen;
+    int more = 0;
+    for (const QVariant& v : jobs_) {
+        const QVariantMap j = v.toMap();
+        const QString state = j.value(QStringLiteral("state")).toString();
+        if (state != QStringLiteral("queued") && state != QStringLiteral("running") &&
+            state != QStringLiteral("paused") && state != QStringLiteral("retry_wait")) {
+            continue;
+        }
+        const qint64 id = j.value(QStringLiteral("id")).toLongLong();
+        const qint64 done = j.value(QStringLiteral("done")).toLongLong();
+        const qint64 total = j.value(QStringLiteral("total")).toLongLong();
+        const QString phase = j.value(QStringLiteral("phase")).toString();
+        Track t = track_.contains(id) ? track_.at(id) : Track{now, done, phase};
+        if (t.phase != phase) {
+            t = Track{now, done, phase};
+        }
+        seen[id] = t;
+        if (lines.size() == kActivityLines) {
+            ++more;
+            continue;
+        }
+        QString text = kind_label(j.value(QStringLiteral("kind")).toString());
+        const QString target = j.value(QStringLiteral("target")).toString();
+        if (!target.isEmpty()) {
+            text += QStringLiteral(" ") + target;
+        }
+        if (state == QStringLiteral("queued")) {
+            text += QStringLiteral(" — w kolejce");
+        } else if (state == QStringLiteral("paused")) {
+            text += QStringLiteral(" — wstrzymane");
+        } else if (state == QStringLiteral("retry_wait")) {
+            text += QStringLiteral(" — błąd, ponowię za chwilę");
+        } else {
+            if (!phase.isEmpty()) {
+                text += QStringLiteral(" — ") + phase_label(phase);
+            }
+            if (total > 0) {
+                text += QStringLiteral(": %1 z %2").arg(pl.toString(done), pl.toString(total));
+            }
+            const QString eta = etaText(t.done0, done, total, now - t.since);
+            if (!eta.isEmpty()) {
+                text += QStringLiteral(", ") + eta;
+            }
+        }
+        lines.push_back(QVariantMap{{"text", text}});
+    }
+    if (more > 0) {
+        lines.push_back(QVariantMap{{"text", QStringLiteral("i %1 innych").arg(more)}});
+    }
+    track_ = std::move(seen);
+    if (lines.isEmpty()) {
+        tick_.stop();
+    } else if (!tick_.isActive()) {
+        tick_.start();
+    }
+    if (lines != activity_) {
+        activity_ = lines;
+        emit activityChanged();
+    }
+}
+
+// Sekcje zależne od zadania: w trakcie najwyżej co 2 s, po końcu zawsze; bez paska „Czekam na serwer”.
+void AdminState::liveRefresh(const QString& kind, bool finished) {
+    if (core_ == nullptr) {
+        return;
+    }
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    for (const QString& s : sectionsFor(kind)) {
+        qint64& last = refreshed_[s];
+        if (!finished && now - last < kLiveRefreshMs) {
+            continue;
+        }
+        last = now;
+        QMetaObject::invokeMethod(core_, [c = core_, s] { c->refresh(s); }, Qt::QueuedConnection);
+    }
+}
 
 AdminState::~AdminState() {
     stopping_ = true;
@@ -294,6 +454,7 @@ void AdminState::applySection(const QString& name, const QVariantList& items) {
     } else if (name == QStringLiteral("jobs")) {
         jobs_ = items;
         emit jobsChanged();
+        rebuildActivity();
     } else if (name == QStringLiteral("settings")) {
         settings_ = items;
         emit settingsChanged();
@@ -419,9 +580,14 @@ void AdminState::eventsLoop() {
                 const qint64 done = j->done;
                 const qint64 total = j->total;
                 const QString kind = qs(std::string(api::to_string(j->kind)));
+                const QString phase = qs(j->phase.value_or(std::string{}));
+                const QString target = qs(j->target.value_or(std::string{}));
+                const bool finished = j->state == api::ServerJobState::completed ||
+                                      j->state == api::ServerJobState::failed ||
+                                      j->state == api::ServerJobState::cancelled;
                 QMetaObject::invokeMethod(
                     this,
-                    [this, id, state, done, total, kind] {
+                    [this, id, state, done, total, kind, phase, target, finished] {
                         QVariantList list = jobs_;
                         bool found = false;
                         for (QVariant& v : list) {
@@ -430,6 +596,7 @@ void AdminState::eventsLoop() {
                                 m.insert(QStringLiteral("state"), state);
                                 m.insert(QStringLiteral("done"), done);
                                 m.insert(QStringLiteral("total"), total);
+                                m.insert(QStringLiteral("phase"), phase);
                                 m.insert(QStringLiteral("progress"), progress_text(done, total));
                                 v = m;
                                 found = true;
@@ -441,9 +608,12 @@ void AdminState::eventsLoop() {
                                                         {"state", state},
                                                         {"done", done},
                                                         {"total", total},
+                                                        {"phase", phase},
+                                                        {"target", target},
                                                         {"progress", progress_text(done, total)}});
                         }
                         applySection(QStringLiteral("jobs"), list);
+                        liveRefresh(kind, finished);
                     },
                     Qt::QueuedConnection);
             }

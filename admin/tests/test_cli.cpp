@@ -158,7 +158,7 @@ TEST_CASE("es-admin: zadania i ustawienia", "[fast][cli]") {
     Harness h;
     h.respond(bhttp::status::accepted,
               api::to_json(api::Job{1, api::ServerJobKind::gc, std::nullopt, api::ServerJobState::queued, 0,
-                                    0, 5, 0, 0, std::nullopt, 5, 5}));
+                                    0, 5, 0, 0, std::nullopt, std::nullopt, 5, 5}));
     REQUIRE(h.run({"jobs", "run", "gc"}) == kOk);
     CHECK(h.sent.back().target() == "/api/v1/admin/jobs");
     CHECK(api::parse_job_create(h.sent.back().body()).value().kind == api::ServerJobKind::gc);

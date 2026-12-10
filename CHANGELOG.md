@@ -5,6 +5,60 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: każde zadanie pokazuje co robi, postęp i kiedy skończy; panel aktualizuje się sam (2026-12-10, zaakceptowany)
+
+Wymaganie użytkownika (2026-12-10, po próbie 5b-4b): każde zadanie, które inaczej wygląda jak zawieszenie
+aplikacji (GOG, aktualizacja bazy LaunchBox, pobieranie grafik, baza ROM/DAT, weryfikacja magazynu itd.), ma
+wyraźny komunikat: **co robi, postęp i kiedy skończy**; żaden widok nie wymaga ręcznego odświeżania. Stan dziś:
+- `job.progress` aktualizuje w panelu tylko listę zadań; sekcje GOG i Biblioteka nie odświeżają się w trakcie
+  ani po końcu zadania;
+- pasek stanu pokazuje tylko zadania `running`, surową nazwą (`gog_verify: 120 z 256`), szarym tekstem, bez
+  czasu; zadania w kolejce są niewidoczne;
+- postęp zgłaszają tylko `gog_ingest` i faza `scan` zadania `gog_verify`; `gc`, `gog_library_refresh`,
+  `gog_check`, `gog_adopt` i faza `content` nie zgłaszają nic; zadania wieloetapowe nie mówią, w której fazie są.
+
+Zmiany:
+- **Zasada w specyfikacji** (`docs/SPECIFICATION.md`, ARCHITECTURE §5 `JobExecutor`): każde zadanie zgłasza
+  fazę i postęp `done`/`total` w jednostce z events.md §4.7 (`total` = 0 tylko, gdy nieznany); plan każdego
+  nowego zadania (LaunchBox, grafiki, ROM-y, DAT, emulatory) zawiera ten punkt i test. Dotyczy też przyszłych
+  długich operacji klienta.
+- **Faza zadania:** kolumna `jobs.progress_phase` (migracja 0007, tekst ≤ 32, np. `scan`, `content`, `moving`),
+  pole `phase` w `job.progress` (events.md §4.7) i w `Job` (openapi); `JobContext::set_progress(done, total,
+  phase)`.
+- **Postęp w istniejących zadaniach:** `gc` (pozycja na zamrożonej liście / długość), `gog_library_refresh`
+  (produkty z metadanymi / do pobrania), `gog_check` (1 z 1 produktu), `gog_adopt` (fazy; `cleaned` pliki
+  przejrzane, `indexing` gry z archiwum), `gog_verify` (`scan` katalogi z 256, `content` chunki sprawdzone /
+  do sprawdzenia), `gog_ingest` (faza `chunks`, `extras`).
+- **Pasek pracy w panelu**, widoczny w każdej sekcji, gdy jest zadanie `queued`, `running` albo `paused`:
+  animowany wskaźnik, polski opis rodzaju i fazy, postęp i **szacowany czas do końca** liczony w panelu z tempa
+  postępu (po ≥ 10 s pracy; bez `total`: „trwa X min, czas nieznany”), np. „Sprawdzanie magazynu GOG — treść
+  chunków: 12 400 z 210 000, zostało ok. 25 min”; „w kolejce” dla czekających. Kilka zadań: jedno pod drugim
+  (najwyżej 3 + „i N innych”). Błąd zadania zostaje w pasku stanu.
+- **Aktualizacja na żywo:** każde `job.progress` odświeża sekcje zależne od rodzaju zadania, najwyżej raz na
+  2 s na sekcję, i zawsze przy stanie końcowym: `gog_*` → GOG; `gog_adopt`, `gog_ingest`, `rom_index`,
+  `media_fetch`, `launchbox_sync`, `dat_load` → Biblioteka; każde → Zadania. „Odśwież” zostaje tylko jako
+  zapasowy przycisk.
+
+Testy: każde istniejące zadanie zgłasza fazę i postęp (testy zadań); opisy, ETA i mapowanie rodzaj → sekcje
+(jednostkowe w panelu); QML: pasek pracy z zadaniem `running` i `queued` widoczny w innej sekcji, znika po
+`completed`; migracja 0007 i kontrakt zdarzenia.
+
+Czego NIE dotyka: zadań jeszcze niezaimplementowanych (dostaną postęp przy budowie, według zasady), klienta
+(brak dziś długich operacji poza instalacją, która ma własny postęp), wyglądu sekcji poza paskiem pracy.
+
+**Wykonanie (2026-12-10):** migracja 0007 `jobs.progress_phase`; `phase` w `job.progress` i `Job.progress`
+(zmiana fazy wychodzi od razu); `JobContext::set_progress(done, total, phase)`. Postęp: `gc` (`freeze`, `delete`:
+pozycja z długości zamrożonej listy, `GcRun.total`), `gog_library_refresh` (`owned`, `meta`:
+`GogStore::meta_progress`), `gog_ingest` (`start`, `v1`, `chunks`, `finish`, `extras`), `gog_verify` (`scan`,
+`content`: sprawdzone z wszystkich chunków), `gog_adopt` (etap z 5: `checking`, `moving`, `cleaning`,
+`indexing`). Panel: pasek pracy nad paskiem stanu z pulsującym wskaźnikiem, do 3 linii + „i N innych”,
+odświeżany co sekundę; szacunek czasu z tempa od początku fazy, po 10 s; sekcje GOG/Biblioteka odświeżane po
+cichu (bez „Czekam na serwer”) najwyżej co 2 s i zawsze po końcu zadania; lista zadań z paska stanu przeniesiona
+do paska pracy. Zasada w SPECIFICATION §9 i events.md §4.7. Odstępstwa od planu: `gog_check` bez postępu (jeden
+krok na grę), `gog_adopt` liczy etapy, nie pliki w `cleaning`. Testy: debug 616/616, ASan 613/613, QML (pasek
+pracy, szacunek czasu, mapowanie sekcji), postęp i faza w testach `gc`, `gog_verify`, `gog_ingest`, `gog_adopt`,
+`gog_library_refresh`; clang-tidy, lintery.
+
 ### Plan: Etap 5b-4b — sprzątanie mikrochunków SFC po przejęciu (2026-12-10, zaakceptowany)
 
 Źródło: ADR 0016 „Kontener małych plików (SFC)”, decyzja użytkownika 2026-11-30 (sprzątanie domyślnie włączone),

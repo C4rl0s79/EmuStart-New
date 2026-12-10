@@ -27,7 +27,7 @@ Window {
         id: side
         width: 240
         anchors.top: parent.top
-        anchors.bottom: status.top
+        anchors.bottom: work.top
         color: Theme.surface
 
         Text {
@@ -108,7 +108,7 @@ Window {
         anchors.left: side.right
         anchors.right: parent.right
         anchors.top: parent.top
-        anchors.bottom: status.top
+        anchors.bottom: work.top
         anchors.margins: 24
 
         Text {
@@ -266,6 +266,51 @@ Window {
         return []
     }
 
+    // Pasek pracy (wymaganie 2026-12-10): co robi serwer, postęp i kiedy skończy; widoczny w każdej sekcji,
+    // aktualizowany sam co sekundę.
+    Rectangle {
+        id: work
+        objectName: "workBar"
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: status.top
+        visible: AdminState.activity.length > 0
+        height: visible ? lines.implicitHeight + 16 : 0
+        color: Theme.surfaceRaised
+        Rectangle {  // pulsujący wskaźnik: widać, że praca trwa
+            x: 20
+            anchors.verticalCenter: parent.verticalCenter
+            width: 12; height: 12; radius: 2
+            color: Theme.primary
+            SequentialAnimation on opacity {
+                running: work.visible
+                loops: Animation.Infinite
+                NumberAnimation { from: 1; to: 0.25; duration: 600 }
+                NumberAnimation { from: 0.25; to: 1; duration: 600 }
+            }
+        }
+        Column {
+            id: lines
+            x: 44
+            anchors.verticalCenter: parent.verticalCenter
+            width: parent.width - 64
+            spacing: 2
+            Repeater {
+                model: AdminState.activity
+                Text {
+                    objectName: "activityText"
+                    width: lines.width
+                    elide: Text.ElideRight
+                    text: modelData.text
+                    color: Theme.text
+                    font.family: Theme.bodyFont
+                    font.pixelSize: 15
+                    textFormat: Text.PlainText
+                }
+            }
+        }
+    }
+
     Rectangle {
         id: status
         anchors.left: parent.left
@@ -283,7 +328,6 @@ Window {
                    ? "Serwer: brak połączenia" : "Serwer: łączę…")
                   + (AdminState.busyText.length > 0 ? "  ·  " + AdminState.busyText + ".".repeat(root.dots) : "")
                   + (AdminState.message.length > 0 ? "  ·  " + AdminState.message : "")
-                  + root.runningJobs()
             color: AdminState.message.length > 0 ? Theme.text : Theme.textMuted
             font.family: Theme.bodyFont
             font.pixelSize: 15
@@ -297,13 +341,5 @@ Window {
         repeat: true
         running: AdminState.busyText.length > 0
         onTriggered: root.dots = root.dots % 3 + 1
-    }
-    function runningJobs() {
-        var s = ""
-        for (var i = 0; i < AdminState.jobs.length; ++i) {
-            var j = AdminState.jobs[i]
-            if (j.state === "running") s += "  ·  " + j.kind + ": " + j.done + " z " + j.total
-        }
-        return s
     }
 }

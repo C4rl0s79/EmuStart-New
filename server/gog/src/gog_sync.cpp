@@ -110,6 +110,9 @@ app::JobStep GogSync::library_refresh(app::JobContext& ctx) {
         if (auto r = store_.set_owned(*owned); !r) {
             return retry("baza: " + r.error().message);
         }
+        if (auto r = ctx.set_progress(0, static_cast<std::int64_t>(owned->size()), "owned"); !r) {
+            return retry("baza: " + r.error().message);
+        }
         if (auto r = ctx.set_checkpoint("phase", "meta"); !r) {
             return retry("baza: " + r.error().message);
         }
@@ -131,6 +134,10 @@ app::JobStep GogSync::library_refresh(app::JobContext& ctx) {
         if (!r) {
             return retry("baza: " + r.error().message);
         }
+    }
+    const auto meta = store_.meta_progress();
+    if (!meta || !ctx.set_progress(meta->first, meta->second, "meta")) {
+        return retry("baza danych");
     }
     if (!pending->empty()) {
         return {app::JobOutcome::more, {}};

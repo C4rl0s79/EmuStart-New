@@ -31,8 +31,9 @@ TEST_CASE("Ramki zdarzen: round-trip kazdego typu i koperta z gotowego data", "[
         LibraryDeltaEvent{18234, 18240, {item()}, {77}},
         ResyncHintEvent{20511, ResyncReason::queue_overflow},
         DeviceRevokedEvent{7},
-        JobProgressEvent{88, ServerJobKind::gc, ServerJobState::running, 1048576, 73400320, "gog:1207664663"},
-        JobProgressEvent{89, ServerJobKind::gc, ServerJobState::completed, 5, 5, std::nullopt},
+        JobProgressEvent{88, ServerJobKind::gc, ServerJobState::running, 1048576, 73400320, "delete",
+                         "gog:1207664663"},
+        JobProgressEvent{89, ServerJobKind::gc, ServerJobState::completed, 5, 5, std::nullopt, std::nullopt},
         EnrollRequestedEvent{12, "ania", "Laptop", 1764069000000}};
     std::int64_t seq = 1;
     for (const EventData& d : all) {
@@ -51,24 +52,31 @@ TEST_CASE("Ramki zdarzen: round-trip kazdego typu i koperta z gotowego data", "[
 TEST_CASE("Ramki zdarzen: job.progress i device.enroll_requested - przyklady z events.md i odrzucenia",
           "[fast][events]") {
     const auto job = parse_event_frame(
-        R"({"type":"job.progress","seq":13,"data":{"job_id":88,"kind":"gc","state":"running","done":1048576,"total":73400320,"target":null}})",
+        R"({"type":"job.progress","seq":13,"data":{"job_id":88,"kind":"gc","state":"running","done":1048576,"total":73400320,"phase":"chunks","target":null}})",
         kMaxServerFrame);
     REQUIRE(job.has_value());
     CHECK(std::get<JobProgressEvent>(job->data).done == 1048576);
+    CHECK(std::get<JobProgressEvent>(job->data).phase == "chunks");
     const auto enroll = parse_event_frame(
         R"({"type":"device.enroll_requested","seq":17,"data":{"request_id":12,"login":"ania","device_name":"Laptop","expires_at":1764069000000}})",
         kMaxServerFrame);
     REQUIRE(enroll.has_value());
     CHECK(std::get<EnrollRequestedEvent>(enroll->data).login == "ania");
-    // Brak `target` (musi być obecne, choćby null), zły login, nieznany stan.
+    // Brak `target`/`phase` (muszą być obecne, choćby null), zła faza, zły login, nieznany stan.
     CHECK_FALSE(parse_event_frame(
-        R"({"type":"job.progress","seq":1,"data":{"job_id":1,"kind":"gc","state":"running","done":0,"total":0}})",
+        R"({"type":"job.progress","seq":1,"data":{"job_id":1,"kind":"gc","state":"running","done":0,"total":0,"phase":null}})",
+        kMaxServerFrame));
+    CHECK_FALSE(parse_event_frame(
+        R"({"type":"job.progress","seq":1,"data":{"job_id":1,"kind":"gc","state":"running","done":0,"total":0,"target":null}})",
+        kMaxServerFrame));
+    CHECK_FALSE(parse_event_frame(
+        R"({"type":"job.progress","seq":1,"data":{"job_id":1,"kind":"gc","state":"running","done":0,"total":0,"phase":"Usuwanie","target":null}})",
         kMaxServerFrame));
     CHECK_FALSE(parse_event_frame(
         R"({"type":"device.enroll_requested","seq":1,"data":{"request_id":1,"login":"A B","device_name":"x","expires_at":1}})",
         kMaxServerFrame));
     CHECK_FALSE(parse_event_frame(
-        R"({"type":"job.progress","seq":1,"data":{"job_id":1,"kind":"gc","state":"nowy","done":0,"total":0,"target":null}})",
+        R"({"type":"job.progress","seq":1,"data":{"job_id":1,"kind":"gc","state":"nowy","done":0,"total":0,"phase":null,"target":null}})",
         kMaxServerFrame));
 }
 

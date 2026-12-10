@@ -154,6 +154,9 @@ JobStep GogIngest::ingest(app::JobContext& ctx) {
 // ------------------------------------------------------------------------------------------------- start
 JobStep GogIngest::start(app::JobContext& ctx, const std::string& pid) {
     work_.reset();
+    if (auto r = ctx.set_progress(0, 0, "start"); !r) {
+        return retry("baza: " + r.error().message);
+    }
     auto product = gog_.product(pid);
     if (!product) {
         return retry("baza: " + product.error().message);
@@ -818,7 +821,7 @@ JobStep GogIngest::convert(app::JobContext& ctx, const std::string& pid) {
     }
     const auto all = static_cast<std::int64_t>(expect.size());
     const auto now_done = all - static_cast<std::int64_t>(todo.size()) + static_cast<std::int64_t>(files);
-    if (auto r = ctx.set_progress(std::min(now_done, all), all); !r) {
+    if (auto r = ctx.set_progress(std::min(now_done, all), all, "v1"); !r) {
         return retry("baza: " + r.error().message);
     }
     return more();
@@ -1096,7 +1099,8 @@ JobStep GogIngest::chunks(app::JobContext& ctx, const std::string& pid) {
     if (!written) {
         return retry("chunki: " + written.error().message);
     }
-    if (auto r = ctx.set_progress(static_cast<std::int64_t>(end), static_cast<std::int64_t>(total)); !r) {
+    if (auto r = ctx.set_progress(static_cast<std::int64_t>(end), static_cast<std::int64_t>(total), "chunks");
+        !r) {
         return retry("baza: " + r.error().message);
     }
     if (end == total) {
@@ -1134,6 +1138,9 @@ std::optional<JobStep> GogIngest::publish(const std::string& pid, const manifest
 }
 
 JobStep GogIngest::finish(app::JobContext& ctx, const std::string& pid) {
+    if (auto r = ctx.set_progress(0, 0, "finish"); !r) {
+        return retry("baza: " + r.error().message);
+    }
     auto loaded = load(ctx, pid);
     if (!loaded) {
         return fail(pid, loaded.error(), "stan pobierania");
@@ -1392,6 +1399,11 @@ JobStep GogIngest::extras(app::JobContext& ctx, const std::string& pid) {
         return {JobOutcome::fatal, "stan pobierania extras uszkodzony"};
     }
     const json::array& list = doc.get_array();
+    if (auto r =
+            ctx.set_progress(static_cast<std::int64_t>(n), static_cast<std::int64_t>(list.size()), "extras");
+        !r) {
+        return retry("baza: " + r.error().message);
+    }
     if (n == list.size()) {
         return extras_publish(pid, list);
     }

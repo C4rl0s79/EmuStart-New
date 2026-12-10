@@ -18,7 +18,7 @@ using domain::Id;
 using domain::UnixMs;
 
 // Kolumny w kolejności: id, kind, target, state, priority, attempts, next_run_at, progress_done,
-// progress_total, error, created_at, updated_at.
+// progress_total, error, created_at, updated_at, progress_phase.
 JobRecord read_job(const Statement& s) {
     JobRecord j;
     j.id = s.column_int(0);
@@ -35,6 +35,7 @@ JobRecord read_job(const Statement& s) {
     }
     j.created_at = opt_int(s, 10).value_or(0);
     j.updated_at = opt_int(s, 11).value_or(0);
+    j.progress_phase = s.column_is_null(12) ? std::string{} : s.column_text(12);
     return j;
 }
 
@@ -116,7 +117,7 @@ DbResult<std::optional<JobRecord>> JobStore::claim_due(UnixMs now) {
 DbResult<std::optional<JobRecord>> JobStore::find(Id id) {
     auto s = db_->prepare(
         "SELECT id, kind, target, state, priority, attempts, next_run_at, progress_done, progress_total, "
-        "error, created_at, updated_at FROM jobs WHERE id = ?1");
+        "error, created_at, updated_at, progress_phase FROM jobs WHERE id = ?1");
     ES_TRY(s);
     ES_TRY(s->bind_int(1, id));
     auto row = first_row(s);
@@ -127,14 +128,18 @@ DbResult<std::optional<JobRecord>> JobStore::find(Id id) {
     return std::optional<JobRecord>{read_job(*s)};
 }
 
-DbResult<void> JobStore::set_progress(Id id, std::int64_t done, std::int64_t total, UnixMs now) {
+DbResult<void> JobStore::set_progress(Id id, std::int64_t done, std::int64_t total, std::string_view phase,
+                                      UnixMs now) {
     auto s = db_->prepare(
-        "UPDATE jobs SET progress_done = ?2, progress_total = ?3, updated_at = ?4 WHERE id = ?1");
+        "UPDATE jobs SET progress_done = ?2, progress_total = ?3, updated_at = ?4, progress_phase = ?5 WHERE "
+        "id "
+        "= ?1");
     ES_TRY(s);
     ES_TRY(s->bind_int(1, id));
     ES_TRY(s->bind_int(2, done));
     ES_TRY(s->bind_int(3, total));
     ES_TRY(s->bind_int(4, now));
+    ES_TRY(phase.empty() ? s->bind_null(5) : s->bind_text(5, phase.substr(0, 32)));
     return run(s);
 }
 
@@ -267,7 +272,8 @@ DbResult<std::vector<JobRecord>> JobStore::list(std::optional<api::ServerJobStat
                                                 std::optional<api::ServerJobKind> kind, std::size_t limit) {
     auto s = db_->prepare(
         "SELECT id, kind, target, state, priority, attempts, next_run_at, progress_done, progress_total, "
-        "error, created_at, updated_at FROM jobs WHERE (?1 IS NULL OR state = ?1) AND (?2 IS NULL OR kind = "
+        "error, created_at, updated_at, progress_phase FROM jobs WHERE (?1 IS NULL OR state = ?1) AND (?2 IS "
+        "NULL OR kind = "
         "?2) "
         "ORDER BY id DESC LIMIT ?3");
     ES_TRY(s);

@@ -613,6 +613,7 @@ struct Job {
     std::optional<std::int64_t> next_run_at;
     std::int64_t progress_done = 0;
     std::int64_t progress_total = 0;
+    std::optional<std::string> progress_phase;  // faza zadania wieloetapowego, ≤ 32 znaki `[a-z_]`
     std::optional<JobError> error;
     std::int64_t created_at = 0;
     std::int64_t updated_at = 0;
