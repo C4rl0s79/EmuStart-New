@@ -129,8 +129,9 @@ app::JobStep GogSync::library_refresh(app::JobContext& ctx) {
         }
         // 404 albo niezrozumiała odpowiedź: produkt oznaczony, żeby nie blokował reszty.
         const GogProductInfo* known = info && *info ? &**info : nullptr;
-        auto r = known != nullptr ? store_.set_meta(pid, known->kind, known->title, known->dlc_ids)
-                                  : store_.set_meta(pid, "unavailable", std::nullopt, {});
+        auto r = known != nullptr
+                     ? store_.set_meta(pid, known->kind, known->title, known->dlc_ids, known->slug)
+                     : store_.set_meta(pid, "unavailable", std::nullopt, {});
         if (!r) {
             return retry("baza: " + r.error().message);
         }

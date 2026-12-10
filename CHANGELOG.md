@@ -5,6 +5,44 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 5b-5 — extras GOG w osobnym folderze wybranym przez administratora (2026-12-10, zaakceptowany)
+
+Źródło: ADR 0016 krok 6; odpowiedzi użytkownika 2026-12-10: miejsce extras ustawia administrator, ręcznie wybierając
+folder na serwerze; w magazynie depotów nie ma folderów gier (chunki wspólne, nazwane MD5), więc extras nie mogą
+leżeć „obok gier” — są w osobnym miejscu, w podfolderach czytelnych dla człowieka; extras zawsze pobierane od nowa;
+krok klienta (języki i extras przy instalacji, extras z menu gry) po całym etapie 5b. Dziś (5a-8) serwer zapisuje
+extras do `<gog_root>/extras/<id gry>/<plik>` — nieczytelne i w magazynie depotów.
+
+Zmiany:
+- **Ustawienie „Extras” w sekcji GOG panelu:** WYBIERZ… (FolderDialog jak w BIBLIOTECE; kontrola `check_root_dir`:
+  dysk stały, poza katalogiem danych serwera i poza magazynem GOG). Układ: `<folder>/<slug>/<plik>`. Do czasu wyboru
+  extras nie są pobierane (gry pobierają się normalnie), a sekcja GOG pokazuje „Extras: wybierz folder”. Kontrakt:
+  `GET/PUT /admin/gog/extras-folder` (`path` albo null), wpis w dzienniku audytu.
+- **Slug** z odpowiedzi `products/<id>` (kolumna `gog_products.slug`, migracja 0008); brak albo niebezpieczna nazwa
+  (reguła jak `_SAFE_SLUG` GogGui) → identyfikator gry.
+- **Zawsze pobierane od nowa:** plik o tej samej nazwie jest zastępowany świeżo pobranym (`.part`, potem podmiana).
+  Inne pliki w folderze nie są zmieniane ani usuwane.
+- Każdy plik pamięta swój folder (`root_file`), więc po zmianie folderu wcześniej pobrane extras działają dalej;
+  nowe trafiają do nowego folderu (bez przenoszenia).
+- Stare miejsce `<gog_root>/extras` usunięte z kodu (bez kompatybilności wstecznej; nie ma jeszcze wdrożenia).
+- ADR 0016: wpis rewizji.
+
+Testy: ustawienie (kontrola ścieżki, 422 dla katalogu danych i magazynu GOG, audyt); slug z API i fallback; extras do
+`<folder>/<slug>/`; brak folderu → faza extras pominięta, zadanie kończy się; plik o tej nazwie zastąpiony pobranym;
+obce pliki nietknięte; plik pobrany przed zmianą folderu nadal serwowany; panel (QML): wybór folderu.
+
+Czego NIE dotyka: metadanych i grafik GOG (5b-6), kroku klienta (po etapie 5b), weryfikacji i GC extras,
+klasyfikacji extras, korzeni biblioteki, pobierania depotów.
+
+**Wykonanie (2026-12-10):** migracja 0008 (`gog_products.slug`, `gog_extras_folder`); slug z `products/<id>`
+(`safe_slug`: reguła GogGui + nazwy urządzeń Windows); `AdminService::gog_extras_folder/set_gog_extras_folder`
+(kontrola `check_root_dir`, katalog danych → 422, korzeń biblioteki → 409, audyt `gog.extras_folder` bez ścieżki);
+`GET/PUT /admin/gog/extras-folder` (admin-local.yaml, schemat `GogExtrasFolder`); `gog_ingest`: extras do
+`<folder>/<slug>/` jako `root_file` z tym folderem, bez folderu faza pominięta; panel: wiersz „Extras” i
+przycisk FOLDER EXTRAS… (FolderDialog). Odczyt plików GogGui na udziale (tylko odczyt): JSON-y w folderach gier to
+odpowiedzi API GOG (`product_<slug>.json` 583, `galaxy_<slug>.json` 577, `game-details.json` 491, w tym 22 z kluczami
+CD), nie duplikaty depotów. Testy: debug 619/619, ASan 616/616, clang-tidy, lintery.
+
 ### Plan: każde zadanie pokazuje co robi, postęp i kiedy skończy; panel aktualizuje się sam (2026-12-10, zaakceptowany)
 
 Wymaganie użytkownika (2026-12-10, po próbie 5b-4b): każde zadanie, które inaczej wygląda jak zawieszenie

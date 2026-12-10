@@ -117,8 +117,9 @@ gog_account(id INTEGER PK CHECK(id=1), gog_user_id TEXT, state TEXT,   -- GogAcc
             token_secret_ref TEXT, updated_at)
 gog_products(product_id TEXT PK, title, kind TEXT, base_product_id TEXT NULL, owned INTEGER,
              generation INTEGER, check_slot INTEGER, next_check_at INTEGER, last_checked_at,
-             current_build_id TEXT NULL, last_error TEXT) WITHOUT ROWID
-             IDX(next_check_at), IDX(base_product_id)
+             current_build_id TEXT NULL, last_error TEXT, slug TEXT NULL) WITHOUT ROWID
+             IDX(next_check_at), IDX(base_product_id)    -- slug: migracja 0008 (5b-5), nazwa folderu extras
+gog_extras_folder(id PK CHECK = 1, path TEXT, set_at)  -- migracja 0008 (5b-5): folder extras wybrany przez administratora
 gog_builds_seen(product_id, os TEXT, build_id TEXT, generation, date_published, branch TEXT NULL,
                 state TEXT, PK(product_id, os, build_id)) WITHOUT ROWID       -- os zawsze 'windows'
 gog_extras(product_id, extra_id TEXT, name, type, size, md5 BLOB NULL,

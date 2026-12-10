@@ -521,6 +521,46 @@ paths:
         '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
         '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
 
+  /admin/gog/extras-folder:
+    get:
+      operationId: adminGetGogExtrasFolder
+      tags: [admin-library]
+      summary: Folder extras GOG na serwerze (5b-5)
+      description: |
+        Extras GOG są zapisywane do `<path>/<slug gry>/<plik>` (slug z GOG; bez bezpiecznego sluga numer gry). `path` = null: folder nie jest wybrany, faza extras `gog_ingest` jest pomijana (gra pobiera się normalnie).
+      x-es-requires: {auth: local}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/GogExtrasFolder'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+    put:
+      operationId: adminPutGogExtrasFolder
+      tags: [admin-library]
+      summary: Wybór folderu extras GOG (albo null = brak)
+      description: |
+        Ta sama kontrola co korzeń biblioteki (`check_root_dir`: dysk stały, katalog istnieje); folder nie może być w katalogu danych serwera ani go zawierać (422 `invalid_path`), ani być w korzeniu biblioteki lub go zawierać (409 `conflict`). Wcześniej pobrane extras zostają w starym folderze i są dalej serwowane; nowe trafiają do nowego. Wpis `gog.extras_folder` w `audit_log` (bez ścieżki).
+      x-es-requires: {auth: local}
+      x-es-max-body: 4096
+      x-es-errors: [validation_failed, invalid_path, conflict]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: 'openapi.yaml#/components/schemas/GogExtrasFolder'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/GogExtrasFolder'}
+        '400': {$ref: 'openapi.yaml#/components/responses/BadRequest'}
+        '409': {$ref: 'openapi.yaml#/components/responses/Conflict'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
   /admin/gog/adopt/{action}:
     post:
       operationId: adminControlGogAdopt

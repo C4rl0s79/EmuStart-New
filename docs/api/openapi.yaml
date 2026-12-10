@@ -15,7 +15,7 @@ info:
     - Czas: `UnixMs` (liczba całkowita, ms UTC). Rozmiary w bajtach. Identyfikatory liczbowe 1 … 2^53−1.
     - Hashe: `sha256` jako 64 znaki hex, małe litery.
     - Token wyłącznie w nagłówku `Authorization: Bearer esa_…`. Żądanie z parametrem query `access_token`, `device_token`, `token` albo `code` → 400 `bad_request`. Serwer nie loguje nagłówka `Authorization` ani treści tras auth.
-    - Ścieżki plików z dysku serwera przyjmuje wyłącznie lokalny panel (`admin-local.yaml`: `POST /admin/library-roots`, schemat `ServerAbsPath` + walidacja po stronie serwera). Sieciowe API nie przyjmuje ścieżek z dysku serwera. Wszystkie inne pola z „path” lub „name” to ścieżki względne według es-manifest-v1 §5 (`RelPath`) albo nazwy pojedynczych plików.
+    - Ścieżki plików z dysku serwera przyjmuje wyłącznie lokalny panel (`admin-local.yaml`: `POST /admin/library-roots`, `PUT /admin/gog/extras-folder`, schemat `ServerAbsPath` + walidacja po stronie serwera). Sieciowe API nie przyjmuje ścieżek z dysku serwera. Wszystkie inne pola z „path” lub „name” to ścieżki względne według es-manifest-v1 §5 (`RelPath`) albo nazwy pojedynczych plików.
     - Paginacja kursorem: `cursor` (nieprzezroczysty, base64url ≤ 256 znaków) i `limit`; odpowiedź ma `next_cursor` (`null` oznacza koniec). Kursor jest ważny 24 h. Nieważny lub obcy kursor → 422 `validation_failed`.
     - Limit treści żądania: `x-es-max-body` (bajty) na operacji; domyślnie 0 dla GET i DELETE (operacje bez treści: każde żądanie z treścią → 413 przed odczytem), 65536 dla pozostałych. Przekroczenie (także zadeklarowane w `Content-Length`) → 413 `limit_exceeded` przed odczytem treści. Nagłówki ≤ 16 KiB, URL ≤ 2048 bajtów, `Transfer-Encoding: chunked` dozwolone z tym samym limitem.
     - Błędy: `application/problem+json` (RFC 9457) z polem `code` (`ErrorCode`). Kody możliwe na trasie są w `x-es-errors`; `internal` (500) jest możliwy zawsze i nie jest wymieniany.
@@ -1514,7 +1514,7 @@ components:
     ServerAbsPath:
       type: string
       description: |
-        Ścieżka bezwzględna na dysku lokalnym serwera (np. `<rom_root>\roms`, `<server_data>\store\gog`). Tylko w `admin-local.yaml` (`POST /admin/library-roots`, `POST /admin/gog/adopt`).
+        Ścieżka bezwzględna na dysku lokalnym serwera (np. `<rom_root>\roms`, `<server_data>\store\gog`). Tylko w `admin-local.yaml` (`POST /admin/library-roots`, `POST /admin/gog/adopt`, `PUT /admin/gog/extras-folder`).
         Postacie: `C:\…`, UNC `\\host\share\…`, POSIX `/…`. Bez segmentów `.` i `..`, bez `:` poza literą dysku, bez znaków sterujących.
         Wzorzec to filtr wstępny; serwer kanonizuje i sprawdza reguły z opisu trasy.
       minLength: 1
@@ -2799,6 +2799,14 @@ components:
         chunks_done: {type: integer, minimum: 0, maximum: 4000000}
         bytes_done: {$ref: '#/components/schemas/Bytes'}
         error: {anyOf: [{type: string, maxLength: 512}, {type: 'null'}]}
+    GogExtrasFolder:
+      type: object
+      required: [path]
+      additionalProperties: false
+      description: Folder extras GOG na serwerze (5b-5, tylko `admin-local.yaml`); null = nie wybrano.
+      properties:
+        path:
+          anyOf: [{$ref: '#/components/schemas/ServerAbsPath'}, {type: 'null'}]
     GogVerifyStatus:
       type: object
       required: [chunks_total, chunks_verified, bad_total, last_bad_at, orphan_files, orphan_bytes, scanned_at, micro_deleted, micro_bytes, job_state]

@@ -108,6 +108,8 @@ public:
     Q_INVOKABLE void gogDisconnect();
     // Ręczna weryfikacja magazynu GOG (`gog_verify`, 5b-4a).
     Q_INVOKABLE void gogVerify();
+    // Folder extras GOG na dysku serwera (5b-5), wybrany przyciskiem FOLDER EXTRAS.
+    Q_INVOKABLE void setExtrasFolder(const QString& path);
     // `kind` = "gog" albo "roms"; `path` = ścieżka na dysku serwera.
     Q_INVOKABLE void addRoot(const QString& kind, const QString& path);
     Q_INVOKABLE void deleteRoot(qint64 rootId);

@@ -9,6 +9,7 @@
 #include "es/srv/app/auth.hpp"
 #include "es/srv/infra/account_store.hpp"
 #include "es/srv/infra/audit_store.hpp"
+#include "es/srv/infra/gog_store.hpp"
 #include "es/srv/infra/job_store.hpp"
 #include "es/srv/infra/library_root_store.hpp"
 #include "es/srv/infra/secret_store.hpp"
@@ -54,6 +55,7 @@ public:
           audit_(accounts.db()),
           settings_(accounts.db()),
           roots_(accounts.db()),
+          gog_(accounts.db()),
           auth_(&auth),
           secrets_(&secrets),
           jobs_(&jobs),
@@ -105,6 +107,12 @@ public:
                                                                     std::string_view actor);
     [[nodiscard]] AdminResult<void> delete_library_root(Id root_id, std::string_view actor);
 
+    // Folder extras GOG (5b-5): ta sama kontrola co korzeń biblioteki; nie w katalogu danych serwera ani w
+    // korzeniu biblioteki (i odwrotnie). `path` = null → extras nie są pobierane.
+    [[nodiscard]] AdminResult<api::GogExtrasFolder> gog_extras_folder();
+    [[nodiscard]] AdminResult<api::GogExtrasFolder> set_gog_extras_folder(const api::GogExtrasFolder& req,
+                                                                          std::string_view actor);
+
 private:
     [[nodiscard]] AdminResult<api::AdminUser> user_dto(Id user_id);
     [[nodiscard]] AdminResult<bool> is_last_admin(Id user_id);
@@ -116,6 +124,7 @@ private:
     infra::AuditStore audit_;
     infra::SettingsStore settings_;
     infra::LibraryRootStore roots_;
+    infra::GogStore gog_;
     AuthService* auth_;
     infra::SecretStore* secrets_;
     infra::JobStore* jobs_;

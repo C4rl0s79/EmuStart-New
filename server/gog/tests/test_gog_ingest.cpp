@@ -648,7 +648,7 @@ TEST_CASE("GogIngest SFC: pobierany tylko kontener, maly plik jako wycinek comp 
     const auto id = f.start();
     f.drain();
     REQUIRE(f.job(id).state == ServerJobState::completed);
-    CHECK(f.job(id).progress_phase == "extras");  // ostatnia faza: pliki extras (tu żadnych)
+    CHECK(f.job(id).progress_phase == "finish");  // bez folderu extras faza extras pominięta (5b-5)
     CHECK(f.cdn_hits[kCdnBase + "/" + galaxy(g.box.md5c)] == 1);
     CHECK(f.cdn_hits[kCdnBase + "/" + galaxy(g.s1.md5c)] == 0);  // mikrochunki nie są pobierane
     CHECK(f.cdn_hits[kCdnBase + "/" + galaxy(g.s2.md5c)] == 0);
@@ -1218,6 +1218,17 @@ void extras_fixture(Fixture& f, std::string& manual) {
     f.blobs[x_cdn("manual%20EN.pdf")] = manual;
     f.blobs[x_cdn("ost.zip")] = "muzyka";
     f.blobs[x_cdn("setup_goodies.exe")] = "MZ";
+    // 5b-5: folder extras wybrany przez administratora, slug gry z GOG.
+    std::filesystem::create_directories(f.dir.path / "extras");
+    const std::u8string folder = (f.dir.path / "extras").u8string();
+    REQUIRE(es::srv::infra::GogStore{f.db}
+                .set_extras_folder(std::string(folder.begin(), folder.end()), 0)
+                .has_value());
+    f.exec("UPDATE gog_products SET slug = 'gra_testowa' WHERE product_id = '10'");
+}
+
+std::filesystem::path extras_dir(const Fixture& f) {
+    return f.dir.path / "extras" / "gra_testowa";
 }
 
 }  // namespace
@@ -1254,7 +1265,8 @@ TEST_CASE("GogIngest extras: dodatki jako root_file w gogx, instalatory i patche
     CHECK(man.path == "extras/manual EN.pdf");
     CHECK(man.sha256 == es::crypto::sha256(manual));
     REQUIRE(man.chunks.size() == 3);
-    CHECK(std::filesystem::exists(f.dir.path / "store" / "gog" / "extras" / "10" / "manual EN.pdf"));
+    CHECK(std::filesystem::exists(extras_dir(f) / "manual EN.pdf"));
+    CHECK_FALSE(std::filesystem::exists(f.dir.path / "store" / "gog" / "extras"));
 
     // Serwowanie chunka `root_file`: zakres pliku, SHA-256 sprawdzony.
     auto stored = f.store.find_chunk(man.chunks[1].sha256);
@@ -1276,8 +1288,7 @@ TEST_CASE("GogIngest extras: dodatki jako root_file w gogx, instalatory i patche
 
     // Plik zmieniony poza serwerem: zakres nie przechodzi, po oznaczeniu chunk nie jest serwowany.
     {
-        std::ofstream out(f.dir.path / "store" / "gog" / "extras" / "10" / "manual EN.pdf",
-                          std::ios::binary | std::ios::in | std::ios::out);
+        std::ofstream out(extras_dir(f) / "manual EN.pdf", std::ios::binary | std::ios::in | std::ios::out);
         out.seekp(static_cast<std::streamoff>((std::size_t{1} << 20U) + 5));
         out << "ZMIANA";
     }
@@ -1293,7 +1304,7 @@ TEST_CASE("GogIngest extras: wznowienie czesciowego pliku i nazwa .. z CDN", "[f
         Fixture f;
         std::string manual;
         extras_fixture(f, manual);
-        const auto dir = f.dir.path / "store" / "gog" / "extras" / "10";
+        const auto dir = extras_dir(f);
         std::filesystem::create_directories(dir);
         std::ofstream(dir / "manual EN.pdf.part", std::ios::binary) << manual.substr(0, 1000);
         f.login();
@@ -1818,4 +1829,64 @@ TEST_CASE("GogVerify 5b-4b: mikrochunek GogGui z trescia w SFC usuniety, inne si
     s = verify.status().value();
     CHECK(s.micro_deleted == 2);  // drugi przegląd nic nie usuwa
     CHECK(s.orphan_files == 3);
+}
+
+TEST_CASE("GogIngest extras 5b-5: bez folderu extras pominiete, plik GogGui zastapiony, obce pliki zostaja",
+          "[fast][gog][ingest][extras]") {
+    SECTION("folder nie wybrany: gra gotowa, extras nie pobierane") {
+        Fixture f;
+        std::string manual;
+        extras_fixture(f, manual);
+        REQUIRE(es::srv::infra::GogStore{f.db}.set_extras_folder(std::nullopt, 0).has_value());
+        f.login();
+        const auto id = f.start();
+        f.drain();
+        REQUIRE(f.job(id).state == ServerJobState::completed);
+        CHECK(f.cdn_hits[x_cdn("manual%20EN.pdf")] == 0);
+        CHECK_FALSE(f.store.current_index("gogx:10").value().has_value());
+        CHECK(f.store.current_index("gog:10").value().has_value());
+    }
+    SECTION("plik o tej nazwie z GogGui: pobierany od nowa; inne pliki w folderze nietkniete") {
+        Fixture f;
+        std::string manual;
+        extras_fixture(f, manual);
+        std::filesystem::create_directories(extras_dir(f));
+        std::ofstream(extras_dir(f) / "manual EN.pdf", std::ios::binary) << "stara kopia GogGui";
+        std::ofstream(extras_dir(f) / "notatki.txt", std::ios::binary) << "obcy plik";
+        f.login();
+        const auto id = f.start();
+        f.drain();
+        REQUIRE(f.job(id).state == ServerJobState::completed);
+        CHECK(f.cdn_hits[x_cdn("manual%20EN.pdf")] == 1);
+        std::ifstream in(extras_dir(f) / "manual EN.pdf", std::ios::binary);
+        CHECK(std::string(std::istreambuf_iterator<char>(in), {}) == manual);
+        std::ifstream other(extras_dir(f) / "notatki.txt", std::ios::binary);
+        CHECK(std::string(std::istreambuf_iterator<char>(other), {}) == "obcy plik");
+    }
+    SECTION("brak bezpiecznego sluga: folder = numer gry") {
+        Fixture f;
+        std::string manual;
+        extras_fixture(f, manual);
+        f.exec("UPDATE gog_products SET slug = NULL WHERE product_id = '10'");
+        f.login();
+        const auto id = f.start();
+        f.drain();
+        REQUIRE(f.job(id).state == ServerJobState::completed);
+        CHECK(std::filesystem::exists(f.dir.path / "extras" / "10" / "manual EN.pdf"));
+    }
+}
+
+TEST_CASE("safe_slug: regula GogGui i nazwy urzadzen Windows", "[fast][gog]") {
+    using es::srv::gog::safe_slug;
+    CHECK(safe_slug("the_witcher_3_wild_hunt"));
+    CHECK(safe_slug("a-b"));
+    CHECK_FALSE(safe_slug(""));
+    CHECK_FALSE(safe_slug("_x"));
+    CHECK_FALSE(safe_slug("Gra"));
+    CHECK_FALSE(safe_slug("a/b"));
+    CHECK_FALSE(safe_slug(".."));
+    CHECK_FALSE(safe_slug("con"));
+    CHECK_FALSE(safe_slug("com1"));
+    CHECK(safe_slug("com"));
+    CHECK_FALSE(safe_slug(std::string(122, 'a')));
 }

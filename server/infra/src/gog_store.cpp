@@ -122,14 +122,16 @@ DbResult<std::pair<std::int64_t, std::int64_t>> GogStore::meta_progress() {
 
 DbResult<void> GogStore::set_meta(std::string_view product_id, std::string_view kind,
                                   const std::optional<std::string>& title,
-                                  std::span<const std::string> dlc_ids) {
+                                  std::span<const std::string> dlc_ids,
+                                  const std::optional<std::string>& slug) {
     auto tx = db_->begin();
     ES_TRY(tx);
-    auto s = db_->prepare("UPDATE gog_products SET kind = ?2, title = ?3 WHERE product_id = ?1");
+    auto s = db_->prepare("UPDATE gog_products SET kind = ?2, title = ?3, slug = ?4 WHERE product_id = ?1");
     ES_TRY(s);
     ES_TRY(s->bind_text(1, product_id));
     ES_TRY(s->bind_text(2, kind));
     ES_TRY(title ? s->bind_text(3, *title) : s->bind_null(3));
+    ES_TRY(slug ? s->bind_text(4, *slug) : s->bind_null(4));
     ES_TRY(run(s));
     auto dlc = db_->prepare("UPDATE gog_products SET base_product_id = ?1 WHERE product_id = ?2");
     ES_TRY(dlc);
@@ -144,7 +146,8 @@ DbResult<void> GogStore::set_meta(std::string_view product_id, std::string_view 
 
 DbResult<std::optional<GogProduct>> GogStore::product(std::string_view product_id) {
     auto s = db_->prepare(
-        "SELECT coalesce(kind, ''), coalesce(owned, 0), current_build_id, title FROM gog_products WHERE "
+        "SELECT coalesce(kind, ''), coalesce(owned, 0), current_build_id, title, slug FROM gog_products "
+        "WHERE "
         "product_id = ?1");
     ES_TRY(s);
     ES_TRY(s->bind_text(1, product_id));
@@ -153,7 +156,11 @@ DbResult<std::optional<GogProduct>> GogStore::product(std::string_view product_i
     if (!*row) {
         return std::optional<GogProduct>{};
     }
-    GogProduct p{std::string(product_id), s->column_text(0), s->column_int(1) == 1, std::nullopt,
+    GogProduct p{std::string(product_id),
+                 s->column_text(0),
+                 s->column_int(1) == 1,
+                 std::nullopt,
+                 std::nullopt,
                  std::nullopt};
     if (!s->column_is_null(2)) {
         p.current_build_id = s->column_text(2);
@@ -161,7 +168,32 @@ DbResult<std::optional<GogProduct>> GogStore::product(std::string_view product_i
     if (!s->column_is_null(3)) {
         p.title = s->column_text(3);
     }
+    if (!s->column_is_null(4)) {
+        p.slug = s->column_text(4);
+    }
     return std::optional<GogProduct>{std::move(p)};
+}
+
+DbResult<std::optional<std::string>> GogStore::extras_folder() {
+    auto s = db_->prepare("SELECT path FROM gog_extras_folder WHERE id = 1");
+    ES_TRY(s);
+    auto row = s->step();
+    ES_TRY(row);
+    return *row ? std::optional<std::string>{s->column_text(0)} : std::optional<std::string>{};
+}
+
+DbResult<void> GogStore::set_extras_folder(const std::optional<std::string>& path, std::int64_t now) {
+    auto s = path
+                 ? db_->prepare(
+                       "INSERT INTO gog_extras_folder(id, path, set_at) VALUES(1, ?1, ?2) ON CONFLICT(id) DO "
+                       "UPDATE SET path = excluded.path, set_at = excluded.set_at")
+                 : db_->prepare("DELETE FROM gog_extras_folder WHERE id = 1");
+    ES_TRY(s);
+    if (path) {
+        ES_TRY(s->bind_text(1, *path));
+        ES_TRY(s->bind_int(2, now));
+    }
+    return run(s);
 }
 
 DbResult<std::vector<std::pair<std::string, std::optional<std::int64_t>>>> GogStore::slots() {

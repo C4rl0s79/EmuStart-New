@@ -501,6 +501,50 @@ AdminResult<api::LibraryRoot> AdminService::create_library_root(const api::Libra
     return it == all->end() ? err(ErrorCode::internal) : AdminResult<api::LibraryRoot>(*it);
 }
 
+AdminResult<api::GogExtrasFolder> AdminService::gog_extras_folder() {
+    auto path = gog_.extras_folder();
+    if (!path) {
+        return err(ErrorCode::internal);
+    }
+    return api::GogExtrasFolder{std::move(*path)};
+}
+
+AdminResult<api::GogExtrasFolder> AdminService::set_gog_extras_folder(const api::GogExtrasFolder& req,
+                                                                      std::string_view actor) {
+    std::optional<std::string> path;
+    if (req.path) {
+        const auto dir = infra::check_root_dir(
+            std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(req.path->data()),
+                                                req.path->size())));  // NOLINT(*-reinterpret-cast)
+        if (!dir) {
+            return err(ErrorCode::invalid_path);
+        }
+        const std::filesystem::path data = infra::check_root_dir(config_.data_dir).value_or(config_.data_dir);
+        if (!config_.data_dir.empty() && (infra::path_within(*dir, data) || infra::path_within(data, *dir))) {
+            return err(ErrorCode::invalid_path);
+        }
+        auto roots = roots_.list();
+        if (!roots) {
+            return err(ErrorCode::internal);
+        }
+        for (const api::LibraryRoot& r : *roots) {
+            const std::filesystem::path other(std::u8string(r.path.begin(), r.path.end()));
+            if (infra::path_within(*dir, other) || infra::path_within(other, *dir)) {
+                return err(ErrorCode::conflict);  // extras nie w korzeniu biblioteki ani archiwum GOG
+            }
+        }
+        const std::u8string u = dir->u8string();
+        path = std::string(u.begin(), u.end());
+    }
+    if (!gog_.set_extras_folder(path, now_())) {
+        return err(ErrorCode::internal);
+    }
+    if (!audit(actor, "gog.extras_folder", std::nullopt, std::nullopt, path ? "set" : "cleared")) {
+        return err(ErrorCode::internal);
+    }
+    return api::GogExtrasFolder{std::move(path)};
+}
+
 AdminResult<void> AdminService::delete_library_root(Id root_id, std::string_view actor) {
     const auto r = roots_.remove(root_id);
     if (!r) {

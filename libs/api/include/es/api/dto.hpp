@@ -493,6 +493,13 @@ struct GogAdoptStatus {
     friend bool operator==(const GogAdoptStatus&, const GogAdoptStatus&) = default;
 };
 
+// Folder extras GOG na serwerze wybrany przez administratora (5b-5); nullopt = nie wybrano, extras czekają.
+struct GogExtrasFolder {
+    std::optional<std::string> path;
+
+    friend bool operator==(const GogExtrasFolder&, const GogExtrasFolder&) = default;
+};
+
 // Weryfikacja magazynu GOG w tle (5b-4a): chunki razem i sprawdzone w okresie `gog.verify_interval`, złe
 // (usunięte i naprawiane pobieraniem), sieroty z ostatniego przeglądu katalogów, bieżące zadanie.
 struct GogVerifyStatus {
@@ -706,6 +713,7 @@ struct SettingsPatch {
 [[nodiscard]] ParseResult<GogAdoptRequest> parse_gog_adopt_request(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<GogAdoptStatus> parse_gog_adopt_status(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<GogVerifyStatus> parse_gog_verify_status(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<GogExtrasFolder> parse_gog_extras_folder(std::string_view body) noexcept;
 
 [[nodiscard]] std::string to_json(const AdminUser& value);
 [[nodiscard]] std::string to_json(const AdminUserPage& value);
@@ -722,6 +730,7 @@ struct SettingsPatch {
 [[nodiscard]] std::string to_json(const GogAdoptRequest& value);
 [[nodiscard]] std::string to_json(const GogAdoptStatus& value);
 [[nodiscard]] std::string to_json(const GogVerifyStatus& value);
+[[nodiscard]] std::string to_json(const GogExtrasFolder& value);
 [[nodiscard]] std::string to_json(const SecretPut& value);
 [[nodiscard]] std::string to_json(const GogLoginStart& value);
 [[nodiscard]] std::string to_json(const GogLoginFinish& value);

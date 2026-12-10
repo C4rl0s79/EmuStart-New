@@ -22,7 +22,12 @@ struct GogProductInfo {
     std::string kind;  // `game`, `dlc`, `pack` albo `other`
     std::optional<std::string> title;
     std::vector<std::string> dlc_ids;
+    std::optional<std::string> slug;  // tylko bezpieczna nazwa folderu (`safe_slug`)
 };
+
+// Slug GOG jako nazwa folderu: `^[a-z0-9][a-z0-9_-]{0,120}$` (reguła GogGui) i bez nazw zarezerwowanych
+// Windows.
+[[nodiscard]] bool safe_slug(std::string_view s) noexcept;
 
 // Plik extras (`downloads.bonus_content[].files[]`); `downlink` = adres
 // `api.gog.com/products/{pid}/downlink/…`.
