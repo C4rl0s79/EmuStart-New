@@ -166,9 +166,26 @@ public:
             auto r = client_->gog_status();
             if (!report(r))
                 return;
-            out.push_back(gog_map(*r));
+            auto m = gog_map(*r);
+            if (auto v = client_->gog_verify_status()) {  // 404 = brak magazynu GOG: wiersz „—”
+                m.insert(QStringLiteral("store"), verify_text(*v));
+            }
+            out.push_back(m);
         }
         emit section_loaded(section, out);
+    }
+
+    static QString verify_text(const api::GogVerifyStatus& v) {
+        QString t = QStringLiteral("sprawdzone %1 z %2, naprawy: %3, nieużywane pliki: %4 (%5 GB)")
+                        .arg(v.chunks_verified)
+                        .arg(v.chunks_total)
+                        .arg(v.bad_total)
+                        .arg(v.orphan_files)
+                        .arg(static_cast<double>(v.orphan_bytes) / 1e9, 0, 'f', 1);
+        if (v.job_state) {
+            t += QStringLiteral(" — sprawdzanie trwa");
+        }
+        return t;
     }
 
     static QVariantMap gog_map(const api::GogStatus& s) {
@@ -512,6 +529,11 @@ void AdminState::gogLoginFinish(const QString& url) {
     post([c = core_, id = utf8(gog_login_id_),
           u = utf8(url.trimmed())] { c->act(c->client_->gog_login_finish(id, u), {"gog"}); },
          QStringLiteral("gogLoginFinish"), QStringLiteral("Łączę z GOG"));
+}
+
+void AdminState::gogVerify() {
+    post([c = core_] { c->act(c->client_->start_job(api::ServerJobKind::gog_verify), {"jobs", "gog"}); },
+         QStringLiteral("gogVerify"));
 }
 
 void AdminState::gogSync(const QString& job) {

@@ -4,6 +4,7 @@
 
 #include "es/srv/domain/jobs.hpp"
 
+#include <algorithm>
 #include <utility>
 
 namespace es::srv::infra {
@@ -179,13 +180,14 @@ DbResult<bool> JobStore::complete(Id id, UnixMs now) {
     return *done;
 }
 
-DbResult<bool> JobStore::requeue(Id id, UnixMs now) {
+DbResult<bool> JobStore::requeue(Id id, UnixMs now, UnixMs run_at) {
     auto s = db_->prepare(
-        "UPDATE jobs SET state = 'queued', attempts = 0, error = NULL, next_run_at = ?2, updated_at = ?2 "
+        "UPDATE jobs SET state = 'queued', attempts = 0, error = NULL, next_run_at = ?3, updated_at = ?2 "
         "WHERE id = ?1 AND state = 'running'");
     ES_TRY(s);
     ES_TRY(s->bind_int(1, id));
     ES_TRY(s->bind_int(2, now));
+    ES_TRY(s->bind_int(3, std::max(run_at, now)));
     return changed_one(*db_, s);
 }
 

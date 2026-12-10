@@ -1,6 +1,6 @@
 // Pobieranie gier GOG v2 (5a-4): pełne pobranie małej gry z posiadanym i nieposiadanym DLC, wznowienie,
-// dedupe, R5-02/03/05/06, ścieżki, serwowanie i GC chunków `gog_chunk`. Atrapa API GOG z fake_gog.hpp, atrapa
-// CDN to mapa adres → bajty.
+// dedupe, R5-02/03/05/06, ścieżki, serwowanie i GC chunków `gog_chunk`, weryfikacja w tle (5b-4a). Atrapa API
+// GOG z fake_gog.hpp, atrapa CDN to mapa adres → bajty.
 #include "fake_gog.hpp"
 
 #include "es/crypto/hex.hpp"
@@ -9,6 +9,7 @@
 #include "es/srv/app/games.hpp"
 #include "es/srv/gog/gog_ingest.hpp"
 #include "es/srv/gog/gog_library.hpp"
+#include "es/srv/gog/gog_verify.hpp"
 #include "es/srv/infra/content_store.hpp"
 #include "es/srv/infra/game_store.hpp"
 #include "es/srv/infra/job_store.hpp"
@@ -1699,4 +1700,64 @@ TEST_CASE("GogIngest [.live]: repozytorium zaleznosci GOG, manifest i chunk", "[
               c.size, c.md5)
               .has_value());
     std::cout << "chunk zaleznosci sprawdzony\n";
+}
+
+TEST_CASE("GogVerify: przeglad katalogow, MD5 chunkow, naprawa ponownym pobraniem, bramka",
+          "[fast][gog][verify]") {
+    Fixture f;
+    f.login();
+    f.start();
+    f.drain();
+    es::srv::gog::GogVerify verify{f.db, f.store, f.jobs, [&f] { return f.clock; }};
+    f.executor.on(ServerJobKind::gog_verify, [&](es::srv::app::JobContext& c) { return verify.step(c); });
+    const auto chunks = f.dir.path / "store" / "gog" / "chunks";
+    const auto put = [](const std::filesystem::path& p, std::string_view data, std::ios::openmode mode) {
+        std::filesystem::create_directories(p.parent_path());
+        std::ofstream(p, std::ios::binary | mode) << data;
+    };
+    const std::string orphan = md5_hex("stary build");
+    put(chunks / galaxy(orphan), "sierota", std::ios::trunc);   // plik bez wiersza: tylko liczony
+    put(chunks / "ab" / "cd" / "x.tmp", "x", std::ios::trunc);  // nazwa nie-MD5: pomijana
+    std::string broken = f.b.z;
+    broken[0] = static_cast<char>(broken[0] ^ 1);
+    put(chunks / galaxy(f.b.md5c), broken, std::ios::trunc);  // ten sam rozmiar, zła treść → `content`
+    put(chunks / galaxy(f.d.md5c), "+", std::ios::app);       // zły rozmiar → `scan`
+
+    REQUIRE(f.jobs.enqueue(ServerJobKind::gog_verify, "", 0, f.clock, f.clock).has_value());
+    f.drain();  // weryfikacja, potem naprawa: `gog_ingest` tej samej gry
+
+    auto s = verify.status().value();
+    CHECK(s.bad_total == 2);
+    CHECK(s.last_bad_at == f.clock);
+    CHECK(s.orphan_files == 1);
+    CHECK(s.orphan_bytes == 7);
+    CHECK(s.scanned_at == f.clock);
+    CHECK_FALSE(s.job_state.has_value());
+    CHECK(s.chunks_total == 5);
+    CHECK(s.chunks_verified == 3);  // b i d zapisane od nowa przy naprawie, jeszcze niesprawdzone
+    CHECK(std::filesystem::exists(chunks / galaxy(orphan)));
+    CHECK(std::filesystem::exists(chunks / "ab" / "cd" / "x.tmp"));
+    // Naprawa: tylko złe chunki z CDN, ten sam build znowu `ingested`.
+    CHECK(f.cdn_hits[kCdnBase + "/" + galaxy(f.b.md5c)] == 2);
+    CHECK(f.cdn_hits[kCdnBase + "/" + galaxy(f.d.md5c)] == 2);
+    CHECK(f.cdn_hits[kCdnBase + "/" + galaxy(f.c.md5c)] == 1);
+    CHECK(f.col("SELECT state FROM gog_builds_seen WHERE build_id = '111'") == "ingested");
+    std::ifstream fixed(chunks / galaxy(f.b.md5c), std::ios::binary);
+    CHECK(std::string(std::istreambuf_iterator<char>(fixed), {}) == f.b.z);
+
+    // Drugi przebieg w tym samym okresie sprawdza tylko naprawione; bez nowych złych.
+    REQUIRE(f.jobs.enqueue(ServerJobKind::gog_verify, "", 0, f.clock, f.clock).has_value());
+    f.drain();
+    s = verify.status().value();
+    CHECK(s.bad_total == 2);
+    CHECK(s.chunks_verified == 5);
+
+    // Bramka: trwa wysyłka chunka do klienta → zadanie czeka `kWaitMs`, nic nie sprawdza.
+    const auto lease = f.store.lease(es::crypto::Sha256Digest{});
+    const auto id = f.jobs.enqueue(ServerJobKind::gog_verify, "", 0, f.clock, f.clock).value();
+    REQUIRE(f.executor.run_one(f.clock).value().has_value());
+    CHECK(f.job(id).state == ServerJobState::queued);
+    CHECK(f.col("SELECT next_run_at FROM jobs WHERE kind = 'gog_verify' AND state = 'queued'") ==
+          std::to_string(f.clock + es::srv::gog::GogVerify::kWaitMs));
+    CHECK_FALSE(f.executor.run_one(f.clock).value().has_value());  // przed terminem nic nie rusza
 }

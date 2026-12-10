@@ -28,7 +28,8 @@ enum class JobOutcome {
 
 struct JobStep {
     JobOutcome outcome = JobOutcome::done;
-    std::string error;  // dla `retry` i `fatal`
+    std::string error;            // dla `retry` i `fatal`
+    domain::UnixMs delay_ms = 0;  // dla `more`: następna paczka najwcześniej po tym czasie (bramka dysku)
 };
 
 // Widok zadania dla obsługi: punkty kontrolne i postęp bieżącego zadania.

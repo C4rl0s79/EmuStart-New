@@ -208,6 +208,7 @@ struct Server::Impl {
     std::unique_ptr<gog::GogIngest> gog_ingest;
     std::unique_ptr<gog::GogLibrary> gog_library;  // gra GOG w bibliotece i opisy (5a-9)
     std::unique_ptr<gog_adopt::GogAdopt> adopt;    // przejęcie archiwum GogGui (5b-2)
+    std::unique_ptr<gog::GogVerify> gog_verify;    // weryfikacja magazynu GOG w tle (5b-4a)
     std::unique_ptr<http::TlsServer> server;
     // Panel lokalny (ADR 0019): powstaje po nasłuchu TLS, bo `enroll_uri` potrzebuje rzeczywistego portu.
     std::unique_ptr<app::AdminService> admin;
@@ -242,8 +243,11 @@ struct Server::Impl {
           packages(content),
           jobs(db),
           executor(jobs),
-          scheduler(jobs, {app::ScheduleEntry{api::ServerJobKind::gc, "", kGcIntervalMs, 0}},
-                    static_cast<std::uint64_t>(system_now())),
+          scheduler(
+              jobs,
+              {app::ScheduleEntry{api::ServerJobKind::gc, "", kGcIntervalMs, 0},
+               app::ScheduleEntry{api::ServerJobKind::gog_verify, "", kGcIntervalMs, 0}},  // raz na dobę
+              static_cast<std::uint64_t>(system_now())),
           job_tick(opt.job_tick) {
         app::AuthConfig auth_cfg;
         auth_cfg.server_id = server_id;
@@ -295,6 +299,9 @@ struct Server::Impl {
             [this] { return now(); });
         gog_ingest->set_gate([this] { return adopt->ingest_allowed(); });
         executor.on(api::ServerJobKind::gog_adopt, [this](app::JobContext& c) { return adopt->step(c); });
+        gog_verify = std::make_unique<gog::GogVerify>(db, content, jobs, [this] { return now(); });
+        executor.on(api::ServerJobKind::gog_verify,
+                    [this](app::JobContext& c) { return gog_verify->step(c); });
     }
 
     // Pętla zadań w tle (ARCHITECTURE §5): jedna paczka pod `db_mutex`, muteks zwalniany między paczkami.
@@ -398,15 +405,17 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
         const std::uint16_t port = impl->server->bound().front().port();
         impl->admin = std::make_unique<app::AdminService>(
             impl->accounts, *impl->auth, impl->secrets, impl->jobs,
-            app::AdminConfig{impl->server_id,
-                             impl->tls.spki_sha256,
-                             cfg.hosts.front(),
-                             port,
-                             {api::ServerJobKind::gc},  // rodzaje z obsługą zarejestrowaną w `executor`
-                             cfg.data_dir},
+            app::AdminConfig{
+                impl->server_id,
+                impl->tls.spki_sha256,
+                cfg.hosts.front(),
+                port,
+                {api::ServerJobKind::gc, api::ServerJobKind::gog_verify},  // obsługa w `executor`
+                cfg.data_dir},
             [raw] { return raw->now(); });
-        impl->admin_dispatcher = std::make_unique<http::AdminDispatcher>(
-            *impl->admin, impl->gog_auth.get(), impl->gog_sync.get(), impl->adopt.get());
+        impl->admin_dispatcher =
+            std::make_unique<http::AdminDispatcher>(*impl->admin, impl->gog_auth.get(), impl->gog_sync.get(),
+                                                    impl->adopt.get(), impl->gog_verify.get());
         admin_ipc::ServerOptions po;
         po.pipe_name = *options.admin_pipe;
         po.console_session = options.admin_console_session;

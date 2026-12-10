@@ -97,13 +97,15 @@ TestCase {
     function test_gog_section() {
         AdminState.setSection("gog", [{state: "auth_required", stateText: "wymaga logowania", userId: "48151623",
                                        owned: 954, ingested: 0, refreshed: "2026-12-08 14:02", nextCheck: "—",
-                                       error: "refresh token rejected"}])
+                                       error: "refresh token rejected",
+                                       store: "sprawdzone 3 z 5, naprawy: 2, nieużywane pliki: 1 (0.0 GB)"}])
         var nav = findChild(win.contentItem, "nav")
         tryVerify(function () { return nav.activeFocus })
         for (var i = 0; i < 7; ++i) keyClick(Qt.Key_Down)
         compare(win.section, 7)
         compare(findChild(win.contentItem, "gog_Konto").text, "WYMAGA LOGOWANIA (id 48151623)")
         compare(findChild(win.contentItem, "gog_Produkty").text, "954 posiadane / 0 pobrane")
+        compare(findChild(win.contentItem, "gog_Magazyn").text, "sprawdzone 3 z 5, naprawy: 2, nieużywane pliki: 1 (0.0 GB)")
 
         keyClick(Qt.Key_Right)  // do sekcji GOG
         var page = findChild(win.contentItem, "gogPage")
@@ -114,13 +116,16 @@ TestCase {
         keyClick(Qt.Key_Right)  // SPRAWDŹ BUILDY
         keyClick(Qt.Key_Return)
         compare(AdminState.lastAction, "gogSync:gog_check")
+        keyClick(Qt.Key_Right)  // SPRAWDŹ MAGAZYN
+        keyClick(Qt.Key_Return)
+        compare(AdminState.lastAction, "gogVerify")
         keyClick(Qt.Key_Right)  // ODŁĄCZ: pierwsze naciśnięcie tylko prosi o potwierdzenie
         keyClick(Qt.Key_Return)
-        compare(AdminState.lastAction, "gogSync:gog_check")
+        compare(AdminState.lastAction, "gogVerify")
         keyClick(Qt.Key_Return)
         compare(AdminState.lastAction, "gogDisconnect")
 
-        keyClick(Qt.Key_Left); keyClick(Qt.Key_Left); keyClick(Qt.Key_Left)  // ZALOGUJ
+        keyClick(Qt.Key_Left); keyClick(Qt.Key_Left); keyClick(Qt.Key_Left); keyClick(Qt.Key_Left)  // ZALOGUJ
         keyClick(Qt.Key_Return)
         compare(AdminState.lastAction, "gogLoginStart")
         keyClick(Qt.Key_Down)   // pole adresu

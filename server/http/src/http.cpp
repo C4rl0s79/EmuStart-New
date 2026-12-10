@@ -1008,6 +1008,10 @@ Response AdminDispatcher::handle(const Request& req, std::string_view actor) {
         return reply(adopt_->status(),
                      [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });
     }
+    if (verify_ != nullptr && is(bhttp::verb::get, {"gog", "verify"})) {
+        return reply(verify_->status(),
+                     [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });
+    }
     if (is(bhttp::verb::get, {"library-roots"})) {
         return reply(admin_->library_roots(),
                      [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });
