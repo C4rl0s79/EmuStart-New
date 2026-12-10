@@ -182,6 +182,11 @@ public:
                         .arg(v.bad_total)
                         .arg(v.orphan_files)
                         .arg(static_cast<double>(v.orphan_bytes) / 1e9, 0, 'f', 1);
+        if (v.micro_deleted > 0) {
+            t += QStringLiteral(", mikrochunki usunięte: %1 (%2 MB)")
+                     .arg(v.micro_deleted)
+                     .arg(static_cast<double>(v.micro_bytes) / 1e6, 0, 'f', 1);
+        }
         if (v.job_state) {
             t += QStringLiteral(" — sprawdzanie trwa");
         }

@@ -99,7 +99,7 @@ chunks(sha256 BLOB PK, size INTEGER, csize INTEGER, comp TEXT,  -- ChunkCompress
        verified_at INTEGER,
        loc_sfc BLOB NULL → sfc_containers) WITHOUT ROWID   IDX(loc_file_id), IDX(loc_sfc)  -- migracja 0003; sfc_slice ⇔ loc_sfc i loc_offset
 sfc_containers(sha256 PK, size, chunks BLOB)                  -- migracja 0003: kontener SFC = SHA-256 rozpakowanej treści; chunks = SHA-256 jego chunków gog_chunk po kolei
-gog_verify_state(id PK CHECK = 1, scanned_at, orphan_files, orphan_bytes, bad_total, last_bad_at)  -- migracja 0005 (5b-4a): jeden wiersz, wynik przeglądu katalogów magazynu GOG i licznik napraw; IDX chunks(loc_kind, verified_at)
+gog_verify_state(id PK CHECK = 1, scanned_at, orphan_files, orphan_bytes, bad_total, last_bad_at, micro_deleted, micro_bytes)  -- migracja 0005 (5b-4a): jeden wiersz, wynik przeglądu katalogów magazynu GOG i licznik napraw; IDX chunks(loc_kind, verified_at); migracja 0006 (5b-4b): usunięte mikrochunki GogGui
 chunk_md5c(md5c BLOB, csize INTEGER, size INTEGER, sha256 BLOB NOT NULL,
            PK(md5c, csize, size)) WITHOUT ROWID       -- GOG: MD5 skompresowanego = nazwa pliku w <gog_root>/chunks/ab/cd/ (T-47)
            IDX(sha256)                                -- migracja 0002: serwowanie i GC `gog_chunk` po SHA-256

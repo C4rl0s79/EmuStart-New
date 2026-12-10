@@ -9,6 +9,7 @@
 
 #include "es/crypto/hash.hpp"
 #include "es/crypto/hex.hpp"
+#include "es/manifest/inflate.hpp"
 #include "es/srv/app/db_lock.hpp"
 #include "es/srv/infra/settings_store.hpp"
 
@@ -108,6 +109,20 @@ std::optional<std::vector<std::uint8_t>> read_capped(const fs::path& p, std::uin
     return out;
 }
 
+// SHA-256 treści pliku zlib (najwyżej `max` bajtów przed i po dekompresji); nullopt = brak pliku albo nie
+// zlib.
+std::optional<crypto::Sha256Digest> micro_content(const fs::path& p, std::uint64_t max) {
+    const auto bytes = read_capped(p, max);
+    if (!bytes) {
+        return std::nullopt;
+    }
+    auto data = manifest::inflate_document(*bytes, static_cast<std::size_t>(max));
+    if (!data) {
+        return std::nullopt;
+    }
+    return crypto::sha256(*data);
+}
+
 }  // namespace
 
 infra::DbResult<std::int64_t> GogVerify::interval_ms() {
@@ -156,20 +171,62 @@ JobStep GogVerify::scan(app::JobContext& ctx, int dir, std::int64_t files, std::
             return out;
         });
         std::vector<crypto::Sha256Digest> bad;
+        std::vector<Listed> orphans;
         for (const Listed& f : listed) {
             auto known = store_->gog_chunk_named(f.md5c);
             if (!known) {
                 return retry("baza: " + known.error().message);
             }
             if (!*known) {
-                ++files;
-                bytes += static_cast<std::int64_t>(f.size);
+                orphans.push_back(f);
             } else if ((*known)->csize != f.size) {
                 bad.push_back((*known)->sha256);
             }
         }
         if (!repair(bad, ctx.now())) {
             return retry("baza danych");
+        }
+        // Mikrochunki GogGui (5b-4b): mała sierota, której treść po rozpakowaniu jest wycinkiem SFC w bazie.
+        // shortcut: małe sieroty starszych buildów są czytane w każdym przeglądzie; pamiętać sprawdzone, gdy
+        // pomiar na serwerze pokaże, że to wydłuża przegląd.
+        const auto contents = app::DbLock::unlocked([&] {
+            std::vector<std::optional<crypto::Sha256Digest>> out;
+            out.reserve(orphans.size());
+            for (const Listed& f : orphans) {
+                out.push_back(
+                    f.size <= kMicroMax
+                        ? micro_content(*store_->gog_root() / infra::ContentStore::gog_chunk_rel(f.md5c),
+                                        kMicroMax)
+                        : std::nullopt);
+            }
+            return out;
+        });
+        std::int64_t micro = 0;
+        std::int64_t micro_bytes = 0;
+        for (std::size_t i = 0; i < orphans.size(); ++i) {
+            const Listed& f = orphans[i];
+            auto in_sfc =
+                contents[i] ? store_->is_sfc_slice(*contents[i]) : infra::ContentResult<bool>(false);
+            if (!in_sfc) {
+                return retry("baza: " + in_sfc.error().message);
+            }
+            std::error_code ec;
+            if (*in_sfc && fs::remove(*store_->gog_root() / infra::ContentStore::gog_chunk_rel(f.md5c), ec)) {
+                ++micro;
+                micro_bytes += static_cast<std::int64_t>(f.size);
+                continue;
+            }
+            ++files;
+            bytes += static_cast<std::int64_t>(f.size);
+        }
+        if (micro > 0) {
+            auto m = db_->prepare(
+                "UPDATE gog_verify_state SET micro_deleted = micro_deleted + ?1, micro_bytes = micro_bytes + "
+                "?2 "
+                "WHERE id = 1");
+            if (!m || !m->bind_int(1, micro) || !m->bind_int(2, micro_bytes) || !m->step()) {
+                return retry("baza danych");
+            }
         }
         ++dir;
         const std::string next =
@@ -283,8 +340,9 @@ GogResult<api::GogVerifyStatus> GogVerify::status() {
     out.chunks_total = c->column_int(0);
     out.chunks_verified = c->column_int(1);
     auto st = db_->prepare(
-        "SELECT bad_total, last_bad_at, orphan_files, orphan_bytes, scanned_at FROM gog_verify_state WHERE "
-        "id = 1");
+        "SELECT bad_total, last_bad_at, orphan_files, orphan_bytes, scanned_at, micro_deleted, micro_bytes "
+        "FROM "
+        "gog_verify_state WHERE id = 1");
     if (!st) {
         return std::unexpected(api::ErrorCode::internal);
     }
@@ -302,6 +360,8 @@ GogResult<api::GogVerifyStatus> GogVerify::status() {
         if (!st->column_is_null(4)) {
             out.scanned_at = st->column_int(4);
         }
+        out.micro_deleted = st->column_int(5);
+        out.micro_bytes = st->column_int(6);
     }
     auto j = db_->prepare(
         "SELECT state FROM jobs WHERE kind = 'gog_verify' AND state IN ('queued', 'running', 'paused') LIMIT "

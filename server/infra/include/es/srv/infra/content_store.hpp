@@ -297,6 +297,8 @@ public:
     // pusta lista — następny przebieg). Zwraca id produktów (`gog:<pid>` → `pid`), których wersja `current`
     // używa chunka wprost albo przez wycinek SFC kontenera.
     [[nodiscard]] ContentResult<std::vector<std::string>> drop_gog_chunk(const crypto::Sha256Digest& sha);
+    // Czy treść o tym SHA-256 jest wycinkiem SFC w bazie (`sfc_slice`, 5b-4b: mikrochunek GogGui zbędny).
+    [[nodiscard]] ContentResult<bool> is_sfc_slice(const crypto::Sha256Digest& sha);
     // Czy trwa wysyłka chunka do klienta (bramka zadań w tle).
     [[nodiscard]] bool serving() const { return leases_.any(); }
 

@@ -5,6 +5,35 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 5b-4b — sprzątanie mikrochunków SFC po przejęciu (2026-12-10, zaakceptowany)
+
+Źródło: ADR 0016 „Kontener małych plików (SFC)”, decyzja użytkownika 2026-11-30 (sprzątanie domyślnie włączone),
+5b-4a. Serwer nie pobiera mikrochunków plików z `sfcRef` (5a), więc po przejęciu archiwum GogGui wszystkie jego
+mikrochunki są plikami bez wiersza w bazie (sierotami). Mikrochunek rozpoznaje się po treści: po rozpakowaniu ma
+ten sam SHA-256 co wycinek SFC zapisany w bazie (`chunks.loc_kind = 'sfc_slice'`) — mocniej niż MD5 z ADR.
+
+Zmiany:
+- `GogVerify` faza `scan`: sierota o rozmiarze do 64 KiB jest czytana i rozpakowywana (zlib, limit 64 KiB po
+  dekompresji, bez `db_mutex`); SHA-256 treści = SHA-256 wycinka `sfc_slice` → plik usunięty (treść serwowana
+  z kontenera SFC). Inna treść, zły strumień albo większy plik → zostaje i jest liczony jako sierota, jak dotąd.
+- `gog_verify_state`: `micro_deleted`, `micro_bytes` (migracja 0006); `GogVerifyStatus` i panel: „mikrochunki
+  usunięte: N (… MB)”.
+- ADR 0016: wpis rewizji (kryterium SHA-256 wycinka zamiast MD5, sprzątanie w przeglądzie `gog_verify`, bez
+  osobnego dziennika `gc_runs`: usuwany jest tylko plik bez wiersza w bazie, którego treść jest w SFC).
+
+Testy: na pobranej grze z SFC (atrapa CDN): mikrochunek pliku z `sfcRef` dołożony jako sierota → usunięty i
+policzony; sierota o innej treści, uszkodzony mikrochunek (zły zlib) i plik ponad 64 KiB → zostają; wycinek nadal
+serwowany; ponowny przegląd nic nie usuwa. Próba na żywo: brak prawdziwego SFC w sztucznym magazynie, więc tylko
+licznik 0 w panelu; prawdziwe działanie po przejęciu na komputerze serwera.
+
+Czego NIE dotyka: sierot starszych buildów (decyzja po pomiarze na prawdziwym archiwum), chunków z wierszem w
+bazie, `gc`, pobierania.
+
+**Wykonanie (2026-12-10):** `GogVerify::scan` zbiera sieroty, czyta i rozpakowuje te do `kMicroMax` bez
+`db_mutex` (`micro_content`: `inflate_document` z limitem, SHA-256), pod blokadą `ContentStore::is_sfc_slice` →
+usunięcie pliku i licznik; migracja 0006, `GogVerifyStatus.micro_deleted/micro_bytes`, panel „mikrochunki
+usunięte”, ADR 0016 wpis rewizji. Testy: debug 616/616, ASan 613/613, clang-tidy, lintery.
+
 ### Plan: Etap 5b-4a — weryfikacja magazynu GOG w tle i naprawa (2026-12-10, zaakceptowany)
 
 Źródło: ADR 0016 „Weryfikacja archiwum GOG w tle”. Decyzje użytkownika (2026-12-10):
