@@ -22,6 +22,7 @@ namespace fs = std::filesystem;
 namespace json = boost::json;
 
 constexpr std::string_view kFormat = "goggui-depot-archive";
+constexpr std::string_view kServerFormat = "es-server-gog-store";
 constexpr std::int64_t kVersion = 1;
 constexpr std::size_t kMaxRecordBytes = std::size_t{1} << 20U;
 
@@ -117,7 +118,7 @@ bool pending_cleanup(std::string_view phase) noexcept {
     return phase == "committed" || phase == "cleanup" || phase == "cleanup_failed";
 }
 
-ArchiveResult<GogGuiArchive> GogGuiArchive::open(fs::path root) {
+ArchiveResult<GogGuiArchive> GogGuiArchive::open(fs::path root, std::string_view server_id) {
     auto text = read_file(root / "archive.json", kMaxRecordBytes);
     if (!text) {
         return std::unexpected(std::move(text.error()));
@@ -128,7 +129,9 @@ ArchiveResult<GogGuiArchive> GogGuiArchive::open(fs::path root) {
     auto v = parse_json(**text);
     const json::object* o = v ? v->if_object() : nullptr;
     const json::value* ver = o == nullptr ? nullptr : o->if_contains("version");
-    if (o == nullptr || str_field(*o, "format") != kFormat) {
+    const bool ours = o != nullptr && !server_id.empty() && str_field(*o, "format") == kServerFormat &&
+                      str_field(*o, "server_id") == server_id;
+    if (o == nullptr || (str_field(*o, "format") != kFormat && !ours)) {
         return fail(ArchiveErrc::unsupported_format, "archive.json: obcy format");
     }
     if (ver == nullptr || !ver->is_int64() || ver->get_int64() != kVersion) {

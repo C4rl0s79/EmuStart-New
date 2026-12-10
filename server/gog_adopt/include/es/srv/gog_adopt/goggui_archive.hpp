@@ -65,8 +65,10 @@ enum class ChunkState { ok, missing, corrupt };
 
 class GogGuiArchive {
 public:
-    // `root` = katalog `_depots`. `archive.json`: `goggui-depot-archive`, wersja 1.
-    [[nodiscard]] static ArchiveResult<GogGuiArchive> open(std::filesystem::path root);
+    // `root` = katalog `_depots`. `archive.json`: `goggui-depot-archive`, wersja 1, albo (przejęcie w toku,
+    // `server_id` niepusty) znacznik tego serwera `es-server-gog-store` v1 z tym `server_id`.
+    [[nodiscard]] static ArchiveResult<GogGuiArchive> open(std::filesystem::path root,
+                                                           std::string_view server_id = {});
 
     [[nodiscard]] const std::filesystem::path& root() const noexcept { return root_; }
     [[nodiscard]] ArchiveResult<ArchiveScan> scan() const;

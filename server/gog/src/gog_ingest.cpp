@@ -106,7 +106,7 @@ bool GogIngest::create_store(const fs::path& root) {
 }
 
 bool GogIngest::ready() const {
-    return store_->gog_root() && store_ready(*store_->gog_root());
+    return store_->gog_root() && store_ready(*store_->gog_root()) && (!gate_ || gate_());
 }
 
 fs::path GogIngest::work_dir(const std::string& pid) const {

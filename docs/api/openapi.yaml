@@ -1621,6 +1621,10 @@ components:
       description: (C-2), adopt_records.state (przejęcie GogGui).
       type: string
       enum: [pending, importing, imported, incomplete, skipped, failed]
+    GogAdoptPhase:
+      description: (C-2), gog_adoption.phase (dziennik przejęcia, ADR 0016).
+      type: string
+      enum: [checked, marked, moving, moved, cleaned, indexing, done]
     DatKind:
       description: (C-2), dat_sources.kind.
       type: string
@@ -2780,10 +2784,9 @@ components:
       required: [root_id]
       additionalProperties: false
       properties:
-        root_id: {$ref: '#/components/schemas/Id64'}
-        target:
-          allOf: [{$ref: '#/components/schemas/ServerAbsPath'}]
-          description: Katalog docelowy w magazynie serwera; domyślnie <server_data>\store\gog (<server_data>\store\gog). Ten sam wolumin co root_id, nie może istnieć.
+        root_id:
+          allOf: [{$ref: '#/components/schemas/Id64'}]
+          description: Korzeń kind = gog. Cel to zawsze <server_data>\store\gog (ten sam wolumin, nie może istnieć).
     ImportRecord:
       type: object
       required: [product_id, build_id, state, chunks_total, chunks_done, bytes_done]
@@ -2798,12 +2801,18 @@ components:
         error: {anyOf: [{type: string, maxLength: 512}, {type: 'null'}]}
     GogAdoptStatus:
       type: object
-      required: [root_id, root, state, job_id, started_at, counts, bytes_done]
+      required: [root_id, root, state, phase, job_id, started_at, error, counts, bytes_done]
       additionalProperties: false
       properties:
         root_id: {$ref: '#/components/schemas/Id64'}
         root: {$ref: '#/components/schemas/ServerAbsPath'}
         state: {$ref: '#/components/schemas/ServerJobState'}
+        phase:
+          anyOf: [{$ref: '#/components/schemas/GogAdoptPhase'}, {type: 'null'}]
+          description: Ostatnia faza zapisana przed krokiem; null = zadanie jeszcze nie ruszyło.
+        error:
+          anyOf: [{type: string, maxLength: 512}, {type: 'null'}]
+          description: Komunikat ostatniego błędu zadania (np. zamknij programy korzystające z archiwum).
         job_id: {$ref: '#/components/schemas/Id64'}
         started_at: {$ref: '#/components/schemas/UnixMs'}
         finished_at: {anyOf: [{$ref: '#/components/schemas/UnixMs'}, {type: 'null'}]}

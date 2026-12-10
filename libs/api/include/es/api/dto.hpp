@@ -460,6 +460,39 @@ struct LibraryRootCreate {
     friend bool operator==(const LibraryRootCreate&, const LibraryRootCreate&) = default;
 };
 
+// `POST /admin/gog/adopt`: korzeń `gog` do przejęcia; cel to zawsze `<server_data>\store\gog`.
+struct GogAdoptRequest {
+    std::int64_t root_id = 0;
+
+    friend bool operator==(const GogAdoptRequest&, const GogAdoptRequest&) = default;
+};
+
+struct GogAdoptCounts {
+    int products_total = 0;
+    int imported = 0;
+    int incomplete = 0;
+    int skipped = 0;
+    int failed = 0;
+
+    friend bool operator==(const GogAdoptCounts&, const GogAdoptCounts&) = default;
+};
+
+// Stan przejęcia; `counts`, `bytes_done` = 0 do indeksowania (5b-3), bez stronicowania rekordów.
+struct GogAdoptStatus {
+    std::int64_t root_id = 0;
+    std::string root;
+    ServerJobState state = ServerJobState::queued;
+    std::optional<GogAdoptPhase> phase;
+    std::int64_t job_id = 0;
+    std::int64_t started_at = 0;
+    std::optional<std::int64_t> finished_at;
+    std::optional<std::string> error;
+    GogAdoptCounts counts;
+    std::int64_t bytes_done = 0;
+
+    friend bool operator==(const GogAdoptStatus&, const GogAdoptStatus&) = default;
+};
+
 struct AdminDevice {
     std::int64_t id = 0;
     std::int64_t user_id = 0;
@@ -652,6 +685,8 @@ struct SettingsPatch {
 [[nodiscard]] ParseResult<LibraryRootCreate> parse_library_root_create(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<LibraryRoot> parse_library_root(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<LibraryRootList> parse_library_root_list(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<GogAdoptRequest> parse_gog_adopt_request(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<GogAdoptStatus> parse_gog_adopt_status(std::string_view body) noexcept;
 
 [[nodiscard]] std::string to_json(const AdminUser& value);
 [[nodiscard]] std::string to_json(const AdminUserPage& value);
@@ -665,6 +700,8 @@ struct SettingsPatch {
 [[nodiscard]] std::string to_json(const LibraryRoot& value);
 [[nodiscard]] std::string to_json(const LibraryRootList& value);
 [[nodiscard]] std::string to_json(const LibraryRootCreate& value);
+[[nodiscard]] std::string to_json(const GogAdoptRequest& value);
+[[nodiscard]] std::string to_json(const GogAdoptStatus& value);
 [[nodiscard]] std::string to_json(const SecretPut& value);
 [[nodiscard]] std::string to_json(const GogLoginStart& value);
 [[nodiscard]] std::string to_json(const GogLoginFinish& value);

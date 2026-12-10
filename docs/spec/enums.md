@@ -48,6 +48,7 @@ Stan: Etap 1, rewizja 2026-11-25 (z PODSUMOWANIE częściami 7–8). Jedno źró
 | `ChunkLocation` | `store`, `gog_chunk`, `root_file`, `sfc_slice` | `chunks.loc_kind`: magazyn serwera, plik chunka w magazynie GOG, zakres pliku w korzeniu, wycinek kontenera SFC (ADR 0016) |
 | `RootFileState` | `ok`, `changed`, `missing` | `file_objects.state` (ADR 0016) |
 | `ImportRecordState` | `pending`, `importing`, `imported`, `incomplete`, `skipped`, `failed` | `adopt_records.state` (przejęcie GogGui) |
+| `GogAdoptPhase` | `checked`, `marked`, `moving`, `moved`, `cleaned`, `indexing`, `done` | `gog_adoption.phase` (dziennik przejęcia, ADR 0016) |
 | `DatKind` | `no_intro`, `redump`, `mame`, `fbneo`, `libretro_rdb` | `dat_sources.kind` |
 | `BiosVerification` | `verified`, `unverified`, `mismatch` | `bios_files.verified` |
 | `GameFlag` (bitmaska) | `has_dlc`, `has_extras`, `multi_disc`, `needs_bios`, `multi_variant` | `games.flags`, `LibraryItem.flags`, `client.library.flags` (bit = pozycja w X-macro) |

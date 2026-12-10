@@ -117,6 +117,8 @@
     X(ok) X(changed) X(missing)
 #define ES_IMPORT_RECORD_STATE(X) \
     X(pending) X(importing) X(imported) X(incomplete) X(skipped) X(failed)
+#define ES_GOG_ADOPT_PHASE(X) \
+    X(checked) X(marked) X(moving) X(moved) X(cleaned) X(indexing) X(done)
 #define ES_DAT_KIND(X) \
     X(no_intro) X(redump) X(mame) X(fbneo) X(libretro_rdb)
 #define ES_BIOS_VERIFICATION(X) \
@@ -198,6 +200,7 @@
     E(ChunkLocation, ES_CHUNK_LOCATION) \
     E(RootFileState, ES_ROOT_FILE_STATE) \
     E(ImportRecordState, ES_IMPORT_RECORD_STATE) \
+    E(GogAdoptPhase, ES_GOG_ADOPT_PHASE) \
     E(DatKind, ES_DAT_KIND) \
     E(BiosVerification, ES_BIOS_VERIFICATION) \
     E(GameFlag, ES_GAME_FLAG) \

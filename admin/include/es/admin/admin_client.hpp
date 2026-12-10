@@ -64,6 +64,9 @@ public:
     [[nodiscard]] AdminResult<api::LibraryRoot> create_library_root(api::LibraryRootKind kind,
                                                                     std::string path);
     [[nodiscard]] AdminResult<void> delete_library_root(std::int64_t root_id);
+    // Przejęcie archiwum GogGui (5b-2): start (202) i stan; brak przejęcia → status 404.
+    [[nodiscard]] AdminResult<api::GogAdoptStatus> start_gog_adopt(std::int64_t root_id);
+    [[nodiscard]] AdminResult<api::GogAdoptStatus> gog_adopt_status();
 
     // Kanał zdarzeń w nowym połączeniu (to połączenie zostaje dla wywołań).
     [[nodiscard]] AdminResult<srv::admin_ipc::PipeClient::Events> open_events();
