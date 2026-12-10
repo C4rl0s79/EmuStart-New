@@ -6,7 +6,9 @@
 //   (`DiskGate`) zadanie czeka `kWaitMs`;
 // - `scan` (warstwa 2): jeden katalog `chunks/<ab>/` na krok; rozmiar z listy katalogu, bez otwierania
 // plików;
-//   plik bez wiersza w `chunk_md5c` = sierota (tylko liczona), rozmiar różny od `csize` = chunk zły;
+//   plik bez wiersza w `chunk_md5c` = sierota (tylko liczona), rozmiar różny od `csize` = chunk zły; sierota
+//   do `kMicroMax`, której treść po rozpakowaniu jest wycinkiem SFC w bazie (`sfc_slice`), to mikrochunek
+//   GogGui: usuwany (5b-4b; treść serwowana z kontenera);
 // - `content` (warstwa 3): paczki chunków z `verified_at` starszym niż `gog.verify_interval` dni; MD5
 // surowych
 //   bajtów = nazwa, rozmiar = `csize` → `verified_at`.
@@ -34,7 +36,8 @@ class GogVerify {
 public:
     static constexpr std::size_t kBatchFiles = 256;
     static constexpr std::uint64_t kBatchBytes = std::uint64_t{64} << 20U;
-    static constexpr domain::UnixMs kWaitMs = 5'000;  // ponowna próba bramki
+    static constexpr domain::UnixMs kWaitMs = 5'000;                      // ponowna próba bramki
+    static constexpr std::uint64_t kMicroMax = std::uint64_t{64} << 10U;  // mikrochunek SFC (5b-4b)
 
     GogVerify(infra::Database& db, infra::ContentStore& store, infra::JobStore& jobs,
               std::function<domain::UnixMs()> now, domain::DiskGate gate = domain::DiskGate{})

@@ -503,6 +503,8 @@ struct GogVerifyStatus {
     std::int64_t orphan_files = 0;
     std::int64_t orphan_bytes = 0;
     std::optional<std::int64_t> scanned_at;
+    std::int64_t micro_deleted = 0;  // mikrochunki GogGui usunięte (treść w kontenerze SFC, 5b-4b)
+    std::int64_t micro_bytes = 0;
     std::optional<ServerJobState> job_state;  // nullopt = brak aktywnego zadania `gog_verify`
 
     friend bool operator==(const GogVerifyStatus&, const GogVerifyStatus&) = default;

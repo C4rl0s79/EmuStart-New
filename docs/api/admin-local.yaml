@@ -509,7 +509,7 @@ paths:
       tags: [admin-library]
       summary: Stan weryfikacji magazynu GOG w tle (5b-4a)
       description: |
-        Zadanie `gog_verify` (raz na dobę i ręcznie przez `POST /admin/jobs`) przegląda katalogi `chunks/` (rozmiar z listy, sieroty = pliki bez wiersza w bazie, tylko liczone) i treść chunków `gog_chunk` z `verified_at` starszym niż `gog.verify_interval` dni (MD5 surowych bajtów = nazwa pliku). Zły chunk jest usuwany, a gry, których wersja `current` go używa, wracają do pobrania (`gog_ingest`, brakujący chunk z CDN). Odczyty czekają, gdy trwa wysyłka chunków do klientów albo rośnie opóźnienie dysku (ADR 0016). 404 = brak magazynu GOG.
+        Zadanie `gog_verify` (raz na dobę i ręcznie przez `POST /admin/jobs`) przegląda katalogi `chunks/` (rozmiar z listy, sieroty = pliki bez wiersza w bazie, tylko liczone; mała sierota, której treść po rozpakowaniu jest wycinkiem SFC w bazie, to mikrochunek GogGui i jest usuwana — 5b-4b) i treść chunków `gog_chunk` z `verified_at` starszym niż `gog.verify_interval` dni (MD5 surowych bajtów = nazwa pliku). Zły chunk jest usuwany, a gry, których wersja `current` go używa, wracają do pobrania (`gog_ingest`, brakujący chunk z CDN). Odczyty czekają, gdy trwa wysyłka chunków do klientów albo rośnie opóźnienie dysku (ADR 0016). 404 = brak magazynu GOG.
       x-es-requires: {auth: local}
       x-es-errors: [not_found]
       responses:

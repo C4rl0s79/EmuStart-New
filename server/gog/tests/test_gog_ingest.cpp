@@ -1761,3 +1761,54 @@ TEST_CASE("GogVerify: przeglad katalogow, MD5 chunkow, naprawa ponownym pobranie
           std::to_string(f.clock + es::srv::gog::GogVerify::kWaitMs));
     CHECK_FALSE(f.executor.run_one(f.clock).value().has_value());  // przed terminem nic nie rusza
 }
+
+TEST_CASE("GogVerify 5b-4b: mikrochunek GogGui z trescia w SFC usuniety, inne sieroty zostaja",
+          "[fast][gog][verify][sfc]") {
+    Fixture f;
+    SfcGame g;
+    g.install(f);
+    f.login();
+    f.start();
+    f.drain();
+    es::srv::gog::GogVerify verify{f.db, f.store, f.jobs, [&f] { return f.clock; }};
+    f.executor.on(ServerJobKind::gog_verify, [&](es::srv::app::JobContext& c) { return verify.step(c); });
+    const auto chunks = f.dir.path / "store" / "gog" / "chunks";
+    const auto put = [](const std::filesystem::path& p, std::string_view data) {
+        std::filesystem::create_directories(p.parent_path());
+        std::ofstream(p, std::ios::binary) << data;
+    };
+    // Mikrochunki z archiwum GogGui (serwer ich nie pobrał): s1 i s2 mają treść w kontenerze.
+    put(chunks / galaxy(g.s1.md5c), g.s1.z);
+    put(chunks / galaxy(g.s2.md5c), g.s2.z);
+    const Chunk other{"stary build, inna tresc"};
+    put(chunks / galaxy(other.md5c), other.z);  // zlib, ale nie wycinek: zostaje
+    const std::string not_zlib = md5_hex("nie zlib");
+    put(chunks / galaxy(not_zlib), "nie zlib");  // zły strumień: zostaje
+    const Chunk big{std::string(70 * 1024, 'q') + "x"};
+    put(chunks / galaxy(big.md5c), big.z + std::string(70 * 1024, 'z'));  // ponad 64 KiB: nieczytany, zostaje
+
+    REQUIRE(f.jobs.enqueue(ServerJobKind::gog_verify, "", 0, f.clock, f.clock).has_value());
+    f.drain();
+    auto s = verify.status().value();
+    CHECK(s.micro_deleted == 2);
+    CHECK(s.micro_bytes == static_cast<std::int64_t>(g.s1.z.size() + g.s2.z.size()));
+    CHECK(s.orphan_files == 3);
+    CHECK(s.bad_total == 0);
+    CHECK_FALSE(std::filesystem::exists(chunks / galaxy(g.s1.md5c)));
+    CHECK_FALSE(std::filesystem::exists(chunks / galaxy(g.s2.md5c)));
+    CHECK(std::filesystem::exists(chunks / galaxy(other.md5c)));
+    CHECK(std::filesystem::exists(chunks / galaxy(not_zlib)));
+    CHECK(std::filesystem::exists(chunks / galaxy(big.md5c)));
+    CHECK(std::filesystem::exists(chunks / galaxy(g.box.md5c)));  // kontener z wierszem nietknięty
+    // Wycinek nadal serwowany z kontenera.
+    auto slice = f.store.find_chunk(es::crypto::sha256(g.s2.data));
+    REQUIRE(slice.has_value());
+    REQUIRE(slice->has_value());
+    CHECK((*slice)->location == es::api::ChunkLocation::sfc_slice);
+
+    REQUIRE(f.jobs.enqueue(ServerJobKind::gog_verify, "", 0, f.clock, f.clock).has_value());
+    f.drain();
+    s = verify.status().value();
+    CHECK(s.micro_deleted == 2);  // drugi przegląd nic nie usuwa
+    CHECK(s.orphan_files == 3);
+}

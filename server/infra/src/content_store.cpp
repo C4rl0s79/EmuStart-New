@@ -1549,4 +1549,16 @@ ContentResult<std::vector<std::string>> ContentStore::drop_gog_chunk(const Diges
     return out;
 }
 
+ContentResult<bool> ContentStore::is_sfc_slice(const Digest& sha) {
+    auto s = db_->prepare("SELECT 1 FROM chunks WHERE sha256 = ?1 AND loc_kind = 'sfc_slice'");
+    const auto query = [&]() -> DbResult<bool> {
+        ES_TRY(s);
+        ES_TRY(s->bind_blob(1, bytes_of(sha)));
+        auto row = first_row(s);
+        ES_TRY(row);
+        return *row;
+    };
+    return query().transform_error(from_db);
+}
+
 }  // namespace es::srv::infra

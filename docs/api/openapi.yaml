@@ -2801,7 +2801,7 @@ components:
         error: {anyOf: [{type: string, maxLength: 512}, {type: 'null'}]}
     GogVerifyStatus:
       type: object
-      required: [chunks_total, chunks_verified, bad_total, last_bad_at, orphan_files, orphan_bytes, scanned_at, job_state]
+      required: [chunks_total, chunks_verified, bad_total, last_bad_at, orphan_files, orphan_bytes, scanned_at, micro_deleted, micro_bytes, job_state]
       additionalProperties: false
       properties:
         chunks_total: {type: integer, minimum: 0, description: Chunki gog_chunk w bazie.}
@@ -2811,6 +2811,8 @@ components:
         orphan_files: {type: integer, minimum: 0, description: Pliki chunków bez wiersza w bazie z ostatniego przeglądu (tylko liczone).}
         orphan_bytes: {$ref: '#/components/schemas/Bytes'}
         scanned_at: {anyOf: [{$ref: '#/components/schemas/UnixMs'}, {type: 'null'}], description: Koniec ostatniego przeglądu katalogów.}
+        micro_deleted: {type: integer, minimum: 0, description: Mikrochunki GogGui usunięte od początku (treść = wycinek SFC w bazie, 5b-4b).}
+        micro_bytes: {$ref: '#/components/schemas/Bytes'}
         job_state:
           anyOf: [{$ref: '#/components/schemas/ServerJobState'}, {type: 'null'}]
           description: Stan aktywnego zadania gog_verify; null = brak.

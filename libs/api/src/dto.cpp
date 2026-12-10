@@ -2622,7 +2622,7 @@ ParseResult<GogVerifyStatus> parse_gog_verify_status(std::string_view body) noex
     return parse_dto<GogVerifyStatus>(body, kMaxResponseBody, [](const json::value& v) {
         Scope o(v, "",
                 {"chunks_total", "chunks_verified", "bad_total", "last_bad_at", "orphan_files",
-                 "orphan_bytes", "scanned_at", "job_state"});
+                 "orphan_bytes", "scanned_at", "micro_deleted", "micro_bytes", "job_state"});
         GogVerifyStatus out;
         out.chunks_total = o->unix_ms("chunks_total");  // liczba ≥ 0 w zakresie id
         out.chunks_verified = o->unix_ms("chunks_verified");
@@ -2633,6 +2633,8 @@ ParseResult<GogVerifyStatus> parse_gog_verify_status(std::string_view body) noex
         out.orphan_bytes = o->unix_ms("orphan_bytes");
         o->require_present("scanned_at");
         out.scanned_at = o->unix_ms_opt("scanned_at");
+        out.micro_deleted = o->unix_ms("micro_deleted");
+        out.micro_bytes = o->unix_ms("micro_bytes");
         o->require_present("job_state");
         out.job_state = o->enum_opt<ServerJobState>("job_state");
         o.done();
@@ -2652,6 +2654,8 @@ std::string to_json(const GogVerifyStatus& v) {
                              {"orphan_files", v.orphan_files},
                              {"orphan_bytes", v.orphan_bytes},
                              {"scanned_at", opt_value(v.scanned_at)},
+                             {"micro_deleted", v.micro_deleted},
+                             {"micro_bytes", v.micro_bytes},
                              {"job_state", state}});
 }
 
