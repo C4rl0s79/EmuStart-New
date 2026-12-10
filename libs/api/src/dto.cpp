@@ -2618,6 +2618,43 @@ std::string to_json(const GogAdoptRequest& v) {
     return dump(json::object{{"root_id", v.root_id}});
 }
 
+ParseResult<GogVerifyStatus> parse_gog_verify_status(std::string_view body) noexcept {
+    return parse_dto<GogVerifyStatus>(body, kMaxResponseBody, [](const json::value& v) {
+        Scope o(v, "",
+                {"chunks_total", "chunks_verified", "bad_total", "last_bad_at", "orphan_files",
+                 "orphan_bytes", "scanned_at", "job_state"});
+        GogVerifyStatus out;
+        out.chunks_total = o->unix_ms("chunks_total");  // liczba ≥ 0 w zakresie id
+        out.chunks_verified = o->unix_ms("chunks_verified");
+        out.bad_total = o->unix_ms("bad_total");
+        o->require_present("last_bad_at");
+        out.last_bad_at = o->unix_ms_opt("last_bad_at");
+        out.orphan_files = o->unix_ms("orphan_files");
+        out.orphan_bytes = o->unix_ms("orphan_bytes");
+        o->require_present("scanned_at");
+        out.scanned_at = o->unix_ms_opt("scanned_at");
+        o->require_present("job_state");
+        out.job_state = o->enum_opt<ServerJobState>("job_state");
+        o.done();
+        return out;
+    });
+}
+
+std::string to_json(const GogVerifyStatus& v) {
+    json::value state = nullptr;
+    if (v.job_state) {
+        state = std::string(to_string(*v.job_state));
+    }
+    return dump(json::object{{"chunks_total", v.chunks_total},
+                             {"chunks_verified", v.chunks_verified},
+                             {"bad_total", v.bad_total},
+                             {"last_bad_at", opt_value(v.last_bad_at)},
+                             {"orphan_files", v.orphan_files},
+                             {"orphan_bytes", v.orphan_bytes},
+                             {"scanned_at", opt_value(v.scanned_at)},
+                             {"job_state", state}});
+}
+
 std::string to_json(const GogAdoptStatus& v) {
     json::value phase = nullptr;
     if (v.phase) {

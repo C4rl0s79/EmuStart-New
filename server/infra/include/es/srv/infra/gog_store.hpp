@@ -106,6 +106,9 @@ public:
     [[nodiscard]] DbResult<std::optional<std::string>> new_build(std::string_view product_id);
     // Build pobrany: `current_build_id`, stan buildu `ingested`, `last_error` czyszczony.
     [[nodiscard]] DbResult<void> finish_ingest(std::string_view product_id, std::string_view build_id);
+    // Naprawa (5b-4a): pobrany build gry wraca do stanu `new`, więc `gog_ingest` pobierze go ponownie (chunki
+    // z dysku, brakujące z CDN). false = gra bez pobranego buildu.
+    [[nodiscard]] DbResult<bool> reingest(std::string_view product_id);
     // Błąd pobierania widoczny w panelu (`gog_products.last_error`); build zostaje `new`.
     [[nodiscard]] DbResult<void> set_error(std::string_view product_id, std::string_view error);
     // Posiadane DLC (`owned = 1`, `kind = dlc`) gry `base_product_id`.

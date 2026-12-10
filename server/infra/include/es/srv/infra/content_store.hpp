@@ -76,6 +76,11 @@ using ChunkLease = std::shared_ptr<const void>;
 class ReadLeases {
 public:
     [[nodiscard]] ChunkLease acquire(const crypto::Sha256Digest& sha);
+    // Czy jakikolwiek chunk jest teraz czytany (wysyłka do klienta); bramka zadań w tle.
+    [[nodiscard]] bool any() const {
+        const std::scoped_lock lock(mutex_);
+        return !counts_.empty();
+    }
     // `remove` wołane pod blokadą dzierżaw, tylko gdy chunk nie jest czytany: nowa dzierżawa nie wejdzie
     // między sprawdzeniem a usunięciem. Zwraca, czy wołano `remove`.
     template <class Remove>
@@ -91,7 +96,7 @@ public:
 private:
     void release(const crypto::Sha256Digest& sha) noexcept;
 
-    std::mutex mutex_;
+    mutable std::mutex mutex_;
     std::map<crypto::Sha256Digest, int> counts_;
 };
 
@@ -166,6 +171,13 @@ private:
     std::list<std::pair<crypto::Sha256Digest, std::shared_ptr<const std::vector<std::uint8_t>>>>
         lru_;  // najnowszy z przodu
     std::map<crypto::Sha256Digest, decltype(lru_)::iterator> index_;
+};
+
+// Chunk `gog_chunk` do weryfikacji w tle (ADR 0016, warstwa 3): plik `<gog_root>/chunks/…/<md5c>`.
+struct GogVerifyItem {
+    crypto::Sha256Digest sha256{};
+    crypto::Md5Digest md5c{};
+    std::uint64_t csize = 0;
 };
 
 // Chunk GOG (ADR 0016, `gog_chunk`): blob zlib z CDN pod `<gog_root>/chunks/<ab>/<cd>/<md5c>`, klucz dedupe
@@ -271,6 +283,23 @@ public:
     // Plik w korzeniu zmieniony poza serwerem (`open_chunk` → `invalid`): stan `changed`, chunki nie są
     // serwowane.
     [[nodiscard]] ContentResult<void> mark_root_file_changed(domain::Id file_object);
+    // ------------------------------------------------------------------ weryfikacja w tle (5b-4a)
+    // Chunki `gog_chunk` z `verified_at` pustym albo `< before`, najpierw nigdy niesprawdzone, potem
+    // najstarsze; najwyżej `limit` plików i (poza pierwszym) `max_bytes` bajtów, posortowane po nazwie pliku.
+    [[nodiscard]] ContentResult<std::vector<GogVerifyItem>> gog_verify_batch(domain::UnixMs before,
+                                                                             std::size_t limit,
+                                                                             std::uint64_t max_bytes);
+    [[nodiscard]] ContentResult<void> mark_verified(std::span<const crypto::Sha256Digest> chunks,
+                                                    domain::UnixMs now);
+    // Chunk o nazwie pliku `md5c` (przegląd katalogów); nullopt = plik bez wiersza (sierota).
+    [[nodiscard]] ContentResult<std::optional<GogVerifyItem>> gog_chunk_named(const crypto::Md5Digest& md5c);
+    // Zły chunk: wiersze `chunks`, `chunk_md5c` i plik(i) usunięte (jeśli nikt go nie czyta; inaczej nic i
+    // pusta lista — następny przebieg). Zwraca id produktów (`gog:<pid>` → `pid`), których wersja `current`
+    // używa chunka wprost albo przez wycinek SFC kontenera.
+    [[nodiscard]] ContentResult<std::vector<std::string>> drop_gog_chunk(const crypto::Sha256Digest& sha);
+    // Czy trwa wysyłka chunka do klienta (bramka zadań w tle).
+    [[nodiscard]] bool serving() const { return leases_.any(); }
+
     // Dedupe: SHA-256 chunka o kluczu `(md5c, csize, size)` z wierszem w `chunks`; nullopt = brak.
     [[nodiscard]] ContentResult<std::optional<crypto::Sha256Digest>> find_gog_chunk(
         const crypto::Md5Digest& md5c, std::uint64_t csize, std::uint64_t size);

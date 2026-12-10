@@ -67,6 +67,8 @@ public:
     // Przejęcie archiwum GogGui (5b-2): start (202) i stan; brak przejęcia → status 404.
     [[nodiscard]] AdminResult<api::GogAdoptStatus> start_gog_adopt(std::int64_t root_id);
     [[nodiscard]] AdminResult<api::GogAdoptStatus> gog_adopt_status();
+    // Weryfikacja magazynu GOG w tle (5b-4a); 404 = brak magazynu GOG.
+    [[nodiscard]] AdminResult<api::GogVerifyStatus> gog_verify_status();
 
     // Kanał zdarzeń w nowym połączeniu (to połączenie zostaje dla wywołań).
     [[nodiscard]] AdminResult<srv::admin_ipc::PipeClient::Events> open_events();

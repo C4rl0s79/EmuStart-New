@@ -1441,4 +1441,112 @@ ContentResult<void> ContentStore::gc_finish(Id run_id, UnixMs now, std::string_v
     return done().transform_error(from_db);
 }
 
+ContentResult<std::vector<GogVerifyItem>> ContentStore::gog_verify_batch(UnixMs before, std::size_t limit,
+                                                                         std::uint64_t max_bytes) {
+    auto s = db_->prepare(
+        "SELECT c.sha256, m.md5c, c.csize FROM chunks c JOIN chunk_md5c m ON m.sha256 = c.sha256 "
+        "WHERE c.loc_kind = 'gog_chunk' AND (c.verified_at IS NULL OR c.verified_at < ?1) "
+        "ORDER BY c.verified_at LIMIT ?2");
+    const auto query = [&]() -> DbResult<std::vector<GogVerifyItem>> {
+        ES_TRY(s);
+        ES_TRY(s->bind_int(1, before));
+        ES_TRY(s->bind_int(2, static_cast<std::int64_t>(limit)));
+        std::vector<GogVerifyItem> out;
+        std::uint64_t bytes = 0;
+        for (;;) {
+            auto row = first_row(s);
+            ES_TRY(row);
+            if (!*row) {
+                break;
+            }
+            GogVerifyItem it{digest_of(s->column_blob(0)), md5_of(s->column_blob(1)),
+                             static_cast<std::uint64_t>(s->column_int(2))};
+            if (!out.empty() && bytes + it.csize > max_bytes) {
+                break;
+            }
+            bytes += it.csize;
+            out.push_back(it);
+        }
+        std::ranges::sort(out, {}, &GogVerifyItem::md5c);  // bliskie odczyty na dysku
+        return out;
+    };
+    return query().transform_error(from_db);
+}
+
+ContentResult<void> ContentStore::mark_verified(std::span<const Digest> chunks, UnixMs now) {
+    const auto mark = [&]() -> DbResult<void> {
+        auto tx = db_->begin();
+        ES_TRY(tx);
+        auto s = db_->prepare("UPDATE chunks SET verified_at = ?2 WHERE sha256 = ?1");
+        ES_TRY(s);
+        for (const Digest& d : chunks) {
+            ES_TRY(s->reset());
+            ES_TRY(s->bind_blob(1, bytes_of(d)));
+            ES_TRY(s->bind_int(2, now));
+            ES_TRY(run(s));
+        }
+        return tx->commit();
+    };
+    return mark().transform_error(from_db);
+}
+
+ContentResult<std::optional<GogVerifyItem>> ContentStore::gog_chunk_named(const crypto::Md5Digest& md5c) {
+    auto s = db_->prepare("SELECT sha256, csize FROM chunk_md5c WHERE md5c = ?1 LIMIT 1");
+    const auto query = [&]() -> DbResult<std::optional<GogVerifyItem>> {
+        ES_TRY(s);
+        ES_TRY(s->bind_blob(1, bytes_of(md5c)));
+        auto row = first_row(s);
+        ES_TRY(row);
+        if (!*row) {
+            return std::nullopt;
+        }
+        return GogVerifyItem{digest_of(s->column_blob(0)), md5c,
+                             static_cast<std::uint64_t>(s->column_int(1))};
+    };
+    return query().transform_error(from_db);
+}
+
+ContentResult<std::vector<std::string>> ContentStore::drop_gog_chunk(const Digest& sha) {
+    if (!gog_root_) {
+        return fail(ContentErrc::invalid, "brak magazynu GOG");
+    }
+    // Chunk wprost i wycinki SFC, gdy to kontener: wersje, które z nich korzystają, trzeba pobrać ponownie.
+    std::vector<Digest> used{sha};
+    const auto slices = [&]() -> DbResult<void> {
+        auto q = db_->prepare("SELECT sha256 FROM chunks WHERE loc_sfc = ?1");
+        ES_TRY(q);
+        ES_TRY(q->bind_blob(1, bytes_of(sha)));
+        for (;;) {
+            auto row = first_row(q);
+            ES_TRY(row);
+            if (!*row) {
+                return {};
+            }
+            used.push_back(digest_of(q->column_blob(0)));
+        }
+    };
+    ES_TRY(slices().transform_error(from_db));
+    std::vector<std::pair<Id, std::string>> versions;
+    ES_TRY(for_rows(*db_,
+                    "SELECT id, package_id FROM package_versions WHERE state = 'current' AND package_id LIKE "
+                    "'gog:%'",
+                    std::nullopt,
+                    [&](const Statement& st) { versions.emplace_back(st.column_int(0), st.column_text(1)); })
+               .transform_error(from_db));
+    std::vector<std::string> out;
+    for (const auto& [id, package] : versions) {
+        auto set = chunk_set(id);
+        ES_TRY(set);
+        if (std::ranges::any_of(used, [&](const Digest& d) { return set->contains(d); })) {
+            out.push_back(package.substr(4));
+        }
+    }
+    DbResult<void> removed;
+    if (!leases_.remove_if_unleased(sha, [&] { removed = remove_gog_chunk(sha); })) {
+        return std::vector<std::string>{};
+    }
+    ES_TRY(removed.transform_error(from_db));
+    return out;
+}
+
 }  // namespace es::srv::infra

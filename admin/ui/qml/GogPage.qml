@@ -17,6 +17,7 @@ FocusScope {
         {label: "ZALOGUJ", primary: true, run: function () { page.loggingIn = true; AdminState.gogLoginStart() }},
         {label: "SYNCHRONIZUJ LISTĘ", primary: false, run: function () { AdminState.gogSync("gog_library_refresh") }},
         {label: "SPRAWDŹ BUILDY", primary: false, run: function () { AdminState.gogSync("gog_check") }},
+        {label: "SPRAWDŹ MAGAZYN", primary: false, run: function () { AdminState.gogVerify() }},
         {label: page.confirmDisconnect ? "POTWIERDŹ ODŁĄCZENIE" : "ODŁĄCZ", primary: false,
          run: function () {
              if (page.confirmDisconnect) AdminState.gogDisconnect()
@@ -29,7 +30,7 @@ FocusScope {
         url.text = ""
     }
 
-    onCurrentActionChanged: if (currentAction !== 3) confirmDisconnect = false
+    onCurrentActionChanged: if (currentAction !== 4) confirmDisconnect = false
 
     Connections {
         target: AdminState
@@ -69,6 +70,7 @@ FocusScope {
                         ["Produkty", page.gog.owned === undefined ? "—" : page.gog.owned + " posiadane / " + page.gog.ingested + " pobrane"],
                         ["Lista gier", page.gog.refreshed || "—"],
                         ["Następne sprawdzenie", page.gog.nextCheck || "—"],
+                        ["Magazyn", page.gog.store || "—"],
                         ["Ostatni błąd", page.gog.error || "—"]]
                 Row {
                     required property var modelData

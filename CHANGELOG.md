@@ -5,6 +5,60 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 5b-4a — weryfikacja magazynu GOG w tle i naprawa (2026-12-10, zaakceptowany)
+
+Źródło: ADR 0016 „Weryfikacja archiwum GOG w tle”. Decyzje użytkownika (2026-12-10):
+- 5b-4 dzielone: **5b-4a weryfikacja i naprawa**, 5b-4b sprzątanie (sieroty, mikrochunki SFC);
+- **sieroty tylko liczone** (pliki chunków bez wiersza w bazie, np. starsze buildy z archiwum GogGui): liczba i
+  bajty w panelu, nic nie jest usuwane; decyzja o usuwaniu w 5b-4b po pomiarze na prawdziwym archiwum;
+- **bez kontroli przy wysyłce** (warstwa 1): klient sprawdza SHA-256 każdego chunka, zły chunk znajdzie
+  weryfikacja w tle.
+
+Zmiany:
+- Zadanie `gog_verify` (`server/gog`, `GogVerify`), okresowe raz na dobę (`Scheduler`) i ręczne
+  (`POST /admin/jobs`, rodzaj już w kontrakcie). Wymaga magazynu GOG. Dwie fazy, paczkami, punkt kontrolny w
+  zadaniu, odczyty z dysku bez `db_mutex`:
+  - `scan` (warstwa 2): katalogi `chunks/<ab>/<cd>/`, rozmiar z listy katalogu (bez otwierania plików); plik bez
+    wiersza w `chunk_md5c` → sierota (liczba, bajty); rozmiar różny od `csize` → chunk zły;
+  - `content` (warstwa 3): chunki `gog_chunk` z `verified_at` pustym albo starszym niż `gog.verify_interval` dni
+    (ustawienie już w kontrakcie, domyślnie 90), najpierw nigdy niesprawdzone; paczka do 256 plików albo 64 MiB;
+    MD5 surowych bajtów = nazwa i rozmiar = `csize` → `verified_at` w jednej transakcji na paczkę; inaczej zły.
+- Bramka dysku: istniejący `DiskGate` (AIMD 1–8 odczytów naraz, pauza przy wzroście opóźnienia) i nowe
+  `ReadLeases::any()` — przy wysyłce chunków do klientów paczka nie rusza. Czekanie bez pętli: `JobStep` dostaje
+  opóźnienie ponownego uruchomienia (`more` z `delay_ms`).
+- Naprawa złego chunka: wiersze `chunks` i `chunk_md5c` usunięte (plik też, pod dzierżawą jak w GC); gry, których
+  wersja `current` używa chunka (także przez wycinek SFC kontenera), dostają build z powrotem w stanie `new` i
+  `gog_ingest` w kolejce — pobieranie czyta resztę z dysku, brakujący chunk bierze z CDN, ten sam indeks nie tworzy
+  nowej wersji. Chunk samej zależności (`gogr:`): naprawiany przy następnym pobraniu gry, która jej używa.
+- Migracja 0005: tabela `gog_verify_state` (jeden wiersz: `scanned_at`, `orphan_files`, `orphan_bytes`,
+  `bad_total`, `last_bad_at`) i indeks `chunks(loc_kind, verified_at)`.
+- `GET /admin/gog/verify` (`GogVerifyStatus`: chunki razem, sprawdzone w okresie, złe razem, ostatni zły, sieroty,
+  czas przeglądu, bieżące zadanie) w `admin-local.yaml` i `openapi.yaml`.
+- `es-admin`, sekcja GOG: wiersz „Magazyn: sprawdzone X z Y, naprawy: Z, nieużywane pliki: N (… GB)” i przycisk
+  SPRAWDŹ TERAZ.
+
+Testy: fazy `scan` i `content` na sztucznym magazynie (dobry chunk → `verified_at`; zmieniony bajt i zły rozmiar
+→ wiersze usunięte, build `new`, `gog_ingest` w kolejce tylko dla gier z tym chunkiem; sieroty policzone i
+nietknięte; plik `.tmp` pominięty), wznowienie z punktu kontrolnego, bramka (dzierżawa aktywna → opóźnienie),
+`delay_ms` w `JobExecutor`, klient admina, QML. Próba na żywo na sztucznym magazynie z 5b-3.
+
+Czego NIE dotyka: usuwania sierot i mikrochunków SFC (5b-4b), kontroli przy wysyłce, extras (5b-5),
+`root_file`, liczników dysku Windows i okna nocnego (bramka opóźnienia działa zawsze), defragmentacji, pomiaru na
+prawdziwej macierzy (po wdrożeniu na komputerze serwera: odczyt czasu przebiegu z panelu).
+
+**Wykonanie (2026-12-10):**
+- `GogVerify` (`server/gog/gog_verify`): bramka przed każdym krokiem (`DiskGate`, `ContentStore::serving()` =
+  `ReadLeases::any()`), `scan` jeden `chunks/<ab>/` na krok (lista przez `FindFirstFileExW` — rozmiar z listy;
+  `std::filesystem::file_size` daje fałszywy alarm analizatora clang-tidy, a `recursive_directory_iterator` w tym
+  module LNK1163), `content` paczkami z odczytami w `reads()` wątkach bez `db_mutex`.
+- `ContentStore`: `gog_verify_batch`, `mark_verified`, `gog_chunk_named`, `drop_gog_chunk` (gry z wersją
+  `current` używającą chunka wprost albo przez wycinki SFC kontenera); `GogStore::reingest`.
+- `JobStep::delay_ms` i `JobStore::requeue(…, run_at)`: czekanie bramki bez pętli.
+- Migracja 0005, `GET /admin/gog/verify`, `gog_verify` w harmonogramie (raz na dobę) i w `runnable_jobs`;
+  `es-admin`: wiersz „Magazyn” i przycisk SPRAWDŹ MAGAZYN.
+- Kontrakt: opis `POST /admin/gog/adopt` bez nieaktualnych kroków 2–4 (rewizja z 5b-3).
+- Testy: debug 615/615, ASan 612/612, clang-tidy, lintery.
+
 ### Plan: Etap 5b-3 — przejęcie archiwum GogGui: sprzątanie, kolejka gier, koniec (2026-12-10, zaakceptowany)
 
 Źródło: ADR 0016 (kroki 5–7 przejęcia), 5b-2. Decyzje użytkownika (2026-12-10):

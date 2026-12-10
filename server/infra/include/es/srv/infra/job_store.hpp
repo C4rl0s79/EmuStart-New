@@ -58,8 +58,8 @@ public:
 
     // `running` → `completed`; punkty kontrolne są usuwane. false = zadanie nie było `running`.
     [[nodiscard]] DbResult<bool> complete(domain::Id id, domain::UnixMs now);
-    // `running` → `queued` od razu („jest dalej”); licznik prób wraca do zera.
-    [[nodiscard]] DbResult<bool> requeue(domain::Id id, domain::UnixMs now);
+    // `running` → `queued` („jest dalej”) z terminem `run_at` (0 = od razu); licznik prób wraca do zera.
+    [[nodiscard]] DbResult<bool> requeue(domain::Id id, domain::UnixMs now, domain::UnixMs run_at = 0);
     // `running` → `retry_wait` z `next_run_at = now + job_retry_delay_ms(attempts)` albo `failed`, gdy
     // `permanent` lub po `kJobMaxAttempts` próbach. Punkty kontrolne zostają (ponowienie wznawia od nich).
     [[nodiscard]] DbResult<bool> fail(domain::Id id, std::string_view error, bool permanent,

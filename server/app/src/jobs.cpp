@@ -39,7 +39,7 @@ infra::DbResult<std::optional<infra::JobRecord>> JobExecutor::run_one(domain::Un
             applied = store_->complete(job.id, now);
             break;
         case JobOutcome::more:
-            applied = store_->requeue(job.id, now);
+            applied = store_->requeue(job.id, now, now + step.delay_ms);
             break;
         case JobOutcome::retry:
         case JobOutcome::fatal:

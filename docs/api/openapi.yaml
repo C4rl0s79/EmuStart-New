@@ -2799,6 +2799,21 @@ components:
         chunks_done: {type: integer, minimum: 0, maximum: 4000000}
         bytes_done: {$ref: '#/components/schemas/Bytes'}
         error: {anyOf: [{type: string, maxLength: 512}, {type: 'null'}]}
+    GogVerifyStatus:
+      type: object
+      required: [chunks_total, chunks_verified, bad_total, last_bad_at, orphan_files, orphan_bytes, scanned_at, job_state]
+      additionalProperties: false
+      properties:
+        chunks_total: {type: integer, minimum: 0, description: Chunki gog_chunk w bazie.}
+        chunks_verified: {type: integer, minimum: 0, description: Sprawdzone w okresie gog.verify_interval.}
+        bad_total: {type: integer, minimum: 0, description: Złe chunki znalezione od początku (usunięte i naprawiane pobieraniem).}
+        last_bad_at: {anyOf: [{$ref: '#/components/schemas/UnixMs'}, {type: 'null'}]}
+        orphan_files: {type: integer, minimum: 0, description: Pliki chunków bez wiersza w bazie z ostatniego przeglądu (tylko liczone).}
+        orphan_bytes: {$ref: '#/components/schemas/Bytes'}
+        scanned_at: {anyOf: [{$ref: '#/components/schemas/UnixMs'}, {type: 'null'}], description: Koniec ostatniego przeglądu katalogów.}
+        job_state:
+          anyOf: [{$ref: '#/components/schemas/ServerJobState'}, {type: 'null'}]
+          description: Stan aktywnego zadania gog_verify; null = brak.
     GogAdoptStatus:
       type: object
       required: [root_id, root, state, phase, job_id, started_at, error, counts, bytes_done]

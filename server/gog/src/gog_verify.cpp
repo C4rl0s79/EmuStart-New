@@ -1,0 +1,322 @@
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+
+#include "es/srv/gog/gog_verify.hpp"
+
+#include "es/crypto/hash.hpp"
+#include "es/crypto/hex.hpp"
+#include "es/srv/app/db_lock.hpp"
+#include "es/srv/infra/settings_store.hpp"
+
+#include <windows.h>
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <optional>
+#include <sstream>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+namespace es::srv::gog {
+
+namespace fs = std::filesystem;
+using app::JobOutcome;
+using app::JobStep;
+
+namespace {
+
+constexpr std::string_view kCheckpoint = "gog_verify";
+constexpr std::int64_t kDayMs = 24LL * 60 * 60 * 1000;
+constexpr int kDirs = 256;  // `chunks/<ab>/`
+
+JobStep retry(std::string what) {
+    return {JobOutcome::retry, std::move(what)};
+}
+
+std::optional<crypto::Md5Digest> md5_name(const std::string& name) {
+    if (name.size() != 32) {
+        return std::nullopt;
+    }
+    auto bytes = crypto::from_hex(name);
+    if (!bytes || bytes->size() != 16) {
+        return std::nullopt;
+    }
+    crypto::Md5Digest d{};
+    std::ranges::copy(*bytes, d.begin());
+    return d;
+}
+
+std::string dir_name(int dir) {
+    constexpr std::string_view kHex = "0123456789abcdef";
+    return {kHex[static_cast<std::size_t>(dir) >> 4U], kHex[static_cast<std::size_t>(dir) & 15U]};
+}
+
+// Plik w katalogu przeglądu: nazwa chunka i rozmiar z listy katalogu.
+struct Listed {
+    crypto::Md5Digest md5c{};
+    std::uint64_t size = 0;
+};
+
+// Pliki katalogu z rozmiarem z listy (bez otwierania plików, ADR 0016 warstwa 2); nazwy inne niż MD5
+// pomijane. Win32 zamiast `std::filesystem::file_size` (fałszywy alarm analizatora clang-tidy o enumie, jak w
+// `ContentStore::file_mtime_ns`).
+void list_files(const fs::path& dir, std::vector<Listed>& out) {
+    WIN32_FIND_DATAW d{};
+    HANDLE h = FindFirstFileExW((dir / L"*").c_str(), FindExInfoBasic, &d, FindExSearchNameMatch, nullptr,
+                                FIND_FIRST_EX_LARGE_FETCH);
+    if (h == INVALID_HANDLE_VALUE) {
+        return;
+    }
+    do {
+        if ((d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+            continue;
+        }
+        std::string name;
+        for (const wchar_t* c = d.cFileName; *c != L'\0'; ++c) {  // NOLINT(*-pointer-arithmetic)
+            name.push_back(*c < 0x80 ? static_cast<char>(*c) : '?');
+        }
+        if (const auto md5 = md5_name(name)) {
+            out.push_back({*md5, (static_cast<std::uint64_t>(d.nFileSizeHigh) << 32U) | d.nFileSizeLow});
+        }
+    } while (FindNextFileW(h, &d) != 0);
+    FindClose(h);
+}
+
+// Zawartość pliku najwyżej `max` bajtów; nullopt = brak, błąd odczytu albo plik większy.
+std::optional<std::vector<std::uint8_t>> read_capped(const fs::path& p, std::uint64_t max) {
+    std::ifstream in(p, std::ios::binary | std::ios::ate);
+    const std::streamoff size = in ? static_cast<std::streamoff>(in.tellg()) : -1;
+    if (size < 0 || static_cast<std::uint64_t>(size) > max) {
+        return std::nullopt;
+    }
+    in.seekg(0);
+    std::vector<std::uint8_t> out(static_cast<std::size_t>(size));
+    if (!in.read(reinterpret_cast<char*>(out.data()),  // NOLINT(*-reinterpret-cast)
+                 static_cast<std::streamsize>(out.size()))) {
+        return std::nullopt;
+    }
+    return out;
+}
+
+}  // namespace
+
+infra::DbResult<std::int64_t> GogVerify::interval_ms() {
+    auto s = infra::SettingsStore(*db_).values();
+    if (!s) {
+        return std::unexpected(s.error());
+    }
+    const auto it = s->find("gog.verify_interval");
+    const int days = it == s->end() ? api::setting_spec("gog.verify_interval")->def : it->second;
+    return days * kDayMs;
+}
+
+JobStep GogVerify::step(app::JobContext& ctx) {
+    if (!store_->gog_root()) {
+        return {JobOutcome::fatal, "brak magazynu GOG"};
+    }
+    if (!gate_.may_start(ctx.now(), store_->serving())) {
+        return {JobOutcome::more, {}, kWaitMs};  // klienci pobierają albo dysk zwolnił
+    }
+    auto cp = ctx.checkpoint(kCheckpoint);
+    if (!cp) {
+        return retry("baza danych");
+    }
+    // Punkt kontrolny: `scan <katalog> <sieroty> <bajty>` albo `content`.
+    std::istringstream in(cp->value_or("scan 0 0 0"));
+    std::string phase;
+    int dir = 0;
+    std::int64_t files = 0;
+    std::int64_t bytes = 0;
+    in >> phase >> dir >> files >> bytes;
+    return phase == "content" ? content(ctx) : scan(ctx, std::clamp(dir, 0, kDirs), files, bytes);
+}
+
+JobStep GogVerify::scan(app::JobContext& ctx, int dir, std::int64_t files, std::int64_t bytes) {
+    if (dir < kDirs) {
+        const fs::path root = *store_->gog_root() / "chunks" / dir_name(dir);
+        // Lista katalogu bez blokady bazy; pliki o nazwie innej niż MD5 (np. `.tmp`) pomijane.
+        std::vector<Listed> listed = app::DbLock::unlocked([&] {
+            std::vector<Listed> out;
+            // Układ stały `<ab>/<cd>/<md5c>`; recursive_directory_iterator tu dawał LNK1163 (MSVC, vftable
+            // COMDAT).
+            std::error_code ec;
+            for (fs::directory_iterator sub(root, ec), end; !ec && sub != end; sub.increment(ec)) {
+                list_files(sub->path(), out);
+            }
+            return out;
+        });
+        std::vector<crypto::Sha256Digest> bad;
+        for (const Listed& f : listed) {
+            auto known = store_->gog_chunk_named(f.md5c);
+            if (!known) {
+                return retry("baza: " + known.error().message);
+            }
+            if (!*known) {
+                ++files;
+                bytes += static_cast<std::int64_t>(f.size);
+            } else if ((*known)->csize != f.size) {
+                bad.push_back((*known)->sha256);
+            }
+        }
+        if (!repair(bad, ctx.now())) {
+            return retry("baza danych");
+        }
+        ++dir;
+        const std::string next =
+            "scan " + std::to_string(dir) + " " + std::to_string(files) + " " + std::to_string(bytes);
+        if (!ctx.set_checkpoint(kCheckpoint, next) || !ctx.set_progress(dir, kDirs)) {
+            return retry("baza danych");
+        }
+        return {JobOutcome::more, {}};
+    }
+    auto s = db_->prepare(
+        "UPDATE gog_verify_state SET scanned_at = ?1, orphan_files = ?2, orphan_bytes = ?3 WHERE id = 1");
+    const bool saved = s && s->bind_int(1, ctx.now()) && s->bind_int(2, files) && s->bind_int(3, bytes) &&
+                       s->step().has_value();
+    if (!saved || !ctx.set_checkpoint(kCheckpoint, "content")) {
+        return retry("baza danych");
+    }
+    return {JobOutcome::more, {}};
+}
+
+JobStep GogVerify::content(app::JobContext& ctx) {
+    const auto interval = interval_ms();
+    if (!interval) {
+        return retry("baza danych");
+    }
+    auto batch = store_->gog_verify_batch(ctx.now() - *interval, kBatchFiles, kBatchBytes);
+    if (!batch) {
+        return retry("baza: " + batch.error().message);
+    }
+    if (batch->empty()) {
+        return {JobOutcome::done, {}};
+    }
+    const fs::path root = *store_->gog_root();
+    // Bez blokady: `reads()` odczytów naraz, opóźnienie = średni czas pliku.
+    std::vector<char> ok(batch->size(), 0);
+    const auto started = std::chrono::steady_clock::now();
+    app::DbLock::unlocked([&] {
+        const auto lanes = static_cast<std::size_t>(std::max(1, gate_.reads()));
+        std::vector<std::jthread> threads;
+        threads.reserve(lanes);
+        for (std::size_t lane = 0; lane < lanes; ++lane) {
+            threads.emplace_back([&, lane] {
+                for (std::size_t i = lane; i < batch->size(); i += lanes) {
+                    const auto& c = (*batch)[i];
+                    const auto bytes =
+                        read_capped(root / infra::ContentStore::gog_chunk_rel(c.md5c), c.csize);
+                    ok[i] = bytes && bytes->size() == c.csize && crypto::md5(*bytes) == c.md5c ? 1 : 0;
+                }
+            });
+        }
+    });
+    const auto us =
+        std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - started)
+            .count();
+    gate_.observe(us * gate_.reads() / static_cast<std::int64_t>(batch->size()), ctx.now());
+
+    std::vector<crypto::Sha256Digest> good;
+    std::vector<crypto::Sha256Digest> bad;
+    for (std::size_t i = 0; i < batch->size(); ++i) {
+        (ok[i] != 0 ? good : bad).push_back((*batch)[i].sha256);
+    }
+    if (!store_->mark_verified(good, ctx.now()) || !repair(bad, ctx.now())) {
+        return retry("baza danych");
+    }
+    return {JobOutcome::more, {}};
+}
+
+bool GogVerify::repair(std::span<const crypto::Sha256Digest> bad, domain::UnixMs now) {
+    for (const auto& sha : bad) {
+        auto games = store_->drop_gog_chunk(sha);
+        if (!games) {
+            return false;
+        }
+        for (const std::string& pid : *games) {
+            auto again = gog_.reingest(pid);
+            if (!again || (*again && !jobs_->enqueue(api::ServerJobKind::gog_ingest, pid, 0, now, now))) {
+                return false;
+            }
+        }
+        std::cerr << "es-server: GOG: zły chunk usunięty, gry do ponownego pobrania: " << games->size()
+                  << '\n';
+    }
+    if (bad.empty()) {
+        return true;
+    }
+    auto s =
+        db_->prepare("UPDATE gog_verify_state SET bad_total = bad_total + ?1, last_bad_at = ?2 WHERE id = 1");
+    if (!s || !s->bind_int(1, static_cast<std::int64_t>(bad.size())) || !s->bind_int(2, now)) {
+        return false;
+    }
+    return s->step().has_value();
+}
+
+GogResult<api::GogVerifyStatus> GogVerify::status() {
+    const domain::UnixMs now = now_();
+    const auto interval = interval_ms();
+    if (!interval) {
+        return std::unexpected(api::ErrorCode::internal);
+    }
+    api::GogVerifyStatus out;
+    auto c = db_->prepare(
+        "SELECT count(*), coalesce(sum(verified_at >= ?1), 0) FROM chunks WHERE loc_kind = 'gog_chunk'");
+    if (!c) {
+        return std::unexpected(api::ErrorCode::internal);
+    }
+    if (auto r = c->bind_int(1, now - *interval); !r) {
+        return std::unexpected(api::ErrorCode::internal);
+    }
+    if (auto r = c->step(); !r) {
+        return std::unexpected(api::ErrorCode::internal);
+    }
+    out.chunks_total = c->column_int(0);
+    out.chunks_verified = c->column_int(1);
+    auto st = db_->prepare(
+        "SELECT bad_total, last_bad_at, orphan_files, orphan_bytes, scanned_at FROM gog_verify_state WHERE "
+        "id = 1");
+    if (!st) {
+        return std::unexpected(api::ErrorCode::internal);
+    }
+    auto srow = st->step();
+    if (!srow) {
+        return std::unexpected(api::ErrorCode::internal);
+    }
+    if (*srow) {
+        out.bad_total = st->column_int(0);
+        if (!st->column_is_null(1)) {
+            out.last_bad_at = st->column_int(1);
+        }
+        out.orphan_files = st->column_int(2);
+        out.orphan_bytes = st->column_int(3);
+        if (!st->column_is_null(4)) {
+            out.scanned_at = st->column_int(4);
+        }
+    }
+    auto j = db_->prepare(
+        "SELECT state FROM jobs WHERE kind = 'gog_verify' AND state IN ('queued', 'running', 'paused') LIMIT "
+        "1");
+    if (!j) {
+        return std::unexpected(api::ErrorCode::internal);
+    }
+    auto jrow = j->step();
+    if (!jrow) {
+        return std::unexpected(api::ErrorCode::internal);
+    }
+    if (*jrow) {
+        out.job_state = api::parse<api::ServerJobState>(j->column_text(0));
+    }
+    return out;
+}
+
+}  // namespace es::srv::gog

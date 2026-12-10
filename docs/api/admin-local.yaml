@@ -458,9 +458,6 @@ paths:
         - kolejność faz (`gog_adoption.phase`): `checked` → `marked` (znacznik) → `moving` → `moved` (`library_roots.path` = cel) → `cleaned` → `indexing` → `done`; po awarii serwer wznawia według fazy i istnienia źródła i celu;
         - warunki: `archive.json` ma `format = goggui-depot-archive` i `version = 1` (inaczej 422 `unsupported_format`); brak pliku blokady GogGui w użyciu (inaczej 409);
         - znacznik (blokada drugiego piszącego): zapis atomowy `archive.json` jako `{"format":"es-server-gog-store","version":1,"server_id":…}` (kopia `archive.json.goggui`), od tej chwili GogGui odmawia otwarcia; plik `es-server.lock` otwarty na wyłączność przez proces serwera;
-        - krok 2: dokończenie faz `committed`, `cleanup`, `cleanup_failed` według zamrożonej listy, tylko dla plików bez odwołań z rekordów `complete`; usunięcie `*.tmp`, `*.gogpart`; `exchange/` pomijany;
-        - krok 3 (wznawialny, `adopt_records`): dla każdego chunka z rekordów `complete`: MD5 skompresowanego = nazwa → inflate z limitem → MD5 po dekompresji → SHA-256 → wiersz `chunks` z lokalizacją `gog_chunk` (plik zostaje pod `chunks/ab/cd/<md5>`); chunk zły albo brakujący → rekord `incomplete` i `gog_ingest` dociąga go z CDN na to samo miejsce;
-        - krok 4: extras GogGui indeksowane jako `file_objects` i `root_file_paths` (SHA-256 pliku), EsManifest i EsIndex do `<server_data>/store`, commit wersji.
         Przejęcie już trwa albo zakończone → 409. Po zakończeniu korzeń GOG jest wyłącznym magazynem GOG serwera; tylko serwer w nim pisze.
       x-es-requires: {auth: local}
       x-es-max-body: 1024
@@ -504,6 +501,24 @@ paths:
               schema: {$ref: 'openapi.yaml#/components/schemas/GogAdoptStatus'}
         '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
         '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
+  /admin/gog/verify:
+    get:
+      operationId: adminGetGogVerify
+      tags: [admin-library]
+      summary: Stan weryfikacji magazynu GOG w tle (5b-4a)
+      description: |
+        Zadanie `gog_verify` (raz na dobę i ręcznie przez `POST /admin/jobs`) przegląda katalogi `chunks/` (rozmiar z listy, sieroty = pliki bez wiersza w bazie, tylko liczone) i treść chunków `gog_chunk` z `verified_at` starszym niż `gog.verify_interval` dni (MD5 surowych bajtów = nazwa pliku). Zły chunk jest usuwany, a gry, których wersja `current` go używa, wracają do pobrania (`gog_ingest`, brakujący chunk z CDN). Odczyty czekają, gdy trwa wysyłka chunków do klientów albo rośnie opóźnienie dysku (ADR 0016). 404 = brak magazynu GOG.
+      x-es-requires: {auth: local}
+      x-es-errors: [not_found]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/GogVerifyStatus'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
         '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
 
   /admin/gog/adopt/{action}:
@@ -1289,7 +1304,7 @@ paths:
         - `emu_check`: `target` = `EmulatorId` albo brak (wszystkie);
         - `client_release_check`, `launchbox_sync`: bez `target`;
         - `rom_index`: `target` = id korzenia ROM-ów (cyfry) albo brak (wszystkie korzenie);
-        - `gog_verify`: pełna weryfikacja chunków magazynu GOG (SHA-256), bez `target`;
+        - `gog_verify`: weryfikacja magazynu GOG w tle (przegląd katalogów, MD5 chunków, naprawa pobieraniem; `GET /admin/gog/verify`), bez `target`; 422, gdy brak magazynu GOG;
         - `media_fetch`, `description_resolve`: `target` = id gry (cyfry);
         - `gc`: bez `target`.
         Zadania GOG: `/admin/gog/sync`; przejęcie GogGui: `/admin/gog/adopt`; skan korzenia: `/admin/library-roots/{root_id}/scan`; `dat_load`, `emu_ingest`, `gog_ingest` tylko pośrednio.

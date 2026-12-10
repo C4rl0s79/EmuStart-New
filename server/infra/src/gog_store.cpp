@@ -209,6 +209,16 @@ DbResult<std::optional<std::string>> GogStore::new_build(std::string_view produc
     return out->empty() ? std::nullopt : std::optional(out->front());
 }
 
+DbResult<bool> GogStore::reingest(std::string_view product_id) {
+    auto s = db_->prepare(
+        "UPDATE gog_builds_seen SET state = 'new' WHERE product_id = ?1 AND os = 'windows' AND build_id = "
+        "(SELECT current_build_id FROM gog_products WHERE product_id = ?1)");
+    ES_TRY(s);
+    ES_TRY(s->bind_text(1, product_id));
+    ES_TRY(run(s));
+    return db_->changes() > 0;
+}
+
 DbResult<void> GogStore::finish_ingest(std::string_view product_id, std::string_view build_id) {
     auto tx = db_->begin();
     ES_TRY(tx);

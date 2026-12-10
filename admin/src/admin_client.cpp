@@ -292,6 +292,14 @@ AdminResult<api::GogAdoptStatus> AdminClient::gog_adopt_status() {
     return parsed(api::parse_gog_adopt_status(*body), "przejęcie");
 }
 
+AdminResult<api::GogVerifyStatus> AdminClient::gog_verify_status() {
+    auto body = call(bhttp::verb::get, "gog/verify", {}, 200);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return parsed(api::parse_gog_verify_status(*body), "weryfikacja");
+}
+
 AdminResult<void> AdminClient::delete_library_root(std::int64_t root_id) {
     auto body = call(bhttp::verb::delete_, "library-roots/" + std::to_string(root_id), {}, 204);
     if (!body) {

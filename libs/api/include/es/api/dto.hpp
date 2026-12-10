@@ -493,6 +493,21 @@ struct GogAdoptStatus {
     friend bool operator==(const GogAdoptStatus&, const GogAdoptStatus&) = default;
 };
 
+// Weryfikacja magazynu GOG w tle (5b-4a): chunki razem i sprawdzone w okresie `gog.verify_interval`, złe
+// (usunięte i naprawiane pobieraniem), sieroty z ostatniego przeglądu katalogów, bieżące zadanie.
+struct GogVerifyStatus {
+    std::int64_t chunks_total = 0;
+    std::int64_t chunks_verified = 0;
+    std::int64_t bad_total = 0;
+    std::optional<std::int64_t> last_bad_at;
+    std::int64_t orphan_files = 0;
+    std::int64_t orphan_bytes = 0;
+    std::optional<std::int64_t> scanned_at;
+    std::optional<ServerJobState> job_state;  // nullopt = brak aktywnego zadania `gog_verify`
+
+    friend bool operator==(const GogVerifyStatus&, const GogVerifyStatus&) = default;
+};
+
 struct AdminDevice {
     std::int64_t id = 0;
     std::int64_t user_id = 0;
@@ -687,6 +702,7 @@ struct SettingsPatch {
 [[nodiscard]] ParseResult<LibraryRootList> parse_library_root_list(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<GogAdoptRequest> parse_gog_adopt_request(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<GogAdoptStatus> parse_gog_adopt_status(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<GogVerifyStatus> parse_gog_verify_status(std::string_view body) noexcept;
 
 [[nodiscard]] std::string to_json(const AdminUser& value);
 [[nodiscard]] std::string to_json(const AdminUserPage& value);
@@ -702,6 +718,7 @@ struct SettingsPatch {
 [[nodiscard]] std::string to_json(const LibraryRootCreate& value);
 [[nodiscard]] std::string to_json(const GogAdoptRequest& value);
 [[nodiscard]] std::string to_json(const GogAdoptStatus& value);
+[[nodiscard]] std::string to_json(const GogVerifyStatus& value);
 [[nodiscard]] std::string to_json(const SecretPut& value);
 [[nodiscard]] std::string to_json(const GogLoginStart& value);
 [[nodiscard]] std::string to_json(const GogLoginFinish& value);
