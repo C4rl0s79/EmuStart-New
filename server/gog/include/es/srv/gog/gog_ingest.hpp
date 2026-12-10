@@ -45,8 +45,10 @@ public:
     GogIngest(infra::Database& db, GogApi& api, infra::ContentStore& store, GogTransport cdn,
               std::function<std::int64_t()> now);
 
-    // Magazyn GOG gotowy: `ContentStore::gog_root()` z `archive.json` w formacie `es-server-gog-store` v1.
+    // Magazyn GOG gotowy: `ContentStore::gog_root()` z `archive.json` w formacie `es-server-gog-store` v1 i
+    // `gate` (5b-2: przejęcie archiwum GogGui nietrwające albo skończone).
     [[nodiscard]] bool ready() const;
+    void set_gate(std::function<bool()> gate) { gate_ = std::move(gate); }
     [[nodiscard]] static bool store_ready(const std::filesystem::path& root);
     // Pusty magazyn GOG (`archive.json`); dla testów i przyszłego tworzenia z panelu.
     [[nodiscard]] static bool create_store(const std::filesystem::path& root);
@@ -106,6 +108,7 @@ private:
     std::optional<Work> work_;                    // stan bieżącego zadania między paczkami
     std::map<std::string, std::string> v1_urls_;  // gid → podpisany adres `main.bin` (bieżące zadanie)
     GogLibrary* library_ = nullptr;
+    std::function<bool()> gate_;
 };
 
 }  // namespace es::srv::gog

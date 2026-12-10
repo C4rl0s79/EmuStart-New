@@ -9,6 +9,7 @@ es_add_library(es_srv_http
     es::api
     es::srv_app
     es::srv_gog
+    es::srv_gog_adopt
     Boost::beast
     OpenSSL::SSL
   TEST_SOURCES

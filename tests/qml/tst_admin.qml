@@ -80,6 +80,20 @@ TestCase {
         compare(AdminState.lastAction, "addRoot:gog:E:\\GOG\\_depots")
     }
 
+    function test_adopt_root() {
+        AdminState.setSection("roots", [{id: 7, kind: "gog", kindText: "GOG", path: "E:\\GOG\\_depots", files: 0,
+                                         stateText: "do przejęcia", canAdopt: true}])
+        var nav = findChild(win.contentItem, "nav")
+        tryVerify(function () { return nav.activeFocus })
+        for (var i = 0; i < 6; ++i) keyClick(Qt.Key_Down)
+        keyClick(Qt.Key_Right) // tabela korzeni, PRZEJMIJ (pierwsza akcja)
+        verify(findChild(win.contentItem, "table_roots").activeFocus)
+        keyClick(Qt.Key_Return) // pierwsze naciśnięcie tylko prosi o potwierdzenie
+        verify(AdminState.lastAction.indexOf("adoptRoot") < 0)
+        keyClick(Qt.Key_Return)
+        compare(AdminState.lastAction, "adoptRoot:7")
+    }
+
     function test_gog_section() {
         AdminState.setSection("gog", [{state: "auth_required", stateText: "wymaga logowania", userId: "48151623",
                                        owned: 954, ingested: 0, refreshed: "2026-12-08 14:02", nextCheck: "—",

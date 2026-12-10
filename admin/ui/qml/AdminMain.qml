@@ -18,6 +18,7 @@ Window {
         {key: "devices", label: "Urządzenia"}, {key: "jobs", label: "Zadania"}, {key: "settings", label: "Ustawienia"},
         {key: "roots", label: "Biblioteka"}, {key: "gog", label: "GOG"}]
     property var confirmRoot: -1  // USUŃ korzeń: drugie naciśnięcie potwierdza
+    property var confirmAdopt: -1  // PRZEJMIJ archiwum GogGui: drugie naciśnięcie potwierdza
 
     function count(key) { return key === "gog" ? 0 : AdminState[key].length }
     function page(i) { return root.sections[i].key === "gog" ? gogPage : pages.itemAt(i) }
@@ -207,8 +208,8 @@ Window {
                            {key: "state", label: "Stan", width: 110}, {key: "progress", label: "Postęp", width: 200}],
                     settings: [{key: "key", label: "Ustawienie", width: 300}, {key: "value", label: "Wartość", width: 90},
                                {key: "range", label: "Zakres", width: 120}],
-                    roots: [{key: "kindText", label: "Rodzaj", width: 90}, {key: "path", label: "Ścieżka", width: 420},
-                            {key: "files", label: "Plików", width: 90}, {key: "stateText", label: "Stan", width: 130}]
+                    roots: [{key: "kindText", label: "Rodzaj", width: 90}, {key: "path", label: "Ścieżka", width: 330},
+                            {key: "files", label: "Plików", width: 80}, {key: "stateText", label: "Stan", width: 300}]
                 })[modelData.key]
                 actions: function (row) { return root.actionsFor(modelData.key, row) }
                 emptyText: modelData.key === "requests" ? "Brak zgłoszeń. Nowe pojawią się tu same." : "Brak pozycji."
@@ -243,11 +244,20 @@ Window {
             if (row.state !== "completed" && row.state !== "failed" && row.state !== "cancelled")
                 a.push({label: "ANULUJ", primary: false, run: function () { AdminState.jobAction(row.id, "cancel") }})
             return a
-        case "roots": return [{label: root.confirmRoot === row.id ? "POTWIERDŹ USUNIĘCIE" : "USUŃ", primary: false,
-                               run: function () {
-                                   if (root.confirmRoot === row.id) { AdminState.deleteRoot(row.id); root.confirmRoot = -1 }
-                                   else root.confirmRoot = row.id
-                               }}]
+        case "roots":
+            var r = []
+            if (row.canAdopt)
+                r.push({label: root.confirmAdopt === row.id ? "POTWIERDŹ PRZEJĘCIE" : "PRZEJMIJ", primary: true,
+                        run: function () {
+                            if (root.confirmAdopt === row.id) { AdminState.adoptRoot(row.id); root.confirmAdopt = -1 }
+                            else root.confirmAdopt = row.id
+                        }})
+            r.push({label: root.confirmRoot === row.id ? "POTWIERDŹ USUNIĘCIE" : "USUŃ", primary: false,
+                    run: function () {
+                        if (root.confirmRoot === row.id) { AdminState.deleteRoot(row.id); root.confirmRoot = -1 }
+                        else root.confirmRoot = row.id
+                    }})
+            return r
         case "settings": return [{label: "−", primary: false,
                                   run: function () { if (row.value > row.min) AdminState.setSetting(row.key, row.value - 1) }},
                                  {label: "+", primary: true,

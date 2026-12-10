@@ -5,6 +5,7 @@
 #include "es/api/events.hpp"
 
 #include <filesystem>
+#include <fstream>
 #include <random>
 #include <string>
 
@@ -114,6 +115,27 @@ TEST_CASE("AdminClient: korzenie biblioteki", "[fast][admin]") {
     CHECK(c->create_library_root(api::LibraryRootKind::gog, "C:/Windows").error().status == 422);
     REQUIRE(c->delete_library_root(root->id).has_value());
     CHECK(c->library_roots().value().empty());
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+}
+
+TEST_CASE("AdminClient: przejecie archiwum GogGui - start i stan", "[fast][admin]") {
+    Fixture f;
+    auto c = admin::AdminClient::connect(f.pipe, ipc::current_process_image());
+    REQUIRE(c.has_value());
+    CHECK(c->gog_adopt_status().error().status == 404);
+    const auto dir =
+        std::filesystem::temp_directory_path() / ("es_adopt_" + std::to_string(std::random_device{}()));
+    std::filesystem::create_directories(dir / "_depots");
+    std::ofstream(dir / "_depots" / "archive.json") << R"({"format":"goggui-depot-archive","version":1})";
+    const std::u8string u = (dir / "_depots").u8string();
+    const auto root = c->create_library_root(api::LibraryRootKind::gog, std::string(u.begin(), u.end()));
+    REQUIRE(root.has_value());
+    const auto started = c->start_gog_adopt(root->id);
+    REQUIRE(started.has_value());
+    CHECK(started->root_id == root->id);
+    CHECK(c->gog_adopt_status().value().root_id == root->id);  // dalsze fazy idą w tle (test gog_adopt)
+    CHECK(c->start_gog_adopt(root->id).error().status == 409);
     std::error_code ec;
     std::filesystem::remove_all(dir, ec);
 }

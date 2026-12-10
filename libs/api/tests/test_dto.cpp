@@ -218,6 +218,14 @@ TEST_CASE("DTO round-trip: panel lokalny (konta, kody, urzadzenia, sekrety)", "[
                      parse_library_root_list);
     check_round_trip(LibraryRootCreate{LibraryRootKind::roms, "D:\\roms", "ROM-y", std::nullopt, 2, 24},
                      parse_library_root_create);
+    check_round_trip(GogAdoptRequest{4}, parse_gog_adopt_request);
+    check_round_trip(GogAdoptStatus{4, "/srv/data/store/gog", ServerJobState::failed, GogAdoptPhase::marked,
+                                    9, 100, 200, "zamknij programy", GogAdoptCounts{}, 0},
+                     parse_gog_adopt_status);
+    check_round_trip(GogAdoptStatus{4, "/srv/gog/_depots", ServerJobState::queued, std::nullopt, 9, 100,
+                                    std::nullopt, std::nullopt, GogAdoptCounts{1, 2, 3, 4, 5}, 7},
+                     parse_gog_adopt_status);
+    CHECK_FALSE(parse_gog_adopt_request(R"({"root_id":4,"target":"/x"})").has_value());
     check_round_trip(
         EnrollCodeCreated{3, "0123456789ABC", 7, 5000, kServerId, kSha,
                           "esn-enroll:?host=emustart.lan&port=8443&code=0123456789ABC&fp=" + kSha},

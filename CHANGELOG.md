@@ -5,6 +5,69 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 5b-2 — przejęcie archiwum GogGui: sprawdzenie, znacznik, przeniesienie (2026-12-10, zaakceptowany)
+
+Źródło: ADR 0016 („przejęcie archiwum GogGui”, kroki 1–4 i odporność na awarię), `admin-local.yaml`
+(`/admin/gog/adopt`), AUDYT-GOGGUI §3. Decyzje użytkownika (2026-12-10):
+- cel zawsze `<server_data>\store\gog` (tam, gdzie już szuka go magazyn GOG); katalog danych serwera musi być na
+  tym samym woluminie co archiwum, inaczej 409 bez kopiowania. Pole `target` znika z `GogAdoptRequest`;
+- zakres: fazy `checked` → `marked` → `moving` → `moved`; `cleaned` / `indexing` / `done` w 5b-3;
+- poza znacznikiem i błędem współdzielenia przy przeniesieniu serwer odmawia też, gdy działa proces
+  `GOGManager.exe` (nazwa programu GogGui po kompilacji). `shortcut:` GogGui uruchomiony z kodu źródłowego
+  (`python app.py`) albo na innym komputerze przez udział nie zostanie wykryty — wtedy zostają znacznik i błąd
+  współdzielenia.
+
+Zmiany:
+- `libs/api`: `GogAdoptRequest{root_id}`, `GogAdoptStatus` (z `phase`, `error`; `counts` = 0 do 5b-3), kontrakt
+  w `openapi.yaml` i `admin-local.yaml` bez `target`.
+- `infra`: `GogAdoptionStore` (wiersz `gog_adoption`: start, faza przed krokiem, zmiana `library_roots.path` w
+  jednej transakcji z fazą `moved`); Win32: ten sam wolumin (`GetVolumePathNameW` + `VolumeSerialNumber`),
+  `MoveFileExW(…, MOVEFILE_WRITE_THROUGH)` z rozróżnieniem błędu współdzielenia, zapis atomowy pliku
+  (`tmp` + `FlushFileBuffers` + `MoveFileExW(REPLACE_EXISTING|WRITE_THROUGH)`), szukanie procesu po nazwie,
+  `ExclusiveLock` (plik otwarty bez współdzielenia zapisu i usunięcia).
+- `gog_adopt`: `GogAdopt::start(root_id)` (korzeń `gog`, nieprzejęty, `archive.json` GogGui v1, cel nie istnieje,
+  ten sam wolumin, brak `GOGManager.exe`; zadanie `gog_adopt` w kolejce) i obsługa zadania faza po fazie:
+  - `checked`: warunki jak wyżej (po awarii także znacznik serwera z tym samym `server_id` jest dopuszczalny);
+  - `marked`: kopia `archive.json.goggui`, znacznik `{"format":"es-server-gog-store","server_id":…,"version":1}`;
+  - `moving`: przeniesienie; błąd współdzielenia → powrót do `marked`, zadanie `failed` z komunikatem „zamknij
+    programy korzystające z archiwum” (ponowienie przyciskiem); po awarii: źródło bez celu → ponowienie, cel bez
+    źródła → dalej, oba albo żadne → `failed`, nic nie jest usuwane;
+  - `moved`: `library_roots.path` = cel, `es-server.lock` otwarty na wyłączność do końca pracy serwera (także
+    przy starcie serwera, gdy przejęcie jest w fazie `moved` lub dalej).
+- `gog_ingest` gotowy dopiero bez wiersza `gog_adoption` albo w fazie `done`: po przeniesieniu katalog ma znacznik
+  serwera, ale chunki nie są zindeksowane, więc pobieranie ściągałoby z CDN gry, które już są w archiwum.
+- `AdminService` + trasy: `POST /admin/gog/adopt` (202), `GET /admin/gog/adopt` (stan; 404, gdy nie było
+  przejęcia); wpis `audit_log` `gog.adopt`. Korzeń GOG w fazie `moving` i dalej nie da się usunąć (już jest:
+  wiersz `gog_adoption`).
+- `es-admin`: w sekcji Biblioteka przy korzeniu GOG „do przejęcia” przycisk PRZEJMIJ z potwierdzeniem drugim
+  naciśnięciem; kolumna STAN pokazuje fazę przejęcia i błąd.
+
+Testy: fazy na sztucznym archiwum w katalogu tymczasowym (ten sam wolumin), odmowy (obcy format, cel istnieje,
+korzeń nie-gog, drugie przejęcie, proces o zadanej nazwie), wznowienie po „awarii” w każdej fazie (stan bazy i
+dysku ustawiony ręcznie), oba katalogi istnieją → `failed`, plik otwarty w źródle → powrót do `marked`,
+`es-server.lock` blokuje drugie otwarcie; DTO; `AdminClient`; QML. Inny wolumin: tylko test jednostkowy porównania
+(CI ma jeden dysk). Próba na żywo: sztuczne archiwum na Twoim komputerze, nie prawdziwe.
+
+Czego NIE dotyka: faz `cleaned` / `indexing` / `done` (5b-3), indeksu chunków, `gog_ingest`, pauzy i wznowienia
+(`/admin/gog/adopt/{action}`: przeniesienie trwa chwilę, pauza ma sens dopiero przy indeksowaniu w 5b-3),
+stronicowania rekordów w `GET`, prawdziwego archiwum użytkownika, GogGui.
+
+**Wykonanie (2026-12-10):**
+- `libs/api`: enum `GogAdoptPhase` (też `enums.md`, `openapi.yaml`), `GogAdoptRequest{root_id}` (bez `target`),
+  `GogAdoptStatus` z `phase` i `error`.
+- `infra`: `GogAdoptionStore` (`begin` = nowy wiersz albo ponowienie po `failed` z zachowaną fazą, `mark_moved` w
+  jednej transakcji z `library_roots.path`) i Win32: `same_volume`, `move_dir` (`in_use` dla błędu współdzielenia i
+  odmowy dostępu), `write_text_atomic`, `process_running`, `ExclusiveLock`.
+- `gog_adopt`: `GogAdopt` (start, stan, zadanie faza po fazie, `lock_store` przy starcie serwera i po `moved`,
+  `ingest_allowed`); `GogGuiArchive::open` przyjmuje też znacznik tego serwera (wznowienie). Po `moved` zadanie
+  kończy się, a przejęcie ma stan `paused` (`shortcut:` do faz 5b-3).
+- `GogIngest::set_gate`: pobieranie GOG dopiero bez przejęcia albo po `done`.
+- `es-server`: zadanie `gog_adopt`, trasy `POST/GET /admin/gog/adopt` (`srv_http` zależy teraz od
+  `srv_gog_adopt`), odmowa startu, gdy nie da się otworzyć `es-server.lock` w przeniesionym magazynie.
+- `es-admin`: PRZEJMIJ z potwierdzeniem przy korzeniu GOG, stan przejęcia i błąd w kolumnie STAN; tabela zeruje
+  wybrany przycisk przy nowych wierszach (wcześniej zostawał z poprzedniej listy).
+- Testy: debug 613/613, ASan 610/610, clang-tidy (zmienione pliki serwera i `libs/api`), lintery.
+
 ### Plan: Etap 5b-1b — korzenie biblioteki: trasy i sekcja w panelu (2026-12-09, zaakceptowany)
 
 Decyzje użytkownika (2026-12-09):

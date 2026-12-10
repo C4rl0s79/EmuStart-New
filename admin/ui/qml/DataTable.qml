@@ -20,7 +20,7 @@ FocusScope {
         if (currentAction < acts.length) acts[currentAction].run()
     }
 
-    onRowsChanged: currentRow = Math.min(currentRow, Math.max(0, rows.length - 1))
+    onRowsChanged: { currentRow = Math.min(currentRow, Math.max(0, rows.length - 1)); currentAction = 0 }
 
     Keys.onPressed: (event) => {
         switch (Input.action(event)) {
