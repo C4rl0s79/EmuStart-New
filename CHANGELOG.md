@@ -5,6 +5,28 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: przyciski GOG zawsze mówią, co się stało (2026-12-11, zaakceptowany)
+
+Źródło: próba na żywo 5b-6 — po SPRAWDŹ BUILDY „nie zauważyłem żadnej reakcji”; wymaganie użytkownika
+2026-12-10: każda akcja ma wyraźny komunikat. Przyczyna: serwer bez połączonego konta GOG odpowiada 409
+`gog_auth_required` bez opisu, a panel pokazuje tylko „serwer odpowiedział 409” małym drukiem na dolnym pasku;
+przy koncie bez gier serwer tworzy 0 zadań i panel milczy.
+
+Zmiany (tylko panel):
+- SYNCHRONIZUJ LISTĘ i SPRAWDŹ BUILDY: odpowiedź 409 `gog_auth_required` → „Najpierw zaloguj konto GOG (ZALOGUJ)”.
+- SPRAWDŹ BUILDY: 0 zadań → „Brak gier GOG do sprawdzenia — najpierw SYNCHRONIZUJ LISTĘ”; N zadań →
+  „Sprawdzam N gier GOG” (postęp pokazuje pasek pracy).
+- Komunikat pojawia się na karcie GOG (wiersz pod przyciskami), nie tylko na dolnym pasku.
+
+Czego NIE dotyka: serwera i kontraktu, innych sekcji panelu, zachowania przycisków.
+
+Testy: QML — komunikat po błędzie 409, po 0 i po N zadaniach.
+
+**Wykonanie (2026-12-11):** `AdminState::gogSyncText` (komunikat z wyniku), `AdminWorker::sync_gog` (zawsze ustawia
+komunikat i odświeża GOG i zadania), wiersz `gogNote` pod przyciskami karty GOG. Dodatkowo test `[.live]`
+(publiczne `v2/games`, prawdziwe pobranie z `images.gog-statics.com` i `es-imgdec`): 4 grafiki pobrane i zapisane.
+Testy: debug 622/622, QML 24/24, lint QML.
+
 ### Plan: Etap 5b-6 — grafiki i dane gier GOG pobierane przez serwer (2026-12-11, zaakceptowany)
 
 Źródło: ADR 0020 (priorytet grafik `manual > gog/steam > launchbox`, dekodowanie w `es-imgdec`); decyzje użytkownika

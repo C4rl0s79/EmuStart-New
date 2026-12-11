@@ -2,10 +2,12 @@
 // „Product Description N” na posiadanych grach (tylko liczby i id, bez treści opisów).
 #include "fake_gog.hpp"
 
+#include "es/net/public_https.hpp"
 #include "es/srv/domain/description.hpp"
 #include "es/srv/gog/gog_api.hpp"
 #include "es/srv/gog/gog_library.hpp"
 #include "es/srv/infra/game_store.hpp"
+#include "es/srv/infra/image_decoder.hpp"
 #include "es/srv/infra/library_store.hpp"
 #include "es/srv/infra/media_store.hpp"
 
@@ -393,6 +395,54 @@ TEST_CASE("GogLibrary grafiki: stara gra bez grafik GOG dostaje je przy sprawdze
     const std::size_t before = f.gog.requests.size();
     REQUIRE(f.lib.refresh_if_stale("1000001").has_value());
     CHECK(f.gog.requests.size() == before);
+}
+
+TEST_CASE("GogLibrary [.live]: publiczne v2/games, prawdziwe grafiki z images.gog-statics.com i es-imgdec",
+          "[.live][gog][media]") {
+    // Publiczny katalog GOG (gra znana z dokumentacji API), bez konta: odpowiedź v2 pobrana naprawdę i podana
+    // atrapie API; grafiki pobiera prawdziwy klient z jednym hostem i dekoduje prawdziwy es-imgdec.
+    const std::string pid = "1207664663";
+    es::net::PublicHttpsOptions api_opt;
+    api_opt.allowed_hosts = {"api.gog.com"};
+    es::net::PublicHttpsClient api_http(std::move(api_opt));
+    es::net::PublicRequest v2req;
+    v2req.url = "https://api.gog.com/v2/games/" + pid + "?locale=en-US";
+    auto v2 = api_http.send(v2req);
+    REQUIRE(v2.has_value());
+    REQUIRE(v2->result_int() == 200);
+
+    LibraryFixture f;
+    f.login();
+    f.gog.pages[v2req.url] = std::string(v2->body());
+    es::net::PublicHttpsOptions img_opt;
+    img_opt.allowed_hosts = {"images.gog-statics.com"};
+    img_opt.min_interval = std::chrono::milliseconds{250};
+    es::net::PublicHttpsClient img_http(std::move(img_opt));
+    es::srv::infra::ImageDecoder decoder(ES_IMGDEC_EXE);
+    int fetched = 0;
+    f.lib.set_media(GogMedia{&f.media,
+                             [&](const std::string& url) -> GogResult<std::string> {
+                                 es::net::PublicRequest r;
+                                 r.url = url;
+                                 auto res = img_http.send(r);
+                                 if (!res || res->result_int() != 200) {
+                                     return std::unexpected(es::api::ErrorCode::upstream_unavailable);
+                                 }
+                                 ++fetched;
+                                 return std::string(res->body());
+                             },
+                             [&](std::span<const std::uint8_t> in) {
+                                 return decoder.decode(
+                                     in, es::srv::infra::DecodeRequest{2000, {es::api::MediaVariant::w256}});
+                             }});
+    const auto id = f.lib.ensure_game(pid, "Gra GOG").value();
+    REQUIRE(f.lib.refresh(pid, id).has_value());
+    const auto refs = f.media.game_media(id).value();
+    std::cout << "grafiki GOG: pobrane " << fetched << ", zapisane " << refs.size() << '\n';
+    CHECK(fetched == 4);
+    CHECK(refs.size() == 4);
+    CHECK(f.library.find_game(id).value()->cover_sha256.has_value());
+    CHECK(f.store.meta(id).value()->developer.has_value());
 }
 
 TEST_CASE("GogApi [.live]: format odwolan Product Description na posiadanych grach",

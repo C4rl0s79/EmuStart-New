@@ -25,3 +25,9 @@ es_add_library(es_srv_gog
     tests/test_gog_sync.cpp
   TEST_LINK
     ZLIB::ZLIB)
+
+if(ES_BUILD_TESTS)
+  # Test [.live] grafik GOG (5b-6) uruchamia prawdziwy es-imgdec.
+  target_compile_definitions(es_srv_gog_tests PRIVATE ES_IMGDEC_EXE="$<TARGET_FILE:es-imgdec>")
+  add_dependencies(es_srv_gog_tests es-imgdec)
+endif()
