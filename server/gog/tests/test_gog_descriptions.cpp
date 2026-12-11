@@ -2,10 +2,12 @@
 // „Product Description N” na posiadanych grach (tylko liczby i id, bez treści opisów).
 #include "fake_gog.hpp"
 
+#include "es/net/public_https.hpp"
 #include "es/srv/domain/description.hpp"
 #include "es/srv/gog/gog_api.hpp"
 #include "es/srv/gog/gog_library.hpp"
 #include "es/srv/infra/game_store.hpp"
+#include "es/srv/infra/image_decoder.hpp"
 #include "es/srv/infra/library_store.hpp"
 #include "es/srv/infra/media_store.hpp"
 
@@ -21,6 +23,7 @@
 #include <optional>
 #include <regex>
 #include <set>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -228,7 +231,7 @@ TEST_CASE("GogLibrary: gra raz w bibliotece, opisy en i pl, odswiezenie po 7 dni
         CHECK(f.gog.requests.size() == before);
         f.clock += 2 * kDay;
         REQUIRE(f.lib.refresh_if_stale("1000001").has_value());
-        CHECK(f.gog.requests.size() == before + 2);
+        CHECK(f.gog.requests.size() == before + 3);            // opisy en, pl i `v2/games` (404)
         CHECK(f.lib.refresh_if_stale("9999999").has_value());  // gra spoza biblioteki: nic
     }
     SECTION("blad sieci: poprzednie opisy zostaja") {
@@ -237,6 +240,209 @@ TEST_CASE("GogLibrary: gra raz w bibliotece, opisy en i pl, odswiezenie po 7 dni
         CHECK_FALSE(f.lib.refresh("1000001", *id).has_value());
         CHECK(f.store.descriptions(*id).value()[0].checked_at == 100 * kDay);
     }
+}
+
+namespace {
+
+const std::string kGameV2 = "https://api.gog.com/v2/games/1000001?locale=en-US";
+const std::string kImg = "https://images.gog-statics.com/";
+
+std::string v2_page(const std::string& cover, const std::string& background) {
+    namespace json = boost::json;
+    return json::serialize(json::object{
+        {"_links", json::object{{"boxArtImage", json::object{{"href", cover}}},
+                                {"backgroundImage", json::object{{"href", background}}},
+                                {"logo", json::object{{"href", kImg + "abc_logo.png"}}},
+                                {"iconSquare", json::object{{"href", "http://images.gog-statics.com/x.png"}}},
+                                {"store", json::object{{"href", "https://www.gog.com/en/game/x"}}}}},
+        {"_embedded",
+         json::object{
+             {"developers", json::array{json::object{{"name", "Studio"}}, json::object{{"name", "B"}}}},
+             {"publisher", json::object{{"name", "Wydawca"}}},
+             {"tags",
+              json::array{json::object{{"name", "RPG"}}, json::object{{"name", "RPG"}},
+                          json::object{{"name", std::string(65, 'x')}}, json::object{{"name", "Fantasy"}}}},
+             {"product", json::object{{"globalReleaseDate", "2015-05-19T00:00:00+02:00"}}}}}});
+}
+
+// Atrapa pobierania i `es-imgdec`: adres → bajty; dekoder przyjmuje wszystko poza "zly".
+struct Images {
+    std::map<std::string, std::string> bytes;
+    int fetches = 0;
+    GogMedia deps(MediaStore& store) {
+        return GogMedia{
+            &store,
+            [this](const std::string& url) -> GogResult<std::string> {
+                ++fetches;
+                const auto it = bytes.find(url);
+                if (it == bytes.end()) {
+                    return std::unexpected(es::api::ErrorCode::upstream_unavailable);
+                }
+                return it->second;
+            },
+            [](std::span<const std::uint8_t> in)
+                -> es::srv::infra::MediaResult<es::srv::infra::ReencodedImage> {
+                const std::string text(reinterpret_cast<const char*>(in.data()), in.size());  // NOLINT
+                if (text == "zly") {
+                    return std::unexpected(
+                        es::srv::infra::MediaError{es::srv::infra::MediaErrc::invalid, "zly"});
+                }
+                es::srv::infra::ReencodedImage img;
+                img.source_sha256 = es::crypto::sha256(text);
+                img.mime = "image/webp";
+                img.w = 10;
+                img.h = 20;
+                img.variants.push_back(
+                    {es::api::MediaVariant::orig, std::vector<std::uint8_t>(in.begin(), in.end())});
+                return img;
+            }};
+    }
+};
+
+}  // namespace
+
+TEST_CASE("GogApi game_v2: grafiki tylko z images.gog-statics.com, dane gry, 404", "[fast][gog][media]") {
+    Fixture f;
+    f.login();
+    f.gog.pages[kGameV2] = v2_page(kImg + "c0ffee.jpg", "https://evil.example/x.jpg");
+    auto r = f.api.game_v2("1000001");
+    REQUIRE(r.has_value());
+    REQUIRE(r->has_value());
+    const GogGameV2& g = **r;
+    REQUIRE(g.images.size() == 2);  // tło z obcego hosta i ikona przez http: pominięte
+    CHECK(g.images[0] == std::pair{es::api::MediaKind::cover, kImg + "c0ffee.jpg"});
+    CHECK(g.images[1] == std::pair{es::api::MediaKind::logo, kImg + "abc_logo.png"});
+    CHECK(g.developer == "Studio");
+    CHECK(g.publisher == "Wydawca");
+    CHECK(g.genres == std::vector<std::string>{"RPG", "Fantasy"});
+    CHECK(g.release_date == "2015-05-19");
+    CHECK_FALSE(f.api.game_v2("1000002").value().has_value());  // 404
+    CHECK(f.api.game_v2("1a").error() == es::api::ErrorCode::validation_failed);
+
+    CHECK(gog_image_url(kImg + "ab_cd.webp"));
+    CHECK_FALSE(gog_image_url(kImg + "a.jpg?x=1"));
+    CHECK_FALSE(gog_image_url(kImg + "../a.jpg"));
+    CHECK_FALSE(gog_image_url(kImg + "a.gif"));
+    CHECK_FALSE(gog_image_url("https://images.gog-statics.com.evil/a.jpg"));
+}
+
+TEST_CASE("GogLibrary grafiki: okladka domyslna, bez ponownych pobran, manual zostaje, blad jednej grafiki",
+          "[fast][gog][media]") {
+    LibraryFixture f;
+    f.login();
+    Images img;
+    f.lib.set_media(img.deps(f.media));
+    const auto id = f.lib.ensure_game("1000001", "Gra GOG").value();
+    f.gog.pages[kGameV2] = v2_page(kImg + "c0ffee.jpg", kImg + "bg.jpg");
+    img.bytes[kImg + "c0ffee.jpg"] = "okladka";
+    img.bytes[kImg + "bg.jpg"] = "zly";  // dekoder odrzuca
+    img.bytes[kImg + "abc_logo.png"] = "logo";
+    const auto rev0 = f.library.find_game(id).value()->rev;
+    REQUIRE(f.lib.refresh("1000001", id).has_value());
+
+    const auto game = f.library.find_game(id).value();
+    REQUIRE(game->cover_sha256.has_value());
+    CHECK(*game->cover_sha256 == es::crypto::sha256(std::string("okladka")));
+    CHECK(game->year == 2015);
+    CHECK(game->rev > rev0);
+    const auto meta = f.store.meta(id).value();
+    REQUIRE(meta.has_value());
+    CHECK(meta->developer == "Studio");
+    CHECK(meta->genres == std::vector<std::string>{"RPG", "Fantasy"});
+    CHECK(meta->release_date == "2015-05-19");
+    const auto refs = f.media.game_media(id).value();
+    CHECK(refs.size() == 2);  // okładka i logo; tło odrzucone przez dekoder
+    CHECK(f.media.default_source(id, es::api::MediaKind::cover).value() == es::api::MediaSource::gog);
+    CHECK(img.fetches == 3);
+
+    SECTION("te same adresy: bez pobierania i bez nowego rev; tlo ponawiane") {
+        const auto rev1 = game->rev;
+        REQUIRE(f.lib.refresh("1000001", id).has_value());
+        CHECK(img.fetches == 4);  // tylko tło (nie zapisane)
+        CHECK(f.library.find_game(id).value()->rev == rev1);
+    }
+    SECTION("grafika manual zostaje domyslna") {
+        auto manual = f.media.add(
+            es::srv::infra::ReencodedImage{es::crypto::sha256(std::string("reczna")),
+                                           "image/webp",
+                                           5,
+                                           5,
+                                           false,
+                                           {{es::api::MediaVariant::orig, std::vector<std::uint8_t>{1, 2}}}});
+        REQUIRE(manual.has_value());
+        REQUIRE(f.media.link(id, es::api::MediaKind::cover, *manual, es::api::MediaSource::manual, true));
+        f.gog.pages[kGameV2] = v2_page(kImg + "nowa.jpg", kImg + "bg.jpg");
+        img.bytes[kImg + "nowa.jpg"] = "nowa okladka";
+        REQUIRE(f.lib.refresh("1000001", id).has_value());
+        CHECK(f.media.default_source(id, es::api::MediaKind::cover).value() == es::api::MediaSource::manual);
+        CHECK(*f.library.find_game(id).value()->cover_sha256 == es::crypto::sha256(std::string("okladka")));
+    }
+}
+
+TEST_CASE("GogLibrary grafiki: stara gra bez grafik GOG dostaje je przy sprawdzeniu", "[fast][gog][media]") {
+    LibraryFixture f;
+    f.login();
+    const auto id = f.lib.ensure_game("1000001", "Gra GOG").value();
+    f.gog.pages[desc_url("1000001", "en-US")] = desc_page("<p>Opis</p>");
+    REQUIRE(f.lib.refresh("1000001", id).has_value());  // przed 5b-6: bez grafik
+    Images img;
+    f.lib.set_media(img.deps(f.media));
+    f.gog.pages[kGameV2] = v2_page(kImg + "c0ffee.jpg", kImg + "bg.jpg");
+    img.bytes[kImg + "c0ffee.jpg"] = "okladka";
+    f.clock += kDay;  // opis świeży
+    REQUIRE(f.lib.refresh_if_stale("1000001").has_value());
+    CHECK(f.library.find_game(id).value()->cover_sha256.has_value());
+    const std::size_t before = f.gog.requests.size();
+    REQUIRE(f.lib.refresh_if_stale("1000001").has_value());
+    CHECK(f.gog.requests.size() == before);
+}
+
+TEST_CASE("GogLibrary [.live]: publiczne v2/games, prawdziwe grafiki z images.gog-statics.com i es-imgdec",
+          "[.live][gog][media]") {
+    // Publiczny katalog GOG (gra znana z dokumentacji API), bez konta: odpowiedź v2 pobrana naprawdę i podana
+    // atrapie API; grafiki pobiera prawdziwy klient z jednym hostem i dekoduje prawdziwy es-imgdec.
+    const std::string pid = "1207664663";
+    es::net::PublicHttpsOptions api_opt;
+    api_opt.allowed_hosts = {"api.gog.com"};
+    es::net::PublicHttpsClient api_http(std::move(api_opt));
+    es::net::PublicRequest v2req;
+    v2req.url = "https://api.gog.com/v2/games/" + pid + "?locale=en-US";
+    auto v2 = api_http.send(v2req);
+    REQUIRE(v2.has_value());
+    REQUIRE(v2->result_int() == 200);
+
+    LibraryFixture f;
+    f.login();
+    f.gog.pages[v2req.url] = std::string(v2->body());
+    es::net::PublicHttpsOptions img_opt;
+    img_opt.allowed_hosts = {"images.gog-statics.com"};
+    img_opt.min_interval = std::chrono::milliseconds{250};
+    es::net::PublicHttpsClient img_http(std::move(img_opt));
+    es::srv::infra::ImageDecoder decoder(ES_IMGDEC_EXE);
+    int fetched = 0;
+    f.lib.set_media(GogMedia{&f.media,
+                             [&](const std::string& url) -> GogResult<std::string> {
+                                 es::net::PublicRequest r;
+                                 r.url = url;
+                                 auto res = img_http.send(r);
+                                 if (!res || res->result_int() != 200) {
+                                     return std::unexpected(es::api::ErrorCode::upstream_unavailable);
+                                 }
+                                 ++fetched;
+                                 return std::string(res->body());
+                             },
+                             [&](std::span<const std::uint8_t> in) {
+                                 return decoder.decode(
+                                     in, es::srv::infra::DecodeRequest{2000, {es::api::MediaVariant::w256}});
+                             }});
+    const auto id = f.lib.ensure_game(pid, "Gra GOG").value();
+    REQUIRE(f.lib.refresh(pid, id).has_value());
+    const auto refs = f.media.game_media(id).value();
+    std::cout << "grafiki GOG: pobrane " << fetched << ", zapisane " << refs.size() << '\n';
+    CHECK(fetched == 4);
+    CHECK(refs.size() == 4);
+    CHECK(f.library.find_game(id).value()->cover_sha256.has_value());
+    CHECK(f.store.meta(id).value()->developer.has_value());
 }
 
 TEST_CASE("GogApi [.live]: format odwolan Product Description na posiadanych grach",

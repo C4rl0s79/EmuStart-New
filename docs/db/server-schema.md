@@ -120,6 +120,7 @@ gog_products(product_id TEXT PK, title, kind TEXT, base_product_id TEXT NULL, ow
              current_build_id TEXT NULL, last_error TEXT, slug TEXT NULL) WITHOUT ROWID
              IDX(next_check_at), IDX(base_product_id)    -- slug: migracja 0008 (5b-5), nazwa folderu extras
 gog_extras_folder(id PK CHECK = 1, path TEXT, set_at)  -- migracja 0008 (5b-5): folder extras wybrany przez administratora
+gog_media(product_id TEXT, kind TEXT, url TEXT, media_id → media, PK(product_id, kind)) WITHOUT ROWID  -- migracja 0009 (5b-6): adres grafiki GOG już w magazynie
 gog_builds_seen(product_id, os TEXT, build_id TEXT, generation, date_published, branch TEXT NULL,
                 state TEXT, PK(product_id, os, build_id)) WITHOUT ROWID       -- os zawsze 'windows'
 gog_extras(product_id, extra_id TEXT, name, type, size, md5 BLOB NULL,

@@ -188,6 +188,25 @@ MediaResult<void> MediaStore::link(Id game_id, api::MediaKind kind, Id media_id,
     return {};
 }
 
+MediaResult<std::optional<api::MediaSource>> MediaStore::default_source(Id game_id, api::MediaKind kind) {
+    const auto as_media = [](DbError e) { return MediaError{MediaErrc::db_error, std::move(e.message)}; };
+    auto s =
+        db_->prepare("SELECT source FROM game_media WHERE game_id = ?1 AND kind = ?2 AND is_default = 1");
+    if (!s) {
+        return db_fail(s.error());
+    }
+    ES_TRY(s->bind_int(1, game_id).transform_error(as_media));
+    ES_TRY(s->bind_text(2, api::to_string(kind)).transform_error(as_media));
+    auto row = s->step();
+    if (!row) {
+        return db_fail(row.error());
+    }
+    if (!*row) {
+        return std::optional<api::MediaSource>{};
+    }
+    return api::parse<api::MediaSource>(s->column_text(0));
+}
+
 MediaResult<std::vector<api::MediaRef>> MediaStore::game_media(Id game_id) {
     const auto as_media = [](DbError e) { return MediaError{MediaErrc::db_error, std::move(e.message)}; };
     auto s = db_->prepare(

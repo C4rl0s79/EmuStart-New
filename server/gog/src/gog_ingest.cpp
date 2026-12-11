@@ -1237,7 +1237,10 @@ JobStep GogIngest::finish(app::JobContext& ctx, const std::string& pid) {
         if (!game) {
             return retry("baza: " + game.error().message);
         }
-        std::ignore = library_->refresh(pid, *game);  // błąd sieci: opis przy następnym `gog_check`
+        if (auto r = ctx.set_progress(0, 0, "media"); !r) {
+            return retry("baza: " + r.error().message);
+        }
+        std::ignore = library_->refresh(pid, *game);  // błąd sieci: opis i grafiki przy następnym `gog_check`
     }
     if (auto r = gog_.finish_ingest(pid, w.build); !r) {
         return retry("baza: " + r.error().message);

@@ -287,6 +287,98 @@ GogResult<std::optional<std::string>> GogApi::description_v2(std::string_view pr
     return html_of(o->if_contains("description"));
 }
 
+bool gog_image_url(std::string_view url) noexcept {
+    constexpr std::string_view kPrefix = "https://images.gog-statics.com/";
+    if (!url.starts_with(kPrefix) || url.size() > kPrefix.size() + 200) {
+        return false;
+    }
+    const std::string_view name = url.substr(kPrefix.size());
+    const auto dot = name.rfind('.');
+    if (dot == std::string_view::npos || dot == 0) {
+        return false;
+    }
+    const std::string_view ext = name.substr(dot + 1);
+    return (ext == "jpg" || ext == "png" || ext == "webp") &&
+           std::ranges::all_of(name.substr(0, dot), [](char c) {
+               return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || c == '_';
+           });
+}
+
+GogResult<std::optional<GogGameV2>> GogApi::game_v2(std::string_view product_id) {
+    if (!digits(product_id, 20)) {
+        return std::unexpected(api::ErrorCode::validation_failed);
+    }
+    auto res = get("https://api.gog.com/v2/games/" + std::string(product_id) + "?locale=en-US");
+    if (!res) {
+        return std::unexpected(res.error());
+    }
+    if (res->result_int() == 404) {
+        return std::nullopt;
+    }
+    if (res->result_int() != 200) {
+        return std::unexpected(api::ErrorCode::upstream_unavailable);
+    }
+    const auto v = body_of(*res);
+    const json::object* o = v ? v->if_object() : nullptr;
+    if (o == nullptr) {
+        return std::unexpected(api::ErrorCode::unsupported_format);
+    }
+    const auto object_at = [](const json::object* parent, std::string_view key) -> const json::object* {
+        const json::value* x = parent == nullptr ? nullptr : parent->if_contains(key);
+        return x == nullptr ? nullptr : x->if_object();
+    };
+    const auto name_of = [](const json::value& x) -> std::optional<std::string> {
+        const json::object* e = x.if_object();
+        return e == nullptr ? std::nullopt : text_of(e->if_contains("name"), 256);
+    };
+    GogGameV2 out;
+    constexpr std::array<std::pair<std::string_view, api::MediaKind>, 4> kImages{{
+        {"boxArtImage", api::MediaKind::cover},
+        {"backgroundImage", api::MediaKind::background},
+        {"logo", api::MediaKind::logo},
+        {"iconSquare", api::MediaKind::icon},
+    }};
+    const json::object* links = object_at(o, "_links");
+    for (const auto& [key, kind] : kImages) {
+        const json::object* link = object_at(links, key);
+        auto href = text_of(link == nullptr ? nullptr : link->if_contains("href"), 4096);
+        if (href && gog_image_url(*href)) {
+            out.images.emplace_back(kind, std::move(*href));
+        }
+    }
+    const json::object* e = object_at(o, "_embedded");
+    if (const json::value* devs = e == nullptr ? nullptr : e->if_contains("developers"); devs != nullptr) {
+        if (const json::array* a = devs->if_array(); a != nullptr && !a->empty()) {
+            out.developer = name_of(a->front());
+        }
+    }
+    if (const json::value* pub = e == nullptr ? nullptr : e->if_contains("publisher"); pub != nullptr) {
+        out.publisher = name_of(*pub);
+    }
+    if (const json::value* tags = e == nullptr ? nullptr : e->if_contains("tags"); tags != nullptr) {
+        if (const json::array* a = tags->if_array(); a != nullptr) {
+            for (const json::value& t : *a) {
+                auto name = name_of(t);
+                if (name && name->size() <= 64 && out.genres.size() < 16 &&
+                    std::ranges::find(out.genres, *name) == out.genres.end()) {
+                    out.genres.push_back(std::move(*name));
+                }
+            }
+        }
+    }
+    const json::object* product = object_at(e, "product");
+    for (const char* key : {"globalReleaseDate", "gogReleaseDate"}) {
+        auto d = text_of(product == nullptr ? nullptr : product->if_contains(key), 64);
+        if (d && d->size() >= 10 && (*d)[4] == '-' && (*d)[7] == '-' &&
+            std::ranges::all_of(std::string_view(*d).substr(0, 10),
+                                [](char c) { return c == '-' || (c >= '0' && c <= '9'); })) {
+            out.release_date = d->substr(0, 10);
+            break;
+        }
+    }
+    return std::optional<GogGameV2>{std::move(out)};
+}
+
 GogResult<std::vector<GogExtra>> GogApi::extras(std::string_view product_id) {
     if (!digits(product_id, 20)) {
         return std::unexpected(api::ErrorCode::validation_failed);

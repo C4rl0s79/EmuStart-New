@@ -143,10 +143,26 @@ FocusScope {
         }
     }
 
+    // Wynik ostatniej akcji na karcie (nie tylko na dolnym pasku).
+    Text {
+        id: note
+        objectName: "gogNote"
+        anchors.top: buttons.bottom
+        anchors.topMargin: 12
+        width: page.width
+        wrapMode: Text.Wrap
+        visible: text.length > 0
+        text: AdminState.message
+        color: Theme.text
+        font.family: Theme.bodyFont
+        font.pixelSize: 16
+        textFormat: Text.PlainText
+    }
+
     Column {
         id: login
         visible: page.loggingIn
-        anchors.top: buttons.bottom
+        anchors.top: note.visible ? note.bottom : buttons.bottom
         anchors.topMargin: 20
         spacing: 8
         Text {

@@ -14,3 +14,7 @@ es_add_library(es_srv_main
     tests/test_server.cpp)
 
 es_add_executable(es-server SOURCES main.cpp LINK es::srv_main es::common)
+# es-imgdec obok es-server: serwer szuka dekodera grafik w swoim katalogu (5b-6).
+add_dependencies(es-server es-imgdec)
+add_custom_command(TARGET es-server POST_BUILD
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:es-imgdec> $<TARGET_FILE_DIR:es-server>)

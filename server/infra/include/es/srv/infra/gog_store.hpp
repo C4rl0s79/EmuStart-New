@@ -94,6 +94,13 @@ public:
                                           const std::optional<std::string>& slug = std::nullopt);
     // Folder extras wybrany przez administratora (5b-5); brak = extras nie są pobierane.
     [[nodiscard]] DbResult<std::optional<std::string>> extras_folder();
+
+    // Grafiki GOG (5b-6): adres już zapisanej grafiki danego rodzaju; `has_media` = gra ma którąkolwiek.
+    [[nodiscard]] DbResult<std::optional<std::string>> media_url(std::string_view product_id,
+                                                                 api::MediaKind kind);
+    [[nodiscard]] DbResult<void> set_media_url(std::string_view product_id, api::MediaKind kind,
+                                               std::string_view url, std::int64_t media_id);
+    [[nodiscard]] DbResult<bool> has_media(std::string_view product_id);
     [[nodiscard]] DbResult<void> set_extras_folder(const std::optional<std::string>& path, std::int64_t now);
     [[nodiscard]] DbResult<std::optional<GogProduct>> product(std::string_view product_id);
     // Wszystkie produkty z bieżącym slotem (do przeliczenia po zmianie interwału).

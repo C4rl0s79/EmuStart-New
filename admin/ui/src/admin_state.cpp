@@ -269,6 +269,17 @@ public:
         return r.has_value();
     }
 
+    // Wynik zawsze widoczny (wymaganie 2026-12-10): także 0 zadań i brak konta GOG.
+    void sync_gog(api::ServerJobKind kind) {
+        const auto r = client_->gog_sync(kind);
+        const bool check = kind == api::ServerJobKind::gog_check;
+        emit failed(r ? AdminState::gogSyncText(check, static_cast<int>(r->job_ids.size()), 0, {})
+                      : AdminState::gogSyncText(check, -1, r.error().status, qs(r.error().message)),
+                    !r && r.error().status == 0);
+        refresh(QStringLiteral("jobs"));
+        refresh(QStringLiteral("gog"));
+    }
+
     template <class T>
     void act(const AdminResult<T>& r, std::initializer_list<const char*> sections) {
         if (report(r)) {
@@ -302,6 +313,17 @@ signals:
 AdminState::AdminState(QObject* parent) : QObject(parent) {
     tick_.setInterval(1000);
     connect(&tick_, &QTimer::timeout, this, &AdminState::rebuildActivity);
+}
+
+QString AdminState::gogSyncText(bool check, int jobs, int status, const QString& error) {
+    if (jobs < 0) {
+        return status == 409 ? QStringLiteral("Najpierw zaloguj konto GOG (ZALOGUJ)") : error;
+    }
+    if (!check) {
+        return QStringLiteral("Pobieram listę gier GOG");
+    }
+    return jobs == 0 ? QStringLiteral("Brak gier GOG do sprawdzenia — najpierw SYNCHRONIZUJ LISTĘ")
+                     : QStringLiteral("Sprawdzam gry GOG: %1").arg(jobs);
 }
 
 QString AdminState::etaText(qint64 done0, qint64 done, qint64 total, qint64 elapsedMs) {
@@ -726,8 +748,7 @@ void AdminState::gogSync(const QString& job) {
         (*kind != api::ServerJobKind::gog_library_refresh && *kind != api::ServerJobKind::gog_check)) {
         return;
     }
-    post([c = core_, k = *kind] { c->act(c->client_->gog_sync(k), {"jobs", "gog"}); },
-         QStringLiteral("gogSync:") + job);
+    post([c = core_, k = *kind] { c->sync_gog(k); }, QStringLiteral("gogSync:") + job);
 }
 
 void AdminState::gogDisconnect() {

@@ -168,6 +168,15 @@ TestCase {
         tryVerify(function () { return !bar.visible })
     }
 
+    function test_gog_sync_text() {
+        compare(AdminState.gogSyncText(true, -1, 409, "serwer odpowiedział 409"), "Najpierw zaloguj konto GOG (ZALOGUJ)")
+        compare(AdminState.gogSyncText(false, -1, 409, ""), "Najpierw zaloguj konto GOG (ZALOGUJ)")
+        compare(AdminState.gogSyncText(true, -1, 500, "błąd serwera"), "błąd serwera")
+        compare(AdminState.gogSyncText(true, 0, 0, ""), "Brak gier GOG do sprawdzenia — najpierw SYNCHRONIZUJ LISTĘ")
+        compare(AdminState.gogSyncText(true, 586, 0, ""), "Sprawdzam gry GOG: 586")
+        compare(AdminState.gogSyncText(false, 1, 0, ""), "Pobieram listę gier GOG")
+    }
+
     function test_eta_and_sections() {
         compare(AdminState.etaText(0, 10, 100, 5000), "szacuję czas…")
         compare(AdminState.etaText(0, 50, 100, 600000), "zostało ok. 10 min")

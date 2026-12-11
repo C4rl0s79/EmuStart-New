@@ -8,11 +8,14 @@
 #include "es/srv/app/games.hpp"
 #include "es/srv/gog/gog_api.hpp"
 #include "es/srv/infra/game_store.hpp"
+#include "es/srv/infra/gog_store.hpp"
 #include "es/srv/infra/library_store.hpp"
+#include "es/srv/infra/media_store.hpp"
 
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -27,6 +30,13 @@ using FullFetch = std::function<GogResult<std::optional<std::string>>(const std:
 [[nodiscard]] GogResult<app::ResolvedText> resolve_description(const std::string& pid, std::string_view html,
                                                                const FullFetch& fetch);
 
+// Grafiki GOG (5b-6): pobranie z `images.gog-statics.com` i dekodowanie wyłącznie przez `es-imgdec`.
+struct GogMedia {
+    infra::MediaStore* store = nullptr;
+    std::function<GogResult<std::string>(const std::string& url)> fetch;
+    std::function<infra::MediaResult<infra::ReencodedImage>(std::span<const std::uint8_t>)> decode;
+};
+
 class GogLibrary {
 public:
     static constexpr std::int64_t kRecheckMs = std::int64_t{7} * 24 * 3600 * 1000;
@@ -35,14 +45,27 @@ public:
 
     // Istniejąca gra (także usunięta przez administratora) zostaje bez zmian.
     [[nodiscard]] infra::DbResult<domain::Id> ensure_game(const std::string& pid, const std::string& title);
-    // Błędy: z `GogApi` (sieć, logowanie), `internal` (baza).
+    // Bez wywołania grafiki nie są pobierane (dane gry tak).
+    void set_media(GogMedia media) { media_ = std::move(media); }
+
+    // Opisy, dane gry (`game_meta`, rok) i grafiki z `v2/games`. Błędy: z `GogApi` (sieć, logowanie),
+    // `internal` (baza). Błąd jednej grafiki nie przerywa pozostałych.
     [[nodiscard]] GogResult<void> refresh(const std::string& pid, domain::Id game_id);
-    // `gog_check`: gra w bibliotece i opis GOG starszy niż `kRecheckMs` (albo brak) → `refresh`.
+    // `gog_check`: gra w bibliotece i opis GOG starszy niż `kRecheckMs` (albo brak), albo gra bez grafik GOG
+    // → `refresh`.
     [[nodiscard]] GogResult<void> refresh_if_stale(const std::string& pid);
 
 private:
+    [[nodiscard]] GogResult<void> refresh_game(const std::string& pid, domain::Id game_id);
+    // Skrót nowej grafiki, gdy została domyślną (okładka → `games.cover_sha256`); nullopt = bez zmiany.
+    [[nodiscard]] std::optional<crypto::Sha256Digest> fetch_image(const std::string& pid, domain::Id game_id,
+                                                                  api::MediaKind kind,
+                                                                  const std::string& url);
+
     infra::LibraryStore library_;
     infra::GameStore store_;
+    infra::GogStore gog_;
+    GogMedia media_;
     GogApi* api_;
     app::GameService* games_;
     std::function<std::int64_t()> now_;

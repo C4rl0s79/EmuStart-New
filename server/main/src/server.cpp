@@ -28,6 +28,7 @@
 #include "es/srv/infra/cert_store.hpp"
 #include "es/srv/infra/content_store.hpp"
 #include "es/srv/infra/game_store.hpp"
+#include "es/srv/infra/image_decoder.hpp"
 #include "es/srv/infra/job_store.hpp"
 #include "es/srv/infra/library_store.hpp"
 #include "es/srv/infra/media_store.hpp"
@@ -58,6 +59,18 @@
 namespace es::srv::main {
 
 namespace {
+
+// `es-imgdec.exe` obok `es-server.exe` (kopiowany przy budowaniu); brak → grafiki GOG nie są pobierane.
+std::filesystem::path imgdec_exe() {
+#ifdef _WIN32
+    std::wstring buf(32768, L'\0');
+    const DWORD n = GetModuleFileNameW(nullptr, buf.data(), static_cast<DWORD>(buf.size()));
+    buf.resize(n);
+    return std::filesystem::path(buf).parent_path() / "es-imgdec.exe";
+#else
+    return {};
+#endif
+}
 
 namespace infra = es::srv::infra;
 namespace app = es::srv::app;
@@ -206,6 +219,8 @@ struct Server::Impl {
     std::unique_ptr<gog::GogSync> gog_sync;
     std::unique_ptr<net::PublicHttpsClient> gog_cdn;  // CDN GOG: bez limitu tempa na host, bez tokenu
     std::unique_ptr<gog::GogIngest> gog_ingest;
+    std::unique_ptr<net::PublicHttpsClient> gog_images;  // grafiki GOG (5b-6): tylko images.gog-statics.com
+    std::unique_ptr<infra::ImageDecoder> imgdec;
     std::unique_ptr<gog::GogLibrary> gog_library;  // gra GOG w bibliotece i opisy (5a-9)
     std::unique_ptr<gog_adopt::GogAdopt> adopt;    // przejęcie archiwum GogGui (5b-2)
     std::unique_ptr<gog::GogVerify> gog_verify;    // weryfikacja magazynu GOG w tle (5b-4a)
@@ -290,6 +305,35 @@ struct Server::Impl {
             [this] { return now(); });
         gog_sync->set_ingest_ready([this] { return gog_ingest->ready(); });
         gog_library = std::make_unique<gog::GogLibrary>(db, *gog_api, games, [this] { return now(); });
+        if (const auto exe = imgdec_exe(); !exe.empty() && std::filesystem::exists(exe)) {
+            imgdec = std::make_unique<infra::ImageDecoder>(exe);
+            net::PublicHttpsOptions img_opt;
+            img_opt.allowed_hosts = {"images.gog-statics.com"};
+            img_opt.max_response_bytes = std::size_t{16} << 20U;
+            img_opt.min_interval = std::chrono::milliseconds{250};
+            gog_images = std::make_unique<net::PublicHttpsClient>(std::move(img_opt));
+            gog_library->set_media(gog::GogMedia{
+                &media_store,
+                [this](const std::string& url) -> gog::GogResult<std::string> {
+                    net::PublicRequest req;
+                    req.url = url;
+                    auto res = app::DbLock::unlocked([&] { return gog_images->send(req); });
+                    if (!res || res->result_int() != 200) {
+                        return std::unexpected(api::ErrorCode::upstream_unavailable);
+                    }
+                    return std::string(res->body());
+                },
+                [this](std::span<const std::uint8_t> bytes) {
+                    return app::DbLock::unlocked([&] {
+                        return imgdec->decode(
+                            bytes, infra::DecodeRequest{2000,
+                                                        {api::MediaVariant::w256, api::MediaVariant::w512,
+                                                         api::MediaVariant::w1024}});
+                    });
+                }});
+        } else {
+            std::cerr << "es-server: brak es-imgdec.exe obok es-server.exe — grafiki GOG nie są pobierane\n";
+        }
         gog_sync->set_library(gog_library.get());
         gog_ingest->set_library(gog_library.get());
         executor.on(api::ServerJobKind::gog_ingest,

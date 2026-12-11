@@ -81,6 +81,9 @@ public:
     [[nodiscard]] QVariantList activity() const { return activity_; }
     // Szacunek czasu z tempa postępu od początku fazy (testy QML wołają bezpośrednio).
     Q_INVOKABLE static QString etaText(qint64 done0, qint64 done, qint64 total, qint64 elapsedMs);
+    // Komunikat po SYNCHRONIZUJ LISTĘ / SPRAWDŹ BUILDY: `jobs` < 0 = błąd (`status` HTTP, 0 = brak
+    // połączenia).
+    Q_INVOKABLE static QString gogSyncText(bool check, int jobs, int status, const QString& error);
     // Sekcje panelu zależne od rodzaju zadania (odświeżane w trakcie i po końcu zadania).
     Q_INVOKABLE static QStringList sectionsFor(const QString& kind);
 
