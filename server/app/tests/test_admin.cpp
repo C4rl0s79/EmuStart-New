@@ -209,6 +209,15 @@ TEST_CASE("Panel: zadania - uruchomienie gc, rodzaj bez obslugi, akcje i 409", "
     const auto same = f.admin.start_job({es::api::ServerJobKind::gc, std::nullopt}, kActor).value();
     CHECK_FALSE(same.created);
     CHECK(same.job.id == started.job.id);
+    // Zaplanowane na później (jak dobowy przegląd) → ręczne zlecenie przesuwa na teraz; termin w przeszłości
+    // bez zmian.
+    REQUIRE(f.db.execute("UPDATE jobs SET next_run_at = 9000000 WHERE kind = 'gc'").has_value());
+    f.clock = 2'000'000;
+    CHECK(f.admin.start_job({es::api::ServerJobKind::gc, std::nullopt}, kActor).value().job.next_run_at ==
+          2'000'000);
+    f.clock = 3'000'000;
+    CHECK(f.admin.start_job({es::api::ServerJobKind::gc, std::nullopt}, kActor).value().job.next_run_at ==
+          2'000'000);
     CHECK(code_of(f.admin.start_job({es::api::ServerJobKind::emu_check, std::nullopt}, kActor)) ==
           ErrorCode::validation_failed);  // brak obsługi w tej wersji
     CHECK(code_of(f.admin.start_job({es::api::ServerJobKind::gc, "1"}, kActor)) ==

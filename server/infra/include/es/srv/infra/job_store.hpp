@@ -51,6 +51,9 @@ public:
     // potem termin) przechodzi w `running` w jednej transakcji. nullopt = nic do zrobienia.
     [[nodiscard]] DbResult<std::optional<JobRecord>> claim_due(domain::UnixMs now);
     [[nodiscard]] DbResult<std::optional<JobRecord>> find(domain::Id id);
+    // Ręczne zlecenie: zadanie `queued`/`retry_wait` zaplanowane na później przesunięte na `now`; inne stany
+    // bez zmian.
+    [[nodiscard]] DbResult<void> run_now(domain::Id id, domain::UnixMs now);
 
     // Postęp `done`/`total` w jednostce rodzaju (events.md §4.7) i faza (puste = brak).
     [[nodiscard]] DbResult<void> set_progress(domain::Id id, std::int64_t done, std::int64_t total,

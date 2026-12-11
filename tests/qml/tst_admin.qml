@@ -81,6 +81,13 @@ TestCase {
         mouseClick(findChild(win.contentItem, "rootKind_gog")) // wybór GOG
         mouseClick(findChild(win.contentItem, "addRoot"))
         compare(AdminState.lastAction, "addRoot:gog:E:\\GOG\\_depots")
+        var rootPath = findChild(win.contentItem, "rootPath")
+        AdminState.setSection("roots", AdminState.roots)  // błąd serwera: lista bez zmian → ścieżka zostaje
+        compare(rootPath.text, "E:\\GOG\\_depots")
+        var grown = AdminState.roots.slice()
+        grown.push({id: 8, kind: "gog", kindText: "GOG", path: "E:\\GOG\\_depots", files: 0, stateText: "do przejęcia"})
+        AdminState.setSection("roots", grown)  // dodany → pole czyste
+        compare(rootPath.text, "")
     }
 
     function test_adopt_root() {
@@ -208,5 +215,17 @@ TestCase {
         compare(AdminState.sectionsFor("gog_adopt"), ["gog", "goggames", "roots"])
         compare(AdminState.sectionsFor("media_fetch"), ["roots"])
         compare(AdminState.sectionsFor("gc"), [])
+    }
+
+    function test_scheduled_job_text() {
+        var later = Date.now() + 5 * 3600 * 1000
+        AdminState.setSection("jobs", [{id: 1, kind: "gog_verify", state: "queued", done: 0, total: 0, phase: "",
+                                        target: "", next: later},
+                                       {id: 2, kind: "gc", state: "queued", done: 0, total: 0, phase: "",
+                                        target: "", next: Date.now()}])
+        compare(AdminState.activity.length, 2)
+        verify(AdminState.activity[0].text.indexOf("Sprawdzanie magazynu GOG — zaplanowane na ") === 0)
+        verify(AdminState.activity[1].text.indexOf("— w kolejce") > 0)
+        AdminState.setSection("jobs", [])
     }
 }

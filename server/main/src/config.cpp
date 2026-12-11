@@ -1,5 +1,7 @@
 #include "es/srv/main/config.hpp"
 
+#include "es/common/error_text.hpp"
+
 #include <boost/asio/ip/address.hpp>
 #include <boost/json.hpp>
 
@@ -93,7 +95,7 @@ std::expected<ServerConfig, std::string> parse_config(std::string_view text) {
         boost::system::error_code ec;
         const json::value root = json::parse(text, ec);
         if (ec) {
-            return std::unexpected("niepoprawny JSON: " + ec.message());
+            return std::unexpected("niepoprawny JSON: " + es::common::error_text(ec));
         }
         const json::object& o = object_of(root, "(plik)");
         only_keys(o, "", {"data_dir", "name", "hosts", "private", "public"});

@@ -100,6 +100,9 @@ public:
 
     void refresh(const QString& section) {
         if (!client_) {
+            if (!pipe_.empty()) {
+                connectTo(pipe_, image_);  // po udanym połączeniu odświeża wszystkie sekcje
+            }
             return;
         }
         QVariantList out;
@@ -159,6 +162,7 @@ public:
                                           {"total", QVariant::fromValue<qint64>(x.progress_total)},
                                           {"phase", qs(x.progress_phase.value_or(std::string{}))},
                                           {"target", qs(x.target.value_or(std::string{}))},
+                                          {"next", QVariant::fromValue<qint64>(x.next_run_at.value_or(0))},
                                           {"progress", progress_text(x.progress_done, x.progress_total)}});
             }
         } else if (section == QStringLiteral("settings")) {
@@ -255,7 +259,7 @@ public:
                      .arg(v.micro_deleted)
                      .arg(static_cast<double>(v.micro_bytes) / 1e6, 0, 'f', 1);
         }
-        if (v.job_state) {
+        if (v.job_state == api::ServerJobState::running) {
             t += QStringLiteral(" — sprawdzanie trwa");
         }
         return t;
@@ -281,6 +285,9 @@ public:
     bool report(const AdminResult<T>& r) {
         if (!r) {
             emit failed(qs(r.error().message), r.error().status == 0);
+            if (r.error().status == 0) {
+                client_.reset();  // potok zerwany (np. restart serwera): następne odświeżenie łączy od nowa
+            }
         }
         return r.has_value();
     }
@@ -430,7 +437,11 @@ void AdminState::rebuildActivity() {
         if (!target.isEmpty()) {
             text += QStringLiteral(" ") + target;
         }
-        if (state == QStringLiteral("queued")) {
+        const qint64 next = j.value(QStringLiteral("next")).toLongLong();
+        if (state == QStringLiteral("queued") && next > now + 60'000) {
+            text += QStringLiteral(" — zaplanowane na ") +
+                    pl.toString(QDateTime::fromMSecsSinceEpoch(next), QStringLiteral("d MMMM, HH:mm"));
+        } else if (state == QStringLiteral("queued")) {
             text += QStringLiteral(" — w kolejce");
         } else if (state == QStringLiteral("paused")) {
             text += QStringLiteral(" — wstrzymane");

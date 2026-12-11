@@ -370,6 +370,10 @@ AdminResult<JobStarted> AdminService::start_job(const api::JobCreate& req, std::
     if (created && !audit(actor, "job.start", std::nullopt, std::nullopt, api::to_string(req.kind))) {
         return err(ErrorCode::internal);
     }
+    // Zadanie zaplanowane na później (np. dobowy przegląd) rusza od razu, a nie „kiedyś”.
+    if (!created && !jobs_->run_now(*id, now)) {
+        return err(ErrorCode::internal);
+    }
     auto j = job(*id);
     if (!j) {
         return err(j.error());

@@ -2,6 +2,7 @@
 
 #include "pinned_tls.hpp"
 
+#include "es/common/error_text.hpp"
 #include "es/common/version.hpp"
 
 #include <boost/asio/as_tuple.hpp>
@@ -82,7 +83,7 @@ struct EventsClient::Impl {
                     close_code = static_cast<std::uint16_t>(ws->reason().code);
                 }
                 ready = fail(ec == websocket::error::buffer_overflow ? NetErrc::too_large : NetErrc::protocol,
-                             "kanał zdarzeń: " + ec.message());
+                             "kanał zdarzeń: " + es::common::error_text(ec));
                 return;
             }
             ready = beast::buffers_to_string(buf.data());
@@ -129,14 +130,15 @@ NetResult<void> EventsClient::connect(const std::string& access_token) {
             beast::get_lowest_layer(*s.ws).expires_after(s.options.connect_timeout);
             auto [cec, conn] = co_await beast::get_lowest_layer(*s.ws).async_connect(results, kTuple);
             if (cec) {
-                result = fail(NetErrc::unreachable, "połączenie z " + ep.host + ": " + cec.message());
+                result = fail(NetErrc::unreachable,
+                              "połączenie z " + ep.host + ": " + es::common::error_text(cec));
                 co_return;
             }
             auto [hec] = co_await s.ws->next_layer().async_handshake(ssl::stream_base::client, kTuple);
             if (hec) {
                 result = s.pin_failed
                              ? fail(NetErrc::pin_mismatch, "klucz serwera nie zgadza się z przypiętym")
-                             : fail(NetErrc::tls, "TLS: " + hec.message());
+                             : fail(NetErrc::tls, "TLS: " + es::common::error_text(hec));
                 co_return;
             }
             s.ws->set_option(websocket::stream_base::decorator([&access_token](websocket::request_type& r) {
@@ -147,7 +149,7 @@ NetResult<void> EventsClient::connect(const std::string& access_token) {
             s.ws->read_message_max(s.options.max_frame_bytes);
             auto [wec] = co_await s.ws->async_handshake(s.host, "/api/v1/events", kTuple);
             if (wec) {
-                result = fail(NetErrc::protocol, "upgrade kanału zdarzeń: " + wec.message());
+                result = fail(NetErrc::protocol, "upgrade kanału zdarzeń: " + es::common::error_text(wec));
                 co_return;
             }
             // Od teraz czasy pilnuje WebSocket (serwer wysyła `ping` co 30 s), nie `tcp_stream`.
@@ -207,7 +209,7 @@ NetResult<void> EventsClient::send(const std::string& text) {
         return fail(NetErrc::timeout, "kanał zdarzeń: zapis nie zakończył się w czasie");
     }
     if (ec) {
-        return fail(NetErrc::protocol, "kanał zdarzeń: " + ec.message());
+        return fail(NetErrc::protocol, "kanał zdarzeń: " + es::common::error_text(ec));
     }
     return {};
 }

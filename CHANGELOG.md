@@ -5,6 +5,50 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: cztery usterki panelu z próby na makiecie (2026-12-11, zaakceptowany)
+
+Usterki zauważone w próbie przejęcia na makiecie (decyzja użytkownika: naprawić razem). Przyczyna każdej i
+wszyscy jej konsumenci:
+
+1. **SPRAWDŹ MAGAZYN nic nie robi, gdy przegląd jest zaplanowany na później.** `AdminService::start_job` przez
+   `JobStore::enqueue` zwraca istniejące zadanie (np. dobowe `gog_verify` na jutro) bez zmiany terminu. Poprawka:
+   ręczne zlecenie z panelu przesuwa istniejące zadanie `queued`/`retry_wait` na teraz (nowe
+   `JobStore::run_now(id, now)`; harmonogramy i inne wywołania `enqueue` bez zmian). Panel mówi wynik
+   („Sprawdzanie magazynu GOG w kolejce”). Konsumenci `start_job`: przycisk SPRAWDŹ MAGAZYN, URUCHOM GC, CLI — dla
+   wszystkich ta sama reguła.
+   - Karta GOG: „sprawdzanie trwa” tylko przy `running` (dziś też przy zaplanowanym `queued`).
+   - Pasek pracy: zadanie `queued` z terminem później niż za minutę → „zaplanowane na <dzień godz.>” zamiast
+     „w kolejce” (dotyczy każdego rodzaju zadania, np. sprzątania magazynu).
+2. **Panel po restarcie serwera zostaje „brak połączenia”.** Wątek roboczy łączy się ponownie tylko, gdy nie ma
+   klienta; po zerwanym potoku klient zostaje. Poprawka: odpowiedź bez połączenia (`status == 0`) usuwa klienta,
+   więc następne odświeżenie (co 2 s) albo akcja łączy się od nowa — panel wraca sam.
+3. **Komunikaty błędów Windows z rozjechanymi polskimi znakami.** `error_code::message()` (std i Boost, kategoria
+   systemowa) zwraca na Windows tekst w stronie kodowej systemu, a dalej traktujemy go jako UTF-8. Poprawka u
+   źródła: `es::common::error_text(ec)` — dla kategorii systemowej `FormatMessageW` → UTF-8, inaczej
+   `message()`. Podmiana we wszystkich 31 miejscach (`admin_ipc`, `net`, `http`, `main`, `db`, `gog_adopt`, klient).
+4. **Pole ścieżki w „Biblioteka” nie czyści się po DODAJ.** Czyszczone, gdy lista korzeni urośnie po wysłaniu
+   (błąd serwera → ścieżka zostaje do poprawy).
+
+Przy okazji: fikstura testów klienta (`package_fixture.hpp`) wypisuje błąd `put_chunk` — test dwa razy padł na CI
+bez treści błędu (podejrzenie: SQLITE_BUSY przy działającym serwerze w tym samym procesie); naprawa po poznaniu
+przyczyny.
+
+Testy: `run_now` (queued przesunięte, running/completed bez zmian); `start_job` z zaplanowanym zadaniem → termin
+teraz; `error_text` (kod 109 i 2 → poprawny UTF-8, bez końcowej kropki i nowej linii; kategoria ogólna bez zmian);
+panel: `ensure_connected` po zerwanym potoku (test AdminClient z serwerem zatrzymanym i wznowionym), tekst
+zaplanowanego zadania, karta bez „trwa” przy `queued`; QML — pole czyszczone po dodaniu, zostaje po błędzie. Próba
+na makiecie: restart serwera przy otwartym panelu, SPRAWDŹ MAGAZYN.
+
+Czego NIE dotyka: harmonogramów zadań, ustawienia auto-pobierania (osobny krok), treści komunikatów serwera.
+
+**Wykonanie (2026-12-11):** `JobStore::run_now` + `AdminService::start_job` (istniejące zadanie zaplanowane na
+później rusza od razu); karta GOG „sprawdzanie trwa” tylko przy `running`; pasek pracy „zaplanowane na <d MMMM,
+HH:mm>”; panel po zerwanym potoku usuwa klienta i łączy się przy następnym odświeżeniu; `es::common::error_text` /
+`system_error_text` (FormatMessageW → UTF-8) w 31 miejscach, `es_db` linkuje `es::common`; pole ścieżki czyszczone
+po wzroście listy korzeni; fikstura klienta wypisuje błąd `put_chunk`. Testy: debug 629/629 (z QML), ASan 626/626,
+clang-tidy, lintery. Próba na makiecie: restart serwera przy otwartym panelu → panel sam wrócił z nowymi danymi;
+SPRAWDŹ MAGAZYN przy przeglądzie zaplanowanym na jutro → przegląd ruszył od razu, postęp w pasku.
+
 ### Plan: poprawka — adres meta buildu z hosta gog-cdn-fastly odrzucany (2026-12-11, zaakceptowany)
 
 Znalezione w próbie na makiecie: po przejęciu `gog_ingest` każdej gry kończy się „niepoprawny adres meta buildu”.

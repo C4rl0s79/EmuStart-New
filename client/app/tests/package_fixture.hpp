@@ -65,7 +65,10 @@ inline void publish(Fixture& f, const std::vector<TestFile>& files, const std::s
             const auto stored = z ? deflate(piece) : std::vector<std::uint8_t>(piece.begin(), piece.end());
             const mf::Chunk c{es::crypto::sha256(piece), content.size(), piece.size(), stored.size(),
                               z ? es::api::ChunkCompression::zlib : es::api::ChunkCompression::none};
-            REQUIRE(store.put_chunk(c, stored).has_value());
+            // Treść błędu w logu: test dwa razy padł tu na CI bez niej (podejrzenie: SQLITE_BUSY).
+            const auto put = store.put_chunk(c, stored);
+            INFO("put_chunk: " << (put ? std::string("ok") : put.error().message));
+            REQUIRE(put.has_value());
             fl.chunks.push_back(c);
             content += piece;
         }

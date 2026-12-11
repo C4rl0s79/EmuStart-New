@@ -1,6 +1,7 @@
 #include "es/cli/app/package_installer.hpp"
 
 #include "es/cli/infra/package_files.hpp"
+#include "es/common/error_text.hpp"
 #include "es/crypto/hex.hpp"
 #include "es/manifest/inflate.hpp"
 
@@ -261,7 +262,7 @@ ClientResult<void> build_file(Session& session, const Resolved& r, const mf::Fil
     std::error_code ec;
     fs::create_directories(tmp.parent_path(), ec);
     if (ec) {
-        return fail(ClientErrc::disk, "katalog " + fp.target.path + ": " + ec.message());
+        return fail(ClientErrc::disk, "katalog " + fp.target.path + ": " + es::common::error_text(ec));
     }
     const bool resuming = resume != nullptr && !resume->bitmap.empty() && fs::exists(tmp, ec);
     if (!resuming) {
@@ -530,7 +531,8 @@ ClientResult<void> PackageInstaller::install(const std::string& package_id, cons
         std::error_code ec;
         fs::rename(part, target, ec);
         if (ec) {
-            return fail(ClientErrc::disk, "zmiana nazwy " + fp.target.path + ": " + ec.message());
+            return fail(ClientErrc::disk,
+                        "zmiana nazwy " + fp.target.path + ": " + es::common::error_text(ec));
         }
         if (auto d = store_.file_done(*job, static_cast<std::int64_t>(todo_idx[k]), fp.target.path); !d) {
             return from_db(d.error());
@@ -602,7 +604,7 @@ ClientResult<void> PackageInstaller::uninstall(const std::string& package_id) {
         }
         fs::remove(target, ec);
         if (ec) {
-            return fail(ClientErrc::disk, "usuwanie " + f.path + ": " + ec.message());
+            return fail(ClientErrc::disk, "usuwanie " + f.path + ": " + es::common::error_text(ec));
         }
         fs::remove(with_suffix(target, ".es-part"), ec);
         fs::remove(with_suffix(target, ".es-new"), ec);
@@ -778,7 +780,7 @@ ClientResult<void> PackageInstaller::replay(const std::string& package_id, std::
             }
             fs::remove(target, ec);
             if (ec) {
-                return fail(ClientErrc::disk, "usuwanie " + st.path + ": " + ec.message());
+                return fail(ClientErrc::disk, "usuwanie " + st.path + ": " + es::common::error_text(ec));
             }
             remove_empty_parents(target.parent_path(), dir);
         } else if (st.op == "commit") {

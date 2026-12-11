@@ -2,6 +2,7 @@
 
 #include "pinned_tls.hpp"
 
+#include "es/common/error_text.hpp"
 #include "es/common/version.hpp"
 
 #include <boost/asio/as_tuple.hpp>
@@ -125,20 +126,21 @@ NetResult<Response> HttpsClient::attempt(const Endpoint& endpoint, const Request
             auto [cec, ep] = co_await beast::get_lowest_layer(stream).async_connect(results, kTuple);
             if (cec) {
                 result = fail(cec == beast::error::timeout ? NetErrc::timeout : NetErrc::unreachable,
-                              "połączenie z " + endpoint.host + ": " + cec.message());
+                              "połączenie z " + endpoint.host + ": " + es::common::error_text(cec));
                 co_return;
             }
             auto [hec] = co_await stream.async_handshake(ssl::stream_base::client, kTuple);
             if (hec) {
                 result = pin_failed ? fail(NetErrc::pin_mismatch, "klucz serwera nie zgadza się z przypiętym")
-                         : hec == beast::error::timeout ? fail(NetErrc::timeout, "TLS: przekroczony czas")
-                                                        : fail(NetErrc::tls, "TLS: " + hec.message());
+                         : hec == beast::error::timeout
+                             ? fail(NetErrc::timeout, "TLS: przekroczony czas")
+                             : fail(NetErrc::tls, "TLS: " + es::common::error_text(hec));
                 co_return;
             }
             auto [wec, wn] = co_await http::async_write(stream, req, kTuple);
             if (wec) {
                 result = fail(wec == beast::error::timeout ? NetErrc::timeout : NetErrc::protocol,
-                              "wysyłanie: " + wec.message());
+                              "wysyłanie: " + es::common::error_text(wec));
                 co_return;
             }
             beast::flat_buffer buffer;
