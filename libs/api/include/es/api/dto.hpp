@@ -493,6 +493,25 @@ struct GogAdoptStatus {
     friend bool operator==(const GogAdoptStatus&, const GogAdoptStatus&) = default;
 };
 
+// Gra GOG w panelu (lista gier GOG): tylko posiadane gry, bez DLC. `size` = suma manifestów bieżącej wersji.
+inline constexpr std::size_t kMaxGogGames = 2000;
+struct GogGame {
+    std::string product_id;
+    std::string title;  // ≤ 256 znaków; pusty = metadane jeszcze nie pobrane
+    std::optional<std::string> build_id;
+    std::optional<std::int64_t> size;
+    GogGameState state = GogGameState::not_ingested;
+    std::optional<std::string> error;  // tylko `failed`
+
+    friend bool operator==(const GogGame&, const GogGame&) = default;
+};
+
+struct GogGameList {
+    std::vector<GogGame> items;  // ≤ kMaxGogGames, alfabetycznie
+
+    friend bool operator==(const GogGameList&, const GogGameList&) = default;
+};
+
 // Folder extras GOG na serwerze wybrany przez administratora (5b-5); nullopt = nie wybrano, extras czekają.
 struct GogExtrasFolder {
     std::optional<std::string> path;
@@ -714,6 +733,7 @@ struct SettingsPatch {
 [[nodiscard]] ParseResult<GogAdoptStatus> parse_gog_adopt_status(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<GogVerifyStatus> parse_gog_verify_status(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<GogExtrasFolder> parse_gog_extras_folder(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<GogGameList> parse_gog_game_list(std::string_view body) noexcept;
 
 [[nodiscard]] std::string to_json(const AdminUser& value);
 [[nodiscard]] std::string to_json(const AdminUserPage& value);
@@ -731,6 +751,7 @@ struct SettingsPatch {
 [[nodiscard]] std::string to_json(const GogAdoptStatus& value);
 [[nodiscard]] std::string to_json(const GogVerifyStatus& value);
 [[nodiscard]] std::string to_json(const GogExtrasFolder& value);
+[[nodiscard]] std::string to_json(const GogGameList& value);
 [[nodiscard]] std::string to_json(const SecretPut& value);
 [[nodiscard]] std::string to_json(const GogLoginStart& value);
 [[nodiscard]] std::string to_json(const GogLoginFinish& value);

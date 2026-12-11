@@ -16,7 +16,7 @@ Window {
     readonly property var sections: [
         {key: "requests", label: "Zgłoszenia"}, {key: "users", label: "Konta"}, {key: "codes", label: "Kody"},
         {key: "devices", label: "Urządzenia"}, {key: "jobs", label: "Zadania"}, {key: "settings", label: "Ustawienia"},
-        {key: "roots", label: "Biblioteka"}, {key: "gog", label: "GOG"}]
+        {key: "roots", label: "Biblioteka"}, {key: "gog", label: "GOG"}, {key: "goggames", label: "Gry GOG"}]
     property var confirmRoot: -1  // USUŃ korzeń: drugie naciśnięcie potwierdza
     property var confirmAdopt: -1  // PRZEJMIJ archiwum GogGui: drugie naciśnięcie potwierdza
 
@@ -209,10 +209,15 @@ Window {
                     settings: [{key: "key", label: "Ustawienie", width: 300}, {key: "value", label: "Wartość", width: 90},
                                {key: "range", label: "Zakres", width: 120}],
                     roots: [{key: "kindText", label: "Rodzaj", width: 90}, {key: "path", label: "Ścieżka", width: 330},
-                            {key: "files", label: "Plików", width: 80}, {key: "stateText", label: "Stan", width: 300}]
+                            {key: "files", label: "Plików", width: 80}, {key: "stateText", label: "Stan", width: 300}],
+                    goggames: [{key: "title", label: "Tytuł", width: 320}, {key: "productId", label: "Id GOG", width: 120},
+                               {key: "build", label: "Build", width: 170}, {key: "size", label: "Rozmiar", width: 90},
+                               {key: "stateText", label: "Stan", width: 260}]
                 })[modelData.key]
                 actions: function (row) { return root.actionsFor(modelData.key, row) }
-                emptyText: modelData.key === "requests" ? "Brak zgłoszeń. Nowe pojawią się tu same." : "Brak pozycji."
+                emptyText: modelData.key === "requests" ? "Brak zgłoszeń. Nowe pojawią się tu same."
+                           : modelData.key === "goggames" ? "Brak gier GOG. Zaloguj konto i użyj SYNCHRONIZUJ LISTĘ w sekcji GOG."
+                           : "Brak pozycji."
                 Keys.onPressed: (event) => {
                     if (Input.action(event) === "back" || (event.key === Qt.Key_Left && currentAction === 0)) {
                         nav.forceActiveFocus()

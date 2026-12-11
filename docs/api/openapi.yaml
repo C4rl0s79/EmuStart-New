@@ -1621,6 +1621,10 @@ components:
       description: (C-2), adopt_records.state (przejęcie GogGui).
       type: string
       enum: [pending, importing, imported, incomplete, skipped, failed]
+    GogGameState:
+      description: (C-2), stan gry na liście gier GOG w panelu (wyliczany, bez kolumny w bazie).
+      type: string
+      enum: [ingested, ingesting, queued, update_available, failed, not_ingested]
     GogAdoptPhase:
       description: (C-2), gog_adoption.phase (dziennik przejęcia, ADR 0016).
       type: string
@@ -2799,6 +2803,33 @@ components:
         chunks_done: {type: integer, minimum: 0, maximum: 4000000}
         bytes_done: {$ref: '#/components/schemas/Bytes'}
         error: {anyOf: [{type: string, maxLength: 512}, {type: 'null'}]}
+    GogGame:
+      type: object
+      required: [product_id, title, build_id, size, state, error]
+      additionalProperties: false
+      description: Gra GOG na liście w panelu (tylko `admin-local.yaml`); tylko posiadane gry, bez DLC.
+      properties:
+        product_id: {type: string, pattern: '^[0-9]{1,20}$'}
+        title: {type: string, maxLength: 1024, description: 'Do 256 znaków; pusty = metadane jeszcze nie pobrane.'}
+        build_id:
+          anyOf: [{type: string, pattern: '^[0-9]{1,20}$'}, {type: 'null'}]
+          description: Build bieżącej wersji w magazynie; null = gra niepobrana.
+        size:
+          anyOf: [{type: integer, minimum: 0}, {type: 'null'}]
+          description: Bajty bieżącej wersji (suma manifestów, bez extras); null = gra niepobrana.
+        state: {$ref: '#/components/schemas/GogGameState'}
+        error:
+          anyOf: [{type: string, maxLength: 1024}, {type: 'null'}]
+          description: Ostatni błąd GOG gry (tylko `failed`, do 256 znaków).
+    GogGameList:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 2000
+          items: {$ref: '#/components/schemas/GogGame'}
     GogExtrasFolder:
       type: object
       required: [path]

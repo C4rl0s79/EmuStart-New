@@ -7,6 +7,7 @@
 #include <QLocale>
 #include <QMetaObject>
 
+#include <algorithm>
 #include <chrono>
 #include <utility>
 
@@ -91,7 +92,8 @@ public:
         }
         client_ = std::make_unique<AdminClient>(std::move(*c));
         emit connected();
-        for (const char* s : {"requests", "users", "codes", "devices", "jobs", "settings", "gog", "roots"}) {
+        for (const char* s :
+             {"requests", "users", "codes", "devices", "jobs", "settings", "gog", "roots", "goggames"}) {
             refresh(QString::fromLatin1(s));
         }
     }
@@ -210,6 +212,20 @@ public:
                                           {"stateText", state},
                                           {"canAdopt", can_adopt}});
             }
+        } else if (section == QStringLiteral("goggames")) {
+            auto r = client_->gog_games();
+            if (!report(r))
+                return;
+            for (const api::GogGame& g : r->items) {
+                const QString state = qs(std::string(api::to_string(g.state)));
+                out.push_back(QVariantMap{
+                    {"title", g.title.empty() ? QStringLiteral("(bez tytułu)") : qs(g.title)},
+                    {"productId", qs(g.product_id)},
+                    {"build", g.build_id ? qs(*g.build_id) : QStringLiteral("—")},
+                    {"size", AdminState::sizeText(g.size.value_or(-1))},
+                    {"state", state},
+                    {"stateText", AdminState::gogGameText(state, g.error ? qs(*g.error) : QString())}});
+            }
         } else if (section == QStringLiteral("gog")) {
             auto r = client_->gog_status();
             if (!report(r))
@@ -315,6 +331,36 @@ AdminState::AdminState(QObject* parent) : QObject(parent) {
     connect(&tick_, &QTimer::timeout, this, &AdminState::rebuildActivity);
 }
 
+QString AdminState::gogGameText(const QString& state, const QString& error) {
+    if (state == QStringLiteral("ingested")) {
+        return QStringLiteral("pobrana");
+    }
+    if (state == QStringLiteral("ingesting")) {
+        return QStringLiteral("pobieranie");
+    }
+    if (state == QStringLiteral("queued")) {
+        return QStringLiteral("w kolejce do pobrania");
+    }
+    if (state == QStringLiteral("update_available")) {
+        return QStringLiteral("nowy build do pobrania");
+    }
+    if (state == QStringLiteral("failed")) {
+        return QStringLiteral("błąd: ") + error;
+    }
+    return QStringLiteral("nie pobrana");
+}
+
+QString AdminState::sizeText(qint64 bytes) {
+    if (bytes < 0) {
+        return QStringLiteral("—");
+    }
+    constexpr double kGb = 1024.0 * 1024.0 * 1024.0;
+    constexpr double kMb = 1024.0 * 1024.0;
+    const auto b = static_cast<double>(bytes);
+    return b >= kGb ? QString::number(b / kGb, 'f', 1) + QStringLiteral(" GB")
+                    : QString::number(std::max(1.0, b / kMb), 'f', 0) + QStringLiteral(" MB");
+}
+
 QString AdminState::gogSyncText(bool check, int jobs, int status, const QString& error) {
     if (jobs < 0) {
         return status == 409 ? QStringLiteral("Najpierw zaloguj konto GOG (ZALOGUJ)") : error;
@@ -343,7 +389,7 @@ QString AdminState::etaText(qint64 done0, qint64 done, qint64 total, qint64 elap
 QStringList AdminState::sectionsFor(const QString& kind) {
     QStringList out;
     if (kind.startsWith(QStringLiteral("gog_"))) {
-        out << QStringLiteral("gog");
+        out << QStringLiteral("gog") << QStringLiteral("goggames");
     }
     static const QStringList kLibrary{"gog_adopt",   "gog_ingest",     "rom_index",          "dat_load",
                                       "media_fetch", "launchbox_sync", "description_resolve"};
@@ -487,6 +533,9 @@ void AdminState::applySection(const QString& name, const QVariantList& items) {
     } else if (name == QStringLiteral("roots")) {
         roots_ = items;
         emit rootsChanged();
+    } else if (name == QStringLiteral("goggames")) {
+        goggames_ = items;
+        emit goggamesChanged();
     } else if (name == QStringLiteral("gog")) {
         gog_ = items.value(0).toMap();
         emit gogChanged();

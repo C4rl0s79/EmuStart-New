@@ -42,6 +42,7 @@ class AdminState : public QObject {
     Q_PROPERTY(QVariantList jobs READ jobs NOTIFY jobsChanged)
     Q_PROPERTY(QVariantList settings READ settings NOTIFY settingsChanged)
     Q_PROPERTY(QVariantList roots READ roots NOTIFY rootsChanged)
+    Q_PROPERTY(QVariantList goggames READ goggames NOTIFY goggamesChanged)
     // Konto GOG serwera: state, stateText, userId, owned, ingested, refreshed, nextCheck, error.
     Q_PROPERTY(QVariantMap gog READ gog NOTIFY gogChanged)
     // Strona logowania GOG z ostatniego `gogLoginStart` (QML otwiera ją w przeglądarce); pusta = brak
@@ -74,6 +75,7 @@ public:
     [[nodiscard]] QVariantList jobs() const { return jobs_; }
     [[nodiscard]] QVariantList settings() const { return settings_; }
     [[nodiscard]] QVariantList roots() const { return roots_; }
+    [[nodiscard]] QVariantList goggames() const { return goggames_; }
     [[nodiscard]] QVariantMap newCode() const { return new_code_; }
     [[nodiscard]] QVariantMap gog() const { return gog_; }
     [[nodiscard]] QString gogLoginUrl() const { return gog_login_url_; }
@@ -84,6 +86,9 @@ public:
     // Komunikat po SYNCHRONIZUJ LISTĘ / SPRAWDŹ BUILDY: `jobs` < 0 = błąd (`status` HTTP, 0 = brak
     // połączenia).
     Q_INVOKABLE static QString gogSyncText(bool check, int jobs, int status, const QString& error);
+    // Lista gier GOG: stan po polsku i rozmiar („—” bez wersji).
+    Q_INVOKABLE static QString gogGameText(const QString& state, const QString& error);
+    Q_INVOKABLE static QString sizeText(qint64 bytes);
     // Sekcje panelu zależne od rodzaju zadania (odświeżane w trakcie i po końcu zadania).
     Q_INVOKABLE static QStringList sectionsFor(const QString& kind);
 
@@ -129,6 +134,7 @@ signals:
     void jobsChanged();
     void settingsChanged();
     void rootsChanged();
+    void goggamesChanged();
     void newCodeChanged();
     void gogChanged();
     void gogLoginUrlChanged();
@@ -148,7 +154,7 @@ private:
 
     QString connection_ = QStringLiteral("connecting");
     QString message_;
-    QVariantList requests_, users_, codes_, devices_, jobs_, settings_, roots_;
+    QVariantList requests_, users_, codes_, devices_, jobs_, settings_, roots_, goggames_;
     QVariantMap new_code_;
     QVariantMap gog_;
     QString gog_login_url_;

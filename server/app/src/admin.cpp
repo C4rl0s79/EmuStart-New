@@ -501,6 +501,39 @@ AdminResult<api::LibraryRoot> AdminService::create_library_root(const api::Libra
     return it == all->end() ? err(ErrorCode::internal) : AdminResult<api::LibraryRoot>(*it);
 }
 
+namespace {
+
+// Najwyżej `max` znaków (punktów kodowych UTF-8), bez rozcinania znaku; znaki sterujące → spacja.
+std::string display_text(std::string_view s, std::size_t max = 256) {
+    std::string out;
+    std::size_t points = 0;
+    for (char c : s) {
+        const auto u = static_cast<unsigned char>(c);
+        if ((u & 0xC0U) != 0x80U && ++points > max) {
+            break;
+        }
+        out.push_back(u < 0x20 || u == 0x7F ? ' ' : c);
+    }
+    return out;
+}
+
+}  // namespace
+
+AdminResult<api::GogGameList> AdminService::gog_games() {
+    auto rows = gog_.games(api::kMaxGogGames);
+    if (!rows) {
+        return err(ErrorCode::internal);
+    }
+    api::GogGameList out;
+    out.items.reserve(rows->size());
+    for (infra::GogGameRow& r : *rows) {
+        out.items.push_back(api::GogGame{std::move(r.product_id), display_text(r.title),
+                                         std::move(r.build_id), r.size, r.state,
+                                         r.error ? std::optional(display_text(*r.error)) : std::nullopt});
+    }
+    return out;
+}
+
 AdminResult<api::GogExtrasFolder> AdminService::gog_extras_folder() {
     auto path = gog_.extras_folder();
     if (!path) {

@@ -71,6 +71,8 @@ public:
     [[nodiscard]] AdminResult<api::GogVerifyStatus> gog_verify_status();
     // Folder extras GOG na serwerze (5b-5); nullopt = nie wybrano.
     [[nodiscard]] AdminResult<api::GogExtrasFolder> gog_extras_folder();
+    // Lista gier GOG (tytuł, id, build, rozmiar, stan).
+    [[nodiscard]] AdminResult<api::GogGameList> gog_games();
     [[nodiscard]] AdminResult<api::GogExtrasFolder> set_gog_extras_folder(std::optional<std::string> path);
 
     // Kanał zdarzeń w nowym połączeniu (to połączenie zostaje dla wywołań).

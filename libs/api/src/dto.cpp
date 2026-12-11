@@ -2629,6 +2629,41 @@ std::string to_json(const GogAdoptRequest& v) {
     return dump(json::object{{"root_id", v.root_id}});
 }
 
+ParseResult<GogGameList> parse_gog_game_list(std::string_view body) noexcept {
+    return parse_dto<GogGameList>(body, std::size_t{4} << 20U, [](const json::value& v) {
+        Scope o(v, "", {"items"});
+        GogGameList out;
+        out.items = o->array("items", kMaxGogGames, [](const json::value& e, const std::string& ptr) {
+            Scope g(e, ptr, {"product_id", "title", "build_id", "size", "state", "error"});
+            GogGame x;
+            x.product_id = g->str("product_id", valid_gog_product_id, "product_id");
+            x.title = g->str("title", valid_display_text, "title");
+            x.build_id = g->str_opt("build_id", valid_gog_product_id, "build_id");
+            x.size = g->unix_ms_opt("size");  // liczba bajtów ≥ 0 w zakresie id
+            x.state = g->enum_of<GogGameState>("state");
+            x.error = g->str_opt("error", valid_display_text, "error");
+            g.done();
+            return x;
+        });
+        o.done();
+        return out;
+    });
+}
+
+std::string to_json(const GogGameList& v) {
+    json::array items;
+    items.reserve(v.items.size());
+    for (const GogGame& g : v.items) {
+        items.push_back(json::object{{"product_id", g.product_id},
+                                     {"title", g.title},
+                                     {"build_id", opt_value(g.build_id)},
+                                     {"size", opt_value(g.size)},
+                                     {"state", std::string(to_string(g.state))},
+                                     {"error", opt_value(g.error)}});
+    }
+    return dump(json::object{{"items", std::move(items)}});
+}
+
 ParseResult<GogExtrasFolder> parse_gog_extras_folder(std::string_view body) noexcept {
     return parse_dto<GogExtrasFolder>(body, 4096, [](const json::value& v) {
         Scope o(v, "", {"path"});
