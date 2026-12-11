@@ -5,6 +5,74 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: poprawka — adres meta buildu z hosta gog-cdn-fastly odrzucany (2026-12-11, zaakceptowany)
+
+Znalezione w próbie na makiecie: po przejęciu `gog_ingest` każdej gry kończy się „niepoprawny adres meta buildu”.
+Prawdziwa lista buildów GOG podaje dziś `link` na `https://gog-cdn-fastly.gog.com/content-system/v2/meta/...`, a
+`gog_ingest` przyjmował tylko `https://cdn.gog.com/content-system/v2/meta/...` (atrapa w testach używała tego
+drugiego). Meta jest pobierana prosto z `link`, a oba hosty są na liście dozwolonych klienta CDN — odrzucenie
+dotyczy więc tylko tej jednej kontroli, ale blokuje pobranie **każdej** gry v2, nie tylko przejętej.
+
+- `gog_ingest`: `link` musi być jednym z dwóch prefiksów (`cdn.gog.com`, `gog-cdn-fastly.gog.com`) + ścieżka meta;
+  inne hosty i ścieżki dalej odrzucane.
+- Konsumenci tej wartości: tylko ta kontrola i `get(build->link)` (lista dozwolonych hostów bez zmian); `gog_sync`
+  zapisuje `link` bez kontroli adresu — bez zmian.
+- Testy: pełne pobranie z `link` na hoście fastly; obcy host i zła ścieżka dalej odrzucane. Potem próba na
+  makiecie dokończona (gry pobrane z magazynu).
+
+Czego NIE dotyka: listy dozwolonych hostów, v1, przejęcia.
+
+**Wykonanie (2026-12-11):** kontrola w `gog_ingest` przyjmuje oba prefiksy; test „meta buildu z hosta
+gog-cdn-fastly” (pełne pobranie; obcy host i ścieżka v1 odrzucone). Po poprawce 3 gry z makiety pobrane.
+
+### Plan: makieta komputera docelowego i próba przejęcia na kopii części prawdziwego archiwum (2026-12-11, zaakceptowany)
+
+Kontekst: na komputerze docelowym działa stara wersja EmuStart i ma działać do końca prac; przejście na nową
+wersję jednym ruchem na końcu (decyzja użytkownika 2026-12-11). Prawdziwe przejęcie przeniosłoby `_depots`, a
+GogGui by go potem nie otworzył, więc przejęcie na komputerze docelowym należy do tego końcowego przejścia. Teraz
+— próba wymagana planem etapu („przejęcie kopii prawdziwego archiwum”) na kopii kilku gier, tutaj.
+
+- Nowy program `es-gog-archive-copy <źródło _depots> <cel _depots> (--smallest N [--max-gb G] | <pid>...)`: kopiuje
+  `archive.json`, rekordy wybranych produktów (`products/<pid>/*`), ich manifesty i chunki. `--smallest N` wybiera N
+  produktów o najmniejszej sumie chunków. Źródło tylko czytane (jak w pomiarze); cel nie może istnieć ani leżeć w
+  źródle. Postęp z ETA. Kod w `es_srv_gog_adopt`, usuwany razem z biblioteką przejęcia.
+- **Makieta komputera docelowego** (propozycja użytkownika): lokalny folder z tym samym układem co tam — katalog ROM-ów
+  z `GOG\_depots` (kopia kilku gier) i katalog programu EmuStart (nowy serwer, `es-server.json`, dane) na tym samym
+  dysku. Ścieżki różnią się tylko korzeniem; serwer bierze je z konfiguracji. Makietę można skasować i odtworzyć
+  w kilka minut (przejęcie jest jednokierunkowe), a później posłuży do próby przejścia „jednym ruchem” (Etap 8).
+  Miejsce lokalne jest małe, więc kopia = kilka najmniejszych gier (limit `--max-gb`, domyślnie 2 GB).
+- Próba (bez zmian w serwerze): serwer z katalogu programu w makiecie, połączone konto GOG → w panelu korzeń `gog` =
+  `_depots` makiety → PRZEJMIJ → fazy do `done` → gry pobrane z magazynu (bez ponownego pobierania obecnych
+  chunków), w „Gry GOG” jako pobrane, w bibliotece z grafikami → SPRAWDŹ MAGAZYN bez złych chunków. Robię ją sam
+  ze zrzutami panelu; wynik w CHANGELOG (bez ścieżek domowych).
+- Ograniczenia makiety: nie ma w niej starego EmuStart (nie sprawdza konfliktu portów ani działającego GogGui),
+  inny dysk i mniej gier niż w rzeczywistości.
+
+Testy: kopia mini-archiwum (wybrane pid, `--smallest`, wspólny chunk kopiowany raz, odmowa: cel istnieje, cel w
+źródle, nieznany pid); skopiowane archiwum otwiera się czytnikiem i daje ten sam wynik pomiaru dla tych gier.
+
+Czego NIE dotyka: komputera docelowego i działającej tam starej wersji, kodu przejęcia i serwera, paczki
+instalacyjnej (Etap 8 / przejście).
+
+**Wykonanie (2026-12-11):** `archive_copy` + `es-gog-archive-copy` (kopiuje rekordy, dzienniki, manifesty i
+chunki; wspólny manifest i chunk raz; ścieżki `lexically_*`, bo `weakly_canonical` zawodzi na ramdysku), testy
+w `test_archive_stats.cpp`. Testy: debug 627/627, ASan 624/624, clang-tidy, lintery.
+
+**Wynik próby na makiecie** (3 najmniejsze gry, 307 chunków, 15 MB; źródło tylko czytane; komputer docelowy
+nietknięty): korzeń `gog` dodany, PRZEJMIJ → POTWIERDŹ → fazy do `done` w kilka sekund, `_depots` przeniesione do
+magazynu makiety. Pobranie gier **padło** na „niepoprawny adres meta buildu” — błąd naprawiony w poprawce wyżej.
+Po poprawce: 3 gry w bibliotece z okładką, tłem, logo i ikoną, buildy jak w archiwum, w magazynie nadal 307
+chunków (nic nie pobrane ponownie), panel „954 posiadane / 3 pobrane”.
+
+Zauważone, **nie naprawione w tym PR** (do decyzji):
+- po przejęciu serwer sam sprawdza wszystkie posiadane gry (sloty dobowe) i pobiera każdą z nowym buildem — także
+  te spoza archiwum (na makiecie od razu DREDGE); na makiecie trzeba wyłączać serwer po próbie;
+- SPRAWDŹ MAGAZYN, gdy przegląd jest już zaplanowany (np. na jutro), nic nie robi i nic nie mówi, a karta pokazuje
+  „sprawdzanie trwa”;
+- panel po restarcie serwera zostaje „brak połączenia”, także po kliknięciu (pomaga dopiero ponowne otwarcie);
+- komunikat błędu Windows w panelu z rozjechanymi polskimi znakami („Potok zosta? zako?czony”);
+- pole ścieżki w „Biblioteka” nie czyści się po DODAJ.
+
 ### Plan: pomiar sierot starszych buildów w archiwum GogGui samym odczytem (2026-12-11, zaakceptowany)
 
 Cel: dane do decyzji o sierotach starszych buildów (5b-4b zostawiło je „tylko liczone”) **przed** przejęciem.

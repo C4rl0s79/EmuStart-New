@@ -75,6 +75,8 @@ public:
     // Chunki manifestu (pliki i kontener SFC); nullopt = brak pliku manifestu.
     [[nodiscard]] ArchiveResult<std::optional<std::vector<gog::CdnChunk>>> manifest_chunks(
         const ManifestRef& m) const;
+    // Identyfikator musi być wcześniej sprawdzony (`manifest_chunks` to robi).
+    [[nodiscard]] std::filesystem::path manifest_path(const ManifestRef& m) const;
     [[nodiscard]] std::filesystem::path chunk_path(const crypto::Md5Digest& md5c) const;
     // Pełna kontrola bajtów (MD5 skompresowanego = nazwa, inflate z limitem, MD5 po dekompresji, gdy znane);
     // nigdy po samym rozmiarze.

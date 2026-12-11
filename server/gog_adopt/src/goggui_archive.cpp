@@ -207,9 +207,7 @@ ArchiveResult<std::optional<std::vector<gog::CdnChunk>>> GogGuiArchive::manifest
     if (!manifest_id(m.id)) {
         return fail(ArchiveErrc::unsupported_format, "identyfikator manifestu");
     }
-    const fs::path p = root_ / "manifests" / (m.dependency ? "dep" : "depot") / m.id.substr(0, 2) /
-                       m.id.substr(2, 2) / (m.id + ".json");
-    auto text = read_file(p, manifest::kMaxDocumentBytes);
+    auto text = read_file(manifest_path(m), manifest::kMaxDocumentBytes);
     if (!text) {
         return std::unexpected(std::move(text.error()));
     }
@@ -227,6 +225,11 @@ ArchiveResult<std::optional<std::vector<gog::CdnChunk>>> GogGuiArchive::manifest
         std::ranges::move(f.chunks, std::back_inserter(out));
     }
     return out;
+}
+
+fs::path GogGuiArchive::manifest_path(const ManifestRef& m) const {
+    return root_ / "manifests" / (m.dependency ? "dep" : "depot") / m.id.substr(0, 2) / m.id.substr(2, 2) /
+           (m.id + ".json");
 }
 
 fs::path GogGuiArchive::chunk_path(const crypto::Md5Digest& md5c) const {

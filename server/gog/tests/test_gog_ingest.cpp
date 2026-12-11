@@ -1935,3 +1935,36 @@ TEST_CASE("GogStore games: stany listy gier GOG, rozmiar pobranej, DLC i nieposi
     REQUIRE(done.size.has_value());
     CHECK(*done.size > 0);
 }
+
+TEST_CASE("GogIngest: meta buildu z hosta gog-cdn-fastly (jak podaje dzis GOG), obcy host odrzucony",
+          "[fast][gog][ingest]") {
+    const std::string fastly = "https://gog-cdn-fastly.gog.com/content-system/v2/meta/" + galaxy(kMetaHash);
+    const auto with_link = [&](Fixture& f, const std::string& link) {
+        f.gog.pages[builds_url(kPid)] =
+            R"({"items":[{"build_id":"111","generation":2,"date_published":"2024-01-02T03:04:05+0000",)"
+            R"("version_name":"1.0.2","link":")" +
+            link + R"("}]})";
+        f.cdn[link] = f.cdn[kMetaUrl];
+    };
+    {
+        Fixture f;
+        with_link(f, fastly);
+        f.login();
+        const auto id = f.start();
+        f.drain();
+        CHECK(f.job(id).state == ServerJobState::completed);
+        CHECK(f.cdn_hits[fastly] == 1);
+        CHECK(f.col("SELECT current_build_id FROM gog_products WHERE product_id = '10'") == "111");
+    }
+    for (const std::string& bad :
+         {"https://evil.example/content-system/v2/meta/" + galaxy(kMetaHash),
+          "https://gog-cdn-fastly.gog.com/content-system/v1/meta/" + galaxy(kMetaHash)}) {
+        Fixture f;
+        with_link(f, bad);
+        f.login();
+        const auto id = f.start();
+        f.drain();
+        CHECK(f.job(id).state == ServerJobState::failed);
+        CHECK(f.job(id).error == "niepoprawny adres meta buildu");
+    }
+}

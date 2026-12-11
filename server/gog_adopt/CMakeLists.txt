@@ -3,6 +3,7 @@
 es_add_library(es_srv_gog_adopt
   ALIAS es::srv_gog_adopt
   SOURCES
+    src/archive_copy.cpp
     src/archive_stats.cpp
     src/gog_adopt.cpp
     src/goggui_archive.cpp
@@ -19,4 +20,5 @@ es_add_library(es_srv_gog_adopt
 # Pomiar archiwum GogGui samym odczytem (sieroty starszych buildów); usuwany razem z biblioteką.
 if(WIN32)
   es_add_executable(es-gog-archive-stats SOURCES tools/archive_stats_main.cpp LINK es::srv_gog_adopt)
+  es_add_executable(es-gog-archive-copy SOURCES tools/archive_copy_main.cpp LINK es::srv_gog_adopt)
 endif()
