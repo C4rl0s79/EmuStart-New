@@ -62,6 +62,9 @@ public:
     // Powiązanie z grą; `is_default` zdejmuje domyślność z innych grafik tego rodzaju tej gry.
     [[nodiscard]] MediaResult<void> link(domain::Id game_id, api::MediaKind kind, domain::Id media_id,
                                          api::MediaSource source, bool is_default);
+    // Źródło domyślnej grafiki danego rodzaju; nullopt = gra nie ma domyślnej.
+    [[nodiscard]] MediaResult<std::optional<api::MediaSource>> default_source(domain::Id game_id,
+                                                                              api::MediaKind kind);
     // Grafiki gry (domyślne najpierw), najwyżej `kMaxGameMedia`.
     [[nodiscard]] MediaResult<std::vector<api::MediaRef>> game_media(domain::Id game_id);
 

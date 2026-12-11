@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
+#include <iostream>
 #include <utility>
 #include <vector>
 
@@ -88,7 +90,7 @@ GogResult<app::ResolvedText> resolve_description(const std::string& pid, std::st
 
 GogLibrary::GogLibrary(infra::Database& db, GogApi& api, app::GameService& games,
                        std::function<std::int64_t()> now)
-    : library_(db), store_(db), api_(&api), games_(&games), now_(std::move(now)) {}
+    : library_(db), store_(db), gog_(db), api_(&api), games_(&games), now_(std::move(now)) {}
 
 infra::DbResult<domain::Id> GogLibrary::ensure_game(const std::string& pid, const std::string& title) {
     auto found = store_.game_by_ext_id(api::GameSource::gog, pid);
@@ -142,7 +144,106 @@ GogResult<void> GogLibrary::refresh(const std::string& pid, domain::Id game_id) 
             return std::unexpected(saved.error());
         }
     }
+    return refresh_game(pid, game_id);
+}
+
+GogResult<void> GogLibrary::refresh_game(const std::string& pid, domain::Id game_id) {
+    auto info = api_->game_v2(pid);
+    if (!info) {
+        return std::unexpected(info.error());
+    }
+    if (!*info) {
+        return {};  // 404: gra bez danych v2
+    }
+    const GogGameV2& v = **info;
+    auto meta = store_.meta(game_id);
+    if (!meta) {
+        return std::unexpected(api::ErrorCode::internal);
+    }
+    api::GameMeta m = meta->value_or(api::GameMeta{});
+    m.developer = v.developer ? v.developer : m.developer;
+    m.publisher = v.publisher ? v.publisher : m.publisher;
+    if (!v.genres.empty()) {
+        m.genres = v.genres;
+    }
+    m.release_date = v.release_date ? v.release_date : m.release_date;
+    if (m != meta->value_or(api::GameMeta{})) {
+        if (auto r = store_.save_meta(game_id, m); !r) {
+            return std::unexpected(api::ErrorCode::internal);
+        }
+    }
+
+    std::optional<crypto::Sha256Digest> cover;
+    if (media_.store != nullptr) {
+        for (const auto& [kind, url] : v.images) {
+            if (auto c = fetch_image(pid, game_id, kind, url); c && kind == api::MediaKind::cover) {
+                cover = c;
+            }
+        }
+    }
+    std::optional<int> year;
+    if (v.release_date) {
+        int y = 0;
+        const char* b = v.release_date->data();
+        if (std::from_chars(b, b + 4, y).ec == std::errc{} && y >= 1950 && y <= 2100) {
+            year = y;
+        }
+    }
+    auto game = library_.find_game(game_id);
+    if (!game || !*game) {
+        return std::unexpected(api::ErrorCode::internal);
+    }
+    domain::Game g = **game;
+    g.year = year ? year : g.year;
+    g.cover_sha256 = cover ? cover : g.cover_sha256;
+    if (g != **game) {
+        if (auto r = library_.save_game(std::move(g));
+            !r) {  // nowy `rev`: klienci dostają zmianę synchronizacją
+            return std::unexpected(api::ErrorCode::internal);
+        }
+    }
     return {};
+}
+
+std::optional<crypto::Sha256Digest> GogLibrary::fetch_image(const std::string& pid, domain::Id game_id,
+                                                            api::MediaKind kind, const std::string& url) {
+    const auto fail = [&](std::string_view why) {
+        std::cerr << "es-server: GOG " << pid << ": grafika " << api::to_string(kind) << " pominięta: " << why
+                  << '\n';
+        return std::nullopt;
+    };
+    auto known = gog_.media_url(pid, kind);
+    if (!known) {
+        return fail("baza");
+    }
+    if (*known == url) {
+        return std::nullopt;  // ta sama grafika już w magazynie (nazwa GOG = skrót treści)
+    }
+    auto bytes = media_.fetch(url);
+    if (!bytes) {
+        return fail("pobieranie");
+    }
+    const auto* data = reinterpret_cast<const std::uint8_t*>(bytes->data());  // NOLINT(*-reinterpret-cast)
+    auto image = media_.decode(std::span(data, bytes->size()));
+    if (!image) {
+        return fail(image.error().message);
+    }
+    auto id = media_.store->add(*image);
+    if (!id) {
+        return fail(id.error().message);
+    }
+    auto current = media_.store->default_source(game_id, kind);
+    if (!current) {
+        return fail(current.error().message);
+    }
+    const bool is_default = *current != api::MediaSource::manual;  // ADR 0020: manual > gog > launchbox
+    if (auto r = media_.store->link(game_id, kind, *id, api::MediaSource::gog, is_default); !r) {
+        return fail(r.error().message);
+    }
+    if (auto r = gog_.set_media_url(pid, kind, url, *id); !r) {
+        return fail("baza");
+    }
+    return is_default ? std::optional(image->source_sha256) : std::nullopt;
 }
 
 GogResult<void> GogLibrary::refresh_if_stale(const std::string& pid) {
@@ -161,7 +262,14 @@ GogResult<void> GogLibrary::refresh_if_stale(const std::string& pid) {
     const bool fresh = std::ranges::any_of(*rows, [&](const infra::DescriptionRow& r) {
         return r.source == api::DescriptionSource::gog && r.checked_at && now - *r.checked_at < kRecheckMs;
     });
-    return fresh ? GogResult<void>{} : refresh(pid, **game);
+    // shortcut: gra, dla której GOG nie podaje żadnej grafiki, jest odświeżana przy każdym `gog_check`;
+    // znacznik „sprawdzono” w `gog_media`, gdy takich gier okaże się dużo.
+    auto has_media = gog_.has_media(pid);
+    if (!has_media) {
+        return std::unexpected(api::ErrorCode::internal);
+    }
+    const bool media_ok = media_.store == nullptr || *has_media;
+    return fresh && media_ok ? GogResult<void>{} : refresh(pid, **game);
 }
 
 }  // namespace es::srv::gog

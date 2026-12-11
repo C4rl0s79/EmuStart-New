@@ -5,6 +5,56 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Etap 5b-6 — grafiki i dane gier GOG pobierane przez serwer (2026-12-11, zaakceptowany)
+
+Źródło: ADR 0020 (priorytet grafik `manual > gog/steam > launchbox`, dekodowanie w `es-imgdec`); decyzje użytkownika
+2026-12-10: serwer zna pliki metadanych GogGui i umie je sam pobrać i wykorzystać dla nowych gier i przy
+aktualizacji starych („chodzi o ogólne co te pliki robią, a nie że są w konkretnym katalogu”), grafiki GOG są
+pierwszymi grafikami gry, metadane w bazie/magazynie serwera. Odczyt folderów GogGui (tylko odczyt): `product_*.json`
+= `api.gog.com/products/<id>`, grafiki `boxart`/`background`/`logo`/`titlelogo`/`icon`/`iconsquare` = obrazy z
+`images.gog-statics.com`. Publiczny `api.gog.com/v2/games/<id>` (już używany dla opisów) zawiera w jednej odpowiedzi
+adresy tych grafik oraz producenta, wydawcę, tagi i datę wydania. Dziś gra GOG ma tylko tytuł i opisy; serwer nie
+pobiera żadnych grafik (`media_fetch` istnieje tylko w specyfikacji).
+
+Zmiany:
+- **`GogApi::game_v2`:** jedna odpowiedź `v2/games/<id>` → adresy grafik (`boxArtImage` → okładka `cover`,
+  `backgroundImage` → `background`, `logo` → `logo`, `iconSquare` → `icon`), `developers[0]`, `publisher`, tagi
+  (gatunki), `globalReleaseDate`. Adres grafiki przyjmowany tylko z hosta `images.gog-statics.com`, HTTPS, bez
+  zapytania.
+- **Pobieranie grafik:** osobny klient HTTPS z listą jednego hosta (`images.gog-statics.com`), limit 16 MiB na plik,
+  4 żądania/s. Bajty idą wyłącznie przez `es-imgdec` (ponowne kodowanie do WebP i wariantów) → `MediaStore`;
+  powiązanie `game_media` ze źródłem `gog`. Grafika GOG staje się domyślna, chyba że gra ma domyślną grafikę
+  `manual` tego rodzaju. Domyślna okładka trafia do `games.cover_sha256` z nowym `rev` (klienci dostają ją
+  synchronizacją biblioteki).
+- **Bez ponownych pobrań:** nazwy plików GOG to skróty treści, więc ten sam adres = ta sama grafika. Migracja 0009:
+  `gog_media(product_id, kind, url, media_id)`; adres bez zmian → bez pobierania. Zmieniony adres → nowa grafika,
+  stara zostaje w magazynie (sprzątanie grafik poza zakresem).
+- **Dane gry:** producent, wydawca, gatunki (tagi), data wydania → `game_meta`; rok → `games.year`. Wartości
+  wpisane ręcznie przez administratora (jeśli kiedyś będą) nie są nadpisywane — dziś nie ma takiej ścieżki.
+- **Kiedy:** razem z opisami w `GogLibrary::refresh` — po pobraniu gry (`gog_ingest`) i w `gog_check`, gdy dane
+  są starsze niż 7 dni **albo gra nie ma jeszcze grafik GOG** (dzięki temu stare gry dostają grafiki przy
+  najbliższym sprawdzeniu, bez osobnego zadania). Błąd jednej grafiki nie przerywa reszty; pasek pracy pokazuje
+  fazę `media` w `gog_ingest`.
+- **Wpis rewizji w ADR 0020** (źródło grafik GOG = `v2/games`, zapis adresów) i `server-schema.md`.
+
+Czego NIE dotyka: zrzutów ekranu i filmów GOG (32+ na grę — osobna decyzja), `game-details.json` (zawiera klucze CD;
+jego dane pokrywają extras i pliki, które serwer już pobiera), odczytu grafik z folderów GogGui na dysku (użytkownik:
+ważne, że serwer umie je pobrać, nie z którego katalogu; i tak przechodzą przez `es-imgdec`), LaunchBox
+(`launchbox_sync`, `media_fetch`), wyboru grafik przez użytkownika (`user_media_choice`), sprzątania grafik, listy
+gier GOG w panelu (następny krok), klienta.
+
+Testy: parsowanie `v2/games` (pełna odpowiedź, brak pól, obcy host i `http:` odrzucone); pobranie grafik do
+`MediaStore` z atrapą dekodera (okładka domyślna, `games.cover_sha256` i nowy `rev`); ten sam adres drugi raz →
+bez pobierania; grafika `manual` zostaje domyślna; błąd jednej grafiki → pozostałe zapisane; `game_meta` i rok;
+gra bez grafik GOG odświeżana w `gog_check` mimo świeżego opisu; migracja 0009.
+
+**Wykonanie (2026-12-11):** `GogApi::game_v2` i `gog_image_url`; `GogLibrary::refresh` → `refresh_game` (dane gry
+do `game_meta` i `games.year`, grafiki przez `GogMedia{store, fetch, decode}`, okładka do `games.cover_sha256` z nowym
+`rev`); `refresh_if_stale` odświeża też grę bez grafik GOG; migracja 0009 `gog_media`; `MediaStore::default_source`;
+faza `media` w `gog_ingest`; serwer: klient `images.gog-statics.com` (4 żądania/s, 16 MiB) i `es-imgdec.exe` obok
+`es-server.exe` (kopiowany przy budowaniu; brak → komunikat, grafiki nie są pobierane). Sprawdzony publiczny
+`v2/games` (pola `_links` i `_embedded`). Testy: debug 622/622, ASan 619/619, clang-tidy plików źródłowych, lintery.
+
 ### Plan: Etap 5b-5 — extras GOG w osobnym folderze wybranym przez administratora (2026-12-10, zaakceptowany)
 
 Źródło: ADR 0016 krok 6; odpowiedzi użytkownika 2026-12-10: miejsce extras ustawia administrator, ręcznie wybierając

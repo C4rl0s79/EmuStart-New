@@ -29,6 +29,18 @@ struct GogProductInfo {
 // Windows.
 [[nodiscard]] bool safe_slug(std::string_view s) noexcept;
 
+// Grafiki i dane gry z `api.gog.com/v2/games/<id>` (5b-6). Adres grafiki tylko
+// `https://images.gog-statics.com/<nazwa>.(jpg|png|webp)`; pola niezgodne z regułami pomijane.
+struct GogGameV2 {
+    std::vector<std::pair<api::MediaKind, std::string>> images;  // cover, background, logo, icon
+    std::optional<std::string> developer;
+    std::optional<std::string> publisher;
+    std::vector<std::string> genres;          // tagi GOG, ≤ 16, każdy ≤ 64 bajty, bez powtórzeń
+    std::optional<std::string> release_date;  // RRRR-MM-DD
+};
+
+[[nodiscard]] bool gog_image_url(std::string_view url) noexcept;
+
 // Plik extras (`downloads.bonus_content[].files[]`); `downlink` = adres
 // `api.gog.com/products/{pid}/downlink/…`.
 struct GogExtraFile {
@@ -83,6 +95,8 @@ public:
     // `api.gog.com/v2/games/{pid}?locale=…`: pole `description` (krok 2 ADR 0012); nullopt = 404 albo brak.
     [[nodiscard]] GogResult<std::optional<std::string>> description_v2(std::string_view product_id,
                                                                        std::string_view locale);
+    // Grafiki i dane gry (`v2/games`, `en-US`); nullopt = 404.
+    [[nodiscard]] GogResult<std::optional<GogGameV2>> game_v2(std::string_view product_id);
     // `downlink` pliku extras (tylko `https://api.gog.com/products/…/downlink/…`) → adres CDN i XML sumy.
     [[nodiscard]] GogResult<GogDownlink> downlink(const std::string& url);
     // `content-system.gog.com/products/{pid}/os/windows/builds?generation=2` (zwraca też buildy v1); 404 =

@@ -182,6 +182,40 @@ DbResult<std::optional<std::string>> GogStore::extras_folder() {
     return *row ? std::optional<std::string>{s->column_text(0)} : std::optional<std::string>{};
 }
 
+DbResult<std::optional<std::string>> GogStore::media_url(std::string_view product_id, api::MediaKind kind) {
+    auto s = db_->prepare("SELECT url FROM gog_media WHERE product_id = ?1 AND kind = ?2");
+    ES_TRY(s);
+    ES_TRY(s->bind_text(1, product_id));
+    ES_TRY(s->bind_text(2, api::to_string(kind)));
+    auto row = s->step();
+    ES_TRY(row);
+    return *row ? std::optional<std::string>{s->column_text(0)} : std::optional<std::string>{};
+}
+
+DbResult<void> GogStore::set_media_url(std::string_view product_id, api::MediaKind kind, std::string_view url,
+                                       std::int64_t media_id) {
+    auto s = db_->prepare(
+        "INSERT INTO gog_media(product_id, kind, url, media_id) VALUES(?1, ?2, ?3, ?4) "
+        "ON CONFLICT(product_id, kind) DO UPDATE SET url = excluded.url, media_id = excluded.media_id");
+    ES_TRY(s);
+    ES_TRY(s->bind_text(1, product_id));
+    ES_TRY(s->bind_text(2, api::to_string(kind)));
+    ES_TRY(s->bind_text(3, url));
+    ES_TRY(s->bind_int(4, media_id));
+    auto row = s->step();
+    ES_TRY(row);
+    return {};
+}
+
+DbResult<bool> GogStore::has_media(std::string_view product_id) {
+    auto s = db_->prepare("SELECT 1 FROM gog_media WHERE product_id = ?1 LIMIT 1");
+    ES_TRY(s);
+    ES_TRY(s->bind_text(1, product_id));
+    auto row = s->step();
+    ES_TRY(row);
+    return *row;
+}
+
 DbResult<void> GogStore::set_extras_folder(const std::optional<std::string>& path, std::int64_t now) {
     auto s = path
                  ? db_->prepare(
