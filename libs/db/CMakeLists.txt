@@ -5,4 +5,5 @@ es_add_library(es_db
     src/migrations.cpp
     src/sqlite.cpp
   PRIVATE_LINK
+    es::common
     unofficial::sqlite3::sqlite3)

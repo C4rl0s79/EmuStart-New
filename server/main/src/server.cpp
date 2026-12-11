@@ -1,5 +1,6 @@
 #include "es/srv/main/server.hpp"
 
+#include "es/common/error_text.hpp"
 #include "es/common/version.hpp"
 #include "es/crypto/hex.hpp"
 #include "es/crypto/random.hpp"
@@ -392,7 +393,8 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
     std::error_code ec;
     std::filesystem::create_directories(cfg.data_dir / "tls", ec);
     if (ec) {
-        return std::unexpected("nie można utworzyć " + cfg.data_dir.string() + ": " + ec.message());
+        return std::unexpected("nie można utworzyć " + cfg.data_dir.string() + ": " +
+                               es::common::error_text(ec));
     }
     auto db = infra::Database::open(cfg.data_dir / "server.sqlite");
     if (!db) {

@@ -1,5 +1,7 @@
 #include "es/cli/infra/device_file.hpp"
 
+#include "es/common/error_text.hpp"
+
 #include <boost/json.hpp>
 
 #include <algorithm>
@@ -95,7 +97,8 @@ std::expected<ClientRoot, RootError> ClientRoot::open(const fs::path& root) {
     std::error_code ec;
     fs::create_directories(root / "data", ec);
     if (ec) {
-        return root_fail(RootErrc::io_error, "nie można utworzyć katalogu danych: " + ec.message());
+        return root_fail(RootErrc::io_error,
+                         "nie można utworzyć katalogu danych: " + es::common::error_text(ec));
     }
     // System plików woluminu: NTFS albo exFAT (uchwyt katalogu działa też w punktach montowania).
     std::wstring fs_name(MAX_PATH + 1, wchar_t{0});

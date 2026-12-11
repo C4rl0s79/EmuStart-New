@@ -1,5 +1,7 @@
 #include "es/cli/infra/package_files.hpp"
 
+#include "es/common/error_text.hpp"
+
 #include <windows.h>
 
 #include <array>
@@ -113,7 +115,7 @@ FileResult<void> save_manifest(const std::filesystem::path& data_dir, std::strin
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
     if (ec) {
-        return std::unexpected("katalog manifestów: " + ec.message());
+        return std::unexpected("katalog manifestów: " + es::common::error_text(ec));
     }
     const auto target = dir / (std::string(sha256_hex) + ".json");
     const auto tmp = dir / (std::string(sha256_hex) + ".tmp");
@@ -126,7 +128,7 @@ FileResult<void> save_manifest(const std::filesystem::path& data_dir, std::strin
     }
     std::filesystem::rename(tmp, target, ec);
     if (ec) {
-        return std::unexpected("zapis manifestu: " + ec.message());
+        return std::unexpected("zapis manifestu: " + es::common::error_text(ec));
     }
     return {};
 }

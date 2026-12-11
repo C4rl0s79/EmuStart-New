@@ -8,10 +8,24 @@ Row {
     spacing: 12
     height: 44
     property string kind: "roms"
+    property int rootsBefore: -1  // liczba korzeni przy DODAJ; pole czyszczone, gdy lista urośnie
 
     function submit() {
-        if (path.text.length > 0)
+        if (path.text.length > 0) {
+            form.rootsBefore = AdminState.roots.length
             AdminState.addRoot(form.kind, path.text)
+        }
+    }
+
+    // Udane dodanie = lista korzeni urosła; przy błędzie ścieżka zostaje do poprawy.
+    Connections {
+        target: AdminState
+        function onRootsChanged() {
+            if (form.rootsBefore >= 0 && AdminState.roots.length > form.rootsBefore) {
+                path.text = ""
+                form.rootsBefore = -1
+            }
+        }
     }
 
     Text {

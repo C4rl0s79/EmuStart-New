@@ -65,7 +65,10 @@ inline void publish(Fixture& f, const std::vector<TestFile>& files, const std::s
             const auto stored = z ? deflate(piece) : std::vector<std::uint8_t>(piece.begin(), piece.end());
             const mf::Chunk c{es::crypto::sha256(piece), content.size(), piece.size(), stored.size(),
                               z ? es::api::ChunkCompression::zlib : es::api::ChunkCompression::none};
-            REQUIRE(store.put_chunk(c, stored).has_value());
+            // Treść błędu w logu: test dwa razy padł tu na CI bez niej (podejrzenie: SQLITE_BUSY).
+            const auto put = store.put_chunk(c, stored);
+            INFO("put_chunk: " << (put ? std::string("ok") : put.error().message));
+            REQUIRE(put.has_value());
             fl.chunks.push_back(c);
             content += piece;
         }
@@ -79,7 +82,9 @@ inline void publish(Fixture& f, const std::vector<TestFile>& files, const std::s
     const auto m = mf::make_manifest(mf::Unit{es::api::UnitKind::depot, "u"}, out);
     REQUIRE(m.has_value());
     const std::string mbytes = mf::serialize(*m);
-    REQUIRE(store.put_manifest(mbytes).has_value());
+    const auto pm = store.put_manifest(mbytes);
+    INFO("put_manifest: " << (pm ? std::string("ok") : pm.error().message));
+    REQUIRE(pm.has_value());
     mf::EsIndex x;
     x.package_kind = es::api::PackageKind::gog_game;
     x.package_id = "gog:7";
@@ -91,7 +96,9 @@ inline void publish(Fixture& f, const std::vector<TestFile>& files, const std::s
     const auto staged = store.stage_version(mf::serialize(x), "gog:7", "Gra", now_ms());
     INFO("stage_version: " << (staged ? std::string("ok") : staged.error().message));
     REQUIRE(staged.has_value());
-    REQUIRE(store.commit_version(*staged, now_ms(), grace_ms).has_value());
+    const auto committed = store.commit_version(*staged, now_ms(), grace_ms);
+    INFO("commit_version: " << (committed ? std::string("ok") : committed.error().message));
+    REQUIRE(committed.has_value());
 }
 
 }  // namespace es_cli_test

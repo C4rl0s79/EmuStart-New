@@ -1,5 +1,7 @@
 #include "es/db/migrations.hpp"
 
+#include "es/common/error_text.hpp"
+
 #include <array>
 #include <charconv>
 #include <system_error>
@@ -191,7 +193,7 @@ DbResult<std::optional<std::int64_t>> read_file_version(const std::filesystem::p
         // Nie wiemy, czy plik jest: bez kontroli tożsamości nie wolno go otworzyć do zapisu (WAL zmienia
         // plik).
         return std::unexpected(
-            fail_with(DbErrc::open_failed, "nie da się sprawdzić pliku bazy: " + ec.message()));
+            fail_with(DbErrc::open_failed, "nie da się sprawdzić pliku bazy: " + es::common::error_text(ec)));
     }
     if (!present) {
         return std::optional<std::int64_t>{};

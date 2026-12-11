@@ -1,5 +1,6 @@
 #include "es/net/public_https.hpp"
 
+#include "es/common/error_text.hpp"
 #include "es/common/version.hpp"
 
 #include <boost/asio/as_tuple.hpp>
@@ -328,20 +329,20 @@ NetResult<http::response<Body>> hop(ssl::context& ctx, const PublicHttpsOptions&
             auto [cec, ep] = co_await beast::get_lowest_layer(stream).async_connect(endpoints, kTuple);
             if (cec) {
                 result = fail(cec == beast::error::timeout ? NetErrc::timeout : NetErrc::unreachable,
-                              "połączenie z " + url.host + ": " + cec.message());
+                              "połączenie z " + url.host + ": " + es::common::error_text(cec));
                 co_return;
             }
             auto [hec] = co_await stream.async_handshake(ssl::stream_base::client, kTuple);
             if (hec) {
                 result = hec == beast::error::timeout
                              ? fail(NetErrc::timeout, "TLS: przekroczony czas")
-                             : fail(NetErrc::tls, "TLS z " + url.host + ": " + hec.message());
+                             : fail(NetErrc::tls, "TLS z " + url.host + ": " + es::common::error_text(hec));
                 co_return;
             }
             auto [wec, wn] = co_await http::async_write(stream, req, kTuple);
             if (wec) {
                 result = fail(wec == beast::error::timeout ? NetErrc::timeout : NetErrc::protocol,
-                              "wysyłanie: " + wec.message());
+                              "wysyłanie: " + es::common::error_text(wec));
                 co_return;
             }
             beast::flat_buffer buffer;
@@ -350,7 +351,7 @@ NetResult<http::response<Body>> hop(ssl::context& ctx, const PublicHttpsOptions&
                 result = rec == http::error::body_limit ? fail(NetErrc::too_large, "odpowiedź za duża")
                          : rec == beast::error::timeout
                              ? fail(NetErrc::timeout, "odpowiedź: przekroczony czas")
-                             : fail(NetErrc::protocol, "odpowiedź: " + rec.message());
+                             : fail(NetErrc::protocol, "odpowiedź: " + es::common::error_text(rec));
                 co_return;
             }
             result = parser.release();
@@ -462,7 +463,7 @@ NetResult<Response> PublicHttpsClient::send_to_file(const PublicRequest& request
             parser.get().body().open(reinterpret_cast<const char*>(path.c_str()),  // NOLINT: char8_t → char
                                      beast::file_mode::write, ec);
             if (ec) {
-                return fail(NetErrc::protocol, "plik docelowy: " + ec.message());
+                return fail(NetErrc::protocol, "plik docelowy: " + es::common::error_text(ec));
             }
             return {};
         });

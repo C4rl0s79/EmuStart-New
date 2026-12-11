@@ -2,6 +2,7 @@
 
 #include "es/api/dto.hpp"
 #include "es/api/enums.hpp"
+#include "es/common/error_text.hpp"
 #include "es/common/utf8.hpp"
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -601,7 +602,7 @@ struct PipeClient::Events::Impl {
                 ws.read(buf, ec);
                 const std::lock_guard lock(mu);
                 if (ec) {
-                    error = "kanał zdarzeń: " + ec.message();
+                    error = "kanał zdarzeń: " + es::common::error_text(ec);
                     cv.notify_all();
                     return;
                 }
@@ -637,7 +638,8 @@ IpcResult<PipeClient::Events> PipeClient::open_events() {
     boost::system::error_code ec;
     events->ws.handshake("localhost", kEventsTarget, ec);
     if (ec) {
-        return std::unexpected(IpcError{IpcErrc::protocol, 0, "upgrade kanału zdarzeń: " + ec.message()});
+        return std::unexpected(
+            IpcError{IpcErrc::protocol, 0, "upgrade kanału zdarzeń: " + es::common::error_text(ec)});
     }
     events->start();
     return Events(std::move(events));
@@ -650,7 +652,7 @@ IpcResult<Response> PipeClient::send(Request request) {
     boost::system::error_code ec;
     http::write(stream, request, ec);
     if (ec) {
-        return std::unexpected(IpcError{IpcErrc::closed, 0, "zapis żądania: " + ec.message()});
+        return std::unexpected(IpcError{IpcErrc::closed, 0, "zapis żądania: " + es::common::error_text(ec)});
     }
     http::response_parser<http::string_body> parser;
     parser.body_limit(std::size_t{64} * 1024U * 1024U);
@@ -659,7 +661,8 @@ IpcResult<Response> PipeClient::send(Request request) {
         return std::unexpected(IpcError{IpcErrc::closed, 0, "serwer rozłączył bez odpowiedzi"});
     }
     if (ec) {
-        return std::unexpected(IpcError{IpcErrc::protocol, 0, "odczyt odpowiedzi: " + ec.message()});
+        return std::unexpected(
+            IpcError{IpcErrc::protocol, 0, "odczyt odpowiedzi: " + es::common::error_text(ec)});
     }
     return parser.release();
 }

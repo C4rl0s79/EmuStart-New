@@ -1,5 +1,6 @@
 #include "es/srv/http/tls_server.hpp"
 
+#include "es/common/error_text.hpp"
 #include "es/srv/app/db_lock.hpp"
 
 #include <boost/asio/as_tuple.hpp>
@@ -675,7 +676,7 @@ std::expected<std::unique_ptr<TlsServer>, std::string> TlsServer::start(TlsServe
     if (impl->ctx.set_options(ssl::context::no_compression, ec) ||
         impl->ctx.use_certificate_chain(asio::buffer(options.cert_pem), ec) ||
         impl->ctx.use_private_key(asio::buffer(options.key_pem), ssl::context::pem, ec)) {
-        return std::unexpected("certyfikat albo klucz TLS: " + ec.message());
+        return std::unexpected("certyfikat albo klucz TLS: " + es::common::error_text(ec));
     }
     for (const Listener& l : options.listeners) {
         auto acceptor = std::make_unique<tcp::acceptor>(impl->ioc);
@@ -683,7 +684,8 @@ std::expected<std::unique_ptr<TlsServer>, std::string> TlsServer::start(TlsServe
             acceptor->set_option(asio::socket_base::reuse_address(false), ec) ||
             acceptor->bind(l.endpoint, ec) ||
             acceptor->listen(asio::socket_base::max_listen_connections, ec)) {
-            return std::unexpected("nasłuch " + l.endpoint.address().to_string() + ": " + ec.message());
+            return std::unexpected("nasłuch " + l.endpoint.address().to_string() + ": " +
+                                   es::common::error_text(ec));
         }
         impl->endpoints.push_back(acceptor->local_endpoint());
         impl->acceptors.push_back(std::move(acceptor));

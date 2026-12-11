@@ -1,5 +1,6 @@
 #include "es/srv/gog_adopt/goggui_archive.hpp"
 
+#include "es/common/error_text.hpp"
 #include "es/manifest/canonical.hpp"
 #include "es/manifest/manifest.hpp"
 #include "es/srv/infra/content_store.hpp"
@@ -174,7 +175,7 @@ ArchiveResult<ArchiveScan> GogGuiArchive::scan() const {
         }
     }
     if (ec && ec != std::errc::no_such_file_or_directory) {
-        return fail(ArchiveErrc::io_error, "products: " + ec.message());
+        return fail(ArchiveErrc::io_error, "products: " + es::common::error_text(ec));
     }
     ec.clear();
     for (fs::directory_iterator f(root_ / "migrations", ec), end; !ec && f != end; f.increment(ec)) {
@@ -197,7 +198,7 @@ ArchiveResult<ArchiveScan> GogGuiArchive::scan() const {
         out.journals.push_back({pid, std::string(str_field(*o, "phase"))});
     }
     if (ec && ec != std::errc::no_such_file_or_directory) {
-        return fail(ArchiveErrc::io_error, "migrations: " + ec.message());
+        return fail(ArchiveErrc::io_error, "migrations: " + es::common::error_text(ec));
     }
     return out;
 }
