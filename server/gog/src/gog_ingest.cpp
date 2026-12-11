@@ -1334,6 +1334,17 @@ JobStep GogIngest::to_extras(app::JobContext& ctx, const std::string& pid) {
 }
 
 JobStep GogIngest::extras(app::JobContext& ctx, const std::string& pid) {
+    // 5b-5: extras tylko do folderu wybranego przez administratora; bez wyboru gra jest gotowa, extras
+    // czekają.
+    auto folder = gog_.extras_folder();
+    if (!folder) {
+        return retry("baza: " + folder.error().message);
+    }
+    if (!*folder) {
+        std::error_code ec;
+        fs::remove_all(work_dir(pid), ec);
+        return {JobOutcome::done, {}};
+    }
     const fs::path list_rel = fs::path("work") / pid / "extras.json";
     auto pos = ctx.checkpoint("xpos");
     if (!pos) {
@@ -1453,7 +1464,14 @@ JobStep GogIngest::extras(app::JobContext& ctx, const std::string& pid) {
     if (taken(*name)) {
         *name = extra_id + "_" + file_id + "_" + *name;
     }
-    const fs::path dir = *store_->gog_root() / "extras" / pid;
+    // `<folder extras>/<slug>/<plik>`: czytelne dla człowieka; bez bezpiecznego sluga numer gry.
+    auto product = gog_.product(pid);
+    if (!product) {
+        return retry("baza: " + product.error().message);
+    }
+    const std::string sub = *product && (*product)->slug ? *(*product)->slug : pid;
+    const fs::path extras_root(std::u8string((*folder)->begin(), (*folder)->end()));
+    const fs::path dir = extras_root / sub;
     const fs::path final_path = dir / fs::path(std::u8string(name->begin(), name->end()));
     const fs::path part = fs::path(final_path).concat(".part");
 
@@ -1545,8 +1563,8 @@ JobStep GogIngest::extras(app::JobContext& ctx, const std::string& pid) {
             g.error = api::ErrorCode::internal;
             return g;
         }
-        g.file.root = *store_->gog_root();
-        g.file.rel = "extras/" + pid + "/" + *name;
+        g.file.root = extras_root;
+        g.file.rel = sub + "/" + *name;
         g.file.size = total;
         g.file.mtime_ns = *mtime;
         g.file.sha256 = whole.finalize();

@@ -1012,6 +1012,21 @@ Response AdminDispatcher::handle(const Request& req, std::string_view actor) {
         return reply(verify_->status(),
                      [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });
     }
+    if (is(bhttp::verb::get, {"gog", "extras-folder"})) {
+        return reply(admin_->gog_extras_folder(),
+                     [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });
+    }
+    if (is(bhttp::verb::put, {"gog", "extras-folder"})) {
+        if (auto bad = body_ok(4096)) {
+            return std::move(*bad);
+        }
+        const auto body = api::parse_gog_extras_folder(req.body());
+        if (!body) {
+            return from_parse(body);
+        }
+        return reply(admin_->set_gog_extras_folder(*body, actor),
+                     [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });
+    }
     if (is(bhttp::verb::get, {"library-roots"})) {
         return reply(admin_->library_roots(),
                      [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });

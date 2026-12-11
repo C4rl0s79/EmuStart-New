@@ -5,6 +5,7 @@
 #include <boost/json.hpp>
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <chrono>
 #include <cstdint>
@@ -180,6 +181,9 @@ GogResult<std::optional<GogProductInfo>> GogApi::product(std::string_view produc
     const auto type = text_of(o->if_contains("game_type"), 32);
     out.kind = type && (*type == "game" || *type == "dlc" || *type == "pack") ? *type : "other";
     out.title = text_of(o->if_contains("title"), 512);
+    if (auto slug = text_of(o->if_contains("slug"), 121); slug && safe_slug(*slug)) {
+        out.slug = std::move(slug);
+    }
     // DLC gry: `expanded_dlcs` (z `expand`) albo `dlcs.products`.
     const json::array* dlcs = nullptr;
     if (const json::value* e = o->if_contains("expanded_dlcs"); e != nullptr) {
@@ -545,6 +549,20 @@ const infra::GogBuild* GogApi::pick(std::span<const infra::GogBuild> builds) noe
         return &*main;
     }
     return builds.empty() ? nullptr : builds.data();
+}
+
+bool safe_slug(std::string_view s) noexcept {
+    const auto lower_digit = [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'); };
+    if (s.empty() || s.size() > 121 || !lower_digit(s.front()) ||
+        !std::ranges::all_of(s, [&](char c) { return lower_digit(c) || c == '_' || c == '-'; })) {
+        return false;
+    }
+    // Nazwy urządzeń Windows (także z rozszerzeniem nie ma tu kropki, więc wystarczy cała nazwa).
+    static constexpr std::array<std::string_view, 4> kDevices{"con", "prn", "aux", "nul"};
+    if (std::ranges::find(kDevices, s) != kDevices.end()) {
+        return false;
+    }
+    return !(s.size() == 4 && (s.starts_with("com") || s.starts_with("lpt")) && s[3] >= '0' && s[3] <= '9');
 }
 
 }  // namespace es::srv::gog

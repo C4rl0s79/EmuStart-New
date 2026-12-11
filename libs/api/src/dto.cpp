@@ -2629,6 +2629,21 @@ std::string to_json(const GogAdoptRequest& v) {
     return dump(json::object{{"root_id", v.root_id}});
 }
 
+ParseResult<GogExtrasFolder> parse_gog_extras_folder(std::string_view body) noexcept {
+    return parse_dto<GogExtrasFolder>(body, 4096, [](const json::value& v) {
+        Scope o(v, "", {"path"});
+        GogExtrasFolder out;
+        o->require_present("path");
+        out.path = o->str_opt("path", valid_server_abs_path, "path");
+        o.done();
+        return out;
+    });
+}
+
+std::string to_json(const GogExtrasFolder& v) {
+    return dump(json::object{{"path", opt_value(v.path)}});
+}
+
 ParseResult<GogVerifyStatus> parse_gog_verify_status(std::string_view body) noexcept {
     return parse_dto<GogVerifyStatus>(body, kMaxResponseBody, [](const json::value& v) {
         Scope o(v, "",

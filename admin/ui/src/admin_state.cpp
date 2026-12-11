@@ -218,6 +218,10 @@ public:
             if (auto v = client_->gog_verify_status()) {  // 404 = brak magazynu GOG: wiersz „—”
                 m.insert(QStringLiteral("store"), verify_text(*v));
             }
+            if (auto e = client_->gog_extras_folder()) {
+                m.insert(QStringLiteral("extras"),
+                         e->path ? qs(*e->path) : QStringLiteral("nie wybrano — extras nie są pobierane"));
+            }
             out.push_back(m);
         }
         emit section_loaded(section, out);
@@ -709,6 +713,11 @@ void AdminState::gogLoginFinish(const QString& url) {
 void AdminState::gogVerify() {
     post([c = core_] { c->act(c->client_->start_job(api::ServerJobKind::gog_verify), {"jobs", "gog"}); },
          QStringLiteral("gogVerify"));
+}
+
+void AdminState::setExtrasFolder(const QString& path) {
+    post([c = core_, p = utf8(path)] { c->act(c->client_->set_gog_extras_folder(p), {"gog"}); },
+         QStringLiteral("setExtrasFolder:") + path);
 }
 
 void AdminState::gogSync(const QString& job) {

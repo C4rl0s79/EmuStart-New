@@ -218,6 +218,8 @@ TEST_CASE("DTO round-trip: panel lokalny (konta, kody, urzadzenia, sekrety)", "[
                      parse_library_root_list);
     check_round_trip(LibraryRootCreate{LibraryRootKind::roms, "D:\\roms", "ROM-y", std::nullopt, 2, 24},
                      parse_library_root_create);
+    check_round_trip(GogExtrasFolder{R"(D:\extras)"}, parse_gog_extras_folder);
+    check_round_trip(GogExtrasFolder{std::nullopt}, parse_gog_extras_folder);
     check_round_trip(GogAdoptRequest{4}, parse_gog_adopt_request);
     check_round_trip(GogAdoptStatus{4, "/srv/data/store/gog", ServerJobState::failed, GogAdoptPhase::marked,
                                     9, 100, 200, "zamknij programy", GogAdoptCounts{}, 0},
@@ -264,6 +266,9 @@ TEST_CASE("DTO: panel lokalny odrzuca puste zmiany, zle wartosci i nieznane pola
         CHECK(code(parse_library_root_create(bad)) == ErrorCode::validation_failed);
     }
     CHECK(parse_library_root_create(R"({"kind":"gog","path":"\\\\host\\share\\gog"})").has_value());
+    for (const char* bad : {R"({})", R"({"path":"extras"})", R"({"path":null,"x":1})"}) {
+        CHECK(code(parse_gog_extras_folder(bad)) == ErrorCode::validation_failed);
+    }
     CHECK(code(parse_secret_put(R"({"value":""})")) == ErrorCode::validation_failed);
     CHECK(code(parse_secret_put(R"({"value":"a\nb"})")) == ErrorCode::validation_failed);
     CHECK(code(parse_secret_put(R"({"value":"a","extra":1})")) == ErrorCode::validation_failed);

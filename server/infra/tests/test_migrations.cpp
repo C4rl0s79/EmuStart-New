@@ -129,11 +129,11 @@ TEST_CASE("Migracje: migrate() na polaczeniu z nowsza wersja tez zwraca schema_t
     auto db = Database::open_memory();
     REQUIRE(db.has_value());
     REQUIRE(db->execute("PRAGMA application_id = 1163087409").has_value());
-    REQUIRE(db->execute("PRAGMA user_version = 8").has_value());
+    REQUIRE(db->execute("PRAGMA user_version = 9").has_value());
     const auto r = migrate(*db, server_migrations());
     REQUIRE_FALSE(r.has_value());
     CHECK(r.error().code == DbErrc::schema_too_new);
-    CHECK(version_of(*db) == 8);
+    CHECK(version_of(*db) == 9);
 }
 
 TEST_CASE("Migracje: blad w migracji wycofuje cala migracje i zostawia poprzednia wersje",

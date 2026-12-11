@@ -300,6 +300,23 @@ AdminResult<api::GogVerifyStatus> AdminClient::gog_verify_status() {
     return parsed(api::parse_gog_verify_status(*body), "weryfikacja");
 }
 
+AdminResult<api::GogExtrasFolder> AdminClient::gog_extras_folder() {
+    auto body = call(bhttp::verb::get, "gog/extras-folder", {}, 200);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return parsed(api::parse_gog_extras_folder(*body), "folder extras");
+}
+
+AdminResult<api::GogExtrasFolder> AdminClient::set_gog_extras_folder(std::optional<std::string> path) {
+    auto body =
+        call(bhttp::verb::put, "gog/extras-folder", api::to_json(api::GogExtrasFolder{std::move(path)}), 200);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return parsed(api::parse_gog_extras_folder(*body), "folder extras");
+}
+
 AdminResult<void> AdminClient::delete_library_root(std::int64_t root_id) {
     auto body = call(bhttp::verb::delete_, "library-roots/" + std::to_string(root_id), {}, 204);
     if (!body) {

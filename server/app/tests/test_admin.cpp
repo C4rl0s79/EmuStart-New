@@ -290,3 +290,36 @@ TEST_CASE("Panel: korzenie biblioteki - walidacja sciezki, jeden gog, zagniezdze
     CHECK(code_of(f.admin.delete_library_root(roms->id, kActor)) == ErrorCode::not_found);
     CHECK(f.audit_count("library_root.delete") == 1);
 }
+
+TEST_CASE("Panel: folder extras GOG - walidacja, korzen biblioteki, wyczyszczenie, audyt", "[fast][admin]") {
+    Fixture f;
+    namespace fs = std::filesystem;
+    for (const char* d : {"data/x", "extras", "lib/roms"}) {
+        fs::create_directories(f.dir.path / d);
+    }
+    const auto set = [&](std::optional<fs::path> p) {
+        es::api::GogExtrasFolder req;
+        if (p) {
+            const std::u8string u = p->u8string();
+            req.path = std::string(u.begin(), u.end());
+        }
+        return f.admin.set_gog_extras_folder(req, kActor);
+    };
+    CHECK_FALSE(f.admin.gog_extras_folder().value().path.has_value());
+    es::api::LibraryRootCreate root;
+    root.kind = es::api::LibraryRootKind::roms;
+    const std::u8string lib = (f.dir.path / "lib" / "roms").u8string();
+    root.path.assign(lib.begin(), lib.end());
+    REQUIRE(f.admin.create_library_root(root, kActor).has_value());
+
+    CHECK(code_of(set(f.dir.path / "data" / "x")) == ErrorCode::invalid_path);
+    CHECK(code_of(set(f.dir.path / "brak")) == ErrorCode::invalid_path);
+    CHECK(code_of(set(f.dir.path / "lib")) == ErrorCode::conflict);  // zawiera korzeń biblioteki
+    const auto ok = set(f.dir.path / "extras");
+    REQUIRE(ok.has_value());
+    REQUIRE(ok->path.has_value());
+    CHECK(f.admin.gog_extras_folder().value() == *ok);
+    CHECK(set(std::nullopt).value().path == std::nullopt);
+    CHECK_FALSE(f.admin.gog_extras_folder().value().path.has_value());
+    CHECK(f.audit_count("gog.extras_folder") == 2);
+}

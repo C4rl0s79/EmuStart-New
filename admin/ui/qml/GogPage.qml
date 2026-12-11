@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Dialogs
 import EmuStart
 
 // Sekcja GOG (5a-10, wygląd: decyzja użytkownika): karta stanu konta, rząd przycisków, pole na wklejony adres
@@ -18,6 +19,7 @@ FocusScope {
         {label: "SYNCHRONIZUJ LISTĘ", primary: false, run: function () { AdminState.gogSync("gog_library_refresh") }},
         {label: "SPRAWDŹ BUILDY", primary: false, run: function () { AdminState.gogSync("gog_check") }},
         {label: "SPRAWDŹ MAGAZYN", primary: false, run: function () { AdminState.gogVerify() }},
+        {label: "FOLDER EXTRAS…", primary: false, run: function () { extrasPicker.open() }},
         {label: page.confirmDisconnect ? "POTWIERDŹ ODŁĄCZENIE" : "ODŁĄCZ", primary: false,
          run: function () {
              if (page.confirmDisconnect) AdminState.gogDisconnect()
@@ -30,7 +32,15 @@ FocusScope {
         url.text = ""
     }
 
-    onCurrentActionChanged: if (currentAction !== 4) confirmDisconnect = false
+    onCurrentActionChanged: if (currentAction !== 5) confirmDisconnect = false
+
+    // Folder extras na dysku serwera (5b-5): `<folder>/<slug gry>/<plik>`; reguły ścieżki sprawdza serwer.
+    FolderDialog {
+        id: extrasPicker
+        title: "Wybierz folder extras GOG"
+        onAccepted: AdminState.setExtrasFolder(
+            decodeURIComponent(selectedFolder.toString().replace(/^file:\/{2,3}/, "")).replace(/\//g, "\\"))
+    }
 
     Connections {
         target: AdminState
@@ -71,6 +81,7 @@ FocusScope {
                         ["Lista gier", page.gog.refreshed || "—"],
                         ["Następne sprawdzenie", page.gog.nextCheck || "—"],
                         ["Magazyn", page.gog.store || "—"],
+                        ["Extras", page.gog.extras || "—"],
                         ["Ostatni błąd", page.gog.error || "—"]]
                 Row {
                     required property var modelData

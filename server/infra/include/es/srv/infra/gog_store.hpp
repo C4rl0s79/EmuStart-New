@@ -33,6 +33,7 @@ struct GogProduct {
     bool owned = false;
     std::optional<std::string> current_build_id;
     std::optional<std::string> title;
+    std::optional<std::string> slug;  // `^[a-z0-9][a-z0-9_-]{0,120}$` (nazwa folderu extras)
 };
 
 // Build z `content-system…/builds` (tylko Windows).
@@ -89,7 +90,11 @@ public:
     // Metadane produktu; DLC gry (już w tabeli) dostają `base_product_id`.
     [[nodiscard]] DbResult<void> set_meta(std::string_view product_id, std::string_view kind,
                                           const std::optional<std::string>& title,
-                                          std::span<const std::string> dlc_ids);
+                                          std::span<const std::string> dlc_ids,
+                                          const std::optional<std::string>& slug = std::nullopt);
+    // Folder extras wybrany przez administratora (5b-5); brak = extras nie są pobierane.
+    [[nodiscard]] DbResult<std::optional<std::string>> extras_folder();
+    [[nodiscard]] DbResult<void> set_extras_folder(const std::optional<std::string>& path, std::int64_t now);
     [[nodiscard]] DbResult<std::optional<GogProduct>> product(std::string_view product_id);
     // Wszystkie produkty z bieżącym slotem (do przeliczenia po zmianie interwału).
     [[nodiscard]] DbResult<std::vector<std::pair<std::string, std::optional<std::int64_t>>>> slots();
