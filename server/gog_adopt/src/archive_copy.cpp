@@ -129,7 +129,7 @@ ArchiveResult<CopyResult> archive_copy(const GogGuiArchive& source, const fs::pa
     if (!copy_one(source.root() / "archive.json", target / "archive.json")) {
         return fail("kopiowanie archive.json");
     }
-    std::set<fs::path> manifests;  // wspólne dla kilku produktów lub buildów: raz
+    std::set<fs::path> manifests;                       // wspólne dla kilku produktów lub buildów: raz
     std::map<crypto::Md5Digest, std::uint64_t> chunks;  // md5c → csize (= rozmiar pliku)
     for (const std::string& pid : picked) {
         const Product& p = products.at(pid);
