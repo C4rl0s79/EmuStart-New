@@ -1012,6 +1012,10 @@ Response AdminDispatcher::handle(const Request& req, std::string_view actor) {
         return reply(verify_->status(),
                      [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });
     }
+    if (is(bhttp::verb::get, {"gog", "games"})) {
+        return reply(admin_->gog_games(),
+                     [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });
+    }
     if (is(bhttp::verb::get, {"gog", "extras-folder"})) {
         return reply(admin_->gog_extras_folder(),
                      [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });

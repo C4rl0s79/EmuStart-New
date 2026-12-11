@@ -521,6 +521,22 @@ paths:
         '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
         '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
 
+  /admin/gog/games:
+    get:
+      operationId: adminListGogGames
+      tags: [admin-library]
+      summary: Lista gier GOG (tytuł, id, build, rozmiar, stan)
+      description: |
+        Posiadane gry (`gog_products.kind = game`, bez DLC), alfabetycznie. Stan: `ingesting` (trwa `gog_ingest` gry: `running`, `paused`, `retry_wait`), `queued` (`gog_ingest` w kolejce), `failed` (ostatni błąd GOG gry), `update_available` (wybrany build inny niż pobrany), `ingested` (wersja w magazynie), `not_ingested`. Rozmiar = suma manifestów bieżącej wersji pakietu `gog:<id>`.
+      x-es-requires: {auth: local}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/GogGameList'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
   /admin/gog/extras-folder:
     get:
       operationId: adminGetGogExtrasFolder

@@ -5,6 +5,37 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: lista gier GOG w panelu (2026-12-11, zaakceptowany)
+
+Źródło: decyzja użytkownika 2026-12-10 („lista gier GOG w panelu: tytuł, id GOG, build, rozmiar, stan — osobnym
+krokiem”, po 5b-6). Dziś panel pokazuje tylko liczby („954 posiadane / 0 pobrane”); nie da się zobaczyć, które
+gry są pobrane, które czekają, a które mają błąd.
+
+Zmiany:
+- **Nowa sekcja panelu „Gry GOG”** (w menu pod „GOG”), tabela jak w innych sekcjach: Tytuł, Id GOG, Build, Rozmiar,
+  Stan. Tylko posiadane gry (bez DLC — są częścią gry), alfabetycznie. Licznik w nagłówku = liczba gier.
+- **Stan gry** (po polsku w panelu): „pobrana”, „pobieranie” (trwa `gog_ingest` tej gry), „w kolejce do pobrania”,
+  „nowy build do pobrania”, „błąd: <ostatni błąd GOG>”, „nie pobrana”.
+- **Rozmiar:** suma manifestów bieżącej wersji gry w magazynie (bez extras); „—” dla gry niepobranej.
+- **Sama się odświeża** (wymaganie 2026-12-10): przy zmianie zadań GOG lista odświeża się po cichu, jak sekcje GOG i
+  Biblioteka (najwyżej co 2 s, zawsze po końcu zadania).
+- **Kontrakt:** `GET /admin/gog/games` (admin-local.yaml) → `{items: [{product_id, title, build_id, size, state,
+  error}]}`, nowe wyliczenie `GogGameState` (`ingested`, `ingesting`, `queued`, `update_available`, `failed`,
+  `not_ingested`). Jedno zapytanie SQL w `GogStore`, bez stronicowania (≤ 1000 gier — ten sam limit co
+  `POST /admin/gog/sync`).
+
+Czego NIE dotyka: akcji na pojedynczej grze (pobierz teraz, sprawdź jedną grę — osobna decyzja), grafik w panelu,
+klienta, serwera poza nowym odczytem.
+
+Testy: `GogStore` — stany (pobrana z rozmiarem, w kolejce, pobieranie, nowy build, błąd, nie pobrana), DLC i
+nieposiadane pominięte, kolejność; DTO; trasa HTTP; QML — sekcja, kolumny i teksty stanów.
+
+**Wykonanie (2026-12-11):** `GogGameState`, `GogGame`/`GogGameList`, `GET /admin/gog/games`; `GogStore::games` (jedno
+zapytanie: rozmiar z manifestów bieżącej wersji `gog:<id>`, stan z zadań `gog_ingest`, `last_error` i
+`gog_builds_seen.state = new`); `AdminService::gog_games` (tytuł i błąd ≤ 256 znaków); panel: sekcja „Gry GOG”,
+`gogGameText`, `sizeText`, odświeżanie przy zadaniach GOG. Testy: debug 622/622 + QML 25/25, ASan 620/620,
+clang-tidy, lintery.
+
 ### Plan: przyciski GOG zawsze mówią, co się stało (2026-12-11, zaakceptowany)
 
 Źródło: próba na żywo 5b-6 — po SPRAWDŹ BUILDY „nie zauważyłem żadnej reakcji”; wymaganie użytkownika

@@ -168,6 +168,27 @@ TestCase {
         tryVerify(function () { return !bar.visible })
     }
 
+    function test_gog_games_section() {
+        compare(AdminState.gogGameText("ingested", ""), "pobrana")
+        compare(AdminState.gogGameText("ingesting", ""), "pobieranie")
+        compare(AdminState.gogGameText("queued", ""), "w kolejce do pobrania")
+        compare(AdminState.gogGameText("update_available", ""), "nowy build do pobrania")
+        compare(AdminState.gogGameText("failed", "brak buildu Windows"), "błąd: brak buildu Windows")
+        compare(AdminState.gogGameText("not_ingested", ""), "nie pobrana")
+        compare(AdminState.sizeText(-1), "—")
+        compare(AdminState.sizeText(5 * 1024 * 1024), "5 MB")
+        compare(AdminState.sizeText(100), "1 MB")
+        compare(AdminState.sizeText(3 * 1024 * 1024 * 1024), "3.0 GB")
+        AdminState.setSection("goggames", [{title: "Wiedźmin", productId: "1207664663", build: "111", size: "3.0 GB",
+                                            state: "ingested", stateText: "pobrana"}])
+        var table = findChild(win.contentItem, "table_goggames")
+        verify(table !== null)
+        compare(table.rows.length, 1)
+        compare(table.columns.length, 5)
+        compare(table.columns[0].label, "Tytuł")
+        AdminState.setSection("goggames", [])
+    }
+
     function test_gog_sync_text() {
         compare(AdminState.gogSyncText(true, -1, 409, "serwer odpowiedział 409"), "Najpierw zaloguj konto GOG (ZALOGUJ)")
         compare(AdminState.gogSyncText(false, -1, 409, ""), "Najpierw zaloguj konto GOG (ZALOGUJ)")
@@ -183,8 +204,8 @@ TestCase {
         compare(AdminState.etaText(0, 1, 100, 60000), "zostało ok. 1 godz. 39 min")
         compare(AdminState.etaText(0, 0, 0, 125000), "trwa ok. 2 min, czas nieznany")
         compare(AdminState.etaText(0, 0, 0, 3000), "")
-        compare(AdminState.sectionsFor("gog_verify"), ["gog"])
-        compare(AdminState.sectionsFor("gog_adopt"), ["gog", "roots"])
+        compare(AdminState.sectionsFor("gog_verify"), ["gog", "goggames"])
+        compare(AdminState.sectionsFor("gog_adopt"), ["gog", "goggames", "roots"])
         compare(AdminState.sectionsFor("media_fetch"), ["roots"])
         compare(AdminState.sectionsFor("gc"), [])
     }

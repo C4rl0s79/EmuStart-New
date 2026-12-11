@@ -1890,3 +1890,48 @@ TEST_CASE("safe_slug: regula GogGui i nazwy urzadzen Windows", "[fast][gog]") {
     CHECK(safe_slug("com"));
     CHECK_FALSE(safe_slug(std::string(122, 'a')));
 }
+
+TEST_CASE("GogStore games: stany listy gier GOG, rozmiar pobranej, DLC i nieposiadane pominiete",
+          "[fast][gog][ingest]") {
+    Fixture f;
+    using St = es::api::GogGameState;
+    es::srv::infra::GogStore gs{f.db};
+    f.exec("INSERT INTO gog_products(product_id, title, kind, owned) VALUES('40', 'alfa', 'game', 1)");
+    f.exec(
+        "INSERT INTO gog_products(product_id, title, kind, owned, last_error) "
+        "VALUES('50', 'Beta', 'game', 1, 'brak buildu Windows')");
+    f.exec("INSERT INTO gog_products(product_id, title, kind, owned) VALUES('60', 'Zeta', 'game', 0)");
+    f.exec("UPDATE gog_products SET title = 'Gamma' WHERE product_id = '10'");
+
+    const auto by_id = [&](const std::string& pid) {
+        es::srv::infra::GogGameRow found;  // brak gry: puste id, sprawdzenia niżej nie przejdą
+        for (auto& g : gs.games(100).value()) {
+            if (g.product_id == pid) {
+                found = std::move(g);
+            }
+        }
+        return found;
+    };
+    auto list = gs.games(100).value();
+    REQUIRE(list.size() == 3);  // DLC 20/30 i nieposiadana 60 pominięte
+    CHECK(list[0].title == "alfa");
+    CHECK(list[1].title == "Beta");
+    CHECK(list[2].title == "Gamma");
+    CHECK(by_id("40").state == St::not_ingested);
+    CHECK(by_id("50").state == St::failed);
+    CHECK(by_id("50").error == "brak buildu Windows");
+    CHECK(by_id("10").state == St::update_available);  // build 111 `new`, jeszcze nie pobrany
+    CHECK_FALSE(by_id("10").size.has_value());
+    CHECK(gs.games(2).value().size() == 2);
+
+    f.login();
+    const auto id = f.start();
+    CHECK(by_id("10").state == St::queued);
+    f.drain();
+    REQUIRE(f.job(id).state == ServerJobState::completed);
+    const auto done = by_id("10");
+    CHECK(done.state == St::ingested);
+    CHECK(done.build_id == "111");
+    REQUIRE(done.size.has_value());
+    CHECK(*done.size > 0);
+}

@@ -300,6 +300,14 @@ AdminResult<api::GogVerifyStatus> AdminClient::gog_verify_status() {
     return parsed(api::parse_gog_verify_status(*body), "weryfikacja");
 }
 
+AdminResult<api::GogGameList> AdminClient::gog_games() {
+    auto body = call(bhttp::verb::get, "gog/games", {}, 200);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return parsed(api::parse_gog_game_list(*body), "lista gier GOG");
+}
+
 AdminResult<api::GogExtrasFolder> AdminClient::gog_extras_folder() {
     auto body = call(bhttp::verb::get, "gog/extras-folder", {}, 200);
     if (!body) {

@@ -182,6 +182,59 @@ DbResult<std::optional<std::string>> GogStore::extras_folder() {
     return *row ? std::optional<std::string>{s->column_text(0)} : std::optional<std::string>{};
 }
 
+DbResult<std::vector<GogGameRow>> GogStore::games(std::size_t limit) {
+    // job: 2 = trwa (running/paused/retry_wait), 1 = w kolejce, NULL = brak zadania `gog_ingest`.
+    auto s = db_->prepare(
+        "SELECT p.product_id, COALESCE(p.title, ''), p.current_build_id, p.last_error, "
+        "(SELECT SUM(m.size) FROM packages pk JOIN version_units vu ON vu.version_id = pk.current_version_id "
+        " JOIN manifests m ON m.sha256 = vu.manifest_sha256 WHERE pk.id = 'gog:' || p.product_id), "
+        "(SELECT MAX(CASE j.state WHEN 'queued' THEN 1 ELSE 2 END) FROM jobs j WHERE j.kind = 'gog_ingest' "
+        " AND j.target = p.product_id AND j.state IN ('queued', 'running', 'paused', 'retry_wait')), "
+        "EXISTS(SELECT 1 FROM gog_builds_seen b WHERE b.product_id = p.product_id AND b.state = 'new') "
+        "FROM gog_products p WHERE p.owned = 1 AND p.kind = 'game' "
+        "ORDER BY COALESCE(p.title, p.product_id) COLLATE NOCASE, p.product_id LIMIT ?1");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, static_cast<std::int64_t>(limit)));
+    std::vector<GogGameRow> out;
+    for (;;) {
+        auto row = s->step();
+        ES_TRY(row);
+        if (!*row) {
+            break;
+        }
+        GogGameRow g;
+        g.product_id = s->column_text(0);
+        g.title = s->column_text(1);
+        if (!s->column_is_null(2)) {
+            g.build_id = s->column_text(2);
+        }
+        std::optional<std::string> error;
+        if (!s->column_is_null(3) && !s->column_text(3).empty()) {
+            error = s->column_text(3);
+        }
+        if (!s->column_is_null(4)) {
+            g.size = s->column_int(4);
+        }
+        const std::int64_t job = s->column_is_null(5) ? 0 : s->column_int(5);
+        const bool fresh_build = s->column_int(6) != 0;
+        using St = api::GogGameState;
+        if (job == 2) {
+            g.state = St::ingesting;
+        } else if (job == 1) {
+            g.state = St::queued;
+        } else if (error) {
+            g.state = St::failed;
+            g.error = std::move(error);
+        } else if (fresh_build) {
+            g.state = St::update_available;
+        } else {
+            g.state = g.build_id ? St::ingested : St::not_ingested;
+        }
+        out.push_back(std::move(g));
+    }
+    return out;
+}
+
 DbResult<std::optional<std::string>> GogStore::media_url(std::string_view product_id, api::MediaKind kind) {
     auto s = db_->prepare("SELECT url FROM gog_media WHERE product_id = ?1 AND kind = ?2");
     ES_TRY(s);

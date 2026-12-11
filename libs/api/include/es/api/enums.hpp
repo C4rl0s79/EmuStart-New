@@ -117,6 +117,8 @@
     X(ok) X(changed) X(missing)
 #define ES_IMPORT_RECORD_STATE(X) \
     X(pending) X(importing) X(imported) X(incomplete) X(skipped) X(failed)
+#define ES_GOG_GAME_STATE(X) \
+    X(ingested) X(ingesting) X(queued) X(update_available) X(failed) X(not_ingested)
 #define ES_GOG_ADOPT_PHASE(X) \
     X(checked) X(marked) X(moving) X(moved) X(cleaned) X(indexing) X(done)
 #define ES_DAT_KIND(X) \
@@ -196,6 +198,7 @@
     E(EnrollState, ES_ENROLL_STATE) \
     E(NetworkZone, ES_NETWORK_ZONE) \
     E(GogAccountState, ES_GOG_ACCOUNT_STATE) \
+    E(GogGameState, ES_GOG_GAME_STATE) \
     E(LibraryRootKind, ES_LIBRARY_ROOT_KIND) \
     E(ChunkLocation, ES_CHUNK_LOCATION) \
     E(RootFileState, ES_ROOT_FILE_STATE) \

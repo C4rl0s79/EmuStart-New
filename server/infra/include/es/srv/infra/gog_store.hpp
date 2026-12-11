@@ -36,6 +36,16 @@ struct GogProduct {
     std::optional<std::string> slug;  // `^[a-z0-9][a-z0-9_-]{0,120}$` (nazwa folderu extras)
 };
 
+// Wiersz listy gier GOG w panelu (posiadane gry, bez DLC), stan już wyliczony.
+struct GogGameRow {
+    std::string product_id;
+    std::string title;
+    std::optional<std::string> build_id;
+    std::optional<std::int64_t> size;
+    api::GogGameState state = api::GogGameState::not_ingested;
+    std::optional<std::string> error;
+};
+
 // Build z `content-system…/builds` (tylko Windows).
 struct GogBuild {
     std::string build_id;
@@ -94,6 +104,8 @@ public:
                                           const std::optional<std::string>& slug = std::nullopt);
     // Folder extras wybrany przez administratora (5b-5); brak = extras nie są pobierane.
     [[nodiscard]] DbResult<std::optional<std::string>> extras_folder();
+    // Lista gier GOG (panel): posiadane `kind = game`, alfabetycznie, najwyżej `limit`.
+    [[nodiscard]] DbResult<std::vector<GogGameRow>> games(std::size_t limit);
 
     // Grafiki GOG (5b-6): adres już zapisanej grafiki danego rodzaju; `has_media` = gra ma którąkolwiek.
     [[nodiscard]] DbResult<std::optional<std::string>> media_url(std::string_view product_id,

@@ -110,6 +110,8 @@ public:
     // Folder extras GOG (5b-5): ta sama kontrola co korzeń biblioteki; nie w katalogu danych serwera ani w
     // korzeniu biblioteki (i odwrotnie). `path` = null → extras nie są pobierane.
     [[nodiscard]] AdminResult<api::GogExtrasFolder> gog_extras_folder();
+    // Lista gier GOG w panelu; tytuł i błąd skrócone do 256 znaków.
+    [[nodiscard]] AdminResult<api::GogGameList> gog_games();
     [[nodiscard]] AdminResult<api::GogExtrasFolder> set_gog_extras_folder(const api::GogExtrasFolder& req,
                                                                           std::string_view actor);
 
