@@ -42,6 +42,10 @@ produktów, każdy z jednym kompletnym buildem; 5059 manifestów bez błędów; 
 żywe 2 284 484 (3732,7 GB), **tylko w starszych buildach 0**, niczyje 613 (0,4 GB), brakujących 0. GogGui nie
 trzyma starszych buildów, więc po przejęciu sierot starszych buildów nie będzie; zostaje 613 niczyich plików.
 
+**Decyzja użytkownika (2026-12-11):** temat sierot zamknięty. Sieroty dalej tylko liczone i pokazywane, mikrochunki
+SFC usuwane jak w 5b-4b; bez osobnej funkcji usuwania (0,4 GB). Następny krok: przejęcie archiwum na komputerze
+serwera.
+
 ### Plan: lista gier GOG w panelu (2026-12-11, zaakceptowany)
 
 Źródło: decyzja użytkownika 2026-12-10 („lista gier GOG w panelu: tytuł, id GOG, build, rozmiar, stan — osobnym
