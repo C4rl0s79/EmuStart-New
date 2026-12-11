@@ -5,6 +5,43 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: pomiar sierot starszych buildów w archiwum GogGui samym odczytem (2026-12-11, zaakceptowany)
+
+Cel: dane do decyzji o sierotach starszych buildów (5b-4b zostawiło je „tylko liczone”) **przed** przejęciem.
+Archiwum GogGui ma lokalnie rekordy buildów i ich manifesty, więc liczbę i rozmiar sierot da się policzyć bez
+przenoszenia czegokolwiek i bez sieci.
+
+- Nowy program konsolowy `es-gog-archive-stats <katalog _depots>` w `server/gog_adopt` (usuwany razem z biblioteką
+  przejęcia, ARCHITECTURE §9). Używa istniejącego `GogGuiArchive` (tylko odczyt, pliki otwierane bez blokowania
+  zapisu innym). Niczego nie zapisuje.
+- Dla każdego produktu za „bieżący” uznaje najnowszy kompletny build z archiwum (największy numer). Chunki z
+  manifestów bieżących buildów = żywe. Wynik (liczba plików i GB):
+  - chunki razem w `chunks/`;
+  - żywe;
+  - **tylko w starszych buildach** (sieroty po przejęciu, o które chodzi w decyzji);
+  - niczyje (plik bez odwołania w żadnym rekordzie);
+  - brakujące chunki bieżących buildów;
+  - liczba produktów, buildów (kompletne / niekompletne), odrzuconych rekordów, starsze buildy na produkt.
+- Postęp na bieżąco: faza (rekordy, manifesty, lista chunków), N z M, ETA. Ctrl+C przerywa bez skutków.
+- Przybliżenie: serwer po przejęciu pobiera build, który GOG podaje **dziś**. Jeśli jest nowszy niż w archiwum,
+  sierot będzie więcej. Program to mówi w wyniku.
+
+Uruchomienie na prawdziwym archiwum: z tego komputera po udziale sieciowym, tylko odczyt, jako śledzone zadanie
+w tle. Wynik (same liczby, bez nazw gier) pokazuję przed decyzją o sierotach.
+
+Testy: mini-archiwum z dwoma buildami jednej gry (wspólny chunk, chunk tylko w starym, chunk niczyj, brakujący
+chunk nowego) → dokładne liczby i bajty; build niekompletny nie jest bieżący; pusty `chunks/`.
+
+Czego NIE dotyka: przejęcia, serwera, bazy, panelu, usuwania czegokolwiek. Decyzja o sierotach to osobny krok
+po pomiarze.
+
+**Wykonanie (2026-12-11):** `archive_stats` w `es_srv_gog_adopt` (listowanie `chunks/` przez FindFirstFileExW,
+jak `gog_verify`) i program `es-gog-archive-stats` (tylko Windows). Testy: debug 625/625, ASan 622/622,
+clang-tidy, lintery. **Wynik na prawdziwym archiwum** (tylko odczyt, 16,5 min przez udział sieciowy): 570
+produktów, każdy z jednym kompletnym buildem; 5059 manifestów bez błędów; 2 285 097 chunków (3733,0 GB), z tego
+żywe 2 284 484 (3732,7 GB), **tylko w starszych buildach 0**, niczyje 613 (0,4 GB), brakujących 0. GogGui nie
+trzyma starszych buildów, więc po przejęciu sierot starszych buildów nie będzie; zostaje 613 niczyich plików.
+
 ### Plan: lista gier GOG w panelu (2026-12-11, zaakceptowany)
 
 Źródło: decyzja użytkownika 2026-12-10 („lista gier GOG w panelu: tytuł, id GOG, build, rozmiar, stan — osobnym
