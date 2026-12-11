@@ -14,6 +14,14 @@
 #include <random>
 #include <string>
 
+// Wynik `std::expected` z treścią błędu w logu (CI: samo „false” nie mówi, co padło).
+#define REQUIRE_OK(expr)                                                                          \
+    do {                                                                                          \
+        const auto& require_ok_r = (expr);                                                        \
+        INFO(#expr << ": " << (require_ok_r ? std::string("ok") : require_ok_r.error().message)); \
+        REQUIRE(require_ok_r.has_value());                                                        \
+    } while (false)
+
 namespace es_cli_test {
 
 namespace api = es::api;

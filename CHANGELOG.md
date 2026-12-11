@@ -5,6 +5,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: niestabilne testy klienta na CI — najpierw przyczyna (2026-12-11, zaakceptowany)
+
+Testy `es_cli_app` (pobieranie, aktualizacja, instalacja) padają losowo w ok. połowie przebiegów CI na `main`,
+za każdym razem inny test; lokalnie 6×25 powtórzeń testów klienta i 3× cały szybki zestaw (`-j 4`) bez błędu.
+Asercje pokazują tylko „false”, więc przyczyny nie widać. Krok 1 (ten PR): `REQUIRE_OK` w fiksturze klienta
+wypisuje treść błędu (18 miejsc: install/update/uninstall/verify), fikstura `publish` — przy każdym zapisie;
+kilka przebiegów CI na gałęzi, żeby złapać błąd z treścią. Krok 2: naprawa u źródła (test albo klient) według
+tego, co pokaże log — osobny plan.
+
+Czego NIE dotyka: kodu klienta i serwera, limitów czasu, liczby ponowień.
+
 ### Plan: cztery usterki panelu z próby na makiecie (2026-12-11, zaakceptowany)
 
 Usterki zauważone w próbie przejęcia na makiecie (decyzja użytkownika: naprawić razem). Przyczyna każdej i

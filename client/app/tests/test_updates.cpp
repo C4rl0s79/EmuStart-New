@@ -69,7 +69,7 @@ void corrupt_on_server(Fixture& f, const std::string& piece) {
 
 void install_v1(Fixture& f, Client& c) {
     publish(f, v1(), "1");
-    REQUIRE(c.installer.install("gog:7", "games/Gra", {}).has_value());
+    REQUIRE_OK(c.installer.install("gog:7", "games/Gra", {}));
     std::ofstream(c.game() / "config.ini", std::ios::trunc) << "moje";  // użytkownik zmienił konfigurację
 }
 
@@ -89,7 +89,7 @@ TEST_CASE("Aktualizacja: zmiana, nowy, usuniety, wielkosc liter, keep i chunk z 
     REQUIRE(checked.changed.size() == 1);
     CHECK(checked.changed.front().package == "gog:7");
 
-    REQUIRE(c.installer.update("gog:7").has_value());
+    REQUIRE_OK(c.installer.update("gog:7"));
     CHECK(read_file(c.game() / "bin" / "game.exe") == kBig + "nowy koniec");
     CHECK(read_file(c.game() / "new.txt") == "nowy plik");
     CHECK_FALSE(fs::exists(c.game() / "old.txt"));
@@ -145,7 +145,7 @@ TEST_CASE("Aktualizacja: wersja wycofana w trakcie (410) - nowy indeks i plan", 
         }
         return false;
     };
-    REQUIRE(c.installer.update("gog:7", o).has_value());
+    REQUIRE_OK(c.installer.update("gog:7", o));
     CHECK(published);
     CHECK(read_file(c.game() / "bin" / "game.exe") == kBig + "trzeci koniec");
     CHECK(c.installer.check().value().changed.empty());

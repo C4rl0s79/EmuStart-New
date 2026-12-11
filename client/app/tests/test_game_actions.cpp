@@ -81,7 +81,7 @@ TEST_CASE("GameActions: szczegoly z opisem, instalacja do games/<install_dir>, g
     CHECK(v.state == app::PackageState::none);
     CHECK_FALSE(c.actions.view(steam_id).value().package.has_value());
 
-    REQUIRE(c.actions.install(v).has_value());
+    REQUIRE_OK(c.actions.install(v));
     CHECK(fs::exists(c.root.root / "games" / "Gra" / "game.exe"));  // install_dir z indeksu
     v = c.actions.view(game_id).value();
     CHECK(v.state == app::PackageState::installed);
@@ -91,6 +91,6 @@ TEST_CASE("GameActions: szczegoly z opisem, instalacja do games/<install_dir>, g
     CHECK(fs::exists(marker));
     CHECK(infra::PlayLog(c.db).pending(10).value().empty());  // sesja wysłana
 
-    REQUIRE(c.actions.uninstall(v).has_value());
+    REQUIRE_OK(c.actions.uninstall(v));
     CHECK(c.actions.view(game_id).value().state == app::PackageState::none);
 }
