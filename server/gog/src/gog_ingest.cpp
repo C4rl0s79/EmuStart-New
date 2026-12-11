@@ -181,7 +181,10 @@ JobStep GogIngest::start(app::JobContext& ctx, const std::string& pid) {
     }
     const bool v1 = build->generation == 1;
     const auto meta_path = galaxy_path(std::string_view(build->link).substr(build->link.rfind('/') + 1));
-    if (!v1 && (!meta_path || build->link != std::string(kMetaPrefix) + *meta_path)) {
+    // GOG podaje meta na `cdn.gog.com` albo (dziś) na `gog-cdn-fastly.gog.com`; inne hosty i ścieżki
+    // odrzucane.
+    if (!v1 && (!meta_path || (build->link != std::string(kMetaPrefix) + *meta_path &&
+                               build->link != std::string(kManifestBase) + *meta_path))) {
         return fail(pid, api::ErrorCode::unsupported_format, "niepoprawny adres meta buildu");
     }
     auto dlcs = gog_.owned_dlcs(pid);

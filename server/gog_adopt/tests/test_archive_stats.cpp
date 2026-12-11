@@ -1,6 +1,8 @@
-// Pomiar archiwum GogGui samym odczytem: chunki bieżących buildów, tylko starszych, niczyje, brakujące.
+// Pomiar archiwum GogGui samym odczytem (chunki bieżących buildów, tylko starszych, niczyje, brakujące) i
+// kopia części archiwum do makiety.
 #include "es/crypto/hash.hpp"
 #include "es/crypto/hex.hpp"
+#include "es/srv/gog_adopt/archive_copy.hpp"
 #include "es/srv/gog_adopt/archive_stats.hpp"
 
 #include <boost/json.hpp>
@@ -144,4 +146,62 @@ TEST_CASE("archive_stats: puste archiwum bez katalogu chunks", "[fast][gog][adop
     CHECK(s.products == 0);
     CHECK(s.total.files == 0);
     CHECK(s.live_missing == 0);
+}
+
+TEST_CASE("archive_copy: wybrane pid i najmniejsze, wspolny chunk raz, odmowy", "[fast][gog][adopt]") {
+    Dir dir;
+    const fs::path root = dir.path / "_depots";
+    write(root / "archive.json", R"({"format":"goggui-depot-archive","version":1})");
+    const Chunk shared{"wspolny chunk dwoch gier"};
+    const Chunk small{"m"};
+    const Chunk big{std::string(5000, 'b')};
+    record(root, "10", "1", true, {"aa000001"});
+    write(root / "products/10/1.meta.json", R"({"installDirectory":"Mala"})");
+    write(root / "migrations/10.json", R"({"phase":"done"})");
+    record(root, "20", "2", true, {"bb000001"});
+    record(root, "30", "3", true, {"cc000001"});
+    record(root, "30", "4", true, {"cc000001"});  // ten sam manifest w dwóch buildach
+    manifest(root, "aa000001", {&small, &shared});
+    manifest(root, "bb000001", {&big, &shared});
+    manifest(root, "cc000001", {&shared});
+    for (const Chunk* c : {&shared, &small, &big}) {
+        store(root, *c);
+    }
+    auto src = GogGuiArchive::open(root);
+    REQUIRE(src.has_value());
+
+    // Dwa najmniejsze: 30 (sam wspólny) i 10; 20 z dużym chunkiem pominięty.
+    const fs::path a = dir.path / "makieta" / "_depots";
+    const auto rr = archive_copy(*src, a, CopySelection{{}, 2, 0});
+    REQUIRE(rr.has_value());
+    const auto r = rr.value();
+    CHECK(r.products == std::vector<std::string>{"10", "30"});
+    CHECK(r.manifests == 2);
+    CHECK(r.chunks.files == 2);  // wspólny raz + mały
+    CHECK(r.chunks.bytes == shared.body.size() + small.body.size());
+    CHECK(fs::exists(a / "products/10/1.meta.json"));
+    CHECK(fs::exists(a / "migrations/10.json"));
+    CHECK_FALSE(fs::exists(a / "products/20"));
+    auto copy = GogGuiArchive::open(a);
+    REQUIRE(copy.has_value());
+    const auto s = archive_stats(*copy).value();
+    CHECK(s.products == 2);
+    CHECK(s.live.files == 2);
+    CHECK(s.live_missing == 0);
+    CHECK(s.unreferenced.files == 0);
+
+    // Limit bajtów: tylko 30 się mieści.
+    const auto lim =
+        archive_copy(*src, dir.path / "b" / "_depots", CopySelection{{}, 3, shared.body.size()}).value();
+    CHECK(lim.products == std::vector<std::string>{"30"});
+
+    // Konkretny pid.
+    const auto one = archive_copy(*src, dir.path / "c" / "_depots", CopySelection{{"20"}, 0, 0}).value();
+    CHECK(one.products == std::vector<std::string>{"20"});
+    CHECK(one.chunks.files == 2);
+
+    CHECK_FALSE(archive_copy(*src, a, CopySelection{{"10"}, 0, 0}).has_value());               // cel istnieje
+    CHECK_FALSE(archive_copy(*src, root / "x", CopySelection{{"10"}, 0, 0}).has_value());      // cel w źródle
+    CHECK_FALSE(archive_copy(*src, dir.path / "d", CopySelection{{"99"}, 0, 0}).has_value());  // nieznany pid
+    CHECK_FALSE(fs::exists(dir.path / "d"));
 }
