@@ -17,9 +17,11 @@ Item {
         objectName: "jobLabel"
         width: parent.width
         elide: Text.ElideRight
+        wrapMode: AppState.jobActive ? Text.NoWrap : Text.WordWrap  // komunikat po zadaniu: w całości
+        maximumLineCount: 3
         text: AppState.jobActive
               ? AppState.jobTitle + (AppState.jobTotal > 0 ? ": " + bar.mb(AppState.jobDone) + " z " + bar.mb(AppState.jobTotal) + " MB" : "…")
-              : (AppState.jobMessage.length > 0 ? "Błąd: " + AppState.jobMessage : "Zadania: brak aktywnych  ·  Gier: " + AppState.library.count)
+              : (AppState.jobMessage.length > 0 ? AppState.jobMessage : "Zadania: brak aktywnych  ·  Gier: " + AppState.library.count)
         color: !AppState.jobActive && AppState.jobMessage.length > 0 ? Theme.text : Theme.textMuted
         font.family: Theme.bodyFont
         font.pixelSize: bar.size

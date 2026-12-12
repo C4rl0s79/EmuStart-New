@@ -100,7 +100,12 @@ TEST_CASE("GameActions: szczegoly z opisem, instalacja do games/<install_dir>, g
     CHECK(v.state == app::PackageState::none);
     CHECK_FALSE(c.actions.view(steam_id).value().package.has_value());
 
-    REQUIRE_OK(c.actions.install(v));
+    std::vector<std::string> notices;
+    app::InstallOptions opts;
+    opts.notice = [&](const std::string& s) { notices.push_back(s); };
+    REQUIRE_OK(c.actions.install(v, opts));
+    REQUIRE(notices.size() == 1);  // odmowa UAC: komunikat dla gracza zamiast cichego braku wpisów
+    CHECK(notices.front().find("następnym uruchomieniu") != std::string::npos);
     const fs::path dir = c.root.root / "games" / "Gra";
     CHECK(fs::exists(dir / "game.exe"));                                     // install_dir z indeksu
     CHECK(fs::exists(dir / "__support" / "dosbox.conf"));                    // plik wsparcia
@@ -112,6 +117,7 @@ TEST_CASE("GameActions: szczegoly z opisem, instalacja do games/<install_dir>, g
 
     const auto played = c.actions.play(v);
     REQUIRE(played.has_value());
+    CHECK(c.uac == 2);  // GRAJ ponawia okno UAC dla wpisów HKLM; odmowa nie blokuje gry
     CHECK(fs::exists(marker));
     CHECK(infra::PlayLog(c.db).pending(10).value().empty());  // sesja wysłana
 

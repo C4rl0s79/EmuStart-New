@@ -109,7 +109,8 @@ void AppState::startCore(const std::filesystem::path& root) {
     });
     connect(core_, &ClientCore::jobFinished, this, [this](bool ok, const QString& message) {
         job_active_ = false;
-        job_message_ = ok ? QString() : message;
+        job_message_ =
+            ok ? message : QStringLiteral("Błąd: ") + message;  // po sukcesie: komunikat dla gracza
         emit jobChanged();
     });
     connect(core_, &ClientCore::settingsLoaded, this, [this](const QVariantMap& m) { setSettings(m); });

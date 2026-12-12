@@ -182,6 +182,8 @@ TEST_CASE("GogFinalizer: przerwana finalizacja cofnieta przed ponowieniem, zly s
          R"({"actions":[{"install":{"action":"saveToFile","arguments":{"filename":"{app}/a.txt","text":"x"}}},
                         {"install":{"action":"supportData","arguments":{"source":"{app}/brak.dat","target":"{app}/x","type":"file"}}}]})");
     CHECK_FALSE(e.fin.finalize("gog:1001", e.info()).has_value());  // brak źródła
+    CHECK(slurp(e.root.data() / "logs" / "finalize-gog-1001.log").find("błąd: supportData: brak źródła") !=
+          std::string::npos);  // dziennik także przy błędzie
     CHECK(fs::exists(e.app / "a.txt"));
     CHECK_FALSE(e.fin.state("gog:1001").value().has_value());
     spit(

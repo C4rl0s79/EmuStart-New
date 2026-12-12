@@ -149,13 +149,23 @@ ClientResult<void> GameActions::install(const GameView& game, const InstallOptio
         if (!dep_installed) {
             return std::unexpected(std::move(dep_installed.error()));
         }
-        if (auto r = finalizer_->run_redist(dep, installer_->dir_of(dep_installed->first)); !r) {
+        auto r = finalizer_->run_redist(dep, installer_->dir_of(dep_installed->first));
+        if (!r) {
             return std::unexpected(std::move(r.error()));
+        }
+        if (r->pending && options.notice) {
+            options.notice("Bez zgody w oknie UAC: biblioteka " + dep.substr(dep.find(':') + 1) +
+                           " zainstaluje się przy ponownej instalacji gry.");
         }
     }
     auto done = finalizer_->finalize(*pkg, info);
     if (!done) {
         return std::unexpected(std::move(done.error()));
+    }
+    if (done->hklm_pending && options.notice) {
+        options.notice(
+            "Gra zainstalowana. Bez zgody w oknie UAC: wpisy rejestru gry zostaną dodane przy jej "
+            "następnym uruchomieniu.");
     }
     return {};
 }
@@ -164,6 +174,14 @@ ClientResult<PlayResult> GameActions::play(const GameView& game) {
     auto pkg = need_package(game);
     if (!pkg) {
         return std::unexpected(std::move(pkg.error()));
+    }
+    // Wpisy HKLM czekające na zgodę UAC: ponowne okno przed startem; odmowa ani błąd nie blokują gry.
+    if (pkg->starts_with("gog:")) {
+        if (auto st = finalizer_->state(*pkg); st && *st == std::optional<bool>(true)) {
+            GogInstallInfo info;
+            info.product_id = pkg->substr(4);
+            [[maybe_unused]] const auto retried = finalizer_->finalize(*pkg, info);
+        }
     }
     auto tasks = launcher_->tasks(*pkg);
     if (!tasks) {

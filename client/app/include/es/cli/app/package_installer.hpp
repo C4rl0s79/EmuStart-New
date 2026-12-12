@@ -29,6 +29,9 @@ struct InstallOptions {
     std::function<void(std::uint64_t done, std::uint64_t total)> progress;
     // Chunk pobrany z serwera (bajty w postaci przechowywanej): statystyka sieci w UI i testy wznowienia.
     std::function<void(std::uint64_t stored_bytes)> fetched;
+    // Komunikat dla gracza po udanej operacji (np. brak zgody w oknie UAC), po polsku, bez szczegółów
+    // technicznych.
+    std::function<void(const std::string& text)> notice;
     // Wątki pobierania chunków jednego pliku (ARCHITECTURE §5: domyślnie 6).
     unsigned workers = 6;
 };

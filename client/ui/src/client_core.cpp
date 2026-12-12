@@ -347,9 +347,13 @@ void ClientCore::runJob(
             emit jobProgress(title, static_cast<double>(done), static_cast<double>(total));
         }
     };
+    QString notes;
+    o.notice = [&notes](const std::string& text) {
+        notes += (notes.isEmpty() ? QString() : QStringLiteral(" ")) + QString::fromUtf8(text.c_str());
+    };
     emit jobProgress(title, 0, 0);
     const auto r = op(*v, o);
-    emit jobFinished(r.has_value(), r ? QString() : describe(r.error()));
+    emit jobFinished(r.has_value(), r ? notes : describe(r.error()));
     openGame(gameId);
 }
 
