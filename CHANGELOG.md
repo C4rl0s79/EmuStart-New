@@ -5,6 +5,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: niestabilne testy CI bez obniżania progów (2026-12-12, zaakceptowany w planie bez nadzoru)
+
+Przegląd 12 nieudanych pierwszych prób CI z 2026-12-08…12: fikstura klienta `put_chunk: database is locked` (6),
+`ChunkSet` 1,25 s przy budżecie 1 s (3), es-imgdec AppContainer pod ASan (2, bez treści błędu), panel (2, już
+naprawione wcześniej).
+
+- Testy klienta: jedno pomocnicze `open_server_db` z `busy_timeout` 60 s dla drugiego połączenia z bazą działającego
+  serwera (produkcja bez zmian: 5 s).
+- `ChunkSet`: najlepsza z 3 prób wyszukiwania; budżet 1 s bez zmian.
+- es-imgdec: test wypisuje treść błędu uruchomienia (przyczyna do ustalenia przy kolejnym wystąpieniu).
+
+Czego NIE dotyka: kodu produkcyjnego, progów i budżetów.
+
+**Wykonanie (2026-12-12):** zrobione; debug 652/652, `ChunkSet` Release lokalnie 363 ms. es-imgdec — tylko
+diagnostyka, przyczyna nieustalona.
+
 ### Plan: 5c-1g — panel łączy się z serwerem na ramdysku (2026-12-12, zaakceptowany w planie bez nadzoru)
 
 Test ręczny 5c-1: panel odrzucał serwer uruchomiony z ramdysku ImDisk („pipe należy do innego procesu niż serwer”).

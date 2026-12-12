@@ -4,6 +4,7 @@
 // `alice`.
 #include "es/api/dto.hpp"
 #include "es/cli/app/enrollment.hpp"
+#include "es/db/sqlite.hpp"
 #include "es/srv/admin_ipc/pipe.hpp"
 #include "es/srv/main/server.hpp"
 
@@ -93,6 +94,16 @@ struct Fixture {
 
     [[nodiscard]] std::uint16_t port() const { return server->bound().front().port(); }
 };
+
+// Drugie połączenie z bazą działającego serwera (publikacja wersji, gry). Dłuższe czekanie na blokadę niż w
+// produkcji (5 s): na wolnym runnerze CI z ASan serwer trzymał blokadę zapisu dłużej („database is locked”).
+inline es::db::Database open_server_db(Fixture& f) {
+    auto opened = es::db::Database::open(f.dir.path / "server" / "server.sqlite");
+    INFO("baza serwera: " << (opened ? std::string("ok") : opened.error().message));
+    REQUIRE(opened.has_value());
+    REQUIRE(opened->query_text("PRAGMA busy_timeout = 60000").has_value());
+    return std::move(*opened);
+}
 
 inline net::HttpsOptions quick() {
     net::HttpsOptions o;

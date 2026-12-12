@@ -19,8 +19,7 @@ struct ServerLibrary {
     es::db::Database db;
     srv::infra::LibraryStore store{db};
 
-    explicit ServerLibrary(Fixture& f)
-        : db(es::db::Database::open(f.dir.path / "server" / "server.sqlite").value()) {}  // jak publish()
+    explicit ServerLibrary(Fixture& f) : db(open_server_db(f)) {}  // jak publish()
 
     std::int64_t add(const std::string& title) {
         srv::domain::Game g;
