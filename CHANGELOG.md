@@ -5,6 +5,35 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: niestabilne testy na CI — krok 3, zapisy do bazy w zadaniach z normalnym priorytetem (2026-12-12, zaakceptowany)
+
+Po kroku 2 CI przechodziło w 3 z 4 przebiegów (wcześniej 1 z 4). W nieudanym przebiegu znów pojawiło się
+`put_chunk: database is locked`. Zostało to, czego krok 2 świadomie nie dotknął: obsługa zadania (np. gc z
+harmonogramu) cała działała w trybie tła, także wtedy, gdy trzymała bazę. Decyzja użytkownika: naprawa w tym
+samym PR, scalenie po 4 zielonych przebiegach.
+
+Reguła: wątek zadań działa z priorytetem tła tylko wtedy, gdy nie trzyma bazy. Wolną pracę (sieć, pliki,
+liczenie skrótów) zadania już wykonują w `DbLock::unlocked`, więc tam jest właściwe miejsce:
+- `DbLock::BackgroundJob` (zakres) oznacza wątek jako wątek zadania. `InBackground` w `server.cpp` używa go
+  zamiast samemu włączać tryb tła.
+- `DbLock::unlocked` w oznaczonym wątku włącza tryb tła na czas `f`, a przed ponownym wzięciem blokady go
+  wyłącza. W innych wątkach (żądania HTTP, panel) nic się nie zmienia.
+- `DbLock::in_background()`: do testu.
+- Konsumenci `unlocked` w zadaniach: ingest GOG (pobieranie, zapis chunków), weryfikacja (lista i skróty
+  plików), przejęcie (przegląd katalogu). Wszyscy dostają tę samą regułę. Praca na plikach pod blokadą (gc
+  usuwa pliki w paczkach) idzie teraz z normalnym priorytetem. To świadomy koszt: paczki są małe, a krótka
+  blokada jest ważniejsza.
+- Test: w zakresie `BackgroundJob` wewnątrz `unlocked` jest tryb tła, a pod blokadą i po wyjściu go nie ma.
+  Bez `BackgroundJob` `unlocked` trybu tła nie włącza.
+
+Czego NIE dotyka: wątków roboczych ingestu (pasy pobierania mają własne wątki, jak dziś), `busy_timeout`,
+testów, kodu klienta.
+
+**Wykonanie (2026-12-12):** `DbLock::BackgroundJob` i `DbLock::in_background()` (`db_lock.hpp/.cpp`). Tryb
+tła ustawia prywatny zakres `Background` w `unlocked`; zakres kończy się przed ponownym wzięciem blokady, także
+przy wyjątku. `InBackground` w `server.cpp` tylko oznacza wątek. Test „DbLock: watek zadania ma priorytet tla
+tylko bez blokady bazy”. Lokalnie: debug 631/631, ASan 628/628, clang-tidy, linty OK.
+
 ### Plan: niestabilne testy na CI — krok 2, naprawa u źródła (2026-12-12, zaakceptowany)
 
 Cztery przebiegi CI z krokiem 1: 1 zielony, 3 czerwone, dwie różne przyczyny.

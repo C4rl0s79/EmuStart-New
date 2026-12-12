@@ -69,3 +69,21 @@ TEST_CASE("UnlockedHasher: weryfikacja hasla bez blokady bazy", "[fast][dblock]"
         CHECK_FALSE(free_elsewhere(mu));
     }
 }
+
+TEST_CASE("DbLock: watek zadania ma priorytet tla tylko bez blokady bazy", "[fast][dblock]") {
+    std::mutex mu;
+    {
+        const DbLock lock(mu);
+        DbLock::unlocked([] { CHECK_FALSE(DbLock::in_background()); });  // zwykły wątek: bez zmian
+        const DbLock::BackgroundJob job;
+        CHECK_FALSE(DbLock::in_background());  // pod blokadą normalny priorytet
+        DbLock::unlocked([&mu] {
+            CHECK(DbLock::in_background());
+            CHECK(free_elsewhere(mu));
+        });
+        CHECK_FALSE(DbLock::in_background());
+        CHECK_THROWS_AS(DbLock::unlocked([]() -> int { throw std::runtime_error("x"); }), std::runtime_error);
+        CHECK_FALSE(DbLock::in_background());  // także po wyjątku
+    }
+    CHECK_FALSE(DbLock::in_background());
+}

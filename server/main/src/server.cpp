@@ -78,24 +78,12 @@ namespace app = es::srv::app;
 namespace http = es::srv::http;
 using std::chrono::milliseconds;
 
-// Tryb tła (ADR 0016) tylko na czas obsługi zadania. Harmonogram, pobranie zadania i zapis wyniku biorą
-// blokadę zapisu bazy; z najniższym priorytetem I/O trzymałyby ją sekundami na zajętym dysku, a klienci by
-// czekali.
+// Obsługa zadania: priorytet tła tylko bez blokady bazy (`DbLock::BackgroundJob`, ADR 0016).
 struct InBackground {
     app::JobHandler handler;
 
     app::JobStep operator()(app::JobContext& ctx) const {
-#ifdef _WIN32
-        (void)SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
-        struct End {
-            End() = default;
-            End(const End&) = delete;
-            End& operator=(const End&) = delete;
-            End(End&&) = delete;
-            End& operator=(End&&) = delete;
-            ~End() { (void)SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END); }
-        } const end;
-#endif
+        const app::DbLock::BackgroundJob job;
         return handler(ctx);
     }
 };
