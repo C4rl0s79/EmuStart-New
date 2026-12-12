@@ -45,6 +45,10 @@ private:
     GogFinalizer* finalizer_;
 };
 
+// Wybór jednostek bez pytania użytkownika: angielski, bez niego pierwszy język z indeksu; bez DLC.
+// shortcut: stały język do czasu pytania o języki przy instalacji (5c-3).
+[[nodiscard]] manifest::Selection default_selection(const manifest::EsIndex& index);
+
 // Bloki opisu (`DescriptionBlock`) jako zwykły tekst; punkty list z „• ”.
 [[nodiscard]] std::string plain_description(const api::GameDescription& description);
 

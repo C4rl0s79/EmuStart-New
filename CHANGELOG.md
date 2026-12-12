@@ -5,6 +5,41 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-1a — poprawki z testu na prawdziwej grze GOG (2026-12-12)
+
+Test ręczny (Beneath a Steel Sky, serwer testowy z nowym kontem GOG): po zgodzie w UAC `reg.exe import` kończył
+się kodem 1. Przyczyna: klient trzymał plik `.reg` uchwytem z prawem zapisu i `FILE_SHARE_READ`, a `reg.exe` nie
+otwiera pliku, do którego ktoś ma otwarty zapis (potwierdzone na kluczu testowym HKCU: „Error opening the file”).
+
+- `GogFinalizer::import_hklm`: zapis pliku (`CREATE_NEW`) i zamknięcie, potem ponowne otwarcie tylko do odczytu z
+  `FILE_SHARE_READ` (bez zapisu i usuwania przez innych), porównanie treści przez ten uchwyt i trzymanie go do końca
+  `reg.exe`. Ochrona z ADR 0010 zostaje: `reg.exe` czyta treść porównaną z tego samego, niezmiennego pliku.
+- Test: atrapa UAC otwiera plik tak jak `reg.exe` (`GENERIC_READ`, `FILE_SHARE_READ`), więc ten błąd wraca jako
+  czerwony test.
+- ADR 0010: opis uchwytu poprawiony.
+
+Dalsze błędy z tego samego testu:
+- Instalacja z pustym wyborem pomijała wszystkie jednostki językowe: z Beneath a Steel Sky instalował się sam
+  ScummVM (bez danych gry i `goggame-*.info`, więc `EXE` w rejestrze pusty). Błąd sprzed 5c-1. `GameActions`
+  wybiera angielski, bez niego pierwszy język z indeksu (`default_selection`); pytanie o języki dojdzie w UI w 5c-3.
+  `PackageInstaller::requires_of` → `index_of` (zależności i języki z jednego indeksu).
+- Akcje skryptu mają pole `languages` (np. `guioptions=lang_English` tylko dla `en-US`); klient wykonywał wszystkie
+  warianty językowe. `plan_script` dostaje język instalacji i pomija akcje innych języków (`*`, ten sam kod albo
+  język bez regionu pasują; bez wyboru — angielski). Język trafia też do `LANGUAGE` w rejestrze.
+- Ścieżka katalogu klienta z Qt ma `/` (`E:/…\games\…` w `PATH` gry): `ClientRoot::open` zamienia na `\`
+  (`make_preferred`), u źródła dla wszystkich użytkowników ścieżki.
+
+Czego NIE dotyka: serwera (osobny krok: magazyn GOG przy ręcznym POBIERZ i opis w panelu), UI, puste klucze HKLM po
+odinstalowaniu zostają (ADR 0010: bez kasowania kluczy).
+
+**Wykonanie (2026-12-12):** wszystkie punkty zrobione. Testy: nowy test uchwytu (czerwony na starym kodzie, 3/3),
+`default_selection`, filtr języków skryptu; debug 644/644. Test ręczny na serwerze testowym z nowym kontem GOG
+(Beneath a Steel Sky): instalacja → 40 plików z danymi gry, skrypt (`saves`, 5× `setIni` w `beneath.ini` ze
+ścieżkami gry), jedno okno UAC, 12 wartości HKLM w obu widokach (`PATH`, `EXE` = `ScummVM\scummvm.exe`,
+`LAUNCHCOMMAND`, `LANGUAGE` = english); odinstalowanie → katalog gry usunięty, wartości HKLM usunięte drugim UAC
+(puste klucze zostają). Pułapki z testu: kopia klienta sprzed przebudowy (ninja przerywa po pierwszym błędzie
+linkera — sprawdzać datę pliku), `es_cli_app.lib` uszkodzony przy `-j 4` (wyścig linkera, `-j 1` przechodzi).
+
 ### Plan: 5c-1 — finalizacja gier GOG w kliencie (skrypty, rejestr, pliki wsparcia, zależności) (2026-12-12, zaakceptowany)
 
 Decyzje użytkownika z 2026-12-12:

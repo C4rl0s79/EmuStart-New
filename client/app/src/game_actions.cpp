@@ -3,6 +3,7 @@
 #include <boost/beast/http/verb.hpp>
 
 #include <algorithm>
+#include <set>
 #include <utility>
 
 namespace es::cli::app {
@@ -21,6 +22,25 @@ ClientResult<std::string> need_package(const GameView& game) {
 }
 
 }  // namespace
+
+manifest::Selection default_selection(const manifest::EsIndex& index) {
+    std::set<std::string> langs;
+    for (const manifest::IndexUnit& u : index.units) {
+        langs.insert(u.languages.begin(), u.languages.end());
+    }
+    manifest::Selection s;
+    const auto en =
+        std::ranges::find_if(langs, [](const std::string& l) { return l == "en" || l.starts_with("en-"); });
+    if (en != langs.end()) {
+        s.primary_language = *en;
+    } else if (!langs.empty()) {
+        s.primary_language = *langs.begin();
+    }
+    if (!s.primary_language.empty()) {
+        s.languages = {s.primary_language};
+    }
+    return s;
+}
 
 std::string plain_description(const api::GameDescription& description) {
     std::string out;
@@ -77,13 +97,14 @@ ClientResult<void> GameActions::install(const GameView& game, const InstallOptio
         return std::unexpected(std::move(pkg.error()));
     }
     const bool gog = pkg->starts_with("gog:");
+    auto index = installer_->index_of(*pkg);
+    if (!index) {
+        return std::unexpected(std::move(index.error()));
+    }
+    const manifest::Selection selection = default_selection(*index);
     std::vector<std::string> deps;
     if (gog) {
-        auto req = installer_->requires_of(*pkg);
-        if (!req) {
-            return std::unexpected(std::move(req.error()));
-        }
-        deps = std::move(*req);
+        deps = index->requires_;
         for (const std::string& dep : deps) {
             auto state = installer_->state_of(dep);
             if (!state) {
@@ -98,7 +119,7 @@ ClientResult<void> GameActions::install(const GameView& game, const InstallOptio
             }
         }
     }
-    if (auto r = installer_->install(*pkg, {}, {}, options); !r) {
+    if (auto r = installer_->install(*pkg, {}, selection, options); !r) {
         return r;
     }
     if (!gog) {
@@ -114,6 +135,7 @@ ClientResult<void> GameActions::install(const GameView& game, const InstallOptio
     GogInstallInfo info;
     info.product_id = pkg->substr(4);
     info.title = game.details.title;
+    info.language = selection.primary_language;
     info.app = installer_->dir_of(installed->first);
     if (auto tasks = launcher_->tasks(*pkg); tasks && !tasks->empty()) {
         const auto primary = std::ranges::find_if(*tasks, [](const LaunchTask& t) { return t.primary; });

@@ -320,25 +320,34 @@ ClientResult<bool> GogFinalizer::import_hklm(const std::vector<RegValue>& values
         return fail(ClientErrc::disk, "katalog tymczasowy już istnieje albo nie powstał");
     }
     const fs::path file = dir / "es-finalize.reg";
-    // CREATE_NEW i jeden uchwyt od utworzenia do końca `reg.exe`: bez zapisu i usunięcia przez inne procesy.
-    HANDLE h = CreateFileW(file.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_NEW,
-                           FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (h == INVALID_HANDLE_VALUE) {
+    // CREATE_NEW bez współdzielenia na czas zapisu; potem uchwyt tylko do odczytu z FILE_SHARE_READ trzymany
+    // do końca `reg.exe` (zapisu i usunięcia nie ma nikt, `reg.exe` nie otwiera pliku z otwartym zapisem) i
+    // porównanie treści przez ten uchwyt: `reg.exe` czyta dokładnie porównane bajty.
+    HANDLE w =
+        CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (w == INVALID_HANDLE_VALUE) {
         fs::remove(dir, ec);
         return fail(ClientErrc::disk, "plik .reg nie powstał");
     }
+    DWORD n = 0;
+    const bool written = WriteFile(w, bytes.data(), static_cast<DWORD>(bytes.size()), &n, nullptr) != 0 &&
+                         n == bytes.size() && FlushFileBuffers(w) != 0;
+    CloseHandle(w);
+    HANDLE h = written ? CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                                     FILE_ATTRIBUTE_NORMAL, nullptr)
+                       : INVALID_HANDLE_VALUE;
     const auto cleanup = [&] {
-        CloseHandle(h);
+        if (h != INVALID_HANDLE_VALUE) {
+            CloseHandle(h);
+        }
         fs::remove(file, ec);
         fs::remove(dir, ec);
     };
-    DWORD n = 0;
-    std::string back(bytes.size(), '\0');
+    std::string back(bytes.size() + 1, '\0');  // +1: dopisany koniec też jest zmianą
     DWORD got = 0;
-    if (WriteFile(h, bytes.data(), static_cast<DWORD>(bytes.size()), &n, nullptr) == 0 || n != bytes.size() ||
-        FlushFileBuffers(h) == 0 || SetFilePointer(h, 0, nullptr, FILE_BEGIN) == INVALID_SET_FILE_POINTER ||
-        ReadFile(h, back.data(), static_cast<DWORD>(back.size()), &got, nullptr) == 0 || got != back.size() ||
-        back != bytes) {
+    if (h == INVALID_HANDLE_VALUE ||
+        ReadFile(h, back.data(), static_cast<DWORD>(back.size()), &got, nullptr) == 0 ||
+        got != bytes.size() || back.compare(0, got, bytes) != 0) {
         cleanup();
         return fail(ClientErrc::disk, "plik .reg zmieniony przed importem");
     }
@@ -416,7 +425,7 @@ ClientResult<FinalizeResult> GogFinalizer::finalize(const std::string& package_i
         if (!text) {
             return fail(ClientErrc::disk, "odczyt skryptu gry");
         }
-        auto planned = plan_script(*text, f, info.product_id);
+        auto planned = plan_script(*text, f, info.product_id, info.language);
         if (!planned) {
             return std::unexpected(std::move(planned.error()));
         }
