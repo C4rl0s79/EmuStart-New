@@ -7,6 +7,7 @@ es_add_library(es_cli_app
     src/enrollment.cpp
     src/game_actions.cpp
     src/gog_finalizer.cpp
+    src/gog_redist.cpp
     src/gog_script.cpp
     src/gog_windows.cpp
     src/launcher.cpp
@@ -24,6 +25,7 @@ es_add_library(es_cli_app
     tests/test_enrollment.cpp
     tests/test_game_actions.cpp
     tests/test_gog_finalizer.cpp
+    tests/test_gog_redist.cpp
     tests/test_gog_script.cpp
     tests/test_launcher.cpp
     tests/test_library_sync.cpp
@@ -35,7 +37,7 @@ es_add_library(es_cli_app
   TEST_LINK
     es::srv_main
     ZLIB::ZLIB)
-target_link_libraries(es_cli_app PRIVATE advapi32 shell32 ole32)  # rejestr, ShellExecuteExW, SHGetKnownFolderPath
+target_link_libraries(es_cli_app PRIVATE advapi32 shell32 ole32 wintrust crypt32)  # rejestr, UAC, foldery, Authenticode
 if(MSVC AND TARGET es_cli_app_tests)
   target_compile_options(es_cli_app_tests PRIVATE /bigobj)
 endif()

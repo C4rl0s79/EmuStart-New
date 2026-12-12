@@ -5,6 +5,32 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-2 — instalatory redist GOG z UAC po sprawdzeniu podpisu (2026-12-12, zaakceptowany)
+
+Decyzje użytkownika z 2026-12-12: plan zaakceptowany; redist nieznany klientowi albo z podpisem, który nie przejdzie
+sprawdzenia, jest pomijany i zapisywany w dzienniku (gra instaluje się dalej). ADR 0010 opisuje zasady.
+
+- `gog_redist` (czysta logika): tablica cichych argumentów po id zależności (`MSVC2005`…`MSVC2022`, `DirectX`,
+  `OpenAL`, `DotNet…`), wybór instalatora (dokładnie jeden `.exe` w katalogu zależności), kody sukcesu (0, 3010,
+  1638), allowlista podpisujących (Microsoft Corporation, NVIDIA Corporation), tablica SHA-256 (na razie pusta).
+- Windows: plik otwarty jednym uchwytem z `FILE_SHARE_READ` od sprawdzenia do końca instalatora; SHA-256 i
+  `WinVerifyTrust` z tego uchwytu, podmiot podpisującego z łańcucha; potem `ShellExecuteExW` „runas” z oknem
+  widocznym (instalator, który mimo argumentów pokaże okno, nie zawiśnie niewidoczny).
+- `GogFinalizer::run_redist`: raz na komputer (wiersz `redist` w `finalize_steps` zależności: done | pending |
+  rejected | failed), odmowa UAC = pending i ponowienie przy kolejnej instalacji, dziennik
+  `finalize-gogr-<id>.log`. `GameActions::install` uruchamia redist zależności po instalacji plików gry.
+- Odinstalowanie gry nie usuwa redist z systemu (pliki w `redist/<id>` jak dotąd, licznik użyć).
+- ADR 0010, `docs/db/client-schema.md`, model zagrożeń (T-30…T-33 dotyczą redist).
+
+Czego NIE dotyka: serwera, UI (stan „czeka na UAC” to krok 3 planu), HKLM, skryptów gier.
+
+**Wykonanie (2026-12-12):** wszystkie punkty zrobione; PhysX i XNA poza tablicą (argumenty niepewne) — pomijane z
+wpisem w dzienniku. Testy: tablica, wybór instalatora, kody, allowlista; `run_redist` z atrapą (odmowa UAC →
+ponowienie, potem raz na komputer, nieznany i odrzucony pominięte); prawdziwe `run_redist_checked` na pliku bez
+podpisu → odrzucony przed UAC. Debug 651/651, ASan 648/648, clang-tidy i linty czyste. **Niesprawdzone:** prawdziwy
+instalator Microsoftu z oknem UAC (czeka na użytkownika) i to, czy GOG trzyma w paczce zależności dokładnie jeden
+`.exe`.
+
 ### Plan: 5c-1c — POBIERZ zakłada magazyn GOG, panel mówi, kiedy gry się pobierają (2026-12-12)
 
 Zgłoszenie użytkownika: „serwer sam nie pobiera gier, najpierw musiałem synchronizować listę i po skończeniu nic

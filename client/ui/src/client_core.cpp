@@ -101,6 +101,7 @@ void ClientCore::openSession() {
     launcher_ = std::make_unique<app::Launcher>(*session_, *installer_, *db_);
     finalizer_ = std::make_unique<app::GogFinalizer>(*db_, *client_root_, registry_, app::run_elevated,
                                                      app::system_folders);
+    finalizer_->set_redist_runner(app::run_redist_checked);
     actions_ = std::make_unique<app::GameActions>(*session_, *installer_, *launcher_, *finalizer_);
     sync_ = std::make_unique<app::LibrarySync>(*session_, *cache_);
     scheduler_ = std::make_unique<app::UpdateScheduler>(*installer_, *updates_);

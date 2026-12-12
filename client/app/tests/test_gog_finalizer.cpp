@@ -233,3 +233,49 @@ TEST_CASE("GogFinalizer: odinstalowanie kasuje tylko klucze utworzone przez inst
     CHECK(un.find("[-HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Wydawca]") == std::string::npos);  // istniał
     CHECK(un.find("\"Path\"=-") != std::string::npos);
 }
+
+TEST_CASE("GogFinalizer: redist raz na komputer, odmowa UAC do ponowienia, nieznany pominiety",
+          "[fast][client][gog]") {
+    Env e;
+    const fs::path dir = e.dir.path / "klient" / "redist" / "MSVC2017";
+    spit(dir / "__redist" / "MSVC2017" / "vcredist_x86.exe", "MZ");
+    std::vector<std::wstring> runs;
+    RedistOutcome::Kind next = RedistOutcome::Kind::declined;
+    e.fin.set_redist_runner([&](const fs::path& exe, const std::wstring& args, std::string_view id) {
+        CHECK(exe.filename() == "vcredist_x86.exe");
+        CHECK(id == "MSVC2017");
+        runs.push_back(args);
+        return RedistOutcome{next, next == RedistOutcome::Kind::done ? 3010U : 0U,
+                             "podpis: Microsoft Corporation"};
+    });
+
+    auto r = e.fin.run_redist("gogr:MSVC2017", dir);
+    REQUIRE(r.has_value());
+    CHECK(r->pending);  // odmowa w oknie UAC
+    next = RedistOutcome::Kind::done;
+    r = e.fin.run_redist("gogr:MSVC2017", dir);
+    REQUIRE(r.has_value());
+    CHECK_FALSE(r->pending);
+    CHECK(runs == std::vector<std::wstring>{L"/install /quiet /norestart", L"/install /quiet /norestart"});
+    REQUIRE(e.fin.run_redist("gogr:MSVC2017", dir).has_value());
+    CHECK(runs.size() == 2);  // już zainstalowany: bez kolejnego UAC
+    CHECK(slurp(e.root.data() / "logs" / "finalize-gogr-MSVC2017.log").find("kod 3010") != std::string::npos);
+
+    // Nieznany redist i odrzucony podpis: gra instaluje się dalej, wpis w dzienniku, bez uruchamiania.
+    const fs::path isi = e.dir.path / "klient" / "redist" / "ISI";
+    spit(isi / "scriptinterpreter.exe", "MZ");
+    r = e.fin.run_redist("gogr:ISI", isi);
+    REQUIRE(r.has_value());
+    CHECK(r->log.front().find("nieznany redist") != std::string::npos);
+    const fs::path dx = e.dir.path / "klient" / "redist" / "DirectX";
+    spit(dx / "dxsetup.exe", "MZ");
+    next = RedistOutcome::Kind::rejected;
+    e.fin.set_redist_runner([&](const fs::path&, const std::wstring&, std::string_view) {
+        return RedistOutcome{next, 0, "podpis: brak lub nieważny"};
+    });
+    r = e.fin.run_redist("gogr:DirectX", dx);
+    REQUIRE(r.has_value());
+    CHECK_FALSE(r->pending);
+    CHECK(r->log.front().find("spoza allowlisty") != std::string::npos);
+    CHECK(runs.size() == 2);
+}

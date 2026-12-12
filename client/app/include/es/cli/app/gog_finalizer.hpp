@@ -5,6 +5,7 @@
 // `finalize_steps`, dziennik w `<root>/data/logs/`. Rejestr i okno UAC za interfejsem (testy bez prawdziwego
 // rejestru).
 
+#include "es/cli/app/gog_redist.hpp"
 #include "es/cli/app/gog_script.hpp"
 #include "es/cli/infra/device_file.hpp"
 #include "es/db/sqlite.hpp"
@@ -45,6 +46,11 @@ struct ElevatedRun {
 };
 using Elevate = std::function<ElevatedRun(const std::filesystem::path& exe, const std::wstring& arguments)>;
 
+struct RedistResult {
+    bool pending = false;  // odmowa UAC: do ponowienia przy kolejnej instalacji
+    std::vector<std::string> log;
+};
+
 struct FinalizeResult {
     bool hklm_pending = false;  // odmowa UAC: gra działa bez wpisów HKLM, krok do ponowienia
     std::vector<std::string> log;
@@ -78,6 +84,11 @@ public:
                                                       const std::string& except);
     // Stan: nullopt = nie finalizowana, false = zakończona, true = czeka na krok HKLM (odmowa UAC).
     [[nodiscard]] ClientResult<std::optional<bool>> state(const std::string& package_id);
+    // Instalator zależności `dependency` (`gogr:<id>`) z katalogu `dir`: raz na komputer (wiersz `redist`),
+    // nieznany albo odrzucony = pominięty z wpisem w dzienniku `finalize-gogr-<id>.log`.
+    [[nodiscard]] ClientResult<RedistResult> run_redist(const std::string& dependency,
+                                                        const std::filesystem::path& dir);
+    void set_redist_runner(RunRedist run) { run_redist_ = std::move(run); }
 
 private:
     struct Step {
@@ -106,6 +117,7 @@ private:
     RegistryAccess* registry_;
     Elevate elevate_;
     std::function<ScriptFolders(const std::filesystem::path& app)> folders_;
+    RunRedist run_redist_;
 };
 
 // Prawdziwy rejestr Windows (`RegGetValueW`, `RegSetKeyValueW`).
@@ -120,6 +132,11 @@ public:
 
 // `ShellExecuteExW` z czasownikiem `runas`, bez okna, czeka na koniec procesu.
 [[nodiscard]] ElevatedRun run_elevated(const std::filesystem::path& exe, const std::wstring& arguments);
+
+// Instalator redist (ADR 0010): uchwyt bez współdzielenia zapisu i usunięcia od sprawdzenia do końca procesu,
+// SHA-256 i Authenticode z tego uchwytu; uruchamiany z UAC tylko z zaufanym podpisem albo znanym SHA-256.
+[[nodiscard]] RedistOutcome run_redist_checked(const std::filesystem::path& exe,
+                                               const std::wstring& arguments, std::string_view id);
 
 // Foldery użytkownika tego komputera (`SHGetKnownFolderPath`) dla symboli skryptów.
 [[nodiscard]] ScriptFolders system_folders(const std::filesystem::path& app);
