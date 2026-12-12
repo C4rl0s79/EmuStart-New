@@ -46,9 +46,11 @@ inline std::string read_file(const std::filesystem::path& p) {
     return {std::istreambuf_iterator<char>(in), {}};
 }
 
-// Nowa bieżąca wersja `gog:7`; poprzednia przechodzi w `retiring` z okresem łaski `grace_ms`.
+// Nowa bieżąca wersja pakietu (domyślnie `gog:7`); poprzednia przechodzi w `retiring` z okresem łaski
+// `grace_ms`. `gogr:<id>` publikowany jako redist; `requires_` = zależności gry.
 inline void publish(Fixture& f, const std::vector<TestFile>& files, const std::string& label,
-                    std::int64_t grace_ms = 60'000) {
+                    std::int64_t grace_ms = 60'000, const std::string& package_id = "gog:7",
+                    const std::string& install_dir = "Gra", const std::vector<std::string>& requires_ = {}) {
     // Samo połączenie (busy_timeout): baza zmigrowana przez serwer, `open_and_migrate` przy działającym
     // serwerze potrafi dostać SQLITE_BUSY bez czekania.
     auto opened = es::db::Database::open(f.dir.path / "server" / "server.sqlite");
@@ -91,14 +93,16 @@ inline void publish(Fixture& f, const std::vector<TestFile>& files, const std::s
     INFO("put_manifest: " << (pm ? std::string("ok") : pm.error().message));
     REQUIRE(pm.has_value());
     mf::EsIndex x;
-    x.package_kind = es::api::PackageKind::gog_game;
-    x.package_id = "gog:7";
+    x.package_kind =
+        package_id.starts_with("gogr:") ? es::api::PackageKind::gog_redist : es::api::PackageKind::gog_game;
+    x.package_id = package_id;
+    x.requires_ = requires_;
     x.release_label = label;
     x.source_type = es::api::ReleaseSourceType::gog_build;
     x.source_fields["build_id"] = label;
-    x.install_dir = "Gra";
+    x.install_dir = install_dir;
     x.units = {mf::describe_unit(*m, mbytes)};
-    const auto staged = store.stage_version(mf::serialize(x), "gog:7", "Gra", now_ms());
+    const auto staged = store.stage_version(mf::serialize(x), package_id, install_dir, now_ms());
     INFO("stage_version: " << (staged ? std::string("ok") : staged.error().message));
     REQUIRE(staged.has_value());
     const auto committed = store.commit_version(*staged, now_ms(), grace_ms);

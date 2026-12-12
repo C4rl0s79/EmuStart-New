@@ -5,6 +5,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-1f — test dwóch gier z tą samą zależnością `gogr:*` (2026-12-12, zaakceptowany w planie bez nadzoru)
+
+Niezrobione w 5c-1: dwie gry wymagające tego samego redist.
+
+- `publish` w fiksturze testów przyjmuje pakiet, katalog i zależności (domyślnie jak dotąd `gog:7`).
+- Test: redist uruchamiany raz na komputer, pliki zależności zostają do odinstalowania ostatniej gry.
+
+Czego NIE dotyka: kodu produkcyjnego.
+
+**Wykonanie (2026-12-12):** zrobione; test przechodzi bez zmian w kodzie.
+
 ### Plan: 5c-1e — gracz widzi, że wpisy czekają na zgodę UAC (2026-12-12, zaakceptowany w planie bez nadzoru)
 
 Po odmowie w oknie UAC instalacja kończyła się jak zwykły sukces, bez słowa o brakujących wpisach rejestru.
