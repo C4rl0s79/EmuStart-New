@@ -5,6 +5,59 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: ustawienie „Pobieraj automatycznie” dla gier GOG (2026-12-12, zaakceptowany)
+
+Decyzja użytkownika z 2026-12-11: po przejęciu archiwum administrator wybiera, co serwer pobiera sam. Dziś
+`gog_check` kolejkuje `gog_ingest` dla każdej posiadanej gry z nowym buildem (także nigdy niepobranej) albo ze
+zmienioną listą extras.
+
+- **Ustawienie** `gog.auto_download` w `kSettings`: 0 = nic, 1 = tylko aktualizacje pobranych, 2 = wszystkie
+  posiadane (domyślnie 2). Na makiecie użytkownik ustawi 1.
+  - Opis w `openapi.yaml` (`Settings` i `SettingsPatch`).
+- **Jedna reguła** `GogSync::auto_ingest(mode, downloaded)`: wszystkie → tak; tylko aktualizacje → tylko gra już
+  pobrana (`current_build_id` ustawiony); nic → nie. Konsumenci:
+  - `gog_check` przy nowym buildzie i przy zmianie extras;
+  - nowe `GogSync::apply_auto_download()`, wołane po udanej zmianie tego ustawienia (`PATCH /admin/settings`).
+    Kolejkuje gry, które czekają z nowym buildem (`state = 'new'`) i według nowej reguły powinny się pobrać.
+    Dzięki temu zmiana z „nic” na „wszystkie” działa od razu, a nie dopiero przy następnym sprawdzeniu (do 7
+    dni). Jednorazowo, bez pętli ponowień.
+- **Bez zmian:** ponowne pobranie po uszkodzeniu z `gog_verify` (naprawa pobranej gry, nie nowe pobieranie).
+  Zmiana na węższy tryb nie anuluje pobierań już w kolejce: administrator może je anulować w „Zadaniach”.
+- **Panel, karta GOG:**
+  - wiersz „Pobieranie automatyczne” z wartością słowami;
+  - przycisk „POBIERAJ: WSZYSTKIE / TYLKO AKTUALIZACJE / NIC”, który przełącza po kolei (mysz i pad);
+  - wynik w notce karty;
+  - w sekcji „Ustawienia” klucz zostaje z zakresem 0–2, jak inne.
+- **Testy:**
+  - `gog_check` w trzech trybach (gra pobrana / niepobrana);
+  - `apply_auto_download` kolejkuje tylko dozwolone gry;
+  - QML: tekst wiersza i przycisk przełączający.
+- **Próba:** na makiecie ustawienie 1 i sprawdzenie, że niepobrane gry nie trafiają do kolejki.
+
+Czego NIE dotyka: akcji „pobierz tę grę” na pojedynczej grze (osobna decyzja). Przy trybie „nic” albo „tylko
+aktualizacje” nowej gry nie da się więc na razie pobrać z panelu, trzeba przełączyć na „wszystkie”. Nie dotyka
+też harmonogramu sprawdzania buildów ani klienta.
+
+**Wykonanie (2026-12-12):**
+
+- **Serwer:**
+  - `gog.auto_download` (0–2, domyślnie 2) w `kSettings` i w `openapi.yaml`;
+  - `GogStore::waiting_new()`;
+  - `GogSync::auto_ingest` i `apply_auto_download()`;
+  - `gog_check` z regułą;
+  - `PATCH /admin/settings` woła `apply_auto_download()`, gdy zmienia się ten klucz.
+- **Panel:**
+  - wiersz „Pobieranie automatyczne” i przycisk „POBIERAJ: …” (indeks 5; „ODŁĄCZ” przesunięty na 6);
+  - `AdminState::setAutoDownload` i `autoDownloadText`;
+  - mapa `gog` niesie `autoDownload`.
+- **Testy:**
+  - „GogSync: gog.auto_download - nowy build pobierany wedlug trybu” (reguła, trzy tryby, `apply`, brak
+    magazynu);
+  - QML: wiersz, etykieta przycisku i przełączenie na „nic”.
+- **Lokalnie:** debug 632/632, ASan 629/629, clang-tidy plików serwera czysty, linty OK.
+- **Makieta:** tryb 1, potem przełączony przyciskiem na 0; karta pokazuje wartość od razu. Sprawdzono 65 gier,
+  62 czekają z nowym buildem, nie przybyło żadne `gog_ingest`. Makieta zostaje w trybie 0.
+
 ### Plan: niestabilne testy na CI — krok 3, zapisy do bazy w zadaniach z normalnym priorytetem (2026-12-12, zaakceptowany)
 
 Po kroku 2 CI przechodziło w 3 z 4 przebiegów (wcześniej 1 z 4). W nieudanym przebiegu znów pojawiło się

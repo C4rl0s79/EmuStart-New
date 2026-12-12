@@ -109,7 +109,7 @@ TestCase {
                                        owned: 954, ingested: 0, refreshed: "2026-12-08 14:02", nextCheck: "—",
                                        error: "refresh token rejected",
                                        store: "sprawdzone 3 z 5, naprawy: 2, nieużywane pliki: 1 (0.0 GB)",
-                                       extras: "nie wybrano — extras nie są pobierane"}])
+                                       extras: "nie wybrano — extras nie są pobierane", autoDownload: 1}])
         var nav = findChild(win.contentItem, "nav")
         tryVerify(function () { return nav.activeFocus })
         for (var i = 0; i < 7; ++i) keyClick(Qt.Key_Down)
@@ -119,6 +119,8 @@ TestCase {
         compare(findChild(win.contentItem, "gog_Magazyn").text, "sprawdzone 3 z 5, naprawy: 2, nieużywane pliki: 1 (0.0 GB)")
         compare(findChild(win.contentItem, "gog_Extras").text, "nie wybrano — extras nie są pobierane")
         compare(findChild(win.contentItem, "gogAction_4").children[0].text, "FOLDER EXTRAS…")
+        compare(findChild(win.contentItem, "gog_Pobieranie automatyczne").text, "tylko aktualizacje pobranych gier")
+        compare(findChild(win.contentItem, "gogAction_5").children[0].text, "POBIERAJ: AKTUALIZACJE")
 
         keyClick(Qt.Key_Right)  // do sekcji GOG
         var page = findChild(win.contentItem, "gogPage")
@@ -133,13 +135,16 @@ TestCase {
         keyClick(Qt.Key_Return)
         compare(AdminState.lastAction, "gogVerify")
         keyClick(Qt.Key_Right)  // FOLDER EXTRAS… (okno wyboru folderu — bez Enter w teście)
+        keyClick(Qt.Key_Right)  // POBIERAJ: AKTUALIZACJE → NIC
+        keyClick(Qt.Key_Return)
+        compare(AdminState.lastAction, "setAutoDownload:0")
         keyClick(Qt.Key_Right)  // ODŁĄCZ: pierwsze naciśnięcie tylko prosi o potwierdzenie
         keyClick(Qt.Key_Return)
-        compare(AdminState.lastAction, "gogVerify")
+        compare(AdminState.lastAction, "setAutoDownload:0")
         keyClick(Qt.Key_Return)
         compare(AdminState.lastAction, "gogDisconnect")
 
-        for (var k = 0; k < 5; ++k) keyClick(Qt.Key_Left)  // ZALOGUJ
+        for (var k = 0; k < 6; ++k) keyClick(Qt.Key_Left)  // ZALOGUJ
         keyClick(Qt.Key_Return)
         compare(AdminState.lastAction, "gogLoginStart")
         keyClick(Qt.Key_Down)   // pole adresu
@@ -176,6 +181,9 @@ TestCase {
     }
 
     function test_gog_games_section() {
+        compare(AdminState.autoDownloadText(0), "nic — serwer sam niczego nie pobiera")
+        compare(AdminState.autoDownloadText(1), "tylko aktualizacje pobranych gier")
+        compare(AdminState.autoDownloadText(2), "wszystkie posiadane gry")
         compare(AdminState.gogGameText("ingested", ""), "pobrana")
         compare(AdminState.gogGameText("ingesting", ""), "pobieranie")
         compare(AdminState.gogGameText("queued", ""), "w kolejce do pobrania")

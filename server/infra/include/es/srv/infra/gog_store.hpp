@@ -130,6 +130,8 @@ public:
                                               const std::optional<std::string>& error);
     // 5a-4: najnowszy build Windows gry w stanie `new` (do pobrania); nullopt = brak.
     [[nodiscard]] DbResult<std::optional<std::string>> new_build(std::string_view product_id);
+    // Posiadane gry z buildem `new`; `second` = gra ma już pobrany build (aktualizacja).
+    [[nodiscard]] DbResult<std::vector<std::pair<std::string, bool>>> waiting_new();
     // Build pobrany: `current_build_id`, stan buildu `ingested`, `last_error` czyszczony.
     [[nodiscard]] DbResult<void> finish_ingest(std::string_view product_id, std::string_view build_id);
     // Naprawa (5b-4a): pobrany build gry wraca do stanu `new`, więc `gog_ingest` pobierze go ponownie (chunki

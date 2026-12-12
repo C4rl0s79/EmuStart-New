@@ -242,6 +242,11 @@ public:
                 m.insert(QStringLiteral("extras"),
                          e->path ? qs(*e->path) : QStringLiteral("nie wybrano — extras nie są pobierane"));
             }
+            if (auto s = client_->settings()) {
+                const auto v = s->values.find("gog.auto_download");
+                m.insert(QStringLiteral("autoDownload"),
+                         v != s->values.end() ? v->second : api::setting_spec("gog.auto_download")->def);
+            }
             out.push_back(m);
         }
         emit section_loaded(section, out);
@@ -336,6 +341,17 @@ signals:
 AdminState::AdminState(QObject* parent) : QObject(parent) {
     tick_.setInterval(1000);
     connect(&tick_, &QTimer::timeout, this, &AdminState::rebuildActivity);
+}
+
+QString AdminState::autoDownloadText(int mode) {
+    switch (mode) {
+        case 0:
+            return QStringLiteral("nic — serwer sam niczego nie pobiera");
+        case 1:
+            return QStringLiteral("tylko aktualizacje pobranych gier");
+        default:
+            return QStringLiteral("wszystkie posiadane gry");
+    }
 }
 
 QString AdminState::gogGameText(const QString& state, const QString& error) {
@@ -795,6 +811,12 @@ void AdminState::gogLoginFinish(const QString& url) {
 void AdminState::gogVerify() {
     post([c = core_] { c->act(c->client_->start_job(api::ServerJobKind::gog_verify), {"jobs", "gog"}); },
          QStringLiteral("gogVerify"));
+}
+
+void AdminState::setAutoDownload(int mode) {
+    post([c = core_,
+          mode] { c->act(c->client_->set_setting("gog.auto_download", mode), {"gog", "jobs", "settings"}); },
+         QStringLiteral("setAutoDownload:%1").arg(mode));
 }
 
 void AdminState::setExtrasFolder(const QString& path) {

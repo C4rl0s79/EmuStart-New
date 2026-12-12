@@ -3292,6 +3292,7 @@ components:
         client.check_interval: {type: integer, minimum: 1, maximum: 168, description: Godziny; sprawdzanie wydań klienta w GitHub Releases; domyślnie 24.}
         descriptions.recheck_days: {type: integer, minimum: 1, maximum: 90, description: Domyślnie 7.}
         library.tombstone_days: {type: integer, minimum: 7, maximum: 365, description: Dni przechowywania usuniętych gier w dzienniku zmian; domyślnie 90.}
+        gog.auto_download: {type: integer, minimum: 0, maximum: 2, description: 'Co serwer pobiera sam po sprawdzeniu buildów: 0 = nic, 1 = tylko aktualizacje pobranych gier, 2 = wszystkie posiadane gry; domyślnie 2. Zmiana od razu kolejkuje gry czekające z nowym buildem, które według nowego trybu powinny się pobrać.'}
     SettingsView:
       type: object
       required: [values, defaults]
@@ -3314,6 +3315,7 @@ components:
         client.check_interval: {type: [integer, 'null'], minimum: 1, maximum: 168}
         descriptions.recheck_days: {type: [integer, 'null'], minimum: 1, maximum: 90}
         library.tombstone_days: {type: [integer, 'null'], minimum: 7, maximum: 365}
+        gog.auto_download: {type: [integer, 'null'], minimum: 0, maximum: 2}
     SecretPut:
       type: object
       required: [value]
