@@ -84,6 +84,7 @@ inline constexpr std::size_t kMaxRegText = 1024;  // nazwy i wartości rejestru 
 [[nodiscard]] ClientResult<std::vector<ScriptStep>> plan_script(std::string_view json,
                                                                 const ScriptFolders& folders,
                                                                 const std::string& product_id,
+                                                                const std::string& language = {},
                                                                 const std::set<std::string>& done_once = {});
 
 // Klucz `Software\…` dozwolony dla skryptu gry: bez drzew systemowych (Microsoft, Classes, Policies, …).

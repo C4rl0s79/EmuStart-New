@@ -576,12 +576,8 @@ ClientResult<void> PackageInstaller::install(const std::string& package_id, cons
     return {};
 }
 
-ClientResult<std::vector<std::string>> PackageInstaller::requires_of(const std::string& package_id) {
-    auto index = fetch_index(*session_, package_id);
-    if (!index) {
-        return std::unexpected(std::move(index.error()));
-    }
-    return std::move(index->requires_);
+ClientResult<mf::EsIndex> PackageInstaller::index_of(const std::string& package_id) {
+    return fetch_index(*session_, package_id);
 }
 
 ClientResult<std::pair<infra::InstalledPackage, mf::EsManifest>> PackageInstaller::installed(

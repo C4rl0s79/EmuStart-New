@@ -219,6 +219,24 @@ std::set<std::string> conditions_of(const json::object& act, const json::object&
     return out;
 }
 
+// Akcja dla języka instalacji: brak `languages`, `*`, ten sam kod albo sam język bez regionu (`en` =
+// `en-US`).
+bool for_language(const json::object& act, const std::string& language) {
+    const auto* l = act.if_contains("languages");
+    if (l == nullptr || !l->is_array() || l->as_array().empty()) {
+        return true;
+    }
+    const std::string want = lower(language.empty() ? std::string("en") : language);
+    const std::string want_base = want.substr(0, want.find('-'));
+    return std::ranges::any_of(l->as_array(), [&](const json::value& v) {
+        if (!v.is_string()) {
+            return false;
+        }
+        const std::string got = lower(v.as_string());
+        return got == "*" || got == want || got == want_base || got.substr(0, got.find('-')) == want;
+    });
+}
+
 bool contains_ci(std::string_view hay, std::string_view needle) {
     return lower(hay).find(lower(needle)) != std::string::npos;
 }
@@ -583,7 +601,7 @@ std::string ini_set(std::string_view content, std::string_view section, std::str
 }
 
 ClientResult<std::vector<ScriptStep>> plan_script(std::string_view text, const ScriptFolders& f,
-                                                  const std::string& pid,
+                                                  const std::string& pid, const std::string& language,
                                                   const std::set<std::string>& done_once) {
     if (text.size() > kMaxScriptBytes) {
         return fail("plik większy niż 1 MiB");
@@ -620,6 +638,10 @@ ClientResult<std::vector<ScriptStep>> plan_script(std::string_view text, const S
         const auto* a = install.if_contains("arguments");
         const json::object& args = a != nullptr && a->is_object() ? a->as_object() : kEmpty;
         const std::string kind = text_of(install, "action");
+        if (!for_language(act, language)) {
+            out.push_back({.kind = ScriptStep::Kind::skipped, .note = kind + ": dla innego języka"});
+            continue;
+        }
         const std::set<std::string> conds = conditions_of(act, install, args);
         if (conds.contains("onlanguagechange") || conds.contains("onversionchange")) {
             out.push_back(

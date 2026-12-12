@@ -66,9 +66,28 @@ TEST_CASE("GOG skrypt: akcje z allowlisty, symbole i warunki", "[fast][client][g
     const auto again = plan_script(
         script(
             R"({"install":{"action":"setIni","arguments":{"filename":"{app}/b.ini","section":"s","keyName":"k","keyValue":"v","conditions":"onlyOnce"}}})"),
-        folders(), "1207658924", {steps[7].once});
+        folders(), "1207658924", "", {steps[7].once});
     REQUIRE(again.has_value());
     CHECK(again->front().kind == ScriptStep::Kind::skipped);
+}
+
+TEST_CASE("GOG skrypt: akcje dla innego jezyka pominiete", "[fast][client][gog]") {
+    const std::string acts = R"(
+        {"install":{"action":"setIni","arguments":{"filename":"{app}/a.ini","section":"s","keyName":"k","keyValue":"all"}},"languages":["*"]},
+        {"install":{"action":"setIni","arguments":{"filename":"{app}/a.ini","section":"s","keyName":"k","keyValue":"en"}},"languages":["en-US"]},
+        {"install":{"action":"setIni","arguments":{"filename":"{app}/a.ini","section":"s","keyName":"k","keyValue":"de"}},"languages":["de-DE"]},
+        {"install":{"action":"setIni","arguments":{"filename":"{app}/a.ini","section":"s","keyName":"k","keyValue":"x"}}}
+    )";
+    const auto values = [&](const std::string& lang) {
+        std::vector<std::string> out;
+        for (const auto& s : plan_script(script(acts), folders(), "1", lang).value()) {
+            out.push_back(s.kind == ScriptStep::Kind::skipped ? "-" : s.value);
+        }
+        return out;
+    };
+    CHECK(values("de-DE") == std::vector<std::string>{"all", "-", "de", "x"});
+    CHECK(values("de") == std::vector<std::string>{"all", "-", "de", "x"});
+    CHECK(values("") == std::vector<std::string>{"all", "en", "-", "x"});  // bez wyboru: angielski
 }
 
 TEST_CASE("GOG skrypt: sciezki poza katalogiem gry i folderami uzytkownika odrzucone",

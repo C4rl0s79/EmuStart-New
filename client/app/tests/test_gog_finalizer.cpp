@@ -6,6 +6,7 @@
 #include "es/cli/infra/client_db.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <windows.h>
 
 #include <fstream>
 #include <iterator>
@@ -27,6 +28,22 @@ std::string slurp(const fs::path& p) {
 void spit(const fs::path& p, std::string_view s) {
     fs::create_directories(p.parent_path());
     std::ofstream(p, std::ios::binary) << s;
+}
+
+// Jak `reg.exe import`: tylko odczyt, współdzielenie tylko odczytu — nie otworzy pliku, do którego ktoś ma
+// zapis.
+std::string read_like_reg_exe(const std::wstring& file) {
+    HANDLE h = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                           FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) {
+        return {};
+    }
+    std::string out(1U << 20U, '\0');
+    DWORD got = 0;
+    const BOOL ok = ReadFile(h, out.data(), static_cast<DWORD>(out.size()), &got, nullptr);
+    CloseHandle(h);
+    out.resize(ok != 0 ? got : 0);
+    return out;
 }
 
 // UTF-16LE z BOM → ASCII (pliki .reg w testach są w ASCII).
@@ -56,8 +73,11 @@ struct Env {
               [this](const fs::path& exe, const std::wstring& args) -> ElevatedRun {
                   CHECK(exe.filename() == "reg.exe");
                   const std::wstring file = args.substr(8, args.size() - 9);  // import "<plik>"
-                  imports.push_back(ascii(slurp(file)));
-                  return {allow_uac, 0};
+                  if (!allow_uac) {
+                      return {};
+                  }
+                  imports.push_back(ascii(read_like_reg_exe(file)));
+                  return {true, imports.back().empty() ? 1U : 0U};
               },
               [this](const fs::path&) { return user; }) {
         user.documents = dir.path / "Dokumenty";
@@ -152,7 +172,7 @@ TEST_CASE("GogFinalizer: odmowa UAC zostawia krok HKLM do ponowienia", "[fast][c
     REQUIRE(again.has_value());
     CHECK_FALSE(again->hklm_pending);
     CHECK(e.fin.state("gog:1001").value() == std::optional<bool>(false));
-    CHECK(e.imports.size() == 2);
+    CHECK(e.imports.size() == 1);  // odmowa: reg.exe nie startuje
 }
 
 TEST_CASE("GogFinalizer: przerwana finalizacja cofnieta przed ponowieniem, zly skrypt to blad",

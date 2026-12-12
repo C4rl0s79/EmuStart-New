@@ -120,3 +120,16 @@ TEST_CASE("GameActions: szczegoly z opisem, instalacja do games/<install_dir>, g
     CHECK_FALSE(fs::exists(dir));  // także plik ze skryptu
     CHECK_FALSE(c.finalizer.state("gog:7").value().has_value());
 }
+
+TEST_CASE("GameActions: domyslny wybor jezyka bez pytania uzytkownika", "[fast][client]") {
+    namespace mf = es::manifest;
+    mf::EsIndex index;
+    index.units = {mf::IndexUnit{.key = "a", .languages = {"de"}},
+                   mf::IndexUnit{.key = "b", .languages = {"en-US"}}, mf::IndexUnit{.key = "c"}};
+    CHECK(app::default_selection(index).languages == std::vector<std::string>{"en-US"});
+    index.units[1].languages = {"pl"};
+    CHECK(app::default_selection(index).primary_language == "de");  // bez angielskiego: pierwszy z indeksu
+    index.units = {mf::IndexUnit{.key = "c"}};
+    CHECK(app::default_selection(index).languages.empty());
+    CHECK(mf::select_units(index, app::default_selection(index)).size() == 1);
+}

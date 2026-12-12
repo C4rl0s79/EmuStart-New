@@ -54,8 +54,8 @@ public:
     // podmiany. Pakiet już na bieżącej wersji: nic. 410 w trakcie: nowy indeks i plan (do 2 razy).
     [[nodiscard]] ClientResult<void> update(const std::string& package_id,
                                             const InstallOptions& options = {});
-    // Pakiety zależności (`requires`) bieżącej wersji pakietu, z indeksu na serwerze.
-    [[nodiscard]] ClientResult<std::vector<std::string>> requires_of(const std::string& package_id);
+    // Indeks bieżącej wersji pakietu z serwera (zależności `requires`, jednostki i ich języki).
+    [[nodiscard]] ClientResult<manifest::EsIndex> index_of(const std::string& package_id);
     // Zainstalowany pakiet (stan `installed`) i jego manifest instalacji.
     [[nodiscard]] ClientResult<std::pair<infra::InstalledPackage, manifest::EsManifest>> installed(
         const std::string& package_id);
