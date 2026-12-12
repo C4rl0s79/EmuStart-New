@@ -5,6 +5,30 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-1b — odinstalowanie kasuje klucze rejestru utworzone przez instalację (2026-12-12)
+
+Decyzja użytkownika z 2026-12-12 („tak kasuj klucze”) zastępuje „bez kasowania kluczy” z ADR 0010: po
+odinstalowaniu gry zostawały puste klucze (np. `HKLM\SOFTWARE\WOW6432Node\GOG.com\Games\<pid>`).
+
+- `RegistryAccess`: `key_exists` (HKCU; HKLM w widoku `WOW6432Node` albo natywnym) i `remove_user_key` (HKCU,
+  z podkluczami).
+- HKCU: krok, który pierwszy zapisuje do nieistniejącego klucza, zapamiętuje `new_key`; cofnięcie kasuje ten klucz
+  z całą zawartością (także tym, co gra zapisała później).
+- HKLM: tuż przed `reg.exe import` lista kluczy (w każdym widoku), których jeszcze nie ma, trafia do kroku `hklm`;
+  cofnięcie dopisuje do tego samego pliku `.reg` linie `[-klucz]` — nadal jedno okno UAC.
+- Klucze istniejące przed instalacją (np. wspólny klucz wydawcy) tracą tylko wartości instalacji, jak dotąd. Klucze
+  nadrzędne utworzone po drodze (np. `GOG.com\Games` przy pierwszej grze) zostają puste.
+- ADR 0010, `docs/db/client-schema.md`, T-34: opis kasowania.
+
+Czego NIE dotyka: serwera, UI, plików gry, kluczy spoza listy kroków finalizacji.
+
+**Wykonanie (2026-12-12):** wszystkie punkty zrobione. Kasowany klucz HKLM musi być kluczem jednej z wartości
+kroku i przejść allowlistę (lokalna baza nie wskaże innego klucza); `[-klucz]` na końcu pliku, po usunięciu
+wartości. Testy: nowy przypadek (klucz HKCU utworzony przez instalację skasowany raz razem z wartością zapisaną
+później przez grę, klucz istniejący zostaje; `[-…]` dla obu widoków HKLM tylko dla nowego klucza), `reg_file` z
+`drop_keys`; debug 645/645. Test ręczny (Beneath a Steel Sky, prawdziwy rejestr): instalacja zapisała oba klucze
+`GOG.com\Games\1207658695` jako nowe, odinstalowanie skasowało je jednym UAC; `GOG.com\Games` zostaje.
+
 ### Plan: 5c-1a — poprawki z testu na prawdziwej grze GOG (2026-12-12)
 
 Test ręczny (Beneath a Steel Sky, serwer testowy z nowym kontem GOG): po zgodzie w UAC `reg.exe import` kończył

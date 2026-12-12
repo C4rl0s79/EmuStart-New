@@ -94,8 +94,10 @@ inline constexpr std::size_t kMaxRegText = 1024;  // nazwy i wartości rejestru 
 [[nodiscard]] bool path_inside(const std::filesystem::path& p, const std::filesystem::path& root);
 
 // Treść pliku `.reg` (bez BOM; zapis w UTF-16LE robi wołający): ustawienie wartości albo ich usunięcie
-// (`=-`). Wartości muszą przejść `check_reg_value`.
-[[nodiscard]] std::string reg_file(const std::vector<RegValue>& values, bool remove);
+// (`=-`). Wartości muszą przejść `check_reg_value`. `drop_keys` (`subkey`, `hive`, `wow64` = widok): klucze
+// kasowane z podkluczami (`[-klucz]`) na końcu pliku.
+[[nodiscard]] std::string reg_file(const std::vector<RegValue>& values, bool remove,
+                                   const std::vector<RegValue>& drop_keys = {});
 
 // Ograniczenia ADR 0010 dla wpisu z pliku `.reg`: długości, znaki sterujące, klucz z allowlisty.
 [[nodiscard]] bool check_reg_value(const RegValue& v);

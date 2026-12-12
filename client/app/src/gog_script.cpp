@@ -403,7 +403,8 @@ bool check_reg_value(const RegValue& v) {
     return v.data.size() <= kMaxRegText;
 }
 
-std::string reg_file(const std::vector<RegValue>& values, bool remove) {
+std::string reg_file(const std::vector<RegValue>& values, bool remove,
+                     const std::vector<RegValue>& drop_keys) {
     const auto quoted = [](std::string_view s) {
         std::string out = "\"";
         for (const char c : s) {
@@ -475,6 +476,14 @@ std::string reg_file(const std::vector<RegValue>& values, bool remove) {
             }
             out += "\r\n";
         }
+    }
+    for (const RegValue& k : drop_keys) {
+        out += "\r\n[-";
+        out += k.hive == RegHive::hkcu ? "HKEY_CURRENT_USER\\Software"
+               : k.wow64               ? "HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node"
+                                       : "HKEY_LOCAL_MACHINE\\SOFTWARE";
+        out += k.subkey.substr(k.subkey.find('\\'));
+        out += "]\r\n";
     }
     return out;
 }
