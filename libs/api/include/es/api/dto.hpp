@@ -670,7 +670,7 @@ struct SettingSpec {
     int def = 0;
 };
 
-inline constexpr std::array<SettingSpec, 9> kSettings{{
+inline constexpr std::array<SettingSpec, 10> kSettings{{
     {"gog.check_interval", 1, 30, 7},
     {"gog.library_refresh_interval", 1, 168, 24},
     {"emu.check_interval", 1, 168, 24},
@@ -680,6 +680,7 @@ inline constexpr std::array<SettingSpec, 9> kSettings{{
     {"client.check_interval", 1, 168, 24},
     {"descriptions.recheck_days", 1, 90, 7},
     {"library.tombstone_days", 7, 365, 90},
+    {"gog.auto_download", 0, 2, 2},  // 0 = nic, 1 = tylko aktualizacje pobranych, 2 = wszystkie posiadane
 }};
 
 [[nodiscard]] const SettingSpec* setting_spec(std::string_view key) noexcept;

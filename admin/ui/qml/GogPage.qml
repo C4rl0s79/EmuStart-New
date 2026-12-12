@@ -14,12 +14,16 @@ FocusScope {
     property bool loggingIn: false
     property bool confirmDisconnect: false
     readonly property var gog: AdminState.gog
+    readonly property int autoMode: gog.autoDownload === undefined ? 2 : gog.autoDownload
     readonly property var actions: [
         {label: "ZALOGUJ", primary: true, run: function () { page.loggingIn = true; AdminState.gogLoginStart() }},
         {label: "SYNCHRONIZUJ LISTĘ", primary: false, run: function () { AdminState.gogSync("gog_library_refresh") }},
         {label: "SPRAWDŹ BUILDY", primary: false, run: function () { AdminState.gogSync("gog_check") }},
         {label: "SPRAWDŹ MAGAZYN", primary: false, run: function () { AdminState.gogVerify() }},
         {label: "FOLDER EXTRAS…", primary: false, run: function () { extrasPicker.open() }},
+        // Przełącza po kolei: wszystkie → tylko aktualizacje → nic → wszystkie.
+        {label: "POBIERAJ: " + ["NIC", "AKTUALIZACJE", "WSZYSTKIE"][page.autoMode], primary: false,
+         run: function () { AdminState.setAutoDownload((page.autoMode + 2) % 3) }},
         {label: page.confirmDisconnect ? "POTWIERDŹ ODŁĄCZENIE" : "ODŁĄCZ", primary: false,
          run: function () {
              if (page.confirmDisconnect) AdminState.gogDisconnect()
@@ -32,7 +36,7 @@ FocusScope {
         url.text = ""
     }
 
-    onCurrentActionChanged: if (currentAction !== 5) confirmDisconnect = false
+    onCurrentActionChanged: if (currentAction !== 6) confirmDisconnect = false
 
     // Folder extras na dysku serwera (5b-5): `<folder>/<slug gry>/<plik>`; reguły ścieżki sprawdza serwer.
     FolderDialog {
@@ -82,6 +86,7 @@ FocusScope {
                         ["Następne sprawdzenie", page.gog.nextCheck || "—"],
                         ["Magazyn", page.gog.store || "—"],
                         ["Extras", page.gog.extras || "—"],
+                        ["Pobieranie automatyczne", AdminState.autoDownloadText(page.autoMode)],
                         ["Ostatni błąd", page.gog.error || "—"]]
                 Row {
                     required property var modelData

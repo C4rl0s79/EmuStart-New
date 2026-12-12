@@ -54,6 +54,14 @@ public:
     // `DELETE /admin/gog/account`: odłączenie i anulowanie zadań GOG w kolejce.
     [[nodiscard]] GogResult<void> disconnect(std::string_view actor);
 
+    // Po zmianie `gog.auto_download`: kolejkuje `gog_ingest` gier czekających z nowym buildem, które według
+    // nowego trybu powinny się pobrać (jednorazowo; bez magazynu GOG nic).
+    [[nodiscard]] infra::DbResult<void> apply_auto_download();
+    // Jedna reguła trybu `gog.auto_download` (`gog_check` i `apply_auto_download`).
+    [[nodiscard]] static bool auto_ingest(int mode, bool downloaded) noexcept {
+        return mode >= 2 || (mode == 1 && downloaded);
+    }
+
     // Slot w minutach okresu i najbliższy termin slotu `≥ from`.
     [[nodiscard]] static std::int64_t slot_of(std::string_view product_id, std::int64_t days);
     [[nodiscard]] static std::int64_t slot_time(std::int64_t slot, std::int64_t days, std::int64_t from);
@@ -62,6 +70,7 @@ private:
     [[nodiscard]] infra::DbResult<std::int64_t> interval_days();
     [[nodiscard]] infra::DbResult<void> reslot(std::int64_t days, std::int64_t now);
     [[nodiscard]] bool connected();
+    [[nodiscard]] infra::DbResult<int> auto_mode();
 
     infra::Database* db_;
     infra::GogStore store_;

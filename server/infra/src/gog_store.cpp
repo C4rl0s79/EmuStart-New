@@ -337,6 +337,23 @@ DbResult<std::optional<std::string>> GogStore::new_build(std::string_view produc
     return out->empty() ? std::nullopt : std::optional(out->front());
 }
 
+DbResult<std::vector<std::pair<std::string, bool>>> GogStore::waiting_new() {
+    auto s = db_->prepare(
+        "SELECT p.product_id, p.current_build_id IS NOT NULL FROM gog_products p "
+        "WHERE p.owned = 1 AND p.kind = 'game' AND EXISTS (SELECT 1 FROM gog_builds_seen b "
+        "WHERE b.product_id = p.product_id AND b.os = 'windows' AND b.state = 'new') ORDER BY p.product_id");
+    ES_TRY(s);
+    std::vector<std::pair<std::string, bool>> out;
+    for (;;) {
+        auto row = s->step();
+        ES_TRY(row);
+        if (!*row) {
+            return out;
+        }
+        out.emplace_back(s->column_text(0), s->column_int(1) != 0);
+    }
+}
+
 DbResult<bool> GogStore::reingest(std::string_view product_id) {
     auto s = db_->prepare(
         "UPDATE gog_builds_seen SET state = 'new' WHERE product_id = ?1 AND os = 'windows' AND build_id = "

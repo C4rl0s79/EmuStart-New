@@ -5,6 +5,7 @@
 
 #include "es/srv/gog/gog_sync.hpp"
 #include "es/srv/infra/migrations.hpp"
+#include "es/srv/infra/settings_store.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -269,6 +270,66 @@ TEST_CASE("GogSync: zmiana listy extras bez nowego buildu kolejkuje pobranie", "
     REQUIRE(f.jobs.enqueue(ServerJobKind::gog_check, "10", 0, f.clock, f.clock).has_value());
     f.drain();
     CHECK(ingests() == "0");
+}
+
+TEST_CASE("GogSync: gog.auto_download - nowy build pobierany wedlug trybu", "[fast][gog]") {
+    CHECK(GogSync::auto_ingest(2, false));
+    CHECK(GogSync::auto_ingest(2, true));
+    CHECK_FALSE(GogSync::auto_ingest(1, false));
+    CHECK(GogSync::auto_ingest(1, true));
+    CHECK_FALSE(GogSync::auto_ingest(0, false));
+    CHECK_FALSE(GogSync::auto_ingest(0, true));
+
+    Fixture f;
+    f.sync.set_ingest_ready([] { return true; });
+    f.login();
+    f.refresh_library();
+    f.gog.pages[builds_url("10")] = R"({"items":[{"build_id":"500","generation":2,"branch":null}]})";
+    const auto ingests = [&] { return f.col("SELECT COUNT(*) FROM jobs WHERE kind = 'gog_ingest'"); };
+    const auto check = [&] {
+        REQUIRE(f.jobs.enqueue(ServerJobKind::gog_check, "10", 0, f.clock, f.clock).has_value());
+        f.drain();
+    };
+    SettingsStore settings(f.db);
+
+    SECTION("wszystkie (domyslnie): niepobrana gra trafia do kolejki") {
+        check();
+        CHECK(ingests() == "1");
+    }
+    SECTION("tylko aktualizacje: niepobrana czeka, zmiana na wszystkie kolejkuje od razu") {
+        REQUIRE(settings.set("gog.auto_download", 1).has_value());
+        check();
+        CHECK(ingests() == "0");
+        CHECK(f.col("SELECT state FROM gog_builds_seen WHERE build_id = '500'") == "new");
+        REQUIRE(settings.set("gog.auto_download", 2).has_value());
+        REQUIRE(f.sync.apply_auto_download().has_value());
+        CHECK(ingests() == "1");
+    }
+    SECTION("tylko aktualizacje: pobrana gra z nowym buildem trafia do kolejki") {
+        REQUIRE(settings.set("gog.auto_download", 1).has_value());
+        f.exec("UPDATE gog_products SET current_build_id = '400' WHERE product_id = '10'");
+        check();
+        CHECK(ingests() == "1");
+    }
+    SECTION("nic: ani nowa, ani aktualizacja; apply nie kolejkuje") {
+        REQUIRE(settings.set("gog.auto_download", 0).has_value());
+        f.exec("UPDATE gog_products SET current_build_id = '400' WHERE product_id = '10'");
+        check();
+        CHECK(ingests() == "0");
+        REQUIRE(f.sync.apply_auto_download().has_value());
+        CHECK(ingests() == "0");
+        REQUIRE(settings.set("gog.auto_download", 1).has_value());
+        REQUIRE(f.sync.apply_auto_download().has_value());
+        CHECK(ingests() == "1");  // aktualizacja pobranej gry
+    }
+    SECTION("bez magazynu GOG apply nic nie robi") {
+        REQUIRE(settings.set("gog.auto_download", 0).has_value());
+        check();
+        f.sync.set_ingest_ready([] { return false; });
+        REQUIRE(settings.set("gog.auto_download", 2).has_value());
+        REQUIRE(f.sync.apply_auto_download().has_value());
+        CHECK(ingests() == "0");
+    }
 }
 
 TEST_CASE("GogSync: 401 - odswiezenie tokenu i powtorka, drugi 401 - auth_required", "[fast][gog]") {

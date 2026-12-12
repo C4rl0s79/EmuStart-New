@@ -1123,7 +1123,14 @@ Response AdminDispatcher::handle(const Request& req, std::string_view actor) {
         if (!body) {
             return from_parse(body);
         }
-        return reply(admin_->patch_settings(*body, actor),
+        auto patched = admin_->patch_settings(*body, actor);
+        if (patched && sync_ != nullptr && body->changes.contains("gog.auto_download")) {
+            // Szerszy tryb działa od razu, nie dopiero przy następnym sprawdzeniu buildów.
+            if (auto r = sync_->apply_auto_download(); !r) {
+                return problem(ErrorCode::internal);
+            }
+        }
+        return reply(patched,
                      [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });
     }
     return problem(ErrorCode::not_found);

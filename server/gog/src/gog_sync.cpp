@@ -68,6 +68,38 @@ infra::DbResult<std::int64_t> GogSync::interval_days() {
     return std::max<std::int64_t>(setting(*s, "gog.check_interval"), kMinCheckIntervalDays);
 }
 
+infra::DbResult<int> GogSync::auto_mode() {
+    const auto s = infra::SettingsStore(*db_).values();
+    if (!s) {
+        return std::unexpected(s.error());
+    }
+    return setting(*s, "gog.auto_download");
+}
+
+infra::DbResult<void> GogSync::apply_auto_download() {
+    if (!ingest_ready_ || !ingest_ready_()) {
+        return {};
+    }
+    const auto mode = auto_mode();
+    if (!mode) {
+        return std::unexpected(mode.error());
+    }
+    const auto waiting = store_.waiting_new();
+    if (!waiting) {
+        return std::unexpected(waiting.error());
+    }
+    const std::int64_t now = now_();
+    for (const auto& [pid, downloaded] : *waiting) {
+        if (!auto_ingest(*mode, downloaded)) {
+            continue;
+        }
+        if (auto r = jobs_->enqueue(api::ServerJobKind::gog_ingest, pid, 0, now, now); !r) {
+            return std::unexpected(r.error());
+        }
+    }
+    return {};
+}
+
 infra::DbResult<void> GogSync::reslot(std::int64_t days, std::int64_t now) {
     auto all = store_.slots();
     if (!all) {
@@ -205,7 +237,11 @@ app::JobStep GogSync::check(app::JobContext& ctx) {
                 extras_changed = a != b;  // zapisane są posortowane po extra_id
             }
         }
-        if (*fresh || extras_changed) {
+        const auto mode = auto_mode();
+        if (!mode) {
+            return retry("baza: " + mode.error().message);
+        }
+        if ((*fresh || extras_changed) && auto_ingest(*mode, (*p)->current_build_id.has_value())) {
             if (auto r = jobs_->enqueue(api::ServerJobKind::gog_ingest, pid, 0, ctx.now(), ctx.now()); !r) {
                 return retry("baza: " + r.error().message);
             }
