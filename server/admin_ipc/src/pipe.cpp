@@ -232,11 +232,9 @@ std::uint32_t current_process_session() {
 
 std::filesystem::path current_process_image() {
     std::wstring buf(32768, L'\0');
-    DWORD size = static_cast<DWORD>(buf.size());
-    if (!QueryFullProcessImageNameW(GetCurrentProcess(), 0, buf.data(), &size)) {
-        return {};
-    }
-    buf.resize(size);
+    // GetModuleFileNameW: ścieżka Win32 także na ramdysku ImDisk (QueryFullProcessImageNameW daje tam
+    // `\Device\…`).
+    buf.resize(GetModuleFileNameW(nullptr, buf.data(), static_cast<DWORD>(buf.size())));
     return std::filesystem::path(buf);
 }
 
@@ -549,14 +547,30 @@ IpcResult<PipeClient> PipeClient::connect(std::wstring_view pipe_name,
     if (!process) {
         return os_fail(IpcErrc::server_identity, "OpenProcess(serwer pipe)");
     }
+    // Obie ścieżki w postaci NT (`\Device\…`): dla dysku bez mapowania DOS rozpoznawanego przez
+    // QueryFullProcessImageNameW (ramdysk ImDisk) postać Win32 procesu to `\Device\ImDisk0\…`, nie `E:\…`.
     std::wstring image(32768, L'\0');
     DWORD size = static_cast<DWORD>(image.size());
-    if (!QueryFullProcessImageNameW(process.get(), 0, image.data(), &size)) {
+    if (!QueryFullProcessImageNameW(process.get(), PROCESS_NAME_NATIVE, image.data(), &size)) {
         return os_fail(IpcErrc::server_identity, "QueryFullProcessImageNameW");
     }
     image.resize(size);
-    const std::wstring expected = expected_server_image.lexically_normal().wstring();
-    const std::wstring actual = std::filesystem::path(image).lexically_normal().wstring();
+    HANDLE raw_file = CreateFileW(expected_server_image.c_str(), FILE_READ_ATTRIBUTES,
+                                  FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                  OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (raw_file == INVALID_HANDLE_VALUE) {
+        return os_fail(IpcErrc::server_identity, "brak pliku serwera");
+    }
+    const UniqueHandle file(raw_file);
+    std::wstring expected(32768, L'\0');
+    const DWORD len =
+        GetFinalPathNameByHandleW(file.get(), expected.data(), static_cast<DWORD>(expected.size()),
+                                  FILE_NAME_NORMALIZED | VOLUME_NAME_NT);
+    if (len == 0 || len >= expected.size()) {
+        return os_fail(IpcErrc::server_identity, "GetFinalPathNameByHandleW");
+    }
+    expected.resize(len);
+    const std::wstring& actual = image;
     if (CompareStringOrdinal(expected.c_str(), static_cast<int>(expected.size()), actual.c_str(),
                              static_cast<int>(actual.size()), TRUE) != CSTR_EQUAL) {
         return std::unexpected(
