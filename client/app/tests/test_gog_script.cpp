@@ -177,6 +177,12 @@ TEST_CASE("GOG skrypt: plik .reg - ucieczki, typy, widoki i usuwanie", "[fast][c
     CHECK(text.find("[HKEY_LOCAL_MACHINE\\SOFTWARE\\Gra]") ==
           std::string::npos);  // wow64: tylko widok 32-bit
     CHECK(reg_file(v, true).find("\"PATH\"=-") != std::string::npos);
+    const std::string dropped = reg_file(v, true,
+                                         {{.hive = RegHive::hklm, .subkey = R"(Software\Gra)", .wow64 = true},
+                                          {.hive = RegHive::hkcu, .subkey = R"(Software\Gra)"}});
+    CHECK(
+        dropped.ends_with("\r\n[-HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Gra]\r\n"
+                          "\r\n[-HKEY_CURRENT_USER\\Software\\Gra]\r\n"));
 
     CHECK_FALSE(check_reg_value(
         {RegHive::hklm, R"(Software\x)", "a", RegType::sz, std::string(kMaxRegText + 1, 'x'), false}));

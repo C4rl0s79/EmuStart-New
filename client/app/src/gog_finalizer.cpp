@@ -140,6 +140,15 @@ json::value reg_json(const RegValue& v) {
                         {"wow64", v.wow64}};
 }
 
+// Lista kluczy utworzonych przez import HKLM (`undo_json` kroku `hklm`).
+std::string keys_json(const std::vector<RegValue>& keys) {
+    json::array a;
+    for (const RegValue& k : keys) {
+        a.push_back(reg_json(k));
+    }
+    return json::serialize(json::object{{"new_keys", std::move(a)}});
+}
+
 std::optional<RegValue> reg_of(const json::value& j) {
     if (!j.is_object()) {
         return std::nullopt;
@@ -300,9 +309,29 @@ void GogFinalizer::write_log(const std::string& package_id, const std::vector<st
     }
 }
 
+std::vector<RegValue> GogFinalizer::missing_keys(const std::vector<RegValue>& values) const {
+    std::vector<RegValue> out;
+    for (const RegValue& v : values) {
+        for (const bool view : {true, false}) {
+            if (!view && v.wow64) {
+                continue;  // tylko widok WOW6432Node
+            }
+            RegValue k{.hive = RegHive::hklm, .subkey = v.subkey, .wow64 = view};
+            const bool listed = std::ranges::any_of(out, [&](const RegValue& o) {
+                return o.wow64 == view && lower(o.subkey) == lower(v.subkey);
+            });
+            if (!listed && !registry_->key_exists(k)) {
+                out.push_back(std::move(k));
+            }
+        }
+    }
+    return out;
+}
+
 ClientResult<bool> GogFinalizer::import_hklm(const std::vector<RegValue>& values, bool remove,
+                                             const std::vector<RegValue>& drop_keys,
                                              std::vector<std::string>& log) {
-    const std::wstring text = wide(reg_file(values, remove));
+    const std::wstring text = wide(reg_file(values, remove, drop_keys));
     std::string bytes = "\xFF\xFE";  // BOM UTF-16LE: format `reg.exe import`
     for (const wchar_t c : text) {
         bytes += static_cast<char>(static_cast<unsigned>(c) & 0xFFU);
@@ -392,13 +421,15 @@ ClientResult<FinalizeResult> GogFinalizer::finalize(const std::string& package_i
                     values.push_back(std::move(*v));
                 }
             }
-            auto ok = import_hklm(values, false, res.log);
+            const auto fresh = missing_keys(values);
+            auto ok = import_hklm(values, false, {}, res.log);
             if (!ok) {
                 return std::unexpected(std::move(ok.error()));
             }
             res.hklm_pending = !*ok;
             if (*ok) {
                 st.state = "done";
+                st.undo_json = keys_json(fresh);
                 if (auto r = put(package_id, st); !r) {
                     return std::unexpected(std::move(r.error()));
                 }
@@ -571,13 +602,14 @@ ClientResult<FinalizeResult> GogFinalizer::finalize(const std::string& package_i
                     continue;
                 }
                 row.kind = "hkcu";
+                const bool new_key = !registry_->key_exists(st.reg);
                 const auto before = registry_->read(st.reg);
                 if (!registry_->write_user(st.reg)) {
                     return fail(ClientErrc::disk, "zapis HKCU\\" + st.reg.subkey + "\\" + st.reg.name);
                 }
                 row.args_json = json::serialize(reg_json(st.reg));
-                row.undo_json = json::serialize(
-                    json::object{{"prev", before ? reg_json(*before) : json::value(nullptr)}});
+                row.undo_json = json::serialize(json::object{
+                    {"prev", before ? reg_json(*before) : json::value(nullptr)}, {"new_key", new_key}});
                 res.log.push_back("HKCU\\" + st.reg.subkey + " " + st.reg.name);
                 if (auto r = put(package_id, row); !r) {
                     return std::unexpected(std::move(r.error()));
@@ -623,13 +655,15 @@ ClientResult<FinalizeResult> GogFinalizer::finalize(const std::string& package_i
     if (auto r = put(package_id, hk); !r) {
         return std::unexpected(std::move(r.error()));
     }
-    auto imported = import_hklm(hklm, false, res.log);
+    const auto fresh = missing_keys(hklm);
+    auto imported = import_hklm(hklm, false, {}, res.log);
     if (!imported) {
         return std::unexpected(std::move(imported.error()));
     }
     res.hklm_pending = !*imported;
     if (*imported) {
         hk.state = "done";
+        hk.undo_json = keys_json(fresh);
         if (auto r = put(package_id, hk); !r) {
             return std::unexpected(std::move(r.error()));
         }
@@ -670,6 +704,12 @@ ClientResult<std::vector<std::string>> GogFinalizer::undo(const std::string& pac
             if (set && !(before ? registry_->write_user(*before) : registry_->remove_user(*set))) {
                 log.push_back("HKCU: nie przywrócono " + set->subkey + "\\" + set->name);
             }
+            const json::value* nk = undo.is_object() ? undo.as_object().if_contains("new_key") : nullptr;
+            // Kroki cofane od końca: ten, który utworzył klucz, jest ostatnim krokiem tego klucza.
+            if (set && nk != nullptr && nk->is_bool() && nk->as_bool() && allowed_subkey(set->subkey) &&
+                !registry_->remove_user_key(set->subkey)) {
+                log.push_back("HKCU: nie skasowano klucza " + set->subkey);
+            }
         } else if (st.kind == "hklm" && st.state == "done") {
             std::vector<RegValue> values;
             if (args.is_array()) {
@@ -679,7 +719,20 @@ ClientResult<std::vector<std::string>> GogFinalizer::undo(const std::string& pac
                     }
                 }
             }
-            auto removed = import_hklm(values, true, log);
+            std::vector<RegValue> drop;
+            const json::value* nk = undo.is_object() ? undo.as_object().if_contains("new_keys") : nullptr;
+            if (nk != nullptr && nk->is_array()) {
+                for (const auto& j : nk->as_array()) {
+                    auto k = reg_of(j);
+                    // Tylko klucz jednej z wartości kroku, po allowliście (baza lokalna nie wskaże innego).
+                    if (k && k->hive == RegHive::hklm && allowed_subkey(k->subkey) &&
+                        std::ranges::any_of(values,
+                                            [&](const RegValue& v) { return v.subkey == k->subkey; })) {
+                        drop.push_back(std::move(*k));
+                    }
+                }
+            }
+            auto removed = import_hklm(values, true, drop, log);
             if (!removed || !*removed) {
                 log.emplace_back("HKLM: wpisy gry zostały w rejestrze");
             }

@@ -197,3 +197,39 @@ TEST_CASE("GogFinalizer: przerwana finalizacja cofnieta przed ponowieniem, zly s
     REQUIRE(e.fin.undo("gog:1001", e.app).has_value());
     CHECK_FALSE(e.fin.finalize("gog:1001", e.info()).has_value());
 }
+
+TEST_CASE("GogFinalizer: odinstalowanie kasuje tylko klucze utworzone przez instalacje",
+          "[fast][client][gog]") {
+    Env e;
+    spit(e.app / "goggame-1001.script", R"({"actions":[
+  {"install":{"action":"setRegistry","arguments":{"root":"HKCU","subkey":"Software\\Nowy\\Gra","valueName":"A","valueData":"1"}}},
+  {"install":{"action":"setRegistry","arguments":{"root":"HKCU","subkey":"Software\\Nowy\\Gra","valueName":"B","valueData":"2"}}},
+  {"install":{"action":"setRegistry","arguments":{"root":"HKCU","subkey":"Software\\Stary","valueName":"C","valueData":"3"}}},
+  {"install":{"action":"setRegistry","arguments":{"root":"HKLM","subkey":"Software\\Wydawca","valueName":"Path","valueData":"{app}"}}}
+]})");
+    e.reg.values["hkcu|Software\\Stary|Inna"] = {RegHive::hkcu, R"(Software\Stary)", "Inna", RegType::sz, "x",
+                                                 false};
+    e.reg.values["hklm|Software\\Wydawca|Inna"] = {
+        RegHive::hklm, R"(Software\Wydawca)", "Inna", RegType::sz, "x", false};
+    REQUIRE(e.fin.finalize("gog:1001", e.info()).has_value());
+    REQUIRE(e.imports.size() == 1);
+    CHECK(e.imports.front().find("[-") == std::string::npos);  // instalacja niczego nie kasuje
+
+    e.reg.values["hkcu|Software\\Nowy\\Gra|Zapis"] = {RegHive::hkcu, R"(Software\Nowy\Gra)", "Zapis",
+                                                      RegType::sz,   "gra zapisała później", false};
+    REQUIRE(e.fin.undo("gog:1001", e.app).has_value());
+    CHECK(e.reg.removed_keys ==
+          std::vector<std::string>{"Software\\Nowy\\Gra"});  // raz, nie przy każdej wartości
+    CHECK_FALSE(e.reg.values.contains("hkcu|Software\\Nowy\\Gra|Zapis"));
+    CHECK(e.reg.values.contains("hkcu|Software\\Stary|Inna"));  // klucz sprzed instalacji zostaje
+    CHECK_FALSE(e.reg.values.contains("hkcu|Software\\Stary|C"));
+    REQUIRE(e.imports.size() == 2);
+    const std::string& un = e.imports.back();
+    const auto drop = un.find("[-HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\GOG.com\\Games\\1001]");
+    REQUIRE(drop != std::string::npos);
+    CHECK(un.find("[-HKEY_LOCAL_MACHINE\\SOFTWARE\\GOG.com\\Games\\1001]") !=
+          std::string::npos);                 // widok natywny
+    CHECK(un.find("\"GAMENAME\"=-") < drop);  // usuwanie wartości przed kasowaniem klucza
+    CHECK(un.find("[-HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Wydawca]") == std::string::npos);  // istniał
+    CHECK(un.find("\"Path\"=-") != std::string::npos);
+}

@@ -136,6 +136,23 @@ bool WindowsRegistry::remove_user(const RegValue& where) {
     return r == ERROR_SUCCESS || r == ERROR_FILE_NOT_FOUND;
 }
 
+bool WindowsRegistry::key_exists(const RegValue& where) {
+    Key k;
+    const REGSAM view = where.hive != RegHive::hklm ? 0 : where.wow64 ? KEY_WOW64_32KEY : KEY_WOW64_64KEY;
+    return RegOpenKeyExW(hive_of(where), wide(where.subkey).c_str(), 0, KEY_QUERY_VALUE | view, &k.h) ==
+           ERROR_SUCCESS;
+}
+
+bool WindowsRegistry::remove_user_key(const std::string& subkey) {
+    const LSTATUS r = RegDeleteTreeW(HKEY_CURRENT_USER, wide(subkey).c_str());
+    if (r != ERROR_SUCCESS && r != ERROR_FILE_NOT_FOUND) {
+        return false;
+    }
+    const LSTATUS k =
+        RegDeleteKeyW(HKEY_CURRENT_USER, wide(subkey).c_str());  // RegDeleteTree zostawia sam klucz
+    return k == ERROR_SUCCESS || k == ERROR_FILE_NOT_FOUND;
+}
+
 ElevatedRun run_elevated(const fs::path& exe, const std::wstring& arguments) {
     SHELLEXECUTEINFOW sei{};
     sei.cbSize = sizeof sei;

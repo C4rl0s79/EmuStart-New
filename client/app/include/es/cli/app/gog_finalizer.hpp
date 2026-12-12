@@ -31,6 +31,10 @@ public:
     [[nodiscard]] virtual std::optional<RegValue> read(const RegValue& where) = 0;
     [[nodiscard]] virtual bool write_user(const RegValue& v) = 0;
     [[nodiscard]] virtual bool remove_user(const RegValue& where) = 0;
+    // Czy klucz `where.subkey` istnieje (HKLM: widok `WOW6432Node` gdy `wow64`, inaczej natywny).
+    [[nodiscard]] virtual bool key_exists(const RegValue& where) = 0;
+    // Kasuje klucz HKCU z podkluczami; brak klucza = sukces.
+    [[nodiscard]] virtual bool remove_user_key(const std::string& subkey) = 0;
 };
 
 // Program z UAC (`ShellExecuteExW` „runas”), czeka na koniec. `launched = false`: użytkownik odmówił w oknie
@@ -87,10 +91,14 @@ private:
     [[nodiscard]] ClientResult<std::vector<Step>> steps(const std::string& package_id);
     [[nodiscard]] ClientResult<void> put(const std::string& package_id, const Step& step);
     [[nodiscard]] ClientResult<void> drop(const std::string& package_id);
-    // `reg.exe import` z UAC: plik w nowym katalogu `<root>/data/tmp/<losowy>/`, uchwyt bez współdzielenia
-    // zapisu od utworzenia do końca `reg.exe`, treść porównana tuż przed startem. false = odmowa UAC.
+    // `reg.exe import` z UAC: plik w nowym katalogu `<root>/data/tmp/<losowy>/`, zapisany i zamknięty, potem
+    // uchwyt tylko do odczytu do końca `reg.exe`, treść porównana tuż przed startem. `drop_keys`: klucze do
+    // skasowania (przy `remove`). false = odmowa UAC.
     [[nodiscard]] ClientResult<bool> import_hklm(const std::vector<RegValue>& values, bool remove,
+                                                 const std::vector<RegValue>& drop_keys,
                                                  std::vector<std::string>& log);
+    // Klucze HKLM wartości `values` (w każdym widoku, do którego trafią), których jeszcze nie ma.
+    [[nodiscard]] std::vector<RegValue> missing_keys(const std::vector<RegValue>& values) const;
     void write_log(const std::string& package_id, const std::vector<std::string>& lines) const;
 
     db::Database* db_;
@@ -106,6 +114,8 @@ public:
     [[nodiscard]] std::optional<RegValue> read(const RegValue& where) override;
     [[nodiscard]] bool write_user(const RegValue& v) override;
     [[nodiscard]] bool remove_user(const RegValue& where) override;
+    [[nodiscard]] bool key_exists(const RegValue& where) override;
+    [[nodiscard]] bool remove_user_key(const std::string& subkey) override;
 };
 
 // `ShellExecuteExW` z czasownikiem `runas`, bez okna, czeka na koniec procesu.

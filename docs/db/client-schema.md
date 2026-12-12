@@ -44,6 +44,7 @@ update_journal(job_id → jobs, seq INTEGER, op TEXT, path TEXT, state TEXT, PK(
 finalize_steps(package_id, idx, kind TEXT, args_json, undo_json,
                needs_uac INTEGER,                      -- redist albo HKLM przez reg import (ADR 0010)
                -- kind: copy|folder|ini|file|hkcu|save_path|skipped (idx 1…), hklm (900000, state pending|done),
+               --       undo_json: hkcu {"prev", "new_key"}, hklm {"new_keys": [klucz + widok]} (kasowane przy cofnięciu)
                --       done (1000000), requires (2000000…, {"package":"gogr:<id>"}: licznik użyć zależności)
                state, PK(package_id, idx)) WITHOUT ROWID
 play_sessions(id PK,                                   -- = client_session_id w POST /me/sessions (C-9)
