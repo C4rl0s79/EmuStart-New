@@ -171,7 +171,10 @@ TEST_CASE("es-imgdec: AppContainer bez sieci i bez plikow uzytkownika, zawieszon
     int len = sizeof addr;
     REQUIRE(getsockname(listener, reinterpret_cast<sockaddr*>(&addr), &len) == 0);  // NOLINT
     const std::wstring target = L"127.0.0.1:" + std::to_wstring(ntohs(addr.sin_port));
-    const auto net = dec.run({}, {L"--probe-network", target}, 10s).value();
+    const auto net_run = dec.run({}, {L"--probe-network", target}, 10s);
+    INFO("es-imgdec: " << (net_run ? std::string("ok") : net_run.error().message));  // flaka na CI z ASan
+    REQUIRE(net_run.has_value());
+    const auto& net = *net_run;
     closesocket(listener);
     WSACleanup();
     CHECK(net.exit_code == 0);

@@ -17,7 +17,7 @@ namespace fs = std::filesystem;
 namespace {
 
 std::int64_t add_game(Fixture& f, const std::string& title, std::optional<std::string> gog_pid) {
-    auto db = es::db::Database::open(f.dir.path / "server" / "server.sqlite").value();
+    auto db = open_server_db(f);
     es::srv::infra::LibraryStore library(db);
     es::srv::domain::Game g;
     g.title = title;

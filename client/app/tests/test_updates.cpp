@@ -60,7 +60,7 @@ std::vector<std::string> names(const fs::path& dir) {
 
 // Chunk na serwerze zastąpiony śmieciami: klient, który go pobierze, odrzuci go (verify_chunk).
 void corrupt_on_server(Fixture& f, const std::string& piece) {
-    auto db = es::db::Database::open(f.dir.path / "server" / "server.sqlite").value();
+    auto db = open_server_db(f);
     es::srv::infra::ContentStore store(f.dir.path / "server" / "store", db);
     const auto found = store.find_chunk(es::crypto::sha256(piece)).value();
     REQUIRE(found.has_value());

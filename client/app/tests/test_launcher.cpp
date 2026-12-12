@@ -95,7 +95,7 @@ TEST_CASE("Launcher: zadania z goggame.info, gra czeka na drzewo, sesja idzie na
               ->result() == bhttp::status::unprocessable_entity);
 
     // Czas gry liczony raz mimo powtórki.
-    auto db = es::db::Database::open(f.dir.path / "server" / "server.sqlite").value();
+    auto db = open_server_db(f);
     const auto seconds = db.query_text("SELECT playtime_s FROM user_game_stats WHERE game_id = 42").value();
     CHECK(seconds == std::to_string((played->ended_at - played->started_at) / 1000));
 }

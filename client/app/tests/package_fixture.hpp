@@ -53,10 +53,8 @@ inline void publish(Fixture& f, const std::vector<TestFile>& files, const std::s
                     const std::string& install_dir = "Gra", const std::vector<std::string>& requires_ = {}) {
     // Samo połączenie (busy_timeout): baza zmigrowana przez serwer, `open_and_migrate` przy działającym
     // serwerze potrafi dostać SQLITE_BUSY bez czekania.
-    auto opened = es::db::Database::open(f.dir.path / "server" / "server.sqlite");
-    INFO("baza serwera: " << (opened ? std::string("ok") : opened.error().message));
-    REQUIRE(opened.has_value());
-    es::srv::infra::ContentStore store(f.dir.path / "server" / "store", *opened);
+    auto db = open_server_db(f);
+    es::srv::infra::ContentStore store(f.dir.path / "server" / "store", db);
     std::vector<mf::File> out;
     for (const TestFile& t : files) {
         mf::File fl;
