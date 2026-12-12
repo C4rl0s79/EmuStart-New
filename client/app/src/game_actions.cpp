@@ -144,6 +144,15 @@ ClientResult<void> GameActions::install(const GameView& game, const InstallOptio
         info.arguments = t.arguments;
         info.working_dir = t.working_dir;
     }
+    for (const std::string& dep : deps) {
+        auto dep_installed = installer_->installed(dep);
+        if (!dep_installed) {
+            return std::unexpected(std::move(dep_installed.error()));
+        }
+        if (auto r = finalizer_->run_redist(dep, installer_->dir_of(dep_installed->first)); !r) {
+            return std::unexpected(std::move(r.error()));
+        }
+    }
     auto done = finalizer_->finalize(*pkg, info);
     if (!done) {
         return std::unexpected(std::move(done.error()));

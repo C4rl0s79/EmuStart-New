@@ -518,7 +518,7 @@ Rewizja dokumentów Etapu 1 przez właściciela kontraktów po decyzjach użytko
 | T-30 | K | zaadresowane, zmienione decyzją (O-1) | ADR 0010: pomocnik nie istnieje |
 | T-31 | W | zaadresowane | ADR 0010 (uchwyt bez współdzielenia zapisu dla redist i pliku `.reg`, ponowne porównanie) |
 | T-32 | K | zaadresowane | ADR 0010: krok ACL usunięty; ADR 0014: katalog bez podniesienia, odrzucanie katalogów systemowych |
-| T-33 | K | zaadresowane | ADR 0010: Authenticode z allowlistą wydawców albo tablica SHA-256, UAC pokazuje prawdziwego wydawcę |
+| T-33 | K | zaadresowane | ADR 0010: Authenticode z allowlistą wydawców albo tablica SHA-256, UAC pokazuje prawdziwego wydawcę; wdrożone 5c-2 (`gog_redist`, `run_redist_checked`: jeden uchwyt od sprawdzenia do końca procesu, argumenty z tablicy klienta; `test_gog_redist.cpp`) |
 | T-34 | W | zaadresowane | ADR 0010 (rewizja 2026-12-12: `Software\…` z blokadą drzew systemowych, typy, długości, bez linków; kasowanie tylko kluczy utworzonych przez instalację, po allowliście; `test_gog_script.cpp`, `test_gog_finalizer.cpp`) |
 | T-35 | W | zaadresowane, zmienione decyzją (O-1) | ADR 0010: brak programu z podniesieniem w katalogu klienta |
 | T-37 | W | otwarte do Etapu 4 | wymagania R4-01…R4-05 bez zmian (§4); kontrakt w es-manifest-v1 §3, §8 |

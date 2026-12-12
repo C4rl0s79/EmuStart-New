@@ -22,6 +22,7 @@ namespace fs = std::filesystem;
 namespace json = boost::json;
 
 constexpr std::int64_t kHklmIdx = 900'000;
+constexpr std::int64_t kRedistIdx = 900'001;  // w wierszach zależności `gogr:<id>`
 constexpr std::int64_t kDoneIdx = 1'000'000;
 constexpr std::int64_t kRequiresIdx = 2'000'000;
 
@@ -283,6 +284,59 @@ ClientResult<std::int64_t> GogFinalizer::users_of(const std::string& dependency,
         return from_db(row.error());
     }
     return *row ? s->column_int(0) : 0;
+}
+
+ClientResult<RedistResult> GogFinalizer::run_redist(const std::string& dependency, const fs::path& dir) {
+    RedistResult res;
+    auto all = steps(dependency);
+    if (!all) {
+        return std::unexpected(std::move(all.error()));
+    }
+    const std::string id = dependency.substr(dependency.find(':') + 1);
+    if (std::ranges::any_of(*all, [](const Step& s) { return s.kind == "redist" && s.state == "done"; })) {
+        return res;  // raz na komputer
+    }
+    const auto args = redist_arguments(id);
+    const auto exe = args ? redist_installer(dir) : std::nullopt;
+    if (!args || !exe || !run_redist_) {
+        res.log.push_back(id + ": pominięty — " +
+                          (!args  ? std::string("nieznany redist")
+                           : !exe ? "brak jednego instalatora .exe"
+                                  : "brak uruchamiania"));
+        write_log(dependency, res.log);
+        return res;
+    }
+    Step st{kRedistIdx, "redist", json::serialize(json::object{{"exe", utf8(exe->filename())}}),
+            "{}",       true,     "pending"};
+    if (auto r = put(dependency, st); !r) {
+        return std::unexpected(std::move(r.error()));
+    }
+    const RedistOutcome out = run_redist_(*exe, *args, id);
+    switch (out.kind) {
+        case RedistOutcome::Kind::done:
+            st.state = "done";
+            res.log.push_back(id + ": zainstalowany (kod " + std::to_string(out.exit_code) + "), " +
+                              out.note);
+            break;
+        case RedistOutcome::Kind::declined:
+            res.pending = true;
+            res.log.push_back(id + ": czeka na zgodę w oknie UAC, " + out.note);
+            break;
+        case RedistOutcome::Kind::rejected:
+            st.state = "rejected";
+            res.log.push_back(id + ": pominięty — instalator spoza allowlisty, " + out.note);
+            break;
+        case RedistOutcome::Kind::failed:
+            st.state = "failed";
+            res.log.push_back(id + ": błąd instalatora (kod " + std::to_string(out.exit_code) + "), " +
+                              out.note);
+            break;
+    }
+    if (auto r = put(dependency, st); !r) {
+        return std::unexpected(std::move(r.error()));
+    }
+    write_log(dependency, res.log);
+    return res;
 }
 
 ClientResult<std::optional<bool>> GogFinalizer::state(const std::string& package_id) {

@@ -4,9 +4,14 @@
 
 #include <windows.h>
 // po windows.h
+#include "es/crypto/hash.hpp"
+#include "es/crypto/hex.hpp"
+
 #include <knownfolders.h>
 #include <shellapi.h>
 #include <shlobj.h>
+#include <softpub.h>
+#include <wintrust.h>
 
 #include <cstring>
 #include <vector>
@@ -153,7 +158,9 @@ bool WindowsRegistry::remove_user_key(const std::string& subkey) {
     return k == ERROR_SUCCESS || k == ERROR_FILE_NOT_FOUND;
 }
 
-ElevatedRun run_elevated(const fs::path& exe, const std::wstring& arguments) {
+namespace {
+
+ElevatedRun launch_elevated(const fs::path& exe, const std::wstring& arguments, int show) {
     SHELLEXECUTEINFOW sei{};
     sei.cbSize = sizeof sei;
     sei.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
@@ -161,7 +168,7 @@ ElevatedRun run_elevated(const fs::path& exe, const std::wstring& arguments) {
     const std::wstring file = exe.wstring();
     sei.lpFile = file.c_str();
     sei.lpParameters = arguments.c_str();
-    sei.nShow = SW_HIDE;
+    sei.nShow = show;
     if (ShellExecuteExW(&sei) == 0 || sei.hProcess == nullptr) {
         return {};  // odmowa w oknie UAC (ERROR_CANCELLED) albo brak programu
     }
@@ -170,6 +177,99 @@ ElevatedRun run_elevated(const fs::path& exe, const std::wstring& arguments) {
     GetExitCodeProcess(sei.hProcess, &code);
     CloseHandle(sei.hProcess);
     return {true, code};
+}
+
+// SHA-256 pliku czytanego przez `h` od początku.
+std::optional<std::string> sha256_of(HANDLE h) {
+    LARGE_INTEGER zero{};
+    if (SetFilePointerEx(h, zero, nullptr, FILE_BEGIN) == 0) {
+        return std::nullopt;
+    }
+    crypto::Sha256 hasher;
+    std::vector<std::uint8_t> buf(std::size_t{1} << 20U);
+    for (;;) {
+        DWORD got = 0;
+        if (ReadFile(h, buf.data(), static_cast<DWORD>(buf.size()), &got, nullptr) == 0) {
+            return std::nullopt;
+        }
+        if (got == 0) {
+            break;
+        }
+        hasher.update(std::span<const std::uint8_t>(buf.data(), got));
+    }
+    const auto digest = hasher.finalize();
+    return crypto::to_hex(digest);
+}
+
+// Podmiot podpisującego, gdy podpis Authenticode jest ważny (łańcuch do zaufanego korzenia); nullopt = brak
+// albo nieważny. Odwołania certyfikatów nie są sprawdzane (instalacja działa też bez sieci).
+std::optional<std::string> authenticode_signer(const fs::path& file, HANDLE h) {
+    const std::wstring path = file.wstring();
+    WINTRUST_FILE_INFO fi{};
+    fi.cbStruct = sizeof fi;
+    fi.pcwszFilePath = path.c_str();
+    fi.hFile = h;
+    WINTRUST_DATA wd{};
+    wd.cbStruct = sizeof wd;
+    wd.dwUIChoice = WTD_UI_NONE;
+    wd.fdwRevocationChecks = WTD_REVOKE_NONE;
+    wd.dwUnionChoice = WTD_CHOICE_FILE;
+    wd.pFile = &fi;
+    wd.dwStateAction = WTD_STATEACTION_VERIFY;
+    wd.dwProvFlags = WTD_SAFER_FLAG | WTD_CACHE_ONLY_URL_RETRIEVAL;
+    GUID action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
+    const LONG status = WinVerifyTrust(static_cast<HWND>(INVALID_HANDLE_VALUE), &action, &wd);
+    std::optional<std::string> signer;
+    if (status == ERROR_SUCCESS) {
+        CRYPT_PROVIDER_DATA* prov = WTHelperProvDataFromStateData(wd.hWVTStateData);
+        CRYPT_PROVIDER_SGNR* sgnr =
+            prov != nullptr ? WTHelperGetProvSignerFromChain(prov, 0, FALSE, 0) : nullptr;
+        if (sgnr != nullptr && sgnr->csCertChain > 0 && sgnr->pasCertChain != nullptr &&
+            sgnr->pasCertChain[0].pCert != nullptr) {
+            std::wstring name(256, L'\0');
+            const DWORD n = CertGetNameStringW(sgnr->pasCertChain[0].pCert, CERT_NAME_SIMPLE_DISPLAY_TYPE, 0,
+                                               nullptr, name.data(), static_cast<DWORD>(name.size()));
+            if (n > 1) {
+                name.resize(n - 1);
+                signer = narrow(name);
+            }
+        }
+    }
+    wd.dwStateAction = WTD_STATEACTION_CLOSE;
+    WinVerifyTrust(static_cast<HWND>(INVALID_HANDLE_VALUE), &action, &wd);
+    return signer;
+}
+
+}  // namespace
+
+ElevatedRun run_elevated(const fs::path& exe, const std::wstring& arguments) {
+    return launch_elevated(exe, arguments, SW_HIDE);
+}
+
+RedistOutcome run_redist_checked(const fs::path& exe, const std::wstring& arguments, std::string_view id) {
+    // Jeden uchwyt od sprawdzenia do końca instalatora: nikt nie zapisze, nie usunie ani nie przeniesie
+    // pliku.
+    HANDLE h = CreateFileW(exe.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                           FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) {
+        return {RedistOutcome::Kind::failed, 0, "nie można otworzyć instalatora"};
+    }
+    const auto sha = sha256_of(h);
+    const auto signer = authenticode_signer(exe, h);
+    const std::string note =
+        "podpis: " + signer.value_or("brak lub nieważny") + ", sha256: " + sha.value_or("?");
+    if (!sha || !((signer && trusted_signer(*signer)) || known_sha256(id, *sha))) {
+        CloseHandle(h);
+        return {RedistOutcome::Kind::rejected, 0, note};
+    }
+    const ElevatedRun run =
+        launch_elevated(exe, arguments, SW_SHOWNORMAL);  // okno widoczne: nie zawiśnie ukryte
+    CloseHandle(h);
+    if (!run.launched) {
+        return {RedistOutcome::Kind::declined, 0, note};
+    }
+    return {redist_exit_ok(run.exit_code) ? RedistOutcome::Kind::done : RedistOutcome::Kind::failed,
+            run.exit_code, note};
 }
 
 ScriptFolders system_folders(const fs::path& app) {
