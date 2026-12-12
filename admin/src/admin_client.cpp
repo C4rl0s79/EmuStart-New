@@ -245,6 +245,15 @@ AdminResult<api::JobsCreated> AdminClient::gog_sync(api::ServerJobKind job) {
     return parsed(api::parse_jobs_created(*body), "zadania GOG");
 }
 
+AdminResult<void> AdminClient::gog_game_action(const std::string& product_id, std::string_view action) {
+    auto body = call(bhttp::verb::post, "gog/games/" + product_id + "/" + std::string(action), {},
+                     action == "delete" ? 204 : 202);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return {};
+}
+
 AdminResult<void> AdminClient::gog_disconnect() {
     auto body = call(bhttp::verb::delete_, "gog/account", {}, 204);
     if (!body) {

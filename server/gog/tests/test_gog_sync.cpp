@@ -3,12 +3,14 @@
 // Atrapa GOG to funkcja transportu, która zapisuje każde żądanie.
 #include "fake_gog.hpp"
 
+#include "es/srv/gog/gog_ingest.hpp"
 #include "es/srv/gog/gog_sync.hpp"
 #include "es/srv/infra/migrations.hpp"
 #include "es/srv/infra/settings_store.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cctype>
 #include <chrono>
 #include <cstdlib>
@@ -329,6 +331,101 @@ TEST_CASE("GogSync: gog.auto_download - nowy build pobierany wedlug trybu", "[fa
         REQUIRE(settings.set("gog.auto_download", 2).has_value());
         REQUIRE(f.sync.apply_auto_download().has_value());
         CHECK(ingests() == "0");
+    }
+}
+
+TEST_CASE("GogSync: akcje na pojedynczej grze - pobierz, sprawdz, napraw, usun", "[fast][gog]") {
+    using A = GogSync::GameAction;
+    CHECK(GogSync::auto_ingest(0, false, std::string("always")));
+    CHECK_FALSE(GogSync::auto_ingest(2, true, std::string("never")));
+
+    Fixture f;
+    ContentStore content(f.dir.path / "store", f.db);
+    f.sync.set_content(&content);
+    f.sync.set_ingest_ready([] { return true; });
+    f.login();
+    f.refresh_library();
+    SettingsStore settings(f.db);
+    REQUIRE(settings.set("gog.auto_download", 0).has_value());
+    f.gog.pages[builds_url("10")] = R"({"items":[{"build_id":"500","generation":2,"branch":null}]})";
+    const auto ingests = [&] {
+        return f.col("SELECT COUNT(*) FROM jobs WHERE kind = 'gog_ingest' AND state <> 'cancelled'");
+    };
+
+    CHECK(f.sync.game_action("999", A::check).error() == ErrorCode::not_found);
+    CHECK(f.sync.game_action("20", A::download).error() == ErrorCode::not_found);  // DLC
+
+    SECTION("sprawdz: gog_check od razu, przy trybie nic bez pobierania") {
+        const auto r = f.sync.game_action("10", A::check);
+        REQUIRE(r.has_value());
+        REQUIRE(r->job_ids.size() == 1);
+        CHECK(f.job(r->job_ids.front()).kind == ServerJobKind::gog_check);
+        f.drain();
+        CHECK(f.col("SELECT state FROM gog_builds_seen WHERE build_id = '500'") == "new");
+        CHECK(ingests() == "0");
+    }
+    SECTION("pobierz bez znanego buildu: najpierw sprawdzenie, ono kolejkuje pobranie mimo trybu nic") {
+        const auto r = f.sync.game_action("10", A::download);
+        REQUIRE(r.has_value());
+        CHECK(f.job(r->job_ids.front()).kind == ServerJobKind::gog_check);
+        CHECK(f.col("SELECT download_choice FROM gog_products WHERE product_id = '10'") == "always");
+        f.drain();
+        CHECK(ingests() == "1");
+    }
+    SECTION("pobierz ze znanym buildem: od razu gog_ingest") {
+        REQUIRE(f.sync.game_action("10", A::check).has_value());
+        f.drain();
+        const auto r = f.sync.game_action("10", A::download);
+        REQUIRE(r.has_value());
+        CHECK(f.job(r->job_ids.front()).kind == ServerJobKind::gog_ingest);
+    }
+    SECTION("napraw: tylko pobrana gra, build wraca do new") {
+        CHECK(f.sync.game_action("10", A::repair).error() == es::api::ErrorCode::conflict);
+        f.exec(
+            "INSERT INTO gog_builds_seen(product_id, build_id, os, generation, state) "
+            "VALUES('10', '400', 'windows', 2, 'ingested')");
+        f.exec("UPDATE gog_products SET current_build_id = '400' WHERE product_id = '10'");
+        REQUIRE(f.sync.game_action("10", A::repair).has_value());
+        CHECK(f.col("SELECT state FROM gog_builds_seen WHERE build_id = '400'") == "new");
+        CHECK(ingests() == "1");
+    }
+    SECTION("usun: wersja wycofywana z laska, gra niepobrana i nie wraca przy trybie wszystkie") {
+        f.exec(
+            "INSERT INTO gog_builds_seen(product_id, build_id, os, generation, state) "
+            "VALUES('10', '400', 'windows', 2, 'ingested')");
+        f.exec("UPDATE gog_products SET current_build_id = '400' WHERE product_id = '10'");
+        f.exec("INSERT INTO packages(id, kind) VALUES('gog:10', 'gog_game')");
+        f.exec(
+            "INSERT INTO package_versions(id, package_id, index_sha256, state, committed_at) "
+            "VALUES(1, 'gog:10', zeroblob(32), 'current', 1)");
+        f.exec("UPDATE packages SET current_version_id = 1 WHERE id = 'gog:10'");
+        REQUIRE(f.jobs.enqueue(ServerJobKind::gog_check, "10", 0, f.clock + kDay, f.clock).has_value());
+
+        const auto r = f.sync.game_action("10", A::remove);
+        REQUIRE(r.has_value());
+        CHECK(r->job_ids.empty());
+        CHECK(f.col("SELECT state FROM package_versions WHERE id = 1") == "retiring");
+        CHECK(f.col("SELECT retire_after FROM package_versions WHERE id = 1") ==
+              std::to_string(f.clock + GogIngest::kGraceMs));
+        CHECK(f.col("SELECT current_version_id FROM packages WHERE id = 'gog:10'") == "NULL");
+        CHECK(f.col("SELECT current_build_id FROM gog_products WHERE product_id = '10'") == "NULL");
+        CHECK(f.col("SELECT coalesce(state, '-') FROM gog_builds_seen WHERE build_id = '400'") == "-");
+        CHECK(f.col("SELECT COUNT(*) FROM jobs WHERE kind = 'gog_check' AND state = 'cancelled'") == "1");
+        const auto rows = GogStore(f.db).games(100).value();
+        const auto it = std::ranges::find(rows, std::string("10"), &GogGameRow::product_id);
+        REQUIRE(it != rows.end());
+        CHECK(it->state == es::api::GogGameState::excluded);
+
+        REQUIRE(settings.set("gog.auto_download", 2).has_value());
+        REQUIRE(f.jobs.enqueue(ServerJobKind::gog_check, "10", 0, f.clock, f.clock).has_value());
+        f.drain();
+        REQUIRE(f.sync.apply_auto_download().has_value());
+        CHECK(ingests() == "0");
+    }
+    SECTION("usun przy trwajacym pobieraniu: 409") {
+        REQUIRE(f.jobs.enqueue(ServerJobKind::gog_ingest, "10", 0, f.clock, f.clock).has_value());
+        REQUIRE(f.jobs.claim_due(f.clock).value().has_value());
+        CHECK(f.sync.game_action("10", A::remove).error() == es::api::ErrorCode::conflict);
     }
 }
 

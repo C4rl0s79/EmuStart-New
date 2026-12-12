@@ -211,8 +211,9 @@ public:
     [[nodiscard]] ContentResult<domain::Id> stage_version(std::string_view canonical_index,
                                                           std::string_view package_id, std::string_view title,
                                                           domain::UnixMs now);
-    // `staging` → `current`; poprzednia `current` → `retiring` z `retire_after = now + grace_ms`. Jedna
-    // transakcja. Wersja w innym stanie → `invalid`.
+    // `staging` albo `retiring` (w okresie łaski) → `current`; poprzednia `current` → `retiring` z
+    // `retire_after = now + grace_ms`. Jedna transakcja. Wersja w innym stanie (`revoked`, `retired`) →
+    // `invalid`.
     [[nodiscard]] ContentResult<void> commit_version(domain::Id version_id, domain::UnixMs now,
                                                      domain::UnixMs grace_ms);
     // Lokalizacja chunka do serwowania; nullopt = brak.
@@ -251,6 +252,10 @@ public:
     // najnowsza niewycofana `retiring` wraca do `current`; bez niej pakiet nie ma `current`. Jedna
     // transakcja.
     [[nodiscard]] ContentResult<void> revoke_now(domain::Id version_id, domain::UnixMs now);
+    // Usunięcie pakietu z magazynu: wersja `current` przechodzi w `retiring` z okresem łaski (trwające
+    // pobieranie się dokończy), pakiet bez `current` (klienci dostają `gone`); pliki usuwa potem GC.
+    [[nodiscard]] ContentResult<void> retire_package(std::string_view package_id, domain::UnixMs now,
+                                                     domain::UnixMs grace_ms);
 
     // -------------------------------------------------------------------------- magazyn GOG (ADR 0016)
     // `<gog_root>`; nullopt = brak magazynu GOG: chunki `gog_chunk` nie są serwowane ani sprzątane. Ustawiane

@@ -112,6 +112,8 @@ public:
     Q_INVOKABLE void jobAction(qint64 jobId, const QString& action);
     Q_INVOKABLE void setSetting(const QString& key, int value);
     Q_INVOKABLE void setAutoDownload(int mode);
+    // `download`, `check`, `repair`, `delete` dla gry z sekcji „Gry GOG”.
+    Q_INVOKABLE void gogGameAction(const QString& productId, const QString& action);
     Q_INVOKABLE void gogLoginStart();
     // `url` = wklejony adres końcowy z `code=`; nie trafia do `lastAction` ani komunikatów.
     Q_INVOKABLE void gogLoginFinish(const QString& url);

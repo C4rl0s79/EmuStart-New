@@ -117,7 +117,8 @@ gog_account(id INTEGER PK CHECK(id=1), gog_user_id TEXT, state TEXT,   -- GogAcc
             token_secret_ref TEXT, updated_at)
 gog_products(product_id TEXT PK, title, kind TEXT, base_product_id TEXT NULL, owned INTEGER,
              generation INTEGER, check_slot INTEGER, next_check_at INTEGER, last_checked_at,
-             current_build_id TEXT NULL, last_error TEXT, slug TEXT NULL) WITHOUT ROWID
+             current_build_id TEXT NULL, last_error TEXT, slug TEXT NULL,
+             download_choice TEXT NULL CHECK IN ('always','never')) WITHOUT ROWID  -- migracja 0010: POBIERZ / USUŃ Z MAGAZYNU
              IDX(next_check_at), IDX(base_product_id)    -- slug: migracja 0008 (5b-5), nazwa folderu extras
 gog_extras_folder(id PK CHECK = 1, path TEXT, set_at)  -- migracja 0008 (5b-5): folder extras wybrany przez administratora
 gog_media(product_id TEXT, kind TEXT, url TEXT, media_id → media, PK(product_id, kind)) WITHOUT ROWID  -- migracja 0009 (5b-6): adres grafiki GOG już w magazynie

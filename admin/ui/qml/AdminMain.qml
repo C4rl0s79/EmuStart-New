@@ -19,6 +19,7 @@ Window {
         {key: "roots", label: "Biblioteka"}, {key: "gog", label: "GOG"}, {key: "goggames", label: "Gry GOG"}]
     property var confirmRoot: -1  // USUŃ korzeń: drugie naciśnięcie potwierdza
     property var confirmAdopt: -1  // PRZEJMIJ archiwum GogGui: drugie naciśnięcie potwierdza
+    property string confirmGame: ""  // USUŃ Z MAGAZYNU grę GOG: drugie naciśnięcie potwierdza
 
     function count(key) { return key === "gog" ? 0 : AdminState[key].length }
     function page(i) { return root.sections[i].key === "gog" ? gogPage : pages.itemAt(i) }
@@ -215,6 +216,7 @@ Window {
                                {key: "stateText", label: "Stan", width: 260}]
                 })[modelData.key]
                 actions: function (row) { return root.actionsFor(modelData.key, row) }
+                actionsOnCurrentRow: modelData.key === "goggames"
                 emptyText: modelData.key === "requests" ? "Brak zgłoszeń. Nowe pojawią się tu same."
                            : modelData.key === "goggames" ? "Brak gier GOG. Zaloguj konto i użyj SYNCHRONIZUJ LISTĘ w sekcji GOG."
                            : "Brak pozycji."
@@ -263,6 +265,21 @@ Window {
                         else root.confirmRoot = row.id
                     }})
             return r
+        case "goggames":
+            var g = []
+            var busy = row.state === "queued" || row.state === "ingesting"
+            if (!row.downloaded && !busy)
+                g.push({label: "POBIERZ", primary: true, run: function () { AdminState.gogGameAction(row.productId, "download") }})
+            g.push({label: "SPRAWDŹ BUILD", primary: false, run: function () { AdminState.gogGameAction(row.productId, "check") }})
+            if (row.downloaded && !busy) {
+                g.push({label: "NAPRAW", primary: false, run: function () { AdminState.gogGameAction(row.productId, "repair") }})
+                g.push({label: root.confirmGame === row.productId ? "POTWIERDŹ USUNIĘCIE" : "USUŃ Z MAGAZYNU", primary: false,
+                        run: function () {
+                            if (root.confirmGame === row.productId) { AdminState.gogGameAction(row.productId, "delete"); root.confirmGame = "" }
+                            else root.confirmGame = row.productId
+                        }})
+            }
+            return g
         case "settings": return [{label: "−", primary: false,
                                   run: function () { if (row.value > row.min) AdminState.setSetting(row.key, row.value - 1) }},
                                  {label: "+", primary: true,

@@ -190,6 +190,7 @@ TestCase {
         compare(AdminState.gogGameText("update_available", ""), "nowy build do pobrania")
         compare(AdminState.gogGameText("failed", "brak buildu Windows"), "błąd: brak buildu Windows")
         compare(AdminState.gogGameText("not_ingested", ""), "nie pobrana")
+        compare(AdminState.gogGameText("excluded", ""), "usunięta z magazynu")
         compare(AdminState.sizeText(-1), "—")
         compare(AdminState.sizeText(5 * 1024 * 1024), "5 MB")
         compare(AdminState.sizeText(100), "1 MB")
@@ -201,6 +202,48 @@ TestCase {
         compare(table.rows.length, 1)
         compare(table.columns.length, 5)
         compare(table.columns[0].label, "Tytuł")
+        AdminState.setSection("goggames", [])
+    }
+
+    function test_table_keeps_row_after_refresh() {
+        var many = []
+        for (var i = 0; i < 60; ++i)
+            many.push({title: "G" + i, productId: String(i), build: "—", size: "—", state: "not_ingested",
+                       stateText: "nie pobrana", downloaded: false})
+        AdminState.setSection("goggames", many)
+        var table = findChild(win.contentItem, "table_goggames")
+        table.currentRow = 40
+        AdminState.setSection("goggames", many.slice())  // odświeżenie: ta sama gra wybrana i w widoku
+        compare(table.currentRow, 40)
+        tryCompare(table.list, "currentIndex", 40)
+        AdminState.setSection("goggames", [])
+    }
+
+    function test_gog_game_actions() {
+        AdminState.setSection("goggames", [{title: "Wiedźmin", productId: "1207664663", build: "111", size: "3.0 GB",
+                                            state: "ingested", stateText: "pobrana", downloaded: true},
+                                           {title: "Inna", productId: "42", build: "—", size: "—",
+                                            state: "not_ingested", stateText: "nie pobrana", downloaded: false}])
+        var nav = findChild(win.contentItem, "nav")
+        tryVerify(function () { return nav.activeFocus })
+        for (var i = 0; i < 8; ++i) keyClick(Qt.Key_Down)
+        compare(win.section, 8)
+        keyClick(Qt.Key_Right)  // tabela gier: SPRAWDŹ BUILD (pobrana gra nie ma POBIERZ)
+        verify(findChild(win.contentItem, "table_goggames").activeFocus)
+        keyClick(Qt.Key_Return)
+        compare(AdminState.lastAction, "gogGameAction:1207664663:check")
+        keyClick(Qt.Key_Right)  // NAPRAW
+        keyClick(Qt.Key_Return)
+        compare(AdminState.lastAction, "gogGameAction:1207664663:repair")
+        keyClick(Qt.Key_Right)  // USUŃ Z MAGAZYNU: pierwsze naciśnięcie tylko prosi o potwierdzenie
+        keyClick(Qt.Key_Return)
+        compare(win.confirmGame, "1207664663")
+        compare(AdminState.lastAction, "gogGameAction:1207664663:repair")
+        keyClick(Qt.Key_Return)
+        compare(AdminState.lastAction, "gogGameAction:1207664663:delete")
+        keyClick(Qt.Key_Down)  // gra niepobrana: POBIERZ jako pierwsza akcja
+        keyClick(Qt.Key_Return)
+        compare(AdminState.lastAction, "gogGameAction:42:download")
         AdminState.setSection("goggames", [])
     }
 

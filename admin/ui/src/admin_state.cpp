@@ -228,6 +228,7 @@ public:
                     {"build", g.build_id ? qs(*g.build_id) : QStringLiteral("—")},
                     {"size", AdminState::sizeText(g.size.value_or(-1))},
                     {"state", state},
+                    {"downloaded", g.build_id.has_value()},
                     {"stateText", AdminState::gogGameText(state, g.error ? qs(*g.error) : QString())}});
             }
         } else if (section == QStringLiteral("gog")) {
@@ -363,6 +364,9 @@ QString AdminState::gogGameText(const QString& state, const QString& error) {
     }
     if (state == QStringLiteral("queued")) {
         return QStringLiteral("w kolejce do pobrania");
+    }
+    if (state == QStringLiteral("excluded")) {
+        return QStringLiteral("usunięta z magazynu");
     }
     if (state == QStringLiteral("update_available")) {
         return QStringLiteral("nowy build do pobrania");
@@ -817,6 +821,12 @@ void AdminState::setAutoDownload(int mode) {
     post([c = core_,
           mode] { c->act(c->client_->set_setting("gog.auto_download", mode), {"gog", "jobs", "settings"}); },
          QStringLiteral("setAutoDownload:%1").arg(mode));
+}
+
+void AdminState::gogGameAction(const QString& productId, const QString& action) {
+    post([c = core_, id = utf8(productId),
+          a = utf8(action)] { c->act(c->client_->gog_game_action(id, a), {"goggames", "jobs", "gog"}); },
+         QStringLiteral("gogGameAction:") + productId + QStringLiteral(":") + action);
 }
 
 void AdminState::setExtrasFolder(const QString& path) {

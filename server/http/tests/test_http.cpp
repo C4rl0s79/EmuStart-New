@@ -674,6 +674,22 @@ TEST_CASE("Panel lokalny: AdminDispatcher - logowanie GOG, status, odlaczenie", 
     CHECK(call(bhttp::verb::post, "/api/v1/admin/gog/sync", R"({"job":"gc"})").result_int() == 422);
     CHECK(call(bhttp::verb::post, "/api/v1/admin/gog/sync", R"({"job":"gog_check","product_ids":["7"]})")
               .result_int() == 422);  // gry nie ma wśród posiadanych
+    // Akcje na pojedynczej grze (`POST /admin/gog/games/{id}/{action}`).
+    const auto game = [&call](const std::string& tail, const std::string& body = {}) {
+        return call(bhttp::verb::post, "/api/v1/admin/gog/games/" + tail, body).result_int();
+    };
+    CHECK(game("abc/check") == 422);
+    CHECK(game("7/zrob") == 422);
+    CHECK(game("7/check") == 404);  // gry nie ma wśród posiadanych
+    REQUIRE(
+        s.db.execute("INSERT INTO gog_products(product_id, kind, owned) VALUES('7', 'game', 1)").has_value());
+    CHECK(game("7/check") == 409);  // brak magazynu GOG
+    sync.set_ingest_ready([] { return true; });
+    sync.set_content(&s.content_store);
+    CHECK(game("7/check", "{}") == 413);
+    CHECK(game("7/check") == 202);
+    CHECK(game("7/repair") == 409);  // gra nie jest pobrana
+    CHECK(game("7/delete") == 204);
     const Response queued =
         call(bhttp::verb::post, "/api/v1/admin/gog/sync", R"({"job":"gog_library_refresh"})");
     REQUIRE(queued.result() == bhttp::status::accepted);

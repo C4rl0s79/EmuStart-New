@@ -10,6 +10,7 @@ FocusScope {
     property var columns: []
     property var actions: function (row) { return [] }
     property string emptyText: "Brak pozycji."
+    property bool actionsOnCurrentRow: false  // długa lista z kilkoma przyciskami: kolumny reszty wierszy widoczne
     property int currentRow: 0
     property int currentAction: 0
     readonly property alias list: view
@@ -20,7 +21,13 @@ FocusScope {
         if (currentAction < acts.length) acts[currentAction].run()
     }
 
-    onRowsChanged: { currentRow = Math.min(currentRow, Math.max(0, rows.length - 1)); currentAction = 0 }
+    // Nowa lista (odświeżenie) zeruje pozycję ListView: wiersz zostaje wybrany i widoczny.
+    onRowsChanged: {
+        currentRow = Math.min(currentRow, Math.max(0, rows.length - 1))
+        currentAction = 0
+        Qt.callLater(function () { view.currentIndex = currentRow; view.positionViewAtIndex(currentRow, ListView.Contain) })
+    }
+    onCurrentRowChanged: view.currentIndex = currentRow
 
     Keys.onPressed: (event) => {
         switch (Input.action(event)) {
@@ -62,7 +69,8 @@ FocusScope {
         anchors.bottom: parent.bottom
         clip: true
         model: table.rows
-        currentIndex: table.currentRow
+        highlightMoveVelocity: -1  // stały krótki czas zamiast 400 px/s: skok o setki wierszy bez czekania
+        highlightMoveDuration: 120
         delegate: Rectangle {
             id: rowItem
             required property var modelData
@@ -99,6 +107,7 @@ FocusScope {
                 anchors.right: parent.right
                 anchors.rightMargin: 12
                 spacing: 8
+                visible: !table.actionsOnCurrentRow || rowItem.current
                 Repeater {
                     model: table.actions(rowItem.modelData)
                     Rectangle {

@@ -1624,7 +1624,7 @@ components:
     GogGameState:
       description: (C-2), stan gry na liście gier GOG w panelu (wyliczany, bez kolumny w bazie).
       type: string
-      enum: [ingested, ingesting, queued, update_available, failed, not_ingested]
+      enum: [ingested, ingesting, queued, update_available, failed, not_ingested, excluded]
     GogAdoptPhase:
       description: (C-2), gog_adoption.phase (dziennik przejęcia, ADR 0016).
       type: string

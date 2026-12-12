@@ -322,6 +322,30 @@ TEST_CASE("ContentStore: revoke now od razu wylacza wersje i przywraca poprzedni
     CHECK(code_of(store.revoke_now(9999, 70)) == ContentErrc::invalid);
 }
 
+TEST_CASE("ContentStore: retire_package i ponowny commit wersji retiring (powrot, ponowne pobranie)",
+          "[fast][content]") {
+    const testing::TempDir dir;
+    Database db = migrated();
+    ContentStore store(dir.path() / "store", db);
+    const TwoVersions t = two_versions(store);
+    REQUIRE(store.commit_version(t.v1, 50, 1000).has_value());  // powrót do poprzedniego buildu
+    CHECK(state_of(db, t.v1) == "current");
+    CHECK(state_of(db, t.v2) == "retiring");
+    CHECK(store.servable_version("gog:1207664663", t.i1, 999'999).value().version_id == t.v1);
+
+    REQUIRE(store.retire_package("gog:1207664663", 60, 1000).has_value());  // usunięcie z magazynu
+    CHECK(state_of(db, t.v1) == "retiring");
+    CHECK_FALSE(store.current_index("gog:1207664663").value().has_value());
+    CHECK(store.servable_version("gog:1207664663", t.i1, 1000).value().version_id == t.v1);  // łaska
+    CHECK_FALSE(store.servable_version("gog:1207664663", t.i1, 2000).value().version_id.has_value());
+
+    REQUIRE(store.commit_version(t.v1, 70, 1000).has_value());  // ponowne pobranie tego samego buildu
+    CHECK(state_of(db, t.v1) == "current");
+    CHECK(store.current_index("gog:1207664663").value() == t.i1);
+    REQUIRE(store.revoke_now(t.v1, 80).has_value());
+    CHECK(code_of(store.commit_version(t.v1, 90, 1000)) == ContentErrc::invalid);  // wycofana nie wraca
+}
+
 TEST_CASE("ContentStore: indeks zmieniony na dysku nie jest serwowany", "[fast][content]") {
     const testing::TempDir dir;
     Database db = migrated();

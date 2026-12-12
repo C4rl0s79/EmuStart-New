@@ -44,7 +44,7 @@ Stan: Etap 1, rewizja 2026-11-25 (z PODSUMOWANIE częściami 7–8). Jedno źró
 | `EnrollState` | `pending`, `approved`, `denied`, `expired` | `/devices/enroll*`, `/devices/pending` |
 | `NetworkZone` | `private`, `public` | strefa żądania (ADR 0007), `TokenResponse.zone`, `hello.zone`, `ServerInfo.zone` |
 | `GogAccountState` | `disconnected`, `connected`, `auth_required` | `gog_account.state` |
-| `GogGameState` | `ingested`, `ingesting`, `queued`, `update_available`, `failed`, `not_ingested` | stan gry na liście gier GOG w panelu (`GET /admin/gog/games`, wyliczany) |
+| `GogGameState` | `ingested`, `ingesting`, `queued`, `update_available`, `failed`, `not_ingested`, `excluded` | stan gry na liście gier GOG w panelu (`GET /admin/gog/games`, wyliczany) |
 | `LibraryRootKind` | `gog`, `roms` | `library_roots.kind` (ADR 0016) |
 | `ChunkLocation` | `store`, `gog_chunk`, `root_file`, `sfc_slice` | `chunks.loc_kind`: magazyn serwera, plik chunka w magazynie GOG, zakres pliku w korzeniu, wycinek kontenera SFC (ADR 0016) |
 | `RootFileState` | `ok`, `changed`, `missing` | `file_objects.state` (ADR 0016) |

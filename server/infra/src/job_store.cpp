@@ -102,6 +102,21 @@ DbResult<Id> JobStore::enqueue(api::ServerJobKind kind, std::string_view target,
     return id;
 }
 
+DbResult<std::optional<JobRecord>> JobStore::active(api::ServerJobKind kind, std::string_view target) {
+    auto s = db_->prepare(
+        "SELECT id FROM jobs WHERE kind = ?1 AND target = ?2 "
+        "AND state IN ('queued', 'running', 'paused', 'retry_wait') LIMIT 1");
+    ES_TRY(s);
+    ES_TRY(s->bind_text(1, api::to_string(kind)));
+    ES_TRY(s->bind_text(2, target));
+    auto row = first_row(s);
+    ES_TRY(row);
+    if (!*row) {
+        return std::optional<JobRecord>{};
+    }
+    return find(s->column_int(0));
+}
+
 DbResult<std::optional<JobRecord>> JobStore::claim_due(UnixMs now) {
     auto tx = db_->begin();
     ES_TRY(tx);

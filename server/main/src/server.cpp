@@ -316,6 +316,7 @@ struct Server::Impl {
             db, *gog_api, content, [this](const net::PublicRequest& r) { return gog_cdn->send(r); },
             [this] { return now(); });
         gog_sync->set_ingest_ready([this] { return gog_ingest->ready(); });
+        gog_sync->set_content(&content);
         gog_library = std::make_unique<gog::GogLibrary>(db, *gog_api, games, [this] { return now(); });
         if (const auto exe = imgdec_exe(); !exe.empty() && std::filesystem::exists(exe)) {
             imgdec = std::make_unique<infra::ImageDecoder>(exe);

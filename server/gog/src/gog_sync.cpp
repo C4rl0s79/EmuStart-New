@@ -1,6 +1,7 @@
 #include "es/srv/gog/gog_sync.hpp"
 
 #include "es/crypto/hash.hpp"
+#include "es/srv/gog/gog_ingest.hpp"
 #include "es/srv/gog/gog_library.hpp"
 #include "es/srv/infra/settings_store.hpp"
 
@@ -89,11 +90,11 @@ infra::DbResult<void> GogSync::apply_auto_download() {
         return std::unexpected(waiting.error());
     }
     const std::int64_t now = now_();
-    for (const auto& [pid, downloaded] : *waiting) {
-        if (!auto_ingest(*mode, downloaded)) {
+    for (const infra::GogProduct& g : *waiting) {
+        if (!auto_ingest(*mode, g.current_build_id.has_value(), g.download_choice)) {
             continue;
         }
-        if (auto r = jobs_->enqueue(api::ServerJobKind::gog_ingest, pid, 0, now, now); !r) {
+        if (auto r = jobs_->enqueue(api::ServerJobKind::gog_ingest, g.product_id, 0, now, now); !r) {
             return std::unexpected(r.error());
         }
     }
@@ -241,7 +242,8 @@ app::JobStep GogSync::check(app::JobContext& ctx) {
         if (!mode) {
             return retry("baza: " + mode.error().message);
         }
-        if ((*fresh || extras_changed) && auto_ingest(*mode, (*p)->current_build_id.has_value())) {
+        if ((*fresh || extras_changed) &&
+            auto_ingest(*mode, (*p)->current_build_id.has_value(), (*p)->download_choice)) {
             if (auto r = jobs_->enqueue(api::ServerJobKind::gog_ingest, pid, 0, ctx.now(), ctx.now()); !r) {
                 return retry("baza: " + r.error().message);
             }
@@ -297,6 +299,94 @@ infra::DbResult<void> GogSync::tick(std::int64_t now) {
         }
     }
     return {};
+}
+
+GogResult<api::JobsCreated> GogSync::game_action(std::string_view product_id, GameAction action) {
+    const std::string pid(product_id);
+    const auto p = store_.product(pid);
+    if (!p) {
+        return std::unexpected(api::ErrorCode::internal);
+    }
+    if (!*p || !(*p)->owned || (*p)->kind != "game") {
+        return std::unexpected(api::ErrorCode::not_found);
+    }
+    if (!ingest_ready_ || !ingest_ready_()) {
+        return std::unexpected(
+            api::ErrorCode::conflict);  // bez magazynu GOG nie ma czego pobierać ani usuwać
+    }
+    if (action != GameAction::remove && !connected()) {
+        return std::unexpected(api::ErrorCode::gog_auth_required);
+    }
+    const std::int64_t now = now_();
+    api::JobsCreated out;
+    const auto enqueue = [&](api::ServerJobKind kind) -> GogResult<void> {
+        const auto id = jobs_->enqueue(kind, pid, 1, now, now);
+        if (!id || !jobs_->run_now(*id, now)) {
+            return std::unexpected(api::ErrorCode::internal);
+        }
+        out.job_ids.push_back(*id);
+        return {};
+    };
+    switch (action) {
+        case GameAction::check: {
+            if (auto r = enqueue(api::ServerJobKind::gog_check); !r) {
+                return std::unexpected(r.error());
+            }
+            return out;
+        }
+        case GameAction::download: {
+            if (!store_.set_choice(pid, "always")) {
+                return std::unexpected(api::ErrorCode::internal);
+            }
+            const auto fresh = store_.new_build(pid);
+            if (!fresh) {
+                return std::unexpected(api::ErrorCode::internal);
+            }
+            // Bez znanego nowego buildu najpierw sprawdzenie; ono kolejkuje pobranie (wybór `always`).
+            if (auto r = enqueue(*fresh ? api::ServerJobKind::gog_ingest : api::ServerJobKind::gog_check);
+                !r) {
+                return std::unexpected(r.error());
+            }
+            return out;
+        }
+        case GameAction::repair: {
+            const auto again = store_.reingest(pid);
+            if (!again) {
+                return std::unexpected(api::ErrorCode::internal);
+            }
+            if (!*again) {
+                return std::unexpected(api::ErrorCode::conflict);  // gra nie jest pobrana
+            }
+            if (auto r = enqueue(api::ServerJobKind::gog_ingest); !r) {
+                return std::unexpected(r.error());
+            }
+            return out;
+        }
+        case GameAction::remove:
+            break;
+    }
+    if (content_ == nullptr) {
+        return std::unexpected(api::ErrorCode::internal);
+    }
+    const auto running = jobs_->active(api::ServerJobKind::gog_ingest, pid);
+    if (!running) {
+        return std::unexpected(api::ErrorCode::internal);
+    }
+    // Trwające pobieranie mogłoby zatwierdzić wersję po usunięciu: najpierw trzeba je anulować.
+    if (*running && (*running)->state == api::ServerJobState::running) {
+        return std::unexpected(api::ErrorCode::conflict);
+    }
+    for (const auto kind : {api::ServerJobKind::gog_ingest, api::ServerJobKind::gog_check}) {
+        const auto job = jobs_->active(kind, pid);
+        if (!job || (*job && !jobs_->cancel((*job)->id, now))) {
+            return std::unexpected(api::ErrorCode::internal);
+        }
+    }
+    if (!store_.set_choice(pid, "never") || !store_.forget_ingest(pid) ||
+        !content_->retire_package("gog:" + pid, now, GogIngest::kGraceMs)) {
+        return std::unexpected(api::ErrorCode::internal);
+    }
+    return out;
 }
 
 GogResult<api::JobsCreated> GogSync::sync(const api::GogSyncRequest& req) {
