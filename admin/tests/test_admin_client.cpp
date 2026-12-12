@@ -145,11 +145,8 @@ TEST_CASE("AdminClient: przejecie archiwum GogGui - start i stan", "[fast][admin
     REQUIRE(started.has_value());
     CHECK(started->root_id == root->id);
     CHECK(c->gog_adopt_status().value().root_id == root->id);  // dalsze fazy idą w tle (test gog_adopt)
-    // Weryfikacja magazynu GOG (5b-4a): stan i ręczne zadanie.
-    const auto verify = c->gog_verify_status();
-    REQUIRE(verify.has_value());
-    CHECK(verify->chunks_total == 0);
-    CHECK_FALSE(verify->scanned_at.has_value());
+    // Weryfikacja magazynu GOG (5b-4a): bez magazynu (przejęcie trwa) stan to 404 (5c-1c); ręczne zadanie.
+    CHECK(c->gog_verify_status().error().status == 404);
     CHECK(c->start_job(api::ServerJobKind::gog_verify).value().kind == api::ServerJobKind::gog_verify);
     std::error_code ec;
     std::filesystem::remove_all(dir, ec);

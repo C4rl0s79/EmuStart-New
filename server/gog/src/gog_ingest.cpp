@@ -109,6 +109,16 @@ bool GogIngest::ready() const {
     return store_->gog_root() && store_ready(*store_->gog_root()) && (!gate_ || gate_());
 }
 
+bool GogIngest::prepare_store() {
+    if (!store_->gog_root() || (gate_ && !gate_())) {
+        return false;
+    }
+    if (!store_ready(*store_->gog_root()) && !create_store(*store_->gog_root())) {
+        return false;
+    }
+    return ready();
+}
+
 fs::path GogIngest::work_dir(const std::string& pid) const {
     return *store_->gog_root() / "work" / pid;
 }

@@ -5,6 +5,31 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-1c — POBIERZ zakłada magazyn GOG, panel mówi, kiedy gry się pobierają (2026-12-12)
+
+Zgłoszenie użytkownika: „serwer sam nie pobiera gier, najpierw musiałem synchronizować listę i po skończeniu nic
+nie robi”. Na świeżym serwerze (bez przejęcia archiwum GogGui) nie ma magazynu GOG, więc POBIERZ zwracało 409 bez
+opisu, a zaplanowane sprawdzenia niczego nie pobierały. Decyzje użytkownika z 2026-12-12: serwer nie musi pobierać
+sam zaraz po synchronizacji, jeśli panel jasno to opisze; nowe gry czekają na swój termin sprawdzenia; przejęcie
+archiwum GogGui jest jednorazowe przy instalacji, a przejęte archiwum jest jedynym magazynem.
+
+- `GogIngest::prepare_store`: zakłada pusty magazyn (`create_store`), gdy go nie ma, przejęcie nie trwa i katalog
+  magazynu jest ustawiony. `GogSync::game_action` (POBIERZ) woła go przed sprawdzeniem gotowości.
+- 409 z akcji na grze ma opis: brak magazynu (trwa przejęcie albo nie da się go utworzyć), gra niepobrana
+  (NAPRAW), trwa pobieranie (USUŃ).
+- Panel: „Pobieranie automatyczne” mówi, kiedy pobierają się nowe gry z listy (przy zaplanowanym sprawdzeniu albo
+  od razu przyciskiem POBIERZ); „Magazyn” bez magazynu: „brak — powstanie przy pierwszym POBIERZ albo przy
+  przejęciu archiwum GogGui”.
+
+Czego NIE dotyka: przejęcia GogGui (nadal wymaga braku magazynu; robione raz przy instalacji), harmonogramu
+sprawdzeń (sloty zostają), klienta.
+
+**Wykonanie (2026-12-12):** wszystkie punkty zrobione. Dodatkowo `GET gog/verify` bez magazynu zwraca 404 „brak
+magazynu GOG” (zwracało 200 ze starym stanem, więc panel nigdy nie widział braku). Testy: `prepare_store` (blokada
+na czas przejęcia, istniejący magazyn zostaje, brak katalogu), `game_action` (tylko POBIERZ zakłada magazyn);
+debug 647/647. Test ręczny na serwerze testowym bez znacznika magazynu: `GET gog/verify` → 404, NAPRAW → 409 z
+opisem, POBIERZ (Tyrian 2000) → 202, magazyn założony, gra pobrana. Wyglądu panelu nie sprawdzano na ekranie.
+
 ### Plan: 5c-1b — odinstalowanie kasuje klucze rejestru utworzone przez instalację (2026-12-12)
 
 Decyzja użytkownika z 2026-12-12 („tak kasuj klucze”) zastępuje „bez kasowania kluczy” z ADR 0010: po

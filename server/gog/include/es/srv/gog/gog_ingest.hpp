@@ -52,6 +52,9 @@ public:
     [[nodiscard]] static bool store_ready(const std::filesystem::path& root);
     // Pusty magazyn GOG (`archive.json`); dla testów i przyszłego tworzenia z panelu.
     [[nodiscard]] static bool create_store(const std::filesystem::path& root);
+    // 5c-1c: ręczne POBIERZ na serwerze bez przejęcia GogGui. Zakłada pusty magazyn, gdy go nie ma, katalog
+    // jest ustawiony i `gate` pozwala (przejęcie nie trwa). Zwraca `ready()`.
+    [[nodiscard]] bool prepare_store();
 
     [[nodiscard]] app::JobStep ingest(app::JobContext& ctx);
     // 5a-9: po publikacji `gog:<pid>` gra w bibliotece i jej opisy (błąd opisów nie przerywa zadania).

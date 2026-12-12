@@ -1009,6 +1009,9 @@ Response AdminDispatcher::handle(const Request& req, std::string_view actor) {
                      [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });
     }
     if (verify_ != nullptr && is(bhttp::verb::get, {"gog", "verify"})) {
+        if (sync_ != nullptr && !sync_->ingest_ready()) {
+            return problem(ErrorCode::not_found, "brak magazynu GOG");  // panel: „powstanie przy POBIERZ”
+        }
         return reply(verify_->status(),
                      [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });
     }
@@ -1036,6 +1039,14 @@ Response AdminDispatcher::handle(const Request& req, std::string_view actor) {
             return problem(ErrorCode::limit_exceeded);  // x-es-max-body: 0
         }
         auto done = sync_->game_action(pid, *action);
+        if (!done && done.error() == ErrorCode::conflict) {
+            return problem(
+                ErrorCode::conflict,
+                !sync_->ingest_ready()
+                    ? "brak magazynu GOG: trwa przejęcie archiwum GogGui albo nie można go utworzyć"
+                : *action == A::repair ? "gra nie jest pobrana"
+                                       : "trwa pobieranie gry: najpierw je anuluj");
+        }
         if (done && *action == A::remove) {
             return no_content();
         }

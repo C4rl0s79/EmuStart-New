@@ -43,6 +43,9 @@ public:
     [[nodiscard]] app::JobStep check(app::JobContext& ctx);
     // 5a-4: `gog_check` kolejkuje `gog_ingest` dla buildu `new`, gdy `ready()` (magazyn GOG istnieje).
     void set_ingest_ready(std::function<bool()> ready) { ingest_ready_ = std::move(ready); }
+    // 5c-1c: zakłada magazyn GOG przy ręcznym POBIERZ (`GogIngest::prepare_store`).
+    void set_prepare_store(std::function<bool()> prepare) { prepare_store_ = std::move(prepare); }
+    [[nodiscard]] bool ingest_ready() const { return ingest_ready_ && ingest_ready_(); }
     // 5a-9: `gog_check` odświeża opisy gry w bibliotece starsze niż 7 dni.
     void set_library(GogLibrary* library) noexcept { library_ = library; }
 
@@ -94,6 +97,7 @@ private:
     std::optional<std::int64_t> last_tick_;
     std::optional<std::int64_t> slotted_days_;  // okres, dla którego sloty są aktualne
     std::function<bool()> ingest_ready_;
+    std::function<bool()> prepare_store_;
     GogLibrary* library_ = nullptr;
     infra::ContentStore* content_ = nullptr;
 };

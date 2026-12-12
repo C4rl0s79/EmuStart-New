@@ -310,7 +310,10 @@ GogResult<api::JobsCreated> GogSync::game_action(std::string_view product_id, Ga
     if (!*p || !(*p)->owned || (*p)->kind != "game") {
         return std::unexpected(api::ErrorCode::not_found);
     }
-    if (!ingest_ready_ || !ingest_ready_()) {
+    if (action == GameAction::download && prepare_store_ && !ingest_ready()) {
+        (void)prepare_store_();  // wynik sprawdza `ingest_ready` niżej
+    }
+    if (!ingest_ready()) {
         return std::unexpected(
             api::ErrorCode::conflict);  // bez magazynu GOG nie ma czego pobierać ani usuwać
     }

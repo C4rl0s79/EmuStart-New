@@ -236,8 +236,12 @@ public:
             if (!report(r))
                 return;
             auto m = gog_map(*r);
-            if (auto v = client_->gog_verify_status()) {  // 404 = brak magazynu GOG: wiersz „—”
+            if (auto v = client_->gog_verify_status()) {
                 m.insert(QStringLiteral("store"), verify_text(*v));
+            } else if (v.error().status == 404) {  // brak magazynu GOG
+                m.insert(QStringLiteral("store"),
+                         QStringLiteral(
+                             "brak — powstanie przy pierwszym POBIERZ albo przy przejęciu archiwum GogGui"));
             }
             if (auto e = client_->gog_extras_folder()) {
                 m.insert(QStringLiteral("extras"),
@@ -347,11 +351,14 @@ AdminState::AdminState(QObject* parent) : QObject(parent) {
 QString AdminState::autoDownloadText(int mode) {
     switch (mode) {
         case 0:
-            return QStringLiteral("nic — serwer sam niczego nie pobiera");
+            return QStringLiteral("nic — serwer sam niczego nie pobiera; grę pobiera przycisk POBIERZ");
         case 1:
-            return QStringLiteral("tylko aktualizacje pobranych gier");
+            return QStringLiteral("tylko aktualizacje pobranych gier; nową grę pobiera przycisk POBIERZ");
         default:
-            return QStringLiteral("wszystkie posiadane gry");
+            return QStringLiteral(
+                "wszystkie posiadane gry; nowe gry z listy przy zaplanowanym sprawdzeniu buildów albo od "
+                "razu "
+                "przyciskiem POBIERZ");
     }
 }
 
