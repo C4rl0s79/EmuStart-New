@@ -153,6 +153,7 @@ TEST_CASE("GOG skrypt: setRegistry - galezie, typy, klucze systemowe", "[fast][c
     CHECK(allowed_subkey(R"(Software\GOG.com\Games\1)"));
     CHECK_FALSE(allowed_subkey(R"(Software\..\SYSTEM)"));
     CHECK_FALSE(allowed_subkey(R"(Software\Policies\x)"));
+    CHECK_FALSE(allowed_subkey(R"(SOFTWARE\Khronos\Vulkan\ImplicitLayers)"));
     CHECK_FALSE(allowed_subkey(R"(Software\Wow6432Node\Microsoft)"));
     CHECK_FALSE(allowed_subkey(R"(Software\\x)"));
     CHECK_FALSE(allowed_subkey("Software"));

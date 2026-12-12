@@ -5,6 +5,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5d — przegląd bezpieczeństwa Etapu 5c (2026-12-12, zaakceptowany w planie bez nadzoru)
+
+- `docs/security/PRZEGLAD-ETAP5C.md`: R5-09 (po ADR 0010) i R5-10 z dowodami, powierzchnia ataku 5c, znaleziska.
+- Poprawki drobne i zgodne z dotychczasowym projektem robione od razu; ryzyka wymagające decyzji — do użytkownika.
+
+Czego NIE dotyka: projektu finalizacji i redist (zmiany wymagające decyzji czekają).
+
+**Wykonanie (2026-12-12):** przegląd zrobiony. Naprawione: `Software\Khronos` (warstwy Vulkan, sterowniki
+OpenCL) zakazany w kluczach HKLM/HKCU skryptów (test). Do decyzji: DLL podłożona obok starego instalatora redist
+w katalogu użytkownika (T-33).
+
 ### Plan: 5c-3 — wybór języków przy instalacji, widoczna konfiguracja gry, NAPRAW (2026-12-12, zaakceptowany w planie bez nadzoru)
 
 Instalacja gry GOG brała zawsze angielski (`default_selection`, shortcut do 5c-3); po pobraniu plików pasek stał
