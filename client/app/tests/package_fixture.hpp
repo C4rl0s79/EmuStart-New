@@ -23,6 +23,7 @@ struct TestFile {
     std::vector<std::string> pieces;  // chunki po kolei
     bool zlib = false;                // chunki ostatni i co drugi od końca skompresowane
     bool keep = false;
+    bool support = false;  // plik wsparcia GOG (`__support/` u klienta)
 };
 
 inline std::int64_t now_ms() {
@@ -75,8 +76,12 @@ inline void publish(Fixture& f, const std::vector<TestFile>& files, const std::s
         fl.size = content.size();
         fl.sha256 = es::crypto::sha256(content);
         if (t.keep) {
-            fl.flags = {es::api::FileFlag::keep};
+            fl.flags.push_back(es::api::FileFlag::keep);
         }
+        if (t.support) {
+            fl.flags.push_back(es::api::FileFlag::support);
+        }
+        std::ranges::sort(fl.flags);
         out.push_back(std::move(fl));
     }
     const auto m = mf::make_manifest(mf::Unit{es::api::UnitKind::depot, "u"}, out);

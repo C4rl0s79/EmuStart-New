@@ -2,6 +2,7 @@
 
 #include <boost/beast/http/verb.hpp>
 
+#include <algorithm>
 #include <utility>
 
 namespace es::cli::app {
@@ -75,7 +76,57 @@ ClientResult<void> GameActions::install(const GameView& game, const InstallOptio
     if (!pkg) {
         return std::unexpected(std::move(pkg.error()));
     }
-    return installer_->install(*pkg, {}, {}, options);
+    const bool gog = pkg->starts_with("gog:");
+    std::vector<std::string> deps;
+    if (gog) {
+        auto req = installer_->requires_of(*pkg);
+        if (!req) {
+            return std::unexpected(std::move(req.error()));
+        }
+        deps = std::move(*req);
+        for (const std::string& dep : deps) {
+            auto state = installer_->state_of(dep);
+            if (!state) {
+                return std::unexpected(std::move(state.error()));
+            }
+            if (*state == std::optional<std::string>("installed")) {
+                continue;
+            }
+            std::string dir = "redist/" + dep.substr(dep.find(':') + 1);
+            if (auto r = installer_->install(dep, dir, {}, options); !r) {
+                return r;
+            }
+        }
+    }
+    if (auto r = installer_->install(*pkg, {}, {}, options); !r) {
+        return r;
+    }
+    if (!gog) {
+        return {};
+    }
+    if (auto r = finalizer_->add_requires(*pkg, deps); !r) {
+        return r;
+    }
+    auto installed = installer_->installed(*pkg);
+    if (!installed) {
+        return std::unexpected(std::move(installed.error()));
+    }
+    GogInstallInfo info;
+    info.product_id = pkg->substr(4);
+    info.title = game.details.title;
+    info.app = installer_->dir_of(installed->first);
+    if (auto tasks = launcher_->tasks(*pkg); tasks && !tasks->empty()) {
+        const auto primary = std::ranges::find_if(*tasks, [](const LaunchTask& t) { return t.primary; });
+        const LaunchTask& t = primary != tasks->end() ? *primary : tasks->front();
+        info.exe = t.path;
+        info.arguments = t.arguments;
+        info.working_dir = t.working_dir;
+    }
+    auto done = finalizer_->finalize(*pkg, info);
+    if (!done) {
+        return std::unexpected(std::move(done.error()));
+    }
+    return {};
 }
 
 ClientResult<PlayResult> GameActions::play(const GameView& game) {
@@ -103,7 +154,31 @@ ClientResult<void> GameActions::uninstall(const GameView& game) {
     if (!pkg) {
         return std::unexpected(std::move(pkg.error()));
     }
-    return installer_->uninstall(*pkg);
+    if (!pkg->starts_with("gog:")) {
+        return installer_->uninstall(*pkg);
+    }
+    auto installed = installer_->installed(*pkg);
+    if (!installed) {
+        return installer_->uninstall(*pkg);  // przerwana instalacja: bez finalizacji do cofnięcia
+    }
+    auto deps = finalizer_->undo(*pkg, installer_->dir_of(installed->first));
+    if (!deps) {
+        return std::unexpected(std::move(deps.error()));
+    }
+    if (auto r = installer_->uninstall(*pkg); !r) {
+        return r;
+    }
+    if (auto r = finalizer_->forget(*pkg); !r) {
+        return r;
+    }
+    for (const std::string& dep : *deps) {
+        auto users = finalizer_->users_of(dep, *pkg);
+        if (users && *users == 0) {
+            [[maybe_unused]] const auto removed =
+                installer_->uninstall(dep);  // zostaje do następnej deinstalacji
+        }
+    }
+    return {};
 }
 
 }  // namespace es::cli::app

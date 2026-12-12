@@ -1,0 +1,697 @@
+#include "es/cli/app/gog_finalizer.hpp"
+
+#include "es/common/error_text.hpp"
+#include "es/crypto/random.hpp"
+
+#include <boost/json.hpp>
+#include <windows.h>
+
+#include <algorithm>
+#include <chrono>
+#include <format>
+#include <fstream>
+#include <iterator>
+#include <system_error>
+#include <utility>
+
+namespace es::cli::app {
+
+namespace {
+
+namespace fs = std::filesystem;
+namespace json = boost::json;
+
+constexpr std::int64_t kHklmIdx = 900'000;
+constexpr std::int64_t kDoneIdx = 1'000'000;
+constexpr std::int64_t kRequiresIdx = 2'000'000;
+
+std::unexpected<ClientError> fail(ClientErrc code, std::string message) {
+    return std::unexpected(ClientError{code, std::move(message)});
+}
+
+std::unexpected<ClientError> from_db(const db::DbError& e) {
+    return fail(ClientErrc::storage, "baza klienta: " + e.message);
+}
+
+std::string utf8(const fs::path& p) {
+    const std::u8string u = p.u8string();
+    return {u.begin(), u.end()};
+}
+
+fs::path from_utf8(std::string_view s) {
+    return fs::path(std::u8string(s.begin(), s.end()));
+}
+
+std::string lower(std::string s) {
+    std::ranges::transform(s, s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return s;
+}
+
+// Ścieżka w bazie bez części zależnej od komputera (ADR 0014): `{app}/…` albo folder użytkownika.
+std::vector<std::pair<std::string, fs::path>> bases(const ScriptFolders& f) {
+    return {{"{app}", f.app},
+            {"{userdocs}", f.documents},
+            {"{userappdata}", f.app_data},
+            {"{localappdata}", f.local_app_data},
+            {"{savedgames}", f.saved_games}};
+}
+
+std::optional<std::string> token_of(const fs::path& p, const ScriptFolders& f) {
+    for (const auto& [name, base] : bases(f)) {
+        if (path_inside(p, base)) {
+            return name + "/" + utf8(p.lexically_normal().lexically_relative(base.lexically_normal()));
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<fs::path> path_of_token(std::string_view token, const ScriptFolders& f) {
+    const std::size_t slash = token.find('/');
+    if (slash == std::string_view::npos) {
+        return std::nullopt;
+    }
+    for (const auto& [name, base] : bases(f)) {
+        if (token.substr(0, slash) == name && !base.empty()) {
+            fs::path p = (base / from_utf8(token.substr(slash + 1))).lexically_normal();
+            return path_inside(p, base) ? std::optional(p) : std::nullopt;
+        }
+    }
+    return std::nullopt;
+}
+
+// Żaden składnik od folderu bazowego do `p` nie jest punktem ponownej analizy (T-38).
+bool reparse_free(const fs::path& p, const ScriptFolders& f) {
+    for (const auto& [name, base] : bases(f)) {
+        if (!path_inside(p, base)) {
+            continue;
+        }
+        fs::path cur = base.lexically_normal();
+        for (const fs::path& part : p.lexically_normal().lexically_relative(cur)) {
+            cur /= part;
+            const DWORD a = GetFileAttributesW(cur.c_str());
+            if (a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+    return false;
+}
+
+std::optional<std::string> read_all(const fs::path& p, std::uintmax_t limit) {
+    std::ifstream in(p, std::ios::binary | std::ios::ate);
+    const auto size = in.tellg();
+    if (!in || size < 0 || static_cast<std::uintmax_t>(size) > limit) {
+        return std::nullopt;
+    }
+    std::string out(static_cast<std::size_t>(size), '\0');
+    in.seekg(0);
+    in.read(out.data(), static_cast<std::streamsize>(out.size()));
+    return in ? std::optional(std::move(out)) : std::nullopt;
+}
+
+bool same_content(const fs::path& a, const fs::path& b) {
+    constexpr std::uintmax_t kLimit = 64U << 20U;  // większe pliki: zawsze kopia
+    const auto x = read_all(a, kLimit);
+    const auto y = read_all(b, kLimit);
+    return x && y && *x == *y;
+}
+
+bool write_all(const fs::path& p, std::string_view bytes) {
+    std::ofstream out(p, std::ios::binary | std::ios::trunc);
+    out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    return out.good();
+}
+
+json::value reg_json(const RegValue& v) {
+    std::string hex;
+    if (v.type == RegType::binary) {
+        static constexpr std::string_view kHex = "0123456789abcdef";
+        for (const unsigned char c : v.data) {
+            hex += kHex[c >> 4U];
+            hex += kHex[c & 0xFU];
+        }
+    }
+    return json::object{{"hive", v.hive == RegHive::hklm ? "hklm" : "hkcu"},
+                        {"subkey", v.subkey},
+                        {"name", v.name},
+                        {"type", static_cast<int>(v.type)},
+                        {"data", v.type == RegType::binary ? hex : v.data},
+                        {"wow64", v.wow64}};
+}
+
+std::optional<RegValue> reg_of(const json::value& j) {
+    if (!j.is_object()) {
+        return std::nullopt;
+    }
+    const auto& o = j.as_object();
+    const auto str = [&](const char* k) -> std::string {
+        const auto* v = o.if_contains(k);
+        return v != nullptr && v->is_string() ? std::string(v->as_string()) : std::string{};
+    };
+    RegValue r;
+    r.hive = str("hive") == "hklm" ? RegHive::hklm : RegHive::hkcu;
+    r.subkey = str("subkey");
+    r.name = str("name");
+    const auto* t = o.if_contains("type");
+    const std::int64_t type = t != nullptr && t->is_int64() ? t->as_int64() : 0;
+    if (type < 0 || type > 3) {
+        return std::nullopt;
+    }
+    r.type = static_cast<RegType>(type);
+    r.data = str("data");
+    if (r.type == RegType::binary) {
+        std::string bytes;
+        for (std::size_t i = 0; i + 1 < r.data.size(); i += 2) {
+            bytes += static_cast<char>(std::stoi(r.data.substr(i, 2), nullptr, 16));
+        }
+        r.data = std::move(bytes);
+    }
+    const auto* w = o.if_contains("wow64");
+    r.wow64 = w != nullptr && w->is_bool() && w->as_bool();
+    return check_reg_value(r) ? std::optional(std::move(r)) : std::nullopt;
+}
+
+std::string now_text() {
+    const auto t = std::chrono::current_zone()->to_local(std::chrono::system_clock::now());
+    return std::format("{:%Y-%m-%d %H:%M:%S}", std::chrono::floor<std::chrono::seconds>(t));
+}
+
+std::wstring wide(std::string_view s) {
+    if (s.empty()) {
+        return {};
+    }
+    const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
+    std::wstring out(static_cast<std::size_t>(n), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), out.data(), n);
+    return out;
+}
+
+}  // namespace
+
+ClientResult<std::vector<GogFinalizer::Step>> GogFinalizer::steps(const std::string& package_id) {
+    auto s = db_->prepare(
+        "SELECT idx, kind, args_json, undo_json, needs_uac, state FROM finalize_steps WHERE package_id = ?1 "
+        "ORDER BY idx");
+    if (!s || !s->bind_text(1, package_id)) {
+        return fail(ClientErrc::storage, "baza klienta: odczyt kroków finalizacji");
+    }
+    std::vector<Step> out;
+    for (;;) {
+        auto row = s->step();
+        if (!row) {
+            return from_db(row.error());
+        }
+        if (!*row) {
+            return out;
+        }
+        out.push_back({s->column_int(0), s->column_text(1), s->column_text(2), s->column_text(3),
+                       s->column_int(4) != 0, s->column_text(5)});
+    }
+}
+
+ClientResult<void> GogFinalizer::put(const std::string& package_id, const Step& st) {
+    auto s = db_->prepare(
+        "INSERT OR REPLACE INTO finalize_steps(package_id, idx, kind, args_json, undo_json, needs_uac, "
+        "state) "
+        "VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7)");
+    if (!s || !s->bind_text(1, package_id) || !s->bind_int(2, st.idx) || !s->bind_text(3, st.kind) ||
+        !s->bind_text(4, st.args_json) || !s->bind_text(5, st.undo_json) ||
+        !s->bind_int(6, st.needs_uac ? 1 : 0) || !s->bind_text(7, st.state)) {
+        return fail(ClientErrc::storage, "baza klienta: zapis kroku finalizacji");
+    }
+    if (auto r = s->step(); !r) {
+        return from_db(r.error());
+    }
+    return {};
+}
+
+ClientResult<void> GogFinalizer::drop(const std::string& package_id) {
+    auto s = db_->prepare("DELETE FROM finalize_steps WHERE package_id = ?1 AND kind <> 'requires'");
+    if (!s || !s->bind_text(1, package_id)) {
+        return fail(ClientErrc::storage, "baza klienta: usuwanie kroków finalizacji");
+    }
+    if (auto r = s->step(); !r) {
+        return from_db(r.error());
+    }
+    return {};
+}
+
+ClientResult<void> GogFinalizer::add_requires(const std::string& package_id,
+                                              const std::vector<std::string>& requires_) {
+    std::int64_t idx = kRequiresIdx;
+    for (const std::string& dep : requires_) {
+        if (auto r = put(package_id, {idx++, "requires", json::serialize(json::object{{"package", dep}}),
+                                      "{}", false, "done"});
+            !r) {
+            return r;
+        }
+    }
+    return {};
+}
+
+ClientResult<void> GogFinalizer::forget(const std::string& package_id) {
+    auto s = db_->prepare("DELETE FROM finalize_steps WHERE package_id = ?1");
+    if (!s || !s->bind_text(1, package_id)) {
+        return fail(ClientErrc::storage, "baza klienta: usuwanie kroków finalizacji");
+    }
+    if (auto r = s->step(); !r) {
+        return from_db(r.error());
+    }
+    return {};
+}
+
+ClientResult<std::int64_t> GogFinalizer::users_of(const std::string& dependency, const std::string& except) {
+    auto s = db_->prepare(
+        "SELECT COUNT(DISTINCT package_id) FROM finalize_steps WHERE kind = 'requires' AND args_json = ?1 "
+        "AND package_id <> ?2");
+    if (!s || !s->bind_text(1, json::serialize(json::object{{"package", dependency}})) ||
+        !s->bind_text(2, except)) {
+        return fail(ClientErrc::storage, "baza klienta: licznik zależności");
+    }
+    auto row = s->step();
+    if (!row) {
+        return from_db(row.error());
+    }
+    return *row ? s->column_int(0) : 0;
+}
+
+ClientResult<std::optional<bool>> GogFinalizer::state(const std::string& package_id) {
+    auto all = steps(package_id);
+    if (!all) {
+        return std::unexpected(std::move(all.error()));
+    }
+    if (std::ranges::none_of(*all, [](const Step& s) { return s.kind == "done"; })) {
+        return std::optional<bool>{};
+    }
+    return std::optional<bool>(
+        std::ranges::any_of(*all, [](const Step& s) { return s.kind == "hklm" && s.state == "pending"; }));
+}
+
+void GogFinalizer::write_log(const std::string& package_id, const std::vector<std::string>& lines) const {
+    std::error_code ec;
+    const fs::path dir = root_.data() / "logs";
+    fs::create_directories(dir, ec);
+    std::string name = package_id;
+    std::ranges::replace(name, ':', '-');
+    std::ofstream out(dir / ("finalize-" + name + ".log"), std::ios::binary | std::ios::app);
+    for (const std::string& l : lines) {
+        out << now_text() << ' ' << l << "\r\n";
+    }
+}
+
+ClientResult<bool> GogFinalizer::import_hklm(const std::vector<RegValue>& values, bool remove,
+                                             std::vector<std::string>& log) {
+    const std::wstring text = wide(reg_file(values, remove));
+    std::string bytes = "\xFF\xFE";  // BOM UTF-16LE: format `reg.exe import`
+    for (const wchar_t c : text) {
+        bytes += static_cast<char>(static_cast<unsigned>(c) & 0xFFU);
+        bytes += static_cast<char>((static_cast<unsigned>(c) >> 8U) & 0xFFU);
+    }
+    auto token = crypto::random_token(16);
+    if (!token) {
+        return fail(ClientErrc::disk, "losowa nazwa katalogu tymczasowego");
+    }
+    std::error_code ec;
+    const fs::path tmp = root_.data() / "tmp";
+    fs::create_directories(tmp, ec);
+    const fs::path dir = tmp / *token;
+    if (!fs::create_directory(dir, ec) || ec) {
+        return fail(ClientErrc::disk, "katalog tymczasowy już istnieje albo nie powstał");
+    }
+    const fs::path file = dir / "es-finalize.reg";
+    // CREATE_NEW i jeden uchwyt od utworzenia do końca `reg.exe`: bez zapisu i usunięcia przez inne procesy.
+    HANDLE h = CreateFileW(file.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_NEW,
+                           FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) {
+        fs::remove(dir, ec);
+        return fail(ClientErrc::disk, "plik .reg nie powstał");
+    }
+    const auto cleanup = [&] {
+        CloseHandle(h);
+        fs::remove(file, ec);
+        fs::remove(dir, ec);
+    };
+    DWORD n = 0;
+    std::string back(bytes.size(), '\0');
+    DWORD got = 0;
+    if (WriteFile(h, bytes.data(), static_cast<DWORD>(bytes.size()), &n, nullptr) == 0 || n != bytes.size() ||
+        FlushFileBuffers(h) == 0 || SetFilePointer(h, 0, nullptr, FILE_BEGIN) == INVALID_SET_FILE_POINTER ||
+        ReadFile(h, back.data(), static_cast<DWORD>(back.size()), &got, nullptr) == 0 || got != back.size() ||
+        back != bytes) {
+        cleanup();
+        return fail(ClientErrc::disk, "plik .reg zmieniony przed importem");
+    }
+    wchar_t sys[MAX_PATH] = {};
+    const UINT len = GetSystemDirectoryW(sys, MAX_PATH);                // NOLINT(*-array-to-pointer-decay)
+    const fs::path reg = fs::path(std::wstring(sys, len)) / "reg.exe";  // NOLINT(*-array-to-pointer-decay)
+    const ElevatedRun run = elevate_(reg, L"import \"" + file.wstring() + L"\"");
+    cleanup();
+    if (!run.launched) {
+        log.emplace_back("HKLM: odmowa w oknie UAC, wpisy do ponowienia");
+        return false;
+    }
+    if (run.exit_code != 0) {
+        return fail(ClientErrc::disk, "reg.exe import zakończył się kodem " + std::to_string(run.exit_code));
+    }
+    if (!remove) {
+        for (const RegValue& v : values) {
+            const auto now = registry_->read(v);
+            if (!now || now->data != v.data || now->type != v.type) {
+                log.push_back("HKLM: po imporcie inna wartość " + v.subkey + "\\" + v.name);
+            }
+        }
+    }
+    return true;
+}
+
+ClientResult<FinalizeResult> GogFinalizer::finalize(const std::string& package_id,
+                                                    const GogInstallInfo& info) {
+    FinalizeResult res;
+    auto prev = steps(package_id);
+    if (!prev) {
+        return std::unexpected(std::move(prev.error()));
+    }
+    if (std::ranges::any_of(*prev, [](const Step& s) { return s.kind == "done"; })) {
+        for (Step st : *prev) {
+            if (st.kind != "hklm" || st.state != "pending") {
+                continue;
+            }
+            std::vector<RegValue> values;
+            for (const auto& j : json::parse(st.args_json).as_array()) {
+                if (auto v = reg_of(j)) {
+                    values.push_back(std::move(*v));
+                }
+            }
+            auto ok = import_hklm(values, false, res.log);
+            if (!ok) {
+                return std::unexpected(std::move(ok.error()));
+            }
+            res.hklm_pending = !*ok;
+            if (*ok) {
+                st.state = "done";
+                if (auto r = put(package_id, st); !r) {
+                    return std::unexpected(std::move(r.error()));
+                }
+            }
+        }
+        write_log(package_id, res.log);
+        return res;
+    }
+    if (std::ranges::any_of(*prev, [](const Step& s) { return s.kind != "requires"; })) {
+        res.log.emplace_back("przerwana wcześniejsza finalizacja: cofam jej kroki");
+        auto undone = undo(package_id, info.app);
+        if (!undone) {
+            return std::unexpected(std::move(undone.error()));
+        }
+    }
+
+    ScriptFolders f = folders_(info.app);
+    f.app = info.app;
+    std::vector<ScriptStep> plan;
+    const fs::path script = info.app / ("goggame-" + info.product_id + ".script");
+    std::error_code ec;
+    if (fs::is_regular_file(script, ec) && !fs::is_symlink(script, ec)) {
+        const auto text = read_all(script, kMaxScriptBytes);
+        if (!text) {
+            return fail(ClientErrc::disk, "odczyt skryptu gry");
+        }
+        auto planned = plan_script(*text, f, info.product_id);
+        if (!planned) {
+            return std::unexpected(std::move(planned.error()));
+        }
+        plan = std::move(*planned);
+    }
+
+    std::vector<RegValue> hklm;
+    std::int64_t idx = 0;
+    for (const ScriptStep& st : plan) {
+        Step row{++idx, "", "{}", "{}", false, "done"};
+        json::array created;
+        const auto created_file = [&](const fs::path& p) {
+            if (auto t = token_of(p, f)) {
+                created.emplace_back(*t);
+            }
+        };
+        const auto safe = [&](const fs::path& p) -> ClientResult<void> {
+            if (!reparse_free(p, f)) {
+                return fail(ClientErrc::disk, "punkt ponownej analizy w ścieżce: " + utf8(p));
+            }
+            return {};
+        };
+        switch (st.kind) {
+            case ScriptStep::Kind::copy: {
+                row.kind = "copy";
+                fs::path src = st.source;
+                const fs::path support_app = f.support() / "app";
+                if (!fs::exists(src, ec) && path_inside(src, support_app)) {
+                    // {supportDir}/app/… — te pliki mogą leżeć w katalogu gry
+                    src = f.app / src.lexically_normal().lexically_relative(support_app.lexically_normal());
+                }
+                if (!st.folder && !fs::is_regular_file(src, ec)) {
+                    // skrypt wskazuje miejsce sprzed przebudowy paczki: ten sam plik gdzie indziej w grze
+                    std::vector<fs::path> hits;
+                    ec.clear();
+                    for (auto it = fs::recursive_directory_iterator(f.app, ec); !ec && it != fs::end(it);
+                         it.increment(ec)) {
+                        if (it->is_regular_file(ec) &&
+                            lower(utf8(it->path().filename())) == lower(utf8(src.filename()))) {
+                            hits.push_back(it->path());
+                        }
+                    }
+                    std::ranges::sort(hits);
+                    if (!hits.empty()) {
+                        src = hits.front();
+                    }
+                }
+                std::vector<std::pair<fs::path, fs::path>> pairs;
+                if (st.folder && fs::is_directory(src, ec)) {
+                    std::error_code same;
+                    if (fs::equivalent(src, st.target, same)) {
+                        res.log.emplace_back("supportData: pliki już w katalogu gry");
+                    } else {
+                        ec.clear();
+                        for (auto it = fs::recursive_directory_iterator(src, ec); !ec && it != fs::end(it);
+                             it.increment(ec)) {
+                            if (it->is_regular_file(ec)) {
+                                pairs.emplace_back(it->path(),
+                                                   st.target / it->path().lexically_relative(src));
+                            }
+                        }
+                    }
+                } else if (!st.folder && fs::is_regular_file(src, ec)) {
+                    const bool into = fs::is_directory(st.target, ec) || !st.target.has_extension();
+                    pairs.emplace_back(src, into ? st.target / src.filename() : st.target);
+                } else {
+                    return fail(ClientErrc::disk, "supportData: brak źródła " + utf8(st.source));
+                }
+                for (const auto& [from, to] : pairs) {
+                    if ((st.keep && fs::exists(to, ec)) || same_content(from, to)) {
+                        continue;
+                    }
+                    if (auto s = safe(to); !s) {
+                        return std::unexpected(std::move(s.error()));
+                    }
+                    const bool fresh = !fs::exists(to, ec);
+                    fs::create_directories(to.parent_path(), ec);
+                    fs::copy_file(from, to, fs::copy_options::overwrite_existing, ec);
+                    if (ec) {
+                        return fail(ClientErrc::disk, "kopia " + utf8(to) + ": " + common::error_text(ec));
+                    }
+                    if (fresh) {
+                        created_file(to);
+                    }
+                }
+                res.log.push_back("supportData " + utf8(src.filename()));
+                break;
+            }
+            case ScriptStep::Kind::make_folder: {
+                row.kind = "folder";
+                if (auto s = safe(st.target); !s) {
+                    return std::unexpected(std::move(s.error()));
+                }
+                std::vector<fs::path> made;
+                for (fs::path p = st.target; !fs::exists(p, ec) && p.has_relative_path();
+                     p = p.parent_path()) {
+                    made.push_back(p);
+                }
+                fs::create_directories(st.target, ec);
+                if (ec) {
+                    return fail(ClientErrc::disk,
+                                "folder " + utf8(st.target) + ": " + common::error_text(ec));
+                }
+                for (const fs::path& p : made) {
+                    created_file(p);
+                }
+                res.log.push_back("folder " + utf8(st.target.filename()));
+                break;
+            }
+            case ScriptStep::Kind::set_ini:
+            case ScriptStep::Kind::save_to_file: {
+                const bool ini = st.kind == ScriptStep::Kind::set_ini;
+                row.kind = ini ? "ini" : "file";
+                if (auto s = safe(st.target); !s) {
+                    return std::unexpected(std::move(s.error()));
+                }
+                const bool fresh = !fs::exists(st.target, ec);
+                std::string content = st.value;
+                if (ini) {
+                    const auto old = fresh ? std::optional<std::string>("") : read_all(st.target, 16U << 20U);
+                    if (!old) {
+                        return fail(ClientErrc::disk, "odczyt " + utf8(st.target));
+                    }
+                    content = ini_set(*old, st.section, st.key, st.value);
+                } else if (!fresh) {
+                    SetFileAttributesW(st.target.c_str(),
+                                       FILE_ATTRIBUTE_NORMAL);  // attrib +r z poprzedniej gry
+                }
+                fs::create_directories(st.target.parent_path(), ec);
+                if (!write_all(st.target, content)) {
+                    return fail(ClientErrc::disk, "zapis " + utf8(st.target));
+                }
+                if (fresh) {
+                    created_file(st.target);
+                }
+                res.log.push_back(row.kind + " " + utf8(st.target.filename()));
+                break;
+            }
+            case ScriptStep::Kind::registry: {
+                if (st.reg.hive == RegHive::hklm) {
+                    hklm.push_back(st.reg);
+                    --idx;
+                    continue;
+                }
+                row.kind = "hkcu";
+                const auto before = registry_->read(st.reg);
+                if (!registry_->write_user(st.reg)) {
+                    return fail(ClientErrc::disk, "zapis HKCU\\" + st.reg.subkey + "\\" + st.reg.name);
+                }
+                row.args_json = json::serialize(reg_json(st.reg));
+                row.undo_json = json::serialize(
+                    json::object{{"prev", before ? reg_json(*before) : json::value(nullptr)}});
+                res.log.push_back("HKCU\\" + st.reg.subkey + " " + st.reg.name);
+                if (auto r = put(package_id, row); !r) {
+                    return std::unexpected(std::move(r.error()));
+                }
+                continue;
+            }
+            case ScriptStep::Kind::save_path:
+                row.kind = "save_path";
+                row.args_json = json::serialize(json::object{{"path", token_of(st.target, f).value_or("")}});
+                break;
+            case ScriptStep::Kind::skipped:
+                row.kind = "skipped";
+                row.args_json = json::serialize(json::object{{"note", st.note}});
+                res.log.push_back("pominięte: " + st.note);
+                break;
+        }
+        if (row.kind != "save_path" && row.kind != "skipped") {
+            row.undo_json = json::serialize(json::object{{"created", std::move(created)}});
+        }
+        if (auto r = put(package_id, row); !r) {
+            return std::unexpected(std::move(r.error()));
+        }
+    }
+
+    // Wartości instalatora GOG; ta, którą ustawia sam skrypt, ma pierwszeństwo.
+    GogInstallInfo gi = info;
+    if (gi.install_date.empty()) {
+        gi.install_date = now_text();
+    }
+    for (RegValue& v : gog_install_values(gi)) {
+        const bool own = std::ranges::any_of(hklm, [&](const RegValue& s) {
+            return lower(s.subkey) == lower(v.subkey) && lower(s.name) == lower(v.name);
+        });
+        if (!own) {
+            hklm.push_back(std::move(v));
+        }
+    }
+    json::array values;
+    for (const RegValue& v : hklm) {
+        values.push_back(reg_json(v));
+    }
+    Step hk{kHklmIdx, "hklm", json::serialize(values), "{}", true, "pending"};
+    if (auto r = put(package_id, hk); !r) {
+        return std::unexpected(std::move(r.error()));
+    }
+    auto imported = import_hklm(hklm, false, res.log);
+    if (!imported) {
+        return std::unexpected(std::move(imported.error()));
+    }
+    res.hklm_pending = !*imported;
+    if (*imported) {
+        hk.state = "done";
+        if (auto r = put(package_id, hk); !r) {
+            return std::unexpected(std::move(r.error()));
+        }
+        res.log.push_back("HKLM: " + std::to_string(hklm.size()) + " wartości");
+    }
+    if (auto r = put(package_id, {kDoneIdx, "done", "{}", "{}", false, "done"}); !r) {
+        return std::unexpected(std::move(r.error()));
+    }
+    write_log(package_id, res.log);
+    return res;
+}
+
+ClientResult<std::vector<std::string>> GogFinalizer::undo(const std::string& package_id,
+                                                          const fs::path& app) {
+    auto all = steps(package_id);
+    if (!all) {
+        return std::unexpected(std::move(all.error()));
+    }
+    ScriptFolders f = folders_(app);
+    f.app = app;
+    std::vector<std::string> log;
+    std::vector<std::string> requires_;
+    std::error_code ec;
+    for (auto it = all->rbegin(); it != all->rend(); ++it) {
+        const Step& st = *it;
+        boost::system::error_code jec;
+        const json::value args = json::parse(st.args_json, jec);
+        const json::value undo = json::parse(st.undo_json, jec);
+        if (st.kind == "requires") {
+            if (args.is_object() && args.as_object().contains("package") &&
+                args.as_object().at("package").is_string()) {
+                requires_.emplace_back(args.as_object().at("package").as_string());
+            }
+        } else if (st.kind == "hkcu") {
+            const auto set = reg_of(args);
+            const json::value* prev = undo.is_object() ? undo.as_object().if_contains("prev") : nullptr;
+            const auto before = prev != nullptr ? reg_of(*prev) : std::nullopt;
+            if (set && !(before ? registry_->write_user(*before) : registry_->remove_user(*set))) {
+                log.push_back("HKCU: nie przywrócono " + set->subkey + "\\" + set->name);
+            }
+        } else if (st.kind == "hklm" && st.state == "done") {
+            std::vector<RegValue> values;
+            if (args.is_array()) {
+                for (const auto& j : args.as_array()) {
+                    if (auto v = reg_of(j)) {
+                        values.push_back(std::move(*v));
+                    }
+                }
+            }
+            auto removed = import_hklm(values, true, log);
+            if (!removed || !*removed) {
+                log.emplace_back("HKLM: wpisy gry zostały w rejestrze");
+            }
+        } else if (undo.is_object() && undo.as_object().contains("created") &&
+                   undo.as_object().at("created").is_array()) {
+            for (const auto& t : undo.as_object().at("created").as_array()) {
+                if (!t.is_string()) {
+                    continue;
+                }
+                const auto p = path_of_token(t.as_string(), f);
+                if (p && reparse_free(*p, f)) {
+                    fs::remove(*p, ec);  // folder: tylko pusty
+                }
+            }
+        }
+    }
+    if (auto r = drop(package_id); !r) {
+        return std::unexpected(std::move(r.error()));
+    }
+    write_log(package_id, log);
+    return requires_;
+}
+
+}  // namespace es::cli::app

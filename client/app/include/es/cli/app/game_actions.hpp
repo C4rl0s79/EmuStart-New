@@ -4,6 +4,7 @@
 // uruchomienie zadania głównego z wysyłką sesji, deinstalacja. Bez Qt; wołane z wątku roboczego klienta.
 
 #include "es/api/dto.hpp"
+#include "es/cli/app/gog_finalizer.hpp"
 #include "es/cli/app/launcher.hpp"
 #include "es/cli/app/package_installer.hpp"
 
@@ -24,19 +25,24 @@ struct GameView {
 
 class GameActions {
 public:
-    GameActions(Session& session, PackageInstaller& installer, Launcher& launcher) noexcept
-        : session_(&session), installer_(&installer), launcher_(&launcher) {}
+    GameActions(Session& session, PackageInstaller& installer, Launcher& launcher,
+                GogFinalizer& finalizer) noexcept
+        : session_(&session), installer_(&installer), launcher_(&launcher), finalizer_(&finalizer) {}
 
     [[nodiscard]] ClientResult<GameView> view(std::int64_t game_id);
+    // Gra GOG: najpierw zależności (`gogr:*` do `redist/<id>`, tylko pliki), po plikach gry finalizacja
+    // (ADR 0010). Odmowa UAC nie jest błędem: gra działa, wpisy HKLM czekają na ponowienie.
     [[nodiscard]] ClientResult<void> install(const GameView& game, const InstallOptions& options = {});
     // Zadanie główne; czeka na koniec gry, potem wysyła sesje (błąd wysyłki nie psuje wyniku gry).
     [[nodiscard]] ClientResult<PlayResult> play(const GameView& game);
+    // Gra GOG: cofa finalizację, usuwa pliki, potem zależności nieużywane już przez inne gry.
     [[nodiscard]] ClientResult<void> uninstall(const GameView& game);
 
 private:
     Session* session_;
     PackageInstaller* installer_;
     Launcher* launcher_;
+    GogFinalizer* finalizer_;
 };
 
 // Bloki opisu (`DescriptionBlock`) jako zwykły tekst; punkty list z „• ”.

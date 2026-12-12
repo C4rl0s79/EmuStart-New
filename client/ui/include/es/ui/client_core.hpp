@@ -85,6 +85,8 @@ private:
     std::unique_ptr<cli::app::LibrarySync> sync_;
     std::unique_ptr<cli::app::PackageInstaller> installer_;
     std::unique_ptr<cli::app::Launcher> launcher_;
+    cli::app::WindowsRegistry registry_;
+    std::unique_ptr<cli::app::GogFinalizer> finalizer_;
     std::unique_ptr<cli::app::GameActions> actions_;
     std::unique_ptr<net::EventsClient> events_;
     std::unique_ptr<cli::infra::UpdateStore> updates_;

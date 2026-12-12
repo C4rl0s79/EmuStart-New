@@ -99,7 +99,9 @@ void ClientCore::openSession() {
     session_ = std::make_unique<app::Session>(std::move(*id));
     installer_ = std::make_unique<app::PackageInstaller>(*session_, *db_, *client_root_);
     launcher_ = std::make_unique<app::Launcher>(*session_, *installer_, *db_);
-    actions_ = std::make_unique<app::GameActions>(*session_, *installer_, *launcher_);
+    finalizer_ = std::make_unique<app::GogFinalizer>(*db_, *client_root_, registry_, app::run_elevated,
+                                                     app::system_folders);
+    actions_ = std::make_unique<app::GameActions>(*session_, *installer_, *launcher_, *finalizer_);
     sync_ = std::make_unique<app::LibrarySync>(*session_, *cache_);
     scheduler_ = std::make_unique<app::UpdateScheduler>(*installer_, *updates_);
     approvals_ = std::make_unique<app::DeviceApprovals>(*session_);

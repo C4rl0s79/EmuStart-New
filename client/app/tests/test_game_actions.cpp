@@ -1,5 +1,6 @@
 // GameActions przeciw prawdziwemu es-server w procesie testu: gra GOG z `gog_product_id` 7 i opisem, pakiet
 // `gog:7` z programem testowym jako grą.
+#include "gog_fakes.hpp"
 #include "package_fixture.hpp"
 
 #include "es/cli/app/game_actions.hpp"
@@ -43,6 +44,9 @@ struct Client {
     infra::ClientRoot root;
     app::PackageInstaller installer;
     app::Launcher launcher;
+    FakeRegistry registry;
+    int uac = 0;  // okna UAC; każde odrzucone przez „użytkownika”
+    app::GogFinalizer finalizer;
     app::GameActions actions;
 
     explicit Client(Fixture& f)
@@ -51,7 +55,14 @@ struct Client {
           root(infra::ClientRoot::open(f.dir.path / "klient").value()),
           installer(session, db, root),
           launcher(session, installer, db),
-          actions(session, installer, launcher) {}
+          finalizer(
+              db, root, registry,
+              [this](const fs::path&, const std::wstring&) {
+                  ++uac;
+                  return app::ElevatedRun{};
+              },
+              [](const fs::path&) { return app::ScriptFolders{}; }),
+          actions(session, installer, launcher, finalizer) {}
 };
 
 }  // namespace
@@ -69,7 +80,15 @@ TEST_CASE("GameActions: szczegoly z opisem, instalacja do games/<install_dir>, g
                                                              {"category", "game"},
                                                              {"isPrimary", true},
                                                              {"type", "FileTask"}}}}});
-    publish(f, {{"game.exe", {probe}}, {"goggame-7.info", {info}}}, "1");
+    const std::string script =
+        R"({"actions":[{"install":{"action":"supportData","arguments":{"source":"{supportDir}/dosbox.conf",)"
+        R"("target":"{app}","type":"file"}}}]})";
+    publish(f,
+            {{"game.exe", {probe}},
+             {"goggame-7.info", {info}},
+             {"goggame-7.script", {script}},
+             {.path = "dosbox.conf", .pieces = {"[dosbox]"}, .support = true}},
+            "1");
     const auto game_id = add_game(f, "Gra testowa", std::string("7"));
     const auto steam_id = add_game(f, "Bez pakietu", std::nullopt);
     Client c(f);
@@ -82,7 +101,12 @@ TEST_CASE("GameActions: szczegoly z opisem, instalacja do games/<install_dir>, g
     CHECK_FALSE(c.actions.view(steam_id).value().package.has_value());
 
     REQUIRE_OK(c.actions.install(v));
-    CHECK(fs::exists(c.root.root / "games" / "Gra" / "game.exe"));  // install_dir z indeksu
+    const fs::path dir = c.root.root / "games" / "Gra";
+    CHECK(fs::exists(dir / "game.exe"));                                     // install_dir z indeksu
+    CHECK(fs::exists(dir / "__support" / "dosbox.conf"));                    // plik wsparcia
+    CHECK(fs::exists(dir / "dosbox.conf"));                                  // skopiowany przez skrypt gry
+    CHECK(c.uac == 1);                                                       // jedno okno UAC na grę
+    CHECK(c.finalizer.state("gog:7").value() == std::optional<bool>(true));  // odmowa: HKLM do ponowienia
     v = c.actions.view(game_id).value();
     CHECK(v.state == app::PackageState::installed);
 
@@ -93,4 +117,6 @@ TEST_CASE("GameActions: szczegoly z opisem, instalacja do games/<install_dir>, g
 
     REQUIRE_OK(c.actions.uninstall(v));
     CHECK(c.actions.view(game_id).value().state == app::PackageState::none);
+    CHECK_FALSE(fs::exists(dir));  // także plik ze skryptu
+    CHECK_FALSE(c.finalizer.state("gog:7").value().has_value());
 }

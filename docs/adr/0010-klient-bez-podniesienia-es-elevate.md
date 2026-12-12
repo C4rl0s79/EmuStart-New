@@ -14,14 +14,20 @@ Poprzedni projekt: klient zapisuje plik kroków, liczy jego SHA-256 i uruchamia 
 
   Okno UAC pokazuje prawdziwego wydawcę (np. „Microsoft Corporation”), a nie EmuStart.
 - **Ochrona przed podmianą między sprawdzeniem a startem:** klient otwiera plik jednym uchwytem z `FILE_SHARE_READ` (bez `FILE_SHARE_WRITE` i `FILE_SHARE_DELETE`), liczy hash i weryfikuje podpis z tego uchwytu i trzyma go do zakończenia procesu instalatora. Inny proces nie może wtedy zapisać, usunąć ani przenieść pliku.
-- **Wpisy rejestru gier GOG** (`goggame-*.script`, klucze `SOFTWARE\GOG.com\Games\<pid>`):
-  - **wpisy są niezbędne** (szczególnie gry DOS) i są **zaakceptowanym wyjątkiem od przenośności** (część 7 pkt 6); klient zapisuje to, czego wymaga skrypt gry, w HKCU i w HKLM;
-  - wpisy HKCU (`Software\GOG.com\Games\<pid>`) bez UAC, z tej samej allowlisty co HKLM;
-  - wpisy HKLM: klient generuje plik `.reg` wyłącznie z allowlisty: klucze `HKLM\SOFTWARE\GOG.com\Games\<pid>` i `HKLM\SOFTWARE\WOW6432Node\GOG.com\Games\<pid>`, `pid` = tylko cyfry i równy `pid` pakietu, typy `REG_SZ` i `REG_DWORD`, nazwy i wartości ≤ 1024 znaki, bez znaków sterujących, `"` ucieczkowane, bez kasowania kluczy i bez linków (T-34);
+- **Skrypt gry GOG** (`goggame-<pid>.script`) wykonywany wyłącznie z allowlisty akcji: `supportData`, `setIni`, `saveToFile`, `setRegistry`, `savePath`. `Execute`, `delRegistry`, `installSDB` i każda inna akcja są pomijane (wpis w logu); klient nigdy nie uruchamia programu ze skryptu. Pliki wsparcia (flaga `support`) leżą w `<katalog gry>/__support/` (`{supportDir}`). Pliki skrypt zapisuje tylko w katalogu gry i w folderach użytkownika (Dokumenty, AppData, LocalAppData, Zapisane gry); `saveToFile` tylko w katalogu gry; źródło kopii tylko z katalogu gry; ścieżki po rozwinięciu symboli sprawdzane leksykalnie i bez punktów ponownej analizy (T-38).
+- **Wpisy rejestru gier GOG**:
+  - **wpisy są niezbędne** (szczególnie gry DOS) i są **zaakceptowanym wyjątkiem od przenośności** (część 7 pkt 6); klient zapisuje to, czego wymaga skrypt gry, w HKCU i w HKLM, oraz wartości instalatora GOG (`PATH`, `EXE`, `WORKINGDIR`, `LANGUAGE` …) w `SOFTWARE\GOG.com\Games\<pid>`; wartość ze skryptu ma pierwszeństwo;
+  - klucze: dowolny `Software\<wydawca>\…` ze skryptu (gry piszą klucze wydawcy, np. `Software\BioWare\…`), z blokadą drzew systemowych: drugi segment nie może być `Microsoft`, `Classes`, `Policies`, `Clients`, `Wow6432Node`, `RegisteredApplications`; bez `..` i pustych segmentów, ≤ 240 znaków; wpisy deinstalatora (`…\Uninstall\…`) i wartości z funkcjami instalatora (`{uninstallexe}`, `{code:`) pomijane; gałąź inna niż HKCU/HKLM → błąd skryptu;
+  - typy `REG_SZ`, `REG_EXPAND_SZ`, `REG_DWORD`, `REG_BINARY`; nazwy i wartości ≤ 1024 znaki, bez znaków sterujących, `"` i `\` ucieczkowane, bez kasowania kluczy i bez linków (T-34);
+  - wpisy HKCU bez UAC, z tą samą allowlistą; poprzednia wartość zapisana do cofnięcia;
+  - wpisy HKLM: plik `.reg` (UTF-16LE) wyłącznie z wartości po walidacji, do widoku `WOW6432Node` (instalator GOG jest 32-bitowy) i do widoku natywnego;
   - plik zapisany w nowym katalogu o losowej nazwie w `<root>/data/tmp/`, otwarty jak redist (uchwyt bez współdzielenia zapisu i usunięcia), ponownie sparsowany i porównany bajt w bajt z listą w pamięci **tuż przed** uruchomieniem;
   - jedno UAC na grę: `ShellExecuteExW(runas, %SystemRoot%\System32\reg.exe, "import <plik>")`;
   - po zakończeniu klient odczytuje wpisy z HKLM i porównuje z oczekiwanymi; różnica → ostrzeżenie i wpis w logu;
-  - kroki i ich cofnięcie w `finalize_steps` (`needs_uac`), dziennik w `<root>/data/logs/` (T-36).
+  - kroki i ich cofnięcie w `finalize_steps` (`needs_uac`), dziennik w `<root>/data/logs/` (T-36); przerwana finalizacja jest cofana przed ponowieniem;
+  - odmowa w oknie UAC nie przerywa instalacji: gra działa bez wpisów HKLM, krok zostaje `pending` i jest ponawiany przy kolejnej instalacji;
+  - odinstalowanie cofa kroki w odwrotnej kolejności: pliki utworzone przez finalizację, HKCU (poprzednia wartość), HKLM jednym UAC (`"nazwa"=-`); pliki gracza i foldery zapisów zostają.
+- **Zależności (`gogr:*`)** instalowane jako pliki do `<root>/redist/<id>/` z licznikiem użyć (wiersze `requires` w `finalize_steps`); usuwane, gdy żadna gra ich nie używa. Uruchamianie instalatorów redist — osobny krok (5c-2).
 - **Usunięty krok „ACL katalogu gry” (T-32).** Katalog klienta wybiera użytkownik i musi mieć w nim prawo zapisu bez podniesienia; klient odrzuca katalog pod `%SystemRoot%`, `%ProgramFiles%*` i `%ProgramData%` (ADR 0014).
 - **Uruchamianie gier i emulatorów** przez `CreateProcessW` bez powłoki, z jawnym `lpApplicationName`; `exe` tylko z rozszerzeniem `.exe` (bez `.bat`, `.cmd`, `.com`, `.lnk`, `.scr`); argv budowany według reguł `CommandLineToArgvW` (T-71). Token Eksploratora (`unelevated.py:100–157`) nie jest potrzebny.
 
@@ -45,3 +51,4 @@ Poprzedni projekt: klient zapisuje plik kroków, liczy jego SHA-256 i uruchamia 
 - 2026-11-25: pierwsza wersja (pomocnik `es-elevate.exe` z allowlistą).
 - 2026-11-25 (rewizja): brak stałego pomocnika; redist jako instalator z UAC po Authenticode albo z tablicy SHA-256; HKCU, a HKLM przez jedno `reg import` z allowlisty z opisem TOCTOU; usunięty krok ACL katalogu gry.
 - 2026-11-25 (rewizja, część 7 pkt 6): wpisy HKCU i HKLM niezbędne i zaakceptowane; usunięte ustawienie blokujące HKLM.
+- 2026-12-12 (rewizja, 5c-1): allowlista akcji skryptu; klucze `Software\…` z blokadą drzew systemowych zamiast samego `GOG.com\Games\<pid>` (gry piszą klucze wydawców); typy `REG_EXPAND_SZ` i `REG_BINARY`; pliki także w folderach użytkownika; `__support/`; odmowa UAC = krok do ponowienia; zależności z licznikiem użyć.

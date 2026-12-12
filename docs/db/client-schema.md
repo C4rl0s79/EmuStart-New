@@ -43,6 +43,8 @@ job_chunks(job_id → jobs ON DELETE CASCADE, sha256 BLOB, file_idx, offset, PK(
 update_journal(job_id → jobs, seq INTEGER, op TEXT, path TEXT, state TEXT, PK(job_id, seq)) WITHOUT ROWID
 finalize_steps(package_id, idx, kind TEXT, args_json, undo_json,
                needs_uac INTEGER,                      -- redist albo HKLM przez reg import (ADR 0010)
+               -- kind: copy|folder|ini|file|hkcu|save_path|skipped (idx 1…), hklm (900000, state pending|done),
+               --       done (1000000), requires (2000000…, {"package":"gogr:<id>"}: licznik użyć zależności)
                state, PK(package_id, idx)) WITHOUT ROWID
 play_sessions(id PK,                                   -- = client_session_id w POST /me/sessions (C-9)
               game_id, started_at, ended_at, uploaded INTEGER DEFAULT 0)   IDX(uploaded)

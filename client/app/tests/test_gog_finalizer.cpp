@@ -1,0 +1,179 @@
+// GogFinalizer na prawdziwych plikach w katalogu tymczasowym, z atrapą rejestru i atrapą okna UAC.
+#include "gog_fakes.hpp"
+#include "server_fixture.hpp"
+
+#include "es/cli/app/gog_finalizer.hpp"
+#include "es/cli/infra/client_db.hpp"
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <fstream>
+#include <iterator>
+
+using namespace es::cli;
+using namespace es::cli::app;
+using es_cli_test::Dir;
+namespace fs = std::filesystem;
+
+namespace {
+
+using es_cli_test::FakeRegistry;
+
+std::string slurp(const fs::path& p) {
+    std::ifstream in(p, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+void spit(const fs::path& p, std::string_view s) {
+    fs::create_directories(p.parent_path());
+    std::ofstream(p, std::ios::binary) << s;
+}
+
+// UTF-16LE z BOM → ASCII (pliki .reg w testach są w ASCII).
+std::string ascii(const std::string& utf16) {
+    std::string out;
+    for (std::size_t i = 2; i + 1 < utf16.size(); i += 2) {
+        out += utf16[i];
+    }
+    return out;
+}
+
+struct Env {
+    Dir dir;
+    infra::ClientRoot root = infra::ClientRoot::open(dir.path / "klient").value();
+    bool made = std::filesystem::create_directories(root.data());  // open_client_db nie tworzy katalogu
+    es::db::Database db = infra::open_client_db(dir.path / "klient" / "data" / "client.sqlite").value();
+    FakeRegistry reg;
+    bool allow_uac = true;
+    std::vector<std::string> imports;  // treść plików .reg przekazanych do „reg.exe”
+    fs::path app = dir.path / "klient" / "games" / "Gra";
+    ScriptFolders user;
+    GogFinalizer fin;
+
+    Env()
+        : fin(
+              db, root, reg,
+              [this](const fs::path& exe, const std::wstring& args) -> ElevatedRun {
+                  CHECK(exe.filename() == "reg.exe");
+                  const std::wstring file = args.substr(8, args.size() - 9);  // import "<plik>"
+                  imports.push_back(ascii(slurp(file)));
+                  return {allow_uac, 0};
+              },
+              [this](const fs::path&) { return user; }) {
+        user.documents = dir.path / "Dokumenty";
+        user.app_data = dir.path / "AppData";
+        user.local_app_data = dir.path / "Local";
+        user.saved_games = dir.path / "Zapisy";
+        fs::create_directories(app);
+        fs::create_directories(user.documents);
+    }
+
+    [[nodiscard]] GogInstallInfo info() const {
+        GogInstallInfo i;
+        i.product_id = "1001";
+        i.title = "Gra";
+        i.app = app;
+        i.exe = "game.exe";
+        i.install_date = "2026-12-12 12:00:00";
+        return i;
+    }
+};
+
+constexpr std::string_view kScript = R"({"actions":[
+  {"install":{"action":"supportData","arguments":{"source":"{supportDir}/app/dosbox.conf","target":"{app}","type":"file"}}},
+  {"install":{"action":"supportData","arguments":{"source":"{app}/cfg","target":"{userdocs}/Gra","type":"folder"}}},
+  {"install":{"action":"supportData","arguments":{"target":"{app}/cloud_saves","type":"folder"}}},
+  {"install":{"action":"setIni","arguments":{"filename":"{userdocs}/Gra/gra.ini","section":"Path","keyName":"Dir","keyValue":"{app}"}}},
+  {"install":{"action":"setRegistry","arguments":{"root":"HKCU","subkey":"Software\\Wydawca\\Gra","valueName":"Path","valueData":"{app}"}}},
+  {"install":{"action":"setRegistry","arguments":{"root":"HKLM","subkey":"Software\\Wydawca\\Gra","valueName":"Path","valueData":"{app}"}}},
+  {"install":{"action":"setRegistry","arguments":{"root":"HKLM","subkey":"Software\\GOG.com\\Games\\1001","valueName":"EXE","valueData":"wlasny.exe"}}},
+  {"install":{"action":"Execute","arguments":{"executable":"{app}/setup.exe"}}}
+]})";
+
+}  // namespace
+
+TEST_CASE("GogFinalizer: kroki skryptu, HKCU, HKLM jednym UAC i cofniecie", "[fast][client][gog]") {
+    Env e;
+    spit(e.app / "goggame-1001.script", kScript);
+    spit(e.app / "__support" / "app" / "dosbox.conf", "[dosbox]");
+    spit(e.app / "cfg" / "a.cfg", "a");
+    spit(e.user.documents / "Gra" / "a.cfg", "zmieniony przez gracza");  // istniał: nie jest „utworzony”
+    e.reg.values["hkcu|Software\\Wydawca\\Gra|Path"] = {
+        RegHive::hkcu, R"(Software\Wydawca\Gra)", "Path", RegType::sz, "stara", false};
+
+    CHECK_FALSE(e.fin.state("gog:1001").value().has_value());
+    const auto r = e.fin.finalize("gog:1001", e.info());
+    REQUIRE(r.has_value());
+    CHECK_FALSE(r->hklm_pending);
+    CHECK(e.fin.state("gog:1001").value() == std::optional<bool>(false));
+    CHECK(slurp(e.app / "dosbox.conf") == "[dosbox]");
+    CHECK(slurp(e.user.documents / "Gra" / "a.cfg") == "a");
+    CHECK(fs::is_directory(e.app / "cloud_saves"));
+    CHECK(slurp(e.user.documents / "Gra" / "gra.ini").find("Dir=" + e.app.string()) != std::string::npos);
+    CHECK(e.reg.values.at("hkcu|Software\\Wydawca\\Gra|Path").data == e.app.string());
+    REQUIRE(e.imports.size() == 1);  // jedno UAC na grę
+    const std::string& reg = e.imports.front();
+    CHECK(reg.find("[HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Wydawca\\Gra]") != std::string::npos);
+    CHECK(reg.find("\"EXE\"=\"wlasny.exe\"") != std::string::npos);  // wartość skryptu wygrywa z instalatorem
+    CHECK(reg.find("\"GAMENAME\"=\"Gra\"") != std::string::npos);
+    CHECK(reg.find("setup.exe") == std::string::npos);
+    CHECK(fs::is_empty(e.root.data() / "tmp"));  // plik .reg usunięty po imporcie
+    CHECK(fs::exists(e.root.data() / "logs" / "finalize-gog-1001.log"));
+
+    // Ponowna finalizacja zakończonej gry nic nie robi.
+    REQUIRE(e.fin.finalize("gog:1001", e.info()).has_value());
+    CHECK(e.imports.size() == 1);
+
+    REQUIRE(e.fin.add_requires("gog:1001", {"gogr:MSVC2017"}).has_value());
+    const auto deps = e.fin.undo("gog:1001", e.app);
+    REQUIRE(deps.has_value());
+    CHECK(*deps == std::vector<std::string>{"gogr:MSVC2017"});
+    CHECK_FALSE(fs::exists(e.app / "dosbox.conf"));
+    CHECK_FALSE(fs::exists(e.app / "cloud_saves"));
+    CHECK_FALSE(fs::exists(e.user.documents / "Gra" / "gra.ini"));
+    CHECK(fs::exists(e.user.documents / "Gra" / "a.cfg"));                       // plik gracza zostaje
+    CHECK(e.reg.values.at("hkcu|Software\\Wydawca\\Gra|Path").data == "stara");  // poprzednia wartość wraca
+    REQUIRE(e.imports.size() == 2);
+    CHECK(e.imports.back().find("\"Path\"=-") != std::string::npos);
+    CHECK(e.fin.users_of("gogr:MSVC2017", "inna").value() == 1);  // wiersz zależności do `forget`
+    REQUIRE(e.fin.forget("gog:1001").has_value());
+    CHECK(e.fin.users_of("gogr:MSVC2017", "inna").value() == 0);
+}
+
+TEST_CASE("GogFinalizer: odmowa UAC zostawia krok HKLM do ponowienia", "[fast][client][gog]") {
+    Env e;
+    e.allow_uac = false;
+    const auto r = e.fin.finalize("gog:1001", e.info());  // bez skryptu: tylko wartości instalatora GOG
+    REQUIRE(r.has_value());
+    CHECK(r->hklm_pending);
+    CHECK(e.fin.state("gog:1001").value() == std::optional<bool>(true));
+    e.allow_uac = true;
+    const auto again = e.fin.finalize("gog:1001", e.info());
+    REQUIRE(again.has_value());
+    CHECK_FALSE(again->hklm_pending);
+    CHECK(e.fin.state("gog:1001").value() == std::optional<bool>(false));
+    CHECK(e.imports.size() == 2);
+}
+
+TEST_CASE("GogFinalizer: przerwana finalizacja cofnieta przed ponowieniem, zly skrypt to blad",
+          "[fast][client][gog]") {
+    Env e;
+    spit(e.app / "goggame-1001.script",
+         R"({"actions":[{"install":{"action":"saveToFile","arguments":{"filename":"{app}/a.txt","text":"x"}}},
+                        {"install":{"action":"supportData","arguments":{"source":"{app}/brak.dat","target":"{app}/x","type":"file"}}}]})");
+    CHECK_FALSE(e.fin.finalize("gog:1001", e.info()).has_value());  // brak źródła
+    CHECK(fs::exists(e.app / "a.txt"));
+    CHECK_FALSE(e.fin.state("gog:1001").value().has_value());
+    spit(
+        e.app / "goggame-1001.script",
+        R"({"actions":[{"install":{"action":"setIni","arguments":{"filename":"{app}/b.ini","section":"s","keyName":"k","keyValue":"v"}}}]})");
+    REQUIRE(e.fin.finalize("gog:1001", e.info()).has_value());
+    CHECK_FALSE(fs::exists(e.app / "a.txt"));  // krok przerwanej finalizacji cofnięty
+    CHECK(fs::exists(e.app / "b.ini"));
+
+    spit(
+        e.app / "goggame-1001.script",
+        R"({"actions":[{"install":{"action":"setIni","arguments":{"filename":"C:/Windows/win.ini","section":"s","keyName":"k","keyValue":"v"}}}]})");
+    REQUIRE(e.fin.undo("gog:1001", e.app).has_value());
+    CHECK_FALSE(e.fin.finalize("gog:1001", e.info()).has_value());
+}
