@@ -33,7 +33,8 @@ struct GogProduct {
     bool owned = false;
     std::optional<std::string> current_build_id;
     std::optional<std::string> title;
-    std::optional<std::string> slug;  // `^[a-z0-9][a-z0-9_-]{0,120}$` (nazwa folderu extras)
+    std::optional<std::string> slug;             // `^[a-z0-9][a-z0-9_-]{0,120}$` (nazwa folderu extras)
+    std::optional<std::string> download_choice;  // `always` (POBIERZ) / `never` (USUŃ Z MAGAZYNU)
 };
 
 // Wiersz listy gier GOG w panelu (posiadane gry, bez DLC), stan już wyliczony.
@@ -130,8 +131,14 @@ public:
                                               const std::optional<std::string>& error);
     // 5a-4: najnowszy build Windows gry w stanie `new` (do pobrania); nullopt = brak.
     [[nodiscard]] DbResult<std::optional<std::string>> new_build(std::string_view product_id);
-    // Posiadane gry z buildem `new`; `second` = gra ma już pobrany build (aktualizacja).
-    [[nodiscard]] DbResult<std::vector<std::pair<std::string, bool>>> waiting_new();
+    // Posiadane gry z buildem `new` (wypełnione: product_id, current_build_id, download_choice).
+    [[nodiscard]] DbResult<std::vector<GogProduct>> waiting_new();
+    // Wybór administratora dla gry; nullopt = według trybu `gog.auto_download`.
+    [[nodiscard]] DbResult<void> set_choice(std::string_view product_id,
+                                            std::optional<std::string_view> choice);
+    // Usunięcie z magazynu: gra bez pobranego buildu (`current_build_id = NULL`, build `ingested` → bez
+    // stanu).
+    [[nodiscard]] DbResult<void> forget_ingest(std::string_view product_id);
     // Build pobrany: `current_build_id`, stan buildu `ingested`, `last_error` czyszczony.
     [[nodiscard]] DbResult<void> finish_ingest(std::string_view product_id, std::string_view build_id);
     // Naprawa (5b-4a): pobrany build gry wraca do stanu `new`, więc `gog_ingest` pobierze go ponownie (chunki

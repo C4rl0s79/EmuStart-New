@@ -393,7 +393,10 @@ ContentResult<void> ContentStore::commit_version(Id version_id, UnixMs now, Unix
         return std::pair{sel->column_text(0), sel->column_text(1)};
     }();
     ES_TRY(current.transform_error(from_db));
-    if (!*current || (*current)->second != "staging") {
+    // `retiring` wraca do `current` (powrót do poprzedniego buildu albo ponowne pobranie usuniętej gry):
+    // pliki są w magazynie do końca okresu łaski, a `stage_version` tego samego indeksu zwraca istniejącą
+    // wersję.
+    if (!*current || ((*current)->second != "staging" && (*current)->second != "retiring")) {
         return fail(ContentErrc::invalid, "wersja nie jest w stanie staging");
     }
     const std::string& package_id = (*current)->first;
@@ -405,8 +408,9 @@ ContentResult<void> ContentStore::commit_version(Id version_id, UnixMs now, Unix
         ES_TRY(retire->bind_text(1, package_id));
         ES_TRY(retire->bind_int(2, now + grace_ms));
         ES_TRY(run(retire));
-        auto promote =
-            db_->prepare("UPDATE package_versions SET state = 'current', committed_at = ?2 WHERE id = ?1");
+        auto promote = db_->prepare(
+            "UPDATE package_versions SET state = 'current', committed_at = ?2, retire_after = NULL "
+            "WHERE id = ?1");
         ES_TRY(promote);
         ES_TRY(promote->bind_int(1, version_id));
         ES_TRY(promote->bind_int(2, now));
@@ -1075,6 +1079,26 @@ ContentResult<api::UpdateCheckResponse> ContentStore::check_updates(
         }
     }();
     return checked.transform_error(from_db);
+}
+
+ContentResult<void> ContentStore::retire_package(std::string_view package_id, UnixMs now, UnixMs grace_ms) {
+    const auto apply = [&]() -> DbResult<void> {
+        auto tx = db_->begin();
+        ES_TRY(tx);
+        auto retire = db_->prepare(
+            "UPDATE package_versions SET state = 'retiring', retire_after = ?2 "
+            "WHERE package_id = ?1 AND state = 'current'");
+        ES_TRY(retire);
+        ES_TRY(retire->bind_text(1, package_id));
+        ES_TRY(retire->bind_int(2, now + grace_ms));
+        ES_TRY(run(retire));
+        auto pkg = db_->prepare("UPDATE packages SET current_version_id = NULL WHERE id = ?1");
+        ES_TRY(pkg);
+        ES_TRY(pkg->bind_text(1, package_id));
+        ES_TRY(run(pkg));
+        return tx->commit();
+    };
+    return apply().transform_error(from_db);
 }
 
 ContentResult<void> ContentStore::revoke_now(Id version_id, UnixMs now) {

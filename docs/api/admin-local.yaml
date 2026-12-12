@@ -527,7 +527,7 @@ paths:
       tags: [admin-library]
       summary: Lista gier GOG (tytuł, id, build, rozmiar, stan)
       description: |
-        Posiadane gry (`gog_products.kind = game`, bez DLC), alfabetycznie. Stan: `ingesting` (trwa `gog_ingest` gry: `running`, `paused`, `retry_wait`), `queued` (`gog_ingest` w kolejce), `failed` (ostatni błąd GOG gry), `update_available` (wybrany build inny niż pobrany), `ingested` (wersja w magazynie), `not_ingested`. Rozmiar = suma manifestów bieżącej wersji pakietu `gog:<id>`.
+        Posiadane gry (`gog_products.kind = game`, bez DLC), alfabetycznie. Stan: `ingesting` (trwa `gog_ingest` gry: `running`, `paused`, `retry_wait`), `queued` (`gog_ingest` w kolejce), `failed` (ostatni błąd GOG gry), `update_available` (wybrany build inny niż pobrany), `ingested` (wersja w magazynie), `excluded` (usunięta z magazynu przez administratora, nie pobiera się sama), `not_ingested`. Rozmiar = suma manifestów bieżącej wersji pakietu `gog:<id>`.
       x-es-requires: {auth: local}
       responses:
         '200':
@@ -535,6 +535,40 @@ paths:
           content:
             application/json:
               schema: {$ref: 'openapi.yaml#/components/schemas/GogGameList'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
+  /admin/gog/games/{product_id}/{action}:
+    post:
+      operationId: adminGogGameAction
+      tags: [admin-library]
+      summary: Akcja na pojedynczej grze GOG (download, check, repair, delete)
+      description: |
+        `download`: wybór gry `always` (pobiera się i aktualizuje niezależnie od `gog.auto_download`); gra z buildem `new` → od razu `gog_ingest`, inaczej `gog_check`, które po znalezieniu buildu kolejkuje pobranie. `check`: `gog_check` tej gry od razu. `repair`: tylko gra pobrana (inaczej 409); pobrany build wraca do `new` i `gog_ingest` sprawdza każdy chunk z dysku, brakujące i złe pobiera z CDN. `delete` (204): wybór `never` (nie pobiera się sama), zadania `gog_ingest`/`gog_check` gry w kolejce anulowane, wersja `current` pakietu `gog:<id>` przechodzi w `retiring` z okresem łaski 24 h (trwające pobieranie u klienta się dokończy, klienci dostają `gone`), gra bez pobranego buildu; pliki usuwa potem GC (chunki wspólne z innymi grami zostają). `delete` przy trwającym (`running`) `gog_ingest` gry → 409. Gra spoza posiadanych gier → 404. Brak magazynu GOG → 409. Konto GOG niepołączone → 409 `gog_auth_required` (poza `delete`).
+      x-es-requires: {auth: local}
+      x-es-max-body: 0
+      x-es-errors: [unauthorized, forbidden, not_found, conflict, validation_failed, gog_auth_required, rate_limited]
+      parameters:
+        - name: product_id
+          in: path
+          required: true
+          schema: {type: string, pattern: '^[0-9]{1,20}$'}
+        - name: action
+          in: path
+          required: true
+          schema: {type: string, enum: [download, check, repair, delete]}
+      responses:
+        '202':
+          description: Zadania utworzone (download, check, repair).
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/JobsCreated'}
+        '204': {description: Gra usunięta z magazynu (delete).}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '409': {$ref: 'openapi.yaml#/components/responses/Conflict'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
         '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
 
   /admin/gog/extras-folder:

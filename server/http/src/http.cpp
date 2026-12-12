@@ -1016,6 +1016,32 @@ Response AdminDispatcher::handle(const Request& req, std::string_view actor) {
         return reply(admin_->gog_games(),
                      [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });
     }
+    if (sync_ != nullptr && is(bhttp::verb::post, {"gog", "games", "*", "*"})) {
+        using A = gog::GogSync::GameAction;
+        const std::string_view pid = seg[2];
+        const std::string_view name = seg[3];
+        const std::optional<A> action = name == "download" ? std::optional(A::download)
+                                        : name == "check"  ? std::optional(A::check)
+                                        : name == "repair" ? std::optional(A::repair)
+                                        : name == "delete" ? std::optional(A::remove)
+                                                           : std::nullopt;
+        if (pid.empty() || pid.size() > 20 ||
+            !std::ranges::all_of(pid, [](char c) { return c >= '0' && c <= '9'; })) {
+            return problem(ErrorCode::validation_failed, "product_id");
+        }
+        if (!action) {
+            return problem(ErrorCode::validation_failed, "action");
+        }
+        if (!req.body().empty()) {
+            return problem(ErrorCode::limit_exceeded);  // x-es-max-body: 0
+        }
+        auto done = sync_->game_action(pid, *action);
+        if (done && *action == A::remove) {
+            return no_content();
+        }
+        return reply(done,
+                     [](const auto& v) { return json_response(bhttp::status::accepted, api::to_json(v)); });
+    }
     if (is(bhttp::verb::get, {"gog", "extras-folder"})) {
         return reply(admin_->gog_extras_folder(),
                      [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });

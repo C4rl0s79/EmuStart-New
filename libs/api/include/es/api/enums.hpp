@@ -118,7 +118,7 @@
 #define ES_IMPORT_RECORD_STATE(X) \
     X(pending) X(importing) X(imported) X(incomplete) X(skipped) X(failed)
 #define ES_GOG_GAME_STATE(X) \
-    X(ingested) X(ingesting) X(queued) X(update_available) X(failed) X(not_ingested)
+    X(ingested) X(ingesting) X(queued) X(update_available) X(failed) X(not_ingested) X(excluded)
 #define ES_GOG_ADOPT_PHASE(X) \
     X(checked) X(marked) X(moving) X(moved) X(cleaned) X(indexing) X(done)
 #define ES_DAT_KIND(X) \

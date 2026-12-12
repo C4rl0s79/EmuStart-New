@@ -14,11 +14,13 @@
 #include "es/api/dto.hpp"
 #include "es/srv/app/jobs.hpp"
 #include "es/srv/gog/gog_api.hpp"
+#include "es/srv/infra/content_store.hpp"
 #include "es/srv/infra/job_store.hpp"
 
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <string>
 #include <string_view>
 
 namespace es::srv::gog {
@@ -57,10 +59,21 @@ public:
     // Po zmianie `gog.auto_download`: kolejkuje `gog_ingest` gier czekających z nowym buildem, które według
     // nowego trybu powinny się pobrać (jednorazowo; bez magazynu GOG nic).
     [[nodiscard]] infra::DbResult<void> apply_auto_download();
-    // Jedna reguła trybu `gog.auto_download` (`gog_check` i `apply_auto_download`).
-    [[nodiscard]] static bool auto_ingest(int mode, bool downloaded) noexcept {
+    // Jedna reguła pobierania (`gog_check` i `apply_auto_download`): wybór administratora dla gry
+    // (`always` / `never`) przed trybem `gog.auto_download`.
+    [[nodiscard]] static bool auto_ingest(int mode, bool downloaded,
+                                          const std::optional<std::string>& choice = std::nullopt) noexcept {
+        if (choice) {
+            return *choice == "always";
+        }
         return mode >= 2 || (mode == 1 && downloaded);
     }
+
+    // Akcje na pojedynczej grze z panelu (`POST /admin/gog/games/{id}/{action}`). Gra spoza posiadanych →
+    // not_found; brak magazynu GOG → conflict; konto nie `connected` → gog_auth_required (poza `remove`).
+    enum class GameAction { download, check, repair, remove };
+    void set_content(infra::ContentStore* content) noexcept { content_ = content; }
+    [[nodiscard]] GogResult<api::JobsCreated> game_action(std::string_view product_id, GameAction action);
 
     // Slot w minutach okresu i najbliższy termin slotu `≥ from`.
     [[nodiscard]] static std::int64_t slot_of(std::string_view product_id, std::int64_t days);
@@ -82,6 +95,7 @@ private:
     std::optional<std::int64_t> slotted_days_;  // okres, dla którego sloty są aktualne
     std::function<bool()> ingest_ready_;
     GogLibrary* library_ = nullptr;
+    infra::ContentStore* content_ = nullptr;
 };
 
 }  // namespace es::srv::gog

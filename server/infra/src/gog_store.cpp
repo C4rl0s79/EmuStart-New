@@ -146,7 +146,8 @@ DbResult<void> GogStore::set_meta(std::string_view product_id, std::string_view 
 
 DbResult<std::optional<GogProduct>> GogStore::product(std::string_view product_id) {
     auto s = db_->prepare(
-        "SELECT coalesce(kind, ''), coalesce(owned, 0), current_build_id, title, slug FROM gog_products "
+        "SELECT coalesce(kind, ''), coalesce(owned, 0), current_build_id, title, slug, download_choice "
+        "FROM gog_products "
         "WHERE "
         "product_id = ?1");
     ES_TRY(s);
@@ -171,6 +172,9 @@ DbResult<std::optional<GogProduct>> GogStore::product(std::string_view product_i
     if (!s->column_is_null(4)) {
         p.slug = s->column_text(4);
     }
+    if (!s->column_is_null(5)) {
+        p.download_choice = s->column_text(5);
+    }
     return std::optional<GogProduct>{std::move(p)};
 }
 
@@ -190,7 +194,8 @@ DbResult<std::vector<GogGameRow>> GogStore::games(std::size_t limit) {
         " JOIN manifests m ON m.sha256 = vu.manifest_sha256 WHERE pk.id = 'gog:' || p.product_id), "
         "(SELECT MAX(CASE j.state WHEN 'queued' THEN 1 ELSE 2 END) FROM jobs j WHERE j.kind = 'gog_ingest' "
         " AND j.target = p.product_id AND j.state IN ('queued', 'running', 'paused', 'retry_wait')), "
-        "EXISTS(SELECT 1 FROM gog_builds_seen b WHERE b.product_id = p.product_id AND b.state = 'new') "
+        "EXISTS(SELECT 1 FROM gog_builds_seen b WHERE b.product_id = p.product_id AND b.state = 'new'), "
+        "p.download_choice IS 'never' "
         "FROM gog_products p WHERE p.owned = 1 AND p.kind = 'game' "
         "ORDER BY COALESCE(p.title, p.product_id) COLLATE NOCASE, p.product_id LIMIT ?1");
     ES_TRY(s);
@@ -225,6 +230,8 @@ DbResult<std::vector<GogGameRow>> GogStore::games(std::size_t limit) {
         } else if (error) {
             g.state = St::failed;
             g.error = std::move(error);
+        } else if (s->column_int(7) != 0 && !g.build_id) {
+            g.state = St::excluded;
         } else if (fresh_build) {
             g.state = St::update_available;
         } else {
@@ -337,21 +344,52 @@ DbResult<std::optional<std::string>> GogStore::new_build(std::string_view produc
     return out->empty() ? std::nullopt : std::optional(out->front());
 }
 
-DbResult<std::vector<std::pair<std::string, bool>>> GogStore::waiting_new() {
+DbResult<std::vector<GogProduct>> GogStore::waiting_new() {
     auto s = db_->prepare(
-        "SELECT p.product_id, p.current_build_id IS NOT NULL FROM gog_products p "
+        "SELECT p.product_id, p.current_build_id, p.download_choice FROM gog_products p "
         "WHERE p.owned = 1 AND p.kind = 'game' AND EXISTS (SELECT 1 FROM gog_builds_seen b "
         "WHERE b.product_id = p.product_id AND b.os = 'windows' AND b.state = 'new') ORDER BY p.product_id");
     ES_TRY(s);
-    std::vector<std::pair<std::string, bool>> out;
+    std::vector<GogProduct> out;
     for (;;) {
         auto row = s->step();
         ES_TRY(row);
         if (!*row) {
             return out;
         }
-        out.emplace_back(s->column_text(0), s->column_int(1) != 0);
+        GogProduct p;
+        p.product_id = s->column_text(0);
+        if (!s->column_is_null(1)) {
+            p.current_build_id = s->column_text(1);
+        }
+        if (!s->column_is_null(2)) {
+            p.download_choice = s->column_text(2);
+        }
+        out.push_back(std::move(p));
     }
+}
+
+DbResult<void> GogStore::set_choice(std::string_view product_id, std::optional<std::string_view> choice) {
+    auto s = db_->prepare("UPDATE gog_products SET download_choice = ?2 WHERE product_id = ?1");
+    ES_TRY(s);
+    ES_TRY(s->bind_text(1, product_id));
+    ES_TRY(choice ? s->bind_text(2, *choice) : s->bind_null(2));
+    return run(s);
+}
+
+DbResult<void> GogStore::forget_ingest(std::string_view product_id) {
+    auto tx = db_->begin();
+    ES_TRY(tx);
+    auto b =
+        db_->prepare("UPDATE gog_builds_seen SET state = NULL WHERE product_id = ?1 AND state = 'ingested'");
+    ES_TRY(b);
+    ES_TRY(b->bind_text(1, product_id));
+    ES_TRY(run(b));
+    auto p = db_->prepare("UPDATE gog_products SET current_build_id = NULL WHERE product_id = ?1");
+    ES_TRY(p);
+    ES_TRY(p->bind_text(1, product_id));
+    ES_TRY(run(p));
+    return tx->commit();
 }
 
 DbResult<bool> GogStore::reingest(std::string_view product_id) {

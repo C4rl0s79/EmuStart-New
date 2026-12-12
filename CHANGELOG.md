@@ -5,6 +5,91 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: akcje na pojedynczej grze GOG — POBIERZ, SPRAWDŹ BUILD, NAPRAW, USUŃ Z MAGAZYNU (2026-12-12, zaakceptowany)
+
+Decyzja użytkownika z 2026-12-12: wszystkie cztery przyciski w sekcji „Gry GOG”, przy każdej grze.
+
+- **Wybór dla gry:** nowa kolumna `gog_products.download_choice` w migracji. Wartości: `NULL` = według
+  trybu, `always` = POBIERZ, `never` = USUŃ. Reguła z PR #58 dostaje trzeci argument:
+  `auto_ingest(mode, downloaded, choice)`. `always` → tak, `never` → nie, inaczej tryb. Konsumenci bez zmian:
+  `gog_check` i `apply_auto_download`. Dzięki temu pobrana ręcznie gra dostaje też aktualizacje, a usunięta nie
+  wraca sama przy trybie „wszystkie”.
+- **API** (`admin-local.yaml`): `POST /admin/gog/games/{product_id}/{action}`, gdzie `action` to `download`,
+  `check`, `repair` albo `delete`. Odpowiedź 202 z `JobsCreated`; `delete` daje 204. Gra spoza posiadanych
+  daje 404. Konto GOG niepołączone daje `gog_auth_required` (nie dotyczy `delete`). Brak magazynu GOG daje 409.
+- **POBIERZ:** `choice = always`. Gdy gra ma build `new`, od razu `gog_ingest`; inaczej `gog_check` z
+  priorytetem, które po znalezieniu buildu kolejkuje pobranie według reguły.
+- **SPRAWDŹ BUILD:** `gog_check` tej gry. Używa istniejącego `GogSync::sync` z `product_ids = [pid]`.
+- **NAPRAW:** tylko gra pobrana (inaczej 409). `reingest(pid)` i `gog_ingest`, tak jak naprawa z `gog_verify`.
+  Ingest sprawdza każdy chunk z dysku i brakujące lub złe pobiera z CDN. Działa niezależnie od trybu.
+- **USUŃ Z MAGAZYNU** (w panelu z potwierdzeniem, jak USUŃ korzeń):
+  - `choice = never`;
+  - zadania `gog_ingest`/`gog_check` tej gry w kolejce zostają anulowane;
+  - wersje pakietu `gog:<pid>` przechodzą w `retiring` z okresem łaski (decyzja: trwające pobieranie u klienta
+    może się dokończyć), a pakiet traci `current`;
+  - `current_build_id = NULL`, a pobrany build przestaje być `ingested`, więc gra jest znowu „nie pobrana”;
+  - pliki usuwa zwykły GC po okresie łaski (decyzja: bez osobnego zlecenia GC). Chunki wspólne z innymi
+    grami zostają.
+  - W panelu stan „nie pobrana (wykluczona)”.
+- **Panel, sekcja „Gry GOG”:** przyciski zależne od stanu:
+  - POBIERZ przy grze niepobranej;
+  - SPRAWDŹ BUILD zawsze;
+  - NAPRAW i USUŃ przy pobranej.
+  - Wynik w notce i w pasku pracy.
+- **Testy:**
+  - serwer: każda akcja, reguła z `choice`, usunięcie (wersje wycofane, gra niepobrana, przy trybie
+    „wszystkie” nie wraca);
+  - HTTP: kody 202/204/404/409;
+  - QML: przyciski według stanu, potwierdzenie usunięcia.
+- **Próba na makiecie:** NAPRAW i USUŃ na jednej z 3 pobranych gier, POBIERZ tej samej. Tryb makiety „nic”,
+  więc pobierze się tylko ta gra.
+
+Czego NIE dotyka: gier zainstalowanych już u klientów. Po usunięciu z magazynu zostają na ich dyskach, ale bez
+aktualizacji i bez możliwości ponownej instalacji. Nie dotyka też extras, archiwum źródłowego poza magazynem ani
+harmonogramu sprawdzania.
+
+**Wykonanie (2026-12-12):**
+
+- Migracja 0010 dodaje `gog_products.download_choice`. `GogSync::auto_ingest(mode, downloaded, choice)`: wybór gry
+  wygrywa z trybem.
+- `GogSync::game_action(pid, akcja)` i trasa `POST /admin/gog/games/{product_id}/{action}`.
+  - SPRAWDŹ BUILD kolejkuje `gog_check` bezpośrednio, nie przez `sync()`. Efekt ten sam, bez osobnego żądania.
+  - `delete` przy trwającym (`running`) `gog_ingest` gry daje 409: pobieranie mogłoby zatwierdzić wersję już
+    po usunięciu. Najpierw trzeba je anulować w „Zadaniach”.
+- Nowe funkcje magazynu:
+  - `ContentStore::retire_package`: `current` przechodzi w `retiring` z łaską 24 h, pakiet bez `current`.
+    `revoke_now` się nie nadaje, bo przywraca poprzednią wersję.
+  - `GogStore::set_choice`, `GogStore::forget_ingest`.
+  - `JobStore::active(kind, target)`.
+- Nowy stan gry `excluded` („usunięta z magazynu”).
+- Panel:
+  - przyciski według stanu;
+  - USUŃ Z MAGAZYNU z potwierdzeniem (drugie naciśnięcie);
+  - w czasie pobierania tylko SPRAWDŹ BUILD.
+  - W tabeli „Gry GOG” przyciski są tylko w zaznaczonym wierszu (`DataTable.actionsOnCurrentRow`). Przy
+    wszystkich wierszach zasłaniały kolumnę „Stan”.
+- Testy:
+  - `GogSync` (każda akcja, wybór gry, usunięcie: wersja wycofana z łaską, gra `excluded` i niepobierana przy
+    trybie „wszystkie”, 409 przy trwającym pobieraniu);
+  - HTTP (422/404/409/413/202/204);
+  - QML (przyciski i potwierdzenie).
+  - Testy migracji mają literał najnowszej wersji, podniesiony do 10.
+- Znalezione na makiecie:
+  - Ponowne pobranie usuniętej gry kończyło się błędem „wersja nie jest w stanie staging”. Ten sam build daje
+    ten sam indeks, a `stage_version` zwraca istniejącą wersję `retiring`. Teraz `commit_version` przywraca
+    wersję `retiring` do `current`, bo jej pliki są w magazynie do końca okresu łaski. Naprawia też powrót do
+    poprzedniego buildu w okresie łaski. `revoked`/`retired` dalej dają `invalid`.
+  - `DataTable`:
+    - po odświeżeniu listy widok skakał na górę (nowy model zerował `ListView`); teraz wybrany wiersz zostaje
+      w widoku;
+    - przewijanie miało prędkość 400 px/s, więc skok o setki gier trwał ponad minutę; teraz trwa stałe 120 ms.
+    - Dotyczy wszystkich tabel panelu.
+- Próba na makiecie (Jill of the Jungle, tryb „nic”):
+  - NAPRAW → `gog_ingest` zakończony, build `ingested`;
+  - USUŃ (z potwierdzeniem) → wersja `retiring` z łaską 24 h, pakiet bez `current`, stan „usunięta z
+    magazynu”;
+  - POBIERZ → `gog_check`, potem `gog_ingest`, gra znów „pobrana” (11 MB).
+
 ### Plan: ustawienie „Pobieraj automatycznie” dla gier GOG (2026-12-12, zaakceptowany)
 
 Decyzja użytkownika z 2026-12-11: po przejęciu archiwum administrator wybiera, co serwer pobiera sam. Dziś

@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace es::admin {
@@ -58,6 +59,8 @@ public:
     [[nodiscard]] AdminResult<api::GogStatus> gog_login_finish(const std::string& login_id,
                                                                const std::string& redirect_url);
     [[nodiscard]] AdminResult<api::JobsCreated> gog_sync(api::ServerJobKind job);
+    // Akcja na grze GOG: `download`, `check`, `repair` (202) albo `delete` (204).
+    [[nodiscard]] AdminResult<void> gog_game_action(const std::string& product_id, std::string_view action);
     [[nodiscard]] AdminResult<void> gog_disconnect();
     // Korzenie biblioteki (`/admin/library-roots`).
     [[nodiscard]] AdminResult<std::vector<api::LibraryRoot>> library_roots();
