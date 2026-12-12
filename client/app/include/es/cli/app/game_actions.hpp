@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace es::cli::app {
 
@@ -21,6 +22,9 @@ struct GameView {
     std::string description;             // opis jako zwykły tekst (akapity rozdzielone pustą linią)
     std::optional<std::string> package;  // nullopt: brak pakietu do instalacji w tej wersji (Steam, emulacja)
     PackageState state = PackageState::none;
+    // Języki pakietu do wyboru przed instalacją (domyślny pierwszy); puste: jeden język albo gra
+    // zainstalowana.
+    std::vector<std::string> languages;
 };
 
 class GameActions {
@@ -32,22 +36,34 @@ public:
     [[nodiscard]] ClientResult<GameView> view(std::int64_t game_id);
     // Gra GOG: najpierw zależności (`gogr:*` do `redist/<id>`, tylko pliki), po plikach gry finalizacja
     // (ADR 0010). Odmowa UAC nie jest błędem: gra działa, wpisy HKLM czekają na ponowienie.
-    [[nodiscard]] ClientResult<void> install(const GameView& game, const InstallOptions& options = {});
+    // `languages`: wybór gracza spośród `GameView::languages` (pierwszy = główny); pusty = domyślny.
+    [[nodiscard]] ClientResult<void> install(const GameView& game, const InstallOptions& options = {},
+                                             const std::vector<std::string>& languages = {});
+    // NAPRAW (gra GOG zainstalowana): biblioteki i wpisy HKLM czekające na zgodę UAC, potem sprawdzenie
+    // plików; wynik dla gracza przez `options.notice`. Uszkodzonych plików nie pobiera ponownie.
+    [[nodiscard]] ClientResult<void> repair(const GameView& game, const InstallOptions& options = {});
     // Zadanie główne; czeka na koniec gry, potem wysyła sesje (błąd wysyłki nie psuje wyniku gry).
     [[nodiscard]] ClientResult<PlayResult> play(const GameView& game);
     // Gra GOG: cofa finalizację, usuwa pliki, potem zależności nieużywane już przez inne gry.
     [[nodiscard]] ClientResult<void> uninstall(const GameView& game);
 
 private:
+    [[nodiscard]] ClientResult<void> run_redists(const std::vector<std::string>& deps,
+                                                 const InstallOptions& options);
+
     Session* session_;
     PackageInstaller* installer_;
     Launcher* launcher_;
     GogFinalizer* finalizer_;
 };
 
-// Wybór jednostek bez pytania użytkownika: angielski, bez niego pierwszy język z indeksu; bez DLC.
-// shortcut: stały język do czasu pytania o języki przy instalacji (5c-3).
+// Wybór domyślny: angielski, bez niego pierwszy język z indeksu; bez DLC.
 [[nodiscard]] manifest::Selection default_selection(const manifest::EsIndex& index);
+// Wybór gracza: tylko języki z indeksu, w jego kolejności (pierwszy = główny); bez trafień = domyślny.
+[[nodiscard]] manifest::Selection chosen_selection(const manifest::EsIndex& index,
+                                                   const std::vector<std::string>& languages);
+// Języki indeksu do pokazania graczowi: domyślny pierwszy, reszta alfabetycznie.
+[[nodiscard]] std::vector<std::string> index_languages(const manifest::EsIndex& index);
 
 // Bloki opisu (`DescriptionBlock`) jako zwykły tekst; punkty list z „• ”.
 [[nodiscard]] std::string plain_description(const api::GameDescription& description);

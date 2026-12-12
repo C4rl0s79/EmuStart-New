@@ -326,6 +326,11 @@ void ClientCore::openGame(qint64 gameId) {
     m.insert(QStringLiteral("package"), v->package ? qs(*v->package) : QString());
     static constexpr std::array<const char*, 3> kStates{"none", "installing", "installed"};
     m.insert(QStringLiteral("state"), QString::fromLatin1(kStates[static_cast<std::size_t>(v->state)]));
+    QStringList languages;
+    for (const std::string& l : v->languages) {
+        languages.append(qs(l));
+    }
+    m.insert(QStringLiteral("languages"), languages);
     emit gameLoaded(m);
 }
 
@@ -351,15 +356,27 @@ void ClientCore::runJob(
     o.notice = [&notes](const std::string& text) {
         notes += (notes.isEmpty() ? QString() : QStringLiteral(" ")) + QString::fromUtf8(text.c_str());
     };
+    o.stage = [this](const std::string& name) { emit jobProgress(QString::fromUtf8(name.c_str()), 0, 0); };
     emit jobProgress(title, 0, 0);
     const auto r = op(*v, o);
     emit jobFinished(r.has_value(), r ? notes : describe(r.error()));
     openGame(gameId);
 }
 
-void ClientCore::install(qint64 gameId) {
+void ClientCore::install(qint64 gameId, const QStringList& languages) {
+    std::vector<std::string> langs;
+    for (const QString& l : languages) {
+        langs.push_back(l.toStdString());
+    }
     runJob(QStringLiteral("Instalacja"), gameId,
-           [this](const app::GameView& v, const app::InstallOptions& o) { return actions_->install(v, o); });
+           [this, &langs](const app::GameView& v, const app::InstallOptions& o) {
+               return actions_->install(v, o, langs);
+           });
+}
+
+void ClientCore::repair(qint64 gameId) {
+    runJob(QStringLiteral("Naprawa"), gameId,
+           [this](const app::GameView& v, const app::InstallOptions& o) { return actions_->repair(v, o); });
 }
 
 void ClientCore::uninstall(qint64 gameId) {

@@ -5,6 +5,32 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-3 — wybór języków przy instalacji, widoczna konfiguracja gry, NAPRAW (2026-12-12, zaakceptowany w planie bez nadzoru)
+
+Instalacja gry GOG brała zawsze angielski (`default_selection`, shortcut do 5c-3); po pobraniu plików pasek stał
+na 100% bez słowa o konfiguracji gry i bibliotekach; nie było sposobu na ponowienie czekających wpisów rejestru i
+bibliotek poza GRAJ i ponowną instalacją.
+
+- `GameView::languages`: języki pakietu (domyślny pierwszy), puste przy jednym języku albo zainstalowanej grze.
+  `GameActions::install(game, options, languages)`: wybrane języki (tylko z pakietu; pusty wybór = domyślny), język
+  główny = pierwszy wybrany.
+- `InstallOptions::stage`: nazwa etapu po plikach („Konfiguracja gry”, „Biblioteka MSVC2017”); pasek zadania pokazuje
+  ją zamiast stojącego 100%.
+- `GameActions::repair` (NAPRAW, gra GOG zainstalowana): biblioteki niezainstalowane albo czekające na UAC, czekające
+  wpisy HKLM, sprawdzenie plików; komunikat dla gracza (pliki w porządku albo liczba uszkodzonych z radą „odinstaluj i
+  zainstaluj ponownie”).
+- UI: przy więcej niż jednym języku rząd przełączników języków nad ZAINSTALUJ (góra/dół między rzędami, Enter
+  przełącza, ostatniego nie da się odznaczyć); NAPRAW obok ODINSTALUJ.
+- Testy: wybór języka w instalacji, NAPRAW (komunikat, ponowne okno UAC), QML: przełączniki języków klawiaturą, NAPRAW.
+
+Czego NIE dotyka: extras (dystrybucja extras do klienta nie istnieje — decyzja użytkownika), ponownego pobrania
+uszkodzonych plików (NAPRAW tylko je wskazuje), ETA (pasek ma liczby MB; czas do końca — osobny krok), serwera.
+
+**Wykonanie (2026-12-12):** wszystkie punkty zrobione. Testy: wybór języków (`index_languages`,
+`chosen_selection`), etap „Konfiguracja gry”, NAPRAW (trzecie okno UAC, „pliki w porządku”, potem 1 uszkodzony
+plik), QML: przełączniki języków samą klawiaturą i NAPRAW. Debug 652/652, ASan 649/649, clang-tidy i linty czyste.
+Wyglądu nie sprawdzano na ekranie (TV i pulpit); nazwy języków z `Qt.locale(kod).nativeLanguageName`.
+
 ### Plan: niestabilne testy CI bez obniżania progów (2026-12-12, zaakceptowany w planie bez nadzoru)
 
 Przegląd 12 nieudanych pierwszych prób CI z 2026-12-08…12: fikstura klienta `put_chunk: database is locked` (6),
