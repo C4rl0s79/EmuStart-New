@@ -139,3 +139,37 @@ TEST_CASE("GameActions: domyslny wybor jezyka bez pytania uzytkownika", "[fast][
     CHECK(app::default_selection(index).languages.empty());
     CHECK(mf::select_units(index, app::default_selection(index)).size() == 1);
 }
+
+TEST_CASE("GameActions: dwie gry z ta sama zaleznoscia gogr - redist raz, pliki do ostatniej gry",
+          "[fast][client]") {
+    Fixture f;
+    fs::create_directories(f.dir.path / "klient" / "data");
+    publish(f, {{"__redist/MSVC2017/vcredist_x86.exe", {"MZ"}}}, "1", 60'000, "gogr:MSVC2017", "MSVC2017");
+    publish(f, {{"a.txt", {"gra siedem"}}}, "1", 60'000, "gog:7", "Gra7", {"gogr:MSVC2017"});
+    publish(f, {{"b.txt", {"gra osiem"}}}, "1", 60'000, "gog:8", "Gra8", {"gogr:MSVC2017"});
+    const auto seven = add_game(f, "Siedem", std::string("7"));
+    const auto eight = add_game(f, "Osiem", std::string("8"));
+    Client c(f);
+    int redist_runs = 0;
+    c.finalizer.set_redist_runner([&](const fs::path& exe, const std::wstring&, std::string_view id) {
+        CHECK(exe.filename() == "vcredist_x86.exe");
+        CHECK(id == "MSVC2017");
+        ++redist_runs;
+        return app::RedistOutcome{app::RedistOutcome::Kind::done, 0, "atrapa"};
+    });
+
+    auto v7 = c.actions.view(seven).value();
+    auto v8 = c.actions.view(eight).value();
+    REQUIRE_OK(c.actions.install(v7));
+    REQUIRE_OK(c.actions.install(v8));
+    const fs::path redist = c.root.root / "redist" / "MSVC2017";
+    CHECK(fs::exists(redist / "__redist" / "MSVC2017" / "vcredist_x86.exe"));
+    CHECK(redist_runs == 1);  // raz na komputer, druga gra bez okna UAC
+    CHECK(c.finalizer.users_of("gogr:MSVC2017", "nikt").value() == 2);
+
+    REQUIRE_OK(c.actions.uninstall(c.actions.view(seven).value()));
+    CHECK(fs::exists(redist));  // druga gra wciąż go używa
+    CHECK(fs::exists(c.root.root / "games" / "Gra8" / "b.txt"));
+    REQUIRE_OK(c.actions.uninstall(c.actions.view(eight).value()));
+    CHECK_FALSE(fs::exists(redist));  // ostatnia gra: pliki zależności usunięte
+}
