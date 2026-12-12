@@ -13,8 +13,8 @@ namespace es::cli::app {
 // Ciche argumenty instalatora z tablicy klienta (nie z pakietu); nullopt = redist nieznany, nie uruchamiany.
 [[nodiscard]] std::optional<std::wstring> redist_arguments(std::string_view id);
 
-// Instalator w katalogu zależności: dokładnie jeden plik `.exe` (bez zagłębiania w dowiązania). nullopt =
-// brak albo więcej niż jeden.
+// Instalator w katalogu zależności: dokładnie jeden plik `.exe` albo `.msi` (bez zagłębiania w dowiązania).
+// nullopt = brak albo więcej niż jeden.
 [[nodiscard]] std::optional<std::filesystem::path> redist_installer(const std::filesystem::path& dir);
 
 // Kod wyjścia oznaczający sukces: 0, 3010 (wymagany restart), 1638 (nowsza wersja już zainstalowana).

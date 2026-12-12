@@ -262,8 +262,19 @@ RedistOutcome run_redist_checked(const fs::path& exe, const std::wstring& argume
         CloseHandle(h);
         return {RedistOutcome::Kind::rejected, 0, note};
     }
+    // `.msi`: podpis sprawdzony na pliku pakietu, uruchamia go systemowy msiexec (argumenty stałe).
+    const bool msi = _wcsicmp(exe.extension().c_str(), L".msi") == 0;
+    wchar_t sys[MAX_PATH] = {};
+    const UINT len = msi ? GetSystemDirectoryW(sys, MAX_PATH) : 0;  // NOLINT(*-array-to-pointer-decay)
+    if (msi && (len == 0 || len >= MAX_PATH)) {
+        CloseHandle(h);
+        return {RedistOutcome::Kind::failed, 0, note};
+    }
     const ElevatedRun run =
-        launch_elevated(exe, arguments, SW_SHOWNORMAL);  // okno widoczne: nie zawiśnie ukryte
+        msi ? launch_elevated(
+                  fs::path(std::wstring(sys, len)) / "msiexec.exe",  // NOLINT(*-array-to-pointer-decay)
+                  L"/i \"" + exe.wstring() + L"\" /qn /norestart", SW_SHOWNORMAL)
+            : launch_elevated(exe, arguments, SW_SHOWNORMAL);  // okno widoczne: nie zawiśnie ukryte
     CloseHandle(h);
     if (!run.launched) {
         return {RedistOutcome::Kind::declined, 0, note};

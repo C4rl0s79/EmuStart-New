@@ -70,7 +70,7 @@ HKLM), kontrola tożsamości serwera w pipe panelu (ścieżki NT).
 
 ## Otwarte
 
-- **T-33, DLL obok instalatora redist:** decyzja użytkownika (punkt 2).
+- **T-33, DLL obok instalatora redist:** ~~decyzja użytkownika (punkt 2).~~ **Zamknięte decyzją użytkownika (2026-12-12): wariant (a)** — stare biblioteki są potrzebne starym grom, ryzyko zaakceptowane; dodatkowo PhysX i XNA (`.msi` przez `msiexec`, 5e-2).
 - **R5-09, test zmiany pliku `.reg` w trakcie:** kod sprawdza, test wymaga symulacji drugiego procesu; do dopisania
   razem z testami odporności klienta.
 - **Prawdziwe okna UAC** (redist Microsoftu, HKLM po 5c-1e): niesprawdzone w tej sesji, czekają na użytkownika.

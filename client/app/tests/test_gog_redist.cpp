@@ -19,7 +19,8 @@ TEST_CASE("GOG redist: argumenty z tablicy, kody sukcesu, allowlista", "[fast][c
     CHECK(redist_arguments("msvc2008") == std::optional<std::wstring>(L"/q"));
     CHECK(redist_arguments("DirectX") == std::optional<std::wstring>(L"/silent"));
     CHECK_FALSE(redist_arguments("ISI").has_value());  // interpreter skryptów GOG: nie uruchamiany
-    CHECK_FALSE(redist_arguments("PhysX").has_value());
+    CHECK(redist_arguments("PhysX") == std::optional<std::wstring>(L"-s"));
+    CHECK(redist_arguments("XNA4").has_value());
     CHECK_FALSE(redist_arguments("").has_value());
 
     CHECK(redist_exit_ok(0));
@@ -48,6 +49,10 @@ TEST_CASE("GOG redist: dokladnie jeden instalator .exe w katalogu zaleznosci", "
     put("__redist/MSVC2017/inny.exe");
     CHECK_FALSE(redist_installer(d.path).has_value());  // dwa: nie zgadujemy
     CHECK_FALSE(redist_installer(d.path / "brak").has_value());
+    Dir x;
+    fs::create_directories(x.path / "__redist" / "XNA");
+    std::ofstream(x.path / "__redist" / "XNA" / "xnafx40_redist.msi") << "x";
+    CHECK(redist_installer(x.path) == x.path / "__redist" / "XNA" / "xnafx40_redist.msi");
 }
 
 TEST_CASE("GOG redist: niepodpisany instalator odrzucony przed UAC", "[fast][client][gog]") {
@@ -59,4 +64,7 @@ TEST_CASE("GOG redist: niepodpisany instalator odrzucony przed UAC", "[fast][cli
     CHECK(out.note.find("brak lub nieważny") != std::string::npos);
     CHECK(out.note.find("sha256: ") != std::string::npos);
     CHECK(run_redist_checked(d.path / "brak.exe", L"/q", "MSVC2017").kind == RedistOutcome::Kind::failed);
+    const fs::path msi = d.path / "xnafx40_redist.msi";
+    std::ofstream(msi, std::ios::binary) << "nie msi";
+    CHECK(run_redist_checked(msi, L"", "XNA4").kind == RedistOutcome::Kind::rejected);  // przed msiexec i UAC
 }
