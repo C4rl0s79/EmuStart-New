@@ -78,6 +78,16 @@ namespace app = es::srv::app;
 namespace http = es::srv::http;
 using std::chrono::milliseconds;
 
+// Obsługa zadania: priorytet tła tylko bez blokady bazy (`DbLock::BackgroundJob`, ADR 0016).
+struct InBackground {
+    app::JobHandler handler;
+
+    app::JobStep operator()(app::JobContext& ctx) const {
+        const app::DbLock::BackgroundJob job;
+        return handler(ctx);
+    }
+};
+
 constexpr std::int64_t kGcIntervalMs = 24LL * 60 * 60 * 1000;
 constexpr std::ptrdiff_t kConcurrentHashes = 2;
 
@@ -269,7 +279,7 @@ struct Server::Impl {
         auth_cfg.server_id = server_id;
         auth_cfg.allow_public_enroll = cfg.allow_public_enroll;
         auth = std::make_unique<app::AuthService>(accounts, *hasher, auth_cfg, [this] { return now(); });
-        executor.on(api::ServerJobKind::gc, app::make_gc_handler(content, jobs));
+        executor.on(api::ServerJobKind::gc, InBackground{app::make_gc_handler(content, jobs)});
         dispatcher = std::make_unique<http::Dispatcher>(
             *auth, library, games, media, packages,
             http::ServerIdentity{server_id, cfg.name, std::string(common::kVersion), tls.spki_sha256,
@@ -290,8 +300,9 @@ struct Server::Impl {
             *gog_auth, [this](const net::PublicRequest& r) { return gog_http->send(r); });
         gog_sync = std::make_unique<gog::GogSync>(db, *gog_auth, *gog_api, jobs, [this] { return now(); });
         executor.on(api::ServerJobKind::gog_library_refresh,
-                    [this](app::JobContext& c) { return gog_sync->library_refresh(c); });
-        executor.on(api::ServerJobKind::gog_check, [this](app::JobContext& c) { return gog_sync->check(c); });
+                    InBackground{[this](app::JobContext& c) { return gog_sync->library_refresh(c); }});
+        executor.on(api::ServerJobKind::gog_check,
+                    InBackground{[this](app::JobContext& c) { return gog_sync->check(c); }});
         // Magazyn GOG (ADR 0016) `<server_data>/store/gog`; do przejęcia archiwum GogGui (5b) go nie ma, więc
         // nic nie jest pobierane (decyzja użytkownika 2026-12-08).
         content.set_gog_root(cfg.data_dir / "store" / "gog");
@@ -338,23 +349,20 @@ struct Server::Impl {
         gog_sync->set_library(gog_library.get());
         gog_ingest->set_library(gog_library.get());
         executor.on(api::ServerJobKind::gog_ingest,
-                    [this](app::JobContext& c) { return gog_ingest->ingest(c); });
+                    InBackground{[this](app::JobContext& c) { return gog_ingest->ingest(c); }});
         adopt = std::make_unique<gog_adopt::GogAdopt>(
             db, jobs, gog_adopt::AdoptConfig{cfg.data_dir / "store" / "gog", server_id},
             [this] { return now(); });
         gog_ingest->set_gate([this] { return adopt->ingest_allowed(); });
-        executor.on(api::ServerJobKind::gog_adopt, [this](app::JobContext& c) { return adopt->step(c); });
+        executor.on(api::ServerJobKind::gog_adopt,
+                    InBackground{[this](app::JobContext& c) { return adopt->step(c); }});
         gog_verify = std::make_unique<gog::GogVerify>(db, content, jobs, [this] { return now(); });
         executor.on(api::ServerJobKind::gog_verify,
-                    [this](app::JobContext& c) { return gog_verify->step(c); });
+                    InBackground{[this](app::JobContext& c) { return gog_verify->step(c); }});
     }
 
     // Pętla zadań w tle (ARCHITECTURE §5): jedna paczka pod `db_mutex`, muteks zwalniany między paczkami.
     void run_jobs(const std::stop_token& stop) {
-#ifdef _WIN32
-        // Priorytet I/O i CPU tła: zadania ustępują serwowaniu klientów (ADR 0016).
-        (void)SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
-#endif
         while (!stop.stop_requested()) {
             bool worked = false;
             {

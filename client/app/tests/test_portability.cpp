@@ -127,9 +127,9 @@ TEST_CASE(
         app::LibrarySync sync(session, cache);
         REQUIRE(sync.sync().has_value());
         app::PackageInstaller installer(session, db, root);
-        REQUIRE(installer.install("gog:7", {}, {}).has_value());
-        REQUIRE(installer.uninstall("gog:7").has_value());
-        REQUIRE(installer.install("gog:7", {}, {}).has_value());
+        REQUIRE_OK(installer.install("gog:7", {}, {}));
+        REQUIRE_OK(installer.uninstall("gog:7"));
+        REQUIRE_OK(installer.install("gog:7", {}, {}));
     }
 
     for (const auto& p : added(files_before, files_snapshot())) {

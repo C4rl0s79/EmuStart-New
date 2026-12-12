@@ -142,10 +142,16 @@ TEST_CASE("Zdarzenia panelu: device.enroll_requested do panelu i admina, nie do 
             return j != nullptr && j->job_id == job.id && j->state == want;
         });
     };
-    if (job.state != api::ServerJobState::paused) {
-        REQUIRE(f.call(bhttp::verb::post, "jobs/" + std::to_string(job.id) + "/pause").result() ==
-                bhttp::status::accepted);
+    // `start_job` uruchamia gc od razu; na pustym magazynie może się skończyć przed pauzą, wtedy pauza daje
+    // 409, a panel dostaje stan końcowy `completed`.
+    const auto paused = job.state == api::ServerJobState::paused
+                            ? bhttp::status::accepted
+                            : f.call(bhttp::verb::post, "jobs/" + std::to_string(job.id) + "/pause").result();
+    if (paused == bhttp::status::conflict) {
+        CHECK(state_of_job(api::ServerJobState::completed));
+        return;
     }
+    REQUIRE(paused == bhttp::status::accepted);
     CHECK(state_of_job(api::ServerJobState::paused));
     REQUIRE(f.call(bhttp::verb::post, "jobs/" + std::to_string(job.id) + "/cancel").result() ==
             bhttp::status::accepted);

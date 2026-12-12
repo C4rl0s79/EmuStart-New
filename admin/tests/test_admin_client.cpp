@@ -4,6 +4,7 @@
 #include "es/admin/admin_client.hpp"
 #include "es/api/events.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <random>
@@ -71,8 +72,17 @@ TEST_CASE("AdminClient: konta, kody, zgloszenia, urzadzenia, zadania, ustawienia
     CHECK(job.kind == api::ServerJobKind::gc);
     CHECK_FALSE(c->jobs().value().empty());
     if (job.state != api::ServerJobState::paused) {
-        CHECK(c->job_action(job.id, api::ServerJobAction::pause).value().state ==
-              api::ServerJobState::paused);
+        // gc rusza od razu i na pustym magazynie może skończyć przed pauzą: wtedy 409 i zadanie zakończone.
+        const auto paused = c->job_action(job.id, api::ServerJobAction::pause);
+        if (paused) {
+            CHECK(paused->state == api::ServerJobState::paused);
+        } else {
+            CHECK(paused.error().status == 409);
+            const auto all = c->jobs().value();
+            const auto it = std::ranges::find(all, job.id, &api::Job::id);
+            REQUIRE(it != all.end());
+            CHECK(it->state == api::ServerJobState::completed);
+        }
     }
 
     // Ustawienia: zmiana, odrzucenie spoza zakresu, przywrócenie domyślnej.

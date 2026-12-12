@@ -54,7 +54,7 @@ void install(Fixture& f, Client& c, const fs::path& marker) {
              {"goggame-7.info", {info}},
              {"docs/readme.txt", {"czytaj"}}},
             "1");
-    REQUIRE(c.installer.install("gog:7", "games/Gra", {}).has_value());
+    REQUIRE_OK(c.installer.install("gog:7", "games/Gra", {}));
 }
 
 }  // namespace

@@ -1,9 +1,13 @@
 // Kolejka zadań w tle: `jobs` i `job_checkpoints` (ADR 0016).
+#include "temp_dir.hpp"
+
 #include "es/srv/domain/jobs.hpp"
 #include "es/srv/infra/job_store.hpp"
 #include "es/srv/infra/migrations.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+
+#include <chrono>
 
 using namespace es::srv::infra;
 using es::api::ServerJobKind;
@@ -26,6 +30,26 @@ ServerJobState state_of(JobStore& store, Id id) {
 }
 
 }  // namespace
+
+TEST_CASE("JobStore: enqueue istniejacego zadania nie czeka na blokade zapisu", "[fast][jobs]") {
+    // Harmonogram woła `enqueue` co sekundę; przy cudzej transakcji zapisu nie może stać `busy_timeout` (5
+    // s).
+    const testing::TempDir dir;
+    auto db = open_and_migrate(dir.file("server.sqlite"));
+    REQUIRE(db.has_value());
+    JobStore store(*db);
+    const Id a = store.enqueue(ServerJobKind::gc, "", 0, 100, 100).value();
+
+    auto other = Database::open(dir.file("server.sqlite"));
+    REQUIRE(other.has_value());
+    auto held = other->begin();
+    REQUIRE(held.has_value());
+    const auto start = std::chrono::steady_clock::now();
+    bool created = true;
+    CHECK(store.enqueue(ServerJobKind::gc, "", 0, 200, 200, &created).value() == a);
+    CHECK_FALSE(created);
+    CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(2));
+}
 
 TEST_CASE("JobStore: aktywne zadanie nie jest dublowane, zakonczone tak", "[fast][jobs]") {
     Database db = migrated();

@@ -62,7 +62,7 @@ TEST_CASE("Instalacja: pliki z chunkow, weryfikacja, deinstalacja zostawia keep"
         CHECK(done <= total);
         last = done;
     };
-    REQUIRE(c.installer.install("gog:7", "games/Gra", {}, o).has_value());
+    REQUIRE_OK(c.installer.install("gog:7", "games/Gra", {}, o));
     CHECK(last == kPart1.size() + kPart2.size() + kReadme.size() + kConfig.size());
     CHECK(read_file(c.game() / "bin" / "game.exe") == kPart1 + kPart2);
     CHECK(read_file(c.game() / "docs" / "readme.txt") == kReadme);
@@ -75,7 +75,7 @@ TEST_CASE("Instalacja: pliki z chunkow, weryfikacja, deinstalacja zostawia keep"
     std::ofstream(c.game() / "config.ini", std::ios::trunc) << "moje";
     CHECK(c.installer.verify("gog:7").value() == std::vector<std::string>{"docs/readme.txt"});
 
-    REQUIRE(c.installer.uninstall("gog:7").has_value());
+    REQUIRE_OK(c.installer.uninstall("gog:7"));
     CHECK_FALSE(fs::exists(c.game() / "bin"));
     CHECK(read_file(c.game() / "config.ini") == "moje");
     CHECK_FALSE(c.store.find("gog:7").value().has_value());
@@ -98,11 +98,11 @@ TEST_CASE("Instalacja: wstrzymanie i wznowienie, anulowanie usuwa pliki planu", 
     CHECK(c.store.find("gog:7").value()->state == "installing");
     CHECK(read_file(c.game() / "bin" / "game.exe") == kPart1 + kPart2);
 
-    REQUIRE(c.installer.install("gog:7", "games/Gra", {}).has_value());
+    REQUIRE_OK(c.installer.install("gog:7", "games/Gra", {}));
     CHECK(c.installer.verify("gog:7").value().empty());
 
     // Anulowanie nowej instalacji w innym katalogu: pliki planu i wpis znikają.
-    REQUIRE(c.installer.uninstall("gog:7").has_value());
+    REQUIRE_OK(c.installer.uninstall("gog:7"));
     std::atomic<int> n{0};
     app::InstallOptions cancel;
     cancel.cancel = [&] { return ++n > 2; };
@@ -149,7 +149,7 @@ TEST_CASE("Pula pobierania: chunki pliku w wielu watkach, postep do konca", "[fa
         last = done;
         CHECK(done <= total);
     };
-    REQUIRE(c.installer.install("gog:7", "games/Gra", {}, o).has_value());
+    REQUIRE_OK(c.installer.install("gog:7", "games/Gra", {}, o));
     CHECK(fetched == 40);
     CHECK(last == joined(parts).size());
     CHECK(read_file(c.game() / "big.bin") == joined(parts));
@@ -183,7 +183,7 @@ TEST_CASE("Bitmapa chunkow: wznowienie w srodku pliku pobiera tylko brakujace, z
     app::InstallOptions second;
     second.workers = 4;
     second.fetched = [&](std::uint64_t) { ++fetched; };
-    REQUIRE(c.installer.install("gog:7", "games/Gra", {}, second).has_value());
+    REQUIRE_OK(c.installer.install("gog:7", "games/Gra", {}, second));
     CHECK(fetched == 30 - 12 + 1);  // brakujące 18 + zepsuty
     CHECK(read_file(c.game() / "big.bin") == joined(parts));
     CHECK(c.installer.verify("gog:7").value().empty());
@@ -255,7 +255,7 @@ TEST_CASE(
     REQUIRE(c.store.remove("gog:7").has_value());
 
     // (b) Po instalacji gra podmienia `docs` na junction poza korzeń.
-    REQUIRE(c.installer.install("gog:7", "games/Gra", {}).has_value());
+    REQUIRE_OK(c.installer.install("gog:7", "games/Gra", {}));
     fs::remove_all(c.game() / "docs");
     junction(c.game() / "docs", out);
     CHECK(c.installer.verify("gog:7").value() ==
@@ -275,7 +275,7 @@ TEST_CASE("R4-13: .es-new jako junction - aktualizacja odmawia, cel nietkniety",
     fs::create_directories(f.dir.path / "klient" / "data");
     Client c(f);
     const fs::path out = outside(f);
-    REQUIRE(c.installer.install("gog:7", "games/Gra", {}).has_value());
+    REQUIRE_OK(c.installer.install("gog:7", "games/Gra", {}));
     publish_v2(f);
     junction(c.game() / "docs" / "readme.txt.es-new", out);
     CHECK(c.installer.update("gog:7").error().code == app::ClientErrc::disk);
@@ -320,6 +320,6 @@ TEST_CASE("Etap 5-0: chunk ponad 16 MiB przez domyslne opcje sesji", "[fast][cli
     es_cli_test::publish(f, {{"duzy.bin", {big}}}, "1");
     fs::create_directories(f.dir.path / "klient" / "data");
     Client c(f);
-    REQUIRE(c.installer.install("gog:7", "games/Gra", {}).has_value());
+    REQUIRE_OK(c.installer.install("gog:7", "games/Gra", {}));
     CHECK(fs::file_size(c.game() / "duzy.bin") == big.size());
 }

@@ -5,6 +5,89 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: niestabilne testy na CI — krok 3, zapisy do bazy w zadaniach z normalnym priorytetem (2026-12-12, zaakceptowany)
+
+Po kroku 2 CI przechodziło w 3 z 4 przebiegów (wcześniej 1 z 4). W nieudanym przebiegu znów pojawiło się
+`put_chunk: database is locked`. Zostało to, czego krok 2 świadomie nie dotknął: obsługa zadania (np. gc z
+harmonogramu) cała działała w trybie tła, także wtedy, gdy trzymała bazę. Decyzja użytkownika: naprawa w tym
+samym PR, scalenie po 4 zielonych przebiegach.
+
+Reguła: wątek zadań działa z priorytetem tła tylko wtedy, gdy nie trzyma bazy. Wolną pracę (sieć, pliki,
+liczenie skrótów) zadania już wykonują w `DbLock::unlocked`, więc tam jest właściwe miejsce:
+- `DbLock::BackgroundJob` (zakres) oznacza wątek jako wątek zadania. `InBackground` w `server.cpp` używa go
+  zamiast samemu włączać tryb tła.
+- `DbLock::unlocked` w oznaczonym wątku włącza tryb tła na czas `f`, a przed ponownym wzięciem blokady go
+  wyłącza. W innych wątkach (żądania HTTP, panel) nic się nie zmienia.
+- `DbLock::in_background()`: do testu.
+- Konsumenci `unlocked` w zadaniach: ingest GOG (pobieranie, zapis chunków), weryfikacja (lista i skróty
+  plików), przejęcie (przegląd katalogu). Wszyscy dostają tę samą regułę. Praca na plikach pod blokadą (gc
+  usuwa pliki w paczkach) idzie teraz z normalnym priorytetem. To świadomy koszt: paczki są małe, a krótka
+  blokada jest ważniejsza.
+- Test: w zakresie `BackgroundJob` wewnątrz `unlocked` jest tryb tła, a pod blokadą i po wyjściu go nie ma.
+  Bez `BackgroundJob` `unlocked` trybu tła nie włącza.
+
+Czego NIE dotyka: wątków roboczych ingestu (pasy pobierania mają własne wątki, jak dziś), `busy_timeout`,
+testów, kodu klienta.
+
+**Wykonanie (2026-12-12):** `DbLock::BackgroundJob` i `DbLock::in_background()` (`db_lock.hpp/.cpp`). Tryb
+tła ustawia prywatny zakres `Background` w `unlocked`; zakres kończy się przed ponownym wzięciem blokady, także
+przy wyjątku. `InBackground` w `server.cpp` tylko oznacza wątek. Test „DbLock: watek zadania ma priorytet tla
+tylko bez blokady bazy”. Lokalnie: debug 631/631, ASan 628/628, clang-tidy, linty OK.
+
+### Plan: niestabilne testy na CI — krok 2, naprawa u źródła (2026-12-12, zaakceptowany)
+
+Cztery przebiegi CI z krokiem 1: 1 zielony, 3 czerwone, dwie różne przyczyny.
+
+1. **`put_chunk: database is locked`** (fikstura `publish`; testy trwały 10–27 s zamiast 5–8 s). Baza jest w
+   trybie WAL, a `busy_timeout` wynosi 5 s, więc inny zapisujący trzymał blokadę ponad 5 s. Przyczyna to
+   odwrócenie priorytetów. Wątek zadań serwera (`run_jobs`) cały działa w `THREAD_MODE_BACKGROUND_BEGIN`
+   (najniższy priorytet I/O, ADR 0016), a co sekundę, także bez żadnej pracy, bierze blokadę zapisu: `BEGIN
+   IMMEDIATE` w `Scheduler::tick` (dwa `enqueue`), w ticku GOG i w `claim_due`. Na obciążonym dysku I/O tego wątku
+   czeka wiele sekund, a w tym czasie wszyscy pozostali (żądania klientów, panel, fikstura) stoją na blokadzie.
+   Na komputerze użytkownika to samo spowolni klientów podczas pracy dysku.
+   Poprawka: tryb tła tylko na czas obsługi zadania. Pomocnik w `server.cpp` owija każdą z 6 rejestracji
+   `executor.on`. Harmonogram, pobranie zadania i zapis wyniku działają z normalnym priorytetem.
+   - `JobStore::enqueue`: najpierw sprawdzenie bez blokady zapisu, a gdy zadanie już jest, koniec bez
+     `BEGIN IMMEDIATE`. Gdy go nie ma, sprawdzenie i wstawienie pod blokadą jak dziś. Z tego korzystają
+     harmonogram, `start_job`, synchronizacja i weryfikacja GOG; dla wszystkich wynik bez zmian.
+   - Test: `enqueue` istniejącego zadania nie blokuje bazy (drugie połączenie trzyma `BEGIN IMMEDIATE`, a
+     `enqueue` i tak zwraca id).
+2. **Pauza gc daje „Conflict”** (`test_admin_client.cpp:75`, `test_admin_events.cpp:147`). To regresja z PR #56.
+   `start_job` przesuwa zaplanowane gc na teraz, wykonawca je kończy (pusty magazyn), zanim test zdąży
+   wstrzymać, a pauza zakończonego zadania słusznie daje 409. Poprawka w testach: pauza daje „wstrzymane” albo
+   409, a przy 409 zadanie musi być już zakończone (`completed`). Test zdarzeń sprawdza ramkę „paused” tylko
+   wtedy, gdy pauza się udała.
+
+Sprawdzenie: 4 przebiegi CI na gałęzi, wszystkie zielone (dziś 1 na 4).
+
+Czego NIE dotyka: priorytetu I/O wewnątrz samej obsługi zadań. Transakcje zapisu w zadaniach (np. ingest, gc)
+nadal działają w trybie tła i mogą tak samo przytrzymać blokadę. Zostaje na później, jeśli CI albo próba to
+pokażą. Nie zmieniam `busy_timeout`, liczby ponowień, limitów czasu testów ani zachowania `start_job`.
+
+**Wykonanie (2026-12-12):**
+
+- `server.cpp`: obiekt `InBackground` owija 6 obsług zadań (gc, odświeżenie i sprawdzenie biblioteki GOG,
+  ingest, przejęcie, weryfikacja). Tryb tła włącza się na wejściu do obsługi i wyłącza na wyjściu, także przy
+  wyjątku. Pętla `run_jobs` nie ustawia już trybu tła dla całego wątku.
+- `JobStore::enqueue`: zwykły odczyt; gdy zadanie istnieje, kończy bez `BEGIN IMMEDIATE`. Gdy go nie ma,
+  `BEGIN IMMEDIATE`, ponowne sprawdzenie i wstawienie.
+- Nowy test „enqueue istniejacego zadania nie czeka na blokade zapisu”: drugie połączenie trzyma transakcję
+  zapisu, a `enqueue` zwraca id w mniej niż 2 s.
+- Testy pauzy (`test_admin_client.cpp`, `test_admin_events.cpp`) przyjmują 409 tylko wtedy, gdy zadanie jest
+  już `completed`.
+- Lokalnie: debug 630/630, ASan 627/627, clang-tidy plików serwera czysty, linty OK.
+
+### Plan: niestabilne testy klienta na CI — najpierw przyczyna (2026-12-11, zaakceptowany)
+
+Testy `es_cli_app` (pobieranie, aktualizacja, instalacja) padają losowo w ok. połowie przebiegów CI na `main`,
+za każdym razem inny test; lokalnie 6×25 powtórzeń testów klienta i 3× cały szybki zestaw (`-j 4`) bez błędu.
+Asercje pokazują tylko „false”, więc przyczyny nie widać. Krok 1 (ten PR): `REQUIRE_OK` w fiksturze klienta
+wypisuje treść błędu (18 miejsc: install/update/uninstall/verify), fikstura `publish` — przy każdym zapisie;
+kilka przebiegów CI na gałęzi, żeby złapać błąd z treścią. Krok 2: naprawa u źródła (test albo klient) według
+tego, co pokaże log — osobny plan.
+
+Czego NIE dotyka: kodu klienta i serwera, limitów czasu, liczby ponowień.
+
 ### Plan: cztery usterki panelu z próby na makiecie (2026-12-11, zaakceptowany)
 
 Usterki zauważone w próbie przejęcia na makiecie (decyzja użytkownika: naprawić razem). Przyczyna każdej i
