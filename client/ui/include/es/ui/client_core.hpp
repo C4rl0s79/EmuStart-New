@@ -12,6 +12,7 @@
 
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
@@ -42,7 +43,8 @@ public slots:
     void enroll(const QString& link, const QString& login, const QString& password,
                 const QString& deviceName);
     void openGame(qint64 gameId);
-    void install(qint64 gameId);
+    void install(qint64 gameId, const QStringList& languages);
+    void repair(qint64 gameId);
     void play(qint64 gameId);
     void uninstall(qint64 gameId);
     // Klucze: profile (desktop/tv), updates.check_interval (daily/weekly), updates.apply_policy (ask/auto).

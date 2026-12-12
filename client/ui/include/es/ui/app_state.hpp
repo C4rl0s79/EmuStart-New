@@ -11,6 +11,7 @@
 #include <QObject>
 #include <QQmlEngine>
 #include <QString>
+#include <QStringList>
 #include <QThread>
 #include <QVariantList>
 #include <QVariantMap>
@@ -89,7 +90,9 @@ public:
     Q_INVOKABLE void enroll(const QString& link, const QString& login, const QString& password,
                             const QString& deviceName);
     Q_INVOKABLE void openGame(qint64 gameId);
-    Q_INVOKABLE void install(qint64 gameId);
+    // `languages`: wybór gracza z `game.languages` (pierwszy = główny); pusty = domyślny.
+    Q_INVOKABLE void install(qint64 gameId, const QStringList& languages = {});
+    Q_INVOKABLE void repair(qint64 gameId);
     Q_INVOKABLE void play(qint64 gameId);
     Q_INVOKABLE void uninstall(qint64 gameId);
     Q_INVOKABLE void cancelJob();

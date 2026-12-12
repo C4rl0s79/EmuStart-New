@@ -102,8 +102,11 @@ TEST_CASE("GameActions: szczegoly z opisem, instalacja do games/<install_dir>, g
 
     std::vector<std::string> notices;
     app::InstallOptions opts;
+    std::vector<std::string> stages;
     opts.notice = [&](const std::string& s) { notices.push_back(s); };
+    opts.stage = [&](const std::string& s) { stages.push_back(s); };
     REQUIRE_OK(c.actions.install(v, opts));
+    CHECK(stages == std::vector<std::string>{"Konfiguracja gry"});  // pasek po plikach: nazwa etapu
     REQUIRE(notices.size() == 1);  // odmowa UAC: komunikat dla gracza zamiast cichego braku wpisów
     CHECK(notices.front().find("następnym uruchomieniu") != std::string::npos);
     const fs::path dir = c.root.root / "games" / "Gra";
@@ -118,6 +121,17 @@ TEST_CASE("GameActions: szczegoly z opisem, instalacja do games/<install_dir>, g
     const auto played = c.actions.play(v);
     REQUIRE(played.has_value());
     CHECK(c.uac == 2);  // GRAJ ponawia okno UAC dla wpisów HKLM; odmowa nie blokuje gry
+
+    // NAPRAW: ponowne okno UAC, sprawdzenie plików, komunikat dla gracza.
+    notices.clear();
+    REQUIRE_OK(c.actions.repair(c.actions.view(game_id).value(), opts));
+    CHECK(c.uac == 3);
+    REQUIRE(notices.size() == 2);
+    CHECK(notices.back() == "Gra sprawdzona: pliki w porządku.");
+    std::ofstream(dir / "game.exe", std::ios::binary | std::ios::trunc) << "zepsuty";
+    notices.clear();
+    REQUIRE_OK(c.actions.repair(c.actions.view(game_id).value(), opts));
+    CHECK(notices.back().starts_with("Uszkodzone pliki gry: 1."));
     CHECK(fs::exists(marker));
     CHECK(infra::PlayLog(c.db).pending(10).value().empty());  // sesja wysłana
 
@@ -138,6 +152,17 @@ TEST_CASE("GameActions: domyslny wybor jezyka bez pytania uzytkownika", "[fast][
     index.units = {mf::IndexUnit{.key = "c"}};
     CHECK(app::default_selection(index).languages.empty());
     CHECK(mf::select_units(index, app::default_selection(index)).size() == 1);
+
+    // Wybór gracza: domyślny pierwszy na liście, tylko języki z indeksu, pierwszy wybrany = główny.
+    index.units = {mf::IndexUnit{.key = "a", .languages = {"de"}},
+                   mf::IndexUnit{.key = "b", .languages = {"pl"}},
+                   mf::IndexUnit{.key = "e", .languages = {"en"}}};
+    CHECK(app::index_languages(index) == std::vector<std::string>{"en", "de", "pl"});
+    const auto pl = app::chosen_selection(index, {"pl", "xx", "de", "pl"});
+    CHECK(pl.languages == std::vector<std::string>{"pl", "de"});
+    CHECK(pl.primary_language == "pl");
+    CHECK(app::chosen_selection(index, {"xx"}).primary_language == "en");  // spoza indeksu: domyślny
+    CHECK(app::chosen_selection(index, {}).languages == std::vector<std::string>{"en"});
 }
 
 TEST_CASE("GameActions: dwie gry z ta sama zaleznoscia gogr - redist raz, pliki do ostatniej gry",

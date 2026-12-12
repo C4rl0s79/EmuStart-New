@@ -42,6 +42,41 @@ manifest::Selection default_selection(const manifest::EsIndex& index) {
     return s;
 }
 
+std::vector<std::string> index_languages(const manifest::EsIndex& index) {
+    std::set<std::string> langs;
+    for (const manifest::IndexUnit& u : index.units) {
+        langs.insert(u.languages.begin(), u.languages.end());
+    }
+    const std::string first = default_selection(index).primary_language;
+    std::vector<std::string> out;
+    if (!first.empty()) {
+        out.push_back(first);
+    }
+    for (const std::string& l : langs) {
+        if (l != first) {
+            out.push_back(l);
+        }
+    }
+    return out;
+}
+
+manifest::Selection chosen_selection(const manifest::EsIndex& index,
+                                     const std::vector<std::string>& languages) {
+    const std::vector<std::string> known = index_languages(index);
+    manifest::Selection s;
+    for (const std::string& l : languages) {
+        if (std::ranges::find(known, l) != known.end() &&
+            std::ranges::find(s.languages, l) == s.languages.end()) {
+            s.languages.push_back(l);
+        }
+    }
+    if (s.languages.empty()) {
+        return default_selection(index);
+    }
+    s.primary_language = s.languages.front();
+    return s;
+}
+
 std::string plain_description(const api::GameDescription& description) {
     std::string out;
     for (const api::DescriptionBlock& block : description.blocks) {
@@ -88,10 +123,43 @@ ClientResult<GameView> GameActions::view(std::int64_t game_id) {
             v.state = PackageState::installing;
         }
     }
+    // Wybór języków tylko przed instalacją; brak indeksu (serwer bez wersji) = bez wyboru, błąd pokaże
+    // instalacja.
+    if (v.package && v.state == PackageState::none) {
+        if (auto index = installer_->index_of(*v.package); index) {
+            if (auto langs = index_languages(*index); langs.size() > 1) {
+                v.languages = std::move(langs);
+            }
+        }
+    }
     return v;
 }
 
-ClientResult<void> GameActions::install(const GameView& game, const InstallOptions& options) {
+ClientResult<void> GameActions::run_redists(const std::vector<std::string>& deps,
+                                            const InstallOptions& options) {
+    for (const std::string& dep : deps) {
+        auto dep_installed = installer_->installed(dep);
+        if (!dep_installed) {
+            return std::unexpected(std::move(dep_installed.error()));
+        }
+        const std::string id = dep.substr(dep.find(':') + 1);
+        if (options.stage) {
+            options.stage("Biblioteka " + id);
+        }
+        auto r = finalizer_->run_redist(dep, installer_->dir_of(dep_installed->first));
+        if (!r) {
+            return std::unexpected(std::move(r.error()));
+        }
+        if (r->pending && options.notice) {
+            options.notice("Bez zgody w oknie UAC: biblioteka " + id +
+                           " zainstaluje się po wybraniu NAPRAW.");
+        }
+    }
+    return {};
+}
+
+ClientResult<void> GameActions::install(const GameView& game, const InstallOptions& options,
+                                        const std::vector<std::string>& languages) {
     auto pkg = need_package(game);
     if (!pkg) {
         return std::unexpected(std::move(pkg.error()));
@@ -101,7 +169,7 @@ ClientResult<void> GameActions::install(const GameView& game, const InstallOptio
     if (!index) {
         return std::unexpected(std::move(index.error()));
     }
-    const manifest::Selection selection = default_selection(*index);
+    const manifest::Selection selection = chosen_selection(*index, languages);
     std::vector<std::string> deps;
     if (gog) {
         deps = index->requires_;
@@ -144,19 +212,11 @@ ClientResult<void> GameActions::install(const GameView& game, const InstallOptio
         info.arguments = t.arguments;
         info.working_dir = t.working_dir;
     }
-    for (const std::string& dep : deps) {
-        auto dep_installed = installer_->installed(dep);
-        if (!dep_installed) {
-            return std::unexpected(std::move(dep_installed.error()));
-        }
-        auto r = finalizer_->run_redist(dep, installer_->dir_of(dep_installed->first));
-        if (!r) {
-            return std::unexpected(std::move(r.error()));
-        }
-        if (r->pending && options.notice) {
-            options.notice("Bez zgody w oknie UAC: biblioteka " + dep.substr(dep.find(':') + 1) +
-                           " zainstaluje się przy ponownej instalacji gry.");
-        }
+    if (auto r = run_redists(deps, options); !r) {
+        return r;
+    }
+    if (options.stage) {
+        options.stage("Konfiguracja gry");
     }
     auto done = finalizer_->finalize(*pkg, info);
     if (!done) {
@@ -166,6 +226,48 @@ ClientResult<void> GameActions::install(const GameView& game, const InstallOptio
         options.notice(
             "Gra zainstalowana. Bez zgody w oknie UAC: wpisy rejestru gry zostaną dodane przy jej "
             "następnym uruchomieniu.");
+    }
+    return {};
+}
+
+ClientResult<void> GameActions::repair(const GameView& game, const InstallOptions& options) {
+    auto pkg = need_package(game);
+    if (!pkg) {
+        return std::unexpected(std::move(pkg.error()));
+    }
+    if (!pkg->starts_with("gog:") || game.state != PackageState::installed) {
+        return fail(ClientErrc::protocol, "NAPRAW: tylko zainstalowana gra GOG");
+    }
+    auto index = installer_->index_of(*pkg);
+    if (!index) {
+        return std::unexpected(std::move(index.error()));
+    }
+    if (auto r = run_redists(index->requires_, options); !r) {
+        return r;
+    }
+    if (options.stage) {
+        options.stage("Konfiguracja gry");
+    }
+    GogInstallInfo info;
+    info.product_id = pkg->substr(4);
+    auto done = finalizer_->finalize(*pkg, info);  // zakończona finalizacja: tylko czekające wpisy HKLM
+    if (!done) {
+        return std::unexpected(std::move(done.error()));
+    }
+    if (done->hklm_pending && options.notice) {
+        options.notice("Bez zgody w oknie UAC: wpisy rejestru gry nadal czekają.");
+    }
+    if (options.stage) {
+        options.stage("Sprawdzanie plików");
+    }
+    auto bad = installer_->verify(*pkg);
+    if (!bad) {
+        return std::unexpected(std::move(bad.error()));
+    }
+    if (options.notice) {
+        options.notice(bad->empty() ? "Gra sprawdzona: pliki w porządku."
+                                    : "Uszkodzone pliki gry: " + std::to_string(bad->size()) +
+                                          ". Odinstaluj grę i zainstaluj ją ponownie.");
     }
     return {};
 }

@@ -1,7 +1,8 @@
 import QtQuick
 
 // Szczegóły gry: okładka, tytuł, system, rok, opis z serwera (w TV 8–10 linii) i akcje zależne od stanu pakietu:
-// ZAINSTALUJ / GRAJ + ODINSTALUJ / WZNÓW; w trakcie zadania postęp i ANULUJ. Lewo/prawo między przyciskami, B wraca.
+// ZAINSTALUJ / GRAJ + NAPRAW + ODINSTALUJ / WZNÓW; w trakcie zadania postęp i ANULUJ. Lewo/prawo między
+// przyciskami, B wraca. Gra z kilkoma językami: rząd języków nad ZAINSTALUJ (góra/dół, Enter przełącza).
 FocusScope {
     id: page
 
@@ -9,7 +10,8 @@ FocusScope {
     property var view: ({})  // AppState.game: package, state, description; pusty = jeszcze się ładuje
     property bool jobActive: false
     signal closed()
-    signal install()
+    signal install(var languages)
+    signal repair()
     signal play()
     signal uninstall()
     signal cancel()
@@ -22,11 +24,31 @@ FocusScope {
     // Przyciski widoczne w bieżącym stanie, od lewej.
     readonly property var actions: jobActive ? ["cancel"]
                                    : !hasPackage ? []
-                                   : pkgState === "installed" ? ["play", "uninstall"]
+                                   : pkgState === "installed"
+                                     ? (view.package.indexOf("gog:") === 0 ? ["play", "repair", "uninstall"]
+                                                                           : ["play", "uninstall"])
                                    : pkgState === "installing" ? ["resume"] : ["install"]
+    // Języki do wyboru (domyślny pierwszy) i wybór gracza w tej samej kolejności; pierwszy wybrany = główny.
+    readonly property var languages: loaded && view.languages ? view.languages : []
+    readonly property bool choosingLanguages: actions.indexOf("install") >= 0 && languages.length > 1
+    property var chosen: []
+    onLanguagesChanged: chosen = languages.length > 0 ? [languages[0]] : []
+
+    function toggleLanguage(code) {
+        var on = chosen.indexOf(code) >= 0
+        if (on && chosen.length === 1)
+            return  // co najmniej jeden język
+        chosen = languages.filter(function (l) { return l === code ? !on : chosen.indexOf(l) >= 0 })
+    }
+    function languageButtons() {
+        var out = []
+        for (var i = 0; i < languageRow.count; ++i)
+            out.push(languageRow.itemAt(i))
+        return out
+    }
 
     function buttonFor(name) {
-        return {cancel: cancelButton, play: playButton, uninstall: uninstallButton,
+        return {cancel: cancelButton, play: playButton, uninstall: uninstallButton, repair: repairButton,
                 resume: resumeButton, install: installButton}[name]
     }
     function focusFirst() {
@@ -42,7 +64,20 @@ FocusScope {
         var a = Input.action(event)
         if (a === "back") {
             page.closed()
+        } else if (choosingLanguages && (a === "up" || a === "down")) {
+            if (a === "up")
+                languageButtons()[0].forceActiveFocus()
+            else
+                focusFirst()
         } else if (a === "left" || a === "right") {
+            var langs = languageButtons()
+            for (var k = 0; k < langs.length; ++k) {
+                if (langs[k].activeFocus) {
+                    langs[Math.max(0, Math.min(langs.length - 1, k + (a === "right" ? 1 : -1)))].forceActiveFocus()
+                    event.accepted = true
+                    return
+                }
+            }
             for (var i = 0; i < actions.length; ++i) {
                 if (buttonFor(actions[i]).activeFocus) {
                     var j = Math.max(0, Math.min(actions.length - 1, i + (a === "right" ? 1 : -1)))
@@ -91,15 +126,47 @@ FocusScope {
                 font.pixelSize: page.bodySize
                 textFormat: Text.PlainText
             }
+            Text {
+                visible: page.choosingLanguages
+                text: "Języki gry:"
+                color: Theme.textMuted
+                font.family: Theme.bodyFont
+                font.pixelSize: page.bodySize
+                textFormat: Text.PlainText
+            }
+            Flow {
+                objectName: "languages"
+                width: parent.width
+                visible: page.choosingLanguages
+                spacing: 16 * page.u
+                Repeater {
+                    id: languageRow
+                    model: page.choosingLanguages ? page.languages : []
+                    ActionButton {
+                        required property string modelData
+                        objectName: "lang_" + modelData
+                        readonly property bool on: page.chosen.indexOf(modelData) >= 0
+                        // Znacznik ✓ obok koloru: wybór widać nie tylko po barwie.
+                        text: (on ? "✓ " : "") + Qt.locale(modelData).nativeLanguageName.toUpperCase()
+                        primary: on
+                        size: AppState.tv ? 26 * page.u : 18
+                        onActivated: page.toggleLanguage(modelData)
+                    }
+                }
+            }
             Row {
                 objectName: "actions"
                 spacing: 24 * page.u
                 ActionButton { id: installButton; objectName: "install"; text: "ZAINSTALUJ"; size: AppState.tv ? 36 * page.u : 24
-                               visible: page.actions.indexOf("install") >= 0; onActivated: page.install() }
+                               visible: page.actions.indexOf("install") >= 0
+                               onActivated: page.install(page.choosingLanguages ? page.chosen : []) }
                 ActionButton { id: resumeButton; objectName: "resume"; text: "WZNÓW INSTALACJĘ"; size: AppState.tv ? 36 * page.u : 24
                                visible: page.actions.indexOf("resume") >= 0; onActivated: page.install() }
                 ActionButton { id: playButton; objectName: "play"; text: "GRAJ"; size: AppState.tv ? 36 * page.u : 24
                                visible: page.actions.indexOf("play") >= 0; onActivated: page.play() }
+                ActionButton { id: repairButton; objectName: "repair"; text: "NAPRAW"; primary: false
+                               size: AppState.tv ? 28 * page.u : 18
+                               visible: page.actions.indexOf("repair") >= 0; onActivated: page.repair() }
                 ActionButton { id: uninstallButton; objectName: "uninstall"; text: "ODINSTALUJ"; primary: false
                                size: AppState.tv ? 28 * page.u : 18
                                visible: page.actions.indexOf("uninstall") >= 0; onActivated: page.uninstall() }

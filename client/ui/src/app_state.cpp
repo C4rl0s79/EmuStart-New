@@ -140,8 +140,12 @@ void AppState::openGame(qint64 gameId) {
     post([c = core_, gameId] { c->openGame(gameId); });
 }
 
-void AppState::install(qint64 gameId) {
-    post([c = core_, gameId] { c->install(gameId); });
+void AppState::install(qint64 gameId, const QStringList& languages) {
+    post([c = core_, gameId, languages] { c->install(gameId, languages); });
+}
+
+void AppState::repair(qint64 gameId) {
+    post([c = core_, gameId] { c->repair(gameId); });
 }
 
 void AppState::play(qint64 gameId) {

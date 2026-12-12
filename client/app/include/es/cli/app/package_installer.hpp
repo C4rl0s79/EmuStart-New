@@ -32,6 +32,8 @@ struct InstallOptions {
     // Komunikat dla gracza po udanej operacji (np. brak zgody w oknie UAC), po polsku, bez szczegółów
     // technicznych.
     std::function<void(const std::string& text)> notice;
+    // Etap po pobraniu plików (konfiguracja gry, biblioteka): nazwa dla paska zadania.
+    std::function<void(const std::string& name)> stage;
     // Wątki pobierania chunków jednego pliku (ARCHITECTURE §5: domyślnie 6).
     unsigned workers = 6;
 };

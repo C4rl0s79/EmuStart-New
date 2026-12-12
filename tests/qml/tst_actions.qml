@@ -25,7 +25,7 @@ Item {
         }
         function visibleActions(page) {
             var names = []
-            for (const n of ["install", "resume", "play", "uninstall", "cancel"]) {
+            for (const n of ["install", "resume", "play", "repair", "uninstall", "cancel"]) {
                 if (findChild(page, n).visible) names.push(n)
             }
             return names
@@ -53,9 +53,14 @@ Item {
 
         function test_installed_game_play_and_uninstall_with_keys() {
             var page = details({gameId: 5, package: "gog:7", state: "installed", description: ""}, false)
-            compare(visibleActions(page), ["play", "uninstall"])
+            compare(visibleActions(page), ["play", "repair", "uninstall"])
             tryVerify(function () { return findChild(page, "play").activeFocus })
             spy.target = page; spy.signalName = "play"; spy.clear()
+            keyClick(Qt.Key_Return)
+            compare(spy.count, 1)
+            keyClick(Qt.Key_Right)
+            verify(findChild(page, "repair").activeFocus)
+            spy.signalName = "repair"; spy.clear()
             keyClick(Qt.Key_Return)
             compare(spy.count, 1)
             keyClick(Qt.Key_Right)
@@ -66,6 +71,37 @@ Item {
             spy.signalName = "closed"; spy.clear()
             keyClick(Qt.Key_Escape)
             compare(spy.count, 1)
+        }
+
+        function test_languages_chosen_with_keys_before_install() {
+            var page = details({gameId: 5, package: "gog:7", state: "none", description: "",
+                                languages: ["en", "de", "pl"]}, false)
+            tryVerify(function () { return findChild(page, "install").activeFocus })
+            verify(findChild(page, "languages").visible)
+            compare(page.chosen, ["en"])
+            keyClick(Qt.Key_Up)
+            verify(findChild(page, "lang_en").activeFocus)
+            keyClick(Qt.Key_Return)          // ostatniego języka nie da się odznaczyć
+            compare(page.chosen, ["en"])
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Right)
+            verify(findChild(page, "lang_pl").activeFocus)
+            keyClick(Qt.Key_Return)
+            compare(page.chosen, ["en", "pl"])
+            keyClick(Qt.Key_Left)
+            keyClick(Qt.Key_Left)
+            keyClick(Qt.Key_Return)          // odznacz angielski: polski zostaje głównym
+            compare(page.chosen, ["pl"])
+            verify(findChild(page, "lang_pl").text.indexOf("✓") === 0)
+            keyClick(Qt.Key_Down)
+            verify(findChild(page, "install").activeFocus)
+            spy.target = page; spy.signalName = "install"; spy.clear()
+            keyClick(Qt.Key_Return)
+            compare(spy.count, 1)
+            compare(spy.signalArguments[0][0], ["pl"])
+
+            var single = details({gameId: 5, package: "gog:7", state: "none", description: "", languages: []}, false)
+            verify(!findChild(single, "languages").visible)
         }
 
         function test_enroll_form_with_keyboard_only() {
