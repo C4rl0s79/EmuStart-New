@@ -370,8 +370,9 @@ bool path_inside(const fs::path& p, const fs::path& root) {
 }
 
 bool allowed_subkey(std::string_view subkey) {
-    static constexpr std::array<std::string_view, 6> kDenied = {
-        "microsoft", "classes", "policies", "clients", "wow6432node", "registeredapplications"};
+    // `khronos`: warstwy Vulkan i sterowniki OpenCL = DLL ładowane do każdego procesu tych API (przegląd 5d).
+    static constexpr std::array<std::string_view, 7> kDenied = {
+        "microsoft", "classes", "policies", "clients", "wow6432node", "registeredapplications", "khronos"};
     const std::string key = lower(subkey);
     if (!key.starts_with("software\\") || key.size() > 240 || has_control(key)) {
         return false;
