@@ -5,6 +5,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5e-3 — serwer: plan lokalnej kopii grafik i raport urządzenia (2026-12-12, decyzja użytkownika)
+
+Klient nie pokazywał okładek, bo nie pobierał grafik; `GET /me/media-plan` i `PUT /devices/me/media` były tylko w
+`openapi.yaml`.
+
+- `libs/api`: `MediaPlanPage`, `DeviceMediaReport` (parsowanie i JSON), `parse_media_plan_query` (tylko `limit`).
+- `MediaStore::plan`: wybór konta albo grafika domyślna okładki, tła, logo i ikony, bez tych, które urządzenie ma
+  w tej wersji; zawsze wariant `orig`, źródło `server`, bez kursora (klient pyta ponownie po raporcie).
+  `MediaStore::report`: `device_media`.
+- `http`: obsługa obu tras (`no-store`, 204).
+- Testy: DTO (odrzucenia: pierwsze źródło nie `server`, `ref` spoza wzorca), plan → raport → pusty plan → zmiana
+  wyboru konta.
+
+Czego NIE dotyka: klienta (5e-4), pobierania awaryjnego od dostawców (później, decyzja użytkownika), wariantów
+`w1920`/`w3840`.
+
+**Wykonanie (2026-12-12):** zrobione; debug 655/655, clang-tidy i linty czyste.
+
 ### Plan: 5e-2 — stare biblioteki redist: `.msi`, PhysX, XNA (2026-12-12, decyzja użytkownika)
 
 Decyzja użytkownika: stare gry potrzebują starych bibliotek; ryzyko DLL obok starego instalatora (T-33,

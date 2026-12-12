@@ -149,3 +149,32 @@ TEST_CASE("DTO round-trip: GameDetails pelne i minimalne, odrzucenia", "[fast][d
     CHECK_FALSE(
         parse_description_blocks("[{\"type\":\"paragraph\",\"spans\":[{\"t\":\"a\\u0001\"}]}]").has_value());
 }
+
+TEST_CASE("DTO round-trip: MediaPlanPage i DeviceMediaReport, odrzucenia", "[fast][dto][media]") {
+    MediaPlanPage page;
+    MediaPlanItem it;
+    it.game_id = 3;
+    it.kind = MediaKind::background;
+    it.sha256 = std::string(64, 'a');
+    it.sources = {MediaPlanSource{}, MediaPlanSource{MediaFetchSource::launchbox, "images/x-1.png"}};
+    page.items.push_back(it);
+    CHECK(parse_media_plan_page(to_json(page)).value() == page);
+    page.items[0].sources = {MediaPlanSource{MediaFetchSource::igdb, "a"}};
+    CHECK_FALSE(parse_media_plan_page(to_json(page)).has_value());  // pierwsze źródło musi być server
+    page.items[0].sources = {MediaPlanSource{MediaFetchSource::server, "../http://x"}};
+    CHECK_FALSE(parse_media_plan_page(to_json(page)).has_value());      // ref spoza wzorca
+    CHECK_FALSE(parse_media_plan_page(R"({"items":[]})").has_value());  // brak next_cursor
+
+    DeviceMediaReport rep;
+    rep.items.push_back({3, MediaKind::cover, std::string(64, 'b'), MediaFetchSource::server});
+    CHECK(parse_device_media_report(to_json(rep)).value() == rep);
+    CHECK_FALSE(parse_device_media_report(R"({"items":[]})").has_value());
+    rep.items[0].sha256 = "krotki";
+    CHECK_FALSE(parse_device_media_report(to_json(rep)).has_value());
+
+    CHECK(parse_media_plan_query("").value() == kDefaultMediaPlanItems);
+    CHECK(parse_media_plan_query("limit=5000").value() == 5000);
+    CHECK_FALSE(parse_media_plan_query("limit=0").has_value());
+    CHECK_FALSE(parse_media_plan_query("limit=5001").has_value());
+    CHECK_FALSE(parse_media_plan_query("cursor=a").has_value());
+}

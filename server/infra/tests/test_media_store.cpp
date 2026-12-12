@@ -132,3 +132,50 @@ TEST_CASE("MediaStore: grafiki gry - domyslna pierwsza, jedna domyslna na rodzaj
     CHECK(refs[2].sha256 == crypto::to_hex(crypto::sha256(std::string("okladka-1"))));
     CHECK(store.game_media(9999).value().empty());
 }
+
+TEST_CASE("MediaStore: plan grafik urzadzenia - wybor konta, raport, zmiana grafiki", "[fast][media]") {
+    const testing::TempDir dir;
+    Database db = migrated();
+    MediaStore store(dir.path() / "media", db);
+    REQUIRE(
+        db.execute("INSERT INTO users(id, login, pw_hash, role, created_at) VALUES(1, 'ala', 'x', 'user', 0)")
+            .has_value());
+    REQUIRE(db.execute(
+                  "INSERT INTO devices(id, user_id, name, state, created_at) VALUES(5, 1, 'pc', 'active', 0)")
+                .has_value());
+    const auto game = add_game(db);
+    const auto cover = store.add(image("okladka", "c")).value();
+    const auto other = store.add(image("inna", "i")).value();
+    const auto shot = store.add(image("zrzut", "s")).value();
+    REQUIRE(store.link(game, api::MediaKind::cover, cover, api::MediaSource::gog, true).has_value());
+    REQUIRE(store.link(game, api::MediaKind::cover, other, api::MediaSource::launchbox, false).has_value());
+    REQUIRE(store.link(game, api::MediaKind::screenshot, shot, api::MediaSource::gog, true).has_value());
+
+    auto page = store.plan(1, 5, 100).value();
+    REQUIRE(page.items.size() == 1);  // zrzuty poza lokalną kopią
+    CHECK(page.items[0].game_id == game);
+    CHECK(page.items[0].kind == api::MediaKind::cover);
+    CHECK(page.items[0].sha256 == crypto::to_hex(crypto::sha256(std::string("okladka"))));
+    CHECK(page.items[0].variant == api::MediaVariant::orig);
+    REQUIRE(page.items[0].sources.size() == 1);
+    CHECK(page.items[0].sources[0].type == api::MediaFetchSource::server);
+    CHECK_FALSE(page.next_cursor.has_value());
+
+    api::DeviceMediaReport rep;
+    rep.items.push_back({game, api::MediaKind::cover, page.items[0].sha256, api::MediaFetchSource::server});
+    REQUIRE(store.report(5, rep, 1000).has_value());
+    CHECK(store.plan(1, 5, 100).value().items.empty());  // urządzenie już ma
+
+    // Wybór konta zmienia grafikę: plan znowu ją zawiera.
+    REQUIRE(game == 1);
+    REQUIRE(other == 2);
+    REQUIRE(
+        db.execute("INSERT INTO user_media_choice(user_id, game_id, kind, media_id) VALUES(1, 1, 'cover', 2)")
+            .has_value());
+    page = store.plan(1, 5, 100).value();
+    REQUIRE(page.items.size() == 1);
+    CHECK(page.items[0].sha256 == crypto::to_hex(crypto::sha256(std::string("inna"))));
+    CHECK(store.plan(1, 5, 0).value().items.empty());
+    rep.items[0].sha256 = "zly";
+    CHECK_FALSE(store.report(5, rep, 1000).has_value());
+}

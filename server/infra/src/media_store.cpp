@@ -188,6 +188,87 @@ MediaResult<void> MediaStore::link(Id game_id, api::MediaKind kind, Id media_id,
     return {};
 }
 
+MediaResult<api::MediaPlanPage> MediaStore::plan(Id user_id, Id device_id, std::size_t limit) {
+    const auto as_media = [](DbError e) { return MediaError{MediaErrc::db_error, std::move(e.message)}; };
+    // shortcut: zawsze wariant `orig` (okładki GOG są małe, tła ≤ 2000 px); w1920/w3840 dla teł, gdy serwer
+    // zacznie je tworzyć.
+    auto s = db_->prepare(
+        "WITH chosen AS ("
+        " SELECT gm.game_id, gm.kind, COALESCE(c.media_id, gm.media_id) AS media_id FROM game_media gm"
+        " LEFT JOIN user_media_choice c ON c.user_id = ?1 AND c.game_id = gm.game_id AND c.kind = gm.kind"
+        " WHERE gm.is_default = 1"
+        " UNION SELECT c.game_id, c.kind, c.media_id FROM user_media_choice c WHERE c.user_id = ?1 AND NOT "
+        "EXISTS("
+        "  SELECT 1 FROM game_media g2 WHERE g2.game_id = c.game_id AND g2.kind = c.kind AND g2.is_default = "
+        "1))"
+        " SELECT ch.game_id, ch.kind, m.sha256 FROM chosen ch JOIN media m ON m.id = ch.media_id"
+        " JOIN games g ON g.id = ch.game_id AND g.deleted = 0"
+        " LEFT JOIN device_media dm ON dm.device_id = ?2 AND dm.game_id = ch.game_id AND dm.kind = ch.kind"
+        " WHERE ch.kind IN ('cover', 'background', 'logo', 'icon')"
+        " AND (dm.sha256 IS NULL OR dm.sha256 <> m.sha256)"
+        " ORDER BY ch.game_id, ch.kind LIMIT ?3");
+    if (s) {
+        ES_TRY(s->bind_int(1, user_id).transform_error(as_media));
+        ES_TRY(s->bind_int(2, device_id).transform_error(as_media));
+        ES_TRY(s->bind_int(3, static_cast<std::int64_t>(limit)).transform_error(as_media));
+    }
+    api::MediaPlanPage page;
+    for (;;) {
+        auto row = first_row(s);
+        if (!row) {
+            return db_fail(row.error());
+        }
+        if (!*row) {
+            break;
+        }
+        const auto kind = api::parse<api::MediaKind>(s->column_text(1));
+        if (!kind) {
+            continue;
+        }
+        api::MediaPlanItem item;
+        item.game_id = s->column_int(0);
+        item.kind = *kind;
+        item.sha256 = crypto::to_hex(digest_of(s->column_blob(2)));
+        item.sources = {api::MediaPlanSource{}};
+        page.items.push_back(std::move(item));
+    }
+    return page;
+}
+
+MediaResult<void> MediaStore::report(Id device_id, const api::DeviceMediaReport& report,
+                                     std::int64_t now_ms) {
+    const auto as_media = [](DbError e) { return MediaError{MediaErrc::db_error, std::move(e.message)}; };
+    auto tx = db_->begin();
+    if (!tx) {
+        return db_fail(tx.error());
+    }
+    for (const api::DeviceMediaItem& i : report.items) {
+        const auto sha = crypto::sha256_from_hex(i.sha256);
+        if (!sha) {
+            return std::unexpected(MediaError{MediaErrc::invalid, "sha256"});
+        }
+        auto s = db_->prepare(
+            "INSERT INTO device_media(device_id, game_id, kind, sha256, source, fetched_at) "
+            "VALUES(?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(device_id, game_id, kind) DO UPDATE SET "
+            "sha256 = excluded.sha256, source = excluded.source, fetched_at = excluded.fetched_at");
+        if (s) {
+            ES_TRY(s->bind_int(1, device_id).transform_error(as_media));
+            ES_TRY(s->bind_int(2, i.game_id).transform_error(as_media));
+            ES_TRY(s->bind_text(3, api::to_string(i.kind)).transform_error(as_media));
+            ES_TRY(s->bind_blob(4, std::as_bytes(std::span(*sha))).transform_error(as_media));
+            ES_TRY(s->bind_text(5, api::to_string(i.source)).transform_error(as_media));
+            ES_TRY(s->bind_int(6, now_ms).transform_error(as_media));
+        }
+        if (auto r = run(s); !r) {
+            return db_fail(r.error());
+        }
+    }
+    if (auto c = tx->commit(); !c) {
+        return db_fail(c.error());
+    }
+    return {};
+}
+
 MediaResult<std::optional<api::MediaSource>> MediaStore::default_source(Id game_id, api::MediaKind kind) {
     const auto as_media = [](DbError e) { return MediaError{MediaErrc::db_error, std::move(e.message)}; };
     auto s =

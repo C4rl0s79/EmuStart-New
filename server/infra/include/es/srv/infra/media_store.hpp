@@ -71,6 +71,15 @@ public:
     // Wariant do serwowania; `nullopt` = brak grafiki albo wariantu.
     [[nodiscard]] MediaResult<std::optional<MediaFile>> find(const crypto::Sha256Digest& source_sha256,
                                                              api::MediaVariant variant);
+    // `GET /me/media-plan` (ADR 0020): wybrana (konto) albo domyślna grafika okładki, tła, logo i ikony
+    // każdej gry, której urządzenie nie ma w tej wersji (`device_media`); po `game_id`, `kind`, najwyżej
+    // `limit`.
+    [[nodiscard]] MediaResult<api::MediaPlanPage> plan(domain::Id user_id, domain::Id device_id,
+                                                       std::size_t limit);
+    // `PUT /devices/me/media`: zapis, co urządzenie ma lokalnie.
+    [[nodiscard]] MediaResult<void> report(domain::Id device_id, const api::DeviceMediaReport& report,
+                                           std::int64_t now_ms);
+
     // Bajty pliku po sprawdzeniu SHA-256; niezgodność → `io_error`.
     [[nodiscard]] MediaResult<std::string> read(const MediaFile& file) const;
 
