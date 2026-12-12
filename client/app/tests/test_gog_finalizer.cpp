@@ -178,9 +178,8 @@ TEST_CASE("GogFinalizer: odmowa UAC zostawia krok HKLM do ponowienia", "[fast][c
 TEST_CASE("GogFinalizer: przerwana finalizacja cofnieta przed ponowieniem, zly skrypt to blad",
           "[fast][client][gog]") {
     Env e;
-    spit(
-        e.app / "goggame-1001.script",
-        R"({"actions":[{"install":{"action":"saveToFile","arguments":{"filename":"{app}/a.txt","text":"x"}}},
+    spit(e.app / "goggame-1001.script",
+         R"({"actions":[{"install":{"action":"saveToFile","arguments":{"filename":"{app}/a.txt","text":"x"}}},
                         {"install":{"action":"supportData","arguments":{"source":"{app}/brak.dat","target":"{app}/x","type":"file"}}}]})");
     CHECK_FALSE(e.fin.finalize("gog:1001", e.info()).has_value());  // brak źródła
     CHECK(fs::exists(e.app / "a.txt"));
