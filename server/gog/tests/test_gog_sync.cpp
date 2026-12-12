@@ -578,3 +578,29 @@ TEST_CASE("GogSync [.live]: lista posiadanych i buildy gry na prawdziwym GOG", "
                                            (picked->date_published ? ", z data" : ", bez daty")));
     CHECK(picked != nullptr);
 }
+
+TEST_CASE("GogSync 5c-1c: POBIERZ zaklada magazyn GOG, inne akcje nie", "[fast][gog]") {
+    using A = GogSync::GameAction;
+    Fixture f;
+    bool ready = false;
+    int prepared = 0;
+    f.sync.set_ingest_ready([&] { return ready; });
+    f.login();
+    f.refresh_library();
+    CHECK(f.sync.game_action("10", A::download).error() == ErrorCode::conflict);  // bez prepare_store
+    f.sync.set_prepare_store([&] {
+        ++prepared;
+        return false;  // np. trwa przejęcie archiwum GogGui
+    });
+    CHECK(f.sync.game_action("10", A::download).error() == ErrorCode::conflict);
+    CHECK(f.sync.game_action("10", A::check).error() == ErrorCode::conflict);
+    CHECK(prepared == 1);  // tylko POBIERZ
+    f.sync.set_prepare_store([&] {
+        ++prepared;
+        ready = true;
+        return true;
+    });
+    REQUIRE(f.sync.game_action("10", A::download).has_value());
+    CHECK(prepared == 2);
+    CHECK(f.sync.ingest_ready());
+}

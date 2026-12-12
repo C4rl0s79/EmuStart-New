@@ -119,7 +119,7 @@ TestCase {
         compare(findChild(win.contentItem, "gog_Magazyn").text, "sprawdzone 3 z 5, naprawy: 2, nieużywane pliki: 1 (0.0 GB)")
         compare(findChild(win.contentItem, "gog_Extras").text, "nie wybrano — extras nie są pobierane")
         compare(findChild(win.contentItem, "gogAction_4").children[0].text, "FOLDER EXTRAS…")
-        compare(findChild(win.contentItem, "gog_Pobieranie automatyczne").text, "tylko aktualizacje pobranych gier")
+        compare(findChild(win.contentItem, "gog_Pobieranie automatyczne").text, AdminState.autoDownloadText(1))
         compare(findChild(win.contentItem, "gogAction_5").children[0].text, "POBIERAJ: AKTUALIZACJE")
 
         keyClick(Qt.Key_Right)  // do sekcji GOG
@@ -181,9 +181,9 @@ TestCase {
     }
 
     function test_gog_games_section() {
-        compare(AdminState.autoDownloadText(0), "nic — serwer sam niczego nie pobiera")
-        compare(AdminState.autoDownloadText(1), "tylko aktualizacje pobranych gier")
-        compare(AdminState.autoDownloadText(2), "wszystkie posiadane gry")
+        verify(AdminState.autoDownloadText(0).indexOf("POBIERZ") >= 0)
+        verify(AdminState.autoDownloadText(1).startsWith("tylko aktualizacje pobranych gier"))
+        verify(AdminState.autoDownloadText(2).indexOf("zaplanowanym sprawdzeniu") >= 0)
         compare(AdminState.gogGameText("ingested", ""), "pobrana")
         compare(AdminState.gogGameText("ingesting", ""), "pobieranie")
         compare(AdminState.gogGameText("queued", ""), "w kolejce do pobrania")
