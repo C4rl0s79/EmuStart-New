@@ -123,6 +123,10 @@ TEST_CASE("Pipe: klient odrzuca serwer o innym obrazie procesu (podszycie)", "[f
     auto client = PipeClient::connect(name, "C:\\Program Files\\EmuStart\\es-server.exe", 2s);
     REQUIRE_FALSE(client.has_value());
     CHECK(client.error().code == IpcErrc::server_identity);
+    // Istniejący, ale inny plik (porównanie ścieżek NT, nie tylko „plik nie istnieje”).
+    auto other = PipeClient::connect(name, "C:\\Windows\\System32\\cmd.exe", 2s);
+    REQUIRE_FALSE(other.has_value());
+    CHECK(other.error().code == IpcErrc::server_identity);
     CHECK((*server)->served() == 0);
 }
 

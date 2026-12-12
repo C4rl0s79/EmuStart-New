@@ -5,6 +5,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-1g — panel łączy się z serwerem na ramdysku (2026-12-12, zaakceptowany w planie bez nadzoru)
+
+Test ręczny 5c-1: panel odrzucał serwer uruchomiony z ramdysku ImDisk („pipe należy do innego procesu niż serwer”).
+`QueryFullProcessImageNameW` zwraca dla takiego procesu `\Device\ImDisk0\…`, a panel oczekuje `E:\…`.
+
+- `PipeClient::connect`: porównanie w postaci NT — obraz procesu przez `PROCESS_NAME_NATIVE`, oczekiwany plik przez
+  `GetFinalPathNameByHandleW(VOLUME_NAME_NT)`; brak pliku serwera = odrzucenie.
+- `current_process_image` (testy): `GetModuleFileNameW`, ścieżka Win32 także na ramdysku.
+- Test: istniejący obcy plik jest odrzucany.
+
+Czego NIE dotyka: strony serwera (kontrola wywołującego), protokołu, panelu.
+
+**Wykonanie (2026-12-12):** zrobione; testy `admin_ipc` 13/13 uruchomione z ramdysku E: (prawdziwy proces z
+`\Device\ImDisk0`), debug i ASan szybkie testy zielone, clang-tidy czysty. Panel z prawdziwym serwerem na E: nie
+sprawdzany ręcznie.
+
 ### Plan: 5c-1f — test dwóch gier z tą samą zależnością `gogr:*` (2026-12-12, zaakceptowany w planie bez nadzoru)
 
 Niezrobione w 5c-1: dwie gry wymagające tego samego redist.
