@@ -100,6 +100,8 @@ private:
         std::string state;
     };
     [[nodiscard]] ClientResult<std::vector<Step>> steps(const std::string& package_id);
+    [[nodiscard]] ClientResult<void> finalize_into(const std::string& package_id, const GogInstallInfo& info,
+                                                   FinalizeResult& res);
     [[nodiscard]] ClientResult<void> put(const std::string& package_id, const Step& step);
     [[nodiscard]] ClientResult<void> drop(const std::string& package_id);
     // `reg.exe import` z UAC: plik w nowym katalogu `<root>/data/tmp/<losowy>/`, zapisany i zamknięty, potem

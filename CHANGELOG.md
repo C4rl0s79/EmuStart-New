@@ -5,6 +5,33 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-1e — gracz widzi, że wpisy czekają na zgodę UAC (2026-12-12, zaakceptowany w planie bez nadzoru)
+
+Po odmowie w oknie UAC instalacja kończyła się jak zwykły sukces, bez słowa o brakujących wpisach rejestru.
+
+- `InstallOptions::notice`: komunikat dla gracza po udanej operacji. `GameActions::install` zgłasza wpisy HKLM i
+  redist czekające na zgodę; pasek zadania pokazuje komunikat po instalacji (zawinięty, bez przedrostka „Błąd:”,
+  który zostaje dla błędów).
+- GRAJ ponawia okno UAC dla czekających wpisów HKLM przed startem gry; odmowa ani błąd nie blokują gry. Redist
+  czekający na zgodę — przy ponownej instalacji gry (jak w 5c-2).
+- Test: komunikat po odmowie i drugie okno UAC przy GRAJ.
+
+Czego NIE dotyka: serwera, kroków finalizacji, wyglądu poza paskiem zadania.
+
+**Wykonanie (2026-12-12):** zrobione; debug 651/651. Wyglądu paska z długim komunikatem nie sprawdzano na ekranie.
+
+### Plan: 5c-1d — dziennik finalizacji także przy błędzie (2026-12-12, zaakceptowany w planie bez nadzoru)
+
+Test ręczny 5c-1: przy błędzie `reg.exe` dziennik `finalize-gog-<pid>.log` był pusty, bo ścieżki błędu wracały
+przed zapisem.
+
+- `GogFinalizer::finalize` = opakowanie `finalize_into`: przy błędzie dopisuje „błąd: <opis>” i zapisuje dziennik.
+- Test: błędny skrypt zostawia w dzienniku przyczynę.
+
+Czego NIE dotyka: kroków finalizacji, UI, serwera.
+
+**Wykonanie (2026-12-12):** zrobione; test `[gog]` 14/14.
+
 ### Plan: 5c-2 — instalatory redist GOG z UAC po sprawdzeniu podpisu (2026-12-12, zaakceptowany)
 
 Decyzje użytkownika z 2026-12-12: plan zaakceptowany; redist nieznany klientowi albo z podpisem, który nie przejdzie

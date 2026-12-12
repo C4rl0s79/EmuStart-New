@@ -460,6 +460,16 @@ ClientResult<bool> GogFinalizer::import_hklm(const std::vector<RegValue>& values
 ClientResult<FinalizeResult> GogFinalizer::finalize(const std::string& package_id,
                                                     const GogInstallInfo& info) {
     FinalizeResult res;
+    if (auto r = finalize_into(package_id, info, res); !r) {
+        res.log.push_back("błąd: " + r.error().message);  // dziennik także przy błędzie
+        write_log(package_id, res.log);
+        return std::unexpected(std::move(r.error()));
+    }
+    return res;
+}
+
+ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, const GogInstallInfo& info,
+                                               FinalizeResult& res) {
     auto prev = steps(package_id);
     if (!prev) {
         return std::unexpected(std::move(prev.error()));
@@ -490,7 +500,7 @@ ClientResult<FinalizeResult> GogFinalizer::finalize(const std::string& package_i
             }
         }
         write_log(package_id, res.log);
-        return res;
+        return {};
     }
     if (std::ranges::any_of(*prev, [](const Step& s) { return s.kind != "requires"; })) {
         res.log.emplace_back("przerwana wcześniejsza finalizacja: cofam jej kroki");
@@ -727,7 +737,7 @@ ClientResult<FinalizeResult> GogFinalizer::finalize(const std::string& package_i
         return std::unexpected(std::move(r.error()));
     }
     write_log(package_id, res.log);
-    return res;
+    return {};
 }
 
 ClientResult<std::vector<std::string>> GogFinalizer::undo(const std::string& package_id,
