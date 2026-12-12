@@ -8,6 +8,7 @@ es_add_library(es_cli_app
     src/game_actions.cpp
     src/gog_finalizer.cpp
     src/gog_redist.cpp
+    src/eta.cpp
     src/gog_script.cpp
     src/gog_windows.cpp
     src/launcher.cpp
@@ -26,6 +27,7 @@ es_add_library(es_cli_app
     tests/test_game_actions.cpp
     tests/test_gog_finalizer.cpp
     tests/test_gog_redist.cpp
+    tests/test_eta.cpp
     tests/test_gog_script.cpp
     tests/test_launcher.cpp
     tests/test_library_sync.cpp

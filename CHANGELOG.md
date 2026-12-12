@@ -5,6 +5,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5e-1 — czas do końca w pasku zadania (2026-12-12, decyzja użytkownika)
+
+Wymóg „każde zadanie: co robi, postęp, ETA” — pasek klienta pokazywał tylko MB.
+
+- `app::Eta` (bez Qt): tempo z ostatnich 15 s, nullopt przy < 2 s danych, cofniętym postępie i nieznanej całości.
+- `AppState::jobEta` (sekundy, −1 = nieznany), liczony przy każdym `jobProgress`, zerowany przy zmianie etapu.
+- Pasek: „Instalacja: 3,2 z 120,0 MB · zostało ok. 4 min”.
+- Test `Eta`.
+
+Czego NIE dotyka: panelu (ma własne ETA zadań serwera), serwera.
+
+**Wykonanie (2026-12-12):** zrobione; debug 653/653, ASan 650/650. Wyglądu paska nie sprawdzano na ekranie.
+
 ### Plan: 5d — przegląd bezpieczeństwa Etapu 5c (2026-12-12, zaakceptowany w planie bez nadzoru)
 
 - `docs/security/PRZEGLAD-ETAP5C.md`: R5-09 (po ADR 0010) i R5-10 z dowodami, powierzchnia ataku 5c, znaleziska.
