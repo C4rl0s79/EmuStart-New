@@ -119,7 +119,7 @@ std::expected<ClientRoot, RootError> ClientRoot::open(const fs::path& root) {
     if (name != L"NTFS" && name != L"exFAT") {
         return root_fail(RootErrc::unsupported_fs, "wymagany NTFS albo exFAT");
     }
-    return ClientRoot{root, name == L"exFAT"};
+    return ClientRoot{fs::path(root).make_preferred(), name == L"exFAT"};  // Qt podaje `/`
 }
 
 std::expected<void, DeviceFileError> save_device(const fs::path& file, const DeviceIdentity& id) {
