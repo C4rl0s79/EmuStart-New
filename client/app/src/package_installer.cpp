@@ -1,5 +1,6 @@
 #include "es/cli/app/package_installer.hpp"
 
+#include "es/cli/app/gog_script.hpp"
 #include "es/cli/infra/package_files.hpp"
 #include "es/common/error_text.hpp"
 #include "es/crypto/hex.hpp"
@@ -169,6 +170,21 @@ struct Resolved {
     crypto::Sha256Digest manifest_sha{};
 };
 
+ClientResult<mf::EsIndex> fetch_index(Session& session, const std::string& package_id) {
+    auto body = get(session, "/api/v1/packages/" + package_id + "/index");
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    auto index = mf::parse_index(*body);
+    if (!index) {
+        return from_manifest(index.error(), "indeks pakietu");
+    }
+    if (auto own = mf::check_index_package(*index, package_id); !own) {
+        return from_manifest(own.error(), "indeks innego pakietu");
+    }
+    return std::move(*index);
+}
+
 ClientResult<Resolved> resolve(Session& session, const infra::ClientRoot& root, const std::string& package_id,
                                const mf::Selection& selection) {
     auto index_body = get(session, "/api/v1/packages/" + package_id + "/index");
@@ -200,6 +216,22 @@ ClientResult<Resolved> resolve(Session& session, const infra::ClientRoot& root, 
     auto merged = mf::merge_units(r.index, selection, units);
     if (!merged) {
         return from_manifest(merged.error(), "scalanie jednostek");
+    }
+    // Pliki wsparcia GOG (`support`) obok gry w `__support/` — tam wskazuje `{supportDir}` skryptu (ADR
+    // 0010).
+    if (std::ranges::any_of(merged->files,
+                            [](const mf::File& f) { return f.has_flag(api::FileFlag::support); })) {
+        std::vector<mf::File> files = std::move(merged->files);
+        for (mf::File& f : files) {
+            if (f.has_flag(api::FileFlag::support)) {
+                f.path = std::string(kSupportDir) + "/" + f.path;
+            }
+        }
+        auto moved = mf::make_manifest(merged->unit, std::move(files));
+        if (!moved) {
+            return from_manifest(moved.error(), "pliki wsparcia");
+        }
+        merged = std::move(*moved);
     }
     r.manifest = std::move(*merged);
     const std::string mbytes = mf::serialize(r.manifest);
@@ -542,6 +574,14 @@ ClientResult<void> PackageInstaller::install(const std::string& package_id, cons
         return from_db(f.error());
     }
     return {};
+}
+
+ClientResult<std::vector<std::string>> PackageInstaller::requires_of(const std::string& package_id) {
+    auto index = fetch_index(*session_, package_id);
+    if (!index) {
+        return std::unexpected(std::move(index.error()));
+    }
+    return std::move(index->requires_);
 }
 
 ClientResult<std::pair<infra::InstalledPackage, mf::EsManifest>> PackageInstaller::installed(

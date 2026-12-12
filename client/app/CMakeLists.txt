@@ -6,6 +6,9 @@ es_add_library(es_cli_app
     src/device_approvals.cpp
     src/enrollment.cpp
     src/game_actions.cpp
+    src/gog_finalizer.cpp
+    src/gog_script.cpp
+    src/gog_windows.cpp
     src/launcher.cpp
     src/library_sync.cpp
     src/package_installer.cpp
@@ -20,6 +23,8 @@ es_add_library(es_cli_app
     tests/test_device_approvals.cpp
     tests/test_enrollment.cpp
     tests/test_game_actions.cpp
+    tests/test_gog_finalizer.cpp
+    tests/test_gog_script.cpp
     tests/test_launcher.cpp
     tests/test_library_sync.cpp
     tests/test_package_installer.cpp
@@ -30,6 +35,7 @@ es_add_library(es_cli_app
   TEST_LINK
     es::srv_main
     ZLIB::ZLIB)
+target_link_libraries(es_cli_app PRIVATE advapi32 shell32 ole32)  # rejestr, ShellExecuteExW, SHGetKnownFolderPath
 if(MSVC AND TARGET es_cli_app_tests)
   target_compile_options(es_cli_app_tests PRIVATE /bigobj)
 endif()

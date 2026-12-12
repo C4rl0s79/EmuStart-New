@@ -5,6 +5,90 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-1 — finalizacja gier GOG w kliencie (skrypty, rejestr, pliki wsparcia, zależności) (2026-12-12, zaakceptowany)
+
+Decyzje użytkownika z 2026-12-12:
+- **Rejestr:** każdy klucz `Software\…` ze skryptu gry z blokadą drzew systemowych (`Microsoft`, `Classes`,
+  `Policies`, `Wow6432Node\Microsoft` i podobne). HKCU bez UAC, HKLM jednym UAC. Rewizja ADR 0010.
+- **Pliki:** także w folderach użytkownika (Dokumenty, AppData, LocalAppData, Zapisane gry).
+
+Krok 5c (ETAPY.md) podzielony na trzy części, każda w osobnym PR:
+- **5c-1:** ta część.
+- **5c-2:** redist przez UAC. Podpis Authenticode z allowlisty wydawców albo SHA-256 z tablicy, uchwyt bez
+  współdzielenia zapisu.
+- **5c-3:** w UI wybór zadania startowego i widoczna finalizacja, z postępem i zapowiedzią okna UAC.
+
+Wzorzec: sprawdzona finalizacja starego projektu (`gogfinal.py`). Tu przepisana w C++ z allowlistą akcji
+(ADR 0010, ARCHITECTURE §6.1 kroki 5–6).
+
+- **Pliki wsparcia:** pliki z flagą `support` trafiają do `<katalog gry>/__support/<ścieżka>`. To
+  `{supportDir}` skryptów. Dziś klient kładzie je obok plików gry.
+- **Zależności:** pakiety z `requires` (`gogr:*`) instalowane tym samym mechanizmem do `<root>/redist/<id>/`,
+  raz na komputer. Licznik użyć: odinstalowanie ostatniej gry usuwa pakiet. W 5c-1 tylko pliki, bez uruchamiania.
+- **`GogFinalizer`** (`client/app`) czyta `goggame-<pid>.script` przez parser z limitami (rozmiar, liczba akcji,
+  długości). Akcje z allowlisty:
+  - `supportData`: kopia pliku albo folderu, albo pusty folder;
+  - `setIni`;
+  - `setRegistry`;
+  - `savePath`: folder zapisów, odinstalowanie go nie rusza.
+  - Warunki `onlyOnce`, `onLanguageChange` i `onVersionChange` działają jak w starym projekcie. Symbole
+    `{app}`, `{supportDir}`, `{productID}`, `{languageName}` i foldery użytkownika rozwijane są z listy znanych.
+    Nieznany symbol albo akcja (np. `execute`) jest pomijana z wpisem w dzienniku, nigdy nie uruchamia programu.
+- **Gdzie wolno pisać:**
+  - pliki tylko w katalogu gry i w folderach użytkownika: Dokumenty, AppData, LocalAppData, Zapisane gry
+    (ścieżka po `safe_join`, bez `..` i punktów ponownej analizy);
+  - rejestr według decyzji niżej;
+  - HKCU bez UAC;
+  - HKLM: jeden plik `.reg` na grę (z widokiem `WOW6432Node` dla 32-bitowej gry), utworzony z `CREATE_NEW` w
+    losowym katalogu `<root>/data/tmp/`, z trzymanym uchwytem. Plik jest sprawdzany bajt w bajt tuż przed
+    `reg.exe import` z UAC, a po imporcie klient porównuje wpisy;
+  - wartości instalatora GOG w `HKLM\SOFTWARE\GOG.com\Games\<pid>` (`PATH`, `EXE`, `WORKINGDIR`,
+    `LANGUAGE`, …) z tym samym plikiem, bo szukają ich łatki i GOGDOSConfig.
+- **Kroki i cofanie:** `finalize_steps` (`kind`, `args_json`, `undo_json`, `needs_uac`, `state`).
+  - Gra jest `installed` dopiero po finalizacji.
+  - Odmowa UAC daje stan `finalize_pending` z możliwością ponowienia, a gra działa bez kroków HKLM, jak w starym
+    projekcie.
+  - Odinstalowanie cofa kroki w odwrotnej kolejności. HKLM cofa się jednym UAC (`reg.exe import` pliku z
+    usunięciami tych samych wartości). Zapisy gracza i `savePath` zostają.
+  - Dziennik w `<root>/data/logs/`.
+- **Testy (`fast`, bez prawdziwego rejestru: atrapa rejestru i atrapa „uruchom z UAC”):**
+  - każda akcja i warunek;
+  - symbole i nieznany symbol;
+  - ścieżki z `..`, bezwzględne, UNC, `CON`, poza dozwolonymi folderami;
+  - generator `.reg` (pid z `\`, `..`, długie wartości, znaki sterujące, typy `REG_SZ`/`REG_DWORD`/
+    `REG_EXPAND_SZ`/`REG_BINARY`, cudzysłowy);
+  - plik `.reg` zmieniony przed importem i inne wpisy po imporcie;
+  - odmowa UAC;
+  - odinstalowanie cofa kroki;
+  - zależność instalowana raz i usuwana z ostatnią grą;
+  - pliki `support` w `__support`.
+  - Ręcznie: jedna gra DOS z makiety (instalacja klientem z serwera makiety).
+- **Dokumenty:** ADR 0010, czyli allowlista rejestru według decyzji, nowa rewizja z datą; `client-schema.md`
+  (stan `finalize_pending`); THREAT-MODEL T-34.
+
+Czego NIE dotyka: uruchamiania redist (5c-2), UI wyboru zadania (5c-3), serwera i formatu pakietów, gier już
+zainstalowanych (nie są finalizowane wstecz; zrobi to NAPRAW w UI z 5c-3).
+
+**Wykonanie (2026-12-12):**
+- `gog_script` (czysta logika): skrypt na kroki, symbole jak w Inno Setup (`{supportDir}` = `<gra>/__support`),
+  warunki `onlyOnce`/`onLanguageChange`/`onVersionChange`, klucze `Software\…` z blokadą drzew systemowych, typy
+  `REG_SZ`/`REG_EXPAND_SZ`/`REG_DWORD`/`REG_BINARY`, generator `.reg`, wartości instalatora GOG, `ini_set`.
+  Ścieżki: katalog gry albo foldery użytkownika; reszta pod folderem przez `safe_rel` (bez `..`, `CON`, strumieni
+  NTFS). Dodatkowo `saveToFile` (tylko katalog gry), zgodnie ze starym `gogfinal.py`.
+- `GogFinalizer`: kroki w `finalize_steps` (`hklm` = `pending|done`, `done`, `requires`), pliki tylko utworzone przez
+  finalizację trafiają do cofnięcia, HKCU z poprzednią wartością, HKLM jednym `reg.exe import` (plik `CREATE_NEW` w
+  losowym katalogu, uchwyt bez współdzielenia zapisu, odczyt kontrolny przed startem, porównanie po imporcie),
+  punkty ponownej analizy odrzucane, dziennik `<root>/data/logs/finalize-<pakiet>.log`.
+  `WindowsRegistry`, `run_elevated` (`runas`), `system_folders` (`SHGetKnownFolderPath`) w `gog_windows.cpp`.
+- `PackageInstaller`: pliki `support` przenoszone do `__support/` w `resolve()` (instalacja i aktualizacja),
+  `requires_of`. `GameActions`: zależności do `redist/<id>` przed grą, finalizacja po plikach, deinstalacja cofa
+  kroki i usuwa nieużywane zależności. `ClientCore` tworzy finalizator.
+- Testy: `test_gog_script` (5 przypadków), `test_gog_finalizer` (3, atrapa rejestru i UAC), `test_game_actions`
+  (plik wsparcia, skrypt, odmowa UAC, deinstalacja). Debug 642/642, ASan 639/639, clang-tidy i linty czyste.
+- Nie zrobione w tym kroku: test ręczny z grą DOS (zapis prawdziwego HKLM i okno UAC na komputerze użytkownika —
+  po jego zgodzie); test dwóch gier z prawdziwym pakietem `gogr:*` (licznik sprawdzony na poziomie bazy); test
+  podmiany pliku `.reg` przed importem.
+
 ### Plan: akcje na pojedynczej grze GOG — POBIERZ, SPRAWDŹ BUILD, NAPRAW, USUŃ Z MAGAZYNU (2026-12-12, zaakceptowany)
 
 Decyzja użytkownika z 2026-12-12: wszystkie cztery przyciski w sekcji „Gry GOG”, przy każdej grze.

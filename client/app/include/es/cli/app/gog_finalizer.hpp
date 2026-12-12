@@ -1,0 +1,117 @@
+#pragma once
+
+// Finalizacja gry GOG po instalacji plików (ADR 0010, ARCHITECTURE §6.1 krok 6): kroki `goggame-<pid>.script`
+// z allowlisty, HKCU bez UAC, HKLM jednym UAC (`reg.exe import` pliku z allowlisty), kroki i ich cofnięcie w
+// `finalize_steps`, dziennik w `<root>/data/logs/`. Rejestr i okno UAC za interfejsem (testy bez prawdziwego
+// rejestru).
+
+#include "es/cli/app/gog_script.hpp"
+#include "es/cli/infra/device_file.hpp"
+#include "es/db/sqlite.hpp"
+
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace es::cli::app {
+
+// Rejestr bieżącego użytkownika do zapisu; HKLM tylko do odczytu (zapis wyłącznie przez `reg.exe import`).
+class RegistryAccess {
+public:
+    RegistryAccess() = default;
+    RegistryAccess(const RegistryAccess&) = delete;
+    RegistryAccess& operator=(const RegistryAccess&) = delete;
+    RegistryAccess(RegistryAccess&&) = delete;
+    RegistryAccess& operator=(RegistryAccess&&) = delete;
+    virtual ~RegistryAccess() = default;
+    // Wartość pod `hive`/`subkey`/`name` (HKLM: widok WOW6432Node); nullopt = brak.
+    [[nodiscard]] virtual std::optional<RegValue> read(const RegValue& where) = 0;
+    [[nodiscard]] virtual bool write_user(const RegValue& v) = 0;
+    [[nodiscard]] virtual bool remove_user(const RegValue& where) = 0;
+};
+
+// Program z UAC (`ShellExecuteExW` „runas”), czeka na koniec. `launched = false`: użytkownik odmówił w oknie
+// UAC.
+struct ElevatedRun {
+    bool launched = false;
+    std::uint32_t exit_code = 0;
+};
+using Elevate = std::function<ElevatedRun(const std::filesystem::path& exe, const std::wstring& arguments)>;
+
+struct FinalizeResult {
+    bool hklm_pending = false;  // odmowa UAC: gra działa bez wpisów HKLM, krok do ponowienia
+    std::vector<std::string> log;
+};
+
+class GogFinalizer {
+public:
+    GogFinalizer(db::Database& database, infra::ClientRoot root, RegistryAccess& registry, Elevate elevate,
+                 std::function<ScriptFolders(const std::filesystem::path& app)> folders) noexcept
+        : db_(&database),
+          root_(std::move(root)),
+          registry_(&registry),
+          elevate_(std::move(elevate)),
+          folders_(std::move(folders)) {}
+
+    // Wykonuje skrypt gry zainstalowanej w `info.app`. Przerwana wcześniej finalizacja jest najpierw cofana.
+    // Już zakończona: tylko ponowienie oczekującego kroku HKLM.
+    [[nodiscard]] ClientResult<FinalizeResult> finalize(const std::string& package_id,
+                                                        const GogInstallInfo& info);
+    // Cofa kroki w odwrotnej kolejności (pliki utworzone przez instalację, HKCU, HKLM jednym UAC); zapisy
+    // gracza i foldery `savePath` zostają. Zwraca pakiety zależności zapisane przez `add_requires`.
+    [[nodiscard]] ClientResult<std::vector<std::string>> undo(const std::string& package_id,
+                                                              const std::filesystem::path& app);
+    // Zależności (`gogr:*`) zainstalowane dla gry: licznik użyć przy odinstalowaniu.
+    [[nodiscard]] ClientResult<void> add_requires(const std::string& package_id,
+                                                  const std::vector<std::string>& requires_);
+    // Po odinstalowaniu: wszystkie wiersze gry, także zależności.
+    [[nodiscard]] ClientResult<void> forget(const std::string& package_id);
+    // Ile innych gier niż `except` używa zależności `dependency`.
+    [[nodiscard]] ClientResult<std::int64_t> users_of(const std::string& dependency,
+                                                      const std::string& except);
+    // Stan: nullopt = nie finalizowana, false = zakończona, true = czeka na krok HKLM (odmowa UAC).
+    [[nodiscard]] ClientResult<std::optional<bool>> state(const std::string& package_id);
+
+private:
+    struct Step {
+        std::int64_t idx = 0;
+        std::string kind;
+        std::string args_json;
+        std::string undo_json;
+        bool needs_uac = false;
+        std::string state;
+    };
+    [[nodiscard]] ClientResult<std::vector<Step>> steps(const std::string& package_id);
+    [[nodiscard]] ClientResult<void> put(const std::string& package_id, const Step& step);
+    [[nodiscard]] ClientResult<void> drop(const std::string& package_id);
+    // `reg.exe import` z UAC: plik w nowym katalogu `<root>/data/tmp/<losowy>/`, uchwyt bez współdzielenia
+    // zapisu od utworzenia do końca `reg.exe`, treść porównana tuż przed startem. false = odmowa UAC.
+    [[nodiscard]] ClientResult<bool> import_hklm(const std::vector<RegValue>& values, bool remove,
+                                                 std::vector<std::string>& log);
+    void write_log(const std::string& package_id, const std::vector<std::string>& lines) const;
+
+    db::Database* db_;
+    infra::ClientRoot root_;
+    RegistryAccess* registry_;
+    Elevate elevate_;
+    std::function<ScriptFolders(const std::filesystem::path& app)> folders_;
+};
+
+// Prawdziwy rejestr Windows (`RegGetValueW`, `RegSetKeyValueW`).
+class WindowsRegistry final : public RegistryAccess {
+public:
+    [[nodiscard]] std::optional<RegValue> read(const RegValue& where) override;
+    [[nodiscard]] bool write_user(const RegValue& v) override;
+    [[nodiscard]] bool remove_user(const RegValue& where) override;
+};
+
+// `ShellExecuteExW` z czasownikiem `runas`, bez okna, czeka na koniec procesu.
+[[nodiscard]] ElevatedRun run_elevated(const std::filesystem::path& exe, const std::wstring& arguments);
+
+// Foldery użytkownika tego komputera (`SHGetKnownFolderPath`) dla symboli skryptów.
+[[nodiscard]] ScriptFolders system_folders(const std::filesystem::path& app);
+
+}  // namespace es::cli::app
