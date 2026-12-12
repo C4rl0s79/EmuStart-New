@@ -5,6 +5,49 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: niestabilne testy na CI — krok 2, naprawa u źródła (2026-12-12, zaakceptowany)
+
+Cztery przebiegi CI z krokiem 1: 1 zielony, 3 czerwone, dwie różne przyczyny.
+
+1. **`put_chunk: database is locked`** (fikstura `publish`; testy trwały 10–27 s zamiast 5–8 s). Baza jest w
+   trybie WAL, a `busy_timeout` wynosi 5 s, więc inny zapisujący trzymał blokadę ponad 5 s. Przyczyna to
+   odwrócenie priorytetów. Wątek zadań serwera (`run_jobs`) cały działa w `THREAD_MODE_BACKGROUND_BEGIN`
+   (najniższy priorytet I/O, ADR 0016), a co sekundę, także bez żadnej pracy, bierze blokadę zapisu: `BEGIN
+   IMMEDIATE` w `Scheduler::tick` (dwa `enqueue`), w ticku GOG i w `claim_due`. Na obciążonym dysku I/O tego wątku
+   czeka wiele sekund, a w tym czasie wszyscy pozostali (żądania klientów, panel, fikstura) stoją na blokadzie.
+   Na komputerze użytkownika to samo spowolni klientów podczas pracy dysku.
+   Poprawka: tryb tła tylko na czas obsługi zadania. Pomocnik w `server.cpp` owija każdą z 6 rejestracji
+   `executor.on`. Harmonogram, pobranie zadania i zapis wyniku działają z normalnym priorytetem.
+   - `JobStore::enqueue`: najpierw sprawdzenie bez blokady zapisu, a gdy zadanie już jest, koniec bez
+     `BEGIN IMMEDIATE`. Gdy go nie ma, sprawdzenie i wstawienie pod blokadą jak dziś. Z tego korzystają
+     harmonogram, `start_job`, synchronizacja i weryfikacja GOG; dla wszystkich wynik bez zmian.
+   - Test: `enqueue` istniejącego zadania nie blokuje bazy (drugie połączenie trzyma `BEGIN IMMEDIATE`, a
+     `enqueue` i tak zwraca id).
+2. **Pauza gc daje „Conflict”** (`test_admin_client.cpp:75`, `test_admin_events.cpp:147`). To regresja z PR #56.
+   `start_job` przesuwa zaplanowane gc na teraz, wykonawca je kończy (pusty magazyn), zanim test zdąży
+   wstrzymać, a pauza zakończonego zadania słusznie daje 409. Poprawka w testach: pauza daje „wstrzymane” albo
+   409, a przy 409 zadanie musi być już zakończone (`completed`). Test zdarzeń sprawdza ramkę „paused” tylko
+   wtedy, gdy pauza się udała.
+
+Sprawdzenie: 4 przebiegi CI na gałęzi, wszystkie zielone (dziś 1 na 4).
+
+Czego NIE dotyka: priorytetu I/O wewnątrz samej obsługi zadań. Transakcje zapisu w zadaniach (np. ingest, gc)
+nadal działają w trybie tła i mogą tak samo przytrzymać blokadę. Zostaje na później, jeśli CI albo próba to
+pokażą. Nie zmieniam `busy_timeout`, liczby ponowień, limitów czasu testów ani zachowania `start_job`.
+
+**Wykonanie (2026-12-12):**
+
+- `server.cpp`: obiekt `InBackground` owija 6 obsług zadań (gc, odświeżenie i sprawdzenie biblioteki GOG,
+  ingest, przejęcie, weryfikacja). Tryb tła włącza się na wejściu do obsługi i wyłącza na wyjściu, także przy
+  wyjątku. Pętla `run_jobs` nie ustawia już trybu tła dla całego wątku.
+- `JobStore::enqueue`: zwykły odczyt; gdy zadanie istnieje, kończy bez `BEGIN IMMEDIATE`. Gdy go nie ma,
+  `BEGIN IMMEDIATE`, ponowne sprawdzenie i wstawienie.
+- Nowy test „enqueue istniejacego zadania nie czeka na blokade zapisu”: drugie połączenie trzyma transakcję
+  zapisu, a `enqueue` zwraca id w mniej niż 2 s.
+- Testy pauzy (`test_admin_client.cpp`, `test_admin_events.cpp`) przyjmują 409 tylko wtedy, gdy zadanie jest
+  już `completed`.
+- Lokalnie: debug 630/630, ASan 627/627, clang-tidy plików serwera czysty, linty OK.
+
 ### Plan: niestabilne testy klienta na CI — najpierw przyczyna (2026-12-11, zaakceptowany)
 
 Testy `es_cli_app` (pobieranie, aktualizacja, instalacja) padają losowo w ok. połowie przebiegów CI na `main`,
