@@ -3,6 +3,8 @@ import QtQuick
 // Szczegóły gry: okładka, tytuł, system, rok, opis z serwera (w TV 8–10 linii) i akcje zależne od stanu pakietu:
 // ZAINSTALUJ / GRAJ + NAPRAW + ODINSTALUJ / WZNÓW; w trakcie zadania postęp i ANULUJ. Lewo/prawo między
 // przyciskami, B wraca. Gra z kilkoma językami: rząd języków nad ZAINSTALUJ (góra/dół, Enter przełącza).
+// Extras (pobrane przez serwer): przełącznik „Z EXTRAS” przy ZAINSTALUJ, POBIERZ / OTWÓRZ EXTRAS w każdym stanie
+// gry, a ODINSTALUJ przy extras na dysku pyta, czy je zostawić.
 FocusScope {
     id: page
 
@@ -10,10 +12,11 @@ FocusScope {
     property var view: ({})  // AppState.game: package, state, description; pusty = jeszcze się ładuje
     property bool jobActive: false
     signal closed()
-    signal install(var languages)
+    signal install(var languages, bool withExtras)
+    signal installExtras()
     signal repair()
     signal play()
-    signal uninstall()
+    signal uninstall(bool keepExtras)
     signal cancel()
 
     readonly property real u: AppState.tv ? height / 1080 : 1
@@ -22,12 +25,21 @@ FocusScope {
     readonly property string pkgState: loaded ? view.state : ""
     readonly property bool hasPackage: loaded && view.package.length > 0
     // Przyciski widoczne w bieżącym stanie, od lewej.
+    readonly property string extras: loaded && view.extras ? view.extras : ""
+    property bool withExtras: false
+    property bool askExtras: false  // ODINSTALUJ wciśnięte przy extras na dysku: pytanie zamiast akcji
+    onViewChanged: askExtras = false
+    readonly property var extrasActions: extras === "installed" ? ["extras_open"]
+                                         : extras === "available" ? ["extras_get"] : []
     readonly property var actions: jobActive ? ["cancel"]
+                                   : askExtras ? ["keep_extras", "drop_extras", "back"]
                                    : !hasPackage ? []
                                    : pkgState === "installed"
                                      ? (view.package.indexOf("gog:") === 0 ? ["play", "repair", "uninstall"]
-                                                                           : ["play", "uninstall"])
-                                   : pkgState === "installing" ? ["resume"] : ["install"]
+                                                                           : ["play", "uninstall"]).concat(extrasActions)
+                                   : pkgState === "installing" ? ["resume"]
+                                   : extras === "available" ? ["install", "extras_toggle", "extras_get"]
+                                   : ["install"].concat(extrasActions)
     // Języki do wyboru (domyślny pierwszy) i wybór gracza w tej samej kolejności; pierwszy wybrany = główny.
     readonly property var languages: loaded && view.languages ? view.languages : []
     readonly property bool choosingLanguages: actions.indexOf("install") >= 0 && languages.length > 1
@@ -49,7 +61,9 @@ FocusScope {
 
     function buttonFor(name) {
         return {cancel: cancelButton, play: playButton, uninstall: uninstallButton, repair: repairButton,
-                resume: resumeButton, install: installButton}[name]
+                resume: resumeButton, install: installButton, extras_toggle: extrasToggle, extras_get: extrasGet,
+                extras_open: extrasOpen, keep_extras: keepExtrasButton, drop_extras: dropExtrasButton,
+                back: backButton}[name]
     }
     function focusFirst() {
         if (actions.length > 0)
@@ -160,9 +174,15 @@ FocusScope {
                 spacing: 24 * page.u
                 ActionButton { id: installButton; objectName: "install"; text: "ZAINSTALUJ"; size: AppState.tv ? 36 * page.u : 24
                                visible: page.actions.indexOf("install") >= 0
-                               onActivated: page.install(page.choosingLanguages ? page.chosen : []) }
+                               onActivated: page.install(page.choosingLanguages ? page.chosen : [], page.withExtras) }
+                // Znacznik ✓ obok koloru: wybór widać nie tylko po barwie.
+                ActionButton { id: extrasToggle; objectName: "extras_toggle"; primary: page.withExtras
+                               text: (page.withExtras ? "✓ " : "") + "Z EXTRAS (" + page.view.extrasMb + " MB)"
+                               size: AppState.tv ? 28 * page.u : 18
+                               visible: page.actions.indexOf("extras_toggle") >= 0
+                               onActivated: page.withExtras = !page.withExtras }
                 ActionButton { id: resumeButton; objectName: "resume"; text: "WZNÓW INSTALACJĘ"; size: AppState.tv ? 36 * page.u : 24
-                               visible: page.actions.indexOf("resume") >= 0; onActivated: page.install() }
+                               visible: page.actions.indexOf("resume") >= 0; onActivated: page.install([], false) }
                 ActionButton { id: playButton; objectName: "play"; text: "GRAJ"; size: AppState.tv ? 36 * page.u : 24
                                visible: page.actions.indexOf("play") >= 0; onActivated: page.play() }
                 ActionButton { id: repairButton; objectName: "repair"; text: "NAPRAW"; primary: false
@@ -170,7 +190,27 @@ FocusScope {
                                visible: page.actions.indexOf("repair") >= 0; onActivated: page.repair() }
                 ActionButton { id: uninstallButton; objectName: "uninstall"; text: "ODINSTALUJ"; primary: false
                                size: AppState.tv ? 28 * page.u : 18
-                               visible: page.actions.indexOf("uninstall") >= 0; onActivated: page.uninstall() }
+                               visible: page.actions.indexOf("uninstall") >= 0
+                               onActivated: { if (page.extras === "installed") page.askExtras = true; else page.uninstall(false) } }
+                ActionButton { id: extrasGet; objectName: "extras_get"; primary: false
+                               text: "POBIERZ EXTRAS (" + page.view.extrasMb + " MB)"
+                               size: AppState.tv ? 28 * page.u : 18
+                               visible: page.actions.indexOf("extras_get") >= 0; onActivated: page.installExtras() }
+                ActionButton { id: extrasOpen; objectName: "extras_open"; text: "OTWÓRZ EXTRAS"; primary: false
+                               size: AppState.tv ? 28 * page.u : 18
+                               visible: page.actions.indexOf("extras_open") >= 0
+                               onActivated: Qt.openUrlExternally(page.view.extrasUrl) }
+                ActionButton { id: keepExtrasButton; objectName: "keep_extras"; text: "ZOSTAW EXTRAS"
+                               size: AppState.tv ? 28 * page.u : 18
+                               visible: page.actions.indexOf("keep_extras") >= 0
+                               onActivated: { page.askExtras = false; page.uninstall(true) } }
+                ActionButton { id: dropExtrasButton; objectName: "drop_extras"; text: "USUŃ TEŻ EXTRAS"; primary: false
+                               size: AppState.tv ? 28 * page.u : 18
+                               visible: page.actions.indexOf("drop_extras") >= 0
+                               onActivated: { page.askExtras = false; page.uninstall(false) } }
+                ActionButton { id: backButton; objectName: "back"; text: "NIE ODINSTALOWUJ"; primary: false
+                               size: AppState.tv ? 28 * page.u : 18
+                               visible: page.actions.indexOf("back") >= 0; onActivated: page.askExtras = false }
                 ActionButton { id: cancelButton; objectName: "cancel"; text: "ANULUJ"; primary: false
                                size: AppState.tv ? 28 * page.u : 18
                                visible: page.actions.indexOf("cancel") >= 0; onActivated: page.cancel() }
@@ -180,7 +220,8 @@ FocusScope {
                 width: parent.width
                 wrapMode: Text.WordWrap
                 visible: text.length > 0
-                text: !page.loaded ? "Wczytuję szczegóły…"
+                text: page.askExtras ? "Odinstalować grę? Extras (podręczniki, muzyka) mogą zostać na dysku."
+                      : !page.loaded ? "Wczytuję szczegóły…"
                       : !page.hasPackage ? "Ta gra nie ma jeszcze pakietu do instalacji na tym komputerze." : ""
                 color: Theme.textMuted
                 font.family: Theme.bodyFont

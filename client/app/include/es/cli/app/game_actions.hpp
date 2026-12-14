@@ -25,6 +25,11 @@ struct GameView {
     // Języki pakietu do wyboru przed instalacją (domyślny pierwszy); puste: jeden język albo gra
     // zainstalowana.
     std::vector<std::string> languages;
+    // Extras pobrane przez serwer (`gogx:<pid>`); nullopt = brak. Na dysku w `<katalog>/extras`.
+    std::optional<std::string> extras;
+    std::uint64_t extras_bytes = 0;
+    bool extras_installed = false;
+    std::filesystem::path extras_dir;  // gdy zainstalowane
 };
 
 class GameActions {
@@ -37,17 +42,24 @@ public:
     // Gra GOG: najpierw zależności (`gogr:*` do `redist/<id>`, tylko pliki), po plikach gry finalizacja
     // (ADR 0010). Odmowa UAC nie jest błędem: gra działa, wpisy HKLM czekają na ponowienie.
     // `languages`: wybór gracza spośród `GameView::languages` (pierwszy = główny); pusty = domyślny.
+    // `with_extras`: po grze także extras; extras pobrane wcześniej (gra niezainstalowana) trafiają do
+    // katalogu gry.
     [[nodiscard]] ClientResult<void> install(const GameView& game, const InstallOptions& options = {},
-                                             const std::vector<std::string>& languages = {});
+                                             const std::vector<std::string>& languages = {},
+                                             bool with_extras = false);
+    // Extras do katalogu gry, a gdy gra niezainstalowana do `extras/<install_dir>`.
+    [[nodiscard]] ClientResult<void> install_extras(const GameView& game, const InstallOptions& options = {});
     // NAPRAW (gra GOG zainstalowana): biblioteki i wpisy HKLM czekające na zgodę UAC, potem sprawdzenie
     // plików; wynik dla gracza przez `options.notice`. Uszkodzonych plików nie pobiera ponownie.
     [[nodiscard]] ClientResult<void> repair(const GameView& game, const InstallOptions& options = {});
     // Zadanie główne; czeka na koniec gry, potem wysyła sesje (błąd wysyłki nie psuje wyniku gry).
     [[nodiscard]] ClientResult<PlayResult> play(const GameView& game);
     // Gra GOG: cofa finalizację, usuwa pliki, potem zależności nieużywane już przez inne gry.
-    [[nodiscard]] ClientResult<void> uninstall(const GameView& game);
+    // `keep_extras`: extras zostają na dysku w `extras/<install_dir>`, inaczej są usuwane razem z grą.
+    [[nodiscard]] ClientResult<void> uninstall(const GameView& game, bool keep_extras = false);
 
 private:
+    [[nodiscard]] ClientResult<void> place_extras(const GameView& game);
     [[nodiscard]] ClientResult<void> run_redists(const std::vector<std::string>& deps,
                                                  const InstallOptions& options);
 

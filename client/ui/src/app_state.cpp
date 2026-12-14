@@ -146,8 +146,12 @@ void AppState::openGame(qint64 gameId) {
     post([c = core_, gameId] { c->openGame(gameId); });
 }
 
-void AppState::install(qint64 gameId, const QStringList& languages) {
-    post([c = core_, gameId, languages] { c->install(gameId, languages); });
+void AppState::install(qint64 gameId, const QStringList& languages, bool withExtras) {
+    post([c = core_, gameId, languages, withExtras] { c->install(gameId, languages, withExtras); });
+}
+
+void AppState::installExtras(qint64 gameId) {
+    post([c = core_, gameId] { c->installExtras(gameId); });
 }
 
 void AppState::repair(qint64 gameId) {
@@ -158,8 +162,8 @@ void AppState::play(qint64 gameId) {
     post([c = core_, gameId] { c->play(gameId); });
 }
 
-void AppState::uninstall(qint64 gameId) {
-    post([c = core_, gameId] { c->uninstall(gameId); });
+void AppState::uninstall(qint64 gameId, bool keepExtras) {
+    post([c = core_, gameId, keepExtras] { c->uninstall(gameId, keepExtras); });
 }
 
 void AppState::cancelJob() {

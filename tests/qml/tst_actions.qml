@@ -104,6 +104,52 @@ Item {
             verify(!findChild(single, "languages").visible)
         }
 
+        function test_extras_toggle_get_and_uninstall_question() {
+            var none = details({gameId: 5, package: "gog:7", state: "none", description: "", extras: "available",
+                                extrasMb: 12}, false)
+            tryVerify(function () { return findChild(none, "install").activeFocus })
+            verify(findChild(none, "extras_toggle").visible)
+            verify(findChild(none, "extras_get").visible)
+            keyClick(Qt.Key_Right)
+            verify(findChild(none, "extras_toggle").activeFocus)
+            keyClick(Qt.Key_Return)
+            verify(findChild(none, "extras_toggle").text.indexOf("✓") === 0)
+            keyClick(Qt.Key_Left)
+            spy.target = none; spy.signalName = "install"; spy.clear()
+            keyClick(Qt.Key_Return)
+            compare(spy.count, 1)
+            compare(spy.signalArguments[0][1], true)
+
+            // Extras na dysku: ODINSTALUJ pyta; NIE ODINSTALOWUJ wraca, ZOSTAW EXTRAS wysyła keepExtras.
+            var page = details({gameId: 5, package: "gog:7", state: "installed", description: "",
+                                extras: "installed", extrasUrl: "file:///x"}, false)
+            verify(findChild(page, "extras_open").visible)
+            spy.target = page; spy.signalName = "uninstall"; spy.clear()
+            findChild(page, "uninstall").forceActiveFocus()
+            keyClick(Qt.Key_Return)
+            compare(spy.count, 0)
+            tryVerify(function () { return findChild(page, "keep_extras").activeFocus })
+            verify(findChild(page, "status").text.indexOf("Extras") >= 0)
+            keyClick(Qt.Key_Right); keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Return)  // NIE ODINSTALOWUJ
+            compare(spy.count, 0)
+            verify(findChild(page, "play").visible)
+            findChild(page, "uninstall").forceActiveFocus()
+            keyClick(Qt.Key_Return)
+            tryVerify(function () { return findChild(page, "keep_extras").activeFocus })
+            keyClick(Qt.Key_Return)
+            compare(spy.count, 1)
+            compare(spy.signalArguments[0][0], true)
+
+            // Bez extras na dysku: ODINSTALUJ od razu, extras usuwać nie trzeba.
+            var plain = details({gameId: 5, package: "gog:7", state: "installed", description: ""}, false)
+            spy.target = plain; spy.clear()
+            findChild(plain, "uninstall").forceActiveFocus()
+            keyClick(Qt.Key_Return)
+            compare(spy.count, 1)
+            compare(spy.signalArguments[0][0], false)
+        }
+
         function test_enroll_form_with_keyboard_only() {
             var page = createTemporaryObject(enrollC, host)
             tryVerify(function () { return page.linkField.activeFocus })

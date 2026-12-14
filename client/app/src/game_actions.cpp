@@ -132,7 +132,57 @@ ClientResult<GameView> GameActions::view(std::int64_t game_id) {
             }
         }
     }
+    // Extras: pakiet `gogx:<pid>` istnieje tylko dla extras pobranych przez serwer.
+    if (v.package && v.package->starts_with("gog:")) {
+        const std::string extras = "gogx:" + v.package->substr(4);
+        if (auto installed = installer_->installed(extras)) {
+            v.extras = extras;
+            v.extras_installed = true;
+            v.extras_dir = installer_->dir_of(installed->first) / "extras";
+        } else if (auto index = installer_->index_of(extras)) {
+            v.extras = extras;
+            for (const manifest::IndexUnit& u : index->units) {
+                v.extras_bytes += u.size;
+            }
+        }
+    }
     return v;
+}
+
+ClientResult<void> GameActions::install_extras(const GameView& game, const InstallOptions& options) {
+    if (!game.extras || !game.package) {
+        return fail(ClientErrc::protocol, "ta gra nie ma extras");
+    }
+    std::string rel_dir;
+    if (auto installed = installer_->installed(*game.package)) {
+        rel_dir = installed->first.rel_dir;
+    } else {
+        auto index = installer_->index_of(*game.extras);
+        if (!index) {
+            return std::unexpected(std::move(index.error()));
+        }
+        rel_dir = "extras/" + index->install_dir;
+    }
+    if (auto installed = installer_->installed(*game.extras)) {
+        return installer_->relocate(*game.extras, rel_dir);
+    }
+    auto index = installer_->index_of(*game.extras);
+    if (!index) {
+        return std::unexpected(std::move(index.error()));
+    }
+    return installer_->install(*game.extras, rel_dir, default_selection(*index), options);
+}
+
+ClientResult<void> GameActions::place_extras(const GameView& game) {
+    if (!game.extras || !game.package) {
+        return {};
+    }
+    auto extras = installer_->installed(*game.extras);
+    auto installed = installer_->installed(*game.package);
+    if (!extras || !installed) {
+        return {};
+    }
+    return installer_->relocate(*game.extras, installed->first.rel_dir);
 }
 
 ClientResult<void> GameActions::run_redists(const std::vector<std::string>& deps,
@@ -159,7 +209,7 @@ ClientResult<void> GameActions::run_redists(const std::vector<std::string>& deps
 }
 
 ClientResult<void> GameActions::install(const GameView& game, const InstallOptions& options,
-                                        const std::vector<std::string>& languages) {
+                                        const std::vector<std::string>& languages, bool with_extras) {
     auto pkg = need_package(game);
     if (!pkg) {
         return std::unexpected(std::move(pkg.error()));
@@ -226,6 +276,16 @@ ClientResult<void> GameActions::install(const GameView& game, const InstallOptio
         options.notice(
             "Gra zainstalowana. Bez zgody w oknie UAC: wpisy rejestru gry zostaną dodane przy jej "
             "następnym uruchomieniu.");
+    }
+    // Extras pobrane przed grą przechodzą do jej katalogu; nowe pobierane po grze (gra działa bez nich).
+    if (auto r = place_extras(game); !r) {
+        return r;
+    }
+    if (with_extras && game.extras && !game.extras_installed) {
+        if (options.stage) {
+            options.stage("Extras");
+        }
+        return install_extras(game, options);
     }
     return {};
 }
@@ -300,10 +360,22 @@ ClientResult<PlayResult> GameActions::play(const GameView& game) {
     return played;
 }
 
-ClientResult<void> GameActions::uninstall(const GameView& game) {
+ClientResult<void> GameActions::uninstall(const GameView& game, bool keep_extras) {
     auto pkg = need_package(game);
     if (!pkg) {
         return std::unexpected(std::move(pkg.error()));
+    }
+    if (game.extras && game.extras_installed) {
+        // Katalog docelowy z lokalnego wpisu (`games/<Gra>` → `extras/<Gra>`): bez serwera extras nie giną.
+        auto extras = installer_->installed(*game.extras);
+        if (!extras) {
+            return std::unexpected(std::move(extras.error()));
+        }
+        const std::string kept = "extras/" + std::filesystem::path(extras->first.rel_dir).filename().string();
+        auto r = keep_extras ? installer_->relocate(*game.extras, kept) : installer_->uninstall(*game.extras);
+        if (!r) {
+            return r;
+        }
     }
     if (!pkg->starts_with("gog:")) {
         return installer_->uninstall(*pkg);

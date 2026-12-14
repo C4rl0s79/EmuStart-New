@@ -91,8 +91,9 @@ inline void publish(Fixture& f, const std::vector<TestFile>& files, const std::s
     INFO("put_manifest: " << (pm ? std::string("ok") : pm.error().message));
     REQUIRE(pm.has_value());
     mf::EsIndex x;
-    x.package_kind =
-        package_id.starts_with("gogr:") ? es::api::PackageKind::gog_redist : es::api::PackageKind::gog_game;
+    x.package_kind = package_id.starts_with("gogr:")   ? es::api::PackageKind::gog_redist
+                     : package_id.starts_with("gogx:") ? es::api::PackageKind::gog_extras
+                                                       : es::api::PackageKind::gog_game;
     x.package_id = package_id;
     x.requires_ = requires_;
     x.release_label = label;

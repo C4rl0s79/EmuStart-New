@@ -616,6 +616,57 @@ ClientResult<std::vector<std::string>> PackageInstaller::verify(const std::strin
     return bad;
 }
 
+ClientResult<void> PackageInstaller::relocate(const std::string& package_id, const std::string& rel_dir) {
+    if (!safe_rel_dir(rel_dir)) {
+        return fail(ClientErrc::protocol, "katalog pakietu poza <root>");
+    }
+    auto pkg = load_installed(store_, root_, package_id);
+    if (!pkg) {
+        return std::unexpected(std::move(pkg.error()));
+    }
+    const fs::path from = root_.root / fs::path(pkg->first.rel_dir).make_preferred();
+    const fs::path to = root_.root / fs::path(rel_dir).make_preferred();
+    if (from == to) {
+        return {};
+    }
+    for (const mf::File& f : pkg->second.files) {
+        if (auto safe = no_reparse(from, file_in(from, f.path)); !safe) {
+            return safe;
+        }
+        if (auto safe = no_reparse(to, file_in(to, f.path)); !safe) {
+            return safe;
+        }
+    }
+    // shortcut: przerwanie w połowie zostawia część plików w starym katalogu (wpis wskazuje stary); NAPRAW
+    // gry ich nie odzyska, ponowne pobranie extras tak.
+    std::vector<fs::path> parents;
+    std::error_code ec;
+    for (const mf::File& f : pkg->second.files) {
+        const fs::path src = file_in(from, f.path);
+        const fs::path dst = file_in(to, f.path);
+        parents.push_back(src.parent_path());
+        if (!fs::exists(src, ec)) {
+            continue;
+        }
+        fs::create_directories(dst.parent_path(), ec);
+        fs::rename(src, dst, ec);
+        if (ec) {
+            return fail(ClientErrc::disk, "przenoszenie " + f.path + ": " + es::common::error_text(ec));
+        }
+    }
+    parents.push_back(from);
+    std::ranges::sort(parents, [](const fs::path& a, const fs::path& b) {
+        return std::distance(a.begin(), a.end()) > std::distance(b.begin(), b.end());
+    });
+    for (const fs::path& p : parents) {
+        remove_empty_parents(p, from);
+    }
+    if (auto r = store_.set_rel_dir(package_id, rel_dir); !r) {
+        return from_db(r.error());
+    }
+    return {};
+}
+
 ClientResult<void> PackageInstaller::uninstall(const std::string& package_id) {
     auto pkg = load_installed(store_, root_, package_id);
     if (!pkg) {
