@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <filesystem>
 #include <span>
 #include <utility>
 
@@ -442,6 +443,17 @@ void ClientCore::openGame(qint64 gameId) {
              v->extras_installed
                  ? QUrl::fromLocalFile(QString::fromStdWString(v->extras_dir.wstring())).toString()
                  : QString());
+    // Pliki extras do wyboru: ścieżka (klucz wyboru), nazwa pliku, rozmiar w bajtach, czy wybrany.
+    QVariantList files;
+    for (const app::ExtrasFile& e : v->extras_files) {
+        QVariantMap f;
+        f.insert(QStringLiteral("path"), qs(e.path));
+        f.insert(QStringLiteral("name"), qs(std::filesystem::path(e.path).filename().string()));
+        f.insert(QStringLiteral("bytes"), static_cast<double>(e.size));
+        f.insert(QStringLiteral("selected"), e.selected);
+        files.append(f);
+    }
+    m.insert(QStringLiteral("extrasFiles"), files);
     emit gameLoaded(m);
 }
 
@@ -477,22 +489,45 @@ void ClientCore::runJob(
     openGame(gameId);
 }
 
-void ClientCore::install(qint64 gameId, const QStringList& languages, bool withExtras) {
-    std::vector<std::string> langs;
-    for (const QString& l : languages) {
-        langs.push_back(l.toStdString());
+namespace {
+std::vector<std::string> strings(const QStringList& list) {
+    std::vector<std::string> out;
+    for (const QString& s : list) {
+        out.push_back(s.toStdString());
     }
+    return out;
+}
+}  // namespace
+
+void ClientCore::install(qint64 gameId, const QStringList& languages, bool withExtras,
+                         const QStringList& extrasSkipped) {
+    const auto langs = strings(languages);
+    const auto skipped = strings(extrasSkipped);
     runJob(QStringLiteral("Instalacja"), gameId,
-           [this, &langs, withExtras](const app::GameView& v, const app::InstallOptions& o) {
-               return actions_->install(v, o, langs, withExtras);
+           [this, &langs, &skipped, withExtras](const app::GameView& v, const app::InstallOptions& o) {
+               return actions_->install(v, o, langs, withExtras, skipped);
            });
 }
 
-void ClientCore::installExtras(qint64 gameId) {
+void ClientCore::installExtras(qint64 gameId, const QStringList& skipped) {
+    const auto skip = strings(skipped);
     runJob(QStringLiteral("Pobieranie extras"), gameId,
-           [this](const app::GameView& v, const app::InstallOptions& o) {
-               return actions_->install_extras(v, o);
+           [this, &skip](const app::GameView& v, const app::InstallOptions& o) {
+               return actions_->install_extras(v, o, skip);
            });
+}
+
+void ClientCore::chooseExtras(qint64 gameId, const QStringList& skipped) {
+    const auto skip = strings(skipped);
+    runJob(QStringLiteral("Zmiana extras"), gameId,
+           [this, &skip](const app::GameView& v, const app::InstallOptions& o) {
+               return actions_->choose_extras(v, skip, o);
+           });
+}
+
+void ClientCore::removeExtras(qint64 gameId) {
+    runJob(QStringLiteral("Usuwanie extras"), gameId,
+           [this](const app::GameView& v, const app::InstallOptions&) { return actions_->remove_extras(v); });
 }
 
 void ClientCore::repair(qint64 gameId) {

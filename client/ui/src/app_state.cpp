@@ -128,12 +128,23 @@ void AppState::openGame(qint64 gameId) {
     post([c = core_, gameId] { c->openGame(gameId); });
 }
 
-void AppState::install(qint64 gameId, const QStringList& languages, bool withExtras) {
-    post([c = core_, gameId, languages, withExtras] { c->install(gameId, languages, withExtras); });
+void AppState::install(qint64 gameId, const QStringList& languages, bool withExtras,
+                       const QStringList& extrasSkipped) {
+    post([c = core_, gameId, languages, withExtras, extrasSkipped] {
+        c->install(gameId, languages, withExtras, extrasSkipped);
+    });
 }
 
-void AppState::installExtras(qint64 gameId) {
-    post([c = core_, gameId] { c->installExtras(gameId); });
+void AppState::installExtras(qint64 gameId, const QStringList& skipped) {
+    post([c = core_, gameId, skipped] { c->installExtras(gameId, skipped); });
+}
+
+void AppState::chooseExtras(qint64 gameId, const QStringList& skipped) {
+    post([c = core_, gameId, skipped] { c->chooseExtras(gameId, skipped); });
+}
+
+void AppState::removeExtras(qint64 gameId) {
+    post([c = core_, gameId] { c->removeExtras(gameId); });
 }
 
 void AppState::repair(qint64 gameId) {

@@ -62,6 +62,13 @@ public:
     // podmiany. Pakiet już na bieżącej wersji: nic. 410 w trakcie: nowy indeks i plan (do 2 razy).
     [[nodiscard]] ClientResult<void> update(const std::string& package_id,
                                             const InstallOptions& options = {});
+    // Zmiana wyboru zainstalowanego pakietu (np. pominięte pliki extras) ścieżką aktualizacji: brakujące
+    // pliki dociągnięte, pominięte usunięte przez dziennik; wybór zapisany w bazie.
+    [[nodiscard]] ClientResult<void> reselect(const std::string& package_id,
+                                              const manifest::Selection& selection,
+                                              const InstallOptions& options = {});
+    // Wszystkie pliki bieżącej wersji pakietu z serwera (bez pomijania; lista do wyboru w UI).
+    [[nodiscard]] ClientResult<std::vector<manifest::File>> available_files(const std::string& package_id);
     // Indeks bieżącej wersji pakietu z serwera (zależności `requires`, jednostki i ich języki).
     [[nodiscard]] ClientResult<manifest::EsIndex> index_of(const std::string& package_id);
     // Zainstalowany pakiet (stan `installed`) i jego manifest instalacji.
@@ -77,8 +84,9 @@ public:
     [[nodiscard]] ClientResult<void> recover();
 
 private:
-    [[nodiscard]] ClientResult<void> update_once(const std::string& package_id,
-                                                 const InstallOptions& options);
+    // `chosen`: nowy wybór (zmiana także przy tej samej wersji); nullptr = zapisany wybór, tylko nowa wersja.
+    [[nodiscard]] ClientResult<void> update_once(const std::string& package_id, const InstallOptions& options,
+                                                 const manifest::Selection* chosen);
     [[nodiscard]] ClientResult<void> replay(const std::string& package_id, std::int64_t job_id);
 
     Session* session_;

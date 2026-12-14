@@ -85,6 +85,7 @@ std::string selection_json(const mf::Selection& s) {
     o["languages"] = boost::json::value_from(s.languages);
     o["primary_language"] = s.primary_language;
     o["dlcs"] = boost::json::value_from(s.dlcs);
+    o["skipped_files"] = boost::json::value_from(s.skipped_files);
     return boost::json::serialize(o);
 }
 
@@ -111,6 +112,7 @@ mf::Selection selection_of(const std::string& text) {
     };
     s.languages = strings("languages");
     s.dlcs = strings("dlcs");
+    s.skipped_files = strings("skipped_files");
     if (const auto* p = o.if_contains("primary_language"); p != nullptr && p->is_string()) {
         s.primary_language = std::string(p->as_string());
     }
@@ -248,6 +250,26 @@ ClientResult<Resolved> resolve(Session& session, const infra::ClientRoot& root, 
             return from_manifest(moved.error(), "pliki wsparcia");
         }
         merged = std::move(*moved);
+    }
+    // Pliki pominięte przez gracza (np. extras ze starą wersją gry): ta sama reguła dla instalacji,
+    // aktualizacji i zmiany wyboru.
+    if (!selection.skipped_files.empty()) {
+        std::set<std::string> skip;
+        for (const std::string& path : selection.skipped_files) {
+            if (auto k = mf::fold_path(path)) {
+                skip.insert(*k);
+            }
+        }
+        std::vector<mf::File> files = std::move(merged->files);
+        std::erase_if(files, [&](const mf::File& f) {
+            const auto k = mf::fold_path(f.path);
+            return k && skip.contains(*k);
+        });
+        auto kept = mf::make_manifest(merged->unit, std::move(files));
+        if (!kept) {
+            return from_manifest(kept.error(), "wybór plików");
+        }
+        merged = std::move(*kept);
     }
     r.manifest = std::move(*merged);
     const std::string mbytes = mf::serialize(r.manifest);
@@ -754,24 +776,43 @@ ClientResult<api::UpdateCheckResponse> PackageInstaller::check() {
 
 ClientResult<void> PackageInstaller::update(const std::string& package_id, const InstallOptions& options) {
     for (int attempt = 0;; ++attempt) {
-        auto r = update_once(package_id, options);
+        auto r = update_once(package_id, options, nullptr);
         if (r || r.error().code != ClientErrc::version_gone || attempt == 2) {
             return r;
         }
     }
 }
 
-ClientResult<void> PackageInstaller::update_once(const std::string& package_id,
-                                                 const InstallOptions& options) {
+ClientResult<void> PackageInstaller::reselect(const std::string& package_id, const mf::Selection& selection,
+                                              const InstallOptions& options) {
+    for (int attempt = 0;; ++attempt) {
+        auto r = update_once(package_id, options, &selection);
+        if (r || r.error().code != ClientErrc::version_gone || attempt == 2) {
+            return r;
+        }
+    }
+}
+
+ClientResult<std::vector<mf::File>> PackageInstaller::available_files(const std::string& package_id) {
+    auto r = resolve(*session_, root_, package_id, mf::Selection{});
+    if (!r) {
+        return std::unexpected(std::move(r.error()));
+    }
+    return std::move(r->manifest.files);
+}
+
+ClientResult<void> PackageInstaller::update_once(const std::string& package_id, const InstallOptions& options,
+                                                 const mf::Selection* chosen) {
     auto pkg = load_installed(store_, root_, package_id);
     if (!pkg) {
         return std::unexpected(std::move(pkg.error()));
     }
-    auto r = resolve(*session_, root_, package_id, selection_of(pkg->first.selection_json));
+    const mf::Selection selection = chosen != nullptr ? *chosen : selection_of(pkg->first.selection_json);
+    auto r = resolve(*session_, root_, package_id, selection);
     if (!r) {
         return std::unexpected(std::move(r.error()));
     }
-    if (r->index_sha == pkg->first.index_sha256) {
+    if (chosen == nullptr && r->index_sha == pkg->first.index_sha256) {
         return {};  // już bieżąca wersja
     }
     const mf::Plan plan = mf::diff(pkg->second, r->manifest);
@@ -819,6 +860,12 @@ ClientResult<void> PackageInstaller::update_once(const std::string& package_id,
     const std::int64_t last = static_cast<std::int64_t>(steps.size());
     steps.push_back(
         {last, "commit", crypto::to_hex(r->manifest_sha)});  // sql-lint-allow: krok dziennika, nie SQL
+    // Nowy wybór zapisany przed dziennikiem: po awarii `recover()` kończy podmianę zgodną z tym wyborem.
+    if (chosen != nullptr) {
+        if (auto s = store_.set_selection(package_id, selection_json(*chosen)); !s) {
+            return from_db(s.error());
+        }
+    }
     if (auto w = store_.write_journal(*job, steps); !w) {
         return from_db(w.error());
     }

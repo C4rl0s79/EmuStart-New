@@ -135,21 +135,37 @@ ClientResult<GameView> GameActions::view(std::int64_t game_id) {
     // Extras: pakiet `gogx:<pid>` istnieje tylko dla extras pobranych przez serwer.
     if (v.package && v.package->starts_with("gog:")) {
         const std::string extras = "gogx:" + v.package->substr(4);
+        std::set<std::string> on_disk;  // ścieżki zainstalowanych plików (złożone), gdy extras na dysku
         if (auto installed = installer_->installed(extras)) {
             v.extras = extras;
             v.extras_installed = true;
             v.extras_dir = installer_->dir_of(installed->first) / "extras";
+            for (const manifest::File& f : installed->second.files) {
+                if (auto k = manifest::fold_path(f.path)) {
+                    on_disk.insert(*k);
+                }
+            }
         } else if (auto index = installer_->index_of(extras)) {
             v.extras = extras;
             for (const manifest::IndexUnit& u : index->units) {
                 v.extras_bytes += u.size;
             }
         }
+        if (v.extras) {
+            if (auto files = installer_->available_files(extras)) {
+                for (const manifest::File& f : *files) {
+                    const auto k = manifest::fold_path(f.path);
+                    v.extras_files.push_back(
+                        {f.path, f.size, !v.extras_installed || (k && on_disk.contains(*k))});
+                }
+            }
+        }
     }
     return v;
 }
 
-ClientResult<void> GameActions::install_extras(const GameView& game, const InstallOptions& options) {
+ClientResult<void> GameActions::install_extras(const GameView& game, const InstallOptions& options,
+                                               const std::vector<std::string>& skipped) {
     if (!game.extras || !game.package) {
         return fail(ClientErrc::protocol, "ta gra nie ma extras");
     }
@@ -170,7 +186,30 @@ ClientResult<void> GameActions::install_extras(const GameView& game, const Insta
     if (!index) {
         return std::unexpected(std::move(index.error()));
     }
-    return installer_->install(*game.extras, rel_dir, default_selection(*index), options);
+    manifest::Selection selection = default_selection(*index);
+    selection.skipped_files = skipped;
+    return installer_->install(*game.extras, rel_dir, selection, options);
+}
+
+ClientResult<void> GameActions::choose_extras(const GameView& game, const std::vector<std::string>& skipped,
+                                              const InstallOptions& options) {
+    if (!game.extras || !game.extras_installed) {
+        return fail(ClientErrc::protocol, "extras nie są pobrane");
+    }
+    auto index = installer_->index_of(*game.extras);
+    if (!index) {
+        return std::unexpected(std::move(index.error()));
+    }
+    manifest::Selection selection = default_selection(*index);
+    selection.skipped_files = skipped;
+    return installer_->reselect(*game.extras, selection, options);
+}
+
+ClientResult<void> GameActions::remove_extras(const GameView& game) {
+    if (!game.extras || !game.extras_installed) {
+        return fail(ClientErrc::protocol, "extras nie są pobrane");
+    }
+    return installer_->uninstall(*game.extras);
 }
 
 ClientResult<void> GameActions::place_extras(const GameView& game) {
@@ -209,7 +248,8 @@ ClientResult<void> GameActions::run_redists(const std::vector<std::string>& deps
 }
 
 ClientResult<void> GameActions::install(const GameView& game, const InstallOptions& options,
-                                        const std::vector<std::string>& languages, bool with_extras) {
+                                        const std::vector<std::string>& languages, bool with_extras,
+                                        const std::vector<std::string>& extras_skipped) {
     auto pkg = need_package(game);
     if (!pkg) {
         return std::unexpected(std::move(pkg.error()));
@@ -285,7 +325,7 @@ ClientResult<void> GameActions::install(const GameView& game, const InstallOptio
         if (options.stage) {
             options.stage("Extras");
         }
-        return install_extras(game, options);
+        return install_extras(game, options, extras_skipped);
     }
     return {};
 }

@@ -150,6 +150,73 @@ Item {
             compare(spy.signalArguments[0][0], false)
         }
 
+        function test_extras_file_choice_and_remove_with_keys() {
+            var files = [{path: "extras/manual.pdf", name: "manual.pdf", bytes: 2000000, selected: true},
+                         {path: "extras/old_game.zip", name: "old_game.zip", bytes: 300000000, selected: true}]
+            // POBIERZ EXTRAS: lista plików, odznaczona stara wersja gry nie jest pobierana.
+            var none = details({gameId: 5, package: "gog:7", state: "none", description: "", extras: "available",
+                                extrasMb: 302, extrasFiles: files}, false)
+            findChild(none, "extras_get").forceActiveFocus()
+            keyClick(Qt.Key_Return)
+            tryVerify(function () { return findChild(none, "extras_confirm").activeFocus })
+            verify(findChild(none, "extrasFiles").visible)
+            verify(!findChild(none, "install").visible)
+            keyClick(Qt.Key_Up)
+            verify(findChild(none, "extra_manual.pdf").activeFocus)
+            keyClick(Qt.Key_Right)
+            verify(findChild(none, "extra_old_game.zip").activeFocus)
+            keyClick(Qt.Key_Return)  // odznacz
+            verify(findChild(none, "extra_old_game.zip").text.indexOf("✓") < 0)
+            verify(findChild(none, "extras_confirm").text.indexOf("2,0 MB") >= 0
+                   || findChild(none, "extras_confirm").text.indexOf("2.0 MB") >= 0)
+            keyClick(Qt.Key_Down)
+            verify(findChild(none, "extras_confirm").activeFocus)
+            spy.target = none; spy.signalName = "installExtras"; spy.clear()
+            keyClick(Qt.Key_Return)
+            compare(spy.count, 1)
+            compare(spy.signalArguments[0][0], ["extras/old_game.zip"])
+
+            // „Z EXTRAS”: lista, GOTOWE, potem ZAINSTALUJ przekazuje pominięte pliki.
+            var inst = details({gameId: 5, package: "gog:7", state: "none", description: "", extras: "available",
+                                extrasMb: 302, extrasFiles: files}, false)
+            findChild(inst, "extras_toggle").forceActiveFocus()
+            keyClick(Qt.Key_Return)
+            tryVerify(function () { return findChild(inst, "extras_confirm").activeFocus })
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Return)  // odznacz manual.pdf
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Return)  // GOTOWE
+            tryVerify(function () { return findChild(inst, "install").activeFocus })
+            verify(findChild(inst, "extras_toggle").text.indexOf("✓") === 0)
+            spy.target = inst; spy.signalName = "install"; spy.clear()
+            keyClick(Qt.Key_Return)
+            compare(spy.count, 1)
+            compare(spy.signalArguments[0][1], true)
+            compare(spy.signalArguments[0][2], ["extras/manual.pdf"])
+
+            // Same extras na dysku (gra niezainstalowana): WYBIERZ i USUŃ EXTRAS z potwierdzeniem.
+            var only = details({gameId: 5, package: "gog:7", state: "none", description: "", extras: "installed",
+                                extrasUrl: "file:///x",
+                                extrasFiles: [files[0], {path: files[1].path, name: files[1].name,
+                                                         bytes: files[1].bytes, selected: false}]}, false)
+            verify(findChild(only, "extras_choose").visible)
+            verify(findChild(only, "extras_remove").visible)
+            findChild(only, "extras_choose").forceActiveFocus()
+            keyClick(Qt.Key_Return)
+            tryVerify(function () { return findChild(only, "extras_confirm").activeFocus })
+            verify(findChild(only, "extra_old_game.zip").text.indexOf("✓") < 0)  // stan z dysku
+            keyClick(Qt.Key_Escape)  // B zamyka listę, nie stronę
+            tryVerify(function () { return findChild(only, "install").activeFocus })
+            findChild(only, "extras_remove").forceActiveFocus()
+            spy.target = only; spy.signalName = "removeExtras"; spy.clear()
+            keyClick(Qt.Key_Return)
+            compare(spy.count, 0)
+            tryVerify(function () { return findChild(only, "remove_extras_yes").activeFocus })
+            verify(findChild(only, "status").text.indexOf("Usunąć extras") === 0)
+            keyClick(Qt.Key_Return)
+            compare(spy.count, 1)
+        }
+
         function test_enroll_form_with_keyboard_only() {
             var page = createTemporaryObject(enrollC, host)
             tryVerify(function () { return page.linkField.activeFocus })

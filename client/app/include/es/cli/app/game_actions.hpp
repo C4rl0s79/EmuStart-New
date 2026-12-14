@@ -17,6 +17,14 @@ namespace es::cli::app {
 
 enum class PackageState { none, installing, installed };
 
+// Plik extras do wyboru w UI: ścieżka z manifestu (`extras/<plik>`), rozmiar, czy wybrany (zainstalowany
+// albo, przed instalacją, domyślnie tak).
+struct ExtrasFile {
+    std::string path;
+    std::uint64_t size = 0;
+    bool selected = true;
+};
+
 struct GameView {
     api::GameDetails details;
     std::string description;             // opis jako zwykły tekst (akapity rozdzielone pustą linią)
@@ -30,6 +38,8 @@ struct GameView {
     std::uint64_t extras_bytes = 0;
     bool extras_installed = false;
     std::filesystem::path extras_dir;  // gdy zainstalowane
+    // Pełna lista z serwera; pusta = serwer niedostępny (wtedy bez wyboru: wszystkie pliki).
+    std::vector<ExtrasFile> extras_files;
 };
 
 class GameActions {
@@ -46,9 +56,18 @@ public:
     // katalogu gry.
     [[nodiscard]] ClientResult<void> install(const GameView& game, const InstallOptions& options = {},
                                              const std::vector<std::string>& languages = {},
-                                             bool with_extras = false);
-    // Extras do katalogu gry, a gdy gra niezainstalowana do `extras/<install_dir>`.
-    [[nodiscard]] ClientResult<void> install_extras(const GameView& game, const InstallOptions& options = {});
+                                             bool with_extras = false,
+                                             const std::vector<std::string>& extras_skipped = {});
+    // Extras do katalogu gry, a gdy gra niezainstalowana do `extras/<install_dir>`; `skipped` = ścieżki
+    // pominięte przez gracza.
+    [[nodiscard]] ClientResult<void> install_extras(const GameView& game, const InstallOptions& options = {},
+                                                    const std::vector<std::string>& skipped = {});
+    // Nowy wybór zainstalowanych extras: brakujące pliki dociągnięte, pominięte usunięte z dysku.
+    [[nodiscard]] ClientResult<void> choose_extras(const GameView& game,
+                                                   const std::vector<std::string>& skipped,
+                                                   const InstallOptions& options = {});
+    // Usuwa extras z dysku (z grą albo bez niej).
+    [[nodiscard]] ClientResult<void> remove_extras(const GameView& game);
     // NAPRAW (gra GOG zainstalowana): biblioteki i wpisy HKLM czekające na zgodę UAC, potem sprawdzenie
     // plików; wynik dla gracza przez `options.notice`. Uszkodzonych plików nie pobiera ponownie.
     [[nodiscard]] ClientResult<void> repair(const GameView& game, const InstallOptions& options = {});

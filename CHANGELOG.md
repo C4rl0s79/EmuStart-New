@@ -5,6 +5,33 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5e-9 — wybór plików extras w kliencie i USUŃ EXTRAS (2026-12-14, decyzja użytkownika)
+
+Część extras GOG to całe stare wersje gier; gracz musi móc je pominąć. Decyzja użytkownika: wybór tylko w
+kliencie, serwer zostaje przy automatycznych regułach. Zgłoszenie z próby na żywo: extras zainstalowane bez gry
+nie mają przycisku usunięcia.
+
+- `manifest::Selection::skipped_files` (ścieżki pominięte; nowa pozycja z serwera domyślnie wybrana), zapis w
+  `selection_json`. `resolve()` pomija te pliki — ta sama reguła dla instalacji, aktualizacji i planu.
+- `PackageInstaller::available_files` (pełna lista pakietu z serwera) i `reselect` (zmiana wyboru zainstalowanego
+  pakietu ścieżką aktualizacji: dociąga zaznaczone, usuwa odznaczone przez dziennik); `PackageStore::set_selection`.
+- `GameActions`: `GameView::extras_files` (ścieżka, rozmiar, wybrany), `install_extras` / `install(…)` z listą
+  pominiętych, `choose_extras`, `remove_extras`.
+- UI szczegółów gry: lista plików extras (✓ nazwa i MB, suma wybranych) w miejscu wyboru języków — po POBIERZ
+  EXTRAS, po włączeniu „Z EXTRAS” i po nowym WYBIERZ EXTRAS (zmiana zainstalowanych; odznaczone pliki usuwane,
+  co mówi tekst nad przyciskiem ZAPISZ WYBÓR). USUŃ EXTRAS z potwierdzeniem, także bez zainstalowanej gry.
+- Testy: instalacja z pominiętym plikiem, zmiana wyboru (dociągnięcie i usunięcie), usunięcie extras bez gry;
+  test QML wyboru z samej klawiatury.
+
+Czego NIE dotyka: serwera i panelu, klasyfikatora extras, wyboru języków, plików gry (`gog:`).
+
+**Wykonanie (2026-12-14):** debug 662/662 (nowy test `GameActions`: pominięty plik nie trafia na dysk, zmiana
+wyboru dociąga i usuwa, wybór zapamiętany, USUŃ EXTRAS bez gry), QML 37/37 (nowy test: POBIERZ z odznaczonym
+plikiem, „Z EXTRAS” → GOTOWE → ZAINSTALUJ z pominiętymi, WYBIERZ ze stanem z dysku, B zamyka listę, USUŃ z
+potwierdzeniem — sama klawiatura), ASan `GameActions` i `Aktualizacja`, clang-tidy i linty czyste. Niesprawdzone:
+próba na żywo w prawdziwym kliencie; awaria w trakcie zmiany wyboru (ścieżka dziennika jak przy aktualizacji, bez
+osobnego testu); duża liczba plików extras na liście (Flow bez przewijania — wystarcza dla zwykłych kilku–kilkunastu).
+
 ### Plan: 5e-8 — wygasły token kanału zdarzeń to nie unieważnione urządzenie (2026-12-14)
 
 Próba na żywo: po ok. godzinie pracy klient pokazał „Urządzenie zostało unieważnione”, choć na serwerze urządzenie

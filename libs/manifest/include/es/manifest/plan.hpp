@@ -17,6 +17,8 @@ struct Selection {
     std::vector<std::string> languages;  // wybrane języki (BCP 47, porównanie bez wielkości liter)
     std::string primary_language;        // język główny (wygrywa kolizje z dodatkowymi)
     std::vector<std::string> dlcs;       // wybrane DLC (product_id)
+    // Pliki pominięte przez gracza (ścieżki z manifestu, np. extras); reszta, także nowe pliki, wybrana.
+    std::vector<std::string> skipped_files;
 };
 
 // Produkt bazowy pakietu gry GOG (`gog:<pid>` → `<pid>`); dla innych rodzajów pusty (wszystko jest bazą).
