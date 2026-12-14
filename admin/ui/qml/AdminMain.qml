@@ -206,7 +206,7 @@ Window {
                     devices: [{key: "login", label: "Konto", width: 150}, {key: "name", label: "Urządzenie", width: 200},
                               {key: "state", label: "Stan", width: 100}, {key: "lastSeen", label: "Ostatnio", width: 160}],
                     jobs: [{key: "what", label: "Zadanie", width: 380}, {key: "stateText", label: "Stan", width: 130},
-                           {key: "progressText", label: "Postęp", width: 200}, {key: "note", label: "Uwagi", width: 420}],
+                           {key: "progressText", label: "Postęp", width: 240, bar: "fraction"}, {key: "note", label: "Uwagi", width: 420}],
                     settings: [{key: "key", label: "Ustawienie", width: 300}, {key: "value", label: "Wartość", width: 90},
                                {key: "range", label: "Zakres", width: 120}],
                     roots: [{key: "kindText", label: "Rodzaj", width: 90}, {key: "path", label: "Ścieżka", width: 330},
@@ -319,15 +319,30 @@ Window {
             spacing: 2
             Repeater {
                 model: AdminState.activity
-                Text {
-                    objectName: "activityText"
+                Column {
                     width: lines.width
-                    elide: Text.ElideRight
-                    text: modelData.text
-                    color: Theme.text
-                    font.family: Theme.bodyFont
-                    font.pixelSize: 15
-                    textFormat: Text.PlainText
+                    spacing: 3
+                    Text {
+                        objectName: "activityText"
+                        width: parent.width
+                        elide: Text.ElideRight
+                        text: modelData.text
+                        color: Theme.text
+                        font.family: Theme.bodyFont
+                        font.pixelSize: 15
+                        textFormat: Text.PlainText
+                    }
+                    Rectangle {  // pasek postępu, gdy znany
+                        objectName: "activityBar"
+                        visible: modelData.fraction >= 0
+                        width: Math.min(parent.width, 520); height: 6; radius: 3
+                        color: Theme.surface
+                        Rectangle {
+                            height: parent.height; radius: 3
+                            width: parent.width * Math.min(1, Math.max(0, modelData.fraction))
+                            color: Theme.primary
+                        }
+                    }
                 }
             }
         }

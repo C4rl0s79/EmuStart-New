@@ -1,7 +1,8 @@
 import QtQuick
 import EmuStart
 
-// Tabela sekcji panelu: nagłówek, wiersze z kolumnami i przyciskami akcji. `columns` = [{key, label, width}],
+// Tabela sekcji panelu: nagłówek, wiersze z kolumnami i przyciskami akcji. `columns` = [{key, label, width, bar?}]
+// (`bar`: pole z ułamkiem 0–1 → pasek postępu pod tekstem),
 // `actions(row)` = [{label, primary, run: function}]. Góra/dół wybiera wiersz, lewo/prawo przycisk, Enter wywołuje.
 FocusScope {
     id: table
@@ -99,6 +100,21 @@ FocusScope {
                         font.family: Theme.bodyFont
                         font.pixelSize: 15
                         textFormat: Text.PlainText
+                        // Kolumna z `bar`: pasek postępu pod tekstem (ułamek 0–1 z pola `bar`; < 0 = brak).
+                        readonly property real fraction: modelData.bar === undefined
+                            || rowItem.modelData[modelData.bar] === undefined ? -1 : rowItem.modelData[modelData.bar]
+                        Rectangle {
+                            objectName: "cellBar"
+                            visible: parent.fraction >= 0
+                            anchors.top: parent.bottom; anchors.topMargin: 3
+                            width: parent.width; height: 5; radius: 2
+                            color: Theme.surfaceRaised
+                            Rectangle {
+                                height: parent.height; radius: 2
+                                width: parent.width * Math.min(1, Math.max(0, parent.parent.fraction))
+                                color: Theme.primary
+                            }
+                        }
                     }
                 }
             }

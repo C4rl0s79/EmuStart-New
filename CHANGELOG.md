@@ -5,6 +5,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5e-14 — paski postępu, rozmiary i szybkość pobierania w panelu (2026-12-14, prośba użytkownika)
+
+Użytkownik: „brak pasków postępu lub jakiegokolwiek wyglądu, że coś jest robione, wygląda, jakby się zawiesiło”.
+Serwer (5c-7) podaje postęp pobierania GOG w bajtach co sekundę; panel pokazuje go jako surowe liczby bez paska.
+
+Zmienia (tylko panel):
+- pasek pracy na dole: pod każdym zadaniem z znanym postępem pasek; pobieranie w bajtach jako „dane: 1,2 GB z 10,0 GB”
+  i średnia szybkość od początku fazy („, 45 MB/s”), potem szacunek czasu;
+- zakładka Zadania: kolumna Postęp z paskiem (`DataTable`: kolumna z `bar`), te same rozmiary;
+- test QML: rozmiary, ułamek paska, kolumna z paskiem.
+
+Czego NIE dotyka: serwera, klienta, innych zadań niż liczone w bajtach (dalej liczby).
+
+**Wykonanie (2026-12-14):** plan dopisany razem z kodem, nie przed nim (pośpiech przy zgłoszeniu użytkownika). Debug:
+szybkie testy zielone; QML 37/37 (rozszerzony `test_jobs_human_text`); lint tekstów QML czysty. Panel z paskami
+uruchomiony przy serwerze testowym; wyglądu pasków przy prawdziwym pobieraniu nie widziałem.
+
 ### Plan: 5c-7 — pobieranie GOG: jedna gra naraz, 8 plików, utrzymane połączenia, postęp w danych (2026-12-14)
 
 Wymagania użytkownika po próbie na koncie z dużą biblioteką: „pobieranie powinno robić pojedynczo dla każdej gry,
