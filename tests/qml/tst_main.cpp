@@ -1,5 +1,6 @@
 // Testy QML (Qt Quick Test, offscreen): moduł EmuStart z przykładową biblioteką w AppState.
 #include "es/ui/app_state.hpp"
+#include "es/ui/image_provider.hpp"
 
 #include <QQmlEngine>
 #include <QtQml/qqmlextensionplugin.h>
@@ -45,7 +46,17 @@ std::vector<es::api::LibraryItem> sample_library() {
 class Setup : public QObject {
     Q_OBJECT
 public slots:
-    void applicationAvailable() { es::ui::AppState::instance()->setLibrary(sample_library()); }
+    void applicationAvailable() {
+        // `image://es/<id>` (R4-11): tylko 64 znaki [0-9a-f], nic, co wyjdzie poza katalog grafik.
+        using es::ui::EsImageProvider;
+        if (!EsImageProvider::valid_id(QString(64, u'a')) || EsImageProvider::valid_id(QString(64, u'A')) ||
+            EsImageProvider::valid_id(QString(63, u'a')) ||
+            EsImageProvider::valid_id(QStringLiteral("..") + QString(62, u'a')) ||
+            EsImageProvider::valid_id(QString())) {
+            qFatal("EsImageProvider::valid_id przepuszcza niepoprawny identyfikator");
+        }
+        es::ui::AppState::instance()->setLibrary(sample_library());
+    }
 };
 
 QUICK_TEST_MAIN_WITH_SETUP(es_qml_tests, Setup)

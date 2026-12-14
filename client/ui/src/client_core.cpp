@@ -104,6 +104,7 @@ void ClientCore::openSession() {
     finalizer_->set_redist_runner(app::run_redist_checked);
     actions_ = std::make_unique<app::GameActions>(*session_, *installer_, *launcher_, *finalizer_);
     sync_ = std::make_unique<app::LibrarySync>(*session_, *cache_);
+    media_ = std::make_unique<app::MediaSync>(*session_, *db_, client_root_->data() / "images");
     scheduler_ = std::make_unique<app::UpdateScheduler>(*installer_, *updates_);
     approvals_ = std::make_unique<app::DeviceApprovals>(*session_);
     (void)installer_->recover();  // dziennik aktualizacji po awarii
@@ -220,17 +221,57 @@ void ClientCore::decideDevice(qint64 requestId, bool allow) {
     pollPending();
 }
 
-void ClientCore::publishLibrary() {
+void ClientCore::publishLibrary(bool force) {
     const auto rev = cache_->rev();
-    if (!rev || (published_rev_ && *rev == published_rev_)) {
+    if (!rev || (!force && published_rev_ && *rev == published_rev_)) {
         return;
     }
     auto items = cache_->all();
     if (!items) {
         return;
     }
+    // Okładka tylko z lokalnej kopii (wybór konta wygrywa z `cover_sha256` serwera); brak pliku = tytuł.
+    std::map<std::int64_t, std::string> covers;
+    if (auto c = media_ ? media_->covers() : app::ClientResult<std::map<std::int64_t, std::string>>{}) {
+        covers = std::move(*c);
+    }
+    for (api::LibraryItem& item : *items) {
+        item.cover_sha256.reset();
+        if (const auto it = covers.find(item.id); it != covers.end()) {
+            item.cover_sha256 = it->second;
+        }
+    }
+    const bool changed = published_rev_ != *rev;
     published_rev_ = *rev;
     emit libraryLoaded(std::make_shared<const std::vector<api::LibraryItem>>(std::move(*items)));
+    if (changed && !force) {
+        syncMedia();
+    }
+}
+
+void ClientCore::syncMedia() {
+    if (!media_) {
+        return;
+    }
+    const QString title = QStringLiteral("Pobieranie grafik");
+    auto last = std::chrono::steady_clock::time_point{};
+    bool shown = false;
+    const auto r = media_->sync([&](std::size_t done, std::size_t total) {
+        const auto now = std::chrono::steady_clock::now();
+        if (now - last >= std::chrono::milliseconds(250) || done == total) {
+            last = now;
+            shown = true;
+            emit jobProgress(title, static_cast<double>(done), static_cast<double>(total));
+        }
+    });
+    if (shown) {
+        // Nic do pobrania albo serwer niedostępny przed pierwszą grafiką: bez komunikatu (biblioteka
+        // offline).
+        emit jobFinished(r.has_value(), r ? QString() : describe(r.error()));
+    }
+    if (r && *r > 0) {
+        publishLibrary(true);
+    }
 }
 
 void ClientCore::pumpEvents() {
@@ -322,6 +363,11 @@ void ClientCore::openGame(qint64 gameId) {
     QVariantMap m;
     m.insert(QStringLiteral("gameId"), QVariant::fromValue<qint64>(v->details.id));
     m.insert(QStringLiteral("title"), qs(v->details.title));
+    if (auto covers = media_ ? media_->covers() : app::ClientResult<std::map<std::int64_t, std::string>>{}) {
+        const auto it = covers->find(gameId);
+        m.insert(QStringLiteral("cover"),
+                 it != covers->end() ? QStringLiteral("image://es/") + qs(it->second) : QString());
+    }
     m.insert(QStringLiteral("description"), qs(v->description));
     m.insert(QStringLiteral("package"), v->package ? qs(*v->package) : QString());
     static constexpr std::array<const char*, 3> kStates{"none", "installing", "installed"};

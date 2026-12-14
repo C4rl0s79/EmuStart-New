@@ -1,0 +1,179 @@
+#include "es/cli/app/media_sync.hpp"
+
+#include "es/api/dto.hpp"
+#include "es/crypto/hash.hpp"
+#include "es/crypto/hex.hpp"
+
+#include <boost/beast/http/field.hpp>
+#include <boost/beast/http/verb.hpp>
+
+#include <algorithm>
+#include <chrono>
+#include <cstring>
+#include <fstream>
+#include <span>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+namespace es::cli::app {
+
+namespace {
+
+namespace http = boost::beast::http;
+
+std::unexpected<ClientError> fail(ClientErrc code, std::string message) {
+    return std::unexpected(ClientError{code, std::move(message)});
+}
+
+std::unexpected<ClientError> from_db(const db::DbError& e) {
+    return fail(ClientErrc::storage, "grafiki: baza klienta: " + e.message);
+}
+
+// Plan zawiera tylko to, czego urządzenie nie zgłosiło; runda bez postępu albo tyle rund = koniec.
+constexpr int kMaxRounds = 1000;
+
+std::int64_t now_ms() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::system_clock::now().time_since_epoch())
+        .count();
+}
+
+bool write_atomic(const std::filesystem::path& file, const std::string& bytes) {
+    auto tmp = file;
+    tmp += ".tmp";
+    {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        if (!out.flush()) {
+            return false;
+        }
+    }
+    std::error_code ec;
+    std::filesystem::rename(tmp, file, ec);
+    return !ec;
+}
+
+}  // namespace
+
+ClientResult<std::size_t> MediaSync::sync(const Progress& progress) {
+    std::error_code ec;
+    std::filesystem::create_directories(dir_, ec);
+    if (ec) {
+        return fail(ClientErrc::storage, "grafiki: nie da się utworzyć katalogu");
+    }
+    std::size_t fetched = 0;
+    std::size_t done = 0;
+    for (int round = 0; round < kMaxRounds; ++round) {
+        auto res = session_->send(net::Request{http::verb::get, "/api/v1/me/media-plan", {}, std::nullopt});
+        if (!res) {
+            return std::unexpected(std::move(res.error()));
+        }
+        if (res->result_int() != 200) {
+            return fail(ClientErrc::protocol,
+                        "grafiki: serwer odpowiedział " + std::to_string(res->result_int()));
+        }
+        auto plan = api::parse_media_plan_page(res->body());
+        if (!plan) {
+            return fail(ClientErrc::protocol, "grafiki: plan spoza kontraktu");
+        }
+        if (plan->items.empty()) {
+            break;
+        }
+        const std::size_t total = done + plan->items.size();
+        api::DeviceMediaReport report;
+        for (const api::MediaPlanItem& item : plan->items) {
+            const auto file = dir_ / item.sha256;  // 64 znaki hex sprawdzone w parse_media_plan_page
+            if (!std::filesystem::exists(file, ec)) {
+                auto img = session_->send(net::Request{
+                    http::verb::get,
+                    "/api/v1/media/" + item.sha256 + "?v=" + std::string(api::to_string(item.variant)),
+                    {},
+                    std::nullopt});
+                if (!img) {
+                    return std::unexpected(std::move(img.error()));
+                }
+                const std::string etag(img->base()[http::field::etag]);
+                const bool ok = img->result_int() == 200 &&
+                                etag == "\"" + crypto::to_hex(crypto::sha256(img->body())) + "\"";
+                if (!ok) {
+                    ++done;  // brak wariantu albo uszkodzone bajty: pominięte, plan zaproponuje ponownie
+                    continue;
+                }
+                if (!write_atomic(file, img->body())) {
+                    return fail(ClientErrc::storage, "grafiki: zapis pliku nie powiódł się");
+                }
+                ++fetched;
+            }
+            const auto sha = crypto::sha256_from_hex(item.sha256);
+            auto s = db_->prepare(
+                "INSERT INTO images(game_id, kind, sha256, variant, rel_path, source, reported, fetched_at) "
+                "VALUES(?1, ?2, ?3, ?4, ?5, 'server', 0, ?6) ON CONFLICT(game_id, kind) DO UPDATE SET "
+                "sha256 = excluded.sha256, variant = excluded.variant, rel_path = excluded.rel_path, "
+                "source = excluded.source, reported = 0, fetched_at = excluded.fetched_at");
+            if (!s || !sha || !s->bind_int(1, item.game_id) || !s->bind_text(2, api::to_string(item.kind)) ||
+                !s->bind_blob(3, std::as_bytes(std::span(*sha))) ||
+                !s->bind_text(4, api::to_string(item.variant)) || !s->bind_text(5, "images/" + item.sha256) ||
+                !s->bind_int(6, now_ms())) {
+                return fail(ClientErrc::storage, "grafiki: zapis wiersza");
+            }
+            if (auto r = s->step(); !r) {
+                return from_db(r.error());
+            }
+            report.items.push_back({item.game_id, item.kind, item.sha256, api::MediaFetchSource::server});
+            ++done;
+            if (progress) {
+                progress(done, total);
+            }
+        }
+        if (report.items.empty()) {
+            break;  // nic nowego w tej rundzie: pozostałe pozycje są niedostępne
+        }
+        for (std::size_t at = 0; at < report.items.size(); at += api::kMaxDeviceMediaItems) {
+            api::DeviceMediaReport part;
+            const auto end = std::min(report.items.size(), at + api::kMaxDeviceMediaItems);
+            part.items.assign(report.items.begin() + static_cast<std::ptrdiff_t>(at),
+                              report.items.begin() + static_cast<std::ptrdiff_t>(end));
+            auto put = session_->send(
+                net::Request{http::verb::put, "/api/v1/devices/me/media", api::to_json(part), std::nullopt});
+            if (!put) {
+                return std::unexpected(std::move(put.error()));
+            }
+            if (put->result_int() != 204) {
+                return fail(ClientErrc::protocol,
+                            "grafiki: raport odrzucony (" + std::to_string(put->result_int()) + ")");
+            }
+        }
+        if (auto r = db_->execute("UPDATE images SET reported = 1 WHERE reported = 0"); !r) {
+            return from_db(r.error());
+        }
+    }
+    return fetched;
+}
+
+ClientResult<std::map<std::int64_t, std::string>> MediaSync::covers() {
+    auto s = db_->prepare("SELECT game_id, sha256 FROM images WHERE kind = 'cover' AND length(sha256) = 32");
+    if (!s) {
+        return from_db(s.error());
+    }
+    std::map<std::int64_t, std::string> out;
+    for (;;) {
+        auto row = s->step();
+        if (!row) {
+            return from_db(row.error());
+        }
+        if (!*row) {
+            break;
+        }
+        const auto blob = s->column_blob(1);
+        crypto::Sha256Digest d{};
+        std::memcpy(d.data(), blob.data(), d.size());
+        const std::string hex = crypto::to_hex(d);
+        if (std::filesystem::exists(dir_ / hex)) {
+            out.emplace(s->column_int(0), hex);
+        }
+    }
+    return out;
+}
+
+}  // namespace es::cli::app

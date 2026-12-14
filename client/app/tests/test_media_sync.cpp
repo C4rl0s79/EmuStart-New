@@ -1,0 +1,86 @@
+// MediaSync przeciw prawdziwemu es-server: plan, pobranie z kontrolą ETag, zapis, raport, brak wariantu.
+#include "server_fixture.hpp"
+
+#include "es/cli/app/media_sync.hpp"
+#include "es/cli/infra/client_db.hpp"
+#include "es/crypto/hash.hpp"
+#include "es/crypto/hex.hpp"
+#include "es/srv/infra/library_store.hpp"
+#include "es/srv/infra/media_store.hpp"
+
+#include <fstream>
+#include <iterator>
+
+using namespace es::cli;
+using namespace es_cli_test;
+namespace srv = es::srv;
+namespace api = es::api;
+namespace crypto = es::crypto;
+
+namespace {
+
+srv::infra::ReencodedImage webp(const std::string& source, const std::string& bytes) {
+    srv::infra::ReencodedImage img;
+    img.source_sha256 = crypto::sha256(source);
+    img.mime = "image/webp";
+    img.w = 300;
+    img.h = 400;
+    img.variants.push_back({api::MediaVariant::orig, {bytes.begin(), bytes.end()}});
+    return img;
+}
+
+std::string read_all(const std::filesystem::path& p) {
+    std::ifstream in(p, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), {}};
+}
+
+}  // namespace
+
+TEST_CASE("MediaSync: okladki pobrane, sprawdzone, zgloszone; druga synchronizacja nic nie pobiera",
+          "[fast][client][media]") {
+    Fixture f;
+    es::db::Database sdb = open_server_db(f);
+    srv::infra::LibraryStore lib(sdb);
+    srv::infra::MediaStore store(f.dir.path / "server" / "media", sdb);
+    srv::domain::Game g;
+    g.title = "Gra";
+    g.sort_title = "gra";
+    const auto game = lib.save_game(g).value().id;
+    const auto cover = store.add(webp("okladka", "bajty-okladki")).value();
+    const auto bg = store.add(webp("tlo", "bajty-tla")).value();
+    REQUIRE(store.link(game, api::MediaKind::cover, cover, api::MediaSource::gog, true).has_value());
+    REQUIRE(store.link(game, api::MediaKind::background, bg, api::MediaSource::gog, true).has_value());
+
+    app::Session session(enrolled(f), quick());
+    es::db::Database cdb = infra::open_client_db(f.dir.path / "client.sqlite").value();
+    const auto dir = f.dir.path / "client-images";
+    app::MediaSync sync(session, cdb, dir);
+
+    std::size_t last_done = 0;
+    std::size_t last_total = 0;
+    const auto got = sync.sync([&](std::size_t d, std::size_t t) {
+        last_done = d;
+        last_total = t;
+    });
+    INFO((got ? std::string("ok") : got.error().message));
+    REQUIRE(got.value() == 2);
+    CHECK(last_done == 2);
+    CHECK(last_total == 2);
+    const std::string cover_hex = crypto::to_hex(crypto::sha256(std::string("okladka")));
+    CHECK(read_all(dir / cover_hex) == "bajty-okladki");
+    const auto covers = sync.covers().value();
+    REQUIRE(covers.size() == 1);
+    CHECK(covers.at(game) == cover_hex);
+    CHECK(cdb.query_text("SELECT count(*) FROM images WHERE reported = 1").value().value() == "2");
+
+    // Raport przyjęty: plan pusty, nic do pobrania.
+    CHECK(sync.sync().value() == 0);
+
+    // Brak pliku na serwerze (wariant zniknął): pozycja pominięta, bez pętli i bez błędu.
+    const auto other = store.add(webp("inna", "bajty-innej")).value();
+    REQUIRE(store.link(game, api::MediaKind::logo, other, api::MediaSource::gog, true).has_value());
+    const auto file =
+        store.find(crypto::sha256(std::string("inna")), api::MediaVariant::orig).value().value();
+    std::filesystem::remove(file.path);
+    CHECK(sync.sync().value() == 0);
+}

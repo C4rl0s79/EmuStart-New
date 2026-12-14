@@ -1,12 +1,13 @@
 import QtQuick
 
-// Kafelek okładki (plakat 3:4). Do etapu 7 bez grafiki: tytuł na Igliwiu. Fokus = obrys Świetlika i lekkie
-// powiększenie (tylko transformacja).
+// Kafelek okładki (plakat 3:4): obraz z lokalnej kopii (`image://es/<sha256>`), a bez niego albo przy błędzie
+// odczytu tytuł na Igliwiu. Fokus = obrys Świetlika i lekkie powiększenie (tylko transformacja).
 Rectangle {
     id: tile
 
     property string title
     property string system
+    property string cover
     property bool focused: false
     property real textSize: 16
 
@@ -18,7 +19,21 @@ Rectangle {
     scale: focused ? 1.06 : 1.0
     Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
 
+    Image {
+        id: art
+        anchors.fill: parent
+        anchors.margins: tile.border.width
+        source: tile.cover
+        visible: status === Image.Ready
+        asynchronous: true
+        cache: true
+        fillMode: Image.PreserveAspectCrop
+        sourceSize.width: Math.ceil(width)
+        sourceSize.height: Math.ceil(height)
+    }
+
     Text {
+        visible: !art.visible
         anchors.fill: parent
         anchors.margins: tile.width * 0.08
         text: tile.title
@@ -34,6 +49,7 @@ Rectangle {
     }
 
     Text {
+        visible: !art.visible
         anchors.bottom: parent.bottom
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottomMargin: tile.width * 0.06
