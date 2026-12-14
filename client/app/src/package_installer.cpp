@@ -17,6 +17,7 @@
 #include <fstream>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <system_error>
 #include <thread>
 #include <utility>
@@ -218,12 +219,27 @@ ClientResult<Resolved> resolve(Session& session, const infra::ClientRoot& root, 
         return from_manifest(merged.error(), "scalanie jednostek");
     }
     // Pliki wsparcia GOG (`support`) obok gry w `__support/` — tam wskazuje `{supportDir}` skryptu (ADR
-    // 0010).
+    // 0010). Wyjątek jak w Galaxy: `app/<ścieżka>` należy do katalogu gry (np. pełny `beneath.ini` ScummVM),
+    // chyba że zwykły plik pakietu ma tę samą ścieżkę.
     if (std::ranges::any_of(merged->files,
                             [](const mf::File& f) { return f.has_flag(api::FileFlag::support); })) {
         std::vector<mf::File> files = std::move(merged->files);
+        std::set<std::string> regular;
+        for (const mf::File& f : files) {
+            if (!f.has_flag(api::FileFlag::support)) {
+                if (auto k = mf::fold_path(f.path)) {
+                    regular.insert(*k);
+                }
+            }
+        }
         for (mf::File& f : files) {
-            if (f.has_flag(api::FileFlag::support)) {
+            if (!f.has_flag(api::FileFlag::support)) {
+                continue;
+            }
+            const auto folded = mf::fold_path(f.path);
+            if (folded && folded->starts_with("app/") && !regular.contains(folded->substr(4))) {
+                f.path = f.path.substr(4);
+            } else {
                 f.path = std::string(kSupportDir) + "/" + f.path;
             }
         }
@@ -605,8 +621,8 @@ ClientResult<std::vector<std::string>> PackageInstaller::verify(const std::strin
     const fs::path dir = root_.root / fs::path(pkg->first.rel_dir).make_preferred();
     std::vector<std::string> bad;
     for (const mf::File& f : pkg->second.files) {
-        if (f.has_flag(api::FileFlag::keep)) {
-            continue;  // konfiguracja użytkownika może się różnić
+        if (f.has_flag(api::FileFlag::keep) || f.has_flag(api::FileFlag::support)) {
+            continue;  // konfiguracja użytkownika albo plik wsparcia GOG zmieniany przez skrypt gry
         }
         const auto sha = game_file_sha(dir, file_in(dir, f.path));
         if (!sha || *sha != f.sha256) {
