@@ -86,17 +86,17 @@ QVariant LibraryModel::data(const QModelIndex& index, int role) const {
             return qs(std::string(api::to_string(g.source)));
         case YearRole:
             return g.year ? QVariant(*g.year) : QVariant();
+        case CoverRole:  // `cover_sha256` = okładka zapisana lokalnie (ClientCore), pusty = tytuł zamiast
+                         // obrazu
+            return g.cover_sha256 ? QStringLiteral("image://es/") + qs(*g.cover_sha256) : QString();
         default:
             return {};
     }
 }
 
 QHash<int, QByteArray> LibraryModel::roleNames() const {
-    return {{GameIdRole, "gameId"},
-            {TitleRole, "title"},
-            {SystemRole, "system"},
-            {SourceRole, "source"},
-            {YearRole, "year"}};
+    return {{GameIdRole, "gameId"}, {TitleRole, "title"}, {SystemRole, "system"},
+            {SourceRole, "source"}, {YearRole, "year"},   {CoverRole, "cover"}};
 }
 
 void LibraryModel::setFilter(const QString& filter) {

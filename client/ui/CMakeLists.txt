@@ -11,10 +11,12 @@ qt_add_qml_module(es_ui
     include/es/ui/app_state.hpp
     include/es/ui/client_core.hpp
     include/es/ui/gamepad_input.hpp
+    include/es/ui/image_provider.hpp
     include/es/ui/library_model.hpp
     src/app_state.cpp
     src/client_core.cpp
     src/gamepad_input.cpp
+    src/image_provider.cpp
     src/library_model.cpp
   QML_FILES
     qml/ActionButton.qml

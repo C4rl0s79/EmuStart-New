@@ -41,3 +41,10 @@ Podstawowe grafiki pochodzą z LaunchBox, jak dziś (`launchbox.py:32–34`, hos
 - 2026-11-25 (rewizja, część 7 pkt 5): klucze per użytkownik z kopią lokalną w DPAPI; wszystkie grafiki lokalnie u klienta; plan pobierania i raport urządzenia; pobieranie awaryjne bezpośrednio od dostawcy z dekodowaniem w `es-imgdec` u klienta.
 - 2026-11-25 (rewizja, część 9 pkt 3): okładki i logo w oryginale ≤ 2000 px, tła 1920 px (4K opcjonalnie), miniatury generowane lokalnie w `es-imgdec`.
 - 2026-12-11 (rewizja, 5b-6): grafiki sklepu GOG pobiera serwer razem z opisami (`GogLibrary::refresh`, po pobraniu gry i w `gog_check`), bez osobnego `media_fetch`. Źródło: publiczne `api.gog.com/v2/games/<id>` (`boxArtImage` → okładka, `backgroundImage`, `logo`, `iconSquare` → ikona) oraz producent, wydawca, tagi i data wydania do `game_meta`. Adresy tylko z `images.gog-statics.com` (osobny klient HTTPS z jednym hostem, 16 MiB), bajty wyłącznie przez `es-imgdec`. Nazwy plików GOG to skróty treści, więc zapisany adres (`gog_media`) oznacza tę samą grafikę i nie jest pobierany drugi raz. Grafika GOG zostaje domyślna, chyba że domyślna jest `manual`. Zrzuty ekranu GOG poza zakresem.
+- 2026-12-14 (rewizja, 5e-4, decyzja użytkownika): **bez miniatur z `es-imgdec` u klienta.** Klient pobiera wariant
+  `orig` z serwera do `<root>/data/images/<sha256>` (nazwa = identyfikator grafiki), a siatka skaluje go przy
+  dekodowaniu (`sourceSize`); okładki GOG mają ok. 342×482 px. Proces klienta dekoduje (Qt, WebP) wyłącznie bajty
+  z serwera: ponownie zakodowane w `es-imgdec` serwera (T-66) i sprawdzone z ETag (SHA-256 wariantu). Pobieranie
+  awaryjne od dostawców odłożone (osobny krok); wtedy wraca dekodowanie u klienta w `es-imgdec`. `images.thumb_rel`
+  zostaje puste. Przy bibliotece rzędu 100 tys. gier do sprawdzenia, czy skalowanie `orig` wystarcza, zanim
+  serwer zacznie podawać `w256`/`w512` w planie.

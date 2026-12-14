@@ -101,6 +101,7 @@ FocusScope {
             height: parent.height * (AppState.tv ? 0.72 : 0.7)
             title: page.game ? page.game.title : ""
             system: page.game ? page.game.system : ""
+            cover: page.game && page.game.cover ? page.game.cover : ""
             textSize: AppState.tv ? 34 * page.u : 22
         }
 

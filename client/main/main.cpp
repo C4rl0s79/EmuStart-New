@@ -1,6 +1,7 @@
 #include "es/common/version.hpp"
 #include "es/ui/app_state.hpp"
 #include "es/ui/gamepad_input.hpp"
+#include "es/ui/image_provider.hpp"
 
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
@@ -43,6 +44,8 @@ int main(int argc, char* argv[]) {
     QObject::connect(
         &engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); },
         Qt::QueuedConnection);
+    // Silnik przejmuje dostawcę na własność.
+    engine.addImageProvider(QStringLiteral("es"), new es::ui::EsImageProvider(root / "data" / "images"));
     engine.loadFromModule("EmuStart", "Main");
     return QGuiApplication::exec();
 }

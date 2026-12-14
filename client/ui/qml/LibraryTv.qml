@@ -120,6 +120,7 @@ FocusScope {
                 id: slot
                 required property string title
                 required property string system
+                required property string cover
                 readonly property real itemAngle: PathView.itemAngle ?? 0  // delegat usuwany: bez atrybutów ścieżki
                 width: flow.height * 0.75
                 height: flow.height
@@ -136,6 +137,7 @@ FocusScope {
                     anchors.fill: parent
                     title: slot.title
                     system: slot.system
+                    cover: slot.cover
                     textSize: 30 * page.u
                     focused: slot.PathView.isCurrentItem && flow.activeFocus
                 }

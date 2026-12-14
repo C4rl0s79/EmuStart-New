@@ -24,7 +24,7 @@ class LibraryModel : public QAbstractListModel {
     Q_PROPERTY(int count READ count NOTIFY countChanged)
 
 public:
-    enum Role { GameIdRole = Qt::UserRole + 1, TitleRole, SystemRole, SourceRole, YearRole };
+    enum Role { GameIdRole = Qt::UserRole + 1, TitleRole, SystemRole, SourceRole, YearRole, CoverRole };
 
     explicit LibraryModel(QObject* parent = nullptr);
 

@@ -5,6 +5,27 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5e-4 — klient: lokalna kopia grafik i okładki w bibliotece (2026-12-14, decyzja użytkownika)
+
+- `app::MediaSync`: plan `GET /me/media-plan` w rundach, każda grafika `GET /media/{sha256}?v=`, bajty sprawdzone
+  z ETag (SHA-256 wariantu), zapis atomowy do `<root>/data/images/<sha256>` (nazwa = identyfikator grafiki), wiersz
+  w `images`, raport `PUT /devices/me/media`. Grafika już zapisana tylko raportowana. Brak wariantu albo zły hash
+  pomija pozycję (runda bez pobrań kończy synchronizację), błąd sieci przerywa.
+- `ClientCore`: po wysłaniu biblioteki pobiera grafiki jako zadanie z postępem i ETA („Pobieranie grafik”),
+  potem wysyła bibliotekę ponownie z okładkami z `images` (wybór konta wygrywa z `cover_sha256` serwera).
+- `EsImageProvider` (`image://es/<sha256>`, tylko 64 znaki hex, R4-11) czyta plik bez bazy i skaluje do
+  `sourceSize`; `LibraryModel` dostaje rolę `cover`; `CoverTile` pokazuje obraz, a bez niego tytuł.
+- Miniatury: decyzja użytkownika — bez es-imgdec u klienta; okładki GOG są małe, więc siatka skaluje `orig`
+  (ADR 0020 zaktualizowany).
+
+Czego NIE dotyka: pobierania od dostawców bez serwera (później), teł, logo i ikon w UI (pobierane, jeszcze nie
+pokazywane), usuwania starych plików po zmianie grafiki, extras.
+
+**Wykonanie (2026-12-14):** zrobione; debug 656/656, test `MediaSync` także w ASan, linty czyste. Niesprawdzone:
+clang-tidy nowych plików (brak w bazie tidy, sprawdzi CI), wygląd okładek w prawdziwym kliencie (bez uruchomienia
+GUI) i czas pierwszej synchronizacji dużej biblioteki (zadanie idzie na wątku roboczym klienta, więc polecenia z UI
+czekają na koniec pobierania grafik).
+
 ### Plan: 5e-3 — serwer: plan lokalnej kopii grafik i raport urządzenia (2026-12-12, decyzja użytkownika)
 
 Klient nie pokazywał okładek, bo nie pobierał grafik; `GET /me/media-plan` i `PUT /devices/me/media` były tylko w
