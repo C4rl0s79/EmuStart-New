@@ -5,6 +5,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5e-10 — widoczny przycisk powrotu w szczegółach gry (2026-12-14)
+
+Zgłoszenie użytkownika: ze szczegółów gry do biblioteki wraca tylko Esc / B, bez widocznego przycisku — błąd.
+
+- `GameDetails.qml`: przycisk WRÓĆ DO BIBLIOTEKI na końcu rzędu akcji w każdym stanie (także podczas wczytywania,
+  bez pakietu i w trakcie zadania); poza pytaniami i listą extras, które mają własne ANULUJ / NIE….
+- Test QML: przycisk widoczny w każdym stanie, Enter na nim zamyka szczegóły.
+
+Czego NIE dotyka: Esc / B (działają jak dotąd), innych ekranów, C++.
+
+**Wykonanie (2026-12-14):** QML 37/37; nowa asercja pada na starym `GameDetails.qml` (brak przycisku), lint QML czysty.
+Niesprawdzone: wygląd na żywo w trybie TV (długość rzędu przycisków przy wielu akcjach extras).
+
 ### Plan: 5e-9 — wybór plików extras w kliencie i USUŃ EXTRAS (2026-12-14, decyzja użytkownika)
 
 Część extras GOG to całe stare wersje gier; gracz musi móc je pominąć. Decyzja użytkownika: wybór tylko w
