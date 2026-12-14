@@ -85,7 +85,10 @@ FocusScope {
     readonly property var extrasActions: extras === "installed"
                                          ? ["extras_open"].concat(extrasFiles.length > 0 ? ["extras_choose"] : [], ["extras_remove"])
                                          : extras === "available" ? ["extras_get"] : []
-    readonly property var actions: jobActive ? ["cancel"]
+    // Pytania i lista extras mają własne wyjście; poza nimi zawsze widoczny powrót do biblioteki.
+    readonly property bool modal: !jobActive && (extrasPick !== "" || askRemoveExtras || askExtras)
+    readonly property var actions: modal ? stateActions : stateActions.concat(["close"])
+    readonly property var stateActions: jobActive ? ["cancel"]
                                    : extrasPick !== "" ? (extrasChosen.length > 0 ? ["extras_confirm", "extras_back"] : ["extras_back"])
                                    : askRemoveExtras ? ["remove_extras_yes", "remove_extras_no"]
                                    : askExtras ? ["keep_extras", "drop_extras", "back"]
@@ -124,7 +127,7 @@ FocusScope {
                 extras_open: extrasOpen, keep_extras: keepExtrasButton, drop_extras: dropExtrasButton,
                 back: backButton, extras_choose: extrasChoose, extras_remove: extrasRemove,
                 extras_confirm: extrasConfirm, extras_back: extrasBack, remove_extras_yes: removeExtrasYes,
-                remove_extras_no: removeExtrasNo}[name]
+                remove_extras_no: removeExtrasNo, close: closeButton}[name]
     }
     function focusFirst() {
         if (actions.length > 0)
@@ -328,6 +331,9 @@ FocusScope {
                 ActionButton { id: backButton; objectName: "back"; text: "NIE ODINSTALOWUJ"; primary: false
                                size: AppState.tv ? 28 * page.u : 18
                                visible: page.actions.indexOf("back") >= 0; onActivated: page.askExtras = false }
+                ActionButton { id: closeButton; objectName: "close"; text: "WRÓĆ DO BIBLIOTEKI"; primary: false
+                               size: AppState.tv ? 28 * page.u : 18
+                               visible: page.actions.indexOf("close") >= 0; onActivated: page.closed() }
                 ActionButton { id: cancelButton; objectName: "cancel"; text: "ANULUJ"; primary: false
                                size: AppState.tv ? 28 * page.u : 18
                                visible: page.actions.indexOf("cancel") >= 0; onActivated: page.cancel() }

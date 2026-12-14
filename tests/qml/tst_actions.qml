@@ -49,6 +49,14 @@ Item {
             compare(visibleActions(busy), ["cancel"])
             var paused = details({gameId: 5, package: "gog:7", state: "installing", description: ""}, false)
             compare(visibleActions(paused), ["resume"])
+
+            // Widoczny powrót do biblioteki w każdym stanie; Enter na nim zamyka szczegóły.
+            for (const p of [loading, none, noPkg, busy, paused])
+                verify(findChild(p, "close").visible)
+            findChild(loading, "close").forceActiveFocus()
+            spy.target = loading; spy.signalName = "closed"; spy.clear()
+            keyClick(Qt.Key_Return)
+            compare(spy.count, 1)
         }
 
         function test_installed_game_play_and_uninstall_with_keys() {
