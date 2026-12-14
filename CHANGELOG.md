@@ -5,6 +5,36 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-6 — Cyberpunk 2077 i Kingdom Come: host meta gry i chunki DLC (2026-12-14)
+
+Na drugim koncie testowym Cyberpunk 2077 kończy się „błąd: niepoprawny adres meta buildu”. GOG podaje dla tej gry
+meta na własnym hoście `gog-cdn-fastly-cp77.gog.com`, a serwer przyjmuje tylko `cdn.gog.com` i `gog-cdn-fastly.gog.com`.
+Ten sam plik (ta sama ścieżka z hashem) jest na `gog-cdn-fastly.gog.com` (sprawdzone: 200, ten sam rozmiar).
+
+Zmienia:
+- `gog_ingest.cpp`: link meta v2 przyjęty, gdy jest `https://`, host to `gog.com` albo jego poddomena, a ścieżka to
+  `/content-system/v2/meta/<hash>`; meta pobierana zawsze ze stałego `gog-cdn-fastly.gog.com` (nie z hosta z linku),
+  więc serwer nadal nie łączy się z adresem podanym w odpowiedzi.
+- Test: host `gog-cdn-fastly-cp77.gog.com` przyjęty, a pobranie idzie na stały host; `evil.example`,
+  `gog.com.evil.example` i ścieżka v1 nadal odrzucone.
+
+Druga usterka z tego konta: Kingdom Come: Deliverance staje na „GOG niedostępny: chunk …”. Brakujący chunk należy do
+DLC 1201995925 (sprawdzone w manifeście depotu), a serwer pobiera chunki DLC z adresem `secure_link` podpisanym dla gry
+głównej. Na starym koncie nie było gier z posiadanymi DLC, więc ścieżka nie była sprawdzona na żywo.
+
+Zmienia też:
+- `GogIngest::chunks`: chunki grupowane według produktu depotu (gra, każde DLC osobno, zależności); `ensure` pobiera
+  `secure_link` produktu, do którego należy depot.
+- Atrapa w testach: chunk tylko z DLC 20 leży pod adresem DLC 20 z jego własnym `secure_link`.
+
+Czego NIE dotyka: meta v1 i chunków v1 (osobna ścieżka), manifestów depotów (stały host), zależności (open_link),
+klienta.
+
+**Wykonanie (2026-12-14):** debug: 664 szybkie testy zielone; ASan: 66 testów `es_srv_gog` zielone; clang-tidy na
+`gog_ingest.cpp` bez uwag; lint sekretów, SQL i tekstów QML czyste. Nowe testy na starym kodzie: 16 z 66 testów
+`es_srv_gog` czerwonych. Na żywo sprawdzone tylko przyczyny (host meta Cyberpunka i właściciel brakującego chunka
+Kingdom Come); pełne pobranie obu gier po poprawce nie sprawdzone (Kingdom Come to ok. 92 GB).
+
 ### Plan: 5e-12 — szczegóły gry bez wczytywania manifestu instalacji (2026-12-14)
 
 Zgłoszenie z próby na żywo: opis Crusader Kings II wczytuje się długo, innych gier szybko. Pomiar (klient debug):

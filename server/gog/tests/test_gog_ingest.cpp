@@ -82,6 +82,10 @@ const std::string kMetaUrl = "https://cdn.gog.com/content-system/v2/meta/" + gal
 const std::string kSecureUrl =
     "https://content-system.gog.com/products/10/secure_link?_version=2&generation=2&path=/";
 const std::string kCdnBase = "https://gog-cdn-fastly.gog.com/content-system/v2/store/10/sig=abc/";
+// DLC 20 ma własny secure_link (jak Kingdom Come: podpis gry nie otwiera chunków DLC).
+const std::string kSecureUrl20 =
+    "https://content-system.gog.com/products/20/secure_link?_version=2&generation=2&path=/";
+const std::string kCdnBase20 = "https://gog-cdn-fastly.gog.com/content-system/v2/store/20/sig=dlc/";
 const std::string kM1 = "11111111111111111111111111111111";
 const std::string kM2 = "22222222222222222222222222222222";
 const std::string kM3 = "33333333333333333333333333333333";
@@ -233,6 +237,9 @@ struct Fixture {
             R"({"urls":[{"endpoint_name":"akamai","url_format":"http://x.gog.com/{path}","parameters":{"path":"/"}},)"
             R"({"endpoint_name":"fastly","url_format":"{base_url}/sig=abc{path}","parameters":)"
             R"({"base_url":"https://gog-cdn-fastly.gog.com/content-system/v2/store/10","path":"/"}}]})";
+        gog.pages[kSecureUrl20] =
+            R"({"urls":[{"endpoint_name":"fastly","url_format":"{base_url}/sig=dlc{path}","parameters":)"
+            R"({"base_url":"https://gog-cdn-fastly.gog.com/content-system/v2/store/20","path":"/"}}]})";
         gog.pages[kDepRepoPage] = R"({"repository_manifest":")" + kDepRepoUrl + R"(","generation":2})";
         gog.pages[kDepLinkPage] =
             R"({"urls":[{"endpoint_name":"fastly","url_format":")" + kDepBase + R"(","parameters":{}}]})";
@@ -251,9 +258,10 @@ struct Fixture {
             deflate_text(json::serialize(json::object{{"depot", json::object{{"items", items2}}}}));
         cdn[manifest_url(kM3)] =
             deflate_text(json::serialize(json::object{{"depot", json::object{{"items", items3}}}}));
-        for (const Chunk* ch : {&a, &b, &c, &d, &e}) {
+        for (const Chunk* ch : {&a, &b, &c, &e}) {
             cdn[kCdnBase + "/" + galaxy(ch->md5c)] = ch->z;
         }
+        cdn[kCdnBase20 + "/" + galaxy(d.md5c)] = d.z;  // chunk tylko z DLC 20
         for (const Chunk* ch : extra) {
             cdn[kCdnBase + "/" + galaxy(ch->md5c)] = ch->z;
         }
@@ -1757,7 +1765,7 @@ TEST_CASE("GogVerify: przeglad katalogow, MD5 chunkow, naprawa ponownym pobranie
     CHECK(std::filesystem::exists(chunks / "ab" / "cd" / "x.tmp"));
     // Naprawa: tylko złe chunki z CDN, ten sam build znowu `ingested`.
     CHECK(f.cdn_hits[kCdnBase + "/" + galaxy(f.b.md5c)] == 2);
-    CHECK(f.cdn_hits[kCdnBase + "/" + galaxy(f.d.md5c)] == 2);
+    CHECK(f.cdn_hits[kCdnBase20 + "/" + galaxy(f.d.md5c)] == 2);
     CHECK(f.cdn_hits[kCdnBase + "/" + galaxy(f.c.md5c)] == 1);
     CHECK(f.col("SELECT state FROM gog_builds_seen WHERE build_id = '111'") == "ingested");
     std::ifstream fixed(chunks / galaxy(f.b.md5c), std::ios::binary);
@@ -1936,7 +1944,7 @@ TEST_CASE("GogStore games: stany listy gier GOG, rozmiar pobranej, DLC i nieposi
     CHECK(*done.size > 0);
 }
 
-TEST_CASE("GogIngest: meta buildu z hosta gog-cdn-fastly (jak podaje dzis GOG), obcy host odrzucony",
+TEST_CASE("GogIngest: meta buildu z hostow GOG (fastly, host gry), obcy host odrzucony",
           "[fast][gog][ingest]") {
     const std::string fastly = "https://gog-cdn-fastly.gog.com/content-system/v2/meta/" + galaxy(kMetaHash);
     const auto with_link = [&](Fixture& f, const std::string& link) {
@@ -1956,8 +1964,24 @@ TEST_CASE("GogIngest: meta buildu z hosta gog-cdn-fastly (jak podaje dzis GOG), 
         CHECK(f.cdn_hits[fastly] == 1);
         CHECK(f.col("SELECT current_build_id FROM gog_products WHERE product_id = '10'") == "111");
     }
+    {
+        // Cyberpunk 2077: meta na hoście gry; pobranie idzie na stały host fastly, nie na host z odpowiedzi.
+        const std::string cp77 =
+            "https://gog-cdn-fastly-cp77.gog.com/content-system/v2/meta/" + galaxy(kMetaHash);
+        Fixture f;
+        with_link(f, cp77);
+        f.cdn[fastly] = f.cdn[kMetaUrl];
+        f.login();
+        const auto id = f.start();
+        f.drain();
+        CHECK(f.job(id).state == ServerJobState::completed);
+        CHECK(f.cdn_hits[fastly] == 1);
+        CHECK(f.cdn_hits[cp77] == 0);
+    }
     for (const std::string& bad :
          {"https://evil.example/content-system/v2/meta/" + galaxy(kMetaHash),
+          "https://gog.com.evil.example/content-system/v2/meta/" + galaxy(kMetaHash),
+          "http://gog-cdn-fastly.gog.com/content-system/v2/meta/" + galaxy(kMetaHash),
           "https://gog-cdn-fastly.gog.com/content-system/v1/meta/" + galaxy(kMetaHash)}) {
         Fixture f;
         with_link(f, bad);
