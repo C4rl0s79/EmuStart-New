@@ -5,6 +5,29 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-18 — paczka do uruchomienia bez zależności (2026-12-14)
+
+Zgłoszenie użytkownika: `es-client.exe` nie startuje („nie znaleziono Qt6Guid.dll”) — build nie dokładał bibliotek Qt;
+u użytkowników program ma działać bez instalowania czegokolwiek. Plan zaakceptowany 2026-12-14.
+
+Zmienia:
+1. `cmake/EsPackage.cmake`: `cmake --install <build> --prefix <dir>` składa `klient/` (es-client, es-launcher) i
+   `serwer/` (es-server, es-imgdec, es-admin, es-admin-cli) z bibliotekami Qt (DLL, wtyczki, moduły QML — mechanizm
+   Qt `qt_deploy_*`) i bibliotekami uruchomieniowymi Visual C++ obok programów. Zależności vcpkg są statyczne.
+2. CI (job klienta, Release): składa paczkę i uruchamia z niej klienta (offscreen), panel i serwer (`--version`) ze
+   ścieżką bez Qt; brak biblioteki = czerwone CI. Paczka jako ZIP w artefaktach CI.
+3. Lokalnie `build\es-klient` odświeżany tym samym krokiem zamiast kopiowania exe.
+
+Czego NIE dotyka: instalatora z kreatorem (MSI/setup.exe), podpisu cyfrowego, automatycznych aktualizacji klienta,
+przejścia ze starego EmuStart, narzędzi deweloperskich (`es-gog-archive-*`, `es-extract`).
+
+**Wykonanie (2026-12-14):** lokalnie build release z klientem, `cmake --install` → `klient/` 89 MB, `serwer/` 121 MB.
+Ze ścieżką tylko `System32`: `es-server`, `es-admin`, `es-client --version` = 0, pełny start klienta (wtyczka
+`windows`, renderowanie programowe) działa po 10 s. Pierwsza próba z `offscreen` padła — paczka ma tylko wtyczkę
+`windows` (wystarcza użytkownikom), więc test CI używa `windows`. UCRT (`api-ms-win-*`) nie jest kopiowany (jest w
+Windows 10/11). `build\es-klient` odświeżony z paczki. Nie sprawdzono: pełnego startu okna `es-admin` z paczki, startu
+na komputerze bez Visual Studio i bez Qt (tylko ścieżka bez nich), Windows starszego niż 10.
+
 ### Plan: 5c-17 — ekran gry: pełny opis, szczegóły, jasne języki, extras zgodne z dyskiem (2026-12-14)
 
 Zgłoszenia użytkownika (zrzuty Dying Light, Beyond, gra z samymi extras), plan zaakceptowany 2026-12-14. Wszystkie

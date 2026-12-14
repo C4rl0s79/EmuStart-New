@@ -217,6 +217,34 @@ jobs:
         run: build/$PRESET/client/es-client.exe --version
       - name: Testy (ctest -L fast, w tym testy QML)
         run: ctest --preset "$PRESET" --no-tests=error -j 4
+      # 5c-18: paczka bez zależności. Uruchomienie ze ścieżką bez Qt (jak na czystym komputerze): brak DLL = błąd.
+      - name: Paczka (cmake --install)
+        run: cmake --install build/$PRESET --prefix paczka
+      - name: Paczka uruchamia się bez Qt w PATH
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          foreach ($exe in 'paczka\serwer\es-server.exe', 'paczka\serwer\es-admin.exe', 'paczka\klient\es-client.exe') {
+            & $exe --version
+            if ($LASTEXITCODE -ne 0) { throw "$exe --version: kod $LASTEXITCODE" }
+          }
+          foreach ($dll in 'vcruntime140.dll', 'msvcp140.dll', 'Qt6Core.dll', 'Qt6Gui.dll', 'Qt6Quick.dll') {
+            if (-not (Test-Path "paczka\klient\$dll")) { throw "brak paczka\klient\$dll" }
+          }
+          # Pełny start klienta (QML): błąd ładowania kończy proces kodem 1; po 10 s działa = moduły QML są.
+          # Wtyczka `windows` jak u użytkownika (paczka nie ma `offscreen`), renderowanie programowe bez GPU.
+          Remove-Item Env:QT_QPA_PLATFORM -ErrorAction SilentlyContinue
+          $env:QT_QUICK_BACKEND = 'software'
+          $p = Start-Process paczka\klient\es-client.exe -WorkingDirectory paczka\klient -PassThru
+          Start-Sleep -Seconds 10
+          if ($p.HasExited) { throw "es-client zakończył się kodem $($p.ExitCode) (brak modułu QML lub DLL?)" }
+          Stop-Process -Id $p.Id
+      - name: Paczka jako artefakt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: emustart-windows-x64
+          path: paczka
+          retention-days: 14
       - name: Zapisz binary cache vcpkg (tylko main)
         if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
