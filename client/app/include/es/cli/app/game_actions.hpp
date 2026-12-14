@@ -25,6 +25,14 @@ struct ExtrasFile {
     bool selected = true;
 };
 
+// DLC pakietu gry GOG do wyboru (5c-8): nazwa z indeksu, rozmiar plików dla Windows w domyślnym języku.
+struct DlcView {
+    std::string product_id;
+    std::string title;
+    std::uint64_t size = 0;
+    bool selected = true;  // przed instalacją: wszystkie (decyzja użytkownika), potem z zapisu
+};
+
 struct GameView {
     api::GameDetails details;
     std::string description;             // opis jako zwykły tekst (akapity rozdzielone pustą linią)
@@ -40,6 +48,7 @@ struct GameView {
     std::filesystem::path extras_dir;  // gdy zainstalowane
     // Pełna lista z serwera; pusta = serwer niedostępny (wtedy bez wyboru: wszystkie pliki).
     std::vector<ExtrasFile> extras_files;
+    std::vector<DlcView> dlcs;  // DLC w pakiecie (posortowane po nazwie); puste = gra bez DLC
 };
 
 class GameActions {
@@ -54,10 +63,15 @@ public:
     // `languages`: wybór gracza spośród `GameView::languages` (pierwszy = główny); pusty = domyślny.
     // `with_extras`: po grze także extras; extras pobrane wcześniej (gra niezainstalowana) trafiają do
     // katalogu gry.
-    [[nodiscard]] ClientResult<void> install(const GameView& game, const InstallOptions& options = {},
-                                             const std::vector<std::string>& languages = {},
-                                             bool with_extras = false,
-                                             const std::vector<std::string>& extras_skipped = {});
+    // `dlcs`: wybrane DLC (product_id); nullopt = wszystkie.
+    [[nodiscard]] ClientResult<void> install(
+        const GameView& game, const InstallOptions& options = {},
+        const std::vector<std::string>& languages = {}, bool with_extras = false,
+        const std::vector<std::string>& extras_skipped = {},
+        const std::optional<std::vector<std::string>>& dlcs = std::nullopt);
+    // Nowy wybór DLC zainstalowanej gry: pliki nowych DLC dociągnięte, odznaczonych usunięte z dysku.
+    [[nodiscard]] ClientResult<void> choose_dlcs(const GameView& game, const std::vector<std::string>& dlcs,
+                                                 const InstallOptions& options = {});
     // Extras do katalogu gry, a gdy gra niezainstalowana do `extras/<install_dir>`; `skipped` = ścieżki
     // pominięte przez gracza.
     [[nodiscard]] ClientResult<void> install_extras(const GameView& game, const InstallOptions& options = {},
@@ -93,11 +107,16 @@ private:
     GogFinalizer* finalizer_;
 };
 
-// Wybór domyślny: angielski, bez niego pierwszy język z indeksu; bez DLC.
+// Wybór domyślny: angielski, bez niego pierwszy język z indeksu; wszystkie DLC (decyzja użytkownika
+// 2026-12-14).
 [[nodiscard]] manifest::Selection default_selection(const manifest::EsIndex& index);
 // Wybór gracza: tylko języki z indeksu, w jego kolejności (pierwszy = główny); bez trafień = domyślny.
-[[nodiscard]] manifest::Selection chosen_selection(const manifest::EsIndex& index,
-                                                   const std::vector<std::string>& languages);
+// `dlcs`: tylko DLC z indeksu; nullopt = wszystkie.
+[[nodiscard]] manifest::Selection chosen_selection(
+    const manifest::EsIndex& index, const std::vector<std::string>& languages,
+    const std::optional<std::vector<std::string>>& dlcs = std::nullopt);
+// DLC indeksu (product_id jednostek innych niż gra) z nazwami z `release.source.dlc_names`, po nazwie.
+[[nodiscard]] std::vector<DlcView> index_dlcs(const manifest::EsIndex& index);
 // Języki indeksu do pokazania graczowi: domyślny pierwszy, reszta alfabetycznie.
 [[nodiscard]] std::vector<std::string> index_languages(const manifest::EsIndex& index);
 

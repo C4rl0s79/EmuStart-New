@@ -178,6 +178,16 @@ TEST_CASE("GameActions: domyslny wybor jezyka bez pytania uzytkownika", "[fast][
     CHECK(pl.primary_language == "pl");
     CHECK(app::chosen_selection(index, {"xx"}).primary_language == "en");  // spoza indeksu: domyślny
     CHECK(app::chosen_selection(index, {}).languages == std::vector<std::string>{"en"});
+
+    // 5c-8: DLC (jednostki innego produktu niż gra) domyślnie wszystkie; wybór tylko z indeksu.
+    index.package_id = "gog:7";
+    index.units = {mf::IndexUnit{.key = "a", .product_id = "7"},
+                   mf::IndexUnit{.key = "b", .product_id = "20"},
+                   mf::IndexUnit{.key = "c", .product_id = "21"}};
+    CHECK(app::default_selection(index).dlcs == std::vector<std::string>{"20", "21"});
+    CHECK(app::chosen_selection(index, {}, std::vector<std::string>{"21", "99"}).dlcs ==
+          std::vector<std::string>{"21"});
+    CHECK(app::chosen_selection(index, {}, std::vector<std::string>{}).dlcs.empty());
 }
 
 TEST_CASE("GameActions: dwie gry z ta sama zaleznoscia gogr - redist raz, pliki do ostatniej gry",
@@ -333,6 +343,50 @@ TEST_CASE("GameActions: wybor plikow extras, zmiana wyboru i usuniecie extras be
     v = c.actions.view(game_id).value();
     CHECK_FALSE(v.extras_installed);
     CHECK(v.extras == std::optional<std::string>("gogx:7"));  // nadal do pobrania
+}
+
+TEST_CASE("GameActions 5c-8: DLC - wszystkie przy instalacji, nazwy z indeksu, zmiana wyboru",
+          "[fast][client]") {
+    Fixture f;
+    fs::create_directories(f.dir.path / "klient" / "data");
+    publish(f, {{"game.exe", {"gra"}}}, "1", 60'000, "gog:7", "Gra", {},
+            {{"21", "Zestaw zbroi", {{"dlc/zbroja.pak", {"zbroja"}}}},
+             {"20", "Dodatek fabularny", {{"dlc/fabula.pak", {"fabula"}}}}});
+    const auto game_id = add_game(f, "Gra testowa", std::string("7"));
+    Client c(f);
+    const fs::path dir = c.root.root / "games" / "Gra";
+
+    auto v = c.actions.view(game_id).value();
+    REQUIRE(v.dlcs.size() == 2);
+    CHECK(v.dlcs[0].title == "Dodatek fabularny");  // po nazwie
+    CHECK(v.dlcs[0].product_id == "20");
+    CHECK(v.dlcs[0].size == 6);
+    CHECK(std::ranges::all_of(v.dlcs, [](const app::DlcView& d) { return d.selected; }));
+
+    // Instalacja bez jednego DLC.
+    REQUIRE_OK(c.actions.install(v, {}, {}, false, {}, std::vector<std::string>{"20"}));
+    CHECK(read_file(dir / "dlc" / "fabula.pak") == "fabula");
+    CHECK_FALSE(fs::exists(dir / "dlc" / "zbroja.pak"));
+    v = c.actions.view(game_id).value();
+    REQUIRE(v.dlcs.size() == 2);
+    CHECK(v.dlcs[0].selected);
+    CHECK_FALSE(v.dlcs[1].selected);
+
+    // Zmiana wyboru: nowe DLC dociągnięte, odznaczone usunięte; gra zostaje.
+    REQUIRE_OK(c.actions.choose_dlcs(v, {"21"}));
+    CHECK(read_file(dir / "dlc" / "zbroja.pak") == "zbroja");
+    CHECK_FALSE(fs::exists(dir / "dlc" / "fabula.pak"));
+    CHECK(read_file(dir / "game.exe") == "gra");
+    CHECK(c.installer.verify("gog:7").value().empty());
+    v = c.actions.view(game_id).value();
+    CHECK_FALSE(v.dlcs[0].selected);
+    CHECK(v.dlcs[1].selected);
+
+    // Domyślnie (bez wyboru) wszystkie DLC.
+    REQUIRE_OK(c.actions.uninstall(v));
+    REQUIRE_OK(c.actions.install(c.actions.view(game_id).value()));
+    CHECK(fs::exists(dir / "dlc" / "fabula.pak"));
+    CHECK(fs::exists(dir / "dlc" / "zbroja.pak"));
 }
 
 TEST_CASE("GameActions: odinstalowanie wybranych czesci - gra, pojedyncze extras, wszystko",

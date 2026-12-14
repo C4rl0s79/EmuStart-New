@@ -8,8 +8,10 @@
 #include "es/manifest/manifest.hpp"
 #include "es/srv/infra/content_store.hpp"
 
+#include <boost/json.hpp>
 #include <zlib.h>
 
+#include <algorithm>
 #include <chrono>
 #include <fstream>
 #include <iterator>
@@ -46,15 +48,16 @@ inline std::string read_file(const std::filesystem::path& p) {
     return {std::istreambuf_iterator<char>(in), {}};
 }
 
-// Nowa bieżąca wersja pakietu (domyślnie `gog:7`); poprzednia przechodzi w `retiring` z okresem łaski
-// `grace_ms`. `gogr:<id>` publikowany jako redist; `requires_` = zależności gry.
-inline void publish(Fixture& f, const std::vector<TestFile>& files, const std::string& label,
-                    std::int64_t grace_ms = 60'000, const std::string& package_id = "gog:7",
-                    const std::string& install_dir = "Gra", const std::vector<std::string>& requires_ = {}) {
-    // Samo połączenie (busy_timeout): baza zmigrowana przez serwer, `open_and_migrate` przy działającym
-    // serwerze potrafi dostać SQLITE_BUSY bez czekania.
-    auto db = open_server_db(f);
-    es::srv::infra::ContentStore store(f.dir.path / "server" / "store", db);
+// DLC gry w pakiecie: osobna jednostka z `product_id` i nazwą w `release.source.dlc_names`.
+struct TestDlc {
+    std::string product_id;
+    std::string name;
+    std::vector<TestFile> files;
+};
+
+// Jednostka z plików `files` (chunki do magazynu, manifest zapisany).
+inline mf::IndexUnit put_unit(es::srv::infra::ContentStore& store, const std::vector<TestFile>& files,
+                              const std::string& key) {
     std::vector<mf::File> out;
     for (const TestFile& t : files) {
         mf::File fl;
@@ -84,12 +87,25 @@ inline void publish(Fixture& f, const std::vector<TestFile>& files, const std::s
         std::ranges::sort(fl.flags);
         out.push_back(std::move(fl));
     }
-    const auto m = mf::make_manifest(mf::Unit{es::api::UnitKind::depot, "u"}, out);
+    const auto m = mf::make_manifest(mf::Unit{es::api::UnitKind::depot, key}, out);
     REQUIRE(m.has_value());
     const std::string mbytes = mf::serialize(*m);
     const auto pm = store.put_manifest(mbytes);
     INFO("put_manifest: " << (pm ? std::string("ok") : pm.error().message));
     REQUIRE(pm.has_value());
+    return mf::describe_unit(*m, mbytes);
+}
+
+// Nowa bieżąca wersja pakietu (domyślnie `gog:7`); poprzednia przechodzi w `retiring` z okresem łaski
+// `grace_ms`. `gogr:<id>` publikowany jako redist; `requires_` = zależności gry; `dlcs` = DLC gry.
+inline void publish(Fixture& f, const std::vector<TestFile>& files, const std::string& label,
+                    std::int64_t grace_ms = 60'000, const std::string& package_id = "gog:7",
+                    const std::string& install_dir = "Gra", const std::vector<std::string>& requires_ = {},
+                    const std::vector<TestDlc>& dlcs = {}) {
+    // Samo połączenie (busy_timeout): baza zmigrowana przez serwer, `open_and_migrate` przy działającym
+    // serwerze potrafi dostać SQLITE_BUSY bez czekania.
+    auto db = open_server_db(f);
+    es::srv::infra::ContentStore store(f.dir.path / "server" / "store", db);
     mf::EsIndex x;
     x.package_kind = package_id.starts_with("gogr:")   ? es::api::PackageKind::gog_redist
                      : package_id.starts_with("gogx:") ? es::api::PackageKind::gog_extras
@@ -100,7 +116,18 @@ inline void publish(Fixture& f, const std::vector<TestFile>& files, const std::s
     x.source_type = es::api::ReleaseSourceType::gog_build;
     x.source_fields["build_id"] = label;
     x.install_dir = install_dir;
-    x.units = {mf::describe_unit(*m, mbytes)};
+    x.units = {put_unit(store, files, "u")};
+    boost::json::object names;
+    for (const TestDlc& d : dlcs) {
+        mf::IndexUnit u = put_unit(store, d.files, "u-" + d.product_id);  // klucze po kolei za "u"
+        u.product_id = d.product_id;
+        x.units.push_back(std::move(u));
+        names[d.product_id] = d.name;
+    }
+    if (!names.empty()) {
+        x.source_fields["dlc_names"] = std::move(names);
+    }
+    std::ranges::sort(x.units, {}, &mf::IndexUnit::key);
     const auto staged = store.stage_version(mf::serialize(x), package_id, install_dir, now_ms());
     INFO("stage_version: " << (staged ? std::string("ok") : staged.error().message));
     REQUIRE(staged.has_value());

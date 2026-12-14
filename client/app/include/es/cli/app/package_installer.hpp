@@ -74,6 +74,8 @@ public:
     // Zainstalowany pakiet (stan `installed`) i jego manifest instalacji.
     [[nodiscard]] ClientResult<std::pair<infra::InstalledPackage, manifest::EsManifest>> installed(
         const std::string& package_id);
+    // Zapisany wybór pakietu (języki, DLC, pominięte pliki); nullopt = brak wpisu.
+    [[nodiscard]] ClientResult<std::optional<manifest::Selection>> selection(const std::string& package_id);
     // Stan wpisu pakietu (`installing`, `installed`); nullopt = brak wpisu.
     [[nodiscard]] ClientResult<std::optional<std::string>> state_of(const std::string& package_id);
     // Katalog pakietu na dysku (`<root>/<rel_dir>`).

@@ -163,6 +163,83 @@ Item {
             verify(findChild(single, "optionsDialog") === null)
         }
 
+        function manyDlcs(n, selected) {
+            var out = []
+            for (var i = 0; i < n; ++i)
+                out.push({id: String(100 + i), title: "Dodatek numer " + (i + 1), bytes: 1000000 * (i + 1),
+                          selected: selected(i)})
+            return out
+        }
+
+        function test_install_dialog_long_dlc_list_scrolls_with_keys() {
+            var page = details({gameId: 5, package: "gog:7", state: "none", description: "",
+                                languages: ["en", "pl"], dlcs: manyDlcs(40, function () { return true })}, false)
+            tryVerify(function () { return findChild(page, "install").activeFocus })
+            spy.target = page; spy.signalName = "install"; spy.clear()
+            keyClick(Qt.Key_Return)
+            var d = dialogOf(page)
+            tryVerify(function () { return findChild(d, "dialogConfirm").activeFocus })
+            compare(d.chosen.dlc.length, 40)  // domyślnie wszystkie posiadane
+            var list = findChild(d, "dialogList")
+            verify(findChild(d, "dialogScrollBar").visible)
+            verify(list.height < list.contentHeight)
+            verify(findChild(d, "dialogConfirm").visible)  // przyciski nie uciekają za krawędź
+            compare(list.contentY, 0)
+            keyClick(Qt.Key_Up)  // ostatni rząd DLC: lista przewija się za fokusem
+            var last = findChild(d, "opt_dlc_139")
+            tryVerify(function () { return last.activeFocus })
+            verify(list.contentY > 0)
+            var p = last.mapToItem(list, 0, 0)
+            verify(p.y >= 0 && p.y + last.height <= list.height)
+            keyClick(Qt.Key_Return)  // odznacz ostatni
+            compare(d.chosen.dlc.length, 39)
+            // WSZYSTKIE/ŻADNE: nad listą, w nawigacji.
+            var all = findChild(d, "all_dlc")
+            compare(all.text, "WSZYSTKIE")
+            all.forceActiveFocus()
+            keyClick(Qt.Key_Return)
+            compare(d.chosen.dlc.length, 40)
+            compare(all.text, "ŻADNE")
+            keyClick(Qt.Key_Return)
+            compare(d.chosen.dlc, [])
+            keyClick(Qt.Key_Down)
+            verify(findChild(d, "opt_dlc_100").activeFocus)
+            findChild(d, "dialogConfirm").forceActiveFocus()
+            keyClick(Qt.Key_Return)  // instalacja bez DLC też jest wyborem
+            compare(spy.count, 1)
+            compare(spy.signalArguments[0][0], ["en"])
+            compare(spy.signalArguments[0][3], [])
+        }
+
+        function test_installed_game_dlc_change_with_keys() {
+            var page = details({gameId: 5, package: "gog:7", state: "installed", description: "",
+                                dlcs: manyDlcs(3, function (i) { return i !== 1 })}, false)
+            verify(findChild(page, "dlc").visible)
+            findChild(page, "dlc").forceActiveFocus()
+            spy.target = page; spy.signalName = "chooseDlcs"; spy.clear()
+            keyClick(Qt.Key_Return)
+            var d = dialogOf(page)
+            verify(findChild(d, "dialogTitle").text.indexOf("DLC: ") === 0)
+            compare(d.chosen.dlc, ["100", "102"])  // jak na dysku
+            verify(!findChild(d, "all_dlc").visible)  // krótka lista bez WSZYSTKIE/ŻADNE
+            verify(!findChild(d, "dialogScrollBar").visible)
+            verify(findChild(d, "dialogNote").text.indexOf("usunięte z dysku") >= 0)
+            tryVerify(function () { return findChild(d, "dialogConfirm").activeFocus })
+            keyClick(Qt.Key_Up)
+            verify(findChild(d, "opt_dlc_100").activeFocus)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Return)  // + drugi
+            keyClick(Qt.Key_Down)    // ta sama kolumna: ANULUJ
+            keyClick(Qt.Key_Left)
+            verify(findChild(d, "dialogConfirm").activeFocus)
+            keyClick(Qt.Key_Return)
+            compare(spy.count, 1)
+            compare(spy.signalArguments[0][0], ["100", "101", "102"])
+            // Gra bez DLC: bez przycisku.
+            var plain = details({gameId: 5, package: "gog:7", state: "installed", description: ""}, false)
+            verify(!findChild(plain, "dlc").visible)
+        }
+
         function test_extras_and_remove_dialogs_with_keys() {
             var files = [{path: "extras/manual.pdf", name: "manual.pdf", bytes: 2000000, selected: true},
                          {path: "extras/old_game.zip", name: "old_game.zip", bytes: 300000000, selected: false}]

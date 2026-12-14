@@ -5,6 +5,43 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-8 — DLC w kliencie: wybór przy instalacji, zmiana w zainstalowanej grze, długie listy (2026-12-14)
+
+Użytkownik chciał sprawdzić, czy klient poprawnie pobiera DLC i jak wyświetla długie listy DLC. Kod pokazał, że
+klient DLC w ogóle nie instaluje (`default_selection`: „bez DLC”, okno instalacji ma tylko języki i extras), indeks
+gry nie ma nazw DLC (tylko `product_id` jednostek), a okno wyboru (`OptionsDialog`) przy długiej liście ucina
+pozycje i przyciski (stała wysokość z `clip`, bez przewijania). Decyzje użytkownika (2026-12-14): domyślnie
+**wszystkie posiadane DLC**; w tym kroku także **zmiana DLC w zainstalowanej grze**.
+
+Zmienia:
+- serwer (`GogIngest`): indeks gry dostaje `release.source.dlc_names` = {product_id DLC → nazwa z meta buildu}
+  (tylko DLC obecne w jednostkach); `docs/spec/es-manifest-v1.md`. Gry pobrane wcześniej dostaną nazwy po
+  NAPRAW w panelu (ponowne opublikowanie; chunki są już w magazynie);
+- klient (`game_actions`): `default_selection` = wszystkie DLC indeksu; `chosen_selection(index, languages, dlcs)`;
+  `GameView::dlcs` (id, nazwa, rozmiar dla Windows, zaznaczone — z zapisu przy zainstalowanej grze);
+  `install(…, dlcs)`; nowe `choose_dlcs(game, dlcs)` = `reselect` (brakujące pliki DLC dociągnięte, odznaczone
+  usunięte przez dziennik, wybór zapisany); skrypt finalizacji GOG nadal tylko gry (DLC bez własnych skryptów);
+- UI klienta: w oknie instalacji sekcja „DLC (N)”; przycisk „DLC…” przy zainstalowanej grze GOG z DLC
+  (ZAPISZ WYBÓR, uwaga: odznaczone DLC zostaną usunięte z dysku); `OptionsDialog`: sekcje w przewijanym obszarze
+  z paskiem przewijania, fokus zawsze w widoku, przycisk WSZYSTKIE/ŻADNE w sekcjach z wieloma pozycjami,
+  przyciski okna zawsze widoczne;
+- testy: wybór domyślny z DLC, `choose_dlcs` dodaje i usuwa pliki DLC, nazwy DLC w indeksie, QML: sekcja DLC,
+  przewijanie długiej listy.
+
+Czego NIE dotyka: serwera poza nazwami DLC w indeksie, panelu, kolejności i pobierania GOG, skryptów finalizacji
+DLC, extras (poza wspólnym oknem).
+
+**Wykonanie (2026-12-14):** jak w planie. `OptionsDialog`: lista sekcji w `Flickable` (tytuł, suma i przyciski
+stałe), pasek przewijania, przewijanie za fokusem, nawigacja góra/dół po widocznych liniach pól (Flow łamie długą
+listę), WSZYSTKIE/ŻADNE przy sekcjach z ponad 3 polami (bez sekcji języków). Okno instalacji i DLC można potwierdzić
+bez zaznaczeń (`allowEmpty`) — wcześniej okno z samymi extras bez zaznaczeń chowało ZAINSTALUJ. WZNÓW INSTALACJĘ
+podaje DLC „wszystkie” (jak języki: domyślny wybór). Testy: `GogIngest` (nazwy DLC w indeksie, bez nieposiadanych),
+`GameActions` 5c-8 (lista po nazwie z rozmiarem, instalacja z wybranymi DLC, `choose_dlcs` dociąga i usuwa pliki,
+domyślnie wszystkie), wybór domyślny/gracza w `chosen_selection`, QML: 40 DLC (przewijanie, fokus w widoku,
+WSZYSTKIE/ŻADNE, instalacja bez DLC) i zmiana DLC zainstalowanej gry. Debug fast 670/670, QML 3/3, ASan es_cli_app
+50/50 i es_srv_gog 67/67, clang-tidy zmienionych źródeł bez uwag, linty OK. Niesprawdzone: prawdziwa gra z DLC na
+żywo (następny krok z użytkownikiem; gry pobrane wcześniej dostaną nazwy DLC po NAPRAW w panelu), wygląd w trybie TV.
+
 ### Plan: przegląd #2 — ponowienia żądań, DNS, wyjątki, manifest instalacji, harmonogram aktualizacji (2026-12-14)
 
 Weryfikacja zgłoszeń przeglądu #2 (commit 7458abb) na aktualnym kodzie: wszystkie potwierdzone, FILE-004

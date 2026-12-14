@@ -625,6 +625,14 @@ ClientResult<std::pair<infra::InstalledPackage, mf::EsManifest>> PackageInstalle
     return load_installed(store_, root_, package_id);
 }
 
+ClientResult<std::optional<mf::Selection>> PackageInstaller::selection(const std::string& package_id) {
+    auto found = store_.find(package_id);
+    if (!found) {
+        return from_db(found.error());
+    }
+    return *found ? std::optional<mf::Selection>(selection_of((*found)->selection_json)) : std::nullopt;
+}
+
 ClientResult<std::optional<std::string>> PackageInstaller::state_of(const std::string& package_id) {
     auto found = store_.find(package_id);
     if (!found) {

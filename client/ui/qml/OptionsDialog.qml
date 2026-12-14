@@ -1,8 +1,10 @@
 import QtQuick
 
-// Okno wyboru nad ekranem gry (instalacja, extras, odinstalowanie): sekcje pól do zaznaczenia, suma rozmiaru i
-// przyciski potwierdź / ANULUJ. Pad i klawiatura: góra/dół między rzędami (sekcje, potem przyciski), lewo/prawo
-// w rzędzie, Enter zaznacza, B zamyka. Pierwsze zaznaczone pole sekcji `atLeastOne` jest „główne” (język).
+// Okno wyboru nad ekranem gry (instalacja, DLC, extras, odinstalowanie): sekcje pól do zaznaczenia, suma rozmiaru
+// i przyciski potwierdź / ANULUJ. Pad i klawiatura: góra/dół między widocznymi rzędami pól (potem przyciski),
+// lewo/prawo w rzędzie, Enter zaznacza, B zamyka. Długie listy przewijają się za fokusem (pasek z prawej); tytuł,
+// suma i przyciski zostają na miejscu. Sekcja z wieloma polami ma WSZYSTKIE / ŻADNE. Pierwsze zaznaczone pole
+// sekcji `atLeastOne` jest „główne” (język).
 FocusScope {
     id: dialog
 
@@ -12,6 +14,7 @@ FocusScope {
     property var sections: []
     property var chosen: ({})  // id sekcji → zaznaczone klucze
     property string confirmText
+    property bool allowEmpty: false  // potwierdzenie także bez zaznaczonych pól
     property real size: 18
     signal confirmed(var chosen)
     signal canceled()
@@ -31,6 +34,17 @@ FocusScope {
                                         .filter(function (x) { return x === key ? !on : list.indexOf(x) >= 0 })
         chosen = next
     }
+    function setAll(section, on) {
+        var next = {}
+        for (var k in chosen)
+            next[k] = chosen[k]
+        next[section.id] = on ? section.items.map(function (i) { return i.key }) : []
+        chosen = next
+    }
+    function allOn(section) {
+        return (chosen[section.id] || []).length === section.items.length
+    }
+    readonly property bool canConfirm: anyChosen || allowEmpty
     readonly property real totalBytes: {
         var sum = 0
         for (var s = 0; s < sections.length; ++s)
@@ -49,22 +63,40 @@ FocusScope {
         return (bytes / 1000000).toLocaleString(Qt.locale("pl_PL"), "f", bytes < 10000000 ? 1 : 0) + " MB"
     }
 
-    // Rzędy do nawigacji: pola każdej sekcji, na końcu przyciski.
+    // Rzędy do nawigacji: WSZYSTKIE/ŻADNE i widoczne linie pól każdej sekcji (Flow łamie długą listę), na końcu
+    // przyciski.
     function rows() {
         var out = []
         for (var s = 0; s < sectionRepeater.count; ++s) {
-            var rep = sectionRepeater.itemAt(s).chips
+            var sec = sectionRepeater.itemAt(s)
+            if (sec.allButton.visible)
+                out.push([sec.allButton])
             var row = []
-            for (var i = 0; i < rep.count; ++i)
-                row.push(rep.itemAt(i))
+            for (var i = 0; i < sec.chips.count; ++i) {
+                var chip = sec.chips.itemAt(i)
+                if (row.length > 0 && chip.y !== row[row.length - 1].y) {
+                    out.push(row)
+                    row = []
+                }
+                row.push(chip)
+            }
             if (row.length > 0)
                 out.push(row)
         }
-        out.push(anyChosen ? [confirmButton, cancelButton] : [cancelButton])
+        out.push(canConfirm ? [confirmButton, cancelButton] : [cancelButton])
         return out
     }
     function focusStart() {
-        (anyChosen ? confirmButton : cancelButton).forceActiveFocus()
+        (canConfirm ? confirmButton : cancelButton).forceActiveFocus()
+    }
+    // Fokus zawsze w widoku listy.
+    function reveal(item) {
+        var p = item.mapToItem(sectionsColumn, 0, 0)
+        var margin = dialog.size * 0.5
+        if (p.y - margin < flick.contentY)
+            flick.contentY = Math.max(0, p.y - margin)
+        else if (p.y + item.height + margin > flick.contentY + flick.height)
+            flick.contentY = Math.min(flick.contentHeight - flick.height, p.y + item.height + margin - flick.height)
     }
 
     Keys.onPressed: (event) => {
@@ -119,6 +151,7 @@ FocusScope {
             spacing: dialog.size
 
             Text {
+                id: titleText
                 objectName: "dialogTitle"
                 width: parent.width
                 text: dialog.title
@@ -128,44 +161,103 @@ FocusScope {
                 wrapMode: Text.WordWrap
                 textFormat: Text.PlainText
             }
-            Repeater {
-                id: sectionRepeater
-                model: dialog.sections
-                Column {
-                    id: sectionColumn
-                    required property var modelData
-                    property alias chips: chipRepeater
-                    width: body.width
-                    spacing: dialog.size * 0.5
-                    Text {
-                        text: sectionColumn.modelData.title
-                        color: Theme.textMuted
-                        font.family: Theme.bodyFont
-                        font.pixelSize: dialog.size
-                        textFormat: Text.PlainText
-                    }
-                    Flow {
-                        width: parent.width
-                        spacing: dialog.size * 0.8
+            Item {
+                width: parent.width
+                // Lista bierze tyle, ile zostaje po tytule, sumie i przyciskach.
+                height: Math.min(sectionsColumn.implicitHeight,
+                                 dialog.height * 0.9 - dialog.size * 3 - titleText.height - noteText.height
+                                 - buttons.height - body.spacing * 3)
+                Flickable {
+                    id: flick
+                    objectName: "dialogList"
+                    anchors.fill: parent
+                    anchors.rightMargin: scrollBar.visible ? dialog.size : 0
+                    contentHeight: sectionsColumn.implicitHeight
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    Column {
+                        id: sectionsColumn
+                        width: flick.width
+                        spacing: dialog.size
                         Repeater {
-                            id: chipRepeater
-                            model: sectionColumn.modelData.items
-                            ActionButton {
+                            id: sectionRepeater
+                            model: dialog.sections
+                            Column {
+                                id: sectionColumn
                                 required property var modelData
-                                objectName: "opt_" + sectionColumn.modelData.id + "_" + modelData.key
-                                readonly property bool on: dialog.isOn(sectionColumn.modelData.id, modelData.key)
-                                // Znacznik ✓ obok koloru: wybór widać nie tylko po barwie.
-                                text: (on ? "✓ " : "") + modelData.label
-                                      + (modelData.bytes ? "  " + dialog.mb(modelData.bytes) : "")
-                                primary: on
-                                size: dialog.size * 0.9
-                                onActivated: dialog.toggle(sectionColumn.modelData, modelData.key)
+                                property alias chips: chipRepeater
+                                property alias allButton: allToggle
+                                width: sectionsColumn.width
+                                spacing: dialog.size * 0.5
+                                Row {
+                                    spacing: dialog.size
+                                    Text {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: sectionColumn.modelData.title
+                                        color: Theme.textMuted
+                                        font.family: Theme.bodyFont
+                                        font.pixelSize: dialog.size
+                                        textFormat: Text.PlainText
+                                    }
+                                    ActionButton {
+                                        id: allToggle
+                                        objectName: "all_" + sectionColumn.modelData.id
+                                        visible: !sectionColumn.modelData.atLeastOne
+                                                 && sectionColumn.modelData.items.length > 3
+                                        readonly property bool on: dialog.allOn(sectionColumn.modelData)
+                                        text: on ? "ŻADNE" : "WSZYSTKIE"
+                                        primary: false
+                                        size: dialog.size * 0.8
+                                        onActivated: dialog.setAll(sectionColumn.modelData, !on)
+                                        onActiveFocusChanged: if (activeFocus) dialog.reveal(this)
+                                    }
+                                }
+                                Flow {
+                                    width: parent.width
+                                    spacing: dialog.size * 0.8
+                                    Repeater {
+                                        id: chipRepeater
+                                        model: sectionColumn.modelData.items
+                                        ActionButton {
+                                            required property var modelData
+                                            objectName: "opt_" + sectionColumn.modelData.id + "_" + modelData.key
+                                            readonly property bool on: dialog.isOn(sectionColumn.modelData.id,
+                                                                                   modelData.key)
+                                            // Znacznik ✓ obok koloru: wybór widać nie tylko po barwie.
+                                            text: (on ? "✓ " : "") + modelData.label
+                                                  + (modelData.bytes ? "  " + dialog.mb(modelData.bytes) : "")
+                                            primary: on
+                                            size: dialog.size * 0.9
+                                            onActivated: dialog.toggle(sectionColumn.modelData, modelData.key)
+                                            onActiveFocusChanged: if (activeFocus) dialog.reveal(this)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
+                // Pasek przewijania: widać, że lista ma ciąg dalszy; kółko myszy przewija `flick`.
+                Rectangle {
+                    id: scrollBar
+                    objectName: "dialogScrollBar"
+                    visible: flick.contentHeight > flick.height + 1
+                    anchors.right: parent.right
+                    width: dialog.size * 0.4
+                    height: parent.height
+                    radius: width / 2
+                    color: Theme.surfaceRaised
+                    Rectangle {
+                        width: parent.width
+                        radius: width / 2
+                        color: Theme.textMuted
+                        height: Math.max(parent.width * 2, parent.height * flick.height / Math.max(1, flick.contentHeight))
+                        y: (parent.height - height) * flick.contentY / Math.max(1, flick.contentHeight - flick.height)
+                    }
+                }
             }
             Text {
+                id: noteText
                 objectName: "dialogNote"
                 width: parent.width
                 visible: text.length > 0
@@ -177,9 +269,10 @@ FocusScope {
                 textFormat: Text.PlainText
             }
             Row {
+                id: buttons
                 spacing: dialog.size
                 ActionButton { id: confirmButton; objectName: "dialogConfirm"; text: dialog.confirmText
-                               size: dialog.size * 1.2; visible: dialog.anyChosen
+                               size: dialog.size * 1.2; visible: dialog.canConfirm
                                onActivated: dialog.confirmed(dialog.chosen) }
                 ActionButton { id: cancelButton; objectName: "dialogCancel"; text: "ANULUJ"; primary: false
                                size: dialog.size * 1.2; onActivated: dialog.canceled() }
