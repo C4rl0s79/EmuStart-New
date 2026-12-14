@@ -5,6 +5,41 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-17 — ekran gry: pełny opis, szczegóły, jasne języki, extras zgodne z dyskiem (2026-12-14)
+
+Zgłoszenia użytkownika (zrzuty Dying Light, Beyond, gra z samymi extras), plan zaakceptowany 2026-12-14. Wszystkie
+reguły globalne, dla każdej gry; tytuły tylko jako przykłady.
+
+Zmienia:
+1. Opis: klient ucinał po 10 liniach (`maximumLineCount: 10` — reguła „~8–10 linii” z `ui-ux-pro-max-extras` to
+   minimum, nie maksimum), serwer robił z każdego `<br>` akapit. Teraz `<br>` = nowa linia, `<br><br>` = akapit
+   (`sanitize_description`; zapisane opisy przeliczą się przy następnym sprawdzeniu gry), a klient pokazuje cały opis
+   w wolnym miejscu, przewijany góra/dół (pad, strzałki, kółko), z paskiem i podpowiedzią; fokus zostaje na
+   przyciskach.
+2. Języki (decyzja użytkownika: kilka, gdy pliki się nie wykluczają): nagłówek „Języki gry — zainstalują się wszystkie
+   zaznaczone; GŁÓWNY trafia do ustawień gry”, pierwszy zaznaczony oznaczony „· GŁÓWNY”.
+3. Pod okładką: studio, wydawca, data wydania (po polsku), gatunki — z metadanych, które serwer już ma; brakujące
+   pola pominięte. Gatunki jak z GOG (bez tłumaczenia).
+4. Anulowanie instalacji usuwa też puste katalogi, które zostały po plikach planu (do katalogu gry włącznie);
+   katalogi z czymkolwiek innym zostają.
+5. Gra niezainstalowana z extras na dysku: USUŃ EXTRAS (okno „Usunięcie extras”) zamiast ODINSTALUJ.
+6. Extras zgodne z dyskiem: przy wejściu w grę klient sprawdza pliki; brakujące pokazane jako niewybrane i dociągane
+   po zaznaczeniu (aktualizacja/zmiana wyboru liczy plik usunięty ręcznie jako brakujący — dotyczy też gier); gdy
+   brak wszystkich, klient zapomina wpis i extras są znów do pobrania.
+7. (zgłoszenie z 2026-12-14, tryb TV) Okładki migały przy każdym ruchu: rozmiar dekodowania zależał od ramki fokusu,
+   więc zmiana fokusu wczytywała obraz od nowa i na chwilę pokazywała sam tytuł. Teraz zależy od rozmiaru kafelka
+   (dotyczy też siatki na pulpicie).
+
+Czego NIE dotyka: reguły języka głównego (pierwszy zaznaczony), wykrywania usuniętych plików gry przy wejściu w
+grę (do tego NAPRAW), tłumaczenia gatunków, serwera poza `<br>` w opisie.
+
+**Wykonanie (2026-12-14):** wszystkie 6 punktów. Lokalnie: build debug, `ctest -L fast` 682/682 (w tym nowe testy
+opisu `<br>`, QML: przewijanie, szczegóły pod okładką, USUŃ EXTRAS, GŁÓWNY; klient: anulowanie z pustymi
+katalogami, extras usunięte ręcznie częściowo i w całości), ASan dla testów klienta i opisu, clang-tidy dla
+zmienionych plików C++ (bez `client_core.cpp`, którego nie ma w bazie tidy), linty. Nie sprawdzono: wyglądu na
+prawdziwym ekranie i padzie, nowego opisu Dying Light na serwerze testowym (wymaga nowego serwera i ponownego
+sprawdzenia gry).
+
 ### Plan: 5c-16 — gry, w których można zainstalować tylko jeden język (2026-12-14)
 
 Decyzja użytkownika: gdy pliki języków gry się wykluczają, okno instalacji pozwala wybrać tylko jeden język i mówi to

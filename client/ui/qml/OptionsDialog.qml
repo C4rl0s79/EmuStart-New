@@ -225,7 +225,11 @@ FocusScope {
                                             readonly property bool on: dialog.isOn(sectionColumn.modelData.id,
                                                                                    modelData.key)
                                             // Znacznik ✓ obok koloru: wybór widać nie tylko po barwie.
-                                            text: (on ? "✓ " : "") + modelData.label
+                                            // Główny język: pierwszy zaznaczony, gdy zaznaczonych jest kilka.
+                                            readonly property bool primaryLang: on && sectionColumn.modelData.atLeastOne
+                                                && (dialog.chosen[sectionColumn.modelData.id] || []).length > 1
+                                                && dialog.chosen[sectionColumn.modelData.id][0] === modelData.key
+                                            text: (on ? "✓ " : "") + modelData.label + (primaryLang ? " · GŁÓWNY" : "")
                                                   + (modelData.bytes ? "  " + dialog.mb(modelData.bytes) : "")
                                             primary: on
                                             size: dialog.size * 0.9

@@ -8,6 +8,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
+#include <fstream>
 #include <thread>
 
 using namespace es::cli;
@@ -108,7 +109,15 @@ TEST_CASE("Instalacja: wstrzymanie i wznowienie, anulowanie usuwa pliki planu", 
     cancel.cancel = [&] { return ++n > 2; };
     CHECK(c.installer.install("gog:7", "games/Inna", {}, cancel).error().code == app::ClientErrc::cancelled);
     CHECK_FALSE(fs::exists(c.root.root / "games" / "Inna" / "bin" / "game.exe"));
+    CHECK_FALSE(fs::exists(c.root.root / "games" / "Inna"));  // 5c-17: puste katalogi też znikają
     CHECK_FALSE(c.store.find("gog:7").value().has_value());
+
+    // Katalog z cudzym plikiem zostaje (tylko puste są usuwane).
+    fs::create_directories(c.root.root / "games" / "Moje" / "bin");
+    std::ofstream(c.root.root / "games" / "Moje" / "bin" / "zapis.sav", std::ios::binary) << "moje";
+    n = 0;
+    CHECK(c.installer.install("gog:7", "games/Moje", {}, cancel).error().code == app::ClientErrc::cancelled);
+    CHECK(read_file(c.root.root / "games" / "Moje" / "bin" / "zapis.sav") == "moje");
 }
 
 namespace {

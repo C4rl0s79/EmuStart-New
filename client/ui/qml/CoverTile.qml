@@ -21,6 +21,7 @@ Rectangle {
 
     Image {
         id: art
+        objectName: "coverArt"
         anchors.fill: parent
         anchors.margins: tile.border.width
         source: tile.cover
@@ -28,8 +29,9 @@ Rectangle {
         asynchronous: true
         cache: true
         fillMode: Image.PreserveAspectCrop
-        sourceSize.width: Math.ceil(width)
-        sourceSize.height: Math.ceil(height)
+        // Rozmiar dekodowania od kafelka, nie od ramki fokusu: zmiana fokusu nie wczytuje obrazu od nowa (miganie).
+        sourceSize.width: Math.ceil(tile.width)
+        sourceSize.height: Math.ceil(tile.height)
     }
 
     Text {

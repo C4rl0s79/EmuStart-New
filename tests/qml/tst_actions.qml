@@ -26,7 +26,7 @@ Item {
         }
         function visibleActions(page) {
             var names = []
-            for (const n of ["install", "resume", "play", "repair", "uninstall", "cancel"]) {
+            for (const n of ["install", "resume", "play", "repair", "uninstall", "remove_extras", "cancel"]) {
                 if (findChild(page, n).visible) names.push(n)
             }
             return names
@@ -69,6 +69,38 @@ Item {
             spy.target = loading; spy.signalName = "closed"; spy.clear()
             keyClick(Qt.Key_Return)
             compare(spy.count, 1)
+        }
+
+        function test_long_description_full_and_scrolls_with_keys() {
+            // 5c-17: cały opis (bez ucinania po 10 liniach), góra/dół przewija, gdy się nie mieści.
+            var lines = []
+            for (var i = 0; i < 80; ++i) lines.push("Linia opisu numer " + i)
+            var page = details({gameId: 5, package: "gog:7", state: "none", description: lines.join("\n")}, false)
+            tryVerify(function () { return findChild(page, "install").activeFocus })
+            var desc = findChild(page, "description")
+            compare(desc.text, lines.join("\n"))
+            verify(!desc.truncated)
+            var area = findChild(page, "descriptionArea")
+            verify(area.scrollable)
+            compare(area.contentY, 0)
+            keyClick(Qt.Key_Down)
+            verify(area.contentY > 0)
+            verify(findChild(page, "install").activeFocus)  // fokus zostaje na przyciskach
+            keyClick(Qt.Key_Up)
+            compare(area.contentY, 0)
+        }
+
+        function test_facts_under_cover() {
+            // 5c-17: studio, wydawca, data (po polsku), gatunki; brakujące pola pominięte.
+            var page = details({gameId: 5, package: "gog:7", state: "none", description: "", developer: "Techland",
+                                publisher: "Techland", releaseDate: "2016-02-09", genres: ["Action", "FPP"]}, false)
+            compare(findChild(page, "fact_Studio").text, "Studio: Techland")
+            compare(findChild(page, "fact_Wydawca").text, "Wydawca: Techland")
+            compare(findChild(page, "fact_Data wydania").text, "Data wydania: 9 lutego 2016")
+            compare(findChild(page, "fact_Gatunki").text, "Gatunki: Action, FPP")
+            var bare = details({gameId: 5, package: "gog:7", state: "none", description: "", publisher: "GOG"}, false)
+            verify(findChild(bare, "fact_Studio") === null)
+            compare(findChild(bare, "fact_Wydawca").text, "Wydawca: GOG")
         }
 
         function test_installed_game_play_and_uninstall_with_keys() {
@@ -136,6 +168,9 @@ Item {
             compare(d.chosen.lang, ["en"])
             keyClick(Qt.Key_Right); keyClick(Qt.Key_Right)
             keyClick(Qt.Key_Return)               // + polski
+            verify(findChild(d, "opt_lang_en").text.indexOf("GŁÓWNY") > 0)   // kilka: pierwszy oznaczony
+            verify(findChild(d, "opt_lang_pl").text.indexOf("GŁÓWNY") < 0)
+            verify(d.sections[0].title.indexOf("zainstalują się wszystkie zaznaczone") >= 0)
             keyClick(Qt.Key_Left); keyClick(Qt.Key_Left)
             keyClick(Qt.Key_Return)               // - angielski: polski główny
             compare(d.chosen.lang, ["pl"])
@@ -303,13 +338,15 @@ Item {
             compare(spy.signalArguments[0][0], true)
             compare(spy.signalArguments[0][1], [])
 
-            // Same extras bez gry: ODINSTALUJ jest i pokazuje tylko extras.
+            // 5c-17: same extras bez gry — USUŃ EXTRAS zamiast ODINSTALUJ, okno tylko z extras.
             var only = details({gameId: 5, package: "gog:7", state: "none", description: "", extras: "installed",
                                 extrasUrl: "file:///x", extrasFiles: files}, false)
-            verify(findChild(only, "uninstall").visible)
-            findChild(only, "uninstall").forceActiveFocus()
+            compare(visibleActions(only), ["install", "remove_extras"])
+            findChild(only, "remove_extras").forceActiveFocus()
             keyClick(Qt.Key_Return)
             d = dialogOf(only)
+            verify(d.title.indexOf("Usunięcie extras") === 0)
+            compare(findChild(d, "dialogConfirm").text, "USUŃ ZAZNACZONE")
             verify(findChild(d, "opt_game_game") === null)
             spy.target = only; spy.clear()
             keyClick(Qt.Key_Return)

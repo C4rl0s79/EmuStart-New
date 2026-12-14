@@ -94,8 +94,19 @@ TEST_CASE("Sanityzator: akapity, naglowki, listy, pogrubienie i kursywa", "[fast
           {"psa", true, true}}},
         {DescriptionBlockType::list_item, {{"jeden", false, false}}},
         {DescriptionBlockType::list_item, {{"dwa ", false, false}, {"trzy", true, false}}},
-        {DescriptionBlockType::paragraph, {{"po liście", false, false}}},
-        {DescriptionBlockType::paragraph, {{"nowa linia", false, false}}},
+        {DescriptionBlockType::paragraph, {{"po liście\nnowa linia", false, false}}},
+    };
+    CHECK(blocks == expected);
+}
+
+TEST_CASE("Sanityzator 5c-17: <br> to nowa linia akapitu, <br><br> nowy akapit (lista Zawiera: z GOG)",
+          "[fast][description]") {
+    const auto blocks = sanitize_description(
+        "<i>Zawiera:<br>\n- gra <br>\n- DLC <br></i>\n \n<br><br>\n<i>Gra</i> to gra.<br>");
+    check_contract(blocks);
+    const std::vector<DescriptionBlock> expected{
+        {DescriptionBlockType::paragraph, {{"Zawiera:\n- gra\n- DLC", false, true}}},
+        {DescriptionBlockType::paragraph, {{"Gra ", false, true}, {"to gra.", false, false}}},
     };
     CHECK(blocks == expected);
 }
