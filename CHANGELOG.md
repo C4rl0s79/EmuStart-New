@@ -5,6 +5,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: ETAPY.md — opis extras zgodny z 5c-12 (2026-12-14)
+
+Zmienia: dwa zdania w wierszu Etapu 5 (`docs/plan/ETAPY.md`) o klasyfikatorze extras — po decyzji użytkownika nic nie
+jest wykluczane z automatu, stare wersje gry czekają na decyzję. Czego NIE dotyka: kodu.
+
+**Wykonanie (2026-12-14):** jak w planie (tylko dokument).
+
 ### Plan: 5c-14 — extras, których GOG nie wydaje (2026-12-14)
 
 Próba na żywo (Dying Light): GOG wymienia 5 extras bez pliku (rozmiar 0, także na stronie sklepu), a `downlink`
