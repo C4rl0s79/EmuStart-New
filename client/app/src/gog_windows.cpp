@@ -4,6 +4,7 @@
 
 #include <windows.h>
 // po windows.h
+#include "es/common/error_text.hpp"
 #include "es/crypto/hash.hpp"
 #include "es/crypto/hex.hpp"
 
@@ -163,14 +164,16 @@ namespace {
 ElevatedRun launch_elevated(const fs::path& exe, const std::wstring& arguments, int show) {
     SHELLEXECUTEINFOW sei{};
     sei.cbSize = sizeof sei;
-    sei.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
+    // Bez okna błędu Windows: błąd (np. „Niepoprawna funkcja” z ramdysku) pokazuje klient.
+    sei.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
     sei.lpVerb = L"runas";
     const std::wstring file = exe.wstring();
     sei.lpFile = file.c_str();
     sei.lpParameters = arguments.c_str();
     sei.nShow = show;
     if (ShellExecuteExW(&sei) == 0 || sei.hProcess == nullptr) {
-        return {};  // odmowa w oknie UAC (ERROR_CANCELLED) albo brak programu
+        const DWORD err = GetLastError();
+        return {false, 0, err != 0 ? static_cast<std::uint32_t>(err) : 1U};  // ERROR_CANCELLED = odmowa w UAC
     }
     WaitForSingleObject(sei.hProcess, INFINITE);
     DWORD code = 1;
@@ -276,8 +279,19 @@ RedistOutcome run_redist_checked(const fs::path& exe, const std::wstring& argume
                   L"/i \"" + exe.wstring() + L"\" /qn /norestart", SW_SHOWNORMAL)
             : launch_elevated(exe, arguments, SW_SHOWNORMAL);  // okno widoczne: nie zawiśnie ukryte
     CloseHandle(h);
-    if (!run.launched) {
+    if (!run.launched && run.error == kUacCancelled) {
         return {RedistOutcome::Kind::declined, 0, note};
+    }
+    if (!run.launched) {
+        // ERROR_INVALID_FUNCTION: dysk spoza menedżera woluminów (np. ramdysk ImDisk) — Windows nie uruchamia
+        // z niego programów jako administrator.
+        return {RedistOutcome::Kind::failed, 0,
+                "Windows nie uruchomił instalatora jako administrator: " +
+                    common::system_error_text(static_cast<int>(run.error)) +
+                    (run.error == ERROR_INVALID_FUNCTION
+                         ? " (folder EmuStart leży na dysku, z którego Windows nie uruchamia programów jako "
+                           "administrator, np. ramdysk — przenieś go na zwykły dysk)"
+                         : "")};
     }
     return {redist_exit_ok(run.exit_code) ? RedistOutcome::Kind::done : RedistOutcome::Kind::failed,
             run.exit_code, note};

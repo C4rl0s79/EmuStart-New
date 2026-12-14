@@ -243,6 +243,10 @@ ClientResult<void> GameActions::run_redists(const std::vector<std::string>& deps
             options.notice("Bez zgody w oknie UAC: biblioteka " + id +
                            " zainstaluje się po wybraniu NAPRAW.");
         }
+        if (!r->failure.empty() && options.notice) {
+            options.notice("Biblioteka " + id + " nie zainstalowała się: " + r->failure +
+                           ". Gra może nie działać; NAPRAW spróbuje ponownie.");
+        }
     }
     return {};
 }

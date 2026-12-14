@@ -191,15 +191,31 @@ TEST_CASE("GameActions: dwie gry z ta sama zaleznoscia gogr - redist raz, pliki 
     const auto eight = add_game(f, "Osiem", std::string("8"));
     Client c(f);
     int redist_runs = 0;
+    bool launch_fails = true;  // pierwsza próba: Windows nie uruchamia instalatora (np. ramdysk)
     c.finalizer.set_redist_runner([&](const fs::path& exe, const std::wstring&, std::string_view id) {
         CHECK(exe.filename() == "vcredist_x86.exe");
         CHECK(id == "MSVC2017");
+        if (launch_fails) {
+            return app::RedistOutcome{app::RedistOutcome::Kind::failed, 0,
+                                      "Windows nie uruchomił instalatora jako administrator: atrapa"};
+        }
         ++redist_runs;
         return app::RedistOutcome{app::RedistOutcome::Kind::done, 0, "atrapa"};
     });
 
     auto v7 = c.actions.view(seven).value();
     auto v8 = c.actions.view(eight).value();
+    {
+        std::string notes;
+        app::InstallOptions o;
+        o.notice = [&](const std::string& n) { notes += n; };
+        REQUIRE_OK(c.actions.install(v7, o));
+        CHECK(notes.find("Biblioteka MSVC2017 nie zainstalowała się: Windows nie uruchomił") !=
+              std::string::npos);
+        REQUIRE_OK(c.actions.uninstall(c.actions.view(seven).value()));
+        launch_fails = false;
+        v7 = c.actions.view(seven).value();
+    }
     REQUIRE_OK(c.actions.install(v7));
     REQUIRE_OK(c.actions.install(v8));
     const fs::path redist = c.root.root / "redist" / "MSVC2017";

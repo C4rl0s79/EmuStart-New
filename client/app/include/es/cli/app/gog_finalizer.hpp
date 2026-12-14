@@ -40,14 +40,18 @@ public:
 
 // Program z UAC (`ShellExecuteExW` „runas”), czeka na koniec. `launched = false`: użytkownik odmówił w oknie
 // UAC.
+// Kod Windows `ERROR_CANCELLED`: gracz odmówił w oknie UAC (inne kody = Windows nie uruchomił programu).
+inline constexpr std::uint32_t kUacCancelled = 1223;
 struct ElevatedRun {
     bool launched = false;
     std::uint32_t exit_code = 0;
+    std::uint32_t error = kUacCancelled;  // gdy !launched: kod błędu Windows
 };
 using Elevate = std::function<ElevatedRun(const std::filesystem::path& exe, const std::wstring& arguments)>;
 
 struct RedistResult {
     bool pending = false;  // odmowa UAC: do ponowienia przy kolejnej instalacji
+    std::string failure;   // niepusty: redist się nie zainstalował (tekst dla gracza), ponowienie przy NAPRAW
     std::vector<std::string> log;
 };
 

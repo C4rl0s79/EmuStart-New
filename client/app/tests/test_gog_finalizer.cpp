@@ -62,7 +62,8 @@ struct Env {
     es::db::Database db = infra::open_client_db(dir.path / "klient" / "data" / "client.sqlite").value();
     FakeRegistry reg;
     bool allow_uac = true;
-    std::vector<std::string> imports;  // treść plików .reg przekazanych do „reg.exe”
+    std::uint32_t uac_error = kUacCancelled;  // gdy !allow_uac: odmowa albo błąd uruchomienia
+    std::vector<std::string> imports;         // treść plików .reg przekazanych do „reg.exe”
     fs::path app = dir.path / "klient" / "games" / "Gra";
     ScriptFolders user;
     GogFinalizer fin;
@@ -74,7 +75,7 @@ struct Env {
                   CHECK(exe.filename() == "reg.exe");
                   const std::wstring file = args.substr(8, args.size() - 9);  // import "<plik>"
                   if (!allow_uac) {
-                      return {};
+                      return {false, 0, uac_error};
                   }
                   imports.push_back(ascii(read_like_reg_exe(file)));
                   return {true, imports.back().empty() ? 1U : 0U};
@@ -175,6 +176,15 @@ TEST_CASE("GogFinalizer: odmowa UAC zostawia krok HKLM do ponowienia", "[fast][c
     CHECK(e.imports.size() == 1);  // odmowa: reg.exe nie startuje
 }
 
+TEST_CASE("GogFinalizer: blad uruchomienia reg.exe to blad, nie odmowa UAC", "[fast][client][gog]") {
+    Env e;
+    e.allow_uac = false;
+    e.uac_error = 1;  // ERROR_INVALID_FUNCTION (np. ramdysk)
+    const auto r = e.fin.finalize("gog:1001", e.info());
+    REQUIRE_FALSE(r.has_value());
+    CHECK(r.error().message.find("nie uruchomił reg.exe") != std::string::npos);
+}
+
 TEST_CASE("GogFinalizer: przerwana finalizacja cofnieta przed ponowieniem, zly skrypt to blad",
           "[fast][client][gog]") {
     Env e;
@@ -261,6 +271,7 @@ TEST_CASE("GogFinalizer: redist raz na komputer, odmowa UAC do ponowienia, niezn
     CHECK(runs == std::vector<std::wstring>{L"/install /quiet /norestart", L"/install /quiet /norestart"});
     REQUIRE(e.fin.run_redist("gogr:MSVC2017", dir).has_value());
     CHECK(runs.size() == 2);  // już zainstalowany: bez kolejnego UAC
+    CHECK(r->failure.empty());
     CHECK(slurp(e.root.data() / "logs" / "finalize-gogr-MSVC2017.log").find("kod 3010") != std::string::npos);
 
     // Nieznany redist i odrzucony podpis: gra instaluje się dalej, wpis w dzienniku, bez uruchamiania.
