@@ -189,8 +189,8 @@ TestCase {
              error: "GOG niedostępny: chunk ae4b95379ed8f65a00e99f852efde3d3", progress: "—"},
             {id: 27, kind: "gog_ingest", state: "failed", done: 0, total: 0, target: "1423049311",
              error: "niepoprawny adres meta buildu", progress: "—"},
-            {id: 31, kind: "gog_ingest", state: "running", done: 3, total: 5204, phase: "chunks",
-             target: "1719198803", error: "", progress: "3 z 5204"}])
+            {id: 31, kind: "gog_ingest", state: "running", done: 1073741824, total: 10737418240, phase: "chunks",
+             target: "1719198803", error: "", progress: ""}])
         var jobs = AdminState.jobs
         compare(jobs[0].what, "Pobieranie gry GOG: Kingdom Come: Deliverance")
         compare(jobs[0].stateText, "ponowi próbę")
@@ -198,16 +198,22 @@ TestCase {
         compare(jobs[1].what, "Pobieranie gry GOG 1423049311")  // gry nie ma na liście: numer
         compare(jobs[1].stateText, "nie udało się")
         compare(jobs[1].note, "GOG podał nieznany adres opisu wersji gry")
-        compare(jobs[2].progressText, "pliki: 3 z 5204")
+        compare(jobs[2].progressText, "dane: 1,0 GB z 10,0 GB")  // pobieranie GOG w bajtach (5e-14)
+        compare(jobs[2].fraction, 0.1)
+        compare(jobs[0].fraction, -1)  // bez znanego postępu: bez paska
         compare(jobs[2].note, "")
         compare(AdminState.activity[0].text,
                 "Pobieranie gry GOG: Kingdom Come: Deliverance — GOG nie odpowiada albo odmówił pobrania pliku; ponowię za chwilę")
         compare(AdminState.jobNoteText("coś nowego 0123456789abcdef0123 dla 1719198803"), "coś nowego dla")
         compare(AdminState.gogGameText("failed", "niepoprawny adres meta buildu"),
                 "błąd: GOG podał nieznany adres opisu wersji gry")
+        var running = AdminState.activity.filter(function (l) { return l.text.indexOf("dane: 1,0 GB z 10,0 GB") > 0 })
+        compare(running.length, 1)
+        compare(running[0].fraction, 0.1)
         var table = findChild(win.contentItem, "table_jobs")
         verify(table !== null)
         compare(table.columns[0].label, "Zadanie")
+        compare(table.columns[2].bar, "fraction")
         compare(table.columns[3].label, "Uwagi")
         AdminState.setSection("jobs", [])
         AdminState.setSection("goggames", [])

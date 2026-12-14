@@ -57,10 +57,28 @@ QString phase_label(const QString& phase) {
     static const QHash<QString, QString> kLabels{
         {"scan", "katalogi"},       {"content", "treść chunków"}, {"freeze", "przygotowanie listy"},
         {"delete", "usuwanie"},     {"owned", "lista gier"},      {"meta", "dane gier"},
-        {"start", "przygotowanie"}, {"v1", "stary format"},       {"chunks", "pliki"},
+        {"start", "przygotowanie"}, {"v1", "stary format"},       {"chunks", "dane"},
         {"finish", "publikacja"},   {"extras", "dodatki"},        {"checking", "sprawdzanie"},
         {"moving", "przenoszenie"}, {"cleaning", "sprzątanie"},   {"indexing", "kolejka gier"}};
     return kLabels.value(phase, phase);
+}
+
+// Postęp w bajtach (events.md §4.7): pobieranie GOG w fazie `chunks` i zadania liczone w bajtach.
+bool in_bytes(const QString& kind, const QString& phase) {
+    static const QStringList kBytes{"rom_index", "emu_ingest", "client_release_check"};
+    return kBytes.contains(kind) ||
+           (kind == QStringLiteral("gog_ingest") && phase == QStringLiteral("chunks"));
+}
+
+QString amount_text(qint64 v, bool bytes, const QLocale& pl) {
+    if (!bytes) {
+        return pl.toString(v);
+    }
+    constexpr double kGb = 1024.0 * 1024.0 * 1024.0;
+    constexpr double kMb = 1024.0 * 1024.0;
+    const auto b = static_cast<double>(v);
+    return b >= kGb ? pl.toString(b / kGb, 'f', 1) + QStringLiteral(" GB")
+                    : pl.toString(b / kMb, 'f', b >= 10 * kMb ? 0 : 1) + QStringLiteral(" MB");
 }
 
 QString duration_text(qint64 ms) {
@@ -526,21 +544,28 @@ void AdminState::rebuildActivity() {
             text += note.isEmpty() ? QStringLiteral(" — błąd, ponowię za chwilę")
                                    : QStringLiteral(" — ") + note + QStringLiteral("; ponowię za chwilę");
         } else {
+            const bool bytes = in_bytes(j.value(QStringLiteral("kind")).toString(), phase);
             if (!phase.isEmpty()) {
                 text += QStringLiteral(" — ") + phase_label(phase);
             }
             if (total > 0) {
-                text += QStringLiteral(": %1 z %2").arg(pl.toString(done), pl.toString(total));
+                text += QStringLiteral(": %1 z %2")
+                            .arg(amount_text(done, bytes, pl), amount_text(total, bytes, pl));
             }
-            const QString eta = etaText(t.done0, done, total, now - t.since);
+            const qint64 elapsed = now - t.since;
+            if (bytes && elapsed >= kEtaAfterMs && done > t.done0) {  // średnia od początku fazy
+                text += QStringLiteral(", ") + amount_text((done - t.done0) * 1000 / elapsed, true, pl) +
+                        QStringLiteral("/s");
+            }
+            const QString eta = etaText(t.done0, done, total, elapsed);
             if (!eta.isEmpty()) {
                 text += QStringLiteral(", ") + eta;
             }
         }
-        lines.push_back(QVariantMap{{"text", text}});
+        lines.push_back(QVariantMap{{"text", text}, {"fraction", j.value(QStringLiteral("fraction"), -1.0)}});
     }
     if (more > 0) {
-        lines.push_back(QVariantMap{{"text", QStringLiteral("i %1 innych").arg(more)}});
+        lines.push_back(QVariantMap{{"text", QStringLiteral("i %1 innych").arg(more)}, {"fraction", -1.0}});
     }
     track_ = std::move(seen);
     if (lines.isEmpty()) {
@@ -616,11 +641,20 @@ void AdminState::decorateJobs() {
         }
         const QString phase = j.value(QStringLiteral("phase")).toString();
         const qint64 total = j.value(QStringLiteral("total")).toLongLong();
-        QString progress = total > 0 ? progress_text(j.value(QStringLiteral("done")).toLongLong(), total)
+        const qint64 done = j.value(QStringLiteral("done")).toLongLong();
+        const bool bytes = in_bytes(j.value(QStringLiteral("kind")).toString(), phase);
+        const QLocale pl(QLocale::Polish);
+        QString progress = total > 0 ? QStringLiteral("%1 z %2").arg(amount_text(done, bytes, pl),
+                                                                     amount_text(total, bytes, pl))
                                      : QStringLiteral("—");
         if (!phase.isEmpty() && total > 0) {
             progress = phase_label(phase) + QStringLiteral(": ") + progress;
         }
+        const QString state = j.value(QStringLiteral("state")).toString();
+        const bool live = state == QStringLiteral("running") || state == QStringLiteral("paused") ||
+                          state == QStringLiteral("retry_wait");
+        j.insert(QStringLiteral("fraction"),
+                 live && total > 0 ? static_cast<double>(done) / static_cast<double>(total) : -1.0);
         j.insert(QStringLiteral("what"), what);
         j.insert(QStringLiteral("stateText"), jobStateText(j.value(QStringLiteral("state")).toString()));
         j.insert(QStringLiteral("progressText"), progress);
