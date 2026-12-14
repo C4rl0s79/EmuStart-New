@@ -26,6 +26,9 @@
 namespace es::srv::gog {
 
 inline constexpr std::size_t kMaxMetaBytes = std::size_t{16} << 20U;
+// Wpisy `depots` w meta buildu: wszystkie DLC ze sklepu × języki (Dying Light: 1107); do pakietu trafiają
+// tylko gra i posiadane DLC, ograniczone osobno przez `manifest::kMaxUnits` (5c-13).
+inline constexpr std::size_t kMaxMetaDepots = 8192;
 inline constexpr std::size_t kMaxDepotManifestBytes = std::size_t{256} << 20U;  // R5-03
 inline constexpr std::string_view kMetaPrefix = "https://cdn.gog.com/content-system/v2/meta/";
 inline constexpr std::string_view kManifestBase = "https://gog-cdn-fastly.gog.com/content-system/v2/meta/";

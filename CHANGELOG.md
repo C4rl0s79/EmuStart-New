@@ -5,6 +5,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-13 — meta buildu z ponad 1024 wpisami depotów (2026-12-14)
+
+Próba na żywo (Dying Light, 21 DLC, wybór użytkownika): pobieranie kończy się „meta buildu”, bo meta ma 1107 wpisów
+`depots` (wszystkie DLC ze sklepu × języki), a `parse_meta` przyjmował najwyżej `manifest::kMaxUnits` (1024 —
+limit jednostek indeksu pakietu). Do pakietu trafia 767 wpisów (433 manifesty). Zmienia: osobny limit wpisów
+`kMaxMetaDepots` = 8192 w `parse_meta` i `parse_v1_repository` (v1 też wymienia wszystkie DLC; meta i tak ≤ 16 MB);
+limit jednostek indeksu bez zmian. Test: 1107 wpisów przyjęte, ponad limit odrzucone.
+
+Czego NIE dotyka: limitu jednostek indeksu, wyboru depotów, klienta.
+
 ### Plan: 5c-12 — extras: wszystko pobierane, stare wersje gier czekają na decyzję w panelu (2026-12-14, decyzje użytkownika)
 
 Użytkownik: serwer ma sam pobierać wszystkie extras gry i jej posiadanych DLC; reguły pomijania z 5a-8 (instalatory,

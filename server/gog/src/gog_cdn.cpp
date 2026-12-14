@@ -158,7 +158,7 @@ std::optional<std::string> galaxy_path(std::string_view hex) {
 GogResult<BuildMeta> parse_meta(const json::value& v) {
     const json::object* o = v.if_object();
     const json::value* depots = o == nullptr ? nullptr : o->if_contains("depots");
-    if (depots == nullptr || !depots->is_array() || depots->get_array().size() > manifest::kMaxUnits) {
+    if (depots == nullptr || !depots->is_array() || depots->get_array().size() > kMaxMetaDepots) {
         return bad();
     }
     BuildMeta out;
@@ -458,7 +458,7 @@ GogResult<V1Repository> parse_v1_repository(const json::value& v, std::string_vi
     const json::value* product = o == nullptr ? nullptr : o->if_contains("product");
     const json::object* p = product == nullptr ? nullptr : product->if_object();
     const json::value* depots = p == nullptr ? nullptr : p->if_contains("depots");
-    if (depots == nullptr || !depots->is_array() || depots->get_array().size() > manifest::kMaxUnits) {
+    if (depots == nullptr || !depots->is_array() || depots->get_array().size() > kMaxMetaDepots) {
         return bad();
     }
     V1Repository out;

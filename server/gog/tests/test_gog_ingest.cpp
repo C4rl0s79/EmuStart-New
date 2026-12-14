@@ -565,6 +565,16 @@ TEST_CASE("GogIngest: sciezki, SFC bez chunkow, build v1, klucz jednostki", "[fa
     auto meta =
         parse_meta(json::value(json::object{{"installDirectory", "../x"}, {"depots", json::array{}}}));
     CHECK_FALSE(meta);
+    // 5c-13: meta z wieloma DLC ze sklepu (Dying Light: 1107 wpisów) przyjęte; ponad limit odrzucone.
+    const auto many = [](std::size_t n) {
+        json::array depots;
+        for (std::size_t i = 0; i < n; ++i) {
+            depots.push_back(json::object{{"productId", std::to_string(10 + (i % 32))}, {"manifest", kM1}});
+        }
+        return json::value(json::object{{"installDirectory", "Dying Light"}, {"depots", std::move(depots)}});
+    };
+    CHECK(parse_meta(many(1107)).value().depots.size() == 1107);
+    CHECK_FALSE(parse_meta(many(es::srv::gog::kMaxMetaDepots + 1)));
 
     MetaDepot d1{"10", {"en-US"}, {"64"}, false, kM1};
     MetaDepot d2{"10", {"de-DE"}, {"64"}, false, kM2};
