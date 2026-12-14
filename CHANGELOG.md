@@ -26,6 +26,11 @@ Zmienia też:
 - `GogIngest::chunks`: chunki grupowane według produktu depotu (gra, każde DLC osobno, zależności); `ensure` pobiera
   `secure_link` produktu, do którego należy depot.
 - Atrapa w testach: chunk tylko z DLC 20 leży pod adresem DLC 20 z jego własnym `secure_link`.
+- `server.cpp`: allowlista klienta CDN `*.gog.com` zamiast dwóch nazw. Po pierwszej poprawce Cyberpunk nadal stawał:
+  tymczasowe logowanie na serwerze testowym pokazało, że `secure_link` DLC 1256837418 (Phantom Liberty) podaje hosty
+  `gog-cdn-fastly-cp77.gog.com` i `gog-cdn-cp77.gcdn.co`, a klient odrzucał je przed połączeniem (259 z 259 prób).
+  Adresy pochodzą z odpowiedzi `content-system.gog.com` (TLS); `*.gcdn.co` nie jest dopuszczone (wspólna domena
+  dostawcy CDN), wystarcza host fastly pod `gog.com`.
 
 Czego NIE dotyka: meta v1 i chunków v1 (osobna ścieżka), manifestów depotów (stały host), zależności (open_link),
 klienta.
@@ -33,7 +38,10 @@ klienta.
 **Wykonanie (2026-12-14):** debug: 664 szybkie testy zielone; ASan: 66 testów `es_srv_gog` zielone; clang-tidy na
 `gog_ingest.cpp` bez uwag; lint sekretów, SQL i tekstów QML czyste. Nowe testy na starym kodzie: 16 z 66 testów
 `es_srv_gog` czerwonych. Na żywo sprawdzone tylko przyczyny (host meta Cyberpunka i właściciel brakującego chunka
-Kingdom Come); pełne pobranie obu gier po poprawce nie sprawdzone (Kingdom Come to ok. 92 GB).
+Kingdom Come); pełne pobranie obu gier po poprawce nie sprawdzone (Kingdom Come to ok. 92 GB). Allowlista:
+debug zbudowany, serwer testowy uruchomiony; pobierania po tej zmianie nie sprawdzone (użytkownik wyłączył serwer i
+prosi, by na razie nic nie pobierać). Hosty DLC Kingdom Come nie sprawdzone. Brak testu jednostkowego listy hostów
+(konfiguracja w `server.cpp`; dopasowanie `*.` ma testy w `libs/net`).
 
 ### Plan: 5e-12 — szczegóły gry bez wczytywania manifestu instalacji (2026-12-14)
 
