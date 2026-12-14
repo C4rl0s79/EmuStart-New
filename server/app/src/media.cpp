@@ -28,4 +28,25 @@ std::expected<std::string, api::ErrorCode> MediaService::read(const infra::Media
     return std::move(*bytes);
 }
 
+std::expected<api::MediaPlanPage, api::ErrorCode> MediaService::plan(std::int64_t user_id,
+                                                                     std::int64_t device_id,
+                                                                     std::size_t limit) {
+    auto page = store_->plan(user_id, device_id, limit);
+    if (!page) {
+        return std::unexpected(api::ErrorCode::internal);
+    }
+    return std::move(*page);
+}
+
+std::expected<void, api::ErrorCode> MediaService::report(std::int64_t device_id,
+                                                         const api::DeviceMediaReport& report,
+                                                         std::int64_t now_ms) {
+    auto r = store_->report(device_id, report, now_ms);
+    if (!r) {
+        return std::unexpected(r.error().code == infra::MediaErrc::invalid ? api::ErrorCode::validation_failed
+                                                                           : api::ErrorCode::internal);
+    }
+    return {};
+}
+
 }  // namespace es::srv::app

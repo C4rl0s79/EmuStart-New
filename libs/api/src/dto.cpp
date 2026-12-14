@@ -1747,9 +1747,130 @@ std::string to_json(const PlaySessionsResponse& v) {
     return dump(json::object{{"accepted", ids_value(v.accepted)}});
 }
 
+namespace {
+
+bool valid_media_ref(std::string_view s) noexcept {
+    return !s.empty() && s.size() <= 256 && std::ranges::all_of(s, [](char c) {
+        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' ||
+               c == '_' || c == '/' || c == '-';
+    });
+}
+
+MediaPlanSource read_plan_source(const json::value& v, const std::string& ptr) {
+    Scope o(v, ptr, {"type", "ref"});
+    MediaPlanSource out;
+    out.type = o->enum_of<MediaFetchSource>("type");
+    out.ref = o->str_opt("ref", valid_media_ref, "ref");
+    o.done();
+    return out;
+}
+
+MediaPlanItem read_plan_item(const json::value& v, const std::string& ptr) {
+    Scope o(v, ptr, {"game_id", "kind", "sha256", "variant", "sources"});
+    MediaPlanItem out;
+    out.game_id = o->id("game_id");
+    out.kind = o->enum_of<MediaKind>("kind");
+    out.sha256 = o->str("sha256", valid_sha256, "sha256");
+    out.variant = o->enum_of<MediaVariant>("variant");
+    out.sources = o->array("sources", 4, read_plan_source);
+    if (out.sources.empty() || out.sources.front().type != MediaFetchSource::server) {
+        invalid(ptr + "/sources", "pierwsze źródło to server");
+    }
+    o.done();
+    return out;
+}
+
+DeviceMediaItem read_device_media(const json::value& v, const std::string& ptr) {
+    Scope o(v, ptr, {"game_id", "kind", "sha256", "source"});
+    DeviceMediaItem out;
+    out.game_id = o->id("game_id");
+    out.kind = o->enum_of<MediaKind>("kind");
+    out.sha256 = o->str("sha256", valid_sha256, "sha256");
+    out.source = o->enum_of<MediaFetchSource>("source");
+    o.done();
+    return out;
+}
+
+}  // namespace
+
+ParseResult<MediaPlanPage> parse_media_plan_page(std::string_view body) noexcept {
+    return parse_dto<MediaPlanPage>(body, kMaxResponseBody, [](const json::value& v) {
+        Scope o(v, "", {"items", "next_cursor"});
+        MediaPlanPage out;
+        out.items = o->array("items", kMaxMediaPlanItems, read_plan_item);
+        o->require_present("next_cursor");
+        out.next_cursor = o->str_opt("next_cursor", valid_cursor, "next_cursor");
+        o.done();
+        return out;
+    });
+}
+
+ParseResult<DeviceMediaReport> parse_device_media_report(std::string_view body) noexcept {
+    return parse_dto<DeviceMediaReport>(
+        body, request_limit(RouteId::reportDeviceMedia), [](const json::value& v) {
+            Scope o(v, "", {"items"});
+            DeviceMediaReport out;
+            out.items = o->array("items", kMaxDeviceMediaItems, read_device_media);
+            if (out.items.empty()) {
+                invalid("/items", "co najmniej jedna pozycja");
+            }
+            o.done();
+            return out;
+        });
+}
+
+std::string to_json(const MediaPlanPage& v) {
+    json::array items;
+    items.reserve(v.items.size());
+    for (const MediaPlanItem& i : v.items) {
+        json::array sources;
+        for (const MediaPlanSource& s : i.sources) {
+            json::object so{{"type", to_string(s.type)}};
+            if (s.ref) {
+                so["ref"] = *s.ref;
+            }
+            sources.emplace_back(std::move(so));
+        }
+        items.emplace_back(json::object{{"game_id", i.game_id},
+                                        {"kind", to_string(i.kind)},
+                                        {"sha256", i.sha256},
+                                        {"variant", to_string(i.variant)},
+                                        {"sources", std::move(sources)}});
+    }
+    return dump(
+        json::object{{"items", std::move(items)},
+                     {"next_cursor", v.next_cursor ? json::value(*v.next_cursor) : json::value(nullptr)}});
+}
+
+std::string to_json(const DeviceMediaReport& v) {
+    json::array items;
+    items.reserve(v.items.size());
+    for (const DeviceMediaItem& i : v.items) {
+        items.emplace_back(json::object{{"game_id", i.game_id},
+                                        {"kind", to_string(i.kind)},
+                                        {"sha256", i.sha256},
+                                        {"source", to_string(i.source)}});
+    }
+    return dump(json::object{{"items", std::move(items)}});
+}
+
 // ================================================================================================ parsery
 bool is_media_mime(std::string_view s) noexcept {
     return s == "image/webp" || s == "image/png" || s == "image/jpeg";
+}
+
+ParseResult<std::size_t> parse_media_plan_query(std::string_view query) noexcept {
+    if (query.empty()) {
+        return kDefaultMediaPlanItems;
+    }
+    if (!query.starts_with("limit=") || query.find('&') != std::string_view::npos) {
+        return query_error(ErrorCode::bad_request, "", "dozwolony jest tylko parametr limit");
+    }
+    const auto n = query_int(query.substr(6));
+    if (!n || *n < 1 || *n > static_cast<std::int64_t>(kMaxMediaPlanItems)) {
+        return query_error(ErrorCode::validation_failed, "/limit", "liczba poza zakresem 1–5000");
+    }
+    return static_cast<std::size_t>(*n);
 }
 
 ParseResult<MediaVariant> parse_media_query(std::string_view query) noexcept {

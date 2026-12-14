@@ -601,6 +601,29 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
             res.body() = std::move(*bytes);
             return res;
         }
+        case api::RouteId::getMediaPlan: {
+            const auto limit = api::parse_media_plan_query(query);
+            if (!limit) {
+                return from_parse(limit);
+            }
+            const auto page = media_->plan(principal->user.id, principal->device.id, *limit);
+            if (!page) {
+                return problem(page.error());
+            }
+            Response res = json_response(bhttp::status::ok, api::to_json(*page));
+            res.set(bhttp::field::cache_control, "no-store");
+            return res;
+        }
+        case api::RouteId::reportDeviceMedia: {
+            const auto report = api::parse_device_media_report(req.body());
+            if (!report) {
+                return from_parse(report);
+            }
+            if (auto r = media_->report(principal->device.id, *report, now_()); !r) {
+                return problem(r.error());
+            }
+            return Response{bhttp::status::no_content, 11};
+        }
         case api::RouteId::getPackageIndex: {
             const auto pkg = decode_once(m->param("pkg").value_or(""));
             if (!pkg) {

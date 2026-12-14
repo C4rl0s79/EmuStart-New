@@ -22,6 +22,13 @@ public:
         std::string_view sha256_hex, api::MediaVariant variant);
     // `internal`, gdy pliku brak albo jego treść nie zgadza się z hashem.
     [[nodiscard]] std::expected<std::string, api::ErrorCode> read(const infra::MediaFile& file) const;
+    // Plan lokalnej kopii grafik urządzenia i raport, co już ma (ADR 0020); `internal` dla bazy.
+    [[nodiscard]] std::expected<api::MediaPlanPage, api::ErrorCode> plan(std::int64_t user_id,
+                                                                         std::int64_t device_id,
+                                                                         std::size_t limit);
+    [[nodiscard]] std::expected<void, api::ErrorCode> report(std::int64_t device_id,
+                                                             const api::DeviceMediaReport& report,
+                                                             std::int64_t now_ms);
 
 private:
     infra::MediaStore* store_;

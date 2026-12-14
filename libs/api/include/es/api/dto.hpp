@@ -322,6 +322,52 @@ struct UpdateCheckResponse {
     friend bool operator==(const UpdateCheckResponse&, const UpdateCheckResponse&) = default;
 };
 
+// ------------------------------------------------------------------- lokalna kopia grafik (ADR 0020)
+inline constexpr std::size_t kMaxMediaPlanItems = 5000;  // MediaPlanPage.items, `limit`
+inline constexpr std::size_t kDefaultMediaPlanItems = 1000;
+inline constexpr std::size_t kMaxDeviceMediaItems = 1000;  // DeviceMediaReport.items
+
+struct MediaPlanSource {
+    MediaFetchSource type = MediaFetchSource::server;
+    std::optional<std::string> ref;  // identyfikator u dostawcy; brak dla `server`
+
+    friend bool operator==(const MediaPlanSource&, const MediaPlanSource&) = default;
+};
+
+// Pozycja do pobrania: `sha256` = identyfikator grafiki (`GET /media/{sha256}?v=<variant>`).
+struct MediaPlanItem {
+    std::int64_t game_id = 0;
+    MediaKind kind = MediaKind::cover;
+    std::string sha256;
+    MediaVariant variant = MediaVariant::orig;
+    std::vector<MediaPlanSource> sources;  // 1–4, pierwsze zawsze `server`
+
+    friend bool operator==(const MediaPlanItem&, const MediaPlanItem&) = default;
+};
+
+struct MediaPlanPage {
+    std::vector<MediaPlanItem> items;
+    std::optional<std::string> next_cursor;  // w JSON zawsze obecne, `null` = koniec
+
+    friend bool operator==(const MediaPlanPage&, const MediaPlanPage&) = default;
+};
+
+// Grafika, którą urządzenie ma lokalnie (`sha256` jak w planie).
+struct DeviceMediaItem {
+    std::int64_t game_id = 0;
+    MediaKind kind = MediaKind::cover;
+    std::string sha256;
+    MediaFetchSource source = MediaFetchSource::server;
+
+    friend bool operator==(const DeviceMediaItem&, const DeviceMediaItem&) = default;
+};
+
+struct DeviceMediaReport {
+    std::vector<DeviceMediaItem> items;  // 1–1000
+
+    friend bool operator==(const DeviceMediaReport&, const DeviceMediaReport&) = default;
+};
+
 // ------------------------------------------------------------------------------------------ sesje gry
 inline constexpr std::size_t kMaxPlaySessions = 100;  // PlaySessionsRequest.sessions
 
@@ -810,6 +856,12 @@ struct Problem {
 // Zapytanie `GET /media/{sha256}`: puste → `orig`; nieznany albo powtórzony parametr → 400; zły wariant →
 // 422.
 [[nodiscard]] ParseResult<MediaVariant> parse_media_query(std::string_view query) noexcept;
+// `GET /me/media-plan`: tylko `limit` (1–5000, domyślnie 1000); serwer nie wydaje kursorów.
+[[nodiscard]] ParseResult<std::size_t> parse_media_plan_query(std::string_view query) noexcept;
+[[nodiscard]] ParseResult<MediaPlanPage> parse_media_plan_page(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<DeviceMediaReport> parse_device_media_report(std::string_view body) noexcept;
+[[nodiscard]] std::string to_json(const MediaPlanPage& v);
+[[nodiscard]] std::string to_json(const DeviceMediaReport& v);
 
 // Odpowiedzi (klient): limit `kMaxResponseBody`.
 [[nodiscard]] ParseResult<ServerInfo> parse_server_info(std::string_view body) noexcept;
