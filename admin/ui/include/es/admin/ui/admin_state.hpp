@@ -88,6 +88,10 @@ public:
     Q_INVOKABLE static QString gogSyncText(bool check, int jobs, int status, const QString& error);
     // Lista gier GOG: stan po polsku i rozmiar („—” bez wersji).
     Q_INVOKABLE static QString gogGameText(const QString& state, const QString& error);
+    // Zadania po polsku: stan i przyczyna błędu bez szczegółów technicznych (treść z serwera zostaje w
+    // logach).
+    Q_INVOKABLE static QString jobStateText(const QString& state);
+    Q_INVOKABLE static QString jobNoteText(const QString& detail);
     // `gog.auto_download`: 0 nic, 1 tylko aktualizacje pobranych, 2 wszystkie posiadane.
     Q_INVOKABLE static QString autoDownloadText(int mode);
     Q_INVOKABLE static QString sizeText(qint64 bytes);
@@ -155,6 +159,7 @@ private:
     void applySection(const QString& name, const QVariantList& items);
     void eventsLoop();
     void rebuildActivity();
+    void decorateJobs();  // pola do wyświetlenia: tytuł gry z `goggames_`, stan, postęp, uwagi
     void liveRefresh(const QString& kind, bool finished);
 
     QString connection_ = QStringLiteral("connecting");

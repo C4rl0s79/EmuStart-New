@@ -5,6 +5,29 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5e-13 — zakładka Zadania i pasek pracy w panelu po ludzku (2026-12-14, prośba użytkownika)
+
+Użytkownik: „zmień te napisy w zadaniach na coś, co może zrozumieć człowiek”. Tabela Zadania pokazuje surowe nazwy
+z serwera (`gog_ingest`, `retry_wait`, same liczby), gry jako numery GOG, a przyczyny błędu wcale; pasek pracy
+pisze „Pobieranie gry GOG 1719198803 — błąd, ponowię za chwilę”.
+
+Zmienia (tylko panel, `admin_state.cpp` + `AdminMain.qml`):
+- wiersz zadania dostaje pola do wyświetlenia: „Zadanie” (rodzaj po polsku i tytuł gry z listy Gry GOG, numer tylko
+  gdy tytułu nie ma), „Stan” po polsku, „Postęp” z fazą, „Uwagi” z przyczyną błędu zrozumiałą bez znajomości kodu
+  (np. „GOG nie odpowiada albo odmówił pobrania pliku”, „nie udało się zapisać na dysku serwera”); hashe i numery
+  techniczne z treści błędu usunięte;
+- pasek pracy: tytuł gry zamiast numeru, przy ponawianiu krótka przyczyna;
+- testy QML: tabela i pasek z tytułem, stanem i uwagą; nieznany błąd bez hashy.
+
+- sekcja Gry GOG: „błąd: …” tym samym zdaniem dla człowieka (np. zamiast „niepoprawny adres meta buildu”).
+
+Czego NIE dotyka: treści błędów zapisywanych przez serwer (zostają techniczne dla logów i diagnozy), API, klienta.
+
+**Wykonanie (2026-12-14):** debug: 664 szybkie testy zielone; testy QML 37/37 (nowy `test_jobs_human_text`); lint
+sekretów, SQL i tekstów QML czyste. clang-tidy nie obejmuje panelu (baza kompilacji tidy bez Qt), ASan nie
+uruchomiony (panel poza presetem ASan). Panel z nową wersją uruchomiony przy serwerze testowym; wyglądu tabeli na
+żywo nie sprawdziłem.
+
 ### Plan: 5c-6 — Cyberpunk 2077 i Kingdom Come: host meta gry i chunki DLC (2026-12-14)
 
 Na drugim koncie testowym Cyberpunk 2077 kończy się „błąd: niepoprawny adres meta buildu”. GOG podaje dla tej gry

@@ -6,8 +6,10 @@
 #include <QHash>
 #include <QLocale>
 #include <QMetaObject>
+#include <QRegularExpression>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <utility>
 
@@ -155,15 +157,17 @@ public:
             if (!report(r))
                 return;
             for (const auto& x : *r) {
-                out.push_back(QVariantMap{{"id", QVariant::fromValue<qint64>(x.id)},
-                                          {"kind", qs(std::string(api::to_string(x.kind)))},
-                                          {"state", qs(std::string(api::to_string(x.state)))},
-                                          {"done", QVariant::fromValue<qint64>(x.progress_done)},
-                                          {"total", QVariant::fromValue<qint64>(x.progress_total)},
-                                          {"phase", qs(x.progress_phase.value_or(std::string{}))},
-                                          {"target", qs(x.target.value_or(std::string{}))},
-                                          {"next", QVariant::fromValue<qint64>(x.next_run_at.value_or(0))},
-                                          {"progress", progress_text(x.progress_done, x.progress_total)}});
+                out.push_back(
+                    QVariantMap{{"id", QVariant::fromValue<qint64>(x.id)},
+                                {"kind", qs(std::string(api::to_string(x.kind)))},
+                                {"state", qs(std::string(api::to_string(x.state)))},
+                                {"done", QVariant::fromValue<qint64>(x.progress_done)},
+                                {"total", QVariant::fromValue<qint64>(x.progress_total)},
+                                {"phase", qs(x.progress_phase.value_or(std::string{}))},
+                                {"target", qs(x.target.value_or(std::string{}))},
+                                {"error", x.error ? qs(x.error->detail.value_or(std::string{})) : QString()},
+                                {"next", QVariant::fromValue<qint64>(x.next_run_at.value_or(0))},
+                                {"progress", progress_text(x.progress_done, x.progress_total)}});
             }
         } else if (section == QStringLiteral("settings")) {
             auto r = client_->settings();
@@ -362,6 +366,55 @@ QString AdminState::autoDownloadText(int mode) {
     }
 }
 
+QString AdminState::jobStateText(const QString& state) {
+    static const QHash<QString, QString> kStates{{"queued", "w kolejce"},     {"running", "trwa"},
+                                                 {"paused", "wstrzymane"},    {"retry_wait", "ponowi próbę"},
+                                                 {"failed", "nie udało się"}, {"completed", "zakończone"},
+                                                 {"cancelled", "anulowane"}};
+    return kStates.value(state, state);
+}
+
+// Treść błędu z serwera (krótki opis techniczny, np. „GOG niedostępny: chunk <md5>”) → zdanie dla człowieka.
+QString AdminState::jobNoteText(const QString& detail) {
+    if (detail.isEmpty()) {
+        return {};
+    }
+    struct Rule {
+        const char* prefix;
+        const char* text;
+    };
+    static constexpr std::array<Rule, 14> kRules{{
+        {"GOG niedostępny", "GOG nie odpowiada albo odmówił pobrania pliku"},
+        {"konto GOG wymaga logowania", "konto GOG wymaga ponownego logowania (sekcja GOG → ZALOGUJ)"},
+        {"baza", "błąd bazy danych serwera"},
+        {"zapis", "nie udało się zapisać na dysku serwera"},
+        {"magazyn", "nie udało się zapisać na dysku serwera"},
+        {"secure_link", "GOG nie wydał adresu pobierania"},
+        {"open_link", "GOG nie wydał adresu pobierania bibliotek"},
+        {"niepoprawny adres meta", "GOG podał nieznany adres opisu wersji gry"},
+        {"meta buildu", "nie udało się pobrać opisu wersji gry"},
+        {"lista buildów", "nie udało się pobrać listy wersji gry"},
+        {"build zniknął", "GOG wycofał tę wersję gry; sprawdź build jeszcze raz"},
+        {"chunk", "pobrany plik jest uszkodzony"},
+        {"wycinek SFC", "pobrany plik jest uszkodzony"},
+        {"extras", "nie udało się pobrać dodatków"},
+    }};
+    for (const Rule& r : kRules) {
+        if (detail.startsWith(QString::fromUtf8(r.prefix))) {
+            return QString::fromUtf8(r.text);
+        }
+    }
+    if (detail.contains(QStringLiteral("manifest")) || detail.contains(QStringLiteral("stan pobierania")) ||
+        detail.contains(QStringLiteral("repozytorium")) ||
+        detail.contains(QStringLiteral("repository.json")) || detail.contains(QStringLiteral("files.bin")) ||
+        detail.contains(QStringLiteral("SFC"))) {
+        return QStringLiteral("nie udało się odczytać listy plików gry");
+    }
+    // Nieznany opis: bez hashy i długich numerów.
+    static const QRegularExpression kIds(QStringLiteral("\\s*\\b[0-9a-f]{16,}\\b|\\s*\\b\\d{8,}\\b"));
+    return QString(detail).remove(kIds).trimmed();
+}
+
 QString AdminState::gogGameText(const QString& state, const QString& error) {
     if (state == QStringLiteral("ingested")) {
         return QStringLiteral("pobrana");
@@ -379,7 +432,7 @@ QString AdminState::gogGameText(const QString& state, const QString& error) {
         return QStringLiteral("nowy build do pobrania");
     }
     if (state == QStringLiteral("failed")) {
-        return QStringLiteral("błąd: ") + error;
+        return QStringLiteral("błąd: ") + jobNoteText(error);
     }
     return QStringLiteral("nie pobrana");
 }
@@ -459,11 +512,7 @@ void AdminState::rebuildActivity() {
             ++more;
             continue;
         }
-        QString text = kind_label(j.value(QStringLiteral("kind")).toString());
-        const QString target = j.value(QStringLiteral("target")).toString();
-        if (!target.isEmpty()) {
-            text += QStringLiteral(" ") + target;
-        }
+        QString text = j.value(QStringLiteral("what")).toString();
         const qint64 next = j.value(QStringLiteral("next")).toLongLong();
         if (state == QStringLiteral("queued") && next > now + 60'000) {
             text += QStringLiteral(" — zaplanowane na ") +
@@ -473,7 +522,9 @@ void AdminState::rebuildActivity() {
         } else if (state == QStringLiteral("paused")) {
             text += QStringLiteral(" — wstrzymane");
         } else if (state == QStringLiteral("retry_wait")) {
-            text += QStringLiteral(" — błąd, ponowię za chwilę");
+            const QString note = j.value(QStringLiteral("note")).toString();
+            text += note.isEmpty() ? QStringLiteral(" — błąd, ponowię za chwilę")
+                                   : QStringLiteral(" — ") + note + QStringLiteral("; ponowię za chwilę");
         } else {
             if (!phase.isEmpty()) {
                 text += QStringLiteral(" — ") + phase_label(phase);
@@ -548,6 +599,38 @@ void AdminState::setMessage(const QString& m) {
     }
 }
 
+void AdminState::decorateJobs() {
+    QHash<QString, QString> titles;
+    for (const QVariant& g : goggames_) {
+        const QVariantMap m = g.toMap();
+        titles.insert(m.value(QStringLiteral("productId")).toString(),
+                      m.value(QStringLiteral("title")).toString());
+    }
+    for (QVariant& v : jobs_) {
+        QVariantMap j = v.toMap();
+        QString what = kind_label(j.value(QStringLiteral("kind")).toString());
+        const QString target = j.value(QStringLiteral("target")).toString();
+        if (!target.isEmpty()) {
+            const QString title = titles.value(target);
+            what += title.isEmpty() ? QStringLiteral(" ") + target : QStringLiteral(": ") + title;
+        }
+        const QString phase = j.value(QStringLiteral("phase")).toString();
+        const qint64 total = j.value(QStringLiteral("total")).toLongLong();
+        QString progress = total > 0 ? progress_text(j.value(QStringLiteral("done")).toLongLong(), total)
+                                     : QStringLiteral("—");
+        if (!phase.isEmpty() && total > 0) {
+            progress = phase_label(phase) + QStringLiteral(": ") + progress;
+        }
+        j.insert(QStringLiteral("what"), what);
+        j.insert(QStringLiteral("stateText"), jobStateText(j.value(QStringLiteral("state")).toString()));
+        j.insert(QStringLiteral("progressText"), progress);
+        j.insert(QStringLiteral("note"), jobNoteText(j.value(QStringLiteral("error")).toString()));
+        v = j;
+    }
+    emit jobsChanged();
+    rebuildActivity();
+}
+
 void AdminState::applySection(const QString& name, const QVariantList& items) {
     if (name == QStringLiteral("requests")) {
         requests_ = items;
@@ -563,8 +646,7 @@ void AdminState::applySection(const QString& name, const QVariantList& items) {
         emit devicesChanged();
     } else if (name == QStringLiteral("jobs")) {
         jobs_ = items;
-        emit jobsChanged();
-        rebuildActivity();
+        decorateJobs();
     } else if (name == QStringLiteral("settings")) {
         settings_ = items;
         emit settingsChanged();
@@ -574,6 +656,7 @@ void AdminState::applySection(const QString& name, const QVariantList& items) {
     } else if (name == QStringLiteral("goggames")) {
         goggames_ = items;
         emit goggamesChanged();
+        decorateJobs();  // tytuły gier w zadaniach
     } else if (name == QStringLiteral("gog")) {
         gog_ = items.value(0).toMap();
         emit gogChanged();

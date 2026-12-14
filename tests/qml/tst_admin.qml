@@ -180,6 +180,39 @@ TestCase {
         tryVerify(function () { return !bar.visible })
     }
 
+    // Zadania po ludzku (5e-13): tytuł gry zamiast numeru, stan po polsku, przyczyna błędu bez hashy.
+    function test_jobs_human_text() {
+        AdminState.setSection("goggames", [{title: "Kingdom Come: Deliverance", productId: "1719198803", build: "—",
+                                            size: "—", state: "ingesting", stateText: "pobieranie"}])
+        AdminState.setSection("jobs", [
+            {id: 29, kind: "gog_ingest", state: "retry_wait", done: 0, total: 0, phase: "start", target: "1719198803",
+             error: "GOG niedostępny: chunk ae4b95379ed8f65a00e99f852efde3d3", progress: "—"},
+            {id: 27, kind: "gog_ingest", state: "failed", done: 0, total: 0, target: "1423049311",
+             error: "niepoprawny adres meta buildu", progress: "—"},
+            {id: 31, kind: "gog_ingest", state: "running", done: 3, total: 5204, phase: "chunks",
+             target: "1719198803", error: "", progress: "3 z 5204"}])
+        var jobs = AdminState.jobs
+        compare(jobs[0].what, "Pobieranie gry GOG: Kingdom Come: Deliverance")
+        compare(jobs[0].stateText, "ponowi próbę")
+        compare(jobs[0].note, "GOG nie odpowiada albo odmówił pobrania pliku")
+        compare(jobs[1].what, "Pobieranie gry GOG 1423049311")  // gry nie ma na liście: numer
+        compare(jobs[1].stateText, "nie udało się")
+        compare(jobs[1].note, "GOG podał nieznany adres opisu wersji gry")
+        compare(jobs[2].progressText, "pliki: 3 z 5204")
+        compare(jobs[2].note, "")
+        compare(AdminState.activity[0].text,
+                "Pobieranie gry GOG: Kingdom Come: Deliverance — GOG nie odpowiada albo odmówił pobrania pliku; ponowię za chwilę")
+        compare(AdminState.jobNoteText("coś nowego 0123456789abcdef0123 dla 1719198803"), "coś nowego dla")
+        compare(AdminState.gogGameText("failed", "niepoprawny adres meta buildu"),
+                "błąd: GOG podał nieznany adres opisu wersji gry")
+        var table = findChild(win.contentItem, "table_jobs")
+        verify(table !== null)
+        compare(table.columns[0].label, "Zadanie")
+        compare(table.columns[3].label, "Uwagi")
+        AdminState.setSection("jobs", [])
+        AdminState.setSection("goggames", [])
+    }
+
     function test_gog_games_section() {
         verify(AdminState.autoDownloadText(0).indexOf("POBIERZ") >= 0)
         verify(AdminState.autoDownloadText(1).startsWith("tylko aktualizacje pobranych gier"))
