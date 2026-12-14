@@ -98,14 +98,33 @@ MResult<EsManifest> merge_units(const EsIndex& index, const Selection& selection
     std::ranges::sort(dlc_ids, {}, numeric_key);
     dlc_ids.erase(std::ranges::unique(dlc_ids).begin(), dlc_ids.end());
 
-    const auto priority = [&](const IndexUnit& u) -> std::size_t {
-        if (u.product_id && !base.empty() && *u.product_id != base) {
-            return 3 + static_cast<std::size_t>(std::ranges::find(dlc_ids, *u.product_id) - dlc_ids.begin());
-        }
+    // Język w obrębie produktu (gry albo jednego DLC): bez języka 0 < języki dodatkowe w kolejności wyboru
+    // (wcześniejszy wyżej) < język główny. GOG ma osobny depot DLC na każdy język, z innym
+    // `goggame-<id>.info`.
+    const std::size_t n = selection.languages.size();
+    const auto language_rank = [&](const IndexUnit& u) -> std::size_t {
         if (u.languages.empty()) {
             return 0;
         }
-        return contains_ci(u.languages, selection.primary_language) ? 2 : 1;
+        if (contains_ci(u.languages, selection.primary_language)) {
+            return n + 1;
+        }
+        std::size_t best = 0;
+        for (std::size_t i = 0; i < n; ++i) {
+            if (contains_ci(u.languages, selection.languages[i])) {
+                best = std::max(best, n - i);
+            }
+        }
+        return best;
+    };
+    const auto priority = [&](const IndexUnit& u) -> std::size_t {
+        const std::size_t lang = language_rank(u);
+        if (u.product_id && !base.empty() && *u.product_id != base) {
+            const auto rank =
+                static_cast<std::size_t>(std::ranges::find(dlc_ids, *u.product_id) - dlc_ids.begin());
+            return ((1 + rank) * (n + 2)) + lang;
+        }
+        return lang;
     };
 
     // Deterministycznie: jednostki w kolejności klucza.

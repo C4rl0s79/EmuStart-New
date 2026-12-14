@@ -92,7 +92,7 @@ Wybór emulatora dla gry **nie** jest w indeksie, bo zależy od konta (`/games/{
 
 ## 6. Wybór i scalanie jednostek (`select_units`, `merge_units`)
 - **Wybór:** jednostka bez `languages` zawsze; z `languages` tylko, gdy przecina się z wybranymi językami; `product_id` DLC tylko, gdy DLC jest wybrane; `os = windows` (serwer i tak pobiera tylko depoty Windows, ADR 0001).
-- **Priorytet przy kolizji ścieżki** (ten sam `fold(path)`): baza bez języka < baza z językiem (język główny wygrywa z dodatkowymi) < DLC w kolejności `product_id`. Wyższy priorytet wygrywa.
+- **Priorytet przy kolizji ścieżki** (ten sam `fold(path)`): baza < DLC w kolejności `product_id`; w obrębie gry i każdego DLC: bez języka < języki dodatkowe w kolejności wyboru (wcześniejszy wyżej) < język główny. Wyższy priorytet wygrywa. GOG ma osobny depot DLC na każdy język, każdy z innym `goggame-<id>.info` (Dying Light, 5c-15).
 - **Remis:** równy priorytet i różna treść → błąd `ambiguous_path`. Założenie do potwierdzenia na przypadkach z `test_depot_conflicts.py` GogGui.
 - **Wynik:** manifest instalacji w postaci kanonicznej z `unit.kind = files`, `unit.key = "install"`.
 

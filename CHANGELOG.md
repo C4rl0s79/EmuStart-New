@@ -5,6 +5,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-15 — scalanie depotów DLC w kilku językach (2026-12-14)
+
+Próba na żywo (Dying Light, ZAINSTALUJ z dwoma językami): „scalanie jednostek: ambiguous_path”. GOG ma osobny depot
+każdego DLC na każdy język, każdy z własnym `goggame-<dlc>.info`; DLC miało jeden priorytet bez względu na język, więc
+dwa języki = remis z różną treścią. Przy trzech językach remis był też między dwoma dodatkowymi.
+
+Zmienia (`merge_units`, spec §6): w obrębie gry i każdego DLC bez języka < języki dodatkowe w kolejności wyboru
+(wcześniejszy wyżej) < język główny; DLC nadal nad bazą, w kolejności `product_id`. Symulacja na indeksie Dying Light
+(1, 2, 3, 5 języków): 0 kolizji (wcześniej 21 przy 2, 42 przy 3).
+
+Czego NIE dotyka: wyboru jednostek, serwera, formatu indeksu, remisu bez języków (nadal `ambiguous_path`).
+
+**Wykonanie (2026-12-14):** jak w planie. Test: trzy depoty jednego DLC (de/en/pl) — wygrywa główny, potem kolejność
+wyboru. Debug fast 679/679, ASan `es_manifest`, clang-tidy `plan.cpp`. Klient testowy podmieniony; ZAINSTALUJ Dying Light
+na żywo jeszcze niesprawdzone.
+
 ### Plan: ETAPY.md — opis extras zgodny z 5c-12 (2026-12-14)
 
 Zmienia: dwa zdania w wierszu Etapu 5 (`docs/plan/ETAPY.md`) o klasyfikatorze extras — po decyzji użytkownika nic nie

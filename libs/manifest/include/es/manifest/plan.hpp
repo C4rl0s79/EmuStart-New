@@ -28,8 +28,9 @@ struct Selection {
 [[nodiscard]] std::vector<IndexUnit> select_units(const EsIndex& index, const Selection& selection);
 
 // Scala manifesty wybranych jednostek w manifest instalacji (`unit = {files, "install"}`). Kolizja ścieżek:
-// wyższy priorytet wygrywa (baza bez języka < baza z językiem dodatkowym < baza z językiem głównym < DLC
-// w kolejności rosnącego product_id); równy priorytet i różna treść → `ambiguous_path`.
+// wyższy priorytet wygrywa (baza < DLC w kolejności rosnącego product_id; w obrębie gry i każdego DLC: bez
+// języka < języki dodatkowe w kolejności `languages` (wcześniejszy wyżej) < język główny); równy priorytet
+// i różna treść → `ambiguous_path`.
 [[nodiscard]] MResult<EsManifest> merge_units(const EsIndex& index, const Selection& selection,
                                               const std::vector<std::pair<IndexUnit, EsManifest>>& units);
 
