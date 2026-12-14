@@ -116,12 +116,41 @@ TEST_CASE("Kanal zdarzen: hello synchronizuje, library.delta dopisuje gre, uniew
     CHECK(pump_until([&] { return c.cache.count().value() == 2; }));  // `library.delta`
     CHECK(c.cache.rev().value() == lib.rev());
 
+    // Wylogowany (albo wygasły) token kanału: 4001 to `token_expired`, nie unieważnienie; po odświeżeniu
+    // tokenu nowe połączenie działa.
+    REQUIRE(
+        c.session.send(net::Request{bhttp::verb::post, "/api/v1/auth/logout", {}, std::nullopt}).has_value());
+    {
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+        std::optional<app::ClientErrc> code;
+        while (!code && std::chrono::steady_clock::now() < until) {
+            const auto r = app::pump_event(events, c.sync, std::chrono::milliseconds(200));
+            if (!r) {
+                code = r.error().code;
+            }
+        }
+        REQUIRE(code.has_value());
+        CHECK(*code == app::ClientErrc::token_expired);
+    }
+    REQUIRE(c.session.refresh(std::nullopt).has_value());
+    net::EventsClient again({{"127.0.0.1", f.port()}}, ident.spki_sha256, ident.host);
+    REQUIRE(again.connect(c.session.access_token().value()).has_value());
+    lib.add("Gamma");
+    {
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+        while (c.cache.count().value() != 3 && std::chrono::steady_clock::now() < until) {
+            const auto r = app::pump_event(again, c.sync, std::chrono::milliseconds(200));
+            REQUIRE(r.has_value());
+        }
+        CHECK(c.cache.count().value() == 3);
+    }
+
     REQUIRE(f.call(bhttp::verb::delete_, "devices/" + std::to_string(id.device_id)).result() ==
             bhttp::status::no_content);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
     bool ended = false;
     while (!ended && std::chrono::steady_clock::now() < deadline) {
-        const auto r = app::pump_event(events, c.sync, std::chrono::milliseconds(200));
+        const auto r = app::pump_event(again, c.sync, std::chrono::milliseconds(200));
         ended = (r && *r == app::EventsState::revoked) || (!r && r.error().code == app::ClientErrc::rejected);
     }
     CHECK(ended);

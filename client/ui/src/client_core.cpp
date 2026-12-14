@@ -353,7 +353,13 @@ void ClientCore::pumpEvents() {
         auto r = app::pump_event(*events_, *sync_, std::chrono::milliseconds(1));
         if (!r) {
             events_.reset();  // ponowne połączenie za `kReconnect`; `hello` dogoni bibliotekę
-            if (r.error().code == app::ClientErrc::rejected) {
+            bool revoked = r.error().code == app::ClientErrc::rejected;
+            if (r.error().code == app::ClientErrc::token_expired) {
+                // 4001 (docs/api/events.md): nowy token; dopiero 401 z `/auth/token` znaczy unieważnienie.
+                auto fresh = session_->refresh(std::nullopt);
+                revoked = !fresh && fresh.error().code == app::ClientErrc::rejected;
+            }
+            if (revoked) {
                 emit phaseChanged(
                     QStringLiteral("enroll"),
                     QStringLiteral("Urządzenie zostało unieważnione. Zarejestruj je ponownie."));
