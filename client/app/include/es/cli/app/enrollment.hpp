@@ -28,6 +28,7 @@ enum class ClientErrc {
     denied,        // zgłoszenie odrzucone przez administratora
     expired,       // zgłoszenie wygasło bez decyzji
     cancelled,
+    token_lost,    // zatwierdzone, ale token urządzenia (wydawany raz, R3-06) nie dotarł do klienta
     protocol,      // odpowiedź spoza kontraktu
     storage,       // błąd lokalnej bazy klienta
     disk,          // błąd plików na dysku klienta

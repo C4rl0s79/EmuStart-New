@@ -5,6 +5,30 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: poprawki z przeglądu zgłoszeń (2026-12-14, decyzja użytkownika)
+
+- AUTH-001: rejestracja po weryfikacji hasła (bez blokady bazy) sprawdza też, że hash hasła się nie zmienił;
+  test: zmiana hasła w trakcie `verify` → 401.
+- AUTH-002: bez zmiany protokołu (token urządzenia wydawany raz, R3-06 — decyzja użytkownika). Klient, który dostał
+  „zatwierdzone” bez tokenu, mówi graczowi dokładnie, co się stało i co zrobić (nowy kod błędu
+  `ClientErrc::token_lost`, osobny komunikat w UI).
+- PROC-001: błąd `ResumeThread` kończy proces gry i zwraca błąd uruchomienia.
+- PROC-002: `GameProcess::wait` odróżnia limit czasu od błędu Windows (błąd z kodem zamiast `false`), więc pętla
+  launchera nie kręci się bez końca na 100% CPU.
+- WIN-001: `data_dir` z pliku konfiguracji zamieniany na ścieżkę jako UTF-8 (`std::u8string`, jak reszta serwera);
+  test z polskimi znakami.
+- SEC-001: bez zmiany zachowania; komentarz przy `safe_join`, że sprawdzenie jest tylko leksykalne (pliki gier
+  chroni `no_reparse` w instalatorze, R4-07).
+- DOC-001: README (stan etapów) i nieaktualny komentarz w `CMakeLists.txt`.
+
+Czego NIE dotyka: protokołu rejestracji, wyścigu sprawdzenie–zapis przy junction (wymaga uchwytów z
+`FILE_FLAG_OPEN_REPARSE_POINT`, osobny krok), zamian ścieżek po stronie klienta.
+
+**Wykonanie (2026-12-14):** zrobione; debug 660/660, ASan dla serwera (app, main) i `cli_infra` 42/42, clang-tidy
+i linty czyste. Testy AUTH-001 i WIN-001 sprawdzone też na kodzie sprzed poprawki: tam padają. Bez testu:
+PROC-001/002 (błędu `ResumeThread` i portu zakończenia nie da się wywołać w teście bez podmiany API Windows) i
+komunikat AUTH-002 w oknie rejestracji.
+
 ### Plan: 5e-5 — extras w kliencie (2026-12-14, decyzje użytkownika z 2026-12-12)
 
 Serwer już podaje extras jako pakiet `gogx:<pid>`: pliki `extras/<nazwa>` czytane wprost z folderu extras

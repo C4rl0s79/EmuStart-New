@@ -51,7 +51,7 @@ TEST_CASE("GameProcess: czeka na potomka, ktory zyje dluzej niz rodzic", "[fast]
     const fs::path marker = dir / "znacznik z spacja.txt";
     auto p = GameProcess::start(ES_LAUNCH_PROBE, {marker.wstring(), L"a b", L"c\"d"}, dir);
     REQUIRE(p.has_value());
-    CHECK(p->wait(std::chrono::seconds(20)));
+    CHECK(p->wait(std::chrono::seconds(20)).value());
     std::wifstream in(marker);
     std::wstring got;
     std::getline(in, got);
@@ -60,8 +60,8 @@ TEST_CASE("GameProcess: czeka na potomka, ktory zyje dluzej niz rodzic", "[fast]
 
     auto quick = GameProcess::start(ES_LAUNCH_PROBE, {(dir / "drugi.txt").wstring()}, dir);
     REQUIRE(quick.has_value());
-    CHECK_FALSE(quick->wait(std::chrono::milliseconds(50)));  // potomek jeszcze śpi
-    CHECK(quick->wait(std::chrono::seconds(20)));
+    CHECK_FALSE(quick->wait(std::chrono::milliseconds(50)).value());  // potomek jeszcze śpi: limit, nie błąd
+    CHECK(quick->wait(std::chrono::seconds(20)).value());
     CHECK(fs::exists(dir / "drugi.txt"));
 
     CHECK_FALSE(GameProcess::start(dir / "brak.exe", {}, dir).has_value());

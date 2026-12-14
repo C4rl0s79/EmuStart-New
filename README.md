@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <img alt="Status" src="https://img.shields.io/badge/status-w%20budowie%20(etap%202%2F8)-F2C14E?labelColor=17261C">
+  <img alt="Status" src="https://img.shields.io/badge/status-w%20budowie%20(etap%205%2F8)-F2C14E?labelColor=17261C">
   <img alt="Platforma" src="https://img.shields.io/badge/platforma-Windows-9CC26A?labelColor=17261C">
   <img alt="C++" src="https://img.shields.io/badge/C%2B%2B-23-9CC26A?labelColor=17261C">
   <img alt="Qt" src="https://img.shields.io/badge/Qt-6%20%2F%20QML-9CC26A?labelColor=17261C">
@@ -57,9 +57,9 @@ ctest --preset windows-msvc-debug -L fast
 |---|---|---|
 | 0–1 | Audyt i architektura | ✅ |
 | 2 | Repozytorium, szkielet, CI | ✅ |
-| 3 | Serwer core | ⏳ następny |
-| 4 | Klient core i szkielet UI | |
-| 5 | GOG | |
+| 3 | Serwer core | ✅ |
+| 4 | Klient core i szkielet UI | ✅ |
+| 5 | GOG | ⏳ w toku |
 | 6 | Steam i emulacja | |
 | 7 | UI, grafiki, wydajność | |
 | 8 | Utwardzenie i wydanie | |

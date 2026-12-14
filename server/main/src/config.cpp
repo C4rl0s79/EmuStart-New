@@ -105,7 +105,9 @@ std::expected<ServerConfig, std::string> parse_config(std::string_view text) {
         if (dir == nullptr) {
             bad("data_dir", "pole wymagane");
         }
-        cfg.data_dir = std::filesystem::path(text_of(*dir, "data_dir", 1024));
+        // Tekst JSON to UTF-8; wąski `std::string` MSVC czytałby w stronie kodowej ANSI (WIN-001).
+        const std::string d = text_of(*dir, "data_dir", 1024);
+        cfg.data_dir = std::filesystem::path(std::u8string(d.begin(), d.end()));
         if (!cfg.data_dir.is_absolute()) {
             bad("data_dir", "wymagana ścieżka bezwzględna");
         }
