@@ -9,6 +9,7 @@ Item {
     height: 720
 
     Component { id: detailsC; GameDetails { anchors.fill: parent } }
+    Component { id: narrowC; GameDetails { width: 700; height: 600 } }
     Component { id: enrollC; EnrollScreen { anchors.fill: parent } }
 
     SignalSpy { id: spy }
@@ -49,6 +50,17 @@ Item {
             compare(visibleActions(busy), ["cancel"])
             var paused = details({gameId: 5, package: "gog:7", state: "installing", description: ""}, false)
             compare(visibleActions(paused), ["resume"])
+
+            // Wąskie okno: wszystkie przyciski mieszczą się w szerokości (zawijanie), WRÓĆ też.
+            var narrow = createTemporaryObject(narrowC, host, {
+                game: {gameId: 5, title: "Gra", system: "GOG", year: 1999}, jobActive: false,
+                view: {gameId: 5, package: "gog:7", state: "installed", description: "", extras: "installed",
+                       extrasUrl: "file:///x", extrasFiles: [{path: "extras/a.zip", name: "a.zip", bytes: 1, selected: true}]}})
+            var row = findChild(narrow, "actions")
+            var back = findChild(narrow, "close")
+            verify(back.visible)
+            verify(back.x + back.width <= row.width)
+            verify(row.mapToItem(narrow, 0, 0).x + row.width <= narrow.width)
 
             // Widoczny powrót do biblioteki w każdym stanie; Enter na nim zamyka szczegóły.
             for (const p of [loading, none, noPkg, busy, paused])

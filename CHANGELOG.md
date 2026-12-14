@@ -21,6 +21,8 @@ wszystko). Domyślne zaznaczenie jak w poprzednim EmuStart: wszystko poza starym
 - Okno odinstalowania: Gra (gdy zainstalowana) i każdy plik extras na dysku, domyślnie wszystko; ODINSTALUJ jest też
   przy samych extras bez gry. Nowe `GameActions::remove(game, usuń grę, pliki extras do usunięcia)`: zostawione
   extras przy usuwanej grze wracają do `extras/<gra>` (jak dotąd).
+- Rząd akcji zawija się (Flow) zamiast wychodzić poza okno — próba na żywo: WRÓĆ DO BIBLIOTEKI był ucięty za
+  krawędzią przy wąskim oknie i w trybie TV (pełne skalowanie ekranu zostaje na ostateczny wygląd).
 - Testy: `GameActions::remove` (gra bez części extras, same extras, wszystko); QML: oba okna z samej klawiatury.
 
 Czego NIE dotyka: serwera, logiki wyboru plików z 5e-9, DLC (sekcja dojdzie razem z pobieraniem DLC przez serwer),
@@ -30,7 +32,8 @@ NAPRAW i GRAJ.
 extras, wszystko), QML 36/36 (trzy stare testy wyboru na ekranie gry zastąpione dwoma testami okien: instalacja z
 językami i extras, B zamyka, gra bez wyboru instaluje się od razu; EXTRAS… ze stanem z dysku, ODINSTALUJ z
 zostawionym extras, same extras bez gry), ASan `GameActions`, clang-tidy i linty czyste. Niesprawdzone: wygląd na
-żywo w trybie TV i przy długiej liście extras (okno bez przewijania), próba na żywo w kliencie.
+żywo w trybie TV i przy długiej liście extras (okno bez przewijania), próba na żywo w kliencie. Zawijanie rzędu
+akcji: nowa asercja (wąskie okno, WRÓĆ w granicach) pada na starym `Row`, QML 36/36.
 
 ### Plan: 5c-5 — błąd uruchomienia jako administrator to nie odmowa UAC (2026-12-14)
 
