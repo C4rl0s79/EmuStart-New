@@ -4,6 +4,7 @@
 #include "es/cli/infra/package_files.hpp"
 #include "es/common/error_text.hpp"
 #include "es/crypto/hex.hpp"
+#include "es/manifest/canonical.hpp"
 #include "es/manifest/inflate.hpp"
 
 #include <boost/beast/http/verb.hpp>
@@ -497,7 +498,8 @@ ClientResult<std::pair<infra::InstalledPackage, mf::EsManifest>> load_installed(
     if (!*found || (*found)->state != "installed") {
         return fail(ClientErrc::protocol, "pakiet " + package_id + " nie jest zainstalowany");
     }
-    auto bytes = infra::load_manifest(root.data(), crypto::to_hex((*found)->manifest_sha256));
+    auto bytes =
+        infra::load_manifest(root.data(), crypto::to_hex((*found)->manifest_sha256), mf::kMaxDocumentBytes);
     if (!bytes) {
         return fail(ClientErrc::disk, bytes.error());
     }

@@ -22,8 +22,8 @@ using FileResult = std::expected<T, std::string>;
 class OffsetFile {
 public:
     [[nodiscard]] static FileResult<OffsetFile> create(const std::filesystem::path& file);
-    // Własny niedokończony plik (wznowienie z bitmapą): tylko zwykły plik, punkt ponownej analizy odrzucony
-    // (T-40).
+    // Własny niedokończony plik (wznowienie z bitmapą): tylko zwykły plik z jednym dowiązaniem, punkt
+    // ponownej analizy odrzucony (T-40).
     [[nodiscard]] static FileResult<OffsetFile> open_existing(const std::filesystem::path& file);
     OffsetFile(OffsetFile&& other) noexcept;
     OffsetFile& operator=(OffsetFile&& other) noexcept;
@@ -42,11 +42,11 @@ private:
 
 [[nodiscard]] FileResult<crypto::Sha256Digest> sha256_file(const std::filesystem::path& file);
 
-// Manifest instalacji (kanoniczne bajty) pod `<root>/data/manifests/<sha256>.json`; zapis przez plik
-// tymczasowy.
+// Manifest instalacji (kanoniczne bajty) pod `<root>/data/manifests/<sha256>.json`; zapis przez własny plik
+// tymczasowy z `FlushFileBuffers`; odczyt odrzuca plik większy niż `max_bytes` przed wczytaniem.
 [[nodiscard]] FileResult<void> save_manifest(const std::filesystem::path& data_dir,
                                              std::string_view sha256_hex, std::string_view canonical);
 [[nodiscard]] FileResult<std::string> load_manifest(const std::filesystem::path& data_dir,
-                                                    std::string_view sha256_hex);
+                                                    std::string_view sha256_hex, std::uint64_t max_bytes);
 
 }  // namespace es::cli::infra

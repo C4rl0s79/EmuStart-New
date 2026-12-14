@@ -12,10 +12,14 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <atomic>
+#include <chrono>
 #include <filesystem>
+#include <memory>
 #include <random>
+#include <stdexcept>
 #include <string>
 #include <thread>
+#include <vector>
 
 using namespace es::net;
 namespace asio = boost::asio;
@@ -45,16 +49,18 @@ es::srv::infra::TlsMaterial material(const Dir& dir) {
 }
 
 // Serwer TLS obsługujący `connections` połączeń po kolei: zapisuje, czy dotarły bajty aplikacyjne i nagłówek
-// `Authorization`, odpowiada `body`.
+// `Authorization`, odpowiada `body`; `respond` = false: odbiera żądanie i milczy (połączenie otwarte do
+// `join`).
 class TestServer {
 public:
-    TestServer(const es::srv::infra::TlsMaterial& tls, int connections, std::string body = "ok")
+    TestServer(const es::srv::infra::TlsMaterial& tls, int connections, std::string body = "ok",
+               bool respond = true)
         : ctx_(ssl::context::tls_server),
           acceptor_(ioc_, tcp::endpoint(asio::ip::make_address("127.0.0.1"), 0)) {
         ctx_.use_certificate_chain(asio::buffer(tls.cert_pem));
         const std::string key(tls.key_pem.reveal());
         ctx_.use_private_key(asio::buffer(key), ssl::context::pem);
-        thread_ = std::thread([this, connections, body = std::move(body)] {
+        thread_ = std::thread([this, connections, respond, body = std::move(body)] {
             for (int i = 0; i < connections; ++i) {
                 beast::ssl_stream<tcp::socket> stream(ioc_, ctx_);
                 boost::system::error_code ec;
@@ -75,6 +81,10 @@ public:
                 }
                 ++requests;
                 authorization = std::string(req[bhttp::field::authorization]);
+                if (!respond) {
+                    held_.push_back(std::move(stream));
+                    continue;
+                }
                 bhttp::response<bhttp::string_body> res{bhttp::status::ok, 11};
                 res.body() = body;
                 res.prepare_payload();
@@ -93,6 +103,7 @@ public:
         }
         boost::system::error_code ec;
         acceptor_.close(ec);
+        held_.clear();
     }
     [[nodiscard]] Endpoint endpoint() const { return {"127.0.0.1", acceptor_.local_endpoint().port()}; }
 
@@ -104,6 +115,7 @@ private:
     asio::io_context ioc_;
     ssl::context ctx_;
     tcp::acceptor acceptor_;
+    std::vector<beast::ssl_stream<tcp::socket>> held_;
     std::thread thread_;
 };
 
@@ -187,4 +199,74 @@ TEST_CASE("es_net: odpowiedz ponad limit", "[fast][net]") {
     const auto res = client.send(get_with_token());
     REQUIRE_FALSE(res.has_value());
     CHECK(res.error().code == NetErrc::too_large);
+}
+
+TEST_CASE("es_net przeglad #2 NET-001: brak odpowiedzi po wyslaniu - GET ponawiany, POST nie",
+          "[fast][net]") {
+    const Dir dir;
+    const auto tls = material(dir);
+    std::vector<std::chrono::milliseconds> waits;
+    HttpsOptions o = quick();
+    o.timeout = std::chrono::milliseconds(300);
+    o.sleep = [&waits](std::chrono::milliseconds d) { waits.push_back(d); };
+    {
+        TestServer server(tls, 3, "ok", false);
+        HttpsClient client({server.endpoint()}, tls.spki_sha256, "127.0.0.1", o);
+        const auto res = client.send(get_with_token());
+        REQUIRE_FALSE(res.has_value());
+        CHECK(res.error().code == NetErrc::timeout);
+        server.join();
+        CHECK(server.requests == 3);  // trzy rundy
+        CHECK(waits.size() == 2);
+    }
+    waits.clear();
+    {
+        TestServer server(tls, 1, "ok", false);
+        HttpsClient client({server.endpoint()}, tls.spki_sha256, "127.0.0.1", o);
+        const auto res =
+            client.send(Request{bhttp::verb::post, "/api/v1/devices/enroll/poll", "{}", std::nullopt});
+        REQUIRE_FALSE(res.has_value());
+        CHECK(res.error().code == NetErrc::timeout);
+        CHECK(res.error().message.find("mógł przyjąć") != std::string::npos);
+        CHECK(waits.empty());  // bez ponowienia
+        server.join();
+        CHECK(server.requests == 1);
+    }
+    waits.clear();
+    // POST przed wysłaniem (brak połączenia): ponawiany jak dotąd.
+    HttpsClient dead({{"127.0.0.1", closed_port()}}, tls.spki_sha256, "127.0.0.1", o);
+    // Windows przy zamkniętym porcie ponawia SYN, więc przy krótkim limicie wychodzi timeout zamiast odmowy.
+    const auto refused = dead.send(Request{bhttp::verb::post, "/x", "{}", std::nullopt});
+    REQUIRE_FALSE(refused.has_value());
+    CHECK(refused.error().message.find("mógł przyjąć") == std::string::npos);
+    CHECK(waits.size() == 2);
+}
+
+TEST_CASE("es_net przeglad #2 NET-002/003: DNS z limitem czasu, wyjatek jako blad", "[fast][net]") {
+    auto release = std::make_shared<std::atomic<bool>>(false);
+    HttpsOptions o = quick();
+    o.rounds = 1;
+    o.timeout = std::chrono::milliseconds(200);
+    o.resolve = [release](const std::string&, std::uint16_t) {
+        for (int i = 0; i < 500 && !*release; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));  // zawieszony DNS
+        }
+        return std::vector<tcp::endpoint>{};
+    };
+    HttpsClient hung({{"serwer.lan", 443}}, std::string(64, 'a'), "serwer.lan", o);
+    const auto start = std::chrono::steady_clock::now();
+    const auto res = hung.send(get_with_token());
+    *release = true;
+    REQUIRE_FALSE(res.has_value());
+    CHECK(res.error().code == NetErrc::timeout);
+    CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(3));
+
+    o.resolve = [](const std::string&, std::uint16_t) -> std::vector<tcp::endpoint> {
+        throw std::runtime_error("atrapa");
+    };
+    HttpsClient throws({{"serwer.lan", 443}}, std::string(64, 'a'), "serwer.lan", o);
+    const auto err = throws.send(get_with_token());
+    REQUIRE_FALSE(err.has_value());
+    CHECK(err.error().code == NetErrc::protocol);
+    CHECK(err.error().message.find("atrapa") != std::string::npos);
 }

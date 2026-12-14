@@ -192,7 +192,9 @@ void ClientCore::runScheduler(bool force) {
                           .arg(r.applied.size())
                           .arg(r.pending.size());
     if (!r.failed.empty()) {
-        s += QStringLiteral(" Nie udało się: %1.").arg(r.failed.size());
+        s += QStringLiteral(" Nie udało się: %1 (%2).")
+                 .arg(r.failed.size())
+                 .arg(QString::fromStdString(r.errors.front()));
     }
     emit updatesChecked(s);
 }

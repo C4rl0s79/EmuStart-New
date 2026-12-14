@@ -4,11 +4,15 @@
 #include "es/cli/infra/package_store.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <windows.h>
 
+#include <atomic>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <random>
+#include <thread>
+#include <vector>
 
 using namespace es::cli::infra;
 namespace fs = std::filesystem;
@@ -48,6 +52,52 @@ TEST_CASE("OffsetFile: zapis pod offsetem, rozmiar, istniejacy plik nie jest otw
     CHECK(sha256_file(file).value() == es::crypto::sha256(got));
     CHECK_FALSE(OffsetFile::create(file).has_value());  // CREATE_NEW
     CHECK_FALSE(sha256_file(dir.path / "brak").has_value());
+}
+
+TEST_CASE("Przeglad #2 FILE-001: wznowienie nie otwiera pliku z dowiazaniem twardym", "[fast][client]") {
+    const Dir dir;
+    const auto file = dir.path / "a.es-part";
+    REQUIRE(OffsetFile::create(file).has_value());
+    CHECK(OffsetFile::open_existing(file).has_value());
+    REQUIRE(CreateHardLinkW((dir.path / "obcy.txt").c_str(), file.c_str(), nullptr) != 0);
+    CHECK_FALSE(OffsetFile::open_existing(file).has_value());
+}
+
+TEST_CASE("Przeglad #2 FILE-002/003/004: manifest - rownolegly zapis, bez plikow tymczasowych, limit odczytu",
+          "[fast][client]") {
+    const Dir dir;
+    const std::string sha(64, 'a');
+    const std::string body = "{\"manifest\":1}";
+    std::vector<std::thread> writers;
+    std::atomic<int> failures{0};
+    for (int i = 0; i < 4; ++i) {
+        writers.emplace_back([&] {
+            for (int k = 0; k < 25; ++k) {
+                if (!save_manifest(dir.path, sha, body)) {
+                    ++failures;
+                }
+                if (load_manifest(dir.path, sha, 1000).value_or("") != body) {
+                    ++failures;  // czytelnik w trakcie zapisu: bez chwilowych błędów
+                }
+            }
+        });
+    }
+    for (auto& w : writers) {
+        w.join();
+    }
+    CHECK(failures == 0);
+    int files = 0;
+    for (const auto& e : fs::directory_iterator(dir.path / "manifests")) {
+        CHECK(e.path().extension() == ".json");
+        ++files;
+    }
+    CHECK(files == 1);
+    CHECK(load_manifest(dir.path, sha, body.size()).has_value());
+    CHECK_FALSE(load_manifest(dir.path, sha, body.size() - 1).has_value());  // ponad limit
+    // Uszkodzony (inny rozmiar) manifest zastąpiony przy następnym zapisie.
+    std::ofstream(dir.path / "manifests" / (sha + ".json"), std::ios::binary | std::ios::trunc) << "{";
+    REQUIRE(save_manifest(dir.path, sha, body).has_value());
+    CHECK(load_manifest(dir.path, sha, 1000).value() == body);
 }
 
 TEST_CASE("PackageStore: zadanie wznawiane tylko dla tego samego indeksu", "[fast][client]") {

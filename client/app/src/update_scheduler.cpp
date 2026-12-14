@@ -1,7 +1,10 @@
 #include "es/cli/app/update_scheduler.hpp"
 
+#include "es/common/redact.hpp"
+
 #include <boost/json.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <random>
 #include <utility>
@@ -23,12 +26,27 @@ bool runtime_package(const std::string& id) {
            kind == api::PackageKind::bios_set;
 }
 
+// Przyczyna do zapisu i komunikatu: bez sekretów (adresy CDN z podpisem, tokeny), najwyżej 200 bajtów UTF-8.
+std::string reason(const ClientError& e) {
+    std::string out = common::redact(e.message);
+    if (out.size() > 200) {
+        std::size_t cut = 200;
+        while (cut > 0 && (static_cast<unsigned char>(out[cut]) & 0xC0U) == 0x80U) {
+            --cut;  // nie w środku znaku
+        }
+        out.resize(cut);
+        out += "…";
+    }
+    return out;
+}
+
 std::string summary(const UpdateRun& run) {
     boost::json::object o;
     o["applied"] = boost::json::value_from(run.applied);
     o["pending"] = boost::json::value_from(run.pending);
     o["gone"] = boost::json::value_from(run.gone);
     o["failed"] = boost::json::value_from(run.failed);
+    o["errors"] = boost::json::value_from(run.errors);
     return boost::json::serialize(o);
 }
 
@@ -82,15 +100,19 @@ ClientResult<std::optional<UpdateRun>> UpdateScheduler::run_if_due(std::int64_t 
             run.pending.push_back(c.package);
             continue;
         }
-        if (installer_->update(c.package)) {
+        if (auto done = installer_->update(c.package); done) {
             run.applied.push_back(c.package);
         } else {
             run.failed.push_back(c.package);
+            run.errors.push_back(reason(done.error()));
         }
     }
     auto at = next_after(now_ms);
     if (!at) {
         return std::unexpected(std::move(at.error()));
+    }
+    if (!run.failed.empty()) {
+        *at = std::min(*at, now_ms + kRetryMs);  // nieudana aktualizacja: nie czeka doby ani tygodnia
     }
     if (auto s = store_->schedule(*at, summary(run)); !s) {
         return from_db(s.error());
