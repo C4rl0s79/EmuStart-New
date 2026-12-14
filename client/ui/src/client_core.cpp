@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <span>
 #include <utility>
 
 namespace es::ui {
@@ -258,28 +259,64 @@ void ClientCore::publishLibrary(bool force) {
 }
 
 void ClientCore::syncMedia() {
-    if (!media_) {
+    if (!media_ || media_running_) {
         return;
     }
+    auto items = media_->plan();
+    if (!items || items->empty()) {
+        return;  // serwer niedostępny albo nic do pobrania: bez komunikatu (biblioteka działa offline)
+    }
+    media_queue_ = std::move(*items);
+    media_pos_ = media_done_ = media_reported_ = media_downloaded_ = 0;
+    media_rounds_ = 0;
+    media_running_ = true;
+    emit jobProgress(QStringLiteral("Pobieranie grafik"), 0, static_cast<double>(media_queue_.size()));
+    QTimer::singleShot(0, this, &ClientCore::mediaSlice);
+}
+
+void ClientCore::mediaSlice() {
+    // Porcja na jeden przebieg pętli zdarzeń: polecenia z UI (GRAJ, ZAINSTALUJ) wchodzą między porcje.
+    constexpr std::size_t kSlice = 25;
+    constexpr int kMaxRounds = 100;
     const QString title = QStringLiteral("Pobieranie grafik");
-    auto last = std::chrono::steady_clock::time_point{};
-    bool shown = false;
-    const auto r = media_->sync([&](std::size_t done, std::size_t total) {
-        const auto now = std::chrono::steady_clock::now();
-        if (now - last >= std::chrono::milliseconds(250) || done == total) {
-            last = now;
-            shown = true;
-            emit jobProgress(title, static_cast<double>(done), static_cast<double>(total));
+    const auto finish = [this](bool ok, const QString& message) {
+        media_running_ = false;
+        media_queue_.clear();
+        emit jobFinished(ok, message);
+        if (media_downloaded_ > 0) {
+            publishLibrary(true);
         }
-    });
-    if (shown) {
-        // Nic do pobrania albo serwer niedostępny przed pierwszą grafiką: bez komunikatu (biblioteka
-        // offline).
-        emit jobFinished(r.has_value(), r ? QString() : describe(r.error()));
+    };
+    const std::size_t n = std::min(kSlice, media_queue_.size() - media_pos_);
+    auto batch = media_->fetch(std::span(media_queue_).subspan(media_pos_, n));
+    if (!batch) {
+        finish(false, describe(batch.error()));
+        return;
     }
-    if (r && *r > 0) {
-        publishLibrary(true);
+    media_pos_ += n;
+    media_done_ += n;
+    media_reported_ += batch->reported;
+    media_downloaded_ += batch->downloaded;
+    const std::size_t total = media_done_ + (media_queue_.size() - media_pos_);
+    emit jobProgress(title, static_cast<double>(media_done_), static_cast<double>(total));
+    if (media_pos_ < media_queue_.size()) {
+        QTimer::singleShot(0, this, &ClientCore::mediaSlice);
+        return;
     }
+    // Koniec planu: następny plan (powyżej limitu), chyba że runda nic nie zgłosiła (pozostałe niedostępne).
+    if (media_reported_ == 0 || ++media_rounds_ >= kMaxRounds) {
+        finish(true, {});
+        return;
+    }
+    auto items = media_->plan();
+    if (!items || items->empty()) {
+        finish(true, {});
+        return;
+    }
+    media_queue_ = std::move(*items);
+    media_pos_ = 0;
+    media_reported_ = 0;
+    QTimer::singleShot(0, this, &ClientCore::mediaSlice);
 }
 
 void ClientCore::pumpEvents() {
