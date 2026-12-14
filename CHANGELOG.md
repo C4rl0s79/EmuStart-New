@@ -47,6 +47,17 @@ szybkości, debug ponad 4.
 chunki, żeby policzyć SHA-256 pliku (~235 MB/s, 1 rdzeń; w Kingdom Come paczka to często jeden plik `.pak` kilku GB).
 Chunki są teraz rozpakowywane równolegle (`kParallel` wątków, okno 64 chunków), a skrót pliku liczony po kolei.
 Pomiar po zmianie: 150 s bez przerwy, średnio 86 MB/s.
+(4) pomiar 5 min: na granicy paczki z jednym plikiem ~16 GB nadal 36 s przerwy (odczyt całego pliku do SHA-256),
+średnio 68 MB/s. **Plan (decyzja użytkownika 2026-12-14, wariant „sprawdzanie w tle”):** skróty plików paczki
+liczone w tle, gdy pobiera się następna paczka (`pending_`: jedna paczka naraz; przed jej zapisem do `files.bin`
+następna czeka na poprzednią, kolejność zapisów zostaje); ostatnia paczka gry liczona od razu; zadanie innej gry
+albo inna faza najpierw czeka na zaległe liczenie; błąd liczenia w tle = ponowienie paczki (jej chunki są już
+w magazynie, nie pobierają się drugi raz); restart serwera gubi tylko niezapisaną paczkę (to samo). Bez przypinania
+wątków do rdzeni: rozkład zostawiony systemowi.
+Wykonanie: `hash_files` (własne kopie danych) w `std::async`, `pending_` + `join_pending`; nowy test 3 paczek
+(2100 plików, chunki na przemian a/b/c — skróty w `files.bin` we właściwej kolejności); 669 szybkich testów, ASan
+`es_srv_gog`, clang-tidy `gog_ingest.cpp` bez uwag. Wersja release na serwerze testowym; pomiar na żywo czeka na
+kolejne pobieranie (Kingdom Come skończył się przed wdrożeniem).
 
 **Wykonanie (2026-12-14):** debug: 667 szybkich testów zielonych (nowe: kolejka FIFO w `test_job_store`,
 `DbLock::relocked`, keep-alive w `test_public_https`: jedno połączenie na grupę, nowe dla innej grupy, zamknięte przez

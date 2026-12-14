@@ -108,6 +108,54 @@ std::vector<T> run_parallel(std::size_t n, std::size_t workers, Work work,
     return out;
 }
 
+// Rekord `files.bin` jednego pliku: gotowy (wycinek SFC, pusty plik) albo do policzenia z chunków.
+struct HashIn {
+    char kind = 0;
+    crypto::Sha256Digest d{};
+    std::vector<infra::StoredChunk> chunks;
+};
+
+// Skróty plików paczki → dopisane do `files.bin`. Chunki rozpakowywane równolegle w oknach, skrót pliku
+// liczony po kolei. Własne kopie danych: działa także w tle, gdy wątek zadania pobiera następną paczkę.
+infra::ContentResult<void> hash_files(const infra::ContentStore& store, std::size_t workers,
+                                      const std::vector<HashIn>& files, const fs::path& results) {
+    std::vector<std::pair<std::size_t, const infra::StoredChunk*>> reads;  // (plik, chunk) w kolejności
+    for (std::size_t k = 0; k < files.size(); ++k) {
+        for (const infra::StoredChunk& c : files[k].chunks) {
+            reads.emplace_back(k, &c);
+        }
+    }
+    std::vector<crypto::Sha256> hashers(files.size());
+    constexpr std::size_t kWindow = 64;  // chunki GOG do ok. 1 MiB: do ok. 64 MiB w pamięci
+    using Data = infra::ContentResult<std::vector<std::uint8_t>>;
+    for (std::size_t w0 = 0; w0 < reads.size(); w0 += kWindow) {
+        const std::size_t n = std::min(kWindow, reads.size() - w0);
+        const auto data = run_parallel<std::optional<Data>>(
+            n, workers,
+            [&](std::size_t k) { return std::optional<Data>(store.read_chunk_data(*reads[w0 + k].second)); },
+            {});
+        for (std::size_t k = 0; k < n; ++k) {
+            if (!*data[k]) {
+                return std::unexpected((*data[k]).error());
+            }
+            hashers[reads[w0 + k].first].update(**data[k]);
+        }
+    }
+    std::string out;
+    for (std::size_t k = 0; k < files.size(); ++k) {
+        const crypto::Sha256Digest d = files[k].kind == 0 ? hashers[k].finalize() : files[k].d;
+        out.push_back(files[k].kind);
+        out.append(reinterpret_cast<const char*>(d.data()), d.size());  // NOLINT(*-reinterpret-cast)
+    }
+    std::ofstream f(results, std::ios::binary | std::ios::app);
+    f.write(out.data(), static_cast<std::streamsize>(out.size()));
+    f.close();
+    if (!f) {
+        return std::unexpected(infra::ContentError{infra::ContentErrc::io_error, "zapis files.bin"});
+    }
+    return {};
+}
+
 }  // namespace
 
 GogIngest::GogIngest(infra::Database& db, GogApi& api, infra::ContentStore& store, GogTransport cdn,
@@ -169,6 +217,19 @@ JobStep GogIngest::fail(const std::string& pid, api::ErrorCode code, const std::
     return {JobOutcome::fatal, what};
 }
 
+infra::ContentResult<void> GogIngest::join_pending(std::int64_t job) {
+    if (!pending_) {
+        return {};
+    }
+    auto done = app::DbLock::unlocked([&] { return pending_->done.get(); });
+    const bool mine = pending_->job == job;
+    pending_.reset();
+    if (!done && !mine) {
+        return {};  // paczka innego zadania: jego `files.bin` bez niej, przy wznowieniu liczona od nowa
+    }
+    return done;
+}
+
 JobStep GogIngest::ingest(app::JobContext& ctx) {
     const std::string pid = ctx.job().target;
     if (!ready()) {
@@ -177,6 +238,11 @@ JobStep GogIngest::ingest(app::JobContext& ctx) {
     auto phase = ctx.checkpoint("phase");
     if (!phase) {
         return retry("baza: " + phase.error().message);
+    }
+    if (pending_ && (pending_->job != ctx.job().id || *phase != std::optional<std::string>("chunks"))) {
+        if (auto prev = join_pending(ctx.job().id); !prev) {
+            return retry("chunki: " + prev.error().message);
+        }
     }
     if (!*phase) {
         return start(ctx, pid);
@@ -996,14 +1062,19 @@ JobStep GogIngest::chunks(app::JobContext& ctx, const std::string& pid) {
         return w.units[w.order[i].first].files[w.order[i].second];
     };
     const fs::path results = work_dir(pid) / "files.bin";
-    std::string done =
-        read_all(results, std::uintmax_t{manifest::kMaxFiles} * kRecord).value_or(std::string{});
-    if (done.size() % kRecord != 0) {  // urwany zapis: ostatni plik liczony od nowa
-        done.resize(done.size() - (done.size() % kRecord));
-        std::ofstream(results, std::ios::binary | std::ios::trunc)
-            .write(done.data(), static_cast<std::streamsize>(done.size()));
+    std::size_t pos = 0;
+    if (pending_ && pending_->job == ctx.job().id) {
+        pos = pending_->end;  // poprzednia paczka liczona w tle: `files.bin` jeszcze bez niej
+    } else {
+        std::string done =
+            read_all(results, std::uintmax_t{manifest::kMaxFiles} * kRecord).value_or(std::string{});
+        if (done.size() % kRecord != 0) {  // urwany zapis: ostatni plik liczony od nowa
+            done.resize(done.size() - (done.size() % kRecord));
+            std::ofstream(results, std::ios::binary | std::ios::trunc)
+                .write(done.data(), static_cast<std::streamsize>(done.size()));
+        }
+        pos = done.size() / kRecord;
     }
-    const std::size_t pos = done.size() / kRecord;
     const std::size_t total = w.order.size();
     std::size_t end = pos;
     std::uint64_t bytes = 0;
@@ -1144,65 +1215,38 @@ JobStep GogIngest::chunks(app::JobContext& ctx, const std::string& pid) {
         }
     }
 
-    // Bez blokady: rekord każdego pliku — wycinek SFC albo SHA-256 z treści chunków (sprawdzanych przy
-    // odczycie). Chunki rozpakowywane równolegle w oknach, skrót pliku liczony po kolei: przy jednym pliku 5
-    // GB na jednym wątku sieć stała ok. 21 s (pomiar 2026-12-14).
-    auto written = app::DbLock::unlocked([&]() -> infra::ContentResult<void> {
-        std::vector<char> kinds(end - pos, 0);
-        std::vector<crypto::Sha256Digest> digests(end - pos);
-        std::vector<std::pair<std::size_t, const CdnChunk*>> reads;  // (plik w paczce, chunk) w kolejności
-        for (std::size_t i = pos; i < end; ++i) {
-            const CdnFile& f = file_at(i);
-            const auto slice = slice_of.find(i);
-            if (f.sfc && f.sfc->size == 0) {
-                kinds[i - pos] = 1;
-                digests[i - pos] = crypto::sha256(std::string_view{});
-            } else if (slice != slice_of.end() && slice->second) {
-                kinds[i - pos] = 1;
-                digests[i - pos] = *slice->second;
-            } else {
-                for (const CdnChunk& c : f.chunks) {
-                    reads.emplace_back(i - pos, &c);
-                }
+    // Rekordy plików paczki: wycinek SFC albo SHA-256 z treści chunków (sprawdzanych przy odczycie). Liczone
+    // w tle, gdy pobiera się następna paczka (decyzja użytkownika 2026-12-14: przy pliku ~16 GB sieć stała 36
+    // s); ostatnia paczka od razu. Zapis do `files.bin` po zapisie poprzedniej paczki.
+    std::vector<HashIn> files(end - pos);
+    for (std::size_t i = pos; i < end; ++i) {
+        const CdnFile& f = file_at(i);
+        const auto slice = slice_of.find(i);
+        HashIn& h = files[i - pos];
+        if (f.sfc && f.sfc->size == 0) {
+            h.kind = 1;
+            h.d = crypto::sha256(std::string_view{});
+        } else if (slice != slice_of.end() && slice->second) {
+            h.kind = 1;
+            h.d = *slice->second;
+        } else {
+            for (const CdnChunk& c : f.chunks) {
+                h.chunks.push_back(known.at(key_of(c)));
             }
         }
-        std::vector<crypto::Sha256> hashers(end - pos);
-        constexpr std::size_t kWindow = 64;  // chunki GOG do ok. 1 MiB: do ok. 64 MiB w pamięci
-        using Data = infra::ContentResult<std::vector<std::uint8_t>>;
-        for (std::size_t w0 = 0; w0 < reads.size(); w0 += kWindow) {
-            const std::size_t n = std::min(kWindow, reads.size() - w0);
-            const auto data = run_parallel<std::optional<Data>>(
-                n, kParallel,
-                [&](std::size_t k) {
-                    return std::optional<Data>(
-                        store_->read_chunk_data(known.at(key_of(*reads[w0 + k].second))));
-                },
-                {});
-            for (std::size_t k = 0; k < n; ++k) {
-                if (!*data[k]) {
-                    return std::unexpected((*data[k]).error());
-                }
-                hashers[reads[w0 + k].first].update(**data[k]);
-            }
-        }
-        std::string out;
-        for (std::size_t k = 0; k < end - pos; ++k) {
-            if (kinds[k] == 0) {
-                digests[k] = hashers[k].finalize();
-            }
-            out.push_back(kinds[k]);
-            out.append(reinterpret_cast<const char*>(digests[k].data()),
-                       digests[k].size());  // NOLINT(*-reinterpret-cast)
-        }
-        std::ofstream f(results, std::ios::binary | std::ios::app);
-        f.write(out.data(), static_cast<std::streamsize>(out.size()));
-        f.close();
-        if (!f) {
-            return std::unexpected(infra::ContentError{infra::ContentErrc::io_error, "zapis files.bin"});
-        }
-        return {};
-    });
-    if (!written) {
+    }
+    if (auto prev = join_pending(ctx.job().id); !prev) {
+        return retry("chunki: " + prev.error().message);
+    }
+    if (end < total) {
+        pending_ =
+            Pending{ctx.job().id, end,
+                    std::async(std::launch::async, [store = store_, files = std::move(files), results] {
+                        return hash_files(*store, kParallel, files, results);
+                    })};
+    } else if (auto written =
+                   app::DbLock::unlocked([&] { return hash_files(*store_, kParallel, files, results); });
+               !written) {
         return retry("chunki: " + written.error().message);
     }
     if (auto r = ctx.set_progress(static_cast<std::int64_t>(end_bytes), static_cast<std::int64_t>(all_bytes),

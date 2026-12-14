@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <future>
 #include <map>
 #include <optional>
 #include <string>
@@ -120,7 +121,16 @@ private:
     infra::ContentStore* store_;
     GogTransport cdn_;
     std::function<std::int64_t()> now_;
-    std::optional<Work> work_;                    // stan bieżącego zadania między paczkami
+    std::optional<Work> work_;  // stan bieżącego zadania między paczkami
+    // Skróty plików poprzedniej paczki liczone w tle (zapis do `files.bin` zadania `job`, pliki do `end`).
+    struct Pending {
+        std::int64_t job = 0;
+        std::size_t end = 0;
+        std::future<infra::ContentResult<void>> done;
+    };
+    std::optional<Pending> pending_;
+    // Czeka na liczenie w tle; błąd tylko dla zadania `job` (inne zadanie liczy swoją paczkę od nowa).
+    [[nodiscard]] infra::ContentResult<void> join_pending(std::int64_t job);
     std::map<std::string, std::string> v1_urls_;  // gid → podpisany adres `main.bin` (bieżące zadanie)
     GogLibrary* library_ = nullptr;
     std::function<bool()> gate_;
