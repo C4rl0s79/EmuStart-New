@@ -66,6 +66,7 @@ struct GogExtraRow {
     api::ExtrasClass cls = api::ExtrasClass::other;
     api::ExtrasDecision decision = api::ExtrasDecision::include;
     bool admin_override = false;
+    bool unavailable = false;  // GOG nie wydaje pliku (5c-14)
 };
 
 // Pozycja extras z grą (lista w panelu, 5c-12).
@@ -166,6 +167,10 @@ public:
     // Decyzja administratora (`include_admin` / `exclude_admin`, na stałe); false = nie ma takiej pozycji.
     [[nodiscard]] DbResult<bool> set_extra_decision(std::string_view product_id, std::string_view extra_id,
                                                     api::ExtrasDecision decision);
+    // GOG nie wydaje pliku pozycji (5c-14): bez ponawiania, aż ręczne pobranie gry wyzeruje znacznik.
+    [[nodiscard]] DbResult<void> set_extra_unavailable(std::string_view product_id,
+                                                       std::string_view extra_id);
+    [[nodiscard]] DbResult<void> clear_extras_unavailable(std::string_view product_id);
     [[nodiscard]] DbResult<std::vector<GogExtraFileRow>> extra_files(std::string_view product_id);
     [[nodiscard]] DbResult<void> put_extra_file(std::string_view product_id, const GogExtraFileRow& row);
     // Usuwa wpisy plików spoza `keep` (pary `extra_id`, `file_id`).

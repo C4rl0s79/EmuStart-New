@@ -549,7 +549,7 @@ AdminResult<api::GogExtraList> AdminService::gog_extras() {
         out.items.push_back(api::GogExtraItem{std::move(r.product_id), display_text(r.title),
                                               std::move(r.extra.extra_id), display_text(r.extra.name),
                                               static_cast<std::int64_t>(r.extra.size), r.extra.cls,
-                                              r.extra.decision});
+                                              r.extra.decision, r.extra.unavailable});
     }
     return out;
 }

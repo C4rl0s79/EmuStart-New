@@ -12,6 +12,44 @@ jest wykluczane z automatu, stare wersje gry czekają na decyzję. Czego NIE dot
 
 **Wykonanie (2026-12-14):** jak w planie (tylko dokument).
 
+### Plan: 5c-14 — extras, których GOG nie wydaje (2026-12-14)
+
+Próba na żywo (Dying Light): GOG wymienia 5 extras bez pliku (rozmiar 0, także na stronie sklepu), a `downlink`
+tych pozycji odmawia. Serwer traktował każdą odmowę jako chwilową awarię GOG: zadanie ponawiało próbę bez końca i
+nie publikowało 8 pobranych extras. Decyzja użytkownika: reszta extras pobierana dalej, taka pozycja oznaczona i
+nieponawiana aż do następnego ręcznego pobrania.
+
+Zmienia:
+- `GogApi::downlink`: odpowiedź 4xx (poza 401 i 429) → `not_found` („GOG nie wydaje pliku”); 5xx i 429 bez zmian
+  (ponowienie).
+- Migracja 0012: `gog_extras.unavailable` (0/1). Zapis listy z GOG go nie zmienia.
+- Pobieranie extras: `not_found` → pozycja `unavailable = 1`, następny plik; publikacja pobranych bez zmian.
+- Lista plików do pobrania i sprawdzenie zmian w `GogSync` pomijają pozycje `unavailable` (bez ponownego
+  pobierania przy każdym sprawdzeniu).
+- Ręczne POBIERZ i NAPRAW gry (`game_action`) zerują `unavailable` gry; POBIERZ/POMIŃ pozycji w panelu zeruje ją
+  dla pozycji.
+- Panel, zakładka „Extras GOG”: stan „GOG nie udostępnia pliku (ponowię przy ręcznym pobraniu)”; pole
+  `unavailable` w `GogExtraItem` (API i OpenAPI).
+
+Czego NIE dotyka: reguły „czeka na decyzję”, pobierania gry, klienta, decyzji administratora.
+
+**Wykonanie (2026-12-14):** jak w planie; schemat w `docs/db/server-schema.md`. Testy: ingest z pozycją bez strony
+`downlink` (fake GOG 404): oznaczona, reszta opublikowana, drugi przebieg bez zapytania; sync: oznaczona pozycja nie
+kolejkuje pobrania, ręczne POBIERZ zeruje znacznik i kolejkuje. Debug fast 678/678, ASan api/infra/gog/app, clang-tidy
+zmienionych plików serwera, linty OK. Na żywo (serwer testowy, Dying Light): 8 extras pobranych i opublikowanych,
+5 pustych pozycji `unavailable = 1`, zadanie zakończone. Nie sprawdzono: kodu odpowiedzi GOG dla pustych pozycji
+(token konta; przyjęte każde 4xx poza 401/429), wyglądu stanu w panelu (QML bez zmian, tekst z `admin_state`).
+
+### Plan: 5c-13 — meta buildu z ponad 1024 wpisami depotów (2026-12-14)
+
+Próba na żywo (Dying Light, 21 DLC, wybór użytkownika): pobieranie kończy się „meta buildu”, bo meta ma 1107 wpisów
+`depots` (wszystkie DLC ze sklepu × języki), a `parse_meta` przyjmował najwyżej `manifest::kMaxUnits` (1024 —
+limit jednostek indeksu pakietu). Do pakietu trafia 767 wpisów (433 manifesty). Zmienia: osobny limit wpisów
+`kMaxMetaDepots` = 8192 w `parse_meta` i `parse_v1_repository` (v1 też wymienia wszystkie DLC; meta i tak ≤ 16 MB);
+limit jednostek indeksu bez zmian. Test: 1107 wpisów przyjęte, ponad limit odrzucone.
+
+Czego NIE dotyka: limitu jednostek indeksu, wyboru depotów, klienta.
+
 ### Plan: 5c-12 — extras: wszystko pobierane, stare wersje gier czekają na decyzję w panelu (2026-12-14, decyzje użytkownika)
 
 Użytkownik: serwer ma sam pobierać wszystkie extras gry i jej posiadanych DLC; reguły pomijania z 5a-8 (instalatory,

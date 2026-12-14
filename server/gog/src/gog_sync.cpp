@@ -241,9 +241,9 @@ app::JobStep GogSync::check(app::JobContext& ctx) {
                 return retry("baza: " + files.error().message);
             }
             extras_changed = std::ranges::any_of(*saved, [&](const infra::GogExtraRow& r) {
-                return domain::included(r.decision) && std::ranges::none_of(*files, [&](const auto& f) {
-                           return f.extra_id == r.extra_id && f.ok;
-                       });
+                return domain::included(r.decision) && !r.unavailable &&
+                       std::ranges::none_of(*files,
+                                            [&](const auto& f) { return f.extra_id == r.extra_id && f.ok; });
             });
             if (extras && !extras_changed) {
                 std::vector<std::pair<std::string, std::uint64_t>> a;
@@ -361,6 +361,10 @@ GogResult<api::JobsCreated> GogSync::game_action(std::string_view product_id, Ga
             if (!store_.set_choice(pid, "always")) {
                 return std::unexpected(api::ErrorCode::internal);
             }
+            if (!store_.clear_extras_unavailable(
+                    pid)) {  // ręczne pobranie: ponów extras, których GOG nie wydał
+                return std::unexpected(api::ErrorCode::internal);
+            }
             const auto fresh = store_.new_build(pid);
             if (!fresh) {
                 return std::unexpected(api::ErrorCode::internal);
@@ -373,6 +377,9 @@ GogResult<api::JobsCreated> GogSync::game_action(std::string_view product_id, Ga
             return out;
         }
         case GameAction::repair: {
+            if (!store_.clear_extras_unavailable(pid)) {
+                return std::unexpected(api::ErrorCode::internal);
+            }
             const auto again = store_.reingest(pid);
             if (!again) {
                 return std::unexpected(api::ErrorCode::internal);

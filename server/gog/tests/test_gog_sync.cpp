@@ -282,6 +282,16 @@ TEST_CASE("GogSync: zmiana listy extras bez nowego buildu kolejkuje pobranie", "
     REQUIRE(f.jobs.enqueue(ServerJobKind::gog_check, "10", 0, f.clock, f.clock).has_value());
     f.drain();
     CHECK(ingests() == "1");
+    // 5c-14: GOG nie wydaje pliku: bez ponawiania przy sprawdzaniu, do ręcznego pobrania gry.
+    f.exec("DELETE FROM jobs WHERE kind = 'gog_ingest'");
+    f.exec("UPDATE gog_extras SET unavailable = 1");
+    REQUIRE(f.jobs.enqueue(ServerJobKind::gog_check, "10", 0, f.clock, f.clock).has_value());
+    f.drain();
+    CHECK(ingests() == "0");
+    REQUIRE(f.sync.game_action("10", GogSync::GameAction::download).has_value());
+    CHECK(f.col("SELECT unavailable FROM gog_extras") == "0");
+    f.drain();
+    CHECK(ingests() == "1");
 }
 
 TEST_CASE("GogSync: gog.auto_download - nowy build pobierany wedlug trybu", "[fast][gog]") {
