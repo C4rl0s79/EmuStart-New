@@ -5,6 +5,31 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-5 — błąd uruchomienia jako administrator to nie odmowa UAC (2026-12-14)
+
+Próba na żywo (CK2): każdy redist kończy się oknem Windows „Niepoprawna funkcja” z ścieżką instalatora, a klient
+zapisuje „czeka na zgodę w oknie UAC” i nic nie mówi graczowi. Przyczyna prawie na pewno: folder klienta leży na
+ramdysku ImDisk (E:), nieobecnym w menedżerze woluminów (`mountvol` go nie wymienia), więc Windows nie uruchamia z niego
+programu jako administrator (`ShellExecuteEx` „runas” → `ERROR_INVALID_FUNCTION`). Wpisy HKLM działały, bo `reg.exe`
+leży w System32. Błąd klienta: każde niepowodzenie `ShellExecuteEx` traktowane jak odmowa w UAC, a nieudany redist
+graczowi niewidoczny.
+
+- `launch_elevated`: `SEE_MASK_FLAG_NO_UI` (bez okna błędu Windows), kod błędu w `ElevatedRun::error`.
+- Redist: odmowa tylko dla `ERROR_CANCELLED`; inny błąd → `failed` z treścią błędu Windows; `RedistResult::failure`
+  i komunikat dla gracza („Biblioteka X nie zainstalowała się: … NAPRAW spróbuje ponownie”), przy
+  `ERROR_INVALID_FUNCTION` z podpowiedzią o dysku (np. ramdysk).
+- Wpisy HKLM (`reg.exe`): błąd uruchomienia inny niż odmowa → błąd zamiast „odmowa w oknie UAC”.
+- Testy: atrapy rozróżniają odmowę i błąd uruchomienia; komunikat dla gracza przy nieudanym redist.
+
+Czego NIE dotyka: obejścia dla ramdysku (kopiowanie instalatora na dysk systemowy) — folder klienta na zwykłym dysku
+wystarcza; allowlisty i podpisów redist; serwera.
+
+**Wykonanie (2026-12-14):** debug 662/662, ASan `GameActions` i `GogFinalizer`, clang-tidy i linty czyste. Nowe
+asercje (komunikat dla gracza o nieudanym redist; błąd uruchomienia `reg.exe` ≠ odmowa) padają na starym kodzie.
+Niesprawdzone: na żywo — czy redist z folderu klienta na zwykłym dysku (D:) instaluje się po zgodzie w UAC; przyczyna
+(ramdysk spoza menedżera woluminów) wnioskowana z braku E: w `mountvol` i z działającego `reg.exe` z System32,
+nie potwierdzona próbą.
+
 ### Plan: 5e-10 — widoczny przycisk powrotu w szczegółach gry (2026-12-14)
 
 Zgłoszenie użytkownika: ze szczegółów gry do biblioteki wraca tylko Esc / B, bez widocznego przycisku — błąd.

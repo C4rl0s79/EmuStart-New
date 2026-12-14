@@ -328,6 +328,9 @@ ClientResult<RedistResult> GogFinalizer::run_redist(const std::string& dependenc
             break;
         case RedistOutcome::Kind::failed:
             st.state = "failed";
+            res.failure = out.exit_code != 0
+                              ? "instalator zakończył się kodem " + std::to_string(out.exit_code)
+                              : out.note;
             res.log.push_back(id + ": błąd instalatora (kod " + std::to_string(out.exit_code) + "), " +
                               out.note);
             break;
@@ -439,6 +442,10 @@ ClientResult<bool> GogFinalizer::import_hklm(const std::vector<RegValue>& values
     const fs::path reg = fs::path(std::wstring(sys, len)) / "reg.exe";  // NOLINT(*-array-to-pointer-decay)
     const ElevatedRun run = elevate_(reg, L"import \"" + file.wstring() + L"\"");
     cleanup();
+    if (!run.launched && run.error != kUacCancelled) {
+        return fail(ClientErrc::disk, "Windows nie uruchomił reg.exe jako administrator: " +
+                                          common::system_error_text(static_cast<int>(run.error)));
+    }
     if (!run.launched) {
         log.emplace_back("HKLM: odmowa w oknie UAC, wpisy do ponowienia");
         return false;
