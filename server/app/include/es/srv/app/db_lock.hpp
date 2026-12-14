@@ -35,6 +35,21 @@ public:
         return std::forward<F>(f)();
     }
 
+    // Odwrotność `unlocked`, tylko z wątku, który jest w `unlocked`: bierze blokadę na czas `f` (krótki
+    // zapis, np. postęp zadania co sekundę) bez priorytetu tła i oddaje ją po `f`. Bez `unlocked` po prostu
+    // wykonuje `f`.
+    template <class F>
+    static decltype(auto) relocked(F&& f) {
+        DbLock* held = current();
+        if (held == nullptr || held->lock_.owns_lock()) {
+            return std::forward<F>(f)();
+        }
+        const Foreground foreground;  // przed blokadą, kończy się po jej oddaniu
+        held->lock_.lock();
+        const Unlock unlock{held->lock_};
+        return std::forward<F>(f)();
+    }
+
     // Zakres obsługi zadania w tle (ADR 0016): priorytet tła tylko bez blokady bazy (`unlocked`), pod blokadą
     // normalny. Z priorytetem tła na zajętym dysku zadanie trzymałoby bazę sekundami, a klienci by czekali.
     class BackgroundJob {
@@ -62,6 +77,26 @@ private:
         Background& operator=(Background&&) = delete;
         ~Background();
         bool active = false;
+    };
+
+    struct Foreground {  // wyłącza priorytet tła wątku na czas zakresu (gdy był włączony)
+        Foreground() noexcept;
+        Foreground(const Foreground&) = delete;
+        Foreground& operator=(const Foreground&) = delete;
+        Foreground(Foreground&&) = delete;
+        Foreground& operator=(Foreground&&) = delete;
+        ~Foreground();
+        bool active = false;
+    };
+
+    struct Unlock {
+        explicit Unlock(std::unique_lock<std::mutex>& l) noexcept : lock(l) {}
+        std::unique_lock<std::mutex>& lock;
+        Unlock(const Unlock&) = delete;
+        Unlock& operator=(const Unlock&) = delete;
+        Unlock(Unlock&&) = delete;
+        Unlock& operator=(Unlock&&) = delete;
+        ~Unlock() { lock.unlock(); }
     };
 
     struct Relock {

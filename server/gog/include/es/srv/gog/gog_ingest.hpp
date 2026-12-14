@@ -20,6 +20,7 @@
 #include "es/srv/infra/content_store.hpp"
 #include "es/srv/infra/gog_store.hpp"
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -38,7 +39,7 @@ class GogIngest {
 public:
     static constexpr std::size_t kBatchFiles = 256;
     static constexpr std::uint64_t kBatchBytes = std::uint64_t{256} << 20U;  // suma `csize` chunków paczki
-    static constexpr std::size_t kParallel = 4;
+    static constexpr std::size_t kParallel = 8;  // plików jednej gry naraz (wymaganie użytkownika 2026-12-14)
     static constexpr std::int64_t kGraceMs = std::int64_t{24} * 3600 * 1000;
 
     // `cdn`: klient bez nagłówka `Authorization` (meta, manifesty, chunki).
@@ -88,10 +89,16 @@ private:
     // Chunki `want` w `known`: z bazy, z pliku w magazynie albo z CDN; nullopt = gotowe, inaczej krok błędu.
     // `owner` = produkt depotu (gra albo DLC; secure_link jest podpisany dla jednego produktu), puste =
     // zależność (open_link).
+    // Postęp paczki: bajty chunków pobranych z CDN (wątki robocze) i zapis postępu co sekundę (wątek
+    // zadania).
+    struct Progress {
+        std::atomic<std::uint64_t> got{0};
+        std::function<void()> tick;
+    };
     [[nodiscard]] std::optional<app::JobStep> ensure(const std::string& pid,
                                                      const std::vector<CdnChunk>& want,
                                                      std::map<ChunkKey, infra::StoredChunk>& known,
-                                                     const std::string& owner);
+                                                     const std::string& owner, Progress& progress);
     [[nodiscard]] app::JobStep finish(app::JobContext& ctx, const std::string& pid);
     // Extras (5a-8): lista z GOG i klasyfikacja, potem jeden plik na krok, na końcu pakiet `gogx:<pid>`.
     [[nodiscard]] app::JobStep extras(app::JobContext& ctx, const std::string& pid);

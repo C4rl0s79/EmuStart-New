@@ -152,6 +152,25 @@ TEST_CASE("JobStore: requeue zeruje proby, blad trwaly konczy od razu", "[fast][
     CHECK(state_of(store, id) == ServerJobState::failed);
 }
 
+TEST_CASE("JobStore: kolejna paczka zachowuje miejsce w kolejce, opoznienie je oddaje", "[fast][jobs]") {
+    Database db = migrated();
+    JobStore store(db);
+    const Id first = store.enqueue(ServerJobKind::gog_ingest, "1", 0, 10, 10).value();
+    const Id second = store.enqueue(ServerJobKind::gog_ingest, "2", 0, 20, 20).value();
+    for (int batch = 0; batch < 3; ++batch) {  // bez opóźnienia: pierwsza gra do końca, druga czeka
+        auto claimed = store.claim_due(100 + batch).value();
+        REQUIRE(claimed);
+        CHECK(claimed->id == first);
+        REQUIRE(store.requeue(first, 100 + batch).value());
+    }
+    auto claimed = store.claim_due(200).value();
+    REQUIRE(claimed);
+    REQUIRE(store.requeue(first, 200, 5000).value());  // czeka na coś: kolej drugiej
+    claimed = store.claim_due(300).value();
+    REQUIRE(claimed);
+    CHECK(claimed->id == second);
+}
+
 TEST_CASE("JobStore: anulowane w trakcie paczki zostaje anulowane", "[fast][jobs]") {
     Database db = migrated();
     JobStore store(db);

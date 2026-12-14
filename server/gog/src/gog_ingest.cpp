@@ -13,7 +13,9 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <charconv>
+#include <chrono>
 #include <cstring>
 #include <fstream>
 #include <future>
@@ -75,6 +77,36 @@ struct Fetched {
     api::ErrorCode error = api::ErrorCode::upstream_unavailable;
     std::string what;
 };
+
+// `n` prac przez `workers` stałych wątków: wolny wątek bierze następną, bez czekania na najwolniejszą z grupy
+// (wymaganie użytkownika 2026-12-14: 8 plików jednej gry naraz). Wątek wołający czeka i co sekundę woła
+// `tick` (postęp). Wyjątek z pracy wychodzi po zakończeniu wszystkich wątków.
+template <class T, class Work>
+std::vector<T> run_parallel(std::size_t n, std::size_t workers, Work work,
+                            const std::function<void()>& tick) {
+    std::vector<T> out(n);
+    std::atomic<std::size_t> next{0};
+    std::vector<std::future<void>> pool;
+    pool.reserve(std::min(workers, n));
+    for (std::size_t w = 0; w < std::min(workers, n); ++w) {
+        pool.push_back(std::async(std::launch::async, [&] {
+            for (std::size_t i = next.fetch_add(1); i < n; i = next.fetch_add(1)) {
+                out[i] = work(i);
+            }
+        }));
+    }
+    for (std::future<void>& f : pool) {
+        while (f.wait_for(std::chrono::seconds(1)) == std::future_status::timeout) {
+            if (tick) {
+                tick();
+            }
+        }
+    }
+    for (std::future<void>& f : pool) {
+        f.get();
+    }
+    return out;
+}
 
 }  // namespace
 
@@ -229,6 +261,7 @@ JobStep GogIngest::start(app::JobContext& ctx, const std::string& pid) {
         Fetch f;
         const auto get = [&](const std::string& url, std::size_t limit) -> GogResult<json::value> {
             net::PublicRequest req;
+            req.connection_group = pid;  // utrzymane połączenia tylko w obrębie jednej gry
             req.url = url;
             auto res = cdn_(req);
             if (!res || res->result_int() != 200) {
@@ -288,6 +321,11 @@ JobStep GogIngest::start(app::JobContext& ctx, const std::string& pid) {
             return f;
         }
         for (const std::string& id : f.depots) {
+            // Postęp przygotowania: manifesty depotów (w dużych grach dziesiątki MB, bez tego „0 z 0”).
+            app::DbLock::relocked([&] {
+                std::ignore = ctx.set_progress(std::ranges::find(f.depots, id) - f.depots.begin(),
+                                               static_cast<std::int64_t>(f.depots.size()), "start");
+            });
             auto doc = get(std::string(kManifestBase) + *galaxy_path(id), kMaxDepotManifestBytes);
             if (!doc) {
                 f.error = doc.error();
@@ -333,6 +371,7 @@ JobStep GogIngest::start(app::JobContext& ctx, const std::string& pid) {
             Deps d;
             const auto get = [&](const std::string& url, std::size_t limit) -> GogResult<json::value> {
                 net::PublicRequest req;
+                req.connection_group = pid;  // utrzymane połączenia tylko w obrębie jednej gry
                 req.url = url;
                 auto res = cdn_(req);
                 if (!res || res->result_int() != 200) {
@@ -717,9 +756,10 @@ JobStep GogIngest::convert(app::JobContext& ctx, const std::string& pid) {
     }
 
     // Bez blokady: wybór wariantu adresu, zapytania Range, cięcie na chunki, zapis plików chunków.
-    const auto range = [this](const std::string& url, std::uint64_t start,
-                              std::uint64_t len) -> std::optional<std::string> {
+    const auto range = [this, &pid](const std::string& url, std::uint64_t start,
+                                    std::uint64_t len) -> std::optional<std::string> {
         net::PublicRequest req;
+        req.connection_group = pid;  // utrzymane połączenia tylko w obrębie jednej gry
         req.url = url;
         const std::string want = std::to_string(start) + "-" + std::to_string(start + len - 1);
         req.headers.emplace_back("Range", "bytes=" + want);
@@ -805,17 +845,7 @@ JobStep GogIngest::convert(app::JobContext& ctx, const std::string& pid) {
             out.ok = true;
             return out;
         };
-        std::vector<V1Out> out(batch.size());
-        for (std::size_t i = 0; i < batch.size(); i += kParallel) {
-            std::vector<std::future<V1Out>> group;
-            for (std::size_t j = i; j < std::min(batch.size(), i + kParallel); ++j) {
-                group.push_back(std::async(std::launch::async, one, std::cref(batch[j])));
-            }
-            for (std::size_t j = 0; j < group.size(); ++j) {
-                out[i + j] = group[j].get();
-            }
-        }
-        return out;
+        return run_parallel<V1Out>(batch.size(), kParallel, [&](std::size_t i) { return one(batch[i]); }, {});
     });
     json::array items;
     for (const V1Out& o : outs) {
@@ -856,7 +886,7 @@ JobStep GogIngest::convert(app::JobContext& ctx, const std::string& pid) {
 // ------------------------------------------------------------------------------------------------ chunki
 std::optional<JobStep> GogIngest::ensure(const std::string& pid, const std::vector<CdnChunk>& want,
                                          std::map<ChunkKey, infra::StoredChunk>& known,
-                                         const std::string& owner) {
+                                         const std::string& owner, Progress& progress) {
     // Pod blokadą: co już jest w bazie, czego brak.
     std::vector<CdnChunk> missing;
     for (const CdnChunk& c : want) {
@@ -893,7 +923,7 @@ std::optional<JobStep> GogIngest::ensure(const std::string& pid, const std::vect
     }
     const std::vector<std::string> bases = std::move(*links);
 
-    // Bez blokady: plik w magazynie albo CDN, weryfikacja, zapis; do `kParallel` naraz.
+    // Bez blokady: plik w magazynie albo CDN, weryfikacja, zapis; `kParallel` wątków.
     std::vector<Fetched> fetched = app::DbLock::unlocked([&] {
         const auto one = [&](const CdnChunk& c) -> Fetched {
             Fetched f;
@@ -907,6 +937,7 @@ std::optional<JobStep> GogIngest::ensure(const std::string& pid, const std::vect
             }
             for (const std::string& base : bases) {
                 net::PublicRequest req;
+                req.connection_group = pid;  // utrzymane połączenia tylko w obrębie jednej gry
                 req.url = base + "/" + *galaxy_path(hex);
                 auto res = cdn_(req);
                 if (!res || res->result_int() != 200) {
@@ -928,23 +959,15 @@ std::optional<JobStep> GogIngest::ensure(const std::string& pid, const std::vect
                     f.what = "zapis chunka " + hex;
                     return f;
                 }
+                progress.got += c.csize;
                 f.chunk = *ok;
                 return f;
             }
             f.what = "chunk " + hex;
             return f;
         };
-        std::vector<Fetched> out(missing.size());
-        for (std::size_t i = 0; i < missing.size(); i += kParallel) {
-            std::vector<std::future<Fetched>> group;
-            for (std::size_t j = i; j < std::min(missing.size(), i + kParallel); ++j) {
-                group.push_back(std::async(std::launch::async, one, std::cref(missing[j])));
-            }
-            for (std::size_t j = 0; j < group.size(); ++j) {
-                out[i + j] = group[j].get();
-            }
-        }
-        return out;
+        return run_parallel<Fetched>(
+            missing.size(), kParallel, [&](std::size_t i) { return one(missing[i]); }, progress.tick);
     });
     for (std::size_t i = 0; i < fetched.size(); ++i) {
         if (!fetched[i].chunk) {
@@ -1010,9 +1033,40 @@ JobStep GogIngest::chunks(app::JobContext& ctx, const std::string& pid) {
             into.insert(into.end(), w.containers[f.container].begin(), w.containers[f.container].end());
         }
     }
+    // Postęp w bajtach (skompresowane chunki z manifestu, kontener SFC raz): pliki gotowe + pobrane w paczce,
+    // zapis co sekundę (wymaganie użytkownika 2026-12-14: widać, że pobieranie trwa).
+    const auto bytes_until = [&](std::size_t k) {
+        std::uint64_t sum = 0;
+        std::vector<bool> box_seen(w.containers.size(), false);
+        for (std::size_t i = 0; i < k; ++i) {
+            const CdnFile& f = file_at(i);
+            if (!f.sfc) {
+                for (const CdnChunk& c : f.chunks) {
+                    sum += c.csize;
+                }
+            } else if (f.sfc->size > 0 && !box_seen[f.container]) {
+                box_seen[f.container] = true;
+                for (const CdnChunk& c : w.containers[f.container]) {
+                    sum += c.csize;
+                }
+            }
+        }
+        return sum;
+    };
+    const std::uint64_t all_bytes = bytes_until(total);
+    const std::uint64_t base_bytes = bytes_until(pos);
+    const std::uint64_t end_bytes = bytes_until(end);
+    Progress progress;
+    progress.tick = [&] {
+        const std::uint64_t now_bytes = std::min(base_bytes + progress.got.load(), end_bytes);
+        app::DbLock::relocked([&] {
+            std::ignore = ctx.set_progress(static_cast<std::int64_t>(now_bytes),
+                                           static_cast<std::int64_t>(all_bytes), "chunks");
+        });
+    };
     std::map<ChunkKey, infra::StoredChunk> known;
     for (const auto& [owner, chunks] : want) {
-        if (auto failed = ensure(pid, chunks, known, owner)) {
+        if (auto failed = ensure(pid, chunks, known, owner, progress)) {
             return *failed;
         }
     }
@@ -1085,7 +1139,7 @@ JobStep GogIngest::chunks(app::JobContext& ctx, const std::string& pid) {
         into.insert(into.end(), file_at(i).chunks.begin(), file_at(i).chunks.end());
     }
     for (const auto& [owner, chunks] : spare) {
-        if (auto failed = ensure(pid, chunks, known, owner)) {
+        if (auto failed = ensure(pid, chunks, known, owner, progress)) {
             return *failed;
         }
     }
@@ -1130,7 +1184,8 @@ JobStep GogIngest::chunks(app::JobContext& ctx, const std::string& pid) {
     if (!written) {
         return retry("chunki: " + written.error().message);
     }
-    if (auto r = ctx.set_progress(static_cast<std::int64_t>(end), static_cast<std::int64_t>(total), "chunks");
+    if (auto r = ctx.set_progress(static_cast<std::int64_t>(end_bytes), static_cast<std::int64_t>(all_bytes),
+                                  "chunks");
         !r) {
         return retry("baza: " + r.error().message);
     }
@@ -1554,6 +1609,7 @@ JobStep GogIngest::extras(app::JobContext& ctx, const std::string& pid) {
         std::uint64_t total = 0;
         for (bool first = true; first || at < total; first = false) {
             net::PublicRequest req;
+            req.connection_group = pid;  // utrzymane połączenia tylko w obrębie jednej gry
             req.url = link->url;
             req.headers.emplace_back(
                 "Range", "bytes=" + std::to_string(at) + "-" + std::to_string(at + kExtraPiece - 1));

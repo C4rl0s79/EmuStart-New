@@ -66,6 +66,8 @@ public:
     // `running` → `completed`; punkty kontrolne są usuwane. false = zadanie nie było `running`.
     [[nodiscard]] DbResult<bool> complete(domain::Id id, domain::UnixMs now);
     // `running` → `queued` („jest dalej”) z terminem `run_at` (0 = od razu); licznik prób wraca do zera.
+    // Następna paczka: `run_at` > `now` przesuwa termin; bez opóźnienia zadanie zachowuje miejsce w kolejce
+    // (rozpoczęte pobieranie gry trwa do końca, następne czekają — wymaganie użytkownika 2026-12-14).
     [[nodiscard]] DbResult<bool> requeue(domain::Id id, domain::UnixMs now, domain::UnixMs run_at = 0);
     // `running` → `retry_wait` z `next_run_at = now + job_retry_delay_ms(attempts)` albo `failed`, gdy
     // `permanent` lub po `kJobMaxAttempts` próbach. Punkty kontrolne zostają (ponowienie wznawia od nich).

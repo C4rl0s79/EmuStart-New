@@ -5,6 +5,45 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-7 — pobieranie GOG: jedna gra naraz, 8 plików, utrzymane połączenia, postęp w danych (2026-12-14)
+
+Wymagania użytkownika po próbie na koncie z dużą biblioteką: „pobieranie powinno robić pojedynczo dla każdej gry,
+a nie równocześnie wszystko; możemy pobierać 8 plików jednej gry równocześnie, pozostałe gry czekają w kolejce, żadnych
+race condition i przeskakiwania kolejki”; „20 MB/s to bardzo wolno, w GogGui dochodziło do 80 MB/s”; „dodaj
+utrzymanie połączenia, dla każdej pojedynczej gry, a nowe połączenie dla innej gry”; „brak pasków postępu, wygląda
+jakby się zawiesiło”. Pomiar na serwerze testowym: 20 MB/s łącznie przy dwóch grach naraz, proces < 1 rdzeń.
+
+Przyczyny w kodzie:
+- `JobStore::requeue` po każdej paczce (256 MB) ustawia `next_run_at = teraz`, więc zadanie wraca na koniec kolejki
+  i dwie gry pobierają się na zmianę;
+- chunki paczki pobierane grupami po 4 (`kParallel`), każda grupa czeka na najwolniejszy chunk;
+- każdy chunk to nowe połączenie TCP + TLS (klient HTTPS bez utrzymania połączeń);
+- postęp zapisywany raz na paczkę i liczony w plikach, więc długo stoi, a szacunek czasu jest zły (pliki mają różne
+  rozmiary); faza `start` (meta i manifesty, w Cyberpunku dziesiątki MB) ma 0 z 0.
+
+Zmienia:
+- `JobStore::requeue` bez opóźnienia zostawia zadaniu miejsce w kolejce (`next_run_at` bez zmian): rozpoczęte
+  pobieranie gry trwa do końca, następne czekają (kolejność: priorytet, termin, numer);
+- `GogIngest`: chunki v2 i pliki v1 przez 8 stałych wątków roboczych (`kParallel = 8`) biorących kolejny element,
+  gdy skończą poprzedni; limit połączeń klienta CDN = 8;
+- `PublicHttpsClient`: opcja `keep_alive` (tylko klient CDN GOG) — połączenie po odpowiedzi z keep-alive wraca do puli
+  i jest użyte ponownie do tego samego hosta; `PublicRequest::connection_group` (pobieranie: produkt gry) — żądanie
+  innej grupy zamyka połączenia z puli, więc każda gra ma własne połączenia; GET na połączeniu z puli, które serwer
+  zdążył zamknąć, ponawiany raz na nowym połączeniu; allowlista i sprawdzenie adresu IP bez zmian (przy nowym
+  połączeniu);
+- postęp fazy `chunks` w bajtach (suma `compressedSize` chunków, które trzeba pobrać z GOG) i co ok. 1 s także w środku
+  paczki (`DbLock::relocked`: krótka blokada bazy z wątku zadania na zapis postępu); faza `start`: manifesty depotów
+  (gotowe z wszystkich); `docs/api/events.md` §4.7.
+
+Czego NIE dotyka: kolejności zadań o różnym priorytecie, zadań innych niż pobieranie (dostają tę samą kolejkę FIFO),
+klienta, wyglądu panelu (paski postępu i bajty w panelu: osobny krok 5e-14), weryfikacji chunków.
+
+**Wykonanie (2026-12-14):** debug: 667 szybkich testów zielonych (nowe: kolejka FIFO w `test_job_store`,
+`DbLock::relocked`, keep-alive w `test_public_https`: jedno połączenie na grupę, nowe dla innej grupy, zamknięte przez
+serwer ponowione); ASan: `es_net`, `es_srv_gog`, `es_srv_infra`, `es_srv_app` zielone; clang-tidy na zmienionych
+plikach `.cpp` bez uwag; linty czyste. Serwer testowy z nową wersją uruchomiony; szybkości pobierania po zmianie nie
+zmierzyłem (użytkownik anulował pobierania; przed zmianą 20 MB/s przy dwóch grach naraz). Postęp w bajtach panel
+pokaże jako liczby do czasu kroku 5e-14.
 ### Plan: 5e-13 — zakładka Zadania i pasek pracy w panelu po ludzku (2026-12-14, prośba użytkownika)
 
 Użytkownik: „zmień te napisy w zadaniach na coś, co może zrozumieć człowiek”. Tabela Zadania pokazuje surowe nazwy
