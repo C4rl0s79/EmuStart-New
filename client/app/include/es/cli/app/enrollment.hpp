@@ -20,13 +20,14 @@
 namespace es::cli::app {
 
 enum class ClientErrc {
-    network,       // serwer niedostępny
-    pin_mismatch,  // klucz serwera inny niż przypięty (T-11)
-    rejected,      // 401: zły login, hasło, kod albo unieważnione urządzenie
-    forbidden,     // 403: np. rejestracja wyłączona w strefie publicznej
-    rate_limited,  // 429
-    denied,        // zgłoszenie odrzucone przez administratora
-    expired,       // zgłoszenie wygasło bez decyzji
+    network,        // serwer niedostępny
+    pin_mismatch,   // klucz serwera inny niż przypięty (T-11)
+    rejected,       // 401: zły login, hasło, kod albo unieważnione urządzenie
+    token_expired,  // kanał zdarzeń 4001: token dostępu wygasł albo wylogowany — odnowić i połączyć ponownie
+    forbidden,      // 403: np. rejestracja wyłączona w strefie publicznej
+    rate_limited,   // 429
+    denied,         // zgłoszenie odrzucone przez administratora
+    expired,        // zgłoszenie wygasło bez decyzji
     cancelled,
     token_lost,    // zatwierdzone, ale token urządzenia (wydawany raz, R3-06) nie dotarł do klienta
     protocol,      // odpowiedź spoza kontraktu
@@ -86,9 +87,11 @@ public:
 
     [[nodiscard]] const infra::DeviceIdentity& identity() const noexcept { return identity_; }
 
-private:
-    // Odnowienie tokenu; `seen` = token, który serwer odrzucił (inny wątek mógł go już odnowić).
+    // Odnowienie tokenu; `seen` = token, który serwer odrzucił (inny wątek mógł go już odnowić). Bez `seen`:
+    // zawsze nowy (kanał zdarzeń zamknięty kodem 4001). 401 → `rejected` (urządzenie nieważne).
     [[nodiscard]] ClientResult<std::string> refresh(const std::optional<std::string>& seen = std::nullopt);
+
+private:
     [[nodiscard]] ClientResult<std::string> refresh_locked();
 
     infra::DeviceIdentity identity_;

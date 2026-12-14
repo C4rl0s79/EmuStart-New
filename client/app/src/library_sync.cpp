@@ -113,8 +113,10 @@ ClientResult<EventsState> pump_event(net::EventsClient& events, LibrarySync& syn
     auto frame_text = events.read(timeout);
     if (!frame_text) {
         const auto code = events.close_code();
-        const bool rejected = code == api::ws_close::unauthorized || code == api::ws_close::device_revoked;
-        return fail(rejected ? ClientErrc::rejected : ClientErrc::network, frame_text.error().message);
+        const ClientErrc errc = code == api::ws_close::device_revoked ? ClientErrc::rejected
+                                : code == api::ws_close::unauthorized ? ClientErrc::token_expired
+                                                                      : ClientErrc::network;
+        return fail(errc, frame_text.error().message);
     }
     if (!*frame_text) {
         return EventsState::running;

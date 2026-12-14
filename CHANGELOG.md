@@ -5,6 +5,26 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5e-8 — wygasły token kanału zdarzeń to nie unieważnione urządzenie (2026-12-14)
+
+Próba na żywo: po ok. godzinie pracy klient pokazał „Urządzenie zostało unieważnione”, choć na serwerze urządzenie
+było aktywne. Serwer zamyka kanał zdarzeń kodem 4001 (`unauthorized`) także po wygaśnięciu tokenu dostępu (+60 s
+łaski), a klient traktował 4001 jak 4003 (`device_revoked`): ekran rejestracji i zatrzymanie pętli. Specyfikacja
+(`docs/api/events.md`, kody zamknięcia): 4001 → `POST /auth/token`, potem ponowne połączenie; dopiero 401 z
+`/auth/token` → ekran rejestracji.
+
+- `pump_event`: 4001 → nowy `ClientErrc::token_expired`; 4003 → `rejected` (jak dotąd).
+- `ClientCore`: przy `token_expired` wymuszone `Session::refresh`; 401 → ekran rejestracji z dotychczasowym
+  komunikatem, inny błąd albo sukces → zwykłe ponowne połączenie (`hello` dogania bibliotekę).
+- Test: wylogowanie tokenu kanału daje `token_expired`, a po odświeżeniu tokenu nowe połączenie działa.
+
+Czego NIE dotyka: serwera, protokołu, ramki `auth` (odnowienie bez rozłączania — nadal niezaimplementowane w
+kliencie, więc raz na okres ważności tokenu kanał łączy się ponownie).
+
+**Wykonanie (2026-12-14):** debug 661/661, ASan testu kanału zdarzeń, clang-tidy i linty czyste. Nowa asercja
+(`token_expired` po wylogowaniu tokenu) pada na starym kodzie (dostawała `rejected`). Niesprawdzone na żywo:
+ponowne połączenie klienta po prawdziwym wygaśnięciu tokenu (wymaga godziny pracy).
+
 ### Plan: 5c-4 — pliki wsparcia GOG `app/…` w katalogu gry (2026-12-14)
 
 Próba na żywo: Beneath a Steel Sky instaluje się, ale ScummVM kończy pracę od razu („Unrecognized game target
