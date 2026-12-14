@@ -16,7 +16,8 @@ Window {
     readonly property var sections: [
         {key: "requests", label: "Zgłoszenia"}, {key: "users", label: "Konta"}, {key: "codes", label: "Kody"},
         {key: "devices", label: "Urządzenia"}, {key: "jobs", label: "Zadania"}, {key: "settings", label: "Ustawienia"},
-        {key: "roots", label: "Biblioteka"}, {key: "gog", label: "GOG"}, {key: "goggames", label: "Gry GOG"}]
+        {key: "roots", label: "Biblioteka"}, {key: "gog", label: "GOG"}, {key: "goggames", label: "Gry GOG"},
+        {key: "gogextras", label: "Extras GOG"}]
     property var confirmRoot: -1  // USUŃ korzeń: drugie naciśnięcie potwierdza
     property var confirmAdopt: -1  // PRZEJMIJ archiwum GogGui: drugie naciśnięcie potwierdza
     property string confirmGame: ""  // USUŃ Z MAGAZYNU grę GOG: drugie naciśnięcie potwierdza
@@ -28,8 +29,13 @@ Window {
     function fold(t) {
         return t.toLowerCase().replace(/ł/g, "l").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
     }
+    // Extras GOG (5c-12): szybki filtr „tylko czekające na decyzję”, domyślnie włączony, gdy coś czeka.
+    property bool onlyPending: true
+    readonly property var pendingExtras: AdminState.gogextras.filter(function (x) { return x.pending })
+    readonly property real pendingBytes: pendingExtras.reduce(function (s, x) { return s + Number(x.bytes) }, 0)
     function rowsFor(key) {
         if (key === "gog") return []
+        if (key === "gogextras") return onlyPending && pendingExtras.length > 0 ? pendingExtras : AdminState.gogextras
         if (key !== "goggames" || gameQuery.trim() === "") return AdminState[key]
         var words = fold(gameQuery).split(/\s+/).filter(function (w) { return w.length > 0 })
         return AdminState.goggames.filter(function (g) {
@@ -186,6 +192,33 @@ Window {
             textFormat: Text.PlainText
         }
 
+        Rectangle {  // Extras GOG: liczba i rozmiar czekających + przełącznik filtra
+            id: extrasFilter
+            objectName: "extrasFilter"
+            visible: root.sections[root.section].key === "gogextras"
+            anchors.top: heading.bottom
+            anchors.topMargin: 16
+            width: filterLabel.implicitWidth + 24; height: visible ? 40 : 0; radius: 6
+            color: root.onlyPending && root.pendingExtras.length > 0 ? Theme.primary : Theme.surfaceRaised
+            Text {
+                id: filterLabel
+                objectName: "extrasFilterText"
+                anchors.centerIn: parent
+                text: root.pendingExtras.length === 0
+                      ? "Nic nie czeka na decyzję"
+                      : "Czeka na decyzję: " + root.pendingExtras.length + ", " + AdminState.sizeText(root.pendingBytes)
+                        + (root.onlyPending ? "  —  POKAŻ WSZYSTKIE" : "  —  TYLKO CZEKAJĄCE")
+                color: root.onlyPending && root.pendingExtras.length > 0 ? Theme.primaryInk : Theme.text
+                font.family: Theme.displayFont
+                font.pixelSize: 14
+                textFormat: Text.PlainText
+            }
+            MouseArea {
+                anchors.fill: parent
+                onClicked: { root.onlyPending = !root.onlyPending; var t = pages.itemAt(root.section); if (t) t.currentRow = 0 }
+            }
+        }
+
         Rectangle {  // wyszukiwanie w liście gier GOG (ok. 900 pozycji)
             id: gameSearch
             visible: root.sections[root.section].key === "goggames"
@@ -233,7 +266,7 @@ Window {
                 anchors.right: parent.right
                 anchors.top: (modelData.key === "users" ? newUser : modelData.key === "codes" ? newCode
                               : modelData.key === "roots" ? newRoot : modelData.key === "goggames" ? gameSearch
-                              : heading).bottom
+                              : modelData.key === "gogextras" ? extrasFilter : heading).bottom
                 anchors.topMargin: 20
                 anchors.bottom: parent.bottom
                 rows: root.rowsFor(modelData.key)
@@ -254,11 +287,14 @@ Window {
                             {key: "files", label: "Plików", width: 80}, {key: "stateText", label: "Stan", width: 300}],
                     goggames: [{key: "title", label: "Tytuł", width: 320}, {key: "productId", label: "Id GOG", width: 120},
                                {key: "build", label: "Build", width: 170}, {key: "size", label: "Rozmiar", width: 90},
-                               {key: "stateText", label: "Stan", width: 260}]
+                               {key: "stateText", label: "Stan", width: 260}],
+                    gogextras: [{key: "game", label: "Gra", width: 260}, {key: "name", label: "Extras", width: 380},
+                                {key: "size", label: "Rozmiar", width: 90}, {key: "stateText", label: "Stan", width: 220}]
                 })[modelData.key]
                 actions: function (row) { return root.actionsFor(modelData.key, row) }
-                actionsOnCurrentRow: modelData.key === "goggames"
+                actionsOnCurrentRow: modelData.key === "goggames" || modelData.key === "gogextras"
                 emptyText: modelData.key === "requests" ? "Brak zgłoszeń. Nowe pojawią się tu same."
+                           : modelData.key === "gogextras" ? "Brak extras. Pojawią się po pobraniu gier GOG (z wybranym folderem extras)."
                            : modelData.key === "goggames" ? (root.gameQuery.trim() !== "" ? "Brak gier o takim tytule."
                                                              : "Brak gier GOG. Zaloguj konto i użyj SYNCHRONIZUJ LISTĘ w sekcji GOG.")
                            : "Brak pozycji."
@@ -268,6 +304,10 @@ Window {
                         event.accepted = true
                     } else if (modelData.key === "goggames" && Input.action(event) === "up" && currentRow === 0) {
                         search.forceActiveFocus()
+                        event.accepted = true
+                    } else if (modelData.key === "gogextras" && event.key === Qt.Key_F) {
+                        root.onlyPending = !root.onlyPending  // F: przełącz filtr „tylko czekające”
+                        currentRow = 0
                         event.accepted = true
                     }
                 }
@@ -325,6 +365,13 @@ Window {
                         }})
             }
             return g
+        case "gogextras":
+            var x = []
+            if (row.decision !== "include" && row.decision !== "include_admin")
+                x.push({label: "POBIERZ", primary: true, run: function () { AdminState.gogExtraDecision(row.productId, row.extraId, true) }})
+            if (row.decision !== "exclude_admin")
+                x.push({label: "POMIŃ", primary: false, run: function () { AdminState.gogExtraDecision(row.productId, row.extraId, false) }})
+            return x
         case "settings": return [{label: "−", primary: false,
                                   run: function () { if (row.value > row.min) AdminState.setSetting(row.key, row.value - 1) }},
                                  {label: "+", primary: true,

@@ -300,6 +300,40 @@ TEST_CASE("Panel: korzenie biblioteki - walidacja sciezki, jeden gog, zagniezdze
     CHECK(f.audit_count("library_root.delete") == 1);
 }
 
+TEST_CASE("Panel 5c-12: extras GOG - czekajace najpierw, POBIERZ/POMIN na stale, ingest tylko pobranej gry",
+          "[fast][admin]") {
+    Fixture f;
+    REQUIRE(f.db.execute("INSERT INTO gog_products(product_id, kind, owned, title, current_build_id) VALUES "
+                         "('10', 'game', 1, 'Gra', '400'), ('11', 'game', 1, 'Abc', NULL)")
+                .has_value());
+    REQUIRE(
+        f.db.execute("INSERT INTO gog_extras(product_id, extra_id, name, type, size, class, decision) VALUES "
+                     "('10', '1', 'Manual', 'manuals', 5, 'manual', 'include'), "
+                     "('10', '2', 'Gra Legacy 1.63', 'game add-ons', 9, 'goodies', 'pending'), "
+                     "('11', '3', 'Classic', 'goodies', 7, 'game_version', 'pending')")
+            .has_value());
+    const auto list = f.admin.gog_extras().value().items;
+    REQUIRE(list.size() == 3);
+    CHECK(list[0].extra_id == "3");  // czekające najpierw, potem tytuł gry
+    CHECK(list[1].extra_id == "2");
+    CHECK(list[1].title == "Gra");
+    CHECK(list[2].decision == es::api::ExtrasDecision::include);
+
+    const auto ingests = [&] {
+        return f.jobs.list(std::nullopt, es::api::ServerJobKind::gog_ingest, 100).value().size();
+    };
+    REQUIRE(f.admin.set_gog_extra_decision("10", "2", es::api::GogExtraDecision{true}, kActor).has_value());
+    CHECK(ingests() == 1);
+    REQUIRE(f.admin.set_gog_extra_decision("11", "3", es::api::GogExtraDecision{false}, kActor).has_value());
+    CHECK(ingests() == 1);  // gra niepobrana: bez pobierania
+    CHECK(code_of(f.admin.set_gog_extra_decision("10", "99", es::api::GogExtraDecision{true}, kActor)) ==
+          ErrorCode::not_found);
+    const auto after = f.admin.gog_extras().value().items;
+    CHECK(std::ranges::none_of(after,
+                               [](const auto& x) { return x.decision == es::api::ExtrasDecision::pending; }));
+    CHECK(f.audit_count("gog.extra_decision") == 2);
+}
+
 TEST_CASE("Panel: folder extras GOG - walidacja, korzen biblioteki, wyczyszczenie, audyt", "[fast][admin]") {
     Fixture f;
     namespace fs = std::filesystem;

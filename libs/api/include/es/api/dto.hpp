@@ -558,6 +558,33 @@ struct GogGameList {
     friend bool operator==(const GogGameList&, const GogGameList&) = default;
 };
 
+// Extras gier GOG w panelu (5c-12): najpierw czekające na decyzję (`pending`), potem tytuł gry i nazwa.
+inline constexpr std::size_t kMaxGogExtras = 50000;
+struct GogExtraItem {
+    std::string product_id;
+    std::string title;  // tytuł gry ≤ 256 znaków; pusty = metadane jeszcze nie pobrane
+    std::string extra_id;
+    std::string name;  // ≤ 256 znaków
+    std::int64_t size = 0;
+    ExtrasClass cls = ExtrasClass::other;
+    ExtrasDecision decision = ExtrasDecision::include;
+
+    friend bool operator==(const GogExtraItem&, const GogExtraItem&) = default;
+};
+
+struct GogExtraList {
+    std::vector<GogExtraItem> items;  // ≤ kMaxGogExtras
+
+    friend bool operator==(const GogExtraList&, const GogExtraList&) = default;
+};
+
+// Decyzja administratora dla pozycji extras: POBIERZ (`true`) albo POMIŃ (`false`), na stałe.
+struct GogExtraDecision {
+    bool download = false;
+
+    friend bool operator==(const GogExtraDecision&, const GogExtraDecision&) = default;
+};
+
 // Folder extras GOG na serwerze wybrany przez administratora (5b-5); nullopt = nie wybrano, extras czekają.
 struct GogExtrasFolder {
     std::optional<std::string> path;
@@ -781,6 +808,8 @@ struct SettingsPatch {
 [[nodiscard]] ParseResult<GogVerifyStatus> parse_gog_verify_status(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<GogExtrasFolder> parse_gog_extras_folder(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<GogGameList> parse_gog_game_list(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<GogExtraList> parse_gog_extra_list(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<GogExtraDecision> parse_gog_extra_decision(std::string_view body) noexcept;
 
 [[nodiscard]] std::string to_json(const AdminUser& value);
 [[nodiscard]] std::string to_json(const AdminUserPage& value);
@@ -799,6 +828,8 @@ struct SettingsPatch {
 [[nodiscard]] std::string to_json(const GogVerifyStatus& value);
 [[nodiscard]] std::string to_json(const GogExtrasFolder& value);
 [[nodiscard]] std::string to_json(const GogGameList& value);
+[[nodiscard]] std::string to_json(const GogExtraList& value);
+[[nodiscard]] std::string to_json(const GogExtraDecision& value);
 [[nodiscard]] std::string to_json(const SecretPut& value);
 [[nodiscard]] std::string to_json(const GogLoginStart& value);
 [[nodiscard]] std::string to_json(const GogLoginFinish& value);

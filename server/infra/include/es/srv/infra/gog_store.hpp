@@ -68,6 +68,13 @@ struct GogExtraRow {
     bool admin_override = false;
 };
 
+// Pozycja extras z grą (lista w panelu, 5c-12).
+struct GogExtraItemRow {
+    std::string product_id;
+    std::string title;  // tytuł gry; pusty = metadane jeszcze nie pobrane
+    GogExtraRow extra;
+};
+
 // Pobrany plik extras (migracja 0004) z danymi obiektu pliku.
 struct GogExtraFileRow {
     std::string extra_id;
@@ -154,9 +161,11 @@ public:
     [[nodiscard]] DbResult<std::vector<GogExtraRow>> extras(std::string_view product_id);
     // Lista z GOG zastępuje zapisaną; wpisy z `admin_override` zachowują klasę i decyzję.
     [[nodiscard]] DbResult<void> put_extras(std::string_view product_id, std::span<const GogExtraRow> rows);
-    // Zmiana klasy po nazwie pliku (np. plik wykonywalny → `installer`, `exclude_auto`), bez ręcznych.
-    [[nodiscard]] DbResult<void> reclassify_extra(std::string_view product_id, std::string_view extra_id,
-                                                  api::ExtrasClass cls, api::ExtrasDecision decision);
+    // Extras wszystkich gier: najpierw czekające na decyzję, potem tytuł gry i nazwa (5c-12).
+    [[nodiscard]] DbResult<std::vector<GogExtraItemRow>> all_extras(std::size_t limit);
+    // Decyzja administratora (`include_admin` / `exclude_admin`, na stałe); false = nie ma takiej pozycji.
+    [[nodiscard]] DbResult<bool> set_extra_decision(std::string_view product_id, std::string_view extra_id,
+                                                    api::ExtrasDecision decision);
     [[nodiscard]] DbResult<std::vector<GogExtraFileRow>> extra_files(std::string_view product_id);
     [[nodiscard]] DbResult<void> put_extra_file(std::string_view product_id, const GogExtraFileRow& row);
     // Usuwa wpisy plików spoza `keep` (pary `extra_id`, `file_id`).

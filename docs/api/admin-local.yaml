@@ -611,6 +611,49 @@ paths:
         '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
         '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
 
+  /admin/gog/extras:
+    get:
+      operationId: adminGetGogExtras
+      tags: [admin-library]
+      summary: Extras wszystkich gier GOG (5c-12), najpierw czekające na decyzję
+      description: |
+        `pending` = pozycja wygląda na całą starą wersję gry (nazwa: numer wersji, Legacy, Classic, Next-gen, Part N…; albo rozmiar ≥ 25% gry) i nie jest pobierana, dopóki administrator nie zdecyduje. Reszta `include` (pobierana automatycznie). Decyzje administratora: `include_admin`, `exclude_admin`.
+      x-es-requires: {auth: local}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/GogExtraList'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
+  /admin/gog/games/{product_id}/extras/{extra_id}:
+    put:
+      operationId: adminPutGogExtraDecision
+      tags: [admin-library]
+      summary: Decyzja administratora dla pozycji extras — POBIERZ albo POMIŃ (na stałe)
+      description: |
+        `download: true` → `include_admin`, `false` → `exclude_admin`; synchronizacja już jej nie zmienia. Pobrana gra: kolejkuje `gog_ingest` (pobranie pozycji albo nowa wersja `gogx:{product_id}` bez niej; plik pominiętej pozycji zostaje w folderze extras). Wpis `gog.extra_decision` w `audit_log`.
+      x-es-requires: {auth: local}
+      x-es-max-body: 4096
+      x-es-errors: [validation_failed, not_found]
+      parameters:
+        - $ref: 'openapi.yaml#/components/parameters/GogProductIdPath'
+        - name: extra_id
+          in: path
+          required: true
+          schema: {type: string, pattern: '^[0-9]{1,20}$'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: 'openapi.yaml#/components/schemas/GogExtraDecision'}
+      responses:
+        '204': {description: Zapisano}
+        '400': {$ref: 'openapi.yaml#/components/responses/BadRequest'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
   /admin/gog/adopt/{action}:
     post:
       operationId: adminControlGogAdopt
@@ -633,59 +676,6 @@ paths:
         '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
         '409': {$ref: 'openapi.yaml#/components/responses/Conflict'}
         '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
-        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
-
-  # ---------------------------------------------------------------- admin: treść
-  /admin/extras/{product_id}:
-    get:
-      operationId: adminGetExtras
-      tags: [admin-content]
-      summary: Extras produktu z klasyfikacją
-      x-es-requires: {auth: local}
-      x-es-errors: [unauthorized, forbidden, not_found, validation_failed, rate_limited]
-      parameters:
-        - $ref: 'openapi.yaml#/components/parameters/GogProductIdPath'
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema: {$ref: 'openapi.yaml#/components/schemas/ExtrasList'}
-        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
-        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
-        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
-        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
-        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
-        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
-    patch:
-      operationId: adminPatchExtras
-      tags: [admin-content]
-      summary: Ręczna korekta decyzji (include_admin, exclude_admin, null = automat)
-      description: Zmiana kolejkuje gog_ingest pakietu gogx:{product_id}; odpowiedź zawiera job_id.
-      x-es-requires: {auth: local}
-      x-es-max-body: 32768
-      x-es-errors: [unauthorized, forbidden, not_found, bad_request, validation_failed, gog_auth_required, limit_exceeded, rate_limited]
-      parameters:
-        - $ref: 'openapi.yaml#/components/parameters/GogProductIdPath'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: 'openapi.yaml#/components/schemas/ExtrasPatch'}
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema: {$ref: 'openapi.yaml#/components/schemas/ExtrasList'}
-        '400': {$ref: 'openapi.yaml#/components/responses/BadRequest'}
-        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
-        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
-        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
-        '409': {$ref: 'openapi.yaml#/components/responses/Conflict'}
-        '413': {$ref: 'openapi.yaml#/components/responses/PayloadTooLarge'}
-        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
-        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
         '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
 
   /admin/descriptions/{game_id}:

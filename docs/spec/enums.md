@@ -38,7 +38,7 @@ Stan: Etap 1, rewizja 2026-11-25 (z PODSUMOWANIE częściami 7–8). Jedno źró
 | `VariantChoiceSource` | `account`, `request`, `default` | `RuntimeResolution.variant_source` (ADR 0021) |
 | `RomIdentityMethod` | `dat_sha1`, `dat_crc32_size`, `arcade_set`, `disc_serial`, `file_sha256`, `name` | `rom_identity.method` |
 | `ExtrasClass` | `manual`, `soundtrack`, `artwork`, `wallpaper`, `video`, `goodies`, `game_version`, `language_patch`, `patch`, `installer`, `other` | `gog_extras.class`; wykluczane: `game_version`, `language_patch`, `patch`, `installer` (ADR 0001) |
-| `ExtrasDecision` | `include`, `exclude_auto`, `include_admin`, `exclude_admin` | `gog_extras.decision` |
+| `ExtrasDecision` | `include`, `pending`, `include_admin`, `exclude_admin` | `gog_extras.decision` |
 | `UserRole` | `admin`, `user` | `users.role` |
 | `DeviceState` | `pending`, `active`, `revoked` | `devices.state` |
 | `EnrollState` | `pending`, `approved`, `denied`, `expired` | `/devices/enroll*`, `/devices/pending` |

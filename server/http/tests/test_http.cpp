@@ -690,6 +690,26 @@ TEST_CASE("Panel lokalny: AdminDispatcher - logowanie GOG, status, odlaczenie", 
     CHECK(game("7/check") == 202);
     CHECK(game("7/repair") == 409);  // gra nie jest pobrana
     CHECK(game("7/delete") == 204);
+    // 5c-12: extras - lista i decyzja administratora (`PUT /admin/gog/games/{id}/extras/{extra}`).
+    REQUIRE(s.db.execute("INSERT INTO gog_extras(product_id, extra_id, name, type, size, class, decision) "
+                         "VALUES('7', '5', 'Legacy 1.0', 'goodies', 1, 'goodies', 'pending')")
+                .has_value());
+    const Response extras = call(bhttp::verb::get, "/api/v1/admin/gog/extras");
+    REQUIRE(extras.result() == bhttp::status::ok);
+    CHECK(es::api::parse_gog_extra_list(extras.body()).value().items.at(0).decision ==
+          es::api::ExtrasDecision::pending);
+    const auto decide = [&call](const std::string& tail, const std::string& body) {
+        return call(bhttp::verb::put, "/api/v1/admin/gog/games/" + tail, body).result_int();
+    };
+    CHECK(decide("x/extras/5", R"({"download":true})") == 422);
+    CHECK(decide("7/extras/a", R"({"download":true})") == 422);
+    CHECK(decide("7/extras/5", R"({"download":"tak"})") == 422);
+    CHECK(decide("7/extras/9", R"({"download":true})") == 404);
+    CHECK(decide("7/extras/5", R"({"download":false})") == 204);
+    CHECK(es::api::parse_gog_extra_list(call(bhttp::verb::get, "/api/v1/admin/gog/extras").body())
+              .value()
+              .items.at(0)
+              .decision == es::api::ExtrasDecision::exclude_admin);
     const Response queued =
         call(bhttp::verb::post, "/api/v1/admin/gog/sync", R"({"job":"gog_library_refresh"})");
     REQUIRE(queued.result() == bhttp::status::accepted);

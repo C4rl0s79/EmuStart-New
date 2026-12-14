@@ -26,7 +26,8 @@ W GogGui nie ma harmonogramu (AUDYT-GOGGUI §4). Użytkownik zaakceptował ryzyk
   - serwer pobiera **wyłącznie dodatki** (instrukcje, soundtracki, grafiki, tapety, wideo, goodies);
   - `ExtrasClassifier` (reguły w `server/data/extras-rules.json`) wyklucza klasy `game_version` (stare i alternatywne wersje gry: „classic”, „DOS/floppy version”, „original … game”, „part N”, `type = "game add-ons"` > 1 GB; koncepcja `_HEAVY_RE`, `app.py:1922–1926, 2044`), `language_patch` („language pack/patch”, „lokalizacja”), `patch` („patch”, „hotfix”, „update”) i `installer` („installer”, „re-installer”, „offline backup”, pliki `.exe`/`.bin` instalatora gry). Języki i poprawki pochodzą zawsze z najnowszych depotów;
   - nierozpoznany plik o rozszerzeniu wykonywalnym → `installer` (wykluczony); nierozpoznany plik danych → `other` (dołączony);
-  - wynik `exclude_auto` z ręczną korektą w panelu lokalnym (`include_admin` / `exclude_admin`);
+  - wynik `pending` (wygląda na starą wersję gry: nazwa albo ≥ 25% rozmiaru gry; 5c-12) czeka na decyzję w panelu
+    lokalnym (`include_admin` / `exclude_admin`); reszta `include`;
   - nazwa pliku tylko przez `safe_rel` i `safe_join` (T-49); MD5 z XML `checksum` sprawdzany, gdy jest; SHA-256 liczony zawsze.
 - **Weryfikacja chunka zawsze:** MD5 skompresowanego → inflate z limitem rozmiaru → MD5 po dekompresji (gdy znane) → SHA-256. Klucz dedupe `(md5c, csize, size)` (T-47).
 - **Sieć wychodząca:** allowlista hostów GOG (`auth.gog.com`, `embed.gog.com`, `api.gog.com`, `content-system.gog.com`, `cdn.gog.com` i hosty `secure_link`), tylko HTTPS, kontrola adresu po DNS (bez RFC 1918, loopbacka, link-local), ≤ 3 przekierowania w obrębie allowlisty (T-52).

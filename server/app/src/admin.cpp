@@ -538,6 +538,52 @@ AdminResult<api::GogGameList> AdminService::gog_games() {
     return out;
 }
 
+AdminResult<api::GogExtraList> AdminService::gog_extras() {
+    auto rows = gog_.all_extras(api::kMaxGogExtras);
+    if (!rows) {
+        return err(ErrorCode::internal);
+    }
+    api::GogExtraList out;
+    out.items.reserve(rows->size());
+    for (infra::GogExtraItemRow& r : *rows) {
+        out.items.push_back(api::GogExtraItem{std::move(r.product_id), display_text(r.title),
+                                              std::move(r.extra.extra_id), display_text(r.extra.name),
+                                              static_cast<std::int64_t>(r.extra.size), r.extra.cls,
+                                              r.extra.decision});
+    }
+    return out;
+}
+
+AdminResult<void> AdminService::set_gog_extra_decision(std::string_view product_id, std::string_view extra_id,
+                                                       const api::GogExtraDecision& req,
+                                                       std::string_view actor) {
+    const auto set = gog_.set_extra_decision(
+        product_id, extra_id,
+        req.download ? api::ExtrasDecision::include_admin : api::ExtrasDecision::exclude_admin);
+    if (!set) {
+        return err(ErrorCode::internal);
+    }
+    if (!*set) {
+        return err(ErrorCode::not_found);
+    }
+    const auto product = gog_.product(product_id);
+    if (!product) {
+        return err(ErrorCode::internal);
+    }
+    if (*product && (*product)->current_build_id) {  // niepobrana gra: decyzja czeka na pierwsze pobranie
+        const UnixMs now = now_();
+        if (!jobs_->enqueue(api::ServerJobKind::gog_ingest, std::string(product_id), 0, now, now)) {
+            return err(ErrorCode::internal);
+        }
+    }
+    if (!audit(
+            actor, "gog.extra_decision", std::nullopt, std::nullopt,
+            std::string(product_id) + "/" + std::string(extra_id) + (req.download ? " pobierz" : " pomiń"))) {
+        return err(ErrorCode::internal);
+    }
+    return {};
+}
+
 AdminResult<api::GogExtrasFolder> AdminService::gog_extras_folder() {
     auto path = gog_.extras_folder();
     if (!path) {

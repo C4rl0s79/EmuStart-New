@@ -1522,25 +1522,31 @@ JobStep GogIngest::extras(app::JobContext& ctx, const std::string& pid) {
         return retry("baza: " + pos.error().message);
     }
     if (!*pos) {
-        // Lista z GOG → `gog_extras` (ręczne decyzje zostają) → pliki do pobrania.
-        auto list = api_->extras(pid);
+        // Lista z GOG (gra + posiadane DLC) → `gog_extras` (ręczne decyzje zostają) → pliki do pobrania.
+        auto owned = gog_.owned_dlcs();
+        if (!owned) {
+            return retry("baza: " + owned.error().message);
+        }
+        auto list = api_->extras_with_dlcs(pid, *owned);
         if (!list) {
             return fail(pid, list.error(), "lista extras");
         }
-        auto saved = gog_.extras(pid);
-        if (!saved) {
-            return retry("baza: " + saved.error().message);
+        // Rozmiar gry (jednostki produktu gry w indeksie `gog:`) do reguły „czeka na decyzję” (5c-12).
+        std::uint64_t game_size = 0;
+        if (auto sha = store_->current_index("gog:" + pid); sha && *sha) {
+            if (auto bytes = store_->read_index(**sha)) {
+                if (auto idx = manifest::parse_index(*bytes)) {
+                    for (const manifest::IndexUnit& u : idx->units) {
+                        game_size += u.product_id == pid ? u.size : 0;
+                    }
+                }
+            }
         }
         std::vector<infra::GogExtraRow> rows;
         for (const GogExtra& e : *list) {
             infra::GogExtraRow r{e.id, e.name, e.type, e.size};
-            r.cls = domain::classify_extra(e.name, e.type, e.size);
-            // Plik wykonywalny rozpoznany przy poprzednim pobraniu (nazwa z CDN) zostaje instalatorem.
-            const auto was = std::ranges::find(*saved, e.id, &infra::GogExtraRow::extra_id);
-            if (was != saved->end() && was->cls == api::ExtrasClass::installer && was->size == e.size) {
-                r.cls = api::ExtrasClass::installer;
-            }
-            r.decision = domain::default_decision(r.cls);
+            r.cls = domain::classify_extra(e.name, e.type);
+            r.decision = domain::default_decision(e.name, e.size, game_size);
             rows.push_back(std::move(r));
         }
         if (auto r = gog_.put_extras(pid, rows); !r) {
@@ -1616,14 +1622,6 @@ JobStep GogIngest::extras(app::JobContext& ctx, const std::string& pid) {
     auto name = file_name_of(link->url);  // adres z podpisem: nie logować
     if (!name) {
         return fail(pid, api::ErrorCode::unsupported_format, "nazwa pliku extras " + extra_id);
-    }
-    if (domain::executable_file(*name)) {
-        if (auto r = gog_.reclassify_extra(pid, extra_id, api::ExtrasClass::installer,
-                                           api::ExtrasDecision::exclude_auto);
-            !r) {
-            return retry("baza: " + r.error().message);
-        }
-        return next();
     }
     const auto taken = [&](const std::string& candidate) {
         const auto folded = common::fold_path_utf8(candidate).value_or(candidate);

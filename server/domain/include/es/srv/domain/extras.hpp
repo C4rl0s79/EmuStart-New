@@ -12,13 +12,14 @@
 
 namespace es::srv::domain {
 
-// Klasa po nazwie extras, typie z GOG (`manuals`, `audio`, `game add-ons`…) i rozmiarze z API.
-[[nodiscard]] api::ExtrasClass classify_extra(std::string_view name, std::string_view type,
-                                              std::uint64_t size);
-// Nazwa pliku z rozszerzeniem wykonywalnym albo instalatora (`.exe`, `.msi`, `.bin`…): klasa `installer`.
-[[nodiscard]] bool executable_file(std::string_view file_name);
-// `exclude_auto` dla `game_version`, `language_patch`, `patch`, `installer`; inaczej `include`.
-[[nodiscard]] api::ExtrasDecision default_decision(api::ExtrasClass cls) noexcept;
+// Klasa po nazwie extras i typie z GOG (`manuals`, `audio`, `game add-ons`…). Bez reguły rozmiaru (5c-12:
+// duże paczki grafik, np. HD Art Pack, to dodatki, nie wersje gry).
+[[nodiscard]] api::ExtrasClass classify_extra(std::string_view name, std::string_view type);
+// 5c-12: `pending` (czeka na decyzję administratora), gdy pozycja wygląda na całą starą wersję gry — nazwa
+// (numer wersji, Legacy, Classic, Next-gen, Part N…) albo rozmiar ≥ 25% gry (`game_size` 0 = nieznany); inaczej
+// `include` (także instalatory, łatki, paczki językowe). Pomyłka daje „czeka”, nigdy „pominięte”.
+[[nodiscard]] api::ExtrasDecision default_decision(std::string_view name, std::uint64_t size,
+                                                   std::uint64_t game_size);
 // Decyzja oznacza pobranie (`include` albo `include_admin`).
 [[nodiscard]] bool included(api::ExtrasDecision decision) noexcept;
 

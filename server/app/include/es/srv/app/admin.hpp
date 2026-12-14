@@ -112,6 +112,13 @@ public:
     [[nodiscard]] AdminResult<api::GogExtrasFolder> gog_extras_folder();
     // Lista gier GOG w panelu; tytuł i błąd skrócone do 256 znaków.
     [[nodiscard]] AdminResult<api::GogGameList> gog_games();
+    // Extras wszystkich gier (5c-12): najpierw czekające na decyzję; nazwy skrócone do 256 znaków.
+    [[nodiscard]] AdminResult<api::GogExtraList> gog_extras();
+    // POBIERZ / POMIŃ pozycji extras na stałe; pobrana gra dostaje `gog_ingest` (pobranie albo nowe `gogx`).
+    [[nodiscard]] AdminResult<void> set_gog_extra_decision(std::string_view product_id,
+                                                           std::string_view extra_id,
+                                                           const api::GogExtraDecision& req,
+                                                           std::string_view actor);
     [[nodiscard]] AdminResult<api::GogExtrasFolder> set_gog_extras_folder(const api::GogExtrasFolder& req,
                                                                           std::string_view actor);
 

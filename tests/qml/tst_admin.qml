@@ -286,6 +286,39 @@ TestCase {
         win.section = 0
     }
 
+    // 5c-12: extras GOG - szybki filtr "tylko czekajace", liczba i rozmiar czekajacych, POBIERZ / POMIN.
+    function test_gog_extras_pending_filter() {
+        AdminState.setSection("gogextras", [
+            {productId: "1495134320", extraId: "1", game: "Wiedźmin 3", name: "Witcher 3 GOTY Classic Part2",
+             bytes: 4096 * 1024 * 1024, size: "4.0 GB", decision: "pending", pending: true, stateText: "czeka na decyzję"},
+            {productId: "1423049311", extraId: "2", game: "Cyberpunk 2077", name: "Cyberpunk 2077 Legacy 1.63",
+             bytes: 2048 * 1024 * 1024, size: "2.0 GB", decision: "pending", pending: true, stateText: "czeka na decyzję"},
+            {productId: "1423049311", extraId: "3", game: "Cyberpunk 2077", name: "Soundtrack (MP3)",
+             bytes: 300 * 1024 * 1024, size: "300 MB", decision: "include", pending: false, stateText: "pobierane"}])
+        win.section = win.sections.findIndex(function (s) { return s.key === "gogextras" })
+        var table = findChild(win.contentItem, "table_gogextras")
+        verify(table !== null)
+        compare(table.rows.length, 2)  // domyślnie tylko czekające
+        var label = findChild(win.contentItem, "extrasFilterText")
+        verify(label.text.indexOf("Czeka na decyzję: 2, 6.0 GB") === 0)
+        mouseClick(findChild(win.contentItem, "extrasFilter"))
+        compare(table.rows.length, 3)  // wszystkie
+        table.forceActiveFocus()
+        keyClick(Qt.Key_F)  // klawisz F: z powrotem tylko czekające
+        compare(table.rows.length, 2)
+        var actions = win.actionsFor("gogextras", table.rows[1])
+        compare(actions.map(function (x) { return x.label }), ["POBIERZ", "POMIŃ"])
+        actions[0].run()
+        compare(AdminState.lastAction, "gogExtraDecision:1423049311:2:1")
+        actions[1].run()
+        compare(AdminState.lastAction, "gogExtraDecision:1423049311:2:0")
+        compare(win.actionsFor("gogextras", {decision: "include"}).map(function (x) { return x.label }), ["POMIŃ"])
+        compare(win.actionsFor("gogextras", {decision: "exclude_admin"}).map(function (x) { return x.label }), ["POBIERZ"])
+        AdminState.setSection("gogextras", [])
+        compare(label.text, "Nic nie czeka na decyzję")
+        win.section = 0
+    }
+
     function test_gog_game_actions() {
         AdminState.setSection("goggames", [{title: "Wiedźmin", productId: "1207664663", build: "111", size: "3.0 GB",
                                             state: "ingested", stateText: "pobrana", downloaded: true},
@@ -329,8 +362,8 @@ TestCase {
         compare(AdminState.etaText(0, 1, 100, 60000), "zostało ok. 1 godz. 39 min")
         compare(AdminState.etaText(0, 0, 0, 125000), "trwa ok. 2 min, czas nieznany")
         compare(AdminState.etaText(0, 0, 0, 3000), "")
-        compare(AdminState.sectionsFor("gog_verify"), ["gog", "goggames"])
-        compare(AdminState.sectionsFor("gog_adopt"), ["gog", "goggames", "roots"])
+        compare(AdminState.sectionsFor("gog_verify"), ["gog", "goggames", "gogextras"])
+        compare(AdminState.sectionsFor("gog_adopt"), ["gog", "goggames", "gogextras", "roots"])
         compare(AdminState.sectionsFor("media_fetch"), ["roots"])
         compare(AdminState.sectionsFor("gc"), [])
     }

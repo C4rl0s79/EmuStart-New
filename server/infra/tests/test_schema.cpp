@@ -422,3 +422,29 @@ TEST_CASE("Schemat 0001: tytuly gier z apostrofem i ;-- trafiaja do tabeli games
     REQUIRE(*find->step());
     CHECK(find->column_text(0) == "'); DROP TABLE games;--");
 }
+
+TEST_CASE("Migracja 0011: exclude_auto -> include, decyzje administratora bez zmian, nowy CHECK",
+          "[fast][schema]") {
+    auto db = Database::open_memory();
+    REQUIRE(db.has_value());
+    REQUIRE(migrate(*db, server_migrations().first(10)).has_value());
+    // Tabela jak przed 5c-12 (CHECK z dawną wartością `exclude_auto`).
+    REQUIRE(exec_ok(*db, "DROP TABLE gog_extras"));
+    REQUIRE(exec_ok(
+        *db,
+        "CREATE TABLE gog_extras(product_id TEXT NOT NULL, extra_id TEXT NOT NULL, name TEXT, type TEXT, "
+        "size INTEGER, md5 BLOB, class TEXT NOT NULL, decision TEXT NOT NULL CHECK(decision IN "
+        "('include','exclude_auto','include_admin','exclude_admin')), admin_override INTEGER DEFAULT 0, "
+        "PRIMARY KEY(product_id, extra_id)) WITHOUT ROWID"));
+    REQUIRE(exec_ok(*db,
+                    "INSERT INTO gog_extras(product_id, extra_id, class, decision, admin_override) VALUES "
+                    "('1', 'a', 'patch', 'exclude_auto', 0), ('1', 'b', 'manual', 'exclude_admin', 1)"));
+    REQUIRE(migrate(*db, server_migrations()).has_value());
+    CHECK(scalar(*db, "SELECT COUNT(*) FROM gog_extras WHERE extra_id = 'a' AND decision = 'include'") == 1);
+    CHECK(scalar(*db,
+                 "SELECT COUNT(*) FROM gog_extras WHERE extra_id = 'b' AND decision = 'exclude_admin' "
+                 "AND admin_override = 1") == 1);
+    CHECK(exec_code(*db, "UPDATE gog_extras SET decision = 'exclude_auto' WHERE extra_id = 'a'") ==
+          DbErrc::constraint);
+    CHECK(exec_ok(*db, "UPDATE gog_extras SET decision = 'pending' WHERE extra_id = 'a'"));
+}

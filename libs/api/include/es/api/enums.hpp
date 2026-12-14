@@ -98,7 +98,7 @@
     X(manual) X(soundtrack) X(artwork) X(wallpaper) X(video) X(goodies) X(game_version) X(language_patch) \
     X(patch) X(installer) X(other)
 #define ES_EXTRAS_DECISION(X) \
-    X(include) X(exclude_auto) X(include_admin) X(exclude_admin)
+    X(include) X(pending) X(include_admin) X(exclude_admin)
 #define ES_USER_ROLE(X) \
     X(admin) X(user)
 #define ES_DEVICE_STATE(X) \

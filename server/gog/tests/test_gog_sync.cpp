@@ -261,6 +261,11 @@ TEST_CASE("GogSync: zmiana listy extras bez nowego buildu kolejkuje pobranie", "
     f.gog.pages["https://api.gog.com/products/10?expand=downloads"] =
         R"({"downloads":{"bonus_content":[{"id":7,"name":"Manual","type":"manuals","files":[]}]}})";
     const auto ingests = [&] { return f.col("SELECT COUNT(*) FROM jobs WHERE kind = 'gog_ingest'"); };
+    // Bez folderu extras faza extras jest pomijana: zmiana listy nie kolejkuje pobrania.
+    REQUIRE(f.jobs.enqueue(ServerJobKind::gog_check, "10", 0, f.clock, f.clock).has_value());
+    f.drain();
+    CHECK(ingests() == "0");
+    f.exec("INSERT INTO gog_extras_folder(id, path, set_at) VALUES(1, 'X:/extras', 0)");
     REQUIRE(f.jobs.enqueue(ServerJobKind::gog_check, "10", 0, f.clock, f.clock).has_value());
     f.drain();
     CHECK(ingests() == "1");
@@ -268,10 +273,15 @@ TEST_CASE("GogSync: zmiana listy extras bez nowego buildu kolejkuje pobranie", "
     f.exec("DELETE FROM jobs WHERE kind = 'gog_ingest'");
     f.exec(
         "INSERT INTO gog_extras(product_id, extra_id, name, type, size, class, decision) "
-        "VALUES('10', '7', 'Manual', 'manuals', 0, 'manual', 'include')");
+        "VALUES('10', '7', 'Manual', 'manuals', 0, 'manual', 'pending')");
     REQUIRE(f.jobs.enqueue(ServerJobKind::gog_check, "10", 0, f.clock, f.clock).has_value());
     f.drain();
-    CHECK(ingests() == "0");
+    CHECK(ingests() == "0");  // czeka na decyzję: bez pliku, bez pobierania
+    // 5c-12: pozycja pobierana bez pliku (zaległa, np. po zmianie reguł) kolejkuje pobranie.
+    f.exec("UPDATE gog_extras SET decision = 'include_admin', admin_override = 1");
+    REQUIRE(f.jobs.enqueue(ServerJobKind::gog_check, "10", 0, f.clock, f.clock).has_value());
+    f.drain();
+    CHECK(ingests() == "1");
 }
 
 TEST_CASE("GogSync: gog.auto_download - nowy build pobierany wedlug trybu", "[fast][gog]") {
