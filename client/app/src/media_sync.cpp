@@ -171,10 +171,13 @@ ClientResult<std::size_t> MediaSync::sync(const Progress& progress) {
     return fetched;
 }
 
-ClientResult<std::map<std::int64_t, std::string>> MediaSync::covers() {
-    auto s = db_->prepare("SELECT game_id, sha256 FROM images WHERE kind = 'cover' AND length(sha256) = 32");
+ClientResult<std::map<std::int64_t, std::string>> MediaSync::images(std::string_view kind) {
+    auto s = db_->prepare("SELECT game_id, sha256 FROM images WHERE kind = ?1 AND length(sha256) = 32");
     if (!s) {
         return from_db(s.error());
+    }
+    if (auto b = s->bind_text(1, kind); !b) {
+        return from_db(b.error());
     }
     std::map<std::int64_t, std::string> out;
     for (;;) {

@@ -56,6 +56,9 @@ public slots:
             qFatal("EsImageProvider::valid_id przepuszcza niepoprawny identyfikator");
         }
         es::ui::AppState::instance()->setLibrary(sample_library());
+        // Tło i logo tylko dla pierwszej gry (id 1): reszta bez grafik (5c-19).
+        es::ui::AppState::instance()->library()->setArt({{1, std::string(64, 'b')}},
+                                                        {{1, std::string(64, 'c')}});
     }
 };
 

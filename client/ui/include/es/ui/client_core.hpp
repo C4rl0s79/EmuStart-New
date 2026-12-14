@@ -22,6 +22,7 @@
 #include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -29,6 +30,12 @@
 namespace es::ui {
 
 using LibraryItems = std::shared_ptr<const std::vector<api::LibraryItem>>;
+// Tło (hero) i logo gier z lokalnej kopii: game_id → sha256 (hex); brak wpisu = brak grafiki.
+struct LibraryArt {
+    std::map<std::int64_t, std::string> hero;
+    std::map<std::int64_t, std::string> logo;
+};
+using LibraryArtPtr = std::shared_ptr<const LibraryArt>;
 
 class ClientCore : public QObject {
     Q_OBJECT
@@ -64,6 +71,7 @@ signals:
     // phase: "enroll" (brak rejestracji), "ready", "offline" (biblioteka z bazy, serwer niedostępny).
     void phaseChanged(const QString& phase, const QString& message);
     void libraryLoaded(const es::ui::LibraryItems& items);
+    void artLoaded(const es::ui::LibraryArtPtr& art);
     void enrollFailed(const QString& message);
     // `state`: none / installing / installed; `package` pusty = brak pakietu.
     void gameLoaded(const QVariantMap& game);
@@ -126,3 +134,4 @@ private:
 }  // namespace es::ui
 
 Q_DECLARE_METATYPE(es::ui::LibraryItems)
+Q_DECLARE_METATYPE(es::ui::LibraryArtPtr)

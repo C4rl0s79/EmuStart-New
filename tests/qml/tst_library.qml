@@ -138,6 +138,22 @@ TestCase {
         verify(art.width < 300)  // ramka fokusu zmniejsza obszar, a dekodowanie zostaje
     }
 
+    function test_tv_hero_logo_and_low_cover_flow() {
+        // 5c-19: tło i logo bieżącej gry, cover flow tuż nad tytułem, linia systemu biała.
+        AppState.tv = true
+        tryVerify(function () { return screen().item.flow !== undefined })
+        var page = screen().item
+        page.flow.currentIndex = AppState.library.rowOf(1)
+        compare(findChild(page, "gameLogo").source.toString(), "image://es/" + "c".repeat(64))
+        compare(findChild(page, "hero").source.toString(), "image://es/" + "b".repeat(64))
+        page.flow.currentIndex = AppState.library.rowOf(2)
+        compare(findChild(page, "gameLogo").source.toString(), "")
+        compare(findChild(page, "focusedMeta").color, Theme.text)
+        var title = findChild(page, "focusedTitle")
+        verify(page.flow.mapToItem(null, 0, page.flow.height).y <= title.mapToItem(null, 0, 0).y)
+        verify(page.flow.mapToItem(null, 0, 0).y > page.height * 0.2)  // góra ekranu wolna dla tła i logo
+    }
+
     function test_tv_text_scales_with_screen_height() {
         AppState.tv = true
         tryVerify(function () { return screen().item.flow !== undefined })

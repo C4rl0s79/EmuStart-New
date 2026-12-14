@@ -64,6 +64,7 @@ constexpr auto kReconnect = std::chrono::seconds(30);
 
 ClientCore::ClientCore(QObject* parent) : QObject(parent) {
     qRegisterMetaType<LibraryItems>();
+    qRegisterMetaType<LibraryArtPtr>();
 }
 
 ClientCore::~ClientCore() = default;
@@ -256,6 +257,12 @@ void ClientCore::publishLibrary(bool force) {
             item.cover_sha256 = it->second;
         }
     }
+    auto art = std::make_shared<LibraryArt>();
+    if (media_) {
+        art->hero = media_->images("background").value_or(std::map<std::int64_t, std::string>{});
+        art->logo = media_->images("logo").value_or(std::map<std::int64_t, std::string>{});
+    }
+    emit artLoaded(art);
     const bool changed = published_rev_ != *rev;
     published_rev_ = *rev;
     emit libraryLoaded(std::make_shared<const std::vector<api::LibraryItem>>(std::move(*items)));
