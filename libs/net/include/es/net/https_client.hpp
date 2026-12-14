@@ -6,6 +6,7 @@
 // serwera (LAN, Tailscale, publiczny) próbowane po kolei; ponowienia z rosnącym opóźnieniem tylko dla błędów
 // sieci. Bez logiki biznesowej i bez Qt.
 
+#include <boost/asio/ip/tcp.hpp>
 #include <boost/beast/http/message.hpp>
 #include <boost/beast/http/string_body.hpp>
 #include <boost/beast/http/verb.hpp>
@@ -36,6 +37,8 @@ struct HttpsOptions {
     int rounds = 3;                                           // przejścia przez listę adresów
     std::chrono::milliseconds backoff{500};                   // przed 2. przejściem; potem ×2
     std::function<void(std::chrono::milliseconds)> sleep;     // puste = std::this_thread::sleep_for
+    // Adresy dla nazwy hosta (testy: atrapa); puste = DNS systemu. Obowiązuje limit `timeout`.
+    std::function<std::vector<boost::asio::ip::tcp::endpoint>(const std::string&, std::uint16_t)> resolve;
 };
 
 enum class NetErrc {
@@ -73,14 +76,19 @@ public:
                 HttpsOptions options = {});
 
     // Odpowiedź HTTP każdego statusu (4xx/5xx to też odpowiedź); błąd tylko dla sieci, TLS i protokołu.
-    // Bezpieczne z wielu wątków naraz: każde żądanie ma własne połączenie.
+    // Bezpieczne z wielu wątków naraz: każde żądanie ma własne połączenie. Po wysłaniu żądania ponawiane
+    // tylko GET, HEAD i PUT: POST/DELETE mógł już zadziałać na serwerze (np. token wydawany raz, R3-06).
     [[nodiscard]] NetResult<Response> send(const Request& request);
 
     // Adres, który odpowiedział ostatnio (próbowany jako pierwszy przy następnym żądaniu).
     [[nodiscard]] const Endpoint& preferred() const { return endpoints_.at(preferred_->load()); }
 
 private:
-    [[nodiscard]] NetResult<Response> attempt(const Endpoint& endpoint, const Request& request) const;
+    // `sent` = żądanie (choćby częściowo) wyszło do serwera.
+    [[nodiscard]] NetResult<Response> attempt(const Endpoint& endpoint, const Request& request,
+                                              bool& sent) const;
+    [[nodiscard]] NetResult<std::vector<boost::asio::ip::tcp::endpoint>> resolve(
+        const Endpoint& endpoint) const;
 
     std::vector<Endpoint> endpoints_;
     std::string spki_sha256_;

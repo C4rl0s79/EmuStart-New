@@ -24,6 +24,7 @@
 #include <openssl/x509.h>
 
 #include <exception>
+#include <future>
 #include <thread>
 
 namespace es::net {
@@ -48,6 +49,24 @@ bool is_ip(const std::string& host) {
     return !ec;
 }
 
+bool idempotent(http::verb v) {
+    return v == http::verb::get || v == http::verb::head || v == http::verb::put;
+}
+
+std::vector<tcp::endpoint> system_resolve(const std::string& host, std::uint16_t port) {
+    asio::io_context ioc;
+    tcp::resolver resolver(ioc);
+    boost::system::error_code ec;
+    const auto results = resolver.resolve(host, std::to_string(port), ec);
+    std::vector<tcp::endpoint> out;
+    if (!ec) {
+        for (const auto& r : results) {
+            out.push_back(r.endpoint());
+        }
+    }
+    return out;
+}
+
 }  // namespace
 
 HttpsClient::HttpsClient(std::vector<Endpoint> endpoints, std::string spki_sha256, std::string host_header,
@@ -66,13 +85,26 @@ NetResult<Response> HttpsClient::send(const Request& request) {
     for (int round = 0; round < options_.rounds; ++round) {
         for (std::size_t k = 0; k < endpoints_.size(); ++k) {
             const std::size_t idx = (preferred_->load() + k) % endpoints_.size();
-            auto res = attempt(endpoints_[idx], request);
+            bool sent = false;
+            NetResult<Response> res = fail(NetErrc::protocol, "nie rozpoczęto");
+            try {
+                res = attempt(endpoints_[idx], request, sent);
+            } catch (const std::exception& e) {
+                return fail(NetErrc::protocol, std::string("błąd wewnętrzny połączenia: ") + e.what());
+            } catch (...) {
+                return fail(NetErrc::protocol, "błąd wewnętrzny połączenia");
+            }
             if (res) {
                 preferred_->store(idx);
                 return res;
             }
             // Pin, TLS i protokół to nie problem sieci: inny adres tego samego serwera da to samo.
             if (res.error().code != NetErrc::unreachable && res.error().code != NetErrc::timeout) {
+                return std::unexpected(std::move(res.error()));
+            }
+            if (sent && !idempotent(request.method)) {
+                res.error().message =
+                    "serwer mógł przyjąć żądanie, sprawdź stan (" + res.error().message + ")";
                 return std::unexpected(std::move(res.error()));
             }
             last = std::move(res.error());
@@ -89,7 +121,39 @@ NetResult<Response> HttpsClient::send(const Request& request) {
     return std::unexpected(std::move(last));
 }
 
-NetResult<Response> HttpsClient::attempt(const Endpoint& endpoint, const Request& request) const {
+NetResult<std::vector<tcp::endpoint>> HttpsClient::resolve(const Endpoint& endpoint) const {
+    auto fn = options_.resolve ? options_.resolve : system_resolve;
+    std::vector<tcp::endpoint> addrs;
+    if (!options_.resolve && is_ip(endpoint.host)) {
+        addrs = fn(endpoint.host, endpoint.port);  // bez DNS
+    } else {
+        // DNS w osobnym wątku: `getaddrinfo` nie ma limitu czasu ani anulowania; po limicie wątek kończy się
+        // sam.
+        auto done = std::make_shared<std::promise<std::vector<tcp::endpoint>>>();
+        auto ready = done->get_future();
+        std::thread([done, fn, host = endpoint.host, port = endpoint.port] {
+            try {
+                done->set_value(fn(host, port));
+            } catch (...) {
+                done->set_exception(std::current_exception());
+            }
+        }).detach();
+        if (ready.wait_for(options_.timeout) != std::future_status::ready) {
+            return fail(NetErrc::timeout, "ustalanie adresu " + endpoint.host + ": przekroczony czas");
+        }
+        addrs = ready.get();  // wyjątek atrapy/DNS → `send`
+    }
+    if (addrs.empty()) {
+        return fail(NetErrc::unreachable, "nie można ustalić adresu " + endpoint.host);
+    }
+    return addrs;
+}
+
+NetResult<Response> HttpsClient::attempt(const Endpoint& endpoint, const Request& request, bool& sent) const {
+    auto addrs = resolve(endpoint);
+    if (!addrs) {
+        return std::unexpected(std::move(addrs.error()));
+    }
     asio::io_context ioc;
     ssl::context ctx(ssl::context::tls_client);
     bool pin_failed = false;
@@ -115,15 +179,8 @@ NetResult<Response> HttpsClient::attempt(const Endpoint& endpoint, const Request
     asio::co_spawn(
         ioc,
         [&]() -> asio::awaitable<void> {
-            tcp::resolver resolver(ioc);
-            auto [rec, results] =
-                co_await resolver.async_resolve(endpoint.host, std::to_string(endpoint.port), kTuple);
-            if (rec) {
-                result = fail(NetErrc::unreachable, "nie można ustalić adresu " + endpoint.host);
-                co_return;
-            }
             beast::get_lowest_layer(stream).expires_after(options_.timeout);
-            auto [cec, ep] = co_await beast::get_lowest_layer(stream).async_connect(results, kTuple);
+            auto [cec, ep] = co_await beast::get_lowest_layer(stream).async_connect(*addrs, kTuple);
             if (cec) {
                 result = fail(cec == beast::error::timeout ? NetErrc::timeout : NetErrc::unreachable,
                               "połączenie z " + endpoint.host + ": " + es::common::error_text(cec));
@@ -137,6 +194,7 @@ NetResult<Response> HttpsClient::attempt(const Endpoint& endpoint, const Request
                              : fail(NetErrc::tls, "TLS: " + es::common::error_text(hec));
                 co_return;
             }
+            sent = true;
             auto [wec, wn] = co_await http::async_write(stream, req, kTuple);
             if (wec) {
                 result = fail(wec == beast::error::timeout ? NetErrc::timeout : NetErrc::protocol,

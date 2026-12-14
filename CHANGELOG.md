@@ -5,6 +5,40 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: przegląd #2 — ponowienia żądań, DNS, wyjątki, manifest instalacji, harmonogram aktualizacji (2026-12-14)
+
+Weryfikacja zgłoszeń przeglądu #2 (commit 7458abb) na aktualnym kodzie: wszystkie potwierdzone, FILE-004
+częściowo. Zmienia:
+- NET-001 (`HttpsClient::send`): błąd po wysłaniu żądania (zapis albo czekanie na odpowiedź) ponawiany tylko dla
+  GET, HEAD i PUT; POST i DELETE zwracają od razu błąd „serwer mógł przyjąć żądanie” (np. `enroll`/`poll` R3-06:
+  token wydany raz nie przepada przez ponowienie z kodem już użytym; sesja gry nie zapisuje się dwa razy). Błędy
+  przed wysłaniem (adres, połączenie, TLS) ponawiane jak dotąd;
+- NET-002: ustalanie adresu z nazwy z limitem `timeout` (osobny wątek; adres IP bez DNS); `HttpsOptions::resolve`
+  do testów;
+- NET-003: wyjątek w trakcie żądania zamieniany na `NetErrc::protocol` zamiast wyjścia poza `NetResult`;
+- FILE-001: `OffsetFile::open_existing` odrzuca plik z więcej niż jednym dowiązaniem twardym (T-40);
+- FILE-002/004: `save_manifest` — unikalny plik tymczasowy, `FlushFileBuffers`, sprawdzone zamknięcie,
+  `MoveFileExW(REPLACE_EXISTING | WRITE_THROUGH)`; gdy manifest już jest (ta sama treść), plik tymczasowy usunięty;
+- FILE-003: `load_manifest` odrzuca plik ponad limit dokumentu przed odczytem;
+- UPDATE-002: nieudana aktualizacja pakietu → następne sprawdzenie najpóźniej za 1 h;
+- UPDATE-001: przyczyny nieudanych aktualizacji (po `common::redact`, do 200 znaków) w `last_result` i w
+  komunikacie klienta.
+
+Czego NIE dotyka: protokołu wydawania tokenu urządzenia (R3-06), przypięcia SPKI, istniejących zabezpieczeń,
+progów testów, blokady jednej kopii klienta, serwera.
+
+**Wykonanie (2026-12-14):** jak w planie. Testy regresyjne: NET-001 (serwer odbiera żądanie i milczy: GET
+ponowiony 3×, POST raz, bez ponowienia, z komunikatem „mógł przyjąć”; POST bez połączenia nadal ponawiany),
+NET-002/003 (atrapa DNS zawieszona → `timeout` w limicie; atrapa rzucająca → `protocol`), FILE-001
+(`CreateHardLinkW` → odmowa), FILE-002/003/004 (4 wątki × 25 zapisów i odczytów tego samego manifestu bez błędu i
+bez plików `.tmp`; limit odczytu; uszkodzony manifest zastąpiony), UPDATE-001/002 (zablokowany plik gry: przyczyna
+w `last_result`, następny termin za 1 h przy interwale tygodniowym). W trakcie: podmiana istniejącego manifestu
+dawała czytelnikom chwilowe błędy, więc manifest tego samego rozmiaru nie jest podmieniany (nazwa = SHA-256
+treści). Rozmiar pliku przez `GetFileAttributesExW` (fałszywy alarm clang-tidy przy `fs::file_size`). Debug: build,
+szybkie testy 674/674; ASan es_net 17/17, es_cli_infra 10/10, es_cli_app 50/50; clang-tidy na zmienionych
+źródłach bez uwag; linty OK. Niesprawdzone: osobny test `enroll` (pokrywa go test POST `HttpsClient`), prawdziwy
+zawieszony DNS i utrata zasilania; komunikat z przyczyną w oknie klienta (`client_core`) tylko skompilowany.
+
 ### Plan: 5e-15 — lista gier GOG: pasek przewijania i wyszukiwanie po tytule (2026-12-14, prośba użytkownika)
 
 Użytkownik: „dodaj pasek przewijania i pole wyszukiwania po tytule w liście gier, bo przy tylu tytułach przewijanie do

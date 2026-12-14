@@ -184,3 +184,30 @@ TEST_CASE("Harmonogram: termin z rozrzutem, ask zostawia, auto naklada", "[fast]
     CHECK(read_file(c.game() / "bin" / "game.exe") == kBig + "nowy koniec");
     CHECK(store.last_result().value().value().find("gog:7") != std::string::npos);
 }
+
+TEST_CASE("Przeglad #2 UPDATE-001/002: nieudana aktualizacja - przyczyna zapisana, ponowienie za godzine",
+          "[fast][client]") {
+    Fixture f;
+    fs::create_directories(f.dir.path / "klient" / "data");
+    Client c(f);
+    install_v1(f, c);
+    infra::UpdateStore store(c.db);
+    REQUIRE(store.set_setting("updates.apply_policy", "auto").has_value());
+    REQUIRE(store.set_setting("updates.check_interval", "weekly").has_value());
+    app::UpdateScheduler sched(c.installer, store, [] { return 0.5; });
+    publish(f, v2(), "2");
+
+    const fs::path exe = c.game() / "bin" / "game.exe";
+    HANDLE h = CreateFileW(exe.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    REQUIRE(h != INVALID_HANDLE_VALUE);  // NOLINT(performance-no-int-to-ptr)
+    const std::int64_t t0 = now_ms();
+    const auto run = sched.run_if_due(t0, true).value();
+    CloseHandle(h);
+    REQUIRE(run.has_value());
+    CHECK(run->failed == std::vector<std::string>{"gog:7"});
+    REQUIRE(run->errors.size() == 1);
+    CHECK_FALSE(run->errors[0].empty());
+    CHECK(run->errors[0].size() <= 200 + std::string("…").size());
+    CHECK(store.next_check_at().value() == t0 + 60LL * 60 * 1000);  // nie za tydzień
+    CHECK(store.last_result().value().value().find(run->errors[0]) != std::string::npos);
+}
