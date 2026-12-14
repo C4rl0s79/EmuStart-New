@@ -89,6 +89,10 @@ public:
     [[nodiscard]] GogResult<std::optional<GogProductInfo>> product(std::string_view product_id);
     // `api.gog.com/products/{pid}?expand=downloads`: extras (`bonus_content`); 404 → pusta lista.
     [[nodiscard]] GogResult<std::vector<GogExtra>> extras(std::string_view product_id);
+    // Extras gry i jej posiadanych DLC (`owned_dlcs` posortowane; `expanded_dlcs` gry), np. ścieżki dźwiękowe
+    // sprzedawane jako DLC (5c-11). Jedna reguła dla synchronizacji i pobierania.
+    [[nodiscard]] GogResult<std::vector<GogExtra>> extras_with_dlcs(
+        std::string_view product_id, const std::vector<std::string>& owned_dlcs);
     // `api.gog.com/products/{pid}?expand=description&locale=…` (`en-US`, `pl-PL`); nullopt = 404.
     [[nodiscard]] GogResult<std::optional<GogDescription>> description(std::string_view product_id,
                                                                        std::string_view locale);

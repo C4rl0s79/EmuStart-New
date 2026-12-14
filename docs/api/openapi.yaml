@@ -1597,7 +1597,7 @@ components:
       enum: [manual, soundtrack, artwork, wallpaper, video, goodies, game_version, language_patch, patch, installer, other]
     ExtrasDecision:
       type: string
-      enum: [include, exclude_auto, include_admin, exclude_admin]
+      enum: [include, pending, include_admin, exclude_admin]
     UserRole:
       type: string
       enum: [admin, user]
@@ -2830,6 +2830,35 @@ components:
           type: array
           maxItems: 2000
           items: {$ref: '#/components/schemas/GogGame'}
+    GogExtraItem:
+      type: object
+      required: [product_id, title, extra_id, name, size, class, decision]
+      additionalProperties: false
+      description: Pozycja extras gry GOG w panelu (5c-12, tylko `admin-local.yaml`); także extras posiadanych DLC gry.
+      properties:
+        product_id: {type: string, pattern: '^[0-9]{1,20}$'}
+        title: {type: string, maxLength: 1024, description: 'Tytuł gry, do 256 znaków; pusty = metadane jeszcze nie pobrane.'}
+        extra_id: {type: string, pattern: '^[0-9]{1,20}$'}
+        name: {type: string, maxLength: 1024, description: Do 256 znaków.}
+        size: {$ref: '#/components/schemas/Bytes'}
+        class: {$ref: '#/components/schemas/ExtrasClass'}
+        decision: {$ref: '#/components/schemas/ExtrasDecision'}
+    GogExtraList:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 50000
+          items: {$ref: '#/components/schemas/GogExtraItem'}
+    GogExtraDecision:
+      type: object
+      required: [download]
+      additionalProperties: false
+      description: POBIERZ (`true` → `include_admin`) albo POMIŃ (`false` → `exclude_admin`).
+      properties:
+        download: {type: boolean}
     GogExtrasFolder:
       type: object
       required: [path]
@@ -2890,49 +2919,6 @@ components:
         next_cursor: {anyOf: [{$ref: '#/components/schemas/Cursor'}, {type: 'null'}]}
 
     # ---------------- admin: treść
-    GogExtra:
-      type: object
-      required: [extra_id, name, type, size, class, decision, admin_override]
-      additionalProperties: false
-      properties:
-        extra_id: {type: string, pattern: '^[0-9A-Za-z_-]{1,64}$'}
-        name: {$ref: '#/components/schemas/DisplayText'}
-        type: {type: string, maxLength: 64}
-        size: {$ref: '#/components/schemas/Bytes'}
-        class: {$ref: '#/components/schemas/ExtrasClass'}
-        decision: {$ref: '#/components/schemas/ExtrasDecision'}
-        admin_override: {type: boolean}
-    ExtrasList:
-      type: object
-      required: [product_id, items, package]
-      additionalProperties: false
-      properties:
-        product_id: {$ref: '#/components/schemas/GogProductId'}
-        package: {anyOf: [{$ref: '#/components/schemas/PackageId'}, {type: 'null'}]}
-        job_id: {anyOf: [{$ref: '#/components/schemas/Id64'}, {type: 'null'}]}
-        items:
-          type: array
-          maxItems: 256
-          items: {$ref: '#/components/schemas/GogExtra'}
-    ExtrasPatch:
-      type: object
-      required: [overrides]
-      additionalProperties: false
-      properties:
-        overrides:
-          type: array
-          minItems: 1
-          maxItems: 256
-          items:
-            type: object
-            required: [extra_id, decision]
-            additionalProperties: false
-            properties:
-              extra_id: {type: string, pattern: '^[0-9A-Za-z_-]{1,64}$'}
-              decision:
-                description: Podzbiór ExtrasDecision; null = powrót do decyzji automatycznej.
-                type: [string, 'null']
-                enum: [include_admin, exclude_admin, null]
     DescriptionVariant:
       type: object
       required: [source, lang, ref_state, blocks, fetched_at, checked_at]

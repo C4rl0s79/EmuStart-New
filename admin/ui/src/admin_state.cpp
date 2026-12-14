@@ -112,8 +112,8 @@ public:
         }
         client_ = std::make_unique<AdminClient>(std::move(*c));
         emit connected();
-        for (const char* s :
-             {"requests", "users", "codes", "devices", "jobs", "settings", "gog", "roots", "goggames"}) {
+        for (const char* s : {"requests", "users", "codes", "devices", "jobs", "settings", "gog", "roots",
+                              "goggames", "gogextras"}) {
             refresh(QString::fromLatin1(s));
         }
     }
@@ -252,6 +252,29 @@ public:
                     {"state", state},
                     {"downloaded", g.build_id.has_value()},
                     {"stateText", AdminState::gogGameText(state, g.error ? qs(*g.error) : QString())}});
+            }
+        } else if (section == QStringLiteral("gogextras")) {
+            auto r = client_->gog_extras();
+            if (!report(r))
+                return;
+            for (const api::GogExtraItem& x : r->items) {
+                const bool pending = x.decision == api::ExtrasDecision::pending;
+                const QString state = pending ? QStringLiteral("czeka na decyzję")
+                                      : x.decision == api::ExtrasDecision::include
+                                          ? QStringLiteral("pobierane")
+                                      : x.decision == api::ExtrasDecision::include_admin
+                                          ? QStringLiteral("pobierane (Twoja decyzja)")
+                                          : QStringLiteral("pominięte (Twoja decyzja)");
+                out.push_back(
+                    QVariantMap{{"productId", qs(x.product_id)},
+                                {"extraId", qs(x.extra_id)},
+                                {"game", x.title.empty() ? QStringLiteral("(bez tytułu)") : qs(x.title)},
+                                {"name", qs(x.name)},
+                                {"bytes", QVariant::fromValue<qint64>(x.size)},
+                                {"size", AdminState::sizeText(x.size)},
+                                {"decision", qs(std::string(api::to_string(x.decision)))},
+                                {"pending", pending},
+                                {"stateText", state}});
             }
         } else if (section == QStringLiteral("gog")) {
             auto r = client_->gog_status();
@@ -494,7 +517,7 @@ QString AdminState::etaText(qint64 done0, qint64 done, qint64 total, qint64 elap
 QStringList AdminState::sectionsFor(const QString& kind) {
     QStringList out;
     if (kind.startsWith(QStringLiteral("gog_"))) {
-        out << QStringLiteral("gog") << QStringLiteral("goggames");
+        out << QStringLiteral("gog") << QStringLiteral("goggames") << QStringLiteral("gogextras");
     }
     static const QStringList kLibrary{"gog_adopt",   "gog_ingest",     "rom_index",          "dat_load",
                                       "media_fetch", "launchbox_sync", "description_resolve"};
@@ -691,6 +714,9 @@ void AdminState::applySection(const QString& name, const QVariantList& items) {
         goggames_ = items;
         emit goggamesChanged();
         decorateJobs();  // tytuły gier w zadaniach
+    } else if (name == QStringLiteral("gogextras")) {
+        gogextras_ = items;
+        emit gogextrasChanged();
     } else if (name == QStringLiteral("gog")) {
         gog_ = items.value(0).toMap();
         emit gogChanged();
@@ -951,6 +977,12 @@ void AdminState::gogGameAction(const QString& productId, const QString& action) 
     post([c = core_, id = utf8(productId),
           a = utf8(action)] { c->act(c->client_->gog_game_action(id, a), {"goggames", "jobs", "gog"}); },
          QStringLiteral("gogGameAction:") + productId + QStringLiteral(":") + action);
+}
+
+void AdminState::gogExtraDecision(const QString& productId, const QString& extraId, bool download) {
+    post([c = core_, id = utf8(productId), x = utf8(extraId),
+          download] { c->act(c->client_->set_gog_extra_decision(id, x, download), {"gogextras", "jobs"}); },
+         QStringLiteral("gogExtraDecision:%1:%2:%3").arg(productId, extraId).arg(download ? 1 : 0));
 }
 
 void AdminState::setExtrasFolder(const QString& path) {

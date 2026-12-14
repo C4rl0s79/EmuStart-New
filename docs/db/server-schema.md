@@ -126,7 +126,7 @@ gog_builds_seen(product_id, os TEXT, build_id TEXT, generation, date_published, 
                 state TEXT, PK(product_id, os, build_id)) WITHOUT ROWID       -- os zawsze 'windows'
 gog_extras(product_id, extra_id TEXT, name, type, size, md5 BLOB NULL,
            class TEXT,                                 -- ExtrasClass
-           decision TEXT,                              -- ExtrasDecision
+           decision TEXT,                              -- ExtrasDecision; migracja 0011: `pending` zamiast `exclude_auto`
            admin_override INTEGER DEFAULT 0, PK(product_id, extra_id)) WITHOUT ROWID
 gog_extra_files(product_id, extra_id TEXT, file_id TEXT, api_size, name TEXT, object_id → file_objects,
                 chunks BLOB, PK(product_id, extra_id, file_id)) WITHOUT ROWID  -- migracja 0004: plik extras w <gog_root>/extras/<pid>/<name>; chunks = SHA-256 chunków 1 MiB po kolei; api_size z API (zaokrąglony)

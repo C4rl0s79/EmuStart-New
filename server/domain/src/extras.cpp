@@ -1,7 +1,6 @@
 #include "es/srv/domain/extras.hpp"
 
 #include <algorithm>
-#include <array>
 #include <string>
 
 namespace es::srv::domain {
@@ -56,13 +55,56 @@ bool game_version(std::string_view n) {
            (original != std::string_view::npos && has_word(n.substr(original), "game"));
 }
 
+// Numer wersji: `1.63`, `v2.1` — ciąg cyfr od granicy słowa (albo po samodzielnym `v`), kropka, cyfra.
+bool version_number(std::string_view s) {
+    for (std::size_t i = 0; i < s.size(); ++i) {
+        const bool digit = s[i] >= '0' && s[i] <= '9';
+        const bool start = i == 0 || !alnum(s[i - 1]) || (s[i - 1] == 'v' && (i < 2 || !alnum(s[i - 2])));
+        if (!digit || !start) {
+            continue;
+        }
+        auto j = i;
+        while (j < s.size() && s[j] >= '0' && s[j] <= '9') {
+            ++j;
+        }
+        if (j + 1 < s.size() && s[j] == '.' && s[j + 1] >= '0' && s[j + 1] <= '9') {
+            return true;
+        }
+        i = j;
+    }
+    return false;
+}
+
+// `część N` / `czesc N`.
+bool czesc_n(std::string_view s) {
+    for (const std::string_view w : {std::string_view("część"), std::string_view("czesc")}) {
+        for (auto at = s.find(w); at != std::string_view::npos; at = s.find(w, at + 1)) {
+            auto i = at + w.size();
+            while (i < s.size() && s[i] == ' ') {
+                ++i;
+            }
+            if (i < s.size() && s[i] >= '0' && s[i] <= '9') {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool old_version(std::string_view n) {
+    // Numer wersji łatki („Patch 1.1”, „Update 1.04”) to łatka, nie stara wersja gry.
+    const bool patch = has(n, "patch") || has(n, "hotfix") || has_word(n, "update");
+    return game_version(n) || (version_number(n) && !patch) || czesc_n(n) || has_word(n, "legacy") ||
+           has(n, "next-gen") || has(n, "next gen") || has_word(n, "nextgen") || has_word(n, "original") ||
+           has_word(n, "dos") || has(n, "floppy");
+}
+
 }  // namespace
 
-api::ExtrasClass classify_extra(std::string_view name, std::string_view type, std::uint64_t size) {
+api::ExtrasClass classify_extra(std::string_view name, std::string_view type) {
     const std::string n = lower(name);
     const std::string t = lower(type);
-    constexpr std::uint64_t kHeavy = 1'000'000'000;
-    if (game_version(n) || (t == "game add-ons" && size > kHeavy)) {
+    if (game_version(n)) {
         return api::ExtrasClass::game_version;
     }
     if (has(n, "language pack") || has(n, "language patch") || has(n, "lokalizac") ||
@@ -96,23 +138,9 @@ api::ExtrasClass classify_extra(std::string_view name, std::string_view type, st
     return api::ExtrasClass::other;
 }
 
-bool executable_file(std::string_view file_name) {
-    const std::string n = lower(file_name);
-    constexpr std::array<std::string_view, 12> kExe{".exe", ".msi", ".bat", ".cmd", ".com", ".bin",
-                                                    ".sh",  ".run", ".pkg", ".dmg", ".deb", ".apk"};
-    return std::ranges::any_of(kExe, [&](std::string_view e) { return n.ends_with(e); });
-}
-
-api::ExtrasDecision default_decision(api::ExtrasClass cls) noexcept {
-    switch (cls) {
-        case api::ExtrasClass::game_version:
-        case api::ExtrasClass::language_patch:
-        case api::ExtrasClass::patch:
-        case api::ExtrasClass::installer:
-            return api::ExtrasDecision::exclude_auto;
-        default:
-            return api::ExtrasDecision::include;
-    }
+api::ExtrasDecision default_decision(std::string_view name, std::uint64_t size, std::uint64_t game_size) {
+    const bool big = game_size > 0 && size >= game_size / 4;
+    return big || old_version(lower(name)) ? api::ExtrasDecision::pending : api::ExtrasDecision::include;
 }
 
 bool included(api::ExtrasDecision decision) noexcept {

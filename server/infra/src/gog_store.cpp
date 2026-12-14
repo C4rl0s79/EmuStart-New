@@ -521,6 +521,49 @@ DbResult<std::vector<GogExtraRow>> GogStore::extras(std::string_view product_id)
     }
 }
 
+DbResult<std::vector<GogExtraItemRow>> GogStore::all_extras(std::size_t limit) {
+    auto s = db_->prepare(
+        "SELECT e.product_id, coalesce(p.title, ''), e.extra_id, e.name, e.type, e.size, e.class, "
+        "e.decision, "
+        "e.admin_override FROM gog_extras e LEFT JOIN gog_products p ON p.product_id = e.product_id "
+        "ORDER BY e.decision = 'pending' DESC, coalesce(p.title, '') COLLATE NOCASE, e.name COLLATE NOCASE, "
+        "e.extra_id LIMIT ?1");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, static_cast<std::int64_t>(limit)));
+    std::vector<GogExtraItemRow> out;
+    for (;;) {
+        auto row = s->step();
+        ES_TRY(row);
+        if (!*row) {
+            return out;
+        }
+        GogExtraItemRow r;
+        r.product_id = s->column_text(0);
+        r.title = s->column_text(1);
+        r.extra.extra_id = s->column_text(2);
+        r.extra.name = s->column_text(3);
+        r.extra.type = s->column_text(4);
+        r.extra.size = static_cast<std::uint64_t>(s->column_int(5));
+        r.extra.cls = api::parse<api::ExtrasClass>(s->column_text(6)).value_or(api::ExtrasClass::other);
+        r.extra.decision =
+            api::parse<api::ExtrasDecision>(s->column_text(7)).value_or(api::ExtrasDecision::include);
+        r.extra.admin_override = s->column_int(8) != 0;
+        out.push_back(std::move(r));
+    }
+}
+
+DbResult<bool> GogStore::set_extra_decision(std::string_view product_id, std::string_view extra_id,
+                                            api::ExtrasDecision decision) {
+    auto s = db_->prepare(
+        "UPDATE gog_extras SET decision = ?3, admin_override = 1 WHERE product_id = ?1 AND extra_id = ?2");
+    ES_TRY(s);
+    ES_TRY(s->bind_text(1, product_id));
+    ES_TRY(s->bind_text(2, extra_id));
+    ES_TRY(s->bind_text(3, api::to_string(decision)));
+    ES_TRY(run(s));
+    return db_->changes() > 0;
+}
+
 DbResult<void> GogStore::put_extras(std::string_view product_id, std::span<const GogExtraRow> rows) {
     auto tx = db_->begin();
     ES_TRY(tx);
@@ -551,19 +594,6 @@ DbResult<void> GogStore::put_extras(std::string_view product_id, std::span<const
     ES_TRY(gone->bind_text(1, product_id));
     ES_TRY(run(gone));
     return tx->commit();
-}
-
-DbResult<void> GogStore::reclassify_extra(std::string_view product_id, std::string_view extra_id,
-                                          api::ExtrasClass cls, api::ExtrasDecision decision) {
-    auto s = db_->prepare(
-        "UPDATE gog_extras SET class = ?3, decision = ?4 WHERE product_id = ?1 AND extra_id = ?2 "
-        "AND admin_override = 0");
-    ES_TRY(s);
-    ES_TRY(s->bind_text(1, product_id));
-    ES_TRY(s->bind_text(2, extra_id));
-    ES_TRY(s->bind_text(3, api::to_string(cls)));
-    ES_TRY(s->bind_text(4, api::to_string(decision)));
-    return run(s);
 }
 
 DbResult<std::vector<GogExtraFileRow>> GogStore::extra_files(std::string_view product_id) {

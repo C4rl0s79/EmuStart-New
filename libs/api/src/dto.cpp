@@ -2785,6 +2785,57 @@ std::string to_json(const GogGameList& v) {
     return dump(json::object{{"items", std::move(items)}});
 }
 
+ParseResult<GogExtraList> parse_gog_extra_list(std::string_view body) noexcept {
+    return parse_dto<GogExtraList>(body, std::size_t{32} << 20U, [](const json::value& v) {
+        Scope o(v, "", {"items"});
+        GogExtraList out;
+        out.items = o->array("items", kMaxGogExtras, [](const json::value& e, const std::string& ptr) {
+            Scope g(e, ptr, {"product_id", "title", "extra_id", "name", "size", "class", "decision"});
+            GogExtraItem x;
+            x.product_id = g->str("product_id", valid_gog_product_id, "product_id");
+            x.title = g->str("title", valid_display_text, "title");
+            x.extra_id = g->str("extra_id", valid_gog_product_id, "extra_id");
+            x.name = g->str("name", valid_display_text, "name");
+            x.size = g->unix_ms("size");  // liczba bajtów ≥ 0 w zakresie id
+            x.cls = g->enum_of<ExtrasClass>("class");
+            x.decision = g->enum_of<ExtrasDecision>("decision");
+            g.done();
+            return x;
+        });
+        o.done();
+        return out;
+    });
+}
+
+std::string to_json(const GogExtraList& v) {
+    json::array items;
+    items.reserve(v.items.size());
+    for (const GogExtraItem& x : v.items) {
+        items.push_back(json::object{{"product_id", x.product_id},
+                                     {"title", x.title},
+                                     {"extra_id", x.extra_id},
+                                     {"name", x.name},
+                                     {"size", x.size},
+                                     {"class", std::string(to_string(x.cls))},
+                                     {"decision", std::string(to_string(x.decision))}});
+    }
+    return dump(json::object{{"items", std::move(items)}});
+}
+
+ParseResult<GogExtraDecision> parse_gog_extra_decision(std::string_view body) noexcept {
+    return parse_dto<GogExtraDecision>(body, 4096, [](const json::value& v) {
+        Scope o(v, "", {"download"});
+        GogExtraDecision out;
+        out.download = o->boolean("download");
+        o.done();
+        return out;
+    });
+}
+
+std::string to_json(const GogExtraDecision& v) {
+    return dump(json::object{{"download", v.download}});
+}
+
 ParseResult<GogExtrasFolder> parse_gog_extras_folder(std::string_view body) noexcept {
     return parse_dto<GogExtrasFolder>(body, 4096, [](const json::value& v) {
         Scope o(v, "", {"path"});

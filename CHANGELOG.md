@@ -5,6 +5,59 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-12 — extras: wszystko pobierane, stare wersje gier czekają na decyzję w panelu (2026-12-14, decyzje użytkownika)
+
+Użytkownik: serwer ma sam pobierać wszystkie extras gry i jej posiadanych DLC; reguły pomijania z 5a-8 (instalatory,
+łatki, paczki językowe, `game add-ons` > 1 GB, plik `.exe` z CDN → „pomiń”) były założeniem bez uzgodnienia. Stare
+wersje gier w extras (W3: GOTY Classic, Next-gen ~140 GB; Cyberpunk: „Legacy 1.63” 116 GB) nie są ani pobierane,
+ani pomijane — czekają na decyzję administratora. Działa automatycznie dla wszystkich gier przy każdej synchronizacji.
+
+Zmienia:
+- `ExtrasDecision`: `exclude_auto` → `pending` (czeka na decyzję); migracja przebudowuje `gog_extras` (CHECK), stare
+  `exclude_auto` → `include` albo `pending` według nowych reguł. Bez zgodności wstecznej.
+- Reguła `pending` (domena, jedno miejsce): nazwa wygląda na wersję gry (numer wersji `1.63`/`v2.1`, słowa Legacy,
+  Classic, Next-gen, Part N/część N, Original, DOS, Floppy) ALBO rozmiar ≥ 25% rozmiaru gry (build Windows). Reszta
+  `include` — także exe, łatki, paczki językowe, duże pliki. Usunięte: reguła rozmiaru 1 GB i przestawianie pliku
+  `.exe` z CDN na „pomiń”. Klasa zostaje tylko jako etykieta.
+- Decyzja administratora (`include_admin`/`exclude_admin`) zostaje na stałe; serwer nie wraca jej do `pending`.
+  Plik pobrany przed POMIŃ zostaje na dysku, serwer przestaje go udostępniać (`gogx` bez tej pozycji).
+- Synchronizacja: pobieranie uruchamia też brak pliku pozycji `include*` i zmiana extras posiadanych DLC — zaległe
+  extras w już pobranych grach dociągają się same.
+- API administratora: lista extras czekających (wszystkie gry, z grą, nazwą, rozmiarem) i decyzja POBIERZ/POMIŃ dla
+  pozycji. Panel, sekcja GOG: „Extras czekające na decyzję: N, X GB” i lista z szybkim filtrem „tylko czekające”
+  (domyślnie włączony, gdy N > 0), przy pozycji POBIERZ / POMIŃ.
+- Testy: reguła na nazwach z W3, Cyberpunk, NWN:EE; migracja; decyzja administratora nie nadpisywana; sync
+  dociąga brakujące; panel (QML) filtr i przyciski. Przed scaleniem: lista „czeka” dla całej biblioteki pokazana
+  użytkownikowi (sprawdzenie progu 25%).
+
+Czego NIE dotyka: wyboru extras w kliencie, depotów, DLC, folderu extras.
+
+**Wykonanie (2026-12-14):** jak w planie; dodatkowo: numer wersji łatki („Patch 1.1”, „Update 1.04”) nie oznacza
+starej wersji gry; usunięte `executable_file` i `reclassify_extra` (nieużywane po zmianie); niezrobiona trasa
+`/admin/extras/{product_id}` ze specyfikacji zastąpiona `GET /admin/gog/extras` i
+`PUT /admin/gog/games/{id}/extras/{extra}`. Panel: zakładka „Extras GOG”, przełącznik „tylko czekające” (też
+klawisz F) z liczbą i rozmiarem czekających. Debug fast 678/678, QML (w tym nowy test filtra), ASan (domain, infra,
+gog, app, http, api), clang-tidy plików serwera bez uwag (`admin_state.cpp` poza bazą kompilacji tidy), linty OK.
+Na żywo (serwer testowy, 11 pobranych gier, migracja 0011 na kopii bazy): 62 pozycje pobierane (13,2 GB), 42 czekają
+(149,5 GB): W3 GOTY Classic z łatkami językowymi i Next-gen (wszystkie), oraz pomyłki w stronę „czeka”: komiks
+W3 „Reason of State - Part 1” (słowo Part 1), NWN HD Art Pack 1.0 (numer wersji), soundtrack Tyrian 2000 (130 MB ≥ 25%
+małej gry). Cyberpunk nie jest pobrany na serwerze testowym — reguła sprawdzona tylko testem. Nie sprawdzano panelu
+na żywo (tylko test QML) ani listy dla całej biblioteki (decyzje liczy pobieranie gry).
+
+### Plan: 5c-11 — extras posiadanych DLC przy grze (2026-12-14)
+
+Użytkownik: NWN:EE „nie widzi większości extras” (zrzut z GOG: Artbook i HD Art Pack przy grze, ścieżki dźwiękowe
+przy 4 posiadanych DLC-soundtrackach). `GogIngest::extras` brał `bonus_content` tylko z produktu gry. Zmienia:
+lista extras = gra + posiadane DLC tej gry (`products/<gra>?expand=expanded_dlcs` ∩ posiadane DLC), każde z
+własnego `products/<id>?expand=downloads` (adresy `downlink` sprawdzane dla swojego produktu); powtórzone nazwy
+plików już rozróżnia prefiks `extra_file_`. Test: soundtrack DLC trafia do `gogx` gry, nieposiadane DLC nie.
+
+Czego NIE dotyka: klasyfikacji extras (HD Art Pack > 1 GB jako „wersja gry” — osobna decyzja), klienta, depotów.
+
+**Wykonanie (2026-12-14):** jak w planie. Na żywo (serwer testowy): NAPRAW NWN:EE → 10 extras jak w GOG (artbook,
+2× HD Art Pack, 7 ścieżek dźwiękowych z 4 DLC), wcześniej 3. Debug fast zielone (QML po pełnym przebudowaniu
+3/3), ASan es_srv_gog 68/68, clang-tidy `gog_ingest.cpp` bez uwag, linty OK.
+
 ### Plan: 5c-10 — okno wyboru: DLC i extras w kolumnie (2026-12-14, prośba użytkownika)
 
 Użytkownik: „extras i dlc powinny być wyświetlane w kolumnie a nie obok siebie bo trudniej to rozczytać”.

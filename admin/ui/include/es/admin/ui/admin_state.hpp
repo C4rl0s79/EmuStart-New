@@ -43,6 +43,7 @@ class AdminState : public QObject {
     Q_PROPERTY(QVariantList settings READ settings NOTIFY settingsChanged)
     Q_PROPERTY(QVariantList roots READ roots NOTIFY rootsChanged)
     Q_PROPERTY(QVariantList goggames READ goggames NOTIFY goggamesChanged)
+    Q_PROPERTY(QVariantList gogextras READ gogextras NOTIFY gogextrasChanged)
     // Konto GOG serwera: state, stateText, userId, owned, ingested, refreshed, nextCheck, error.
     Q_PROPERTY(QVariantMap gog READ gog NOTIFY gogChanged)
     // Strona logowania GOG z ostatniego `gogLoginStart` (QML otwiera ją w przeglądarce); pusta = brak
@@ -76,6 +77,7 @@ public:
     [[nodiscard]] QVariantList settings() const { return settings_; }
     [[nodiscard]] QVariantList roots() const { return roots_; }
     [[nodiscard]] QVariantList goggames() const { return goggames_; }
+    [[nodiscard]] QVariantList gogextras() const { return gogextras_; }
     [[nodiscard]] QVariantMap newCode() const { return new_code_; }
     [[nodiscard]] QVariantMap gog() const { return gog_; }
     [[nodiscard]] QString gogLoginUrl() const { return gog_login_url_; }
@@ -118,6 +120,8 @@ public:
     Q_INVOKABLE void setAutoDownload(int mode);
     // `download`, `check`, `repair`, `delete` dla gry z sekcji „Gry GOG”.
     Q_INVOKABLE void gogGameAction(const QString& productId, const QString& action);
+    // Extras GOG (5c-12): POBIERZ (`download`) albo POMIŃ pozycji, na stałe.
+    Q_INVOKABLE void gogExtraDecision(const QString& productId, const QString& extraId, bool download);
     Q_INVOKABLE void gogLoginStart();
     // `url` = wklejony adres końcowy z `code=`; nie trafia do `lastAction` ani komunikatów.
     Q_INVOKABLE void gogLoginFinish(const QString& url);
@@ -144,6 +148,7 @@ signals:
     void settingsChanged();
     void rootsChanged();
     void goggamesChanged();
+    void gogextrasChanged();
     void newCodeChanged();
     void gogChanged();
     void gogLoginUrlChanged();
@@ -164,7 +169,7 @@ private:
 
     QString connection_ = QStringLiteral("connecting");
     QString message_;
-    QVariantList requests_, users_, codes_, devices_, jobs_, settings_, roots_, goggames_;
+    QVariantList requests_, users_, codes_, devices_, jobs_, settings_, roots_, goggames_, gogextras_;
     QVariantMap new_code_;
     QVariantMap gog_;
     QString gog_login_url_;

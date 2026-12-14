@@ -77,6 +77,10 @@ public:
     // Lista gier GOG (tytuł, id, build, rozmiar, stan).
     [[nodiscard]] AdminResult<api::GogGameList> gog_games();
     [[nodiscard]] AdminResult<api::GogExtrasFolder> set_gog_extras_folder(std::optional<std::string> path);
+    // Extras wszystkich gier (5c-12) i decyzja POBIERZ/POMIŃ dla pozycji.
+    [[nodiscard]] AdminResult<api::GogExtraList> gog_extras();
+    [[nodiscard]] AdminResult<void> set_gog_extra_decision(const std::string& product_id,
+                                                           const std::string& extra_id, bool download);
 
     // Kanał zdarzeń w nowym połączeniu (to połączenie zostaje dla wywołań).
     [[nodiscard]] AdminResult<srv::admin_ipc::PipeClient::Events> open_events();

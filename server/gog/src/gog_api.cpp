@@ -379,6 +379,35 @@ GogResult<std::optional<GogGameV2>> GogApi::game_v2(std::string_view product_id)
     return std::optional<GogGameV2>{std::move(out)};
 }
 
+GogResult<std::vector<GogExtra>> GogApi::extras_with_dlcs(std::string_view product_id,
+                                                          const std::vector<std::string>& owned_dlcs) {
+    auto info = product(product_id);
+    if (!info) {
+        return std::unexpected(info.error());
+    }
+    auto list = extras(product_id);
+    if (!list || !*info) {
+        return list;
+    }
+    std::vector<std::string> seen;
+    for (const std::string& d : (*info)->dlc_ids) {
+        if (!std::ranges::binary_search(owned_dlcs, d) || std::ranges::find(seen, d) != seen.end()) {
+            continue;
+        }
+        seen.push_back(d);
+        auto part = extras(d);
+        if (!part) {
+            return std::unexpected(part.error());
+        }
+        for (GogExtra& e : *part) {
+            if (std::ranges::find(*list, e.id, &GogExtra::id) == list->end()) {
+                list->push_back(std::move(e));
+            }
+        }
+    }
+    return list;
+}
+
 GogResult<std::vector<GogExtra>> GogApi::extras(std::string_view product_id) {
     if (!digits(product_id, 20)) {
         return std::unexpected(api::ErrorCode::validation_failed);

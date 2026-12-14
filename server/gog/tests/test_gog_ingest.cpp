@@ -1248,7 +1248,8 @@ void extras_fixture(Fixture& f, std::string& manual) {
         manual += "strona " + std::to_string(i) + " instrukcji\n";
     }
     const auto ex = [](const std::string& id, const std::string& name, const std::string& type) {
-        json::object file{{"id", "en1" + id}, {"size", 1048576}, {"downlink", x_link(id)}};
+        // Rozmiar z API mały: reguła „≥ 25% gry” (5c-12) nie dotyczy (gra testowa ma kilka bajtów… KiB).
+        json::object file{{"id", "en1" + id}, {"size", 1}, {"downlink", x_link(id)}};
         return json::object{
             {"id", std::stoll(id)}, {"name", name}, {"type", type}, {"files", json::array{file}}};
     };
@@ -1256,7 +1257,8 @@ void extras_fixture(Fixture& f, std::string& manual) {
         {"downloads",
          json::object{{"bonus_content",
                        json::array{ex("1", "Manual", "manuals"), ex("2", "Soundtrack", "audio"),
-                                   ex("3", "Goodies pack", "goodies"), ex("4", "Patch 1.1", "goodies")}}}}});
+                                   ex("3", "Goodies pack", "goodies"), ex("4", "Patch 1.1", "goodies"),
+                                   ex("5", "Gra Legacy 1.63", "game add-ons")}}}}});
     f.gog.pages[x_link("1")] = R"({"downlink":")" + x_cdn("manual%20EN.pdf") + R"(","checksum":""})";
     f.gog.pages[x_link("2")] = R"({"downlink":")" + x_cdn("ost.zip") + R"("})";
     f.gog.pages[x_link("3")] = R"({"downlink":")" + x_cdn("setup_goodies.exe") + R"("})";
@@ -1264,6 +1266,7 @@ void extras_fixture(Fixture& f, std::string& manual) {
     f.blobs[x_cdn("manual%20EN.pdf")] = manual;
     f.blobs[x_cdn("ost.zip")] = "muzyka";
     f.blobs[x_cdn("setup_goodies.exe")] = "MZ";
+    f.blobs[x_cdn("patch.zip")] = "latka";
     // 5b-5: folder extras wybrany przez administratora, slug gry z GOG.
     std::filesystem::create_directories(f.dir.path / "extras");
     const std::u8string folder = (f.dir.path / "extras").u8string();
@@ -1288,11 +1291,13 @@ TEST_CASE("GogIngest extras: dodatki jako root_file w gogx, instalatory i patche
     const auto id = f.start();
     f.drain();
     REQUIRE(f.job(id).state == ServerJobState::completed);
-    CHECK(f.gog.count(x_link("4")) == 0);  // patch: wykluczony z nazwy, bez pobierania
-    CHECK(f.col("SELECT class || '/' || decision FROM gog_extras WHERE extra_id = '3'") ==
-          "installer/exclude_auto");
-    CHECK(f.col("SELECT class || '/' || decision FROM gog_extras WHERE extra_id = '4'") ==
-          "patch/exclude_auto");
+    // 5c-12: instalator (.exe) i łatka pobierane jak reszta; nic nie jest pomijane z automatu.
+    CHECK(f.gog.count(x_link("4")) == 1);
+    CHECK(f.col("SELECT class || '/' || decision FROM gog_extras WHERE extra_id = '3'") == "goodies/include");
+    CHECK(f.col("SELECT class || '/' || decision FROM gog_extras WHERE extra_id = '4'") == "patch/include");
+    // Stara wersja gry: czeka na decyzję administratora, bez pobierania.
+    CHECK(f.col("SELECT decision FROM gog_extras WHERE extra_id = '5'") == "pending");
+    CHECK(f.gog.count(x_link("5")) == 0);
     CHECK(f.col("SELECT class FROM gog_extras WHERE extra_id = '1'") == "manual");
 
     auto sha = f.store.current_index("gogx:10");
@@ -1306,7 +1311,7 @@ TEST_CASE("GogIngest extras: dodatki jako root_file w gogx, instalatory i patche
     CHECK(idx->units[0].kind == es::api::UnitKind::extras);
     auto m = es::manifest::parse_manifest(f.store.read_manifest(idx->units[0].manifest).value());
     REQUIRE(m.has_value());
-    REQUIRE(m->files.size() == 2);
+    REQUIRE(m->files.size() == 4);  // 5c-12: instrukcja, soundtrack, instalator i łatka
     const auto& man = m->files[0].path == "extras/manual EN.pdf" ? m->files[0] : m->files[1];
     CHECK(man.path == "extras/manual EN.pdf");
     CHECK(man.sha256 == es::crypto::sha256(manual));
@@ -1343,6 +1348,55 @@ TEST_CASE("GogIngest extras: dodatki jako root_file w gogx, instalatory i patche
     CHECK(again.error().code == es::srv::infra::ContentErrc::invalid);
     REQUIRE(f.store.mark_root_file_changed((*stored)->file_object).has_value());
     CHECK_FALSE(f.store.find_chunk(man.chunks[1].sha256).value().has_value());
+}
+
+TEST_CASE("GogIngest extras 5c-11: extras posiadanych DLC gry, nieposiadane pominiete",
+          "[fast][gog][ingest][extras]") {
+    Fixture f;
+    std::string manual;
+    extras_fixture(f, manual);
+    // DLC 20 (posiadane, soundtrack) i 30 (nieposiadane) w `expanded_dlcs` gry; ta sama nazwa pliku co w
+    // grze.
+    f.gog.pages["https://api.gog.com/products/10?expand=expanded_dlcs"] = json::serialize(
+        json::object{{"game_type", "game"},
+                     {"expanded_dlcs", json::array{json::object{{"id", 20}}, json::object{{"id", 30}}}}});
+    const auto dlc_page = [](const std::string& pid, const std::string& id) {
+        const std::string link = "https://api.gog.com/products/" + pid + "/downlink/product_extra/" + id;
+        json::object file{{"id", "en1" + id}, {"size", 6}, {"downlink", link}};
+        return std::pair{
+            link,
+            json::serialize(json::object{
+                {"downloads",
+                 json::object{{"bonus_content", json::array{json::object{{"id", std::stoll(id)},
+                                                                         {"name", "Soundtrack (MP3)"},
+                                                                         {"type", "audio"},
+                                                                         {"files", json::array{file}}}}}}}})};
+    };
+    const auto [l20, p20] = dlc_page("20", "21");
+    const auto [l30, p30] = dlc_page("30", "31");
+    f.gog.pages["https://api.gog.com/products/20?expand=downloads"] = p20;
+    f.gog.pages["https://api.gog.com/products/30?expand=downloads"] = p30;
+    f.gog.pages[l20] = R"({"downlink":")" + x_cdn("ost.zip") + R"("})";  // nazwa jak soundtrack gry
+    f.login();
+    const auto id = f.start();
+    f.drain();
+    REQUIRE(f.job(id).state == ServerJobState::completed);
+    CHECK(f.col("SELECT class FROM gog_extras WHERE extra_id = '21'") == "soundtrack");
+    CHECK(f.col("SELECT COUNT(*) FROM gog_extras WHERE extra_id = '31'") == "0");
+    CHECK(f.gog.count("https://api.gog.com/products/30?expand=downloads") == 0);
+    auto sha = f.store.current_index("gogx:10");
+    REQUIRE(sha.has_value());
+    REQUIRE(sha->has_value());
+    auto idx = es::manifest::parse_index(f.store.read_index(**sha).value());
+    REQUIRE(idx.has_value());
+    auto m = es::manifest::parse_manifest(f.store.read_manifest(idx->units[0].manifest).value());
+    REQUIRE(m.has_value());
+    CHECK(m->files.size() ==
+          5);  // 4 pliki gry (5c-12: z instalatorem i łatką) + soundtrack DLC pod inną nazwą
+    CHECK(std::filesystem::exists(extras_dir(f) / "ost.zip"));
+    CHECK(std::ranges::count_if(std::filesystem::directory_iterator(extras_dir(f)), [](const auto& e) {
+              return e.path().filename().string().ends_with("_ost.zip");
+          }) == 1);
 }
 
 TEST_CASE("GogIngest extras: wznowienie czesciowego pliku i nazwa .. z CDN", "[fast][gog][ingest][extras]") {

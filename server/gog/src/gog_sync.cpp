@@ -1,6 +1,7 @@
 #include "es/srv/gog/gog_sync.hpp"
 
 #include "es/crypto/hash.hpp"
+#include "es/srv/domain/extras.hpp"
 #include "es/srv/gog/gog_ingest.hpp"
 #include "es/srv/gog/gog_library.hpp"
 #include "es/srv/infra/settings_store.hpp"
@@ -217,15 +218,34 @@ app::JobStep GogSync::check(app::JobContext& ctx) {
         if (!fresh) {
             return retry("baza: " + fresh.error().message);
         }
-        // 5a-8: zmiana listy extras (id, rozmiar z API) też uruchamia pobranie; błąd API extras = bez zmiany.
+        // 5a-8: zmiana listy extras (id, rozmiar z API; gra + posiadane DLC, ta sama reguła co pobieranie)
+        // też uruchamia pobranie; błąd API extras = bez zmiany. 5c-12: także pobierana pozycja bez pliku
+        // (zaległe).
         bool extras_changed = false;
-        if (!*fresh) {
-            auto extras = api_->extras(pid);
+        auto folder = store_.extras_folder();
+        if (!folder) {
+            return retry("baza: " + folder.error().message);
+        }
+        if (!*fresh && *folder) {
+            auto owned = store_.owned_dlcs();
+            if (!owned) {
+                return retry("baza: " + owned.error().message);
+            }
+            auto extras = api_->extras_with_dlcs(pid, *owned);
             auto saved = store_.extras(pid);
             if (!saved) {
                 return retry("baza: " + saved.error().message);
             }
-            if (extras) {
+            auto files = store_.extra_files(pid);
+            if (!files) {
+                return retry("baza: " + files.error().message);
+            }
+            extras_changed = std::ranges::any_of(*saved, [&](const infra::GogExtraRow& r) {
+                return domain::included(r.decision) && std::ranges::none_of(*files, [&](const auto& f) {
+                           return f.extra_id == r.extra_id && f.ok;
+                       });
+            });
+            if (extras && !extras_changed) {
                 std::vector<std::pair<std::string, std::uint64_t>> a;
                 std::vector<std::pair<std::string, std::uint64_t>> b;
                 for (const GogExtra& e : *extras) {

@@ -1076,6 +1076,30 @@ Response AdminDispatcher::handle(const Request& req, std::string_view actor) {
         return reply(done,
                      [](const auto& v) { return json_response(bhttp::status::accepted, api::to_json(v)); });
     }
+    if (is(bhttp::verb::get, {"gog", "extras"})) {
+        return reply(admin_->gog_extras(),
+                     [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });
+    }
+    if (is(bhttp::verb::put, {"gog", "games", "*", "extras", "*"})) {
+        const auto digits = [](std::string_view s) {
+            return !s.empty() && s.size() <= 20 &&
+                   std::ranges::all_of(s, [](char c) { return c >= '0' && c <= '9'; });
+        };
+        if (!digits(seg[2])) {
+            return problem(ErrorCode::validation_failed, "product_id");
+        }
+        if (!digits(seg[4])) {
+            return problem(ErrorCode::validation_failed, "extra_id");
+        }
+        if (auto bad = body_ok(4096)) {
+            return std::move(*bad);
+        }
+        const auto body = api::parse_gog_extra_decision(req.body());
+        if (!body) {
+            return from_parse(body);
+        }
+        return reply_void(admin_->set_gog_extra_decision(seg[2], seg[4], *body, actor));
+    }
     if (is(bhttp::verb::get, {"gog", "extras-folder"})) {
         return reply(admin_->gog_extras_folder(),
                      [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });
