@@ -61,7 +61,7 @@ Plik pusty: `size = 0`, `chunks = []`, `sha256` pustego ciągu. Dowiązania i ka
 |---|---|
 | `package.kind`, `package.id` | `PackageKind`; id według wyrażenia rodzaju (tabela niżej, C-24) |
 | `release.label` | tekst do wyświetlenia, ≤ 64 znaki |
-| `release.source` | `{type: ReleaseSourceType, …}` (`gog_build`, `gog_adopt`, `github_release`, `buildbot_stable`, `rom_index`, `admin_upload`, `client_release`), pola zależne od typu; `gog_build`: `build_id`, opcjonalnie `dlc_names` = {product_id DLC → nazwa} dla DLC obecnych w `units` (wybór DLC w kliencie, 5c-8) |
+| `release.source` | `{type: ReleaseSourceType, …}` (`gog_build`, `gog_adopt`, `github_release`, `buildbot_stable`, `rom_index`, `admin_upload`, `client_release`), pola zależne od typu; `gog_build`: `build_id`, opcjonalnie `dlc_names` = {product_id DLC → nazwa} dla DLC obecnych w `units` (wybór DLC w kliencie, 5c-8), opcjonalnie `single_language: true` = depoty gry z jednym językiem mają ten sam plik z różną treścią (bez `goggame-*.info`), klient pozwala wybrać jeden język (5c-16) |
 | `units[]` | posortowane po `key`; `key` unikalny; `manifest` = sha256 EsManifest; `languages` posortowane (BCP 47); `product_id` = produkt GOG (baza albo DLC); `os`, `bitness` opcjonalne |
 | `requires[]` | posortowane po `package`; tylko zależności statyczne (redist; rdzeń → `emu:retroarch:<kanał>`) |
 | `install.dir` | jeden segment ścieżki według §5; domyślna nazwa katalogu pod `<root>/games/` (ADR 0014) |
@@ -92,7 +92,7 @@ Wybór emulatora dla gry **nie** jest w indeksie, bo zależy od konta (`/games/{
 
 ## 6. Wybór i scalanie jednostek (`select_units`, `merge_units`)
 - **Wybór:** jednostka bez `languages` zawsze; z `languages` tylko, gdy przecina się z wybranymi językami; `product_id` DLC tylko, gdy DLC jest wybrane; `os = windows` (serwer i tak pobiera tylko depoty Windows, ADR 0001).
-- **Priorytet przy kolizji ścieżki** (ten sam `fold(path)`): baza bez języka < baza z językiem (język główny wygrywa z dodatkowymi) < DLC w kolejności `product_id`. Wyższy priorytet wygrywa.
+- **Priorytet przy kolizji ścieżki** (ten sam `fold(path)`): baza < DLC w kolejności `product_id`; w obrębie gry i każdego DLC: bez języka < języki dodatkowe w kolejności wyboru (wcześniejszy wyżej) < język główny. Wyższy priorytet wygrywa. GOG ma osobny depot DLC na każdy język, każdy z innym `goggame-<id>.info` (Dying Light, 5c-15).
 - **Remis:** równy priorytet i różna treść → błąd `ambiguous_path`. Założenie do potwierdzenia na przypadkach z `test_depot_conflicts.py` GogGui.
 - **Wynik:** manifest instalacji w postaci kanonicznej z `unit.kind = files`, `unit.key = "install"`.
 

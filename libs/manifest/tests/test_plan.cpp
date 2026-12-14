@@ -94,6 +94,27 @@ TEST_CASE("Scalanie: priorytety kolizji sciezek", "[fast][plan][merge]") {
     CHECK(serialize(*r2) == serialize(*r));
 }
 
+TEST_CASE("Scalanie 5c-15: depoty jednego DLC w kilku jezykach - glowny, potem kolejnosc wyboru",
+          "[fast][plan][merge]") {
+    const EsIndex x = game_index(
+        {unit("25:de", {"de-DE"}, "25"), unit("25:en", {"en-US"}, "25"), unit("25:pl", {"pl-PL"}, "25")});
+    const auto m = [](std::string content, std::string key) {
+        return manifest_of({file_of("goggame-25.info", {std::move(content)})}, std::move(key));
+    };
+    const std::vector<std::pair<IndexUnit, EsManifest>> units{
+        {x.units[0], m("de", "25:de")}, {x.units[1], m("en", "25:en")}, {x.units[2], m("pl", "25:pl")}};
+    auto r = merge_units(x, Selection{{"pl-PL", "en-US", "de-DE"}, "pl-PL", {"25"}}, units);
+    REQUIRE(r.has_value());
+    CHECK(r->files[0].sha256 == sha("pl"));
+    // Bez języka głównego w depotach: wygrywa wcześniejszy w wyborze (en przed de).
+    r = merge_units(x, Selection{{"pl-PL", "en-US", "de-DE"}, "pl-PL", {"25"}}, {units[0], units[1]});
+    REQUIRE(r.has_value());
+    CHECK(r->files[0].sha256 == sha("en"));
+    r = merge_units(x, Selection{{"pl-PL", "de-DE", "en-US"}, "pl-PL", {"25"}}, {units[0], units[1]});
+    REQUIRE(r.has_value());
+    CHECK(r->files[0].sha256 == sha("de"));
+}
+
 TEST_CASE("Scalanie: rowny priorytet i rozna tresc to ambiguous_path, ta sama tresc nie",
           "[fast][plan][merge]") {
     const EsIndex x = game_index({unit("a", {}, "100"), unit("b", {}, "100")});
@@ -108,6 +129,27 @@ TEST_CASE("Scalanie: rowny priorytet i rozna tresc to ambiguous_path, ta sama tr
                                    {x.units[1], manifest_of({file_of("x.txt", {"1"})}, "b")}});
     REQUIRE(same.has_value());
     CHECK(same->files.size() == 1);
+}
+
+TEST_CASE("Jezyki wykluczajace sie 5c-16: ten sam plik z rozna trescia w depotach dwoch jezykow",
+          "[fast][plan][merge]") {
+    const auto u = [](std::string key, std::vector<std::string> langs, std::vector<File> files) {
+        return std::pair{unit(key, std::move(langs), "100"), manifest_of(std::move(files), key)};
+    };
+    // Wiedźmin 3: pliki mowy osobne dla każdego języka; `goggame-*.info` różni się zawsze, nie liczy się.
+    CHECK_FALSE(languages_exclusive(
+        {u("pl", {"pl-PL"}, {file_of("content/pl.w3speech", {"pl"}), file_of("goggame-100.info", {"pl"})}),
+         u("en", {"en-US"}, {file_of("content/en.w3speech", {"en"}), file_of("GOGGAME-100.info", {"en"})})}));
+    // Ten sam plik, ta sama treść: nie wyklucza.
+    CHECK_FALSE(languages_exclusive({u("pl", {"pl-PL"}, {file_of("data/a.pak", {"x"})}),
+                                     u("en", {"en-US"}, {file_of("data/a.pak", {"x"})})}));
+    // NWN Diamond: `chitin.key` w każdym języku inny — tylko jeden język naraz.
+    CHECK(languages_exclusive({u("de", {"de"}, {file_of("chitin.key", {"de"})}),
+                               u("en", {"en"}, {file_of("CHITIN.KEY", {"en"})})}));
+    // Depot wszystkich języków i baza bez języka nie są porównywane.
+    CHECK_FALSE(languages_exclusive({u("all", {"de", "en"}, {file_of("chitin.key", {"x"})}),
+                                     u("base", {}, {file_of("chitin.key", {"y"})}),
+                                     u("en", {"en"}, {file_of("chitin.key", {"en"})})}));
 }
 
 // ------------------------------------------------------------------------------------------------ P9

@@ -165,6 +165,27 @@ Item {
             verify(findChild(single, "optionsDialog") === null)
         }
 
+        function test_install_dialog_single_language() {
+            // 5c-16: języki gry się wykluczają — wybór jednego, nagłówek mówi to wprost.
+            var page = details({gameId: 5, package: "gog:7", state: "none", description: "",
+                                languages: ["en", "de", "pl"], singleLanguage: true}, false)
+            tryVerify(function () { return findChild(page, "install").activeFocus })
+            spy.target = page; spy.signalName = "install"; spy.clear()
+            keyClick(Qt.Key_Return)
+            var d = dialogOf(page)
+            verify(d.sections[0].title.indexOf("można wybrać tylko jeden") >= 0)
+            compare(d.chosen.lang, ["en"])
+            findChild(d, "opt_lang_pl").forceActiveFocus()
+            keyClick(Qt.Key_Return)
+            compare(d.chosen.lang, ["pl"])        // polski zamiast angielskiego, nie obok
+            keyClick(Qt.Key_Return)
+            compare(d.chosen.lang, ["pl"])        // jedynego nie da się odznaczyć
+            findChild(d, "dialogConfirm").forceActiveFocus()
+            keyClick(Qt.Key_Return)
+            compare(spy.count, 1)
+            compare(spy.signalArguments[0][0], ["pl"])
+        }
+
         function manyDlcs(n, selected) {
             var out = []
             for (var i = 0; i < n; ++i)

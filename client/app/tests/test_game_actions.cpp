@@ -178,6 +178,11 @@ TEST_CASE("GameActions: domyslny wybor jezyka bez pytania uzytkownika", "[fast][
     CHECK(pl.primary_language == "pl");
     CHECK(app::chosen_selection(index, {"xx"}).primary_language == "en");  // spoza indeksu: domyślny
     CHECK(app::chosen_selection(index, {}).languages == std::vector<std::string>{"en"});
+    // 5c-16: języki się wykluczają — tylko pierwszy wybrany.
+    index.source_fields["single_language"] = true;
+    CHECK(app::single_language(index));
+    CHECK(app::chosen_selection(index, {"pl", "de"}).languages == std::vector<std::string>{"pl"});
+    index.source_fields.erase("single_language");
 
     // 5c-8: DLC (jednostki innego produktu niż gra) domyślnie wszystkie; wybór tylko z indeksu.
     index.package_id = "gog:7";

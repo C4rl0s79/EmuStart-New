@@ -97,6 +97,11 @@ std::vector<DlcView> index_dlcs(const manifest::EsIndex& index) {
     return out;
 }
 
+bool single_language(const manifest::EsIndex& index) {
+    const auto* v = index.source_fields.if_contains("single_language");
+    return v != nullptr && v->is_bool() && v->get_bool();
+}
+
 std::vector<std::string> index_languages(const manifest::EsIndex& index) {
     std::set<std::string> langs;
     for (const manifest::IndexUnit& u : index.units) {
@@ -142,6 +147,9 @@ manifest::Selection chosen_languages(const manifest::EsIndex& index,
     }
     if (s.languages.empty()) {
         return default_selection(index);
+    }
+    if (single_language(index)) {
+        s.languages.resize(1);  // 5c-16: pliki języków się wykluczają
     }
     s.primary_language = s.languages.front();
     s.dlcs = default_selection(index).dlcs;
@@ -202,6 +210,7 @@ ClientResult<GameView> GameActions::view(std::int64_t game_id) {
         if (auto index = installer_->index_of(*v.package); index) {
             if (auto langs = index_languages(*index); langs.size() > 1 && v.state == PackageState::none) {
                 v.languages = std::move(langs);
+                v.single_language = single_language(*index);
             }
             v.dlcs = index_dlcs(*index);
             if (v.state == PackageState::installed) {

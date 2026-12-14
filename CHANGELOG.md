@@ -5,6 +5,45 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-16 — gry, w których można zainstalować tylko jeden język (2026-12-14)
+
+Decyzja użytkownika: gdy pliki języków gry się wykluczają, okno instalacji pozwala wybrać tylko jeden język i mówi to
+wprost. Analiza indeksów serwera testowego (pl/en): Wiedźmin 3, Dying Light, Beyond, NWN:EE — 0 plików wspólnych z
+różną treścią; NWN 2 (41), NWN Diamond (54), Lure of the Temptress (5) — języki się wykluczają.
+
+Zmienia:
+- `es_manifest::languages_exclusive`: dwie jednostki z jednym, różnym językiem mają ten sam plik (`fold`) z różną
+  treścią, bez `goggame-*.info`.
+- Serwer (`GogIngest::finish`): depoty samej gry z jednym językiem → `release.source.single_language: true` (spec).
+  Gry pobrane wcześniej dostaną znacznik przy następnym pobraniu albo NAPRAW.
+- Klient: `GameView::single_language`, `chosen_selection` zostawia jeden język; okno: sekcja języka `single`
+  (zaznaczenie odznacza pozostałe), nagłówek „Język gry — można wybrać tylko jeden (pliki języków tej gry się
+  wykluczają)”.
+
+Czego NIE dotyka: scalania jednostek, DLC, gier już zainstalowanych.
+
+**Wykonanie (2026-12-14):** jak w planie. Testy: `languages_exclusive` (W3 bez wykluczeń, `goggame-*.info` pominięte, NWN
+Diamond `chitin.key`, depot wielu języków nieporównywany), `chosen_selection` z jednym językiem, QML: wybór polskiego
+odznacza angielski, nagłówek „można wybrać tylko jeden”. Debug fast 680/680, QML, ASan manifest/gog/klient, clang-tidy,
+linty. Na żywo: NAPRAW Lure of the Temptress i NWN Diamond → `single_language: true` w indeksie. Nie sprawdzono: okna w
+prawdziwym kliencie; testu ingestu z dwoma depotami językowymi (reguła sprawdzona w bibliotece i na żywo).
+
+### Plan: 5c-15 — scalanie depotów DLC w kilku językach (2026-12-14)
+
+Próba na żywo (Dying Light, ZAINSTALUJ z dwoma językami): „scalanie jednostek: ambiguous_path”. GOG ma osobny depot
+każdego DLC na każdy język, każdy z własnym `goggame-<dlc>.info`; DLC miało jeden priorytet bez względu na język, więc
+dwa języki = remis z różną treścią. Przy trzech językach remis był też między dwoma dodatkowymi.
+
+Zmienia (`merge_units`, spec §6): w obrębie gry i każdego DLC bez języka < języki dodatkowe w kolejności wyboru
+(wcześniejszy wyżej) < język główny; DLC nadal nad bazą, w kolejności `product_id`. Symulacja na indeksie Dying Light
+(1, 2, 3, 5 języków): 0 kolizji (wcześniej 21 przy 2, 42 przy 3).
+
+Czego NIE dotyka: wyboru jednostek, serwera, formatu indeksu, remisu bez języków (nadal `ambiguous_path`).
+
+**Wykonanie (2026-12-14):** jak w planie. Test: trzy depoty jednego DLC (de/en/pl) — wygrywa główny, potem kolejność
+wyboru. Debug fast 679/679, ASan `es_manifest`, clang-tidy `plan.cpp`. Klient testowy podmieniony; ZAINSTALUJ Dying Light
+na żywo jeszcze niesprawdzone.
+
 ### Plan: ETAPY.md — opis extras zgodny z 5c-12 (2026-12-14)
 
 Zmienia: dwa zdania w wierszu Etapu 5 (`docs/plan/ETAPY.md`) o klasyfikatorze extras — po decyzji użytkownika nic nie
