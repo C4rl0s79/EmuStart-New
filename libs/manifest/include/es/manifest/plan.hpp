@@ -31,6 +31,11 @@ struct Selection {
 // wyższy priorytet wygrywa (baza < DLC w kolejności rosnącego product_id; w obrębie gry i każdego DLC: bez
 // języka < języki dodatkowe w kolejności `languages` (wcześniejszy wyżej) < język główny); równy priorytet
 // i różna treść → `ambiguous_path`.
+// Języki gry się wykluczają (5c-16): dwie jednostki z jednym, różnym językiem mają ten sam plik (`fold`)
+// z różną treścią — każdy język nadpisuje pozostałe. Pomija `goggame-*.info` (metadane GOG w każdym depocie).
+// Wołający podaje jednostki samej gry (bez DLC i zależności).
+[[nodiscard]] bool languages_exclusive(const std::vector<std::pair<IndexUnit, EsManifest>>& units);
+
 [[nodiscard]] MResult<EsManifest> merge_units(const EsIndex& index, const Selection& selection,
                                               const std::vector<std::pair<IndexUnit, EsManifest>>& units);
 

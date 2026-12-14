@@ -5,6 +5,29 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-16 — gry, w których można zainstalować tylko jeden język (2026-12-14)
+
+Decyzja użytkownika: gdy pliki języków gry się wykluczają, okno instalacji pozwala wybrać tylko jeden język i mówi to
+wprost. Analiza indeksów serwera testowego (pl/en): Wiedźmin 3, Dying Light, Beyond, NWN:EE — 0 plików wspólnych z
+różną treścią; NWN 2 (41), NWN Diamond (54), Lure of the Temptress (5) — języki się wykluczają.
+
+Zmienia:
+- `es_manifest::languages_exclusive`: dwie jednostki z jednym, różnym językiem mają ten sam plik (`fold`) z różną
+  treścią, bez `goggame-*.info`.
+- Serwer (`GogIngest::finish`): depoty samej gry z jednym językiem → `release.source.single_language: true` (spec).
+  Gry pobrane wcześniej dostaną znacznik przy następnym pobraniu albo NAPRAW.
+- Klient: `GameView::single_language`, `chosen_selection` zostawia jeden język; okno: sekcja języka `single`
+  (zaznaczenie odznacza pozostałe), nagłówek „Język gry — można wybrać tylko jeden (pliki języków tej gry się
+  wykluczają)”.
+
+Czego NIE dotyka: scalania jednostek, DLC, gier już zainstalowanych.
+
+**Wykonanie (2026-12-14):** jak w planie. Testy: `languages_exclusive` (W3 bez wykluczeń, `goggame-*.info` pominięte, NWN
+Diamond `chitin.key`, depot wielu języków nieporównywany), `chosen_selection` z jednym językiem, QML: wybór polskiego
+odznacza angielski, nagłówek „można wybrać tylko jeden”. Debug fast 680/680, QML, ASan manifest/gog/klient, clang-tidy,
+linty. Na żywo: NAPRAW Lure of the Temptress i NWN Diamond → `single_language: true` w indeksie. Nie sprawdzono: okna w
+prawdziwym kliencie; testu ingestu z dwoma depotami językowymi (reguła sprawdzona w bibliotece i na żywo).
+
 ### Plan: 5c-15 — scalanie depotów DLC w kilku językach (2026-12-14)
 
 Próba na żywo (Dying Light, ZAINSTALUJ z dwoma językami): „scalanie jednostek: ambiguous_path”. GOG ma osobny depot

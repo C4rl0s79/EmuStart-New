@@ -61,7 +61,7 @@ Plik pusty: `size = 0`, `chunks = []`, `sha256` pustego ciągu. Dowiązania i ka
 |---|---|
 | `package.kind`, `package.id` | `PackageKind`; id według wyrażenia rodzaju (tabela niżej, C-24) |
 | `release.label` | tekst do wyświetlenia, ≤ 64 znaki |
-| `release.source` | `{type: ReleaseSourceType, …}` (`gog_build`, `gog_adopt`, `github_release`, `buildbot_stable`, `rom_index`, `admin_upload`, `client_release`), pola zależne od typu; `gog_build`: `build_id`, opcjonalnie `dlc_names` = {product_id DLC → nazwa} dla DLC obecnych w `units` (wybór DLC w kliencie, 5c-8) |
+| `release.source` | `{type: ReleaseSourceType, …}` (`gog_build`, `gog_adopt`, `github_release`, `buildbot_stable`, `rom_index`, `admin_upload`, `client_release`), pola zależne od typu; `gog_build`: `build_id`, opcjonalnie `dlc_names` = {product_id DLC → nazwa} dla DLC obecnych w `units` (wybór DLC w kliencie, 5c-8), opcjonalnie `single_language: true` = depoty gry z jednym językiem mają ten sam plik z różną treścią (bez `goggame-*.info`), klient pozwala wybrać jeden język (5c-16) |
 | `units[]` | posortowane po `key`; `key` unikalny; `manifest` = sha256 EsManifest; `languages` posortowane (BCP 47); `product_id` = produkt GOG (baza albo DLC); `os`, `bitness` opcjonalne |
 | `requires[]` | posortowane po `package`; tylko zależności statyczne (redist; rdzeń → `emu:retroarch:<kanał>`) |
 | `install.dir` | jeden segment ścieżki według §5; domyślna nazwa katalogu pod `<root>/games/` (ADR 0014) |

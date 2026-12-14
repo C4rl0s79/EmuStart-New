@@ -4,6 +4,7 @@
 #include "es/common/path.hpp"
 #include "es/crypto/hex.hpp"
 #include "es/manifest/manifest.hpp"
+#include "es/manifest/plan.hpp"
 #include "es/srv/app/db_lock.hpp"
 #include "es/srv/domain/extras.hpp"
 #include "es/srv/gog/gog_library.hpp"
@@ -1327,6 +1328,8 @@ JobStep GogIngest::finish(app::JobContext& ctx, const std::string& pid) {
         index.source_fields["dlc_names"] = std::move(dlc_names);
     }
     index.install_dir = w.install_dir;
+    std::vector<std::pair<manifest::IndexUnit, manifest::EsManifest>>
+        language_units;  // depoty gry z 1 językiem
     std::size_t at = 0;
     for (const Unit& u : w.units) {
         std::vector<manifest::File> files;
@@ -1378,6 +1381,9 @@ JobStep GogIngest::finish(app::JobContext& ctx, const std::string& pid) {
             unit.product_id = u.depot.product_id;
         }
         if (!u.installer) {
+            if (u.redist.empty() && u.depot.product_id == pid && unit.languages.size() == 1) {
+                language_units.emplace_back(unit, std::move(*m));
+            }
             index.units.push_back(std::move(unit));
             continue;
         }
@@ -1395,6 +1401,11 @@ JobStep GogIngest::finish(app::JobContext& ctx, const std::string& pid) {
         }
         index.requires_.push_back(redist.package_id);
     }
+    // 5c-16: pliki języków nadpisują się nawzajem — klient pozwala wybrać tylko jeden.
+    if (manifest::languages_exclusive(language_units)) {
+        index.source_fields["single_language"] = true;
+    }
+    language_units.clear();
     std::ranges::sort(index.units, {}, &manifest::IndexUnit::key);
     std::ranges::sort(index.requires_);
     if (auto failed = publish(pid, index, w.title)) {

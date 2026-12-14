@@ -436,6 +436,7 @@ void ClientCore::openGame(qint64 gameId) {
         languages.append(qs(l));
     }
     m.insert(QStringLiteral("languages"), languages);
+    m.insert(QStringLiteral("singleLanguage"), v->single_language);
     // Extras: "" = brak, "available" = na serwerze, "installed" = na dysku (`extrasUrl` otwiera folder).
     m.insert(QStringLiteral("extras"), !v->extras            ? QString()
                                        : v->extras_installed ? QStringLiteral("installed")

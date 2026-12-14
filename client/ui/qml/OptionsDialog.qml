@@ -4,13 +4,13 @@ import QtQuick
 // i przyciski potwierdź / ANULUJ. Pad i klawiatura: góra/dół między widocznymi rzędami pól (potem przyciski),
 // lewo/prawo w rzędzie, Enter zaznacza, B zamyka. Długie listy przewijają się za fokusem (pasek z prawej); tytuł,
 // suma i przyciski zostają na miejscu. Sekcja z wieloma polami ma WSZYSTKIE / ŻADNE. Pierwsze zaznaczone pole
-// sekcji `atLeastOne` jest „główne” (język).
+// sekcji `atLeastOne` jest „główne” (język). Sekcja `single`: zaznaczenie pola odznacza pozostałe (jeden język).
 FocusScope {
     id: dialog
 
     property string title
     property string note  // tekst nad przyciskami (np. co stanie się z odznaczonymi plikami)
-    // [{id, title, atLeastOne, items: [{key, label, bytes}]}]; kolejność pól = kolejność wyniku.
+    // [{id, title, atLeastOne, single, items: [{key, label, bytes}]}]; kolejność pól = kolejność wyniku.
     property var sections: []
     property var chosen: ({})  // id sekcji → zaznaczone klucze
     property string confirmText
@@ -30,7 +30,8 @@ FocusScope {
         var next = {}
         for (var k in chosen)
             next[k] = chosen[k]
-        next[section.id] = section.items.map(function (i) { return i.key })
+        next[section.id] = section.single ? [key]
+                         : section.items.map(function (i) { return i.key })
                                         .filter(function (x) { return x === key ? !on : list.indexOf(x) >= 0 })
         chosen = next
     }

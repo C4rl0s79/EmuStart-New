@@ -131,6 +131,27 @@ TEST_CASE("Scalanie: rowny priorytet i rozna tresc to ambiguous_path, ta sama tr
     CHECK(same->files.size() == 1);
 }
 
+TEST_CASE("Jezyki wykluczajace sie 5c-16: ten sam plik z rozna trescia w depotach dwoch jezykow",
+          "[fast][plan][merge]") {
+    const auto u = [](std::string key, std::vector<std::string> langs, std::vector<File> files) {
+        return std::pair{unit(key, std::move(langs), "100"), manifest_of(std::move(files), key)};
+    };
+    // Wiedźmin 3: pliki mowy osobne dla każdego języka; `goggame-*.info` różni się zawsze, nie liczy się.
+    CHECK_FALSE(languages_exclusive(
+        {u("pl", {"pl-PL"}, {file_of("content/pl.w3speech", {"pl"}), file_of("goggame-100.info", {"pl"})}),
+         u("en", {"en-US"}, {file_of("content/en.w3speech", {"en"}), file_of("GOGGAME-100.info", {"en"})})}));
+    // Ten sam plik, ta sama treść: nie wyklucza.
+    CHECK_FALSE(languages_exclusive({u("pl", {"pl-PL"}, {file_of("data/a.pak", {"x"})}),
+                                     u("en", {"en-US"}, {file_of("data/a.pak", {"x"})})}));
+    // NWN Diamond: `chitin.key` w każdym języku inny — tylko jeden język naraz.
+    CHECK(languages_exclusive({u("de", {"de"}, {file_of("chitin.key", {"de"})}),
+                               u("en", {"en"}, {file_of("CHITIN.KEY", {"en"})})}));
+    // Depot wszystkich języków i baza bez języka nie są porównywane.
+    CHECK_FALSE(languages_exclusive({u("all", {"de", "en"}, {file_of("chitin.key", {"x"})}),
+                                     u("base", {}, {file_of("chitin.key", {"y"})}),
+                                     u("en", {"en"}, {file_of("chitin.key", {"en"})})}));
+}
+
 // ------------------------------------------------------------------------------------------------ P9
 TEST_CASE("P9 test_unchanged_file", "[fast][plan][p9]") {
     const EsManifest a = manifest_of({file_of("bin/game.exe", {"a", "b"})});

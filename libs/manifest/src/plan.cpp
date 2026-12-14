@@ -165,6 +165,31 @@ MResult<EsManifest> merge_units(const EsIndex& index, const Selection& selection
     return make_manifest(Unit{api::UnitKind::files, "install"}, std::move(files));
 }
 
+bool languages_exclusive(const std::vector<std::pair<IndexUnit, EsManifest>>& units) {
+    struct Seen {
+        std::string language;
+        const File* file;
+    };
+    std::map<std::string, Seen> seen;
+    for (const auto& [u, m] : units) {
+        if (u.languages.size() != 1) {
+            continue;
+        }
+        const std::string language = ascii_lower(u.languages.front());
+        for (const File& f : m.files) {
+            const std::string key = fold_checked(f.path);
+            if (key.starts_with("goggame-")) {
+                continue;
+            }
+            auto [it, inserted] = seen.try_emplace(key, Seen{language, &f});
+            if (!inserted && it->second.language != language && !same_content(*it->second.file, f)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 LocalIndex local_index_of(const EsManifest& m) {
     LocalIndex out;
     for (const File& f : m.files) {

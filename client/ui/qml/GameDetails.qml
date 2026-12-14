@@ -55,7 +55,10 @@ FocusScope {
         if (dialogKind === "install") {
             var s = []
             if (languages.length > 1)
-                s.push({id: "lang", title: "Języki gry", atLeastOne: true,
+                s.push({id: "lang", atLeastOne: true, single: view.singleLanguage === true,
+                        title: view.singleLanguage === true
+                               ? "Język gry — można wybrać tylko jeden (pliki języków tej gry się wykluczają)"
+                               : "Języki gry",
                         items: languages.map(function (l) {
                             return {key: l, label: Qt.locale(l).nativeLanguageName.toUpperCase()} })})
             if (dlcs.length > 0)

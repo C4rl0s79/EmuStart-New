@@ -41,6 +41,8 @@ struct GameView {
     // Języki pakietu do wyboru przed instalacją (domyślny pierwszy); puste: jeden język albo gra
     // zainstalowana.
     std::vector<std::string> languages;
+    // Pliki języków nadpisują się nawzajem (`release.source.single_language`, 5c-16): tylko jeden język.
+    bool single_language = false;
     // Extras pobrane przez serwer (`gogx:<pid>`); nullopt = brak. Na dysku w `<katalog>/extras`.
     std::optional<std::string> extras;
     std::uint64_t extras_bytes = 0;
@@ -119,6 +121,8 @@ private:
 [[nodiscard]] std::vector<DlcView> index_dlcs(const manifest::EsIndex& index);
 // Języki indeksu do pokazania graczowi: domyślny pierwszy, reszta alfabetycznie.
 [[nodiscard]] std::vector<std::string> index_languages(const manifest::EsIndex& index);
+// `release.source.single_language` (5c-16): języki gry się wykluczają.
+[[nodiscard]] bool single_language(const manifest::EsIndex& index);
 
 // Bloki opisu (`DescriptionBlock`) jako zwykły tekst; punkty list z „• ”.
 [[nodiscard]] std::string plain_description(const api::GameDescription& description);
