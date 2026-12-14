@@ -208,7 +208,18 @@ public:
         type_ = type;
     }
 
+    // `<br>`: nowa linia w tym samym akapicie; drugi `<br>` bez tekstu pomiędzy kończy akapit (5c-17: lista
+    // „Zawiera:” GOG to linie z `<br>`, nie osobne akapity).
+    void line_break() {
+        if (pending_break_ || spans_.empty()) {
+            end_block();
+            return;
+        }
+        pending_break_ = true;
+    }
+
     void end_block() {
+        pending_break_ = false;
         if (!spans_.empty() && blocks_.size() < api::kMaxDescriptionBlocks) {
             // Spacja na końcu bloku nie ma znaczenia.
             blocks_.push_back(api::DescriptionBlock{type_, std::move(spans_)});
@@ -248,6 +259,11 @@ private:
         newlines_ = 0;
         if (is_dropped(cp)) {
             return;
+        }
+        if (pending_break_) {
+            pending_break_ = false;
+            pending_space_ = false;
+            emit('\n');
         }
         if (pending_space_) {
             pending_space_ = false;
@@ -289,6 +305,7 @@ private:
     int bold_ = 0;
     int italic_ = 0;
     bool pending_space_ = false;
+    bool pending_break_ = false;  // `<br>` czeka na następny znak tekstu
     int newlines_ = 0;
 };
 
@@ -352,7 +369,9 @@ void handle_tag(Builder& out, std::string_view name, bool closing, bool self_clo
         if (!self_closing) {
             out.italic(!closing);
         }
-    } else if (name == "br" || name == "hr" || name == "ul" || name == "ol") {
+    } else if (name == "br") {
+        out.line_break();
+    } else if (name == "hr" || name == "ul" || name == "ol") {
         out.end_block();
     } else if (name == "li") {
         if (closing) {

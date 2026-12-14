@@ -428,6 +428,18 @@ void ClientCore::openGame(qint64 gameId) {
                  it != covers->end() ? QStringLiteral("image://es/") + qs(it->second) : QString());
     }
     m.insert(QStringLiteral("description"), qs(v->description));
+    // Szczegóły pod okładką (5c-17): studio, wydawca, data wydania, gatunki z metadanych serwera; brak =
+    // pominięte.
+    if (const auto& meta = v->details.meta) {
+        m.insert(QStringLiteral("developer"), meta->developer ? qs(*meta->developer) : QString());
+        m.insert(QStringLiteral("publisher"), meta->publisher ? qs(*meta->publisher) : QString());
+        m.insert(QStringLiteral("releaseDate"), meta->release_date ? qs(*meta->release_date) : QString());
+        QStringList genres;
+        for (const std::string& g : meta->genres.value_or(std::vector<std::string>{})) {
+            genres.append(qs(g));
+        }
+        m.insert(QStringLiteral("genres"), genres);
+    }
     m.insert(QStringLiteral("package"), v->package ? qs(*v->package) : QString());
     static constexpr std::array<const char*, 3> kStates{"none", "installing", "installed"};
     m.insert(QStringLiteral("state"), QString::fromLatin1(kStates[static_cast<std::size_t>(v->state)]));

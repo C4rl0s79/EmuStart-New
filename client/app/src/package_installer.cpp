@@ -580,6 +580,7 @@ ClientResult<void> PackageInstaller::install(const std::string& package_id, cons
         auto built = build_file(*session_, *r, fp, part, dir, options, progress, &resume);
         if (!built && built.error().code == ClientErrc::cancelled) {
             std::error_code ec;
+            std::vector<fs::path> parents{dir};
             for (const mf::FilePlan& p : plan.add) {  // tylko pliki z planu (§6.1 pkt 8), bez `keep`
                 if (!no_reparse(dir, with_suffix(file_in(dir, p.target.path), ".es-part"))) {
                     continue;
@@ -588,6 +589,14 @@ ClientResult<void> PackageInstaller::install(const std::string& package_id, cons
                 if (!p.target.has_flag(api::FileFlag::keep)) {
                     fs::remove(file_in(dir, p.target.path), ec);
                 }
+                parents.push_back(file_in(dir, p.target.path).parent_path());
+            }
+            // Puste katalogi po anulowaniu (5c-17), najgłębsze najpierw; niepuste zostają.
+            std::ranges::sort(parents, [](const fs::path& a, const fs::path& b) {
+                return std::distance(a.begin(), a.end()) > std::distance(b.begin(), b.end());
+            });
+            for (const fs::path& p : parents) {
+                remove_empty_parents(p, dir);
             }
             if (auto rm = store_.remove(package_id); !rm) {
                 return from_db(rm.error());
@@ -825,8 +834,13 @@ ClientResult<void> PackageInstaller::update_once(const std::string& package_id, 
     if (chosen == nullptr && r->index_sha == pkg->first.index_sha256) {
         return {};  // już bieżąca wersja
     }
-    const mf::Plan plan = mf::diff(pkg->second, r->manifest);
     const fs::path dir = root_.root / fs::path(pkg->first.rel_dir).make_preferred();
+    // Plik usunięty ręcznie z dysku liczy się jako brakujący: plan go dociągnie (5c-17).
+    std::erase_if(pkg->second.files, [&](const mf::File& f) {
+        std::error_code ec;
+        return !fs::exists(file_in(dir, f.path), ec);
+    });
+    const mf::Plan plan = mf::diff(pkg->second, r->manifest);
 
     std::vector<mf::FilePlan> todo;
     for (const auto* list : {&plan.add, &plan.replace}) {

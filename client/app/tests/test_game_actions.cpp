@@ -350,6 +350,40 @@ TEST_CASE("GameActions: wybor plikow extras, zmiana wyboru i usuniecie extras be
     CHECK(v.extras == std::optional<std::string>("gogx:7"));  // nadal do pobrania
 }
 
+TEST_CASE("GameActions 5c-17: extras usuniete recznie - czesc do dociagniecia, wszystkie = do pobrania",
+          "[fast][client]") {
+    Fixture f;
+    fs::create_directories(f.dir.path / "klient" / "data");
+    publish(f, {{"game.exe", {"gra"}}}, "1");
+    publish(f, {{"extras/manual.pdf", {"podrecznik"}}, {"extras/mapa.zip", {"mapa"}}}, "1", 60'000, "gogx:7");
+    const auto game_id = add_game(f, "Gra testowa", std::string("7"));
+    Client c(f);
+    const fs::path dir = c.root.root / "extras" / "Gra" / "extras";
+    REQUIRE_OK(c.actions.install_extras(c.actions.view(game_id).value(), {}, {}));
+
+    // Jeden plik usunięty ręcznie: extras nadal na dysku, brakujący pokazany jako niewybrany.
+    fs::remove(dir / "mapa.zip");
+    auto v = c.actions.view(game_id).value();
+    CHECK(v.extras_installed);
+    for (const app::ExtrasFile& e : v.extras_files) {
+        CHECK(e.selected == (e.path == "extras/manual.pdf"));
+    }
+    // Zaznaczenie go z powrotem dociąga plik.
+    REQUIRE_OK(c.actions.choose_extras(v, {}));
+    CHECK(read_file(dir / "mapa.zip") == "mapa");
+    CHECK(c.installer.verify("gogx:7").value().empty());
+
+    // Cały katalog usunięty ręcznie: klient zapomina extras, są znów do pobrania.
+    fs::remove_all(c.root.root / "extras" / "Gra");
+    v = c.actions.view(game_id).value();
+    CHECK_FALSE(v.extras_installed);
+    CHECK(v.extras == std::optional<std::string>("gogx:7"));
+    CHECK(v.extras_bytes > 0);
+    CHECK(std::ranges::all_of(v.extras_files, [](const app::ExtrasFile& e) { return e.selected; }));
+    REQUIRE_OK(c.actions.install_extras(v, {}, {}));
+    CHECK(read_file(dir / "manual.pdf") == "podrecznik");
+}
+
 TEST_CASE("GameActions 5c-8: DLC - wszystkie przy instalacji, nazwy z indeksu, zmiana wyboru",
           "[fast][client]") {
     Fixture f;

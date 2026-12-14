@@ -58,7 +58,7 @@ FocusScope {
                 s.push({id: "lang", atLeastOne: true, single: view.singleLanguage === true,
                         title: view.singleLanguage === true
                                ? "Język gry — można wybrać tylko jeden (pliki języków tej gry się wykluczają)"
-                               : "Języki gry",
+                               : "Języki gry — zainstalują się wszystkie zaznaczone; GŁÓWNY trafia do ustawień gry",
                         items: languages.map(function (l) {
                             return {key: l, label: Qt.locale(l).nativeLanguageName.toUpperCase()} })})
             if (dlcs.length > 0)
@@ -132,7 +132,7 @@ FocusScope {
                                           ? (view.package.indexOf("gog:") === 0 ? ["play", "repair", "uninstall"]
                                                                                 : ["play", "uninstall"])
                                         : pkgState === "installing" ? ["resume"]
-                                        : extras === "installed" ? ["install", "uninstall"]
+                                        : extras === "installed" ? ["install", "remove_extras"]  // gra niezainstalowana
                                         : ["install"]
     readonly property var extrasActions: jobActive || !hasPackage || pkgState === "installing" ? []
                                          : (extrasFiles.length > 0 && extras !== "" ? ["extras"] : [])
@@ -142,7 +142,8 @@ FocusScope {
     readonly property var actions: stateActions.concat(dlcActions, extrasActions, ["close"])
 
     function buttonFor(name) {
-        return {cancel: cancelButton, play: playButton, uninstall: uninstallButton, repair: repairButton,
+        return {cancel: cancelButton, play: playButton, uninstall: uninstallButton, remove_extras: removeExtrasButton,
+                repair: repairButton,
                 resume: resumeButton, install: installButton, dlc: dlcButton, extras: extrasButton, extras_open: extrasOpen,
                 close: closeButton}[name]
     }
@@ -162,6 +163,8 @@ FocusScope {
         var a = Input.action(event)
         if (a === "back") {
             page.closed()
+        } else if ((a === "up" || a === "down") && descFlick.scrollable) {
+            descFlick.scrollBy((a === "down" ? 1 : -1) * Math.round(page.bodySize * 1.25 * 5))  // 5 linii; całe piksele (contentY się zaokrągla)
         } else if (a === "left" || a === "right") {
             for (var i = 0; i < actions.length; ++i) {
                 if (buttonFor(actions[i]).activeFocus) {
@@ -190,10 +193,53 @@ FocusScope {
             textSize: AppState.tv ? 34 * page.u : 22
         }
 
+        // Szczegóły pod okładką: tylko pola, które serwer zna.
         Column {
+            id: factsColumn
+            objectName: "facts"
+            anchors.top: cover.bottom
+            anchors.topMargin: 18 * page.u
+            width: cover.width
+            spacing: 6 * page.u
+            readonly property var rows: {
+                if (!page.loaded)
+                    return []
+                var v = page.view
+                var out = []
+                if (v.developer) out.push({k: "Studio", v: v.developer})
+                if (v.publisher) out.push({k: "Wydawca", v: v.publisher})
+                if (v.releaseDate) {
+                    var d = Date.fromLocaleString(Qt.locale("C"), v.releaseDate, "yyyy-MM-dd")
+                    out.push({k: "Data wydania",
+                              v: isNaN(d.getTime()) ? v.releaseDate : d.toLocaleDateString(Qt.locale("pl_PL"), "d MMMM yyyy")})
+                }
+                if (v.genres && v.genres.length > 0) out.push({k: "Gatunki", v: v.genres.join(", ")})
+                return out
+            }
+            Repeater {
+                model: factsColumn.rows
+                Text {
+                    required property var modelData
+                    objectName: "fact_" + modelData.k
+                    width: factsColumn.width
+                    text: modelData.k + ": " + modelData.v
+                    color: Theme.textMuted
+                    font.family: Theme.bodyFont
+                    font.pixelSize: page.bodySize * 0.9
+                    wrapMode: Text.WordWrap
+                    textFormat: Text.PlainText
+                }
+            }
+        }
+
+        Column {
+            id: infoColumn
             anchors.left: cover.right
             anchors.leftMargin: AppState.tv ? 60 * page.u : 40
             anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: AppState.tv ? 90 * page.u : 40  // podpowiedzi na dole
             spacing: 18 * page.u
             Text {
                 objectName: "detailsTitle"
@@ -229,6 +275,9 @@ FocusScope {
                 ActionButton { id: uninstallButton; objectName: "uninstall"; text: "ODINSTALUJ"; primary: false
                                size: AppState.tv ? 28 * page.u : 18
                                visible: page.actions.indexOf("uninstall") >= 0; onActivated: page.openDialog("remove") }
+                ActionButton { id: removeExtrasButton; objectName: "remove_extras"; text: "USUŃ EXTRAS"; primary: false
+                               size: AppState.tv ? 28 * page.u : 18
+                               visible: page.actions.indexOf("remove_extras") >= 0; onActivated: page.openDialog("remove") }
                 ActionButton { id: dlcButton; objectName: "dlc"; text: "DLC…"; primary: false
                                size: AppState.tv ? 28 * page.u : 18
                                visible: page.actions.indexOf("dlc") >= 0; onActivated: page.openDialog("dlc") }
@@ -263,18 +312,40 @@ FocusScope {
                 visible: page.jobActive || AppState.jobMessage.length > 0
                 size: page.bodySize
             }
-            Text {
-                objectName: "description"
+            // Cały opis w wolnym miejscu; dłuższy przewija się strzałkami / padem góra-dół i kółkiem myszy.
+            Flickable {
+                id: descFlick
+                objectName: "descriptionArea"
                 width: parent.width
-                text: page.loaded ? page.view.description : ""
-                color: Theme.text
-                font.family: Theme.bodyFont
-                font.pixelSize: page.bodySize
-                lineHeight: 1.25
-                wrapMode: Text.WordWrap
-                maximumLineCount: 10
-                elide: Text.ElideRight
-                textFormat: Text.PlainText
+                height: Math.max(0, infoColumn.height - y)
+                contentHeight: descText.height
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                readonly property bool scrollable: contentHeight > height + 1
+                function scrollBy(dy) {
+                    contentY = Math.max(0, Math.min(contentHeight - height, contentY + dy))
+                }
+                Text {
+                    id: descText
+                    objectName: "description"
+                    width: descFlick.width - (descFlick.scrollable ? page.bodySize : 0)
+                    text: page.loaded ? page.view.description : ""
+                    color: Theme.text
+                    font.family: Theme.bodyFont
+                    font.pixelSize: page.bodySize
+                    lineHeight: 1.25
+                    wrapMode: Text.WordWrap
+                    textFormat: Text.PlainText
+                }
+                Rectangle {  // pasek przewijania: widać, że opis ma ciąg dalszy
+                    visible: descFlick.scrollable
+                    x: descFlick.width - width
+                    y: descFlick.contentY + descFlick.height * descFlick.visibleArea.yPosition
+                    width: page.bodySize * 0.35
+                    height: descFlick.height * descFlick.visibleArea.heightRatio
+                    radius: width / 2
+                    color: Theme.textMuted
+                }
             }
         }
 
@@ -282,14 +353,17 @@ FocusScope {
             visible: AppState.tv
             anchors.bottom: parent.bottom
             textSize: page.bodySize
-            hints: [{button: "A", label: "Wybierz"}, {button: "B", label: "Wróć"}]
+            hints: descFlick.scrollable
+                   ? [{button: "A", label: "Wybierz"}, {button: "↕", label: "Przewiń opis"}, {button: "B", label: "Wróć"}]
+                   : [{button: "A", label: "Wybierz"}, {button: "B", label: "Wróć"}]
         }
 
         Text {
             visible: !AppState.tv
             anchors.bottom: parent.bottom
-            text: "Esc — wróć do biblioteki"
+            text: descFlick.scrollable ? "↑↓ — przewiń opis    Esc — wróć do biblioteki" : "Esc — wróć do biblioteki"
             color: Theme.textMuted
+            textFormat: Text.PlainText
             font.family: Theme.bodyFont
             font.pixelSize: 15
         }
@@ -306,6 +380,7 @@ FocusScope {
             title: page.dialogKind === "install" ? "Instalacja: " + (page.game ? page.game.title : "")
                    : page.dialogKind === "dlc" ? "DLC: " + (page.game ? page.game.title : "")
                    : page.dialogKind === "extras" ? "Extras: " + (page.game ? page.game.title : "")
+                   : page.pkgState === "none" ? "Usunięcie extras: " + (page.game ? page.game.title : "")
                    : "Odinstalowanie: " + (page.game ? page.game.title : "")
             sections: page.dialogSections
             chosen: page.dialogDefaults
@@ -314,6 +389,7 @@ FocusScope {
             confirmText: page.dialogKind === "install" ? "ZAINSTALUJ"
                          : page.dialogKind === "dlc" ? "ZAPISZ WYBÓR"
                          : page.dialogKind === "extras" ? (page.extras === "installed" ? "ZAPISZ WYBÓR" : "POBIERZ")
+                         : page.pkgState === "none" ? "USUŃ ZAZNACZONE"
                          : "ODINSTALUJ ZAZNACZONE"
             note: page.dialogKind === "remove" ? "Odznaczone extras zostają na dysku."
                   : page.dialogKind === "dlc" ? "Odznaczone DLC zostaną usunięte z dysku."

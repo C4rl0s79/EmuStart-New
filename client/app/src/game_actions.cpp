@@ -225,20 +225,32 @@ ClientResult<GameView> GameActions::view(std::int64_t game_id) {
     // Extras: pakiet `gogx:<pid>` istnieje tylko dla extras pobranych przez serwer.
     if (v.package && v.package->starts_with("gog:")) {
         const std::string extras = "gogx:" + v.package->substr(4);
-        std::set<std::string> on_disk;  // ścieżki zainstalowanych plików (złożone), gdy extras na dysku
+        std::set<std::string> on_disk;  // ścieżki plików extras, które naprawdę są na dysku (złożone)
         if (auto installed = installer_->installed(extras)) {
-            v.extras = extras;
-            v.extras_installed = true;
-            v.extras_dir = installer_->dir_of(installed->first) / "extras";
+            const std::filesystem::path dir = installer_->dir_of(installed->first);
             for (const manifest::File& f : installed->second.files) {
-                if (auto k = manifest::fold_path(f.path)) {
+                std::error_code ec;
+                if (auto k = manifest::fold_path(f.path); k && std::filesystem::exists(dir / f.path, ec)) {
                     on_disk.insert(*k);
                 }
             }
-        } else if (auto index = installer_->index_of(extras)) {
-            v.extras = extras;
-            for (const manifest::IndexUnit& u : index->units) {
-                v.extras_bytes += u.size;
+            // Wszystkie pliki usunięte ręcznie (5c-17): klient zapomina wpis, extras znów do pobrania.
+            if (on_disk.empty() && !installed->second.files.empty()) {
+                if (auto r = installer_->uninstall(extras); !r) {
+                    return std::unexpected(std::move(r.error()));
+                }
+            } else {
+                v.extras = extras;
+                v.extras_installed = true;
+                v.extras_dir = dir / "extras";
+            }
+        }
+        if (!v.extras_installed) {
+            if (auto index = installer_->index_of(extras)) {
+                v.extras = extras;
+                for (const manifest::IndexUnit& u : index->units) {
+                    v.extras_bytes += u.size;
+                }
             }
         }
         if (v.extras) {
