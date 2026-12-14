@@ -85,6 +85,41 @@ TEST_CASE("MediaSync: okladki pobrane, sprawdzone, zgloszone; druga synchronizac
     CHECK(sync.sync().value() == 0);
 }
 
+TEST_CASE("MediaSync 5c-20: serwer mysli, ze urzadzenie ma grafike, a pliku nie ma - forget pobiera ja znowu",
+          "[fast][client][media]") {
+    Fixture f;
+    es::db::Database sdb = open_server_db(f);
+    srv::infra::LibraryStore lib(sdb);
+    srv::infra::MediaStore store(f.dir.path / "server" / "media", sdb);
+    srv::domain::Game g;
+    g.title = "Gra";
+    g.sort_title = "gra";
+    const auto game = lib.save_game(g).value().id;
+    const auto bg = store.add(webp("tlo", "bajty-tla")).value();
+    REQUIRE(store.link(game, api::MediaKind::background, bg, api::MediaSource::gog, true).has_value());
+
+    app::Session session(enrolled(f), quick());
+    const auto dir = f.dir.path / "client-images";
+    {
+        es::db::Database cdb = infra::open_client_db(f.dir.path / "client.sqlite").value();
+        app::MediaSync sync(session, cdb, dir);
+        REQUIRE(sync.sync().value() == 1);
+    }
+    // Baza klienta odtworzona od zera i katalog grafik pusty; serwer nadal ma wpis „urządzenie ma”.
+    std::filesystem::remove(f.dir.path / "client.sqlite");
+    std::filesystem::remove_all(dir);
+    es::db::Database cdb = infra::open_client_db(f.dir.path / "client.sqlite").value();
+    app::MediaSync sync(session, cdb, dir);
+    CHECK(sync.sync().value() == 0);  // bez forget serwer nic nie proponuje (stary błąd)
+    REQUIRE(sync.forget().has_value());
+    CHECK(sync.sync().value() == 1);
+    CHECK(sync.images("background").value().at(game) == crypto::to_hex(crypto::sha256(std::string("tlo"))));
+    // Plik już jest: po kolejnym forget tylko zgłoszenie, bez pobierania.
+    REQUIRE(sync.forget().has_value());
+    CHECK(sync.sync().value() == 0);
+    CHECK(sync.plan().value().empty());
+}
+
 TEST_CASE("MediaSync: plan i fetch porcjami daja to samo co sync", "[fast][client][media]") {
     Fixture f;
     es::db::Database sdb = open_server_db(f);

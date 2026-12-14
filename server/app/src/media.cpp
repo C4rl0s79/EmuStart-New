@@ -49,4 +49,11 @@ std::expected<void, api::ErrorCode> MediaService::report(std::int64_t device_id,
     return {};
 }
 
+std::expected<void, api::ErrorCode> MediaService::forget(std::int64_t device_id) {
+    if (!store_->forget(device_id)) {
+        return std::unexpected(api::ErrorCode::internal);
+    }
+    return {};
+}
+
 }  // namespace es::srv::app

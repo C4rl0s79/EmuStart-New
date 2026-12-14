@@ -79,6 +79,9 @@ public:
     // `PUT /devices/me/media`: zapis, co urządzenie ma lokalnie.
     [[nodiscard]] MediaResult<void> report(domain::Id device_id, const api::DeviceMediaReport& report,
                                            std::int64_t now_ms);
+    // `DELETE /devices/me/media` (5c-20): serwer zapomina, co urządzenie ma; następny plan obejmuje wszystko,
+    // a klient zgłasza z powrotem to, co naprawdę ma na dysku.
+    [[nodiscard]] MediaResult<void> forget(domain::Id device_id);
 
     // Bajty pliku po sprawdzeniu SHA-256; niezgodność → `io_error`.
     [[nodiscard]] MediaResult<std::string> read(const MediaFile& file) const;

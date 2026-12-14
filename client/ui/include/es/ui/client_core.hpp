@@ -113,6 +113,7 @@ private:
     std::size_t media_downloaded_ = 0;
     int media_rounds_ = 0;
     bool media_running_ = false;
+    bool media_resynced_ = false;
     std::unique_ptr<cli::app::PackageInstaller> installer_;
     std::unique_ptr<cli::app::Launcher> launcher_;
     cli::app::WindowsRegistry registry_;
