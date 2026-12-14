@@ -1145,33 +1145,54 @@ JobStep GogIngest::chunks(app::JobContext& ctx, const std::string& pid) {
     }
 
     // Bez blokady: rekord każdego pliku — wycinek SFC albo SHA-256 z treści chunków (sprawdzanych przy
-    // odczycie).
+    // odczycie). Chunki rozpakowywane równolegle w oknach, skrót pliku liczony po kolei: przy jednym pliku 5
+    // GB na jednym wątku sieć stała ok. 21 s (pomiar 2026-12-14).
     auto written = app::DbLock::unlocked([&]() -> infra::ContentResult<void> {
-        std::string out;
+        std::vector<char> kinds(end - pos, 0);
+        std::vector<crypto::Sha256Digest> digests(end - pos);
+        std::vector<std::pair<std::size_t, const CdnChunk*>> reads;  // (plik w paczce, chunk) w kolejności
         for (std::size_t i = pos; i < end; ++i) {
             const CdnFile& f = file_at(i);
             const auto slice = slice_of.find(i);
-            crypto::Sha256Digest d{};
-            char kind = 0;
             if (f.sfc && f.sfc->size == 0) {
-                kind = 1;
-                d = crypto::sha256(std::string_view{});
+                kinds[i - pos] = 1;
+                digests[i - pos] = crypto::sha256(std::string_view{});
             } else if (slice != slice_of.end() && slice->second) {
-                kind = 1;
-                d = *slice->second;
+                kinds[i - pos] = 1;
+                digests[i - pos] = *slice->second;
             } else {
-                crypto::Sha256 h;
                 for (const CdnChunk& c : f.chunks) {
-                    auto data = store_->read_chunk_data(known.at(key_of(c)));
-                    if (!data) {
-                        return std::unexpected(data.error());
-                    }
-                    h.update(*data);
+                    reads.emplace_back(i - pos, &c);
                 }
-                d = h.finalize();
             }
-            out.push_back(kind);
-            out.append(reinterpret_cast<const char*>(d.data()), d.size());  // NOLINT(*-reinterpret-cast)
+        }
+        std::vector<crypto::Sha256> hashers(end - pos);
+        constexpr std::size_t kWindow = 64;  // chunki GOG do ok. 1 MiB: do ok. 64 MiB w pamięci
+        using Data = infra::ContentResult<std::vector<std::uint8_t>>;
+        for (std::size_t w0 = 0; w0 < reads.size(); w0 += kWindow) {
+            const std::size_t n = std::min(kWindow, reads.size() - w0);
+            const auto data = run_parallel<std::optional<Data>>(
+                n, kParallel,
+                [&](std::size_t k) {
+                    return std::optional<Data>(
+                        store_->read_chunk_data(known.at(key_of(*reads[w0 + k].second))));
+                },
+                {});
+            for (std::size_t k = 0; k < n; ++k) {
+                if (!*data[k]) {
+                    return std::unexpected((*data[k]).error());
+                }
+                hashers[reads[w0 + k].first].update(**data[k]);
+            }
+        }
+        std::string out;
+        for (std::size_t k = 0; k < end - pos; ++k) {
+            if (kinds[k] == 0) {
+                digests[k] = hashers[k].finalize();
+            }
+            out.push_back(kinds[k]);
+            out.append(reinterpret_cast<const char*>(digests[k].data()),
+                       digests[k].size());  // NOLINT(*-reinterpret-cast)
         }
         std::ofstream f(results, std::ios::binary | std::ios::app);
         f.write(out.data(), static_cast<std::streamsize>(out.size()));

@@ -43,6 +43,10 @@ dodanymi później (NWN2 przy 17 z 18 GB za Neverwinter Nights Diamond): `recove
 jak `requeue` (test); (2) pomiar co sekundę: 80–90 MB/s w trakcie paczki, 2–3 s zera między paczkami po 256 MB,
 średnio ~35 MB/s; paczka 1 GB / 1024 pliki (przerwa ok. 1/5 czasu). Wersja release zużywa ok. 0,6 rdzenia przy tej
 szybkości, debug ponad 4.
+(3) przy paczce 1 GB przerwa urosła do 16–26 s: po pobraniu serwer na jednym wątku czytał z dysku i rozpakowywał
+chunki, żeby policzyć SHA-256 pliku (~235 MB/s, 1 rdzeń; w Kingdom Come paczka to często jeden plik `.pak` kilku GB).
+Chunki są teraz rozpakowywane równolegle (`kParallel` wątków, okno 64 chunków), a skrót pliku liczony po kolei.
+Pomiar po zmianie: 150 s bez przerwy, średnio 86 MB/s.
 
 **Wykonanie (2026-12-14):** debug: 667 szybkich testów zielonych (nowe: kolejka FIFO w `test_job_store`,
 `DbLock::relocked`, keep-alive w `test_public_https`: jedno połączenie na grupę, nowe dla innej grupy, zamknięte przez
