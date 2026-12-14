@@ -126,6 +126,18 @@ TestCase {
         tryVerify(function () { return win.details === null && screen().item.flow !== undefined })
     }
 
+    function test_cover_not_reloaded_on_focus_change() {
+        // 5c-17: fokus zmienia ramkę kafelka; rozmiar dekodowania okładki musi zostać ten sam (inaczej miganie).
+        var c = Qt.createComponent("EmuStart", "CoverTile")
+        compare(c.status, Component.Ready, c.errorString())
+        var tile = createTemporaryObject(c, win.contentItem, {width: 300, height: 400, title: "Gra"})
+        var art = findChild(tile, "coverArt")
+        var before = art.sourceSize
+        tile.focused = true
+        compare(art.sourceSize, before)
+        verify(art.width < 300)  // ramka fokusu zmniejsza obszar, a dekodowanie zostaje
+    }
+
     function test_tv_text_scales_with_screen_height() {
         AppState.tv = true
         tryVerify(function () { return screen().item.flow !== undefined })

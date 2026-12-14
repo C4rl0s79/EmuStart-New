@@ -26,6 +26,9 @@ Zmienia:
 6. Extras zgodne z dyskiem: przy wejściu w grę klient sprawdza pliki; brakujące pokazane jako niewybrane i dociągane
    po zaznaczeniu (aktualizacja/zmiana wyboru liczy plik usunięty ręcznie jako brakujący — dotyczy też gier); gdy
    brak wszystkich, klient zapomina wpis i extras są znów do pobrania.
+7. (zgłoszenie z 2026-12-14, tryb TV) Okładki migały przy każdym ruchu: rozmiar dekodowania zależał od ramki fokusu,
+   więc zmiana fokusu wczytywała obraz od nowa i na chwilę pokazywała sam tytuł. Teraz zależy od rozmiaru kafelka
+   (dotyczy też siatki na pulpicie).
 
 Czego NIE dotyka: reguły języka głównego (pierwszy zaznaczony), wykrywania usuniętych plików gry przy wejściu w
 grę (do tego NAPRAW), tłumaczenia gatunków, serwera poza `<br>` w opisie.
