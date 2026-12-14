@@ -146,8 +146,9 @@ public:
     [[nodiscard]] DbResult<bool> reingest(std::string_view product_id);
     // Błąd pobierania widoczny w panelu (`gog_products.last_error`); build zostaje `new`.
     [[nodiscard]] DbResult<void> set_error(std::string_view product_id, std::string_view error);
-    // Posiadane DLC (`owned = 1`, `kind = dlc`) gry `base_product_id`.
-    [[nodiscard]] DbResult<std::vector<std::string>> owned_dlcs(std::string_view base_product_id);
+    // Wszystkie posiadane DLC (`owned = 1`, `kind = dlc`), posortowane; `base_product_id` bywa pakietem
+    // sklepu.
+    [[nodiscard]] DbResult<std::vector<std::string>> owned_dlcs();
 
     // Extras produktu po `extra_id`.
     [[nodiscard]] DbResult<std::vector<GogExtraRow>> extras(std::string_view product_id);

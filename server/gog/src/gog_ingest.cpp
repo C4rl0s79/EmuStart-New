@@ -308,7 +308,9 @@ JobStep GogIngest::start(app::JobContext& ctx, const std::string& pid) {
             meta_url = std::string(kManifestBase) + *meta_path;
         }
     }
-    auto dlcs = gog_.owned_dlcs(pid);
+    // Wszystkie posiadane DLC, nie tylko z `base_product_id` = gra: biblioteka przypina część DLC do pakietu
+    // sklepu (np. edycja Deluxe), a depoty i tak pochodzą tylko z meta buildu tej gry (5c-9).
+    auto dlcs = gog_.owned_dlcs();
     if (!dlcs) {
         return retry("baza: " + dlcs.error().message);
     }

@@ -5,6 +5,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-9 — DLC przypięte do pakietu sklepu pobierane z grą (2026-12-14)
+
+Próba DLC na serwerze testowym: indeksy Wiedźmina 3 i NWN:EE mają jednostki tylko gry, choć konto ma 21 i 11
+posiadanych DLC. Biblioteka zapisuje im `base_product_id` = pakiet sklepu (Free DLC Program, Digital Deluxe),
+a `GogIngest` brał tylko DLC z `base_product_id` = gra. Zmienia: `GogStore::owned_dlcs()` zwraca wszystkie
+posiadane DLC; depot jest brany, gdy jego produkt to gra albo posiadane DLC — depoty pochodzą wyłącznie z meta
+buildu tej gry, więc obce DLC się nie dostaną. Test: DLC przypięte do pakietu trafia do indeksu (istniejący test `GogIngest`, DLC 20 przepięte na pakiet 99).
+
+Czego NIE dotyka: synchronizacji biblioteki (`base_product_id` zostaje jak w API GOG), klienta, panelu.
+
+**Wykonanie (2026-12-14):** jak w planie. Debug fast 674/674, ASan es_srv_gog 67/67 i es_srv_infra 125/125,
+clang-tidy `gog_store.cpp` bez uwag, linty OK. Na żywo: patrz opis PR (NAPRAW NWN:EE na serwerze testowym).
+
 ### Plan: 5c-8 — DLC w kliencie: wybór przy instalacji, zmiana w zainstalowanej grze, długie listy (2026-12-14)
 
 Użytkownik chciał sprawdzić, czy klient poprawnie pobiera DLC i jak wyświetla długie listy DLC. Kod pokazał, że

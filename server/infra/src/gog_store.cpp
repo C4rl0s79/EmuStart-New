@@ -429,12 +429,9 @@ DbResult<void> GogStore::set_error(std::string_view product_id, std::string_view
     return run(s);
 }
 
-DbResult<std::vector<std::string>> GogStore::owned_dlcs(std::string_view base_product_id) {
+DbResult<std::vector<std::string>> GogStore::owned_dlcs() {
     auto s = db_->prepare(
-        "SELECT product_id FROM gog_products WHERE owned = 1 AND kind = 'dlc' AND base_product_id = ?1 "
-        "ORDER BY product_id");
-    ES_TRY(s);
-    ES_TRY(s->bind_text(1, base_product_id));
+        "SELECT product_id FROM gog_products WHERE owned = 1 AND kind = 'dlc' ORDER BY product_id");
     return ids(s);
 }
 
