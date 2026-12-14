@@ -312,6 +312,7 @@ struct Server::Impl {
         cdn_opt.allowed_hosts = {"*.gog.com", "gog-cdn.gcdn.co"};
         cdn_opt.max_response_bytes = std::size_t{64} << 20U;  // manifest depotu skompresowany, chunk ≤ 32 MiB
         cdn_opt.max_connections = gog::GogIngest::kParallel;
+        cdn_opt.keep_alive = true;  // jedna gra: te same połączenia; inna gra: nowe (`connection_group`)
         gog_cdn = std::make_unique<net::PublicHttpsClient>(std::move(cdn_opt));
         gog_ingest = std::make_unique<gog::GogIngest>(
             db, *gog_api, content, [this](const net::PublicRequest& r) { return gog_cdn->send(r); },

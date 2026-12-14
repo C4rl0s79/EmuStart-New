@@ -35,6 +35,7 @@
 #include <condition_variable>
 #include <exception>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string_view>
 #include <thread>
@@ -249,6 +250,17 @@ bool is_public_address(const asio::ip::address& address) {
     return !(ula || doc || six_to_four || nat64 || v4_compat);
 }
 
+namespace {
+
+// Połączenie TLS z własną pętlą zdarzeń: z puli bierze je jeden wątek naraz.
+struct PooledConn {
+    explicit PooledConn(ssl::context& ctx) : stream(ioc, ctx) {}
+    asio::io_context ioc;
+    beast::ssl_stream<beast::tcp_stream> stream;
+};
+
+}  // namespace
+
 struct PublicHttpsClient::Shared {
     explicit Shared(const PublicHttpsOptions& o) : ctx(ssl::context::tls_client) {
         SSL_CTX_set_min_proto_version(ctx.native_handle(), TLS1_2_VERSION);
@@ -263,6 +275,11 @@ struct PublicHttpsClient::Shared {
     std::condition_variable cv;
     std::size_t active = 0;
     std::map<std::string, Clock::time_point> next_start;
+
+    // `keep_alive`: wolne połączenia host:port jednej grupy (`connection_group`); inna grupa czyści pulę.
+    std::mutex pool_mu;
+    std::string pool_group;
+    std::multimap<std::string, std::unique_ptr<PooledConn>> idle;
 };
 
 namespace {
@@ -298,74 +315,112 @@ private:
     std::function<void()> release_;
 };
 
-template <class Body, class Prepare>
-NetResult<http::response<Body>> hop(ssl::context& ctx, const PublicHttpsOptions& o, const Url& url,
+template <class Body, class Shared, class Prepare>
+NetResult<http::response<Body>> hop(Shared& s, const PublicHttpsOptions& o, const Url& url,
                                     const std::vector<asio::ip::address>& addresses,
                                     const http::request<http::string_body>& req, std::uint64_t limit,
-                                    Prepare& prepare) {
-    asio::io_context ioc;
-    beast::ssl_stream<beast::tcp_stream> stream(ioc, ctx);
-    SSL* ssl_handle = stream.native_handle();
-    SSL_set_tlsext_host_name(ssl_handle, url.host.c_str());
-    SSL_set_hostflags(ssl_handle, X509_CHECK_FLAG_NO_PARTIAL_WILDCARDS);
-    if (SSL_set1_host(ssl_handle, url.host.c_str()) != 1) {
-        return fail(NetErrc::tls, "TLS: nie można ustawić nazwy hosta do weryfikacji");
+                                    Prepare& prepare, const std::string& group) {
+    const std::string key = url.host + ":" + std::to_string(url.port);
+    std::unique_ptr<PooledConn> conn;
+    if (o.keep_alive) {
+        const std::lock_guard lock(s.pool_mu);
+        if (s.pool_group != group) {  // inna gra: jej połączenia nie są używane ponownie
+            s.idle.clear();
+            s.pool_group = group;
+        }
+        if (const auto it = s.idle.find(key); it != s.idle.end()) {
+            conn = std::move(it->second);
+            s.idle.erase(it);
+        }
     }
-    std::vector<tcp::endpoint> endpoints;
-    endpoints.reserve(addresses.size());
-    for (const auto& a : addresses) {
-        endpoints.emplace_back(a, url.port);
+    const bool idempotent = req.method() == http::verb::get || req.method() == http::verb::head;
+    for (;;) {
+        const bool reused = conn != nullptr;
+        if (!reused) {
+            conn = std::make_unique<PooledConn>(s.ctx);
+            SSL* ssl_handle = conn->stream.native_handle();
+            SSL_set_tlsext_host_name(ssl_handle, url.host.c_str());
+            SSL_set_hostflags(ssl_handle, X509_CHECK_FLAG_NO_PARTIAL_WILDCARDS);
+            if (SSL_set1_host(ssl_handle, url.host.c_str()) != 1) {
+                return fail(NetErrc::tls, "TLS: nie można ustawić nazwy hosta do weryfikacji");
+            }
+        }
+        auto& stream = conn->stream;
+        std::vector<tcp::endpoint> endpoints;
+        endpoints.reserve(addresses.size());
+        for (const auto& a : addresses) {
+            endpoints.emplace_back(a, url.port);
+        }
+        http::response_parser<Body> parser;
+        parser.body_limit(limit);
+        if (auto ready = prepare(parser); !ready) {
+            return std::unexpected(std::move(ready.error()));
+        }
+        NetResult<http::response<Body>> result = fail(NetErrc::unreachable, "nie rozpoczęto");
+        bool keep = false;
+        asio::co_spawn(
+            conn->ioc,
+            [&]() -> asio::awaitable<void> {
+                beast::get_lowest_layer(stream).expires_after(o.timeout);
+                if (!reused) {
+                    auto [cec, ep] =
+                        co_await beast::get_lowest_layer(stream).async_connect(endpoints, kTuple);
+                    if (cec) {
+                        result = fail(cec == beast::error::timeout ? NetErrc::timeout : NetErrc::unreachable,
+                                      "połączenie z " + url.host + ": " + es::common::error_text(cec));
+                        co_return;
+                    }
+                    auto [hec] = co_await stream.async_handshake(ssl::stream_base::client, kTuple);
+                    if (hec) {
+                        result = hec == beast::error::timeout
+                                     ? fail(NetErrc::timeout, "TLS: przekroczony czas")
+                                     : fail(NetErrc::tls,
+                                            "TLS z " + url.host + ": " + es::common::error_text(hec));
+                        co_return;
+                    }
+                }
+                auto [wec, wn] = co_await http::async_write(stream, req, kTuple);
+                if (wec) {
+                    result = fail(wec == beast::error::timeout ? NetErrc::timeout : NetErrc::protocol,
+                                  "wysyłanie: " + es::common::error_text(wec));
+                    co_return;
+                }
+                beast::flat_buffer buffer;
+                auto [rec, rn] = co_await http::async_read(stream, buffer, parser, kTuple);
+                if (rec) {
+                    result = rec == http::error::body_limit ? fail(NetErrc::too_large, "odpowiedź za duża")
+                             : rec == beast::error::timeout
+                                 ? fail(NetErrc::timeout, "odpowiedź: przekroczony czas")
+                                 : fail(NetErrc::protocol, "odpowiedź: " + es::common::error_text(rec));
+                    co_return;
+                }
+                result = parser.release();
+                keep = o.keep_alive && result->keep_alive() && buffer.size() == 0;
+                if (!keep) {
+                    beast::get_lowest_layer(stream).expires_after(std::chrono::seconds(2));
+                    auto [sec] = co_await stream.async_shutdown(kTuple);
+                    (void)sec;  // serwer może zamknąć połączenie pierwszy
+                }
+            },
+            [](const std::exception_ptr& e) {
+                if (e) {
+                    std::rethrow_exception(e);
+                }
+            });
+        conn->ioc.restart();
+        conn->ioc.run();
+        if (!result && reused && idempotent) {
+            conn.reset();  // połączenie z puli zamknięte przez serwer: raz na nowym
+            continue;
+        }
+        if (keep) {
+            const std::lock_guard lock(s.pool_mu);
+            if (s.pool_group == group && s.idle.count(key) < std::max<std::size_t>(o.max_connections, 1)) {
+                s.idle.emplace(key, std::move(conn));
+            }
+        }
+        return result;
     }
-    http::response_parser<Body> parser;
-    parser.body_limit(limit);
-    if (auto ready = prepare(parser); !ready) {
-        return std::unexpected(std::move(ready.error()));
-    }
-    NetResult<http::response<Body>> result = fail(NetErrc::unreachable, "nie rozpoczęto");
-    asio::co_spawn(
-        ioc,
-        [&]() -> asio::awaitable<void> {
-            beast::get_lowest_layer(stream).expires_after(o.timeout);
-            auto [cec, ep] = co_await beast::get_lowest_layer(stream).async_connect(endpoints, kTuple);
-            if (cec) {
-                result = fail(cec == beast::error::timeout ? NetErrc::timeout : NetErrc::unreachable,
-                              "połączenie z " + url.host + ": " + es::common::error_text(cec));
-                co_return;
-            }
-            auto [hec] = co_await stream.async_handshake(ssl::stream_base::client, kTuple);
-            if (hec) {
-                result = hec == beast::error::timeout
-                             ? fail(NetErrc::timeout, "TLS: przekroczony czas")
-                             : fail(NetErrc::tls, "TLS z " + url.host + ": " + es::common::error_text(hec));
-                co_return;
-            }
-            auto [wec, wn] = co_await http::async_write(stream, req, kTuple);
-            if (wec) {
-                result = fail(wec == beast::error::timeout ? NetErrc::timeout : NetErrc::protocol,
-                              "wysyłanie: " + es::common::error_text(wec));
-                co_return;
-            }
-            beast::flat_buffer buffer;
-            auto [rec, rn] = co_await http::async_read(stream, buffer, parser, kTuple);
-            if (rec) {
-                result = rec == http::error::body_limit ? fail(NetErrc::too_large, "odpowiedź za duża")
-                         : rec == beast::error::timeout
-                             ? fail(NetErrc::timeout, "odpowiedź: przekroczony czas")
-                             : fail(NetErrc::protocol, "odpowiedź: " + es::common::error_text(rec));
-                co_return;
-            }
-            result = parser.release();
-            beast::get_lowest_layer(stream).expires_after(std::chrono::seconds(2));
-            auto [sec] = co_await stream.async_shutdown(kTuple);
-            (void)sec;  // serwer może zamknąć połączenie pierwszy
-        },
-        [](const std::exception_ptr& e) {
-            if (e) {
-                std::rethrow_exception(e);
-            }
-        });
-    ioc.run();
-    return result;
 }
 
 bool is_redirect(unsigned status) {
@@ -412,7 +467,7 @@ NetResult<http::response<Body>> run(Shared& shared, const PublicHttpsOptions& o,
         NetResult<http::response<Body>> res = fail(NetErrc::unreachable, "nie rozpoczęto");
         {
             const Slot slot(shared, url->host, o);
-            res = hop<Body>(shared.ctx, o, *url, *addresses, req, limit, prepare);
+            res = hop<Body>(shared, o, *url, *addresses, req, limit, prepare, request.connection_group);
         }
         if (!res || !is_redirect(res->result_int())) {
             return res;

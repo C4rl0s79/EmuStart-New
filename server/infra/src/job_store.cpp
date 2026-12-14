@@ -226,12 +226,13 @@ DbResult<bool> JobStore::complete(Id id, UnixMs now) {
 
 DbResult<bool> JobStore::requeue(Id id, UnixMs now, UnixMs run_at) {
     auto s = db_->prepare(
-        "UPDATE jobs SET state = 'queued', attempts = 0, error = NULL, next_run_at = ?3, updated_at = ?2 "
+        "UPDATE jobs SET state = 'queued', attempts = 0, error = NULL, "
+        "next_run_at = CASE WHEN ?3 > ?2 THEN ?3 ELSE min(next_run_at, ?2) END, updated_at = ?2 "
         "WHERE id = ?1 AND state = 'running'");
     ES_TRY(s);
     ES_TRY(s->bind_int(1, id));
     ES_TRY(s->bind_int(2, now));
-    ES_TRY(s->bind_int(3, std::max(run_at, now)));
+    ES_TRY(s->bind_int(3, run_at));
     return changed_one(*db_, s);
 }
 
@@ -379,7 +380,8 @@ DbResult<bool> JobStore::any_active(std::span<const api::ServerJobKind> kinds) {
 
 DbResult<int> JobStore::recover_running(UnixMs now) {
     auto s = db_->prepare(
-        "UPDATE jobs SET state = 'queued', next_run_at = ?1, updated_at = ?1 WHERE state = 'running'");
+        "UPDATE jobs SET state = 'queued', next_run_at = min(next_run_at, ?1), updated_at = ?1 "
+        "WHERE state = 'running'");  // restart serwera nie oddaje miejsca w kolejce
     ES_TRY(s);
     ES_TRY(s->bind_int(1, now));
     ES_TRY(run(s));

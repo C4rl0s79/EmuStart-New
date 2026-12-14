@@ -400,6 +400,41 @@ TEST_CASE("GogIngest: pelne pobranie gry z posiadanym DLC, bez nieposiadanego", 
     CHECK_FALSE(gone->has_value());
 }
 
+TEST_CASE("GogIngest: kilka paczek, skroty poprzedniej liczone w tle - kolejnosc plikow zachowana",
+          "[fast][gog][ingest]") {
+    Fixture f;
+    f.login();
+    // Ponad dwie paczki plików (`kBatchFiles`); chunk pliku na przemian a, b, c: zła kolejność zapisów do
+    // `files.bin` dałaby plikowi skrót innego.
+    const std::size_t n = (2 * GogIngest::kBatchFiles) + 52;
+    const std::array<const Chunk*, 3> rot{&f.a, &f.b, &f.c};
+    for (std::size_t i = 0; i < n; ++i) {
+        f.items1.push_back(file("many/f" + std::to_string(i) + ".bin", {rot[i % 3]}));
+    }
+    f.publish();
+    const auto id = f.start();
+    f.drain();
+    REQUIRE(f.job(id).state == ServerJobState::completed);
+    const auto idx = f.index();
+    const auto game =
+        std::ranges::find(idx.units, std::optional<std::string>("10"), &es::manifest::IndexUnit::product_id);
+    REQUIRE(game != idx.units.end());
+    auto bytes = f.store.read_manifest(game->manifest);
+    REQUIRE(bytes.has_value());
+    auto m = es::manifest::parse_manifest(*bytes);
+    REQUIRE(m.has_value());
+    std::size_t seen = 0;
+    for (const auto& file : m->files) {
+        if (!file.path.starts_with("many/f")) {
+            continue;
+        }
+        const std::size_t i = std::stoul(file.path.substr(6, file.path.size() - 10));
+        CHECK(file.sha256 == es::crypto::sha256(rot[i % 3]->data));
+        ++seen;
+    }
+    CHECK(seen == n);
+}
+
 TEST_CASE("GogIngest 5a-9: po publikacji gra w bibliotece z opisem, druga publikacja jej nie dubluje",
           "[fast][gog][ingest][descriptions]") {
     Fixture f;

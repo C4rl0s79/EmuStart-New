@@ -5,6 +5,66 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-7 — pobieranie GOG: jedna gra naraz, 8 plików, utrzymane połączenia, postęp w danych (2026-12-14)
+
+Wymagania użytkownika po próbie na koncie z dużą biblioteką: „pobieranie powinno robić pojedynczo dla każdej gry,
+a nie równocześnie wszystko; możemy pobierać 8 plików jednej gry równocześnie, pozostałe gry czekają w kolejce, żadnych
+race condition i przeskakiwania kolejki”; „20 MB/s to bardzo wolno, w GogGui dochodziło do 80 MB/s”; „dodaj
+utrzymanie połączenia, dla każdej pojedynczej gry, a nowe połączenie dla innej gry”; „brak pasków postępu, wygląda
+jakby się zawiesiło”. Pomiar na serwerze testowym: 20 MB/s łącznie przy dwóch grach naraz, proces < 1 rdzeń.
+
+Przyczyny w kodzie:
+- `JobStore::requeue` po każdej paczce (256 MB) ustawia `next_run_at = teraz`, więc zadanie wraca na koniec kolejki
+  i dwie gry pobierają się na zmianę;
+- chunki paczki pobierane grupami po 4 (`kParallel`), każda grupa czeka na najwolniejszy chunk;
+- każdy chunk to nowe połączenie TCP + TLS (klient HTTPS bez utrzymania połączeń);
+- postęp zapisywany raz na paczkę i liczony w plikach, więc długo stoi, a szacunek czasu jest zły (pliki mają różne
+  rozmiary); faza `start` (meta i manifesty, w Cyberpunku dziesiątki MB) ma 0 z 0.
+
+Zmienia:
+- `JobStore::requeue` bez opóźnienia zostawia zadaniu miejsce w kolejce (`next_run_at` bez zmian): rozpoczęte
+  pobieranie gry trwa do końca, następne czekają (kolejność: priorytet, termin, numer);
+- `GogIngest`: chunki v2 i pliki v1 przez 8 stałych wątków roboczych (`kParallel = 8`) biorących kolejny element,
+  gdy skończą poprzedni; limit połączeń klienta CDN = 8;
+- `PublicHttpsClient`: opcja `keep_alive` (tylko klient CDN GOG) — połączenie po odpowiedzi z keep-alive wraca do puli
+  i jest użyte ponownie do tego samego hosta; `PublicRequest::connection_group` (pobieranie: produkt gry) — żądanie
+  innej grupy zamyka połączenia z puli, więc każda gra ma własne połączenia; GET na połączeniu z puli, które serwer
+  zdążył zamknąć, ponawiany raz na nowym połączeniu; allowlista i sprawdzenie adresu IP bez zmian (przy nowym
+  połączeniu);
+- postęp fazy `chunks` w bajtach (suma `compressedSize` chunków, które trzeba pobrać z GOG) i co ok. 1 s także w środku
+  paczki (`DbLock::relocked`: krótka blokada bazy z wątku zadania na zapis postępu); faza `start`: manifesty depotów
+  (gotowe z wszystkich); `docs/api/events.md` §4.7.
+
+Czego NIE dotyka: kolejności zadań o różnym priorytecie, zadań innych niż pobieranie (dostają tę samą kolejkę FIFO),
+klienta, wyglądu panelu (paski postępu i bajty w panelu: osobny krok 5e-14), weryfikacji chunków.
+
+**Uzupełnienie po pomiarze na żywo (2026-12-14):** (1) restart serwera stawiał przerwane pobieranie za grami
+dodanymi później (NWN2 przy 17 z 18 GB za Neverwinter Nights Diamond): `recover_running` zachowuje teraz `next_run_at`
+jak `requeue` (test); (2) pomiar co sekundę: 80–90 MB/s w trakcie paczki, 2–3 s zera między paczkami po 256 MB,
+średnio ~35 MB/s; paczka 1 GB / 1024 pliki (przerwa ok. 1/5 czasu). Wersja release zużywa ok. 0,6 rdzenia przy tej
+szybkości, debug ponad 4.
+(3) przy paczce 1 GB przerwa urosła do 16–26 s: po pobraniu serwer na jednym wątku czytał z dysku i rozpakowywał
+chunki, żeby policzyć SHA-256 pliku (~235 MB/s, 1 rdzeń; w Kingdom Come paczka to często jeden plik `.pak` kilku GB).
+Chunki są teraz rozpakowywane równolegle (`kParallel` wątków, okno 64 chunków), a skrót pliku liczony po kolei.
+Pomiar po zmianie: 150 s bez przerwy, średnio 86 MB/s.
+(4) pomiar 5 min: na granicy paczki z jednym plikiem ~16 GB nadal 36 s przerwy (odczyt całego pliku do SHA-256),
+średnio 68 MB/s. **Plan (decyzja użytkownika 2026-12-14, wariant „sprawdzanie w tle”):** skróty plików paczki
+liczone w tle, gdy pobiera się następna paczka (`pending_`: jedna paczka naraz; przed jej zapisem do `files.bin`
+następna czeka na poprzednią, kolejność zapisów zostaje); ostatnia paczka gry liczona od razu; zadanie innej gry
+albo inna faza najpierw czeka na zaległe liczenie; błąd liczenia w tle = ponowienie paczki (jej chunki są już
+w magazynie, nie pobierają się drugi raz); restart serwera gubi tylko niezapisaną paczkę (to samo). Bez przypinania
+wątków do rdzeni: rozkład zostawiony systemowi.
+Wykonanie: `hash_files` (własne kopie danych) w `std::async`, `pending_` + `join_pending`; nowy test 3 paczek
+(2100 plików, chunki na przemian a/b/c — skróty w `files.bin` we właściwej kolejności); 669 szybkich testów, ASan
+`es_srv_gog`, clang-tidy `gog_ingest.cpp` bez uwag. Wersja release na serwerze testowym; pomiar na żywo czeka na
+kolejne pobieranie (Kingdom Come skończył się przed wdrożeniem).
+
+**Wykonanie (2026-12-14):** debug: 667 szybkich testów zielonych (nowe: kolejka FIFO w `test_job_store`,
+`DbLock::relocked`, keep-alive w `test_public_https`: jedno połączenie na grupę, nowe dla innej grupy, zamknięte przez
+serwer ponowione); ASan: `es_net`, `es_srv_gog`, `es_srv_infra`, `es_srv_app` zielone; clang-tidy na zmienionych
+plikach `.cpp` bez uwag; linty czyste. Serwer testowy z nową wersją uruchomiony; szybkości pobierania po zmianie nie
+zmierzyłem (użytkownik anulował pobierania; przed zmianą 20 MB/s przy dwóch grach naraz). Postęp w bajtach panel
+pokaże jako liczby do czasu kroku 5e-14.
 ### Plan: 5e-13 — zakładka Zadania i pasek pracy w panelu po ludzku (2026-12-14, prośba użytkownika)
 
 Użytkownik: „zmień te napisy w zadaniach na coś, co może zrozumieć człowiek”. Tabela Zadania pokazuje surowe nazwy

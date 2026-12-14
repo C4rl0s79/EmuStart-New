@@ -58,6 +58,26 @@ DbLock::Background::~Background() {
     background() = false;
 }
 
+DbLock::Foreground::Foreground() noexcept : active(background()) {
+    if (!active) {
+        return;
+    }
+#ifdef _WIN32
+    (void)SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END);
+#endif
+    background() = false;
+}
+
+DbLock::Foreground::~Foreground() {
+    if (!active) {
+        return;
+    }
+#ifdef _WIN32
+    (void)SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
+#endif
+    background() = true;
+}
+
 DbLock*& DbLock::current() noexcept {
     thread_local DbLock* held = nullptr;
     return held;

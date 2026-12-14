@@ -30,6 +30,10 @@ struct PublicHttpsOptions {
     int max_redirects = 3;
     std::chrono::milliseconds min_interval{0};  // odstęp między startami żądań do jednego hosta
     std::size_t max_connections = 4;            // równoczesne żądania tego klienta (wszystkie hosty)
+    // Utrzymanie połączeń (keep-alive): po odpowiedzi połączenie wraca do puli i obsługuje następne żądanie
+    // do tego hosta tej samej grupy (`PublicRequest::connection_group`); GET na połączeniu, które serwer
+    // zdążył zamknąć, idzie raz jeszcze nowym połączeniem.
+    bool keep_alive = false;
     // Tylko testy: dodatkowy zaufany certyfikat PEM, własne rozwiązywanie nazw i polityka adresów
     // (puste = DNS systemu i `is_public_address`).
     std::string extra_ca_pem;
@@ -44,6 +48,9 @@ struct PublicRequest {
         headers;  // np. Range; `Authorization` nie idzie do innego hosta
     std::string body;
     std::string content_type;  // gdy jest treść (np. application/x-www-form-urlencoded)
+    // `keep_alive`: żądanie innej grupy niż poprzednie zamyka wolne połączenia (pobieranie GOG: osobne
+    // połączenia dla każdej gry).
+    std::string connection_group;
 };
 
 // Adres w internecie publicznym: nie loopback, RFC 1918, CGNAT 100.64/10, link-local, multicast,

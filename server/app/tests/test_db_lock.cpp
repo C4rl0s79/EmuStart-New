@@ -87,3 +87,26 @@ TEST_CASE("DbLock: watek zadania ma priorytet tla tylko bez blokady bazy", "[fas
     }
     CHECK_FALSE(DbLock::in_background());
 }
+
+TEST_CASE("DbLock: relocked w unlocked bierze blokade bez priorytetu tla i oddaje ja", "[fast][dblock]") {
+    std::mutex mu;
+    {
+        const DbLock lock(mu);
+        const DbLock::BackgroundJob job;
+        DbLock::unlocked([&mu] {
+            CHECK(free_elsewhere(mu));
+            DbLock::relocked([&mu] {
+                CHECK_FALSE(free_elsewhere(mu));
+                CHECK_FALSE(DbLock::in_background());
+            });
+            CHECK(free_elsewhere(mu));
+            CHECK(DbLock::in_background());
+            CHECK_THROWS_AS(DbLock::relocked([]() -> int { throw std::runtime_error("x"); }),
+                            std::runtime_error);
+            CHECK(free_elsewhere(mu));  // oddana także po wyjątku
+        });
+        CHECK_FALSE(free_elsewhere(mu));
+        CHECK(DbLock::relocked([] { return 3; }) == 3);  // blokada już jest: zwykłe wykonanie
+    }
+    CHECK(DbLock::relocked([] { return 5; }) == 5);  // bez DbLock
+}

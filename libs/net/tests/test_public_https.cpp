@@ -60,8 +60,9 @@ using Handler = std::function<bhttp::response<bhttp::string_body>(const bhttp::r
 class FakeServer {
 public:
     FakeServer(const es::srv::infra::TlsMaterial& tls, Handler handler,
-               std::chrono::milliseconds delay = std::chrono::milliseconds(0))
-        : ctx_(ssl::context::tls_server),
+               std::chrono::milliseconds delay = std::chrono::milliseconds(0), bool keep_alive = false)
+        : keep_alive_(keep_alive),
+          ctx_(ssl::context::tls_server),
           acceptor_(ioc_, tcp::endpoint(asio::ip::make_address("127.0.0.1"), 0)),
           handler_(std::move(handler)),
           delay_(delay) {
@@ -95,6 +96,7 @@ public:
     [[nodiscard]] std::uint16_t port() const { return acceptor_.local_endpoint().port(); }
 
     std::atomic<int> requests{0};
+    std::atomic<int> connections{0};
     std::atomic<int> peak{0};
     std::mutex seen_mu;
     std::vector<std::pair<std::string, std::string>> seen;  // (Host, Authorization)
@@ -105,30 +107,37 @@ private:
         int prev = peak.load();
         while (now > prev && !peak.compare_exchange_weak(prev, now)) {
         }
+        ++connections;
         beast::ssl_stream<tcp::socket> stream(std::move(socket), ctx_);
         boost::system::error_code ec;
         stream.handshake(ssl::stream_base::server, ec);
-        if (!ec) {
-            beast::flat_buffer buf;
+        beast::flat_buffer buf;
+        while (!ec) {  // `keep_alive_`: kolejne żądania na tym samym połączeniu
             bhttp::request<bhttp::string_body> req;
             bhttp::read(stream, buf, req, ec);
-            if (!ec) {
-                ++requests;
-                {
-                    const std::lock_guard lock(seen_mu);
-                    seen.emplace_back(std::string(req[bhttp::field::host]),
-                                      std::string(req[bhttp::field::authorization]));
-                }
-                std::this_thread::sleep_for(delay_);
-                auto res = handler_(req);
-                res.prepare_payload();
-                bhttp::write(stream, res, ec);
+            if (ec) {
+                break;
+            }
+            ++requests;
+            {
+                const std::lock_guard lock(seen_mu);
+                seen.emplace_back(std::string(req[bhttp::field::host]),
+                                  std::string(req[bhttp::field::authorization]));
+            }
+            std::this_thread::sleep_for(delay_);
+            auto res = handler_(req);
+            res.keep_alive(keep_alive_);
+            res.prepare_payload();
+            bhttp::write(stream, res, ec);
+            if (!keep_alive_) {
                 stream.shutdown(ec);
+                break;
             }
         }
         --current_;
     }
 
+    bool keep_alive_;
     asio::io_context ioc_;
     ssl::context ctx_;
     tcp::acceptor acceptor_;
@@ -406,6 +415,50 @@ TEST_CASE("PublicHttps: odstep miedzy zadaniami do hosta i limit rownoczesnych p
         REQUIRE(paced.send({.url = url("api.test.example", server.port())}).has_value());
     }
     CHECK(std::chrono::steady_clock::now() - start >= std::chrono::milliseconds(400));
+}
+
+TEST_CASE("PublicHttps: keep-alive - jedno polaczenie na grupe, nowe dla innej grupy, zamkniete ponowione",
+          "[fast][net]") {
+    const Dir dir;
+    const auto tls = material(dir, "a", {"api.test.example"});
+    const auto get = [&](PublicHttpsClient& c, std::uint16_t port, const std::string& group) {
+        return c.send({.url = url("api.test.example", port), .connection_group = group});
+    };
+    {
+        FakeServer server(tls, [](const auto&) { return ok(); }, std::chrono::milliseconds(0), true);
+        PublicHttpsOptions o = options(tls.cert_pem);
+        o.keep_alive = true;
+        PublicHttpsClient client(o);
+        for (int i = 0; i < 3; ++i) {
+            auto r = get(client, server.port(), "gra1");
+            REQUIRE(r.has_value());
+            CHECK(r->body() == "ok");
+        }
+        CHECK(server.requests.load() == 3);
+        CHECK(server.connections.load() == 1);  // ta sama gra: jedno połączenie
+        REQUIRE(get(client, server.port(), "gra2").has_value());
+        REQUIRE(get(client, server.port(), "gra2").has_value());
+        CHECK(server.connections.load() == 2);  // inna gra: nowe połączenie
+    }
+    {
+        // Serwer zamyka połączenie po odpowiedzi: połączenie z puli nie działa, żądanie idzie nowym.
+        FakeServer server(tls, [](const auto&) { return ok(); });
+        PublicHttpsOptions o = options(tls.cert_pem);
+        o.keep_alive = true;
+        PublicHttpsClient client(o);
+        for (int i = 0; i < 3; ++i) {
+            REQUIRE(get(client, server.port(), "gra1").has_value());
+        }
+        CHECK(server.requests.load() == 3);
+    }
+    {
+        FakeServer server(tls, [](const auto&) { return ok(); }, std::chrono::milliseconds(0), true);
+        PublicHttpsClient client(options(tls.cert_pem));  // bez keep_alive: zawsze nowe
+        for (int i = 0; i < 2; ++i) {
+            REQUIRE(get(client, server.port(), "gra1").has_value());
+        }
+        CHECK(server.connections.load() == 2);
+    }
 }
 
 TEST_CASE("PublicHttps: naglowek ze znakiem nowej linii odrzucony", "[fast][net]") {
