@@ -5,6 +5,26 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5e-15 — lista gier GOG: pasek przewijania i wyszukiwanie po tytule (2026-12-14, prośba użytkownika)
+
+Użytkownik: „dodaj pasek przewijania i pole wyszukiwania po tytule w liście gier, bo przy tylu tytułach przewijanie do
+konkretnej gry trwa za długo” (ok. 900 pozycji).
+
+Zmienia (tylko panel):
+- `DataTable`: pionowy pasek przewijania (widoczny, gdy lista nie mieści się na ekranie; przeciągany myszą, klik w tor
+  przewija o stronę); dostają go wszystkie tabele panelu;
+- sekcja Gry GOG: pole „Szukaj tytułu…” nad listą, filtr bez rozróżniania wielkości liter i polskich znaków
+  diakrytycznych; każde wpisane słowo w dowolnym miejscu tytułu; licznik w nagłówku pokazuje „znalezione z wszystkich”; strzałka w dół
+  z pola przechodzi do listy, strzałka w górę z pierwszego wiersza wraca do pola, Esc czyści pole;
+- test QML: filtr, pasek przewijania.
+
+Czego NIE dotyka: serwera, klienta, sortowania, innych sekcji poza paskiem przewijania.
+
+**Wykonanie (2026-12-14):** QML 38/38 (nowy `test_game_search_and_scrollbar`: filtr bez wielkości liter i polskich
+znaków, słowa w dowolnym miejscu, pusty wynik, pasek widoczny przy 61 wierszach), szybkie testy zielone, lint tekstów
+QML czysty. Panel uruchomiony przy serwerze testowym; przeciągania paska i klawiszy pola wyszukiwania na żywo nie
+sprawdziłem.
+
 ### Plan: 5e-14 — paski postępu, rozmiary i szybkość pobierania w panelu (2026-12-14, prośba użytkownika)
 
 Użytkownik: „brak pasków postępu lub jakiegokolwiek wyglądu, że coś jest robione, wygląda, jakby się zawiesiło”.

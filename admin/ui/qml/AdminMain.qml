@@ -22,6 +22,21 @@ Window {
     property string confirmGame: ""  // USUŃ Z MAGAZYNU grę GOG: drugie naciśnięcie potwierdza
 
     function count(key) { return key === "gog" ? 0 : AdminState[key].length }
+
+    // Wyszukiwanie gier po tytule: bez wielkości liter i polskich znaków; każde słowo w dowolnym miejscu tytułu.
+    property string gameQuery: ""
+    function fold(t) {
+        return t.toLowerCase().replace(/ł/g, "l").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    }
+    function rowsFor(key) {
+        if (key === "gog") return []
+        if (key !== "goggames" || gameQuery.trim() === "") return AdminState[key]
+        var words = fold(gameQuery).split(/\s+/).filter(function (w) { return w.length > 0 })
+        return AdminState.goggames.filter(function (g) {
+            var t = fold(String(g.title))
+            return words.every(function (w) { return t.indexOf(w) >= 0 })
+        })
+    }
     function page(i) { return root.sections[i].key === "gog" ? gogPage : pages.itemAt(i) }
 
     Rectangle {
@@ -116,7 +131,9 @@ Window {
             textFormat: Text.PlainText
             id: heading
             text: root.sections[root.section].label.toUpperCase()
-                  + (root.count(root.sections[root.section].key) > 0 ? "  (" + root.count(root.sections[root.section].key) + ")" : "")
+                  + (root.sections[root.section].key === "goggames" && root.gameQuery.trim() !== ""
+                     ? "  (" + root.rowsFor("goggames").length + " z " + root.count("goggames") + ")"
+                     : root.count(root.sections[root.section].key) > 0 ? "  (" + root.count(root.sections[root.section].key) + ")" : "")
             color: Theme.text
             font.family: Theme.displayFont
             font.pixelSize: 24
@@ -169,6 +186,29 @@ Window {
             textFormat: Text.PlainText
         }
 
+        Rectangle {  // wyszukiwanie w liście gier GOG (ok. 900 pozycji)
+            id: gameSearch
+            visible: root.sections[root.section].key === "goggames"
+            anchors.top: heading.bottom
+            anchors.topMargin: 16
+            width: Math.min(parent.width, 420); height: visible ? 40 : 0; radius: 6; color: Theme.surface
+            border.color: search.activeFocus ? Theme.focusRing : Theme.surfaceRaised; border.width: 2
+            TextInput {
+                id: search
+                objectName: "gameSearch"
+                anchors.fill: parent; anchors.margins: 10
+                verticalAlignment: TextInput.AlignVCenter
+                clip: true
+                color: Theme.text; font.family: Theme.bodyFont; font.pixelSize: 15
+                activeFocusOnTab: true
+                onTextChanged: { root.gameQuery = text; var t = pages.itemAt(root.section); if (t) t.currentRow = 0 }
+                Keys.onDownPressed: pages.itemAt(root.section).forceActiveFocus()
+                Keys.onReturnPressed: pages.itemAt(root.section).forceActiveFocus()
+                Keys.onEscapePressed: text = ""
+                Text { visible: parent.text.length === 0; text: "Szukaj tytułu…"; color: Theme.textMuted; font: parent.font }
+            }
+        }
+
         GogPage {
             id: gogPage
             objectName: "gogPage"
@@ -192,10 +232,11 @@ Window {
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: (modelData.key === "users" ? newUser : modelData.key === "codes" ? newCode
-                              : modelData.key === "roots" ? newRoot : heading).bottom
+                              : modelData.key === "roots" ? newRoot : modelData.key === "goggames" ? gameSearch
+                              : heading).bottom
                 anchors.topMargin: 20
                 anchors.bottom: parent.bottom
-                rows: modelData.key === "gog" ? [] : AdminState[modelData.key]
+                rows: root.rowsFor(modelData.key)
                 columns: ({
                     requests: [{key: "login", label: "Konto", width: 180}, {key: "deviceName", label: "Urządzenie", width: 220},
                                {key: "expires", label: "Wygasa", width: 160}],
@@ -218,11 +259,15 @@ Window {
                 actions: function (row) { return root.actionsFor(modelData.key, row) }
                 actionsOnCurrentRow: modelData.key === "goggames"
                 emptyText: modelData.key === "requests" ? "Brak zgłoszeń. Nowe pojawią się tu same."
-                           : modelData.key === "goggames" ? "Brak gier GOG. Zaloguj konto i użyj SYNCHRONIZUJ LISTĘ w sekcji GOG."
+                           : modelData.key === "goggames" ? (root.gameQuery.trim() !== "" ? "Brak gier o takim tytule."
+                                                             : "Brak gier GOG. Zaloguj konto i użyj SYNCHRONIZUJ LISTĘ w sekcji GOG.")
                            : "Brak pozycji."
                 Keys.onPressed: (event) => {
                     if (Input.action(event) === "back" || (event.key === Qt.Key_Left && currentAction === 0)) {
                         nav.forceActiveFocus()
+                        event.accepted = true
+                    } else if (modelData.key === "goggames" && Input.action(event) === "up" && currentRow === 0) {
+                        search.forceActiveFocus()
                         event.accepted = true
                     }
                 }
