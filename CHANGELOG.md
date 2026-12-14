@@ -5,6 +5,36 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5e-11 — okna instalacji i odinstalowania zamiast wyboru na ekranie gry (2026-12-14, decyzja użytkownika)
+
+Decyzja użytkownika: wybór języków i extras (później też DLC) nie należy do ekranu gry, na którym będą kolejne akcje
+(np. pobieranie grafik). ZAINSTALUJ otwiera okno wyboru, ODINSTALUJ okno z tym, co usunąć (gra, poszczególne extras,
+wszystko). Domyślne zaznaczenie jak w poprzednim EmuStart: wszystko poza starymi wersjami gry — stare wersje,
+łatki i instalatory pomija już klasyfikator serwera, więc w kliencie domyślnie zaznaczone są wszystkie pliki extras.
+
+- Nowy `OptionsDialog.qml`: okno z sekcjami pól do zaznaczenia (✓ i rozmiar), sumą i przyciskami potwierdź /
+  ANULUJ; pad i klawiatura (góra/dół między sekcjami, lewo/prawo w sekcji, Enter zaznacza, B zamyka).
+- Ekran gry: tylko akcje (GRAJ, ZAINSTALUJ / WZNÓW, NAPRAW, ODINSTALUJ, EXTRAS…, OTWÓRZ EXTRAS, WRÓĆ DO
+  BIBLIOTEKI). Znikają: rząd języków, „Z EXTRAS”, POBIERZ / WYBIERZ / USUŃ EXTRAS i pytanie „zostawić extras?”.
+- Okno instalacji: sekcje Języki (gdy kilka) i Extras (gdy są na serwerze, a nie na dysku); EXTRAS… otwiera to samo
+  okno tylko z extras (pobranie albo zmiana wybranych plików).
+- Okno odinstalowania: Gra (gdy zainstalowana) i każdy plik extras na dysku, domyślnie wszystko; ODINSTALUJ jest też
+  przy samych extras bez gry. Nowe `GameActions::remove(game, usuń grę, pliki extras do usunięcia)`: zostawione
+  extras przy usuwanej grze wracają do `extras/<gra>` (jak dotąd).
+- Rząd akcji zawija się (Flow) zamiast wychodzić poza okno — próba na żywo: WRÓĆ DO BIBLIOTEKI był ucięty za
+  krawędzią przy wąskim oknie i w trybie TV (pełne skalowanie ekranu zostaje na ostateczny wygląd).
+- Testy: `GameActions::remove` (gra bez części extras, same extras, wszystko); QML: oba okna z samej klawiatury.
+
+Czego NIE dotyka: serwera, logiki wyboru plików z 5e-9, DLC (sekcja dojdzie razem z pobieraniem DLC przez serwer),
+NAPRAW i GRAJ.
+
+**Wykonanie (2026-12-14):** debug 663/663 (nowy test `GameActions::remove`: gra z zostawionym plikiem extras, same
+extras, wszystko), QML 36/36 (trzy stare testy wyboru na ekranie gry zastąpione dwoma testami okien: instalacja z
+językami i extras, B zamyka, gra bez wyboru instaluje się od razu; EXTRAS… ze stanem z dysku, ODINSTALUJ z
+zostawionym extras, same extras bez gry), ASan `GameActions`, clang-tidy i linty czyste. Niesprawdzone: wygląd na
+żywo w trybie TV i przy długiej liście extras (okno bez przewijania), próba na żywo w kliencie. Zawijanie rzędu
+akcji: nowa asercja (wąskie okno, WRÓĆ w granicach) pada na starym `Row`, QML 36/36.
+
 ### Plan: 5c-5 — błąd uruchomienia jako administrator to nie odmowa UAC (2026-12-14)
 
 Próba na żywo (CK2): każdy redist kończy się oknem Windows „Niepoprawna funkcja” z ścieżką instalatora, a klient

@@ -525,20 +525,16 @@ void ClientCore::chooseExtras(qint64 gameId, const QStringList& skipped) {
            });
 }
 
-void ClientCore::removeExtras(qint64 gameId) {
-    runJob(QStringLiteral("Usuwanie extras"), gameId,
-           [this](const app::GameView& v, const app::InstallOptions&) { return actions_->remove_extras(v); });
-}
-
 void ClientCore::repair(qint64 gameId) {
     runJob(QStringLiteral("Naprawa"), gameId,
            [this](const app::GameView& v, const app::InstallOptions& o) { return actions_->repair(v, o); });
 }
 
-void ClientCore::uninstall(qint64 gameId, bool keepExtras) {
+void ClientCore::remove(qint64 gameId, bool removeGame, const QStringList& extrasRemove) {
+    const auto drop = strings(extrasRemove);
     runJob(QStringLiteral("Odinstalowanie"), gameId,
-           [this, keepExtras](const app::GameView& v, const app::InstallOptions&) {
-               return actions_->uninstall(v, keepExtras);
+           [this, &drop, removeGame](const app::GameView& v, const app::InstallOptions& o) {
+               return actions_->remove(v, removeGame, drop, o);
            });
 }
 

@@ -25,6 +25,7 @@ qt_add_qml_module(es_ui
     qml/EnrollScreen.qml
     qml/FormField.qml
     qml/GameDetails.qml
+    qml/OptionsDialog.qml
     qml/JobBar.qml
     qml/HintsBar.qml
     qml/Input.qml

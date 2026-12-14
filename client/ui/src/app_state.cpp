@@ -143,10 +143,6 @@ void AppState::chooseExtras(qint64 gameId, const QStringList& skipped) {
     post([c = core_, gameId, skipped] { c->chooseExtras(gameId, skipped); });
 }
 
-void AppState::removeExtras(qint64 gameId) {
-    post([c = core_, gameId] { c->removeExtras(gameId); });
-}
-
 void AppState::repair(qint64 gameId) {
     post([c = core_, gameId] { c->repair(gameId); });
 }
@@ -155,8 +151,8 @@ void AppState::play(qint64 gameId) {
     post([c = core_, gameId] { c->play(gameId); });
 }
 
-void AppState::uninstall(qint64 gameId, bool keepExtras) {
-    post([c = core_, gameId, keepExtras] { c->uninstall(gameId, keepExtras); });
+void AppState::remove(qint64 gameId, bool removeGame, const QStringList& extrasRemove) {
+    post([c = core_, gameId, removeGame, extrasRemove] { c->remove(gameId, removeGame, extrasRemove); });
 }
 
 void AppState::cancelJob() {

@@ -334,3 +334,42 @@ TEST_CASE("GameActions: wybor plikow extras, zmiana wyboru i usuniecie extras be
     CHECK_FALSE(v.extras_installed);
     CHECK(v.extras == std::optional<std::string>("gogx:7"));  // nadal do pobrania
 }
+
+TEST_CASE("GameActions: odinstalowanie wybranych czesci - gra, pojedyncze extras, wszystko",
+          "[fast][client]") {
+    Fixture f;
+    fs::create_directories(f.dir.path / "klient" / "data");
+    publish(f, {{"game.exe", {"gra"}}}, "1");
+    publish(f, {{"extras/manual.pdf", {"podrecznik"}}, {"extras/mapa.zip", {"mapa"}}}, "1", 60'000, "gogx:7");
+    const auto game_id = add_game(f, "Gra testowa", std::string("7"));
+    Client c(f);
+    const fs::path game_dir = c.root.root / "games" / "Gra";
+    const fs::path kept_dir = c.root.root / "extras" / "Gra" / "extras";
+
+    REQUIRE_OK(c.actions.install(c.actions.view(game_id).value(), {}, {}, true));
+    REQUIRE(fs::exists(game_dir / "extras" / "mapa.zip"));
+
+    // Gra i jeden plik extras: drugi wraca do extras/<Gra>.
+    REQUIRE_OK(c.actions.remove(c.actions.view(game_id).value(), true, {"extras/manual.pdf"}));
+    CHECK_FALSE(fs::exists(game_dir));
+    CHECK(read_file(kept_dir / "mapa.zip") == "mapa");
+    CHECK_FALSE(fs::exists(kept_dir / "manual.pdf"));
+    auto v = c.actions.view(game_id).value();
+    CHECK(v.state == app::PackageState::none);
+    CHECK(v.extras_installed);
+
+    // Same extras bez gry: wszystkie zaznaczone = usunięte.
+    REQUIRE_OK(c.actions.remove(v, false, {"extras/mapa.zip"}));
+    CHECK_FALSE(fs::exists(c.root.root / "extras" / "Gra"));
+    CHECK_FALSE(c.actions.view(game_id).value().extras_installed);
+
+    // Wszystko naraz.
+    REQUIRE_OK(c.actions.install(c.actions.view(game_id).value(), {}, {}, true));
+    v = c.actions.view(game_id).value();
+    REQUIRE_OK(c.actions.remove(v, true, {"extras/manual.pdf", "extras/mapa.zip"}));
+    CHECK_FALSE(fs::exists(game_dir));
+    CHECK_FALSE(fs::exists(c.root.root / "extras" / "Gra"));
+    v = c.actions.view(game_id).value();
+    CHECK(v.state == app::PackageState::none);
+    CHECK_FALSE(v.extras_installed);
+}
