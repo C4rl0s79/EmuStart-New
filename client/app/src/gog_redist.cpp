@@ -38,6 +38,8 @@ constexpr std::array kArgs{
     Args{"directx", L"/silent"},
     Args{"openal", L"/s"},
     Args{"dotnet", L"/q /norestart"},
+    Args{"physx", L"-s"},  // `.exe` starego PhysX; `.msi` idzie przez msiexec bez tych argumentów
+    Args{"xna", L""},      // tylko `.msi`
 };
 
 constexpr std::array<std::string_view, 2> kSigners{"Microsoft Corporation", "NVIDIA Corporation"};
@@ -69,7 +71,8 @@ std::optional<fs::path> redist_installer(const fs::path& dir) {
             it.disable_recursion_pending();
             continue;
         }
-        if (!it->is_regular_file(ec) || lower(it->path().extension().string()) != ".exe") {
+        const std::string ext = lower(it->path().extension().string());
+        if (!it->is_regular_file(ec) || (ext != ".exe" && ext != ".msi")) {
             continue;
         }
         if (found) {

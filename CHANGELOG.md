@@ -5,6 +5,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5e-2 — stare biblioteki redist: `.msi`, PhysX, XNA (2026-12-12, decyzja użytkownika)
+
+Decyzja użytkownika: stare gry potrzebują starych bibliotek; ryzyko DLL obok starego instalatora (T-33,
+PRZEGLAD-ETAP5C pkt 2) zaakceptowane. PhysX i XNA były pomijane (brak w tablicy), a ich paczki to często `.msi`.
+
+- `redist_installer`: dokładnie jeden plik `.exe` albo `.msi`.
+- `run_redist_checked`: `.msi` — ten sam uchwyt, SHA-256 i podpis pliku, potem `msiexec.exe` z katalogu
+  systemowego: `/i "<plik>" /qn /norestart`.
+- Tablica: `physx` (`-s` dla `.exe`), `xna` (tylko `.msi`).
+- ADR 0010 i PRZEGLAD-ETAP5C: decyzja o T-33 zapisana.
+- Testy: wybór `.msi`, niepodpisany `.msi` odrzucony przed UAC.
+
+Czego NIE dotyka: allowlisty wydawców, zasady „nieznany = pominięty”.
+
+**Wykonanie (2026-12-12):** zrobione; testy `[gog]` 14/14, debug zielony, clang-tidy czysty. **Niesprawdzone:** prawdziwy `.msi` PhysX/XNA przez `msiexec` z UAC (czy msiexec otworzy pakiet przy naszym uchwycie tylko do odczytu) i argument `-s` starego `.exe` PhysX.
+
 ### Plan: 5e-1 — czas do końca w pasku zadania (2026-12-12, decyzja użytkownika)
 
 Wymóg „każde zadanie: co robi, postęp, ETA” — pasek klienta pokazywał tylko MB.
