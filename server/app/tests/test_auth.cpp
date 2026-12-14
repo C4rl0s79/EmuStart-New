@@ -309,3 +309,15 @@ TEST_CASE("Auth: konto wylaczone w trakcie weryfikacji hasla nie dostaje urzadze
     REQUIRE(f.auth.set_disabled(f.alice, false).has_value());
     CHECK(f.auth.enroll(Fixture::request(kHasloTestowe, code.code), kHome).has_value());  // kod nie zużyty
 }
+
+TEST_CASE("Auth: zmiana hasla w trakcie weryfikacji odrzuca rejestracje starym haslem (AUTH-001)",
+          "[fast][auth]") {
+    Fixture f;
+    const EnrollCode code = f.auth.create_enroll_code(f.alice, "local:x").value();
+    f.hasher.during_verify = [&] { REQUIRE(f.auth.set_password(f.alice, kZleHaslo).has_value()); };
+    CHECK(code_of(f.auth.enroll(Fixture::request(kHasloTestowe, code.code), kHome)) ==
+          ErrorCode::unauthorized);
+    f.hasher.during_verify = nullptr;
+    CHECK(f.auth.enroll(Fixture::request(kZleHaslo, code.code), kHome)
+              .has_value());  // nowe hasło, kod nie zużyty
+}

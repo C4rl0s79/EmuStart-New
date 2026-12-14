@@ -44,6 +44,16 @@ TEST_CASE("Konfiguracja: poprawny plik, nasluch publiczny domyslnie wylaczony", 
     CHECK(parse_config("\xEF\xBB\xBF" + config()).has_value());  // BOM UTF-8 (Notatnik, PowerShell 5.1)
 }
 
+TEST_CASE("Konfiguracja: data_dir z polskimi znakami czytany jako UTF-8", "[fast][config]") {
+    // JSON: "C:\\Biblioteka gier\\Łódź" (ukośniki w JSON podwojone, „Łódź” w bajtach UTF-8).
+    const std::string pl = R"(C:\\Biblioteka gier\\)" + std::string("\xC5\x81\xC3\xB3") + "d" + "\xC5\xBA";
+    const auto cfg =
+        parse_config(R"({"data_dir":")" + pl +
+                     R"(","hosts":["a.lan"],"private":[{"address":"192.168.1.10","port":8443}]})")
+            .value();
+    CHECK(cfg.data_dir == std::filesystem::path(L"C:\\Biblioteka gier\\\u0141\u00f3d\u017a"));
+}
+
 TEST_CASE("Konfiguracja: bledy z nazwa pola", "[fast][config]") {
     CHECK(
         error_of(R"({"hosts":["a"],"private":[{"address":"127.0.0.1","port":1}]})").starts_with("data_dir"));

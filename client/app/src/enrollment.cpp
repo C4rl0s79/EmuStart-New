@@ -123,7 +123,7 @@ ClientResult<infra::DeviceIdentity> enroll(const EnrollTarget& target, const Cre
     }
     if (state->state == api::EnrollState::approved) {
         if (!state->device_token || !state->device_id) {
-            return fail(ClientErrc::protocol, "brak tokenu urządzenia");
+            return fail(ClientErrc::token_lost, "zatwierdzone bez tokenu urządzenia");
         }
         return identity_of(target, *state);
     }
@@ -157,7 +157,7 @@ ClientResult<infra::DeviceIdentity> enroll(const EnrollTarget& target, const Cre
         switch (next->state) {
             case api::EnrollState::approved:
                 if (!next->device_token || !next->device_id) {
-                    return fail(ClientErrc::protocol, "brak tokenu urządzenia");
+                    return fail(ClientErrc::token_lost, "zatwierdzone bez tokenu urządzenia");
                 }
                 return identity_of(target, *next);
             case api::EnrollState::denied:

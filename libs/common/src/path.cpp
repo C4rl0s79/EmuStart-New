@@ -199,7 +199,8 @@ Result<std::filesystem::path> safe_join(const std::filesystem::path& root, std::
     const std::u8string u8(rel->begin(), rel->end());
     std::filesystem::path joined = root / std::filesystem::path(u8);
 
-    // Obrona dodatkowa: wynik musi leżeć leksykalnie pod `root`.
+    // Obrona dodatkowa: wynik musi leżeć leksykalnie pod `root`. Tylko tekst ścieżki (SEC-001): junction ani
+    // dowiązania nie są tu widoczne; operacje na plikach gier sprawdzają je osobno (`no_reparse`, R4-07).
     const std::filesystem::path back = joined.lexically_relative(root);
     if (back.empty() || *back.begin() == "..") {
         return fail(Errc::invalid_path, "wynik poza katalogiem bazowym");

@@ -44,6 +44,13 @@ QString describe(const app::ClientError& e) {
             return QStringLiteral("Za mało miejsca na dysku.");
         case app::ClientErrc::cancelled:
             return QStringLiteral("Anulowano.");
+        case app::ClientErrc::token_lost:
+            // R3-06: serwer wydaje klucz urządzenia tylko raz, więc ponowienie go nie zwróci.
+            return QStringLiteral(
+                "Administrator zatwierdził to urządzenie, ale klucz urządzenia nie dotarł (przerwane "
+                "połączenie). "
+                "Ze względów bezpieczeństwa serwer wydaje go tylko raz. Poproś administratora, żeby w panelu "
+                "usunął to urządzenie, a potem zarejestruj je ponownie.");
         default:
             return qs(e.message);
     }

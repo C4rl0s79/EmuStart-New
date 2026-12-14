@@ -29,8 +29,9 @@ public:
     // Zamyka uchwyty; gra działa dalej (zamknięcie klienta jej nie kończy).
     ~GameProcess();
 
-    // true = w zadaniu nie ma już procesów.
-    [[nodiscard]] bool wait(std::chrono::milliseconds timeout);
+    // true = w zadaniu nie ma już procesów, false = limit czasu; błąd Windows osobno (nie limit czasu,
+    // PROC-002).
+    [[nodiscard]] FileResult<bool> wait(std::chrono::milliseconds timeout);
 
 private:
     GameProcess(void* job, void* port) noexcept : job_(job), port_(port) {}

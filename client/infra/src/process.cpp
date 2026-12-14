@@ -86,7 +86,13 @@ FileResult<GameProcess> GameProcess::start(const std::filesystem::path& exe,
         CloseHandle(pi.hProcess);
         return err;
     }
-    ResumeThread(pi.hThread);
+    if (ResumeThread(pi.hThread) == static_cast<DWORD>(-1)) {  // PROC-001: gra zostałaby zawieszona
+        auto err = win_fail("wznowienie gry");
+        TerminateProcess(pi.hProcess, 1);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        return err;
+    }
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
     return self;
@@ -122,7 +128,7 @@ void GameProcess::close() noexcept {
     }
 }
 
-bool GameProcess::wait(std::chrono::milliseconds timeout) {
+FileResult<bool> GameProcess::wait(std::chrono::milliseconds timeout) {
     const auto deadline = std::chrono::steady_clock::now() + timeout;
     while (!finished_) {
         const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -134,7 +140,10 @@ bool GameProcess::wait(std::chrono::milliseconds timeout) {
         ULONG_PTR key = 0;
         LPOVERLAPPED ov = nullptr;
         if (GetQueuedCompletionStatus(port_, &msg, &key, &ov, static_cast<DWORD>(left.count())) == 0) {
-            return false;  // limit czasu
+            if (GetLastError() == WAIT_TIMEOUT) {
+                return false;
+            }
+            return win_fail("oczekiwanie na koniec gry");
         }
         finished_ = msg == JOB_OBJECT_MSG_ACTIVE_PROCESS_ZERO;
     }

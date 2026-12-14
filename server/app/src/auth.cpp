@@ -230,10 +230,11 @@ AuthResult<api::EnrollResponse> AuthService::enroll(const api::EnrollRequest& re
     if (!hasher_->verify(pw_hash, req.password) || user.disabled()) {
         return fail();
     }
-    // Weryfikacja mogła trwać bez blokady bazy (`UnlockedHasher`): konto mogło zostać w tym czasie wyłączone
-    // albo usunięte.
+    // Weryfikacja mogła trwać bez blokady bazy (`UnlockedHasher`): konto mogło zostać w tym czasie wyłączone,
+    // usunięte albo dostać nowe hasło (AUTH-001: stare hasło nie może dokończyć rejestracji).
     ES_DB(again, store_->find_user_by_login(req.login));
-    if (!again->has_value() || again->value().first.id != user.id || again->value().first.disabled()) {
+    if (!again->has_value() || again->value().first.id != user.id || again->value().first.disabled() ||
+        again->value().second != pw_hash) {
         return fail();
     }
     const UnixMs now = now_();

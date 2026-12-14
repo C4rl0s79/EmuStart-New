@@ -175,7 +175,14 @@ ClientResult<PlayResult> Launcher::play(const std::string& package_id, std::int6
     if (!game) {
         return fail(ClientErrc::disk, game.error());
     }
-    while (!game->wait(std::chrono::hours(1))) {
+    for (;;) {
+        auto done = game->wait(std::chrono::hours(1));
+        if (!done) {
+            return fail(ClientErrc::disk, "śledzenie gry: " + done.error());
+        }
+        if (*done) {
+            break;
+        }
     }
     const std::int64_t ended = now_ms();
     auto id = log_.add(game_id, started, ended);

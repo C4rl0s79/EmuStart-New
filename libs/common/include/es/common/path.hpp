@@ -26,7 +26,8 @@ inline constexpr std::size_t kMaxPathSegmentUnits = 255;  // jednostki UTF-16 na
 // Nie rozwiązuje dowiązań ani punktów reparse: to robi kod wykonujący zapis (kontrola uchwytem).
 [[nodiscard]] Result<std::string> safe_rel(std::string_view rel_utf8);
 
-// `root / safe_rel(rel)`. `root` nie może być pusty. Wynik leży leksykalnie wewnątrz `root`.
+// `root / safe_rel(rel)`. `root` nie może być pusty. Wynik leży leksykalnie wewnątrz `root` — bez sprawdzania
+// junction i dowiązań (SEC-001); przed operacją na pliku potrzebne osobne sprawdzenie (jak `no_reparse`).
 [[nodiscard]] Result<std::filesystem::path> safe_join(const std::filesystem::path& root,
                                                       std::string_view rel_utf8);
 
