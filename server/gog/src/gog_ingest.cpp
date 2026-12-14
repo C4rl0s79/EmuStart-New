@@ -191,11 +191,24 @@ JobStep GogIngest::start(app::JobContext& ctx, const std::string& pid) {
     }
     const bool v1 = build->generation == 1;
     const auto meta_path = galaxy_path(std::string_view(build->link).substr(build->link.rfind('/') + 1));
-    // GOG podaje meta na `cdn.gog.com` albo (dziś) na `gog-cdn-fastly.gog.com`; inne hosty i ścieżki
-    // odrzucane.
-    if (!v1 && (!meta_path || (build->link != std::string(kMetaPrefix) + *meta_path &&
-                               build->link != std::string(kManifestBase) + *meta_path))) {
-        return fail(pid, api::ErrorCode::unsupported_format, "niepoprawny adres meta buildu");
+    // GOG podaje meta v2 na `cdn.gog.com`, `gog-cdn-fastly.gog.com` albo na hoście gry (np.
+    // `gog-cdn-fastly-cp77.gog.com`). Plik jest adresowany hashem, więc spoza dwóch znanych hostów pobieramy
+    // go ze stałego `gog-cdn-fastly.gog.com`; serwer nie łączy się z hostem podanym w odpowiedzi.
+    std::string meta_url = build->link;
+    if (!v1) {
+        constexpr std::string_view scheme = "https://";
+        const std::string_view link(build->link);
+        const std::string_view rest =
+            link.starts_with(scheme) ? link.substr(scheme.size()) : std::string_view{};
+        const std::string_view host = rest.substr(0, rest.find('/'));
+        const bool ok = meta_path && !host.empty() && (host == "gog.com" || host.ends_with(".gog.com")) &&
+                        rest.substr(host.size()) == "/content-system/v2/meta/" + *meta_path;
+        if (!ok) {
+            return fail(pid, api::ErrorCode::unsupported_format, "niepoprawny adres meta buildu");
+        }
+        if (link != std::string(kMetaPrefix) + *meta_path) {
+            meta_url = std::string(kManifestBase) + *meta_path;
+        }
     }
     auto dlcs = gog_.owned_dlcs(pid);
     if (!dlcs) {
@@ -223,7 +236,7 @@ JobStep GogIngest::start(app::JobContext& ctx, const std::string& pid) {
             }
             return decode_document(as_u8(res->body()), limit);
         };
-        auto meta_doc = get(build->link, kMaxMetaBytes);
+        auto meta_doc = get(meta_url, kMaxMetaBytes);
         if (!meta_doc) {
             f.error = meta_doc.error();
             f.what = "meta buildu";
@@ -842,7 +855,8 @@ JobStep GogIngest::convert(app::JobContext& ctx, const std::string& pid) {
 
 // ------------------------------------------------------------------------------------------------ chunki
 std::optional<JobStep> GogIngest::ensure(const std::string& pid, const std::vector<CdnChunk>& want,
-                                         std::map<ChunkKey, infra::StoredChunk>& known, bool dependency) {
+                                         std::map<ChunkKey, infra::StoredChunk>& known,
+                                         const std::string& owner) {
     // Pod blokadą: co już jest w bazie, czego brak.
     std::vector<CdnChunk> missing;
     for (const CdnChunk& c : want) {
@@ -869,9 +883,10 @@ std::optional<JobStep> GogIngest::ensure(const std::string& pid, const std::vect
     if (missing.empty()) {
         return std::nullopt;
     }
-    auto links = dependency ? api_->dependency_links() : api_->secure_link(pid);
+    const bool dependency = owner.empty();
+    auto links = dependency ? api_->dependency_links() : api_->secure_link(owner);
     if (!links) {
-        return fail(pid, links.error(), dependency ? "open_link zależności" : "secure_link");
+        return fail(pid, links.error(), dependency ? "open_link zależności" : "secure_link " + owner);
     }
     if (links->empty()) {
         return fail(pid, api::ErrorCode::unsupported_format, "secure_link bez adresu https");
@@ -980,11 +995,14 @@ JobStep GogIngest::chunks(app::JobContext& ctx, const std::string& pid) {
 
     // Chunki zwykłych plików i kontenerów SFC paczki (mikrochunki plików z `sfcRef` nie są pobierane).
     std::vector<std::size_t> boxes;
-    std::array<std::vector<CdnChunk>, 2> want;  // [0] gra (secure_link), [1] zależności (open_link)
-    const auto dep_of = [&w](std::size_t i) { return w.units[w.order[i].first].redist.empty() ? 0 : 1; };
+    std::map<std::string, std::vector<CdnChunk>> want;  // produkt (secure_link) → chunki; "" = zależności
+    const auto owner_of = [&w](std::size_t i) {
+        const Unit& u = w.units[w.order[i].first];
+        return u.redist.empty() ? u.depot.product_id : std::string{};
+    };
     for (std::size_t i = pos; i < end; ++i) {
         const CdnFile& f = file_at(i);
-        auto& into = want.at(dep_of(i));
+        auto& into = want[owner_of(i)];
         if (!f.sfc) {
             into.insert(into.end(), f.chunks.begin(), f.chunks.end());
         } else if (f.sfc->size > 0 && std::ranges::find(boxes, f.container) == boxes.end()) {
@@ -993,8 +1011,8 @@ JobStep GogIngest::chunks(app::JobContext& ctx, const std::string& pid) {
         }
     }
     std::map<ChunkKey, infra::StoredChunk> known;
-    for (int d = 0; d < 2; ++d) {
-        if (auto failed = ensure(pid, want.at(d), known, d == 1)) {
+    for (const auto& [owner, chunks] : want) {
+        if (auto failed = ensure(pid, chunks, known, owner)) {
             return *failed;
         }
     }
@@ -1053,7 +1071,7 @@ JobStep GogIngest::chunks(app::JobContext& ctx, const std::string& pid) {
         }
     }
     // Wycinek niezgodny z manifestem: ten plik dostaje swoje mikrochunki (decyzja użytkownika 2026-12-08).
-    std::array<std::vector<CdnChunk>, 2> spare;
+    std::map<std::string, std::vector<CdnChunk>> spare;
     for (const auto& [i, sha] : slice_of) {
         if (sha) {
             continue;
@@ -1063,11 +1081,11 @@ JobStep GogIngest::chunks(app::JobContext& ctx, const std::string& pid) {
         }
         std::cerr << "es-server: GOG " << pid
                   << ": wycinek SFC niezgodny, plik pobierany osobno: " << file_at(i).path << '\n';
-        auto& into = spare.at(dep_of(i));
+        auto& into = spare[owner_of(i)];
         into.insert(into.end(), file_at(i).chunks.begin(), file_at(i).chunks.end());
     }
-    for (int d = 0; d < 2; ++d) {
-        if (auto failed = ensure(pid, spare.at(d), known, d == 1)) {
+    for (const auto& [owner, chunks] : spare) {
+        if (auto failed = ensure(pid, chunks, known, owner)) {
             return *failed;
         }
     }

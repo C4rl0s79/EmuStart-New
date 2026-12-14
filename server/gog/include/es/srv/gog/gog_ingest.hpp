@@ -86,10 +86,12 @@ private:
     // Build v1: paczka zakresów `main.bin` → chunki 1 MiB; na końcu manifesty depotów w kształcie v2.
     [[nodiscard]] app::JobStep convert(app::JobContext& ctx, const std::string& pid);
     // Chunki `want` w `known`: z bazy, z pliku w magazynie albo z CDN; nullopt = gotowe, inaczej krok błędu.
+    // `owner` = produkt depotu (gra albo DLC; secure_link jest podpisany dla jednego produktu), puste =
+    // zależność (open_link).
     [[nodiscard]] std::optional<app::JobStep> ensure(const std::string& pid,
                                                      const std::vector<CdnChunk>& want,
                                                      std::map<ChunkKey, infra::StoredChunk>& known,
-                                                     bool dependency);
+                                                     const std::string& owner);
     [[nodiscard]] app::JobStep finish(app::JobContext& ctx, const std::string& pid);
     // Extras (5a-8): lista z GOG i klasyfikacja, potem jeden plik na krok, na końcu pakiet `gogx:<pid>`.
     [[nodiscard]] app::JobStep extras(app::JobContext& ctx, const std::string& pid);
