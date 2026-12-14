@@ -77,7 +77,8 @@ TEST_CASE("ExtrasClassifier: dodatki wlaczone, stare wersje, latki i instalatory
         {"Posters (29)", 1340},
         {"Cyberpunk 2077 Sourcebook (Polish)", 26},
         {"Hearts of Stone soundtrack (FLAC and MP3)", 215},
-        {"Patch 1.1", 50},                 {"Update 1.04", 50},
+        {"Patch 1.1", 50},
+        {"Update 1.04", 50},
         {"Polish language pack", 500},
         {"Offline backup installer", 900}};
     for (const auto& [name, mb] : include) {
