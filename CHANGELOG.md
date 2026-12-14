@@ -5,6 +5,29 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5e-7 — grafiki pobierane też przy starcie klienta (2026-12-14)
+
+Próba na żywo: klient z biblioteką zsynchronizowaną przed 5e-4 nie pobrał żadnej okładki. `syncMedia()` ruszało
+tylko przy zmianie rewizji biblioteki, a pierwsza publikacja przy starcie odbywa się, zanim powstaje `MediaSync`,
+więc przy niezmienionej bibliotece pobieranie nie startowało nigdy.
+
+- `ClientCore::openSession`: po synchronizacji biblioteki wymuszona publikacja (pierwsza, sprzed sesji, nie ma
+  okładek, a rewizja zwykle się nie zmienia — okładki nie pokazywały się nigdy po restarcie) i jawne `syncMedia()`
+  (plan to jedno zapytanie; pusty plan = bez zadania w pasku).
+- Pasek zadań (zgłoszenie użytkownika z konsoli klienta): funkcja `left()` w `JobBar.qml` (5e-1) zasłaniała stałą
+  właściwość `Item.left`, więc wiązanie tekstu rzucało `TypeError` i pasek był pusty w trakcie każdego zadania.
+  Nazwa `etaText()`. Do tego jednostka postępu: sygnał `jobProgress` niesie `unit` (`bytes` / `items`),
+  `AppState.jobUnit`; „Pobieranie grafik: 25 z 300” zamiast „0,0 z 0,0 MB”.
+- Test QML `tst_jobbar.qml` (bajty, sztuki, czas do końca, komunikat po zadaniu) przez `AppState.setJobProgress` /
+  `setJobFinished` (te same sloty, do których podłączony jest rdzeń).
+
+Czego NIE dotyka: serwera, `MediaSync`, reguły planu, układu UI.
+
+**Wykonanie (2026-12-14):** próba na żywo (serwer testowy, klient na ramdysku): przed poprawką brak okładek i
+pusty pasek, po poprawce okładki czterech gier widoczne od startu. `tst_jobbar` pada na starym `JobBar.qml`
+(3 porażki), przechodzi na nowym (QML 36/36). Niesprawdzone na żywo: tekst paska w trakcie zadania (pokazany
+tylko testem).
+
 ### Plan: 5e-6 — pobieranie grafik w porcjach, bez blokowania klienta (2026-12-14)
 
 Pierwsza synchronizacja grafik dużej biblioteki (5e-4) szła jednym wywołaniem na wątku roboczym klienta, więc

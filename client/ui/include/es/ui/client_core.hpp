@@ -61,7 +61,8 @@ signals:
     void enrollFailed(const QString& message);
     // `state`: none / installing / installed; `package` pusty = brak pakietu.
     void gameLoaded(const QVariantMap& game);
-    void jobProgress(const QString& title, double done, double total);
+    // unit: "bytes" (pobieranie, instalacja) albo "items" (sztuki, np. grafiki).
+    void jobProgress(const QString& title, double done, double total, const QString& unit);
     void jobFinished(bool ok, const QString& message);
     void settingsLoaded(const QVariantMap& settings);
     // Wynik sprawdzenia aktualizacji w zdaniu dla gracza.

@@ -8,10 +8,16 @@ Item {
     property real size: 15
     implicitHeight: label.implicitHeight + (AppState.jobActive ? track.height + 6 : 0)
 
+    function amount() {
+        if (AppState.jobUnit === "items")
+            return AppState.jobDone + " z " + AppState.jobTotal
+        return bar.mb(AppState.jobDone) + " z " + bar.mb(AppState.jobTotal) + " MB"
+    }
     function mb(bytes) {
         return (bytes / (1024 * 1024)).toLocaleString(Qt.locale("pl_PL"), "f", 1)
     }
-    function left(seconds) {
+    // Nie `left`: to stała (FINAL) właściwość Item, funkcja o tej nazwie jest ignorowana.
+    function etaText(seconds) {
         if (seconds < 0)
             return ""
         if (seconds < 60)
@@ -29,7 +35,7 @@ Item {
         wrapMode: AppState.jobActive ? Text.NoWrap : Text.WordWrap  // komunikat po zadaniu: w całości
         maximumLineCount: 3
         text: AppState.jobActive
-              ? AppState.jobTitle + (AppState.jobTotal > 0 ? ": " + bar.mb(AppState.jobDone) + " z " + bar.mb(AppState.jobTotal) + " MB" + bar.left(AppState.jobEta) : "…")
+              ? AppState.jobTitle + (AppState.jobTotal > 0 ? ": " + bar.amount() + bar.etaText(AppState.jobEta) : "…")
               : (AppState.jobMessage.length > 0 ? AppState.jobMessage : "Zadania: brak aktywnych  ·  Gier: " + AppState.library.count)
         color: !AppState.jobActive && AppState.jobMessage.length > 0 ? Theme.text : Theme.textMuted
         font.family: Theme.bodyFont
