@@ -15,6 +15,7 @@
 #include <QString>
 #include <QStringList>
 #include <QTimer>
+#include <QVariant>
 #include <QVariantList>
 #include <QVariantMap>
 
@@ -46,9 +47,10 @@ public slots:
     void openGame(qint64 gameId);
     // `extrasSkipped` / `skipped`: ścieżki plików extras odznaczone przez gracza.
     void install(qint64 gameId, const QStringList& languages, bool withExtras,
-                 const QStringList& extrasSkipped);
+                 const QStringList& extrasSkipped, const QVariant& dlcs);
     void installExtras(qint64 gameId, const QStringList& skipped);
     void chooseExtras(qint64 gameId, const QStringList& skipped);
+    void chooseDlcs(qint64 gameId, const QStringList& dlcs);
     void repair(qint64 gameId);
     void play(qint64 gameId);
     // Okno odinstalowania: gra (gdy `removeGame`) i wybrane pliki extras; reszta extras zostaje.

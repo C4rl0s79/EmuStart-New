@@ -1,9 +1,9 @@
 import QtQuick
 
 // Szczegóły gry: okładka, tytuł, system, rok, opis z serwera (w TV 8–10 linii) i rząd akcji zależnych od stanu
-// pakietu: GRAJ / ZAINSTALUJ / WZNÓW, NAPRAW, ODINSTALUJ, EXTRAS…, OTWÓRZ EXTRAS, WRÓĆ DO BIBLIOTEKI; w trakcie
-// zadania ANULUJ. Lewo/prawo między przyciskami, B wraca. Wybór (języki, extras; później DLC) i to, co usunąć, w
-// osobnych oknach (`OptionsDialog`) po ZAINSTALUJ, EXTRAS… i ODINSTALUJ — ekran gry zostaje na akcje.
+// pakietu: GRAJ / ZAINSTALUJ / WZNÓW, NAPRAW, ODINSTALUJ, DLC…, EXTRAS…, OTWÓRZ EXTRAS, WRÓĆ DO BIBLIOTEKI; w
+// trakcie zadania ANULUJ. Lewo/prawo między przyciskami, B wraca. Wybór (języki, DLC, extras) i to, co usunąć, w
+// osobnych oknach (`OptionsDialog`) po ZAINSTALUJ, DLC…, EXTRAS… i ODINSTALUJ — ekran gry zostaje na akcje.
 FocusScope {
     id: page
 
@@ -11,9 +11,10 @@ FocusScope {
     property var view: ({})  // AppState.game: package, state, description; pusty = jeszcze się ładuje
     property bool jobActive: false
     signal closed()
-    signal install(var languages, bool withExtras, var extrasSkipped)
+    signal install(var languages, bool withExtras, var extrasSkipped, var dlcs)  // dlcs: undefined = wszystkie
     signal installExtras(var skipped)
     signal chooseExtras(var skipped)
+    signal chooseDlcs(var dlcs)
     signal repair()
     signal play()
     signal remove(bool removeGame, var extrasRemove)
@@ -28,7 +29,8 @@ FocusScope {
     readonly property string extras: loaded && view.extras ? view.extras : ""
     readonly property var extrasFiles: loaded && view.extrasFiles ? view.extrasFiles : []
     readonly property var languages: loaded && view.languages ? view.languages : []
-    // Otwarte okno: "" = brak, "install", "extras", "remove".
+    readonly property var dlcs: loaded && view.dlcs ? view.dlcs : []  // [{id, title, bytes, selected}]
+    // Otwarte okno: "" = brak, "install", "dlc", "extras", "remove".
     property string dialogKind: ""
     onViewChanged: dialogKind = ""
 
@@ -42,6 +44,13 @@ FocusScope {
     function extrasDefault() {
         return extrasFiles.filter(function (f) { return f.selected }).map(function (f) { return f.path })
     }
+    function dlcSection() {
+        return {id: "dlc", title: "DLC (" + dlcs.length + ")",
+                items: dlcs.map(function (d) { return {key: d.id, label: d.title, bytes: d.bytes} })}
+    }
+    function dlcDefault() {
+        return dlcs.filter(function (d) { return d.selected }).map(function (d) { return d.id })
+    }
     readonly property var dialogSections: {
         if (dialogKind === "install") {
             var s = []
@@ -49,10 +58,14 @@ FocusScope {
                 s.push({id: "lang", title: "Języki gry", atLeastOne: true,
                         items: languages.map(function (l) {
                             return {key: l, label: Qt.locale(l).nativeLanguageName.toUpperCase()} })})
+            if (dlcs.length > 0)
+                s.push(dlcSection())
             if (extras === "available" && extrasFiles.length > 0)
                 s.push({id: "extras", title: "Extras (podręczniki, muzyka, grafiki)", items: extrasItems(false)})
             return s
         }
+        if (dialogKind === "dlc")
+            return [dlcSection()]
         if (dialogKind === "extras")
             return [{id: "extras", title: "Pliki extras", items: extrasItems(false)}]
         if (dialogKind === "remove") {
@@ -69,7 +82,10 @@ FocusScope {
         var d = {}
         if (dialogKind === "install") {
             d.lang = languages.length > 0 ? [languages[0]] : []
+            d.dlc = dlcDefault()
             d.extras = extrasDefault()
+        } else if (dialogKind === "dlc") {
+            d.dlc = dlcDefault()
         } else if (dialogKind === "extras") {
             d.extras = extrasDefault()
         } else if (dialogKind === "remove") {
@@ -87,7 +103,7 @@ FocusScope {
         // Gra bez wyboru (jeden język, bez extras): instalacja od razu, bez pustego okna.
         if (kind === "install" && dialogSections.length === 0) {
             dialogKind = ""
-            install([], false, [])
+            install([], false, [], undefined)
         }
     }
     function confirmDialog(chosen) {
@@ -95,7 +111,10 @@ FocusScope {
         dialogKind = ""
         var ex = chosen.extras || []
         if (kind === "install")
-            install(chosen.lang || [], ex.length > 0, ex.length > 0 ? skippedOf(ex) : [])
+            install(chosen.lang || [], ex.length > 0, ex.length > 0 ? skippedOf(ex) : [],
+                    dlcs.length > 0 ? (chosen.dlc || []) : undefined)
+        else if (kind === "dlc")
+            chooseDlcs(chosen.dlc || [])
         else if (kind === "extras" && extras === "installed")
             chooseExtras(skippedOf(ex))
         else if (kind === "extras")
@@ -115,11 +134,13 @@ FocusScope {
     readonly property var extrasActions: jobActive || !hasPackage || pkgState === "installing" ? []
                                          : (extrasFiles.length > 0 && extras !== "" ? ["extras"] : [])
                                            .concat(extras === "installed" ? ["extras_open"] : [])
-    readonly property var actions: stateActions.concat(extrasActions, ["close"])
+    readonly property var dlcActions: !jobActive && hasPackage && pkgState === "installed" && dlcs.length > 0
+                                      ? ["dlc"] : []
+    readonly property var actions: stateActions.concat(dlcActions, extrasActions, ["close"])
 
     function buttonFor(name) {
         return {cancel: cancelButton, play: playButton, uninstall: uninstallButton, repair: repairButton,
-                resume: resumeButton, install: installButton, extras: extrasButton, extras_open: extrasOpen,
+                resume: resumeButton, install: installButton, dlc: dlcButton, extras: extrasButton, extras_open: extrasOpen,
                 close: closeButton}[name]
     }
     function focusFirst() {
@@ -196,7 +217,7 @@ FocusScope {
                 ActionButton { id: installButton; objectName: "install"; text: "ZAINSTALUJ"; size: AppState.tv ? 36 * page.u : 24
                                visible: page.actions.indexOf("install") >= 0; onActivated: page.openDialog("install") }
                 ActionButton { id: resumeButton; objectName: "resume"; text: "WZNÓW INSTALACJĘ"; size: AppState.tv ? 36 * page.u : 24
-                               visible: page.actions.indexOf("resume") >= 0; onActivated: page.install([], false, []) }
+                               visible: page.actions.indexOf("resume") >= 0; onActivated: page.install([], false, [], undefined) }
                 ActionButton { id: playButton; objectName: "play"; text: "GRAJ"; size: AppState.tv ? 36 * page.u : 24
                                visible: page.actions.indexOf("play") >= 0; onActivated: page.play() }
                 ActionButton { id: repairButton; objectName: "repair"; text: "NAPRAW"; primary: false
@@ -205,6 +226,9 @@ FocusScope {
                 ActionButton { id: uninstallButton; objectName: "uninstall"; text: "ODINSTALUJ"; primary: false
                                size: AppState.tv ? 28 * page.u : 18
                                visible: page.actions.indexOf("uninstall") >= 0; onActivated: page.openDialog("remove") }
+                ActionButton { id: dlcButton; objectName: "dlc"; text: "DLC…"; primary: false
+                               size: AppState.tv ? 28 * page.u : 18
+                               visible: page.actions.indexOf("dlc") >= 0; onActivated: page.openDialog("dlc") }
                 ActionButton { id: extrasButton; objectName: "extras"; text: "EXTRAS…"; primary: false
                                size: AppState.tv ? 28 * page.u : 18
                                visible: page.actions.indexOf("extras") >= 0; onActivated: page.openDialog("extras") }
@@ -277,14 +301,19 @@ FocusScope {
             focus: true
             size: page.bodySize
             title: page.dialogKind === "install" ? "Instalacja: " + (page.game ? page.game.title : "")
+                   : page.dialogKind === "dlc" ? "DLC: " + (page.game ? page.game.title : "")
                    : page.dialogKind === "extras" ? "Extras: " + (page.game ? page.game.title : "")
                    : "Odinstalowanie: " + (page.game ? page.game.title : "")
             sections: page.dialogSections
             chosen: page.dialogDefaults
+            // Instalacja bez DLC i extras albo usunięcie wszystkich DLC to też wybór.
+            allowEmpty: page.dialogKind === "install" || page.dialogKind === "dlc"
             confirmText: page.dialogKind === "install" ? "ZAINSTALUJ"
+                         : page.dialogKind === "dlc" ? "ZAPISZ WYBÓR"
                          : page.dialogKind === "extras" ? (page.extras === "installed" ? "ZAPISZ WYBÓR" : "POBIERZ")
                          : "ODINSTALUJ ZAZNACZONE"
             note: page.dialogKind === "remove" ? "Odznaczone extras zostają na dysku."
+                  : page.dialogKind === "dlc" ? "Odznaczone DLC zostaną usunięte z dysku."
                   : page.dialogKind === "extras" && page.extras === "installed"
                     ? "Odznaczone pliki zostaną usunięte z dysku." : ""
             onConfirmed: (chosen) => page.confirmDialog(chosen)

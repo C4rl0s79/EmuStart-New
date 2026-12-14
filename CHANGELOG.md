@@ -30,6 +30,18 @@ Zmienia:
 
 Czego NIE dotyka: serwera poza nazwami DLC w indeksie, panelu, kolejności i pobierania GOG, skryptów finalizacji
 DLC, extras (poza wspólnym oknem).
+
+**Wykonanie (2026-12-14):** jak w planie. `OptionsDialog`: lista sekcji w `Flickable` (tytuł, suma i przyciski
+stałe), pasek przewijania, przewijanie za fokusem, nawigacja góra/dół po widocznych liniach pól (Flow łamie długą
+listę), WSZYSTKIE/ŻADNE przy sekcjach z ponad 3 polami (bez sekcji języków). Okno instalacji i DLC można potwierdzić
+bez zaznaczeń (`allowEmpty`) — wcześniej okno z samymi extras bez zaznaczeń chowało ZAINSTALUJ. WZNÓW INSTALACJĘ
+podaje DLC „wszystkie” (jak języki: domyślny wybór). Testy: `GogIngest` (nazwy DLC w indeksie, bez nieposiadanych),
+`GameActions` 5c-8 (lista po nazwie z rozmiarem, instalacja z wybranymi DLC, `choose_dlcs` dociąga i usuwa pliki,
+domyślnie wszystkie), wybór domyślny/gracza w `chosen_selection`, QML: 40 DLC (przewijanie, fokus w widoku,
+WSZYSTKIE/ŻADNE, instalacja bez DLC) i zmiana DLC zainstalowanej gry. Debug fast 670/670, QML 3/3, ASan es_cli_app
+50/50 i es_srv_gog 67/67, clang-tidy zmienionych źródeł bez uwag, linty OK. Niesprawdzone: prawdziwa gra z DLC na
+żywo (następny krok z użytkownikiem; gry pobrane wcześniej dostaną nazwy DLC po NAPRAW w panelu), wygląd w trybie TV.
+
 ### Plan: przegląd #2 — ponowienia żądań, DNS, wyjątki, manifest instalacji, harmonogram aktualizacji (2026-12-14)
 
 Weryfikacja zgłoszeń przeglądu #2 (commit 7458abb) na aktualnym kodzie: wszystkie potwierdzone, FILE-004

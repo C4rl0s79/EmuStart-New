@@ -456,6 +456,17 @@ void ClientCore::openGame(qint64 gameId) {
         files.append(f);
     }
     m.insert(QStringLiteral("extrasFiles"), files);
+    // DLC do wyboru: product_id (klucz wyboru), nazwa, rozmiar w bajtach, czy wybrane.
+    QVariantList dlcs;
+    for (const app::DlcView& d : v->dlcs) {
+        QVariantMap e;
+        e.insert(QStringLiteral("id"), qs(d.product_id));
+        e.insert(QStringLiteral("title"), qs(d.title));
+        e.insert(QStringLiteral("bytes"), static_cast<double>(d.size));
+        e.insert(QStringLiteral("selected"), d.selected);
+        dlcs.append(e);
+    }
+    m.insert(QStringLiteral("dlcs"), dlcs);
     emit gameLoaded(m);
 }
 
@@ -502,12 +513,24 @@ std::vector<std::string> strings(const QStringList& list) {
 }  // namespace
 
 void ClientCore::install(qint64 gameId, const QStringList& languages, bool withExtras,
-                         const QStringList& extrasSkipped) {
+                         const QStringList& extrasSkipped, const QVariant& dlcs) {
     const auto langs = strings(languages);
     const auto skipped = strings(extrasSkipped);
-    runJob(QStringLiteral("Instalacja"), gameId,
-           [this, &langs, &skipped, withExtras](const app::GameView& v, const app::InstallOptions& o) {
-               return actions_->install(v, o, langs, withExtras, skipped);
+    const auto chosen = dlcs.isValid() && !dlcs.isNull()
+                            ? std::optional<std::vector<std::string>>(strings(dlcs.toStringList()))
+                            : std::nullopt;
+    runJob(
+        QStringLiteral("Instalacja"), gameId,
+        [this, &langs, &skipped, &chosen, withExtras](const app::GameView& v, const app::InstallOptions& o) {
+            return actions_->install(v, o, langs, withExtras, skipped, chosen);
+        });
+}
+
+void ClientCore::chooseDlcs(qint64 gameId, const QStringList& dlcs) {
+    const auto chosen = strings(dlcs);
+    runJob(QStringLiteral("Zmiana DLC"), gameId,
+           [this, &chosen](const app::GameView& v, const app::InstallOptions& o) {
+               return actions_->choose_dlcs(v, chosen, o);
            });
 }
 
