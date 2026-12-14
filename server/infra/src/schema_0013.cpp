@@ -1,6 +1,6 @@
-// Migracja 0013 (5c-19): opisy GOG do ponownego pobrania. Sanityzator 5c-17 (`<br>` = nowa linia) zmienia bloki, a
-// zapisane opisy były przeliczane dopiero po wygaśnięciu; wyzerowany `checked_at` = pobranie przy najbliższym
-// sprawdzeniu gry.
+// Migracja 0013 (5c-19): opisy GOG do ponownego pobrania. Sanityzator 5c-17 (`<br>` = nowa linia) zmienia
+// bloki, a zapisane opisy były przeliczane dopiero po wygaśnięciu; wyzerowany `checked_at` = pobranie przy
+// najbliższym sprawdzeniu gry.
 
 #include "es/srv/infra/migrations.hpp"
 
