@@ -122,7 +122,10 @@ void ClientCore::openSession() {
     } else {
         emit phaseChanged(QStringLiteral("ready"), {});
     }
-    publishLibrary();
+    // Wymuszone: pierwsza publikacja (przed sesją) była bez okładek, a rewizja zwykle się nie zmienia; z tego
+    // samego powodu pobieranie grafik trzeba uruchomić jawnie.
+    publishLibrary(true);
+    syncMedia();
     pump_->start();
     // Harmonogram aktualizacji (§6.3 pkt 1): przy starcie, jeśli zaległe, potem co godzinę sprawdzenie
     // terminu.
@@ -270,7 +273,8 @@ void ClientCore::syncMedia() {
     media_pos_ = media_done_ = media_reported_ = media_downloaded_ = 0;
     media_rounds_ = 0;
     media_running_ = true;
-    emit jobProgress(QStringLiteral("Pobieranie grafik"), 0, static_cast<double>(media_queue_.size()));
+    emit jobProgress(QStringLiteral("Pobieranie grafik"), 0, static_cast<double>(media_queue_.size()),
+                     QStringLiteral("items"));
     QTimer::singleShot(0, this, &ClientCore::mediaSlice);
 }
 
@@ -298,7 +302,8 @@ void ClientCore::mediaSlice() {
     media_reported_ += batch->reported;
     media_downloaded_ += batch->downloaded;
     const std::size_t total = media_done_ + (media_queue_.size() - media_pos_);
-    emit jobProgress(title, static_cast<double>(media_done_), static_cast<double>(total));
+    emit jobProgress(title, static_cast<double>(media_done_), static_cast<double>(total),
+                     QStringLiteral("items"));
     if (media_pos_ < media_queue_.size()) {
         QTimer::singleShot(0, this, &ClientCore::mediaSlice);
         return;
@@ -449,15 +454,18 @@ void ClientCore::runJob(
         const auto now = std::chrono::steady_clock::now();
         if (now - last >= std::chrono::milliseconds(250) || done == total) {
             last = now;
-            emit jobProgress(title, static_cast<double>(done), static_cast<double>(total));
+            emit jobProgress(title, static_cast<double>(done), static_cast<double>(total),
+                             QStringLiteral("bytes"));
         }
     };
     QString notes;
     o.notice = [&notes](const std::string& text) {
         notes += (notes.isEmpty() ? QString() : QStringLiteral(" ")) + QString::fromUtf8(text.c_str());
     };
-    o.stage = [this](const std::string& name) { emit jobProgress(QString::fromUtf8(name.c_str()), 0, 0); };
-    emit jobProgress(title, 0, 0);
+    o.stage = [this](const std::string& name) {
+        emit jobProgress(QString::fromUtf8(name.c_str()), 0, 0, QStringLiteral("bytes"));
+    };
+    emit jobProgress(title, 0, 0, QStringLiteral("bytes"));
     const auto r = op(*v, o);
     emit jobFinished(r.has_value(), r ? notes : describe(r.error()));
     openGame(gameId);

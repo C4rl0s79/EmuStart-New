@@ -40,6 +40,8 @@ class AppState : public QObject {
     Q_PROPERTY(QString jobTitle READ jobTitle NOTIFY jobChanged)
     Q_PROPERTY(double jobDone READ jobDone NOTIFY jobChanged)
     Q_PROPERTY(double jobTotal READ jobTotal NOTIFY jobChanged)
+    // Jednostka jobDone/jobTotal: "bytes" albo "items".
+    Q_PROPERTY(QString jobUnit READ jobUnit NOTIFY jobChanged)
     // Sekundy do końca bieżącego etapu; −1 = jeszcze nieznane.
     Q_PROPERTY(double jobEta READ jobEta NOTIFY jobChanged)
     // Wynik ostatniego zadania (błąd albo pusty).
@@ -80,12 +82,15 @@ public:
     [[nodiscard]] double jobDone() const noexcept { return job_done_; }
     [[nodiscard]] double jobTotal() const noexcept { return job_total_; }
     [[nodiscard]] double jobEta() const noexcept { return job_eta_; }
+    [[nodiscard]] QString jobUnit() const { return job_unit_; }
     [[nodiscard]] QString jobMessage() const { return job_message_; }
     [[nodiscard]] QVariantMap settings() const { return settings_; }
     [[nodiscard]] QString updatesSummary() const { return updates_summary_; }
     [[nodiscard]] QVariantList pendingDevices() const { return pending_devices_; }
     // Testy QML: zgłoszenia i ustawienia bez rdzenia.
     Q_INVOKABLE void setPendingDevices(const QVariantList& items);
+    Q_INVOKABLE void setJobProgress(const QString& title, double done, double total, const QString& unit);
+    Q_INVOKABLE void setJobFinished(bool ok, const QString& message);
     void setSettings(const QVariantMap& settings);
 
     void setLibrary(std::vector<api::LibraryItem> items);
@@ -140,6 +145,7 @@ private:
     double job_done_ = 0;
     double job_total_ = 0;
     double job_eta_ = -1;
+    QString job_unit_;
     es::cli::app::Eta eta_;
     QElapsedTimer eta_clock_;
     QString job_message_;

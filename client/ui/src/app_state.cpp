@@ -99,26 +99,8 @@ void AppState::startCore(const std::filesystem::path& root) {
         game_ = game;
         emit gameChanged();
     });
-    connect(core_, &ClientCore::jobProgress, this, [this](const QString& title, double done, double total) {
-        if (!job_active_ || title != job_title_) {
-            eta_.reset();  // nowe zadanie albo etap: tempo liczone od nowa
-            eta_clock_.start();
-        }
-        const auto eta = eta_.update(static_cast<double>(eta_clock_.elapsed()) / 1000.0, done, total);
-        job_eta_ = eta ? *eta : -1;
-        job_active_ = true;
-        job_title_ = title;
-        job_done_ = done;
-        job_total_ = total;
-        job_message_.clear();
-        emit jobChanged();
-    });
-    connect(core_, &ClientCore::jobFinished, this, [this](bool ok, const QString& message) {
-        job_active_ = false;
-        job_message_ =
-            ok ? message : QStringLiteral("Błąd: ") + message;  // po sukcesie: komunikat dla gracza
-        emit jobChanged();
-    });
+    connect(core_, &ClientCore::jobProgress, this, &AppState::setJobProgress);
+    connect(core_, &ClientCore::jobFinished, this, &AppState::setJobFinished);
     connect(core_, &ClientCore::settingsLoaded, this, [this](const QVariantMap& m) { setSettings(m); });
     connect(core_, &ClientCore::updatesChecked, this, [this](const QString& summary) {
         updates_summary_ = summary;
@@ -176,6 +158,28 @@ void AppState::setSettings(const QVariantMap& settings) {
     settings_ = settings;
     emit settingsChanged();
     setTv(settings_.value(QStringLiteral("profile")).toString() == QStringLiteral("tv") || force_tv_);
+}
+
+void AppState::setJobProgress(const QString& title, double done, double total, const QString& unit) {
+    if (!job_active_ || title != job_title_) {
+        eta_.reset();  // nowe zadanie albo etap: tempo liczone od nowa
+        eta_clock_.start();
+    }
+    const auto eta = eta_.update(static_cast<double>(eta_clock_.elapsed()) / 1000.0, done, total);
+    job_eta_ = eta ? *eta : -1;
+    job_active_ = true;
+    job_title_ = title;
+    job_done_ = done;
+    job_total_ = total;
+    job_unit_ = unit;
+    job_message_.clear();
+    emit jobChanged();
+}
+
+void AppState::setJobFinished(bool ok, const QString& message) {
+    job_active_ = false;
+    job_message_ = ok ? message : QStringLiteral("Błąd: ") + message;  // po sukcesie: komunikat dla gracza
+    emit jobChanged();
 }
 
 void AppState::setPendingDevices(const QVariantList& items) {
