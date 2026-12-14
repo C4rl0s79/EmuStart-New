@@ -5,6 +5,28 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-4 — pliki wsparcia GOG `app/…` w katalogu gry (2026-12-14)
+
+Próba na żywo: Beneath a Steel Sky instaluje się, ale ScummVM kończy pracę od razu („Unrecognized game target
+'beneath'”). Pełny `beneath.ini` (z `gameid=sky`) to plik wsparcia `app/beneath.ini`; klient kładł go w
+`__support/app/`, a skrypt `setIni` tworzył w katalogu gry nowy plik tylko z pięcioma kluczami. W paczkach GOG
+plik wsparcia ze ścieżką `app/…` należy do katalogu gry (tak umieszcza go Galaxy i gogdl); pozostałe zostają w
+`__support/`.
+
+- `PackageInstaller` (rozkład pakietu): plik wsparcia `app/<ścieżka>` → `<ścieżka>` w katalogu gry; gdy zwykły
+  plik pakietu ma tę samą ścieżkę, wsparcie zostaje w `__support/app/` (nie nadpisuje pliku gry).
+- NAPRAW pomija pliki wsparcia (jak `keep`): skrypt gry je zmienia (`setIni`), więc różnica to nie uszkodzenie.
+  Usuwanie i aktualizacja bez zmian.
+- `GogFinalizer` bez zmian: `supportData` ze źródłem `{supportDir}\app\…` już szuka pliku w katalogu gry.
+- Testy: rozkład pliku `app/…`, kolizja ze zwykłym plikiem, `supportData` z takim źródłem.
+
+Czego NIE dotyka: serwera, formatu manifestu, allowlisty akcji skryptu, plików wsparcia spoza `app/`.
+
+**Wykonanie (2026-12-14):** debug 661/661, ASan `GameActions` 5/5, clang-tidy i linty czyste. Nowe asercje w teście
+instalacji padają na starym instalatorze (`gameid=sky` brak, plik w `__support/app/`). Ręczne uruchomienie ScummVM
+z gry zainstalowanej przed poprawką: „Unrecognized game target 'beneath'”. Próba na żywo po poprawce (użytkownik,
+serwer testowy): ponowna instalacja z UAC, gra uruchamia się w ScummVM.
+
 ### Plan: 5e-7 — grafiki pobierane też przy starcie klienta (2026-12-14)
 
 Próba na żywo: klient z biblioteką zsynchronizowaną przed 5e-4 nie pobrał żadnej okładki. `syncMedia()` ruszało

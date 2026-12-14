@@ -82,12 +82,19 @@ TEST_CASE("GameActions: szczegoly z opisem, instalacja do games/<install_dir>, g
                                                              {"type", "FileTask"}}}}});
     const std::string script =
         R"({"actions":[{"install":{"action":"supportData","arguments":{"source":"{supportDir}/dosbox.conf",)"
-        R"("target":"{app}","type":"file"}}}]})";
+        R"("target":"{app}","type":"file"}}},)"
+        R"({"install":{"action":"setIni","arguments":{"filename":"{app}\\beneath.ini","section":"beneath",)"
+        R"("keyName":"path","keyValue":"{app}"}}}]})";
     publish(f,
             {{"game.exe", {probe}},
              {"goggame-7.info", {info}},
              {"goggame-7.script", {script}},
-             {.path = "dosbox.conf", .pieces = {"[dosbox]"}, .support = true}},
+             {.path = "dosbox.conf", .pieces = {"[dosbox]"}, .support = true},
+             // `app/…`: do katalogu gry (pełny plik, który skrypt tylko uzupełnia), chyba że jest tam zwykły
+             // plik.
+             {.path = "app/beneath.ini", .pieces = {"[beneath]\r\ngameid=sky\r\n"}, .support = true},
+             {.path = "readme.txt", .pieces = {"gra"}},
+             {.path = "app/readme.txt", .pieces = {"wsparcie"}, .support = true}},
             "1");
     const auto game_id = add_game(f, "Gra testowa", std::string("7"));
     const auto steam_id = add_game(f, "Bez pakietu", std::nullopt);
@@ -110,9 +117,15 @@ TEST_CASE("GameActions: szczegoly z opisem, instalacja do games/<install_dir>, g
     REQUIRE(notices.size() == 1);  // odmowa UAC: komunikat dla gracza zamiast cichego braku wpisów
     CHECK(notices.front().find("następnym uruchomieniu") != std::string::npos);
     const fs::path dir = c.root.root / "games" / "Gra";
-    CHECK(fs::exists(dir / "game.exe"));                                     // install_dir z indeksu
-    CHECK(fs::exists(dir / "__support" / "dosbox.conf"));                    // plik wsparcia
-    CHECK(fs::exists(dir / "dosbox.conf"));                                  // skopiowany przez skrypt gry
+    CHECK(fs::exists(dir / "game.exe"));                   // install_dir z indeksu
+    CHECK(fs::exists(dir / "__support" / "dosbox.conf"));  // plik wsparcia
+    CHECK(fs::exists(dir / "dosbox.conf"));                // skopiowany przez skrypt gry
+    const std::string ini = read_file(dir / "beneath.ini");
+    CHECK(ini.find("gameid=sky") != std::string::npos);  // plik wsparcia `app/…` w katalogu gry
+    CHECK(ini.find("path=") != std::string::npos);       // i uzupełniony przez `setIni`
+    CHECK_FALSE(fs::exists(dir / "__support" / "app" / "beneath.ini"));
+    CHECK(read_file(dir / "readme.txt") == "gra");  // zwykły plik pakietu wygrywa
+    CHECK(read_file(dir / "__support" / "app" / "readme.txt") == "wsparcie");
     CHECK(c.uac == 1);                                                       // jedno okno UAC na grę
     CHECK(c.finalizer.state("gog:7").value() == std::optional<bool>(true));  // odmowa: HKLM do ponowienia
     v = c.actions.view(game_id).value();
