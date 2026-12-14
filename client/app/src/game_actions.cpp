@@ -115,12 +115,13 @@ ClientResult<GameView> GameActions::view(std::int64_t game_id) {
     if (v.details.source == api::GameSource::gog && v.details.ext && v.details.ext->gog_product_id) {
         v.package = "gog:" + *v.details.ext->gog_product_id;
     }
+    // Sam stan ze wpisu w bazie: manifest instalacji dużej gry (MB) czytają dopiero akcje, które go
+    // potrzebują.
     if (v.package) {
-        auto installed = installer_->installed(*v.package);
-        if (installed) {
-            v.state = PackageState::installed;
-        } else if (auto any = installer_->state_of(*v.package); any && *any == "installing") {
-            v.state = PackageState::installing;
+        if (auto st = installer_->state_of(*v.package); st && *st) {
+            v.state = **st == "installed"    ? PackageState::installed
+                      : **st == "installing" ? PackageState::installing
+                                             : PackageState::none;
         }
     }
     // Wybór języków tylko przed instalacją; brak indeksu (serwer bez wersji) = bez wyboru, błąd pokaże
