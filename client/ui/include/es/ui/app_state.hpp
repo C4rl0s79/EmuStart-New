@@ -106,10 +106,10 @@ public:
                              const QStringList& extrasSkipped = {});
     Q_INVOKABLE void installExtras(qint64 gameId, const QStringList& skipped = {});
     Q_INVOKABLE void chooseExtras(qint64 gameId, const QStringList& skipped);
-    Q_INVOKABLE void removeExtras(qint64 gameId);
     Q_INVOKABLE void repair(qint64 gameId);
     Q_INVOKABLE void play(qint64 gameId);
-    Q_INVOKABLE void uninstall(qint64 gameId, bool keepExtras = false);
+    // `extrasRemove`: ścieżki z `game.extrasFiles` do usunięcia; reszta extras zostaje na dysku.
+    Q_INVOKABLE void remove(qint64 gameId, bool removeGame, const QStringList& extrasRemove);
     Q_INVOKABLE void cancelJob();
     Q_INVOKABLE void setSetting(const QString& key, const QString& value);
     Q_INVOKABLE void checkUpdatesNow();

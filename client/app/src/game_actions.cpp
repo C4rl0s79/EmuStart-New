@@ -205,6 +205,33 @@ ClientResult<void> GameActions::choose_extras(const GameView& game, const std::v
     return installer_->reselect(*game.extras, selection, options);
 }
 
+ClientResult<void> GameActions::remove(const GameView& game, bool remove_game,
+                                       const std::vector<std::string>& extras_remove,
+                                       const InstallOptions& options) {
+    GameView after = game;
+    if (game.extras && game.extras_installed && !extras_remove.empty()) {
+        const std::set<std::string> drop(extras_remove.begin(), extras_remove.end());
+        std::vector<std::string> skipped;  // nowy wybór: dotąd pominięte i usuwane
+        bool remaining = false;
+        for (const ExtrasFile& f : game.extras_files) {
+            if (!f.selected || drop.contains(f.path)) {
+                skipped.push_back(f.path);
+            } else {
+                remaining = true;
+            }
+        }
+        auto r = remaining ? choose_extras(game, skipped, options) : remove_extras(game);
+        if (!r) {
+            return r;
+        }
+        after.extras_installed = remaining;
+    }
+    if (remove_game && after.state != PackageState::none) {
+        return uninstall(after, true);
+    }
+    return {};
+}
+
 ClientResult<void> GameActions::remove_extras(const GameView& game) {
     if (!game.extras || !game.extras_installed) {
         return fail(ClientErrc::protocol, "extras nie są pobrane");

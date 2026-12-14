@@ -68,6 +68,11 @@ public:
                                                    const InstallOptions& options = {});
     // Usuwa extras z dysku (z grą albo bez niej).
     [[nodiscard]] ClientResult<void> remove_extras(const GameView& game);
+    // Okno odinstalowania: `extras_remove` = ścieżki plików extras do usunięcia (reszta zostaje), potem gra,
+    // gdy `remove_game`; extras zostawione przy usuwanej grze wracają do `extras/<install_dir>`.
+    [[nodiscard]] ClientResult<void> remove(const GameView& game, bool remove_game,
+                                            const std::vector<std::string>& extras_remove,
+                                            const InstallOptions& options = {});
     // NAPRAW (gra GOG zainstalowana): biblioteki i wpisy HKLM czekające na zgodę UAC, potem sprawdzenie
     // plików; wynik dla gracza przez `options.notice`. Uszkodzonych plików nie pobiera ponownie.
     [[nodiscard]] ClientResult<void> repair(const GameView& game, const InstallOptions& options = {});

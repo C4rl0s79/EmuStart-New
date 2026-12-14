@@ -49,10 +49,10 @@ public slots:
                  const QStringList& extrasSkipped);
     void installExtras(qint64 gameId, const QStringList& skipped);
     void chooseExtras(qint64 gameId, const QStringList& skipped);
-    void removeExtras(qint64 gameId);
     void repair(qint64 gameId);
     void play(qint64 gameId);
-    void uninstall(qint64 gameId, bool keepExtras);
+    // Okno odinstalowania: gra (gdy `removeGame`) i wybrane pliki extras; reszta extras zostaje.
+    void remove(qint64 gameId, bool removeGame, const QStringList& extrasRemove);
     // Klucze: profile (desktop/tv), updates.check_interval (daily/weekly), updates.apply_policy (ask/auto).
     void setSetting(const QString& key, const QString& value);
     void checkUpdatesNow();
