@@ -8,9 +8,10 @@ Rectangle {
     property string text
     property bool primary: true
     property real size: 24
+    property bool alignLeft: false  // pozycja listy (okno wyboru): tekst od lewej
     signal activated()
 
-    width: label.implicitWidth + size * 2.4
+    implicitWidth: label.implicitWidth + size * 2.4
     height: label.implicitHeight + size * 1.1
     radius: size * 0.4
     color: primary ? Theme.primary : Theme.secondary
@@ -29,7 +30,10 @@ Rectangle {
 
     Text {
         id: label
-        anchors.centerIn: parent
+        x: button.alignLeft ? button.size * 1.2 : (button.width - width) / 2
+        y: (button.height - height) / 2
+        width: Math.min(implicitWidth, button.width - button.size * 2.4)
+        elide: Text.ElideRight
         text: button.text
         color: Theme.primaryInk
         font.family: Theme.displayFont

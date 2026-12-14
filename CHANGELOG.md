@@ -5,6 +5,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-10 — okno wyboru: DLC i extras w kolumnie (2026-12-14, prośba użytkownika)
+
+Użytkownik: „extras i dlc powinny być wyświetlane w kolumnie a nie obok siebie bo trudniej to rozczytać”.
+Zmienia: w `OptionsDialog` pola sekcji bez `atLeastOne` (DLC, extras, extras do usunięcia, gra) jedno pod
+drugim na całą szerokość, tekst od lewej, rozmiar w tym samym wierszu; języki zostają obok siebie. Nawigacja
+góra/dół idzie po pozycjach listy (rzędy według położenia już to dają). Testy QML dostosowane do nowej kolejności.
+
+Czego NIE dotyka: logiki wyboru, serwera, ekranu gry.
+
+**Wykonanie (2026-12-14):** jak w planie; `ActionButton` dostał `alignLeft` (tekst od lewej, przycinany
+wielokropkiem) i `implicitWidth` zamiast stałej szerokości. Testy QML: pozycje extras jedna pod drugą, języki w
+jednym rzędzie, nawigacja po liście w kolumnie. Debug fast zielone, QML 3/3, lint QML OK. Klient testowy podmieniony
+do obejrzenia przez użytkownika; wyglądu w trybie TV nie sprawdzano.
+
 ### Plan: 5c-9 — DLC przypięte do pakietu sklepu pobierane z grą (2026-12-14)
 
 Próba DLC na serwerze testowym: indeksy Wiedźmina 3 i NWN:EE mają jednostki tylko gry, choć konto ma 21 i 11
@@ -186,6 +200,7 @@ serwer ponowione); ASan: `es_net`, `es_srv_gog`, `es_srv_infra`, `es_srv_app` zi
 plikach `.cpp` bez uwag; linty czyste. Serwer testowy z nową wersją uruchomiony; szybkości pobierania po zmianie nie
 zmierzyłem (użytkownik anulował pobierania; przed zmianą 20 MB/s przy dwóch grach naraz). Postęp w bajtach panel
 pokaże jako liczby do czasu kroku 5e-14.
+
 ### Plan: 5e-13 — zakładka Zadania i pasek pracy w panelu po ludzku (2026-12-14, prośba użytkownika)
 
 Użytkownik: „zmień te napisy w zadaniach na coś, co może zrozumieć człowiek”. Tabela Zadania pokazuje surowe nazwy

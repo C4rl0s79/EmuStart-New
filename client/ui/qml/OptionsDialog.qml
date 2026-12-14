@@ -228,6 +228,9 @@ FocusScope {
                                                   + (modelData.bytes ? "  " + dialog.mb(modelData.bytes) : "")
                                             primary: on
                                             size: dialog.size * 0.9
+                                            // Listy (DLC, extras) jedna pozycja pod drugą; języki obok siebie.
+                                            alignLeft: !sectionColumn.modelData.atLeastOne
+                                            width: alignLeft ? sectionColumn.width : implicitWidth
                                             onActivated: dialog.toggle(sectionColumn.modelData, modelData.key)
                                             onActiveFocusChanged: if (activeFocus) dialog.reveal(this)
                                         }

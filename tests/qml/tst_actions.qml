@@ -122,14 +122,16 @@ Item {
             // Domyślnie: pierwszy język, wszystkie extras.
             compare(d.chosen.lang, ["en"])
             compare(d.chosen.extras, ["extras/manual.pdf", "extras/old_game.zip"])
-            keyClick(Qt.Key_Up)                   // rząd extras
-            verify(findChild(d, "opt_extras_extras/manual.pdf").activeFocus)
-            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Up)                   // extras w kolumnie: ostatnia pozycja
+            verify(findChild(d, "opt_extras_extras/old_game.zip").activeFocus)
+            verify(findChild(d, "opt_extras_extras/old_game.zip").y
+                   > findChild(d, "opt_extras_extras/manual.pdf").y)  // jedna pod drugą
             keyClick(Qt.Key_Return)               // odznacz starą wersję gry
-            keyClick(Qt.Key_Up)                   // rząd języków, ta sama kolumna
-            verify(findChild(d, "opt_lang_de").activeFocus)
-            keyClick(Qt.Key_Left)
+            keyClick(Qt.Key_Up)
+            verify(findChild(d, "opt_extras_extras/manual.pdf").activeFocus)
+            keyClick(Qt.Key_Up)                   // rząd języków (obok siebie)
             verify(findChild(d, "opt_lang_en").activeFocus)
+            compare(findChild(d, "opt_lang_de").y, findChild(d, "opt_lang_en").y)
             keyClick(Qt.Key_Return)               // ostatniego języka nie da się odznaczyć
             compare(d.chosen.lang, ["en"])
             keyClick(Qt.Key_Right); keyClick(Qt.Key_Right)
@@ -138,7 +140,7 @@ Item {
             keyClick(Qt.Key_Return)               // - angielski: polski główny
             compare(d.chosen.lang, ["pl"])
             verify(findChild(d, "dialogNote").text.indexOf("2,0 MB") >= 0)
-            keyClick(Qt.Key_Down); keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Down); keyClick(Qt.Key_Down); keyClick(Qt.Key_Down)
             verify(findChild(d, "dialogConfirm").activeFocus)
             keyClick(Qt.Key_Return)
             compare(spy.count, 1)
@@ -226,11 +228,10 @@ Item {
             verify(findChild(d, "dialogNote").text.indexOf("usunięte z dysku") >= 0)
             tryVerify(function () { return findChild(d, "dialogConfirm").activeFocus })
             keyClick(Qt.Key_Up)
-            verify(findChild(d, "opt_dlc_100").activeFocus)
-            keyClick(Qt.Key_Right)
+            verify(findChild(d, "opt_dlc_102").activeFocus)  // lista w kolumnie: od ostatniej
+            keyClick(Qt.Key_Up)
             keyClick(Qt.Key_Return)  // + drugi
-            keyClick(Qt.Key_Down)    // ta sama kolumna: ANULUJ
-            keyClick(Qt.Key_Left)
+            keyClick(Qt.Key_Down); keyClick(Qt.Key_Down)
             verify(findChild(d, "dialogConfirm").activeFocus)
             keyClick(Qt.Key_Return)
             compare(spy.count, 1)
@@ -254,12 +255,11 @@ Item {
             var d = dialogOf(page)
             compare(d.chosen.extras, ["extras/manual.pdf"])
             verify(findChild(d, "dialogNote").text.indexOf("usunięte z dysku") >= 0)
-            keyClick(Qt.Key_Up)
-            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Up)                   // lista w kolumnie: ostatnia pozycja
             keyClick(Qt.Key_Return)               // + stara wersja
-            keyClick(Qt.Key_Left)
+            keyClick(Qt.Key_Up)
             keyClick(Qt.Key_Return)               // - podręcznik
-            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Down); keyClick(Qt.Key_Down)
             spy.target = page; spy.signalName = "chooseExtras"; spy.clear()
             keyClick(Qt.Key_Return)
             compare(spy.count, 1)
