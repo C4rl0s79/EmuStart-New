@@ -33,3 +33,6 @@ if(NOT ES_BUILD_CLIENT STREQUAL "OFF" AND Qt6_FOUND)
 else()
   message(STATUS "es-client: pominięty (ES_BUILD_CLIENT=${ES_BUILD_CLIENT}, Qt 6 nie znaleziony)")
 endif()
+
+# Paczka bez zależności (klient + serwer): tutaj, bo skrypty wdrożenia Qt potrzebują zmiennych z find_package(Qt6).
+include(EsPackage)

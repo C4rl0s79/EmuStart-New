@@ -1,0 +1,48 @@
+# Paczka gotowa do uruchomienia bez instalowania czegokolwiek (5c-18): `cmake --install <build> --prefix <dir>`
+# składa `<dir>/klient` i `<dir>/serwer` z bibliotekami Qt (DLL, moduły QML, wtyczki) i bibliotekami
+# uruchomieniowymi Visual C++ obok programów. Zależności vcpkg są statyczne (triplet x64-windows-static-md).
+# Komponenty: `klient`, `serwer` (`cmake --install … --component klient`).
+
+if(NOT WIN32)
+  return()
+endif()
+
+install(TARGETS es-server es-imgdec es-admin-cli RUNTIME DESTINATION serwer COMPONENT serwer)
+
+# Biblioteki uruchomieniowe Visual C++ obok programów (bez instalatora „Visual C++ Redistributable”); UCRT jest w
+# Windows 10/11.
+set(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP ON)
+include(InstallRequiredSystemLibraries)
+install(PROGRAMS ${CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS} DESTINATION serwer COMPONENT serwer)
+
+if(TARGET es-client)
+  install(TARGETS es-client es-launcher RUNTIME DESTINATION klient COMPONENT klient)
+  install(TARGETS es-admin RUNTIME DESTINATION serwer COMPONENT serwer)
+  install(PROGRAMS ${CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS} DESTINATION klient COMPONENT klient)
+
+  # Qt obok programu: DLL, wtyczki (platforma, obrazy) i moduły QML, które aplikacja importuje.
+  foreach(app IN ITEMS es-client es-admin)
+    set(dir klient)
+    set(component klient)
+    if(app STREQUAL "es-admin")
+      set(dir serwer)
+      set(component serwer)
+    endif()
+    qt6_generate_deploy_script(
+      TARGET ${app}
+      OUTPUT_SCRIPT deploy_script
+      CONTENT "
+qt_deploy_qml_imports(TARGET ${app} PLUGINS_FOUND plugins QML_DIR \"${dir}/qml\" PLUGINS_DIR \"${dir}\")
+qt_deploy_runtime_dependencies(
+    EXECUTABLE \"${dir}/$<TARGET_FILE_NAME:${app}>\"
+    ADDITIONAL_MODULES \${plugins}
+    BIN_DIR \"${dir}\"
+    LIB_DIR \"${dir}\"
+    PLUGINS_DIR \"${dir}/plugins\"
+    QML_DIR \"${dir}/qml\"
+    NO_TRANSLATIONS
+    NO_COMPILER_RUNTIME)
+")
+    install(SCRIPT "${deploy_script}" COMPONENT ${component})
+  endforeach()
+endif()
