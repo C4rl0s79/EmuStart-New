@@ -3,8 +3,9 @@ import QtQuick
 // Szczegóły gry: okładka, tytuł, system, rok, opis z serwera (w TV 8–10 linii) i akcje zależne od stanu pakietu:
 // ZAINSTALUJ / GRAJ + NAPRAW + ODINSTALUJ / WZNÓW; w trakcie zadania postęp i ANULUJ. Lewo/prawo między
 // przyciskami, B wraca. Gra z kilkoma językami: rząd języków nad ZAINSTALUJ (góra/dół, Enter przełącza).
-// Extras (pobrane przez serwer): przełącznik „Z EXTRAS” przy ZAINSTALUJ, POBIERZ / OTWÓRZ EXTRAS w każdym stanie
-// gry, a ODINSTALUJ przy extras na dysku pyta, czy je zostawić.
+// Extras (pobrane przez serwer): przełącznik „Z EXTRAS” przy ZAINSTALUJ, POBIERZ / OTWÓRZ / WYBIERZ / USUŃ EXTRAS
+// w każdym stanie gry, a ODINSTALUJ przy extras na dysku pyta, czy je zostawić. „Z EXTRAS”, POBIERZ i WYBIERZ
+// otwierają listę plików extras w miejscu języków (Enter zaznacza; część extras to całe stare wersje gier).
 FocusScope {
     id: page
 
@@ -12,8 +13,10 @@ FocusScope {
     property var view: ({})  // AppState.game: package, state, description; pusty = jeszcze się ładuje
     property bool jobActive: false
     signal closed()
-    signal install(var languages, bool withExtras)
-    signal installExtras()
+    signal install(var languages, bool withExtras, var extrasSkipped)
+    signal installExtras(var skipped)
+    signal chooseExtras(var skipped)
+    signal removeExtras()
     signal repair()
     signal play()
     signal uninstall(bool keepExtras)
@@ -28,10 +31,63 @@ FocusScope {
     readonly property string extras: loaded && view.extras ? view.extras : ""
     property bool withExtras: false
     property bool askExtras: false  // ODINSTALUJ wciśnięte przy extras na dysku: pytanie zamiast akcji
-    onViewChanged: askExtras = false
-    readonly property var extrasActions: extras === "installed" ? ["extras_open"]
+    property bool askRemoveExtras: false  // USUŃ EXTRAS: potwierdzenie
+    // Lista plików extras: "" = zamknięta, "get" (POBIERZ), "install" („Z EXTRAS”), "change" (WYBIERZ).
+    property string extrasPick: ""
+    readonly property var extrasFiles: loaded && view.extrasFiles ? view.extrasFiles : []
+    property var extrasChosen: []  // ścieżki wybranych plików
+    onViewChanged: {
+        askExtras = false
+        askRemoveExtras = false
+        extrasPick = ""
+        extrasChosen = extrasFiles.filter(function (f) { return f.selected }).map(function (f) { return f.path })
+    }
+    function extrasSkipped() {
+        return extrasFiles.filter(function (f) { return extrasChosen.indexOf(f.path) < 0 })
+                          .map(function (f) { return f.path })
+    }
+    function toggleExtra(path) {
+        var on = extrasChosen.indexOf(path) >= 0
+        extrasChosen = extrasFiles.filter(function (f) { return f.path === path ? !on : extrasChosen.indexOf(f.path) >= 0 })
+                                  .map(function (f) { return f.path })
+    }
+    function mb(bytes) {
+        return (bytes / 1000000).toLocaleString(Qt.locale(), "f", bytes < 10000000 ? 1 : 0) + " MB"
+    }
+    readonly property real chosenBytes: {
+        var sum = 0
+        for (var i = 0; i < extrasFiles.length; ++i)
+            if (extrasChosen.indexOf(extrasFiles[i].path) >= 0)
+                sum += extrasFiles[i].bytes
+        return sum
+    }
+    // Bez listy z serwera (pusta): POBIERZ od razu pobiera całość.
+    function openExtras(mode) {
+        if (extrasFiles.length === 0) {
+            if (mode === "get")
+                installExtras([])
+            else if (mode === "install")
+                withExtras = true
+            return
+        }
+        extrasPick = mode
+    }
+    function confirmExtras() {
+        var mode = extrasPick
+        extrasPick = ""
+        if (mode === "get")
+            installExtras(extrasSkipped())
+        else if (mode === "install")
+            withExtras = true
+        else
+            chooseExtras(extrasSkipped())
+    }
+    readonly property var extrasActions: extras === "installed"
+                                         ? ["extras_open"].concat(extrasFiles.length > 0 ? ["extras_choose"] : [], ["extras_remove"])
                                          : extras === "available" ? ["extras_get"] : []
     readonly property var actions: jobActive ? ["cancel"]
+                                   : extrasPick !== "" ? (extrasChosen.length > 0 ? ["extras_confirm", "extras_back"] : ["extras_back"])
+                                   : askRemoveExtras ? ["remove_extras_yes", "remove_extras_no"]
                                    : askExtras ? ["keep_extras", "drop_extras", "back"]
                                    : !hasPackage ? []
                                    : pkgState === "installed"
@@ -52,10 +108,13 @@ FocusScope {
             return  // co najmniej jeden język
         chosen = languages.filter(function (l) { return l === code ? !on : chosen.indexOf(l) >= 0 })
     }
+    // Rząd wyboru nad przyciskami: języki albo pliki extras.
+    readonly property bool choosing: choosingLanguages || extrasPick !== ""
     function languageButtons() {
+        var row = extrasPick !== "" ? extrasRow : languageRow
         var out = []
-        for (var i = 0; i < languageRow.count; ++i)
-            out.push(languageRow.itemAt(i))
+        for (var i = 0; i < row.count; ++i)
+            out.push(row.itemAt(i))
         return out
     }
 
@@ -63,7 +122,9 @@ FocusScope {
         return {cancel: cancelButton, play: playButton, uninstall: uninstallButton, repair: repairButton,
                 resume: resumeButton, install: installButton, extras_toggle: extrasToggle, extras_get: extrasGet,
                 extras_open: extrasOpen, keep_extras: keepExtrasButton, drop_extras: dropExtrasButton,
-                back: backButton}[name]
+                back: backButton, extras_choose: extrasChoose, extras_remove: extrasRemove,
+                extras_confirm: extrasConfirm, extras_back: extrasBack, remove_extras_yes: removeExtrasYes,
+                remove_extras_no: removeExtrasNo}[name]
     }
     function focusFirst() {
         if (actions.length > 0)
@@ -76,9 +137,11 @@ FocusScope {
 
     Keys.onPressed: (event) => {
         var a = Input.action(event)
-        if (a === "back") {
+        if (a === "back" && extrasPick !== "") {
+            extrasPick = ""
+        } else if (a === "back") {
             page.closed()
-        } else if (choosingLanguages && (a === "up" || a === "down")) {
+        } else if (choosing && (a === "up" || a === "down")) {
             if (a === "up")
                 languageButtons()[0].forceActiveFocus()
             else
@@ -169,18 +232,51 @@ FocusScope {
                     }
                 }
             }
+            Text {
+                visible: page.extrasPick !== ""
+                width: parent.width
+                wrapMode: Text.WordWrap
+                text: "Pliki extras (Enter zaznacza) — wybrane: " + page.mb(page.chosenBytes)
+                      + (page.extrasPick === "change" ? ". Odznaczone pliki zostaną usunięte z dysku." : "")
+                color: Theme.textMuted
+                font.family: Theme.bodyFont
+                font.pixelSize: page.bodySize
+                textFormat: Text.PlainText
+            }
+            Flow {
+                objectName: "extrasFiles"
+                width: parent.width
+                visible: page.extrasPick !== ""
+                spacing: 16 * page.u
+                Repeater {
+                    id: extrasRow
+                    model: page.extrasPick !== "" ? page.extrasFiles : []
+                    ActionButton {
+                        required property var modelData
+                        objectName: "extra_" + modelData.name
+                        readonly property bool on: page.extrasChosen.indexOf(modelData.path) >= 0
+                        // Znacznik ✓ obok koloru: wybór widać nie tylko po barwie.
+                        text: (on ? "✓ " : "") + modelData.name + "  " + page.mb(modelData.bytes)
+                        primary: on
+                        size: AppState.tv ? 24 * page.u : 16
+                        onActivated: page.toggleExtra(modelData.path)
+                    }
+                }
+            }
             Row {
                 objectName: "actions"
                 spacing: 24 * page.u
                 ActionButton { id: installButton; objectName: "install"; text: "ZAINSTALUJ"; size: AppState.tv ? 36 * page.u : 24
                                visible: page.actions.indexOf("install") >= 0
-                               onActivated: page.install(page.choosingLanguages ? page.chosen : [], page.withExtras) }
+                               onActivated: page.install(page.choosingLanguages ? page.chosen : [], page.withExtras,
+                                                         page.withExtras ? page.extrasSkipped() : []) }
                 // Znacznik ✓ obok koloru: wybór widać nie tylko po barwie.
                 ActionButton { id: extrasToggle; objectName: "extras_toggle"; primary: page.withExtras
-                               text: (page.withExtras ? "✓ " : "") + "Z EXTRAS (" + page.view.extrasMb + " MB)"
+                               text: (page.withExtras ? "✓ " : "") + "Z EXTRAS ("
+                                     + (page.extrasFiles.length > 0 ? page.mb(page.chosenBytes) : page.view.extrasMb + " MB") + ")"
                                size: AppState.tv ? 28 * page.u : 18
                                visible: page.actions.indexOf("extras_toggle") >= 0
-                               onActivated: page.withExtras = !page.withExtras }
+                               onActivated: { if (page.withExtras) page.withExtras = false; else page.openExtras("install") } }
                 ActionButton { id: resumeButton; objectName: "resume"; text: "WZNÓW INSTALACJĘ"; size: AppState.tv ? 36 * page.u : 24
                                visible: page.actions.indexOf("resume") >= 0; onActivated: page.install([], false) }
                 ActionButton { id: playButton; objectName: "play"; text: "GRAJ"; size: AppState.tv ? 36 * page.u : 24
@@ -195,11 +291,32 @@ FocusScope {
                 ActionButton { id: extrasGet; objectName: "extras_get"; primary: false
                                text: "POBIERZ EXTRAS (" + page.view.extrasMb + " MB)"
                                size: AppState.tv ? 28 * page.u : 18
-                               visible: page.actions.indexOf("extras_get") >= 0; onActivated: page.installExtras() }
+                               visible: page.actions.indexOf("extras_get") >= 0; onActivated: page.openExtras("get") }
                 ActionButton { id: extrasOpen; objectName: "extras_open"; text: "OTWÓRZ EXTRAS"; primary: false
                                size: AppState.tv ? 28 * page.u : 18
                                visible: page.actions.indexOf("extras_open") >= 0
                                onActivated: Qt.openUrlExternally(page.view.extrasUrl) }
+                ActionButton { id: extrasChoose; objectName: "extras_choose"; text: "WYBIERZ EXTRAS"; primary: false
+                               size: AppState.tv ? 28 * page.u : 18
+                               visible: page.actions.indexOf("extras_choose") >= 0; onActivated: page.openExtras("change") }
+                ActionButton { id: extrasRemove; objectName: "extras_remove"; text: "USUŃ EXTRAS"; primary: false
+                               size: AppState.tv ? 28 * page.u : 18
+                               visible: page.actions.indexOf("extras_remove") >= 0; onActivated: page.askRemoveExtras = true }
+                ActionButton { id: extrasConfirm; objectName: "extras_confirm"
+                               text: page.extrasPick === "get" ? "POBIERZ ZAZNACZONE (" + page.mb(page.chosenBytes) + ")"
+                                     : page.extrasPick === "install" ? "GOTOWE" : "ZAPISZ WYBÓR"
+                               size: AppState.tv ? 28 * page.u : 18
+                               visible: page.actions.indexOf("extras_confirm") >= 0; onActivated: page.confirmExtras() }
+                ActionButton { id: extrasBack; objectName: "extras_back"; text: "ANULUJ"; primary: false
+                               size: AppState.tv ? 28 * page.u : 18
+                               visible: page.actions.indexOf("extras_back") >= 0; onActivated: page.extrasPick = "" }
+                ActionButton { id: removeExtrasYes; objectName: "remove_extras_yes"; text: "USUŃ EXTRAS Z DYSKU"
+                               size: AppState.tv ? 28 * page.u : 18
+                               visible: page.actions.indexOf("remove_extras_yes") >= 0
+                               onActivated: { page.askRemoveExtras = false; page.removeExtras() } }
+                ActionButton { id: removeExtrasNo; objectName: "remove_extras_no"; text: "NIE USUWAJ"; primary: false
+                               size: AppState.tv ? 28 * page.u : 18
+                               visible: page.actions.indexOf("remove_extras_no") >= 0; onActivated: page.askRemoveExtras = false }
                 ActionButton { id: keepExtrasButton; objectName: "keep_extras"; text: "ZOSTAW EXTRAS"
                                size: AppState.tv ? 28 * page.u : 18
                                visible: page.actions.indexOf("keep_extras") >= 0
@@ -220,7 +337,8 @@ FocusScope {
                 width: parent.width
                 wrapMode: Text.WordWrap
                 visible: text.length > 0
-                text: page.askExtras ? "Odinstalować grę? Extras (podręczniki, muzyka) mogą zostać na dysku."
+                text: page.askRemoveExtras ? "Usunąć extras z dysku? Gra zostaje bez zmian; extras można pobrać ponownie."
+                      : page.askExtras ? "Odinstalować grę? Extras (podręczniki, muzyka) mogą zostać na dysku."
                       : !page.loaded ? "Wczytuję szczegóły…"
                       : !page.hasPackage ? "Ta gra nie ma jeszcze pakietu do instalacji na tym komputerze." : ""
                 color: Theme.textMuted

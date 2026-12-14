@@ -87,8 +87,10 @@ Window {
             view: AppState.game
             jobActive: AppState.jobActive
             onClosed: root.details = null
-            onInstall: (languages, withExtras) => AppState.install(game.gameId, languages, withExtras)
-            onInstallExtras: AppState.installExtras(game.gameId)
+            onInstall: (languages, withExtras, extrasSkipped) => AppState.install(game.gameId, languages, withExtras, extrasSkipped)
+            onInstallExtras: (skipped) => AppState.installExtras(game.gameId, skipped)
+            onChooseExtras: (skipped) => AppState.chooseExtras(game.gameId, skipped)
+            onRemoveExtras: AppState.removeExtras(game.gameId)
             onRepair: AppState.repair(game.gameId)
             onPlay: AppState.play(game.gameId)
             onUninstall: (keepExtras) => AppState.uninstall(game.gameId, keepExtras)

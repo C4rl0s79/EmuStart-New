@@ -44,8 +44,12 @@ public slots:
     void enroll(const QString& link, const QString& login, const QString& password,
                 const QString& deviceName);
     void openGame(qint64 gameId);
-    void install(qint64 gameId, const QStringList& languages, bool withExtras);
-    void installExtras(qint64 gameId);
+    // `extrasSkipped` / `skipped`: ścieżki plików extras odznaczone przez gracza.
+    void install(qint64 gameId, const QStringList& languages, bool withExtras,
+                 const QStringList& extrasSkipped);
+    void installExtras(qint64 gameId, const QStringList& skipped);
+    void chooseExtras(qint64 gameId, const QStringList& skipped);
+    void removeExtras(qint64 gameId);
     void repair(qint64 gameId);
     void play(qint64 gameId);
     void uninstall(qint64 gameId, bool keepExtras);

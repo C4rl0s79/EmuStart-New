@@ -66,6 +66,8 @@ public:
     [[nodiscard]] db::DbResult<void> remove(const std::string& package_id);
     // Nowy katalog pakietu (po przeniesieniu plików).
     [[nodiscard]] db::DbResult<void> set_rel_dir(const std::string& package_id, const std::string& rel_dir);
+    [[nodiscard]] db::DbResult<void> set_selection(const std::string& package_id,
+                                                   const std::string& selection_json);
     // Pakiety w stanie `installed`, po `package_id`.
     [[nodiscard]] db::DbResult<std::vector<PackageRef>> installed();
 

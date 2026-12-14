@@ -10,6 +10,8 @@
 
 #include <boost/json.hpp>
 
+#include <algorithm>
+
 using namespace es::cli;
 using namespace es_cli_test;
 namespace fs = std::filesystem;
@@ -271,4 +273,48 @@ TEST_CASE("GameActions: instalacja z extras pobiera je po grze", "[fast][client]
     REQUIRE_OK(c.actions.install(c.actions.view(game_id).value(), opts, {}, true));
     CHECK(read_file(c.root.root / "games" / "Gra" / "extras" / "mapa.zip") == "mapa");  // archiwum bez zmian
     CHECK(stages.back() == "Extras");
+}
+
+TEST_CASE("GameActions: wybor plikow extras, zmiana wyboru i usuniecie extras bez gry", "[fast][client]") {
+    Fixture f;
+    fs::create_directories(f.dir.path / "klient" / "data");
+    publish(f, {{"game.exe", {"gra"}}}, "1");
+    publish(f, {{"extras/manual.pdf", {"podrecznik"}}, {"extras/stara_wersja.zip", {"stara gra"}}}, "1",
+            60'000, "gogx:7");
+    const auto game_id = add_game(f, "Gra testowa", std::string("7"));
+    Client c(f);
+    const fs::path dir = c.root.root / "extras" / "Gra" / "extras";
+
+    auto v = c.actions.view(game_id).value();
+    REQUIRE(v.extras_files.size() == 2);
+    CHECK(std::ranges::all_of(v.extras_files, [](const app::ExtrasFile& e) { return e.selected; }));
+
+    // Pominięta stara wersja gry nie trafia na dysk; lista pokazuje ją jako niewybraną.
+    REQUIRE_OK(c.actions.install_extras(v, {}, {"extras/stara_wersja.zip"}));
+    CHECK(read_file(dir / "manual.pdf") == "podrecznik");
+    CHECK_FALSE(fs::exists(dir / "stara_wersja.zip"));
+    v = c.actions.view(game_id).value();
+    REQUIRE(v.extras_files.size() == 2);
+    for (const app::ExtrasFile& e : v.extras_files) {
+        CHECK(e.selected == (e.path == "extras/manual.pdf"));
+    }
+
+    // Zmiana wyboru: dociągnięty plik wybrany, odznaczony usunięty.
+    REQUIRE_OK(c.actions.choose_extras(v, {"extras/manual.pdf"}));
+    CHECK(read_file(dir / "stara_wersja.zip") == "stara gra");
+    CHECK_FALSE(fs::exists(dir / "manual.pdf"));
+    CHECK(c.installer.verify("gogx:7").value().empty());
+
+    // Wybór zapamiętany: kolejna zmiana bez zmian w wyborze nic nie psuje.
+    v = c.actions.view(game_id).value();
+    for (const app::ExtrasFile& e : v.extras_files) {
+        CHECK(e.selected == (e.path == "extras/stara_wersja.zip"));
+    }
+
+    // Usunięcie extras bez zainstalowanej gry.
+    REQUIRE_OK(c.actions.remove_extras(v));
+    CHECK_FALSE(fs::exists(c.root.root / "extras" / "Gra"));
+    v = c.actions.view(game_id).value();
+    CHECK_FALSE(v.extras_installed);
+    CHECK(v.extras == std::optional<std::string>("gogx:7"));  // nadal do pobrania
 }

@@ -101,8 +101,12 @@ public:
                             const QString& deviceName);
     Q_INVOKABLE void openGame(qint64 gameId);
     // `languages`: wybór gracza z `game.languages` (pierwszy = główny); pusty = domyślny.
-    Q_INVOKABLE void install(qint64 gameId, const QStringList& languages = {}, bool withExtras = false);
-    Q_INVOKABLE void installExtras(qint64 gameId);
+    // `extrasSkipped` / `skipped`: ścieżki z `game.extrasFiles` odznaczone przez gracza.
+    Q_INVOKABLE void install(qint64 gameId, const QStringList& languages = {}, bool withExtras = false,
+                             const QStringList& extrasSkipped = {});
+    Q_INVOKABLE void installExtras(qint64 gameId, const QStringList& skipped = {});
+    Q_INVOKABLE void chooseExtras(qint64 gameId, const QStringList& skipped);
+    Q_INVOKABLE void removeExtras(qint64 gameId);
     Q_INVOKABLE void repair(qint64 gameId);
     Q_INVOKABLE void play(qint64 gameId);
     Q_INVOKABLE void uninstall(qint64 gameId, bool keepExtras = false);
