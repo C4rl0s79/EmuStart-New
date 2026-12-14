@@ -40,8 +40,14 @@ Item {
             keyClick(Qt.Key_Right)                // profil → TV
             compare(AppState.settings.profile, "tv")
             verify(AppState.tv)
-            keyClick(Qt.Key_Down); keyClick(Qt.Key_Down); keyClick(Qt.Key_Down); keyClick(Qt.Key_Down)
-            compare(page.current, 3)              // „Sprawdź teraz” = ostatnia pozycja, bez wyjścia poza listę
+            keyClick(Qt.Key_Down); keyClick(Qt.Key_Down); keyClick(Qt.Key_Down)
+            compare(page.current, 3)              // logo gry (TV), 5c-21; w teście bez rdzenia brak wartości = „Małe”
+            keyClick(Qt.Key_Right)
+            compare(AppState.settings.logoSize, "medium")
+            keyClick(Qt.Key_Right)
+            compare(AppState.settings.logoSize, "large")
+            keyClick(Qt.Key_Down); keyClick(Qt.Key_Down)
+            compare(page.current, 4)              // „Sprawdź teraz” = ostatnia pozycja, bez wyjścia poza listę
             spy.target = page; spy.signalName = "closed"; spy.clear()
             keyClick(Qt.Key_Escape)
             compare(spy.count, 1)

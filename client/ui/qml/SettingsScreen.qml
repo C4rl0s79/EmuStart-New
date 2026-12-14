@@ -19,7 +19,10 @@ FocusScope {
         {key: "updates.check_interval", field: "interval", label: "Sprawdzanie aktualizacji",
          values: [["daily", "Codziennie"], ["weekly", "Co tydzień"]]},
         {key: "updates.apply_policy", field: "policy", label: "Nowe wersje gier",
-         values: [["ask", "Pytaj przed instalacją"], ["auto", "Instaluj automatycznie"]]}
+         values: [["ask", "Pytaj przed instalacją"], ["auto", "Instaluj automatycznie"]]},
+        // Tymczasowo (5c-21): wybór rozmiaru logo w trybie TV do oceny; po decyzji zostaje jeden.
+        {key: "tv.logo_size", field: "logoSize", label: "Logo gry (TV)",
+         values: [["small", "Małe"], ["medium", "Średnie"], ["large", "Duże"]]}
     ]
     readonly property int count: options.length + 1  // + „Sprawdź teraz”
 

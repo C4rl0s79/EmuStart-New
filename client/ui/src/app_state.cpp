@@ -205,7 +205,8 @@ void AppState::setSetting(const QString& key, const QString& value) {
         static const QMap<QString, QString> kNames{
             {QStringLiteral("profile"), QStringLiteral("profile")},
             {QStringLiteral("updates.check_interval"), QStringLiteral("interval")},
-            {QStringLiteral("updates.apply_policy"), QStringLiteral("policy")}};
+            {QStringLiteral("updates.apply_policy"), QStringLiteral("policy")},
+            {QStringLiteral("tv.logo_size"), QStringLiteral("logoSize")}};
         QVariantMap m = settings_;
         m.insert(kNames.value(key, key), value);
         setSettings(m);

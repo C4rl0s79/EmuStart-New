@@ -145,6 +145,9 @@ TestCase {
         var page = screen().item
         page.flow.currentIndex = AppState.library.rowOf(1)
         compare(findChild(page, "gameLogo").source.toString(), "image://es/" + "c".repeat(64))
+        // 5c-21: domyślnie średnie logo (1,15 × 26% szerokości bezpiecznego obszaru).
+        var logo = findChild(page, "gameLogo")
+        verify(Math.abs(logo.width - logo.parent.width * 0.26 * 1.15) < 1)
         compare(findChild(page, "hero").source.toString(), "image://es/" + "b".repeat(64))
         page.flow.currentIndex = AppState.library.rowOf(2)
         compare(findChild(page, "gameLogo").source.toString(), "")

@@ -30,6 +30,15 @@ if(NOT ES_BUILD_CLIENT STREQUAL "OFF" AND Qt6_FOUND)
   target_link_libraries(es-client PRIVATE es::common es_ui es_uiplugin Qt6::Quick)
   target_compile_features(es-client PRIVATE cxx_std_23)
   es_target_defaults(es-client)
+  # Skan importów QML do paczki (5c-21): Qt ponawia go tylko po zmianie QML samego es-client, a ekrany są w es_ui —
+  # nowy import (np. QtQuick.Effects) nie trafiałby do paczki. Zależność dopisana po utworzeniu reguły przez Qt
+  # (finalizacja celu jest odroczona do końca katalogu).
+  file(GLOB es_client_ui_qml CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/ui/qml/*.qml")
+  function(es_client_scan_depends)
+    add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/.qt/qml_imports/es-client_build.cmake" APPEND
+                       DEPENDS ${es_client_ui_qml})
+  endfunction()
+  cmake_language(DEFER CALL es_client_scan_depends)
 else()
   message(STATUS "es-client: pominięty (ES_BUILD_CLIENT=${ES_BUILD_CLIENT}, Qt 6 nie znaleziony)")
 endif()
