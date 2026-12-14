@@ -5,6 +5,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5e-12 — szczegóły gry bez wczytywania manifestu instalacji (2026-12-14)
+
+Zgłoszenie z próby na żywo: opis Crusader Kings II wczytuje się długo, innych gier szybko. Pomiar (klient debug):
+`GameActions::view` 1,09 s, z czego 1,06 s to `PackageInstaller::installed` — parsowanie 4,3 MB manifestu instalacji
+tylko po to, żeby wiedzieć, że gra jest zainstalowana. Te same szczegóły wczytuje każde zadanie (GRAJ, NAPRAW…).
+
+- `view`: stan pakietu gry ze wpisu w bazie (`state_of`), bez manifestu.
+- Test: bez zmian zachowania (istniejące testy stanu w `test_game_actions.cpp`).
+
+Czego NIE dotyka: extras (mały manifest, potrzebna lista plików), instalacji, GRAJ i NAPRAW (wczytują manifest raz,
+gdy go potrzebują).
+
+**Wykonanie (2026-12-14):** debug 663/663, clang-tidy czysty. Różnica w zachowaniu: wpis `installed` bez pliku
+manifestu (uszkodzone dane klienta) pokazuje grę jako zainstalowaną zamiast niezainstalowanej — błąd zgłosi GRAJ /
+NAPRAW. Niesprawdzone: czas na żywo po zmianie (oczekiwane kilkanaście ms jak dla innych gier).
+
 ### Plan: 5e-11 — okna instalacji i odinstalowania zamiast wyboru na ekranie gry (2026-12-14, decyzja użytkownika)
 
 Decyzja użytkownika: wybór języków i extras (później też DLC) nie należy do ekranu gry, na którym będą kolejne akcje
