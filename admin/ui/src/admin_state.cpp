@@ -259,12 +259,13 @@ public:
                 return;
             for (const api::GogExtraItem& x : r->items) {
                 const bool pending = x.decision == api::ExtrasDecision::pending;
-                const QString state = pending ? QStringLiteral("czeka na decyzję")
-                                      : x.decision == api::ExtrasDecision::include
-                                          ? QStringLiteral("pobierane")
-                                      : x.decision == api::ExtrasDecision::include_admin
-                                          ? QStringLiteral("pobierane (Twoja decyzja)")
-                                          : QStringLiteral("pominięte (Twoja decyzja)");
+                const QString state =
+                    x.unavailable ? QStringLiteral("GOG nie udostępnia pliku (ponowię przy ręcznym pobraniu)")
+                    : pending     ? QStringLiteral("czeka na decyzję")
+                    : x.decision == api::ExtrasDecision::include ? QStringLiteral("pobierane")
+                    : x.decision == api::ExtrasDecision::include_admin
+                        ? QStringLiteral("pobierane (Twoja decyzja)")
+                        : QStringLiteral("pominięte (Twoja decyzja)");
                 out.push_back(
                     QVariantMap{{"productId", qs(x.product_id)},
                                 {"extraId", qs(x.extra_id)},

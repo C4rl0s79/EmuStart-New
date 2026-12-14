@@ -568,6 +568,7 @@ struct GogExtraItem {
     std::int64_t size = 0;
     ExtrasClass cls = ExtrasClass::other;
     ExtrasDecision decision = ExtrasDecision::include;
+    bool unavailable = false;  // GOG nie wydaje pliku; bez ponawiania do ręcznego pobrania gry (5c-14)
 
     friend bool operator==(const GogExtraItem&, const GogExtraItem&) = default;
 };

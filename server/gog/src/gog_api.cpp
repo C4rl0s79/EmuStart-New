@@ -478,6 +478,10 @@ GogResult<GogDownlink> GogApi::downlink(const std::string& url) {
     if (!res) {
         return std::unexpected(res.error());
     }
+    // 4xx poza 429: GOG nie wydaje pliku (puste extras w sklepie, 5c-14); 5xx i 429 — chwilowa awaria.
+    if (const unsigned code = res->result_int(); code >= 400 && code < 500 && code != 429) {
+        return std::unexpected(api::ErrorCode::not_found);
+    }
     if (res->result_int() != 200) {
         return std::unexpected(api::ErrorCode::upstream_unavailable);
     }

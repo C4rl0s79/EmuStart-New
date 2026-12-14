@@ -497,7 +497,7 @@ DbResult<std::optional<std::int64_t>> GogStore::next_check() {
 
 DbResult<std::vector<GogExtraRow>> GogStore::extras(std::string_view product_id) {
     auto s = db_->prepare(
-        "SELECT extra_id, name, type, size, class, decision, admin_override FROM gog_extras "
+        "SELECT extra_id, name, type, size, class, decision, admin_override, unavailable FROM gog_extras "
         "WHERE product_id = ?1 ORDER BY extra_id");
     ES_TRY(s);
     ES_TRY(s->bind_text(1, product_id));
@@ -517,6 +517,7 @@ DbResult<std::vector<GogExtraRow>> GogStore::extras(std::string_view product_id)
         r.decision =
             api::parse<api::ExtrasDecision>(s->column_text(5)).value_or(api::ExtrasDecision::include);
         r.admin_override = s->column_int(6) != 0;
+        r.unavailable = s->column_int(7) != 0;
         out.push_back(std::move(r));
     }
 }
@@ -525,7 +526,8 @@ DbResult<std::vector<GogExtraItemRow>> GogStore::all_extras(std::size_t limit) {
     auto s = db_->prepare(
         "SELECT e.product_id, coalesce(p.title, ''), e.extra_id, e.name, e.type, e.size, e.class, "
         "e.decision, "
-        "e.admin_override FROM gog_extras e LEFT JOIN gog_products p ON p.product_id = e.product_id "
+        "e.admin_override, e.unavailable FROM gog_extras e LEFT JOIN gog_products p ON p.product_id = "
+        "e.product_id "
         "ORDER BY e.decision = 'pending' DESC, coalesce(p.title, '') COLLATE NOCASE, e.name COLLATE NOCASE, "
         "e.extra_id LIMIT ?1");
     ES_TRY(s);
@@ -548,6 +550,7 @@ DbResult<std::vector<GogExtraItemRow>> GogStore::all_extras(std::size_t limit) {
         r.extra.decision =
             api::parse<api::ExtrasDecision>(s->column_text(7)).value_or(api::ExtrasDecision::include);
         r.extra.admin_override = s->column_int(8) != 0;
+        r.extra.unavailable = s->column_int(9) != 0;
         out.push_back(std::move(r));
     }
 }
@@ -555,13 +558,29 @@ DbResult<std::vector<GogExtraItemRow>> GogStore::all_extras(std::size_t limit) {
 DbResult<bool> GogStore::set_extra_decision(std::string_view product_id, std::string_view extra_id,
                                             api::ExtrasDecision decision) {
     auto s = db_->prepare(
-        "UPDATE gog_extras SET decision = ?3, admin_override = 1 WHERE product_id = ?1 AND extra_id = ?2");
+        "UPDATE gog_extras SET decision = ?3, admin_override = 1, unavailable = 0 "
+        "WHERE product_id = ?1 AND extra_id = ?2");
     ES_TRY(s);
     ES_TRY(s->bind_text(1, product_id));
     ES_TRY(s->bind_text(2, extra_id));
     ES_TRY(s->bind_text(3, api::to_string(decision)));
     ES_TRY(run(s));
     return db_->changes() > 0;
+}
+
+DbResult<void> GogStore::set_extra_unavailable(std::string_view product_id, std::string_view extra_id) {
+    auto s = db_->prepare("UPDATE gog_extras SET unavailable = 1 WHERE product_id = ?1 AND extra_id = ?2");
+    ES_TRY(s);
+    ES_TRY(s->bind_text(1, product_id));
+    ES_TRY(s->bind_text(2, extra_id));
+    return run(s);
+}
+
+DbResult<void> GogStore::clear_extras_unavailable(std::string_view product_id) {
+    auto s = db_->prepare("UPDATE gog_extras SET unavailable = 0 WHERE product_id = ?1");
+    ES_TRY(s);
+    ES_TRY(s->bind_text(1, product_id));
+    return run(s);
 }
 
 DbResult<void> GogStore::put_extras(std::string_view product_id, std::span<const GogExtraRow> rows) {

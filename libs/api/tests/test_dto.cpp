@@ -226,10 +226,10 @@ TEST_CASE("DTO round-trip: panel lokalny (konta, kody, urzadzenia, sekrety)", "[
              GogGame{"10", "", std::nullopt, std::nullopt, GogGameState::failed, "blad"}}},
         parse_gog_game_list);
     check_round_trip(
-        GogExtraList{
-            {GogExtraItem{"1207664663", "Wiedzmin 3", "123", "Witcher 3 GOTY Classic Part2", 4'294'967'296,
-                          ExtrasClass::game_version, ExtrasDecision::pending},
-             GogExtraItem{"10", "", "7", "Manual", 0, ExtrasClass::manual, ExtrasDecision::exclude_admin}}},
+        GogExtraList{{GogExtraItem{"1207664663", "Wiedzmin 3", "123", "Witcher 3 GOTY Classic Part2",
+                                   4'294'967'296, ExtrasClass::game_version, ExtrasDecision::pending, false},
+                      GogExtraItem{"10", "", "7", "Manual", 0, ExtrasClass::manual,
+                                   ExtrasDecision::exclude_admin, true}}},
         parse_gog_extra_list);
     check_round_trip(GogExtraDecision{true}, parse_gog_extra_decision);
     check_round_trip(GogExtraDecision{false}, parse_gog_extra_decision);

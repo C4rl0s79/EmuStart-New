@@ -2832,7 +2832,7 @@ components:
           items: {$ref: '#/components/schemas/GogGame'}
     GogExtraItem:
       type: object
-      required: [product_id, title, extra_id, name, size, class, decision]
+      required: [product_id, title, extra_id, name, size, class, decision, unavailable]
       additionalProperties: false
       description: Pozycja extras gry GOG w panelu (5c-12, tylko `admin-local.yaml`); także extras posiadanych DLC gry.
       properties:
@@ -2843,6 +2843,7 @@ components:
         size: {$ref: '#/components/schemas/Bytes'}
         class: {$ref: '#/components/schemas/ExtrasClass'}
         decision: {$ref: '#/components/schemas/ExtrasDecision'}
+        unavailable: {type: boolean, description: 'GOG nie wydaje pliku (5c-14); bez ponawiania do ręcznego pobrania gry.'}
     GogExtraList:
       type: object
       required: [items]

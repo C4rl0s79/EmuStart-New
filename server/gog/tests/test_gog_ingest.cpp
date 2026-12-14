@@ -1268,7 +1268,8 @@ void extras_fixture(Fixture& f, std::string& manual) {
          json::object{{"bonus_content",
                        json::array{ex("1", "Manual", "manuals"), ex("2", "Soundtrack", "audio"),
                                    ex("3", "Goodies pack", "goodies"), ex("4", "Patch 1.1", "goodies"),
-                                   ex("5", "Gra Legacy 1.63", "game add-ons")}}}}});
+                                   ex("5", "Gra Legacy 1.63", "game add-ons"),
+                                   ex("6", "Pusty pakiet DLC", "game add-ons")}}}}});  // bez strony: GOG 404
     f.gog.pages[x_link("1")] = R"({"downlink":")" + x_cdn("manual%20EN.pdf") + R"(","checksum":""})";
     f.gog.pages[x_link("2")] = R"({"downlink":")" + x_cdn("ost.zip") + R"("})";
     f.gog.pages[x_link("3")] = R"({"downlink":")" + x_cdn("setup_goodies.exe") + R"("})";
@@ -1309,6 +1310,10 @@ TEST_CASE("GogIngest extras: dodatki jako root_file w gogx, instalatory i patche
     CHECK(f.col("SELECT decision FROM gog_extras WHERE extra_id = '5'") == "pending");
     CHECK(f.gog.count(x_link("5")) == 0);
     CHECK(f.col("SELECT class FROM gog_extras WHERE extra_id = '1'") == "manual");
+    // 5c-14: GOG nie wydaje pliku → pozycja oznaczona, reszta opublikowana; bez ponawiania przy kolejnym
+    // przebiegu.
+    CHECK(f.col("SELECT unavailable FROM gog_extras WHERE extra_id = '6'") == "1");
+    CHECK(f.gog.count(x_link("6")) == 1);
 
     auto sha = f.store.current_index("gogx:10");
     REQUIRE(sha.has_value());
@@ -1346,6 +1351,7 @@ TEST_CASE("GogIngest extras: dodatki jako root_file w gogx, instalatory i patche
     REQUIRE(f.job(id2).state == ServerJobState::completed);
     CHECK(f.cdn_hits[x_cdn("manual%20EN.pdf")] == hits);
     CHECK(f.col("SELECT COUNT(*) FROM package_versions WHERE package_id = 'gogx:10'") == "1");
+    CHECK(f.gog.count(x_link("6")) == 1);
 
     // Plik zmieniony poza serwerem: zakres nie przechodzi, po oznaczeniu chunk nie jest serwowany.
     {

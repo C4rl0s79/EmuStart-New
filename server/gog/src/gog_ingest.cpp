@@ -1559,7 +1559,7 @@ JobStep GogIngest::extras(app::JobContext& ctx, const std::string& pid) {
         json::array want;
         for (const GogExtra& e : *list) {
             const auto row = std::ranges::find(*now_rows, e.id, &infra::GogExtraRow::extra_id);
-            if (row == now_rows->end() || !domain::included(row->decision)) {
+            if (row == now_rows->end() || !domain::included(row->decision) || row->unavailable) {
                 continue;
             }
             for (const GogExtraFile& f : e.files) {
@@ -1616,6 +1616,13 @@ JobStep GogIngest::extras(app::JobContext& ctx, const std::string& pid) {
         return next();  // ten sam plik GOG (rozmiar z API) już w magazynie
     }
     auto link = api_->downlink(std::string(e.at("link").as_string()));
+    if (!link && link.error() == api::ErrorCode::not_found) {
+        // GOG nie wydaje pliku (5c-14): pozycja oznaczona, reszta extras dalej.
+        if (auto r = gog_.set_extra_unavailable(pid, extra_id); !r) {
+            return retry("baza: " + r.error().message);
+        }
+        return next();
+    }
     if (!link) {
         return fail(pid, link.error(), "downlink extras");
     }
