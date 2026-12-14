@@ -5,6 +5,25 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5e-6 — pobieranie grafik w porcjach, bez blokowania klienta (2026-12-14)
+
+Pierwsza synchronizacja grafik dużej biblioteki (5e-4) szła jednym wywołaniem na wątku roboczym klienta, więc
+ZAINSTALUJ, GRAJ czy ustawienia czekały do końca pobierania.
+
+- `MediaSync`: `plan()` (lista pozycji) i `fetch(pozycje)` (pobranie, zapis, raport) jako osobne kroki; `sync()`
+  zostaje i składa się z nich (testy, jedno miejsce reguły).
+- `ClientCore`: plan raz, potem porcje po 25 grafik, każda w osobnym przebiegu pętli zdarzeń wątku roboczego
+  (`QTimer::singleShot(0)`), więc polecenia z UI wchodzą między porcje. Postęp i ETA jak dotąd; po porcjach
+  ponowny plan (powyżej 5000 pozycji), koniec przy pustym planie albo rundzie bez postępu.
+- Test: `fetch` porcjami daje ten sam wynik co `sync` (pliki, wiersze, raport).
+
+Czego NIE dotyka: serwera, formatu plików i bazy, UI.
+
+**Wykonanie (2026-12-14):** zrobione; debug 661/661, testy `MediaSync` także w ASan, linty czyste. Niesprawdzone:
+czy polecenie z UI rzeczywiście wchodzi między porcje w prawdziwym kliencie (brak testu pętli zdarzeń
+`ClientCore`) i zachowanie paska zadania, gdy w trakcie pobierania grafik rusza instalacja (oba zadania pokazują
+się na zmianę w jednym pasku).
+
 ### Plan: poprawki z przeglądu zgłoszeń (2026-12-14, decyzja użytkownika)
 
 - AUTH-001: rejestracja po weryfikacji hasła (bez blokady bazy) sprawdza też, że hash hasła się nie zmienił;

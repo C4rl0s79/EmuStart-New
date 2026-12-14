@@ -4,6 +4,7 @@
 // sprawdzone z ETag (SHA-256 wariantu), plik `<dir>/<sha256>` (nazwa = identyfikator grafiki, więc
 // `image://es/<sha256>` nie potrzebuje bazy), wiersz w `images`, raport `PUT /devices/me/media`.
 
+#include "es/api/dto.hpp"
 #include "es/cli/app/enrollment.hpp"
 #include "es/db/sqlite.hpp"
 
@@ -12,7 +13,9 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <span>
 #include <string>
+#include <vector>
 
 namespace es::cli::app {
 
@@ -23,8 +26,18 @@ public:
     MediaSync(Session& session, db::Database& db, std::filesystem::path dir) noexcept
         : session_(&session), db_(&db), dir_(std::move(dir)) {}
 
-    // Liczba nowych plików. Pozycja bez wariantu albo ze złym hashem jest pomijana (runda bez pobrań kończy
-    // synchronizację); błąd sieci albo bazy przerywa, następne wywołanie zaczyna od planu.
+    struct Batch {
+        std::size_t reported = 0;    // pozycje zapisane i zgłoszone (nowe pliki i już obecne)
+        std::size_t downloaded = 0;  // nowe pliki
+    };
+
+    // Pozycje do pobrania (najwyżej `kMaxMediaPlanItems`); pusty = urządzenie ma wszystko.
+    [[nodiscard]] ClientResult<std::vector<api::MediaPlanItem>> plan();
+    // Pobranie, zapis i raport części planu (porcje dla wątku z pętlą zdarzeń).
+    [[nodiscard]] ClientResult<Batch> fetch(std::span<const api::MediaPlanItem> items);
+    // Całość: `plan` + `fetch` w rundach; liczba nowych plików. Pozycja bez wariantu albo ze złym hashem jest
+    // pomijana (runda bez zgłoszeń kończy synchronizację); błąd sieci albo bazy przerywa, następne wywołanie
+    // zaczyna od planu.
     [[nodiscard]] ClientResult<std::size_t> sync(const Progress& progress = {});
     // Okładki zapisane lokalnie: game_id → sha256 (hex).
     [[nodiscard]] ClientResult<std::map<std::int64_t, std::string>> covers();

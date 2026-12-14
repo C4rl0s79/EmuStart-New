@@ -73,6 +73,7 @@ private:
     void openSession();
     void publishLibrary(bool force = false);
     void syncMedia();
+    void mediaSlice();
     void pumpEvents();
     void publishSettings();
     void pollPending();
@@ -89,6 +90,14 @@ private:
     std::unique_ptr<cli::infra::LibraryCache> cache_;
     std::unique_ptr<cli::app::LibrarySync> sync_;
     std::unique_ptr<cli::app::MediaSync> media_;
+    // Pobieranie grafik porcjami między poleceniami z UI (5e-6).
+    std::vector<api::MediaPlanItem> media_queue_;
+    std::size_t media_pos_ = 0;
+    std::size_t media_done_ = 0;
+    std::size_t media_reported_ = 0;
+    std::size_t media_downloaded_ = 0;
+    int media_rounds_ = 0;
+    bool media_running_ = false;
     std::unique_ptr<cli::app::PackageInstaller> installer_;
     std::unique_ptr<cli::app::Launcher> launcher_;
     cli::app::WindowsRegistry registry_;

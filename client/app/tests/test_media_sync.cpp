@@ -84,3 +84,36 @@ TEST_CASE("MediaSync: okladki pobrane, sprawdzone, zgloszone; druga synchronizac
     std::filesystem::remove(file.path);
     CHECK(sync.sync().value() == 0);
 }
+
+TEST_CASE("MediaSync: plan i fetch porcjami daja to samo co sync", "[fast][client][media]") {
+    Fixture f;
+    es::db::Database sdb = open_server_db(f);
+    srv::infra::LibraryStore lib(sdb);
+    srv::infra::MediaStore store(f.dir.path / "server" / "media", sdb);
+    std::vector<std::int64_t> games;
+    for (int i = 0; i < 3; ++i) {
+        srv::domain::Game g;
+        g.title = "Gra " + std::to_string(i);
+        g.sort_title = g.title;
+        games.push_back(lib.save_game(g).value().id);
+        const auto m = store.add(webp("okladka-" + std::to_string(i), "bajty-" + std::to_string(i))).value();
+        REQUIRE(store.link(games.back(), api::MediaKind::cover, m, api::MediaSource::gog, true).has_value());
+    }
+
+    app::Session session(enrolled(f), quick());
+    es::db::Database cdb = infra::open_client_db(f.dir.path / "client.sqlite").value();
+    app::MediaSync sync(session, cdb, f.dir.path / "client-images");
+    const auto items = sync.plan().value();
+    REQUIRE(items.size() == 3);
+    std::size_t downloaded = 0;
+    for (std::size_t at = 0; at < items.size();
+         ++at) {  // porcje po jednej, jak kolejne przebiegi pętli zdarzeń
+        const auto b = sync.fetch(std::span(items).subspan(at, 1)).value();
+        CHECK(b.reported == 1);
+        downloaded += b.downloaded;
+    }
+    CHECK(downloaded == 3);
+    CHECK(sync.covers().value().size() == 3);
+    CHECK(sync.plan().value().empty());  // wszystko zgłoszone
+    CHECK(sync.sync().value() == 0);
+}

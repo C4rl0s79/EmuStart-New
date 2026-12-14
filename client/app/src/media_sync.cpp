@@ -56,96 +56,116 @@ bool write_atomic(const std::filesystem::path& file, const std::string& bytes) {
 
 }  // namespace
 
-ClientResult<std::size_t> MediaSync::sync(const Progress& progress) {
+ClientResult<std::vector<api::MediaPlanItem>> MediaSync::plan() {
+    static_assert(api::kMaxMediaPlanItems == 5000, "limit w adresie planu");
+    auto res =
+        session_->send(net::Request{http::verb::get, "/api/v1/me/media-plan?limit=5000", {}, std::nullopt});
+    if (!res) {
+        return std::unexpected(std::move(res.error()));
+    }
+    if (res->result_int() != 200) {
+        return fail(ClientErrc::protocol,
+                    "grafiki: serwer odpowiedział " + std::to_string(res->result_int()));
+    }
+    auto page = api::parse_media_plan_page(res->body());
+    if (!page) {
+        return fail(ClientErrc::protocol, "grafiki: plan spoza kontraktu");
+    }
+    return std::move(page->items);
+}
+
+ClientResult<MediaSync::Batch> MediaSync::fetch(std::span<const api::MediaPlanItem> items) {
     std::error_code ec;
     std::filesystem::create_directories(dir_, ec);
     if (ec) {
         return fail(ClientErrc::storage, "grafiki: nie da się utworzyć katalogu");
     }
+    Batch batch;
+    api::DeviceMediaReport report;
+    for (const api::MediaPlanItem& item : items) {
+        const auto file = dir_ / item.sha256;  // 64 znaki hex sprawdzone w parse_media_plan_page
+        if (!std::filesystem::exists(file, ec)) {
+            auto img = session_->send(net::Request{
+                http::verb::get,
+                "/api/v1/media/" + item.sha256 + "?v=" + std::string(api::to_string(item.variant)),
+                {},
+                std::nullopt});
+            if (!img) {
+                return std::unexpected(std::move(img.error()));
+            }
+            const std::string etag(img->base()[http::field::etag]);
+            const bool ok =
+                img->result_int() == 200 && etag == "\"" + crypto::to_hex(crypto::sha256(img->body())) + "\"";
+            if (!ok) {
+                continue;  // brak wariantu albo uszkodzone bajty: pominięte, plan zaproponuje ponownie
+            }
+            if (!write_atomic(file, img->body())) {
+                return fail(ClientErrc::storage, "grafiki: zapis pliku nie powiódł się");
+            }
+            ++batch.downloaded;
+        }
+        const auto sha = crypto::sha256_from_hex(item.sha256);
+        auto s = db_->prepare(
+            "INSERT INTO images(game_id, kind, sha256, variant, rel_path, source, reported, fetched_at) "
+            "VALUES(?1, ?2, ?3, ?4, ?5, 'server', 0, ?6) ON CONFLICT(game_id, kind) DO UPDATE SET "
+            "sha256 = excluded.sha256, variant = excluded.variant, rel_path = excluded.rel_path, "
+            "source = excluded.source, reported = 0, fetched_at = excluded.fetched_at");
+        if (!s || !sha || !s->bind_int(1, item.game_id) || !s->bind_text(2, api::to_string(item.kind)) ||
+            !s->bind_blob(3, std::as_bytes(std::span(*sha))) ||
+            !s->bind_text(4, api::to_string(item.variant)) || !s->bind_text(5, "images/" + item.sha256) ||
+            !s->bind_int(6, now_ms())) {
+            return fail(ClientErrc::storage, "grafiki: zapis wiersza");
+        }
+        if (auto r = s->step(); !r) {
+            return from_db(r.error());
+        }
+        report.items.push_back({item.game_id, item.kind, item.sha256, api::MediaFetchSource::server});
+    }
+    batch.reported = report.items.size();
+    for (std::size_t at = 0; at < report.items.size(); at += api::kMaxDeviceMediaItems) {
+        api::DeviceMediaReport part;
+        const auto end = std::min(report.items.size(), at + api::kMaxDeviceMediaItems);
+        part.items.assign(report.items.begin() + static_cast<std::ptrdiff_t>(at),
+                          report.items.begin() + static_cast<std::ptrdiff_t>(end));
+        auto put = session_->send(
+            net::Request{http::verb::put, "/api/v1/devices/me/media", api::to_json(part), std::nullopt});
+        if (!put) {
+            return std::unexpected(std::move(put.error()));
+        }
+        if (put->result_int() != 204) {
+            return fail(ClientErrc::protocol,
+                        "grafiki: raport odrzucony (" + std::to_string(put->result_int()) + ")");
+        }
+    }
+    if (auto r = db_->execute("UPDATE images SET reported = 1 WHERE reported = 0"); !r) {
+        return from_db(r.error());
+    }
+    return batch;
+}
+
+ClientResult<std::size_t> MediaSync::sync(const Progress& progress) {
     std::size_t fetched = 0;
     std::size_t done = 0;
     for (int round = 0; round < kMaxRounds; ++round) {
-        auto res = session_->send(net::Request{http::verb::get, "/api/v1/me/media-plan", {}, std::nullopt});
-        if (!res) {
-            return std::unexpected(std::move(res.error()));
+        auto items = plan();
+        if (!items) {
+            return std::unexpected(std::move(items.error()));
         }
-        if (res->result_int() != 200) {
-            return fail(ClientErrc::protocol,
-                        "grafiki: serwer odpowiedział " + std::to_string(res->result_int()));
-        }
-        auto plan = api::parse_media_plan_page(res->body());
-        if (!plan) {
-            return fail(ClientErrc::protocol, "grafiki: plan spoza kontraktu");
-        }
-        if (plan->items.empty()) {
+        if (items->empty()) {
             break;
         }
-        const std::size_t total = done + plan->items.size();
-        api::DeviceMediaReport report;
-        for (const api::MediaPlanItem& item : plan->items) {
-            const auto file = dir_ / item.sha256;  // 64 znaki hex sprawdzone w parse_media_plan_page
-            if (!std::filesystem::exists(file, ec)) {
-                auto img = session_->send(net::Request{
-                    http::verb::get,
-                    "/api/v1/media/" + item.sha256 + "?v=" + std::string(api::to_string(item.variant)),
-                    {},
-                    std::nullopt});
-                if (!img) {
-                    return std::unexpected(std::move(img.error()));
-                }
-                const std::string etag(img->base()[http::field::etag]);
-                const bool ok = img->result_int() == 200 &&
-                                etag == "\"" + crypto::to_hex(crypto::sha256(img->body())) + "\"";
-                if (!ok) {
-                    ++done;  // brak wariantu albo uszkodzone bajty: pominięte, plan zaproponuje ponownie
-                    continue;
-                }
-                if (!write_atomic(file, img->body())) {
-                    return fail(ClientErrc::storage, "grafiki: zapis pliku nie powiódł się");
-                }
-                ++fetched;
-            }
-            const auto sha = crypto::sha256_from_hex(item.sha256);
-            auto s = db_->prepare(
-                "INSERT INTO images(game_id, kind, sha256, variant, rel_path, source, reported, fetched_at) "
-                "VALUES(?1, ?2, ?3, ?4, ?5, 'server', 0, ?6) ON CONFLICT(game_id, kind) DO UPDATE SET "
-                "sha256 = excluded.sha256, variant = excluded.variant, rel_path = excluded.rel_path, "
-                "source = excluded.source, reported = 0, fetched_at = excluded.fetched_at");
-            if (!s || !sha || !s->bind_int(1, item.game_id) || !s->bind_text(2, api::to_string(item.kind)) ||
-                !s->bind_blob(3, std::as_bytes(std::span(*sha))) ||
-                !s->bind_text(4, api::to_string(item.variant)) || !s->bind_text(5, "images/" + item.sha256) ||
-                !s->bind_int(6, now_ms())) {
-                return fail(ClientErrc::storage, "grafiki: zapis wiersza");
-            }
-            if (auto r = s->step(); !r) {
-                return from_db(r.error());
-            }
-            report.items.push_back({item.game_id, item.kind, item.sha256, api::MediaFetchSource::server});
-            ++done;
-            if (progress) {
-                progress(done, total);
-            }
+        const std::size_t total = done + items->size();
+        auto batch = fetch(*items);
+        if (!batch) {
+            return std::unexpected(std::move(batch.error()));
         }
-        if (report.items.empty()) {
+        fetched += batch->downloaded;
+        done += items->size();
+        if (progress) {
+            progress(done, total);
+        }
+        if (batch->reported == 0) {
             break;  // nic nowego w tej rundzie: pozostałe pozycje są niedostępne
-        }
-        for (std::size_t at = 0; at < report.items.size(); at += api::kMaxDeviceMediaItems) {
-            api::DeviceMediaReport part;
-            const auto end = std::min(report.items.size(), at + api::kMaxDeviceMediaItems);
-            part.items.assign(report.items.begin() + static_cast<std::ptrdiff_t>(at),
-                              report.items.begin() + static_cast<std::ptrdiff_t>(end));
-            auto put = session_->send(
-                net::Request{http::verb::put, "/api/v1/devices/me/media", api::to_json(part), std::nullopt});
-            if (!put) {
-                return std::unexpected(std::move(put.error()));
-            }
-            if (put->result_int() != 204) {
-                return fail(ClientErrc::protocol,
-                            "grafiki: raport odrzucony (" + std::to_string(put->result_int()) + ")");
-            }
-        }
-        if (auto r = db_->execute("UPDATE images SET reported = 1 WHERE reported = 0"); !r) {
-            return from_db(r.error());
         }
     }
     return fetched;
