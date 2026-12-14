@@ -100,6 +100,12 @@ void AppState::startCore(const std::filesystem::path& root) {
         emit gameChanged();
     });
     connect(core_, &ClientCore::jobProgress, this, [this](const QString& title, double done, double total) {
+        if (!job_active_ || title != job_title_) {
+            eta_.reset();  // nowe zadanie albo etap: tempo liczone od nowa
+            eta_clock_.start();
+        }
+        const auto eta = eta_.update(static_cast<double>(eta_clock_.elapsed()) / 1000.0, done, total);
+        job_eta_ = eta ? *eta : -1;
         job_active_ = true;
         job_title_ = title;
         job_done_ = done;

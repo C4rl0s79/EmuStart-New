@@ -5,9 +5,11 @@
 // ukryty, a mysz nie steruje. Polecenia idą kolejką do `ClientCore` na wątku roboczym; QML nigdy nie blokuje
 // (ARCHITECTURE §5).
 
+#include "es/cli/app/eta.hpp"
 #include "es/ui/client_core.hpp"
 #include "es/ui/library_model.hpp"
 
+#include <QElapsedTimer>
 #include <QObject>
 #include <QQmlEngine>
 #include <QString>
@@ -38,6 +40,8 @@ class AppState : public QObject {
     Q_PROPERTY(QString jobTitle READ jobTitle NOTIFY jobChanged)
     Q_PROPERTY(double jobDone READ jobDone NOTIFY jobChanged)
     Q_PROPERTY(double jobTotal READ jobTotal NOTIFY jobChanged)
+    // Sekundy do końca bieżącego etapu; −1 = jeszcze nieznane.
+    Q_PROPERTY(double jobEta READ jobEta NOTIFY jobChanged)
     // Wynik ostatniego zadania (błąd albo pusty).
     Q_PROPERTY(QString jobMessage READ jobMessage NOTIFY jobChanged)
     // Ustawienia: profile (desktop/tv), interval (daily/weekly), policy (ask/auto).
@@ -75,6 +79,7 @@ public:
     [[nodiscard]] QString jobTitle() const { return job_title_; }
     [[nodiscard]] double jobDone() const noexcept { return job_done_; }
     [[nodiscard]] double jobTotal() const noexcept { return job_total_; }
+    [[nodiscard]] double jobEta() const noexcept { return job_eta_; }
     [[nodiscard]] QString jobMessage() const { return job_message_; }
     [[nodiscard]] QVariantMap settings() const { return settings_; }
     [[nodiscard]] QString updatesSummary() const { return updates_summary_; }
@@ -133,6 +138,9 @@ private:
     QString job_title_;
     double job_done_ = 0;
     double job_total_ = 0;
+    double job_eta_ = -1;
+    es::cli::app::Eta eta_;
+    QElapsedTimer eta_clock_;
     QString job_message_;
     QVariantMap settings_{{QStringLiteral("profile"), QStringLiteral("desktop")},
                           {QStringLiteral("interval"), QStringLiteral("daily")},
