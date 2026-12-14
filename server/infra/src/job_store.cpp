@@ -380,7 +380,8 @@ DbResult<bool> JobStore::any_active(std::span<const api::ServerJobKind> kinds) {
 
 DbResult<int> JobStore::recover_running(UnixMs now) {
     auto s = db_->prepare(
-        "UPDATE jobs SET state = 'queued', next_run_at = ?1, updated_at = ?1 WHERE state = 'running'");
+        "UPDATE jobs SET state = 'queued', next_run_at = min(next_run_at, ?1), updated_at = ?1 "
+        "WHERE state = 'running'");  // restart serwera nie oddaje miejsca w kolejce
     ES_TRY(s);
     ES_TRY(s->bind_int(1, now));
     ES_TRY(run(s));

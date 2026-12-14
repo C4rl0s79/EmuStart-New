@@ -171,6 +171,18 @@ TEST_CASE("JobStore: kolejna paczka zachowuje miejsce w kolejce, opoznienie je o
     CHECK(claimed->id == second);
 }
 
+TEST_CASE("JobStore: restart serwera w trakcie pobierania nie oddaje miejsca w kolejce", "[fast][jobs]") {
+    Database db = migrated();
+    JobStore store(db);
+    const Id first = store.enqueue(ServerJobKind::gog_ingest, "1", 0, 10, 10).value();
+    REQUIRE(store.claim_due(100).value().value().id == first);
+    const Id second = store.enqueue(ServerJobKind::gog_ingest, "2", 0, 200, 200).value();  // dodana w trakcie
+    CHECK(store.recover_running(1'000).value() == 1);
+    CHECK(store.claim_due(1'000).value().value().id == first);
+    REQUIRE(store.complete(first, 1'100).value());
+    CHECK(store.claim_due(1'100).value().value().id == second);
+}
+
 TEST_CASE("JobStore: anulowane w trakcie paczki zostaje anulowane", "[fast][jobs]") {
     Database db = migrated();
     JobStore store(db);

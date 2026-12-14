@@ -37,8 +37,11 @@ class GogLibrary;
 
 class GogIngest {
 public:
-    static constexpr std::size_t kBatchFiles = 256;
-    static constexpr std::uint64_t kBatchBytes = std::uint64_t{256} << 20U;  // suma `csize` chunków paczki
+    // Między paczkami sieć stoi ok. 2–3 s (zapis do bazy, opis gry, podpisane adresy): przy 256 MB i ~85 MB/s
+    // średnio ~35 MB/s (pomiar 2026-12-14), przy 1 GB przerwa to ok. 1/5 czasu. Pauza/anulowanie czekają na
+    // koniec paczki.
+    static constexpr std::size_t kBatchFiles = 1024;
+    static constexpr std::uint64_t kBatchBytes = std::uint64_t{1} << 30U;  // suma `csize` chunków paczki
     static constexpr std::size_t kParallel = 8;  // plików jednej gry naraz (wymaganie użytkownika 2026-12-14)
     static constexpr std::int64_t kGraceMs = std::int64_t{24} * 3600 * 1000;
 

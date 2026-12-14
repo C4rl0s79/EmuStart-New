@@ -38,6 +38,12 @@ Zmienia:
 Czego NIE dotyka: kolejności zadań o różnym priorytecie, zadań innych niż pobieranie (dostają tę samą kolejkę FIFO),
 klienta, wyglądu panelu (paski postępu i bajty w panelu: osobny krok 5e-14), weryfikacji chunków.
 
+**Uzupełnienie po pomiarze na żywo (2026-12-14):** (1) restart serwera stawiał przerwane pobieranie za grami
+dodanymi później (NWN2 przy 17 z 18 GB za Neverwinter Nights Diamond): `recover_running` zachowuje teraz `next_run_at`
+jak `requeue` (test); (2) pomiar co sekundę: 80–90 MB/s w trakcie paczki, 2–3 s zera między paczkami po 256 MB,
+średnio ~35 MB/s; paczka 1 GB / 1024 pliki (przerwa ok. 1/5 czasu). Wersja release zużywa ok. 0,6 rdzenia przy tej
+szybkości, debug ponad 4.
+
 **Wykonanie (2026-12-14):** debug: 667 szybkich testów zielonych (nowe: kolejka FIFO w `test_job_store`,
 `DbLock::relocked`, keep-alive w `test_public_https`: jedno połączenie na grupę, nowe dla innej grupy, zamknięte przez
 serwer ponowione); ASan: `es_net`, `es_srv_gog`, `es_srv_infra`, `es_srv_app` zielone; clang-tidy na zmienionych
