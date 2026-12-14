@@ -77,7 +77,7 @@ FocusScope {
             required property var modelData
             required property int index
             readonly property bool current: index === table.currentRow
-            width: ListView.view.width
+            width: ListView.view.width - 16  // miejsce na pasek przewijania
             height: 48
             color: current ? Theme.surfaceRaised : (index % 2 === 0 ? Theme.surface : Theme.background)
             border.color: current && table.activeFocus ? Theme.focusRing : "transparent"
@@ -148,6 +148,46 @@ FocusScope {
                         }
                         MouseArea { anchors.fill: parent; onClicked: modelData.run() }
                     }
+                }
+            }
+        }
+    }
+
+    // Pasek przewijania (prośba użytkownika 2026-12-14): widoczny, gdy lista nie mieści się; uchwyt przeciągany,
+    // klik w tor przewija o stronę.
+    Rectangle {
+        id: scrollTrack
+        objectName: "scrollBar"
+        visible: view.contentHeight > view.height
+        anchors.top: view.top
+        anchors.bottom: view.bottom
+        anchors.right: view.right
+        width: 12; radius: 6
+        color: Theme.surface
+        MouseArea {
+            anchors.fill: parent
+            onClicked: (mouse) => {
+                var page = mouse.y < handle.y ? -view.height : mouse.y > handle.y + handle.height ? view.height : 0
+                view.contentY = Math.max(view.originY, Math.min(view.contentY + page,
+                                         view.originY + view.contentHeight - view.height))
+            }
+        }
+        Rectangle {
+            id: handle
+            x: 2; width: parent.width - 4; radius: 4
+            height: Math.max(32, parent.height * view.visibleArea.heightRatio)
+            y: (parent.height - height) * (view.visibleArea.yPosition / Math.max(0.0001, 1 - view.visibleArea.heightRatio))
+            color: drag.pressed ? Theme.primary : Theme.textMuted
+            MouseArea {
+                id: drag
+                anchors.fill: parent
+                property real grab: 0
+                onPressed: (mouse) => { grab = mouse.y }
+                onPositionChanged: (mouse) => {
+                    var room = scrollTrack.height - handle.height
+                    if (room <= 0) return
+                    var y = Math.max(0, Math.min(room, handle.y + mouse.y - grab))
+                    view.contentY = view.originY + (view.contentHeight - view.height) * y / room
                 }
             }
         }

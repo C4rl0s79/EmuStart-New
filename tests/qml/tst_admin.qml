@@ -258,6 +258,34 @@ TestCase {
         AdminState.setSection("goggames", [])
     }
 
+    function test_game_search_and_scrollbar() {
+        var many = []
+        for (var i = 0; i < 60; ++i)
+            many.push({title: "Gra " + i, productId: String(i), build: "—", size: "—", state: "not_ingested",
+                       stateText: "nie pobrana", downloaded: false})
+        many.push({title: "Wiedźmin 3: Dziki Gon", productId: "w3", build: "—", size: "—", state: "not_ingested",
+                   stateText: "nie pobrana", downloaded: false})
+        AdminState.setSection("goggames", many)
+        win.section = win.sections.findIndex(function (s) { return s.key === "goggames" })
+        var table = findChild(win.contentItem, "table_goggames")
+        var bar = findChild(table, "scrollBar")
+        verify(bar !== null)
+        tryCompare(bar, "visible", true)  // 61 wierszy nie mieści się w oknie
+        var search = findChild(win.contentItem, "gameSearch")
+        verify(search !== null)
+        search.text = "WIEDZMIN dziki"  // bez wielkości liter i polskich znaków, słowa w dowolnym miejscu
+        compare(table.rows.length, 1)
+        compare(table.rows[0].productId, "w3")
+        search.text = "gra 5"
+        compare(table.rows.length, 15)  // słowa osobno: "5" w "Gra 5", "Gra 15"…"Gra 45", "Gra 50"…"Gra 59"
+        search.text = "nie ma takiej"
+        compare(table.rows.length, 0)
+        search.text = ""
+        compare(table.rows.length, 61)
+        AdminState.setSection("goggames", [])
+        win.section = 0
+    }
+
     function test_gog_game_actions() {
         AdminState.setSection("goggames", [{title: "Wiedźmin", productId: "1207664663", build: "111", size: "3.0 GB",
                                             state: "ingested", stateText: "pobrana", downloaded: true},
