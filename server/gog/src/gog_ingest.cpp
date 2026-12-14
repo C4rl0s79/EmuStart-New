@@ -552,6 +552,9 @@ GogResult<const GogIngest::Work*> GogIngest::load(app::JobContext& ctx, const st
         w.install_dir = meta->install_dir;
         w.title = pid;
         for (const auto& [p, name] : meta->product_names) {
+            if (!name.empty()) {
+                w.names[p] = name;
+            }
             if (p == pid && !name.empty()) {
                 w.title = name;
             }
@@ -1309,6 +1312,18 @@ JobStep GogIngest::finish(app::JobContext& ctx, const std::string& pid) {
     index.release_label = label && *label && !(*label)->empty() ? **label : w.build;
     index.source_type = api::ReleaseSourceType::gog_build;
     index.source_fields = json::object{{"build_id", w.build}};
+    // Nazwy DLC obecnych w jednostkach (5c-8): klient pokazuje je w wyborze DLC.
+    json::object dlc_names;
+    for (const Unit& u : w.units) {
+        const std::string& p = u.depot.product_id;
+        if (u.redist.empty() && p != pid && !p.empty()) {
+            const auto name = w.names.find(p);
+            dlc_names[p] = name != w.names.end() ? name->second : p;
+        }
+    }
+    if (!dlc_names.empty()) {
+        index.source_fields["dlc_names"] = std::move(dlc_names);
+    }
     index.install_dir = w.install_dir;
     std::size_t at = 0;
     for (const Unit& u : w.units) {

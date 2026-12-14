@@ -1,8 +1,12 @@
 #include "es/cli/app/game_actions.hpp"
 
+#include "es/manifest/plan.hpp"
+
 #include <boost/beast/http/verb.hpp>
+#include <boost/json.hpp>
 
 #include <algorithm>
+#include <map>
 #include <set>
 #include <utility>
 
@@ -21,7 +25,13 @@ ClientResult<std::string> need_package(const GameView& game) {
     return *game.package;
 }
 
+namespace json = boost::json;
+
 }  // namespace
+
+// Języki gracza z indeksu (pierwszy = główny) z domyślnymi DLC; bez trafień = wybór domyślny.
+manifest::Selection chosen_languages(const manifest::EsIndex& index,
+                                     const std::vector<std::string>& languages);
 
 manifest::Selection default_selection(const manifest::EsIndex& index) {
     std::set<std::string> langs;
@@ -39,7 +49,52 @@ manifest::Selection default_selection(const manifest::EsIndex& index) {
     if (!s.primary_language.empty()) {
         s.languages = {s.primary_language};
     }
+    for (const DlcView& d : index_dlcs(index)) {
+        s.dlcs.push_back(d.product_id);
+    }
     return s;
+}
+
+std::vector<DlcView> index_dlcs(const manifest::EsIndex& index) {
+    const std::string base = manifest::base_product(index);
+    if (base.empty()) {
+        return {};
+    }
+    const json::object* names = nullptr;
+    if (const auto* n = index.source_fields.if_contains("dlc_names"); n != nullptr && n->is_object()) {
+        names = &n->as_object();
+    }
+    // Rozmiar w domyślnym języku (jak przy instalacji bez wyboru), tylko Windows.
+    std::set<std::string> langs;
+    for (const manifest::IndexUnit& u : index.units) {
+        langs.insert(u.languages.begin(), u.languages.end());
+    }
+    const auto en =
+        std::ranges::find_if(langs, [](const std::string& l) { return l == "en" || l.starts_with("en-"); });
+    const std::string lang = en != langs.end() ? *en : langs.empty() ? std::string{} : *langs.begin();
+    std::map<std::string, DlcView> by_id;
+    for (const manifest::IndexUnit& u : index.units) {
+        if (!u.product_id || *u.product_id == base) {
+            continue;
+        }
+        DlcView& d = by_id[*u.product_id];
+        if (d.product_id.empty()) {
+            d.product_id = *u.product_id;
+            const json::value* name = names != nullptr ? names->if_contains(*u.product_id) : nullptr;
+            d.title = name != nullptr && name->is_string() ? std::string(name->as_string()) : *u.product_id;
+        }
+        if ((!u.os || *u.os == "windows") &&
+            (u.languages.empty() || std::ranges::find(u.languages, lang) != u.languages.end())) {
+            d.size += u.size;
+        }
+    }
+    std::vector<DlcView> out;
+    out.reserve(by_id.size());
+    for (auto& [id, d] : by_id) {
+        out.push_back(std::move(d));
+    }
+    std::ranges::sort(out, [](const DlcView& a, const DlcView& b) { return a.title < b.title; });
+    return out;
 }
 
 std::vector<std::string> index_languages(const manifest::EsIndex& index) {
@@ -61,6 +116,21 @@ std::vector<std::string> index_languages(const manifest::EsIndex& index) {
 }
 
 manifest::Selection chosen_selection(const manifest::EsIndex& index,
+                                     const std::vector<std::string>& languages,
+                                     const std::optional<std::vector<std::string>>& dlcs) {
+    manifest::Selection s = chosen_languages(index, languages);
+    if (dlcs) {
+        s.dlcs.clear();
+        for (const DlcView& d : index_dlcs(index)) {
+            if (std::ranges::find(*dlcs, d.product_id) != dlcs->end()) {
+                s.dlcs.push_back(d.product_id);
+            }
+        }
+    }
+    return s;
+}
+
+manifest::Selection chosen_languages(const manifest::EsIndex& index,
                                      const std::vector<std::string>& languages) {
     const std::vector<std::string> known = index_languages(index);
     manifest::Selection s;
@@ -74,6 +144,7 @@ manifest::Selection chosen_selection(const manifest::EsIndex& index,
         return default_selection(index);
     }
     s.primary_language = s.languages.front();
+    s.dlcs = default_selection(index).dlcs;
     return s;
 }
 
@@ -125,11 +196,20 @@ ClientResult<GameView> GameActions::view(std::int64_t game_id) {
         }
     }
     // Wybór języków tylko przed instalacją; brak indeksu (serwer bez wersji) = bez wyboru, błąd pokaże
-    // instalacja.
-    if (v.package && v.state == PackageState::none) {
+    // instalacja. DLC przed instalacją (wszystkie zaznaczone) i po niej (zaznaczone z zapisu).
+    if (v.package && (v.state == PackageState::none ||
+                      (v.state == PackageState::installed && v.package->starts_with("gog:")))) {
         if (auto index = installer_->index_of(*v.package); index) {
-            if (auto langs = index_languages(*index); langs.size() > 1) {
+            if (auto langs = index_languages(*index); langs.size() > 1 && v.state == PackageState::none) {
                 v.languages = std::move(langs);
+            }
+            v.dlcs = index_dlcs(*index);
+            if (v.state == PackageState::installed) {
+                if (auto saved = installer_->selection(*v.package); saved && *saved) {
+                    for (DlcView& d : v.dlcs) {
+                        d.selected = std::ranges::find((*saved)->dlcs, d.product_id) != (*saved)->dlcs.end();
+                    }
+                }
             }
         }
     }
@@ -279,9 +359,32 @@ ClientResult<void> GameActions::run_redists(const std::vector<std::string>& deps
     return {};
 }
 
+ClientResult<void> GameActions::choose_dlcs(const GameView& game, const std::vector<std::string>& dlcs,
+                                            const InstallOptions& options) {
+    auto pkg = need_package(game);
+    if (!pkg) {
+        return std::unexpected(std::move(pkg.error()));
+    }
+    if (game.state != PackageState::installed) {
+        return fail(ClientErrc::protocol, "DLC: gra nie jest zainstalowana");
+    }
+    auto index = installer_->index_of(*pkg);
+    if (!index) {
+        return std::unexpected(std::move(index.error()));
+    }
+    auto saved = installer_->selection(*pkg);
+    if (!saved) {
+        return std::unexpected(std::move(saved.error()));
+    }
+    manifest::Selection selection = saved->value_or(default_selection(*index));
+    selection.dlcs = chosen_selection(*index, {}, dlcs).dlcs;
+    return installer_->reselect(*pkg, selection, options);
+}
+
 ClientResult<void> GameActions::install(const GameView& game, const InstallOptions& options,
                                         const std::vector<std::string>& languages, bool with_extras,
-                                        const std::vector<std::string>& extras_skipped) {
+                                        const std::vector<std::string>& extras_skipped,
+                                        const std::optional<std::vector<std::string>>& dlcs) {
     auto pkg = need_package(game);
     if (!pkg) {
         return std::unexpected(std::move(pkg.error()));
@@ -291,7 +394,7 @@ ClientResult<void> GameActions::install(const GameView& game, const InstallOptio
     if (!index) {
         return std::unexpected(std::move(index.error()));
     }
-    const manifest::Selection selection = chosen_selection(*index, languages);
+    const manifest::Selection selection = chosen_selection(*index, languages, dlcs);
     std::vector<std::string> deps;
     if (gog) {
         deps = index->requires_;

@@ -5,6 +5,31 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-8 — DLC w kliencie: wybór przy instalacji, zmiana w zainstalowanej grze, długie listy (2026-12-14)
+
+Użytkownik chciał sprawdzić, czy klient poprawnie pobiera DLC i jak wyświetla długie listy DLC. Kod pokazał, że
+klient DLC w ogóle nie instaluje (`default_selection`: „bez DLC”, okno instalacji ma tylko języki i extras), indeks
+gry nie ma nazw DLC (tylko `product_id` jednostek), a okno wyboru (`OptionsDialog`) przy długiej liście ucina
+pozycje i przyciski (stała wysokość z `clip`, bez przewijania). Decyzje użytkownika (2026-12-14): domyślnie
+**wszystkie posiadane DLC**; w tym kroku także **zmiana DLC w zainstalowanej grze**.
+
+Zmienia:
+- serwer (`GogIngest`): indeks gry dostaje `release.source.dlc_names` = {product_id DLC → nazwa z meta buildu}
+  (tylko DLC obecne w jednostkach); `docs/spec/es-manifest-v1.md`. Gry pobrane wcześniej dostaną nazwy po
+  NAPRAW w panelu (ponowne opublikowanie; chunki są już w magazynie);
+- klient (`game_actions`): `default_selection` = wszystkie DLC indeksu; `chosen_selection(index, languages, dlcs)`;
+  `GameView::dlcs` (id, nazwa, rozmiar dla Windows, zaznaczone — z zapisu przy zainstalowanej grze);
+  `install(…, dlcs)`; nowe `choose_dlcs(game, dlcs)` = `reselect` (brakujące pliki DLC dociągnięte, odznaczone
+  usunięte przez dziennik, wybór zapisany); skrypt finalizacji GOG nadal tylko gry (DLC bez własnych skryptów);
+- UI klienta: w oknie instalacji sekcja „DLC (N)”; przycisk „DLC…” przy zainstalowanej grze GOG z DLC
+  (ZAPISZ WYBÓR, uwaga: odznaczone DLC zostaną usunięte z dysku); `OptionsDialog`: sekcje w przewijanym obszarze
+  z paskiem przewijania, fokus zawsze w widoku, przycisk WSZYSTKIE/ŻADNE w sekcjach z wieloma pozycjami,
+  przyciski okna zawsze widoczne;
+- testy: wybór domyślny z DLC, `choose_dlcs` dodaje i usuwa pliki DLC, nazwy DLC w indeksie, QML: sekcja DLC,
+  przewijanie długiej listy.
+
+Czego NIE dotyka: serwera poza nazwami DLC w indeksie, panelu, kolejności i pobierania GOG, skryptów finalizacji
+DLC, extras (poza wspólnym oknem).
 ### Plan: przegląd #2 — ponowienia żądań, DNS, wyjątki, manifest instalacji, harmonogram aktualizacji (2026-12-14)
 
 Weryfikacja zgłoszeń przeglądu #2 (commit 7458abb) na aktualnym kodzie: wszystkie potwierdzone, FILE-004

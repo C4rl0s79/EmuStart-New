@@ -81,6 +81,7 @@ private:
         std::string build;
         std::string install_dir;
         std::string title;
+        std::map<std::string, std::string> names;       // produkt (gra, DLC) → nazwa z meta buildu
         std::vector<Unit> units;                        // posortowane po key
         std::vector<std::vector<CdnChunk>> containers;  // kontenery SFC depotów (`CdnFile::container`)
         std::vector<std::pair<std::size_t, std::size_t>> order;  // (unit, plik) w kolejności `files.bin`

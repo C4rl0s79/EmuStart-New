@@ -178,7 +178,8 @@ struct Fixture {
         {"clientId", "123"},
         {"clientSecret", "sekret-gry"},
         {"dependencies", json::array{"MSVC2017"}},
-        {"products", json::array{json::object{{"productId", "10"}, {"name", "Gra"}}}},
+        {"products", json::array{json::object{{"productId", "10"}, {"name", "Gra"}},
+                                 json::object{{"productId", "20"}, {"name", "Dodatek"}}}},
         {"depots",
          json::array{
              json::object{{"productId", "10"},
@@ -342,6 +343,8 @@ TEST_CASE("GogIngest: pelne pobranie gry z posiadanym DLC, bez nieposiadanego", 
     CHECK(idx.release_label == "1.0.2");
     CHECK(idx.install_dir == "Gra Testowa");
     CHECK(idx.source_fields.at("build_id").as_string() == "111");
+    // 5c-8: nazwy DLC obecnych w pakiecie (30 nieposiadane: brak), bez gry i zależności.
+    CHECK(idx.source_fields.at("dlc_names") == json::value(json::object{{"20", "Dodatek"}}));
     REQUIRE(idx.units.size() == 2);  // gra i DLC 20; DLC 30 nieposiadane
     std::map<std::string, es::manifest::EsManifest> by_product;
     for (const auto& u : idx.units) {
