@@ -198,3 +198,64 @@ TEST_CASE("GameActions: dwie gry z ta sama zaleznoscia gogr - redist raz, pliki 
     REQUIRE_OK(c.actions.uninstall(c.actions.view(eight).value()));
     CHECK_FALSE(fs::exists(redist));  // ostatnia gra: pliki zależności usunięte
 }
+
+TEST_CASE("GameActions: extras przed gra, przeniesienie do gry, zostawienie i usuniecie przy deinstalacji",
+          "[fast][client]") {
+    Fixture f;
+    fs::create_directories(f.dir.path / "klient" / "data");
+    publish(f, {{"game.exe", {"gra"}}}, "1");
+    publish(f, {{"extras/manual.pdf", {"podrecznik"}}}, "1", 60'000, "gogx:7");
+    const auto game_id = add_game(f, "Gra testowa", std::string("7"));
+    Client c(f);
+    const fs::path in_extras = c.root.root / "extras" / "Gra" / "extras" / "manual.pdf";
+    const fs::path in_game = c.root.root / "games" / "Gra" / "extras" / "manual.pdf";
+
+    auto v = c.actions.view(game_id).value();
+    REQUIRE(v.extras == std::optional<std::string>("gogx:7"));
+    CHECK_FALSE(v.extras_installed);
+    CHECK(v.extras_bytes == std::string("podrecznik").size());
+
+    // Gra niezainstalowana: extras/<Gra>.
+    REQUIRE_OK(c.actions.install_extras(v));
+    CHECK(read_file(in_extras) == "podrecznik");
+    v = c.actions.view(game_id).value();
+    CHECK(v.extras_installed);
+    CHECK(v.extras_dir == c.root.root / "extras" / "Gra" / "extras");
+
+    // Instalacja gry przenosi extras do jej katalogu.
+    REQUIRE_OK(c.actions.install(v));
+    CHECK(read_file(in_game) == "podrecznik");
+    CHECK_FALSE(fs::exists(c.root.root / "extras" / "Gra"));
+    v = c.actions.view(game_id).value();
+    CHECK(v.extras_dir == c.root.root / "games" / "Gra" / "extras");
+
+    // Odinstalowanie z zostawieniem extras: wracają do extras/<Gra>, gra znika.
+    REQUIRE_OK(c.actions.uninstall(v, true));
+    CHECK(read_file(in_extras) == "podrecznik");
+    CHECK_FALSE(fs::exists(c.root.root / "games" / "Gra"));
+    CHECK(c.installer.verify("gogx:7").value().empty());
+
+    // Ponowna instalacja z extras już na dysku, potem odinstalowanie bez zostawiania: nic nie zostaje.
+    v = c.actions.view(game_id).value();
+    REQUIRE_OK(c.actions.install(v, {}, {}, true));
+    CHECK(fs::exists(in_game));
+    REQUIRE_OK(c.actions.uninstall(c.actions.view(game_id).value(), false));
+    CHECK_FALSE(fs::exists(c.root.root / "games" / "Gra"));
+    CHECK_FALSE(fs::exists(c.root.root / "extras" / "Gra"));
+    CHECK_FALSE(c.actions.view(game_id).value().extras_installed);
+}
+
+TEST_CASE("GameActions: instalacja z extras pobiera je po grze", "[fast][client]") {
+    Fixture f;
+    fs::create_directories(f.dir.path / "klient" / "data");
+    publish(f, {{"game.exe", {"gra"}}}, "1");
+    publish(f, {{"extras/mapa.zip", {"mapa"}}}, "1", 60'000, "gogx:7");
+    const auto game_id = add_game(f, "Gra testowa", std::string("7"));
+    Client c(f);
+    std::vector<std::string> stages;
+    app::InstallOptions opts;
+    opts.stage = [&](const std::string& s) { stages.push_back(s); };
+    REQUIRE_OK(c.actions.install(c.actions.view(game_id).value(), opts, {}, true));
+    CHECK(read_file(c.root.root / "games" / "Gra" / "extras" / "mapa.zip") == "mapa");  // archiwum bez zmian
+    CHECK(stages.back() == "Extras");
+}

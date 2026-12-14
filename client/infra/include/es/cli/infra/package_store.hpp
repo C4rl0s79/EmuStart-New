@@ -64,6 +64,8 @@ public:
     [[nodiscard]] db::DbResult<std::optional<InstalledPackage>> find(const std::string& package_id);
     // Wpis pakietu i jego zadania.
     [[nodiscard]] db::DbResult<void> remove(const std::string& package_id);
+    // Nowy katalog pakietu (po przeniesieniu plików).
+    [[nodiscard]] db::DbResult<void> set_rel_dir(const std::string& package_id, const std::string& rel_dir);
     // Pakiety w stanie `installed`, po `package_id`.
     [[nodiscard]] db::DbResult<std::vector<PackageRef>> installed();
 

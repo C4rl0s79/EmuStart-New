@@ -258,6 +258,14 @@ db::DbResult<void> PackageStore::remove(const std::string& package_id) {
     return tx->commit();
 }
 
+db::DbResult<void> PackageStore::set_rel_dir(const std::string& package_id, const std::string& rel_dir) {
+    auto s = db_->prepare("UPDATE packages_installed SET rel_dir = ?2 WHERE package_id = ?1");
+    if (!s || !s->bind_text(1, package_id) || !s->bind_text(2, rel_dir)) {
+        return std::unexpected(bind_error());
+    }
+    return run(s);
+}
+
 db::DbResult<std::vector<PackageRef>> PackageStore::installed() {
     auto s = db_->prepare(
         "SELECT package_id, index_sha256 FROM packages_installed WHERE state = 'installed' ORDER BY "

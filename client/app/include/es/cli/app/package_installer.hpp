@@ -52,6 +52,9 @@ public:
     [[nodiscard]] ClientResult<std::vector<std::string>> verify(const std::string& package_id);
     // Usuwa pliki manifestu (bez `keep`) i puste katalogi, potem wpis w bazie.
     [[nodiscard]] ClientResult<void> uninstall(const std::string& package_id);
+    // Przenosi pliki zainstalowanego pakietu do `<root>/<rel_dir>` (ten sam wolumin: zmiana nazwy) i zapisuje
+    // nowy katalog. Ścieżki sprawdzone przed pierwszym ruchem; brakujący plik pominięty (pokaże `verify`).
+    [[nodiscard]] ClientResult<void> relocate(const std::string& package_id, const std::string& rel_dir);
 
     // `POST /updates/check` dla zainstalowanych pakietów (paczki po 1000, ARCHITECTURE §6.3 pkt 2).
     [[nodiscard]] ClientResult<api::UpdateCheckResponse> check();

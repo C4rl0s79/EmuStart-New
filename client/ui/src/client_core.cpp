@@ -5,6 +5,7 @@
 #include "es/cli/infra/device_file.hpp"
 
 #include <QDateTime>
+#include <QUrl>
 
 #include <algorithm>
 #include <array>
@@ -377,6 +378,15 @@ void ClientCore::openGame(qint64 gameId) {
         languages.append(qs(l));
     }
     m.insert(QStringLiteral("languages"), languages);
+    // Extras: "" = brak, "available" = na serwerze, "installed" = na dysku (`extrasUrl` otwiera folder).
+    m.insert(QStringLiteral("extras"), !v->extras            ? QString()
+                                       : v->extras_installed ? QStringLiteral("installed")
+                                                             : QStringLiteral("available"));
+    m.insert(QStringLiteral("extrasMb"), static_cast<double>((v->extras_bytes + 999'999) / 1'000'000));
+    m.insert(QStringLiteral("extrasUrl"),
+             v->extras_installed
+                 ? QUrl::fromLocalFile(QString::fromStdWString(v->extras_dir.wstring())).toString()
+                 : QString());
     emit gameLoaded(m);
 }
 
@@ -409,14 +419,21 @@ void ClientCore::runJob(
     openGame(gameId);
 }
 
-void ClientCore::install(qint64 gameId, const QStringList& languages) {
+void ClientCore::install(qint64 gameId, const QStringList& languages, bool withExtras) {
     std::vector<std::string> langs;
     for (const QString& l : languages) {
         langs.push_back(l.toStdString());
     }
     runJob(QStringLiteral("Instalacja"), gameId,
-           [this, &langs](const app::GameView& v, const app::InstallOptions& o) {
-               return actions_->install(v, o, langs);
+           [this, &langs, withExtras](const app::GameView& v, const app::InstallOptions& o) {
+               return actions_->install(v, o, langs, withExtras);
+           });
+}
+
+void ClientCore::installExtras(qint64 gameId) {
+    runJob(QStringLiteral("Pobieranie extras"), gameId,
+           [this](const app::GameView& v, const app::InstallOptions& o) {
+               return actions_->install_extras(v, o);
            });
 }
 
@@ -425,9 +442,11 @@ void ClientCore::repair(qint64 gameId) {
            [this](const app::GameView& v, const app::InstallOptions& o) { return actions_->repair(v, o); });
 }
 
-void ClientCore::uninstall(qint64 gameId) {
+void ClientCore::uninstall(qint64 gameId, bool keepExtras) {
     runJob(QStringLiteral("Odinstalowanie"), gameId,
-           [this](const app::GameView& v, const app::InstallOptions&) { return actions_->uninstall(v); });
+           [this, keepExtras](const app::GameView& v, const app::InstallOptions&) {
+               return actions_->uninstall(v, keepExtras);
+           });
 }
 
 void ClientCore::play(qint64 gameId) {

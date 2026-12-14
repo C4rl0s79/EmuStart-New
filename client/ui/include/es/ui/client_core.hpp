@@ -44,10 +44,11 @@ public slots:
     void enroll(const QString& link, const QString& login, const QString& password,
                 const QString& deviceName);
     void openGame(qint64 gameId);
-    void install(qint64 gameId, const QStringList& languages);
+    void install(qint64 gameId, const QStringList& languages, bool withExtras);
+    void installExtras(qint64 gameId);
     void repair(qint64 gameId);
     void play(qint64 gameId);
-    void uninstall(qint64 gameId);
+    void uninstall(qint64 gameId, bool keepExtras);
     // Klucze: profile (desktop/tv), updates.check_interval (daily/weekly), updates.apply_policy (ask/auto).
     void setSetting(const QString& key, const QString& value);
     void checkUpdatesNow();

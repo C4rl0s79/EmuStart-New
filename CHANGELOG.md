@@ -5,6 +5,31 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5e-5 — extras w kliencie (2026-12-14, decyzje użytkownika z 2026-12-12)
+
+Serwer już podaje extras jako pakiet `gogx:<pid>`: pliki `extras/<nazwa>` czytane wprost z folderu extras
+(`root_file`, chunki po 1 MiB, ADR 0016), więc wznawianie i brak kopii w magazynie są spełnione bez nowej trasy
+z Range (świadome odejście od wariantu z pytania: ta sama właściwość, zero nowego kodu serwera). Pakiet istnieje
+tylko dla extras pobranych przez serwer — to lista pokazywana graczowi (decyzja użytkownika).
+
+- `PackageInstaller::relocate(id, rel_dir)` + `PackageStore::set_rel_dir`: przeniesienie plików pakietu (ten sam
+  wolumin) i zapis nowego katalogu; ścieżki sprawdzone przed ruszeniem czegokolwiek (R4-07).
+- `GameActions`: `GameView` zna extras (`gogx:<pid>`, rozmiar, czy zainstalowane, katalog); `install_extras`
+  do katalogu gry (`games/<Gra>/extras/…`), a dla gry niezainstalowanej do `extras/<Gra>/extras/…`; instalacja gry
+  z opcją „z extras” i przeniesienie wcześniej pobranych extras do katalogu gry; `uninstall(game, keep_extras)`:
+  zostawione extras wracają do `extras/<Gra>`, inaczej są usuwane.
+- UI (`GameDetails`): przełącznik „Z EXTRAS” przy ZAINSTALUJ, akcja „POBIERZ EXTRAS” / „OTWÓRZ EXTRAS” także dla
+  gry niezainstalowanej, przy ODINSTALUJ pytanie „Zostawić extras?”. Postęp i ETA w pasku zadania jak przy grze.
+
+Czego NIE dotyka: serwera, rozpakowywania archiwów (zostają jak są), wyboru pojedynczych plików extras, extras
+gier spoza GOG.
+
+**Wykonanie (2026-12-14):** zrobione; debug 658/658 (nowe: cykl extras przed grą → przeniesienie → zostawienie →
+usunięcie, instalacja z extras; QML: przełącznik, pytanie przy ODINSTALUJ), testy klienta w ASan, clang-tidy i linty
+czyste. Różnica wobec pytania: gra niezainstalowana trzyma pliki w `extras/<Gra>/extras/…` (manifest serwera ma
+przedrostek `extras/`). Niesprawdzone: prawdziwe extras z serwera testowego (duże pliki, wznawianie po przerwie),
+OTWÓRZ EXTRAS w Eksploratorze i wygląd przycisków w GUI.
+
 ### Plan: 5e-4 — klient: lokalna kopia grafik i okładki w bibliotece (2026-12-14, decyzja użytkownika)
 
 - `app::MediaSync`: plan `GET /me/media-plan` w rundach, każda grafika `GET /media/{sha256}?v=`, bajty sprawdzone
