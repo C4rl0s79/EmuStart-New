@@ -223,7 +223,7 @@ struct Fixture {
         exec("INSERT INTO gog_products(product_id, kind, owned) VALUES('10', 'game', 1)");
         exec(
             "INSERT INTO gog_products(product_id, kind, owned, base_product_id) VALUES('20', 'dlc', 1, "
-            "'10')");
+            "'99')");  // 5c-9: DLC przypięte w bibliotece do pakietu sklepu, nie do gry
         exec(
             "INSERT INTO gog_products(product_id, kind, owned, base_product_id) VALUES('30', 'dlc', 0, "
             "'10')");
