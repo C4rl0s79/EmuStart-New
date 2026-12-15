@@ -74,6 +74,8 @@ to obraz z tłem, nie przezroczysty — w kliencie wygląda jak plakietka), gry,
 161 gier bez logo dostaje je przy najbliższej synchronizacji. (4) Tabele panelu: wolne miejsce okna dla pierwszej
 kolumny (`DataTable.firstExtra`), tytuły bez ucinania na szerokim oknie. (5) Błąd kanonicznej postaci manifestu
 pokazuje tekst z bajtami `\xHH` (np. ścieżka pliku Heroes III: HotA), bez zmiany reguły NFC.
+Panel pokazuje tę nazwę pliku w uwagach zadania (zamiast ogólnego „nie udało się odczytać listy plików”); pierwsza
+kolumna zostawia 340 px na przyciski wiersza.
 **Wykonanie (2026-12-15):** fast 694/694, `tst_admin` 21/21, linty i clang-tidy zmienionych plików bez uwag. Nie
 sprawdzono: ręcznie logo produktu w kliencie (wygląd plakietki), która ścieżka HotA łamie NFC (po wdrożeniu).
 

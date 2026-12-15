@@ -10,8 +10,8 @@ FocusScope {
     property var rows: []
     property var columns: []
     // Wolne miejsce szerokiego okna dla pierwszej kolumny (tytuł, nazwa zadania), zamiast ucinać ją przy pustej
-    // prawej części. 160 px zostaje na przyciski akcji wiersza.
-    readonly property real firstExtra: Math.max(0, width - 48 - 160 - columns.reduce(function (s, c) {
+    // prawej części. 340 px zostaje na przyciski akcji wiersza (do dwóch), żeby nie zasłaniały ostatniej kolumny.
+    readonly property real firstExtra: Math.max(0, width - 48 - 340 - columns.reduce(function (s, c) {
         return s + c.width + 16 }, 0))
     property var actions: function (row) { return [] }
     property string emptyText: "Brak pozycji."

@@ -494,6 +494,10 @@ QString AdminState::jobNoteText(const QString& detail) {
             return QString::fromUtf8(r.text);
         }
     }
+    // Nazwa pliku w GOG w postaci odrzucanej przez manifest: pokaż ją, inaczej nie wiadomo, który plik.
+    if (const qsizetype at = detail.indexOf(QStringLiteral("spoza NFC: ")); at >= 0) {
+        return QStringLiteral("GOG podał nazwę pliku w niedozwolonej postaci: ") + detail.mid(at + 11);
+    }
     if (detail.contains(QStringLiteral("manifest")) || detail.contains(QStringLiteral("stan pobierania")) ||
         detail.contains(QStringLiteral("repozytorium")) ||
         detail.contains(QStringLiteral("repository.json")) || detail.contains(QStringLiteral("files.bin")) ||

@@ -245,6 +245,8 @@ TestCase {
         compare(AdminState.activity[0].text,
                 "Pobieranie gry GOG: Kingdom Come: Deliverance — GOG nie odpowiada albo odmówił pobrania pliku; ponowię za chwilę")
         compare(AdminState.jobNoteText("coś nowego 0123456789abcdef0123 dla 1719198803"), "coś nowego dla")
+        compare(AdminState.jobNoteText("manifest jednostki: ścieżka: znak sterujący albo tekst spoza NFC: Data/A\\xCC\\x81.txt"),
+                "GOG podał nazwę pliku w niedozwolonej postaci: Data/A\\xCC\\x81.txt")
         compare(AdminState.gogGameText("failed", "niepoprawny adres meta buildu"),
                 "błąd: GOG podał nieznany adres opisu wersji gry")
         compare(AdminState.current.amount, "dane: 1,0 GB z 10,0 GB")  // trwające pobieranie: prawa połowa
