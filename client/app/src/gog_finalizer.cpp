@@ -735,7 +735,7 @@ ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, co
             std::optional<std::vector<CmdStep>> cmd;
             if ((ext == ".cmd" || ext == ".bat") && fs::is_regular_file(st.target, ec) &&
                 reparse_free(st.target, f)) {
-                if (const auto text = read_all(st.target, 64U * 1024U)) {
+                if (const auto text = read_all(st.target, std::uintmax_t{64} * 1024U)) {
                     cmd = parse_cmd(*text, st.target.parent_path());
                 }
             }

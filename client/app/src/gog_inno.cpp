@@ -21,7 +21,7 @@ namespace {
 
 constexpr std::string_view kLdrId{"rDlPtS\xcd\xe6\xd7\x7b\x0b\x2a", 12};
 constexpr std::string_view kData = "Inno Setup Setup Data (5.5.0) (u)";
-constexpr std::size_t kScan = 8U * 1024U * 1024U;
+constexpr std::size_t kScan = std::size_t{8} * 1024U * 1024U;
 
 std::unexpected<ClientError> fail(std::string message) {
     return std::unexpected(ClientError{ClientErrc::protocol, "nagłówek Inno: " + std::move(message)});
@@ -44,7 +44,10 @@ std::optional<std::string> unlzma(std::string_view raw) {
         return std::nullopt;
     }
     const auto p0 = static_cast<unsigned char>(raw[0]);
-    lzma_options_lzma opt{};
+    lzma_options_lzma opt;
+    if (lzma_lzma_preset(&opt, LZMA_PRESET_DEFAULT)) {  // pola, których dekoder nie czyta
+        return std::nullopt;
+    }
     opt.dict_size = u32(raw, 1);
     opt.lc = p0 % 9;
     opt.lp = (p0 / 9) % 5;
@@ -55,7 +58,7 @@ std::optional<std::string> unlzma(std::string_view raw) {
         return std::nullopt;
     }
     std::string out;
-    std::array<std::uint8_t, 64U * 1024U> buf{};
+    std::array<std::uint8_t, std::size_t{64} * 1024U> buf{};
     s.next_in =
         reinterpret_cast<const std::uint8_t*>(raw.data() + 5);  // NOLINT(*-reinterpret-cast,*-pointer-arith*)
     s.avail_in = raw.size() - 5;
