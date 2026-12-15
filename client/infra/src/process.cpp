@@ -44,7 +44,7 @@ void quote_one(std::wstring& out, const std::wstring& arg) {
 std::optional<std::wstring> script_args(const std::vector<std::wstring>& argv) {
     std::wstring line;
     for (const std::wstring& a : argv) {
-        if (a.find_first_of(L"\"%\r\n") != std::wstring::npos) {
+        if (a.find_first_of(L"\"%\r\n") != std::wstring::npos || a.find(L'\0') != std::wstring::npos) {
             return std::nullopt;
         }
         const bool quote =

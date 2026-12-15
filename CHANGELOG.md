@@ -18,6 +18,22 @@ Przegląd `antigravity-advisor` (tylko odczyt) gałęzi `etap5/install-sdb`; ust
 | samotny surogat UTF-16 w nagłówku Inno → wyjątek konwersji | `fs::path::u8string` rzuca | surogat bez pary → U+FFFD; test |
 | skrypt `.bat` widzi `%1` w cudzysłowie także dla `-x` (`if "%1"=="-x"` przestaje działać) | 4d37c98: cudzysłów dla każdego elementu | cudzysłów tylko dla pustych i ze spacją/`&|<>^(),;=` (ścieżka skryptu zawsze); `/v:off`; test |
 | krok administratora `.bat`/`.cmd` inaczej niż start gry (`cmd /c` bez `/d /s`, `%` w ścieżce nie sprawdzany) | dwie implementacje | jedna funkcja `infra::script_args` dla obu; `"`, `%`, nowa linia w ścieżce lub argumentach → odrzucone |
+| kroki `.cmd` (regsvr32, netsh, sdbinst -u) z plikiem spoza katalogu gry (także UNC) wykonywane jako administrator | brak sprawdzenia z NXT `gogfinal.py` (`_inside(f, app)`) | krok pominięty z wpisem w dzienniku (NXT: błąd); `check_admin_op` wymaga pliku w `root` bez dowiązań |
+| katalog roboczy kroku `exec` spoza gry (podłożona DLL) | `cwd` niesprawdzany | `cwd` tylko w `root` bez dowiązań, inaczej katalog programu |
+| nazwa reguły zapory zakończona `\` psuje cudzysłów netsh | brak `\` w liście znaków | `\` w nazwie odrzucany |
+| `{drive:{drive:…}}` — rekurencja bez limitu | `expand` woła sam siebie | głębokość ≤ 8 |
+| `SET a=%a%%a%…` — wykładniczy wzrost; `%x:~1,2147483647%` przepełnia `long` | brak limitu, 32-bit `long` | linia po rozwinięciu ≤ 16 KiB (inaczej skrypt nieobsługiwany); `int64_t` |
+| `REG_BINARY` o nieparzystej długości z `galaxy_*.exe` odrzucany | parzystość sprawdzana dla każdego pola | parzystość tylko dla napisów |
+| `GOGGAME.SDB` odrzucany dopiero w es-elevate | porównanie rozszerzenia z wielkością liter | `lower` jak w planerze |
+| wpis `Layers` z `galaxy_*.exe` bez `.exe` / spoza allowlisty psuje cały pakiet HKLM | brak `check_reg_value` w tej gałęzi | wpis sprawdzany, zły pominięty z notatką |
+| `\0` w argumencie skryptu | nie było na liście | odrzucany |
+| pulpit: powrót ze szczegółów zeruje filtr systemu do „Wszystkie” (TV przywraca) | `sidebar` przy tworzeniu ustawia indeks 0 i filtr | indeks z bieżącego filtra, zmiana filtra dopiero po inicjalizacji; test QML |
+
+Drugi przebieg (Antigravity) zgłosił też problemy w kodzie sprzed tej gałęzi (5c-23, 5c-32: `drop_keys` przy zapisie,
+DACL i `CancelIoEx` potoku, `launch_elevated` bez limitu, wyjątki z `to_number`/`stoi`/`parse`, widok 32-bit przy odczycie
+HKLM, `[-klucz]` całego drzewa, cofanie `setRegistry` bez `prev`, „Napraw” z niepełnym `GogInstallInfo`, kilka okien
+UAC przy „Graj”/odinstalowaniu, zadanie `EXE` w HKLM vs zadanie startowe, `.info` bez limitu) — osobny krok po decyzji
+użytkownika, wypisane w PR.
 
 **Czego NIE dotyka:** model zaufania sesji UAC (`root` od klienta, TOCTOU junction w `exec` — ten sam użytkownik, UAC
 nie jest granicą bezpieczeństwa; opisane w PR), `start_elevated` (śledzi tylko główny proces — z planu 5c-37), koszt

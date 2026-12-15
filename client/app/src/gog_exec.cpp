@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cstdint>
 #include <cstdlib>
 #include <system_error>
 
@@ -22,6 +23,8 @@ namespace {
 
 namespace json = boost::json;
 namespace fs = std::filesystem;
+
+constexpr std::size_t kMaxCmdLine = std::size_t{16} * 1024U;  // linia `.cmd` po rozwinięciu zmiennych
 
 std::string lower(std::string_view s) {
     std::string out(s);
@@ -119,21 +122,26 @@ std::string expand_line(std::string_view line, const Env& env) {
         if (colon != std::string_view::npos) {
             const std::string rng(inner.substr(colon + 2));
             const std::size_t comma = rng.find(',');
-            const auto num = [](const std::string& s) {
-                return s.empty() ? 0L : std::strtol(s.c_str(), nullptr, 10);
+            // 64 bity i ograniczenie do długości: `%x:~1,2147483647%` nie przepełni (5c-35e).
+            const auto n = static_cast<std::int64_t>(val->size());
+            const auto num = [n](const std::string& s) {
+                return s.empty() ? std::int64_t{0}
+                                 : std::clamp<std::int64_t>(std::strtoll(s.c_str(), nullptr, 10), -n, n);
             };
-            const long n = static_cast<long>(val->size());
-            long a = num(rng.substr(0, comma));
-            a = std::clamp(a < 0 ? n + a : a, 0L, n);
-            long b = n;
+            std::int64_t a = num(rng.substr(0, comma));
+            a = std::clamp<std::int64_t>(a < 0 ? n + a : a, 0, n);
+            std::int64_t b = n;
             if (comma != std::string::npos) {
-                const long len = num(rng.substr(comma + 1));
+                const std::int64_t len = num(rng.substr(comma + 1));
                 b = len < 0 ? n + len : a + len;
             }
             b = std::clamp(b, a, n);
             *val = val->substr(static_cast<std::size_t>(a), static_cast<std::size_t>(b - a));
         }
         out += *val;
+        if (out.size() > kMaxCmdLine) {
+            return out;  // `parse_cmd` odrzuca za długą linię
+        }
         i = close + 1;
     }
     return out;
@@ -284,6 +292,9 @@ std::optional<std::vector<CmdStep>> parse_cmd(std::string_view text, const fs::p
             continue;
         }
         line = expand_line(line, env);
+        if (line.size() > kMaxCmdLine) {  // `SET a=%a%%a%…` rośnie wykładniczo (5c-35e)
+            return std::nullopt;
+        }
         if (lower(line).starts_with("set ")) {
             const std::string rest = trim(std::string_view(line).substr(4));
             const std::size_t eq = rest.find('=');
@@ -413,59 +424,79 @@ std::optional<AdminOp> admin_op_from(std::string_view json_text) {
 
 std::optional<AdminOp> undo_of(const AdminOp& op) {
     if (op.kind == AdminOp::Kind::firewall_add) {
-        return AdminOp{.kind = AdminOp::Kind::firewall_remove, .name = op.name, .file = op.file};
+        return AdminOp{
+            .kind = AdminOp::Kind::firewall_remove, .name = op.name, .file = op.file, .root = op.root};
     }
     // Biblioteka spoza katalogu gry (np. systemowa) zostaje zarejestrowana po odinstalowaniu (5c-35e).
     if (op.kind == AdminOp::Kind::regsvr && !op.root.empty() && path_inside(op.file, op.root)) {
-        return AdminOp{.kind = AdminOp::Kind::unregsvr, .file = op.file};
+        return AdminOp{.kind = AdminOp::Kind::unregsvr, .file = op.file, .root = op.root};
     }
     return std::nullopt;
 }
+
+namespace {
+
+// Plik w katalogu gry (folder z `goggame-*.info`), bez dowiązań między nim a plikiem (`canonical` zawodzi na
+// ramdyskach, więc sprawdzenie po składnikach). Ścieżki UNC i spoza gry odrzucone (5c-35e, jak NXT
+// `_check_op`).
+std::string game_file(const AdminOp& op, const fs::path& p) {
+    std::error_code ec;
+    bool info = false;
+    if (op.root.is_absolute()) {
+        for (const auto& e : fs::directory_iterator(op.root, ec)) {
+            const std::string n = lower(common::utf8_of(e.path().filename()));
+            info = info || (n.starts_with("goggame-") && n.ends_with(".info"));
+        }
+    }
+    if (!info) {
+        return "zły katalog gry";
+    }
+    if (!path_inside(p, op.root)) {
+        return "plik poza katalogiem gry";
+    }
+    fs::path at = op.root.lexically_normal();
+    for (const auto& part : p.lexically_normal().lexically_relative(at)) {
+        at /= part;
+        const DWORD attrs = GetFileAttributesW(at.c_str());
+        if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+            return "plik poza katalogiem gry";
+        }
+    }
+    return {};
+}
+
+}  // namespace
 
 std::string check_admin_op(const AdminOp& op) {
     switch (op.kind) {
         case AdminOp::Kind::firewall_add:
         case AdminOp::Kind::firewall_remove:
-            if (op.name.empty() || op.name.size() > 200 || has_any(op.name, "\"\r\n%")) {
+            if (op.name.empty() || op.name.size() > 200 || has_any(op.name, "\"\\\r\n%")) {
                 return "zła nazwa reguły zapory";
             }
             if (!absolute_file(op.file, {".exe"})) {
                 return "reguła zapory: program nie jest plikiem .exe";
             }
-            return {};
+            return game_file(op, op.file);
         case AdminOp::Kind::regsvr:
         case AdminOp::Kind::unregsvr:
-            return absolute_file(op.file, {".ax", ".dll", ".ocx"}) ? "" : "regsvr32: zły plik";
+            return absolute_file(op.file, {".ax", ".dll", ".ocx"}) ? game_file(op, op.file)
+                                                                   : "regsvr32: zły plik";
         case AdminOp::Kind::feature:
             return op.name == "DirectPlay" ? "" : "nieznany składnik Windows";
         case AdminOp::Kind::sdb_remove_file:
-            return absolute_file(op.file, {".sdb"}) ? "" : "sdbinst -u: zły plik";
+            return absolute_file(op.file, {".sdb"}) ? game_file(op, op.file) : "sdbinst -u: zły plik";
         case AdminOp::Kind::exec: {
             if (!absolute_file(op.file, {".exe", ".cmd", ".bat"})) {
                 return "program nie jest plikiem .exe, .cmd ani .bat";
             }
-            std::error_code ec;
-            bool info = false;
-            if (op.root.is_absolute()) {
-                for (const auto& e : fs::directory_iterator(op.root, ec)) {
-                    const std::string n = lower(common::utf8_of(e.path().filename()));
-                    info = info || (n.starts_with("goggame-") && n.ends_with(".info"));
-                }
+            if (auto why = game_file(op, op.file); !why.empty()) {
+                return why;
             }
-            if (!info) {
-                return "zły katalog gry";
-            }
-            // Program w katalogu gry, bez dowiązań między katalogiem gry a programem (`canonical` zawodzi na
-            // ramdyskach, więc sprawdzenie po składnikach).
-            if (!path_inside(op.file, op.root)) {
-                return "program poza katalogiem gry";
-            }
-            fs::path at = op.root.lexically_normal();
-            for (const auto& part : op.file.lexically_normal().lexically_relative(at)) {
-                at /= part;
-                const DWORD attrs = GetFileAttributesW(at.c_str());
-                if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
-                    return "program poza katalogiem gry";
+            // Katalog roboczy też z gry: inaczej podłożona tam DLL ładuje się z prawami administratora.
+            if (!op.cwd.empty()) {
+                if (auto why = game_file(op, op.cwd); !why.empty()) {
+                    return "katalog roboczy: " + why;
                 }
             }
             if (has_any(op.args, "\r\n") || op.args.size() > 1024) {

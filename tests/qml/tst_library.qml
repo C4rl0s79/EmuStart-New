@@ -161,6 +161,21 @@ TestCase {
         verify(item.y + item.height > page.grid.contentY && item.y < page.grid.contentY + page.grid.height)
     }
 
+    // 5c-35e: pulpit po powrocie ze szczegółów zostaje przy wybranym systemie (jak TV), nie wraca do „Wszystkie”.
+    function test_desktop_return_from_details_keeps_filter() {
+        var page = screen().item
+        tryVerify(function () { return page.grid.activeFocus })
+        page.sidebar.currentIndex = 1
+        compare(AppState.library.filter, "src:gog")
+        key(Qt.Key_Return)
+        tryVerify(function () { return win.details !== null })
+        key(Qt.Key_Escape)
+        tryVerify(function () { return win.details === null && screen().item.grid !== undefined })
+        page = screen().item
+        compare(AppState.library.filter, "src:gog")
+        compare(page.sidebar.currentIndex, 1)
+    }
+
     function test_cover_not_reloaded_on_focus_change() {
         // 5c-17: fokus zmienia ramkę kafelka; rozmiar dekodowania okładki musi zostać ten sam (inaczej miganie).
         var c = Qt.createComponent("EmuStart", "CoverTile")

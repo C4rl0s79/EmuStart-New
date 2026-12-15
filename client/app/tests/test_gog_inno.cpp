@@ -206,6 +206,27 @@ TEST_CASE("GOG galaxy 5c-35e: slownik LZMA z pliku ograniczony, surogat bez pary
     CHECK(regs[0].data == "A\xEF\xBF\xBD");
     CHECK(regs[1].data == "{app}");
     fs::remove(p);
+
+    // Binarne dane nieparzystej długości, zły wpis `Layers`, zbyt głębokie `{drive:…}`.
+    std::string more(3000, 'x');
+    more += entry(1, 4, R"(Software\Studio\Gra)", "Bin3", std::string("\x01\x02\x03", 3), "", "", "", true);
+    more += entry(2, 1, kKey, R"({app}\readme.txt)", "WIN98");
+    std::string deep = "{app}";
+    for (int k = 0; k < 12; ++k) {
+        deep = "{drive:" + deep + "}";
+    }
+    more += entry(2, 1, R"(SOFTWARE\Studio\Gra)", "Deep", deep);
+    const auto found = inno_registry(more);
+    REQUIRE(found.size() == 3);
+    CHECK(found[0].data == std::string("\x01\x02\x03", 3));
+    ScriptFolders f;
+    f.app = R"(D:\Gry\Gra)";
+    std::size_t written = 0;
+    for (const ScriptStep& st : galaxy_steps(found, f, "1", "pl")) {
+        written += st.kind == ScriptStep::Kind::registry ? 1U : 0U;
+    }
+    CHECK(written ==
+          1);  // tylko Bin3: `readme.txt` nie jest programem, `Deep` przekracza limit zagnieżdżenia
 }
 
 TEST_CASE("GOG galaxy: prawdziwe instalatory z katalogu ES_GALAXY_DIR", "[.][manual]") {

@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <utility>
 
 namespace es::cli::app {
@@ -201,7 +202,10 @@ std::string handle_elevated_request(std::string_view request, const ElevatedHand
         const fs::path path = common::path_of(std::string(*file));
         // Instalacja: `run_sdbinst` sprawdza jeszcze, że to zwykły plik do 1 MiB, trzymany do końca
         // `sdbinst`.
-        if (!remove->as_bool() && (!path.is_absolute() || common::utf8_of(path.extension()) != ".sdb")) {
+        std::string ext = common::utf8_of(path.extension());
+        std::ranges::transform(ext, ext.begin(),
+                               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (!remove->as_bool() && (!path.is_absolute() || ext != ".sdb")) {  // `GOGGAME.SDB` jak w planerze
             return refuse("baza zgodności: plik nie jest bezwzględną ścieżką .sdb");
         }
         auto run = handlers.sdb(path, *id, remove->as_bool());

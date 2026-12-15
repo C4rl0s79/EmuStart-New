@@ -84,12 +84,12 @@ std::optional<std::string> unlzma(std::string_view raw) {
 }
 
 // Napis Inno: długość (i32, bajty UTF-16LE) + dane; nullopt — to nie napis.
-std::optional<std::string_view> string_at(std::string_view b, std::size_t& pos) {
+std::optional<std::string_view> string_at(std::string_view b, std::size_t& pos, bool text = true) {
     if (pos + 4 > b.size()) {
         return std::nullopt;
     }
     const std::uint32_t n = u32(b, pos);
-    if (n % 2 != 0 || n > b.size() - pos - 4) {
+    if ((text && n % 2 != 0) || n > b.size() - pos - 4) {
         return std::nullopt;
     }
     const std::string_view s = b.substr(pos + 4, n);
@@ -114,12 +114,12 @@ std::string utf8(std::string_view utf16) {
 
 std::optional<InnoReg> entry_at(std::string_view b, std::size_t pos) {
     std::array<std::string_view, 9> v;
-    for (auto& s : v) {
-        const auto t = string_at(b, pos);
+    for (std::size_t k = 0; k < v.size(); ++k) {
+        const auto t = string_at(b, pos, k != 2);  // dane: `REG_BINARY` bywa nieparzystej długości
         if (!t) {
             return std::nullopt;
         }
-        s = *t;
+        v.at(k) = *t;
     }
     pos += 20;  // MinVersion, OnlyBelowVersion
     if (pos + 7 > b.size()) {

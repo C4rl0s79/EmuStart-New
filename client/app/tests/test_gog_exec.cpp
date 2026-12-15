@@ -62,6 +62,16 @@ TEST_CASE("GOG Execute: skrypty .cmd z biblioteki jako wlasne kroki", "[fast][cl
     const auto blank = parse_cmd("set X=\r\n%X%\r\n  %X%  \r\nregsvr32 /s a.ax\r\n", kDir);
     REQUIRE(blank.has_value());
     CHECK(blank->size() == 1);
+    // 5c-35e: wykładniczy wzrost zmiennej i ogromny podciąg bez przepełnienia.
+    std::string grow = "set a=xxxxxxxxxxxxxxxx\r\n";
+    for (int k = 0; k < 16; ++k) {
+        grow += "set a=%a%%a%%a%%a%\r\n";
+    }
+    CHECK_FALSE(parse_cmd(grow, kDir).has_value());
+    const auto sub =
+        parse_cmd("set a=abc\r\nREG ADD HKCU\\Software\\Gra /v x /d %a:~1,2147483647% /f\r\n", kDir);
+    REQUIRE(sub.has_value());
+    CHECK(sub->at(0).reg->data == "bc");
 
     // firewall.cmd, ac3.cmd, removesdb.cmd, directplay.cmd.
     const auto fw = parse_cmd(
@@ -129,16 +139,35 @@ TEST_CASE("GOG Execute: kroki administratora tylko z katalogu gry, polecenie ses
             .has_value());
     CHECK(undo_of({.kind = AdminOp::Kind::regsvr, .file = t.root / "filter.ax", .root = t.root})->kind ==
           AdminOp::Kind::unregsvr);
-    const auto fw = undo_of({.kind = AdminOp::Kind::firewall_add, .name = "Gra", .file = exec.file});
+    const auto fw =
+        undo_of({.kind = AdminOp::Kind::firewall_add, .name = "Gra", .file = exec.file, .root = t.root});
     CHECK(fw->file == exec.file);
     CHECK(check_admin_op(*fw).empty());
     CHECK_FALSE(check_admin_op({.kind = AdminOp::Kind::firewall_remove, .name = "Gra"}).empty());
 
-    CHECK(check_admin_op({.kind = AdminOp::Kind::regsvr, .file = t.root / "filter.ax"}).empty());
+    CHECK(check_admin_op({.kind = AdminOp::Kind::regsvr, .file = t.root / "filter.ax", .root = t.root})
+              .empty());
+    // 5c-35e: plik spoza katalogu gry (systemowa DLL, UNC) nie dostaje praw administratora, jak NXT
+    // `_check_op`.
+    CHECK_FALSE(
+        check_admin_op(
+            {.kind = AdminOp::Kind::regsvr, .file = R"(C:\Windows\System32\quartz.dll)", .root = t.root})
+            .empty());
+    CHECK_FALSE(check_admin_op({.kind = AdminOp::Kind::regsvr, .file = t.root / "filter.ax"}).empty());
+    CHECK_FALSE(check_admin_op(
+                    {.kind = AdminOp::Kind::firewall_add, .name = "Gra\\", .file = exec.file, .root = t.root})
+                    .empty());  // `\` przed cudzysłowem netsh
+    AdminOp cwd_out = exec;
+    cwd_out.cwd = fs::temp_directory_path();
+    CHECK_FALSE(check_admin_op(cwd_out).empty());
+    cwd_out.cwd = t.root / "bin";
+    CHECK(check_admin_op(cwd_out).empty());
+    CHECK_FALSE(es::cli::infra::script_args({L"run.bat", std::wstring(L"a\0b", 3)}).has_value());
     CHECK_FALSE(check_admin_op({.kind = AdminOp::Kind::regsvr, .file = t.root / "bin" / "run.exe"}).empty());
     CHECK_FALSE(check_admin_op({.kind = AdminOp::Kind::feature, .name = "TelnetClient"}).empty());
     CHECK_FALSE(check_admin_op({.kind = AdminOp::Kind::firewall_remove, .name = "x\" & calc"}).empty());
-    CHECK(check_admin_op({.kind = AdminOp::Kind::sdb_remove_file, .file = t.root / "old.sdb"}).empty());
+    CHECK(check_admin_op({.kind = AdminOp::Kind::sdb_remove_file, .file = t.root / "old.sdb", .root = t.root})
+              .empty());
     CHECK(undo_of({.kind = AdminOp::Kind::firewall_add, .name = "Gra"})->kind ==
           AdminOp::Kind::firewall_remove);
     CHECK_FALSE(undo_of({.kind = AdminOp::Kind::feature, .name = "DirectPlay"}).has_value());
@@ -166,7 +195,8 @@ TEST_CASE("GOG Execute: kroki administratora tylko z katalogu gry, polecenie ses
         cmds.push_back(exe.filename().wstring() + L" " + args);
         return ElevatedRun{true, 0, 0};
     };
-    REQUIRE(run_admin_op({.kind = AdminOp::Kind::regsvr, .file = t.root / "filter.ax"}, spy).has_value());
+    REQUIRE(run_admin_op({.kind = AdminOp::Kind::regsvr, .file = t.root / "filter.ax", .root = t.root}, spy)
+                .has_value());
     bad.file = t.root / "bin" / "clean.bat";
     REQUIRE(run_admin_op(bad, spy).has_value());
     CHECK_FALSE(run_admin_op(outside, spy).has_value());

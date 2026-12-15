@@ -755,8 +755,16 @@ ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, co
             }
             for (CmdStep& c : *cmd) {
                 if (c.op) {
-                    c.op->root = info.app;  // cofanie regsvr32 tylko dla plików gry (5c-35e)
-                    admins.push_back(std::move(*c.op));
+                    c.op->root = info.app;
+                    // Plik spoza katalogu gry (systemowa DLL, UNC) nie dostaje praw administratora (5c-35e,
+                    // NXT).
+                    if (const std::string why = check_admin_op(*c.op); !why.empty()) {
+                        std::string note = "Execute " + name;
+                        note.append(": krok pominięty — ").append(why);
+                        expanded.push_back({.kind = ScriptStep::Kind::skipped, .note = std::move(note)});
+                    } else {
+                        admins.push_back(std::move(*c.op));
+                    }
                 } else if (check_reg_value(*c.reg)) {
                     expanded.push_back({.kind = ScriptStep::Kind::registry, .reg = std::move(*c.reg)});
                 } else {

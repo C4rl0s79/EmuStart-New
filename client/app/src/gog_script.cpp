@@ -79,7 +79,8 @@ bool is_guid(std::string_view inner) {
 
 // Symbole skryptów GOG (nazwy jak w Inno Setup) → wartości tego komputera; `{{` = dosłowny nawias, GUID
 // zostaje. Nieznany symbol albo brak folderu → nullopt.
-std::optional<std::string> expand(std::string_view s, const ScriptFolders& f, const std::string& pid) {
+std::optional<std::string> expand(std::string_view s, const ScriptFolders& f, const std::string& pid,
+                                  int nest = 0) {
     const auto folder = [](const fs::path& p) -> std::optional<std::string> {
         return p.empty() ? std::nullopt : std::optional<std::string>(common::utf8_of(p));
     };
@@ -136,7 +137,8 @@ std::optional<std::string> expand(std::string_view s, const ScriptFolders& f, co
         } else if (name == "username" && !f.user_name.empty()) {
             v = f.user_name;
         } else if (name.starts_with("drive:")) {
-            const auto arg = expand(inner.substr(6), f, pid);
+            // Zagnieżdżenie ograniczone: plik skryptu nie przepełni stosu (5c-35e).
+            const auto arg = nest < 8 ? expand(inner.substr(6), f, pid, nest + 1) : std::nullopt;
             v = !arg ? std::nullopt
                      : std::optional<std::string>(arg->size() >= 2 && (*arg)[1] == ':' ? arg->substr(0, 2)
                                                                                        : "");
@@ -1081,6 +1083,11 @@ std::vector<ScriptStep> galaxy_steps(const std::vector<InnoReg>& entries, const 
                           .name = common::utf8_of(fs::path(exe).make_preferred()),
                           .type = RegType::sz,
                           .data = kept};
+                // Zły wpis (np. nie `.exe`) pominięty tu, a nie odrzucony z całym pakietem HKLM w es-elevate.
+                if (!check_reg_value(st.reg)) {
+                    skip("flagi zgodności spoza allowlisty: " + st.reg.name);
+                    continue;
+                }
                 out.push_back(std::move(st));
             }
             continue;
