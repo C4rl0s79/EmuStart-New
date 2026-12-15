@@ -41,6 +41,9 @@ inline constexpr std::string_view kManifestBase = "https://gog-cdn-fastly.gog.co
 
 // `ab/cd/<hash>` dla hasha hex (32 albo 64 znaki, małe litery); nullopt = niepoprawny.
 [[nodiscard]] std::optional<std::string> galaxy_path(std::string_view hex);
+// Ścieżka względna od GOG: NFC (GOG podaje część nazw w NFD, 5c-28) i `common::safe_rel`; nullopt =
+// odrzucona.
+[[nodiscard]] std::optional<std::string> gog_rel(std::string_view rel);
 
 struct MetaDepot {
     std::string product_id;

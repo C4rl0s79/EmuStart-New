@@ -2218,3 +2218,10 @@ TEST_CASE("GogIngest 5c-1c: prepare_store zaklada magazyn tylko poza przejeciem 
     f.store.set_gog_root(std::nullopt);
     CHECK_FALSE(f.ingest.prepare_store());
 }
+
+TEST_CASE("gog_rel 5c-28: nazwa od GOG w NFD sprowadzona do NFC, niebezpieczna odrzucona", "[fast][gog]") {
+    CHECK(es::srv::gog::gog_rel("Maps/[HotA] Le Mai\xCC\x82tre.h3m") ==
+          std::optional<std::string>("Maps/[HotA] Le Ma\xC3\xAEtre.h3m"));
+    CHECK_FALSE(es::srv::gog::gog_rel("../x").has_value());
+    CHECK_FALSE(es::srv::gog::gog_rel("\xC3").has_value());
+}

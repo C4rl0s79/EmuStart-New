@@ -3,6 +3,7 @@
 #include "es/common/casefold.hpp"
 #include "es/common/path.hpp"
 #include "es/crypto/hex.hpp"
+#include "es/manifest/canonical.hpp"
 #include "es/manifest/manifest.hpp"
 #include "es/manifest/plan.hpp"
 #include "es/srv/app/db_lock.hpp"
@@ -1474,7 +1475,7 @@ std::string percent_decode(std::string_view s) {
 std::optional<std::string> file_name_of(const std::string& url) {
     const auto path_end = url.find_first_of("?#", 8);
     const std::string_view path = std::string_view(url).substr(0, path_end);
-    std::string name = percent_decode(path.substr(path.rfind('/') + 1));
+    std::string name = manifest::to_nfc(percent_decode(path.substr(path.rfind('/') + 1))).value_or("");
     auto safe = common::safe_rel(name);
     if (name.empty() || name.size() > 200 || !safe || *safe != name || name.ends_with(".part")) {
         return std::nullopt;

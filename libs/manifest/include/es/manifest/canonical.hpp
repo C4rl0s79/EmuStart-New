@@ -12,6 +12,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -33,5 +34,8 @@ inline constexpr std::size_t kMaxJsonDepth = 32;
 
 // Tekst w NFC (Windows `IsNormalizedString`). Niepoprawne UTF-8 → false.
 [[nodiscard]] bool is_nfc(std::string_view utf8);
+// Tekst sprowadzony do NFC (Windows `NormalizeString`), np. nazwy plików GOG w NFD (5c-28). nullopt =
+// niepoprawne UTF-8 albo błąd systemu.
+[[nodiscard]] std::optional<std::string> to_nfc(std::string_view utf8);
 
 }  // namespace es::manifest
