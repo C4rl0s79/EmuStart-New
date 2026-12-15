@@ -157,6 +157,14 @@ DbResult<std::optional<JobRecord>> JobStore::find(Id id) {
     return std::optional<JobRecord>{read_job(*s)};
 }
 
+DbResult<void> JobStore::set_priority(Id id, int priority) {
+    auto s = db_->prepare("UPDATE jobs SET priority = ?2 WHERE id = ?1");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, id));
+    ES_TRY(s->bind_int(2, priority));
+    return run(s);
+}
+
 DbResult<void> JobStore::set_progress(Id id, std::int64_t done, std::int64_t total, std::string_view phase,
                                       UnixMs now) {
     auto s = db_->prepare(

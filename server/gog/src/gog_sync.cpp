@@ -181,6 +181,8 @@ app::JobStep GogSync::library_refresh(app::JobContext& ctx) {
         return {app::JobOutcome::more, {}};
     }
     if (library_ != nullptr) {
+        // Grafiki to praca w tle: pod pobieraniem gier i innymi zadaniami (ręczna synchronizacja ma priorytet
+        // 1), a bieżące pobieranie bierze grafiki swojej gry samo na starcie.
         if (auto r = ctx.set_checkpoint("phase", "media"); !r) {
             return retry("baza: " + r.error().message);
         }
@@ -192,6 +194,11 @@ app::JobStep GogSync::library_refresh(app::JobContext& ctx) {
 // Faza „grafiki” synchronizacji (5c-27): posiadane gry jeszcze niepobrane dostają grafiki od razu (logo w
 // panelu przy pobieraniu), paczkami po `kMediaBatch`, od miejsca zapisanego w `media_after`.
 app::JobStep GogSync::library_media(app::JobContext& ctx) {
+    if (ctx.job().priority != kMediaPriority) {  // także zadanie wznowione w tej fazie
+        if (auto r = ctx.set_priority(kMediaPriority); !r) {
+            return retry("baza: " + r.error().message);
+        }
+    }
     const auto after = ctx.checkpoint("media_after");
     auto games = store_.owned_games();
     if (!after || !games) {

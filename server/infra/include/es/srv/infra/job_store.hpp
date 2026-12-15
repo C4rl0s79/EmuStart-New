@@ -58,6 +58,8 @@ public:
     [[nodiscard]] DbResult<void> run_now(domain::Id id, domain::UnixMs now);
 
     // Postęp `done`/`total` w jednostce rodzaju (events.md §4.7) i faza (puste = brak).
+    // Zmiana priorytetu trwającego zadania (np. praca w tle po pilnej części).
+    [[nodiscard]] DbResult<void> set_priority(domain::Id id, int priority);
     [[nodiscard]] DbResult<void> set_progress(domain::Id id, std::int64_t done, std::int64_t total,
                                               std::string_view phase, domain::UnixMs now);
     [[nodiscard]] DbResult<std::optional<std::string>> checkpoint(domain::Id id, std::string_view key);

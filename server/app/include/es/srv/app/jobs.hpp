@@ -46,6 +46,10 @@ public:
     [[nodiscard]] infra::DbResult<void> set_checkpoint(std::string_view key, std::string_view value) {
         return store_->set_checkpoint(job_->id, key, value);
     }
+    // Dalsze kroki zadania z innym priorytetem (kolejność wyboru: priorytet, termin, id).
+    [[nodiscard]] infra::DbResult<void> set_priority(int priority) {
+        return store_->set_priority(job_->id, priority);
+    }
     // Każde zadanie zgłasza postęp w jednostce rodzaju (events.md §4.7) i fazę, gdy ma kilka etapów
     // (SPECIFICATION: co robi, postęp, kiedy skończy). `total` = 0 tylko, gdy nieznany.
     [[nodiscard]] infra::DbResult<void> set_progress(std::int64_t done, std::int64_t total,

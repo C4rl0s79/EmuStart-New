@@ -455,10 +455,16 @@ TEST_CASE("GogSync 5c-27: synchronizacja pobiera grafiki niepobranych gier paczk
     es::srv::app::JobExecutor executor{jobs};
     executor.on(es::api::ServerJobKind::gog_library_refresh,
                 [&](es::srv::app::JobContext& c) { return sync.library_refresh(c); });
-    REQUIRE(jobs.enqueue(es::api::ServerJobKind::gog_library_refresh, "", 0, f.clock, f.clock).has_value());
+    const auto job =
+        jobs.enqueue(es::api::ServerJobKind::gog_library_refresh, "", 1, f.clock, f.clock);  // ręczna
+    REQUIRE(job.has_value());
+    bool lowered = false;
     for (int n = 0; executor.run_one(f.clock).value(); ++n) {
         REQUIRE(n < 100);
+        // Faza grafik pod pobieraniem gier: priorytet −1 od wejścia w nią (ręczna synchronizacja ma 1).
+        lowered = lowered || jobs.find(*job).value()->priority == GogSync::kMediaPriority;
     }
+    CHECK(lowered);
     for (const std::string& pid : pids) {
         const auto logo = f.media.gog_logo(pid).value();
         REQUIRE(logo.has_value());

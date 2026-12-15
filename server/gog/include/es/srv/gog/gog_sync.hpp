@@ -35,6 +35,7 @@ public:
     static constexpr std::int64_t kTickMs = 60'000;
     static constexpr std::size_t kMetaBatch = 10;      // metadane na jedną paczkę zadania
     static constexpr std::size_t kMediaBatch = 10;     // gry na jedną paczkę grafik (5c-27)
+    static constexpr int kMediaPriority = -1;          // faza grafik pod wszystkimi zadaniami
     static constexpr std::size_t kMaxSyncJobs = 1000;  // `JobsCreated.job_ids` maxItems
     static constexpr std::size_t kDueBatch = 1000;
 
