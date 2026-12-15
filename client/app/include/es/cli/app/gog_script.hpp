@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -59,6 +60,8 @@ struct ScriptStep {
         save_to_file,  // `saveToFile`
         registry,      // `setRegistry`
         save_path,     // `savePath`: folder zapisów (odinstalowanie go nie rusza)
+        install_sdb,   // `installSDB`: baza zgodności Windows (`sdbinst`, UAC); `target` = plik, `value` =
+                       // GUID
         skipped,       // akcja spoza allowlisty albo warunek; tylko wpis w dzienniku
     };
     Kind kind = Kind::skipped;
@@ -86,6 +89,10 @@ inline constexpr std::size_t kMaxRegText = 1024;  // nazwy i wartości rejestru 
                                                                 const std::string& product_id,
                                                                 const std::string& language = {},
                                                                 const std::set<std::string>& done_once = {});
+
+// GUID bazy zgodności w postaci `{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}` małymi literami (skrypty GOG piszą
+// też `{{…}` — nawias Inno Setup); nullopt = zły format.
+[[nodiscard]] std::optional<std::string> sdb_guid(std::string_view text);
 
 // Klucz `Software\…` dozwolony dla skryptu gry: bez drzew systemowych (Microsoft, Classes, Policies, …).
 [[nodiscard]] bool allowed_subkey(std::string_view subkey);

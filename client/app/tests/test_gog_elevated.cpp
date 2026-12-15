@@ -25,6 +25,7 @@ struct Spy {
     fs::path root = fs::temp_directory_path() / "es-elevated-test";
     std::vector<std::string> redists;
     std::vector<std::vector<RegValue>> regs;
+    std::vector<std::string> sdbs;
     ElevatedHandlers handlers() {
         ElevatedHandlers h;
         h.redist_root = root;
@@ -34,6 +35,10 @@ struct Spy {
         };
         h.reg = [this](const std::vector<RegValue>& values, bool, const std::vector<RegValue>&) {
             regs.push_back(values);
+            return ClientResult<ElevatedRun>(ElevatedRun{true, 0, 0});
+        };
+        h.sdb = [this](const fs::path& file, const std::string& guid, bool remove) {
+            sdbs.push_back(file.filename().string() + "|" + guid + (remove ? "|u" : ""));
             return ClientResult<ElevatedRun>(ElevatedRun{true, 0, 0});
         };
         return h;
@@ -125,4 +130,32 @@ TEST_CASE("Sesja podniesienia: nazwa potoku od klienta przechodzi sprawdzenie es
     CHECK(valid_pipe_token(std::wstring(token->begin(), token->end())));
     CHECK_FALSE(valid_pipe_token(L"..\\..\\pipe"));
     CHECK_FALSE(valid_pipe_token(L"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"));
+}
+
+TEST_CASE("Sesja podniesienia 5c-35: baza zgodnosci - GUID i plik sprawdzone, usuwanie po GUID",
+          "[fast][client][gog][elevate]") {
+    Spy spy;
+    const auto h = spy.handlers();
+    const fs::path sdb = fs::temp_directory_path() / "gra" / "goggame.sdb";
+    const auto ok = decode_reg_reply(
+        handle_elevated_request(encode_sdb_request(sdb, "{396435CD-B11C-428D-91D1-D62966FEB7BA}", false), h));
+    REQUIRE(ok.has_value());
+    CHECK(ok->launched);
+    REQUIRE(decode_reg_reply(handle_elevated_request(
+                                 encode_sdb_request({}, "396435cd-b11c-428d-91d1-d62966feb7ba", true), h))
+                .has_value());
+    REQUIRE(spy.sdbs.size() == 2);
+    CHECK(spy.sdbs[0] == "goggame.sdb|{396435cd-b11c-428d-91d1-d62966feb7ba}");
+    CHECK(spy.sdbs[1] == "|{396435cd-b11c-428d-91d1-d62966feb7ba}|u");
+    // Zły GUID (także z wstrzyknięciem argumentu), ścieżka względna, inne rozszerzenie: odmowa bez wykonania.
+    for (const std::string& req :
+         {encode_sdb_request(sdb, "{396435cd-b11c-428d-91d1-d62966feb7ba} -p x", false),
+          encode_sdb_request(sdb, "", true),
+          encode_sdb_request("gra/goggame.sdb", "{396435cd-b11c-428d-91d1-d62966feb7ba}", false),
+          encode_sdb_request(fs::temp_directory_path() / "zly.exe", "{396435cd-b11c-428d-91d1-d62966feb7ba}",
+                             false),
+          std::string(R"({"op":"sdb","file":"x","guid":"{396435cd-b11c-428d-91d1-d62966feb7ba}"})")}) {
+        CHECK_FALSE(decode_reg_reply(handle_elevated_request(req, h)).has_value());
+    }
+    CHECK(spy.sdbs.size() == 2);
 }

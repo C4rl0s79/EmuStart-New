@@ -5,6 +5,48 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-35 — zgodność instalacji GOG z GOG Galaxy i EmustartNXT: SDB, flagi zgodności, Execute (2026-12-15)
+
+Zgłoszenie: Wing Commander Prophecy (klasyczny) pada zaraz po animacji 3dfx; ta sama gra z instalatora GOG
+działa. Porównanie z instalacją GOG (`goglog.ini`, rejestr): pliki identyczne, różnica to baza zgodności
+(`installSDB`) **i** flagi zgodności `AppCompatFlags\Layers` (`WIN98 HIGHDPIAWARE`). Dopiero oba naraz uruchamiają grę.
+
+**Źródła wiedzy (tylko odczyt):** EmustartNXT `gogfinal.py` (akcje skryptu, `Execute`, zadania startowe),
+`gogexec.py` (parser `.cmd`), `gogadmin.py` (kroki administratora i ich sprawdzanie), `goginno.py` (rejestr
+z nagłówka Inno `galaxy_*.exe`); GogGui `app.py` (`supportData`, `setIni` — podzbiór NXT, nic nowego);
+PyLinksWeb `export.py` (tylko wybór zadania startowego, jak 5c-32).
+
+**Przegląd biblioteki** (archiwum GOG, 2055 `.info`, 481 `.script`): `setRegistry` 1354, `supportData` 313,
+`savePath` 239, `setIni` 155, `Execute` 107, `installSDB` 39, `delRegistry` 15, `saveToFile` 4, `deleteData` 3,
+`createShortcut` 2; `compatibilityFlags` w ok. 300 zadaniach (45 gier); zadania `.lnk` 7, `.bat` 4;
+`Execute`: `gameux.cmd` 30, `galaxy_*.exe` 24, `firewall.cmd` 16, `directplay.cmd` 8, `setres.exe` 5,
+`regs.cmd` 5, `add_reg.cmd` 2, `ac3.cmd` 2, `clean.bat` 2, `{cmd}` 2, `removesdb.cmd`/`rmsdb.bat` 3,
+po 1: `physx…msi`, `wmfdist.exe`, `vegastimeorder.exe`, `regvs.cmd`, `regvideodll.exe`.
+
+**Lista różnic i co z nią robimy:**
+
+| Co | GOG / NXT | U nas teraz | Zmiana |
+|---|---|---|---|
+| `installSDB` | `sdbinst -q`, cofane `-u -g GUID` (NXT) | pomijane | krok UAC w sesji #107, cofany przy odinstalowaniu |
+| flagi `compatibilityFlags` z `.info` | instalator GOG: `AppCompatFlags\Layers` | brak | wpis w `Layers` (HKCU od razu, HKLM w sesji UAC), cofany |
+| flagi z `galaxy_*.exe` (Inno) | NXT: wpisy rejestru z nagłówka Inno | brak | port `goginno` (tylko odczyt nagłówka, bez uruchamiania) |
+| `.cmd`: `REG ADD`, `netsh` (zapora), `regsvr32`, `DISM DirectPlay`, `sdbinst -u` | NXT: własne kroki, cofane | pomijane | port parsera i kroków administratora |
+| `gameux.cmd` | NXT: pomijany | pomijany | bez zmian (Eksplorator gier Windows) |
+| inny `.exe`/`.cmd` z `runAsAdmin` | NXT: uruchamiany w kroku administratora, tylko z katalogu gry | pomijany | krok `exec` w sesji UAC, te same sprawdzenia co NXT |
+| `.exe`/`.cmd` bez `runAsAdmin` (`clean.bat`) | NXT: uruchamiany od razu | pomijany | uruchamiany bez UAC, tylko z katalogu gry |
+| `attrib +r` (`{sys}`) | NXT: plik gry tylko do odczytu | pomijany | port |
+| `delRegistry` | NXT: wartość HKCU/HKLM usuwana, przywracana przy cofnięciu | pomijany | port |
+| zadania `.lnk` | NXT: cel z wpisów rejestru `galaxy_*.exe` | pomijane | port |
+| zadania `.bat`/`.cmd` | NXT: uruchamiane (`cmd /c`) | tylko `.exe` | `cmd.exe /c` z pełnej ścieżki, argumenty bez znaków cmd |
+| `deleteData`, `createShortcut` | NXT: pomijane | pomijane | bez zmian, widoczne w dzienniku |
+
+**Czego NIE dotyka:** redist (`gogr:`), `supportData`/`setIni`/`setRegistry`/`saveToFile`/`savePath` (już są),
+wybór zadania 5c-32, serwer, UI poza komunikatem kroku. Bez DOSBox „Uruchom z diagnostyką” (osobny krok).
+
+**Ryzyko (ADR 0010):** baza SDB i flagi w HKLM działają systemowo; `exec` uruchamia program producenta
+z prawami administratora (jak GOG Galaxy). Zabezpieczenia jak w NXT: tylko pliki z katalogu gry, bez dowiązań,
+pełne ścieżki programów systemowych, argumenty `.cmd` bez `&|<>^%"`.
+
 ### Plan: 5c-23 — jedno okno UAC na całą instalację gry GOG (2026-12-15)
 
 Prośba użytkownika: jedno UAC na początku instalacji dla wszystkich pakietów zamiast osobnego okna dla każdego

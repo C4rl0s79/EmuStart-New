@@ -1,7 +1,8 @@
 #pragma once
 
 // Sesja podniesienia na czas instalacji gry GOG (5c-23, ADR 0010): jedno okno UAC, `es-elevate.exe` wykonuje
-// kroki z allowlisty zlecone przez klienta potokiem nazwanym. Polecenia: `redist` i `reg`; nic innego.
+// kroki z allowlisty zlecone przez klienta potokiem nazwanym. Polecenia: `redist`, `reg` i `sdb` (5c-35); nic
+// innego.
 
 #include "es/cli/app/enrollment.hpp"
 #include "es/cli/app/gog_finalizer.hpp"
@@ -26,6 +27,9 @@ inline constexpr std::size_t kMaxElevatedMessage = std::size_t{1} << 20U;
 [[nodiscard]] std::string encode_redist_request(std::string_view id);
 [[nodiscard]] std::string encode_reg_request(const std::vector<RegValue>& values, bool remove,
                                              const std::vector<RegValue>& drop_keys);
+// `sdb`: plik `.sdb` (ścieżka bezwzględna; przy `remove` nieużywana) i GUID bazy.
+[[nodiscard]] std::string encode_sdb_request(const std::filesystem::path& file, std::string_view guid,
+                                             bool remove);
 
 // Strona `es-elevate`: wykonawcy kroków (prawdziwe albo atrapy w testach).
 struct ElevatedHandlers {
@@ -34,14 +38,19 @@ struct ElevatedHandlers {
     std::function<ClientResult<ElevatedRun>(const std::vector<RegValue>& values, bool remove,
                                             const std::vector<RegValue>& drop_keys)>
         reg;
+    std::function<ClientResult<ElevatedRun>(const std::filesystem::path& file, const std::string& guid,
+                                            bool remove)>
+        sdb;
 };
 
 // Sprawdza polecenie (operacja, `id` z tablicy redist, każda wartość i klucz przez `check_reg_value`/
-// `allowed_subkey`, tylko HKLM) i wykonuje je; odpowiedź JSON. Niepoprawne polecenie = `{"ok":false,…}`.
+// `allowed_subkey`, tylko HKLM; `sdb`: GUID przez `sdb_guid`, plik bezwzględny `.sdb`) i wykonuje je;
+// odpowiedź JSON. Niepoprawne polecenie = `{"ok":false,…}`.
 [[nodiscard]] std::string handle_elevated_request(std::string_view request, const ElevatedHandlers& handlers);
 
 // Strona klienta: odpowiedź → wynik. Odpowiedź spoza kontraktu = błąd (`failed` / `protocol`).
 [[nodiscard]] RedistOutcome decode_redist_reply(std::string_view reply);
+// Odpowiedź na `reg` i `sdb`.
 [[nodiscard]] ClientResult<ElevatedRun> decode_reg_reply(std::string_view reply);
 
 // Sesja po stronie klienta (Windows): potok o losowej nazwie, `es-elevate.exe` uruchomiony z UAC.
@@ -62,6 +71,8 @@ public:
     [[nodiscard]] RedistOutcome run_redist(std::string_view id);
     [[nodiscard]] ClientResult<ElevatedRun> import_reg(const std::vector<RegValue>& values, bool remove,
                                                        const std::vector<RegValue>& drop_keys);
+    [[nodiscard]] ClientResult<ElevatedRun> run_sdb(const std::filesystem::path& file,
+                                                    const std::string& guid, bool remove);
 
 private:
     ElevatedSession() = default;

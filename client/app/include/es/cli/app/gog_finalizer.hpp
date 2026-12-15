@@ -52,6 +52,11 @@ using Elevate = std::function<ElevatedRun(const std::filesystem::path& exe, cons
 using RegImporter = std::function<std::optional<ClientResult<ElevatedRun>>(
     const std::vector<RegValue>& values, bool remove, const std::vector<RegValue>& drop_keys)>;
 
+// `sdbinst` przez sesję podniesienia (5c-35); nullopt = brak sesji, finalizator otwiera własne okno UAC.
+using SdbRunner = std::function<std::optional<ClientResult<ElevatedRun>>(
+    const std::filesystem::path& file, const std::string& guid, bool remove)>;
+inline constexpr std::uint32_t kMaxSdbBytes = 1024U * 1024U;
+
 struct RedistResult {
     bool pending = false;  // odmowa UAC: do ponowienia przy kolejnej instalacji
     std::string failure;   // niepusty: redist się nie zainstalował (tekst dla gracza), ponowienie przy NAPRAW
@@ -59,7 +64,7 @@ struct RedistResult {
 };
 
 struct FinalizeResult {
-    bool hklm_pending = false;  // odmowa UAC: gra działa bez wpisów HKLM, krok do ponowienia
+    bool hklm_pending = false;  // odmowa UAC: gra działa bez wpisów HKLM / bazy zgodności, krok do ponowienia
     std::vector<std::string> log;
 };
 
@@ -97,6 +102,7 @@ public:
                                                         const std::filesystem::path& dir);
     void set_redist_runner(RunRedist run) { run_redist_ = std::move(run); }
     void set_reg_importer(RegImporter import) { reg_importer_ = std::move(import); }
+    void set_sdb_runner(SdbRunner run) { sdb_runner_ = std::move(run); }
 
 private:
     struct Step {
@@ -111,6 +117,8 @@ private:
     [[nodiscard]] ClientResult<void> finalize_into(const std::string& package_id, const GogInstallInfo& info,
                                                    FinalizeResult& res);
     [[nodiscard]] ClientResult<void> put(const std::string& package_id, const Step& step);
+    // Krok `sdb` (`pending` → `done`/`failed`; odmowa UAC zostawia `pending` i `hklm_pending`).
+    [[nodiscard]] ClientResult<void> sdb_step(const std::string& package_id, Step& st, FinalizeResult& res);
     [[nodiscard]] ClientResult<void> drop(const std::string& package_id);
     // `reg.exe import` z UAC: plik w nowym katalogu `<root>/data/tmp/<losowy>/`, zapisany i zamknięty, potem
     // uchwyt tylko do odczytu do końca `reg.exe`, treść porównana tuż przed startem. `drop_keys`: klucze do
@@ -118,6 +126,11 @@ private:
     [[nodiscard]] ClientResult<bool> import_hklm(const std::vector<RegValue>& values, bool remove,
                                                  const std::vector<RegValue>& drop_keys,
                                                  std::vector<std::string>& log);
+    // Baza zgodności (`installSDB`): true = wykonane, false = błąd (wpis w dzienniku, bez ponawiania),
+    // nullopt = odmowa w oknie UAC (do ponowienia).
+    [[nodiscard]] ClientResult<std::optional<bool>> sdb(const std::filesystem::path& file,
+                                                        const std::string& guid, bool remove,
+                                                        std::vector<std::string>& log);
     // Klucze HKLM wartości `values` (w każdym widoku, do którego trafią), których jeszcze nie ma.
     [[nodiscard]] std::vector<RegValue> missing_keys(const std::vector<RegValue>& values) const;
     void write_log(const std::string& package_id, const std::vector<std::string>& lines) const;
@@ -129,6 +142,7 @@ private:
     std::function<ScriptFolders(const std::filesystem::path& app)> folders_;
     RunRedist run_redist_;
     RegImporter reg_importer_;
+    SdbRunner sdb_runner_;
 };
 
 // Plik `.reg` z `values` w nowym katalogu `tmp/<losowy>/` (zapis `CREATE_NEW`, potem uchwyt tylko do odczytu
@@ -138,6 +152,12 @@ private:
                                                         const std::vector<RegValue>& values, bool remove,
                                                         const std::vector<RegValue>& drop_keys,
                                                         const Elevate& elevate);
+
+// `%SystemRoot%\System32\sdbinst.exe -q <plik>` (albo `-q -u -g <GUID>` przy `remove`) przez `elevate`; plik
+// `.sdb` (zwykły, do 1 MiB) trzymany uchwytem bez współdzielenia zapisu do końca `sdbinst`. Wspólne dla
+// klienta i `es-elevate`.
+[[nodiscard]] ClientResult<ElevatedRun> run_sdbinst(const std::filesystem::path& sdb, const std::string& guid,
+                                                    bool remove, const Elevate& elevate);
 
 // Prawdziwy rejestr Windows (`RegGetValueW`, `RegSetKeyValueW`).
 class WindowsRegistry final : public RegistryAccess {

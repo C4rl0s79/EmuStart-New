@@ -736,6 +736,17 @@ ClientResult<std::vector<ScriptStep>> plan_script(std::string_view text, const S
             auto p = resolve(text_of(args, "savePath"));
             st = p ? ScriptStep{.kind = ScriptStep::Kind::save_path, .target = std::move(*p)}
                    : ScriptStep{.kind = ScriptStep::Kind::skipped, .note = "savePath z nieznanym symbolem"};
+        } else if (kind == "installSDB") {
+            // Jak GOG Galaxy i EmustartNXT: `sdbinst` z UAC, cofany przy odinstalowaniu (GUID z akcji).
+            auto file = resolve(text_of(args, "sdbFile"));
+            const auto guid = sdb_guid(text_of(args, "GUID"));
+            if (file && guid && path_inside(*file, f.app) &&
+                lower(common::utf8_of(file->extension())) == ".sdb") {
+                st = {.kind = ScriptStep::Kind::install_sdb, .target = std::move(*file), .value = *guid};
+            } else {
+                st = {.kind = ScriptStep::Kind::skipped,
+                      .note = "installSDB: plik poza katalogiem gry, nie .sdb albo zły GUID"};
+            }
         } else {
             st = {.kind = ScriptStep::Kind::skipped, .note = "akcja spoza allowlisty: " + kind};
         }
@@ -745,6 +756,29 @@ ClientResult<std::vector<ScriptStep>> plan_script(std::string_view text, const S
         out.push_back(std::move(st));
     }
     return out;
+}
+
+std::optional<std::string> sdb_guid(std::string_view text) {
+    while (!text.empty() && text.front() == '{') {
+        text.remove_prefix(1);
+    }
+    while (!text.empty() && text.back() == '}') {
+        text.remove_suffix(1);
+    }
+    if (text.size() != 36) {
+        return std::nullopt;
+    }
+    std::string out = "{";
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        const char c = text[i];
+        const bool dash = i == 8 || i == 13 || i == 18 || i == 23;
+        const bool hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+        if (dash ? c != '-' : !hex) {
+            return std::nullopt;
+        }
+        out += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    return out + "}";
 }
 
 }  // namespace es::cli::app

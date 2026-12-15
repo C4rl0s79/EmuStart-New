@@ -1,6 +1,7 @@
 // Polecenia sesji podniesienia (5c-23): kodowanie i sprawdzanie bez Windows API.
 #include "es/cli/app/gog_elevated.hpp"
 
+#include "es/common/path.hpp"
 #include "es/crypto/hex.hpp"
 
 #include <boost/json.hpp>
@@ -118,6 +119,11 @@ std::string encode_reg_request(const std::vector<RegValue>& values, bool remove,
         {"op", "reg"}, {"values", std::move(vs)}, {"remove", remove}, {"drop_keys", std::move(ks)}});
 }
 
+std::string encode_sdb_request(const fs::path& file, std::string_view guid, bool remove) {
+    return json::serialize(
+        json::object{{"op", "sdb"}, {"file", common::utf8_of(file)}, {"guid", guid}, {"remove", remove}});
+}
+
 std::string handle_elevated_request(std::string_view request, const ElevatedHandlers& handlers) {
     boost::system::error_code ec;
     const json::value parsed = json::parse(request, ec);
@@ -157,6 +163,27 @@ std::string handle_elevated_request(std::string_view request, const ElevatedHand
             return refuse("wpis rejestru spoza allowlisty");
         }
         auto run = handlers.reg(*values, remove->as_bool(), *keys);
+        if (!run) {
+            return refuse(run.error().message);
+        }
+        return json::serialize(json::object{
+            {"ok", true}, {"launched", run->launched}, {"exit", run->exit_code}, {"error", run->error}});
+    }
+    if (*op == "sdb") {
+        const json::string* file = text_of(*o, "file");
+        const json::string* guid = text_of(*o, "guid");
+        const json::value* remove = o->if_contains("remove");
+        const auto id = guid != nullptr ? sdb_guid(*guid) : std::nullopt;
+        if (file == nullptr || !id || remove == nullptr || !remove->is_bool()) {
+            return refuse("baza zgodności: złe polecenie");
+        }
+        const fs::path path = common::path_of(std::string(*file));
+        // Instalacja: `run_sdbinst` sprawdza jeszcze, że to zwykły plik do 1 MiB, trzymany do końca
+        // `sdbinst`.
+        if (!remove->as_bool() && (!path.is_absolute() || common::utf8_of(path.extension()) != ".sdb")) {
+            return refuse("baza zgodności: plik nie jest bezwzględną ścieżką .sdb");
+        }
+        auto run = handlers.sdb(path, *id, remove->as_bool());
         if (!run) {
             return refuse(run.error().message);
         }

@@ -140,6 +140,13 @@ void ClientCore::openSession() {
             }
             return std::nullopt;
         });
+    finalizer_->set_sdb_runner([this](const fs::path& file, const std::string& guid,
+                                      bool remove) -> std::optional<app::ClientResult<app::ElevatedRun>> {
+        if (auto s = elevated_.lock(); s && s->state() != app::ElevatedSession::State::failed) {
+            return s->run_sdb(file, guid, remove);
+        }
+        return std::nullopt;
+    });
     actions_ = std::make_unique<app::GameActions>(*session_, *installer_, *launcher_, *finalizer_);
     actions_->set_elevation([this]() -> std::shared_ptr<void> {
         std::shared_ptr<app::ElevatedSession> s =

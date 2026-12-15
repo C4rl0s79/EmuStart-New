@@ -224,3 +224,23 @@ TEST_CASE("GOG skrypt: wartosci instalatora GOG, jezyk i INI", "[fast][client][g
     CHECK(ini_set("[S]\r\nx=1\r\n\r\n[T]\r\n", "S", "k", "v") == "[S]\r\nx=1\r\nk=v\r\n\r\n[T]\r\n");
     CHECK(ini_set("x=1", "S", "k", "v") == "x=1\n\n[S]\nk=v\n");
 }
+
+TEST_CASE("GOG skrypt 5c-35: installSDB - plik .sdb z katalogu gry i GUID", "[fast][client][gog]") {
+    const auto ok = plan(
+        R"({"install":{"action":"installSDB","arguments":{"sdbFile":"{app}/goggame.sdb","GUID":"{{396435CD-b11c-428d-91d1-d62966feb7ba}"}}})");
+    REQUIRE(ok.size() == 1);
+    CHECK(ok[0].kind == ScriptStep::Kind::install_sdb);
+    CHECK(ok[0].target == fs::path(R"(D:\Gry\Gra\goggame.sdb)"));
+    CHECK(ok[0].value == "{396435cd-b11c-428d-91d1-d62966feb7ba}");
+    for (
+        const char* bad :
+        {R"({"install":{"action":"installSDB","arguments":{"sdbFile":"{userdocs}/x.sdb","GUID":"{396435cd-b11c-428d-91d1-d62966feb7ba}"}}})",
+         R"({"install":{"action":"installSDB","arguments":{"sdbFile":"{app}/x.exe","GUID":"{396435cd-b11c-428d-91d1-d62966feb7ba}"}}})",
+         R"({"install":{"action":"installSDB","arguments":{"sdbFile":"{app}/x.sdb","GUID":"396435cd"}}})"}) {
+        const auto st = plan(bad);
+        REQUIRE(st.size() == 1);
+        CHECK(st[0].kind == ScriptStep::Kind::skipped);
+    }
+    CHECK(sdb_guid("396435CD-B11C-428D-91D1-D62966FEB7BA") == "{396435cd-b11c-428d-91d1-d62966feb7ba}");
+    CHECK_FALSE(sdb_guid("{396435cd-b11c-428d-91d1-d62966feb7bz}").has_value());
+}

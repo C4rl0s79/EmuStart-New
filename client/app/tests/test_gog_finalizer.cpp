@@ -329,3 +329,42 @@ TEST_CASE("GogFinalizer 5c-23: HKLM przez sesje podniesienia bez wlasnego okna U
     REQUIRE(e.fin.undo("gog:1001", e.app).has_value());
     CHECK(e.imports.size() == 1);
 }
+
+TEST_CASE("GogFinalizer 5c-35: baza zgodnosci po HKLM w sesji, odmowa do ponowienia, cofniecie po GUID",
+          "[fast][client][gog]") {
+    Env e;
+    spit(
+        e.app / "goggame-1001.script",
+        R"({"actions":[{"install":{"action":"installSDB","arguments":{"sdbFile":"{app}/goggame.sdb","GUID":"{396435cd-b11c-428d-91d1-d62966feb7ba}"}}}]})");
+    spit(e.app / "goggame.sdb", "sdb");
+    std::vector<std::string> calls;
+    bool allow = false;
+    e.fin.set_reg_importer([&](const std::vector<RegValue>&, bool,
+                               const std::vector<RegValue>&) -> std::optional<ClientResult<ElevatedRun>> {
+        calls.emplace_back("reg");
+        return ClientResult<ElevatedRun>(ElevatedRun{true, 0, 0});
+    });
+    e.fin.set_sdb_runner([&](const fs::path& file, const std::string& guid,
+                             bool remove) -> std::optional<ClientResult<ElevatedRun>> {
+        calls.push_back((remove ? "sdb-u " : "sdb ") + file.filename().string() + " " + guid);
+        return ClientResult<ElevatedRun>(allow ? ElevatedRun{true, 0, 0} : ElevatedRun{});
+    });
+    const auto r = e.fin.finalize("gog:1001", e.info());
+    REQUIRE(r.has_value());
+    CHECK(r->hklm_pending);  // odmowa w oknie UAC: baza czeka na ponowienie
+    CHECK(e.fin.state("gog:1001").value() == std::optional<bool>(true));
+    REQUIRE(calls.size() == 2);
+    CHECK(calls[0] == "reg");
+    CHECK(calls[1] == "sdb goggame.sdb {396435cd-b11c-428d-91d1-d62966feb7ba}");
+
+    allow = true;
+    const auto again = e.fin.finalize("gog:1001", e.info());
+    REQUIRE(again.has_value());
+    CHECK_FALSE(again->hklm_pending);
+    CHECK(e.fin.state("gog:1001").value() == std::optional<bool>(false));
+    REQUIRE(calls.size() == 3);  // tylko baza, HKLM już zapisane
+
+    REQUIRE(e.fin.undo("gog:1001", e.app).has_value());
+    CHECK(std::ranges::count(calls,
+                             std::string("sdb-u goggame.sdb {396435cd-b11c-428d-91d1-d62966feb7ba}")) == 1);
+}
