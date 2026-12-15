@@ -1,6 +1,7 @@
 #include "es/cli/infra/package_files.hpp"
 
 #include "es/common/error_text.hpp"
+#include "es/common/path.hpp"
 
 #include <windows.h>
 
@@ -37,7 +38,7 @@ FileResult<OffsetFile> OffsetFile::create(const std::filesystem::path& file) {
     HANDLE h =
         CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (h == INVALID_HANDLE_VALUE) {  // NOLINT(performance-no-int-to-ptr): stała Win32
-        return win_fail("nie można utworzyć pliku " + file.filename().string());
+        return win_fail("nie można utworzyć pliku " + common::utf8_of(file.filename()));
     }
     return OffsetFile(h);
 }
@@ -47,14 +48,14 @@ FileResult<OffsetFile> OffsetFile::open_existing(const std::filesystem::path& fi
     HANDLE h = CreateFileW(file.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
                            FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
     if (h == INVALID_HANDLE_VALUE) {  // NOLINT(performance-no-int-to-ptr): stała Win32
-        return win_fail("nie można otworzyć pliku " + file.filename().string());
+        return win_fail("nie można otworzyć pliku " + common::utf8_of(file.filename()));
     }
     OffsetFile out(h);
     BY_HANDLE_FILE_INFORMATION info{};
     if (GetFileInformationByHandle(h, &info) == 0 ||
         (info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) != 0 ||
         info.nNumberOfLinks != 1) {  // dowiązanie twarde: zapis trafiłby też do pliku spoza pakietu
-        return std::unexpected("plik " + file.filename().string() + " nie jest zwykłym plikiem");
+        return std::unexpected("plik " + common::utf8_of(file.filename()) + " nie jest zwykłym plikiem");
     }
     return out;
 }
@@ -107,7 +108,7 @@ FileResult<void> OffsetFile::finish(std::uint64_t size) {
 FileResult<crypto::Sha256Digest> sha256_file(const std::filesystem::path& file) {
     std::ifstream in(file, std::ios::binary);
     if (!in) {
-        return std::unexpected("nie można otworzyć " + file.filename().string());
+        return std::unexpected("nie można otworzyć " + common::utf8_of(file.filename()));
     }
     crypto::Sha256 h;
     std::array<char, std::size_t{1} << 16U> buf{};
@@ -117,7 +118,7 @@ FileResult<crypto::Sha256Digest> sha256_file(const std::filesystem::path& file) 
         h.update(std::string_view(buf.data(), n));
     }
     if (in.bad()) {
-        return std::unexpected("odczyt " + file.filename().string());
+        return std::unexpected("odczyt " + common::utf8_of(file.filename()));
     }
     return h.finalize();
 }

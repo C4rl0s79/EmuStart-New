@@ -23,6 +23,8 @@ struct GogProductInfo {
     std::optional<std::string> title;
     std::vector<std::string> dlc_ids;
     std::optional<std::string> slug;  // tylko bezpieczna nazwa folderu (`safe_slug`)
+    std::optional<std::string>
+        logo;  // `images.logo2x` (inaczej `logo`) jako `https://images.gog-statics.com/…`
 };
 
 // Slug GOG jako nazwa folderu: `^[a-z0-9][a-z0-9_-]{0,120}$` (reguła GogGui) i bez nazw zarezerwowanych

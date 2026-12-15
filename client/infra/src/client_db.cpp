@@ -10,8 +10,9 @@ namespace es::cli::infra {
 
 namespace {
 
-constexpr std::array<db::Migration, 1> kMigrations{{
+constexpr std::array<db::Migration, 2> kMigrations{{
     {1, "schemat_klienta", &client_schema_0001_script},
+    {2, "klucze_gier", &client_schema_0002_script},
 }};
 
 template <class T>
@@ -77,8 +78,66 @@ CREATE TABLE client_update(id INTEGER PRIMARY KEY CHECK(id = 1), installed_versi
 )sql";
 }
 
+// 5c-29: gra rozpoznawana kluczem platformy (`gog:<numer>`), nie numerem serwera. Dane pod starymi numerami
+// nie dają się przypisać kluczom, więc tabele gier powstają od nowa, a biblioteka przychodzi w pełnej
+// migawce. `packages_installed` zostaje (zainstalowane gry; `game_id` nigdy nie był zapisywany).
+std::string client_schema_0002_script() {
+    return R"sql(
+DROP TABLE library;
+CREATE TABLE library(game_id TEXT PRIMARY KEY, source TEXT NOT NULL, system_id TEXT, title TEXT NOT NULL,
+  sort_title TEXT NOT NULL, year INTEGER, cover_sha256 BLOB, flags INTEGER NOT NULL DEFAULT 0, rev INTEGER NOT NULL)
+  WITHOUT ROWID;
+CREATE INDEX library_sort ON library(sort_title);
+CREATE INDEX library_system_sort ON library(system_id, sort_title);
+DELETE FROM meta WHERE key = 'library_rev';
+DROP TABLE media_choice;
+CREATE TABLE media_choice(game_id TEXT, kind TEXT, sha256 BLOB, PRIMARY KEY(game_id, kind)) WITHOUT ROWID;
+DROP TABLE runtime_bindings;
+CREATE TABLE runtime_bindings(game_id TEXT PRIMARY KEY, variant_id INTEGER, rom_pkg TEXT, emulator_pkg TEXT,
+  core_pkg TEXT, bios_pkgs_json TEXT, launch_profile_json TEXT, updated_at INTEGER) WITHOUT ROWID;
+DROP TABLE save_locations;
+CREATE TABLE save_locations(game_id TEXT, variant_id INTEGER, emu_family TEXT, core TEXT, config_dir TEXT,
+  serial TEXT, rom_sha256 BLOB, path TEXT, PRIMARY KEY(game_id, variant_id, emu_family, core)) WITHOUT ROWID;
+DROP TABLE play_sessions;
+CREATE TABLE play_sessions(id INTEGER PRIMARY KEY, game_id TEXT, started_at INTEGER, ended_at INTEGER,
+  uploaded INTEGER DEFAULT 0);
+CREATE INDEX play_sessions_uploaded ON play_sessions(uploaded);
+DROP TABLE images;
+CREATE TABLE images(game_id TEXT, kind TEXT, sha256 BLOB, variant TEXT, rel_path TEXT, source TEXT,
+  thumb_rel TEXT, reported INTEGER DEFAULT 0, fetched_at INTEGER, PRIMARY KEY(game_id, kind)) WITHOUT ROWID;
+CREATE INDEX images_reported ON images(reported);
+)sql";
+}
+
 db::DbResult<db::Database> open_client_db(const std::filesystem::path& file) {
     return db::open_and_migrate(file, client_migrations(), kClientApplicationId);
+}
+
+db::DbResult<void> LibraryCache::clear() {
+    if (auto r = db_->execute("DELETE FROM library"); !r) {
+        return r;
+    }
+    return db_->execute("DELETE FROM meta WHERE key = 'library_rev'");
+}
+
+db::DbResult<void> LibraryCache::forget() {
+    auto tx = db_->begin();
+    if (!tx) {
+        return fail_db<void>(std::move(tx.error()));
+    }
+    if (auto r = clear(); !r) {
+        return r;
+    }
+    // Grafiki i wybory poprzedniego serwera: nowy serwer może mieć inne. Klucze gier są wspólne (5c-29), więc
+    // to tylko odświeżenie, nie ochrona przed pomyleniem gier. Pliki grafik zostają (nazwa = skrót treści).
+    for (const db::Sql sql :
+         {db::Sql("DELETE FROM images"), db::Sql("DELETE FROM media_choice"),
+          db::Sql("DELETE FROM runtime_bindings"), db::Sql("DELETE FROM save_locations")}) {
+        if (auto r = db_->execute(sql); !r) {
+            return r;
+        }
+    }
+    return tx->commit();
 }
 
 db::DbResult<void> LibraryCache::apply(const api::LibraryPage& page, bool clear_first) {
@@ -101,12 +160,7 @@ db::DbResult<void> LibraryCache::apply(const api::LibraryPage& page, bool clear_
         }
     };
     if (clear_first) {
-        auto del = db_->prepare("DELETE FROM library");
-        if (auto r = run(del); !r) {
-            return r;
-        }
-        auto forget = db_->prepare("DELETE FROM meta WHERE key = 'library_rev'");
-        if (auto r = run(forget); !r) {
+        if (auto r = clear(); !r) {
             return r;
         }
     }
@@ -127,7 +181,7 @@ db::DbResult<void> LibraryCache::apply(const api::LibraryPage& page, bool clear_
             flags |= api::mask_bit(f);
         }
         const auto cover = item.cover_sha256 ? crypto::sha256_from_hex(*item.cover_sha256) : std::nullopt;
-        const bool bound = s->bind_int(1, item.id) && s->bind_text(2, api::to_string(item.source)) &&
+        const bool bound = s->bind_text(1, item.id) && s->bind_text(2, api::to_string(item.source)) &&
                            (item.system_id ? s->bind_text(3, *item.system_id) : s->bind_null(3)) &&
                            s->bind_text(4, item.title) && s->bind_text(5, item.sort_title) &&
                            (item.year ? s->bind_int(6, *item.year) : s->bind_null(6)) &&
@@ -140,9 +194,9 @@ db::DbResult<void> LibraryCache::apply(const api::LibraryPage& page, bool clear_
             return r;
         }
     }
-    for (const std::int64_t id : page.deletes) {
+    for (const std::string& id : page.deletes) {
         auto s = db_->prepare("DELETE FROM library WHERE game_id = ?1");
-        if (!s || !s->bind_int(1, id)) {
+        if (!s || !s->bind_text(1, id)) {
             return std::unexpected(db::DbError{db::DbErrc::misuse, 0, "usuwanie gry z biblioteki"});
         }
         if (auto r = run(s); !r) {
@@ -182,10 +236,10 @@ db::DbResult<std::int64_t> LibraryCache::count() {
     return text->has_value() ? std::stoll(**text) : 0;
 }
 
-db::DbResult<std::optional<api::LibraryItem>> LibraryCache::find(std::int64_t game_id) {
+db::DbResult<std::optional<api::LibraryItem>> LibraryCache::find(const std::string& game_id) {
     auto s = db_->prepare(
         "SELECT game_id, source, system_id, title, sort_title, year, rev FROM library WHERE game_id = ?1");
-    if (!s || !s->bind_int(1, game_id)) {
+    if (!s || !s->bind_text(1, game_id)) {
         return std::unexpected(db::DbError{db::DbErrc::misuse, 0, "odczyt gry"});
     }
     auto row = s->step();
@@ -196,7 +250,7 @@ db::DbResult<std::optional<api::LibraryItem>> LibraryCache::find(std::int64_t ga
         return std::optional<api::LibraryItem>{};
     }
     api::LibraryItem item;
-    item.id = s->column_int(0);
+    item.id = s->column_text(0);
     item.source = api::parse<api::GameSource>(s->column_text(1)).value_or(api::GameSource::gog);
     if (!s->column_is_null(2)) {
         item.system_id = s->column_text(2);
@@ -227,7 +281,7 @@ db::DbResult<std::vector<api::LibraryItem>> LibraryCache::all() {
             return out;
         }
         api::LibraryItem item;
-        item.id = s->column_int(0);
+        item.id = s->column_text(0);
         item.source = api::parse<api::GameSource>(s->column_text(1)).value_or(api::GameSource::gog);
         if (!s->column_is_null(2)) {
             item.system_id = s->column_text(2);
@@ -242,11 +296,11 @@ db::DbResult<std::vector<api::LibraryItem>> LibraryCache::all() {
     }
 }
 
-db::DbResult<std::int64_t> PlayLog::add(std::int64_t game_id, std::int64_t started_at,
+db::DbResult<std::int64_t> PlayLog::add(const std::string& game_id, std::int64_t started_at,
                                         std::int64_t ended_at) {
     auto s = db_->prepare(
         "INSERT INTO play_sessions(game_id, started_at, ended_at, uploaded) VALUES(?1, ?2, ?3, 0)");
-    if (!s || !s->bind_int(1, game_id) || !s->bind_int(2, started_at) || !s->bind_int(3, ended_at)) {
+    if (!s || !s->bind_text(1, game_id) || !s->bind_int(2, started_at) || !s->bind_int(3, ended_at)) {
         return std::unexpected(db::DbError{db::DbErrc::misuse, 0, "zapis sesji gry"});
     }
     if (auto r = s->step(); !r) {
@@ -271,7 +325,7 @@ db::DbResult<std::vector<api::PlaySession>> PlayLog::pending(std::size_t limit) 
         if (!*row) {
             return out;
         }
-        out.push_back({s->column_int(0), s->column_int(1), s->column_int(2), s->column_int(3)});
+        out.push_back({s->column_int(0), s->column_text(1), s->column_int(2), s->column_int(3)});
     }
 }
 

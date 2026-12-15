@@ -3,6 +3,7 @@
 #include "es/common/casefold.hpp"
 #include "es/common/path.hpp"
 #include "es/crypto/hex.hpp"
+#include "es/manifest/canonical.hpp"
 #include "es/manifest/inflate.hpp"
 #include "es/manifest/manifest.hpp"
 #include "es/srv/infra/content_store.hpp"
@@ -148,6 +149,15 @@ json::value strip_secrets(const json::value& v) {
     return v;
 }
 
+std::optional<std::string> gog_rel(std::string_view rel) {
+    auto nfc = manifest::to_nfc(rel);
+    if (!nfc) {
+        return std::nullopt;
+    }
+    auto safe = common::safe_rel(*nfc);
+    return safe ? std::optional<std::string>(std::move(*safe)) : std::nullopt;
+}
+
 std::optional<std::string> galaxy_path(std::string_view hex) {
     if ((hex.size() != 32 && hex.size() != 64) || !lower_hex(hex)) {
         return std::nullopt;
@@ -166,7 +176,7 @@ GogResult<BuildMeta> parse_meta(const json::value& v) {
     if (dir == nullptr || !dir->is_string()) {
         return bad();
     }
-    out.install_dir = std::string(dir->get_string());
+    out.install_dir = manifest::to_nfc(std::string_view(dir->get_string())).value_or("");
     if (auto safe = common::safe_rel(out.install_dir);
         !safe || *safe != out.install_dir || out.install_dir.find('/') != std::string::npos) {
         return bad();
@@ -268,7 +278,7 @@ GogResult<DepotContent> parse_depot_manifest(const json::value& v) {
         while (rel.starts_with('/')) {  // jak w v1: zdarza się `/plik` w katalogu gry
             rel.erase(0, 1);
         }
-        auto safe = common::safe_rel(rel);
+        auto safe = gog_rel(rel);
         if (!safe) {
             return std::unexpected(api::ErrorCode::validation_failed);
         }
@@ -487,7 +497,7 @@ GogResult<V1Repository> parse_v1_repository(const json::value& v, std::string_vi
                 target.pop_back();
             }
             if (!target.empty()) {
-                auto safe = common::safe_rel(target);
+                auto safe = gog_rel(target);
                 if (!safe) {
                     return bad();
                 }
@@ -636,7 +646,7 @@ GogResult<std::vector<V1File>> parse_v1_manifest(const json::value& v, std::stri
         if (out_file.support && rel.starts_with(out_file.gid + "/")) {
             rel.erase(0, out_file.gid.size() + 1);  // pliki support bez katalogu produktu (jak w v2)
         }
-        auto safe = common::safe_rel(rel);
+        auto safe = gog_rel(rel);
         if (!safe) {
             return std::unexpected(api::ErrorCode::validation_failed);
         }

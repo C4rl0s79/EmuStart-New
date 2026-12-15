@@ -175,8 +175,9 @@ AdminResult<std::vector<api::Job>> AdminClient::jobs() {
 }
 
 AdminResult<api::Job> AdminClient::start_job(api::ServerJobKind kind) {
-    // 201 = nowe zadanie, 200 = to samo już czeka (admin-local.yaml); w obu razach odpowiedź to zadanie.
-    auto body = call(bhttp::verb::post, "jobs", api::to_json(api::JobCreate{kind, std::nullopt}), 201, 200);
+    // 202 = zakolejkowane nowe zadanie, 200 = to samo już czeka (admin-local.yaml); w obu razach odpowiedź to
+    // zadanie.
+    auto body = call(bhttp::verb::post, "jobs", api::to_json(api::JobCreate{kind, std::nullopt}), 202, 200);
     if (!body) {
         return std::unexpected(std::move(body.error()));
     }
@@ -315,6 +316,17 @@ AdminResult<api::GogGameList> AdminClient::gog_games() {
         return std::unexpected(std::move(body.error()));
     }
     return parsed(api::parse_gog_game_list(*body), "lista gier GOG");
+}
+
+AdminResult<std::optional<std::string>> AdminClient::gog_logo(const std::string& product_id) {
+    auto body = call(bhttp::verb::get, "gog/games/" + product_id + "/logo", {}, 200);
+    if (!body) {
+        if (body.error().status == 404) {
+            return std::nullopt;
+        }
+        return std::unexpected(std::move(body.error()));
+    }
+    return std::optional(std::move(*body));
 }
 
 AdminResult<api::GogExtrasFolder> AdminClient::gog_extras_folder() {

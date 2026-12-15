@@ -267,8 +267,8 @@ DbResult<void> GogStore::set_media_url(std::string_view product_id, api::MediaKi
     return {};
 }
 
-DbResult<bool> GogStore::has_media(std::string_view product_id) {
-    auto s = db_->prepare("SELECT 1 FROM gog_media WHERE product_id = ?1 LIMIT 1");
+DbResult<bool> GogStore::has_logo(std::string_view product_id) {
+    auto s = db_->prepare("SELECT 1 FROM gog_media WHERE product_id = ?1 AND kind = 'logo' LIMIT 1");
     ES_TRY(s);
     ES_TRY(s->bind_text(1, product_id));
     auto row = s->step();

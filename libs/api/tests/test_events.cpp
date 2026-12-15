@@ -11,7 +11,7 @@ namespace {
 
 LibraryItem item() {
     LibraryItem it;
-    it.id = 501;
+    it.id = "gog:501";
     it.source = GameSource::gog;
     it.title = "Gra";
     it.sort_title = "gra";
@@ -28,7 +28,7 @@ TEST_CASE("Ramki zdarzen: round-trip kazdego typu i koperta z gotowego data", "[
         AuthEvent{"esa_" + std::string(43, 'A')},
         PingEvent{1764068400000},
         PongEvent{0},
-        LibraryDeltaEvent{18234, 18240, {item()}, {77}},
+        LibraryDeltaEvent{18234, 18240, {item()}, {"gog:77"}},
         ResyncHintEvent{20511, ResyncReason::queue_overflow},
         DeviceRevokedEvent{7},
         JobProgressEvent{88, ServerJobKind::gc, ServerJobState::running, 1048576, 73400320, "delete",

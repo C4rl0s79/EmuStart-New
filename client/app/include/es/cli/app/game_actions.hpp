@@ -61,7 +61,7 @@ public:
                 GogFinalizer& finalizer) noexcept
         : session_(&session), installer_(&installer), launcher_(&launcher), finalizer_(&finalizer) {}
 
-    [[nodiscard]] ClientResult<GameView> view(std::int64_t game_id);
+    [[nodiscard]] ClientResult<GameView> view(const std::string& game_id);
     // Gra GOG: najpierw zależności (`gogr:*` do `redist/<id>`, tylko pliki), po plikach gry finalizacja
     // (ADR 0010). Odmowa UAC nie jest błędem: gra działa, wpisy HKLM czekają na ponowienie.
     // `languages`: wybór gracza spośród `GameView::languages` (pierwszy = główny); pusty = domyślny.

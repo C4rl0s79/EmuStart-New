@@ -1,5 +1,7 @@
 #include "es/cli/app/gog_redist.hpp"
 
+#include "es/common/path.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -71,7 +73,7 @@ std::optional<fs::path> redist_installer(const fs::path& dir) {
             it.disable_recursion_pending();
             continue;
         }
-        const std::string ext = lower(it->path().extension().string());
+        const std::string ext = lower(common::utf8_of(it->path().extension()));
         if (!it->is_regular_file(ec) || (ext != ".exe" && ext != ".msi")) {
             continue;
         }

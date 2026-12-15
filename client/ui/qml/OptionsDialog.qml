@@ -190,10 +190,9 @@ FocusScope {
                                 property alias allButton: allToggle
                                 width: sectionsColumn.width
                                 spacing: dialog.size * 0.5
-                                Row {
+                                ButtonRow {
                                     spacing: dialog.size
                                     Text {
-                                        anchors.verticalCenter: parent.verticalCenter
                                         text: sectionColumn.modelData.title
                                         color: Theme.textMuted
                                         font.family: Theme.bodyFont
@@ -213,8 +212,7 @@ FocusScope {
                                         onActiveFocusChanged: if (activeFocus) dialog.reveal(this)
                                     }
                                 }
-                                Flow {
-                                    width: parent.width
+                                ButtonRow {
                                     spacing: dialog.size * 0.8
                                     Repeater {
                                         id: chipRepeater
@@ -226,7 +224,7 @@ FocusScope {
                                                                                    modelData.key)
                                             // Znacznik ✓ obok koloru: wybór widać nie tylko po barwie.
                                             // Główny język: pierwszy zaznaczony, gdy zaznaczonych jest kilka.
-                                            readonly property bool primaryLang: on && sectionColumn.modelData.atLeastOne
+                                            readonly property bool primaryLang: on && sectionColumn.modelData.atLeastOne === true
                                                 && (dialog.chosen[sectionColumn.modelData.id] || []).length > 1
                                                 && dialog.chosen[sectionColumn.modelData.id][0] === modelData.key
                                             text: (on ? "✓ " : "") + modelData.label + (primaryLang ? " · GŁÓWNY" : "")
@@ -276,7 +274,7 @@ FocusScope {
                 wrapMode: Text.WordWrap
                 textFormat: Text.PlainText
             }
-            Row {
+            ButtonRow {
                 id: buttons
                 spacing: dialog.size
                 ActionButton { id: confirmButton; objectName: "dialogConfirm"; text: dialog.confirmText

@@ -116,12 +116,12 @@ public:
     // Lista gier GOG (panel): posiadane `kind = game`, alfabetycznie, najwyżej `limit`.
     [[nodiscard]] DbResult<std::vector<GogGameRow>> games(std::size_t limit);
 
-    // Grafiki GOG (5b-6): adres już zapisanej grafiki danego rodzaju; `has_media` = gra ma którąkolwiek.
+    // Grafiki GOG (5b-6): adres już zapisanej grafiki danego rodzaju; `has_logo` = gra ma logo (5c-27).
     [[nodiscard]] DbResult<std::optional<std::string>> media_url(std::string_view product_id,
                                                                  api::MediaKind kind);
     [[nodiscard]] DbResult<void> set_media_url(std::string_view product_id, api::MediaKind kind,
                                                std::string_view url, std::int64_t media_id);
-    [[nodiscard]] DbResult<bool> has_media(std::string_view product_id);
+    [[nodiscard]] DbResult<bool> has_logo(std::string_view product_id);
     [[nodiscard]] DbResult<void> set_extras_folder(const std::optional<std::string>& path, std::int64_t now);
     [[nodiscard]] DbResult<std::optional<GogProduct>> product(std::string_view product_id);
     // Wszystkie produkty z bieżącym slotem (do przeliczenia po zmianie interwału).

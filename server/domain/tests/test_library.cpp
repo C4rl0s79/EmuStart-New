@@ -8,6 +8,7 @@ namespace api = es::api;
 TEST_CASE("Gra na LibraryItem: maska flag w kolejnosci enumeratorow, okladka hex", "[fast][library]") {
     Game g;
     g.id = 3;
+    g.key = "steam:220";  // klucz idzie do klienta, numer `id` nie (5c-29)
     g.source = api::GameSource::emu;
     g.title = "Tytuł";
     g.sort_title = "tytul";
@@ -19,6 +20,7 @@ TEST_CASE("Gra na LibraryItem: maska flag w kolejnosci enumeratorow, okladka hex
     CHECK(item.flags == std::vector{api::GameFlag::has_dlc, api::GameFlag::needs_bios});
     CHECK(item.cover_sha256 == "ab" + std::string(62, '0'));
     CHECK(item.rev == 9);
+    CHECK(item.id == "steam:220");
     CHECK(api::parse_library_page(api::to_json(api::LibraryPage{9, 9, false, {item}, {}, std::nullopt}))
               .has_value());
 }

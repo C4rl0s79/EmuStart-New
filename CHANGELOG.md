@@ -58,6 +58,277 @@ bez sesji jak dawniej; instalacja i naprawa = jedno otwarcie sesji), clang-tidy 
 uwag, `es-elevate --version`, paczka klienta zawiera `es-elevate.exe`. Nie sprawdzono: prawdziwego okna UAC i
 potoku z podniesieniem (test na żywo po stronie użytkownika), przeglądu przez osobnego recenzenta bezpieczeństwa.
 GRAJ nadal ponawia czekające wpisy HKLM własnym oknem UAC (poza zakresem).
+### Plan: 5c-31 — niestabilne testy pakietów: GC w fiksturze, test równoległego zapisu (2026-12-15)
+
+Przyczyna (CI PR #113: „Pula pobierania” — `put_manifest: brak chunka`, „Bitmapa chunków” — timeout): fikstura
+testów klienta uruchamia pełny serwer, który od razu planuje GC (pierwszy przebieg na świeżej bazie), a sama
+zapisuje chunki do magazynu poza systemem zadań. GC nie widzi zadania zapisu (`kStoreWriters`), więc zamraża świeże
+chunki bez manifestu i je usuwa. Produkcja jest chroniona (każdy zapis magazynu to zadanie z `kStoreWriters`).
+1. `ServerOptions::schedule_maintenance` (domyślnie tak); fikstura klienta wyłącza harmonogram GC i `gog_verify`
+   (testy GC uruchamiają je jawnie).
+2. Zgłoszenie P1-1 (równoległy `WriteFile` z `OVERLAPPED` na uchwycie bez `FILE_FLAG_OVERLAPPED`): test
+   deterministyczny — 8 wątków, 256 bloków w losowej kolejności offsetów, porównanie całego pliku. Kod zapisu
+   zmieniany tylko, jeśli test pokaże błąd (dokumentacja `WriteFile`: na uchwycie synchronicznym zapis zaczyna się
+   pod offsetem z `OVERLAPPED`, operacje na uchwycie są szeregowane).
+3. Znalezione przy (1): panel (`AdminClient::start_job`) przyjmował przy nowym zadaniu 201, a serwer zgodnie z
+   `admin-local.yaml` zwraca 202. Przycisk „uruchom GC” / „weryfikuj magazyn GOG” działał tylko wtedy, gdy
+   harmonogram już miał to zadanie w kolejce (200); po zakończeniu dziennego przebiegu panel zgłaszał błąd. Klient
+   przyjmuje 202 i 200; test zdarzeń panelu oczekiwał 201 (maskowane przez harmonogram). Pozostałe trasy panelu
+   sprawdzone z kontraktem: zgodne.
+Czego NIE dotyka: reguł GC, ochrony zadań zapisu, logiki pobierania.
+
+**Wykonanie (2026-12-15):** P1-1 nie potwierdzone: nowy test (8 wątków, 256 bloków po 4099 B w losowej kolejności)
+przechodzi 50/50; ten sam test z zapisem przez wspólny wskaźnik pliku (`SetFilePointerEx` + `WriteFile` bez
+`OVERLAPPED`) pada 20/20, więc wykrywa opisany błąd. Kod zapisu bez zmian. `ctest -L fast` 705/705; testy pakietów,
+panelu i `OffsetFile` po 10 powtórzeń bez błędu; clang-tidy bez uwag, linty OK. Niesprawdzone: przycisk w
+prawdziwym panelu (tylko test klienta panelu); czy w CI niestabilność znika (przyczyna z logu CI i kodu, nie
+odtworzona lokalnie przed poprawką).
+
+### Plan: 5c-29 — gra rozpoznawana kluczem platformy, nie numerem serwera (2026-12-15)
+
+Przyczyna: API i klient używały `games.id` serwera, ważnego tylko w jednej bazie. Po zmianie serwera klient miał
+grafiki pod numerami nadanymi teraz innym grom (logo Ultimy na WC Prophecy). Poprzednie projekty używały numerów
+platformy: GogGui/EmustartNXT numer produktu GOG, SteamLaunch `steam:<appid>`, EmustartNXT `savesync.game_id`
+(system + nazwa) dla emulatorów. Decyzja użytkownika 2026-12-15: klucz platformy.
+1. `api::GameKey` (tekst) i `valid_game_key`: `gog:<1–20 cyfr>`, `steam:<1–20 cyfr>`; `emu:<system>:<nazwa z DAT>`
+   dochodzi w Etapie 6 (indeksowanie ROM-ów). Jedna reguła dla serwera i klienta.
+2. Kontrakt (`openapi.yaml`, DTO): `LibraryItem.id`, `GameDetails.id`, `LibraryPage.deletes`,
+   `MediaPlanItem.game_id`, `DeviceMediaItem.game_id`, `PlaySession.game_id`, wybory grafik i trasy
+   `/games/{key}`, `/me/games/{key}/…` przyjmują i zwracają klucz.
+3. Serwer: `games.id` zostaje wewnętrznym kluczem złączeń; klucz = `games.source` + `game_ext_ids.ext_id` tego
+   źródła. Tłumaczenie klucz → numer na wejściu tras, numer → klucz w odpowiedziach (jedno miejsce w `GameStore`).
+4. Klient: tabele `library`, `images`, `media_choice`, `runtime_bindings`, `save_locations`, `play_sessions`,
+   `packages_installed.game_id` z kluczem tekstowym; QML dostaje klucz jako tekst.
+5. Bez zgodności wstecznej: nowa wersja schematu klienta zakłada bazę od nowa (ponowna rejestracja).
+
+Czego NIE dotyka: numerów wariantów ROM-ów i pakietów (`gog:<pid>` bez zmian), logiki pobierania GOG, panelu
+lokalnego (już używa numerów produktu GOG).
+
+Korekty w trakcie: (a) tłumaczenie klucz ↔ numer w zapytaniach `LibraryStore`, `MediaStore`, `AccountStore` i w
+`GameService::resolve` (zamiast `GameStore`), bo tam powstają odpowiedzi; (b) `packages_installed.game_id` zostaje —
+nigdy nie był zapisywany, a przebudowa tabeli z kaskadą `installed_units` groziła utratą instalacji; (c) zamiast bazy
+od nowa migracja 2 `klucze_gier` tworzy od nowa tylko tabele gier i usuwa `library_rev` (pełna migawka), bez ponownej
+rejestracji; (d) znaleziony błąd kolejności: `ensure_game` zapisywał grę i numer GOG w dwóch transakcjach — delta
+między nimi pominęłaby grę bez klucza na zawsze; teraz `save_game(game, ext_id)` robi to w jednej.
+
+**Wykonanie (2026-12-15):** klucz w DTO (`valid_game_key`), `openapi.yaml` (`GameKey`, `GameIdPath`), `events.md`,
+`client-schema.md`; serwer: biblioteka, delta zdarzeń, `GET /games/{key}` (numer wewnętrzny → 422), plan i raport
+grafik, sesje gry (nieznany klucz: sesja przyjęta bez zapisu); klient: migracja 2, `LibraryCache`, `PlayLog`,
+`MediaSync`, `GameActions::view`, `Launcher::play`, UI i QML z kluczem tekstowym. Testy: klucz gry (poprawne i
+odrzucone), ta sama gra na dwóch serwerach z różnymi numerami ma ten sam klucz, gra bez numeru nie wychodzi,
+migracja 2 zostawia instalacje, numer wewnętrzny w trasie → 422. `ctest -L fast` 704/704, `tst_admin` 21/21,
+clang-tidy bez uwag (pliki Qt UI poza bazą tidy, jak wcześniej), linty OK. Niesprawdzone: migracja na prawdziwej
+bazie klienta i synchronizacja z serwerem testowym po wdrożeniu; trasy `/games/{key}/runtime` i `/me/games/{key}/…`
+nie mają jeszcze obsługi w serwerze (tylko kontrakt); gry Steam nie mają jeszcze źródła numerów (Etap 5d/6).
+CI: test wydajności `ctest -L perf` padł (fikstura bez numerów platformy → 0 gier); poprawiony, lokalnie 7/7.
+
+### Plan: 5c-30 — ostrzeżenia QML: undefined w panelu i oknie opcji (2026-12-15)
+
+Przyczyna (zgłoszenie 2026-12-15, konsola): `AdminMain.qml` dawał tabeli `columns` = undefined dla sekcji bez
+tabeli (`DataTable.qml:14`, `reduce` z 5c-27); `OptionsDialog.qml:227` liczył `primaryLang` jako `on && atLeastOne`,
+a sekcje DLC i extras nie mają `atLeastOne` (undefined do bool). Naprawa u źródła: mapa kolumn zwraca `[]`,
+porównanie `=== true`. Przeszukane wszystkie QML klienta i panelu: innych takich wyrażeń brak. Testy QML
+(`tst_actions`, `tst_admin`) kończą się błędem przy ostrzeżeniu z „undefined” (`failOnWarning`).
+Czego NIE dotyka: wyglądu, układu tabel, logiki wyboru opcji.
+
+**Wykonanie (2026-12-15):** bez poprawek test QML klienta pada, z poprawkami przechodzi; `tst_admin` 21/21 ze
+strażnikiem. Niesprawdzone: czy `tst_admin` otwiera sekcję bez tabeli (strażnik panelu może nie złapać powrotu błędu).
+
+### Plan: 5c-28 — nazwy plików GOG w standardowym zapisie Unicode (NFC) (2026-12-15)
+
+GOG podaje część nazw w rozłożonym zapisie (NFD), np. mapa Heroes III: HotA `Le Mai\xCC\x82tre des Morts` („i” +
+osobny daszek). Manifest przyjmuje tylko NFC, więc całe pobieranie gry kończyło się błędem. Decyzja użytkownika
+(2026-12-15): zamieniać na standardowy zapis.
+1. `manifest::to_nfc` (Windows `NormalizeString`) obok `is_nfc`.
+2. `gog::gog_rel` = NFC + `common::safe_rel`: jedna reguła dla każdej ścieżki od GOG (pliki v1 i v2, katalog gry,
+   `target` zależności, nazwy plików extras z adresu CDN).
+3. Dwa pliki, które po zamianie mają tę samą nazwę: błąd „ścieżka powtórzona” (istniejąca reguła manifestu), bez
+   nadpisania.
+
+Czego NIE dotyka: reguły NFC manifestu (klient dalej dostaje tylko NFC), `common::safe_rel` (używany też przez
+klienta i skrypty), nazw już pobranych gier.
+
+**Wykonanie (2026-12-15):** fast 701/701 (nowe: `to_nfc`, `gog_rel`), clang-tidy zmienionych plików bez uwag. Nie
+sprawdzono: pełne pobranie Heroes III: HotA po wdrożeniu (do sprawdzenia na serwerze testowym).
+
+### Plan: 5c-27 — panel: lista nie skacze przy odświeżaniu, bieżące pobieranie zawsze widoczne (2026-12-15)
+
+Zgłoszenie: (1) gdy w tabeli jest zaznaczony wiersz, co 2 s widok wraca do niego — nie da się przewinąć listy;
+(2) nowe zadania w kolejce wypychają trwające pobieranie z dolnej belki (zrzut: belka pokazuje trzy zadania
+„w kolejce”, pobieranie Control 17,9 z 26,5 GB nie jest widoczne).
+
+Przyczyny: (1) `DataTable` po każdej nowej liście przewija do zaznaczonego wiersza (`positionViewAtIndex`); dawniej
+lista przychodziła rzadko, od 5c-25 widoczna sekcja odświeża się co 2 s. Zaznaczenie trzyma się numeru wiersza:
+nowe zadanie na górze listy przesuwa je na inne zadanie (PAUZA/ANULUJ trafiłyby w inne). (2) Belka bierze pierwsze
+trzy aktywne zadania w kolejności listy (najnowsze najpierw), bez względu na to, które trwa.
+
+Zmiany (wspólne mechanizmy, wszystkie sekcje naraz):
+- `DataTable` (jedyna tabela panelu): odświeżenie zostawia miejsce przewinięcia; widok przewija się do wiersza tylko
+  przy wyborze klawiszami; zaznaczenie trzyma się klucza wiersza (`id`, ustawienie `key`, gra `productId`, extras
+  `productId`+`extraId`), nie numeru. `applySection` nie podmienia listy, gdy przyszła ta sama.
+- Dolna belka w dwóch połowach: lewa — kolejka (najpierw trwające, potem wstrzymane i ponawiane, potem w kolejce;
+  bez zadania z prawej); prawa, od środka do prawej krawędzi, cała wysokość belki — bieżące zadanie (trwające;
+  pobieranie gry przed innymi): logo gry, nazwa, faza, duży pasek, ilość, prędkość, czas do końca.
+- Logo: nowa trasa panelu `GET /admin/gog/games/{product_id}/logo` (bajty obrazu z magazynu grafik serwera, 404 gdy
+  gra nie ma grafik — wtedy tytuł) i dostawca obrazów panelu (`image://gog`).
+- Grafiki przy synchronizacji (prośba 2026-12-15: „logo powinno pojawić się od razu … najlepiej przy
+  synchronizacji”): `gog_library_refresh` dostaje fazę `media` — posiadane gry jeszcze niepobrane dostają grafiki
+  GOG (okładka, tło, logo) od razu, paczkami po 10, wznawialnie (`media_after`). Grafiki są w magazynie i w
+  `gog_media` (klucz: produkt GOG); przy pierwszym pobraniu gry `fetch_image` wiąże je z grą (gra bez domyślnej
+  grafiki tego rodzaju dostaje ją, `add` nie duplikuje treści).
+
+Czego NIE dotyka: klienta (biblioteka ma własny model, bez odświeżania co 2 s; gry nadal pojawiają się u klientów
+dopiero po pobraniu na serwer — synchronizacja nie tworzy gier w bibliotece), harmonogramu zadań serwera. Opisy
+gier zostają przy pierwszym pobraniu: zapisują się do gry w bibliotece, a utworzenie jej wcześniej pokazałoby ją
+klientom — osobna decyzja.
+
+**Wykonanie (2026-12-15):** `DataTable` — `view.model` ustawiany w `onRowsChanged` z zachowaniem `contentY`,
+zaznaczenie po kluczu (`keyOf`), przewinięcie do wiersza tylko przy zmianie wyboru; bez `currentIndex`. `AdminState`:
+`rebuildActivity` sortuje (trwa, wstrzymane/ponawiane, kolejka), bieżące (`current`) bez linii po lewej; logo przez
+`AdminWorker::logo` → `GogLogoProvider` (`image://gog/<id>#n`, rejestrowany w `AdminState::create`). Serwer:
+`MediaStore::gog_logo`, `MediaService::gog_logo`, trasa w `AdminDispatcher` (`media` w konstruktorze),
+`GogLibrary::prefetch_media`, `fetch_image(pid, optional<game_id>, …)`, `GogSync::library_media`/`library_done`.
+Kontrakt: `admin-local.yaml` (`adminGetGogGameLogo`), `events.md` (fazy `media`). Testy: QML `tst_admin` 21/21
+(nowe: przewinięcie zostaje po odświeżeniu, zaznaczenie po kluczu przy nowym zadaniu na górze, bieżące pobieranie
+w prawej połowie z tytułem zamiast logo; trzy stare zaktualizowane do podziału belki); serwer: grafiki przed
+pobraniem i wiązanie przy pobraniu, faza `media` synchronizacji na 12 grach (dwie paczki, brak gier u klientów),
+trasa logo (200 z typem, 404, 422). Szybkie testy 692/692, lintery, clang-tidy bez nowych uwag.
+Niesprawdzone: wygląd belki na żywo (panel na serwerze testowym po wdrożeniu), wczytanie logo przez dostawcę obrazów
+w uruchomionym panelu (test sprawdza tylko tytuł zamiast logo), synchronizacja na prawdziwym koncie GOG (czas fazy
+`media` przy setkach gier: jedno zapytanie v2 i do trzech grafik na grę, ograniczone tempem klienta HTTPS).
+
+Dopisane po wdrożeniu (pytanie „ile czekać na logo”): pobieranie gry zaczyna od `prefetch_media` (raz na grę
+w uruchomieniu serwera, także po wznowieniu), więc logo bieżącego pobierania jest w magazynie od pierwszego kroku,
+nawet gdy synchronizacja jeszcze go nie pobrała; panel bez logo ponawia prośbę co 30 s. Test: logo po pierwszym
+kroku `gog_ingest`, gra w bibliotece dopiero po pobraniu, potem logo związane z grą. Szybkie testy 693/693.
+Po wdrożeniu: ręczna synchronizacja (priorytet 1) w fazie `media` blokowała pobieranie gier na ok. 10 min (583 gry,
+ok. 1 gra/s; zadania wykonują się po kolei). Pierwsza poprawka (priorytet −1) łamała kontrakt (`priority` 0–100):
+panel odrzucał listę zadań i padał (przepełnienie stosu przy wyjątku parsowania w wątku roboczym; stos zebrany
+z wersji debug podłączonej do serwera testowego). Ostatecznie: faza `media` przed każdą paczką sprawdza
+`JobStore::other_due` i gdy czeka inne zadanie, odkłada się o `kMediaYieldMs` (30 s) — priorytet bez zmian.
+Test: z czekającym innym zadaniem żadna grafika nie powstaje, po 30 s faza kończy pracę.
+Pozostałe ryzyko: panel pada na odpowiedzi spoza kontraktu (zamiast komunikatu) — osobna naprawa.
+
+Po wdrożeniu 2 (plan, 2026-12-15): (1) logo na belce nigdy się nie pokazywało — w `AdminMain.qml` `visible: status
+=== Image.Ready` czytało `status` jako id paska stanu okna, nie stan obrazu; teraz `gameLogo.status`, test z
+wczytanym obrazem. (2) GOG nie podaje logo w v2 dla ok. 28% gier (161 z 576, np. Agarest). Jak GogGui: gdy v2 nie
+ma `logo`, logo produktu `api.gog.com/products/{id}` → `images.logo2x` (inaczej `logo`), adres
+`//images-N.gog-statics.com/…` sprowadzony do `https://images.gog-statics.com/…` i sprawdzony tą samą regułą.
+Jedna funkcja `GogLibrary::images_of` dla synchronizacji i pobierania. Czego NIE dotyka: klient (logo produktu
+to obraz z tłem, nie przezroczysty — w kliencie wygląda jak plakietka), gry, które już mają logo z v2.
+(3) Gra pomijana przez fazę grafik i `gog_check`, gdy ma logo (`GogStore::has_logo`; dotąd: jakąkolwiek grafikę) —
+161 gier bez logo dostaje je przy najbliższej synchronizacji. (4) Tabele panelu: wolne miejsce okna dla pierwszej
+kolumny (`DataTable.firstExtra`), tytuły bez ucinania na szerokim oknie. (5) Błąd kanonicznej postaci manifestu
+pokazuje tekst z bajtami `\xHH` (np. ścieżka pliku Heroes III: HotA), bez zmiany reguły NFC.
+Panel pokazuje tę nazwę pliku w uwagach zadania (zamiast ogólnego „nie udało się odczytać listy plików”); pierwsza
+kolumna zostawia 340 px na przyciski wiersza.
+**Wykonanie (2026-12-15):** fast 694/694, `tst_admin` 21/21, linty i clang-tidy zmienionych plików bez uwag. Nie
+sprawdzono: ręcznie logo produktu w kliencie (wygląd plakietki), która ścieżka HotA łamie NFC (po wdrożeniu).
+
+### Plan: 5c-26 — audyt po naprawach: ścieżki UTF-8, ponowna rejestracja klienta (2026-12-15)
+
+Audyt całego repozytorium po 5c-20…5c-25 (zlecenie użytkownika: duplikacja, kolejność wykonania, cykl życia,
+integracja napraw). Potwierdzone problemy i naprawa u źródła:
+
+1. **Ścieżka ↔ UTF-8 dwiema drogami (P1).** Siedem lokalnych kopii poprawnej konwersji (`utf8_of`, `utf8_name`,
+   `utf8`, `from_utf8`, `path_of`, `utf8_path`, jedna nieużywana) i ponad 30 miejsc z `path::string()`,
+   `fs::path(std::string)` albo ręcznym `std::u8string(…)`. Na Windows `string()` / `path(std::string)` idą przez
+   stronę kodową ANSI: polskie znaki zniekształcone, inne — wyjątek. Skutek potwierdzony testem: ekran gry
+   sprawdzał pliki extras pod złą nazwą; extras z polskimi znakami wyglądały na usunięte ręcznie (5c-17) i klient
+   kasował ich wpis razem z plikami. Także: nazwy plików extras w oknie wyboru, katalog `extras/<Gra>` przy
+   odinstalowaniu gry, katalogi gier (`games/<install_dir>`) w instalatorze, komunikaty błędów serwera i
+   przejęcia archiwum. Naprawa: jedna para `es::common::utf8_of` / `es::common::path_of` (`es/common/path.hpp`),
+   wszystkie kopie usunięte, wszystkie miejsca przez nią; lint `tools/check_path_utf8.py` w CTest
+   (`lint.path_utf8`) — `string()` i ręczna konwersja to błąd. Niejawnego `ścieżka / std::string` lint nie widzi.
+2. **Ponowna rejestracja klienta zostawiała bibliotekę starego serwera (P2).** `since` starego serwera mieści się
+   w dzienniku nowego (`min_rev ≤ since ≤ server_rev`), więc zamiast pełnej migawki przychodziła delta z innej
+   bazy: stare gry zostawały, część nowych nie przychodziła; `hello` tego nie łapie, bo porównuje serwer z nowym
+   urządzeniem. Naprawa: `LibraryCache::forget()` (wspólne czyszczenie z `apply`) przed zapisem nowego urządzenia.
+3. **Ponowna rejestracja dublowała timery klienta (P2).** `openSession` tworzył przy każdym wywołaniu nowe timery
+   harmonogramu i zgłoszeń urządzeń; po unieważnieniu stare działały dalej z unieważnionym tokenem. Naprawa:
+   timery raz w `start`, sesja je uruchamia, jedno `endSession` (zamiast dwóch kopii) zatrzymuje wszystko,
+   także porcje grafik w kolejce; `admin_` od nowa dla nowego urządzenia.
+
+Sprawdzone bez zmian: współbieżność serwera (pętla zadań pod `db_mutex`, paczka skrótów GOG w tle przez
+`std::async` z własnymi danymi, wątki weryfikacji, DNS z limitem czasu), wątek zdarzeń panelu, wszystkie odczyty
+`chunk_md5c` po 5c-22/5c-24 (każdy z rozmiarem swojego pliku). Dwa mechanizmy odświeżania panelu (`showSection`
+z 5c-25 i `liveRefresh` z 5c-11) zostają: pierwszy odświeża widoczną sekcję, drugi sekcje zależne od zadania
+(np. tytuły gier w zadaniach) i od razu po końcu zadania.
+
+4. **Strona kodowa procesu UTF-8 (decyzja użytkownika 2026-12-15).** Lint nie widzi niejawnego
+   `ścieżka / std::string` ani konwersji w bibliotekach zewnętrznych (np. `fopen`, funkcje `…A` Win32). Manifest
+   aplikacji `activeCodePage=UTF-8` (Windows 10 1903+) dla każdego programu projektu — klient, serwer, panel,
+   pomocnicze, testy — dodawany jednym przejściem po wszystkich celach (`cmake/EsUtf8Manifest.cmake`), więc nowy
+   program (np. `es-elevate`) dostaje go sam. Test: w procesie testu `GetACP() == CP_UTF8` i `path(std::string)`
+   z polskimi znakami równe `path_of`. `utf8_of`/`path_of` i lint zostają (jawny zamiar, działa też bez manifestu).
+5. Zgłoszenie 2026-12-15 (logo Ultima: Savage Empire przy Wing Commander Prophecy): po rejestracji na nowym
+   serwerze klient zostawiał grafiki starego (`images` pod numerem gry), a nowy serwer nadaje te numery innym
+   grom. `LibraryCache::forget` czyści też `images`, `media_choice`, `runtime_bindings`, `save_locations`
+   (wszystko pod numerami gier serwera); instalacje (`packages_installed`, klucz: pakiet) i pliki grafik zostają.
+   Nie dotyka: `play_sessions` niewysłanych do starego serwera (decyzja użytkownika); grafiki usuniętej przez
+   serwer z gry przy tym samym serwerze (plan grafik tylko dodaje — pozostałe ryzyko). Test: `forget` czyści
+   `images` i `media_choice`. Szybkie testy 692/692.
+
+Czego NIE dotyka: formatu bazy i protokołu, PR #107 (sesja UAC — osobny przegląd), danych już zapisanych
+na dysku pod zniekształconą nazwą (projekt przed przejściem; bez kompatybilności wstecznej).
+
+**Wykonanie (2026-12-15):** pełny build debug, szybkie testy 691/691, w tym nowe: `forget`, extras z polskimi
+znakami (bez poprawki test nie przechodzi — wpis i plik znikają), lint `path_utf8` + selftest. clang-tidy na 22
+zmienionych plikach: bez nowych uwag (dwie stare w `admin/src/cli.cpp`, linie 37 i 128). Niesprawdzone:
+ponowna rejestracja klienta na żywo (timery, czysta biblioteka), gra z polskimi znakami w `install_dir` na żywo,
+`client_core.cpp` poza bazą clang-tidy (jak w CI). Uwaga z audytu: build przyrostowy po przełączeniu gałęzi
+zostawił uszkodzone `es_manifest.lib` i `es_qml_tests.exe` (bez importów DLL) — czyste przebudowanie celu pomogło.
+Punkt 4 (manifest UTF-8): pełny build debug — wszystkie 29 przebudowanych programów ma `activeCodePage`;
+szybkie testy 692/692, nowy test potwierdza `GetACP() == CP_UTF8` w procesie testu i `path(std::string)` jako
+UTF-8. Niesprawdzone: paczka release i klient/serwer/panel uruchomione z nowym manifestem na żywo; `es-admin.exe`
+w buildzie debug nieprzebudowany (plik zablokowany przez otwarty panel).
+
+### Plan: 5c-25 — kopiowanie linku rejestracji w panelu (2026-12-15)
+
+Zgłoszenie: w panelu nie da się skopiować nowego kodu ani linku rejestracji, a klient przyjmuje tylko pełny link
+(z odciskiem klucza serwera). Zmiana: tekst kodu i linku do zaznaczenia myszą (`TextEdit` tylko do odczytu) i
+przycisk „KOPIUJ LINK” (schowek przez niewidoczny `TextEdit`, bez kodu C++); po nowym kodzie napis wraca do
+„KOPIUJ LINK”.
+
+Czego NIE dotyka: tworzenia kodów, ekranu rejestracji w kliencie, innych tabel panelu.
+
+Dopisane (zgłoszenie: lista urządzeń się nie odświeża, a przycisk „Odśwież” miał zniknąć): na żywo odświeżały się
+tylko sekcje zależne od zadań (`job.progress`) i zgłoszenia (zdarzenie), a przycisk zostawiono „jako zapasowy”
+(5c z 2026-12-10). Urządzenia po rejestracji klienta, stan kodów, konta, ustawienia i katalogi zmieniają się poza
+panelem i bez zdarzenia — wymagały przycisku. Zmiana dla wszystkich sekcji naraz: otwarta sekcja odświeża się sama
+co 2 s (cicho, pomijane przy trwającym wywołaniu; po zerwaniu połączenia to samo wywołanie łączy ponownie),
+przycisk „Odśwież” usunięty. Klient: przycisku odświeżania nie ma (sprawdzone grep). Test QML: zmiana sekcji
+zgłasza ją do odświeżania, w oknie nie ma „Odśwież”.
+
+Dopisane (zgłoszenie: przyciski GOG w panelu ucięte za oknem; zawijanie zrobiono w 5e-11 tylko na ekranie gry w
+kliencie): w panelu było sześć ręcznych odmian przycisku (`Rectangle` + `Text` + `MouseArea`) i rzędy `Row`, które
+nie zawijają; w kliencie `Row` z przyciskami w oknie wyboru i zatwierdzaniu urządzenia. Nowy lint
+`tools/check_qml_buttons.py` przed zmianą: 14 miejsc. Zmiana dla wszystkich naraz: jeden przycisk `ActionButton`
+(moduł EmuStart, używany też przez panel; `marked` dla zaznaczenia z nawigacji rodzica, wysokość jako
+`implicitHeight`) i jeden rząd `ButtonRow` (Flow — zawija). Panel: przyciski GOG, logowanie GOG, URUCHOM GC,
+KOPIUJ LINK, filtr extras, formularze kont i katalogów, akcje wierszy tabeli. Klient: ekran gry, okno wyboru,
+zatwierdzanie urządzenia. Jedyny wyjątek, opisany w kodzie: akcje wiersza tabeli w jednej linii wiersza (stała
+wysokość, przy prawej krawędzi, nie wychodzą za okno). Lint w CTest (`lint.qml_buttons`) pilnuje, żeby nie wróciło.
+Test QML: wąskie okno — przyciski GOG w kilku liniach, żaden poza stroną. Czego NIE dotyka: pól tekstowych,
+pozycji list (nawigacja sekcji, tabele), paska podpowiedzi pada i zakładek systemów w trybie TV (to nie przyciski).
+### Plan: 5c-24 — weryfikacja magazynu GOG bez pętli pobierania (2026-12-15)
+
+Zgłoszenie: zadania serwera — Neverwinter Nights Diamond, Enhanced Edition i NWN2 Complete pobierane od nowa co
+~75 s (ponad 100 razy), w dzienniku „zły chunk usunięty, gry do ponownego pobrania: 3”. Przyczyna: GOG kompresuje
+tę samą treść różnie w różnych grach — jeden SHA-256 ma wtedy kilka plików md5c o różnych rozmiarach
+(`chunk_md5c`, w magazynie testowym 164 takie treści). `gog_verify_batch` brał rozmiar z `chunks` (jednej
+postaci), więc drugi plik zawsze miał „zły rozmiar”: chunk usunięty, gry do ponownego pobrania, po pobraniu to
+samo od nowa. Zmiana: każdy plik md5c sprawdzany z własnym rozmiarem (`chunk_md5c.csize`). Test: dwie kompresje
+tej samej treści, weryfikacja bez złych chunków i bez zadań pobierania.
+
+Czego NIE dotyka: wysyłania chunków (wybiera md5c o rozmiarze z `chunks`), naprawy prawdziwie złych chunków,
+licznika `bad_total` (zostaje zawyżony z pętli), GC.
+
+**Wykonanie (2026-12-15):** `ctest -L fast` 687/687; nowy test nie przechodzi bez poprawki i przechodzi z nią;
+clang-tidy i linty bez uwag. Na magazynie testowym (przed usunięciem na prośbę użytkownika): wszystkie 40 259
+chunków GOG mają plik md5c w postaci z `chunks` (wysyłanie), 536 manifestów 38 aktualnych wersji zgodnych z
+magazynem, bez brakujących chunków. Nie sprawdzono: pełnego przebiegu weryfikacji na żywym serwerze po poprawce
+(serwer testowy usunięty, nowy zaczyna od pustego magazynu).
 
 ### Plan: 5c-22 — manifest opisuje chunk tak, jak serwer go wyśle (2026-12-15)
 

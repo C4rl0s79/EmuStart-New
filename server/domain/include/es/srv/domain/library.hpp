@@ -19,8 +19,16 @@ namespace es::srv::domain {
 
 using Sha256 = std::array<std::uint8_t, 32>;
 
+// Klucz gry (5c-29) → źródło i numer platformy (`game_ext_ids`); nullopt = niepoprawny klucz.
+struct GameKeyParts {
+    api::GameSource source = api::GameSource::gog;
+    std::string ext_id;
+};
+[[nodiscard]] std::optional<GameKeyParts> split_game_key(std::string_view key);
+
 struct Game {
-    Id id = 0;
+    Id id = 0;        // numer wewnętrzny serwera: złączenia tabel, nigdy do klientów
+    std::string key;  // klucz gry dla klientów (5c-29), np. `gog:1207666943`
     api::GameSource source = api::GameSource::gog;
     std::optional<std::string> system_id;
     std::string title;

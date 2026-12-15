@@ -265,7 +265,7 @@ TEST_CASE("Dyspozytor: GET /library - token, tryby zapytania, 400 i 422", "[fast
     domain::Game g;
     g.title = "Gra";
     g.sort_title = "gra";
-    REQUIRE(s.library_store.save_game(g).has_value());
+    REQUIRE(s.library_store.save_game(g, "5").has_value());
     const auto [device_token, token] = s.login("alice");
 
     CHECK(s.call(bhttp::verb::get, "/api/v1/library").result() == bhttp::status::unauthorized);
@@ -295,11 +295,11 @@ TEST_CASE("Dyspozytor: GET /games/{id} - ETag, If-None-Match 304, 404 i 422", "[
     domain::Game g;
     g.title = "Gra";
     g.sort_title = "gra";
-    const auto game = s.library_store.save_game(g).value();
+    const auto game = s.library_store.save_game(g, "7").value();
     REQUIRE(s.games.save_description(game.id, es::api::DescriptionSource::manual, "pl", "<p>Opis</p>")
                 .has_value());
     const auto [device_token, token] = s.login("alice");
-    const std::string path = "/api/v1/games/" + std::to_string(game.id);
+    const std::string path = "/api/v1/games/" + game.key;
 
     CHECK(s.call(bhttp::verb::get, path).result() == bhttp::status::unauthorized);
     const Response ok = s.call(bhttp::verb::get, path, {}, token);
@@ -322,8 +322,11 @@ TEST_CASE("Dyspozytor: GET /games/{id} - ETag, If-None-Match 304, 404 i 422", "[
     CHECK(s.dispatcher.handle(again, Context{NetworkZone::private_, "192.168.1.5"}).result() ==
           bhttp::status::ok);
 
-    CHECK(s.call(bhttp::verb::get, "/api/v1/games/999", {}, token).result() == bhttp::status::not_found);
-    CHECK(s.call(bhttp::verb::get, "/api/v1/games/0", {}, token).result_int() == 422);
+    CHECK(s.call(bhttp::verb::get, "/api/v1/games/gog:999", {}, token).result() == bhttp::status::not_found);
+    // 5c-29: numer wewnętrzny serwera nie jest kluczem gry.
+    CHECK(s.call(bhttp::verb::get, "/api/v1/games/" + std::to_string(game.id), {}, token).result_int() ==
+          422);
+    CHECK(s.call(bhttp::verb::get, "/api/v1/games/gog:0", {}, token).result_int() == 422);
 }
 
 TEST_CASE("Dyspozytor: GET /media/{sha256} - bajty wariantu, naglowki, 304, 404, 422, 429",
@@ -340,7 +343,7 @@ TEST_CASE("Dyspozytor: GET /media/{sha256} - bajty wariantu, naglowki, 304, 404,
     domain::Game g;
     g.title = "Gra";
     g.sort_title = "gra";
-    const auto game = s.library_store.save_game(g).value();
+    const auto game = s.library_store.save_game(g, "7").value();
     REQUIRE(
         s.media_store.link(game.id, es::api::MediaKind::cover, media_id, es::api::MediaSource::manual, true)
             .has_value());
@@ -364,8 +367,8 @@ TEST_CASE("Dyspozytor: GET /media/{sha256} - bajty wariantu, naglowki, 304, 404,
           bhttp::status::not_modified);
 
     // Szczegóły gry zawierają grafikę.
-    const auto details = es::api::parse_game_details(
-        s.call(bhttp::verb::get, "/api/v1/games/" + std::to_string(game.id), {}, token).body());
+    const auto details =
+        es::api::parse_game_details(s.call(bhttp::verb::get, "/api/v1/games/" + game.key, {}, token).body());
     REQUIRE(details.value().media.size() == 1);
     CHECK(details.value().media[0].sha256 == hex);
 
@@ -612,6 +615,43 @@ TEST_CASE("Panel lokalny: AdminDispatcher - kody bledow, limity, sekret bez wart
                               R"({"value":"a\u0001)" + secret + R"("})");
     CHECK(bad.result_int() == 422);
     CHECK(bad.body().find(secret) == std::string::npos);  // błąd walidacji nie powtarza wartości
+}
+
+TEST_CASE("Panel lokalny: AdminDispatcher - logo gry GOG (5c-27): obraz, 404 bez grafik, 422 zly id",
+          "[fast][http][admin][media]") {
+    Server s;
+    std::filesystem::create_directories(s.media_dir.path);
+    auto secrets = infra::SecretStore::open(s.media_dir.path / "secrets.bin").value();
+    infra::JobStore jobs(s.db);
+    app::AdminService admin(
+        s.store, s.auth, secrets, jobs,
+        app::AdminConfig{std::string(32, 'a'), std::string(64, 'b'), "h", 1, {es::api::ServerJobKind::gc}},
+        [&s] { return s.clock; });
+    AdminDispatcher d(admin, nullptr, nullptr, nullptr, nullptr, &s.media);
+    const auto get = [&d](const std::string& target) {
+        Request req{bhttp::verb::get, target, 11};
+        return d.handle(req, "local:S-1-5-21-1");
+    };
+    CHECK(get("/api/v1/admin/gog/games/1207658924/logo").result_int() == 404);
+    CHECK(get("/api/v1/admin/gog/games/12a/logo").result_int() == 422);
+    infra::ReencodedImage img;
+    img.source_sha256 = es::crypto::sha256(std::string("logo"));
+    img.mime = "image/png";
+    img.w = 4;
+    img.h = 2;
+    const std::string png = "PNG";
+    img.variants.push_back(infra::ReencodedVariant{es::api::MediaVariant::orig, {png.begin(), png.end()}});
+    const auto id = s.media_store.add(img);
+    REQUIRE(id.has_value());
+    auto ins = s.db.prepare(
+        "INSERT INTO gog_media(product_id, kind, url, media_id) VALUES('1207658924', 'logo', 'u', ?1)");
+    REQUIRE(ins.has_value());
+    REQUIRE(ins->bind_int(1, *id).has_value());
+    REQUIRE(ins->step().has_value());
+    const Response logo = get("/api/v1/admin/gog/games/1207658924/logo");
+    CHECK(logo.result_int() == 200);
+    CHECK(logo[bhttp::field::content_type] == "image/png");
+    CHECK(logo.body() == "PNG");
 }
 
 TEST_CASE("Panel lokalny: AdminDispatcher - logowanie GOG, status, odlaczenie", "[fast][http][admin][gog]") {

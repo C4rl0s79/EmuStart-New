@@ -1,6 +1,7 @@
 #include "es/srv/main/server.hpp"
 
 #include "es/common/error_text.hpp"
+#include "es/common/path.hpp"
 #include "es/common/version.hpp"
 #include "es/crypto/hex.hpp"
 #include "es/crypto/random.hpp"
@@ -271,8 +272,10 @@ struct Server::Impl {
           executor(jobs),
           scheduler(
               jobs,
-              {app::ScheduleEntry{api::ServerJobKind::gc, "", kGcIntervalMs, 0},
-               app::ScheduleEntry{api::ServerJobKind::gog_verify, "", kGcIntervalMs, 0}},  // raz na dobę
+              opt.schedule_maintenance
+                  ? std::vector<app::ScheduleEntry>{{api::ServerJobKind::gc, "", kGcIntervalMs, 0},
+                                                    {api::ServerJobKind::gog_verify, "", kGcIntervalMs, 0}}
+                  : std::vector<app::ScheduleEntry>{},  // raz na dobę
               static_cast<std::uint64_t>(system_now())),
           job_tick(opt.job_tick) {
         app::AuthConfig auth_cfg;
@@ -405,7 +408,7 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
     std::error_code ec;
     std::filesystem::create_directories(cfg.data_dir / "tls", ec);
     if (ec) {
-        return std::unexpected("nie można utworzyć " + cfg.data_dir.string() + ": " +
+        return std::unexpected("nie można utworzyć " + common::utf8_of(cfg.data_dir) + ": " +
                                es::common::error_text(ec));
     }
     auto db = infra::Database::open(cfg.data_dir / "server.sqlite");
@@ -473,7 +476,7 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
             [raw] { return raw->now(); });
         impl->admin_dispatcher =
             std::make_unique<http::AdminDispatcher>(*impl->admin, impl->gog_auth.get(), impl->gog_sync.get(),
-                                                    impl->adopt.get(), impl->gog_verify.get());
+                                                    impl->adopt.get(), impl->gog_verify.get(), &impl->media);
         admin_ipc::ServerOptions po;
         po.pipe_name = *options.admin_pipe;
         po.console_session = options.admin_console_session;

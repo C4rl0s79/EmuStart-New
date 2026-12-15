@@ -66,10 +66,13 @@ std::expected<api::LibraryPage, ApiError> LibraryService::page(const api::Librar
         }
         out.rev = changes->empty() ? *since : changes->back().rev;
         for (const infra::ChangeRow& c : *changes) {
+            if (c.key.empty()) {
+                continue;  // gra bez numeru platformy nie istnieje dla klientów (5c-29)
+            }
             if (c.game) {
                 out.upserts.push_back(domain::to_item(*c.game));
             } else {
-                out.deletes.push_back(c.id);
+                out.deletes.push_back(c.key);
             }
         }
         if (more) {
@@ -89,7 +92,9 @@ std::expected<api::LibraryPage, ApiError> LibraryService::page(const api::Librar
     out.rev = snapshot.rev;
     out.upserts.reserve(games->size());
     for (const domain::Game& g : *games) {
-        out.upserts.push_back(domain::to_item(g));
+        if (!g.key.empty()) {  // gra bez numeru platformy nie istnieje dla klientów (5c-29)
+            out.upserts.push_back(domain::to_item(g));
+        }
     }
     if (more) {
         out.next_cursor = domain::encode_cursor(domain::SnapshotCursor{snapshot.rev, games->back().id});

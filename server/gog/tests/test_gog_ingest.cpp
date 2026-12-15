@@ -32,12 +32,12 @@ namespace json = boost::json;
 
 namespace {
 
-std::string deflate_text(std::string_view data) {
+std::string deflate_text(std::string_view data, int level = 6) {
     uLongf len = compressBound(static_cast<uLong>(data.size()));
     std::string out(len, '\0');
     REQUIRE(compress2(reinterpret_cast<Bytef*>(out.data()), &len,   // NOLINT(*-reinterpret-cast)
                       reinterpret_cast<const Bytef*>(data.data()),  // NOLINT(*-reinterpret-cast)
-                      static_cast<uLong>(data.size()), 6) == Z_OK);
+                      static_cast<uLong>(data.size()), level) == Z_OK);
     out.resize(len);
     return out;
 }
@@ -460,6 +460,43 @@ TEST_CASE("GogIngest 5a-9: po publikacji gra w bibliotece z opisem, druga publik
     CHECK(details->description->lang == "en");
     CHECK(lib.ensure_game("10", "Gra Testowa").value() == *game);
     CHECK(f.col("SELECT COUNT(*) FROM games") == "1");
+}
+
+TEST_CASE("GogIngest 5c-27: logo gry w magazynie od pierwszego kroku pobierania, nie po nim",
+          "[fast][gog][ingest][media]") {
+    Fixture f;
+    LibraryStore library{f.db};
+    GameStore games_store{f.db};
+    MediaStore media{f.dir.path / "media", f.db};
+    es::srv::app::GameService games{library, games_store, media, {}, [&] { return f.clock; }};
+    GogLibrary lib{f.db, f.api, games, [&] { return f.clock; }};
+    const std::string logo_url = "https://images.gog-statics.com/abc_logo.png";
+    lib.set_media(GogMedia{
+        &media, [](const std::string&) -> GogResult<std::string> { return std::string("logo"); },
+        [](std::span<const std::uint8_t> in) -> es::srv::infra::MediaResult<es::srv::infra::ReencodedImage> {
+            es::srv::infra::ReencodedImage img;
+            img.source_sha256 = es::crypto::sha256(std::string("logo"));
+            img.mime = "image/png";
+            img.w = 4;
+            img.h = 2;
+            img.variants.push_back(
+                {es::api::MediaVariant::orig, std::vector<std::uint8_t>(in.begin(), in.end())});
+            return img;
+        }});
+    f.ingest.set_library(&lib);
+    f.gog.pages["https://api.gog.com/v2/games/10?locale=en-US"] = boost::json::serialize(boost::json::object{
+        {"_links", boost::json::object{{"logo", boost::json::object{{"href", logo_url}}}}}});
+    f.login();
+    const auto id = f.start();
+    REQUIRE(f.executor.run_one(f.clock).value().has_value());  // pierwszy krok
+    CHECK(f.job(id).state != ServerJobState::completed);
+    REQUIRE(media.gog_logo("10").value().has_value());
+    CHECK(f.col("SELECT COUNT(*) FROM games") == "0");  // gra w bibliotece dopiero po pobraniu
+    f.drain();
+    CHECK(f.job(id).state == ServerJobState::completed);
+    const auto game = games_store.game_by_ext_id(es::api::GameSource::gog, "10").value();
+    REQUIRE(game.has_value());
+    CHECK(media.default_source(*game, es::api::MediaKind::logo).value() == es::api::MediaSource::gog);
 }
 
 TEST_CASE("GogIngest: wznowienie po bledzie CDN bez ponownego pobierania gotowych", "[fast][gog][ingest]") {
@@ -1930,6 +1967,36 @@ TEST_CASE("GogVerify: przeglad katalogow, MD5 chunkow, naprawa ponownym pobranie
     CHECK_FALSE(f.executor.run_one(f.clock).value().has_value());  // przed terminem nic nie rusza
 }
 
+TEST_CASE("GogVerify 5c-24: ta sama tresc w dwoch kompresjach GOG nie jest zlym chunkiem",
+          "[fast][gog][verify]") {
+    Fixture f;
+    es::srv::gog::GogVerify verify{f.db, f.store, f.jobs, [&f] { return f.clock; }};
+    f.executor.on(ServerJobKind::gog_verify, [&](es::srv::app::JobContext& c) { return verify.step(c); });
+    // GOG kompresuje tę samą treść różnie w różnych grach: jeden SHA-256, dwa pliki md5c o innych rozmiarach.
+    std::string data;
+    for (int i = 0; i < 200; ++i) {
+        data += "wspolna tresc " + std::to_string(i % 7);
+    }
+    for (const int level : {9, 0}) {
+        const std::string z = deflate_text(data, level);
+        const auto md5c = es::crypto::md5(z);
+        const std::span<const std::uint8_t> bytes{reinterpret_cast<const std::uint8_t*>(z.data()),  // NOLINT
+                                                  z.size()};
+        auto checked = ContentStore::verify_gog_chunk(bytes, md5c, data.size(), std::nullopt);
+        REQUIRE(checked.has_value());
+        REQUIRE(f.store.write_gog_chunk(md5c, bytes).has_value());
+        REQUIRE(f.store.record_gog_chunk(*checked).has_value());
+    }
+    const auto batch = f.store.gog_verify_batch(f.clock, 100, std::uint64_t{1} << 30U).value();
+    REQUIRE(batch.size() == 2);
+    CHECK(batch[0].csize != batch[1].csize);  // każdy plik ze swoim rozmiarem
+
+    REQUIRE(f.jobs.enqueue(ServerJobKind::gog_verify, "", 0, f.clock, f.clock).has_value());
+    f.drain();
+    CHECK(verify.status().value().bad_total == 0);
+    CHECK(f.jobs.list(std::nullopt, ServerJobKind::gog_ingest, 10).value().empty());  // bez pętli pobierania
+}
+
 TEST_CASE("GogVerify 5b-4b: mikrochunek GogGui z trescia w SFC usuniety, inne sieroty zostaja",
           "[fast][gog][verify][sfc]") {
     Fixture f;
@@ -2150,4 +2217,11 @@ TEST_CASE("GogIngest 5c-1c: prepare_store zaklada magazyn tylko poza przejeciem 
     CHECK(f.ingest.prepare_store());  // istniejący magazyn zostaje
     f.store.set_gog_root(std::nullopt);
     CHECK_FALSE(f.ingest.prepare_store());
+}
+
+TEST_CASE("gog_rel 5c-28: nazwa od GOG w NFD sprowadzona do NFC, niebezpieczna odrzucona", "[fast][gog]") {
+    CHECK(es::srv::gog::gog_rel("Maps/[HotA] Le Mai\xCC\x82tre.h3m") ==
+          std::optional<std::string>("Maps/[HotA] Le Ma\xC3\xAEtre.h3m"));
+    CHECK_FALSE(es::srv::gog::gog_rel("../x").has_value());
+    CHECK_FALSE(es::srv::gog::gog_rel("\xC3").has_value());
 }

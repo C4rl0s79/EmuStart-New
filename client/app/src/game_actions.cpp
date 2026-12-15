@@ -1,5 +1,6 @@
 #include "es/cli/app/game_actions.hpp"
 
+#include "es/common/path.hpp"
 #include "es/manifest/plan.hpp"
 
 #include <boost/beast/http/verb.hpp>
@@ -172,9 +173,12 @@ std::string plain_description(const api::GameDescription& description) {
     return out;
 }
 
-ClientResult<GameView> GameActions::view(std::int64_t game_id) {
-    auto res = session_->send(net::Request{
-        boost::beast::http::verb::get, "/api/v1/games/" + std::to_string(game_id), {}, std::nullopt});
+ClientResult<GameView> GameActions::view(const std::string& game_id) {
+    if (!api::valid_game_key(game_id)) {
+        return fail(ClientErrc::protocol, "szczegóły gry: niepoprawny klucz gry");
+    }
+    auto res = session_->send(
+        net::Request{boost::beast::http::verb::get, "/api/v1/games/" + game_id, {}, std::nullopt});
     if (!res) {
         return std::unexpected(std::move(res.error()));
     }
@@ -230,7 +234,8 @@ ClientResult<GameView> GameActions::view(std::int64_t game_id) {
             const std::filesystem::path dir = installer_->dir_of(installed->first);
             for (const manifest::File& f : installed->second.files) {
                 std::error_code ec;
-                if (auto k = manifest::fold_path(f.path); k && std::filesystem::exists(dir / f.path, ec)) {
+                if (auto k = manifest::fold_path(f.path);
+                    k && std::filesystem::exists(dir / common::path_of(f.path), ec)) {
                     on_disk.insert(*k);
                 }
             }
@@ -569,7 +574,8 @@ ClientResult<void> GameActions::uninstall(const GameView& game, bool keep_extras
         if (!extras) {
             return std::unexpected(std::move(extras.error()));
         }
-        const std::string kept = "extras/" + std::filesystem::path(extras->first.rel_dir).filename().string();
+        const std::string kept =
+            "extras/" + common::utf8_of(common::path_of(extras->first.rel_dir).filename());
         auto r = keep_extras ? installer_->relocate(*game.extras, kept) : installer_->uninstall(*game.extras);
         if (!r) {
             return r;

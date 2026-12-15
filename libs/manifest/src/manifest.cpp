@@ -53,7 +53,22 @@ std::size_t code_points(std::string_view s) noexcept {
 
 void check_text(std::string_view s, std::string_view what) {
     if (std::ranges::any_of(s, [](char c) { return static_cast<unsigned char>(c) < 0x20U; }) || !is_nfc(s)) {
-        raise(ManifestErrc::non_canonical, std::string(what) + ": znak sterujący albo tekst spoza NFC");
+        // Tekst z kodami bajtów spoza ASCII i sterujących (\xHH), żeby w błędzie zadania było widać, który
+        // plik.
+        std::string shown;
+        for (const char c : s.substr(0, 160)) {
+            const auto b = static_cast<unsigned char>(c);
+            if (b < 0x20U || b >= 0x7FU) {
+                static constexpr std::string_view kHex = "0123456789ABCDEF";
+                shown += "\\x";
+                shown += kHex[b >> 4U];
+                shown += kHex[b & 0x0FU];
+            } else {
+                shown += c;
+            }
+        }
+        raise(ManifestErrc::non_canonical,
+              std::string(what) + ": znak sterujący albo tekst spoza NFC: " + shown);
     }
 }
 

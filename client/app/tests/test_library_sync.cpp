@@ -21,12 +21,15 @@ struct ServerLibrary {
 
     explicit ServerLibrary(Fixture& f) : db(open_server_db(f)) {}  // jak publish()
 
+    int next_pid = 100;
+    // Numer wewnętrzny serwera; klucz gry dla klienta = `key(id)`.
     std::int64_t add(const std::string& title) {
         srv::domain::Game g;
         g.title = title;
         g.sort_title = title;
-        return store.save_game(g).value().id;
+        return store.save_game(g, std::to_string(next_pid++)).value().id;
     }
+    std::string key(std::int64_t id) { return store.find_game(id).value().value().key; }
     void rename(std::int64_t id, const std::string& title) {
         auto g = store.find_game(id).value().value();
         g.title = title;
@@ -58,12 +61,15 @@ TEST_CASE("LibrarySync: migawka, delta zmian i usuniec, reset przy obcym rev", "
     REQUIRE(c.sync.sync().value() == lib.rev());
     CHECK(c.cache.count().value() == 3);
 
+    const std::string key_a = lib.key(a);
+    const std::string key_b = lib.key(b);
+    CHECK(key_b == "gog:101");
     lib.rename(b, "Beta II");
     REQUIRE(lib.store.delete_game(a).value());
     REQUIRE(c.sync.sync().value() == lib.rev());
     CHECK(c.cache.count().value() == 2);
-    CHECK(c.cache.find(b).value()->title == "Beta II");
-    CHECK_FALSE(c.cache.find(a).value().has_value());
+    CHECK(c.cache.find(key_b).value()->title == "Beta II");
+    CHECK_FALSE(c.cache.find(key_a).value().has_value());
 
     // `rev` spoza dziennika serwera (np. kopia z innej bazy) → serwer każe zacząć od nowa.
     REQUIRE(c.db.execute("UPDATE meta SET value = '999999' WHERE key = 'library_rev'").has_value());

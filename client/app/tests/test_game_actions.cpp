@@ -5,6 +5,7 @@
 
 #include "es/cli/app/game_actions.hpp"
 #include "es/cli/infra/client_db.hpp"
+#include "es/common/path.hpp"
 #include "es/srv/infra/game_store.hpp"
 #include "es/srv/infra/library_store.hpp"
 
@@ -18,17 +19,18 @@ namespace fs = std::filesystem;
 
 namespace {
 
-std::int64_t add_game(Fixture& f, const std::string& title, std::optional<std::string> gog_pid) {
+// Klucz gry (5c-29): gra GOG o numerze `gog_pid` albo gra Steam bez pakietu (`steam:42`).
+std::string add_game(Fixture& f, const std::string& title, std::optional<std::string> gog_pid) {
     auto db = open_server_db(f);
     es::srv::infra::LibraryStore library(db);
     es::srv::domain::Game g;
+    g.source = gog_pid ? api::GameSource::gog : api::GameSource::steam;
     g.title = title;
     g.sort_title = title;
     const auto id = library.save_game(g).value().id;
     es::srv::infra::GameStore games(db);
-    if (gog_pid) {
-        REQUIRE(games.save_ext_id(id, api::GameSource::gog, *gog_pid).has_value());
-    }
+    const std::string ext = gog_pid.value_or("42");
+    REQUIRE(games.save_ext_id(id, g.source, ext).has_value());
     std::vector<api::DescriptionBlock> blocks{
         {api::DescriptionBlockType::paragraph, {{"Pierwszy akapit.", false, false}}},
         {api::DescriptionBlockType::list_item, {{"punkt", false, false}}}};
@@ -37,7 +39,7 @@ std::int64_t add_game(Fixture& f, const std::string& title, std::optional<std::s
     row.text_raw = "x";
     row.blocks_json = api::to_json(blocks);
     REQUIRE(games.save_description(id, row).has_value());
-    return id;
+    return std::string(api::to_string(g.source)) + ":" + ext;
 }
 
 struct Client {
@@ -389,6 +391,27 @@ TEST_CASE("GameActions 5c-17: extras usuniete recznie - czesc do dociagniecia, w
     CHECK(std::ranges::all_of(v.extras_files, [](const app::ExtrasFile& e) { return e.selected; }));
     REQUIRE_OK(c.actions.install_extras(v, {}, {}));
     CHECK(read_file(dir / "manual.pdf") == "podrecznik");
+}
+
+// 5c-26: ścieżka z UTF-8 przez stronę kodową ANSI nie trafiała w plik zapisany przez instalator — extras
+// z polskimi znakami wyglądały na usunięte ręcznie, a ich wpis (z plikami) był kasowany.
+TEST_CASE("GameActions 5c-26: extras z polskimi znakami w nazwie zostaja zainstalowane", "[fast][client]") {
+    Fixture f;
+    fs::create_directories(f.dir.path / "klient" / "data");
+    publish(f, {{"game.exe", {"gra"}}}, "1");
+    publish(f, {{"extras/Ścieżka dźwiękowa.zip", {"muzyka"}}}, "1", 60'000, "gogx:7");
+    const auto game_id = add_game(f, "Gra testowa", std::string("7"));
+    Client c(f);
+    REQUIRE_OK(c.actions.install_extras(c.actions.view(game_id).value(), {}, {}));
+    const fs::path file =
+        c.root.root / "extras" / "Gra" / "extras" / es::common::path_of("Ścieżka dźwiękowa.zip");
+    REQUIRE(read_file(file) == "muzyka");
+
+    const auto v = c.actions.view(game_id).value();
+    CHECK(v.extras_installed);
+    REQUIRE(v.extras_files.size() == 1);
+    CHECK(v.extras_files[0].selected);
+    CHECK(read_file(file) == "muzyka");
 }
 
 TEST_CASE("GameActions 5c-8: DLC - wszystkie przy instalacji, nazwy z indeksu, zmiana wyboru",

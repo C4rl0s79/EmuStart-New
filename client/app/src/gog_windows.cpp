@@ -5,6 +5,7 @@
 #include <windows.h>
 // po windows.h
 #include "es/common/error_text.hpp"
+#include "es/common/path.hpp"
 #include "es/crypto/hash.hpp"
 #include "es/crypto/hex.hpp"
 
@@ -24,12 +25,11 @@ namespace {
 namespace fs = std::filesystem;
 
 std::wstring wide(std::string_view s) {
-    return fs::path(std::u8string(s.begin(), s.end())).wstring();
+    return common::path_of(s).wstring();
 }
 
 std::string narrow(std::wstring_view s) {
-    const std::u8string u = fs::path(s).u8string();
-    return {u.begin(), u.end()};
+    return common::utf8_of(fs::path(s));
 }
 
 struct Key {

@@ -1,6 +1,7 @@
 #include "es/cli/app/launcher.hpp"
 
 #include "es/cli/infra/process.hpp"
+#include "es/common/path.hpp"
 
 #include <boost/beast/http/verb.hpp>
 #include <boost/json.hpp>
@@ -38,17 +39,13 @@ std::string slashes(std::string p) {
     return p;
 }
 
-fs::path utf8_path(const std::string& s) {
-    return fs::path(std::u8string(s.begin(), s.end()));
-}
-
 std::wstring wide(const std::string& s) {
-    return utf8_path(s).wstring();
+    return common::path_of(s).wstring();
 }
 
 // Ścieżka względna wewnątrz katalogu: bez `..`, `.`, korzenia i nazwy dysku.
 bool safe_relative(const std::string& rel) {
-    const fs::path p = utf8_path(rel);
+    const fs::path p = common::path_of(rel);
     if (p.has_root_name() || p.has_root_directory()) {
         return false;
     }
@@ -110,7 +107,7 @@ ClientResult<std::vector<LaunchTask>> Launcher::tasks(const std::string& package
             !f.path.ends_with(".info")) {
             continue;
         }
-        std::ifstream in(dir / utf8_path(f.path), std::ios::binary);
+        std::ifstream in(dir / common::path_of(f.path), std::ios::binary);
         const std::string body{std::istreambuf_iterator<char>(in), {}};
         boost::system::error_code ec;
         const auto v = boost::json::parse(body, ec);
@@ -136,7 +133,7 @@ ClientResult<std::vector<LaunchTask>> Launcher::tasks(const std::string& package
     return out;
 }
 
-ClientResult<PlayResult> Launcher::play(const std::string& package_id, std::int64_t game_id,
+ClientResult<PlayResult> Launcher::play(const std::string& package_id, const std::string& game_id,
                                         const LaunchTask& task) {
     auto pkg = installer_->installed(package_id);
     if (!pkg) {
@@ -152,7 +149,7 @@ ClientResult<PlayResult> Launcher::play(const std::string& package_id, std::int6
     if (!key || in_manifest == pkg->second.files.end()) {
         return fail(ClientErrc::protocol, "plik startowy spoza manifestu pakietu");
     }
-    const fs::path exe_rel = utf8_path(in_manifest->path);
+    const fs::path exe_rel = common::path_of(in_manifest->path);
     std::wstring ext = exe_rel.extension().wstring();
     std::ranges::transform(ext, ext.begin(), [](wchar_t c) { return static_cast<wchar_t>(towlower(c)); });
     if (ext != L".exe") {
@@ -163,10 +160,10 @@ ClientResult<PlayResult> Launcher::play(const std::string& package_id, std::int6
     }
     fs::path cwd = (dir / exe_rel).parent_path();
     if (!task.working_dir.empty()) {
-        if (!safe_relative(task.working_dir) || !plain_path(dir, utf8_path(task.working_dir))) {
+        if (!safe_relative(task.working_dir) || !plain_path(dir, common::path_of(task.working_dir))) {
             return fail(ClientErrc::protocol, "katalog roboczy poza katalogiem gry");
         }
-        cwd = dir / utf8_path(task.working_dir);
+        cwd = dir / common::path_of(task.working_dir);
     }
 
     const std::int64_t started = now_ms();

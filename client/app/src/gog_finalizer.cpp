@@ -1,6 +1,7 @@
 #include "es/cli/app/gog_finalizer.hpp"
 
 #include "es/common/error_text.hpp"
+#include "es/common/path.hpp"
 #include "es/crypto/random.hpp"
 
 #include <boost/json.hpp>
@@ -34,15 +35,6 @@ std::unexpected<ClientError> from_db(const db::DbError& e) {
     return fail(ClientErrc::storage, "baza klienta: " + e.message);
 }
 
-std::string utf8(const fs::path& p) {
-    const std::u8string u = p.u8string();
-    return {u.begin(), u.end()};
-}
-
-fs::path from_utf8(std::string_view s) {
-    return fs::path(std::u8string(s.begin(), s.end()));
-}
-
 std::string lower(std::string s) {
     std::ranges::transform(s, s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return s;
@@ -60,7 +52,8 @@ std::vector<std::pair<std::string, fs::path>> bases(const ScriptFolders& f) {
 std::optional<std::string> token_of(const fs::path& p, const ScriptFolders& f) {
     for (const auto& [name, base] : bases(f)) {
         if (path_inside(p, base)) {
-            return name + "/" + utf8(p.lexically_normal().lexically_relative(base.lexically_normal()));
+            return name + "/" +
+                   common::utf8_of(p.lexically_normal().lexically_relative(base.lexically_normal()));
         }
     }
     return std::nullopt;
@@ -73,7 +66,7 @@ std::optional<fs::path> path_of_token(std::string_view token, const ScriptFolder
     }
     for (const auto& [name, base] : bases(f)) {
         if (token.substr(0, slash) == name && !base.empty()) {
-            fs::path p = (base / from_utf8(token.substr(slash + 1))).lexically_normal();
+            fs::path p = (base / common::path_of(token.substr(slash + 1))).lexically_normal();
             return path_inside(p, base) ? std::optional(p) : std::nullopt;
         }
     }
@@ -306,7 +299,7 @@ ClientResult<RedistResult> GogFinalizer::run_redist(const std::string& dependenc
         write_log(dependency, res.log);
         return res;
     }
-    Step st{kRedistIdx, "redist", json::serialize(json::object{{"exe", utf8(exe->filename())}}),
+    Step st{kRedistIdx, "redist", json::serialize(json::object{{"exe", common::utf8_of(exe->filename())}}),
             "{}",       true,     "pending"};
     if (auto r = put(dependency, st); !r) {
         return std::unexpected(std::move(r.error()));
@@ -561,7 +554,7 @@ ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, co
         };
         const auto safe = [&](const fs::path& p) -> ClientResult<void> {
             if (!reparse_free(p, f)) {
-                return fail(ClientErrc::disk, "punkt ponownej analizy w ścieżce: " + utf8(p));
+                return fail(ClientErrc::disk, "punkt ponownej analizy w ścieżce: " + common::utf8_of(p));
             }
             return {};
         };
@@ -580,8 +573,8 @@ ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, co
                     ec.clear();
                     for (auto it = fs::recursive_directory_iterator(f.app, ec); !ec && it != fs::end(it);
                          it.increment(ec)) {
-                        if (it->is_regular_file(ec) &&
-                            lower(utf8(it->path().filename())) == lower(utf8(src.filename()))) {
+                        if (it->is_regular_file(ec) && lower(common::utf8_of(it->path().filename())) ==
+                                                           lower(common::utf8_of(src.filename()))) {
                             hits.push_back(it->path());
                         }
                     }
@@ -609,7 +602,7 @@ ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, co
                     const bool into = fs::is_directory(st.target, ec) || !st.target.has_extension();
                     pairs.emplace_back(src, into ? st.target / src.filename() : st.target);
                 } else {
-                    return fail(ClientErrc::disk, "supportData: brak źródła " + utf8(st.source));
+                    return fail(ClientErrc::disk, "supportData: brak źródła " + common::utf8_of(st.source));
                 }
                 for (const auto& [from, to] : pairs) {
                     if ((st.keep && fs::exists(to, ec)) || same_content(from, to)) {
@@ -622,13 +615,14 @@ ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, co
                     fs::create_directories(to.parent_path(), ec);
                     fs::copy_file(from, to, fs::copy_options::overwrite_existing, ec);
                     if (ec) {
-                        return fail(ClientErrc::disk, "kopia " + utf8(to) + ": " + common::error_text(ec));
+                        return fail(ClientErrc::disk,
+                                    "kopia " + common::utf8_of(to) + ": " + common::error_text(ec));
                     }
                     if (fresh) {
                         created_file(to);
                     }
                 }
-                res.log.push_back("supportData " + utf8(src.filename()));
+                res.log.push_back("supportData " + common::utf8_of(src.filename()));
                 break;
             }
             case ScriptStep::Kind::make_folder: {
@@ -644,12 +638,12 @@ ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, co
                 fs::create_directories(st.target, ec);
                 if (ec) {
                     return fail(ClientErrc::disk,
-                                "folder " + utf8(st.target) + ": " + common::error_text(ec));
+                                "folder " + common::utf8_of(st.target) + ": " + common::error_text(ec));
                 }
                 for (const fs::path& p : made) {
                     created_file(p);
                 }
-                res.log.push_back("folder " + utf8(st.target.filename()));
+                res.log.push_back("folder " + common::utf8_of(st.target.filename()));
                 break;
             }
             case ScriptStep::Kind::set_ini:
@@ -664,7 +658,7 @@ ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, co
                 if (ini) {
                     const auto old = fresh ? std::optional<std::string>("") : read_all(st.target, 16U << 20U);
                     if (!old) {
-                        return fail(ClientErrc::disk, "odczyt " + utf8(st.target));
+                        return fail(ClientErrc::disk, "odczyt " + common::utf8_of(st.target));
                     }
                     content = ini_set(*old, st.section, st.key, st.value);
                 } else if (!fresh) {
@@ -673,12 +667,12 @@ ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, co
                 }
                 fs::create_directories(st.target.parent_path(), ec);
                 if (!write_all(st.target, content)) {
-                    return fail(ClientErrc::disk, "zapis " + utf8(st.target));
+                    return fail(ClientErrc::disk, "zapis " + common::utf8_of(st.target));
                 }
                 if (fresh) {
                     created_file(st.target);
                 }
-                res.log.push_back(row.kind + " " + utf8(st.target.filename()));
+                res.log.push_back(row.kind + " " + common::utf8_of(st.target.filename()));
                 break;
             }
             case ScriptStep::Kind::registry: {

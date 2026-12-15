@@ -553,11 +553,11 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
             return json_response(bhttp::status::ok, api::to_json(*page));
         }
         case api::RouteId::getGame: {
-            const auto id = id_param(*m, "id");
-            if (!id) {
+            const auto key = m->param("id");
+            if (!key || !api::valid_game_key(*key)) {
                 return problem(ErrorCode::validation_failed, "id");
             }
-            const auto details = games_->details(*id);
+            const auto details = games_->details(*key);
             if (!details) {
                 return problem(details.error());
             }
@@ -1047,6 +1047,30 @@ Response AdminDispatcher::handle(const Request& req, std::string_view actor) {
     if (is(bhttp::verb::get, {"gog", "games"})) {
         return reply(admin_->gog_games(),
                      [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });
+    }
+    // Logo gry dla dolnej belki panelu (5c-27): bajty obrazu z magazynu grafik.
+    if (media_ != nullptr && is(bhttp::verb::get, {"gog", "games", "*", "logo"})) {
+        const std::string_view pid = seg[2];
+        if (pid.empty() || pid.size() > 20 ||
+            !std::ranges::all_of(pid, [](char c) { return c >= '0' && c <= '9'; })) {
+            return problem(ErrorCode::validation_failed, "product_id");
+        }
+        const auto file = media_->gog_logo(pid);
+        if (!file) {
+            return problem(file.error());
+        }
+        if (!*file) {
+            return problem(ErrorCode::not_found);
+        }
+        auto bytes = media_->read(**file);
+        if (!bytes) {
+            return problem(bytes.error());
+        }
+        Response res{bhttp::status::ok, 11};
+        res.set(bhttp::field::content_type, (*file)->mime);
+        res.set("X-Content-Type-Options", "nosniff");
+        res.body() = std::move(*bytes);
+        return res;
     }
     if (sync_ != nullptr && is(bhttp::verb::post, {"gog", "games", "*", "*"})) {
         using A = gog::GogSync::GameAction;

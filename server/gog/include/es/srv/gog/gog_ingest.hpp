@@ -28,6 +28,7 @@
 #include <future>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -134,6 +135,7 @@ private:
     [[nodiscard]] infra::ContentResult<void> join_pending(std::int64_t job);
     std::map<std::string, std::string> v1_urls_;  // gid → podpisany adres `main.bin` (bieżące zadanie)
     GogLibrary* library_ = nullptr;
+    std::set<std::string> media_tried_;  // gry, których grafiki próbowano pobrać w tym uruchomieniu (5c-27)
     std::function<bool()> gate_;
 };
 

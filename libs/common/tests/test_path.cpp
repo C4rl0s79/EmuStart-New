@@ -10,6 +10,10 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -221,4 +225,17 @@ TEST_CASE("safe_join: cala partia z jedna zla sciezka jest odrzucana sciezka po 
     }
     CHECK(ok == 1);
     CHECK(refused == 1);
+}
+
+// 5c-26: jedyna konwersja ścieżka ↔ UTF-8 i strona kodowa procesu z manifestu (`cmake/utf8.manifest`).
+TEST_CASE("Sciezka i UTF-8: utf8_of/path_of w obie strony, manifest UTF-8 w procesie", "[fast][common]") {
+    const std::string name = "Ścieżka dźwiękowa — サウンド.zip";
+    const std::filesystem::path p = es::common::path_of(name);
+    CHECK(p.wstring() == L"Ścieżka dźwiękowa — サウンド.zip");
+    CHECK(es::common::utf8_of(p) == name);
+#ifdef _WIN32
+    CHECK(GetACP() == CP_UTF8);               // manifest dołączony do programu
+    CHECK(std::filesystem::path(name) == p);  // niejawna konwersja też jako UTF-8
+    CHECK(es::common::utf8_of(p) == p.string());
+#endif
 }

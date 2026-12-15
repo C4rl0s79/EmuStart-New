@@ -9,6 +9,7 @@
 #include "atomic_file.hpp"
 #include "store_util.hpp"
 
+#include "es/common/path.hpp"
 #include "es/crypto/hex.hpp"
 #include "es/manifest/inflate.hpp"
 
@@ -62,15 +63,6 @@ Digest digest_of(const std::vector<std::byte>& blob) {
         std::memcpy(d.data(), blob.data(), d.size());
     }
     return d;
-}
-
-std::string utf8_of(const std::filesystem::path& p) {
-    const std::u8string u = p.u8string();
-    return {u.begin(), u.end()};
-}
-
-std::filesystem::path path_of(const std::string& utf8) {
-    return {std::u8string(utf8.begin(), utf8.end())};
 }
 
 std::string hex_of(const Digest& d) {
@@ -478,7 +470,7 @@ ContentResult<std::optional<StoredChunk>> ContentStore::find_chunk(const Digest&
             auto row = first_row(q);
             ES_TRY(row);
             if (*row) {
-                out->path = path_of(q->column_text(0)) / path_of(q->column_text(1));
+                out->path = common::path_of(q->column_text(0)) / common::path_of(q->column_text(1));
                 out->file_size = static_cast<std::uint64_t>(q->column_int(2));
                 out->file_mtime_ns = q->column_int(3);
             }
@@ -829,7 +821,7 @@ ContentResult<Id> ContentStore::record_root_file(const RootFile& f, UnixMs now) 
     if (!tx) {
         return std::unexpected(from_db(tx.error()));
     }
-    const std::string root = utf8_of(f.root);
+    const std::string root = common::utf8_of(f.root);
     const auto put = [&]() -> DbResult<Id> {
         auto r = db_->prepare("SELECT id, path FROM library_roots WHERE kind = 'gog'");
         ES_TRY(r);
@@ -1480,10 +1472,11 @@ ContentResult<void> ContentStore::gc_finish(Id run_id, UnixMs now, std::string_v
     return done().transform_error(from_db);
 }
 
+// Plik md5c z własnym rozmiarem: ta sama treść bywa w kilku kompresjach GOG (5c-24).
 ContentResult<std::vector<GogVerifyItem>> ContentStore::gog_verify_batch(UnixMs before, std::size_t limit,
                                                                          std::uint64_t max_bytes) {
     auto s = db_->prepare(
-        "SELECT c.sha256, m.md5c, c.csize FROM chunks c JOIN chunk_md5c m ON m.sha256 = c.sha256 "
+        "SELECT c.sha256, m.md5c, m.csize FROM chunks c JOIN chunk_md5c m ON m.sha256 = c.sha256 "
         "WHERE c.loc_kind = 'gog_chunk' AND (c.verified_at IS NULL OR c.verified_at < ?1) "
         "ORDER BY c.verified_at LIMIT ?2");
     const auto query = [&]() -> DbResult<std::vector<GogVerifyItem>> {

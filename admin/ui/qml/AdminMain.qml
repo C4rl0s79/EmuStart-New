@@ -13,6 +13,9 @@ Window {
     color: Theme.background
 
     property int section: 0
+    // Otwarta sekcja odświeża się sama (AdminState.showSection), bez przycisku „Odśwież”.
+    onSectionChanged: AdminState.showSection(sections[section].key)
+    Component.onCompleted: AdminState.showSection(sections[section].key)
     readonly property var sections: [
         {key: "requests", label: "Zgłoszenia"}, {key: "users", label: "Konta"}, {key: "codes", label: "Kody"},
         {key: "devices", label: "Urządzenia"}, {key: "jobs", label: "Zadania"}, {key: "settings", label: "Ustawienia"},
@@ -145,25 +148,17 @@ Window {
             font.pixelSize: 24
         }
 
-        Row {
+        ActionButton {
             id: tools
             anchors.right: parent.right
-            spacing: 10
-            Rectangle {
-                visible: root.sections[root.section].key === "jobs"
-                width: gcLabel.implicitWidth + 24; height: 32; radius: 6; color: Theme.secondary
-                Text { id: gcLabel; anchors.centerIn: parent; text: "URUCHOM GC"; color: Theme.primaryInk; font.family: Theme.displayFont; font.pixelSize: 13 }
-                MouseArea { anchors.fill: parent; onClicked: AdminState.startGc() }
-            }
-            Rectangle {
-                width: refreshLabel.implicitWidth + 24; height: 32; radius: 6; color: Theme.surfaceRaised
-                Text { id: refreshLabel; anchors.centerIn: parent; text: "Odśwież"; color: Theme.text; font.family: Theme.bodyFont; font.pixelSize: 14 }
-                MouseArea { anchors.fill: parent; onClicked: AdminState.refresh(root.sections[root.section].key) }
-            }
+            visible: root.sections[root.section].key === "jobs"
+            text: "URUCHOM GC"; primary: false; size: 13
+            onActivated: AdminState.startGc()
         }
 
         NewUserForm {
             id: newUser
+            width: parent.width
             visible: root.sections[root.section].key === "users"
             anchors.top: heading.bottom
             anchors.topMargin: 16
@@ -171,52 +166,64 @@ Window {
 
         NewRootForm {
             id: newRoot
+            width: parent.width
             visible: root.sections[root.section].key === "roots"
             anchors.top: heading.bottom
             anchors.topMargin: 16
         }
 
-        Text {
+        Column {  // nowy kod: tekst do zaznaczenia i przycisk kopiowania linku (link wkleja się w kliencie)
             id: newCode
             objectName: "newCode"
             visible: root.sections[root.section].key === "codes" && AdminState.newCode.link !== undefined
             anchors.top: heading.bottom
             anchors.topMargin: 16
             width: parent.width
-            wrapMode: Text.WrapAnywhere
-            text: visible ? "Nowy kod: " + AdminState.newCode.code + " (ważny do " + AdminState.newCode.expires
-                            + ")\nLink do klienta: " + AdminState.newCode.link : ""
-            color: Theme.text
-            font.family: Theme.bodyFont
-            font.pixelSize: 15
-            textFormat: Text.PlainText
+            spacing: 8
+            TextEdit {
+                objectName: "newCodeText"
+                width: parent.width
+                readOnly: true
+                selectByMouse: true
+                wrapMode: TextEdit.WrapAnywhere
+                text: newCode.visible ? "Nowy kod: " + AdminState.newCode.code + " (ważny do "
+                                        + AdminState.newCode.expires + ")\nLink do klienta: " + AdminState.newCode.link : ""
+                color: Theme.text
+                selectionColor: Theme.primary
+                selectedTextColor: Theme.primaryInk
+                font.family: Theme.bodyFont
+                font.pixelSize: 15
+                textFormat: TextEdit.PlainText
+            }
+            TextEdit {  // niewidoczny nośnik schowka: QML nie ma innego dostępu do schowka
+                id: linkClip
+                visible: false
+                text: newCode.visible ? AdminState.newCode.link : ""
+            }
+            ActionButton {
+                id: copyLink
+                objectName: "copyLink"
+                property bool copied: false
+                text: copied ? "SKOPIOWANO" : "KOPIUJ LINK"; size: 13
+                onActivated: { linkClip.selectAll(); linkClip.copy(); copied = true }
+                Connections { target: AdminState; function onNewCodeChanged() { copyLink.copied = false } }
+            }
         }
 
-        Rectangle {  // Extras GOG: liczba i rozmiar czekających + przełącznik filtra
+        ActionButton {  // Extras GOG: liczba i rozmiar czekających + przełącznik filtra
             id: extrasFilter
             objectName: "extrasFilter"
             visible: root.sections[root.section].key === "gogextras"
             anchors.top: heading.bottom
             anchors.topMargin: 16
-            width: filterLabel.implicitWidth + 24; height: visible ? 40 : 0; radius: 6
-            color: root.onlyPending && root.pendingExtras.length > 0 ? Theme.primary : Theme.surfaceRaised
-            Text {
-                id: filterLabel
-                objectName: "extrasFilterText"
-                anchors.centerIn: parent
-                text: root.pendingExtras.length === 0
-                      ? "Nic nie czeka na decyzję"
-                      : "Czeka na decyzję: " + root.pendingExtras.length + ", " + AdminState.sizeText(root.pendingBytes)
-                        + (root.onlyPending ? "  —  POKAŻ WSZYSTKIE" : "  —  TYLKO CZEKAJĄCE")
-                color: root.onlyPending && root.pendingExtras.length > 0 ? Theme.primaryInk : Theme.text
-                font.family: Theme.displayFont
-                font.pixelSize: 14
-                textFormat: Text.PlainText
-            }
-            MouseArea {
-                anchors.fill: parent
-                onClicked: { root.onlyPending = !root.onlyPending; var t = pages.itemAt(root.section); if (t) t.currentRow = 0 }
-            }
+            height: visible ? implicitHeight : 0
+            size: 14
+            primary: root.onlyPending && root.pendingExtras.length > 0
+            text: root.pendingExtras.length === 0
+                  ? "Nic nie czeka na decyzję"
+                  : "Czeka na decyzję: " + root.pendingExtras.length + ", " + AdminState.sizeText(root.pendingBytes)
+                    + (root.onlyPending ? "  —  POKAŻ WSZYSTKIE" : "  —  TYLKO CZEKAJĄCE")
+            onActivated: { root.onlyPending = !root.onlyPending; var t = pages.itemAt(root.section); if (t) t.currentRow = 0 }
         }
 
         Rectangle {  // wyszukiwanie w liście gier GOG (ok. 900 pozycji)
@@ -290,7 +297,7 @@ Window {
                                {key: "stateText", label: "Stan", width: 260}],
                     gogextras: [{key: "game", label: "Gra", width: 260}, {key: "name", label: "Extras", width: 380},
                                 {key: "size", label: "Rozmiar", width: 90}, {key: "stateText", label: "Stan", width: 220}]
-                })[modelData.key]
+                })[modelData.key] || []  // sekcja bez tabeli: puste kolumny, nie undefined
                 actions: function (row) { return root.actionsFor(modelData.key, row) }
                 actionsOnCurrentRow: modelData.key === "goggames" || modelData.key === "gogextras"
                 emptyText: modelData.key === "requests" ? "Brak zgłoszeń. Nowe pojawią się tu same."
@@ -388,8 +395,9 @@ Window {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: status.top
-        visible: AdminState.activity.length > 0
-        height: visible ? lines.implicitHeight + 16 : 0
+        readonly property bool hasCurrent: AdminState.current.title !== undefined
+        visible: AdminState.activity.length > 0 || hasCurrent
+        height: visible ? Math.max(lines.implicitHeight + 16, hasCurrent ? 112 : 0) : 0
         color: Theme.surfaceRaised
         Rectangle {  // pulsujący wskaźnik: widać, że praca trwa
             x: 20
@@ -403,11 +411,12 @@ Window {
                 NumberAnimation { from: 0.25; to: 1; duration: 600 }
             }
         }
+        // Lewa połowa: kolejka (reszta aktywnych zadań); całość, gdy nic nie trwa.
         Column {
             id: lines
             x: 44
             anchors.verticalCenter: parent.verticalCenter
-            width: parent.width - 64
+            width: (work.hasCurrent ? parent.width / 2 : parent.width) - 64
             spacing: 2
             Repeater {
                 model: AdminState.activity
@@ -436,6 +445,98 @@ Window {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    // Prawa połowa belki (5c-27): bieżące zadanie — logo gry (do czasu wczytania i bez grafik: tytuł), nazwa,
+    // faza i ilość, duży pasek, prędkość i czas do końca. Od środka okna do prawej krawędzi, cała wysokość belki.
+    Rectangle {
+        id: currentJob
+        objectName: "currentJob"
+        visible: work.visible && work.hasCurrent
+        x: parent.width / 2
+        width: parent.width / 2
+        anchors.top: work.top
+        anchors.bottom: work.bottom
+        color: Theme.surface
+        Item {
+            id: logoBox
+            x: 16
+            width: 200
+            anchors.top: parent.top; anchors.bottom: parent.bottom
+            anchors.margins: 12
+            Image {
+                id: gameLogo
+                objectName: "currentLogo"
+                anchors.fill: parent
+                source: AdminState.currentLogo
+                fillMode: Image.PreserveAspectFit
+                asynchronous: true
+                visible: gameLogo.status === Image.Ready  // nie `status`: to id paska stanu okna (wygrywa z właściwością)
+            }
+            Text {
+                objectName: "currentLogoTitle"
+                anchors.fill: parent
+                visible: !gameLogo.visible
+                text: AdminState.current.gameTitle || ""
+                color: Theme.text
+                font.family: Theme.displayFont
+                font.pixelSize: 18
+                wrapMode: Text.Wrap
+                elide: Text.ElideRight
+                maximumLineCount: 3
+                verticalAlignment: Text.AlignVCenter
+                horizontalAlignment: Text.AlignHCenter
+                textFormat: Text.PlainText
+            }
+        }
+        Column {
+            anchors.left: logoBox.right; anchors.leftMargin: 20
+            anchors.right: parent.right; anchors.rightMargin: 24
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 6
+            Text {
+                objectName: "currentTitle"
+                width: parent.width
+                elide: Text.ElideRight
+                text: AdminState.current.title || ""
+                color: Theme.text
+                font.family: Theme.bodyFont
+                font.pixelSize: 17
+                font.bold: true
+                textFormat: Text.PlainText
+            }
+            Text {
+                objectName: "currentAmount"
+                width: parent.width
+                elide: Text.ElideRight
+                text: AdminState.current.amount || AdminState.current.detail || ""
+                color: Theme.text
+                font.family: Theme.bodyFont
+                font.pixelSize: 15
+                textFormat: Text.PlainText
+            }
+            Rectangle {
+                objectName: "currentBar"
+                visible: AdminState.current.fraction !== undefined && AdminState.current.fraction >= 0
+                width: parent.width; height: 14; radius: 7
+                color: Theme.surfaceRaised
+                Rectangle {
+                    height: parent.height; radius: 7
+                    width: parent.width * Math.min(1, Math.max(0, AdminState.current.fraction || 0))
+                    color: Theme.primary
+                }
+            }
+            Text {
+                objectName: "currentSpeed"
+                width: parent.width
+                elide: Text.ElideRight
+                text: [AdminState.current.speed, AdminState.current.eta].filter(function (s) { return !!s }).join(" · ")
+                color: Theme.textMuted
+                font.family: Theme.bodyFont
+                font.pixelSize: 14
+                textFormat: Text.PlainText
             }
         }
     }

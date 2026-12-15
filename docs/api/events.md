@@ -100,16 +100,16 @@ Odbiorcy:
 ### 4.3 `library.delta`
 ```json
 {"type":"library.delta","seq":9,"data":{"from_rev":18234,"rev":18240,
- "upserts":[{"id":501,"source":"gog","system_id":null,"title":"…","sort_title":"…","year":2015,
+ "upserts":[{"id":"gog:1207666943","source":"gog","system_id":null,"title":"…","sort_title":"…","year":2015,
              "cover_sha256":"…","flags":["has_dlc"],"rev":18239}],
- "deletes":[77]}}
+ "deletes":["gog:1207658787"]}}
 ```
 | Pole | Typ | Reguła |
 |---|---|---|
 | `from_rev` | int | `rev` poprzedniej delty rozesłanej przez hub (C-5) |
 | `rev` | int | największy `rev` w delcie, > `from_rev` |
 | `upserts` | `LibraryItem[]` (openapi) | bieżący stan gry; ≤ 500 pozycji |
-| `deletes` | Id64[] | ≤ 2000 |
+| `deletes` | GameKey[] (klucz gry, 5c-29) | ≤ 2000 |
 
 **Stosowanie u klienta.**
 - `from_rev == library_rev`: stosuje deltę w jednej transakcji i ustawia `library_rev = rev`.
@@ -133,9 +133,9 @@ Odbiorcy:
 
 ### 4.5 `game.changed`
 ```json
-{"type":"game.changed","seq":11,"data":{"id":501,"fields":["description","dlcs"]}}
+{"type":"game.changed","seq":11,"data":{"id":"gog:1207666943","fields":["description","dlcs"]}}
 ```
-`data`: `{id: Id64, fields: GameChangedField[] (unikalne, ≤ 6)}`.
+`data`: `{id: GameKey, fields: GameChangedField[] (unikalne, ≤ 6)}`.
 
 Klient unieważnia cache `GET /games/{id}` (rewalidacja ETag przy następnym wyświetleniu; otwarty widok szczegółów odświeża się od razu).
 
@@ -150,7 +150,7 @@ Zmiana wersji pakietu (`index_sha256`) **nie** wywołuje `game.changed` (ADR 000
 ```json
 {"type":"media.changed","seq":12,"data":{"game_id":501,"kind":"background","sha256":"…"}}
 ```
-`data`: `{game_id: Id64, kind: MediaKind, sha256: Sha256 | null}` (`null` = brak wybranej grafiki).
+`data`: `{game_id: GameKey, kind: MediaKind, sha256: Sha256 | null}` (`null` = brak wybranej grafiki).
 - Klient podmienia adres obrazu; stare pliki w cache wygasają według LRU.
 - Zmiana okładki dodatkowo zmienia `cover_sha256` w `library.delta`.
 
@@ -166,9 +166,9 @@ Zmiana wersji pakietu (`index_sha256`) **nie** wywołuje `game.changed` (ADR 000
 |---|---|
 | `gog_adopt` | `checking`, `moving`, `cleaning`, `indexing` (etap z 5) |
 | `gog_verify` | `scan` (katalogi z 256), `content` (chunki) |
-| `gog_ingest` | `start` (manifesty depotów), `v1` (pliki), `chunks` (bajty: skompresowane chunki z manifestu, zapis co ok. 1 s), `finish`, `extras` (pliki extras) |
+| `gog_ingest` | `start` (manifesty depotów), `v1` (pliki), `chunks` (bajty: skompresowane chunki z manifestu, zapis co ok. 1 s), `finish`, `extras` (pliki extras), `media` (opisy i grafiki gry) |
 | `gc` | `freeze`, `delete` (chunki) |
-| `gog_library_refresh` | `owned`, `meta` (produkty z metadanymi / posiadane) |
+| `gog_library_refresh` | `owned`, `meta` (produkty z metadanymi / posiadane), `media` (gry przejrzane pod kątem grafik / posiadane gry; 5c-27) |
 | `gog_check` | brak (jeden krok, cel = produkt) |
 
 | `kind` | jednostka `done`/`total` |

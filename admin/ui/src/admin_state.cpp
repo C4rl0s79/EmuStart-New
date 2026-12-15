@@ -6,6 +6,7 @@
 #include <QHash>
 #include <QLocale>
 #include <QMetaObject>
+#include <QQuickImageProvider>
 #include <QRegularExpression>
 
 #include <algorithm>
@@ -59,7 +60,8 @@ QString phase_label(const QString& phase) {
         {"delete", "usuwanie"},     {"owned", "lista gier"},      {"meta", "dane gier"},
         {"start", "przygotowanie"}, {"v1", "stary format"},       {"chunks", "dane"},
         {"finish", "publikacja"},   {"extras", "dodatki"},        {"checking", "sprawdzanie"},
-        {"moving", "przenoszenie"}, {"cleaning", "sprzątanie"},   {"indexing", "kolejka gier"}};
+        {"moving", "przenoszenie"}, {"cleaning", "sprzątanie"},   {"indexing", "kolejka gier"},
+        {"media", "grafiki"}};
     return kLabels.value(phase, phase);
 }
 
@@ -381,17 +383,63 @@ public:
     std::wstring pipe_;
     std::filesystem::path image_;
 
+    void logo(const QString& product_id) {
+        QByteArray bytes;
+        if (client_) {
+            if (auto r = client_->gog_logo(utf8(product_id)); r && *r) {
+                bytes = QByteArray((*r)->data(), static_cast<qsizetype>((*r)->size()));
+            }
+        }
+        emit logo_loaded(product_id, bytes);
+    }
+
 signals:
     void connected();
     void failed(const QString& message, bool offline);
     void section_loaded(const QString& section, const QVariantList& items);
     void code_created(const QVariantMap& code);
     void gog_login_started(const QString& login_id, const QString& url);
+    void logo_loaded(const QString& product_id, const QByteArray& bytes);
+};
+
+// `image://gog/<id>#n`: logo bieżącej gry z `AdminState` (jedno naraz; `n` wymusza ponowne wczytanie).
+class GogLogoProvider : public QQuickImageProvider {
+public:
+    GogLogoProvider() : QQuickImageProvider(QQuickImageProvider::Image) {}
+    QImage requestImage(const QString& /*id*/, QSize* size, const QSize& requested) override {
+        QImage img = AdminState::instance()->logoImage();
+        if (size != nullptr) {
+            *size = img.size();
+        }
+        return requested.isValid() && !img.isNull()
+                   ? img.scaled(requested, Qt::KeepAspectRatio, Qt::SmoothTransformation)
+                   : img;
+    }
 };
 
 AdminState::AdminState(QObject* parent) : QObject(parent) {
     tick_.setInterval(1000);
     connect(&tick_, &QTimer::timeout, this, &AdminState::rebuildActivity);
+    // Każda sekcja na żywo: urządzenia po rejestracji klienta, kody po użyciu, konta, ustawienia — nie tylko
+    // to, co zgłasza zdarzenie. Ciche (bez paska „Czekam na serwer”), pomijane, gdy trwa inne wywołanie.
+    shown_tick_.setInterval(2000);
+    connect(&shown_tick_, &QTimer::timeout, this, [this] {
+        if (core_ != nullptr && pending_ == 0 && !shown_.isEmpty()) {
+            QMetaObject::invokeMethod(
+                core_, [c = core_, s = shown_] { c->refresh(s); }, Qt::QueuedConnection);
+        }
+    });
+}
+
+void AdminState::showSection(const QString& section) {
+    shown_ = section;
+    if (core_ == nullptr) {  // testy QML: bez serwera
+        last_action_ = QStringLiteral("show:") + section;
+        emit lastActionChanged();
+        return;
+    }
+    refresh(section);
+    shown_tick_.start();
 }
 
 QString AdminState::autoDownloadText(int mode) {
@@ -445,6 +493,10 @@ QString AdminState::jobNoteText(const QString& detail) {
         if (detail.startsWith(QString::fromUtf8(r.prefix))) {
             return QString::fromUtf8(r.text);
         }
+    }
+    // Nazwa pliku w GOG w postaci odrzucanej przez manifest: pokaż ją, inaczej nie wiadomo, który plik.
+    if (const qsizetype at = detail.indexOf(QStringLiteral("spoza NFC: ")); at >= 0) {
+        return QStringLiteral("GOG podał nazwę pliku w niedozwolonej postaci: ") + detail.mid(at + 11);
     }
     if (detail.contains(QStringLiteral("manifest")) || detail.contains(QStringLiteral("stan pobierania")) ||
         detail.contains(QStringLiteral("repozytorium")) ||
@@ -528,12 +580,18 @@ QStringList AdminState::sectionsFor(const QString& kind) {
     return out;
 }
 
+// Dolna belka (5c-27): po prawej bieżące zadanie (trwające; pobieranie gry przed innymi), po lewej reszta
+// aktywnych — trwające, wstrzymane i ponawiane, potem w kolejce. Nowe zadania nie wypychają trwającego.
 void AdminState::rebuildActivity() {
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     const QLocale pl(QLocale::Polish);
-    QVariantList lines;
+    struct Line {
+        int rank = 0;  // 0 trwa, 1 wstrzymane/ponawiane, 2 w kolejce
+        QString what, detail;
+        QVariantMap row;
+    };
+    std::vector<Line> active;
     std::map<qint64, Track> seen;
-    int more = 0;
     for (const QVariant& v : jobs_) {
         const QVariantMap j = v.toMap();
         const QString state = j.value(QStringLiteral("state")).toString();
@@ -550,49 +608,85 @@ void AdminState::rebuildActivity() {
             t = Track{now, done, phase};
         }
         seen[id] = t;
-        if (lines.size() == kActivityLines) {
-            ++more;
-            continue;
-        }
-        QString text = j.value(QStringLiteral("what")).toString();
+        Line line;
+        line.what = j.value(QStringLiteral("what")).toString();
+        line.rank = state == QStringLiteral("running") ? 0 : state == QStringLiteral("queued") ? 2 : 1;
+        QVariantMap row{
+            {"fraction", j.value(QStringLiteral("fraction"), -1.0)},
+            {"title", line.what},
+            {"gameTitle", j.value(QStringLiteral("gameTitle"), line.what)},
+            {"kind", j.value(QStringLiteral("kind"))},
+            {"productId", j.value(QStringLiteral("kind")).toString() == QStringLiteral("gog_ingest")
+                              ? j.value(QStringLiteral("target")).toString()
+                              : QString()}};
         const qint64 next = j.value(QStringLiteral("next")).toLongLong();
         if (state == QStringLiteral("queued") && next > now + 60'000) {
-            text += QStringLiteral(" — zaplanowane na ") +
-                    pl.toString(QDateTime::fromMSecsSinceEpoch(next), QStringLiteral("d MMMM, HH:mm"));
+            line.detail = QStringLiteral("zaplanowane na ") +
+                          pl.toString(QDateTime::fromMSecsSinceEpoch(next), QStringLiteral("d MMMM, HH:mm"));
         } else if (state == QStringLiteral("queued")) {
-            text += QStringLiteral(" — w kolejce");
+            line.detail = QStringLiteral("w kolejce");
         } else if (state == QStringLiteral("paused")) {
-            text += QStringLiteral(" — wstrzymane");
+            line.detail = QStringLiteral("wstrzymane");
         } else if (state == QStringLiteral("retry_wait")) {
             const QString note = j.value(QStringLiteral("note")).toString();
-            text += note.isEmpty() ? QStringLiteral(" — błąd, ponowię za chwilę")
-                                   : QStringLiteral(" — ") + note + QStringLiteral("; ponowię za chwilę");
+            line.detail = note.isEmpty() ? QStringLiteral("błąd, ponowię za chwilę")
+                                         : note + QStringLiteral("; ponowię za chwilę");
         } else {
             const bool bytes = in_bytes(j.value(QStringLiteral("kind")).toString(), phase);
-            if (!phase.isEmpty()) {
-                text += QStringLiteral(" — ") + phase_label(phase);
-            }
+            QString amount = phase.isEmpty() ? QString() : phase_label(phase);
             if (total > 0) {
-                text += QStringLiteral(": %1 z %2")
-                            .arg(amount_text(done, bytes, pl), amount_text(total, bytes, pl));
+                amount += (amount.isEmpty() ? QString() : QStringLiteral(": ")) +
+                          QStringLiteral("%1 z %2").arg(amount_text(done, bytes, pl),
+                                                        amount_text(total, bytes, pl));
             }
             const qint64 elapsed = now - t.since;
+            QString speed;
             if (bytes && elapsed >= kEtaAfterMs && done > t.done0) {  // średnia od początku fazy
-                text += QStringLiteral(", ") + amount_text((done - t.done0) * 1000 / elapsed, true, pl) +
-                        QStringLiteral("/s");
+                speed = amount_text((done - t.done0) * 1000 / elapsed, true, pl) + QStringLiteral("/s");
             }
             const QString eta = etaText(t.done0, done, total, elapsed);
-            if (!eta.isEmpty()) {
-                text += QStringLiteral(", ") + eta;
+            row.insert(QStringLiteral("amount"), amount);
+            row.insert(QStringLiteral("speed"), speed);
+            row.insert(QStringLiteral("eta"), eta);
+            QStringList parts;
+            for (const QString& s : {amount, speed, eta}) {
+                if (!s.isEmpty()) {
+                    parts << s;
+                }
             }
+            line.detail = parts.join(QStringLiteral(", "));
         }
-        lines.push_back(QVariantMap{{"text", text}, {"fraction", j.value(QStringLiteral("fraction"), -1.0)}});
-    }
-    if (more > 0) {
-        lines.push_back(QVariantMap{{"text", QStringLiteral("i %1 innych").arg(more)}, {"fraction", -1.0}});
+        line.row = row;
+        active.push_back(std::move(line));
     }
     track_ = std::move(seen);
-    if (lines.isEmpty()) {
+    std::ranges::stable_sort(active, {}, &Line::rank);
+    // Bieżące: pierwsze trwające pobieranie gry, inaczej pierwsze trwające.
+    auto cur = std::ranges::find_if(active, [](const Line& l) {
+        return l.rank == 0 && l.row.value(QStringLiteral("kind")).toString() == QStringLiteral("gog_ingest");
+    });
+    if (cur == active.end()) {
+        cur = std::ranges::find_if(active, [](const Line& l) { return l.rank == 0; });
+    }
+    QVariantMap current;
+    if (cur != active.end()) {
+        current = cur->row;
+        current.insert(QStringLiteral("detail"), cur->detail);
+        active.erase(cur);
+    }
+    QVariantList lines;
+    for (const Line& l : active) {
+        if (lines.size() == kActivityLines) {
+            break;
+        }
+        lines.push_back(
+            QVariantMap{{"text", l.detail.isEmpty() ? l.what : l.what + QStringLiteral(" — ") + l.detail},
+                        {"fraction", l.row.value(QStringLiteral("fraction"))}});
+    }
+    if (const auto more = static_cast<qsizetype>(active.size()) - lines.size(); more > 0) {
+        lines.push_back(QVariantMap{{"text", QStringLiteral("i %1 innych").arg(more)}, {"fraction", -1.0}});
+    }
+    if (lines.isEmpty() && current.isEmpty()) {
         tick_.stop();
     } else if (!tick_.isActive()) {
         tick_.start();
@@ -600,6 +694,21 @@ void AdminState::rebuildActivity() {
     if (lines != activity_) {
         activity_ = lines;
         emit activityChanged();
+    }
+    // Gra bez logo (grafiki jeszcze się pobierają): ponowna prośba co 30 s.
+    constexpr qint64 kLogoRetryMs = 30'000;
+    if (current == current_ && current_logo_.isEmpty() && now - logo_asked_ >= kLogoRetryMs &&
+        !current_.value(QStringLiteral("productId")).toString().isEmpty()) {
+        loadLogo(current_.value(QStringLiteral("productId")).toString());
+    }
+    if (current != current_) {
+        const bool logo =
+            current.value(QStringLiteral("productId")) != current_.value(QStringLiteral("productId"));
+        current_ = current;
+        emit currentChanged();
+        if (logo) {
+            loadLogo(current_.value(QStringLiteral("productId")).toString());
+        }
     }
 }
 
@@ -630,14 +739,51 @@ AdminState::~AdminState() {
     }
 }
 
+QImage AdminState::logoImage() const {
+    const QMutexLocker lock(&logo_mu_);
+    return logo_;
+}
+
+// Logo bieżącej gry: w tle z serwera; do czasu wczytania (i gdy gra nie ma grafik) QML pokazuje tytuł.
+void AdminState::loadLogo(const QString& product_id) {
+    if (!current_logo_.isEmpty()) {
+        current_logo_.clear();
+        emit currentLogoChanged();
+    }
+    if (product_id.isEmpty() || core_ == nullptr) {
+        return;
+    }
+    logo_asked_ = QDateTime::currentMSecsSinceEpoch();
+    QMetaObject::invokeMethod(core_, [c = core_, product_id] { c->logo(product_id); }, Qt::QueuedConnection);
+}
+
+void AdminState::setLogo(const QString& product_id, const QByteArray& bytes) {
+    if (product_id != current_.value(QStringLiteral("productId")).toString()) {
+        return;  // bieżąca gra zmieniła się w trakcie wczytywania
+    }
+    QImage img = QImage::fromData(bytes);
+    if (img.isNull()) {
+        return;
+    }
+    {
+        const QMutexLocker lock(&logo_mu_);
+        logo_ = std::move(img);
+    }
+    current_logo_ = QStringLiteral("image://gog/%1#%2").arg(product_id).arg(++logo_seq_);
+    emit currentLogoChanged();
+}
+
 AdminState* AdminState::instance() {
     static auto* state = new AdminState();  // żyje do końca procesu, właściciel: C++
     return state;
 }
 
-AdminState* AdminState::create(QQmlEngine* /*qml*/, QJSEngine* /*js*/) {
+AdminState* AdminState::create(QQmlEngine* qml, QJSEngine* /*js*/) {
     AdminState* s = instance();
     QQmlEngine::setObjectOwnership(s, QQmlEngine::CppOwnership);
+    if (qml != nullptr && qml->imageProvider(QStringLiteral("gog")) == nullptr) {
+        qml->addImageProvider(QStringLiteral("gog"), new GogLogoProvider);  // NOLINT(*-owning-memory): silnik
+    }
     return s;
 }
 
@@ -662,6 +808,7 @@ void AdminState::decorateJobs() {
         if (!target.isEmpty()) {
             const QString title = titles.value(target);
             what += title.isEmpty() ? QStringLiteral(" ") + target : QStringLiteral(": ") + title;
+            j.insert(QStringLiteral("gameTitle"), title.isEmpty() ? target : title);
         }
         const QString phase = j.value(QStringLiteral("phase")).toString();
         const qint64 total = j.value(QStringLiteral("total")).toLongLong();
@@ -792,6 +939,7 @@ void AdminState::start(std::wstring pipe, std::filesystem::path server_image) {
         new_code_ = code;
         emit newCodeChanged();
     });
+    connect(core_, &AdminWorker::logo_loaded, this, &AdminState::setLogo);
     connect(core_, &AdminWorker::gog_login_started, this, [this](const QString& id, const QString& url) {
         gog_login_id_ = id;
         gog_login_url_ = url;

@@ -60,7 +60,7 @@ FocusScope {
                 font.pixelSize: overlay.size
                 textFormat: Text.PlainText
             }
-            Row {
+            ButtonRow {
                 spacing: overlay.size
                 ActionButton {
                     id: allow

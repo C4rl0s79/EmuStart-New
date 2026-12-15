@@ -41,7 +41,7 @@ es::srv::domain::Id add_game(Database& db) {
     es::srv::domain::Game g;
     g.title = "Gra";
     g.sort_title = "gra";
-    return lib.save_game(g).value().id;
+    return lib.save_game(g, "7").value().id;  // klucz gog:7
 }
 
 }  // namespace
@@ -153,7 +153,7 @@ TEST_CASE("MediaStore: plan grafik urzadzenia - wybor konta, raport, zmiana graf
 
     auto page = store.plan(1, 5, 100).value();
     REQUIRE(page.items.size() == 1);  // zrzuty poza lokalną kopią
-    CHECK(page.items[0].game_id == game);
+    CHECK(page.items[0].game_id == "gog:7");
     CHECK(page.items[0].kind == api::MediaKind::cover);
     CHECK(page.items[0].sha256 == crypto::to_hex(crypto::sha256(std::string("okladka"))));
     CHECK(page.items[0].variant == api::MediaVariant::orig);
@@ -162,7 +162,8 @@ TEST_CASE("MediaStore: plan grafik urzadzenia - wybor konta, raport, zmiana graf
     CHECK_FALSE(page.next_cursor.has_value());
 
     api::DeviceMediaReport rep;
-    rep.items.push_back({game, api::MediaKind::cover, page.items[0].sha256, api::MediaFetchSource::server});
+    rep.items.push_back(
+        {"gog:7", api::MediaKind::cover, page.items[0].sha256, api::MediaFetchSource::server});
     REQUIRE(store.report(5, rep, 1000).has_value());
     CHECK(store.plan(1, 5, 100).value().items.empty());  // urządzenie już ma
 

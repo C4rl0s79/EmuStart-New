@@ -22,6 +22,7 @@ inline constexpr std::int64_t kClientApplicationId = 0x45534331;  // „ESC1”
 
 [[nodiscard]] std::span<const db::Migration> client_migrations() noexcept;
 [[nodiscard]] std::string client_schema_0001_script();
+[[nodiscard]] std::string client_schema_0002_script();
 
 // Otwiera i migruje `file` (WAL, klucze obce).
 [[nodiscard]] db::DbResult<db::Database> open_client_db(const std::filesystem::path& file);
@@ -34,14 +35,20 @@ public:
     // także `meta.library_rev = page.rev`. `clear_first` = pierwsza strona migawki: czyści bibliotekę i
     // `library_rev` (przerwana migawka nie zostawia starego `rev` przy niepełnych danych).
     [[nodiscard]] db::DbResult<void> apply(const api::LibraryPage& page, bool clear_first);
+    // Biblioteka innego serwera (nowa rejestracja urządzenia): pusta, bez `rev` — następna synchronizacja to
+    // pełna migawka. Bez tego `since` starego serwera mieści się w dzienniku nowego i zostają stare gry.
+    // Czyści też grafiki i wybory poprzedniego serwera (`images`, `media_choice`, `runtime_bindings`,
+    // `save_locations`); instalacje (`packages_installed`, klucz: pakiet) zostają.
+    [[nodiscard]] db::DbResult<void> forget();
     // `rev` ostatniej zakończonej synchronizacji; nullopt = jeszcze żadnej.
     [[nodiscard]] db::DbResult<std::optional<std::int64_t>> rev();
     [[nodiscard]] db::DbResult<std::int64_t> count();
-    [[nodiscard]] db::DbResult<std::optional<api::LibraryItem>> find(std::int64_t game_id);
+    [[nodiscard]] db::DbResult<std::optional<api::LibraryItem>> find(const std::string& game_id);
     // Cała biblioteka do UI (bez okładek i flag), posortowana po `sort_title`, potem `game_id`.
     [[nodiscard]] db::DbResult<std::vector<api::LibraryItem>> all();
 
 private:
+    db::DbResult<void> clear();  // w transakcji wołającego
     db::Database* db_;
 };
 
@@ -51,7 +58,7 @@ public:
     explicit PlayLog(db::Database& database) noexcept : db_(&database) {}
 
     // Id sesji = `client_session_id` po stronie serwera.
-    [[nodiscard]] db::DbResult<std::int64_t> add(std::int64_t game_id, std::int64_t started_at,
+    [[nodiscard]] db::DbResult<std::int64_t> add(const std::string& game_id, std::int64_t started_at,
                                                  std::int64_t ended_at);
     [[nodiscard]] db::DbResult<std::vector<api::PlaySession>> pending(std::size_t limit);
     [[nodiscard]] db::DbResult<void> mark_uploaded(const std::vector<std::int64_t>& ids);

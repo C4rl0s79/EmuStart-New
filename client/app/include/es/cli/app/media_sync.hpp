@@ -43,8 +43,8 @@ public:
     // zaczyna od planu.
     [[nodiscard]] ClientResult<std::size_t> sync(const Progress& progress = {});
     // Grafiki danego rodzaju (`cover`, `background`, `logo`) zapisane lokalnie: game_id → sha256 (hex).
-    [[nodiscard]] ClientResult<std::map<std::int64_t, std::string>> images(std::string_view kind);
-    [[nodiscard]] ClientResult<std::map<std::int64_t, std::string>> covers() { return images("cover"); }
+    [[nodiscard]] ClientResult<std::map<std::string, std::string>> images(std::string_view kind);
+    [[nodiscard]] ClientResult<std::map<std::string, std::string>> covers() { return images("cover"); }
 
 private:
     Session* session_;

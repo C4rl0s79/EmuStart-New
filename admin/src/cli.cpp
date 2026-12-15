@@ -1,6 +1,7 @@
 #include "es/admin/cli.hpp"
 
 #include "es/api/dto.hpp"
+#include "es/common/path.hpp"
 
 #include <boost/beast/http/field.hpp>
 
@@ -521,7 +522,7 @@ int run(const std::vector<std::string>& args, const Connect& connect, Io& io) {
                 if (args[i - 1] == "--pipe") {
                     opt.pipe = std::wstring(v.begin(), v.end());
                 } else {
-                    opt.server = std::filesystem::path(std::u8string(v.begin(), v.end()));
+                    opt.server = common::path_of(v);
                 }
             } else if (args[i] == "--help") {
                 io.out << kUsageText;

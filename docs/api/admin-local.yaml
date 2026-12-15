@@ -571,6 +571,35 @@ paths:
         '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
         '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
 
+  /admin/gog/games/{product_id}/logo:
+    get:
+      operationId: adminGetGogGameLogo
+      tags: [admin-library]
+      summary: Logo gry GOG (dolna belka panelu, bieżące pobieranie)
+      description: |
+        Bajty logo z magazynu grafik serwera: logo gry z biblioteki (domyślne najpierw), inaczej pobrane przy synchronizacji (`gog_library_refresh`, faza `media`: posiadane gry jeszcze niepobrane dostają grafiki od razu). Wariant `w512`, potem `w256`, potem pozostałe. Typ z grafiki (`image/webp`, `image/png`, `image/jpeg`). Gra bez logo → 404 (panel pokazuje tytuł).
+      x-es-requires: {auth: local}
+      parameters:
+        - name: product_id
+          in: path
+          required: true
+          schema: {type: string, pattern: '^[0-9]{1,20}$'}
+      responses:
+        '200':
+          description: Obraz logo.
+          content:
+            image/webp:
+              schema: {type: string, contentMediaType: image/webp}
+            image/png:
+              schema: {type: string, contentMediaType: image/png}
+            image/jpeg:
+              schema: {type: string, contentMediaType: image/jpeg}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
   /admin/gog/extras-folder:
     get:
       operationId: adminGetGogExtrasFolder

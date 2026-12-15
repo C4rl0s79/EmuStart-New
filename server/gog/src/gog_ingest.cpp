@@ -3,6 +3,7 @@
 #include "es/common/casefold.hpp"
 #include "es/common/path.hpp"
 #include "es/crypto/hex.hpp"
+#include "es/manifest/canonical.hpp"
 #include "es/manifest/manifest.hpp"
 #include "es/manifest/plan.hpp"
 #include "es/srv/app/db_lock.hpp"
@@ -244,6 +245,11 @@ JobStep GogIngest::ingest(app::JobContext& ctx) {
         if (auto prev = join_pending(ctx.job().id); !prev) {
             return retry("chunki: " + prev.error().message);
         }
+    }
+    // 5c-27: grafiki gry na początku pobierania (także po wznowieniu), nie po nim — logo bieżącego pobierania
+    // w panelu od razu, gdy synchronizacja jeszcze ich nie pobrała. Raz na grę w uruchomieniu serwera.
+    if (library_ != nullptr && media_tried_.insert(pid).second) {
+        std::ignore = library_->prefetch_media(pid);  // błąd: grafiki po pobraniu, jak dotąd
     }
     if (!*phase) {
         return start(ctx, pid);
@@ -1469,7 +1475,7 @@ std::string percent_decode(std::string_view s) {
 std::optional<std::string> file_name_of(const std::string& url) {
     const auto path_end = url.find_first_of("?#", 8);
     const std::string_view path = std::string_view(url).substr(0, path_end);
-    std::string name = percent_decode(path.substr(path.rfind('/') + 1));
+    std::string name = manifest::to_nfc(percent_decode(path.substr(path.rfind('/') + 1))).value_or("");
     auto safe = common::safe_rel(name);
     if (name.empty() || name.size() > 200 || !safe || *safe != name || name.ends_with(".part")) {
         return std::nullopt;
@@ -1660,9 +1666,9 @@ JobStep GogIngest::extras(app::JobContext& ctx, const std::string& pid) {
         return retry("baza: " + product.error().message);
     }
     const std::string sub = *product && (*product)->slug ? *(*product)->slug : pid;
-    const fs::path extras_root(std::u8string((*folder)->begin(), (*folder)->end()));
+    const fs::path extras_root = common::path_of(**folder);
     const fs::path dir = extras_root / sub;
-    const fs::path final_path = dir / fs::path(std::u8string(name->begin(), name->end()));
+    const fs::path final_path = dir / common::path_of(*name);
     const fs::path part = fs::path(final_path).concat(".part");
 
     struct Got {

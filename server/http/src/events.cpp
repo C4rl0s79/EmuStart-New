@@ -352,10 +352,13 @@ void EventHub::library_tick() {
         delta.from_rev = from;
         delta.rev = rev;
         for (const infra::ChangeRow& c : rows) {
+            if (c.key.empty()) {
+                continue;  // gra bez numeru platformy nie istnieje dla klientów (5c-29)
+            }
             if (c.game) {
                 delta.upserts.push_back(domain::to_item(*c.game));
             } else {
-                delta.deletes.push_back(c.id);
+                delta.deletes.push_back(c.key);
             }
         }
         if (delta.upserts.size() <= api::kMaxDeltaUpserts) {

@@ -258,10 +258,8 @@ FocusScope {
                 font.pixelSize: page.bodySize
                 textFormat: Text.PlainText
             }
-            // Flow, nie Row: przy wąskim oknie przyciski schodzą do następnej linii zamiast znikać za krawędzią.
-            Flow {
+            ButtonRow {
                 objectName: "actions"
-                width: parent.width
                 spacing: 24 * page.u
                 ActionButton { id: installButton; objectName: "install"; text: "ZAINSTALUJ"; size: AppState.tv ? 36 * page.u : 24
                                visible: page.actions.indexOf("install") >= 0; onActivated: page.openDialog("install") }

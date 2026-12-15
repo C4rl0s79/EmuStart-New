@@ -24,9 +24,9 @@ struct Dir {
     }
 };
 
-api::LibraryItem game(std::int64_t id, std::string title, std::int64_t rev) {
+api::LibraryItem game(std::int64_t pid, std::string title, std::int64_t rev) {
     api::LibraryItem g;
-    g.id = id;
+    g.id = "gog:" + std::to_string(pid);
     g.title = title;
     g.sort_title = title;
     g.rev = rev;
@@ -55,6 +55,56 @@ TEST_CASE("Baza klienta: schemat 0001, ponowne otwarcie, obcy plik odrzucony", "
     CHECK(foreign.error().code == es::db::DbErrc::foreign_database);
 }
 
+// 5c-29: baza ze schematem 1 (numery gier serwera) → tabele gier od nowa z kluczem tekstowym, pełna migawka;
+// zainstalowane pakiety zostają.
+TEST_CASE("Baza klienta: migracja 2 przechodzi na klucze gier i zostawia instalacje", "[fast][client]") {
+    const Dir dir;
+    {
+        auto old = es::db::open_and_migrate(dir.path / "client.sqlite", client_migrations().first(1),
+                                            kClientApplicationId)
+                       .value();
+        REQUIRE(old.execute("INSERT INTO library(game_id, source, title, sort_title, rev) "
+                            "VALUES(6, 'gog', 'Stara', 'Stara', 1)")
+                    .has_value());
+        REQUIRE(old.execute("INSERT INTO meta(key, value) VALUES('library_rev', '40')").has_value());
+        REQUIRE(old.execute("INSERT INTO images(game_id, kind) VALUES(6, 'logo')").has_value());
+        REQUIRE(old.execute("INSERT INTO packages_installed(package_id, kind) VALUES('gog:7', 'gog_game')")
+                    .has_value());
+    }
+    auto db = open_client_db(dir.path / "client.sqlite").value();
+    LibraryCache cache(db);
+    CHECK(cache.count().value() == 0);
+    CHECK_FALSE(cache.rev().value().has_value());
+    CHECK(db.query_text("SELECT count(*) FROM images").value().value() == "0");
+    CHECK(db.query_text("SELECT package_id FROM packages_installed").value().value() == "gog:7");
+    REQUIRE(cache.apply({50, 50, false, {game(1207666943, "Nowa", 50)}, {}, std::nullopt}, true).has_value());
+    CHECK(cache.find("gog:1207666943").value()->title == "Nowa");
+}
+
+// Nowa rejestracja (inny serwer): `since` starego serwera mieściło się w dzienniku nowego i stare gry
+// zostawały.
+TEST_CASE("Baza klienta: forget czysci biblioteke i rev poprzedniego serwera", "[fast][client]") {
+    const Dir dir;
+    auto db = open_client_db(dir.path / "client.sqlite").value();
+    LibraryCache cache(db);
+    REQUIRE(cache.apply({40, 40, false, {game(1, "Stara", 40)}, {}, std::nullopt}, true).has_value());
+    REQUIRE(cache.rev().value() == 40);
+    REQUIRE(db.execute("INSERT INTO images(game_id, kind, sha256) VALUES('gog:6', 'logo', zeroblob(32))")
+                .has_value());
+    REQUIRE(db.execute("INSERT INTO media_choice(game_id, kind) VALUES('gog:6', 'logo')").has_value());
+    REQUIRE(cache.forget().has_value());
+    CHECK_FALSE(cache.rev().value().has_value());
+    CHECK(cache.count().value() == 0);
+    // Grafiki i wybory poprzedniego serwera znikają; nowy serwer przysyła własne.
+    for (const es::db::Sql sql :
+         {es::db::Sql("SELECT COUNT(*) FROM images"), es::db::Sql("SELECT COUNT(*) FROM media_choice")}) {
+        auto s = db.prepare(sql);
+        REQUIRE(s.has_value());
+        REQUIRE(s->step().value());
+        CHECK(s->column_int(0) == 0);
+    }
+}
+
 TEST_CASE("Baza klienta: strony biblioteki, rev dopiero po ostatniej stronie, usuniecia i czyszczenie",
           "[fast][client]") {
     const Dir dir;
@@ -74,12 +124,12 @@ TEST_CASE("Baza klienta: strony biblioteki, rev dopiero po ostatniej stronie, us
     CHECK(list[0].title == "Alfa");
     CHECK(list[2].title == "Gamma");
 
-    api::LibraryPage delta{12, 12, false, {game(2, "Beta 2", 12)}, {1}, std::nullopt};
+    api::LibraryPage delta{12, 12, false, {game(2, "Beta 2", 12)}, {"gog:1"}, std::nullopt};
     REQUIRE(cache.apply(delta, false).has_value());
     CHECK(cache.rev().value() == 12);
     CHECK(cache.count().value() == 2);
-    CHECK(cache.find(2).value()->title == "Beta 2");
-    CHECK_FALSE(cache.find(1).value().has_value());
+    CHECK(cache.find("gog:2").value()->title == "Beta 2");
+    CHECK_FALSE(cache.find("gog:1").value().has_value());
 
     // Przerwana migawka: po pierwszej stronie nie ma już starego rev.
     api::LibraryPage fresh{20, 20, false, {game(9, "Nowa", 20)}, {}, std::string("c2")};
