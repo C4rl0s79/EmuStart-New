@@ -114,7 +114,13 @@ TEST_CASE("GameActions: szczegoly z opisem, instalacja do games/<install_dir>, g
     std::vector<std::string> stages;
     opts.notice = [&](const std::string& s) { notices.push_back(s); };
     opts.stage = [&](const std::string& s) { stages.push_back(s); };
+    int sessions = 0;  // 5c-23: sesja podniesienia otwierana raz na instalację i raz na naprawę
+    c.actions.set_elevation([&] {
+        ++sessions;
+        return std::shared_ptr<void>();
+    });
     REQUIRE_OK(c.actions.install(v, opts));
+    CHECK(sessions == 1);
     CHECK(stages == std::vector<std::string>{"Konfiguracja gry"});  // pasek po plikach: nazwa etapu
     REQUIRE(notices.size() == 1);  // odmowa UAC: komunikat dla gracza zamiast cichego braku wpisów
     CHECK(notices.front().find("następnym uruchomieniu") != std::string::npos);
@@ -141,6 +147,7 @@ TEST_CASE("GameActions: szczegoly z opisem, instalacja do games/<install_dir>, g
     notices.clear();
     REQUIRE_OK(c.actions.repair(c.actions.view(game_id).value(), opts));
     CHECK(c.uac == 3);
+    CHECK(sessions == 2);
     REQUIRE(notices.size() == 2);
     CHECK(notices.back() == "Gra sprawdzona: pliki w porządku.");
     std::ofstream(dir / "game.exe", std::ios::binary | std::ios::trunc) << "zepsuty";

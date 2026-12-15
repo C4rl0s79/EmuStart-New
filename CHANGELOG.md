@@ -5,6 +5,50 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-23 — jedno okno UAC na całą instalację gry GOG (2026-12-15)
+
+Prośba użytkownika: jedno UAC na początku instalacji dla wszystkich pakietów zamiast osobnego okna dla każdego
+redist i importu HKLM; wybrany wariant b (okno od razu po ZAINSTALUJ/NAPRAW) po przedstawieniu ryzyka. Zmienia
+ADR 0010 (brak programu EmuStart z podniesieniem) — aktualizacja ADR i przegląd bezpieczeństwa w tym PR.
+
+- `es-elevate.exe` (bez Qt, obok `es-client.exe`): uruchamiany raz z UAC (`runas`) na początku instalacji albo
+  naprawy gry GOG; łączy się z potokiem nazwanym klienta (losowa nazwa, `PIPE_REJECT_REMOTE_CLIENTS`) i przyjmuje
+  polecenia **tylko** od procesu-rodzica (`GetNamedPipeServerProcessId` = PID z argumentu, obraz procesu =
+  `es-client.exe` z katalogu `es-elevate`). Kończy się z zamknięciem potoku (koniec instalacji albo klienta).
+- Dwa polecenia, każde sprawdzane w procesie z podniesieniem tak jak dziś w kliencie:
+  - `redist`: `id` z tablicy klienta (argumenty z tablicy, nie z polecenia) + ścieżka instalatora →
+    `run_redist_checked` (podpis Authenticode z allowlisty albo znany SHA-256, uchwyt bez współdzielenia zapisu);
+  - `reg`: wartości HKLM (nie plik) → `check_reg_value`/`allowed_subkey` każdej wartości i klucza → plik `.reg`
+    tworzony przez `es-elevate` (ta sama procedura `CREATE_NEW` + uchwyt tylko do odczytu) → `reg.exe import`.
+  Inne polecenia, zła wartość albo nieznany redist = odmowa (wpis w logu).
+- Klient: `GameActions` otwiera sesję podniesienia na czas instalacji/naprawy gry GOG; `GogFinalizer` wysyła
+  import HKLM i redist do sesji (`set_reg_importer`, `set_redist_runner`). Odmowa w oknie UAC: jak dziś — gra
+  działa, kroki `pending`, bez kolejnych okien w tej instalacji. Bez sesji (np. odinstalowanie): jak dziś, jedno
+  UAC na krok.
+- Kod pliku `.reg` wydzielony z `GogFinalizer::import_hklm` do wspólnej funkcji (klient i `es-elevate`).
+- Paczka: `es-elevate.exe` w komponencie `klient`; test dymny CI: `--version`.
+- Testy: obsługa poleceń (zła operacja, wartość spoza allowlisty, nieznany redist, binarne dane), kodowanie
+  wartości w obie strony, finalizator z importerem sesji (bez okna UAC per krok), instalacja gry z redist i HKLM
+  = jedno otwarcie sesji.
+
+Czego NIE dotyka: odinstalowania (jedno UAC jak dziś), listy dozwolonych kluczy i redist, pobierania, serwera.
+Ryzyko (ADR 0010): przez czas instalacji proces z podniesieniem wykonuje kroki z allowlisty bez kolejnego okna;
+kod wstrzyknięty do `es-client.exe` mógłby to wykorzystać (zapis HKLM pod `Software\<wydawca>`, podpisane redist).
+
+Zmiany po własnym przeglądzie bezpieczeństwa: `redist` przyjmuje tylko `id` (prosty znakowo, z tablicy) — instalator
+wybiera `es-elevate` z `<folder klienta>/redist/<id>/`, nie ścieżkę od klienta; `es-elevate` nie zapisuje w
+folderze klienta (plik `.reg` w `%SystemRoot%\Temp`, bez własnego dziennika) — folder można zamienić na
+dowiązanie do katalogu systemowego; `SECURITY_IDENTIFICATION` przy łączeniu z potokiem; klient sprawdza, że po
+drugiej stronie jest uruchomiony przez niego `es-elevate`. ADR 0010: dopisane ryzyko podmiany plików w folderze
+klienta przed oknem UAC.
+
+**Wykonanie (2026-12-15):** `ctest -L fast` 691/691 (polecenia: allowlista HKLM, drzewa systemowe, `id` ze
+ścieżką, nieznany redist, odpowiedzi spoza kontraktu; finalizator z sesją bez własnego UAC, odmowa = `pending`,
+bez sesji jak dawniej; instalacja i naprawa = jedno otwarcie sesji), clang-tidy na nowych źródłach i linty bez
+uwag, `es-elevate --version`, paczka klienta zawiera `es-elevate.exe`. Nie sprawdzono: prawdziwego okna UAC i
+potoku z podniesieniem (test na żywo po stronie użytkownika), przeglądu przez osobnego recenzenta bezpieczeństwa.
+GRAJ nadal ponawia czekające wpisy HKLM własnym oknem UAC (poza zakresem).
+
 ### Plan: 5c-22 — manifest opisuje chunk tak, jak serwer go wyśle (2026-12-15)
 
 Zgłoszenie: Dying Light „chunk pliku DW/SpeechEn.pak: size_mismatch”. Przyczyna: magazyn trzyma treść o danym

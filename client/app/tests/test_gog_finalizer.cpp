@@ -8,6 +8,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <windows.h>
 
+#include <algorithm>
 #include <fstream>
 #include <iterator>
 
@@ -291,4 +292,40 @@ TEST_CASE("GogFinalizer: redist raz na komputer, odmowa UAC do ponowienia, niezn
     CHECK_FALSE(r->pending);
     CHECK(r->log.front().find("spoza allowlisty") != std::string::npos);
     CHECK(runs.size() == 2);
+}
+
+TEST_CASE("GogFinalizer 5c-23: HKLM przez sesje podniesienia bez wlasnego okna UAC, bez sesji jak dawniej",
+          "[fast][client][gog]") {
+    Env e;
+    std::vector<std::vector<RegValue>> sent;
+    bool session = true;
+    e.fin.set_reg_importer([&](const std::vector<RegValue>& values, bool,
+                               const std::vector<RegValue>&) -> std::optional<ClientResult<ElevatedRun>> {
+        if (!session) {
+            return std::nullopt;
+        }
+        sent.push_back(values);
+        return ClientResult<ElevatedRun>(ElevatedRun{true, 0, 0});
+    });
+    const auto r = e.fin.finalize("gog:1001", e.info());
+    REQUIRE(r.has_value());
+    CHECK_FALSE(r->hklm_pending);
+    REQUIRE(sent.size() == 1);
+    CHECK(std::ranges::all_of(sent[0], [](const RegValue& v) { return v.hive == RegHive::hklm; }));
+    CHECK(e.imports.empty());  // reg.exe z UAC klienta nie startuje
+
+    // Odmowa w oknie UAC sesji: jak odrzucone okno — krok czeka na ponowienie.
+    Env d;
+    d.fin.set_reg_importer([](const std::vector<RegValue>&, bool,
+                              const std::vector<RegValue>&) -> std::optional<ClientResult<ElevatedRun>> {
+        return ClientResult<ElevatedRun>(ElevatedRun{});
+    });
+    const auto declined = d.fin.finalize("gog:1001", d.info());
+    REQUIRE(declined.has_value());
+    CHECK(declined->hklm_pending);
+
+    // Bez sesji (np. odinstalowanie): własne okno UAC jak dawniej.
+    session = false;
+    REQUIRE(e.fin.undo("gog:1001", e.app).has_value());
+    CHECK(e.imports.size() == 1);
 }

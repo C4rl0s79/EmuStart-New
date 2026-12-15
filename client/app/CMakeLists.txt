@@ -6,6 +6,8 @@ es_add_library(es_cli_app
     src/device_approvals.cpp
     src/enrollment.cpp
     src/game_actions.cpp
+    src/gog_elevated.cpp
+    src/gog_elevated_windows.cpp
     src/gog_finalizer.cpp
     src/gog_redist.cpp
     src/eta.cpp
@@ -26,6 +28,7 @@ es_add_library(es_cli_app
     tests/test_device_approvals.cpp
     tests/test_enrollment.cpp
     tests/test_game_actions.cpp
+    tests/test_gog_elevated.cpp
     tests/test_gog_finalizer.cpp
     tests/test_gog_redist.cpp
     tests/test_eta.cpp

@@ -48,6 +48,9 @@ struct ElevatedRun {
     std::uint32_t error = kUacCancelled;  // gdy !launched: kod błędu Windows
 };
 using Elevate = std::function<ElevatedRun(const std::filesystem::path& exe, const std::wstring& arguments)>;
+// Import HKLM przez sesję podniesienia (5c-23); nullopt = brak sesji, finalizator otwiera własne okno UAC.
+using RegImporter = std::function<std::optional<ClientResult<ElevatedRun>>(
+    const std::vector<RegValue>& values, bool remove, const std::vector<RegValue>& drop_keys)>;
 
 struct RedistResult {
     bool pending = false;  // odmowa UAC: do ponowienia przy kolejnej instalacji
@@ -93,6 +96,7 @@ public:
     [[nodiscard]] ClientResult<RedistResult> run_redist(const std::string& dependency,
                                                         const std::filesystem::path& dir);
     void set_redist_runner(RunRedist run) { run_redist_ = std::move(run); }
+    void set_reg_importer(RegImporter import) { reg_importer_ = std::move(import); }
 
 private:
     struct Step {
@@ -124,7 +128,16 @@ private:
     Elevate elevate_;
     std::function<ScriptFolders(const std::filesystem::path& app)> folders_;
     RunRedist run_redist_;
+    RegImporter reg_importer_;
 };
+
+// Plik `.reg` z `values` w nowym katalogu `tmp/<losowy>/` (zapis `CREATE_NEW`, potem uchwyt tylko do odczytu
+// do końca `reg.exe`, treść porównana tuż przed startem) i `reg.exe import` przez `elevate`. Wspólne dla
+// klienta i `es-elevate` (ADR 0010).
+[[nodiscard]] ClientResult<ElevatedRun> import_reg_file(const std::filesystem::path& tmp,
+                                                        const std::vector<RegValue>& values, bool remove,
+                                                        const std::vector<RegValue>& drop_keys,
+                                                        const Elevate& elevate);
 
 // Prawdziwy rejestr Windows (`RegGetValueW`, `RegSetKeyValueW`).
 class WindowsRegistry final : public RegistryAccess {

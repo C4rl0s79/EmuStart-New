@@ -385,9 +385,9 @@ std::vector<RegValue> GogFinalizer::missing_keys(const std::vector<RegValue>& va
     return out;
 }
 
-ClientResult<bool> GogFinalizer::import_hklm(const std::vector<RegValue>& values, bool remove,
-                                             const std::vector<RegValue>& drop_keys,
-                                             std::vector<std::string>& log) {
+ClientResult<ElevatedRun> import_reg_file(const fs::path& tmp, const std::vector<RegValue>& values,
+                                          bool remove, const std::vector<RegValue>& drop_keys,
+                                          const Elevate& elevate) {
     const std::wstring text = wide(reg_file(values, remove, drop_keys));
     std::string bytes = "\xFF\xFE";  // BOM UTF-16LE: format `reg.exe import`
     for (const wchar_t c : text) {
@@ -399,7 +399,6 @@ ClientResult<bool> GogFinalizer::import_hklm(const std::vector<RegValue>& values
         return fail(ClientErrc::disk, "losowa nazwa katalogu tymczasowego");
     }
     std::error_code ec;
-    const fs::path tmp = root_.data() / "tmp";
     fs::create_directories(tmp, ec);
     const fs::path dir = tmp / *token;
     if (!fs::create_directory(dir, ec) || ec) {
@@ -440,8 +439,24 @@ ClientResult<bool> GogFinalizer::import_hklm(const std::vector<RegValue>& values
     wchar_t sys[MAX_PATH] = {};
     const UINT len = GetSystemDirectoryW(sys, MAX_PATH);                // NOLINT(*-array-to-pointer-decay)
     const fs::path reg = fs::path(std::wstring(sys, len)) / "reg.exe";  // NOLINT(*-array-to-pointer-decay)
-    const ElevatedRun run = elevate_(reg, L"import \"" + file.wstring() + L"\"");
+    const ElevatedRun run = elevate(reg, L"import \"" + file.wstring() + L"\"");
     cleanup();
+    return run;
+}
+
+ClientResult<bool> GogFinalizer::import_hklm(const std::vector<RegValue>& values, bool remove,
+                                             const std::vector<RegValue>& drop_keys,
+                                             std::vector<std::string>& log) {
+    std::optional<ClientResult<ElevatedRun>> via_session;
+    if (reg_importer_) {
+        via_session = reg_importer_(values, remove, drop_keys);
+    }
+    auto ran = via_session ? std::move(*via_session)
+                           : import_reg_file(root_.data() / "tmp", values, remove, drop_keys, elevate_);
+    if (!ran) {
+        return std::unexpected(std::move(ran.error()));
+    }
+    const ElevatedRun run = *ran;
     if (!run.launched && run.error != kUacCancelled) {
         return fail(ClientErrc::disk, "Windows nie uruchomił reg.exe jako administrator: " +
                                           common::system_error_text(static_cast<int>(run.error)));

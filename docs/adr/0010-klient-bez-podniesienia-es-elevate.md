@@ -37,6 +37,31 @@ Poprzedni projekt: klient zapisuje plik kroków, liczy jego SHA-256 i uruchamia 
 - Pozostaje ryzyko, że złośliwy kod działający jako użytkownik wywoła UAC dla `reg.exe` z własnym plikiem. To nie wymaga EmuStart: taki kod może sam poprosić o UAC dla dowolnego programu. EmuStart nie dodaje wiarygodnego okna UAC własnej marki ani programu, który wykona za niego kroki.
 - Zmiana treści po zapisie do HKLM jest wykrywana porównaniem po zakończeniu, nie zapobiegana.
 
+## Zmiana 2026-12-15 (5c-23): sesja podniesienia na czas instalacji
+Decyzja użytkownika (wariant b, po przedstawieniu ryzyka): jedno okno UAC na początku instalacji albo naprawy gry
+GOG zamiast okna dla każdego redist i importu HKLM. Zastępuje punkt „brak programu EmuStart z podniesieniem”
+**tylko na czas instalacji/naprawy**; poza nią klient nadal działa bez podniesienia (odinstalowanie: jedno UAC jak
+wyżej).
+- `es-elevate.exe` (obok `es-client.exe`, bez Qt) uruchamiany `runas` z argumentami `--pipe <nazwa> --parent <pid>`.
+  Klient tworzy potok z losową nazwą (128 bitów), `FILE_FLAG_FIRST_PIPE_INSTANCE`, `PIPE_REJECT_REMOTE_CLIENTS`,
+  jedną instancją. `es-elevate` łączy się jako klient potoku i wykonuje polecenia wyłącznie, gdy
+  `GetNamedPipeServerProcessId` = `--parent`, a obraz tego procesu to `es-client.exe` z katalogu `es-elevate`
+  (instancja potoku podstawiona przez inny program nie przejdzie). Kończy się z zamknięciem potoku.
+- Polecenia (komunikaty z długością, ≤ 1 MiB): `redist` (`id` z tablicy klienta, argumenty z tablicy, instalator
+  sprawdzany jak wyżej: uchwyt bez współdzielenia zapisu, Authenticode z allowlisty albo znany SHA-256) i `reg`
+  (wartości, nie plik: każda przez `check_reg_value`/`allowed_subkey`, plik `.reg` tworzy `es-elevate` tą samą
+  procedurą `CREATE_NEW` + uchwyt tylko do odczytu). Nic innego.
+- **Ryzyko przyjęte:** przez czas instalacji kroki z allowlisty wykonują się bez kolejnego okna. Kod działający jako
+  użytkownik, który wstrzyknie się do `es-client.exe`, mógłby zlecić zapis HKLM pod `Software\<wydawca>` (poza
+  drzewami systemowymi) albo uruchomienie podpisanego redist — bez okna UAC. Okno UAC pokazuje EmuStart
+  (niepodpisany), nie wydawcę redist. Bez sesji (odmowa) zachowanie jak wcześniej.
+- **Ryzyko przyjęte (przenośność, ADR 0014):** `es-elevate.exe` i biblioteki Visual C++ leżą w folderze klienta,
+  zapisywalnym przez użytkownika; kod, który je podmieni przed oknem UAC, dostaje zgodę użytkownika. Wcześniej z
+  podniesieniem działały tylko `reg.exe` i podpisane instalatory.
+- `es-elevate` nie zapisuje nic w folderze klienta (folder można zamienić na dowiązanie): plik `.reg` powstaje w
+  `%SystemRoot%\Temp` (ta sama procedura), dziennik prowadzi klient; instalatory redist czyta z
+  `<folder klienta>/redist/<id>/` (podpis albo SHA-256 sprawdzany na uchwycie bez współdzielenia zapisu).
+
 ## Rozważone warianty
 - **Pomocnik w `Program Files` z ACL** (rekomendacja O-1): sprzeczny z decyzją o pełnej przenośności i wymaga instalatora z UAC.
 - **Usługa systemowa:** stała powierzchnia ataku z uprawnieniami SYSTEM, sprzeczna z przenośnością.
@@ -53,3 +78,4 @@ Poprzedni projekt: klient zapisuje plik kroków, liczy jego SHA-256 i uruchamia 
 - 2026-11-25 (rewizja): brak stałego pomocnika; redist jako instalator z UAC po Authenticode albo z tablicy SHA-256; HKCU, a HKLM przez jedno `reg import` z allowlisty z opisem TOCTOU; usunięty krok ACL katalogu gry.
 - 2026-11-25 (rewizja, część 7 pkt 6): wpisy HKCU i HKLM niezbędne i zaakceptowane; usunięte ustawienie blokujące HKLM.
 - 2026-12-12 (rewizja, 5c-1): allowlista akcji skryptu; klucze `Software\…` z blokadą drzew systemowych zamiast samego `GOG.com\Games\<pid>` (gry piszą klucze wydawców); typy `REG_EXPAND_SZ` i `REG_BINARY`; pliki także w folderach użytkownika; `__support/`; odmowa UAC = krok do ponowienia; zależności z licznikiem użyć.
+- 2026-12-15 (5c-23): sesja podniesienia `es-elevate` na czas instalacji/naprawy gry GOG (jedno UAC), decyzja użytkownika z przyjętym ryzykiem.
