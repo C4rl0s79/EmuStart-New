@@ -36,7 +36,7 @@ bool has_control(std::string_view s) {
     return std::ranges::any_of(s, [](unsigned char c) { return c < 0x20 || c == 0x7f; });
 }
 
-fs::path path_of(std::string_view s) {
+fs::path script_path(std::string_view s) {
     std::string t(s);
     std::ranges::replace(t, '/', '\\');
     return common::path_of(t).lexically_normal();
@@ -518,9 +518,9 @@ std::vector<RegValue> gog_install_values(const GogInstallInfo& info) {
         app.pop_back();
     }
     const std::string exe =
-        info.exe.empty() ? std::string{} : common::utf8_of(path_of(app + "\\" + info.exe));
+        info.exe.empty() ? std::string{} : common::utf8_of(script_path(app + "\\" + info.exe));
     const std::string work =
-        info.working_dir.empty() ? app : common::utf8_of(path_of(app + "\\" + info.working_dir));
+        info.working_dir.empty() ? app : common::utf8_of(script_path(app + "\\" + info.working_dir));
     std::string exe_file = exe.substr(exe.find_last_of('\\') + 1);
     const std::vector<std::pair<std::string, std::string>> vals = {
         {"PATH", app},
@@ -630,7 +630,7 @@ ClientResult<std::vector<ScriptStep>> plan_script(std::string_view text, const S
         if (!e || e->empty()) {
             return fail("nieznany symbol w ścieżce " + s);
         }
-        fs::path p = path_of(*e);
+        fs::path p = script_path(*e);
         if (!p.has_root_name() || !p.has_root_directory()) {
             return fail("ścieżka nie jest bezwzględna po rozwinięciu: " + s);
         }
