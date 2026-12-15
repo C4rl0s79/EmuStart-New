@@ -10,6 +10,7 @@
 #include <shellapi.h>
 
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -92,7 +93,96 @@ std::string text(const boost::json::object& o, const char* key) {
     return v != nullptr && v->is_string() ? std::string(v->as_string()) : std::string();
 }
 
+bool flag(const boost::json::object& o, const char* key) {
+    const auto* v = o.if_contains(key);
+    return v != nullptr && v->is_bool() && v->as_bool();
+}
+
+std::string lower(std::string s) {
+    std::ranges::transform(s, s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return s;
+}
+
 }  // namespace
+
+std::vector<LaunchTask> play_tasks_of(std::string_view info) {
+    struct Candidate {
+        LaunchTask task;
+        std::string category;
+        bool hidden = false;
+    };
+    boost::system::error_code ec;
+    const auto v = boost::json::parse(info, ec);
+    const auto* list = !ec && v.is_object() ? v.as_object().if_contains("playTasks") : nullptr;
+    if (list == nullptr || !list->is_array()) {
+        return {};
+    }
+    std::vector<Candidate> all;
+    for (const auto& t : list->as_array()) {
+        if (!t.is_object()) {
+            continue;
+        }
+        const auto& o = t.as_object();
+        const std::string path = slashes(text(o, "path"));
+        if (text(o, "type") != "FileTask" || !lower(path).ends_with(".exe")) {
+            continue;
+        }
+        all.push_back({LaunchTask{text(o, "name"), path, text(o, "arguments"), slashes(text(o, "workingDir")),
+                                  flag(o, "isPrimary")},
+                       lower(text(o, "category")), flag(o, "isHidden")});
+    }
+    std::vector<const Candidate*> shown;
+    for (const Candidate& c : all) {
+        if (!c.hidden) {
+            shown.push_back(&c);
+        }
+    }
+    if (shown.empty()) {  // same ukryte zadania: bierzemy je, jak GOG Galaxy
+        for (const Candidate& c : all) {
+            shown.push_back(&c);
+        }
+    }
+    std::vector<const Candidate*> game;
+    for (const Candidate* c : shown) {
+        if (c->category == "game") {
+            game.push_back(c);
+        }
+    }
+    // Widoczny tylko launcher (REDprelauncher Wiedźmina 3): ukryte zadanie gry, ale tylko gdy jest jedno.
+    // Kilka wariantów (Prophecy i Secret Ops, Leon i Claire) wybiera launcher.
+    if (game.empty() &&
+        std::ranges::any_of(shown, [](const Candidate* c) { return c->category == "launcher"; })) {
+        std::vector<const Candidate*> hidden;
+        for (const Candidate& c : all) {
+            const bool same = !hidden.empty() && lower(hidden.front()->task.path) == lower(c.task.path) &&
+                              hidden.front()->task.arguments == c.task.arguments;
+            if (c.hidden && c.category == "game" && !same) {
+                hidden.push_back(&c);
+            }
+        }
+        if (hidden.size() == 1) {
+            game = hidden;
+        }
+    }
+    const auto primary_or_first = [](const std::vector<const Candidate*>& from) -> const Candidate* {
+        const auto it = std::ranges::find_if(from, [](const Candidate* c) { return c->task.primary; });
+        return it != from.end() ? *it : (from.empty() ? nullptr : from.front());
+    };
+    const Candidate* best = primary_or_first(game);
+    if (best == nullptr) {
+        best = primary_or_first(shown);
+    }
+    if (best == nullptr) {
+        return {};
+    }
+    std::vector<LaunchTask> out{best->task};
+    for (const Candidate* c : shown) {
+        if (c != best) {
+            out.push_back(c->task);
+        }
+    }
+    return out;
+}
 
 ClientResult<std::vector<LaunchTask>> Launcher::tasks(const std::string& package_id) {
     auto pkg = installer_->installed(package_id);
@@ -109,27 +199,8 @@ ClientResult<std::vector<LaunchTask>> Launcher::tasks(const std::string& package
         }
         std::ifstream in(dir / common::path_of(f.path), std::ios::binary);
         const std::string body{std::istreambuf_iterator<char>(in), {}};
-        boost::system::error_code ec;
-        const auto v = boost::json::parse(body, ec);
-        const auto* tasks = !ec && v.is_object() ? v.as_object().if_contains("playTasks") : nullptr;
-        if (tasks == nullptr || !tasks->is_array()) {
-            continue;
-        }
-        for (const auto& t : tasks->as_array()) {
-            if (!t.is_object()) {
-                continue;
-            }
-            const auto& o = t.as_object();
-            if (text(o, "type") != "FileTask" || text(o, "category") != "game" || text(o, "path").empty()) {
-                continue;
-            }
-            const auto* primary = o.if_contains("isPrimary");
-            out.push_back(LaunchTask{text(o, "name"), slashes(text(o, "path")), text(o, "arguments"),
-                                     slashes(text(o, "workingDir")),
-                                     primary != nullptr && primary->is_bool() && primary->as_bool()});
-        }
+        std::ranges::move(play_tasks_of(body), std::back_inserter(out));
     }
-    std::ranges::stable_partition(out, [](const LaunchTask& t) { return t.primary; });
     return out;
 }
 

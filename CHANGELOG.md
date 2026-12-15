@@ -5,6 +5,32 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-32 — zadanie startowe gry GOG jak w GOG Galaxy (2026-12-15)
+
+Zgłoszenie użytkownika: Wing Commander Prophecy 30th nie startuje, bez żadnego komunikatu (sesja ~12 s). Przyczyna:
+`Launcher::tasks` brał tylko zadania z `category == "game"`. Zadanie główne tej gry to `Launcher.exe`
+(`category: "launcher"`, `isPrimary`), a dwa zadania gry (`prophecy.exe`, `Secret Ops\secretops.exe`) są ukryte
+(`isHidden`). Klient uruchamiał więc ukryty `prophecy.exe` bez launchera. Reguła działała już w EmustartNXT
+(`gogfinal.pick_play_task`, 2026-11-16) i nie została przeniesiona.
+
+- `Launcher::tasks` (jedno miejsce wyboru: GRAJ i wartość `exe` w `GOG.com\Games\<pid>` przy finalizacji) wybiera
+  zadanie tak jak EmustartNXT:
+  - brane są zadania `FileTask` z plikiem `.exe`, najpierw widoczne;
+  - najpierw zadanie gry, potem zadanie główne;
+  - ukryte zadanie gry tylko wtedy, gdy obok jest widoczny launcher i jest to jedyny plik gry (Wiedźmin 3,
+    Cyberpunk: REDprelauncher). Przy kilku wariantach (np. Prophecy i Secret Ops) zostaje launcher.
+  Na liście jest najpierw wybrane zadanie, potem pozostałe widoczne; ukryte nie trafiają na listę.
+- Testy: launcher z dwoma ukrytymi grami → `Launcher.exe`; launcher z jedną ukrytą grą → gra; widoczna gra przed
+  launcherem; dokument (`.txt`) pominięty.
+
+Czego NIE dotyka: wyboru zadania w interfejsie (lista dalej niewidoczna, GRAJ bierze pierwsze), skrótów `.lnk` z
+`galaxy_*.exe`, akcji `Execute`/`installSDB` (osobny plan, na bazie PR #107), sesji UAC, serwera.
+
+**Wykonanie (2026-12-15):** `ctest -L fast` 706/706 (nowy test: WCP 30th → `Launcher.exe`, Wiedźmin 3 →
+ukryta gra, widoczna gra przed launcherem, dokument i `URLTask` pominięte), clang-tidy na `launcher.cpp` bez uwag,
+linty bez uwag. Nie sprawdzono: startu WCP 30th na żywo (gra jest odinstalowana z klienta testowego) ani innych
+gier z launcherem w bibliotece.
+
 ### Plan: 5c-31 — niestabilne testy pakietów: GC w fiksturze, test równoległego zapisu (2026-12-15)
 
 Przyczyna (CI PR #113: „Pula pobierania” — `put_manifest: brak chunka`, „Bitmapa chunków” — timeout): fikstura
