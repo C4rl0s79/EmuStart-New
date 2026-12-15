@@ -41,6 +41,7 @@ migracja 2 zostawia instalacje, numer wewnętrzny w trasie → 422. `ctest -L fa
 clang-tidy bez uwag (pliki Qt UI poza bazą tidy, jak wcześniej), linty OK. Niesprawdzone: migracja na prawdziwej
 bazie klienta i synchronizacja z serwerem testowym po wdrożeniu; trasy `/games/{key}/runtime` i `/me/games/{key}/…`
 nie mają jeszcze obsługi w serwerze (tylko kontrakt); gry Steam nie mają jeszcze źródła numerów (Etap 5d/6).
+CI: test wydajności `ctest -L perf` padł (fikstura bez numerów platformy → 0 gier); poprawiony, lokalnie 7/7.
 
 ### Plan: 5c-30 — ostrzeżenia QML: undefined w panelu i oknie opcji (2026-12-15)
 
