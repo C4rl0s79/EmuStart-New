@@ -7,6 +7,8 @@
 
 #include "es/admin/admin_client.hpp"
 
+#include <QImage>
+#include <QMutex>
 #include <QObject>
 #include <QQmlEngine>
 #include <QString>
@@ -55,6 +57,11 @@ class AdminState : public QObject {
     // postępem i szacowanym czasem; odświeżana co sekundę (wymaganie: zawsze widać, co się robi i kiedy
     // skończy).
     Q_PROPERTY(QVariantList activity READ activity NOTIFY activityChanged)
+    // Bieżące zadanie (prawa połowa belki, 5c-27): title, detail, amount, speed, eta, fraction, productId;
+    // puste = nic nie trwa. `currentLogo`: `image://gog/<id>` po wczytaniu logo gry, pusty = brak (tytuł
+    // zamiast logo).
+    Q_PROPERTY(QVariantMap current READ current NOTIFY currentChanged)
+    Q_PROPERTY(QString currentLogo READ currentLogo NOTIFY currentLogoChanged)
     // Ostatni utworzony kod (code, link, expiresAt) do pokazania raz.
     Q_PROPERTY(QVariantMap newCode READ newCode NOTIFY newCodeChanged)
 
@@ -83,6 +90,10 @@ public:
     [[nodiscard]] QString gogLoginUrl() const { return gog_login_url_; }
     [[nodiscard]] QString busyText() const { return busy_text_; }
     [[nodiscard]] QVariantList activity() const { return activity_; }
+    [[nodiscard]] QVariantMap current() const { return current_; }
+    [[nodiscard]] QString currentLogo() const { return current_logo_; }
+    // Obraz dla dostawcy `image://gog` (wątek ładowania obrazów QML).
+    [[nodiscard]] QImage logoImage() const;
     // Szacunek czasu z tempa postępu od początku fazy (testy QML wołają bezpośrednio).
     Q_INVOKABLE static QString etaText(qint64 done0, qint64 done, qint64 total, qint64 elapsedMs);
     // Komunikat po SYNCHRONIZUJ LISTĘ / SPRAWDŹ BUILDY: `jobs` < 0 = błąd (`status` HTTP, 0 = brak
@@ -158,6 +169,8 @@ signals:
     void busyChanged();
     void lastActionChanged();
     void activityChanged();
+    void currentChanged();
+    void currentLogoChanged();
 
 private:
     explicit AdminState(QObject* parent = nullptr);
@@ -167,6 +180,8 @@ private:
     void applySection(const QString& name, const QVariantList& items);
     void eventsLoop();
     void rebuildActivity();
+    void loadLogo(const QString& product_id);
+    void setLogo(const QString& product_id, const QByteArray& bytes);
     void decorateJobs();  // pola do wyświetlenia: tytuł gry z `goggames_`, stan, postęp, uwagi
     void liveRefresh(const QString& kind, bool finished);
 
@@ -179,6 +194,12 @@ private:
     QString gog_login_id_;
     QString busy_text_;
     QVariantList activity_;
+    QVariantMap current_;
+    QString current_logo_;
+    mutable QMutex logo_mu_;
+    QImage logo_;  // pod `logo_mu_`: czyta go wątek ładowania obrazów
+    int logo_seq_ = 0;
+    qint64 logo_asked_ = 0;  // ostatnia prośba o logo (ms); gra bez logo: ponowna co 30 s
     struct Track {
         qint64 since = 0;  // początek fazy (ms)
         qint64 done0 = 0;  // postęp na początku fazy

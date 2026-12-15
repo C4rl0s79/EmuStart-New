@@ -184,6 +184,22 @@ GogResult<std::optional<GogProductInfo>> GogApi::product(std::string_view produc
     if (auto slug = text_of(o->if_contains("slug"), 121); slug && safe_slug(*slug)) {
         out.slug = std::move(slug);
     }
+    // Logo produktu (GogGui): `//images-N.gog-statics.com/<nazwa>` — ta sama nazwa jest pod jednym hostem.
+    if (const json::value* im = o->if_contains("images"); im != nullptr && im->is_object()) {
+        for (const char* key : {"logo2x", "logo"}) {
+            const std::string href = text_of(im->as_object().if_contains(key), 4096).value_or("");
+            const std::size_t at = href.find(".gog-statics.com/");
+            if (at == std::string::npos ||
+                !(href.starts_with("//images") || href.starts_with("https://images"))) {
+                continue;
+            }
+            std::string url = "https://images.gog-statics.com/" + href.substr(at + 17);
+            if (gog_image_url(url)) {
+                out.logo = std::move(url);
+                break;
+            }
+        }
+    }
     // DLC gry: `expanded_dlcs` (z `expand`) albo `dlcs.products`.
     const json::array* dlcs = nullptr;
     if (const json::value* e = o->if_contains("expanded_dlcs"); e != nullptr) {

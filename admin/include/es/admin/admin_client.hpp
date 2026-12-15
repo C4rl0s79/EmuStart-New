@@ -76,6 +76,8 @@ public:
     [[nodiscard]] AdminResult<api::GogExtrasFolder> gog_extras_folder();
     // Lista gier GOG (tytuł, id, build, rozmiar, stan).
     [[nodiscard]] AdminResult<api::GogGameList> gog_games();
+    // Logo gry GOG (bajty obrazu); nullopt = gra jeszcze bez grafik na serwerze (404).
+    [[nodiscard]] AdminResult<std::optional<std::string>> gog_logo(const std::string& product_id);
     [[nodiscard]] AdminResult<api::GogExtrasFolder> set_gog_extras_folder(std::optional<std::string> path);
     // Extras wszystkich gier (5c-12) i decyzja POBIERZ/POMIŃ dla pozycji.
     [[nodiscard]] AdminResult<api::GogExtraList> gog_extras();

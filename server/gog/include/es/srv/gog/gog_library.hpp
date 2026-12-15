@@ -54,11 +54,19 @@ public:
     // `gog_check`: gra w bibliotece i opis GOG starszy niż `kRecheckMs` (albo brak), albo gra bez grafik GOG
     // → `refresh`.
     [[nodiscard]] GogResult<void> refresh_if_stale(const std::string& pid);
+    // Synchronizacja (5c-27): grafiki posiadanej gry, której jeszcze nie ma w bibliotece (nie pobrana) —
+    // w magazynie grafik od razu (logo w panelu), z grą wiązane przy jej pierwszym pobraniu. Gra w bibliotece
+    // albo z grafikami GOG: bez zmian.
+    [[nodiscard]] GogResult<void> prefetch_media(const std::string& pid);
 
 private:
     [[nodiscard]] GogResult<void> refresh_game(const std::string& pid, domain::Id game_id);
+    // Grafiki v2; bez logo w v2 — logo produktu (`GogProductInfo::logo`), jak GogGui. Błąd API = bez logo.
+    [[nodiscard]] std::vector<std::pair<api::MediaKind, std::string>> images_of(const std::string& pid,
+                                                                                const GogGameV2& v);
     // Skrót nowej grafiki, gdy została domyślną (okładka → `games.cover_sha256`); nullopt = bez zmiany.
-    [[nodiscard]] std::optional<crypto::Sha256Digest> fetch_image(const std::string& pid, domain::Id game_id,
+    [[nodiscard]] std::optional<crypto::Sha256Digest> fetch_image(const std::string& pid,
+                                                                  std::optional<domain::Id> game_id,
                                                                   api::MediaKind kind,
                                                                   const std::string& url);
 

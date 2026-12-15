@@ -5,6 +5,80 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-27 — panel: lista nie skacze przy odświeżaniu, bieżące pobieranie zawsze widoczne (2026-12-15)
+
+Zgłoszenie: (1) gdy w tabeli jest zaznaczony wiersz, co 2 s widok wraca do niego — nie da się przewinąć listy;
+(2) nowe zadania w kolejce wypychają trwające pobieranie z dolnej belki (zrzut: belka pokazuje trzy zadania
+„w kolejce”, pobieranie Control 17,9 z 26,5 GB nie jest widoczne).
+
+Przyczyny: (1) `DataTable` po każdej nowej liście przewija do zaznaczonego wiersza (`positionViewAtIndex`); dawniej
+lista przychodziła rzadko, od 5c-25 widoczna sekcja odświeża się co 2 s. Zaznaczenie trzyma się numeru wiersza:
+nowe zadanie na górze listy przesuwa je na inne zadanie (PAUZA/ANULUJ trafiłyby w inne). (2) Belka bierze pierwsze
+trzy aktywne zadania w kolejności listy (najnowsze najpierw), bez względu na to, które trwa.
+
+Zmiany (wspólne mechanizmy, wszystkie sekcje naraz):
+- `DataTable` (jedyna tabela panelu): odświeżenie zostawia miejsce przewinięcia; widok przewija się do wiersza tylko
+  przy wyborze klawiszami; zaznaczenie trzyma się klucza wiersza (`id`, ustawienie `key`, gra `productId`, extras
+  `productId`+`extraId`), nie numeru. `applySection` nie podmienia listy, gdy przyszła ta sama.
+- Dolna belka w dwóch połowach: lewa — kolejka (najpierw trwające, potem wstrzymane i ponawiane, potem w kolejce;
+  bez zadania z prawej); prawa, od środka do prawej krawędzi, cała wysokość belki — bieżące zadanie (trwające;
+  pobieranie gry przed innymi): logo gry, nazwa, faza, duży pasek, ilość, prędkość, czas do końca.
+- Logo: nowa trasa panelu `GET /admin/gog/games/{product_id}/logo` (bajty obrazu z magazynu grafik serwera, 404 gdy
+  gra nie ma grafik — wtedy tytuł) i dostawca obrazów panelu (`image://gog`).
+- Grafiki przy synchronizacji (prośba 2026-12-15: „logo powinno pojawić się od razu … najlepiej przy
+  synchronizacji”): `gog_library_refresh` dostaje fazę `media` — posiadane gry jeszcze niepobrane dostają grafiki
+  GOG (okładka, tło, logo) od razu, paczkami po 10, wznawialnie (`media_after`). Grafiki są w magazynie i w
+  `gog_media` (klucz: produkt GOG); przy pierwszym pobraniu gry `fetch_image` wiąże je z grą (gra bez domyślnej
+  grafiki tego rodzaju dostaje ją, `add` nie duplikuje treści).
+
+Czego NIE dotyka: klienta (biblioteka ma własny model, bez odświeżania co 2 s; gry nadal pojawiają się u klientów
+dopiero po pobraniu na serwer — synchronizacja nie tworzy gier w bibliotece), harmonogramu zadań serwera. Opisy
+gier zostają przy pierwszym pobraniu: zapisują się do gry w bibliotece, a utworzenie jej wcześniej pokazałoby ją
+klientom — osobna decyzja.
+
+**Wykonanie (2026-12-15):** `DataTable` — `view.model` ustawiany w `onRowsChanged` z zachowaniem `contentY`,
+zaznaczenie po kluczu (`keyOf`), przewinięcie do wiersza tylko przy zmianie wyboru; bez `currentIndex`. `AdminState`:
+`rebuildActivity` sortuje (trwa, wstrzymane/ponawiane, kolejka), bieżące (`current`) bez linii po lewej; logo przez
+`AdminWorker::logo` → `GogLogoProvider` (`image://gog/<id>#n`, rejestrowany w `AdminState::create`). Serwer:
+`MediaStore::gog_logo`, `MediaService::gog_logo`, trasa w `AdminDispatcher` (`media` w konstruktorze),
+`GogLibrary::prefetch_media`, `fetch_image(pid, optional<game_id>, …)`, `GogSync::library_media`/`library_done`.
+Kontrakt: `admin-local.yaml` (`adminGetGogGameLogo`), `events.md` (fazy `media`). Testy: QML `tst_admin` 21/21
+(nowe: przewinięcie zostaje po odświeżeniu, zaznaczenie po kluczu przy nowym zadaniu na górze, bieżące pobieranie
+w prawej połowie z tytułem zamiast logo; trzy stare zaktualizowane do podziału belki); serwer: grafiki przed
+pobraniem i wiązanie przy pobraniu, faza `media` synchronizacji na 12 grach (dwie paczki, brak gier u klientów),
+trasa logo (200 z typem, 404, 422). Szybkie testy 692/692, lintery, clang-tidy bez nowych uwag.
+Niesprawdzone: wygląd belki na żywo (panel na serwerze testowym po wdrożeniu), wczytanie logo przez dostawcę obrazów
+w uruchomionym panelu (test sprawdza tylko tytuł zamiast logo), synchronizacja na prawdziwym koncie GOG (czas fazy
+`media` przy setkach gier: jedno zapytanie v2 i do trzech grafik na grę, ograniczone tempem klienta HTTPS).
+
+Dopisane po wdrożeniu (pytanie „ile czekać na logo”): pobieranie gry zaczyna od `prefetch_media` (raz na grę
+w uruchomieniu serwera, także po wznowieniu), więc logo bieżącego pobierania jest w magazynie od pierwszego kroku,
+nawet gdy synchronizacja jeszcze go nie pobrała; panel bez logo ponawia prośbę co 30 s. Test: logo po pierwszym
+kroku `gog_ingest`, gra w bibliotece dopiero po pobraniu, potem logo związane z grą. Szybkie testy 693/693.
+Po wdrożeniu: ręczna synchronizacja (priorytet 1) w fazie `media` blokowała pobieranie gier na ok. 10 min (583 gry,
+ok. 1 gra/s; zadania wykonują się po kolei). Pierwsza poprawka (priorytet −1) łamała kontrakt (`priority` 0–100):
+panel odrzucał listę zadań i padał (przepełnienie stosu przy wyjątku parsowania w wątku roboczym; stos zebrany
+z wersji debug podłączonej do serwera testowego). Ostatecznie: faza `media` przed każdą paczką sprawdza
+`JobStore::other_due` i gdy czeka inne zadanie, odkłada się o `kMediaYieldMs` (30 s) — priorytet bez zmian.
+Test: z czekającym innym zadaniem żadna grafika nie powstaje, po 30 s faza kończy pracę.
+Pozostałe ryzyko: panel pada na odpowiedzi spoza kontraktu (zamiast komunikatu) — osobna naprawa.
+
+Po wdrożeniu 2 (plan, 2026-12-15): (1) logo na belce nigdy się nie pokazywało — w `AdminMain.qml` `visible: status
+=== Image.Ready` czytało `status` jako id paska stanu okna, nie stan obrazu; teraz `gameLogo.status`, test z
+wczytanym obrazem. (2) GOG nie podaje logo w v2 dla ok. 28% gier (161 z 576, np. Agarest). Jak GogGui: gdy v2 nie
+ma `logo`, logo produktu `api.gog.com/products/{id}` → `images.logo2x` (inaczej `logo`), adres
+`//images-N.gog-statics.com/…` sprowadzony do `https://images.gog-statics.com/…` i sprawdzony tą samą regułą.
+Jedna funkcja `GogLibrary::images_of` dla synchronizacji i pobierania. Czego NIE dotyka: klient (logo produktu
+to obraz z tłem, nie przezroczysty — w kliencie wygląda jak plakietka), gry, które już mają logo z v2.
+(3) Gra pomijana przez fazę grafik i `gog_check`, gdy ma logo (`GogStore::has_logo`; dotąd: jakąkolwiek grafikę) —
+161 gier bez logo dostaje je przy najbliższej synchronizacji. (4) Tabele panelu: wolne miejsce okna dla pierwszej
+kolumny (`DataTable.firstExtra`), tytuły bez ucinania na szerokim oknie. (5) Błąd kanonicznej postaci manifestu
+pokazuje tekst z bajtami `\xHH` (np. ścieżka pliku Heroes III: HotA), bez zmiany reguły NFC.
+Panel pokazuje tę nazwę pliku w uwagach zadania (zamiast ogólnego „nie udało się odczytać listy plików”); pierwsza
+kolumna zostawia 340 px na przyciski wiersza.
+**Wykonanie (2026-12-15):** fast 694/694, `tst_admin` 21/21, linty i clang-tidy zmienionych plików bez uwag. Nie
+sprawdzono: ręcznie logo produktu w kliencie (wygląd plakietki), która ścieżka HotA łamie NFC (po wdrożeniu).
+
 ### Plan: 5c-26 — audyt po naprawach: ścieżki UTF-8, ponowna rejestracja klienta (2026-12-15)
 
 Audyt całego repozytorium po 5c-20…5c-25 (zlecenie użytkownika: duplikacja, kolejność wykonania, cykl życia,

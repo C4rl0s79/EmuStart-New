@@ -6,6 +6,7 @@
 #include "es/srv/domain/description.hpp"
 #include "es/srv/gog/gog_api.hpp"
 #include "es/srv/gog/gog_library.hpp"
+#include "es/srv/gog/gog_sync.hpp"
 #include "es/srv/infra/game_store.hpp"
 #include "es/srv/infra/image_decoder.hpp"
 #include "es/srv/infra/library_store.hpp"
@@ -389,12 +390,121 @@ TEST_CASE("GogLibrary grafiki: stara gra bez grafik GOG dostaje je przy sprawdze
     f.lib.set_media(img.deps(f.media));
     f.gog.pages[kGameV2] = v2_page(kImg + "c0ffee.jpg", kImg + "bg.jpg");
     img.bytes[kImg + "c0ffee.jpg"] = "okladka";
+    img.bytes[kImg + "abc_logo.png"] =
+        "logo";       // z logo: kolejne sprawdzenie bez zapytań (bez logo pyta znowu)
     f.clock += kDay;  // opis świeży
     REQUIRE(f.lib.refresh_if_stale("1000001").has_value());
     CHECK(f.library.find_game(id).value()->cover_sha256.has_value());
     const std::size_t before = f.gog.requests.size();
     REQUIRE(f.lib.refresh_if_stale("1000001").has_value());
     CHECK(f.gog.requests.size() == before);
+}
+
+TEST_CASE("GogLibrary grafiki 5c-27: bez logo w v2 logo produktu (jak GogGui)", "[fast][gog][media]") {
+    LibraryFixture f;
+    f.login();
+    Images img;
+    f.lib.set_media(img.deps(f.media));
+    auto v2 = boost::json::parse(v2_page(kImg + "c0ffee.jpg", kImg + "bg.jpg")).as_object();
+    v2["_links"].as_object().erase("logo");
+    f.gog.pages[kGameV2] = boost::json::serialize(v2);
+    f.gog.pages["https://api.gog.com/products/1000001?expand=expanded_dlcs"] =
+        R"({"id":1000001,"game_type":"game","images":{"logo2x":"//images-3.gog-statics.com/ab12_glx_logo_2x.jpg",)"
+        R"("logo":"//images-2.gog-statics.com/ab12_glx_logo.jpg"}})";
+    img.bytes[kImg + "c0ffee.jpg"] = "okladka";
+    img.bytes[kImg + "bg.jpg"] = "tlo";
+    img.bytes[kImg + "ab12_glx_logo_2x.jpg"] = "logo produktu";
+    REQUIRE(f.lib.prefetch_media("1000001").has_value());
+    const auto logo = f.media.gog_logo("1000001").value();
+    REQUIRE(logo.has_value());
+    CHECK(f.media.read(*logo).value() == "logo produktu");
+    // Adres spoza GOG w `images` jest pomijany.
+    f.gog.pages["https://api.gog.com/products/1000001?expand=expanded_dlcs"] =
+        R"({"id":1000001,"game_type":"game","images":{"logo2x":"//evil.example/x.gog-statics.com/a.jpg"}})";
+    CHECK_FALSE(f.api.product("1000001").value()->logo.has_value());
+}
+
+TEST_CASE("GogLibrary grafiki 5c-27: gra niepobrana dostaje grafiki przy synchronizacji, z gra przy pobraniu",
+          "[fast][gog][media]") {
+    LibraryFixture f;
+    f.login();
+    Images img;
+    f.lib.set_media(img.deps(f.media));
+    f.gog.pages[kGameV2] = v2_page(kImg + "c0ffee.jpg", kImg + "bg.jpg");
+    img.bytes[kImg + "c0ffee.jpg"] = "okladka";
+    img.bytes[kImg + "bg.jpg"] = "tlo";
+    img.bytes[kImg + "abc_logo.png"] = "logo";
+    CHECK_FALSE(f.media.gog_logo("1000001").value().has_value());
+    REQUIRE(f.lib.prefetch_media("1000001").has_value());
+    CHECK(img.fetches == 3);
+    CHECK(f.library.snapshot(0, 10).value().empty());  // klienci nie widzą gry przed jej pobraniem
+    const auto logo = f.media.gog_logo("1000001").value();
+    REQUIRE(logo.has_value());
+    CHECK(f.media.read(*logo).value() == "logo");
+    REQUIRE(f.lib.prefetch_media("1000001").has_value());  // ma grafiki: bez zapytań
+    CHECK(img.fetches == 3);
+
+    const auto id = f.lib.ensure_game("1000001", "Gra GOG").value();  // pierwsze pobranie
+    REQUIRE(f.lib.refresh("1000001", id).has_value());
+    CHECK(f.media.game_media(id).value().size() == 3);  // grafiki z synchronizacji związane z grą
+    CHECK(*f.library.find_game(id).value()->cover_sha256 == es::crypto::sha256(std::string("okladka")));
+    CHECK(f.media.read(*f.media.gog_logo("1000001").value()).value() == "logo");
+    const int after_link = img.fetches;
+    REQUIRE(f.lib.refresh("1000001", id).has_value());  // już związane: bez ponownych pobrań
+    CHECK(img.fetches == after_link);
+    CHECK(f.lib.prefetch_media("1000001").has_value());  // gra w bibliotece: nic
+}
+
+TEST_CASE("GogSync 5c-27: synchronizacja pobiera grafiki niepobranych gier paczkami, bez gier u klientow",
+          "[fast][gog][media]") {
+    LibraryFixture f;
+    f.login();
+    Images img;
+    f.lib.set_media(img.deps(f.media));
+    std::string owned = R"({"owned":[)";
+    std::vector<std::string> pids;
+    for (int i = 0; i < 12; ++i) {  // więcej niż jedna paczka (kMediaBatch)
+        const std::string pid = std::to_string(1000100 + i);
+        pids.push_back(pid);
+        owned += (i == 0 ? "" : ",") + pid;
+        f.gog.pages[product_url(pid)] = R"({"id":)" + pid + R"(,"title":"Gra","game_type":"game"})";
+        f.gog.pages["https://api.gog.com/v2/games/" + pid + "?locale=en-US"] =
+            boost::json::serialize(boost::json::object{
+                {"_links",
+                 boost::json::object{{"logo", boost::json::object{{"href", kImg + pid + "_logo.png"}}}}}});
+        img.bytes[kImg + pid + "_logo.png"] = "logo " + pid;
+    }
+    f.gog.pages[kOwnedUrl] = owned + "]}";
+    es::srv::infra::JobStore jobs{f.db};
+    GogSync sync{f.db, f.auth, f.api, jobs, [&] { return f.clock; }};
+    sync.set_library(&f.lib);
+    es::srv::app::JobExecutor executor{jobs};
+    executor.on(es::api::ServerJobKind::gog_library_refresh,
+                [&](es::srv::app::JobContext& c) { return sync.library_refresh(c); });
+    REQUIRE(jobs.enqueue(es::api::ServerJobKind::gog_library_refresh, "", 1, f.clock, f.clock).has_value());
+    // Inne zadanie czeka (tu bez obsługi: kończy się błędem po swojej kolejce): faza grafik mu ustępuje.
+    const auto other = jobs.enqueue(es::api::ServerJobKind::gc, "", 0, f.clock, f.clock);
+    REQUIRE(other.has_value());
+    bool media_while_busy = false;
+    for (int n = 0; executor.run_one(f.clock).value(); ++n) {
+        REQUIRE(n < 100);
+        media_while_busy =
+            media_while_busy || (jobs.find(*other).value()->state == es::api::ServerJobState::queued &&
+                                 f.media.gog_logo(pids[0]).value().has_value());
+    }
+    CHECK_FALSE(media_while_busy);
+    CHECK_FALSE(f.media.gog_logo(pids[0]).value().has_value());  // faza czeka kMediaYieldMs
+    f.clock += GogSync::kMediaYieldMs;
+    for (int n = 0; executor.run_one(f.clock).value(); ++n) {
+        REQUIRE(n < 100);
+    }
+    for (const std::string& pid : pids) {
+        const auto logo = f.media.gog_logo(pid).value();
+        REQUIRE(logo.has_value());
+        CHECK(f.media.read(*logo).value() == "logo " + pid);
+    }
+    CHECK(f.library.snapshot(0, 100).value().empty());
+    CHECK(img.fetches == 12);
 }
 
 TEST_CASE("GogLibrary [.live]: publiczne v2/games, prawdziwe grafiki z images.gog-statics.com i es-imgdec",

@@ -317,6 +317,17 @@ AdminResult<api::GogGameList> AdminClient::gog_games() {
     return parsed(api::parse_gog_game_list(*body), "lista gier GOG");
 }
 
+AdminResult<std::optional<std::string>> AdminClient::gog_logo(const std::string& product_id) {
+    auto body = call(bhttp::verb::get, "gog/games/" + product_id + "/logo", {}, 200);
+    if (!body) {
+        if (body.error().status == 404) {
+            return std::nullopt;
+        }
+        return std::unexpected(std::move(body.error()));
+    }
+    return std::optional(std::move(*body));
+}
+
 AdminResult<api::GogExtrasFolder> AdminClient::gog_extras_folder() {
     auto body = call(bhttp::verb::get, "gog/extras-folder", {}, 200);
     if (!body) {

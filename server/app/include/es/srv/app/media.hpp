@@ -22,6 +22,9 @@ public:
         std::string_view sha256_hex, api::MediaVariant variant);
     // `internal`, gdy pliku brak albo jego treść nie zgadza się z hashem.
     [[nodiscard]] std::expected<std::string, api::ErrorCode> read(const infra::MediaFile& file) const;
+    // Logo gry GOG dla panelu; nullopt = gra jeszcze bez grafik.
+    [[nodiscard]] std::expected<std::optional<infra::MediaFile>, api::ErrorCode> gog_logo(
+        std::string_view product_id);
     // Plan lokalnej kopii grafik urządzenia i raport, co już ma (ADR 0020); `internal` dla bazy.
     [[nodiscard]] std::expected<api::MediaPlanPage, api::ErrorCode> plan(std::int64_t user_id,
                                                                          std::int64_t device_id,

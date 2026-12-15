@@ -614,6 +614,43 @@ TEST_CASE("Panel lokalny: AdminDispatcher - kody bledow, limity, sekret bez wart
     CHECK(bad.body().find(secret) == std::string::npos);  // błąd walidacji nie powtarza wartości
 }
 
+TEST_CASE("Panel lokalny: AdminDispatcher - logo gry GOG (5c-27): obraz, 404 bez grafik, 422 zly id",
+          "[fast][http][admin][media]") {
+    Server s;
+    std::filesystem::create_directories(s.media_dir.path);
+    auto secrets = infra::SecretStore::open(s.media_dir.path / "secrets.bin").value();
+    infra::JobStore jobs(s.db);
+    app::AdminService admin(
+        s.store, s.auth, secrets, jobs,
+        app::AdminConfig{std::string(32, 'a'), std::string(64, 'b'), "h", 1, {es::api::ServerJobKind::gc}},
+        [&s] { return s.clock; });
+    AdminDispatcher d(admin, nullptr, nullptr, nullptr, nullptr, &s.media);
+    const auto get = [&d](const std::string& target) {
+        Request req{bhttp::verb::get, target, 11};
+        return d.handle(req, "local:S-1-5-21-1");
+    };
+    CHECK(get("/api/v1/admin/gog/games/1207658924/logo").result_int() == 404);
+    CHECK(get("/api/v1/admin/gog/games/12a/logo").result_int() == 422);
+    infra::ReencodedImage img;
+    img.source_sha256 = es::crypto::sha256(std::string("logo"));
+    img.mime = "image/png";
+    img.w = 4;
+    img.h = 2;
+    const std::string png = "PNG";
+    img.variants.push_back(infra::ReencodedVariant{es::api::MediaVariant::orig, {png.begin(), png.end()}});
+    const auto id = s.media_store.add(img);
+    REQUIRE(id.has_value());
+    auto ins = s.db.prepare(
+        "INSERT INTO gog_media(product_id, kind, url, media_id) VALUES('1207658924', 'logo', 'u', ?1)");
+    REQUIRE(ins.has_value());
+    REQUIRE(ins->bind_int(1, *id).has_value());
+    REQUIRE(ins->step().has_value());
+    const Response logo = get("/api/v1/admin/gog/games/1207658924/logo");
+    CHECK(logo.result_int() == 200);
+    CHECK(logo[bhttp::field::content_type] == "image/png");
+    CHECK(logo.body() == "PNG");
+}
+
 TEST_CASE("Panel lokalny: AdminDispatcher - logowanie GOG, status, odlaczenie", "[fast][http][admin][gog]") {
     Server s;
     std::filesystem::create_directories(s.media_dir.path);

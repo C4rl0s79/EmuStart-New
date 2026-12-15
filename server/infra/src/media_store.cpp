@@ -386,6 +386,31 @@ MediaResult<std::optional<MediaFile>> MediaStore::find(const crypto::Sha256Diges
     return MediaFile{mime, sha, dir_ / rel_path_of(sha, mime)};
 }
 
+MediaResult<std::optional<MediaFile>> MediaStore::gog_logo(std::string_view product_id) {
+    auto s = db_->prepare(
+        "SELECT m.mime, v.sha256 FROM media m JOIN media_variants v ON v.media_id = m.id WHERE m.id = "
+        "coalesce("
+        "(SELECT gm.media_id FROM game_ext_ids e JOIN game_media gm ON gm.game_id = e.game_id AND gm.kind = "
+        "'logo' "
+        "WHERE e.source = 'gog' AND e.ext_id = ?1 ORDER BY gm.is_default DESC LIMIT 1), "
+        "(SELECT media_id FROM gog_media WHERE product_id = ?1 AND kind = 'logo')) "
+        "ORDER BY v.variant = 'w512' DESC, v.variant = 'w256' DESC, v.variant = 'orig', v.variant LIMIT 1");
+    if (s) {
+        const auto as_media = [](DbError e) { return MediaError{MediaErrc::db_error, std::move(e.message)}; };
+        ES_TRY(s->bind_text(1, product_id).transform_error(as_media));
+    }
+    auto row = first_row(s);
+    if (!row) {
+        return db_fail(row.error());
+    }
+    if (!*row) {
+        return std::nullopt;
+    }
+    const crypto::Sha256Digest sha = digest_of(s->column_blob(1));
+    const std::string mime = s->column_text(0);
+    return MediaFile{mime, sha, dir_ / rel_path_of(sha, mime)};
+}
+
 MediaResult<std::string> MediaStore::read(const MediaFile& file) const {
     std::ifstream in(file.path, std::ios::binary | std::ios::ate);
     const std::streamoff size = in ? static_cast<std::streamoff>(in.tellg()) : -1;

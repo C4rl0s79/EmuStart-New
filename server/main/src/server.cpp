@@ -474,7 +474,7 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
             [raw] { return raw->now(); });
         impl->admin_dispatcher =
             std::make_unique<http::AdminDispatcher>(*impl->admin, impl->gog_auth.get(), impl->gog_sync.get(),
-                                                    impl->adopt.get(), impl->gog_verify.get());
+                                                    impl->adopt.get(), impl->gog_verify.get(), &impl->media);
         admin_ipc::ServerOptions po;
         po.pipe_name = *options.admin_pipe;
         po.console_session = options.admin_console_session;

@@ -85,6 +85,9 @@ public:
 
     // Bajty pliku po sprawdzeniu SHA-256; niezgodność → `io_error`.
     [[nodiscard]] MediaResult<std::string> read(const MediaFile& file) const;
+    // Logo gry GOG do panelu (5c-27): logo gry z biblioteki (domyślne najpierw), inaczej pobrane przy
+    // synchronizacji (`gog_media`); wariant w512, w256, potem pozostałe. nullopt = gra bez logo.
+    [[nodiscard]] MediaResult<std::optional<MediaFile>> gog_logo(std::string_view product_id);
 
 private:
     std::filesystem::path dir_;
