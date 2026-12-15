@@ -65,6 +65,8 @@ struct ScriptStep {
         execute,       // `Execute` (5c-35): `target` = program z katalogu gry, `source` = katalog roboczy,
                        // `value` = argumenty, `admin` = `runAsAdmin`
         read_only,     // `Execute` `{sys}/attrib.exe +r <plik>`: `target` = plik gry
+        del_registry,  // `delRegistry` z nazwą wartości (5c-35d): `reg` = wartość do usunięcia (wraca przy
+                       // odinstalowaniu)
         galaxy,        // `Execute galaxy_*.exe` (5c-35d): nie uruchamiany; finalizacja czyta wpisy rejestru z
                        // nagłówka Inno (`target`), gog_inno.hpp
         skipped,       // akcja spoza allowlisty albo warunek; tylko wpis w dzienniku

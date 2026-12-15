@@ -842,6 +842,27 @@ ClientResult<std::vector<ScriptStep>> plan_script(std::string_view text, const S
                 st = {.kind = ScriptStep::Kind::skipped,
                       .note = "installSDB: plik poza katalogiem gry, nie .sdb albo zły GUID"};
             }
+        } else if (kind == "delRegistry") {
+            // Jak EmustartNXT: tylko wartość (Dragon Age: `Path`); dane gracza i cały klucz pominięte.
+            const auto* sg = args.if_contains("saveGameData");
+            if (sg != nullptr && sg->is_bool() && sg->as_bool()) {
+                st = {.kind = ScriptStep::Kind::skipped, .note = "delRegistry: dane gracza"};
+            } else if (!args.contains("valueName")) {
+                st = {.kind = ScriptStep::Kind::skipped,
+                      .note = "delRegistry: cały klucz " + text_of(args, "subkey")};
+            } else {
+                json::object del = args;
+                del["valueData"] = "";
+                del["valueType"] = "string";
+                auto r = registry_step(del, f, pid);
+                if (!r) {
+                    return std::unexpected(std::move(r.error()));
+                }
+                st = std::move(*r);
+                if (st.kind == ScriptStep::Kind::registry) {
+                    st.kind = ScriptStep::Kind::del_registry;
+                }
+            }
         } else if (kind == "Execute" || kind == "execute") {
             st = plan_execute(args, f, resolve);
         } else {

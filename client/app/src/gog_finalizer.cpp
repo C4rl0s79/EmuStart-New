@@ -26,7 +26,8 @@ namespace fs = std::filesystem;
 namespace json = boost::json;
 
 constexpr std::int64_t kHklmIdx = 900'000;
-constexpr std::int64_t kRedistIdx = 900'001;  // w wierszach zależności `gogr:<id>`
+constexpr std::int64_t kHklmDelIdx = 900'001;  // `delRegistry` HKLM po zapisach, w tej samej sesji UAC
+constexpr std::int64_t kRedistIdx = 900'001;   // w wierszach zależności `gogr:<id>`
 constexpr std::int64_t kDoneIdx = 1'000'000;
 constexpr std::int64_t kSdbIdx = 900'100;    // + numer bazy w skrypcie
 constexpr std::int64_t kAdminIdx = 900'200;  // + numer kroku administratora `Execute`
@@ -349,7 +350,8 @@ ClientResult<std::optional<bool>> GogFinalizer::state(const std::string& package
         return std::optional<bool>{};
     }
     return std::optional<bool>(std::ranges::any_of(*all, [](const Step& s) {
-        return (s.kind == "hklm" || s.kind == "sdb" || s.kind == "admin") && s.state == "pending";
+        return (s.kind == "hklm" || s.kind == "hklm_del" || s.kind == "sdb" || s.kind == "admin") &&
+               s.state == "pending";
     }));
 }
 
@@ -627,7 +629,7 @@ ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, co
                 }
                 continue;
             }
-            if (st.kind != "hklm" || st.state != "pending") {
+            if ((st.kind != "hklm" && st.kind != "hklm_del") || st.state != "pending") {
                 continue;
             }
             std::vector<RegValue> values;
@@ -635,6 +637,20 @@ ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, co
                 if (auto v = reg_of(j)) {
                     values.push_back(std::move(*v));
                 }
+            }
+            if (st.kind == "hklm_del") {
+                auto ok = import_hklm(values, true, {}, res.log);
+                if (!ok) {
+                    return std::unexpected(std::move(ok.error()));
+                }
+                res.hklm_pending = res.hklm_pending || !*ok;
+                if (*ok) {
+                    st.state = "done";
+                    if (auto r = put(package_id, st); !r) {
+                        return std::unexpected(std::move(r.error()));
+                    }
+                }
+                continue;
             }
             const auto fresh = missing_keys(values);
             auto ok = import_hklm(values, false, {}, res.log);
@@ -754,6 +770,11 @@ ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, co
     }
 
     std::vector<RegValue> hklm;
+    std::vector<RegValue> hklm_del;
+    const auto same_value = [](const RegValue& a, const RegValue& b) {
+        return a.hive == b.hive && a.wow64 == b.wow64 && lower(a.subkey) == lower(b.subkey) &&
+               lower(a.name) == lower(b.name);
+    };
     std::vector<Step> sdbs;
     std::int64_t idx = 0;
     for (const ScriptStep& st : plan) {
@@ -887,8 +908,30 @@ ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, co
                 res.log.push_back(row.kind + " " + common::utf8_of(st.target.filename()));
                 break;
             }
+            case ScriptStep::Kind::del_registry: {
+                if (st.reg.hive == RegHive::hklm) {  // w kolejności skryptu: późniejszy zapis wygrywa
+                    std::erase_if(hklm, [&](const RegValue& v) { return same_value(v, st.reg); });
+                    hklm_del.push_back(st.reg);
+                    --idx;
+                    continue;
+                }
+                row.kind = "hkcu_del";
+                const auto before = registry_->read(st.reg);
+                row.args_json = json::serialize(reg_json(st.reg));
+                row.undo_json = json::serialize(
+                    json::object{{"prev", before ? reg_json(*before) : json::value(nullptr)}});
+                if (before && !registry_->remove_user(st.reg)) {
+                    return fail(ClientErrc::disk, "usunięcie HKCU\\" + st.reg.subkey + "\\" + st.reg.name);
+                }
+                res.log.push_back("delRegistry HKCU\\" + st.reg.subkey + " " + st.reg.name);
+                if (auto r = put(package_id, row); !r) {
+                    return std::unexpected(std::move(r.error()));
+                }
+                continue;
+            }
             case ScriptStep::Kind::registry: {
                 if (st.reg.hive == RegHive::hklm) {
+                    std::erase_if(hklm_del, [&](const RegValue& v) { return same_value(v, st.reg); });
                     hklm.push_back(st.reg);
                     --idx;
                     continue;
@@ -998,6 +1041,37 @@ ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, co
         }
         res.log.push_back("HKLM: " + std::to_string(hklm.size()) + " wartości");
     }
+    if (!hklm_del.empty()) {
+        json::array del;
+        json::array before_del;
+        for (const RegValue& v : hklm_del) {
+            del.push_back(reg_json(v));
+            if (const auto before = registry_->read(v)) {
+                before_del.push_back(reg_json(*before));
+            }
+        }
+        Step hd{kHklmDelIdx,
+                "hklm_del",
+                json::serialize(del),
+                json::serialize(json::object{{"prev", before_del}}),
+                true,
+                "pending"};
+        if (auto r = put(package_id, hd); !r) {
+            return std::unexpected(std::move(r.error()));
+        }
+        auto removed = import_hklm(hklm_del, true, {}, res.log);
+        if (!removed) {
+            return std::unexpected(std::move(removed.error()));
+        }
+        res.hklm_pending = res.hklm_pending || !*removed;
+        if (*removed) {
+            hd.state = "done";
+            if (auto r = put(package_id, hd); !r) {
+                return std::unexpected(std::move(r.error()));
+            }
+            res.log.push_back("delRegistry HKLM: " + std::to_string(hklm_del.size()) + " wartości");
+        }
+    }
     for (Step& st : sdbs) {
         if (auto r = sdb_step(package_id, st, res); !r) {
             return r;
@@ -1057,6 +1131,29 @@ ClientResult<std::vector<std::string>> GogFinalizer::undo(const std::string& pac
             if (set && nk != nullptr && nk->is_bool() && nk->as_bool() && allowed_subkey(set->subkey) &&
                 !registry_->remove_user_key(set->subkey)) {
                 log.push_back("HKCU: nie skasowano klucza " + set->subkey);
+            }
+        } else if (st.kind == "hkcu_del") {
+            const json::value* prev = undo.is_object() ? undo.as_object().if_contains("prev") : nullptr;
+            const auto before = prev != nullptr ? reg_of(*prev) : std::nullopt;
+            if (before && before->hive == RegHive::hkcu && allowed_subkey(before->subkey) &&
+                !registry_->write_user(*before)) {
+                log.push_back("HKCU: nie przywrócono " + before->subkey + "\\" + before->name);
+            }
+        } else if (st.kind == "hklm_del" && st.state == "done") {
+            std::vector<RegValue> back;
+            const json::value* prev = undo.is_object() ? undo.as_object().if_contains("prev") : nullptr;
+            if (prev != nullptr && prev->is_array()) {
+                for (const auto& j : prev->as_array()) {
+                    if (auto v = reg_of(j); v && v->hive == RegHive::hklm && check_reg_value(*v)) {
+                        back.push_back(std::move(*v));
+                    }
+                }
+            }
+            if (!back.empty()) {
+                auto restored = import_hklm(back, false, {}, log);
+                if (!restored || !*restored) {
+                    log.emplace_back("HKLM: usunięte wartości nie wróciły");
+                }
             }
         } else if (st.kind == "admin" && st.state == "done") {
             if (const auto u = admin_op_from(st.undo_json)) {

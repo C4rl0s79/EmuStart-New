@@ -398,3 +398,41 @@ TEST_CASE("GogFinalizer 5c-35: flagi zgodnosci z .info w HKCU od razu i HKLM w s
     CHECK_FALSE(e.reg.read(where).has_value());
     CHECK(std::ranges::none_of(e.reg.removed_keys, [](const std::string& k) { return k == kLayersKey; }));
 }
+
+TEST_CASE(
+    "GogFinalizer 5c-35d: delRegistry jak EmustartNXT - wartosc usunieta, przywracana przy odinstalowaniu",
+    "[fast][client][gog]") {
+    Env e;
+    spit(e.app / "goggame-1001.script", R"({"actions":[
+  {"install":{"action":"delRegistry","arguments":{"root":"HKLM","subkey":"SOFTWARE\\BioWare\\Dragon Age","valueName":"Path"}}},
+  {"install":{"action":"delRegistry","arguments":{"root":"HKEY_CURRENT_USER","subkey":"Software\\Gra","valueName":"Old"}}},
+  {"install":{"action":"delRegistry","arguments":{"root":"HKEY_CURRENT_USER","saveGameData":true,"subkey":"Software/Playdead/INSIDE"}}},
+  {"install":{"action":"delRegistry","arguments":{"root":"HKLM","subkey":"Software\\Gra"}}},
+  {"install":{"action":"setRegistry","arguments":{"root":"HKLM","subkey":"Software\\Gra","valueName":"X","valueData":"x"}}},
+  {"install":{"action":"delRegistry","arguments":{"root":"HKLM","subkey":"Software\\Gra","valueName":"X"}}},
+  {"install":{"action":"delRegistry","arguments":{"root":"HKLM","subkey":"Software\\Gra","valueName":"Y"}}},
+  {"install":{"action":"setRegistry","arguments":{"root":"HKLM","subkey":"Software\\Gra","valueName":"Y","valueData":"y"}}}
+]})");
+    e.reg.values["hklm|SOFTWARE\\BioWare\\Dragon Age|Path"] = {
+        RegHive::hklm, R"(SOFTWARE\BioWare\Dragon Age)", "Path", RegType::sz, "origin", false};
+    e.reg.values["hkcu|Software\\Gra|Old"] = {RegHive::hkcu, R"(Software\Gra)", "Old",
+                                              RegType::sz,   "stara",           false};
+
+    REQUIRE(e.fin.finalize("gog:1001", e.info()).has_value());
+    CHECK_FALSE(e.reg.values.contains("hkcu|Software\\Gra|Old"));
+    REQUIRE(e.imports.size() == 2);  // zapisy, potem usunięcia (w sesji: jedno okno UAC)
+    CHECK(e.imports[0].find("\"Y\"=\"y\"") != std::string::npos);  // późniejszy zapis wygrywa
+    CHECK(e.imports[0].find("\"X\"") == std::string::npos);        // późniejsze usunięcie wygrywa
+    CHECK(e.imports[1].find("\"Path\"=-") != std::string::npos);
+    CHECK(e.imports[1].find("\"X\"=-") != std::string::npos);
+    CHECK(e.imports[1].find("\"Y\"") == std::string::npos);
+    CHECK(e.imports[1].find("INSIDE") == std::string::npos);  // dane gracza zostają
+    CHECK(e.imports[1].find("[-") == std::string::npos);      // cały klucz nie jest kasowany
+
+    REQUIRE(e.fin.undo("gog:1001", e.app).has_value());
+    CHECK(e.reg.values.at("hkcu|Software\\Gra|Old").data == "stara");
+    REQUIRE(e.imports.size() >= 3);
+    const bool restored = std::ranges::any_of(
+        e.imports, [](const std::string& s) { return s.find("\"Path\"=\"origin\"") != std::string::npos; });
+    CHECK(restored);
+}
