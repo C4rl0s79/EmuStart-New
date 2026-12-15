@@ -59,6 +59,13 @@ po 1: `physx…msi`, `wmfdist.exe`, `vegastimeorder.exe`, `regvs.cmd`, `regvideo
 | `delRegistry` | NXT: wartość HKCU/HKLM usuwana, przywracana przy cofnięciu | pomijany | port |
 | zadania `.lnk` | NXT: cel z wpisów rejestru `galaxy_*.exe` | pomijane | port |
 | zadania `.bat`/`.cmd` | NXT: uruchamiane (`cmd /c`) | tylko `.exe` | `cmd.exe /c` z pełnej ścieżki, argumenty bez znaków cmd |
+
+**5c-35d (2026-12-15), uzupełnienie:** odczyt nagłówka Inno wymaga dekodera LZMA1 — nowa zależność vcpkg `liblzma`
+(xz, biblioteka bazowa: `es_cli_app` budowane też bez Qt). Sprawdzone na archiwum: 59 plików `galaxy_*.exe`, wszystkie
+z nagłówkiem Inno 5.5.0 (u); 57 ma wpisy do odtworzenia (klucze gier, `Layers`, `DirectDraw\Compatibility`). Filtr jak
+NXT `game_registry`: bez wpisów GOG.com i deinstalatora, bez `Tasks`, bez `Check` innego niż `Is32bit`/`Is64bit`, bez
+symboli Inno, których nie znamy (`{code:…}`, `{uninstallexe}`, `{group}`); język instalacji gry. Wpisy `Layers` przez
+ten sam filtr flag co `compatibilityFlags` (bez `RUNASADMIN`, decyzja 2026-12-15), reszta przez `setRegistry`.
 | `deleteData`, `createShortcut` | NXT: pomijane | pomijane | bez zmian, widoczne w dzienniku |
 
 **Czego NIE dotyka:** redist (`gogr:`), `supportData`/`setIni`/`setRegistry`/`saveToFile`/`savePath` (już są),

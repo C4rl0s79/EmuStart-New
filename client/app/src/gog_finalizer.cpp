@@ -1,6 +1,7 @@
 #include "es/cli/app/gog_finalizer.hpp"
 
 #include "es/cli/app/gog_exec.hpp"
+#include "es/cli/app/gog_inno.hpp"
 #include "es/common/error_text.hpp"
 #include "es/common/path.hpp"
 #include "es/crypto/random.hpp"
@@ -691,6 +692,24 @@ ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, co
     {
         std::vector<ScriptStep> expanded;
         for (ScriptStep& st : plan) {
+            if (st.kind == ScriptStep::Kind::galaxy) {
+                // Instalator Galaxy nie jest uruchamiany: jego wpisy rejestru z nagłówka Inno (jak NXT).
+                const std::string name = common::utf8_of(st.target.filename());
+                auto header = reparse_free(st.target, f)
+                                  ? inno_header(st.target)
+                                  : ClientResult<std::string>(std::unexpected(
+                                        ClientError{ClientErrc::disk, "dowiązanie w ścieżce"}));
+                if (!header) {
+                    expanded.push_back({.kind = ScriptStep::Kind::skipped,
+                                        .note = "Execute " + name + ": " + header.error().message});
+                    continue;
+                }
+                auto steps = galaxy_steps(inno_registry(*header), f, info.product_id, info.language);
+                res.log.push_back("Execute " + name + ": " + std::to_string(steps.size()) +
+                                  " wpisów rejestru z nagłówka Inno (bez uruchamiania)");
+                std::ranges::move(steps, std::back_inserter(expanded));
+                continue;
+            }
             if (st.kind != ScriptStep::Kind::execute) {
                 expanded.push_back(std::move(st));
                 continue;
@@ -929,6 +948,7 @@ ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, co
                      "{}", true, "pending"});
                 --idx;
                 continue;
+            case ScriptStep::Kind::galaxy:  // rozwinięte wyżej
             case ScriptStep::Kind::skipped:
                 row.kind = "skipped";
                 row.args_json = json::serialize(json::object{{"note", st.note}});

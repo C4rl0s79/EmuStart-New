@@ -153,8 +153,9 @@ TEST_CASE("GOG Execute: kroki administratora tylko z katalogu gry, polecenie ses
     CHECK(cmds[1].starts_with(L"cmd.exe /c \"\""));
 }
 
-TEST_CASE("GOG skrypt: Execute - gameux i galaxy pominiete, attrib +r, program z katalogu gry",
-          "[fast][client][gog]") {
+TEST_CASE(
+    "GOG skrypt: Execute - gameux pominiety, galaxy bez uruchamiania, attrib +r, program z katalogu gry",
+    "[fast][client][gog]") {
     ScriptFolders f;
     f.app = kDir;
     const auto plan = [&](const std::string& a) {
@@ -166,7 +167,7 @@ TEST_CASE("GOG skrypt: Execute - gameux i galaxy pominiete, attrib +r, program z
     };
     CHECK(plan(R"({"executable":"{app}/gameux.cmd","runAsAdmin":true})").kind == ScriptStep::Kind::skipped);
     CHECK(plan(R"({"executable":"{app}/galaxy_gra_1.exe","runAsAdmin":true})").kind ==
-          ScriptStep::Kind::skipped);
+          ScriptStep::Kind::galaxy);
     CHECK(plan(R"({"executable":"{sys}/cmd.exe","runAsAdmin":true})").kind == ScriptStep::Kind::skipped);
     CHECK(plan(R"({"executable":"{app}/../zly.exe"})").kind == ScriptStep::Kind::skipped);
     CHECK(plan(R"({"executable":"{supportDir}/add/x.msi","runAsAdmin":true})").kind ==

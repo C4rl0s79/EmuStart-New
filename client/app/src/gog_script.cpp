@@ -1,5 +1,6 @@
 #include "es/cli/app/gog_script.hpp"
 
+#include "es/cli/app/gog_inno.hpp"
 #include "es/common/path.hpp"
 #include "es/crypto/hash.hpp"
 #include "es/crypto/hex.hpp"
@@ -100,8 +101,15 @@ std::optional<std::string> expand(std::string_view s, const ScriptFolders& f, co
             ++i;
             continue;
         }
-        const std::size_t end = s.find('}', i);
-        if (end == std::string_view::npos) {
+        // Koniec symbolu z zagnieżdżeniem: `{drive:{app}}`.
+        std::size_t end = i + 1;
+        for (int depth = 1; end < s.size(); ++end) {
+            depth += s[end] == '{' ? 1 : (s[end] == '}' ? -1 : 0);
+            if (depth == 0) {
+                break;
+            }
+        }
+        if (end >= s.size()) {
             return std::nullopt;
         }
         const std::string_view inner = s.substr(i + 1, end - i - 1);
@@ -128,8 +136,10 @@ std::optional<std::string> expand(std::string_view s, const ScriptFolders& f, co
         } else if (name == "username" && !f.user_name.empty()) {
             v = f.user_name;
         } else if (name.starts_with("drive:")) {
-            const std::string_view arg = inner.substr(6);
-            v = arg.size() >= 2 && arg[1] == ':' ? std::string(arg.substr(0, 2)) : std::string{};
+            const auto arg = expand(inner.substr(6), f, pid);
+            v = !arg ? std::nullopt
+                     : std::optional<std::string>(arg->size() >= 2 && (*arg)[1] == ':' ? arg->substr(0, 2)
+                                                                                       : "");
         } else if (is_guid(inner)) {
             v = "{" + std::string(inner) + "}";
         }
@@ -672,10 +682,13 @@ ScriptStep plan_execute(const json::object& args, const ScriptFolders& f, const 
         }
         return {.kind = ScriptStep::Kind::read_only, .target = target};
     }
-    if (name.starts_with("galaxy_") && name.ends_with(".exe")) {
-        return skip("Execute " + name + " (instalator Galaxy, nie uruchamiany)");
-    }
     const auto exe = in_app(exe_s);
+    if (name.starts_with("galaxy_") && name.ends_with(".exe")) {
+        if (!exe || !path_inside(*exe, f.app)) {
+            return skip("Execute " + name + ": plik poza katalogiem gry");
+        }
+        return {.kind = ScriptStep::Kind::galaxy, .target = *exe};
+    }
     const std::string ext = exe ? lower(common::utf8_of(exe->extension())) : "";
     if (!exe || !path_inside(*exe, f.app) || (ext != ".exe" && ext != ".cmd" && ext != ".bat")) {
         return skip("Execute: program poza katalogiem gry albo nieobsługiwany: " + exe_s);
@@ -883,6 +896,25 @@ std::optional<std::string_view> known_layer(std::string_view token) {
     return std::nullopt;
 }
 
+// Flagi zgodności → {z listy (zapis z listy), pominięte (RUNASADMIN, nieznane)}.
+std::pair<std::string, std::string> split_layers(std::string_view flags) {
+    std::string kept;
+    std::string dropped;
+    std::size_t start = 0;
+    while (start < flags.size()) {
+        const std::size_t end = std::min(flags.find(' ', start), flags.size());
+        const std::string_view tok = flags.substr(start, end - start);
+        start = end + 1;
+        if (tok.empty()) {
+            continue;
+        }
+        const auto k = known_layer(tok);
+        auto& to = k ? kept : dropped;  // RUNASADMIN nie ma na liście
+        to += (to.empty() ? "" : " ") + std::string(k ? *k : tok);
+    }
+    return {kept, dropped};
+}
+
 }  // namespace
 
 bool check_layer_value(const RegValue& v) {
@@ -933,20 +965,7 @@ std::vector<ScriptStep> compat_layer_steps(std::string_view info, const fs::path
                 {.kind = ScriptStep::Kind::skipped, .note = "flagi zgodności: plik poza katalogiem gry"});
             continue;
         }
-        std::string kept;
-        std::string dropped;
-        std::size_t start = 0;
-        while (start < flags.size()) {
-            const std::size_t end = std::min(flags.find(' ', start), flags.size());
-            const std::string_view tok = std::string_view(flags).substr(start, end - start);
-            start = end + 1;
-            if (tok.empty()) {
-                continue;
-            }
-            const auto k = known_layer(tok);
-            auto& to = k ? kept : dropped;  // RUNASADMIN nie ma na liście
-            to += (to.empty() ? "" : " ") + std::string(k ? *k : tok);
-        }
+        const auto [kept, dropped] = split_layers(flags);
         const std::string name = common::utf8_of(fs::path(exe).make_preferred());
         if (!dropped.empty()) {
             out.push_back(
@@ -991,6 +1010,90 @@ std::optional<std::string> sdb_guid(std::string_view text) {
         out += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     }
     return out + "}";
+}
+
+std::vector<ScriptStep> galaxy_steps(const std::vector<InnoReg>& entries, const ScriptFolders& f,
+                                     const std::string& pid, const std::string& language) {
+    std::vector<ScriptStep> out;
+    const std::string lang = gog_language_name(language);
+    const auto skip = [&](std::string why) {
+        out.push_back({.kind = ScriptStep::Kind::skipped, .note = "galaxy: " + std::move(why)});
+    };
+    for (const InnoReg& e : entries) {
+        std::string langs = " " + lower(e.languages) + " ";
+        std::ranges::replace(langs, '\t', ' ');
+        if (langs.find_first_not_of(' ') != std::string::npos &&
+            langs.find(" " + lang + " ") == std::string::npos) {
+            continue;  // wpis dla innego języka
+        }
+        std::string check = lower(e.check);
+        check.erase(0, check.find_first_not_of(' '));
+        check.erase(check.find_last_not_of(' ') + 1);
+        const std::string key = lower(e.subkey);
+        if (check == "is32bit" || (!check.empty() && check != "is64bit") || !e.tasks.empty() ||
+            (e.type != "string" && e.type != "expandstring" && e.type != "dword" && e.type != "binary") ||
+            key.find("\\gog.com\\") != std::string::npos ||
+            key.find("\\windows\\currentversion\\uninstall\\") != std::string::npos) {
+            continue;  // Windows 32-bit / inny warunek Inno, zadanie instalatora, sam klucz, GOG.com,
+                       // deinstalator
+        }
+        const bool hkcu = e.root == "HKCU";
+        if (!hkcu && e.root != "HKLM") {
+            skip("gałąź " + e.root);
+            continue;
+        }
+        if (key == lower(std::string(kLayersKey))) {
+            const auto name = expand(e.name, f, pid);
+            const fs::path exe = name ? common::path_of(*name).lexically_normal() : fs::path{};
+            if (!name || !path_inside(exe, f.app)) {
+                skip("flagi zgodności poza katalogiem gry: " + e.name);
+                continue;
+            }
+            const auto [kept, dropped] = split_layers(e.data);
+            if (!dropped.empty()) {
+                skip("flagi zgodności pominięte (" + dropped + "): " + common::utf8_of(exe.filename()));
+            }
+            if (!kept.empty()) {
+                ScriptStep st{.kind = ScriptStep::Kind::registry};
+                st.reg = {.hive = hkcu ? RegHive::hkcu : RegHive::hklm,
+                          .subkey = std::string(kLayersKey),
+                          .name = common::utf8_of(fs::path(exe).make_preferred()),
+                          .type = RegType::sz,
+                          .data = kept};
+                out.push_back(std::move(st));
+            }
+            continue;
+        }
+        std::string data = e.data;
+        if (e.type == "binary") {  // `setRegistry` zapisuje binary w base64
+            static constexpr std::string_view kB64 =
+                "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+            std::string b;
+            for (std::size_t i = 0; i < e.data.size(); i += 3) {
+                std::uint32_t n = static_cast<unsigned char>(e.data[i]) << 16U;
+                n |= i + 1 < e.data.size() ? static_cast<unsigned char>(e.data[i + 1]) << 8U : 0U;
+                n |= i + 2 < e.data.size() ? static_cast<unsigned char>(e.data[i + 2]) : 0U;
+                const std::size_t rest = e.data.size() - i;
+                b += kB64[(n >> 18U) & 63U];
+                b += kB64[(n >> 12U) & 63U];
+                b += rest > 1 ? kB64[(n >> 6U) & 63U] : '=';
+                b += rest > 2 ? kB64[n & 63U] : '=';
+            }
+            data = b;
+        }
+        const json::object a{{"root", e.root},
+                             {"subkey", e.subkey},
+                             {"valueName", e.name},
+                             {"valueData", data},
+                             {"valueType", e.type}};
+        auto st = registry_step(a, f, pid);
+        if (!st) {
+            skip(st.error().message);
+            continue;
+        }
+        out.push_back(std::move(*st));
+    }
+    return out;
 }
 
 }  // namespace es::cli::app
