@@ -20,11 +20,16 @@ using domain::Game;
 using domain::Id;
 
 constexpr std::string_view kEntityGame = "game";
+// Klucz gry (5c-29): źródło gry + numer platformy tego źródła z `game_ext_ids` (gra w zapytaniu ma alias
+// `g`). Jedna reguła dla wszystkich zapytań biblioteki.
+#define ES_GAME_KEY                                                                                  \
+    "(SELECT g.source || ':' || e.ext_id FROM game_ext_ids e WHERE e.game_id = g.id AND e.source = " \
+    "g.source)"
 constexpr std::string_view kOpUpsert = "upsert";
 constexpr std::string_view kOpDelete = "delete";
 
 // Kolumny gry w stałej kolejności (od `first`): id, source, system_id, title, sort_title, year, flags,
-// cover_sha256, rev, deleted.
+// cover_sha256, rev, deleted, klucz gry (`kGameKey`).
 Game read_game(const Statement& s, int first) {
     Game g;
     g.id = s.column_int(first);
@@ -48,6 +53,7 @@ Game read_game(const Statement& s, int first) {
     }
     g.rev = s.column_int(first + 8);
     g.deleted = s.column_int(first + 9) != 0;
+    g.key = s.column_is_null(first + 10) ? std::string() : s.column_text(first + 10);
     return g;
 }
 
@@ -82,7 +88,7 @@ DbResult<std::int64_t> log_change(Database& db, Id id, std::string_view op) {
 
 }  // namespace
 
-DbResult<Game> LibraryStore::save_game(Game game) {
+DbResult<Game> LibraryStore::save_game(Game game, std::optional<std::string_view> ext_id) {
     if (game.title.empty() || game.sort_title.empty()) {
         return std::unexpected(invalid_game("gra bez tytułu"));
     }
@@ -128,6 +134,22 @@ DbResult<Game> LibraryStore::save_game(Game game) {
             return std::unexpected(invalid_game("brak gry o tym id"));
         }
     }
+    if (ext_id) {
+        auto del = db_->prepare("DELETE FROM game_ext_ids WHERE game_id = ?1 AND source = ?2");
+        if (del) {
+            ES_TRY(del->bind_int(1, game.id));
+            ES_TRY(del->bind_text(2, api::to_string(game.source)));
+        }
+        ES_TRY(run(del));
+        auto ext = db_->prepare("INSERT INTO game_ext_ids(game_id, source, ext_id) VALUES(?1, ?2, ?3)");
+        if (ext) {
+            ES_TRY(ext->bind_int(1, game.id));
+            ES_TRY(ext->bind_text(2, api::to_string(game.source)));
+            ES_TRY(ext->bind_text(3, *ext_id));
+        }
+        ES_TRY(run(ext));
+        game.key = std::string(api::to_string(game.source)) + ":" + std::string(*ext_id);
+    }
     auto rev = log_change(*db_, game.id, kOpUpsert);
     if (!rev) {
         return std::unexpected(rev.error());
@@ -158,8 +180,8 @@ DbResult<bool> LibraryStore::delete_game(Id id) {
 
 DbResult<std::optional<Game>> LibraryStore::find_game(Id id) {
     auto s = db_->prepare(
-        "SELECT id, source, system_id, title, sort_title, year, flags, cover_sha256, rev, deleted "
-        "FROM games WHERE id = ?1");
+        "SELECT id, source, system_id, title, sort_title, year, flags, cover_sha256, rev, "
+        "deleted, " ES_GAME_KEY " FROM games g WHERE id = ?1");
     if (s) {
         ES_TRY(s->bind_int(1, id));
     }
@@ -199,8 +221,8 @@ DbResult<std::int64_t> LibraryStore::min_rev() {
 
 DbResult<std::vector<Game>> LibraryStore::snapshot(Id after_id, std::size_t limit) {
     auto s = db_->prepare(
-        "SELECT id, source, system_id, title, sort_title, year, flags, cover_sha256, rev, deleted "
-        "FROM games WHERE deleted = 0 AND id > ?1 ORDER BY id LIMIT ?2");
+        "SELECT id, source, system_id, title, sort_title, year, flags, cover_sha256, rev, "
+        "deleted, " ES_GAME_KEY " FROM games g WHERE deleted = 0 AND id > ?1 ORDER BY id LIMIT ?2");
     if (s) {
         ES_TRY(s->bind_int(1, after_id));
         ES_TRY(s->bind_int(2, static_cast<std::int64_t>(limit)));
@@ -223,8 +245,8 @@ DbResult<std::vector<ChangeRow>> LibraryStore::changes_since(std::int64_t after_
     auto s = db_->prepare(
         "SELECT c.rev, c.entity_id, c.op, "
         "g.id, g.source, g.system_id, g.title, g.sort_title, g.year, g.flags, g.cover_sha256, g.rev, "
-        "g.deleted "
-        "FROM change_log c LEFT JOIN games g ON g.id = c.entity_id "
+        "g.deleted, " ES_GAME_KEY
+        " FROM change_log c LEFT JOIN games g ON g.id = c.entity_id "
         "WHERE c.entity = 'game' AND c.rev > ?1 ORDER BY c.rev LIMIT ?2");
     if (s) {
         ES_TRY(s->bind_int(1, after_rev));
@@ -243,6 +265,9 @@ DbResult<std::vector<ChangeRow>> LibraryStore::changes_since(std::int64_t after_
         ChangeRow c;
         c.rev = s->column_int(0);
         c.id = s->column_int(1);
+        // Klucz zostaje także po usunięciu gry (wiersz `games` z `deleted = 1` i numery platformy nie
+        // znikają).
+        c.key = s->column_is_null(13) ? std::string() : s->column_text(13);
         if (s->column_text(2) != kOpDelete && !s->column_is_null(3)) {
             Game g = read_game(*s, 3);
             if (!g.deleted) {

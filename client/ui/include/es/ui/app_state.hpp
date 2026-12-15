@@ -99,20 +99,21 @@ public:
 
     Q_INVOKABLE void enroll(const QString& link, const QString& login, const QString& password,
                             const QString& deviceName);
-    Q_INVOKABLE void openGame(qint64 gameId);
+    Q_INVOKABLE void openGame(const QString& gameId);
     // `languages`: wybór gracza z `game.languages` (pierwszy = główny); pusty = domyślny.
     // `extrasSkipped` / `skipped`: ścieżki z `game.extrasFiles` odznaczone przez gracza.
     // `dlcs`: wybrane DLC (`game.dlcs[].id`); brak (undefined) = wszystkie.
-    Q_INVOKABLE void install(qint64 gameId, const QStringList& languages = {}, bool withExtras = false,
-                             const QStringList& extrasSkipped = {}, const QVariant& dlcs = {});
-    Q_INVOKABLE void installExtras(qint64 gameId, const QStringList& skipped = {});
-    Q_INVOKABLE void chooseExtras(qint64 gameId, const QStringList& skipped);
+    Q_INVOKABLE void install(const QString& gameId, const QStringList& languages = {},
+                             bool withExtras = false, const QStringList& extrasSkipped = {},
+                             const QVariant& dlcs = {});
+    Q_INVOKABLE void installExtras(const QString& gameId, const QStringList& skipped = {});
+    Q_INVOKABLE void chooseExtras(const QString& gameId, const QStringList& skipped);
     // Nowy wybór DLC zainstalowanej gry: brakujące pobrane, odznaczone usunięte z dysku.
-    Q_INVOKABLE void chooseDlcs(qint64 gameId, const QStringList& dlcs);
-    Q_INVOKABLE void repair(qint64 gameId);
-    Q_INVOKABLE void play(qint64 gameId);
+    Q_INVOKABLE void chooseDlcs(const QString& gameId, const QStringList& dlcs);
+    Q_INVOKABLE void repair(const QString& gameId);
+    Q_INVOKABLE void play(const QString& gameId);
     // `extrasRemove`: ścieżki z `game.extrasFiles` do usunięcia; reszta extras zostaje na dysku.
-    Q_INVOKABLE void remove(qint64 gameId, bool removeGame, const QStringList& extrasRemove);
+    Q_INVOKABLE void remove(const QString& gameId, bool removeGame, const QStringList& extrasRemove);
     Q_INVOKABLE void cancelJob();
     Q_INVOKABLE void setSetting(const QString& key, const QString& value);
     Q_INVOKABLE void checkUpdatesNow();

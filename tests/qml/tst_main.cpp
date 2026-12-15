@@ -23,7 +23,7 @@ std::vector<es::api::LibraryItem> sample_library() {
     const auto add = [&](const std::string& prefix, int n, es::api::GameSource source, const char* system) {
         for (int i = 1; i <= n; ++i) {
             es::api::LibraryItem g;
-            g.id = id++;
+            g.id = "gog:" + std::to_string(id++);
             g.source = source;
             if (system != nullptr) {
                 g.system_id = system;
@@ -70,9 +70,9 @@ public slots:
             }
         }
         es::ui::AppState::instance()->setLibrary(sample_library());
-        // Tło i logo tylko dla pierwszej gry (id 1): reszta bez grafik (5c-19).
-        es::ui::AppState::instance()->library()->setArt({{1, std::string(64, 'b')}},
-                                                        {{1, std::string(64, 'c')}});
+        // Tło i logo tylko dla pierwszej gry (gog:1): reszta bez grafik (5c-19).
+        es::ui::AppState::instance()->library()->setArt({{"gog:1", std::string(64, 'b')}},
+                                                        {{"gog:1", std::string(64, 'c')}});
     }
 };
 

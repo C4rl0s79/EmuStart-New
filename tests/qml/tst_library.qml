@@ -52,7 +52,7 @@ TestCase {
         AppState.library.search = ""
         compare(AppState.library.count, 12)
         compare(AppState.library.get(0).system, "Steam")
-        compare(AppState.library.rowOf(999), -1)
+        compare(AppState.library.rowOf("gog:999"), -1)
     }
 
     function test_desktop_keyboard_walk_and_details() {
@@ -143,13 +143,13 @@ TestCase {
         AppState.tv = true
         tryVerify(function () { return screen().item.flow !== undefined })
         var page = screen().item
-        page.flow.currentIndex = AppState.library.rowOf(1)
+        page.flow.currentIndex = AppState.library.rowOf("gog:1")
         compare(findChild(page, "gameLogo").source.toString(), "image://es/" + "c".repeat(64))
         // 5c-21: domyślnie średnie logo (1,15 × 26% szerokości bezpiecznego obszaru).
         var logo = findChild(page, "gameLogo")
         verify(Math.abs(logo.width - logo.parent.width * 0.26 * 1.15) < 1)
         compare(findChild(page, "hero").source.toString(), "image://es/" + "b".repeat(64))
-        page.flow.currentIndex = AppState.library.rowOf(2)
+        page.flow.currentIndex = AppState.library.rowOf("gog:2")
         compare(findChild(page, "gameLogo").source.toString(), "")
         compare(findChild(page, "focusedMeta").color, Theme.text)
         var title = findChild(page, "focusedTitle")

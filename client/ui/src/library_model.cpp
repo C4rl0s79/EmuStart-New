@@ -76,7 +76,7 @@ QVariant LibraryModel::data(const QModelIndex& index, int role) const {
         items_[static_cast<std::size_t>(visible_[static_cast<std::size_t>(index.row())])];
     switch (role) {
         case GameIdRole:
-            return QVariant::fromValue<qint64>(g.id);
+            return qs(g.id);
         case Qt::DisplayRole:
         case TitleRole:
             return qs(g.title);
@@ -105,8 +105,7 @@ QHash<int, QByteArray> LibraryModel::roleNames() const {
             {YearRole, "year"},     {CoverRole, "cover"}, {HeroRole, "hero"},     {LogoRole, "logo"}};
 }
 
-void LibraryModel::setArt(std::map<std::int64_t, std::string> hero,
-                          std::map<std::int64_t, std::string> logo) {
+void LibraryModel::setArt(std::map<std::string, std::string> hero, std::map<std::string, std::string> logo) {
     hero_ = std::move(hero);
     logo_ = std::move(logo);
     if (count() > 0) {
@@ -132,9 +131,10 @@ void LibraryModel::setSearch(const QString& search) {
     rebuild();
 }
 
-int LibraryModel::rowOf(qint64 gameId) const {
+int LibraryModel::rowOf(const QString& gameId) const {
     for (int r = 0; r < count(); ++r) {
-        if (items_[static_cast<std::size_t>(visible_[static_cast<std::size_t>(r)])].id == gameId) {
+        if (items_[static_cast<std::size_t>(visible_[static_cast<std::size_t>(r)])].id ==
+            gameId.toStdString()) {
             return r;
         }
     }

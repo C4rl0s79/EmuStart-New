@@ -18,9 +18,12 @@ Item {
         name: "Actions"
         when: windowShown
 
+        // 2026-12-15: zaznaczona pozycja sekcji bez `atLeastOne` (DLC, extras) dawała undefined dla bool.
+        function init() { failOnWarning(/undefined/) }
+
         function details(view, job) {
             var page = createTemporaryObject(detailsC, host,
-                {game: {gameId: 5, title: "Gra", system: "GOG", year: 1999}, view: view, jobActive: job})
+                {game: {gameId: "gog:5", title: "Gra", system: "GOG", year: 1999}, view: view, jobActive: job})
             verify(page !== null)
             return page
         }
@@ -37,24 +40,24 @@ Item {
             compare(visibleActions(loading), [])
             compare(findChild(loading, "status").text, "Wczytuję szczegóły…")
 
-            var none = details({gameId: 5, package: "gog:7", state: "none", description: "Opis"}, false)
+            var none = details({gameId: "gog:5", package: "gog:7", state: "none", description: "Opis"}, false)
             compare(visibleActions(none), ["install"])
             tryVerify(function () { return findChild(none, "install").activeFocus })
             compare(findChild(none, "description").text, "Opis")
 
-            var noPkg = details({gameId: 5, package: "", state: "none", description: ""}, false)
+            var noPkg = details({gameId: "gog:5", package: "", state: "none", description: ""}, false)
             compare(visibleActions(noPkg), [])
             verify(findChild(noPkg, "status").text.indexOf("nie ma jeszcze pakietu") >= 0)
 
-            var busy = details({gameId: 5, package: "gog:7", state: "installing", description: ""}, true)
+            var busy = details({gameId: "gog:5", package: "gog:7", state: "installing", description: ""}, true)
             compare(visibleActions(busy), ["cancel"])
-            var paused = details({gameId: 5, package: "gog:7", state: "installing", description: ""}, false)
+            var paused = details({gameId: "gog:5", package: "gog:7", state: "installing", description: ""}, false)
             compare(visibleActions(paused), ["resume"])
 
             // Wąskie okno: wszystkie przyciski mieszczą się w szerokości (zawijanie), WRÓĆ też.
             var narrow = createTemporaryObject(narrowC, host, {
-                game: {gameId: 5, title: "Gra", system: "GOG", year: 1999}, jobActive: false,
-                view: {gameId: 5, package: "gog:7", state: "installed", description: "", extras: "installed",
+                game: {gameId: "gog:5", title: "Gra", system: "GOG", year: 1999}, jobActive: false,
+                view: {gameId: "gog:5", package: "gog:7", state: "installed", description: "", extras: "installed",
                        extrasUrl: "file:///x", extrasFiles: [{path: "extras/a.zip", name: "a.zip", bytes: 1, selected: true}]}})
             var row = findChild(narrow, "actions")
             var back = findChild(narrow, "close")
@@ -75,7 +78,7 @@ Item {
             // 5c-17: cały opis (bez ucinania po 10 liniach), góra/dół przewija, gdy się nie mieści.
             var lines = []
             for (var i = 0; i < 80; ++i) lines.push("Linia opisu numer " + i)
-            var page = details({gameId: 5, package: "gog:7", state: "none", description: lines.join("\n")}, false)
+            var page = details({gameId: "gog:5", package: "gog:7", state: "none", description: lines.join("\n")}, false)
             tryVerify(function () { return findChild(page, "install").activeFocus })
             var desc = findChild(page, "description")
             compare(desc.text, lines.join("\n"))
@@ -92,19 +95,19 @@ Item {
 
         function test_facts_under_cover() {
             // 5c-17: studio, wydawca, data (po polsku), gatunki; brakujące pola pominięte.
-            var page = details({gameId: 5, package: "gog:7", state: "none", description: "", developer: "Techland",
+            var page = details({gameId: "gog:5", package: "gog:7", state: "none", description: "", developer: "Techland",
                                 publisher: "Techland", releaseDate: "2016-02-09", genres: ["Action", "FPP"]}, false)
             compare(findChild(page, "fact_Studio").text, "Studio: Techland")
             compare(findChild(page, "fact_Wydawca").text, "Wydawca: Techland")
             compare(findChild(page, "fact_Data wydania").text, "Data wydania: 9 lutego 2016")
             compare(findChild(page, "fact_Gatunki").text, "Gatunki: Action, FPP")
-            var bare = details({gameId: 5, package: "gog:7", state: "none", description: "", publisher: "GOG"}, false)
+            var bare = details({gameId: "gog:5", package: "gog:7", state: "none", description: "", publisher: "GOG"}, false)
             verify(findChild(bare, "fact_Studio") === null)
             compare(findChild(bare, "fact_Wydawca").text, "Wydawca: GOG")
         }
 
         function test_installed_game_play_and_uninstall_with_keys() {
-            var page = details({gameId: 5, package: "gog:7", state: "installed", description: ""}, false)
+            var page = details({gameId: "gog:5", package: "gog:7", state: "installed", description: ""}, false)
             compare(visibleActions(page), ["play", "repair", "uninstall"])
             tryVerify(function () { return findChild(page, "play").activeFocus })
             spy.target = page; spy.signalName = "play"; spy.clear()
@@ -142,7 +145,7 @@ Item {
         function test_install_dialog_languages_and_extras_with_keys() {
             var files = [{path: "extras/manual.pdf", name: "manual.pdf", bytes: 2000000, selected: true},
                          {path: "extras/old_game.zip", name: "old_game.zip", bytes: 300000000, selected: true}]
-            var page = details({gameId: 5, package: "gog:7", state: "none", description: "", extras: "available",
+            var page = details({gameId: "gog:5", package: "gog:7", state: "none", description: "", extras: "available",
                                 languages: ["en", "de", "pl"], extrasFiles: files}, false)
             tryVerify(function () { return findChild(page, "install").activeFocus })
             verify(!findChild(page, "extras_toggle"))  // wybór nie na ekranie gry
@@ -192,7 +195,7 @@ Item {
             keyClick(Qt.Key_Escape)
             tryVerify(function () { return findChild(page, "install").activeFocus })
             compare(spy.count, 0)
-            var single = details({gameId: 5, package: "gog:7", state: "none", description: "", languages: []}, false)
+            var single = details({gameId: "gog:5", package: "gog:7", state: "none", description: "", languages: []}, false)
             spy.target = single; spy.clear()
             tryVerify(function () { return findChild(single, "install").activeFocus })
             keyClick(Qt.Key_Return)
@@ -202,7 +205,7 @@ Item {
 
         function test_install_dialog_single_language() {
             // 5c-16: języki gry się wykluczają — wybór jednego, nagłówek mówi to wprost.
-            var page = details({gameId: 5, package: "gog:7", state: "none", description: "",
+            var page = details({gameId: "gog:5", package: "gog:7", state: "none", description: "",
                                 languages: ["en", "de", "pl"], singleLanguage: true}, false)
             tryVerify(function () { return findChild(page, "install").activeFocus })
             spy.target = page; spy.signalName = "install"; spy.clear()
@@ -230,7 +233,7 @@ Item {
         }
 
         function test_install_dialog_long_dlc_list_scrolls_with_keys() {
-            var page = details({gameId: 5, package: "gog:7", state: "none", description: "",
+            var page = details({gameId: "gog:5", package: "gog:7", state: "none", description: "",
                                 languages: ["en", "pl"], dlcs: manyDlcs(40, function () { return true })}, false)
             tryVerify(function () { return findChild(page, "install").activeFocus })
             spy.target = page; spy.signalName = "install"; spy.clear()
@@ -270,7 +273,7 @@ Item {
         }
 
         function test_installed_game_dlc_change_with_keys() {
-            var page = details({gameId: 5, package: "gog:7", state: "installed", description: "",
+            var page = details({gameId: "gog:5", package: "gog:7", state: "installed", description: "",
                                 dlcs: manyDlcs(3, function (i) { return i !== 1 })}, false)
             verify(findChild(page, "dlc").visible)
             findChild(page, "dlc").forceActiveFocus()
@@ -293,7 +296,7 @@ Item {
             compare(spy.count, 1)
             compare(spy.signalArguments[0][0], ["100", "101", "102"])
             // Gra bez DLC: bez przycisku.
-            var plain = details({gameId: 5, package: "gog:7", state: "installed", description: ""}, false)
+            var plain = details({gameId: "gog:5", package: "gog:7", state: "installed", description: ""}, false)
             verify(!findChild(plain, "dlc").visible)
         }
 
@@ -301,7 +304,7 @@ Item {
             var files = [{path: "extras/manual.pdf", name: "manual.pdf", bytes: 2000000, selected: true},
                          {path: "extras/old_game.zip", name: "old_game.zip", bytes: 300000000, selected: false}]
             // Gra zainstalowana, extras na dysku (jeden plik pominięty wcześniej).
-            var page = details({gameId: 5, package: "gog:7", state: "installed", description: "", extras: "installed",
+            var page = details({gameId: "gog:5", package: "gog:7", state: "installed", description: "", extras: "installed",
                                 extrasUrl: "file:///x", extrasFiles: files}, false)
             verify(findChild(page, "extras").visible)
             verify(findChild(page, "extras_open").visible)
@@ -339,7 +342,7 @@ Item {
             compare(spy.signalArguments[0][1], [])
 
             // 5c-17: same extras bez gry — USUŃ EXTRAS zamiast ODINSTALUJ, okno tylko z extras.
-            var only = details({gameId: 5, package: "gog:7", state: "none", description: "", extras: "installed",
+            var only = details({gameId: "gog:5", package: "gog:7", state: "none", description: "", extras: "installed",
                                 extrasUrl: "file:///x", extrasFiles: files}, false)
             compare(visibleActions(only), ["install", "remove_extras"])
             findChild(only, "remove_extras").forceActiveFocus()

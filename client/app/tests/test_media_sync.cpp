@@ -45,7 +45,7 @@ TEST_CASE("MediaSync: okladki pobrane, sprawdzone, zgloszone; druga synchronizac
     srv::domain::Game g;
     g.title = "Gra";
     g.sort_title = "gra";
-    const auto game = lib.save_game(g).value().id;
+    const auto game = lib.save_game(g, "7").value().id;
     const auto cover = store.add(webp("okladka", "bajty-okladki")).value();
     const auto bg = store.add(webp("tlo", "bajty-tla")).value();
     REQUIRE(store.link(game, api::MediaKind::cover, cover, api::MediaSource::gog, true).has_value());
@@ -70,7 +70,7 @@ TEST_CASE("MediaSync: okladki pobrane, sprawdzone, zgloszone; druga synchronizac
     CHECK(read_all(dir / cover_hex) == "bajty-okladki");
     const auto covers = sync.covers().value();
     REQUIRE(covers.size() == 1);
-    CHECK(covers.at(game) == cover_hex);
+    CHECK(covers.at("gog:7") == cover_hex);
     CHECK(cdb.query_text("SELECT count(*) FROM images WHERE reported = 1").value().value() == "2");
 
     // Raport przyjęty: plan pusty, nic do pobrania.
@@ -94,7 +94,7 @@ TEST_CASE("MediaSync 5c-20: serwer mysli, ze urzadzenie ma grafike, a pliku nie 
     srv::domain::Game g;
     g.title = "Gra";
     g.sort_title = "gra";
-    const auto game = lib.save_game(g).value().id;
+    const auto game = lib.save_game(g, "7").value().id;
     const auto bg = store.add(webp("tlo", "bajty-tla")).value();
     REQUIRE(store.link(game, api::MediaKind::background, bg, api::MediaSource::gog, true).has_value());
 
@@ -113,7 +113,8 @@ TEST_CASE("MediaSync 5c-20: serwer mysli, ze urzadzenie ma grafike, a pliku nie 
     CHECK(sync.sync().value() == 0);  // bez forget serwer nic nie proponuje (stary błąd)
     REQUIRE(sync.forget().has_value());
     CHECK(sync.sync().value() == 1);
-    CHECK(sync.images("background").value().at(game) == crypto::to_hex(crypto::sha256(std::string("tlo"))));
+    CHECK(sync.images("background").value().at("gog:7") ==
+          crypto::to_hex(crypto::sha256(std::string("tlo"))));
     // Plik już jest: po kolejnym forget tylko zgłoszenie, bez pobierania.
     REQUIRE(sync.forget().has_value());
     CHECK(sync.sync().value() == 0);
@@ -130,7 +131,7 @@ TEST_CASE("MediaSync: plan i fetch porcjami daja to samo co sync", "[fast][clien
         srv::domain::Game g;
         g.title = "Gra " + std::to_string(i);
         g.sort_title = g.title;
-        games.push_back(lib.save_game(g).value().id);
+        games.push_back(lib.save_game(g, std::to_string(10 + i)).value().id);
         const auto m = store.add(webp("okladka-" + std::to_string(i), "bajty-" + std::to_string(i))).value();
         REQUIRE(store.link(games.back(), api::MediaKind::cover, m, api::MediaSource::gog, true).has_value());
     }

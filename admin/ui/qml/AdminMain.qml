@@ -297,7 +297,7 @@ Window {
                                {key: "stateText", label: "Stan", width: 260}],
                     gogextras: [{key: "game", label: "Gra", width: 260}, {key: "name", label: "Extras", width: 380},
                                 {key: "size", label: "Rozmiar", width: 90}, {key: "stateText", label: "Stan", width: 220}]
-                })[modelData.key]
+                })[modelData.key] || []  // sekcja bez tabeli: puste kolumny, nie undefined
                 actions: function (row) { return root.actionsFor(modelData.key, row) }
                 actionsOnCurrentRow: modelData.key === "goggames" || modelData.key === "gogextras"
                 emptyText: modelData.key === "requests" ? "Brak zgłoszeń. Nowe pojawią się tu same."

@@ -173,9 +173,15 @@ struct EnrollDecision {
 };
 
 // ------------------------------------------------------------------------------------------------ biblioteka
+// Klucz gry (5c-29): numer platformy, stały między serwerami — `gog:<numer produktu>`, `steam:<appid>`
+// (1–20 cyfr bez zer wiodących). `emu:<system>:<nazwa>` dochodzi w Etapie 6. Jedna reguła dla serwera i
+// klienta.
+inline constexpr std::size_t kMaxGameKey = 64;
+[[nodiscard]] bool valid_game_key(std::string_view key) noexcept;
+
 // Pozycja biblioteki (wspólnej dla wszystkich kont, C-22): to, co widać na liście gier.
 struct LibraryItem {
-    std::int64_t id = 0;
+    std::string id;  // klucz gry (`valid_game_key`)
     GameSource source = GameSource::gog;
     std::optional<std::string> system_id;  // ^[a-z0-9_]{1,32}$
     std::string title;                     // 1–256 znaków
@@ -194,7 +200,7 @@ struct LibraryPage {
     std::int64_t server_rev = 0;
     bool reset = false;
     std::vector<LibraryItem> upserts;        // ≤ kMaxLibraryPageItems
-    std::vector<std::int64_t> deletes;       // ≤ kMaxLibraryPageItems
+    std::vector<std::string> deletes;        // klucze gier, ≤ kMaxLibraryPageItems
     std::optional<std::string> next_cursor;  // w JSON zawsze obecne, `null` = koniec
 
     friend bool operator==(const LibraryPage&, const LibraryPage&) = default;
@@ -268,7 +274,7 @@ struct MediaRef {
 // i GOG (5a); parser odrzuca niepuste, bo ich elementów ten DTO jeszcze nie opisuje. `variants` i `me`
 // dochodzą z ROM-ami (Etap 4).
 struct GameDetails {
-    std::int64_t id = 0;
+    std::string id;  // klucz gry
     GameSource source = GameSource::gog;
     std::optional<std::string> system_id;
     std::string title;
@@ -336,7 +342,7 @@ struct MediaPlanSource {
 
 // Pozycja do pobrania: `sha256` = identyfikator grafiki (`GET /media/{sha256}?v=<variant>`).
 struct MediaPlanItem {
-    std::int64_t game_id = 0;
+    std::string game_id;  // klucz gry
     MediaKind kind = MediaKind::cover;
     std::string sha256;
     MediaVariant variant = MediaVariant::orig;
@@ -354,7 +360,7 @@ struct MediaPlanPage {
 
 // Grafika, którą urządzenie ma lokalnie (`sha256` jak w planie).
 struct DeviceMediaItem {
-    std::int64_t game_id = 0;
+    std::string game_id;  // klucz gry
     MediaKind kind = MediaKind::cover;
     std::string sha256;
     MediaFetchSource source = MediaFetchSource::server;
@@ -373,7 +379,7 @@ inline constexpr std::size_t kMaxPlaySessions = 100;  // PlaySessionsRequest.ses
 
 struct PlaySession {
     std::int64_t client_session_id = 0;
-    std::int64_t game_id = 0;
+    std::string game_id;  // klucz gry
     std::int64_t started_at = 0;
     std::int64_t ended_at = 0;
 

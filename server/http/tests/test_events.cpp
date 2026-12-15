@@ -76,8 +76,9 @@ struct Hub {
         domain::Game g;
         g.title = title;
         g.sort_title = title;
-        return library.save_game(g).value();
+        return library.save_game(g, std::to_string(next_pid++)).value();
     }
+    int next_pid = 100;
 };
 
 api::EventFrame parse(const QueuedFrame& f) {
@@ -145,8 +146,8 @@ TEST_CASE("EventHub: jedna delta na takt, from_rev z poprzedniej, usuniecia, bra
     CHECK(delta.from_rev == a.rev - 1);
     CHECK(delta.rev == h.library.server_rev().value());
     REQUIRE(delta.upserts.size() == 1);
-    CHECK(delta.upserts[0].id == b.id);
-    CHECK(delta.deletes == std::vector<std::int64_t>{a.id});
+    CHECK(delta.upserts[0].id == b.key);
+    CHECK(delta.deletes == std::vector<std::string>{a.key});
 
     h.hub.tick();
     CHECK(sink->frames.size() == 1);

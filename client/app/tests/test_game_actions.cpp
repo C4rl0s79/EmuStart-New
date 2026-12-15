@@ -19,17 +19,18 @@ namespace fs = std::filesystem;
 
 namespace {
 
-std::int64_t add_game(Fixture& f, const std::string& title, std::optional<std::string> gog_pid) {
+// Klucz gry (5c-29): gra GOG o numerze `gog_pid` albo gra Steam bez pakietu (`steam:42`).
+std::string add_game(Fixture& f, const std::string& title, std::optional<std::string> gog_pid) {
     auto db = open_server_db(f);
     es::srv::infra::LibraryStore library(db);
     es::srv::domain::Game g;
+    g.source = gog_pid ? api::GameSource::gog : api::GameSource::steam;
     g.title = title;
     g.sort_title = title;
     const auto id = library.save_game(g).value().id;
     es::srv::infra::GameStore games(db);
-    if (gog_pid) {
-        REQUIRE(games.save_ext_id(id, api::GameSource::gog, *gog_pid).has_value());
-    }
+    const std::string ext = gog_pid.value_or("42");
+    REQUIRE(games.save_ext_id(id, g.source, ext).has_value());
     std::vector<api::DescriptionBlock> blocks{
         {api::DescriptionBlockType::paragraph, {{"Pierwszy akapit.", false, false}}},
         {api::DescriptionBlockType::list_item, {{"punkt", false, false}}}};
@@ -38,7 +39,7 @@ std::int64_t add_game(Fixture& f, const std::string& title, std::optional<std::s
     row.text_raw = "x";
     row.blocks_json = api::to_json(blocks);
     REQUIRE(games.save_description(id, row).has_value());
-    return id;
+    return std::string(api::to_string(g.source)) + ":" + ext;
 }
 
 struct Client {

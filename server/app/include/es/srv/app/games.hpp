@@ -50,6 +50,11 @@ public:
 
     // `nullopt` = brak gry albo gra usunięta.
     [[nodiscard]] std::expected<std::optional<api::GameDetails>, api::ErrorCode> details(domain::Id game_id);
+    // Klucz gry z trasy (5c-29) → `details`; `validation_failed` = niepoprawny klucz, nullopt = brak gry.
+    [[nodiscard]] std::expected<std::optional<api::GameDetails>, api::ErrorCode> details(
+        std::string_view key);
+    // Klucz gry → numer wewnętrzny; nullopt = brak gry. Jedno miejsce tłumaczenia dla tras klienta.
+    [[nodiscard]] std::expected<std::optional<domain::Id>, api::ErrorCode> resolve(std::string_view key);
 
 private:
     [[nodiscard]] std::optional<api::GameDescription> pick_description(

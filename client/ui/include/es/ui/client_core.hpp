@@ -32,8 +32,8 @@ namespace es::ui {
 using LibraryItems = std::shared_ptr<const std::vector<api::LibraryItem>>;
 // Tło (hero) i logo gier z lokalnej kopii: game_id → sha256 (hex); brak wpisu = brak grafiki.
 struct LibraryArt {
-    std::map<std::int64_t, std::string> hero;
-    std::map<std::int64_t, std::string> logo;
+    std::map<std::string, std::string> hero;
+    std::map<std::string, std::string> logo;
 };
 using LibraryArtPtr = std::shared_ptr<const LibraryArt>;
 
@@ -51,17 +51,17 @@ public slots:
     void start(const QString& root);
     void enroll(const QString& link, const QString& login, const QString& password,
                 const QString& deviceName);
-    void openGame(qint64 gameId);
+    void openGame(const QString& gameId);
     // `extrasSkipped` / `skipped`: ścieżki plików extras odznaczone przez gracza.
-    void install(qint64 gameId, const QStringList& languages, bool withExtras,
+    void install(const QString& gameId, const QStringList& languages, bool withExtras,
                  const QStringList& extrasSkipped, const QVariant& dlcs);
-    void installExtras(qint64 gameId, const QStringList& skipped);
-    void chooseExtras(qint64 gameId, const QStringList& skipped);
-    void chooseDlcs(qint64 gameId, const QStringList& dlcs);
-    void repair(qint64 gameId);
-    void play(qint64 gameId);
+    void installExtras(const QString& gameId, const QStringList& skipped);
+    void chooseExtras(const QString& gameId, const QStringList& skipped);
+    void chooseDlcs(const QString& gameId, const QStringList& dlcs);
+    void repair(const QString& gameId);
+    void play(const QString& gameId);
     // Okno odinstalowania: gra (gdy `removeGame`) i wybrane pliki extras; reszta extras zostaje.
-    void remove(qint64 gameId, bool removeGame, const QStringList& extrasRemove);
+    void remove(const QString& gameId, bool removeGame, const QStringList& extrasRemove);
     // Klucze: profile (desktop/tv), updates.check_interval (daily/weekly), updates.apply_policy (ask/auto).
     void setSetting(const QString& key, const QString& value);
     void checkUpdatesNow();
@@ -94,8 +94,8 @@ private:
     void publishSettings();
     void pollPending();
     void runScheduler(bool force);
-    [[nodiscard]] std::optional<cli::app::GameView> view(qint64 gameId);
-    void runJob(const QString& title, qint64 gameId,
+    [[nodiscard]] std::optional<cli::app::GameView> view(const QString& gameId);
+    void runJob(const QString& title, const QString& gameId,
                 const std::function<cli::app::ClientResult<void>(const cli::app::GameView&,
                                                                  const cli::app::InstallOptions&)>& op);
 

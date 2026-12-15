@@ -168,8 +168,9 @@ struct Fixture {
         domain::Game g;
         g.title = title;
         g.sort_title = title;
-        return library_store.save_game(g).value();
+        return library_store.save_game(g, std::to_string(next_pid++)).value();
     }
+    int next_pid = 100;
 
     std::int64_t server_rev() {
         const std::lock_guard lock(hub.db_mutex());

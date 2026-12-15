@@ -42,7 +42,7 @@ public:
 
     void setItems(std::vector<api::LibraryItem> items);
     // Tło (hero) i logo: game_id → sha256 (hex) z lokalnej kopii.
-    void setArt(std::map<std::int64_t, std::string> hero, std::map<std::int64_t, std::string> logo);
+    void setArt(std::map<std::string, std::string> hero, std::map<std::string, std::string> logo);
     [[nodiscard]] const std::vector<api::LibraryItem>& items() const noexcept { return items_; }
 
     [[nodiscard]] int rowCount(const QModelIndex& parent = {}) const override;
@@ -56,7 +56,7 @@ public:
     [[nodiscard]] int count() const { return static_cast<int>(visible_.size()); }
 
     // Wiersz gry o `game_id` w bieżącym widoku; -1 = niewidoczna.
-    Q_INVOKABLE [[nodiscard]] int rowOf(qint64 gameId) const;
+    Q_INVOKABLE [[nodiscard]] int rowOf(const QString& gameId) const;
     // Dane wiersza jako mapa (szczegóły gry).
     Q_INVOKABLE [[nodiscard]] QVariantMap get(int row) const;
 
@@ -69,8 +69,8 @@ private:
     void rebuild();
 
     std::vector<api::LibraryItem> items_;
-    std::map<std::int64_t, std::string> hero_;
-    std::map<std::int64_t, std::string> logo_;
+    std::map<std::string, std::string> hero_;
+    std::map<std::string, std::string> logo_;
     std::vector<int> visible_;
     QString filter_;
     QString search_;

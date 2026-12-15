@@ -124,40 +124,40 @@ void AppState::enroll(const QString& link, const QString& login, const QString& 
     post([c = core_, link, login, password, deviceName] { c->enroll(link, login, password, deviceName); });
 }
 
-void AppState::openGame(qint64 gameId) {
+void AppState::openGame(const QString& gameId) {
     game_ = {};
     emit gameChanged();
     post([c = core_, gameId] { c->openGame(gameId); });
 }
 
-void AppState::install(qint64 gameId, const QStringList& languages, bool withExtras,
+void AppState::install(const QString& gameId, const QStringList& languages, bool withExtras,
                        const QStringList& extrasSkipped, const QVariant& dlcs) {
     post([c = core_, gameId, languages, withExtras, extrasSkipped, dlcs] {
         c->install(gameId, languages, withExtras, extrasSkipped, dlcs);
     });
 }
 
-void AppState::installExtras(qint64 gameId, const QStringList& skipped) {
+void AppState::installExtras(const QString& gameId, const QStringList& skipped) {
     post([c = core_, gameId, skipped] { c->installExtras(gameId, skipped); });
 }
 
-void AppState::chooseExtras(qint64 gameId, const QStringList& skipped) {
+void AppState::chooseExtras(const QString& gameId, const QStringList& skipped) {
     post([c = core_, gameId, skipped] { c->chooseExtras(gameId, skipped); });
 }
 
-void AppState::chooseDlcs(qint64 gameId, const QStringList& dlcs) {
+void AppState::chooseDlcs(const QString& gameId, const QStringList& dlcs) {
     post([c = core_, gameId, dlcs] { c->chooseDlcs(gameId, dlcs); });
 }
 
-void AppState::repair(qint64 gameId) {
+void AppState::repair(const QString& gameId) {
     post([c = core_, gameId] { c->repair(gameId); });
 }
 
-void AppState::play(qint64 gameId) {
+void AppState::play(const QString& gameId) {
     post([c = core_, gameId] { c->play(gameId); });
 }
 
-void AppState::remove(qint64 gameId, bool removeGame, const QStringList& extrasRemove) {
+void AppState::remove(const QString& gameId, bool removeGame, const QStringList& extrasRemove) {
     post([c = core_, gameId, removeGame, extrasRemove] { c->remove(gameId, removeGame, extrasRemove); });
 }
 

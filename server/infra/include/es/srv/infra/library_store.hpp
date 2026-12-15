@@ -19,6 +19,7 @@ namespace es::srv::infra {
 struct ChangeRow {
     std::int64_t rev = 0;
     domain::Id id = 0;
+    std::string key;  // klucz gry; pusty = gra bez numeru platformy (pomijana w odpowiedziach)
     std::optional<domain::Game> game;
 };
 
@@ -28,7 +29,10 @@ public:
 
     // Zapis gry: `id == 0` tworzy nową, inaczej zastępuje istniejącą (także przywraca usuniętą). Zwraca grę
     // z nadanym `id` i `rev`. Nieistniejące `id` → `constraint`.
-    [[nodiscard]] DbResult<domain::Game> save_game(domain::Game game);
+    // `ext_id`: numer platformy gry (`game_ext_ids` dla `game.source`) zapisany w tej samej transakcji co
+    // wpis dziennika — delta nigdy nie widzi gry bez klucza (5c-29).
+    [[nodiscard]] DbResult<domain::Game> save_game(domain::Game game,
+                                                   std::optional<std::string_view> ext_id = std::nullopt);
     // Tombstone: `deleted = 1` i wpis `delete` w dzienniku. false = brak gry albo już usunięta.
     [[nodiscard]] DbResult<bool> delete_game(domain::Id id);
     [[nodiscard]] DbResult<std::optional<domain::Game>> find_game(domain::Id id);

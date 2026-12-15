@@ -25,7 +25,7 @@ infra::Database library_of(int games) {
         g.title = "Gra testowa numer " + std::to_string(i);
         g.sort_title = "gra testowa numer " + std::to_string(i);
         g.year = 1990 + (i % 35);
-        REQUIRE(store.save_game(g).has_value());
+        REQUIRE(store.save_game(g, std::to_string(1000000 + i)).has_value());  // klucz gry (5c-29)
     }
     return db;
 }

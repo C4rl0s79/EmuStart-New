@@ -173,9 +173,12 @@ std::string plain_description(const api::GameDescription& description) {
     return out;
 }
 
-ClientResult<GameView> GameActions::view(std::int64_t game_id) {
-    auto res = session_->send(net::Request{
-        boost::beast::http::verb::get, "/api/v1/games/" + std::to_string(game_id), {}, std::nullopt});
+ClientResult<GameView> GameActions::view(const std::string& game_id) {
+    if (!api::valid_game_key(game_id)) {
+        return fail(ClientErrc::protocol, "szczegóły gry: niepoprawny klucz gry");
+    }
+    auto res = session_->send(
+        net::Request{boost::beast::http::verb::get, "/api/v1/games/" + game_id, {}, std::nullopt});
     if (!res) {
         return std::unexpected(std::move(res.error()));
     }

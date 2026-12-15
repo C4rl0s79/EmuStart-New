@@ -56,8 +56,8 @@ struct PongEvent {
 struct LibraryDeltaEvent {
     std::int64_t from_rev = 0;
     std::int64_t rev = 0;
-    std::vector<LibraryItem> upserts;   // ≤ kMaxDeltaUpserts
-    std::vector<std::int64_t> deletes;  // ≤ kMaxDeltaDeletes
+    std::vector<LibraryItem> upserts;  // ≤ kMaxDeltaUpserts
+    std::vector<std::string> deletes;  // ≤ kMaxDeltaDeletes
 
     friend bool operator==(const LibraryDeltaEvent&, const LibraryDeltaEvent&) = default;
 };
