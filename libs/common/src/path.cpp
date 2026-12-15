@@ -188,6 +188,15 @@ Result<std::string> safe_rel(std::string_view rel_utf8) {
     return out;
 }
 
+std::string utf8_of(const std::filesystem::path& p) {
+    const std::u8string u = p.u8string();
+    return {u.begin(), u.end()};
+}
+
+std::filesystem::path path_of(std::string_view utf8) {
+    return {std::u8string(utf8.begin(), utf8.end())};
+}
+
 Result<std::filesystem::path> safe_join(const std::filesystem::path& root, std::string_view rel_utf8) {
     if (root.empty()) {
         return fail(Errc::invalid_argument, "pusty katalog bazowy");
@@ -196,8 +205,7 @@ Result<std::filesystem::path> safe_join(const std::filesystem::path& root, std::
     if (!rel) {
         return std::unexpected(std::move(rel.error()));
     }
-    const std::u8string u8(rel->begin(), rel->end());
-    std::filesystem::path joined = root / std::filesystem::path(u8);
+    std::filesystem::path joined = root / path_of(*rel);
 
     // Obrona dodatkowa: wynik musi leżeć leksykalnie pod `root`. Tylko tekst ścieżki (SEC-001): junction ani
     // dowiązania nie są tu widoczne; operacje na plikach gier sprawdzają je osobno (`no_reparse`, R4-07).

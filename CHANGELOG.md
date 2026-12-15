@@ -79,6 +79,64 @@ kolumna zostawia 340 px na przyciski wiersza.
 **Wykonanie (2026-12-15):** fast 694/694, `tst_admin` 21/21, linty i clang-tidy zmienionych plików bez uwag. Nie
 sprawdzono: ręcznie logo produktu w kliencie (wygląd plakietki), która ścieżka HotA łamie NFC (po wdrożeniu).
 
+### Plan: 5c-26 — audyt po naprawach: ścieżki UTF-8, ponowna rejestracja klienta (2026-12-15)
+
+Audyt całego repozytorium po 5c-20…5c-25 (zlecenie użytkownika: duplikacja, kolejność wykonania, cykl życia,
+integracja napraw). Potwierdzone problemy i naprawa u źródła:
+
+1. **Ścieżka ↔ UTF-8 dwiema drogami (P1).** Siedem lokalnych kopii poprawnej konwersji (`utf8_of`, `utf8_name`,
+   `utf8`, `from_utf8`, `path_of`, `utf8_path`, jedna nieużywana) i ponad 30 miejsc z `path::string()`,
+   `fs::path(std::string)` albo ręcznym `std::u8string(…)`. Na Windows `string()` / `path(std::string)` idą przez
+   stronę kodową ANSI: polskie znaki zniekształcone, inne — wyjątek. Skutek potwierdzony testem: ekran gry
+   sprawdzał pliki extras pod złą nazwą; extras z polskimi znakami wyglądały na usunięte ręcznie (5c-17) i klient
+   kasował ich wpis razem z plikami. Także: nazwy plików extras w oknie wyboru, katalog `extras/<Gra>` przy
+   odinstalowaniu gry, katalogi gier (`games/<install_dir>`) w instalatorze, komunikaty błędów serwera i
+   przejęcia archiwum. Naprawa: jedna para `es::common::utf8_of` / `es::common::path_of` (`es/common/path.hpp`),
+   wszystkie kopie usunięte, wszystkie miejsca przez nią; lint `tools/check_path_utf8.py` w CTest
+   (`lint.path_utf8`) — `string()` i ręczna konwersja to błąd. Niejawnego `ścieżka / std::string` lint nie widzi.
+2. **Ponowna rejestracja klienta zostawiała bibliotekę starego serwera (P2).** `since` starego serwera mieści się
+   w dzienniku nowego (`min_rev ≤ since ≤ server_rev`), więc zamiast pełnej migawki przychodziła delta z innej
+   bazy: stare gry zostawały, część nowych nie przychodziła; `hello` tego nie łapie, bo porównuje serwer z nowym
+   urządzeniem. Naprawa: `LibraryCache::forget()` (wspólne czyszczenie z `apply`) przed zapisem nowego urządzenia.
+3. **Ponowna rejestracja dublowała timery klienta (P2).** `openSession` tworzył przy każdym wywołaniu nowe timery
+   harmonogramu i zgłoszeń urządzeń; po unieważnieniu stare działały dalej z unieważnionym tokenem. Naprawa:
+   timery raz w `start`, sesja je uruchamia, jedno `endSession` (zamiast dwóch kopii) zatrzymuje wszystko,
+   także porcje grafik w kolejce; `admin_` od nowa dla nowego urządzenia.
+
+Sprawdzone bez zmian: współbieżność serwera (pętla zadań pod `db_mutex`, paczka skrótów GOG w tle przez
+`std::async` z własnymi danymi, wątki weryfikacji, DNS z limitem czasu), wątek zdarzeń panelu, wszystkie odczyty
+`chunk_md5c` po 5c-22/5c-24 (każdy z rozmiarem swojego pliku). Dwa mechanizmy odświeżania panelu (`showSection`
+z 5c-25 i `liveRefresh` z 5c-11) zostają: pierwszy odświeża widoczną sekcję, drugi sekcje zależne od zadania
+(np. tytuły gier w zadaniach) i od razu po końcu zadania.
+
+4. **Strona kodowa procesu UTF-8 (decyzja użytkownika 2026-12-15).** Lint nie widzi niejawnego
+   `ścieżka / std::string` ani konwersji w bibliotekach zewnętrznych (np. `fopen`, funkcje `…A` Win32). Manifest
+   aplikacji `activeCodePage=UTF-8` (Windows 10 1903+) dla każdego programu projektu — klient, serwer, panel,
+   pomocnicze, testy — dodawany jednym przejściem po wszystkich celach (`cmake/EsUtf8Manifest.cmake`), więc nowy
+   program (np. `es-elevate`) dostaje go sam. Test: w procesie testu `GetACP() == CP_UTF8` i `path(std::string)`
+   z polskimi znakami równe `path_of`. `utf8_of`/`path_of` i lint zostają (jawny zamiar, działa też bez manifestu).
+5. Zgłoszenie 2026-12-15 (logo Ultima: Savage Empire przy Wing Commander Prophecy): po rejestracji na nowym
+   serwerze klient zostawiał grafiki starego (`images` pod numerem gry), a nowy serwer nadaje te numery innym
+   grom. `LibraryCache::forget` czyści też `images`, `media_choice`, `runtime_bindings`, `save_locations`
+   (wszystko pod numerami gier serwera); instalacje (`packages_installed`, klucz: pakiet) i pliki grafik zostają.
+   Nie dotyka: `play_sessions` niewysłanych do starego serwera (decyzja użytkownika); grafiki usuniętej przez
+   serwer z gry przy tym samym serwerze (plan grafik tylko dodaje — pozostałe ryzyko). Test: `forget` czyści
+   `images` i `media_choice`. Szybkie testy 692/692.
+
+Czego NIE dotyka: formatu bazy i protokołu, PR #107 (sesja UAC — osobny przegląd), danych już zapisanych
+na dysku pod zniekształconą nazwą (projekt przed przejściem; bez kompatybilności wstecznej).
+
+**Wykonanie (2026-12-15):** pełny build debug, szybkie testy 691/691, w tym nowe: `forget`, extras z polskimi
+znakami (bez poprawki test nie przechodzi — wpis i plik znikają), lint `path_utf8` + selftest. clang-tidy na 22
+zmienionych plikach: bez nowych uwag (dwie stare w `admin/src/cli.cpp`, linie 37 i 128). Niesprawdzone:
+ponowna rejestracja klienta na żywo (timery, czysta biblioteka), gra z polskimi znakami w `install_dir` na żywo,
+`client_core.cpp` poza bazą clang-tidy (jak w CI). Uwaga z audytu: build przyrostowy po przełączeniu gałęzi
+zostawił uszkodzone `es_manifest.lib` i `es_qml_tests.exe` (bez importów DLL) — czyste przebudowanie celu pomogło.
+Punkt 4 (manifest UTF-8): pełny build debug — wszystkie 29 przebudowanych programów ma `activeCodePage`;
+szybkie testy 692/692, nowy test potwierdza `GetACP() == CP_UTF8` w procesie testu i `path(std::string)` jako
+UTF-8. Niesprawdzone: paczka release i klient/serwer/panel uruchomione z nowym manifestem na żywo; `es-admin.exe`
+w buildzie debug nieprzebudowany (plik zablokowany przez otwarty panel).
+
 ### Plan: 5c-25 — kopiowanie linku rejestracji w panelu (2026-12-15)
 
 Zgłoszenie: w panelu nie da się skopiować nowego kodu ani linku rejestracji, a klient przyjmuje tylko pełny link

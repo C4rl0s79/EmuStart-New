@@ -6,6 +6,7 @@ es_add_library(es_admin_cli
     src/cli.cpp
   PUBLIC_LINK
     es::api
+    es::common
     Boost::beast
   TEST_SOURCES
     tests/test_cli.cpp)

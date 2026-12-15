@@ -1,5 +1,7 @@
 #include "es/db/sqlite.hpp"
 
+#include "es/common/path.hpp"
+
 #include <sqlite3.h>
 
 #include <limits>
@@ -34,11 +36,6 @@ DbError make_error(sqlite3* db, int rc) {
 
 std::unexpected<DbError> unexpected_error(sqlite3* db, int rc) {
     return std::unexpected<DbError>(make_error(db, rc));
-}
-
-std::string utf8_name(const std::filesystem::path& file) {
-    const std::u8string u8 = file.u8string();
-    return std::string(u8.begin(), u8.end());
 }
 
 constexpr int kBusyTimeoutMs = 5000;
@@ -252,7 +249,7 @@ DbResult<Database> Database::open_with_flags(const std::string& utf8_name, int f
 }
 
 DbResult<Database> Database::open(const std::filesystem::path& file) {
-    const std::string name = utf8_name(file);
+    const std::string name = common::utf8_of(file);
     if (auto bad = special_name_error(name)) {
         return std::unexpected(std::move(*bad));
     }
@@ -261,7 +258,7 @@ DbResult<Database> Database::open(const std::filesystem::path& file) {
 }
 
 DbResult<Database> Database::open_read_only(const std::filesystem::path& file) {
-    const std::string name = utf8_name(file);
+    const std::string name = common::utf8_of(file);
     if (auto bad = special_name_error(name)) {
         return std::unexpected(std::move(*bad));
     }

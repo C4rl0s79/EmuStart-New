@@ -55,6 +55,30 @@ TEST_CASE("Baza klienta: schemat 0001, ponowne otwarcie, obcy plik odrzucony", "
     CHECK(foreign.error().code == es::db::DbErrc::foreign_database);
 }
 
+// Nowa rejestracja (inny serwer): `since` starego serwera mieściło się w dzienniku nowego i stare gry
+// zostawały.
+TEST_CASE("Baza klienta: forget czysci biblioteke i rev poprzedniego serwera", "[fast][client]") {
+    const Dir dir;
+    auto db = open_client_db(dir.path / "client.sqlite").value();
+    LibraryCache cache(db);
+    REQUIRE(cache.apply({40, 40, false, {game(1, "Stara", 40)}, {}, std::nullopt}, true).has_value());
+    REQUIRE(cache.rev().value() == 40);
+    REQUIRE(
+        db.execute("INSERT INTO images(game_id, kind, sha256) VALUES(6, 'logo', zeroblob(32))").has_value());
+    REQUIRE(db.execute("INSERT INTO media_choice(game_id, kind) VALUES(6, 'logo')").has_value());
+    REQUIRE(cache.forget().has_value());
+    CHECK_FALSE(cache.rev().value().has_value());
+    CHECK(cache.count().value() == 0);
+    // 2026-12-15: grafika gry 6 starego serwera nie trafia do gry 6 nowego serwera (logo innej gry).
+    for (const es::db::Sql sql :
+         {es::db::Sql("SELECT COUNT(*) FROM images"), es::db::Sql("SELECT COUNT(*) FROM media_choice")}) {
+        auto s = db.prepare(sql);
+        REQUIRE(s.has_value());
+        REQUIRE(s->step().value());
+        CHECK(s->column_int(0) == 0);
+    }
+}
+
 TEST_CASE("Baza klienta: strony biblioteki, rev dopiero po ostatniej stronie, usuniecia i czyszczenie",
           "[fast][client]") {
     const Dir dir;
