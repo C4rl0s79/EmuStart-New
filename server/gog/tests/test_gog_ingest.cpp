@@ -32,12 +32,12 @@ namespace json = boost::json;
 
 namespace {
 
-std::string deflate_text(std::string_view data) {
+std::string deflate_text(std::string_view data, int level = 6) {
     uLongf len = compressBound(static_cast<uLong>(data.size()));
     std::string out(len, '\0');
     REQUIRE(compress2(reinterpret_cast<Bytef*>(out.data()), &len,   // NOLINT(*-reinterpret-cast)
                       reinterpret_cast<const Bytef*>(data.data()),  // NOLINT(*-reinterpret-cast)
-                      static_cast<uLong>(data.size()), 6) == Z_OK);
+                      static_cast<uLong>(data.size()), level) == Z_OK);
     out.resize(len);
     return out;
 }
@@ -1928,6 +1928,36 @@ TEST_CASE("GogVerify: przeglad katalogow, MD5 chunkow, naprawa ponownym pobranie
     CHECK(f.col("SELECT next_run_at FROM jobs WHERE kind = 'gog_verify' AND state = 'queued'") ==
           std::to_string(f.clock + es::srv::gog::GogVerify::kWaitMs));
     CHECK_FALSE(f.executor.run_one(f.clock).value().has_value());  // przed terminem nic nie rusza
+}
+
+TEST_CASE("GogVerify 5c-24: ta sama tresc w dwoch kompresjach GOG nie jest zlym chunkiem",
+          "[fast][gog][verify]") {
+    Fixture f;
+    es::srv::gog::GogVerify verify{f.db, f.store, f.jobs, [&f] { return f.clock; }};
+    f.executor.on(ServerJobKind::gog_verify, [&](es::srv::app::JobContext& c) { return verify.step(c); });
+    // GOG kompresuje tę samą treść różnie w różnych grach: jeden SHA-256, dwa pliki md5c o innych rozmiarach.
+    std::string data;
+    for (int i = 0; i < 200; ++i) {
+        data += "wspolna tresc " + std::to_string(i % 7);
+    }
+    for (const int level : {9, 0}) {
+        const std::string z = deflate_text(data, level);
+        const auto md5c = es::crypto::md5(z);
+        const std::span<const std::uint8_t> bytes{reinterpret_cast<const std::uint8_t*>(z.data()),  // NOLINT
+                                                  z.size()};
+        auto checked = ContentStore::verify_gog_chunk(bytes, md5c, data.size(), std::nullopt);
+        REQUIRE(checked.has_value());
+        REQUIRE(f.store.write_gog_chunk(md5c, bytes).has_value());
+        REQUIRE(f.store.record_gog_chunk(*checked).has_value());
+    }
+    const auto batch = f.store.gog_verify_batch(f.clock, 100, std::uint64_t{1} << 30U).value();
+    REQUIRE(batch.size() == 2);
+    CHECK(batch[0].csize != batch[1].csize);  // każdy plik ze swoim rozmiarem
+
+    REQUIRE(f.jobs.enqueue(ServerJobKind::gog_verify, "", 0, f.clock, f.clock).has_value());
+    f.drain();
+    CHECK(verify.status().value().bad_total == 0);
+    CHECK(f.jobs.list(std::nullopt, ServerJobKind::gog_ingest, 10).value().empty());  // bez pętli pobierania
 }
 
 TEST_CASE("GogVerify 5b-4b: mikrochunek GogGui z trescia w SFC usuniety, inne sieroty zostaja",

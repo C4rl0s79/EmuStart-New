@@ -33,6 +33,24 @@ zatwierdzanie urządzenia. Jedyny wyjątek, opisany w kodzie: akcje wiersza tabe
 wysokość, przy prawej krawędzi, nie wychodzą za okno). Lint w CTest (`lint.qml_buttons`) pilnuje, żeby nie wróciło.
 Test QML: wąskie okno — przyciski GOG w kilku liniach, żaden poza stroną. Czego NIE dotyka: pól tekstowych,
 pozycji list (nawigacja sekcji, tabele), paska podpowiedzi pada i zakładek systemów w trybie TV (to nie przyciski).
+### Plan: 5c-24 — weryfikacja magazynu GOG bez pętli pobierania (2026-12-15)
+
+Zgłoszenie: zadania serwera — Neverwinter Nights Diamond, Enhanced Edition i NWN2 Complete pobierane od nowa co
+~75 s (ponad 100 razy), w dzienniku „zły chunk usunięty, gry do ponownego pobrania: 3”. Przyczyna: GOG kompresuje
+tę samą treść różnie w różnych grach — jeden SHA-256 ma wtedy kilka plików md5c o różnych rozmiarach
+(`chunk_md5c`, w magazynie testowym 164 takie treści). `gog_verify_batch` brał rozmiar z `chunks` (jednej
+postaci), więc drugi plik zawsze miał „zły rozmiar”: chunk usunięty, gry do ponownego pobrania, po pobraniu to
+samo od nowa. Zmiana: każdy plik md5c sprawdzany z własnym rozmiarem (`chunk_md5c.csize`). Test: dwie kompresje
+tej samej treści, weryfikacja bez złych chunków i bez zadań pobierania.
+
+Czego NIE dotyka: wysyłania chunków (wybiera md5c o rozmiarze z `chunks`), naprawy prawdziwie złych chunków,
+licznika `bad_total` (zostaje zawyżony z pętli), GC.
+
+**Wykonanie (2026-12-15):** `ctest -L fast` 687/687; nowy test nie przechodzi bez poprawki i przechodzi z nią;
+clang-tidy i linty bez uwag. Na magazynie testowym (przed usunięciem na prośbę użytkownika): wszystkie 40 259
+chunków GOG mają plik md5c w postaci z `chunks` (wysyłanie), 536 manifestów 38 aktualnych wersji zgodnych z
+magazynem, bez brakujących chunków. Nie sprawdzono: pełnego przebiegu weryfikacji na żywym serwerze po poprawce
+(serwer testowy usunięty, nowy zaczyna od pustego magazynu).
 
 ### Plan: 5c-22 — manifest opisuje chunk tak, jak serwer go wyśle (2026-12-15)
 
