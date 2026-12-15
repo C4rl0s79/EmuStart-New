@@ -39,6 +39,14 @@ Najpierw test, naprawa tylko gdy pokaże błąd: `attrib +r` a odinstalowanie; �
 **Czego NIE dotyka:** model zaufania UAC (`root` od klienta), UI poza wyborem zadania i komunikatami, narzędzia w
 Pythonie, wartość HKLM `EXE` po zmianie wyboru w GUI (zostaje reguła domyślna).
 
+**Wykonanie 5c-38 (2026-12-16):** gałąź `etap5/debt-fixes`. Usunięto `[-klucz]` z `reg_file`; usuwanie pustych kluczy
+HKLM przeniesione do `drop_empty_hklm_keys` (`RegQueryInfoKeyW` + `RegDeleteKeyExW` bez rekurencji, widok wg `wow64`,
+od najgłębszych podkluczy). Krok `hklm` zapisuje w `undo_json` poprzednie wartości (`prev`) i przy odinstalowaniu
+przywraca je zamiast usuwać. `WindowsRegistry::read` ujednolicone z `key_exists` (widok wg `wow64`). `es-elevate`
+odrzuca `drop_keys` przy `remove == false`. Lokalnie: build Debug, testy fast 727/727, `clang-tidy` na 4 zmienionych
+plikach `.cpp` (0 ostrzeżeń), linty sekretów/SQL/QML. **Niesprawdzone:** `drop_empty_hklm_keys` i `WindowsRegistry::read`
+na prawdziwym rejestrze HKLM Windows z podniesieniem UAC na żywo.
+
 ### Plan: 5c-35e — poprawki z niezależnego przeglądu 5c-35 (2026-12-15)
 
 Przegląd `antigravity-advisor` (tylko odczyt) gałęzi `etap5/install-sdb`; ustalenia sprawdzone w kodzie przed zmianą.

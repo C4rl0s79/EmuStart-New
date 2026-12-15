@@ -231,21 +231,56 @@ TEST_CASE("GogFinalizer: odinstalowanie kasuje tylko klucze utworzone przez inst
 
     e.reg.values["hkcu|Software\\Nowy\\Gra|Zapis"] = {RegHive::hkcu, R"(Software\Nowy\Gra)", "Zapis",
                                                       RegType::sz,   "gra zapisała później", false};
+    struct RegCall {
+        std::vector<RegValue> values;
+        bool remove = false;
+        std::vector<RegValue> drop_keys;
+    };
+    std::vector<RegCall> calls;
+    e.fin.set_reg_importer([&](const std::vector<RegValue>& values, bool remove,
+                               const std::vector<RegValue>& drop_keys) -> ClientResult<ElevatedRun> {
+        calls.push_back({values, remove, drop_keys});
+        return ElevatedRun{true, 0, 0};
+    });
     REQUIRE(e.fin.undo("gog:1001", e.app).has_value());
     CHECK(e.reg.removed_keys ==
           std::vector<std::string>{"Software\\Nowy\\Gra"});  // raz, nie przy każdej wartości
     CHECK_FALSE(e.reg.values.contains("hkcu|Software\\Nowy\\Gra|Zapis"));
     CHECK(e.reg.values.contains("hkcu|Software\\Stary|Inna"));  // klucz sprzed instalacji zostaje
     CHECK_FALSE(e.reg.values.contains("hkcu|Software\\Stary|C"));
-    REQUIRE(e.imports.size() == 2);
-    const std::string& un = e.imports.back();
-    const auto drop = un.find("[-HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\GOG.com\\Games\\1001]");
-    REQUIRE(drop != std::string::npos);
-    CHECK(un.find("[-HKEY_LOCAL_MACHINE\\SOFTWARE\\GOG.com\\Games\\1001]") !=
-          std::string::npos);                 // widok natywny
-    CHECK(un.find("\"GAMENAME\"=-") < drop);  // usuwanie wartości przed kasowaniem klucza
-    CHECK(un.find("[-HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Wydawca]") == std::string::npos);  // istniał
-    CHECK(un.find("\"Path\"=-") != std::string::npos);
+    REQUIRE(calls.size() == 1);
+    CHECK(calls[0].remove);
+    const auto has_drop = [&](std::string_view sub, bool wow64) {
+        return std::ranges::any_of(calls[0].drop_keys,
+                                   [&](const RegValue& k) { return k.subkey == sub && k.wow64 == wow64; });
+    };
+    CHECK(has_drop(R"(Software\GOG.com\Games\1001)", true));
+    CHECK(has_drop(R"(Software\GOG.com\Games\1001)", false));  // widok natywny
+    CHECK_FALSE(has_drop(R"(Software\Wydawca)", true));        // istniał przed instalacją
+    CHECK_FALSE(has_drop(R"(Software\Wydawca)", false));
+    CHECK(std::ranges::any_of(calls[0].values, [](const RegValue& v) { return v.name == "Path"; }));
+}
+
+TEST_CASE("GogFinalizer: cofniecie HKLM przywraca poprzednie wartosci zamiast je usuwac",
+          "[fast][client][gog]") {
+    Env e;
+    spit(e.app / "goggame-1001.script", R"({"actions":[
+  {"install":{"action":"setRegistry","arguments":{"root":"HKLM","subkey":"Software\\Wydawca\\Gra","valueName":"Path","valueData":"{app}"}}},
+  {"install":{"action":"setRegistry","arguments":{"root":"HKLM","subkey":"Software\\Wydawca\\Gra","valueName":"Nowa","valueData":"1"}}}
+]})");
+    e.reg.values["hklm|Software\\Wydawca\\Gra|Path"] = {
+        RegHive::hklm, R"(Software\Wydawca\Gra)", "Path", RegType::sz, "stara", false};
+    REQUIRE(e.fin.finalize("gog:1001", e.info()).has_value());
+    REQUIRE(e.imports.size() == 1);
+
+    REQUIRE(e.fin.undo("gog:1001", e.app).has_value());
+    REQUIRE(e.imports.size() == 3);  // 0: zapis, 1: usunięcie nowych, 2: przywrócenie poprzednich
+    const std::string& removed = e.imports[1];
+    const std::string& restored = e.imports[2];
+    CHECK(removed.find("\"Nowa\"=-") != std::string::npos);
+    CHECK(removed.find("\"Path\"=-") == std::string::npos);
+    CHECK(removed.find("[-") == std::string::npos);
+    CHECK(restored.find("\"Path\"=\"stara\"") != std::string::npos);
 }
 
 TEST_CASE("GogFinalizer: redist raz na komputer, odmowa UAC do ponowienia, nieznany pominiety",

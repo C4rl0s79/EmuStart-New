@@ -83,7 +83,13 @@ TEST_CASE("Sesja podniesienia: wpis spoza allowlisty, zla operacja i smieci odrz
     CHECK_FALSE(decode_reg_reply(handle_elevated_request(encode_reg_request(bad, false, {}), h)).has_value());
     const std::vector<RegValue> keys{hklm("Software\\Classes\\exefile", RegType::sz, "")};
     CHECK_FALSE(decode_reg_reply(handle_elevated_request(encode_reg_request({}, true, keys), h)).has_value());
+    // 5c-38: `drop_keys` tylko przy usuwaniu (`remove == true`), nie przy zapisie.
+    const std::vector<RegValue> ok_keys{hklm("Software\\Wydawca\\Gra", RegType::sz, "")};
+    CHECK_FALSE(
+        decode_reg_reply(handle_elevated_request(encode_reg_request({}, false, ok_keys), h)).has_value());
     CHECK(spy.regs.empty());
+    CHECK(decode_reg_reply(handle_elevated_request(encode_reg_request({}, true, ok_keys), h)).has_value());
+    CHECK(spy.regs.size() == 1);
     CHECK_FALSE(decode_reg_reply(handle_elevated_request(R"({"op":"exec","cmd":"cmd.exe"})", h)).has_value());
     CHECK_FALSE(decode_reg_reply(handle_elevated_request("nie json", h)).has_value());
     CHECK_FALSE(
