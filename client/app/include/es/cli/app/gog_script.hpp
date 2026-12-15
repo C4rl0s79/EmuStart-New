@@ -62,6 +62,9 @@ struct ScriptStep {
         save_path,     // `savePath`: folder zapisów (odinstalowanie go nie rusza)
         install_sdb,   // `installSDB`: baza zgodności Windows (`sdbinst`, UAC); `target` = plik, `value` =
                        // GUID
+        execute,       // `Execute` (5c-35): `target` = program z katalogu gry, `source` = katalog roboczy,
+                       // `value` = argumenty, `admin` = `runAsAdmin`
+        read_only,     // `Execute` `{sys}/attrib.exe +r <plik>`: `target` = plik gry
         skipped,       // akcja spoza allowlisty albo warunek; tylko wpis w dzienniku
     };
     Kind kind = Kind::skipped;
@@ -72,6 +75,7 @@ struct ScriptStep {
     std::string section;           // set_ini
     std::string key;               // set_ini
     std::string value;             // set_ini; save_to_file: treść
+    bool admin = false;            // execute: `runAsAdmin`
     RegValue reg;                  // registry
     std::string note;              // skipped: powód
     std::string once;              // `onlyOnce`: klucz akcji (SHA-256 jej JSON-a), pusty bez warunku

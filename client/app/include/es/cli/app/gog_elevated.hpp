@@ -1,10 +1,11 @@
 #pragma once
 
 // Sesja podniesienia na czas instalacji gry GOG (5c-23, ADR 0010): jedno okno UAC, `es-elevate.exe` wykonuje
-// kroki z allowlisty zlecone przez klienta potokiem nazwanym. Polecenia: `redist`, `reg` i `sdb` (5c-35); nic
-// innego.
+// kroki z allowlisty zlecone przez klienta potokiem nazwanym. Polecenia: `redist`, `reg`, `sdb` i `admin`
+// (kroki `Execute`, 5c-35); nic innego.
 
 #include "es/cli/app/enrollment.hpp"
+#include "es/cli/app/gog_exec.hpp"
 #include "es/cli/app/gog_finalizer.hpp"
 #include "es/cli/app/gog_redist.hpp"
 #include "es/cli/app/gog_script.hpp"
@@ -28,6 +29,8 @@ inline constexpr std::size_t kMaxElevatedMessage = std::size_t{1} << 20U;
 [[nodiscard]] std::string encode_reg_request(const std::vector<RegValue>& values, bool remove,
                                              const std::vector<RegValue>& drop_keys);
 // `sdb`: plik `.sdb` (ścieżka bezwzględna; przy `remove` nieużywana) i GUID bazy.
+// `admin`: krok `Execute` (`AdminOp`); `es-elevate` sprawdza go `check_admin_op`.
+[[nodiscard]] std::string encode_admin_request(const AdminOp& op);
 [[nodiscard]] std::string encode_sdb_request(const std::filesystem::path& file, std::string_view guid,
                                              bool remove);
 
@@ -41,6 +44,7 @@ struct ElevatedHandlers {
     std::function<ClientResult<ElevatedRun>(const std::filesystem::path& file, const std::string& guid,
                                             bool remove)>
         sdb;
+    std::function<ClientResult<ElevatedRun>(const AdminOp& op)> admin;
 };
 
 // Sprawdza polecenie (operacja, `id` z tablicy redist, każda wartość i klucz przez `check_reg_value`/
@@ -71,6 +75,7 @@ public:
     [[nodiscard]] RedistOutcome run_redist(std::string_view id);
     [[nodiscard]] ClientResult<ElevatedRun> import_reg(const std::vector<RegValue>& values, bool remove,
                                                        const std::vector<RegValue>& drop_keys);
+    [[nodiscard]] ClientResult<ElevatedRun> run_admin(const AdminOp& op);
     [[nodiscard]] ClientResult<ElevatedRun> run_sdb(const std::filesystem::path& file,
                                                     const std::string& guid, bool remove);
 

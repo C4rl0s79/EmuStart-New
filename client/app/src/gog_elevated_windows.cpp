@@ -236,6 +236,17 @@ RedistOutcome ElevatedSession::run_redist(std::string_view id) {
                  : RedistOutcome{RedistOutcome::Kind::failed, 0, "sesja podniesienia: " + failure_};
 }
 
+ClientResult<ElevatedRun> ElevatedSession::run_admin(const AdminOp& op) {
+    if (state_ == State::declined) {
+        return ElevatedRun{};  // odmowa: jak odrzucone okno UAC
+    }
+    auto reply = call(encode_admin_request(op));
+    if (!reply) {
+        return std::unexpected(ClientError{ClientErrc::disk, "sesja podniesienia: " + failure_});
+    }
+    return decode_reg_reply(*reply);
+}
+
 ClientResult<ElevatedRun> ElevatedSession::run_sdb(const fs::path& file, const std::string& guid,
                                                    bool remove) {
     if (state_ == State::declined) {
@@ -313,6 +324,7 @@ int elevated_main(int argc, wchar_t** argv) {
                           const std::vector<RegValue>& keys) {
         return import_reg_file(tmp, values, remove, keys, run_elevated);
     };
+    handlers.admin = [](const AdminOp& op) { return run_admin_op(op, run_elevated_in); };
     handlers.sdb = [](const fs::path& file, const std::string& guid, bool remove) {
         return run_sdbinst(file, guid, remove, run_elevated);
     };

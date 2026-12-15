@@ -140,6 +140,15 @@ void ClientCore::openSession() {
             }
             return std::nullopt;
         });
+    finalizer_->set_op_runner([this](const app::AdminOp& op) -> app::ClientResult<app::ElevatedRun> {
+        if (!op.admin) {
+            return app::run_admin_op(op, app::run_hidden);
+        }
+        if (auto s = elevated_.lock(); s && s->state() != app::ElevatedSession::State::failed) {
+            return s->run_admin(op);
+        }
+        return app::run_admin_op(op, app::run_elevated_in);
+    });
     finalizer_->set_sdb_runner([this](const fs::path& file, const std::string& guid,
                                       bool remove) -> std::optional<app::ClientResult<app::ElevatedRun>> {
         if (auto s = elevated_.lock(); s && s->state() != app::ElevatedSession::State::failed) {

@@ -59,7 +59,7 @@ TEST_CASE("GOG skrypt: akcje z allowlisty, symbole i warunki", "[fast][client][g
     CHECK(steps[2].value == R"(D:\Gry\Gra)");
     CHECK(steps[3].value == R"($app$ = D:\Gry\Gra\ {x})");
     CHECK(steps[4].kind == ScriptStep::Kind::save_path);
-    CHECK(steps[5].kind == ScriptStep::Kind::skipped);  // Execute: nigdy nie uruchamia programu
+    CHECK(steps[5].kind == ScriptStep::Kind::execute);  // Execute: program z katalogu gry (5c-35)
     CHECK(steps[6].kind == ScriptStep::Kind::skipped);
     CHECK(steps[7].kind == ScriptStep::Kind::set_ini);
     REQUIRE_FALSE(steps[7].once.empty());

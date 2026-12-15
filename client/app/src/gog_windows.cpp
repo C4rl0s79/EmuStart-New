@@ -1,5 +1,6 @@
 // Prawdziwy rejestr, okno UAC i foldery użytkownika dla `GogFinalizer` (Windows API).
 
+#include "es/cli/app/gog_exec.hpp"
 #include "es/cli/app/gog_finalizer.hpp"
 
 #include <windows.h>
@@ -174,7 +175,8 @@ bool already_elevated() {
     return ok;
 }
 
-ElevatedRun launch_elevated(const fs::path& exe, const std::wstring& arguments, int show) {
+ElevatedRun launch_elevated(const fs::path& exe, const std::wstring& arguments, int show,
+                            const fs::path& cwd = {}) {
     SHELLEXECUTEINFOW sei{};
     sei.cbSize = sizeof sei;
     // Bez okna błędu Windows: błąd (np. „Niepoprawna funkcja” z ramdysku) pokazuje klient.
@@ -184,6 +186,8 @@ ElevatedRun launch_elevated(const fs::path& exe, const std::wstring& arguments, 
     const std::wstring file = exe.wstring();
     sei.lpFile = file.c_str();
     sei.lpParameters = arguments.c_str();
+    const std::wstring dir = cwd.wstring();
+    sei.lpDirectory = dir.empty() ? nullptr : dir.c_str();
     sei.nShow = show;
     if (ShellExecuteExW(&sei) == 0 || sei.hProcess == nullptr) {
         const DWORD err = GetLastError();
@@ -261,6 +265,35 @@ std::optional<std::string> authenticode_signer(const fs::path& file, HANDLE h) {
 
 ElevatedRun run_elevated(const fs::path& exe, const std::wstring& arguments) {
     return launch_elevated(exe, arguments, SW_HIDE);
+}
+
+ElevatedRun run_elevated_in(const fs::path& exe, const std::wstring& arguments, const fs::path& cwd) {
+    return launch_elevated(exe, arguments, SW_HIDE, cwd);
+}
+
+ElevatedRun run_hidden(const fs::path& exe, const std::wstring& arguments, const fs::path& cwd) {
+    std::wstring cmdline = L"\"" + exe.wstring() + L"\" " + arguments;
+    STARTUPINFOW si{};
+    si.cb = sizeof si;
+    si.dwFlags = STARTF_USESHOWWINDOW;
+    si.wShowWindow = SW_HIDE;
+    PROCESS_INFORMATION pi{};
+    const std::wstring dir = cwd.wstring();
+    if (CreateProcessW(exe.c_str(), cmdline.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
+                       dir.empty() ? nullptr : dir.c_str(), &si, &pi) == 0) {
+        return {false, 0, static_cast<std::uint32_t>(GetLastError())};
+    }
+    CloseHandle(pi.hThread);
+    // Limit 10 minut: zawieszony skrypt producenta nie blokuje instalacji.
+    const DWORD wait = WaitForSingleObject(pi.hProcess, 10U * 60U * 1000U);
+    DWORD code = 1;
+    if (wait == WAIT_OBJECT_0) {
+        GetExitCodeProcess(pi.hProcess, &code);
+    } else {
+        TerminateProcess(pi.hProcess, 1);
+    }
+    CloseHandle(pi.hProcess);
+    return {true, code};
 }
 
 RedistOutcome run_redist_checked(const fs::path& exe, const std::wstring& arguments, std::string_view id) {

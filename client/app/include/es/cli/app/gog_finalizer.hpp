@@ -57,6 +57,11 @@ using SdbRunner = std::function<std::optional<ClientResult<ElevatedRun>>(
     const std::filesystem::path& file, const std::string& guid, bool remove)>;
 inline constexpr std::uint32_t kMaxSdbBytes = 1024U * 1024U;
 
+struct AdminOp;
+// Krok `Execute` (5c-35): z `admin` przez sesję podniesienia albo własne okno UAC, bez — zwykły proces.
+// Wynik `launched == false` z `kUacCancelled` = odmowa (do ponowienia).
+using OpRunner = std::function<ClientResult<ElevatedRun>(const AdminOp& op)>;
+
 struct RedistResult {
     bool pending = false;  // odmowa UAC: do ponowienia przy kolejnej instalacji
     std::string failure;   // niepusty: redist się nie zainstalował (tekst dla gracza), ponowienie przy NAPRAW
@@ -103,6 +108,7 @@ public:
     void set_redist_runner(RunRedist run) { run_redist_ = std::move(run); }
     void set_reg_importer(RegImporter import) { reg_importer_ = std::move(import); }
     void set_sdb_runner(SdbRunner run) { sdb_runner_ = std::move(run); }
+    void set_op_runner(OpRunner run) { op_runner_ = std::move(run); }
 
 private:
     struct Step {
@@ -119,6 +125,10 @@ private:
     [[nodiscard]] ClientResult<void> put(const std::string& package_id, const Step& step);
     // Krok `sdb` (`pending` → `done`/`failed`; odmowa UAC zostawia `pending` i `hklm_pending`).
     [[nodiscard]] ClientResult<void> sdb_step(const std::string& package_id, Step& st, FinalizeResult& res);
+    // Krok administratora `Execute` (`admin`): jak `sdb_step`.
+    [[nodiscard]] ClientResult<void> admin_step(const std::string& package_id, Step& st, FinalizeResult& res);
+    // Wykonanie przez `op_runner_` z wpisem w dzienniku: true / false (błąd) / nullopt (odmowa UAC).
+    [[nodiscard]] std::optional<bool> run_op(const AdminOp& op, std::vector<std::string>& log);
     [[nodiscard]] ClientResult<void> drop(const std::string& package_id);
     // `reg.exe import` z UAC: plik w nowym katalogu `<root>/data/tmp/<losowy>/`, zapisany i zamknięty, potem
     // uchwyt tylko do odczytu do końca `reg.exe`, treść porównana tuż przed startem. `drop_keys`: klucze do
@@ -143,6 +153,7 @@ private:
     RunRedist run_redist_;
     RegImporter reg_importer_;
     SdbRunner sdb_runner_;
+    OpRunner op_runner_;
 };
 
 // Plik `.reg` z `values` w nowym katalogu `tmp/<losowy>/` (zapis `CREATE_NEW`, potem uchwyt tylko do odczytu

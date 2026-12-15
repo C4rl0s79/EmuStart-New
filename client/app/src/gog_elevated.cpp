@@ -119,6 +119,10 @@ std::string encode_reg_request(const std::vector<RegValue>& values, bool remove,
         {"op", "reg"}, {"values", std::move(vs)}, {"remove", remove}, {"drop_keys", std::move(ks)}});
 }
 
+std::string encode_admin_request(const AdminOp& op) {
+    return json::serialize(json::object{{"op", "admin"}, {"step", admin_op_json(op)}});
+}
+
 std::string encode_sdb_request(const fs::path& file, std::string_view guid, bool remove) {
     return json::serialize(
         json::object{{"op", "sdb"}, {"file", common::utf8_of(file)}, {"guid", guid}, {"remove", remove}});
@@ -163,6 +167,23 @@ std::string handle_elevated_request(std::string_view request, const ElevatedHand
             return refuse("wpis rejestru spoza allowlisty");
         }
         auto run = handlers.reg(*values, remove->as_bool(), *keys);
+        if (!run) {
+            return refuse(run.error().message);
+        }
+        return json::serialize(json::object{
+            {"ok", true}, {"launched", run->launched}, {"exit", run->exit_code}, {"error", run->error}});
+    }
+    if (*op == "admin") {
+        const json::string* step = text_of(*o, "step");
+        auto a = step != nullptr ? admin_op_from(*step) : std::nullopt;
+        if (!a) {
+            return refuse("krok administratora: złe polecenie");
+        }
+        a->admin = true;
+        if (const std::string why = check_admin_op(*a); !why.empty()) {
+            return refuse(why);
+        }
+        auto run = handlers.admin(*a);
         if (!run) {
             return refuse(run.error().message);
         }

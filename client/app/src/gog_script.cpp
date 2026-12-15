@@ -610,6 +610,85 @@ std::string ini_set(std::string_view content, std::string_view section, std::str
     return out;
 }
 
+namespace {
+
+// `Execute` jak EmustartNXT `_execute`: Eksplorator gier Windows pominięty, `attrib +r` na pliku gry, inne
+// programy tylko `.exe`/`.cmd`/`.bat` z katalogu gry. Nieobsługiwany program nie blokuje instalacji.
+template <class Resolve>
+ScriptStep plan_execute(const json::object& args, const ScriptFolders& f, const Resolve& resolve) {
+    const auto trim = [](std::string_view v) {
+        const auto b = v.find_first_not_of(" \t");
+        return b == std::string_view::npos ? std::string{}
+                                           : std::string(v.substr(b, v.find_last_not_of(" \t") - b + 1));
+    };
+    const std::string exe_s = text_of(args, "executable");
+    std::string name = lower(exe_s);
+    std::ranges::replace(name, '\\', '/');
+    name = name.substr(name.rfind('/') == std::string::npos ? 0 : name.rfind('/') + 1);
+    std::string arg = text_of(args, "argument");
+    if (arg.empty()) {
+        arg = text_of(args, "arguments");
+    }
+    const auto skip = [](std::string why) {
+        return ScriptStep{.kind = ScriptStep::Kind::skipped, .note = std::move(why)};
+    };
+    if (exe_s.empty()) {
+        return skip("Execute bez programu");
+    }
+    if (name == "gameux.cmd") {
+        return skip("Execute gameux.cmd (Eksplorator gier Windows)");
+    }
+    const auto in_app = [&](const std::string& s) -> std::optional<fs::path> {
+        if (s.find('{') == std::string::npos) {
+            std::string t = s;
+            std::ranges::replace(t, '/', '\\');
+            const fs::path rel = common::path_of(t);
+            if (rel.is_absolute()) {
+                return std::nullopt;
+            }
+            return (f.app / rel).lexically_normal();
+        }
+        auto p = resolve(s);
+        return p ? std::optional<fs::path>(std::move(*p)) : std::nullopt;
+    };
+    fs::path cwd = f.app;
+    if (const std::string wd = text_of(args, "workingDir"); !wd.empty()) {
+        auto w = in_app(wd);
+        cwd = w && path_inside(*w, f.app) ? *w : fs::path{};
+    }
+    if (name == "attrib.exe" && lower(exe_s).starts_with("{sys}")) {
+        // S.T.A.L.K.E.R.: `attrib +r fsgame.ltx` — plik gry tylko do odczytu.
+        std::string a = trim(arg);
+        if (!lower(a).starts_with("+r ") || cwd.empty()) {
+            return skip("Execute attrib: " + arg);
+        }
+        a = trim(std::string_view(a).substr(3));
+        if (a.size() >= 2 && a.front() == '"' && a.back() == '"') {
+            a = a.substr(1, a.size() - 2);
+        }
+        const fs::path target = (cwd / common::path_of(a)).lexically_normal();
+        if (a.empty() || !path_inside(target, f.app)) {
+            return skip("Execute attrib: plik poza katalogiem gry");
+        }
+        return {.kind = ScriptStep::Kind::read_only, .target = target};
+    }
+    if (name.starts_with("galaxy_") && name.ends_with(".exe")) {
+        return skip("Execute " + name + " (instalator Galaxy, nie uruchamiany)");
+    }
+    const auto exe = in_app(exe_s);
+    const std::string ext = exe ? lower(common::utf8_of(exe->extension())) : "";
+    if (!exe || !path_inside(*exe, f.app) || (ext != ".exe" && ext != ".cmd" && ext != ".bat")) {
+        return skip("Execute: program poza katalogiem gry albo nieobsługiwany: " + exe_s);
+    }
+    return {.kind = ScriptStep::Kind::execute,
+            .source = cwd.empty() ? exe->parent_path() : cwd,
+            .target = *exe,
+            .value = arg,
+            .admin = text_of(args, "runAsAdmin") == "true"};
+}
+
+}  // namespace
+
 ClientResult<std::vector<ScriptStep>> plan_script(std::string_view text, const ScriptFolders& f,
                                                   const std::string& pid, const std::string& language,
                                                   const std::set<std::string>& done_once) {
@@ -750,6 +829,8 @@ ClientResult<std::vector<ScriptStep>> plan_script(std::string_view text, const S
                 st = {.kind = ScriptStep::Kind::skipped,
                       .note = "installSDB: plik poza katalogiem gry, nie .sdb albo zły GUID"};
             }
+        } else if (kind == "Execute" || kind == "execute") {
+            st = plan_execute(args, f, resolve);
         } else {
             st = {.kind = ScriptStep::Kind::skipped, .note = "akcja spoza allowlisty: " + kind};
         }

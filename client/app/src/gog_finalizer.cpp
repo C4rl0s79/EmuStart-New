@@ -1,5 +1,6 @@
 #include "es/cli/app/gog_finalizer.hpp"
 
+#include "es/cli/app/gog_exec.hpp"
 #include "es/common/error_text.hpp"
 #include "es/common/path.hpp"
 #include "es/crypto/random.hpp"
@@ -26,7 +27,8 @@ namespace json = boost::json;
 constexpr std::int64_t kHklmIdx = 900'000;
 constexpr std::int64_t kRedistIdx = 900'001;  // w wierszach zależności `gogr:<id>`
 constexpr std::int64_t kDoneIdx = 1'000'000;
-constexpr std::int64_t kSdbIdx = 900'100;  // + numer bazy w skrypcie
+constexpr std::int64_t kSdbIdx = 900'100;    // + numer bazy w skrypcie
+constexpr std::int64_t kAdminIdx = 900'200;  // + numer kroku administratora `Execute`
 constexpr std::int64_t kRequiresIdx = 2'000'000;
 
 std::unexpected<ClientError> fail(ClientErrc code, std::string message) {
@@ -345,8 +347,9 @@ ClientResult<std::optional<bool>> GogFinalizer::state(const std::string& package
     if (std::ranges::none_of(*all, [](const Step& s) { return s.kind == "done"; })) {
         return std::optional<bool>{};
     }
-    return std::optional<bool>(std::ranges::any_of(
-        *all, [](const Step& s) { return (s.kind == "hklm" || s.kind == "sdb") && s.state == "pending"; }));
+    return std::optional<bool>(std::ranges::any_of(*all, [](const Step& s) {
+        return (s.kind == "hklm" || s.kind == "sdb" || s.kind == "admin") && s.state == "pending";
+    }));
 }
 
 void GogFinalizer::write_log(const std::string& package_id, const std::vector<std::string>& lines) const {
@@ -500,6 +503,40 @@ ClientResult<std::optional<bool>> GogFinalizer::sdb(const fs::path& file, const 
     return std::optional<bool>(true);
 }
 
+std::optional<bool> GogFinalizer::run_op(const AdminOp& op, std::vector<std::string>& log) {
+    const std::string what = "Execute " + common::utf8_of(op.file.filename()) +
+                             (op.kind == AdminOp::Kind::exec ? "" : " (" + admin_op_json(op) + ")");
+    if (!op_runner_) {
+        log.push_back(what + ": pominięte (brak wykonawcy)");
+        return std::optional<bool>(false);
+    }
+    auto ran = op_runner_(op);
+    if (!ran) {
+        log.push_back(what + ": " + ran.error().message);
+        return std::optional<bool>(false);
+    }
+    if (!ran->launched) {
+        log.push_back(what + (ran->error == kUacCancelled
+                                  ? ": odmowa w oknie UAC, do ponowienia"
+                                  : ": Windows nie uruchomił programu, kod " + std::to_string(ran->error)));
+        return ran->error == kUacCancelled ? std::optional<bool>{} : std::optional<bool>(false);
+    }
+    const bool ok = admin_exit_ok(op, ran->exit_code);
+    log.push_back(what + (ok ? "" : ": kod wyjścia ") + (ok ? "" : std::to_string(ran->exit_code)));
+    return std::optional<bool>(ok);
+}
+
+ClientResult<void> GogFinalizer::admin_step(const std::string& package_id, Step& st, FinalizeResult& res) {
+    if (auto r = put(package_id, st); !r) {  // `pending` przed oknem UAC
+        return r;
+    }
+    const auto op = admin_op_from(st.args_json);
+    const std::optional<bool> done = op ? run_op(*op, res.log) : std::optional<bool>(false);
+    st.state = !done ? "pending" : (*done ? "done" : "failed");
+    res.hklm_pending = res.hklm_pending || !done;
+    return put(package_id, st);
+}
+
 ClientResult<void> GogFinalizer::sdb_step(const std::string& package_id, Step& st, FinalizeResult& res) {
     if (auto r = put(package_id, st);
         !r) {  // `pending` przed oknem UAC: przerwanie zostawia krok do ponowienia
@@ -583,6 +620,12 @@ ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, co
                 }
                 continue;
             }
+            if (st.kind == "admin" && st.state == "pending") {
+                if (auto r = admin_step(package_id, st, res); !r) {
+                    return r;
+                }
+                continue;
+            }
             if (st.kind != "hklm" || st.state != "pending") {
                 continue;
             }
@@ -640,6 +683,55 @@ ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, co
         if (const auto text = read_all(info_file, kMaxScriptBytes)) {
             std::ranges::move(compat_layer_steps(*text, info.app), std::back_inserter(plan));
         }
+    }
+
+    // `Execute` (5c-35): skrypt `.cmd` ze znanymi poleceniami → wpisy rejestru i kroki administratora; reszta
+    // jako program (z `runAsAdmin` po HKLM w sesji UAC, bez — w kolejności skryptu).
+    std::vector<AdminOp> admins;
+    {
+        std::vector<ScriptStep> expanded;
+        for (ScriptStep& st : plan) {
+            if (st.kind != ScriptStep::Kind::execute) {
+                expanded.push_back(std::move(st));
+                continue;
+            }
+            const std::string name = common::utf8_of(st.target.filename());
+            const std::string ext = lower(common::utf8_of(st.target.extension()));
+            std::optional<std::vector<CmdStep>> cmd;
+            if ((ext == ".cmd" || ext == ".bat") && fs::is_regular_file(st.target, ec) &&
+                reparse_free(st.target, f)) {
+                if (const auto text = read_all(st.target, 64U * 1024U)) {
+                    cmd = parse_cmd(*text, st.target.parent_path());
+                }
+            }
+            if (!cmd) {
+                AdminOp op{.kind = AdminOp::Kind::exec,
+                           .file = st.target,
+                           .args = st.value,
+                           .cwd = st.source,
+                           .root = info.app,
+                           .admin = st.admin};
+                if (op.admin) {
+                    admins.push_back(std::move(op));
+                } else {
+                    expanded.push_back(std::move(st));
+                }
+                continue;
+            }
+            for (CmdStep& c : *cmd) {
+                if (c.op) {
+                    admins.push_back(std::move(*c.op));
+                } else if (check_reg_value(*c.reg)) {
+                    expanded.push_back({.kind = ScriptStep::Kind::registry, .reg = std::move(*c.reg)});
+                } else {
+                    expanded.push_back(
+                        {.kind = ScriptStep::Kind::skipped,
+                         .note = "Execute " + name + ": wpis rejestru spoza allowlisty " + c.reg->subkey});
+                }
+            }
+            res.log.push_back("Execute " + name + " (" + std::to_string(cmd->size()) + " kroków)");
+        }
+        plan = std::move(expanded);
     }
 
     std::vector<RegValue> hklm;
@@ -801,6 +893,33 @@ ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, co
                 row.kind = "save_path";
                 row.args_json = json::serialize(json::object{{"path", token_of(st.target, f).value_or("")}});
                 break;
+            case ScriptStep::Kind::execute: {
+                // Bez `runAsAdmin` (np. `clean.bat`): od razu, bez UAC, bez cofania.
+                const AdminOp op{.kind = AdminOp::Kind::exec,
+                                 .file = st.target,
+                                 .args = st.value,
+                                 .cwd = st.source,
+                                 .root = info.app,
+                                 .admin = false};
+                row.kind = "exec";
+                row.args_json = admin_op_json(op);
+                row.state = run_op(op, res.log) == std::optional<bool>(true) ? "done" : "failed";
+                break;
+            }
+            case ScriptStep::Kind::read_only: {
+                row.kind = "attrib";
+                row.args_json = json::serialize(json::object{{"file", token_of(st.target, f).value_or("")}});
+                const DWORD attrs = GetFileAttributesW(st.target.c_str());
+                if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_DIRECTORY) != 0 ||
+                    !reparse_free(st.target, f) ||
+                    SetFileAttributesW(st.target.c_str(), attrs | FILE_ATTRIBUTE_READONLY) == 0) {
+                    row.state = "failed";
+                    res.log.push_back("attrib +r: brak pliku " + common::utf8_of(st.target.filename()));
+                } else {
+                    res.log.push_back("attrib +r " + common::utf8_of(st.target.filename()));
+                }
+                break;
+            }
             case ScriptStep::Kind::install_sdb:
                 // Po imporcie HKLM, w tej samej sesji UAC; ścieżka bezwzględna, bo GRAJ ponawia bez katalogu
                 // gry.
@@ -864,6 +983,20 @@ ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, co
             return r;
         }
     }
+    for (std::size_t i = 0; i < admins.size(); ++i) {
+        Step st{kAdminIdx + static_cast<std::int64_t>(i),
+                "admin",
+                admin_op_json(admins[i]),
+                "{}",
+                true,
+                "pending"};
+        if (const auto u = undo_of(admins[i])) {
+            st.undo_json = admin_op_json(*u);
+        }
+        if (auto r = admin_step(package_id, st, res); !r) {
+            return r;
+        }
+    }
     if (auto r = put(package_id, {kDoneIdx, "done", "{}", "{}", false, "done"}); !r) {
         return std::unexpected(std::move(r.error()));
     }
@@ -904,6 +1037,12 @@ ClientResult<std::vector<std::string>> GogFinalizer::undo(const std::string& pac
             if (set && nk != nullptr && nk->is_bool() && nk->as_bool() && allowed_subkey(set->subkey) &&
                 !registry_->remove_user_key(set->subkey)) {
                 log.push_back("HKCU: nie skasowano klucza " + set->subkey);
+            }
+        } else if (st.kind == "admin" && st.state == "done") {
+            if (const auto u = admin_op_from(st.undo_json)) {
+                if (run_op(*u, log) != std::optional<bool>(true)) {
+                    log.emplace_back("krok administratora nie cofnięty: " + st.undo_json);
+                }
             }
         } else if (st.kind == "sdb" && st.state == "done") {
             const json::value* file = args.is_object() ? args.as_object().if_contains("file") : nullptr;
