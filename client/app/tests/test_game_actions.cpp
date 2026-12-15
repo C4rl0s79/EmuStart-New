@@ -5,6 +5,7 @@
 
 #include "es/cli/app/game_actions.hpp"
 #include "es/cli/infra/client_db.hpp"
+#include "es/common/path.hpp"
 #include "es/srv/infra/game_store.hpp"
 #include "es/srv/infra/library_store.hpp"
 
@@ -382,6 +383,27 @@ TEST_CASE("GameActions 5c-17: extras usuniete recznie - czesc do dociagniecia, w
     CHECK(std::ranges::all_of(v.extras_files, [](const app::ExtrasFile& e) { return e.selected; }));
     REQUIRE_OK(c.actions.install_extras(v, {}, {}));
     CHECK(read_file(dir / "manual.pdf") == "podrecznik");
+}
+
+// 5c-26: ścieżka z UTF-8 przez stronę kodową ANSI nie trafiała w plik zapisany przez instalator — extras
+// z polskimi znakami wyglądały na usunięte ręcznie, a ich wpis (z plikami) był kasowany.
+TEST_CASE("GameActions 5c-26: extras z polskimi znakami w nazwie zostaja zainstalowane", "[fast][client]") {
+    Fixture f;
+    fs::create_directories(f.dir.path / "klient" / "data");
+    publish(f, {{"game.exe", {"gra"}}}, "1");
+    publish(f, {{"extras/Ścieżka dźwiękowa.zip", {"muzyka"}}}, "1", 60'000, "gogx:7");
+    const auto game_id = add_game(f, "Gra testowa", std::string("7"));
+    Client c(f);
+    REQUIRE_OK(c.actions.install_extras(c.actions.view(game_id).value(), {}, {}));
+    const fs::path file =
+        c.root.root / "extras" / "Gra" / "extras" / es::common::path_of("Ścieżka dźwiękowa.zip");
+    REQUIRE(read_file(file) == "muzyka");
+
+    const auto v = c.actions.view(game_id).value();
+    CHECK(v.extras_installed);
+    REQUIRE(v.extras_files.size() == 1);
+    CHECK(v.extras_files[0].selected);
+    CHECK(read_file(file) == "muzyka");
 }
 
 TEST_CASE("GameActions 5c-8: DLC - wszystkie przy instalacji, nazwy z indeksu, zmiana wyboru",

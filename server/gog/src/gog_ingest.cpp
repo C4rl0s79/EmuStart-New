@@ -1660,9 +1660,9 @@ JobStep GogIngest::extras(app::JobContext& ctx, const std::string& pid) {
         return retry("baza: " + product.error().message);
     }
     const std::string sub = *product && (*product)->slug ? *(*product)->slug : pid;
-    const fs::path extras_root(std::u8string((*folder)->begin(), (*folder)->end()));
+    const fs::path extras_root = common::path_of(**folder);
     const fs::path dir = extras_root / sub;
-    const fs::path final_path = dir / fs::path(std::u8string(name->begin(), name->end()));
+    const fs::path final_path = dir / common::path_of(*name);
     const fs::path part = fs::path(final_path).concat(".part");
 
     struct Got {

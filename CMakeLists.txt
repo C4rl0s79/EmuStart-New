@@ -62,3 +62,8 @@ add_subdirectory(client)
 if(ES_BUILD_TESTS)
   add_subdirectory(tests)
 endif()
+
+if(WIN32)
+  include(EsUtf8Manifest)
+  es_utf8_manifest_all("${PROJECT_SOURCE_DIR}")
+endif()

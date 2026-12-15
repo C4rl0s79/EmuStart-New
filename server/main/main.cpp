@@ -1,5 +1,6 @@
 // es-server: program konsoli (usługa Windows dochodzi z instalatorem). Ctrl+C, Ctrl+Break i zamknięcie
 // konsoli zatrzymują serwer porządnie.
+#include "es/common/path.hpp"
 #include "es/common/version.hpp"
 #include "es/srv/main/config.hpp"
 #include "es/srv/main/server.hpp"
@@ -58,7 +59,7 @@ int run(const std::vector<std::filesystem::path>& args) {
     }
     const auto cfg = es::srv::main::load_config(config);
     if (!cfg) {
-        std::cerr << "es-server: konfiguracja " << config.string() << ": " << cfg.error() << '\n';
+        std::cerr << "es-server: konfiguracja " << es::common::utf8_of(config) << ": " << cfg.error() << '\n';
         return 1;
     }
     auto server = es::srv::main::Server::start(*cfg);

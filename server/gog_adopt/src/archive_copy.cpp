@@ -1,5 +1,6 @@
 #include "es/srv/gog_adopt/archive_copy.hpp"
 
+#include "es/common/path.hpp"
 #include "es/crypto/hash.hpp"
 
 #include <algorithm>
@@ -54,7 +55,7 @@ ArchiveResult<CopyResult> archive_copy(const GogGuiArchive& source, const fs::pa
     };
     std::error_code ec;
     if (fs::exists(target, ec) || ec) {
-        return fail("cel już istnieje: " + target.string());
+        return fail("cel już istnieje: " + common::utf8_of(target));
     }
     if (inside(target, source.root())) {
         return fail("cel leży w archiwum źródłowym");
@@ -166,7 +167,7 @@ ArchiveResult<CopyResult> archive_copy(const GogGuiArchive& source, const fs::pa
             continue;
         }
         if (!copy_one(from, target / from.lexically_relative(source.root()))) {
-            return fail("kopiowanie chunka " + from.filename().string());
+            return fail("kopiowanie chunka " + common::utf8_of(from.filename()));
         }
         ++out.chunks.files;
         out.chunks.bytes += csize;

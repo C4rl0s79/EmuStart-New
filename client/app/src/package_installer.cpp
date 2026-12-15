@@ -3,6 +3,7 @@
 #include "es/cli/app/gog_script.hpp"
 #include "es/cli/infra/package_files.hpp"
 #include "es/common/error_text.hpp"
+#include "es/common/path.hpp"
 #include "es/crypto/hex.hpp"
 #include "es/manifest/canonical.hpp"
 #include "es/manifest/inflate.hpp"
@@ -121,13 +122,7 @@ mf::Selection selection_of(const std::string& text) {
 }
 
 fs::path file_in(const fs::path& dir, const std::string& rel) {
-    return dir / fs::path(std::u8string(rel.begin(), rel.end())).make_preferred();
-}
-
-// Nazwa pliku jako UTF-8 (ścieżka względna dla `local_chunk`).
-std::string utf8_name(const fs::path& p) {
-    const std::u8string u = p.filename().u8string();
-    return {u.begin(), u.end()};
+    return dir / common::path_of(rel).make_preferred();
 }
 
 // R4-07 (T-38): żaden istniejący składnik ścieżki `p` — od katalogu gier (rodzic `dir`) przez katalog gry do
@@ -380,7 +375,7 @@ ClientResult<void> build_file(Session& session, const Resolved& r, const mf::Fil
                 if (bit(prior, i)) {
                     // Chunk z poprzedniego przebiegu: tylko gdy bajty w pliku się zgadzają (T-39).
                     have = local_chunk(tmp.parent_path(), cp.chunk,
-                                       mf::LocalSource{utf8_name(tmp), cp.chunk.offset})
+                                       mf::LocalSource{common::utf8_of(tmp.filename()), cp.chunk.offset})
                                .has_value();
                 }
                 if (!have && cp.local) {
@@ -540,7 +535,7 @@ ClientResult<void> PackageInstaller::install(const std::string& package_id, cons
     if (!done) {
         return from_db(done.error());
     }
-    const fs::path dir = root_.root / fs::path(rel_dir).make_preferred();
+    const fs::path dir = root_.root / common::path_of(rel_dir).make_preferred();
 
     // Pliki gotowe z poprzedniego przebiegu sprawdzane z treści (T-39); reszta liczy się do miejsca (T-44).
     std::vector<mf::FilePlan> todo;
@@ -651,7 +646,7 @@ ClientResult<std::optional<std::string>> PackageInstaller::state_of(const std::s
 }
 
 fs::path PackageInstaller::dir_of(const infra::InstalledPackage& package) const {
-    return root_.root / fs::path(package.rel_dir).make_preferred();
+    return root_.root / common::path_of(package.rel_dir).make_preferred();
 }
 
 ClientResult<std::vector<std::string>> PackageInstaller::verify(const std::string& package_id) {
@@ -659,7 +654,7 @@ ClientResult<std::vector<std::string>> PackageInstaller::verify(const std::strin
     if (!pkg) {
         return std::unexpected(std::move(pkg.error()));
     }
-    const fs::path dir = root_.root / fs::path(pkg->first.rel_dir).make_preferred();
+    const fs::path dir = root_.root / common::path_of(pkg->first.rel_dir).make_preferred();
     std::vector<std::string> bad;
     for (const mf::File& f : pkg->second.files) {
         if (f.has_flag(api::FileFlag::keep) || f.has_flag(api::FileFlag::support)) {
@@ -681,8 +676,8 @@ ClientResult<void> PackageInstaller::relocate(const std::string& package_id, con
     if (!pkg) {
         return std::unexpected(std::move(pkg.error()));
     }
-    const fs::path from = root_.root / fs::path(pkg->first.rel_dir).make_preferred();
-    const fs::path to = root_.root / fs::path(rel_dir).make_preferred();
+    const fs::path from = root_.root / common::path_of(pkg->first.rel_dir).make_preferred();
+    const fs::path to = root_.root / common::path_of(rel_dir).make_preferred();
     if (from == to) {
         return {};
     }
@@ -729,7 +724,7 @@ ClientResult<void> PackageInstaller::uninstall(const std::string& package_id) {
     if (!pkg) {
         return std::unexpected(std::move(pkg.error()));
     }
-    const fs::path dir = root_.root / fs::path(pkg->first.rel_dir).make_preferred();
+    const fs::path dir = root_.root / common::path_of(pkg->first.rel_dir).make_preferred();
     // Najpierw wszystkie ścieżki: odmowa zanim cokolwiek zostanie usunięte (R4-07).
     for (const mf::File& f : pkg->second.files) {
         for (const char* suffix : {"", ".es-part", ".es-new"}) {
@@ -834,7 +829,7 @@ ClientResult<void> PackageInstaller::update_once(const std::string& package_id, 
     if (chosen == nullptr && r->index_sha == pkg->first.index_sha256) {
         return {};  // już bieżąca wersja
     }
-    const fs::path dir = root_.root / fs::path(pkg->first.rel_dir).make_preferred();
+    const fs::path dir = root_.root / common::path_of(pkg->first.rel_dir).make_preferred();
     // Plik usunięty ręcznie z dysku liczy się jako brakujący: plan go dociągnie (5c-17).
     std::erase_if(pkg->second.files, [&](const mf::File& f) {
         std::error_code ec;
@@ -905,7 +900,7 @@ ClientResult<void> PackageInstaller::replay(const std::string& package_id, std::
     if (!*found) {
         return fail(ClientErrc::protocol, "dziennik aktualizacji bez pakietu " + package_id);
     }
-    const fs::path dir = root_.root / fs::path((*found)->rel_dir).make_preferred();
+    const fs::path dir = root_.root / common::path_of((*found)->rel_dir).make_preferred();
     auto steps = store_.pending_steps(job_id);
     if (!steps) {
         return from_db(steps.error());
