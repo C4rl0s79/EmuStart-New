@@ -13,6 +13,9 @@ Window {
     color: Theme.background
 
     property int section: 0
+    // Otwarta sekcja odświeża się sama (AdminState.showSection), bez przycisku „Odśwież”.
+    onSectionChanged: AdminState.showSection(sections[section].key)
+    Component.onCompleted: AdminState.showSection(sections[section].key)
     readonly property var sections: [
         {key: "requests", label: "Zgłoszenia"}, {key: "users", label: "Konta"}, {key: "codes", label: "Kody"},
         {key: "devices", label: "Urządzenia"}, {key: "jobs", label: "Zadania"}, {key: "settings", label: "Ustawienia"},
@@ -145,25 +148,17 @@ Window {
             font.pixelSize: 24
         }
 
-        Row {
+        ActionButton {
             id: tools
             anchors.right: parent.right
-            spacing: 10
-            Rectangle {
-                visible: root.sections[root.section].key === "jobs"
-                width: gcLabel.implicitWidth + 24; height: 32; radius: 6; color: Theme.secondary
-                Text { id: gcLabel; anchors.centerIn: parent; text: "URUCHOM GC"; color: Theme.primaryInk; font.family: Theme.displayFont; font.pixelSize: 13 }
-                MouseArea { anchors.fill: parent; onClicked: AdminState.startGc() }
-            }
-            Rectangle {
-                width: refreshLabel.implicitWidth + 24; height: 32; radius: 6; color: Theme.surfaceRaised
-                Text { id: refreshLabel; anchors.centerIn: parent; text: "Odśwież"; color: Theme.text; font.family: Theme.bodyFont; font.pixelSize: 14 }
-                MouseArea { anchors.fill: parent; onClicked: AdminState.refresh(root.sections[root.section].key) }
-            }
+            visible: root.sections[root.section].key === "jobs"
+            text: "URUCHOM GC"; primary: false; size: 13
+            onActivated: AdminState.startGc()
         }
 
         NewUserForm {
             id: newUser
+            width: parent.width
             visible: root.sections[root.section].key === "users"
             anchors.top: heading.bottom
             anchors.topMargin: 16
@@ -171,52 +166,64 @@ Window {
 
         NewRootForm {
             id: newRoot
+            width: parent.width
             visible: root.sections[root.section].key === "roots"
             anchors.top: heading.bottom
             anchors.topMargin: 16
         }
 
-        Text {
+        Column {  // nowy kod: tekst do zaznaczenia i przycisk kopiowania linku (link wkleja się w kliencie)
             id: newCode
             objectName: "newCode"
             visible: root.sections[root.section].key === "codes" && AdminState.newCode.link !== undefined
             anchors.top: heading.bottom
             anchors.topMargin: 16
             width: parent.width
-            wrapMode: Text.WrapAnywhere
-            text: visible ? "Nowy kod: " + AdminState.newCode.code + " (ważny do " + AdminState.newCode.expires
-                            + ")\nLink do klienta: " + AdminState.newCode.link : ""
-            color: Theme.text
-            font.family: Theme.bodyFont
-            font.pixelSize: 15
-            textFormat: Text.PlainText
+            spacing: 8
+            TextEdit {
+                objectName: "newCodeText"
+                width: parent.width
+                readOnly: true
+                selectByMouse: true
+                wrapMode: TextEdit.WrapAnywhere
+                text: newCode.visible ? "Nowy kod: " + AdminState.newCode.code + " (ważny do "
+                                        + AdminState.newCode.expires + ")\nLink do klienta: " + AdminState.newCode.link : ""
+                color: Theme.text
+                selectionColor: Theme.primary
+                selectedTextColor: Theme.primaryInk
+                font.family: Theme.bodyFont
+                font.pixelSize: 15
+                textFormat: TextEdit.PlainText
+            }
+            TextEdit {  // niewidoczny nośnik schowka: QML nie ma innego dostępu do schowka
+                id: linkClip
+                visible: false
+                text: newCode.visible ? AdminState.newCode.link : ""
+            }
+            ActionButton {
+                id: copyLink
+                objectName: "copyLink"
+                property bool copied: false
+                text: copied ? "SKOPIOWANO" : "KOPIUJ LINK"; size: 13
+                onActivated: { linkClip.selectAll(); linkClip.copy(); copied = true }
+                Connections { target: AdminState; function onNewCodeChanged() { copyLink.copied = false } }
+            }
         }
 
-        Rectangle {  // Extras GOG: liczba i rozmiar czekających + przełącznik filtra
+        ActionButton {  // Extras GOG: liczba i rozmiar czekających + przełącznik filtra
             id: extrasFilter
             objectName: "extrasFilter"
             visible: root.sections[root.section].key === "gogextras"
             anchors.top: heading.bottom
             anchors.topMargin: 16
-            width: filterLabel.implicitWidth + 24; height: visible ? 40 : 0; radius: 6
-            color: root.onlyPending && root.pendingExtras.length > 0 ? Theme.primary : Theme.surfaceRaised
-            Text {
-                id: filterLabel
-                objectName: "extrasFilterText"
-                anchors.centerIn: parent
-                text: root.pendingExtras.length === 0
-                      ? "Nic nie czeka na decyzję"
-                      : "Czeka na decyzję: " + root.pendingExtras.length + ", " + AdminState.sizeText(root.pendingBytes)
-                        + (root.onlyPending ? "  —  POKAŻ WSZYSTKIE" : "  —  TYLKO CZEKAJĄCE")
-                color: root.onlyPending && root.pendingExtras.length > 0 ? Theme.primaryInk : Theme.text
-                font.family: Theme.displayFont
-                font.pixelSize: 14
-                textFormat: Text.PlainText
-            }
-            MouseArea {
-                anchors.fill: parent
-                onClicked: { root.onlyPending = !root.onlyPending; var t = pages.itemAt(root.section); if (t) t.currentRow = 0 }
-            }
+            height: visible ? implicitHeight : 0
+            size: 14
+            primary: root.onlyPending && root.pendingExtras.length > 0
+            text: root.pendingExtras.length === 0
+                  ? "Nic nie czeka na decyzję"
+                  : "Czeka na decyzję: " + root.pendingExtras.length + ", " + AdminState.sizeText(root.pendingBytes)
+                    + (root.onlyPending ? "  —  POKAŻ WSZYSTKIE" : "  —  TYLKO CZEKAJĄCE")
+            onActivated: { root.onlyPending = !root.onlyPending; var t = pages.itemAt(root.section); if (t) t.currentRow = 0 }
         }
 
         Rectangle {  // wyszukiwanie w liście gier GOG (ok. 900 pozycji)

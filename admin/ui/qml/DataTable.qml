@@ -118,6 +118,8 @@ FocusScope {
                     }
                 }
             }
+            // Wyjątek od `ButtonRow`: akcje wiersza w jednej linii wiersza tabeli (stała wysokość), przy prawej krawędzi
+            // tabeli — nie wychodzą za okno; 1–3 krótkie akcje.
             Row {
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.right: parent.right
@@ -126,27 +128,17 @@ FocusScope {
                 visible: !table.actionsOnCurrentRow || rowItem.current
                 Repeater {
                     model: table.actions(rowItem.modelData)
-                    Rectangle {
+                    ActionButton {
                         required property var modelData
                         required property int index
                         objectName: "action_" + modelData.label
                         readonly property bool selected: rowItem.current && table.currentAction === index
-                        width: actionLabel.implicitWidth + 24
-                        height: 30
-                        radius: 6
-                        color: modelData.primary ? Theme.primary : Theme.secondary
-                        border.color: selected && table.activeFocus ? Theme.text : "transparent"
-                        border.width: 2
-                        Text {
-                            textFormat: Text.PlainText
-                            id: actionLabel
-                            anchors.centerIn: parent
-                            text: modelData.label
-                            color: Theme.primaryInk
-                            font.family: Theme.displayFont
-                            font.pixelSize: 13
-                        }
-                        MouseArea { anchors.fill: parent; onClicked: modelData.run() }
+                        marked: selected && table.activeFocus
+                        activeFocusOnTab: false
+                        primary: modelData.primary === true
+                        text: modelData.label
+                        size: 13
+                        onActivated: modelData.run()
                     }
                 }
             }

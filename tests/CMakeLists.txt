@@ -44,4 +44,11 @@ if(Python3_Interpreter_FOUND)
   add_test(NAME lint.qml_text_selftest
     COMMAND "${Python3_EXECUTABLE}" -I "${PROJECT_SOURCE_DIR}/tools/check_qml_text.py" --selftest)
   set_tests_properties(lint.qml_text_selftest PROPERTIES LABELS fast TIMEOUT 60)
+  # QML: jeden przycisk (ActionButton) i jeden rząd przycisków (ButtonRow, zawija) w kliencie i panelu.
+  add_test(NAME lint.qml_buttons
+    COMMAND "${Python3_EXECUTABLE}" -I "${PROJECT_SOURCE_DIR}/tools/check_qml_buttons.py" "${PROJECT_SOURCE_DIR}")
+  set_tests_properties(lint.qml_buttons PROPERTIES LABELS fast TIMEOUT 60)
+  add_test(NAME lint.qml_buttons_selftest
+    COMMAND "${Python3_EXECUTABLE}" -I "${PROJECT_SOURCE_DIR}/tools/check_qml_buttons.py" --selftest)
+  set_tests_properties(lint.qml_buttons_selftest PROPERTIES LABELS fast TIMEOUT 60)
 endif()

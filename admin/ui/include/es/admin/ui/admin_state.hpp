@@ -108,6 +108,9 @@ public:
     [[nodiscard]] QString lastAction() const { return last_action_; }
 
     Q_INVOKABLE void refresh(const QString& section);
+    // Otwarta sekcja: odświeżana sama co `kShownRefreshMs`, bez przycisku (zmiany przychodzą też spoza
+    // panelu).
+    Q_INVOKABLE void showSection(const QString& section);
     Q_INVOKABLE void decide(qint64 requestId, bool allow);
     Q_INVOKABLE void createUser(const QString& login, const QString& password, bool admin);
     Q_INVOKABLE void setDisabled(qint64 userId, bool disabled);
@@ -184,6 +187,8 @@ private:
     std::map<qint64, Track> track_;        // zadanie → początek bieżącej fazy (szacunek czasu)
     std::map<QString, qint64> refreshed_;  // sekcja → ostatnie odświeżenie na żywo (ms)
     QTimer tick_;
+    QTimer shown_tick_;
+    QString shown_;
     int pending_ = 0;  // wywołania wysłane do wątku roboczego, jeszcze nie zakończone
     QString last_action_;
     QThread worker_;

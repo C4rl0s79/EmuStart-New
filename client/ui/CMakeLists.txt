@@ -20,6 +20,7 @@ qt_add_qml_module(es_ui
     src/library_model.cpp
   QML_FILES
     qml/ActionButton.qml
+    qml/ButtonRow.qml
     qml/CoverTile.qml
     qml/DeviceApproval.qml
     qml/EnrollScreen.qml

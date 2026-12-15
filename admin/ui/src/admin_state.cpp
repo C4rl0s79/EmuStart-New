@@ -392,6 +392,26 @@ signals:
 AdminState::AdminState(QObject* parent) : QObject(parent) {
     tick_.setInterval(1000);
     connect(&tick_, &QTimer::timeout, this, &AdminState::rebuildActivity);
+    // Każda sekcja na żywo: urządzenia po rejestracji klienta, kody po użyciu, konta, ustawienia — nie tylko
+    // to, co zgłasza zdarzenie. Ciche (bez paska „Czekam na serwer”), pomijane, gdy trwa inne wywołanie.
+    shown_tick_.setInterval(2000);
+    connect(&shown_tick_, &QTimer::timeout, this, [this] {
+        if (core_ != nullptr && pending_ == 0 && !shown_.isEmpty()) {
+            QMetaObject::invokeMethod(
+                core_, [c = core_, s = shown_] { c->refresh(s); }, Qt::QueuedConnection);
+        }
+    });
+}
+
+void AdminState::showSection(const QString& section) {
+    shown_ = section;
+    if (core_ == nullptr) {  // testy QML: bez serwera
+        last_action_ = QStringLiteral("show:") + section;
+        emit lastActionChanged();
+        return;
+    }
+    refresh(section);
+    shown_tick_.start();
 }
 
 QString AdminState::autoDownloadText(int mode) {

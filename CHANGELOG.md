@@ -5,6 +5,34 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-25 — kopiowanie linku rejestracji w panelu (2026-12-15)
+
+Zgłoszenie: w panelu nie da się skopiować nowego kodu ani linku rejestracji, a klient przyjmuje tylko pełny link
+(z odciskiem klucza serwera). Zmiana: tekst kodu i linku do zaznaczenia myszą (`TextEdit` tylko do odczytu) i
+przycisk „KOPIUJ LINK” (schowek przez niewidoczny `TextEdit`, bez kodu C++); po nowym kodzie napis wraca do
+„KOPIUJ LINK”.
+
+Czego NIE dotyka: tworzenia kodów, ekranu rejestracji w kliencie, innych tabel panelu.
+
+Dopisane (zgłoszenie: lista urządzeń się nie odświeża, a przycisk „Odśwież” miał zniknąć): na żywo odświeżały się
+tylko sekcje zależne od zadań (`job.progress`) i zgłoszenia (zdarzenie), a przycisk zostawiono „jako zapasowy”
+(5c z 2026-12-10). Urządzenia po rejestracji klienta, stan kodów, konta, ustawienia i katalogi zmieniają się poza
+panelem i bez zdarzenia — wymagały przycisku. Zmiana dla wszystkich sekcji naraz: otwarta sekcja odświeża się sama
+co 2 s (cicho, pomijane przy trwającym wywołaniu; po zerwaniu połączenia to samo wywołanie łączy ponownie),
+przycisk „Odśwież” usunięty. Klient: przycisku odświeżania nie ma (sprawdzone grep). Test QML: zmiana sekcji
+zgłasza ją do odświeżania, w oknie nie ma „Odśwież”.
+
+Dopisane (zgłoszenie: przyciski GOG w panelu ucięte za oknem; zawijanie zrobiono w 5e-11 tylko na ekranie gry w
+kliencie): w panelu było sześć ręcznych odmian przycisku (`Rectangle` + `Text` + `MouseArea`) i rzędy `Row`, które
+nie zawijają; w kliencie `Row` z przyciskami w oknie wyboru i zatwierdzaniu urządzenia. Nowy lint
+`tools/check_qml_buttons.py` przed zmianą: 14 miejsc. Zmiana dla wszystkich naraz: jeden przycisk `ActionButton`
+(moduł EmuStart, używany też przez panel; `marked` dla zaznaczenia z nawigacji rodzica, wysokość jako
+`implicitHeight`) i jeden rząd `ButtonRow` (Flow — zawija). Panel: przyciski GOG, logowanie GOG, URUCHOM GC,
+KOPIUJ LINK, filtr extras, formularze kont i katalogów, akcje wierszy tabeli. Klient: ekran gry, okno wyboru,
+zatwierdzanie urządzenia. Jedyny wyjątek, opisany w kodzie: akcje wiersza tabeli w jednej linii wiersza (stała
+wysokość, przy prawej krawędzi, nie wychodzą za okno). Lint w CTest (`lint.qml_buttons`) pilnuje, żeby nie wróciło.
+Test QML: wąskie okno — przyciski GOG w kilku liniach, żaden poza stroną. Czego NIE dotyka: pól tekstowych,
+pozycji list (nawigacja sekcji, tabele), paska podpowiedzi pada i zakładek systemów w trybie TV (to nie przyciski).
 ### Plan: 5c-24 — weryfikacja magazynu GOG bez pętli pobierania (2026-12-15)
 
 Zgłoszenie: zadania serwera — Neverwinter Nights Diamond, Enhanced Edition i NWN2 Complete pobierane od nowa co
