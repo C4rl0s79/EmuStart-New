@@ -22,6 +22,18 @@ co 2 s (cicho, pomijane przy trwającym wywołaniu; po zerwaniu połączenia to 
 przycisk „Odśwież” usunięty. Klient: przycisku odświeżania nie ma (sprawdzone grep). Test QML: zmiana sekcji
 zgłasza ją do odświeżania, w oknie nie ma „Odśwież”.
 
+Dopisane (zgłoszenie: przyciski GOG w panelu ucięte za oknem; zawijanie zrobiono w 5e-11 tylko na ekranie gry w
+kliencie): w panelu było sześć ręcznych odmian przycisku (`Rectangle` + `Text` + `MouseArea`) i rzędy `Row`, które
+nie zawijają; w kliencie `Row` z przyciskami w oknie wyboru i zatwierdzaniu urządzenia. Nowy lint
+`tools/check_qml_buttons.py` przed zmianą: 14 miejsc. Zmiana dla wszystkich naraz: jeden przycisk `ActionButton`
+(moduł EmuStart, używany też przez panel; `marked` dla zaznaczenia z nawigacji rodzica, wysokość jako
+`implicitHeight`) i jeden rząd `ButtonRow` (Flow — zawija). Panel: przyciski GOG, logowanie GOG, URUCHOM GC,
+KOPIUJ LINK, filtr extras, formularze kont i katalogów, akcje wierszy tabeli. Klient: ekran gry, okno wyboru,
+zatwierdzanie urządzenia. Jedyny wyjątek, opisany w kodzie: akcje wiersza tabeli w jednej linii wiersza (stała
+wysokość, przy prawej krawędzi, nie wychodzą za okno). Lint w CTest (`lint.qml_buttons`) pilnuje, żeby nie wróciło.
+Test QML: wąskie okno — przyciski GOG w kilku liniach, żaden poza stroną. Czego NIE dotyka: pól tekstowych,
+pozycji list (nawigacja sekcji, tabele), paska podpowiedzi pada i zakładek systemów w trybie TV (to nie przyciski).
+
 ### Plan: 5c-22 — manifest opisuje chunk tak, jak serwer go wyśle (2026-12-15)
 
 Zgłoszenie: Dying Light „chunk pliku DW/SpeechEn.pak: size_mismatch”. Przyczyna: magazyn trzyma treść o danym

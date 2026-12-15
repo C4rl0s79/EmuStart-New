@@ -148,20 +148,17 @@ Window {
             font.pixelSize: 24
         }
 
-        Row {
+        ActionButton {
             id: tools
             anchors.right: parent.right
-            spacing: 10
-            Rectangle {
-                visible: root.sections[root.section].key === "jobs"
-                width: gcLabel.implicitWidth + 24; height: 32; radius: 6; color: Theme.secondary
-                Text { id: gcLabel; anchors.centerIn: parent; text: "URUCHOM GC"; color: Theme.primaryInk; font.family: Theme.displayFont; font.pixelSize: 13 }
-                MouseArea { anchors.fill: parent; onClicked: AdminState.startGc() }
-            }
+            visible: root.sections[root.section].key === "jobs"
+            text: "URUCHOM GC"; primary: false; size: 13
+            onActivated: AdminState.startGc()
         }
 
         NewUserForm {
             id: newUser
+            width: parent.width
             visible: root.sections[root.section].key === "users"
             anchors.top: heading.bottom
             anchors.topMargin: 16
@@ -169,6 +166,7 @@ Window {
 
         NewRootForm {
             id: newRoot
+            width: parent.width
             visible: root.sections[root.section].key === "roots"
             anchors.top: heading.bottom
             anchors.topMargin: 16
@@ -202,52 +200,30 @@ Window {
                 visible: false
                 text: newCode.visible ? AdminState.newCode.link : ""
             }
-            Rectangle {
+            ActionButton {
                 id: copyLink
                 objectName: "copyLink"
                 property bool copied: false
-                width: copyLabel.implicitWidth + 24; height: 40; radius: 6; color: Theme.primary
-                border.color: activeFocus ? Theme.text : "transparent"; border.width: 2
-                activeFocusOnTab: true
-                function copy() { linkClip.selectAll(); linkClip.copy(); copied = true }
-                Keys.onReturnPressed: copy()
-                Text {
-                    id: copyLabel
-                    anchors.centerIn: parent
-                    text: copyLink.copied ? "SKOPIOWANO" : "KOPIUJ LINK"
-                    color: Theme.primaryInk; font.family: Theme.displayFont; font.pixelSize: 13
-                    textFormat: Text.PlainText
-                }
-                MouseArea { anchors.fill: parent; onClicked: copyLink.copy() }
+                text: copied ? "SKOPIOWANO" : "KOPIUJ LINK"; size: 13
+                onActivated: { linkClip.selectAll(); linkClip.copy(); copied = true }
                 Connections { target: AdminState; function onNewCodeChanged() { copyLink.copied = false } }
             }
         }
 
-        Rectangle {  // Extras GOG: liczba i rozmiar czekających + przełącznik filtra
+        ActionButton {  // Extras GOG: liczba i rozmiar czekających + przełącznik filtra
             id: extrasFilter
             objectName: "extrasFilter"
             visible: root.sections[root.section].key === "gogextras"
             anchors.top: heading.bottom
             anchors.topMargin: 16
-            width: filterLabel.implicitWidth + 24; height: visible ? 40 : 0; radius: 6
-            color: root.onlyPending && root.pendingExtras.length > 0 ? Theme.primary : Theme.surfaceRaised
-            Text {
-                id: filterLabel
-                objectName: "extrasFilterText"
-                anchors.centerIn: parent
-                text: root.pendingExtras.length === 0
-                      ? "Nic nie czeka na decyzję"
-                      : "Czeka na decyzję: " + root.pendingExtras.length + ", " + AdminState.sizeText(root.pendingBytes)
-                        + (root.onlyPending ? "  —  POKAŻ WSZYSTKIE" : "  —  TYLKO CZEKAJĄCE")
-                color: root.onlyPending && root.pendingExtras.length > 0 ? Theme.primaryInk : Theme.text
-                font.family: Theme.displayFont
-                font.pixelSize: 14
-                textFormat: Text.PlainText
-            }
-            MouseArea {
-                anchors.fill: parent
-                onClicked: { root.onlyPending = !root.onlyPending; var t = pages.itemAt(root.section); if (t) t.currentRow = 0 }
-            }
+            height: visible ? implicitHeight : 0
+            size: 14
+            primary: root.onlyPending && root.pendingExtras.length > 0
+            text: root.pendingExtras.length === 0
+                  ? "Nic nie czeka na decyzję"
+                  : "Czeka na decyzję: " + root.pendingExtras.length + ", " + AdminState.sizeText(root.pendingBytes)
+                    + (root.onlyPending ? "  —  POKAŻ WSZYSTKIE" : "  —  TYLKO CZEKAJĄCE")
+            onActivated: { root.onlyPending = !root.onlyPending; var t = pages.itemAt(root.section); if (t) t.currentRow = 0 }
         }
 
         Rectangle {  // wyszukiwanie w liście gier GOG (ok. 900 pozycji)

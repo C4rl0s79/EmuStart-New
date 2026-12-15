@@ -3,10 +3,9 @@ import QtQuick.Dialogs
 import EmuStart
 
 // Nowy korzeń biblioteki: rodzaj (GOG albo ROM-y) i ścieżka na dysku serwera. Reguły ścieżki sprawdza serwer.
-Row {
+ButtonRow {
     id: form
     spacing: 12
-    height: 44
     property string kind: "roms"
     property int rootsBefore: -1  // liczba korzeni przy DODAJ; pole czyszczone, gdy lista urośnie
 
@@ -29,24 +28,20 @@ Row {
     }
 
     Text {
-        anchors.verticalCenter: parent.verticalCenter
+        height: 40; verticalAlignment: Text.AlignVCenter
         text: "Rodzaj:"; color: Theme.textMuted; font.family: Theme.bodyFont; font.pixelSize: 15
     }
     // Dwa przyciski wyboru: zaznaczony wypełniony kolorem i z ●.
     Repeater {
         model: [{key: "roms", label: "ROM-y"}, {key: "gog", label: "GOG"}]
-        Rectangle {
+        ActionButton {
             required property var modelData
             readonly property bool selected: form.kind === modelData.key
             objectName: "rootKind_" + modelData.key
-            width: kindLabel.implicitWidth + 24; height: 40; radius: 6
-            color: selected ? Theme.secondary : Theme.surface
-            border.color: activeFocus ? Theme.focusRing : Theme.surfaceRaised; border.width: 2
-            activeFocusOnTab: true
-            Keys.onSpacePressed: form.kind = modelData.key
-            Keys.onReturnPressed: form.kind = modelData.key
-            Text { id: kindLabel; anchors.centerIn: parent; text: (parent.selected ? "● " : "○ ") + modelData.label; color: Theme.text; font.family: Theme.bodyFont; font.pixelSize: 15; textFormat: Text.PlainText }
-            MouseArea { anchors.fill: parent; onClicked: form.kind = modelData.key }
+            primary: selected
+            text: (selected ? "● " : "○ ") + modelData.label
+            size: 13
+            onActivated: form.kind = modelData.key
         }
     }
     Rectangle {
@@ -70,23 +65,14 @@ Row {
         title: "Wybierz katalog biblioteki"
         onAccepted: path.text = decodeURIComponent(selectedFolder.toString().replace(/^file:\/{2,3}/, "")).replace(/\//g, "\\")
     }
-    Rectangle {
+    ActionButton {
         objectName: "pickRoot"
-        width: pickLabel.implicitWidth + 24; height: 40; radius: 6; color: Theme.surface
-        border.color: activeFocus ? Theme.focusRing : Theme.surfaceRaised; border.width: 2
-        activeFocusOnTab: true
-        Keys.onReturnPressed: picker.open()
-        Keys.onSpacePressed: picker.open()
-        Text { id: pickLabel; anchors.centerIn: parent; text: "WYBIERZ…"; color: Theme.text; font.family: Theme.displayFont; font.pixelSize: 13 }
-        MouseArea { anchors.fill: parent; onClicked: picker.open() }
+        text: "WYBIERZ…"; primary: false; size: 13
+        onActivated: picker.open()
     }
-    Rectangle {
+    ActionButton {
         objectName: "addRoot"
-        width: addLabel.implicitWidth + 24; height: 40; radius: 6; color: Theme.primary
-        border.color: activeFocus ? Theme.text : "transparent"; border.width: 2
-        activeFocusOnTab: true
-        Keys.onReturnPressed: form.submit()
-        Text { id: addLabel; anchors.centerIn: parent; text: "DODAJ"; color: Theme.primaryInk; font.family: Theme.displayFont; font.pixelSize: 13 }
-        MouseArea { anchors.fill: parent; onClicked: form.submit() }
+        text: "DODAJ"; size: 13
+        onActivated: form.submit()
     }
 }

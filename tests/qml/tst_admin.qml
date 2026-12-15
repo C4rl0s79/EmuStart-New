@@ -120,6 +120,28 @@ TestCase {
         compare(AdminState.lastAction, "adoptRoot:7")
     }
 
+    // Wąskie okno: przyciski GOG schodzą do następnych linii, żaden nie wychodzi za stronę (zrzut 2026-12-15).
+    function test_gog_buttons_wrap_in_narrow_window() {
+        AdminState.setSection("gog", [{state: "ok", stateText: "połączone", userId: "1", owned: 1, ingested: 0,
+                                       refreshed: "—", nextCheck: "—", error: "", store: "—", extras: "—",
+                                       autoDownload: 1}])
+        win.width = 900
+        var nav = findChild(win.contentItem, "nav")
+        tryVerify(function () { return nav.activeFocus })
+        for (var i = 0; i < 7; ++i) keyClick(Qt.Key_Down)
+        compare(win.section, 7)
+        var first = findChild(win.contentItem, "gogAction_0")
+        var row = first.parent
+        var lines = {}
+        for (var k = 0; k < 8; ++k) {
+            var b = findChild(win.contentItem, "gogAction_" + k)
+            if (!b || !b.visible) continue
+            verify(b.x >= 0 && b.x + b.width <= row.width, "przycisk " + k + " poza stroną")
+            lines[b.y] = true
+        }
+        verify(Object.keys(lines).length > 1, "przyciski powinny zawinąć się do drugiej linii")
+    }
+
     function test_gog_section() {
         AdminState.setSection("gog", [{state: "auth_required", stateText: "wymaga logowania", userId: "48151623",
                                        owned: 954, ingested: 0, refreshed: "2026-12-08 14:02", nextCheck: "—",
@@ -315,7 +337,7 @@ TestCase {
         var table = findChild(win.contentItem, "table_gogextras")
         verify(table !== null)
         compare(table.rows.length, 2)  // domyślnie tylko czekające
-        var label = findChild(win.contentItem, "extrasFilterText")
+        var label = findChild(win.contentItem, "extrasFilter")
         verify(label.text.indexOf("Czeka na decyzję: 2, 6.0 GB") === 0)
         mouseClick(findChild(win.contentItem, "extrasFilter"))
         compare(table.rows.length, 3)  // wszystkie
