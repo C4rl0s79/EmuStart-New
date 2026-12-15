@@ -35,6 +35,13 @@ Sprawdzone bez zmian: współbieżność serwera (pętla zadań pod `db_mutex`, 
 z 5c-25 i `liveRefresh` z 5c-11) zostają: pierwszy odświeża widoczną sekcję, drugi sekcje zależne od zadania
 (np. tytuły gier w zadaniach) i od razu po końcu zadania.
 
+4. **Strona kodowa procesu UTF-8 (decyzja użytkownika 2026-12-15).** Lint nie widzi niejawnego
+   `ścieżka / std::string` ani konwersji w bibliotekach zewnętrznych (np. `fopen`, funkcje `…A` Win32). Manifest
+   aplikacji `activeCodePage=UTF-8` (Windows 10 1903+) dla każdego programu projektu — klient, serwer, panel,
+   pomocnicze, testy — dodawany jednym przejściem po wszystkich celach (`cmake/EsUtf8Manifest.cmake`), więc nowy
+   program (np. `es-elevate`) dostaje go sam. Test: w procesie testu `GetACP() == CP_UTF8` i `path(std::string)`
+   z polskimi znakami równe `path_of`. `utf8_of`/`path_of` i lint zostają (jawny zamiar, działa też bez manifestu).
+
 Czego NIE dotyka: formatu bazy i protokołu, PR #107 (sesja UAC — osobny przegląd), danych już zapisanych
 na dysku pod zniekształconą nazwą (projekt przed przejściem; bez kompatybilności wstecznej).
 
@@ -44,6 +51,10 @@ zmienionych plikach: bez nowych uwag (dwie stare w `admin/src/cli.cpp`, linie 37
 ponowna rejestracja klienta na żywo (timery, czysta biblioteka), gra z polskimi znakami w `install_dir` na żywo,
 `client_core.cpp` poza bazą clang-tidy (jak w CI). Uwaga z audytu: build przyrostowy po przełączeniu gałęzi
 zostawił uszkodzone `es_manifest.lib` i `es_qml_tests.exe` (bez importów DLL) — czyste przebudowanie celu pomogło.
+Punkt 4 (manifest UTF-8): pełny build debug — wszystkie 29 przebudowanych programów ma `activeCodePage`;
+szybkie testy 692/692, nowy test potwierdza `GetACP() == CP_UTF8` w procesie testu i `path(std::string)` jako
+UTF-8. Niesprawdzone: paczka release i klient/serwer/panel uruchomione z nowym manifestem na żywo; `es-admin.exe`
+w buildzie debug nieprzebudowany (plik zablokowany przez otwarty panel).
 
 ### Plan: 5c-24 — weryfikacja magazynu GOG bez pętli pobierania (2026-12-15)
 
