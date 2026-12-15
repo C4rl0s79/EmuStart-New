@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Effects
 
 // Biblioteka w TV (decyzja 2026-12-02): Cover Flow, systemy przełączane LB/RB, sterowanie tylko padem. Rozmiary
 // z wysokości ekranu (u = 1 przy 1080p, bez górnego limitu na 4K), marginesy 5% na overscan. Animacje tylko
@@ -109,8 +110,11 @@ FocusScope {
             objectName: "gameLogo"
             anchors.left: parent.left
             anchors.top: parent.top
-            width: parent.width * 0.22
-            height: parent.height * 0.16
+            // Rozmiar do wyboru w Ustawieniach (tymczasowo, 5c-21): małe / średnie / duże.
+            readonly property real factor: AppState.settings.logoSize === "small" ? 0.8
+                                           : AppState.settings.logoSize === "large" ? 1.5 : 1.15
+            width: parent.width * 0.26 * factor
+            height: parent.height * 0.2 * factor
             source: page.current && page.current.logo ? page.current.logo : ""
             visible: status === Image.Ready
             fillMode: Image.PreserveAspectFit
@@ -184,7 +188,7 @@ FocusScope {
                 required property string cover
                 readonly property real itemAngle: PathView.itemAngle ?? 0  // delegat usuwany: bez atrybutów ścieżki
                 readonly property real itemScale: PathView.itemScale ?? 0
-                readonly property real coverHeight: flow.height * 0.76
+                readonly property real coverHeight: flow.height * 0.68
                 width: coverHeight * 0.75
                 height: flow.height
                 z: PathView.itemZ ?? 0
@@ -204,34 +208,50 @@ FocusScope {
                         angle: slot.itemAngle
                     }
                 ]
-                // Odbicie: lustrzana okładka zanikająca w dół (bez shaderów, działa też bez GPU).
+                // Odbicie (5c-21): żywa kopia kafelka okładki (animacje też), lustrzana, zanikająca maską
+                // przezroczystości — bez zamalowywania kolorem, więc pasuje do każdego tła hero. Przy przewijaniu
+                // kopia stoi (wydajność). Bez GPU (renderowanie programowe) odbicia nie ma.
+                ShaderEffectSource {
+                    id: mirror
+                    sourceItem: tile
+                    live: !flow.moving
+                    hideSource: false
+                    visible: false
+                }
                 Item {
-                    objectName: "reflection"
-                    y: slot.coverHeight + 4 * page.u
+                    id: fade
                     width: slot.width
-                    height: slot.height - y
-                    clip: true
-                    visible: slot.cover !== ""
-                    Image {
-                        width: slot.width
-                        height: slot.coverHeight
-                        source: slot.cover
-                        fillMode: Image.PreserveAspectCrop
-                        asynchronous: true
-                        sourceSize.width: Math.ceil(slot.width)
-                        sourceSize.height: Math.ceil(slot.coverHeight)
-                        opacity: 0.35
-                        transform: Scale { origin.y: slot.coverHeight / 2; yScale: -1 }
-                    }
+                    height: slot.coverHeight
+                    visible: false
+                    layer.enabled: true
+                    // Maska w układzie okładki przed odbiciem: dół okładki (po odbiciu tuż pod nią) najmocniej.
                     Rectangle {
                         anchors.fill: parent
                         gradient: Gradient {
-                            GradientStop { position: 0.0; color: Qt.rgba(Theme.background.r, Theme.background.g, Theme.background.b, 0.2) }
-                            GradientStop { position: 1.0; color: Theme.background }
+                            GradientStop { position: 0.5; color: "transparent" }
+                            GradientStop { position: 1.0; color: "white" }
                         }
                     }
                 }
+                MultiEffect {
+                    id: reflection
+                    objectName: "reflection"
+                    y: slot.coverHeight + 6 * page.u
+                    width: slot.width
+                    height: slot.coverHeight
+                    visible: slot.cover !== "" && GraphicsInfo.api !== GraphicsInfo.Software
+                    source: mirror
+                    maskEnabled: true
+                    maskSource: fade
+                    // Bez tego maska Qt jest progowa (widać / nie widać) i odbicie urywa się linią; tu płynnie wg alfy.
+                    maskThresholdMin: 0.0
+                    maskSpreadAtMin: 1.0
+                    opacity: 0.4
+                    // Lustro: dolna krawędź okładki u góry odbicia; zanika w 45% wysokości, więc mieści się nad tytułem.
+                    transform: Scale { origin.y: slot.coverHeight / 2; yScale: -1 }
+                }
                 CoverTile {
+                    id: tile
                     width: parent.width
                     height: slot.coverHeight
                     title: slot.title

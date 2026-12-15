@@ -152,19 +152,24 @@ void ClientCore::publishSettings() {
     m.insert(QStringLiteral("profile"), get("profile", "desktop"));
     m.insert(QStringLiteral("interval"), get("updates.check_interval", "daily"));
     m.insert(QStringLiteral("policy"), get("updates.apply_policy", "ask"));
+    m.insert(QStringLiteral("logoSize"), get("tv.logo_size", "medium"));
     emit settingsLoaded(m);
 }
 
 void ClientCore::setSetting(const QString& key, const QString& value) {
-    static const std::array<std::pair<const char*, std::array<const char*, 2>>, 3> kAllowed{{
-        {"profile", {"desktop", "tv"}},
-        {"updates.check_interval", {"daily", "weekly"}},
-        {"updates.apply_policy", {"ask", "auto"}},
+    static const std::array<std::pair<const char*, std::array<const char*, 3>>, 4> kAllowed{{
+        {"profile", {"desktop", "tv", "desktop"}},
+        {"updates.check_interval", {"daily", "weekly", "daily"}},
+        {"updates.apply_policy", {"ask", "auto", "ask"}},
+        // shortcut: wybór rozmiaru logo tylko do oceny przez użytkownika (5c-21); po wyborze zostaje jeden
+        // rozmiar.
+        {"tv.logo_size", {"small", "medium", "large"}},
     }};
     const std::string k = utf8(key);
     const std::string v = utf8(value);
-    const bool ok = std::ranges::any_of(
-        kAllowed, [&](const auto& e) { return k == e.first && (v == e.second[0] || v == e.second[1]); });
+    const bool ok = std::ranges::any_of(kAllowed, [&](const auto& e) {
+        return k == e.first && std::ranges::find(e.second, v) != e.second.end();
+    });
     if (ok && updates_ && updates_->set_setting(k, v)) {
         publishSettings();
     }

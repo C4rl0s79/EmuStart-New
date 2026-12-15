@@ -5,6 +5,35 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-21 — odbicia bez ucięcia, żywe odbicia, rozmiar logo do wyboru (2026-12-14)
+
+Zgłoszenia użytkownika do 5c-19 („odbicia nie powinny być ucięte”, „jak będą animowane okładki, odbicia też”,
+„logo większe, wersja z wyborem 3 rozmiarów”), lista zaakceptowana 2026-12-14.
+
+Zmienia:
+1. Odbicie: zanika maską przezroczystości (`MultiEffect`), a nie zamalowaniem kolorem tła — na zdjęciu hero kolor
+   odcinał się prostokątem i odbicie wyglądało na ucięte; wyższe (do 45% okładki).
+2. Odbicie to żywa kopia kafelka (`ShaderEffectSource`), więc odbije też przyszłe animowane okładki; przy
+   przewijaniu kopia stoi (wydajność). Bez GPU (renderowanie programowe) odbicia nie ma.
+3. Logo większe; tymczasowe ustawienie „Logo gry (TV)”: małe / średnie / duże (domyślnie średnie), do wyboru
+   przez użytkownika — potem zostaje jeden rozmiar, a opcja znika.
+
+Czego NIE dotyka: odtwarzania animowanych grafik (okładki, hero) — serwer i klient nie mają jeszcze ścieżki dla
+grafik animowanych (GOG daje statyczne); osobny krok po decyzji o wariancie animacji hero.
+
+Przy okazji (znalezione przy wdrożeniu):
+- Maska `MultiEffect` jest domyślnie progowa — pierwsza wersja urywała odbicie linią (zrzut użytkownika 23:36);
+  `maskSpreadAtMin: 1` daje płynne zanikanie.
+- Dostawca obrazów: sama szerokość dekodowania (tło hero) skalowała do 0×0 i tło się nie wczytywało; drugi wymiar
+  z proporcji. Samosprawdzenie w `tst_main.cpp`.
+- Skan importów QML do paczki zależy teraz od plików QML `es_ui` — wcześniej nowy import (`QtQuick.Effects`) nie
+  trafiał do paczki przy przyrostowym buildzie i klient z paczki nie startował.
+
+**Wykonanie (2026-12-14):** `ctest -L fast` 683/683 (QML: domyślny rozmiar logo, ustawienie małe/średnie/duże;
+dostawca obrazów: 400×200 przy szerokości 100 → 100×50), klient release z paczki startuje (bez błędu QML i
+wczytywania tła). Nie sprawdzono: wyglądu odbić po poprawce maski (do oceny przez użytkownika na ekranie),
+odbić przy renderowaniu programowym (celowo wyłączone).
+
 ### Plan: 5c-20 — grafiki zgodne z dyskiem klienta (2026-12-14)
 
 Zgłoszenie użytkownika („żeby pobierał hero i logo”): jedna gra (Worlds of Ultima) bez tła, logo i okładki u

@@ -2,7 +2,9 @@
 #include "es/ui/app_state.hpp"
 #include "es/ui/image_provider.hpp"
 
+#include <QImage>
 #include <QQmlEngine>
+#include <QTemporaryDir>
 #include <QtQml/qqmlextensionplugin.h>
 #include <QtQuickTest/quicktest.h>
 
@@ -54,6 +56,18 @@ public slots:
             EsImageProvider::valid_id(QStringLiteral("..") + QString(62, u'a')) ||
             EsImageProvider::valid_id(QString())) {
             qFatal("EsImageProvider::valid_id przepuszcza niepoprawny identyfikator");
+        }
+        // Sama szerokość dekodowania (tło hero, 5c-21): wysokość z proporcji, nie pusty obraz.
+        {
+            QTemporaryDir dir;
+            const QString id(64, u'd');
+            QImage(400, 200, QImage::Format_RGB32).save(dir.filePath(id), "PNG");
+            EsImageProvider provider(dir.path().toStdWString());
+            QSize full;
+            const QImage img = provider.requestImage(id, &full, QSize(100, 0));
+            if (full != QSize(400, 200) || img.size() != QSize(100, 50)) {
+                qFatal("EsImageProvider: sama szerokość daje zły rozmiar");
+            }
         }
         es::ui::AppState::instance()->setLibrary(sample_library());
         // Tło i logo tylko dla pierwszej gry (id 1): reszta bez grafik (5c-19).

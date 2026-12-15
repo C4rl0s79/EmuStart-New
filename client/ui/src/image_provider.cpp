@@ -26,8 +26,13 @@ QImage EsImageProvider::requestImage(const QString& id, QSize* size, const QSize
     if (size != nullptr) {
         *size = full;
     }
-    if (requestedSize.isValid() && full.isValid() && full.width() > requestedSize.width()) {
-        reader.setScaledSize(full.scaled(requestedSize, Qt::KeepAspectRatio));
+    // Jeden wymiar 0 (np. `sourceSize.width` bez wysokości) = drugi z proporcji; bez tego skala dawała 0×0 i
+    // pusty obraz (5c-21).
+    if (full.isValid() && requestedSize.width() > 0 && full.width() > requestedSize.width()) {
+        const QSize want(requestedSize.width(), requestedSize.height() > 0
+                                                    ? requestedSize.height()
+                                                    : full.height() * requestedSize.width() / full.width());
+        reader.setScaledSize(full.scaled(want, Qt::KeepAspectRatio));
     }
     return reader.read();
 }
