@@ -22,13 +22,39 @@ FocusScope {
         if (currentAction < acts.length) acts[currentAction].run()
     }
 
-    // Nowa lista (odświeżenie) zeruje pozycję ListView: wiersz zostaje wybrany i widoczny.
-    onRowsChanged: {
-        currentRow = Math.min(currentRow, Math.max(0, rows.length - 1))
-        currentAction = 0
-        Qt.callLater(function () { view.currentIndex = currentRow; view.positionViewAtIndex(currentRow, ListView.Contain) })
+    // Tożsamość wiersza: zaznaczenie trzyma się pozycji, nie numeru wiersza (nowe zadanie na górze listy nie
+    // przesuwa zaznaczenia na inne — PAUZA/ANULUJ trafiają w wybrane).
+    function keyOf(row) {
+        if (row === undefined) return undefined
+        if (row.id !== undefined) return "id:" + row.id
+        if (row.extraId !== undefined) return "x:" + row.productId + "/" + row.extraId
+        if (row.productId !== undefined) return "p:" + row.productId
+        return row.key === undefined ? undefined : "k:" + row.key
     }
-    onCurrentRowChanged: view.currentIndex = currentRow
+    property var currentKey: undefined
+    property bool restoring: false
+
+    // Odświeżenie (widoczna sekcja co 2 s, 5c-25) zostawia miejsce przewinięcia i zaznaczoną pozycję; widok
+    // przewija się do wiersza tylko przy wyborze klawiszami (zgłoszenie 2026-12-15: lista wracała co 2 s).
+    onRowsChanged: {
+        var y = view.contentY
+        var found = -1
+        for (var i = 0; currentKey !== undefined && i < rows.length; ++i) {
+            if (keyOf(rows[i]) === currentKey) { found = i; break }
+        }
+        restoring = true
+        view.model = rows
+        currentRow = found >= 0 ? found : Math.min(currentRow, Math.max(0, rows.length - 1))
+        restoring = false
+        currentKey = keyOf(rows[currentRow])
+        view.contentY = Math.max(view.originY, Math.min(y, view.originY + Math.max(0, view.contentHeight - view.height)))
+        if (found < 0) currentAction = 0
+    }
+    onCurrentRowChanged: {
+        if (restoring) return
+        currentKey = keyOf(rows[currentRow])
+        view.positionViewAtIndex(currentRow, ListView.Contain)
+    }
 
     Keys.onPressed: (event) => {
         switch (Input.action(event)) {
@@ -69,9 +95,9 @@ FocusScope {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         clip: true
-        model: table.rows
-        highlightMoveVelocity: -1  // stały krótki czas zamiast 400 px/s: skok o setki wierszy bez czekania
-        highlightMoveDuration: 120
+        // `model` ustawia `onRowsChanged` (po odczycie miejsca przewinięcia); zaznaczenie rysują wiersze
+        // (`table.currentRow`), bez `currentIndex`, który przewijałby widok sam.
+        Component.onCompleted: model = table.rows
         delegate: Rectangle {
             id: rowItem
             required property var modelData

@@ -152,6 +152,9 @@ app::JobStep GogSync::library_refresh(app::JobContext& ctx) {
         }
         return {app::JobOutcome::more, {}};
     }
+    if (**phase == "media") {
+        return library_media(ctx);
+    }
     auto pending = store_.pending_meta(kMetaBatch);
     if (!pending) {
         return retry("baza: " + pending.error().message);
@@ -177,6 +180,41 @@ app::JobStep GogSync::library_refresh(app::JobContext& ctx) {
     if (!pending->empty()) {
         return {app::JobOutcome::more, {}};
     }
+    if (library_ != nullptr) {
+        if (auto r = ctx.set_checkpoint("phase", "media"); !r) {
+            return retry("baza: " + r.error().message);
+        }
+        return {app::JobOutcome::more, {}};
+    }
+    return library_done(ctx);
+}
+
+// Faza „grafiki” synchronizacji (5c-27): posiadane gry jeszcze niepobrane dostają grafiki od razu (logo w
+// panelu przy pobieraniu), paczkami po `kMediaBatch`, od miejsca zapisanego w `media_after`.
+app::JobStep GogSync::library_media(app::JobContext& ctx) {
+    const auto after = ctx.checkpoint("media_after");
+    auto games = store_.owned_games();
+    if (!after || !games) {
+        return retry("baza danych");
+    }
+    auto it = after->has_value() ? std::ranges::upper_bound(*games, **after) : games->begin();
+    for (std::size_t n = 0; it != games->end() && n < kMediaBatch; ++it, ++n) {
+        std::ignore = library_->prefetch_media(*it);  // błąd jednej gry: następna synchronizacja
+        if (auto r = ctx.set_checkpoint("media_after", *it); !r) {
+            return retry("baza: " + r.error().message);
+        }
+    }
+    const auto done = static_cast<std::int64_t>(it - games->begin());
+    if (auto r = ctx.set_progress(done, static_cast<std::int64_t>(games->size()), "media"); !r) {
+        return retry("baza: " + r.error().message);
+    }
+    if (it != games->end()) {
+        return {app::JobOutcome::more, {}};
+    }
+    return library_done(ctx);
+}
+
+app::JobStep GogSync::library_done(app::JobContext& ctx) {
     const auto days = interval_days();
     if (!days) {
         return retry("baza: " + days.error().message);

@@ -20,6 +20,15 @@ std::expected<std::optional<infra::MediaFile>, api::ErrorCode> MediaService::fin
     return std::move(*file);
 }
 
+std::expected<std::optional<infra::MediaFile>, api::ErrorCode> MediaService::gog_logo(
+    std::string_view product_id) {
+    auto file = store_->gog_logo(product_id);
+    if (!file) {
+        return std::unexpected(api::ErrorCode::internal);
+    }
+    return std::move(*file);
+}
+
 std::expected<std::string, api::ErrorCode> MediaService::read(const infra::MediaFile& file) const {
     auto bytes = store_->read(file);
     if (!bytes) {

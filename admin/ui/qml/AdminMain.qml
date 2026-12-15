@@ -395,8 +395,9 @@ Window {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: status.top
-        visible: AdminState.activity.length > 0
-        height: visible ? lines.implicitHeight + 16 : 0
+        readonly property bool hasCurrent: AdminState.current.title !== undefined
+        visible: AdminState.activity.length > 0 || hasCurrent
+        height: visible ? Math.max(lines.implicitHeight + 16, hasCurrent ? 112 : 0) : 0
         color: Theme.surfaceRaised
         Rectangle {  // pulsujący wskaźnik: widać, że praca trwa
             x: 20
@@ -410,11 +411,12 @@ Window {
                 NumberAnimation { from: 0.25; to: 1; duration: 600 }
             }
         }
+        // Lewa połowa: kolejka (reszta aktywnych zadań); całość, gdy nic nie trwa.
         Column {
             id: lines
             x: 44
             anchors.verticalCenter: parent.verticalCenter
-            width: parent.width - 64
+            width: (work.hasCurrent ? parent.width / 2 : parent.width) - 64
             spacing: 2
             Repeater {
                 model: AdminState.activity
@@ -443,6 +445,98 @@ Window {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    // Prawa połowa belki (5c-27): bieżące zadanie — logo gry (do czasu wczytania i bez grafik: tytuł), nazwa,
+    // faza i ilość, duży pasek, prędkość i czas do końca. Od środka okna do prawej krawędzi, cała wysokość belki.
+    Rectangle {
+        id: currentJob
+        objectName: "currentJob"
+        visible: work.visible && work.hasCurrent
+        x: parent.width / 2
+        width: parent.width / 2
+        anchors.top: work.top
+        anchors.bottom: work.bottom
+        color: Theme.surface
+        Item {
+            id: logoBox
+            x: 16
+            width: 200
+            anchors.top: parent.top; anchors.bottom: parent.bottom
+            anchors.margins: 12
+            Image {
+                id: gameLogo
+                objectName: "currentLogo"
+                anchors.fill: parent
+                source: AdminState.currentLogo
+                fillMode: Image.PreserveAspectFit
+                asynchronous: true
+                visible: status === Image.Ready
+            }
+            Text {
+                objectName: "currentLogoTitle"
+                anchors.fill: parent
+                visible: !gameLogo.visible
+                text: AdminState.current.gameTitle || ""
+                color: Theme.text
+                font.family: Theme.displayFont
+                font.pixelSize: 18
+                wrapMode: Text.Wrap
+                elide: Text.ElideRight
+                maximumLineCount: 3
+                verticalAlignment: Text.AlignVCenter
+                horizontalAlignment: Text.AlignHCenter
+                textFormat: Text.PlainText
+            }
+        }
+        Column {
+            anchors.left: logoBox.right; anchors.leftMargin: 20
+            anchors.right: parent.right; anchors.rightMargin: 24
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 6
+            Text {
+                objectName: "currentTitle"
+                width: parent.width
+                elide: Text.ElideRight
+                text: AdminState.current.title || ""
+                color: Theme.text
+                font.family: Theme.bodyFont
+                font.pixelSize: 17
+                font.bold: true
+                textFormat: Text.PlainText
+            }
+            Text {
+                objectName: "currentAmount"
+                width: parent.width
+                elide: Text.ElideRight
+                text: AdminState.current.amount || AdminState.current.detail || ""
+                color: Theme.text
+                font.family: Theme.bodyFont
+                font.pixelSize: 15
+                textFormat: Text.PlainText
+            }
+            Rectangle {
+                objectName: "currentBar"
+                visible: AdminState.current.fraction !== undefined && AdminState.current.fraction >= 0
+                width: parent.width; height: 14; radius: 7
+                color: Theme.surfaceRaised
+                Rectangle {
+                    height: parent.height; radius: 7
+                    width: parent.width * Math.min(1, Math.max(0, AdminState.current.fraction || 0))
+                    color: Theme.primary
+                }
+            }
+            Text {
+                objectName: "currentSpeed"
+                width: parent.width
+                elide: Text.ElideRight
+                text: [AdminState.current.speed, AdminState.current.eta].filter(function (s) { return !!s }).join(" · ")
+                color: Theme.textMuted
+                font.family: Theme.bodyFont
+                font.pixelSize: 14
+                textFormat: Text.PlainText
             }
         }
     }

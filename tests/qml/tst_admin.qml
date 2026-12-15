@@ -50,7 +50,8 @@ TestCase {
         verify(badge.visible)
         var bar = findChild(win.contentItem, "workBar")
         verify(bar.visible)
-        verify(findChild(bar, "activityText").text.indexOf("Sprzątanie magazynu — usuwanie: 10 z 40") === 0)
+        compare(AdminState.current.title, "Sprzątanie magazynu")  // trwające: prawa połowa belki
+        compare(AdminState.current.amount, "usuwanie: 10 z 40")
         var nav = findChild(win.contentItem, "nav")
         tryVerify(function () { return nav.activeFocus })
 
@@ -207,11 +208,12 @@ TestCase {
             {id: 5, kind: "gog_verify", state: "running", done: 120, total: 256, phase: "scan", progress: "120 z 256"},
             {id: 6, kind: "gog_ingest", state: "queued", done: 0, total: 0, target: "1207658924", progress: "—"}])
         tryVerify(function () { return bar.visible })
-        var col = findChild(bar, "activityText")
-        verify(col.text.indexOf("Sprawdzanie magazynu GOG — katalogi: 120 z 256, szacuję czas") === 0, col.text)
-        compare(AdminState.activity.length, 2)
-        verify(AdminState.activity[1].text.indexOf("Pobieranie gry GOG 1207658924 — w kolejce") === 0)
-        tryVerify(function () { return bar.height > 40 })  // dwie linie
+        compare(AdminState.current.title, "Sprawdzanie magazynu GOG")  // trwające: prawa połowa
+        verify(AdminState.current.detail.indexOf("katalogi: 120 z 256, szacuję czas") === 0, AdminState.current.detail)
+        compare(AdminState.activity.length, 1)  // kolejka: lewa połowa
+        verify(AdminState.activity[0].text.indexOf("Pobieranie gry GOG 1207658924 — w kolejce") === 0)
+        verify(findChild(bar, "activityText") !== null)
+        tryVerify(function () { return bar.height > 100 })
         AdminState.setSection("jobs", [
             {id: 5, kind: "gog_verify", state: "completed", done: 256, total: 256, phase: "scan", progress: "256 z 256"},
             {id: 6, kind: "gog_ingest", state: "completed", done: 0, total: 0, target: "1207658924", progress: "—"}])
@@ -245,9 +247,8 @@ TestCase {
         compare(AdminState.jobNoteText("coś nowego 0123456789abcdef0123 dla 1719198803"), "coś nowego dla")
         compare(AdminState.gogGameText("failed", "niepoprawny adres meta buildu"),
                 "błąd: GOG podał nieznany adres opisu wersji gry")
-        var running = AdminState.activity.filter(function (l) { return l.text.indexOf("dane: 1,0 GB z 10,0 GB") > 0 })
-        compare(running.length, 1)
-        compare(running[0].fraction, 0.1)
+        compare(AdminState.current.amount, "dane: 1,0 GB z 10,0 GB")  // trwające pobieranie: prawa połowa
+        compare(AdminState.current.fraction, 0.1)
         var table = findChild(win.contentItem, "table_jobs")
         verify(table !== null)
         compare(table.columns[0].label, "Zadanie")
@@ -290,9 +291,71 @@ TestCase {
         AdminState.setSection("goggames", many)
         var table = findChild(win.contentItem, "table_goggames")
         table.currentRow = 40
-        AdminState.setSection("goggames", many.slice())  // odświeżenie: ta sama gra wybrana i w widoku
+        AdminState.setSection("goggames", many.slice())  // odświeżenie: ta sama gra wybrana
         compare(table.currentRow, 40)
-        tryCompare(table.list, "currentIndex", 40)
+        AdminState.setSection("goggames", [])
+    }
+
+    // 5c-27: odświeżenie co 2 s nie przewija listy do zaznaczonego wiersza (zgłoszenie 2026-12-15).
+    function test_table_refresh_keeps_scroll() {
+        var many = []
+        for (var i = 0; i < 80; ++i)
+            many.push({title: "G" + i, productId: String(i), build: "—", size: "—", state: "not_ingested",
+                       stateText: "nie pobrana", downloaded: false})
+        AdminState.setSection("goggames", many)
+        win.section = win.sections.findIndex(function (s) { return s.key === "goggames" })
+        var table = findChild(win.contentItem, "table_goggames")
+        table.currentRow = 0
+        tryVerify(function () { return table.list.contentHeight > table.list.height })
+        table.list.contentY = table.list.originY + 600  // użytkownik przewinął w dół, zaznaczenie zostało na górze
+        var y = table.list.contentY
+        AdminState.setSection("goggames", many.slice())
+        wait(50)
+        compare(table.list.contentY, y)
+        compare(table.currentRow, 0)
+        AdminState.setSection("goggames", [])
+    }
+
+    // 5c-27: zaznaczenie trzyma się pozycji (klucza), nie numeru wiersza — nowe zadanie na górze nie przesuwa go.
+    function test_table_selection_follows_key() {
+        AdminState.setSection("jobs", [
+            {id: 7, kind: "gog_ingest", state: "running", done: 0, total: 0, target: "1"},
+            {id: 6, kind: "gog_ingest", state: "queued", done: 0, total: 0, target: "2"}])
+        win.section = win.sections.findIndex(function (s) { return s.key === "jobs" })
+        var table = findChild(win.contentItem, "table_jobs")
+        table.currentRow = 1
+        compare(table.rows[table.currentRow].id, 6)
+        AdminState.setSection("jobs", [
+            {id: 8, kind: "gog_ingest", state: "queued", done: 0, total: 0, target: "3"},
+            {id: 7, kind: "gog_ingest", state: "running", done: 0, total: 0, target: "1"},
+            {id: 6, kind: "gog_ingest", state: "queued", done: 0, total: 0, target: "2"}])
+        compare(table.rows[table.currentRow].id, 6)
+        AdminState.setSection("jobs", [])
+    }
+
+    // 5c-27: trwające pobieranie zawsze po prawej, kolejka po lewej — nowe zadania go nie wypychają.
+    function test_current_download_half() {
+        AdminState.setSection("goggames", [{title: "Control", productId: "2049187585", build: "—", size: "—",
+                                            state: "ingesting", stateText: "pobieranie"}])
+        var jobs = []
+        for (var i = 0; i < 6; ++i)
+            jobs.push({id: 20 + i, kind: "gog_ingest", state: "queued", done: 0, total: 0, target: String(100 + i)})
+        jobs.push({id: 10, kind: "gog_ingest", state: "running", done: 17900000000, total: 26500000000,
+                   phase: "chunks", target: "2049187585"})
+        AdminState.setSection("jobs", jobs)
+        var cur = findChild(win.contentItem, "currentJob")
+        tryVerify(function () { return cur.visible })
+        compare(AdminState.current.title, "Pobieranie gry GOG: Control")
+        compare(findChild(cur, "currentLogoTitle").text, "Control")  // logo jeszcze nie wczytane: tytuł
+        verify(findChild(cur, "currentAmount").text.indexOf("dane: ") === 0)
+        verify(findChild(cur, "currentBar").visible)
+        verify(Math.abs(cur.x - win.contentItem.width / 2) < 1)
+        verify(Math.abs(cur.width - win.contentItem.width / 2) < 1)
+        compare(AdminState.activity.length, 4)  // trzy z kolejki + „i 3 innych”, bez bieżącego
+        verify(AdminState.activity.every(function (l) { return l.text.indexOf("Control") < 0 }))
+        compare(AdminState.activity[3].text, "i 3 innych")
+        AdminState.setSection("jobs", [])
+        tryVerify(function () { return !cur.visible })
         AdminState.setSection("goggames", [])
     }
 

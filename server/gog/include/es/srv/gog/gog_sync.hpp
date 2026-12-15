@@ -3,7 +3,8 @@
 // Lista gier GOG i harmonogram sprawdzania buildów (ADR 0001 „Zakres i harmonogram”, ARCHITECTURE §6.4,
 // T-51):
 // - `gog_library_refresh` (co `gog.library_refresh_interval` godzin): posiadane produkty, metadane nowych
-//   paczkami (wznawialnie: produkt bez `kind` to praca do zrobienia), sloty;
+//   paczkami (wznawialnie: produkt bez `kind` to praca do zrobienia), grafiki gier jeszcze niepobranych
+//   (5c-27, paczkami od `media_after`), sloty;
 // - `gog_check` (jedno zadanie na grę, `target = pid`): buildy Windows do `gog_builds_seen`, nowy wybrany
 //   build dostaje stan `new` i, gdy jest magazyn GOG, zadanie `gog_ingest` (5a-4);
 // - slot gry: `SHA-256(pid) mod okres` w minutach, okres = `gog.check_interval` dni z twardym minimum
@@ -33,6 +34,7 @@ public:
     static constexpr std::int64_t kMinLibraryIntervalHours = 1;  // T-51
     static constexpr std::int64_t kTickMs = 60'000;
     static constexpr std::size_t kMetaBatch = 10;      // metadane na jedną paczkę zadania
+    static constexpr std::size_t kMediaBatch = 10;     // gry na jedną paczkę grafik (5c-27)
     static constexpr std::size_t kMaxSyncJobs = 1000;  // `JobsCreated.job_ids` maxItems
     static constexpr std::size_t kDueBatch = 1000;
 
@@ -40,6 +42,8 @@ public:
             std::function<std::int64_t()> now);
 
     [[nodiscard]] app::JobStep library_refresh(app::JobContext& ctx);
+    [[nodiscard]] app::JobStep library_media(app::JobContext& ctx);
+    [[nodiscard]] app::JobStep library_done(app::JobContext& ctx);
     [[nodiscard]] app::JobStep check(app::JobContext& ctx);
     // 5a-4: `gog_check` kolejkuje `gog_ingest` dla buildu `new`, gdy `ready()` (magazyn GOG istnieje).
     void set_ingest_ready(std::function<bool()> ready) { ingest_ready_ = std::move(ready); }

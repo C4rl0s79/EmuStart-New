@@ -5,6 +5,52 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-27 — panel: lista nie skacze przy odświeżaniu, bieżące pobieranie zawsze widoczne (2026-12-15)
+
+Zgłoszenie: (1) gdy w tabeli jest zaznaczony wiersz, co 2 s widok wraca do niego — nie da się przewinąć listy;
+(2) nowe zadania w kolejce wypychają trwające pobieranie z dolnej belki (zrzut: belka pokazuje trzy zadania
+„w kolejce”, pobieranie Control 17,9 z 26,5 GB nie jest widoczne).
+
+Przyczyny: (1) `DataTable` po każdej nowej liście przewija do zaznaczonego wiersza (`positionViewAtIndex`); dawniej
+lista przychodziła rzadko, od 5c-25 widoczna sekcja odświeża się co 2 s. Zaznaczenie trzyma się numeru wiersza:
+nowe zadanie na górze listy przesuwa je na inne zadanie (PAUZA/ANULUJ trafiłyby w inne). (2) Belka bierze pierwsze
+trzy aktywne zadania w kolejności listy (najnowsze najpierw), bez względu na to, które trwa.
+
+Zmiany (wspólne mechanizmy, wszystkie sekcje naraz):
+- `DataTable` (jedyna tabela panelu): odświeżenie zostawia miejsce przewinięcia; widok przewija się do wiersza tylko
+  przy wyborze klawiszami; zaznaczenie trzyma się klucza wiersza (`id`, ustawienie `key`, gra `productId`, extras
+  `productId`+`extraId`), nie numeru. `applySection` nie podmienia listy, gdy przyszła ta sama.
+- Dolna belka w dwóch połowach: lewa — kolejka (najpierw trwające, potem wstrzymane i ponawiane, potem w kolejce;
+  bez zadania z prawej); prawa, od środka do prawej krawędzi, cała wysokość belki — bieżące zadanie (trwające;
+  pobieranie gry przed innymi): logo gry, nazwa, faza, duży pasek, ilość, prędkość, czas do końca.
+- Logo: nowa trasa panelu `GET /admin/gog/games/{product_id}/logo` (bajty obrazu z magazynu grafik serwera, 404 gdy
+  gra nie ma grafik — wtedy tytuł) i dostawca obrazów panelu (`image://gog`).
+- Grafiki przy synchronizacji (prośba 2026-12-15: „logo powinno pojawić się od razu … najlepiej przy
+  synchronizacji”): `gog_library_refresh` dostaje fazę `media` — posiadane gry jeszcze niepobrane dostają grafiki
+  GOG (okładka, tło, logo) od razu, paczkami po 10, wznawialnie (`media_after`). Grafiki są w magazynie i w
+  `gog_media` (klucz: produkt GOG); przy pierwszym pobraniu gry `fetch_image` wiąże je z grą (gra bez domyślnej
+  grafiki tego rodzaju dostaje ją, `add` nie duplikuje treści).
+
+Czego NIE dotyka: klienta (biblioteka ma własny model, bez odświeżania co 2 s; gry nadal pojawiają się u klientów
+dopiero po pobraniu na serwer — synchronizacja nie tworzy gier w bibliotece), harmonogramu zadań serwera. Opisy
+gier zostają przy pierwszym pobraniu: zapisują się do gry w bibliotece, a utworzenie jej wcześniej pokazałoby ją
+klientom — osobna decyzja.
+
+**Wykonanie (2026-12-15):** `DataTable` — `view.model` ustawiany w `onRowsChanged` z zachowaniem `contentY`,
+zaznaczenie po kluczu (`keyOf`), przewinięcie do wiersza tylko przy zmianie wyboru; bez `currentIndex`. `AdminState`:
+`rebuildActivity` sortuje (trwa, wstrzymane/ponawiane, kolejka), bieżące (`current`) bez linii po lewej; logo przez
+`AdminWorker::logo` → `GogLogoProvider` (`image://gog/<id>#n`, rejestrowany w `AdminState::create`). Serwer:
+`MediaStore::gog_logo`, `MediaService::gog_logo`, trasa w `AdminDispatcher` (`media` w konstruktorze),
+`GogLibrary::prefetch_media`, `fetch_image(pid, optional<game_id>, …)`, `GogSync::library_media`/`library_done`.
+Kontrakt: `admin-local.yaml` (`adminGetGogGameLogo`), `events.md` (fazy `media`). Testy: QML `tst_admin` 21/21
+(nowe: przewinięcie zostaje po odświeżeniu, zaznaczenie po kluczu przy nowym zadaniu na górze, bieżące pobieranie
+w prawej połowie z tytułem zamiast logo; trzy stare zaktualizowane do podziału belki); serwer: grafiki przed
+pobraniem i wiązanie przy pobraniu, faza `media` synchronizacji na 12 grach (dwie paczki, brak gier u klientów),
+trasa logo (200 z typem, 404, 422). Szybkie testy 692/692, lintery, clang-tidy bez nowych uwag.
+Niesprawdzone: wygląd belki na żywo (panel na serwerze testowym po wdrożeniu), wczytanie logo przez dostawcę obrazów
+w uruchomionym panelu (test sprawdza tylko tytuł zamiast logo), synchronizacja na prawdziwym koncie GOG (czas fazy
+`media` przy setkach gier: jedno zapytanie v2 i do trzech grafik na grę, ograniczone tempem klienta HTTPS).
+
 ### Plan: 5c-25 — kopiowanie linku rejestracji w panelu (2026-12-15)
 
 Zgłoszenie: w panelu nie da się skopiować nowego kodu ani linku rejestracji, a klient przyjmuje tylko pełny link
