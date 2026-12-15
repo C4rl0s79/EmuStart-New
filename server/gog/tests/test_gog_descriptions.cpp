@@ -390,7 +390,8 @@ TEST_CASE("GogLibrary grafiki: stara gra bez grafik GOG dostaje je przy sprawdze
     f.lib.set_media(img.deps(f.media));
     f.gog.pages[kGameV2] = v2_page(kImg + "c0ffee.jpg", kImg + "bg.jpg");
     img.bytes[kImg + "c0ffee.jpg"] = "okladka";
-    img.bytes[kImg + "abc_logo.png"] = "logo";  // z logo: kolejne sprawdzenie bez zapytań (bez logo pyta znowu)
+    img.bytes[kImg + "abc_logo.png"] =
+        "logo";       // z logo: kolejne sprawdzenie bez zapytań (bez logo pyta znowu)
     f.clock += kDay;  // opis świeży
     REQUIRE(f.lib.refresh_if_stale("1000001").has_value());
     CHECK(f.library.find_game(id).value()->cover_sha256.has_value());
