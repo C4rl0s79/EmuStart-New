@@ -36,6 +36,8 @@ public:
     [[nodiscard]] db::DbResult<void> apply(const api::LibraryPage& page, bool clear_first);
     // Biblioteka innego serwera (nowa rejestracja urządzenia): pusta, bez `rev` — następna synchronizacja to
     // pełna migawka. Bez tego `since` starego serwera mieści się w dzienniku nowego i zostają stare gry.
+    // Czyści też grafiki i wybory zapisane pod numerami gier starego serwera (`images`, `media_choice`,
+    // `runtime_bindings`, `save_locations`); instalacje (`packages_installed`, klucz: pakiet) zostają.
     [[nodiscard]] db::DbResult<void> forget();
     // `rev` ostatniej zakończonej synchronizacji; nullopt = jeszcze żadnej.
     [[nodiscard]] db::DbResult<std::optional<std::int64_t>> rev();

@@ -96,6 +96,15 @@ db::DbResult<void> LibraryCache::forget() {
     if (auto r = clear(); !r) {
         return r;
     }
+    // Dane pod numerami gier poprzedniego serwera: nowy serwer nadaje te same numery innym grom (zgłoszenie
+    // 2026-12-15: logo innej gry). Pliki grafik zostają — nazwa to skrót treści, nowy plan może ich użyć.
+    for (const db::Sql sql :
+         {db::Sql("DELETE FROM images"), db::Sql("DELETE FROM media_choice"),
+          db::Sql("DELETE FROM runtime_bindings"), db::Sql("DELETE FROM save_locations")}) {
+        if (auto r = db_->execute(sql); !r) {
+            return r;
+        }
+    }
     return tx->commit();
 }
 

@@ -41,6 +41,13 @@ z 5c-25 i `liveRefresh` z 5c-11) zostają: pierwszy odświeża widoczną sekcję
    pomocnicze, testy — dodawany jednym przejściem po wszystkich celach (`cmake/EsUtf8Manifest.cmake`), więc nowy
    program (np. `es-elevate`) dostaje go sam. Test: w procesie testu `GetACP() == CP_UTF8` i `path(std::string)`
    z polskimi znakami równe `path_of`. `utf8_of`/`path_of` i lint zostają (jawny zamiar, działa też bez manifestu).
+5. Zgłoszenie 2026-12-15 (logo Ultima: Savage Empire przy Wing Commander Prophecy): po rejestracji na nowym
+   serwerze klient zostawiał grafiki starego (`images` pod numerem gry), a nowy serwer nadaje te numery innym
+   grom. `LibraryCache::forget` czyści też `images`, `media_choice`, `runtime_bindings`, `save_locations`
+   (wszystko pod numerami gier serwera); instalacje (`packages_installed`, klucz: pakiet) i pliki grafik zostają.
+   Nie dotyka: `play_sessions` niewysłanych do starego serwera (decyzja użytkownika); grafiki usuniętej przez
+   serwer z gry przy tym samym serwerze (plan grafik tylko dodaje — pozostałe ryzyko). Test: `forget` czyści
+   `images` i `media_choice`. Szybkie testy 692/692.
 
 Czego NIE dotyka: formatu bazy i protokołu, PR #107 (sesja UAC — osobny przegląd), danych już zapisanych
 na dysku pod zniekształconą nazwą (projekt przed przejściem; bez kompatybilności wstecznej).
