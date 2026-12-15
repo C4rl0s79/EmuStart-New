@@ -5,6 +5,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-37 — gra wymagająca administratora startuje z oknem UAC (2026-12-15)
+
+Zgłoszenie: Wing Commander Prophecy po 5c-35 — „The requested operation requires elevation”. Sprawdzone na kopii
+pliku z wpisem w `Layers` (HKCU): flagi trybu starszego Windows (`WIN95`, `WIN98`, `WINXPSP3`) dają w
+`CreateProcess` błąd 740, `HIGHDPIAWARE` nie; bez `WIN98` gra pada (0xc0000005). Skrót GOG pokazuje wtedy UAC.
+Decyzja użytkownika 2026-12-15: „UAC przy starcie”. Zmiana u źródła, we wspólnym `GameProcess::start`: przy
+`ERROR_ELEVATION_REQUIRED` start przez `ShellExecuteEx` „runas” z katalogiem roboczym; koniec gry = koniec
+procesu (bez Job Object). Obejmuje też gry z manifestem `requireAdministrator`.
+**Czego NIE dotyka:** gier bez wymogu podniesienia (Job Object jak dotąd), wyboru zadania startowego, flag zapisywanych
+przy instalacji (5c-35). Ograniczenie: procesy potomne gry z podniesieniem nie są śledzone.
+
 ### Plan: 5c-36 — powrót ze szczegółów gry bez przewijania biblioteki od początku (2026-12-15)
 
 Zgłoszenie: po wyjściu ze szczegółów gry Cover Flow przewija się od pierwszej gry do ostatnio wybranej.
