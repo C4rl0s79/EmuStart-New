@@ -4,6 +4,7 @@
 
 #include "es/cli/app/gog_finalizer.hpp"
 #include "es/cli/infra/client_db.hpp"
+#include "es/common/path.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 #include <windows.h>
@@ -367,4 +368,33 @@ TEST_CASE("GogFinalizer 5c-35: baza zgodnosci po HKLM w sesji, odmowa do ponowie
     REQUIRE(e.fin.undo("gog:1001", e.app).has_value());
     CHECK(std::ranges::count(calls,
                              std::string("sdb-u goggame.sdb {396435cd-b11c-428d-91d1-d62966feb7ba}")) == 1);
+}
+
+TEST_CASE("GogFinalizer 5c-35: flagi zgodnosci z .info w HKCU od razu i HKLM w sesji, cofane",
+          "[fast][client][gog]") {
+    Env e;
+    spit(e.app / "goggame-1001.info",
+         R"({"playTasks":[{"type":"FileTask","path":"game.exe","compatibilityFlags":"WIN98 RUNASADMIN"}]})");
+    std::vector<RegValue> hklm;
+    e.fin.set_reg_importer(
+        [&](const std::vector<RegValue>& values, bool remove,
+            const std::vector<RegValue>& keys) -> std::optional<ClientResult<ElevatedRun>> {
+            if (!remove) {
+                hklm = values;
+            }
+            CHECK(std::ranges::none_of(keys, [](const RegValue& k) { return k.subkey == kLayersKey; }));
+            return ClientResult<ElevatedRun>(ElevatedRun{true, 0, 0});
+        });
+    REQUIRE(e.fin.finalize("gog:1001", e.info()).has_value());
+    const std::string exe = es::common::utf8_of((e.app / "game.exe").lexically_normal().make_preferred());
+    RegValue where{RegHive::hkcu, std::string(kLayersKey), exe};
+    const auto user = e.reg.read(where);
+    REQUIRE(user.has_value());
+    CHECK(user->data == "WIN98");
+    CHECK(std::ranges::count_if(hklm, [&](const RegValue& v) {
+              return v.subkey == kLayersKey && v.name == exe && v.data == "WIN98";
+          }) == 1);
+    REQUIRE(e.fin.undo("gog:1001", e.app).has_value());
+    CHECK_FALSE(e.reg.read(where).has_value());
+    CHECK(std::ranges::none_of(e.reg.removed_keys, [](const std::string& k) { return k == kLayersKey; }));
 }

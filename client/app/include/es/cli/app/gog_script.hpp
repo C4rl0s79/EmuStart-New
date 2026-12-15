@@ -94,6 +94,18 @@ inline constexpr std::size_t kMaxRegText = 1024;  // nazwy i wartości rejestru 
 // też `{{…}` — nawias Inno Setup); nullopt = zły format.
 [[nodiscard]] std::optional<std::string> sdb_guid(std::string_view text);
 
+// Flagi zgodności Windows (5c-35) z `compatibilityFlags` zadań `goggame-*.info`, jak instalator GOG: wartość
+// `AppCompatFlags\Layers` (nazwa = pełna ścieżka `.exe` gry, dane = flagi) w HKCU i HKLM. Tylko zadania
+// `.exe` w katalogu gry i flagi z listy znanych warstw; `RUNASADMIN` pomijane (decyzja 2026-12-15: gra
+// startuje bez UAC, klient śledzi jej proces). Pominięte flagi trafiają do `skipped`.
+inline constexpr std::string_view kLayersKey =
+    "Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers";
+[[nodiscard]] std::vector<ScriptStep> compat_layer_steps(std::string_view info,
+                                                         const std::filesystem::path& app);
+// Wartość `Layers` z `compat_layer_steps` (także w poleceniu dla `es-elevate`): klucz `kLayersKey`, `REG_SZ`,
+// nazwa = bezwzględna ścieżka `.exe`, dane = tylko flagi z listy.
+[[nodiscard]] bool check_layer_value(const RegValue& v);
+
 // Klucz `Software\…` dozwolony dla skryptu gry: bez drzew systemowych (Microsoft, Classes, Policies, …).
 [[nodiscard]] bool allowed_subkey(std::string_view subkey);
 

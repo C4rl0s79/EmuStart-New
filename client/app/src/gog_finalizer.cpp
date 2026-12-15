@@ -634,6 +634,14 @@ ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, co
         plan = std::move(*planned);
     }
 
+    // Flagi zgodności z zadań `.info`, jak instalator GOG (5c-35): wpisy `Layers` w HKCU i HKLM.
+    const fs::path info_file = info.app / ("goggame-" + info.product_id + ".info");
+    if (fs::is_regular_file(info_file, ec) && !fs::is_symlink(info_file, ec)) {
+        if (const auto text = read_all(info_file, kMaxScriptBytes)) {
+            std::ranges::move(compat_layer_steps(*text, info.app), std::back_inserter(plan));
+        }
+    }
+
     std::vector<RegValue> hklm;
     std::vector<Step> sdbs;
     std::int64_t idx = 0;

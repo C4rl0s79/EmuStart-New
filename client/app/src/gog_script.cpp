@@ -387,6 +387,9 @@ bool allowed_subkey(std::string_view subkey) {
 }
 
 bool check_reg_value(const RegValue& v) {
+    if (check_layer_value(v)) {
+        return true;
+    }
     if (!allowed_subkey(v.subkey) || v.name.size() > kMaxRegText || has_control(v.name)) {
         return false;
     }
@@ -754,6 +757,134 @@ ClientResult<std::vector<ScriptStep>> plan_script(std::string_view text, const S
             st.once = once;
         }
         out.push_back(std::move(st));
+    }
+    return out;
+}
+
+namespace {
+
+// Warstwy zgodności spotykane w `compatibilityFlags` gier GOG (przegląd biblioteki 2026-12-15) i ich krewni.
+constexpr std::array<std::string_view, 27> kLayers = {"WIN95",
+                                                      "WIN98",
+                                                      "WIN2000",
+                                                      "WINXPSP2",
+                                                      "WINXPSP3",
+                                                      "VISTARTM",
+                                                      "VISTASP1",
+                                                      "VISTASP2",
+                                                      "WIN7RTM",
+                                                      "WIN8RTM",
+                                                      "NT4SP5",
+                                                      "WINSRV03SP1",
+                                                      "WINSRV08SP1",
+                                                      "HIGHDPIAWARE",
+                                                      "DPIUNAWARE",
+                                                      "GDIDPISCALING",
+                                                      "DISABLETHEMES",
+                                                      "DISABLEDWM",
+                                                      "DISABLECICERO",
+                                                      "16BITCOLOR",
+                                                      "256COLOR",
+                                                      "640X480",
+                                                      "RUNASINVOKER",
+                                                      "DWM8And16BitMitigation",
+                                                      "Disable8And16BitD3D",
+                                                      "DisableDXMaximizedWindowedMode",
+                                                      "DISABLEUSERCALLBACKEXCEPTION"};
+
+std::optional<std::string_view> known_layer(std::string_view token) {
+    const std::string t = lower(std::string(token));
+    for (const std::string_view k : kLayers) {
+        if (lower(std::string(k)) == t) {
+            return k;
+        }
+    }
+    return std::nullopt;
+}
+
+}  // namespace
+
+bool check_layer_value(const RegValue& v) {
+    if (lower(v.subkey) != lower(std::string(kLayersKey)) || v.type != RegType::sz ||
+        v.name.size() > kMaxRegText || has_control(v.name)) {
+        return false;
+    }
+    const fs::path exe = common::path_of(v.name);
+    if (!exe.is_absolute() || lower(common::utf8_of(exe.extension())) != ".exe" || v.data.empty()) {
+        return false;
+    }
+    std::size_t start = 0;
+    while (start < v.data.size()) {
+        const std::size_t end = std::min(v.data.find(' ', start), v.data.size());
+        const auto k = known_layer(std::string_view(v.data).substr(start, end - start));
+        if (!k || *k != std::string_view(v.data).substr(start, end - start)) {
+            return false;  // tylko flagi z listy, w zapisie z listy, rozdzielone jedną spacją
+        }
+        start = end + 1;
+    }
+    return v.data.back() != ' ';
+}
+
+std::vector<ScriptStep> compat_layer_steps(std::string_view info, const fs::path& app) {
+    std::vector<ScriptStep> out;
+    boost::system::error_code ec;
+    const json::value parsed = json::parse(info, ec);
+    const json::object* o = ec ? nullptr : parsed.if_object();
+    const json::value* tasks = o != nullptr ? o->if_contains("playTasks") : nullptr;
+    if (tasks == nullptr || !tasks->is_array()) {
+        return out;
+    }
+    std::vector<std::string> seen;
+    for (const json::value& t : tasks->as_array()) {
+        const json::object* task = t.if_object();
+        if (task == nullptr) {
+            continue;
+        }
+        const std::string flags = text_of(*task, "compatibilityFlags");
+        const std::string path = text_of(*task, "path");
+        const std::string type = text_of(*task, "type");
+        if (flags.empty() || (!type.empty() && type != "FileTask")) {
+            continue;
+        }
+        const fs::path exe = (app / common::path_of(path)).lexically_normal();
+        if (path.empty() || lower(common::utf8_of(exe.extension())) != ".exe" || !path_inside(exe, app)) {
+            out.push_back(
+                {.kind = ScriptStep::Kind::skipped, .note = "flagi zgodności: plik poza katalogiem gry"});
+            continue;
+        }
+        std::string kept;
+        std::string dropped;
+        std::size_t start = 0;
+        while (start < flags.size()) {
+            const std::size_t end = std::min(flags.find(' ', start), flags.size());
+            const std::string_view tok = std::string_view(flags).substr(start, end - start);
+            start = end + 1;
+            if (tok.empty()) {
+                continue;
+            }
+            const auto k = known_layer(tok);
+            auto& to = k ? kept : dropped;  // RUNASADMIN nie ma na liście
+            to += (to.empty() ? "" : " ") + std::string(k ? *k : tok);
+        }
+        const std::string name = common::utf8_of(fs::path(exe).make_preferred());
+        if (!dropped.empty()) {
+            out.push_back(
+                {.kind = ScriptStep::Kind::skipped,
+                 .note = "flagi zgodności pominięte (" + dropped + "): " + common::utf8_of(exe.filename())});
+        }
+        if (kept.empty() || std::ranges::find(seen, lower(name)) != seen.end()) {
+            continue;
+        }
+        seen.push_back(lower(name));
+        for (const RegHive hive : {RegHive::hkcu, RegHive::hklm}) {
+            ScriptStep st{.kind = ScriptStep::Kind::registry};
+            st.reg.hive = hive;
+            st.reg.subkey = std::string(kLayersKey);
+            st.reg.name = name;
+            st.reg.type = RegType::sz;
+            st.reg.data = kept;
+            out.push_back(std::move(st));
+        }
     }
     return out;
 }

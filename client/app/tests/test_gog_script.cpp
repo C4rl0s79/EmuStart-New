@@ -244,3 +244,54 @@ TEST_CASE("GOG skrypt 5c-35: installSDB - plik .sdb z katalogu gry i GUID", "[fa
     CHECK(sdb_guid("396435CD-B11C-428D-91D1-D62966FEB7BA") == "{396435cd-b11c-428d-91d1-d62966feb7ba}");
     CHECK_FALSE(sdb_guid("{396435cd-b11c-428d-91d1-d62966feb7bz}").has_value());
 }
+
+TEST_CASE("GOG flagi zgodnosci 5c-35: Layers w HKCU i HKLM, bez RUNASADMIN i nieznanych",
+          "[fast][client][gog]") {
+    const fs::path app = R"(D:\Gry\Gra)";
+    const auto st = compat_layer_steps(
+        R"({"playTasks":[
+          {"type":"FileTask","path":"prophecy.exe","compatibilityFlags":"WIN98 HIGHDPIAWARE RUNASADMIN"},
+          {"type":"FileTask","path":"bin\\tool.exe","compatibilityFlags":"16BitColor zly&flag"},
+          {"type":"FileTask","path":"..\\poza.exe","compatibilityFlags":"WIN98"},
+          {"type":"FileTask","path":"manual.pdf","compatibilityFlags":"WIN98"},
+          {"type":"URLTask","link":"x","compatibilityFlags":"WIN98"},
+          {"type":"FileTask","path":"bez.exe"}]})",
+        app);
+    std::vector<std::string> regs;
+    std::size_t skipped = 0;
+    for (const auto& s : st) {
+        if (s.kind == ScriptStep::Kind::skipped) {
+            ++skipped;
+            continue;
+        }
+        REQUIRE(s.kind == ScriptStep::Kind::registry);
+        CHECK(check_reg_value(s.reg));
+        CHECK_FALSE(s.reg.wow64);
+        regs.push_back((s.reg.hive == RegHive::hklm ? "hklm " : "hkcu ") + s.reg.name + "=" + s.reg.data);
+    }
+    CHECK(regs == std::vector<std::string>{R"(hkcu D:\Gry\Gra\prophecy.exe=WIN98 HIGHDPIAWARE)",
+                                           R"(hklm D:\Gry\Gra\prophecy.exe=WIN98 HIGHDPIAWARE)",
+                                           R"(hkcu D:\Gry\Gra\bin\tool.exe=16BITCOLOR)",
+                                           R"(hklm D:\Gry\Gra\bin\tool.exe=16BITCOLOR)"});
+    CHECK(skipped == 4);  // RUNASADMIN, nieznana flaga, plik poza grą, .pdf
+    CHECK(compat_layer_steps("nie json", app).empty());
+
+    RegValue v;
+    v.hive = RegHive::hklm;
+    v.subkey = std::string(kLayersKey);
+    v.name = R"(D:\Gry\Gra\prophecy.exe)";
+    v.data = "WIN98 HIGHDPIAWARE";
+    CHECK(check_layer_value(v));
+    for (const char* bad : {"RUNASADMIN", "WIN98  HIGHDPIAWARE", "WIN98 ", "win98", "", "WIN98\r\nX"}) {
+        v.data = bad;
+        CHECK_FALSE(check_layer_value(v));
+    }
+    v.data = "WIN98";
+    v.name = "prophecy.exe";
+    CHECK_FALSE(check_layer_value(v));
+    v.name = R"(D:\Gry\Gra\prophecy.bat)";
+    CHECK_FALSE(check_layer_value(v));
+    v.name = R"(D:\Gry\Gra\prophecy.exe)";
+    v.subkey = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+    CHECK_FALSE(check_reg_value(v));
+}
