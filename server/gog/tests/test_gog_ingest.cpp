@@ -754,6 +754,40 @@ TEST_CASE("GogIngest SFC: pobierany tylko kontener, maly plik jako wycinek comp 
     CHECK_FALSE(fresh.open_chunk(**again).has_value());
 }
 
+TEST_CASE("GogIngest SFC 5c-22: tresc wycinka zapisana juz jako zlib - manifest opisuje zlib",
+          "[fast][gog][ingest][sfc]") {
+    Fixture f;
+    SfcGame g;
+    const Chunk before{g.s2.data};  // ta sama treść wcześniej jako chunk GOG (np. z innej gry)
+    const std::span<const std::uint8_t> raw{reinterpret_cast<const std::uint8_t*>(before.z.data()),  // NOLINT
+                                            before.z.size()};
+    REQUIRE(f.store
+                .put_chunk({es::crypto::sha256(g.s2.data), 0, g.s2.data.size(), before.z.size(),
+                            es::api::ChunkCompression::zlib},
+                           raw)
+                .has_value());
+    g.install(f);
+    f.login();
+    const auto id = f.start();
+    f.drain();
+    REQUIRE(f.job(id).state == ServerJobState::completed);
+    const auto idx = f.index();
+    const auto game =
+        std::ranges::find(idx.units, std::optional<std::string>("10"), &es::manifest::IndexUnit::product_id);
+    REQUIRE(game != idx.units.end());
+    auto m = es::manifest::parse_manifest(f.store.read_manifest(game->manifest).value());
+    REQUIRE(m.has_value());
+    const auto s2 = std::ranges::find(m->files, std::string("data/s2.txt"), &es::manifest::File::path);
+    REQUIRE(s2 != m->files.end());
+    REQUIRE(s2->chunks.size() == 1);
+    CHECK(s2->chunks[0].comp == es::api::ChunkCompression::zlib);  // tak, jak serwer go wyśle
+    CHECK(s2->chunks[0].csize == before.z.size());
+    auto found = f.store.find_chunk(s2->chunks[0].sha256);
+    REQUIRE(found.has_value());
+    REQUIRE(found->has_value());
+    CHECK((*found)->csize == s2->chunks[0].csize);
+}
+
 TEST_CASE("GogIngest SFC: wycinek niezgodny z mikrochunkiem - plik pobierany osobno",
           "[fast][gog][ingest][sfc]") {
     Fixture f;

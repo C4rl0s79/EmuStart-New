@@ -5,6 +5,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-22 — manifest opisuje chunk tak, jak serwer go wyśle (2026-12-15)
+
+Zgłoszenie: Dying Light „chunk pliku DW/SpeechEn.pak: size_mismatch”. Przyczyna: magazyn trzyma treść o danym
+SHA-256 raz (`chunks`, `ON CONFLICT DO NOTHING`), a manifest jednostki opisywał chunk według źródła — wycinek SFC
+jako `none` (22 B), choć ta sama treść była już zapisana jako chunk GOG `zlib` (14 B). Serwer wysyła postać
+zapisaną, klient porównuje z `csize` z manifestu i odrzuca. Na serwerze testowym: 8 manifestów, 239 chunków.
+Dotyczy wszystkich gier.
+
+- `ContentStore::match_stored(files)`: `csize` i `comp` każdego chunka z wiersza `chunks` (brak wiersza =
+  `missing`); wołają oba miejsca budujące manifesty (`gog_ingest`: jednostki gry/DLC/redist i extras).
+- `put_manifest` odrzuca chunk o `size`/`csize`/`comp` innym niż w magazynie (`invalid`) — błąd nie trafi do paczki.
+- Testy: magazyn (opis niezgodny odrzucony, `match_stored` bierze postać zapisaną), ingest (wycinek SFC, którego
+  treść jest już chunkiem GOG `zlib`).
+- Serwer testowy: ponowne przygotowanie paczek z niezgodnymi manifestami (zadanie `gog_ingest`), potem WZNÓW.
+
+Czego NIE dotyka: formatu manifestu i klienta (weryfikacja chunków bez zmian), pobierania z CDN GOG, magazynu
+chunków, extras poza opisem chunków, UAC (5c-23).
+
 ### Plan: 5c-21 — odbicia bez ucięcia, żywe odbicia, rozmiar logo do wyboru (2026-12-14)
 
 Zgłoszenia użytkownika do 5c-19 („odbicia nie powinny być ucięte”, „jak będą animowane okładki, odbicia też”,

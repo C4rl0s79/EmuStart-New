@@ -203,7 +203,8 @@ public:
     // zmienia.
     [[nodiscard]] ContentResult<void> put_chunk(const manifest::Chunk& chunk,
                                                 std::span<const std::uint8_t> stored);
-    // Kanoniczne bajty EsManifest; każdy chunk musi już być w magazynie. Zwraca SHA-256 dokumentu.
+    // Kanoniczne bajty EsManifest; każdy chunk musi już być w magazynie i być opisany tak, jak jest zapisany
+    // (`size`, `csize`, `comp`; inaczej `invalid`). Zwraca SHA-256 dokumentu.
     [[nodiscard]] ContentResult<crypto::Sha256Digest> put_manifest(std::string_view canonical);
     // Kanoniczne bajty EsIndex pakietu `package_id`; każdy manifest jednostki musi już być w magazynie i
     // zgadzać się z wpisem indeksu (R3-02). Tworzy pakiet (gdy nowy), wersję `staging`, `version_units` i
@@ -216,6 +217,10 @@ public:
     // `invalid`.
     [[nodiscard]] ContentResult<void> commit_version(domain::Id version_id, domain::UnixMs now,
                                                      domain::UnixMs grace_ms);
+    // `csize` i `comp` każdego chunka z magazynu: ta sama treść bywa zapisana w innej postaci niż w źródle
+    // (wycinek SFC bez kompresji, a wcześniej chunk GOG `zlib`), a klient dostaje postać zapisaną (5c-22).
+    // Brak = `missing`.
+    [[nodiscard]] ContentResult<void> match_stored(std::vector<manifest::File>& files);
     // Lokalizacja chunka do serwowania; nullopt = brak.
     [[nodiscard]] ContentResult<std::optional<StoredChunk>> find_chunk(const crypto::Sha256Digest& sha);
     // ChunkSet wersji (plik sprawdzony z SHA-256 z bazy).

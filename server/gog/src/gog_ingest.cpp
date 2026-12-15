@@ -1364,6 +1364,9 @@ JobStep GogIngest::finish(app::JobContext& ctx, const std::string& pid) {
             }
             files.push_back(std::move(f));
         }
+        if (auto r = store_->match_stored(files); !r) {
+            return retry("magazyn: " + r.error().message);
+        }
         auto m = manifest::make_manifest(
             {u.redist.empty() ? api::UnitKind::depot : api::UnitKind::dependency, u.key}, std::move(files));
         if (!m) {
@@ -1832,6 +1835,9 @@ JobStep GogIngest::extras_publish(const std::string& pid, const json::array& lis
     auto game = game_text ? manifest::parse_index(*game_text) : std::unexpected(manifest::ManifestError{});
     if (!game) {
         return {JobOutcome::fatal, "indeks gry nieczytelny"};
+    }
+    if (auto r = store_->match_stored(out); !r) {
+        return retry("magazyn: " + r.error().message);
     }
     auto m = manifest::make_manifest({api::UnitKind::extras, "extras"}, std::move(out));
     if (!m) {
