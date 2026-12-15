@@ -126,6 +126,41 @@ TestCase {
         tryVerify(function () { return win.details === null && screen().item.flow !== undefined })
     }
 
+    // 5c-36: powrót ze szczegółów stoi od razu na tej samej grze — bez przewijania karuzeli od pierwszej gry.
+    function test_tv_return_from_details_without_scrolling() {
+        AppState.tv = true
+        tryVerify(function () { return screen().item.flow !== undefined })
+        var page = screen().item
+        var row = 40
+        page.jumpTo(row)
+        compare(page.flow.currentIndex, row)
+        key(Qt.Key_Return)
+        tryVerify(function () { return win.details !== null })
+        key(Qt.Key_Backspace)
+        tryVerify(function () { return win.details === null && screen().item.flow !== undefined })
+        page = screen().item
+        compare(page.flow.currentIndex, row)
+        verify(!page.flow.moving, "karuzela nie animuje przejazdu")
+        compare(page.flow.offset, (page.flow.count - row) % page.flow.count)
+        compare(page.flow.highlightMoveDuration, 180)  // nawigacja lewo/prawo nadal z animacją
+    }
+
+    function test_desktop_return_from_details_shows_game() {
+        var page = screen().item
+        tryVerify(function () { return page.grid.activeFocus })
+        page.grid.currentIndex = 69
+        page.grid.positionViewAtIndex(69, GridView.Contain)
+        key(Qt.Key_Return)
+        tryVerify(function () { return win.details !== null })
+        key(Qt.Key_Escape)
+        tryVerify(function () { return win.details === null && screen().item.grid !== undefined })
+        page = screen().item
+        compare(page.grid.currentIndex, 69)
+        var item = page.grid.itemAtIndex(69)
+        verify(item !== null, "przywrócona gra w widoku")
+        verify(item.y + item.height > page.grid.contentY && item.y < page.grid.contentY + page.grid.height)
+    }
+
     function test_cover_not_reloaded_on_focus_change() {
         // 5c-17: fokus zmienia ramkę kafelka; rozmiar dekodowania okładki musi zostać ten sam (inaczej miganie).
         var c = Qt.createComponent("EmuStart", "CoverTile")

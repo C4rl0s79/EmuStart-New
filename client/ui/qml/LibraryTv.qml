@@ -19,12 +19,19 @@ FocusScope {
         if (flow.currentIndex >= 0 && AppState.library.count > 0)
             page.opened(AppState.library.get(flow.currentIndex))
     }
+    // Skok bez animacji (5c-36): przy przywróceniu gry i zmianie systemu karuzela nie przejeżdża przez listę.
+    function jumpTo(row) {
+        var d = flow.highlightMoveDuration
+        flow.highlightMoveDuration = 0
+        flow.currentIndex = row
+        flow.highlightMoveDuration = d
+    }
     function selectSystem(i) {
         if (i < 0 || i >= AppState.sources.count)
             return
         systemIndex = i
         AppState.library.filter = AppState.sources.keyAt(i)
-        flow.currentIndex = 0
+        page.jumpTo(0)
     }
 
     // Klawisze na poziomie strony: fokus bywa na delegacie karuzeli, a zdarzenie i tak dochodzi tutaj.
@@ -49,7 +56,7 @@ FocusScope {
         if (restoreGameId !== null) {
             var row = AppState.library.rowOf(restoreGameId)
             if (row >= 0)
-                flow.currentIndex = row
+                page.jumpTo(row)
         }
         flow.forceActiveFocus()
     }

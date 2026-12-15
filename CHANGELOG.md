@@ -5,6 +5,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-36 — powrót ze szczegółów gry bez przewijania biblioteki od początku (2026-12-15)
+
+Zgłoszenie: po wyjściu ze szczegółów gry Cover Flow przewija się od pierwszej gry do ostatnio wybranej.
+Przyczyna: ekran biblioteki powstaje na nowo (Loader), a przywrócenie pozycji ustawia `currentIndex` z animacją
+(`highlightMoveDuration`), więc PathView przejeżdża przez wszystkie gry; to samo przy zmianie systemu (LB/RB).
+Widok desktopowy: zaznacza przywróconą grę, ale nie przewija do niej siatki (gra poza ekranem).
+Zmiana: w obu widokach jedna funkcja „skok do wiersza” bez animacji (TV: na czas skoku `highlightMoveDuration`
+= 0; desktop: `positionViewAtIndex`), używana przy przywracaniu i zmianie systemu/filtra.
+**Czego NIE dotyka:** nawigacji lewo/prawo (animacja zostaje), modelu biblioteki, Loadera w `Main.qml`.
+
 ### Plan: 5c-35 — zgodność instalacji GOG z GOG Galaxy i EmustartNXT: SDB, flagi zgodności, Execute (2026-12-15)
 
 Zgłoszenie: Wing Commander Prophecy (klasyczny) pada zaraz po animacji 3dfx; ta sama gra z instalatora GOG

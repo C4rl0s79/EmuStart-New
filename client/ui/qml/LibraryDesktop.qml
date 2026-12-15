@@ -22,7 +22,10 @@ FocusScope {
         if (restoreGameId !== null) {
             var row = AppState.library.rowOf(restoreGameId)
             if (row >= 0)
+            {
                 grid.currentIndex = row
+                grid.positionViewAtIndex(row, GridView.Contain)  // 5c-36: przywrócona gra widoczna
+            }
         }
         grid.forceActiveFocus()
     }
