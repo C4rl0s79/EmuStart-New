@@ -55,10 +55,13 @@ Dopisane po wdrożeniu (pytanie „ile czekać na logo”): pobieranie gry zaczy
 w uruchomieniu serwera, także po wznowieniu), więc logo bieżącego pobierania jest w magazynie od pierwszego kroku,
 nawet gdy synchronizacja jeszcze go nie pobrała; panel bez logo ponawia prośbę co 30 s. Test: logo po pierwszym
 kroku `gog_ingest`, gra w bibliotece dopiero po pobraniu, potem logo związane z grą. Szybkie testy 693/693.
-Po wdrożeniu: ręczna synchronizacja (priorytet 1) w fazie `media` blokowała pobieranie gier na ok. 10 min
-(583 gry, ok. 1 gra/s; zadania wykonują się po kolei). Faza `media` przechodzi na priorytet −1 (`JobStore::set_priority`,
-`JobContext::set_priority`; ustawiany w każdej paczce, więc także w zadaniu wznowionym w tej fazie) — praca w tle
-pod wszystkimi zadaniami. Test: zadanie synchronizacji z priorytetem 1 schodzi na −1 w fazie `media`.
+Po wdrożeniu: ręczna synchronizacja (priorytet 1) w fazie `media` blokowała pobieranie gier na ok. 10 min (583 gry,
+ok. 1 gra/s; zadania wykonują się po kolei). Pierwsza poprawka (priorytet −1) łamała kontrakt (`priority` 0–100):
+panel odrzucał listę zadań i padał (przepełnienie stosu przy wyjątku parsowania w wątku roboczym; stos zebrany
+z wersji debug podłączonej do serwera testowego). Ostatecznie: faza `media` przed każdą paczką sprawdza
+`JobStore::other_due` i gdy czeka inne zadanie, odkłada się o `kMediaYieldMs` (30 s) — priorytet bez zmian.
+Test: z czekającym innym zadaniem żadna grafika nie powstaje, po 30 s faza kończy pracę.
+Pozostałe ryzyko: panel pada na odpowiedzi spoza kontraktu (zamiast komunikatu) — osobna naprawa.
 
 ### Plan: 5c-25 — kopiowanie linku rejestracji w panelu (2026-12-15)
 

@@ -157,12 +157,16 @@ DbResult<std::optional<JobRecord>> JobStore::find(Id id) {
     return std::optional<JobRecord>{read_job(*s)};
 }
 
-DbResult<void> JobStore::set_priority(Id id, int priority) {
-    auto s = db_->prepare("UPDATE jobs SET priority = ?2 WHERE id = ?1");
+DbResult<bool> JobStore::other_due(Id id, UnixMs now) {
+    auto s = db_->prepare(
+        "SELECT 1 FROM jobs WHERE id != ?1 AND state IN ('queued', 'retry_wait') AND next_run_at <= ?2 LIMIT "
+        "1");
     ES_TRY(s);
     ES_TRY(s->bind_int(1, id));
-    ES_TRY(s->bind_int(2, priority));
-    return run(s);
+    ES_TRY(s->bind_int(2, now));
+    auto row = first_row(s);
+    ES_TRY(row);
+    return *row;
 }
 
 DbResult<void> JobStore::set_progress(Id id, std::int64_t done, std::int64_t total, std::string_view phase,
