@@ -5,6 +5,31 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-19 — biblioteka TV: tło hero, logo, niższy cover flow, odbicia (2026-12-14)
+
+Zgłoszenie użytkownika (zrzut trybu TV), plan zaakceptowany 2026-12-14.
+
+Zmienia:
+1. Logo bieżącej gry w lewym górnym rogu (lokalna grafika `logo`); brak logo = puste miejsce.
+2. Tło hero: grafika `background` bieżącej gry na cały ekran, przyciemniona ku dołowi; nowa pojawia się po
+   wczytaniu na poprzedniej (bez migania); brak tła = obecne tło.
+3. Cover flow z tytułem nisko, tuż nad podpowiedziami; okładki stoją na jednej linii (skala od dolnej krawędzi).
+4. Linia „system · rok” biała.
+5. Odbicia pod okładkami: lustrzana okładka zanikająca w dół, bez shaderów (działa przy renderowaniu programowym).
+6. Migracja 0013: opisy GOG do ponownego pobrania przy najbliższym sprawdzeniu gry. W 5c-17 błędnie zapisano, że
+   przeliczą się same — serwer pobiera opis ponownie dopiero, gdy zapisany się zestarzeje (sprawdzone na Dying
+   Light po wdrożeniu serwera 5c-17).
+
+Klient: `MediaSync::images(kind)` (okładki, tła, loga z jednej funkcji), role `hero`/`logo` w modelu biblioteki.
+
+Czego NIE dotyka: widoku pulpitu (siatka), ekranu szczegółów gry, wyboru grafik przez użytkownika, pobierania
+grafik.
+
+**Wykonanie (2026-12-14):** build debug, `ctest -L fast` 682/682 (QML: logo i tło bieżącej gry, gra bez grafik =
+puste, cover flow nad tytułem i niżej niż 20% ekranu, biała linia systemu; migracja 13 w testach infra), clang-tidy
+zmienionych plików C++ (bez plików UI spoza bazy tidy), linty. Klient release wdrożony do `build\es-klient`. Nie
+sprawdzono testem: płynności przejścia tła i wyglądu odbić (do oceny na ekranie).
+
 ### Plan: 5c-18 — paczka do uruchomienia bez zależności (2026-12-14)
 
 Zgłoszenie użytkownika: `es-client.exe` nie startuje („nie znaleziono Qt6Guid.dll”) — build nie dokładał bibliotek Qt;

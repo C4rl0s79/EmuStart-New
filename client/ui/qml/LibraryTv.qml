@@ -53,6 +53,49 @@ FocusScope {
         flow.forceActiveFocus()
     }
 
+    // Bieżąca gra (wiersz chwilowo pusty przy zmianie filtra = null).
+    readonly property var current: {
+        var g = AppState.library.count > 0 ? AppState.library.get(flow.currentIndex) : null
+        return g && g.title !== undefined ? g : null
+    }
+    readonly property string heroUrl: current && current.hero ? current.hero : ""
+
+    // Tło hero (5c-19): grafika tła bieżącej gry, poprzednia zostaje pod spodem, nowa pojawia się po wczytaniu.
+    onHeroUrlChanged: {
+        heroPrev.source = heroCur.status === Image.Ready ? heroCur.source : heroPrev.source
+        heroCur.opacity = 0
+        heroCur.source = heroUrl
+    }
+    Image {
+        id: heroPrev
+        anchors.fill: parent
+        fillMode: Image.PreserveAspectCrop
+        asynchronous: true
+        sourceSize.width: Math.ceil(page.width)
+        visible: page.heroUrl !== ""
+    }
+    Image {
+        id: heroCur
+        objectName: "hero"
+        anchors.fill: parent
+        fillMode: Image.PreserveAspectCrop
+        asynchronous: true
+        sourceSize.width: Math.ceil(page.width)
+        opacity: 0
+        onStatusChanged: if (status === Image.Ready) heroFade.restart()
+        NumberAnimation on opacity { id: heroFade; running: false; to: 1; duration: 250 }
+    }
+    // Przyciemnienie ku dołowi: tytuł, okładki i podpowiedzi czytelne na każdym tle.
+    Rectangle {
+        anchors.fill: parent
+        gradient: Gradient {
+            GradientStop { position: 0.0; color: Qt.rgba(Theme.background.r, Theme.background.g, Theme.background.b, 0.45) }
+            GradientStop { position: 0.45; color: Qt.rgba(Theme.background.r, Theme.background.g, Theme.background.b, 0.7) }
+            GradientStop { position: 0.75; color: Qt.rgba(Theme.background.r, Theme.background.g, Theme.background.b, 0.92) }
+            GradientStop { position: 1.0; color: Theme.background }
+        }
+    }
+
     Item {
         id: safe
         anchors.fill: parent
@@ -60,6 +103,23 @@ FocusScope {
         anchors.rightMargin: parent.width * 0.05
         anchors.topMargin: parent.height * 0.05
         anchors.bottomMargin: parent.height * 0.05
+
+        Image {
+            id: logo
+            objectName: "gameLogo"
+            anchors.left: parent.left
+            anchors.top: parent.top
+            width: parent.width * 0.22
+            height: parent.height * 0.16
+            source: page.current && page.current.logo ? page.current.logo : ""
+            visible: status === Image.Ready
+            fillMode: Image.PreserveAspectFit
+            horizontalAlignment: Image.AlignLeft
+            verticalAlignment: Image.AlignTop
+            asynchronous: true
+            sourceSize.width: Math.ceil(width)
+            sourceSize.height: Math.ceil(height)
+        }
 
         Row {
             id: systems
@@ -81,10 +141,11 @@ FocusScope {
 
         PathView {
             id: flow
-            anchors.top: systems.bottom
-            anchors.topMargin: 40 * page.u
+            // Cover flow nisko, tuż nad tytułem i podpowiedziami (5c-19); góra ekranu dla tła i logo.
+            anchors.bottom: info.top
+            anchors.bottomMargin: 8 * page.u
             width: parent.width
-            height: parent.height * 0.52
+            height: parent.height * 0.56
             model: AppState.library
             pathItemCount: 7
             preferredHighlightBegin: 0.5
@@ -122,19 +183,57 @@ FocusScope {
                 required property string system
                 required property string cover
                 readonly property real itemAngle: PathView.itemAngle ?? 0  // delegat usuwany: bez atrybutów ścieżki
-                width: flow.height * 0.75
+                readonly property real itemScale: PathView.itemScale ?? 0
+                readonly property real coverHeight: flow.height * 0.76
+                width: coverHeight * 0.75
                 height: flow.height
                 z: PathView.itemZ ?? 0
-                scale: PathView.itemScale ?? 0
                 opacity: PathView.isCurrentItem ? 1.0 : 0.7
-                transform: Rotation {
-                    origin.x: slot.width / 2
-                    origin.y: slot.height / 2
-                    axis { x: 0; y: 1; z: 0 }
-                    angle: slot.itemAngle
+                // Skala od dolnej krawędzi okładki: okładki stoją na jednej „podłodze”, odbicia pod nimi.
+                transform: [
+                    Scale {
+                        origin.x: slot.width / 2
+                        origin.y: slot.coverHeight
+                        xScale: slot.itemScale
+                        yScale: slot.itemScale
+                    },
+                    Rotation {
+                        origin.x: slot.width / 2
+                        origin.y: slot.coverHeight / 2
+                        axis { x: 0; y: 1; z: 0 }
+                        angle: slot.itemAngle
+                    }
+                ]
+                // Odbicie: lustrzana okładka zanikająca w dół (bez shaderów, działa też bez GPU).
+                Item {
+                    objectName: "reflection"
+                    y: slot.coverHeight + 4 * page.u
+                    width: slot.width
+                    height: slot.height - y
+                    clip: true
+                    visible: slot.cover !== ""
+                    Image {
+                        width: slot.width
+                        height: slot.coverHeight
+                        source: slot.cover
+                        fillMode: Image.PreserveAspectCrop
+                        asynchronous: true
+                        sourceSize.width: Math.ceil(slot.width)
+                        sourceSize.height: Math.ceil(slot.coverHeight)
+                        opacity: 0.35
+                        transform: Scale { origin.y: slot.coverHeight / 2; yScale: -1 }
+                    }
+                    Rectangle {
+                        anchors.fill: parent
+                        gradient: Gradient {
+                            GradientStop { position: 0.0; color: Qt.rgba(Theme.background.r, Theme.background.g, Theme.background.b, 0.2) }
+                            GradientStop { position: 1.0; color: Theme.background }
+                        }
+                    }
                 }
                 CoverTile {
-                    anchors.fill: parent
+                    width: parent.width
+                    height: slot.coverHeight
                     title: slot.title
                     system: slot.system
                     cover: slot.cover
@@ -145,14 +244,12 @@ FocusScope {
         }
 
         Column {
-            anchors.top: flow.bottom
-            anchors.topMargin: 32 * page.u
+            id: info
+            anchors.bottom: hints.top
+            anchors.bottomMargin: 28 * page.u
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: 10 * page.u
-            readonly property var game: {
-                var g = AppState.library.count > 0 ? AppState.library.get(flow.currentIndex) : null
-                return g && g.title !== undefined ? g : null  // wiersz chwilowo pusty przy zmianie filtra
-            }
+            readonly property var game: page.current
             Text {
                 id: focusedTitle
                 objectName: "focusedTitle"
@@ -172,7 +269,7 @@ FocusScope {
                 anchors.horizontalCenter: parent.horizontalCenter
                 visible: parent.game !== null
                 text: parent.game ? parent.game.system + (parent.game.year ? "  ·  " + parent.game.year : "") : ""
-                color: Theme.textMuted
+                color: Theme.text
                 font.family: Theme.bodyFont
                 font.pixelSize: page.bodySize
                 textFormat: Text.PlainText
@@ -180,6 +277,7 @@ FocusScope {
         }
 
         HintsBar {
+            id: hints
             anchors.bottom: parent.bottom
             anchors.horizontalCenter: parent.horizontalCenter
             textSize: page.bodySize

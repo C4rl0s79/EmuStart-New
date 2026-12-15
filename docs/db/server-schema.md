@@ -60,7 +60,9 @@ descriptions(game_id → games, source TEXT,             -- DescriptionSource
              lang TEXT, text_raw, text_resolved,       -- surowe dane źródła, tylko do diagnostyki, nigdy do klienta
              blocks_json TEXT,                         -- zsanityzowany wynik (bloki DescriptionBlockType), jedyne źródło API (T-63)
              ref_state TEXT,                           -- DescriptionRefState
-             resolved_from TEXT NULL, fetched_at, checked_at, PK(game_id, source, lang)) WITHOUT ROWID
+             resolved_from TEXT NULL, fetched_at,
+             checked_at,                               -- migracja 0013: NULL dla GOG = pobierz ponownie przy sprawdzeniu
+             PK(game_id, source, lang)) WITHOUT ROWID
 description_choice(game_id PK → games, source TEXT NULL)        -- NULL = auto: manual > gog > steam > igdb
 media(id PK, sha256 BLOB UNIQUE, mime, w, h, animated, bytes, rel_path)    -- tylko wynik ponownego kodowania (T-66)
 media_variants(media_id → media, variant TEXT,         -- MediaVariant

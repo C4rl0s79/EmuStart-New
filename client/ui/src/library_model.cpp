@@ -89,14 +89,29 @@ QVariant LibraryModel::data(const QModelIndex& index, int role) const {
         case CoverRole:  // `cover_sha256` = okładka zapisana lokalnie (ClientCore), pusty = tytuł zamiast
                          // obrazu
             return g.cover_sha256 ? QStringLiteral("image://es/") + qs(*g.cover_sha256) : QString();
+        case HeroRole:
+        case LogoRole: {
+            const auto& art = role == HeroRole ? hero_ : logo_;
+            const auto it = art.find(g.id);
+            return it != art.end() ? QStringLiteral("image://es/") + qs(it->second) : QString();
+        }
         default:
             return {};
     }
 }
 
 QHash<int, QByteArray> LibraryModel::roleNames() const {
-    return {{GameIdRole, "gameId"}, {TitleRole, "title"}, {SystemRole, "system"},
-            {SourceRole, "source"}, {YearRole, "year"},   {CoverRole, "cover"}};
+    return {{GameIdRole, "gameId"}, {TitleRole, "title"}, {SystemRole, "system"}, {SourceRole, "source"},
+            {YearRole, "year"},     {CoverRole, "cover"}, {HeroRole, "hero"},     {LogoRole, "logo"}};
+}
+
+void LibraryModel::setArt(std::map<std::int64_t, std::string> hero,
+                          std::map<std::int64_t, std::string> logo) {
+    hero_ = std::move(hero);
+    logo_ = std::move(logo);
+    if (count() > 0) {
+        emit dataChanged(index(0), index(count() - 1), {HeroRole, LogoRole});
+    }
 }
 
 void LibraryModel::setFilter(const QString& filter) {

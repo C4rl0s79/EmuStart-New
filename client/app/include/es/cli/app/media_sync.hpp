@@ -15,6 +15,7 @@
 #include <map>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace es::cli::app {
@@ -39,8 +40,9 @@ public:
     // pomijana (runda bez zgłoszeń kończy synchronizację); błąd sieci albo bazy przerywa, następne wywołanie
     // zaczyna od planu.
     [[nodiscard]] ClientResult<std::size_t> sync(const Progress& progress = {});
-    // Okładki zapisane lokalnie: game_id → sha256 (hex).
-    [[nodiscard]] ClientResult<std::map<std::int64_t, std::string>> covers();
+    // Grafiki danego rodzaju (`cover`, `background`, `logo`) zapisane lokalnie: game_id → sha256 (hex).
+    [[nodiscard]] ClientResult<std::map<std::int64_t, std::string>> images(std::string_view kind);
+    [[nodiscard]] ClientResult<std::map<std::int64_t, std::string>> covers() { return images("cover"); }
 
 private:
     Session* session_;

@@ -10,6 +10,9 @@
 #include <QString>
 #include <QtQmlIntegration/qqmlintegration.h>
 
+#include <cstdint>
+#include <map>
+#include <string>
 #include <vector>
 
 namespace es::ui {
@@ -24,11 +27,22 @@ class LibraryModel : public QAbstractListModel {
     Q_PROPERTY(int count READ count NOTIFY countChanged)
 
 public:
-    enum Role { GameIdRole = Qt::UserRole + 1, TitleRole, SystemRole, SourceRole, YearRole, CoverRole };
+    enum Role {
+        GameIdRole = Qt::UserRole + 1,
+        TitleRole,
+        SystemRole,
+        SourceRole,
+        YearRole,
+        CoverRole,
+        HeroRole,
+        LogoRole
+    };
 
     explicit LibraryModel(QObject* parent = nullptr);
 
     void setItems(std::vector<api::LibraryItem> items);
+    // Tło (hero) i logo: game_id → sha256 (hex) z lokalnej kopii.
+    void setArt(std::map<std::int64_t, std::string> hero, std::map<std::int64_t, std::string> logo);
     [[nodiscard]] const std::vector<api::LibraryItem>& items() const noexcept { return items_; }
 
     [[nodiscard]] int rowCount(const QModelIndex& parent = {}) const override;
@@ -55,6 +69,8 @@ private:
     void rebuild();
 
     std::vector<api::LibraryItem> items_;
+    std::map<std::int64_t, std::string> hero_;
+    std::map<std::int64_t, std::string> logo_;
     std::vector<int> visible_;
     QString filter_;
     QString search_;

@@ -87,6 +87,8 @@ void AppState::startCore(const std::filesystem::path& root) {
             emit enrollErrorChanged();
         }
     });
+    connect(core_, &ClientCore::artLoaded, this,
+            [this](const LibraryArtPtr& art) { library_.setArt(art->hero, art->logo); });
     connect(core_, &ClientCore::libraryLoaded, this,
             [this](const LibraryItems& items) { setLibrary(std::vector<api::LibraryItem>(*items)); });
     connect(core_, &ClientCore::enrollFailed, this, [this](const QString& message) {
