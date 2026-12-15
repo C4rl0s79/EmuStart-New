@@ -136,3 +136,42 @@ TEST_CASE("Launcher: exe spoza manifestu, nie .exe, katalog spoza gry i junction
     CHECK(rejected({"x", "bin/game.exe", "", "", true}));
     fs::remove(c.game() / "bin");
 }
+
+TEST_CASE("Launcher: zadanie do GRAJ jak w GOG Galaxy (launcher, ukryte zadania gry)", "[fast][client]") {
+    const auto hidden = [](const std::string& name, const std::string& path) {
+        return boost::json::serialize(boost::json::object{
+            {"name", name}, {"path", path}, {"category", "game"}, {"isHidden", true}, {"type", "FileTask"}});
+    };
+    const auto paths = [](const std::vector<app::LaunchTask>& ts) {
+        std::vector<std::string> out;
+        for (const auto& t : ts) {
+            out.push_back(t.path);
+        }
+        return out;
+    };
+    // Wing Commander Prophecy 30th: widoczny launcher, dwie ukryte gry → launcher (wcześniej: ukryty
+    // prophecy.exe).
+    const std::string wcp = R"({"playTasks":[)" + task("Launcher", "Launcher.exe", "", true, "launcher") +
+                            "," + hidden("Prophecy", "prophecy.exe") + "," +
+                            hidden("Secret Ops", "Secret Ops\\secretops.exe") + "]}";
+    CHECK(paths(app::play_tasks_of(wcp)) == std::vector<std::string>{"Launcher.exe"});
+
+    // Wiedźmin 3: widoczny REDprelauncher, jedna ukryta gra → gra, launcher dalej na liście.
+    const std::string w3 = R"({"playTasks":[)" +
+                           task("Launcher", "REDprelauncher.exe", "", true, "launcher") + "," +
+                           hidden("Gra", "bin\\x64\\witcher3.exe") + "]}";
+    CHECK(paths(app::play_tasks_of(w3)) ==
+          std::vector<std::string>{"bin/x64/witcher3.exe", "REDprelauncher.exe"});
+
+    // Widoczna gra przed launcherem głównym; dokument i zadanie URL pominięte.
+    const std::string both = R"({"playTasks":[)" + task("Launcher", "launch.exe", "", true, "launcher") +
+                             "," + task("Gra", "game.exe", "", false) + "," +
+                             task("Instrukcja", "manual.pdf", "", false, "document") +
+                             R"(,{"type":"URLTask","link":"https://example.invalid","category":"game"}]})";
+    CHECK(paths(app::play_tasks_of(both)) == std::vector<std::string>{"game.exe", "launch.exe"});
+
+    // Same ukryte zadania: pierwsze bierzemy; zła treść = pusta lista.
+    CHECK(paths(app::play_tasks_of(R"({"playTasks":[)" + hidden("Gra", "g.exe") + "]}")) ==
+          std::vector<std::string>{"g.exe"});
+    CHECK(app::play_tasks_of("nie json").empty());
+}

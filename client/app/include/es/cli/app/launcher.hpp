@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace es::cli::app {
@@ -31,12 +32,17 @@ struct PlayResult {
     std::int64_t ended_at = 0;
 };
 
+// Zadania `FileTask` z plikiem `.exe` z treści `goggame-*.info`, jak GOG Galaxy i EmustartNXT
+// (`pick_play_task`): pierwsze = zadanie do GRAJ (widoczne zadanie gry, potem główne; ukryte zadanie gry
+// tylko jako jedyny plik gry obok widocznego launchera), dalej pozostałe widoczne. Zła treść = pusta lista.
+[[nodiscard]] std::vector<LaunchTask> play_tasks_of(std::string_view info);
+
 class Launcher {
 public:
     Launcher(Session& session, PackageInstaller& installer, db::Database& database) noexcept
         : session_(&session), installer_(&installer), log_(database) {}
 
-    // Zadania `FileTask` kategorii `game` z plików `goggame-*.info` w katalogu pakietu; `isPrimary` pierwsze.
+    // `play_tasks_of` każdego pliku `goggame-*.info` z manifestu w katalogu głównym pakietu.
     [[nodiscard]] ClientResult<std::vector<LaunchTask>> tasks(const std::string& package_id);
     // Uruchamia i czeka na koniec całego drzewa procesów; sesja zapisana lokalnie. Blokuje (wątek roboczy
     // UI).
