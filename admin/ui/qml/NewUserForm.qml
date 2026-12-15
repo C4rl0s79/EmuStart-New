@@ -2,10 +2,9 @@ import QtQuick
 import EmuStart
 
 // Nowe konto: login, hasło (maskowane, nie trafia do logów ani komunikatów), rola. Walidację robi serwer.
-Row {
+ButtonRow {
     id: form
     spacing: 12
-    height: 44
 
     function submit() {
         AdminState.createUser(login.text, password.text, admin.checked)
@@ -40,24 +39,18 @@ Row {
             Text { visible: parent.text.length === 0; text: "Hasło (min. 12 znaków)"; color: Theme.textMuted; font: parent.font }
         }
     }
-    Rectangle {
+    ActionButton {  // przełącznik roli: wypełniony = administrator
         id: admin
         property bool checked: false
-        width: adminLabel.implicitWidth + 24; height: 40; radius: 6
-        color: checked ? Theme.secondary : Theme.surface
-        border.color: activeFocus ? Theme.focusRing : Theme.surfaceRaised; border.width: 2
-        activeFocusOnTab: true
-        Keys.onSpacePressed: checked = !checked
-        Text { id: adminLabel; anchors.centerIn: parent; text: (admin.checked ? "☑ " : "☐ ") + "administrator"; color: Theme.text; font.family: Theme.bodyFont; font.pixelSize: 15; textFormat: Text.PlainText }
-        MouseArea { anchors.fill: parent; onClicked: admin.checked = !admin.checked }
+        primary: checked
+        text: (checked ? "☑ " : "☐ ") + "ADMINISTRATOR"
+        size: 13
+        onActivated: checked = !checked
     }
-    Rectangle {
+    ActionButton {
         objectName: "createUser"
-        width: addLabel.implicitWidth + 24; height: 40; radius: 6; color: Theme.primary
-        border.color: activeFocus ? Theme.text : "transparent"; border.width: 2
-        activeFocusOnTab: true
-        Keys.onReturnPressed: form.submit()
-        Text { id: addLabel; anchors.centerIn: parent; text: "DODAJ KONTO"; color: Theme.primaryInk; font.family: Theme.displayFont; font.pixelSize: 13 }
-        MouseArea { anchors.fill: parent; onClicked: form.submit() }
+        text: "DODAJ KONTO"
+        size: 13
+        onActivated: form.submit()
     }
 }

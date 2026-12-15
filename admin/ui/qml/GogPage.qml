@@ -114,36 +114,23 @@ FocusScope {
         }
     }
 
-    Row {
+    ButtonRow {
         id: buttons
         anchors.top: card.bottom
         anchors.topMargin: 16
-        spacing: 10
+        width: page.width
         Repeater {
             model: page.actions
-            Rectangle {
+            ActionButton {
                 required property var modelData
                 required property int index
                 objectName: "gogAction_" + index
-                width: label.implicitWidth + 24
-                height: 36
-                radius: 6
-                color: modelData.primary ? Theme.primary : Theme.secondary
-                border.color: page.currentAction === index && page.activeFocus && !url.activeFocus ? Theme.text : "transparent"
-                border.width: 2
-                Text {
-                    id: label
-                    anchors.centerIn: parent
-                    text: modelData.label
-                    color: Theme.primaryInk
-                    font.family: Theme.displayFont
-                    font.pixelSize: 13
-                    textFormat: Text.PlainText
-                }
-                MouseArea {
-                    anchors.fill: parent
-                    onClicked: { page.currentAction = index; page.forceActiveFocus(); modelData.run() }
-                }
+                marked: page.currentAction === index && page.activeFocus && !url.activeFocus
+                activeFocusOnTab: false
+                primary: modelData.primary === true
+                text: modelData.label
+                size: 13
+                onActivated: { page.currentAction = index; page.forceActiveFocus(); modelData.run() }
             }
         }
     }
@@ -179,10 +166,10 @@ FocusScope {
             font.pixelSize: 14
             textFormat: Text.PlainText
         }
-        Row {
-            spacing: 10
+        ButtonRow {
+            width: page.width
             Rectangle {
-                width: Math.min(page.width - 260, 520); height: 40; radius: 6; color: Theme.surface
+                width: Math.min(page.width, 520); height: 40; radius: 6; color: Theme.surface
                 border.color: url.activeFocus ? Theme.focusRing : Theme.surfaceRaised; border.width: 2
                 TextInput {
                     id: url
@@ -198,16 +185,14 @@ FocusScope {
                     Text { visible: parent.text.length === 0; text: "https://embed.gog.com/on_login_success?…"; color: Theme.textMuted; font: parent.font }
                 }
             }
-            Rectangle {
-                width: pasteLabel.implicitWidth + 24; height: 40; radius: 6; color: Theme.secondary
-                Text { id: pasteLabel; anchors.centerIn: parent; text: "WKLEJ"; color: Theme.primaryInk; font.family: Theme.displayFont; font.pixelSize: 13; textFormat: Text.PlainText }
-                MouseArea { anchors.fill: parent; onClicked: { url.text = ""; url.paste(); url.forceActiveFocus() } }
+            ActionButton {
+                text: "WKLEJ"; primary: false; size: 13
+                onActivated: { url.text = ""; url.paste(); url.forceActiveFocus() }
             }
-            Rectangle {
+            ActionButton {
                 objectName: "gogFinish"
-                width: finishLabel.implicitWidth + 24; height: 40; radius: 6; color: Theme.primary
-                Text { id: finishLabel; anchors.centerIn: parent; text: "ZAKOŃCZ"; color: Theme.primaryInk; font.family: Theme.displayFont; font.pixelSize: 13; textFormat: Text.PlainText }
-                MouseArea { anchors.fill: parent; onClicked: page.finish() }
+                text: "ZAKOŃCZ"; size: 13
+                onActivated: page.finish()
             }
         }
     }
