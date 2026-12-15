@@ -81,10 +81,12 @@ FileResult<GameProcess> GameProcess::start(const std::filesystem::path& exe,
     std::wstring ext = exe.extension().wstring();
     std::ranges::transform(ext, ext.begin(), [](wchar_t c) { return static_cast<wchar_t>(towlower(c)); });
     if (ext == L".bat" || ext == L".cmd") {
+        // Każdy element w cudzysłowie: `&|<>^` w środku cmd.exe traktuje dosłownie; `"` i `%` nie (R4-08).
         if (std::ranges::any_of(argv, [](const std::wstring& a) {
-                return a.find_first_of(L"\"%^&|<>\r\n") != std::wstring::npos;
+                return a.find_first_of(L"\"%\r\n") != std::wstring::npos;
             })) {
-            return std::unexpected(std::string("uruchomienie gry: skrypt z argumentami ze znakami powłoki"));
+            return std::unexpected(
+                std::string("uruchomienie gry: skrypt z \" albo % w ścieżce lub argumentach"));
         }
         std::array<wchar_t, MAX_PATH> sys{};
         const UINT n = GetSystemDirectoryW(sys.data(), static_cast<UINT>(sys.size()));
@@ -92,7 +94,11 @@ FileResult<GameProcess> GameProcess::start(const std::filesystem::path& exe,
             return win_fail("katalog systemowy");
         }
         app = std::wstring(sys.data(), n) + L"\\cmd.exe";
-        cmdline = L"cmd.exe /d /s /c \"" + cmdline + L"\"";
+        std::wstring quoted;
+        for (const std::wstring& a : argv) {
+            quoted += (quoted.empty() ? L"\"" : L" \"") + a + L"\"";
+        }
+        cmdline = L"cmd.exe /d /s /c \"" + quoted + L"\"";
     }
     STARTUPINFOW si{};
     si.cb = sizeof si;
