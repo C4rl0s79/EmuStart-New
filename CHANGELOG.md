@@ -5,6 +5,34 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-22 — manifest opisuje chunk tak, jak serwer go wyśle (2026-12-15)
+
+Zgłoszenie: Dying Light „chunk pliku DW/SpeechEn.pak: size_mismatch”. Przyczyna: magazyn trzyma treść o danym
+SHA-256 raz (`chunks`, `ON CONFLICT DO NOTHING`), a manifest jednostki opisywał chunk według źródła — wycinek SFC
+jako `none` (22 B), choć ta sama treść była już zapisana jako chunk GOG `zlib` (14 B). Serwer wysyła postać
+zapisaną, klient porównuje z `csize` z manifestu i odrzuca. Na serwerze testowym: 8 manifestów, 239 chunków.
+Dotyczy wszystkich gier.
+
+- `ContentStore::match_stored(files)`: `csize` i `comp` każdego chunka z wiersza `chunks` (brak wiersza =
+  `missing`); wołają oba miejsca budujące manifesty (`gog_ingest`: jednostki gry/DLC/redist i extras).
+- `put_manifest` odrzuca chunk o `size`/`csize`/`comp` innym niż w magazynie (`invalid`) — błąd nie trafi do paczki.
+- Testy: magazyn (opis niezgodny odrzucony, `match_stored` bierze postać zapisaną), ingest (wycinek SFC, którego
+  treść jest już chunkiem GOG `zlib`).
+- Migracja 0014: aktualny build każdej pobranej gry wraca do `new` (jak `GogStore::reingest`), więc istniejące
+  paczki są przebudowywane (chunki już są, pobierane są tylko manifesty CDN). Dopisane po próbie na serwerze
+  testowym: POBIERZ dla gry z pobranym buildem robi tylko extras, więc same poprawione manifesty nie wystarczyły.
+- Serwer testowy: POBIERZ dla 4 gier z niezgodnymi manifestami, potem WZNÓW w kliencie.
+
+Czego NIE dotyka: formatu manifestu i klienta (weryfikacja chunków bez zmian), pobierania z CDN GOG, magazynu
+chunków, extras poza opisem chunków, UAC (5c-23).
+
+**Wykonanie (2026-12-15):** `ctest -L fast` 686/686 (magazyn: opis niezgodny odrzucony, `match_stored`; ingest:
+wycinek SFC z treścią już zapisaną jako `zlib`; migracja 0014), clang-tidy na zmienionych źródłach i linty bez
+uwag. Serwer testowy (kopia bazy `server.before-5c22.sqlite`): po migracji 12 buildów `new`, POBIERZ dla 4 gier
+(Dying Light i trzy inne) zakończone, w aktualnych wersjach 0 niezgodnych opisów (przed: 239 w 8 manifestach).
+Nie sprawdzono: instalacji Dying Light do końca w kliencie (WZNÓW — po stronie użytkownika); pozostałe 8 gier
+przebuduje się przy najbliższym sprawdzeniu GOG.
+
 ### Plan: 5c-21 — odbicia bez ucięcia, żywe odbicia, rozmiar logo do wyboru (2026-12-14)
 
 Zgłoszenia użytkownika do 5c-19 („odbicia nie powinny być ucięte”, „jak będą animowane okładki, odbicia też”,

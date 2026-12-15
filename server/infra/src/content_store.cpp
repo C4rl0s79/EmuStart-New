@@ -234,22 +234,19 @@ ContentResult<Digest> ContentStore::put_manifest(std::string_view canonical) {
     if (!m) {
         return fail(m.error());
     }
-    std::vector<Digest> shas;
     for (const manifest::File& f : m->files) {
         for (const manifest::Chunk& c : f.chunks) {
-            shas.push_back(c.sha256);
-        }
-    }
-    std::ranges::sort(shas);
-    const auto dup = std::ranges::unique(shas);
-    shas.erase(dup.begin(), dup.end());
-    for (const Digest& sha : shas) {
-        auto found = has_row(*db_, "SELECT 1 FROM chunks WHERE sha256 = ?1", sha);
-        if (!found) {
-            return std::unexpected(from_db(std::move(found.error())));
-        }
-        if (!*found) {
-            return fail(ContentErrc::missing, "brak chunka " + hex_of(sha));
+            auto found = find_chunk(c.sha256);
+            if (!found) {
+                return std::unexpected(std::move(found.error()));
+            }
+            if (!*found) {
+                return fail(ContentErrc::missing, "brak chunka " + hex_of(c.sha256));
+            }
+            if ((*found)->size != c.size || (*found)->csize != c.csize || (*found)->comp != c.comp) {
+                return fail(ContentErrc::invalid,
+                            "chunk " + hex_of(c.sha256) + " opisany inaczej niż zapisany");
+            }
         }
     }
     const Digest sha = manifest::document_hash(canonical);
@@ -423,6 +420,23 @@ ContentResult<void> ContentStore::commit_version(Id version_id, UnixMs now, Unix
     };
     ES_TRY(apply().transform_error(from_db));
     return tx->commit().transform_error(from_db);
+}
+
+ContentResult<void> ContentStore::match_stored(std::vector<manifest::File>& files) {
+    for (manifest::File& f : files) {
+        for (manifest::Chunk& c : f.chunks) {
+            auto found = find_chunk(c.sha256);
+            if (!found) {
+                return std::unexpected(std::move(found.error()));
+            }
+            if (!*found) {
+                return fail(ContentErrc::missing, "brak chunka " + hex_of(c.sha256));
+            }
+            c.csize = (*found)->csize;
+            c.comp = (*found)->comp;
+        }
+    }
+    return {};
 }
 
 ContentResult<std::optional<StoredChunk>> ContentStore::find_chunk(const Digest& sha) {

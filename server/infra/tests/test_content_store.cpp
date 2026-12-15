@@ -154,6 +154,34 @@ TEST_CASE("ContentStore: manifest bez chunka i indeks bez manifestu odrzucone", 
     CHECK(code_of(store.stage_version(idx, "gog:1", "Gra", 10)) == ContentErrc::invalid);
 }
 
+TEST_CASE("ContentStore 5c-22: manifest opisuje chunk w postaci zapisanej", "[fast][content]") {
+    const testing::TempDir dir;
+    Database db = migrated();
+    ContentStore store(dir.path() / "store", db);
+    // Ta sama treść zapisana wcześniej jako `zlib` (np. chunk GOG), a źródło opisuje ją bez kompresji
+    // (wycinek SFC).
+    const std::string text = "22 bajty tresci pliku.";
+    uLongf csize = compressBound(static_cast<uLong>(text.size()));
+    std::vector<std::uint8_t> packed(csize);
+    REQUIRE(compress(packed.data(), &csize, reinterpret_cast<const Bytef*>(text.data()),  // NOLINT
+                     static_cast<uLong>(text.size())) == Z_OK);
+    packed.resize(csize);
+    REQUIRE(
+        store.put_chunk({crypto::sha256(text), 0, text.size(), csize, api::ChunkCompression::zlib}, packed)
+            .has_value());
+
+    std::vector<mf::File> files{file_of("DW/SpeechEn.pak", {text})};
+    CHECK(code_of(store.put_manifest(manifest_bytes(files))) == ContentErrc::invalid);
+
+    REQUIRE(store.match_stored(files).has_value());
+    CHECK(files[0].chunks[0].comp == api::ChunkCompression::zlib);
+    CHECK(files[0].chunks[0].csize == csize);
+    CHECK(store.put_manifest(manifest_bytes(files)).has_value());
+
+    std::vector<mf::File> missing{file_of("b.bin", {"brak"})};
+    CHECK(code_of(store.match_stored(missing)) == ContentErrc::missing);
+}
+
 TEST_CASE("ContentStore: staging, commit i poprzednia wersja retiring; ChunkSet wersji", "[fast][content]") {
     const testing::TempDir dir;
     Database db = migrated();
