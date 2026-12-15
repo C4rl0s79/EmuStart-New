@@ -123,7 +123,7 @@ ClientResult<MediaSync::Batch> MediaSync::fetch(std::span<const api::MediaPlanIt
             "VALUES(?1, ?2, ?3, ?4, ?5, 'server', 0, ?6) ON CONFLICT(game_id, kind) DO UPDATE SET "
             "sha256 = excluded.sha256, variant = excluded.variant, rel_path = excluded.rel_path, "
             "source = excluded.source, reported = 0, fetched_at = excluded.fetched_at");
-        if (!s || !sha || !s->bind_int(1, item.game_id) || !s->bind_text(2, api::to_string(item.kind)) ||
+        if (!s || !sha || !s->bind_text(1, item.game_id) || !s->bind_text(2, api::to_string(item.kind)) ||
             !s->bind_blob(3, std::as_bytes(std::span(*sha))) ||
             !s->bind_text(4, api::to_string(item.variant)) || !s->bind_text(5, "images/" + item.sha256) ||
             !s->bind_int(6, now_ms())) {
@@ -184,7 +184,7 @@ ClientResult<std::size_t> MediaSync::sync(const Progress& progress) {
     return fetched;
 }
 
-ClientResult<std::map<std::int64_t, std::string>> MediaSync::images(std::string_view kind) {
+ClientResult<std::map<std::string, std::string>> MediaSync::images(std::string_view kind) {
     auto s = db_->prepare("SELECT game_id, sha256 FROM images WHERE kind = ?1 AND length(sha256) = 32");
     if (!s) {
         return from_db(s.error());
@@ -192,7 +192,7 @@ ClientResult<std::map<std::int64_t, std::string>> MediaSync::images(std::string_
     if (auto b = s->bind_text(1, kind); !b) {
         return from_db(b.error());
     }
-    std::map<std::int64_t, std::string> out;
+    std::map<std::string, std::string> out;
     for (;;) {
         auto row = s->step();
         if (!row) {
@@ -206,7 +206,7 @@ ClientResult<std::map<std::int64_t, std::string>> MediaSync::images(std::string_
         std::memcpy(d.data(), blob.data(), d.size());
         const std::string hex = crypto::to_hex(d);
         if (std::filesystem::exists(dir_ / hex)) {
-            out.emplace(s->column_int(0), hex);
+            out.emplace(s->column_text(0), hex);
         }
     }
     return out;

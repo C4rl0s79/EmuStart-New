@@ -695,7 +695,7 @@ LibraryItem read_library_item(const json::value& v, const std::string& ptr) {
     Scope o(v, ptr,
             {"id", "source", "system_id", "title", "sort_title", "year", "cover_sha256", "flags", "rev"});
     LibraryItem out;
-    out.id = o->id("id");
+    out.id = o->str("id", valid_game_key, "id");
     out.source = o->enum_of<GameSource>("source");
     out.system_id = o->str_opt("system_id", valid_system_id, "system_id");
     out.title = o->str("title", valid_title, "title");
@@ -1300,6 +1300,13 @@ std::string_view truncate_utf8(std::string_view s, std::size_t max_bytes) noexce
 // ------------------------------------------------------------------------------------------------ zdarzenia
 namespace {
 
+std::string read_game_key(const json::value& e, const std::string& p) {
+    if (!e.is_string() || !valid_game_key(std::string_view(e.get_string()))) {
+        invalid(p, "oczekiwano klucza gry");
+    }
+    return std::string(e.get_string());
+}
+
 std::int64_t read_id(const json::value& e, const std::string& p) {
     if (!e.is_int64() || e.get_int64() < 1 || e.get_int64() > kMaxId) {
         invalid(p, "oczekiwano Id64");
@@ -1350,7 +1357,7 @@ EventData read_event_data(EventType type, const json::value& v) {
             d.from_rev = o->unix_ms("from_rev");
             d.rev = o->unix_ms("rev");
             d.upserts = o->array("upserts", kMaxDeltaUpserts, read_library_item);
-            d.deletes = o->array("deletes", kMaxDeltaDeletes, read_id);
+            d.deletes = o->array("deletes", kMaxDeltaDeletes, read_game_key);
             o.done();
             if (d.rev <= d.from_rev) {
                 invalid("/data/rev", "rev musi być większe od from_rev");
@@ -1432,7 +1439,7 @@ json::value event_value(const EventData& data) {
             } else if constexpr (std::is_same_v<E, LibraryDeltaEvent>) {
                 json::array deletes;
                 deletes.reserve(e.deletes.size());
-                for (const std::int64_t id : e.deletes) {
+                for (const std::string& id : e.deletes) {
                     deletes.emplace_back(id);
                 }
                 return json::object{{"from_rev", e.from_rev},
@@ -1578,6 +1585,17 @@ bool channel_id(std::string_view rest, std::size_t max_name) noexcept {
 
 }  // namespace
 
+bool valid_game_key(std::string_view s) noexcept {
+    for (const std::string_view prefix : {std::string_view("gog:"), std::string_view("steam:")}) {
+        if (s.starts_with(prefix)) {
+            const std::string_view n = s.substr(prefix.size());
+            return !n.empty() && n.size() <= 20 && n.front() != '0' &&
+                   std::ranges::all_of(n, [](char c) { return c >= '0' && c <= '9'; });
+        }
+    }
+    return false;
+}
+
 bool valid_package_id(PackageKind kind, std::string_view id) noexcept {
     // Wyrażenia C-24 (es-manifest-v1 §4).
     const auto after = [id](std::string_view prefix) {
@@ -1689,7 +1707,7 @@ PlaySession read_play_session(const json::value& v, const std::string& ptr) {
     Scope o(v, ptr, {"client_session_id", "game_id", "started_at", "ended_at"});
     PlaySession out;
     out.client_session_id = o->id("client_session_id");
-    out.game_id = o->id("game_id");
+    out.game_id = o->str("game_id", valid_game_key, "game_id");
     out.started_at = o->unix_ms("started_at");
     out.ended_at = o->unix_ms("ended_at");
     o.done();
@@ -1768,7 +1786,7 @@ MediaPlanSource read_plan_source(const json::value& v, const std::string& ptr) {
 MediaPlanItem read_plan_item(const json::value& v, const std::string& ptr) {
     Scope o(v, ptr, {"game_id", "kind", "sha256", "variant", "sources"});
     MediaPlanItem out;
-    out.game_id = o->id("game_id");
+    out.game_id = o->str("game_id", valid_game_key, "game_id");
     out.kind = o->enum_of<MediaKind>("kind");
     out.sha256 = o->str("sha256", valid_sha256, "sha256");
     out.variant = o->enum_of<MediaVariant>("variant");
@@ -1783,7 +1801,7 @@ MediaPlanItem read_plan_item(const json::value& v, const std::string& ptr) {
 DeviceMediaItem read_device_media(const json::value& v, const std::string& ptr) {
     Scope o(v, ptr, {"game_id", "kind", "sha256", "source"});
     DeviceMediaItem out;
-    out.game_id = o->id("game_id");
+    out.game_id = o->str("game_id", valid_game_key, "game_id");
     out.kind = o->enum_of<MediaKind>("kind");
     out.sha256 = o->str("sha256", valid_sha256, "sha256");
     out.source = o->enum_of<MediaFetchSource>("source");
@@ -2101,13 +2119,7 @@ ParseResult<LibraryPage> parse_library_page(std::string_view body) noexcept {
         out.server_rev = o->unix_ms("server_rev");
         out.reset = o->boolean("reset");
         out.upserts = o->array("upserts", kMaxLibraryPageItems, read_library_item);
-        out.deletes =
-            o->array("deletes", kMaxLibraryPageItems, [](const json::value& e, const std::string& p) {
-                if (!e.is_int64() || e.get_int64() < 1 || e.get_int64() > kMaxId) {
-                    invalid(p, "oczekiwano Id64");
-                }
-                return e.get_int64();
-            });
+        out.deletes = o->array("deletes", kMaxLibraryPageItems, read_game_key);
         o->require_present("next_cursor");
         out.next_cursor = o->str_opt("next_cursor", valid_cursor, "next_cursor");
         o.done();
@@ -2126,7 +2138,7 @@ ParseResult<GameDetails> parse_game_details(std::string_view body) noexcept {
                 {"id", "source", "system_id", "title", "sort_title", "year", "rev", "ext", "meta",
                  "description", "media", "packages", "languages", "dlcs"});
         GameDetails out;
-        out.id = o->id("id");
+        out.id = o->str("id", valid_game_key, "id");
         out.source = o->enum_of<GameSource>("source");
         out.system_id = o->str_opt("system_id", valid_system_id, "system_id");
         out.title = o->str("title", valid_title, "title");
@@ -2341,7 +2353,7 @@ std::string to_json(const LibraryItem& v) {
 std::string to_json(const LibraryPage& v) {
     json::array deletes;
     deletes.reserve(v.deletes.size());
-    for (const std::int64_t id : v.deletes) {
+    for (const std::string& id : v.deletes) {
         deletes.emplace_back(id);
     }
     return dump(

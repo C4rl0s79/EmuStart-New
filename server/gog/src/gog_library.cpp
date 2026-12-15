@@ -100,19 +100,13 @@ infra::DbResult<domain::Id> GogLibrary::ensure_game(const std::string& pid, cons
     if (*found) {
         return **found;
     }
-    // shortcut: gra i identyfikator w dwóch transakcjach (save_game ma własną); przerwa między nimi zostawia
-    // grę bez `game_ext_ids` i następna publikacja tworzy drugą — wspólna transakcja, gdy LibraryStore ją
-    // przyjmie.
     domain::Game g;
     g.source = api::GameSource::gog;
     g.title = title;
     g.sort_title = title;
-    auto saved = library_.save_game(std::move(g));
+    auto saved = library_.save_game(std::move(g), pid);  // gra i numer GOG w jednej transakcji
     if (!saved) {
         return std::unexpected(saved.error());
-    }
-    if (auto r = store_.save_ext_id(saved->id, api::GameSource::gog, pid); !r) {
-        return std::unexpected(r.error());
     }
     return saved->id;
 }

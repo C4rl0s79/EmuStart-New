@@ -265,7 +265,7 @@ TEST_CASE("Dyspozytor: GET /library - token, tryby zapytania, 400 i 422", "[fast
     domain::Game g;
     g.title = "Gra";
     g.sort_title = "gra";
-    REQUIRE(s.library_store.save_game(g).has_value());
+    REQUIRE(s.library_store.save_game(g, "5").has_value());
     const auto [device_token, token] = s.login("alice");
 
     CHECK(s.call(bhttp::verb::get, "/api/v1/library").result() == bhttp::status::unauthorized);
@@ -295,11 +295,11 @@ TEST_CASE("Dyspozytor: GET /games/{id} - ETag, If-None-Match 304, 404 i 422", "[
     domain::Game g;
     g.title = "Gra";
     g.sort_title = "gra";
-    const auto game = s.library_store.save_game(g).value();
+    const auto game = s.library_store.save_game(g, "7").value();
     REQUIRE(s.games.save_description(game.id, es::api::DescriptionSource::manual, "pl", "<p>Opis</p>")
                 .has_value());
     const auto [device_token, token] = s.login("alice");
-    const std::string path = "/api/v1/games/" + std::to_string(game.id);
+    const std::string path = "/api/v1/games/" + game.key;
 
     CHECK(s.call(bhttp::verb::get, path).result() == bhttp::status::unauthorized);
     const Response ok = s.call(bhttp::verb::get, path, {}, token);
@@ -322,8 +322,11 @@ TEST_CASE("Dyspozytor: GET /games/{id} - ETag, If-None-Match 304, 404 i 422", "[
     CHECK(s.dispatcher.handle(again, Context{NetworkZone::private_, "192.168.1.5"}).result() ==
           bhttp::status::ok);
 
-    CHECK(s.call(bhttp::verb::get, "/api/v1/games/999", {}, token).result() == bhttp::status::not_found);
-    CHECK(s.call(bhttp::verb::get, "/api/v1/games/0", {}, token).result_int() == 422);
+    CHECK(s.call(bhttp::verb::get, "/api/v1/games/gog:999", {}, token).result() == bhttp::status::not_found);
+    // 5c-29: numer wewnętrzny serwera nie jest kluczem gry.
+    CHECK(s.call(bhttp::verb::get, "/api/v1/games/" + std::to_string(game.id), {}, token).result_int() ==
+          422);
+    CHECK(s.call(bhttp::verb::get, "/api/v1/games/gog:0", {}, token).result_int() == 422);
 }
 
 TEST_CASE("Dyspozytor: GET /media/{sha256} - bajty wariantu, naglowki, 304, 404, 422, 429",
@@ -340,7 +343,7 @@ TEST_CASE("Dyspozytor: GET /media/{sha256} - bajty wariantu, naglowki, 304, 404,
     domain::Game g;
     g.title = "Gra";
     g.sort_title = "gra";
-    const auto game = s.library_store.save_game(g).value();
+    const auto game = s.library_store.save_game(g, "7").value();
     REQUIRE(
         s.media_store.link(game.id, es::api::MediaKind::cover, media_id, es::api::MediaSource::manual, true)
             .has_value());
@@ -364,8 +367,8 @@ TEST_CASE("Dyspozytor: GET /media/{sha256} - bajty wariantu, naglowki, 304, 404,
           bhttp::status::not_modified);
 
     // Szczegóły gry zawierają grafikę.
-    const auto details = es::api::parse_game_details(
-        s.call(bhttp::verb::get, "/api/v1/games/" + std::to_string(game.id), {}, token).body());
+    const auto details =
+        es::api::parse_game_details(s.call(bhttp::verb::get, "/api/v1/games/" + game.key, {}, token).body());
     REQUIRE(details.value().media.size() == 1);
     CHECK(details.value().media[0].sha256 == hex);
 

@@ -255,8 +255,8 @@ void ClientCore::publishLibrary(bool force) {
         return;
     }
     // Okładka tylko z lokalnej kopii (wybór konta wygrywa z `cover_sha256` serwera); brak pliku = tytuł.
-    std::map<std::int64_t, std::string> covers;
-    if (auto c = media_ ? media_->covers() : app::ClientResult<std::map<std::int64_t, std::string>>{}) {
+    std::map<std::string, std::string> covers;
+    if (auto c = media_ ? media_->covers() : app::ClientResult<std::map<std::string, std::string>>{}) {
         covers = std::move(*c);
     }
     for (api::LibraryItem& item : *items) {
@@ -267,8 +267,8 @@ void ClientCore::publishLibrary(bool force) {
     }
     auto art = std::make_shared<LibraryArt>();
     if (media_) {
-        art->hero = media_->images("background").value_or(std::map<std::int64_t, std::string>{});
-        art->logo = media_->images("logo").value_or(std::map<std::int64_t, std::string>{});
+        art->hero = media_->images("background").value_or(std::map<std::string, std::string>{});
+        art->logo = media_->images("logo").value_or(std::map<std::string, std::string>{});
     }
     emit artLoaded(art);
     const bool changed = published_rev_ != *rev;
@@ -437,12 +437,12 @@ void ClientCore::enroll(const QString& link, const QString& login, const QString
     openSession();
 }
 
-std::optional<app::GameView> ClientCore::view(qint64 gameId) {
+std::optional<app::GameView> ClientCore::view(const QString& gameId) {
     if (!actions_) {
         emit jobFinished(false, QStringLiteral("Brak połączenia z serwerem."));
         return std::nullopt;
     }
-    auto v = actions_->view(gameId);
+    auto v = actions_->view(gameId.toStdString());
     if (!v) {
         emit jobFinished(false, describe(v.error()));
         return std::nullopt;
@@ -450,16 +450,16 @@ std::optional<app::GameView> ClientCore::view(qint64 gameId) {
     return std::move(*v);
 }
 
-void ClientCore::openGame(qint64 gameId) {
+void ClientCore::openGame(const QString& gameId) {
     const auto v = view(gameId);
     if (!v) {
         return;
     }
     QVariantMap m;
-    m.insert(QStringLiteral("gameId"), QVariant::fromValue<qint64>(v->details.id));
+    m.insert(QStringLiteral("gameId"), qs(v->details.id));
     m.insert(QStringLiteral("title"), qs(v->details.title));
-    if (auto covers = media_ ? media_->covers() : app::ClientResult<std::map<std::int64_t, std::string>>{}) {
-        const auto it = covers->find(gameId);
+    if (auto covers = media_ ? media_->covers() : app::ClientResult<std::map<std::string, std::string>>{}) {
+        const auto it = covers->find(gameId.toStdString());
         m.insert(QStringLiteral("cover"),
                  it != covers->end() ? QStringLiteral("image://es/") + qs(it->second) : QString());
     }
@@ -520,7 +520,7 @@ void ClientCore::openGame(qint64 gameId) {
 }
 
 void ClientCore::runJob(
-    const QString& title, qint64 gameId,
+    const QString& title, const QString& gameId,
     const std::function<app::ClientResult<void>(const app::GameView&, const app::InstallOptions&)>& op) {
     const auto v = view(gameId);
     if (!v) {
@@ -561,7 +561,7 @@ std::vector<std::string> strings(const QStringList& list) {
 }
 }  // namespace
 
-void ClientCore::install(qint64 gameId, const QStringList& languages, bool withExtras,
+void ClientCore::install(const QString& gameId, const QStringList& languages, bool withExtras,
                          const QStringList& extrasSkipped, const QVariant& dlcs) {
     const auto langs = strings(languages);
     const auto skipped = strings(extrasSkipped);
@@ -575,7 +575,7 @@ void ClientCore::install(qint64 gameId, const QStringList& languages, bool withE
         });
 }
 
-void ClientCore::chooseDlcs(qint64 gameId, const QStringList& dlcs) {
+void ClientCore::chooseDlcs(const QString& gameId, const QStringList& dlcs) {
     const auto chosen = strings(dlcs);
     runJob(QStringLiteral("Zmiana DLC"), gameId,
            [this, &chosen](const app::GameView& v, const app::InstallOptions& o) {
@@ -583,7 +583,7 @@ void ClientCore::chooseDlcs(qint64 gameId, const QStringList& dlcs) {
            });
 }
 
-void ClientCore::installExtras(qint64 gameId, const QStringList& skipped) {
+void ClientCore::installExtras(const QString& gameId, const QStringList& skipped) {
     const auto skip = strings(skipped);
     runJob(QStringLiteral("Pobieranie extras"), gameId,
            [this, &skip](const app::GameView& v, const app::InstallOptions& o) {
@@ -591,7 +591,7 @@ void ClientCore::installExtras(qint64 gameId, const QStringList& skipped) {
            });
 }
 
-void ClientCore::chooseExtras(qint64 gameId, const QStringList& skipped) {
+void ClientCore::chooseExtras(const QString& gameId, const QStringList& skipped) {
     const auto skip = strings(skipped);
     runJob(QStringLiteral("Zmiana extras"), gameId,
            [this, &skip](const app::GameView& v, const app::InstallOptions& o) {
@@ -599,12 +599,12 @@ void ClientCore::chooseExtras(qint64 gameId, const QStringList& skipped) {
            });
 }
 
-void ClientCore::repair(qint64 gameId) {
+void ClientCore::repair(const QString& gameId) {
     runJob(QStringLiteral("Naprawa"), gameId,
            [this](const app::GameView& v, const app::InstallOptions& o) { return actions_->repair(v, o); });
 }
 
-void ClientCore::remove(qint64 gameId, bool removeGame, const QStringList& extrasRemove) {
+void ClientCore::remove(const QString& gameId, bool removeGame, const QStringList& extrasRemove) {
     const auto drop = strings(extrasRemove);
     runJob(QStringLiteral("Odinstalowanie"), gameId,
            [this, &drop, removeGame](const app::GameView& v, const app::InstallOptions& o) {
@@ -612,7 +612,7 @@ void ClientCore::remove(qint64 gameId, bool removeGame, const QStringList& extra
            });
 }
 
-void ClientCore::play(qint64 gameId) {
+void ClientCore::play(const QString& gameId) {
     runJob(QStringLiteral("Gra uruchomiona"), gameId,
            [this](const app::GameView& v, const app::InstallOptions&) {
                auto r = actions_->play(v);

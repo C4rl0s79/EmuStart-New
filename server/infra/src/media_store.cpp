@@ -4,6 +4,7 @@
 #include "store_util.hpp"
 
 #include "es/crypto/hex.hpp"
+#include "es/srv/domain/library.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -201,8 +202,11 @@ MediaResult<api::MediaPlanPage> MediaStore::plan(Id user_id, Id device_id, std::
         "EXISTS("
         "  SELECT 1 FROM game_media g2 WHERE g2.game_id = c.game_id AND g2.kind = c.kind AND g2.is_default = "
         "1))"
-        " SELECT ch.game_id, ch.kind, m.sha256 FROM chosen ch JOIN media m ON m.id = ch.media_id"
+        " SELECT ch.game_id, ch.kind, m.sha256, g.source || ':' || e.ext_id FROM chosen ch"
+        " JOIN media m ON m.id = ch.media_id"
         " JOIN games g ON g.id = ch.game_id AND g.deleted = 0"
+        // Klucz gry (5c-29); gra bez numeru platformy nie istnieje dla klientów.
+        " JOIN game_ext_ids e ON e.game_id = g.id AND e.source = g.source"
         " LEFT JOIN device_media dm ON dm.device_id = ?2 AND dm.game_id = ch.game_id AND dm.kind = ch.kind"
         " WHERE ch.kind IN ('cover', 'background', 'logo', 'icon')"
         " AND (dm.sha256 IS NULL OR dm.sha256 <> m.sha256)"
@@ -226,7 +230,7 @@ MediaResult<api::MediaPlanPage> MediaStore::plan(Id user_id, Id device_id, std::
             continue;
         }
         api::MediaPlanItem item;
-        item.game_id = s->column_int(0);
+        item.game_id = s->column_text(3);
         item.kind = *kind;
         item.sha256 = crypto::to_hex(digest_of(s->column_blob(2)));
         item.sources = {api::MediaPlanSource{}};
@@ -247,13 +251,21 @@ MediaResult<void> MediaStore::report(Id device_id, const api::DeviceMediaReport&
         if (!sha) {
             return std::unexpected(MediaError{MediaErrc::invalid, "sha256"});
         }
+        const auto key = domain::split_game_key(i.game_id);
+        if (!key) {
+            return std::unexpected(MediaError{MediaErrc::invalid, "game_id"});
+        }
+        // Klucz gry → numer wewnętrzny; nieznana gra (np. usunięta w międzyczasie) jest pomijana.
         auto s = db_->prepare(
             "INSERT INTO device_media(device_id, game_id, kind, sha256, source, fetched_at) "
-            "VALUES(?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(device_id, game_id, kind) DO UPDATE SET "
+            "SELECT ?1, e.game_id, ?3, ?4, ?5, ?6 FROM game_ext_ids e JOIN games g ON g.id = e.game_id "
+            "AND g.source = e.source WHERE e.source = ?2 AND e.ext_id = ?7 "
+            "ON CONFLICT(device_id, game_id, kind) DO UPDATE SET "
             "sha256 = excluded.sha256, source = excluded.source, fetched_at = excluded.fetched_at");
         if (s) {
             ES_TRY(s->bind_int(1, device_id).transform_error(as_media));
-            ES_TRY(s->bind_int(2, i.game_id).transform_error(as_media));
+            ES_TRY(s->bind_text(2, api::to_string(key->source)).transform_error(as_media));
+            ES_TRY(s->bind_text(7, key->ext_id).transform_error(as_media));
             ES_TRY(s->bind_text(3, api::to_string(i.kind)).transform_error(as_media));
             ES_TRY(s->bind_blob(4, std::as_bytes(std::span(*sha))).transform_error(as_media));
             ES_TRY(s->bind_text(5, api::to_string(i.source)).transform_error(as_media));

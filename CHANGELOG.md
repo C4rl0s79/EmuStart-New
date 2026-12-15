@@ -5,6 +5,55 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-29 — gra rozpoznawana kluczem platformy, nie numerem serwera (2026-12-15)
+
+Przyczyna: API i klient używały `games.id` serwera, ważnego tylko w jednej bazie. Po zmianie serwera klient miał
+grafiki pod numerami nadanymi teraz innym grom (logo Ultimy na WC Prophecy). Poprzednie projekty używały numerów
+platformy: GogGui/EmustartNXT numer produktu GOG, SteamLaunch `steam:<appid>`, EmustartNXT `savesync.game_id`
+(system + nazwa) dla emulatorów. Decyzja użytkownika 2026-12-15: klucz platformy.
+1. `api::GameKey` (tekst) i `valid_game_key`: `gog:<1–20 cyfr>`, `steam:<1–20 cyfr>`; `emu:<system>:<nazwa z DAT>`
+   dochodzi w Etapie 6 (indeksowanie ROM-ów). Jedna reguła dla serwera i klienta.
+2. Kontrakt (`openapi.yaml`, DTO): `LibraryItem.id`, `GameDetails.id`, `LibraryPage.deletes`,
+   `MediaPlanItem.game_id`, `DeviceMediaItem.game_id`, `PlaySession.game_id`, wybory grafik i trasy
+   `/games/{key}`, `/me/games/{key}/…` przyjmują i zwracają klucz.
+3. Serwer: `games.id` zostaje wewnętrznym kluczem złączeń; klucz = `games.source` + `game_ext_ids.ext_id` tego
+   źródła. Tłumaczenie klucz → numer na wejściu tras, numer → klucz w odpowiedziach (jedno miejsce w `GameStore`).
+4. Klient: tabele `library`, `images`, `media_choice`, `runtime_bindings`, `save_locations`, `play_sessions`,
+   `packages_installed.game_id` z kluczem tekstowym; QML dostaje klucz jako tekst.
+5. Bez zgodności wstecznej: nowa wersja schematu klienta zakłada bazę od nowa (ponowna rejestracja).
+
+Czego NIE dotyka: numerów wariantów ROM-ów i pakietów (`gog:<pid>` bez zmian), logiki pobierania GOG, panelu
+lokalnego (już używa numerów produktu GOG).
+
+Korekty w trakcie: (a) tłumaczenie klucz ↔ numer w zapytaniach `LibraryStore`, `MediaStore`, `AccountStore` i w
+`GameService::resolve` (zamiast `GameStore`), bo tam powstają odpowiedzi; (b) `packages_installed.game_id` zostaje —
+nigdy nie był zapisywany, a przebudowa tabeli z kaskadą `installed_units` groziła utratą instalacji; (c) zamiast bazy
+od nowa migracja 2 `klucze_gier` tworzy od nowa tylko tabele gier i usuwa `library_rev` (pełna migawka), bez ponownej
+rejestracji; (d) znaleziony błąd kolejności: `ensure_game` zapisywał grę i numer GOG w dwóch transakcjach — delta
+między nimi pominęłaby grę bez klucza na zawsze; teraz `save_game(game, ext_id)` robi to w jednej.
+
+**Wykonanie (2026-12-15):** klucz w DTO (`valid_game_key`), `openapi.yaml` (`GameKey`, `GameIdPath`), `events.md`,
+`client-schema.md`; serwer: biblioteka, delta zdarzeń, `GET /games/{key}` (numer wewnętrzny → 422), plan i raport
+grafik, sesje gry (nieznany klucz: sesja przyjęta bez zapisu); klient: migracja 2, `LibraryCache`, `PlayLog`,
+`MediaSync`, `GameActions::view`, `Launcher::play`, UI i QML z kluczem tekstowym. Testy: klucz gry (poprawne i
+odrzucone), ta sama gra na dwóch serwerach z różnymi numerami ma ten sam klucz, gra bez numeru nie wychodzi,
+migracja 2 zostawia instalacje, numer wewnętrzny w trasie → 422. `ctest -L fast` 704/704, `tst_admin` 21/21,
+clang-tidy bez uwag (pliki Qt UI poza bazą tidy, jak wcześniej), linty OK. Niesprawdzone: migracja na prawdziwej
+bazie klienta i synchronizacja z serwerem testowym po wdrożeniu; trasy `/games/{key}/runtime` i `/me/games/{key}/…`
+nie mają jeszcze obsługi w serwerze (tylko kontrakt); gry Steam nie mają jeszcze źródła numerów (Etap 5d/6).
+
+### Plan: 5c-30 — ostrzeżenia QML: undefined w panelu i oknie opcji (2026-12-15)
+
+Przyczyna (zgłoszenie 2026-12-15, konsola): `AdminMain.qml` dawał tabeli `columns` = undefined dla sekcji bez
+tabeli (`DataTable.qml:14`, `reduce` z 5c-27); `OptionsDialog.qml:227` liczył `primaryLang` jako `on && atLeastOne`,
+a sekcje DLC i extras nie mają `atLeastOne` (undefined do bool). Naprawa u źródła: mapa kolumn zwraca `[]`,
+porównanie `=== true`. Przeszukane wszystkie QML klienta i panelu: innych takich wyrażeń brak. Testy QML
+(`tst_actions`, `tst_admin`) kończą się błędem przy ostrzeżeniu z „undefined” (`failOnWarning`).
+Czego NIE dotyka: wyglądu, układu tabel, logiki wyboru opcji.
+
+**Wykonanie (2026-12-15):** bez poprawek test QML klienta pada, z poprawkami przechodzi; `tst_admin` 21/21 ze
+strażnikiem. Niesprawdzone: czy `tst_admin` otwiera sekcję bez tabeli (strażnik panelu może nie złapać powrotu błędu).
+
 ### Plan: 5c-28 — nazwy plików GOG w standardowym zapisie Unicode (NFC) (2026-12-15)
 
 GOG podaje część nazw w rozłożonym zapisie (NFD), np. mapa Heroes III: HotA `Le Mai\xCC\x82tre des Morts` („i” +

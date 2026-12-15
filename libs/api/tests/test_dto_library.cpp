@@ -11,7 +11,7 @@ namespace {
 
 LibraryItem item(std::int64_t id) {
     LibraryItem it;
-    it.id = id;
+    it.id = "gog:" + std::to_string(id);
     it.source = GameSource::emu;
     it.system_id = "snes";
     it.title = "Gra " + std::to_string(id);
@@ -34,7 +34,7 @@ TEST_CASE("DTO round-trip: LibraryPage z kursorem i bez", "[fast][dto][library]"
     page.upserts[1].year.reset();
     page.upserts[1].cover_sha256.reset();
     page.upserts[1].flags.clear();
-    page.deletes = {5, 9};
+    page.deletes = {"gog:5", "steam:9"};
     page.next_cursor = "d12";
     for (int i = 0; i < 2; ++i) {
         const std::string json = to_json(page);
@@ -56,7 +56,7 @@ TEST_CASE("DTO LibraryPage: brak next_cursor, powtorzona flaga, zly rok i pusty 
               .error()
               .code == ErrorCode::validation_failed);
     const auto with_item = [](const std::string& fields) {
-        return R"({"rev":1,"server_rev":1,"reset":false,"deletes":[],"next_cursor":null,"upserts":[{"id":1,"source":"gog","rev":1,)" +
+        return R"({"rev":1,"server_rev":1,"reset":false,"deletes":[],"next_cursor":null,"upserts":[{"id":"gog:1","source":"gog","rev":1,)" +
                fields + "}]}";
     };
     CHECK(parse_library_page(with_item(R"("title":"A","sort_title":"a")")).has_value());
@@ -67,6 +67,24 @@ TEST_CASE("DTO LibraryPage: brak next_cursor, powtorzona flaga, zly rok i pusty 
     CHECK_FALSE(
         parse_library_page(with_item(R"("title":"A","sort_title":"a","system_id":"SNES")")).has_value());
     CHECK_FALSE(parse_library_page(with_item(R"("title":"A","sort_title":"a","extra":1)")).has_value());
+}
+
+// 5c-29: klucz gry = numer platformy; numer wewnętrzny serwera (liczba) nie przechodzi.
+TEST_CASE("Klucz gry: gog/steam z numerem, reszta odrzucona", "[fast][dto][library]") {
+    for (const char* ok : {"gog:1207666943", "steam:440", "gog:1", "gog:12345678901234567890"}) {
+        INFO(ok);
+        CHECK(valid_game_key(ok));
+    }
+    for (const char* bad : {"", "gog:", "gog:0", "gog:01", "gog:-1", "gog:1a", "GOG:1", "emu:snes:x",
+                            "epic:1", "1207666943", "gog:123456789012345678901", " gog:1", "gog:1 "}) {
+        INFO(bad);
+        CHECK_FALSE(valid_game_key(bad));
+    }
+    const std::string base =
+        R"({"rev":1,"server_rev":1,"reset":false,"upserts":[],"next_cursor":null,"deletes":)";
+    CHECK(parse_library_page(base + R"(["gog:5"]})").has_value());
+    CHECK_FALSE(parse_library_page(base + "[5]}").has_value());
+    CHECK_FALSE(parse_library_page(base + R"(["5"]})").has_value());
 }
 
 TEST_CASE("Zapytanie /library: tryby, limity i bledy 400/422", "[fast][dto][library]") {
@@ -89,7 +107,7 @@ TEST_CASE("Zapytanie /library: tryby, limity i bledy 400/422", "[fast][dto][libr
 
 TEST_CASE("DTO round-trip: GameDetails pelne i minimalne, odrzucenia", "[fast][dto][games]") {
     GameDetails d;
-    d.id = 4;
+    d.id = "gog:4";
     d.source = GameSource::gog;
     d.title = "Gra";
     d.sort_title = "gra";
@@ -153,7 +171,7 @@ TEST_CASE("DTO round-trip: GameDetails pelne i minimalne, odrzucenia", "[fast][d
 TEST_CASE("DTO round-trip: MediaPlanPage i DeviceMediaReport, odrzucenia", "[fast][dto][media]") {
     MediaPlanPage page;
     MediaPlanItem it;
-    it.game_id = 3;
+    it.game_id = "gog:3";
     it.kind = MediaKind::background;
     it.sha256 = std::string(64, 'a');
     it.sources = {MediaPlanSource{}, MediaPlanSource{MediaFetchSource::launchbox, "images/x-1.png"}};
@@ -166,7 +184,7 @@ TEST_CASE("DTO round-trip: MediaPlanPage i DeviceMediaReport, odrzucenia", "[fas
     CHECK_FALSE(parse_media_plan_page(R"({"items":[]})").has_value());  // brak next_cursor
 
     DeviceMediaReport rep;
-    rep.items.push_back({3, MediaKind::cover, std::string(64, 'b'), MediaFetchSource::server});
+    rep.items.push_back({"gog:3", MediaKind::cover, std::string(64, 'b'), MediaFetchSource::server});
     CHECK(parse_device_media_report(to_json(rep)).value() == rep);
     CHECK_FALSE(parse_device_media_report(R"({"items":[]})").has_value());
     rep.items[0].sha256 = "krotki";

@@ -37,8 +37,9 @@ struct Games {
         g.title = title;
         g.sort_title = title;
         g.year = 1998;
-        return library.save_game(g).value();
+        return library.save_game(g, std::to_string(next_pid++)).value();
     }
+    int next_pid = 100;
 
     std::string text_of(domain::Id id) {
         const auto d = service.details(id).value().value();

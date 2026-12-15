@@ -9,10 +9,10 @@ server(id INTEGER PK CHECK(id=1), server_id TEXT, device_id INTEGER,
        spki_sha256 BLOB,                               -- pin z kodu lub QR rejestracji (`enroll_uri.fp`), nie z GET /info (C-12)
        urls_json TEXT)                                 -- adresy w kolejności prób: LAN, Tailscale, publiczny (ADR 0007)
 meta(key TEXT PK, value TEXT) WITHOUT ROWID            -- library_rev, server_id, schemat biblioteki (C-11)
-library(game_id INTEGER PK, source TEXT, system_id TEXT NULL, title, sort_title, year,
+library(game_id TEXT PK, source TEXT, system_id TEXT NULL, title, sort_title, year,
         cover_sha256 BLOB, flags INTEGER,              -- bitmaska GameFlag
         rev INTEGER)                                   IDX(sort_title), IDX(system_id, sort_title)
-media_choice(game_id INTEGER, kind TEXT, sha256 BLOB, PK(game_id, kind)) WITHOUT ROWID   -- wybory konta (/me/media-choices)
+media_choice(game_id TEXT, kind TEXT, sha256 BLOB, PK(game_id, kind)) WITHOUT ROWID   -- wybory konta (/me/media-choices)
 packages_installed(package_id TEXT PK, kind TEXT,      -- PackageKind
                    game_id NULL, rel_dir TEXT,         -- względem <root>, np. games/<dir>, emulators/<id>/<kanał>
                    index_sha256 BLOB, install_manifest_sha256 BLOB, selection_json TEXT,
@@ -22,7 +22,7 @@ packages_installed(package_id TEXT PK, kind TEXT,      -- PackageKind
 installed_units(package_id → packages_installed ON DELETE CASCADE, unit_key TEXT, manifest_sha256 BLOB,
                 PK(package_id, unit_key)) WITHOUT ROWID
 manifest_blobs(sha256 BLOB PK, kind TEXT, rel_path TEXT, refcount INTEGER) WITHOUT ROWID
-runtime_bindings(game_id INTEGER PK, variant_id INTEGER,     -- wariant wybrany do uruchomienia (ADR 0021)
+runtime_bindings(game_id TEXT PK, variant_id INTEGER,     -- wariant wybrany do uruchomienia (ADR 0021)
                  rom_pkg TEXT,                                -- rom:<variant_id>
                  emulator_pkg TEXT, core_pkg TEXT NULL,
                  bios_pkgs_json TEXT, launch_profile_json TEXT, updated_at)
@@ -51,7 +51,7 @@ finalize_steps(package_id, idx, kind TEXT, args_json, undo_json,
 play_sessions(id PK,                                   -- = client_session_id w POST /me/sessions (C-9)
               game_id, started_at, ended_at, uploaded INTEGER DEFAULT 0)   IDX(uploaded)
 steam_installs(appid INTEGER PK, library_dir TEXT, state TEXT, size, last_seen)
-images(game_id INTEGER, kind TEXT, sha256 BLOB,
+images(game_id TEXT, kind TEXT, sha256 BLOB,
        variant TEXT,                                                -- MediaVariant: orig (okładka, logo ≤ 2000 px), w1920 albo w3840 (tła)
        rel_path TEXT, source TEXT,                                  -- lokalna kopia WSZYSTKICH grafik biblioteki (ADR 0020); MediaFetchSource
        thumb_rel TEXT NULL,                                         -- miniatura 360×540 (okładka) / 360 px (logo), generowana lokalnie w es-imgdec
@@ -62,6 +62,13 @@ update_schedule(id INTEGER PK CHECK(id=1), next_check_at INTEGER, last_result TE
 client_update(id INTEGER PK CHECK(id=1), installed_version TEXT, pending_version TEXT NULL,
               state TEXT, backup_rel TEXT NULL, updated_at)            -- ADR 0015
 ```
+
+Zmiany w rewizji 2026-12-15 (5c-29, migracja 2 `klucze_gier`):
+- `game_id` w `library`, `media_choice`, `runtime_bindings`, `save_locations`, `play_sessions` i `images` to klucz
+  gry (`GameKey`: `gog:<numer produktu>`, `steam:<appid>`), wspólny dla wszystkich serwerów, a nie numer gry
+  serwera. Migracja tworzy te tabele od nowa (danych pod starymi numerami nie da się przypisać kluczom) i usuwa
+  `meta.library_rev`, więc następna synchronizacja to pełna migawka. `packages_installed` zostaje (jego `game_id`
+  nigdy nie był zapisywany).
 
 Zmiany w rewizji 2026-11-25:
 - usunięte `install_roots`: wszystko leży w stałych podkatalogach `<root>` (ADR 0014);

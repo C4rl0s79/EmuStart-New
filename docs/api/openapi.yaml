@@ -1241,7 +1241,8 @@ components:
       name: id
       in: path
       required: true
-      schema: {$ref: '#/components/schemas/Id64'}
+      description: Klucz gry (GameKey), np. `gog:1207666943` (`:` bez kodowania, RFC 3986 pchar).
+      schema: {$ref: '#/components/schemas/GameKey'}
     AdminGameIdPath:
       name: game_id
       in: path
@@ -1432,6 +1433,14 @@ components:
       type: integer
       minimum: 1
       maximum: 9007199254740991
+    GameKey:
+      type: string
+      maxLength: 64
+      description: >-
+        Klucz gry (5c-29): numer platformy, stały między serwerami — `gog:<numer produktu GOG>`, `steam:<appid>`.
+        Gry z emulatorów (`emu:<system>:<nazwa z DAT>`) dochodzą w Etapie 6. Numer wewnętrzny serwera nie wychodzi
+        do klientów.
+      pattern: '^(gog|steam):[1-9][0-9]{0,19}$'
     UnixMs:
       type: integer
       minimum: 0
@@ -1874,7 +1883,7 @@ components:
       required: [id, source, title, sort_title, rev]
       additionalProperties: false
       properties:
-        id: {$ref: '#/components/schemas/Id64'}
+        id: {$ref: '#/components/schemas/GameKey'}
         source: {$ref: '#/components/schemas/GameSource'}
         system_id: {anyOf: [{$ref: '#/components/schemas/SystemId'}, {type: 'null'}]}
         title: {type: string, minLength: 1, maxLength: 256}
@@ -1902,7 +1911,7 @@ components:
         deletes:
           type: array
           maxItems: 5000
-          items: {$ref: '#/components/schemas/Id64'}
+          items: {$ref: '#/components/schemas/GameKey'}
         next_cursor: {anyOf: [{$ref: '#/components/schemas/Cursor'}, {type: 'null'}]}
 
     MediaRef:
@@ -1999,7 +2008,7 @@ components:
       required: [id, source, title, sort_title, rev, media, packages, languages, dlcs]
       additionalProperties: false
       properties:
-        id: {$ref: '#/components/schemas/Id64'}
+        id: {$ref: '#/components/schemas/GameKey'}
         source: {$ref: '#/components/schemas/GameSource'}
         system_id: {anyOf: [{$ref: '#/components/schemas/SystemId'}, {type: 'null'}]}
         title: {type: string, minLength: 1, maxLength: 256}
@@ -2184,7 +2193,7 @@ components:
       required: [game_id, system_id, variant_id, variant_source, rom, emulator, core, bios, choice_source, launch_profile, options]
       additionalProperties: false
       properties:
-        game_id: {$ref: '#/components/schemas/Id64'}
+        game_id: {$ref: '#/components/schemas/GameKey'}
         system_id: {$ref: '#/components/schemas/SystemId'}
         variant_id: {$ref: '#/components/schemas/Id64'}
         variant_source: {$ref: '#/components/schemas/VariantChoiceSource'}
@@ -2426,7 +2435,7 @@ components:
       additionalProperties: false
       properties:
         client_session_id: {$ref: '#/components/schemas/Id64'}
-        game_id: {$ref: '#/components/schemas/Id64'}
+        game_id: {$ref: '#/components/schemas/GameKey'}
         started_at: {$ref: '#/components/schemas/UnixMs'}
         ended_at: {$ref: '#/components/schemas/UnixMs'}
     PlaySessionsRequest:
@@ -2508,7 +2517,7 @@ components:
             required: [game_id, kind, sha256, variant, sources]
             additionalProperties: false
             properties:
-              game_id: {$ref: '#/components/schemas/Id64'}
+              game_id: {$ref: '#/components/schemas/GameKey'}
               kind: {$ref: '#/components/schemas/MediaKind'}
               sha256: {$ref: '#/components/schemas/Sha256'}
               variant:
@@ -2540,7 +2549,7 @@ components:
             required: [game_id, kind, sha256, source]
             additionalProperties: false
             properties:
-              game_id: {$ref: '#/components/schemas/Id64'}
+              game_id: {$ref: '#/components/schemas/GameKey'}
               kind: {$ref: '#/components/schemas/MediaKind'}
               sha256: {$ref: '#/components/schemas/Sha256'}
               source: {$ref: '#/components/schemas/MediaFetchSource'}
@@ -2563,7 +2572,7 @@ components:
             required: [game_id, kind, sha256]
             additionalProperties: false
             properties:
-              game_id: {$ref: '#/components/schemas/Id64'}
+              game_id: {$ref: '#/components/schemas/GameKey'}
               kind: {$ref: '#/components/schemas/MediaKind'}
               sha256: {$ref: '#/components/schemas/Sha256'}
 
@@ -2953,7 +2962,7 @@ components:
       required: [game_id, choice, effective_source, variants]
       additionalProperties: false
       properties:
-        game_id: {$ref: '#/components/schemas/Id64'}
+        game_id: {$ref: '#/components/schemas/GameKey'}
         choice:
           description: null = automat (manual > gog > steam > igdb).
           anyOf: [{$ref: '#/components/schemas/DescriptionSource'}, {type: 'null'}]
@@ -2996,7 +3005,7 @@ components:
       required: [game_id, items]
       additionalProperties: false
       properties:
-        game_id: {$ref: '#/components/schemas/Id64'}
+        game_id: {$ref: '#/components/schemas/GameKey'}
         items:
           type: array
           maxItems: 256

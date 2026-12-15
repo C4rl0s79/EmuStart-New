@@ -40,7 +40,7 @@ public:
     [[nodiscard]] ClientResult<std::vector<LaunchTask>> tasks(const std::string& package_id);
     // Uruchamia i czeka na koniec całego drzewa procesów; sesja zapisana lokalnie. Blokuje (wątek roboczy
     // UI).
-    [[nodiscard]] ClientResult<PlayResult> play(const std::string& package_id, std::int64_t game_id,
+    [[nodiscard]] ClientResult<PlayResult> play(const std::string& package_id, const std::string& game_id,
                                                 const LaunchTask& task);
     // Wysyła niewysłane sesje paczkami po 100; wynik: liczba przyjętych.
     [[nodiscard]] ClientResult<std::size_t> upload_sessions();

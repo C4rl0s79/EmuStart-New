@@ -98,6 +98,26 @@ std::optional<api::GameDescription> GameService::pick_description(
     return std::nullopt;
 }
 
+std::expected<std::optional<domain::Id>, ErrorCode> GameService::resolve(std::string_view key) {
+    const auto parts = domain::split_game_key(key);
+    if (!parts) {
+        return std::unexpected(ErrorCode::validation_failed);
+    }
+    const auto id = games_->game_by_ext_id(parts->source, parts->ext_id);
+    if (!id) {
+        return std::unexpected(ErrorCode::internal);
+    }
+    return *id;
+}
+
+std::expected<std::optional<api::GameDetails>, ErrorCode> GameService::details(std::string_view key) {
+    const auto id = resolve(key);
+    if (!id) {
+        return std::unexpected(id.error());
+    }
+    return *id ? details(**id) : std::optional<api::GameDetails>{};
+}
+
 std::expected<std::optional<api::GameDetails>, ErrorCode> GameService::details(domain::Id game_id) {
     const auto game = library_->find_game(game_id);
     if (!game) {
@@ -107,8 +127,11 @@ std::expected<std::optional<api::GameDetails>, ErrorCode> GameService::details(d
         return std::nullopt;
     }
     const domain::Game& g = **game;
+    if (g.key.empty()) {
+        return std::nullopt;  // gra bez numeru platformy nie istnieje dla klientów (5c-29)
+    }
     api::GameDetails out;
-    out.id = g.id;
+    out.id = g.key;
     out.source = g.source;
     out.system_id = g.system_id;
     out.title = g.title;

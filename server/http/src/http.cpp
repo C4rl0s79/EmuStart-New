@@ -553,11 +553,11 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
             return json_response(bhttp::status::ok, api::to_json(*page));
         }
         case api::RouteId::getGame: {
-            const auto id = id_param(*m, "id");
-            if (!id) {
+            const auto key = m->param("id");
+            if (!key || !api::valid_game_key(*key)) {
                 return problem(ErrorCode::validation_failed, "id");
             }
-            const auto details = games_->details(*id);
+            const auto details = games_->details(*key);
             if (!details) {
                 return problem(details.error());
             }

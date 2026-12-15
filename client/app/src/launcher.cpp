@@ -133,7 +133,7 @@ ClientResult<std::vector<LaunchTask>> Launcher::tasks(const std::string& package
     return out;
 }
 
-ClientResult<PlayResult> Launcher::play(const std::string& package_id, std::int64_t game_id,
+ClientResult<PlayResult> Launcher::play(const std::string& package_id, const std::string& game_id,
                                         const LaunchTask& task) {
     auto pkg = installer_->installed(package_id);
     if (!pkg) {

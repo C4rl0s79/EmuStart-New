@@ -2,6 +2,8 @@
 
 #include "store_util.hpp"
 
+#include "es/srv/domain/library.hpp"
+
 #include <cstring>
 #include <span>
 #include <utility>
@@ -577,6 +579,21 @@ DbResult<std::vector<std::int64_t>> AccountStore::add_play_sessions(
     std::vector<std::int64_t> accepted;
     accepted.reserve(sessions.size());
     for (const api::PlaySession& p : sessions) {
+        // Klucz gry → numer wewnętrzny (5c-29). Nieznana gra: sesja przyjęta bez zapisu (klient ją usuwa).
+        const auto key = domain::split_game_key(p.game_id);
+        auto find = db_->prepare(
+            "SELECT e.game_id FROM game_ext_ids e JOIN games g ON g.id = e.game_id AND g.source = e.source "
+            "WHERE e.source = ?1 AND e.ext_id = ?2");
+        ES_TRY(find);
+        ES_TRY(find->bind_text(1, key ? api::to_string(key->source) : std::string_view{}));
+        ES_TRY(find->bind_text(2, key ? std::string_view(key->ext_id) : std::string_view{}));
+        auto found = find->step();
+        ES_TRY(found);
+        if (!*found) {
+            accepted.push_back(p.client_session_id);
+            continue;
+        }
+        const std::int64_t game_id = find->column_int(0);
         auto ins = db_->prepare(
             "INSERT INTO play_sessions(device_id, client_session_id, user_id, game_id, started_at, ended_at) "
             "VALUES(?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(device_id, client_session_id) DO NOTHING");
@@ -584,7 +601,7 @@ DbResult<std::vector<std::int64_t>> AccountStore::add_play_sessions(
         ES_TRY(ins->bind_int(1, device_id));
         ES_TRY(ins->bind_int(2, p.client_session_id));
         ES_TRY(ins->bind_int(3, user_id));
-        ES_TRY(ins->bind_int(4, p.game_id));
+        ES_TRY(ins->bind_int(4, game_id));
         ES_TRY(ins->bind_int(5, p.started_at));
         ES_TRY(ins->bind_int(6, p.ended_at));
         ES_TRY(run(ins));
@@ -596,7 +613,7 @@ DbResult<std::vector<std::int64_t>> AccountStore::add_play_sessions(
                 "excluded.playtime_s, last_played = max(coalesce(last_played, 0), excluded.last_played)");
             ES_TRY(stats);
             ES_TRY(stats->bind_int(1, user_id));
-            ES_TRY(stats->bind_int(2, p.game_id));
+            ES_TRY(stats->bind_int(2, game_id));
             ES_TRY(stats->bind_int(3, (p.ended_at - p.started_at) / 1000));
             ES_TRY(stats->bind_int(4, p.ended_at));
             ES_TRY(run(stats));

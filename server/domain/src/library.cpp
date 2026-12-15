@@ -32,9 +32,21 @@ std::optional<std::int64_t> read_number(std::string_view s) noexcept {
 
 }  // namespace
 
+std::optional<GameKeyParts> split_game_key(std::string_view key) {
+    if (!api::valid_game_key(key)) {
+        return std::nullopt;
+    }
+    const auto colon = key.find(':');
+    const auto source = api::parse<api::GameSource>(key.substr(0, colon));
+    if (!source) {
+        return std::nullopt;
+    }
+    return GameKeyParts{*source, std::string(key.substr(colon + 1))};
+}
+
 api::LibraryItem to_item(const Game& game) {
     api::LibraryItem item;
-    item.id = game.id;
+    item.id = game.key;
     item.source = game.source;
     item.system_id = game.system_id;
     item.title = game.title;
