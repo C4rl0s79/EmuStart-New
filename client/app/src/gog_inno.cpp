@@ -48,7 +48,9 @@ std::optional<std::string> unlzma(std::string_view raw) {
     if (lzma_lzma_preset(&opt, LZMA_PRESET_DEFAULT)) {  // pola, których dekoder nie czyta
         return std::nullopt;
     }
-    opt.dict_size = u32(raw, 1);
+    // Słownik z pliku: nie większy niż wynik (`kMaxInnoHeader`), bo liblzma alokuje go od razu (5c-35e).
+    opt.dict_size = std::clamp<std::uint32_t>(u32(raw, 1), LZMA_DICT_SIZE_MIN,
+                                              static_cast<std::uint32_t>(kMaxInnoHeader));
     opt.lc = p0 % 9;
     opt.lp = (p0 / 9) % 5;
     opt.pb = p0 / 45;
@@ -98,6 +100,15 @@ std::optional<std::string_view> string_at(std::string_view b, std::size_t& pos) 
 std::string utf8(std::string_view utf16) {
     std::wstring w(utf16.size() / 2, L'\0');
     std::memcpy(w.data(), utf16.data(), w.size() * 2);
+    // Surogat bez pary → U+FFFD: konwersja ścieżki rzuciłaby wyjątek (5c-35e).
+    for (std::size_t i = 0; i < w.size(); ++i) {
+        const bool high = w[i] >= 0xD800 && w[i] <= 0xDBFF;
+        if (high && i + 1 < w.size() && w[i + 1] >= 0xDC00 && w[i + 1] <= 0xDFFF) {
+            ++i;
+        } else if (high || (w[i] >= 0xDC00 && w[i] <= 0xDFFF)) {
+            w[i] = 0xFFFD;
+        }
+    }
     return common::utf8_of(fs::path(w));
 }
 

@@ -84,8 +84,11 @@ std::string lzma1(std::string_view in) {
 }
 
 // Plik jak instalator: kod, tabela SetupLdr, `setup.0` (64 B wersji, blok z CRC i kawałkami po 4096 B).
-fs::path installer(const std::string& header, bool compressed) {
-    const std::string raw = compressed ? lzma1(header) : header;
+fs::path installer(const std::string& header, bool compressed, std::uint32_t dict = 0) {
+    std::string raw = compressed ? lzma1(header) : header;
+    if (dict != 0) {  // słownik z nagłówka podmieniony (5c-35e)
+        std::memcpy(&raw[1], &dict, 4);
+    }
     std::string block;
     for (std::size_t i = 0; i < raw.size(); i += 4096) {
         const std::string_view c = std::string_view(raw).substr(i, 4096);
@@ -190,6 +193,21 @@ TEST_CASE("GOG galaxy 5c-35d: wpisy rejestru z naglowka Inno (bez uruchamiania)"
 }
 
 // Ręcznie: ES_GALAXY_DIR = katalog z plikami galaxy_*.exe (porównanie z EmustartNXT `goginno.game_registry`).
+TEST_CASE("GOG galaxy 5c-35e: slownik LZMA z pliku ograniczony, surogat bez pary bez wyjatku",
+          "[fast][client][gog]") {
+    std::string header(3000, 'x');
+    header += entry(2, 1, R"(SOFTWARE\Studio\Gra)", "Zly", std::string("A\0\0\xD8", 4), "", "", "", true);
+    header += entry(2, 1, R"(SOFTWARE\Studio\Gra)", "Path", "{app}");
+    const fs::path p = installer(header, true, 0xFFFF'FFFFU);
+    const auto h = inno_header(p);
+    REQUIRE(h.has_value());
+    const auto regs = inno_registry(*h);
+    REQUIRE(regs.size() == 2);
+    CHECK(regs[0].data == "A\xEF\xBF\xBD");
+    CHECK(regs[1].data == "{app}");
+    fs::remove(p);
+}
+
 TEST_CASE("GOG galaxy: prawdziwe instalatory z katalogu ES_GALAXY_DIR", "[.][manual]") {
     const char* dir = std::getenv("ES_GALAXY_DIR");  // NOLINT(concurrency-mt-unsafe)
     REQUIRE(dir != nullptr);

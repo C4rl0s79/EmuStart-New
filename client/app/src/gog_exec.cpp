@@ -2,10 +2,13 @@
 // (sprawdzanie i wykonanie kroków administratora).
 #include "es/cli/app/gog_exec.hpp"
 
+#include "es/cli/infra/process.hpp"
 #include "es/common/path.hpp"
 
 #include <boost/json.hpp>
 #include <windows.h>
+// po windows.h
+#include <shellapi.h>
 
 #include <algorithm>
 #include <array>
@@ -237,6 +240,22 @@ bool has_any(std::string_view s, std::string_view chars) {
     return s.find_first_of(chars) != std::string_view::npos;
 }
 
+// Skrypt i jego argumenty tak, jak program dostałby je z wiersza (`CommandLineToArgvW`).
+std::vector<std::wstring> script_argv(const AdminOp& op) {
+    std::vector<std::wstring> argv{op.file.wstring()};
+    const std::wstring args = common::path_of(op.args).wstring();
+    if (args.find_first_not_of(L" \t") == std::wstring::npos) {
+        return argv;
+    }
+    int n = 0;
+    LPWSTR* parts = CommandLineToArgvW((L"x " + args).c_str(), &n);
+    if (parts != nullptr) {
+        argv.insert(argv.end(), parts + 1, parts + n);  // NOLINT(*-pointer-arithmetic)
+        LocalFree(static_cast<HLOCAL>(parts));
+    }
+    return argv;
+}
+
 }  // namespace
 
 std::optional<std::vector<CmdStep>> parse_cmd(std::string_view text, const fs::path& script_dir) {
@@ -278,6 +297,9 @@ std::optional<std::vector<CmdStep>> parse_cmd(std::string_view text, const fs::p
             return std::nullopt;
         }
         const auto toks = tokens(line);
+        if (toks.empty()) {  // pusta dopiero po rozwinięciu (`%X%` z `set X=`)
+            continue;
+        }
         std::string cmd = lower(toks.front());
         cmd = cmd.substr(cmd.rfind('\\') == std::string::npos ? 0 : cmd.rfind('\\') + 1);
         if ((cmd == "reg" || cmd == "reg.exe") && toks.size() > 2 && lower(toks[1]) == "add") {
@@ -391,9 +413,10 @@ std::optional<AdminOp> admin_op_from(std::string_view json_text) {
 
 std::optional<AdminOp> undo_of(const AdminOp& op) {
     if (op.kind == AdminOp::Kind::firewall_add) {
-        return AdminOp{.kind = AdminOp::Kind::firewall_remove, .name = op.name};
+        return AdminOp{.kind = AdminOp::Kind::firewall_remove, .name = op.name, .file = op.file};
     }
-    if (op.kind == AdminOp::Kind::regsvr) {
+    // Biblioteka spoza katalogu gry (np. systemowa) zostaje zarejestrowana po odinstalowaniu (5c-35e).
+    if (op.kind == AdminOp::Kind::regsvr && !op.root.empty() && path_inside(op.file, op.root)) {
         return AdminOp{.kind = AdminOp::Kind::unregsvr, .file = op.file};
     }
     return std::nullopt;
@@ -406,7 +429,7 @@ std::string check_admin_op(const AdminOp& op) {
             if (op.name.empty() || op.name.size() > 200 || has_any(op.name, "\"\r\n%")) {
                 return "zła nazwa reguły zapory";
             }
-            if (op.kind == AdminOp::Kind::firewall_add && !absolute_file(op.file, {".exe"})) {
+            if (!absolute_file(op.file, {".exe"})) {
                 return "reguła zapory: program nie jest plikiem .exe";
             }
             return {};
@@ -449,8 +472,8 @@ std::string check_admin_op(const AdminOp& op) {
                 return "argumenty z końcem linii albo za długie";
             }
             const std::string ext = lower(common::utf8_of(op.file.extension()));
-            if ((ext == ".cmd" || ext == ".bat") && has_any(op.args, "&|<>^%\"")) {
-                return "argumenty skryptu ze znakami cmd.exe";
+            if ((ext == ".cmd" || ext == ".bat") && !infra::script_args(script_argv(op))) {
+                return "skrypt z \" albo % w ścieżce lub argumentach";
             }
             return {};
         }
@@ -492,7 +515,10 @@ ClientResult<ElevatedRun> run_admin_op(const AdminOp& op, const RunIn& run) {
                            L"\" dir=in action=allow program=\"" + file + L"\" enable=yes",
                        sys);
         case AdminOp::Kind::firewall_remove:
-            return run(sys / "netsh.exe", L"advfirewall firewall delete rule name=\"" + name + L"\"", sys);
+            // Tylko reguła tej gry: inne o tej samej nazwie (inna gra, GOG Galaxy) zostają (5c-35e).
+            return run(sys / "netsh.exe",
+                       L"advfirewall firewall delete rule name=\"" + name + L"\" program=\"" + file + L"\"",
+                       sys);
         case AdminOp::Kind::regsvr:
             return run(sys / "regsvr32.exe", L"/s \"" + file + L"\"", sys);
         case AdminOp::Kind::unregsvr:
@@ -509,7 +535,11 @@ ClientResult<ElevatedRun> run_admin_op(const AdminOp& op, const RunIn& run) {
             const std::wstring args = common::path_of(op.args).wstring();
             const std::string ext = lower(common::utf8_of(op.file.extension()));
             if (ext == ".cmd" || ext == ".bat") {
-                return run(sys / "cmd.exe", L"/c \"\"" + file + L"\" " + args + L"\"", cwd);
+                const auto tail = infra::script_args(script_argv(op));
+                if (!tail) {
+                    return std::unexpected(ClientError{ClientErrc::protocol, "skrypt ze znakami cmd.exe"});
+                }
+                return run(sys / "cmd.exe", *tail, cwd);
             }
             return run(op.file, args, cwd);
         }

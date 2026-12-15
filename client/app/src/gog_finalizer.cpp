@@ -755,6 +755,7 @@ ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, co
             }
             for (CmdStep& c : *cmd) {
                 if (c.op) {
+                    c.op->root = info.app;  // cofanie regsvr32 tylko dla plików gry (5c-35e)
                     admins.push_back(std::move(*c.op));
                 } else if (check_reg_value(*c.reg)) {
                     expanded.push_back({.kind = ScriptStep::Kind::registry, .reg = std::move(*c.reg)});

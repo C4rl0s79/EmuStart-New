@@ -3,6 +3,7 @@
 #include "es/cli/app/gog_elevated.hpp"
 #include "es/cli/app/gog_exec.hpp"
 #include "es/cli/app/gog_script.hpp"
+#include "es/cli/infra/process.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -57,6 +58,11 @@ TEST_CASE("GOG Execute: skrypty .cmd z biblioteki jako wlasne kroki", "[fast][cl
     CHECK(reg->at(2).reg->hive == RegHive::hkcu);
     CHECK(reg->at(2).reg->data == std::string("\0\xff", 2));
 
+    // 5c-35e: linia pusta dopiero po rozwinięciu zmiennej jest pomijana (wcześniej front() pustego wektora).
+    const auto blank = parse_cmd("set X=\r\n%X%\r\n  %X%  \r\nregsvr32 /s a.ax\r\n", kDir);
+    REQUIRE(blank.has_value());
+    CHECK(blank->size() == 1);
+
     // firewall.cmd, ac3.cmd, removesdb.cmd, directplay.cmd.
     const auto fw = parse_cmd(
         "netsh advfirewall firewall add rule name=\"DOOM 3\" dir=in action=allow "
@@ -107,10 +113,26 @@ TEST_CASE("GOG Execute: kroki administratora tylko z katalogu gry, polecenie ses
     CHECK_FALSE(check_admin_op(bad).empty());
     bad = exec;
     bad.file = t.root / "bin" / "clean.bat";
-    bad.args = "& del *";
+    bad.args = "%PATH%";
     CHECK_FALSE(check_admin_op(bad).empty());
+    bad.args = "& del *";  // 5c-35e: `&` w cudzysłowie, cmd.exe czyta dosłownie
+    CHECK(check_admin_op(bad).empty());
     bad.args = "";
     CHECK(check_admin_op(bad).empty());
+    CHECK(es::cli::infra::script_args({LR"(C:\Gry\a b\run.bat)", L"-x", L"x&y", L""}) ==
+          std::wstring(LR"(/d /v:off /s /c ""C:\Gry\a b\run.bat" -x "x&y" """)"));
+    CHECK_FALSE(es::cli::infra::script_args({LR"(C:\100%Gra%\run.bat)"}).has_value());
+
+    // 5c-35e: cofanie regsvr32 tylko dla pliku gry; zapora po nazwie i programie.
+    CHECK_FALSE(
+        undo_of({.kind = AdminOp::Kind::regsvr, .file = R"(C:\Windows\System32\quartz.dll)", .root = t.root})
+            .has_value());
+    CHECK(undo_of({.kind = AdminOp::Kind::regsvr, .file = t.root / "filter.ax", .root = t.root})->kind ==
+          AdminOp::Kind::unregsvr);
+    const auto fw = undo_of({.kind = AdminOp::Kind::firewall_add, .name = "Gra", .file = exec.file});
+    CHECK(fw->file == exec.file);
+    CHECK(check_admin_op(*fw).empty());
+    CHECK_FALSE(check_admin_op({.kind = AdminOp::Kind::firewall_remove, .name = "Gra"}).empty());
 
     CHECK(check_admin_op({.kind = AdminOp::Kind::regsvr, .file = t.root / "filter.ax"}).empty());
     CHECK_FALSE(check_admin_op({.kind = AdminOp::Kind::regsvr, .file = t.root / "bin" / "run.exe"}).empty());
@@ -138,7 +160,7 @@ TEST_CASE("GOG Execute: kroki administratora tylko z katalogu gry, polecenie ses
     REQUIRE(ran.size() == 1);
     CHECK(ran[0].admin);
 
-    // Polecenie wykonania: programy systemowe z pełnej ścieżki, skrypt przez cmd.exe /c.
+    // Polecenie wykonania: programy systemowe z pełnej ścieżki, skrypt przez cmd.exe (infra::script_args).
     std::vector<std::wstring> cmds;
     const RunIn spy = [&](const fs::path& exe, const std::wstring& args, const fs::path&) {
         cmds.push_back(exe.filename().wstring() + L" " + args);
@@ -150,7 +172,7 @@ TEST_CASE("GOG Execute: kroki administratora tylko z katalogu gry, polecenie ses
     CHECK_FALSE(run_admin_op(outside, spy).has_value());
     REQUIRE(cmds.size() == 2);
     CHECK(cmds[0].starts_with(L"regsvr32.exe /s \""));
-    CHECK(cmds[1].starts_with(L"cmd.exe /c \"\""));
+    CHECK(cmds[1].starts_with(L"cmd.exe /d /v:off /s /c \"\""));  // 5c-35e: jak start gry
 }
 
 TEST_CASE(

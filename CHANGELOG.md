@@ -5,6 +5,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-35e — poprawki z niezależnego przeglądu 5c-35 (2026-12-15)
+
+Przegląd `antigravity-advisor` (tylko odczyt) gałęzi `etap5/install-sdb`; ustalenia sprawdzone w kodzie przed zmianą.
+
+| ustalenie | przyczyna | zmiana |
+|---|---|---|
+| linia `.cmd` pusta po rozwinięciu `%X%` → `toks.front()` na pustym wektorze | pusta linia odrzucana przed `expand_line` | pusta po rozwinięciu = pominięta; test |
+| cofanie `regsvr32` wyrejestrowuje też biblioteki systemowe (`%windir%\system32\x.dll`) | `undo_of` bez sprawdzenia katalogu (port luki NXT) | odwrotność tylko dla pliku w katalogu gry (`root` także dla kroków z `.cmd`); test |
+| cofanie reguły zapory usuwa każdą regułę o tej nazwie | `delete rule name=…` | `delete rule name=… program="<plik gry>"`; test |
+| słownik LZMA z pliku bez limitu (do 4 GiB) | `dict_size` wprost z `galaxy_*.exe` | słownik ≤ `kMaxInnoHeader` (wynik i tak nie większy); test |
+| samotny surogat UTF-16 w nagłówku Inno → wyjątek konwersji | `fs::path::u8string` rzuca | surogat bez pary → U+FFFD; test |
+| skrypt `.bat` widzi `%1` w cudzysłowie także dla `-x` (`if "%1"=="-x"` przestaje działać) | 4d37c98: cudzysłów dla każdego elementu | cudzysłów tylko dla pustych i ze spacją/`&|<>^(),;=` (ścieżka skryptu zawsze); `/v:off`; test |
+| krok administratora `.bat`/`.cmd` inaczej niż start gry (`cmd /c` bez `/d /s`, `%` w ścieżce nie sprawdzany) | dwie implementacje | jedna funkcja `infra::script_args` dla obu; `"`, `%`, nowa linia w ścieżce lub argumentach → odrzucone |
+
+**Czego NIE dotyka:** model zaufania sesji UAC (`root` od klienta, TOCTOU junction w `exec` — ten sam użytkownik, UAC
+nie jest granicą bezpieczeństwa; opisane w PR), `start_elevated` (śledzi tylko główny proces — z planu 5c-37), koszt
+czytania `galaxy_*.exe` przy liście zadań `.lnk`, forma `-conf=plik` w `args_in_root`.
+
 ### Plan: 5c-37 — gra wymagająca administratora startuje z oknem UAC (2026-12-15)
 
 Zgłoszenie: Wing Commander Prophecy po 5c-35 — „The requested operation requires elevation”. Sprawdzone na kopii

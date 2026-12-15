@@ -13,6 +13,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -20,6 +21,12 @@ namespace es::cli::infra {
 
 // Wiersz poleceń, który `CommandLineToArgvW` rozbije dokładnie na `args`.
 [[nodiscard]] std::wstring quote_argv(const std::vector<std::wstring>& args);
+
+// Argumenty `cmd.exe` dla skryptu `.bat`/`.cmd` (5c-35e, wspólne dla startu gry i kroku administratora):
+// `/d /v:off /s /c "<skrypt> <arg> …"`. Ścieżka skryptu zawsze w cudzysłowie, argument tylko gdy pusty albo
+// ze spacją lub `&|<>^(),;=` (wtedy cmd czyta je dosłownie, a `if "%1"==-x` dalej działa). `"`, `%` albo nowa
+// linia w którymkolwiek elemencie → brak wyniku (R4-08).
+[[nodiscard]] std::optional<std::wstring> script_args(const std::vector<std::wstring>& argv);
 
 class GameProcess {
 public:

@@ -41,6 +41,19 @@ void quote_one(std::wstring& out, const std::wstring& arg) {
 
 }  // namespace
 
+std::optional<std::wstring> script_args(const std::vector<std::wstring>& argv) {
+    std::wstring line;
+    for (const std::wstring& a : argv) {
+        if (a.find_first_of(L"\"%\r\n") != std::wstring::npos) {
+            return std::nullopt;
+        }
+        const bool quote =
+            line.empty() || a.empty() || a.find_first_of(L" \t&|<>^(),;=") != std::wstring::npos;
+        line += (line.empty() ? L"" : L" ") + (quote ? L"\"" + a + L"\"" : a);
+    }
+    return L"/d /v:off /s /c \"" + line + L"\"";
+}
+
 std::wstring quote_argv(const std::vector<std::wstring>& args) {
     std::wstring out;
     for (const std::wstring& a : args) {
@@ -81,10 +94,8 @@ FileResult<GameProcess> GameProcess::start(const std::filesystem::path& exe,
     std::wstring ext = exe.extension().wstring();
     std::ranges::transform(ext, ext.begin(), [](wchar_t c) { return static_cast<wchar_t>(towlower(c)); });
     if (ext == L".bat" || ext == L".cmd") {
-        // Każdy element w cudzysłowie: `&|<>^` w środku cmd.exe traktuje dosłownie; `"` i `%` nie (R4-08).
-        if (std::ranges::any_of(argv, [](const std::wstring& a) {
-                return a.find_first_of(L"\"%\r\n") != std::wstring::npos;
-            })) {
+        const auto tail = script_args(argv);
+        if (!tail) {
             return std::unexpected(
                 std::string("uruchomienie gry: skrypt z \" albo % w ścieżce lub argumentach"));
         }
@@ -94,11 +105,7 @@ FileResult<GameProcess> GameProcess::start(const std::filesystem::path& exe,
             return win_fail("katalog systemowy");
         }
         app = std::wstring(sys.data(), n) + L"\\cmd.exe";
-        std::wstring quoted;
-        for (const std::wstring& a : argv) {
-            quoted += (quoted.empty() ? L"\"" : L" \"") + a + L"\"";
-        }
-        cmdline = L"cmd.exe /d /s /c \"" + quoted + L"\"";
+        cmdline = L"cmd.exe " + *tail;
     }
     STARTUPINFOW si{};
     si.cb = sizeof si;
