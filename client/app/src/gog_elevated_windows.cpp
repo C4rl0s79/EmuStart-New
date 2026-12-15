@@ -1,11 +1,13 @@
 // Sesja podniesienia (5c-23, ADR 0010): potok nazwany klient ↔ `es-elevate.exe` uruchomiony raz z UAC.
 #include "es/cli/app/gog_elevated.hpp"
 #include "es/common/version.hpp"
+#include "es/crypto/hex.hpp"
 #include "es/crypto/random.hpp"
 
 #include <shellapi.h>
 #include <windows.h>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <iostream>
@@ -122,17 +124,25 @@ bool same_file(const fs::path& a, const fs::path& b) {
     return fs::equivalent(a, b, ec) && !ec;
 }
 
-bool hex_token(std::wstring_view s) {
+}  // namespace
+
+std::optional<std::string> new_pipe_token() {
+    auto bytes = crypto::random_bytes(16);
+    if (!bytes) {
+        return std::nullopt;
+    }
+    return crypto::to_hex(*bytes);
+}
+
+bool valid_pipe_token(std::wstring_view s) {
     return s.size() == 32 && std::ranges::all_of(s, [](wchar_t c) {
                return (c >= L'0' && c <= L'9') || (c >= L'a' && c <= L'f');
            });
 }
 
-}  // namespace
-
 std::unique_ptr<ElevatedSession> ElevatedSession::open(const fs::path& helper) {
     std::unique_ptr<ElevatedSession> s(new ElevatedSession());
-    auto token = crypto::random_token(16);
+    auto token = new_pipe_token();
     if (!token) {
         s->failure_ = "losowa nazwa potoku";
         return s;
@@ -184,7 +194,10 @@ std::unique_ptr<ElevatedSession> ElevatedSession::open(const fs::path& helper) {
     ULONG client_pid = 0;
     if (!connected || GetNamedPipeClientProcessId(pipe, &client_pid) == 0 ||
         client_pid != GetProcessId(sei.hProcess)) {
-        s->failure_ = "es-elevate nie połączył się z klientem";
+        DWORD code = STILL_ACTIVE;
+        GetExitCodeProcess(sei.hProcess, &code);  // 2 argumenty, 3 potok, 4 nie ten klient, 5 katalog Windows
+        s->failure_ = "es-elevate nie połączył się z klientem" +
+                      (code == STILL_ACTIVE ? std::string() : ": kod " + std::to_string(code));
         return s;
     }
     s->state_ = State::active;
@@ -251,7 +264,7 @@ int elevated_main(int argc, wchar_t** argv) {
                 static_cast<DWORD>(std::wcstoul(argv[++i], nullptr, 10));  // NOLINT(*-pointer-arithmetic)
         }
     }
-    if (!hex_token(token) || parent == 0) {
+    if (!valid_pipe_token(token) || parent == 0) {
         return 2;
     }
     const fs::path self = module_path();

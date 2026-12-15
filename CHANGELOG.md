@@ -47,6 +47,11 @@ redist czasownikiem „runas”, choć sam ma podniesienie — `launch_elevated`
 zwykle (bez „runas”). Klient zapisuje stan sesji (aktywna/odmowa/błąd z przyczyną) w `data/logs/es-elevate.log`,
 żeby odróżnić drugie okno od powrotu do starego trybu po błędzie sesji.
 
+Druga próba (2026-12-15): jedno okno UAC, ale `es-elevate.log`: „es-elevate nie połączył się z klientem” — klient
+nadawał potokowi nazwę base64url, `es-elevate` przyjmuje tylko szesnastkową i kończył się od razu (naprawa CK2 nie
+miała już kroków z podniesieniem, więc nie było drugiego okna). Jedna para funkcji `new_pipe_token`/
+`valid_pipe_token` dla obu stron i test, że nazwa klienta przechodzi sprawdzenie.
+
 **Wykonanie (2026-12-15):** `ctest -L fast` 691/691 (polecenia: allowlista HKLM, drzewa systemowe, `id` ze
 ścieżką, nieznany redist, odpowiedzi spoza kontraktu; finalizator z sesją bez własnego UAC, odmowa = `pending`,
 bez sesji jak dawniej; instalacja i naprawa = jedno otwarcie sesji), clang-tidy na nowych źródłach i linty bez

@@ -117,3 +117,12 @@ TEST_CASE("Sesja podniesienia: odpowiedz spoza kontraktu to blad, nie sukces",
           RedistOutcome::Kind::failed);
     CHECK_FALSE(decode_reg_reply(R"({"ok":true,"launched":"tak","exit":0,"error":0})").has_value());
 }
+
+TEST_CASE("Sesja podniesienia: nazwa potoku od klienta przechodzi sprawdzenie es-elevate",
+          "[fast][client][gog][elevate]") {
+    const auto token = new_pipe_token();
+    REQUIRE(token.has_value());
+    CHECK(valid_pipe_token(std::wstring(token->begin(), token->end())));
+    CHECK_FALSE(valid_pipe_token(L"..\\..\\pipe"));
+    CHECK_FALSE(valid_pipe_token(L"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"));
+}

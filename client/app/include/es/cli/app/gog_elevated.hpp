@@ -77,4 +77,8 @@ private:
 // polecenia do zamknięcia potoku. Kod wyjścia 0 = zakończona normalnie.
 [[nodiscard]] int elevated_main(int argc, wchar_t** argv);
 
+// Nazwa potoku sesji: 32 znaki szesnastkowe (klient tworzy, `es-elevate` sprawdza tą samą regułą).
+[[nodiscard]] std::optional<std::string> new_pipe_token();
+[[nodiscard]] bool valid_pipe_token(std::wstring_view token);
+
 }  // namespace es::cli::app
