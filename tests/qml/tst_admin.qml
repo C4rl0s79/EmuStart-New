@@ -12,6 +12,7 @@ TestCase {
     property var win: null
 
     function init() {
+        failOnWarning(/undefined/)  // 2026-12-15: brak kolumn sekcji dawał TypeError w DataTable
         AdminState.setSection("requests", [{id: 7, login: "ola", deviceName: "Laptop", expires: "2026-12-02 12:00"},
                                            {id: 8, login: "jan", deviceName: "TV", expires: "2026-12-02 12:05"}])
         AdminState.setSection("users", [{id: 1, login: "alice", role: "user", devices: 1, disabled: false,
