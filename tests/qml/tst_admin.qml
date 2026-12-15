@@ -29,6 +29,22 @@ TestCase {
         win = null
     }
 
+    // Każda otwarta sekcja odświeża się sama (urządzenia, kody, konta…); przycisku „Odśwież” nie ma.
+    function test_shown_section_refreshes_itself() {
+        compare(AdminState.lastAction, "show:requests")
+        var nav = findChild(win.contentItem, "nav")
+        tryVerify(function () { return nav.activeFocus })
+        keyClick(Qt.Key_Down)
+        compare(AdminState.lastAction, "show:" + win.sections[win.section].key)
+        verify(win.sections[win.section].key !== "requests")
+        function noRefresh(item) {
+            if (item.text !== undefined && String(item.text).indexOf("Odśwież") === 0) return false
+            for (var i = 0; i < item.children.length; ++i) if (!noRefresh(item.children[i])) return false
+            return true
+        }
+        verify(noRefresh(win.contentItem))
+    }
+
     function test_badge_keyboard_and_actions() {
         var badge = findChild(win.contentItem, "requestsBadge")
         verify(badge.visible)

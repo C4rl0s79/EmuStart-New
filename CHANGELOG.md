@@ -14,6 +14,14 @@ przycisk „KOPIUJ LINK” (schowek przez niewidoczny `TextEdit`, bez kodu C++);
 
 Czego NIE dotyka: tworzenia kodów, ekranu rejestracji w kliencie, innych tabel panelu.
 
+Dopisane (zgłoszenie: lista urządzeń się nie odświeża, a przycisk „Odśwież” miał zniknąć): na żywo odświeżały się
+tylko sekcje zależne od zadań (`job.progress`) i zgłoszenia (zdarzenie), a przycisk zostawiono „jako zapasowy”
+(5c z 2026-12-10). Urządzenia po rejestracji klienta, stan kodów, konta, ustawienia i katalogi zmieniają się poza
+panelem i bez zdarzenia — wymagały przycisku. Zmiana dla wszystkich sekcji naraz: otwarta sekcja odświeża się sama
+co 2 s (cicho, pomijane przy trwającym wywołaniu; po zerwaniu połączenia to samo wywołanie łączy ponownie),
+przycisk „Odśwież” usunięty. Klient: przycisku odświeżania nie ma (sprawdzone grep). Test QML: zmiana sekcji
+zgłasza ją do odświeżania, w oknie nie ma „Odśwież”.
+
 ### Plan: 5c-22 — manifest opisuje chunk tak, jak serwer go wyśle (2026-12-15)
 
 Zgłoszenie: Dying Light „chunk pliku DW/SpeechEn.pak: size_mismatch”. Przyczyna: magazyn trzyma treść o danym

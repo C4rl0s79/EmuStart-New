@@ -13,6 +13,9 @@ Window {
     color: Theme.background
 
     property int section: 0
+    // Otwarta sekcja odświeża się sama (AdminState.showSection), bez przycisku „Odśwież”.
+    onSectionChanged: AdminState.showSection(sections[section].key)
+    Component.onCompleted: AdminState.showSection(sections[section].key)
     readonly property var sections: [
         {key: "requests", label: "Zgłoszenia"}, {key: "users", label: "Konta"}, {key: "codes", label: "Kody"},
         {key: "devices", label: "Urządzenia"}, {key: "jobs", label: "Zadania"}, {key: "settings", label: "Ustawienia"},
@@ -154,11 +157,6 @@ Window {
                 width: gcLabel.implicitWidth + 24; height: 32; radius: 6; color: Theme.secondary
                 Text { id: gcLabel; anchors.centerIn: parent; text: "URUCHOM GC"; color: Theme.primaryInk; font.family: Theme.displayFont; font.pixelSize: 13 }
                 MouseArea { anchors.fill: parent; onClicked: AdminState.startGc() }
-            }
-            Rectangle {
-                width: refreshLabel.implicitWidth + 24; height: 32; radius: 6; color: Theme.surfaceRaised
-                Text { id: refreshLabel; anchors.centerIn: parent; text: "Odśwież"; color: Theme.text; font.family: Theme.bodyFont; font.pixelSize: 14 }
-                MouseArea { anchors.fill: parent; onClicked: AdminState.refresh(root.sections[root.section].key) }
             }
         }
 
