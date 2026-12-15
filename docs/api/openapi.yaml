@@ -832,6 +832,22 @@ paths:
         '422': {$ref: '#/components/responses/Unprocessable'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
+    delete:
+      operationId: forgetDeviceMedia
+      tags: [media]
+      summary: Serwer zapomina, które grafiki urządzenie ma
+      description: >-
+        Klient woła na początku synchronizacji grafik (5c-20): następny /me/media-plan obejmuje wszystkie grafiki, a
+        klient zgłasza (PUT) te, które naprawdę ma na dysku, i pobiera brakujące. Lista serwera nie rozjedzie się z
+        dyskiem klienta (np. po odtworzeniu bazy klienta albo ręcznym usunięciu plików).
+      x-es-requires: {auth: bearer}
+      x-es-max-body: 0
+      x-es-errors: [unauthorized, rate_limited]
+      responses:
+        '204': {description: Zapomniano.}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
 
   /media/{sha256}:
     get:

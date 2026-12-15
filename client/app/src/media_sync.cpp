@@ -74,6 +74,19 @@ ClientResult<std::vector<api::MediaPlanItem>> MediaSync::plan() {
     return std::move(page->items);
 }
 
+ClientResult<void> MediaSync::forget() {
+    auto res =
+        session_->send(net::Request{http::verb::delete_, "/api/v1/devices/me/media", {}, std::nullopt});
+    if (!res) {
+        return std::unexpected(std::move(res.error()));
+    }
+    if (res->result_int() != 204) {
+        return fail(ClientErrc::protocol,
+                    "grafiki: serwer odpowiedział " + std::to_string(res->result_int()));
+    }
+    return {};
+}
+
 ClientResult<MediaSync::Batch> MediaSync::fetch(std::span<const api::MediaPlanItem> items) {
     std::error_code ec;
     std::filesystem::create_directories(dir_, ec);

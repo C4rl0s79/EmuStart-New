@@ -5,6 +5,25 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-20 — grafiki zgodne z dyskiem klienta (2026-12-14)
+
+Zgłoszenie użytkownika („żeby pobierał hero i logo”): jedna gra (Worlds of Ultima) bez tła, logo i okładki u
+klienta, choć serwer je ma. Przyczyna: serwer pamięta w `device_media`, co urządzenie ma, i tego nie wysyła; wpis
+rozjechał się z dyskiem klienta. Plan zaakceptowany 2026-12-14. Reguła dla wszystkich gier i rodzajów grafik.
+
+Zmienia:
+1. `DELETE /devices/me/media`: serwer zapomina listę urządzenia.
+2. Klient raz na uruchomienie woła go przed planem: plan obejmuje wszystko, pliki obecne na dysku tylko się
+   zgłaszają (bez pobierania), brakujące pobierają się ponownie.
+3. Test: baza klienta odtworzona od zera, serwer z wpisem „ma” — po `forget` grafika wraca.
+
+Czego NIE dotyka: wyboru grafik, rodzajów, kodowania, pobierania grafik z GOG przez serwer.
+
+**Wykonanie (2026-12-14):** `ctest -L fast` 683/683 (nowy test na prawdziwym es-server: baza klienta odtworzona,
+bez `forget` 0 grafik, po `forget` grafika wraca; drugi `forget` nic nie pobiera), test zgodności OpenAPI z trasami,
+clang-tidy, linty. Nie sprawdzono: zachowania przy bardzo dużej bibliotece (plan ≤ 5000 pozycji na stronę, pętla
+rund jak dotąd).
+
 ### Plan: 5c-19 — biblioteka TV: tło hero, logo, niższy cover flow, odbicia (2026-12-14)
 
 Zgłoszenie użytkownika (zrzut trybu TV), plan zaakceptowany 2026-12-14.

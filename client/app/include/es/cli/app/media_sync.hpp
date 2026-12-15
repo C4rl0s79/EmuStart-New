@@ -34,6 +34,8 @@ public:
 
     // Pozycje do pobrania (najwyżej `kMaxMediaPlanItems`); pusty = urządzenie ma wszystko.
     [[nodiscard]] ClientResult<std::vector<api::MediaPlanItem>> plan();
+    // `DELETE /devices/me/media`: serwer zapomina, co urządzenie ma (następny plan = wszystkie grafiki).
+    [[nodiscard]] ClientResult<void> forget();
     // Pobranie, zapis i raport części planu (porcje dla wątku z pętlą zdarzeń).
     [[nodiscard]] ClientResult<Batch> fetch(std::span<const api::MediaPlanItem> items);
     // Całość: `plan` + `fetch` w rundach; liczba nowych plików. Pozycja bez wariantu albo ze złym hashem jest

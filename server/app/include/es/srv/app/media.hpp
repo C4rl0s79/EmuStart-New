@@ -29,6 +29,7 @@ public:
     [[nodiscard]] std::expected<void, api::ErrorCode> report(std::int64_t device_id,
                                                              const api::DeviceMediaReport& report,
                                                              std::int64_t now_ms);
+    [[nodiscard]] std::expected<void, api::ErrorCode> forget(std::int64_t device_id);
 
 private:
     infra::MediaStore* store_;

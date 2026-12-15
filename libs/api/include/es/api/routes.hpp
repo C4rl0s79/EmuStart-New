@@ -45,6 +45,7 @@
     R(listMyMediaChoices, get, "/me/media-choices", bearer, any_role, any_network, 0) \
     R(getMediaPlan, get, "/me/media-plan", bearer, any_role, any_network, 0) \
     R(reportDeviceMedia, put, "/devices/me/media", bearer, any_role, any_network, 262144) \
+    R(forgetDeviceMedia, delete_, "/devices/me/media", bearer, any_role, any_network, 0) \
     R(getMedia, get, "/media/{sha256}", bearer, any_role, any_network, 0) \
     R(getPackageIndex, get, "/packages/{pkg}/index", bearer, any_role, any_network, 0) \
     R(getManifest, get, "/manifests/{sha256}", bearer, any_role, any_network, 0) \

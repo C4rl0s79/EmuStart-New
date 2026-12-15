@@ -624,6 +624,12 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
             }
             return Response{bhttp::status::no_content, 11};
         }
+        case api::RouteId::forgetDeviceMedia: {
+            if (auto r = media_->forget(principal->device.id); !r) {
+                return problem(r.error());
+            }
+            return Response{bhttp::status::no_content, 11};
+        }
         case api::RouteId::getPackageIndex: {
             const auto pkg = decode_once(m->param("pkg").value_or(""));
             if (!pkg) {

@@ -269,6 +269,20 @@ MediaResult<void> MediaStore::report(Id device_id, const api::DeviceMediaReport&
     return {};
 }
 
+MediaResult<void> MediaStore::forget(Id device_id) {
+    auto s = db_->prepare("DELETE FROM device_media WHERE device_id = ?1");
+    if (!s) {
+        return db_fail(s.error());
+    }
+    if (auto b = s->bind_int(1, device_id); !b) {
+        return db_fail(b.error());
+    }
+    if (auto r = run(s); !r) {
+        return db_fail(r.error());
+    }
+    return {};
+}
+
 MediaResult<std::optional<api::MediaSource>> MediaStore::default_source(Id game_id, api::MediaKind kind) {
     const auto as_media = [](DbError e) { return MediaError{MediaErrc::db_error, std::move(e.message)}; };
     auto s =

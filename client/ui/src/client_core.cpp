@@ -275,6 +275,11 @@ void ClientCore::syncMedia() {
     if (!media_ || media_running_) {
         return;
     }
+    // Raz na uruchomienie (5c-20): serwer zapomina, co urządzenie ma, i planuje od zera; pliki obecne na
+    // dysku tylko się zgłaszają, brakujące (zgubiona baza, ręcznie usunięte) pobierają się ponownie.
+    if (!media_resynced_ && media_->forget()) {
+        media_resynced_ = true;
+    }
     auto items = media_->plan();
     if (!items || items->empty()) {
         return;  // serwer niedostępny albo nic do pobrania: bez komunikatu (biblioteka działa offline)
