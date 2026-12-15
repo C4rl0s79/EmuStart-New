@@ -81,6 +81,16 @@ TEST_CASE("Kanoniczny JSON: NFC i UTF-8", "[fast][canonical]") {
     CHECK(is_nfc(""));
 }
 
+TEST_CASE("Kanoniczny JSON: to_nfc składa znaki rozłożone (5c-28)", "[fast][canonical]") {
+    // Mapa Heroes III: HotA od GOG: „i” + U+0302 → „î”.
+    CHECK(to_nfc("Le Mai\xCC\x82tre.h3m") == std::optional<std::string>("Le Ma\xC3\xAEtre.h3m"));
+    CHECK(to_nfc("e\xCC\x81") == std::optional<std::string>("\xC3\xA9"));
+    CHECK(to_nfc("plik.txt") == std::optional<std::string>("plik.txt"));
+    CHECK(to_nfc("zażółć") == std::optional<std::string>("zażółć"));
+    CHECK_FALSE(to_nfc("\xC3").has_value());  // ucięte UTF-8
+    CHECK(is_nfc(*to_nfc("A\xCC\x8A\xCC\x81")));
+}
+
 TEST_CASE("Kanoniczny JSON: zapis sortuje klucze bajtowo i odrzuca null", "[fast][canonical]") {
     boost::json::object o{{"b", 1}, {"a", "x"}, {"B", 2}, {"\xC5\xBC", 3}};
     const auto bytes = to_canonical(o);

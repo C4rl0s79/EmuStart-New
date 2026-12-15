@@ -5,6 +5,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-28 — nazwy plików GOG w standardowym zapisie Unicode (NFC) (2026-12-15)
+
+GOG podaje część nazw w rozłożonym zapisie (NFD), np. mapa Heroes III: HotA `Le Mai\xCC\x82tre des Morts` („i” +
+osobny daszek). Manifest przyjmuje tylko NFC, więc całe pobieranie gry kończyło się błędem. Decyzja użytkownika
+(2026-12-15): zamieniać na standardowy zapis.
+1. `manifest::to_nfc` (Windows `NormalizeString`) obok `is_nfc`.
+2. `gog::gog_rel` = NFC + `common::safe_rel`: jedna reguła dla każdej ścieżki od GOG (pliki v1 i v2, katalog gry,
+   `target` zależności, nazwy plików extras z adresu CDN).
+3. Dwa pliki, które po zamianie mają tę samą nazwę: błąd „ścieżka powtórzona” (istniejąca reguła manifestu), bez
+   nadpisania.
+
+Czego NIE dotyka: reguły NFC manifestu (klient dalej dostaje tylko NFC), `common::safe_rel` (używany też przez
+klienta i skrypty), nazw już pobranych gier.
+
+**Wykonanie (2026-12-15):** fast 701/701 (nowe: `to_nfc`, `gog_rel`), clang-tidy zmienionych plików bez uwag. Nie
+sprawdzono: pełne pobranie Heroes III: HotA po wdrożeniu (do sprawdzenia na serwerze testowym).
+
 ### Plan: 5c-27 — panel: lista nie skacze przy odświeżaniu, bieżące pobieranie zawsze widoczne (2026-12-15)
 
 Zgłoszenie: (1) gdy w tabeli jest zaznaczony wiersz, co 2 s widok wraca do niego — nie da się przewinąć listy;

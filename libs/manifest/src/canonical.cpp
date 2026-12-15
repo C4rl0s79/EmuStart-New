@@ -76,6 +76,35 @@ bool is_nfc(std::string_view utf8) {
 #endif
 }
 
+std::optional<std::string> to_nfc(std::string_view utf8) {
+    if (is_nfc(utf8)) {  // także: poprawne UTF-8
+        return std::string(utf8);
+    }
+    auto wide = common::utf8_to_utf16(utf8);
+    if (!wide) {
+        return std::nullopt;
+    }
+    const auto* src = reinterpret_cast<LPCWSTR>(wide->data());  // NOLINT: UTF-16 Windows
+    const int len = static_cast<int>(wide->size());
+    int need = NormalizeString(NormalizationC, src, len, nullptr, 0);
+    for (int attempt = 0; need > 0 && attempt < 4; ++attempt) {  // rozmiar jest szacunkiem (dokumentacja)
+        std::u16string out(static_cast<std::size_t>(need), u'\0');
+        const int got =
+            NormalizeString(NormalizationC, src, len, reinterpret_cast<LPWSTR>(out.data()),  // NOLINT
+                            need);
+        if (got > 0) {
+            out.resize(static_cast<std::size_t>(got));
+            auto back = common::utf16_to_utf8(out);
+            return back ? std::optional<std::string>(std::move(*back)) : std::nullopt;
+        }
+        if (GetLastError() != ERROR_INSUFFICIENT_BUFFER) {
+            return std::nullopt;
+        }
+        need = -got;
+    }
+    return std::nullopt;
+}
+
 namespace {
 
 bool has_control(std::string_view s) noexcept {
