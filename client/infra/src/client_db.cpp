@@ -81,6 +81,24 @@ db::DbResult<db::Database> open_client_db(const std::filesystem::path& file) {
     return db::open_and_migrate(file, client_migrations(), kClientApplicationId);
 }
 
+db::DbResult<void> LibraryCache::clear() {
+    if (auto r = db_->execute("DELETE FROM library"); !r) {
+        return r;
+    }
+    return db_->execute("DELETE FROM meta WHERE key = 'library_rev'");
+}
+
+db::DbResult<void> LibraryCache::forget() {
+    auto tx = db_->begin();
+    if (!tx) {
+        return fail_db<void>(std::move(tx.error()));
+    }
+    if (auto r = clear(); !r) {
+        return r;
+    }
+    return tx->commit();
+}
+
 db::DbResult<void> LibraryCache::apply(const api::LibraryPage& page, bool clear_first) {
     auto tx = db_->begin();
     if (!tx) {
@@ -101,12 +119,7 @@ db::DbResult<void> LibraryCache::apply(const api::LibraryPage& page, bool clear_
         }
     };
     if (clear_first) {
-        auto del = db_->prepare("DELETE FROM library");
-        if (auto r = run(del); !r) {
-            return r;
-        }
-        auto forget = db_->prepare("DELETE FROM meta WHERE key = 'library_rev'");
-        if (auto r = run(forget); !r) {
+        if (auto r = clear(); !r) {
             return r;
         }
     }

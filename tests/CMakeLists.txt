@@ -24,6 +24,13 @@ if(Python3_Interpreter_FOUND)
   add_test(NAME lint.secret_compare_selftest
     COMMAND "${Python3_EXECUTABLE}" -I "${PROJECT_SOURCE_DIR}/tools/check_secret_compare.py" --selftest)
   set_tests_properties(lint.secret_compare_selftest PROPERTIES LABELS fast TIMEOUT 60)
+  # 5c-26: ścieżka <-> UTF-8 tylko przez es::common::utf8_of / path_of (strona kodowa ANSI psuje nazwy).
+  add_test(NAME lint.path_utf8
+    COMMAND "${Python3_EXECUTABLE}" -I "${PROJECT_SOURCE_DIR}/tools/check_path_utf8.py" "${PROJECT_SOURCE_DIR}")
+  set_tests_properties(lint.path_utf8 PROPERTIES LABELS fast TIMEOUT 60)
+  add_test(NAME lint.path_utf8_selftest
+    COMMAND "${Python3_EXECUTABLE}" -I "${PROJECT_SOURCE_DIR}/tools/check_path_utf8.py" --selftest)
+  set_tests_properties(lint.path_utf8_selftest PROPERTIES LABELS fast TIMEOUT 60)
 endif()
 
 # R3-17: SQL serwera tylko z parametrami (lint tekstowy z selftestem; `Sql` jest dodatkowo consteval).

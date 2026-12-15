@@ -3,6 +3,7 @@
 #include "es/cli/app/enrollment.hpp"
 #include "es/cli/infra/client_db.hpp"
 #include "es/cli/infra/device_file.hpp"
+#include "es/common/path.hpp"
 
 #include <QDateTime>
 #include <QUrl>
@@ -93,6 +94,15 @@ void ClientCore::start(const QString& root) {
     pump_ = new QTimer(this);  // NOLINT(cppcoreguidelines-owning-memory): rodzicem jest ten obiekt
     pump_->setInterval(250);
     connect(pump_, &QTimer::timeout, this, &ClientCore::pumpEvents);
+    // Harmonogram aktualizacji (§6.3 pkt 1): co godzinę sprawdzenie terminu. Timery raz na proces: sesja
+    // (`openSession`) tylko je uruchamia, unieważnienie (`revoked`) zatrzymuje — ponowna rejestracja ich nie
+    // dubluje.
+    hourly_ = new QTimer(this);  // NOLINT(cppcoreguidelines-owning-memory): rodzicem jest ten obiekt
+    hourly_->setInterval(std::chrono::hours(1));
+    connect(hourly_, &QTimer::timeout, this, [this] { runScheduler(false); });
+    pending_ = new QTimer(this);  // NOLINT(cppcoreguidelines-owning-memory): rodzicem jest ten obiekt
+    pending_->setInterval(std::chrono::seconds(30));
+    connect(pending_, &QTimer::timeout, this, &ClientCore::pollPending);
     openSession();
 }
 
@@ -129,16 +139,9 @@ void ClientCore::openSession() {
     publishLibrary(true);
     syncMedia();
     pump_->start();
-    // Harmonogram aktualizacji (§6.3 pkt 1): przy starcie, jeśli zaległe, potem co godzinę sprawdzenie
-    // terminu.
-    hourly_ = new QTimer(this);  // NOLINT(cppcoreguidelines-owning-memory): rodzicem jest ten obiekt
-    hourly_->setInterval(std::chrono::hours(1));
-    connect(hourly_, &QTimer::timeout, this, [this] { runScheduler(false); });
     hourly_->start();
-    runScheduler(false);
-    pending_ = new QTimer(this);  // NOLINT(cppcoreguidelines-owning-memory): rodzicem jest ten obiekt
-    pending_->setInterval(std::chrono::seconds(30));
-    connect(pending_, &QTimer::timeout, this, &ClientCore::pollPending);
+    runScheduler(false);  // przy starcie, jeśli zaległe
+    admin_ = true;        // nowe urządzenie może należeć do administratora
     pending_->start();
     pollPending();
 }
@@ -302,6 +305,9 @@ void ClientCore::mediaSlice() {
     // Porcja na jeden przebieg pętli zdarzeń: polecenia z UI (GRAJ, ZAINSTALUJ) wchodzą między porcje.
     constexpr std::size_t kSlice = 25;
     constexpr int kMaxRounds = 100;
+    if (!media_running_) {
+        return;
+    }
     const QString title = QStringLiteral("Pobieranie grafik");
     const auto finish = [this](bool ok, const QString& message) {
         media_running_ = false;
@@ -380,22 +386,29 @@ void ClientCore::pumpEvents() {
                 revoked = !fresh && fresh.error().code == app::ClientErrc::rejected;
             }
             if (revoked) {
-                emit phaseChanged(
-                    QStringLiteral("enroll"),
-                    QStringLiteral("Urządzenie zostało unieważnione. Zarejestruj je ponownie."));
-                pump_->stop();
+                endSession();
             }
             break;
         }
         if (*r == app::EventsState::revoked) {
-            events_.reset();
-            emit phaseChanged(QStringLiteral("enroll"),
-                              QStringLiteral("Urządzenie zostało unieważnione. Zarejestruj je ponownie."));
-            pump_->stop();
+            endSession();
             break;
         }
     }
     publishLibrary();
+}
+
+// Urządzenie unieważnione: koniec pracy z serwerem do ponownej rejestracji (timery stoją, bez zapytań
+// z unieważnionym tokenem).
+void ClientCore::endSession() {
+    events_.reset();
+    media_running_ = false;  // porcja grafik w kolejce kończy się bez pobierania
+    media_queue_.clear();
+    pump_->stop();
+    hourly_->stop();
+    pending_->stop();
+    emit phaseChanged(QStringLiteral("enroll"),
+                      QStringLiteral("Urządzenie zostało unieważnione. Zarejestruj je ponownie."));
 }
 
 void ClientCore::enroll(const QString& link, const QString& login, const QString& password,
@@ -408,6 +421,12 @@ void ClientCore::enroll(const QString& link, const QString& login, const QString
     auto id = app::enroll(*target, {utf8(login), utf8(password), utf8(deviceName)}, {});
     if (!id) {
         emit enrollFailed(describe(id.error()));
+        return;
+    }
+    // Przed zapisem urządzenia: po awarii między krokami zostaje najwyżej pełna synchronizacja więcej.
+    if (auto forgot = cache_->forget(); !forgot) {
+        emit enrollFailed(QStringLiteral("Nie da się wyczyścić biblioteki poprzedniego serwera: ") +
+                          qs(forgot.error().message));
         return;
     }
     if (auto saved = infra::save_device(client_root_->device_file(), *id); !saved) {
@@ -480,7 +499,7 @@ void ClientCore::openGame(qint64 gameId) {
     for (const app::ExtrasFile& e : v->extras_files) {
         QVariantMap f;
         f.insert(QStringLiteral("path"), qs(e.path));
-        f.insert(QStringLiteral("name"), qs(std::filesystem::path(e.path).filename().string()));
+        f.insert(QStringLiteral("name"), qs(common::utf8_of(common::path_of(e.path).filename())));
         f.insert(QStringLiteral("bytes"), static_cast<double>(e.size));
         f.insert(QStringLiteral("selected"), e.selected);
         files.append(f);

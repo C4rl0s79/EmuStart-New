@@ -1,6 +1,7 @@
 #include "es/srv/gog_adopt/goggui_archive.hpp"
 
 #include "es/common/error_text.hpp"
+#include "es/common/path.hpp"
 #include "es/manifest/canonical.hpp"
 #include "es/manifest/manifest.hpp"
 #include "es/srv/infra/content_store.hpp"
@@ -148,13 +149,13 @@ ArchiveResult<ArchiveScan> GogGuiArchive::scan() const {
         if (!pd->is_directory(ec)) {
             continue;
         }
-        const std::string pid = pd->path().filename().string();
+        const std::string pid = common::utf8_of(pd->path().filename());
         if (!digits(pid)) {
             ++out.rejected;
             continue;
         }
         for (fs::directory_iterator f(pd->path(), ec); !ec && f != end; f.increment(ec)) {
-            const std::string name = f->path().filename().string();
+            const std::string name = common::utf8_of(f->path().filename());
             if (!name.ends_with(".json") || name.ends_with(".meta.json")) {
                 continue;
             }
@@ -179,7 +180,7 @@ ArchiveResult<ArchiveScan> GogGuiArchive::scan() const {
     }
     ec.clear();
     for (fs::directory_iterator f(root_ / "migrations", ec), end; !ec && f != end; f.increment(ec)) {
-        const std::string name = f->path().filename().string();
+        const std::string name = common::utf8_of(f->path().filename());
         if (!name.ends_with(".json")) {
             continue;
         }

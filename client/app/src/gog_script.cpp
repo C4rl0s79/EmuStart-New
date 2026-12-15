@@ -36,15 +36,10 @@ bool has_control(std::string_view s) {
     return std::ranges::any_of(s, [](unsigned char c) { return c < 0x20 || c == 0x7f; });
 }
 
-std::string utf8(const fs::path& p) {
-    const std::u8string u = p.u8string();
-    return {u.begin(), u.end()};
-}
-
 fs::path path_of(std::string_view s) {
     std::string t(s);
     std::ranges::replace(t, '/', '\\');
-    return fs::path(std::u8string(t.begin(), t.end())).lexically_normal();
+    return common::path_of(t).lexically_normal();
 }
 
 std::string text_of(const json::object& o, std::string_view key) {
@@ -85,7 +80,7 @@ bool is_guid(std::string_view inner) {
 // zostaje. Nieznany symbol albo brak folderu → nullopt.
 std::optional<std::string> expand(std::string_view s, const ScriptFolders& f, const std::string& pid) {
     const auto folder = [](const fs::path& p) -> std::optional<std::string> {
-        return p.empty() ? std::nullopt : std::optional<std::string>(utf8(p));
+        return p.empty() ? std::nullopt : std::optional<std::string>(common::utf8_of(p));
     };
     std::string out;
     for (std::size_t i = 0; i < s.size(); ++i) {
@@ -363,7 +358,7 @@ bool path_inside(const fs::path& p, const fs::path& root) {
     std::string rel;  // reszta pod `root`: bez `..`, nazw urządzeń, strumieni NTFS (safe_rel)
     for (; pi != np.end(); ++pi) {
         if (!pi->empty()) {
-            rel += (rel.empty() ? "" : "/") + utf8(*pi);
+            rel += (rel.empty() ? "" : "/") + common::utf8_of(*pi);
         }
     }
     return rel.empty() || common::safe_rel(rel).has_value();
@@ -429,7 +424,7 @@ std::string reg_file(const std::vector<RegValue>& values, bool remove,
         return out;
     };
     const auto utf16le = [](std::string_view s) {
-        const fs::path p(std::u8string(s.begin(), s.end()));
+        const fs::path p = common::path_of(s);
         std::string out;
         for (const wchar_t c : p.wstring()) {
             out += static_cast<char>(static_cast<unsigned>(c) & 0xFFU);
@@ -518,12 +513,14 @@ std::string gog_language_name(std::string_view code) {
 
 std::vector<RegValue> gog_install_values(const GogInstallInfo& info) {
     const std::string sub = "Software\\GOG.com\\Games\\" + info.product_id;
-    std::string app = utf8(info.app);
+    std::string app = common::utf8_of(info.app);
     while (!app.empty() && app.back() == '\\') {
         app.pop_back();
     }
-    const std::string exe = info.exe.empty() ? std::string{} : utf8(path_of(app + "\\" + info.exe));
-    const std::string work = info.working_dir.empty() ? app : utf8(path_of(app + "\\" + info.working_dir));
+    const std::string exe =
+        info.exe.empty() ? std::string{} : common::utf8_of(path_of(app + "\\" + info.exe));
+    const std::string work =
+        info.working_dir.empty() ? app : common::utf8_of(path_of(app + "\\" + info.working_dir));
     std::string exe_file = exe.substr(exe.find_last_of('\\') + 1);
     const std::vector<std::pair<std::string, std::string>> vals = {
         {"PATH", app},
@@ -538,7 +535,7 @@ std::vector<RegValue> gog_install_values(const GogInstallInfo& info) {
         {"productID", info.product_id},
         {"LANGUAGE", gog_language_name(info.language)},
         {"INSTALLDATE", info.install_date},
-        {"SAVEGAMEFOLDER", info.save_folder.empty() ? app + "\\" : utf8(info.save_folder)},
+        {"SAVEGAMEFOLDER", info.save_folder.empty() ? app + "\\" : common::utf8_of(info.save_folder)},
     };
     std::vector<RegValue> out;
     for (const auto& [n, v] : vals) {

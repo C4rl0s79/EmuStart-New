@@ -90,6 +90,7 @@ private:
     void syncMedia();
     void mediaSlice();
     void pumpEvents();
+    void endSession();
     void publishSettings();
     void pollPending();
     void runScheduler(bool force);

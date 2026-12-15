@@ -15,15 +15,6 @@
 
 namespace es::srv::infra {
 
-namespace {
-
-std::string utf8_of(const std::filesystem::path& p) {
-    const std::u8string u = p.u8string();
-    return {u.begin(), u.end()};
-}
-
-}  // namespace
-
 DbResult<std::vector<api::LibraryRoot>> LibraryRootStore::list() {
     auto s = db_->prepare(
         "SELECT r.id, r.kind, r.path, r.label, r.system_hint, r.io_threads, r.scan_interval_h, r.adopted_at, "

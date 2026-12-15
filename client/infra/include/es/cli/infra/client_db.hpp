@@ -34,6 +34,9 @@ public:
     // także `meta.library_rev = page.rev`. `clear_first` = pierwsza strona migawki: czyści bibliotekę i
     // `library_rev` (przerwana migawka nie zostawia starego `rev` przy niepełnych danych).
     [[nodiscard]] db::DbResult<void> apply(const api::LibraryPage& page, bool clear_first);
+    // Biblioteka innego serwera (nowa rejestracja urządzenia): pusta, bez `rev` — następna synchronizacja to
+    // pełna migawka. Bez tego `since` starego serwera mieści się w dzienniku nowego i zostają stare gry.
+    [[nodiscard]] db::DbResult<void> forget();
     // `rev` ostatniej zakończonej synchronizacji; nullopt = jeszcze żadnej.
     [[nodiscard]] db::DbResult<std::optional<std::int64_t>> rev();
     [[nodiscard]] db::DbResult<std::int64_t> count();
@@ -42,6 +45,7 @@ public:
     [[nodiscard]] db::DbResult<std::vector<api::LibraryItem>> all();
 
 private:
+    db::DbResult<void> clear();  // w transakcji wołającego
     db::Database* db_;
 };
 

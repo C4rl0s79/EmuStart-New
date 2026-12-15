@@ -1,5 +1,6 @@
 #include "es/srv/gog_adopt/gog_adopt.hpp"
 
+#include "es/common/path.hpp"
 #include "es/srv/app/db_lock.hpp"
 #include "es/srv/gog_adopt/goggui_archive.hpp"
 
@@ -22,15 +23,6 @@ using api::GogAdoptPhase;
 using api::ServerJobState;
 using app::JobOutcome;
 using app::JobStep;
-
-fs::path path_of(const std::string& utf8) {
-    return {std::u8string(utf8.begin(), utf8.end())};
-}
-
-std::string utf8_of(const fs::path& p) {
-    const std::u8string u = p.u8string();
-    return {u.begin(), u.end()};
-}
 
 bool present(const fs::path& p) {
     std::error_code ec;
@@ -118,14 +110,14 @@ gog::GogResult<api::GogAdoptStatus> GogAdopt::start(const api::GogAdoptRequest& 
         }
         phase = (*row)->phase;
     }
-    const fs::path source = path_of(root->path);
+    const fs::path source = common::path_of(root->path);
     if (!phase || *phase <= GogAdoptPhase::marked) {
         if (auto r = check(source)) {
             return std::unexpected(r->code);
         }
     }
     const std::int64_t now = now_();
-    if (!store_.begin(root->id, root->path, utf8_of(config_.target), now) ||
+    if (!store_.begin(root->id, root->path, common::utf8_of(config_.target), now) ||
         !jobs_->enqueue(api::ServerJobKind::gog_adopt, "", 0, now, now) ||
         !audit_.record(infra::AuditEntry{now, actor, "gog.adopt", std::nullopt, std::nullopt, ""})) {
         return std::unexpected(ErrorCode::internal);
@@ -171,7 +163,7 @@ JobStep GogAdopt::step(app::JobContext& ctx) {
     if (!store_.set_state(ServerJobState::running, std::nullopt)) {
         return {JobOutcome::retry, "baza danych"};
     }
-    const fs::path source = path_of((*row)->source_path);
+    const fs::path source = common::path_of((*row)->source_path);
     const fs::path& target = config_.target;
     GogAdoptPhase phase = (*row)->phase.value_or(GogAdoptPhase::checked);
     // Każda faza najpierw w bazie, potem krok (ADR 0016: dziennik przed krokiem); postęp = etap z 5 i jego

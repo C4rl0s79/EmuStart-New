@@ -1,6 +1,7 @@
 #include "es/srv/main/config.hpp"
 
 #include "es/common/error_text.hpp"
+#include "es/common/path.hpp"
 
 #include <boost/asio/ip/address.hpp>
 #include <boost/json.hpp>
@@ -107,7 +108,7 @@ std::expected<ServerConfig, std::string> parse_config(std::string_view text) {
         }
         // Tekst JSON to UTF-8; wąski `std::string` MSVC czytałby w stronie kodowej ANSI (WIN-001).
         const std::string d = text_of(*dir, "data_dir", 1024);
-        cfg.data_dir = std::filesystem::path(std::u8string(d.begin(), d.end()));
+        cfg.data_dir = common::path_of(d);
         if (!cfg.data_dir.is_absolute()) {
             bad("data_dir", "wymagana ścieżka bezwzględna");
         }
@@ -174,7 +175,7 @@ std::expected<ServerConfig, std::string> parse_config(std::string_view text) {
 std::expected<ServerConfig, std::string> load_config(const std::filesystem::path& file) {
     std::ifstream in(file, std::ios::binary);
     if (!in) {
-        return std::unexpected("nie można otworzyć pliku konfiguracji " + file.string());
+        return std::unexpected("nie można otworzyć pliku konfiguracji " + common::utf8_of(file));
     }
     std::ostringstream buf;
     buf << in.rdbuf();

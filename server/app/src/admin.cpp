@@ -1,5 +1,7 @@
 #include "es/srv/app/admin.hpp"
 
+#include "es/common/path.hpp"
+
 #include <algorithm>
 #include <utility>
 
@@ -466,8 +468,7 @@ AdminResult<api::LibraryRootList> AdminService::library_roots() {
 
 AdminResult<api::LibraryRoot> AdminService::create_library_root(const api::LibraryRootCreate& req,
                                                                 std::string_view actor) {
-    const auto dir = infra::check_root_dir(std::filesystem::path(std::u8string(
-        reinterpret_cast<const char8_t*>(req.path.data()), req.path.size())));  // NOLINT(*-reinterpret-cast)
+    const auto dir = infra::check_root_dir(common::path_of(req.path));
     if (!dir) {
         return err(ErrorCode::invalid_path);
     }
@@ -481,14 +482,13 @@ AdminResult<api::LibraryRoot> AdminService::create_library_root(const api::Libra
         return err(ErrorCode::internal);
     }
     for (const api::LibraryRoot& r : *existing) {
-        const std::filesystem::path other(std::u8string(r.path.begin(), r.path.end()));
+        const std::filesystem::path other = common::path_of(r.path);
         if ((r.kind == api::LibraryRootKind::gog && req.kind == api::LibraryRootKind::gog) ||
             infra::path_within(*dir, other) || infra::path_within(other, *dir)) {
             return err(ErrorCode::conflict);  // drugi `gog` albo korzenie zagnieżdżone
         }
     }
-    const std::u8string u = dir->u8string();
-    const std::string path(u.begin(), u.end());
+    const std::string path = common::utf8_of(*dir);
     const auto id = roots_.insert(req, path, now_());
     if (!id) {
         return err(db_error(id.error()));
@@ -596,9 +596,7 @@ AdminResult<api::GogExtrasFolder> AdminService::set_gog_extras_folder(const api:
                                                                       std::string_view actor) {
     std::optional<std::string> path;
     if (req.path) {
-        const auto dir = infra::check_root_dir(
-            std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(req.path->data()),
-                                                req.path->size())));  // NOLINT(*-reinterpret-cast)
+        const auto dir = infra::check_root_dir(common::path_of(*req.path));
         if (!dir) {
             return err(ErrorCode::invalid_path);
         }
@@ -611,13 +609,12 @@ AdminResult<api::GogExtrasFolder> AdminService::set_gog_extras_folder(const api:
             return err(ErrorCode::internal);
         }
         for (const api::LibraryRoot& r : *roots) {
-            const std::filesystem::path other(std::u8string(r.path.begin(), r.path.end()));
+            const std::filesystem::path other = common::path_of(r.path);
             if (infra::path_within(*dir, other) || infra::path_within(other, *dir)) {
                 return err(ErrorCode::conflict);  // extras nie w korzeniu biblioteki ani archiwum GOG
             }
         }
-        const std::u8string u = dir->u8string();
-        path = std::string(u.begin(), u.end());
+        path = common::utf8_of(*dir);
     }
     if (!gog_.set_extras_folder(path, now_())) {
         return err(ErrorCode::internal);
