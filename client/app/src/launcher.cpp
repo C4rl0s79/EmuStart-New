@@ -1,5 +1,6 @@
 #include "es/cli/app/launcher.hpp"
 
+#include "es/cli/app/gog_inno.hpp"
 #include "es/cli/infra/process.hpp"
 #include "es/common/path.hpp"
 
@@ -124,7 +125,9 @@ std::vector<LaunchTask> play_tasks_of(std::string_view info) {
         }
         const auto& o = t.as_object();
         const std::string path = slashes(text(o, "path"));
-        if (text(o, "type") != "FileTask" || !lower(path).ends_with(".exe")) {
+        const std::string low = lower(path);
+        if (text(o, "type") != "FileTask" || !(low.ends_with(".exe") || low.ends_with(".bat") ||
+                                               low.ends_with(".cmd") || low.ends_with(".lnk"))) {
             continue;
         }
         all.push_back({LaunchTask{text(o, "name"), path, text(o, "arguments"), slashes(text(o, "workingDir")),
@@ -184,6 +187,59 @@ std::vector<LaunchTask> play_tasks_of(std::string_view info) {
     return out;
 }
 
+bool args_in_root(const std::string& arguments, const fs::path& dir, const fs::path& exe_dir) {
+    std::error_code ec;
+    return std::ranges::any_of(split_args(arguments), [&](const std::wstring& a) {
+        const std::string n = common::utf8_of(fs::path(a));
+        if (n.find('.') == std::string::npos || n.starts_with("-") || !safe_relative(n)) {
+            return false;
+        }
+        const fs::path rel = common::path_of(n);
+        return fs::is_regular_file(dir / rel, ec) && !fs::is_regular_file(exe_dir / rel, ec);
+    });
+}
+
+std::optional<LaunchTask> lnk_task(const LaunchTask& task, const std::vector<InnoReg>& entries,
+                                   const std::string& pid) {
+    const std::string games = lower("gog.com\\games\\" + pid);
+    std::string exe;
+    std::string param;
+    std::string wd;
+    for (const InnoReg& e : entries) {
+        std::string key = lower(e.subkey);
+        while (key.ends_with("\\")) {
+            key.pop_back();
+        }
+        if (!key.ends_with(games) || !e.check.empty()) {
+            continue;
+        }
+        const std::string name = lower(e.name);
+        if (name == "exe") {
+            exe = e.data;
+        } else if (name == "launchparam") {
+            param = e.data;
+        } else if (name == "workingdir") {
+            wd = e.data;
+        }
+    }
+    constexpr std::string_view kApp = "{app}\\";
+    if (!lower(exe).starts_with(kApp)) {
+        return std::nullopt;
+    }
+    LaunchTask t = task;
+    t.path = slashes(exe.substr(kApp.size()));
+    const auto b = param.find_first_not_of(' ');
+    if (b != std::string::npos) {
+        t.arguments = param.substr(b, param.find_last_not_of(' ') - b + 1);
+    }
+    std::string w = lower(wd).starts_with("{app}") ? wd.substr(5) : std::string();
+    while (!w.empty() && (w.front() == '\\' || w.back() == '\\')) {
+        w.erase(w.front() == '\\' ? 0 : w.size() - 1, 1);
+    }
+    t.working_dir = slashes(w);
+    return t;
+}
+
 ClientResult<std::vector<LaunchTask>> Launcher::tasks(const std::string& package_id) {
     auto pkg = installer_->installed(package_id);
     if (!pkg) {
@@ -199,7 +255,30 @@ ClientResult<std::vector<LaunchTask>> Launcher::tasks(const std::string& package
         }
         std::ifstream in(dir / common::path_of(f.path), std::ios::binary);
         const std::string body{std::istreambuf_iterator<char>(in), {}};
-        std::ranges::move(play_tasks_of(body), std::back_inserter(out));
+        const std::string pid = f.path.substr(8, f.path.size() - 8 - 5);
+        for (LaunchTask& t : play_tasks_of(body)) {
+            if (!lower(t.path).ends_with(".lnk")) {
+                out.push_back(std::move(t));
+                continue;
+            }
+            // Skrót instalatora Galaxy: cel z jego nagłówka Inno (pliki z manifestu w katalogu głównym).
+            std::vector<std::string> helpers;
+            for (const mf::File& g : pkg->second.files) {
+                const std::string n = lower(g.path);
+                if (n.find('/') == std::string::npos && n.starts_with("galaxy_") && n.ends_with(".exe")) {
+                    helpers.push_back(g.path);
+                }
+            }
+            std::ranges::sort(helpers);
+            for (const std::string& h : helpers) {
+                const auto header = inno_header(dir / common::path_of(h));
+                auto resolved = header ? lnk_task(t, inno_registry(*header), pid) : std::nullopt;
+                if (resolved) {
+                    out.push_back(std::move(*resolved));
+                    break;
+                }
+            }
+        }
     }
     return out;
 }
@@ -223,8 +302,8 @@ ClientResult<PlayResult> Launcher::play(const std::string& package_id, const std
     const fs::path exe_rel = common::path_of(in_manifest->path);
     std::wstring ext = exe_rel.extension().wstring();
     std::ranges::transform(ext, ext.begin(), [](wchar_t c) { return static_cast<wchar_t>(towlower(c)); });
-    if (ext != L".exe") {
-        return fail(ClientErrc::protocol, "plik startowy musi mieć rozszerzenie .exe");
+    if (ext != L".exe" && ext != L".bat" && ext != L".cmd") {
+        return fail(ClientErrc::protocol, "plik startowy musi mieć rozszerzenie .exe, .bat albo .cmd");
     }
     if (!plain_path(dir, exe_rel)) {
         return fail(ClientErrc::protocol, "ścieżka pliku startowego zawiera dowiązanie albo nie istnieje");
@@ -235,6 +314,8 @@ ClientResult<PlayResult> Launcher::play(const std::string& package_id, const std
             return fail(ClientErrc::protocol, "katalog roboczy poza katalogiem gry");
         }
         cwd = dir / common::path_of(task.working_dir);
+    } else if (args_in_root(task.arguments, dir, cwd)) {
+        cwd = dir;
     }
 
     const std::int64_t started = now_ms();

@@ -5,6 +5,179 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-35e — poprawki z niezależnego przeglądu 5c-35 (2026-12-15)
+
+Przegląd `antigravity-advisor` (tylko odczyt) gałęzi `etap5/install-sdb`; ustalenia sprawdzone w kodzie przed zmianą.
+
+| ustalenie | przyczyna | zmiana |
+|---|---|---|
+| linia `.cmd` pusta po rozwinięciu `%X%` → `toks.front()` na pustym wektorze | pusta linia odrzucana przed `expand_line` | pusta po rozwinięciu = pominięta; test |
+| cofanie `regsvr32` wyrejestrowuje też biblioteki systemowe (`%windir%\system32\x.dll`) | `undo_of` bez sprawdzenia katalogu (port luki NXT) | odwrotność tylko dla pliku w katalogu gry (`root` także dla kroków z `.cmd`); test |
+| cofanie reguły zapory usuwa każdą regułę o tej nazwie | `delete rule name=…` | `delete rule name=… program="<plik gry>"`; test |
+| słownik LZMA z pliku bez limitu (do 4 GiB) | `dict_size` wprost z `galaxy_*.exe` | słownik ≤ `kMaxInnoHeader` (wynik i tak nie większy); test |
+| samotny surogat UTF-16 w nagłówku Inno → wyjątek konwersji | `fs::path::u8string` rzuca | surogat bez pary → U+FFFD; test |
+| skrypt `.bat` widzi `%1` w cudzysłowie także dla `-x` (`if "%1"=="-x"` przestaje działać) | 4d37c98: cudzysłów dla każdego elementu | cudzysłów tylko dla pustych i ze spacją/`&|<>^(),;=` (ścieżka skryptu zawsze); `/v:off`; test |
+| krok administratora `.bat`/`.cmd` inaczej niż start gry (`cmd /c` bez `/d /s`, `%` w ścieżce nie sprawdzany) | dwie implementacje | jedna funkcja `infra::script_args` dla obu; `"`, `%`, nowa linia w ścieżce lub argumentach → odrzucone |
+| kroki `.cmd` (regsvr32, netsh, sdbinst -u) z plikiem spoza katalogu gry (także UNC) wykonywane jako administrator | brak sprawdzenia z NXT `gogfinal.py` (`_inside(f, app)`) | krok pominięty z wpisem w dzienniku (NXT: błąd); `check_admin_op` wymaga pliku w `root` bez dowiązań |
+| katalog roboczy kroku `exec` spoza gry (podłożona DLL) | `cwd` niesprawdzany | `cwd` tylko w `root` bez dowiązań, inaczej katalog programu |
+| nazwa reguły zapory zakończona `\` psuje cudzysłów netsh | brak `\` w liście znaków | `\` w nazwie odrzucany |
+| `{drive:{drive:…}}` — rekurencja bez limitu | `expand` woła sam siebie | głębokość ≤ 8 |
+| `SET a=%a%%a%…` — wykładniczy wzrost; `%x:~1,2147483647%` przepełnia `long` | brak limitu, 32-bit `long` | linia po rozwinięciu ≤ 16 KiB (inaczej skrypt nieobsługiwany); `int64_t` |
+| `REG_BINARY` o nieparzystej długości z `galaxy_*.exe` odrzucany | parzystość sprawdzana dla każdego pola | parzystość tylko dla napisów |
+| `GOGGAME.SDB` odrzucany dopiero w es-elevate | porównanie rozszerzenia z wielkością liter | `lower` jak w planerze |
+| wpis `Layers` z `galaxy_*.exe` bez `.exe` / spoza allowlisty psuje cały pakiet HKLM | brak `check_reg_value` w tej gałęzi | wpis sprawdzany, zły pominięty z notatką |
+| `\0` w argumencie skryptu | nie było na liście | odrzucany |
+| pulpit: powrót ze szczegółów zeruje filtr systemu do „Wszystkie” (TV przywraca) | `sidebar` przy tworzeniu ustawia indeks 0 i filtr | indeks z bieżącego filtra, zmiana filtra dopiero po inicjalizacji; test QML |
+
+Drugi przebieg (Antigravity) zgłosił też problemy w kodzie sprzed tej gałęzi (5c-23, 5c-32: `drop_keys` przy zapisie,
+DACL i `CancelIoEx` potoku, `launch_elevated` bez limitu, wyjątki z `to_number`/`stoi`/`parse`, widok 32-bit przy odczycie
+HKLM, `[-klucz]` całego drzewa, cofanie `setRegistry` bez `prev`, „Napraw” z niepełnym `GogInstallInfo`, kilka okien
+UAC przy „Graj”/odinstalowaniu, zadanie `EXE` w HKLM vs zadanie startowe, `.info` bez limitu) — osobny krok po decyzji
+użytkownika, wypisane w PR.
+
+**Czego NIE dotyka:** model zaufania sesji UAC (`root` od klienta, TOCTOU junction w `exec` — ten sam użytkownik, UAC
+nie jest granicą bezpieczeństwa; opisane w PR), `start_elevated` (śledzi tylko główny proces — z planu 5c-37), koszt
+czytania `galaxy_*.exe` przy liście zadań `.lnk`, forma `-conf=plik` w `args_in_root`.
+
+**Wykonanie 5c-35…5c-37 i 5c-35e (2026-12-15):** gałąź `etap5/install-sdb`, PR #116. Lokalnie: testy fast 726/726,
+QML 54/54, clang-tidy na zmienionych plikach (bez `client_core.cpp` — preset tidy bez Qt), linty sekretów/SQL/QML. Odczyt
+59 instalatorów `galaxy_*.exe` z archiwum zgodny z NXT (2 celowe nadzbiory: `{{GUID}`, `{drive:{app}}`). 5c-37 (UAC przy
+starcie) i 5c-36 sprawdzone na żywo przez użytkownika. Przeglądy: `antigravity-advisor` (dwa raporty; ustalenia
+sprawdzone w kodzie przed zmianą, potwierdzone poprawione w 5c-35e, kod sprzed gałęzi wypisany wyżej), CodeQL `main`
+0 alertów; zadanie Copilota w chmurze odrzucone (403). **Niesprawdzone:** świeża instalacja gry z `galaxy_*.exe`, `.lnk`,
+`delRegistry` (Dragon Age), `installSDB` i krokami `.cmd` na żywo; cofanie reguły zapory z `program=`; `/v:off` przy
+`DelayedExpansion` w rejestrze; katalog roboczy gry DOSBox z `args_in_root` na prawdziwej grze.
+
+### Plan: 5c-37 — gra wymagająca administratora startuje z oknem UAC (2026-12-15)
+
+Zgłoszenie: Wing Commander Prophecy po 5c-35 — „The requested operation requires elevation”. Sprawdzone na kopii
+pliku z wpisem w `Layers` (HKCU): flagi trybu starszego Windows (`WIN95`, `WIN98`, `WINXPSP3`) dają w
+`CreateProcess` błąd 740, `HIGHDPIAWARE` nie; bez `WIN98` gra pada (0xc0000005). Skrót GOG pokazuje wtedy UAC.
+Decyzja użytkownika 2026-12-15: „UAC przy starcie”. Zmiana u źródła, we wspólnym `GameProcess::start`: przy
+`ERROR_ELEVATION_REQUIRED` start przez `ShellExecuteEx` „runas” z katalogiem roboczym; koniec gry = koniec
+procesu (bez Job Object). Obejmuje też gry z manifestem `requireAdministrator`.
+**Czego NIE dotyka:** gier bez wymogu podniesienia (Job Object jak dotąd), wyboru zadania startowego, flag zapisywanych
+przy instalacji (5c-35). Ograniczenie: procesy potomne gry z podniesieniem nie są śledzone.
+
+### Plan: 5c-36 — powrót ze szczegółów gry bez przewijania biblioteki od początku (2026-12-15)
+
+Zgłoszenie: po wyjściu ze szczegółów gry Cover Flow przewija się od pierwszej gry do ostatnio wybranej.
+Przyczyna: ekran biblioteki powstaje na nowo (Loader), a przywrócenie pozycji ustawia `currentIndex` z animacją
+(`highlightMoveDuration`), więc PathView przejeżdża przez wszystkie gry; to samo przy zmianie systemu (LB/RB).
+Widok desktopowy: zaznacza przywróconą grę, ale nie przewija do niej siatki (gra poza ekranem).
+Zmiana: w obu widokach jedna funkcja „skok do wiersza” bez animacji (TV: na czas skoku `highlightMoveDuration`
+= 0; desktop: `positionViewAtIndex`), używana przy przywracaniu i zmianie systemu/filtra.
+**Czego NIE dotyka:** nawigacji lewo/prawo (animacja zostaje), modelu biblioteki, Loadera w `Main.qml`.
+
+### Plan: 5c-35 — zgodność instalacji GOG z GOG Galaxy i EmustartNXT: SDB, flagi zgodności, Execute (2026-12-15)
+
+Zgłoszenie: Wing Commander Prophecy (klasyczny) pada zaraz po animacji 3dfx; ta sama gra z instalatora GOG
+działa. Porównanie z instalacją GOG (`goglog.ini`, rejestr): pliki identyczne, różnica to baza zgodności
+(`installSDB`) **i** flagi zgodności `AppCompatFlags\Layers` (`WIN98 HIGHDPIAWARE`). Dopiero oba naraz uruchamiają grę.
+
+**Źródła wiedzy (tylko odczyt):** EmustartNXT `gogfinal.py` (akcje skryptu, `Execute`, zadania startowe),
+`gogexec.py` (parser `.cmd`), `gogadmin.py` (kroki administratora i ich sprawdzanie), `goginno.py` (rejestr
+z nagłówka Inno `galaxy_*.exe`); GogGui `app.py` (`supportData`, `setIni` — podzbiór NXT, nic nowego);
+PyLinksWeb `export.py` (tylko wybór zadania startowego, jak 5c-32).
+
+**Przegląd biblioteki** (archiwum GOG, 2055 `.info`, 481 `.script`): `setRegistry` 1354, `supportData` 313,
+`savePath` 239, `setIni` 155, `Execute` 107, `installSDB` 39, `delRegistry` 15, `saveToFile` 4, `deleteData` 3,
+`createShortcut` 2; `compatibilityFlags` w ok. 300 zadaniach (45 gier); zadania `.lnk` 7, `.bat` 4;
+`Execute`: `gameux.cmd` 30, `galaxy_*.exe` 24, `firewall.cmd` 16, `directplay.cmd` 8, `setres.exe` 5,
+`regs.cmd` 5, `add_reg.cmd` 2, `ac3.cmd` 2, `clean.bat` 2, `{cmd}` 2, `removesdb.cmd`/`rmsdb.bat` 3,
+po 1: `physx…msi`, `wmfdist.exe`, `vegastimeorder.exe`, `regvs.cmd`, `regvideodll.exe`.
+
+**Lista różnic i co z nią robimy:**
+
+| Co | GOG / NXT | U nas teraz | Zmiana |
+|---|---|---|---|
+| `installSDB` | `sdbinst -q`, cofane `-u -g GUID` (NXT) | pomijane | krok UAC w sesji #107, cofany przy odinstalowaniu |
+| flagi `compatibilityFlags` z `.info` | instalator GOG: `AppCompatFlags\Layers` | brak | wpis w `Layers` (HKCU od razu, HKLM w sesji UAC), cofany |
+| flagi z `galaxy_*.exe` (Inno) | NXT: wpisy rejestru z nagłówka Inno | brak | port `goginno` (tylko odczyt nagłówka, bez uruchamiania) |
+| `.cmd`: `REG ADD`, `netsh` (zapora), `regsvr32`, `DISM DirectPlay`, `sdbinst -u` | NXT: własne kroki, cofane | pomijane | port parsera i kroków administratora |
+| `gameux.cmd` | NXT: pomijany | pomijany | bez zmian (Eksplorator gier Windows) |
+| inny `.exe`/`.cmd` z `runAsAdmin` | NXT: uruchamiany w kroku administratora, tylko z katalogu gry | pomijany | krok `exec` w sesji UAC, te same sprawdzenia co NXT |
+| `.exe`/`.cmd` bez `runAsAdmin` (`clean.bat`) | NXT: uruchamiany od razu | pomijany | uruchamiany bez UAC, tylko z katalogu gry |
+| `attrib +r` (`{sys}`) | NXT: plik gry tylko do odczytu | pomijany | port |
+| `delRegistry` | NXT: wartość HKCU/HKLM usuwana, przywracana przy cofnięciu | pomijany | port |
+| zadania `.lnk` | NXT: cel z wpisów rejestru `galaxy_*.exe` | pomijane | port |
+| zadania `.bat`/`.cmd` | NXT: uruchamiane (`cmd /c`) | tylko `.exe` | `cmd.exe /c` z pełnej ścieżki, argumenty bez znaków cmd |
+
+**5c-35d (2026-12-15), uzupełnienie:** odczyt nagłówka Inno wymaga dekodera LZMA1 — nowa zależność vcpkg `liblzma`
+(xz, biblioteka bazowa: `es_cli_app` budowane też bez Qt). Sprawdzone na archiwum: 59 plików `galaxy_*.exe`, wszystkie
+z nagłówkiem Inno 5.5.0 (u); 57 ma wpisy do odtworzenia (klucze gier, `Layers`, `DirectDraw\Compatibility`). Filtr jak
+NXT `game_registry`: bez wpisów GOG.com i deinstalatora, bez `Tasks`, bez `Check` innego niż `Is32bit`/`Is64bit`, bez
+symboli Inno, których nie znamy (`{code:…}`, `{uninstallexe}`, `{group}`); język instalacji gry. Wpisy `Layers` przez
+ten sam filtr flag co `compatibilityFlags` (bez `RUNASADMIN`, decyzja 2026-12-15), reszta przez `setRegistry`.
+| `deleteData`, `createShortcut` | NXT: pomijane | pomijane | bez zmian, widoczne w dzienniku |
+
+**Uzupełnienie 2 (2026-12-15):** skrypty `.bat`/`.cmd` — każdy element w cudzysłowie, odrzucane tylko `"`, `%` i nowa
+linia (decyzja użytkownika; `&` w ścieżce działa). Poprzedni EmuStart uruchamiał gry GOG tylko jako `.exe` bez powłoki
+(`gogfinal.start`), więc reguła niczego mu nie odbiera. Różnica znaleziona przy tym przeglądzie: EmuStart i NXT
+`_args_in_root` — zadanie bez `workingDir`, a plik z argumentów (DOSBox: `-conf x.conf`) leży w katalogu gry, nie obok
+programu → katalog roboczy = katalog gry; u nas brak (gra DOSBox nie znajdzie `.conf`). Port do `Launcher::play`.
+
+**Czego NIE dotyka:** redist (`gogr:`), `supportData`/`setIni`/`setRegistry`/`saveToFile`/`savePath` (już są),
+wybór zadania 5c-32, serwer, UI poza komunikatem kroku. Bez DOSBox „Uruchom z diagnostyką” (osobny krok).
+
+**Ryzyko (ADR 0010):** baza SDB i flagi w HKLM działają systemowo; `exec` uruchamia program producenta
+z prawami administratora (jak GOG Galaxy). Zabezpieczenia jak w NXT: tylko pliki z katalogu gry, bez dowiązań,
+pełne ścieżki programów systemowych, argumenty `.cmd` bez `&|<>^%"`.
+
+### Plan: 5c-23 — jedno okno UAC na całą instalację gry GOG (2026-12-15)
+
+Prośba użytkownika: jedno UAC na początku instalacji dla wszystkich pakietów zamiast osobnego okna dla każdego
+redist i importu HKLM; wybrany wariant b (okno od razu po ZAINSTALUJ/NAPRAW) po przedstawieniu ryzyka. Zmienia
+ADR 0010 (brak programu EmuStart z podniesieniem) — aktualizacja ADR i przegląd bezpieczeństwa w tym PR.
+
+- `es-elevate.exe` (bez Qt, obok `es-client.exe`): uruchamiany raz z UAC (`runas`) na początku instalacji albo
+  naprawy gry GOG; łączy się z potokiem nazwanym klienta (losowa nazwa, `PIPE_REJECT_REMOTE_CLIENTS`) i przyjmuje
+  polecenia **tylko** od procesu-rodzica (`GetNamedPipeServerProcessId` = PID z argumentu, obraz procesu =
+  `es-client.exe` z katalogu `es-elevate`). Kończy się z zamknięciem potoku (koniec instalacji albo klienta).
+- Dwa polecenia, każde sprawdzane w procesie z podniesieniem tak jak dziś w kliencie:
+  - `redist`: `id` z tablicy klienta (argumenty z tablicy, nie z polecenia) + ścieżka instalatora →
+    `run_redist_checked` (podpis Authenticode z allowlisty albo znany SHA-256, uchwyt bez współdzielenia zapisu);
+  - `reg`: wartości HKLM (nie plik) → `check_reg_value`/`allowed_subkey` każdej wartości i klucza → plik `.reg`
+    tworzony przez `es-elevate` (ta sama procedura `CREATE_NEW` + uchwyt tylko do odczytu) → `reg.exe import`.
+  Inne polecenia, zła wartość albo nieznany redist = odmowa (wpis w logu).
+- Klient: `GameActions` otwiera sesję podniesienia na czas instalacji/naprawy gry GOG; `GogFinalizer` wysyła
+  import HKLM i redist do sesji (`set_reg_importer`, `set_redist_runner`). Odmowa w oknie UAC: jak dziś — gra
+  działa, kroki `pending`, bez kolejnych okien w tej instalacji. Bez sesji (np. odinstalowanie): jak dziś, jedno
+  UAC na krok.
+- Kod pliku `.reg` wydzielony z `GogFinalizer::import_hklm` do wspólnej funkcji (klient i `es-elevate`).
+- Paczka: `es-elevate.exe` w komponencie `klient`; test dymny CI: `--version`.
+- Testy: obsługa poleceń (zła operacja, wartość spoza allowlisty, nieznany redist, binarne dane), kodowanie
+  wartości w obie strony, finalizator z importerem sesji (bez okna UAC per krok), instalacja gry z redist i HKLM
+  = jedno otwarcie sesji.
+
+Czego NIE dotyka: odinstalowania (jedno UAC jak dziś), listy dozwolonych kluczy i redist, pobierania, serwera.
+Ryzyko (ADR 0010): przez czas instalacji proces z podniesieniem wykonuje kroki z allowlisty bez kolejnego okna;
+kod wstrzyknięty do `es-client.exe` mógłby to wykorzystać (zapis HKLM pod `Software\<wydawca>`, podpisane redist).
+
+Zmiany po własnym przeglądzie bezpieczeństwa: `redist` przyjmuje tylko `id` (prosty znakowo, z tablicy) — instalator
+wybiera `es-elevate` z `<folder klienta>/redist/<id>/`, nie ścieżkę od klienta; `es-elevate` nie zapisuje w
+folderze klienta (plik `.reg` w `%SystemRoot%\Temp`, bez własnego dziennika) — folder można zamienić na
+dowiązanie do katalogu systemowego; `SECURITY_IDENTIFICATION` przy łączeniu z potokiem; klient sprawdza, że po
+drugiej stronie jest uruchomiony przez niego `es-elevate`. ADR 0010: dopisane ryzyko podmiany plików w folderze
+klienta przed oknem UAC.
+
+Poprawka po próbie użytkownika (2026-12-15, dwa okna UAC przy NAPRAW CK2): `es-elevate` uruchamiał `reg.exe` i
+redist czasownikiem „runas”, choć sam ma podniesienie — `launch_elevated` w procesie z podniesieniem uruchamia
+zwykle (bez „runas”). Klient zapisuje stan sesji (aktywna/odmowa/błąd z przyczyną) w `data/logs/es-elevate.log`,
+żeby odróżnić drugie okno od powrotu do starego trybu po błędzie sesji.
+
+Druga próba (2026-12-15): jedno okno UAC, ale `es-elevate.log`: „es-elevate nie połączył się z klientem” — klient
+nadawał potokowi nazwę base64url, `es-elevate` przyjmuje tylko szesnastkową i kończył się od razu (naprawa CK2 nie
+miała już kroków z podniesieniem, więc nie było drugiego okna). Jedna para funkcji `new_pipe_token`/
+`valid_pipe_token` dla obu stron i test, że nazwa klienta przechodzi sprawdzenie.
+
+**Wykonanie (2026-12-15):** `ctest -L fast` 691/691 (polecenia: allowlista HKLM, drzewa systemowe, `id` ze
+ścieżką, nieznany redist, odpowiedzi spoza kontraktu; finalizator z sesją bez własnego UAC, odmowa = `pending`,
+bez sesji jak dawniej; instalacja i naprawa = jedno otwarcie sesji), clang-tidy na nowych źródłach i linty bez
+uwag, `es-elevate --version`, paczka klienta zawiera `es-elevate.exe`. Nie sprawdzono: prawdziwego okna UAC i
+potoku z podniesieniem (test na żywo po stronie użytkownika), przeglądu przez osobnego recenzenta bezpieczeństwa.
+GRAJ nadal ponawia czekające wpisy HKLM własnym oknem UAC (poza zakresem).
+
 ### Plan: 5c-32 — zadanie startowe gry GOG jak w GOG Galaxy (2026-12-15)
 
 Zgłoszenie użytkownika: Wing Commander Prophecy 30th nie startuje, bez żadnego komunikatu (sesja ~12 s). Przyczyna:

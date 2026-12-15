@@ -9,6 +9,8 @@
 #include "es/cli/app/package_installer.hpp"
 
 #include <cstdint>
+#include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -98,6 +100,10 @@ public:
     // `keep_extras`: extras zostają na dysku w `extras/<install_dir>`, inaczej są usuwane razem z grą.
     [[nodiscard]] ClientResult<void> uninstall(const GameView& game, bool keep_extras = false);
 
+    // Sesja podniesienia (5c-23): wołana na początku instalacji i naprawy gry GOG (jedno okno UAC); sesja
+    // trwa, dopóki żyje zwrócony obiekt.
+    void set_elevation(std::function<std::shared_ptr<void>()> open) { elevation_ = std::move(open); }
+
 private:
     [[nodiscard]] ClientResult<void> place_extras(const GameView& game);
     [[nodiscard]] ClientResult<void> run_redists(const std::vector<std::string>& deps,
@@ -107,6 +113,7 @@ private:
     PackageInstaller* installer_;
     Launcher* launcher_;
     GogFinalizer* finalizer_;
+    std::function<std::shared_ptr<void>()> elevation_;
 };
 
 // Wybór domyślny: angielski, bez niego pierwszy język z indeksu; wszystkie DLC (decyzja użytkownika

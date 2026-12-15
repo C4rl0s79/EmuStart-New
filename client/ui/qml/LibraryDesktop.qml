@@ -6,6 +6,7 @@ FocusScope {
     id: page
 
     property var restoreGameId: null
+    property bool ready: false
     signal opened(var game)
     signal settingsRequested()
 
@@ -19,10 +20,18 @@ FocusScope {
     }
 
     Component.onCompleted: {
+        for (var i = 0; i < AppState.sources.count; ++i) {
+            if (AppState.sources.keyAt(i) === AppState.library.filter)
+                sidebar.currentIndex = i
+        }
+        ready = true
         if (restoreGameId !== null) {
             var row = AppState.library.rowOf(restoreGameId)
             if (row >= 0)
+            {
                 grid.currentIndex = row
+                grid.positionViewAtIndex(row, GridView.Contain)  // 5c-36: przywrócona gra widoczna
+            }
         }
         grid.forceActiveFocus()
     }
@@ -72,7 +81,8 @@ FocusScope {
             clip: true
             model: AppState.sources
             keyNavigationEnabled: false
-            onCurrentIndexChanged: AppState.library.filter = AppState.sources.keyAt(currentIndex)
+            // Filtr zmienia dopiero użytkownik: przy tworzeniu strony indeks 0 zerowałby filtr (5c-35e, jak TV).
+            onCurrentIndexChanged: if (page.ready) AppState.library.filter = AppState.sources.keyAt(currentIndex)
 
             delegate: Rectangle {
                 required property int index

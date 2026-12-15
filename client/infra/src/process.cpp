@@ -1,7 +1,12 @@
 #include "es/cli/infra/process.hpp"
 
 #include <windows.h>
+// po windows.h
+#include <shellapi.h>
 
+#include <algorithm>
+#include <array>
+#include <cwctype>
 #include <system_error>
 #include <utility>
 
@@ -35,6 +40,19 @@ void quote_one(std::wstring& out, const std::wstring& arg) {
 }
 
 }  // namespace
+
+std::optional<std::wstring> script_args(const std::vector<std::wstring>& argv) {
+    std::wstring line;
+    for (const std::wstring& a : argv) {
+        if (a.find_first_of(L"\"%\r\n") != std::wstring::npos || a.find(L'\0') != std::wstring::npos) {
+            return std::nullopt;
+        }
+        const bool quote =
+            line.empty() || a.empty() || a.find_first_of(L" \t&|<>^(),;=") != std::wstring::npos;
+        line += (line.empty() ? L"" : L" ") + (quote ? L"\"" + a + L"\"" : a);
+    }
+    return L"/d /v:off /s /c \"" + line + L"\"";
+}
 
 std::wstring quote_argv(const std::vector<std::wstring>& args) {
     std::wstring out;
@@ -72,11 +90,31 @@ FileResult<GameProcess> GameProcess::start(const std::filesystem::path& exe,
     std::vector<std::wstring> argv{exe.wstring()};
     argv.insert(argv.end(), args.begin(), args.end());
     std::wstring cmdline = quote_argv(argv);
+    std::wstring app = exe.wstring();
+    std::wstring ext = exe.extension().wstring();
+    std::ranges::transform(ext, ext.begin(), [](wchar_t c) { return static_cast<wchar_t>(towlower(c)); });
+    if (ext == L".bat" || ext == L".cmd") {
+        const auto tail = script_args(argv);
+        if (!tail) {
+            return std::unexpected(
+                std::string("uruchomienie gry: skrypt z \" albo % w ścieżce lub argumentach"));
+        }
+        std::array<wchar_t, MAX_PATH> sys{};
+        const UINT n = GetSystemDirectoryW(sys.data(), static_cast<UINT>(sys.size()));
+        if (n == 0 || n >= sys.size()) {
+            return win_fail("katalog systemowy");
+        }
+        app = std::wstring(sys.data(), n) + L"\\cmd.exe";
+        cmdline = L"cmd.exe " + *tail;
+    }
     STARTUPINFOW si{};
     si.cb = sizeof si;
     PROCESS_INFORMATION pi{};
-    if (CreateProcessW(exe.c_str(), cmdline.data(), nullptr, nullptr, FALSE,
+    if (CreateProcessW(app.c_str(), cmdline.data(), nullptr, nullptr, FALSE,
                        CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT, nullptr, cwd.c_str(), &si, &pi) == 0) {
+        if (GetLastError() == ERROR_ELEVATION_REQUIRED) {
+            return start_elevated(exe, args, cwd);
+        }
         return win_fail("uruchomienie gry");
     }
     if (AssignProcessToJobObject(job, pi.hProcess) == 0) {
@@ -98,9 +136,35 @@ FileResult<GameProcess> GameProcess::start(const std::filesystem::path& exe,
     return self;
 }
 
+FileResult<GameProcess> GameProcess::start_elevated(const std::filesystem::path& exe,
+                                                    const std::vector<std::wstring>& args,
+                                                    const std::filesystem::path& cwd) {
+    const std::wstring file = exe.wstring();
+    const std::wstring params = quote_argv(args);
+    const std::wstring dir = cwd.wstring();
+    SHELLEXECUTEINFOW sei{};
+    sei.cbSize = sizeof sei;
+    sei.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+    sei.lpVerb = L"runas";
+    sei.lpFile = file.c_str();
+    sei.lpParameters = params.c_str();
+    sei.lpDirectory = dir.c_str();
+    sei.nShow = SW_SHOWNORMAL;
+    if (ShellExecuteExW(&sei) == 0 || sei.hProcess == nullptr) {
+        if (GetLastError() == ERROR_CANCELLED) {
+            return std::unexpected(std::string("gra wymaga uprawnień administratora — odmowa w oknie UAC"));
+        }
+        return win_fail("uruchomienie gry jako administrator");
+    }
+    GameProcess self(nullptr, nullptr);
+    self.process_ = sei.hProcess;
+    return self;
+}
+
 GameProcess::GameProcess(GameProcess&& other) noexcept
     : job_(std::exchange(other.job_, nullptr)),
       port_(std::exchange(other.port_, nullptr)),
+      process_(std::exchange(other.process_, nullptr)),
       finished_(other.finished_) {}
 
 GameProcess& GameProcess::operator=(GameProcess&& other) noexcept {
@@ -108,6 +172,7 @@ GameProcess& GameProcess::operator=(GameProcess&& other) noexcept {
         close();
         job_ = std::exchange(other.job_, nullptr);
         port_ = std::exchange(other.port_, nullptr);
+        process_ = std::exchange(other.process_, nullptr);
         finished_ = other.finished_;
     }
     return *this;
@@ -126,9 +191,22 @@ void GameProcess::close() noexcept {
         CloseHandle(port_);
         port_ = nullptr;
     }
+    if (process_ != nullptr) {
+        CloseHandle(process_);
+        process_ = nullptr;
+    }
 }
 
 FileResult<bool> GameProcess::wait(std::chrono::milliseconds timeout) {
+    if (process_ != nullptr && !finished_) {
+        const DWORD r = WaitForSingleObject(
+            process_, static_cast<DWORD>(std::clamp<long long>(timeout.count(), 0, 0xFFFF'FFFELL)));
+        if (r == WAIT_FAILED) {
+            return win_fail("oczekiwanie na koniec gry");
+        }
+        finished_ = r == WAIT_OBJECT_0;
+        return finished_;
+    }
     const auto deadline = std::chrono::steady_clock::now() + timeout;
     while (!finished_) {
         const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(

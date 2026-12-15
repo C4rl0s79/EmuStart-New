@@ -6,7 +6,11 @@ es_add_library(es_cli_app
     src/device_approvals.cpp
     src/enrollment.cpp
     src/game_actions.cpp
+    src/gog_elevated.cpp
+    src/gog_elevated_windows.cpp
+    src/gog_exec.cpp
     src/gog_finalizer.cpp
+    src/gog_inno.cpp
     src/gog_redist.cpp
     src/eta.cpp
     src/media_sync.cpp
@@ -26,7 +30,10 @@ es_add_library(es_cli_app
     tests/test_device_approvals.cpp
     tests/test_enrollment.cpp
     tests/test_game_actions.cpp
+    tests/test_gog_elevated.cpp
+    tests/test_gog_exec.cpp
     tests/test_gog_finalizer.cpp
+    tests/test_gog_inno.cpp
     tests/test_gog_redist.cpp
     tests/test_eta.cpp
     tests/test_media_sync.cpp
@@ -40,7 +47,9 @@ es_add_library(es_cli_app
     tests/test_updates.cpp
   TEST_LINK
     es::srv_main
-    ZLIB::ZLIB)
+    ZLIB::ZLIB
+    liblzma::liblzma)
+target_link_libraries(es_cli_app PRIVATE ZLIB::ZLIB liblzma::liblzma)  # nagłówek Inno (5c-35d)
 target_link_libraries(es_cli_app PRIVATE advapi32 shell32 ole32 wintrust crypt32)  # rejestr, UAC, foldery, Authenticode
 if(MSVC AND TARGET es_cli_app_tests)
   target_compile_options(es_cli_app_tests PRIVATE /bigobj)

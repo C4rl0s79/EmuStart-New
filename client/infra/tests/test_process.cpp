@@ -68,3 +68,25 @@ TEST_CASE("GameProcess: czeka na potomka, ktory zyje dluzej niz rodzic", "[fast]
     std::error_code ec;
     fs::remove_all(dir, ec);
 }
+
+TEST_CASE("GameProcess 5c-35d: zadanie .bat przez cmd.exe, & w sciezce, cudzyslow i % odrzucone",
+          "[fast][client]") {
+    const fs::path dir =
+        fs::temp_directory_path() / ("es bat & gra " + std::to_string(std::random_device{}()));
+    fs::create_directories(dir);
+    std::ofstream(dir / "start gry.bat") << "@echo off\r\n> \"%~dp0wynik.txt\" echo %*\r\n";
+    auto p = GameProcess::start(dir / "start gry.bat", {L"a b", L"c&d", L"x^y<z>"}, dir);
+    REQUIRE(p.has_value());
+    CHECK(p->wait(std::chrono::seconds(20)).value());
+    CHECK_FALSE(fs::exists(dir / "z"));  // `>` w cudzysłowie: bez przekierowania
+    std::ifstream in(dir / "wynik.txt");
+    std::string got;
+    std::getline(in, got);
+    CHECK(got == R"("a b" "c&d" "x^y<z>")");  // argumenty doszły w całości, w cudzysłowie
+    in.close();
+    for (const wchar_t* bad : {L"%PATH%", L"q\"", L"a\r\nb"}) {
+        CHECK_FALSE(GameProcess::start(dir / "start gry.bat", {bad}, dir).has_value());
+    }
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}

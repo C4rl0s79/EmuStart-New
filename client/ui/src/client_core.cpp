@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <filesystem>
+#include <fstream>
 #include <span>
 #include <utility>
 
@@ -19,6 +20,7 @@ namespace es::ui {
 namespace {
 
 namespace app = cli::app;
+namespace fs = std::filesystem;
 namespace infra = cli::infra;
 
 QString qs(const std::string& s) {
@@ -122,8 +124,53 @@ void ClientCore::openSession() {
     launcher_ = std::make_unique<app::Launcher>(*session_, *installer_, *db_);
     finalizer_ = std::make_unique<app::GogFinalizer>(*db_, *client_root_, registry_, app::run_elevated,
                                                      app::system_folders);
-    finalizer_->set_redist_runner(app::run_redist_checked);
+    // 5c-23: w czasie instalacji/naprawy gry GOG redist i HKLM idą do sesji `es-elevate` (jedno UAC); bez
+    // sesji jak dawniej — okno UAC na krok.
+    finalizer_->set_redist_runner([this](const fs::path& exe, const std::wstring& args, std::string_view id) {
+        if (auto s = elevated_.lock(); s && s->state() != app::ElevatedSession::State::failed) {
+            return s->run_redist(id);
+        }
+        return app::run_redist_checked(exe, args, id);
+    });
+    finalizer_->set_reg_importer(
+        [this](const std::vector<app::RegValue>& values, bool remove,
+               const std::vector<app::RegValue>& keys) -> std::optional<app::ClientResult<app::ElevatedRun>> {
+            if (auto s = elevated_.lock(); s && s->state() != app::ElevatedSession::State::failed) {
+                return s->import_reg(values, remove, keys);
+            }
+            return std::nullopt;
+        });
+    finalizer_->set_op_runner([this](const app::AdminOp& op) -> app::ClientResult<app::ElevatedRun> {
+        if (!op.admin) {
+            return app::run_admin_op(op, app::run_hidden);
+        }
+        if (auto s = elevated_.lock(); s && s->state() != app::ElevatedSession::State::failed) {
+            return s->run_admin(op);
+        }
+        return app::run_admin_op(op, app::run_elevated_in);
+    });
+    finalizer_->set_sdb_runner([this](const fs::path& file, const std::string& guid,
+                                      bool remove) -> std::optional<app::ClientResult<app::ElevatedRun>> {
+        if (auto s = elevated_.lock(); s && s->state() != app::ElevatedSession::State::failed) {
+            return s->run_sdb(file, guid, remove);
+        }
+        return std::nullopt;
+    });
     actions_ = std::make_unique<app::GameActions>(*session_, *installer_, *launcher_, *finalizer_);
+    actions_->set_elevation([this]() -> std::shared_ptr<void> {
+        std::shared_ptr<app::ElevatedSession> s =
+            app::ElevatedSession::open(client_root_->root / "es-elevate.exe");
+        elevated_ = s;
+        // Dziennik stanu sesji: przy błędzie każdy krok wraca do własnego okna UAC.
+        using State = app::ElevatedSession::State;
+        std::ofstream(client_root_->data() / "logs" / "es-elevate.log", std::ios::app)
+            << QDateTime::currentDateTime().toString(Qt::ISODate).toStdString() << ' '
+            << (s->state() == State::active     ? "aktywna"
+                : s->state() == State::declined ? "odmowa"
+                                                : "błąd: ")
+            << s->failure() << '\n';
+        return s;
+    });
     sync_ = std::make_unique<app::LibrarySync>(*session_, *cache_);
     media_ = std::make_unique<app::MediaSync>(*session_, *db_, client_root_->data() / "images");
     scheduler_ = std::make_unique<app::UpdateScheduler>(*installer_, *updates_);

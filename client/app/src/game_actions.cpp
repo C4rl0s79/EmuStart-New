@@ -416,6 +416,7 @@ ClientResult<void> GameActions::install(const GameView& game, const InstallOptio
         return std::unexpected(std::move(pkg.error()));
     }
     const bool gog = pkg->starts_with("gog:");
+    const auto elevated = gog && elevation_ ? elevation_() : nullptr;  // jedno UAC na całą instalację
     auto index = installer_->index_of(*pkg);
     if (!index) {
         return std::unexpected(std::move(index.error()));
@@ -499,6 +500,7 @@ ClientResult<void> GameActions::repair(const GameView& game, const InstallOption
     if (!pkg->starts_with("gog:") || game.state != PackageState::installed) {
         return fail(ClientErrc::protocol, "NAPRAW: tylko zainstalowana gra GOG");
     }
+    const auto elevated = elevation_ ? elevation_() : nullptr;  // jedno UAC na całą naprawę
     auto index = installer_->index_of(*pkg);
     if (!index) {
         return std::unexpected(std::move(index.error()));

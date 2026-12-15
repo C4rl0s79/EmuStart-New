@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -59,6 +60,15 @@ struct ScriptStep {
         save_to_file,  // `saveToFile`
         registry,      // `setRegistry`
         save_path,     // `savePath`: folder zapisów (odinstalowanie go nie rusza)
+        install_sdb,   // `installSDB`: baza zgodności Windows (`sdbinst`, UAC); `target` = plik, `value` =
+                       // GUID
+        execute,       // `Execute` (5c-35): `target` = program z katalogu gry, `source` = katalog roboczy,
+                       // `value` = argumenty, `admin` = `runAsAdmin`
+        read_only,     // `Execute` `{sys}/attrib.exe +r <plik>`: `target` = plik gry
+        del_registry,  // `delRegistry` z nazwą wartości (5c-35d): `reg` = wartość do usunięcia (wraca przy
+                       // odinstalowaniu)
+        galaxy,        // `Execute galaxy_*.exe` (5c-35d): nie uruchamiany; finalizacja czyta wpisy rejestru z
+                       // nagłówka Inno (`target`), gog_inno.hpp
         skipped,       // akcja spoza allowlisty albo warunek; tylko wpis w dzienniku
     };
     Kind kind = Kind::skipped;
@@ -69,6 +79,7 @@ struct ScriptStep {
     std::string section;           // set_ini
     std::string key;               // set_ini
     std::string value;             // set_ini; save_to_file: treść
+    bool admin = false;            // execute: `runAsAdmin`
     RegValue reg;                  // registry
     std::string note;              // skipped: powód
     std::string once;              // `onlyOnce`: klucz akcji (SHA-256 jej JSON-a), pusty bez warunku
@@ -86,6 +97,22 @@ inline constexpr std::size_t kMaxRegText = 1024;  // nazwy i wartości rejestru 
                                                                 const std::string& product_id,
                                                                 const std::string& language = {},
                                                                 const std::set<std::string>& done_once = {});
+
+// GUID bazy zgodności w postaci `{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}` małymi literami (skrypty GOG piszą
+// też `{{…}` — nawias Inno Setup); nullopt = zły format.
+[[nodiscard]] std::optional<std::string> sdb_guid(std::string_view text);
+
+// Flagi zgodności Windows (5c-35) z `compatibilityFlags` zadań `goggame-*.info`, jak instalator GOG: wartość
+// `AppCompatFlags\Layers` (nazwa = pełna ścieżka `.exe` gry, dane = flagi) w HKCU i HKLM. Tylko zadania
+// `.exe` w katalogu gry i flagi z listy znanych warstw; `RUNASADMIN` pomijane (decyzja 2026-12-15: gra
+// startuje bez UAC, klient śledzi jej proces). Pominięte flagi trafiają do `skipped`.
+inline constexpr std::string_view kLayersKey =
+    "Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers";
+[[nodiscard]] std::vector<ScriptStep> compat_layer_steps(std::string_view info,
+                                                         const std::filesystem::path& app);
+// Wartość `Layers` z `compat_layer_steps` (także w poleceniu dla `es-elevate`): klucz `kLayersKey`, `REG_SZ`,
+// nazwa = bezwzględna ścieżka `.exe`, dane = tylko flagi z listy.
+[[nodiscard]] bool check_layer_value(const RegValue& v);
 
 // Klucz `Software\…` dozwolony dla skryptu gry: bez drzew systemowych (Microsoft, Classes, Policies, …).
 [[nodiscard]] bool allowed_subkey(std::string_view subkey);

@@ -4,10 +4,12 @@
 
 #include "es/cli/app/gog_finalizer.hpp"
 #include "es/cli/infra/client_db.hpp"
+#include "es/common/path.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 #include <windows.h>
 
+#include <algorithm>
 #include <fstream>
 #include <iterator>
 
@@ -291,4 +293,146 @@ TEST_CASE("GogFinalizer: redist raz na komputer, odmowa UAC do ponowienia, niezn
     CHECK_FALSE(r->pending);
     CHECK(r->log.front().find("spoza allowlisty") != std::string::npos);
     CHECK(runs.size() == 2);
+}
+
+TEST_CASE("GogFinalizer 5c-23: HKLM przez sesje podniesienia bez wlasnego okna UAC, bez sesji jak dawniej",
+          "[fast][client][gog]") {
+    Env e;
+    std::vector<std::vector<RegValue>> sent;
+    bool session = true;
+    e.fin.set_reg_importer([&](const std::vector<RegValue>& values, bool,
+                               const std::vector<RegValue>&) -> std::optional<ClientResult<ElevatedRun>> {
+        if (!session) {
+            return std::nullopt;
+        }
+        sent.push_back(values);
+        return ClientResult<ElevatedRun>(ElevatedRun{true, 0, 0});
+    });
+    const auto r = e.fin.finalize("gog:1001", e.info());
+    REQUIRE(r.has_value());
+    CHECK_FALSE(r->hklm_pending);
+    REQUIRE(sent.size() == 1);
+    CHECK(std::ranges::all_of(sent[0], [](const RegValue& v) { return v.hive == RegHive::hklm; }));
+    CHECK(e.imports.empty());  // reg.exe z UAC klienta nie startuje
+
+    // Odmowa w oknie UAC sesji: jak odrzucone okno — krok czeka na ponowienie.
+    Env d;
+    d.fin.set_reg_importer([](const std::vector<RegValue>&, bool,
+                              const std::vector<RegValue>&) -> std::optional<ClientResult<ElevatedRun>> {
+        return ClientResult<ElevatedRun>(ElevatedRun{});
+    });
+    const auto declined = d.fin.finalize("gog:1001", d.info());
+    REQUIRE(declined.has_value());
+    CHECK(declined->hklm_pending);
+
+    // Bez sesji (np. odinstalowanie): własne okno UAC jak dawniej.
+    session = false;
+    REQUIRE(e.fin.undo("gog:1001", e.app).has_value());
+    CHECK(e.imports.size() == 1);
+}
+
+TEST_CASE("GogFinalizer 5c-35: baza zgodnosci po HKLM w sesji, odmowa do ponowienia, cofniecie po GUID",
+          "[fast][client][gog]") {
+    Env e;
+    spit(
+        e.app / "goggame-1001.script",
+        R"({"actions":[{"install":{"action":"installSDB","arguments":{"sdbFile":"{app}/goggame.sdb","GUID":"{396435cd-b11c-428d-91d1-d62966feb7ba}"}}}]})");
+    spit(e.app / "goggame.sdb", "sdb");
+    std::vector<std::string> calls;
+    bool allow = false;
+    e.fin.set_reg_importer([&](const std::vector<RegValue>&, bool,
+                               const std::vector<RegValue>&) -> std::optional<ClientResult<ElevatedRun>> {
+        calls.emplace_back("reg");
+        return ClientResult<ElevatedRun>(ElevatedRun{true, 0, 0});
+    });
+    e.fin.set_sdb_runner([&](const fs::path& file, const std::string& guid,
+                             bool remove) -> std::optional<ClientResult<ElevatedRun>> {
+        calls.push_back((remove ? "sdb-u " : "sdb ") + file.filename().string() + " " + guid);
+        return ClientResult<ElevatedRun>(allow ? ElevatedRun{true, 0, 0} : ElevatedRun{});
+    });
+    const auto r = e.fin.finalize("gog:1001", e.info());
+    REQUIRE(r.has_value());
+    CHECK(r->hklm_pending);  // odmowa w oknie UAC: baza czeka na ponowienie
+    CHECK(e.fin.state("gog:1001").value() == std::optional<bool>(true));
+    REQUIRE(calls.size() == 2);
+    CHECK(calls[0] == "reg");
+    CHECK(calls[1] == "sdb goggame.sdb {396435cd-b11c-428d-91d1-d62966feb7ba}");
+
+    allow = true;
+    const auto again = e.fin.finalize("gog:1001", e.info());
+    REQUIRE(again.has_value());
+    CHECK_FALSE(again->hklm_pending);
+    CHECK(e.fin.state("gog:1001").value() == std::optional<bool>(false));
+    REQUIRE(calls.size() == 3);  // tylko baza, HKLM już zapisane
+
+    REQUIRE(e.fin.undo("gog:1001", e.app).has_value());
+    CHECK(std::ranges::count(calls,
+                             std::string("sdb-u goggame.sdb {396435cd-b11c-428d-91d1-d62966feb7ba}")) == 1);
+}
+
+TEST_CASE("GogFinalizer 5c-35: flagi zgodnosci z .info w HKCU od razu i HKLM w sesji, cofane",
+          "[fast][client][gog]") {
+    Env e;
+    spit(e.app / "goggame-1001.info",
+         R"({"playTasks":[{"type":"FileTask","path":"game.exe","compatibilityFlags":"WIN98 RUNASADMIN"}]})");
+    std::vector<RegValue> hklm;
+    e.fin.set_reg_importer(
+        [&](const std::vector<RegValue>& values, bool remove,
+            const std::vector<RegValue>& keys) -> std::optional<ClientResult<ElevatedRun>> {
+            if (!remove) {
+                hklm = values;
+            }
+            CHECK(std::ranges::none_of(keys, [](const RegValue& k) { return k.subkey == kLayersKey; }));
+            return ClientResult<ElevatedRun>(ElevatedRun{true, 0, 0});
+        });
+    REQUIRE(e.fin.finalize("gog:1001", e.info()).has_value());
+    const std::string exe = es::common::utf8_of((e.app / "game.exe").lexically_normal().make_preferred());
+    RegValue where{RegHive::hkcu, std::string(kLayersKey), exe};
+    const auto user = e.reg.read(where);
+    REQUIRE(user.has_value());
+    CHECK(user->data == "WIN98");
+    CHECK(std::ranges::count_if(hklm, [&](const RegValue& v) {
+              return v.subkey == kLayersKey && v.name == exe && v.data == "WIN98";
+          }) == 1);
+    REQUIRE(e.fin.undo("gog:1001", e.app).has_value());
+    CHECK_FALSE(e.reg.read(where).has_value());
+    CHECK(std::ranges::none_of(e.reg.removed_keys, [](const std::string& k) { return k == kLayersKey; }));
+}
+
+TEST_CASE(
+    "GogFinalizer 5c-35d: delRegistry jak EmustartNXT - wartosc usunieta, przywracana przy odinstalowaniu",
+    "[fast][client][gog]") {
+    Env e;
+    spit(e.app / "goggame-1001.script", R"({"actions":[
+  {"install":{"action":"delRegistry","arguments":{"root":"HKLM","subkey":"SOFTWARE\\BioWare\\Dragon Age","valueName":"Path"}}},
+  {"install":{"action":"delRegistry","arguments":{"root":"HKEY_CURRENT_USER","subkey":"Software\\Gra","valueName":"Old"}}},
+  {"install":{"action":"delRegistry","arguments":{"root":"HKEY_CURRENT_USER","saveGameData":true,"subkey":"Software/Playdead/INSIDE"}}},
+  {"install":{"action":"delRegistry","arguments":{"root":"HKLM","subkey":"Software\\Gra"}}},
+  {"install":{"action":"setRegistry","arguments":{"root":"HKLM","subkey":"Software\\Gra","valueName":"X","valueData":"x"}}},
+  {"install":{"action":"delRegistry","arguments":{"root":"HKLM","subkey":"Software\\Gra","valueName":"X"}}},
+  {"install":{"action":"delRegistry","arguments":{"root":"HKLM","subkey":"Software\\Gra","valueName":"Y"}}},
+  {"install":{"action":"setRegistry","arguments":{"root":"HKLM","subkey":"Software\\Gra","valueName":"Y","valueData":"y"}}}
+]})");
+    e.reg.values["hklm|SOFTWARE\\BioWare\\Dragon Age|Path"] = {
+        RegHive::hklm, R"(SOFTWARE\BioWare\Dragon Age)", "Path", RegType::sz, "origin", false};
+    e.reg.values["hkcu|Software\\Gra|Old"] = {RegHive::hkcu, R"(Software\Gra)", "Old",
+                                              RegType::sz,   "stara",           false};
+
+    REQUIRE(e.fin.finalize("gog:1001", e.info()).has_value());
+    CHECK_FALSE(e.reg.values.contains("hkcu|Software\\Gra|Old"));
+    REQUIRE(e.imports.size() == 2);  // zapisy, potem usunięcia (w sesji: jedno okno UAC)
+    CHECK(e.imports[0].find("\"Y\"=\"y\"") != std::string::npos);  // późniejszy zapis wygrywa
+    CHECK(e.imports[0].find("\"X\"") == std::string::npos);        // późniejsze usunięcie wygrywa
+    CHECK(e.imports[1].find("\"Path\"=-") != std::string::npos);
+    CHECK(e.imports[1].find("\"X\"=-") != std::string::npos);
+    CHECK(e.imports[1].find("\"Y\"") == std::string::npos);
+    CHECK(e.imports[1].find("INSIDE") == std::string::npos);  // dane gracza zostają
+    CHECK(e.imports[1].find("[-") == std::string::npos);      // cały klucz nie jest kasowany
+
+    REQUIRE(e.fin.undo("gog:1001", e.app).has_value());
+    CHECK(e.reg.values.at("hkcu|Software\\Gra|Old").data == "stara");
+    REQUIRE(e.imports.size() >= 3);
+    const bool restored = std::ranges::any_of(
+        e.imports, [](const std::string& s) { return s.find("\"Path\"=\"origin\"") != std::string::npos; });
+    CHECK(restored);
 }

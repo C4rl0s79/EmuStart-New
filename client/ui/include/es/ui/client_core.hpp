@@ -7,6 +7,7 @@
 #include "es/api/dto.hpp"
 #include "es/cli/app/device_approvals.hpp"
 #include "es/cli/app/game_actions.hpp"
+#include "es/cli/app/gog_elevated.hpp"
 #include "es/cli/app/library_sync.hpp"
 #include "es/cli/app/media_sync.hpp"
 #include "es/cli/app/update_scheduler.hpp"
@@ -119,6 +120,7 @@ private:
     std::unique_ptr<cli::app::Launcher> launcher_;
     cli::app::WindowsRegistry registry_;
     std::unique_ptr<cli::app::GogFinalizer> finalizer_;
+    std::weak_ptr<cli::app::ElevatedSession> elevated_;  // sesja podniesienia bieżącej instalacji (5c-23)
     std::unique_ptr<cli::app::GameActions> actions_;
     std::unique_ptr<net::EventsClient> events_;
     std::unique_ptr<cli::infra::UpdateStore> updates_;

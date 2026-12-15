@@ -1,5 +1,6 @@
 #include "es/cli/app/gog_script.hpp"
 
+#include "es/cli/app/gog_inno.hpp"
 #include "es/common/path.hpp"
 #include "es/crypto/hash.hpp"
 #include "es/crypto/hex.hpp"
@@ -78,7 +79,8 @@ bool is_guid(std::string_view inner) {
 
 // Symbole skryptów GOG (nazwy jak w Inno Setup) → wartości tego komputera; `{{` = dosłowny nawias, GUID
 // zostaje. Nieznany symbol albo brak folderu → nullopt.
-std::optional<std::string> expand(std::string_view s, const ScriptFolders& f, const std::string& pid) {
+std::optional<std::string> expand(std::string_view s, const ScriptFolders& f, const std::string& pid,
+                                  int nest = 0) {
     const auto folder = [](const fs::path& p) -> std::optional<std::string> {
         return p.empty() ? std::nullopt : std::optional<std::string>(common::utf8_of(p));
     };
@@ -100,8 +102,15 @@ std::optional<std::string> expand(std::string_view s, const ScriptFolders& f, co
             ++i;
             continue;
         }
-        const std::size_t end = s.find('}', i);
-        if (end == std::string_view::npos) {
+        // Koniec symbolu z zagnieżdżeniem: `{drive:{app}}`.
+        std::size_t end = i + 1;
+        for (int depth = 1; end < s.size(); ++end) {
+            depth += s[end] == '{' ? 1 : (s[end] == '}' ? -1 : 0);
+            if (depth == 0) {
+                break;
+            }
+        }
+        if (end >= s.size()) {
             return std::nullopt;
         }
         const std::string_view inner = s.substr(i + 1, end - i - 1);
@@ -128,8 +137,11 @@ std::optional<std::string> expand(std::string_view s, const ScriptFolders& f, co
         } else if (name == "username" && !f.user_name.empty()) {
             v = f.user_name;
         } else if (name.starts_with("drive:")) {
-            const std::string_view arg = inner.substr(6);
-            v = arg.size() >= 2 && arg[1] == ':' ? std::string(arg.substr(0, 2)) : std::string{};
+            // Zagnieżdżenie ograniczone: plik skryptu nie przepełni stosu (5c-35e).
+            const auto arg = nest < 8 ? expand(inner.substr(6), f, pid, nest + 1) : std::nullopt;
+            v = !arg ? std::nullopt
+                     : std::optional<std::string>(arg->size() >= 2 && (*arg)[1] == ':' ? arg->substr(0, 2)
+                                                                                       : "");
         } else if (is_guid(inner)) {
             v = "{" + std::string(inner) + "}";
         }
@@ -387,6 +399,9 @@ bool allowed_subkey(std::string_view subkey) {
 }
 
 bool check_reg_value(const RegValue& v) {
+    if (check_layer_value(v)) {
+        return true;
+    }
     if (!allowed_subkey(v.subkey) || v.name.size() > kMaxRegText || has_control(v.name)) {
         return false;
     }
@@ -607,6 +622,88 @@ std::string ini_set(std::string_view content, std::string_view section, std::str
     return out;
 }
 
+namespace {
+
+// `Execute` jak EmustartNXT `_execute`: Eksplorator gier Windows pominięty, `attrib +r` na pliku gry, inne
+// programy tylko `.exe`/`.cmd`/`.bat` z katalogu gry. Nieobsługiwany program nie blokuje instalacji.
+template <class Resolve>
+ScriptStep plan_execute(const json::object& args, const ScriptFolders& f, const Resolve& resolve) {
+    const auto trim = [](std::string_view v) {
+        const auto b = v.find_first_not_of(" \t");
+        return b == std::string_view::npos ? std::string{}
+                                           : std::string(v.substr(b, v.find_last_not_of(" \t") - b + 1));
+    };
+    const std::string exe_s = text_of(args, "executable");
+    std::string name = lower(exe_s);
+    std::ranges::replace(name, '\\', '/');
+    name = name.substr(name.rfind('/') == std::string::npos ? 0 : name.rfind('/') + 1);
+    std::string arg = text_of(args, "argument");
+    if (arg.empty()) {
+        arg = text_of(args, "arguments");
+    }
+    const auto skip = [](std::string why) {
+        return ScriptStep{.kind = ScriptStep::Kind::skipped, .note = std::move(why)};
+    };
+    if (exe_s.empty()) {
+        return skip("Execute bez programu");
+    }
+    if (name == "gameux.cmd") {
+        return skip("Execute gameux.cmd (Eksplorator gier Windows)");
+    }
+    const auto in_app = [&](const std::string& s) -> std::optional<fs::path> {
+        if (s.find('{') == std::string::npos) {
+            std::string t = s;
+            std::ranges::replace(t, '/', '\\');
+            const fs::path rel = common::path_of(t);
+            if (rel.is_absolute()) {
+                return std::nullopt;
+            }
+            return (f.app / rel).lexically_normal();
+        }
+        auto p = resolve(s);
+        return p ? std::optional<fs::path>(std::move(*p)) : std::nullopt;
+    };
+    fs::path cwd = f.app;
+    if (const std::string wd = text_of(args, "workingDir"); !wd.empty()) {
+        auto w = in_app(wd);
+        cwd = w && path_inside(*w, f.app) ? *w : fs::path{};
+    }
+    if (name == "attrib.exe" && lower(exe_s).starts_with("{sys}")) {
+        // S.T.A.L.K.E.R.: `attrib +r fsgame.ltx` — plik gry tylko do odczytu.
+        std::string a = trim(arg);
+        if (!lower(a).starts_with("+r ") || cwd.empty()) {
+            return skip("Execute attrib: " + arg);
+        }
+        a = trim(std::string_view(a).substr(3));
+        if (a.size() >= 2 && a.front() == '"' && a.back() == '"') {
+            a = a.substr(1, a.size() - 2);
+        }
+        const fs::path target = (cwd / common::path_of(a)).lexically_normal();
+        if (a.empty() || !path_inside(target, f.app)) {
+            return skip("Execute attrib: plik poza katalogiem gry");
+        }
+        return {.kind = ScriptStep::Kind::read_only, .target = target};
+    }
+    const auto exe = in_app(exe_s);
+    if (name.starts_with("galaxy_") && name.ends_with(".exe")) {
+        if (!exe || !path_inside(*exe, f.app)) {
+            return skip("Execute " + name + ": plik poza katalogiem gry");
+        }
+        return {.kind = ScriptStep::Kind::galaxy, .target = *exe};
+    }
+    const std::string ext = exe ? lower(common::utf8_of(exe->extension())) : "";
+    if (!exe || !path_inside(*exe, f.app) || (ext != ".exe" && ext != ".cmd" && ext != ".bat")) {
+        return skip("Execute: program poza katalogiem gry albo nieobsługiwany: " + exe_s);
+    }
+    return {.kind = ScriptStep::Kind::execute,
+            .source = cwd.empty() ? exe->parent_path() : cwd,
+            .target = *exe,
+            .value = arg,
+            .admin = text_of(args, "runAsAdmin") == "true"};
+}
+
+}  // namespace
+
 ClientResult<std::vector<ScriptStep>> plan_script(std::string_view text, const ScriptFolders& f,
                                                   const std::string& pid, const std::string& language,
                                                   const std::set<std::string>& done_once) {
@@ -736,6 +833,40 @@ ClientResult<std::vector<ScriptStep>> plan_script(std::string_view text, const S
             auto p = resolve(text_of(args, "savePath"));
             st = p ? ScriptStep{.kind = ScriptStep::Kind::save_path, .target = std::move(*p)}
                    : ScriptStep{.kind = ScriptStep::Kind::skipped, .note = "savePath z nieznanym symbolem"};
+        } else if (kind == "installSDB") {
+            // Jak GOG Galaxy i EmustartNXT: `sdbinst` z UAC, cofany przy odinstalowaniu (GUID z akcji).
+            auto file = resolve(text_of(args, "sdbFile"));
+            const auto guid = sdb_guid(text_of(args, "GUID"));
+            if (file && guid && path_inside(*file, f.app) &&
+                lower(common::utf8_of(file->extension())) == ".sdb") {
+                st = {.kind = ScriptStep::Kind::install_sdb, .target = std::move(*file), .value = *guid};
+            } else {
+                st = {.kind = ScriptStep::Kind::skipped,
+                      .note = "installSDB: plik poza katalogiem gry, nie .sdb albo zły GUID"};
+            }
+        } else if (kind == "delRegistry") {
+            // Jak EmustartNXT: tylko wartość (Dragon Age: `Path`); dane gracza i cały klucz pominięte.
+            const auto* sg = args.if_contains("saveGameData");
+            if (sg != nullptr && sg->is_bool() && sg->as_bool()) {
+                st = {.kind = ScriptStep::Kind::skipped, .note = "delRegistry: dane gracza"};
+            } else if (!args.contains("valueName")) {
+                st = {.kind = ScriptStep::Kind::skipped,
+                      .note = "delRegistry: cały klucz " + text_of(args, "subkey")};
+            } else {
+                json::object del = args;
+                del["valueData"] = "";
+                del["valueType"] = "string";
+                auto r = registry_step(del, f, pid);
+                if (!r) {
+                    return std::unexpected(std::move(r.error()));
+                }
+                st = std::move(*r);
+                if (st.kind == ScriptStep::Kind::registry) {
+                    st.kind = ScriptStep::Kind::del_registry;
+                }
+            }
+        } else if (kind == "Execute" || kind == "execute") {
+            st = plan_execute(args, f, resolve);
         } else {
             st = {.kind = ScriptStep::Kind::skipped, .note = "akcja spoza allowlisty: " + kind};
         }
@@ -743,6 +874,252 @@ ClientResult<std::vector<ScriptStep>> plan_script(std::string_view text, const S
             st.once = once;
         }
         out.push_back(std::move(st));
+    }
+    return out;
+}
+
+namespace {
+
+// Warstwy zgodności spotykane w `compatibilityFlags` gier GOG (przegląd biblioteki 2026-12-15) i ich krewni.
+constexpr std::array<std::string_view, 27> kLayers = {"WIN95",
+                                                      "WIN98",
+                                                      "WIN2000",
+                                                      "WINXPSP2",
+                                                      "WINXPSP3",
+                                                      "VISTARTM",
+                                                      "VISTASP1",
+                                                      "VISTASP2",
+                                                      "WIN7RTM",
+                                                      "WIN8RTM",
+                                                      "NT4SP5",
+                                                      "WINSRV03SP1",
+                                                      "WINSRV08SP1",
+                                                      "HIGHDPIAWARE",
+                                                      "DPIUNAWARE",
+                                                      "GDIDPISCALING",
+                                                      "DISABLETHEMES",
+                                                      "DISABLEDWM",
+                                                      "DISABLECICERO",
+                                                      "16BITCOLOR",
+                                                      "256COLOR",
+                                                      "640X480",
+                                                      "RUNASINVOKER",
+                                                      "DWM8And16BitMitigation",
+                                                      "Disable8And16BitD3D",
+                                                      "DisableDXMaximizedWindowedMode",
+                                                      "DISABLEUSERCALLBACKEXCEPTION"};
+
+std::optional<std::string_view> known_layer(std::string_view token) {
+    const std::string t = lower(std::string(token));
+    for (const std::string_view k : kLayers) {
+        if (lower(std::string(k)) == t) {
+            return k;
+        }
+    }
+    return std::nullopt;
+}
+
+// Flagi zgodności → {z listy (zapis z listy), pominięte (RUNASADMIN, nieznane)}.
+std::pair<std::string, std::string> split_layers(std::string_view flags) {
+    std::string kept;
+    std::string dropped;
+    std::size_t start = 0;
+    while (start < flags.size()) {
+        const std::size_t end = std::min(flags.find(' ', start), flags.size());
+        const std::string_view tok = flags.substr(start, end - start);
+        start = end + 1;
+        if (tok.empty()) {
+            continue;
+        }
+        const auto k = known_layer(tok);
+        auto& to = k ? kept : dropped;  // RUNASADMIN nie ma na liście
+        to += (to.empty() ? "" : " ") + std::string(k ? *k : tok);
+    }
+    return {kept, dropped};
+}
+
+}  // namespace
+
+bool check_layer_value(const RegValue& v) {
+    if (lower(v.subkey) != lower(std::string(kLayersKey)) || v.type != RegType::sz ||
+        v.name.size() > kMaxRegText || has_control(v.name)) {
+        return false;
+    }
+    const fs::path exe = common::path_of(v.name);
+    if (!exe.is_absolute() || lower(common::utf8_of(exe.extension())) != ".exe" || v.data.empty()) {
+        return false;
+    }
+    std::size_t start = 0;
+    while (start < v.data.size()) {
+        const std::size_t end = std::min(v.data.find(' ', start), v.data.size());
+        const auto k = known_layer(std::string_view(v.data).substr(start, end - start));
+        if (!k || *k != std::string_view(v.data).substr(start, end - start)) {
+            return false;  // tylko flagi z listy, w zapisie z listy, rozdzielone jedną spacją
+        }
+        start = end + 1;
+    }
+    return v.data.back() != ' ';
+}
+
+std::vector<ScriptStep> compat_layer_steps(std::string_view info, const fs::path& app) {
+    std::vector<ScriptStep> out;
+    boost::system::error_code ec;
+    const json::value parsed = json::parse(info, ec);
+    const json::object* o = ec ? nullptr : parsed.if_object();
+    const json::value* tasks = o != nullptr ? o->if_contains("playTasks") : nullptr;
+    if (tasks == nullptr || !tasks->is_array()) {
+        return out;
+    }
+    std::vector<std::string> seen;
+    for (const json::value& t : tasks->as_array()) {
+        const json::object* task = t.if_object();
+        if (task == nullptr) {
+            continue;
+        }
+        const std::string flags = text_of(*task, "compatibilityFlags");
+        const std::string path = text_of(*task, "path");
+        const std::string type = text_of(*task, "type");
+        if (flags.empty() || (!type.empty() && type != "FileTask")) {
+            continue;
+        }
+        const fs::path exe = (app / common::path_of(path)).lexically_normal();
+        if (path.empty() || lower(common::utf8_of(exe.extension())) != ".exe" || !path_inside(exe, app)) {
+            out.push_back(
+                {.kind = ScriptStep::Kind::skipped, .note = "flagi zgodności: plik poza katalogiem gry"});
+            continue;
+        }
+        const auto [kept, dropped] = split_layers(flags);
+        const std::string name = common::utf8_of(fs::path(exe).make_preferred());
+        if (!dropped.empty()) {
+            out.push_back(
+                {.kind = ScriptStep::Kind::skipped,
+                 .note = "flagi zgodności pominięte (" + dropped + "): " + common::utf8_of(exe.filename())});
+        }
+        if (kept.empty() || std::ranges::find(seen, lower(name)) != seen.end()) {
+            continue;
+        }
+        seen.push_back(lower(name));
+        for (const RegHive hive : {RegHive::hkcu, RegHive::hklm}) {
+            ScriptStep st{.kind = ScriptStep::Kind::registry};
+            st.reg.hive = hive;
+            st.reg.subkey = std::string(kLayersKey);
+            st.reg.name = name;
+            st.reg.type = RegType::sz;
+            st.reg.data = kept;
+            out.push_back(std::move(st));
+        }
+    }
+    return out;
+}
+
+std::optional<std::string> sdb_guid(std::string_view text) {
+    while (!text.empty() && text.front() == '{') {
+        text.remove_prefix(1);
+    }
+    while (!text.empty() && text.back() == '}') {
+        text.remove_suffix(1);
+    }
+    if (text.size() != 36) {
+        return std::nullopt;
+    }
+    std::string out = "{";
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        const char c = text[i];
+        const bool dash = i == 8 || i == 13 || i == 18 || i == 23;
+        const bool hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+        if (dash ? c != '-' : !hex) {
+            return std::nullopt;
+        }
+        out += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    return out + "}";
+}
+
+std::vector<ScriptStep> galaxy_steps(const std::vector<InnoReg>& entries, const ScriptFolders& f,
+                                     const std::string& pid, const std::string& language) {
+    std::vector<ScriptStep> out;
+    const std::string lang = gog_language_name(language);
+    const auto skip = [&](std::string why) {
+        out.push_back({.kind = ScriptStep::Kind::skipped, .note = "galaxy: " + std::move(why)});
+    };
+    for (const InnoReg& e : entries) {
+        std::string langs = " " + lower(e.languages) + " ";
+        std::ranges::replace(langs, '\t', ' ');
+        if (langs.find_first_not_of(' ') != std::string::npos &&
+            langs.find(" " + lang + " ") == std::string::npos) {
+            continue;  // wpis dla innego języka
+        }
+        std::string check = lower(e.check);
+        check.erase(0, check.find_first_not_of(' '));
+        check.erase(check.find_last_not_of(' ') + 1);
+        const std::string key = lower(e.subkey);
+        if (check == "is32bit" || (!check.empty() && check != "is64bit") || !e.tasks.empty() ||
+            (e.type != "string" && e.type != "expandstring" && e.type != "dword" && e.type != "binary") ||
+            key.find("\\gog.com\\") != std::string::npos ||
+            key.find("\\windows\\currentversion\\uninstall\\") != std::string::npos) {
+            continue;  // Windows 32-bit / inny warunek Inno, zadanie instalatora, sam klucz, GOG.com,
+                       // deinstalator
+        }
+        const bool hkcu = e.root == "HKCU";
+        if (!hkcu && e.root != "HKLM") {
+            skip("gałąź " + e.root);
+            continue;
+        }
+        if (key == lower(std::string(kLayersKey))) {
+            const auto name = expand(e.name, f, pid);
+            const fs::path exe = name ? common::path_of(*name).lexically_normal() : fs::path{};
+            if (!name || !path_inside(exe, f.app)) {
+                skip("flagi zgodności poza katalogiem gry: " + e.name);
+                continue;
+            }
+            const auto [kept, dropped] = split_layers(e.data);
+            if (!dropped.empty()) {
+                skip("flagi zgodności pominięte (" + dropped + "): " + common::utf8_of(exe.filename()));
+            }
+            if (!kept.empty()) {
+                ScriptStep st{.kind = ScriptStep::Kind::registry};
+                st.reg = {.hive = hkcu ? RegHive::hkcu : RegHive::hklm,
+                          .subkey = std::string(kLayersKey),
+                          .name = common::utf8_of(fs::path(exe).make_preferred()),
+                          .type = RegType::sz,
+                          .data = kept};
+                // Zły wpis (np. nie `.exe`) pominięty tu, a nie odrzucony z całym pakietem HKLM w es-elevate.
+                if (!check_reg_value(st.reg)) {
+                    skip("flagi zgodności spoza allowlisty: " + st.reg.name);
+                    continue;
+                }
+                out.push_back(std::move(st));
+            }
+            continue;
+        }
+        std::string data = e.data;
+        if (e.type == "binary") {  // `setRegistry` zapisuje binary w base64
+            static constexpr std::string_view kB64 =
+                "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+            std::string b;
+            for (std::size_t i = 0; i < e.data.size(); i += 3) {
+                std::uint32_t n = static_cast<unsigned char>(e.data[i]) << 16U;
+                n |= i + 1 < e.data.size() ? static_cast<unsigned char>(e.data[i + 1]) << 8U : 0U;
+                n |= i + 2 < e.data.size() ? static_cast<unsigned char>(e.data[i + 2]) : 0U;
+                const std::size_t rest = e.data.size() - i;
+                b += kB64[(n >> 18U) & 63U];
+                b += kB64[(n >> 12U) & 63U];
+                b += rest > 1 ? kB64[(n >> 6U) & 63U] : '=';
+                b += rest > 2 ? kB64[n & 63U] : '=';
+            }
+            data = b;
+        }
+        const json::object a{{"root", e.root},
+                             {"subkey", e.subkey},
+                             {"valueName", e.name},
+                             {"valueData", data},
+                             {"valueType", e.type}};
+        auto st = registry_step(a, f, pid);
+        if (!st) {
+            skip(st.error().message);
+            continue;
+        }
+        out.push_back(std::move(*st));
     }
     return out;
 }

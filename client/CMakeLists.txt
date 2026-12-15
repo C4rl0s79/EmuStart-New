@@ -4,6 +4,8 @@ add_subdirectory(app)
 
 # es-launcher: bez Qt (EmuStart.exe: start klienta, --apply-update, rollback; Etap 8).
 es_add_executable(es-launcher SOURCES launcher/main.cpp LINK es::common es::crypto)
+# es-elevate: sesja podniesienia na czas instalacji gry GOG (5c-23, ADR 0010), bez Qt.
+es_add_executable(es-elevate SOURCES elevate/main.cpp LINK es::cli_app)
 
 # es-client i test dymny QML: tylko gdy jest Qt 6 (ADR 0009: Qt z instalatora lokalnie, install-qt-action w CI).
 #   ES_BUILD_CLIENT=AUTO  buduj, jeśli find_package(Qt6 Quick QuickTest) się powiedzie

@@ -43,6 +43,7 @@ find_package(OpenSSL REQUIRED)
 find_package(Boost CONFIG REQUIRED COMPONENTS json beast)
 find_package(unofficial-sqlite3 CONFIG REQUIRED)
 find_package(ZLIB REQUIRED)
+find_package(liblzma CONFIG REQUIRED)  # nagłówki Inno `galaxy_*.exe` (klient, 5c-35d)
 find_package(unofficial-sodium CONFIG REQUIRED)
 # Pad klienta (funkcja vcpkg `client`): tutaj, bo target musi być widoczny we wszystkich katalogach z modułami QML
 # linkującymi es_ui (client/, admin/ui, tests/qml).

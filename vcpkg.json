@@ -16,6 +16,7 @@
       ]
     },
     "libpng",
+    "liblzma",
     "libsodium",
     "libwebp",
     "openssl",
