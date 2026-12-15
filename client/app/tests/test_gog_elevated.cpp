@@ -29,8 +29,7 @@ struct Spy {
         ElevatedHandlers h;
         h.redist_root = root;
         h.redist = [this](const fs::path& exe, const std::wstring& args, std::string_view id) {
-            redists.push_back(std::string(id) + "|" + exe.filename().string() + "|" +
-                              ascii(args));
+            redists.push_back(std::string(id) + "|" + exe.filename().string() + "|" + ascii(args));
             return RedistOutcome{RedistOutcome::Kind::done, 3010, "podpis: Microsoft Corporation"};
         };
         h.reg = [this](const std::vector<RegValue>& values, bool, const std::vector<RegValue>&) {
