@@ -6,6 +6,8 @@
 // Wyjątek (5c-37): gdy Windows wymaga podniesienia (`ERROR_ELEVATION_REQUIRED` — flaga zgodności trybu
 // starszego Windows albo manifest gry), gra startuje przez `ShellExecuteEx` „runas” z oknem UAC, jak skrót
 // GOG; koniec gry = koniec tego procesu (proces z podniesieniem nie trafia do Job Object klienta).
+// Zadanie `.bat`/`.cmd` (5c-35d, jak EmustartNXT): `System32\cmd.exe /d /s /c "<argv>"`; ścieżka i argumenty
+// bez znaków powłoki (`"%^&|<>`, R4-08), inaczej błąd.
 
 #include "es/cli/infra/package_files.hpp"
 

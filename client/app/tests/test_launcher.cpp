@@ -2,6 +2,7 @@
 // testowy, który uruchamia potomka i kończy się od razu; sesje gry idą do `POST /me/sessions`.
 #include "package_fixture.hpp"
 
+#include "es/cli/app/gog_inno.hpp"
 #include "es/cli/app/launcher.hpp"
 #include "es/cli/infra/client_db.hpp"
 #include "es/srv/infra/library_store.hpp"
@@ -174,4 +175,53 @@ TEST_CASE("Launcher: zadanie do GRAJ jak w GOG Galaxy (launcher, ukryte zadania 
     CHECK(paths(app::play_tasks_of(R"({"playTasks":[)" + hidden("Gra", "g.exe") + "]}")) ==
           std::vector<std::string>{"g.exe"});
     CHECK(app::play_tasks_of("nie json").empty());
+}
+
+TEST_CASE("Launcher 5c-35d: zadania .bat i .lnk jak EmustartNXT (skrot instalatora Galaxy)",
+          "[fast][client]") {
+    const std::string info = R"({"playTasks":[)" + task("Gra", "Launch Gra.lnk", "", true) + "," +
+                             task("Wrapper", "run_GMDX.bat", "", false) + "," +
+                             task("Instrukcja", "manual.pdf", "", false, "document") + "]}";
+    const auto ts = app::play_tasks_of(info);
+    REQUIRE(ts.size() == 2);
+    CHECK(ts[0].path == "Launch Gra.lnk");
+    CHECK(ts[1].path == "run_GMDX.bat");
+
+    const std::vector<app::InnoReg> entries{
+        {.root = "HKLM",
+         .subkey = R"(SOFTWARE\GOG.com\Games\1207)",
+         .name = "EXE",
+         .data = R"({app}\Game\player.exe)"},
+        {.root = "HKLM",
+         .subkey = R"(SOFTWARE\GOG.com\Games\1207)",
+         .name = "LAUNCHPARAM",
+         .data = " xintro.avi x1.exe "},
+        {.root = "HKLM",
+         .subkey = R"(SOFTWARE\GOG.com\Games\1207\)",
+         .name = "WORKINGDIR",
+         .data = R"({app}\Game\)"},
+        {.root = "HKLM",
+         .subkey = R"(SOFTWARE\GOG.com\Games\1207)",
+         .name = "EXE",
+         .data = R"({app}\inny.exe)",
+         .check = "Is32bit"},
+        {.root = "HKLM",
+         .subkey = R"(SOFTWARE\GOG.com\Games\99)",
+         .name = "EXE",
+         .data = R"({app}\obcy.exe)"},
+    };
+    const auto t = app::lnk_task(ts[0], entries, "1207");
+    REQUIRE(t.has_value());
+    CHECK(t->path == "Game/player.exe");
+    CHECK(t->arguments == "xintro.avi x1.exe");
+    CHECK(t->working_dir == "Game");
+    CHECK(t->primary);
+    CHECK_FALSE(app::lnk_task(ts[0], entries, "5").has_value());
+    CHECK_FALSE(app::lnk_task(ts[0],
+                              {{.root = "HKLM",
+                                .subkey = R"(SOFTWARE\GOG.com\Games\5)",
+                                .name = "EXE",
+                                .data = R"(C:\Windows\x.exe)"}},
+                              "5")
+                    .has_value());
 }

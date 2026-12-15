@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -32,10 +33,17 @@ struct PlayResult {
     std::int64_t ended_at = 0;
 };
 
-// Zadania `FileTask` z plikiem `.exe` z treści `goggame-*.info`, jak GOG Galaxy i EmustartNXT
+// Zadania `FileTask` z plikiem `.exe`, `.bat`, `.cmd` albo `.lnk` (5c-35d) z treści `goggame-*.info`, jak GOG
+// Galaxy i EmustartNXT
 // (`pick_play_task`): pierwsze = zadanie do GRAJ (widoczne zadanie gry, potem główne; ukryte zadanie gry
 // tylko jako jedyny plik gry obok widocznego launchera), dalej pozostałe widoczne. Zła treść = pusta lista.
 [[nodiscard]] std::vector<LaunchTask> play_tasks_of(std::string_view info);
+
+struct InnoReg;
+// Zadanie `.lnk` (skrót tworzy instalator `galaxy_*.exe`, którego nie uruchamiamy) → program z wpisów
+// `GOG.com\Games\<pid>` tego instalatora (`EXE`, `LAUNCHPARAM`, `WORKINGDIR`), jak NXT `_lnk_target`.
+[[nodiscard]] std::optional<LaunchTask> lnk_task(const LaunchTask& task, const std::vector<InnoReg>& entries,
+                                                 const std::string& pid);
 
 class Launcher {
 public:

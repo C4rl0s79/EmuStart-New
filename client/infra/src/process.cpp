@@ -5,6 +5,8 @@
 #include <shellapi.h>
 
 #include <algorithm>
+#include <array>
+#include <cwctype>
 #include <system_error>
 #include <utility>
 
@@ -75,10 +77,27 @@ FileResult<GameProcess> GameProcess::start(const std::filesystem::path& exe,
     std::vector<std::wstring> argv{exe.wstring()};
     argv.insert(argv.end(), args.begin(), args.end());
     std::wstring cmdline = quote_argv(argv);
+    std::wstring app = exe.wstring();
+    std::wstring ext = exe.extension().wstring();
+    std::ranges::transform(ext, ext.begin(), [](wchar_t c) { return static_cast<wchar_t>(towlower(c)); });
+    if (ext == L".bat" || ext == L".cmd") {
+        if (std::ranges::any_of(argv, [](const std::wstring& a) {
+                return a.find_first_of(L"\"%^&|<>\r\n") != std::wstring::npos;
+            })) {
+            return std::unexpected(std::string("uruchomienie gry: skrypt z argumentami ze znakami powłoki"));
+        }
+        std::array<wchar_t, MAX_PATH> sys{};
+        const UINT n = GetSystemDirectoryW(sys.data(), static_cast<UINT>(sys.size()));
+        if (n == 0 || n >= sys.size()) {
+            return win_fail("katalog systemowy");
+        }
+        app = std::wstring(sys.data(), n) + L"\\cmd.exe";
+        cmdline = L"cmd.exe /d /s /c \"" + cmdline + L"\"";
+    }
     STARTUPINFOW si{};
     si.cb = sizeof si;
     PROCESS_INFORMATION pi{};
-    if (CreateProcessW(exe.c_str(), cmdline.data(), nullptr, nullptr, FALSE,
+    if (CreateProcessW(app.c_str(), cmdline.data(), nullptr, nullptr, FALSE,
                        CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT, nullptr, cwd.c_str(), &si, &pi) == 0) {
         if (GetLastError() == ERROR_ELEVATION_REQUIRED) {
             return start_elevated(exe, args, cwd);
