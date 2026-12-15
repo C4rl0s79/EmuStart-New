@@ -462,6 +462,43 @@ TEST_CASE("GogIngest 5a-9: po publikacji gra w bibliotece z opisem, druga publik
     CHECK(f.col("SELECT COUNT(*) FROM games") == "1");
 }
 
+TEST_CASE("GogIngest 5c-27: logo gry w magazynie od pierwszego kroku pobierania, nie po nim",
+          "[fast][gog][ingest][media]") {
+    Fixture f;
+    LibraryStore library{f.db};
+    GameStore games_store{f.db};
+    MediaStore media{f.dir.path / "media", f.db};
+    es::srv::app::GameService games{library, games_store, media, {}, [&] { return f.clock; }};
+    GogLibrary lib{f.db, f.api, games, [&] { return f.clock; }};
+    const std::string logo_url = "https://images.gog-statics.com/abc_logo.png";
+    lib.set_media(GogMedia{
+        &media, [](const std::string&) -> GogResult<std::string> { return std::string("logo"); },
+        [](std::span<const std::uint8_t> in) -> es::srv::infra::MediaResult<es::srv::infra::ReencodedImage> {
+            es::srv::infra::ReencodedImage img;
+            img.source_sha256 = es::crypto::sha256(std::string("logo"));
+            img.mime = "image/png";
+            img.w = 4;
+            img.h = 2;
+            img.variants.push_back(
+                {es::api::MediaVariant::orig, std::vector<std::uint8_t>(in.begin(), in.end())});
+            return img;
+        }});
+    f.ingest.set_library(&lib);
+    f.gog.pages["https://api.gog.com/v2/games/10?locale=en-US"] = boost::json::serialize(boost::json::object{
+        {"_links", boost::json::object{{"logo", boost::json::object{{"href", logo_url}}}}}});
+    f.login();
+    const auto id = f.start();
+    REQUIRE(f.executor.run_one(f.clock).value().has_value());  // pierwszy krok
+    CHECK(f.job(id).state != ServerJobState::completed);
+    REQUIRE(media.gog_logo("10").value().has_value());
+    CHECK(f.col("SELECT COUNT(*) FROM games") == "0");  // gra w bibliotece dopiero po pobraniu
+    f.drain();
+    CHECK(f.job(id).state == ServerJobState::completed);
+    const auto game = games_store.game_by_ext_id(es::api::GameSource::gog, "10").value();
+    REQUIRE(game.has_value());
+    CHECK(media.default_source(*game, es::api::MediaKind::logo).value() == es::api::MediaSource::gog);
+}
+
 TEST_CASE("GogIngest: wznowienie po bledzie CDN bez ponownego pobierania gotowych", "[fast][gog][ingest]") {
     Fixture f;
     f.login();

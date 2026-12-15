@@ -51,6 +51,11 @@ Niesprawdzone: wygląd belki na żywo (panel na serwerze testowym po wdrożeniu)
 w uruchomionym panelu (test sprawdza tylko tytuł zamiast logo), synchronizacja na prawdziwym koncie GOG (czas fazy
 `media` przy setkach gier: jedno zapytanie v2 i do trzech grafik na grę, ograniczone tempem klienta HTTPS).
 
+Dopisane po wdrożeniu (pytanie „ile czekać na logo”): pobieranie gry zaczyna od `prefetch_media` (raz na grę
+w uruchomieniu serwera, także po wznowieniu), więc logo bieżącego pobierania jest w magazynie od pierwszego kroku,
+nawet gdy synchronizacja jeszcze go nie pobrała; panel bez logo ponawia prośbę co 30 s. Test: logo po pierwszym
+kroku `gog_ingest`, gra w bibliotece dopiero po pobraniu, potem logo związane z grą. Szybkie testy 693/693.
+
 ### Plan: 5c-25 — kopiowanie linku rejestracji w panelu (2026-12-15)
 
 Zgłoszenie: w panelu nie da się skopiować nowego kodu ani linku rejestracji, a klient przyjmuje tylko pełny link

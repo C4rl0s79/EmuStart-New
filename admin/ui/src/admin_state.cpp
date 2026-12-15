@@ -691,6 +691,12 @@ void AdminState::rebuildActivity() {
         activity_ = lines;
         emit activityChanged();
     }
+    // Gra bez logo (grafiki jeszcze się pobierają): ponowna prośba co 30 s.
+    constexpr qint64 kLogoRetryMs = 30'000;
+    if (current == current_ && current_logo_.isEmpty() && now - logo_asked_ >= kLogoRetryMs &&
+        !current_.value(QStringLiteral("productId")).toString().isEmpty()) {
+        loadLogo(current_.value(QStringLiteral("productId")).toString());
+    }
     if (current != current_) {
         const bool logo =
             current.value(QStringLiteral("productId")) != current_.value(QStringLiteral("productId"));
@@ -743,6 +749,7 @@ void AdminState::loadLogo(const QString& product_id) {
     if (product_id.isEmpty() || core_ == nullptr) {
         return;
     }
+    logo_asked_ = QDateTime::currentMSecsSinceEpoch();
     QMetaObject::invokeMethod(core_, [c = core_, product_id] { c->logo(product_id); }, Qt::QueuedConnection);
 }
 

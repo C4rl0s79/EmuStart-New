@@ -199,6 +199,7 @@ private:
     mutable QMutex logo_mu_;
     QImage logo_;  // pod `logo_mu_`: czyta go wątek ładowania obrazów
     int logo_seq_ = 0;
+    qint64 logo_asked_ = 0;  // ostatnia prośba o logo (ms); gra bez logo: ponowna co 30 s
     struct Track {
         qint64 since = 0;  // początek fazy (ms)
         qint64 done0 = 0;  // postęp na początku fazy

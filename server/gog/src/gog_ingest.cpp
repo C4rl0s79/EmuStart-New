@@ -245,6 +245,11 @@ JobStep GogIngest::ingest(app::JobContext& ctx) {
             return retry("chunki: " + prev.error().message);
         }
     }
+    // 5c-27: grafiki gry na początku pobierania (także po wznowieniu), nie po nim — logo bieżącego pobierania
+    // w panelu od razu, gdy synchronizacja jeszcze ich nie pobrała. Raz na grę w uruchomieniu serwera.
+    if (library_ != nullptr && media_tried_.insert(pid).second) {
+        std::ignore = library_->prefetch_media(pid);  // błąd: grafiki po pobraniu, jak dotąd
+    }
     if (!*phase) {
         return start(ctx, pid);
     }
