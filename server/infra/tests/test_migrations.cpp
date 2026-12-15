@@ -251,3 +251,26 @@ TEST_CASE("Migracje 0003: przebudowa chunks zachowuje wiersze, sfc_slice wymaga 
                       "VALUES(randomblob(32), 1, 1, 'none', 'sfc_slice', zeroblob(32), 3)")
               .has_value());
 }
+
+TEST_CASE("Migracje 0014: aktualny build pobranej gry wraca do new, inne bez zmian", "[fast][migrations]") {
+    auto db = Database::open_memory();
+    REQUIRE(db.has_value());
+    const auto all = server_migrations();
+    REQUIRE(migrate(*db, all.first(13)).has_value());
+    REQUIRE(
+        db->execute("INSERT INTO gog_products(product_id, current_build_id) VALUES('1', 'b2'), ('2', NULL)")
+            .has_value());
+    REQUIRE(db->execute("INSERT INTO gog_builds_seen(product_id, os, build_id, state) VALUES"
+                        "('1', 'windows', 'b1', NULL), ('1', 'windows', 'b2', 'ingested'),"
+                        "('2', 'windows', 'c1', 'ingested'), ('2', 'windows', 'c2', 'new')")
+                .has_value());
+    REQUIRE(migrate(*db, all).has_value());
+    auto s =
+        db->prepare("SELECT build_id || ':' || coalesce(state, '-') FROM gog_builds_seen ORDER BY build_id");
+    REQUIRE(s.has_value());
+    std::string got;
+    while (s->step().value()) {
+        got += s->column_text(0) + " ";
+    }
+    CHECK(got == "b1:- b2:new c1:ingested c2:new ");
+}

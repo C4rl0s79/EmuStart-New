@@ -18,7 +18,10 @@ Dotyczy wszystkich gier.
 - `put_manifest` odrzuca chunk o `size`/`csize`/`comp` innym niż w magazynie (`invalid`) — błąd nie trafi do paczki.
 - Testy: magazyn (opis niezgodny odrzucony, `match_stored` bierze postać zapisaną), ingest (wycinek SFC, którego
   treść jest już chunkiem GOG `zlib`).
-- Serwer testowy: ponowne przygotowanie paczek z niezgodnymi manifestami (zadanie `gog_ingest`), potem WZNÓW.
+- Migracja 0014: aktualny build każdej pobranej gry wraca do `new` (jak `GogStore::reingest`), więc istniejące
+  paczki są przebudowywane (chunki już są, pobierane są tylko manifesty CDN). Dopisane po próbie na serwerze
+  testowym: POBIERZ dla gry z pobranym buildem robi tylko extras, więc same poprawione manifesty nie wystarczyły.
+- Serwer testowy: POBIERZ dla 4 gier z niezgodnymi manifestami, potem WZNÓW w kliencie.
 
 Czego NIE dotyka: formatu manifestu i klienta (weryfikacja chunków bez zmian), pobierania z CDN GOG, magazynu
 chunków, extras poza opisem chunków, UAC (5c-23).

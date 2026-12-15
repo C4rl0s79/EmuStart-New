@@ -142,7 +142,7 @@ gog_game_redist(product_id, dep_id, PK(product_id, dep_id)) WITHOUT ROWID
   metadane jeszcze nie pobrane. `base_product_id` DLC = gra, której lista DLC go wymienia. `check_slot` w minutach
   okresu `gog.check_interval` (`SHA-256(pid) mod okres`); `next_check_at` przesuwa takt harmonogramu w chwili
   kolejkowania `gog_check`. Sprawdzane są tylko gry (`kind = game`); DLC mają depoty w buildzie gry.
-- `gog_builds_seen.state`: `NULL` = widziany; `new` = wybrany build inny niż `current_build_id`, do pobrania (5a-4); `ingested` = pobrany do magazynu (wersja `current` pakietu `gog:<pid>`).
+- `gog_builds_seen.state`: `NULL` = widziany; `new` = wybrany build inny niż `current_build_id`, do pobrania (5a-4); `ingested` = pobrany do magazynu (wersja `current` pakietu `gog:<pid>`). Migracja 0014 (5c-22): aktualne buildy z powrotem `new` — przebudowa manifestów z opisem chunków z magazynu.
 
 ## Korzenie biblioteki i przejęcie GogGui (ADR 0016)
 ```
