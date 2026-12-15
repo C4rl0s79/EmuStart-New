@@ -5,6 +5,32 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-31 — niestabilne testy pakietów: GC w fiksturze, test równoległego zapisu (2026-12-15)
+
+Przyczyna (CI PR #113: „Pula pobierania” — `put_manifest: brak chunka`, „Bitmapa chunków” — timeout): fikstura
+testów klienta uruchamia pełny serwer, który od razu planuje GC (pierwszy przebieg na świeżej bazie), a sama
+zapisuje chunki do magazynu poza systemem zadań. GC nie widzi zadania zapisu (`kStoreWriters`), więc zamraża świeże
+chunki bez manifestu i je usuwa. Produkcja jest chroniona (każdy zapis magazynu to zadanie z `kStoreWriters`).
+1. `ServerOptions::schedule_maintenance` (domyślnie tak); fikstura klienta wyłącza harmonogram GC i `gog_verify`
+   (testy GC uruchamiają je jawnie).
+2. Zgłoszenie P1-1 (równoległy `WriteFile` z `OVERLAPPED` na uchwycie bez `FILE_FLAG_OVERLAPPED`): test
+   deterministyczny — 8 wątków, 256 bloków w losowej kolejności offsetów, porównanie całego pliku. Kod zapisu
+   zmieniany tylko, jeśli test pokaże błąd (dokumentacja `WriteFile`: na uchwycie synchronicznym zapis zaczyna się
+   pod offsetem z `OVERLAPPED`, operacje na uchwycie są szeregowane).
+3. Znalezione przy (1): panel (`AdminClient::start_job`) przyjmował przy nowym zadaniu 201, a serwer zgodnie z
+   `admin-local.yaml` zwraca 202. Przycisk „uruchom GC” / „weryfikuj magazyn GOG” działał tylko wtedy, gdy
+   harmonogram już miał to zadanie w kolejce (200); po zakończeniu dziennego przebiegu panel zgłaszał błąd. Klient
+   przyjmuje 202 i 200; test zdarzeń panelu oczekiwał 201 (maskowane przez harmonogram). Pozostałe trasy panelu
+   sprawdzone z kontraktem: zgodne.
+Czego NIE dotyka: reguł GC, ochrony zadań zapisu, logiki pobierania.
+
+**Wykonanie (2026-12-15):** P1-1 nie potwierdzone: nowy test (8 wątków, 256 bloków po 4099 B w losowej kolejności)
+przechodzi 50/50; ten sam test z zapisem przez wspólny wskaźnik pliku (`SetFilePointerEx` + `WriteFile` bez
+`OVERLAPPED`) pada 20/20, więc wykrywa opisany błąd. Kod zapisu bez zmian. `ctest -L fast` 705/705; testy pakietów,
+panelu i `OffsetFile` po 10 powtórzeń bez błędu; clang-tidy bez uwag, linty OK. Niesprawdzone: przycisk w
+prawdziwym panelu (tylko test klienta panelu); czy w CI niestabilność znika (przyczyna z logu CI i kodu, nie
+odtworzona lokalnie przed poprawką).
+
 ### Plan: 5c-29 — gra rozpoznawana kluczem platformy, nie numerem serwera (2026-12-15)
 
 Przyczyna: API i klient używały `games.id` serwera, ważnego tylko w jednej bazie. Po zmianie serwera klient miał

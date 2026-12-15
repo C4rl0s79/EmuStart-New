@@ -131,10 +131,10 @@ TEST_CASE("Zdarzenia panelu: device.enroll_requested do panelu i admina, nie do 
     CHECK(admin_saw);
     CHECK_FALSE(client_saw(user_ws, is_enroll, std::chrono::milliseconds(800)));
 
-    // Zadanie gc (nowe albo to samo z harmonogramu, wtedy 200): panel dostaje jego stan, a pauza z panelu
+    // Zadanie gc (nowe: 202, to samo już w kolejce: 200): panel dostaje jego stan, a pauza z panelu
     // daje od razu ramkę z nowym stanem (zmiana stanu bez limitu 1 Hz).
     const auto created = f.call(bhttp::verb::post, "jobs", R"({"kind":"gc"})");
-    REQUIRE((created.result() == bhttp::status::created || created.result() == bhttp::status::ok));
+    REQUIRE((created.result() == bhttp::status::accepted || created.result() == bhttp::status::ok));
     const auto job = api::parse_job(created.body()).value();
     const auto state_of_job = [&](api::ServerJobState want) {
         return read_panel_until(*panel, [&](const api::EventFrame& fr) {

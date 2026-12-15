@@ -23,6 +23,9 @@ struct ServerOptions {
     bool test_hashing = false;                  // Argon2 MINIMUM zamiast MODERATE (tylko testy)
     std::chrono::milliseconds job_tick{1'000};  // okres pętli zadań, gdy nic nie czeka
     std::function<std::int64_t()> now;          // ms UTC; puste = zegar systemowy
+    // Harmonogram GC i `gog_verify`. Wyłączany w testach, które piszą do magazynu poza zadaniami (GC nie
+    // widzi takiego zapisu i usuwa świeże chunki bez manifestu).
+    bool schedule_maintenance = true;
     // Panel lokalny (ADR 0019): nazwa named pipe; nullopt = bez panelu (testy, które go nie potrzebują).
     std::optional<std::wstring> admin_pipe = std::wstring(admin_ipc::kDefaultPipeName);
     // Sesja konsoli dla kontroli wywołującego; puste = WTSGetActiveConsoleSessionId (produkcja).
