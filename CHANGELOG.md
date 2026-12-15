@@ -42,6 +42,11 @@ dowiązanie do katalogu systemowego; `SECURITY_IDENTIFICATION` przy łączeniu z
 drugiej stronie jest uruchomiony przez niego `es-elevate`. ADR 0010: dopisane ryzyko podmiany plików w folderze
 klienta przed oknem UAC.
 
+Poprawka po próbie użytkownika (2026-12-15, dwa okna UAC przy NAPRAW CK2): `es-elevate` uruchamiał `reg.exe` i
+redist czasownikiem „runas”, choć sam ma podniesienie — `launch_elevated` w procesie z podniesieniem uruchamia
+zwykle (bez „runas”). Klient zapisuje stan sesji (aktywna/odmowa/błąd z przyczyną) w `data/logs/es-elevate.log`,
+żeby odróżnić drugie okno od powrotu do starego trybu po błędzie sesji.
+
 **Wykonanie (2026-12-15):** `ctest -L fast` 691/691 (polecenia: allowlista HKLM, drzewa systemowe, `id` ze
 ścieżką, nieznany redist, odpowiedzi spoza kontraktu; finalizator z sesją bez własnego UAC, odmowa = `pending`,
 bez sesji jak dawniej; instalacja i naprawa = jedno otwarcie sesji), clang-tidy na nowych źródłach i linty bez

@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <filesystem>
+#include <fstream>
 #include <span>
 #include <utility>
 
@@ -134,6 +135,14 @@ void ClientCore::openSession() {
         std::shared_ptr<app::ElevatedSession> s =
             app::ElevatedSession::open(client_root_->root / "es-elevate.exe");
         elevated_ = s;
+        // Dziennik stanu sesji: przy błędzie każdy krok wraca do własnego okna UAC.
+        using State = app::ElevatedSession::State;
+        std::ofstream(client_root_->data() / "logs" / "es-elevate.log", std::ios::app)
+            << QDateTime::currentDateTime().toString(Qt::ISODate).toStdString() << ' '
+            << (s->state() == State::active     ? "aktywna"
+                : s->state() == State::declined ? "odmowa"
+                                                : "błąd: ")
+            << s->failure() << '\n';
         return s;
     });
     sync_ = std::make_unique<app::LibrarySync>(*session_, *cache_);

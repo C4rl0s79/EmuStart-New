@@ -161,12 +161,26 @@ bool WindowsRegistry::remove_user_key(const std::string& subkey) {
 
 namespace {
 
+bool already_elevated() {
+    HANDLE token = nullptr;
+    if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token) == 0) {
+        return false;
+    }
+    TOKEN_ELEVATION e{};
+    DWORD n = 0;
+    const bool ok =
+        GetTokenInformation(token, TokenElevation, &e, sizeof e, &n) != 0 && e.TokenIsElevated != 0;
+    CloseHandle(token);
+    return ok;
+}
+
 ElevatedRun launch_elevated(const fs::path& exe, const std::wstring& arguments, int show) {
     SHELLEXECUTEINFOW sei{};
     sei.cbSize = sizeof sei;
     // Bez okna błędu Windows: błąd (np. „Niepoprawna funkcja” z ramdysku) pokazuje klient.
     sei.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
-    sei.lpVerb = L"runas";
+    // W `es-elevate` (5c-23) proces już ma podniesienie: „runas” pokazałby kolejne okno UAC.
+    sei.lpVerb = already_elevated() ? nullptr : L"runas";
     const std::wstring file = exe.wstring();
     sei.lpFile = file.c_str();
     sei.lpParameters = arguments.c_str();
