@@ -39,6 +39,15 @@ użytkownika, wypisane w PR.
 nie jest granicą bezpieczeństwa; opisane w PR), `start_elevated` (śledzi tylko główny proces — z planu 5c-37), koszt
 czytania `galaxy_*.exe` przy liście zadań `.lnk`, forma `-conf=plik` w `args_in_root`.
 
+**Wykonanie 5c-35…5c-37 i 5c-35e (2026-12-15):** gałąź `etap5/install-sdb`, PR #116. Lokalnie: testy fast 726/726,
+QML 54/54, clang-tidy na zmienionych plikach (bez `client_core.cpp` — preset tidy bez Qt), linty sekretów/SQL/QML. Odczyt
+59 instalatorów `galaxy_*.exe` z archiwum zgodny z NXT (2 celowe nadzbiory: `{{GUID}`, `{drive:{app}}`). 5c-37 (UAC przy
+starcie) i 5c-36 sprawdzone na żywo przez użytkownika. Przeglądy: `antigravity-advisor` (dwa raporty; ustalenia
+sprawdzone w kodzie przed zmianą, potwierdzone poprawione w 5c-35e, kod sprzed gałęzi wypisany wyżej), CodeQL `main`
+0 alertów; zadanie Copilota w chmurze odrzucone (403). **Niesprawdzone:** świeża instalacja gry z `galaxy_*.exe`, `.lnk`,
+`delRegistry` (Dragon Age), `installSDB` i krokami `.cmd` na żywo; cofanie reguły zapory z `program=`; `/v:off` przy
+`DelayedExpansion` w rejestrze; katalog roboczy gry DOSBox z `args_in_root` na prawdziwej grze.
+
 ### Plan: 5c-37 — gra wymagająca administratora startuje z oknem UAC (2026-12-15)
 
 Zgłoszenie: Wing Commander Prophecy po 5c-35 — „The requested operation requires elevation”. Sprawdzone na kopii
