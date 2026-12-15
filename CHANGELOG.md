@@ -5,6 +5,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-25 — kopiowanie linku rejestracji w panelu (2026-12-15)
+
+Zgłoszenie: w panelu nie da się skopiować nowego kodu ani linku rejestracji, a klient przyjmuje tylko pełny link
+(z odciskiem klucza serwera). Zmiana: tekst kodu i linku do zaznaczenia myszą (`TextEdit` tylko do odczytu) i
+przycisk „KOPIUJ LINK” (schowek przez niewidoczny `TextEdit`, bez kodu C++); po nowym kodzie napis wraca do
+„KOPIUJ LINK”.
+
+Czego NIE dotyka: tworzenia kodów, ekranu rejestracji w kliencie, innych tabel panelu.
+
 ### Plan: 5c-22 — manifest opisuje chunk tak, jak serwer go wyśle (2026-12-15)
 
 Zgłoszenie: Dying Light „chunk pliku DW/SpeechEn.pak: size_mismatch”. Przyczyna: magazyn trzyma treść o danym

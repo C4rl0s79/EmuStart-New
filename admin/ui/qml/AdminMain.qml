@@ -176,20 +176,53 @@ Window {
             anchors.topMargin: 16
         }
 
-        Text {
+        Column {  // nowy kod: tekst do zaznaczenia i przycisk kopiowania linku (link wkleja się w kliencie)
             id: newCode
             objectName: "newCode"
             visible: root.sections[root.section].key === "codes" && AdminState.newCode.link !== undefined
             anchors.top: heading.bottom
             anchors.topMargin: 16
             width: parent.width
-            wrapMode: Text.WrapAnywhere
-            text: visible ? "Nowy kod: " + AdminState.newCode.code + " (ważny do " + AdminState.newCode.expires
-                            + ")\nLink do klienta: " + AdminState.newCode.link : ""
-            color: Theme.text
-            font.family: Theme.bodyFont
-            font.pixelSize: 15
-            textFormat: Text.PlainText
+            spacing: 8
+            TextEdit {
+                objectName: "newCodeText"
+                width: parent.width
+                readOnly: true
+                selectByMouse: true
+                wrapMode: TextEdit.WrapAnywhere
+                text: newCode.visible ? "Nowy kod: " + AdminState.newCode.code + " (ważny do "
+                                        + AdminState.newCode.expires + ")\nLink do klienta: " + AdminState.newCode.link : ""
+                color: Theme.text
+                selectionColor: Theme.primary
+                selectedTextColor: Theme.primaryInk
+                font.family: Theme.bodyFont
+                font.pixelSize: 15
+                textFormat: TextEdit.PlainText
+            }
+            TextEdit {  // niewidoczny nośnik schowka: QML nie ma innego dostępu do schowka
+                id: linkClip
+                visible: false
+                text: newCode.visible ? AdminState.newCode.link : ""
+            }
+            Rectangle {
+                id: copyLink
+                objectName: "copyLink"
+                property bool copied: false
+                width: copyLabel.implicitWidth + 24; height: 40; radius: 6; color: Theme.primary
+                border.color: activeFocus ? Theme.text : "transparent"; border.width: 2
+                activeFocusOnTab: true
+                function copy() { linkClip.selectAll(); linkClip.copy(); copied = true }
+                Keys.onReturnPressed: copy()
+                Text {
+                    id: copyLabel
+                    anchors.centerIn: parent
+                    text: copyLink.copied ? "SKOPIOWANO" : "KOPIUJ LINK"
+                    color: Theme.primaryInk; font.family: Theme.displayFont; font.pixelSize: 13
+                    textFormat: Text.PlainText
+                }
+                MouseArea { anchors.fill: parent; onClicked: copyLink.copy() }
+                Connections { target: AdminState; function onNewCodeChanged() { copyLink.copied = false } }
+            }
         }
 
         Rectangle {  // Extras GOG: liczba i rozmiar czekających + przełącznik filtra
