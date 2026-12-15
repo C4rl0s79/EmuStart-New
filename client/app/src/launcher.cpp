@@ -187,6 +187,18 @@ std::vector<LaunchTask> play_tasks_of(std::string_view info) {
     return out;
 }
 
+bool args_in_root(const std::string& arguments, const fs::path& dir, const fs::path& exe_dir) {
+    std::error_code ec;
+    return std::ranges::any_of(split_args(arguments), [&](const std::wstring& a) {
+        const std::string n = common::utf8_of(fs::path(a));
+        if (n.find('.') == std::string::npos || n.starts_with("-") || !safe_relative(n)) {
+            return false;
+        }
+        const fs::path rel = common::path_of(n);
+        return fs::is_regular_file(dir / rel, ec) && !fs::is_regular_file(exe_dir / rel, ec);
+    });
+}
+
 std::optional<LaunchTask> lnk_task(const LaunchTask& task, const std::vector<InnoReg>& entries,
                                    const std::string& pid) {
     const std::string games = lower("gog.com\\games\\" + pid);
@@ -302,6 +314,8 @@ ClientResult<PlayResult> Launcher::play(const std::string& package_id, const std
             return fail(ClientErrc::protocol, "katalog roboczy poza katalogiem gry");
         }
         cwd = dir / common::path_of(task.working_dir);
+    } else if (args_in_root(task.arguments, dir, cwd)) {
+        cwd = dir;
     }
 
     const std::int64_t started = now_ms();

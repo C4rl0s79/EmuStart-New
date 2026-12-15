@@ -68,6 +68,12 @@ symboli Inno, których nie znamy (`{code:…}`, `{uninstallexe}`, `{group}`); j�
 ten sam filtr flag co `compatibilityFlags` (bez `RUNASADMIN`, decyzja 2026-12-15), reszta przez `setRegistry`.
 | `deleteData`, `createShortcut` | NXT: pomijane | pomijane | bez zmian, widoczne w dzienniku |
 
+**Uzupełnienie 2 (2026-12-15):** skrypty `.bat`/`.cmd` — każdy element w cudzysłowie, odrzucane tylko `"`, `%` i nowa
+linia (decyzja użytkownika; `&` w ścieżce działa). Poprzedni EmuStart uruchamiał gry GOG tylko jako `.exe` bez powłoki
+(`gogfinal.start`), więc reguła niczego mu nie odbiera. Różnica znaleziona przy tym przeglądzie: EmuStart i NXT
+`_args_in_root` — zadanie bez `workingDir`, a plik z argumentów (DOSBox: `-conf x.conf`) leży w katalogu gry, nie obok
+programu → katalog roboczy = katalog gry; u nas brak (gra DOSBox nie znajdzie `.conf`). Port do `Launcher::play`.
+
 **Czego NIE dotyka:** redist (`gogr:`), `supportData`/`setIni`/`setRegistry`/`saveToFile`/`savePath` (już są),
 wybór zadania 5c-32, serwer, UI poza komunikatem kroku. Bez DOSBox „Uruchom z diagnostyką” (osobny krok).
 

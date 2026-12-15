@@ -225,3 +225,19 @@ TEST_CASE("Launcher 5c-35d: zadania .bat i .lnk jak EmustartNXT (skrot instalato
                               "5")
                     .has_value());
 }
+
+TEST_CASE("Launcher: plik z argumentow w katalogu gry - start z katalogu gry (jak EmuStart _args_in_root)",
+          "[fast][client]") {
+    const fs::path dir = fs::temp_directory_path() / "es-args-root";
+    fs::remove_all(dir);
+    fs::create_directories(dir / "DOSBOX");
+    std::ofstream(dir / "dosbox_gra.conf") << "[sdl]";
+    std::ofstream(dir / "DOSBOX" / "obok.conf") << "[sdl]";
+    std::ofstream(dir / "obok.conf") << "[sdl]";
+    CHECK(app::args_in_root(R"(-conf "dosbox_gra.conf" -noconsole -c "exit")", dir, dir / "DOSBOX"));
+    CHECK_FALSE(app::args_in_root("-conf obok.conf", dir, dir / "DOSBOX"));  // jest obok programu
+    CHECK_FALSE(app::args_in_root("-conf brak.conf -noconsole", dir, dir / "DOSBOX"));
+    CHECK_FALSE(app::args_in_root("-conf ../dosbox_gra.conf", dir / "DOSBOX", dir / "DOSBOX"));
+    CHECK_FALSE(app::args_in_root("", dir, dir / "DOSBOX"));
+    fs::remove_all(dir);
+}
