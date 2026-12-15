@@ -272,8 +272,10 @@ struct Server::Impl {
           executor(jobs),
           scheduler(
               jobs,
-              {app::ScheduleEntry{api::ServerJobKind::gc, "", kGcIntervalMs, 0},
-               app::ScheduleEntry{api::ServerJobKind::gog_verify, "", kGcIntervalMs, 0}},  // raz na dobę
+              opt.schedule_maintenance
+                  ? std::vector<app::ScheduleEntry>{{api::ServerJobKind::gc, "", kGcIntervalMs, 0},
+                                                    {api::ServerJobKind::gog_verify, "", kGcIntervalMs, 0}}
+                  : std::vector<app::ScheduleEntry>{},  // raz na dobę
               static_cast<std::uint64_t>(system_now())),
           job_tick(opt.job_tick) {
         app::AuthConfig auth_cfg;

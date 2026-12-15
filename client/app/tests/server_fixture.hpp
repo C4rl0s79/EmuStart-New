@@ -58,6 +58,7 @@ struct Fixture {
         cfg.private_listeners = {{"127.0.0.1", 0}};
         es::srv::main::ServerOptions o;
         o.test_hashing = true;
+        o.schedule_maintenance = false;  // fikstura pisze do magazynu poza zadaniami (5c-31)
         o.admin_pipe = pipe;
         o.admin_console_session = ipc::current_process_session;
         auto started = es::srv::main::Server::start(cfg, o);
