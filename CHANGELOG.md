@@ -26,6 +26,13 @@ Dotyczy wszystkich gier.
 Czego NIE dotyka: formatu manifestu i klienta (weryfikacja chunków bez zmian), pobierania z CDN GOG, magazynu
 chunków, extras poza opisem chunków, UAC (5c-23).
 
+**Wykonanie (2026-12-15):** `ctest -L fast` 686/686 (magazyn: opis niezgodny odrzucony, `match_stored`; ingest:
+wycinek SFC z treścią już zapisaną jako `zlib`; migracja 0014), clang-tidy na zmienionych źródłach i linty bez
+uwag. Serwer testowy (kopia bazy `server.before-5c22.sqlite`): po migracji 12 buildów `new`, POBIERZ dla 4 gier
+(Dying Light i trzy inne) zakończone, w aktualnych wersjach 0 niezgodnych opisów (przed: 239 w 8 manifestach).
+Nie sprawdzono: instalacji Dying Light do końca w kliencie (WZNÓW — po stronie użytkownika); pozostałe 8 gier
+przebuduje się przy najbliższym sprawdzeniu GOG.
+
 ### Plan: 5c-21 — odbicia bez ucięcia, żywe odbicia, rozmiar logo do wyboru (2026-12-14)
 
 Zgłoszenia użytkownika do 5c-19 („odbicia nie powinny być ucięte”, „jak będą animowane okładki, odbicia też”,
