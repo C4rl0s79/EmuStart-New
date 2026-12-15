@@ -390,12 +390,37 @@ TEST_CASE("GogLibrary grafiki: stara gra bez grafik GOG dostaje je przy sprawdze
     f.lib.set_media(img.deps(f.media));
     f.gog.pages[kGameV2] = v2_page(kImg + "c0ffee.jpg", kImg + "bg.jpg");
     img.bytes[kImg + "c0ffee.jpg"] = "okladka";
+    img.bytes[kImg + "abc_logo.png"] = "logo";  // z logo: kolejne sprawdzenie bez zapytań (bez logo pyta znowu)
     f.clock += kDay;  // opis świeży
     REQUIRE(f.lib.refresh_if_stale("1000001").has_value());
     CHECK(f.library.find_game(id).value()->cover_sha256.has_value());
     const std::size_t before = f.gog.requests.size();
     REQUIRE(f.lib.refresh_if_stale("1000001").has_value());
     CHECK(f.gog.requests.size() == before);
+}
+
+TEST_CASE("GogLibrary grafiki 5c-27: bez logo w v2 logo produktu (jak GogGui)", "[fast][gog][media]") {
+    LibraryFixture f;
+    f.login();
+    Images img;
+    f.lib.set_media(img.deps(f.media));
+    auto v2 = boost::json::parse(v2_page(kImg + "c0ffee.jpg", kImg + "bg.jpg")).as_object();
+    v2["_links"].as_object().erase("logo");
+    f.gog.pages[kGameV2] = boost::json::serialize(v2);
+    f.gog.pages["https://api.gog.com/products/1000001?expand=expanded_dlcs"] =
+        R"({"id":1000001,"game_type":"game","images":{"logo2x":"//images-3.gog-statics.com/ab12_glx_logo_2x.jpg",)"
+        R"("logo":"//images-2.gog-statics.com/ab12_glx_logo.jpg"}})";
+    img.bytes[kImg + "c0ffee.jpg"] = "okladka";
+    img.bytes[kImg + "bg.jpg"] = "tlo";
+    img.bytes[kImg + "ab12_glx_logo_2x.jpg"] = "logo produktu";
+    REQUIRE(f.lib.prefetch_media("1000001").has_value());
+    const auto logo = f.media.gog_logo("1000001").value();
+    REQUIRE(logo.has_value());
+    CHECK(f.media.read(*logo).value() == "logo produktu");
+    // Adres spoza GOG w `images` jest pomijany.
+    f.gog.pages["https://api.gog.com/products/1000001?expand=expanded_dlcs"] =
+        R"({"id":1000001,"game_type":"game","images":{"logo2x":"//evil.example/x.gog-statics.com/a.jpg"}})";
+    CHECK_FALSE(f.api.product("1000001").value()->logo.has_value());
 }
 
 TEST_CASE("GogLibrary grafiki 5c-27: gra niepobrana dostaje grafiki przy synchronizacji, z gra przy pobraniu",

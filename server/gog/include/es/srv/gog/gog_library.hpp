@@ -61,6 +61,9 @@ public:
 
 private:
     [[nodiscard]] GogResult<void> refresh_game(const std::string& pid, domain::Id game_id);
+    // Grafiki v2; bez logo w v2 — logo produktu (`GogProductInfo::logo`), jak GogGui. Błąd API = bez logo.
+    [[nodiscard]] std::vector<std::pair<api::MediaKind, std::string>> images_of(const std::string& pid,
+                                                                                const GogGameV2& v);
     // Skrót nowej grafiki, gdy została domyślną (okładka → `games.cover_sha256`); nullopt = bez zmiany.
     [[nodiscard]] std::optional<crypto::Sha256Digest> fetch_image(const std::string& pid,
                                                                   std::optional<domain::Id> game_id,

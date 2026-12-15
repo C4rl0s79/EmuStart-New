@@ -63,6 +63,20 @@ z wersji debug podłączonej do serwera testowego). Ostatecznie: faza `media` pr
 Test: z czekającym innym zadaniem żadna grafika nie powstaje, po 30 s faza kończy pracę.
 Pozostałe ryzyko: panel pada na odpowiedzi spoza kontraktu (zamiast komunikatu) — osobna naprawa.
 
+Po wdrożeniu 2 (plan, 2026-12-15): (1) logo na belce nigdy się nie pokazywało — w `AdminMain.qml` `visible: status
+=== Image.Ready` czytało `status` jako id paska stanu okna, nie stan obrazu; teraz `gameLogo.status`, test z
+wczytanym obrazem. (2) GOG nie podaje logo w v2 dla ok. 28% gier (161 z 576, np. Agarest). Jak GogGui: gdy v2 nie
+ma `logo`, logo produktu `api.gog.com/products/{id}` → `images.logo2x` (inaczej `logo`), adres
+`//images-N.gog-statics.com/…` sprowadzony do `https://images.gog-statics.com/…` i sprawdzony tą samą regułą.
+Jedna funkcja `GogLibrary::images_of` dla synchronizacji i pobierania. Czego NIE dotyka: klient (logo produktu
+to obraz z tłem, nie przezroczysty — w kliencie wygląda jak plakietka), gry, które już mają logo z v2.
+(3) Gra pomijana przez fazę grafik i `gog_check`, gdy ma logo (`GogStore::has_logo`; dotąd: jakąkolwiek grafikę) —
+161 gier bez logo dostaje je przy najbliższej synchronizacji. (4) Tabele panelu: wolne miejsce okna dla pierwszej
+kolumny (`DataTable.firstExtra`), tytuły bez ucinania na szerokim oknie. (5) Błąd kanonicznej postaci manifestu
+pokazuje tekst z bajtami `\xHH` (np. ścieżka pliku Heroes III: HotA), bez zmiany reguły NFC.
+**Wykonanie (2026-12-15):** fast 694/694, `tst_admin` 21/21, linty i clang-tidy zmienionych plików bez uwag. Nie
+sprawdzono: ręcznie logo produktu w kliencie (wygląd plakietki), która ścieżka HotA łamie NFC (po wdrożeniu).
+
 ### Plan: 5c-25 — kopiowanie linku rejestracji w panelu (2026-12-15)
 
 Zgłoszenie: w panelu nie da się skopiować nowego kodu ani linku rejestracji, a klient przyjmuje tylko pełny link

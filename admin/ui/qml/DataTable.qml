@@ -9,6 +9,10 @@ FocusScope {
 
     property var rows: []
     property var columns: []
+    // Wolne miejsce szerokiego okna dla pierwszej kolumny (tytuł, nazwa zadania), zamiast ucinać ją przy pustej
+    // prawej części. 160 px zostaje na przyciski akcji wiersza.
+    readonly property real firstExtra: Math.max(0, width - 48 - 160 - columns.reduce(function (s, c) {
+        return s + c.width + 16 }, 0))
     property var actions: function (row) { return [] }
     property string emptyText: "Brak pozycji."
     property bool actionsOnCurrentRow: false  // długa lista z kilkoma przyciskami: kolumny reszty wierszy widoczne
@@ -77,7 +81,7 @@ FocusScope {
         Repeater {
             model: table.columns
             Text {
-                width: modelData.width
+                width: modelData.width + (index === 0 ? table.firstExtra : 0)
                 text: modelData.label.toUpperCase()
                 color: Theme.accentPixel
                 font.family: Theme.pixelFont
@@ -119,7 +123,7 @@ FocusScope {
                 Repeater {
                     model: table.columns
                     Text {
-                        width: modelData.width
+                        width: modelData.width + (index === 0 ? table.firstExtra : 0)
                         elide: Text.ElideRight
                         text: rowItem.modelData[modelData.key] === undefined ? "" : String(rowItem.modelData[modelData.key])
                         color: Theme.text

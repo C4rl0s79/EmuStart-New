@@ -347,6 +347,12 @@ TestCase {
         tryVerify(function () { return cur.visible })
         compare(AdminState.current.title, "Pobieranie gry GOG: Control")
         compare(findChild(cur, "currentLogoTitle").text, "Control")  // logo jeszcze nie wczytane: tytuł
+        verify(findChild(cur, "currentLogoTitle").visible)
+        // Wczytany obraz jest widoczny zamiast tytułu (2026-12-15: logo nigdy się nie pokazywało).
+        var img = findChild(cur, "currentLogo")
+        img.source = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+        tryVerify(function () { return img.visible })
+        verify(!findChild(cur, "currentLogoTitle").visible)
         verify(findChild(cur, "currentAmount").text.indexOf("dane: ") === 0)
         verify(findChild(cur, "currentBar").visible)
         verify(Math.abs(cur.x - win.contentItem.width / 2) < 1)

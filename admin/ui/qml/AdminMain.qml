@@ -473,7 +473,7 @@ Window {
                 source: AdminState.currentLogo
                 fillMode: Image.PreserveAspectFit
                 asynchronous: true
-                visible: status === Image.Ready
+                visible: gameLogo.status === Image.Ready  // nie `status`: to id paska stanu okna (wygrywa z właściwością)
             }
             Text {
                 objectName: "currentLogoTitle"
