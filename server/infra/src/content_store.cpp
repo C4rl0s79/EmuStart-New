@@ -1480,10 +1480,11 @@ ContentResult<void> ContentStore::gc_finish(Id run_id, UnixMs now, std::string_v
     return done().transform_error(from_db);
 }
 
+// Plik md5c z własnym rozmiarem: ta sama treść bywa w kilku kompresjach GOG (5c-24).
 ContentResult<std::vector<GogVerifyItem>> ContentStore::gog_verify_batch(UnixMs before, std::size_t limit,
                                                                          std::uint64_t max_bytes) {
     auto s = db_->prepare(
-        "SELECT c.sha256, m.md5c, c.csize FROM chunks c JOIN chunk_md5c m ON m.sha256 = c.sha256 "
+        "SELECT c.sha256, m.md5c, m.csize FROM chunks c JOIN chunk_md5c m ON m.sha256 = c.sha256 "
         "WHERE c.loc_kind = 'gog_chunk' AND (c.verified_at IS NULL OR c.verified_at < ?1) "
         "ORDER BY c.verified_at LIMIT ?2");
     const auto query = [&]() -> DbResult<std::vector<GogVerifyItem>> {
