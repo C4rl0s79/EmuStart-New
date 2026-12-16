@@ -474,6 +474,16 @@ ClientResult<void> check_space(const fs::path& root, std::uint64_t needed) {
     return {};
 }
 
+// 5c-43 / audyt Etapu 5: pliki oznaczone przez skrypt gry `attrib +r` muszą dać się usunąć przy
+// odinstalowaniu i aktualizacji.
+void remove_file_clear_ro(const fs::path& target, std::error_code& ec) {
+    if (const DWORD attrs = GetFileAttributesW(target.c_str());
+        attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_READONLY) != 0) {
+        SetFileAttributesW(target.c_str(), attrs & ~FILE_ATTRIBUTE_READONLY);
+    }
+    fs::remove(target, ec);
+}
+
 // Puste katalogi od `start` w górę, do `dir` włącznie; niepusty (pliki `keep`, zapisy gry) zostaje.
 void remove_empty_parents(const fs::path& start, const fs::path& dir) {
     std::error_code ec;
@@ -753,12 +763,7 @@ ClientResult<void> PackageInstaller::uninstall(const std::string& package_id) {
         if (f.has_flag(api::FileFlag::keep)) {
             continue;
         }
-        // 5c-43: pliki oznaczone przez skrypt gry `attrib +r` muszą dać się usunąć przy odinstalowaniu.
-        if (const DWORD attrs = GetFileAttributesW(target.c_str());
-            attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_READONLY) != 0) {
-            SetFileAttributesW(target.c_str(), attrs & ~FILE_ATTRIBUTE_READONLY);
-        }
-        fs::remove(target, ec);
+        remove_file_clear_ro(target, ec);
         if (ec) {
             return fail(ClientErrc::disk, "usuwanie " + f.path + ": " + es::common::error_text(ec));
         }
@@ -964,7 +969,7 @@ ClientResult<void> PackageInstaller::replay(const std::string& package_id, std::
             if (auto safe = no_reparse(dir, target); !safe) {
                 return safe;
             }
-            fs::remove(target, ec);
+            remove_file_clear_ro(target, ec);
             if (ec) {
                 return fail(ClientErrc::disk, "usuwanie " + st.path + ": " + es::common::error_text(ec));
             }

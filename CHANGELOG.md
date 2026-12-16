@@ -5,6 +5,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Audyt zamknięcia Etapu 5 — poprawki niekompletnych napraw (2026-12-16)
+
+Audyt spójności i integracji po zamknięciu kroków 5c-38…5c-43 wykrył 3 analogiczne miejsca wymagające domknięcia u źródła:
+1. **`client/app/src/gog_windows.cpp` (`WindowsRegistry::write_user`):** `std::stoul(v.data)` dla `RegType::dword` bez ochrony przed wyjątkiem (niekompletna naprawa z 5c-39) — zamiana na `std::from_chars`.
+2. **`client/app/src/package_installer.cpp` (`replay_journal` / `uninstall`):** `fs::remove(target, ec)` przy `st.op == "remove"` nie zdejmował `FILE_ATTRIBUTE_READONLY` (niekompletna naprawa z 5c-43) — konsolidacja we wspólnym helperze `remove_file_clear_ro`.
+3. **`server/gog/src/gog_ingest.cpp` (wznawianie v1):** `std::stoull` bez sprawdzenia `npos` i bez ochrony przed wyjątkiem przy uszkodzonym pliku stanu — zamiana na `std::from_chars`.
+
+**Czego NIE dotyka:** API, bazy danych, UI, formatu manifestów, pozostałych modułów.
+
+**Wykonanie (2026-12-16):**
+- Zrealizowano wszystkie 3 poprawki z audytu zamknięcia Etapu 5 (`gog_windows.cpp`, `package_installer.cpp`, `gog_ingest.cpp`) oraz test regresji `update` z `FILE_ATTRIBUTE_READONLY` w `test_package_installer.cpp`.
+- Sprawdzone lokalnie: build `windows-msvc-debug`, `ctest -L fast` (736/736), `clang-format`, `clang-tidy` na 3 zmienionych plikach `.cpp`, 5 lintów Python.
+- Nie sprawdzone lokalnie: build Release/ASan/Linux (sprawdza CI GitHub Actions).
+
 ### Plan: 5c-43 — 4 przypadki rozpoznawcze z zamknięcia 5c-38…5c-42 (2026-12-16)
 
 Wszystkie 4 punkty z listy „Najpierw test, naprawa tylko gdy pokaże błąd” zostały potwierdzone w kodzie i dostają test + naprawę u źródła:

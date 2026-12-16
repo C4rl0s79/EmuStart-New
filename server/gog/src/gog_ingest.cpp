@@ -748,9 +748,19 @@ JobStep GogIngest::convert(app::JobContext& ctx, const std::string& pid) {
             }
             for (CdnFile& f : got->files) {
                 const auto a = f.path.find('/');
-                const auto b = f.path.find('/', a + 1);
-                s.done[{f.path.substr(0, a), std::stoull(f.path.substr(a + 1, b - a - 1)),
-                        std::stoull(f.path.substr(b + 1))}] = std::move(f.chunks);
+                const auto b = a == std::string::npos ? std::string::npos : f.path.find('/', a + 1);
+                if (a == std::string::npos || b == std::string::npos) {
+                    continue;
+                }
+                std::uint64_t off = 0;
+                std::uint64_t len = 0;
+                const auto r1 = std::from_chars(f.path.data() + a + 1, f.path.data() + b, off);
+                const auto r2 = std::from_chars(f.path.data() + b + 1, f.path.data() + f.path.size(), len);
+                if (r1.ec != std::errc{} || r1.ptr != f.path.data() + b || r2.ec != std::errc{} ||
+                    r2.ptr != f.path.data() + f.path.size()) {
+                    continue;
+                }
+                s.done[{f.path.substr(0, a), off, len}] = std::move(f.chunks);
             }
         }
         s.ok = true;
