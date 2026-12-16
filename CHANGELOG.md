@@ -5,6 +5,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-43 — 4 przypadki rozpoznawcze z zamknięcia 5c-38…5c-42 (2026-12-16)
+
+Wszystkie 4 punkty z listy „Najpierw test, naprawa tylko gdy pokaże błąd” zostały potwierdzone w kodzie i dostają test + naprawę u źródła:
+1. **`attrib +r` a odinstalowanie (`package_installer.cpp`):** przed `fs::remove` zdejmujemy `FILE_ATTRIBUTE_READONLY`, żeby pliki oznaczone `attrib +r` nie blokowały odinstalowania.
+2. **„Napraw” po finalizacji przerwanej przed `done` (`game_actions.cpp`):** wspólny helper `gog_install_info` dla `install()` i `repair()`, żeby `repair` przekazywał pełne `GogInstallInfo` (`app`, `title`, `language`, `exe`, `arguments`, `working_dir`).
+3. **`installSDB` przed `removesdb.cmd` (`gog_finalizer.cpp`):** pętla `admins` (w tym `removesdb.cmd`) wykonuje się przed `sdbs` (`installSDB`).
+4. **`.info` bez limitu rozmiaru (`launcher.cpp`):** odczyt `goggame-*.info` ograniczony do `kMaxScriptBytes` (1 MiB); większe pliki są pomijane.
+
+**Czego NIE dotyka:** serwera, UI, formatu manifestów, bazy danych, pozostałych akcji `GogFinalizer`.
+
+**Wykonanie 5c-43 (2026-12-16):**
+- Zrealizowano wszystkie 4 naprawy: zdejmowanie `FILE_ATTRIBUTE_READONLY` przed `fs::remove` w `PackageInstaller::uninstall`, pełne `GogInstallInfo` w `GameActions::repair`, kolejność `admins` przed `sdbs` w `GogFinalizer::finalize_into`, limit `kMaxScriptBytes` (1 MiB) przy odczycie `goggame-*.info` w `Launcher::tasks`.
+- Dodano 4 testy regresji (`test_package_installer.cpp`, `test_game_actions.cpp`, `test_gog_finalizer.cpp`, `test_launcher.cpp`).
+- Sprawdzone lokalnie: build `windows-msvc-debug`, `ctest -L fast` (735/735), `clang-format`, `clang-tidy` na 4 zmienionych plikach `.cpp`, 5 lintów Python (`check_secret_compare`, `check_sql_concat`, `check_qml_text`, `check_qml_buttons`, `check_path_utf8`).
+- Nie sprawdzone lokalnie: build Release/ASan/Linux oraz testy na prawdziwych danych gier GOG (sprawdza CI GitHub Actions).
+
 ### Plan: 5c-38…5c-42 — długi sprzed 5c-35 z przeglądów Antigravity i audytu Copilota (2026-12-15)
 
 Źródła: drugi raport `antigravity-advisor` (Antigravity) i audyt Copilota (AUD-01…06); każde ustalenie sprawdzone w kodzie.

@@ -1148,11 +1148,7 @@ ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, co
             res.log.push_back("delRegistry HKLM: " + std::to_string(hklm_del.size()) + " wartości");
         }
     }
-    for (Step& st : sdbs) {
-        if (auto r = sdb_step(package_id, st, res); !r) {
-            return r;
-        }
-    }
+    // 5c-43: kroki administratora (w tym `removesdb.cmd`) przed `installSDB`, żeby nie usunęły nowej bazy.
     for (std::size_t i = 0; i < admins.size(); ++i) {
         Step st{kAdminIdx + static_cast<std::int64_t>(i),
                 "admin",
@@ -1164,6 +1160,11 @@ ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, co
             st.undo_json = admin_op_json(*u);
         }
         if (auto r = admin_step(package_id, st, res); !r) {
+            return r;
+        }
+    }
+    for (Step& st : sdbs) {
+        if (auto r = sdb_step(package_id, st, res); !r) {
             return r;
         }
     }

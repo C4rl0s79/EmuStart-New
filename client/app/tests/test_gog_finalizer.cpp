@@ -488,3 +488,28 @@ TEST_CASE("GogFinalizer 5c-39: uszkodzony JSON i zly hex w bazie nie rzucaja wyj
     const auto r = e.fin.finalize("gog:1001", e.info());
     REQUIRE(r.has_value());
 }
+
+TEST_CASE("GogFinalizer 5c-43: admin Execute (removesdb) wykonuje sie przed installSDB",
+          "[fast][client][gog]") {
+    Env e;
+    spit(e.app / "fix.sdb", "sdb");
+    spit(e.app / "removesdb.exe", "exe");
+    spit(e.app / "goggame-1001.script", R"({"actions":[
+        {"install":{"action":"installSDB","arguments":{"sdbFile":"{app}\\fix.sdb","GUID":"{11111111-2222-3333-4444-555555555555}"}}},
+        {"install":{"action":"Execute","arguments":{"executable":"{app}\\removesdb.exe","runAsAdmin":"true"}}}
+    ]})");
+    std::vector<std::string> order;
+    e.fin.set_op_runner([&](const AdminOp&) -> ClientResult<ElevatedRun> {
+        order.push_back("op");
+        return ElevatedRun{true, 0};
+    });
+    e.fin.set_sdb_runner(
+        [&](const fs::path&, const std::string&, bool remove) -> std::optional<ClientResult<ElevatedRun>> {
+            order.push_back(remove ? "sdb:uninstall" : "sdb:install");
+            return ClientResult<ElevatedRun>{ElevatedRun{true, 0}};
+        });
+    REQUIRE(e.fin.finalize("gog:1001", e.info()).has_value());
+    REQUIRE(order.size() == 2);
+    CHECK(order[0] == "op");
+    CHECK(order[1] == "sdb:install");
+}

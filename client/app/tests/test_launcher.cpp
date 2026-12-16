@@ -263,3 +263,19 @@ TEST_CASE("Launcher 5c-42: lnk_task akceptuje Is64bit, task_key odróżnia waria
     CHECK(app::Launcher::task_key({"DX12", "bin/x64_dx12/w3.exe", "-dx12", "", false}) ==
           "bin/x64_dx12/w3.exe|-dx12");
 }
+
+TEST_CASE("Launcher 5c-43: goggame-.info ponad 1 MiB jest pomijany bez bledu", "[fast][client]") {
+    Fixture f;
+    fs::create_directories(f.dir.path / "klient" / "data");
+    Client c(f);
+    publish(f, {{"bin/game.exe", {"exe"}}}, "1");
+    REQUIRE_OK(c.installer.install("gog:7", "games/Gra", {}));
+    // Plik goggame-7.info większy niż 1 MiB (kMaxScriptBytes) — musi zostać pominięty bez wczytywania.
+    const std::string huge =
+        std::string(std::size_t{1} << 20U, ' ') +
+        R"({"gameId":"7","playTasks":[{"name":"Gra","path":"bin/game.exe","category":"game","isPrimary":true,"type":"FileTask"}]})";
+    std::ofstream(c.game() / "goggame-7.info", std::ios::binary) << huge;
+    const auto ts = c.launcher.tasks("gog:7");
+    REQUIRE(ts.has_value());
+    CHECK(ts->empty());
+}

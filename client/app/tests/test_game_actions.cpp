@@ -497,3 +497,30 @@ TEST_CASE("GameActions: odinstalowanie wybranych czesci - gra, pojedyncze extras
     CHECK(v.state == app::PackageState::none);
     CHECK_FALSE(v.extras_installed);
 }
+
+TEST_CASE("GameActions 5c-43: repair wypelnia pelne GogInstallInfo dla przerwanej finalizacji",
+          "[fast][client]") {
+    Fixture f;
+    fs::create_directories(f.dir.path / "klient" / "data");
+    const std::string info = boost::json::serialize(
+        boost::json::object{{"playTasks", boost::json::array{boost::json::object{{"name", "Gra"},
+                                                                                 {"path", "game.exe"},
+                                                                                 {"category", "game"},
+                                                                                 {"isPrimary", true},
+                                                                                 {"type", "FileTask"}}}}});
+    const std::string script =
+        R"({"actions":[{"install":{"action":"setIni","arguments":{"filename":"{app}\\repair.ini",)"
+        R"("section":"sec","keyName":"k","keyValue":"ok"}}}]})";
+    publish(f, {{"game.exe", {"gra"}}, {"goggame-7.info", {info}}, {"goggame-7.script", {script}}}, "1");
+    const auto game_id = add_game(f, "Gra testowa", std::string("7"));
+    Client c(f);
+    REQUIRE_OK(c.actions.install(c.actions.view(game_id).value()));
+    const fs::path ini = c.root.root / "games" / "Gra" / "repair.ini";
+    REQUIRE(fs::exists(ini));
+    // Symulacja przerwanej finalizacji przed krokiem `done`: usuwamy stan w bazie i wynikowy plik.
+    fs::remove(ini);
+    REQUIRE(c.db.execute("DELETE FROM finalize_steps WHERE package_id='gog:7'").has_value());
+    REQUIRE_OK(c.actions.repair(c.actions.view(game_id).value()));
+    CHECK(fs::exists(ini));
+    CHECK(read_file(ini).find("ok") != std::string::npos);
+}
