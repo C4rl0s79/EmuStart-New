@@ -143,10 +143,16 @@ class PanelSink final : public http::EventSink {
 public:
     void deliver(http::QueuedFrame frame, std::int64_t /*current_rev*/) override {
         const std::lock_guard lock(mu_);
-        // shortcut: przy zawieszonym panelu najstarsze ramki wypadają (stan końcowy zadania może zginąć);
-        // kolejka jak FrameQueue klientów, gdy panel dostanie więcej rodzajów zdarzeń.
+        // AUD-03: przy pełnej kolejce najpierw wyrzucamy najstarszą ramkę postępu (`job_progress`),
+        // zachowując ramki końcowe i pozostałe zdarzenia.
         if (frames_.size() >= kMaxFrames) {
-            frames_.pop_front();
+            const auto it = std::ranges::find_if(
+                frames_, [](const http::QueuedFrame& f) { return f.type == api::EventType::job_progress; });
+            if (it != frames_.end()) {
+                frames_.erase(it);
+            } else {
+                frames_.pop_front();
+            }
         }
         frames_.push_back(std::move(frame));
         cv_.notify_one();
@@ -505,6 +511,9 @@ void Server::stop() noexcept {
     if (impl_->job_thread.joinable()) {
         impl_->job_thread.request_stop();
         impl_->job_thread.join();
+    }
+    if (impl_->gog_ingest) {
+        impl_->gog_ingest->join_pending();
     }
     if (impl_->pipe) {
         impl_->pipe->stop();

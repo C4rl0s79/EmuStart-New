@@ -96,6 +96,8 @@ private:
     HttpsOptions options_;
     // Wspólne dla wątków pobierania; w unique_ptr, żeby klient zostawał przenośny (move).
     std::unique_ptr<std::atomic<std::size_t>> preferred_ = std::make_unique<std::atomic<std::size_t>>(0);
+    struct DnsPool;
+    std::shared_ptr<DnsPool> dns_;
 };
 
 }  // namespace es::net
