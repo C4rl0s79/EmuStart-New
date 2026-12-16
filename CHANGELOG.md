@@ -63,6 +63,14 @@ AUD-04: `PipeServer` używa I/O nakładanego (`FILE_FLAG_OVERLAPPED`) i zdarzeni
 75/75), `clang-tidy` na 3 zmienionych plikach `.cpp` (0 ostrzeżeń), linty sekretów/SQL/QML. **Niesprawdzone:** przeciążenie
 kolejki `PanelSink` (>1024 ramek) i jednoczesne przekroczenie czasu >4 zapytań DNS na żywo.
 
+**Wykonanie 5c-41 (2026-12-16):** gałąź `etap5/5c-41-data`. AUD-02: `PackageInstaller::relocate` zapamiętuje
+przeniesione pliki i przy błędzie `fs::rename` lub aktualizacji bazy cofa je z powrotem do starego katalogu. AUD-06:
+`ContentStore::gc_finish` po udanym przebiegu GC usuwa z `store/chunks/` pliki bez wiersza w tabeli `chunks` starsze
+niż 1 h (`older_than_hour` przez `GetFileAttributesExW`, bez ruszania trwających zapisów). Lokalnie: build Debug,
+testy fast 730/730 (w tym nowe testy AUD-02 i AUD-06), `clang-tidy` na 2 zmienionych plikach `.cpp` (0 ostrzeżeń),
+linty sekretów/SQL/QML/path_utf8. **Niesprawdzone:** zachowanie na prawdziwym dużym magazynie serwera z równoległym
+pobieraniem GOG.
+
 ### Plan: 5c-35e — poprawki z niezależnego przeglądu 5c-35 (2026-12-15)
 
 Przegląd `antigravity-advisor` (tylko odczyt) gałęzi `etap5/install-sdb`; ustalenia sprawdzone w kodzie przed zmianą.

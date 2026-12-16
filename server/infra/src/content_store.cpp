@@ -134,6 +134,22 @@ DbResult<bool> has_row(Database& db, Sql sql, const Digest& sha) {
     return first_row(s);
 }
 
+bool older_than_hour(const std::filesystem::path& path) noexcept {
+    WIN32_FILE_ATTRIBUTE_DATA data{};
+    if (GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data) == 0) {
+        return false;
+    }
+    FILETIME now_ft{};
+    GetSystemTimeAsFileTime(&now_ft);
+    const auto to_u64 = [](FILETIME ft) noexcept {
+        return (static_cast<std::uint64_t>(ft.dwHighDateTime) << 32U) | ft.dwLowDateTime;
+    };
+    const std::uint64_t now_t = to_u64(now_ft);
+    const std::uint64_t mod_t = to_u64(data.ftLastWriteTime);
+    constexpr std::uint64_t kHourTicks = 3600ULL * 10'000'000ULL;
+    return now_t > mod_t && (now_t - mod_t) >= kHourTicks;
+}
+
 }  // namespace
 
 // ------------------------------------------------------------------------------------------------ ChunkSet
@@ -1459,8 +1475,27 @@ ContentResult<void> ContentStore::gc_finish(Id run_id, UnixMs now, std::string_v
     ES_TRY(db_->execute("DELETE FROM sfc_containers WHERE NOT EXISTS "
                         "(SELECT 1 FROM chunks WHERE chunks.loc_sfc = sfc_containers.sha256)")
                .transform_error(from_db));
-    // shortcut: pliki bez wiersza (przerwany zapis przed INSERT) zostają; przegląd katalogów `store/`, gdy
-    // pomiar pokaże, że rosną.
+    // AUD-06: pliki bez wiersza w bazie (przerwany zapis przed INSERT) starsze niż próg trwających zapisów.
+    if (error.empty()) {
+        const std::filesystem::path chunks_dir = dir_ / "chunks";
+        if (std::filesystem::is_directory(chunks_dir, ec)) {
+            for (const auto& entry : std::filesystem::recursive_directory_iterator(chunks_dir, ec)) {
+                if (!entry.is_regular_file(ec) || !older_than_hour(entry.path())) {
+                    continue;
+                }
+                const std::string name = common::utf8_of(entry.path().filename());
+                const auto sha = crypto::sha256_from_hex(name);
+                if (!sha) {
+                    std::filesystem::remove(entry.path(), ec);
+                    continue;
+                }
+                const auto present = has_row(*db_, "SELECT 1 FROM chunks WHERE sha256 = ?1", *sha);
+                if (present && !*present) {
+                    std::filesystem::remove(entry.path(), ec);
+                }
+            }
+        }
+    }
     auto upd = db_->prepare("UPDATE gc_runs SET phase = 'done', finished_at = ?2, error = ?3 WHERE id = ?1");
     const auto done = [&]() -> DbResult<void> {
         ES_TRY(upd);

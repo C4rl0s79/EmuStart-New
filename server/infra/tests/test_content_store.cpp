@@ -517,3 +517,27 @@ TEST_CASE("GC: wersja dodana po zamrozeniu chroni swoj chunk; wznowienie paczkam
     CHECK_FALSE(chunk_file(dir, "beta"));
     CHECK(chunk_file(dir, "gamma"));
 }
+
+TEST_CASE("GC 5c-41 AUD-06: usuwa stare pliki bez wiersza w bazie, zostawia swieze", "[fast][content][gc]") {
+    const testing::TempDir dir;
+    Database db = migrated();
+    ContentStore store(dir.path() / "store", db);
+    (void)two_versions(store);
+    const std::string old_hex = crypto::to_hex(crypto::sha256("stary-sierota"));
+    const std::string fresh_hex = crypto::to_hex(crypto::sha256("swiezy-sierota"));
+    const auto old_p =
+        dir.path() / "store" / "chunks" / old_hex.substr(0, 2) / old_hex.substr(2, 2) / old_hex;
+    const auto fresh_p =
+        dir.path() / "store" / "chunks" / fresh_hex.substr(0, 2) / fresh_hex.substr(2, 2) / fresh_hex;
+    std::filesystem::create_directories(old_p.parent_path());
+    std::filesystem::create_directories(fresh_p.parent_path());
+    std::ofstream(old_p, std::ios::binary) << "stary";
+    std::ofstream(fresh_p, std::ios::binary) << "swiezy";
+    std::filesystem::last_write_time(old_p,
+                                     std::filesystem::file_time_type::clock::now() - std::chrono::hours(2));
+
+    gc_all(store, 3000);
+    CHECK_FALSE(std::filesystem::exists(old_p));
+    CHECK(std::filesystem::exists(fresh_p));
+    CHECK(chunk_file(dir, "gamma"));
+}
