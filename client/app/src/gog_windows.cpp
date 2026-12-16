@@ -197,7 +197,13 @@ ElevatedRun launch_elevated(const fs::path& exe, const std::wstring& arguments, 
         const DWORD err = GetLastError();
         return {false, 0, err != 0 ? static_cast<std::uint32_t>(err) : 1U};  // ERROR_CANCELLED = odmowa w UAC
     }
-    WaitForSingleObject(sei.hProcess, INFINITE);
+    constexpr DWORD kHiddenTimeoutMs = 10U * 60U * 1000U;
+    const DWORD wait_ms = show == SW_HIDE ? kHiddenTimeoutMs : INFINITE;
+    if (WaitForSingleObject(sei.hProcess, wait_ms) == WAIT_TIMEOUT) {
+        TerminateProcess(sei.hProcess, 1);
+        CloseHandle(sei.hProcess);
+        return {false, 0, WAIT_TIMEOUT};
+    }
     DWORD code = 1;
     GetExitCodeProcess(sei.hProcess, &code);
     CloseHandle(sei.hProcess);

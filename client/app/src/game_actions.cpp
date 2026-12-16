@@ -543,6 +543,7 @@ ClientResult<PlayResult> GameActions::play(const GameView& game) {
     // Wpisy HKLM czekające na zgodę UAC: ponowne okno przed startem; odmowa ani błąd nie blokują gry.
     if (pkg->starts_with("gog:")) {
         if (auto st = finalizer_->state(*pkg); st && *st == std::optional<bool>(true)) {
+            const auto elevated = elevation_ ? elevation_() : nullptr;  // jedno UAC na ponowienie kroków
             GogInstallInfo info;
             info.product_id = pkg->substr(4);
             [[maybe_unused]] const auto retried = finalizer_->finalize(*pkg, info);
@@ -588,6 +589,7 @@ ClientResult<void> GameActions::uninstall(const GameView& game, bool keep_extras
     if (!installed) {
         return installer_->uninstall(*pkg);  // przerwana instalacja: bez finalizacji do cofnięcia
     }
+    const auto elevated = elevation_ ? elevation_() : nullptr;  // jedno UAC na cofnięcie kroków
     auto deps = finalizer_->undo(*pkg, installer_->dir_of(installed->first));
     if (!deps) {
         return std::unexpected(std::move(deps.error()));

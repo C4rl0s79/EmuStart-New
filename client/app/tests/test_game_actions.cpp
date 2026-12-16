@@ -149,7 +149,7 @@ TEST_CASE("GameActions: szczegoly z opisem, instalacja do games/<install_dir>, g
     notices.clear();
     REQUIRE_OK(c.actions.repair(c.actions.view(game_id).value(), opts));
     CHECK(c.uac == 3);
-    CHECK(sessions == 2);
+    CHECK(sessions == 3);  // 5c-39: instalacja + GRAJ (pending HKLM) + NAPRAW
     REQUIRE(notices.size() == 2);
     CHECK(notices.back() == "Gra sprawdzona: pliki w porządku.");
     std::ofstream(dir / "game.exe", std::ios::binary | std::ios::trunc) << "zepsuty";
@@ -160,6 +160,7 @@ TEST_CASE("GameActions: szczegoly z opisem, instalacja do games/<install_dir>, g
     CHECK(infra::PlayLog(c.db).pending(10).value().empty());  // sesja wysłana
 
     REQUIRE_OK(c.actions.uninstall(v));
+    CHECK(sessions == 5);  // + drugi NAPRAW + odinstalowanie (5c-39)
     CHECK(c.actions.view(game_id).value().state == app::PackageState::none);
     CHECK_FALSE(fs::exists(dir));  // także plik ze skryptu
     CHECK_FALSE(c.finalizer.state("gog:7").value().has_value());

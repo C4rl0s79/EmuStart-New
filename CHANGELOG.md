@@ -47,6 +47,14 @@ odrzuca `drop_keys` przy `remove == false`. Lokalnie: build Debug, testy fast 72
 plikach `.cpp` (0 ostrzeżeń), linty sekretów/SQL/QML. **Niesprawdzone:** `drop_empty_hklm_keys` i `WindowsRegistry::read`
 na prawdziwym rejestrze HKLM Windows z podniesieniem UAC na żywo.
 
+**Wykonanie 5c-39 (2026-12-16):** gałąź `etap5/5c-39-uac`. W `ElevatedSession::open` dodano jawny DACL na potoku
+sesji (SYSTEM, Administratorzy, bieżący użytkownik) oraz `GetOverlappedResult(..., TRUE)` po `CancelIoEx`. W
+`launch_elevated` dodano limit 10 min dla ukrytych okien (`SW_HIDE`) z zakończeniem procesu i błędem kroku. Usunięto
+rzucające konwersje `to_number`, `std::stoi` i `json::parse(...).as_array()` w `gog_elevated.cpp` i `gog_finalizer.cpp`.
+W `GameActions::play` (ponowienie zaległego HKLM) i `GameActions::uninstall` otwierana jest jedna sesja UAC. Lokalnie:
+build Debug, testy fast 728/728, `clang-tidy` na 5 zmienionych plikach `.cpp` (0 ostrzeżeń), linty sekretów/SQL/QML.
+**Niesprawdzone:** jawny DACL potoku sesji z prawdziwym `es-elevate.exe` oraz limit 10 min w `launch_elevated` na żywo.
+
 ### Plan: 5c-35e — poprawki z niezależnego przeglądu 5c-35 (2026-12-15)
 
 Przegląd `antigravity-advisor` (tylko odczyt) gałęzi `etap5/install-sdb`; ustalenia sprawdzone w kodzie przed zmianą.

@@ -471,3 +471,20 @@ TEST_CASE(
         e.imports, [](const std::string& s) { return s.find("\"Path\"=\"origin\"") != std::string::npos; });
     CHECK(restored);
 }
+
+TEST_CASE("GogFinalizer 5c-39: uszkodzony JSON i zly hex w bazie nie rzucaja wyjatku",
+          "[fast][client][gog]") {
+    Env e;
+    // Wstawiamy ręcznie krok `done` oraz uszkodzony krok `hklm` (nie-JSON) i drugi z uszkodzonym hexem.
+    auto stmt = e.db.prepare(
+        "INSERT INTO finalize_steps(package_id, idx, kind, args_json, undo_json, needs_uac, "
+        "state) VALUES ('gog:1001', 1, 'done', '{}', '{}', 0, 'done'), "
+        "('gog:1001', 2, 'hklm', 'nie-json', '{}', 1, 'pending'), "
+        "('gog:1001', 3, 'hklm', "
+        "'[{\"hive\":\"hklm\",\"subkey\":\"Software\\\\Gra\",\"name\":\"b\",\"type\":3,"
+        "\"data\":\"ZZ\",\"wow64\":true}]', '{}', 1, 'pending')");
+    REQUIRE(stmt.has_value());
+    REQUIRE(stmt->step().has_value());
+    const auto r = e.fin.finalize("gog:1001", e.info());
+    REQUIRE(r.has_value());
+}
