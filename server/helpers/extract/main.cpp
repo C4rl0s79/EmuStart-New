@@ -67,6 +67,19 @@ std::optional<fs::path> safe_join(const fs::path& dest, std::string_view raw) {
         if (seg == "..") {
             return std::nullopt;
         }
+        if (seg.back() == '.' || seg.back() == ' ') {
+            return std::nullopt;
+        }
+        // Zarezerwowane nazwy urządzeń Windows (CON, PRN, AUX, NUL, COM1..9, LPT1..9).
+        const auto dot = seg.find('.');
+        std::string stem(dot == std::string_view::npos ? seg : seg.substr(0, dot));
+        std::ranges::transform(stem, stem.begin(),
+                               [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+        if (stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL" ||
+            (stem.size() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem[3] >= '1' &&
+             stem[3] <= '9')) {
+            return std::nullopt;
+        }
         for (const unsigned char ch : seg) {
             if (ch < 0x20U || ch == ':' || ch == '*' || ch == '?' || ch == '"' || ch == '<' || ch == '>' ||
                 ch == '|') {

@@ -159,4 +159,30 @@ TEST_CASE("6b-2 T-27: es-extract odrzuca path traversal, symlinki i przekroczeni
     ExtractLimits lim_files;
     lim_files.max_files = 1;
     CHECK_FALSE(ex.extract(big, tmp.path / "dest4", lim_files).has_value());
+
+    // Review #2: nazwy urządzeń Windows i końcowe kropki/spacje.
+    const fs::path dev = tmp.path / "device.zip";
+    write_zip(dev, {{"sub/CON.txt", "x"}});
+    CHECK_FALSE(ex.extract(dev, tmp.path / "dest5").has_value());
+
+    const fs::path trail = tmp.path / "trail.zip";
+    write_zip(trail, {{"bad.", "x"}});
+    CHECK_FALSE(ex.extract(trail, tmp.path / "dest6").has_value());
+}
+
+TEST_CASE("6b-review #1: es-extract list nie zakleszcza sie przy duzym wyjsciu >4 KiB",
+          "[fast][server][emu]") {
+    TempDir tmp;
+    std::vector<ZipItem> items;
+    items.reserve(200);
+    for (int i = 0; i < 200; ++i) {
+        items.push_back({"dir/subdir/file_with_long_name_" + std::to_string(i) + ".bin", "x"});
+    }
+    const fs::path big_list = tmp.path / "many.zip";
+    write_zip(big_list, items);
+
+    ArchiveExtractor ex(fs::path(ES_EXTRACT_EXE));
+    const auto listed = ex.list(big_list, std::chrono::milliseconds{10'000});
+    REQUIRE(listed.has_value());
+    CHECK(listed->size() == 200);
 }

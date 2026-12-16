@@ -90,6 +90,16 @@ TEST_CASE("6b-3: RomIndexer rozpoznaje hardlinki NTFS po FileId i indeksuje przy
     CHECK(s2->objects_hashed == 0);
     CHECK(s2->objects_reused == 2);
 
+    // Review #3: usunięcie obu linków oznacza obiekt jako `missing`.
+    fs::remove(f1);
+    fs::remove(f2);
+    const auto s3 = index_rom_root(*db, 1, dir, 3000);
+    REQUIRE(s3.has_value());
+    CHECK(s3->paths_seen == 0);
+    auto st = db->query_text("SELECT state FROM file_objects LIMIT 1");
+    REQUIRE(st.has_value());
+    CHECK(*st == std::optional<std::string>("missing"));
+
     std::error_code ec;
     fs::remove_all(dir, ec);
 }

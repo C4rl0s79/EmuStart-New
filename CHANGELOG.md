@@ -5,6 +5,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Poprawki po code review 6b-1…6b-4 (2026-12-16)
+
+Domknięcie wszystkich 5 znalezisk z pełnego code review na `main` (`6c4f636`):
+1. **#1 (HIGH) — `server/emu/src/archive_extractor.cpp`:** współbieżny odczyt `stdout`/`stderr` w osobnych wątkach podczas `WaitForSingleObject` (eliminacja deadlocka potoku 4 KiB dla dużych archiwów) + test regresji z ZIP 200 plików (>10 KiB JSON).
+2. **#2 (MEDIUM) — `server/helpers/extract/main.cpp`:** odrzucanie nazw urządzeń Windows (`CON`/`PRN`/`AUX`/`NUL`/`COM1..9`/`LPT1..9`) oraz segmentów zakończonych `.` lub spacją w `safe_join` + test regresji.
+3. **#3 (MEDIUM) — `server/emu/src/rom_indexer.cpp`:** transakcje partiami (co 1000 plików) oraz oznaczanie znikniętych ścieżek i osieroconych `file_objects` jako `missing` + test regresji.
+4. **#4 (MEDIUM) — `server/emu/src/dat_index.cpp`:** granica białego znaku w `xml_attr` oraz deduplikacja `dat_sources` po `(system_id, sha256)` + test regresji.
+5. **#5 (LOW) — `server/emu/src/catalogs.cpp`:** indeksowanie `libretro_db`/`launchbox_platform` w `by_key` przy ładowaniu `systems.json` dla szybszego `match_folder`.
+
+**Czego NIE dotyka:** Etapu 6a (Steam), klienta Qt/QML, modułów GOG, schematu bazy.
+
+**Wykonanie (2026-12-16):**
+- Zrealizowano wszystkie 5 poprawek (#1 deadlock potoku w `ArchiveExtractor`, #2 nazwy urządzeń i końcowe kropki/spacje w `safe_join`, #3 transakcje partiami + oznaczanie `missing` w `RomIndexer`, #4 granica atrybutu XML + deduplikacja `dat_sources`, #5 indeksowanie `libretro_db`/`launchbox_platform` w `by_key`).
+- Dodano testy regresji w `test_extract.cpp`, `test_rom_indexer.cpp`, `test_dat_index.cpp`.
+- Sprawdzone lokalnie: build `windows-msvc-debug`, `ctest -R es_srv_emu` (9/9 PASS), `clang-format`, 5 lintów Python.
+- Nie sprawdzone lokalnie: pełny `clang-tidy` oraz build Release/ASan/Linux (sprawdza CI GitHub Actions).
+
 ### Plan: 6b-4 — parser DAT (No-Intro / Redump / MAME XML) i `RomIdentity` (2026-12-16)
 
 Czwarty podetap Etapu 6b (ADR 0005):

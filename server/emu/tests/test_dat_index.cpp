@@ -33,6 +33,10 @@ TEST_CASE("6b-4: parser Logiqx XML DAT i priorytet RomIdentity (ADR 0005)", "[fa
 
     const auto dat_id = load_dat_to_db(*db, es::api::DatKind::no_intro, "snes", "2026", xml, 1000);
     REQUIRE(dat_id.has_value());
+    // Review #4: ponowne wgranie tego samego DAT jest idempotentne.
+    const auto dat_id2 = load_dat_to_db(*db, es::api::DatKind::no_intro, "snes", "2026", xml, 2000);
+    REQUIRE(dat_id2.has_value());
+    CHECK(*dat_id2 == *dat_id);
 
     // 1. dat_sha1 wygrywa nad wszystkim.
     const auto m1 =
