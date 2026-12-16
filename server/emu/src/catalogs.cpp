@@ -34,7 +34,8 @@ std::expected<std::string, std::string> read_text_file(const fs::path& path) {
         return std::unexpected("nie można otworzyć pliku: " + common::utf8_of(path));
     }
     const auto sz = in.tellg();
-    if (sz < 0 || sz > 16 * 1024 * 1024) {
+    constexpr std::streamoff kMaxCatalogBytes = 16LL * 1024 * 1024;
+    if (sz < 0 || sz > kMaxCatalogBytes) {
         return std::unexpected("nieprawidłowy rozmiar pliku: " + common::utf8_of(path));
     }
     in.seekg(0);
