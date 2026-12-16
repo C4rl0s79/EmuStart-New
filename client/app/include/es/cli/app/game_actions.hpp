@@ -53,6 +53,9 @@ struct GameView {
     // Pełna lista z serwera; pusta = serwer niedostępny (wtedy bez wyboru: wszystkie pliki).
     std::vector<ExtrasFile> extras_files;
     std::vector<DlcView> dlcs;  // DLC w pakiecie (posortowane po nazwie); puste = gra bez DLC
+    // Zadania startowe zainstalowanej gry (5c-42) i klucz wybranego wariantu.
+    std::vector<LaunchTask> launch_tasks;
+    std::string selected_task;
 };
 
 class GameActions {
@@ -94,7 +97,9 @@ public:
     // NAPRAW (gra GOG zainstalowana): biblioteki i wpisy HKLM czekające na zgodę UAC, potem sprawdzenie
     // plików; wynik dla gracza przez `options.notice`. Uszkodzonych plików nie pobiera ponownie.
     [[nodiscard]] ClientResult<void> repair(const GameView& game, const InstallOptions& options = {});
-    // Zadanie główne; czeka na koniec gry, potem wysyła sesje (błąd wysyłki nie psuje wyniku gry).
+    // Zapisuje wybrany wariant zadania startowego per gra w bazie klienta (5c-42).
+    [[nodiscard]] ClientResult<void> choose_task(const GameView& game, const std::string& key);
+    // Zadanie główne (lub wybrany wariant z bazy); czeka na koniec gry, potem wysyła sesje.
     [[nodiscard]] ClientResult<PlayResult> play(const GameView& game);
     // Gra GOG: cofa finalizację, usuwa pliki, potem zależności nieużywane już przez inne gry.
     // `keep_extras`: extras zostają na dysku w `extras/<install_dir>`, inaczej są usuwane razem z grą.

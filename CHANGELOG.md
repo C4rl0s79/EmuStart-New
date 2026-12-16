@@ -71,6 +71,16 @@ testy fast 730/730 (w tym nowe testy AUD-02 i AUD-06), `clang-tidy` na 2 zmienio
 linty sekretów/SQL/QML/path_utf8. **Niesprawdzone:** zachowanie na prawdziwym dużym magazynie serwera z równoległym
 pobieraniem GOG.
 
+**Wykonanie 5c-42 (2026-12-16):** gałąź `etap5/5c-42-launch-task`. Ujednolicono wybór domyślnego zadania w
+`GameActions::install` (HKLM `EXE`) i `GameActions::play` (`tasks->front()`, jedna reguła z `play_tasks_of`). W
+`Launcher` dodano `task_key`, `selected_task` i `select_task` (zapis per gra w tabeli `settings`), a w `lnk_task`
+zaakceptowano wpisy z `check == Is64bit`. W szczegółach gry (`GameDetails.qml`, `ClientCore`, `AppState`) dodano
+przycisk `WARIANT…` (pad i klawiatura, okno `OptionsDialog`) dla gier z wieloma zadaniami startowymi; „Graj” używa
+zapisanego wariantu, HKLM `EXE` zostaje wg reguły domyślnej. Lokalnie: build Debug, testy fast 731/731 (w tym `qml.ui`
+i nowe testy 5c-42), `clang-tidy` na `launcher.cpp` i `game_actions.cpp` (0 ostrzeżeń; `client/ui/src/*.cpp` pominięte —
+preset tidy bez Qt), linty sekretów/SQL/QML/path_utf8. **Niesprawdzone:** wybór wariantu DX11/DX12 na żywo na
+zainstalowanej grze (np. Wiedźmin 3) w GUI.
+
 ### Plan: 5c-35e — poprawki z niezależnego przeglądu 5c-35 (2026-12-15)
 
 Przegląd `antigravity-advisor` (tylko odczyt) gałęzi `etap5/install-sdb`; ustalenia sprawdzone w kodzie przed zmianą.

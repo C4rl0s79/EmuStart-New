@@ -53,10 +53,14 @@ struct InnoReg;
 class Launcher {
 public:
     Launcher(Session& session, PackageInstaller& installer, db::Database& database) noexcept
-        : session_(&session), installer_(&installer), log_(database) {}
+        : session_(&session), installer_(&installer), db_(&database), log_(database) {}
 
     // `play_tasks_of` każdego pliku `goggame-*.info` z manifestu w katalogu głównym pakietu.
     [[nodiscard]] ClientResult<std::vector<LaunchTask>> tasks(const std::string& package_id);
+    // Stabilny klucz wariantu zadania startowego (5c-42) i wybór zapamiętany per gra w bazie klienta.
+    [[nodiscard]] static std::string task_key(const LaunchTask& task);
+    [[nodiscard]] std::optional<std::string> selected_task(const std::string& game_id);
+    [[nodiscard]] ClientResult<void> select_task(const std::string& game_id, const std::string& key);
     // Uruchamia i czeka na koniec całego drzewa procesów; sesja zapisana lokalnie. Blokuje (wątek roboczy
     // UI).
     [[nodiscard]] ClientResult<PlayResult> play(const std::string& package_id, const std::string& game_id,
@@ -67,6 +71,7 @@ public:
 private:
     Session* session_;
     PackageInstaller* installer_;
+    db::Database* db_;
     infra::PlayLog log_;
 };
 

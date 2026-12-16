@@ -563,6 +563,16 @@ void ClientCore::openGame(const QString& gameId) {
         dlcs.append(e);
     }
     m.insert(QStringLiteral("dlcs"), dlcs);
+    QVariantList tasks;
+    for (const app::LaunchTask& t : v->launch_tasks) {
+        QVariantMap e;
+        e.insert(QStringLiteral("key"), qs(app::Launcher::task_key(t)));
+        const std::string label = t.name.empty() ? t.path : t.name + " (" + t.path + ")";
+        e.insert(QStringLiteral("label"), qs(label));
+        tasks.append(e);
+    }
+    m.insert(QStringLiteral("launchTasks"), tasks);
+    m.insert(QStringLiteral("selectedTask"), qs(v->selected_task));
     emit gameLoaded(m);
 }
 
@@ -628,6 +638,18 @@ void ClientCore::chooseDlcs(const QString& gameId, const QStringList& dlcs) {
            [this, &chosen](const app::GameView& v, const app::InstallOptions& o) {
                return actions_->choose_dlcs(v, chosen, o);
            });
+}
+
+void ClientCore::chooseTask(const QString& gameId, const QString& key) {
+    const auto v = view(gameId);
+    if (!v) {
+        return;
+    }
+    if (auto r = actions_->choose_task(*v, key.toStdString()); !r) {
+        emit jobFinished(false, describe(r.error()));
+        return;
+    }
+    openGame(gameId);
 }
 
 void ClientCore::installExtras(const QString& gameId, const QStringList& skipped) {
