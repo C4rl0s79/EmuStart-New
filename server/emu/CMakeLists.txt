@@ -4,14 +4,18 @@ es_add_library(es_srv_emu
   SOURCES
     src/archive_extractor.cpp
     src/catalogs.cpp
+    src/rom_indexer.cpp
+    src/rom_rules.cpp
   PUBLIC_LINK
     es::api
     es::common
+    es::crypto
     es::db
     es::srv_infra
   TEST_SOURCES
     tests/test_catalogs.cpp
-    tests/test_extract.cpp)
+    tests/test_extract.cpp
+    tests/test_rom_indexer.cpp)
 
 if(ES_BUILD_TESTS)
   target_compile_definitions(es_srv_emu_tests PRIVATE

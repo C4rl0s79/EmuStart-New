@@ -1,0 +1,63 @@
+#pragma once
+// Reguły nazw ROM-ów, dopasowania folderów, wielopłytowości, tłumaczeń i tagów wariantów
+// (port z EmuStartNXT: systems.py, scanner.py, translations.py, library.py; Etap 6b-3, ADR 0021).
+
+#include "es/api/enums.hpp"
+#include "es/srv/emu/catalogs.hpp"
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace es::srv::emu {
+
+// Normalizacja nazwy folderu (zdejmowanie `[...]`, ` - NKit…`, `(Retool|1G1R)` i znaków niealfanumerycznych).
+[[nodiscard]] std::string fold_folder_name(std::string_view name);
+
+// Dopasowuje nazwę folderu (ES, No-Intro, Redump, 1G1R, WHDLoad, ES-DE) do `system_id` w katalogu.
+[[nodiscard]] std::optional<std::string> match_folder(const SystemsCatalog& systems,
+                                                      std::string_view folder_name);
+
+// Nazwa paczki Amiga WHDLoad → (tytuł, oznaczenia), np. `1869_v1.0_De_AGA_1653` → (`1869`, `(v1.0) (De)
+// (AGA)`).
+[[nodiscard]] std::pair<std::string, std::string> whd_title(std::string_view stem, bool demo = false);
+
+struct DiscMatch {
+    std::string prefix;  // tytuł przed `(Disc N)`
+    int index = 0;       // 1..N (także A→1, B→2)
+    std::string tail;    // dopisek po płycie
+};
+
+[[nodiscard]] std::optional<DiscMatch> disc_of(std::string_view stem);
+[[nodiscard]] bool mergeable_disc(std::string_view system_id, std::string_view stem);
+[[nodiscard]] std::vector<std::string> playlist_entries(const std::vector<std::string>& rels);
+
+struct ScanUnit {
+    std::string entry_rel;
+    std::vector<std::string> files;
+};
+
+struct MergedRom {
+    std::string rel;
+    std::vector<std::string> files;
+    bool multidisc = false;
+    std::string set_name;
+};
+
+[[nodiscard]] std::vector<MergedRom> merge_discs(const std::vector<ScanUnit>& units,
+                                                 std::string_view system_id = {});
+
+// Tłumaczenia i warianty (translations.py + library.py HIDE_GROUPS).
+[[nodiscard]] std::string base_title(std::string_view name);
+[[nodiscard]] std::string translation_lang(std::string_view name);
+[[nodiscard]] bool is_translation(std::string_view name);
+[[nodiscard]] bool is_translation_pool(std::string_view folder_name);
+[[nodiscard]] std::string strip_pool_tag(std::string_view folder_name);
+
+// Maska bitowa `es::api::RomVariantTag` wykryta z nawiasów `(...)` i `[...]` w nazwie ROM-u.
+[[nodiscard]] std::uint32_t detect_variant_tags(std::string_view name);
+
+}  // namespace es::srv::emu

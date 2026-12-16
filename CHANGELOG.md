@@ -5,6 +5,29 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 6b-3 — reguły ROM (EmuStartNXT) i indekser plików NTFS `FileIdInfo` (2026-12-16)
+
+Trzeci podetap Etapu 6b (ADR 0005, 0016, 0021):
+1. **Reguły nazw, folderów, płyt i tłumaczeń (`server/emu/include/es/srv/emu/rom_rules.hpp`, `src/rom_rules.cpp`):**
+   - Port `match_folder` / `_fold` / `FOLDER_ALIASES` / `OTHER_NAMES` oraz `whd_title` z `EmuStartNXT/systems.py` (obsługa struktur `ROMS`, `REDUMP`, `No-Intro`, `1G1R (Retool)`, `[T-En]Collection`).
+   - Port `disc_of`, `merge_discs`, `playlist_entries` z `EmuStartNXT/scanner.py`.
+   - Port `base_title`, `translation_lang`, `is_translation`, `is_translation_pool`, `strip_pool_tag` z `EmuStartNXT/translations.py` oraz `HIDE_GROUPS` z `EmuStartNXT/library.py` mapowane na maskę `RomVariantTag`.
+2. **Indekser plików NTFS (`server/emu/include/es/srv/emu/rom_indexer.hpp`, `src/rom_indexer.cpp`):**
+   - Odczyt tylko do odczytu z `FILE_FLAG_OPEN_REPARSE_POINT` (pomijanie symlinków/junction, T-57) i `GetFileInformationByHandleEx(FileIdInfo)` (128-bitowy `FileId` + `VolumeSerialNumber`).
+   - Jednoprzebiegowe liczenie CRC32, SHA-1, SHA-256 pliku oraz SHA-256 chunków 1 MiB.
+   - Zapis do `file_objects` i `root_file_paths` (hardlinki hashowane raz, przyrostowo po `(size, mtime_ns)`).
+3. **Testy (`server/emu/tests/test_rom_indexer.cpp`):**
+   - Dopasowanie folderów No-Intro/Redump/1G1R/WHDLoad, łączenie płyt, tłumaczenia i `HIDE_GROUPS`, hardlinki NTFS (`CreateHardLinkW`) i skan przyrostowy.
+
+**Czego NIE dotyka:** Etapu 6a (Steam), klienta Qt/QML, parsera DAT/RDB (`6b-4`), pobierania emulatorów (`6b-5`).
+
+**Wykonanie 6b-3 (2026-12-16):**
+- Zaimplementowano `server/emu/src/rom_rules.cpp`: port `match_folder`/`fold_folder_name`/`FOLDER_ALIASES` i `whd_title` z `EmuStartNXT/systems.py`, `disc_of`/`merge_discs`/`playlist_entries` z `scanner.py`, `base_title`/`translation_lang`/`is_translation_pool`/`strip_pool_tag` z `translations.py` oraz `detect_variant_tags` (`HIDE_GROUPS` z `library.py` → `RomVariantTag`).
+- Zaimplementowano `server/emu/src/rom_indexer.cpp`: odczyt NTFS `FileIdInfo` z `FILE_FLAG_OPEN_REPARSE_POINT` (pomijanie symlinków/junction, T-57), jednoprzebiegowe CRC32/SHA-1/SHA-256 + chunki 1 MiB, przyrostowy zapis do `file_objects` i `root_file_paths`.
+- Dodano testy `server/emu/tests/test_rom_indexer.cpp` (nazwy z `Z:\ROMS\`, płyty, tłumaczenia, `HIDE_GROUPS`, hardlinki NTFS).
+- Sprawdzone lokalnie: build `windows-msvc-debug`, `ctest -L fast` (743/743), `clang-format`, 5 lintów Python.
+- Nie sprawdzone lokalnie: `clang-tidy` (sprawdza CI GitHub Actions) oraz build Release/ASan/Linux.
+
 ### Plan: 6b-2 — izolowany ekstraktor archiwów `es-extract` na `libarchive` (2026-12-16)
 
 Drugi podetap Etapu 6b (ADR 0004 T-27): zastąpienie zewnętrznego `7zr.exe` własnym, izolowanym procesem `es-extract` opartym na `libarchive`.
