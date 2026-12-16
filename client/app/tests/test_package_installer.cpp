@@ -360,3 +360,16 @@ TEST_CASE("5c-43: uninstall usuwa plik z atrybutem FILE_ATTRIBUTE_READONLY", "[f
     REQUIRE_OK(c.installer.uninstall("gog:7"));
     CHECK_FALSE(fs::exists(ro));
 }
+
+TEST_CASE("Audyt Etapu 5: update usuwa plik z atrybutem FILE_ATTRIBUTE_READONLY", "[fast][client]") {
+    Fixture f;
+    publish(f);
+    fs::create_directories(f.dir.path / "klient" / "data");
+    Client c(f);
+    REQUIRE_OK(c.installer.install("gog:7", "games/Gra", {}));
+    const fs::path ro = c.game() / "docs" / "readme.txt";
+    REQUIRE(SetFileAttributesW(ro.c_str(), FILE_ATTRIBUTE_READONLY) != 0);
+    es_cli_test::publish(f, {{"bin/game.exe", {"nowa"}}}, "2");
+    REQUIRE_OK(c.installer.update("gog:7"));
+    CHECK_FALSE(fs::exists(ro));
+}

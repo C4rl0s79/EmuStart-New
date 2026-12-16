@@ -16,6 +16,7 @@
 #include <softpub.h>
 #include <wintrust.h>
 
+#include <charconv>
 #include <cstring>
 #include <vector>
 
@@ -116,7 +117,11 @@ bool WindowsRegistry::write_user(const RegValue& v) {
     }
     const std::wstring name = wide(v.name);
     if (v.type == RegType::dword) {
-        const DWORD d = static_cast<DWORD>(std::stoul(v.data));
+        DWORD d = 0;
+        const auto [ptr, ec] = std::from_chars(v.data.data(), v.data.data() + v.data.size(), d);
+        if (ec != std::errc{} || ptr != v.data.data() + v.data.size()) {
+            return false;
+        }
         return RegSetValueExW(k.h, name.c_str(), 0, REG_DWORD, reinterpret_cast<const BYTE*>(&d),  // NOLINT
                               sizeof d) == ERROR_SUCCESS;
     }
