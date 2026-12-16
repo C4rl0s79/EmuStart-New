@@ -63,6 +63,13 @@ public:
     [[nodiscard]] bool prepare_store();
 
     [[nodiscard]] app::JobStep ingest(app::JobContext& ctx);
+    // AUD-01: jawne oczekiwanie na liczenie skrótów w tle przy zatrzymaniu serwera.
+    void join_pending() noexcept {
+        if (pending_ && pending_->done.valid()) {
+            pending_->done.wait();
+        }
+        pending_.reset();
+    }
     // 5a-9: po publikacji `gog:<pid>` gra w bibliotece i jej opisy (błąd opisów nie przerywa zadania).
     void set_library(GogLibrary* library) noexcept { library_ = library; }
 

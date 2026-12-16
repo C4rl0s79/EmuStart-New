@@ -23,8 +23,11 @@
 #include <openssl/ssl.h>
 #include <openssl/x509.h>
 
+#include <condition_variable>
+#include <deque>
 #include <exception>
 #include <future>
+#include <mutex>
 #include <thread>
 
 namespace es::net {
@@ -69,12 +72,86 @@ std::vector<tcp::endpoint> system_resolve(const std::string& host, std::uint16_t
 
 }  // namespace
 
+struct HttpsClient::DnsPool {
+    static constexpr std::size_t kMaxWorkers = 4;
+    static constexpr std::size_t kMaxQueued = 16;
+
+    struct Task {
+        std::string host;
+        std::uint16_t port = 0;
+        std::function<std::vector<tcp::endpoint>(const std::string&, std::uint16_t)> fn;
+        std::shared_ptr<std::promise<std::vector<tcp::endpoint>>> done;
+    };
+
+    ~DnsPool() {
+        {
+            const std::lock_guard lock(mu);
+            stopping = true;
+        }
+        cv.notify_all();
+        for (std::thread& t : workers) {
+            if (t.joinable()) {
+                t.join();
+            }
+        }
+    }
+
+    std::optional<std::future<std::vector<tcp::endpoint>>> submit(
+        std::string host, std::uint16_t port,
+        std::function<std::vector<tcp::endpoint>(const std::string&, std::uint16_t)> fn) {
+        auto done = std::make_shared<std::promise<std::vector<tcp::endpoint>>>();
+        auto fut = done->get_future();
+        {
+            const std::lock_guard lock(mu);
+            if (stopping || queue.size() >= kMaxQueued) {
+                return std::nullopt;
+            }
+            queue.push_back(Task{std::move(host), port, std::move(fn), std::move(done)});
+            if (workers.size() < kMaxWorkers && idle == 0) {
+                workers.emplace_back([this] { run(); });
+            }
+        }
+        cv.notify_one();
+        return fut;
+    }
+
+    void run() {
+        for (;;) {
+            Task task;
+            {
+                std::unique_lock lock(mu);
+                ++idle;
+                cv.wait(lock, [this] { return stopping || !queue.empty(); });
+                --idle;
+                if (stopping && queue.empty()) {
+                    return;
+                }
+                task = std::move(queue.front());
+                queue.pop_front();
+            }
+            try {
+                task.done->set_value(task.fn(task.host, task.port));
+            } catch (...) {
+                task.done->set_exception(std::current_exception());
+            }
+        }
+    }
+
+    std::mutex mu;
+    std::condition_variable cv;
+    std::deque<Task> queue;
+    std::vector<std::thread> workers;
+    std::size_t idle = 0;
+    bool stopping = false;
+};
+
 HttpsClient::HttpsClient(std::vector<Endpoint> endpoints, std::string spki_sha256, std::string host_header,
                          HttpsOptions options)
     : endpoints_(std::move(endpoints)),
       spki_sha256_(std::move(spki_sha256)),
       host_header_(std::move(host_header)),
-      options_(std::move(options)) {}
+      options_(std::move(options)),
+      dns_(std::make_shared<DnsPool>()) {}
 
 NetResult<Response> HttpsClient::send(const Request& request) {
     if (endpoints_.empty()) {
@@ -127,21 +204,12 @@ NetResult<std::vector<tcp::endpoint>> HttpsClient::resolve(const Endpoint& endpo
     if (!options_.resolve && is_ip(endpoint.host)) {
         addrs = fn(endpoint.host, endpoint.port);  // bez DNS
     } else {
-        // DNS w osobnym wątku: `getaddrinfo` nie ma limitu czasu ani anulowania; po limicie wątek kończy się
-        // sam.
-        auto done = std::make_shared<std::promise<std::vector<tcp::endpoint>>>();
-        auto ready = done->get_future();
-        std::thread([done, fn, host = endpoint.host, port = endpoint.port] {
-            try {
-                done->set_value(fn(host, port));
-            } catch (...) {
-                done->set_exception(std::current_exception());
-            }
-        }).detach();
-        if (ready.wait_for(options_.timeout) != std::future_status::ready) {
+        // AUD-05: ograniczona pula wątków DNS z właścicielem (bez detach()).
+        auto ready = dns_->submit(endpoint.host, endpoint.port, fn);
+        if (!ready || ready->wait_for(options_.timeout) != std::future_status::ready) {
             return fail(NetErrc::timeout, "ustalanie adresu " + endpoint.host + ": przekroczony czas");
         }
-        addrs = ready.get();  // wyjątek atrapy/DNS → `send`
+        addrs = ready->get();  // wyjątek atrapy/DNS → `send`
     }
     if (addrs.empty()) {
         return fail(NetErrc::unreachable, "nie można ustalić adresu " + endpoint.host);

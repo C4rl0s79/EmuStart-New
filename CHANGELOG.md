@@ -55,6 +55,14 @@ W `GameActions::play` (ponowienie zaległego HKLM) i `GameActions::uninstall` ot
 build Debug, testy fast 728/728, `clang-tidy` na 5 zmienionych plikach `.cpp` (0 ostrzeżeń), linty sekretów/SQL/QML.
 **Niesprawdzone:** jawny DACL potoku sesji z prawdziwym `es-elevate.exe` oraz limit 10 min w `launch_elevated` na żywo.
 
+**Wykonanie 5c-40 (2026-12-16):** gałąź `etap5/5c-40-server`. AUD-01: `Server::stop` jawnie woła `GogIngest::join_pending()`.
+AUD-03: `PanelSink::deliver` przy pełnej kolejce najpierw wyrzuca najstarszą ramkę `job_progress`, zachowując ramki końcowe.
+AUD-04: `PipeServer` używa I/O nakładanego (`FILE_FLAG_OVERLAPPED`) i zdarzenia `stop_event`, bez pętli `sleep` i bez
+`FlushFileBuffers` przy zatrzymywaniu. AUD-05: `HttpsClient` ma ograniczoną pulę wątków DNS (`DnsPool`, maks. 4 wątki,
+`join()` w destruktorze) zamiast `std::thread::detach()`. Lokalnie: build Debug, testy fast 728/728 (w tym `es_srv_admin_ipc_tests`
+75/75), `clang-tidy` na 3 zmienionych plikach `.cpp` (0 ostrzeżeń), linty sekretów/SQL/QML. **Niesprawdzone:** przeciążenie
+kolejki `PanelSink` (>1024 ramek) i jednoczesne przekroczenie czasu >4 zapytań DNS na żywo.
+
 ### Plan: 5c-35e — poprawki z niezależnego przeglądu 5c-35 (2026-12-15)
 
 Przegląd `antigravity-advisor` (tylko odczyt) gałęzi `etap5/install-sdb`; ustalenia sprawdzone w kodzie przed zmianą.
