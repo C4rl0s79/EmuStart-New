@@ -5,6 +5,26 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 6b-1 — katalogi emulacji (systems.json, emulators.json, cores.json) i moduł `server/emu` (2026-12-16)
+
+Pierwszy podetap Etapu 6b (Etap 6a Steam odłożony decyzją użytkownika). Schemat bazy (`systems`, `emulators`, `cores`, `system_defaults`) istnieje już w `schema_0001.cpp`, więc migracja SQLite nie jest wymagana.
+1. **Dane katalogów (`server/data/`):**
+   - `systems.json` — przeniesienie systemów z `EmuStartNXT` (`systems.py`) z deduplikacją `x360`→`xbox360` i `tg16`→`pcengine` (aliasy) oraz zachowaniem osobnych `amigawhdgames`/`amigawhddemos` (ADR 0004).
+   - `emulators.json` — przeniesienie 15 rodzin z `EmulatorFamily` (`emucatalog.py`, `emulators.py`: źródła GitHub/buildbot, `keep`, `portable`, `args`, reguły `savestate` wg ADR 0017; MAME/FBNeo wymuszone `manual`).
+   - `cores.json` — domyślne rdzenie libretro per system (`CORES` z `emucatalog.py`).
+2. **Moduł `server/emu` (`es_srv_emu` + `es_srv_emu_tests`):**
+   - Loadery JSON z walidacją (spójność z `es::api::EmulatorFamily`, `SavestateRuleKind`, wymuszenie `manual` dla MAME/FBNeo, referencje system→rdzeń).
+   - Idempotentne zasilanie tabel `systems`, `emulators`, `cores`, `system_defaults` w SQLite.
+3. **Testy jednostkowe (`test_catalogs.cpp`):** ładowanie prawdziwych plików `server/data/*.json`, aliasy i deduplikacja, odrzucenie błędnej polityki MAME/FBNeo, idempotentny seed bazy.
+
+**Czego NIE dotyka:** Etapu 6a (Steam), klienta Qt/QML, `es-extract`, indeksowania ROM-ów, istniejących modułów GOG.
+
+**Wykonanie 6b-1 (2026-12-16):**
+- Utworzono `server/data/systems.json` (72 systemy z aliasami `x360`→`xbox360`, `tg16`→`pcengine`, `arcade`→`mame`, osobne `amigawhdgames`/`amigawhddemos`), `server/data/emulators.json` (15 rodzin `EmulatorFamily`, MAME wymuszone `manual`), `server/data/cores.json` (43 rdzenie libretro, FBNeo wymuszone `manual`).
+- Utworzono moduł `server/emu` (`es_srv_emu` + `es_srv_emu_tests`): loadery JSON z walidacją oraz idempotentne `seed_catalogs` do tabel `systems`, `emulators`, `cores`, `system_defaults`.
+- Sprawdzone lokalnie: build `windows-msvc-debug`, `ctest -L fast` (738/738), `clang-format`, 5 lintów Python.
+- Nie sprawdzone lokalnie: `clang-tidy` (nowy katalog `server/emu` wymaga rekonfiguracji presetu tidy — sprawdza CI GitHub Actions) oraz build Release/ASan/Linux.
+
 ### Plan: Audyt zamknięcia Etapu 5 — poprawki niekompletnych napraw (2026-12-16)
 
 Audyt spójności i integracji po zamknięciu kroków 5c-38…5c-43 wykrył 3 analogiczne miejsca wymagające domknięcia u źródła:
