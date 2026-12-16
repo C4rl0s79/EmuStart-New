@@ -140,13 +140,17 @@ json::value reg_json(const RegValue& v) {
                         {"wow64", v.wow64}};
 }
 
-// Lista kluczy utworzonych przez import HKLM (`undo_json` kroku `hklm`).
-std::string keys_json(const std::vector<RegValue>& keys) {
+// Lista kluczy utworzonych i poprzednich wartości sprzed importu HKLM (`undo_json` kroku `hklm`).
+std::string hklm_undo_json(const std::vector<RegValue>& keys, const std::vector<RegValue>& prev) {
     json::array a;
     for (const RegValue& k : keys) {
         a.push_back(reg_json(k));
     }
-    return json::serialize(json::object{{"new_keys", std::move(a)}});
+    json::array p;
+    for (const RegValue& v : prev) {
+        p.push_back(reg_json(v));
+    }
+    return json::serialize(json::object{{"new_keys", std::move(a)}, {"prev", std::move(p)}});
 }
 
 std::optional<RegValue> reg_of(const json::value& j) {
@@ -386,10 +390,52 @@ std::vector<RegValue> GogFinalizer::missing_keys(const std::vector<RegValue>& va
     return out;
 }
 
+std::vector<RegValue> GogFinalizer::previous_hklm(const std::vector<RegValue>& values) const {
+    std::vector<RegValue> out;
+    for (const RegValue& v : values) {
+        if (const auto before = registry_->read(v)) {
+            out.push_back(*before);
+        }
+    }
+    return out;
+}
+
+namespace {
+
+// Usuwa puste klucze HKLM bez rekurencji (RegDeleteKeyExW), od najgłębszych podkluczy.
+void drop_empty_hklm_keys(const std::vector<RegValue>& drop_keys) {
+    std::vector<RegValue> keys;
+    for (const RegValue& k : drop_keys) {
+        if (k.hive == RegHive::hklm && allowed_subkey(k.subkey)) {
+            keys.push_back(k);
+        }
+    }
+    std::ranges::sort(keys,
+                      [](const RegValue& a, const RegValue& b) { return a.subkey.size() > b.subkey.size(); });
+    for (const RegValue& k : keys) {
+        const REGSAM view = k.wow64 ? KEY_WOW64_32KEY : KEY_WOW64_64KEY;
+        const std::wstring sub = wide(k.subkey);
+        HKEY h = nullptr;
+        if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, sub.c_str(), 0, KEY_QUERY_VALUE | view, &h) != ERROR_SUCCESS) {
+            continue;
+        }
+        DWORD subkeys = 0;
+        DWORD values_count = 0;
+        const LSTATUS q = RegQueryInfoKeyW(h, nullptr, nullptr, nullptr, &subkeys, nullptr, nullptr,
+                                           &values_count, nullptr, nullptr, nullptr, nullptr);
+        RegCloseKey(h);
+        if (q == ERROR_SUCCESS && subkeys == 0 && values_count == 0) {
+            RegDeleteKeyExW(HKEY_LOCAL_MACHINE, sub.c_str(), view, 0);
+        }
+    }
+}
+
+}  // namespace
+
 ClientResult<ElevatedRun> import_reg_file(const fs::path& tmp, const std::vector<RegValue>& values,
                                           bool remove, const std::vector<RegValue>& drop_keys,
                                           const Elevate& elevate) {
-    const std::wstring text = wide(reg_file(values, remove, drop_keys));
+    const std::wstring text = wide(reg_file(values, remove));
     std::string bytes = "\xFF\xFE";  // BOM UTF-16LE: format `reg.exe import`
     for (const wchar_t c : text) {
         bytes += static_cast<char>(static_cast<unsigned>(c) & 0xFFU);
@@ -442,6 +488,9 @@ ClientResult<ElevatedRun> import_reg_file(const fs::path& tmp, const std::vector
     const fs::path reg = fs::path(std::wstring(sys, len)) / "reg.exe";  // NOLINT(*-array-to-pointer-decay)
     const ElevatedRun run = elevate(reg, L"import \"" + file.wstring() + L"\"");
     cleanup();
+    if (remove && run.launched && run.exit_code == 0 && !drop_keys.empty()) {
+        drop_empty_hklm_keys(drop_keys);
+    }
     return run;
 }
 
@@ -653,6 +702,7 @@ ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, co
                 continue;
             }
             const auto fresh = missing_keys(values);
+            const auto prev_vals = previous_hklm(values);
             auto ok = import_hklm(values, false, {}, res.log);
             if (!ok) {
                 return std::unexpected(std::move(ok.error()));
@@ -660,7 +710,7 @@ ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, co
             res.hklm_pending = !*ok;
             if (*ok) {
                 st.state = "done";
-                st.undo_json = keys_json(fresh);
+                st.undo_json = hklm_undo_json(fresh, prev_vals);
                 if (auto r = put(package_id, st); !r) {
                     return std::unexpected(std::move(r.error()));
                 }
@@ -1037,6 +1087,7 @@ ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, co
         return std::unexpected(std::move(r.error()));
     }
     const auto fresh = missing_keys(hklm);
+    const auto prev_vals = previous_hklm(hklm);
     auto imported = import_hklm(hklm, false, {}, res.log);
     if (!imported) {
         return std::unexpected(std::move(imported.error()));
@@ -1044,7 +1095,7 @@ ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, co
     res.hklm_pending = !*imported;
     if (*imported) {
         hk.state = "done";
-        hk.undo_json = keys_json(fresh);
+        hk.undo_json = hklm_undo_json(fresh, prev_vals);
         if (auto r = put(package_id, hk); !r) {
             return std::unexpected(std::move(r.error()));
         }
@@ -1202,9 +1253,37 @@ ClientResult<std::vector<std::string>> GogFinalizer::undo(const std::string& pac
                     }
                 }
             }
-            auto removed = import_hklm(values, true, drop, log);
-            if (!removed || !*removed) {
-                log.emplace_back("HKLM: wpisy gry zostały w rejestrze");
+            std::vector<RegValue> prev;
+            const json::value* pv = undo.is_object() ? undo.as_object().if_contains("prev") : nullptr;
+            if (pv != nullptr && pv->is_array()) {
+                for (const auto& j : pv->as_array()) {
+                    auto v = reg_of(j);
+                    if (v && v->hive == RegHive::hklm && check_reg_value(*v)) {
+                        prev.push_back(std::move(*v));
+                    }
+                }
+            }
+            std::vector<RegValue> to_remove;
+            for (const RegValue& v : values) {
+                const bool has_prev = std::ranges::any_of(prev, [&](const RegValue& p) {
+                    return lower(v.subkey) == lower(p.subkey) && lower(v.name) == lower(p.name) &&
+                           v.wow64 == p.wow64;
+                });
+                if (!has_prev) {
+                    to_remove.push_back(v);
+                }
+            }
+            if (!to_remove.empty() || !drop.empty()) {
+                auto removed = import_hklm(to_remove, true, drop, log);
+                if (!removed || !*removed) {
+                    log.emplace_back("HKLM: wpisy gry zostały w rejestrze");
+                }
+            }
+            if (!prev.empty()) {
+                auto restored = import_hklm(prev, false, {}, log);
+                if (!restored || !*restored) {
+                    log.emplace_back("HKLM: poprzednie wartości nie zostały przywrócone");
+                }
             }
         } else if (undo.is_object() && undo.as_object().contains("created") &&
                    undo.as_object().at("created").is_array()) {

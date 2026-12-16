@@ -143,6 +143,8 @@ private:
                                                         std::vector<std::string>& log);
     // Klucze HKLM wartości `values` (w każdym widoku, do którego trafią), których jeszcze nie ma.
     [[nodiscard]] std::vector<RegValue> missing_keys(const std::vector<RegValue>& values) const;
+    // Poprzednie wartości HKLM sprzed importu (do przywrócenia przy odinstalowaniu).
+    [[nodiscard]] std::vector<RegValue> previous_hklm(const std::vector<RegValue>& values) const;
     void write_log(const std::string& package_id, const std::vector<std::string>& lines) const;
 
     db::Database* db_;

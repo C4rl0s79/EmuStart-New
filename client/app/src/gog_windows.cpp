@@ -51,6 +51,10 @@ HKEY hive_of(const RegValue& v) {
     return v.hive == RegHive::hklm ? HKEY_LOCAL_MACHINE : HKEY_CURRENT_USER;
 }
 
+REGSAM reg_view(const RegValue& where) {
+    return where.hive != RegHive::hklm ? 0 : where.wow64 ? KEY_WOW64_32KEY : KEY_WOW64_64KEY;
+}
+
 fs::path known(REFKNOWNFOLDERID id) {
     PWSTR p = nullptr;
     fs::path out;
@@ -65,7 +69,7 @@ fs::path known(REFKNOWNFOLDERID id) {
 
 std::optional<RegValue> WindowsRegistry::read(const RegValue& where) {
     Key k;
-    const REGSAM view = where.hive == RegHive::hklm ? KEY_WOW64_32KEY : 0;
+    const REGSAM view = reg_view(where);
     if (RegOpenKeyExW(hive_of(where), wide(where.subkey).c_str(), 0, KEY_QUERY_VALUE | view, &k.h) !=
         ERROR_SUCCESS) {
         return std::nullopt;
@@ -145,7 +149,7 @@ bool WindowsRegistry::remove_user(const RegValue& where) {
 
 bool WindowsRegistry::key_exists(const RegValue& where) {
     Key k;
-    const REGSAM view = where.hive != RegHive::hklm ? 0 : where.wow64 ? KEY_WOW64_32KEY : KEY_WOW64_64KEY;
+    const REGSAM view = reg_view(where);
     return RegOpenKeyExW(hive_of(where), wide(where.subkey).c_str(), 0, KEY_QUERY_VALUE | view, &k.h) ==
            ERROR_SUCCESS;
 }

@@ -5,6 +5,48 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5c-38…5c-42 — długi sprzed 5c-35 z przeglądów Antigravity i audytu Copilota (2026-12-15)
+
+Źródła: drugi raport `antigravity-advisor` (Antigravity) i audyt Copilota (AUD-01…06); każde ustalenie sprawdzone w kodzie.
+Decyzje użytkownika 2026-12-15: `.lnk` z `Is64bit` akceptowane; zadanie startowe do wyboru w GUI (Wiedźmin 3:
+`bin\x64` i `bin\x64_dx12`); jedna sesja UAC przy „Graj” i odinstalowaniu; limit 10 min dla ukrytych programów
+administratora. Kolejność: od danych innych gier (5c-38). Każdy krok osobny PR z testami.
+
+| krok | problem (źródło) | naprawa |
+|---|---|---|
+| 5c-38 | odinstalowanie usuwa całe drzewo klucza HKLM `[-klucz]` (wspólny klucz wydawcy innej gry) | klucz usuwany tylko pusty (bez wartości i podkluczy), w es-elevate `RegDeleteKeyEx`, nie z pliku `.reg` |
+| 5c-38 | cofanie `setRegistry` w HKLM usuwa wartość zamiast przywrócić poprzednią | poprzednie wartości HKLM zapamiętane przed importem, przywracane |
+| 5c-38 | `WindowsRegistry::read` w HKLM zawsze w widoku 32-bit (`key_exists` wg `wow64`) | widok wg `wow64` |
+| 5c-38 | polecenie `reg` przyjmuje `drop_keys` także przy zapisie | `drop_keys` tylko przy usuwaniu |
+| 5c-39 | `CancelIoEx` bez czekania na zakończenie (potok sesji) | `GetOverlappedResult(…, TRUE)`, potem zamknięcie |
+| 5c-39 | potok sesji z domyślnym DACL | jawny DACL: bieżący użytkownik, Administratorzy, SYSTEM |
+| 5c-39 | `launch_elevated` z ukrytym oknem czeka bez limitu | 10 min dla ukrytych, potem błąd kroku (widoczne okna bez zmian) |
+| 5c-39 | wyjątki przy uszkodzonej bazie / odpowiedzi es-elevate (`to_number`, `stoi`, `json::parse`) | odczyt bez wyjątków, błąd kroku |
+| 5c-39 | „Graj” i odinstalowanie: kilka okien UAC | jedna sesja jak instalacja (5c-23) |
+| 5c-40 | AUD-01: `Server::stop` wraca przed końcem hashowania GOG (bez UAF — `std::async` czeka w destruktorze) | `stop` jawnie czeka (`join_pending`) |
+| 5c-40 | AUD-04: zamykanie potoku panelu: `sleep` + `join` bez limitu | I/O nakładane i zdarzenie zamknięcia, bez `sleep` |
+| 5c-40 | AUD-05: każde przekroczenie czasu DNS zostawia odłączony wątek | ograniczone wątki DNS z właścicielem w `HttpsClient` |
+| 5c-40 | AUD-03: pełna kolejka panelu gubi ramkę końcową zadania | najpierw wypadają ramki postępu |
+| 5c-41 | AUD-02: przerwane przenoszenie extras zostawia pliki w dwóch miejscach | przy błędzie przeniesione pliki wracają |
+| 5c-41 | AUD-06: pliki bez wiersza w bazie zostają w `store/` | GC usuwa pliki bez wiersza starsze niż trwające zapisy |
+| 5c-42 | „Graj” bierze pierwsze zadanie, finalizacja wpisuje do HKLM `EXE` zadanie `primary` (wbrew 5c-32) | jedna reguła dla obu |
+| 5c-42 | brak wyboru zadania startowego (Wiedźmin 3: DX11/DX12) | lista wariantów w szczegółach gry (pad), wybór zapamiętany na grę, „Graj” go używa |
+| 5c-42 | `.lnk` z warunkiem `Is64bit` pomijane | akceptowane (system 64-bit) |
+
+Najpierw test, naprawa tylko gdy pokaże błąd: `attrib +r` a odinstalowanie; „Napraw” po finalizacji przerwanej przed
+`done`; `installSDB` przed `removesdb.cmd`; `.info` bez limitu rozmiaru.
+
+**Czego NIE dotyka:** model zaufania UAC (`root` od klienta), UI poza wyborem zadania i komunikatami, narzędzia w
+Pythonie, wartość HKLM `EXE` po zmianie wyboru w GUI (zostaje reguła domyślna).
+
+**Wykonanie 5c-38 (2026-12-16):** gałąź `etap5/debt-fixes`. Usunięto `[-klucz]` z `reg_file`; usuwanie pustych kluczy
+HKLM przeniesione do `drop_empty_hklm_keys` (`RegQueryInfoKeyW` + `RegDeleteKeyExW` bez rekurencji, widok wg `wow64`,
+od najgłębszych podkluczy). Krok `hklm` zapisuje w `undo_json` poprzednie wartości (`prev`) i przy odinstalowaniu
+przywraca je zamiast usuwać. `WindowsRegistry::read` ujednolicone z `key_exists` (widok wg `wow64`). `es-elevate`
+odrzuca `drop_keys` przy `remove == false`. Lokalnie: build Debug, testy fast 727/727, `clang-tidy` na 4 zmienionych
+plikach `.cpp` (0 ostrzeżeń), linty sekretów/SQL/QML. **Niesprawdzone:** `drop_empty_hklm_keys` i `WindowsRegistry::read`
+na prawdziwym rejestrze HKLM Windows z podniesieniem UAC na żywo.
+
 ### Plan: 5c-35e — poprawki z niezależnego przeglądu 5c-35 (2026-12-15)
 
 Przegląd `antigravity-advisor` (tylko odczyt) gałęzi `etap5/install-sdb`; ustalenia sprawdzone w kodzie przed zmianą.

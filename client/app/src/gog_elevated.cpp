@@ -167,6 +167,9 @@ std::string handle_elevated_request(std::string_view request, const ElevatedHand
         if (!values || !keys || remove == nullptr || !remove->is_bool()) {
             return refuse("wpis rejestru spoza allowlisty");
         }
+        if (!remove->as_bool() && !keys->empty()) {
+            return refuse("drop_keys tylko przy usuwaniu");
+        }
         auto run = handlers.reg(*values, remove->as_bool(), *keys);
         if (!run) {
             return refuse(run.error().message);
