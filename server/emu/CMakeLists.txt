@@ -4,6 +4,7 @@ es_add_library(es_srv_emu
   SOURCES
     src/archive_extractor.cpp
     src/catalogs.cpp
+    src/dat_index.cpp
     src/rom_indexer.cpp
     src/rom_rules.cpp
   PUBLIC_LINK
@@ -14,6 +15,7 @@ es_add_library(es_srv_emu
     es::srv_infra
   TEST_SOURCES
     tests/test_catalogs.cpp
+    tests/test_dat_index.cpp
     tests/test_extract.cpp
     tests/test_rom_indexer.cpp)
 
