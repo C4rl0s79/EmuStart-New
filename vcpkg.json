@@ -15,6 +15,7 @@
         "turbojpeg"
       ]
     },
+    "libarchive",
     "libpng",
     "liblzma",
     "libsodium",

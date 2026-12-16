@@ -5,6 +5,27 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 6b-2 — izolowany ekstraktor archiwów `es-extract` na `libarchive` (2026-12-16)
+
+Drugi podetap Etapu 6b (ADR 0004 T-27): zastąpienie zewnętrznego `7zr.exe` własnym, izolowanym procesem `es-extract` opartym na `libarchive`.
+1. **Zależność `libarchive`:** dodanie `libarchive` do `vcpkg.json` oraz `find_package(LibArchive REQUIRED)` w `server/CMakeLists.txt`.
+2. **Proces `es-extract` (`server/helpers/extract/main.cpp`):**
+   - Tryby: `--version` (zgodność z dotychczasowym stubem), `list <archiwum>` (wypisuje JSON wpisów z rozmiarem i CRC), `extract <archiwum> <katalog_docelowy>` (z opcjonalnymi limitami `--max-bytes`, `--max-files`, `--max-ratio`).
+   - Zabezpieczenia T-27: własny zapis przez `safe_join` (blokada path traversal `..` i ścieżek bezwzględnych), odrzucanie symlinków, hardlinków, urządzeń i wpisów szyfrowanych, limity łącznego rozmiaru rozpakowanych danych, liczby plików i współczynnika kompresji (ochrona przed zip-bomb).
+3. **Wrapper serwera (`server/emu/include/es/srv/emu/archive_extractor.hpp`, `src/archive_extractor.cpp`):**
+   - Uruchamianie `es-extract` w izolowanym procesie (Windows Job Object z limitem pamięci i `KILL_ON_JOB_CLOSE`, `CREATE_NO_WINDOW`, timeout).
+4. **Testy (`server/emu/tests/test_extract.cpp`):**
+   - Poprawne rozpakowanie i listowanie archiwum ZIP, odrzucenie path traversal (`../evil.txt`), odrzucenie symlinków, przekroczenie limitu rozmiaru (`--max-bytes`) i liczby plików (`--max-files`).
+
+**Czego NIE dotyka:** Etapu 6a (Steam), klienta Qt/QML, indeksowania ROM-ów (`6b-3`), pobierania emulatorów (`6b-5`).
+
+**Wykonanie 6b-2 (2026-12-16):**
+- Dodano `libarchive` do `vcpkg.json` oraz `find_package(Threads REQUIRED)` / `find_package(LibArchive REQUIRED)` w `CMakeLists.txt` i `server/CMakeLists.txt`.
+- Zaimplementowano `es-extract` (`server/helpers/extract/main.cpp`) na `libarchive`: tryby `--version`, `list`, `extract`, `safe_join`, odrzucanie symlinków/hardlinków/urządzeń/szyfrowanych wpisów, limity `--max-bytes`, `--max-files`, `--max-ratio`.
+- Dodano wrapper `ArchiveExtractor` (`server/emu/src/archive_extractor.cpp`) uruchamiający `es-extract` w Windows Job Object (limit pamięci 512 MiB, `KILL_ON_JOB_CLOSE`, `CREATE_NO_WINDOW`, timeout) oraz testy `server/emu/tests/test_extract.cpp`.
+- Sprawdzone lokalnie: build `windows-msvc-debug`, `ctest -L fast` (740/740), `clang-format`, 5 lintów Python.
+- Nie sprawdzone lokalnie: `clang-tidy` (nowa zależność `libarchive` — sprawdza CI GitHub Actions) oraz build Release/ASan/Linux.
+
 ### Plan: 6b-1 — katalogi emulacji (systems.json, emulators.json, cores.json) i moduł `server/emu` (2026-12-16)
 
 Pierwszy podetap Etapu 6b (Etap 6a Steam odłożony decyzją użytkownika). Schemat bazy (`systems`, `emulators`, `cores`, `system_defaults`) istnieje już w `schema_0001.cpp`, więc migracja SQLite nie jest wymagana.
