@@ -8,6 +8,7 @@
 
 #include <array>
 #include <string>
+#include <thread>
 
 namespace es::srv::emu {
 
@@ -117,27 +118,32 @@ std::expected<RunOutput, std::string> run_isolated(const fs::path& exe, const st
     CloseHandle(h_err_w.h);
     h_err_w.h = nullptr;
 
-    const DWORD wait_ms = static_cast<DWORD>(std::max<std::int64_t>(1, timeout.count()));
-    const DWORD wr = WaitForSingleObject(proc.h, wait_ms);
-    if (wr == WAIT_TIMEOUT) {
-        TerminateJobObject(job.h, 1);
-        return std::unexpected("es-extract: przekroczono limit czasu");
-    }
-
+    // Odczyt stdout/stderr współbieżnie, żeby proces potomny nie zakleszczył się na pełnym buforze potoku.
     RunOutput res;
-    GetExitCodeProcess(proc.h, &res.exit_code);
     const auto drain = [](HANDLE h, std::string& dst) {
         std::array<char, 4096> buf{};
         DWORD got = 0;
         while (ReadFile(h, buf.data(), static_cast<DWORD>(buf.size()), &got, nullptr) != 0 && got > 0) {
-            dst.append(buf.data(), got);
-            if (dst.size() > std::size_t{16} * 1024U * 1024U) {
-                break;
+            if (dst.size() < std::size_t{16} * 1024U * 1024U) {
+                dst.append(buf.data(), got);
             }
         }
     };
-    drain(h_out_r.h, res.stdout_text);
-    drain(h_err_r.h, res.stderr_text);
+    std::thread t_out(drain, h_out_r.h, std::ref(res.stdout_text));
+    std::thread t_err(drain, h_err_r.h, std::ref(res.stderr_text));
+
+    const DWORD wait_ms = static_cast<DWORD>(std::max<std::int64_t>(1, timeout.count()));
+    const DWORD wr = WaitForSingleObject(proc.h, wait_ms);
+    if (wr == WAIT_TIMEOUT) {
+        TerminateJobObject(job.h, 1);
+        t_out.join();
+        t_err.join();
+        return std::unexpected("es-extract: przekroczono limit czasu");
+    }
+
+    GetExitCodeProcess(proc.h, &res.exit_code);
+    t_out.join();
+    t_err.join();
     return res;
 }
 

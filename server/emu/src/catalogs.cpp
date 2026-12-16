@@ -94,6 +94,12 @@ std::expected<SystemsCatalog, std::string> load_systems_json(std::string_view te
         if (!out.by_key.emplace(s.id, idx).second) {
             return std::unexpected("systems.json: zduplikowane id " + s.id);
         }
+        if (!s.libretro_db.empty()) {
+            out.by_key.try_emplace(lower_ascii(s.libretro_db), idx);
+        }
+        if (!s.launchbox_platform.empty()) {
+            out.by_key.try_emplace(lower_ascii(s.launchbox_platform), idx);
+        }
         if (const auto* aliases = o.if_contains("aliases"); aliases != nullptr && aliases->is_array()) {
             for (const json::value& a : aliases->as_array()) {
                 if (!a.is_string()) {

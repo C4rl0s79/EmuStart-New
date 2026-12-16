@@ -120,6 +120,17 @@ std::expected<IndexStats, std::string> index_rom_root(
     }
 
     IndexStats stats;
+    constexpr std::uint64_t kBatchSize = 1000;
+    std::optional<db::Transaction> tx;
+    {
+        auto first = db.begin();
+        if (!first) {
+            return std::unexpected("index_rom_root: begin failed");
+        }
+        tx.emplace(std::move(*first));
+    }
+    std::uint64_t in_batch = 0;
+
     std::error_code ec;
     const auto opts = fs::directory_options::skip_permission_denied;
     for (fs::recursive_directory_iterator it(root_path, opts, ec), end; !ec && it != end; it.increment(ec)) {
@@ -201,9 +212,36 @@ std::expected<IndexStats, std::string> index_rom_root(
             !upsert_path->bind_int(3, obj_id) || !upsert_path->bind_int(4, now_ms) || !upsert_path->step()) {
             return std::unexpected("index_rom_root: upsert_path failed");
         }
+        if (++in_batch >= kBatchSize) {
+            if (!tx->commit()) {
+                return std::unexpected("index_rom_root: batch commit failed");
+            }
+            tx.reset();
+            auto next = db.begin();
+            if (!next) {
+                return std::unexpected("index_rom_root: next batch begin failed");
+            }
+            tx.emplace(std::move(*next));
+            in_batch = 0;
+        }
         if (on_progress) {
             on_progress(stats.paths_seen, stats.objects_hashed);
         }
+    }
+
+    // Usunięcie znikniętych ścieżek z tego korzenia i oznaczenie osieroconych obiektów jako `missing` (ADR
+    // 0021).
+    auto del_missing = db.prepare("DELETE FROM root_file_paths WHERE root_id = ?1 AND seen_at < ?2");
+    if (!del_missing || !del_missing->bind_int(1, root_id) || !del_missing->bind_int(2, now_ms) ||
+        !del_missing->step()) {
+        return std::unexpected("index_rom_root: delete missing paths failed");
+    }
+    if (!db.execute("UPDATE file_objects SET state = 'missing' WHERE state <> 'missing' AND NOT EXISTS "
+                    "(SELECT 1 FROM root_file_paths r WHERE r.object_id = file_objects.id)")) {
+        return std::unexpected("index_rom_root: mark missing objects failed");
+    }
+    if (!tx->commit()) {
+        return std::unexpected("index_rom_root: final commit failed");
     }
     return stats;
 }

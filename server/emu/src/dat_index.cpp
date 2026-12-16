@@ -50,16 +50,23 @@ std::string unescape_xml(std::string_view s) {
 
 std::string xml_attr(std::string_view tag, std::string_view key) {
     const std::string pat = std::string(key) + "=\"";
-    const auto pos = tag.find(pat);
-    if (pos == std::string_view::npos) {
-        return {};
+    std::size_t search_from = 0;
+    while (search_from < tag.size()) {
+        const auto pos = tag.find(pat, search_from);
+        if (pos == std::string_view::npos) {
+            return {};
+        }
+        if (pos > 0 && std::isspace(static_cast<unsigned char>(tag[pos - 1])) != 0) {
+            const std::size_t start = pos + pat.size();
+            const auto end = tag.find('"', start);
+            if (end == std::string_view::npos) {
+                return {};
+            }
+            return unescape_xml(tag.substr(start, end - start));
+        }
+        search_from = pos + 1;
     }
-    const std::size_t start = pos + pat.size();
-    const auto end = tag.find('"', start);
-    if (end == std::string_view::npos) {
-        return {};
-    }
-    return unescape_xml(tag.substr(start, end - start));
+    return {};
 }
 
 std::optional<std::uint64_t> parse_dec(std::string_view s) {
@@ -166,6 +173,17 @@ std::expected<std::int64_t, std::string> load_dat_to_db(db::Database& db, api::D
                                                         std::string_view xml_text, std::int64_t now_ms) {
     const auto entries = parse_logiqx_dat(xml_text);
     const crypto::Sha256Digest digest = crypto::sha256(xml_text);
+
+    // Idempotentność: ten sam DAT dla tego samego systemu nie tworzy duplikatu.
+    {
+        auto existing = db.prepare("SELECT id FROM dat_sources WHERE system_id = ?1 AND sha256 = ?2 LIMIT 1");
+        if (existing && existing->bind_text(1, system_id) &&
+            existing->bind_blob(2, std::as_bytes(std::span(digest)))) {
+            if (auto r = existing->step(); r && *r) {
+                return existing->column_int(0);
+            }
+        }
+    }
 
     auto tx = db.begin();
     if (!tx) {
