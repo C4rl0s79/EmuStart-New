@@ -293,7 +293,7 @@ struct Server::Impl {
             *auth, library, games, media, packages,
             http::ServerIdentity{server_id, cfg.name, std::string(common::kVersion), tls.spki_sha256,
                                  cfg.hosts},
-            [this] { return now(); });
+            [this] { return now(); }, &db);
         hub = std::make_unique<http::EventHub>(*auth, library_store, http::EventHubOptions{},
                                                [this] { return now(); });
         hub->set_jobs(&jobs);  // postęp zadań dla panelu lokalnego

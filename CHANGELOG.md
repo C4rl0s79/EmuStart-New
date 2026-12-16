@@ -5,6 +5,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 6b-6 — API runtime, wariantów ROM i preferencji konta (2026-12-17)
+
+Szósty podetap Etapu 6b (ADR 0018, ADR 0021):
+1. **`RuntimeService` (`server/emu/include/es/srv/emu/runtime_service.hpp`, `src/runtime_service.cpp`):**
+   - `list_runtime_packages(db)` — wszystkie pakiety `bios_set`, `emulator`, `emu_core` w wersji `current` (kolejność: BIOS-y, potem emulatory i rdzenie, ADR 0018).
+   - `get_user_prefs` / `put_user_prefs` na tabeli `user_prefs` (domyślne regiony `Europe → World → USA → Japan`).
+   - `set_game_variant_choice` na tabeli `user_variant_choice` oraz `resolve_game_runtime` (wybór wariantu wg żądania / wyboru konta / preferencji + pakiety `rom:`, `emu:`, `core:`, `bios:`).
+2. **Podpięcie 5 tras HTTP w `server/http/src/http.cpp`:**
+   - `GET /runtime/packages`, `GET /games/{id}/runtime`, `PUT /me/games/{id}/variant`, `GET /me/preferences`, `PUT /me/preferences`.
+3. **Testy (`server/emu/tests/test_runtime_service.cpp`):**
+   - Kolejność `list_runtime_packages`, zapis/odczyt `user_prefs`, wybór wariantu i `resolve_game_runtime`.
+
+**Czego NIE dotyka:** Etapu 6a (Steam), klienta Qt/QML (`6b-7`, `6b-8`), istniejących tras GOG.
+
+**Wykonanie 6b-6 (2026-12-17):** Zaimplementowano `runtime_service.hpp/cpp` (`list_runtime_packages`, `get_user_emu_prefs`, `put_user_emu_prefs`, `set_game_variant_choice`, `resolve_game_runtime`), podpięto 5 tras w `server/http/src/http.cpp` i przekazano `&db` w `server/main/src/server.cpp`. Zweryfikowano: kompilacja `es_srv_emu_tests`, `es_srv_http_tests`, `es-server`, `ctest -R es_srv_emu` (12/12 PASS) i `ctest -R es_srv_http` (37/37 PASS). Nie sprawdzono: testu E2E przez TLS z prawdziwym klientem (zaplanowane po 6b-7/6b-8).
+
 ### Plan: 6b-5 — weryfikacja wydań emulatorów, reguły stanów zapisu i `BiosStore` (2026-12-16)
 
 Piąty podetap Etapu 6b (ADR 0004, ADR 0017):
