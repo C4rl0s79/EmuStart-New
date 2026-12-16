@@ -7,6 +7,7 @@
 #include "es/api/dto.hpp"
 #include "es/api/enums.hpp"
 #include "es/api/routes.hpp"
+#include "es/db/sqlite.hpp"
 #include "es/srv/app/auth.hpp"
 #include "es/srv/app/games.hpp"
 #include "es/srv/app/library.hpp"
@@ -83,7 +84,7 @@ class Dispatcher {
 public:
     Dispatcher(app::AuthService& auth, app::LibraryService& library, app::GameService& games,
                app::MediaService& media, app::PackageService& packages, ServerIdentity identity,
-               std::function<app::UnixMs()> now);
+               std::function<app::UnixMs()> now, db::Database* emu_db = nullptr);
 
     // `stream` podany: trasa z treścią z pliku zostawia w nim wycinek, a odpowiedź ma tylko nagłówki z
     // `Content-Length`. Bez niego wycinek trafia do treści odpowiedzi.
@@ -113,6 +114,7 @@ private:
     std::map<app::Id, std::pair<std::int64_t, int>> updates_rate_;
     ServerIdentity identity_;
     std::function<app::UnixMs()> now_;
+    db::Database* emu_db_ = nullptr;
 };
 
 }  // namespace es::srv::http

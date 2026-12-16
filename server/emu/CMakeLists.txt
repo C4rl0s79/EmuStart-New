@@ -9,6 +9,7 @@ es_add_library(es_srv_emu
     src/release_verifier.cpp
     src/rom_indexer.cpp
     src/rom_rules.cpp
+    src/runtime_service.cpp
   PUBLIC_LINK
     es::api
     es::common
@@ -20,7 +21,8 @@ es_add_library(es_srv_emu
     tests/test_dat_index.cpp
     tests/test_extract.cpp
     tests/test_release_bios.cpp
-    tests/test_rom_indexer.cpp)
+    tests/test_rom_indexer.cpp
+    tests/test_runtime_service.cpp)
 
 if(ES_BUILD_TESTS)
   target_compile_definitions(es_srv_emu_tests PRIVATE
