@@ -522,6 +522,19 @@ ClientResult<void> GameActions::repair(const GameView& game, const InstallOption
     }
     GogInstallInfo info;
     info.product_id = pkg->substr(4);
+    info.title = game.details.title;
+    if (auto installed = installer_->installed(*pkg)) {
+        info.app = installer_->dir_of(installed->first);
+    }
+    if (auto saved = installer_->selection(*pkg); saved && *saved) {
+        info.language = (*saved)->primary_language;
+    }
+    if (auto tasks = launcher_->tasks(*pkg); tasks && !tasks->empty()) {
+        const LaunchTask& t = tasks->front();
+        info.exe = t.path;
+        info.arguments = t.arguments;
+        info.working_dir = t.working_dir;
+    }
     auto done = finalizer_->finalize(*pkg, info);  // zakończona finalizacja: tylko czekające wpisy HKLM
     if (!done) {
         return std::unexpected(std::move(done.error()));

@@ -753,6 +753,11 @@ ClientResult<void> PackageInstaller::uninstall(const std::string& package_id) {
         if (f.has_flag(api::FileFlag::keep)) {
             continue;
         }
+        // 5c-43: pliki oznaczone przez skrypt gry `attrib +r` muszą dać się usunąć przy odinstalowaniu.
+        if (const DWORD attrs = GetFileAttributesW(target.c_str());
+            attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_READONLY) != 0) {
+            SetFileAttributesW(target.c_str(), attrs & ~FILE_ATTRIBUTE_READONLY);
+        }
         fs::remove(target, ec);
         if (ec) {
             return fail(ClientErrc::disk, "usuwanie " + f.path + ": " + es::common::error_text(ec));

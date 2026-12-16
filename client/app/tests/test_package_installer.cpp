@@ -348,3 +348,15 @@ TEST_CASE("5c-41 AUD-02: blad relocate cofa przeniesione pliki do starego katalo
     CHECK(fs::exists(c.game() / "b.txt"));
     CHECK_FALSE(fs::exists(c.root.root / "extras" / "Gra" / "a.txt"));
 }
+
+TEST_CASE("5c-43: uninstall usuwa plik z atrybutem FILE_ATTRIBUTE_READONLY", "[fast][client]") {
+    Fixture f;
+    publish(f);
+    fs::create_directories(f.dir.path / "klient" / "data");
+    Client c(f);
+    REQUIRE_OK(c.installer.install("gog:7", "games/Gra", {}));
+    const fs::path ro = c.game() / "docs" / "readme.txt";
+    REQUIRE(SetFileAttributesW(ro.c_str(), FILE_ATTRIBUTE_READONLY) != 0);
+    REQUIRE_OK(c.installer.uninstall("gog:7"));
+    CHECK_FALSE(fs::exists(ro));
+}

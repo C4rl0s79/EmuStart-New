@@ -277,8 +277,16 @@ ClientResult<std::vector<LaunchTask>> Launcher::tasks(const std::string& package
             !f.path.ends_with(".info")) {
             continue;
         }
-        std::ifstream in(dir / common::path_of(f.path), std::ios::binary);
-        const std::string body{std::istreambuf_iterator<char>(in), {}};
+        std::ifstream in(dir / common::path_of(f.path), std::ios::binary | std::ios::ate);
+        const auto size = in ? in.tellg() : std::streampos(-1);
+        if (size < 0 || static_cast<std::size_t>(size) > kMaxScriptBytes) {
+            continue;
+        }
+        std::string body(static_cast<std::size_t>(size), '\0');
+        in.seekg(0);
+        if (!in.read(body.data(), size)) {
+            continue;
+        }
         const std::string pid = f.path.substr(8, f.path.size() - 8 - 5);
         for (LaunchTask& t : play_tasks_of(body)) {
             if (!lower(t.path).ends_with(".lnk")) {
