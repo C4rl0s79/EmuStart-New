@@ -3,8 +3,10 @@ es_add_library(es_srv_emu
   ALIAS es::srv_emu
   SOURCES
     src/archive_extractor.cpp
+    src/bios_store.cpp
     src/catalogs.cpp
     src/dat_index.cpp
+    src/release_verifier.cpp
     src/rom_indexer.cpp
     src/rom_rules.cpp
   PUBLIC_LINK
@@ -17,6 +19,7 @@ es_add_library(es_srv_emu
     tests/test_catalogs.cpp
     tests/test_dat_index.cpp
     tests/test_extract.cpp
+    tests/test_release_bios.cpp
     tests/test_rom_indexer.cpp)
 
 if(ES_BUILD_TESTS)
