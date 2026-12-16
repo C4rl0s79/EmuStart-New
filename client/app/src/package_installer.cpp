@@ -689,10 +689,19 @@ ClientResult<void> PackageInstaller::relocate(const std::string& package_id, con
             return safe;
         }
     }
-    // shortcut: przerwanie w połowie zostawia część plików w starym katalogu (wpis wskazuje stary); NAPRAW
-    // gry ich nie odzyska, ponowne pobranie extras tak.
+    // AUD-02: zapamiętujemy przeniesione pliki, żeby przy błędzie cofnąć je do starego katalogu.
+    std::vector<std::pair<fs::path, fs::path>> moved;
     std::vector<fs::path> parents;
     std::error_code ec;
+    const auto rollback = [&] {
+        for (auto it = moved.rbegin(); it != moved.rend(); ++it) {
+            std::error_code rec;
+            fs::create_directories(it->first.parent_path(), rec);
+            fs::rename(it->second, it->first, rec);
+            remove_empty_parents(it->second.parent_path(), to);
+        }
+        remove_empty_parents(to, to);
+    };
     for (const mf::File& f : pkg->second.files) {
         const fs::path src = file_in(from, f.path);
         const fs::path dst = file_in(to, f.path);
@@ -703,8 +712,10 @@ ClientResult<void> PackageInstaller::relocate(const std::string& package_id, con
         fs::create_directories(dst.parent_path(), ec);
         fs::rename(src, dst, ec);
         if (ec) {
+            rollback();
             return fail(ClientErrc::disk, "przenoszenie " + f.path + ": " + es::common::error_text(ec));
         }
+        moved.emplace_back(src, dst);
     }
     parents.push_back(from);
     std::ranges::sort(parents, [](const fs::path& a, const fs::path& b) {
@@ -714,6 +725,7 @@ ClientResult<void> PackageInstaller::relocate(const std::string& package_id, con
         remove_empty_parents(p, from);
     }
     if (auto r = store_.set_rel_dir(package_id, rel_dir); !r) {
+        rollback();
         return from_db(r.error());
     }
     return {};

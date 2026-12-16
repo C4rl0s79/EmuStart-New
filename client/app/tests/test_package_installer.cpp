@@ -332,3 +332,19 @@ TEST_CASE("Etap 5-0: chunk ponad 16 MiB przez domyslne opcje sesji", "[fast][cli
     REQUIRE_OK(c.installer.install("gog:7", "games/Gra", {}));
     CHECK(fs::file_size(c.game() / "duzy.bin") == big.size());
 }
+
+TEST_CASE("5c-41 AUD-02: blad relocate cofa przeniesione pliki do starego katalogu", "[fast][client]") {
+    Fixture f;
+    es_cli_test::publish(f, {{"a.txt", {"aaa"}}, {"b.txt", {"bbb"}}}, "1");
+    fs::create_directories(f.dir.path / "klient" / "data");
+    Client c(f);
+    REQUIRE_OK(c.installer.install("gog:7", "games/Gra", {}));
+    // Katalog o nazwie docelowego pliku `b.txt` zablokuje `fs::rename` drugiego pliku.
+    const fs::path blocker = c.root.root / "extras" / "Gra" / "b.txt";
+    fs::create_directories(blocker);
+    std::ofstream(blocker / "zajety.tmp", std::ios::binary) << "x";
+    CHECK_FALSE(c.installer.relocate("gog:7", "extras/Gra").has_value());
+    CHECK(fs::exists(c.game() / "a.txt"));  // pierwszy plik wrócił na miejsce
+    CHECK(fs::exists(c.game() / "b.txt"));
+    CHECK_FALSE(fs::exists(c.root.root / "extras" / "Gra" / "a.txt"));
+}
