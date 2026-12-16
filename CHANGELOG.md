@@ -5,6 +5,25 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 6b-4 — parser DAT (No-Intro / Redump / MAME XML) i `RomIdentity` (2026-12-16)
+
+Czwarty podetap Etapu 6b (ADR 0005):
+1. **Parser Logiqx XML DAT (`server/emu/include/es/srv/emu/dat_index.hpp`, `src/dat_index.cpp`):**
+   - Obsługa `<game>` / `<machine>` (`name`, `cloneof`), `<serial>`, `<rom>` (`size`, `crc`, `sha1`) dla No-Intro, Redump i MAME/FBNeo.
+   - Ładowanie do tabel `dat_sources` i `dat_entries` (z SHA-256 pliku DAT).
+2. **Rozstrzyganie tożsamości (`resolve_rom_identity`):**
+   - Kolejność wg ADR 0005: `dat_sha1` → `dat_crc32_size` → `arcade_set` → `disc_serial` → `file_sha256` → `name`, wyłącznie na sumach w bazie bez ponownego czytania plików.
+3. **Testy (`server/emu/tests/test_dat_index.cpp`):**
+   - Parsowanie XML No-Intro/Redump/MAME, ładowanie do SQLite, priorytet wszystkich 6 metod `RomIdentityMethod`.
+
+**Czego NIE dotyka:** Etapu 6a (Steam), klienta Qt/QML, pobierania emulatorów (`6b-5`).
+
+**Wykonanie 6b-4 (2026-12-16):**
+- Zaimplementowano parser Logiqx XML DAT (`parse_logiqx_dat`) oraz `load_dat_to_db` i `resolve_rom_identity` (`dat_sha1` → `dat_crc32_size` → `arcade_set` → `disc_serial` → `file_sha256` → `name`) w `server/emu/src/dat_index.cpp`.
+- Dodano test `server/emu/tests/test_dat_index.cpp` sprawdzający parsowanie XML i wszystkie 6 metod priorytetu `RomIdentityMethod`.
+- Sprawdzone lokalnie: build `windows-msvc-debug`, `ctest -L fast` (744/744), `clang-format`, 5 lintów Python.
+- Nie sprawdzone lokalnie: `clang-tidy` (sprawdza CI GitHub Actions) oraz build Release/ASan/Linux.
+
 ### Plan: 6b-3 — reguły ROM (EmuStartNXT) i indekser plików NTFS `FileIdInfo` (2026-12-16)
 
 Trzeci podetap Etapu 6b (ADR 0005, 0016, 0021):
