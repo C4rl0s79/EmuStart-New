@@ -1,0 +1,217 @@
+#include "es/srv/emu/archive_extractor.hpp"
+
+#include "es/common/path.hpp"
+
+#include <windows.h>
+// po windows.h
+#include <boost/json.hpp>
+
+#include <array>
+#include <string>
+
+namespace es::srv::emu {
+
+namespace {
+
+namespace fs = std::filesystem;
+namespace json = boost::json;
+
+std::wstring quote_arg(const std::wstring& s) {
+    std::wstring out = L"\"";
+    for (const wchar_t c : s) {
+        if (c == L'"') {
+            out += L"\\\"";
+        } else {
+            out += c;
+        }
+    }
+    out += L'"';
+    return out;
+}
+
+struct Handle {
+    HANDLE h = nullptr;
+    ~Handle() {
+        if (h != nullptr) {
+            CloseHandle(h);
+        }
+    }
+    Handle() = default;
+    explicit Handle(HANDLE v) : h(v) {}
+    Handle(const Handle&) = delete;
+    Handle& operator=(const Handle&) = delete;
+};
+
+struct RunOutput {
+    DWORD exit_code = 1;
+    std::string stdout_text;
+    std::string stderr_text;
+};
+
+std::expected<RunOutput, std::string> run_isolated(const fs::path& exe, const std::wstring& cmdline,
+                                                   std::chrono::milliseconds timeout) {
+    SECURITY_ATTRIBUTES sa{};
+    sa.nLength = sizeof sa;
+    sa.bInheritHandle = TRUE;
+
+    HANDLE out_r = nullptr;
+    HANDLE out_w = nullptr;
+    HANDLE err_r = nullptr;
+    HANDLE err_w = nullptr;
+    if (CreatePipe(&out_r, &out_w, &sa, 0) == 0 || CreatePipe(&err_r, &err_w, &sa, 0) == 0) {
+        if (out_r != nullptr)
+            CloseHandle(out_r);
+        if (out_w != nullptr)
+            CloseHandle(out_w);
+        if (err_r != nullptr)
+            CloseHandle(err_r);
+        if (err_w != nullptr)
+            CloseHandle(err_w);
+        return std::unexpected("es-extract: CreatePipe failed");
+    }
+    Handle h_out_r(out_r);
+    Handle h_out_w(out_w);
+    Handle h_err_r(err_r);
+    Handle h_err_w(err_w);
+    SetHandleInformation(h_out_r.h, HANDLE_FLAG_INHERIT, 0);
+    SetHandleInformation(h_err_r.h, HANDLE_FLAG_INHERIT, 0);
+
+    Handle job(CreateJobObjectW(nullptr, nullptr));
+    if (job.h == nullptr) {
+        return std::unexpected("es-extract: CreateJobObjectW failed");
+    }
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION jli{};
+    jli.BasicLimitInformation.LimitFlags =
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+    jli.ProcessMemoryLimit = std::size_t{512} * 1024U * 1024U;  // 512 MiB
+    if (SetInformationJobObject(job.h, JobObjectExtendedLimitInformation, &jli, sizeof jli) == 0) {
+        return std::unexpected("es-extract: SetInformationJobObject failed");
+    }
+
+    STARTUPINFOW si{};
+    si.cb = sizeof si;
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdOutput = h_out_w.h;
+    si.hStdError = h_err_w.h;
+    si.hStdInput = nullptr;
+
+    PROCESS_INFORMATION pi{};
+    std::wstring mutable_cmd = cmdline;
+    const BOOL ok = CreateProcessW(exe.c_str(), mutable_cmd.data(), nullptr, nullptr, TRUE,
+                                   CREATE_NO_WINDOW | CREATE_SUSPENDED, nullptr, nullptr, &si, &pi);
+    if (ok == 0) {
+        return std::unexpected("es-extract: CreateProcessW failed");
+    }
+    Handle proc(pi.hProcess);
+    Handle thr(pi.hThread);
+
+    if (AssignProcessToJobObject(job.h, proc.h) == 0) {
+        TerminateProcess(proc.h, 1);
+        return std::unexpected("es-extract: AssignProcessToJobObject failed");
+    }
+    ResumeThread(thr.h);
+
+    // Zamykamy końce zapisu po naszej stronie, żeby ReadFile dostał EOF po końcu procesu.
+    CloseHandle(h_out_w.h);
+    h_out_w.h = nullptr;
+    CloseHandle(h_err_w.h);
+    h_err_w.h = nullptr;
+
+    const DWORD wait_ms = static_cast<DWORD>(std::max<std::int64_t>(1, timeout.count()));
+    const DWORD wr = WaitForSingleObject(proc.h, wait_ms);
+    if (wr == WAIT_TIMEOUT) {
+        TerminateJobObject(job.h, 1);
+        return std::unexpected("es-extract: przekroczono limit czasu");
+    }
+
+    RunOutput res;
+    GetExitCodeProcess(proc.h, &res.exit_code);
+    const auto drain = [](HANDLE h, std::string& dst) {
+        std::array<char, 4096> buf{};
+        DWORD got = 0;
+        while (ReadFile(h, buf.data(), static_cast<DWORD>(buf.size()), &got, nullptr) != 0 && got > 0) {
+            dst.append(buf.data(), got);
+            if (dst.size() > std::size_t{16} * 1024U * 1024U) {
+                break;
+            }
+        }
+    };
+    drain(h_out_r.h, res.stdout_text);
+    drain(h_err_r.h, res.stderr_text);
+    return res;
+}
+
+}  // namespace
+
+std::expected<std::vector<ArchiveEntry>, std::string> ArchiveExtractor::list(
+    const fs::path& archive_path, std::chrono::milliseconds timeout) const {
+    const std::wstring cmd = quote_arg(exe_.wstring()) + L" list " + quote_arg(archive_path.wstring());
+    auto run = run_isolated(exe_, cmd, timeout);
+    if (!run) {
+        return std::unexpected(std::move(run.error()));
+    }
+    if (run->exit_code != 0) {
+        return std::unexpected(run->stderr_text.empty() ? "es-extract list failed" : run->stderr_text);
+    }
+    boost::system::error_code ec;
+    const json::value doc = json::parse(run->stdout_text, ec);
+    if (ec || !doc.is_array()) {
+        return std::unexpected("es-extract list: nieprawidłowy JSON");
+    }
+    std::vector<ArchiveEntry> out;
+    for (const json::value& item : doc.as_array()) {
+        if (!item.is_object()) {
+            continue;
+        }
+        const auto& o = item.as_object();
+        ArchiveEntry e;
+        if (const auto* p = o.if_contains("path"); p != nullptr && p->is_string()) {
+            e.path = std::string(p->as_string());
+        }
+        if (const auto* s = o.if_contains("size"); s != nullptr && s->is_int64() && s->as_int64() >= 0) {
+            e.size = static_cast<std::uint64_t>(s->as_int64());
+        }
+        if (const auto* d = o.if_contains("is_dir"); d != nullptr && d->is_bool()) {
+            e.is_dir = d->as_bool();
+        }
+        out.push_back(std::move(e));
+    }
+    return out;
+}
+
+std::expected<ExtractStats, std::string> ArchiveExtractor::extract(const fs::path& archive_path,
+                                                                   const fs::path& dest_dir,
+                                                                   const ExtractLimits& limits) const {
+    const std::wstring cmd = quote_arg(exe_.wstring()) + L" extract " + quote_arg(archive_path.wstring()) +
+                             L" " + quote_arg(dest_dir.wstring()) + L" --max-bytes " +
+                             std::to_wstring(limits.max_bytes) + L" --max-files " +
+                             std::to_wstring(limits.max_files) + L" --max-ratio " +
+                             std::to_wstring(limits.max_ratio);
+    auto run = run_isolated(exe_, cmd, limits.timeout);
+    if (!run) {
+        return std::unexpected(std::move(run.error()));
+    }
+    if (run->exit_code != 0) {
+        return std::unexpected(run->stderr_text.empty() ? "es-extract extract failed" : run->stderr_text);
+    }
+    boost::system::error_code ec;
+    const json::value doc = json::parse(run->stdout_text, ec);
+    if (ec || !doc.is_object()) {
+        return std::unexpected("es-extract extract: nieprawidłowy JSON");
+    }
+    ExtractStats st;
+    const auto& o = doc.as_object();
+    if (const auto* f = o.if_contains("files"); f != nullptr && f->is_uint64()) {
+        st.files = f->as_uint64();
+    } else if (f != nullptr && f->is_int64() && f->as_int64() >= 0) {
+        st.files = static_cast<std::uint64_t>(f->as_int64());
+    }
+    if (const auto* b = o.if_contains("bytes"); b != nullptr && b->is_uint64()) {
+        st.bytes = b->as_uint64();
+    } else if (b != nullptr && b->is_int64() && b->as_int64() >= 0) {
+        st.bytes = static_cast<std::uint64_t>(b->as_int64());
+    }
+    return st;
+}
+
+}  // namespace es::srv::emu
