@@ -126,7 +126,16 @@ TEST_CASE("Sesja podniesienia: odpowiedz spoza kontraktu to blad, nie sukces",
     CHECK(decode_redist_reply("{}").kind == RedistOutcome::Kind::failed);
     CHECK(decode_redist_reply(R"({"ok":true,"kind":"zrobione","exit":0,"note":""})").kind ==
           RedistOutcome::Kind::failed);
+    CHECK(decode_redist_reply(R"({"ok":true,"kind":"done","exit":-1,"note":""})").kind ==
+          RedistOutcome::Kind::failed);
+    CHECK(decode_redist_reply(R"({"ok":true,"kind":"done","exit":1.5,"note":""})").kind ==
+          RedistOutcome::Kind::failed);
+    CHECK(decode_redist_reply(R"({"ok":true,"kind":"done","exit":999999999999,"note":""})").kind ==
+          RedistOutcome::Kind::failed);
     CHECK_FALSE(decode_reg_reply(R"({"ok":true,"launched":"tak","exit":0,"error":0})").has_value());
+    CHECK_FALSE(decode_reg_reply(R"({"ok":true,"launched":true,"exit":-1,"error":0})").has_value());
+    CHECK_FALSE(decode_reg_reply(R"({"ok":true,"launched":true,"exit":0,"error":1.5})").has_value());
+    CHECK_FALSE(decode_reg_reply(R"({"ok":true,"launched":true,"exit":0,"error":999999999999})").has_value());
 }
 
 TEST_CASE("Sesja podniesienia: nazwa potoku od klienta przechodzi sprawdzenie es-elevate",

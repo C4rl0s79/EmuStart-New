@@ -221,6 +221,20 @@ std::string handle_elevated_request(std::string_view request, const ElevatedHand
     return refuse("nieznana operacja");
 }
 
+std::optional<std::uint32_t> u32_of(const json::value* v) {
+    if (v == nullptr) {
+        return std::nullopt;
+    }
+    if (const auto* u = v->if_uint64(); u != nullptr && *u <= std::numeric_limits<std::uint32_t>::max()) {
+        return static_cast<std::uint32_t>(*u);
+    }
+    if (const auto* i = v->if_int64();
+        i != nullptr && *i >= 0 && *i <= std::numeric_limits<std::uint32_t>::max()) {
+        return static_cast<std::uint32_t>(*i);
+    }
+    return std::nullopt;
+}
+
 RedistOutcome decode_redist_reply(std::string_view reply) {
     boost::system::error_code ec;
     const json::value parsed = json::parse(reply, ec);
@@ -234,14 +248,13 @@ RedistOutcome decode_redist_reply(std::string_view reply) {
         return {RedistOutcome::Kind::rejected, 0, "es-elevate: " + std::string(why ? *why : "odmowa")};
     }
     const json::string* kind = text_of(*o, "kind");
-    const json::value* exit = o->if_contains("exit");
+    const auto exit = u32_of(o->if_contains("exit"));
     const json::string* note = text_of(*o, "note");
     const auto k = kind != nullptr ? std::ranges::find(kKinds, std::string_view(*kind)) : kKinds.end();
-    if (k == kKinds.end() || exit == nullptr || !exit->is_number() || note == nullptr) {
+    if (k == kKinds.end() || !exit || note == nullptr) {
         return {RedistOutcome::Kind::failed, 0, "odpowiedź es-elevate nieczytelna"};
     }
-    return {static_cast<RedistOutcome::Kind>(k - kKinds.begin()), exit->to_number<std::uint32_t>(),
-            std::string(*note)};
+    return {static_cast<RedistOutcome::Kind>(k - kKinds.begin()), *exit, std::string(*note)};
 }
 
 ClientResult<ElevatedRun> decode_reg_reply(std::string_view reply) {
@@ -260,14 +273,12 @@ ClientResult<ElevatedRun> decode_reg_reply(std::string_view reply) {
         return bad("es-elevate: " + std::string(why ? *why : "odmowa"));
     }
     const json::value* launched = o->if_contains("launched");
-    const json::value* exit = o->if_contains("exit");
-    const json::value* error = o->if_contains("error");
-    if (launched == nullptr || !launched->is_bool() || exit == nullptr || !exit->is_number() ||
-        error == nullptr || !error->is_number()) {
+    const auto exit = u32_of(o->if_contains("exit"));
+    const auto error = u32_of(o->if_contains("error"));
+    if (launched == nullptr || !launched->is_bool() || !exit || !error) {
         return bad("odpowiedź es-elevate nieczytelna");
     }
-    return ElevatedRun{launched->as_bool(), exit->to_number<std::uint32_t>(),
-                       error->to_number<std::uint32_t>()};
+    return ElevatedRun{launched->as_bool(), *exit, *error};
 }
 
 }  // namespace es::cli::app

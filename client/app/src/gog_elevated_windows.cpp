@@ -4,8 +4,10 @@
 #include "es/crypto/hex.hpp"
 #include "es/crypto/random.hpp"
 
-#include <shellapi.h>
 #include <windows.h>
+// po windows.h
+#include <sddl.h>
+#include <shellapi.h>
 
 #include <algorithm>
 #include <array>
@@ -22,6 +24,35 @@ namespace fs = std::filesystem;
 
 constexpr DWORD kConnectMs = 60'000;  // po zgodzie w UAC `es-elevate` łączy się od razu
 constexpr std::wstring_view kPipePrefix = L"\\\\.\\pipe\\emustart-elevate-";
+
+// Jawny DACL potoku sesji (5c-39): tylko SYSTEM, Administratorzy i bieżący użytkownik.
+PSECURITY_DESCRIPTOR pipe_security_descriptor() {
+    HANDLE token = nullptr;
+    if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token) == 0) {
+        return nullptr;
+    }
+    DWORD size = 0;
+    GetTokenInformation(token, TokenUser, nullptr, 0, &size);
+    std::vector<BYTE> buf(size);
+    const bool ok = size > 0 && GetTokenInformation(token, TokenUser, buf.data(), size, &size) != 0;
+    CloseHandle(token);
+    if (!ok) {
+        return nullptr;
+    }
+    LPWSTR sid_str = nullptr;
+    const auto* user = reinterpret_cast<const TOKEN_USER*>(buf.data());  // NOLINT
+    if (ConvertSidToStringSidW(user->User.Sid, &sid_str) == 0 || sid_str == nullptr) {
+        return nullptr;
+    }
+    const std::wstring sddl = L"D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;" + std::wstring(sid_str) + L")";
+    LocalFree(sid_str);
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    if (ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1, &sd, nullptr) ==
+        0) {
+        return nullptr;
+    }
+    return sd;
+}
 
 std::wstring wide(std::string_view s) {
     if (s.empty()) {
@@ -148,10 +179,17 @@ std::unique_ptr<ElevatedSession> ElevatedSession::open(const fs::path& helper) {
         return s;
     }
     const std::wstring name = std::wstring(kPipePrefix) + wide(*token);
+    PSECURITY_DESCRIPTOR sd = pipe_security_descriptor();
+    if (sd == nullptr) {
+        s->failure_ = "zabezpieczenie potoku sesji";
+        return s;
+    }
+    SECURITY_ATTRIBUTES sa{sizeof(sa), sd, FALSE};
     HANDLE pipe = CreateNamedPipeW(
         name.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE | FILE_FLAG_OVERLAPPED,
         PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, 1, 65536, 65536, 0,
-        nullptr);
+        &sa);
+    LocalFree(sd);
     if (pipe == INVALID_HANDLE_VALUE) {
         s->failure_ = "potok sesji nie powstał";
         return s;
@@ -187,6 +225,7 @@ std::unique_ptr<ElevatedSession> ElevatedSession::open(const fs::path& helper) {
         connected = w == WAIT_OBJECT_0 && GetOverlappedResult(pipe, &ov, &n, FALSE) != 0;
         if (!connected) {
             CancelIoEx(pipe, &ov);
+            GetOverlappedResult(pipe, &ov, &n, TRUE);
         }
     }
     CloseHandle(ov.hEvent);

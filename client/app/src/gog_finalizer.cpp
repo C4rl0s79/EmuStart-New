@@ -174,9 +174,19 @@ std::optional<RegValue> reg_of(const json::value& j) {
     r.type = static_cast<RegType>(type);
     r.data = str("data");
     if (r.type == RegType::binary) {
+        if (r.data.size() % 2 != 0) {
+            return std::nullopt;
+        }
         std::string bytes;
-        for (std::size_t i = 0; i + 1 < r.data.size(); i += 2) {
-            bytes += static_cast<char>(std::stoi(r.data.substr(i, 2), nullptr, 16));
+        bytes.reserve(r.data.size() / 2);
+        for (std::size_t i = 0; i < r.data.size(); i += 2) {
+            unsigned int b = 0;
+            const char* p = r.data.data() + i;
+            const auto [end, ec] = std::from_chars(p, p + 2, b, 16);
+            if (ec != std::errc{} || end != p + 2) {
+                return std::nullopt;
+            }
+            bytes += static_cast<char>(b);
         }
         r.data = std::move(bytes);
     }
@@ -681,8 +691,14 @@ ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, co
             if ((st.kind != "hklm" && st.kind != "hklm_del") || st.state != "pending") {
                 continue;
             }
+            boost::system::error_code ec;
+            const json::value parsed = json::parse(st.args_json, ec);
+            if (ec || !parsed.is_array()) {
+                res.log.emplace_back("HKLM: uszkodzony wpis kroku w bazie");
+                continue;
+            }
             std::vector<RegValue> values;
-            for (const auto& j : json::parse(st.args_json).as_array()) {
+            for (const auto& j : parsed.as_array()) {
                 if (auto v = reg_of(j)) {
                     values.push_back(std::move(*v));
                 }
