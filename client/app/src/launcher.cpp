@@ -210,7 +210,7 @@ std::optional<LaunchTask> lnk_task(const LaunchTask& task, const std::vector<Inn
         while (key.ends_with("\\")) {
             key.pop_back();
         }
-        if (!key.ends_with(games) || !e.check.empty()) {
+        if (!key.ends_with(games) || (!e.check.empty() && lower(e.check) != "is64bit")) {
             continue;
         }
         const std::string name = lower(e.name);
@@ -238,6 +238,30 @@ std::optional<LaunchTask> lnk_task(const LaunchTask& task, const std::vector<Inn
     }
     t.working_dir = slashes(w);
     return t;
+}
+
+std::string Launcher::task_key(const LaunchTask& task) {
+    return task.arguments.empty() ? task.path : task.path + "|" + task.arguments;
+}
+
+std::optional<std::string> Launcher::selected_task(const std::string& game_id) {
+    auto s = db_->prepare("SELECT value FROM settings WHERE key = ?1");
+    if (!s || !s->bind_text(1, "launch_task:" + game_id)) {
+        return std::nullopt;
+    }
+    auto row = s->step();
+    if (!row || !*row) {
+        return std::nullopt;
+    }
+    return s->column_text(0);
+}
+
+ClientResult<void> Launcher::select_task(const std::string& game_id, const std::string& key) {
+    auto s = db_->prepare("INSERT OR REPLACE INTO settings(key, value) VALUES (?1, ?2)");
+    if (!s || !s->bind_text(1, "launch_task:" + game_id) || !s->bind_text(2, key) || !s->step()) {
+        return fail(ClientErrc::storage, "baza klienta: zapis wariantu uruchomienia");
+    }
+    return {};
 }
 
 ClientResult<std::vector<LaunchTask>> Launcher::tasks(const std::string& package_id) {

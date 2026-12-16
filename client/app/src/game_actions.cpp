@@ -206,6 +206,16 @@ ClientResult<GameView> GameActions::view(const std::string& game_id) {
                       : **st == "installing" ? PackageState::installing
                                              : PackageState::none;
         }
+        if (v.state == PackageState::installed) {
+            if (auto tasks = launcher_->tasks(*v.package); tasks && !tasks->empty()) {
+                v.launch_tasks = std::move(*tasks);
+                const auto saved = launcher_->selected_task(game_id);
+                const bool valid = saved && std::ranges::any_of(v.launch_tasks, [&](const LaunchTask& t) {
+                                       return Launcher::task_key(t) == *saved;
+                                   });
+                v.selected_task = valid ? *saved : Launcher::task_key(v.launch_tasks.front());
+            }
+        }
     }
     // Wybór języków tylko przed instalacją; brak indeksu (serwer bez wersji) = bez wyboru, błąd pokaże
     // instalacja. DLC przed instalacją (wszystkie zaznaczone) i po niej (zaznaczone z zapisu).
@@ -458,8 +468,7 @@ ClientResult<void> GameActions::install(const GameView& game, const InstallOptio
     info.language = selection.primary_language;
     info.app = installer_->dir_of(installed->first);
     if (auto tasks = launcher_->tasks(*pkg); tasks && !tasks->empty()) {
-        const auto primary = std::ranges::find_if(*tasks, [](const LaunchTask& t) { return t.primary; });
-        const LaunchTask& t = primary != tasks->end() ? *primary : tasks->front();
+        const LaunchTask& t = tasks->front();  // 5c-42: ta sama reguła domyślna co GRAJ (5c-32)
         info.exe = t.path;
         info.arguments = t.arguments;
         info.working_dir = t.working_dir;
@@ -535,6 +544,10 @@ ClientResult<void> GameActions::repair(const GameView& game, const InstallOption
     return {};
 }
 
+ClientResult<void> GameActions::choose_task(const GameView& game, const std::string& key) {
+    return launcher_->select_task(game.details.id, key);
+}
+
 ClientResult<PlayResult> GameActions::play(const GameView& game) {
     auto pkg = need_package(game);
     if (!pkg) {
@@ -556,7 +569,15 @@ ClientResult<PlayResult> GameActions::play(const GameView& game) {
     if (tasks->empty()) {
         return fail(ClientErrc::protocol, "gra nie ma zadania startowego");
     }
-    auto played = launcher_->play(*pkg, game.details.id, tasks->front());
+    const LaunchTask* chosen = &tasks->front();
+    if (const auto saved = launcher_->selected_task(game.details.id)) {
+        const auto it = std::ranges::find_if(
+            *tasks, [&](const LaunchTask& t) { return Launcher::task_key(t) == *saved; });
+        if (it != tasks->end()) {
+            chosen = &*it;
+        }
+    }
+    auto played = launcher_->play(*pkg, game.details.id, *chosen);
     if (played) {
         // Niewysłane sesje zostają w bazie do następnej próby.
         [[maybe_unused]] const auto uploaded = launcher_->upload_sessions();

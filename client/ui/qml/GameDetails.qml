@@ -15,6 +15,7 @@ FocusScope {
     signal installExtras(var skipped)
     signal chooseExtras(var skipped)
     signal chooseDlcs(var dlcs)
+    signal chooseTask(string key)
     signal repair()
     signal play()
     signal remove(bool removeGame, var extrasRemove)
@@ -30,7 +31,9 @@ FocusScope {
     readonly property var extrasFiles: loaded && view.extrasFiles ? view.extrasFiles : []
     readonly property var languages: loaded && view.languages ? view.languages : []
     readonly property var dlcs: loaded && view.dlcs ? view.dlcs : []  // [{id, title, bytes, selected}]
-    // Otwarte okno: "" = brak, "install", "dlc", "extras", "remove".
+    readonly property var launchTasks: loaded && view.launchTasks ? view.launchTasks : []  // [{key, label}]
+    readonly property string selectedTask: loaded && view.selectedTask ? view.selectedTask : ""
+    // Otwarte okno: "" = brak, "install", "dlc", "extras", "remove", "variant".
     property string dialogKind: ""
     onViewChanged: dialogKind = ""
 
@@ -69,6 +72,9 @@ FocusScope {
         }
         if (dialogKind === "dlc")
             return [dlcSection()]
+        if (dialogKind === "variant")
+            return [{id: "variant", single: true, atLeastOne: true, title: "Wariant uruchomienia",
+                     items: launchTasks.map(function (t) { return {key: t.key, label: t.label} })}]
         if (dialogKind === "extras")
             return [{id: "extras", title: "Pliki extras", items: extrasItems(false)}]
         if (dialogKind === "remove") {
@@ -89,6 +95,9 @@ FocusScope {
             d.extras = extrasDefault()
         } else if (dialogKind === "dlc") {
             d.dlc = dlcDefault()
+        } else if (dialogKind === "variant") {
+            d.variant = selectedTask.length > 0 ? [selectedTask]
+                        : launchTasks.length > 0 ? [launchTasks[0].key] : []
         } else if (dialogKind === "extras") {
             d.extras = extrasDefault()
         } else if (dialogKind === "remove") {
@@ -118,6 +127,8 @@ FocusScope {
                     dlcs.length > 0 ? (chosen.dlc || []) : undefined)
         else if (kind === "dlc")
             chooseDlcs(chosen.dlc || [])
+        else if (kind === "variant" && (chosen.variant || []).length > 0)
+            chooseTask(chosen.variant[0])
         else if (kind === "extras" && extras === "installed")
             chooseExtras(skippedOf(ex))
         else if (kind === "extras")
@@ -139,11 +150,13 @@ FocusScope {
                                            .concat(extras === "installed" ? ["extras_open"] : [])
     readonly property var dlcActions: !jobActive && hasPackage && pkgState === "installed" && dlcs.length > 0
                                       ? ["dlc"] : []
-    readonly property var actions: stateActions.concat(dlcActions, extrasActions, ["close"])
+    readonly property var variantActions: !jobActive && hasPackage && pkgState === "installed" && launchTasks.length > 1
+                                          ? ["variant"] : []
+    readonly property var actions: stateActions.concat(variantActions, dlcActions, extrasActions, ["close"])
 
     function buttonFor(name) {
         return {cancel: cancelButton, play: playButton, uninstall: uninstallButton, remove_extras: removeExtrasButton,
-                repair: repairButton,
+                repair: repairButton, variant: variantButton,
                 resume: resumeButton, install: installButton, dlc: dlcButton, extras: extrasButton, extras_open: extrasOpen,
                 close: closeButton}[name]
     }
@@ -279,6 +292,9 @@ FocusScope {
                 ActionButton { id: dlcButton; objectName: "dlc"; text: "DLC…"; primary: false
                                size: AppState.tv ? 28 * page.u : 18
                                visible: page.actions.indexOf("dlc") >= 0; onActivated: page.openDialog("dlc") }
+                ActionButton { id: variantButton; objectName: "variant"; text: "WARIANT…"; primary: false
+                               size: AppState.tv ? 28 * page.u : 18
+                               visible: page.actions.indexOf("variant") >= 0; onActivated: page.openDialog("variant") }
                 ActionButton { id: extrasButton; objectName: "extras"; text: "EXTRAS…"; primary: false
                                size: AppState.tv ? 28 * page.u : 18
                                visible: page.actions.indexOf("extras") >= 0; onActivated: page.openDialog("extras") }

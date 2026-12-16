@@ -241,3 +241,25 @@ TEST_CASE("Launcher: plik z argumentow w katalogu gry - start z katalogu gry (ja
     CHECK_FALSE(app::args_in_root("", dir, dir / "DOSBOX"));
     fs::remove_all(dir);
 }
+
+TEST_CASE("Launcher 5c-42: lnk_task akceptuje Is64bit, task_key odróżnia warianty", "[fast][client]") {
+    const app::LaunchTask stub{"Gra", "Gra.lnk", "", "", true};
+    const std::vector<app::InnoReg> entries{
+        {.root = "HKLM",
+         .subkey = R"(SOFTWARE\GOG.com\Games\7)",
+         .name = "EXE",
+         .data = R"({app}\bin\x64\game.exe)",
+         .check = "Is64bit"},
+        {.root = "HKLM",
+         .subkey = R"(SOFTWARE\GOG.com\Games\7)",
+         .name = "EXE",
+         .data = R"({app}\bin\x86\game.exe)",
+         .check = "Is32bit"},
+    };
+    const auto t = app::lnk_task(stub, entries, "7");
+    REQUIRE(t.has_value());
+    CHECK(t->path == "bin/x64/game.exe");
+    CHECK(app::Launcher::task_key({"DX11", "bin/x64/w3.exe", "", "", true}) == "bin/x64/w3.exe");
+    CHECK(app::Launcher::task_key({"DX12", "bin/x64_dx12/w3.exe", "-dx12", "", false}) ==
+          "bin/x64_dx12/w3.exe|-dx12");
+}

@@ -149,6 +149,10 @@ void AppState::chooseDlcs(const QString& gameId, const QStringList& dlcs) {
     post([c = core_, gameId, dlcs] { c->chooseDlcs(gameId, dlcs); });
 }
 
+void AppState::chooseTask(const QString& gameId, const QString& key) {
+    post([c = core_, gameId, key] { c->chooseTask(gameId, key); });
+}
+
 void AppState::repair(const QString& gameId) {
     post([c = core_, gameId] { c->repair(gameId); });
 }

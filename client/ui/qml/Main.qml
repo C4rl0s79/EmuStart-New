@@ -91,6 +91,7 @@ Window {
             onInstallExtras: (skipped) => AppState.installExtras(game.gameId, skipped)
             onChooseExtras: (skipped) => AppState.chooseExtras(game.gameId, skipped)
             onChooseDlcs: (dlcs) => AppState.chooseDlcs(game.gameId, dlcs)
+            onChooseTask: (key) => AppState.chooseTask(game.gameId, key)
             onRepair: AppState.repair(game.gameId)
             onPlay: AppState.play(game.gameId)
             onRemove: (removeGame, extrasRemove) => AppState.remove(game.gameId, removeGame, extrasRemove)
