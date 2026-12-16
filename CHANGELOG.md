@@ -5,6 +5,27 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 6b-5 — weryfikacja wydań emulatorów, reguły stanów zapisu i `BiosStore` (2026-12-16)
+
+Piąty podetap Etapu 6b (ADR 0004, ADR 0017):
+1. **Weryfikator wydań i `SavestateRules` (`server/emu/include/es/srv/emu/release_verifier.hpp`, `src/release_verifier.cpp`):**
+   - Allowlista hostów (T-28), detekcja skoku wersji głównej (`version_jump`, T-25), reguły zgodności stanów zapisu (`none`, `core_info_version`, `source_constant`: `equal`/`min_version`/`major_minor` jak w `ps2states.py`, `manual` wymuszone dla MAME/FBNeo).
+   - Zapis wydania w `emulator_releases` z przypiętym SHA-256 (podmieniony hash tej samej wersji → `rejected`, T-26) oraz natychmiastowe wycofanie `revoke_release` (T-86).
+2. **`BiosStore` i parser `.info` (`server/emu/include/es/srv/emu/bios_store.hpp`, `src/bios_store.cpp`):**
+   - Port `firmwareN_path` z `EmuStartNXT/bios.py` (z blokadą `..` i ścieżek bezwzględnych) oraz odczyt `display_version`.
+   - Rejestracja i listowanie plików BIOS w tabeli `bios_files` (SHA-256, rozmiar).
+3. **Testy (`server/emu/tests/test_release_bios.cpp`):**
+   - Allowlista hostów, `version_jump`, wszystkie reguły `SavestateRules`, podmiana SHA-256 → `rejected`, `revoke_release`, parser `.info` i `BiosStore`.
+
+**Czego NIE dotyka:** Etapu 6a (Steam), klienta Qt/QML, endpointów HTTP (`6b-6`).
+
+**Wykonanie 6b-5 (2026-12-16):**
+- Zaimplementowano `server/emu/src/release_verifier.cpp` (`is_allowed_emu_host` T-28, `is_version_jump` T-25, `evaluate_release` dla `SavestateRules` wg ADR 0017 / `ps2states.py`, `record_emulator_release` z przypiętym SHA-256 przez `es::crypto::ct_equal` T-26, `revoke_emulator_release` T-86).
+- Zaimplementowano `server/emu/src/bios_store.cpp` (`parse_core_info` port z `EmuStartNXT/bios.py` z blokadą `..`, `register_bios_file` i `list_bios_for_system` na tabeli `bios_files`).
+- Dodano testy `server/emu/tests/test_release_bios.cpp`.
+- Sprawdzone lokalnie: build `windows-msvc-debug`, `ctest -R es_srv_emu` (11/11 PASS), `clang-format`, 5 lintów Python.
+- Nie sprawdzone lokalnie: `clang-tidy` oraz build Release/ASan/Linux (sprawdza CI GitHub Actions).
+
 ### Plan: Poprawki po code review 6b-1…6b-4 (2026-12-16)
 
 Domknięcie wszystkich 5 znalezisk z pełnego code review na `main` (`6c4f636`):

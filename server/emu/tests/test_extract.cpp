@@ -1,6 +1,7 @@
 #include "es/srv/emu/archive_extractor.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <windows.h>
 
 #include <array>
 #include <cstdint>
@@ -99,7 +100,7 @@ void write_zip(const fs::path& path, const std::vector<ZipItem>& items) {
 }
 
 struct TempDir {
-    fs::path path = fs::temp_directory_path() / "es-extract-test";
+    fs::path path = fs::temp_directory_path() / ("es-extract-test-" + std::to_string(GetCurrentProcessId()));
     TempDir() {
         fs::remove_all(path);
         fs::create_directories(path);
