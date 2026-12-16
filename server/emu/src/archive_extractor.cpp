@@ -131,7 +131,7 @@ std::expected<RunOutput, std::string> run_isolated(const fs::path& exe, const st
         DWORD got = 0;
         while (ReadFile(h, buf.data(), static_cast<DWORD>(buf.size()), &got, nullptr) != 0 && got > 0) {
             dst.append(buf.data(), got);
-            if (dst.size() > 16U * 1024U * 1024U) {
+            if (dst.size() > std::size_t{16} * 1024U * 1024U) {
                 break;
             }
         }
