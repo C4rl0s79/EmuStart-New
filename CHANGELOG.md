@@ -5,6 +5,27 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 6b-7 — klient emulacji: EmuLauncher, EmuConfig, .m3u, tryb przenośny, polityka i deduplikacja ROM-ów (2026-12-17)
+
+Siódmy podetap Etapu 6b (ADR 0004, ADR 0017, ADR 0018, ADR 0021; port z `EmuStartNXT/emulators.py`, `emupolicy.py`, `launcher.py`):
+1. **`EmuConfig` i polityka (`client/app/include/es/cli/app/emu_config.hpp`, `src/emu_config.cpp`):**
+   - Identyfikacja rodziny emulatora (`emu_family`), `zip_native`, `supports_m3u`, szablony argumentów `EMU_ARGS` (19 emulatorów, placeholdery `%ROM%`, `%ROMDIR%`, `%SET%`).
+   - Domyślna polityka (`default_emu_policy`) + blokada auto-updaterów (T-25: `CheckForUpdates=false` itp. w INI / `retroarch.cfg`).
+   - Tryb przenośny (`ensure_portable_mode`: `portable.txt`) i przekierowanie zapisów/stanów bez junctionów (RetroArch `--appendconfig` z `savefile_directory`/`savestate_directory`/`system_directory`; INI dla DuckStation/PCSX2/Dolphin).
+   - Generowanie playlisty `.m3u` dla gier wielopłytowych (`write_m3u_playlist`) oraz deduplikacja ROM-ów na NTFS przez `CreateHardLinkW` z fallbackiem na kopię (`link_or_copy_rom`).
+2. **`EmuLauncher` (`client/app/include/es/cli/app/emu_launcher.hpp`, `src/emu_launcher.cpp`):**
+   - Budowa `EmuLaunchSpec` (exe, lista argumentów, katalog roboczy, ścieżki zapisów do rejestracji w `save_locations`) dla RetroArch (z rdzeniem `-L <core> --appendconfig <cfg>`) i emulatorów standalone.
+   - Zapis wpisu w tabeli `save_locations` bazy klienta (`record_emu_save_location`).
+3. **Testy (`client/app/tests/test_emu_launcher.cpp`):**
+   - Szablony argumentów (`%ROM%`, `%ROMDIR%`, `%SET%`), `emu_family`, `zip_native`, `supports_m3u`.
+   - Generowanie `--appendconfig` dla RetroArch i aktualizacja sekcji INI dla DuckStation/PCSX2/Dolphin (bez junctionów, z wyłączonym auto-updaterem).
+   - Generowanie `.m3u` i deduplikacja hardlinkiem NTFS (`link_or_copy_rom`).
+   - Zapis `save_locations` w bazie klienta.
+
+**Czego NIE dotyka:** Etapu 6a (Steam), UI QML i panelu `es-admin` (`6b-8`), istniejącego uruchamiania gier GOG (`launcher.cpp`).
+
+**Wykonanie 6b-7 (2026-12-17):** Zaimplementowano `emu_config.hpp/cpp` (19 szablonów `EMU_ARGS`, `emu_family`, `emu_zip_native`, `emu_supports_m3u`, `default_emu_policy` z wyłączeniem auto-updaterów T-25, `ensure_portable_mode`, `write_retroarch_appendconfig`, `apply_ini_overrides`, `write_m3u_playlist`, `link_or_copy_rom`) oraz `emu_launcher.hpp/cpp` (`prepare_emu_launch` z sanityzacją `game_id` dla `.m3u` i `record_emu_save_location`). Zweryfikowano: kompilacja `es_cli_app_tests`, `ctest -R 6b-7` (2/2 PASS). Nie sprawdzono: uruchomienia prawdziwych binarek emulatorów na dysku użytkownika (wymaga gotowej instalacji).
+
 ### Plan: 6b-6 — API runtime, wariantów ROM i preferencji konta (2026-12-17)
 
 Szósty podetap Etapu 6b (ADR 0018, ADR 0021):
