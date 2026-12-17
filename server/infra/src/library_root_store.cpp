@@ -46,6 +46,53 @@ DbResult<std::vector<api::LibraryRoot>> LibraryRootStore::list() {
     }
 }
 
+DbResult<std::vector<api::RomSystemSummary>> LibraryRootStore::rom_systems() {
+    auto s = db_->prepare(
+        "WITH norm AS ("
+        "  SELECT r.id AS root_id, r.path AS root_path, "
+        "         replace(p.rel_path, '\\', '/') AS rel, fo.size AS fsize "
+        "  FROM library_roots r "
+        "  JOIN root_file_paths p ON p.root_id = r.id "
+        "  JOIN file_objects fo ON fo.id = p.object_id "
+        "  WHERE r.kind = 'roms'"
+        "), segs AS ("
+        "  SELECT root_id, root_path, "
+        "         CASE WHEN instr(rel, '/') > 0 THEN substr(rel, 1, instr(rel, '/') - 1) "
+        "              ELSE '(główny)' END AS seg, "
+        "         fsize "
+        "  FROM norm"
+        ") "
+        "SELECT lower(g.seg) AS sys_id, "
+        "       COALESCE(NULLIF(sys.name, ''), g.seg) AS sys_name, "
+        "       g.root_id, g.root_path, "
+        "       COUNT(*) AS file_count, "
+        "       (SELECT COUNT(*) FROM rom_variants rv WHERE lower(rv.system_id) = lower(g.seg)) AS "
+        "var_count, "
+        "       COALESCE(SUM(g.fsize), 0) AS total_bytes "
+        "FROM segs g "
+        "LEFT JOIN systems sys ON lower(sys.id) = lower(g.seg) "
+        "GROUP BY g.root_id, lower(g.seg) "
+        "ORDER BY lower(sys_name), g.root_id");
+    ES_TRY(s);
+    std::vector<api::RomSystemSummary> out;
+    for (;;) {
+        auto row = detail::first_row(s);
+        ES_TRY(row);
+        if (!*row) {
+            return out;
+        }
+        api::RomSystemSummary x;
+        x.system_id = s->column_text(0);
+        x.system_name = s->column_text(1);
+        x.root_id = s->column_int(2);
+        x.root_path = s->column_text(3);
+        x.file_count = s->column_int(4);
+        x.variant_count = s->column_int(5);
+        x.total_bytes = s->column_int(6);
+        out.push_back(std::move(x));
+    }
+}
+
 DbResult<std::int64_t> LibraryRootStore::insert(const api::LibraryRootCreate& req, std::string_view path,
                                                 std::int64_t now) {
     auto s = db_->prepare(

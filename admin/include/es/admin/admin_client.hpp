@@ -46,7 +46,8 @@ public:
     [[nodiscard]] AdminResult<void> revoke_device(std::int64_t device_id);
 
     [[nodiscard]] AdminResult<std::vector<api::Job>> jobs();
-    [[nodiscard]] AdminResult<api::Job> start_job(api::ServerJobKind kind);
+    [[nodiscard]] AdminResult<api::Job> start_job(api::ServerJobKind kind,
+                                                  std::optional<std::string> target = std::nullopt);
     [[nodiscard]] AdminResult<api::Job> job_action(std::int64_t job_id, api::ServerJobAction action);
     [[nodiscard]] AdminResult<void> purge_jobs(bool cancel_queued = false,
                                                std::optional<api::ServerJobKind> kind = std::nullopt);
@@ -68,8 +69,9 @@ public:
     // Akcja na grze GOG: `download`, `check`, `repair` (202) albo `delete` (204).
     [[nodiscard]] AdminResult<void> gog_game_action(const std::string& product_id, std::string_view action);
     [[nodiscard]] AdminResult<void> gog_disconnect();
-    // Korzenie biblioteki (`/admin/library-roots`).
+    // Korzenie biblioteki (`/admin/library-roots`) i systemy ROM (`/admin/rom-systems`).
     [[nodiscard]] AdminResult<std::vector<api::LibraryRoot>> library_roots();
+    [[nodiscard]] AdminResult<std::vector<api::RomSystemSummary>> rom_systems();
     [[nodiscard]] AdminResult<api::LibraryRoot> create_library_root(api::LibraryRootKind kind,
                                                                     std::string path);
     [[nodiscard]] AdminResult<void> delete_library_root(std::int64_t root_id);

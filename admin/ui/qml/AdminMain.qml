@@ -19,7 +19,7 @@ Window {
     readonly property var sections: [
         {key: "requests", label: "Zgłoszenia"}, {key: "users", label: "Konta"}, {key: "codes", label: "Kody"},
         {key: "devices", label: "Urządzenia"}, {key: "jobs", label: "Zadania"}, {key: "settings", label: "Ustawienia"},
-        {key: "roots", label: "Biblioteka"}, {key: "gog", label: "GOG"}, {key: "goggames", label: "Gry GOG"},
+        {key: "roots", label: "Biblioteka"}, {key: "roms", label: "ROM-y"}, {key: "gog", label: "GOG"}, {key: "goggames", label: "Gry GOG"},
         {key: "gogextras", label: "Extras GOG"}, {key: "updates", label: "Aktualizacje"}]
     property var confirmRoot: -1  // USUŃ korzeń: drugie naciśnięcie potwierdza
     property var confirmAdopt: -1  // PRZEJMIJ archiwum GogGui: drugie naciśnięcie potwierdza
@@ -29,6 +29,7 @@ Window {
 
     function count(key) {
         if (key === "gog") return 0
+        if (key === "roms") return AdminState.romSystems.length
         if (key === "updates") return AdminState.goggames.length
         return rowsFor(key).length
     }
@@ -43,7 +44,7 @@ Window {
     readonly property var pendingExtras: AdminState.gogextras.filter(function (x) { return x.pending })
     readonly property real pendingBytes: pendingExtras.reduce(function (s, x) { return s + Number(x.bytes) }, 0)
     function rowsFor(key) {
-        if (key === "gog" || key === "updates") return []
+        if (key === "gog" || key === "updates" || key === "roms") return []
         if (key === "jobs") {
             if (showAllJobs) return AdminState.jobs
             return AdminState.jobs.filter(function (j) {
@@ -60,7 +61,7 @@ Window {
     }
     function page(i) {
         var k = root.sections[i].key
-        return k === "gog" ? gogPage : k === "updates" ? updatesPage : pages.itemAt(i)
+        return k === "gog" ? gogPage : k === "updates" ? updatesPage : k === "roms" ? romsPage : pages.itemAt(i)
     }
 
     Rectangle {
@@ -404,14 +405,34 @@ Window {
             onLeave: nav.forceActiveFocus()
         }
 
+        RomsPage {
+            id: romsPage
+            objectName: "romsPage"
+            visible: root.sections[root.section].key === "roms"
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: heading.bottom
+            anchors.topMargin: 16
+            anchors.bottom: parent.bottom
+            onOpenLibraryRequested: {
+                for (var i = 0; i < root.sections.length; ++i) {
+                    if (root.sections[i].key === "roots") {
+                        root.section = i
+                        return
+                    }
+                }
+            }
+            onExitLeft: nav.forceActiveFocus()
+        }
+
         Repeater {
             id: pages
             model: root.sections
             DataTable {
                 required property var modelData
                 required property int index
-                objectName: (modelData.key === "gog" || modelData.key === "updates") ? "" : "table_" + modelData.key
-                visible: index === root.section && modelData.key !== "gog" && modelData.key !== "updates"
+                objectName: (modelData.key === "gog" || modelData.key === "updates" || modelData.key === "roms") ? "" : "table_" + modelData.key
+                visible: index === root.section && modelData.key !== "gog" && modelData.key !== "updates" && modelData.key !== "roms"
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: (modelData.key === "users" ? newUser : modelData.key === "codes" ? newCode
@@ -421,7 +442,7 @@ Window {
                               : modelData.key === "settings" ? googleSecrets : heading).bottom
                 anchors.topMargin: 20
                 anchors.bottom: parent.bottom
-                rows: (index === root.section && modelData.key !== "gog" && modelData.key !== "updates")
+                rows: (index === root.section && modelData.key !== "gog" && modelData.key !== "updates" && modelData.key !== "roms")
                       ? root.rowsFor(modelData.key) : []
                 columns: ({
                     requests: [{key: "login", label: "Konto", width: 180}, {key: "deviceName", label: "Urządzenie", width: 220},

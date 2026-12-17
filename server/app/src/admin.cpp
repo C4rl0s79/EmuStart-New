@@ -496,6 +496,14 @@ AdminResult<api::LibraryRootList> AdminService::library_roots() {
     return api::LibraryRootList{std::move(*items)};
 }
 
+AdminResult<api::RomSystemList> AdminService::rom_systems() {
+    auto items = roots_.rom_systems();
+    if (!items) {
+        return err(ErrorCode::internal);
+    }
+    return api::RomSystemList{std::move(*items)};
+}
+
 AdminResult<api::LibraryRoot> AdminService::create_library_root(const api::LibraryRootCreate& req,
                                                                 std::string_view actor) {
     const auto dir = infra::check_root_dir(common::path_of(req.path));

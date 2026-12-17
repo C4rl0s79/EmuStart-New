@@ -182,10 +182,11 @@ AdminResult<std::vector<api::Job>> AdminClient::jobs() {
     return std::move(page->items);
 }
 
-AdminResult<api::Job> AdminClient::start_job(api::ServerJobKind kind) {
+AdminResult<api::Job> AdminClient::start_job(api::ServerJobKind kind, std::optional<std::string> target) {
     // 202 = zakolejkowane nowe zadanie, 200 = to samo już czeka (admin-local.yaml); w obu razach odpowiedź to
     // zadanie.
-    auto body = call(bhttp::verb::post, "jobs", api::to_json(api::JobCreate{kind, std::nullopt}), 202, 200);
+    auto body =
+        call(bhttp::verb::post, "jobs", api::to_json(api::JobCreate{kind, std::move(target)}), 202, 200);
     if (!body) {
         return std::unexpected(std::move(body.error()));
     }
@@ -320,6 +321,18 @@ AdminResult<std::vector<api::LibraryRoot>> AdminClient::library_roots() {
         return std::unexpected(std::move(body.error()));
     }
     auto list = parsed(api::parse_library_root_list(*body), "korzenie");
+    if (!list) {
+        return std::unexpected(std::move(list.error()));
+    }
+    return std::move(list->items);
+}
+
+AdminResult<std::vector<api::RomSystemSummary>> AdminClient::rom_systems() {
+    auto body = call(bhttp::verb::get, "rom-systems", {}, 200);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    auto list = parsed(api::parse_rom_system_list(*body), "systemy ROM");
     if (!list) {
         return std::unexpected(std::move(list.error()));
     }

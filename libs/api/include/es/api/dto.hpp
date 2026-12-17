@@ -501,6 +501,26 @@ struct LibraryRootList {
     friend bool operator==(const LibraryRootList&, const LibraryRootList&) = default;
 };
 
+// Podsumowanie systemów ROM w panelu admina (`GET /admin/rom-systems`, 6b-8a).
+inline constexpr std::size_t kMaxRomSystems = 1024;
+struct RomSystemSummary {
+    std::string system_id;
+    std::string system_name;
+    std::int64_t root_id = 0;
+    std::string root_path;
+    std::int64_t file_count = 0;
+    std::int64_t variant_count = 0;
+    std::int64_t total_bytes = 0;
+
+    friend bool operator==(const RomSystemSummary&, const RomSystemSummary&) = default;
+};
+
+struct RomSystemList {
+    std::vector<RomSystemSummary> items;  // ≤ kMaxRomSystems
+
+    friend bool operator==(const RomSystemList&, const RomSystemList&) = default;
+};
+
 struct LibraryRootCreate {
     LibraryRootKind kind = LibraryRootKind::roms;
     std::string path;  // filtr wstępny `ServerAbsPath`; reguły dysku sprawdza serwer
@@ -812,6 +832,7 @@ struct SettingsPatch {
 [[nodiscard]] ParseResult<LibraryRootCreate> parse_library_root_create(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<LibraryRoot> parse_library_root(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<LibraryRootList> parse_library_root_list(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<RomSystemList> parse_rom_system_list(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<GogAdoptRequest> parse_gog_adopt_request(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<GogAdoptStatus> parse_gog_adopt_status(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<GogVerifyStatus> parse_gog_verify_status(std::string_view body) noexcept;
@@ -831,6 +852,7 @@ struct SettingsPatch {
 [[nodiscard]] std::string to_json(const SecretStatusList& value);
 [[nodiscard]] std::string to_json(const LibraryRoot& value);
 [[nodiscard]] std::string to_json(const LibraryRootList& value);
+[[nodiscard]] std::string to_json(const RomSystemList& value);
 [[nodiscard]] std::string to_json(const LibraryRootCreate& value);
 [[nodiscard]] std::string to_json(const GogAdoptRequest& value);
 [[nodiscard]] std::string to_json(const GogAdoptStatus& value);
