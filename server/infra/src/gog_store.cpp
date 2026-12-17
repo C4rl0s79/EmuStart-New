@@ -197,7 +197,7 @@ DbResult<std::vector<GogGameRow>> GogStore::games(std::size_t limit) {
         "EXISTS(SELECT 1 FROM gog_builds_seen b WHERE b.product_id = p.product_id AND b.state = 'new'), "
         "p.download_choice IS 'never', "
         "(SELECT b.build_id FROM gog_builds_seen b WHERE b.product_id = p.product_id AND b.os = 'windows' "
-        " ORDER BY b.seen_at DESC LIMIT 1) "
+        " ORDER BY b.date_published DESC LIMIT 1) "
         "FROM gog_products p WHERE p.owned = 1 AND p.kind = 'game' "
         "ORDER BY COALESCE(p.title, p.product_id) COLLATE NOCASE, p.product_id LIMIT ?1");
     ES_TRY(s);
