@@ -5,6 +5,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: wbudowanie panelu admina w `es-server.exe` (jedna aplikacja, tryb `--headless`) (2026-12-17)
+
+1. **Jedna aplikacja `es-server.exe` (`server/main/CMakeLists.txt`, `server/main/main.cpp`, `server/main/include/es/srv/main/server.hpp`, `server/main/src/server.cpp`):**
+   - Gdy build obejmuje Qt6 (`TARGET es_admin_ui`), `es-server.exe` domyślnie uruchamia serwer w wątku w tle (z synchronizacją gotowości potoku przed startem UI, tak aby połączenie panelu nastąpiło w < 0,1 s) i otwiera w tym samym procesie okno panelu `AdminMain.qml` (z zapisem logów Qt/wyjątków do `es-server-ui.log`).
+   - Flaga `--headless` uruchamia serwer bez okna GUI (dla testów, CI i uruchomienia w tle/usłudze); buildy bez Qt (np. Linux/serwerowe CI) działają w trybie headless bez zmian.
+   - Zamknięcie okna panelu sygnalizuje `stop` serwerowi i czeka na czyste zakończenie wątku serwera (zapis bazy i zamknięcie połączeń).
+2. **Widoczność zadań housekeeping i testy regresji (`server/main/tests/`, `cmake/EsPackage.cmake`):**
+   - W oknie panelu (`JobBar` / `Zadania`) widoczne są bieżące zadania housekeeping (`gc`, `gog_verify`, `gog_library_refresh`, `gog_check`, `rom_index`).
+   - Pakowanie (`cmake/EsPackage.cmake`): wdrożenie Qt DLL/pluginów/`qt.conf` także dla `es-server.exe`.
+   - Testy regresji: start/stop serwera z callbackiem gotowości (`--headless` + brak regresji w `es_srv_*`, `es_admin`, `qml.ui`).
+
+**Czego NIE dotyka:** Etapu 6a (Steam), kontraktu HTTP/OpenAPI dla klientów, formatu bazy SQLite ani istniejącego `es-admin-cli.exe`.
+
 ### Plan: jedno spójne sprawdzanie magazynu i aktualizacji GOG (2026-12-17)
 
 1. **Jedno sprawdzanie w zakładce Aktualizacje (`server/gog`, `server/infra`, `admin/ui`):**
