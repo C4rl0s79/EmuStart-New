@@ -237,6 +237,12 @@ FocusScope {
                 onActivated: AdminState.gogSync("gog_check")
             }
             ActionButton {
+                objectName: "updatesVerifyStore"
+                text: "WERYFIKUJ MAGAZYN"
+                size: 13
+                onActivated: AdminState.gogVerify()
+            }
+            ActionButton {
                 objectName: "updatesCancelChecks"
                 text: "PRZERWIJ SPRAWDZANIE"
                 size: 13
