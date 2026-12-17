@@ -190,8 +190,10 @@ DbResult<std::vector<GogGameRow>> GogStore::games(std::size_t limit) {
     // job: 2 = trwa (running/paused/retry_wait), 1 = w kolejce, NULL = brak zadania `gog_ingest`.
     auto s = db_->prepare(
         "SELECT p.product_id, COALESCE(p.title, ''), p.current_build_id, p.last_error, "
-        "COALESCE((SELECT SUM(m.size) FROM packages pk JOIN version_units vu ON vu.version_id = pk.current_version_id "
-        " JOIN manifests m ON m.sha256 = vu.manifest_sha256 WHERE pk.id = 'gog:' || p.product_id), p.plan_total_bytes), "
+        "COALESCE((SELECT SUM(m.size) FROM packages pk JOIN version_units vu ON vu.version_id = "
+        "pk.current_version_id "
+        " JOIN manifests m ON m.sha256 = vu.manifest_sha256 WHERE pk.id = 'gog:' || p.product_id), "
+        "p.plan_total_bytes), "
         "(SELECT MAX(CASE j.state WHEN 'queued' THEN 1 ELSE 2 END) FROM jobs j WHERE j.kind = 'gog_ingest' "
         " AND j.target = p.product_id AND j.state IN ('queued', 'running', 'paused', 'retry_wait')), "
         "EXISTS(SELECT 1 FROM gog_builds_seen b WHERE b.product_id = p.product_id AND b.state = 'new'), "

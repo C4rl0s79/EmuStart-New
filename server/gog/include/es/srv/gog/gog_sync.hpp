@@ -58,7 +58,9 @@ public:
     // Transport CDN (`*.gog.com`, `gog-cdn.gcdn.co`) do równoległego pobierania manifestów planu.
     void set_cdn_transport(GogTransport cdn) { cdn_transport_ = std::move(cdn); }
     // Katalog magazynu GOG (do rozpoznania przejętych plików chunków przed ich publikacją w `chunk_md5c`).
-    void set_gog_root(std::function<std::optional<std::filesystem::path>()> root) { gog_root_ = std::move(root); }
+    void set_gog_root(std::function<std::optional<std::filesystem::path>()> root) {
+        gog_root_ = std::move(root);
+    }
 
     // Wołany z pętli zadań dowolnie często; pracuje najwyżej raz na `kTickMs` i tylko przy koncie
     // `connected`.

@@ -222,9 +222,8 @@ JobStep GogVerify::scan(app::JobContext& ctx, int dir, std::int64_t files, std::
                         for (std::size_t idx = lo; idx < hi; ++idx) {
                             const Listed& f = orphans[idx];
                             if (f.size <= kMicroMax) {
-                                contents[idx] =
-                                    micro_content(gog_root / infra::ContentStore::gog_chunk_rel(f.md5c),
-                                                  kMicroMax);
+                                contents[idx] = micro_content(
+                                    gog_root / infra::ContentStore::gog_chunk_rel(f.md5c), kMicroMax);
                             }
                         }
                     }));

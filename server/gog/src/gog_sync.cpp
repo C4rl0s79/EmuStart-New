@@ -1,11 +1,11 @@
 #include "es/srv/gog/gog_sync.hpp"
 
 #include "es/crypto/hash.hpp"
+#include "es/srv/app/db_lock.hpp"
 #include "es/srv/domain/extras.hpp"
 #include "es/srv/gog/gog_cdn.hpp"
 #include "es/srv/gog/gog_ingest.hpp"
 #include "es/srv/gog/gog_library.hpp"
-#include "es/srv/app/db_lock.hpp"
 #include "es/srv/infra/content_store.hpp"
 #include "es/srv/infra/settings_store.hpp"
 
@@ -29,8 +29,8 @@ constexpr int kFirstVerifyPriority = 3;
 constexpr std::size_t kPlanParallelDepots = 4;
 constexpr std::string_view kGogMetaBase = "https://cdn.gog.com/content-system/v2/meta/";
 
-std::optional<std::map<crypto::Md5Digest, std::uint64_t>> fetch_v2_plan_chunks(
-    const GogTransport& cdn, const std::string& meta_url) {
+std::optional<std::map<crypto::Md5Digest, std::uint64_t>> fetch_v2_plan_chunks(const GogTransport& cdn,
+                                                                               const std::string& meta_url) {
     const auto fetch = [&](const std::string& url) -> std::optional<std::string> {
         net::PublicRequest req;
         req.method = boost::beast::http::verb::get;
@@ -45,10 +45,10 @@ std::optional<std::map<crypto::Md5Digest, std::uint64_t>> fetch_v2_plan_chunks(
     if (!meta_body) {
         return std::nullopt;
     }
-    const auto meta_doc = decode_document(
-        std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(meta_body->data()),
-                                      meta_body->size()),
-        kMaxMetaBytes);
+    const auto meta_doc =
+        decode_document(std::span<const std::uint8_t>(
+                            reinterpret_cast<const std::uint8_t*>(meta_body->data()), meta_body->size()),
+                        kMaxMetaBytes);
     if (!meta_doc) {
         return std::nullopt;
     }
@@ -76,10 +76,10 @@ std::optional<std::map<crypto::Md5Digest, std::uint64_t>> fetch_v2_plan_chunks(
                 if (!body) {
                     return std::unexpected(api::ErrorCode::internal);
                 }
-                const auto doc = decode_document(
-                    std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(body->data()),
-                                                  body->size()),
-                    kMaxDepotManifestBytes);
+                const auto doc =
+                    decode_document(std::span<const std::uint8_t>(
+                                        reinterpret_cast<const std::uint8_t*>(body->data()), body->size()),
+                                    kMaxDepotManifestBytes);
                 if (!doc) {
                     return std::unexpected(doc.error());
                 }
@@ -354,8 +354,7 @@ app::JobStep GogSync::check(app::JobContext& ctx) {
         if (plan_chunks) {
             std::int64_t dl_bytes = 0;
             std::int64_t reused_bytes = 0;
-            const std::optional<std::filesystem::path> root =
-                gog_root_ ? gog_root_() : std::nullopt;
+            const std::optional<std::filesystem::path> root = gog_root_ ? gog_root_() : std::nullopt;
             auto chk = db_->prepare("SELECT 1 FROM chunk_md5c WHERE md5c = ?1 LIMIT 1");
             if (chk) {
                 for (const auto& entry : *plan_chunks) {
@@ -669,7 +668,8 @@ GogResult<api::JobsCreated> GogSync::sync(const api::GogSyncRequest& req) {
     }
     out.job_ids.insert(out.job_ids.end(), ids->begin(), ids->end());
     if (!req.product_ids) {
-        auto upd = db_->prepare("UPDATE gog_products SET next_check_at = ?1 WHERE owned = 1 AND kind = 'game'");
+        auto upd =
+            db_->prepare("UPDATE gog_products SET next_check_at = ?1 WHERE owned = 1 AND kind = 'game'");
         if (!upd || !upd->bind_int(1, next_check) || !upd->step()) {
             return std::unexpected(api::ErrorCode::internal);
         }
