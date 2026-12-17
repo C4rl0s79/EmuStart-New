@@ -114,8 +114,8 @@ public:
         }
         client_ = std::make_unique<AdminClient>(std::move(*c));
         emit connected();
-        for (const char* s : {"requests", "users", "codes", "devices", "jobs", "settings", "gog", "roots",
-                              "goggames", "gogextras"}) {
+        for (const char* s : {"requests", "users", "codes", "devices", "jobs", "settings", "secrets", "gog",
+                              "roots", "goggames", "gogextras"}) {
             refresh(QString::fromLatin1(s));
         }
     }
@@ -203,6 +203,14 @@ public:
                                           {"def", spec.def},
                                           {"range", QStringLiteral("%1–%2").arg(spec.min).arg(spec.max)}});
             }
+        } else if (section == QStringLiteral("secrets")) {
+            auto r = client_->secrets();
+            if (!report(r))
+                return;
+            for (const auto& st : r->items) {
+                out.push_back(
+                    QVariantMap{{"name", qs(std::string(api::to_string(st.name)))}, {"set", st.set}});
+            }
         } else if (section == QStringLiteral("roots")) {
             auto r = client_->library_roots();
             if (!report(r))
@@ -240,6 +248,11 @@ public:
                                           {"stateText", state},
                                           {"canAdopt", can_adopt}});
             }
+        } else if (section == QStringLiteral("updates")) {
+            refresh(QStringLiteral("goggames"));
+            refresh(QStringLiteral("gog"));
+            refresh(QStringLiteral("jobs"));
+            return;
         } else if (section == QStringLiteral("goggames")) {
             auto r = client_->gog_games();
             if (!report(r))
@@ -253,6 +266,7 @@ public:
                     {"size", AdminState::sizeText(g.size.value_or(-1))},
                     {"state", state},
                     {"downloaded", g.build_id.has_value()},
+                    {"errorText", g.error ? qs(*g.error) : QString()},
                     {"stateText", AdminState::gogGameText(state, g.error ? qs(*g.error) : QString())}});
             }
         } else if (section == QStringLiteral("gogextras")) {
@@ -855,6 +869,15 @@ void AdminState::applySection(const QString& name, const QVariantList& items) {
     } else if (name == QStringLiteral("settings")) {
         settings_ = items;
         emit settingsChanged();
+    } else if (name == QStringLiteral("secrets")) {
+        QVariantMap map;
+        for (const QVariant& v : items) {
+            const QVariantMap row = v.toMap();
+            map.insert(row.value(QStringLiteral("name")).toString(),
+                       row.value(QStringLiteral("set")).toBool());
+        }
+        secrets_ = std::move(map);
+        emit secretsChanged();
     } else if (name == QStringLiteral("roots")) {
         roots_ = items;
         emit rootsChanged();
@@ -1084,13 +1107,74 @@ void AdminState::jobAction(qint64 jobId, const QString& action) {
     if (!a) {
         return;
     }
+    if (core_ != nullptr && *a == api::ServerJobAction::cancel) {
+        // Optymistycznie oznaczamy jako anulowane, żeby wiersz natychmiast zniknął z aktywnej kolejki.
+        for (QVariant& v : jobs_) {
+            QVariantMap m = v.toMap();
+            if (m.value(QStringLiteral("id")).toLongLong() == jobId) {
+                m.insert(QStringLiteral("state"), QStringLiteral("cancelled"));
+                v = m;
+                break;
+            }
+        }
+        decorateJobs();
+    }
     post([c = core_, jobId, act = *a] { c->act(c->client_->job_action(jobId, act), {"jobs"}); },
          QStringLiteral("jobAction:%1:").arg(jobId) + action);
+}
+
+void AdminState::purgeJobs(bool cancelQueued) {
+    if (core_ != nullptr) {
+        QVariantList kept;
+        for (const QVariant& v : jobs_) {
+            const QVariantMap m = v.toMap();
+            const QString st = m.value(QStringLiteral("state")).toString();
+            const bool fin = st == QStringLiteral("completed") || st == QStringLiteral("cancelled") ||
+                             st == QStringLiteral("failed");
+            const bool queued = st == QStringLiteral("queued") || st == QStringLiteral("paused") ||
+                                st == QStringLiteral("retry_wait");
+            if (!fin && !(cancelQueued && queued)) {
+                kept.push_back(v);
+            }
+        }
+        jobs_ = std::move(kept);
+        decorateJobs();
+    }
+    post([c = core_, cancelQueued] { c->act(c->client_->purge_jobs(cancelQueued), {"jobs"}); },
+         QStringLiteral("purgeJobs:%1").arg(cancelQueued ? 1 : 0));
+}
+
+void AdminState::cancelGogChecks() {
+    post(
+        [c = core_] {
+            c->act(c->client_->purge_jobs(true, api::ServerJobKind::gog_check), {"jobs", "goggames", "gog"});
+        },
+        QStringLiteral("cancelGogChecks"));
 }
 
 void AdminState::setSetting(const QString& key, int value) {
     post([c = core_, k = utf8(key), value] { c->act(c->client_->set_setting(k, value), {"settings"}); },
          QStringLiteral("setSetting:") + key + QStringLiteral(":%1").arg(value));
+}
+
+void AdminState::saveSecret(const QString& name, const QString& value) {
+    const auto parsed = api::parse<api::SecretName>(utf8(name));
+    if (!parsed || value.trimmed().isEmpty()) {
+        setMessage(QStringLiteral("Podaj niepustą wartość sekretu."));
+        return;
+    }
+    post([c = core_, n = *parsed,
+          val = utf8(value.trimmed())] { c->act(c->client_->set_secret(n, val), {"secrets"}); },
+         QStringLiteral("saveSecret:") + name);
+}
+
+void AdminState::deleteSecret(const QString& name) {
+    const auto parsed = api::parse<api::SecretName>(utf8(name));
+    if (!parsed) {
+        return;
+    }
+    post([c = core_, n = *parsed] { c->act(c->client_->delete_secret(n), {"secrets"}); },
+         QStringLiteral("deleteSecret:") + name);
 }
 
 void AdminState::gogLoginStart() {

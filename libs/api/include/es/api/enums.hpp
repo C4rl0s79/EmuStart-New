@@ -131,8 +131,9 @@
     X(game) X(system) X(default_)
 #define ES_SERVER_FEATURE(X) \
     X(gog) X(steam) X(emulation) X(gog_adopt) X(client_updates) X(public_access)
-#define ES_SECRET_NAME(X) \
-    X(igdb_client_id) X(igdb_client_secret) X(steam_web_api_key) X(steamgriddb_api_key) X(github_token)
+#define ES_SECRET_NAME(X)                                                                                \
+    X(igdb_client_id) X(igdb_client_secret) X(steam_web_api_key) X(steamgriddb_api_key) X(github_token) \
+        X(google_client_id) X(google_client_secret)
 #define ES_USER_SECRET_PROVIDER(X) \
     X(steamgriddb) X(igdb)
 #define ES_MEDIA_FETCH_SOURCE(X) \

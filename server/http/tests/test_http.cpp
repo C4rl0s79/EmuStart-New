@@ -790,6 +790,10 @@ TEST_CASE("Panel lokalny: AdminDispatcher - zadania i ustawienia", "[fast][http]
     CHECK(call(bhttp::verb::post, "/api/v1/admin/jobs/1/resume").result_int() == 409);
     CHECK(call(bhttp::verb::post, "/api/v1/admin/jobs/1/pause").result() == bhttp::status::accepted);
     CHECK(call(bhttp::verb::post, "/api/v1/admin/jobs/1/pause", "{}").result_int() == 413);
+    CHECK(call(bhttp::verb::delete_, "/api/v1/admin/jobs?cancel_queued=1").result() ==
+          bhttp::status::no_content);
+    CHECK(call(bhttp::verb::get, "/api/v1/admin/jobs/1").result() == bhttp::status::not_found);
+    CHECK(call(bhttp::verb::delete_, "/api/v1/admin/jobs?bad=1").result() == bhttp::status::bad_request);
     CHECK(call(bhttp::verb::get, "/api/v1/admin/settings").result() == bhttp::status::ok);
     CHECK(call(bhttp::verb::patch, "/api/v1/admin/settings", R"({"gog.check_interval":3})").result() ==
           bhttp::status::ok);

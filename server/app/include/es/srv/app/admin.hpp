@@ -96,6 +96,10 @@ public:
     // Niedozwolone przejście → conflict; wstrzymanie `gc` w trakcie usuwania → conflict.
     [[nodiscard]] AdminResult<api::Job> job_action(Id job_id, api::ServerJobAction action,
                                                    std::string_view actor);
+    // Czyści zakończone/anulowane/błędne z kolejki; `cancel_queued` wcześniej anuluje oczekujące (bez
+    // `running`).
+    [[nodiscard]] AdminResult<void> purge_jobs(bool cancel_queued, std::optional<api::ServerJobKind> kind,
+                                               std::string_view actor);
 
     [[nodiscard]] AdminResult<api::SettingsView> settings();
     [[nodiscard]] AdminResult<api::SettingsView> patch_settings(const api::SettingsPatch& req,

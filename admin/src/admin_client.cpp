@@ -193,6 +193,23 @@ AdminResult<api::Job> AdminClient::job_action(std::int64_t job_id, api::ServerJo
     return parsed(api::parse_job(*body), "zadanie");
 }
 
+AdminResult<void> AdminClient::purge_jobs(bool cancel_queued, std::optional<api::ServerJobKind> kind) {
+    std::string path = "jobs";
+    std::string sep = "?";
+    if (cancel_queued) {
+        path += sep + "cancel_queued=1";
+        sep = "&";
+    }
+    if (kind) {
+        path += sep + "kind=" + std::string(api::to_string(*kind));
+    }
+    auto body = call(bhttp::verb::delete_, path, {}, 204);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return {};
+}
+
 AdminResult<api::SettingsView> AdminClient::settings() {
     auto body = call(bhttp::verb::get, "settings", {}, 200);
     if (!body) {
@@ -209,6 +226,32 @@ AdminResult<api::SettingsView> AdminClient::set_setting(const std::string& key, 
         return std::unexpected(std::move(body.error()));
     }
     return parsed(api::parse_settings_view(*body), "ustawienia");
+}
+
+AdminResult<api::SecretStatusList> AdminClient::secrets() {
+    auto body = call(bhttp::verb::get, "secrets", "", 200);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return parsed(api::parse_secret_status_list(*body), "sekrety");
+}
+
+AdminResult<void> AdminClient::set_secret(api::SecretName name, std::string value) {
+    api::SecretPut put{std::move(value)};
+    auto body =
+        call(bhttp::verb::put, "secrets/" + std::string(api::to_string(name)), api::to_json(put), 204);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return {};
+}
+
+AdminResult<void> AdminClient::delete_secret(api::SecretName name) {
+    auto body = call(bhttp::verb::delete_, "secrets/" + std::string(api::to_string(name)), "", 204);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return {};
 }
 
 AdminResult<api::GogStatus> AdminClient::gog_status() {

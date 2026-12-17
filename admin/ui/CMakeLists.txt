@@ -14,6 +14,7 @@ qt_add_qml_module(es_admin_ui
     qml/GogPage.qml
     qml/NewRootForm.qml
     qml/NewUserForm.qml
+    qml/UpdatesPage.qml
   IMPORTS
     EmuStart)
 target_include_directories(es_admin_ui PUBLIC include)

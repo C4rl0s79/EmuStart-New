@@ -81,6 +81,8 @@ FocusScope {
             clip: true
             model: AppState.sources
             keyNavigationEnabled: false
+            boundsBehavior: Flickable.StopAtBounds
+            SmoothWheel { target: sidebar }
             // Filtr zmienia dopiero użytkownik: przy tworzeniu strony indeks 0 zerowałby filtr (5c-35e, jak TV).
             onCurrentIndexChanged: if (page.ready) AppState.library.filter = AppState.sources.keyAt(currentIndex)
 
@@ -187,6 +189,8 @@ FocusScope {
         keyNavigationEnabled: false
         highlightFollowsCurrentItem: false
         cacheBuffer: cellHeight * 2
+        boundsBehavior: Flickable.StopAtBounds
+        SmoothWheel { target: grid }
 
         readonly property int columns: Math.max(1, Math.floor(width / cellWidth))
 

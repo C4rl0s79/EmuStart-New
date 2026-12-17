@@ -335,6 +335,7 @@ FocusScope {
                 contentHeight: descText.height
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
+                SmoothWheel { target: descFlick }
                 readonly property bool scrollable: contentHeight > height + 1
                 function scrollBy(dy) {
                     contentY = Math.max(0, Math.min(contentHeight - height, contentY + dy))

@@ -975,6 +975,42 @@ std::expected<JobQuery, Response> parse_job_query(std::string_view query) {
     return q;
 }
 
+// `cancel_queued=1&kind=…` (`DELETE /admin/jobs`); inny parametr → 400, zła wartość → 422.
+struct PurgeQuery {
+    bool cancel_queued = false;
+    std::optional<api::ServerJobKind> kind;
+};
+
+std::expected<PurgeQuery, Response> parse_purge_query(std::string_view query) {
+    PurgeQuery q;
+    while (!query.empty()) {
+        const std::size_t amp = query.find('&');
+        const std::string_view pair = query.substr(0, amp);
+        query = amp == std::string_view::npos ? std::string_view{} : query.substr(amp + 1);
+        const std::size_t eq = pair.find('=');
+        const std::string_view key = pair.substr(0, eq);
+        const std::string_view value =
+            eq == std::string_view::npos ? std::string_view{} : pair.substr(eq + 1);
+        if (key == "cancel_queued") {
+            if (value == "1" || value == "true") {
+                q.cancel_queued = true;
+            } else if (value == "0" || value == "false") {
+                q.cancel_queued = false;
+            } else {
+                return std::unexpected(problem(ErrorCode::validation_failed, "cancel_queued"));
+            }
+        } else if (key == "kind") {
+            q.kind = api::parse<api::ServerJobKind>(value);
+            if (!q.kind) {
+                return std::unexpected(problem(ErrorCode::validation_failed, "kind"));
+            }
+        } else {
+            return std::unexpected(problem(ErrorCode::bad_request, "nieznany parametr"));
+        }
+    }
+    return q;
+}
+
 template <class T, class F>
 Response reply(const app::AdminResult<T>& r, F&& ok) {
     return r ? std::forward<F>(ok)(*r) : problem(r.error());
@@ -1033,7 +1069,8 @@ Response AdminDispatcher::handle(const Request& req, std::string_view actor) {
         return std::nullopt;
     };
     const auto id_at = [&](std::size_t i) { return parse_id(seg[i]); };
-    if (!query.empty() && !is(bhttp::verb::get, {"devices"}) && !is(bhttp::verb::get, {"jobs"})) {
+    if (!query.empty() && !is(bhttp::verb::get, {"devices"}) && !is(bhttp::verb::get, {"jobs"}) &&
+        !is(bhttp::verb::delete_, {"jobs"})) {
         return problem(ErrorCode::bad_request, "parametry zapytania niedozwolone");
     }
 
@@ -1345,6 +1382,13 @@ Response AdminDispatcher::handle(const Request& req, std::string_view actor) {
             return json_response(v.created ? bhttp::status::accepted : bhttp::status::ok,
                                  api::to_json(v.job));
         });
+    }
+    if (is(bhttp::verb::delete_, {"jobs"})) {
+        const auto q = parse_purge_query(query);
+        if (!q) {
+            return q.error();
+        }
+        return reply_void(admin_->purge_jobs(q->cancel_queued, q->kind, actor));
     }
     if (is(bhttp::verb::get, {"jobs", "*"})) {
         const auto id = id_at(1);

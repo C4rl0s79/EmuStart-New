@@ -5,6 +5,36 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: płynne przewijanie list, czyszczenie kolejki zadań, zakładka Aktualizacje (układ GogGui) i przesuwanie harmonogramu (2026-12-17)
+
+Pakiet poprawek UX i harmonogramu (dodany do PR #133 na prośbę użytkownika):
+1. **Płynne przewijanie list w całym UI (`client/ui/qml/SmoothWheel.qml`, `admin/ui/qml/DataTable.qml`, `AdminMain.qml`, `LibraryDesktop.qml`, `GameDetails.qml`, `OptionsDialog.qml`):**
+   - Wspólny komponent `SmoothWheel.qml` w module `EmuStart` (`WheelHandler` + płynna animacja `contentY`).
+   - Aktualizacja `DataTable.qml` przez wewnętrzny `ListModel` (diffowanie w miejscu zamiast destrukcyjnego `view.model = rows` co 2 s) + `cacheBuffer: 480`, `boundsBehavior: Flickable.StopAtBounds`.
+2. **Szybkie `ANULUJ` i czyszczenie kolejki zadań (`server/infra`, `server/app`, `server/http`, `admin`):**
+   - `JobStore::purge_finished()` i `JobStore::cancel_queued(now, kind)` + `DELETE /api/v1/admin/jobs` (`cancel_queued=1`, `kind=...`).
+   - Optymistyczne usuwanie anulowanego zadania w `AdminState::jobAction(..., "cancel")` + domyślny filtr aktywnych zadań w `Zadania` oraz `WYCZYŚĆ ZAKOŃCZONE I ANULOWANE` i `ANULUJ KOLEJKĘ`.
+3. **Zakładka „Aktualizacje” (układ `PLAN AKTUALIZACJI ARCHIWUM` z GogGui) i przesuwanie harmonogramu (`admin/ui/qml/UpdatesPage.qml`, `server/gog/src/gog_sync.cpp`):**
+   - Ręczne sprawdzenie aktualizacji (`GogSync::sync` / `game_action(check)`) przesuwa `next_check` o pełny ustawiony interwał `gog.check_interval` dni.
+   - Osobna zakładka **Aktualizacje** (na końcu `root.sections`, indeks 10) z filtrami, tabelą i przyciskami `WYKONAJ PLAN`, `SPRAWDŹ WSZYSTKIE GRY`, `PRZERWIJ`.
+
+**Czego NIE dotyka:** Etapu 6a (Steam), logiki emulacji 6b, istniejących sekretów DPAPI ani indeksów sekcji `0..9` w `AdminMain.qml`.
+
+**Wykonanie (2026-12-17):** Dodano wspólny komponent `SmoothWheel` (jako `WheelHandler`, bez ostrzeżeń kotwiczenia wewnątrz `Flickable`) i przyrostowy `ListModel` w `DataTable`, endpoint `DELETE /api/v1/admin/jobs` (`JobStore::cancel_queued` / `purge_finished`, `AdminService::purge_jobs`, `AdminClient::purge_jobs`, optymistyczne anulowanie w `AdminState::jobAction`), zakładkę `Aktualizacje` (`UpdatesPage.qml` w układzie `PLAN AKTUALIZACJI ARCHIWUM` z GogGui, unikalne `objectName` w `AdminMain.qml`) oraz przesuwanie `next_check` o pełny interwał `gog.check_interval` dni po ręcznym sprawdzeniu. Testy po ostatniej edycji: `es_srv_` (`-LE perf`) 339/339 PASS, `es_admin` 10/10 PASS, `qml.ui` (Release) PASS, `lint.` 11/11 PASS, `api.openapi_enums` 2/2 PASS.
+
+### Plan: Zaproszenia + WebPortal Google OAuth — część 1: sekrety Google w DPAPI i pola w `es-admin` (2026-12-17)
+
+Rozszerzenie ADR 0006 (powrót do wygodnego modelu zaproszeń z `EmuStartNXT` z pełnym zabezpieczeniem sekretów DPAPI):
+1. `docs/adr/0006-uwierzytelnianie-urzadzen-i-tls.md`: dopisanie ścieżki zaproszeń Google OAuth + WebPortal obok loginu/hasła.
+2. `libs/api/include/es/api/enums.hpp`: dodanie `google_client_id` i `google_client_secret` do `ES_SECRET_NAME` (korzystają z istniejącego `SecretStore` / DPAPI i `PUT /admin/secrets/{name}`, wartości nigdy nie wracają w API).
+3. `admin/ui/include/es/admin/ui/admin_state.hpp`, `admin/ui/src/admin_state.cpp`, `admin/ui/qml/AdminMain.qml`:
+   - W zakładce **Ustawienia**: sekcja **Autoryzacja Google (DPAPI)** z polami na `Google Client ID`, `Google Client Secret` (maskowane pole hasłowe) i przyciskami zapisu/usunięcia oraz wskaźnikiem statusu (`skonfigurowano` / `brak`).
+4. Testy: `es_api`, `es_srv_http` (sprawdzenie, że `google_client_id` / `google_client_secret` działają przez `/admin/secrets` bez wycieku wartości) oraz kompilacja `es-admin`.
+
+**Czego NIE dotyka:** Etapu 6a (Steam), istniejących sekretów GOG/IGDB/SteamGridDB, logiki emulacji 6b.
+
+**Wykonanie (2026-12-17):** Zaktualizowano `docs/adr/0006-uwierzytelnianie-urzadzen-i-tls.md`, dodano `google_client_id` i `google_client_secret` do `ES_SECRET_NAME` (korzystają z `SecretStore` DPAPI i `/admin/secrets` bez odsyłania wartości), dodano `secrets()`/`set_secret()`/`delete_secret()` w `AdminClient` i `AdminState` oraz sekcję **AUTORYZACJA GOOGLE (DPAPI)** w `admin/ui/qml/AdminMain.qml` (z `ButtonRow`). Zweryfikowano: kompilacja Release `es-server` i `es-admin`, `ctest -R lint.` (11/11 PASS). Nie sprawdzono: pełnego flow Google OAuth (część 2: `InviteService` + `WebPortal`).
+
 ### Plan: domyślny start `es-server` bez pliku `es-server.json` (2026-12-17)
 
 `es-server.exe` uruchomiony pierwszy raz bez pliku `es-server.json` nie może kończyć działania błędem — ma wystartować z bezpieczną konfiguracją domyślną (`127.0.0.1:8443`, `data_dir` w podkatalogu `srv_data` obok pliku konfiguracyjnego) i czekać na konfigurację z `es-admin` po lokalnym pipe:

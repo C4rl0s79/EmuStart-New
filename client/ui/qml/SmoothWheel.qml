@@ -1,0 +1,46 @@
+import QtQuick
+
+// Płynne przewijanie kółkiem myszy / touchpadem dla ListView, GridView i Flickable (bez szarpanego flick).
+// WheelHandler nie jest Itemem — podpięty wprost do Flickable obejmuje cały widok bez reparentingu do contentItem.
+WheelHandler {
+    id: handler
+
+    required property Flickable target
+    property real stepPx: 140
+    readonly property alias animating: anim.running
+    property real destY: 0
+
+    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+    blocking: false
+
+    readonly property NumberAnimation _anim: NumberAnimation {
+        id: anim
+        target: handler.target
+        property: "contentY"
+        duration: 120
+        easing.type: Easing.OutCubic
+    }
+
+    onWheel: (event) => {
+        if (!handler.target || handler.target.contentHeight <= handler.target.height) {
+            event.accepted = false
+            return
+        }
+        var dy = event.pixelDelta.y !== 0
+                 ? -event.pixelDelta.y
+                 : -(event.angleDelta.y / 120.0) * handler.stepPx
+        if (dy === 0) {
+            event.accepted = false
+            return
+        }
+        var minY = handler.target.originY
+        var maxY = minY + Math.max(0, handler.target.contentHeight - handler.target.height)
+        var baseY = anim.running ? handler.destY : handler.target.contentY
+        handler.destY = Math.max(minY, Math.min(maxY, baseY + dy))
+        anim.stop()
+        anim.from = handler.target.contentY
+        anim.to = handler.destY
+        anim.start()
+        event.accepted = true
+    }
+}

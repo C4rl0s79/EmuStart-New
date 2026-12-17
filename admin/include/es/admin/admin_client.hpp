@@ -48,10 +48,16 @@ public:
     [[nodiscard]] AdminResult<std::vector<api::Job>> jobs();
     [[nodiscard]] AdminResult<api::Job> start_job(api::ServerJobKind kind);
     [[nodiscard]] AdminResult<api::Job> job_action(std::int64_t job_id, api::ServerJobAction action);
+    [[nodiscard]] AdminResult<void> purge_jobs(bool cancel_queued = false,
+                                               std::optional<api::ServerJobKind> kind = std::nullopt);
 
     [[nodiscard]] AdminResult<api::SettingsView> settings();
     [[nodiscard]] AdminResult<api::SettingsView> set_setting(const std::string& key,
                                                              std::optional<int> value);
+    // Sekrety serwera (DPAPI, `/admin/secrets`): lista zwraca tylko status `set`, bez wartości.
+    [[nodiscard]] AdminResult<api::SecretStatusList> secrets();
+    [[nodiscard]] AdminResult<void> set_secret(api::SecretName name, std::string value);
+    [[nodiscard]] AdminResult<void> delete_secret(api::SecretName name);
 
     // Konto GOG serwera (`/admin/gog/*`). Wklejony adres logowania nie trafia do komunikatów błędów.
     [[nodiscard]] AdminResult<api::GogStatus> gog_status();

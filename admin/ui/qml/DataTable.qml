@@ -38,8 +38,33 @@ FocusScope {
     property var currentKey: undefined
     property bool restoring: false
 
-    // Odświeżenie (widoczna sekcja co 2 s, 5c-25) zostawia miejsce przewinięcia i zaznaczoną pozycję; widok
-    // przewija się do wiersza tylko przy wyborze klawiszami (zgłoszenie 2026-12-15: lista wracała co 2 s).
+    ListModel {
+        id: rowModel
+    }
+
+    function syncModel(arr) {
+        var n = arr ? arr.length : 0
+        if (rowModel.count > n) {
+            rowModel.remove(n, rowModel.count - n)
+        }
+        for (var i = 0; i < n; ++i) {
+            var r = arr[i]
+            var k = keyOf(r)
+            var rk = k === undefined ? ("idx:" + i) : String(k)
+            var sg = JSON.stringify(r)
+            if (i < rowModel.count) {
+                var cur = rowModel.get(i)
+                if (cur.rowKey !== rk || cur.sig !== sg) {
+                    rowModel.set(i, {rowKey: rk, sig: sg})
+                }
+            } else {
+                rowModel.append({rowKey: rk, sig: sg})
+            }
+        }
+    }
+
+    // Odświeżenie (widoczna sekcja co 2 s, 5c-25) aktualizuje ListModel w miejscu bez niszczenia delegatów
+    // i nie przerywa aktywnego przewijania; miejsce przewinięcia zostaje zachowane.
     onRowsChanged: {
         var y = view.contentY
         var found = -1
@@ -47,11 +72,17 @@ FocusScope {
             if (keyOf(rows[i]) === currentKey) { found = i; break }
         }
         restoring = true
-        view.model = rows
+        syncModel(rows)
         currentRow = found >= 0 ? found : Math.min(currentRow, Math.max(0, rows.length - 1))
         restoring = false
         currentKey = keyOf(rows[currentRow])
-        view.contentY = Math.max(view.originY, Math.min(y, view.originY + Math.max(0, view.contentHeight - view.height)))
+        var minY = view.originY
+        var maxY = minY + Math.max(0, view.contentHeight - view.height)
+        if (!wheel.animating && !view.dragging && !view.flicking) {
+            view.contentY = Math.max(minY, Math.min(y, maxY))
+        } else if (view.contentY > maxY) {
+            view.contentY = maxY
+        }
         if (found < 0) currentAction = 0
     }
     onCurrentRowChanged: {
@@ -99,13 +130,20 @@ FocusScope {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         clip: true
-        // `model` ustawia `onRowsChanged` (po odczycie miejsca przewinięcia); zaznaczenie rysują wiersze
-        // (`table.currentRow`), bez `currentIndex`, który przewijałby widok sam.
-        Component.onCompleted: model = table.rows
+        boundsBehavior: Flickable.StopAtBounds
+        cacheBuffer: 480
+        model: rowModel
+        Component.onCompleted: table.syncModel(table.rows)
+        SmoothWheel {
+            id: wheel
+            target: view
+        }
         delegate: Rectangle {
             id: rowItem
-            required property var modelData
+            required property string rowKey
+            required property string sig
             required property int index
+            readonly property var rowData: (index >= 0 && index < table.rows.length) ? table.rows[index] : ({})
             readonly property bool current: index === table.currentRow
             width: ListView.view.width - 16  // miejsce na pasek przewijania
             height: 48
@@ -125,14 +163,15 @@ FocusScope {
                     Text {
                         width: modelData.width + (index === 0 ? table.firstExtra : 0)
                         elide: Text.ElideRight
-                        text: rowItem.modelData[modelData.key] === undefined ? "" : String(rowItem.modelData[modelData.key])
+                        readonly property var cellVal: rowItem.sig.length >= 0 ? rowItem.rowData[modelData.key] : undefined
+                        text: cellVal === undefined ? "" : String(cellVal)
                         color: Theme.text
                         font.family: Theme.bodyFont
                         font.pixelSize: 15
                         textFormat: Text.PlainText
                         // Kolumna z `bar`: pasek postępu pod tekstem (ułamek 0–1 z pola `bar`; < 0 = brak).
-                        readonly property real fraction: modelData.bar === undefined
-                            || rowItem.modelData[modelData.bar] === undefined ? -1 : rowItem.modelData[modelData.bar]
+                        readonly property real fraction: modelData.bar === undefined || rowItem.sig.length < 0
+                            || rowItem.rowData[modelData.bar] === undefined ? -1 : rowItem.rowData[modelData.bar]
                         Rectangle {
                             objectName: "cellBar"
                             visible: parent.fraction >= 0
@@ -157,7 +196,8 @@ FocusScope {
                 spacing: 8
                 visible: !table.actionsOnCurrentRow || rowItem.current
                 Repeater {
-                    model: table.actions(rowItem.modelData)
+                    model: rowItem.sig.length >= 0 && rowItem.index >= 0 && rowItem.index < table.rows.length
+                           ? table.actions(rowItem.rowData) : []
                     ActionButton {
                         required property var modelData
                         required property int index

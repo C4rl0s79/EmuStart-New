@@ -489,4 +489,50 @@ TestCase {
         verify(AdminState.activity[1].text.indexOf("— w kolejce") > 0)
         AdminState.setSection("jobs", [])
     }
+
+    function test_jobs_filter_purge_and_updates_tab() {
+        AdminState.setSection("jobs", [
+            {id: 10, kind: "gog_ingest", state: "queued", done: 0, total: 0, phase: ""},
+            {id: 11, kind: "gc", state: "cancelled", done: 0, total: 0, phase: ""},
+            {id: 12, kind: "gc", state: "completed", done: 1, total: 1, phase: ""}
+        ])
+        AdminState.setSection("goggames", [
+            {title: "Witcher", productId: "100", build: "1", size: "1 GB", state: "ingested", downloaded: true,
+             errorText: "", stateText: "pobrana"},
+            {title: "Cyber", productId: "200", build: "2", size: "2 GB", state: "update_available", downloaded: true,
+             errorText: "", stateText: "nowy build do pobrania"}
+        ])
+        var nav = findChild(win.contentItem, "nav")
+        tryVerify(function () { return nav.activeFocus })
+        for (var i = 0; i < 4; ++i) keyClick(Qt.Key_Down)  // Zadania (indeks 4)
+        compare(win.section, 4)
+        var jobsTable = findChild(win.contentItem, "table_jobs")
+        compare(jobsTable.rows.length, 1)  // domyślnie tylko aktywne (bez cancelled/completed)
+
+        mouseClick(findChild(win.contentItem, "jobsToggleHistory"))
+        compare(jobsTable.rows.length, 3)
+
+        mouseClick(findChild(win.contentItem, "jobsPurgeFinished"))
+        compare(AdminState.lastAction, "purgeJobs:0")
+
+        mouseClick(findChild(win.contentItem, "jobsCancelQueue"))
+        mouseClick(findChild(win.contentItem, "jobsCancelQueue"))
+        compare(AdminState.lastAction, "purgeJobs:1")
+
+        // Przejście do zakładki Aktualizacje (ostatnia pozycja, indeks 10).
+        nav.forceActiveFocus()
+        for (var j = 4; j < 10; ++j) keyClick(Qt.Key_Down)
+        compare(win.section, 10)
+        var updatesTable = findChild(win.contentItem, "table_updates")
+        compare(updatesTable.rows.length, 2)
+        mouseClick(findChild(win.contentItem, "updatesFilterUpdate"))
+        compare(updatesTable.rows.length, 1)
+        mouseClick(findChild(win.contentItem, "updatesRunPlan"))
+        compare(AdminState.lastAction, "gogGameAction:200:download")
+        mouseClick(findChild(win.contentItem, "updatesCheckAll"))
+        compare(AdminState.lastAction, "gogSync:gog_check")
+
+        AdminState.setSection("jobs", [])
+        AdminState.setSection("goggames", [])
+    }
 }

@@ -402,6 +402,13 @@ GogResult<api::JobsCreated> GogSync::game_action(std::string_view product_id, Ga
             if (auto r = enqueue(api::ServerJobKind::gog_check); !r) {
                 return std::unexpected(r.error());
             }
+            const auto days = interval_days();
+            if (!days) {
+                return std::unexpected(api::ErrorCode::internal);
+            }
+            if (!store_.set_next_check(pid, now + (*days) * kDayMinutes * kMinuteMs)) {
+                return std::unexpected(api::ErrorCode::internal);
+            }
             return out;
         }
         case GameAction::download: {
@@ -504,9 +511,14 @@ GogResult<api::JobsCreated> GogSync::sync(const api::GogSyncRequest& req) {
     if (targets.size() > kMaxSyncJobs) {
         return std::unexpected(api::ErrorCode::limit_exceeded);
     }
+    const auto days = interval_days();
+    if (!days) {
+        return std::unexpected(api::ErrorCode::internal);
+    }
+    const std::int64_t next_check = now + (*days) * kDayMinutes * kMinuteMs;
     for (const std::string& pid : targets) {
         const auto id = jobs_->enqueue(api::ServerJobKind::gog_check, pid, 1, now, now);
-        if (!id) {
+        if (!id || !store_.set_next_check(pid, next_check)) {
             return std::unexpected(api::ErrorCode::internal);
         }
         out.job_ids.push_back(*id);

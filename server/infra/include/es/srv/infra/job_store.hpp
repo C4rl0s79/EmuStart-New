@@ -81,6 +81,11 @@ public:
     // Każde aktywne zadanie rodzaju `kind` → `cancelled` (np. zadania GOG po odłączeniu konta). Zwraca
     // liczbę.
     [[nodiscard]] DbResult<int> cancel_kind(api::ServerJobKind kind, domain::UnixMs now);
+    // Anuluje wszystkie oczekujące (`queued`, `retry_wait`, `paused`) opcjonalnie dla `kind` (bez `running`).
+    [[nodiscard]] DbResult<int> cancel_queued(domain::UnixMs now,
+                                              std::optional<api::ServerJobKind> kind = std::nullopt);
+    // Usuwa zakończone/anulowane/błędne wpisy historii z `jobs` (opcjonalnie tylko dla `kind`).
+    [[nodiscard]] DbResult<int> purge_finished(std::optional<api::ServerJobKind> kind = std::nullopt);
     // Czas ostatniego zakończenia (`completed`, `failed`, `cancelled`) zadania `kind` + `target`; nullopt =
     // nigdy. Podstawa terminów `Scheduler`.
     [[nodiscard]] DbResult<std::optional<domain::UnixMs>> last_finished(api::ServerJobKind kind,

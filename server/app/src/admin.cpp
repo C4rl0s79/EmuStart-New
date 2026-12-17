@@ -430,6 +430,35 @@ AdminResult<api::Job> AdminService::job_action(Id job_id, api::ServerJobAction a
     return job(job_id);
 }
 
+AdminResult<void> AdminService::purge_jobs(bool cancel_queued, std::optional<api::ServerJobKind> kind,
+                                           std::string_view actor) {
+    if (jobs_ == nullptr) {
+        return err(ErrorCode::not_found);
+    }
+    const UnixMs now = now_();
+    int cancelled = 0;
+    if (cancel_queued) {
+        const auto c = jobs_->cancel_queued(now, kind);
+        if (!c) {
+            return err(ErrorCode::internal);
+        }
+        cancelled = *c;
+    }
+    const auto removed = jobs_->purge_finished(kind);
+    if (!removed) {
+        return err(ErrorCode::internal);
+    }
+    std::string detail = "cancelled=" + std::to_string(cancelled) + " purged=" + std::to_string(*removed);
+    if (kind) {
+        detail += " kind=";
+        detail += api::to_string(*kind);
+    }
+    if (!audit(actor, "jobs.purge", std::nullopt, std::nullopt, detail)) {
+        return err(ErrorCode::internal);
+    }
+    return {};
+}
+
 AdminResult<api::SettingsView> AdminService::settings() {
     const auto values = settings_.values();
     if (!values) {

@@ -43,6 +43,7 @@ class AdminState : public QObject {
     Q_PROPERTY(QVariantList devices READ devices NOTIFY devicesChanged)
     Q_PROPERTY(QVariantList jobs READ jobs NOTIFY jobsChanged)
     Q_PROPERTY(QVariantList settings READ settings NOTIFY settingsChanged)
+    Q_PROPERTY(QVariantMap secrets READ secrets NOTIFY secretsChanged)
     Q_PROPERTY(QVariantList roots READ roots NOTIFY rootsChanged)
     Q_PROPERTY(QVariantList goggames READ goggames NOTIFY goggamesChanged)
     Q_PROPERTY(QVariantList gogextras READ gogextras NOTIFY gogextrasChanged)
@@ -82,6 +83,7 @@ public:
     [[nodiscard]] QVariantList devices() const { return devices_; }
     [[nodiscard]] QVariantList jobs() const { return jobs_; }
     [[nodiscard]] QVariantList settings() const { return settings_; }
+    [[nodiscard]] QVariantMap secrets() const { return secrets_; }
     [[nodiscard]] QVariantList roots() const { return roots_; }
     [[nodiscard]] QVariantList goggames() const { return goggames_; }
     [[nodiscard]] QVariantList gogextras() const { return gogextras_; }
@@ -130,7 +132,12 @@ public:
     Q_INVOKABLE void revokeDevice(qint64 deviceId);
     Q_INVOKABLE void startGc();
     Q_INVOKABLE void jobAction(qint64 jobId, const QString& action);
+    Q_INVOKABLE void purgeJobs(bool cancelQueued);
+    Q_INVOKABLE void cancelGogChecks();
     Q_INVOKABLE void setSetting(const QString& key, int value);
+    // Sekrety serwera (DPAPI): zapis (wartość nie trafia do lastAction ani komunikatów) i usunięcie.
+    Q_INVOKABLE void saveSecret(const QString& name, const QString& value);
+    Q_INVOKABLE void deleteSecret(const QString& name);
     Q_INVOKABLE void setAutoDownload(int mode);
     // `download`, `check`, `repair`, `delete` dla gry z sekcji „Gry GOG”.
     Q_INVOKABLE void gogGameAction(const QString& productId, const QString& action);
@@ -160,6 +167,7 @@ signals:
     void devicesChanged();
     void jobsChanged();
     void settingsChanged();
+    void secretsChanged();
     void rootsChanged();
     void goggamesChanged();
     void gogextrasChanged();
@@ -189,6 +197,7 @@ private:
     QString message_;
     QVariantList requests_, users_, codes_, devices_, jobs_, settings_, roots_, goggames_, gogextras_;
     QVariantMap new_code_;
+    QVariantMap secrets_;
     QVariantMap gog_;
     QString gog_login_url_;
     QString gog_login_id_;
