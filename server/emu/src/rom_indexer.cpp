@@ -175,12 +175,27 @@ std::expected<IndexStats, std::string> index_rom_root(
             bool existing = false;
             std::int64_t obj_id = 0;
             bool need_hash = false;
+            std::optional<std::size_t> duplicate_of;
             std::expected<RomFileHashes, std::string> hashes = std::unexpected(std::string("uninitialized"));
         };
         std::vector<PendingItem> batch;
         batch.reserve(end - base);
         for (std::size_t i = base; i < end; ++i) {
             const Candidate& cand = candidates[i];
+            // Within a batch, database writes have not happened yet. Reuse the first
+            // occurrence of a physical file even when none of its paths is indexed.
+            const auto prior = std::ranges::find_if(batch, [&](const PendingItem& other) {
+                const auto& meta = candidates[other.idx].meta;
+                return meta.vol_serial == cand.meta.vol_serial && meta.file_id == cand.meta.file_id;
+            });
+            if (prior != batch.end()) {
+                PendingItem item;
+                item.idx = i;
+                item.duplicate_of = static_cast<std::size_t>(prior - batch.begin());
+                batch.push_back(std::move(item));
+                ++stats.objects_reused;
+                continue;
+            }
             if (!find_obj->reset() ||
                 !find_obj->bind_int(1, static_cast<std::int64_t>(cand.meta.vol_serial)) ||
                 !find_obj->bind_blob(2, cand.meta.file_id)) {
@@ -206,6 +221,10 @@ std::expected<IndexStats, std::string> index_rom_root(
             batch.push_back(std::move(item));
         }
 
+        // Release the last SELECT cursor before unlocking the shared connection.
+        if (!find_obj->reset()) {
+            return std::unexpected("index_rom_root: reset find_obj failed");
+        }
         // Hashowanie poza blokadą bazy (`db_mutex`), żeby nie wstrzymywać HTTP ani IPC.
         run_unlocked([&] {
             for (PendingItem& item : batch) {
@@ -219,9 +238,9 @@ std::expected<IndexStats, std::string> index_rom_root(
         if (!tx) {
             return std::unexpected("index_rom_root: begin failed");
         }
-        for (const PendingItem& item : batch) {
+        for (PendingItem& item : batch) {
             const Candidate& cand = candidates[item.idx];
-            std::int64_t obj_id = item.obj_id;
+            std::int64_t obj_id = item.duplicate_of ? batch[*item.duplicate_of].obj_id : item.obj_id;
             if (item.need_hash) {
                 if (!item.hashes) {
                     return std::unexpected(item.hashes.error());
@@ -256,6 +275,8 @@ std::expected<IndexStats, std::string> index_rom_root(
                     obj_id = db.last_insert_rowid();
                 }
             }
+            // Later hardlinks in this batch must reference the actual committed object ID.
+            item.obj_id = obj_id;
             if (!upsert_path->reset() || !upsert_path->bind_int(1, root_id) ||
                 !upsert_path->bind_text(2, cand.rel) || !upsert_path->bind_int(3, obj_id) ||
                 !upsert_path->bind_int(4, now_ms) || !upsert_path->step()) {

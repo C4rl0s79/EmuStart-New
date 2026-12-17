@@ -78,10 +78,18 @@ TEST_CASE("6b-3: RomIndexer rozpoznaje hardlinki NTFS po FileId i indeksuje przy
 
     // Pierwszy skan: 2 ścieżki, 1 obiekt NTFS (hardlink hashowany raz).
     const auto s1 = index_rom_root(*db, 1, dir, 1000);
+    INFO((s1 ? "" : s1.error()));
     REQUIRE(s1.has_value());
     CHECK(s1->paths_seen == 2);
     CHECK(s1->objects_hashed == 1);
     CHECK(s1->objects_reused == 1);
+    auto paths =
+        db->prepare("SELECT COUNT(*), COUNT(DISTINCT object_id) FROM root_file_paths WHERE root_id=1");
+    REQUIRE(paths.has_value());
+    REQUIRE(paths->step().value());
+    CHECK(paths->column_int(0) == 2);
+    CHECK(paths->column_int(1) == 1);
+    REQUIRE(paths->reset().has_value());
 
     // Drugi skan bez zmian: 0 ponownych hashy.
     const auto s2 = index_rom_root(*db, 1, dir, 2000);
