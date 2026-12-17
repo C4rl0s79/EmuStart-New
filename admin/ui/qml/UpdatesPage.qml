@@ -28,9 +28,11 @@ FocusScope {
                        : st === "excluded" ? "pominięta"
                        : "nowa archiwizacja"
         var canDownload = st === "update_available" || st === "failed" || st === "not_ingested"
-        var dlText = st === "ingested" ? "0 B"
+        var dlText = g.downloadBytes && g.downloadBytes !== "—" ? String(g.downloadBytes)
+                     : st === "ingested" ? "0 B"
                      : canDownload ? String(g.size || "—") : "—"
-        var reusedText = st === "ingested" ? String(g.size || "—") : "—"
+        var reusedText = g.reusedBytes && g.reusedBytes !== "—" ? String(g.reusedBytes)
+                         : st === "ingested" ? String(g.size || "—") : "—"
         return {
             productId: String(g.productId || ""),
             title: String(g.title || "(bez tytułu)"),

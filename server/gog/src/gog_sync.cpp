@@ -2,11 +2,15 @@
 
 #include "es/crypto/hash.hpp"
 #include "es/srv/domain/extras.hpp"
+#include "es/srv/gog/gog_cdn.hpp"
 #include "es/srv/gog/gog_ingest.hpp"
 #include "es/srv/gog/gog_library.hpp"
+#include "es/srv/app/db_lock.hpp"
 #include "es/srv/infra/settings_store.hpp"
 
 #include <algorithm>
+#include <future>
+#include <map>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -20,6 +24,77 @@ constexpr std::int64_t kDayMinutes = std::int64_t{24} * 60;
 // Durable check intent: periodic=0, manual check=1, explicit download discovery=2.
 constexpr int kManualCheckPriority = 1;
 constexpr int kDownloadCheckPriority = 2;
+constexpr int kFirstVerifyPriority = 3;
+constexpr std::size_t kPlanParallelDepots = 4;
+constexpr std::string_view kGogMetaBase = "https://cdn.gog.com/content-system/v2/meta/";
+
+std::optional<std::map<crypto::Md5Digest, std::uint64_t>> fetch_v2_plan_chunks(
+    GogApi& api, const std::string& meta_url) {
+    const auto meta_res = api.get(meta_url);
+    if (!meta_res) {
+        return std::nullopt;
+    }
+    const auto meta_doc = decode_document(
+        std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(meta_res->body().data()),
+                                      meta_res->body().size()),
+        kMaxMetaBytes);
+    if (!meta_doc) {
+        return std::nullopt;
+    }
+    const auto meta = parse_meta(*meta_doc);
+    if (!meta) {
+        return std::nullopt;
+    }
+    std::vector<std::string> urls;
+    urls.reserve(meta->depots.size());
+    for (const MetaDepot& d : meta->depots) {
+        if (d.manifest.size() == 32) {
+            urls.push_back(std::string(kGogMetaBase) + d.manifest.substr(0, 2) + "/" +
+                           d.manifest.substr(2, 2) + "/" + d.manifest);
+        }
+    }
+    std::map<crypto::Md5Digest, std::uint64_t> chunks;
+    for (std::size_t base = 0; base < urls.size(); base += kPlanParallelDepots) {
+        const std::size_t end = std::min(urls.size(), base + kPlanParallelDepots);
+        std::vector<std::future<GogResult<DepotContent>>> futs;
+        futs.reserve(end - base);
+        for (std::size_t i = base; i < end; ++i) {
+            const std::string url = urls[i];
+            futs.push_back(std::async(std::launch::async, [&api, url]() -> GogResult<DepotContent> {
+                const auto r = api.get(url);
+                if (!r) {
+                    return std::unexpected(r.error());
+                }
+                const auto doc = decode_document(
+                    std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(r->body().data()),
+                                                  r->body().size()),
+                    kMaxDepotManifestBytes);
+                if (!doc) {
+                    return std::unexpected(doc.error());
+                }
+                return parse_depot_manifest(*doc);
+            }));
+        }
+        for (auto& fut : futs) {
+            const auto content = fut.get();
+            if (!content) {
+                return std::nullopt;
+            }
+            for (const CdnChunk& c : content->sfc) {
+                chunks.emplace(c.md5c, c.csize);
+            }
+            for (const CdnFile& f : content->files) {
+                if (f.sfc) {
+                    continue;
+                }
+                for (const CdnChunk& c : f.chunks) {
+                    chunks.emplace(c.md5c, c.csize);
+                }
+            }
+        }
+    }
+    return chunks;
+}
 
 app::JobStep retry(std::string error) {
     return {app::JobOutcome::retry, std::move(error)};
@@ -262,6 +337,30 @@ app::JobStep GogSync::check(app::JobContext& ctx) {
     }
     if (auto r = store_.record_check(pid, list, picked, ctx.now(), error); !r) {
         return retry("baza: " + r.error().message);
+    }
+    if (picked != nullptr && picked->generation == 2 && !picked->link.empty()) {
+        const auto plan_chunks =
+            app::DbLock::unlocked([&] { return fetch_v2_plan_chunks(*api_, picked->link); });
+        if (plan_chunks) {
+            std::int64_t dl_bytes = 0;
+            std::int64_t reused_bytes = 0;
+            auto chk = db_->prepare("SELECT 1 FROM chunks WHERE md5c = ?1 LIMIT 1");
+            if (chk) {
+                for (const auto& entry : *plan_chunks) {
+                    const auto& md5c = entry.first;
+                    const auto csize = entry.second;
+                    if (chk->reset() && chk->bind_blob(1, std::as_bytes(std::span(md5c)))) {
+                        const auto row = chk->step();
+                        if (row && *row) {
+                            reused_bytes += static_cast<std::int64_t>(csize);
+                            continue;
+                        }
+                    }
+                    dl_bytes += static_cast<std::int64_t>(csize);
+                }
+                std::ignore = store_.set_plan(pid, dl_bytes, reused_bytes, dl_bytes + reused_bytes);
+            }
+        }
     }
     if (ingest_ready_ && ingest_ready_()) {  // 5a-4: nowy build do pobrania, gdy jest magazyn GOG
         auto fresh = store_.new_build(pid);
@@ -533,6 +632,17 @@ GogResult<api::JobsCreated> GogSync::sync(const api::GogSyncRequest& req) {
         return std::unexpected(api::ErrorCode::internal);
     }
     const std::int64_t next_check = now + (*days) * kDayMinutes * kMinuteMs;
+    if (!req.product_ids && ingest_ready_ && ingest_ready_()) {
+        const auto verified = store_.verify_completed();
+        if (verified && !*verified) {
+            const auto vid =
+                jobs_->enqueue(api::ServerJobKind::gog_verify, "", kFirstVerifyPriority, now, now);
+            if (!vid || !jobs_->raise_priority(*vid, kFirstVerifyPriority) || !jobs_->run_now(*vid, now)) {
+                return std::unexpected(api::ErrorCode::internal);
+            }
+            out.job_ids.push_back(*vid);
+        }
+    }
     for (const std::string& pid : targets) {
         const auto id = jobs_->enqueue(api::ServerJobKind::gog_check, pid, kManualCheckPriority, now, now);
         if (!id || !jobs_->raise_priority(*id, kManualCheckPriority) || !jobs_->run_now(*id, now) ||

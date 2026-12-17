@@ -552,6 +552,8 @@ struct GogGame {
     std::string title;  // ≤ 256 znaków; pusty = metadane jeszcze nie pobrane
     std::optional<std::string> build_id;
     std::optional<std::int64_t> size;
+    std::optional<std::int64_t> download_bytes;
+    std::optional<std::int64_t> reused_bytes;
     GogGameState state = GogGameState::not_ingested;
     std::optional<std::string> error;  // tylko `failed`
 

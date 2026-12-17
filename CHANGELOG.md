@@ -5,6 +5,21 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: jedno spójne sprawdzanie magazynu i aktualizacji GOG (2026-12-17)
+
+1. **Jedno sprawdzanie w zakładce Aktualizacje (`server/gog`, `server/infra`, `admin/ui`):**
+   - `GogSync::sync(gog_check)` sprawdza stan weryfikacji magazynu (`gog_verify.scanned_at`):
+     - jeśli magazyn GOG nie był jeszcze nigdy zweryfikowany (`scanned_at IS NULL`), kolejkuje najpierw `gog_verify` (z wyższym priorytetem, żeby wykonało się jako pierwsze), a po nim alfabetycznie `gog_check` dla wszystkich posiadanych gier,
+     - przy kolejnych uruchomieniach (`scanned_at IS NOT NULL`) pomija pełny skan 4 TB dysku i robi wyłącznie szybkie sprawdzenie po manifestach GOG (nowo pobierane chunki są już weryfikowane sumą kontrolną przy atomowym zapisie w `gog_ingest`).
+   - Usunięcie osobnego przycisku `SPRAWDŹ MAGAZYN` z zakładki `GOG` (jedna spójna funkcja sprawdzania w zakładce `Aktualizacje`).
+2. **Wyliczanie planu aktualizacji z manifestów podczas `gog_check` (`server/infra`, `server/gog`, `libs/api`, `admin`):**
+   - Nowa migracja SQLite: kolumny `plan_download_bytes`, `plan_reused_bytes`, `plan_total_bytes` (opcjonalne) w `gog_products` oraz opcjonalne pola `download_bytes`, `reused_bytes` w DTO `GogGame` (`libs/api`).
+   - Podczas `gog_check` (kolejno tytułami A→Z; równolegle w obrębie depotów/chunków tej samej gry): pobranie lekkiego manifestu/repozytorium buildu i porównanie listy chunków z tabelą `chunks` w SQLite (bez czytania plików z dysku) → zapis `plan_download_bytes`, `plan_reused_bytes`, `plan_total_bytes`.
+   - Wyświetlanie tych wartości w kolumnach `DO POBRANIA`, `PONOWNIE UŻYTE`, `ROZMIAR` w `UpdatesPage.qml` (oraz sumaryczny rozmiar planu w nagłówku).
+3. **Testy regresji:** testy `GogSync` (pierwsze uruchomienie kolejkuje `gog_verify` przed `gog_check`, drugie pomija `gog_verify`; wyliczanie `plan_download_bytes`/`plan_reused_bytes` z manifestu) oraz testy `dto` i `tst_admin.qml`.
+
+**Czego NIE dotyka:** Etapu 6a (Steam), logiki emulacji 6b, istniejącego atomowego zapisu i weryfikacji SHA-256/MD5 chunków w `ContentStore`/`GogIngest` ani formatu plików w magazynie.
+
 ### Plan: /global-code-audit — systemowe naprawy współbieżności, kontraktów 6b-6, UI i pakowania (2026-12-17)
 
 1. **Współbieżność i cykl życia zadań na serwerze (`GCA-01`, `GCA-06`, `GCA-07`, `GCA-08`, `GCA-09`):**

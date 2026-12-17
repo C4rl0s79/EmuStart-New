@@ -568,7 +568,8 @@ AdminResult<api::GogGameList> AdminService::gog_games() {
     out.items.reserve(rows->size());
     for (infra::GogGameRow& r : *rows) {
         out.items.push_back(api::GogGame{std::move(r.product_id), display_text(r.title),
-                                         std::move(r.build_id), r.size, r.state,
+                                         std::move(r.build_id), r.size, r.download_bytes, r.reused_bytes,
+                                         r.state,
                                          r.error ? std::optional(display_text(*r.error)) : std::nullopt});
     }
     return out;

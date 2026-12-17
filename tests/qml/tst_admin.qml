@@ -171,9 +171,6 @@ TestCase {
         keyClick(Qt.Key_Right)  // SPRAWDŹ BUILDY
         keyClick(Qt.Key_Return)
         compare(AdminState.lastAction, "gogSync:gog_check")
-        keyClick(Qt.Key_Right)  // SPRAWDŹ MAGAZYN
-        keyClick(Qt.Key_Return)
-        compare(AdminState.lastAction, "gogVerify")
         keyClick(Qt.Key_Right)  // FOLDER EXTRAS… (okno wyboru folderu — bez Enter w teście)
         keyClick(Qt.Key_Right)  // POBIERAJ: AKTUALIZACJE → NIC
         keyClick(Qt.Key_Return)

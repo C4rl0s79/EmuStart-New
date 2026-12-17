@@ -190,14 +190,15 @@ DbResult<std::vector<GogGameRow>> GogStore::games(std::size_t limit) {
     // job: 2 = trwa (running/paused/retry_wait), 1 = w kolejce, NULL = brak zadania `gog_ingest`.
     auto s = db_->prepare(
         "SELECT p.product_id, COALESCE(p.title, ''), p.current_build_id, p.last_error, "
-        "(SELECT SUM(m.size) FROM packages pk JOIN version_units vu ON vu.version_id = pk.current_version_id "
-        " JOIN manifests m ON m.sha256 = vu.manifest_sha256 WHERE pk.id = 'gog:' || p.product_id), "
+        "COALESCE((SELECT SUM(m.size) FROM packages pk JOIN version_units vu ON vu.version_id = pk.current_version_id "
+        " JOIN manifests m ON m.sha256 = vu.manifest_sha256 WHERE pk.id = 'gog:' || p.product_id), p.plan_total_bytes), "
         "(SELECT MAX(CASE j.state WHEN 'queued' THEN 1 ELSE 2 END) FROM jobs j WHERE j.kind = 'gog_ingest' "
         " AND j.target = p.product_id AND j.state IN ('queued', 'running', 'paused', 'retry_wait')), "
         "EXISTS(SELECT 1 FROM gog_builds_seen b WHERE b.product_id = p.product_id AND b.state = 'new'), "
         "p.download_choice IS 'never', "
         "(SELECT b.build_id FROM gog_builds_seen b WHERE b.product_id = p.product_id AND b.os = 'windows' "
-        " ORDER BY b.date_published DESC LIMIT 1) "
+        " ORDER BY b.date_published DESC LIMIT 1), "
+        "p.plan_download_bytes, p.plan_reused_bytes "
         "FROM gog_products p WHERE p.owned = 1 AND p.kind = 'game' "
         "ORDER BY COALESCE(p.title, p.product_id) COLLATE NOCASE, p.product_id LIMIT ?1");
     ES_TRY(s);
@@ -224,6 +225,12 @@ DbResult<std::vector<GogGameRow>> GogStore::games(std::size_t limit) {
         }
         if (!s->column_is_null(4)) {
             g.size = s->column_int(4);
+        }
+        if (!s->column_is_null(9)) {
+            g.download_bytes = s->column_int(9);
+        }
+        if (!s->column_is_null(10)) {
+            g.reused_bytes = s->column_int(10);
         }
         const std::int64_t job = s->column_is_null(5) ? 0 : s->column_int(5);
         const bool fresh_build = s->column_int(6) != 0;
@@ -451,6 +458,27 @@ DbResult<std::vector<std::string>> GogStore::owned_games_by_title() {
         "SELECT product_id FROM gog_products WHERE owned = 1 AND kind = 'game' "
         "ORDER BY COALESCE(title, product_id) COLLATE NOCASE, product_id");
     return ids(s);
+}
+
+DbResult<void> GogStore::set_plan(std::string_view product_id, std::int64_t download_bytes,
+                                  std::int64_t reused_bytes, std::int64_t total_bytes) {
+    auto s = db_->prepare(
+        "UPDATE gog_products SET plan_download_bytes = ?2, plan_reused_bytes = ?3, plan_total_bytes = ?4 "
+        "WHERE product_id = ?1");
+    ES_TRY(s);
+    ES_TRY(s->bind_text(1, product_id));
+    ES_TRY(s->bind_int(2, download_bytes));
+    ES_TRY(s->bind_int(3, reused_bytes));
+    ES_TRY(s->bind_int(4, total_bytes));
+    return run(s);
+}
+
+DbResult<bool> GogStore::verify_completed() {
+    auto s = db_->prepare("SELECT scanned_at IS NOT NULL FROM gog_verify_state WHERE id = 1");
+    ES_TRY(s);
+    auto row = s->step();
+    ES_TRY(row);
+    return *row && s->column_int(0) != 0;
 }
 
 DbResult<void> GogStore::record_check(std::string_view product_id, std::span<const GogBuild> builds,

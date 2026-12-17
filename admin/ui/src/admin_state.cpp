@@ -277,6 +277,8 @@ public:
                     {"productId", qs(g.product_id)},
                     {"build", g.build_id ? qs(*g.build_id) : QStringLiteral("—")},
                     {"size", AdminState::sizeText(g.size.value_or(-1))},
+                    {"downloadBytes", AdminState::sizeText(g.download_bytes.value_or(-1))},
+                    {"reusedBytes", AdminState::sizeText(g.reused_bytes.value_or(-1))},
                     {"state", state},
                     {"downloaded", g.build_id.has_value()},
                     {"errorText", g.error ? qs(*g.error) : QString()},
