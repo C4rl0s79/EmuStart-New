@@ -6,6 +6,7 @@
 #include "es/srv/gog/gog_ingest.hpp"
 #include "es/srv/gog/gog_library.hpp"
 #include "es/srv/app/db_lock.hpp"
+#include "es/srv/infra/content_store.hpp"
 #include "es/srv/infra/settings_store.hpp"
 
 #include <algorithm>
@@ -353,19 +354,28 @@ app::JobStep GogSync::check(app::JobContext& ctx) {
         if (plan_chunks) {
             std::int64_t dl_bytes = 0;
             std::int64_t reused_bytes = 0;
+            const std::optional<std::filesystem::path> root =
+                gog_root_ ? gog_root_() : std::nullopt;
             auto chk = db_->prepare("SELECT 1 FROM chunk_md5c WHERE md5c = ?1 LIMIT 1");
             if (chk) {
                 for (const auto& entry : *plan_chunks) {
                     const auto& md5c = entry.first;
                     const auto csize = entry.second;
+                    bool have = false;
                     if (chk->reset() && chk->bind_blob(1, std::as_bytes(std::span(md5c)))) {
                         const auto row = chk->step();
-                        if (row && *row) {
-                            reused_bytes += static_cast<std::int64_t>(csize);
-                            continue;
-                        }
+                        have = row && *row;
                     }
-                    dl_bytes += static_cast<std::int64_t>(csize);
+                    if (!have && root) {
+                        std::error_code ec;
+                        have = std::filesystem::is_regular_file(
+                            *root / infra::ContentStore::gog_chunk_rel(md5c), ec);
+                    }
+                    if (have) {
+                        reused_bytes += static_cast<std::int64_t>(csize);
+                    } else {
+                        dl_bytes += static_cast<std::int64_t>(csize);
+                    }
                 }
                 std::ignore = store_.set_plan(pid, dl_bytes, reused_bytes, dl_bytes + reused_bytes);
             }

@@ -362,6 +362,7 @@ struct Server::Impl {
         }
         gog_sync->set_library(gog_library.get());
         gog_sync->set_cdn_transport([this](const net::PublicRequest& r) { return gog_cdn->send(r); });
+        gog_sync->set_gog_root([this] { return content.gog_root(); });
         gog_ingest->set_library(gog_library.get());
         executor.on(api::ServerJobKind::gog_ingest,
                     InBackground{[this](app::JobContext& c) { return gog_ingest->ingest(c); }});
