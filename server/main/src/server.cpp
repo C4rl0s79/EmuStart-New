@@ -525,6 +525,42 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
         impl->admin_dispatcher =
             std::make_unique<http::AdminDispatcher>(*impl->admin, impl->gog_auth.get(), impl->gog_sync.get(),
                                                     impl->adopt.get(), impl->gog_verify.get(), &impl->media);
+        impl->admin_dispatcher->set_server_control(
+            [raw, cfg_path = options.config_path]() -> std::expected<std::string, std::string> {
+                if (cfg_path.empty()) {
+                    return std::unexpected("brak ścieżki pliku konfiguracji");
+                }
+                auto loaded = load_config(cfg_path);
+                if (!loaded) {
+                    return std::unexpected(loaded.error());
+                }
+                http::TlsServerOptions no;
+                for (const ListenAddress& a : loaded->private_listeners) {
+                    no.listeners.push_back(listener_of(a, api::NetworkZone::private_));
+                }
+                if (loaded->public_listener) {
+                    no.listeners.push_back(listener_of(*loaded->public_listener, api::NetworkZone::public_));
+                }
+                no.cert_pem = raw->tls.cert_pem;
+                no.key_pem = std::string(raw->tls.key_pem.reveal());
+                no.maintenance = [raw] {
+                    if (auto r = raw->auth->purge_expired(); !r) {
+                        std::cerr << "es-server: sprzątanie tokenów nie powiodło się\n";
+                    }
+                };
+                if (raw->server) {
+                    raw->server->stop();
+                    raw->server.reset();
+                }
+                auto restarted = http::TlsServer::start(std::move(no), *raw->dispatcher, *raw->hub);
+                if (!restarted) {
+                    return std::unexpected("nasłuch: " + restarted.error());
+                }
+                raw->server = std::move(*restarted);
+                return "Przeładowano konfigurację (nasłuchów: " +
+                       std::to_string(raw->server->bound().size()) + ")";
+            },
+            options.on_restart_requested);
         admin_ipc::ServerOptions po;
         po.pipe_name = *options.admin_pipe;
         po.console_session = options.admin_console_session;

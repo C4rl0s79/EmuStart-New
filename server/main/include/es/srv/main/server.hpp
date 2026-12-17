@@ -30,6 +30,10 @@ struct ServerOptions {
     std::optional<std::wstring> admin_pipe = std::wstring(admin_ipc::kDefaultPipeName);
     // Sesja konsoli dla kontroli wywołującego; puste = WTSGetActiveConsoleSessionId (produkcja).
     std::function<std::uint32_t()> admin_console_session;
+    // Ścieżka pliku `es-server.json` dla `POST /admin/server/reload` (pusta = przeładowanie niedostępne).
+    std::filesystem::path config_path;
+    // Wywoływane przy `POST /admin/server/restart` — `main.cpp` zamyka serwer i uruchamia ponownie.
+    std::function<void()> on_restart_requested;
 };
 
 class Server {

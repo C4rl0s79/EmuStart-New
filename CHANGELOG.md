@@ -5,6 +5,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: przyciski „Przeładuj konfigurację” i „Restart serwera” w panelu admina (2026-12-18)
+
+1. **Endpointy IPC admina (`server/app`, `server/http`, `server/main`, `admin`):**
+   - `POST /admin/server/reload`: wywołuje callback przeładowania konfiguracji w `Server` (ponowne wczytanie `es-server.json`, walidacja i bezpieczne przeładowanie nasłuchów `TlsServer` / `hosts` bez zatrzymywania wątku zadań `JobExecutor`).
+   - `POST /admin/server/restart`: zwraca `202 Accepted` i sygnalizuje czyste zamknięcie (`Server::stop()` + zapis bazy + zamknięcie okna) z automatycznym ponownym uruchomieniem `es-server.exe` z tymi samymi argumentami (`CreateProcessW` w `server/main/main.cpp`).
+   - Metody `AdminClient::reload_server()` i `AdminClient::restart_server()` oraz `AdminState::reloadServer()` i `AdminState::restartServer()`.
+2. **UI panelu admina (`admin/ui/qml/AdminMain.qml`):**
+   - W zakładce `Ustawienia` (nad tabelą ustawień): przyciski `PRZEŁADUJ KONFIGURACJĘ` oraz `RESTART SERWERA` (z potwierdzeniem drugim kliknięciem `POTWIERDŹ RESTART`).
+3. **Testy regresji (`tests/qml/tst_admin.qml`, `server/http/tests/test_http.cpp`):** weryfikacja przycisków w QML i tras `/admin/server/reload` oraz `/admin/server/restart`.
+
+**Czego NIE dotyka:** Etapu 6a (Steam), formatu bazy SQLite, klienta `es-client.exe` ani istniejących zadań `JobExecutor`.
+
 ### Plan: wbudowanie panelu admina w `es-server.exe` (jedna aplikacja, tryb `--headless`) (2026-12-17)
 
 1. **Jedna aplikacja `es-server.exe` (`server/main/CMakeLists.txt`, `server/main/main.cpp`, `server/main/include/es/srv/main/server.hpp`, `server/main/src/server.cpp`):**

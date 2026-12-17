@@ -26,6 +26,7 @@ Window {
     property string confirmGame: ""  // USUŃ Z MAGAZYNU grę GOG: drugie naciśnięcie potwierdza
     property bool showAllJobs: false
     property bool confirmCancelQueue: false
+    property bool confirmServerRestart: false
 
     function count(key) {
         if (key === "gog") return 0
@@ -259,7 +260,7 @@ Window {
             }
         }
 
-        Column {  // Autoryzacja Google OAuth (DPAPI): sekrety nigdy nie wracają w API
+        Column {  // Sterowanie serwerem i Autoryzacja Google OAuth (DPAPI)
             id: googleSecrets
             visible: root.sections[root.section].key === "settings"
             anchors.left: parent.left
@@ -268,6 +269,33 @@ Window {
             anchors.topMargin: 16
             spacing: 10
             height: visible ? implicitHeight : 0
+
+            Row {
+                spacing: 12
+                ActionButton {
+                    objectName: "serverReloadBtn"
+                    text: "PRZEŁADUJ KONFIGURACJĘ"
+                    primary: true
+                    size: 13
+                    onActivated: {
+                        root.confirmServerRestart = false
+                        AdminState.reloadServer()
+                    }
+                }
+                ActionButton {
+                    objectName: "serverRestartBtn"
+                    text: root.confirmServerRestart ? "POTWIERDŹ RESTART" : "RESTART SERWERA"
+                    size: 13
+                    onActivated: {
+                        if (root.confirmServerRestart) {
+                            root.confirmServerRestart = false
+                            AdminState.restartServer()
+                        } else {
+                            root.confirmServerRestart = true
+                        }
+                    }
+                }
+            }
 
             Text {
                 text: "AUTORYZACJA GOOGLE (DPAPI) — Client ID: "
