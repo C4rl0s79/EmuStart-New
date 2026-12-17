@@ -342,6 +342,102 @@ std::optional<std::pair<std::uint64_t, std::uint64_t>> byte_range(std::string_vi
     return std::pair{*first, std::min(*last, size - 1)};
 }
 
+bool valid_region_name(std::string_view s) noexcept {
+    if (s.size() < 2 || s.size() > 32) {
+        return false;
+    }
+    const auto alpha = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); };
+    if (!alpha(s.front())) {
+        return false;
+    }
+    return std::ranges::all_of(s.substr(1), [&](char c) { return alpha(c) || c == ' '; });
+}
+
+template <class Check>
+bool read_pref_array(const boost::json::object& obj, std::string_view key, Check&& check,
+                     std::vector<std::string>& out) {
+    const auto* v = obj.if_contains(key);
+    if (v == nullptr || !v->is_array()) {
+        return false;
+    }
+    const auto& arr = v->as_array();
+    if (arr.size() > 16) {
+        return false;
+    }
+    out.clear();
+    out.reserve(arr.size());
+    for (const auto& el : arr) {
+        if (!el.is_string()) {
+            return false;
+        }
+        const std::string_view sv = el.as_string();
+        if (!check(sv)) {
+            return false;
+        }
+        out.emplace_back(sv);
+    }
+    return true;
+}
+
+std::string runtime_json(const emu::GameRuntimeInfo& rt) {
+    boost::json::object j{
+        {"game_id", rt.game_id},
+        {"variant_id", rt.variant_id},
+        {"system_id", rt.system_id},
+        {"rom_package_id", rt.rom_package_id},
+        {"emulator_choice", rt.emulator_choice},
+        {"choice_source", std::string(api::to_string(rt.choice_source))},
+    };
+    return boost::json::serialize(j);
+}
+
+std::string prefs_json(const emu::UserEmuPrefs& prefs) {
+    boost::json::array regions;
+    for (const auto& r : prefs.rom_regions) {
+        regions.push_back(boost::json::string(r));
+    }
+    boost::json::array langs;
+    for (const auto& l : prefs.rom_languages) {
+        langs.push_back(boost::json::string(l));
+    }
+    boost::json::object j{
+        {"rom_regions", std::move(regions)},
+        {"rom_languages", std::move(langs)},
+        {"prefer_translation", prefs.prefer_translation},
+        {"show_hidden_variants", prefs.show_hidden_variants},
+    };
+    return boost::json::serialize(j);
+}
+
+std::expected<std::optional<std::int64_t>, Response> parse_variant_query(std::string_view query) {
+    if (query.empty()) {
+        return std::nullopt;
+    }
+    std::optional<std::int64_t> variant;
+    while (!query.empty()) {
+        const std::size_t amp = query.find('&');
+        const std::string_view pair = query.substr(0, amp);
+        query = amp == std::string_view::npos ? std::string_view{} : query.substr(amp + 1);
+        const std::size_t eq = pair.find('=');
+        if (eq == std::string_view::npos) {
+            return std::unexpected(problem(ErrorCode::bad_request, "parametr zapytania"));
+        }
+        const std::string_view key = pair.substr(0, eq);
+        const std::string_view value = pair.substr(eq + 1);
+        if (key != "variant") {
+            return std::unexpected(problem(ErrorCode::bad_request, "nieznany parametr"));
+        }
+        if (variant) {
+            return std::unexpected(problem(ErrorCode::bad_request, "powtorzony parametr"));
+        }
+        variant = parse_id(value);
+        if (!variant) {
+            return std::unexpected(problem(ErrorCode::validation_failed, "variant"));
+        }
+    }
+    return variant;
+}
+
 }  // namespace
 
 Dispatcher::Dispatcher(app::AuthService& auth, app::LibraryService& library, app::GameService& games,
@@ -762,45 +858,50 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
             if (emu_db_ == nullptr) {
                 return problem(ErrorCode::not_found, "moduł emulacji nieaktywny");
             }
+            if (!query.empty()) {
+                return problem(ErrorCode::bad_request, "parametry zapytania niedozwolone");
+            }
             const auto pkgs = emu::list_runtime_packages(*emu_db_);
             if (!pkgs) {
                 return problem(ErrorCode::internal, pkgs.error());
             }
             boost::json::array arr;
             for (const auto& p : *pkgs) {
+                boost::json::array sys;
+                for (const auto& s : p.systems) {
+                    sys.push_back(boost::json::string(s));
+                }
                 arr.push_back(boost::json::object{
-                    {"package_id", p.package_id},
+                    {"package", p.package_id},
                     {"kind", std::string(api::to_string(p.kind))},
                     {"index_sha256", p.index_sha256_hex},
-                    {"total_size", p.total_size},
+                    {"size", p.total_size},
+                    {"systems", std::move(sys)},
+                    {"games", p.games},
                 });
             }
             boost::json::object root;
-            root["packages"] = std::move(arr);
-            return json_response(bhttp::status::ok, boost::json::serialize(root));
+            root["items"] = std::move(arr);
+            return with_etag(req, boost::json::serialize(root));
         }
         case api::RouteId::getGameRuntime: {
             if (emu_db_ == nullptr) {
                 return problem(ErrorCode::not_found, "moduł emulacji nieaktywny");
+            }
+            const auto variant = parse_variant_query(query);
+            if (!variant) {
+                return variant.error();
             }
             const auto id_str = m->param("id");
             const auto gid = id_str ? parse_id(*id_str) : std::nullopt;
             if (!gid) {
                 return problem(ErrorCode::validation_failed, "id");
             }
-            const auto rt = emu::resolve_game_runtime(*emu_db_, principal->user.id, *gid);
+            const auto rt = emu::resolve_game_runtime(*emu_db_, principal->user.id, *gid, *variant);
             if (!rt) {
                 return problem(ErrorCode::not_found, rt.error());
             }
-            boost::json::object j{
-                {"game_id", rt->game_id},
-                {"variant_id", rt->variant_id},
-                {"system_id", rt->system_id},
-                {"rom_package_id", rt->rom_package_id},
-                {"emulator_choice", rt->emulator_choice},
-                {"choice_source", std::string(api::to_string(rt->choice_source))},
-            };
-            return json_response(bhttp::status::ok, boost::json::serialize(j));
+            return json_response(bhttp::status::ok, runtime_json(*rt));
         }
         case api::RouteId::setGameVariantChoice: {
             if (emu_db_ == nullptr) {
@@ -813,18 +914,35 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
             }
             boost::system::error_code ec;
             const auto parsed = boost::json::parse(req.body(), ec);
-            if (ec || !parsed.is_object()) {
+            if (ec) {
+                return problem(ErrorCode::bad_request, "zły JSON");
+            }
+            if (!parsed.is_object()) {
+                return problem(ErrorCode::validation_failed, "body");
+            }
+            const auto& obj = parsed.as_object();
+            const auto* v = obj.if_contains("variant_id");
+            if (v == nullptr || obj.size() != 1) {
                 return problem(ErrorCode::validation_failed, "variant_id");
             }
-            const auto* v = parsed.as_object().if_contains("variant_id");
-            if (v == nullptr || !v->is_int64()) {
-                return problem(ErrorCode::validation_failed, "variant_id");
+            std::optional<std::int64_t> choice;
+            if (!v->is_null()) {
+                if (!v->is_int64() || v->as_int64() < 1 || v->as_int64() > api::kMaxId) {
+                    return problem(ErrorCode::validation_failed, "variant_id");
+                }
+                choice = v->as_int64();
             }
-            const auto res = emu::set_game_variant_choice(*emu_db_, principal->user.id, *gid, v->as_int64());
+            const auto res = emu::set_game_variant_choice(*emu_db_, principal->user.id, *gid, choice);
             if (!res) {
-                return problem(ErrorCode::validation_failed, res.error());
+                const bool missing_game = res.error().find("gra nie istnieje") != std::string::npos;
+                return problem(missing_game ? ErrorCode::not_found : ErrorCode::validation_failed,
+                               res.error());
             }
-            return no_content();
+            const auto rt = emu::resolve_game_runtime(*emu_db_, principal->user.id, *gid);
+            if (!rt) {
+                return problem(ErrorCode::internal, rt.error());
+            }
+            return json_response(bhttp::status::ok, runtime_json(*rt));
         }
         case api::RouteId::getMyPreferences: {
             if (emu_db_ == nullptr) {
@@ -834,21 +952,7 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
             if (!prefs) {
                 return problem(ErrorCode::internal, prefs.error());
             }
-            boost::json::array regions;
-            for (const auto& r : prefs->rom_regions) {
-                regions.push_back(boost::json::string(r));
-            }
-            boost::json::array langs;
-            for (const auto& l : prefs->rom_languages) {
-                langs.push_back(boost::json::string(l));
-            }
-            boost::json::object j{
-                {"rom_regions", std::move(regions)},
-                {"rom_languages", std::move(langs)},
-                {"prefer_translation", prefs->prefer_translation},
-                {"show_hidden_variants", prefs->show_hidden_variants},
-            };
-            return json_response(bhttp::status::ok, boost::json::serialize(j));
+            return json_response(bhttp::status::ok, prefs_json(*prefs));
         }
         case api::RouteId::putMyPreferences: {
             if (emu_db_ == nullptr) {
@@ -856,43 +960,38 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
             }
             boost::system::error_code ec;
             const auto parsed = boost::json::parse(req.body(), ec);
-            if (ec || !parsed.is_object()) {
+            if (ec) {
+                return problem(ErrorCode::bad_request, "zły JSON");
+            }
+            if (!parsed.is_object()) {
                 return problem(ErrorCode::validation_failed, "body");
             }
-            auto cur = emu::get_user_emu_prefs(*emu_db_, principal->user.id);
-            if (!cur) {
-                return problem(ErrorCode::internal, cur.error());
-            }
             const auto& obj = parsed.as_object();
-            if (const auto* v = obj.if_contains("rom_regions"); v != nullptr && v->is_array()) {
-                std::vector<std::string> regions;
-                for (const auto& el : v->as_array()) {
-                    if (el.is_string()) {
-                        regions.emplace_back(el.as_string());
-                    }
-                }
-                cur->rom_regions = std::move(regions);
+            if (obj.size() != 4) {
+                return problem(ErrorCode::validation_failed, "body");
             }
-            if (const auto* v = obj.if_contains("rom_languages"); v != nullptr && v->is_array()) {
-                std::vector<std::string> langs;
-                for (const auto& el : v->as_array()) {
-                    if (el.is_string()) {
-                        langs.emplace_back(el.as_string());
-                    }
-                }
-                cur->rom_languages = std::move(langs);
+            emu::UserEmuPrefs next_prefs;
+            if (!read_pref_array(obj, "rom_regions", valid_region_name, next_prefs.rom_regions)) {
+                return problem(ErrorCode::validation_failed, "rom_regions");
             }
-            if (const auto* v = obj.if_contains("prefer_translation"); v != nullptr && v->is_bool()) {
-                cur->prefer_translation = v->as_bool();
+            if (!read_pref_array(obj, "rom_languages", api::is_language_tag, next_prefs.rom_languages)) {
+                return problem(ErrorCode::validation_failed, "rom_languages");
             }
-            if (const auto* v = obj.if_contains("show_hidden_variants"); v != nullptr && v->is_bool()) {
-                cur->show_hidden_variants = v->as_bool();
+            const auto* pref_tr = obj.if_contains("prefer_translation");
+            if (pref_tr == nullptr || !pref_tr->is_bool()) {
+                return problem(ErrorCode::validation_failed, "prefer_translation");
             }
-            const auto res = emu::put_user_emu_prefs(*emu_db_, principal->user.id, *cur);
+            next_prefs.prefer_translation = pref_tr->as_bool();
+            const auto* show_hid = obj.if_contains("show_hidden_variants");
+            if (show_hid == nullptr || !show_hid->is_bool()) {
+                return problem(ErrorCode::validation_failed, "show_hidden_variants");
+            }
+            next_prefs.show_hidden_variants = show_hid->as_bool();
+            const auto res = emu::put_user_emu_prefs(*emu_db_, principal->user.id, next_prefs);
             if (!res) {
                 return problem(ErrorCode::internal, res.error());
             }
-            return no_content();
+            return json_response(bhttp::status::ok, prefs_json(next_prefs));
         }
         default:
             // Trasy kolejnych ścieżek (biblioteka, pakiety, media...) jeszcze nie istnieją.

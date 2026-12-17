@@ -12,24 +12,24 @@ FocusScope {
     property string filter: "all"
 
     readonly property var gog: AdminState.gog
-    readonly property var activeChecks: AdminState.jobs.filter(function (j) {
+    readonly property int autoDownload: page.gog.autoDownload === undefined ? 2 : Number(page.gog.autoDownload)
+    readonly property var activeChecks: visible ? AdminState.jobs.filter(function (j) {
         return j.kind === "gog_check" && (j.state === "running" || j.state === "queued" || j.state === "retry_wait")
-    })
+    }) : []
     readonly property var runningCheck: activeChecks.length > 0 ? activeChecks[0] : null
-    readonly property int errorGames: AdminState.goggames.filter(function (g) { return g.state === "failed" }).length
-    readonly property var planRows: AdminState.goggames.map(function (g) {
+    readonly property int errorGames: visible ? AdminState.goggames.filter(function (g) { return g.state === "failed" }).length : 0
+    readonly property var planRows: visible ? AdminState.goggames.map(function (g) {
         var st = String(g.state || "")
         var planText = st === "ingested" ? "aktualna"
                        : st === "update_available" ? "plan aktualizacji gotowy"
                        : st === "ingesting" ? "aktualizacja w toku"
                        : st === "queued" ? "w kolejce"
-                       : st === "failed" ? ("błąd" + (g.errorText ? ": " + g.errorText : ""))
+                       : st === "failed" ? String(g.stateText || "błąd")
                        : st === "excluded" ? "pominięta"
                        : "nowa archiwizacja"
-        var canDownload = st === "update_available" || st === "failed" || st === "none" || st === ""
+        var canDownload = st === "update_available" || st === "failed" || st === "not_ingested"
         var dlText = st === "ingested" ? "0 B"
-                     : (st === "update_available" || st === "none" || st === "" || st === "failed")
-                       ? String(g.size || "—") : "—"
+                     : canDownload ? String(g.size || "—") : "—"
         var reusedText = st === "ingested" ? String(g.size || "—") : "—"
         return {
             productId: String(g.productId || ""),
@@ -43,10 +43,10 @@ FocusScope {
             downloaded: g.downloaded === true,
             canDownload: canDownload
         }
-    })
+    }) : []
     readonly property var filteredRows: planRows.filter(function (r) {
         if (filter === "update") return r.state === "update_available"
-        if (filter === "download") return r.canDownload && r.state !== "update_available" && r.state !== "failed"
+        if (filter === "download") return r.state === "not_ingested"
         if (filter === "failed") return r.state === "failed"
         if (filter === "uptodate") return r.state === "ingested"
         return true
@@ -95,35 +95,35 @@ FocusScope {
                 text: "WSZYSTKIE (" + page.planRows.length + ")"
                 size: 13
                 primary: page.filter === "all"
-                onActivated: { page.filter = "all"; planTable.currentRow = 0 }
+                onActivated: { page.filter = "all"; planTable.resetScroll() }
             }
             ActionButton {
                 objectName: "updatesFilterUpdate"
                 text: "TYLKO Z AKTUALIZACJĄ"
                 size: 13
                 primary: page.filter === "update"
-                onActivated: { page.filter = "update"; planTable.currentRow = 0 }
+                onActivated: { page.filter = "update"; planTable.resetScroll() }
             }
             ActionButton {
                 objectName: "updatesFilterDownload"
                 text: "NOWE DO POBRANIA"
                 size: 13
                 primary: page.filter === "download"
-                onActivated: { page.filter = "download"; planTable.currentRow = 0 }
+                onActivated: { page.filter = "download"; planTable.resetScroll() }
             }
             ActionButton {
                 objectName: "updatesFilterFailed"
                 text: "TYLKO BŁĘDY"
                 size: 13
                 primary: page.filter === "failed"
-                onActivated: { page.filter = "failed"; planTable.currentRow = 0 }
+                onActivated: { page.filter = "failed"; planTable.resetScroll() }
             }
             ActionButton {
                 objectName: "updatesFilterUptodate"
                 text: "AKTUALNE"
                 size: 13
                 primary: page.filter === "uptodate"
-                onActivated: { page.filter = "uptodate"; planTable.currentRow = 0 }
+                onActivated: { page.filter = "uptodate"; planTable.resetScroll() }
             }
         }
     }
@@ -131,6 +131,7 @@ FocusScope {
     DataTable {
         id: planTable
         objectName: "table_updates"
+        focus: true
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: topBar.bottom
@@ -173,8 +174,10 @@ FocusScope {
         spacing: 8
 
         Text {
-            text: "Sprawdzanie nie pobiera plików gier i nie uruchamia pobierania. Ręczne sprawdzenie przesuwa kolejne okresowe sprawdzenie o ustawiony interwał."
-            color: Theme.textMuted
+            text: page.autoDownload > 0
+                  ? "Ręczne sprawdzanie nie uruchamia pobierania; okresowe sprawdzanie w tle ma włączone auto-pobieranie (tryb " + page.autoDownload + ")."
+                  : "Sprawdzanie nie pobiera plików gier i nie uruchamia pobierania. Ręczne sprawdzenie przesuwa kolejne okresowe sprawdzenie o ustawiony interwał."
+            color: page.autoDownload > 0 ? Theme.primary : Theme.textMuted
             font.family: Theme.bodyFont
             font.pixelSize: 13
             wrapMode: Text.WordWrap
@@ -190,9 +193,8 @@ FocusScope {
                 size: 13
                 primary: page.actionableRows.length > 0
                 onActivated: {
-                    for (var i = 0; i < page.actionableRows.length; ++i) {
-                        AdminState.gogGameAction(page.actionableRows[i].productId, "download")
-                    }
+                    var ids = page.actionableRows.map(function (r) { return r.productId })
+                    if (ids.length > 0) AdminState.gogDownloadBatch(ids)
                 }
             }
             ActionButton {
@@ -207,6 +209,13 @@ FocusScope {
                 size: 13
                 visible: page.activeChecks.length > 0
                 onActivated: AdminState.cancelGogChecks()
+            }
+            ActionButton {
+                objectName: "updatesDisableAutoDownload"
+                text: "WYŁĄCZ AUTO-POBIERANIE"
+                size: 13
+                visible: page.autoDownload > 0
+                onActivated: AdminState.setAutoDownload(0)
             }
         }
     }

@@ -92,6 +92,7 @@ FocusScope {
     }
     // Fokus zawsze w widoku listy.
     function reveal(item) {
+        flickWheel.stop()
         var p = item.mapToItem(sectionsColumn, 0, 0)
         var margin = dialog.size * 0.5
         if (p.y - margin < flick.contentY)
@@ -176,7 +177,7 @@ FocusScope {
                     contentHeight: sectionsColumn.implicitHeight
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
-                    SmoothWheel { target: flick }
+                    SmoothWheel { id: flickWheel; target: flick }
                     Column {
                         id: sectionsColumn
                         width: flick.width

@@ -46,6 +46,14 @@ public:
     [[nodiscard]] infra::DbResult<void> set_checkpoint(std::string_view key, std::string_view value) {
         return store_->set_checkpoint(job_->id, key, value);
     }
+    // Czy bieżące zadanie nadal ma w bazie stan `running` (nie zostało anulowane ani usunięte w tle).
+    [[nodiscard]] infra::DbResult<bool> running() const {
+        auto j = store_->find(job_->id);
+        if (!j) {
+            return std::unexpected(std::move(j.error()));
+        }
+        return *j && (*j)->state == api::ServerJobState::running;
+    }
     // Czy czeka inne zadanie (praca w tle ustępuje mu).
     [[nodiscard]] infra::DbResult<bool> other_due() { return store_->other_due(job_->id, now_); }
     // Każde zadanie zgłasza postęp w jednostce rodzaju (events.md §4.7) i fazę, gdy ma kilka etapów

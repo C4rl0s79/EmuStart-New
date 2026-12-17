@@ -7,7 +7,11 @@ if(NOT WIN32)
   return()
 endif()
 
-install(TARGETS es-server es-imgdec es-admin-cli RUNTIME DESTINATION serwer COMPONENT serwer)
+install(TARGETS es-server es-imgdec es-extract es-admin-cli RUNTIME DESTINATION serwer COMPONENT serwer)
+install(DIRECTORY "${CMAKE_SOURCE_DIR}/server/data/"
+        DESTINATION serwer/data
+        COMPONENT serwer
+        FILES_MATCHING PATTERN "*.json")
 
 # Biblioteki uruchomieniowe Visual C++ obok programów (bez instalatora „Visual C++ Redistributable”); UCRT jest w
 # Windows 10/11.

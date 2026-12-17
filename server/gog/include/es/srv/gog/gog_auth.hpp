@@ -88,6 +88,7 @@ private:
     std::function<std::int64_t()> now_;
 
     mutable std::mutex mu_;  // pola niżej; brany pod `db_mutex` albo bez niego, nigdy odwrotnie
+    std::uint64_t generation_ = 0;  // rośnie przy `finish` i `disconnect` (chroni przed starym `access_token`)
     std::optional<Pending> pending_;
     std::optional<Tokens> cache_;
     std::optional<api::GogAuthRequiredEvent> auth_required_;

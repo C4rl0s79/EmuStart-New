@@ -379,5 +379,22 @@ Item {
             keyClick(Qt.Key_Up)
             verify(!page.connectButton.activeFocus)
         }
+
+        function test_variant_dialog_title_and_confirm() {
+            var page = details({gameId: "gog:5", package: "gog:7", state: "installed", description: "",
+                                launchTasks: [{key: "play", label: "Gra"}, {key: "setup", label: "Konfiguracja"}],
+                                selectedTask: "play"}, false)
+            page.openDialog("variant")
+            var d = dialogOf(page)
+            compare(findChild(d, "dialogTitle").text, "Wariant: Gra")
+            compare(findChild(d, "dialogConfirm").text, "WYBIERZ")
+            spy.target = page; spy.signalName = "chooseTask"; spy.clear()
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Return)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Return)
+            compare(spy.count, 1)
+            compare(spy.signalArguments[0][0], "setup")
+        }
     }
 }

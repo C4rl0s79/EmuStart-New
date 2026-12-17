@@ -210,3 +210,26 @@ TEST_CASE("Pipe: system zapisal DACL tylko z kontem serwera i SYSTEM", "[fast][a
     CHECK(trustees == expected);
     CHECK(aces == expected.size());
 }
+
+TEST_CASE("Pipe: wielokrotne open_events i natychmiastowe niszczenie bez zakleszczenia", "[fast][admin_ipc]") {
+    const std::wstring name = unique_pipe_name();
+    auto o = test_options(name);
+    o.instances = 4;
+    o.events = [](EventsChannel& ch) {
+        while (!ch.stopping() && ch.poll()) {
+            std::this_thread::sleep_for(20ms);
+        }
+    };
+    auto server = PipeServer::start(std::move(o), echo);
+    REQUIRE(server.has_value());
+
+    const auto t0 = std::chrono::steady_clock::now();
+    for (int i = 0; i < 5; ++i) {
+        auto client = PipeClient::connect(name, current_process_image(), 2s);
+        REQUIRE(client.has_value());
+        auto ev = client->open_events();
+        REQUIRE(ev.has_value());
+        // Natychmiastowe wyjście z zakresu niszczy Events (musi przerwać ReadFile bez czekania).
+    }
+    CHECK(std::chrono::steady_clock::now() - t0 < 3s);
+}

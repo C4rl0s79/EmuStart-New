@@ -13,6 +13,12 @@ WheelHandler {
     acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
     blocking: false
 
+    function stop() {
+        anim.stop()
+        if (handler.target)
+            handler.destY = handler.target.contentY
+    }
+
     readonly property NumberAnimation _anim: NumberAnimation {
         id: anim
         target: handler.target

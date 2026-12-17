@@ -172,9 +172,8 @@ DbResult<bool> JobStore::other_due(Id id, UnixMs now) {
 DbResult<void> JobStore::set_progress(Id id, std::int64_t done, std::int64_t total, std::string_view phase,
                                       UnixMs now) {
     auto s = db_->prepare(
-        "UPDATE jobs SET progress_done = ?2, progress_total = ?3, updated_at = ?4, progress_phase = ?5 WHERE "
-        "id "
-        "= ?1");
+        "UPDATE jobs SET progress_done = ?2, progress_total = ?3, updated_at = ?4, progress_phase = ?5 "
+        "WHERE id = ?1 AND state = 'running'");
     ES_TRY(s);
     ES_TRY(s->bind_int(1, id));
     ES_TRY(s->bind_int(2, done));
@@ -208,6 +207,14 @@ DbResult<std::optional<std::string>> JobStore::checkpoint(Id id, std::string_vie
 }
 
 DbResult<void> JobStore::set_checkpoint(Id id, std::string_view key, std::string_view value) {
+    auto st = db_->prepare("SELECT state FROM jobs WHERE id = ?1");
+    ES_TRY(st);
+    ES_TRY(st->bind_int(1, id));
+    auto row = first_row(st);
+    ES_TRY(row);
+    if (!*row || st->column_text(0) != "running") {
+        return {};
+    }
     auto s = db_->prepare(
         "INSERT INTO job_checkpoints(job_id, key, value) VALUES(?1, ?2, ?3) "
         "ON CONFLICT(job_id, key) DO UPDATE SET value = excluded.value");
@@ -269,6 +276,21 @@ DbResult<bool> JobStore::fail(Id id, std::string_view error, bool permanent, Uni
     return changed_one(*db_, s);
 }
 
+namespace {
+
+DbResult<void> sync_cancelled_adopt(Database& db, UnixMs now) {
+    auto s = db.prepare(
+        "UPDATE gog_adoption SET state = 'cancelled', finished_at = ?1 "
+        "WHERE state IN ('queued', 'running', 'paused', 'retry_wait') "
+        "AND NOT EXISTS (SELECT 1 FROM jobs WHERE kind = 'gog_adopt' "
+        "AND state IN ('queued', 'running', 'paused', 'retry_wait'))");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, now));
+    return run(s);
+}
+
+}  // namespace
+
 DbResult<bool> JobStore::cancel(Id id, UnixMs now) {
     auto tx = db_->begin();
     ES_TRY(tx);
@@ -282,6 +304,7 @@ DbResult<bool> JobStore::cancel(Id id, UnixMs now) {
     ES_TRY(done);
     if (*done) {
         ES_TRY(drop_checkpoints(*db_, id));
+        ES_TRY(sync_cancelled_adopt(*db_, now));
     }
     ES_TRY(tx->commit());
     return *done;
@@ -304,6 +327,9 @@ DbResult<int> JobStore::cancel_kind(api::ServerJobKind kind, UnixMs now) {
     ES_TRY(s->bind_int(2, now));
     ES_TRY(run(s));
     const int n = db_->changes();
+    if (n > 0 && kind == api::ServerJobKind::gog_adopt) {
+        ES_TRY(sync_cancelled_adopt(*db_, now));
+    }
     ES_TRY(tx->commit());
     return n;
 }
@@ -325,6 +351,9 @@ DbResult<int> JobStore::cancel_queued(UnixMs now, std::optional<api::ServerJobKi
     ES_TRY(s->bind_int(2, now));
     ES_TRY(run(s));
     const int n = db_->changes();
+    if (n > 0 && (!kind || *kind == api::ServerJobKind::gog_adopt)) {
+        ES_TRY(sync_cancelled_adopt(*db_, now));
+    }
     ES_TRY(tx->commit());
     return n;
 }

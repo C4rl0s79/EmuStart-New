@@ -643,3 +643,25 @@ TEST_CASE("GogSync: reczne sprawdzenie przesuwa next_check o ustawiony interwal"
     CHECK(f.col("SELECT COUNT(*) FROM jobs WHERE kind = 'gog_check' AND state IN ('queued','running')") ==
           "0");
 }
+
+TEST_CASE("GogSync: reczne sprawdzenie (priority=1) nie kolejkuje gog_ingest przy auto_download=2",
+          "[fast][gog]") {
+    Fixture f;
+    f.login();
+    f.refresh_library();
+    // Ustaw buildy dla gry 10 i tryb auto_download=2 (wszystkie posiadane gry).
+    f.gog.pages["https://content-system.gog.com/products/10/os/windows/builds?generation=2"] =
+        R"({"total_count":1,"count":1,"items":[{"build_id":"100","version_name":"1.0","generation":2,"legacy_product_id":"10","os":"windows"}]})";
+    f.exec("INSERT OR REPLACE INTO settings(key, value) VALUES('gog.auto_download', '2')");
+
+    // Ręczne sprawdzenie (sync -> priority=1): sprawdza build, nie kolejkuje gog_ingest.
+    REQUIRE(f.sync.sync(es::api::GogSyncRequest{ServerJobKind::gog_check, "10"}).has_value());
+    f.drain();
+    CHECK(f.col("SELECT COUNT(*) FROM jobs WHERE kind = 'gog_ingest'") == "0");
+
+    // Okresowe sprawdzenie w tle (priority=0): dla auto_download=2 kolejkuje gog_ingest.
+    f.exec("UPDATE gog_products SET known_build_id = NULL WHERE product_id = '10'");
+    REQUIRE(f.jobs.enqueue(ServerJobKind::gog_check, "10", 0, f.clock, f.clock).has_value());
+    f.drain();
+    CHECK(f.col("SELECT COUNT(*) FROM jobs WHERE kind = 'gog_ingest'") == "1");
+}

@@ -280,15 +280,22 @@ void EventHub::jobs_tick() {
                 jobs.insert(jobs.end(), list->begin(), list->end());
             }
         }
-        // Zadania śledzone, które zniknęły z aktywnych: stan końcowy wychodzi zawsze, raz.
+        // Zadania śledzone, które zniknęły z aktywnych: stan końcowy wychodzi zawsze, raz;
+        // usunięte przez `purge_finished` przestają być śledzone.
+        std::vector<domain::Id> missing;
         for (const auto& [id, sent] : sent_jobs_) {
             const bool active =
                 std::ranges::any_of(jobs, [id](const infra::JobRecord& j) { return j.id == id; });
             if (!active) {
                 if (auto j = jobs_->find(id); j && *j) {
                     jobs.push_back(**j);
+                } else if (j && !*j) {
+                    missing.push_back(id);
                 }
             }
+        }
+        for (const domain::Id id : missing) {
+            sent_jobs_.erase(id);
         }
     }
     for (const infra::JobRecord& j : jobs) {

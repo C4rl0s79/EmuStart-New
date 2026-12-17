@@ -247,6 +247,17 @@ public:
     [[nodiscard]] ContentResult<std::string> read_manifest(const crypto::Sha256Digest& sha) const;
     // Dzierżawa odczytu chunka; brać przed `find_chunk`, żeby GC nie usunął go w trakcie.
     [[nodiscard]] ChunkLease lease(const crypto::Sha256Digest& sha) { return leases_.acquire(sha); }
+    // Dzierżawa odczytu chunka oraz wszystkich jego części kontenera (`sfc_parts`); brać pod `db_mutex`
+    // przed wejściem w `DbLock::unlocked`.
+    [[nodiscard]] ChunkLease lease_stored(const StoredChunk& chunk) {
+        auto leases = std::make_shared<std::vector<ChunkLease>>();
+        leases->reserve(1 + chunk.sfc_parts.size());
+        leases->push_back(leases_.acquire(chunk.sha256));
+        for (const StoredChunk& p : chunk.sfc_parts) {
+            leases->push_back(leases_.acquire(p.sha256));
+        }
+        return leases;
+    }
     // Plik chunka `store` w postaci przechowywanej, otwarty po kontroli rozmiaru `csize`.
     [[nodiscard]] ContentResult<ChunkFile> open_chunk(const StoredChunk& chunk);
     // `POST /updates/check`: `changed` = inny `index_sha256` wersji `current`, `gone` = brak pakietu albo

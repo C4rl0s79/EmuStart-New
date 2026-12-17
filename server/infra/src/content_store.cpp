@@ -682,17 +682,13 @@ ContentResult<std::string> ContentStore::read_manifest(const Digest& sha) const 
 ContentResult<ChunkFile> ContentStore::open_chunk(const StoredChunk& chunk) {
     if (chunk.location == api::ChunkLocation::sfc_slice) {
         // Dzierżawa wycinka i chunków jego kontenera (GC nie usunie ich w trakcie wysyłki).
-        auto leases = std::make_shared<std::vector<ChunkLease>>();
-        leases->push_back(leases_.acquire(chunk.sha256));
-        for (const StoredChunk& p : chunk.sfc_parts) {
-            leases->push_back(leases_.acquire(p.sha256));
-        }
+        ChunkLease held = lease_stored(chunk);
         auto data = read_chunk_data(chunk);
         if (!data) {
             return std::unexpected(data.error());
         }
         return ChunkFile{std::make_unique<std::istringstream>(std::string(data->begin(), data->end())),
-                         chunk.size, ChunkLease(leases)};
+                         chunk.size, std::move(held)};
     }
     if (chunk.location == api::ChunkLocation::root_file) {
         ChunkLease lease = leases_.acquire(chunk.sha256);

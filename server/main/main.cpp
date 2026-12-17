@@ -39,12 +39,13 @@ std::filesystem::path default_config() {
 }
 
 int usage() {
-    std::cerr << "użycie: es-server [--config <plik es-server.json>] | --version\n";
+    std::cerr << "użycie: es-server [--config <plik es-server.json>] [--pipe <nazwa>] | --version\n";
     return 2;
 }
 
 int run(const std::vector<std::filesystem::path>& args) {
     std::filesystem::path config = default_config();
+    es::srv::main::ServerOptions opts;
     for (std::size_t i = 0; i < args.size(); ++i) {
         const std::filesystem::path& a = args[i];
         if (a == "--version") {
@@ -53,6 +54,8 @@ int run(const std::vector<std::filesystem::path>& args) {
         }
         if (a == "--config" && i + 1 < args.size()) {
             config = args[++i];
+        } else if (a == "--pipe" && i + 1 < args.size()) {
+            opts.admin_pipe = args[++i].wstring();
         } else {
             return usage();
         }
@@ -62,7 +65,7 @@ int run(const std::vector<std::filesystem::path>& args) {
         std::cerr << "es-server: konfiguracja " << es::common::utf8_of(config) << ": " << cfg.error() << '\n';
         return 1;
     }
-    auto server = es::srv::main::Server::start(*cfg);
+    auto server = es::srv::main::Server::start(*cfg, opts);
     if (!server) {
         std::cerr << "es-server: start: " << server.error() << '\n';
         return 1;
@@ -89,12 +92,28 @@ int run(const std::vector<std::filesystem::path>& args) {
 
 #ifdef _WIN32
 int wmain(int argc, wchar_t** argv) {
-    std::vector<std::filesystem::path> args(argv + 1, argv + argc);  // NOLINT(*-pointer-arithmetic)
-    return run(args);
+    try {
+        std::vector<std::filesystem::path> args(argv + 1, argv + argc);  // NOLINT(*-pointer-arithmetic)
+        return run(args);
+    } catch (const std::exception& e) {
+        std::cerr << "es-server: wyjatek: " << e.what() << '\n';
+        return 1;
+    } catch (...) {
+        std::cerr << "es-server: nieznany wyjatek\n";
+        return 1;
+    }
 }
 #else
 int main(int argc, char** argv) {
-    std::vector<std::filesystem::path> args(argv + 1, argv + argc);  // NOLINT(*-pointer-arithmetic)
-    return run(args);
+    try {
+        std::vector<std::filesystem::path> args(argv + 1, argv + argc);  // NOLINT(*-pointer-arithmetic)
+        return run(args);
+    } catch (const std::exception& e) {
+        std::cerr << "es-server: wyjatek: " << e.what() << '\n';
+        return 1;
+    } catch (...) {
+        std::cerr << "es-server: nieznany wyjatek\n";
+        return 1;
+    }
 }
 #endif

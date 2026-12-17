@@ -5,6 +5,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: /global-code-audit — systemowe naprawy współbieżności, kontraktów 6b-6, UI i pakowania (2026-12-17)
+
+1. **Współbieżność i cykl życia zadań na serwerze (`GCA-01`, `GCA-06`, `GCA-07`, `GCA-08`, `GCA-09`):**
+   - `ContentStore::lease_stored` (dzierżawa `chunk.sha256` i `sfc_parts` pod `DbLock` przed `DbLock::unlocked` w `PackageService::chunk` oraz dla `GogIngest::chunks()` w `std::async`); weryfikacja stanu `running` przed publikacją w `GogIngest` oraz obsługa aktywnego `pending_` przy `GogSync::game_action(..., remove)`.
+   - Licznik generacji w `GogAuth`, zapobiegający nadpisaniu `disconnect()`/`finish()` przez kończące się `access_token()`.
+   - Strażniki stanu `running` w `JobStore::set_progress`/`set_checkpoint`, obsługa usuniętego zadania w `JobExecutor::run_one` i `EventHub::jobs_tick`, spójność `gog_adoption` przy anulowaniu `gog_adopt`.
+   - Overlapped `PipeClient` + `stop_event` w `PipeClient::Events::Impl::~Impl()`, usuwający ryzyko zakleszczenia `reader.join()`.
+2. **Zadanie `rom_index`, `RuntimeService` i trasy HTTP `6b-6` (`GCA-05`, `GCA-10`, `GCA-03`):**
+   - Dodanie `rom_index` do `AdminConfig::runnable_jobs`, odrzucenie pustego `target`, uwalnianie `DbLock` na etap I/O/hashing w `rom_indexer` oraz zapis `library_roots.last_scan_at`.
+   - Respektowanie preferencji konta, ukrytych tagów i resetu `variant_id: null` w `RuntimeService`; dostosowanie 5 tras HTTP `6b-6` do ścisłej walidacji i schematów `RuntimeSet` / `AccountPreferences`.
+3. **UI Admin i Klient (`GCA-02`, `GCA-11`..`GCA-16`):**
+   - Naprawa stanu `not_ingested` i czyszczenia błędów w `UpdatesPage.qml`, akcja `POBIERZ` dla `update_available`/`failed` w `AdminMain.qml`, nawigacja klawiaturą w `UpdatesPage` i polach Google OAuth, `SmoothWheel::stop()` / `DataTable::resetScroll()`, dialog `"variant"` w `GameDetails.qml` oraz ochrona przed nadpisywaniem optymistycznego anulowania i pełniejsze `cancelGogChecks` w `AdminState`.
+4. **Pakowanie i `es-extract` (`GCA-17`, `GCA-18`):**
+   - Dodanie `es-extract` i `server/data/*.json` do `EsPackage.cmake` / `server/main/CMakeLists.txt`; zastąpienie własnego `safe_join` przez `es::common::safe_rel` oraz `wmain` na Windows w `server/helpers/extract/main.cpp`.
+5. **Testy regresji i re-audyt Fazy 8** dla wszystkich powyższych obszarów.
+
+**Czego NIE dotyka:** Etapu 6a (Steam), wzorca `GameKey` z `docs/api/openapi.yaml` (`emu:*` odłożone na Etap 6b-8 zgodnie z planem), pełnego flow WebPortal/OAuth Google ani istniejących sekretów DPAPI.
+
 ### Plan: płynne przewijanie list, czyszczenie kolejki zadań, zakładka Aktualizacje (układ GogGui) i przesuwanie harmonogramu (2026-12-17)
 
 Pakiet poprawek UX i harmonogramu (dodany do PR #133 na prośbę użytkownika):

@@ -541,3 +541,42 @@ TEST_CASE("GC 5c-41 AUD-06: usuwa stare pliki bez wiersza w bazie, zostawia swie
     CHECK(std::filesystem::exists(fresh_p));
     CHECK(chunk_file(dir, "gamma"));
 }
+
+TEST_CASE("GC: lease_stored chroni sfc_parts przed usunieciem", "[fast][content][gc]") {
+    const testing::TempDir dir;
+    Database db = migrated();
+    ContentStore store(dir.path() / "store", db);
+
+    const std::string p1 = "part-one-";
+    const std::string p2 = "part-two!";
+    const std::string full = p1 + p2;
+    put_raw(store, p1);
+    put_raw(store, p2);
+    const std::vector<crypto::Sha256Digest> parts = {crypto::sha256(p1), crypto::sha256(p2)};
+    const std::vector<SfcSlice> slices = {{crypto::sha256("part-one-"), 0, p1.size()}};
+    // P1 jako chunk kontenera ma trafić do `sfc_parts` wycinka; tworzymy kontener bez wersji.
+    const std::string slice_data = "slice-payload";
+    const std::string c_part = "container-part";
+    put_raw(store, c_part);
+    const crypto::Sha256Digest c_sha = crypto::sha256(c_part);
+    const crypto::Sha256Digest s_sha = crypto::sha256(slice_data);
+    REQUIRE(store
+                .record_sfc(c_sha, c_part.size(), std::span<const crypto::Sha256Digest>(&c_sha, 1),
+                            std::vector<SfcSlice>{{s_sha, 0, slice_data.size()}})
+                .has_value());
+
+    const auto slice = store.find_chunk(s_sha).value();
+    REQUIRE(slice.has_value());
+    REQUIRE(slice->location == api::ChunkLocation::sfc_slice);
+    REQUIRE(slice->sfc_parts.size() == 1);
+
+    {
+        const ChunkLease hold = store.lease_stored(*slice);
+        gc_all(store, 4000);
+        CHECK(chunk_row(store, c_part));
+        CHECK(chunk_file(dir, c_part));
+    }
+    gc_all(store, 4010);
+    CHECK_FALSE(chunk_row(store, c_part));
+    CHECK_FALSE(chunk_file(dir, c_part));
+}

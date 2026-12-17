@@ -397,3 +397,33 @@ TEST_CASE("GogAuth [.live]: logowanie i odswiezenie na prawdziwym auth.gog.com",
     CHECK(std::string(refreshed->reveal()) != first);
     CHECK(auth.status().value().state == GogAccountState::connected);
 }
+
+TEST_CASE("GogAuth: disconnect w trakcie odswiezania nie przywraca polaczenia (generation_)", "[fast][gog]") {
+    Fixture f;
+    f.login();
+    f.clock += 3600 * 1000;
+    std::atomic<bool> in_http{false};
+    std::atomic<bool> proceed{false};
+    auto slow = f.gog.reply;
+    f.gog.reply = [&](const auto& r) {
+        in_http.store(true);
+        while (!proceed.load()) {
+            std::this_thread::yield();
+        }
+        return slow(r);
+    };
+
+    std::expected<es::crypto::SecretString, ErrorCode> refresh_res = std::unexpected(ErrorCode::internal);
+    std::jthread t([&] { refresh_res = f.auth->access_token(); });
+    while (!in_http.load()) {
+        std::this_thread::yield();
+    }
+    REQUIRE(f.auth->disconnect(kActor).has_value());
+    proceed.store(true);
+    t.join();
+
+    CHECK_FALSE(refresh_res.has_value());
+    CHECK(refresh_res.error() == ErrorCode::gog_auth_required);
+    CHECK_FALSE(f.secrets.contains(GogAuth::kTokensSecret));
+    CHECK(f.auth->status().value().state == GogAccountState::disconnected);
+}

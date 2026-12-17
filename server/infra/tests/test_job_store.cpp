@@ -262,3 +262,34 @@ TEST_CASE("JobStore: cancel_queued i purge_finished zachowuja zadanie running", 
     CHECK(store.find(queued_ingest).value().has_value());
     CHECK(store.find(running_id).value().has_value());
 }
+
+TEST_CASE("JobStore: set_progress i set_checkpoint po anulowaniu albo usunieciu sa no-op", "[fast][jobs]") {
+    Database db = migrated();
+    JobStore store(db);
+    const Id j1 = store.enqueue(ServerJobKind::gc, "a", 0, 100, 100).value();
+    REQUIRE(store.claim_due(100).value().has_value());
+    REQUIRE(store.cancel(j1, 150).value());
+    CHECK(store.set_progress(j1, 5, 10, "p", 160).has_value());
+    CHECK(store.set_checkpoint(j1, "cp", 160).has_value());
+    CHECK(state_of(store, j1) == ServerJobState::cancelled);
+    CHECK(store.find(j1).value()->done == 0);
+    CHECK_FALSE(store.load_checkpoint(j1).value().has_value());
+
+    REQUIRE(store.purge_finished().value() == 1);
+    CHECK_FALSE(store.find(j1).value().has_value());
+    CHECK(store.set_progress(j1, 5, 10, "p", 170).has_value());
+    CHECK(store.set_checkpoint(j1, "cp", 170).has_value());
+}
+
+TEST_CASE("JobStore: anulowanie gog_adopt oznacza gog_adoption jako cancelled", "[fast][jobs]") {
+    Database db = migrated();
+    JobStore store(db);
+    const Id adopt = store.enqueue(ServerJobKind::gog_adopt, "", 0, 100, 100).value();
+    REQUIRE(db.execute("INSERT INTO gog_adoption(id, source_dir, state, phase, updated_at) "
+                       "VALUES(1, 'Z:/GOG', 'running', 'scan', 100)")
+                .has_value());
+    REQUIRE(store.cancel(adopt, 200).value());
+    auto st = db.query_text("SELECT state FROM gog_adoption WHERE id = 1");
+    REQUIRE(st.has_value());
+    CHECK(*st == std::optional<std::string>("cancelled"));
+}

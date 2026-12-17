@@ -328,7 +328,14 @@ bool GogAdopt::lock_store() {
 
 bool GogAdopt::ingest_allowed() {
     auto row = store_.get();
-    return row && (!*row || (*row)->phase == GogAdoptPhase::done);
+    if (!row) {
+        return false;
+    }
+    if (!*row || (*row)->phase == GogAdoptPhase::done) {
+        return true;
+    }
+    return (*row)->state == ServerJobState::cancelled &&
+           (!(*row)->phase || *(*row)->phase < GogAdoptPhase::moved);
 }
 
 }  // namespace es::srv::gog_adopt

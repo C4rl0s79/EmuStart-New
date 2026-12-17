@@ -6,6 +6,7 @@
 #include "es/srv/infra/migrations.hpp"
 
 #include <boost/beast/http/field.hpp>
+#include <boost/json.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <filesystem>
@@ -820,4 +821,100 @@ TEST_CASE("R3-15: /updates/check - tresc ponad 256 KiB to 413, 1001 pozycji to 4
     CHECK(s.call(bhttp::verb::post, "/api/v1/updates/check",
                  R"({"items":[{"package":"gog:1","index_sha256":"zly"}]})", token)
               .result_int() == 422);
+}
+
+TEST_CASE("API 6b-6: runtime/packages (RuntimeSet/ETag), games/runtime?variant, me/variant i me/preferences",
+          "[fast][http]") {
+    Server s;
+    const auto [dev_tok, token] = s.login("alice");
+    (void)dev_tok;
+
+    // Włączamy emu_db w Dispatcherze i zasilamy minimalny katalog w s.db.
+    Dispatcher rt_disp(s.auth, s.library, s.games, s.media, s.packages,
+                       ServerIdentity{std::string(32, 'a'), "Dom", "0.1.0", std::string(64, 'b'),
+                                      {"emustart.lan", "127.0.0.1"}},
+                       [&s] { return s.clock; }, &s.db);
+    REQUIRE(s.db.execute("INSERT INTO systems(id, display_name, extensions_json) VALUES('nes', 'NES', '[\".nes\"]')")
+                .has_value());
+    REQUIRE(s.db.execute("INSERT INTO packages(id, kind) VALUES('core:nestopia', 'emu_core')").has_value());
+    REQUIRE(s.db.execute("INSERT INTO system_defaults(system_id, kind, choice_key) "
+                         "VALUES('nes', 'core', 'core:nestopia')")
+                .has_value());
+    const std::string idx(32, 'x');
+    auto ins_pv = s.db.prepare(
+        "INSERT INTO package_versions(package_id, index_sha256, state, created_at) "
+        "VALUES('core:nestopia', ?1, 'current', 100)");
+    REQUIRE(ins_pv.has_value());
+    REQUIRE(ins_pv->bind_blob(1, std::as_bytes(std::span(idx))).has_value());
+    REQUIRE(ins_pv->step().has_value());
+    REQUIRE(s.db.execute("INSERT INTO games(id, source, system_id, title, sort_title, rev, updated_at) "
+                         "VALUES(10, 'emu', 'nes', 'Mario', 'mario', 1, 100)")
+                .has_value());
+    REQUIRE(s.db.execute("INSERT INTO rom_variants(id, game_id, system_id, name) "
+                         "VALUES(101, 10, 'nes', 'Mario (Europe)'), (102, 10, 'nes', 'Mario (USA)')")
+                .has_value());
+
+    const auto call_rt = [&](bhttp::verb verb, std::string target, std::string body = {},
+                             std::string if_none_match = {}) {
+        Request req{verb, target, 11};
+        req.set(bhttp::field::host, "emustart.lan:8443");
+        req.set(bhttp::field::authorization, "Bearer " + token);
+        if (!body.empty()) {
+            req.set(bhttp::field::content_type, "application/json");
+        }
+        if (!if_none_match.empty()) {
+            req.set(bhttp::field::if_none_match, if_none_match);
+        }
+        req.body() = std::move(body);
+        req.prepare_payload();
+        return rt_disp.handle(req, Context{NetworkZone::private_, "192.168.1.5"});
+    };
+
+    // GET /api/v1/runtime/packages: RuntimeSet + ETag/304.
+    const Response pkgs = call_rt(bhttp::verb::get, "/api/v1/runtime/packages");
+    REQUIRE(pkgs.result() == bhttp::status::ok);
+    REQUIRE(pkgs.find(bhttp::field::etag) != pkgs.end());
+    const auto pkgs_json = boost::json::parse(pkgs.body()).as_object();
+    REQUIRE(pkgs_json.at("items").as_array().size() == 1);
+    CHECK(pkgs_json.at("items").as_array()[0].as_object().at("package").as_string() == "core:nestopia");
+    CHECK(call_rt(bhttp::verb::get, "/api/v1/runtime/packages", {},
+                  std::string(pkgs[bhttp::field::etag]))
+              .result() == bhttp::status::not_modified);
+
+    // GET /api/v1/games/{id}/runtime?variant=102.
+    const Response rt_q = call_rt(bhttp::verb::get, "/api/v1/games/emu:10/runtime?variant=102");
+    REQUIRE(rt_q.result() == bhttp::status::ok);
+    CHECK(boost::json::parse(rt_q.body()).as_object().at("variant_id").as_int64() == 102);
+
+    // PUT /api/v1/me/games/{id}/variant: 400, 422, 404, 200 (wybór) i 200 (null).
+    CHECK(call_rt(bhttp::verb::put, "/api/v1/me/games/emu:10/variant", "{").result_int() == 400);
+    CHECK(call_rt(bhttp::verb::put, "/api/v1/me/games/emu:10/variant", R"({"variant_id":-1})").result_int() ==
+          422);
+    CHECK(call_rt(bhttp::verb::put, "/api/v1/me/games/emu:999/variant", R"({"variant_id":null})").result_int() ==
+          404);
+    CHECK(call_rt(bhttp::verb::put, "/api/v1/me/games/emu:10/variant", R"({"variant_id":102})").result_int() ==
+          200);
+    CHECK(call_rt(bhttp::verb::put, "/api/v1/me/games/emu:10/variant", R"({"variant_id":null})").result_int() ==
+          200);
+
+    // GET/PUT /api/v1/me/preferences: 400, 422 (zły wzorzec i >16 elementów), 200 + puste tablice.
+    CHECK(call_rt(bhttp::verb::put, "/api/v1/me/preferences", "{").result_int() == 400);
+    CHECK(call_rt(bhttp::verb::put, "/api/v1/me/preferences", R"({"rom_languages":["bad lang!"]})")
+              .result_int() == 422);
+    std::string too_many = R"({"rom_regions":[)";
+    for (int i = 0; i < 17; ++i) {
+        too_many += (i ? ",\"R\"" : "\"R\"");
+    }
+    too_many += "]}";
+    CHECK(call_rt(bhttp::verb::put, "/api/v1/me/preferences", too_many).result_int() == 422);
+
+    const Response put_p = call_rt(bhttp::verb::put, "/api/v1/me/preferences",
+                                   R"({"rom_regions":[],"rom_languages":["pl"],"prefer_translation":true,"show_hidden_variants":true})");
+    REQUIRE(put_p.result() == bhttp::status::ok);
+    const Response get_p = call_rt(bhttp::verb::get, "/api/v1/me/preferences");
+    REQUIRE(get_p.result() == bhttp::status::ok);
+    const auto pj = boost::json::parse(get_p.body()).as_object();
+    CHECK(pj.at("rom_regions").as_array().empty());
+    CHECK(pj.at("prefer_translation").as_bool());
+    CHECK(pj.at("show_hidden_variants").as_bool());
 }

@@ -60,7 +60,8 @@ api::Job to_dto(const infra::JobRecord& r) {
 // Rodzaje i cele z kontraktu `POST /admin/jobs` (admin-local.yaml).
 bool target_allowed(api::ServerJobKind kind, const std::optional<std::string>& target) {
     using K = api::ServerJobKind;
-    const bool digits = target && std::ranges::all_of(*target, [](char c) { return c >= '0' && c <= '9'; });
+    const bool digits = target && !target->empty() &&
+                        std::ranges::all_of(*target, [](char c) { return c >= '0' && c <= '9'; });
     switch (kind) {
         case K::gc:
         case K::client_release_check:

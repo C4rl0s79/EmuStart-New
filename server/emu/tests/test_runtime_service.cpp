@@ -83,4 +83,61 @@ TEST_CASE("6b-6: list_runtime_packages, user_prefs, variant_choice i resolve_gam
     REQUIRE(rt_acc.has_value());
     CHECK(rt_acc->variant_id == 102);
     CHECK(rt_acc->choice_source == es::api::VariantChoiceSource::account);
+
+    // Wyczyszczenie wyboru wariantu wraca do domyślnego; brak gry odrzucany.
+    REQUIRE(set_game_variant_choice(*db, 1, 10, std::nullopt).has_value());
+    CHECK_FALSE(set_game_variant_choice(*db, 1, 9999, std::nullopt).has_value());
+    const auto rt_cleared = resolve_game_runtime(*db, 1, 10);
+    REQUIRE(rt_cleared.has_value());
+    CHECK(rt_cleared->variant_id == 101);
+    CHECK(rt_cleared->choice_source == es::api::VariantChoiceSource::default_);
+
+    // Puste tablice w user_prefs nie są nadpisywane domyślnymi.
+    UserEmuPrefs empty_prefs;
+    empty_prefs.rom_regions.clear();
+    empty_prefs.rom_languages.clear();
+    empty_prefs.show_hidden_variants = true;
+    REQUIRE(put_user_emu_prefs(*db, 1, empty_prefs).has_value());
+    const auto got_empty = get_user_emu_prefs(*db, 1);
+    REQUIRE(got_empty.has_value());
+    CHECK(got_empty->rom_regions.empty());
+    CHECK(got_empty->rom_languages.empty());
+    CHECK(got_empty->show_hidden_variants);
+
+    // Ukryte warianty i prefers_translation.
+    REQUIRE(db->execute("INSERT INTO rom_variants(id, game_id, system_id, name, hidden, tag_mask, "
+                        "regions_json, langs_json) VALUES "
+                        "(103, 10, 'nes', 'Mario [T-Pl]', 1, 32, '[\"Japan\"]', '[\"pl\"]')")
+                .has_value());
+    empty_prefs.show_hidden_variants = false;
+    empty_prefs.prefer_translation = true;
+    REQUIRE(put_user_emu_prefs(*db, 1, empty_prefs).has_value());
+    CHECK(resolve_game_runtime(*db, 1, 10)->variant_id == 101);  // ukryty pomijany bez show_hidden_variants
+
+    empty_prefs.show_hidden_variants = true;
+    empty_prefs.rom_languages = {"pl"};
+    REQUIRE(put_user_emu_prefs(*db, 1, empty_prefs).has_value());
+    CHECK(resolve_game_runtime(*db, 1, 10)->variant_id == 103);  // ukryte + tłumaczenie
+
+    // list_runtime_packages wypełnia total_size i systems.
+    const std::string fake_sha(32, 'm');
+    auto ins_m = db->prepare("INSERT INTO manifests(sha256, bytes, size) VALUES(?1, X'00', 4096)");
+    REQUIRE(ins_m.has_value());
+    REQUIRE(ins_m->bind_blob(1, std::as_bytes(std::span(fake_sha))).has_value());
+    REQUIRE(ins_m->step().has_value());
+    auto ins_vu = db->prepare(
+        "INSERT INTO version_units(version_id, unit_key, kind, manifest_sha256) "
+        "SELECT id, 'u', 'depot', ?1 FROM package_versions WHERE package_id = 'core:nestopia'");
+    REQUIRE(ins_vu.has_value());
+    REQUIRE(ins_vu->bind_blob(1, std::as_bytes(std::span(fake_sha))).has_value());
+    REQUIRE(ins_vu->step().has_value());
+
+    const auto pkgs2 = list_runtime_packages(*db);
+    REQUIRE(pkgs2.has_value());
+    const auto it = std::ranges::find_if(*pkgs2, [](const RuntimePackageInfo& p) {
+        return p.package_id == "core:nestopia";
+    });
+    REQUIRE(it != pkgs2->end());
+    CHECK(it->total_size == 4096);
+    CHECK(std::ranges::find(it->systems, "nes") != it->systems.end());
 }

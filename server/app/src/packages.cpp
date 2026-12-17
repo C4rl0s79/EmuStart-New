@@ -109,6 +109,8 @@ std::expected<ChunkBody, api::ErrorCode> PackageService::chunk(std::string_view 
     if (!*stored) {
         return err(api::ErrorCode::not_found);
     }
+    // Dzierżawa wycinka i wszystkich części kontenera przed zwolnieniem `db_mutex` (GC nie usunie `gog_chunk`).
+    const infra::ChunkLease stored_lease = store_->lease_stored(**stored);
     // Otwarcie pliku bez blokady bazy; dzierżawa w `ChunkFile` chroni chunk przed GC do końca wysyłki.
     auto file = DbLock::unlocked([&] { return store_->open_chunk(**stored); });
     if (!file && (*stored)->location == api::ChunkLocation::root_file &&

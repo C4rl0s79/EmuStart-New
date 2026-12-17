@@ -44,54 +44,21 @@ using ArchivePtr = std::unique_ptr<archive, ArchiveDeleter>;
 
 // Normalizuje ścieżkę z archiwum i sprawdza, że mieści się bezpiecznie w `dest` (brak `..`, dysku, znaków
 // sterujących).
-std::optional<fs::path> safe_join(const fs::path& dest, std::string_view raw) {
-    if (raw.empty()) {
-        return std::nullopt;
-    }
-    std::string norm(raw);
-    std::ranges::replace(norm, '\\', '/');
-    if (norm.front() == '/' || (norm.size() >= 2 && norm[1] == ':')) {
-        return std::nullopt;
-    }
-    fs::path rel;
-    std::size_t pos = 0;
-    while (pos < norm.size()) {
-        const std::size_t slash = norm.find('/', pos);
-        const std::string_view seg = slash == std::string::npos
-                                         ? std::string_view(norm).substr(pos)
-                                         : std::string_view(norm).substr(pos, slash - pos);
-        pos = slash == std::string::npos ? norm.size() : slash + 1;
-        if (seg.empty() || seg == ".") {
-            continue;
-        }
-        if (seg == "..") {
+std::optional<fs::path> archive_target_path(const fs::path& dest, std::string_view raw, bool is_dir,
+                                            bool& root_dir_noop) {
+    root_dir_noop = false;
+    if (is_dir && !raw.empty() && (raw.back() == '/' || raw.back() == '\\')) {
+        raw.remove_suffix(1);
+        if (raw.empty() || raw == ".") {
+            root_dir_noop = true;
             return std::nullopt;
         }
-        if (seg.back() == '.' || seg.back() == ' ') {
-            return std::nullopt;
-        }
-        // Zarezerwowane nazwy urządzeń Windows (CON, PRN, AUX, NUL, COM1..9, LPT1..9).
-        const auto dot = seg.find('.');
-        std::string stem(dot == std::string_view::npos ? seg : seg.substr(0, dot));
-        std::ranges::transform(stem, stem.begin(),
-                               [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
-        if (stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL" ||
-            (stem.size() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem[3] >= '1' &&
-             stem[3] <= '9')) {
-            return std::nullopt;
-        }
-        for (const unsigned char ch : seg) {
-            if (ch < 0x20U || ch == ':' || ch == '*' || ch == '?' || ch == '"' || ch == '<' || ch == '>' ||
-                ch == '|') {
-                return std::nullopt;
-            }
-        }
-        rel /= es::common::path_of(seg);
     }
-    if (rel.empty()) {
+    const auto rel = es::common::safe_rel(raw);
+    if (!rel) {
         return std::nullopt;
     }
-    return dest / rel;
+    return dest / es::common::path_of(*rel);
 }
 
 std::optional<std::uint64_t> parse_u64(std::string_view s) {
@@ -191,7 +158,12 @@ int run_archive(bool do_extract, const fs::path& src, const fs::path& dest, cons
             return 4;
         }
 
-        const auto safe = safe_join(do_extract ? dest : fs::path("."), raw_utf8);
+        bool root_dir_noop = false;
+        const auto safe =
+            archive_target_path(do_extract ? dest : fs::path("."), raw_utf8, ftype == AE_IFDIR, root_dir_noop);
+        if (root_dir_noop) {
+            continue;
+        }
         if (!safe) {
             std::cerr << "es-extract: odrzucono niebezpieczną ścieżkę: " << raw_utf8 << '\n';
             return 4;
@@ -274,22 +246,21 @@ int run_archive(bool do_extract, const fs::path& src, const fs::path& dest, cons
     return 0;
 }
 
-}  // namespace
-
-int main(int argc, char** argv) {
-    if (argc <= 1 || std::string_view(argv[1]) == "--version") {
+int run_main(const std::vector<fs::path>& args) {
+    if (args.size() <= 1 || args[1] == "--version") {
         std::cout << "es-extract " << es::common::kVersion << '\n';
         return 0;
     }
-    const std::string_view mode(argv[1]);
-    if (mode == "list" && argc >= 3) {
-        return run_archive(false, es::common::path_of(argv[2]), {}, {});
+    const std::string mode = es::common::utf8_of(args[1]);
+    if (mode == "list" && args.size() >= 3) {
+        return run_archive(false, args[2], {}, {});
     }
-    if (mode == "extract" && argc >= 4) {
+    if (mode == "extract" && args.size() >= 4) {
         Limits lim;
-        for (int i = 4; i + 1 < argc; i += 2) {
-            const std::string_view flag(argv[i]);
-            const auto val = parse_u64(argv[i + 1]);
+        for (std::size_t i = 4; i + 1 < args.size(); i += 2) {
+            const std::string flag = es::common::utf8_of(args[i]);
+            const std::string val_str = es::common::utf8_of(args[i + 1]);
+            const auto val = parse_u64(val_str);
             if (!val) {
                 std::cerr << "es-extract: nieprawidłowa wartość flagi " << flag << '\n';
                 return 1;
@@ -302,9 +273,23 @@ int main(int argc, char** argv) {
                 lim.max_ratio = *val;
             }
         }
-        return run_archive(true, es::common::path_of(argv[2]), es::common::path_of(argv[3]), lim);
+        return run_archive(true, args[2], args[3], lim);
     }
     std::cerr << "użycie: es-extract [--version | list <archiwum> | extract <archiwum> <cel> "
                  "[--max-bytes N] [--max-files N] [--max-ratio N]]\n";
     return 1;
 }
+
+}  // namespace
+
+#ifdef _WIN32
+int wmain(int argc, wchar_t** argv) {
+    std::vector<fs::path> args(argv, argv + argc);  // NOLINT(*-pointer-arithmetic)
+    return run_main(args);
+}
+#else
+int main(int argc, char** argv) {
+    std::vector<fs::path> args(argv, argv + argc);  // NOLINT(*-pointer-arithmetic)
+    return run_main(args);
+}
+#endif

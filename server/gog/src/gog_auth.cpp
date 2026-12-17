@@ -259,6 +259,7 @@ GogResult<void> GogAuth::finish(const api::GogLoginFinish& req, std::string_view
         return s;
     }
     cache_ = std::move(t);
+    ++generation_;
     auth_required_.reset();
     last_error_.reset();
     audit(actor, "gog.connect");
@@ -299,6 +300,7 @@ GogResult<void> GogAuth::disconnect(std::string_view actor) {
     }
     {
         const std::lock_guard lock(mu_);
+        ++generation_;
         pending_.reset();
         cache_.reset();
         auth_required_.reset();
@@ -372,11 +374,21 @@ GogResult<infra::SecretValue> GogAuth::access_token() {
     // Jedno odświeżenie naraz; kolejne wołanie po odblokowaniu bierze już nowy token z pamięci.
     std::optional<Tokens> fresh;
     Exchange r = Exchange::ok;
+    std::uint64_t gen = 0;
+    {
+        const std::lock_guard lock(mu_);
+        gen = generation_;
+    }
+    bool concurrent_change = false;
     app::DbLock::unlocked([&] {
         const std::lock_guard one(refresh_mu_);
         std::string refresh;
         {
             const std::lock_guard lock(mu_);
+            if (generation_ != gen) {
+                concurrent_change = true;
+                return;
+            }
             if (!cache_) {
                 r = Exchange::rejected;
                 return;
@@ -393,10 +405,22 @@ GogResult<infra::SecretValue> GogAuth::access_token() {
         r = exchange(form, t);
         if (r == Exchange::ok) {
             const std::lock_guard lock(mu_);
+            if (generation_ != gen) {
+                concurrent_change = true;
+                return;
+            }
             cache_ = t;
             fresh = std::move(t);
         }
     });
+    bool stale = concurrent_change;
+    if (!stale) {
+        const std::lock_guard lock(mu_);
+        stale = generation_ != gen;
+    }
+    if (stale) {
+        return std::unexpected(api::ErrorCode::gog_auth_required);
+    }
     if (r == Exchange::rejected) {
         return std::unexpected(require_auth("refresh token rejected").error());
     }
