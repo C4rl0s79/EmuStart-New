@@ -16,6 +16,7 @@
 #include "es/srv/app/media.hpp"
 #include "es/srv/app/packages.hpp"
 #include "es/srv/app/password.hpp"
+#include "es/srv/emu/rom_indexer.hpp"
 #include "es/srv/gog/gog_api.hpp"
 #include "es/srv/gog/gog_auth.hpp"
 #include "es/srv/gog/gog_ingest.hpp"
@@ -372,6 +373,31 @@ struct Server::Impl {
         gog_verify = std::make_unique<gog::GogVerify>(db, content, jobs, [this] { return now(); });
         executor.on(api::ServerJobKind::gog_verify,
                     InBackground{[this](app::JobContext& c) { return gog_verify->step(c); }});
+        executor.on(api::ServerJobKind::rom_index, InBackground{[this](app::JobContext& c) -> app::JobStep {
+                        auto st = db.prepare("SELECT id, path FROM library_roots WHERE kind = 'roms'");
+                        if (!st) {
+                            return app::JobStep{app::JobOutcome::fatal, "rom_index: prepare failed"};
+                        }
+                        const std::string& target = c.job().target;
+                        std::vector<std::pair<std::int64_t, std::string>> targets;
+                        while (true) {
+                            const auto row = st->step();
+                            if (!row || !*row) {
+                                break;
+                            }
+                            const std::int64_t rid = st->column_int(0);
+                            if (target.empty() || target == std::to_string(rid)) {
+                                targets.emplace_back(rid, st->column_text(1));
+                            }
+                        }
+                        for (const auto& [rid, rpath] : targets) {
+                            const auto res = emu::index_rom_root(db, rid, common::path_of(rpath), now());
+                            if (!res) {
+                                return app::JobStep{app::JobOutcome::fatal, res.error()};
+                            }
+                        }
+                        return app::JobStep{app::JobOutcome::done};
+                    }});
     }
 
     // Pętla zadań w tle (ARCHITECTURE §5): jedna paczka pod `db_mutex`, muteks zwalniany między paczkami.

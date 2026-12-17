@@ -185,4 +185,34 @@ std::expected<ServerConfig, std::string> load_config(const std::filesystem::path
     return parse_config(buf.str());
 }
 
+std::expected<ServerConfig, std::string> load_or_init_config(const std::filesystem::path& file) {
+    std::error_code ec;
+    if (std::filesystem::exists(file, ec)) {
+        return load_config(file);
+    }
+    std::filesystem::path base = file.parent_path();
+    if (base.empty()) {
+        base = std::filesystem::current_path(ec);
+    } else if (!base.is_absolute()) {
+        base = std::filesystem::absolute(base, ec);
+    }
+    ServerConfig cfg;
+    cfg.data_dir = base / "srv_data";
+    cfg.name = "EmuStart";
+    cfg.hosts = {"127.0.0.1", "localhost"};
+    cfg.private_listeners = {{"127.0.0.1", 8443}};
+
+    // Zapis domyślnego es-server.json (niepowodzenie zapisu nie blokuje startu serwera).
+    std::filesystem::create_directories(base, ec);
+    json::object doc;
+    doc["data_dir"] = common::utf8_of(cfg.data_dir);
+    doc["name"] = cfg.name;
+    doc["hosts"] = json::array{"127.0.0.1", "localhost"};
+    doc["private"] = json::array{json::object{{"address", "127.0.0.1"}, {"port", 8443}}};
+    if (std::ofstream out(file, std::ios::binary | std::ios::trunc); out) {
+        out << json::serialize(doc) << '\n';
+    }
+    return cfg;
+}
+
 }  // namespace es::srv::main

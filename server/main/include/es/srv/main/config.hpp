@@ -34,4 +34,9 @@ struct ServerConfig {
 [[nodiscard]] std::expected<ServerConfig, std::string> parse_config(std::string_view json);
 [[nodiscard]] std::expected<ServerConfig, std::string> load_config(const std::filesystem::path& file);
 
+// Jak `load_config`, ale gdy plik nie istnieje, inicjuje bezpieczną konfigurację domyślną
+// (127.0.0.1:8443 + `srv_data` obok pliku) i zapisuje ją na dysk, żeby serwer wystartował i czekał na
+// `es-admin`.
+[[nodiscard]] std::expected<ServerConfig, std::string> load_or_init_config(const std::filesystem::path& file);
+
 }  // namespace es::srv::main
