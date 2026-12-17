@@ -751,10 +751,12 @@ void AdminState::liveRefresh(const QString& kind, bool finished) {
         return;
     }
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const bool bulk_check = kind == QStringLiteral("gog_check");
     for (const QString& s : sectionsFor(kind)) {
         qint64& last = refreshed_[s];
-        const qint64 interval = s == QStringLiteral("goggames") ? kGogGamesLiveMs : kLiveRefreshMs;
-        if (!finished && now - last < interval) {
+        const bool heavy = s == QStringLiteral("goggames") || s == QStringLiteral("gogextras");
+        const qint64 interval = heavy ? kGogGamesLiveMs : kLiveRefreshMs;
+        if ((!finished || (bulk_check && heavy)) && now - last < interval) {
             continue;
         }
         last = now;
