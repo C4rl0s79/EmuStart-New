@@ -270,19 +270,18 @@ TEST_CASE("EventHub: jobs_tick usuwa z sent_jobs_ zadania usuniete przez purge_f
     h.hub.join_panel(panel);
 
     const auto id = jobs.enqueue(api::ServerJobKind::gc, "", 0, 100, 100).value();
-    REQUIRE(jobs.cancel(id, 110).value());
-    h.hub.tick();
+    h.hub.tick();  // track the queued job before it is cancelled and purged
     const std::size_t before = panel->frames.size();
     REQUIRE(before >= 1);
 
+    REQUIRE(jobs.cancel(id, 110).value());
     REQUIRE(jobs.purge_finished().value() == 1);
     h.hub.tick();  // usuwa id z sent_jobs_
 
-    // Ponowne wstawienie tego samego id ze stanem cancelled wyemituje nową ramkę tylko jeśli sent_jobs_
-    // zostało wyczyszczone.
+    // A reused id with identical active state must emit again after purge.
     auto ins = h.db.prepare(
-        "INSERT INTO jobs(id, kind, target, state, priority, next_run_at, attempt, done, total, "
-        "created_at, updated_at) VALUES(?1, 'gc', '', 'cancelled', 0, 200, 0, 0, 0, 200, 200)");
+        "INSERT INTO jobs(id, kind, target, state, priority, next_run_at, attempts, progress_done, "
+        "progress_total, created_at, updated_at) VALUES(?1, 'gc', '', 'queued', 0, 200, 0, 0, 0, 200, 200)");
     REQUIRE(ins.has_value());
     REQUIRE(ins->bind_int(1, id).has_value());
     REQUIRE(ins->step().has_value());

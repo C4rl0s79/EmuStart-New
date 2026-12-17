@@ -210,6 +210,13 @@ std::optional<std::int64_t> parse_id(std::string_view text) {
     return v;
 }
 
+std::optional<std::int64_t> runtime_game_id(std::string_view text) {
+    if (text.starts_with("emu:")) {
+        text.remove_prefix(4);
+    }
+    return parse_id(text);
+}
+
 std::optional<std::int64_t> id_param(const RouteMatch& m, std::string_view name) {
     const auto text = m.param(name);
     return text ? parse_id(*text) : std::nullopt;
@@ -893,7 +900,7 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
                 return variant.error();
             }
             const auto id_str = m->param("id");
-            const auto gid = id_str ? parse_id(*id_str) : std::nullopt;
+            const auto gid = id_str ? runtime_game_id(*id_str) : std::nullopt;
             if (!gid) {
                 return problem(ErrorCode::validation_failed, "id");
             }
@@ -908,7 +915,7 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
                 return problem(ErrorCode::not_found, "moduł emulacji nieaktywny");
             }
             const auto id_str = m->param("id");
-            const auto gid = id_str ? parse_id(*id_str) : std::nullopt;
+            const auto gid = id_str ? runtime_game_id(*id_str) : std::nullopt;
             if (!gid) {
                 return problem(ErrorCode::validation_failed, "id");
             }

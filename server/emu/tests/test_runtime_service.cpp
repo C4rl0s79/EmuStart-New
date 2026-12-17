@@ -4,6 +4,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <filesystem>
 
 using namespace es::srv::emu;
@@ -105,10 +106,16 @@ TEST_CASE("6b-6: list_runtime_packages, user_prefs, variant_choice i resolve_gam
     CHECK(got_empty->show_hidden_variants);
 
     // Ukryte warianty i prefers_translation.
-    REQUIRE(db->execute("INSERT INTO rom_variants(id, game_id, system_id, name, hidden, tag_mask, "
-                        "regions_json, langs_json) VALUES "
-                        "(103, 10, 'nes', 'Mario [T-Pl]', 1, 32, '[\"Japan\"]', '[\"pl\"]')")
+    auto hidden = db->prepare(
+        "INSERT INTO rom_variants(id, game_id, system_id, name, tags, regions_json, languages_json, "
+        "trans_lang) "
+        "VALUES(103, 10, 'nes', 'Mario [T-Pl]', ?1, '[\"Japan\"]', '[\"pl\"]', 'pl')");
+    REQUIRE(hidden.has_value());
+    REQUIRE(hidden
+                ->bind_int(1, es::api::mask_bit(es::api::RomVariantTag::beta) |
+                                  es::api::mask_bit(es::api::RomVariantTag::translation))
                 .has_value());
+    REQUIRE(hidden->step().has_value());
     empty_prefs.show_hidden_variants = false;
     empty_prefs.prefer_translation = true;
     REQUIRE(put_user_emu_prefs(*db, 1, empty_prefs).has_value());
@@ -121,13 +128,13 @@ TEST_CASE("6b-6: list_runtime_packages, user_prefs, variant_choice i resolve_gam
 
     // list_runtime_packages wypełnia total_size i systems.
     const std::string fake_sha(32, 'm');
-    auto ins_m = db->prepare("INSERT INTO manifests(sha256, bytes, size) VALUES(?1, X'00', 4096)");
+    auto ins_m = db->prepare("INSERT INTO manifests(sha256, size) VALUES(?1, 4096)");
     REQUIRE(ins_m.has_value());
     REQUIRE(ins_m->bind_blob(1, std::as_bytes(std::span(fake_sha))).has_value());
     REQUIRE(ins_m->step().has_value());
     auto ins_vu = db->prepare(
-        "INSERT INTO version_units(version_id, unit_key, kind, manifest_sha256) "
-        "SELECT id, 'u', 'depot', ?1 FROM package_versions WHERE package_id = 'core:nestopia'");
+        "INSERT INTO version_units(version_id, unit_key, manifest_sha256) "
+        "SELECT id, 'u', ?1 FROM package_versions WHERE package_id = 'core:nestopia'");
     REQUIRE(ins_vu.has_value());
     REQUIRE(ins_vu->bind_blob(1, std::as_bytes(std::span(fake_sha))).has_value());
     REQUIRE(ins_vu->step().has_value());

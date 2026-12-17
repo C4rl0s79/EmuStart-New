@@ -193,6 +193,16 @@ DbResult<void> JobStore::run_now(Id id, UnixMs now) {
     return run(s);
 }
 
+DbResult<void> JobStore::raise_priority(Id id, int priority) {
+    auto s = db_->prepare(
+        "UPDATE jobs SET priority = ?2 WHERE id = ?1 AND priority < ?2 "
+        "AND state IN ('queued', 'running', 'paused', 'retry_wait')");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, id));
+    ES_TRY(s->bind_int(2, priority));
+    return run(s);
+}
+
 DbResult<std::optional<std::string>> JobStore::checkpoint(Id id, std::string_view key) {
     auto s = db_->prepare("SELECT value FROM job_checkpoints WHERE job_id = ?1 AND key = ?2");
     ES_TRY(s);

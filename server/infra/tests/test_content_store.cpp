@@ -547,18 +547,26 @@ TEST_CASE("GC: lease_stored chroni sfc_parts przed usunieciem", "[fast][content]
     Database db = migrated();
     ContentStore store(dir.path() / "store", db);
 
-    const std::string p1 = "part-one-";
-    const std::string p2 = "part-two!";
-    const std::string full = p1 + p2;
-    put_raw(store, p1);
-    put_raw(store, p2);
-    const std::vector<crypto::Sha256Digest> parts = {crypto::sha256(p1), crypto::sha256(p2)};
-    const std::vector<SfcSlice> slices = {{crypto::sha256("part-one-"), 0, p1.size()}};
-    // P1 jako chunk kontenera ma trafić do `sfc_parts` wycinka; tworzymy kontener bez wersji.
-    const std::string slice_data = "slice-payload";
+    // The slice must actually belong to the bytes of its container.
     const std::string c_part = "container-part";
-    put_raw(store, c_part);
-    const crypto::Sha256Digest c_sha = crypto::sha256(c_part);
+    const std::string slice_data = c_part.substr(0, 5);
+    const auto gog_root = dir.path() / "gog";
+    store.set_gog_root(gog_root);
+    uLongf csize = compressBound(static_cast<uLong>(c_part.size()));
+    std::string packed(csize, '\0');
+    REQUIRE(compress(reinterpret_cast<Bytef*>(packed.data()), &csize,
+                     reinterpret_cast<const Bytef*>(c_part.data()),
+                     static_cast<uLong>(c_part.size())) == Z_OK);
+    packed.resize(csize);
+    const auto md5c = crypto::md5(packed);
+    const std::span<const std::uint8_t> raw{reinterpret_cast<const std::uint8_t*>(packed.data()),
+                                            packed.size()};
+    const auto checked = ContentStore::verify_gog_chunk(raw, md5c, c_part.size(), std::nullopt);
+    REQUIRE(checked.has_value());
+    REQUIRE(store.write_gog_chunk(md5c, raw).has_value());
+    REQUIRE(store.record_gog_chunk(*checked).has_value());
+    const auto chunk_path = gog_root / ContentStore::gog_chunk_rel(md5c);
+    const crypto::Sha256Digest c_sha = checked->sha256;
     const crypto::Sha256Digest s_sha = crypto::sha256(slice_data);
     REQUIRE(store
                 .record_sfc(c_sha, c_part.size(), std::span<const crypto::Sha256Digest>(&c_sha, 1),
@@ -574,9 +582,9 @@ TEST_CASE("GC: lease_stored chroni sfc_parts przed usunieciem", "[fast][content]
         const ChunkLease hold = store.lease_stored(*slice);
         gc_all(store, 4000);
         CHECK(chunk_row(store, c_part));
-        CHECK(chunk_file(dir, c_part));
+        CHECK(std::filesystem::exists(chunk_path));
     }
     gc_all(store, 4010);
     CHECK_FALSE(chunk_row(store, c_part));
-    CHECK_FALSE(chunk_file(dir, c_part));
+    CHECK_FALSE(std::filesystem::exists(chunk_path));
 }

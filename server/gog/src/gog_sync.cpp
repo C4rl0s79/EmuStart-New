@@ -17,6 +17,9 @@ namespace {
 
 constexpr std::int64_t kMinuteMs = 60'000;
 constexpr std::int64_t kDayMinutes = std::int64_t{24} * 60;
+// Durable check intent: periodic=0, manual check=1, explicit download discovery=2.
+constexpr int kManualCheckPriority = 1;
+constexpr int kDownloadCheckPriority = 2;
 
 app::JobStep retry(std::string error) {
     return {app::JobOutcome::retry, std::move(error)};
@@ -309,10 +312,19 @@ app::JobStep GogSync::check(app::JobContext& ctx) {
         if (!mode) {
             return retry("baza: " + mode.error().message);
         }
-        // Ręczne sprawdzenie (priority > 0 z Aktualizacji / panelu) tylko buduje plan bez kolejkowania
-        // pobrań; automatyczne pobieranie dotyczy wyłącznie okresowego sprawdzenia w tle (priority == 0).
-        if (ctx.job().priority == 0 && (*fresh || extras_changed) &&
-            auto_ingest(*mode, (*p)->current_build_id.has_value(), (*p)->download_choice)) {
+        // Re-read intent after unlocked network I/O; manual requests can join a running check.
+        const auto current = jobs_->find(ctx.job().id);
+        if (!current) {
+            return retry("baza: " + current.error().message);
+        }
+        if (!*current || (*current)->state != api::ServerJobState::running) {
+            return {};
+        }
+        const int priority = (*current)->priority;
+        const bool download =
+            priority == kDownloadCheckPriority ||
+            (priority == 0 && auto_ingest(*mode, (*p)->current_build_id.has_value(), (*p)->download_choice));
+        if (download && (*fresh || extras_changed)) {
             if (auto r = jobs_->enqueue(api::ServerJobKind::gog_ingest, pid, 0, ctx.now(), ctx.now()); !r) {
                 return retry("baza: " + r.error().message);
             }
@@ -392,8 +404,11 @@ GogResult<api::JobsCreated> GogSync::game_action(std::string_view product_id, Ga
     const std::int64_t now = now_();
     api::JobsCreated out;
     const auto enqueue = [&](api::ServerJobKind kind) -> GogResult<void> {
-        const auto id = jobs_->enqueue(kind, pid, 1, now, now);
-        if (!id || !jobs_->run_now(*id, now)) {
+        const int priority = kind == api::ServerJobKind::gog_check && action == GameAction::download
+                                 ? kDownloadCheckPriority
+                                 : kManualCheckPriority;
+        const auto id = jobs_->enqueue(kind, pid, priority, now, now);
+        if (!id || !jobs_->raise_priority(*id, priority) || !jobs_->run_now(*id, now)) {
             return std::unexpected(api::ErrorCode::internal);
         }
         out.job_ids.push_back(*id);
@@ -519,8 +534,9 @@ GogResult<api::JobsCreated> GogSync::sync(const api::GogSyncRequest& req) {
     }
     const std::int64_t next_check = now + (*days) * kDayMinutes * kMinuteMs;
     for (const std::string& pid : targets) {
-        const auto id = jobs_->enqueue(api::ServerJobKind::gog_check, pid, 1, now, now);
-        if (!id || !store_.set_next_check(pid, next_check)) {
+        const auto id = jobs_->enqueue(api::ServerJobKind::gog_check, pid, kManualCheckPriority, now, now);
+        if (!id || !jobs_->raise_priority(*id, kManualCheckPriority) || !jobs_->run_now(*id, now) ||
+            !store_.set_next_check(pid, next_check)) {
             return std::unexpected(api::ErrorCode::internal);
         }
         out.job_ids.push_back(*id);

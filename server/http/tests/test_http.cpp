@@ -836,12 +836,10 @@ TEST_CASE("API 6b-6: runtime/packages (RuntimeSet/ETag), games/runtime?variant, 
             std::string(32, 'a'), "Dom", "0.1.0", std::string(64, 'b'), {"emustart.lan", "127.0.0.1"}},
         [&s] { return s.clock; }, &s.db);
     REQUIRE(
-        s.db.execute(
-                "INSERT INTO systems(id, display_name, extensions_json) VALUES('nes', 'NES', '[\".nes\"]')")
-            .has_value());
+        s.db.execute("INSERT INTO systems(id, name, exts) VALUES('nes', 'NES', '[\".nes\"]')").has_value());
     REQUIRE(s.db.execute("INSERT INTO packages(id, kind) VALUES('core:nestopia', 'emu_core')").has_value());
-    REQUIRE(s.db.execute("INSERT INTO system_defaults(system_id, kind, choice_key) "
-                         "VALUES('nes', 'core', 'core:nestopia')")
+    REQUIRE(s.db.execute("INSERT INTO system_defaults(system_id, choice_key, priority) "
+                         "VALUES('nes', 'core:nestopia', 0)")
                 .has_value());
     const std::string idx(32, 'x');
     auto ins_pv = s.db.prepare(
