@@ -1,5 +1,7 @@
 #include "es/cli/app/emu_config.hpp"
 
+#include "es/common/path.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -20,11 +22,6 @@ std::string lower_ascii(std::string_view sv) {
     std::ranges::transform(out, out.begin(),
                            [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return out;
-}
-
-std::string to_utf8(const std::filesystem::path& p) {
-    const auto u8 = p.u8string();
-    return std::string(reinterpret_cast<const char*>(u8.data()), u8.size());
 }
 
 struct EmuArgEntry {
@@ -74,7 +71,7 @@ void replace_all(std::string& s, std::string_view from, std::string_view to) {
 }  // namespace
 
 std::string emu_family(std::string_view exe_name) {
-    std::string stem = lower_ascii(to_utf8(std::filesystem::path(exe_name).stem()));
+    std::string stem = lower_ascii(common::utf8_of(std::filesystem::path(exe_name).stem()));
     for (const auto& e : kEmuArgs) {
         if (stem.find(e.family) != std::string::npos) {
             return std::string(e.family);
@@ -98,7 +95,7 @@ bool emu_zip_native(std::string_view exe_name) {
 }
 
 bool emu_supports_m3u(std::string_view exe_name) {
-    const std::string stem = lower_ascii(to_utf8(std::filesystem::path(exe_name).stem()));
+    const std::string stem = lower_ascii(common::utf8_of(std::filesystem::path(exe_name).stem()));
     return std::ranges::any_of(kM3uSupport,
                                [&](std::string_view k) { return stem.find(k) != std::string::npos; });
 }
@@ -114,9 +111,9 @@ std::string_view default_emu_args_template(std::string_view family) {
 
 std::vector<std::string> expand_emu_args(std::string_view args_template,
                                          const std::filesystem::path& rom_path) {
-    const std::string rom_str = to_utf8(rom_path);
-    const std::string rom_dir = to_utf8(rom_path.parent_path());
-    const std::string set_name = to_utf8(rom_path.stem());
+    const std::string rom_str = common::utf8_of(rom_path);
+    const std::string rom_dir = common::utf8_of(rom_path.parent_path());
+    const std::string set_name = common::utf8_of(rom_path.stem());
 
     const bool has_rom = args_template.find("%ROM%") != std::string_view::npos;
     const bool has_set = args_template.find("%SET%") != std::string_view::npos;
@@ -197,9 +194,9 @@ std::expected<void, std::string> write_retroarch_appendconfig(
     if (!f) {
         return std::unexpected("write_retroarch_appendconfig: cannot open cfg");
     }
-    f << "savefile_directory = \"" << to_utf8(save_dir) << "\"\n";
-    f << "savestate_directory = \"" << to_utf8(state_dir) << "\"\n";
-    f << "system_directory = \"" << to_utf8(bios_dir) << "\"\n";
+    f << "savefile_directory = \"" << common::utf8_of(save_dir) << "\"\n";
+    f << "savestate_directory = \"" << common::utf8_of(state_dir) << "\"\n";
+    f << "system_directory = \"" << common::utf8_of(bios_dir) << "\"\n";
     for (const auto& [k, v] : policy_overrides) {
         if (k.find('|') != std::string::npos) {
             continue;
@@ -321,7 +318,7 @@ std::expected<void, std::string> write_m3u_playlist(const std::filesystem::path&
     const auto base = m3u_path.parent_path();
     for (const auto& d : disc_paths) {
         const auto rel = std::filesystem::relative(d, base, ec);
-        f << to_utf8(ec || rel.empty() ? d : rel) << "\n";
+        f << common::utf8_of(ec || rel.empty() ? d : rel) << "\n";
     }
     if (!f) {
         return std::unexpected("write_m3u_playlist: write failed");

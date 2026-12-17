@@ -1,6 +1,7 @@
 #include "es/cli/app/emu_launcher.hpp"
 
 #include "es/cli/app/emu_config.hpp"
+#include "es/common/path.hpp"
 
 #include <cctype>
 #include <utility>
@@ -8,11 +9,6 @@
 namespace es::cli::app {
 
 namespace {
-
-std::string to_utf8(const std::filesystem::path& p) {
-    const auto u8 = p.u8string();
-    return std::string(reinterpret_cast<const char*>(u8.data()), u8.size());
-}
 
 std::string safe_filename_part(std::string_view s) {
     std::string out;
@@ -37,7 +33,7 @@ std::expected<EmuLaunchSpec, std::string> prepare_emu_launch(const EmuLaunchRequ
         return std::unexpected("prepare_emu_launch: missing rom_path");
     }
 
-    const std::string fam = emu_family(to_utf8(req.emulator_exe.filename()));
+    const std::string fam = emu_family(common::utf8_of(req.emulator_exe.filename()));
     const std::filesystem::path emu_dir = req.emulator_exe.parent_path();
     if (!emu_dir.empty()) {
         if (const auto r = ensure_portable_mode(emu_dir); !r) {
@@ -53,7 +49,7 @@ std::expected<EmuLaunchSpec, std::string> prepare_emu_launch(const EmuLaunchRequ
 
     // Wybór ROM-u lub generowanie .m3u dla gier wielopłytowych.
     std::filesystem::path target_rom = req.rom_path;
-    if (req.multi_disc_paths.size() > 1 && emu_supports_m3u(to_utf8(req.emulator_exe.filename()))) {
+    if (req.multi_disc_paths.size() > 1 && emu_supports_m3u(common::utf8_of(req.emulator_exe.filename()))) {
         const auto m3u_path = req.config_dir / (safe_filename_part(req.game_id) + "_" +
                                                 std::to_string(req.variant_id) + ".m3u");
         if (const auto r = write_m3u_playlist(m3u_path, req.multi_disc_paths); !r) {
@@ -79,33 +75,33 @@ std::expected<EmuLaunchSpec, std::string> prepare_emu_launch(const EmuLaunchRequ
         }
         spec.args.emplace_back("-f");
         if (req.core_dll && !req.core_dll->empty()) {
-            spec.core_name = to_utf8(req.core_dll->stem());
+            spec.core_name = common::utf8_of(req.core_dll->stem());
             spec.args.emplace_back("-L");
-            spec.args.push_back(to_utf8(*req.core_dll));
+            spec.args.push_back(common::utf8_of(*req.core_dll));
         }
         spec.args.emplace_back("--appendconfig");
-        spec.args.push_back(to_utf8(cfg_path));
-        spec.args.push_back(to_utf8(target_rom));
+        spec.args.push_back(common::utf8_of(cfg_path));
+        spec.args.push_back(common::utf8_of(target_rom));
         return spec;
     }
 
     // Standalone: przekierowanie zapisów/stanów przez INI (bez junctionów).
     if (fam == "duckstation") {
-        policy["MemoryCards|Directory"] = to_utf8(req.save_dir);
-        policy["Folders|SaveStates"] = to_utf8(req.state_dir);
-        policy["BIOS|SearchDirectory"] = to_utf8(req.bios_dir);
+        policy["MemoryCards|Directory"] = common::utf8_of(req.save_dir);
+        policy["Folders|SaveStates"] = common::utf8_of(req.state_dir);
+        policy["BIOS|SearchDirectory"] = common::utf8_of(req.bios_dir);
         if (const auto r = apply_ini_overrides(emu_dir / "settings.ini", policy); !r) {
             return std::unexpected(r.error());
         }
     } else if (fam == "pcsx2") {
-        policy["Folders|MemoryCards"] = to_utf8(req.save_dir);
-        policy["Folders|Savestates"] = to_utf8(req.state_dir);
-        policy["Folders|Bios"] = to_utf8(req.bios_dir);
+        policy["Folders|MemoryCards"] = common::utf8_of(req.save_dir);
+        policy["Folders|Savestates"] = common::utf8_of(req.state_dir);
+        policy["Folders|Bios"] = common::utf8_of(req.bios_dir);
         if (const auto r = apply_ini_overrides(emu_dir / "inis" / "PCSX2.ini", policy); !r) {
             return std::unexpected(r.error());
         }
     } else if (fam == "dolphin") {
-        policy["General|WiiSDCardPath"] = to_utf8(req.save_dir / "sd.raw");
+        policy["General|WiiSDCardPath"] = common::utf8_of(req.save_dir / "sd.raw");
         if (const auto r = apply_ini_overrides(emu_dir / "User" / "Config" / "Dolphin.ini", policy); !r) {
             return std::unexpected(r.error());
         }
@@ -129,7 +125,7 @@ std::expected<void, std::string> record_emu_save_location(db::Database& client_d
     }
     if (!st->bind_text(1, req.game_id) || !st->bind_int(2, req.variant_id) ||
         !st->bind_text(3, spec.family) || !st->bind_text(4, spec.core_name) ||
-        !st->bind_text(5, to_utf8(req.config_dir))) {
+        !st->bind_text(5, common::utf8_of(req.config_dir))) {
         return std::unexpected("record_emu_save_location: bind failed");
     }
     if (serial) {
@@ -141,7 +137,7 @@ std::expected<void, std::string> record_emu_save_location(db::Database& client_d
             return std::unexpected("record_emu_save_location: bind null serial failed");
         }
     }
-    if (!st->bind_text(7, to_utf8(req.save_dir)) || !st->step()) {
+    if (!st->bind_text(7, common::utf8_of(req.save_dir)) || !st->step()) {
         return std::unexpected("record_emu_save_location: step failed");
     }
     return {};
