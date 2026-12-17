@@ -70,7 +70,7 @@ std::optional<std::map<crypto::Md5Digest, std::uint64_t>> fetch_v2_plan_chunks(c
         std::vector<std::future<GogResult<DepotContent>>> futs;
         futs.reserve(end - base);
         for (std::size_t i = base; i < end; ++i) {
-            const std::string url = urls[i];
+            const std::string& url = urls[i];
             futs.push_back(std::async(std::launch::async, [&fetch, url]() -> GogResult<DepotContent> {
                 const auto body = fetch(url);
                 if (!body) {
