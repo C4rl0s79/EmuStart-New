@@ -349,8 +349,7 @@ app::JobStep GogSync::check(app::JobContext& ctx) {
         return retry("baza: " + r.error().message);
     }
     if (picked != nullptr && picked->generation == 2 && !picked->link.empty() && cdn_transport_) {
-        const auto plan_chunks =
-            app::DbLock::unlocked([&] { return fetch_v2_plan_chunks(cdn_transport_, picked->link); });
+        const auto plan_chunks = fetch_v2_plan_chunks(cdn_transport_, picked->link);
         if (plan_chunks) {
             std::int64_t dl_bytes = 0;
             std::int64_t reused_bytes = 0;
