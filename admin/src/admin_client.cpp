@@ -21,7 +21,15 @@ std::unexpected<AdminError> fail(int status, std::string message) {
 template <class T>
 AdminResult<T> parsed(const api::ParseResult<T>& r, std::string_view what) {
     if (!r) {
-        return fail(0, "odpowiedź serwera spoza kontraktu: " + std::string(what));
+        std::string msg = "odpowiedź serwera spoza kontraktu: " + std::string(what);
+        if (!r.error().pointer.empty() || !r.error().reason.empty()) {
+            msg += " (";
+            if (!r.error().pointer.empty()) {
+                msg += r.error().pointer + ": ";
+            }
+            msg += r.error().reason + ")";
+        }
+        return fail(502, std::move(msg));
     }
     return *r;
 }

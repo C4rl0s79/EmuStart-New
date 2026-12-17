@@ -946,7 +946,7 @@ bool valid_job_phase(std::string_view s) noexcept {
            std::ranges::all_of(s, [](char c) { return (c >= 'a' && c <= 'z') || c == '_'; });
 }
 bool valid_job_detail(std::string_view s) noexcept {
-    return s.size() <= 512;
+    return s.size() <= 4096;
 }
 bool valid_stored_job_target(std::string_view s) noexcept {
     return s.size() <= 128;
@@ -2997,7 +2997,7 @@ ParseResult<Job> parse_job(std::string_view body) noexcept {
 }
 
 ParseResult<JobPage> parse_job_page(std::string_view body) noexcept {
-    return parse_dto<JobPage>(body, kMaxResponseBody, [](const json::value& v) {
+    return parse_dto<JobPage>(body, std::size_t{16} << 20U, [](const json::value& v) {
         Scope o(v, "", {"items", "next_cursor"});
         JobPage out;
         out.items = o->array("items", kMaxAdminPage, read_job);
