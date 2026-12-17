@@ -100,4 +100,9 @@ private:
     std::shared_ptr<DnsPool> dns_;
 };
 
+// Jednorazowe odczytanie odcisku SPKI SHA-256 serwera przez TLS 1.3 (dla ręcznego połączenia po IP:port,
+// gdy użytkownik nie ma jeszcze linku `esn-enroll:…`). Nie wysyła żadnych danych aplikacyjnych.
+[[nodiscard]] NetResult<std::string> probe_server_spki(
+    const Endpoint& endpoint, std::chrono::milliseconds timeout = std::chrono::milliseconds{10'000});
+
 }  // namespace es::net

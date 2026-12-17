@@ -460,9 +460,60 @@ void ClientCore::endSession() {
 
 void ClientCore::enroll(const QString& link, const QString& login, const QString& password,
                         const QString& deviceName) {
-    auto target = app::parse_enroll_uri(utf8(link.trimmed()));
-    if (!target) {
-        emit enrollFailed(QStringLiteral("To nie jest link rejestracji EmuStart (esn-enroll:…)."));
+    const QString trimmed = link.trimmed();
+    std::optional<app::EnrollTarget> target;
+    if (trimmed.startsWith(QStringLiteral("esn-enroll:"))) {
+        target = app::parse_enroll_uri(utf8(trimmed));
+        if (!target) {
+            emit enrollFailed(QStringLiteral("Niepoprawny link rejestracji EmuStart (esn-enroll:…)."));
+            return;
+        }
+    } else if (!trimmed.isEmpty()) {
+        // Ręczny adres serwera (`IP:port`, `host:port` albo `https://IP:port`) — dla połączenia bez linku
+        // z kodem (zgłoszenie do akceptacji w zakładce „Zgłoszenia” na serwerze).
+        QString addr = trimmed;
+        if (addr.startsWith(QStringLiteral("https://"), Qt::CaseInsensitive)) {
+            addr = addr.mid(8);
+        } else if (addr.startsWith(QStringLiteral("http://"), Qt::CaseInsensitive)) {
+            addr = addr.mid(7);
+        }
+        const int slash = addr.indexOf(QLatin1Char('/'));
+        if (slash >= 0) {
+            addr = addr.left(slash);
+        }
+        QString host = addr;
+        std::uint16_t port = 8443;
+        const int colon = addr.lastIndexOf(QLatin1Char(':'));
+        if (colon > 0) {
+            bool ok = false;
+            const unsigned int p = addr.mid(colon + 1).toUInt(&ok);
+            if (!ok || p == 0 || p > 65535) {
+                emit enrollFailed(QStringLiteral("Niepoprawny numer portu w adresie serwera."));
+                return;
+            }
+            host = addr.left(colon);
+            port = static_cast<std::uint16_t>(p);
+        }
+        if (host.isEmpty()) {
+            emit enrollFailed(
+                QStringLiteral("Podaj adres serwera (np. 192.168.1.50:8443) albo link esn-enroll:…"));
+            return;
+        }
+        const std::string host_utf8 = utf8(host);
+        auto spki = net::probe_server_spki(net::Endpoint{host_utf8, port});
+        if (!spki) {
+            emit enrollFailed(QStringLiteral("Nie można połączyć się z serwerem: ") +
+                              qs(spki.error().message));
+            return;
+        }
+        app::EnrollTarget t;
+        t.endpoints.push_back(infra::ServerEndpoint{host_utf8, port});
+        t.spki_sha256 = std::move(*spki);
+        t.host = host_utf8;
+        target = std::move(t);
+    } else {
+        emit enrollFailed(
+            QStringLiteral("Podaj link rejestracji (esn-enroll:…) albo adres serwera (IP:port)."));
         return;
     }
     auto id = app::enroll(*target, {utf8(login), utf8(password), utf8(deviceName)}, {});

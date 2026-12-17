@@ -5,6 +5,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: opcja „Połącz z serwerem” w Ustawieniach klienta i podawanie adresu IP:port w `EnrollScreen` (2026-12-18)
+
+1. **Przycisk „Połącz z innym serwerem” w Ustawieniach klienta (`client/ui/qml/SettingsScreen.qml`, `client/ui/include/es/cli/ui/app_state.hpp`, `client/ui/src/app_state.cpp`, `client/ui/qml/Main.qml`):**
+   - Nowa pozycja w `SettingsScreen.qml` (pod „Sprawdź aktualizacje teraz”): **„Połącz z innym serwerem”**, wywołująca `AppState.openEnroll()` (zamyka ustawienia i przełącza `phase` na `"enroll"`).
+2. **Dodatkowe pole `Adres serwera (IP:port)` w `EnrollScreen.qml` (`client/ui/qml/EnrollScreen.qml`, `client/ui/src/client_core.cpp`, `libs/net`):**
+   - `EnrollScreen.qml` ma teraz zarówno pole **„Link rejestracji (esn-enroll:…)”** (z zakładki `Kody` w panelu serwera), jak i pole **„Adres serwera (np. 192.168.1.50:8443)”** (opcjonalne, gdy użytkownik łączy się bez linku z kodem).
+   - Gdy użytkownik wpisze adres `IP:port` (bez `esn-enroll:…`), klient nawiązuje połączenie TLS 1.3 pod ten adres, odczytuje odcisk SPKI certyfikatu serwera (TOFU dla połączenia inicjowanego ręcznie przez użytkownika) i wysyła `POST /auth/enroll` bez kodu — zgłoszenie pojawia się w panelu serwera w zakładce **Zgłoszenia** (do kliknięcia **ZEZWÓL**).
+3. **Testy regresji (`tests/qml/tst_settings.qml`, `tests/qml/tst_actions.qml`):** weryfikacja przycisku „Połącz z innym serwerem” w ustawieniach i formularza `EnrollScreen`.
+
+**Czego NIE dotyka:** Etapu 6a (Steam), protokołu serwera `/auth/enroll`, weryfikacji pinu SPKI dla już zapisanych urządzeń ani panelu admina.
+
 ### Plan: wbudowanie panelu admina w `es-server.exe` (jedna aplikacja, tryb `--headless`) (2026-12-17)
 
 1. **Jedna aplikacja `es-server.exe` (`server/main/CMakeLists.txt`, `server/main/main.cpp`, `server/main/include/es/srv/main/server.hpp`, `server/main/src/server.cpp`):**

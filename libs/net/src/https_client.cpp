@@ -294,4 +294,78 @@ NetResult<Response> HttpsClient::attempt(const Endpoint& endpoint, const Request
     return result;
 }
 
+NetResult<std::string> probe_server_spki(const Endpoint& endpoint, std::chrono::milliseconds timeout) {
+    if (endpoint.host.empty() || endpoint.port == 0) {
+        return fail(NetErrc::unreachable, "pusty adres serwera");
+    }
+    asio::io_context ioc{1};
+    ssl::context ctx(ssl::context::tls_client);
+    SSL_CTX_set_min_proto_version(ctx.native_handle(), TLS1_3_VERSION);
+    ctx.set_verify_mode(ssl::verify_peer);
+    std::string observed_pin;
+    ctx.set_verify_callback([&observed_pin](bool /*preverified*/, ssl::verify_context& vc) {
+        X509_STORE_CTX* store = vc.native_handle();
+        if (X509_STORE_CTX_get_error_depth(store) != 0) {
+            return true;
+        }
+        X509* cert = X509_STORE_CTX_get_current_cert(store);
+        unsigned char* der = nullptr;
+        const int n = cert != nullptr ? i2d_X509(cert, &der) : 0;
+        if (n > 0) {
+            if (auto pin = crypto::spki_sha256_hex(
+                    std::span<const std::uint8_t>(der, static_cast<std::size_t>(n)))) {
+                observed_pin = std::move(*pin);
+            }
+            OPENSSL_free(der);
+        }
+        return !observed_pin.empty();
+    });
+
+    beast::ssl_stream<beast::tcp_stream> stream(ioc, ctx);
+    if (!is_ip(endpoint.host)) {
+        SSL_set_tlsext_host_name(stream.native_handle(), endpoint.host.c_str());
+    }
+    NetResult<std::string> result = fail(NetErrc::unreachable, "brak odpowiedzi serwera");
+    asio::co_spawn(
+        ioc,
+        [&]() -> asio::awaitable<void> {
+            tcp::resolver resolver(ioc);
+            auto [rec, addrs] =
+                co_await resolver.async_resolve(endpoint.host, std::to_string(endpoint.port), kTuple);
+            if (rec || addrs.empty()) {
+                result = fail(NetErrc::unreachable, "nie można rozwiązać adresu: " + endpoint.host);
+                co_return;
+            }
+            beast::get_lowest_layer(stream).expires_after(timeout);
+            auto [cec, ep] = co_await beast::get_lowest_layer(stream).async_connect(addrs, kTuple);
+            (void)ep;
+            if (cec) {
+                result = fail(cec == beast::error::timeout ? NetErrc::timeout : NetErrc::unreachable,
+                              "połączenie: " + cec.message());
+                co_return;
+            }
+            auto [hec] = co_await stream.async_handshake(ssl::stream_base::client, kTuple);
+            if (hec) {
+                result = fail(hec == beast::error::timeout ? NetErrc::timeout : NetErrc::tls,
+                              "TLS: " + hec.message());
+                co_return;
+            }
+            if (observed_pin.empty()) {
+                result = fail(NetErrc::tls, "serwer nie przedstawił certyfikatu");
+                co_return;
+            }
+            result = observed_pin;
+            beast::get_lowest_layer(stream).expires_after(std::chrono::seconds(2));
+            auto [sec] = co_await stream.async_shutdown(kTuple);
+            (void)sec;
+        },
+        [](const std::exception_ptr& e) {
+            if (e) {
+                std::rethrow_exception(e);
+            }
+        });
+    ioc.run();
+    return result;
+}
+
 }  // namespace es::net

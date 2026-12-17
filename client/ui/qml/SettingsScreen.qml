@@ -24,7 +24,7 @@ FocusScope {
         {key: "tv.logo_size", field: "logoSize", label: "Logo gry (TV)",
          values: [["small", "Małe"], ["medium", "Średnie"], ["large", "Duże"]]}
     ]
-    readonly property int count: options.length + 1  // + „Sprawdź teraz”
+    readonly property int count: options.length + 2  // + „Sprawdź teraz” + „Połącz z innym serwerem”
 
     function valueIndex(row) {
         var o = options[row]
@@ -49,7 +49,8 @@ FocusScope {
         case "right": if (current < options.length) cycle(current, 1); break
         case "accept":
             if (current < options.length) cycle(current, 1)
-            else AppState.checkUpdatesNow()
+            else if (current === options.length) AppState.checkUpdatesNow()
+            else { AppState.openEnroll(); page.closed() }
             break
         case "back": case "menu": page.closed(); break
         default: return
@@ -120,6 +121,33 @@ FocusScope {
                 color: Theme.primaryInk
                 font.family: Theme.displayFont
                 font.pixelSize: page.size
+            }
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: AppState.checkUpdatesNow()
+            }
+        }
+        Rectangle {
+            objectName: "connectServer"
+            width: connectServerLabel.implicitWidth + page.size * 2.4
+            height: page.size * 3
+            radius: 8
+            color: Theme.surfaceRaised
+            border.color: page.current === page.options.length + 1 ? Theme.primary : "transparent"
+            border.width: 3
+            Text {
+                id: connectServerLabel
+                anchors.centerIn: parent
+                text: "POŁĄCZ Z INNYM SERWEREM"
+                color: Theme.text
+                font.family: Theme.displayFont
+                font.pixelSize: page.size
+            }
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: { AppState.openEnroll(); page.closed() }
             }
         }
         Text {

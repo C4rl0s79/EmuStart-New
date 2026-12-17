@@ -99,6 +99,7 @@ public:
 
     Q_INVOKABLE void enroll(const QString& link, const QString& login, const QString& password,
                             const QString& deviceName);
+    Q_INVOKABLE void openEnroll();
     Q_INVOKABLE void openGame(const QString& gameId);
     // `languages`: wybór gracza z `game.languages` (pierwszy = główny); pusty = domyślny.
     // `extrasSkipped` / `skipped`: ścieżki z `game.extrasFiles` odznaczone przez gracza.
