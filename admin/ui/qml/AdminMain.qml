@@ -225,70 +225,62 @@ Window {
                       + (AdminState.secrets["google_client_id"] ? "skonfigurowano" : "brak")
                       + " · Client Secret: "
                       + (AdminState.secrets["google_client_secret"] ? "skonfigurowano" : "brak")
-                color: Theme.textSecondary
+                color: Theme.textMuted
                 font.family: Theme.bodyFont
                 font.pixelSize: 14
                 textFormat: Text.PlainText
             }
-            Row {
+            FormField {
+                id: googleIdField
+                objectName: "googleIdField"
+                width: Math.min(parent.width, 460)
+                size: 14
+                label: "Google Client ID"
+            }
+            ButtonRow {
                 spacing: 10
-                FormField {
-                    id: googleIdField
-                    objectName: "googleIdField"
-                    width: 360
+                ActionButton {
+                    objectName: "saveGoogleId"
+                    text: "ZAPISZ ID"
                     size: 14
-                    label: "Google Client ID"
+                    primary: true
+                    onActivated: {
+                        AdminState.saveSecret("google_client_id", googleIdField.text)
+                        googleIdField.text = ""
+                    }
                 }
-                ButtonRow {
-                    anchors.bottom: parent.bottom
-                    spacing: 10
-                    ActionButton {
-                        objectName: "saveGoogleId"
-                        text: "ZAPISZ ID"
-                        size: 14
-                        primary: true
-                        onActivated: {
-                            AdminState.saveSecret("google_client_id", googleIdField.text)
-                            googleIdField.text = ""
-                        }
-                    }
-                    ActionButton {
-                        objectName: "deleteGoogleId"
-                        text: "USUŃ ID"
-                        size: 14
-                        onActivated: AdminState.deleteSecret("google_client_id")
-                    }
+                ActionButton {
+                    objectName: "deleteGoogleId"
+                    text: "USUŃ ID"
+                    size: 14
+                    onActivated: AdminState.deleteSecret("google_client_id")
                 }
             }
-            Row {
+            FormField {
+                id: googleSecretField
+                objectName: "googleSecretField"
+                width: Math.min(parent.width, 460)
+                size: 14
+                label: "Google Client Secret"
+                password: true
+            }
+            ButtonRow {
                 spacing: 10
-                FormField {
-                    id: googleSecretField
-                    objectName: "googleSecretField"
-                    width: 360
+                ActionButton {
+                    objectName: "saveGoogleSecret"
+                    text: "ZAPISZ SEKRET"
                     size: 14
-                    label: "Google Client Secret"
-                    password: true
+                    primary: true
+                    onActivated: {
+                        AdminState.saveSecret("google_client_secret", googleSecretField.text)
+                        googleSecretField.text = ""
+                    }
                 }
-                ButtonRow {
-                    anchors.bottom: parent.bottom
-                    spacing: 10
-                    ActionButton {
-                        objectName: "saveGoogleSecret"
-                        text: "ZAPISZ SEKRET"
-                        size: 14
-                        primary: true
-                        onActivated: {
-                            AdminState.saveSecret("google_client_secret", googleSecretField.text)
-                            googleSecretField.text = ""
-                        }
-                    }
-                    ActionButton {
-                        objectName: "deleteGoogleSecret"
-                        text: "USUŃ SEKRET"
-                        size: 14
-                        onActivated: AdminState.deleteSecret("google_client_secret")
-                    }
+                ActionButton {
+                    objectName: "deleteGoogleSecret"
+                    text: "USUŃ SEKRET"
+                    size: 14
+                    onActivated: AdminState.deleteSecret("google_client_secret")
                 }
             }
         }
