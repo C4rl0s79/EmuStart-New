@@ -442,8 +442,7 @@ AdminState::AdminState(QObject* parent) : QObject(parent) {
     connect(&shown_tick_, &QTimer::timeout, this, [this] {
         if (core_ != nullptr && pending_ == 0 && !shown_.isEmpty()) {
             // Zakładka Aktualizacje nie pobiera co 2 s całej listy ~1000 gier; odświeża kolejkę zadań.
-            const QString target =
-                shown_ == QStringLiteral("updates") ? QStringLiteral("jobs") : shown_;
+            const QString target = shown_ == QStringLiteral("updates") ? QStringLiteral("jobs") : shown_;
             QMetaObject::invokeMethod(
                 core_, [c = core_, s = target] { c->refresh(s); }, Qt::QueuedConnection);
         }
@@ -832,9 +831,9 @@ void decorateOneJob(QVariantMap& j, const QHash<QString, QString>& titles) {
     const qint64 done = j.value(QStringLiteral("done")).toLongLong();
     const bool bytes = in_bytes(j.value(QStringLiteral("kind")).toString(), phase);
     const QLocale pl(QLocale::Polish);
-    QString progress = total > 0 ? QStringLiteral("%1 z %2").arg(amount_text(done, bytes, pl),
-                                                                 amount_text(total, bytes, pl))
-                                 : QStringLiteral("—");
+    QString progress =
+        total > 0 ? QStringLiteral("%1 z %2").arg(amount_text(done, bytes, pl), amount_text(total, bytes, pl))
+                  : QStringLiteral("—");
     if (!phase.isEmpty() && total > 0) {
         progress = phase_label(phase) + QStringLiteral(": ") + progress;
     }
@@ -912,14 +911,9 @@ void AdminState::applyJobEvent(qint64 id, const QString& state, qint64 done, qin
         }
     }
     if (!found) {
-        QVariantMap m{{"id", id},
-                      {"kind", kind},
-                      {"state", state},
-                      {"done", done},
-                      {"total", total},
-                      {"phase", phase},
-                      {"target", target},
-                      {"progress", progress_text(done, total)}};
+        QVariantMap m{
+            {"id", id},       {"kind", kind},   {"state", state},   {"done", done},
+            {"total", total}, {"phase", phase}, {"target", target}, {"progress", progress_text(done, total)}};
         decorateOneJob(m, one_title);
         jobs_.push_front(std::move(m));
     }
@@ -1016,7 +1010,8 @@ void AdminState::post(F&& f, const QString& testAction, const QString& busyText)
                 }
             } catch (const std::exception& e) {
                 QMetaObject::invokeMethod(
-                    this, [this, msg = QString::fromUtf8(e.what())] { setMessage(msg); }, Qt::QueuedConnection);
+                    this, [this, msg = QString::fromUtf8(e.what())] { setMessage(msg); },
+                    Qt::QueuedConnection);
             } catch (...) {
                 QMetaObject::invokeMethod(
                     this, [this] { setMessage(QStringLiteral("Nieznany błąd wątku panelu.")); },
@@ -1318,9 +1313,10 @@ void AdminState::gogDownloadBatch(const QStringList& productIds) {
     if (productIds.isEmpty()) {
         return;
     }
-    const QString action = productIds.size() == 1
-                               ? QStringLiteral("gogGameAction:") + productIds.front() + QStringLiteral(":download")
-                               : QStringLiteral("gogDownloadBatch:%1").arg(productIds.size());
+    const QString action =
+        productIds.size() == 1
+            ? QStringLiteral("gogGameAction:") + productIds.front() + QStringLiteral(":download")
+            : QStringLiteral("gogDownloadBatch:%1").arg(productIds.size());
     std::vector<std::string> ids;
     ids.reserve(static_cast<std::size_t>(productIds.size()));
     for (const QString& id : productIds) {
@@ -1328,7 +1324,7 @@ void AdminState::gogDownloadBatch(const QStringList& productIds) {
     }
     post(
         [c = core_, ids = std::move(ids)] {
-            AdminResult<api::JobsCreated> last = std::unexpected(AdminError{0, "brak gier"});
+            AdminResult<void> last;
             for (const std::string& id : ids) {
                 last = c->client_->gog_game_action(id, "download");
                 if (!last) {

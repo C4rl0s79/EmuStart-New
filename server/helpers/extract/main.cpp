@@ -159,8 +159,8 @@ int run_archive(bool do_extract, const fs::path& src, const fs::path& dest, cons
         }
 
         bool root_dir_noop = false;
-        const auto safe =
-            archive_target_path(do_extract ? dest : fs::path("."), raw_utf8, ftype == AE_IFDIR, root_dir_noop);
+        const auto safe = archive_target_path(do_extract ? dest : fs::path("."), raw_utf8, ftype == AE_IFDIR,
+                                              root_dir_noop);
         if (root_dir_noop) {
             continue;
         }

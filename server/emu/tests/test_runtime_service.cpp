@@ -134,9 +134,8 @@ TEST_CASE("6b-6: list_runtime_packages, user_prefs, variant_choice i resolve_gam
 
     const auto pkgs2 = list_runtime_packages(*db);
     REQUIRE(pkgs2.has_value());
-    const auto it = std::ranges::find_if(*pkgs2, [](const RuntimePackageInfo& p) {
-        return p.package_id == "core:nestopia";
-    });
+    const auto it = std::ranges::find_if(
+        *pkgs2, [](const RuntimePackageInfo& p) { return p.package_id == "core:nestopia"; });
     REQUIRE(it != pkgs2->end());
     CHECK(it->total_size == 4096);
     CHECK(std::ranges::find(it->systems, "nes") != it->systems.end());

@@ -309,8 +309,8 @@ app::JobStep GogSync::check(app::JobContext& ctx) {
         if (!mode) {
             return retry("baza: " + mode.error().message);
         }
-        // Ręczne sprawdzenie (priority > 0 z Aktualizacji / panelu) tylko buduje plan bez kolejkowania pobrań;
-        // automatyczne pobieranie dotyczy wyłącznie okresowego sprawdzenia w tle (priority == 0).
+        // Ręczne sprawdzenie (priority > 0 z Aktualizacji / panelu) tylko buduje plan bez kolejkowania
+        // pobrań; automatyczne pobieranie dotyczy wyłącznie okresowego sprawdzenia w tle (priority == 0).
         if (ctx.job().priority == 0 && (*fresh || extras_changed) &&
             auto_ingest(*mode, (*p)->current_build_id.has_value(), (*p)->download_choice)) {
             if (auto r = jobs_->enqueue(api::ServerJobKind::gog_ingest, pid, 0, ctx.now(), ctx.now()); !r) {

@@ -59,7 +59,8 @@ bool ascii_iequals(std::string_view a, std::string_view b) noexcept {
     return true;
 }
 
-std::size_t rank_in(const std::vector<std::string>& needle_list, const std::vector<std::string>& hay) noexcept {
+std::size_t rank_in(const std::vector<std::string>& needle_list,
+                    const std::vector<std::string>& hay) noexcept {
     for (std::size_t i = 0; i < needle_list.size(); ++i) {
         for (const std::string& v : hay) {
             if (ascii_iequals(needle_list[i], v)) {
@@ -94,7 +95,8 @@ std::string serialize_str_array(const std::vector<std::string>& items) {
 std::expected<std::vector<RuntimePackageInfo>, std::string> list_runtime_packages(db::Database& db) {
     auto st = db.prepare(
         "SELECT p.id, p.kind, v.index_sha256, "
-        "COALESCE((SELECT SUM(m.size) FROM version_units vu JOIN manifests m ON m.sha256 = vu.manifest_sha256 "
+        "COALESCE((SELECT SUM(m.size) FROM version_units vu JOIN manifests m ON m.sha256 = "
+        "vu.manifest_sha256 "
         "WHERE vu.version_id = v.id), 0) "
         "FROM packages p "
         "JOIN package_versions v ON v.package_id = p.id AND v.state = 'current' "
@@ -102,7 +104,8 @@ std::expected<std::vector<RuntimePackageInfo>, std::string> list_runtime_package
     if (!st) {
         return std::unexpected("list_runtime_packages: prepare failed");
     }
-    auto sys_st = db.prepare("SELECT system_id FROM system_defaults WHERE choice_key = ?1 ORDER BY system_id");
+    auto sys_st =
+        db.prepare("SELECT system_id FROM system_defaults WHERE choice_key = ?1 ORDER BY system_id");
     std::vector<RuntimePackageInfo> out;
     while (true) {
         const auto row = st->step();
@@ -266,7 +269,8 @@ std::expected<GameRuntimeInfo, std::string> resolve_game_runtime(
             const std::string tlang = st->column_text(4);
             const bool hidden = (tags & kHiddenMask) != 0U;
             const int hidden_pen = (!prefs.show_hidden_variants && hidden) ? 1 : 0;
-            const bool is_trans = !tlang.empty() || (tags & api::mask_bit(api::RomVariantTag::translation)) != 0U;
+            const bool is_trans =
+                !tlang.empty() || (tags & api::mask_bit(api::RomVariantTag::translation)) != 0U;
             int trans_pen = 1;
             std::size_t reg_r = rank_in(prefs.rom_regions, regions);
             std::size_t lng_r = rank_in(prefs.rom_languages, langs);
@@ -274,8 +278,8 @@ std::expected<GameRuntimeInfo, std::string> resolve_game_runtime(
                 lng_r = std::min(lng_r, lang_rank(prefs.rom_languages, tlang));
             }
             if (prefs.prefer_translation) {
-                if (is_trans && (!tlang.empty() ? lang_rank(prefs.rom_languages, tlang)
-                                                : lng_r) < (std::numeric_limits<std::size_t>::max)()) {
+                if (is_trans && (!tlang.empty() ? lang_rank(prefs.rom_languages, tlang) : lng_r) <
+                                    (std::numeric_limits<std::size_t>::max)()) {
                     trans_pen = 0;
                 } else {
                     trans_pen = is_trans ? 2 : 1;

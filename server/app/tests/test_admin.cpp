@@ -369,18 +369,17 @@ TEST_CASE("Panel: folder extras GOG - walidacja, korzen biblioteki, wyczyszczeni
 
 TEST_CASE("Panel: rom_index wymaga niepustego celu liczbowego", "[fast][admin]") {
     Fixture f;
-    AdminService rom_admin{
-        f.store,
-        f.auth,
-        f.secrets,
-        f.jobs,
-        AdminConfig{std::string(32, 'a'),
-                    std::string(64, 'b'),
-                    "emustart.lan",
-                    8443,
-                    {es::api::ServerJobKind::gc, es::api::ServerJobKind::rom_index},
-                    f.dir.path / "data"},
-        [&f] { return f.clock; }};
+    AdminService rom_admin{f.store,
+                           f.auth,
+                           f.secrets,
+                           f.jobs,
+                           AdminConfig{std::string(32, 'a'),
+                                       std::string(64, 'b'),
+                                       "emustart.lan",
+                                       8443,
+                                       {es::api::ServerJobKind::gc, es::api::ServerJobKind::rom_index},
+                                       f.dir.path / "data"},
+                           [&f] { return f.clock; }};
     CHECK(code_of(rom_admin.start_job({es::api::ServerJobKind::rom_index, std::nullopt}, kActor)) ==
           ErrorCode::validation_failed);
     CHECK(code_of(rom_admin.start_job({es::api::ServerJobKind::rom_index, std::string("")}, kActor)) ==

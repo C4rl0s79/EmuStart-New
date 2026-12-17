@@ -118,11 +118,10 @@ TEST_CASE("6b-3: index_rom_root uzywa unlocked i zapisuje last_scan_at", "[fast]
     REQUIRE(db->execute("INSERT INTO library_roots(id, kind, path) VALUES(7, 'roms', 'test')").has_value());
 
     int unlocked_calls = 0;
-    const auto stats = index_rom_root(
-        *db, 7, dir, 5555, nullptr, [&](const std::function<void()>& fn) {
-            ++unlocked_calls;
-            fn();
-        });
+    const auto stats = index_rom_root(*db, 7, dir, 5555, nullptr, [&](const std::function<void()>& fn) {
+        ++unlocked_calls;
+        fn();
+    });
     REQUIRE(stats.has_value());
     CHECK(unlocked_calls >= 1);
     CHECK(stats->objects_hashed == 1);

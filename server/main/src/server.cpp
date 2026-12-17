@@ -394,9 +394,8 @@ struct Server::Impl {
                             const auto res = emu::index_rom_root(
                                 db, rid, common::path_of(rpath), now(),
                                 [&c](std::uint64_t seen, std::uint64_t hashed) {
-                                    std::ignore = c.set_progress(
-                                        static_cast<std::int64_t>(hashed),
-                                        static_cast<std::int64_t>(seen), "scan");
+                                    std::ignore = c.set_progress(static_cast<std::int64_t>(hashed),
+                                                                 static_cast<std::int64_t>(seen), "scan");
                                 },
                                 [](const std::function<void()>& fn) { app::DbLock::unlocked(fn); });
                             if (!res) {
@@ -513,14 +512,13 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
         const std::uint16_t port = impl->server->bound().front().port();
         impl->admin = std::make_unique<app::AdminService>(
             impl->accounts, *impl->auth, impl->secrets, impl->jobs,
-            app::AdminConfig{
-                impl->server_id,
-                impl->tls.spki_sha256,
-                cfg.hosts.front(),
-                port,
-                {api::ServerJobKind::gc, api::ServerJobKind::gog_verify,
-                 api::ServerJobKind::rom_index},  // obsługa w `executor`
-                cfg.data_dir},
+            app::AdminConfig{impl->server_id,
+                             impl->tls.spki_sha256,
+                             cfg.hosts.front(),
+                             port,
+                             {api::ServerJobKind::gc, api::ServerJobKind::gog_verify,
+                              api::ServerJobKind::rom_index},  // obsługa w `executor`
+                             cfg.data_dir},
             [raw] { return raw->now(); });
         impl->admin_dispatcher =
             std::make_unique<http::AdminDispatcher>(*impl->admin, impl->gog_auth.get(), impl->gog_sync.get(),

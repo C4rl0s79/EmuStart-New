@@ -175,14 +175,14 @@ std::expected<IndexStats, std::string> index_rom_root(
             bool existing = false;
             std::int64_t obj_id = 0;
             bool need_hash = false;
-            std::expected<RomFileHashes, std::string> hashes =
-                std::unexpected(std::string("uninitialized"));
+            std::expected<RomFileHashes, std::string> hashes = std::unexpected(std::string("uninitialized"));
         };
         std::vector<PendingItem> batch;
         batch.reserve(end - base);
         for (std::size_t i = base; i < end; ++i) {
             const Candidate& cand = candidates[i];
-            if (!find_obj->reset() || !find_obj->bind_int(1, static_cast<std::int64_t>(cand.meta.vol_serial)) ||
+            if (!find_obj->reset() ||
+                !find_obj->bind_int(1, static_cast<std::int64_t>(cand.meta.vol_serial)) ||
                 !find_obj->bind_blob(2, cand.meta.file_id)) {
                 return std::unexpected("index_rom_root: bind find_obj");
             }
@@ -285,8 +285,7 @@ std::expected<IndexStats, std::string> index_rom_root(
         return std::unexpected("index_rom_root: mark missing objects failed");
     }
     auto upd_scan = db.prepare("UPDATE library_roots SET last_scan_at = ?1 WHERE id = ?2");
-    if (!upd_scan || !upd_scan->bind_int(1, now_ms) || !upd_scan->bind_int(2, root_id) ||
-        !upd_scan->step()) {
+    if (!upd_scan || !upd_scan->bind_int(1, now_ms) || !upd_scan->bind_int(2, root_id) || !upd_scan->step()) {
         return std::unexpected("index_rom_root: update last_scan_at failed");
     }
     if (!tx->commit()) {

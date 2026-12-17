@@ -211,7 +211,8 @@ TEST_CASE("Pipe: system zapisal DACL tylko z kontem serwera i SYSTEM", "[fast][a
     CHECK(aces == expected.size());
 }
 
-TEST_CASE("Pipe: wielokrotne open_events i natychmiastowe niszczenie bez zakleszczenia", "[fast][admin_ipc]") {
+TEST_CASE("Pipe: wielokrotne open_events i natychmiastowe niszczenie bez zakleszczenia",
+          "[fast][admin_ipc]") {
     const std::wstring name = unique_pipe_name();
     auto o = test_options(name);
     o.instances = 4;

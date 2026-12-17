@@ -941,7 +941,8 @@ JobStep GogIngest::convert(app::JobContext& ctx, const std::string& pid) {
                     for (const crypto::Md5Digest& e : eit->second) {
                         if (e != md5) {
                             out.error = api::ErrorCode::unsupported_format;
-                            out.what = "MD5 pliku z main.bin produktu " + u.gid + " niezgodny z manifestem v1";
+                            out.what =
+                                "MD5 pliku z main.bin produktu " + u.gid + " niezgodny z manifestem v1";
                             return out;
                         }
                     }
@@ -1199,8 +1200,8 @@ JobStep GogIngest::chunks(app::JobContext& ctx, const std::string& pid) {
             for (const CdnChunk& c : w.containers[b]) {
                 const auto kit = known.find(key_of(c));
                 if (kit == known.end()) {
-                    return std::unexpected(infra::ContentError{infra::ContentErrc::invalid,
-                                                               "brak chunka kontenera SFC"});
+                    return std::unexpected(
+                        infra::ContentError{infra::ContentErrc::invalid, "brak chunka kontenera SFC"});
                 }
                 const infra::StoredChunk& sc = kit->second;
                 auto part = store_->read_chunk_data(sc);
@@ -1294,12 +1295,11 @@ JobStep GogIngest::chunks(app::JobContext& ctx, const std::string& pid) {
                 leases.push_back(store_->lease_stored(c));
             }
         }
-        pending_ = Pending{
-            ctx.job().id, end,
-            std::async(std::launch::async,
-                       [store = store_, files = std::move(files), results, leases = std::move(leases)] {
-                           return hash_files(*store, kParallel, files, results);
-                       })};
+        pending_ = Pending{ctx.job().id, end,
+                           std::async(std::launch::async, [store = store_, files = std::move(files), results,
+                                                           leases = std::move(leases)] {
+                               return hash_files(*store, kParallel, files, results);
+                           })};
     } else if (auto written =
                    app::DbLock::unlocked([&] { return hash_files(*store_, kParallel, files, results); });
                !written) {
@@ -1687,8 +1687,8 @@ JobStep GogIngest::extras(app::JobContext& ctx, const std::string& pid) {
     }
     const std::string extra_id(ext_v->as_string());
     const std::string file_id(file_v->as_string());
-    const auto api_size = size_v->is_uint64() ? size_v->as_uint64()
-                                              : static_cast<std::uint64_t>(size_v->as_int64());
+    const auto api_size =
+        size_v->is_uint64() ? size_v->as_uint64() : static_cast<std::uint64_t>(size_v->as_int64());
     auto files = gog_.extra_files(pid);
     if (!files) {
         return retry("baza: " + files.error().message);

@@ -2,6 +2,7 @@
 #include "temp_dir.hpp"
 
 #include "es/srv/domain/jobs.hpp"
+#include "es/srv/infra/gog_adoption.hpp"
 #include "es/srv/infra/job_store.hpp"
 #include "es/srv/infra/migrations.hpp"
 
@@ -270,26 +271,30 @@ TEST_CASE("JobStore: set_progress i set_checkpoint po anulowaniu albo usunieciu 
     REQUIRE(store.claim_due(100).value().has_value());
     REQUIRE(store.cancel(j1, 150).value());
     CHECK(store.set_progress(j1, 5, 10, "p", 160).has_value());
-    CHECK(store.set_checkpoint(j1, "cp", 160).has_value());
+    CHECK(store.set_checkpoint(j1, "cp", "late").has_value());
     CHECK(state_of(store, j1) == ServerJobState::cancelled);
-    CHECK(store.find(j1).value()->done == 0);
-    CHECK_FALSE(store.load_checkpoint(j1).value().has_value());
+    CHECK(store.find(j1).value()->progress_done == 0);
+    CHECK_FALSE(store.checkpoint(j1, "cp").value().has_value());
 
     REQUIRE(store.purge_finished().value() == 1);
     CHECK_FALSE(store.find(j1).value().has_value());
     CHECK(store.set_progress(j1, 5, 10, "p", 170).has_value());
-    CHECK(store.set_checkpoint(j1, "cp", 170).has_value());
+    CHECK(store.set_checkpoint(j1, "cp", "after purge").has_value());
 }
 
 TEST_CASE("JobStore: anulowanie gog_adopt oznacza gog_adoption jako cancelled", "[fast][jobs]") {
     Database db = migrated();
     JobStore store(db);
     const Id adopt = store.enqueue(ServerJobKind::gog_adopt, "", 0, 100, 100).value();
-    REQUIRE(db.execute("INSERT INTO gog_adoption(id, source_dir, state, phase, updated_at) "
-                       "VALUES(1, 'Z:/GOG', 'running', 'scan', 100)")
-                .has_value());
+    auto root = db.prepare("INSERT INTO library_roots(kind, path, created_at) VALUES('gog', 'Z:/GOG', 1)");
+    REQUIRE(root.has_value());
+    REQUIRE(root->step().has_value());
+    GogAdoptionStore adoption(db);
+    REQUIRE(adoption.begin(1, "Z:/GOG", "Z:/store/gog", 100).has_value());
+    REQUIRE(adoption.set_state(ServerJobState::running, std::nullopt).has_value());
     REQUIRE(store.cancel(adopt, 200).value());
-    auto st = db.query_text("SELECT state FROM gog_adoption WHERE id = 1");
-    REQUIRE(st.has_value());
-    CHECK(*st == std::optional<std::string>("cancelled"));
+    const auto row = adoption.get().value();
+    REQUIRE(row.has_value());
+    CHECK(row->state == ServerJobState::cancelled);
+    CHECK(row->finished_at == 200);
 }

@@ -830,12 +830,15 @@ TEST_CASE("API 6b-6: runtime/packages (RuntimeSet/ETag), games/runtime?variant, 
     (void)dev_tok;
 
     // Włączamy emu_db w Dispatcherze i zasilamy minimalny katalog w s.db.
-    Dispatcher rt_disp(s.auth, s.library, s.games, s.media, s.packages,
-                       ServerIdentity{std::string(32, 'a'), "Dom", "0.1.0", std::string(64, 'b'),
-                                      {"emustart.lan", "127.0.0.1"}},
-                       [&s] { return s.clock; }, &s.db);
-    REQUIRE(s.db.execute("INSERT INTO systems(id, display_name, extensions_json) VALUES('nes', 'NES', '[\".nes\"]')")
-                .has_value());
+    Dispatcher rt_disp(
+        s.auth, s.library, s.games, s.media, s.packages,
+        ServerIdentity{
+            std::string(32, 'a'), "Dom", "0.1.0", std::string(64, 'b'), {"emustart.lan", "127.0.0.1"}},
+        [&s] { return s.clock; }, &s.db);
+    REQUIRE(
+        s.db.execute(
+                "INSERT INTO systems(id, display_name, extensions_json) VALUES('nes', 'NES', '[\".nes\"]')")
+            .has_value());
     REQUIRE(s.db.execute("INSERT INTO packages(id, kind) VALUES('core:nestopia', 'emu_core')").has_value());
     REQUIRE(s.db.execute("INSERT INTO system_defaults(system_id, kind, choice_key) "
                          "VALUES('nes', 'core', 'core:nestopia')")
@@ -877,8 +880,7 @@ TEST_CASE("API 6b-6: runtime/packages (RuntimeSet/ETag), games/runtime?variant, 
     const auto pkgs_json = boost::json::parse(pkgs.body()).as_object();
     REQUIRE(pkgs_json.at("items").as_array().size() == 1);
     CHECK(pkgs_json.at("items").as_array()[0].as_object().at("package").as_string() == "core:nestopia");
-    CHECK(call_rt(bhttp::verb::get, "/api/v1/runtime/packages", {},
-                  std::string(pkgs[bhttp::field::etag]))
+    CHECK(call_rt(bhttp::verb::get, "/api/v1/runtime/packages", {}, std::string(pkgs[bhttp::field::etag]))
               .result() == bhttp::status::not_modified);
 
     // GET /api/v1/games/{id}/runtime?variant=102.
@@ -890,12 +892,14 @@ TEST_CASE("API 6b-6: runtime/packages (RuntimeSet/ETag), games/runtime?variant, 
     CHECK(call_rt(bhttp::verb::put, "/api/v1/me/games/emu:10/variant", "{").result_int() == 400);
     CHECK(call_rt(bhttp::verb::put, "/api/v1/me/games/emu:10/variant", R"({"variant_id":-1})").result_int() ==
           422);
-    CHECK(call_rt(bhttp::verb::put, "/api/v1/me/games/emu:999/variant", R"({"variant_id":null})").result_int() ==
-          404);
-    CHECK(call_rt(bhttp::verb::put, "/api/v1/me/games/emu:10/variant", R"({"variant_id":102})").result_int() ==
-          200);
-    CHECK(call_rt(bhttp::verb::put, "/api/v1/me/games/emu:10/variant", R"({"variant_id":null})").result_int() ==
-          200);
+    CHECK(call_rt(bhttp::verb::put, "/api/v1/me/games/emu:999/variant", R"({"variant_id":null})")
+              .result_int() == 404);
+    CHECK(
+        call_rt(bhttp::verb::put, "/api/v1/me/games/emu:10/variant", R"({"variant_id":102})").result_int() ==
+        200);
+    CHECK(
+        call_rt(bhttp::verb::put, "/api/v1/me/games/emu:10/variant", R"({"variant_id":null})").result_int() ==
+        200);
 
     // GET/PUT /api/v1/me/preferences: 400, 422 (zły wzorzec i >16 elementów), 200 + puste tablice.
     CHECK(call_rt(bhttp::verb::put, "/api/v1/me/preferences", "{").result_int() == 400);
@@ -908,8 +912,9 @@ TEST_CASE("API 6b-6: runtime/packages (RuntimeSet/ETag), games/runtime?variant, 
     too_many += "]}";
     CHECK(call_rt(bhttp::verb::put, "/api/v1/me/preferences", too_many).result_int() == 422);
 
-    const Response put_p = call_rt(bhttp::verb::put, "/api/v1/me/preferences",
-                                   R"({"rom_regions":[],"rom_languages":["pl"],"prefer_translation":true,"show_hidden_variants":true})");
+    const Response put_p = call_rt(
+        bhttp::verb::put, "/api/v1/me/preferences",
+        R"({"rom_regions":[],"rom_languages":["pl"],"prefer_translation":true,"show_hidden_variants":true})");
     REQUIRE(put_p.result() == bhttp::status::ok);
     const Response get_p = call_rt(bhttp::verb::get, "/api/v1/me/preferences");
     REQUIRE(get_p.result() == bhttp::status::ok);
