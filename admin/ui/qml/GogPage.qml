@@ -19,7 +19,6 @@ FocusScope {
         {label: "ZALOGUJ", primary: true, run: function () { page.loggingIn = true; AdminState.gogLoginStart() }},
         {label: "SYNCHRONIZUJ LISTĘ", primary: false, run: function () { AdminState.gogSync("gog_library_refresh") }},
         {label: "SPRAWDŹ BUILDY", primary: false, run: function () { AdminState.gogSync("gog_check") }},
-        {label: "SPRAWDŹ MAGAZYN", primary: false, run: function () { AdminState.gogVerify() }},
         {label: "FOLDER EXTRAS…", primary: false, run: function () { extrasPicker.open() }},
         // Przełącza po kolei: wszystkie → tylko aktualizacje → nic → wszystkie.
         {label: "POBIERAJ: " + ["NIC", "AKTUALIZACJE", "WSZYSTKIE"][page.autoMode], primary: false,
@@ -70,7 +69,7 @@ FocusScope {
 
     Rectangle {
         id: card
-        width: Math.min(parent.width, 640)
+        width: Math.min(parent.width, 960)
         height: fields.implicitHeight + 32
         radius: 8
         color: Theme.surface

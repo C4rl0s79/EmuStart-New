@@ -78,10 +78,18 @@ TEST_CASE("6b-3: RomIndexer rozpoznaje hardlinki NTFS po FileId i indeksuje przy
 
     // Pierwszy skan: 2 ścieżki, 1 obiekt NTFS (hardlink hashowany raz).
     const auto s1 = index_rom_root(*db, 1, dir, 1000);
+    INFO((s1 ? "" : s1.error()));
     REQUIRE(s1.has_value());
     CHECK(s1->paths_seen == 2);
     CHECK(s1->objects_hashed == 1);
     CHECK(s1->objects_reused == 1);
+    auto paths =
+        db->prepare("SELECT COUNT(*), COUNT(DISTINCT object_id) FROM root_file_paths WHERE root_id=1");
+    REQUIRE(paths.has_value());
+    REQUIRE(paths->step().value());
+    CHECK(paths->column_int(0) == 2);
+    CHECK(paths->column_int(1) == 1);
+    REQUIRE(paths->reset().has_value());
 
     // Drugi skan bez zmian: 0 ponownych hashy.
     const auto s2 = index_rom_root(*db, 1, dir, 2000);
@@ -101,5 +109,35 @@ TEST_CASE("6b-3: RomIndexer rozpoznaje hardlinki NTFS po FileId i indeksuje przy
     CHECK(*st == std::optional<std::string>("missing"));
 
     std::error_code ec;
+    fs::remove_all(dir, ec);
+}
+
+TEST_CASE("6b-3: index_rom_root uzywa unlocked i zapisuje last_scan_at", "[fast][server][emu]") {
+    const fs::path dir = fs::temp_directory_path() / "es-rom-indexer-unlocked-test";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir / "nes");
+    std::ofstream(dir / "nes" / "mario.nes", std::ios::binary) << "nes-rom-data";
+
+    auto db = es::db::Database::open_memory();
+    REQUIRE(db.has_value());
+    REQUIRE(es::db::migrate(*db, es::srv::infra::server_migrations(), es::srv::infra::kApplicationId)
+                .has_value());
+    REQUIRE(db->execute("INSERT INTO library_roots(id, kind, path) VALUES(7, 'roms', 'test')").has_value());
+
+    int unlocked_calls = 0;
+    const auto stats = index_rom_root(*db, 7, dir, 5555, nullptr, [&](const std::function<void()>& fn) {
+        ++unlocked_calls;
+        fn();
+    });
+    REQUIRE(stats.has_value());
+    CHECK(unlocked_calls >= 1);
+    CHECK(stats->objects_hashed == 1);
+
+    auto q = db->prepare("SELECT last_scan_at FROM library_roots WHERE id = 7");
+    REQUIRE(q.has_value());
+    REQUIRE(q->step().value());
+    CHECK(q->column_int(0) == 5555);
+
     fs::remove_all(dir, ec);
 }

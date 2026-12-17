@@ -126,9 +126,9 @@ public:
 
     // Wybór buildu (koncepcja `_pick_build` GogGui): pierwszy bez gałęzi, inaczej pierwszy; nullptr = brak.
     [[nodiscard]] static const infra::GogBuild* pick(std::span<const infra::GogBuild> builds) noexcept;
+    [[nodiscard]] GogResult<net::Response> get(const std::string& url);
 
 private:
-    [[nodiscard]] GogResult<net::Response> get(const std::string& url);
     [[nodiscard]] GogResult<std::vector<std::string>> links(std::string_view product_id,
                                                             std::string_view query, std::string_view tail);
     [[nodiscard]] GogResult<std::vector<std::string>> endpoints(const std::string& url,

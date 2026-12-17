@@ -187,3 +187,16 @@ TEST_CASE("6b-review #1: es-extract list nie zakleszcza sie przy duzym wyjsciu >
     REQUIRE(listed.has_value());
     CHECK(listed->size() == 200);
 }
+
+TEST_CASE("es-extract: odrzuca nazwy urzadzen Windows, podwojne ukośniki i znaki sterujace",
+          "[fast][server][emu]") {
+    TempDir tmp;
+    ArchiveExtractor ex(fs::path(ES_EXTRACT_EXE));
+    for (const char* bad : {"CON .txt", "dir//file.txt", "COM0", "bad\x7f.txt"}) {
+        const fs::path zp = tmp.path / "bad_name.zip";
+        write_zip(zp, {{bad, "payload", 0}});
+        const auto listed = ex.list(zp, std::chrono::milliseconds{5'000});
+        INFO(bad);
+        CHECK_FALSE(listed.has_value());
+    }
+}

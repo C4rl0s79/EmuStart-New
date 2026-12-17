@@ -5,6 +5,9 @@
 #include <boost/json.hpp>
 
 #include <algorithm>
+#include <cctype>
+#include <limits>
+#include <tuple>
 
 namespace es::srv::emu {
 
@@ -40,7 +43,43 @@ std::vector<std::string> parse_str_array(std::string_view text, std::vector<std:
             out.emplace_back(el.as_string());
         }
     }
-    return out.empty() ? fallback : out;
+    return out;
+}
+
+bool ascii_iequals(std::string_view a, std::string_view b) noexcept {
+    if (a.size() != b.size()) {
+        return false;
+    }
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        if (std::tolower(static_cast<unsigned char>(a[i])) !=
+            std::tolower(static_cast<unsigned char>(b[i]))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+std::size_t rank_in(const std::vector<std::string>& needle_list,
+                    const std::vector<std::string>& hay) noexcept {
+    for (std::size_t i = 0; i < needle_list.size(); ++i) {
+        for (const std::string& v : hay) {
+            if (ascii_iequals(needle_list[i], v)) {
+                return i;
+            }
+        }
+    }
+    return (std::numeric_limits<std::size_t>::max)();
+}
+
+std::size_t lang_rank(const std::vector<std::string>& prefs, std::string_view candidate) noexcept {
+    const std::string_view base = candidate.substr(0, candidate.find('-'));
+    for (std::size_t i = 0; i < prefs.size(); ++i) {
+        const std::string_view pbase = std::string_view(prefs[i]).substr(0, prefs[i].find('-'));
+        if (ascii_iequals(prefs[i], candidate) || ascii_iequals(pbase, base)) {
+            return i;
+        }
+    }
+    return (std::numeric_limits<std::size_t>::max)();
 }
 
 std::string serialize_str_array(const std::vector<std::string>& items) {
@@ -55,13 +94,18 @@ std::string serialize_str_array(const std::vector<std::string>& items) {
 
 std::expected<std::vector<RuntimePackageInfo>, std::string> list_runtime_packages(db::Database& db) {
     auto st = db.prepare(
-        "SELECT p.id, p.kind, v.index_sha256 "
+        "SELECT p.id, p.kind, v.index_sha256, "
+        "COALESCE((SELECT SUM(m.size) FROM version_units vu JOIN manifests m ON m.sha256 = "
+        "vu.manifest_sha256 "
+        "WHERE vu.version_id = v.id), 0) "
         "FROM packages p "
         "JOIN package_versions v ON v.package_id = p.id AND v.state = 'current' "
         "WHERE p.kind IN ('bios_set', 'emulator', 'emu_core')");
     if (!st) {
         return std::unexpected("list_runtime_packages: prepare failed");
     }
+    auto sys_st =
+        db.prepare("SELECT system_id FROM system_defaults WHERE choice_key = ?1 ORDER BY system_id");
     std::vector<RuntimePackageInfo> out;
     while (true) {
         const auto row = st->step();
@@ -81,6 +125,15 @@ std::expected<std::vector<RuntimePackageInfo>, std::string> list_runtime_package
         const auto blob = st->column_blob(2);
         info.index_sha256_hex = crypto::to_hex(
             std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(blob.data()), blob.size()));
+        info.total_size = static_cast<std::uint64_t>(std::max<std::int64_t>(0, st->column_int(3)));
+        if (sys_st && sys_st->reset() && sys_st->bind_text(1, info.package_id)) {
+            while (const auto srow = sys_st->step()) {
+                if (!*srow) {
+                    break;
+                }
+                info.systems.push_back(sys_st->column_text(0));
+            }
+        }
         out.push_back(std::move(info));
     }
     std::ranges::sort(out, [](const RuntimePackageInfo& a, const RuntimePackageInfo& b) {
@@ -131,11 +184,29 @@ std::expected<void, std::string> put_user_emu_prefs(db::Database& db, std::int64
 }
 
 std::expected<void, std::string> set_game_variant_choice(db::Database& db, std::int64_t user_id,
-                                                         std::int64_t game_id, std::int64_t variant_id) {
+                                                         std::int64_t game_id,
+                                                         std::optional<std::int64_t> variant_id) {
+    {
+        auto gchk = db.prepare("SELECT 1 FROM games WHERE id = ?1");
+        if (!gchk || !gchk->bind_int(1, game_id)) {
+            return std::unexpected("set_game_variant_choice: game check failed");
+        }
+        const auto grow = gchk->step();
+        if (!grow || !*grow) {
+            return std::unexpected("set_game_variant_choice: gra nie istnieje");
+        }
+    }
+    if (!variant_id) {
+        auto del = db.prepare("DELETE FROM user_variant_choice WHERE user_id = ?1 AND game_id = ?2");
+        if (!del || !del->bind_int(1, user_id) || !del->bind_int(2, game_id) || !del->step()) {
+            return std::unexpected("set_game_variant_choice: delete failed");
+        }
+        return {};
+    }
     // Sprawdzenie, że wariant należy do wskazanej gry.
     {
         auto chk = db.prepare("SELECT 1 FROM rom_variants WHERE id = ?1 AND game_id = ?2");
-        if (!chk || !chk->bind_int(1, variant_id) || !chk->bind_int(2, game_id)) {
+        if (!chk || !chk->bind_int(1, *variant_id) || !chk->bind_int(2, game_id)) {
             return std::unexpected("set_game_variant_choice: check prepare/bind failed");
         }
         const auto row = chk->step();
@@ -146,7 +217,7 @@ std::expected<void, std::string> set_game_variant_choice(db::Database& db, std::
     auto st = db.prepare(
         "INSERT INTO user_variant_choice(user_id, game_id, variant_id) VALUES(?1, ?2, ?3) "
         "ON CONFLICT(user_id, game_id) DO UPDATE SET variant_id=excluded.variant_id");
-    if (!st || !st->bind_int(1, user_id) || !st->bind_int(2, game_id) || !st->bind_int(3, variant_id) ||
+    if (!st || !st->bind_int(1, user_id) || !st->bind_int(2, game_id) || !st->bind_int(3, *variant_id) ||
         !st->step()) {
         return std::unexpected("set_game_variant_choice: upsert failed");
     }
@@ -169,16 +240,63 @@ std::expected<GameRuntimeInfo, std::string> resolve_game_runtime(
         }
     }
     if (!chosen) {
-        // Domyślny pierwszy nieukryty wariant (albo pierwszy wariant gry).
-        auto st = db.prepare("SELECT id FROM rom_variants WHERE game_id=?1 ORDER BY id ASC LIMIT 1");
+        const UserEmuPrefs prefs = get_user_emu_prefs(db, user_id).value_or(UserEmuPrefs{});
+        auto st = db.prepare(
+            "SELECT id, COALESCE(regions_json, '[]'), COALESCE(languages_json, '[]'), COALESCE(tags, 0), "
+            "COALESCE(trans_lang, '') FROM rom_variants WHERE game_id=?1 ORDER BY id ASC");
         if (!st || !st->bind_int(1, game_id)) {
             return std::unexpected("resolve_game_runtime: variant query failed");
         }
-        const auto r = st->step();
-        if (!r || !*r) {
+        constexpr std::uint32_t kHiddenMask =
+            api::mask_bit(api::RomVariantTag::beta) | api::mask_bit(api::RomVariantTag::demo) |
+            api::mask_bit(api::RomVariantTag::pirate) | api::mask_bit(api::RomVariantTag::unlicensed) |
+            api::mask_bit(api::RomVariantTag::program) | api::mask_bit(api::RomVariantTag::bad_dump);
+        using Score = std::tuple<int, int, std::size_t, std::size_t, std::int64_t>;
+        std::optional<Score> best_score;
+        std::int64_t best_id = 0;
+        while (true) {
+            const auto r = st->step();
+            if (!r) {
+                return std::unexpected("resolve_game_runtime: variant step failed");
+            }
+            if (!*r) {
+                break;
+            }
+            const std::int64_t vid = st->column_int(0);
+            const auto regions = parse_str_array(st->column_text(1), {});
+            const auto langs = parse_str_array(st->column_text(2), {});
+            const auto tags = static_cast<std::uint32_t>(st->column_int(3));
+            const std::string tlang = st->column_text(4);
+            const bool hidden = (tags & kHiddenMask) != 0U;
+            const int hidden_pen = (!prefs.show_hidden_variants && hidden) ? 1 : 0;
+            const bool is_trans =
+                !tlang.empty() || (tags & api::mask_bit(api::RomVariantTag::translation)) != 0U;
+            int trans_pen = 1;
+            std::size_t reg_r = rank_in(prefs.rom_regions, regions);
+            std::size_t lng_r = rank_in(prefs.rom_languages, langs);
+            if (!tlang.empty()) {
+                lng_r = std::min(lng_r, lang_rank(prefs.rom_languages, tlang));
+            }
+            if (prefs.prefer_translation) {
+                if (is_trans && (!tlang.empty() ? lang_rank(prefs.rom_languages, tlang) : lng_r) <
+                                    (std::numeric_limits<std::size_t>::max)()) {
+                    trans_pen = 0;
+                } else {
+                    trans_pen = is_trans ? 2 : 1;
+                }
+            } else {
+                trans_pen = is_trans ? 1 : 0;
+            }
+            const Score s{hidden_pen, trans_pen, reg_r, lng_r, vid};
+            if (!best_score || s < *best_score) {
+                best_score = s;
+                best_id = vid;
+            }
+        }
+        if (!best_score) {
             return std::unexpected("resolve_game_runtime: gra nie ma wariantów ROM");
         }
-        chosen = st->column_int(0);
+        chosen = best_id;
         source = api::VariantChoiceSource::default_;
     }
 

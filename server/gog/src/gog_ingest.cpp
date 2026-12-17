@@ -375,7 +375,13 @@ JobStep GogIngest::start(app::JobContext& ctx, const std::string& pid) {
         }
         if (repo) {
             for (const std::string& id : f.depots) {
-                auto doc = get(repo->base + "/" + repo->manifests.at(id), kMaxDepotManifestBytes);
+                const auto mit = repo->manifests.find(id);
+                if (mit == repo->manifests.end()) {
+                    f.error = api::ErrorCode::unsupported_format;
+                    f.what = "brak manifestu depotu v1 " + id;
+                    return f;
+                }
+                auto doc = get(repo->base + "/" + mit->second, kMaxDepotManifestBytes);
                 if (!doc) {
                     f.error = doc.error();
                     f.what = "manifest depotu v1 " + id;
@@ -383,6 +389,11 @@ JobStep GogIngest::start(app::JobContext& ctx, const std::string& pid) {
                 }
                 const json::value clean = strip_secrets(*doc);
                 const auto d = std::ranges::find(meta->depots, id, &MetaDepot::manifest);
+                if (d == meta->depots.end()) {
+                    f.error = api::ErrorCode::unsupported_format;
+                    f.what = "brak opisu depotu v1 " + id;
+                    return f;
+                }
                 if (auto files = parse_v1_manifest(clean, d->product_id); !files) {
                     f.error = files.error();
                     f.what = "manifest depotu v1 " + id;
@@ -793,7 +804,11 @@ JobStep GogIngest::convert(app::JobContext& ctx, const std::string& pid) {
             for (const V1File& f : d.files) {
                 json::array chunks;
                 if (f.size > 0) {
-                    for (const CdnChunk& c : st.done.at({f.gid, f.offset, f.size})) {
+                    const auto dit = st.done.find({f.gid, f.offset, f.size});
+                    if (dit == st.done.end()) {
+                        return retry("brak pocietych chunkow v1 " + f.path);
+                    }
+                    for (const CdnChunk& c : dit->second) {
                         chunks.push_back(chunk_json(c));
                     }
                 }
@@ -921,11 +936,15 @@ JobStep GogIngest::convert(app::JobContext& ctx, const std::string& pid) {
                     }
                 }
                 const auto md5 = whole.finalize();
-                for (const crypto::Md5Digest& e : expect.at({u.gid, off, size})) {
-                    if (e != md5) {
-                        out.error = api::ErrorCode::unsupported_format;
-                        out.what = "MD5 pliku z main.bin produktu " + u.gid + " niezgodny z manifestem v1";
-                        return out;
+                const auto eit = expect.find({u.gid, off, size});
+                if (eit != expect.end()) {
+                    for (const crypto::Md5Digest& e : eit->second) {
+                        if (e != md5) {
+                            out.error = api::ErrorCode::unsupported_format;
+                            out.what =
+                                "MD5 pliku z main.bin produktu " + u.gid + " niezgodny z manifestem v1";
+                            return out;
+                        }
                     }
                 }
                 out.done[{u.gid, off, size}] = std::move(chunks);
@@ -1179,7 +1198,12 @@ JobStep GogIngest::chunks(app::JobContext& ctx, const std::string& pid) {
             Box box;
             std::vector<std::uint8_t> data;
             for (const CdnChunk& c : w.containers[b]) {
-                const infra::StoredChunk& sc = known.at(key_of(c));
+                const auto kit = known.find(key_of(c));
+                if (kit == known.end()) {
+                    return std::unexpected(
+                        infra::ContentError{infra::ContentErrc::invalid, "brak chunka kontenera SFC"});
+                }
+                const infra::StoredChunk& sc = kit->second;
                 auto part = store_->read_chunk_data(sc);
                 if (!part) {
                     return std::unexpected(part.error());
@@ -1253,7 +1277,11 @@ JobStep GogIngest::chunks(app::JobContext& ctx, const std::string& pid) {
             h.d = *slice->second;
         } else {
             for (const CdnChunk& c : f.chunks) {
-                h.chunks.push_back(known.at(key_of(c)));
+                const auto kit = known.find(key_of(c));
+                if (kit == known.end()) {
+                    return retry("brak chunka paczki");
+                }
+                h.chunks.push_back(kit->second);
             }
         }
     }
@@ -1261,11 +1289,17 @@ JobStep GogIngest::chunks(app::JobContext& ctx, const std::string& pid) {
         return retry("chunki: " + prev.error().message);
     }
     if (end < total) {
-        pending_ =
-            Pending{ctx.job().id, end,
-                    std::async(std::launch::async, [store = store_, files = std::move(files), results] {
-                        return hash_files(*store, kParallel, files, results);
-                    })};
+        std::vector<infra::ChunkLease> leases;
+        for (const HashIn& f : files) {
+            for (const infra::StoredChunk& c : f.chunks) {
+                leases.push_back(store_->lease_stored(c));
+            }
+        }
+        pending_ = Pending{ctx.job().id, end,
+                           std::async(std::launch::async, [store = store_, files = std::move(files), results,
+                                                           leases = std::move(leases)] {
+                               return hash_files(*store, kParallel, files, results);
+                           })};
     } else if (auto written =
                    app::DbLock::unlocked([&] { return hash_files(*store_, kParallel, files, results); });
                !written) {
@@ -1427,6 +1461,10 @@ JobStep GogIngest::finish(app::JobContext& ctx, const std::string& pid) {
     language_units.clear();
     std::ranges::sort(index.units, {}, &manifest::IndexUnit::key);
     std::ranges::sort(index.requires_);
+    if (const auto still_running = ctx.running(); still_running && !*still_running) {
+        work_.reset();
+        return {JobOutcome::done, {}};  // anulowane w trakcie kroku: bez zatwierdzania pakietu
+    }
     if (auto failed = publish(pid, index, w.title)) {
         return *failed;
     }
@@ -1623,6 +1661,9 @@ JobStep GogIngest::extras(app::JobContext& ctx, const std::string& pid) {
         return retry("baza: " + r.error().message);
     }
     if (n == list.size()) {
+        if (const auto still_running = ctx.running(); still_running && !*still_running) {
+            return {JobOutcome::done, {}};
+        }
         return extras_publish(pid, list);
     }
     const auto next = [&]() -> JobStep {
@@ -1631,10 +1672,23 @@ JobStep GogIngest::extras(app::JobContext& ctx, const std::string& pid) {
         }
         return more();
     };
+    if (!list[n].is_object()) {
+        return fail(pid, api::ErrorCode::unsupported_format, "zly rekord extras");
+    }
     const json::object& e = list[n].as_object();
-    const std::string extra_id(e.at("extra").as_string());
-    const std::string file_id(e.at("file").as_string());
-    const auto api_size = e.at("size").to_number<std::uint64_t>();
+    const auto* ext_v = e.if_contains("extra");
+    const auto* file_v = e.if_contains("file");
+    const auto* size_v = e.if_contains("size");
+    const auto* link_v = e.if_contains("link");
+    if (ext_v == nullptr || !ext_v->is_string() || file_v == nullptr || !file_v->is_string() ||
+        size_v == nullptr || (!size_v->is_int64() && !size_v->is_uint64()) ||
+        (size_v->is_int64() && size_v->as_int64() < 0) || link_v == nullptr || !link_v->is_string()) {
+        return fail(pid, api::ErrorCode::unsupported_format, "niepelny rekord extras");
+    }
+    const std::string extra_id(ext_v->as_string());
+    const std::string file_id(file_v->as_string());
+    const auto api_size =
+        size_v->is_uint64() ? size_v->as_uint64() : static_cast<std::uint64_t>(size_v->as_int64());
     auto files = gog_.extra_files(pid);
     if (!files) {
         return retry("baza: " + files.error().message);
@@ -1645,7 +1699,7 @@ JobStep GogIngest::extras(app::JobContext& ctx, const std::string& pid) {
     if (have != files->end() && have->ok && have->api_size == api_size) {
         return next();  // ten sam plik GOG (rozmiar z API) już w magazynie
     }
-    auto link = api_->downlink(std::string(e.at("link").as_string()));
+    auto link = api_->downlink(std::string(link_v->as_string()));
     if (!link && link.error() == api::ErrorCode::not_found) {
         // GOG nie wydaje pliku (5c-14): pozycja oznaczona, reszta extras dalej.
         if (auto r = gog_.set_extra_unavailable(pid, extra_id); !r) {
@@ -1809,9 +1863,17 @@ JobStep GogIngest::extras_publish(const std::string& pid, const json::array& lis
     std::vector<std::pair<std::string, std::string>> keep;
     std::vector<manifest::File> out;
     for (const json::value& v : list) {
+        if (!v.is_object()) {
+            continue;
+        }
         const json::object& e = v.as_object();
-        std::pair<std::string, std::string> key{std::string(e.at("extra").as_string()),
-                                                std::string(e.at("file").as_string())};
+        const auto* ext_v = e.if_contains("extra");
+        const auto* file_v = e.if_contains("file");
+        if (ext_v == nullptr || !ext_v->is_string() || file_v == nullptr || !file_v->is_string()) {
+            continue;
+        }
+        std::pair<std::string, std::string> key{std::string(ext_v->as_string()),
+                                                std::string(file_v->as_string())};
         const auto row = std::ranges::find_if(*files, [&](const infra::GogExtraFileRow& r) {
             return r.extra_id == key.first && r.file_id == key.second;
         });

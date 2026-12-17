@@ -385,9 +385,13 @@ TEST_CASE("GogSync: akcje na pojedynczej grze - pobierz, sprawdz, napraw, usun",
         CHECK(ingests() == "0");
     }
     SECTION("pobierz bez znanego buildu: najpierw sprawdzenie, ono kolejkuje pobranie mimo trybu nic") {
+        const auto pending = f.jobs.enqueue(ServerJobKind::gog_check, "10", 0, f.clock, f.clock).value();
         const auto r = f.sync.game_action("10", A::download);
         REQUIRE(r.has_value());
-        CHECK(f.job(r->job_ids.front()).kind == ServerJobKind::gog_check);
+        REQUIRE(r->job_ids.size() == 1);
+        CHECK(r->job_ids.front() == pending);
+        CHECK(f.job(pending).priority == 2);
+        CHECK(f.job(pending).kind == ServerJobKind::gog_check);
         CHECK(f.col("SELECT download_choice FROM gog_products WHERE product_id = '10'") == "always");
         f.drain();
         CHECK(ingests() == "1");
@@ -642,4 +646,31 @@ TEST_CASE("GogSync: reczne sprawdzenie przesuwa next_check o ustawiony interwal"
     REQUIRE(f.sync.tick(f.clock).has_value());
     CHECK(f.col("SELECT COUNT(*) FROM jobs WHERE kind = 'gog_check' AND state IN ('queued','running')") ==
           "0");
+}
+
+TEST_CASE("GogSync: reczne sprawdzenie (priority=1) nie kolejkuje gog_ingest przy auto_download=2",
+          "[fast][gog]") {
+    Fixture f;
+    f.login();
+    f.refresh_library();
+    f.sync.set_ingest_ready([] { return true; });
+    SettingsStore settings(f.db);
+    REQUIRE(settings.set("gog.auto_download", 2).has_value());
+    f.gog.pages[builds_url("10")] = R"({"items":[{"build_id":"500","generation":2,"branch":null}]})";
+    // The manual request must also override an already queued automatic check.
+    const auto pending = f.jobs.enqueue(ServerJobKind::gog_check, "10", 0, f.clock, f.clock).value();
+    const auto manual =
+        f.sync.sync(es::api::GogSyncRequest{ServerJobKind::gog_check, std::vector<std::string>{"10"}});
+    REQUIRE(manual.has_value());
+    REQUIRE(manual->job_ids.size() == 1);
+    CHECK(manual->job_ids.front() == pending);
+    CHECK(f.job(pending).priority == 1);
+    f.drain();
+    CHECK(f.col("SELECT COUNT(*) FROM jobs WHERE kind = 'gog_ingest'") == "0");
+
+    // Okresowe sprawdzenie w tle (priority=0): dla auto_download=2 kolejkuje gog_ingest.
+    f.gog.pages[builds_url("10")] = R"({"items":[{"build_id":"501","generation":2,"branch":null}]})";
+    REQUIRE(f.jobs.enqueue(ServerJobKind::gog_check, "10", 0, f.clock, f.clock).has_value());
+    f.drain();
+    CHECK(f.col("SELECT COUNT(*) FROM jobs WHERE kind = 'gog_ingest'") == "1");
 }

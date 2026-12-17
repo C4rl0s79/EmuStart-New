@@ -942,11 +942,12 @@ bool valid_job_target(std::string_view s) noexcept {
     return digits || name;
 }
 bool valid_job_phase(std::string_view s) noexcept {
-    return !s.empty() && s.size() <= 32 &&
-           std::ranges::all_of(s, [](char c) { return (c >= 'a' && c <= 'z') || c == '_'; });
+    return s.size() <= 32 && std::ranges::all_of(s, [](char c) {
+               return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+           });
 }
 bool valid_job_detail(std::string_view s) noexcept {
-    return s.size() <= 512;
+    return s.size() <= 4096;
 }
 bool valid_stored_job_target(std::string_view s) noexcept {
     return s.size() <= 128;
@@ -2767,12 +2768,16 @@ ParseResult<GogGameList> parse_gog_game_list(std::string_view body) noexcept {
         Scope o(v, "", {"items"});
         GogGameList out;
         out.items = o->array("items", kMaxGogGames, [](const json::value& e, const std::string& ptr) {
-            Scope g(e, ptr, {"product_id", "title", "build_id", "size", "state", "error"});
+            Scope g(e, ptr,
+                    {"product_id", "title", "build_id", "size", "download_bytes", "reused_bytes", "state",
+                     "error"});
             GogGame x;
             x.product_id = g->str("product_id", valid_gog_product_id, "product_id");
             x.title = g->str("title", valid_display_text, "title");
             x.build_id = g->str_opt("build_id", valid_gog_product_id, "build_id");
             x.size = g->unix_ms_opt("size");  // liczba bajtów ≥ 0 w zakresie id
+            x.download_bytes = g->unix_ms_opt("download_bytes");
+            x.reused_bytes = g->unix_ms_opt("reused_bytes");
             x.state = g->enum_of<GogGameState>("state");
             x.error = g->str_opt("error", valid_display_text, "error");
             g.done();
@@ -2791,6 +2796,8 @@ std::string to_json(const GogGameList& v) {
                                      {"title", g.title},
                                      {"build_id", opt_value(g.build_id)},
                                      {"size", opt_value(g.size)},
+                                     {"download_bytes", opt_value(g.download_bytes)},
+                                     {"reused_bytes", opt_value(g.reused_bytes)},
                                      {"state", std::string(to_string(g.state))},
                                      {"error", opt_value(g.error)}});
     }
@@ -2997,7 +3004,7 @@ ParseResult<Job> parse_job(std::string_view body) noexcept {
 }
 
 ParseResult<JobPage> parse_job_page(std::string_view body) noexcept {
-    return parse_dto<JobPage>(body, kMaxResponseBody, [](const json::value& v) {
+    return parse_dto<JobPage>(body, std::size_t{16} << 20U, [](const json::value& v) {
         Scope o(v, "", {"items", "next_cursor"});
         JobPage out;
         out.items = o->array("items", kMaxAdminPage, read_job);

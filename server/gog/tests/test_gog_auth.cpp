@@ -1,6 +1,7 @@
 // Logowanie serwera do GOG (5a-2): login_id (T-46), wymiana kodu i odświeżenie tylko POST-em (R5-01), tokeny
 // w sejfie, stan konta, zdarzenie `gog.auth_required`. Atrapa GOG to funkcja transportu, która zapisuje
 // każde żądanie; klient HTTPS ma własne testy (es_net).
+#include "es/srv/app/db_lock.hpp"
 #include "es/srv/gog/gog_auth.hpp"
 #include "es/srv/infra/migrations.hpp"
 
@@ -396,4 +397,49 @@ TEST_CASE("GogAuth [.live]: logowanie i odswiezenie na prawdziwym auth.gog.com",
     REQUIRE(refreshed.has_value());
     CHECK(std::string(refreshed->reveal()) != first);
     CHECK(auth.status().value().state == GogAccountState::connected);
+}
+
+TEST_CASE("GogAuth: disconnect w trakcie odswiezania nie przywraca polaczenia (generation_)", "[fast][gog]") {
+    Fixture f;
+    f.login();
+    f.clock += 3600 * 1000;
+    std::atomic<bool> in_http{false};
+    std::atomic<bool> proceed{false};
+    auto slow = f.gog.reply;
+    f.gog.reply = [&](const auto& r) {
+        in_http.store(true);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        while (!proceed.load() && std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::yield();
+        }
+        return slow(r);
+    };
+
+    std::mutex db_mu;
+    auto refresh_res = GogResult<SecretValue>(std::unexpected(ErrorCode::internal));
+    std::jthread t([&] {
+        const es::srv::app::DbLock lock(db_mu);
+        refresh_res = f.auth->access_token();
+    });
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!in_http.load() && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::yield();
+    }
+    if (!in_http.load()) {
+        proceed.store(true);
+        t.join();
+        FAIL("refresh did not enter HTTP");
+    }
+    const auto disconnected = [&] {
+        const es::srv::app::DbLock lock(db_mu);
+        return f.auth->disconnect(kActor);
+    }();
+    proceed.store(true);
+    t.join();
+    REQUIRE(disconnected.has_value());
+
+    CHECK_FALSE(refresh_res.has_value());
+    CHECK(refresh_res.error() == ErrorCode::gog_auth_required);
+    CHECK_FALSE(f.secrets.contains(GogAuth::kTokensSecret));
+    CHECK(f.auth->status().value().state == GogAccountState::disconnected);
 }

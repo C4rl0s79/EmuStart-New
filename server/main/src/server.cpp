@@ -361,6 +361,8 @@ struct Server::Impl {
             std::cerr << "es-server: brak es-imgdec.exe obok es-server.exe — grafiki GOG nie są pobierane\n";
         }
         gog_sync->set_library(gog_library.get());
+        gog_sync->set_cdn_transport([this](const net::PublicRequest& r) { return gog_cdn->send(r); });
+        gog_sync->set_gog_root([this] { return content.gog_root(); });
         gog_ingest->set_library(gog_library.get());
         executor.on(api::ServerJobKind::gog_ingest,
                     InBackground{[this](app::JobContext& c) { return gog_ingest->ingest(c); }});
@@ -391,7 +393,13 @@ struct Server::Impl {
                             }
                         }
                         for (const auto& [rid, rpath] : targets) {
-                            const auto res = emu::index_rom_root(db, rid, common::path_of(rpath), now());
+                            const auto res = emu::index_rom_root(
+                                db, rid, common::path_of(rpath), now(),
+                                [&c](std::uint64_t seen, std::uint64_t hashed) {
+                                    std::ignore = c.set_progress(static_cast<std::int64_t>(hashed),
+                                                                 static_cast<std::int64_t>(seen), "scan");
+                                },
+                                [](const std::function<void()>& fn) { app::DbLock::unlocked(fn); });
                             if (!res) {
                                 return app::JobStep{app::JobOutcome::fatal, res.error()};
                             }
@@ -404,7 +412,8 @@ struct Server::Impl {
     void run_jobs(const std::stop_token& stop) {
         while (!stop.stop_requested()) {
             bool worked = false;
-            {
+            bool failed = false;
+            try {
                 const app::DbLock lock(hub->db_mutex());
                 const std::int64_t t = now();
                 if (auto s = scheduler.tick(t); !s) {
@@ -420,10 +429,17 @@ struct Server::Impl {
                     worked = true;
                     ++job_steps;
                 }
+            } catch (const std::exception& e) {
+                failed = true;
+                std::cerr << "es-server: wyjatek w petli zadan: " << e.what() << '\n';
+            } catch (...) {
+                failed = true;
+                std::cerr << "es-server: nieznany wyjatek w petli zadan\n";
             }
             if (!worked) {
                 std::unique_lock lock(wake_mu);
-                (void)wake.wait_for(lock, stop, job_tick, [] { return false; });
+                const auto wait_for = failed ? std::chrono::milliseconds{1'000} : job_tick;
+                (void)wake.wait_for(lock, stop, wait_for, [] { return false; });
             }
         }
     }
@@ -498,13 +514,13 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
         const std::uint16_t port = impl->server->bound().front().port();
         impl->admin = std::make_unique<app::AdminService>(
             impl->accounts, *impl->auth, impl->secrets, impl->jobs,
-            app::AdminConfig{
-                impl->server_id,
-                impl->tls.spki_sha256,
-                cfg.hosts.front(),
-                port,
-                {api::ServerJobKind::gc, api::ServerJobKind::gog_verify},  // obsługa w `executor`
-                cfg.data_dir},
+            app::AdminConfig{impl->server_id,
+                             impl->tls.spki_sha256,
+                             cfg.hosts.front(),
+                             port,
+                             {api::ServerJobKind::gc, api::ServerJobKind::gog_verify,
+                              api::ServerJobKind::rom_index},  // obsługa w `executor`
+                             cfg.data_dir},
             [raw] { return raw->now(); });
         impl->admin_dispatcher =
             std::make_unique<http::AdminDispatcher>(*impl->admin, impl->gog_auth.get(), impl->gog_sync.get(),

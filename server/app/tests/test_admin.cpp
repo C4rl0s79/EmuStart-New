@@ -232,7 +232,13 @@ TEST_CASE("Panel: zadania - uruchomienie gc, rodzaj bez obslugi, akcje i 409", "
     CHECK(f.admin.job_action(id, es::api::ServerJobAction::resume, kActor).value().state ==
           es::api::ServerJobState::queued);
     // GC w trakcie usuwania (punkt kontrolny listy) nie daje się wstrzymać.
+    // Checkpoints are only persisted for running jobs, not queued jobs.
+    const auto running = f.jobs.claim_due(f.clock);
+    REQUIRE(running.has_value());
+    REQUIRE(running->has_value());
+    REQUIRE((*running)->id == id);
     REQUIRE(f.jobs.set_checkpoint(id, "gc", "1 1 0 0").has_value());
+    REQUIRE(f.jobs.checkpoint(id, "gc").value() == "1 1 0 0");
     CHECK(code_of(f.admin.job_action(id, es::api::ServerJobAction::pause, kActor)) == ErrorCode::conflict);
     CHECK(f.admin.job_action(id, es::api::ServerJobAction::cancel, kActor).value().state ==
           es::api::ServerJobState::cancelled);
@@ -365,4 +371,31 @@ TEST_CASE("Panel: folder extras GOG - walidacja, korzen biblioteki, wyczyszczeni
     CHECK(set(std::nullopt).value().path == std::nullopt);
     CHECK_FALSE(f.admin.gog_extras_folder().value().path.has_value());
     CHECK(f.audit_count("gog.extras_folder") == 2);
+}
+
+TEST_CASE("Panel: rom_index dopuszcza wszystkie korzenie lub cel liczbowy", "[fast][admin]") {
+    Fixture f;
+    AdminService rom_admin{f.store,
+                           f.auth,
+                           f.secrets,
+                           f.jobs,
+                           AdminConfig{std::string(32, 'a'),
+                                       std::string(64, 'b'),
+                                       "emustart.lan",
+                                       8443,
+                                       {es::api::ServerJobKind::gc, es::api::ServerJobKind::rom_index},
+                                       f.dir.path / "data"},
+                           [&f] { return f.clock; }};
+    // The documented API permits an omitted target: scan all ROM roots.
+    const auto all = rom_admin.start_job({es::api::ServerJobKind::rom_index, std::nullopt}, kActor);
+    REQUIRE(all.has_value());
+    CHECK(all->job.kind == es::api::ServerJobKind::rom_index);
+    CHECK(code_of(rom_admin.start_job({es::api::ServerJobKind::rom_index, std::string("")}, kActor)) ==
+          ErrorCode::validation_failed);
+    CHECK(code_of(rom_admin.start_job({es::api::ServerJobKind::rom_index, std::string("abc")}, kActor)) ==
+          ErrorCode::validation_failed);
+    const auto ok = rom_admin.start_job({es::api::ServerJobKind::rom_index, std::string("1")}, kActor);
+    REQUIRE(ok.has_value());
+    CHECK(ok->job.kind == es::api::ServerJobKind::rom_index);
+    CHECK(ok->job.target == "1");
 }

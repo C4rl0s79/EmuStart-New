@@ -285,6 +285,9 @@ Window {
                 width: Math.min(parent.width, 460)
                 size: 14
                 label: "Google Client ID"
+                activeFocusOnTab: true
+                Keys.onDownPressed: googleSecretField.forceActiveFocus()
+                Keys.onEscapePressed: nav.forceActiveFocus()
             }
             ButtonRow {
                 spacing: 10
@@ -312,6 +315,10 @@ Window {
                 size: 14
                 label: "Google Client Secret"
                 password: true
+                activeFocusOnTab: true
+                Keys.onUpPressed: googleIdField.forceActiveFocus()
+                Keys.onDownPressed: pages.itemAt(root.section).forceActiveFocus()
+                Keys.onEscapePressed: nav.forceActiveFocus()
             }
             ButtonRow {
                 spacing: 10
@@ -365,7 +372,7 @@ Window {
                 clip: true
                 color: Theme.text; font.family: Theme.bodyFont; font.pixelSize: 15
                 activeFocusOnTab: true
-                onTextChanged: { root.gameQuery = text; var t = pages.itemAt(root.section); if (t) t.currentRow = 0 }
+                onTextChanged: { root.gameQuery = text; var t = pages.itemAt(root.section); if (t) t.resetScroll() }
                 Keys.onDownPressed: pages.itemAt(root.section).forceActiveFocus()
                 Keys.onReturnPressed: pages.itemAt(root.section).forceActiveFocus()
                 Keys.onEscapePressed: text = ""
@@ -414,7 +421,8 @@ Window {
                               : modelData.key === "settings" ? googleSecrets : heading).bottom
                 anchors.topMargin: 20
                 anchors.bottom: parent.bottom
-                rows: root.rowsFor(modelData.key)
+                rows: (index === root.section && modelData.key !== "gog" && modelData.key !== "updates")
+                      ? root.rowsFor(modelData.key) : []
                 columns: ({
                     requests: [{key: "login", label: "Konto", width: 180}, {key: "deviceName", label: "Urządzenie", width: 220},
                                {key: "expires", label: "Wygasa", width: 160}],
@@ -498,8 +506,9 @@ Window {
         case "goggames":
             var g = []
             var busy = row.state === "queued" || row.state === "ingesting"
-            if (!row.downloaded && !busy)
-                g.push({label: "POBIERZ", primary: true, run: function () { AdminState.gogGameAction(row.productId, "download") }})
+            if (!busy && (!row.downloaded || row.state === "update_available" || row.state === "failed"))
+                g.push({label: row.state === "update_available" ? "AKTUALIZUJ" : "POBIERZ", primary: true,
+                        run: function () { AdminState.gogGameAction(row.productId, "download") }})
             g.push({label: "SPRAWDŹ BUILD", primary: false, run: function () { AdminState.gogGameAction(row.productId, "check") }})
             if (row.downloaded && !busy) {
                 g.push({label: "NAPRAW", primary: false, run: function () { AdminState.gogGameAction(row.productId, "repair") }})

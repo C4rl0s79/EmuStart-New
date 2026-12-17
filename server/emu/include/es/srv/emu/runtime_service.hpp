@@ -17,6 +17,8 @@ struct RuntimePackageInfo {
     api::PackageKind kind = api::PackageKind::emulator;
     std::string index_sha256_hex;
     std::uint64_t total_size = 0;
+    std::vector<std::string> systems;
+    std::uint64_t games = 0;
 };
 
 struct UserEmuPrefs {
@@ -44,9 +46,8 @@ struct GameRuntimeInfo {
 [[nodiscard]] std::expected<void, std::string> put_user_emu_prefs(db::Database& db, std::int64_t user_id,
                                                                   const UserEmuPrefs& prefs);
 
-[[nodiscard]] std::expected<void, std::string> set_game_variant_choice(db::Database& db, std::int64_t user_id,
-                                                                       std::int64_t game_id,
-                                                                       std::int64_t variant_id);
+[[nodiscard]] std::expected<void, std::string> set_game_variant_choice(
+    db::Database& db, std::int64_t user_id, std::int64_t game_id, std::optional<std::int64_t> variant_id);
 
 [[nodiscard]] std::expected<GameRuntimeInfo, std::string> resolve_game_runtime(
     db::Database& db, std::int64_t user_id, std::int64_t game_id,

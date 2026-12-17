@@ -49,7 +49,17 @@ infra::DbResult<std::optional<infra::JobRecord>> JobExecutor::run_one(domain::Un
     if (!applied) {
         return std::unexpected(std::move(applied.error()));
     }
-    return store_->find(job.id);
+    auto after = store_->find(job.id);
+    if (!after) {
+        return after;
+    }
+    if (!*after) {
+        // Zadanie usunięte przez `purge_finished` w trakcie kroku: pętla ma wykonać kolejny obrót od razu.
+        infra::JobRecord gone = job;
+        gone.state = api::ServerJobState::cancelled;
+        return std::optional<infra::JobRecord>{std::move(gone)};
+    }
+    return after;
 }
 
 infra::DbResult<void> Scheduler::tick(domain::UnixMs now) {

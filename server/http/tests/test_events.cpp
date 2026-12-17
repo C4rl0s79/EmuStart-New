@@ -1,6 +1,7 @@
 // Kanał zdarzeń bez sieci: kolejka połączenia (events.md §5) i hub (§4.3 delty, §4.9 i R3-07 kontrola
 // uprawnień).
 #include "es/srv/http/events.hpp"
+#include "es/srv/infra/job_store.hpp"
 #include "es/srv/infra/migrations.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -259,4 +260,31 @@ TEST_CASE("EventHub: gog.auth_required tylko do panelu - przy przejsciu stanu i 
     h.hub.tick();
     CHECK(panel->frames.size() == 2);
     CHECK(late->frames.size() == 2);
+}
+
+TEST_CASE("EventHub: jobs_tick usuwa z sent_jobs_ zadania usuniete przez purge_finished", "[fast][events]") {
+    Hub h;
+    infra::JobStore jobs(h.db);
+    h.hub.set_jobs(&jobs);
+    auto panel = std::make_shared<Sink>();
+    h.hub.join_panel(panel);
+
+    const auto id = jobs.enqueue(api::ServerJobKind::gc, "", 0, 100, 100).value();
+    h.hub.tick();  // track the queued job before it is cancelled and purged
+    const std::size_t before = panel->frames.size();
+    REQUIRE(before >= 1);
+
+    REQUIRE(jobs.cancel(id, 110).value());
+    REQUIRE(jobs.purge_finished().value() == 1);
+    h.hub.tick();  // usuwa id z sent_jobs_
+
+    // A reused id with identical active state must emit again after purge.
+    auto ins = h.db.prepare(
+        "INSERT INTO jobs(id, kind, target, state, priority, next_run_at, attempts, progress_done, "
+        "progress_total, created_at, updated_at) VALUES(?1, 'gc', '', 'queued', 0, 200, 0, 0, 0, 200, 200)");
+    REQUIRE(ins.has_value());
+    REQUIRE(ins->bind_int(1, id).has_value());
+    REQUIRE(ins->step().has_value());
+    h.hub.tick();
+    CHECK(panel->frames.size() > before);
 }

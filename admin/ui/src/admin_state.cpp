@@ -96,6 +96,8 @@ QString duration_text(qint64 ms) {
 
 constexpr qint64 kEtaAfterMs = 10'000;    // szacunek dopiero po 10 s fazy
 constexpr qint64 kLiveRefreshMs = 2'000;  // odświeżenie sekcji w trakcie zadania najwyżej co 2 s
+constexpr qint64 kGogGamesLiveMs = 10'000;
+constexpr int kJobsFlushMs = 250;
 constexpr int kActivityLines = 3;
 
 }  // namespace
@@ -105,6 +107,14 @@ class AdminWorker : public QObject {
     Q_OBJECT
 public:
     void connectTo(const std::wstring& pipe, const std::filesystem::path& image) {
+        if (connecting_) {
+            return;
+        }
+        connecting_ = true;
+        struct Reset {
+            bool& flag;
+            ~Reset() { flag = false; }
+        } reset{connecting_};
         pipe_ = pipe;
         image_ = image;
         auto c = AdminClient::connect(pipe, image);
@@ -116,13 +126,16 @@ public:
         emit connected();
         for (const char* s : {"requests", "users", "codes", "devices", "jobs", "settings", "secrets", "gog",
                               "roots", "goggames", "gogextras"}) {
+            if (!client_) {
+                break;  // połączenie zerwane w trakcie ładowania — bez rekurencji connectTo -> refresh
+            }
             refresh(QString::fromLatin1(s));
         }
     }
 
     void refresh(const QString& section) {
         if (!client_) {
-            if (!pipe_.empty()) {
+            if (!connecting_ && !pipe_.empty()) {
                 connectTo(pipe_, image_);  // po udanym połączeniu odświeża wszystkie sekcje
             }
             return;
@@ -264,6 +277,8 @@ public:
                     {"productId", qs(g.product_id)},
                     {"build", g.build_id ? qs(*g.build_id) : QStringLiteral("—")},
                     {"size", AdminState::sizeText(g.size.value_or(-1))},
+                    {"downloadBytes", AdminState::sizeText(g.download_bytes.value_or(-1))},
+                    {"reusedBytes", AdminState::sizeText(g.reused_bytes.value_or(-1))},
                     {"state", state},
                     {"downloaded", g.build_id.has_value()},
                     {"errorText", g.error ? qs(*g.error) : QString()},
@@ -396,6 +411,7 @@ public:
     std::unique_ptr<AdminClient> client_;
     std::wstring pipe_;
     std::filesystem::path image_;
+    bool connecting_ = false;
 
     void logo(const QString& product_id) {
         QByteArray bytes;
@@ -439,8 +455,21 @@ AdminState::AdminState(QObject* parent) : QObject(parent) {
     shown_tick_.setInterval(2000);
     connect(&shown_tick_, &QTimer::timeout, this, [this] {
         if (core_ != nullptr && pending_ == 0 && !shown_.isEmpty()) {
+            // Zakładka Aktualizacje nie pobiera co 2 s całej listy ~1000 gier; odświeża kolejkę zadań.
+            const QString target = shown_ == QStringLiteral("updates") ? QStringLiteral("jobs") : shown_;
             QMetaObject::invokeMethod(
-                core_, [c = core_, s = shown_] { c->refresh(s); }, Qt::QueuedConnection);
+                core_, [c = core_, s = target] { c->refresh(s); }, Qt::QueuedConnection);
+        }
+    });
+    jobs_flush_.setInterval(kJobsFlushMs);
+    jobs_flush_.setSingleShot(true);
+    connect(&jobs_flush_, &QTimer::timeout, this, &AdminState::flushJobs);
+    busy_delay_.setInterval(400);
+    busy_delay_.setSingleShot(true);
+    connect(&busy_delay_, &QTimer::timeout, this, [this] {
+        if (pending_ > 0 && busy_text_ != pending_busy_text_) {
+            busy_text_ = pending_busy_text_;
+            emit busyChanged();
         }
     });
 }
@@ -732,9 +761,12 @@ void AdminState::liveRefresh(const QString& kind, bool finished) {
         return;
     }
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const bool bulk_check = kind == QStringLiteral("gog_check");
     for (const QString& s : sectionsFor(kind)) {
         qint64& last = refreshed_[s];
-        if (!finished && now - last < kLiveRefreshMs) {
+        const bool heavy = s == QStringLiteral("goggames") || s == QStringLiteral("gogextras");
+        const qint64 interval = heavy ? kGogGamesLiveMs : kLiveRefreshMs;
+        if ((!finished || (bulk_check && heavy)) && now - last < interval) {
             continue;
         }
         last = now;
@@ -808,46 +840,119 @@ void AdminState::setMessage(const QString& m) {
     }
 }
 
-void AdminState::decorateJobs() {
+namespace {
+
+void decorateOneJob(QVariantMap& j, const QHash<QString, QString>& titles) {
+    QString what = kind_label(j.value(QStringLiteral("kind")).toString());
+    const QString target = j.value(QStringLiteral("target")).toString();
+    if (!target.isEmpty()) {
+        const QString title = titles.value(target);
+        what += title.isEmpty() ? QStringLiteral(" ") + target : QStringLiteral(": ") + title;
+        j.insert(QStringLiteral("gameTitle"), title.isEmpty() ? target : title);
+    }
+    const QString phase = j.value(QStringLiteral("phase")).toString();
+    const qint64 total = j.value(QStringLiteral("total")).toLongLong();
+    const qint64 done = j.value(QStringLiteral("done")).toLongLong();
+    const bool bytes = in_bytes(j.value(QStringLiteral("kind")).toString(), phase);
+    const QLocale pl(QLocale::Polish);
+    QString progress =
+        total > 0 ? QStringLiteral("%1 z %2").arg(amount_text(done, bytes, pl), amount_text(total, bytes, pl))
+                  : QStringLiteral("—");
+    if (!phase.isEmpty() && total > 0) {
+        progress = phase_label(phase) + QStringLiteral(": ") + progress;
+    }
+    const QString state = j.value(QStringLiteral("state")).toString();
+    const bool live = state == QStringLiteral("running") || state == QStringLiteral("paused") ||
+                      state == QStringLiteral("retry_wait");
+    j.insert(QStringLiteral("fraction"),
+             live && total > 0 ? static_cast<double>(done) / static_cast<double>(total) : -1.0);
+    j.insert(QStringLiteral("what"), what);
+    j.insert(QStringLiteral("stateText"), AdminState::jobStateText(state));
+    j.insert(QStringLiteral("progressText"), progress);
+    j.insert(QStringLiteral("note"), AdminState::jobNoteText(j.value(QStringLiteral("error")).toString()));
+}
+
+QHash<QString, QString> gameTitles(const QVariantList& games) {
     QHash<QString, QString> titles;
-    for (const QVariant& g : goggames_) {
+    for (const QVariant& g : games) {
         const QVariantMap m = g.toMap();
         titles.insert(m.value(QStringLiteral("productId")).toString(),
                       m.value(QStringLiteral("title")).toString());
     }
+    return titles;
+}
+
+}  // namespace
+
+void AdminState::decorateJobs() {
+    const QHash<QString, QString> titles = gameTitles(goggames_);
     for (QVariant& v : jobs_) {
         QVariantMap j = v.toMap();
-        QString what = kind_label(j.value(QStringLiteral("kind")).toString());
-        const QString target = j.value(QStringLiteral("target")).toString();
-        if (!target.isEmpty()) {
-            const QString title = titles.value(target);
-            what += title.isEmpty() ? QStringLiteral(" ") + target : QStringLiteral(": ") + title;
-            j.insert(QStringLiteral("gameTitle"), title.isEmpty() ? target : title);
-        }
-        const QString phase = j.value(QStringLiteral("phase")).toString();
-        const qint64 total = j.value(QStringLiteral("total")).toLongLong();
-        const qint64 done = j.value(QStringLiteral("done")).toLongLong();
-        const bool bytes = in_bytes(j.value(QStringLiteral("kind")).toString(), phase);
-        const QLocale pl(QLocale::Polish);
-        QString progress = total > 0 ? QStringLiteral("%1 z %2").arg(amount_text(done, bytes, pl),
-                                                                     amount_text(total, bytes, pl))
-                                     : QStringLiteral("—");
-        if (!phase.isEmpty() && total > 0) {
-            progress = phase_label(phase) + QStringLiteral(": ") + progress;
-        }
-        const QString state = j.value(QStringLiteral("state")).toString();
-        const bool live = state == QStringLiteral("running") || state == QStringLiteral("paused") ||
-                          state == QStringLiteral("retry_wait");
-        j.insert(QStringLiteral("fraction"),
-                 live && total > 0 ? static_cast<double>(done) / static_cast<double>(total) : -1.0);
-        j.insert(QStringLiteral("what"), what);
-        j.insert(QStringLiteral("stateText"), jobStateText(j.value(QStringLiteral("state")).toString()));
-        j.insert(QStringLiteral("progressText"), progress);
-        j.insert(QStringLiteral("note"), jobNoteText(j.value(QStringLiteral("error")).toString()));
+        decorateOneJob(j, titles);
         v = j;
     }
     emit jobsChanged();
     rebuildActivity();
+}
+
+void AdminState::flushJobs() {
+    emit jobsChanged();
+    if (pending_jobs_activity_) {
+        pending_jobs_activity_ = false;
+        rebuildActivity();
+    }
+}
+
+void AdminState::applyJobEvent(qint64 id, const QString& state, qint64 done, qint64 total,
+                               const QString& kind, const QString& phase, const QString& target,
+                               bool finished) {
+    if (locally_cancelled_jobs_.contains(id)) {
+        return;
+    }
+    QHash<QString, QString> one_title;
+    if (!target.isEmpty()) {
+        for (const QVariant& g : goggames_) {
+            const QVariantMap m = g.toMap();
+            if (m.value(QStringLiteral("productId")).toString() == target) {
+                one_title.insert(target, m.value(QStringLiteral("title")).toString());
+                break;
+            }
+        }
+    }
+    bool found = false;
+    for (QVariant& v : jobs_) {
+        QVariantMap m = v.toMap();
+        if (m.value(QStringLiteral("id")).toLongLong() == id) {
+            m.insert(QStringLiteral("state"), state);
+            m.insert(QStringLiteral("done"), done);
+            m.insert(QStringLiteral("total"), total);
+            m.insert(QStringLiteral("phase"), phase);
+            m.insert(QStringLiteral("progress"), progress_text(done, total));
+            decorateOneJob(m, one_title);
+            v = m;
+            found = true;
+            break;
+        }
+    }
+    if (!found) {
+        QVariantMap m{
+            {"id", id},       {"kind", kind},   {"state", state},   {"done", done},
+            {"total", total}, {"phase", phase}, {"target", target}, {"progress", progress_text(done, total)}};
+        decorateOneJob(m, one_title);
+        jobs_.push_front(std::move(m));
+    }
+    if (finished || !jobs_flush_.isActive()) {
+        pending_jobs_activity_ = true;
+        if (finished) {
+            jobs_flush_.stop();
+            flushJobs();
+        } else {
+            jobs_flush_.start();
+        }
+    } else {
+        pending_jobs_activity_ = true;
+    }
+    liveRefresh(kind, finished);
 }
 
 void AdminState::applySection(const QString& name, const QVariantList& items) {
@@ -864,6 +969,9 @@ void AdminState::applySection(const QString& name, const QVariantList& items) {
         devices_ = items;
         emit devicesChanged();
     } else if (name == QStringLiteral("jobs")) {
+        jobs_flush_.stop();
+        pending_jobs_activity_ = false;
+        locally_cancelled_jobs_.clear();
         jobs_ = items;
         decorateJobs();
     } else if (name == QStringLiteral("settings")) {
@@ -915,20 +1023,36 @@ void AdminState::post(F&& f, const QString& testAction, const QString& busyText)
         return;
     }
     ++pending_;
-    busy_text_ = busyText;
-    emit busyChanged();
+    pending_busy_text_ = busyText;
+    if (busy_text_.isEmpty() && !busy_delay_.isActive()) {
+        busy_delay_.start();
+    }
     QMetaObject::invokeMethod(
         core_,
         [this, c = core_, f = std::forward<F>(f)]() mutable {
-            if (c->ensure_connected()) {
-                f();
+            try {
+                if (c->ensure_connected()) {
+                    f();
+                }
+            } catch (const std::exception& e) {
+                QMetaObject::invokeMethod(
+                    this, [this, msg = QString::fromUtf8(e.what())] { setMessage(msg); },
+                    Qt::QueuedConnection);
+            } catch (...) {
+                QMetaObject::invokeMethod(
+                    this, [this] { setMessage(QStringLiteral("Nieznany błąd wątku panelu.")); },
+                    Qt::QueuedConnection);
             }
             QMetaObject::invokeMethod(
                 this,
                 [this] {
                     if (--pending_ == 0) {
-                        busy_text_.clear();
-                        emit busyChanged();
+                        busy_delay_.stop();
+                        pending_busy_text_.clear();
+                        if (!busy_text_.isEmpty()) {
+                            busy_text_.clear();
+                            emit busyChanged();
+                        }
                     }
                 },
                 Qt::QueuedConnection);
@@ -976,75 +1100,54 @@ void AdminState::start(std::wstring pipe, std::filesystem::path server_image) {
 // Kanał zdarzeń: zgłoszenie → odśwież zgłoszenia; postęp → zaktualizuj wiersz zadania na wątku UI.
 void AdminState::eventsLoop() {
     while (!stopping_) {
-        auto c = AdminClient::connect(pipe_, image_);
-        auto ev = c ? c->open_events()
-                    : AdminResult<srv::admin_ipc::PipeClient::Events>(std::unexpected(c.error()));
-        while (ev && !stopping_) {
-            auto text = ev->read(std::chrono::milliseconds(250));
-            if (!text) {
-                break;  // rozłączony: ponowne połączenie niżej
+        try {
+            auto c = AdminClient::connect(pipe_, image_);
+            auto ev = c ? c->open_events()
+                        : AdminResult<srv::admin_ipc::PipeClient::Events>(std::unexpected(c.error()));
+            while (ev && !stopping_) {
+                auto text = ev->read(std::chrono::milliseconds(250));
+                if (!text) {
+                    break;  // rozłączony: ponowne połączenie niżej
+                }
+                if (!*text) {
+                    continue;
+                }
+                const auto frame = api::parse_event_frame(**text, api::kMaxServerFrame);
+                if (!frame) {
+                    continue;
+                }
+                if (std::holds_alternative<api::GogAuthRequiredEvent>(frame->data)) {
+                    QMetaObject::invokeMethod(
+                        this,
+                        [this] {
+                            setMessage(QStringLiteral("GOG wymaga ponownego logowania (sekcja GOG)"));
+                            refresh(QStringLiteral("gog"));
+                        },
+                        Qt::QueuedConnection);
+                } else if (std::holds_alternative<api::EnrollRequestedEvent>(frame->data)) {
+                    QMetaObject::invokeMethod(
+                        this, [this] { refresh(QStringLiteral("requests")); }, Qt::QueuedConnection);
+                } else if (const auto* j = std::get_if<api::JobProgressEvent>(&frame->data)) {
+                    const qint64 id = j->job_id;
+                    const QString state = qs(std::string(api::to_string(j->state)));
+                    const qint64 done = j->done;
+                    const qint64 total = j->total;
+                    const QString kind = qs(std::string(api::to_string(j->kind)));
+                    const QString phase = qs(j->phase.value_or(std::string{}));
+                    const QString target = qs(j->target.value_or(std::string{}));
+                    const bool finished = j->state == api::ServerJobState::completed ||
+                                          j->state == api::ServerJobState::failed ||
+                                          j->state == api::ServerJobState::cancelled;
+                    QMetaObject::invokeMethod(
+                        this,
+                        [this, id, state, done, total, kind, phase, target, finished] {
+                            applyJobEvent(id, state, done, total, kind, phase, target, finished);
+                        },
+                        Qt::QueuedConnection);
+                }
             }
-            if (!*text) {
-                continue;
-            }
-            const auto frame = api::parse_event_frame(**text, api::kMaxServerFrame);
-            if (!frame) {
-                continue;
-            }
-            if (std::holds_alternative<api::GogAuthRequiredEvent>(frame->data)) {
-                QMetaObject::invokeMethod(
-                    this,
-                    [this] {
-                        setMessage(QStringLiteral("GOG wymaga ponownego logowania (sekcja GOG)"));
-                        refresh(QStringLiteral("gog"));
-                    },
-                    Qt::QueuedConnection);
-            } else if (std::holds_alternative<api::EnrollRequestedEvent>(frame->data)) {
-                QMetaObject::invokeMethod(
-                    this, [this] { refresh(QStringLiteral("requests")); }, Qt::QueuedConnection);
-            } else if (const auto* j = std::get_if<api::JobProgressEvent>(&frame->data)) {
-                const qint64 id = j->job_id;
-                const QString state = qs(std::string(api::to_string(j->state)));
-                const qint64 done = j->done;
-                const qint64 total = j->total;
-                const QString kind = qs(std::string(api::to_string(j->kind)));
-                const QString phase = qs(j->phase.value_or(std::string{}));
-                const QString target = qs(j->target.value_or(std::string{}));
-                const bool finished = j->state == api::ServerJobState::completed ||
-                                      j->state == api::ServerJobState::failed ||
-                                      j->state == api::ServerJobState::cancelled;
-                QMetaObject::invokeMethod(
-                    this,
-                    [this, id, state, done, total, kind, phase, target, finished] {
-                        QVariantList list = jobs_;
-                        bool found = false;
-                        for (QVariant& v : list) {
-                            QVariantMap m = v.toMap();
-                            if (m.value(QStringLiteral("id")).toLongLong() == id) {
-                                m.insert(QStringLiteral("state"), state);
-                                m.insert(QStringLiteral("done"), done);
-                                m.insert(QStringLiteral("total"), total);
-                                m.insert(QStringLiteral("phase"), phase);
-                                m.insert(QStringLiteral("progress"), progress_text(done, total));
-                                v = m;
-                                found = true;
-                            }
-                        }
-                        if (!found) {
-                            list.push_front(QVariantMap{{"id", id},
-                                                        {"kind", kind},
-                                                        {"state", state},
-                                                        {"done", done},
-                                                        {"total", total},
-                                                        {"phase", phase},
-                                                        {"target", target},
-                                                        {"progress", progress_text(done, total)}});
-                        }
-                        applySection(QStringLiteral("jobs"), list);
-                        liveRefresh(kind, finished);
-                    },
-                    Qt::QueuedConnection);
-            }
+        } catch (...) {
+            // Nie dopuść do wyjścia wyjątku z wątku `std::thread` (brak `std::terminate`).
         }
         for (int i = 0; i < 20 && !stopping_; ++i) {  // 5 s przed ponownym połączeniem
             std::this_thread::sleep_for(std::chrono::milliseconds(250));
@@ -1108,6 +1211,7 @@ void AdminState::jobAction(qint64 jobId, const QString& action) {
         return;
     }
     if (core_ != nullptr && *a == api::ServerJobAction::cancel) {
+        locally_cancelled_jobs_.insert(jobId);
         // Optymistycznie oznaczamy jako anulowane, żeby wiersz natychmiast zniknął z aktywnej kolejki.
         for (QVariant& v : jobs_) {
             QVariantMap m = v.toMap();
@@ -1128,12 +1232,15 @@ void AdminState::purgeJobs(bool cancelQueued) {
         QVariantList kept;
         for (const QVariant& v : jobs_) {
             const QVariantMap m = v.toMap();
+            const qint64 id = m.value(QStringLiteral("id")).toLongLong();
             const QString st = m.value(QStringLiteral("state")).toString();
             const bool fin = st == QStringLiteral("completed") || st == QStringLiteral("cancelled") ||
                              st == QStringLiteral("failed");
             const bool queued = st == QStringLiteral("queued") || st == QStringLiteral("paused") ||
                                 st == QStringLiteral("retry_wait");
-            if (!fin && !(cancelQueued && queued)) {
+            if (fin || (cancelQueued && queued)) {
+                locally_cancelled_jobs_.insert(id);
+            } else {
                 kept.push_back(v);
             }
         }
@@ -1145,8 +1252,28 @@ void AdminState::purgeJobs(bool cancelQueued) {
 }
 
 void AdminState::cancelGogChecks() {
+    if (core_ != nullptr) {
+        QVariantList kept;
+        for (const QVariant& v : jobs_) {
+            const QVariantMap m = v.toMap();
+            if (m.value(QStringLiteral("kind")).toString() == QStringLiteral("gog_check")) {
+                locally_cancelled_jobs_.insert(m.value(QStringLiteral("id")).toLongLong());
+                continue;
+            }
+            kept.push_back(v);
+        }
+        jobs_ = std::move(kept);
+        decorateJobs();
+    }
     post(
         [c = core_] {
+            if (const auto list = c->client_->jobs()) {
+                for (const api::Job& j : *list) {
+                    if (j.kind == api::ServerJobKind::gog_check && j.state == api::ServerJobState::running) {
+                        std::ignore = c->client_->job_action(j.id, api::ServerJobAction::cancel);
+                    }
+                }
+            }
             c->act(c->client_->purge_jobs(true, api::ServerJobKind::gog_check), {"jobs", "goggames", "gog"});
         },
         QStringLiteral("cancelGogChecks"));
@@ -1210,6 +1337,33 @@ void AdminState::gogGameAction(const QString& productId, const QString& action) 
     post([c = core_, id = utf8(productId),
           a = utf8(action)] { c->act(c->client_->gog_game_action(id, a), {"goggames", "jobs", "gog"}); },
          QStringLiteral("gogGameAction:") + productId + QStringLiteral(":") + action);
+}
+
+void AdminState::gogDownloadBatch(const QStringList& productIds) {
+    if (productIds.isEmpty()) {
+        return;
+    }
+    const QString action =
+        productIds.size() == 1
+            ? QStringLiteral("gogGameAction:") + productIds.front() + QStringLiteral(":download")
+            : QStringLiteral("gogDownloadBatch:%1").arg(productIds.size());
+    std::vector<std::string> ids;
+    ids.reserve(static_cast<std::size_t>(productIds.size()));
+    for (const QString& id : productIds) {
+        ids.push_back(utf8(id));
+    }
+    post(
+        [c = core_, ids = std::move(ids)] {
+            AdminResult<void> last;
+            for (const std::string& id : ids) {
+                last = c->client_->gog_game_action(id, "download");
+                if (!last) {
+                    break;
+                }
+            }
+            c->act(last, {"goggames", "jobs", "gog"});
+        },
+        action);
 }
 
 void AdminState::gogExtraDecision(const QString& productId, const QString& extraId, bool download) {

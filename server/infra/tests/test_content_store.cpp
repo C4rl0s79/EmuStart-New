@@ -541,3 +541,50 @@ TEST_CASE("GC 5c-41 AUD-06: usuwa stare pliki bez wiersza w bazie, zostawia swie
     CHECK(std::filesystem::exists(fresh_p));
     CHECK(chunk_file(dir, "gamma"));
 }
+
+TEST_CASE("GC: lease_stored chroni sfc_parts przed usunieciem", "[fast][content][gc]") {
+    const testing::TempDir dir;
+    Database db = migrated();
+    ContentStore store(dir.path() / "store", db);
+
+    // The slice must actually belong to the bytes of its container.
+    const std::string c_part = "container-part";
+    const std::string slice_data = c_part.substr(0, 5);
+    const auto gog_root = dir.path() / "gog";
+    store.set_gog_root(gog_root);
+    uLongf csize = compressBound(static_cast<uLong>(c_part.size()));
+    std::string packed(csize, '\0');
+    REQUIRE(compress(reinterpret_cast<Bytef*>(packed.data()), &csize,
+                     reinterpret_cast<const Bytef*>(c_part.data()),
+                     static_cast<uLong>(c_part.size())) == Z_OK);
+    packed.resize(csize);
+    const auto md5c = crypto::md5(packed);
+    const std::span<const std::uint8_t> raw{reinterpret_cast<const std::uint8_t*>(packed.data()),
+                                            packed.size()};
+    const auto checked = ContentStore::verify_gog_chunk(raw, md5c, c_part.size(), std::nullopt);
+    REQUIRE(checked.has_value());
+    REQUIRE(store.write_gog_chunk(md5c, raw).has_value());
+    REQUIRE(store.record_gog_chunk(*checked).has_value());
+    const auto chunk_path = gog_root / ContentStore::gog_chunk_rel(md5c);
+    const crypto::Sha256Digest c_sha = checked->sha256;
+    const crypto::Sha256Digest s_sha = crypto::sha256(slice_data);
+    REQUIRE(store
+                .record_sfc(c_sha, c_part.size(), std::span<const crypto::Sha256Digest>(&c_sha, 1),
+                            std::vector<SfcSlice>{{s_sha, 0, slice_data.size()}})
+                .has_value());
+
+    const auto slice = store.find_chunk(s_sha).value();
+    REQUIRE(slice.has_value());
+    REQUIRE(slice->location == api::ChunkLocation::sfc_slice);
+    REQUIRE(slice->sfc_parts.size() == 1);
+
+    {
+        const ChunkLease hold = store.lease_stored(*slice);
+        gc_all(store, 4000);
+        CHECK(chunk_row(store, c_part));
+        CHECK(std::filesystem::exists(chunk_path));
+    }
+    gc_all(store, 4010);
+    CHECK_FALSE(chunk_row(store, c_part));
+    CHECK_FALSE(std::filesystem::exists(chunk_path));
+}

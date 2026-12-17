@@ -60,7 +60,8 @@ api::Job to_dto(const infra::JobRecord& r) {
 // Rodzaje i cele z kontraktu `POST /admin/jobs` (admin-local.yaml).
 bool target_allowed(api::ServerJobKind kind, const std::optional<std::string>& target) {
     using K = api::ServerJobKind;
-    const bool digits = target && std::ranges::all_of(*target, [](char c) { return c >= '0' && c <= '9'; });
+    const bool digits = target && !target->empty() &&
+                        std::ranges::all_of(*target, [](char c) { return c >= '0' && c <= '9'; });
     switch (kind) {
         case K::gc:
         case K::client_release_check:
@@ -566,9 +567,9 @@ AdminResult<api::GogGameList> AdminService::gog_games() {
     api::GogGameList out;
     out.items.reserve(rows->size());
     for (infra::GogGameRow& r : *rows) {
-        out.items.push_back(api::GogGame{std::move(r.product_id), display_text(r.title),
-                                         std::move(r.build_id), r.size, r.state,
-                                         r.error ? std::optional(display_text(*r.error)) : std::nullopt});
+        out.items.push_back(api::GogGame{
+            std::move(r.product_id), display_text(r.title), std::move(r.build_id), r.size, r.download_bytes,
+            r.reused_bytes, r.state, r.error ? std::optional(display_text(*r.error)) : std::nullopt});
     }
     return out;
 }

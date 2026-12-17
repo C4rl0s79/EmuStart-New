@@ -20,6 +20,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <iostream>
 #include <optional>
 #include <sstream>
@@ -168,6 +169,9 @@ JobStep GogVerify::step(app::JobContext& ctx) {
 
 JobStep GogVerify::scan(app::JobContext& ctx, int dir, std::int64_t files, std::int64_t bytes) {
     if (dir < kDirs) {
+        if (dir == 0) {
+            std::ignore = ctx.set_progress(0, kDirs, "scan");
+        }
         const fs::path root = *store_->gog_root() / "chunks" / dir_name(dir);
         // Lista katalogu bez blokady bazy; pliki o nazwie innej niż MD5 (np. `.tmp`) pomijane.
         std::vector<Listed> listed = app::DbLock::unlocked([&] {
@@ -199,18 +203,44 @@ JobStep GogVerify::scan(app::JobContext& ctx, int dir, std::int64_t files, std::
         // Mikrochunki GogGui (5b-4b): mała sierota, której treść po rozpakowaniu jest wycinkiem SFC w bazie.
         // shortcut: małe sieroty starszych buildów są czytane w każdym przeglądzie; pamiętać sprawdzone, gdy
         // pomiar na serwerze pokaże, że to wydłuża przegląd.
-        const auto contents = app::DbLock::unlocked([&] {
-            std::vector<std::optional<crypto::Sha256Digest>> out;
-            out.reserve(orphans.size());
-            for (const Listed& f : orphans) {
-                out.push_back(
-                    f.size <= kMicroMax
-                        ? micro_content(*store_->gog_root() / infra::ContentStore::gog_chunk_rel(f.md5c),
-                                        kMicroMax)
-                        : std::nullopt);
+        std::vector<std::optional<crypto::Sha256Digest>> contents(orphans.size());
+        constexpr std::size_t kOrphanBatch = 256;
+        constexpr std::size_t kOrphanWorkers = 4;
+        const fs::path gog_root = *store_->gog_root();
+        auto last_report = std::chrono::steady_clock::now();
+        for (std::size_t base = 0; base < orphans.size(); base += kOrphanBatch) {
+            const std::size_t end = std::min(orphans.size(), base + kOrphanBatch);
+            app::DbLock::unlocked([&] {
+                const std::size_t count = end - base;
+                const std::size_t workers = std::min(kOrphanWorkers, count);
+                std::vector<std::future<void>> futs;
+                futs.reserve(workers);
+                for (std::size_t w = 0; w < workers; ++w) {
+                    const std::size_t lo = base + (count * w) / workers;
+                    const std::size_t hi = base + (count * (w + 1)) / workers;
+                    futs.push_back(std::async(std::launch::async, [&, lo, hi] {
+                        for (std::size_t idx = lo; idx < hi; ++idx) {
+                            const Listed& f = orphans[idx];
+                            if (f.size <= kMicroMax) {
+                                contents[idx] = micro_content(
+                                    gog_root / infra::ContentStore::gog_chunk_rel(f.md5c), kMicroMax);
+                            }
+                        }
+                    }));
+                }
+                for (auto& fut : futs) {
+                    fut.get();
+                }
+            });
+            const auto now_t = std::chrono::steady_clock::now();
+            if (now_t - last_report >= std::chrono::milliseconds(500) || end == orphans.size()) {
+                last_report = now_t;
+                const std::int64_t scaled =
+                    static_cast<std::int64_t>(dir) * 1000 +
+                    static_cast<std::int64_t>((end * 1000) / std::max<std::size_t>(1, orphans.size()));
+                std::ignore = ctx.set_progress(scaled, static_cast<std::int64_t>(kDirs) * 1000, "scan");
             }
-            return out;
-        });
+        }
         std::int64_t micro = 0;
         std::int64_t micro_bytes = 0;
         for (std::size_t i = 0; i < orphans.size(); ++i) {

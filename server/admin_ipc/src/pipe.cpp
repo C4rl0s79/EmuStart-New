@@ -98,7 +98,8 @@ std::optional<std::string> token_user_sid(HANDLE token) {
 // Spełnia SyncReadStream i SyncWriteStream z Asio, więc Beast czyta i pisze HTTP wprost po pipe.
 class HandleStream {
 public:
-    explicit HandleStream(HANDLE h, HANDLE stop_event = nullptr) noexcept : h_(h), stop_event_(stop_event) {}
+    explicit HandleStream(HANDLE h, HANDLE stop_event = nullptr, bool overlapped = false) noexcept
+        : h_(h), stop_event_(stop_event), overlapped_(overlapped || stop_event != nullptr) {}
 
     // Wymagany przez `websocket::stream`, który tworzy na nim timer także dla operacji synchronicznych.
     // Kontekst nigdy nie jest uruchamiany: używane są tylko operacje synchroniczne.
@@ -115,31 +116,21 @@ public:
             if (b.size() == 0) {
                 continue;
             }
+            if (stop_event_ != nullptr && WaitForSingleObject(stop_event_, 0) == WAIT_OBJECT_0) {
+                ec = boost::system::error_code(static_cast<int>(ERROR_OPERATION_ABORTED),
+                                               boost::system::system_category());
+                return 0;
+            }
             DWORD got = 0;
             const DWORD want = static_cast<DWORD>(std::min<std::size_t>(b.size(), std::size_t{1} << 20U));
             BOOL ok = FALSE;
             DWORD e = ERROR_SUCCESS;
-            if (stop_event_ != nullptr) {
+            if (overlapped_) {
                 OVERLAPPED ov{};
                 const UniqueHandle ev(CreateEventW(nullptr, TRUE, FALSE, nullptr));
                 ov.hEvent = ev.get();
                 ok = ReadFile(h_, b.data(), want, &got, &ov);
-                if (!ok) {
-                    e = GetLastError();
-                    if (e == ERROR_IO_PENDING) {
-                        const HANDLE waits[2] = {ov.hEvent, stop_event_};
-                        const DWORD w = WaitForMultipleObjects(2, waits, FALSE, INFINITE);
-                        if (w == WAIT_OBJECT_0) {
-                            ok = GetOverlappedResult(h_, &ov, &got, FALSE);
-                            e = ok ? ERROR_SUCCESS : GetLastError();
-                        } else {
-                            CancelIoEx(h_, &ov);
-                            GetOverlappedResult(h_, &ov, &got, TRUE);
-                            ok = FALSE;
-                            e = ERROR_OPERATION_ABORTED;
-                        }
-                    }
-                }
+                finish_overlapped(ov, ok, got, e);
             } else {
                 ok = ReadFile(h_, b.data(), want, &got, nullptr);
                 e = ok ? ERROR_SUCCESS : GetLastError();
@@ -178,31 +169,21 @@ public:
             if (b.size() == 0) {
                 continue;
             }
+            if (stop_event_ != nullptr && WaitForSingleObject(stop_event_, 0) == WAIT_OBJECT_0) {
+                ec = boost::system::error_code(static_cast<int>(ERROR_OPERATION_ABORTED),
+                                               boost::system::system_category());
+                return 0;
+            }
             DWORD put = 0;
             const DWORD want = static_cast<DWORD>(std::min<std::size_t>(b.size(), std::size_t{1} << 20U));
             BOOL ok = FALSE;
             DWORD e = ERROR_SUCCESS;
-            if (stop_event_ != nullptr) {
+            if (overlapped_) {
                 OVERLAPPED ov{};
                 const UniqueHandle ev(CreateEventW(nullptr, TRUE, FALSE, nullptr));
                 ov.hEvent = ev.get();
                 ok = WriteFile(h_, b.data(), want, &put, &ov);
-                if (!ok) {
-                    e = GetLastError();
-                    if (e == ERROR_IO_PENDING) {
-                        const HANDLE waits[2] = {ov.hEvent, stop_event_};
-                        const DWORD w = WaitForMultipleObjects(2, waits, FALSE, INFINITE);
-                        if (w == WAIT_OBJECT_0) {
-                            ok = GetOverlappedResult(h_, &ov, &put, FALSE);
-                            e = ok ? ERROR_SUCCESS : GetLastError();
-                        } else {
-                            CancelIoEx(h_, &ov);
-                            GetOverlappedResult(h_, &ov, &put, TRUE);
-                            ok = FALSE;
-                            e = ERROR_OPERATION_ABORTED;
-                        }
-                    }
-                }
+                finish_overlapped(ov, ok, put, e);
             } else {
                 ok = WriteFile(h_, b.data(), want, &put, nullptr);
                 e = ok ? ERROR_SUCCESS : GetLastError();
@@ -233,8 +214,36 @@ public:
     [[nodiscard]] HANDLE native_handle() const noexcept { return h_; }
 
 private:
+    void finish_overlapped(OVERLAPPED& ov, BOOL& ok, DWORD& count, DWORD& err) const noexcept {
+        if (ok) {
+            err = ERROR_SUCCESS;
+            return;
+        }
+        err = GetLastError();
+        if (err != ERROR_IO_PENDING) {
+            return;
+        }
+        DWORD wait = WAIT_OBJECT_0;
+        if (stop_event_ != nullptr) {
+            const HANDLE waits[2] = {ov.hEvent, stop_event_};
+            wait = WaitForMultipleObjects(2, waits, FALSE, INFINITE);
+        } else {
+            wait = WaitForSingleObject(ov.hEvent, INFINITE);
+        }
+        if (wait == WAIT_OBJECT_0) {
+            ok = GetOverlappedResult(h_, &ov, &count, FALSE);
+            err = ok ? ERROR_SUCCESS : GetLastError();
+        } else {
+            CancelIoEx(h_, &ov);
+            GetOverlappedResult(h_, &ov, &count, TRUE);
+            ok = FALSE;
+            err = ERROR_OPERATION_ABORTED;
+        }
+    }
+
     HANDLE h_;
     HANDLE stop_event_ = nullptr;
+    bool overlapped_ = false;
 };
 
 // Beast woła `teardown` przy zamknięciu WebSocket; pipe zamyka właściciel uchwytu.
@@ -592,7 +601,7 @@ IpcResult<PipeClient> PipeClient::connect(std::wstring_view pipe_name,
     HANDLE h = INVALID_HANDLE_VALUE;
     for (;;) {
         h = CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
-                        SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr);
+                        FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr);
         if (h != INVALID_HANDLE_VALUE) {
             break;
         }
@@ -658,6 +667,7 @@ IpcResult<PipeClient> PipeClient::connect(std::wstring_view pipe_name,
 // sprawdzanie pipe (PeekNamedPipe) gubiłoby ramkę, która przyszła razem z poprzednią.
 struct PipeClient::Events::Impl {
     UniqueHandle pipe;
+    UniqueHandle stop_event;
     PipeWebSocket ws;
     std::mutex mu;
     std::condition_variable cv;
@@ -665,17 +675,19 @@ struct PipeClient::Events::Impl {
     std::optional<std::string> error;  // rozłączenie albo błąd protokołu
     std::thread reader;
 
-    explicit Impl(UniqueHandle h) : pipe(std::move(h)), ws(HandleStream(pipe.get())) {}
+    explicit Impl(UniqueHandle h)
+        : pipe(std::move(h)),
+          stop_event(CreateEventW(nullptr, TRUE, FALSE, nullptr)),
+          ws(HandleStream(pipe.get(), stop_event.get(), true)) {}
     Impl(const Impl&) = delete;
     Impl& operator=(const Impl&) = delete;
     Impl(Impl&&) = delete;
     Impl& operator=(Impl&&) = delete;
     ~Impl() {
+        if (stop_event) {
+            SetEvent(stop_event.get());
+        }
         if (reader.joinable()) {
-            // ReadFile w wątku odbioru jest synchroniczne: przerwanie, potem rozłączenie, gdyby trafiło
-            // między odczytami.
-            CancelSynchronousIo(reader.native_handle());
-            DisconnectNamedPipe(pipe.get());
             CancelIoEx(pipe.get(), nullptr);
             reader.join();
         }
@@ -733,7 +745,7 @@ IpcResult<PipeClient::Events> PipeClient::open_events() {
 }
 
 IpcResult<Response> PipeClient::send(Request request) {
-    HandleStream stream(impl_->pipe.get());
+    HandleStream stream(impl_->pipe.get(), nullptr, true);
     request.version(11);
     request.prepare_payload();
     boost::system::error_code ec;

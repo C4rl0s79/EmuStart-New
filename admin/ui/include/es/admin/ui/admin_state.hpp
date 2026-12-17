@@ -11,6 +11,7 @@
 #include <QMutex>
 #include <QObject>
 #include <QQmlEngine>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QThread>
@@ -141,6 +142,8 @@ public:
     Q_INVOKABLE void setAutoDownload(int mode);
     // `download`, `check`, `repair`, `delete` dla gry z sekcji „Gry GOG”.
     Q_INVOKABLE void gogGameAction(const QString& productId, const QString& action);
+    // Zbiorcze uruchomienie pobierania z planu aktualizacji (jedna sekwencja bez fali odświeżeń).
+    Q_INVOKABLE void gogDownloadBatch(const QStringList& productIds);
     // Extras GOG (5c-12): POBIERZ (`download`) albo POMIŃ pozycji, na stałe.
     Q_INVOKABLE void gogExtraDecision(const QString& productId, const QString& extraId, bool download);
     Q_INVOKABLE void gogLoginStart();
@@ -187,6 +190,9 @@ private:
     void post(F&& f, const QString& testAction, const QString& busyText = QStringLiteral("Czekam na serwer"));
     void applySection(const QString& name, const QVariantList& items);
     void eventsLoop();
+    void applyJobEvent(qint64 id, const QString& state, qint64 done, qint64 total, const QString& kind,
+                       const QString& phase, const QString& target, bool finished);
+    void flushJobs();
     void rebuildActivity();
     void loadLogo(const QString& product_id);
     void setLogo(const QString& product_id, const QByteArray& bytes);
@@ -218,7 +224,12 @@ private:
     std::map<QString, qint64> refreshed_;  // sekcja → ostatnie odświeżenie na żywo (ms)
     QTimer tick_;
     QTimer shown_tick_;
+    QTimer jobs_flush_;
+    QTimer busy_delay_;
+    QString pending_busy_text_;
     QString shown_;
+    QSet<qint64> locally_cancelled_jobs_;
+    bool pending_jobs_activity_ = false;
     int pending_ = 0;  // wywołania wysłane do wątku roboczego, jeszcze nie zakończone
     QString last_action_;
     QThread worker_;

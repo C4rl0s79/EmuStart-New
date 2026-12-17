@@ -1,12 +1,17 @@
 #include "es/srv/gog/gog_sync.hpp"
 
 #include "es/crypto/hash.hpp"
+#include "es/srv/app/db_lock.hpp"
 #include "es/srv/domain/extras.hpp"
+#include "es/srv/gog/gog_cdn.hpp"
 #include "es/srv/gog/gog_ingest.hpp"
 #include "es/srv/gog/gog_library.hpp"
+#include "es/srv/infra/content_store.hpp"
 #include "es/srv/infra/settings_store.hpp"
 
 #include <algorithm>
+#include <future>
+#include <map>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -17,6 +22,90 @@ namespace {
 
 constexpr std::int64_t kMinuteMs = 60'000;
 constexpr std::int64_t kDayMinutes = std::int64_t{24} * 60;
+// Durable check intent: periodic=0, manual check=1, explicit download discovery=2.
+constexpr int kManualCheckPriority = 1;
+constexpr int kDownloadCheckPriority = 2;
+constexpr int kFirstVerifyPriority = 3;
+constexpr std::size_t kPlanParallelDepots = 4;
+constexpr std::string_view kGogMetaBase = "https://cdn.gog.com/content-system/v2/meta/";
+
+std::optional<std::map<crypto::Md5Digest, std::uint64_t>> fetch_v2_plan_chunks(const GogTransport& cdn,
+                                                                               const std::string& meta_url) {
+    const auto fetch = [&](const std::string& url) -> std::optional<std::string> {
+        net::PublicRequest req;
+        req.method = boost::beast::http::verb::get;
+        req.url = url;
+        const auto res = cdn(req);
+        if (!res || res->result_int() != 200) {
+            return std::nullopt;
+        }
+        return res->body();
+    };
+    const auto meta_body = fetch(meta_url);
+    if (!meta_body) {
+        return std::nullopt;
+    }
+    const auto meta_doc =
+        decode_document(std::span<const std::uint8_t>(
+                            reinterpret_cast<const std::uint8_t*>(meta_body->data()), meta_body->size()),
+                        kMaxMetaBytes);
+    if (!meta_doc) {
+        return std::nullopt;
+    }
+    const auto meta = parse_meta(*meta_doc);
+    if (!meta) {
+        return std::nullopt;
+    }
+    std::vector<std::string> urls;
+    urls.reserve(meta->depots.size());
+    for (const MetaDepot& d : meta->depots) {
+        if (d.manifest.size() == 32) {
+            urls.push_back(std::string(kGogMetaBase) + d.manifest.substr(0, 2) + "/" +
+                           d.manifest.substr(2, 2) + "/" + d.manifest);
+        }
+    }
+    std::map<crypto::Md5Digest, std::uint64_t> chunks;
+    for (std::size_t base = 0; base < urls.size(); base += kPlanParallelDepots) {
+        const std::size_t end = std::min(urls.size(), base + kPlanParallelDepots);
+        std::vector<std::future<GogResult<DepotContent>>> futs;
+        futs.reserve(end - base);
+        for (std::size_t i = base; i < end; ++i) {
+            const std::string& url = urls[i];
+            futs.push_back(std::async(std::launch::async, [&fetch, url]() -> GogResult<DepotContent> {
+                const auto body = fetch(url);
+                if (!body) {
+                    return std::unexpected(api::ErrorCode::internal);
+                }
+                const auto doc =
+                    decode_document(std::span<const std::uint8_t>(
+                                        reinterpret_cast<const std::uint8_t*>(body->data()), body->size()),
+                                    kMaxDepotManifestBytes);
+                if (!doc) {
+                    return std::unexpected(doc.error());
+                }
+                return parse_depot_manifest(*doc);
+            }));
+        }
+        for (auto& fut : futs) {
+            const auto content = fut.get();
+            if (!content) {
+                return std::nullopt;
+            }
+            for (const CdnChunk& c : content->sfc) {
+                chunks.emplace(c.md5c, c.csize);
+            }
+            for (const CdnFile& f : content->files) {
+                if (f.sfc) {
+                    continue;
+                }
+                for (const CdnChunk& c : f.chunks) {
+                    chunks.emplace(c.md5c, c.csize);
+                }
+            }
+        }
+    }
+    return chunks;
+}
 
 app::JobStep retry(std::string error) {
     return {app::JobOutcome::retry, std::move(error)};
@@ -260,6 +349,37 @@ app::JobStep GogSync::check(app::JobContext& ctx) {
     if (auto r = store_.record_check(pid, list, picked, ctx.now(), error); !r) {
         return retry("baza: " + r.error().message);
     }
+    if (picked != nullptr && picked->generation == 2 && !picked->link.empty() && cdn_transport_) {
+        const auto plan_chunks = fetch_v2_plan_chunks(cdn_transport_, picked->link);
+        if (plan_chunks) {
+            std::int64_t dl_bytes = 0;
+            std::int64_t reused_bytes = 0;
+            const std::optional<std::filesystem::path> root = gog_root_ ? gog_root_() : std::nullopt;
+            auto chk = db_->prepare("SELECT 1 FROM chunk_md5c WHERE md5c = ?1 LIMIT 1");
+            if (chk) {
+                for (const auto& entry : *plan_chunks) {
+                    const auto& md5c = entry.first;
+                    const auto csize = entry.second;
+                    bool have = false;
+                    if (chk->reset() && chk->bind_blob(1, std::as_bytes(std::span(md5c)))) {
+                        const auto row = chk->step();
+                        have = row && *row;
+                    }
+                    if (!have && root) {
+                        std::error_code ec;
+                        have = std::filesystem::is_regular_file(
+                            *root / infra::ContentStore::gog_chunk_rel(md5c), ec);
+                    }
+                    if (have) {
+                        reused_bytes += static_cast<std::int64_t>(csize);
+                    } else {
+                        dl_bytes += static_cast<std::int64_t>(csize);
+                    }
+                }
+                std::ignore = store_.set_plan(pid, dl_bytes, reused_bytes, dl_bytes + reused_bytes);
+            }
+        }
+    }
     if (ingest_ready_ && ingest_ready_()) {  // 5a-4: nowy build do pobrania, gdy jest magazyn GOG
         auto fresh = store_.new_build(pid);
         if (!fresh) {
@@ -309,8 +429,19 @@ app::JobStep GogSync::check(app::JobContext& ctx) {
         if (!mode) {
             return retry("baza: " + mode.error().message);
         }
-        if ((*fresh || extras_changed) &&
-            auto_ingest(*mode, (*p)->current_build_id.has_value(), (*p)->download_choice)) {
+        // Re-read intent after unlocked network I/O; manual requests can join a running check.
+        const auto current = jobs_->find(ctx.job().id);
+        if (!current) {
+            return retry("baza: " + current.error().message);
+        }
+        if (!*current || (*current)->state != api::ServerJobState::running) {
+            return {};
+        }
+        const int priority = (*current)->priority;
+        const bool download =
+            priority == kDownloadCheckPriority ||
+            (priority == 0 && auto_ingest(*mode, (*p)->current_build_id.has_value(), (*p)->download_choice));
+        if (download && (*fresh || extras_changed)) {
             if (auto r = jobs_->enqueue(api::ServerJobKind::gog_ingest, pid, 0, ctx.now(), ctx.now()); !r) {
                 return retry("baza: " + r.error().message);
             }
@@ -390,8 +521,11 @@ GogResult<api::JobsCreated> GogSync::game_action(std::string_view product_id, Ga
     const std::int64_t now = now_();
     api::JobsCreated out;
     const auto enqueue = [&](api::ServerJobKind kind) -> GogResult<void> {
-        const auto id = jobs_->enqueue(kind, pid, 1, now, now);
-        if (!id || !jobs_->run_now(*id, now)) {
+        const int priority = kind == api::ServerJobKind::gog_check && action == GameAction::download
+                                 ? kDownloadCheckPriority
+                                 : kManualCheckPriority;
+        const auto id = jobs_->enqueue(kind, pid, priority, now, now);
+        if (!id || !jobs_->raise_priority(*id, priority) || !jobs_->run_now(*id, now)) {
             return std::unexpected(api::ErrorCode::internal);
         }
         out.job_ids.push_back(*id);
@@ -500,7 +634,7 @@ GogResult<api::JobsCreated> GogSync::sync(const api::GogSyncRequest& req) {
         }
         targets = *req.product_ids;
     } else {
-        auto all = store_.owned_games();
+        auto all = store_.owned_games_by_title();
         if (!all) {
             return std::unexpected(api::ErrorCode::internal);
         }
@@ -516,12 +650,42 @@ GogResult<api::JobsCreated> GogSync::sync(const api::GogSyncRequest& req) {
         return std::unexpected(api::ErrorCode::internal);
     }
     const std::int64_t next_check = now + (*days) * kDayMinutes * kMinuteMs;
-    for (const std::string& pid : targets) {
-        const auto id = jobs_->enqueue(api::ServerJobKind::gog_check, pid, 1, now, now);
-        if (!id || !store_.set_next_check(pid, next_check)) {
+    if (!req.product_ids && ingest_ready_ && ingest_ready_()) {
+        const auto verified = store_.verify_completed();
+        if (verified && !*verified) {
+            const auto vid =
+                jobs_->enqueue(api::ServerJobKind::gog_verify, "", kFirstVerifyPriority, now, now);
+            if (!vid || !jobs_->raise_priority(*vid, kFirstVerifyPriority) || !jobs_->run_now(*vid, now)) {
+                return std::unexpected(api::ErrorCode::internal);
+            }
+            out.job_ids.push_back(*vid);
+        }
+    }
+    const auto ids =
+        jobs_->enqueue_batch(api::ServerJobKind::gog_check, targets, kManualCheckPriority, now, now);
+    if (!ids) {
+        return std::unexpected(api::ErrorCode::internal);
+    }
+    out.job_ids.insert(out.job_ids.end(), ids->begin(), ids->end());
+    if (!req.product_ids) {
+        auto upd =
+            db_->prepare("UPDATE gog_products SET next_check_at = ?1 WHERE owned = 1 AND kind = 'game'");
+        if (!upd || !upd->bind_int(1, next_check) || !upd->step()) {
             return std::unexpected(api::ErrorCode::internal);
         }
-        out.job_ids.push_back(*id);
+    } else {
+        auto tx = db_->begin();
+        if (!tx) {
+            return std::unexpected(api::ErrorCode::internal);
+        }
+        for (const std::string& pid : targets) {
+            if (!store_.set_next_check(pid, next_check)) {
+                return std::unexpected(api::ErrorCode::internal);
+            }
+        }
+        if (!tx->commit()) {
+            return std::unexpected(api::ErrorCode::internal);
+        }
     }
     return out;
 }

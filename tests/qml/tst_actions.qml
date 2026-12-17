@@ -379,5 +379,33 @@ Item {
             keyClick(Qt.Key_Up)
             verify(!page.connectButton.activeFocus)
         }
+
+        function test_variant_dialog_title_and_confirm() {
+            var page = details({gameId: "gog:5", package: "gog:7", state: "installed", description: "",
+                                launchTasks: [{key: "play", label: "Gra"}, {key: "setup", label: "Konfiguracja"}],
+                                selectedTask: "play"}, false)
+            page.openDialog("variant")
+            tryVerify(function () { return dialogOf(page) !== null })
+            var d = dialogOf(page)
+            compare(findChild(d, "dialogTitle").text, "Wariant: Gra")
+            var confirm = findChild(d, "dialogConfirm")
+            compare(confirm.text, "WYBIERZ")
+            tryVerify(function () { return confirm.activeFocus })
+            compare(d.chosen.variant, ["play"])
+            spy.target = page; spy.signalName = "chooseTask"; spy.clear()
+            // Up from confirm reaches the first chip, not the second. Select the
+            // actual setup option and verify its keyboard activation before confirming.
+            var setup = findChild(d, "opt_variant_setup")
+            verify(setup !== null)
+            setup.forceActiveFocus()
+            tryVerify(function () { return setup.activeFocus })
+            keyClick(Qt.Key_Return)
+            compare(d.chosen.variant, ["setup"])
+            confirm.forceActiveFocus()
+            tryVerify(function () { return confirm.activeFocus })
+            keyClick(Qt.Key_Return)
+            compare(spy.count, 1)
+            compare(spy.signalArguments[0][0], "setup")
+        }
     }
 }

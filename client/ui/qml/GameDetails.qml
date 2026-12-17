@@ -335,9 +335,10 @@ FocusScope {
                 contentHeight: descText.height
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
-                SmoothWheel { target: descFlick }
+                SmoothWheel { id: descWheel; target: descFlick }
                 readonly property bool scrollable: contentHeight > height + 1
                 function scrollBy(dy) {
+                    descWheel.stop()
                     contentY = Math.max(0, Math.min(contentHeight - height, contentY + dy))
                 }
                 Text {
@@ -395,6 +396,7 @@ FocusScope {
             title: page.dialogKind === "install" ? "Instalacja: " + (page.game ? page.game.title : "")
                    : page.dialogKind === "dlc" ? "DLC: " + (page.game ? page.game.title : "")
                    : page.dialogKind === "extras" ? "Extras: " + (page.game ? page.game.title : "")
+                   : page.dialogKind === "variant" ? "Wariant: " + (page.game ? page.game.title : "")
                    : page.pkgState === "none" ? "Usunięcie extras: " + (page.game ? page.game.title : "")
                    : "Odinstalowanie: " + (page.game ? page.game.title : "")
             sections: page.dialogSections
@@ -404,6 +406,7 @@ FocusScope {
             confirmText: page.dialogKind === "install" ? "ZAINSTALUJ"
                          : page.dialogKind === "dlc" ? "ZAPISZ WYBÓR"
                          : page.dialogKind === "extras" ? (page.extras === "installed" ? "ZAPISZ WYBÓR" : "POBIERZ")
+                         : page.dialogKind === "variant" ? "WYBIERZ"
                          : page.pkgState === "none" ? "USUŃ ZAZNACZONE"
                          : "ODINSTALUJ ZAZNACZONE"
             note: page.dialogKind === "remove" ? "Odznaczone extras zostają na dysku."

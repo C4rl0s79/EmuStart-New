@@ -43,6 +43,8 @@ struct GogGameRow {
     std::string title;
     std::optional<std::string> build_id;
     std::optional<std::int64_t> size;
+    std::optional<std::int64_t> download_bytes;
+    std::optional<std::int64_t> reused_bytes;
     api::GogGameState state = api::GogGameState::not_ingested;
     std::optional<std::string> error;
 };
@@ -132,6 +134,10 @@ public:
     [[nodiscard]] DbResult<std::vector<std::string>> due_games(std::int64_t now, std::size_t limit);
     [[nodiscard]] DbResult<void> set_next_check(std::string_view product_id, std::int64_t at);
     [[nodiscard]] DbResult<std::vector<std::string>> owned_games();
+    [[nodiscard]] DbResult<std::vector<std::string>> owned_games_by_title();
+    [[nodiscard]] DbResult<void> set_plan(std::string_view product_id, std::int64_t download_bytes,
+                                          std::int64_t reused_bytes, std::int64_t total_bytes);
+    [[nodiscard]] DbResult<bool> verify_completed();
     // Wynik sprawdzenia: buildy do `gog_builds_seen`; `picked` inny niż `current_build_id` → stan `new`
     // (do pobrania, 5a-4), o ile build nie ma już stanu.
     [[nodiscard]] DbResult<void> record_check(std::string_view product_id, std::span<const GogBuild> builds,

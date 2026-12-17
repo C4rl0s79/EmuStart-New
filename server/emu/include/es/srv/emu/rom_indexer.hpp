@@ -47,8 +47,10 @@ struct IndexStats {
 [[nodiscard]] std::expected<RomFileHashes, std::string> hash_file_once(const std::filesystem::path& path);
 
 // Przyrostowe indeksowanie katalogu `root_path` do `file_objects` i `root_file_paths` (tylko odczyt dysku).
+// `unlocked`: opcjonalna bramka zwalniająca blokadę bazy na czas przechodzenia katalogu i hashowania.
 [[nodiscard]] std::expected<IndexStats, std::string> index_rom_root(
     db::Database& db, std::int64_t root_id, const std::filesystem::path& root_path, std::int64_t now_ms,
-    const std::function<void(std::uint64_t seen, std::uint64_t hashed)>& on_progress = {});
+    const std::function<void(std::uint64_t seen, std::uint64_t hashed)>& on_progress = {},
+    const std::function<void(const std::function<void()>&)>& unlocked = {});
 
 }  // namespace es::srv::emu

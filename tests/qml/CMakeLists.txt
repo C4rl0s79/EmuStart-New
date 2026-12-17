@@ -17,7 +17,11 @@ es_apply_sanitizers(es_qml_tests)
 # biblioteki zamiast porażki testu.
 get_target_property(_es_qmake Qt6::qmake IMPORTED_LOCATION)
 get_filename_component(ES_QT_BIN_DIR "${_es_qmake}" DIRECTORY)
-add_test(NAME qml.ui COMMAND es_qml_tests)
+# Capture QtTest's text file explicitly: on Windows Qt may not forward test output to CTest.
+add_test(NAME qml.ui COMMAND "${CMAKE_COMMAND}"
+  "-DTEST_EXE=$<TARGET_FILE:es_qml_tests>"
+  "-DTEST_LOG=${CMAKE_CURRENT_BINARY_DIR}/qml-ui.log"
+  -P "${CMAKE_CURRENT_SOURCE_DIR}/run_qml_test.cmake")
 set_tests_properties(qml.ui PROPERTIES
   LABELS "fast;qml"
   ENVIRONMENT "QT_QPA_PLATFORM=offscreen"

@@ -5,6 +5,56 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: wbudowanie panelu admina w `es-server.exe` (jedna aplikacja, tryb `--headless`) (2026-12-17)
+
+1. **Jedna aplikacja `es-server.exe` (`server/main/CMakeLists.txt`, `server/main/main.cpp`, `server/main/include/es/srv/main/server.hpp`, `server/main/src/server.cpp`):**
+   - Gdy build obejmuje Qt6 (`TARGET es_admin_ui`), `es-server.exe` domyślnie uruchamia serwer w wątku w tle (z synchronizacją gotowości potoku przed startem UI, tak aby połączenie panelu nastąpiło w < 0,1 s) i otwiera w tym samym procesie okno panelu `AdminMain.qml` (z zapisem logów Qt/wyjątków do `es-server-ui.log`).
+   - Flaga `--headless` uruchamia serwer bez okna GUI (dla testów, CI i uruchomienia w tle/usłudze); buildy bez Qt (np. Linux/serwerowe CI) działają w trybie headless bez zmian.
+   - Zamknięcie okna panelu sygnalizuje `stop` serwerowi i czeka na czyste zakończenie wątku serwera (zapis bazy i zamknięcie połączeń).
+2. **Widoczność zadań housekeeping i testy regresji (`server/main/tests/`, `cmake/EsPackage.cmake`):**
+   - W oknie panelu (`JobBar` / `Zadania`) widoczne są bieżące zadania housekeeping (`gc`, `gog_verify`, `gog_library_refresh`, `gog_check`, `rom_index`).
+   - Naprawa ucinania napisów w `ActionButton.qml` (`Math.ceil(label.implicitWidth + size * 2.4)` — usunięcie błędu zaokrąglenia ułamkowego `elide`) oraz szersza karta `GogPage.qml` (`960 px`).
+   - Zbiorcze `JobStore::enqueue_batch` (1 transakcja SQLite zamiast ~1800 osobnych commitów przy `SPRAWDŹ WSZYSTKIE GRY`, czas < 10 ms) oraz opóźnienie wyświetlania `Czekam na serwer…` o 400 ms w `AdminState` (brak migania przy natychmiastowych akcjach).
+   - Pakowanie (`cmake/EsPackage.cmake`): wdrożenie Qt DLL/pluginów/`qt.conf` także dla `es-server.exe`.
+   - Testy regresji: start/stop serwera z callbackiem gotowości (`--headless` + brak regresji w `es_srv_*`, `es_admin`, `qml.ui`).
+
+**Czego NIE dotyka:** Etapu 6a (Steam), kontraktu HTTP/OpenAPI dla klientów, formatu bazy SQLite ani istniejącego `es-admin-cli.exe`.
+
+### Plan: jedno spójne sprawdzanie magazynu i aktualizacji GOG (2026-12-17)
+
+1. **Jedno sprawdzanie w zakładce Aktualizacje (`server/gog`, `server/infra`, `admin/ui`):**
+   - `GogSync::sync(gog_check)` sprawdza stan weryfikacji magazynu (`gog_verify.scanned_at`):
+     - jeśli magazyn GOG nie był jeszcze nigdy zweryfikowany (`scanned_at IS NULL`), kolejkuje najpierw `gog_verify` (z wyższym priorytetem, żeby wykonało się jako pierwsze), a po nim alfabetycznie `gog_check` dla wszystkich posiadanych gier,
+     - przy kolejnych uruchomieniach (`scanned_at IS NOT NULL`) pomija pełny skan 4 TB dysku i robi wyłącznie szybkie sprawdzenie po manifestach GOG (nowo pobierane chunki są już weryfikowane sumą kontrolną przy atomowym zapisie w `gog_ingest`).
+   - Usunięcie osobnego przycisku `SPRAWDŹ MAGAZYN` z zakładki `GOG` (jedna spójna funkcja sprawdzania w zakładce `Aktualizacje`); raportowanie postępu w `GogVerify::scan()` od razu na starcie (`0 z 256`) oraz co ~1 s wewnątrz podkatalogu podczas weryfikacji plików (plus równoległe 4 wątki dla `micro_content`), żeby pasek postępu w `JobBar` przesuwał się na żywo.
+2. **Wyliczanie planu aktualizacji z manifestów podczas `gog_check` (`server/infra`, `server/gog`, `libs/api`, `admin`):**
+   - Nowa migracja SQLite: kolumny `plan_download_bytes`, `plan_reused_bytes`, `plan_total_bytes` (opcjonalne) w `gog_products` oraz opcjonalne pola `download_bytes`, `reused_bytes` w DTO `GogGame` (`libs/api`).
+   - Podczas `gog_check` (kolejno tytułami A→Z; równolegle w obrębie depotów/chunków tej samej gry przez transport `gog_cdn` bez blokady `allowed_hosts` z `gog_http`): pobranie lekkiego manifestu/repozytorium buildu i porównanie listy chunków z tabelą `chunk_md5c` w SQLite oraz fizyczną obecnością pliku w magazynie GOG (`chunks/<ab>/<cd>/<md5c>`) → zapis `plan_download_bytes`, `plan_reused_bytes`, `plan_total_bytes`.
+   - Wyświetlanie tych wartości w kolumnach `DO POBRANIA`, `PONOWNIE UŻYTE`, `ROZMIAR` w `UpdatesPage.qml` (oraz sumaryczny rozmiar planu w nagłówku), a także wyraźnego paska postępu i etapu (`gog_verify` / `gog_check`, w tym `progressText`) oraz przycisku `WERYFIKUJ MAGAZYN` w trakcie sprawdzania.
+3. **Testy regresji:** testy `GogSync` (pierwsze uruchomienie kolejkuje `gog_verify` przed `gog_check`, drugie pomija `gog_verify`; wyliczanie `plan_download_bytes`/`plan_reused_bytes` z manifestu) oraz testy `dto` i `tst_admin.qml`.
+
+**Czego NIE dotyka:** Etapu 6a (Steam), logiki emulacji 6b, istniejącego atomowego zapisu i weryfikacji SHA-256/MD5 chunków w `ContentStore`/`GogIngest` ani formatu plików w magazynie.
+
+### Plan: /global-code-audit — systemowe naprawy współbieżności, kontraktów 6b-6, UI i pakowania (2026-12-17)
+
+1. **Współbieżność i cykl życia zadań na serwerze (`GCA-01`, `GCA-06`, `GCA-07`, `GCA-08`, `GCA-09`):**
+   - `ContentStore::lease_stored` (dzierżawa `chunk.sha256` i `sfc_parts` pod `DbLock` przed `DbLock::unlocked` w `PackageService::chunk` oraz dla `GogIngest::chunks()` w `std::async`); weryfikacja stanu `running` przed publikacją w `GogIngest` oraz obsługa aktywnego `pending_` przy `GogSync::game_action(..., remove)`.
+   - Licznik generacji w `GogAuth`, zapobiegający nadpisaniu `disconnect()`/`finish()` przez kończące się `access_token()`.
+   - Strażniki stanu `running` w `JobStore::set_progress`/`set_checkpoint`, obsługa usuniętego zadania w `JobExecutor::run_one` i `EventHub::jobs_tick`, spójność `gog_adoption` przy anulowaniu `gog_adopt`.
+   - Overlapped `PipeClient` + `stop_event` w `PipeClient::Events::Impl::~Impl()`, usuwający ryzyko zakleszczenia `reader.join()`.
+2. **Zadanie `rom_index`, `RuntimeService` i trasy HTTP `6b-6` (`GCA-05`, `GCA-10`, `GCA-03`):**
+   - Dodanie `rom_index` do `AdminConfig::runnable_jobs`, odrzucenie pustego `target`, uwalnianie `DbLock` na etap I/O/hashing w `rom_indexer` oraz zapis `library_roots.last_scan_at`.
+   - Respektowanie preferencji konta, ukrytych tagów i resetu `variant_id: null` w `RuntimeService`; dostosowanie 5 tras HTTP `6b-6` do ścisłej walidacji i schematów `RuntimeSet` / `AccountPreferences`.
+3. **UI Admin i Klient (`GCA-02`, `GCA-11`..`GCA-16`):**
+   - Naprawa stanu `not_ingested` i czyszczenia błędów w `UpdatesPage.qml`, akcja `POBIERZ` dla `update_available`/`failed` w `AdminMain.qml`, nawigacja klawiaturą w `UpdatesPage` i polach Google OAuth, `SmoothWheel::stop()` / `DataTable::resetScroll()`, `elide: Text.ElideRight` w nagłówkach `DataTable.qml` i szersze kolumny `UpdatesPage.qml`, dialog `"variant"` w `GameDetails.qml`.
+   - W `AdminState` / `AdminClient` / `dto.cpp`: blokada rekurencji `connectTo -> refresh -> connectTo` (`0xc00000fd`), ograniczenie odświeżania `goggames`/`gogextras` przy `gog_check`, limit `parse_job_page` 16 MiB, `valid_job_detail` ≤ 4096 B, drukowalne `valid_job_phase` ≤ 128 B oraz kod `502` z polem/powodem przy błędzie kontraktu.
+   - W `GogStore` / `GogSync`: alfabetyczne kolejkowanie `gog_check` (`owned_games_by_title`) i zwracanie ostatniego `build_id` z `gog_builds_seen` w `/api/v1/admin/gog/games` dla gier bez `current_build_id`.
+4. **Pakowanie i `es-extract` (`GCA-17`, `GCA-18`):**
+   - Dodanie `es-extract`, `server/data/*.json` oraz `qt.conf` (`Plugins = plugins`, `QmlImports = qml` dla `serwer` i `klient`) do `EsPackage.cmake` / `server/main/CMakeLists.txt`; zastąpienie własnego `safe_join` przez `es::common::safe_rel` oraz `wmain` na Windows w `server/helpers/extract/main.cpp`.
+5. **Testy regresji i re-audyt Fazy 8** dla wszystkich powyższych obszarów.
+
+**Czego NIE dotyka:** Etapu 6a (Steam), wzorca `GameKey` z `docs/api/openapi.yaml` (`emu:*` odłożone na Etap 6b-8 zgodnie z planem), pełnego flow WebPortal/OAuth Google ani istniejących sekretów DPAPI.
+
 ### Plan: płynne przewijanie list, czyszczenie kolejki zadań, zakładka Aktualizacje (układ GogGui) i przesuwanie harmonogramu (2026-12-17)
 
 Pakiet poprawek UX i harmonogramu (dodany do PR #133 na prośbę użytkownika):

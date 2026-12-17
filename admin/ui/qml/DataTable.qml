@@ -43,6 +43,7 @@ FocusScope {
     }
 
     function syncModel(arr) {
+        if (!visible) return
         var n = arr ? arr.length : 0
         if (rowModel.count > n) {
             rowModel.remove(n, rowModel.count - n)
@@ -51,7 +52,11 @@ FocusScope {
             var r = arr[i]
             var k = keyOf(r)
             var rk = k === undefined ? ("idx:" + i) : String(k)
-            var sg = JSON.stringify(r)
+            var sg = rk + "|" + (r.state || "") + "|" + (r.stateText || "") + "|" + (r.planState || "")
+                     + "|" + (r.progressText || "") + "|" + (r.build || "") + "|" + (r.note || "")
+                     + "|" + (r.title || "") + "|" + (r.game || "") + "|" + (r.name || "")
+                     + "|" + (r.value === undefined ? "" : r.value)
+                     + "|" + (r.fraction === undefined ? "" : r.fraction)
             if (i < rowModel.count) {
                 var cur = rowModel.get(i)
                 if (cur.rowKey !== rk || cur.sig !== sg) {
@@ -63,6 +68,15 @@ FocusScope {
         }
     }
 
+    function resetScroll() {
+        wheel.stop()
+        view.contentY = view.originY
+        currentRow = 0
+        currentAction = 0
+    }
+
+    onVisibleChanged: if (visible) syncModel(rows)
+
     // Odświeżenie (widoczna sekcja co 2 s, 5c-25) aktualizuje ListModel w miejscu bez niszczenia delegatów
     // i nie przerywa aktywnego przewijania; miejsce przewinięcia zostaje zachowane.
     onRowsChanged: {
@@ -72,7 +86,7 @@ FocusScope {
             if (keyOf(rows[i]) === currentKey) { found = i; break }
         }
         restoring = true
-        syncModel(rows)
+        if (visible) syncModel(rows)
         currentRow = found >= 0 ? found : Math.min(currentRow, Math.max(0, rows.length - 1))
         restoring = false
         currentKey = keyOf(rows[currentRow])
@@ -117,6 +131,7 @@ FocusScope {
                 color: Theme.accentPixel
                 font.family: Theme.pixelFont
                 font.pixelSize: 11
+                elide: Text.ElideRight
                 textFormat: Text.PlainText
             }
         }
@@ -229,6 +244,7 @@ FocusScope {
         MouseArea {
             anchors.fill: parent
             onClicked: (mouse) => {
+                wheel.stop()
                 var page = mouse.y < handle.y ? -view.height : mouse.y > handle.y + handle.height ? view.height : 0
                 view.contentY = Math.max(view.originY, Math.min(view.contentY + page,
                                          view.originY + view.contentHeight - view.height))
@@ -244,10 +260,11 @@ FocusScope {
                 id: drag
                 anchors.fill: parent
                 property real grab: 0
-                onPressed: (mouse) => { grab = mouse.y }
+                onPressed: (mouse) => { wheel.stop(); grab = mouse.y }
                 onPositionChanged: (mouse) => {
                     var room = scrollTrack.height - handle.height
                     if (room <= 0) return
+                    wheel.stop()
                     var y = Math.max(0, Math.min(room, handle.y + mouse.y - grab))
                     view.contentY = view.originY + (view.contentHeight - view.height) * y / room
                 }
