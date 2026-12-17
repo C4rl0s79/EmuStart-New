@@ -353,7 +353,7 @@ app::JobStep GogSync::check(app::JobContext& ctx) {
         if (plan_chunks) {
             std::int64_t dl_bytes = 0;
             std::int64_t reused_bytes = 0;
-            auto chk = db_->prepare("SELECT 1 FROM chunks WHERE md5c = ?1 LIMIT 1");
+            auto chk = db_->prepare("SELECT 1 FROM chunk_md5c WHERE md5c = ?1 LIMIT 1");
             if (chk) {
                 for (const auto& entry : *plan_chunks) {
                     const auto& md5c = entry.first;
