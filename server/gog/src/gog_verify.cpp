@@ -168,6 +168,9 @@ JobStep GogVerify::step(app::JobContext& ctx) {
 
 JobStep GogVerify::scan(app::JobContext& ctx, int dir, std::int64_t files, std::int64_t bytes) {
     if (dir < kDirs) {
+        if (dir == 0) {
+            std::ignore = ctx.set_progress(0, kDirs, "scan");
+        }
         const fs::path root = *store_->gog_root() / "chunks" / dir_name(dir);
         // Lista katalogu bez blokady bazy; pliki o nazwie innej niż MD5 (np. `.tmp`) pomijane.
         std::vector<Listed> listed = app::DbLock::unlocked([&] {
