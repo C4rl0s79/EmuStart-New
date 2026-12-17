@@ -29,14 +29,24 @@ constexpr std::size_t kPlanParallelDepots = 4;
 constexpr std::string_view kGogMetaBase = "https://cdn.gog.com/content-system/v2/meta/";
 
 std::optional<std::map<crypto::Md5Digest, std::uint64_t>> fetch_v2_plan_chunks(
-    GogApi& api, const std::string& meta_url) {
-    const auto meta_res = api.get(meta_url);
-    if (!meta_res) {
+    const GogTransport& cdn, const std::string& meta_url) {
+    const auto fetch = [&](const std::string& url) -> std::optional<std::string> {
+        net::PublicRequest req;
+        req.method = boost::beast::http::verb::get;
+        req.url = url;
+        const auto res = cdn(req);
+        if (!res || res->result_int() != 200) {
+            return std::nullopt;
+        }
+        return res->body();
+    };
+    const auto meta_body = fetch(meta_url);
+    if (!meta_body) {
         return std::nullopt;
     }
     const auto meta_doc = decode_document(
-        std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(meta_res->body().data()),
-                                      meta_res->body().size()),
+        std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(meta_body->data()),
+                                      meta_body->size()),
         kMaxMetaBytes);
     if (!meta_doc) {
         return std::nullopt;
@@ -60,14 +70,14 @@ std::optional<std::map<crypto::Md5Digest, std::uint64_t>> fetch_v2_plan_chunks(
         futs.reserve(end - base);
         for (std::size_t i = base; i < end; ++i) {
             const std::string url = urls[i];
-            futs.push_back(std::async(std::launch::async, [&api, url]() -> GogResult<DepotContent> {
-                const auto r = api.get(url);
-                if (!r) {
-                    return std::unexpected(r.error());
+            futs.push_back(std::async(std::launch::async, [&fetch, url]() -> GogResult<DepotContent> {
+                const auto body = fetch(url);
+                if (!body) {
+                    return std::unexpected(api::ErrorCode::internal);
                 }
                 const auto doc = decode_document(
-                    std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(r->body().data()),
-                                                  r->body().size()),
+                    std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(body->data()),
+                                                  body->size()),
                     kMaxDepotManifestBytes);
                 if (!doc) {
                     return std::unexpected(doc.error());
@@ -338,9 +348,9 @@ app::JobStep GogSync::check(app::JobContext& ctx) {
     if (auto r = store_.record_check(pid, list, picked, ctx.now(), error); !r) {
         return retry("baza: " + r.error().message);
     }
-    if (picked != nullptr && picked->generation == 2 && !picked->link.empty()) {
+    if (picked != nullptr && picked->generation == 2 && !picked->link.empty() && cdn_transport_) {
         const auto plan_chunks =
-            app::DbLock::unlocked([&] { return fetch_v2_plan_chunks(*api_, picked->link); });
+            app::DbLock::unlocked([&] { return fetch_v2_plan_chunks(cdn_transport_, picked->link); });
         if (plan_chunks) {
             std::int64_t dl_bytes = 0;
             std::int64_t reused_bytes = 0;

@@ -54,6 +54,8 @@ public:
     [[nodiscard]] bool ingest_ready() const { return ingest_ready_ && ingest_ready_(); }
     // 5a-9: `gog_check` odświeża opisy gry w bibliotece starsze niż 7 dni.
     void set_library(GogLibrary* library) noexcept { library_ = library; }
+    // Transport CDN (`*.gog.com`, `gog-cdn.gcdn.co`) do równoległego pobierania manifestów planu.
+    void set_cdn_transport(GogTransport cdn) { cdn_transport_ = std::move(cdn); }
 
     // Wołany z pętli zadań dowolnie często; pracuje najwyżej raz na `kTickMs` i tylko przy koncie
     // `connected`.
@@ -105,6 +107,7 @@ private:
     std::function<bool()> ingest_ready_;
     std::function<bool()> prepare_store_;
     GogLibrary* library_ = nullptr;
+    GogTransport cdn_transport_;
     infra::ContentStore* content_ = nullptr;
 };
 

@@ -361,6 +361,7 @@ struct Server::Impl {
             std::cerr << "es-server: brak es-imgdec.exe obok es-server.exe — grafiki GOG nie są pobierane\n";
         }
         gog_sync->set_library(gog_library.get());
+        gog_sync->set_cdn_transport([this](const net::PublicRequest& r) { return gog_cdn->send(r); });
         gog_ingest->set_library(gog_library.get());
         executor.on(api::ServerJobKind::gog_ingest,
                     InBackground{[this](app::JobContext& c) { return gog_ingest->ingest(c); }});

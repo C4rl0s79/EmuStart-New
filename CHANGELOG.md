@@ -14,7 +14,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
    - Usunięcie osobnego przycisku `SPRAWDŹ MAGAZYN` z zakładki `GOG` (jedna spójna funkcja sprawdzania w zakładce `Aktualizacje`).
 2. **Wyliczanie planu aktualizacji z manifestów podczas `gog_check` (`server/infra`, `server/gog`, `libs/api`, `admin`):**
    - Nowa migracja SQLite: kolumny `plan_download_bytes`, `plan_reused_bytes`, `plan_total_bytes` (opcjonalne) w `gog_products` oraz opcjonalne pola `download_bytes`, `reused_bytes` w DTO `GogGame` (`libs/api`).
-   - Podczas `gog_check` (kolejno tytułami A→Z; równolegle w obrębie depotów/chunków tej samej gry): pobranie lekkiego manifestu/repozytorium buildu i porównanie listy chunków z tabelą `chunks` w SQLite (bez czytania plików z dysku) → zapis `plan_download_bytes`, `plan_reused_bytes`, `plan_total_bytes`.
+   - Podczas `gog_check` (kolejno tytułami A→Z; równolegle w obrębie depotów/chunków tej samej gry przez transport `gog_cdn` bez blokady `allowed_hosts` z `gog_http`): pobranie lekkiego manifestu/repozytorium buildu i porównanie listy chunków z tabelą `chunks` w SQLite (bez czytania plików z dysku) → zapis `plan_download_bytes`, `plan_reused_bytes`, `plan_total_bytes`.
    - Wyświetlanie tych wartości w kolumnach `DO POBRANIA`, `PONOWNIE UŻYTE`, `ROZMIAR` w `UpdatesPage.qml` (oraz sumaryczny rozmiar planu w nagłówku), a także wyraźnego paska postępu i etapu (`gog_verify` / `gog_check`, w tym `progressText`) w trakcie sprawdzania.
 3. **Testy regresji:** testy `GogSync` (pierwsze uruchomienie kolejkuje `gog_verify` przed `gog_check`, drugie pomija `gog_verify`; wyliczanie `plan_download_bytes`/`plan_reused_bytes` z manifestu) oraz testy `dto` i `tst_admin.qml`.
 
