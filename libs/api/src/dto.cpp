@@ -942,8 +942,10 @@ bool valid_job_target(std::string_view s) noexcept {
     return digits || name;
 }
 bool valid_job_phase(std::string_view s) noexcept {
-    return !s.empty() && s.size() <= 32 &&
-           std::ranges::all_of(s, [](char c) { return (c >= 'a' && c <= 'z') || c == '_'; });
+    return s.size() <= 128 && std::ranges::none_of(s, [](char c) {
+               const auto u = static_cast<unsigned char>(c);
+               return u < 0x20U || u == 0x7FU;
+           });
 }
 bool valid_job_detail(std::string_view s) noexcept {
     return s.size() <= 4096;
