@@ -107,6 +107,14 @@ class AdminWorker : public QObject {
     Q_OBJECT
 public:
     void connectTo(const std::wstring& pipe, const std::filesystem::path& image) {
+        if (connecting_) {
+            return;
+        }
+        connecting_ = true;
+        struct Reset {
+            bool& flag;
+            ~Reset() { flag = false; }
+        } reset{connecting_};
         pipe_ = pipe;
         image_ = image;
         auto c = AdminClient::connect(pipe, image);
@@ -118,13 +126,16 @@ public:
         emit connected();
         for (const char* s : {"requests", "users", "codes", "devices", "jobs", "settings", "secrets", "gog",
                               "roots", "goggames", "gogextras"}) {
+            if (!client_) {
+                break;  // połączenie zerwane w trakcie ładowania — bez rekurencji connectTo -> refresh
+            }
             refresh(QString::fromLatin1(s));
         }
     }
 
     void refresh(const QString& section) {
         if (!client_) {
-            if (!pipe_.empty()) {
+            if (!connecting_ && !pipe_.empty()) {
                 connectTo(pipe_, image_);  // po udanym połączeniu odświeża wszystkie sekcje
             }
             return;
@@ -398,6 +409,7 @@ public:
     std::unique_ptr<AdminClient> client_;
     std::wstring pipe_;
     std::filesystem::path image_;
+    bool connecting_ = false;
 
     void logo(const QString& product_id) {
         QByteArray bytes;
