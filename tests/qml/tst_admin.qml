@@ -280,7 +280,14 @@ TestCase {
                                             state: "ingested", stateText: "pobrana"}])
         var table = findChild(win.contentItem, "table_goggames")
         verify(table !== null)
+        // Hidden tables intentionally do not receive data.
+        verify(!table.visible)
+        compare(table.rows.length, 0)
+        win.section = win.sections.findIndex(function (s) { return s.key === "goggames" })
+        tryVerify(function () { return table.visible })
+        tryCompare(table.list, "count", 1)
         compare(table.rows.length, 1)
+        compare(table.rows[0].productId, "1207664663")
         compare(table.columns.length, 5)
         compare(table.columns[0].label, "Tytuł")
         AdminState.setSection("goggames", [])
@@ -292,10 +299,15 @@ TestCase {
             many.push({title: "G" + i, productId: String(i), build: "—", size: "—", state: "not_ingested",
                        stateText: "nie pobrana", downloaded: false})
         AdminState.setSection("goggames", many)
+        win.section = win.sections.findIndex(function (s) { return s.key === "goggames" })
         var table = findChild(win.contentItem, "table_goggames")
+        tryVerify(function () { return table.visible })
+        tryCompare(table.list, "count", 60)
         table.currentRow = 40
+        compare(table.rows[table.currentRow].productId, "40")
         AdminState.setSection("goggames", many.slice())  // odświeżenie: ta sama gra wybrana
         compare(table.currentRow, 40)
+        compare(table.rows[table.currentRow].productId, "40")
         AdminState.setSection("goggames", [])
     }
 
