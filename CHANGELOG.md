@@ -5,6 +5,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: wyliczanie planu aktualizacji (`DO POBRANIA`, `PONOWNIE UŻYTE`, `ROZMIAR`) dla gier GOG Generation 1 (2026-12-18)
+
+1. **Obsługa buildów GOG V1 w `GogSync::check()` (`server/gog/src/gog_sync.cpp`):**
+   - Dotychczas `GogSync::check()` wyliczał `plan_download_bytes`, `plan_reused_bytes` i `plan_total_bytes` wyłącznie dla `picked->generation == 2`, przez co wszystkie gry GOG Generation 1 (4-cyfrowy `build_id`, np. `4431`, `9211`, `1261`) wyświetlały `—` w tabeli `Aktualizacje`.
+   - Dla `picked->generation == 1` pobieramy `repository.json` z `picked->link` przez `cdn_transport_`, parsujemy przez istniejące `parse_v1_repository` + `parse_meta` + `parse_v1_manifest` (wspólny kod `gog_cdn`), sumujemy rozmiar plików `V1File::size` (deduplikując po ścieżce) i zapisujemy `plan_download_bytes`, `plan_reused_bytes`, `plan_total_bytes` (gdy gra jest już pobrana z tym samym `build_id`: `reused = total, dl = 0`; w przeciwnym razie `dl = total, reused = 0`).
+2. **Testy regresji (`server/gog/tests/test_gog_sync.cpp`):** test wyliczania planu aktualizacji dla buildu GOG Generation 1.
+
+**Czego NIE dotyka:** Etapu 6a (Steam), logiki pobierania/konwersji V1 w `gog_ingest.cpp`, formatu bazy SQLite ani panelu QML.
+
 ### Plan: wbudowanie panelu admina w `es-server.exe` (jedna aplikacja, tryb `--headless`) (2026-12-17)
 
 1. **Jedna aplikacja `es-server.exe` (`server/main/CMakeLists.txt`, `server/main/main.cpp`, `server/main/include/es/srv/main/server.hpp`, `server/main/src/server.cpp`):**
