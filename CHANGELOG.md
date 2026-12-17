@@ -13,6 +13,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
    - Zamknięcie okna panelu sygnalizuje `stop` serwerowi i czeka na czyste zakończenie wątku serwera (zapis bazy i zamknięcie połączeń).
 2. **Widoczność zadań housekeeping i testy regresji (`server/main/tests/`, `cmake/EsPackage.cmake`):**
    - W oknie panelu (`JobBar` / `Zadania`) widoczne są bieżące zadania housekeeping (`gc`, `gog_verify`, `gog_library_refresh`, `gog_check`, `rom_index`).
+   - Naprawa ucinania napisów w `ActionButton.qml` (`Math.ceil(label.implicitWidth + size * 2.4)` — usunięcie błędu zaokrąglenia ułamkowego `elide`) oraz szersza karta `GogPage.qml` (`960 px`).
    - Pakowanie (`cmake/EsPackage.cmake`): wdrożenie Qt DLL/pluginów/`qt.conf` także dla `es-server.exe`.
    - Testy regresji: start/stop serwera z callbackiem gotowości (`--headless` + brak regresji w `es_srv_*`, `es_admin`, `qml.ui`).
 

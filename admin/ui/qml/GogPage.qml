@@ -69,7 +69,7 @@ FocusScope {
 
     Rectangle {
         id: card
-        width: Math.min(parent.width, 640)
+        width: Math.min(parent.width, 960)
         height: fields.implicitHeight + 32
         radius: 8
         color: Theme.surface

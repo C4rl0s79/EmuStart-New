@@ -13,7 +13,7 @@ Rectangle {
     property bool marked: false     // zaznaczenie z nawigacji rodzica (tabela, pasek akcji), gdy fokus ma rodzic
     signal activated()
 
-    implicitWidth: label.implicitWidth + size * 2.4
+    implicitWidth: Math.ceil(label.implicitWidth + size * 2.4) + 2
     implicitHeight: label.implicitHeight + size * 1.1
     radius: size * 0.4
     color: primary ? Theme.primary : Theme.secondary
