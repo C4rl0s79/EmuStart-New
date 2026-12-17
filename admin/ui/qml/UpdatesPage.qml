@@ -103,7 +103,7 @@ FocusScope {
             width: parent.width
             height: 6
             radius: 3
-            color: Theme.surface2
+            color: Theme.surface
             Rectangle {
                 height: parent.height
                 radius: 3
