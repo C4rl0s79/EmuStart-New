@@ -193,6 +193,23 @@ AdminResult<api::Job> AdminClient::job_action(std::int64_t job_id, api::ServerJo
     return parsed(api::parse_job(*body), "zadanie");
 }
 
+AdminResult<void> AdminClient::purge_jobs(bool cancel_queued, std::optional<api::ServerJobKind> kind) {
+    std::string path = "jobs";
+    std::string sep = "?";
+    if (cancel_queued) {
+        path += sep + "cancel_queued=1";
+        sep = "&";
+    }
+    if (kind) {
+        path += sep + "kind=" + std::string(api::to_string(*kind));
+    }
+    auto body = call(bhttp::verb::delete_, path, {}, 204);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return {};
+}
+
 AdminResult<api::SettingsView> AdminClient::settings() {
     auto body = call(bhttp::verb::get, "settings", {}, 200);
     if (!body) {

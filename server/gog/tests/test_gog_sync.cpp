@@ -624,3 +624,22 @@ TEST_CASE("GogSync 5c-1c: POBIERZ zaklada magazyn GOG, inne akcje nie", "[fast][
     CHECK(prepared == 2);
     CHECK(f.sync.ingest_ready());
 }
+
+TEST_CASE("GogSync: reczne sprawdzenie przesuwa next_check o ustawiony interwal", "[fast][gog]") {
+    Fixture f;
+    f.login();
+    f.refresh_library();
+    const std::int64_t t0 = f.clock + kDay;
+    f.clock = t0;
+    const auto res = f.sync.sync(es::api::GogSyncRequest{ServerJobKind::gog_check, std::nullopt});
+    REQUIRE(res.has_value());
+    REQUIRE_FALSE(res->job_ids.empty());
+    // Anulujemy zakolejkowane zadania ręczne i przesuwamy zegar o 2 dni (< domyślnych 7 dni):
+    // tick() nie powinien zakolejkować żadnych nowych gog_check, bo next_check przesunęło się o pełny
+    // interwał.
+    REQUIRE(f.jobs.cancel_kind(ServerJobKind::gog_check, t0 + 1).has_value());
+    f.clock = t0 + 2 * kDay;
+    REQUIRE(f.sync.tick(f.clock).has_value());
+    CHECK(f.col("SELECT COUNT(*) FROM jobs WHERE kind = 'gog_check' AND state IN ('queued','running')") ==
+          "0");
+}

@@ -132,6 +132,8 @@ public:
     Q_INVOKABLE void revokeDevice(qint64 deviceId);
     Q_INVOKABLE void startGc();
     Q_INVOKABLE void jobAction(qint64 jobId, const QString& action);
+    Q_INVOKABLE void purgeJobs(bool cancelQueued);
+    Q_INVOKABLE void cancelGogChecks();
     Q_INVOKABLE void setSetting(const QString& key, int value);
     // Sekrety serwera (DPAPI): zapis (wartość nie trafia do lastAction ani komunikatów) i usunięcie.
     Q_INVOKABLE void saveSecret(const QString& name, const QString& value);

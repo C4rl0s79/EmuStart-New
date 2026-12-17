@@ -48,6 +48,8 @@ public:
     [[nodiscard]] AdminResult<std::vector<api::Job>> jobs();
     [[nodiscard]] AdminResult<api::Job> start_job(api::ServerJobKind kind);
     [[nodiscard]] AdminResult<api::Job> job_action(std::int64_t job_id, api::ServerJobAction action);
+    [[nodiscard]] AdminResult<void> purge_jobs(bool cancel_queued = false,
+                                               std::optional<api::ServerJobKind> kind = std::nullopt);
 
     [[nodiscard]] AdminResult<api::SettingsView> settings();
     [[nodiscard]] AdminResult<api::SettingsView> set_setting(const std::string& key,

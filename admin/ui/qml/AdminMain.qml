@@ -20,12 +20,18 @@ Window {
         {key: "requests", label: "Zgłoszenia"}, {key: "users", label: "Konta"}, {key: "codes", label: "Kody"},
         {key: "devices", label: "Urządzenia"}, {key: "jobs", label: "Zadania"}, {key: "settings", label: "Ustawienia"},
         {key: "roots", label: "Biblioteka"}, {key: "gog", label: "GOG"}, {key: "goggames", label: "Gry GOG"},
-        {key: "gogextras", label: "Extras GOG"}]
+        {key: "gogextras", label: "Extras GOG"}, {key: "updates", label: "Aktualizacje"}]
     property var confirmRoot: -1  // USUŃ korzeń: drugie naciśnięcie potwierdza
     property var confirmAdopt: -1  // PRZEJMIJ archiwum GogGui: drugie naciśnięcie potwierdza
     property string confirmGame: ""  // USUŃ Z MAGAZYNU grę GOG: drugie naciśnięcie potwierdza
+    property bool showAllJobs: false
+    property bool confirmCancelQueue: false
 
-    function count(key) { return key === "gog" ? 0 : AdminState[key].length }
+    function count(key) {
+        if (key === "gog") return 0
+        if (key === "updates") return AdminState.goggames.length
+        return rowsFor(key).length
+    }
 
     // Wyszukiwanie gier po tytule: bez wielkości liter i polskich znaków; każde słowo w dowolnym miejscu tytułu.
     property string gameQuery: ""
@@ -37,7 +43,13 @@ Window {
     readonly property var pendingExtras: AdminState.gogextras.filter(function (x) { return x.pending })
     readonly property real pendingBytes: pendingExtras.reduce(function (s, x) { return s + Number(x.bytes) }, 0)
     function rowsFor(key) {
-        if (key === "gog") return []
+        if (key === "gog" || key === "updates") return []
+        if (key === "jobs") {
+            if (showAllJobs) return AdminState.jobs
+            return AdminState.jobs.filter(function (j) {
+                return j.state !== "cancelled" && j.state !== "completed"
+            })
+        }
         if (key === "gogextras") return onlyPending && pendingExtras.length > 0 ? pendingExtras : AdminState.gogextras
         if (key !== "goggames" || gameQuery.trim() === "") return AdminState[key]
         var words = fold(gameQuery).split(/\s+/).filter(function (w) { return w.length > 0 })
@@ -46,7 +58,10 @@ Window {
             return words.every(function (w) { return t.indexOf(w) >= 0 })
         })
     }
-    function page(i) { return root.sections[i].key === "gog" ? gogPage : pages.itemAt(i) }
+    function page(i) {
+        var k = root.sections[i].key
+        return k === "gog" ? gogPage : k === "updates" ? updatesPage : pages.itemAt(i)
+    }
 
     Rectangle {
         id: side
@@ -75,6 +90,8 @@ Window {
             currentIndex: root.section
             focus: true
             activeFocusOnTab: true
+            boundsBehavior: Flickable.StopAtBounds
+            SmoothWheel { target: nav }
             delegate: Rectangle {
                 required property var modelData
                 required property int index
@@ -148,12 +165,44 @@ Window {
             font.pixelSize: 24
         }
 
-        ActionButton {
-            id: tools
-            anchors.right: parent.right
+        ButtonRow {
+            id: jobsBar
+            objectName: "jobsBar"
             visible: root.sections[root.section].key === "jobs"
-            text: "URUCHOM GC"; primary: false; size: 13
-            onActivated: AdminState.startGc()
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: heading.bottom
+            anchors.topMargin: 12
+            height: visible ? implicitHeight : 0
+            spacing: 8
+
+            ActionButton {
+                objectName: "jobsToggleHistory"
+                text: root.showAllJobs ? "TYLKO AKTYWNE" : "POKAŻ ANULOWANE / ZAKOŃCZONE"
+                size: 13
+                onActivated: root.showAllJobs = !root.showAllJobs
+            }
+            ActionButton {
+                objectName: "jobsPurgeFinished"
+                text: "WYCZYŚĆ ZAKOŃCZONE I ANULOWANE"
+                size: 13
+                onActivated: { root.confirmCancelQueue = false; AdminState.purgeJobs(false) }
+            }
+            ActionButton {
+                objectName: "jobsCancelQueue"
+                text: root.confirmCancelQueue ? "POTWIERDŹ ANULOWANIE KOLEJKI" : "ANULUJ KOLEJKĘ"
+                size: 13
+                onActivated: {
+                    if (root.confirmCancelQueue) { AdminState.purgeJobs(true); root.confirmCancelQueue = false }
+                    else root.confirmCancelQueue = true
+                }
+            }
+            ActionButton {
+                id: tools
+                objectName: "jobsRunGc"
+                text: "URUCHOM GC"; primary: false; size: 13
+                onActivated: AdminState.startGc()
+            }
         }
 
         NewUserForm {
@@ -336,19 +385,32 @@ Window {
             onLeave: nav.forceActiveFocus()
         }
 
+        UpdatesPage {
+            id: updatesPage
+            objectName: "updatesPage"
+            visible: root.sections[root.section].key === "updates"
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: heading.bottom
+            anchors.topMargin: 16
+            anchors.bottom: parent.bottom
+            onLeave: nav.forceActiveFocus()
+        }
+
         Repeater {
             id: pages
             model: root.sections
             DataTable {
                 required property var modelData
                 required property int index
-                objectName: "table_" + modelData.key
-                visible: index === root.section && modelData.key !== "gog"
+                objectName: (modelData.key === "gog" || modelData.key === "updates") ? "" : "table_" + modelData.key
+                visible: index === root.section && modelData.key !== "gog" && modelData.key !== "updates"
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: (modelData.key === "users" ? newUser : modelData.key === "codes" ? newCode
                               : modelData.key === "roots" ? newRoot : modelData.key === "goggames" ? gameSearch
                               : modelData.key === "gogextras" ? extrasFilter
+                              : modelData.key === "jobs" ? jobsBar
                               : modelData.key === "settings" ? googleSecrets : heading).bottom
                 anchors.topMargin: 20
                 anchors.bottom: parent.bottom

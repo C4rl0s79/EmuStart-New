@@ -34,6 +34,7 @@ qt_add_qml_module(es_ui
     qml/LibraryTv.qml
     qml/Main.qml
     qml/SettingsScreen.qml
+    qml/SmoothWheel.qml
     qml/Theme.qml)
 # Czcionki marki (licencje OFL leżą obok i idą do dystrybucji razem z nimi).
 qt_add_resources(es_ui "es_ui_fonts"

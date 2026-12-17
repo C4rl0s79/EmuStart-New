@@ -237,3 +237,28 @@ TEST_CASE("JobStore: zadanie wstrzymane w trakcie paczki zostaje wstrzymane", "[
     CHECK_FALSE(store.requeue(id, 3).value());
     CHECK(state_of(store, id) == ServerJobState::paused);
 }
+
+TEST_CASE("JobStore: cancel_queued i purge_finished zachowuja zadanie running", "[fast][jobs]") {
+    Database db = migrated();
+    JobStore store(db);
+    const Id running_id = store.enqueue(ServerJobKind::gc, "r", 10, 0, 1).value();
+    REQUIRE(store.claim_due(1).value()->id == running_id);
+
+    const Id queued_check = store.enqueue(ServerJobKind::gog_check, "100", 0, 0, 2).value();
+    const Id queued_ingest = store.enqueue(ServerJobKind::gog_ingest, "200", 0, 0, 3).value();
+    const Id done_id = store.enqueue(ServerJobKind::rom_index, "1", 0, 0, 4).value();
+    REQUIRE(store.cancel(done_id, 5).value());
+
+    // Anuluje tylko queued/paused/retry_wait wskazanego rodzaju, nie rusza innych ani running.
+    CHECK(store.cancel_queued(10, ServerJobKind::gog_check).value() == 1);
+    CHECK(state_of(store, queued_check) == ServerJobState::cancelled);
+    CHECK(state_of(store, queued_ingest) == ServerJobState::queued);
+    CHECK(state_of(store, running_id) == ServerJobState::running);
+
+    // purge_finished usuwa tylko completed/cancelled/failed; queued i running zostają.
+    CHECK(store.purge_finished().value() == 2);
+    CHECK_FALSE(store.find(queued_check).value().has_value());
+    CHECK_FALSE(store.find(done_id).value().has_value());
+    CHECK(store.find(queued_ingest).value().has_value());
+    CHECK(store.find(running_id).value().has_value());
+}

@@ -248,6 +248,11 @@ public:
                                           {"stateText", state},
                                           {"canAdopt", can_adopt}});
             }
+        } else if (section == QStringLiteral("updates")) {
+            refresh(QStringLiteral("goggames"));
+            refresh(QStringLiteral("gog"));
+            refresh(QStringLiteral("jobs"));
+            return;
         } else if (section == QStringLiteral("goggames")) {
             auto r = client_->gog_games();
             if (!report(r))
@@ -261,6 +266,7 @@ public:
                     {"size", AdminState::sizeText(g.size.value_or(-1))},
                     {"state", state},
                     {"downloaded", g.build_id.has_value()},
+                    {"errorText", g.error ? qs(*g.error) : QString()},
                     {"stateText", AdminState::gogGameText(state, g.error ? qs(*g.error) : QString())}});
             }
         } else if (section == QStringLiteral("gogextras")) {
@@ -1101,8 +1107,49 @@ void AdminState::jobAction(qint64 jobId, const QString& action) {
     if (!a) {
         return;
     }
+    if (core_ != nullptr && *a == api::ServerJobAction::cancel) {
+        // Optymistycznie oznaczamy jako anulowane, żeby wiersz natychmiast zniknął z aktywnej kolejki.
+        for (QVariant& v : jobs_) {
+            QVariantMap m = v.toMap();
+            if (m.value(QStringLiteral("id")).toLongLong() == jobId) {
+                m.insert(QStringLiteral("state"), QStringLiteral("cancelled"));
+                v = m;
+                break;
+            }
+        }
+        decorateJobs();
+    }
     post([c = core_, jobId, act = *a] { c->act(c->client_->job_action(jobId, act), {"jobs"}); },
          QStringLiteral("jobAction:%1:").arg(jobId) + action);
+}
+
+void AdminState::purgeJobs(bool cancelQueued) {
+    if (core_ != nullptr) {
+        QVariantList kept;
+        for (const QVariant& v : jobs_) {
+            const QVariantMap m = v.toMap();
+            const QString st = m.value(QStringLiteral("state")).toString();
+            const bool fin = st == QStringLiteral("completed") || st == QStringLiteral("cancelled") ||
+                             st == QStringLiteral("failed");
+            const bool queued = st == QStringLiteral("queued") || st == QStringLiteral("paused") ||
+                                st == QStringLiteral("retry_wait");
+            if (!fin && !(cancelQueued && queued)) {
+                kept.push_back(v);
+            }
+        }
+        jobs_ = std::move(kept);
+        decorateJobs();
+    }
+    post([c = core_, cancelQueued] { c->act(c->client_->purge_jobs(cancelQueued), {"jobs"}); },
+         QStringLiteral("purgeJobs:%1").arg(cancelQueued ? 1 : 0));
+}
+
+void AdminState::cancelGogChecks() {
+    post(
+        [c = core_] {
+            c->act(c->client_->purge_jobs(true, api::ServerJobKind::gog_check), {"jobs", "goggames", "gog"});
+        },
+        QStringLiteral("cancelGogChecks"));
 }
 
 void AdminState::setSetting(const QString& key, int value) {

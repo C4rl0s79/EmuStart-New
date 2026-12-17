@@ -176,6 +176,7 @@ FocusScope {
                     contentHeight: sectionsColumn.implicitHeight
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
+                    SmoothWheel { target: flick }
                     Column {
                         id: sectionsColumn
                         width: flick.width
