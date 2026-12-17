@@ -24,7 +24,9 @@ if(TARGET es-client)
   install(TARGETS es-admin RUNTIME DESTINATION serwer COMPONENT serwer)
   install(PROGRAMS ${CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS} DESTINATION klient COMPONENT klient)
 
-  # Qt obok programu: DLL, wtyczki (platforma, obrazy) i moduły QML, które aplikacja importuje.
+  # Qt obok programu: DLL, wtyczki (platforma, obrazy), moduły QML oraz `qt.conf` wskazujący podkatalogi.
+  set(_es_qt_conf "${CMAKE_BINARY_DIR}/es-package-qt.conf")
+  file(WRITE "${_es_qt_conf}" "[Paths]\nPlugins = plugins\nQmlImports = qml\n")
   foreach(app IN ITEMS es-client es-admin)
     set(dir klient)
     set(component klient)
@@ -32,6 +34,7 @@ if(TARGET es-client)
       set(dir serwer)
       set(component serwer)
     endif()
+    install(FILES "${_es_qt_conf}" DESTINATION "${dir}" RENAME qt.conf COMPONENT ${component})
     qt6_generate_deploy_script(
       TARGET ${app}
       OUTPUT_SCRIPT deploy_script

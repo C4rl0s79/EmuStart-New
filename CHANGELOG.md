@@ -18,7 +18,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 3. **UI Admin i Klient (`GCA-02`, `GCA-11`..`GCA-16`):**
    - Naprawa stanu `not_ingested` i czyszczenia błędów w `UpdatesPage.qml`, akcja `POBIERZ` dla `update_available`/`failed` w `AdminMain.qml`, nawigacja klawiaturą w `UpdatesPage` i polach Google OAuth, `SmoothWheel::stop()` / `DataTable::resetScroll()`, dialog `"variant"` w `GameDetails.qml` oraz ochrona przed nadpisywaniem optymistycznego anulowania i pełniejsze `cancelGogChecks` w `AdminState`.
 4. **Pakowanie i `es-extract` (`GCA-17`, `GCA-18`):**
-   - Dodanie `es-extract` i `server/data/*.json` do `EsPackage.cmake` / `server/main/CMakeLists.txt`; zastąpienie własnego `safe_join` przez `es::common::safe_rel` oraz `wmain` na Windows w `server/helpers/extract/main.cpp`.
+   - Dodanie `es-extract`, `server/data/*.json` oraz `qt.conf` (`Plugins = plugins`, `QmlImports = qml` dla `serwer` i `klient`) do `EsPackage.cmake` / `server/main/CMakeLists.txt`; zastąpienie własnego `safe_join` przez `es::common::safe_rel` oraz `wmain` na Windows w `server/helpers/extract/main.cpp`.
 5. **Testy regresji i re-audyt Fazy 8** dla wszystkich powyższych obszarów.
 
 **Czego NIE dotyka:** Etapu 6a (Steam), wzorca `GameKey` z `docs/api/openapi.yaml` (`emu:*` odłożone na Etap 6b-8 zgodnie z planem), pełnego flow WebPortal/OAuth Google ani istniejących sekretów DPAPI.
