@@ -5,6 +5,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: domyślny start `es-server` bez pliku `es-server.json` (2026-12-17)
+
+`es-server.exe` uruchomiony pierwszy raz bez pliku `es-server.json` nie może kończyć działania błędem — ma wystartować z bezpieczną konfiguracją domyślną (`127.0.0.1:8443`, `data_dir` w podkatalogu `srv_data` obok pliku konfiguracyjnego) i czekać na konfigurację z `es-admin` po lokalnym pipe:
+1. `server/main/include/es/srv/main/config.hpp` i `src/config.cpp`: dodać `load_or_init_config(file)` (gdy plik nie istnieje, tworzy domyślny `es-server.json` i zwraca `ServerConfig`; gdy istnieje, deleguje do `load_config`).
+2. `server/main/main.cpp`: wywołać `load_or_init_config(config)` przy starcie.
+3. Podpięcie `ServerJobKind::rom_index` w `server/main/src/server.cpp` (`emu::index_rom_root`) oraz automatyczne kolejkowanie `rom_index` przy dodaniu katalogu `roms` w `AdminService::create_library_root`.
+4. `server/gog_adopt/src/gog_adopt.cpp`: pomijanie katalogu `chunks` w `cleanup()` (4 TB małych plików chunków nie zawiera `.tmp`/`.gogpart`) oraz wczesna weryfikacja synchronizacji listy gier GOG.
+5. Test jednostkowy w `server/main/tests/test_config.cpp` (lub `test_server.cpp`) dla `load_or_init_config`.
+
+**Czego NIE dotyka:** `parse_config` / `load_config` (istniejące kontrakty walidacji pozostają bez zmian), Etapu 6a, klienta.
+
+**Wykonanie (2026-12-17):** Dodano `load_or_init_config` w `server/main/src/config.cpp` (wywoływane z `server/main/main.cpp`), podpięto `ServerJobKind::rom_index` -> `emu::index_rom_root` w `server/main/src/server.cpp` oraz automatyczne kolejkowanie `rom_index` w `AdminService::create_library_root` dla katalogów `roms`. Zweryfikowano: kompilacja Release `es-server`, `ctest -R es_srv_main` (7/7 PASS). Nie sprawdzono: E2E skanowania `Z:\ROMS\` na działającym serwerze (czeka na zakończenie bieżącego zadania GOG).
+
 ### Plan: 6b-7 — klient emulacji: EmuLauncher, EmuConfig, .m3u, tryb przenośny, polityka i deduplikacja ROM-ów (2026-12-17)
 
 Siódmy podetap Etapu 6b (ADR 0004, ADR 0017, ADR 0018, ADR 0021; port z `EmuStartNXT/emulators.py`, `emupolicy.py`, `launcher.py`):

@@ -57,7 +57,7 @@ int run(const std::vector<std::filesystem::path>& args) {
             return usage();
         }
     }
-    const auto cfg = es::srv::main::load_config(config);
+    const auto cfg = es::srv::main::load_or_init_config(config);
     if (!cfg) {
         std::cerr << "es-server: konfiguracja " << es::common::utf8_of(config) << ": " << cfg.error() << '\n';
         return 1;
