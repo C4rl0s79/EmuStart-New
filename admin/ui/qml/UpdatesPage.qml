@@ -140,11 +140,11 @@ FocusScope {
         anchors.bottomMargin: 12
         rows: page.filteredRows
         columns: [
-            {key: "title", label: "Gra", width: 280},
-            {key: "planState", label: "Stan", width: 220},
-            {key: "build", label: "Build", width: 140},
-            {key: "toDownload", label: "Do pobrania", width: 110},
-            {key: "reused", label: "Ponownie użyte", width: 125},
+            {key: "title", label: "Gra", width: 260},
+            {key: "planState", label: "Stan", width: 210},
+            {key: "build", label: "Build", width: 160},
+            {key: "toDownload", label: "Do pobrania", width: 130},
+            {key: "reused", label: "Ponownie użyte", width: 165},
             {key: "size", label: "Rozmiar", width: 100}
         ]
         actionsOnCurrentRow: true

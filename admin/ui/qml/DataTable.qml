@@ -131,6 +131,7 @@ FocusScope {
                 color: Theme.accentPixel
                 font.family: Theme.pixelFont
                 font.pixelSize: 11
+                elide: Text.ElideRight
                 textFormat: Text.PlainText
             }
         }
