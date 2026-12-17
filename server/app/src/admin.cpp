@@ -499,7 +499,9 @@ AdminResult<api::LibraryRoot> AdminService::create_library_root(const api::Libra
     }
     if (req.kind == api::LibraryRootKind::roms && jobs_ != nullptr) {
         const app::UnixMs now = now_();
-        (void)jobs_->enqueue(api::ServerJobKind::rom_index, std::to_string(*id), 0, now, now);
+        if (!jobs_->enqueue(api::ServerJobKind::rom_index, std::to_string(*id), 0, now, now)) {
+            return err(ErrorCode::internal);
+        }
     }
     auto all = roots_.list();
     if (!all) {
