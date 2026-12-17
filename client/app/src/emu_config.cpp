@@ -74,7 +74,7 @@ void replace_all(std::string& s, std::string_view from, std::string_view to) {
 }  // namespace
 
 std::string emu_family(std::string_view exe_name) {
-    const std::string stem = lower_ascii(to_utf8(std::filesystem::path(exe_name).stem()));
+    std::string stem = lower_ascii(to_utf8(std::filesystem::path(exe_name).stem()));
     for (const auto& e : kEmuArgs) {
         if (stem.find(e.family) != std::string::npos) {
             return std::string(e.family);
@@ -239,7 +239,10 @@ std::expected<void, std::string> apply_ini_overrides(
     auto flush_missing = [&](const std::string& sec) {
         if (auto it = want.find(sec); it != want.end()) {
             for (const auto& [k, v] : it->second) {
-                out.push_back(k + " = " + v);
+                std::string row = k;
+                row += " = ";
+                row += v;
+                out.push_back(std::move(row));
             }
             want.erase(it);
         }
@@ -282,7 +285,10 @@ std::expected<void, std::string> apply_ini_overrides(
         }
         out.push_back("[" + sec + "]");
         for (const auto& [k, v] : kvs) {
-            out.push_back(k + " = " + v);
+            std::string row = k;
+            row += " = ";
+            row += v;
+            out.push_back(std::move(row));
         }
     }
 
