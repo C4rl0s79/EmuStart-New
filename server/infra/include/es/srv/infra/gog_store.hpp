@@ -132,6 +132,7 @@ public:
     [[nodiscard]] DbResult<std::vector<std::string>> due_games(std::int64_t now, std::size_t limit);
     [[nodiscard]] DbResult<void> set_next_check(std::string_view product_id, std::int64_t at);
     [[nodiscard]] DbResult<std::vector<std::string>> owned_games();
+    [[nodiscard]] DbResult<std::vector<std::string>> owned_games_by_title();
     // Wynik sprawdzenia: buildy do `gog_builds_seen`; `picked` inny niż `current_build_id` → stan `new`
     // (do pobrania, 5a-4), o ile build nie ma już stanu.
     [[nodiscard]] DbResult<void> record_check(std::string_view product_id, std::span<const GogBuild> builds,

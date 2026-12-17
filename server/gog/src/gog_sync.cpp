@@ -517,7 +517,7 @@ GogResult<api::JobsCreated> GogSync::sync(const api::GogSyncRequest& req) {
         }
         targets = *req.product_ids;
     } else {
-        auto all = store_.owned_games();
+        auto all = store_.owned_games_by_title();
         if (!all) {
             return std::unexpected(api::ErrorCode::internal);
         }

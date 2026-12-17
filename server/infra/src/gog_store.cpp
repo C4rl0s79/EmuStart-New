@@ -195,7 +195,9 @@ DbResult<std::vector<GogGameRow>> GogStore::games(std::size_t limit) {
         "(SELECT MAX(CASE j.state WHEN 'queued' THEN 1 ELSE 2 END) FROM jobs j WHERE j.kind = 'gog_ingest' "
         " AND j.target = p.product_id AND j.state IN ('queued', 'running', 'paused', 'retry_wait')), "
         "EXISTS(SELECT 1 FROM gog_builds_seen b WHERE b.product_id = p.product_id AND b.state = 'new'), "
-        "p.download_choice IS 'never' "
+        "p.download_choice IS 'never', "
+        "(SELECT b.build_id FROM gog_builds_seen b WHERE b.product_id = p.product_id AND b.os = 'windows' "
+        " ORDER BY b.seen_at DESC LIMIT 1) "
         "FROM gog_products p WHERE p.owned = 1 AND p.kind = 'game' "
         "ORDER BY COALESCE(p.title, p.product_id) COLLATE NOCASE, p.product_id LIMIT ?1");
     ES_TRY(s);
@@ -210,8 +212,11 @@ DbResult<std::vector<GogGameRow>> GogStore::games(std::size_t limit) {
         GogGameRow g;
         g.product_id = s->column_text(0);
         g.title = s->column_text(1);
-        if (!s->column_is_null(2)) {
+        const bool has_current = !s->column_is_null(2);
+        if (has_current) {
             g.build_id = s->column_text(2);
+        } else if (!s->column_is_null(8)) {
+            g.build_id = s->column_text(8);
         }
         std::optional<std::string> error;
         if (!s->column_is_null(3) && !s->column_text(3).empty()) {
@@ -230,12 +235,12 @@ DbResult<std::vector<GogGameRow>> GogStore::games(std::size_t limit) {
         } else if (error) {
             g.state = St::failed;
             g.error = std::move(error);
-        } else if (s->column_int(7) != 0 && !g.build_id) {
+        } else if (s->column_int(7) != 0 && !has_current) {
             g.state = St::excluded;
         } else if (fresh_build) {
             g.state = St::update_available;
         } else {
-            g.state = g.build_id ? St::ingested : St::not_ingested;
+            g.state = has_current ? St::ingested : St::not_ingested;
         }
         out.push_back(std::move(g));
     }
@@ -438,6 +443,13 @@ DbResult<std::vector<std::string>> GogStore::owned_dlcs() {
 DbResult<std::vector<std::string>> GogStore::owned_games() {
     auto s = db_->prepare(
         "SELECT product_id FROM gog_products WHERE owned = 1 AND kind = 'game' ORDER BY product_id");
+    return ids(s);
+}
+
+DbResult<std::vector<std::string>> GogStore::owned_games_by_title() {
+    auto s = db_->prepare(
+        "SELECT product_id FROM gog_products WHERE owned = 1 AND kind = 'game' "
+        "ORDER BY COALESCE(title, product_id) COLLATE NOCASE, product_id");
     return ids(s);
 }
 
