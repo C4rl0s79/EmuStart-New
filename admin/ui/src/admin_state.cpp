@@ -464,6 +464,14 @@ AdminState::AdminState(QObject* parent) : QObject(parent) {
     jobs_flush_.setInterval(kJobsFlushMs);
     jobs_flush_.setSingleShot(true);
     connect(&jobs_flush_, &QTimer::timeout, this, &AdminState::flushJobs);
+    busy_delay_.setInterval(400);
+    busy_delay_.setSingleShot(true);
+    connect(&busy_delay_, &QTimer::timeout, this, [this] {
+        if (pending_ > 0 && busy_text_ != pending_busy_text_) {
+            busy_text_ = pending_busy_text_;
+            emit busyChanged();
+        }
+    });
 }
 
 void AdminState::showSection(const QString& section) {
@@ -1015,8 +1023,10 @@ void AdminState::post(F&& f, const QString& testAction, const QString& busyText)
         return;
     }
     ++pending_;
-    busy_text_ = busyText;
-    emit busyChanged();
+    pending_busy_text_ = busyText;
+    if (busy_text_.isEmpty() && !busy_delay_.isActive()) {
+        busy_delay_.start();
+    }
     QMetaObject::invokeMethod(
         core_,
         [this, c = core_, f = std::forward<F>(f)]() mutable {
@@ -1037,8 +1047,12 @@ void AdminState::post(F&& f, const QString& testAction, const QString& busyText)
                 this,
                 [this] {
                     if (--pending_ == 0) {
-                        busy_text_.clear();
-                        emit busyChanged();
+                        busy_delay_.stop();
+                        pending_busy_text_.clear();
+                        if (!busy_text_.isEmpty()) {
+                            busy_text_.clear();
+                            emit busyChanged();
+                        }
                     }
                 },
                 Qt::QueuedConnection);

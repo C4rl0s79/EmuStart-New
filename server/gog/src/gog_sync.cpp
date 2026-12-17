@@ -652,13 +652,30 @@ GogResult<api::JobsCreated> GogSync::sync(const api::GogSyncRequest& req) {
             out.job_ids.push_back(*vid);
         }
     }
-    for (const std::string& pid : targets) {
-        const auto id = jobs_->enqueue(api::ServerJobKind::gog_check, pid, kManualCheckPriority, now, now);
-        if (!id || !jobs_->raise_priority(*id, kManualCheckPriority) || !jobs_->run_now(*id, now) ||
-            !store_.set_next_check(pid, next_check)) {
+    const auto ids =
+        jobs_->enqueue_batch(api::ServerJobKind::gog_check, targets, kManualCheckPriority, now, now);
+    if (!ids) {
+        return std::unexpected(api::ErrorCode::internal);
+    }
+    out.job_ids.insert(out.job_ids.end(), ids->begin(), ids->end());
+    if (!req.product_ids) {
+        auto upd = db_->prepare("UPDATE gog_products SET next_check_at = ?1 WHERE owned = 1 AND kind = 'game'");
+        if (!upd || !upd->bind_int(1, next_check) || !upd->step()) {
             return std::unexpected(api::ErrorCode::internal);
         }
-        out.job_ids.push_back(*id);
+    } else {
+        auto tx = db_->begin();
+        if (!tx) {
+            return std::unexpected(api::ErrorCode::internal);
+        }
+        for (const std::string& pid : targets) {
+            if (!store_.set_next_check(pid, next_check)) {
+                return std::unexpected(api::ErrorCode::internal);
+            }
+        }
+        if (!tx->commit()) {
+            return std::unexpected(api::ErrorCode::internal);
+        }
     }
     return out;
 }

@@ -225,6 +225,8 @@ private:
     QTimer tick_;
     QTimer shown_tick_;
     QTimer jobs_flush_;
+    QTimer busy_delay_;
+    QString pending_busy_text_;
     QString shown_;
     QSet<qint64> locally_cancelled_jobs_;
     bool pending_jobs_activity_ = false;

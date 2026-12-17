@@ -14,6 +14,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 2. **Widoczność zadań housekeeping i testy regresji (`server/main/tests/`, `cmake/EsPackage.cmake`):**
    - W oknie panelu (`JobBar` / `Zadania`) widoczne są bieżące zadania housekeeping (`gc`, `gog_verify`, `gog_library_refresh`, `gog_check`, `rom_index`).
    - Naprawa ucinania napisów w `ActionButton.qml` (`Math.ceil(label.implicitWidth + size * 2.4)` — usunięcie błędu zaokrąglenia ułamkowego `elide`) oraz szersza karta `GogPage.qml` (`960 px`).
+   - Zbiorcze `JobStore::enqueue_batch` (1 transakcja SQLite zamiast ~1800 osobnych commitów przy `SPRAWDŹ WSZYSTKIE GRY`, czas < 10 ms) oraz opóźnienie wyświetlania `Czekam na serwer…` o 400 ms w `AdminState` (brak migania przy natychmiastowych akcjach).
    - Pakowanie (`cmake/EsPackage.cmake`): wdrożenie Qt DLL/pluginów/`qt.conf` także dla `es-server.exe`.
    - Testy regresji: start/stop serwera z callbackiem gotowości (`--headless` + brak regresji w `es_srv_*`, `es_admin`, `qml.ui`).
 

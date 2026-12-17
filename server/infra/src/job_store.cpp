@@ -203,6 +203,66 @@ DbResult<void> JobStore::raise_priority(Id id, int priority) {
     return run(s);
 }
 
+DbResult<std::vector<Id>> JobStore::enqueue_batch(api::ServerJobKind kind,
+                                                  std::span<const std::string> targets, int priority,
+                                                  UnixMs run_at, UnixMs now) {
+    std::vector<Id> out;
+    out.reserve(targets.size());
+    if (targets.empty()) {
+        return out;
+    }
+    const std::string_view kind_str = api::to_string(kind);
+    auto tx = db_->begin();
+    ES_TRY(tx);
+    auto find_s = db_->prepare(
+        "SELECT id FROM jobs WHERE kind = ?1 AND target = ?2 "
+        "AND state IN ('queued', 'running', 'paused', 'retry_wait') LIMIT 1");
+    ES_TRY(find_s);
+    auto ins_s = db_->prepare(
+        "INSERT INTO jobs(kind, target, state, priority, attempts, next_run_at, progress_done, "
+        "progress_total, created_at, updated_at) VALUES(?1, ?2, 'queued', ?3, 0, ?4, 0, 0, ?5, ?5)");
+    ES_TRY(ins_s);
+    auto prio_s = db_->prepare(
+        "UPDATE jobs SET priority = ?2 WHERE id = ?1 AND priority < ?2 "
+        "AND state IN ('queued', 'running', 'paused', 'retry_wait')");
+    ES_TRY(prio_s);
+    auto now_s = db_->prepare(
+        "UPDATE jobs SET next_run_at = ?2, updated_at = ?2 WHERE id = ?1 "
+        "AND state IN ('queued', 'retry_wait') AND next_run_at > ?2");
+    ES_TRY(now_s);
+    for (const std::string& target : targets) {
+        ES_TRY(find_s->reset());
+        ES_TRY(find_s->bind_text(1, kind_str));
+        ES_TRY(find_s->bind_text(2, target));
+        auto row = first_row(find_s);
+        ES_TRY(row);
+        if (*row) {
+            const Id id = find_s->column_int(0);
+            ES_TRY(find_s->reset());
+            ES_TRY(prio_s->reset());
+            ES_TRY(prio_s->bind_int(1, id));
+            ES_TRY(prio_s->bind_int(2, priority));
+            ES_TRY(run(prio_s));
+            ES_TRY(now_s->reset());
+            ES_TRY(now_s->bind_int(1, id));
+            ES_TRY(now_s->bind_int(2, now));
+            ES_TRY(run(now_s));
+            out.push_back(id);
+        } else {
+            ES_TRY(ins_s->reset());
+            ES_TRY(ins_s->bind_text(1, kind_str));
+            ES_TRY(ins_s->bind_text(2, target));
+            ES_TRY(ins_s->bind_int(3, priority));
+            ES_TRY(ins_s->bind_int(4, run_at));
+            ES_TRY(ins_s->bind_int(5, now));
+            ES_TRY(run(ins_s));
+            out.push_back(db_->last_insert_rowid());
+        }
+    }
+    ES_TRY(tx->commit());
+    return out;
+}
+
 DbResult<std::optional<std::string>> JobStore::checkpoint(Id id, std::string_view key) {
     auto s = db_->prepare("SELECT value FROM job_checkpoints WHERE job_id = ?1 AND key = ?2");
     ES_TRY(s);

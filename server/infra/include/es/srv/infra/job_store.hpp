@@ -58,6 +58,11 @@ public:
     [[nodiscard]] DbResult<void> run_now(domain::Id id, domain::UnixMs now);
     // Raise an active job priority without lowering an already explicit request.
     [[nodiscard]] DbResult<void> raise_priority(domain::Id id, int priority);
+    // Zbiorcze zakolejkowanie listy celów w jednej transakcji (deduplikacja + raise_priority + run_now).
+    [[nodiscard]] DbResult<std::vector<domain::Id>> enqueue_batch(api::ServerJobKind kind,
+                                                                  std::span<const std::string> targets,
+                                                                  int priority, domain::UnixMs run_at,
+                                                                  domain::UnixMs now);
 
     // Postęp `done`/`total` w jednostce rodzaju (events.md §4.7) i faza (puste = brak).
     // Czy inne zadanie niż `id` czeka do wykonania (`queued`/`retry_wait` z terminem ≤ `now`) — praca w tle
