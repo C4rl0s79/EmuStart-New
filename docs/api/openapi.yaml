@@ -1689,7 +1689,7 @@ components:
     SecretName:
       description: (C-2). Tokeny GOG nie są na tej liście.
       type: string
-      enum: [igdb_client_id, igdb_client_secret, steam_web_api_key, steamgriddb_api_key, github_token]
+      enum: [igdb_client_id, igdb_client_secret, steam_web_api_key, steamgriddb_api_key, github_token, google_client_id, google_client_secret]
     ServerJobAction:
       description: (C-2).
       type: string
