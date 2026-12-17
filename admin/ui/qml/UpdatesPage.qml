@@ -14,9 +14,15 @@ FocusScope {
     readonly property var gog: AdminState.gog
     readonly property int autoDownload: page.gog.autoDownload === undefined ? 2 : Number(page.gog.autoDownload)
     readonly property var activeChecks: visible ? AdminState.jobs.filter(function (j) {
-        return j.kind === "gog_check" && (j.state === "running" || j.state === "queued" || j.state === "retry_wait")
+        return (j.kind === "gog_check" || j.kind === "gog_verify")
+               && (j.state === "running" || j.state === "queued" || j.state === "retry_wait")
     }) : []
-    readonly property var runningCheck: activeChecks.length > 0 ? activeChecks[0] : null
+    readonly property var runningCheck: {
+        for (var i = 0; i < activeChecks.length; ++i) {
+            if (activeChecks[i].state === "running") return activeChecks[i]
+        }
+        return activeChecks.length > 0 ? activeChecks[0] : null
+    }
     readonly property int errorGames: visible ? AdminState.goggames.filter(function (g) { return g.state === "failed" }).length : 0
     readonly property var planRows: visible ? AdminState.goggames.map(function (g) {
         var st = String(g.state || "")
@@ -79,7 +85,10 @@ FocusScope {
         Text {
             visible: page.activeChecks.length > 0
             text: page.runningCheck
-                  ? "Sprawdzanie w toku (" + page.activeChecks.length + " w kolejce): " + (page.runningCheck.what || "")
+                  ? "Sprawdzanie w toku (" + page.activeChecks.length + " w kolejce): "
+                    + (page.runningCheck.what || "")
+                    + (page.runningCheck.progressText && page.runningCheck.progressText !== "—"
+                       ? "  ·  " + page.runningCheck.progressText : "")
                   : ""
             color: Theme.primary
             font.family: Theme.bodyFont
@@ -87,6 +96,28 @@ FocusScope {
             elide: Text.ElideRight
             width: parent.width
             textFormat: Text.PlainText
+        }
+
+        Rectangle {
+            visible: page.activeChecks.length > 0
+            width: parent.width
+            height: 6
+            radius: 3
+            color: Theme.surface2
+            Rectangle {
+                height: parent.height
+                radius: 3
+                color: Theme.primary
+                width: {
+                    if (!page.runningCheck) return 0
+                    var f = Number(page.runningCheck.fraction)
+                    if (f > 0 && f <= 1) return parent.width * f
+                    var total = page.planRows.length
+                    if (total > 0 && page.activeChecks.length <= total)
+                        return parent.width * Math.max(0.02, (total - page.activeChecks.length) / total)
+                    return parent.width * 0.05
+                }
+            }
         }
 
         ButtonRow {
