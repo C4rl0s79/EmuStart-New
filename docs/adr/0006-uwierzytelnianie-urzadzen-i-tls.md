@@ -37,3 +37,4 @@
 ## Historia zmian
 - 2026-11-25: pierwsza wersja.
 - 2026-11-25 (rewizja): login i hasło zawsze przy rejestracji (Q1); `poll_secret`, kod 65 bit, limity per login i kod, limit zgłoszeń; semafor argon2; sprawdzanie unieważnienia przy każdym żądaniu; pin SPKI sprawdzany przed wysłaniem sekretów; `device_token` w pliku DPAPI w katalogu klienta zamiast systemowego magazynu poświadczeń; bootstrap admina w panelu lokalnym; usunięte prawa per konto; step-up (O-6) zastąpiony administracją lokalną.
+- 2026-12-17 (rewizja, decyzja użytkownika): przywrócenie opcjonalnej ścieżki zaproszeń z `EmuStartNXT` (e-mail Google + wbudowany WebPortal z Google OAuth i generowaniem jednorazowego linku `esn-enroll:` dla klienta bez znajomości IP) obok obecnego loginu i hasła. Dane Google OAuth (`google_client_id`, `google_client_secret`) są przechowywane wyłącznie w `SecretStore` (Windows DPAPI) i nigdy nie są odsyłane przez API.

@@ -114,8 +114,8 @@ public:
         }
         client_ = std::make_unique<AdminClient>(std::move(*c));
         emit connected();
-        for (const char* s : {"requests", "users", "codes", "devices", "jobs", "settings", "gog", "roots",
-                              "goggames", "gogextras"}) {
+        for (const char* s : {"requests", "users", "codes", "devices", "jobs", "settings", "secrets", "gog",
+                              "roots", "goggames", "gogextras"}) {
             refresh(QString::fromLatin1(s));
         }
     }
@@ -202,6 +202,14 @@ public:
                                           {"max", spec.max},
                                           {"def", spec.def},
                                           {"range", QStringLiteral("%1–%2").arg(spec.min).arg(spec.max)}});
+            }
+        } else if (section == QStringLiteral("secrets")) {
+            auto r = client_->secrets();
+            if (!report(r))
+                return;
+            for (const auto& st : r->items) {
+                out.push_back(
+                    QVariantMap{{"name", qs(std::string(api::to_string(st.name)))}, {"set", st.set}});
             }
         } else if (section == QStringLiteral("roots")) {
             auto r = client_->library_roots();
@@ -855,6 +863,15 @@ void AdminState::applySection(const QString& name, const QVariantList& items) {
     } else if (name == QStringLiteral("settings")) {
         settings_ = items;
         emit settingsChanged();
+    } else if (name == QStringLiteral("secrets")) {
+        QVariantMap map;
+        for (const QVariant& v : items) {
+            const QVariantMap row = v.toMap();
+            map.insert(row.value(QStringLiteral("name")).toString(),
+                       row.value(QStringLiteral("set")).toBool());
+        }
+        secrets_ = std::move(map);
+        emit secretsChanged();
     } else if (name == QStringLiteral("roots")) {
         roots_ = items;
         emit rootsChanged();
@@ -1091,6 +1108,26 @@ void AdminState::jobAction(qint64 jobId, const QString& action) {
 void AdminState::setSetting(const QString& key, int value) {
     post([c = core_, k = utf8(key), value] { c->act(c->client_->set_setting(k, value), {"settings"}); },
          QStringLiteral("setSetting:") + key + QStringLiteral(":%1").arg(value));
+}
+
+void AdminState::saveSecret(const QString& name, const QString& value) {
+    const auto parsed = api::parse<api::SecretName>(utf8(name));
+    if (!parsed || value.trimmed().isEmpty()) {
+        setMessage(QStringLiteral("Podaj niepustą wartość sekretu."));
+        return;
+    }
+    post([c = core_, n = *parsed,
+          val = utf8(value.trimmed())] { c->act(c->client_->set_secret(n, val), {"secrets"}); },
+         QStringLiteral("saveSecret:") + name);
+}
+
+void AdminState::deleteSecret(const QString& name) {
+    const auto parsed = api::parse<api::SecretName>(utf8(name));
+    if (!parsed) {
+        return;
+    }
+    post([c = core_, n = *parsed] { c->act(c->client_->delete_secret(n), {"secrets"}); },
+         QStringLiteral("deleteSecret:") + name);
 }
 
 void AdminState::gogLoginStart() {

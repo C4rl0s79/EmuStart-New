@@ -211,6 +211,32 @@ AdminResult<api::SettingsView> AdminClient::set_setting(const std::string& key, 
     return parsed(api::parse_settings_view(*body), "ustawienia");
 }
 
+AdminResult<api::SecretStatusList> AdminClient::secrets() {
+    auto body = call(bhttp::verb::get, "secrets", "", 200);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return parsed(api::parse_secret_status_list(*body), "sekrety");
+}
+
+AdminResult<void> AdminClient::set_secret(api::SecretName name, std::string value) {
+    api::SecretPut put{std::move(value)};
+    auto body =
+        call(bhttp::verb::put, "secrets/" + std::string(api::to_string(name)), api::to_json(put), 204);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return {};
+}
+
+AdminResult<void> AdminClient::delete_secret(api::SecretName name) {
+    auto body = call(bhttp::verb::delete_, "secrets/" + std::string(api::to_string(name)), "", 204);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return {};
+}
+
 AdminResult<api::GogStatus> AdminClient::gog_status() {
     auto body = call(bhttp::verb::get, "gog/status", {}, 200);
     if (!body) {

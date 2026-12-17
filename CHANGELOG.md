@@ -5,6 +5,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: Zaproszenia + WebPortal Google OAuth — część 1: sekrety Google w DPAPI i pola w `es-admin` (2026-12-17)
+
+Rozszerzenie ADR 0006 (powrót do wygodnego modelu zaproszeń z `EmuStartNXT` z pełnym zabezpieczeniem sekretów DPAPI):
+1. `docs/adr/0006-uwierzytelnianie-urzadzen-i-tls.md`: dopisanie ścieżki zaproszeń Google OAuth + WebPortal obok loginu/hasła.
+2. `libs/api/include/es/api/enums.hpp`: dodanie `google_client_id` i `google_client_secret` do `ES_SECRET_NAME` (korzystają z istniejącego `SecretStore` / DPAPI i `PUT /admin/secrets/{name}`, wartości nigdy nie wracają w API).
+3. `admin/ui/include/es/admin/ui/admin_state.hpp`, `admin/ui/src/admin_state.cpp`, `admin/ui/qml/AdminMain.qml`:
+   - W zakładce **Ustawienia**: sekcja **Autoryzacja Google (DPAPI)** z polami na `Google Client ID`, `Google Client Secret` (maskowane pole hasłowe) i przyciskami zapisu/usunięcia oraz wskaźnikiem statusu (`skonfigurowano` / `brak`).
+4. Testy: `es_api`, `es_srv_http` (sprawdzenie, że `google_client_id` / `google_client_secret` działają przez `/admin/secrets` bez wycieku wartości) oraz kompilacja `es-admin`.
+
+**Czego NIE dotyka:** Etapu 6a (Steam), istniejących sekretów GOG/IGDB/SteamGridDB, logiki emulacji 6b.
+
+**Wykonanie (2026-12-17):** Zaktualizowano `docs/adr/0006-uwierzytelnianie-urzadzen-i-tls.md`, dodano `google_client_id` i `google_client_secret` do `ES_SECRET_NAME` (korzystają z `SecretStore` DPAPI i `/admin/secrets` bez odsyłania wartości), dodano `secrets()`/`set_secret()`/`delete_secret()` w `AdminClient` i `AdminState` oraz sekcję **AUTORYZACJA GOOGLE (DPAPI)** w `admin/ui/qml/AdminMain.qml` (z `ButtonRow`). Zweryfikowano: kompilacja Release `es-server` i `es-admin`, `ctest -R lint.` (11/11 PASS). Nie sprawdzono: pełnego flow Google OAuth (część 2: `InviteService` + `WebPortal`).
+
 ### Plan: domyślny start `es-server` bez pliku `es-server.json` (2026-12-17)
 
 `es-server.exe` uruchomiony pierwszy raz bez pliku `es-server.json` nie może kończyć działania błędem — ma wystartować z bezpieczną konfiguracją domyślną (`127.0.0.1:8443`, `data_dir` w podkatalogu `srv_data` obok pliku konfiguracyjnego) i czekać na konfigurację z `es-admin` po lokalnym pipe:

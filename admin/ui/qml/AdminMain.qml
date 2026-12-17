@@ -210,6 +210,89 @@ Window {
             }
         }
 
+        Column {  // Autoryzacja Google OAuth (DPAPI): sekrety nigdy nie wracają w API
+            id: googleSecrets
+            visible: root.sections[root.section].key === "settings"
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: heading.bottom
+            anchors.topMargin: 16
+            spacing: 10
+            height: visible ? implicitHeight : 0
+
+            Text {
+                text: "AUTORYZACJA GOOGLE (DPAPI) — Client ID: "
+                      + (AdminState.secrets["google_client_id"] ? "skonfigurowano" : "brak")
+                      + " · Client Secret: "
+                      + (AdminState.secrets["google_client_secret"] ? "skonfigurowano" : "brak")
+                color: Theme.textSecondary
+                font.family: Theme.bodyFont
+                font.pixelSize: 14
+                textFormat: Text.PlainText
+            }
+            Row {
+                spacing: 10
+                FormField {
+                    id: googleIdField
+                    objectName: "googleIdField"
+                    width: 360
+                    size: 14
+                    label: "Google Client ID"
+                }
+                ButtonRow {
+                    anchors.bottom: parent.bottom
+                    spacing: 10
+                    ActionButton {
+                        objectName: "saveGoogleId"
+                        text: "ZAPISZ ID"
+                        size: 14
+                        primary: true
+                        onActivated: {
+                            AdminState.saveSecret("google_client_id", googleIdField.text)
+                            googleIdField.text = ""
+                        }
+                    }
+                    ActionButton {
+                        objectName: "deleteGoogleId"
+                        text: "USUŃ ID"
+                        size: 14
+                        onActivated: AdminState.deleteSecret("google_client_id")
+                    }
+                }
+            }
+            Row {
+                spacing: 10
+                FormField {
+                    id: googleSecretField
+                    objectName: "googleSecretField"
+                    width: 360
+                    size: 14
+                    label: "Google Client Secret"
+                    password: true
+                }
+                ButtonRow {
+                    anchors.bottom: parent.bottom
+                    spacing: 10
+                    ActionButton {
+                        objectName: "saveGoogleSecret"
+                        text: "ZAPISZ SEKRET"
+                        size: 14
+                        primary: true
+                        onActivated: {
+                            AdminState.saveSecret("google_client_secret", googleSecretField.text)
+                            googleSecretField.text = ""
+                        }
+                    }
+                    ActionButton {
+                        objectName: "deleteGoogleSecret"
+                        text: "USUŃ SEKRET"
+                        size: 14
+                        onActivated: AdminState.deleteSecret("google_client_secret")
+                    }
+                }
+            }
+        }
+
         ActionButton {  // Extras GOG: liczba i rozmiar czekających + przełącznik filtra
             id: extrasFilter
             objectName: "extrasFilter"
@@ -273,7 +356,8 @@ Window {
                 anchors.right: parent.right
                 anchors.top: (modelData.key === "users" ? newUser : modelData.key === "codes" ? newCode
                               : modelData.key === "roots" ? newRoot : modelData.key === "goggames" ? gameSearch
-                              : modelData.key === "gogextras" ? extrasFilter : heading).bottom
+                              : modelData.key === "gogextras" ? extrasFilter
+                              : modelData.key === "settings" ? googleSecrets : heading).bottom
                 anchors.topMargin: 20
                 anchors.bottom: parent.bottom
                 rows: root.rowsFor(modelData.key)
