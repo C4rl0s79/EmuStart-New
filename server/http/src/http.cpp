@@ -1431,6 +1431,24 @@ Response AdminDispatcher::handle(const Request& req, std::string_view actor) {
         return reply(admin_->library_roots(),
                      [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });
     }
+    if (is(bhttp::verb::post, {"server", "reload"})) {
+        if (!on_reload_) {
+            return problem(ErrorCode::not_found);
+        }
+        auto res = on_reload_();
+        if (!res) {
+            return problem(ErrorCode::validation_failed, res.error());
+        }
+        return json_response(bhttp::status::ok,
+                             boost::json::serialize(boost::json::object{{"message", *res}}));
+    }
+    if (is(bhttp::verb::post, {"server", "restart"})) {
+        if (!on_restart_) {
+            return problem(ErrorCode::not_found);
+        }
+        on_restart_();
+        return json_response(bhttp::status::accepted, R"({"status":"restarting"})");
+    }
     if (is(bhttp::verb::post, {"library-roots"})) {
         if (auto bad = body_ok(4096)) {
             return std::move(*bad);

@@ -1209,6 +1209,32 @@ void AdminState::startGc() {
          QStringLiteral("startGc"));
 }
 
+void AdminState::reloadServer() {
+    post(
+        [c = core_] {
+            auto r = c->client_->reload_server();
+            if (!r) {
+                emit c->failed(qs(r.error().message), r.error().status == 0);
+                return;
+            }
+            emit c->failed(qs(*r), false);
+        },
+        QStringLiteral("reloadServer"));
+}
+
+void AdminState::restartServer() {
+    post(
+        [c = core_] {
+            auto r = c->client_->restart_server();
+            if (!r) {
+                emit c->failed(qs(r.error().message), r.error().status == 0);
+                return;
+            }
+            emit c->failed(QStringLiteral("Restartowanie serwera…"), false);
+        },
+        QStringLiteral("restartServer"));
+}
+
 void AdminState::jobAction(qint64 jobId, const QString& action) {
     const auto a = api::parse<api::ServerJobAction>(utf8(action));
     if (!a) {

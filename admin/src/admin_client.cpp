@@ -423,6 +423,22 @@ AdminResult<void> AdminClient::delete_library_root(std::int64_t root_id) {
     return {};
 }
 
+AdminResult<std::string> AdminClient::reload_server() {
+    auto body = call(bhttp::verb::post, "server/reload", {}, 200);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return std::string("Przeładowano konfigurację serwera");
+}
+
+AdminResult<void> AdminClient::restart_server() {
+    auto body = call(bhttp::verb::post, "server/restart", {}, 202, 200);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return {};
+}
+
 AdminResult<ipc::PipeClient::Events> AdminClient::open_events() {
     auto c = ipc::PipeClient::connect(pipe_, image_, kConnectTimeout);
     if (!c) {

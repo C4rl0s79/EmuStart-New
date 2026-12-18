@@ -8,6 +8,7 @@
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/signal_set.hpp>
 
+#include <atomic>
 #include <csignal>
 #include <filesystem>
 #include <fstream>
@@ -125,6 +126,33 @@ int run(const std::vector<std::filesystem::path>& args) {
         std::cerr << "es-server: konfiguracja " << es::common::utf8_of(config) << ": " << cfg.error() << '\n';
         return 1;
     }
+    std::atomic<bool> restart_requested{false};
+    opts.config_path = config;
+    boost::asio::io_context signals_io;
+    opts.on_restart_requested = [&] {
+        restart_requested.store(true);
+        signals_io.stop();
+#ifdef ES_SERVER_EMBEDDED_ADMIN
+        if (QCoreApplication::instance() != nullptr) {
+            QMetaObject::invokeMethod(QCoreApplication::instance(), "quit", Qt::QueuedConnection);
+        }
+#endif
+    };
+
+    const auto spawn_self = [] {
+#ifdef _WIN32
+        std::wstring cmd = GetCommandLineW();
+        STARTUPINFOW si{};
+        si.cb = sizeof(si);
+        PROCESS_INFORMATION pi{};
+        if (CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi) !=
+            0) {
+            CloseHandle(pi.hThread);
+            CloseHandle(pi.hProcess);
+        }
+#endif
+    };
+
     auto server = es::srv::main::Server::start(*cfg, opts);
     if (!server) {
         std::cerr << "es-server: start: " << server.error() << '\n';
@@ -166,13 +194,16 @@ int run(const std::vector<std::filesystem::path>& args) {
         }
         std::cout << "es-server: zatrzymywanie\n";
         (*server)->stop();
+        server->reset();
+        if (restart_requested.load()) {
+            spawn_self();
+        }
         return rc;
     }
 #else
     (void)headless;
 #endif
 
-    boost::asio::io_context signals_io;
     boost::asio::signal_set sigset(signals_io, SIGINT, SIGTERM);
 #ifdef SIGBREAK
     sigset.add(SIGBREAK);  // Ctrl+Break i zamknięcie okna konsoli
@@ -181,6 +212,10 @@ int run(const std::vector<std::filesystem::path>& args) {
     signals_io.run();
     std::cout << "es-server: zatrzymywanie\n";
     (*server)->stop();
+    server->reset();
+    if (restart_requested.load()) {
+        spawn_self();
+    }
     return 0;
 }
 
