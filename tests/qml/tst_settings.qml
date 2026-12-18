@@ -46,10 +46,11 @@ Item {
             compare(AppState.settings.logoSize, "medium")
             keyClick(Qt.Key_Right)
             compare(AppState.settings.logoSize, "large")
-            keyClick(Qt.Key_Down); keyClick(Qt.Key_Down)
-            compare(page.current, 4)              // „Sprawdź teraz” = ostatnia pozycja, bez wyjścia poza listę
+            keyClick(Qt.Key_Down); keyClick(Qt.Key_Down); keyClick(Qt.Key_Down)
+            compare(page.current, 5)              // „Połącz z innym serwerem” = ostatnia pozycja, bez wyjścia poza listę
             spy.target = page; spy.signalName = "closed"; spy.clear()
-            keyClick(Qt.Key_Escape)
+            keyClick(Qt.Key_Return)               // otwiera ekran rejestracji i zamyka ustawienia
+            compare(AppState.phase, "enroll")
             compare(spy.count, 1)
         }
 

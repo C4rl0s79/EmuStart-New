@@ -55,13 +55,13 @@ FocusScope {
         Text {
             width: parent.width
             wrapMode: Text.WordWrap
-            text: "Wklej link rejestracji z panelu serwera (esn-enroll:…) albo zeskanowany z kodu QR, potem zaloguj się kontem."
+            text: "Wklej link rejestracji z panelu serwera (zakładka Kody, esn-enroll:…) albo wpisz adres serwera (np. 192.168.1.50:8443), potem zaloguj się kontem."
             color: Theme.textMuted
             font.family: Theme.bodyFont
             font.pixelSize: page.size * 0.85
             textFormat: Text.PlainText
         }
-        FormField { id: link; width: parent.width; size: page.size; label: "Link rejestracji" }
+        FormField { id: link; width: parent.width; size: page.size; label: "Link rejestracji (esn-enroll:…) lub adres serwera (IP:port)" }
         FormField { id: login; width: parent.width; size: page.size; label: "Login" }
         FormField { id: password; width: parent.width; size: page.size; label: "Hasło"; password: true }
         FormField {

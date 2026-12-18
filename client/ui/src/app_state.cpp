@@ -124,6 +124,15 @@ void AppState::enroll(const QString& link, const QString& login, const QString& 
     post([c = core_, link, login, password, deviceName] { c->enroll(link, login, password, deviceName); });
 }
 
+void AppState::openEnroll() {
+    enroll_error_.clear();
+    emit enrollErrorChanged();
+    if (phase_ != QStringLiteral("enroll")) {
+        phase_ = QStringLiteral("enroll");
+        emit phaseChanged();
+    }
+}
+
 void AppState::openGame(const QString& gameId) {
     game_ = {};
     emit gameChanged();

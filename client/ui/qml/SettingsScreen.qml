@@ -24,7 +24,7 @@ FocusScope {
         {key: "tv.logo_size", field: "logoSize", label: "Logo gry (TV)",
          values: [["small", "Małe"], ["medium", "Średnie"], ["large", "Duże"]]}
     ]
-    readonly property int count: options.length + 1  // + „Sprawdź teraz”
+    readonly property int count: options.length + 2  // + „Sprawdź teraz” + „Połącz z innym serwerem”
 
     function valueIndex(row) {
         var o = options[row]
@@ -49,7 +49,8 @@ FocusScope {
         case "right": if (current < options.length) cycle(current, 1); break
         case "accept":
             if (current < options.length) cycle(current, 1)
-            else AppState.checkUpdatesNow()
+            else if (current === options.length) AppState.checkUpdatesNow()
+            else { AppState.openEnroll(); page.closed() }
             break
         case "back": case "menu": page.closed(); break
         default: return
@@ -105,22 +106,20 @@ FocusScope {
             }
         }
 
-        Rectangle {
+        ActionButton {
             objectName: "checkNow"
-            width: checkLabel.implicitWidth + page.size * 2.4
-            height: page.size * 3
-            radius: 8
-            color: Theme.secondary
+            text: "SPRAWDŹ AKTUALIZACJE TERAZ"
+            size: page.size
             border.color: page.current === page.options.length ? Theme.text : "transparent"
-            border.width: 3
-            Text {
-                id: checkLabel
-                anchors.centerIn: parent
-                text: "SPRAWDŹ AKTUALIZACJE TERAZ"
-                color: Theme.primaryInk
-                font.family: Theme.displayFont
-                font.pixelSize: page.size
-            }
+            onActivated: AppState.checkUpdatesNow()
+        }
+        ActionButton {
+            objectName: "connectServer"
+            text: "POŁĄCZ Z INNYM SERWEREM"
+            primary: true
+            size: page.size
+            border.color: page.current === page.options.length + 1 ? Theme.text : "transparent"
+            onActivated: { AppState.openEnroll(); page.closed() }
         }
         Text {
             objectName: "updatesSummary"
