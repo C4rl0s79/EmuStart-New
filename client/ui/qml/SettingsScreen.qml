@@ -106,49 +106,20 @@ FocusScope {
             }
         }
 
-        Rectangle {
+        ActionButton {
             objectName: "checkNow"
-            width: checkLabel.implicitWidth + page.size * 2.4
-            height: page.size * 3
-            radius: 8
-            color: Theme.secondary
+            text: "SPRAWDŹ AKTUALIZACJE TERAZ"
+            size: page.size
             border.color: page.current === page.options.length ? Theme.text : "transparent"
-            border.width: 3
-            Text {
-                id: checkLabel
-                anchors.centerIn: parent
-                text: "SPRAWDŹ AKTUALIZACJE TERAZ"
-                color: Theme.primaryInk
-                font.family: Theme.displayFont
-                font.pixelSize: page.size
-            }
-            MouseArea {
-                anchors.fill: parent
-                cursorShape: Qt.PointingHandCursor
-                onClicked: AppState.checkUpdatesNow()
-            }
+            onActivated: AppState.checkUpdatesNow()
         }
-        Rectangle {
+        ActionButton {
             objectName: "connectServer"
-            width: connectServerLabel.implicitWidth + page.size * 2.4
-            height: page.size * 3
-            radius: 8
-            color: Theme.surfaceRaised
-            border.color: page.current === page.options.length + 1 ? Theme.primary : "transparent"
-            border.width: 3
-            Text {
-                id: connectServerLabel
-                anchors.centerIn: parent
-                text: "POŁĄCZ Z INNYM SERWEREM"
-                color: Theme.text
-                font.family: Theme.displayFont
-                font.pixelSize: page.size
-            }
-            MouseArea {
-                anchors.fill: parent
-                cursorShape: Qt.PointingHandCursor
-                onClicked: { AppState.openEnroll(); page.closed() }
-            }
+            text: "POŁĄCZ Z INNYM SERWEREM"
+            primary: true
+            size: page.size
+            border.color: page.current === page.options.length + 1 ? Theme.text : "transparent"
+            onActivated: { AppState.openEnroll(); page.closed() }
         }
         Text {
             objectName: "updatesSummary"
