@@ -295,6 +295,7 @@ public:
                     {"build", g.build_id ? qs(*g.build_id) : QStringLiteral("—")},
                     {"size", AdminState::sizeText(g.size.value_or(-1))},
                     {"downloadBytes", AdminState::sizeText(g.download_bytes.value_or(-1))},
+                    {"downloadRaw", QVariant::fromValue<qint64>(g.download_bytes.value_or(-1))},
                     {"reusedBytes", AdminState::sizeText(g.reused_bytes.value_or(-1))},
                     {"state", state},
                     {"downloaded", g.build_id.has_value()},
@@ -594,6 +595,9 @@ QString AdminState::gogGameText(const QString& state, const QString& error) {
 QString AdminState::sizeText(qint64 bytes) {
     if (bytes < 0) {
         return QStringLiteral("—");
+    }
+    if (bytes == 0) {
+        return QStringLiteral("0 B");
     }
     constexpr double kGb = 1024.0 * 1024.0 * 1024.0;
     constexpr double kMb = 1024.0 * 1024.0;

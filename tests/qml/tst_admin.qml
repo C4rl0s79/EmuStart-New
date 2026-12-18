@@ -272,6 +272,7 @@ TestCase {
         compare(AdminState.gogGameText("not_ingested", ""), "nie pobrana")
         compare(AdminState.gogGameText("excluded", ""), "usunięta z magazynu")
         compare(AdminState.sizeText(-1), "—")
+        compare(AdminState.sizeText(0), "0 B")
         compare(AdminState.sizeText(5 * 1024 * 1024), "5 MB")
         compare(AdminState.sizeText(100), "1 MB")
         compare(AdminState.sizeText(3 * 1024 * 1024 * 1024), "3.0 GB")

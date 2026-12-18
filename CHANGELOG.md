@@ -18,6 +18,26 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 **Czego NIE dotyka:** Etapu 6a (Steam), klienta Qt/QML uruchamiania gier (`6b-8b` — osobny PR), formatu bazy SQLite (brak nowych migracji), istniejących zakładek GOG i Aktualizacje.
 
+### Plan: poprawka `sizeText(0) → "0 B"` i pomijanie w `WYKONAJ PLAN` gier z `0 B` do pobrania (2026-12-18)
+
+1. **`AdminState::sizeText(0)` (`admin/ui/src/admin_state.cpp`):**
+   - Dla `bytes == 0` zwraca `"0 B"` zamiast `"1 MB"`, dzięki czemu gry obecne w 100% na dysku pokazują w kolumnie `DO POBRANIA` wartość `0 B` zamiast fałszywego `1 MB`.
+   - Dodanie surowej liczby `downloadRaw` (`g.download_bytes.value_or(-1)`) do modelu `goggames` w `admin_state.cpp`.
+2. **`UpdatesPage.qml` (`admin/ui/qml/UpdatesPage.qml`):**
+   - `WYKONAJ PLAN` oraz filtr `TYLKO Z AKTUALIZACJĄ` nie traktują gier z `downloadRaw === 0` (wszystkie chunki obecne w magazynie) jako wymagających pobierania.
+3. **Testy regresji (`tests/qml/tst_admin.qml`):** weryfikacja `AdminState.sizeText(0) === "0 B"` oraz filtrowania `UpdatesPage`.
+
+**Czego NIE dotyka:** Etapu 6a (Steam), formatu bazy SQLite, logiki pobierania chunków w `GogIngest` ani klienta `es-client.exe`.
+
+### Plan: wyliczanie planu aktualizacji (`DO POBRANIA`, `PONOWNIE UŻYTE`, `ROZMIAR`) dla gier GOG Generation 1 (2026-12-18)
+
+1. **Obsługa buildów GOG V1 w `GogSync::check()` (`server/gog/src/gog_sync.cpp`):**
+   - Dotychczas `GogSync::check()` wyliczał `plan_download_bytes`, `plan_reused_bytes` i `plan_total_bytes` wyłącznie dla `picked->generation == 2`, przez co wszystkie gry GOG Generation 1 (4-cyfrowy `build_id`, np. `4431`, `9211`, `1261`) wyświetlały `—` w tabeli `Aktualizacje`.
+   - Dla `picked->generation == 1` pobieramy `repository.json` z `picked->link` przez `cdn_transport_`, parsujemy przez istniejące `parse_v1_repository` + `parse_meta` + `parse_v1_manifest` (wspólny kod `gog_cdn`), sumujemy rozmiar plików `V1File::size` (deduplikując po ścieżce) i zapisujemy `plan_download_bytes`, `plan_reused_bytes`, `plan_total_bytes` (gdy gra jest już pobrana z tym samym `build_id`: `reused = total, dl = 0`; w przeciwnym razie `dl = total, reused = 0`).
+2. **Testy regresji (`server/gog/tests/test_gog_sync.cpp`):** test wyliczania planu aktualizacji dla buildu GOG Generation 1.
+
+**Czego NIE dotyka:** Etapu 6a (Steam), logiki pobierania/konwersji V1 w `gog_ingest.cpp`, formatu bazy SQLite ani panelu QML.
+
 ### Plan: wbudowanie panelu admina w `es-server.exe` (jedna aplikacja, tryb `--headless`) (2026-12-17)
 
 1. **Jedna aplikacja `es-server.exe` (`server/main/CMakeLists.txt`, `server/main/main.cpp`, `server/main/include/es/srv/main/server.hpp`, `server/main/src/server.cpp`):**
