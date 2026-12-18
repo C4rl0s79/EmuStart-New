@@ -452,37 +452,151 @@ struct Server::Impl {
                         }
                         return app::JobStep{app::JobOutcome::done, {}};
                     }});
-        executor.on(api::ServerJobKind::rom_index, InBackground{[this](app::JobContext& c) -> app::JobStep {
-                        auto st = db.prepare("SELECT id, path FROM library_roots WHERE kind = 'roms'");
-                        if (!st) {
-                            return app::JobStep{app::JobOutcome::fatal, "rom_index: prepare failed"};
-                        }
-                        const std::string& target = c.job().target;
-                        std::vector<std::pair<std::int64_t, std::string>> targets;
-                        while (true) {
-                            const auto row = st->step();
-                            if (!row || !*row) {
-                                break;
+        executor.on(
+            api::ServerJobKind::rom_index, InBackground{[this](app::JobContext& c) -> app::JobStep {
+                auto st = db.prepare("SELECT id, path FROM library_roots WHERE kind = 'roms'");
+                if (!st) {
+                    return app::JobStep{app::JobOutcome::fatal, "rom_index: prepare failed"};
+                }
+                const std::string& target = c.job().target;
+                std::vector<std::pair<std::int64_t, std::string>> targets;
+                while (true) {
+                    const auto row = st->step();
+                    if (!row || !*row) {
+                        break;
+                    }
+                    const std::int64_t rid = st->column_int(0);
+                    if (target.empty() || target == std::to_string(rid)) {
+                        targets.emplace_back(rid, st->column_text(1));
+                    }
+                }
+                for (const auto& [rid, rpath] : targets) {
+                    const auto res = emu::index_rom_root(
+                        db, rid, common::path_of(rpath), now(),
+                        [&c](std::uint64_t seen, std::uint64_t hashed) {
+                            std::ignore = c.set_progress(static_cast<std::int64_t>(hashed),
+                                                         static_cast<std::int64_t>(seen), "scan");
+                        },
+                        [](const std::function<void()>& fn) { app::DbLock::unlocked(fn); });
+                    if (!res) {
+                        return app::JobStep{app::JobOutcome::fatal, res.error()};
+                    }
+                    // Publikacja zindeksowanych ROM-ów do `systems`, `games` (`source='emu'`) i
+                    // `rom_variants`, żeby od razu pojawiały się w `es-client.exe`.
+                    if (auto tx = db.begin()) {
+                        auto sel = db.prepare(
+                            "SELECT p.rel_path, COALESCE(fo.size, 0) "
+                            "FROM root_file_paths p "
+                            "JOIN file_objects fo ON fo.id = p.object_id "
+                            "WHERE p.root_id = ?1");
+                        auto ins_sys = db.prepare(
+                            "INSERT OR IGNORE INTO systems(id, name, family, kind) "
+                            "VALUES(?1, ?2, 'other', 'mixed')");
+                        auto find_game = db.prepare(
+                            "SELECT id FROM games WHERE source = 'emu' AND system_id = ?1 AND title = ?2 "
+                            "AND deleted = 0 LIMIT 1");
+                        auto next_rev = db.prepare("SELECT COALESCE(MAX(rev), 0) + 1 FROM games");
+                        auto ins_game = db.prepare(
+                            "INSERT INTO games(source, system_id, title, sort_title, flags, rev, updated_at, "
+                            "deleted) VALUES('emu', ?1, ?2, ?3, 0, ?4, ?5, 0)");
+                        auto ins_var = db.prepare(
+                            "INSERT INTO rom_variants(game_id, system_id, name, base_title, size, verified) "
+                            "SELECT ?1, ?2, ?3, ?4, ?5, 1 "
+                            "WHERE NOT EXISTS(SELECT 1 FROM rom_variants WHERE game_id = ?1 AND name = ?3)");
+                        if (sel && ins_sys && find_game && next_rev && ins_game && ins_var &&
+                            sel->bind_int(1, rid)) {
+                            std::int64_t rev = 1;
+                            if (auto r = next_rev->step(); r && *r) {
+                                rev = next_rev->column_int(0);
                             }
-                            const std::int64_t rid = st->column_int(0);
-                            if (target.empty() || target == std::to_string(rid)) {
-                                targets.emplace_back(rid, st->column_text(1));
+                            const std::int64_t ts = now();
+                            while (true) {
+                                auto row = sel->step();
+                                if (!row || !*row) {
+                                    break;
+                                }
+                                std::string rel = sel->column_text(0);
+                                const std::int64_t fsize = sel->column_int(1);
+                                for (char& ch : rel) {
+                                    if (ch == '\\') {
+                                        ch = '/';
+                                    }
+                                }
+                                const std::size_t ls = rel.rfind('/');
+                                const std::string parent =
+                                    ls == std::string::npos ? std::string() : rel.substr(0, ls);
+                                const std::string fname = ls == std::string::npos ? rel : rel.substr(ls + 1);
+                                const std::size_t ps = parent.rfind('/');
+                                const std::string sys_name =
+                                    parent.empty()
+                                        ? std::string("ROM")
+                                        : (ps == std::string::npos ? parent : parent.substr(ps + 1));
+                                std::string sys_id;
+                                for (char ch : sys_name) {
+                                    if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')) {
+                                        sys_id.push_back(ch);
+                                    } else if (ch >= 'A' && ch <= 'Z') {
+                                        sys_id.push_back(static_cast<char>(ch - 'A' + 'a'));
+                                    } else if (!sys_id.empty() && sys_id.back() != '_') {
+                                        sys_id.push_back('_');
+                                    }
+                                }
+                                if (sys_id.empty()) {
+                                    sys_id = "rom";
+                                }
+                                if (sys_id.size() > 32) {
+                                    sys_id.resize(32);
+                                }
+                                std::string title = fname;
+                                if (const std::size_t dot = title.rfind('.');
+                                    dot != std::string::npos && dot > 0) {
+                                    title.resize(dot);
+                                }
+                                if (const std::size_t lp = title.find(" (");
+                                    lp != std::string::npos && lp > 0) {
+                                    title.resize(lp);
+                                }
+                                if (title.empty()) {
+                                    title = fname;
+                                }
+                                std::string sort_t = title;
+                                for (char& ch : sort_t) {
+                                    if (ch >= 'A' && ch <= 'Z') {
+                                        ch = static_cast<char>(ch - 'A' + 'a');
+                                    }
+                                }
+                                if (ins_sys->reset() && ins_sys->bind_text(1, sys_id) &&
+                                    ins_sys->bind_text(2, sys_name)) {
+                                    std::ignore = ins_sys->step();
+                                }
+                                std::int64_t gid = 0;
+                                if (find_game->reset() && find_game->bind_text(1, sys_id) &&
+                                    find_game->bind_text(2, title)) {
+                                    if (auto gr = find_game->step(); gr && *gr) {
+                                        gid = find_game->column_int(0);
+                                    }
+                                }
+                                if (gid == 0) {
+                                    if (ins_game->reset() && ins_game->bind_text(1, sys_id) &&
+                                        ins_game->bind_text(2, title) && ins_game->bind_text(3, sort_t) &&
+                                        ins_game->bind_int(4, rev++) && ins_game->bind_int(5, ts)) {
+                                        if (ins_game->step()) {
+                                            gid = db.last_insert_rowid();
+                                        }
+                                    }
+                                }
+                                if (gid > 0 && ins_var->reset() && ins_var->bind_int(1, gid) &&
+                                    ins_var->bind_text(2, sys_id) && ins_var->bind_text(3, fname) &&
+                                    ins_var->bind_text(4, title) && ins_var->bind_int(5, fsize)) {
+                                    std::ignore = ins_var->step();
+                                }
                             }
+                            std::ignore = tx->commit();
                         }
-                        for (const auto& [rid, rpath] : targets) {
-                            const auto res = emu::index_rom_root(
-                                db, rid, common::path_of(rpath), now(),
-                                [&c](std::uint64_t seen, std::uint64_t hashed) {
-                                    std::ignore = c.set_progress(static_cast<std::int64_t>(hashed),
-                                                                 static_cast<std::int64_t>(seen), "scan");
-                                },
-                                [](const std::function<void()>& fn) { app::DbLock::unlocked(fn); });
-                            if (!res) {
-                                return app::JobStep{app::JobOutcome::fatal, res.error()};
-                            }
-                        }
-                        return app::JobStep{app::JobOutcome::done};
-                    }});
+                    }
+                }
+                return app::JobStep{app::JobOutcome::done};
+            }});
     }
 
     // Pętla zadań w tle (ARCHITECTURE §5): jedna paczka pod `db_mutex`, muteks zwalniany między paczkami.
