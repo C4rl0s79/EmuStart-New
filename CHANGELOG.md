@@ -5,6 +5,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: poprawka `sizeText(0) → "0 B"` i pomijanie w `WYKONAJ PLAN` gier z `0 B` do pobrania (2026-12-18)
+
+1. **`AdminState::sizeText(0)` (`admin/ui/src/admin_state.cpp`):**
+   - Dla `bytes == 0` zwraca `"0 B"` zamiast `"1 MB"`, dzięki czemu gry obecne w 100% na dysku pokazują w kolumnie `DO POBRANIA` wartość `0 B` zamiast fałszywego `1 MB`.
+   - Dodanie surowej liczby `downloadRaw` (`g.download_bytes.value_or(-1)`) do modelu `goggames` w `admin_state.cpp`.
+2. **`UpdatesPage.qml` (`admin/ui/qml/UpdatesPage.qml`):**
+   - `WYKONAJ PLAN` oraz filtr `TYLKO Z AKTUALIZACJĄ` nie traktują gier z `downloadRaw === 0` (wszystkie chunki obecne w magazynie) jako wymagających pobierania.
+3. **Testy regresji (`tests/qml/tst_admin.qml`):** weryfikacja `AdminState.sizeText(0) === "0 B"` oraz filtrowania `UpdatesPage`.
+
+**Czego NIE dotyka:** Etapu 6a (Steam), formatu bazy SQLite, logiki pobierania chunków w `GogIngest` ani klienta `es-client.exe`.
+
 ### Plan: wyliczanie planu aktualizacji (`DO POBRANIA`, `PONOWNIE UŻYTE`, `ROZMIAR`) dla gier GOG Generation 1 (2026-12-18)
 
 1. **Obsługa buildów GOG V1 w `GogSync::check()` (`server/gog/src/gog_sync.cpp`):**
