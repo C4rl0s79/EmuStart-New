@@ -10,7 +10,9 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <cwctype>
+#include <map>
 #include <memory>
 
 namespace es::srv::infra {
@@ -48,49 +50,82 @@ DbResult<std::vector<api::LibraryRoot>> LibraryRootStore::list() {
 
 DbResult<std::vector<api::RomSystemSummary>> LibraryRootStore::rom_systems() {
     auto s = db_->prepare(
-        "WITH norm AS ("
-        "  SELECT r.id AS root_id, r.path AS root_path, "
-        "         replace(p.rel_path, '\\', '/') AS rel, fo.size AS fsize "
-        "  FROM library_roots r "
-        "  JOIN root_file_paths p ON p.root_id = r.id "
-        "  JOIN file_objects fo ON fo.id = p.object_id "
-        "  WHERE r.kind = 'roms'"
-        "), segs AS ("
-        "  SELECT root_id, root_path, "
-        "         CASE WHEN instr(rel, '/') > 0 THEN substr(rel, 1, instr(rel, '/') - 1) "
-        "              ELSE '(główny)' END AS seg, "
-        "         fsize "
-        "  FROM norm"
-        ") "
-        "SELECT lower(g.seg) AS sys_id, "
-        "       COALESCE(NULLIF(sys.name, ''), g.seg) AS sys_name, "
-        "       g.root_id, g.root_path, "
-        "       COUNT(*) AS file_count, "
-        "       (SELECT COUNT(*) FROM rom_variants rv WHERE lower(rv.system_id) = lower(g.seg)) AS "
-        "var_count, "
-        "       COALESCE(SUM(g.fsize), 0) AS total_bytes "
-        "FROM segs g "
-        "LEFT JOIN systems sys ON lower(sys.id) = lower(g.seg) "
-        "GROUP BY g.root_id, lower(g.seg) "
-        "ORDER BY lower(sys_name), g.root_id");
+        "SELECT r.id, r.path, p.rel_path, COALESCE(fo.size, 0) "
+        "FROM library_roots r "
+        "JOIN root_file_paths p ON p.root_id = r.id "
+        "JOIN file_objects fo ON fo.id = p.object_id "
+        "WHERE r.kind = 'roms'");
     ES_TRY(s);
-    std::vector<api::RomSystemSummary> out;
+    struct Bucket {
+        std::string system_id;
+        std::string system_name;
+        std::int64_t root_id = 0;
+        std::string full_dir;
+        std::int64_t files = 0;
+        std::int64_t bytes = 0;
+    };
+    std::map<std::pair<std::int64_t, std::string>, Bucket> buckets;
     for (;;) {
         auto row = detail::first_row(s);
         ES_TRY(row);
         if (!*row) {
-            return out;
+            break;
         }
+        const std::int64_t root_id = s->column_int(0);
+        const std::string root_path = s->column_text(1);
+        std::string rel = s->column_text(2);
+        const std::int64_t fsize = s->column_int(3);
+        for (char& ch : rel) {
+            if (ch == '\\') {
+                ch = '/';
+            }
+        }
+        const std::size_t last_slash = rel.rfind('/');
+        const std::string parent_rel =
+            last_slash == std::string::npos ? std::string() : rel.substr(0, last_slash);
+        const std::size_t prev_slash = parent_rel.rfind('/');
+        const std::string leaf =
+            parent_rel.empty()
+                ? std::string("(główny)")
+                : (prev_slash == std::string::npos ? parent_rel : parent_rel.substr(prev_slash + 1));
+        std::string key_low = parent_rel;
+        for (char& ch : key_low) {
+            if (ch >= 'A' && ch <= 'Z') {
+                ch = static_cast<char>(ch - 'A' + 'a');
+            }
+        }
+        auto& b = buckets[{root_id, key_low}];
+        if (b.root_id == 0) {
+            b.root_id = root_id;
+            b.system_id = leaf;
+            b.system_name = leaf;
+            b.full_dir = parent_rel.empty() ? root_path : (root_path + "\\" + parent_rel);
+            for (char& ch : b.full_dir) {
+                if (ch == '/') {
+                    ch = '\\';
+                }
+            }
+        }
+        b.files += 1;
+        b.bytes += fsize;
+    }
+    std::vector<api::RomSystemSummary> out;
+    out.reserve(buckets.size());
+    for (auto& [k, b] : buckets) {
         api::RomSystemSummary x;
-        x.system_id = s->column_text(0);
-        x.system_name = s->column_text(1);
-        x.root_id = s->column_int(2);
-        x.root_path = s->column_text(3);
-        x.file_count = s->column_int(4);
-        x.variant_count = s->column_int(5);
-        x.total_bytes = s->column_int(6);
+        x.system_id = std::move(b.system_id);
+        x.system_name = std::move(b.system_name);
+        x.root_id = b.root_id;
+        x.root_path = std::move(b.full_dir);
+        x.file_count = b.files;
+        x.variant_count = 0;
+        x.total_bytes = b.bytes;
         out.push_back(std::move(x));
     }
+    std::ranges::sort(out, [](const api::RomSystemSummary& a, const api::RomSystemSummary& b) {
+        return a.system_name < b.system_name;
+    });
+    return out;
 }
 
 DbResult<std::int64_t> LibraryRootStore::insert(const api::LibraryRootCreate& req, std::string_view path,
