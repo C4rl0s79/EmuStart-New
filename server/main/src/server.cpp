@@ -16,6 +16,7 @@
 #include "es/srv/app/media.hpp"
 #include "es/srv/app/packages.hpp"
 #include "es/srv/app/password.hpp"
+#include "es/srv/emu/catalogs.hpp"
 #include "es/srv/emu/dat_index.hpp"
 #include "es/srv/emu/rom_indexer.hpp"
 #include "es/srv/gog/gog_api.hpp"
@@ -376,7 +377,8 @@ struct Server::Impl {
         gog_verify = std::make_unique<gog::GogVerify>(db, content, jobs, [this] { return now(); });
         executor.on(api::ServerJobKind::gog_verify,
                     InBackground{[this](app::JobContext& c) { return gog_verify->step(c); }});
-        executor.on(api::ServerJobKind::dat_load, InBackground{[this](app::JobContext& c) -> app::JobStep {
+        executor.on(api::ServerJobKind::dat_load,
+                    InBackground{[this, data_dir = cfg.data_dir](app::JobContext& c) -> app::JobStep {
                         const std::filesystem::path dir = common::path_of(c.job().target);
                         std::error_code ec;
                         if (dir.empty() || !std::filesystem::is_directory(dir, ec)) {
@@ -398,6 +400,16 @@ struct Server::Impl {
                                 files.push_back(entry.path());
                             }
                         }
+                        std::optional<emu::SystemsCatalog> catalog;
+                        const auto try_load_cat = [&](const std::filesystem::path& p) {
+                            if (!catalog && std::filesystem::is_regular_file(p, ec)) {
+                                if (auto c2 = emu::load_systems_file(p)) {
+                                    catalog = std::move(*c2);
+                                }
+                            }
+                        };
+                        try_load_cat(data_dir / "systems.json");
+                        try_load_cat(data_dir / "data" / "systems.json");
                         const auto total = static_cast<std::int64_t>(files.size());
                         std::ignore = c.set_progress(0, total, "dat");
                         std::int64_t done = 0;
@@ -411,9 +423,29 @@ struct Server::Impl {
                                 }
                             }
                             if (!xml.empty()) {
-                                const std::string sys = common::utf8_of(f.stem());
-                                std::ignore =
-                                    emu::load_dat_to_db(db, api::DatKind::no_intro, sys, "local", xml, now());
+                                const std::string stem = common::utf8_of(f.stem());
+                                std::string low = stem;
+                                for (char& ch : low) {
+                                    if (ch >= 'A' && ch <= 'Z') {
+                                        ch = static_cast<char>(ch - 'A' + 'a');
+                                    }
+                                }
+                                const api::DatKind kind =
+                                    low.find("redump") != std::string::npos ? api::DatKind::redump
+                                    : low.find("mame") != std::string::npos ? api::DatKind::mame_xml
+                                                                            : api::DatKind::no_intro;
+                                std::string sys = stem;
+                                if (const std::size_t lp = sys.find(" ("); lp != std::string::npos) {
+                                    sys.resize(lp);
+                                }
+                                if (catalog) {
+                                    if (const auto* def = catalog->find(sys)) {
+                                        sys = def->id;
+                                    } else if (const auto* def2 = catalog->find(stem)) {
+                                        sys = def2->id;
+                                    }
+                                }
+                                std::ignore = emu::load_dat_to_db(db, kind, sys, "local", xml, now());
                             }
                             ++done;
                             std::ignore = c.set_progress(done, total, "dat");
