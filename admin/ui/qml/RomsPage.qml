@@ -69,6 +69,7 @@ Item {
             font.family: Theme.bodyFont
             font.pixelSize: 13
             elide: Text.ElideRight
+            textFormat: Text.PlainText
         }
 
         Column {
@@ -108,7 +109,7 @@ Item {
             }
         }
 
-        Row {
+        ButtonRow {
             spacing: 12
             width: parent.width
 
