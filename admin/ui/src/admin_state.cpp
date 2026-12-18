@@ -67,7 +67,7 @@ QString phase_label(const QString& phase) {
 
 // Postęp w bajtach (events.md §4.7): pobieranie GOG w fazie `chunks` i zadania liczone w bajtach.
 bool in_bytes(const QString& kind, const QString& phase) {
-    static const QStringList kBytes{"rom_index", "emu_ingest", "client_release_check"};
+    static const QStringList kBytes{"emu_ingest", "client_release_check"};
     return kBytes.contains(kind) ||
            (kind == QStringLiteral("gog_ingest") && phase == QStringLiteral("chunks"));
 }
