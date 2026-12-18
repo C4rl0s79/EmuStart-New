@@ -89,6 +89,7 @@ Item {
                 font.family: Theme.bodyFont
                 font.pixelSize: 13
                 elide: Text.ElideRight
+                textFormat: Text.PlainText
             }
 
             Rectangle {
