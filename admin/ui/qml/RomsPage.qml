@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Dialogs
 import EmuStart
 import EsAdmin
 
@@ -123,6 +124,12 @@ Item {
             }
 
             ActionButton {
+                objectName: "loadDatBtn"
+                text: "WCZYTAJ DAT…"
+                onActivated: datDialog.open()
+            }
+
+            ActionButton {
                 objectName: "manageRomRootsBtn"
                 text: "KATALOGI ROM-ÓW (" + root.romRoots.length + ")"
                 onActivated: root.openLibraryRequested()
@@ -189,5 +196,14 @@ Item {
                    : (root.query.trim() !== ""
                       ? "Brak systemów pasujących do filtra."
                       : "Brak zindeksowanych plików ROM. Kliknij „SKANUJ WSZYSTKIE ROM-Y”.")
+    }
+
+    FolderDialog {
+        id: datDialog
+        title: "Wybierz folder z plikami DAT (No-Intro / Redump / MAME XML)"
+        onAccepted: {
+            var p = selectedFolder.toString().replace(/^file:\/\/\//, "").replace(/\//g, "\\")
+            if (p.length > 0) AdminState.startJob("dat_load", p)
+        }
     }
 }

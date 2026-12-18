@@ -70,6 +70,8 @@ bool target_allowed(api::ServerJobKind kind, const std::optional<std::string>& t
             return !target;
         case K::rom_index:
             return !target || digits;
+        case K::dat_load:
+            return target && !target->empty();
         case K::media_fetch:
         case K::description_resolve:
             return digits;

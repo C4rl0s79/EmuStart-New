@@ -16,6 +16,7 @@
 #include "es/srv/app/media.hpp"
 #include "es/srv/app/packages.hpp"
 #include "es/srv/app/password.hpp"
+#include "es/srv/emu/dat_index.hpp"
 #include "es/srv/emu/rom_indexer.hpp"
 #include "es/srv/gog/gog_api.hpp"
 #include "es/srv/gog/gog_auth.hpp"
@@ -375,6 +376,50 @@ struct Server::Impl {
         gog_verify = std::make_unique<gog::GogVerify>(db, content, jobs, [this] { return now(); });
         executor.on(api::ServerJobKind::gog_verify,
                     InBackground{[this](app::JobContext& c) { return gog_verify->step(c); }});
+        executor.on(api::ServerJobKind::dat_load, InBackground{[this](app::JobContext& c) -> app::JobStep {
+                        const std::filesystem::path dir = common::path_of(c.job().target);
+                        std::error_code ec;
+                        if (dir.empty() || !std::filesystem::is_directory(dir, ec)) {
+                            return app::JobStep{app::JobOutcome::fatal, "dat_load: brak katalogu DAT"};
+                        }
+                        std::vector<std::filesystem::path> files;
+                        for (const auto& entry : std::filesystem::recursive_directory_iterator(
+                                 dir, std::filesystem::directory_options::skip_permission_denied, ec)) {
+                            if (!entry.is_regular_file(ec)) {
+                                continue;
+                            }
+                            std::string ext = common::utf8_of(entry.path().extension());
+                            for (char& ch : ext) {
+                                if (ch >= 'A' && ch <= 'Z') {
+                                    ch = static_cast<char>(ch - 'A' + 'a');
+                                }
+                            }
+                            if (ext == ".dat" || ext == ".xml") {
+                                files.push_back(entry.path());
+                            }
+                        }
+                        const auto total = static_cast<std::int64_t>(files.size());
+                        std::ignore = c.set_progress(0, total, "dat");
+                        std::int64_t done = 0;
+                        for (const auto& f : files) {
+                            std::string xml;
+                            {
+                                std::ifstream in(f, std::ios::binary);
+                                if (in) {
+                                    xml.assign(std::istreambuf_iterator<char>(in),
+                                               std::istreambuf_iterator<char>());
+                                }
+                            }
+                            if (!xml.empty()) {
+                                const std::string sys = common::utf8_of(f.stem());
+                                std::ignore =
+                                    emu::load_dat_to_db(db, api::DatKind::no_intro, sys, "local", xml, now());
+                            }
+                            ++done;
+                            std::ignore = c.set_progress(done, total, "dat");
+                        }
+                        return app::JobStep{app::JobOutcome::done, {}};
+                    }});
         executor.on(api::ServerJobKind::rom_index, InBackground{[this](app::JobContext& c) -> app::JobStep {
                         auto st = db.prepare("SELECT id, path FROM library_roots WHERE kind = 'roms'");
                         if (!st) {
@@ -514,13 +559,14 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
         const std::uint16_t port = impl->server->bound().front().port();
         impl->admin = std::make_unique<app::AdminService>(
             impl->accounts, *impl->auth, impl->secrets, impl->jobs,
-            app::AdminConfig{impl->server_id,
-                             impl->tls.spki_sha256,
-                             cfg.hosts.front(),
-                             port,
-                             {api::ServerJobKind::gc, api::ServerJobKind::gog_verify,
-                              api::ServerJobKind::rom_index},  // obsługa w `executor`
-                             cfg.data_dir},
+            app::AdminConfig{
+                impl->server_id,
+                impl->tls.spki_sha256,
+                cfg.hosts.front(),
+                port,
+                {api::ServerJobKind::gc, api::ServerJobKind::gog_verify, api::ServerJobKind::rom_index,
+                 api::ServerJobKind::dat_load},  // obsługa w `executor`
+                cfg.data_dir},
             [raw] { return raw->now(); });
         impl->admin_dispatcher =
             std::make_unique<http::AdminDispatcher>(*impl->admin, impl->gog_auth.get(), impl->gog_sync.get(),
