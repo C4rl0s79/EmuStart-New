@@ -107,6 +107,7 @@ public:
 
     // Korzenie biblioteki (`/admin/library-roots`): lista, dodanie po walidacji ścieżki, usunięcie.
     [[nodiscard]] AdminResult<api::LibraryRootList> library_roots();
+    [[nodiscard]] AdminResult<api::RomSystemList> rom_systems();
     [[nodiscard]] AdminResult<api::LibraryRoot> create_library_root(const api::LibraryRootCreate& req,
                                                                     std::string_view actor);
     [[nodiscard]] AdminResult<void> delete_library_root(Id root_id, std::string_view actor);

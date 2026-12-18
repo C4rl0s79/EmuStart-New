@@ -5,6 +5,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: zakładka „ROM-y” w panelu admina i podsumowanie systemów ROM (6b-8a) (2026-12-17)
+
+1. **Kontrakt API i endpoint admina (`libs/api`, `server/app/src/admin.cpp`, `admin/src/admin_client.cpp`):**
+   - Nowe DTO `RomSystemSummary` (`system_id`, `system_name`, `root_id`, `root_path`, `file_count`, `variant_count`, `total_bytes`) oraz serializacja/deserializacja JSON w `libs/api`.
+   - Nowy endpoint IPC admina `GET /admin/rom-systems` w `AdminService` (`server/app/src/admin.cpp`), grupujący zindeksowane pliki z `root_file_paths` + `file_objects` (po pierwszym segmencie ścieżki względnej / `systems`) oraz warianty z `rom_variants` dla każdego korzenia `library_roots` z `kind = 'roms'`.
+   - Metoda `AdminClient::rom_systems()` oraz właściwość `AdminState::romSystems` (z automatycznym odświeżaniem przy wejściu w sekcję `roms` oraz podczas trwania zadania `rom_index`).
+2. **Zakładka „ROM-y” w panelu admina (`admin/ui/qml/RomsPage.qml`, `admin/ui/qml/AdminMain.qml`, `admin/ui/CMakeLists.txt`):**
+   - Nowa sekcja `ROM-y` w nawigacji `AdminMain.qml`.
+   - Strona `RomsPage.qml`: podsumowanie (liczba katalogów ROM, systemów, plików i łączny rozmiar), pasek postępu aktywnego zadania `rom_index`, przyciski `SKANUJ WSZYSTKIE ROM-Y` (uruchamia `rom_index` dla wszystkich korzeni ROM) i `ZARZĄDZAJ KATALOGAMI` (przejście do `Biblioteka`), wyszukiwarka po nazwie systemu oraz tabela systemów ROM z akcją `SKANUJ` dla wybranego korzenia.
+3. **Testy regresji:** testy DTO `RomSystemSummary` (`es_api`), testy `AdminService::list_rom_systems` (`es_srv_app`) oraz test QML dla zakładki `ROM-y` (`qml.ui`).
+
+**Czego NIE dotyka:** Etapu 6a (Steam), klienta Qt/QML uruchamiania gier (`6b-8b` — osobny PR), formatu bazy SQLite (brak nowych migracji), istniejących zakładek GOG i Aktualizacje.
+
 ### Plan: poprawka `sizeText(0) → "0 B"` i pomijanie w `WYKONAJ PLAN` gier z `0 B` do pobrania (2026-12-18)
 
 1. **`AdminState::sizeText(0)` (`admin/ui/src/admin_state.cpp`):**

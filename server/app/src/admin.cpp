@@ -70,6 +70,8 @@ bool target_allowed(api::ServerJobKind kind, const std::optional<std::string>& t
             return !target;
         case K::rom_index:
             return !target || digits;
+        case K::dat_load:
+            return target && !target->empty();
         case K::media_fetch:
         case K::description_resolve:
             return digits;
@@ -494,6 +496,14 @@ AdminResult<api::LibraryRootList> AdminService::library_roots() {
         return err(ErrorCode::internal);
     }
     return api::LibraryRootList{std::move(*items)};
+}
+
+AdminResult<api::RomSystemList> AdminService::rom_systems() {
+    auto items = roots_.rom_systems();
+    if (!items) {
+        return err(ErrorCode::internal);
+    }
+    return api::RomSystemList{std::move(*items)};
 }
 
 AdminResult<api::LibraryRoot> AdminService::create_library_root(const api::LibraryRootCreate& req,

@@ -67,7 +67,7 @@ QString phase_label(const QString& phase) {
 
 // Postęp w bajtach (events.md §4.7): pobieranie GOG w fazie `chunks` i zadania liczone w bajtach.
 bool in_bytes(const QString& kind, const QString& phase) {
-    static const QStringList kBytes{"rom_index", "emu_ingest", "client_release_check"};
+    static const QStringList kBytes{"emu_ingest", "client_release_check"};
     return kBytes.contains(kind) ||
            (kind == QStringLiteral("gog_ingest") && phase == QStringLiteral("chunks"));
 }
@@ -261,6 +261,23 @@ public:
                                           {"stateText", state},
                                           {"canAdopt", can_adopt}});
             }
+        } else if (section == QStringLiteral("roms")) {
+            auto r = client_->rom_systems();
+            if (!report(r))
+                return;
+            for (const auto& s : *r) {
+                out.push_back(QVariantMap{
+                    {"systemId", qs(s.system_id)},
+                    {"systemName", qs(s.system_name)},
+                    {"rootId", QVariant::fromValue<qint64>(s.root_id)},
+                    {"rootPath", qs(s.root_path)},
+                    {"files", QVariant::fromValue<qint64>(s.file_count)},
+                    {"variants", QVariant::fromValue<qint64>(s.variant_count)},
+                    {"bytes", QVariant::fromValue<qint64>(s.total_bytes)},
+                    {"size", AdminState::sizeText(s.total_bytes)},
+                });
+            }
+            refresh(QStringLiteral("roots"));
         } else if (section == QStringLiteral("updates")) {
             refresh(QStringLiteral("goggames"));
             refresh(QStringLiteral("gog"));
@@ -623,6 +640,9 @@ QStringList AdminState::sectionsFor(const QString& kind) {
                                       "media_fetch", "launchbox_sync", "description_resolve"};
     if (kLibrary.contains(kind)) {
         out << QStringLiteral("roots");
+        if (kind == QStringLiteral("rom_index") || kind == QStringLiteral("dat_load")) {
+            out << QStringLiteral("roms");
+        }
     }
     return out;
 }
@@ -993,6 +1013,9 @@ void AdminState::applySection(const QString& name, const QVariantList& items) {
     } else if (name == QStringLiteral("roots")) {
         roots_ = items;
         emit rootsChanged();
+    } else if (name == QStringLiteral("roms")) {
+        rom_systems_ = items;
+        emit romSystemsChanged();
     } else if (name == QStringLiteral("goggames")) {
         goggames_ = items;
         emit goggamesChanged();
@@ -1207,6 +1230,20 @@ void AdminState::revokeDevice(qint64 deviceId) {
 void AdminState::startGc() {
     post([c = core_] { c->act(c->client_->start_job(api::ServerJobKind::gc), {"jobs"}); },
          QStringLiteral("startGc"));
+}
+
+void AdminState::startJob(const QString& kind, const QString& target) {
+    post(
+        [c = core_, k = kind, t = target] {
+            const auto parsed = api::parse<api::ServerJobKind>(k.toStdString());
+            if (!parsed)
+                return;
+            std::optional<std::string> tgt;
+            if (!t.isEmpty())
+                tgt = t.toStdString();
+            c->act(c->client_->start_job(*parsed, std::move(tgt)), {"jobs"});
+        },
+        QStringLiteral("startJob:") + kind + QLatin1Char(':') + target);
 }
 
 void AdminState::jobAction(qint64 jobId, const QString& action) {

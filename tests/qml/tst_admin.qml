@@ -130,8 +130,9 @@ TestCase {
         win.width = 900
         var nav = findChild(win.contentItem, "nav")
         tryVerify(function () { return nav.activeFocus })
-        for (var i = 0; i < 7; ++i) keyClick(Qt.Key_Down)
-        compare(win.section, 7)
+        var gogIdx = win.sections.findIndex(function (s) { return s.key === "gog" })
+        for (var i = 0; i < gogIdx; ++i) keyClick(Qt.Key_Down)
+        compare(win.section, gogIdx)
         var first = findChild(win.contentItem, "gogAction_0")
         var row = first.parent
         var lines = {}
@@ -152,8 +153,9 @@ TestCase {
                                        extras: "nie wybrano — extras nie są pobierane", autoDownload: 1}])
         var nav = findChild(win.contentItem, "nav")
         tryVerify(function () { return nav.activeFocus })
-        for (var i = 0; i < 7; ++i) keyClick(Qt.Key_Down)
-        compare(win.section, 7)
+        var gogIdx = win.sections.findIndex(function (s) { return s.key === "gog" })
+        for (var i = 0; i < gogIdx; ++i) keyClick(Qt.Key_Down)
+        compare(win.section, gogIdx)
         compare(findChild(win.contentItem, "gog_Konto").text, "WYMAGA LOGOWANIA (id 48151623)")
         compare(findChild(win.contentItem, "gog_Produkty").text, "954 posiadane / 0 pobrane")
         compare(findChild(win.contentItem, "gog_Magazyn").text, "sprawdzone 3 z 5, naprawy: 2, nieużywane pliki: 1 (0.0 GB)")
@@ -446,8 +448,9 @@ TestCase {
                                             state: "not_ingested", stateText: "nie pobrana", downloaded: false}])
         var nav = findChild(win.contentItem, "nav")
         tryVerify(function () { return nav.activeFocus })
-        for (var i = 0; i < 8; ++i) keyClick(Qt.Key_Down)
-        compare(win.section, 8)
+        var gogGamesIdx = win.sections.findIndex(function (s) { return s.key === "goggames" })
+        for (var i = 0; i < gogGamesIdx; ++i) keyClick(Qt.Key_Down)
+        compare(win.section, gogGamesIdx)
         keyClick(Qt.Key_Right)  // tabela gier: SPRAWDŹ BUILD (pobrana gra nie ma POBIERZ)
         verify(findChild(win.contentItem, "table_goggames").activeFocus)
         keyClick(Qt.Key_Return)
@@ -484,6 +487,7 @@ TestCase {
         compare(AdminState.etaText(0, 0, 0, 3000), "")
         compare(AdminState.sectionsFor("gog_verify"), ["gog", "goggames", "gogextras"])
         compare(AdminState.sectionsFor("gog_adopt"), ["gog", "goggames", "gogextras", "roots"])
+        compare(AdminState.sectionsFor("rom_index"), ["roots", "roms"])
         compare(AdminState.sectionsFor("media_fetch"), ["roots"])
         compare(AdminState.sectionsFor("gc"), [])
     }
@@ -529,10 +533,11 @@ TestCase {
         mouseClick(findChild(win.contentItem, "jobsCancelQueue"))
         compare(AdminState.lastAction, "purgeJobs:1")
 
-        // Przejście do zakładki Aktualizacje (ostatnia pozycja, indeks 10).
+        // Przejście do zakładki Aktualizacje (ostatnia pozycja).
         nav.forceActiveFocus()
-        for (var j = 4; j < 10; ++j) keyClick(Qt.Key_Down)
-        compare(win.section, 10)
+        var updatesIdx = win.sections.findIndex(function (s) { return s.key === "updates" })
+        for (var j = 4; j < updatesIdx; ++j) keyClick(Qt.Key_Down)
+        compare(win.section, updatesIdx)
         var updatesTable = findChild(win.contentItem, "table_updates")
         compare(updatesTable.rows.length, 2)
         mouseClick(findChild(win.contentItem, "updatesFilterUpdate"))
@@ -544,5 +549,36 @@ TestCase {
 
         AdminState.setSection("jobs", [])
         AdminState.setSection("goggames", [])
+    }
+
+    function test_roms_tab() {
+        AdminState.setSection("roots", [
+            {id: 5, kind: "roms", kindText: "ROM-y", path: "D:\\ROMS", files: 120, stateText: "OK"}
+        ])
+        AdminState.setSection("roms", [
+            {systemId: "nes", systemName: "Nintendo Entertainment System", rootId: 5, rootPath: "D:\\ROMS",
+             files: 80, variants: 12, bytes: 20971520, size: "20 MB"},
+            {systemId: "snes", systemName: "Super Nintendo", rootId: 5, rootPath: "D:\\ROMS",
+             files: 40, variants: 5, bytes: 104857600, size: "100 MB"}
+        ])
+        win.section = win.sections.findIndex(function (s) { return s.key === "roms" })
+        var page = findChild(win.contentItem, "romsPage")
+        verify(page !== null)
+        tryVerify(function () { return page.visible })
+        var table = findChild(page, "table_roms")
+        verify(table !== null)
+        compare(table.rows.length, 2)
+        var search = findChild(page, "romSearchInput")
+        verify(search !== null)
+        search.text = "super"
+        compare(table.rows.length, 1)
+        compare(table.rows[0].systemId, "snes")
+        search.text = ""
+        compare(table.rows.length, 2)
+        mouseClick(findChild(page, "scanAllRomsBtn"))
+        compare(AdminState.lastAction, "startJob:rom_index:")
+        AdminState.setSection("roms", [])
+        AdminState.setSection("roots", [])
+        win.section = 0
     }
 }

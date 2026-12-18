@@ -1431,6 +1431,10 @@ Response AdminDispatcher::handle(const Request& req, std::string_view actor) {
         return reply(admin_->library_roots(),
                      [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });
     }
+    if (is(bhttp::verb::get, {"rom-systems"})) {
+        return reply(admin_->rom_systems(),
+                     [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });
+    }
     if (is(bhttp::verb::post, {"library-roots"})) {
         if (auto bad = body_ok(4096)) {
             return std::move(*bad);

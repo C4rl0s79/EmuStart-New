@@ -2636,6 +2636,30 @@ ParseResult<LibraryRootList> parse_library_root_list(std::string_view body) noex
     });
 }
 
+ParseResult<RomSystemList> parse_rom_system_list(std::string_view body) noexcept {
+    return parse_dto<RomSystemList>(body, kMaxResponseBody, [](const json::value& v) {
+        Scope o(v, "", {"items"});
+        RomSystemList out;
+        out.items = o->array("items", kMaxRomSystems, [](const json::value& e, const std::string& ptr) {
+            Scope s(e, ptr,
+                    {"system_id", "system_name", "root_id", "root_path", "file_count", "variant_count",
+                     "total_bytes"});
+            RomSystemSummary x;
+            x.system_id = s->str("system_id", valid_display_text, "system_id");
+            x.system_name = s->str("system_name", valid_display_text, "system_name");
+            x.root_id = s->id("root_id");
+            x.root_path = s->str("root_path", valid_display_text, "root_path");
+            x.file_count = s->unix_ms("file_count");
+            x.variant_count = s->unix_ms("variant_count");
+            x.total_bytes = s->unix_ms("total_bytes");
+            s.done();
+            return x;
+        });
+        o.done();
+        return out;
+    });
+}
+
 ParseResult<GogAdoptRequest> parse_gog_adopt_request(std::string_view body) noexcept {
     return parse_dto<GogAdoptRequest>(body, 1024, [](const json::value& v) {
         Scope o(v, "", {"root_id"});
@@ -2757,6 +2781,23 @@ std::string to_json(const LibraryRoot& v) {
 
 std::string to_json(const LibraryRootList& v) {
     return dump(json::object{{"items", items_of(v.items)}});
+}
+
+std::string to_json(const RomSystemList& v) {
+    json::array a;
+    a.reserve(v.items.size());
+    for (const auto& x : v.items) {
+        a.emplace_back(json::object{
+            {"system_id", x.system_id},
+            {"system_name", x.system_name},
+            {"root_id", x.root_id},
+            {"root_path", x.root_path},
+            {"file_count", x.file_count},
+            {"variant_count", x.variant_count},
+            {"total_bytes", x.total_bytes},
+        });
+    }
+    return dump(json::object{{"items", std::move(a)}});
 }
 
 std::string to_json(const GogAdoptRequest& v) {

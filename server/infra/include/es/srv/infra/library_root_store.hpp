@@ -22,6 +22,9 @@ public:
     explicit LibraryRootStore(Database& db) noexcept : db_(&db) {}
 
     [[nodiscard]] DbResult<std::vector<api::LibraryRoot>> list();
+    // Podsumowanie systemów ROM (6b-8a): grupowanie `root_file_paths` + `file_objects` po pierwszym segmencie
+    // ścieżki (podkatalog systemu) dla korzeni `kind = 'roms'`, z dopasowaniem do `systems` i `rom_variants`.
+    [[nodiscard]] DbResult<std::vector<api::RomSystemSummary>> rom_systems();
     // `path` już kanoniczna. Drugi korzeń `gog` albo ta sama ścieżka → `constraint`.
     [[nodiscard]] DbResult<std::int64_t> insert(const api::LibraryRootCreate& req, std::string_view path,
                                                 std::int64_t now);

@@ -46,6 +46,7 @@ class AdminState : public QObject {
     Q_PROPERTY(QVariantList settings READ settings NOTIFY settingsChanged)
     Q_PROPERTY(QVariantMap secrets READ secrets NOTIFY secretsChanged)
     Q_PROPERTY(QVariantList roots READ roots NOTIFY rootsChanged)
+    Q_PROPERTY(QVariantList romSystems READ romSystems NOTIFY romSystemsChanged)
     Q_PROPERTY(QVariantList goggames READ goggames NOTIFY goggamesChanged)
     Q_PROPERTY(QVariantList gogextras READ gogextras NOTIFY gogextrasChanged)
     // Konto GOG serwera: state, stateText, userId, owned, ingested, refreshed, nextCheck, error.
@@ -86,6 +87,7 @@ public:
     [[nodiscard]] QVariantList settings() const { return settings_; }
     [[nodiscard]] QVariantMap secrets() const { return secrets_; }
     [[nodiscard]] QVariantList roots() const { return roots_; }
+    [[nodiscard]] QVariantList romSystems() const { return rom_systems_; }
     [[nodiscard]] QVariantList goggames() const { return goggames_; }
     [[nodiscard]] QVariantList gogextras() const { return gogextras_; }
     [[nodiscard]] QVariantMap newCode() const { return new_code_; }
@@ -132,6 +134,7 @@ public:
     Q_INVOKABLE void revokeCode(qint64 codeId);
     Q_INVOKABLE void revokeDevice(qint64 deviceId);
     Q_INVOKABLE void startGc();
+    Q_INVOKABLE void startJob(const QString& kind, const QString& target = QString());
     Q_INVOKABLE void jobAction(qint64 jobId, const QString& action);
     Q_INVOKABLE void purgeJobs(bool cancelQueued);
     Q_INVOKABLE void cancelGogChecks();
@@ -173,6 +176,7 @@ signals:
     void secretsChanged();
     void rootsChanged();
     void goggamesChanged();
+    void romSystemsChanged();
     void gogextrasChanged();
     void newCodeChanged();
     void gogChanged();
@@ -201,7 +205,8 @@ private:
 
     QString connection_ = QStringLiteral("connecting");
     QString message_;
-    QVariantList requests_, users_, codes_, devices_, jobs_, settings_, roots_, goggames_, gogextras_;
+    QVariantList requests_, users_, codes_, devices_, jobs_, settings_, roots_, rom_systems_, goggames_,
+        gogextras_;
     QVariantMap new_code_;
     QVariantMap secrets_;
     QVariantMap gog_;

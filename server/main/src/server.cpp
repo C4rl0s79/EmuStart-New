@@ -16,6 +16,8 @@
 #include "es/srv/app/media.hpp"
 #include "es/srv/app/packages.hpp"
 #include "es/srv/app/password.hpp"
+#include "es/srv/emu/catalogs.hpp"
+#include "es/srv/emu/dat_index.hpp"
 #include "es/srv/emu/rom_indexer.hpp"
 #include "es/srv/gog/gog_api.hpp"
 #include "es/srv/gog/gog_auth.hpp"
@@ -375,37 +377,226 @@ struct Server::Impl {
         gog_verify = std::make_unique<gog::GogVerify>(db, content, jobs, [this] { return now(); });
         executor.on(api::ServerJobKind::gog_verify,
                     InBackground{[this](app::JobContext& c) { return gog_verify->step(c); }});
-        executor.on(api::ServerJobKind::rom_index, InBackground{[this](app::JobContext& c) -> app::JobStep {
-                        auto st = db.prepare("SELECT id, path FROM library_roots WHERE kind = 'roms'");
-                        if (!st) {
-                            return app::JobStep{app::JobOutcome::fatal, "rom_index: prepare failed"};
+        executor.on(api::ServerJobKind::dat_load,
+                    InBackground{[this, data_dir = cfg.data_dir](app::JobContext& c) -> app::JobStep {
+                        const std::filesystem::path dir = common::path_of(c.job().target);
+                        std::error_code ec;
+                        if (dir.empty() || !std::filesystem::is_directory(dir, ec)) {
+                            return app::JobStep{app::JobOutcome::fatal, "dat_load: brak katalogu DAT"};
                         }
-                        const std::string& target = c.job().target;
-                        std::vector<std::pair<std::int64_t, std::string>> targets;
-                        while (true) {
-                            const auto row = st->step();
-                            if (!row || !*row) {
-                                break;
+                        std::vector<std::filesystem::path> files;
+                        for (const auto& entry : std::filesystem::recursive_directory_iterator(
+                                 dir, std::filesystem::directory_options::skip_permission_denied, ec)) {
+                            if (!entry.is_regular_file(ec)) {
+                                continue;
                             }
-                            const std::int64_t rid = st->column_int(0);
-                            if (target.empty() || target == std::to_string(rid)) {
-                                targets.emplace_back(rid, st->column_text(1));
+                            std::string ext = common::utf8_of(entry.path().extension());
+                            for (char& ch : ext) {
+                                if (ch >= 'A' && ch <= 'Z') {
+                                    ch = static_cast<char>(ch - 'A' + 'a');
+                                }
                             }
-                        }
-                        for (const auto& [rid, rpath] : targets) {
-                            const auto res = emu::index_rom_root(
-                                db, rid, common::path_of(rpath), now(),
-                                [&c](std::uint64_t seen, std::uint64_t hashed) {
-                                    std::ignore = c.set_progress(static_cast<std::int64_t>(hashed),
-                                                                 static_cast<std::int64_t>(seen), "scan");
-                                },
-                                [](const std::function<void()>& fn) { app::DbLock::unlocked(fn); });
-                            if (!res) {
-                                return app::JobStep{app::JobOutcome::fatal, res.error()};
+                            if (ext == ".dat" || ext == ".xml") {
+                                files.push_back(entry.path());
                             }
                         }
-                        return app::JobStep{app::JobOutcome::done};
+                        std::optional<emu::SystemsCatalog> catalog;
+                        const auto try_load_cat = [&](const std::filesystem::path& p) {
+                            if (!catalog && std::filesystem::is_regular_file(p, ec)) {
+                                if (auto c2 = emu::load_systems_file(p)) {
+                                    catalog = std::move(*c2);
+                                }
+                            }
+                        };
+                        try_load_cat(data_dir / "systems.json");
+                        try_load_cat(data_dir / "data" / "systems.json");
+                        const auto total = static_cast<std::int64_t>(files.size());
+                        std::ignore = c.set_progress(0, total, "dat");
+                        std::int64_t done = 0;
+                        for (const auto& f : files) {
+                            std::string xml;
+                            {
+                                std::ifstream in(f, std::ios::binary);
+                                if (in) {
+                                    xml.assign(std::istreambuf_iterator<char>(in),
+                                               std::istreambuf_iterator<char>());
+                                }
+                            }
+                            if (!xml.empty()) {
+                                const std::string stem = common::utf8_of(f.stem());
+                                std::string low = stem;
+                                for (char& ch : low) {
+                                    if (ch >= 'A' && ch <= 'Z') {
+                                        ch = static_cast<char>(ch - 'A' + 'a');
+                                    }
+                                }
+                                const api::DatKind kind =
+                                    low.find("redump") != std::string::npos ? api::DatKind::redump
+                                    : low.find("mame") != std::string::npos ? api::DatKind::mame
+                                                                            : api::DatKind::no_intro;
+                                std::string sys = stem;
+                                if (const std::size_t lp = sys.find(" ("); lp != std::string::npos) {
+                                    sys.resize(lp);
+                                }
+                                if (catalog) {
+                                    if (const auto* def = catalog->find(sys)) {
+                                        sys = def->id;
+                                    } else if (const auto* def2 = catalog->find(stem)) {
+                                        sys = def2->id;
+                                    }
+                                }
+                                std::ignore = emu::load_dat_to_db(db, kind, sys, "local", xml, now());
+                            }
+                            ++done;
+                            std::ignore = c.set_progress(done, total, "dat");
+                        }
+                        return app::JobStep{app::JobOutcome::done, {}};
                     }});
+        executor.on(
+            api::ServerJobKind::rom_index, InBackground{[this](app::JobContext& c) -> app::JobStep {
+                auto st = db.prepare("SELECT id, path FROM library_roots WHERE kind = 'roms'");
+                if (!st) {
+                    return app::JobStep{app::JobOutcome::fatal, "rom_index: prepare failed"};
+                }
+                const std::string& target = c.job().target;
+                std::vector<std::pair<std::int64_t, std::string>> targets;
+                while (true) {
+                    const auto row = st->step();
+                    if (!row || !*row) {
+                        break;
+                    }
+                    const std::int64_t rid = st->column_int(0);
+                    if (target.empty() || target == std::to_string(rid)) {
+                        targets.emplace_back(rid, st->column_text(1));
+                    }
+                }
+                for (const auto& [rid, rpath] : targets) {
+                    const auto res = emu::index_rom_root(
+                        db, rid, common::path_of(rpath), now(),
+                        [&c](std::uint64_t seen, std::uint64_t hashed) {
+                            std::ignore = c.set_progress(static_cast<std::int64_t>(hashed),
+                                                         static_cast<std::int64_t>(seen), "scan");
+                        },
+                        [](const std::function<void()>& fn) { app::DbLock::unlocked(fn); });
+                    if (!res) {
+                        return app::JobStep{app::JobOutcome::fatal, res.error()};
+                    }
+                    // Publikacja zindeksowanych ROM-ów do `systems`, `games` (`source='emu'`) i
+                    // `rom_variants`, żeby od razu pojawiały się w `es-client.exe`.
+                    if (auto tx = db.begin()) {
+                        auto sel = db.prepare(
+                            "SELECT p.rel_path, COALESCE(fo.size, 0) "
+                            "FROM root_file_paths p "
+                            "JOIN file_objects fo ON fo.id = p.object_id "
+                            "WHERE p.root_id = ?1");
+                        auto ins_sys = db.prepare(
+                            "INSERT OR IGNORE INTO systems(id, name, family, kind) "
+                            "VALUES(?1, ?2, 'other', 'mixed')");
+                        auto find_game = db.prepare(
+                            "SELECT id FROM games WHERE source = 'emu' AND system_id = ?1 AND title = ?2 "
+                            "AND deleted = 0 LIMIT 1");
+                        auto next_rev = db.prepare("SELECT COALESCE(MAX(rev), 0) + 1 FROM games");
+                        auto ins_game = db.prepare(
+                            "INSERT INTO games(source, system_id, title, sort_title, flags, rev, updated_at, "
+                            "deleted) VALUES('emu', ?1, ?2, ?3, 0, ?4, ?5, 0)");
+                        auto ins_var = db.prepare(
+                            "INSERT INTO rom_variants(game_id, system_id, name, base_title, size, verified) "
+                            "SELECT ?1, ?2, ?3, ?4, ?5, 1 "
+                            "WHERE NOT EXISTS(SELECT 1 FROM rom_variants WHERE game_id = ?1 AND name = ?3)");
+                        if (sel && ins_sys && find_game && next_rev && ins_game && ins_var &&
+                            sel->bind_int(1, rid)) {
+                            std::int64_t rev = 1;
+                            if (auto r = next_rev->step(); r && *r) {
+                                rev = next_rev->column_int(0);
+                            }
+                            const std::int64_t ts = now();
+                            while (true) {
+                                auto row = sel->step();
+                                if (!row || !*row) {
+                                    break;
+                                }
+                                std::string rel = sel->column_text(0);
+                                const std::int64_t fsize = sel->column_int(1);
+                                for (char& ch : rel) {
+                                    if (ch == '\\') {
+                                        ch = '/';
+                                    }
+                                }
+                                const std::size_t ls = rel.rfind('/');
+                                const std::string parent =
+                                    ls == std::string::npos ? std::string() : rel.substr(0, ls);
+                                const std::string fname = ls == std::string::npos ? rel : rel.substr(ls + 1);
+                                const std::size_t ps = parent.rfind('/');
+                                const std::string sys_name =
+                                    parent.empty()
+                                        ? std::string("ROM")
+                                        : (ps == std::string::npos ? parent : parent.substr(ps + 1));
+                                std::string sys_id;
+                                for (char ch : sys_name) {
+                                    if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')) {
+                                        sys_id.push_back(ch);
+                                    } else if (ch >= 'A' && ch <= 'Z') {
+                                        sys_id.push_back(static_cast<char>(ch - 'A' + 'a'));
+                                    } else if (!sys_id.empty() && sys_id.back() != '_') {
+                                        sys_id.push_back('_');
+                                    }
+                                }
+                                if (sys_id.empty()) {
+                                    sys_id = "rom";
+                                }
+                                if (sys_id.size() > 32) {
+                                    sys_id.resize(32);
+                                }
+                                std::string title = fname;
+                                if (const std::size_t dot = title.rfind('.');
+                                    dot != std::string::npos && dot > 0) {
+                                    title.resize(dot);
+                                }
+                                if (const std::size_t lp = title.find(" (");
+                                    lp != std::string::npos && lp > 0) {
+                                    title.resize(lp);
+                                }
+                                if (title.empty()) {
+                                    title = fname;
+                                }
+                                std::string sort_t = title;
+                                for (char& ch : sort_t) {
+                                    if (ch >= 'A' && ch <= 'Z') {
+                                        ch = static_cast<char>(ch - 'A' + 'a');
+                                    }
+                                }
+                                if (ins_sys->reset() && ins_sys->bind_text(1, sys_id) &&
+                                    ins_sys->bind_text(2, sys_name)) {
+                                    std::ignore = ins_sys->step();
+                                }
+                                std::int64_t gid = 0;
+                                if (find_game->reset() && find_game->bind_text(1, sys_id) &&
+                                    find_game->bind_text(2, title)) {
+                                    if (auto gr = find_game->step(); gr && *gr) {
+                                        gid = find_game->column_int(0);
+                                    }
+                                }
+                                if (gid == 0) {
+                                    if (ins_game->reset() && ins_game->bind_text(1, sys_id) &&
+                                        ins_game->bind_text(2, title) && ins_game->bind_text(3, sort_t) &&
+                                        ins_game->bind_int(4, rev++) && ins_game->bind_int(5, ts)) {
+                                        if (ins_game->step()) {
+                                            gid = db.last_insert_rowid();
+                                        }
+                                    }
+                                }
+                                if (gid > 0 && ins_var->reset() && ins_var->bind_int(1, gid) &&
+                                    ins_var->bind_text(2, sys_id) && ins_var->bind_text(3, fname) &&
+                                    ins_var->bind_text(4, title) && ins_var->bind_int(5, fsize)) {
+                                    std::ignore = ins_var->step();
+                                }
+                            }
+                            std::ignore = tx->commit();
+                        }
+                    }
+                }
+                return app::JobStep{app::JobOutcome::done};
+            }});
     }
 
     // Pętla zadań w tle (ARCHITECTURE §5): jedna paczka pod `db_mutex`, muteks zwalniany między paczkami.
@@ -514,13 +705,14 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
         const std::uint16_t port = impl->server->bound().front().port();
         impl->admin = std::make_unique<app::AdminService>(
             impl->accounts, *impl->auth, impl->secrets, impl->jobs,
-            app::AdminConfig{impl->server_id,
-                             impl->tls.spki_sha256,
-                             cfg.hosts.front(),
-                             port,
-                             {api::ServerJobKind::gc, api::ServerJobKind::gog_verify,
-                              api::ServerJobKind::rom_index},  // obsługa w `executor`
-                             cfg.data_dir},
+            app::AdminConfig{
+                impl->server_id,
+                impl->tls.spki_sha256,
+                cfg.hosts.front(),
+                port,
+                {api::ServerJobKind::gc, api::ServerJobKind::gog_verify, api::ServerJobKind::rom_index,
+                 api::ServerJobKind::dat_load},  // obsługa w `executor`
+                cfg.data_dir},
             [raw] { return raw->now(); });
         impl->admin_dispatcher =
             std::make_unique<http::AdminDispatcher>(*impl->admin, impl->gog_auth.get(), impl->gog_sync.get(),
