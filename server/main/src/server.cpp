@@ -432,7 +432,7 @@ struct Server::Impl {
                                 }
                                 const api::DatKind kind =
                                     low.find("redump") != std::string::npos ? api::DatKind::redump
-                                    : low.find("mame") != std::string::npos ? api::DatKind::mame_xml
+                                    : low.find("mame") != std::string::npos ? api::DatKind::mame
                                                                             : api::DatKind::no_intro;
                                 std::string sys = stem;
                                 if (const std::size_t lp = sys.find(" ("); lp != std::string::npos) {
