@@ -107,6 +107,71 @@ std::optional<std::map<crypto::Md5Digest, std::uint64_t>> fetch_v2_plan_chunks(c
     return chunks;
 }
 
+std::optional<std::int64_t> fetch_v1_plan_bytes(const GogTransport& cdn, const std::string& repo_link,
+                                                std::string_view pid) {
+    if (!cdn || repo_link.empty()) {
+        return std::nullopt;
+    }
+    const auto fetch = [&](const std::string& url) -> std::optional<std::string> {
+        net::PublicRequest req;
+        req.method = boost::beast::http::verb::get;
+        req.url = url;
+        const auto res = cdn(req);
+        if (!res || res->result_int() != 200 || res->body().empty()) {
+            return std::nullopt;
+        }
+        return res->body();
+    };
+    const auto raw_repo = fetch(repo_link);
+    if (!raw_repo) {
+        return std::nullopt;
+    }
+    const auto jrepo =
+        decode_document(std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(raw_repo->data()),
+                                                      raw_repo->size()),
+                        kMaxMetaBytes);
+    if (!jrepo) {
+        return std::nullopt;
+    }
+    const auto v1 = parse_v1_repository(*jrepo, repo_link, pid);
+    if (!v1) {
+        return std::nullopt;
+    }
+    const auto meta = parse_meta(v1->meta);
+    if (!meta) {
+        return std::nullopt;
+    }
+    std::int64_t total = 0;
+    std::set<std::string> seen_paths;
+    for (const auto& depot : meta->depots) {
+        const auto it = v1->manifests.find(depot.manifest);
+        if (it == v1->manifests.end() || it->second.empty()) {
+            continue;
+        }
+        const auto raw_m = fetch(v1->base + "/" + it->second);
+        if (!raw_m) {
+            continue;
+        }
+        const auto jm =
+            decode_document(std::span<const std::uint8_t>(
+                                reinterpret_cast<const std::uint8_t*>(raw_m->data()), raw_m->size()),
+                            kMaxMetaBytes);
+        if (!jm) {
+            continue;
+        }
+        const auto files = parse_v1_manifest(*jm, depot.product_id);
+        if (!files) {
+            continue;
+        }
+        for (const auto& f : *files) {
+            if (seen_paths.insert(f.path).second) {
+                total += static_cast<std::int64_t>(f.size);
+            }
+        }
+    }
+    return total > 0 ? std::optional<std::int64_t>(total) : std::nullopt;
+}
+
 app::JobStep retry(std::string error) {
     return {app::JobOutcome::retry, std::move(error)};
 }
@@ -378,6 +443,22 @@ app::JobStep GogSync::check(app::JobContext& ctx) {
                 }
                 std::ignore = store_.set_plan(pid, dl_bytes, reused_bytes, dl_bytes + reused_bytes);
             }
+        }
+    } else if (picked != nullptr && picked->generation == 1 && !picked->link.empty() && cdn_transport_) {
+        if (const auto total_bytes = fetch_v1_plan_bytes(cdn_transport_, picked->link, pid)) {
+            bool already_ingested = false;
+            if (auto st =
+                    db_->prepare("SELECT state, ingested_build_id FROM gog_products WHERE product_id = ?1")) {
+                if (st->bind_text(1, pid)) {
+                    if (const auto row = st->step(); row && *row) {
+                        already_ingested = (st->column_text(0) == "ingested" && !st->column_is_null(1) &&
+                                            st->column_text(1) == picked->build_id);
+                    }
+                }
+            }
+            const std::int64_t dl_bytes = already_ingested ? 0 : *total_bytes;
+            const std::int64_t reused_bytes = already_ingested ? *total_bytes : 0;
+            std::ignore = store_.set_plan(pid, dl_bytes, reused_bytes, *total_bytes);
         }
     }
     if (ingest_ready_ && ingest_ready_()) {  // 5a-4: nowy build do pobrania, gdy jest magazyn GOG
