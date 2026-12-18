@@ -270,7 +270,7 @@ Window {
             spacing: 10
             height: visible ? implicitHeight : 0
 
-            Row {
+            ButtonRow {
                 spacing: 12
                 ActionButton {
                     objectName: "serverReloadBtn"
