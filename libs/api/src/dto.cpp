@@ -1103,7 +1103,7 @@ json::value to_value(const EnrollCodeInfo& v) {
 LibraryRoot read_library_root(const json::value& v, const std::string& ptr) {
     Scope o(v, ptr,
             {"id", "kind", "path", "label", "system_hint", "io_threads", "scan_interval_h", "files", "games",
-             "adopted", "last_scan_at"});
+             "systems", "unknown", "adopted", "last_scan_at"});
     LibraryRoot out;
     out.id = o->id("id");
     out.kind = o->enum_of<LibraryRootKind>("kind");
@@ -1114,6 +1114,20 @@ LibraryRoot read_library_root(const json::value& v, const std::string& ptr) {
     out.scan_interval_h = o->small_int_opt("scan_interval_h", 1, 168);
     out.files = o->small_int("files", 0, 2'000'000'000);
     out.games = o->small_int("games", 0, 2'000'000'000);
+    const auto system_id = [](const json::value& e, const std::string& p) {
+        if (!e.is_string() || !valid_system_id(std::string_view(e.get_string()))) {
+            invalid(p, "oczekiwano identyfikatora systemu");
+        }
+        return std::string(e.get_string());
+    };
+    const auto folder = [](const json::value& e, const std::string& p) {
+        if (!e.is_string() || !valid_display_text(std::string_view(e.get_string()))) {
+            invalid(p, "oczekiwano nazwy folderu");
+        }
+        return std::string(e.get_string());
+    };
+    out.systems = o->array_opt("systems", kMaxRootSystems, system_id).value_or(std::vector<std::string>{});
+    out.unknown = o->array_opt("unknown", kMaxRootSystems, folder).value_or(std::vector<std::string>{});
     out.adopted = o->boolean("adopted");
     out.last_scan_at = o->unix_ms_opt("last_scan_at");
     o.done();
@@ -1129,6 +1143,8 @@ json::value to_value(const LibraryRoot& v) {
                    {"io_threads", v.io_threads},
                    {"files", v.files},
                    {"games", v.games},
+                   {"systems", json::array(v.systems.begin(), v.systems.end())},
+                   {"unknown", json::array(v.unknown.begin(), v.unknown.end())},
                    {"adopted", v.adopted},
                    {"last_scan_at", opt_value(v.last_scan_at)}};
     if (v.scan_interval_h) {

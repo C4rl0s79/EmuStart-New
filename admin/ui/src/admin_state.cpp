@@ -61,14 +61,28 @@ QString phase_label(const QString& phase) {
         {"start", "przygotowanie"}, {"v1", "stary format"},       {"chunks", "dane"},
         {"finish", "publikacja"},   {"extras", "dodatki"},        {"checking", "sprawdzanie"},
         {"moving", "przenoszenie"}, {"cleaning", "sprzątanie"},   {"indexing", "kolejka gier"},
-        {"media", "grafiki"}};
+        {"media", "grafiki"},       {"hash", "sumy kontrolne"}};
     return kLabels.value(phase, phase);
+}
+
+// Systemy korzenia ROM-ów i foldery nierozpoznane (6b-4) w jednej kolumnie panelu.
+QString systems_text(const std::vector<std::string>& systems, const std::vector<std::string>& unknown) {
+    QStringList s;
+    for (const auto& x : systems) {
+        s << QString::fromStdString(x);
+    }
+    QString out = s.isEmpty() ? QStringLiteral("—") : s.join(QStringLiteral(", "));
+    if (!unknown.empty()) {
+        out += QStringLiteral("; nierozpoznane foldery: %1").arg(unknown.size());
+    }
+    return out;
 }
 
 // Postęp w bajtach (events.md §4.7): pobieranie GOG w fazie `chunks` i zadania liczone w bajtach.
 bool in_bytes(const QString& kind, const QString& phase) {
-    static const QStringList kBytes{"rom_index", "emu_ingest", "client_release_check"};
+    static const QStringList kBytes{"emu_ingest", "client_release_check"};
     return kBytes.contains(kind) ||
+           (kind == QStringLiteral("rom_index") && phase == QStringLiteral("hash")) ||
            (kind == QStringLiteral("gog_ingest") && phase == QStringLiteral("chunks"));
 }
 
@@ -253,13 +267,16 @@ public:
                 } else if (a != nullptr) {
                     state = QStringLiteral("przejmowanie…");
                 }
-                out.push_back(QVariantMap{{"id", QVariant::fromValue<qint64>(x.id)},
-                                          {"kind", qs(std::string(api::to_string(x.kind)))},
-                                          {"kindText", gog ? QStringLiteral("GOG") : QStringLiteral("ROM-y")},
-                                          {"path", qs(x.path)},
-                                          {"files", x.files},
-                                          {"stateText", state},
-                                          {"canAdopt", can_adopt}});
+                out.push_back(
+                    QVariantMap{{"id", QVariant::fromValue<qint64>(x.id)},
+                                {"kind", qs(std::string(api::to_string(x.kind)))},
+                                {"kindText", gog ? QStringLiteral("GOG") : QStringLiteral("ROM-y")},
+                                {"path", qs(x.path)},
+                                {"files", x.files},
+                                {"games", gog ? QString() : QString::number(x.games)},
+                                {"systemsText", gog ? QString() : systems_text(x.systems, x.unknown)},
+                                {"stateText", state},
+                                {"canAdopt", can_adopt}});
             }
         } else if (section == QStringLiteral("updates")) {
             refresh(QStringLiteral("goggames"));
@@ -685,6 +702,8 @@ void AdminState::rebuildActivity() {
                 amount += (amount.isEmpty() ? QString() : QStringLiteral(": ")) +
                           QStringLiteral("%1 z %2").arg(amount_text(done, bytes, pl),
                                                         amount_text(total, bytes, pl));
+            } else if (done > 0 && !bytes) {  // liczba bez sumy (np. skan katalogów ROM-ów: pliki znalezione)
+                amount += (amount.isEmpty() ? QString() : QStringLiteral(": ")) + pl.toString(done);
             }
             const qint64 elapsed = now - t.since;
             QString speed;

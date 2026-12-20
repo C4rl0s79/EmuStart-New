@@ -55,6 +55,7 @@ inline constexpr int kTokenExpiresInS = 3600;              // TokenResponse.expi
 inline constexpr std::size_t kMaxLibraryPageItems = 5000;  // LibraryPage.upserts / deletes, limit strony
 inline constexpr std::size_t kDefaultLibraryPage = 1000;   // GET /library?limit, wartość domyślna
 inline constexpr std::size_t kMaxGameFlags = 16;           // LibraryItem.flags
+inline constexpr std::size_t kMaxRootSystems = 512;        // LibraryRoot.systems / unknown
 // Strona biblioteki to do 5000 pozycji po około 300 B: większy limit niż ogólny dla odpowiedzi.
 inline constexpr std::size_t kMaxLibraryPageBody = std::size_t{8} << 20U;
 
@@ -489,6 +490,8 @@ struct LibraryRoot {
     std::optional<int> scan_interval_h;
     int files = 0;
     int games = 0;
+    std::vector<std::string> systems;  // ROM-y: systemy z grami w korzeniu (6b-4)
+    std::vector<std::string> unknown;  // ROM-y: foldery bez rozpoznanego systemu
     bool adopted = false;
     std::optional<std::int64_t> last_scan_at;
 

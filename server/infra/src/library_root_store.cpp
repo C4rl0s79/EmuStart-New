@@ -8,6 +8,7 @@
 #endif
 #include "store_util.hpp"
 
+#include <boost/json.hpp>
 #include <windows.h>
 
 #include <cwctype>
@@ -18,7 +19,10 @@ namespace es::srv::infra {
 DbResult<std::vector<api::LibraryRoot>> LibraryRootStore::list() {
     auto s = db_->prepare(
         "SELECT r.id, r.kind, r.path, r.label, r.system_hint, r.io_threads, r.scan_interval_h, r.adopted_at, "
-        "r.last_scan_at, (SELECT count(*) FROM root_file_paths p WHERE p.root_id = r.id) "
+        "r.last_scan_at, (SELECT count(*) FROM root_file_paths p WHERE p.root_id = r.id), "
+        "(SELECT count(DISTINCT v.game_id) FROM rom_variants v WHERE v.root_id = r.id), "
+        "(SELECT group_concat(s, ',') FROM (SELECT DISTINCT v.system_id AS s FROM rom_variants v "
+        "WHERE v.root_id = r.id ORDER BY 1)), r.unknown_json "
         "FROM library_roots r ORDER BY r.id");
     ES_TRY(s);
     std::vector<api::LibraryRoot> out;
@@ -41,7 +45,27 @@ DbResult<std::vector<api::LibraryRoot>> LibraryRootStore::list() {
         r.adopted = r.kind == api::LibraryRootKind::gog && !s->column_is_null(7);
         r.last_scan_at = detail::opt_int(*s, 8);
         r.files = static_cast<int>(s->column_int(9));
-        // shortcut: `games` = 0 do indeksowania ROM-ów (wtedy liczba gier z plikami w korzeniu).
+        r.games = static_cast<int>(s->column_int(10));
+        if (!s->column_is_null(11)) {
+            const std::string list = s->column_text(11);
+            for (std::size_t from = 0; from < list.size();) {
+                const auto comma = list.find(',', from);
+                r.systems.push_back(
+                    list.substr(from, comma == std::string::npos ? std::string::npos : comma - from));
+                from = comma == std::string::npos ? list.size() : comma + 1;
+            }
+        }
+        if (!s->column_is_null(12)) {
+            boost::system::error_code ec;
+            const auto v = boost::json::parse(s->column_text(12), ec);
+            if (!ec && v.is_array()) {
+                for (const auto& e : v.as_array()) {
+                    if (e.is_string() && r.unknown.size() < api::kMaxRootSystems) {
+                        r.unknown.emplace_back(e.get_string());
+                    }
+                }
+            }
+        }
         out.push_back(std::move(r));
     }
 }
