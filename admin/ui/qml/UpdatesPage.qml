@@ -183,7 +183,7 @@ FocusScope {
             {key: "size", label: "Rozmiar", width: 100}
         ]
         actionsOnCurrentRow: true
-        emptyText: "Brak pozycji w tym widoku. Użyj SPRAWDŹ WSZYSTKIE GRY, aby zbudować plan aktualizacji."
+        emptyText: "Brak pozycji w tym widoku. Użyj SPRAWDŹ AKTUALIZACJE, aby zbudować plan aktualizacji."
         actions: function (row) {
             var a = [{label: "SPRAWDŹ", primary: false,
                       run: function () { AdminState.gogGameAction(row.productId, "check") }}]
@@ -234,13 +234,13 @@ FocusScope {
             }
             ActionButton {
                 objectName: "updatesCheckAll"
-                text: "SPRAWDŹ WSZYSTKIE GRY"
+                text: "SPRAWDŹ AKTUALIZACJE"
                 size: 13
                 onActivated: AdminState.gogSync("gog_check")
             }
             ActionButton {
-                objectName: "updatesVerifyStore"
-                text: "WERYFIKUJ MAGAZYN"
+                objectName: "updatesDownloadAll"
+                text: "POBIERZ"
                 size: 13
                 onActivated: AdminState.gogVerify()
             }
