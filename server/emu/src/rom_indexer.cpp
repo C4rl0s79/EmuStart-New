@@ -725,7 +725,10 @@ std::expected<ScanStats, std::string> scan_rom_root(
             std::string title = name;
             if (whd) {
                 auto [t, tags] = whd_title(name, sys.system_id == "amigawhddemos");
-                name = tags.empty() ? t : t + " " + tags;
+                name = t;
+                if (!tags.empty()) {
+                    name.append(" ").append(tags);
+                }
                 title = t;
             } else if (!arcade) {
                 title = split_title(name).first;
