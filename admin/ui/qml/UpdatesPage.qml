@@ -14,7 +14,7 @@ FocusScope {
     readonly property var gog: AdminState.gog
     readonly property int autoDownload: page.gog.autoDownload === undefined ? 2 : Number(page.gog.autoDownload)
     readonly property var activeChecks: visible ? AdminState.jobs.filter(function (j) {
-        return (j.kind === "gog_check" || j.kind === "gog_verify")
+        return (j.kind === "gog_library_refresh" || j.kind === "gog_check")
                && (j.state === "running" || j.state === "queued" || j.state === "retry_wait")
     }) : []
     readonly property var runningCheck: {
@@ -185,8 +185,7 @@ FocusScope {
         actionsOnCurrentRow: true
         emptyText: "Brak pozycji w tym widoku. Użyj SPRAWDŹ AKTUALIZACJE, aby zbudować plan aktualizacji."
         actions: function (row) {
-            var a = [{label: "SPRAWDŹ", primary: false,
-                      run: function () { AdminState.gogGameAction(row.productId, "check") }}]
+            var a = []
             if (row.canDownload) {
                 a.push({label: row.state === "update_available" ? "AKTUALIZUJ" : "POBIERZ", primary: true,
                         run: function () { AdminState.gogGameAction(row.productId, "download") }})
@@ -222,27 +221,22 @@ FocusScope {
 
         ButtonRow {
             spacing: 10
+            // 5d-1, jak GogGui: synchronizacja liczy plan (buildy, manifesty, rozmiary), POBIERZ go wykonuje.
             ActionButton {
-                objectName: "updatesRunPlan"
-                text: "WYKONAJ PLAN (" + page.actionableRows.length + ")"
+                objectName: "updatesCheckAll"
+                text: "SPRAWDŹ AKTUALIZACJE"
+                size: 13
+                onActivated: AdminState.gogSync("gog_library_refresh")
+            }
+            ActionButton {
+                objectName: "updatesDownloadAll"
+                text: "POBIERZ (" + page.actionableRows.length + ")"
                 size: 13
                 primary: page.actionableRows.length > 0
                 onActivated: {
                     var ids = page.actionableRows.map(function (r) { return r.productId })
                     if (ids.length > 0) AdminState.gogDownloadBatch(ids)
                 }
-            }
-            ActionButton {
-                objectName: "updatesCheckAll"
-                text: "SPRAWDŹ AKTUALIZACJE"
-                size: 13
-                onActivated: AdminState.gogSync("gog_check")
-            }
-            ActionButton {
-                objectName: "updatesDownloadAll"
-                text: "POBIERZ"
-                size: 13
-                onActivated: AdminState.gogVerify()
             }
             ActionButton {
                 objectName: "updatesCancelChecks"
@@ -253,10 +247,10 @@ FocusScope {
             }
             ActionButton {
                 objectName: "updatesDisableAutoDownload"
-                text: "WYŁĄCZ AUTO-POBIERANIE"
+                // 5d-3: przełącznik (wcześniej znikał po kliknięciu); „wyłączone” zatrzymuje też gry „zawsze”.
+                text: page.autoDownload > 0 ? "WYŁĄCZ AUTO-POBIERANIE" : "WŁĄCZ AUTO-POBIERANIE"
                 size: 13
-                visible: page.autoDownload > 0
-                onActivated: AdminState.setAutoDownload(0)
+                onActivated: AdminState.setAutoDownload(page.autoDownload > 0 ? 0 : 2)
             }
         }
     }

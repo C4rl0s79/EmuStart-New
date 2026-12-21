@@ -280,4 +280,3 @@ TEST_CASE("JobStore: set_progress i set_checkpoint po anulowaniu albo usunieciu 
     CHECK(store.set_progress(j1, 5, 10, "p", 170).has_value());
     CHECK(store.set_checkpoint(j1, "cp", "after purge").has_value());
 }
-

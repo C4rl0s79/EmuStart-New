@@ -113,7 +113,7 @@ TestCase {
         AdminState.setSection("gog", [{state: "ok", stateText: "połączone", userId: "1", owned: 1, ingested: 0,
                                        refreshed: "—", nextCheck: "—", error: "", store: "—", extras: "—",
                                        autoDownload: 1}])
-        win.width = 900
+        win.width = 640
         var nav = findChild(win.contentItem, "nav")
         tryVerify(function () { return nav.activeFocus })
         for (var i = 0; i < 7; ++i) keyClick(Qt.Key_Down)
@@ -135,7 +135,7 @@ TestCase {
                                        owned: 954, ingested: 0, refreshed: "2026-12-08 14:02", nextCheck: "—",
                                        error: "refresh token rejected",
                                        store: "sprawdzone 3 z 5, naprawy: 2, nieużywane pliki: 1 (0.0 GB)",
-                                       extras: "nie wybrano — extras nie są pobierane", autoDownload: 1}])
+                                       extras: "nie wybrano — wybierz FOLDER EXTRAS…, inaczej extras nie będą pobierane", autoDownload: 1}])
         var nav = findChild(win.contentItem, "nav")
         tryVerify(function () { return nav.activeFocus })
         for (var i = 0; i < 7; ++i) keyClick(Qt.Key_Down)
@@ -143,20 +143,14 @@ TestCase {
         compare(findChild(win.contentItem, "gog_Konto").text, "WYMAGA LOGOWANIA (id 48151623)")
         compare(findChild(win.contentItem, "gog_Produkty").text, "954 posiadane / 0 pobrane")
         compare(findChild(win.contentItem, "gog_Magazyn").text, "sprawdzone 3 z 5, naprawy: 2, nieużywane pliki: 1 (0.0 GB)")
-        compare(findChild(win.contentItem, "gog_Extras").text, "nie wybrano — extras nie są pobierane")
-        compare(findChild(win.contentItem, "gogAction_3").children[0].text, "FOLDER EXTRAS…")
+        compare(findChild(win.contentItem, "gog_Extras").text, "nie wybrano — wybierz FOLDER EXTRAS…, inaczej extras nie będą pobierane")
+        compare(findChild(win.contentItem, "gogAction_1").children[0].text, "FOLDER EXTRAS…")
         compare(findChild(win.contentItem, "gog_Pobieranie automatyczne").text, AdminState.autoDownloadText(1))
-        compare(findChild(win.contentItem, "gogAction_4").children[0].text, "POBIERAJ: AKTUALIZACJE")
+        compare(findChild(win.contentItem, "gogAction_2").children[0].text, "POBIERAJ: AKTUALIZACJE")
 
         keyClick(Qt.Key_Right)  // do sekcji GOG
         var page = findChild(win.contentItem, "gogPage")
         verify(page.activeFocus)
-        keyClick(Qt.Key_Right)  // SYNCHRONIZUJ LISTĘ
-        keyClick(Qt.Key_Return)
-        compare(AdminState.lastAction, "gogSync:gog_library_refresh")
-        keyClick(Qt.Key_Right)  // SPRAWDŹ BUILDY
-        keyClick(Qt.Key_Return)
-        compare(AdminState.lastAction, "gogSync:gog_check")
         keyClick(Qt.Key_Right)  // FOLDER EXTRAS… (okno wyboru folderu — bez Enter w teście)
         keyClick(Qt.Key_Right)  // POBIERAJ: AKTUALIZACJE → NIC
         keyClick(Qt.Key_Return)
@@ -167,7 +161,7 @@ TestCase {
         keyClick(Qt.Key_Return)
         compare(AdminState.lastAction, "gogDisconnect")
 
-        for (var k = 0; k < 5; ++k) keyClick(Qt.Key_Left)  // ZALOGUJ
+        for (var k = 0; k < 3; ++k) keyClick(Qt.Key_Left)  // ZALOGUJ
         keyClick(Qt.Key_Return)
         compare(AdminState.lastAction, "gogLoginStart")
         keyClick(Qt.Key_Down)   // pole adresu
@@ -434,11 +428,8 @@ TestCase {
         tryVerify(function () { return nav.activeFocus })
         for (var i = 0; i < 8; ++i) keyClick(Qt.Key_Down)
         compare(win.section, 8)
-        keyClick(Qt.Key_Right)  // tabela gier: SPRAWDŹ BUILD (pobrana gra nie ma POBIERZ)
+        keyClick(Qt.Key_Right)  // tabela gier: NAPRAW (pobrana gra nie ma POBIERZ)
         verify(findChild(win.contentItem, "table_goggames").activeFocus)
-        keyClick(Qt.Key_Return)
-        compare(AdminState.lastAction, "gogGameAction:1207664663:check")
-        keyClick(Qt.Key_Right)  // NAPRAW
         keyClick(Qt.Key_Return)
         compare(AdminState.lastAction, "gogGameAction:1207664663:repair")
         keyClick(Qt.Key_Right)  // USUŃ Z MAGAZYNU: pierwsze naciśnięcie tylko prosi o potwierdzenie
@@ -457,7 +448,7 @@ TestCase {
         compare(AdminState.gogSyncText(true, -1, 409, "serwer odpowiedział 409"), "Najpierw zaloguj konto GOG (ZALOGUJ)")
         compare(AdminState.gogSyncText(false, -1, 409, ""), "Najpierw zaloguj konto GOG (ZALOGUJ)")
         compare(AdminState.gogSyncText(true, -1, 500, "błąd serwera"), "błąd serwera")
-        compare(AdminState.gogSyncText(true, 0, 0, ""), "Brak gier GOG do sprawdzenia — najpierw SYNCHRONIZUJ LISTĘ")
+        compare(AdminState.gogSyncText(true, 0, 0, ""), "Brak gier GOG do sprawdzenia — najpierw SPRAWDŹ AKTUALIZACJE")
         compare(AdminState.gogSyncText(true, 586, 0, ""), "Sprawdzam gry GOG: 586")
         compare(AdminState.gogSyncText(false, 1, 0, ""), "Pobieram listę gier GOG")
     }
@@ -522,10 +513,10 @@ TestCase {
         compare(updatesTable.rows.length, 2)
         mouseClick(findChild(win.contentItem, "updatesFilterUpdate"))
         compare(updatesTable.rows.length, 1)
-        mouseClick(findChild(win.contentItem, "updatesRunPlan"))
+        mouseClick(findChild(win.contentItem, "updatesDownloadAll"))
         compare(AdminState.lastAction, "gogGameAction:200:download")
         mouseClick(findChild(win.contentItem, "updatesCheckAll"))
-        compare(AdminState.lastAction, "gogSync:gog_check")
+        compare(AdminState.lastAction, "gogSync:gog_library_refresh")
 
         AdminState.setSection("jobs", [])
         AdminState.setSection("goggames", [])

@@ -477,7 +477,7 @@ Window {
                 emptyText: modelData.key === "requests" ? "Brak zgłoszeń. Nowe pojawią się tu same."
                            : modelData.key === "gogextras" ? "Brak extras. Pojawią się po pobraniu gier GOG (z wybranym folderem extras)."
                            : modelData.key === "goggames" ? (root.gameQuery.trim() !== "" ? "Brak gier o takim tytule."
-                                                             : "Brak gier GOG. Zaloguj konto i użyj SYNCHRONIZUJ LISTĘ w sekcji GOG.")
+                                                             : "Brak gier GOG. Zaloguj konto i użyj SPRAWDŹ AKTUALIZACJE w sekcji Aktualizacje.")
                            : "Brak pozycji."
                 Keys.onPressed: (event) => {
                     if (Input.action(event) === "back" || (event.key === Qt.Key_Left && currentAction === 0)) {
@@ -531,7 +531,6 @@ Window {
             if (!busy && (!row.downloaded || row.state === "update_available" || row.state === "failed"))
                 g.push({label: row.state === "update_available" ? "AKTUALIZUJ" : "POBIERZ", primary: true,
                         run: function () { AdminState.gogGameAction(row.productId, "download") }})
-            g.push({label: "SPRAWDŹ BUILD", primary: false, run: function () { AdminState.gogGameAction(row.productId, "check") }})
             if (row.downloaded && !busy) {
                 g.push({label: "NAPRAW", primary: false, run: function () { AdminState.gogGameAction(row.productId, "repair") }})
                 g.push({label: root.confirmGame === row.productId ? "POTWIERDŹ USUNIĘCIE" : "USUŃ Z MAGAZYNU", primary: false,
