@@ -19,6 +19,20 @@ czekająca na pobieranie, harmonogram i czyszczenie historii, log w plikach (kol
   (jak `gc`).
 
 **Wykonanie (2026-12-21):** `ctest -L fast` 760/760 (test 5d-10 rozszerzony o naprawę), clang-tidy i linty bez uwag.
+### Plan: 5d-14 — pamięć podręczna SQLite i szybsze skróty plików przy pobieraniu GOG (2026-12-21)
+
+Pomiar po 5d-13 (log 19:36–20:35, 156 GB, 28 gier): paczki 58 MB/s, na zegarze nadal 44 MB/s — czekanie na skróty
+poprzedniej paczki urosło do 386 s (~11%), zapis w bazie nadal 15% czasu paczki (13,9 ms na rekord w jednej
+transakcji). Decyzja użytkownika: oba punkty.
+- `open_and_migrate`: `PRAGMA cache_size = -65536` (64 MiB zamiast ~2 MiB) — strony tabel chunków w pamięci zamiast
+  czytania z macierzy HDD zajętej zapisem.
+- `hash_files`: okno chunków N+1 czytane w tle, gdy liczą się skróty okna N; pliki jednego okna liczone równolegle
+  (każdy plik po kolei); okno 32 zamiast 64 — ta sama pamięć przy dwóch oknach.
+
+Czego NIE dotyka: wyniku skrótów (`files.bin` bez zmian), kolejności paczek, liczby wątków odczytu.
+
+**Wykonanie (2026-12-21):** `ctest -L fast` 761/761 (nowy test: plik ze 100 chunkami w kilku oknach — skrót całego
+pliku; istniejący test ~2100 plików w wielu oknach bez zmian), clang-tidy i linty bez uwag. Efekt — w logu po wdrożeniu.
 
 ### Plan: 5d-13 — rekordy chunków paczki w jednej transakcji (2026-12-21)
 

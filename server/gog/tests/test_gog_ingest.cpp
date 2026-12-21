@@ -438,6 +438,37 @@ TEST_CASE("GogIngest: kilka paczek, skroty poprzedniej liczone w tle - kolejnosc
     CHECK(seen == n);
 }
 
+TEST_CASE("GogIngest 5d-14: plik z chunkami w kilku oknach skrotow - skrot calego pliku",
+          "[fast][gog][ingest]") {
+    Fixture f;
+    f.login();
+    const std::array<const Chunk*, 3> rot{&f.a, &f.b, &f.c};
+    std::vector<const Chunk*> parts;
+    std::string whole;
+    for (std::size_t i = 0; i < 100; ++i) {  // > 3 okna po 32 chunki
+        parts.push_back(rot[i % 3]);
+        whole += rot[i % 3]->data;
+    }
+    f.items1.push_back(file("big/one.bin", parts));
+    f.items1.push_back(file("big/two.bin", {&f.b}));
+    f.publish();
+    const auto id = f.start();
+    f.drain();
+    REQUIRE(f.job(id).state == ServerJobState::completed);
+    const auto idx = f.index();
+    const auto game =
+        std::ranges::find(idx.units, std::optional<std::string>("10"), &es::manifest::IndexUnit::product_id);
+    REQUIRE(game != idx.units.end());
+    auto m = es::manifest::parse_manifest(f.store.read_manifest(game->manifest).value());
+    REQUIRE(m.has_value());
+    const auto one = std::ranges::find(m->files, std::string("big/one.bin"), &es::manifest::File::path);
+    REQUIRE(one != m->files.end());
+    CHECK(one->sha256 == es::crypto::sha256(whole));
+    const auto two = std::ranges::find(m->files, std::string("big/two.bin"), &es::manifest::File::path);
+    REQUIRE(two != m->files.end());
+    CHECK(two->sha256 == es::crypto::sha256(f.b.data));
+}
+
 TEST_CASE("GogIngest 5a-9: po publikacji gra w bibliotece z opisem, druga publikacja jej nie dubluje",
           "[fast][gog][ingest][descriptions]") {
     Fixture f;
