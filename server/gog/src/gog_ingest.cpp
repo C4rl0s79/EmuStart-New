@@ -18,8 +18,8 @@
 #include <atomic>
 #include <charconv>
 #include <chrono>
-#include <cstdio>
 #include <cstring>
+#include <format>
 #include <fstream>
 #include <future>
 #include <iostream>
@@ -166,9 +166,7 @@ std::int64_t ns_between(Clock::time_point a, Clock::time_point b) {
 }
 
 std::string seconds(std::int64_t ns) {
-    char buf[32];
-    std::snprintf(buf, sizeof buf, "%.1f s", static_cast<double>(ns) / 1e9);
-    return buf;
+    return std::format("{:.1f} s", static_cast<double>(ns) / 1e9);
 }
 
 // Pomiar 5d-6: jedna linia na paczkę w oknie serwera. Czasy wątków to sumy z `kParallel` wątków.
@@ -182,9 +180,8 @@ struct BatchStats {
 
 void log_batch(const std::string& pid, const BatchStats& p, std::int64_t wall_ns, std::int64_t wait_ns) {
     const double mb = static_cast<double>(p.bytes) / 1e6;
-    char rate[32];
-    std::snprintf(rate, sizeof rate, "%.0f MB/s",
-                  wall_ns > 0 ? mb / (static_cast<double>(wall_ns) / 1e9) : 0.0);
+    const std::string rate =
+        std::format("{:.0f} MB/s", wall_ns > 0 ? mb / (static_cast<double>(wall_ns) / 1e9) : 0.0);
     std::cerr << "es-server: GOG " << pid << ": paczka " << p.chunks << " chunkow, "
               << static_cast<std::uint64_t>(mb) << " MB w " << seconds(wall_ns) << " (" << rate
               << "); watki: siec " << seconds(p.net_ns) << ", weryfikacja " << seconds(p.verify_ns)
