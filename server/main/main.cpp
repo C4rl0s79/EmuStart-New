@@ -3,6 +3,7 @@
 #include "es/common/path.hpp"
 #include "es/common/version.hpp"
 #include "es/srv/main/config.hpp"
+#include "es/srv/main/log_file.hpp"
 #include "es/srv/main/server.hpp"
 
 #include <boost/asio/io_context.hpp>
@@ -17,6 +18,7 @@
 #include <iostream>
 #include <mutex>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -180,6 +182,9 @@ int run(const std::vector<std::filesystem::path>& args) {
         std::cerr << "es-server: konfiguracja " << es::common::utf8_of(config) << ": " << cfg.error() << '\n';
         return 1;
     }
+    // Log w plikach (5d-8): wszystko z `std::cerr` także do `<server_data>\logs`, nowy plik przy starcie i co
+    // 24 h.
+    es::srv::main::LogTee server_log(std::cerr, cfg->data_dir / "logs");
     std::atomic<bool> restart_requested{false};
     opts.config_path = config;
     boost::asio::io_context signals_io;
@@ -212,10 +217,18 @@ int run(const std::vector<std::filesystem::path>& args) {
         std::cerr << "es-server: start: " << server.error() << '\n';
         return 1;
     }
-    std::cout << "es-server " << es::common::kVersion << ", server_id " << (*server)->server_id()
-              << ", pin SPKI " << (*server)->spki_sha256() << '\n';
+    {
+        std::ostringstream started;
+        started << "es-server " << es::common::kVersion << ", server_id " << (*server)->server_id()
+                << ", pin SPKI " << (*server)->spki_sha256();
+        std::cout << started.str() << '\n';
+        server_log.note(started.str());
+    }
     for (const auto& ep : (*server)->bound()) {
-        std::cout << "nasłuch " << ep << '\n';
+        std::ostringstream line;
+        line << "nasłuch " << ep;
+        std::cout << line.str() << '\n';
+        server_log.note(line.str());
     }
     std::atomic<bool> stopping{false};
     std::optional<StatusLine> status;
