@@ -27,6 +27,18 @@ dokumentów historycznych `docs/etap0` i ADR (zostają jako zapis decyzji z dopi
 **Wykonanie (2026-12-21):** `ctest -L fast` 750/750 (usunięte testy przejęcia; `openapi_enums` zgodne z
 `openapi.yaml` i `enums.md` po usunięciu enumów), QML 55/55, linty bez uwag. Migracja 0017 sprawdzona tylko testami
 na bazie w pamięci, nie na bazie serwera użytkownika.
+### Decyzja: Steam bez instalacji i usuwania gier (2026-12-21)
+
+Decyzja użytkownika (2026-12-21): pełne wsparcie Steam znika, chyba że gry dałoby się instalować i usuwać z programu
+bez okna Steam. Sprawdzone: nie da się — `steam://install/<appid>` i `steam://uninstall/<appid>` zawsze otwierają
+okno Steam; ciche pobieranie ma tylko SteamCMD, które wymaga osobnego logowania (hasło, Steam Guard), wylogowuje
+działający klient Steam i trzyma gry poza biblioteką Steam. Zostaje wariant okrojony (Etap 6a w
+`docs/plan/ETAPY.md`): klient pokazuje gry zainstalowane w Steam na tym komputerze i uruchamia je przez
+`steam://rungameid/<appid>` (jak PyLinksWeb); instalacja i odinstalowanie — w Steam. Wypisane: posiadane gry per
+konto, metadane, grafiki i opisy Steam po stronie serwera. Kod Steam jeszcze nie powstał, więc nic nie jest usuwane
+z kodu; `GameSource::steam` i pole SteamID64 kont zostają do decyzji przy realizacji 6a.
+Rozważone i odrzucone (2026-12-21): archiwum gier Steam na serwerze (logowanie kodem QR jak SteamKit2/DepotDownloader,
+pobieranie depotów, instalacja przez dopisanie `appmanifest`) — brak miejsca na gry Steam; zostaje wariant okrojony.
 
 ### Plan: 5d-4 — okno serwera pokazuje, co serwer robi (2026-12-21)
 
