@@ -15,6 +15,7 @@ using es::api::ServerJobState;
 using es::srv::domain::Id;
 using es::srv::domain::job_retry_delay_ms;
 using es::srv::domain::kJobMaxAttempts;
+using es::srv::domain::UnixMs;
 
 namespace {
 
@@ -65,6 +66,26 @@ TEST_CASE("JobStore: aktywne zadanie nie jest dublowane, zakonczone tak", "[fast
           a);  // running też aktywne
     REQUIRE(store.complete(a, 300).value());
     CHECK(store.enqueue(ServerJobKind::rom_index, "root:1", 0, 400, 400).value() != a);
+}
+
+TEST_CASE("JobStore 5d-7: czyszczenie historii zostawia ostatnie zadanie okresowe (termin harmonogramu)",
+          "[fast][jobs]") {
+    Database db = migrated();
+    JobStore store(db);
+    const auto finish = [&](ServerJobKind kind, std::string_view target, UnixMs at) {
+        const Id id = store.enqueue(kind, target, 0, at, at).value();
+        REQUIRE(store.claim_due(at).value().value().id == id);
+        REQUIRE(store.complete(id, at).value());
+    };
+    finish(ServerJobKind::gc, "", 100);
+    finish(ServerJobKind::gc, "", 200);
+    finish(ServerJobKind::gog_verify, "", 150);
+    finish(ServerJobKind::gog_check, "10", 300);  // z celem: znika jak dotąd
+    CHECK(store.purge_finished().value() == 2);
+    CHECK(store.last_finished(ServerJobKind::gc, "").value() == UnixMs{200});
+    CHECK(store.last_finished(ServerJobKind::gog_verify, "").value() == UnixMs{150});
+    CHECK_FALSE(store.last_finished(ServerJobKind::gog_check, "10").value().has_value());
+    CHECK(store.purge_finished(ServerJobKind::gc).value() == 0);
 }
 
 TEST_CASE("JobStore: kolejnosc wedlug priorytetu, potem terminu; przyszly termin czeka", "[fast][jobs]") {

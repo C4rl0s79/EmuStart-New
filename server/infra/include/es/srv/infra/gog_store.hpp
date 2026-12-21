@@ -139,8 +139,8 @@ public:
     // Posiadane gry z terminem sprawdzenia `≤ now`, najwyżej `limit`.
     [[nodiscard]] DbResult<std::vector<std::string>> due_games(std::int64_t now, std::size_t limit);
     [[nodiscard]] DbResult<void> set_next_check(std::string_view product_id, std::int64_t at);
+    // Posiadane gry w kolejności tytułów (bez wielkości liter, potem numer).
     [[nodiscard]] DbResult<std::vector<std::string>> owned_games();
-    [[nodiscard]] DbResult<std::vector<std::string>> owned_games_by_title();
     [[nodiscard]] DbResult<void> set_plan(std::string_view product_id, std::int64_t download_bytes,
                                           std::int64_t reused_bytes, std::int64_t total_bytes);
     [[nodiscard]] DbResult<bool> verify_completed();

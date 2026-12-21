@@ -771,19 +771,21 @@ ContentResult<void> ContentStore::write_gog_file(const std::filesystem::path& re
     return {};
 }
 
-ContentResult<void> ContentStore::record_gog_chunk(const GogChunk& c) {
+ContentResult<void> ContentStore::record_gog_chunk(const GogChunk& c, std::int64_t verified_at) {
     auto tx = db_->begin();
     if (!tx) {
         return std::unexpected(from_db(tx.error()));
     }
     const auto put = [&]() -> DbResult<void> {
         auto ch = db_->prepare(
-            "INSERT INTO chunks(sha256, size, csize, comp, loc_kind) VALUES(?1, ?2, ?3, 'zlib', 'gog_chunk') "
+            "INSERT INTO chunks(sha256, size, csize, comp, loc_kind, verified_at) "
+            "VALUES(?1, ?2, ?3, 'zlib', 'gog_chunk', ?4) "
             "ON CONFLICT(sha256) DO NOTHING");
         ES_TRY(ch);
         ES_TRY(ch->bind_blob(1, bytes_of(c.sha256)));
         ES_TRY(ch->bind_int(2, static_cast<std::int64_t>(c.size)));
         ES_TRY(ch->bind_int(3, static_cast<std::int64_t>(c.csize)));
+        ES_TRY(ch->bind_int(4, verified_at));
         ES_TRY(run(ch));
         auto m = db_->prepare(
             "INSERT INTO chunk_md5c(md5c, csize, size, sha256) VALUES(?1, ?2, ?3, ?4) "

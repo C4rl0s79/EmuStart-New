@@ -41,6 +41,11 @@ inline constexpr std::string_view kManifestBase = "https://gog-cdn-fastly.gog.co
 
 // `ab/cd/<hash>` dla hasha hex (32 albo 64 znaki, małe litery); nullopt = niepoprawny.
 [[nodiscard]] std::optional<std::string> galaxy_path(std::string_view hex);
+// Adres meta buildu v2 do pobrania z `link` z listy buildów: ścieżka `/content-system/v2/meta/ab/cd/<hash>`
+// na dowolnym hoście https (GOG podaje `cdn.gog.com`, `gog-cdn-fastly.gog.com`, host gry, np.
+// `gog-cdn-cp77.gcdn.co`). Plik jest adresowany skrótem, więc spoza `cdn.gog.com` pobieramy go ze stałego
+// `kManifestBase` — serwer nie łączy się z hostem z odpowiedzi; nullopt = inny kształt adresu.
+[[nodiscard]] std::optional<std::string> v2_meta_url(std::string_view link);
 // Ścieżka względna od GOG: NFC (GOG podaje część nazw w NFD, 5c-28) i `common::safe_rel`; nullopt =
 // odrzucona.
 [[nodiscard]] std::optional<std::string> gog_rel(std::string_view rel);

@@ -678,7 +678,7 @@ TEST_CASE("GogIngest: bez magazynu GOG zadanie konczy sie bledem, GC usuwa nieuz
                 .write_gog_chunk(md5c, {reinterpret_cast<const std::uint8_t*>(orphan.z.data()),
                                         orphan.z.size()})  // NOLINT
                 .has_value());
-    REQUIRE(f.store.record_gog_chunk(*checked).has_value());
+    REQUIRE(f.store.record_gog_chunk(*checked, 0).has_value());
     const auto orphan_file = f.dir.path / "store" / "gog" / "chunks" / galaxy(orphan.md5c);
     REQUIRE(std::filesystem::exists(orphan_file));
     auto run = f.store.gc_freeze(f.clock);
@@ -928,7 +928,7 @@ TEST_CASE("GogIngest SFC: GC trzyma chunki kontenera zywego wycinka, usuwa martw
     auto checked = ContentStore::verify_gog_chunk(raw, md5c, dead.data.size(), std::nullopt);
     REQUIRE(checked.has_value());
     REQUIRE(f.store.write_gog_chunk(md5c, raw).has_value());
-    REQUIRE(f.store.record_gog_chunk(*checked).has_value());
+    REQUIRE(f.store.record_gog_chunk(*checked, 0).has_value());
     const auto dead_id = es::crypto::sha256(dead.data);
     const SfcSlice slice{es::crypto::sha256(dead.data.substr(0, 6)), 0, 6};
     REQUIRE(f.store.record_sfc(dead_id, dead.data.size(), std::vector{checked->sha256}, std::vector{slice})
@@ -1922,8 +1922,20 @@ TEST_CASE("GogVerify: przeglad katalogow, MD5 chunkow, naprawa ponownym pobranie
     put(chunks / galaxy(f.b.md5c), broken, std::ios::trunc);  // ten sam rozmiar, zła treść → `content`
     put(chunks / galaxy(f.d.md5c), "+", std::ios::app);       // zły rozmiar → `scan`
 
+    // Chunki sprawdzone przy pobraniu (5d-7: `verified_at`) wracają do weryfikacji po `gog.verify_interval`.
+    CHECK(verify.status().value().chunks_verified == 5);
+    f.clock += std::int64_t{91} * 24 * 3600 * 1000;
+    const std::int64_t started = f.clock;
+    // Weryfikacja czeka (`kWaitMs`), dopóki trwa naprawa `gog_ingest` — zegar przesuwany do końca.
+    const auto settle = [&] {
+        f.drain();
+        while (f.col("SELECT count(*) FROM jobs WHERE kind = 'gog_verify' AND state = 'queued'") != "0") {
+            f.clock += es::srv::gog::GogVerify::kWaitMs;
+            f.drain();
+        }
+    };
     REQUIRE(f.jobs.enqueue(ServerJobKind::gog_verify, "", 0, f.clock, f.clock).has_value());
-    f.drain();  // weryfikacja, potem naprawa: `gog_ingest` tej samej gry
+    settle();  // weryfikacja, w trakcie naprawa: `gog_ingest` tej samej gry
     {
         const auto vj = f.jobs.list(std::nullopt, ServerJobKind::gog_verify, 1).value().at(0);
         CHECK(vj.progress_phase == "content");  // postęp fazy treści: sprawdzone z wszystkich chunków
@@ -1933,13 +1945,13 @@ TEST_CASE("GogVerify: przeglad katalogow, MD5 chunkow, naprawa ponownym pobranie
 
     auto s = verify.status().value();
     CHECK(s.bad_total == 2);
-    CHECK(s.last_bad_at == f.clock);
+    CHECK(s.last_bad_at.value_or(0) >= started);
     CHECK(s.orphan_files == 1);
     CHECK(s.orphan_bytes == 7);
-    CHECK(s.scanned_at == f.clock);
+    CHECK(s.scanned_at.value_or(0) >= started);
     CHECK_FALSE(s.job_state.has_value());
     CHECK(s.chunks_total == 5);
-    CHECK(s.chunks_verified == 3);  // b i d zapisane od nowa przy naprawie, jeszcze niesprawdzone
+    CHECK(s.chunks_verified == 5);  // b i d pobrane od nowa przy naprawie: sprawdzone przy pobraniu
     CHECK(std::filesystem::exists(chunks / galaxy(orphan)));
     CHECK(std::filesystem::exists(chunks / "ab" / "cd" / "x.tmp"));
     // Naprawa: tylko złe chunki z CDN, ten sam build znowu `ingested`.
@@ -1950,9 +1962,9 @@ TEST_CASE("GogVerify: przeglad katalogow, MD5 chunkow, naprawa ponownym pobranie
     std::ifstream fixed(chunks / galaxy(f.b.md5c), std::ios::binary);
     CHECK(std::string(std::istreambuf_iterator<char>(fixed), {}) == f.b.z);
 
-    // Drugi przebieg w tym samym okresie sprawdza tylko naprawione; bez nowych złych.
+    // Drugi przebieg w tym samym okresie: nic do sprawdzenia, bez nowych złych.
     REQUIRE(f.jobs.enqueue(ServerJobKind::gog_verify, "", 0, f.clock, f.clock).has_value());
-    f.drain();
+    settle();
     s = verify.status().value();
     CHECK(s.bad_total == 2);
     CHECK(s.chunks_verified == 5);
@@ -1965,6 +1977,23 @@ TEST_CASE("GogVerify: przeglad katalogow, MD5 chunkow, naprawa ponownym pobranie
     CHECK(f.col("SELECT next_run_at FROM jobs WHERE kind = 'gog_verify' AND state = 'queued'") ==
           std::to_string(f.clock + es::srv::gog::GogVerify::kWaitMs));
     CHECK_FALSE(f.executor.run_one(f.clock).value().has_value());  // przed terminem nic nie rusza
+}
+
+TEST_CASE("GogVerify 5d-7: czeka, gdy trwa pobieranie GOG (ten sam dysk)", "[fast][gog][verify]") {
+    Fixture f;
+    f.login();
+    f.start();
+    f.drain();
+    es::srv::gog::GogVerify verify{f.db, f.store, f.jobs, [&f] { return f.clock; }};
+    f.executor.on(ServerJobKind::gog_verify, [&](es::srv::app::JobContext& c) { return verify.step(c); });
+    // Pobieranie w kolejce (termin w przyszłości, żeby nie ruszyło w teście).
+    REQUIRE(f.jobs.enqueue(ServerJobKind::gog_ingest, "999", 0, f.clock + 86'400'000, f.clock).has_value());
+    const auto id = f.jobs.enqueue(ServerJobKind::gog_verify, "", 0, f.clock, f.clock).value();
+    f.drain();  // weryfikacja wraca do kolejki z terminem `kWaitMs`
+    const JobRecord j = f.job(id);
+    CHECK(j.state == ServerJobState::queued);
+    CHECK(j.next_run_at == f.clock + es::srv::gog::GogVerify::kWaitMs);
+    CHECK(j.progress_phase.empty());  // nic nie sprawdzało
 }
 
 TEST_CASE("GogVerify 5c-24: ta sama tresc w dwoch kompresjach GOG nie jest zlym chunkiem",
@@ -1985,7 +2014,7 @@ TEST_CASE("GogVerify 5c-24: ta sama tresc w dwoch kompresjach GOG nie jest zlym 
         auto checked = ContentStore::verify_gog_chunk(bytes, md5c, data.size(), std::nullopt);
         REQUIRE(checked.has_value());
         REQUIRE(f.store.write_gog_chunk(md5c, bytes).has_value());
-        REQUIRE(f.store.record_gog_chunk(*checked).has_value());
+        REQUIRE(f.store.record_gog_chunk(*checked, 0).has_value());
     }
     const auto batch = f.store.gog_verify_batch(f.clock, 100, std::uint64_t{1} << 30U).value();
     REQUIRE(batch.size() == 2);
@@ -2153,7 +2182,21 @@ TEST_CASE("GogStore games: stany listy gier GOG, rozmiar pobranej, DLC i nieposi
     CHECK(*done.size > 0);
 }
 
-TEST_CASE("GogIngest: meta buildu z hostow GOG (fastly, host gry), obcy host odrzucony",
+TEST_CASE("v2_meta_url: dowolny host https, stala sciezka i skrot; cdn.gog.com bez zmian, reszta na fastly",
+          "[fast][gog]") {
+    const std::string path = "content-system/v2/meta/" + galaxy(kMetaHash);
+    CHECK(v2_meta_url("https://cdn.gog.com/" + path) == "https://cdn.gog.com/" + path);
+    CHECK(v2_meta_url("https://gog-cdn-cp77.gcdn.co/" + path) ==
+          std::string(kManifestBase) + galaxy(kMetaHash));
+    CHECK(v2_meta_url("https://gog-cdn-fastly-cp77.gog.com/" + path) ==
+          std::string(kManifestBase) + galaxy(kMetaHash));
+    CHECK_FALSE(v2_meta_url("http://cdn.gog.com/" + path).has_value());
+    CHECK_FALSE(v2_meta_url("https:///" + path).has_value());
+    CHECK_FALSE(v2_meta_url("https://cdn.gog.com/content-system/v2/meta/ab/cd/xyz").has_value());
+    CHECK_FALSE(v2_meta_url("https://cdn.gog.com/content-system/v2/meta/00/00/" + kMetaHash).has_value());
+}
+
+TEST_CASE("GogIngest: meta buildu z dowolnego hosta CDN pobierane ze stalego fastly, zly ksztalt odrzucony",
           "[fast][gog][ingest]") {
     const std::string fastly = "https://gog-cdn-fastly.gog.com/content-system/v2/meta/" + galaxy(kMetaHash);
     const auto with_link = [&](Fixture& f, const std::string& link) {
@@ -2173,23 +2216,26 @@ TEST_CASE("GogIngest: meta buildu z hostow GOG (fastly, host gry), obcy host odr
         CHECK(f.cdn_hits[fastly] == 1);
         CHECK(f.col("SELECT current_build_id FROM gog_products WHERE product_id = '10'") == "111");
     }
-    {
-        // Cyberpunk 2077: meta na hoście gry; pobranie idzie na stały host fastly, nie na host z odpowiedzi.
-        const std::string cp77 =
-            "https://gog-cdn-fastly-cp77.gog.com/content-system/v2/meta/" + galaxy(kMetaHash);
+    // Cyberpunk 2077: meta na hoście gry — `*.gog.com`, od 2026-12-21 także `gog-cdn-cp77.gcdn.co` (5d-7);
+    // pobranie idzie na stały host fastly, nie na host z odpowiedzi, więc host nie jest sprawdzany (jak w
+    // GogGui).
+    for (const std::string& other :
+         {"https://gog-cdn-fastly-cp77.gog.com/content-system/v2/meta/" + galaxy(kMetaHash),
+          "https://gog-cdn-cp77.gcdn.co/content-system/v2/meta/" + galaxy(kMetaHash),
+          "https://inny.example/content-system/v2/meta/" + galaxy(kMetaHash)}) {
         Fixture f;
-        with_link(f, cp77);
+        with_link(f, other);
         f.cdn[fastly] = f.cdn[kMetaUrl];
         f.login();
         const auto id = f.start();
         f.drain();
         CHECK(f.job(id).state == ServerJobState::completed);
         CHECK(f.cdn_hits[fastly] == 1);
-        CHECK(f.cdn_hits[cp77] == 0);
+        CHECK(f.cdn_hits[other] == 0);
     }
     for (const std::string& bad :
-         {"https://evil.example/content-system/v2/meta/" + galaxy(kMetaHash),
-          "https://gog.com.evil.example/content-system/v2/meta/" + galaxy(kMetaHash),
+         {"https:///content-system/v2/meta/" + galaxy(kMetaHash),
+          "https://gog-cdn-fastly.gog.com/x/content-system/v2/meta/" + galaxy(kMetaHash),
           "http://gog-cdn-fastly.gog.com/content-system/v2/meta/" + galaxy(kMetaHash),
           "https://gog-cdn-fastly.gog.com/content-system/v1/meta/" + galaxy(kMetaHash)}) {
         Fixture f;

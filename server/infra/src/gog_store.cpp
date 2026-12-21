@@ -368,7 +368,8 @@ DbResult<std::vector<GogProduct>> GogStore::waiting_new() {
     auto s = db_->prepare(
         "SELECT p.product_id, p.current_build_id, p.download_choice FROM gog_products p "
         "WHERE p.owned = 1 AND p.kind = 'game' AND EXISTS (SELECT 1 FROM gog_builds_seen b "
-        "WHERE b.product_id = p.product_id AND b.os = 'windows' AND b.state = 'new') ORDER BY p.product_id");
+        "WHERE b.product_id = p.product_id AND b.os = 'windows' AND b.state = 'new') "
+        "ORDER BY COALESCE(p.title, p.product_id) COLLATE NOCASE, p.product_id");
     ES_TRY(s);
     std::vector<GogProduct> out;
     for (;;) {
@@ -456,12 +457,6 @@ DbResult<std::vector<std::string>> GogStore::owned_dlcs() {
 }
 
 DbResult<std::vector<std::string>> GogStore::owned_games() {
-    auto s = db_->prepare(
-        "SELECT product_id FROM gog_products WHERE owned = 1 AND kind = 'game' ORDER BY product_id");
-    return ids(s);
-}
-
-DbResult<std::vector<std::string>> GogStore::owned_games_by_title() {
     auto s = db_->prepare(
         "SELECT product_id FROM gog_products WHERE owned = 1 AND kind = 'game' "
         "ORDER BY COALESCE(title, product_id) COLLATE NOCASE, product_id");

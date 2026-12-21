@@ -153,6 +153,15 @@ JobStep GogVerify::step(app::JobContext& ctx) {
     if (!gate_.may_start(ctx.now(), store_->serving())) {
         return {JobOutcome::more, {}, kWaitMs};  // klienci pobierają albo dysk zwolnił
     }
+    // Pobieranie GOG pisze na ten sam dysk: weryfikacja czeka na jego koniec (5d-7).
+    static constexpr std::array kIngest{api::ServerJobKind::gog_ingest};
+    const auto ingesting = jobs_->any_active(kIngest);
+    if (!ingesting) {
+        return retry("baza danych");
+    }
+    if (*ingesting) {
+        return {JobOutcome::more, {}, kWaitMs};
+    }
     auto cp = ctx.checkpoint(kCheckpoint);
     if (!cp) {
         return retry("baza danych");
