@@ -468,10 +468,11 @@ Window {
                             {key: "files", label: "Plików", width: 80}, {key: "games", label: "Gier", width: 70},
                             {key: "systemsText", label: "Systemy", width: 420}, {key: "stateText", label: "Stan", width: 200}],
                     goggames: [{key: "title", label: "Tytuł", width: 320}, {key: "productId", label: "Id GOG", width: 120},
-                               {key: "build", label: "Build", width: 170}, {key: "size", label: "Rozmiar", width: 90},
+                               {key: "build", label: "Build", width: 170}, {key: "size", label: "Rozmiar", width: 90, sortBy: "sizeRaw"},
                                {key: "stateText", label: "Stan", width: 260}],
                     gogextras: [{key: "game", label: "Gra", width: 260}, {key: "name", label: "Extras", width: 380},
-                                {key: "size", label: "Rozmiar", width: 90}, {key: "stateText", label: "Stan", width: 220}]
+                                {key: "size", label: "Rozmiar", width: 90, sortBy: "bytes"},
+                                {key: "stateText", label: "Stan", width: 220}]
                 })[modelData.key] || []  // sekcja bez tabeli: puste kolumny, nie undefined
                 actions: function (row) { return root.actionsFor(modelData.key, row) }
                 actionsOnCurrentRow: modelData.key === "goggames" || modelData.key === "gogextras"

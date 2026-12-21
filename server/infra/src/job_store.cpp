@@ -413,7 +413,11 @@ DbResult<int> JobStore::purge_finished(std::optional<api::ServerJobKind> kind) {
     ES_TRY(tx);
     auto s = db_->prepare(
         "DELETE FROM jobs WHERE (?1 IS NULL OR kind = ?1) "
-        "AND state IN ('completed', 'cancelled', 'failed')");
+        "AND state IN ('completed', 'cancelled', 'failed') "
+        // Ostatnie zakończone zadanie okresowe (bez celu) zostaje: z niego harmonogram liczy następny termin.
+        "AND NOT (target = '' AND updated_at = (SELECT MAX(k.updated_at) FROM jobs k WHERE k.kind = "
+        "jobs.kind "
+        "AND k.target = '' AND k.state IN ('completed', 'cancelled', 'failed')))");
     ES_TRY(s);
     ES_TRY(kind ? s->bind_text(1, api::to_string(*kind)) : s->bind_null(1));
     ES_TRY(run(s));

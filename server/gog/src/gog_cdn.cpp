@@ -165,6 +165,25 @@ std::optional<std::string> galaxy_path(std::string_view hex) {
     return std::string(hex.substr(0, 2)) + "/" + std::string(hex.substr(2, 2)) + "/" + std::string(hex);
 }
 
+std::optional<std::string> v2_meta_url(std::string_view link) {
+    constexpr std::string_view scheme = "https://";
+    constexpr std::string_view dir = "/content-system/v2/meta/";
+    if (!link.starts_with(scheme)) {
+        return std::nullopt;
+    }
+    const std::string_view rest = link.substr(scheme.size());
+    const std::size_t slash = rest.find('/');
+    if (slash == 0 || slash == std::string_view::npos) {
+        return std::nullopt;
+    }
+    const auto path = galaxy_path(rest.substr(rest.rfind('/') + 1));
+    if (!path || rest.substr(slash) != std::string(dir) + *path) {
+        return std::nullopt;
+    }
+    return std::string(link) == std::string(kMetaPrefix) + *path ? std::string(link)
+                                                                 : std::string(kManifestBase) + *path;
+}
+
 GogResult<BuildMeta> parse_meta(const json::value& v) {
     const json::object* o = v.if_object();
     const json::value* depots = o == nullptr ? nullptr : o->if_contains("depots");

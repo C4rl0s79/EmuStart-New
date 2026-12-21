@@ -18,6 +18,50 @@ Czego NIE dotyka: kluczy, zakresów, wartości domyślnych, kontraktu HTTP (`Set
 **Wykonanie (2026-12-21):** `ctest -L fast` 752/752 (nowe: każde ustawienie ma jednostkę i opis), linty bez uwag. Nie
 sprawdzono wyglądu kolumn w uruchomionym panelu.
 
+### Plan: 5d-7 — harmonogram i kolejność GOG, sortowanie tabel panelu (2026-12-21)
+
+Zgłoszenia użytkownika (2026-12-21): po synchronizacji „następne okresowe sprawdzanie za 5 minut”; po starcie
+serwera od razu odświeżanie listy i sprawdzanie magazynu, które czyta wszystkie chunki; pobieranie gier w losowej
+kolejności; brak sortowania tabel. Przyczyny (kod na `main`, baza użytkownika — kopia):
+1. `ContentStore::record_gog_chunk` zapisuje chunk bez `verified_at`, choć ingest sprawdził MD5 i rozmiar przy
+   pobraniu (59 169 z 66 889 chunków z NULL) → `gog_verify` czyta z dysku wszystko, co właśnie pobrano.
+2. Faza `plan` synchronizacji (5d-1) sprawdza buildy wszystkich gier, ale nie przesuwa `next_check_at` → okresowe
+   `gog_check` sprawdzają gry jeszcze raz według starych terminów.
+3. `gog_verify` ustępuje tylko wysyłce do klientów i opóźnieniu dysku, nie pobieraniu GOG (HDD: oba spowalniają).
+4. „Wyczyść zakończone” (`JobStore::purge_finished`) kasuje historię, z której harmonogram liczy ostatnie
+   wykonanie (`last_finished`) → po starcie `gog_library_refresh`, `gog_verify` i `gc` od razu.
+5. `DataTable` nie sortuje.
+6. Kolejka pobierania GOG idzie po numerze produktu (`owned_games`, `waiting_new`: `ORDER BY product_id`).
+
+Zmiana:
+1. `record_gog_chunk(chunk, verified_at)` — każdy wywołujący (CDN v2, plik z magazynu, v1 `main.bin`) sprawdził
+   treść, więc podaje „teraz”.
+2. Po sprawdzeniu gry w fazie `plan` następne sprawdzenie = teraz + `gog.check_interval` (ta sama reguła co ręczne
+   „sprawdź”, jedna funkcja `next_check_after`).
+3. `gog_verify` czeka (jak przy wysyłce), gdy trwa `gog_ingest` (`JobStore::any_active`, jak `gc`).
+4. `purge_finished` zostawia ostatnie zakończone zadanie każdego rodzaju bez celu (`target = ''`: zadania okresowe).
+5. `DataTable`: klik w nagłówek sortuje rosnąco / malejąco (strzałka w nagłówku); kolumna może podać `sortBy`
+   (liczba, np. bajty zamiast tekstu „1.2 GB”). Aktualizacje: „POBIERZ (N)” w kolejności widocznej w tabeli.
+6. `owned_games` i `waiting_new` po tytule (bez wielkości liter, potem numer); punkt kontrolny faz `plan`/`media` —
+   pozycja ostatniej gry w tej kolejności; gry jednej paczki trafiają do kolejki w kolejności tytułów.
+
+7. (zgłoszenie 2026-12-21 po wdrożeniu) GOG podaje teraz meta buildu Cyberpunka na `gog-cdn-cp77.gcdn.co` (nie
+   `*.gog.com`) → „niepoprawny adres meta buildu”, a faza `plan` synchronizacji nie liczy planu (host spoza listy CDN).
+   Wspólna `v2_meta_url` (`gog_cdn`): sprawdza tylko ścieżkę `/content-system/v2/meta/ab/cd/<skrót>`, host
+   dowolny — plik i tak pobierany ze stałego `gog-cdn-fastly.gog.com` (jak GogGui); używają jej pobieranie i
+   synchronizacja; zdublowana stała `kGogMetaBase` usunięta.
+
+Czego NIE dotyka: formatu magazynu, sposobu weryfikacji chunków, okresów harmonogramu, zadań z celem (np.
+`gog_check` gry) przy czyszczeniu — te znikają jak dotąd.
+
+**Wykonanie (2026-12-21):** przy pkt 2 wyszła druga przyczyna: `library_done` → `reslot` nadawał nowym grom
+(pierwsza synchronizacja) termin slotu w ciągu tygodnia i nadpisywał przesunięcie — sloty nowych gier nadawane teraz na
+początku fazy `plan`. Pkt 6: `owned_games_by_title` usunięte (po zmianie identyczne z `owned_games`). `ctest -L fast`
+755/755 (nowe: czyszczenie zostawia ostatnie zadania okresowe; synchronizacja przesuwa termin o 7 dni; kolejność
+tytułów; weryfikacja czeka na pobieranie; QML: sortowanie nagłówkiem i rozmiar po bajtach; zmienione: test
+weryfikacji — chunki sprawdzone przy pobraniu wracają po `gog.verify_interval`, test zdarzeń i panelu — czyszczenie
+zostawia ostatnie `gc`). Linty i clang-format bez uwag. Nie sprawdzono na bazie użytkownika: chunki pobrane przed
+zmianą (59 169 z `verified_at` NULL) przejdą jednorazową weryfikację przy najbliższym `gog_verify`.
 ### Plan: 5d-6 — szybsze pobieranie GOG na macierzy HDD (2026-12-21)
 
 Zgłoszenie użytkownika: przy łączu 1 Gb/s pobieranie gry GOG zaczyna od ponad 70 MB/s, spada do 40, potem do ok.

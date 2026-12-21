@@ -293,8 +293,10 @@ public:
     // bez `..`. Bez bazy.
     [[nodiscard]] ContentResult<void> write_gog_file(const std::filesystem::path& rel,
                                                      std::span<const std::uint8_t> bytes) const;
-    // Wiersze `chunks` (`gog_chunk`, `zlib`) i `chunk_md5c` dla chunka zapisanego `write_gog_chunk`.
-    [[nodiscard]] ContentResult<void> record_gog_chunk(const GogChunk& chunk);
+    // Wiersze `chunks` (`gog_chunk`, `zlib`) i `chunk_md5c` dla chunka zapisanego `write_gog_chunk`;
+    // `verified_at` = kiedy treść sprawdzono (przy pobraniu: teraz — `gog_verify` nie czyta go ponownie od
+    // razu).
+    [[nodiscard]] ContentResult<void> record_gog_chunk(const GogChunk& chunk, std::int64_t verified_at);
     // Rozmiar chunka `root_file` (ADR 0016: zakresy 1 MiB).
     static constexpr std::uint64_t kRootChunk = std::uint64_t{1} << 20U;
     // Czas zmiany pliku w ns (porównywany przy serwowaniu); nullopt = brak pliku.
