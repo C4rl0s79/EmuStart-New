@@ -38,7 +38,7 @@ struct Migration {
 [[nodiscard]] DbResult<int> migrate(Database& db, std::span<const Migration> migrations,
                                     std::int64_t application_id);
 
-// Otwiera plik bazy: sprawdza wersję (tylko odczyt), ustawia `journal_mode=WAL`,
+// Otwiera plik bazy: sprawdza wersję (tylko odczyt), ustawia `journal_mode=WAL`, `cache_size` 64 MiB,
 // `synchronous=NORMAL`, `foreign_keys=ON`, migruje. Wynik: gotowe połączenie.
 [[nodiscard]] DbResult<Database> open_and_migrate(const std::filesystem::path& file,
                                                   std::span<const Migration> migrations,
