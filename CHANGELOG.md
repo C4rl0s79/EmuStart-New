@@ -5,6 +5,21 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5d-2 — grafika GOG pobierana raz (2026-12-21)
+
+Zgłoszenie użytkownika: czy grafiki GOG nie są pobierane dwa razy. Są: synchronizacja zapisuje grafiki
+niepobranej gry (`prefetch_media`, `gog_media`), a przy pierwszym pobraniu gry `GogLibrary::fetch_image` widzi ten
+sam adres, ale gra nie ma jeszcze grafiki domyślnej — i pobiera oraz dekoduje ją ponownie (`add` tylko nie
+duplikował treści w magazynie).
+- `GogStore::media_ref` (adres, `media.id`, skrót) zamiast `media_url`; przy tym samym adresie gra dostaje zapisaną
+  grafikę przez `MediaStore::link` (domyślna), okładka — jej skrót, bez sieci i `es-imgdec`.
+
+Czego NIE dotyka: grafik z innym adresem (nowa wersja grafiki w GOG — pobierana jak dotąd), grafik ręcznych,
+klienta.
+
+**Wykonanie (2026-12-21):** test `GogLibrary` (synchronizacja → pierwsze pobranie gry: 3 pobrania grafik, nie 6),
+`ctest -L fast` 763/764 (jedyny błąd: przejęcie GogGui tylko lokalnie — katalog tymczasowy na innym dysku).
+
 ### Plan: 6b-4 — szybki skan ROM-ów jak w EmustartNXT, sumy w tle, zamykanie serwera (2026-12-20)
 
 Zgłoszenie użytkownika: indeksowanie `ROMS\ROMS` (44 447 plików, ~7 TB) trwa 2 dni, panel pokazuje „0,0 MB z
