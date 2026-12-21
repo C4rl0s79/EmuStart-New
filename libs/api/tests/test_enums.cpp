@@ -71,7 +71,7 @@ TEST_CASE("Kazdy enum z granicy: round-trip to_string/parse i odrzucenie nieznan
 TEST_CASE("Liczba enumow i wybrane rozmiary zgodne z docs/spec/enums.md", "[fast][enums]") {
     STATIC_REQUIRE(enum_count<PackageKind> == 8);
     STATIC_REQUIRE(enum_count<InstallState> == 12);
-    STATIC_REQUIRE(enum_count<ServerJobKind> == 14);
+    STATIC_REQUIRE(enum_count<ServerJobKind> == 13);
     STATIC_REQUIRE(enum_count<ErrorCode> == 19);
     STATIC_REQUIRE(enum_count<EventType> == 12);
     STATIC_REQUIRE(enum_count<EmulatorFamily> == 15);

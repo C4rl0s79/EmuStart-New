@@ -1103,7 +1103,7 @@ json::value to_value(const EnrollCodeInfo& v) {
 LibraryRoot read_library_root(const json::value& v, const std::string& ptr) {
     Scope o(v, ptr,
             {"id", "kind", "path", "label", "system_hint", "io_threads", "scan_interval_h", "files", "games",
-             "systems", "unknown", "adopted", "last_scan_at"});
+             "systems", "unknown", "last_scan_at"});
     LibraryRoot out;
     out.id = o->id("id");
     out.kind = o->enum_of<LibraryRootKind>("kind");
@@ -1128,7 +1128,6 @@ LibraryRoot read_library_root(const json::value& v, const std::string& ptr) {
     };
     out.systems = o->array_opt("systems", kMaxRootSystems, system_id).value_or(std::vector<std::string>{});
     out.unknown = o->array_opt("unknown", kMaxRootSystems, folder).value_or(std::vector<std::string>{});
-    out.adopted = o->boolean("adopted");
     out.last_scan_at = o->unix_ms_opt("last_scan_at");
     o.done();
     return out;
@@ -1145,7 +1144,6 @@ json::value to_value(const LibraryRoot& v) {
                    {"games", v.games},
                    {"systems", json::array(v.systems.begin(), v.systems.end())},
                    {"unknown", json::array(v.unknown.begin(), v.unknown.end())},
-                   {"adopted", v.adopted},
                    {"last_scan_at", opt_value(v.last_scan_at)}};
     if (v.scan_interval_h) {
         o["scan_interval_h"] = *v.scan_interval_h;
@@ -2652,48 +2650,6 @@ ParseResult<LibraryRootList> parse_library_root_list(std::string_view body) noex
     });
 }
 
-ParseResult<GogAdoptRequest> parse_gog_adopt_request(std::string_view body) noexcept {
-    return parse_dto<GogAdoptRequest>(body, 1024, [](const json::value& v) {
-        Scope o(v, "", {"root_id"});
-        GogAdoptRequest out;
-        out.root_id = o->id("root_id");
-        o.done();
-        return out;
-    });
-}
-
-ParseResult<GogAdoptStatus> parse_gog_adopt_status(std::string_view body) noexcept {
-    return parse_dto<GogAdoptStatus>(body, kMaxResponseBody, [](const json::value& v) {
-        Scope o(v, "",
-                {"root_id", "root", "state", "phase", "job_id", "started_at", "finished_at", "error",
-                 "counts", "bytes_done"});
-        GogAdoptStatus out;
-        out.root_id = o->id("root_id");
-        out.root = o->str("root", valid_server_abs_path, "root");
-        out.state = o->enum_of<ServerJobState>("state");
-        o->require_present("phase");
-        out.phase = o->enum_opt<GogAdoptPhase>("phase");
-        out.job_id = o->id("job_id");
-        out.started_at = o->unix_ms("started_at");
-        out.finished_at = o->unix_ms_opt("finished_at");
-        o->require_present("error");
-        out.error = o->str_opt("error", valid_job_detail, "error");
-        {
-            Scope c(o->child("counts"), "/counts",
-                    {"products_total", "imported", "incomplete", "skipped", "failed"});
-            out.counts.products_total = c->small_int("products_total", 0, 2'000'000'000);
-            out.counts.imported = c->small_int("imported", 0, 2'000'000'000);
-            out.counts.incomplete = c->small_int("incomplete", 0, 2'000'000'000);
-            out.counts.skipped = c->small_int("skipped", 0, 2'000'000'000);
-            out.counts.failed = c->small_int("failed", 0, 2'000'000'000);
-            c.done();
-        }
-        out.bytes_done = o->unix_ms("bytes_done");
-        o.done();
-        return out;
-    });
-}
-
 ParseResult<AdminDevicePage> parse_admin_device_page(std::string_view body) noexcept {
     return parse_dto<AdminDevicePage>(body, kMaxResponseBody, [](const json::value& v) {
         Scope o(v, "", {"items", "next_cursor"});
@@ -2773,10 +2729,6 @@ std::string to_json(const LibraryRoot& v) {
 
 std::string to_json(const LibraryRootList& v) {
     return dump(json::object{{"items", items_of(v.items)}});
-}
-
-std::string to_json(const GogAdoptRequest& v) {
-    return dump(json::object{{"root_id", v.root_id}});
 }
 
 ParseResult<GogGameList> parse_gog_game_list(std::string_view body) noexcept {
@@ -2928,27 +2880,6 @@ std::string to_json(const GogVerifyStatus& v) {
                              {"micro_deleted", v.micro_deleted},
                              {"micro_bytes", v.micro_bytes},
                              {"job_state", state}});
-}
-
-std::string to_json(const GogAdoptStatus& v) {
-    json::value phase = nullptr;
-    if (v.phase) {
-        phase = std::string(to_string(*v.phase));
-    }
-    return dump(json::object{{"root_id", v.root_id},
-                             {"root", v.root},
-                             {"state", std::string(to_string(v.state))},
-                             {"phase", phase},
-                             {"job_id", v.job_id},
-                             {"started_at", v.started_at},
-                             {"finished_at", opt_value(v.finished_at)},
-                             {"error", opt_value(v.error)},
-                             {"counts", json::object{{"products_total", v.counts.products_total},
-                                                     {"imported", v.counts.imported},
-                                                     {"incomplete", v.counts.incomplete},
-                                                     {"skipped", v.counts.skipped},
-                                                     {"failed", v.counts.failed}}},
-                             {"bytes_done", v.bytes_done}});
 }
 
 std::string to_json(const LibraryRootCreate& v) {

@@ -103,23 +103,9 @@ TestCase {
         AdminState.setSection("roots", AdminState.roots)  // błąd serwera: lista bez zmian → ścieżka zostaje
         compare(rootPath.text, "E:\\GOG\\_depots")
         var grown = AdminState.roots.slice()
-        grown.push({id: 8, kind: "gog", kindText: "GOG", path: "E:\\GOG\\_depots", files: 0, stateText: "do przejęcia"})
+        grown.push({id: 8, kind: "gog", kindText: "GOG", path: "E:\\GOG\\_depots", files: 0, stateText: "—"})
         AdminState.setSection("roots", grown)  // dodany → pole czyste
         compare(rootPath.text, "")
-    }
-
-    function test_adopt_root() {
-        AdminState.setSection("roots", [{id: 7, kind: "gog", kindText: "GOG", path: "E:\\GOG\\_depots", files: 0,
-                                         stateText: "do przejęcia", canAdopt: true}])
-        var nav = findChild(win.contentItem, "nav")
-        tryVerify(function () { return nav.activeFocus })
-        for (var i = 0; i < 6; ++i) keyClick(Qt.Key_Down)
-        keyClick(Qt.Key_Right) // tabela korzeni, PRZEJMIJ (pierwsza akcja)
-        verify(findChild(win.contentItem, "table_roots").activeFocus)
-        keyClick(Qt.Key_Return) // pierwsze naciśnięcie tylko prosi o potwierdzenie
-        verify(AdminState.lastAction.indexOf("adoptRoot") < 0)
-        keyClick(Qt.Key_Return)
-        compare(AdminState.lastAction, "adoptRoot:7")
     }
 
     // Wąskie okno: przyciski GOG schodzą do następnych linii, żaden nie wychodzi za stronę (zrzut 2026-12-15).
@@ -483,7 +469,6 @@ TestCase {
         compare(AdminState.etaText(0, 0, 0, 125000), "trwa ok. 2 min, czas nieznany")
         compare(AdminState.etaText(0, 0, 0, 3000), "")
         compare(AdminState.sectionsFor("gog_verify"), ["gog", "goggames", "gogextras"])
-        compare(AdminState.sectionsFor("gog_adopt"), ["gog", "goggames", "gogextras", "roots"])
         compare(AdminState.sectionsFor("media_fetch"), ["roots"])
         compare(AdminState.sectionsFor("gc"), [])
     }

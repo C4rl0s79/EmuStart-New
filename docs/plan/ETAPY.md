@@ -23,7 +23,7 @@ Stan: zaakceptowany przez użytkownika 2026-11-25 (rewizja z decyzji części 3�
 ## Rozstrzygnięte pytania z poprzedniej wersji planu
 1. Emulatory bez wydań stabilnych: aktualizowane od razu, jeśli nie psują stanów zapisu (część 3, pkt 1; ADR 0017).
 2. MAME i FBNeo: tylko ręcznie (część 3, pkt 2).
-3. Magazyn: biblioteka to lokalne katalogi serwera (ROM-y pod `<rom_root>\` czytane na miejscu; archiwum GogGui z `<rom_root>\gog` przeniesione do `<server_data>\store\gog`) (części 8–9; wcześniej część 3, pkt 3; ADR 0016).
+3. Magazyn: biblioteka to lokalne katalogi serwera (ROM-y pod `<rom_root>\` czytane na miejscu; archiwum GogGui z `<rom_root>\gog` przeniesione do `<server_data>\store\gog`) (części 8–9; wcześniej część 3, pkt 3; ADR 0016). Przejmowanie archiwum GogGui usunięte 2026-12-21 (5d-5): magazyn GOG zakłada serwer.
 4. Tylko depoty Windows: tak (część 3, pkt 4).
 5. Extras: tylko dodatki, bez łatek językowych, hotfixów, patchy i instalatorów (część 3, pkt 5; ADR 0001).
 

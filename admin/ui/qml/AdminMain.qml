@@ -22,7 +22,6 @@ Window {
         {key: "roots", label: "Biblioteka"}, {key: "gog", label: "GOG"}, {key: "goggames", label: "Gry GOG"},
         {key: "gogextras", label: "Extras GOG"}, {key: "updates", label: "Aktualizacje"}]
     property var confirmRoot: -1  // USUŃ korzeń: drugie naciśnięcie potwierdza
-    property var confirmAdopt: -1  // PRZEJMIJ archiwum GogGui: drugie naciśnięcie potwierdza
     property string confirmGame: ""  // USUŃ Z MAGAZYNU grę GOG: drugie naciśnięcie potwierdza
     property bool showAllJobs: false
     property bool confirmCancelQueue: false
@@ -520,12 +519,6 @@ Window {
             return a
         case "roots":
             var r = []
-            if (row.canAdopt)
-                r.push({label: root.confirmAdopt === row.id ? "POTWIERDŹ PRZEJĘCIE" : "PRZEJMIJ", primary: true,
-                        run: function () {
-                            if (root.confirmAdopt === row.id) { AdminState.adoptRoot(row.id); root.confirmAdopt = -1 }
-                            else root.confirmAdopt = row.id
-                        }})
             r.push({label: root.confirmRoot === row.id ? "POTWIERDŹ USUNIĘCIE" : "USUŃ", primary: false,
                     run: function () {
                         if (root.confirmRoot === row.id) { AdminState.deleteRoot(row.id); root.confirmRoot = -1 }

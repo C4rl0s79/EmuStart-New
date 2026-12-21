@@ -13,7 +13,6 @@ es_add_library(es_srv_infra
     src/gog_store.cpp
     src/image_decoder.cpp
     src/job_store.cpp
-    src/gog_adoption.cpp
     src/library_root_store.cpp
     src/library_store.cpp
     src/media_store.cpp
@@ -34,6 +33,7 @@ es_add_library(es_srv_infra
     src/schema_0014.cpp
     src/schema_0015.cpp
     src/schema_0016.cpp
+    src/schema_0017.cpp
     src/secret_store.cpp
     src/settings_store.cpp
   PUBLIC_LINK
@@ -50,7 +50,6 @@ es_add_library(es_srv_infra
   TEST_SOURCES
     tests/test_cert_store.cpp
     tests/test_content_store.cpp
-    tests/test_gog_adoption.cpp
     tests/test_hardening.cpp
     tests/test_image_decoder.cpp
     tests/test_infra_edge.cpp

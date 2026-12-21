@@ -12,7 +12,7 @@ Stan: Etap 1, rewizja 2026-11-25 (z PODSUMOWANIE częściami 7–8). Jedno źró
 | `UnitKind` | `depot`, `dependency`, `extras`, `files` | EsManifest, EsIndex |
 | `ChunkCompression` | `none`, `zlib` | EsManifest |
 | `FileFlag` | `support`, `keep` | EsManifest |
-| `ReleaseSourceType` | `gog_build`, `gog_adopt`, `github_release`, `buildbot_stable`, `rom_index`, `admin_upload`, `client_release` | `EsIndex.release.source.type` |
+| `ReleaseSourceType` | `gog_build`, `github_release`, `buildbot_stable`, `rom_index`, `admin_upload`, `client_release` | `EsIndex.release.source.type` |
 | `GameSource` | `gog`, `steam`, `emu` | `games.source` |
 | `OsPlatform` | `windows`, `linux`, `mac` | EsIndex (serwer pobiera tylko `windows`) |
 | `ReleaseChannel` | `stable`, `nightly` | id pakietu emulatora; `stable` = oficjalny kanał wydawcy, także „rolling” (ADR 0017) |
@@ -26,8 +26,8 @@ Stan: Etap 1, rewizja 2026-11-25 (z PODSUMOWANIE częściami 7–8). Jedno źró
 | `InstallState` | `not_installed`, `queued`, `downloading`, `paused`, `verifying`, `finalizing`, `installed`, `update_available`, `updating`, `repair_needed`, `uninstalling`, `failed` | klient, `device_installs.state` |
 | `JobKind` (klient) | `install`, `update`, `repair`, `verify`, `uninstall`, `finalize` | klient, `device_jobs.kind` |
 | `JobState` | `queued`, `running`, `pausing`, `paused`, `cancelling`, `cancelled`, `failed`, `completed` | klient, `device_jobs.state` |
-| `ServerJobKind` | `gog_library_refresh`, `gog_check`, `gog_ingest`, `gog_adopt`, `gog_verify`, `rom_index`, `dat_load`, `emu_check`, `emu_ingest`, `launchbox_sync`, `media_fetch`, `description_resolve`, `client_release_check`, `gc` | `jobs.kind` |
-| `ServerJobState` | `queued`, `running`, `paused`, `retry_wait`, `failed`, `completed`, `cancelled` | `jobs.state`, `gog_adoption.state` |
+| `ServerJobKind` | `gog_library_refresh`, `gog_check`, `gog_ingest`, `gog_verify`, `rom_index`, `dat_load`, `emu_check`, `emu_ingest`, `launchbox_sync`, `media_fetch`, `description_resolve`, `client_release_check`, `gc` | `jobs.kind` |
+| `ServerJobState` | `queued`, `running`, `paused`, `retry_wait`, `failed`, `completed`, `cancelled` | `jobs.state` |
 | `MediaKind` | `cover`, `background`, `logo`, `icon`, `screenshot`, `hero` | `game_media.kind` |
 | `MediaSource` | `manual`, `gog`, `steam`, `steamgriddb`, `igdb`, `launchbox` | `game_media.source` (ADR 0020) |
 | `MediaVariant` | `orig`, `w256`, `w512`, `w1024`, `w1920`, `w3840` | `media_variants.variant`, `GET /media/{sha256}?v=` |
@@ -48,13 +48,11 @@ Stan: Etap 1, rewizja 2026-11-25 (z PODSUMOWANIE częściami 7–8). Jedno źró
 | `LibraryRootKind` | `gog`, `roms` | `library_roots.kind` (ADR 0016) |
 | `ChunkLocation` | `store`, `gog_chunk`, `root_file`, `sfc_slice` | `chunks.loc_kind`: magazyn serwera, plik chunka w magazynie GOG, zakres pliku w korzeniu, wycinek kontenera SFC (ADR 0016) |
 | `RootFileState` | `ok`, `changed`, `missing` | `file_objects.state` (ADR 0016) |
-| `ImportRecordState` | `pending`, `importing`, `imported`, `incomplete`, `skipped`, `failed` | `adopt_records.state` (przejęcie GogGui) |
-| `GogAdoptPhase` | `checked`, `marked`, `moving`, `moved`, `cleaned`, `indexing`, `done` | `gog_adoption.phase` (dziennik przejęcia, ADR 0016) |
 | `DatKind` | `no_intro`, `redump`, `mame`, `fbneo`, `libretro_rdb` | `dat_sources.kind` |
 | `BiosVerification` | `verified`, `unverified`, `mismatch` | `bios_files.verified` |
 | `GameFlag` (bitmaska) | `has_dlc`, `has_extras`, `multi_disc`, `needs_bios`, `multi_variant` | `games.flags`, `LibraryItem.flags`, `client.library.flags` (bit = pozycja w X-macro) |
 | `RuntimeChoiceSource` | `game`, `system`, `default` | `RuntimeResolution.choice_source` |
-| `ServerFeature` | `gog`, `steam`, `emulation`, `gog_adopt`, `client_updates`, `public_access` | `GET /info` (`gog_adopt` znika po 1.0) |
+| `ServerFeature` | `gog`, `steam`, `emulation`, `client_updates`, `public_access` | `GET /info` |
 | `SecretName` | `igdb_client_id`, `igdb_client_secret`, `steam_web_api_key`, `steamgriddb_api_key`, `github_token`, `google_client_id`, `google_client_secret` | sekrety serwera, tylko panel lokalny (`admin-local.yaml`) |
 | `UserSecretProvider` | `steamgriddb`, `igdb` | `/me/secrets/{provider}` (ADR 0020) |
 | `MediaFetchSource` | `server`, `steamgriddb`, `launchbox`, `igdb` | `/me/media-plan`, `/devices/me/media` (ADR 0020) |

@@ -40,7 +40,7 @@
 #define ES_FILE_FLAG(X) \
     X(support) X(keep)
 #define ES_RELEASE_SOURCE_TYPE(X) \
-    X(gog_build) X(gog_adopt) X(github_release) X(buildbot_stable) X(rom_index) X(admin_upload) X(client_release)
+    X(gog_build) X(github_release) X(buildbot_stable) X(rom_index) X(admin_upload) X(client_release)
 #define ES_GAME_SOURCE(X) \
     X(gog) X(steam) X(emu)
 #define ES_OS_PLATFORM(X) \
@@ -70,7 +70,7 @@
 #define ES_JOB_STATE(X) \
     X(queued) X(running) X(pausing) X(paused) X(cancelling) X(cancelled) X(failed) X(completed)
 #define ES_SERVER_JOB_KIND(X) \
-    X(gog_library_refresh) X(gog_check) X(gog_ingest) X(gog_adopt) X(gog_verify) X(rom_index) X(dat_load) \
+    X(gog_library_refresh) X(gog_check) X(gog_ingest) X(gog_verify) X(rom_index) X(dat_load) \
     X(emu_check) X(emu_ingest) X(launchbox_sync) X(media_fetch) X(description_resolve) X(client_release_check) \
     X(gc)
 #define ES_SERVER_JOB_STATE(X) \
@@ -115,12 +115,8 @@
     X(store) X(gog_chunk) X(root_file) X(sfc_slice)
 #define ES_ROOT_FILE_STATE(X) \
     X(ok) X(changed) X(missing)
-#define ES_IMPORT_RECORD_STATE(X) \
-    X(pending) X(importing) X(imported) X(incomplete) X(skipped) X(failed)
 #define ES_GOG_GAME_STATE(X) \
     X(ingested) X(ingesting) X(queued) X(update_available) X(failed) X(not_ingested) X(excluded)
-#define ES_GOG_ADOPT_PHASE(X) \
-    X(checked) X(marked) X(moving) X(moved) X(cleaned) X(indexing) X(done)
 #define ES_DAT_KIND(X) \
     X(no_intro) X(redump) X(mame) X(fbneo) X(libretro_rdb)
 #define ES_BIOS_VERIFICATION(X) \
@@ -130,7 +126,7 @@
 #define ES_RUNTIME_CHOICE_SOURCE(X) \
     X(game) X(system) X(default_)
 #define ES_SERVER_FEATURE(X) \
-    X(gog) X(steam) X(emulation) X(gog_adopt) X(client_updates) X(public_access)
+    X(gog) X(steam) X(emulation) X(client_updates) X(public_access)
 #define ES_SECRET_NAME(X)                                                                                \
     X(igdb_client_id) X(igdb_client_secret) X(steam_web_api_key) X(steamgriddb_api_key) X(github_token) \
         X(google_client_id) X(google_client_secret)
@@ -203,8 +199,6 @@
     E(LibraryRootKind, ES_LIBRARY_ROOT_KIND) \
     E(ChunkLocation, ES_CHUNK_LOCATION) \
     E(RootFileState, ES_ROOT_FILE_STATE) \
-    E(ImportRecordState, ES_IMPORT_RECORD_STATE) \
-    E(GogAdoptPhase, ES_GOG_ADOPT_PHASE) \
     E(DatKind, ES_DAT_KIND) \
     E(BiosVerification, ES_BIOS_VERIFICATION) \
     E(GameFlag, ES_GAME_FLAG) \

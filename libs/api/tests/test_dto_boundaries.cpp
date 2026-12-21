@@ -471,10 +471,10 @@ TEST_CASE("DTO limity: features powyzej 16 to blad limitu, nie tylko duplikatu",
     REQUIRE_FALSE(r.has_value());
     CHECK(r.error().pointer == "/features");
     CHECK(r.error().reason.find("za du") == 0);
-    // 16 roznych nie istnieje (tylko 6 wartosci), a 6 roznych przechodzi.
+    // 16 roznych nie istnieje (tylko 5 wartosci), a 5 roznych przechodzi.
     CHECK(parse_server_info(
               server_info(
-                  R"("features":["gog","steam","emulation","gog_adopt","client_updates","public_access"])"))
+                  R"("features":["gog","steam","emulation","client_updates","public_access"])"))
               .has_value());
     CHECK(parse_server_info(server_info(R"("features":[])")).has_value());
 }

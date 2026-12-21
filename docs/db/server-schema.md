@@ -145,13 +145,12 @@ gog_game_redist(product_id, dep_id, PK(product_id, dep_id)) WITHOUT ROWID
   kolejkowania `gog_check`. Sprawdzane są tylko gry (`kind = game`); DLC mają depoty w buildzie gry.
 - `gog_builds_seen.state`: `NULL` = widziany; `new` = wybrany build inny niż `current_build_id`, do pobrania (5a-4); `ingested` = pobrany do magazynu (wersja `current` pakietu `gog:<pid>`). Migracja 0014 (5c-22): aktualne buildy z powrotem `new` — przebudowa manifestów z opisem chunków z magazynu.
 
-## Korzenie biblioteki i przejęcie GogGui (ADR 0016)
+## Korzenie biblioteki (ADR 0016)
 ```
 library_roots(id INTEGER PK, kind TEXT NOT NULL,       -- LibraryRootKind: gog (≤ 1) | roms
-              path TEXT UNIQUE NOT NULL,              -- kanoniczna ścieżka lokalna: gog po przejęciu <server_data>\store\gog, roms np. <rom_root>\…
+              path TEXT UNIQUE NOT NULL,              -- kanoniczna ścieżka lokalna: gog = <server_data>\store\gog, roms np. <rom_root>\…
               label TEXT, system_hint TEXT NULL, io_threads INTEGER DEFAULT 2,
               scan_interval_h INTEGER DEFAULT 24,     -- roms: okresowe wykrywanie nowych plików
-              adopted_at NULL,                        -- gog: koniec przejęcia
               created_at, last_scan_at,
               unknown_json TEXT NULL)                 -- roms: foldery bez rozpoznanego systemu (6b-4, migracja 0016)
 file_objects(id INTEGER PK, vol_serial INTEGER, file_id BLOB(16),   -- FILE_ID_INFO: jeden obiekt = jeden plik NTFS (hardlinki razem, ADR 0021)
@@ -163,18 +162,9 @@ file_objects(id INTEGER PK, vol_serial INTEGER, file_id BLOB(16),   -- FILE_ID_I
 root_file_paths(id INTEGER PK, root_id → library_roots, rel_path TEXT,
                 object_id → file_objects, seen_at,
                 UNIQUE(root_id, rel_path))            IDX(object_id)        -- ROM-y i extras GOG na miejscu; wiele ścieżek → jeden obiekt
-gog_adoption(id INTEGER PK CHECK(id=1), root_id → library_roots,
-             state TEXT,                              -- ServerJobState
-             phase TEXT,                              -- dziennik: checked | marked | moving | moved | cleaned | indexing | done (ADR 0016)
-             source_path TEXT, target_path TEXT,      -- <rom_root>\gog → <server_data>\store\gog, ten sam wolumin
-             marker_backup TEXT,                      -- archive.json.goggui
-             started_at, finished_at, summary_json)    -- usuwane po 1.0
-adopt_records(product_id, build_id,
-              state TEXT,                             -- ImportRecordState
-              chunks_total, chunks_done, bytes_done, error, PK(product_id)) WITHOUT ROWID
 ```
 - Biblioteka serwera to jego lokalne katalogi (PODSUMOWANIE część 8). Nic nie jest kopiowane do `<server_data>`.
-- Korzeń `gog` po przejęciu (i przeniesieniu do `<server_data>\store\gog`) jest magazynem GOG serwera: serwer zapisuje tam nowe chunki, manifesty GOG i extras, a GC usuwa dane zastąpione. Jedynym piszącym jest serwer (`archive.json` z formatem `es-server-gog-store`, plik `es-server.lock`).
+- Korzeń `gog` (`<server_data>\store\gog`, zakładany przy pierwszym POBIERZ; przejmowanie archiwum GogGui usunięte w 5d-5, migracja 0017) jest magazynem GOG serwera: serwer zapisuje tam nowe chunki, manifesty GOG i extras, a GC usuwa dane zastąpione. Jedynym piszącym jest serwer (`archive.json` z formatem `es-server-gog-store`, plik `es-server.lock`).
 - Korzenie `roms` są tylko czytane. `rom_index` (6b-4) najpierw szybko skanuje korzeń samym listingiem katalogów: nowe ścieżki i obiekty (bez sum, `state = changed`), hardlink do znanego obiektu (`vol_serial`, `file_id`) dopisuje tylko ścieżkę, zmieniony `size`/`mtime_ns` → `changed` z wyczyszczonymi sumami; gry `emu` i wersje z nazw folderów i plików (reguły EmustartNXT). Sum kontrolnych nie liczy (6b-5, jak EmustartNXT: ROM-y sprawdzone wcześniej narzędziem do DAT, rozpoznawanie po nazwach); obiekt `changed` dostaje sumy przy pierwszym pobraniu pliku przez klienta. Brak ścieżki lub obiektu → `missing`; wersja, której plików już nie ma, znika, a gra bez wersji dostaje `deleted = 1`. Usunięcie wiersza korzenia nie rusza plików.
 - Ta sama zawartość w jednym systemie = jeden wariant (aliasy ścieżek); w różnych systemach = osobne gry dzielące `file_objects` i chunki (ADR 0021).
 

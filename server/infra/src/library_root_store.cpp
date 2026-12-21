@@ -18,7 +18,7 @@ namespace es::srv::infra {
 
 DbResult<std::vector<api::LibraryRoot>> LibraryRootStore::list() {
     auto s = db_->prepare(
-        "SELECT r.id, r.kind, r.path, r.label, r.system_hint, r.io_threads, r.scan_interval_h, r.adopted_at, "
+        "SELECT r.id, r.kind, r.path, r.label, r.system_hint, r.io_threads, r.scan_interval_h, NULL, "
         "r.last_scan_at, (SELECT count(*) FROM root_file_paths p WHERE p.root_id = r.id), "
         "(SELECT count(DISTINCT v.game_id) FROM rom_variants v WHERE v.root_id = r.id), "
         "(SELECT group_concat(s, ',') FROM (SELECT DISTINCT v.system_id AS s FROM rom_variants v "
@@ -42,7 +42,6 @@ DbResult<std::vector<api::LibraryRoot>> LibraryRootStore::list() {
         if (r.kind == api::LibraryRootKind::roms) {
             r.scan_interval_h = static_cast<int>(detail::opt_int(*s, 6).value_or(24));
         }
-        r.adopted = r.kind == api::LibraryRootKind::gog && !s->column_is_null(7);
         r.last_scan_at = detail::opt_int(*s, 8);
         r.files = static_cast<int>(s->column_int(9));
         r.games = static_cast<int>(s->column_int(10));
@@ -91,9 +90,7 @@ DbResult<RootRemoval> LibraryRootStore::remove(std::int64_t id) {
     auto tx = db_->begin();
     ES_TRY(tx);
     auto s = db_->prepare(
-        "SELECT r.kind = 'gog' AND r.adopted_at IS NOT NULL "
-        "OR EXISTS(SELECT 1 FROM root_file_paths p WHERE p.root_id = r.id) "
-        "OR EXISTS(SELECT 1 FROM gog_adoption a WHERE a.root_id = r.id) "
+        "SELECT EXISTS(SELECT 1 FROM root_file_paths p WHERE p.root_id = r.id) "
         "FROM library_roots r WHERE r.id = ?1");
     ES_TRY(s);
     ES_TRY(s->bind_int(1, id));

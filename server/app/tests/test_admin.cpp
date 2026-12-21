@@ -290,17 +290,11 @@ TEST_CASE("Panel: korzenie biblioteki - walidacja sciezki, jeden gog, zagniezdze
 
     const auto gog = make(LibraryRootKind::gog, f.dir.path / "gog");
     REQUIRE(gog.has_value());
-    CHECK_FALSE(gog->adopted);
     CHECK(code_of(make(LibraryRootKind::gog, f.dir.path / "gog2")) == ErrorCode::conflict);
     CHECK(f.admin.library_roots().value().items.size() == 2);
     CHECK(f.audit_count("library_root.create") == 2);
 
-    // Przejęty magazyn GOG nie znika z panelu; korzeń ROM-ów — tak.
-    auto s = f.db.prepare("UPDATE library_roots SET adopted_at = 1 WHERE id = ?1");
-    REQUIRE(s->bind_int(1, gog->id).has_value());
-    REQUIRE(s->step().has_value());
-    CHECK(f.admin.library_roots().value().items.at(1).adopted);
-    CHECK(code_of(f.admin.delete_library_root(gog->id, kActor)) == ErrorCode::conflict);
+    // Korzeń bez zaindeksowanych plików znika z panelu.
     CHECK(f.admin.delete_library_root(roms->id, kActor).has_value());
     CHECK(code_of(f.admin.delete_library_root(roms->id, kActor)) == ErrorCode::not_found);
     CHECK(f.audit_count("library_root.delete") == 1);

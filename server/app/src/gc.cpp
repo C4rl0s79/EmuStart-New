@@ -9,9 +9,8 @@ namespace es::srv::app {
 
 namespace {
 
-constexpr std::array kStoreWriters{api::ServerJobKind::gog_ingest, api::ServerJobKind::gog_adopt,
-                                   api::ServerJobKind::emu_ingest, api::ServerJobKind::rom_index,
-                                   api::ServerJobKind::client_release_check};
+constexpr std::array kStoreWriters{api::ServerJobKind::gog_ingest, api::ServerJobKind::emu_ingest,
+                                   api::ServerJobKind::rom_index, api::ServerJobKind::client_release_check};
 
 constexpr std::string_view kCheckpoint = "gc";
 

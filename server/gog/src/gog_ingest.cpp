@@ -188,11 +188,11 @@ bool GogIngest::create_store(const fs::path& root) {
 }
 
 bool GogIngest::ready() const {
-    return store_->gog_root() && store_ready(*store_->gog_root()) && (!gate_ || gate_());
+    return store_->gog_root() && store_ready(*store_->gog_root());
 }
 
 bool GogIngest::prepare_store() {
-    if (!store_->gog_root() || (gate_ && !gate_())) {
+    if (!store_->gog_root()) {
         return false;
     }
     if (!store_ready(*store_->gog_root()) && !create_store(*store_->gog_root())) {

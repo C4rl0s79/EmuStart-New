@@ -41,7 +41,6 @@ QString kind_label(const QString& kind) {
                                                  {"gog_library_refresh", "Odświeżanie listy gier GOG"},
                                                  {"gog_check", "Sprawdzanie buildów GOG"},
                                                  {"gog_ingest", "Pobieranie gry GOG"},
-                                                 {"gog_adopt", "Przejęcie archiwum GogGui"},
                                                  {"gog_verify", "Sprawdzanie magazynu GOG"},
                                                  {"rom_index", "Indeksowanie ROM-ów"},
                                                  {"dat_load", "Wczytywanie bazy DAT"},
@@ -241,31 +240,9 @@ public:
             auto r = client_->library_roots();
             if (!report(r))
                 return;
-            // Przejęcie archiwum GogGui (5b-2); 404 = jeszcze nie było.
-            auto adopt = client_->gog_adopt_status();
-            if (!adopt && adopt.error().status != 404 && !report(adopt))
-                return;
             for (const auto& x : *r) {
                 const bool gog = x.kind == api::LibraryRootKind::gog;
-                const api::GogAdoptStatus* a = gog && adopt && adopt->root_id == x.id ? &*adopt : nullptr;
-                QString state = QStringLiteral("—");
-                bool can_adopt = false;
-                if (gog && x.adopted) {
-                    state = QStringLiteral("przejęty");
-                    if (a != nullptr) {  // gry z archiwum trafiają do biblioteki przez pobieranie GOG
-                        state += QStringLiteral(", gry w bibliotece: %1 z %2")
-                                     .arg(a->counts.imported)
-                                     .arg(a->counts.products_total - a->counts.skipped);
-                    }
-                } else if (gog && a == nullptr) {
-                    state = QStringLiteral("do przejęcia");
-                    can_adopt = !adopt;  // drugi korzeń GOG nie istnieje, ale przejęcie innego już było
-                } else if (a != nullptr && a->state == api::ServerJobState::failed) {
-                    state = QStringLiteral("błąd przejęcia: ") + qs(a->error.value_or(""));
-                    can_adopt = true;  // ponowienie od zapisanej fazy
-                } else if (a != nullptr) {
-                    state = QStringLiteral("przejmowanie…");
-                }
+                const QString state = QStringLiteral("—");
                 out.push_back(
                     QVariantMap{{"id", QVariant::fromValue<qint64>(x.id)},
                                 {"kind", qs(std::string(api::to_string(x.kind)))},
@@ -274,8 +251,7 @@ public:
                                 {"files", x.files},
                                 {"games", gog ? QString() : QString::number(x.games)},
                                 {"systemsText", gog ? QString() : systems_text(x.systems, x.unknown)},
-                                {"stateText", state},
-                                {"canAdopt", can_adopt}});
+                                {"stateText", state}});
             }
         } else if (section == QStringLiteral("updates")) {
             refresh(QStringLiteral("goggames"));
@@ -635,7 +611,7 @@ QStringList AdminState::sectionsFor(const QString& kind) {
     if (kind.startsWith(QStringLiteral("gog_"))) {
         out << QStringLiteral("gog") << QStringLiteral("goggames") << QStringLiteral("gogextras");
     }
-    static const QStringList kLibrary{"gog_adopt",   "gog_ingest",     "rom_index",          "dat_load",
+    static const QStringList kLibrary{"gog_ingest",  "rom_index",      "dat_load",
                                       "media_fetch", "launchbox_sync", "description_resolve"};
     if (kLibrary.contains(kind)) {
         out << QStringLiteral("roots");
@@ -1446,11 +1422,6 @@ void AdminState::addRoot(const QString& kind, const QString& path) {
     }
     post([c = core_, k = *k, p = utf8(path)] { c->act(c->client_->create_library_root(k, p), {"roots"}); },
          QStringLiteral("addRoot:%1:%2").arg(kind, path));
-}
-
-void AdminState::adoptRoot(qint64 rootId) {
-    post([c = core_, rootId] { c->act(c->client_->start_gog_adopt(rootId), {"roots", "jobs"}); },
-         QStringLiteral("adoptRoot:%1").arg(rootId));
 }
 
 void AdminState::deleteRoot(qint64 rootId) {
