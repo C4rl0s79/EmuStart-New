@@ -5,6 +5,21 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: audyt Etapu 5d (PR #140–#157) — poprawki (2026-12-21)
+
+Audyt kamienia milowego 5d: synchronizacja (fazy, wznawianie, 8 wątków `DbLock::parallel`, odświeżanie tokenu
+— jedno naraz), pobieranie (paczki, skróty w tle, okna, zapis paczki, `secure_link` bez blokady bazy), weryfikacja
+czekająca na pobieranie, harmonogram i czyszczenie historii, log w plikach (kolejność zniszczenia, wątki), panel
+(sortowanie, `shown`), migracje 0017–0018.
+- Potwierdzone, naprawione: `GogStore::reingest` (naprawa ręczna i po weryfikacji magazynu) zostawiał plan
+  „0 do pobrania” z `finish_ingest` — Aktualizacje pokazywały naprawianą grę jako „na dysku (0 B)”. Teraz plan
+  nieznany (NULL) do następnego sprawdzenia, w tej samej transakcji.
+- Do decyzji użytkownika (bez zmian): test wydajności `ChunkSet kontra SQLite` (limit 1,0 s, w CI 1,01 s) —
+  dwa losowe niepowodzenia CI 2026-12-21; wstrzymane pobieranie (`paused`) zatrzymuje też weryfikację magazynu
+  (jak `gc`).
+
+**Wykonanie (2026-12-21):** `ctest -L fast` 760/760 (test 5d-10 rozszerzony o naprawę), clang-tidy i linty bez uwag.
+
 ### Plan: 5d-13 — rekordy chunków paczki w jednej transakcji (2026-12-21)
 
 Pomiar 5d-12 (log serwera, 6 paczek, 142 s): pobieranie równoległe 70%, **zapis w bazie 23%** (30–42 ms na chunk,
