@@ -256,14 +256,20 @@ DbResult<std::vector<GogGameRow>> GogStore::games(std::size_t limit) {
     return out;
 }
 
-DbResult<std::optional<std::string>> GogStore::media_url(std::string_view product_id, api::MediaKind kind) {
-    auto s = db_->prepare("SELECT url FROM gog_media WHERE product_id = ?1 AND kind = ?2");
+DbResult<std::optional<GogStore::MediaRef>> GogStore::media_ref(std::string_view product_id,
+                                                                api::MediaKind kind) {
+    auto s = db_->prepare(
+        "SELECT g.url, g.media_id, m.sha256 FROM gog_media g JOIN media m ON m.id = g.media_id "
+        "WHERE g.product_id = ?1 AND g.kind = ?2");
     ES_TRY(s);
     ES_TRY(s->bind_text(1, product_id));
     ES_TRY(s->bind_text(2, api::to_string(kind)));
     auto row = s->step();
     ES_TRY(row);
-    return *row ? std::optional<std::string>{s->column_text(0)} : std::optional<std::string>{};
+    if (!*row) {
+        return std::optional<MediaRef>{};
+    }
+    return std::optional<MediaRef>{MediaRef{s->column_text(0), s->column_int(1), s->column_blob(2)}};
 }
 
 DbResult<void> GogStore::set_media_url(std::string_view product_id, api::MediaKind kind, std::string_view url,
