@@ -15,6 +15,8 @@ działający klient Steam i trzyma gry poza biblioteką Steam. Zostaje wariant o
 `steam://rungameid/<appid>` (jak PyLinksWeb); instalacja i odinstalowanie — w Steam. Wypisane: posiadane gry per
 konto, metadane, grafiki i opisy Steam po stronie serwera. Kod Steam jeszcze nie powstał, więc nic nie jest usuwane
 z kodu; `GameSource::steam` i pole SteamID64 kont zostają do decyzji przy realizacji 6a.
+Rozważone i odrzucone (2026-12-21): archiwum gier Steam na serwerze (logowanie kodem QR jak SteamKit2/DepotDownloader,
+pobieranie depotów, instalacja przez dopisanie `appmanifest`) — brak miejsca na gry Steam; zostaje wariant okrojony.
 
 ### Plan: 5d-2 — grafika GOG pobierana raz (2026-12-21)
 
