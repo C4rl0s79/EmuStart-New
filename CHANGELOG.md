@@ -5,6 +5,25 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 6b-8a — kontrakty pobierania emulatorów: enumy, migracja 0019, katalog NXT (2026-12-21)
+
+Pierwsza część 6b-8 (ADR 0013: zmiana enumów i migracja osobno). Różnice EmustartNXT `emucatalog.py` ↔ EmuStart-New:
+- emulatory: NXT 19 samodzielnych + RetroArch; tu 15 — brak Eden, Citron, Azahar, Xenia, shadPS4 (capsimg — w 6b-8c
+  jako dodatek RetroArcha, `core:capsimg`);
+- źródła: NXT GitHub (także pre-release PCSX2), Dolphin (tagi + CDN), Eden (strona), buildbot stable RetroArch,
+  buildbot nightly rdzenie; tu tylko `github_release` i `buildbot_stable` (Dolphin błędnie jako GitHub — repo nie ma
+  paczek).
+Zmiana:
+- `EmulatorFamily` + `eden`, `citron`, `azahar`, `xenia`, `shadps4`; `ReleaseSourceType` + `buildbot_nightly`,
+  `dolphin_cdn`, `eden_page` (OpenAPI, `enums.md`).
+- Migracja 0019: przebudowa `emulators` (CHECK z nową listą).
+- `emulators.json` rev 2: 5 nowych pozycji (źródła i `keep` z NXT), RetroArch `buildbot_nightly`, Dolphin
+  `dolphin_cdn`. ADR 0004: dopisek z decyzją 2026-12-21.
+
+Czego NIE dotyka: pobierania (6b-8b/c), klienta (rozpoznaje rodziny po nazwie), `cores.json`.
+
+**Wykonanie (2026-12-21):** `ctest -L fast` 760/760 + nowy test migracji 0019 (dane zostają, nowe rodziny i źródła
+przechodzą CHECK, MAME nadal tylko ręcznie), katalog 20 emulatorów, linty bez uwag.
 ### Plan: 6b — pozostałe podetapy emulacji (2026-12-21, zaakceptowany)
 
 Stan (inwentaryzacja 2026-12-21): serwer ma katalogi `systems/emulators/cores.json` (15 emulatorów), indeks ROM-ów
