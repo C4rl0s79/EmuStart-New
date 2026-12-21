@@ -5,6 +5,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5d-11 — 16 połączeń pobierania GOG i log etapów gry (2026-12-21)
+
+Pomiar z logu serwera (2026-12-21, 73 min, 150 GB, 26 gier): średnio 42 MB/s; czas wątków — sieć ~79%,
+weryfikacja ~14%, zapis ~8%; gry z chunkami ~200–400 KB (Atlantis 1–3) tylko 9–15 MB/s, z chunkami ~5–7 MB
+47–59 MB/s — przy małych chunkach połączenia czekają na odpowiedź CDN; między grami ~12 min (25 przejść, do 268 s),
+bez opisu w logu. Decyzja użytkownika: A i B.
+- A: `GogIngest::kParallel` 8 → 16 (połączenia CDN jednej gry, także limit klienta CDN); odczyt chunków do skrótów
+  plików bez zmiany — osobne `kHashWorkers = 8`.
+- B: linia w logu dla każdego kroku pobierania poza paczkami — `etap start|v1|extras|finish|grafiki <s>`, z
+  „gra gotowa” / „ponowienie: …” / „błąd: …”; grafiki gry na początku pobierania mierzone osobno.
+
+Czego NIE dotyka: formatu paczek, weryfikacji, synchronizacji (`GogSync::kWorkers`), zapisu na dysk.
+
+**Wykonanie (2026-12-21):** `ctest -L fast` 757/757, clang-tidy `gog_ingest.cpp` i linty bez uwag. Nie sprawdzono:
+reakcji CDN GOG na 16 połączeń (do zobaczenia w logu po wdrożeniu).
+
 ### Plan: 5d-8 — log serwera w plikach (2026-12-21)
 
 Prośba użytkownika (2026-12-21): serwer na innej maszynie, okno konsoli widać tylko przez KVM (bez kopiowania

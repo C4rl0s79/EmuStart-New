@@ -44,7 +44,12 @@ public:
     // koniec paczki.
     static constexpr std::size_t kBatchFiles = 1024;
     static constexpr std::uint64_t kBatchBytes = std::uint64_t{1} << 30U;  // suma `csize` chunków paczki
-    static constexpr std::size_t kParallel = 8;  // plików jednej gry naraz (wymaganie użytkownika 2026-12-14)
+    // Połączenia CDN jednej gry naraz: 8 (wymaganie użytkownika 2026-12-14), 16 od 5d-11 — pomiar 2026-12-21:
+    // sieć ~80% czasu wątków, gry z chunkami ~200–400 KB 9–15 MB/s (czekanie na odpowiedź, nie
+    // przepustowość).
+    static constexpr std::size_t kParallel = 16;
+    // Odczyt chunków do skrótów plików (dysk, nie sieć): bez zmiany.
+    static constexpr std::size_t kHashWorkers = 8;
     static constexpr std::int64_t kGraceMs = std::int64_t{24} * 3600 * 1000;
 
     // `cdn`: klient bez nagłówka `Authorization` (meta, manifesty, chunki).
