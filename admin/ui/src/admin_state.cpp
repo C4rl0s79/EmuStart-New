@@ -205,6 +205,8 @@ public:
                 const std::string key(spec.key);
                 const auto v = r->values.find(key);
                 out.push_back(QVariantMap{{"key", qs(key)},
+                                          {"text", qs(std::string(spec.text))},
+                                          {"unit", qs(std::string(spec.unit))},
                                           {"value", v != r->values.end() ? v->second : spec.def},
                                           {"min", spec.min},
                                           {"max", spec.max},

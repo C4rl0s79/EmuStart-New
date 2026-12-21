@@ -496,7 +496,9 @@ void print(const Command& cmd, const std::string& body, std::ostream& out) {
                 for (const auto& [key, value] : v.values) {
                     const auto def = v.defaults.find(key);
                     const bool is_default = def != v.defaults.end() && def->second == value;
-                    out << std::format("{:<30}  {:>4}{}\n", key, value, is_default ? "" : "  (zmienione)");
+                    const api::SettingSpec* spec = api::setting_spec(key);
+                    out << std::format("{:<30}  {:>4} {:<8}{}\n", key, value,
+                                       spec != nullptr ? spec->unit : "", is_default ? "" : "  (zmienione)");
                 }
             });
         case Show::secret_list:
