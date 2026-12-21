@@ -141,6 +141,7 @@ struct Fixture {
     std::map<std::string, std::string> cdn;  // adres → treść 200
     std::map<std::string, int> cdn_hits;
     std::set<std::string> cdn_down;            // adres → 503
+    std::map<std::string, int> cdn_flaky;      // adres → ile pierwszych zapytań dostaje 429 (5d-15)
     std::map<std::string, std::string> blobs;  // adres `main.bin` → treść (zapytania Range → 206)
     bool blob_no_range = false;                // CDN ignoruje Range i oddaje 200 z całością
     std::mutex cdn_mu;  // GogIngest pyta CDN z kParallel wątków; liczniki i mapy atrapy pod muteksem
@@ -153,6 +154,10 @@ struct Fixture {
                          }
                          if (cdn_down.contains(r.url)) {
                              return reply(503, "{}");
+                         }
+                         if (auto fl = cdn_flaky.find(r.url); fl != cdn_flaky.end() && fl->second > 0) {
+                             --fl->second;
+                             return reply(429, "{}");
                          }
                          if (auto blob = blobs.find(r.url); blob != blobs.end() && !blob_no_range) {
                              return range_reply(blob->second, r);
@@ -2180,6 +2185,30 @@ TEST_CASE("GogStore games: stany listy gier GOG, rozmiar pobranej, DLC i nieposi
     CHECK(done.build_id == "111");
     REQUIRE(done.size.has_value());
     CHECK(*done.size > 0);
+}
+
+TEST_CASE("GogIngest 5d-15: chunk ponawiany przy odmowie CDN, po rundach powod w bledzie",
+          "[fast][gog][ingest]") {
+    SECTION("dwie odmowy 429, trzecia runda udana - pobieranie konczy sie") {
+        Fixture f;
+        f.login();
+        f.cdn_flaky[kCdnBase + "/" + galaxy(f.b.md5c)] = 2;
+        const auto id = f.start();
+        f.drain();
+        CHECK(f.job(id).state == ServerJobState::completed);
+        CHECK(f.cdn_hits[kCdnBase + "/" + galaxy(f.b.md5c)] == 3);
+    }
+    SECTION("odmowa we wszystkich rundach - ponowienie zadania z kodem HTTP i hostem") {
+        Fixture f;
+        f.login();
+        f.cdn_flaky[kCdnBase + "/" + galaxy(f.b.md5c)] = 1000;
+        const auto id = f.start();
+        f.drain();
+        const auto j = f.job(id);
+        CHECK(j.state == ServerJobState::retry_wait);
+        CHECK(j.error.value_or("").find("HTTP 429") != std::string::npos);
+        CHECK(f.cdn_hits[kCdnBase + "/" + galaxy(f.b.md5c)] == GogIngest::kChunkAttempts);
+    }
 }
 
 TEST_CASE("v2_meta_url: dowolny host https, stala sciezka i skrot; cdn.gog.com bez zmian, reszta na fastly",

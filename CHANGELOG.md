@@ -5,6 +5,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5d-15 — ponowienie chunka przy odmowie CDN i powód w logu (2026-12-21)
+
+Zgłoszenie użytkownika (2026-12-21): pobieranie Divinity 2 przerwane komunikatem „GOG nie odpowiada albo odmówił
+pobrania pliku” (16 połączeń od 5d-11). Przyczyna w kodzie: jedno nieudane zapytanie o chunk (inny kod niż 200 albo
+błąd sieci) przerywa całą paczkę bez ponowienia, a kod HTTP i błąd są odrzucane — w logu nic (etap `chunks` nie
+miał linii przy porażce).
+- `ensure`: do `kChunkAttempts` = 3 rund po wszystkich adresach CDN, odstęp 0,5 s × runda; host spoza listy
+  dozwolonych — bez ponawiania. Komunikat błędu: `chunk <md5>: HTTP <kod> z <host>` albo `sieć (<host>): <błąd>`.
+- Porażka kroku `chunks` (ponowienie / błąd) — linia `etap chunks … — ponowienie: …` w logu.
+Czego NIE dotyka: liczby połączeń (decyzja po logu z kodami), opóźnień ponowienia zadania (`job_retry_delay_ms`).
+
 ### Plan: 5d-13 — rekordy chunków paczki w jednej transakcji (2026-12-21)
 
 Pomiar 5d-12 (log serwera, 6 paczek, 142 s): pobieranie równoległe 70%, **zapis w bazie 23%** (30–42 ms na chunk,
