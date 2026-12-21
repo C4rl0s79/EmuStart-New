@@ -332,8 +332,11 @@ public:
                              "brak — powstanie przy pierwszym POBIERZ albo przy przejęciu archiwum GogGui"));
             }
             if (auto e = client_->gog_extras_folder()) {
-                m.insert(QStringLiteral("extras"),
-                         e->path ? qs(*e->path) : QStringLiteral("nie wybrano — extras nie są pobierane"));
+                m.insert(
+                    QStringLiteral("extras"),
+                    e->path ? qs(*e->path)
+                            : QStringLiteral(
+                                  "nie wybrano — wybierz FOLDER EXTRAS…, inaczej extras nie będą pobierane"));
             }
             if (auto s = client_->settings()) {
                 const auto v = s->values.find("gog.auto_download");

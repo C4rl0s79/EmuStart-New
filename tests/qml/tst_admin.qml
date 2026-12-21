@@ -149,7 +149,7 @@ TestCase {
                                        owned: 954, ingested: 0, refreshed: "2026-12-08 14:02", nextCheck: "—",
                                        error: "refresh token rejected",
                                        store: "sprawdzone 3 z 5, naprawy: 2, nieużywane pliki: 1 (0.0 GB)",
-                                       extras: "nie wybrano — extras nie są pobierane", autoDownload: 1}])
+                                       extras: "nie wybrano — wybierz FOLDER EXTRAS…, inaczej extras nie będą pobierane", autoDownload: 1}])
         var nav = findChild(win.contentItem, "nav")
         tryVerify(function () { return nav.activeFocus })
         for (var i = 0; i < 7; ++i) keyClick(Qt.Key_Down)
@@ -157,7 +157,7 @@ TestCase {
         compare(findChild(win.contentItem, "gog_Konto").text, "WYMAGA LOGOWANIA (id 48151623)")
         compare(findChild(win.contentItem, "gog_Produkty").text, "954 posiadane / 0 pobrane")
         compare(findChild(win.contentItem, "gog_Magazyn").text, "sprawdzone 3 z 5, naprawy: 2, nieużywane pliki: 1 (0.0 GB)")
-        compare(findChild(win.contentItem, "gog_Extras").text, "nie wybrano — extras nie są pobierane")
+        compare(findChild(win.contentItem, "gog_Extras").text, "nie wybrano — wybierz FOLDER EXTRAS…, inaczej extras nie będą pobierane")
         compare(findChild(win.contentItem, "gogAction_1").children[0].text, "FOLDER EXTRAS…")
         compare(findChild(win.contentItem, "gog_Pobieranie automatyczne").text, AdminState.autoDownloadText(1))
         compare(findChild(win.contentItem, "gogAction_2").children[0].text, "POBIERAJ: AKTUALIZACJE")
