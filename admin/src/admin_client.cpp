@@ -337,22 +337,6 @@ AdminResult<api::LibraryRoot> AdminClient::create_library_root(api::LibraryRootK
     return parsed(api::parse_library_root(*body), "korzeń");
 }
 
-AdminResult<api::GogAdoptStatus> AdminClient::start_gog_adopt(std::int64_t root_id) {
-    auto body = call(bhttp::verb::post, "gog/adopt", api::to_json(api::GogAdoptRequest{root_id}), 202);
-    if (!body) {
-        return std::unexpected(std::move(body.error()));
-    }
-    return parsed(api::parse_gog_adopt_status(*body), "przejęcie");
-}
-
-AdminResult<api::GogAdoptStatus> AdminClient::gog_adopt_status() {
-    auto body = call(bhttp::verb::get, "gog/adopt", {}, 200);
-    if (!body) {
-        return std::unexpected(std::move(body.error()));
-    }
-    return parsed(api::parse_gog_adopt_status(*body), "przejęcie");
-}
-
 AdminResult<api::GogVerifyStatus> AdminClient::gog_verify_status() {
     auto body = call(bhttp::verb::get, "gog/verify", {}, 200);
     if (!body) {

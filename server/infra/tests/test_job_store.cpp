@@ -2,7 +2,6 @@
 #include "temp_dir.hpp"
 
 #include "es/srv/domain/jobs.hpp"
-#include "es/srv/infra/gog_adoption.hpp"
 #include "es/srv/infra/job_store.hpp"
 #include "es/srv/infra/migrations.hpp"
 
@@ -280,21 +279,4 @@ TEST_CASE("JobStore: set_progress i set_checkpoint po anulowaniu albo usunieciu 
     CHECK_FALSE(store.find(j1).value().has_value());
     CHECK(store.set_progress(j1, 5, 10, "p", 170).has_value());
     CHECK(store.set_checkpoint(j1, "cp", "after purge").has_value());
-}
-
-TEST_CASE("JobStore: anulowanie gog_adopt oznacza gog_adoption jako cancelled", "[fast][jobs]") {
-    Database db = migrated();
-    JobStore store(db);
-    const Id adopt = store.enqueue(ServerJobKind::gog_adopt, "", 0, 100, 100).value();
-    auto root = db.prepare("INSERT INTO library_roots(kind, path, created_at) VALUES('gog', 'Z:/GOG', 1)");
-    REQUIRE(root.has_value());
-    REQUIRE(root->step().has_value());
-    GogAdoptionStore adoption(db);
-    REQUIRE(adoption.begin(1, "Z:/GOG", "Z:/store/gog", 100).has_value());
-    REQUIRE(adoption.set_state(ServerJobState::running, std::nullopt).has_value());
-    REQUIRE(store.cancel(adopt, 200).value());
-    const auto row = adoption.get().value();
-    REQUIRE(row.has_value());
-    CHECK(row->state == ServerJobState::cancelled);
-    CHECK(row->finished_at == 200);
 }

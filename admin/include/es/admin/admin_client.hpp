@@ -75,9 +75,6 @@ public:
     [[nodiscard]] AdminResult<void> delete_library_root(std::int64_t root_id);
     [[nodiscard]] AdminResult<std::string> reload_server();
     [[nodiscard]] AdminResult<void> restart_server();
-    // Przejęcie archiwum GogGui (5b-2): start (202) i stan; brak przejęcia → status 404.
-    [[nodiscard]] AdminResult<api::GogAdoptStatus> start_gog_adopt(std::int64_t root_id);
-    [[nodiscard]] AdminResult<api::GogAdoptStatus> gog_adopt_status();
     // Weryfikacja magazynu GOG w tle (5b-4a); 404 = brak magazynu GOG.
     [[nodiscard]] AdminResult<api::GogVerifyStatus> gog_verify_status();
     // Folder extras GOG na serwerze (5b-5); nullopt = nie wybrano.

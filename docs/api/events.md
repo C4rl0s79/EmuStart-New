@@ -164,7 +164,6 @@ Zmiana wersji pakietu (`index_sha256`) **nie** wywołuje `game.changed` (ADR 000
 
 | `kind` | fazy (`phase`) |
 |---|---|
-| `gog_adopt` | `checking`, `moving`, `cleaning`, `indexing` (etap z 5) |
 | `gog_verify` | `scan` (katalogi z 256), `content` (chunki) |
 | `gog_ingest` | `start` (manifesty depotów), `v1` (pliki), `chunks` (bajty: skompresowane chunki z manifestu, zapis co ok. 1 s), `finish`, `extras` (pliki extras), `media` (opisy i grafiki gry) |
 | `gc` | `freeze`, `delete` (chunki) |
@@ -174,7 +173,7 @@ Zmiana wersji pakietu (`index_sha256`) **nie** wywołuje `game.changed` (ADR 000
 | `kind` | jednostka `done`/`total` |
 |---|---|
 | `rom_index`, `emu_ingest`, `client_release_check` | bajty |
-| `gog_ingest`, `gog_adopt`, `gog_verify`, `gc` | według fazy (tabela wyżej) |
+| `gog_ingest`, `gog_verify`, `gc` | według fazy (tabela wyżej) |
 | `gog_library_refresh`, `gog_check` | produkty |
 | `dat_load` | wpisy |
 | `emu_check` | emulatory |

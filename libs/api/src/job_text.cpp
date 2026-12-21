@@ -16,8 +16,6 @@ std::string_view job_kind_text(ServerJobKind kind) noexcept {
             return "Sprawdzanie buildów GOG";
         case K::gog_ingest:
             return "Pobieranie gry GOG";
-        case K::gog_adopt:
-            return "Przejęcie archiwum GogGui";
         case K::gog_verify:
             return "Sprawdzanie magazynu GOG";
         case K::rom_index:
@@ -41,7 +39,7 @@ std::string_view job_kind_text(ServerJobKind kind) noexcept {
 }
 
 std::string_view job_phase_text(std::string_view phase) noexcept {
-    static constexpr std::array<std::pair<std::string_view, std::string_view>, 17> kPhases{{
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 14> kPhases{{
         {"scan", "katalogi"},
         {"content", "treść chunków"},
         {"freeze", "przygotowanie listy"},
@@ -53,9 +51,6 @@ std::string_view job_phase_text(std::string_view phase) noexcept {
         {"chunks", "dane"},
         {"finish", "publikacja"},
         {"extras", "dodatki"},
-        {"checking", "sprawdzanie"},
-        {"moving", "przenoszenie"},
-        {"cleaning", "sprzątanie"},
         {"indexing", "kolejka gier"},
         {"media", "grafiki"},
         {"plan", "buildy i plan pobierania"},

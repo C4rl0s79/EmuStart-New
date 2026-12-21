@@ -2202,16 +2202,11 @@ TEST_CASE("GogIngest: meta buildu z hostow GOG (fastly, host gry), obcy host odr
     }
 }
 
-TEST_CASE("GogIngest 5c-1c: prepare_store zaklada magazyn tylko poza przejeciem GogGui",
-          "[fast][gog][ingest]") {
+TEST_CASE("GogIngest 5c-1c: prepare_store zaklada magazyn przy pierwszym POBIERZ", "[fast][gog][ingest]") {
     Fixture f;
     const auto root = f.dir.path / "nowy" / "gog";
     f.store.set_gog_root(root);
-    bool adopting = true;
-    f.ingest.set_gate([&] { return !adopting; });
-    CHECK_FALSE(f.ingest.prepare_store());  // trwa przejęcie: magazyn nie powstaje
     CHECK_FALSE(std::filesystem::exists(root / "archive.json"));
-    adopting = false;
     CHECK(f.ingest.prepare_store());
     CHECK(f.ingest.ready());
     CHECK(f.ingest.prepare_store());  // istniejący magazyn zostaje

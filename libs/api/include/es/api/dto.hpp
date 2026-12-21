@@ -492,7 +492,6 @@ struct LibraryRoot {
     int games = 0;
     std::vector<std::string> systems;  // ROM-y: systemy z grami w korzeniu (6b-4)
     std::vector<std::string> unknown;  // ROM-y: foldery bez rozpoznanego systemu
-    bool adopted = false;
     std::optional<std::int64_t> last_scan_at;
 
     friend bool operator==(const LibraryRoot&, const LibraryRoot&) = default;
@@ -513,39 +512,6 @@ struct LibraryRootCreate {
     int scan_interval_h = 24;
 
     friend bool operator==(const LibraryRootCreate&, const LibraryRootCreate&) = default;
-};
-
-// `POST /admin/gog/adopt`: korzeń `gog` do przejęcia; cel to zawsze `<server_data>\store\gog`.
-struct GogAdoptRequest {
-    std::int64_t root_id = 0;
-
-    friend bool operator==(const GogAdoptRequest&, const GogAdoptRequest&) = default;
-};
-
-struct GogAdoptCounts {
-    int products_total = 0;
-    int imported = 0;
-    int incomplete = 0;
-    int skipped = 0;
-    int failed = 0;
-
-    friend bool operator==(const GogAdoptCounts&, const GogAdoptCounts&) = default;
-};
-
-// Stan przejęcia; `counts`, `bytes_done` = 0 do indeksowania (5b-3), bez stronicowania rekordów.
-struct GogAdoptStatus {
-    std::int64_t root_id = 0;
-    std::string root;
-    ServerJobState state = ServerJobState::queued;
-    std::optional<GogAdoptPhase> phase;
-    std::int64_t job_id = 0;
-    std::int64_t started_at = 0;
-    std::optional<std::int64_t> finished_at;
-    std::optional<std::string> error;
-    GogAdoptCounts counts;
-    std::int64_t bytes_done = 0;
-
-    friend bool operator==(const GogAdoptStatus&, const GogAdoptStatus&) = default;
 };
 
 // Gra GOG w panelu (lista gier GOG): tylko posiadane gry, bez DLC. `size` = suma manifestów bieżącej wersji.
@@ -755,12 +721,11 @@ struct SettingSpec {
     int def = 0;
 };
 
-inline constexpr std::array<SettingSpec, 10> kSettings{{
+inline constexpr std::array<SettingSpec, 9> kSettings{{
     {"gog.check_interval", 1, 30, 7},
     {"gog.library_refresh_interval", 1, 168, 24},
     {"emu.check_interval", 1, 168, 24},
     {"media.fetch_concurrency", 1, 8, 4},
-    {"gog.adopt_io_threads", 1, 8, 4},
     {"gog.verify_interval", 7, 365, 90},
     {"client.check_interval", 1, 168, 24},
     {"descriptions.recheck_days", 1, 90, 7},
@@ -815,8 +780,6 @@ struct SettingsPatch {
 [[nodiscard]] ParseResult<LibraryRootCreate> parse_library_root_create(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<LibraryRoot> parse_library_root(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<LibraryRootList> parse_library_root_list(std::string_view body) noexcept;
-[[nodiscard]] ParseResult<GogAdoptRequest> parse_gog_adopt_request(std::string_view body) noexcept;
-[[nodiscard]] ParseResult<GogAdoptStatus> parse_gog_adopt_status(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<GogVerifyStatus> parse_gog_verify_status(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<GogExtrasFolder> parse_gog_extras_folder(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<GogGameList> parse_gog_game_list(std::string_view body) noexcept;
@@ -835,8 +798,6 @@ struct SettingsPatch {
 [[nodiscard]] std::string to_json(const LibraryRoot& value);
 [[nodiscard]] std::string to_json(const LibraryRootList& value);
 [[nodiscard]] std::string to_json(const LibraryRootCreate& value);
-[[nodiscard]] std::string to_json(const GogAdoptRequest& value);
-[[nodiscard]] std::string to_json(const GogAdoptStatus& value);
 [[nodiscard]] std::string to_json(const GogVerifyStatus& value);
 [[nodiscard]] std::string to_json(const GogExtrasFolder& value);
 [[nodiscard]] std::string to_json(const GogGameList& value);

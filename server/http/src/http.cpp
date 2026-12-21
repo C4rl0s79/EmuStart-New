@@ -1304,21 +1304,6 @@ Response AdminDispatcher::handle(const Request& req, std::string_view actor) {
     if (gog_ != nullptr && is(bhttp::verb::delete_, {"gog", "account"})) {
         return reply_void(sync_ != nullptr ? sync_->disconnect(actor) : gog_->disconnect(actor));
     }
-    if (adopt_ != nullptr && is(bhttp::verb::post, {"gog", "adopt"})) {
-        if (auto bad = body_ok(1024)) {
-            return std::move(*bad);
-        }
-        const auto body = api::parse_gog_adopt_request(req.body());
-        if (!body) {
-            return from_parse(body);
-        }
-        return reply(adopt_->start(*body, actor),
-                     [](const auto& v) { return json_response(bhttp::status::accepted, api::to_json(v)); });
-    }
-    if (adopt_ != nullptr && is(bhttp::verb::get, {"gog", "adopt"})) {
-        return reply(adopt_->status(),
-                     [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });
-    }
     if (verify_ != nullptr && is(bhttp::verb::get, {"gog", "verify"})) {
         if (sync_ != nullptr && !sync_->ingest_ready()) {
             return problem(ErrorCode::not_found, "brak magazynu GOG");  // panel: „powstanie przy POBIERZ”

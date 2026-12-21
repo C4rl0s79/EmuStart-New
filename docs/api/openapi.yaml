@@ -1539,7 +1539,7 @@ components:
     ServerAbsPath:
       type: string
       description: |
-        Ścieżka bezwzględna na dysku lokalnym serwera (np. `<rom_root>\roms`, `<server_data>\store\gog`). Tylko w `admin-local.yaml` (`POST /admin/library-roots`, `POST /admin/gog/adopt`, `PUT /admin/gog/extras-folder`).
+        Ścieżka bezwzględna na dysku lokalnym serwera (np. `<rom_root>\roms`, `<server_data>\store\gog`). Tylko w `admin-local.yaml` (`POST /admin/library-roots`, `PUT /admin/gog/extras-folder`).
         Postacie: `C:\…`, UNC `\\host\share\…`, POSIX `/…`. Bez segmentów `.` i `..`, bez `:` poza literą dysku, bez znaków sterujących.
         Wzorzec to filtr wstępny; serwer kanonizuje i sprawdza reguły z opisu trasy.
       minLength: 1
@@ -1565,7 +1565,7 @@ components:
       enum: [support, keep]
     ReleaseSourceType:
       type: string
-      enum: [gog_build, gog_adopt, github_release, buildbot_stable, rom_index, admin_upload, client_release]
+      enum: [gog_build, github_release, buildbot_stable, rom_index, admin_upload, client_release]
     GameSource:
       type: string
       enum: [gog, steam, emu]
@@ -1601,7 +1601,7 @@ components:
       enum: [queued, running, pausing, paused, cancelling, cancelled, failed, completed]
     ServerJobKind:
       type: string
-      enum: [gog_library_refresh, gog_check, gog_ingest, gog_adopt, gog_verify, rom_index, dat_load, emu_check, emu_ingest, launchbox_sync, media_fetch, description_resolve, client_release_check, gc]
+      enum: [gog_library_refresh, gog_check, gog_ingest, gog_verify, rom_index, dat_load, emu_check, emu_ingest, launchbox_sync, media_fetch, description_resolve, client_release_check, gc]
     ServerJobState:
       type: string
       enum: [queued, running, paused, retry_wait, failed, completed, cancelled]
@@ -1642,18 +1642,10 @@ components:
       description: (C-2), gog_account.state.
       type: string
       enum: [disconnected, connected, auth_required]
-    ImportRecordState:
-      description: (C-2), adopt_records.state (przejęcie GogGui).
-      type: string
-      enum: [pending, importing, imported, incomplete, skipped, failed]
     GogGameState:
       description: (C-2), stan gry na liście gier GOG w panelu (wyliczany, bez kolumny w bazie).
       type: string
       enum: [ingested, ingesting, queued, update_available, failed, not_ingested, excluded]
-    GogAdoptPhase:
-      description: (C-2), gog_adoption.phase (dziennik przejęcia, ADR 0016).
-      type: string
-      enum: [checked, marked, moving, moved, cleaned, indexing, done]
     DatKind:
       description: (C-2), dat_sources.kind.
       type: string
@@ -1685,7 +1677,7 @@ components:
     ServerFeature:
       description: (C-2).
       type: string
-      enum: [gog, steam, emulation, gog_adopt, client_updates, public_access]
+      enum: [gog, steam, emulation, client_updates, public_access]
     SecretName:
       description: (C-2). Tokeny GOG nie są na tej liście.
       type: string
@@ -2807,27 +2799,7 @@ components:
           maxItems: 1000
           items: {$ref: '#/components/schemas/Id64'}
 
-    # ---------------- admin: przejęcie GogGui
-    GogAdoptRequest:
-      type: object
-      required: [root_id]
-      additionalProperties: false
-      properties:
-        root_id:
-          allOf: [{$ref: '#/components/schemas/Id64'}]
-          description: Korzeń kind = gog. Cel to zawsze <server_data>\store\gog (ten sam wolumin, nie może istnieć).
-    ImportRecord:
-      type: object
-      required: [product_id, build_id, state, chunks_total, chunks_done, bytes_done]
-      additionalProperties: false
-      properties:
-        product_id: {$ref: '#/components/schemas/GogProductId'}
-        build_id: {type: string, pattern: '^[0-9A-Za-z_-]{1,64}$'}
-        state: {$ref: '#/components/schemas/ImportRecordState'}
-        chunks_total: {type: integer, minimum: 0, maximum: 4000000}
-        chunks_done: {type: integer, minimum: 0, maximum: 4000000}
-        bytes_done: {$ref: '#/components/schemas/Bytes'}
-        error: {anyOf: [{type: string, maxLength: 512}, {type: 'null'}]}
+    # ---------------- admin: GOG
     GogGame:
       type: object
       required: [product_id, title, build_id, size, state, error]
@@ -2910,39 +2882,6 @@ components:
         job_state:
           anyOf: [{$ref: '#/components/schemas/ServerJobState'}, {type: 'null'}]
           description: Stan aktywnego zadania gog_verify; null = brak.
-    GogAdoptStatus:
-      type: object
-      required: [root_id, root, state, phase, job_id, started_at, error, counts, bytes_done]
-      additionalProperties: false
-      properties:
-        root_id: {$ref: '#/components/schemas/Id64'}
-        root: {$ref: '#/components/schemas/ServerAbsPath'}
-        state: {$ref: '#/components/schemas/ServerJobState'}
-        phase:
-          anyOf: [{$ref: '#/components/schemas/GogAdoptPhase'}, {type: 'null'}]
-          description: Ostatnia faza zapisana przed krokiem; null = zadanie jeszcze nie ruszyło.
-        error:
-          anyOf: [{type: string, maxLength: 512}, {type: 'null'}]
-          description: Komunikat ostatniego błędu zadania (np. zamknij programy korzystające z archiwum).
-        job_id: {$ref: '#/components/schemas/Id64'}
-        started_at: {$ref: '#/components/schemas/UnixMs'}
-        finished_at: {anyOf: [{$ref: '#/components/schemas/UnixMs'}, {type: 'null'}]}
-        counts:
-          type: object
-          required: [products_total, imported, incomplete, skipped, failed]
-          additionalProperties: false
-          properties:
-            products_total: {type: integer, minimum: 0}
-            imported: {type: integer, minimum: 0}
-            incomplete: {type: integer, minimum: 0}
-            skipped: {type: integer, minimum: 0}
-            failed: {type: integer, minimum: 0}
-        bytes_done: {$ref: '#/components/schemas/Bytes'}
-        records:
-          type: array
-          maxItems: 1000
-          items: {$ref: '#/components/schemas/ImportRecord'}
-        next_cursor: {anyOf: [{$ref: '#/components/schemas/Cursor'}, {type: 'null'}]}
 
     # ---------------- admin: treść
     DescriptionVariant:
@@ -3030,7 +2969,7 @@ components:
     # ---------------- admin: emulacja
     LibraryRoot:
       type: object
-      required: [id, kind, path, label, io_threads, files, games, adopted]
+      required: [id, kind, path, label, io_threads, files, games]
       additionalProperties: false
       properties:
         id: {$ref: '#/components/schemas/Id64'}
@@ -3044,7 +2983,6 @@ components:
         files_changed: {type: integer, minimum: 0}
         files_missing: {type: integer, minimum: 0}
         games: {type: integer, minimum: 0}
-        adopted: {type: boolean, description: Tylko gog; true po zakończonym przejęciu.}
         last_scan_at: {anyOf: [{$ref: '#/components/schemas/UnixMs'}, {type: 'null'}]}
     LibraryRootList:
       type: object
@@ -3299,7 +3237,6 @@ components:
         gog.library_refresh_interval: {type: integer, minimum: 1, maximum: 168, description: Godziny; domyślnie 24.}
         emu.check_interval: {type: integer, minimum: 1, maximum: 168, description: Godziny; domyślnie 24.}
         media.fetch_concurrency: {type: integer, minimum: 1, maximum: 8, description: Domyślnie 4.}
-        gog.adopt_io_threads: {type: integer, minimum: 1, maximum: 8, description: Wątki I/O przejęcia; domyślnie 4.}
         gog.verify_interval: {type: integer, minimum: 7, maximum: 365, description: Dni między pełną weryfikacją magazynu GOG (gog_verify); domyślnie 90.}
         client.check_interval: {type: integer, minimum: 1, maximum: 168, description: Godziny; sprawdzanie wydań klienta w GitHub Releases; domyślnie 24.}
         descriptions.recheck_days: {type: integer, minimum: 1, maximum: 90, description: Domyślnie 7.}
@@ -3322,7 +3259,6 @@ components:
         gog.library_refresh_interval: {type: [integer, 'null'], minimum: 1, maximum: 168}
         emu.check_interval: {type: [integer, 'null'], minimum: 1, maximum: 168}
         media.fetch_concurrency: {type: [integer, 'null'], minimum: 1, maximum: 8}
-        gog.adopt_io_threads: {type: [integer, 'null'], minimum: 1, maximum: 8}
         gog.verify_interval: {type: [integer, 'null'], minimum: 7, maximum: 365}
         client.check_interval: {type: [integer, 'null'], minimum: 1, maximum: 168}
         descriptions.recheck_days: {type: [integer, 'null'], minimum: 1, maximum: 90}

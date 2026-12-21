@@ -447,62 +447,6 @@ paths:
         '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
 
   # ---------------------------------------------------------------- admin: przejęcie archiwum GogGui na miejscu (ADR 0016)
-  /admin/gog/adopt:
-    post:
-      operationId: adminStartGogAdopt
-      tags: [admin-library]
-      summary: Jednorazowe przejęcie archiwum GogGui na miejscu jako magazynu GOG serwera (zadanie gog_adopt)
-      description: |
-        `root_id` wskazuje korzeń `kind = gog` (katalog `_depots` archiwum GogGui); cel to zawsze `<server_data>\store\gog` (5b-2, decyzja użytkownika 2026-12-10). Panel bierze odpowiedź 202 z `phase` = null; fazy idą w zadaniu `gog_adopt`, błąd zadania wraca w `error` (np. „zamknij programy korzystające z archiwum”). Oprócz znacznika i błędu współdzielenia serwer odmawia (409), gdy działa proces `GOGManager.exe`. Po `moved`: `cleaned` (tylko `*.tmp`, `*.gogpart`), `indexing` (rekordy → `adopt_records`, `gog_check` dla posiadanych gier; bez połączonego konta GOG i listy gier zadanie `failed`), `done` (`adopted_at`). Gry wchodzą do biblioteki zwykłym `gog_ingest`, który czyta chunki z magazynu (rewizja ADR 0016, 2026-12-10); do `done` `gog_ingest` nie rusza. Przejęcie **nie kopiuje danych** (ADR 0016, PODSUMOWANIE część 9):
-        - archiwum jest **przenoszone** jedną zmianą nazwy katalogu (`MoveFileExW` bez `MOVEFILE_COPY_ALLOWED`, atomowo na NTFS); źródło i cel muszą być na tym samym woluminie (`GetVolumePathNameW`, `VolumeSerialNumber`), inaczej 409 `conflict` bez kopiowania; cel nie może istnieć (409);
-        - kolejność faz (`gog_adoption.phase`): `checked` → `marked` (znacznik) → `moving` → `moved` (`library_roots.path` = cel) → `cleaned` → `indexing` → `done`; po awarii serwer wznawia według fazy i istnienia źródła i celu;
-        - warunki: `archive.json` ma `format = goggui-depot-archive` i `version = 1` (inaczej 422 `unsupported_format`); brak pliku blokady GogGui w użyciu (inaczej 409);
-        - znacznik (blokada drugiego piszącego): zapis atomowy `archive.json` jako `{"format":"es-server-gog-store","version":1,"server_id":…}` (kopia `archive.json.goggui`), od tej chwili GogGui odmawia otwarcia; plik `es-server.lock` otwarty na wyłączność przez proces serwera;
-        Przejęcie już trwa albo zakończone → 409. Po zakończeniu korzeń GOG jest wyłącznym magazynem GOG serwera; tylko serwer w nim pisze.
-      x-es-requires: {auth: local}
-      x-es-max-body: 1024
-      x-es-errors: [bad_request, validation_failed, not_found, unsupported_format, conflict, insufficient_space, limit_exceeded]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: 'openapi.yaml#/components/schemas/GogAdoptRequest'}
-      responses:
-        '202':
-          description: Zadanie gog_adopt zakolejkowane.
-          content:
-            application/json:
-              schema: {$ref: 'openapi.yaml#/components/schemas/GogAdoptStatus'}
-        '400': {$ref: 'openapi.yaml#/components/responses/BadRequest'}
-        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
-        '409': {$ref: 'openapi.yaml#/components/responses/Conflict'}
-        '413': {$ref: 'openapi.yaml#/components/responses/PayloadTooLarge'}
-        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
-        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
-        '507': {$ref: 'openapi.yaml#/components/responses/InsufficientStorage'}
-    get:
-      operationId: adminGetGogAdopt
-      tags: [admin-library]
-      summary: Stan przejęcia i opcjonalnie strona rekordów
-      x-es-requires: {auth: local}
-      x-es-errors: [not_found, validation_failed]
-      parameters:
-        - name: records
-          in: query
-          required: false
-          schema: {$ref: 'openapi.yaml#/components/schemas/ImportRecordState'}
-        - $ref: 'openapi.yaml#/components/parameters/Cursor'
-        - $ref: 'openapi.yaml#/components/parameters/Limit'
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema: {$ref: 'openapi.yaml#/components/schemas/GogAdoptStatus'}
-        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
-        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
-        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
-
   /admin/gog/verify:
     get:
       operationId: adminGetGogVerify
@@ -683,30 +627,6 @@ paths:
         '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
         '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
 
-  /admin/gog/adopt/{action}:
-    post:
-      operationId: adminControlGogAdopt
-      tags: [admin-library]
-      summary: Pauza (dokańcza bieżący chunk) albo wznowienie przejęcia
-      x-es-requires: {auth: local}
-      x-es-max-body: 0
-      x-es-errors: [not_found, conflict, validation_failed]
-      parameters:
-        - name: action
-          in: path
-          required: true
-          schema: {type: string, enum: [pause, resume]}
-      responses:
-        '202':
-          description: OK
-          content:
-            application/json:
-              schema: {$ref: 'openapi.yaml#/components/schemas/GogAdoptStatus'}
-        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
-        '409': {$ref: 'openapi.yaml#/components/responses/Conflict'}
-        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
-        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
-
   /admin/descriptions/{game_id}:
     get:
       operationId: adminGetDescriptions
@@ -873,7 +793,7 @@ paths:
       summary: Dodanie korzenia biblioteki (lokalny katalog serwera, np. <rom_root>\roms)
       description: |
         Walidacja `path`: kanonizacja (`GetFinalPathNameByHandleW` / `realpath`), istniejący katalog na dysku lokalnym serwera (UNC odrzucane, ADR 0016), poza `<server_data>` i katalogami systemowymi; korzeń równy, nadrzędny albo podrzędny względem innego korzenia → 409.
-        Co najwyżej jeden korzeń `kind = gog`. Dodanie korzenia `roms` kolejkuje `rom_index`; dodanie korzenia `gog` nie uruchamia przejęcia (`POST /admin/gog/adopt`).
+        Co najwyżej jeden korzeń `kind = gog`. Dodanie korzenia `roms` kolejkuje `rom_index`.
       x-es-requires: {auth: local}
       x-es-max-body: 4096
       x-es-errors: [bad_request, validation_failed, invalid_path, conflict, limit_exceeded]
@@ -1416,7 +1336,7 @@ paths:
         - `gog_verify`: weryfikacja magazynu GOG w tle (przegląd katalogów, MD5 chunków, naprawa pobieraniem; `GET /admin/gog/verify`), bez `target`; 422, gdy brak magazynu GOG;
         - `media_fetch`, `description_resolve`: `target` = id gry (cyfry);
         - `gc`: bez `target`.
-        Zadania GOG: `/admin/gog/sync`; przejęcie GogGui: `/admin/gog/adopt`; skan korzenia: `/admin/library-roots/{root_id}/scan`; `dat_load`, `emu_ingest`, `gog_ingest` tylko pośrednio.
+        Zadania GOG: `/admin/gog/sync`; skan korzenia: `/admin/library-roots/{root_id}/scan`; `dat_load`, `emu_ingest`, `gog_ingest` tylko pośrednio.
         To samo zadanie już w kolejce → 200 z istniejącym zadaniem.
       x-es-requires: {auth: local}
       x-es-max-body: 1024

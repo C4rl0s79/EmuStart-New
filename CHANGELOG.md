@@ -5,6 +5,28 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5d-5 — usunięcie przejmowania archiwum GogGui (2026-12-21)
+
+Decyzja użytkownika (2026-12-21): magazyn GogGui nie będzie przejmowany — biblioteka GOG zaczyna od zera, gry
+pobiera serwer. Kod przejęcia (5b-2, 5b-3) jest martwy i komplikuje magazyn, panel i API.
+- Serwer: moduł `server/gog_adopt` (przejęcie, kopia i statystyki archiwum z narzędziami), `GogAdoptionStore`,
+  trasy `/admin/gog/adopt`, zadanie `gog_adopt`, bramka `GogIngest::set_gate` (wstrzymywała pobieranie w trakcie
+  przejęcia), anulowanie dziennika przejęcia w `JobStore`, `adopt` w `AdminDispatcher`.
+- API: `ServerJobKind::gog_adopt`, `ReleaseSourceType::gog_adopt`, `ServerFeature::gog_adopt`, enumy
+  `GogAdoptPhase` i `ImportRecordState`, DTO `GogAdoptRequest/Counts/Status`, pole `LibraryRoot.adopted`, ustawienie
+  `gog.adopt_io_threads`.
+- Baza: migracja 0017 — `DROP TABLE adopt_records, gog_adoption`, `library_roots.adopted_at`, zadania `gog_adopt` i
+  ustawienie `gog.adopt_io_threads` usunięte.
+- Panel: przycisk „PRZEJMIJ” i stan przejęcia w Bibliotece, `AdminClient::start_gog_adopt/gog_adopt_status`.
+- `es-server.lock` w magazynie GOG zakładał tylko przejęty magazyn; magazyn zakładany przy POBIERZ go nie miał — bez
+  zmian w zachowaniu.
+
+Czego NIE dotyka: magazynu GOG i pobierania (poza usunięciem bramki), formatu `archive.json` magazynu serwera,
+dokumentów historycznych `docs/etap0` i ADR (zostają jako zapis decyzji z dopiskiem).
+
+**Wykonanie (2026-12-21):** `ctest -L fast` 750/750 (usunięte testy przejęcia; `openapi_enums` zgodne z
+`openapi.yaml` i `enums.md` po usunięciu enumów), QML 55/55, linty bez uwag. Migracja 0017 sprawdzona tylko testami
+na bazie w pamięci, nie na bazie serwera użytkownika.
 ### Decyzja: Steam bez instalacji i usuwania gier (2026-12-21)
 
 Decyzja użytkownika (2026-12-21): pełne wsparcie Steam znika, chyba że gry dałoby się instalować i usuwać z programu

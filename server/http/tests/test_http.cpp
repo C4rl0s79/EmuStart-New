@@ -628,7 +628,7 @@ TEST_CASE("Panel lokalny: AdminDispatcher - logo gry GOG (5c-27): obraz, 404 bez
         s.store, s.auth, secrets, jobs,
         app::AdminConfig{std::string(32, 'a'), std::string(64, 'b'), "h", 1, {es::api::ServerJobKind::gc}},
         [&s] { return s.clock; });
-    AdminDispatcher d(admin, nullptr, nullptr, nullptr, nullptr, &s.media);
+    AdminDispatcher d(admin, nullptr, nullptr, nullptr, &s.media);
     const auto get = [&d](const std::string& target) {
         Request req{bhttp::verb::get, target, 11};
         return d.handle(req, "local:S-1-5-21-1");

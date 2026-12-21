@@ -407,7 +407,7 @@ CREATE TABLE gog_adoption(
 CREATE TABLE adopt_records(
   product_id TEXT PRIMARY KEY,
   build_id TEXT,
-  state TEXT NOT NULL CHECK(state IN (@ImportRecordState@)),
+  state TEXT NOT NULL CHECK(state IN ('pending', 'importing', 'imported', 'incomplete', 'skipped', 'failed')),
   chunks_total INTEGER,
   chunks_done INTEGER,
   bytes_done INTEGER,

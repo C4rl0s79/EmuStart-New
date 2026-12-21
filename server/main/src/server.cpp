@@ -24,7 +24,6 @@
 #include "es/srv/gog/gog_ingest.hpp"
 #include "es/srv/gog/gog_library.hpp"
 #include "es/srv/gog/gog_sync.hpp"
-#include "es/srv/gog_adopt/gog_adopt.hpp"
 #include "es/srv/http/admin.hpp"
 #include "es/srv/http/events.hpp"
 #include "es/srv/http/http.hpp"
@@ -244,7 +243,6 @@ struct Server::Impl {
     std::unique_ptr<net::PublicHttpsClient> gog_images;  // grafiki GOG (5b-6): tylko images.gog-statics.com
     std::unique_ptr<infra::ImageDecoder> imgdec;
     std::unique_ptr<gog::GogLibrary> gog_library;  // gra GOG w bibliotece i opisy (5a-9)
-    std::unique_ptr<gog_adopt::GogAdopt> adopt;    // przejęcie archiwum GogGui (5b-2)
     std::unique_ptr<gog::GogVerify> gog_verify;    // weryfikacja magazynu GOG w tle (5b-4a)
     emu::SystemsCatalog systems;                   // `data\systems.json` (6b-4)
     std::unique_ptr<http::TlsServer> server;
@@ -372,12 +370,6 @@ struct Server::Impl {
         gog_ingest->set_library(gog_library.get());
         executor.on(api::ServerJobKind::gog_ingest,
                     InBackground{[this](app::JobContext& c) { return gog_ingest->ingest(c); }});
-        adopt = std::make_unique<gog_adopt::GogAdopt>(
-            db, jobs, gog_adopt::AdoptConfig{cfg.data_dir / "store" / "gog", server_id},
-            [this] { return now(); });
-        gog_ingest->set_gate([this] { return adopt->ingest_allowed(); });
-        executor.on(api::ServerJobKind::gog_adopt,
-                    InBackground{[this](app::JobContext& c) { return adopt->step(c); }});
         gog_verify = std::make_unique<gog::GogVerify>(db, content, jobs, [this] { return now(); });
         executor.on(api::ServerJobKind::gog_verify,
                     InBackground{[this](app::JobContext& c) { return gog_verify->step(c); }});
@@ -523,9 +515,6 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
 
     auto impl = std::make_unique<Impl>(cfg, options, std::move(*db), std::move(*secrets), std::move(*tls),
                                        std::move(*id));
-    if (!impl->adopt->lock_store()) {  // ADR 0016: serwer jedynym piszącym w przejętym magazynie GOG
-        return std::unexpected("magazyn GOG: nie można otworzyć es-server.lock (inny proces go używa?)");
-    }
     http::TlsServerOptions o;
     for (const ListenAddress& a : cfg.private_listeners) {
         o.listeners.push_back(listener_of(a, api::NetworkZone::private_));
@@ -559,9 +548,8 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
                               api::ServerJobKind::rom_index},  // obsługa w `executor`
                              cfg.data_dir},
             [raw] { return raw->now(); });
-        impl->admin_dispatcher =
-            std::make_unique<http::AdminDispatcher>(*impl->admin, impl->gog_auth.get(), impl->gog_sync.get(),
-                                                    impl->adopt.get(), impl->gog_verify.get(), &impl->media);
+        impl->admin_dispatcher = std::make_unique<http::AdminDispatcher>(
+            *impl->admin, impl->gog_auth.get(), impl->gog_sync.get(), impl->gog_verify.get(), &impl->media);
         impl->admin_dispatcher->set_server_control(
             [raw, cfg_path = options.config_path]() -> std::expected<std::string, std::string> {
                 if (cfg_path.empty()) {

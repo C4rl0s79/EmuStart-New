@@ -229,8 +229,6 @@ TEST_CASE("Schemat 0001: CHECK kolumn enumow dokladnie z listy X-macro", "[fast]
         {"gog_extras", "decision", quoted<api::ExtrasDecision>()},
         {"library_roots", "kind", quoted<api::LibraryRootKind>()},
         {"file_objects", "state", quoted<api::RootFileState>()},
-        {"gog_adoption", "state", quoted<api::ServerJobState>()},
-        {"adopt_records", "state", quoted<api::ImportRecordState>()},
         {"rom_identity", "method", quoted<api::RomIdentityMethod>()},
         {"dat_sources", "kind", quoted<api::DatKind>()},
         {"emulators", "family", quoted<api::EmulatorFamily>()},
@@ -371,7 +369,7 @@ TEST_CASE("Schemat 0001: ograniczenia unikalnosci z dokumentu", "[fast][schema]"
     CHECK(exec_ok(db, "INSERT INTO users(login, pw_hash, role, created_at) VALUES('ccc', 'h', 'user', 0)"));
     CHECK(exec_ok(db, "INSERT INTO users(login, pw_hash, role, created_at) VALUES('ddd', 'h', 'user', 0)"));
 
-    // `gog_account` i `gog_adoption` mają jeden wiersz (id = 1).
+    // `gog_account` ma jeden wiersz (id = 1).
     CHECK(exec_code(db, "INSERT INTO gog_account(id, state) VALUES(2, 'connected')") == DbErrc::constraint);
     CHECK(exec_ok(db, "INSERT INTO gog_account(id, state) VALUES(1, 'connected')"));
 
