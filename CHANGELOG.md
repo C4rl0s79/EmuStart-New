@@ -5,6 +5,25 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5d-8 — log serwera w plikach (2026-12-21)
+
+Prośba użytkownika (2026-12-21): serwer na innej maszynie, okno konsoli widać tylko przez KVM (bez kopiowania
+tekstu) — komunikaty serwera mają trafiać do pliku. Nowy plik przy każdym starcie i co 24 h pracy; stare pliki
+zostają. Dziś `std::cerr` (pomiar pobierania, błędy GOG, zatrzymywanie) idzie tylko do konsoli.
+- `LogTee` (`server/main`): kopia `std::cerr` do `<server_data>\logs\es-server_RRRR-MM-DD_GG-MM-SS.log`, każda
+  linia z datą i godziną (czas lokalny); konsola bez zmian. Po 24 h pracy następna linia idzie do nowego pliku.
+  Zapis pod blokadą (komunikaty z wielu wątków), plik opróżniany po każdej linii.
+- Linie startowe (wersja, `server_id`, nasłuch) także do pliku; linia stanu z animacją — tylko w konsoli.
+- Nie da się otworzyć pliku → jeden komunikat w konsoli, serwer działa dalej bez logu.
+
+Czego NIE dotyka: komunikatów panelu (`es-server-ui.log`), formatu komunikatów, usuwania starych logów (zostają
+wszystkie — decyzja użytkownika).
+
+**Wykonanie (2026-12-21):** `ctest -L fast` 757/757 (nowy test `LogTee`: konsola bez zmian, czas na początku linii,
+nowy plik po 24 h, stary zostaje, `note` tylko do pliku, przywrócenie bufora); clang-tidy `log_file.cpp` i linty bez
+uwag. Próba na procesie (release, `--headless`, dane w katalogu tymczasowym): plik
+`logs\es-server_2026-12-21_15-49-26.log` z liniami startowymi i komunikatem `std::cerr`. Nie sprawdzono zmiany pliku
+po 24 h na działającym serwerze (tylko test z zegarem).
 ### Plan: 5d-9 — jednostki i opisy ustawień w panelu (2026-12-21)
 
 Prośba użytkownika (2026-12-21): w Ustawieniach nie widać, czy liczba to dni, czy godziny (`gog.check_interval` w

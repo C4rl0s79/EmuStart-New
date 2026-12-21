@@ -4,6 +4,7 @@ es_add_library(es_srv_main
   ALIAS es::srv_main
   SOURCES
     src/config.cpp
+    src/log_file.cpp
     src/server.cpp
   PUBLIC_LINK
     es::srv_admin_ipc
@@ -11,6 +12,7 @@ es_add_library(es_srv_main
     Boost::json
   TEST_SOURCES
     tests/test_config.cpp
+    tests/test_log_file.cpp
     tests/test_server.cpp)
 
 es_add_executable(es-server SOURCES main.cpp LINK es::srv_main es::common)
