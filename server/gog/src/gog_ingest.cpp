@@ -189,6 +189,29 @@ void log_batch(const std::string& pid, const BatchStats& p, std::int64_t wall_ns
               << seconds(wait_ns) << '\n';
 }
 
+// Etap pobierania gry poza paczkami (5d-11): start (manifesty), v1, extras (plik na krok), finish
+// (publikacja), grafiki; czas kroku i wynik — przerwy między grami w logu.
+void log_stage(const std::string& pid, std::string_view stage, std::int64_t ns, const JobStep& step) {
+    std::string_view outcome;
+    switch (step.outcome) {
+        case JobOutcome::done:
+            outcome = " — gra gotowa";
+            break;
+        case JobOutcome::retry:
+            outcome = " — ponowienie";
+            break;
+        case JobOutcome::fatal:
+            outcome = " — błąd";
+            break;
+        case JobOutcome::more:
+            break;
+    }
+    std::cerr << "es-server: GOG " << pid << ": etap " << stage << ' ' << seconds(ns) << outcome
+              << (step.outcome == JobOutcome::retry || step.outcome == JobOutcome::fatal ? ": " + step.error
+                                                                                         : std::string{})
+              << '\n';
+}
+
 void log_hash(const std::string& pid, std::int64_t ns, bool background) {
     std::cerr << "es-server: GOG " << pid << ": skroty paczki " << (background ? "w tle " : "") << seconds(ns)
               << '\n';
@@ -285,21 +308,21 @@ JobStep GogIngest::ingest(app::JobContext& ctx) {
     // 5c-27: grafiki gry na początku pobierania (także po wznowieniu), nie po nim — logo bieżącego pobierania
     // w panelu od razu, gdy synchronizacja jeszcze ich nie pobrała. Raz na grę w uruchomieniu serwera.
     if (library_ != nullptr && media_tried_.insert(pid).second) {
+        const auto t0 = Clock::now();
         std::ignore = library_->prefetch_media(pid);  // błąd: grafiki po pobraniu, jak dotąd
+        log_stage(pid, "grafiki", ns_between(t0, Clock::now()), {JobOutcome::more, {}, 0});
     }
-    if (!*phase) {
-        return start(ctx, pid);
+    const std::string stage = phase->value_or("start");
+    const auto t0 = Clock::now();
+    JobStep step = !*phase             ? start(ctx, pid)
+                   : stage == "v1"     ? convert(ctx, pid)
+                   : stage == "chunks" ? chunks(ctx, pid)
+                   : stage == "extras" ? extras(ctx, pid)
+                                       : finish(ctx, pid);
+    if (stage != "chunks") {  // paczki chunków mają własną linię (`log_batch`)
+        log_stage(pid, stage, ns_between(t0, Clock::now()), step);
     }
-    if (**phase == "v1") {
-        return convert(ctx, pid);
-    }
-    if (**phase == "chunks") {
-        return chunks(ctx, pid);
-    }
-    if (**phase == "extras") {
-        return extras(ctx, pid);
-    }
-    return finish(ctx, pid);
+    return step;
 }
 
 // ------------------------------------------------------------------------------------------------- start
@@ -1337,13 +1360,14 @@ JobStep GogIngest::chunks(app::JobContext& ctx, const std::string& pid) {
                            std::async(std::launch::async, [store = store_, files = std::move(files), results,
                                                            leases = std::move(leases), pid] {
                                const auto t0 = Clock::now();
-                               auto r = hash_files(*store, kParallel, files, results);
+                               auto r = hash_files(*store, kHashWorkers, files, results);
                                log_hash(pid, ns_between(t0, Clock::now()), true);
                                return r;
                            })};
     } else {
         const auto t0 = Clock::now();
-        auto written = app::DbLock::unlocked([&] { return hash_files(*store_, kParallel, files, results); });
+        auto written =
+            app::DbLock::unlocked([&] { return hash_files(*store_, kHashWorkers, files, results); });
         log_hash(pid, ns_between(t0, Clock::now()), false);
         if (!written) {
             return retry("chunki: " + written.error().message);
