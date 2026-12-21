@@ -542,6 +542,40 @@ TEST_CASE("GC 5c-41 AUD-06: usuwa stare pliki bez wiersza w bazie, zostawia swie
     CHECK(chunk_file(dir, "gamma"));
 }
 
+TEST_CASE("ContentStore 5d-13: record_gog_chunks - paczka w jednej transakcji, powtorka bez bledu",
+          "[fast][content]") {
+    const testing::TempDir dir;
+    Database db = migrated();
+    ContentStore store(dir.path() / "store", db);
+    store.set_gog_root(dir.path() / "gog");
+    std::vector<GogChunk> chunks;
+    for (const std::string text : {"pierwszy", "drugi", "trzeci"}) {
+        uLongf csize = compressBound(static_cast<uLong>(text.size()));
+        std::string packed(csize, '\0');
+        REQUIRE(compress(reinterpret_cast<Bytef*>(packed.data()), &csize,
+                         reinterpret_cast<const Bytef*>(text.data()),
+                         static_cast<uLong>(text.size())) == Z_OK);
+        packed.resize(csize);
+        const auto checked = ContentStore::verify_gog_chunk(
+            {reinterpret_cast<const std::uint8_t*>(packed.data()), packed.size()}, crypto::md5(packed),
+            text.size(), std::nullopt);
+        REQUIRE(checked.has_value());
+        REQUIRE(store
+                    .write_gog_chunk(crypto::md5(packed),
+                                     {reinterpret_cast<const std::uint8_t*>(packed.data()), packed.size()})
+                    .has_value());
+        chunks.push_back(*checked);
+    }
+    CHECK(store.record_gog_chunks({}, 5).has_value());
+    REQUIRE(store.record_gog_chunks(chunks, 5).has_value());
+    REQUIRE(store.record_gog_chunks(chunks, 6).has_value());  // istniejące: bez zmian (DO NOTHING)
+    for (const GogChunk& c : chunks) {
+        const auto found = store.find_chunk(c.sha256).value();
+        REQUIRE(found.has_value());
+        CHECK(store.find_gog_chunk(c.md5c, c.csize, c.size).value() == c.sha256);
+    }
+}
+
 TEST_CASE("GC: lease_stored chroni sfc_parts przed usunieciem", "[fast][content][gc]") {
     const testing::TempDir dir;
     Database db = migrated();

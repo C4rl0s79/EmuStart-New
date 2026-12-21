@@ -297,6 +297,10 @@ public:
     // `verified_at` = kiedy treść sprawdzono (przy pobraniu: teraz — `gog_verify` nie czyta go ponownie od
     // razu).
     [[nodiscard]] ContentResult<void> record_gog_chunk(const GogChunk& chunk, std::int64_t verified_at);
+    // Jak `record_gog_chunk`, ale cała paczka w jednej transakcji (5d-13: zapis po chunku ~30 ms × 150–250
+    // chunków paczki stał przed następną paczką, ~23% czasu).
+    [[nodiscard]] ContentResult<void> record_gog_chunks(std::span<const GogChunk> chunks,
+                                                        std::int64_t verified_at);
     // Rozmiar chunka `root_file` (ADR 0016: zakresy 1 MiB).
     static constexpr std::uint64_t kRootChunk = std::uint64_t{1} << 20U;
     // Czas zmiany pliku w ns (porównywany przy serwowaniu); nullopt = brak pliku.
