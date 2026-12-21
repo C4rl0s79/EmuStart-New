@@ -5,6 +5,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: limit testu wydajności ChunkSet 1 s → 2 s (2026-12-21)
+
+Decyzja użytkownika (audyt 5d): test `Wydajnosc: ChunkSet kontra tabela SQLite` (1 mln wyszukiwań ≤ 1 s) dwa razy
+losowo zatrzymał CI (1,01 s na runnerze; komputer deweloperski 0,34 s, ADR 0003). Limit 2 s. Czego NIE dotyka:
+kodu ChunkSet, pozostałych limitów.
+
 ### Plan: 5d-13 — rekordy chunków paczki w jednej transakcji (2026-12-21)
 
 Pomiar 5d-12 (log serwera, 6 paczek, 142 s): pobieranie równoległe 70%, **zapis w bazie 23%** (30–42 ms na chunk,
