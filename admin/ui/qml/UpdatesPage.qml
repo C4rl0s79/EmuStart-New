@@ -247,10 +247,10 @@ FocusScope {
             }
             ActionButton {
                 objectName: "updatesDisableAutoDownload"
-                text: "WYŁĄCZ AUTO-POBIERANIE"
+                // 5d-3: przełącznik (wcześniej znikał po kliknięciu); „wyłączone” zatrzymuje też gry „zawsze”.
+                text: page.autoDownload > 0 ? "WYŁĄCZ AUTO-POBIERANIE" : "WŁĄCZ AUTO-POBIERANIE"
                 size: 13
-                visible: page.autoDownload > 0
-                onActivated: AdminState.setAutoDownload(0)
+                onActivated: AdminState.setAutoDownload(page.autoDownload > 0 ? 0 : 2)
             }
         }
     }

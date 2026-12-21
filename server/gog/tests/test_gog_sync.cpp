@@ -356,7 +356,8 @@ TEST_CASE("GogSync: gog.auto_download - nowy build pobierany wedlug trybu", "[fa
 
 TEST_CASE("GogSync: akcje na pojedynczej grze - pobierz, sprawdz, napraw, usun", "[fast][gog]") {
     using A = GogSync::GameAction;
-    CHECK(GogSync::auto_ingest(0, false, std::string("always")));
+    CHECK_FALSE(GogSync::auto_ingest(0, false, std::string("always")));  // 5d-3: „nic” wygrywa z „zawsze”
+    CHECK(GogSync::auto_ingest(1, false, std::string("always")));
     CHECK_FALSE(GogSync::auto_ingest(2, true, std::string("never")));
 
     Fixture f;

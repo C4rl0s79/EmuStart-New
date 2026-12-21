@@ -5,6 +5,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5d-3 — „wyłącz auto-pobieranie” naprawdę wyłącza (2026-12-21)
+
+Zgłoszenie użytkownika: po „WYŁĄCZ AUTO-POBIERANIE” przycisk znika, a gry dalej dostają zadania pobierania;
+anulowana kolejka zaraz się zapełnia. Przyczyna: ręczne POBIERZ (także zbiorcze „POBIERZ (N)”) zapisuje grze
+wybór `always`, a `GogSync::auto_ingest` stawiał ten wybór przed trybem `gog.auto_download` — każde sprawdzenie
+(okresowe, synchronizacja) i `apply_auto_download` kolejkowały pobranie mimo trybu 0.
+- `auto_ingest`: tryb 0 zwraca `false` zawsze (także dla `always`); ręczne POBIERZ dalej pobiera (droga
+  `kDownloadCheckPriority` i bezpośrednie `gog_ingest`).
+- Aktualizacje: przycisk jest przełącznikiem „WYŁĄCZ / WŁĄCZ AUTO-POBIERANIE” zamiast znikać.
+
+Czego NIE dotyka: trybów 1 i 2 (wybór `always`/`never` działa jak dotąd), naprawy uszkodzonych chunków przez
+`gog_verify`, zadań już trwających (anulowanie kolejki działa i się nie zapełnia).
+
 ### Plan: 5d-1 — synchronizacja GOG jak w GogGui, dwa przyciski w Aktualizacjach (2026-12-21)
 
 Zgłoszenie użytkownika: synchronizacja ~950 pozycji trwa kilkadziesiąt minut (GogGui: kilka), same grafiki ~30

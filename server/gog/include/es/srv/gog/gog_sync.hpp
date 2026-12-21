@@ -80,10 +80,14 @@ public:
     // Po zmianie `gog.auto_download`: kolejkuje `gog_ingest` gier czekających z nowym buildem, które według
     // nowego trybu powinny się pobrać (jednorazowo; bez magazynu GOG nic).
     [[nodiscard]] infra::DbResult<void> apply_auto_download();
-    // Jedna reguła pobierania (`gog_check` i `apply_auto_download`): wybór administratora dla gry
-    // (`always` / `never`) przed trybem `gog.auto_download`.
+    // Jedna reguła pobierania (`gog_check` i `apply_auto_download`): tryb 0 („nic”) wyłącza każde pobieranie
+    // automatyczne (5d-3), także gier z wyborem `always`; poza tym wybór administratora dla gry (`always` /
+    // `never`) przed trybem `gog.auto_download`. Ręczne POBIERZ idzie inną drogą (`kDownloadCheckPriority`).
     [[nodiscard]] static bool auto_ingest(int mode, bool downloaded,
                                           const std::optional<std::string>& choice = std::nullopt) noexcept {
+        if (mode <= 0) {
+            return false;
+        }
         if (choice) {
             return *choice == "always";
         }
