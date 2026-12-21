@@ -57,6 +57,19 @@ struct MergedRom {
 [[nodiscard]] bool is_translation_pool(std::string_view folder_name);
 [[nodiscard]] std::string strip_pool_tag(std::string_view folder_name);
 
+// „Final Fantasy VII (USA) (Disc 1)” → („Final Fantasy VII”, „(USA) (Disc 1)”) (scanner.py split_title).
+[[nodiscard]] std::pair<std::string, std::string> split_title(std::string_view name);
+
+// System i dopisek folderu z kolekcji tłumaczeń: „Nintendo - Super Famicom [T-En] Collection” → („snes”, „”),
+// „Nintendo - Super Famicom - Speed Hacks” → („snes”, „Speed Hacks”) (translations.py split_system).
+[[nodiscard]] std::pair<std::optional<std::string>, std::string> split_system(const SystemsCatalog& systems,
+                                                                              std::string_view folder_name);
+
+// Język wersji z folderu kolekcji (`[T-En]` → `en`), „+dopisek” dla wersji innych niż tłumaczenie albo język
+// folderu nadrzędnego, `?` gdy nieznany (translations.py pool_trans).
+[[nodiscard]] std::string pool_trans(const SystemsCatalog& systems, std::string_view folder_name,
+                                     std::string_view parent_name);
+
 // Maska bitowa `es::api::RomVariantTag` wykryta z nawiasów `(...)` i `[...]` w nazwie ROM-u.
 [[nodiscard]] std::uint32_t detect_variant_tags(std::string_view name);
 

@@ -16,6 +16,7 @@
 #include "es/srv/app/media.hpp"
 #include "es/srv/app/packages.hpp"
 #include "es/srv/app/password.hpp"
+#include "es/srv/emu/catalogs.hpp"
 #include "es/srv/emu/rom_indexer.hpp"
 #include "es/srv/gog/gog_api.hpp"
 #include "es/srv/gog/gog_auth.hpp"
@@ -63,16 +64,17 @@ namespace es::srv::main {
 
 namespace {
 
-// `es-imgdec.exe` obok `es-server.exe` (kopiowany przy budowaniu); brak → grafiki GOG nie są pobierane.
-std::filesystem::path imgdec_exe() {
-#ifdef _WIN32
+// Katalog `es-server.exe` (obok leżą `es-imgdec.exe` i `data\*.json`).
+std::filesystem::path exe_dir() {
     std::wstring buf(32768, L'\0');
     const DWORD n = GetModuleFileNameW(nullptr, buf.data(), static_cast<DWORD>(buf.size()));
     buf.resize(n);
-    return std::filesystem::path(buf).parent_path() / "es-imgdec.exe";
-#else
-    return {};
-#endif
+    return std::filesystem::path(buf).parent_path();
+}
+
+// `es-imgdec.exe` obok `es-server.exe` (kopiowany przy budowaniu); brak → grafiki GOG nie są pobierane.
+std::filesystem::path imgdec_exe() {
+    return exe_dir() / "es-imgdec.exe";
 }
 
 namespace infra = es::srv::infra;
@@ -243,6 +245,7 @@ struct Server::Impl {
     std::unique_ptr<gog::GogLibrary> gog_library;  // gra GOG w bibliotece i opisy (5a-9)
     std::unique_ptr<gog_adopt::GogAdopt> adopt;    // przejęcie archiwum GogGui (5b-2)
     std::unique_ptr<gog::GogVerify> gog_verify;    // weryfikacja magazynu GOG w tle (5b-4a)
+    emu::SystemsCatalog systems;                   // `data\systems.json` (6b-4)
     std::unique_ptr<http::TlsServer> server;
     // Panel lokalny (ADR 0019): powstaje po nasłuchu TLS, bo `enroll_uri` potrzebuje rzeczywistego portu.
     std::unique_ptr<app::AdminService> admin;
@@ -375,37 +378,88 @@ struct Server::Impl {
         gog_verify = std::make_unique<gog::GogVerify>(db, content, jobs, [this] { return now(); });
         executor.on(api::ServerJobKind::gog_verify,
                     InBackground{[this](app::JobContext& c) { return gog_verify->step(c); }});
-        executor.on(api::ServerJobKind::rom_index, InBackground{[this](app::JobContext& c) -> app::JobStep {
-                        auto st = db.prepare("SELECT id, path FROM library_roots WHERE kind = 'roms'");
-                        if (!st) {
-                            return app::JobStep{app::JobOutcome::fatal, "rom_index: prepare failed"};
-                        }
-                        const std::string& target = c.job().target;
-                        std::vector<std::pair<std::int64_t, std::string>> targets;
-                        while (true) {
-                            const auto row = st->step();
-                            if (!row || !*row) {
-                                break;
-                            }
-                            const std::int64_t rid = st->column_int(0);
-                            if (target.empty() || target == std::to_string(rid)) {
-                                targets.emplace_back(rid, st->column_text(1));
-                            }
-                        }
-                        for (const auto& [rid, rpath] : targets) {
-                            const auto res = emu::index_rom_root(
-                                db, rid, common::path_of(rpath), now(),
-                                [&c](std::uint64_t seen, std::uint64_t hashed) {
-                                    std::ignore = c.set_progress(static_cast<std::int64_t>(hashed),
-                                                                 static_cast<std::int64_t>(seen), "scan");
-                                },
-                                [](const std::function<void()>& fn) { app::DbLock::unlocked(fn); });
-                            if (!res) {
-                                return app::JobStep{app::JobOutcome::fatal, res.error()};
-                            }
-                        }
-                        return app::JobStep{app::JobOutcome::done};
-                    }});
+        // ROM-y (6b-4): katalog systemów z `data\systems.json` obok `es-server.exe`; brak = skan bez
+        // systemów.
+        if (auto sys = emu::load_systems_file(exe_dir() / "data" / "systems.json")) {
+            systems = std::move(*sys);
+            if (auto emus = emu::load_emulators_dir(exe_dir() / "data", systems)) {
+                if (auto seeded = emu::seed_catalogs(db, systems, *emus); !seeded) {
+                    std::cerr << "es-server: katalogi emulacji: " << seeded.error() << '\n';
+                }
+            }
+        } else {
+            std::cerr << "es-server: " << sys.error() << " — ROM-y bez rozpoznawania systemów\n";
+        }
+        executor.on(api::ServerJobKind::rom_index,
+                    InBackground{[this](app::JobContext& c) { return rom_index_step(c); }});
+    }
+
+    // `rom_index` (6b-4) w paczkach: najpierw szybki skan korzenia (listing, gry, systemy), potem sumy
+    // kontrolne po ~2 s na paczkę. Między paczkami idą inne zadania, a zamknięcie serwera czeka najwyżej na
+    // jedną.
+    app::JobStep rom_index_step(app::JobContext& c) {
+        const std::string& target = c.job().target;
+        std::vector<std::pair<std::int64_t, std::string>> roots;
+        {
+            auto st = db.prepare("SELECT id, path FROM library_roots WHERE kind = 'roms' ORDER BY id");
+            if (!st) {
+                return {app::JobOutcome::fatal, "rom_index: prepare failed"};
+            }
+            while (true) {
+                const auto row = st->step();
+                if (!row || !*row) {
+                    break;
+                }
+                if (target.empty() || target == std::to_string(st->column_int(0))) {
+                    roots.emplace_back(st->column_int(0), st->column_text(1));
+                }
+            }
+        }
+        // Punkt kontrolny: `<indeks korzenia>:<scan|hash>`.
+        std::size_t idx = 0;
+        bool hashing = false;
+        if (auto cp = c.checkpoint("rom"); cp && *cp) {
+            const auto colon = (*cp)->find(':');
+            idx = static_cast<std::size_t>(std::strtoull((*cp)->c_str(), nullptr, 10));
+            hashing = colon != std::string::npos && (*cp)->substr(colon + 1) == "hash";
+        }
+        if (idx >= roots.size()) {
+            return {app::JobOutcome::done};
+        }
+        const auto [rid, rpath] = roots[idx];
+        const auto unlocked = [](const std::function<void()>& fn) { app::DbLock::unlocked(fn); };
+        const auto save = [&](std::size_t i, bool h) {
+            return c.set_checkpoint("rom", std::to_string(i) + (h ? ":hash" : ":scan")).has_value();
+        };
+        if (!hashing) {
+            std::ignore = c.set_progress(0, 0, "scan");
+            const auto res = emu::scan_rom_root(
+                db, rid, common::path_of(rpath), systems, now(),
+                [&c](std::uint64_t seen) {
+                    app::DbLock::relocked(
+                        [&] { std::ignore = c.set_progress(static_cast<std::int64_t>(seen), 0, "scan"); });
+                },
+                unlocked);
+            if (!res) {
+                return {app::JobOutcome::fatal, res.error()};
+            }
+            std::ignore = c.set_progress(static_cast<std::int64_t>(res->paths_seen),
+                                         static_cast<std::int64_t>(res->paths_seen), "scan");
+            if (!save(idx, true)) {
+                return {app::JobOutcome::fatal, "rom_index: checkpoint"};
+            }
+            return {app::JobOutcome::more};
+        }
+        const auto batch = emu::hash_root_batch(db, rid, 2'000, now(), unlocked);
+        if (!batch) {
+            return {app::JobOutcome::fatal, batch.error()};
+        }
+        std::ignore = c.set_progress(static_cast<std::int64_t>(batch->bytes_done),
+                                     static_cast<std::int64_t>(batch->bytes_total), "hash");
+        if (batch->finished && !save(idx + 1, false)) {
+            return {app::JobOutcome::fatal, "rom_index: checkpoint"};
+        }
+        return {app::JobOutcome::more};
     }
 
     // Pętla zadań w tle (ARCHITECTURE §5): jedna paczka pod `db_mutex`, muteks zwalniany między paczkami.

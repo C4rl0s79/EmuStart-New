@@ -477,6 +477,68 @@ std::string strip_pool_tag(std::string_view folder_name) {
     return trim_ws(collapse_spaces(out), " -_");
 }
 
+std::pair<std::string, std::string> split_title(std::string_view name) {
+    static const std::regex kTagSplit(R"(\s+(?=[(\[]))");
+    const std::string s(name);
+    std::smatch m;
+    if (!std::regex_search(s, m, kTagSplit)) {
+        return {trim_ws(s), {}};
+    }
+    const auto pos = static_cast<std::size_t>(m.position());
+    return {trim_ws(s.substr(0, pos)), trim_ws(s.substr(pos + static_cast<std::size_t>(m.length())))};
+}
+
+std::pair<std::optional<std::string>, std::string> split_system(const SystemsCatalog& systems,
+                                                                std::string_view folder_name) {
+    const std::string base = strip_pool_tag(folder_name);
+    if (base.empty()) {
+        return {std::nullopt, {}};
+    }
+    if (auto es = match_folder(systems, base)) {
+        return {std::move(es), {}};
+    }
+    std::vector<std::string> parts;
+    for (std::size_t from = 0;;) {
+        const auto at = base.find(" - ", from);
+        parts.push_back(base.substr(from, at == std::string::npos ? std::string::npos : at - from));
+        if (at == std::string::npos) {
+            break;
+        }
+        from = at + 3;
+    }
+    for (std::size_t k = parts.size() - 1; k > 0; --k) {
+        std::string prefix = parts[0];
+        for (std::size_t i = 1; i < k; ++i) {
+            prefix += " - " + parts[i];
+        }
+        if (auto es = match_folder(systems, prefix)) {
+            std::string rest;
+            if (folder_name.starts_with(prefix)) {
+                rest = std::string(folder_name.substr(prefix.size()));
+            } else {
+                for (std::size_t i = k; i < parts.size(); ++i) {
+                    rest += (i == k ? "" : " - ") + parts[i];
+                }
+            }
+            return {std::move(es), trim_ws(rest, " -_")};
+        }
+    }
+    return {std::nullopt, {}};
+}
+
+std::string pool_trans(const SystemsCatalog& systems, std::string_view folder_name,
+                       std::string_view parent_name) {
+    if (auto lang = translation_lang(folder_name); !lang.empty()) {
+        return lang;
+    }
+    const auto [es, rest] = split_system(systems, folder_name);
+    if (!rest.empty() && !is_translation_pool(folder_name)) {
+        return "+" + rest;
+    }
+    auto lang = translation_lang(parent_name);
+    return lang.empty() ? std::string("?") : lang;
+}
+
 std::uint32_t detect_variant_tags(std::string_view name) {
     static const std::regex kBrackets(R"([\(\[]([^\)\]]+)[\)\]])");
     static const std::regex kBeta(
