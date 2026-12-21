@@ -340,4 +340,10 @@ TEST_CASE("DTO: ustawienia spoza listy i zakresu, zly cel zadania", "[fast][dto]
     CHECK(code(parse_job_create(R"({"kind":"nieznany"})")) == ErrorCode::validation_failed);
     CHECK(setting_spec("library.tombstone_days")->def == 90);
     CHECK(setting_spec("server.id") == nullptr);
+    for (const SettingSpec& spec : kSettings) {  // 5d-9: panel i es-admin-cli pokazują jednostkę i opis
+        CHECK_FALSE(spec.unit.empty());
+        CHECK_FALSE(spec.text.empty());
+    }
+    CHECK(setting_spec("gog.check_interval")->unit == "dni");
+    CHECK(setting_spec("gog.library_refresh_interval")->unit == "godziny");
 }
