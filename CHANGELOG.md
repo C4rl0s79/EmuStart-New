@@ -5,6 +5,29 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5d-6 — szybsze pobieranie GOG na macierzy HDD (2026-12-21)
+
+Zgłoszenie użytkownika: przy łączu 1 Gb/s pobieranie gry GOG zaczyna od ponad 70 MB/s, spada do 40, potem do ok.
+20 MB/s; magazyn leży na macierzy 4 × HDD 7200 rpm (striping). Przyczyny widoczne w kodzie (`main`, nie zmierzone):
+- `write_file_atomic` przy każdym chunku: `FlushFileBuffers` i `MoveFileEx(WRITE_THROUGH)` — dwa wymuszone zapisy na
+  talerze na chunk (chunk to osobny plik, zwykle ≤ 1 MiB).
+- Od drugiej paczki (≤ 1 GB) skróty SHA-256 plików poprzedniej paczki liczą się w tle (`pending_`, `hash_files`):
+  ponowny odczyt całej paczki z dysku w 8 wątkach w tym samym czasie, co zapis następnej — to pasuje do spadku po
+  pierwszej paczce.
+- Połączenia nie są przyczyną: keep-alive na CDN działa od 5a (8 połączeń jednej gry, TLS tylko przy zmianie gry).
+
+Krok 1 (zaakceptowany 2026-12-21) — pomiar, bez zmiany działania: po każdej paczce jedna linia w oknie serwera
+(`es-server: GOG <gra>: paczka …`) — chunki, MB, czas paczki, MB/s, suma czasów wątków na sieć, weryfikację i zapis,
+oraz czas liczenia skrótów poprzedniej paczki i czy nachodził na pobieranie.
+
+Krok 2 (do akceptacji po pomiarze) — warianty:
+- A: zapis chunka GOG bez wymuszeń (zwykły zapis i zmiana nazwy). Bezpieczne, bo nazwa chunka to jego MD5, a odczyt
+  chunka go sprawdza; uszkodzony po zaniku prądu chunk wychodzi przy weryfikacji magazynu i jest pobierany ponownie.
+- B: skróty SHA-256 plików liczone z danych w pamięci przy pobieraniu (bez ponownego odczytu z dysku).
+
+Czego NIE dotyka: formatu magazynu, liczby połączeń, klienta, zapisu innych plików (`write_file_atomic` dla
+certyfikatów, `archive.json`, treści serwera zostaje z wymuszeniem).
+
 ### Plan: 5d-5 — usunięcie przejmowania archiwum GogGui (2026-12-21)
 
 Decyzja użytkownika (2026-12-21): magazyn GogGui nie będzie przejmowany — biblioteka GOG zaczyna od zera, gry

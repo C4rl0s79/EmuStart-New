@@ -105,6 +105,11 @@ private:
     struct Progress {
         std::atomic<std::uint64_t> got{0};
         std::function<void()> tick;
+        // Pomiar (5d-6): chunki z CDN i suma czasów wątków na sieć, weryfikację i zapis (ns).
+        std::atomic<std::uint64_t> count{0};
+        std::atomic<std::int64_t> net_ns{0};
+        std::atomic<std::int64_t> verify_ns{0};
+        std::atomic<std::int64_t> write_ns{0};
     };
     [[nodiscard]] std::optional<app::JobStep> ensure(const std::string& pid,
                                                      const std::vector<CdnChunk>& want,
