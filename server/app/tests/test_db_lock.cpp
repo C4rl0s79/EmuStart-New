@@ -4,10 +4,15 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <future>
 #include <mutex>
 #include <stdexcept>
 #include <string>
+#include <thread>
+#include <vector>
 
 using namespace es::srv::app;
 
@@ -109,4 +114,42 @@ TEST_CASE("DbLock: relocked w unlocked bierze blokade bez priorytetu tla i oddaj
         CHECK(DbLock::relocked([] { return 3; }) == 3);  // blokada już jest: zwykłe wykonanie
     }
     CHECK(DbLock::relocked([] { return 5; }) == 5);  // bez DbLock
+}
+
+TEST_CASE("DbLock 5d-1: parallel - kazdy element raz, praca pod blokada po kolei, siec w unlocked razem",
+          "[fast][dblock]") {
+    std::mutex mu;
+    constexpr std::size_t kItems = 40;
+    std::vector<int> seen(kItems, 0);
+    std::atomic<int> locked_inside{0};
+    std::atomic<int> locked_max{0};
+    std::atomic<int> unlocked_inside{0};
+    std::atomic<int> unlocked_max{0};
+    const auto bump = [](std::atomic<int>& now, std::atomic<int>& max) {
+        const int v = ++now;
+        for (int m = max.load(); v > m && !max.compare_exchange_weak(m, v);) {
+        }
+    };
+    {
+        const DbLock lock(mu);
+        DbLock::parallel(kItems, 4, [&](std::size_t i) {
+            bump(locked_inside, locked_max);  // pod blokadą wątku roboczego
+            ++seen[i];
+            --locked_inside;
+            DbLock::unlocked([&] {  // „sieć”: bez blokady, równolegle
+                bump(unlocked_inside, unlocked_max);
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                --unlocked_inside;
+            });
+        });
+        CHECK_FALSE(free_elsewhere(mu));  // wołający znowu ma blokadę
+    }
+    CHECK(std::ranges::all_of(seen, [](int n) { return n == 1; }));
+    CHECK(locked_max.load() == 1);
+    CHECK(unlocked_max.load() > 1);
+
+    std::vector<int> order;
+    DbLock::parallel(3, 4,
+                     [&](std::size_t i) { order.push_back(static_cast<int>(i)); });  // bez blokady: po kolei
+    CHECK(order == std::vector<int>{0, 1, 2});
 }

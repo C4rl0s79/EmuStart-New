@@ -5,6 +5,41 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5d-1 — synchronizacja GOG jak w GogGui, dwa przyciski w Aktualizacjach (2026-12-21)
+
+Zgłoszenie użytkownika: synchronizacja ~950 pozycji trwa kilkadziesiąt minut (GogGui: kilka), same grafiki ~30
+min; po „Pobierz” rusza sprawdzanie magazynu (pustego) zamiast pobierania; okno Aktualizacji długo puste;
+„Wykonaj plan (583)” nie zna rozmiarów. Przyczyny (kod na `main`):
+- `server.cpp`: klient HTTPS GOG z `min_interval` 1 s na host (T-51), grafiki 250 ms; `GogSync::library_refresh`
+  pobiera dane gier po jednej (paczki po 10), grafiki po jednej i ustępuje każdemu innemu zadaniu (`kMediaYieldMs`).
+- Synchronizacja nie pobiera buildów ani manifestów: robi to osobne `gog_check` na grę (1 zapytanie/s), więc plan
+  aktualizacji powstaje dopiero po drugim, długim przebiegu.
+- `UpdatesPage.qml`: przycisk „POBIERZ” woła `gogVerify` (weryfikacja magazynu), nie pobieranie — błąd scalony w
+  PR #140; „Sprawdź wszystkie gry” najpierw kolejkuje `gog_verify` także przy pustym magazynie.
+
+Zmiana (wzór: GogGui `_sync_all_worker`, 8 wątków `_GOG_FETCH_WORKERS`):
+- `DbLock::parallel`: praca dla wielu gier w 8 wątkach; każdy bierze blokadę bazy, a sieć (jak dotąd) idzie bez
+  niej (`DbLock::unlocked`), więc zapytania biegną równolegle, a zapisy do bazy po kolei.
+- Synchronizacja („SPRAWDŹ AKTUALIZACJE”): lista gier → dane gier → buildy i plan pobierania (manifesty, rozmiar
+  do pobrania i ponownie użyty — ta sama funkcja co `gog_check`) → grafiki; każda faza w paczkach, 8 wątków, bez
+  ustępowania innym zadaniom poza granicą paczki. Bez sztucznych odstępów między zapytaniami (T-51 zastąpione
+  zachowaniem GogGui); 429/5xx od GOG → ponowienie paczki z opóźnieniem zadania.
+- „POBIERZ” = pobranie wszystkich gier z planu (albo jednej z wiersza) z już policzonego buildu, bez ponownego
+  sprawdzenia.
+- Panel: w Aktualizacjach tylko „SPRAWDŹ AKTUALIZACJE”, „POBIERZ (N)”, „PRZERWIJ”, auto-pobieranie; znikają
+  „WYKONAJ PLAN”, „SPRAWDŹ WSZYSTKIE GRY”, „WERYFIKUJ MAGAZYN”, „SPRAWDŹ” w wierszu; na stronie GOG znikają
+  „SYNCHRONIZUJ LISTĘ” i „SPRAWDŹ BUILDY”; w Grach GOG „SPRAWDŹ BUILD”. Ręczne „sprawdź wszystko” nie kolejkuje
+  już weryfikacji magazynu (zostaje okresowa).
+
+Czego NIE dotyka: pobierania chunków (`gog_ingest`), formatu magazynu, klienta, harmonogramu okresowego (poza tym,
+że synchronizacja ustawia następne sprawdzenia), przejmowania magazynu GogGui (osobny PR: usunięcie).
+
+**Wykonanie (2026-12-21):** `ctest -L fast` 764/764 (nowe: `DbLock::parallel` — każdy element raz, praca pod
+blokadą po kolei, sieć równolegle; zmienione: synchronizacja kończy fazą `plan`, grafiki bez ustępowania innym
+zadaniom, akcje gry z buildem znanym z synchronizacji), testy QML 56/56 (nowe przyciski Aktualizacji i GOG), linty
+bez uwag, clang-tidy na `gog_sync.cpp` bez uwag (`server.cpp:152` — uwaga istniejąca na `main`). Nie sprawdzono:
+czasu synchronizacji na prawdziwym koncie GOG (~950 produktów) ani reakcji GOG na 8 równoległych zapytań (429).
+
 ### Plan: przyciski „Przeładuj konfigurację” i „Restart serwera” w panelu admina (2026-12-18)
 
 1. **Endpointy IPC admina (`server/app`, `server/http`, `server/main`, `admin`):**
