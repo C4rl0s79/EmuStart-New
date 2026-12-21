@@ -110,6 +110,9 @@ TEST_CASE("GogSync: odswiezenie biblioteki - posiadane, metadane, DLC gry", "[fa
     CHECK(f.col("SELECT base_product_id FROM gog_products WHERE product_id = '20'") == "10");
     CHECK(f.col("SELECT COUNT(*) FROM gog_products WHERE check_slot IS NULL OR next_check_at IS NULL") ==
           "0");
+    // 5d-7: synchronizacja sprawdziła grę → okresowe sprawdzenie za pełny interwał (domyślnie 7 dni).
+    CHECK(f.col("SELECT next_check_at FROM gog_products WHERE product_id = '10'") ==
+          std::to_string(f.clock + 7 * kDay));
 
     // Token tylko w nagłówku, nigdy w adresie (R5-01); każde żądanie API ma nagłówek.
     for (const auto& r : f.gog.requests) {
@@ -292,6 +295,16 @@ TEST_CASE("GogSync: zmiana listy extras bez nowego buildu kolejkuje pobranie", "
     CHECK(f.col("SELECT unavailable FROM gog_extras") == "0");
     f.drain();
     CHECK(ingests() == "1");
+}
+
+TEST_CASE("GogSync 5d-7: posiadane gry w kolejnosci tytulow (synchronizacja i kolejka pobierania)",
+          "[fast][gog]") {
+    Fixture f;
+    f.exec(
+        "INSERT INTO gog_products(product_id, kind, owned, title) VALUES ('3', 'game', 1, 'beta'), "
+        "('1', 'game', 1, 'Gamma'), ('2', 'game', 1, 'alfa'), ('4', 'game', 1, NULL), ('5', 'dlc', 1, "
+        "'aaa')");
+    CHECK(GogStore(f.db).owned_games().value() == std::vector<std::string>{"4", "2", "3", "1"});
 }
 
 TEST_CASE("GogSync: gog.auto_download - nowy build pobierany wedlug trybu", "[fast][gog]") {

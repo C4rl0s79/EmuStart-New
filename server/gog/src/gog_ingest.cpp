@@ -331,25 +331,13 @@ JobStep GogIngest::start(app::JobContext& ctx, const std::string& pid) {
         return fail(pid, api::ErrorCode::unsupported_format, "build zniknął z listy GOG");
     }
     const bool v1 = build->generation == 1;
-    const auto meta_path = galaxy_path(std::string_view(build->link).substr(build->link.rfind('/') + 1));
-    // GOG podaje meta v2 na `cdn.gog.com`, `gog-cdn-fastly.gog.com` albo na hoście gry (np.
-    // `gog-cdn-fastly-cp77.gog.com`). Plik jest adresowany hashem, więc spoza dwóch znanych hostów pobieramy
-    // go ze stałego `gog-cdn-fastly.gog.com`; serwer nie łączy się z hostem podanym w odpowiedzi.
     std::string meta_url = build->link;
     if (!v1) {
-        constexpr std::string_view scheme = "https://";
-        const std::string_view link(build->link);
-        const std::string_view rest =
-            link.starts_with(scheme) ? link.substr(scheme.size()) : std::string_view{};
-        const std::string_view host = rest.substr(0, rest.find('/'));
-        const bool ok = meta_path && !host.empty() && (host == "gog.com" || host.ends_with(".gog.com")) &&
-                        rest.substr(host.size()) == "/content-system/v2/meta/" + *meta_path;
-        if (!ok) {
+        auto url = v2_meta_url(build->link);  // host z odpowiedzi bez znaczenia (np. `*.gcdn.co`)
+        if (!url) {
             return fail(pid, api::ErrorCode::unsupported_format, "niepoprawny adres meta buildu");
         }
-        if (link != std::string(kMetaPrefix) + *meta_path) {
-            meta_url = std::string(kManifestBase) + *meta_path;
-        }
+        meta_url = std::move(*url);
     }
     // Wszystkie posiadane DLC, nie tylko z `base_product_id` = gra: biblioteka przypina część DLC do pakietu
     // sklepu (np. edycja Deluxe), a depoty i tak pochodzą tylko z meta buildu tej gry (5c-9).
@@ -997,7 +985,7 @@ JobStep GogIngest::convert(app::JobContext& ctx, const std::string& pid) {
             return fail(pid, o.error, o.what);
         }
         for (const infra::GogChunk& c : o.stored) {
-            if (auto r = store_->record_gog_chunk(c); !r) {
+            if (auto r = store_->record_gog_chunk(c, now_()); !r) {
                 return retry("baza: " + r.error().message);
             }
         }
@@ -1125,7 +1113,7 @@ std::optional<JobStep> GogIngest::ensure(const std::string& pid, const std::vect
             return fail(pid, fetched[i].error, fetched[i].what);
         }
         const infra::GogChunk got = *fetched[i].chunk;
-        if (auto r = store_->record_gog_chunk(got); !r) {
+        if (auto r = store_->record_gog_chunk(got, now_()); !r) {
             return retry("baza: " + r.error().message);
         }
         auto stored = store_->find_chunk(got.sha256);

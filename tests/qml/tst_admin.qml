@@ -271,6 +271,35 @@ TestCase {
         AdminState.setSection("goggames", [])
     }
 
+    // 5d-7: klik w nagłówek sortuje rosnąco → malejąco → kolejność serwera; rozmiar po bajtach, nie po tekście.
+    function test_table_sort_by_header() {
+        AdminState.setSection("goggames", [
+            {title: "beta", productId: "1", build: "—", size: "900 MB", sizeRaw: 900e6, state: "ingested", stateText: "x"},
+            {title: "Alfa", productId: "2", build: "—", size: "1.5 GB", sizeRaw: 1.5e9, state: "ingested", stateText: "x"},
+            {title: "gamma", productId: "3", build: "—", size: "20 MB", sizeRaw: 20e6, state: "ingested", stateText: "x"}])
+        win.section = win.sections.findIndex(function (s) { return s.key === "goggames" })
+        var table = findChild(win.contentItem, "table_goggames")
+        tryVerify(function () { return table.visible })
+        tryCompare(table.list, "count", 3)
+        var ids = function () { return table.shown.map(function (r) { return r.productId }).join(",") }
+        compare(ids(), "1,2,3")
+        var head = findChild(table, "sort_title")
+        verify(head !== null)
+        mouseClick(head)
+        compare(ids(), "2,1,3")
+        mouseClick(head)
+        compare(ids(), "3,1,2")
+        mouseClick(head)
+        compare(ids(), "1,2,3")
+        mouseClick(findChild(table, "sort_size"))
+        compare(ids(), "3,1,2")  // 20 MB < 900 MB < 1.5 GB
+        table.currentRow = 0
+        compare(table.shown[table.currentRow].productId, "3")
+        table.toggleSort("size")
+        table.toggleSort("size")
+        AdminState.setSection("goggames", [])
+    }
+
     function test_table_keeps_row_after_refresh() {
         var many = []
         for (var i = 0; i < 60; ++i)

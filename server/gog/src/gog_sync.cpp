@@ -22,11 +22,26 @@ namespace {
 
 constexpr std::int64_t kMinuteMs = 60'000;
 constexpr std::int64_t kDayMinutes = std::int64_t{24} * 60;
+
+// Pozycja za grą `after` (punkt kontrolny faz synchronizacji) na liście w kolejności tytułów; gry nie ma już
+// na liście → od początku (powtórzenie jest nieszkodliwe).
+std::vector<std::string>::iterator resume_after(std::vector<std::string>& games,
+                                                const std::optional<std::string>& after) {
+    if (!after) {
+        return games.begin();
+    }
+    const auto at = std::ranges::find(games, *after);
+    return at == games.end() ? games.begin() : at + 1;
+}
+
+// Następne okresowe sprawdzenie gry właśnie sprawdzonej (ręcznie albo synchronizacją): za `days` dni.
+std::int64_t next_check_after(std::int64_t now, std::int64_t days) {
+    return now + days * kDayMinutes * kMinuteMs;
+}
 // Durable check intent: periodic=0, manual check=1, explicit download discovery=2.
 constexpr int kManualCheckPriority = 1;
 constexpr int kDownloadCheckPriority = 2;
 constexpr std::size_t kPlanParallelDepots = 4;
-constexpr std::string_view kGogMetaBase = "https://cdn.gog.com/content-system/v2/meta/";
 
 std::optional<std::map<crypto::Md5Digest, std::uint64_t>> fetch_v2_plan_chunks(const GogTransport& cdn,
                                                                                const std::string& meta_url) {
@@ -59,7 +74,7 @@ std::optional<std::map<crypto::Md5Digest, std::uint64_t>> fetch_v2_plan_chunks(c
     urls.reserve(meta->depots.size());
     for (const MetaDepot& d : meta->depots) {
         if (d.manifest.size() == 32) {
-            urls.push_back(std::string(kGogMetaBase) + d.manifest.substr(0, 2) + "/" +
+            urls.push_back(std::string(kMetaPrefix) + d.manifest.substr(0, 2) + "/" +
                            d.manifest.substr(2, 2) + "/" + d.manifest);
         }
     }
@@ -360,18 +375,47 @@ app::JobStep GogSync::library_plan(app::JobContext& ctx) {
     if (!after || !games) {
         return retry("baza danych");
     }
-    auto it = after->has_value() ? std::ranges::upper_bound(*games, **after) : games->begin();
+    const std::int64_t now = ctx.now();
+    if (!after->has_value()) {
+        // Sloty nowych gier przed sprawdzaniem: inaczej `reslot` w `library_done` nadpisałby przesunięty
+        // niżej termin terminem slotu (pierwsza synchronizacja: „następne sprawdzenie za 5 minut”).
+        const auto days = interval_days();
+        if (!days) {
+            return retry("baza: " + days.error().message);
+        }
+        if (auto r = reslot(*days, now); !r) {
+            return retry("baza: " + r.error().message);
+        }
+    }
+    auto it = resume_after(*games, *after);
     const auto n = std::min<std::size_t>(kPlanBatch, static_cast<std::size_t>(games->end() - it));
     std::vector<app::JobStep> steps(n);
-    const std::int64_t now = ctx.now();
     app::DbLock::parallel(n, kWorkers, [&](std::size_t i) {
-        steps[i] = check_game(*(it + static_cast<std::ptrdiff_t>(i)), now, std::nullopt);
+        // `now + i` ms: gry paczki trafiają do kolejki pobierania w kolejności tytułów (`claim_due`: termin,
+        // id).
+        steps[i] = check_game(*(it + static_cast<std::ptrdiff_t>(i)), now + static_cast<std::int64_t>(i),
+                              std::nullopt);
     });
     // Cała paczka nieudana (np. GOG odrzuca zapytania): ponowienie od tej samej gry; pojedyncze błędy
     // zapisuje `record_check`, a grę sprawdzi okresowe sprawdzenie.
     if (n > 0 && std::ranges::all_of(
                      steps, [](const app::JobStep& s) { return s.outcome != app::JobOutcome::done; })) {
         return steps.front();
+    }
+    // Sprawdzone gry: okresowe sprawdzenie dopiero za interwał (jak po ręcznym „sprawdź”).
+    const auto days = interval_days();
+    if (!days) {
+        return retry("baza: " + days.error().message);
+    }
+    for (std::size_t i = 0; i < n; ++i) {
+        if (steps[i].outcome != app::JobOutcome::done) {
+            continue;
+        }
+        if (auto r =
+                store_.set_next_check(*(it + static_cast<std::ptrdiff_t>(i)), next_check_after(now, *days));
+            !r) {
+            return retry("baza: " + r.error().message);
+        }
     }
     it += static_cast<std::ptrdiff_t>(n);
     if (it != games->begin()) {
@@ -403,7 +447,7 @@ app::JobStep GogSync::library_media(app::JobContext& ctx) {
     if (!after || !games) {
         return retry("baza danych");
     }
-    auto it = after->has_value() ? std::ranges::upper_bound(*games, **after) : games->begin();
+    auto it = resume_after(*games, *after);
     // 5d-1: grafiki w `kWorkers` wątkach; błąd jednej gry: następna synchronizacja.
     const auto n = std::min<std::size_t>(kMediaBatch, static_cast<std::size_t>(games->end() - it));
     app::DbLock::parallel(n, kWorkers, [&](std::size_t i) {
@@ -466,8 +510,10 @@ app::JobStep GogSync::check_game(const std::string& pid, std::int64_t now,
     if (auto r = store_.record_check(pid, list, picked, now, error); !r) {
         return retry("baza: " + r.error().message);
     }
-    if (picked != nullptr && picked->generation == 2 && !picked->link.empty() && cdn_transport_) {
-        const auto plan_chunks = fetch_v2_plan_chunks(cdn_transport_, picked->link);
+    const auto meta_url =
+        picked != nullptr && picked->generation == 2 ? v2_meta_url(picked->link) : std::nullopt;
+    if (meta_url && cdn_transport_) {
+        const auto plan_chunks = fetch_v2_plan_chunks(cdn_transport_, *meta_url);
         if (plan_chunks) {
             std::int64_t dl_bytes = 0;
             std::int64_t reused_bytes = 0;
@@ -677,7 +723,7 @@ GogResult<api::JobsCreated> GogSync::game_action(std::string_view product_id, Ga
             if (!days) {
                 return std::unexpected(api::ErrorCode::internal);
             }
-            if (!store_.set_next_check(pid, now + (*days) * kDayMinutes * kMinuteMs)) {
+            if (!store_.set_next_check(pid, next_check_after(now, *days))) {
                 return std::unexpected(api::ErrorCode::internal);
             }
             return out;
@@ -771,7 +817,7 @@ GogResult<api::JobsCreated> GogSync::sync(const api::GogSyncRequest& req) {
         }
         targets = *req.product_ids;
     } else {
-        auto all = store_.owned_games_by_title();
+        auto all = store_.owned_games();
         if (!all) {
             return std::unexpected(api::ErrorCode::internal);
         }
@@ -786,7 +832,7 @@ GogResult<api::JobsCreated> GogSync::sync(const api::GogSyncRequest& req) {
     if (!days) {
         return std::unexpected(api::ErrorCode::internal);
     }
-    const std::int64_t next_check = now + (*days) * kDayMinutes * kMinuteMs;
+    const std::int64_t next_check = next_check_after(now, *days);
     const auto ids =
         jobs_->enqueue_batch(api::ServerJobKind::gog_check, targets, kManualCheckPriority, now, now);
     if (!ids) {

@@ -91,7 +91,8 @@ public:
     // Anuluje wszystkie oczekujące (`queued`, `retry_wait`, `paused`) opcjonalnie dla `kind` (bez `running`).
     [[nodiscard]] DbResult<int> cancel_queued(domain::UnixMs now,
                                               std::optional<api::ServerJobKind> kind = std::nullopt);
-    // Usuwa zakończone/anulowane/błędne wpisy historii z `jobs` (opcjonalnie tylko dla `kind`).
+    // Usuwa zakończone/anulowane/błędne wpisy historii z `jobs` (opcjonalnie tylko dla `kind`); ostatni
+    // zakończony wpis każdego rodzaju bez celu zostaje (`last_finished`: termin zadań okresowych).
     [[nodiscard]] DbResult<int> purge_finished(std::optional<api::ServerJobKind> kind = std::nullopt);
     // Czas ostatniego zakończenia (`completed`, `failed`, `cancelled`) zadania `kind` + `target`; nullopt =
     // nigdy. Podstawa terminów `Scheduler`.

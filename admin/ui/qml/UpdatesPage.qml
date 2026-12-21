@@ -50,6 +50,10 @@ FocusScope {
             toDownload: dlText,
             reused: reusedText,
             size: String(g.size || "—"),
+            // Liczby do sortowania kolumn rozmiarów (tekst „1.2 GB” sortowałby się alfabetycznie).
+            toDownloadRaw: st === "ingested" ? 0 : canDownload ? Number(g.downloadRaw >= 0 ? g.downloadRaw : g.sizeRaw) : -1,
+            reusedRaw: Number(g.reusedRaw >= 0 ? g.reusedRaw : (st === "ingested" ? g.sizeRaw : -1)),
+            sizeRaw: Number(g.sizeRaw),
             downloaded: g.downloaded === true,
             canDownload: canDownload
         }
@@ -178,9 +182,9 @@ FocusScope {
             {key: "title", label: "Gra", width: 260},
             {key: "planState", label: "Stan", width: 210},
             {key: "build", label: "Build", width: 160},
-            {key: "toDownload", label: "Do pobrania", width: 130},
-            {key: "reused", label: "Ponownie użyte", width: 165},
-            {key: "size", label: "Rozmiar", width: 100}
+            {key: "toDownload", label: "Do pobrania", width: 130, sortBy: "toDownloadRaw"},
+            {key: "reused", label: "Ponownie użyte", width: 165, sortBy: "reusedRaw"},
+            {key: "size", label: "Rozmiar", width: 100, sortBy: "sizeRaw"}
         ]
         actionsOnCurrentRow: true
         emptyText: "Brak pozycji w tym widoku. Użyj SPRAWDŹ AKTUALIZACJE, aby zbudować plan aktualizacji."
@@ -234,7 +238,9 @@ FocusScope {
                 size: 13
                 primary: page.actionableRows.length > 0
                 onActivated: {
-                    var ids = page.actionableRows.map(function (r) { return r.productId })
+                    // Kolejka w kolejności widocznej w tabeli (sortowanie nagłówkiem).
+                    var ids = planTable.shown.filter(function (r) { return r.canDownload })
+                                             .map(function (r) { return r.productId })
                     if (ids.length > 0) AdminState.gogDownloadBatch(ids)
                 }
             }

@@ -269,7 +269,8 @@ TEST_CASE("EventHub: jobs_tick usuwa z sent_jobs_ zadania usuniete przez purge_f
     auto panel = std::make_shared<Sink>();
     h.hub.join_panel(panel);
 
-    const auto id = jobs.enqueue(api::ServerJobKind::gc, "", 0, 100, 100).value();
+    // Zadanie z celem: czyszczenie zostawia tylko ostatnie zadanie okresowe bez celu (5d-7).
+    const auto id = jobs.enqueue(api::ServerJobKind::gog_check, "1", 0, 100, 100).value();
     h.hub.tick();  // track the queued job before it is cancelled and purged
     const std::size_t before = panel->frames.size();
     REQUIRE(before >= 1);
