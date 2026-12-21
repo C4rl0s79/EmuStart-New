@@ -6,7 +6,6 @@
 #include <windows.h>
 // po windows.h
 #include <algorithm>
-#include <chrono>
 #include <cstring>
 #include <fstream>
 #include <functional>
@@ -850,89 +849,6 @@ std::expected<ScanStats, std::string> scan_rom_root(
         return std::unexpected("skan ROM-ów: commit");
     }
     return stats;
-}
-
-std::expected<HashBatch, std::string> hash_root_batch(db::Database& db, std::int64_t root_id,
-                                                      std::int64_t budget_ms, std::int64_t now_ms,
-                                                      const Unlock& unlocked) {
-    const auto run_unlocked = [&](const std::function<void()>& fn) {
-        if (unlocked) {
-            unlocked(fn);
-        } else {
-            fn();
-        }
-    };
-    HashBatch out;
-    const auto started = std::chrono::steady_clock::now();
-    auto pick = db.prepare(
-        "SELECT o.id, o.size, o.mtime_ns, r.path, p.rel_path FROM file_objects o "
-        "JOIN root_file_paths p ON p.object_id = o.id JOIN library_roots r ON r.id = p.root_id "
-        "WHERE p.root_id = ?1 AND o.state = 'changed' ORDER BY o.id LIMIT 1");
-    auto done = db.prepare(
-        "UPDATE file_objects SET sha256=?1, crc32=?2, sha1=?3, state='ok', indexed_at=?4 "
-        "WHERE id=?5 AND size=?6 AND mtime_ns=?7 AND state='changed'");
-    if (!pick || !done) {
-        return std::unexpected("sumy ROM-ów: prepare");
-    }
-    for (;;) {
-        if (!pick->reset() || !pick->bind_int(1, root_id)) {
-            return std::unexpected("sumy ROM-ów: wybór");
-        }
-        const auto row = pick->step();
-        if (!row) {
-            return std::unexpected("sumy ROM-ów: wybór");
-        }
-        if (!*row) {
-            out.finished = true;
-            break;
-        }
-        const std::int64_t id = pick->column_int(0);
-        const std::int64_t size = pick->column_int(1);
-        const std::int64_t mtime = pick->column_int(2);
-        const fs::path path = common::path_of(pick->column_text(3)) / common::path_of(pick->column_text(4));
-        if (!pick->reset()) {
-            return std::unexpected("sumy ROM-ów: wybór");
-        }
-        std::expected<RomFileHashes, std::string> h = std::unexpected(std::string());
-        std::optional<NtfsFileMeta> after;
-        run_unlocked([&] {
-            h = hash_file_once(path);
-            if (auto m = inspect_ntfs_file(path)) {
-                after = *m;
-            }
-        });
-        if (!h || !after || static_cast<std::int64_t>(after->size) != size || after->mtime_ns != mtime) {
-            // Plik zniknął albo zmienił się w trakcie: sprawdzi go następny skan (kolejka idzie dalej).
-            if (!exec(db, "UPDATE file_objects SET state = 'missing', indexed_at = ?1 WHERE id = ?2", now_ms,
-                      id)) {
-                return std::unexpected("sumy ROM-ów: zapis");
-            }
-        } else if (!done->reset() || !done->bind_blob(1, std::as_bytes(std::span(h->sha256))) ||
-                   !done->bind_int(2, static_cast<std::int64_t>(h->crc32)) ||
-                   !done->bind_blob(3, std::as_bytes(std::span(h->sha1))) || !done->bind_int(4, now_ms) ||
-                   !done->bind_int(5, id) || !done->bind_int(6, size) || !done->bind_int(7, mtime) ||
-                   !done->step()) {
-            return std::unexpected("sumy ROM-ów: zapis");
-        }
-        ++out.objects;
-        if (std::chrono::steady_clock::now() - started >= std::chrono::milliseconds(budget_ms)) {
-            break;
-        }
-    }
-    auto totals = db.prepare(
-        "SELECT COALESCE(SUM(o.size), 0), COALESCE(SUM(CASE WHEN o.state = 'changed' THEN 0 ELSE o.size "
-        "END), 0) "
-        "FROM file_objects o WHERE o.id IN (SELECT object_id FROM root_file_paths WHERE root_id = ?1)");
-    if (!totals || !totals->bind_int(1, root_id)) {
-        return std::unexpected("sumy ROM-ów: postęp");
-    }
-    const auto t = totals->step();
-    if (!t || !*t) {
-        return std::unexpected("sumy ROM-ów: postęp");
-    }
-    out.bytes_total = static_cast<std::uint64_t>(totals->column_int(0));
-    out.bytes_done = static_cast<std::uint64_t>(totals->column_int(1));
-    return out;
 }
 
 std::expected<std::vector<RootSystemCount>, std::string> root_systems(db::Database& db,
