@@ -5,6 +5,35 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 6b — pozostałe podetapy emulacji (2026-12-21, do akceptacji)
+
+Stan (inwentaryzacja 2026-12-21): serwer ma katalogi `systems/emulators/cores.json` (15 emulatorów), indeks ROM-ów
+(szybki skan), `ReleaseVerifier`, `BiosStore`, API runtime (6b-6); klient ma `EmuConfig`/`EmuLauncher` (6b-7). Brakuje:
+obsługi zadań `emu_check`/`emu_ingest` (rodzaje są, handlerów nie ma — serwer nie pobiera żadnego emulatora), pakietów
+emulatorów i rdzeni, instalacji w kliencie, gier ROM w bibliotece klienta i ekranów w panelu. Wzorzec do przeniesienia
+w całości: EmustartNXT `emucatalog.py`, `emustore.py`, `installer.py`, `bios.py`, `emuchoice.py`, `emupolicy.py` —
+przed każdym podetapem pełna lista różnic NXT ↔ EmuStart-New w CHANGELOG.
+
+Podetapy (każdy: osobny PR, testy, scalenie po zielonym CI):
+- **6b-8 serwer: pobieranie emulatorów i rdzeni.** Źródła jak NXT `latest()`: GitHub Releases (także pre-release i tagi
+  kroczące `latest`/`continuous` z datą), Dolphin (tagi GitHuba + CDN), Eden (strona wydań), RetroArch (buildbot
+  stable), rdzenie (buildbot nightly, wersja = data pliku), capsimg. Katalog uzupełniony o Eden, Citron, Azahar, Xenia,
+  shadPS4, capsimg. Rozpakowanie `es-extract`, `ReleaseVerifier` (ta sama wersja, inny skrót → `rejected`), pakiet
+  w magazynie treści (`emu:<id>`, `core:<nazwa>`), pliki użytkownika (`keep`) nie w pakiecie, stare wersje sprzątane,
+  wstrzymanie wersji (NXT `_hold`). Zakres pobierania jak NXT `needed`: tylko emulatory i rdzenie systemów obecnych
+  w korzeniach ROM-ów (+ rdzenie zapasowe). Zadanie okresowe `emu.check_interval`; log etapów jak GOG.
+- **6b-9 panel: Emulatory i BIOS.** Lista emulatorów i rdzeni (wersja, stan, rozmiar, źródło), „Sprawdź”, „Pobierz”,
+  „Wstrzymaj wersję”; BIOS-y: wymagane per system, obecne / brak / zła suma.
+- **6b-10 serwer: gry ROM w bibliotece klientów.** Gry z indeksu z platformą z `systems.json`, wariant domyślny
+  (region, język), wybór wariantu per konto, grafiki i opisy później (Etap 7).
+- **6b-11 klient: instalacja emulatorów i uruchamianie gier ROM.** `RuntimeProvisioner` (jak NXT `installer.plan_for`):
+  emulator, rdzeń i BIOS z serwera, tryb przenośny, pliki użytkownika zachowane, kontrola miejsca, plik zablokowany
+  (emulator działa) → czeka; „Graj” → `/games/{id}/runtime` → instalacja → `EmuLauncher` (`.m3u`, nakładka
+  konfiguracji cofana po wyjściu); reguły stanów zapisu (ADR 0017).
+- **6b-12 adaptery i sesja:** RetroArch, DuckStation, PCSX2 (potem reszta) — `save_locations`, `EmuSession`.
+
+Czego NIE dotyka: GOG, Steam (6a), grafik i opisów gier ROM (Etap 7), formatu magazynu treści.
+
 ### Plan: 5d-13 — rekordy chunków paczki w jednej transakcji (2026-12-21)
 
 Pomiar 5d-12 (log serwera, 6 paczek, 142 s): pobieranie równoległe 70%, **zapis w bazie 23%** (30–42 ms na chunk,
