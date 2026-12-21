@@ -239,6 +239,12 @@ DbResult<Database> open_and_migrate(const std::filesystem::path& file, std::span
     if (auto sync = db->execute("PRAGMA synchronous = NORMAL"); !sync) {
         return std::unexpected(std::move(sync.error()));
     }
+    // Pamięć podręczna stron 64 MiB (domyślnie ~2 MiB; 5d-14): wstawianie rekordów chunków do dużych tabel
+    // nie czyta stron z macierzy HDD zajętej zapisem chunków (pomiar 2026-12-21: ~14 ms na rekord). To limit,
+    // nie przydział — pamięć rośnie tylko z użyciem.
+    if (auto cache = db->execute("PRAGMA cache_size = -65536"); !cache) {
+        return std::unexpected(std::move(cache.error()));
+    }
     if (auto migrated = migrate(*db, migrations, application_id); !migrated) {
         return std::unexpected(std::move(migrated.error()));
     }
