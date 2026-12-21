@@ -42,7 +42,6 @@ std::int64_t next_check_after(std::int64_t now, std::int64_t days) {
 constexpr int kManualCheckPriority = 1;
 constexpr int kDownloadCheckPriority = 2;
 constexpr std::size_t kPlanParallelDepots = 4;
-constexpr std::string_view kGogMetaBase = "https://cdn.gog.com/content-system/v2/meta/";
 
 std::optional<std::map<crypto::Md5Digest, std::uint64_t>> fetch_v2_plan_chunks(const GogTransport& cdn,
                                                                                const std::string& meta_url) {
@@ -75,7 +74,7 @@ std::optional<std::map<crypto::Md5Digest, std::uint64_t>> fetch_v2_plan_chunks(c
     urls.reserve(meta->depots.size());
     for (const MetaDepot& d : meta->depots) {
         if (d.manifest.size() == 32) {
-            urls.push_back(std::string(kGogMetaBase) + d.manifest.substr(0, 2) + "/" +
+            urls.push_back(std::string(kMetaPrefix) + d.manifest.substr(0, 2) + "/" +
                            d.manifest.substr(2, 2) + "/" + d.manifest);
         }
     }
@@ -511,8 +510,10 @@ app::JobStep GogSync::check_game(const std::string& pid, std::int64_t now,
     if (auto r = store_.record_check(pid, list, picked, now, error); !r) {
         return retry("baza: " + r.error().message);
     }
-    if (picked != nullptr && picked->generation == 2 && !picked->link.empty() && cdn_transport_) {
-        const auto plan_chunks = fetch_v2_plan_chunks(cdn_transport_, picked->link);
+    const auto meta_url =
+        picked != nullptr && picked->generation == 2 ? v2_meta_url(picked->link) : std::nullopt;
+    if (meta_url && cdn_transport_) {
+        const auto plan_chunks = fetch_v2_plan_chunks(cdn_transport_, *meta_url);
         if (plan_chunks) {
             std::int64_t dl_bytes = 0;
             std::int64_t reused_bytes = 0;

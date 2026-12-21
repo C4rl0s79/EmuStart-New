@@ -2182,7 +2182,21 @@ TEST_CASE("GogStore games: stany listy gier GOG, rozmiar pobranej, DLC i nieposi
     CHECK(*done.size > 0);
 }
 
-TEST_CASE("GogIngest: meta buildu z hostow GOG (fastly, host gry), obcy host odrzucony",
+TEST_CASE("v2_meta_url: dowolny host https, stala sciezka i skrot; cdn.gog.com bez zmian, reszta na fastly",
+          "[fast][gog]") {
+    const std::string path = "content-system/v2/meta/" + galaxy(kMetaHash);
+    CHECK(v2_meta_url("https://cdn.gog.com/" + path) == "https://cdn.gog.com/" + path);
+    CHECK(v2_meta_url("https://gog-cdn-cp77.gcdn.co/" + path) ==
+          std::string(kManifestBase) + galaxy(kMetaHash));
+    CHECK(v2_meta_url("https://gog-cdn-fastly-cp77.gog.com/" + path) ==
+          std::string(kManifestBase) + galaxy(kMetaHash));
+    CHECK_FALSE(v2_meta_url("http://cdn.gog.com/" + path).has_value());
+    CHECK_FALSE(v2_meta_url("https:///" + path).has_value());
+    CHECK_FALSE(v2_meta_url("https://cdn.gog.com/content-system/v2/meta/ab/cd/xyz").has_value());
+    CHECK_FALSE(v2_meta_url("https://cdn.gog.com/content-system/v2/meta/00/00/" + kMetaHash).has_value());
+}
+
+TEST_CASE("GogIngest: meta buildu z dowolnego hosta CDN pobierane ze stalego fastly, zly ksztalt odrzucony",
           "[fast][gog][ingest]") {
     const std::string fastly = "https://gog-cdn-fastly.gog.com/content-system/v2/meta/" + galaxy(kMetaHash);
     const auto with_link = [&](Fixture& f, const std::string& link) {
@@ -2202,23 +2216,26 @@ TEST_CASE("GogIngest: meta buildu z hostow GOG (fastly, host gry), obcy host odr
         CHECK(f.cdn_hits[fastly] == 1);
         CHECK(f.col("SELECT current_build_id FROM gog_products WHERE product_id = '10'") == "111");
     }
-    {
-        // Cyberpunk 2077: meta na hoście gry; pobranie idzie na stały host fastly, nie na host z odpowiedzi.
-        const std::string cp77 =
-            "https://gog-cdn-fastly-cp77.gog.com/content-system/v2/meta/" + galaxy(kMetaHash);
+    // Cyberpunk 2077: meta na hoście gry — `*.gog.com`, od 2026-12-21 także `gog-cdn-cp77.gcdn.co` (5d-7);
+    // pobranie idzie na stały host fastly, nie na host z odpowiedzi, więc host nie jest sprawdzany (jak w
+    // GogGui).
+    for (const std::string& other :
+         {"https://gog-cdn-fastly-cp77.gog.com/content-system/v2/meta/" + galaxy(kMetaHash),
+          "https://gog-cdn-cp77.gcdn.co/content-system/v2/meta/" + galaxy(kMetaHash),
+          "https://inny.example/content-system/v2/meta/" + galaxy(kMetaHash)}) {
         Fixture f;
-        with_link(f, cp77);
+        with_link(f, other);
         f.cdn[fastly] = f.cdn[kMetaUrl];
         f.login();
         const auto id = f.start();
         f.drain();
         CHECK(f.job(id).state == ServerJobState::completed);
         CHECK(f.cdn_hits[fastly] == 1);
-        CHECK(f.cdn_hits[cp77] == 0);
+        CHECK(f.cdn_hits[other] == 0);
     }
     for (const std::string& bad :
-         {"https://evil.example/content-system/v2/meta/" + galaxy(kMetaHash),
-          "https://gog.com.evil.example/content-system/v2/meta/" + galaxy(kMetaHash),
+         {"https:///content-system/v2/meta/" + galaxy(kMetaHash),
+          "https://gog-cdn-fastly.gog.com/x/content-system/v2/meta/" + galaxy(kMetaHash),
           "http://gog-cdn-fastly.gog.com/content-system/v2/meta/" + galaxy(kMetaHash),
           "https://gog-cdn-fastly.gog.com/content-system/v1/meta/" + galaxy(kMetaHash)}) {
         Fixture f;

@@ -32,6 +32,12 @@ Zmiana:
 6. `owned_games` i `waiting_new` po tytule (bez wielkości liter, potem numer); punkt kontrolny faz `plan`/`media` —
    pozycja ostatniej gry w tej kolejności; gry jednej paczki trafiają do kolejki w kolejności tytułów.
 
+7. (zgłoszenie 2026-12-21 po wdrożeniu) GOG podaje teraz meta buildu Cyberpunka na `gog-cdn-cp77.gcdn.co` (nie
+   `*.gog.com`) → „niepoprawny adres meta buildu”, a faza `plan` synchronizacji nie liczy planu (host spoza listy CDN).
+   Wspólna `v2_meta_url` (`gog_cdn`): sprawdza tylko ścieżkę `/content-system/v2/meta/ab/cd/<skrót>`, host
+   dowolny — plik i tak pobierany ze stałego `gog-cdn-fastly.gog.com` (jak GogGui); używają jej pobieranie i
+   synchronizacja; zdublowana stała `kGogMetaBase` usunięta.
+
 Czego NIE dotyka: formatu magazynu, sposobu weryfikacji chunków, okresów harmonogramu, zadań z celem (np.
 `gog_check` gry) przy czyszczeniu — te znikają jak dotąd.
 
