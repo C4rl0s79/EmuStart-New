@@ -2239,6 +2239,10 @@ TEST_CASE("GogIngest 5d-10: po pobraniu plan gry - nic do pobrania, calosc ponow
     REQUIRE(f.job(id).state == ServerJobState::completed);
     CHECK(f.col("SELECT plan_download_bytes || '/' || plan_reused_bytes FROM gog_products WHERE product_id = "
                 "'10'") == "0/500");
+    // Audyt 5d: naprawa (`reingest`) — plan nieznany do następnego sprawdzenia, nie „0 do pobrania”.
+    REQUIRE(es::srv::infra::GogStore(f.db).reingest("10").value());
+    CHECK(f.col("SELECT coalesce(plan_download_bytes, -1) || '/' || coalesce(plan_reused_bytes, -1) FROM "
+                "gog_products WHERE product_id = '10'") == "-1/-1");
 }
 
 TEST_CASE("GogIngest: meta buildu z dowolnego hosta CDN pobierane ze stalego fastly, zly ksztalt odrzucony",
