@@ -5,6 +5,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5d-15 — ponowienie chunka przy odmowie CDN i powód w logu (2026-12-21)
+
+Zgłoszenie użytkownika (2026-12-21): pobieranie Divinity 2 przerwane komunikatem „GOG nie odpowiada albo odmówił
+pobrania pliku” (16 połączeń od 5d-11). Przyczyna w kodzie: jedno nieudane zapytanie o chunk (inny kod niż 200 albo
+błąd sieci) przerywa całą paczkę bez ponowienia, a kod HTTP i błąd są odrzucane — w logu nic (etap `chunks` nie
+miał linii przy porażce).
+- `ensure`: do `kChunkAttempts` = 3 rund po wszystkich adresach CDN, odstęp 0,5 s × runda; host spoza listy
+  dozwolonych — bez ponawiania. Komunikat błędu: `chunk <md5>: HTTP <kod> z <host>` albo `sieć (<host>): <błąd>`.
+- Porażka kroku `chunks` (ponowienie / błąd) — linia `etap chunks … — ponowienie: …` w logu.
+Czego NIE dotyka: liczby połączeń (decyzja po logu z kodami), opóźnień ponowienia zadania (`job_retry_delay_ms`).
 ### Plan: 6b-8a — kontrakty pobierania emulatorów: enumy, migracja 0019, katalog NXT (2026-12-21)
 
 Pierwsza część 6b-8 (ADR 0013: zmiana enumów i migracja osobno). Różnice EmustartNXT `emucatalog.py` ↔ EmuStart-New:
