@@ -5,7 +5,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
-### Plan: 6b — pozostałe podetapy emulacji (2026-12-21, do akceptacji)
+### Plan: 6b — pozostałe podetapy emulacji (2026-12-21, zaakceptowany)
 
 Stan (inwentaryzacja 2026-12-21): serwer ma katalogi `systems/emulators/cores.json` (15 emulatorów), indeks ROM-ów
 (szybki skan), `ReleaseVerifier`, `BiosStore`, API runtime (6b-6); klient ma `EmuConfig`/`EmuLauncher` (6b-7). Brakuje:
@@ -31,6 +31,11 @@ Podetapy (każdy: osobny PR, testy, scalenie po zielonym CI):
   (emulator działa) → czeka; „Graj” → `/games/{id}/runtime` → instalacja → `EmuLauncher` (`.m3u`, nakładka
   konfiguracji cofana po wyjściu); reguły stanów zapisu (ADR 0017).
 - **6b-12 adaptery i sesja:** RetroArch, DuckStation, PCSX2 (potem reszta) — `save_locations`, `EmuSession`.
+
+Decyzje użytkownika (2026-12-21): serwer pobiera tylko emulatory i rdzenie potrzebne systemom z korzeni ROM-ów (jak
+NXT `needed`); emulatory samodzielne — wyłącznie wydania release (bez pre-release; NXT brał pre-release PCSX2);
+RetroArch i rdzenie — nightly z buildbota (nie stable); katalog uzupełniony o pozycje z NXT (pełny port); kolejność
+podetapów jak wyżej, realizacja bez czekania, zatrzymanie tylko przy decyzjach.
 
 Czego NIE dotyka: GOG, Steam (6a), grafik i opisów gier ROM (Etap 7), formatu magazynu treści.
 
