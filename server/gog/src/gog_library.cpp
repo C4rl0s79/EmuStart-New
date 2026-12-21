@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cstring>
 #include <iostream>
 #include <utility>
 #include <vector>
@@ -218,14 +219,13 @@ std::optional<crypto::Sha256Digest> GogLibrary::fetch_image(const std::string& p
                   << '\n';
         return std::nullopt;
     };
-    auto known = gog_.media_url(pid, kind);
+    auto known = gog_.media_ref(pid, kind);
     if (!known) {
         return fail("baza");
     }
-    if (*known == url) {
-        // Ta sama grafika już w magazynie (nazwa GOG = skrót treści). Pobrana przed powstaniem gry
-        // (synchronizacja): gra bez domyślnej grafiki tego rodzaju przechodzi dalej i ją wiąże (`add` nie
-        // duplikuje treści).
+    if (*known && (*known)->url == url) {
+        // Ta sama grafika już w magazynie (nazwa GOG = skrót treści), np. z synchronizacji przed powstaniem
+        // gry: gra bez domyślnej grafiki tego rodzaju dostaje ją bez ponownego pobrania i dekodowania.
         if (!game_id) {
             return std::nullopt;
         }
@@ -233,6 +233,16 @@ std::optional<crypto::Sha256Digest> GogLibrary::fetch_image(const std::string& p
         if (!current || *current) {
             return std::nullopt;
         }
+        if (auto r = media_.store->link(*game_id, kind, (*known)->media_id, api::MediaSource::gog, true);
+            !r) {
+            return fail(r.error().message);
+        }
+        crypto::Sha256Digest sha{};
+        if ((*known)->sha256.size() != sha.size()) {
+            return std::nullopt;
+        }
+        std::memcpy(sha.data(), (*known)->sha256.data(), sha.size());
+        return sha;
     }
     auto bytes = media_.fetch(url);
     if (!bytes) {

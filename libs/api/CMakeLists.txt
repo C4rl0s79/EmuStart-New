@@ -3,6 +3,7 @@ es_add_library(es_api
   SOURCES
     src/dto.cpp
     src/errors.cpp
+    src/job_text.cpp
     src/routes.cpp
   PUBLIC_LINK
     Boost::json

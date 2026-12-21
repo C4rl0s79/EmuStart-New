@@ -50,6 +50,9 @@ public:
 
     [[nodiscard]] std::vector<boost::asio::ip::tcp::endpoint> bound() const;
     [[nodiscard]] const std::string& server_id() const noexcept;
+    // Bieżący krok zadania w tle po polsku (okno serwera, 5d-4), np. „Pobieranie gry GOG 1207664663 — dane
+    // 37%”; nullopt = nic się nie wykonuje. Wolno wołać z innego wątku, także w trakcie `stop()`.
+    [[nodiscard]] std::optional<std::string> activity_text() const;
     [[nodiscard]] const std::string& spki_sha256() const noexcept;
     // Liczba paczek zadań wykonanych przez wątek w tle (testy i diagnostyka).
     [[nodiscard]] std::uint64_t job_steps() const noexcept;
