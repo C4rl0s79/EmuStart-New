@@ -772,6 +772,14 @@ ContentResult<void> ContentStore::write_gog_file(const std::filesystem::path& re
 }
 
 ContentResult<void> ContentStore::record_gog_chunk(const GogChunk& c, std::int64_t verified_at) {
+    return record_gog_chunks({&c, 1}, verified_at);
+}
+
+ContentResult<void> ContentStore::record_gog_chunks(std::span<const GogChunk> chunks,
+                                                    std::int64_t verified_at) {
+    if (chunks.empty()) {
+        return {};
+    }
     auto tx = db_->begin();
     if (!tx) {
         return std::unexpected(from_db(tx.error()));
@@ -782,20 +790,25 @@ ContentResult<void> ContentStore::record_gog_chunk(const GogChunk& c, std::int64
             "VALUES(?1, ?2, ?3, 'zlib', 'gog_chunk', ?4) "
             "ON CONFLICT(sha256) DO NOTHING");
         ES_TRY(ch);
-        ES_TRY(ch->bind_blob(1, bytes_of(c.sha256)));
-        ES_TRY(ch->bind_int(2, static_cast<std::int64_t>(c.size)));
-        ES_TRY(ch->bind_int(3, static_cast<std::int64_t>(c.csize)));
-        ES_TRY(ch->bind_int(4, verified_at));
-        ES_TRY(run(ch));
         auto m = db_->prepare(
             "INSERT INTO chunk_md5c(md5c, csize, size, sha256) VALUES(?1, ?2, ?3, ?4) "
             "ON CONFLICT(md5c, csize, size) DO NOTHING");
         ES_TRY(m);
-        ES_TRY(m->bind_blob(1, bytes_of(c.md5c)));
-        ES_TRY(m->bind_int(2, static_cast<std::int64_t>(c.csize)));
-        ES_TRY(m->bind_int(3, static_cast<std::int64_t>(c.size)));
-        ES_TRY(m->bind_blob(4, bytes_of(c.sha256)));
-        return run(m);
+        for (const GogChunk& c : chunks) {
+            ES_TRY(ch->reset());
+            ES_TRY(ch->bind_blob(1, bytes_of(c.sha256)));
+            ES_TRY(ch->bind_int(2, static_cast<std::int64_t>(c.size)));
+            ES_TRY(ch->bind_int(3, static_cast<std::int64_t>(c.csize)));
+            ES_TRY(ch->bind_int(4, verified_at));
+            ES_TRY(run(ch));
+            ES_TRY(m->reset());
+            ES_TRY(m->bind_blob(1, bytes_of(c.md5c)));
+            ES_TRY(m->bind_int(2, static_cast<std::int64_t>(c.csize)));
+            ES_TRY(m->bind_int(3, static_cast<std::int64_t>(c.size)));
+            ES_TRY(m->bind_blob(4, bytes_of(c.sha256)));
+            ES_TRY(run(m));
+        }
+        return {};
     };
     ES_TRY(put().transform_error(from_db));
     return tx->commit().transform_error(from_db);

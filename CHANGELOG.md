@@ -5,6 +5,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5d-13 — rekordy chunków paczki w jednej transakcji (2026-12-21)
+
+Pomiar 5d-12 (log serwera, 6 paczek, 142 s): pobieranie równoległe 70%, **zapis w bazie 23%** (30–42 ms na chunk,
+osobna transakcja na każdy), `secure_link` 2%, czekanie na blokadę bazy 0%. W tym czasie 16 wątków stoi.
+- `ContentStore::record_gog_chunks(span, verified_at)`: cała paczka w jednej transakcji, zapytania przygotowane raz;
+  `record_gog_chunk` = paczka z jednego chunka (jedna reguła zapisu).
+- Pobieranie v2 (`ensure`) i v1: zapis paczki zamiast pętli po chunkach.
+
+Czego NIE dotyka: treści rekordów, kolejności (najpierw plik chunka na dysku, potem rekord), weryfikacji.
+
+**Wykonanie (2026-12-21):** `ctest -L fast` 760/760 (nowy test: paczka trzech chunków, powtórny zapis, pusta lista),
+clang-tidy `content_store.cpp`, linty bez uwag. Efekt na prędkości — do zobaczenia w logu (`zapis w bazie`).
+
 ### Plan: 5d-12 — rozbicie czasu paczki pobierania w logu (2026-12-21)
 
 Pomiar po 5d-11 (16 połączeń): ~55 MB/s przy łączu 870 Mb/s (~108 MB/s); wątki zajęte tylko w 60–73% w dużych

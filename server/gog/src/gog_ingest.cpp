@@ -1013,10 +1013,8 @@ JobStep GogIngest::convert(app::JobContext& ctx, const std::string& pid) {
             v1_urls_.clear();  // podpis adresu mógł wygasnąć: przy ponowieniu nowy
             return fail(pid, o.error, o.what);
         }
-        for (const infra::GogChunk& c : o.stored) {
-            if (auto r = store_->record_gog_chunk(c, now_()); !r) {
-                return retry("baza: " + r.error().message);
-            }
+        if (auto r = store_->record_gog_chunks(o.stored, now_()); !r) {
+            return retry("baza: " + r.error().message);
         }
         for (const auto& [k, chunks] : o.done) {
             json::array cs;
@@ -1147,15 +1145,19 @@ std::optional<JobStep> GogIngest::ensure(const std::string& pid, const std::vect
     const auto record_t0 = Clock::now();
     progress.relock_ns += ns_between(par_end, record_t0);  // powrót blokady bazy (inne zadania)
     const auto record_ns = [&] { progress.record_ns += ns_between(record_t0, Clock::now()); };
-    for (std::size_t i = 0; i < fetched.size(); ++i) {
-        if (!fetched[i].chunk) {
-            return fail(pid, fetched[i].error, fetched[i].what);
+    std::vector<infra::GogChunk> got;
+    got.reserve(fetched.size());
+    for (const Fetched& f : fetched) {
+        if (!f.chunk) {
+            return fail(pid, f.error, f.what);
         }
-        const infra::GogChunk got = *fetched[i].chunk;
-        if (auto r = store_->record_gog_chunk(got, now_()); !r) {
-            return retry("baza: " + r.error().message);
-        }
-        auto stored = store_->find_chunk(got.sha256);
+        got.push_back(*f.chunk);
+    }
+    if (auto r = store_->record_gog_chunks(got, now_()); !r) {
+        return retry("baza: " + r.error().message);
+    }
+    for (std::size_t i = 0; i < got.size(); ++i) {
+        auto stored = store_->find_chunk(got[i].sha256);
         if (!stored || !*stored) {
             return retry("baza: chunk po zapisie");
         }
