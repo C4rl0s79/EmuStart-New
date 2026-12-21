@@ -6,8 +6,13 @@
 // przeczytany przed `unlocked` może się w tym czasie zmienić: kod po powrocie sprawdza to, co ważne,
 // ponownie.
 
+#include <algorithm>
+#include <atomic>
+#include <cstddef>
 #include <mutex>
+#include <thread>
 #include <utility>
+#include <vector>
 
 namespace es::srv::app {
 
@@ -48,6 +53,34 @@ public:
         held->lock_.lock();
         const Unlock unlock{held->lock_};
         return std::forward<F>(f)();
+    }
+
+    // `fn(i)` dla i z [0, n) w najwyżej `workers` wątkach (5d-1, jak GogGui): każdy wątek bierze własną
+    // blokadę bazy, a `fn` zwalnia ją na sieć przez `unlocked`, więc zapytania idą równolegle, a zapisy po
+    // kolei. Bez aktywnego `DbLock` (testy bez muteksu): po kolei w bieżącym wątku. `fn` nie rzuca.
+    template <class F>
+    static void parallel(std::size_t n, std::size_t workers, F&& fn) {
+        DbLock* held = current();
+        if (held == nullptr || !held->lock_.owns_lock() || workers <= 1 || n <= 1) {
+            for (std::size_t i = 0; i < n; ++i) {
+                fn(i);
+            }
+            return;
+        }
+        std::mutex& mu = *held->lock_.mutex();
+        unlocked([&] {
+            std::atomic<std::size_t> next{0};
+            std::vector<std::jthread> pool;
+            for (std::size_t w = 0; w < std::min(workers, n); ++w) {
+                pool.emplace_back([&] {
+                    const BackgroundJob job;  // wołane tylko z zadań w tle: sieć z priorytetem tła
+                    const DbLock lock(mu);
+                    for (std::size_t i = next++; i < n; i = next++) {
+                        fn(i);
+                    }
+                });
+            }
+        });
     }
 
     // Zakres obsługi zadania w tle (ADR 0016): priorytet tła tylko bez blokady bazy (`unlocked`), pod blokadą

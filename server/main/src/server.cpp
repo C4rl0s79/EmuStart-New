@@ -303,7 +303,7 @@ struct Server::Impl {
         hub->set_jobs(&jobs);  // postęp zadań dla panelu lokalnego
         net::PublicHttpsOptions gog_opt;
         gog_opt.allowed_hosts = {"auth.gog.com", "embed.gog.com", "api.gog.com", "content-system.gog.com"};
-        gog_opt.min_interval = std::chrono::milliseconds{1000};  // T-51: 1 żądanie/s na host
+        // 5d-1: bez sztucznego odstępu (GogGui: 8 równoległych zapytań); 429 od GOG = ponowienie zadania.
         gog_http = std::make_unique<net::PublicHttpsClient>(std::move(gog_opt));
         gog_auth = std::make_unique<gog::GogAuth>(
             db, secrets, [this](const net::PublicRequest& r) { return gog_http->send(r); },
@@ -339,7 +339,6 @@ struct Server::Impl {
             net::PublicHttpsOptions img_opt;
             img_opt.allowed_hosts = {"images.gog-statics.com"};
             img_opt.max_response_bytes = std::size_t{16} << 20U;
-            img_opt.min_interval = std::chrono::milliseconds{250};
             gog_images = std::make_unique<net::PublicHttpsClient>(std::move(img_opt));
             gog_library->set_media(gog::GogMedia{
                 &media_store,
@@ -364,7 +363,10 @@ struct Server::Impl {
             std::cerr << "es-server: brak es-imgdec.exe obok es-server.exe — grafiki GOG nie są pobierane\n";
         }
         gog_sync->set_library(gog_library.get());
-        gog_sync->set_cdn_transport([this](const net::PublicRequest& r) { return gog_cdn->send(r); });
+        // Manifesty planu bez blokady bazy: synchronizacja sprawdza wiele gier naraz (5d-1).
+        gog_sync->set_cdn_transport([this](const net::PublicRequest& r) {
+            return app::DbLock::unlocked([&] { return gog_cdn->send(r); });
+        });
         gog_sync->set_gog_root([this] { return content.gog_root(); });
         gog_ingest->set_library(gog_library.get());
         executor.on(api::ServerJobKind::gog_ingest,
@@ -394,9 +396,9 @@ struct Server::Impl {
                     InBackground{[this](app::JobContext& c) { return rom_index_step(c); }});
     }
 
-    // `rom_index` (6b-4) w paczkach: najpierw szybki skan korzenia (listing, gry, systemy), potem sumy
-    // kontrolne po ~2 s na paczkę. Między paczkami idą inne zadania, a zamknięcie serwera czeka najwyżej na
-    // jedną.
+    // `rom_index` (6b-4, 6b-5): jeden korzeń na krok — szybki skan (listing katalogów, gry, systemy), bez
+    // czytania plików i bez sum kontrolnych (jak EmustartNXT). Między korzeniami idą inne zadania, a
+    // zamknięcie serwera czeka najwyżej na jeden skan.
     app::JobStep rom_index_step(app::JobContext& c) {
         const std::string& target = c.job().target;
         std::vector<std::pair<std::int64_t, std::string>> roots;
@@ -415,48 +417,28 @@ struct Server::Impl {
                 }
             }
         }
-        // Punkt kontrolny: `<indeks korzenia>:<scan|hash>`.
-        std::size_t idx = 0;
-        bool hashing = false;
+        std::size_t idx = 0;  // punkt kontrolny: indeks następnego korzenia
         if (auto cp = c.checkpoint("rom"); cp && *cp) {
-            const auto colon = (*cp)->find(':');
             idx = static_cast<std::size_t>(std::strtoull((*cp)->c_str(), nullptr, 10));
-            hashing = colon != std::string::npos && (*cp)->substr(colon + 1) == "hash";
         }
         if (idx >= roots.size()) {
             return {app::JobOutcome::done};
         }
         const auto [rid, rpath] = roots[idx];
-        const auto unlocked = [](const std::function<void()>& fn) { app::DbLock::unlocked(fn); };
-        const auto save = [&](std::size_t i, bool h) {
-            return c.set_checkpoint("rom", std::to_string(i) + (h ? ":hash" : ":scan")).has_value();
-        };
-        if (!hashing) {
-            std::ignore = c.set_progress(0, 0, "scan");
-            const auto res = emu::scan_rom_root(
-                db, rid, common::path_of(rpath), systems, now(),
-                [&c](std::uint64_t seen) {
-                    app::DbLock::relocked(
-                        [&] { std::ignore = c.set_progress(static_cast<std::int64_t>(seen), 0, "scan"); });
-                },
-                unlocked);
-            if (!res) {
-                return {app::JobOutcome::fatal, res.error()};
-            }
-            std::ignore = c.set_progress(static_cast<std::int64_t>(res->paths_seen),
-                                         static_cast<std::int64_t>(res->paths_seen), "scan");
-            if (!save(idx, true)) {
-                return {app::JobOutcome::fatal, "rom_index: checkpoint"};
-            }
-            return {app::JobOutcome::more};
+        std::ignore = c.set_progress(0, 0, "scan");
+        const auto res = emu::scan_rom_root(
+            db, rid, common::path_of(rpath), systems, now(),
+            [&c](std::uint64_t seen) {
+                app::DbLock::relocked(
+                    [&] { std::ignore = c.set_progress(static_cast<std::int64_t>(seen), 0, "scan"); });
+            },
+            [](const std::function<void()>& fn) { app::DbLock::unlocked(fn); });
+        if (!res) {
+            return {app::JobOutcome::fatal, res.error()};
         }
-        const auto batch = emu::hash_root_batch(db, rid, 2'000, now(), unlocked);
-        if (!batch) {
-            return {app::JobOutcome::fatal, batch.error()};
-        }
-        std::ignore = c.set_progress(static_cast<std::int64_t>(batch->bytes_done),
-                                     static_cast<std::int64_t>(batch->bytes_total), "hash");
-        if (batch->finished && !save(idx + 1, false)) {
+        std::ignore = c.set_progress(static_cast<std::int64_t>(res->paths_seen),
+                                     static_cast<std::int64_t>(res->paths_seen), "scan");
+        if (!c.set_checkpoint("rom", std::to_string(idx + 1))) {
             return {app::JobOutcome::fatal, "rom_index: checkpoint"};
         }
         return {app::JobOutcome::more};
