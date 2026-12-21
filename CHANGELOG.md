@@ -21,6 +21,70 @@ wyjściu do pliku lub potoku jej nie ma).
 
 **Wykonanie (2026-12-21):** `ctest -L fast` 764/765 (nowy test `activity`; jedyny błąd: przejęcie GogGui tylko
 lokalnie — ramdysk), QML 56/56, linty bez uwag. Nie sprawdzono na żywo wyglądu linii w oknie serwera.
+### Plan: 5d-3 — „wyłącz auto-pobieranie” naprawdę wyłącza (2026-12-21)
+
+Zgłoszenie użytkownika: po „WYŁĄCZ AUTO-POBIERANIE” przycisk znika, a gry dalej dostają zadania pobierania;
+anulowana kolejka zaraz się zapełnia. Przyczyna: ręczne POBIERZ (także zbiorcze „POBIERZ (N)”) zapisuje grze
+wybór `always`, a `GogSync::auto_ingest` stawiał ten wybór przed trybem `gog.auto_download` — każde sprawdzenie
+(okresowe, synchronizacja) i `apply_auto_download` kolejkowały pobranie mimo trybu 0.
+- `auto_ingest`: tryb 0 zwraca `false` zawsze (także dla `always`); ręczne POBIERZ dalej pobiera (droga
+  `kDownloadCheckPriority` i bezpośrednie `gog_ingest`).
+- Aktualizacje: przycisk jest przełącznikiem „WYŁĄCZ / WŁĄCZ AUTO-POBIERANIE” zamiast znikać.
+
+Czego NIE dotyka: trybów 1 i 2 (wybór `always`/`never` działa jak dotąd), naprawy uszkodzonych chunków przez
+`gog_verify`, zadań już trwających (anulowanie kolejki działa i się nie zapełnia).
+
+### Plan: 5d-1 — synchronizacja GOG jak w GogGui, dwa przyciski w Aktualizacjach (2026-12-21)
+
+Zgłoszenie użytkownika: synchronizacja ~950 pozycji trwa kilkadziesiąt minut (GogGui: kilka), same grafiki ~30
+min; po „Pobierz” rusza sprawdzanie magazynu (pustego) zamiast pobierania; okno Aktualizacji długo puste;
+„Wykonaj plan (583)” nie zna rozmiarów. Przyczyny (kod na `main`):
+- `server.cpp`: klient HTTPS GOG z `min_interval` 1 s na host (T-51), grafiki 250 ms; `GogSync::library_refresh`
+  pobiera dane gier po jednej (paczki po 10), grafiki po jednej i ustępuje każdemu innemu zadaniu (`kMediaYieldMs`).
+- Synchronizacja nie pobiera buildów ani manifestów: robi to osobne `gog_check` na grę (1 zapytanie/s), więc plan
+  aktualizacji powstaje dopiero po drugim, długim przebiegu.
+- `UpdatesPage.qml`: przycisk „POBIERZ” woła `gogVerify` (weryfikacja magazynu), nie pobieranie — błąd scalony w
+  PR #140; „Sprawdź wszystkie gry” najpierw kolejkuje `gog_verify` także przy pustym magazynie.
+
+Zmiana (wzór: GogGui `_sync_all_worker`, 8 wątków `_GOG_FETCH_WORKERS`):
+- `DbLock::parallel`: praca dla wielu gier w 8 wątkach; każdy bierze blokadę bazy, a sieć (jak dotąd) idzie bez
+  niej (`DbLock::unlocked`), więc zapytania biegną równolegle, a zapisy do bazy po kolei.
+- Synchronizacja („SPRAWDŹ AKTUALIZACJE”): lista gier → dane gier → buildy i plan pobierania (manifesty, rozmiar
+  do pobrania i ponownie użyty — ta sama funkcja co `gog_check`) → grafiki; każda faza w paczkach, 8 wątków, bez
+  ustępowania innym zadaniom poza granicą paczki. Bez sztucznych odstępów między zapytaniami (T-51 zastąpione
+  zachowaniem GogGui); 429/5xx od GOG → ponowienie paczki z opóźnieniem zadania.
+- „POBIERZ” = pobranie wszystkich gier z planu (albo jednej z wiersza) z już policzonego buildu, bez ponownego
+  sprawdzenia.
+- Panel: w Aktualizacjach tylko „SPRAWDŹ AKTUALIZACJE”, „POBIERZ (N)”, „PRZERWIJ”, auto-pobieranie; znikają
+  „WYKONAJ PLAN”, „SPRAWDŹ WSZYSTKIE GRY”, „WERYFIKUJ MAGAZYN”, „SPRAWDŹ” w wierszu; na stronie GOG znikają
+  „SYNCHRONIZUJ LISTĘ” i „SPRAWDŹ BUILDY”; w Grach GOG „SPRAWDŹ BUILD”. Ręczne „sprawdź wszystko” nie kolejkuje
+  już weryfikacji magazynu (zostaje okresowa).
+
+Czego NIE dotyka: pobierania chunków (`gog_ingest`), formatu magazynu, klienta, harmonogramu okresowego (poza tym,
+że synchronizacja ustawia następne sprawdzenia), przejmowania magazynu GogGui (osobny PR: usunięcie).
+
+**Wykonanie (2026-12-21):** `ctest -L fast` 764/764 (nowe: `DbLock::parallel` — każdy element raz, praca pod
+blokadą po kolei, sieć równolegle; zmienione: synchronizacja kończy fazą `plan`, grafiki bez ustępowania innym
+zadaniom, akcje gry z buildem znanym z synchronizacji), testy QML 56/56 (nowe przyciski Aktualizacji i GOG), linty
+bez uwag, clang-tidy na `gog_sync.cpp` bez uwag (`server.cpp:152` — uwaga istniejąca na `main`). Nie sprawdzono:
+czasu synchronizacji na prawdziwym koncie GOG (~950 produktów) ani reakcji GOG na 8 równoległych zapytań (429).
+### Plan: 6b-5 — indeksowanie ROM-ów bez sum kontrolnych (2026-12-21)
+
+Decyzja użytkownika (2026-12-21): ROM-y w korzeniach są już sprawdzone narzędziem do DAT (RomManager), a EmustartNXT
+i stary EmuStart rozpoznawały wersje, płyty, duplikaty i tłumaczenia po nazwach, bez sum i bez DAT. Czytanie ~7 TB
+na sumy nic tu nie daje.
+- `rom_index`: jeden korzeń na krok zadania — szybki skan (listing katalogów, gry, systemy, hardlinki), bez fazy sum
+  kontrolnych; `hash_root_batch` usunięte. Obiekty zostają `changed` bez sum.
+- Sumy jednego pliku — przy jego pierwszym pobraniu przez klienta (część „serwowanie ROM-ów” etapu 6b, jeszcze
+  niezrobiona). DatIndex/RDB wypisane z planu 6b (`docs/plan/ETAPY.md`).
+- Panel: znika faza „sumy kontrolne” w postępie indeksowania.
+
+Czego NIE dotyka: reguł rozpoznawania gier i systemów (6b-4), hardlinków, `hash_file_once` (zostaje do serwowania),
+GOG, klienta. Ryzyko: plik zmieniony bez zmiany daty i rozmiaru nie zostanie wykryty przy skanie.
+
+**Wykonanie (2026-12-21):** `ctest -L fast` 763/764 — jedyny błąd to `AdminClient: przejecie archiwum GogGui` tylko
+lokalnie (katalog tymczasowy na innym dysku niż dane serwera; przejęcie wymaga jednego woluminu), w CI przechodzi;
+test skanu: bez sum, hardlink jednym obiektem; QML 56/56; linty bez uwag. Nie sprawdzono na `E:\EMU_ROMS`.
 
 ### Plan: 6b-4 — szybki skan ROM-ów jak w EmustartNXT, sumy w tle, zamykanie serwera (2026-12-20)
 

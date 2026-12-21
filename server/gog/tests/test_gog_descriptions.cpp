@@ -463,7 +463,7 @@ TEST_CASE("GogSync 5c-27: synchronizacja pobiera grafiki niepobranych gier paczk
     f.lib.set_media(img.deps(f.media));
     std::string owned = R"({"owned":[)";
     std::vector<std::string> pids;
-    for (int i = 0; i < 12; ++i) {  // więcej niż jedna paczka (kMediaBatch)
+    for (int i = 0; i < 40; ++i) {  // więcej niż jedna paczka (kMediaBatch)
         const std::string pid = std::to_string(1000100 + i);
         pids.push_back(pid);
         owned += (i == 0 ? "" : ",") + pid;
@@ -482,19 +482,6 @@ TEST_CASE("GogSync 5c-27: synchronizacja pobiera grafiki niepobranych gier paczk
     executor.on(es::api::ServerJobKind::gog_library_refresh,
                 [&](es::srv::app::JobContext& c) { return sync.library_refresh(c); });
     REQUIRE(jobs.enqueue(es::api::ServerJobKind::gog_library_refresh, "", 1, f.clock, f.clock).has_value());
-    // Inne zadanie czeka (tu bez obsługi: kończy się błędem po swojej kolejce): faza grafik mu ustępuje.
-    const auto other = jobs.enqueue(es::api::ServerJobKind::gc, "", 0, f.clock, f.clock);
-    REQUIRE(other.has_value());
-    bool media_while_busy = false;
-    for (int n = 0; executor.run_one(f.clock).value(); ++n) {
-        REQUIRE(n < 100);
-        media_while_busy =
-            media_while_busy || (jobs.find(*other).value()->state == es::api::ServerJobState::queued &&
-                                 f.media.gog_logo(pids[0]).value().has_value());
-    }
-    CHECK_FALSE(media_while_busy);
-    CHECK_FALSE(f.media.gog_logo(pids[0]).value().has_value());  // faza czeka kMediaYieldMs
-    f.clock += GogSync::kMediaYieldMs;
     for (int n = 0; executor.run_one(f.clock).value(); ++n) {
         REQUIRE(n < 100);
     }
@@ -504,7 +491,7 @@ TEST_CASE("GogSync 5c-27: synchronizacja pobiera grafiki niepobranych gier paczk
         CHECK(f.media.read(*logo).value() == "logo " + pid);
     }
     CHECK(f.library.snapshot(0, 100).value().empty());
-    CHECK(img.fetches == 12);
+    CHECK(img.fetches == 40);
 }
 
 TEST_CASE("GogLibrary [.live]: publiczne v2/games, prawdziwe grafiki z images.gog-statics.com i es-imgdec",
