@@ -5,6 +5,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5d-4 — okno serwera pokazuje, co serwer robi (2026-12-21)
+
+Zgłoszenie użytkownika: po zamknięciu panelu serwer długo pokazuje tylko „zatrzymywanie” i nie wiadomo, czy
+pracuje. Przyczyna: zamknięcie czeka na koniec bieżącego kroku zadania (np. paczka pobierania GOG do 1 GB), a okno
+serwera nic o tym nie mówi. Decyzja użytkownika: bez przerywania paczek; serwer ma mówić, co robi, z animacją.
+- `ActivityBoard` w `JobExecutor`: rodzaj, cel, faza i postęp bieżącego kroku (z `JobContext::set_progress`);
+  `Server::activity_text()`.
+- Okno serwera (konsola): linia stanu z obracającą się kreską `|/-\` co 250 ms — „Pobieranie gry GOG 1207664663 —
+  dane 37%”, „bezczynny”; przy zamykaniu „zatrzymywanie — czekam na koniec kroku: …”, na końcu „zatrzymany”.
+- Opisy rodzajów i faz zadań w jednym miejscu (`es/api/job_text.hpp`), używane przez panel i okno serwera.
+
+Czego NIE dotyka: długości kroków zadań, panelu poza źródłem opisów, logów (linia stanu tylko na konsoli; przy
+wyjściu do pliku lub potoku jej nie ma).
+
+**Wykonanie (2026-12-21):** `ctest -L fast` 764/765 (nowy test `activity`; jedyny błąd: przejęcie GogGui tylko
+lokalnie — ramdysk), QML 56/56, linty bez uwag. Nie sprawdzono na żywo wyglądu linii w oknie serwera.
 ### Plan: 5d-2 — grafika GOG pobierana raz (2026-12-21)
 
 Zgłoszenie użytkownika: czy grafiki GOG nie są pobierane dwa razy. Są: synchronizacja zapisuje grafiki
