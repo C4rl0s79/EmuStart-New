@@ -713,24 +713,29 @@ struct JobCreate {
     friend bool operator==(const JobCreate&, const JobCreate&) = default;
 };
 
-// Ustawienia serwera (C-17): stała lista kluczy z zakresem i wartością domyślną; jedno miejsce reguły.
+// Ustawienia serwera (C-17): stała lista kluczy z zakresem i wartością domyślną; jedno miejsce reguły. `unit`
+// i `text` — jednostka i opis dla panelu i `es-admin-cli` (5d-9).
 struct SettingSpec {
     std::string_view key;
     int min = 0;
     int max = 0;
     int def = 0;
+    std::string_view unit;
+    std::string_view text;
 };
 
 inline constexpr std::array<SettingSpec, 9> kSettings{{
-    {"gog.check_interval", 1, 30, 7},
-    {"gog.library_refresh_interval", 1, 168, 24},
-    {"emu.check_interval", 1, 168, 24},
-    {"media.fetch_concurrency", 1, 8, 4},
-    {"gog.verify_interval", 7, 365, 90},
-    {"client.check_interval", 1, 168, 24},
-    {"descriptions.recheck_days", 1, 90, 7},
-    {"library.tombstone_days", 7, 365, 90},
-    {"gog.auto_download", 0, 2, 2},  // 0 = nic, 1 = tylko aktualizacje pobranych, 2 = wszystkie posiadane
+    {"gog.check_interval", 1, 30, 7, "dni", "Okresowe sprawdzanie buildów każdej gry GOG"},
+    {"gog.library_refresh_interval", 1, 168, 24, "godziny",
+     "Synchronizacja listy gier GOG (dane, buildy, grafiki)"},
+    {"emu.check_interval", 1, 168, 24, "godziny", "Sprawdzanie nowych wersji emulatorów"},
+    {"media.fetch_concurrency", 1, 8, 4, "liczba", "Grafiki pobierane naraz"},
+    {"gog.verify_interval", 7, 365, 90, "dni", "Ponowna weryfikacja chunków magazynu GOG"},
+    {"client.check_interval", 1, 168, 24, "godziny", "Sprawdzanie wydań klienta EmuStart"},
+    {"descriptions.recheck_days", 1, 90, 7, "dni", "Ponowne szukanie brakujących opisów gier"},
+    {"library.tombstone_days", 7, 365, 90, "dni", "Pamięć usuniętych gier dla klientów"},
+    {"gog.auto_download", 0, 2, 2, "tryb",
+     "Auto-pobieranie GOG: 0 = nic, 1 = aktualizacje pobranych, 2 = wszystkie posiadane"},
 }};
 
 [[nodiscard]] const SettingSpec* setting_spec(std::string_view key) noexcept;

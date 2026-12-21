@@ -5,6 +5,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5d-9 — jednostki i opisy ustawień w panelu (2026-12-21)
+
+Prośba użytkownika (2026-12-21): w Ustawieniach nie widać, czy liczba to dni, czy godziny (`gog.check_interval` w
+dniach, `gog.library_refresh_interval` w godzinach itd.; panel pokazuje tylko klucz, wartość i zakres).
+- `api::SettingSpec`: pola `unit` (dni / godziny / liczba / tryb) i `text` (krótki opis po polsku) — jedno źródło
+  w `libs/api`, obok zakresów.
+- Panel, Ustawienia: kolumny „Opis” i „Jednostka”; `es-admin-cli settings`: jednostka przy wartości.
+
+Czego NIE dotyka: kluczy, zakresów, wartości domyślnych, kontraktu HTTP (`Settings` bez zmian).
+
+**Wykonanie (2026-12-21):** `ctest -L fast` 752/752 (nowe: każde ustawienie ma jednostkę i opis), linty bez uwag. Nie
+sprawdzono wyglądu kolumn w uruchomionym panelu.
+
 ### Plan: 5d-6 — szybsze pobieranie GOG na macierzy HDD (2026-12-21)
 
 Zgłoszenie użytkownika: przy łączu 1 Gb/s pobieranie gry GOG zaczyna od ponad 70 MB/s, spada do 40, potem do ok.
