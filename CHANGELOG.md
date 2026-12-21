@@ -20,6 +20,21 @@ Czego NIE dotyka: formatu paczek, weryfikacji, synchronizacji (`GogSync::kWorker
 
 **Wykonanie (2026-12-21):** `ctest -L fast` 757/757, clang-tidy `gog_ingest.cpp` i linty bez uwag. Nie sprawdzono:
 reakcji CDN GOG na 16 połączeń (do zobaczenia w logu po wdrożeniu).
+### Plan: 5d-10 — „Do pobrania” po pobraniu gry (2026-12-21)
+
+Zgłoszenie użytkownika (2026-12-21, zrzut Aktualizacji): pobrane gry („aktualna”, właściwy build) dalej pokazują
+„Do pobrania” sprzed pobrania (np. 21,2 GB). Przyczyna: plan (`plan_download_bytes`, `plan_reused_bytes`) zapisuje
+tylko sprawdzenie / synchronizacja (`GogStore::set_plan`); koniec pobierania (`GogStore::finish_ingest`) go nie
+zmienia, więc liczby są stare aż do następnej synchronizacji.
+- `finish_ingest` (wspólny koniec każdego pobrania: ręczne, „POBIERZ (N)”, automatyczne): plan = 0 do pobrania,
+  całość ponownie użyta.
+- Migracja 0018: to samo jednorazowo dla gier już pobranych (bieżący build `ingested`).
+
+Czego NIE dotyka: wyliczania planu przy synchronizacji, panelu (wiersz bierze liczby z serwera), planów innych gier
+(chunki współdzielone z właśnie pobraną grą — przeliczenie przy następnej synchronizacji).
+
+**Wykonanie (2026-12-21):** `ctest -L fast` 758/758 (nowe: plan po pobraniu 0 / całość; migracja 0018 zmienia tylko
+gry z pobranym bieżącym buildem). Nie sprawdzono migracji na bazie użytkownika.
 
 ### Plan: 5d-8 — log serwera w plikach (2026-12-21)
 

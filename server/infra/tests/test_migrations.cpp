@@ -274,3 +274,27 @@ TEST_CASE("Migracje 0014: aktualny build pobranej gry wraca do new, inne bez zmi
     }
     CHECK(got == "b1:- b2:new c1:ingested c2:new ");
 }
+
+TEST_CASE("Migracje 0018: pobrane gry bez planu do pobrania, pozostale bez zmian", "[fast][migrations]") {
+    auto db = Database::open_memory();
+    REQUIRE(db.has_value());
+    const auto all = server_migrations();
+    REQUIRE(migrate(*db, all.first(17)).has_value());
+    REQUIRE(db->execute(
+                  "INSERT INTO gog_products(product_id, kind, owned, current_build_id, plan_download_bytes, "
+                  "plan_reused_bytes, plan_total_bytes) VALUES ('1', 'game', 1, 'b1', 700, 0, 900), "
+                  "('2', 'game', 1, 'b2', 300, 0, 300)")
+                .has_value());
+    REQUIRE(db->execute("INSERT INTO gog_builds_seen(product_id, os, build_id, state) VALUES "
+                        "('1', 'windows', 'b1', 'ingested'), ('2', 'windows', 'b2', 'new')")
+                .has_value());
+    REQUIRE(migrate(*db, all).has_value());
+    auto s = db->prepare(
+        "SELECT plan_download_bytes || '/' || plan_reused_bytes FROM gog_products ORDER BY product_id");
+    REQUIRE(s.has_value());
+    std::string got;
+    while (s->step().value()) {
+        got += s->column_text(0) + " ";
+    }
+    CHECK(got == "0/900 300/0 ");
+}

@@ -2196,6 +2196,20 @@ TEST_CASE("v2_meta_url: dowolny host https, stala sciezka i skrot; cdn.gog.com b
     CHECK_FALSE(v2_meta_url("https://cdn.gog.com/content-system/v2/meta/00/00/" + kMetaHash).has_value());
 }
 
+TEST_CASE("GogIngest 5d-10: po pobraniu plan gry - nic do pobrania, calosc ponownie uzyta",
+          "[fast][gog][ingest]") {
+    Fixture f;
+    f.login();
+    const auto id = f.start();
+    f.exec(
+        "UPDATE gog_products SET plan_download_bytes = 500, plan_reused_bytes = 0, plan_total_bytes = 500 "
+        "WHERE product_id = '10'");
+    f.drain();
+    REQUIRE(f.job(id).state == ServerJobState::completed);
+    CHECK(f.col("SELECT plan_download_bytes || '/' || plan_reused_bytes FROM gog_products WHERE product_id = "
+                "'10'") == "0/500");
+}
+
 TEST_CASE("GogIngest: meta buildu z dowolnego hosta CDN pobierane ze stalego fastly, zly ksztalt odrzucony",
           "[fast][gog][ingest]") {
     const std::string fastly = "https://gog-cdn-fastly.gog.com/content-system/v2/meta/" + galaxy(kMetaHash);
