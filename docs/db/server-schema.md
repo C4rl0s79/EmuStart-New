@@ -152,7 +152,8 @@ library_roots(id INTEGER PK, kind TEXT NOT NULL,       -- LibraryRootKind: gog (
               label TEXT, system_hint TEXT NULL, io_threads INTEGER DEFAULT 2,
               scan_interval_h INTEGER DEFAULT 24,     -- roms: okresowe wykrywanie nowych plików
               adopted_at NULL,                        -- gog: koniec przejęcia
-              created_at, last_scan_at)
+              created_at, last_scan_at,
+              unknown_json TEXT NULL)                 -- roms: foldery bez rozpoznanego systemu (6b-4, migracja 0016)
 file_objects(id INTEGER PK, vol_serial INTEGER, file_id BLOB(16),   -- FILE_ID_INFO: jeden obiekt = jeden plik NTFS (hardlinki razem, ADR 0021)
              size, mtime_ns, links INTEGER,          -- NumberOfLinks
              sha256 BLOB, crc32 INTEGER, sha1 BLOB, inner_json TEXT,
@@ -174,7 +175,7 @@ adopt_records(product_id, build_id,
 ```
 - Biblioteka serwera to jego lokalne katalogi (PODSUMOWANIE część 8). Nic nie jest kopiowane do `<server_data>`.
 - Korzeń `gog` po przejęciu (i przeniesieniu do `<server_data>\store\gog`) jest magazynem GOG serwera: serwer zapisuje tam nowe chunki, manifesty GOG i extras, a GC usuwa dane zastąpione. Jedynym piszącym jest serwer (`archive.json` z formatem `es-server-gog-store`, plik `es-server.lock`).
-- Korzenie `roms` są tylko czytane. `rom_index` dodaje nowe ścieżki i obiekty; hardlink do znanego obiektu (`vol_serial`, `file_id`) dopisuje tylko ścieżkę; zmieniony `size`/`mtime_ns` → `changed` i ponowne hashowanie; brak ścieżki lub obiektu → `missing` (gra zostaje). Usunięcie wiersza korzenia nie rusza plików.
+- Korzenie `roms` są tylko czytane. `rom_index` (6b-4) najpierw szybko skanuje korzeń samym listingiem katalogów: nowe ścieżki i obiekty (bez sum, `state = changed`), hardlink do znanego obiektu (`vol_serial`, `file_id`) dopisuje tylko ścieżkę, zmieniony `size`/`mtime_ns` → `changed` z wyczyszczonymi sumami; gry `emu` i wersje z nazw folderów i plików (reguły EmustartNXT). Potem w paczkach liczy sumy obiektów `changed` → `ok`. Brak ścieżki lub obiektu → `missing`; wersja, której plików już nie ma, znika, a gra bez wersji dostaje `deleted = 1`. Usunięcie wiersza korzenia nie rusza plików.
 - Ta sama zawartość w jednym systemie = jeden wariant (aliasy ścieżek); w różnych systemach = osobne gry dzielące `file_objects` i chunki (ADR 0021).
 
 ## Emulacja
@@ -186,8 +187,11 @@ rom_variants(id INTEGER PK, game_id → games, system_id → systems,     -- war
              tags INTEGER,                            -- bitmaska RomVariantTag
              trans_lang TEXT NULL, trans_by TEXT NULL, trans_version TEXT NULL,
              serial TEXT NULL, discs INTEGER, size INTEGER, dat_entry_id NULL, verified INTEGER,
-             group_source TEXT)                       -- override | dat | name | pool
-             IDX(game_id), IDX(system_id, base_title)
+             group_source TEXT,                       -- override | dat | name | pool | title
+             root_id → library_roots NULL,            -- korzeń, z którego pochodzi (6b-4, migracja 0016)
+             scan_key TEXT NULL,                      -- system/ścieżka w katalogu systemu: ta sama wersja przy kolejnym skanie
+             seen_at NULL)                            -- ostatni skan, który ją widział
+             IDX(game_id), IDX(system_id, base_title), UNIQUE(scan_key), IDX(root_id)
 rom_files(variant_id → rom_variants ON DELETE CASCADE, pkg_path TEXT,    -- ścieżka w pakiecie rom:<variant_id>
           object_id → file_objects, PK(variant_id, pkg_path)) WITHOUT ROWID   IDX(object_id)
 variant_overrides(variant_id PK → rom_variants, game_id → games, set_at, actor TEXT) WITHOUT ROWID   -- ręczna korekta grupowania

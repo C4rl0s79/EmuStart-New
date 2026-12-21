@@ -1,3 +1,4 @@
+#include "es/common/path.hpp"
 #include "es/srv/emu/rom_indexer.hpp"
 #include "es/srv/emu/rom_rules.hpp"
 #include "es/srv/infra/migrations.hpp"
@@ -59,85 +60,183 @@ TEST_CASE("6b-3: disc_of, merge_discs, playlist_entries, translations i HIDE_GRO
     CHECK((tags & es::api::mask_bit(es::api::RomVariantTag::translation)) != 0U);
 }
 
-TEST_CASE("6b-3: RomIndexer rozpoznaje hardlinki NTFS po FileId i indeksuje przyrostowo",
-          "[fast][server][emu]") {
-    const fs::path dir = fs::temp_directory_path() / "es-rom-indexer-test";
-    fs::remove_all(dir);
-    fs::create_directories(dir / "mame");
-    fs::create_directories(dir / "fbneo");
-    const fs::path f1 = dir / "mame" / "mslug.zip";
-    const fs::path f2 = dir / "fbneo" / "mslug.zip";
-    std::ofstream(f1, std::ios::binary) << "arcade-rom-payload";
-    REQUIRE(CreateHardLinkW(f2.c_str(), f1.c_str(), nullptr) != 0);
+namespace {
 
+struct Tree {
+    fs::path dir;
+    explicit Tree(const char* name) : dir(fs::temp_directory_path() / name) {
+        std::error_code ec;
+        fs::remove_all(dir, ec);
+        fs::create_directories(dir);
+    }
+    ~Tree() {
+        std::error_code ec;
+        fs::remove_all(dir, ec);
+    }
+    Tree(const Tree&) = delete;
+    Tree& operator=(const Tree&) = delete;
+    void file(const std::string& rel, const std::string& body = "x") const {
+        const fs::path p = dir / es::common::path_of(rel);
+        fs::create_directories(p.parent_path());
+        std::ofstream(p, std::ios::binary) << body;
+    }
+};
+
+es::db::Database fresh_db() {
     auto db = es::db::Database::open_memory();
     REQUIRE(db.has_value());
     REQUIRE(es::db::migrate(*db, es::srv::infra::server_migrations(), es::srv::infra::kApplicationId)
                 .has_value());
-    REQUIRE(db->execute("INSERT INTO library_roots(id, kind, path) VALUES(1, 'roms', 'test')").has_value());
-
-    // Pierwszy skan: 2 ścieżki, 1 obiekt NTFS (hardlink hashowany raz).
-    const auto s1 = index_rom_root(*db, 1, dir, 1000);
-    INFO((s1 ? "" : s1.error()));
-    REQUIRE(s1.has_value());
-    CHECK(s1->paths_seen == 2);
-    CHECK(s1->objects_hashed == 1);
-    CHECK(s1->objects_reused == 1);
-    auto paths =
-        db->prepare("SELECT COUNT(*), COUNT(DISTINCT object_id) FROM root_file_paths WHERE root_id=1");
-    REQUIRE(paths.has_value());
-    REQUIRE(paths->step().value());
-    CHECK(paths->column_int(0) == 2);
-    CHECK(paths->column_int(1) == 1);
-    REQUIRE(paths->reset().has_value());
-
-    // Drugi skan bez zmian: 0 ponownych hashy.
-    const auto s2 = index_rom_root(*db, 1, dir, 2000);
-    REQUIRE(s2.has_value());
-    CHECK(s2->paths_seen == 2);
-    CHECK(s2->objects_hashed == 0);
-    CHECK(s2->objects_reused == 2);
-
-    // Review #3: usunięcie obu linków oznacza obiekt jako `missing`.
-    fs::remove(f1);
-    fs::remove(f2);
-    const auto s3 = index_rom_root(*db, 1, dir, 3000);
-    REQUIRE(s3.has_value());
-    CHECK(s3->paths_seen == 0);
-    auto st = db->query_text("SELECT state FROM file_objects LIMIT 1");
-    REQUIRE(st.has_value());
-    CHECK(*st == std::optional<std::string>("missing"));
-
-    std::error_code ec;
-    fs::remove_all(dir, ec);
+    return std::move(*db);
 }
 
-TEST_CASE("6b-3: index_rom_root uzywa unlocked i zapisuje last_scan_at", "[fast][server][emu]") {
-    const fs::path dir = fs::temp_directory_path() / "es-rom-indexer-unlocked-test";
-    std::error_code ec;
-    fs::remove_all(dir, ec);
-    fs::create_directories(dir / "nes");
-    std::ofstream(dir / "nes" / "mario.nes", std::ios::binary) << "nes-rom-data";
+SystemsCatalog catalog() {
+    auto s = load_systems_file(fs::path(ES_SERVER_DATA_DIR) / "systems.json");
+    REQUIRE(s.has_value());
+    return std::move(*s);
+}
 
-    auto db = es::db::Database::open_memory();
-    REQUIRE(db.has_value());
-    REQUIRE(es::db::migrate(*db, es::srv::infra::server_migrations(), es::srv::infra::kApplicationId)
-                .has_value());
-    REQUIRE(db->execute("INSERT INTO library_roots(id, kind, path) VALUES(7, 'roms', 'test')").has_value());
+std::int64_t count(es::db::Database& db, es::db::Sql sql) {
+    auto st = db.prepare(sql);
+    REQUIRE(st.has_value());
+    REQUIRE(st->step().value());
+    return st->column_int(0);
+}
 
-    int unlocked_calls = 0;
-    const auto stats = index_rom_root(*db, 7, dir, 5555, nullptr, [&](const std::function<void()>& fn) {
-        ++unlocked_calls;
+}  // namespace
+
+TEST_CASE("6b-4: szybki skan - hardlink jednym obiektem, bez sum, potem sumy w paczkach",
+          "[fast][server][emu]") {
+    const Tree t("es-rom-scan-hardlink");
+    t.file("mame/mslug.zip", "arcade-rom-payload");
+    t.file("fbneo/x.zip", "x");
+    fs::remove(t.dir / "fbneo" / "x.zip");
+    REQUIRE(CreateHardLinkW((t.dir / "fbneo" / "mslug.zip").c_str(), (t.dir / "mame" / "mslug.zip").c_str(),
+                            nullptr) != 0);
+    auto db = fresh_db();
+    const auto systems = catalog();
+    {
+        auto ins = db.prepare("INSERT INTO library_roots(id, kind, path) VALUES(1, 'roms', ?1)");
+        REQUIRE(ins.has_value());
+        REQUIRE(ins->bind_text(1, es::common::utf8_of(t.dir)).has_value());
+        REQUIRE(ins->step().has_value());
+    }
+
+    int unlocked = 0;
+    const auto s1 = scan_rom_root(db, 1, t.dir, systems, 1000, {}, [&](const std::function<void()>& fn) {
+        ++unlocked;
         fn();
     });
-    REQUIRE(stats.has_value());
-    CHECK(unlocked_calls >= 1);
-    CHECK(stats->objects_hashed == 1);
+    INFO((s1 ? "" : s1.error()));
+    REQUIRE(s1.has_value());
+    CHECK(unlocked >= 1);
+    CHECK(s1->paths_seen == 2);
+    CHECK(s1->objects_new == 1);
+    CHECK(s1->objects_reused == 1);
+    CHECK(count(db, "SELECT COUNT(DISTINCT object_id) FROM root_file_paths WHERE root_id=1") == 1);
+    CHECK(count(db, "SELECT COUNT(*) FROM file_objects WHERE sha256 IS NULL AND state = 'changed'") == 1);
+    CHECK(count(db, "SELECT last_scan_at FROM library_roots WHERE id=1") == 1000);
+    // mame i fbneo to dwie gry (różne systemy), ten sam plik
+    CHECK(count(db, "SELECT COUNT(*) FROM games WHERE source='emu' AND deleted=0") == 2);
 
-    auto q = db->prepare("SELECT last_scan_at FROM library_roots WHERE id = 7");
-    REQUIRE(q.has_value());
-    REQUIRE(q->step().value());
-    CHECK(q->column_int(0) == 5555);
+    const auto h = hash_root_batch(db, 1, 0, 1500);
+    REQUIRE(h.has_value());
+    CHECK(h->objects == 1);
+    CHECK(h->bytes_total == h->bytes_done);
+    const auto h2 = hash_root_batch(db, 1, 2000, 1600);
+    REQUIRE(h2.has_value());
+    CHECK(h2->finished);
+    CHECK(count(db, "SELECT COUNT(*) FROM file_objects WHERE state='ok' AND sha256 IS NOT NULL") == 1);
 
-    fs::remove_all(dir, ec);
+    // Drugi skan bez zmian: nic nowego do policzenia.
+    const auto s2 = scan_rom_root(db, 1, t.dir, systems, 2000);
+    REQUIRE(s2.has_value());
+    CHECK(s2->objects_new == 0);
+    CHECK(s2->objects_changed == 0);
+    CHECK(count(db, "SELECT COUNT(*) FROM file_objects WHERE state='ok'") == 1);
+
+    // Zniknięcie plików: gry usunięte z biblioteki, obiekt `missing`.
+    fs::remove(t.dir / "mame" / "mslug.zip");
+    fs::remove(t.dir / "fbneo" / "mslug.zip");
+    const auto s3 = scan_rom_root(db, 1, t.dir, systems, 3000);
+    REQUIRE(s3.has_value());
+    CHECK(count(db, "SELECT COUNT(*) FROM games WHERE source='emu' AND deleted=0") == 0);
+    CHECK(count(db, "SELECT COUNT(*) FROM file_objects WHERE state='missing'") == 1);
+}
+
+TEST_CASE("6b-4: gry jak w NXT - cue+bin, m3u, plyty bez m3u, gra-katalog, tlumaczenia, nieznane foldery",
+          "[fast][server][emu]") {
+    const Tree t("es-rom-scan-games");
+    t.file("psx/Crash (USA).cue", "FILE \"Crash (USA).bin\" BINARY\r\n  TRACK 01 MODE2/2352\r\n");
+    t.file("psx/Crash (USA).bin");
+    t.file("psx/FF7 (USA) (Disc 1).chd");
+    t.file("psx/FF7 (USA) (Disc 2).chd");
+    t.file("psx/MGS (USA).m3u", "MGS (USA) (Disc 1).chd\nMGS (USA) (Disc 2).chd\n");
+    t.file("psx/MGS (USA) (Disc 1).chd");
+    t.file("psx/MGS (USA) (Disc 2).chd");
+    t.file("psx/readme.txt");
+    t.file("ps3/GAME1/PS3_GAME/PARAM.SFO");
+    t.file("ps3/GAME1/PS3_GAME/USRDIR/EBOOT.BIN");
+    t.file("snes/Chrono Trigger (USA).sfc");
+    t.file(
+        "[T-En]Collection/Nintendo - Super Famicom [T-En] Collection/Chrono Trigger (Japan) [T-En by X].sfc");
+    t.file("Dziwny folder/a.bin");
+    auto db = fresh_db();
+    const auto systems = catalog();
+    REQUIRE(db.execute("INSERT INTO library_roots(id, kind, path) VALUES(1, 'roms', 'test')").has_value());
+
+    const auto s = scan_rom_root(db, 1, t.dir, systems, 1000);
+    INFO((s ? "" : s.error()));
+    REQUIRE(s.has_value());
+    REQUIRE(s->unknown.size() == 1);
+    CHECK(s->unknown[0] == "Dziwny folder");
+    CHECK(count(db, "SELECT COUNT(*) FROM rom_variants WHERE system_id='psx'") == 3);
+    CHECK(count(db, "SELECT discs FROM rom_variants WHERE name LIKE 'FF7%'") == 2);
+    CHECK(count(db,
+                "SELECT COUNT(*) FROM rom_files f JOIN rom_variants v ON v.id=f.variant_id "
+                "WHERE v.name LIKE 'Crash%'") == 2);
+    CHECK(count(db,
+                "SELECT COUNT(*) FROM rom_files f JOIN rom_variants v ON v.id=f.variant_id "
+                "WHERE v.name LIKE 'MGS%'") == 3);
+    CHECK(count(db, "SELECT COUNT(*) FROM rom_variants WHERE system_id='ps3'") == 1);
+    CHECK(count(db,
+                "SELECT COUNT(*) FROM rom_files f JOIN rom_variants v ON v.id=f.variant_id "
+                "WHERE v.system_id='ps3'") == 2);
+    // Tłumaczenie z kolekcji jest wersją tej samej gry co oryginał.
+    CHECK(count(db, "SELECT COUNT(*) FROM rom_variants WHERE system_id='snes'") == 2);
+    CHECK(count(db, "SELECT COUNT(DISTINCT game_id) FROM rom_variants WHERE system_id='snes'") == 1);
+    CHECK(count(db, "SELECT COUNT(*) FROM rom_variants WHERE system_id='snes' AND trans_lang='en'") == 1);
+
+    const auto per = root_systems(db, 1);
+    REQUIRE(per.has_value());
+    REQUIRE(per->size() == 3);
+    CHECK((*per)[0].system_id == "ps3");
+
+    // Drugi skan: te same wersje (id bez zmian), nic nie znika.
+    const auto before = count(db, "SELECT SUM(id) FROM rom_variants");
+    REQUIRE(scan_rom_root(db, 1, t.dir, systems, 2000).has_value());
+    CHECK(count(db, "SELECT SUM(id) FROM rom_variants") == before);
+}
+
+TEST_CASE("6b-4: ta sama sciezka i ten sam plik w drugim korzeniu licza sie raz", "[fast][server][emu]") {
+    const Tree a("es-rom-scan-root-a");
+    const Tree b("es-rom-scan-root-b");
+    a.file("nes/Mario (USA).nes", "mario");
+    b.file("nes/Zelda (USA).nes", "zelda");
+    fs::create_directories(b.dir / "Nintendo - Nintendo Entertainment System");
+    REQUIRE(CreateHardLinkW((b.dir / "Nintendo - Nintendo Entertainment System" / "Mario (USA).nes").c_str(),
+                            (a.dir / "nes" / "Mario (USA).nes").c_str(), nullptr) != 0);
+    auto db = fresh_db();
+    const auto systems = catalog();
+    REQUIRE(db.execute("INSERT INTO library_roots(id, kind, path) VALUES(1, 'roms', 'a'), (2, 'roms', 'b')")
+                .has_value());
+    const auto ra = scan_rom_root(db, 1, a.dir, systems, 1000);
+    INFO((ra ? "" : ra.error()));
+    REQUIRE(ra.has_value());
+    const auto rb = scan_rom_root(db, 2, b.dir, systems, 1000);
+    INFO((rb ? "" : rb.error()));
+    REQUIRE(rb.has_value());
+    CHECK(count(db, "SELECT COUNT(*) FROM games WHERE source='emu' AND deleted=0") == 2);
+    CHECK(count(db, "SELECT COUNT(*) FROM rom_variants") == 2);
+    CHECK(count(db, "SELECT COUNT(*) FROM file_objects") == 2);
 }

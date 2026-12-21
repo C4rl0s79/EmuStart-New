@@ -39,6 +39,48 @@ blokadą po kolei, sieć równolegle; zmienione: synchronizacja kończy fazą `p
 zadaniom, akcje gry z buildem znanym z synchronizacji), testy QML 56/56 (nowe przyciski Aktualizacji i GOG), linty
 bez uwag, clang-tidy na `gog_sync.cpp` bez uwag (`server.cpp:152` — uwaga istniejąca na `main`). Nie sprawdzono:
 czasu synchronizacji na prawdziwym koncie GOG (~950 produktów) ani reakcji GOG na 8 równoległych zapytań (429).
+### Plan: 6b-4 — szybki skan ROM-ów jak w EmustartNXT, sumy w tle, zamykanie serwera (2026-12-20)
+
+Zgłoszenie użytkownika: indeksowanie `ROMS\ROMS` (44 447 plików, ~7 TB) trwa 2 dni, panel pokazuje „0,0 MB z
+0,0 MB”, inne zadania (GOG) stoją w kolejce, nie widać znalezionych systemów, a serwer po zamknięciu panelu nie
+kończy pracy. Przyczyny (kod na `main`):
+- `server.cpp` `rom_index`: cały korzeń w jednym kroku zadania; krok czyta każdy plik w całości (CRC32, SHA-1,
+  SHA-256). Pętla zadań wykonuje jeden krok naraz, więc wszystko inne czeka, a `Server::stop` czeka na koniec kroku
+  (`job_thread.join()`) — stąd serwer, który „stoi i się nie zamyka”.
+- `rom_indexer.cpp`: postęp to liczba plików; `admin_state.cpp` `in_bytes` pokazuje ją jako MB.
+- Nic nie zamienia plików w gry i systemy: reguły z NXT są przeniesione (`rom_rules.cpp`: foldery, płyty, tłumaczenia,
+  WHDLoad, tagi), ale nikt ich nie woła; `seed_catalogs` (`systems.json`) też nie jest wołane przy starcie.
+
+Zmiana (wzór: EmustartNXT `scanner.py`, `translations.py`, `systems.py`):
+1. **Szybki skan bez czytania plików.** Katalogi czytane `GetFileInformationByHandleEx(FileIdExtdDirectoryInfo)`
+   na uchwycie katalogu: nazwa, rozmiar, data, atrybuty i 128-bitowy FileId w jednym wywołaniu na paczkę wpisów,
+   bez otwierania plików. Hardlinki = ten sam (numer woluminu, FileId) — jeden `file_objects`, wiele ścieżek, także
+   między korzeniami (ROMS, 1G1R, No-Intro…). Dowiązania i junction pomijane jak dotąd.
+2. **Gry i systemy z NXT:** system z nazwy folderu (`match_folder`, też „folder nadrzędny + folder” dla WHDLoad),
+   kolekcje tłumaczeń `[T-En] Collection\<system>`; gra z plików systemu: `.m3u`/`.cue`/`.gdi` pochłaniają wskazane
+   pliki, płyty „(Disc N)” bez `.m3u` łączone w jedną grę, systemy z grami-katalogami (PS3, X360, Vita) — katalog =
+   gra; tytuł i tagi (`split_title`), WHDLoad (`whd_title`); tłumaczenia (`[T-…]`, kolekcje) jako warianty
+   chowane pod oryginałem; ta sama ścieżka względna w kilku korzeniach liczy się raz (pierwszy korzeń wygrywa, jak
+   NXT `rom_roots`); ten sam plik (hardlink) w kilku korzeniach — jeden obiekt. Zapis: `games` (`source = emu`),
+   `rom_variants`, `rom_files`; gra, której pliki zniknęły, jest usuwana z biblioteki (jak NXT), pliki na dysku
+   nietknięte. `systems.json` wgrywane do bazy przy starcie serwera.
+3. **Sumy kontrolne osobno, w tle** (`rom_hash`): paczki ~2 s, ustępują innym zadaniom (`other_due`), wznawiane
+   od punktu kontrolnego, postęp w bajtach z ETA; obiekty bez sum mają `sha256 = NULL` do czasu policzenia.
+4. **Każde zadanie ROM w paczkach** (`JobOutcome::more` + punkt kontrolny): skan i sumy nie blokują GOG ani
+   zamknięcia serwera; zamknięcie czeka najwyżej na bieżącą paczkę.
+5. **Panel:** postęp skanu w plikach („katalogi”, nie MB), sum w bajtach; w „Bibliotece” kolumny „Gier” i
+   „Systemy” (nazwy) dla każdego korzenia oraz lista folderów nierozpoznanych.
+
+Do decyzji (pytanie do użytkownika): arcade (MAME/FBNeo) — NXT brał nazwy setów z `mame.exe -listxml` użytkownika;
+serwer nie ma MAME. Propozycja: na razie nazwa setu jako tytuł, nazwy z MAME/DAT w kroku DatIndex.
+
+Testy: skan drzewa z hardlinkiem w dwóch korzeniach (jeden obiekt), `.cue`+`.bin`, `.m3u`, płyty bez `.m3u`,
+gra-katalog, tłumaczenie z kolekcji ukryte pod oryginałem, ta sama ścieżka w dwóch korzeniach, nierozpoznany folder,
+zniknięcie gry; zadanie w paczkach ustępuje innemu i wznawia się; `Server::stop` w trakcie skanu kończy się w ≤ 1
+paczce; postęp w plikach i bajtach.
+
+Czego NIE dotyka: zawartości katalogów ROM-ów (tylko odczyt), rozpoznawania z baz DAT/RDB (DatIndex, osobny krok),
+uruchamiania emulatorów w kliencie, GOG, wyboru wariantu przez konto, grafik gier emu.
 
 ### Plan: przyciski „Przeładuj konfigurację” i „Restart serwera” w panelu admina (2026-12-18)
 
