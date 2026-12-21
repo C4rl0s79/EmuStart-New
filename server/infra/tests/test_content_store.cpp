@@ -564,7 +564,7 @@ TEST_CASE("GC: lease_stored chroni sfc_parts przed usunieciem", "[fast][content]
     const auto checked = ContentStore::verify_gog_chunk(raw, md5c, c_part.size(), std::nullopt);
     REQUIRE(checked.has_value());
     REQUIRE(store.write_gog_chunk(md5c, raw).has_value());
-    REQUIRE(store.record_gog_chunk(*checked).has_value());
+    REQUIRE(store.record_gog_chunk(*checked, 0).has_value());
     const auto chunk_path = gog_root / ContentStore::gog_chunk_rel(md5c);
     const crypto::Sha256Digest c_sha = checked->sha256;
     const crypto::Sha256Digest s_sha = crypto::sha256(slice_data);

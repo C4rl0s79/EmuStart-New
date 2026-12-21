@@ -961,7 +961,7 @@ JobStep GogIngest::convert(app::JobContext& ctx, const std::string& pid) {
             return fail(pid, o.error, o.what);
         }
         for (const infra::GogChunk& c : o.stored) {
-            if (auto r = store_->record_gog_chunk(c); !r) {
+            if (auto r = store_->record_gog_chunk(c, now_()); !r) {
                 return retry("baza: " + r.error().message);
             }
         }
@@ -1081,7 +1081,7 @@ std::optional<JobStep> GogIngest::ensure(const std::string& pid, const std::vect
             return fail(pid, fetched[i].error, fetched[i].what);
         }
         const infra::GogChunk got = *fetched[i].chunk;
-        if (auto r = store_->record_gog_chunk(got); !r) {
+        if (auto r = store_->record_gog_chunk(got, now_()); !r) {
             return retry("baza: " + r.error().message);
         }
         auto stored = store_->find_chunk(got.sha256);

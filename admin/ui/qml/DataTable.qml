@@ -1,14 +1,38 @@
 import QtQuick
 import EmuStart
 
-// Tabela sekcji panelu: nagłówek, wiersze z kolumnami i przyciskami akcji. `columns` = [{key, label, width, bar?}]
-// (`bar`: pole z ułamkiem 0–1 → pasek postępu pod tekstem),
+// Tabela sekcji panelu: nagłówek, wiersze z kolumnami i przyciskami akcji. `columns` = [{key, label, width, bar?,
+// sortBy?}] (`bar`: pole z ułamkiem 0–1 → pasek postępu pod tekstem; `sortBy`: pole do sortowania zamiast tekstu,
+// np. bajty). Klik w nagłówek: rosnąco → malejąco → kolejność z `rows`; `shown` = wiersze w widocznej kolejności.
 // `actions(row)` = [{label, primary, run: function}]. Góra/dół wybiera wiersz, lewo/prawo przycisk, Enter wywołuje.
 FocusScope {
     id: table
 
     property var rows: []
     property var columns: []
+    property string sortKey: ""  // klucz kolumny; "" = kolejność z `rows`
+    property bool sortDesc: false
+    readonly property var shown: sortRows(rows, sortKey, sortDesc)
+
+    function sortRows(arr, key, desc) {
+        if (!arr || key === "") return arr || []
+        var col = columns.find(function (c) { return c.key === key })
+        var f = col && col.sortBy ? col.sortBy : key
+        var idx = arr.map(function (r, i) { return {r: r, i: i} })
+        idx.sort(function (a, b) {
+            var x = a.r[f], y = b.r[f]
+            var c = typeof x === "number" && typeof y === "number" ? x - y
+                    : String(x === undefined ? "" : x).localeCompare(String(y === undefined ? "" : y))
+            return c !== 0 ? (desc ? -c : c) : a.i - b.i  // równe: kolejność z `rows`
+        })
+        return idx.map(function (e) { return e.r })
+    }
+
+    function toggleSort(key) {
+        if (sortKey !== key) { sortKey = key; sortDesc = false }
+        else if (!sortDesc) sortDesc = true
+        else { sortKey = ""; sortDesc = false }
+    }
     // Wolne miejsce szerokiego okna dla pierwszej kolumny (tytuł, nazwa zadania), zamiast ucinać ją przy pustej
     // prawej części. 340 px zostaje na przyciski akcji wiersza (do dwóch), żeby nie zasłaniały ostatniej kolumny.
     readonly property real firstExtra: Math.max(0, width - 48 - 340 - columns.reduce(function (s, c) {
@@ -21,8 +45,8 @@ FocusScope {
     readonly property alias list: view
 
     function activate() {
-        if (rows.length === 0) return
-        var acts = actions(rows[currentRow])
+        if (shown.length === 0) return
+        var acts = actions(shown[currentRow])
         if (currentAction < acts.length) acts[currentAction].run()
     }
 
@@ -75,21 +99,21 @@ FocusScope {
         currentAction = 0
     }
 
-    onVisibleChanged: if (visible) syncModel(rows)
+    onVisibleChanged: if (visible) syncModel(shown)
 
     // Odświeżenie (widoczna sekcja co 2 s, 5c-25) aktualizuje ListModel w miejscu bez niszczenia delegatów
     // i nie przerywa aktywnego przewijania; miejsce przewinięcia zostaje zachowane.
-    onRowsChanged: {
+    onShownChanged: {
         var y = view.contentY
         var found = -1
-        for (var i = 0; currentKey !== undefined && i < rows.length; ++i) {
-            if (keyOf(rows[i]) === currentKey) { found = i; break }
+        for (var i = 0; currentKey !== undefined && i < shown.length; ++i) {
+            if (keyOf(shown[i]) === currentKey) { found = i; break }
         }
         restoring = true
-        if (visible) syncModel(rows)
-        currentRow = found >= 0 ? found : Math.min(currentRow, Math.max(0, rows.length - 1))
+        if (visible) syncModel(shown)
+        currentRow = found >= 0 ? found : Math.min(currentRow, Math.max(0, shown.length - 1))
         restoring = false
-        currentKey = keyOf(rows[currentRow])
+        currentKey = keyOf(shown[currentRow])
         var minY = view.originY
         var maxY = minY + Math.max(0, view.contentHeight - view.height)
         if (!wheel.animating && !view.dragging && !view.flicking) {
@@ -101,17 +125,17 @@ FocusScope {
     }
     onCurrentRowChanged: {
         if (restoring) return
-        currentKey = keyOf(rows[currentRow])
+        currentKey = keyOf(shown[currentRow])
         view.positionViewAtIndex(currentRow, ListView.Contain)
     }
 
     Keys.onPressed: (event) => {
         switch (Input.action(event)) {
         case "up": currentRow = Math.max(0, currentRow - 1); currentAction = 0; break
-        case "down": currentRow = Math.min(rows.length - 1, currentRow + 1); currentAction = 0; break
+        case "down": currentRow = Math.min(shown.length - 1, currentRow + 1); currentAction = 0; break
         case "left": currentAction = Math.max(0, currentAction - 1); break
         case "right":
-            if (rows.length > 0) currentAction = Math.min(actions(rows[currentRow]).length - 1, currentAction + 1)
+            if (shown.length > 0) currentAction = Math.min(actions(shown[currentRow]).length - 1, currentAction + 1)
             break
         case "accept": activate(); break
         default: return
@@ -125,14 +149,39 @@ FocusScope {
         spacing: 16
         Repeater {
             model: table.columns
-            Text {
+            Item {
+                id: head
+                objectName: "sort_" + modelData.key
+                readonly property bool sorted: table.sortKey === modelData.key
                 width: modelData.width + (index === 0 ? table.firstExtra : 0)
-                text: modelData.label.toUpperCase()
-                color: Theme.accentPixel
-                font.family: Theme.pixelFont
-                font.pixelSize: 11
-                elide: Text.ElideRight
-                textFormat: Text.PlainText
+                height: label.height
+                Text {
+                    id: label
+                    width: Math.min(implicitWidth, head.width - (head.sorted ? arrow.width + 6 : 0))
+                    text: modelData.label.toUpperCase()
+                    color: head.sorted ? Theme.text : Theme.accentPixel
+                    font.family: Theme.pixelFont
+                    font.pixelSize: 11
+                    elide: Text.ElideRight
+                    textFormat: Text.PlainText
+                }
+                Text {  // strzałka czcionką treści: czcionka pikselowa nie ma ↑↓
+                    id: arrow
+                    visible: head.sorted
+                    anchors.left: label.right; anchors.leftMargin: 6
+                    anchors.verticalCenter: label.verticalCenter
+                    text: table.sortDesc ? "↓" : "↑"
+                    color: Theme.text
+                    font.family: Theme.bodyFont
+                    font.pixelSize: 14
+                    textFormat: Text.PlainText
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    anchors.margins: -6
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: table.toggleSort(modelData.key)
+                }
             }
         }
     }
@@ -148,7 +197,7 @@ FocusScope {
         boundsBehavior: Flickable.StopAtBounds
         cacheBuffer: 480
         model: rowModel
-        Component.onCompleted: table.syncModel(table.rows)
+        Component.onCompleted: table.syncModel(table.shown)
         SmoothWheel {
             id: wheel
             target: view
@@ -158,7 +207,7 @@ FocusScope {
             required property string rowKey
             required property string sig
             required property int index
-            readonly property var rowData: (index >= 0 && index < table.rows.length) ? table.rows[index] : ({})
+            readonly property var rowData: (index >= 0 && index < table.shown.length) ? table.shown[index] : ({})
             readonly property bool current: index === table.currentRow
             width: ListView.view.width - 16  // miejsce na pasek przewijania
             height: 48
@@ -211,7 +260,7 @@ FocusScope {
                 spacing: 8
                 visible: !table.actionsOnCurrentRow || rowItem.current
                 Repeater {
-                    model: rowItem.sig.length >= 0 && rowItem.index >= 0 && rowItem.index < table.rows.length
+                    model: rowItem.sig.length >= 0 && rowItem.index >= 0 && rowItem.index < table.shown.length
                            ? table.actions(rowItem.rowData) : []
                     ActionButton {
                         required property var modelData
