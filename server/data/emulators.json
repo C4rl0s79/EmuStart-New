@@ -1,12 +1,12 @@
 {
-  "rev": 1,
+  "rev": 2,
   "emulators": [
     {
       "id": "retroarch",
       "family": "retroarch",
       "display": "RetroArch",
-      "source_type": "buildbot_stable",
-      "source_ref": "buildbot.libretro.com/stable",
+      "source_type": "buildbot_nightly",
+      "source_ref": "buildbot.libretro.com/nightly/windows/x86_64/latest",
       "asset_regex": "RetroArch\\.7z$",
       "update_policy": "auto",
       "savestate": {"kind": "none"},
@@ -57,7 +57,7 @@
       "id": "dolphin",
       "family": "dolphin",
       "display": "Dolphin",
-      "source_type": "github_release",
+      "source_type": "dolphin_cdn",
       "source_ref": "dolphin-emu/dolphin",
       "asset_regex": "dolphin-.*-x64\\.7z$",
       "update_policy": "auto",
@@ -195,6 +195,71 @@
       "args": "-F",
       "portable": "",
       "keep": ["config.yml", "ux0/*"]
+    },
+    {
+      "id": "eden",
+      "family": "eden",
+      "display": "Eden",
+      "source_type": "eden_page",
+      "source_ref": "git.eden-emu.dev/eden-emu/eden/releases",
+      "asset_regex": "Eden-Windows-.*amd64-clang-pgo\\.zip$",
+      "update_policy": "auto",
+      "savestate": {"kind": "manual"},
+      "args": "",
+      "portable": "",
+      "keep": ["user/*"]
+    },
+    {
+      "id": "citron",
+      "family": "citron",
+      "display": "Citron",
+      "source_type": "github_release",
+      "source_ref": "citron-neo/emulator",
+      "asset_regex": "citron.*(msvc|windows.*x64)\\.zip$",
+      "update_policy": "auto",
+      "savestate": {"kind": "manual"},
+      "args": "",
+      "portable": "",
+      "keep": ["user/*"]
+    },
+    {
+      "id": "azahar",
+      "family": "azahar",
+      "display": "Azahar",
+      "source_type": "github_release",
+      "source_ref": "azahar-emu/azahar",
+      "asset_regex": "azahar-windows-msvc-[\\d.]+\\.zip$",
+      "update_policy": "auto",
+      "savestate": {"kind": "manual"},
+      "args": "-f",
+      "portable": "",
+      "keep": ["user/*"]
+    },
+    {
+      "id": "xenia",
+      "family": "xenia",
+      "display": "Xenia Canary",
+      "source_type": "github_release",
+      "source_ref": "xenia-canary/xenia-canary-releases",
+      "asset_regex": "xenia_canary_windows_?\\.zip$",
+      "update_policy": "auto",
+      "savestate": {"kind": "none"},
+      "args": "--fullscreen",
+      "portable": "",
+      "keep": ["xenia-canary.config.toml", "content/*", "cache/*"]
+    },
+    {
+      "id": "shadps4",
+      "family": "shadps4",
+      "display": "shadPS4",
+      "source_type": "github_release",
+      "source_ref": "shadps4-emu/shadPS4",
+      "asset_regex": "shadps4-win64-(qt|sdl)-?.*\\.zip$",
+      "update_policy": "auto",
+      "savestate": {"kind": "none"},
+      "args": "--fullscreen true -g %ROM%",
+      "portable": "",
+      "keep": ["user/*"]
     }
   ]
 }

@@ -12,11 +12,11 @@ Stan: Etap 1, rewizja 2026-11-25 (z PODSUMOWANIE częściami 7–8). Jedno źró
 | `UnitKind` | `depot`, `dependency`, `extras`, `files` | EsManifest, EsIndex |
 | `ChunkCompression` | `none`, `zlib` | EsManifest |
 | `FileFlag` | `support`, `keep` | EsManifest |
-| `ReleaseSourceType` | `gog_build`, `github_release`, `buildbot_stable`, `rom_index`, `admin_upload`, `client_release` | `EsIndex.release.source.type` |
+| `ReleaseSourceType` | `gog_build`, `github_release`, `buildbot_stable`, `rom_index`, `admin_upload`, `client_release`, `buildbot_nightly`, `dolphin_cdn`, `eden_page` | `EsIndex.release.source.type` |
 | `GameSource` | `gog`, `steam`, `emu` | `games.source` |
 | `OsPlatform` | `windows`, `linux`, `mac` | EsIndex (serwer pobiera tylko `windows`) |
 | `ReleaseChannel` | `stable`, `nightly` | id pakietu emulatora; `stable` = oficjalny kanał wydawcy, także „rolling” (ADR 0017) |
-| `EmulatorFamily` | `retroarch`, `duckstation`, `pcsx2`, `ppsspp`, `dolphin`, `cemu`, `melonds`, `ares`, `snes9x`, `mgba`, `flycast`, `xemu`, `mame`, `rpcs3`, `vita3k` | `emulators.family`, `LaunchProfile.family` |
+| `EmulatorFamily` | `retroarch`, `duckstation`, `pcsx2`, `ppsspp`, `dolphin`, `cemu`, `melonds`, `ares`, `snes9x`, `mgba`, `flycast`, `xemu`, `mame`, `rpcs3`, `vita3k`, `eden`, `citron`, `azahar`, `xenia`, `shadps4` | `emulators.family`, `LaunchProfile.family` |
 | `VerificationMethod` | `github_digest`, `vendor_checksums`, `tofu_pinned` | `emulator_releases.verified_by` |
 | `EmulatorReleaseState` | `pending_approval`, `approved`, `current`, `retired`, `rejected` | `emulator_releases.state` |
 | `ReleaseHoldReason` | `manual_policy`, `savestate_incompatible`, `savestate_unknown`, `version_jump` | `emulator_releases.hold_reason` (ADR 0017) |

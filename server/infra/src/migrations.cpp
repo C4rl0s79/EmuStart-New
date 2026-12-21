@@ -6,26 +6,18 @@ namespace es::srv::infra {
 
 namespace {
 
-constexpr std::array<Migration, 18> kMigrations{{
-    {1, "schema_serwera", &schema_0001_script},
-    {2, "indeks_chunk_md5c_sha256", &schema_0002_script},
+constexpr std::array<Migration, 19> kMigrations{{
+    {1, "schema_serwera", &schema_0001_script},      {2, "indeks_chunk_md5c_sha256", &schema_0002_script},
     {3, "kontener_sfc", &schema_0003_script},
 
-    {4, "pliki_extras_gog", &schema_0004_script},
-    {5, "weryfikacja_gog", &schema_0005_script},
-    {6, "mikrochunki_sfc", &schema_0006_script},
-    {7, "faza_zadania", &schema_0007_script},
-    {8, "folder_extras_gog", &schema_0008_script},
-    {9, "grafiki_gog", &schema_0009_script},
-    {10, "wybor_gry_gog", &schema_0010_script},
-    {11, "extras_czeka_na_decyzje", &schema_0011_script},
-    {12, "extras_niedostepne", &schema_0012_script},
-    {13, "opisy_ponownie", &schema_0013_script},
-    {14, "manifesty_ponownie", &schema_0014_script},
-    {15, "plan_aktualizacji_gog", &schema_0015_script},
-    {16, "szybki_skan_romow", &schema_0016_script},
-    {17, "bez_przejecia_goggui", &schema_0017_script},
-    {18, "plan_po_pobraniu", &schema_0018_script},
+    {4, "pliki_extras_gog", &schema_0004_script},    {5, "weryfikacja_gog", &schema_0005_script},
+    {6, "mikrochunki_sfc", &schema_0006_script},     {7, "faza_zadania", &schema_0007_script},
+    {8, "folder_extras_gog", &schema_0008_script},   {9, "grafiki_gog", &schema_0009_script},
+    {10, "wybor_gry_gog", &schema_0010_script},      {11, "extras_czeka_na_decyzje", &schema_0011_script},
+    {12, "extras_niedostepne", &schema_0012_script}, {13, "opisy_ponownie", &schema_0013_script},
+    {14, "manifesty_ponownie", &schema_0014_script}, {15, "plan_aktualizacji_gog", &schema_0015_script},
+    {16, "szybki_skan_romow", &schema_0016_script},  {17, "bez_przejecia_goggui", &schema_0017_script},
+    {18, "plan_po_pobraniu", &schema_0018_script},   {19, "emulatory_nxt", &schema_0019_script},
 }};
 
 }  // namespace
