@@ -176,6 +176,10 @@ struct BatchStats {
     std::int64_t net_ns = 0;
     std::int64_t verify_ns = 0;
     std::int64_t write_ns = 0;
+    std::int64_t link_ns = 0;
+    std::int64_t parallel_ns = 0;
+    std::int64_t relock_ns = 0;
+    std::int64_t record_ns = 0;
 };
 
 void log_batch(const std::string& pid, const BatchStats& p, std::int64_t wall_ns, std::int64_t wait_ns) {
@@ -186,7 +190,9 @@ void log_batch(const std::string& pid, const BatchStats& p, std::int64_t wall_ns
               << static_cast<std::uint64_t>(mb) << " MB w " << seconds(wall_ns) << " (" << rate
               << "); watki: siec " << seconds(p.net_ns) << ", weryfikacja " << seconds(p.verify_ns)
               << ", zapis " << seconds(p.write_ns) << "; czekanie na skroty poprzedniej paczki "
-              << seconds(wait_ns) << '\n';
+              << seconds(wait_ns) << "; czas paczki: link " << seconds(p.link_ns) << ", rownolegle "
+              << seconds(p.parallel_ns) << ", czekanie na baze " << seconds(p.relock_ns) << ", zapis w bazie "
+              << seconds(p.record_ns) << '\n';
 }
 
 // Etap pobierania gry poza paczkami (5d-11): start (manifesty), v1, extras (plik na krok), finish
@@ -1068,7 +1074,9 @@ std::optional<JobStep> GogIngest::ensure(const std::string& pid, const std::vect
         return std::nullopt;
     }
     const bool dependency = owner.empty();
+    const auto link_t0 = Clock::now();
     auto links = dependency ? api_->dependency_links() : api_->secure_link(owner);
+    progress.link_ns += ns_between(link_t0, Clock::now());
     if (!links) {
         return fail(pid, links.error(), dependency ? "open_link zależności" : "secure_link " + owner);
     }
@@ -1078,6 +1086,7 @@ std::optional<JobStep> GogIngest::ensure(const std::string& pid, const std::vect
     const std::vector<std::string> bases = std::move(*links);
 
     // Bez blokady: plik w magazynie albo CDN, weryfikacja, zapis; `kParallel` wątków.
+    Clock::time_point par_end{};
     std::vector<Fetched> fetched = app::DbLock::unlocked([&] {
         const auto one = [&](const CdnChunk& c) -> Fetched {
             Fetched f;
@@ -1128,9 +1137,16 @@ std::optional<JobStep> GogIngest::ensure(const std::string& pid, const std::vect
             f.what = "chunk " + hex;
             return f;
         };
-        return run_parallel<Fetched>(
+        const auto par_t0 = Clock::now();
+        auto out = run_parallel<Fetched>(
             missing.size(), kParallel, [&](std::size_t i) { return one(missing[i]); }, progress.tick);
+        par_end = Clock::now();
+        progress.parallel_ns += ns_between(par_t0, par_end);
+        return out;
     });
+    const auto record_t0 = Clock::now();
+    progress.relock_ns += ns_between(par_end, record_t0);  // powrót blokady bazy (inne zadania)
+    const auto record_ns = [&] { progress.record_ns += ns_between(record_t0, Clock::now()); };
     for (std::size_t i = 0; i < fetched.size(); ++i) {
         if (!fetched[i].chunk) {
             return fail(pid, fetched[i].error, fetched[i].what);
@@ -1145,6 +1161,7 @@ std::optional<JobStep> GogIngest::ensure(const std::string& pid, const std::vect
         }
         known.emplace(key_of(missing[i]), **stored);
     }
+    record_ns();
     return std::nullopt;
 }
 
@@ -1347,7 +1364,8 @@ JobStep GogIngest::chunks(app::JobContext& ctx, const std::string& pid) {
     }
     log_batch(pid,
               {progress.count.load(), progress.got.load(), progress.net_ns.load(), progress.verify_ns.load(),
-               progress.write_ns.load()},
+               progress.write_ns.load(), progress.link_ns, progress.parallel_ns, progress.relock_ns,
+               progress.record_ns},
               ns_between(batch_start, downloaded), ns_between(downloaded, Clock::now()));
     if (end < total) {
         std::vector<infra::ChunkLease> leases;
