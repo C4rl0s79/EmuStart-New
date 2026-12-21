@@ -149,7 +149,7 @@ TEST_CASE("GogSync: metadane wznawiane po bledzie sieci bez powtarzania gotowych
     f.clock = f.job(*id).next_run_at;
     f.drain();
     CHECK(f.job(*id).state == ServerJobState::completed);
-    CHECK(f.job(*id).progress_phase == "meta");  // postęp: produkty z metadanymi z posiadanych
+    CHECK(f.job(*id).progress_phase == "plan");  // 5d-1: ostatnia faza bez grafik — buildy i plan gier
     CHECK(f.job(*id).progress_total > 0);
     CHECK(f.job(*id).progress_done == f.job(*id).progress_total);
     CHECK(f.col("SELECT kind FROM gog_products WHERE product_id = '40'") == "pack");
@@ -356,7 +356,8 @@ TEST_CASE("GogSync: gog.auto_download - nowy build pobierany wedlug trybu", "[fa
 
 TEST_CASE("GogSync: akcje na pojedynczej grze - pobierz, sprawdz, napraw, usun", "[fast][gog]") {
     using A = GogSync::GameAction;
-    CHECK(GogSync::auto_ingest(0, false, std::string("always")));
+    CHECK_FALSE(GogSync::auto_ingest(0, false, std::string("always")));  // 5d-3: „nic” wygrywa z „zawsze”
+    CHECK(GogSync::auto_ingest(1, false, std::string("always")));
     CHECK_FALSE(GogSync::auto_ingest(2, true, std::string("never")));
 
     Fixture f;
@@ -364,10 +365,10 @@ TEST_CASE("GogSync: akcje na pojedynczej grze - pobierz, sprawdz, napraw, usun",
     f.sync.set_content(&content);
     f.sync.set_ingest_ready([] { return true; });
     f.login();
-    f.refresh_library();
     SettingsStore settings(f.db);
     REQUIRE(settings.set("gog.auto_download", 0).has_value());
     f.gog.pages[builds_url("10")] = R"({"items":[{"build_id":"500","generation":2,"branch":null}]})";
+    f.refresh_library();  // 5d-1: synchronizacja sprawdza też buildy
     const auto ingests = [&] {
         return f.col("SELECT COUNT(*) FROM jobs WHERE kind = 'gog_ingest' AND state <> 'cancelled'");
     };
@@ -385,6 +386,7 @@ TEST_CASE("GogSync: akcje na pojedynczej grze - pobierz, sprawdz, napraw, usun",
         CHECK(ingests() == "0");
     }
     SECTION("pobierz bez znanego buildu: najpierw sprawdzenie, ono kolejkuje pobranie mimo trybu nic") {
+        f.exec("DELETE FROM gog_builds_seen WHERE product_id = '10'");
         const auto pending = f.jobs.enqueue(ServerJobKind::gog_check, "10", 0, f.clock, f.clock).value();
         const auto r = f.sync.game_action("10", A::download);
         REQUIRE(r.has_value());

@@ -25,7 +25,6 @@ constexpr std::int64_t kDayMinutes = std::int64_t{24} * 60;
 // Durable check intent: periodic=0, manual check=1, explicit download discovery=2.
 constexpr int kManualCheckPriority = 1;
 constexpr int kDownloadCheckPriority = 2;
-constexpr int kFirstVerifyPriority = 3;
 constexpr std::size_t kPlanParallelDepots = 4;
 constexpr std::string_view kGogMetaBase = "https://cdn.gog.com/content-system/v2/meta/";
 
@@ -309,14 +308,24 @@ app::JobStep GogSync::library_refresh(app::JobContext& ctx) {
     if (**phase == "media") {
         return library_media(ctx);
     }
+    if (**phase == "plan") {
+        return library_plan(ctx);
+    }
     auto pending = store_.pending_meta(kMetaBatch);
     if (!pending) {
         return retry("baza: " + pending.error().message);
     }
-    for (const std::string& pid : *pending) {
-        auto info = api_->product(pid);
+    // 5d-1: dane gier w `kWorkers` wątkach (GogGui), zapis po kolei.
+    std::vector<GogResult<std::optional<GogProductInfo>>> infos(pending->size());
+    app::DbLock::parallel(pending->size(), kWorkers,
+                          [&](std::size_t i) { infos[i] = api_->product((*pending)[i]); });
+    std::optional<api::ErrorCode> failed;
+    for (std::size_t i = 0; i < pending->size(); ++i) {
+        const std::string& pid = (*pending)[i];
+        const auto& info = infos[i];
         if (!info && info.error() != api::ErrorCode::unsupported_format) {
-            return from_error(info.error());
+            failed = info.error();  // zapisane zostają udane; ta gra wraca w następnej paczce
+            continue;
         }
         // 404 albo niezrozumiała odpowiedź: produkt oznaczony, żeby nie blokował reszty.
         const GogProductInfo* known = info && *info ? &**info : nullptr;
@@ -327,11 +336,54 @@ app::JobStep GogSync::library_refresh(app::JobContext& ctx) {
             return retry("baza: " + r.error().message);
         }
     }
+    if (failed) {
+        return from_error(*failed);
+    }
     const auto meta = store_.meta_progress();
     if (!meta || !ctx.set_progress(meta->first, meta->second, "meta")) {
         return retry("baza danych");
     }
     if (!pending->empty()) {
+        return {app::JobOutcome::more, {}};
+    }
+    if (auto r = ctx.set_checkpoint("phase", "plan"); !r) {
+        return retry("baza: " + r.error().message);
+    }
+    return {app::JobOutcome::more, {}};
+}
+
+// Faza „plan” synchronizacji (5d-1): buildy, manifesty i plan pobierania każdej posiadanej gry tą samą
+// funkcją co `gog_check` (`check_game`), paczkami po `kPlanBatch` w `kWorkers` wątkach.
+app::JobStep GogSync::library_plan(app::JobContext& ctx) {
+    const auto after = ctx.checkpoint("plan_after");
+    auto games = store_.owned_games();
+    if (!after || !games) {
+        return retry("baza danych");
+    }
+    auto it = after->has_value() ? std::ranges::upper_bound(*games, **after) : games->begin();
+    const auto n = std::min<std::size_t>(kPlanBatch, static_cast<std::size_t>(games->end() - it));
+    std::vector<app::JobStep> steps(n);
+    const std::int64_t now = ctx.now();
+    app::DbLock::parallel(n, kWorkers, [&](std::size_t i) {
+        steps[i] = check_game(*(it + static_cast<std::ptrdiff_t>(i)), now, std::nullopt);
+    });
+    // Cała paczka nieudana (np. GOG odrzuca zapytania): ponowienie od tej samej gry; pojedyncze błędy
+    // zapisuje `record_check`, a grę sprawdzi okresowe sprawdzenie.
+    if (n > 0 && std::ranges::all_of(
+                     steps, [](const app::JobStep& s) { return s.outcome != app::JobOutcome::done; })) {
+        return steps.front();
+    }
+    it += static_cast<std::ptrdiff_t>(n);
+    if (it != games->begin()) {
+        if (auto r = ctx.set_checkpoint("plan_after", *(it - 1)); !r) {
+            return retry("baza: " + r.error().message);
+        }
+    }
+    const auto done = static_cast<std::int64_t>(it - games->begin());
+    if (auto r = ctx.set_progress(done, static_cast<std::int64_t>(games->size()), "plan"); !r) {
+        return retry("baza: " + r.error().message);
+    }
+    if (it != games->end()) {
         return {app::JobOutcome::more, {}};
     }
     if (library_ != nullptr) {
@@ -346,24 +398,20 @@ app::JobStep GogSync::library_refresh(app::JobContext& ctx) {
 // Faza „grafiki” synchronizacji (5c-27): posiadane gry jeszcze niepobrane dostają grafiki od razu (logo w
 // panelu przy pobieraniu), paczkami po `kMediaBatch`, od miejsca zapisanego w `media_after`.
 app::JobStep GogSync::library_media(app::JobContext& ctx) {
-    // Praca w tle: każde inne czekające zadanie (pobieranie gry, sprawdzenie) idzie pierwsze. Bieżące
-    // pobieranie i tak bierze grafiki swojej gry samo na starcie.
-    const auto busy = ctx.other_due();
-    if (!busy) {
-        return retry("baza: " + busy.error().message);
-    }
-    if (*busy) {
-        return {app::JobOutcome::more, {}, kMediaYieldMs};
-    }
     const auto after = ctx.checkpoint("media_after");
     auto games = store_.owned_games();
     if (!after || !games) {
         return retry("baza danych");
     }
     auto it = after->has_value() ? std::ranges::upper_bound(*games, **after) : games->begin();
-    for (std::size_t n = 0; it != games->end() && n < kMediaBatch; ++it, ++n) {
-        std::ignore = library_->prefetch_media(*it);  // błąd jednej gry: następna synchronizacja
-        if (auto r = ctx.set_checkpoint("media_after", *it); !r) {
+    // 5d-1: grafiki w `kWorkers` wątkach; błąd jednej gry: następna synchronizacja.
+    const auto n = std::min<std::size_t>(kMediaBatch, static_cast<std::size_t>(games->end() - it));
+    app::DbLock::parallel(n, kWorkers, [&](std::size_t i) {
+        std::ignore = library_->prefetch_media(*(it + static_cast<std::ptrdiff_t>(i)));
+    });
+    it += static_cast<std::ptrdiff_t>(n);
+    if (n > 0) {
+        if (auto r = ctx.set_checkpoint("media_after", *(it - 1)); !r) {
             return retry("baza: " + r.error().message);
         }
     }
@@ -389,7 +437,11 @@ app::JobStep GogSync::library_done(app::JobContext& ctx) {
 }
 
 app::JobStep GogSync::check(app::JobContext& ctx) {
-    const std::string& pid = ctx.job().target;
+    return check_game(ctx.job().target, ctx.now(), ctx.job().id);
+}
+
+app::JobStep GogSync::check_game(const std::string& pid, std::int64_t now,
+                                 std::optional<std::int64_t> job_id) {
     const auto p = store_.product(pid);
     if (!p) {
         return retry("baza: " + p.error().message);
@@ -411,7 +463,7 @@ app::JobStep GogSync::check(app::JobContext& ctx) {
     if (!picked && !error) {
         error = "brak buildu Windows";
     }
-    if (auto r = store_.record_check(pid, list, picked, ctx.now(), error); !r) {
+    if (auto r = store_.record_check(pid, list, picked, now, error); !r) {
         return retry("baza: " + r.error().message);
     }
     if (picked != nullptr && picked->generation == 2 && !picked->link.empty() && cdn_transport_) {
@@ -510,20 +562,24 @@ app::JobStep GogSync::check(app::JobContext& ctx) {
         if (!mode) {
             return retry("baza: " + mode.error().message);
         }
-        // Re-read intent after unlocked network I/O; manual requests can join a running check.
-        const auto current = jobs_->find(ctx.job().id);
-        if (!current) {
-            return retry("baza: " + current.error().message);
+        // Re-read intent after unlocked network I/O; manual requests can join a running check. Synchronizacja
+        // (bez zadania) sprawdza jak okresowe sprawdzenie (priorytet 0).
+        int priority = 0;
+        if (job_id) {
+            const auto current = jobs_->find(*job_id);
+            if (!current) {
+                return retry("baza: " + current.error().message);
+            }
+            if (!*current || (*current)->state != api::ServerJobState::running) {
+                return {};
+            }
+            priority = (*current)->priority;
         }
-        if (!*current || (*current)->state != api::ServerJobState::running) {
-            return {};
-        }
-        const int priority = (*current)->priority;
         const bool download =
             priority == kDownloadCheckPriority ||
             (priority == 0 && auto_ingest(*mode, (*p)->current_build_id.has_value(), (*p)->download_choice));
         if (download && (*fresh || extras_changed)) {
-            if (auto r = jobs_->enqueue(api::ServerJobKind::gog_ingest, pid, 0, ctx.now(), ctx.now()); !r) {
+            if (auto r = jobs_->enqueue(api::ServerJobKind::gog_ingest, pid, 0, now, now); !r) {
                 return retry("baza: " + r.error().message);
             }
         }
@@ -731,17 +787,6 @@ GogResult<api::JobsCreated> GogSync::sync(const api::GogSyncRequest& req) {
         return std::unexpected(api::ErrorCode::internal);
     }
     const std::int64_t next_check = now + (*days) * kDayMinutes * kMinuteMs;
-    if (!req.product_ids && ingest_ready_ && ingest_ready_()) {
-        const auto verified = store_.verify_completed();
-        if (verified && !*verified) {
-            const auto vid =
-                jobs_->enqueue(api::ServerJobKind::gog_verify, "", kFirstVerifyPriority, now, now);
-            if (!vid || !jobs_->raise_priority(*vid, kFirstVerifyPriority) || !jobs_->run_now(*vid, now)) {
-                return std::unexpected(api::ErrorCode::internal);
-            }
-            out.job_ids.push_back(*vid);
-        }
-    }
     const auto ids =
         jobs_->enqueue_batch(api::ServerJobKind::gog_check, targets, kManualCheckPriority, now, now);
     if (!ids) {

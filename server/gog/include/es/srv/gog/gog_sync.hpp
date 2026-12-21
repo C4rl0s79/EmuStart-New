@@ -34,10 +34,10 @@ public:
     static constexpr std::int64_t kMinCheckIntervalDays = 1;     // T-51: niezależnie od ustawień
     static constexpr std::int64_t kMinLibraryIntervalHours = 1;  // T-51
     static constexpr std::int64_t kTickMs = 60'000;
-    static constexpr std::size_t kMetaBatch = 10;   // metadane na jedną paczkę zadania
-    static constexpr std::size_t kMediaBatch = 10;  // gry na jedną paczkę grafik (5c-27)
-    static constexpr std::int64_t kMediaYieldMs =
-        30'000;  // faza grafik czeka, gdy inne zadanie jest do wykonania
+    static constexpr std::size_t kWorkers = 8;         // równoległe zapytania synchronizacji (GogGui, 5d-1)
+    static constexpr std::size_t kMetaBatch = 64;      // metadane na jedną paczkę zadania
+    static constexpr std::size_t kPlanBatch = 32;      // gry na jedną paczkę buildów i planu (5d-1)
+    static constexpr std::size_t kMediaBatch = 32;     // gry na jedną paczkę grafik (5c-27)
     static constexpr std::size_t kMaxSyncJobs = 1000;  // `JobsCreated.job_ids` maxItems
     static constexpr std::size_t kDueBatch = 1000;
 
@@ -45,9 +45,14 @@ public:
             std::function<std::int64_t()> now);
 
     [[nodiscard]] app::JobStep library_refresh(app::JobContext& ctx);
+    [[nodiscard]] app::JobStep library_plan(app::JobContext& ctx);
     [[nodiscard]] app::JobStep library_media(app::JobContext& ctx);
     [[nodiscard]] app::JobStep library_done(app::JobContext& ctx);
     [[nodiscard]] app::JobStep check(app::JobContext& ctx);
+    // Sprawdzenie jednej gry (buildy, plan, kolejka pobrania); `job_id` = zadanie `gog_check` (jego
+    // intencja), brak = synchronizacja (jak sprawdzenie okresowe).
+    [[nodiscard]] app::JobStep check_game(const std::string& pid, std::int64_t now,
+                                          std::optional<std::int64_t> job_id);
     // 5a-4: `gog_check` kolejkuje `gog_ingest` dla buildu `new`, gdy `ready()` (magazyn GOG istnieje).
     void set_ingest_ready(std::function<bool()> ready) { ingest_ready_ = std::move(ready); }
     // 5c-1c: zakłada magazyn GOG przy ręcznym POBIERZ (`GogIngest::prepare_store`).
@@ -75,10 +80,14 @@ public:
     // Po zmianie `gog.auto_download`: kolejkuje `gog_ingest` gier czekających z nowym buildem, które według
     // nowego trybu powinny się pobrać (jednorazowo; bez magazynu GOG nic).
     [[nodiscard]] infra::DbResult<void> apply_auto_download();
-    // Jedna reguła pobierania (`gog_check` i `apply_auto_download`): wybór administratora dla gry
-    // (`always` / `never`) przed trybem `gog.auto_download`.
+    // Jedna reguła pobierania (`gog_check` i `apply_auto_download`): tryb 0 („nic”) wyłącza każde pobieranie
+    // automatyczne (5d-3), także gier z wyborem `always`; poza tym wybór administratora dla gry (`always` /
+    // `never`) przed trybem `gog.auto_download`. Ręczne POBIERZ idzie inną drogą (`kDownloadCheckPriority`).
     [[nodiscard]] static bool auto_ingest(int mode, bool downloaded,
                                           const std::optional<std::string>& choice = std::nullopt) noexcept {
+        if (mode <= 0) {
+            return false;
+        }
         if (choice) {
             return *choice == "always";
         }

@@ -55,13 +55,23 @@ QString kind_label(const QString& kind) {
 }
 
 QString phase_label(const QString& phase) {
-    static const QHash<QString, QString> kLabels{
-        {"scan", "katalogi"},       {"content", "treść chunków"}, {"freeze", "przygotowanie listy"},
-        {"delete", "usuwanie"},     {"owned", "lista gier"},      {"meta", "dane gier"},
-        {"start", "przygotowanie"}, {"v1", "stary format"},       {"chunks", "dane"},
-        {"finish", "publikacja"},   {"extras", "dodatki"},        {"checking", "sprawdzanie"},
-        {"moving", "przenoszenie"}, {"cleaning", "sprzątanie"},   {"indexing", "kolejka gier"},
-        {"media", "grafiki"}};
+    static const QHash<QString, QString> kLabels{{"scan", "katalogi"},
+                                                 {"content", "treść chunków"},
+                                                 {"freeze", "przygotowanie listy"},
+                                                 {"delete", "usuwanie"},
+                                                 {"owned", "lista gier"},
+                                                 {"meta", "dane gier"},
+                                                 {"start", "przygotowanie"},
+                                                 {"v1", "stary format"},
+                                                 {"chunks", "dane"},
+                                                 {"finish", "publikacja"},
+                                                 {"extras", "dodatki"},
+                                                 {"checking", "sprawdzanie"},
+                                                 {"moving", "przenoszenie"},
+                                                 {"cleaning", "sprzątanie"},
+                                                 {"indexing", "kolejka gier"},
+                                                 {"media", "grafiki"},
+                                                 {"plan", "buildy i plan pobierania"}};
     return kLabels.value(phase, phase);
 }
 
@@ -338,8 +348,11 @@ public:
                              "brak — powstanie przy pierwszym POBIERZ albo przy przejęciu archiwum GogGui"));
             }
             if (auto e = client_->gog_extras_folder()) {
-                m.insert(QStringLiteral("extras"),
-                         e->path ? qs(*e->path) : QStringLiteral("nie wybrano — extras nie są pobierane"));
+                m.insert(
+                    QStringLiteral("extras"),
+                    e->path ? qs(*e->path)
+                            : QStringLiteral(
+                                  "nie wybrano — wybierz FOLDER EXTRAS…, inaczej extras nie będą pobierane"));
             }
             if (auto s = client_->settings()) {
                 const auto v = s->values.find("gog.auto_download");
@@ -612,7 +625,7 @@ QString AdminState::gogSyncText(bool check, int jobs, int status, const QString&
     if (!check) {
         return QStringLiteral("Pobieram listę gier GOG");
     }
-    return jobs == 0 ? QStringLiteral("Brak gier GOG do sprawdzenia — najpierw SYNCHRONIZUJ LISTĘ")
+    return jobs == 0 ? QStringLiteral("Brak gier GOG do sprawdzenia — najpierw SPRAWDŹ AKTUALIZACJE")
                      : QStringLiteral("Sprawdzam gry GOG: %1").arg(jobs);
 }
 
@@ -1304,7 +1317,8 @@ void AdminState::cancelGogChecks() {
         QVariantList kept;
         for (const QVariant& v : jobs_) {
             const QVariantMap m = v.toMap();
-            if (m.value(QStringLiteral("kind")).toString() == QStringLiteral("gog_check")) {
+            const QString kind = m.value(QStringLiteral("kind")).toString();
+            if (kind == QStringLiteral("gog_check") || kind == QStringLiteral("gog_library_refresh")) {
                 locally_cancelled_jobs_.insert(m.value(QStringLiteral("id")).toLongLong());
                 continue;
             }
@@ -1317,11 +1331,14 @@ void AdminState::cancelGogChecks() {
         [c = core_] {
             if (const auto list = c->client_->jobs()) {
                 for (const api::Job& j : *list) {
-                    if (j.kind == api::ServerJobKind::gog_check && j.state == api::ServerJobState::running) {
+                    if ((j.kind == api::ServerJobKind::gog_check ||
+                         j.kind == api::ServerJobKind::gog_library_refresh) &&
+                        j.state == api::ServerJobState::running) {
                         std::ignore = c->client_->job_action(j.id, api::ServerJobAction::cancel);
                     }
                 }
             }
+            std::ignore = c->client_->purge_jobs(true, api::ServerJobKind::gog_library_refresh);
             c->act(c->client_->purge_jobs(true, api::ServerJobKind::gog_check), {"jobs", "goggames", "gog"});
         },
         QStringLiteral("cancelGogChecks"));
