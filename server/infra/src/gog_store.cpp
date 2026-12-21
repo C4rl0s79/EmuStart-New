@@ -414,13 +414,27 @@ DbResult<void> GogStore::forget_ingest(std::string_view product_id) {
 }
 
 DbResult<bool> GogStore::reingest(std::string_view product_id) {
+    auto tx = db_->begin();
+    ES_TRY(tx);
     auto s = db_->prepare(
         "UPDATE gog_builds_seen SET state = 'new' WHERE product_id = ?1 AND os = 'windows' AND build_id = "
         "(SELECT current_build_id FROM gog_products WHERE product_id = ?1)");
     ES_TRY(s);
     ES_TRY(s->bind_text(1, product_id));
     ES_TRY(run(s));
-    return db_->changes() > 0;
+    const bool changed = db_->changes() > 0;
+    if (changed) {
+        // Audyt 5d: plan po pobraniu (0 do pobrania, `finish_ingest`) przestaje być prawdą — nieznany do
+        // następnego sprawdzenia; inaczej Aktualizacje pokazują naprawianą grę jako „na dysku (0 B)”.
+        auto p = db_->prepare(
+            "UPDATE gog_products SET plan_download_bytes = NULL, plan_reused_bytes = NULL WHERE product_id = "
+            "?1");
+        ES_TRY(p);
+        ES_TRY(p->bind_text(1, product_id));
+        ES_TRY(run(p));
+    }
+    ES_TRY(tx->commit());
+    return changed;
 }
 
 DbResult<void> GogStore::finish_ingest(std::string_view product_id, std::string_view build_id) {
