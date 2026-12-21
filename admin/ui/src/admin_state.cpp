@@ -1,6 +1,7 @@
 #include "es/admin/ui/admin_state.hpp"
 
 #include "es/api/events.hpp"
+#include "es/api/job_text.hpp"
 
 #include <QDateTime>
 #include <QHash>
@@ -37,42 +38,13 @@ QString when(std::int64_t ms) {
 
 // Pasek pracy: co robi zadanie (rodzaj i faza z events.md §4.7) po polsku.
 QString kind_label(const QString& kind) {
-    static const QHash<QString, QString> kLabels{{"gc", "Sprzątanie magazynu"},
-                                                 {"gog_library_refresh", "Odświeżanie listy gier GOG"},
-                                                 {"gog_check", "Sprawdzanie buildów GOG"},
-                                                 {"gog_ingest", "Pobieranie gry GOG"},
-                                                 {"gog_adopt", "Przejęcie archiwum GogGui"},
-                                                 {"gog_verify", "Sprawdzanie magazynu GOG"},
-                                                 {"rom_index", "Indeksowanie ROM-ów"},
-                                                 {"dat_load", "Wczytywanie bazy DAT"},
-                                                 {"emu_check", "Sprawdzanie emulatorów"},
-                                                 {"emu_ingest", "Pobieranie emulatora"},
-                                                 {"launchbox_sync", "Aktualizacja bazy LaunchBox"},
-                                                 {"media_fetch", "Pobieranie grafik"},
-                                                 {"description_resolve", "Pobieranie opisów gier"},
-                                                 {"client_release_check", "Sprawdzanie wersji klienta"}};
-    return kLabels.value(kind, kind);
+    const auto k = api::parse<api::ServerJobKind>(kind.toStdString());
+    return k ? QString::fromUtf8(api::job_kind_text(*k)) : kind;
 }
 
 QString phase_label(const QString& phase) {
-    static const QHash<QString, QString> kLabels{{"scan", "katalogi"},
-                                                 {"content", "treść chunków"},
-                                                 {"freeze", "przygotowanie listy"},
-                                                 {"delete", "usuwanie"},
-                                                 {"owned", "lista gier"},
-                                                 {"meta", "dane gier"},
-                                                 {"start", "przygotowanie"},
-                                                 {"v1", "stary format"},
-                                                 {"chunks", "dane"},
-                                                 {"finish", "publikacja"},
-                                                 {"extras", "dodatki"},
-                                                 {"checking", "sprawdzanie"},
-                                                 {"moving", "przenoszenie"},
-                                                 {"cleaning", "sprzątanie"},
-                                                 {"indexing", "kolejka gier"},
-                                                 {"media", "grafiki"},
-                                                 {"plan", "buildy i plan pobierania"}};
-    return kLabels.value(phase, phase);
+    const std::string p = phase.toStdString();
+    return QString::fromUtf8(api::job_phase_text(p));
 }
 
 // Systemy korzenia ROM-ów i foldery nierozpoznane (6b-4) w jednej kolumnie panelu.

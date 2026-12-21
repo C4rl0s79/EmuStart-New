@@ -1,9 +1,11 @@
 // Wykonawca zadań w tle: paczki, wznowienie od punktu kontrolnego, błędy obsługi (ADR 0016).
+#include "es/api/job_text.hpp"
 #include "es/srv/app/jobs.hpp"
 #include "es/srv/infra/migrations.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <optional>
 #include <stdexcept>
 #include <string>
 
@@ -109,4 +111,49 @@ TEST_CASE("Scheduler: tick nie dubluje, kolejny termin po interwale z jitterem",
     REQUIRE(second.has_value());
     CHECK(second->id != first->id);
     CHECK(second->next_run_at >= done_at + kHour * 9 / 10);
+}
+
+TEST_CASE("JobExecutor 5d-4: activity pokazuje biezacy krok (rodzaj, cel, faza, postep), potem nic",
+          "[fast][jobs]") {
+    Database db = migrated();
+    JobStore store(db);
+    JobExecutor exec(store);
+    std::optional<JobActivity> seen;
+    exec.on(ServerJobKind::rom_index, [&](JobContext& ctx) {
+        REQUIRE(ctx.set_progress(3, 4, "scan").has_value());
+        seen = exec.activity();
+        return JobStep{JobOutcome::done, {}};
+    });
+    CHECK_FALSE(exec.activity().has_value());
+    REQUIRE(store.enqueue(ServerJobKind::rom_index, "7", 0, 0, 0).has_value());
+    REQUIRE(exec.run_one(1).value().has_value());
+    REQUIRE(seen.has_value());
+    CHECK(seen->kind == ServerJobKind::rom_index);
+    CHECK(seen->target == "7");
+    CHECK(seen->phase == "scan");
+    CHECK(seen->done == 3);
+    CHECK(seen->total == 4);
+    CHECK_FALSE(exec.activity().has_value());
+    CHECK(es::api::job_kind_text(ServerJobKind::rom_index) == "Indeksowanie ROM-ów");
+    CHECK(es::api::job_phase_text("scan") == "katalogi");
+    CHECK(es::api::job_phase_text("nieznana") == "nieznana");
+
+    // Kolejna paczka zadania: przed `set_progress` widać postęp poprzedniej (bez znikania fazy).
+    std::optional<JobActivity> at_start;
+    exec.on(ServerJobKind::gc, [&](JobContext& ctx) {
+        at_start = exec.activity();
+        if (ctx.checkpoint("n").value()) {
+            return JobStep{JobOutcome::done, {}};
+        }
+        REQUIRE(ctx.set_checkpoint("n", "1").has_value());
+        REQUIRE(ctx.set_progress(1, 2, "delete").has_value());
+        return JobStep{JobOutcome::more, {}};
+    });
+    REQUIRE(store.enqueue(ServerJobKind::gc, "", 0, 2, 2).has_value());
+    REQUIRE(exec.run_one(3).value().has_value());
+    REQUIRE(exec.run_one(4).value().has_value());
+    REQUIRE(at_start.has_value());
+    CHECK(at_start->phase == "delete");
+    CHECK(at_start->done == 1);
+    CHECK(at_start->total == 2);
 }
