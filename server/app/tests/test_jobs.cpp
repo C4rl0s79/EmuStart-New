@@ -137,4 +137,23 @@ TEST_CASE("JobExecutor 5d-4: activity pokazuje biezacy krok (rodzaj, cel, faza, 
     CHECK(es::api::job_kind_text(ServerJobKind::rom_index) == "Indeksowanie ROM-ów");
     CHECK(es::api::job_phase_text("scan") == "katalogi");
     CHECK(es::api::job_phase_text("nieznana") == "nieznana");
+
+    // Kolejna paczka zadania: przed `set_progress` widać postęp poprzedniej (bez znikania fazy).
+    std::optional<JobActivity> at_start;
+    exec.on(ServerJobKind::gc, [&](JobContext& ctx) {
+        at_start = exec.activity();
+        if (ctx.checkpoint("n").value()) {
+            return JobStep{JobOutcome::done, {}};
+        }
+        REQUIRE(ctx.set_checkpoint("n", "1").has_value());
+        REQUIRE(ctx.set_progress(1, 2, "delete").has_value());
+        return JobStep{JobOutcome::more, {}};
+    });
+    REQUIRE(store.enqueue(ServerJobKind::gc, "", 0, 2, 2).has_value());
+    REQUIRE(exec.run_one(3).value().has_value());
+    REQUIRE(exec.run_one(4).value().has_value());
+    REQUIRE(at_start.has_value());
+    CHECK(at_start->phase == "delete");
+    CHECK(at_start->done == 1);
+    CHECK(at_start->total == 2);
 }

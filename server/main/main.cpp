@@ -8,6 +8,7 @@
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/signal_set.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <csignal>
@@ -55,6 +56,7 @@ public:
             return;
         }
 #endif
+        active_ = true;
         thread_ = std::jthread([&server, &stopping](const std::stop_token& st) {
             static constexpr std::string_view kFrames = "|/-\\";
             std::size_t frame = 0;
@@ -67,7 +69,9 @@ public:
                 line += stopping.load() ? (what ? "zatrzymywanie — czekam na koniec kroku: " + *what
                                                 : std::string("zatrzymywanie…"))
                                         : what.value_or("bezczynny");
-                const std::size_t len = line.size();
+                // Długość w znakach (punkty kodowe UTF-8), nie w bajtach: tyle kolumn czyści następna linia.
+                const auto len = static_cast<std::size_t>(std::ranges::count_if(
+                    line, [](char c) { return (static_cast<unsigned char>(c) & 0xC0U) != 0x80U; }));
                 if (len < last) {
                     line.append(last - len, ' ');  // dociera do końca poprzedniej, dłuższej linii
                 }
@@ -83,8 +87,11 @@ public:
     StatusLine(StatusLine&&) = delete;
     StatusLine& operator=(StatusLine&&) = delete;
     ~StatusLine() = default;  // jthread: zatrzymanie i dołączenie
+    // Linia działa (wyjście to konsola); inaczej komunikaty idą zwykłymi wierszami.
+    [[nodiscard]] bool active() const noexcept { return active_; }
 
 private:
+    bool active_ = false;
     std::jthread thread_;
 };
 
@@ -243,6 +250,9 @@ int run(const std::vector<std::filesystem::path>& args) {
             write_ui_log("loadFromModule(EsAdmin, AdminMain): rootObjects empty");
         }
         stopping.store(true);
+        if (!status->active()) {
+            std::cout << "es-server: zatrzymywanie\n" << std::flush;
+        }
         (*server)->stop();
         status.reset();
         std::cout << "es-server: zatrzymany\n";
@@ -263,6 +273,9 @@ int run(const std::vector<std::filesystem::path>& args) {
     sigset.async_wait([](const boost::system::error_code&, int) {});
     signals_io.run();
     stopping.store(true);
+    if (!status->active()) {
+        std::cout << "es-server: zatrzymywanie\n" << std::flush;
+    }
     (*server)->stop();
     status.reset();
     std::cout << "es-server: zatrzymany\n";
@@ -277,6 +290,7 @@ int run(const std::vector<std::filesystem::path>& args) {
 
 #ifdef _WIN32
 int wmain(int argc, wchar_t** argv) {
+    SetConsoleOutputCP(CP_UTF8);  // polskie znaki, „—” i „…” w oknie serwera (jak es-admin-cli)
     try {
         std::vector<std::filesystem::path> args(argv + 1, argv + argc);  // NOLINT(*-pointer-arithmetic)
         return run(args);

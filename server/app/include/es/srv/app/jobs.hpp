@@ -45,9 +45,12 @@ struct JobActivity {
 
 class ActivityBoard {
 public:
-    void begin(api::ServerJobKind kind, std::string target) {
+    // Postęp z poprzedniej paczki zadania (z `jobs`), żeby linia stanu nie gubiła fazy do pierwszego
+    // `set_progress` kolejnej paczki.
+    void begin(api::ServerJobKind kind, std::string target, std::string phase = {}, std::int64_t done = 0,
+               std::int64_t total = 0) {
         const std::lock_guard lock(mu_);
-        now_ = JobActivity{kind, std::move(target), {}, 0, 0};
+        now_ = JobActivity{kind, std::move(target), std::move(phase), done, total};
     }
     void progress(std::string_view phase, std::int64_t done, std::int64_t total) {
         const std::lock_guard lock(mu_);
