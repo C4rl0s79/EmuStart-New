@@ -426,8 +426,11 @@ DbResult<bool> GogStore::reingest(std::string_view product_id) {
 DbResult<void> GogStore::finish_ingest(std::string_view product_id, std::string_view build_id) {
     auto tx = db_->begin();
     ES_TRY(tx);
+    // Plan po pobraniu (5d-10): nic do pobrania, całość ponownie użyta — bez tego „Do pobrania” pokazywało
+    // rozmiar sprzed pobrania aż do następnej synchronizacji.
     auto p = db_->prepare(
-        "UPDATE gog_products SET current_build_id = ?2, last_error = NULL WHERE product_id = ?1");
+        "UPDATE gog_products SET current_build_id = ?2, last_error = NULL, plan_download_bytes = 0, "
+        "plan_reused_bytes = COALESCE(plan_total_bytes, plan_reused_bytes) WHERE product_id = ?1");
     ES_TRY(p);
     ES_TRY(p->bind_text(1, product_id));
     ES_TRY(p->bind_text(2, build_id));
