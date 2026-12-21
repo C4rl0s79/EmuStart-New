@@ -5,6 +5,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 6b-5 — indeksowanie ROM-ów bez sum kontrolnych (2026-12-21)
+
+Decyzja użytkownika (2026-12-21): ROM-y w korzeniach są już sprawdzone narzędziem do DAT (RomManager), a EmustartNXT
+i stary EmuStart rozpoznawały wersje, płyty, duplikaty i tłumaczenia po nazwach, bez sum i bez DAT. Czytanie ~7 TB
+na sumy nic tu nie daje.
+- `rom_index`: jeden korzeń na krok zadania — szybki skan (listing katalogów, gry, systemy, hardlinki), bez fazy sum
+  kontrolnych; `hash_root_batch` usunięte. Obiekty zostają `changed` bez sum.
+- Sumy jednego pliku — przy jego pierwszym pobraniu przez klienta (część „serwowanie ROM-ów” etapu 6b, jeszcze
+  niezrobiona). DatIndex/RDB wypisane z planu 6b (`docs/plan/ETAPY.md`).
+- Panel: znika faza „sumy kontrolne” w postępie indeksowania.
+
+Czego NIE dotyka: reguł rozpoznawania gier i systemów (6b-4), hardlinków, `hash_file_once` (zostaje do serwowania),
+GOG, klienta. Ryzyko: plik zmieniony bez zmiany daty i rozmiaru nie zostanie wykryty przy skanie.
+
+**Wykonanie (2026-12-21):** `ctest -L fast` 763/764 — jedyny błąd to `AdminClient: przejecie archiwum GogGui` tylko
+lokalnie (katalog tymczasowy na innym dysku niż dane serwera; przejęcie wymaga jednego woluminu), w CI przechodzi;
+test skanu: bez sum, hardlink jednym obiektem; QML 56/56; linty bez uwag. Nie sprawdzono na `E:\EMU_ROMS`.
+
 ### Plan: 6b-4 — szybki skan ROM-ów jak w EmustartNXT, sumy w tle, zamykanie serwera (2026-12-20)
 
 Zgłoszenie użytkownika: indeksowanie `ROMS\ROMS` (44 447 plików, ~7 TB) trwa 2 dni, panel pokazuje „0,0 MB z

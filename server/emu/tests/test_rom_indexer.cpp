@@ -105,7 +105,7 @@ std::int64_t count(es::db::Database& db, es::db::Sql sql) {
 
 }  // namespace
 
-TEST_CASE("6b-4: szybki skan - hardlink jednym obiektem, bez sum, potem sumy w paczkach",
+TEST_CASE("6b-5: szybki skan - hardlink jednym obiektem, bez czytania plikow i bez sum",
           "[fast][server][emu]") {
     const Tree t("es-rom-scan-hardlink");
     t.file("mame/mslug.zip", "arcade-rom-payload");
@@ -139,21 +139,14 @@ TEST_CASE("6b-4: szybki skan - hardlink jednym obiektem, bez sum, potem sumy w p
     // mame i fbneo to dwie gry (różne systemy), ten sam plik
     CHECK(count(db, "SELECT COUNT(*) FROM games WHERE source='emu' AND deleted=0") == 2);
 
-    const auto h = hash_root_batch(db, 1, 0, 1500);
-    REQUIRE(h.has_value());
-    CHECK(h->objects == 1);
-    CHECK(h->bytes_total == h->bytes_done);
-    const auto h2 = hash_root_batch(db, 1, 2000, 1600);
-    REQUIRE(h2.has_value());
-    CHECK(h2->finished);
-    CHECK(count(db, "SELECT COUNT(*) FROM file_objects WHERE state='ok' AND sha256 IS NOT NULL") == 1);
+    CHECK(count(db, "SELECT COUNT(*) FROM file_objects WHERE sha256 IS NOT NULL") == 0);  // 6b-5: bez sum
 
     // Drugi skan bez zmian: nic nowego do policzenia.
     const auto s2 = scan_rom_root(db, 1, t.dir, systems, 2000);
     REQUIRE(s2.has_value());
     CHECK(s2->objects_new == 0);
     CHECK(s2->objects_changed == 0);
-    CHECK(count(db, "SELECT COUNT(*) FROM file_objects WHERE state='ok'") == 1);
+    CHECK(count(db, "SELECT COUNT(*) FROM file_objects WHERE state='changed'") == 1);
 
     // Zniknięcie plików: gry usunięte z biblioteki, obiekt `missing`.
     fs::remove(t.dir / "mame" / "mslug.zip");
