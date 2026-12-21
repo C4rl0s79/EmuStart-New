@@ -9,13 +9,16 @@
 #include <boost/asio/signal_set.hpp>
 
 #include <atomic>
+#include <chrono>
 #include <csignal>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 #ifdef ES_SERVER_EMBEDDED_ADMIN
@@ -40,6 +43,50 @@ Q_IMPORT_QML_PLUGIN(EsAdminPlugin)
 #endif
 
 namespace {
+
+// Linia stanu w oknie serwera (5d-4): co robi zadanie w tle, z obracającą się kreską, żeby było widać, że
+// serwer pracuje; przy zamykaniu — na co czeka. Tylko gdy wyjście to konsola (nie plik ani potok).
+class StatusLine {
+public:
+    StatusLine(const es::srv::main::Server& server, const std::atomic<bool>& stopping) {
+#ifdef _WIN32
+        DWORD mode = 0;
+        if (GetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE), &mode) == 0) {
+            return;
+        }
+#endif
+        thread_ = std::jthread([&server, &stopping](const std::stop_token& st) {
+            static constexpr std::string_view kFrames = "|/-\\";
+            std::size_t frame = 0;
+            std::size_t last = 0;
+            while (!st.stop_requested()) {
+                const auto what = server.activity_text();
+                std::string line;
+                line += kFrames[frame++ % kFrames.size()];
+                line += ' ';
+                line += stopping.load() ? (what ? "zatrzymywanie — czekam na koniec kroku: " + *what
+                                                : std::string("zatrzymywanie…"))
+                                        : what.value_or("bezczynny");
+                const std::size_t len = line.size();
+                if (len < last) {
+                    line.append(last - len, ' ');  // dociera do końca poprzedniej, dłuższej linii
+                }
+                last = len;
+                std::cout << '\r' << line << std::flush;
+                std::this_thread::sleep_for(std::chrono::milliseconds(250));
+            }
+            std::cout << '\n' << std::flush;
+        });
+    }
+    StatusLine(const StatusLine&) = delete;
+    StatusLine& operator=(const StatusLine&) = delete;
+    StatusLine(StatusLine&&) = delete;
+    StatusLine& operator=(StatusLine&&) = delete;
+    ~StatusLine() = default;  // jthread: zatrzymanie i dołączenie
+
+private:
+    std::jthread thread_;
+};
 
 std::filesystem::path self_exe_path() {
 #ifdef _WIN32
@@ -163,6 +210,9 @@ int run(const std::vector<std::filesystem::path>& args) {
     for (const auto& ep : (*server)->bound()) {
         std::cout << "nasłuch " << ep << '\n';
     }
+    std::atomic<bool> stopping{false};
+    std::optional<StatusLine> status;
+    status.emplace(**server, stopping);
 
 #ifdef ES_SERVER_EMBEDDED_ADMIN
     if (!headless) {
@@ -192,8 +242,10 @@ int run(const std::vector<std::filesystem::path>& args) {
         } else {
             write_ui_log("loadFromModule(EsAdmin, AdminMain): rootObjects empty");
         }
-        std::cout << "es-server: zatrzymywanie\n";
+        stopping.store(true);
         (*server)->stop();
+        status.reset();
+        std::cout << "es-server: zatrzymany\n";
         server->reset();
         if (restart_requested.load()) {
             spawn_self();
@@ -210,8 +262,10 @@ int run(const std::vector<std::filesystem::path>& args) {
 #endif
     sigset.async_wait([](const boost::system::error_code&, int) {});
     signals_io.run();
-    std::cout << "es-server: zatrzymywanie\n";
+    stopping.store(true);
     (*server)->stop();
+    status.reset();
+    std::cout << "es-server: zatrzymany\n";
     server->reset();
     if (restart_requested.load()) {
         spawn_self();

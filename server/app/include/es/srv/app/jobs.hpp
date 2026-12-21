@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <mutex>
 #include <optional>
 #include <random>
 #include <string>
@@ -32,11 +33,50 @@ struct JobStep {
     domain::UnixMs delay_ms = 0;  // dla `more`: następna paczka najwcześniej po tym czasie (bramka dysku)
 };
 
+// Co wykonawca robi teraz (okno serwera, 5d-4): rodzaj, cel, faza i postęp bieżącego kroku zadania. Czytane
+// z innego wątku niż pętla zadań.
+struct JobActivity {
+    api::ServerJobKind kind = api::ServerJobKind::gc;
+    std::string target;
+    std::string phase;
+    std::int64_t done = 0;
+    std::int64_t total = 0;
+};
+
+class ActivityBoard {
+public:
+    void begin(api::ServerJobKind kind, std::string target) {
+        const std::lock_guard lock(mu_);
+        now_ = JobActivity{kind, std::move(target), {}, 0, 0};
+    }
+    void progress(std::string_view phase, std::int64_t done, std::int64_t total) {
+        const std::lock_guard lock(mu_);
+        if (now_) {
+            now_->phase = phase;
+            now_->done = done;
+            now_->total = total;
+        }
+    }
+    void end() {
+        const std::lock_guard lock(mu_);
+        now_.reset();
+    }
+    [[nodiscard]] std::optional<JobActivity> current() const {
+        const std::lock_guard lock(mu_);
+        return now_;
+    }
+
+private:
+    mutable std::mutex mu_;
+    std::optional<JobActivity> now_;
+};
+
 // Widok zadania dla obsługi: punkty kontrolne i postęp bieżącego zadania.
 class JobContext {
 public:
-    JobContext(infra::JobStore& store, const infra::JobRecord& job, domain::UnixMs now) noexcept
-        : store_(&store), job_(&job), now_(now) {}
+    JobContext(infra::JobStore& store, const infra::JobRecord& job, domain::UnixMs now,
+               ActivityBoard* board = nullptr) noexcept
+        : store_(&store), job_(&job), now_(now), board_(board) {}
 
     [[nodiscard]] const infra::JobRecord& job() const noexcept { return *job_; }
     [[nodiscard]] domain::UnixMs now() const noexcept { return now_; }
@@ -60,6 +100,9 @@ public:
     // (SPECIFICATION: co robi, postęp, kiedy skończy). `total` = 0 tylko, gdy nieznany.
     [[nodiscard]] infra::DbResult<void> set_progress(std::int64_t done, std::int64_t total,
                                                      std::string_view phase = {}) {
+        if (board_ != nullptr) {
+            board_->progress(phase, done, total);
+        }
         return store_->set_progress(job_->id, done, total, phase, now_);
     }
 
@@ -67,6 +110,7 @@ private:
     infra::JobStore* store_;
     const infra::JobRecord* job_;
     domain::UnixMs now_;
+    ActivityBoard* board_;
 };
 
 using JobHandler = std::function<JobStep(JobContext&)>;
@@ -80,9 +124,12 @@ public:
     // Jedna paczka najbliższego zadania. Zwraca zadanie po wykonaniu albo nullopt, gdy nic nie czeka. Wyjątek
     // obsługi = błąd przejściowy (zadanie nie ginie); brak obsługi rodzaju = błąd trwały.
     [[nodiscard]] infra::DbResult<std::optional<infra::JobRecord>> run_one(domain::UnixMs now);
+    // Bieżący krok zadania (nullopt = nic się nie wykonuje).
+    [[nodiscard]] std::optional<JobActivity> activity() const { return board_.current(); }
 
 private:
     infra::JobStore* store_;
+    ActivityBoard board_;
     std::map<api::ServerJobKind, JobHandler> handlers_;
 };
 

@@ -1,5 +1,6 @@
 #include "es/srv/main/server.hpp"
 
+#include "es/api/job_text.hpp"
 #include "es/common/error_text.hpp"
 #include "es/common/path.hpp"
 #include "es/common/version.hpp"
@@ -657,6 +658,25 @@ void Server::stop() noexcept {
 
 std::vector<boost::asio::ip::tcp::endpoint> Server::bound() const {
     return impl_->server->bound();
+}
+
+std::optional<std::string> Server::activity_text() const {
+    const auto a = impl_ ? impl_->executor.activity() : std::nullopt;
+    if (!a) {
+        return std::nullopt;
+    }
+    std::string out(api::job_kind_text(a->kind));
+    if (!a->target.empty()) {
+        out += ' ' + a->target;
+    }
+    if (!a->phase.empty()) {
+        out += " — ";
+        out += api::job_phase_text(a->phase);
+    }
+    if (a->total > 0) {
+        out += ' ' + std::to_string(std::clamp<std::int64_t>(a->done * 100 / a->total, 0, 100)) + '%';
+    }
+    return out;
 }
 
 const std::string& Server::server_id() const noexcept {

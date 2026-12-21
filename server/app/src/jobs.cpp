@@ -30,8 +30,10 @@ infra::DbResult<std::optional<infra::JobRecord>> JobExecutor::run_one(domain::Un
     const auto it = handlers_.find(job.kind);
     JobStep step{JobOutcome::fatal, "brak obsługi zadania"};
     if (it != handlers_.end()) {
-        JobContext ctx(*store_, job, now);
+        board_.begin(job.kind, job.target);
+        JobContext ctx(*store_, job, now, &board_);
         step = run_handler(it->second, ctx);
+        board_.end();
     }
     infra::DbResult<bool> applied = false;
     switch (step.outcome) {
