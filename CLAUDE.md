@@ -4,10 +4,10 @@ Projekt C++ client–server.
 
 ## Stack
 
-- Serwer: C++20/23 + Boost.Asio + Boost.Beast + SQLite
+- Serwer: C++23 + Boost.Asio + Boost.Beast + SQLite
 - Klient: C++ + Qt 6 / QML
 - Build: CMake + vcpkg
-- Testy: CTest + Catch2/GoogleTest
+- Testy: CTest + Catch2
 - CI: GitHub Actions
 
 ## Zasady
