@@ -19,6 +19,7 @@
 #include <charconv>
 #include <chrono>
 #include <cstring>
+#include <format>
 #include <fstream>
 #include <future>
 #include <iostream>
@@ -156,6 +157,41 @@ infra::ContentResult<void> hash_files(const infra::ContentStore& store, std::siz
         return std::unexpected(infra::ContentError{infra::ContentErrc::io_error, "zapis files.bin"});
     }
     return {};
+}
+
+using Clock = std::chrono::steady_clock;
+
+std::int64_t ns_between(Clock::time_point a, Clock::time_point b) {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(b - a).count();
+}
+
+std::string seconds(std::int64_t ns) {
+    return std::format("{:.1f} s", static_cast<double>(ns) / 1e9);
+}
+
+// Pomiar 5d-6: jedna linia na paczkę w oknie serwera. Czasy wątków to sumy z `kParallel` wątków.
+struct BatchStats {
+    std::uint64_t chunks = 0;
+    std::uint64_t bytes = 0;
+    std::int64_t net_ns = 0;
+    std::int64_t verify_ns = 0;
+    std::int64_t write_ns = 0;
+};
+
+void log_batch(const std::string& pid, const BatchStats& p, std::int64_t wall_ns, std::int64_t wait_ns) {
+    const double mb = static_cast<double>(p.bytes) / 1e6;
+    const std::string rate =
+        std::format("{:.0f} MB/s", wall_ns > 0 ? mb / (static_cast<double>(wall_ns) / 1e9) : 0.0);
+    std::cerr << "es-server: GOG " << pid << ": paczka " << p.chunks << " chunkow, "
+              << static_cast<std::uint64_t>(mb) << " MB w " << seconds(wall_ns) << " (" << rate
+              << "); watki: siec " << seconds(p.net_ns) << ", weryfikacja " << seconds(p.verify_ns)
+              << ", zapis " << seconds(p.write_ns) << "; czekanie na skroty poprzedniej paczki "
+              << seconds(wait_ns) << '\n';
+}
+
+void log_hash(const std::string& pid, std::int64_t ns, bool background) {
+    std::cerr << "es-server: GOG " << pid << ": skroty paczki " << (background ? "w tle " : "") << seconds(ns)
+              << '\n';
 }
 
 }  // namespace
@@ -1034,7 +1070,10 @@ std::optional<JobStep> GogIngest::ensure(const std::string& pid, const std::vect
                 net::PublicRequest req;
                 req.connection_group = pid;  // utrzymane połączenia tylko w obrębie jednej gry
                 req.url = base + "/" + *galaxy_path(hex);
+                const auto t0 = Clock::now();
                 auto res = cdn_(req);
+                const auto t1 = Clock::now();
+                progress.net_ns += ns_between(t0, t1);
                 if (!res || res->result_int() != 200) {
                     continue;
                 }
@@ -1044,17 +1083,22 @@ std::optional<JobStep> GogIngest::ensure(const std::string& pid, const std::vect
                     return f;
                 }
                 auto ok = infra::ContentStore::verify_gog_chunk(as_u8(res->body()), c.md5c, c.size, c.md5);
+                const auto t2 = Clock::now();
+                progress.verify_ns += ns_between(t1, t2);
                 if (!ok) {
                     f.error = api::ErrorCode::unsupported_format;
                     f.what = "chunk " + hex + ": " + ok.error().message;
                     return f;
                 }
-                if (!store_->write_gog_chunk(c.md5c, as_u8(res->body()))) {
+                const bool written = store_->write_gog_chunk(c.md5c, as_u8(res->body())).has_value();
+                progress.write_ns += ns_between(t2, Clock::now());
+                if (!written) {
                     f.error = api::ErrorCode::internal;
                     f.what = "zapis chunka " + hex;
                     return f;
                 }
                 progress.got += c.csize;
+                ++progress.count;
                 f.chunk = *ok;
                 return f;
             }
@@ -1164,6 +1208,7 @@ JobStep GogIngest::chunks(app::JobContext& ctx, const std::string& pid) {
                                            static_cast<std::int64_t>(all_bytes), "chunks");
         });
     };
+    const auto batch_start = Clock::now();
     std::map<ChunkKey, infra::StoredChunk> known;
     for (const auto& [owner, chunks] : want) {
         if (auto failed = ensure(pid, chunks, known, owner, progress)) {
@@ -1273,9 +1318,14 @@ JobStep GogIngest::chunks(app::JobContext& ctx, const std::string& pid) {
             }
         }
     }
+    const auto downloaded = Clock::now();
     if (auto prev = join_pending(ctx.job().id); !prev) {
         return retry("chunki: " + prev.error().message);
     }
+    log_batch(pid,
+              {progress.count.load(), progress.got.load(), progress.net_ns.load(), progress.verify_ns.load(),
+               progress.write_ns.load()},
+              ns_between(batch_start, downloaded), ns_between(downloaded, Clock::now()));
     if (end < total) {
         std::vector<infra::ChunkLease> leases;
         for (const HashIn& f : files) {
@@ -1285,13 +1335,19 @@ JobStep GogIngest::chunks(app::JobContext& ctx, const std::string& pid) {
         }
         pending_ = Pending{ctx.job().id, end,
                            std::async(std::launch::async, [store = store_, files = std::move(files), results,
-                                                           leases = std::move(leases)] {
-                               return hash_files(*store, kParallel, files, results);
+                                                           leases = std::move(leases), pid] {
+                               const auto t0 = Clock::now();
+                               auto r = hash_files(*store, kParallel, files, results);
+                               log_hash(pid, ns_between(t0, Clock::now()), true);
+                               return r;
                            })};
-    } else if (auto written =
-                   app::DbLock::unlocked([&] { return hash_files(*store_, kParallel, files, results); });
-               !written) {
-        return retry("chunki: " + written.error().message);
+    } else {
+        const auto t0 = Clock::now();
+        auto written = app::DbLock::unlocked([&] { return hash_files(*store_, kParallel, files, results); });
+        log_hash(pid, ns_between(t0, Clock::now()), false);
+        if (!written) {
+            return retry("chunki: " + written.error().message);
+        }
     }
     if (auto r = ctx.set_progress(static_cast<std::int64_t>(end_bytes), static_cast<std::int64_t>(all_bytes),
                                   "chunks");
