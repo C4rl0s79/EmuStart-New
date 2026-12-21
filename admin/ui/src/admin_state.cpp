@@ -71,8 +71,7 @@ QString phase_label(const QString& phase) {
                                                  {"cleaning", "sprzątanie"},
                                                  {"indexing", "kolejka gier"},
                                                  {"media", "grafiki"},
-                                                 {"plan", "buildy i plan pobierania"},
-                                                 {"hash", "sumy kontrolne"}};
+                                                 {"plan", "buildy i plan pobierania"}};
     return kLabels.value(phase, phase);
 }
 
@@ -93,7 +92,6 @@ QString systems_text(const std::vector<std::string>& systems, const std::vector<
 bool in_bytes(const QString& kind, const QString& phase) {
     static const QStringList kBytes{"emu_ingest", "client_release_check"};
     return kBytes.contains(kind) ||
-           (kind == QStringLiteral("rom_index") && phase == QStringLiteral("hash")) ||
            (kind == QStringLiteral("gog_ingest") && phase == QStringLiteral("chunks"));
 }
 
