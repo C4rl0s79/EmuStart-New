@@ -118,9 +118,15 @@ public:
     // Lista gier GOG (panel): posiadane `kind = game`, alfabetycznie, najwyżej `limit`.
     [[nodiscard]] DbResult<std::vector<GogGameRow>> games(std::size_t limit);
 
-    // Grafiki GOG (5b-6): adres już zapisanej grafiki danego rodzaju; `has_logo` = gra ma logo (5c-27).
-    [[nodiscard]] DbResult<std::optional<std::string>> media_url(std::string_view product_id,
-                                                                 api::MediaKind kind);
+    // Grafiki GOG (5b-6): już zapisana grafika danego rodzaju (adres GOG, `media.id`, `media.sha256`);
+    // `has_logo` = gra ma logo (5c-27).
+    struct MediaRef {
+        std::string url;
+        std::int64_t media_id = 0;
+        std::vector<std::byte> sha256;
+    };
+    [[nodiscard]] DbResult<std::optional<MediaRef>> media_ref(std::string_view product_id,
+                                                              api::MediaKind kind);
     [[nodiscard]] DbResult<void> set_media_url(std::string_view product_id, api::MediaKind kind,
                                                std::string_view url, std::int64_t media_id);
     [[nodiscard]] DbResult<bool> has_logo(std::string_view product_id);

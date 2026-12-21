@@ -21,6 +21,20 @@ wyjściu do pliku lub potoku jej nie ma).
 
 **Wykonanie (2026-12-21):** `ctest -L fast` 764/765 (nowy test `activity`; jedyny błąd: przejęcie GogGui tylko
 lokalnie — ramdysk), QML 56/56, linty bez uwag. Nie sprawdzono na żywo wyglądu linii w oknie serwera.
+### Plan: 5d-2 — grafika GOG pobierana raz (2026-12-21)
+
+Zgłoszenie użytkownika: czy grafiki GOG nie są pobierane dwa razy. Są: synchronizacja zapisuje grafiki
+niepobranej gry (`prefetch_media`, `gog_media`), a przy pierwszym pobraniu gry `GogLibrary::fetch_image` widzi ten
+sam adres, ale gra nie ma jeszcze grafiki domyślnej — i pobiera oraz dekoduje ją ponownie (`add` tylko nie
+duplikował treści w magazynie).
+- `GogStore::media_ref` (adres, `media.id`, skrót) zamiast `media_url`; przy tym samym adresie gra dostaje zapisaną
+  grafikę przez `MediaStore::link` (domyślna), okładka — jej skrót, bez sieci i `es-imgdec`.
+
+Czego NIE dotyka: grafik z innym adresem (nowa wersja grafiki w GOG — pobierana jak dotąd), grafik ręcznych,
+klienta.
+
+**Wykonanie (2026-12-21):** test `GogLibrary` (synchronizacja → pierwsze pobranie gry: 3 pobrania grafik, nie 6),
+`ctest -L fast` 763/764 (jedyny błąd: przejęcie GogGui tylko lokalnie — katalog tymczasowy na innym dysku).
 ### Plan: 5d-3 — „wyłącz auto-pobieranie” naprawdę wyłącza (2026-12-21)
 
 Zgłoszenie użytkownika: po „WYŁĄCZ AUTO-POBIERANIE” przycisk znika, a gry dalej dostają zadania pobierania;

@@ -446,6 +446,7 @@ TEST_CASE("GogLibrary grafiki 5c-27: gra niepobrana dostaje grafiki przy synchro
 
     const auto id = f.lib.ensure_game("1000001", "Gra GOG").value();  // pierwsze pobranie
     REQUIRE(f.lib.refresh("1000001", id).has_value());
+    CHECK(img.fetches == 3);  // grafiki z synchronizacji: bez drugiego pobrania i dekodowania
     CHECK(f.media.game_media(id).value().size() == 3);  // grafiki z synchronizacji związane z grą
     CHECK(*f.library.find_game(id).value()->cover_sha256 == es::crypto::sha256(std::string("okladka")));
     CHECK(f.media.read(*f.media.gog_logo("1000001").value()).value() == "logo");
