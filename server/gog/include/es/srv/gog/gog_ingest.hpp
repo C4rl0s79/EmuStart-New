@@ -115,6 +115,12 @@ private:
         std::atomic<std::int64_t> net_ns{0};
         std::atomic<std::int64_t> verify_ns{0};
         std::atomic<std::int64_t> write_ns{0};
+        // Czas zegarowy paczki (5d-12): secure_link, faza równoległa, czekanie na blokadę bazy, zapis do
+        // bazy.
+        std::int64_t link_ns = 0;
+        std::int64_t parallel_ns = 0;
+        std::int64_t relock_ns = 0;
+        std::int64_t record_ns = 0;
     };
     [[nodiscard]] std::optional<app::JobStep> ensure(const std::string& pid,
                                                      const std::vector<CdnChunk>& want,

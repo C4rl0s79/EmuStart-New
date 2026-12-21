@@ -5,6 +5,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5d-12 — rozbicie czasu paczki pobierania w logu (2026-12-21)
+
+Pomiar po 5d-11 (16 połączeń): ~55 MB/s przy łączu 870 Mb/s (~108 MB/s); wątki zajęte tylko w 60–73% w dużych
+paczkach, w małych 3–37% — stały narzut kilku sekund na paczkę (np. 8 chunków, 24 MB w 4,2 s). Przed zmianą trzeba
+wiedzieć, gdzie: linia `paczka` dostaje czasy zegarowe — `link` (secure_link do GOG), `rownolegle` (pobieranie),
+`czekanie na baze` (powrót blokady bazy po fazie równoległej, gdy inne zadania jej używają), `zapis w bazie`
+(rekordy chunków). Bez zmiany działania.
+
 ### Plan: 5d-11 — 16 połączeń pobierania GOG i log etapów gry (2026-12-21)
 
 Pomiar z logu serwera (2026-12-21, 73 min, 150 GB, 26 gier): średnio 42 MB/s; czas wątków — sieć ~79%,
