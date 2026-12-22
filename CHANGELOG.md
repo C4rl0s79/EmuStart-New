@@ -5,6 +5,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5d-24 — kontener małych plików GOG czytany raz (2026-12-23)
+
+Zgłoszenie użytkownika: przy grach z tysiącami małych plików pobieranie spada do 1–3 MB/s, a dysk z grami mocno pracuje.
+Log serwera: paczki po kilkanaście chunków trwają 7–8 s przy poniżej 1 s zmierzonych etapów.
+
+- Przyczyna w kodzie: każda paczka (do 1024 plików) czyta z dysku i rozpakowuje od nowa cały kontener małych plików (do
+  256 MiB), choć zrobiła to poprzednia. Ostatni rozpakowany kontener zostaje w pamięci do końca pobierania gry.
+- Linia paczki w logu dostaje czas „kontenery”, bo tej części pomiar dotąd nie obejmował.
+
+**Nie zmieniam:** układu magazynu, bazy, sprawdzania sum ani zapisu chunków.
+
+**Wykonanie (2026-12-23):** jak w planie; `ctest -L fast` 807/807. Nowy test usuwa plik kontenera po pierwszej paczce: na
+starym kodzie pobieranie się zatrzymuje, na nowym kończy. Zysku na prawdziwym serwerze jeszcze nie zmierzono.
+
 ### Plan: 6b-14 — bez serwera tylko zainstalowane gry (2026-12-22)
 
 Decyzja użytkownika: bez połączenia klient ma pokazywać tylko gry zainstalowane na tym komputerze, a Deck zawsze.

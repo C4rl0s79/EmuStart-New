@@ -163,6 +163,14 @@ private:
     GogTransport cdn_;
     std::function<std::int64_t()> now_;
     std::optional<Work> work_;  // stan bieżącego zadania między paczkami
+    // Ostatni rozpakowany kontener SFC (do `kMaxSfcBytes`): depot z tysiącami małych plików ma go w każdej
+    // paczce. Kluczem są SHA-256 części, więc kontener innej gry nie pasuje.
+    struct OpenSfc {
+        std::vector<crypto::Sha256Digest> parts;
+        std::vector<std::uint8_t> data;
+        crypto::Sha256Digest id{};
+    };
+    std::optional<OpenSfc> open_sfc_;
     // Skróty plików poprzedniej paczki liczone w tle (zapis do `files.bin` zadania `job`, pliki do `end`).
     struct Pending {
         std::int64_t job = 0;
