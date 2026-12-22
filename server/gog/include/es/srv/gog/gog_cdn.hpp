@@ -166,9 +166,6 @@ struct V1Unit {
 // większy niż `kV1Span` sam (pobierany kilkoma zapytaniami).
 [[nodiscard]] std::vector<V1Unit> v1_units(std::vector<V1Key> keys);
 
-// Kawałek treści skompresowany zlib (poziom 6, jak GogGui); puste = błąd zlib.
-[[nodiscard]] std::vector<std::uint8_t> deflate_chunk(std::span<const std::uint8_t> data);
-
 // ------------------------------------------------------------------------------- zależności (5a-7)
 inline constexpr std::string_view kDependencyMetaBase =
     "https://gog-cdn-fastly.gog.com/content-system/v2/dependencies/meta/";

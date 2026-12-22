@@ -27,6 +27,15 @@ TEST_CASE("6b-5: allowlista hostow, version_jump i SavestateRules (ADR 0004/0017
     CHECK(dm.state == es::api::EmulatorReleaseState::pending_approval);
     CHECK(dm.hold_reason == es::api::ReleaseHoldReason::manual_policy);
 
+    // Pierwsza wersja (decyzja 2026-12-22): MAME czeka, reguła `manual` innego emulatora nie blokuje.
+    CHECK(evaluate_release(mame, "", "0.260", "", "").state ==
+          es::api::EmulatorReleaseState::pending_approval);
+    EmulatorDef cemu;
+    cemu.family = es::api::EmulatorFamily::cemu;
+    CHECK(evaluate_release(cemu, "", "2.0", "", "").state == es::api::EmulatorReleaseState::approved);
+    CHECK(evaluate_release(cemu, "2.0", "2.1", "", "").hold_reason ==
+          es::api::ReleaseHoldReason::manual_policy);
+
     // PCSX2 major_minor (ps2states.py).
     EmulatorDef pcsx2;
     pcsx2.id = "pcsx2";

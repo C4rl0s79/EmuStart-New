@@ -26,6 +26,7 @@ Nowe wydanie emulatora, także rolling (DuckStation, RPCS3, Vita3K), ma trafiać
   | pozostałe | `manual`, dopóki reguła nie zostanie potwierdzona na dwóch kolejnych wydaniach | – | – |
 
 - **Algorytm (`emu_check`, po weryfikacji źródła z ADR 0004):**
+  0. (dopisek 2026-12-22, decyzja użytkownika) pierwsza pobrana wersja emulatora (brak wcześniejszej w kanale) jest zatwierdzana automatycznie, poza MAME — nie ma jeszcze zapisów, które mogłaby zepsuć; kolejne według punktów 1 i dalszych. FBNeo (rdzeń): pierwsza wersja od razu, następne czekają.
   1. polityka `manual` albo rodzina MAME/FBNeo → `pending_approval`, `hold_reason = manual_policy`;
   2. skok wersji ponad próg (T-25) → `pending_approval`, `version_jump`;
   3. reguła daje wartość dla starego i nowego wydania i `compare` = zgodne → `approved` → commit do `current` od razu (bez opóźnienia);

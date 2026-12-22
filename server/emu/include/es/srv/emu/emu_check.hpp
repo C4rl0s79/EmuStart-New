@@ -33,6 +33,22 @@ struct EmuCheckResult {
     std::string outcome;  // np. „nowe wydanie, czeka na zatwierdzenie”, „bez zmian”, „odrzucone: …”
 };
 
+// Biblioteka obrazów .ipf (Amiga) traktowana jak rdzeń: `core:capsimg:stable` (EmustartNXT `CAPSIMG_REPO`).
+inline constexpr std::string_view kCapsimg = "capsimg";
+inline constexpr std::string_view kRetroarchInfoUrl =
+    "https://buildbot.libretro.com/assets/frontend/info.zip";
+inline constexpr std::string_view kCapsimgRepo = "FrodeSolheim/capsimg";
+
+[[nodiscard]] api::ReleaseChannel release_channel(const EmulatorDef& emulator) noexcept;
+[[nodiscard]] std::string core_package_id(std::string_view core);
+// `<dir>/<pozycja>[/<wersja>]` z nazwami bezpiecznymi dla dysku.
+[[nodiscard]] std::filesystem::path download_dir(const std::filesystem::path& dir, std::string_view item,
+                                                 std::string_view version);
+[[nodiscard]] std::expected<crypto::Sha256Digest, std::string> sha256_file(const std::filesystem::path& file);
+// Wersja `current` pakietu (`release.label`) albo pusta.
+[[nodiscard]] std::expected<std::string, std::string> package_label(db::Database& db,
+                                                                    std::string_view package_id);
+
 // Najnowsze wydanie pozycji u wydawcy (sieć przez `net.send`).
 [[nodiscard]] std::expected<LatestRelease, std::string> latest_release(const EmuNet& net,
                                                                        const EmulatorDef* emulator,

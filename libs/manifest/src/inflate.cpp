@@ -157,4 +157,14 @@ MResult<std::vector<std::uint8_t>> verify_chunk(const Chunk& chunk, std::span<co
     return data;
 }
 
+std::vector<std::uint8_t> deflate_chunk(std::span<const std::uint8_t> data) {
+    uLongf len = compressBound(static_cast<uLong>(data.size()));
+    std::vector<std::uint8_t> out(len);
+    if (compress2(out.data(), &len, data.data(), static_cast<uLong>(data.size()), 6) != Z_OK) {
+        return {};
+    }
+    out.resize(len);
+    return out;
+}
+
 }  // namespace es::manifest

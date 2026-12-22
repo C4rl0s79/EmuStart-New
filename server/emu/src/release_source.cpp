@@ -73,6 +73,10 @@ std::expected<std::vector<NeededItem>, std::string> needed_items(db::Database& d
             }
         }
     }
+    // Amiga: capsimg (obrazy .ipf) razem z rdzeniem PUAE (EmustartNXT `plan`).
+    if (const auto puae = cores.find("puae"); puae != cores.end()) {
+        cores["capsimg"] = puae->second;
+    }
     std::vector<NeededItem> out;
     if (!cores.empty()) {
         std::set<std::string> all;

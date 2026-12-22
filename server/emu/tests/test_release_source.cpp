@@ -110,6 +110,11 @@ TEST_CASE(
     CHECK(has("", "snes9x"));         // alternatywa SNES dla wyboru na koncie
     CHECK_FALSE(has("dolphin", ""));  // brak gier GameCube/Wii
     CHECK_FALSE(has("mame", ""));
+    CHECK_FALSE(has("", "capsimg"));  // bez Amigi
+    REQUIRE(db->execute("INSERT INTO rom_variants(id, game_id, system_id, name) VALUES (4, 1, 'amiga', 'D')")
+                .has_value());
+    const auto amiga = needed_items(*db, *emus).value();
+    CHECK(std::ranges::contains(amiga, std::string("capsimg"), &NeededItem::core));
 }
 
 TEST_CASE(
@@ -170,7 +175,7 @@ TEST_CASE(
     const auto first = check_item(*db, *emus, net, dir, duck, 1000);
     REQUIRE(first.has_value());
     CHECK(first->version == "v1");
-    CHECK(first->outcome.starts_with("nowe wydanie"));
+    CHECK(first->outcome == "nowe wydanie, zatwierdzone");  // pierwsza wersja (6b-8c)
     CHECK(hits[asset_url] == 1);
     auto row =
         db->prepare("SELECT version, verified_by FROM emulator_releases WHERE emulator_id = 'duckstation'");

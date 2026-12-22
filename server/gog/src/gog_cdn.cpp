@@ -9,7 +9,6 @@
 #include "es/srv/infra/content_store.hpp"
 
 #include <boost/json.hpp>
-#include <zlib.h>
 
 #include <algorithm>
 #include <array>
@@ -728,16 +727,6 @@ std::vector<V1Unit> v1_units(std::vector<V1Key> keys) {
         units.push_back({gid, {{off, size}}});
     }
     return units;
-}
-
-std::vector<std::uint8_t> deflate_chunk(std::span<const std::uint8_t> data) {
-    uLongf len = compressBound(static_cast<uLong>(data.size()));
-    std::vector<std::uint8_t> out(len);
-    if (compress2(out.data(), &len, data.data(), static_cast<uLong>(data.size()), 6) != Z_OK) {
-        return {};
-    }
-    out.resize(len);
-    return out;
 }
 
 // ------------------------------------------------------------------------------- zależności (5a-7)
