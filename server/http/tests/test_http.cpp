@@ -914,6 +914,42 @@ TEST_CASE("API 6b-6: runtime/packages (RuntimeSet/ETag), games/runtime?variant, 
           "emu:nes:0123456789abcdef");
     CHECK(call_rt(bhttp::verb::get, "/api/v1/games/10/runtime").result_int() == 422);  // numer z bazy
 
+    // GET /api/v1/games/{id}: wersje i wybór konta.
+    const auto details = [&] {
+        const Response r = call_rt(bhttp::verb::get, "/api/v1/games/emu:nes:0123456789abcdef");
+        REQUIRE(r.result() == bhttp::status::ok);
+        return es::api::parse_game_details(r.body()).value();
+    };
+    REQUIRE(details().variants.size() == 2);
+    CHECK(details().variants[0].package == "rom:101");
+    CHECK(details().variants[0].is_default);
+    CHECK_FALSE(details().variant_choice.has_value());
+
+    // GET /api/v1/packages/rom:<id>/index: 404 bez plików, 202 z postępem, 409 po błędzie, gotowy → zwykła
+    // trasa (tu brak wersji = 404).
+    es::srv::emu::RomState state;
+    std::int64_t asked = 0;
+    rt_disp.set_rom_packages([&](std::int64_t variant) -> std::expected<es::srv::emu::RomState, std::string> {
+        asked = variant;
+        return state;
+    });
+    const auto rom_index = [&] { return call_rt(bhttp::verb::get, "/api/v1/packages/rom:101/index"); };
+    CHECK(rom_index().result_int() == 404);
+    CHECK(asked == 101);
+    state = {es::srv::emu::RomReadiness::preparing, 5, 20, {}};
+    const Response wait = rom_index();
+    CHECK(wait.result_int() == 202);
+    CHECK(wait[bhttp::field::retry_after] == "2");
+    CHECK(boost::json::parse(wait.body()).as_object().at("done").to_number<int>() == 5);
+    CHECK(boost::json::parse(wait.body()).as_object().at("total").to_number<int>() == 20);
+    state = {es::srv::emu::RomReadiness::failed, 0, 0, "plik gra.nes: niedostępny"};
+    CHECK(rom_index().result_int() == 409);
+    state = {es::srv::emu::RomReadiness::ready, 0, 0, {}};
+    CHECK(rom_index().result_int() == 404);
+    asked = 0;
+    CHECK(call_rt(bhttp::verb::get, "/api/v1/packages/gog:101/index").result_int() == 404);
+    CHECK(asked == 0);
+
     // PUT /api/v1/me/games/{id}/variant: 400, 422, 404, 200 (wybór) i 200 (null).
     CHECK(call_rt(bhttp::verb::put, "/api/v1/me/games/emu:nes:0123456789abcdef/variant", "{").result_int() ==
           400);
@@ -926,6 +962,8 @@ TEST_CASE("API 6b-6: runtime/packages (RuntimeSet/ETag), games/runtime?variant, 
     CHECK(call_rt(bhttp::verb::put, "/api/v1/me/games/emu:nes:0123456789abcdef/variant",
                   R"({"variant_id":102})")
               .result_int() == 200);
+    CHECK(details().variant_choice == 102);
+    CHECK(details().variants[0].is_default);  // domyślna według preferencji, nie wyboru
     CHECK(call_rt(bhttp::verb::put, "/api/v1/me/games/emu:nes:0123456789abcdef/variant",
                   R"({"variant_id":null})")
               .result_int() == 200);

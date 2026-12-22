@@ -205,7 +205,9 @@ public:
                                                 std::span<const std::uint8_t> stored);
     // Kanoniczne bajty EsManifest; każdy chunk musi już być w magazynie i być opisany tak, jak jest zapisany
     // (`size`, `csize`, `comp`; inaczej `invalid`). Zwraca SHA-256 dokumentu.
-    [[nodiscard]] ContentResult<crypto::Sha256Digest> put_manifest(std::string_view canonical);
+    // `root_files`: pliki pakietu `rom:` zostają w korzeniu, więc ich chunków nie ma w `chunks` (ADR 0021).
+    [[nodiscard]] ContentResult<crypto::Sha256Digest> put_manifest(std::string_view canonical,
+                                                                   bool root_files = false);
     // Kanoniczne bajty EsIndex pakietu `package_id`; każdy manifest jednostki musi już być w magazynie i
     // zgadzać się z wpisem indeksu (R3-02). Tworzy pakiet (gdy nowy), wersję `staging`, `version_units` i
     // ChunkSet wersji. Ten sam indeks drugi raz zwraca istniejącą wersję.
@@ -223,6 +225,13 @@ public:
     [[nodiscard]] ContentResult<void> match_stored(std::vector<manifest::File>& files);
     // Lokalizacja chunka do serwowania; nullopt = brak.
     [[nodiscard]] ContentResult<std::optional<StoredChunk>> find_chunk(const crypto::Sha256Digest& sha);
+    // Manifest wersji z jedną jednostką (pakiety `rom:`).
+    [[nodiscard]] ContentResult<manifest::EsManifest> single_manifest(domain::Id version_id);
+    // Chunk pliku `path` wersji ROM-u `variant_id` w korzeniu; nullopt = pliku nie ma albo ma już inną treść
+    // niż `file_sha256` z manifestu.
+    [[nodiscard]] ContentResult<std::optional<StoredChunk>> find_rom_chunk(
+        domain::Id variant_id, std::string_view path, const crypto::Sha256Digest& file_sha256,
+        const manifest::Chunk& chunk);
     // ChunkSet wersji (plik sprawdzony z SHA-256 z bazy).
     [[nodiscard]] ContentResult<ChunkSet> chunk_set(domain::Id version_id);
 

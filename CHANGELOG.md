@@ -5,6 +5,33 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 6b-10b — wersje gry z ROM-ów i pakiety `rom:` (2026-12-22)
+
+Różnice EmustartNXT ↔ EmuStart-New:
+- NXT `catalog.variants` daje pod grą listę wersji i tłumaczeń z etykietą; tu szczegóły gry ich nie mają — **przenoszę**
+  (nazwa, regiony, języki, tagi, tłumaczenie, płyty, rozmiar, ukryta, domyślna, wybór konta).
+- NXT chowa wersje z grup `HIDE_GROUPS` według ustawienia profilu; tu ta sama reguła co przy wyborze domyślnej wersji.
+- NXT wysyła plik ROM-u wprost z dysku serwera. Tu pakiet `rom:<wersja>`, też bez kopiowania plików (ADR 0021).
+- Etykieta wersji arcade (klony z MAME) — 6b-10c.
+
+**Zmieniam:**
+- `GET /games/{id}`: `variants` i `me.variant_id` dla gier z ROM-ów.
+- `GET /packages/rom:<id>/index`: pakiet powstaje przy pierwszym żądaniu (sumy całej kolekcji liczyłyby się dniami).
+  Do tego czasu `202` z postępem w bajtach; potem zwykły indeks. Zadanie `rom_index` z celem `variant:<id>`, paczki po
+  ok. 2 s, przed innymi zadaniami.
+- Położenie chunka wynika z manifestu wersji i plików wersji w bazie, bez wierszy w `chunks` (ADR 0021). Zmieniony plik →
+  404 i nowa wersja pakietu przy następnym żądaniu; po skanie serwer sam odświeża pakiety zmienionych gier.
+- Numer usuniętej wersji nie jest używany drugi raz, więc `rom:<id>` nie wskaże innej gry.
+
+**Nie zmieniam:** schematu bazy, plików ROM-ów (tylko odczyt), klienta poza odczytem nowych pól (instalacja: 6b-11),
+odpowiedzi `/games/{id}/runtime` (6b-11), rozpoznawania z DAT (CRC32 i SHA-1 nie są liczone).
+
+**Testy:** pakiet z kilku plików i chunków, hardlink, brak przygotowania drugi raz, zmieniony plik, zniknięty plik,
+błąd z przerwą przed ponowieniem, numer wersji po usunięciu, trasy 202/200/404, lista wersji i ukryte, DTO.
+
+**Wykonanie (2026-12-22):** jak w planie. `ctest -L fast`: 787/787. Nie sprawdzone na działającym serwerze z dużym obrazem
+płyty: pierwsze pobranie gry czeka, aż serwer raz przeczyta jej pliki.
+
 ### Plan: 6b-10a — gry z ROM-ów widoczne dla klientów (2026-12-22)
 
 Różnice EmustartNXT ↔ EmuStart-New (cały 6b-10):

@@ -2155,11 +2155,85 @@ ParseResult<std::vector<DescriptionBlock>> parse_description_blocks(std::string_
                                                     [](const json::value& v) { return read_blocks(v, ""); });
 }
 
+namespace {
+
+bool valid_rom_region(std::string_view s) noexcept {
+    const auto alpha = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); };
+    return s.size() >= 2 && s.size() <= 32 && alpha(s.front()) &&
+           std::ranges::all_of(s, [&](char c) { return alpha(c) || c == ' '; });
+}
+
+bool valid_rom_package(std::string_view s) noexcept {
+    return valid_package_id(PackageKind::rom, s);
+}
+
+RomVariant read_rom_variant(const json::value& v, const std::string& ptr) {
+    Scope o(v, ptr,
+            {"id", "package", "name", "regions", "languages", "revision", "tags", "translation", "serial",
+             "discs", "size", "verified", "hidden", "is_default"});
+    RomVariant out;
+    out.id = o->id("id");
+    out.package = o->str("package", valid_rom_package, "id pakietu");
+    out.name = o->str("name", valid_title, "name");
+    out.regions =
+        read_unique_strings(o->child("regions"), child_pointer(ptr, "regions"), 16, valid_rom_region);
+    out.languages =
+        read_unique_strings(o->child("languages"), child_pointer(ptr, "languages"), 32, valid_language_tag);
+    out.tags = o->array("tags", 12, [](const json::value& e, const std::string& p) {
+        const auto tag =
+            e.is_string() ? parse<RomVariantTag>(std::string_view{e.get_string()}) : std::nullopt;
+        if (!tag) {
+            invalid(p, "nieznana wartość wyliczenia");
+        }
+        return *tag;
+    });
+    if (const json::value* t = o->find("translation")) {
+        Scope s(*t, child_pointer(ptr, "translation"), {"lang"});
+        out.translation_lang = s->str("lang", valid_language_tag, "lang");
+        s.done();
+    }
+    out.discs = o->small_int("discs", 1, 16);
+    out.size = o->unix_ms("size");  // liczba bajtów ≥ 0 w zakresie id
+    out.verified = o->find("verified") != nullptr && o->boolean_value("verified");
+    out.hidden = o->boolean("hidden");
+    out.is_default = o->boolean("is_default");
+    o.done();
+    return out;
+}
+
+json::array variants_value(const std::vector<RomVariant>& items) {
+    json::array out;
+    for (const RomVariant& v : items) {
+        json::array tags;
+        for (const RomVariantTag t : v.tags) {
+            tags.emplace_back(to_string(t));
+        }
+        json::object o{{"id", v.id},
+                       {"package", v.package},
+                       {"name", v.name},
+                       {"regions", strings_value(v.regions)},
+                       {"languages", strings_value(v.languages)},
+                       {"tags", std::move(tags)},
+                       {"discs", v.discs},
+                       {"size", v.size},
+                       {"verified", v.verified},
+                       {"hidden", v.hidden},
+                       {"is_default", v.is_default}};
+        if (v.translation_lang) {
+            o["translation"] = json::object{{"lang", *v.translation_lang}};
+        }
+        out.push_back(std::move(o));
+    }
+    return out;
+}
+
+}  // namespace
+
 ParseResult<GameDetails> parse_game_details(std::string_view body) noexcept {
     return parse_dto<GameDetails>(body, kMaxResponseBody, [](const json::value& v) {
         Scope o(v, "",
                 {"id", "source", "system_id", "title", "sort_title", "year", "rev", "ext", "meta",
-                 "description", "media", "packages", "languages", "dlcs"});
+                 "description", "media", "packages", "languages", "dlcs", "variants", "me"});
         GameDetails out;
         out.id = o->str("id", valid_game_key, "id");
         out.source = o->enum_of<GameSource>("source");
@@ -2213,6 +2287,14 @@ ParseResult<GameDetails> parse_game_details(std::string_view body) noexcept {
         std::ranges::sort(sorted);
         if (std::ranges::adjacent_find(sorted) != sorted.end()) {
             invalid("/languages", "powtórzone elementy");
+        }
+        if (o->present("variants")) {
+            out.variants = o->array("variants", kMaxGameVariants, read_rom_variant);
+        }
+        if (const json::value* me = o->find("me")) {
+            Scope s(*me, "/me", {"variant_id"});
+            out.variant_choice = s->id_opt("variant_id");
+            s.done();
         }
         o.done();
         return out;
@@ -2445,6 +2527,11 @@ std::string to_json(const GameDetails& v) {
                                         {"source", std::string(to_string(v.description->source))},
                                         {"lang", v.description->lang},
                                         {"ref_state", std::string(to_string(v.description->ref_state))}};
+    }
+    if (!v.variants.empty()) {
+        o["variants"] = variants_value(v.variants);
+        o["me"] =
+            json::object{{"variant_id", v.variant_choice ? json::value(*v.variant_choice) : json::value()}};
     }
     return dump(o);
 }

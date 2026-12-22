@@ -271,9 +271,29 @@ struct MediaRef {
     friend bool operator==(const MediaRef&, const MediaRef&) = default;
 };
 
+inline constexpr std::size_t kMaxGameVariants = 512;
+
+// Wersja gry z ROM-ów (ADR 0021), pakiet `rom:<id>`.
+struct RomVariant {
+    std::int64_t id = 0;
+    std::string package;
+    std::string name;
+    std::vector<std::string> regions;             // ≤ 16
+    std::vector<std::string> languages;           // ≤ 32
+    std::vector<RomVariantTag> tags;              // unikalne
+    std::optional<std::string> translation_lang;  // tłumaczenie fanowskie; `und` = język nieznany
+    int discs = 1;                                // 1..16
+    std::int64_t size = 0;
+    bool verified = false;
+    bool hidden = false;
+    bool is_default = false;
+
+    friend bool operator==(const RomVariant&, const RomVariant&) = default;
+};
+
 // `GET /games/{id}`. `packages` i `dlcs` są w JSON zawsze (puste), dopóki nie powstaną ścieżki pakietów (3c)
-// i GOG (5a); parser odrzuca niepuste, bo ich elementów ten DTO jeszcze nie opisuje. `variants` i `me`
-// dochodzą z ROM-ami (Etap 4).
+// i GOG (5a); parser odrzuca niepuste, bo ich elementów ten DTO jeszcze nie opisuje. `variants` i
+// `me.variant_id` tylko dla gier z ROM-ów.
 struct GameDetails {
     std::string id;  // klucz gry
     GameSource source = GameSource::gog;
@@ -285,8 +305,10 @@ struct GameDetails {
     std::optional<GameExt> ext;
     std::optional<GameMeta> meta;
     std::optional<GameDescription> description;
-    std::vector<MediaRef> media;         // ≤ kMaxGameMedia
-    std::vector<std::string> languages;  // unikalne, ≤ 64
+    std::vector<MediaRef> media;                 // ≤ kMaxGameMedia
+    std::vector<std::string> languages;          // unikalne, ≤ 64
+    std::vector<RomVariant> variants;            // najlepsza dla konta pierwsza, ≤ kMaxGameVariants
+    std::optional<std::int64_t> variant_choice;  // `me.variant_id`: wybór konta
 
     friend bool operator==(const GameDetails&, const GameDetails&) = default;
 };

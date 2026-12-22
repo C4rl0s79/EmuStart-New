@@ -12,6 +12,7 @@ es_add_library(es_srv_emu
     src/release_source.cpp
     src/release_verifier.cpp
     src/rom_indexer.cpp
+    src/rom_package.cpp
     src/rom_rules.cpp
     src/runtime_service.cpp
   PUBLIC_LINK
@@ -33,6 +34,7 @@ es_add_library(es_srv_emu
     tests/test_release_bios.cpp
     tests/test_release_source.cpp
     tests/test_rom_indexer.cpp
+    tests/test_rom_package.cpp
     tests/test_runtime_service.cpp)
 
 if(ES_BUILD_TESTS)

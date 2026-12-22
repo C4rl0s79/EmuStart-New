@@ -391,6 +391,37 @@ std::string runtime_json(std::string_view key, const emu::GameRuntimeInfo& rt) {
     return boost::json::serialize(j);
 }
 
+// Pakiet `rom:` jeszcze niegotowy: odpowiedź dla klienta; nullopt = gotowy.
+std::optional<Response> rom_not_ready(const Dispatcher::RomPackageState& state_of, std::string_view package) {
+    package.remove_prefix(package.find(':') + 1);
+    std::int64_t variant = 0;
+    const auto [end, ec] = std::from_chars(package.data(), package.data() + package.size(), variant);
+    if (ec != std::errc{} || end != package.data() + package.size()) {
+        return problem(ErrorCode::not_found);  // id poprawne, ale poza zakresem numerów bazy
+    }
+    const auto state = state_of(variant);
+    if (!state) {
+        return problem(ErrorCode::internal, state.error());
+    }
+    switch (state->readiness) {
+        case emu::RomReadiness::ready:
+            return std::nullopt;
+        case emu::RomReadiness::missing:
+            return problem(ErrorCode::not_found, "brak plików tej wersji gry na serwerze");
+        case emu::RomReadiness::failed:
+            return problem(ErrorCode::conflict, state->error);
+        case emu::RomReadiness::preparing:
+            break;
+    }
+    Response res =
+        json_response(bhttp::status::accepted,
+                      boost::json::serialize(boost::json::object{
+                          {"state", "preparing"}, {"done", state->done}, {"total", state->total}}));
+    res.set(bhttp::field::retry_after, "2");
+    res.set(bhttp::field::cache_control, "no-store");
+    return res;
+}
+
 std::string prefs_json(const emu::UserEmuPrefs& prefs) {
     boost::json::array regions;
     for (const auto& r : prefs.rom_regions) {
@@ -656,14 +687,27 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
             if (!key || !api::valid_game_key(*key)) {
                 return problem(ErrorCode::validation_failed, "id");
             }
-            const auto details = games_->details(*key);
+            auto details = games_->details(*key);
             if (!details) {
                 return problem(details.error());
             }
             if (!*details) {
                 return problem(ErrorCode::not_found);
             }
-            return with_etag(req, api::to_json(**details));
+            api::GameDetails out = std::move(**details);
+            if (out.source == api::GameSource::emu && emu_db_ != nullptr) {
+                const auto gid = games_->resolve(*key);
+                if (!gid || !*gid) {
+                    return problem(ErrorCode::internal);
+                }
+                auto variants = emu::list_game_variants(*emu_db_, principal->user.id, **gid);
+                if (!variants) {
+                    return problem(ErrorCode::internal, variants.error());
+                }
+                out.variants = std::move(variants->items);
+                out.variant_choice = variants->chosen;
+            }
+            return with_etag(req, api::to_json(out));
         }
         case api::RouteId::getMedia: {
             constexpr int kMediaPerMinute = 600;
@@ -733,6 +777,11 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
             const auto pkg = decode_once(m->param("pkg").value_or(""));
             if (!pkg) {
                 return problem(ErrorCode::validation_failed, "pkg");
+            }
+            if (rom_state_ && api::package_kind_of(*pkg) == api::PackageKind::rom) {
+                if (auto wait = rom_not_ready(rom_state_, *pkg)) {
+                    return std::move(*wait);
+                }
             }
             const auto hex = packages_->current_index(*pkg);
             if (!hex) {

@@ -120,6 +120,15 @@ TEST_CASE("6b-6: list_runtime_packages, user_prefs, variant_choice i resolve_gam
     empty_prefs.prefer_translation = true;
     REQUIRE(put_user_emu_prefs(*db, 1, empty_prefs).has_value());
     CHECK(resolve_game_runtime(*db, 1, 10)->variant_id == 101);  // ukryty pomijany bez show_hidden_variants
+    CHECK(list_game_variants(*db, 1, 10)->items.size() == 2);
+    REQUIRE(set_game_variant_choice(*db, 1, 10, 103).has_value());  // wybrany ukryty jest na liście
+    const auto with_chosen = list_game_variants(*db, 1, 10);
+    REQUIRE(with_chosen->items.size() == 3);
+    CHECK(with_chosen->chosen == 103);
+    CHECK(with_chosen->items[0].is_default);
+    CHECK(with_chosen->items[2].hidden);
+    CHECK(with_chosen->items[2].translation_lang == "pl");
+    REQUIRE(set_game_variant_choice(*db, 1, 10, std::nullopt).has_value());
 
     empty_prefs.show_hidden_variants = true;
     empty_prefs.rom_languages = {"pl"};

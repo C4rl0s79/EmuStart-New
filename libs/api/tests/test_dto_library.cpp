@@ -139,6 +139,20 @@ TEST_CASE("DTO round-trip: GameDetails pelne i minimalne, odrzucenia", "[fast][d
                  2160,
                  false,
                  {MediaVariant::orig, MediaVariant::w1920}}};
+    d.variants = {RomVariant{.id = 7,
+                             .package = "rom:7",
+                             .name = "Gra (Europe) [T-Pl]",
+                             .regions = {"Europe"},
+                             .languages = {"en"},
+                             .tags = {RomVariantTag::translation, RomVariantTag::beta},
+                             .translation_lang = "pl",
+                             .discs = 2,
+                             .size = 5'000'000'000,
+                             .verified = false,
+                             .hidden = true,
+                             .is_default = true}};
+    CHECK(parse_game_details(to_json(d)).value() == d);  // `me.variant_id` = null
+    d.variant_choice = 7;
     const std::string json = to_json(d);
     INFO(json);
     const auto full = parse_game_details(json);
@@ -151,6 +165,9 @@ TEST_CASE("DTO round-trip: GameDetails pelne i minimalne, odrzucenia", "[fast][d
         REQUIRE(at != std::string::npos);
         return t.replace(at, from.size(), to);
     };
+    CHECK_FALSE(parse_game_details(replace("\"rom:7\"", "\"gog:7\"")).has_value());
+    CHECK_FALSE(parse_game_details(replace("[\"Europe\"]", "[\"E1\"]")).has_value());
+    CHECK_FALSE(parse_game_details(replace("\"discs\":2,\"size\"", "\"discs\":17,\"size\"")).has_value());
     CHECK_FALSE(parse_game_details(replace("\"image/webp\"", "\"image/gif\"")).has_value());
     CHECK_FALSE(parse_game_details(replace("[\"orig\",\"w1920\"]", "[\"orig\",\"orig\"]")).has_value());
     CHECK_FALSE(parse_game_details(replace("\"w\":600", "\"w\":0")).has_value());

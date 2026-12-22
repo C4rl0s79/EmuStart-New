@@ -23,6 +23,7 @@
 #include "es/srv/emu/emulator_admin.hpp"
 #include "es/srv/emu/release_verifier.hpp"
 #include "es/srv/emu/rom_indexer.hpp"
+#include "es/srv/emu/rom_package.hpp"
 #include "es/srv/gog/gog_api.hpp"
 #include "es/srv/gog/gog_auth.hpp"
 #include "es/srv/gog/gog_ingest.hpp"
@@ -107,6 +108,8 @@ struct InBackground {
 
 constexpr std::int64_t kGcIntervalMs = 24LL * 60 * 60 * 1000;
 constexpr std::ptrdiff_t kConcurrentHashes = 2;
+constexpr int kRomRequestPriority = 100;  // klient czeka na grę
+constexpr milliseconds kRomStep{2'000};   // paczka liczenia sum: zamknięcie serwera czeka najwyżej tyle
 
 std::int64_t system_now() {
     return std::chrono::duration_cast<milliseconds>(std::chrono::system_clock::now().time_since_epoch())
@@ -244,6 +247,7 @@ struct Server::Impl {
     infra::JobStore jobs;
     app::JobExecutor executor;
     app::Scheduler scheduler;
+    std::unique_ptr<emu::RomPackager> rom_packager;
     std::unique_ptr<http::Dispatcher> dispatcher;
     std::unique_ptr<http::EventHub> hub;
     // GOG (ADR 0001): klient HTTPS z allowlistą hostów GOG i logowanie serwera.
@@ -315,6 +319,16 @@ struct Server::Impl {
             http::ServerIdentity{server_id, cfg.name, std::string(common::kVersion), tls.spki_sha256,
                                  cfg.hosts},
             [this] { return now(); }, &db);
+        rom_packager = std::make_unique<emu::RomPackager>(db, content);
+        dispatcher->set_rom_packages(
+            [this](std::int64_t variant) -> std::expected<emu::RomState, std::string> {
+                auto state = rom_packager->state(variant, now());
+                if (state && state->readiness == emu::RomReadiness::preparing &&
+                    !enqueue_rom(variant, kRomRequestPriority)) {
+                    return std::unexpected("zlecenie przygotowania gry: baza");
+                }
+                return state;
+            });
         hub = std::make_unique<http::EventHub>(*auth, library_store, http::EventHubOptions{},
                                                [this] { return now(); });
         hub->set_jobs(&jobs);  // postęp zadań dla panelu lokalnego
@@ -405,8 +419,12 @@ struct Server::Impl {
         } else {
             std::cerr << "es-server: " << sys.error() << " — ROM-y bez rozpoznawania systemów\n";
         }
-        executor.on(api::ServerJobKind::rom_index,
-                    InBackground{[this](app::JobContext& c) { return rom_index_step(c); }});
+        executor.on(api::ServerJobKind::rom_index, [this](app::JobContext& c) {
+            if (const auto variant = emu::rom_job_variant(c.job().target)) {
+                return rom_package_step(c, *variant);  // ktoś czeka na grę: bez priorytetu tła
+            }
+            return InBackground{[this](app::JobContext& x) { return rom_index_step(x); }}(c);
+        });
         net::PublicHttpsOptions emu_opt;
         for (const std::string_view h : emu::emu_allowed_hosts()) {
             emu_opt.allowed_hosts.emplace_back(h);
@@ -508,6 +526,23 @@ struct Server::Impl {
         return {app::JobOutcome::more, {}};
     }
 
+    bool enqueue_rom(std::int64_t variant, int priority) {
+        const auto id =
+            jobs.enqueue(api::ServerJobKind::rom_index, emu::rom_job_target(variant), priority, now(), now());
+        return id && jobs.raise_priority(*id, priority);  // czekało odświeżanie po skanie
+    }
+
+    // `rom_index` z celem `variant:<id>` (6b-10b): sumy plików jednej wersji i pakiet `rom:<id>`.
+    app::JobStep rom_package_step(app::JobContext& c, std::int64_t variant) {
+        const auto r = rom_packager->step(variant, now(), kRomStep);
+        if (!r) {
+            return {app::JobOutcome::fatal, "rom_index: " + r.error()};
+        }
+        std::ignore =
+            c.set_progress(static_cast<std::int64_t>(r->done), static_cast<std::int64_t>(r->total), "chunks");
+        return {r->finished ? app::JobOutcome::done : app::JobOutcome::more};
+    }
+
     // `rom_index` (6b-4, 6b-5): jeden korzeń na krok — szybki skan (listing katalogów, gry, systemy), bez
     // czytania plików i bez sum kontrolnych (jak EmustartNXT). Między korzeniami idą inne zadania, a
     // zamknięcie serwera czeka najwyżej na jeden skan.
@@ -534,6 +569,11 @@ struct Server::Impl {
             idx = static_cast<std::size_t>(std::strtoull((*cp)->c_str(), nullptr, 10));
         }
         if (idx >= roots.size()) {
+            const auto stale = emu::stale_rom_packages(db);
+            if (!stale ||
+                !std::ranges::all_of(*stale, [this](std::int64_t v) { return enqueue_rom(v, 0); })) {
+                return {app::JobOutcome::retry, "rom_index: pakiety do odświeżenia"};
+            }
             return {app::JobOutcome::done};
         }
         const auto [rid, rpath] = roots[idx];

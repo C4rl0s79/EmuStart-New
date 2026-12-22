@@ -244,29 +244,21 @@ std::expected<void, std::string> mark_current(db::Database& db, const Source& s,
     return {};
 }
 
-struct Package {
-    api::PackageKind kind = api::PackageKind::emulator;
-    std::string id;
-    std::string title;
-    std::string install_dir;
-    std::string label;  // puste = początek skrótu manifestu
-    api::ReleaseSourceType source_type = api::ReleaseSourceType::github_release;
-    boost::json::object source_fields;
-    std::vector<std::string> requires_;
-};
+}  // namespace
 
-// Pliki już w magazynie → manifest, indeks i wersja `current`. Ta sama treść drugi raz niczego nie zmienia.
 std::expected<domain::Id, std::string> publish(infra::ContentStore& store, Package p,
                                                std::vector<manifest::File> files, std::int64_t now_ms) {
-    if (auto r = store.match_stored(files); !r) {
-        return std::unexpected(r.error().message);
+    if (!p.root_files) {
+        if (auto r = store.match_stored(files); !r) {
+            return std::unexpected(r.error().message);
+        }
     }
     auto m = manifest::make_manifest({api::UnitKind::files, "files"}, std::move(files));
     if (!m) {
         return std::unexpected("manifest: " + m.error().detail);
     }
     const std::string manifest_bytes = manifest::serialize(*m);
-    if (auto r = store.put_manifest(manifest_bytes); !r) {
+    if (auto r = store.put_manifest(manifest_bytes, p.root_files); !r) {
         return std::unexpected("manifest: " + r.error().message);
     }
     manifest::EsIndex index;
@@ -299,8 +291,6 @@ std::expected<domain::Id, std::string> publish(infra::ContentStore& store, Packa
     }
     return *version;
 }
-
-}  // namespace
 
 bool keep_file(const EmulatorDef& emulator, std::string_view rel) {
     const auto hit = [rel](std::string_view pat) { return glob(pat, rel); };
