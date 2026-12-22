@@ -128,6 +128,9 @@ infra::ContentResult<void> hash_files(const infra::ContentStore& store, std::siz
                                       const std::vector<HashIn>& files, const fs::path& results) {
     std::vector<std::pair<std::size_t, const infra::StoredChunk*>> reads;  // (plik, chunk) w kolejności
     for (std::size_t k = 0; k < files.size(); ++k) {
+        if (files[k].chunks.size() == 1) {
+            continue;  // 5d-19: plik z jednego chunka — jego skrót to skrót chunka, bez odczytu z dysku
+        }
         for (const infra::StoredChunk& c : files[k].chunks) {
             reads.emplace_back(k, &c);
         }
@@ -143,7 +146,7 @@ infra::ContentResult<void> hash_files(const infra::ContentStore& store, std::siz
         return run_parallel<std::optional<Data>>(
             n, workers,
             [&, w0](std::size_t k) {
-                return std::optional<Data>(store.read_chunk_data(*reads[w0 + k].second));
+                return std::optional<Data>(store.read_chunk_data_trusted(*reads[w0 + k].second));
             },
             {});
     };
@@ -179,7 +182,9 @@ infra::ContentResult<void> hash_files(const infra::ContentStore& store, std::siz
     }
     std::string out;
     for (std::size_t k = 0; k < files.size(); ++k) {
-        const crypto::Sha256Digest d = files[k].kind == 0 ? hashers[k].finalize() : files[k].d;
+        const crypto::Sha256Digest d = files[k].kind != 0            ? files[k].d
+                                       : files[k].chunks.size() == 1 ? files[k].chunks.front().sha256
+                                                                     : hashers[k].finalize();
         out.push_back(files[k].kind);
         out.append(reinterpret_cast<const char*>(d.data()), d.size());  // NOLINT(*-reinterpret-cast)
     }
