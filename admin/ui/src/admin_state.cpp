@@ -120,7 +120,7 @@ public:
         client_ = std::make_unique<AdminClient>(std::move(*c));
         emit connected();
         for (const char* s : {"requests", "users", "codes", "devices", "jobs", "settings", "secrets", "gog",
-                              "roots", "goggames", "gogextras"}) {
+                              "roots", "goggames", "gogextras", "emulators"}) {
             if (!client_) {
                 break;  // połączenie zerwane w trakcie ładowania — bez rekurencji connectTo -> refresh
             }
@@ -287,6 +287,30 @@ public:
                                 {"decision", qs(std::string(api::to_string(x.decision)))},
                                 {"pending", pending},
                                 {"stateText", state}});
+            }
+        } else if (section == QStringLiteral("emulators")) {
+            auto r = client_->emulators();
+            if (!report(r))
+                return;
+            for (const api::AdminEmulatorItem& x : r->items) {
+                const QString version = x.version ? qs(*x.version) : QString();
+                const QString pending = x.pending_version ? qs(*x.pending_version) : QString();
+                const QString hold =
+                    x.hold_reason ? qs(std::string(api::to_string(*x.hold_reason))) : QString();
+                const bool manual_core = x.core && x.update_policy == api::UpdatePolicy::manual;
+                out.push_back(QVariantMap{
+                    {"id", qs(x.id)},
+                    {"title", qs(x.title)},
+                    {"kind", x.core ? QStringLiteral("rdzeń") : QStringLiteral("emulator")},
+                    {"version", version.isEmpty() ? QStringLiteral("—") : version},
+                    {"size", AdminState::sizeText(x.size.value_or(-1))},
+                    {"sizeRaw", QVariant::fromValue<qint64>(x.size.value_or(-1))},
+                    {"source", qs(x.source)},
+                    {"releaseId", QVariant::fromValue<qint64>(x.release_id.value_or(0))},
+                    {"pendingId", QVariant::fromValue<qint64>(x.pending_id.value_or(0))},
+                    {"pendingSha", x.pending_sha256 ? qs(*x.pending_sha256) : QString()},
+                    {"manualCore", manual_core && x.version.has_value()},
+                    {"stateText", AdminState::emulatorText(version, pending, hold, manual_core)}});
             }
         } else if (section == QStringLiteral("gog")) {
             auto r = client_->gog_status();
@@ -605,6 +629,9 @@ QStringList AdminState::sectionsFor(const QString& kind) {
                                       "media_fetch", "launchbox_sync", "description_resolve"};
     if (kLibrary.contains(kind)) {
         out << QStringLiteral("roots");
+    }
+    if (kind.startsWith(QStringLiteral("emu_"))) {
+        out << QStringLiteral("emulators");
     }
     return out;
 }
@@ -984,6 +1011,9 @@ void AdminState::applySection(const QString& name, const QVariantList& items) {
     } else if (name == QStringLiteral("gogextras")) {
         gogextras_ = items;
         emit gogextrasChanged();
+    } else if (name == QStringLiteral("emulators")) {
+        emulators_ = items;
+        emit emulatorsChanged();
     } else if (name == QStringLiteral("gog")) {
         gog_ = items.value(0).toMap();
         emit gogChanged();
@@ -1191,6 +1221,46 @@ void AdminState::revokeDevice(qint64 deviceId) {
 void AdminState::startGc() {
     post([c = core_] { c->act(c->client_->start_job(api::ServerJobKind::gc), {"jobs"}); },
          QStringLiteral("startGc"));
+}
+
+void AdminState::checkEmulators() {
+    post([c = core_] { c->act(c->client_->start_job(api::ServerJobKind::emu_check), {"jobs"}); },
+         QStringLiteral("checkEmulators"));
+}
+
+void AdminState::approveEmulator(const QString& id, qint64 releaseId, const QString& sha256) {
+    post([c = core_, i = utf8(id), releaseId,
+          s = utf8(sha256)] { c->act(c->client_->approve_emulator(i, releaseId, s), {"emulators", "jobs"}); },
+         QStringLiteral("approveEmulator:%1:%2:%3").arg(id).arg(releaseId).arg(sha256));
+}
+
+void AdminState::emulatorAction(const QString& id, qint64 releaseId, const QString& action) {
+    post([c = core_, i = utf8(id), releaseId,
+          a = utf8(action)] { c->act(c->client_->emulator_action(i, releaseId, a), {"emulators"}); },
+         QStringLiteral("emulatorAction:%1:%2:%3").arg(id).arg(releaseId).arg(action));
+}
+
+void AdminState::updateCore(const QString& core) {
+    post([c = core_, n = utf8(core)] { c->act(c->client_->update_core(n), {"jobs"}); },
+         QStringLiteral("updateCore:") + core);
+}
+
+QString AdminState::emulatorText(const QString& version, const QString& pending, const QString& hold,
+                                 bool manualCore) {
+    if (!pending.isEmpty()) {
+        const QString why = hold == QStringLiteral("savestate_incompatible")
+                                ? QStringLiteral("UWAGA: stare szybkie zapisy przestaną działać")
+                            : hold == QStringLiteral("savestate_unknown")
+                                ? QStringLiteral("nie wiadomo, czy stare szybkie zapisy zadziałają")
+                            : hold == QStringLiteral("version_jump")
+                                ? QStringLiteral("duży skok wersji")
+                                : QStringLiteral("aktualizacje zatwierdzasz ręcznie");
+        return QStringLiteral("czeka na zgodę: %1 (%2)").arg(pending, why);
+    }
+    if (version.isEmpty()) {
+        return QStringLiteral("jeszcze niepobrany");
+    }
+    return manualCore ? QStringLiteral("gotowy, aktualizacja tylko na żądanie") : QStringLiteral("gotowy");
 }
 
 void AdminState::reloadServer() {

@@ -54,12 +54,13 @@ TEST_CASE("6b-9a: lista, zgoda ze skrotem, odrzucenie, wycofanie", "[fast][serve
     CHECK(duck.hold_reason == es::api::ReleaseHoldReason::manual_policy);
     CHECK(es::api::parse_admin_emulator_list(es::api::to_json(list)).value() == list);
 
-    const std::int64_t v2 = duck.pending_id.value();
+    const std::int64_t v2 = duck.pending_id.value_or(0);
+    const std::string sha = duck.pending_sha256.value_or("");
     CHECK(admin.approve("duckstation", v2, {std::string(64, '0')}, "t").error() == ErrorCode::hash_mismatch);
-    CHECK(admin.approve("pcsx2", v2, {*duck.pending_sha256}, "t").error() == ErrorCode::not_found);
+    CHECK(admin.approve("pcsx2", v2, {sha}, "t").error() == ErrorCode::not_found);
     CHECK(admin.revoke("duckstation", v2, "t").error() == ErrorCode::conflict);
-    REQUIRE(admin.approve("duckstation", v2, {*duck.pending_sha256}, "t").has_value());
-    CHECK(admin.approve("duckstation", v2, {*duck.pending_sha256}, "t").error() == ErrorCode::conflict);
+    REQUIRE(admin.approve("duckstation", v2, {sha}, "t").has_value());
+    CHECK(admin.approve("duckstation", v2, {sha}, "t").error() == ErrorCode::conflict);
     CHECK(jobs.active(es::api::ServerJobKind::emu_ingest, "").value().has_value());
     REQUIRE(f.pack(f.duck).starts_with("spakowany v2"));
 
@@ -71,7 +72,7 @@ TEST_CASE("6b-9a: lista, zgoda ze skrotem, odrzucenie, wycofanie", "[fast][serve
 
     f.tag = "v3";
     REQUIRE(f.check(f.duck) == "nowe wydanie, czeka na zatwierdzenie");
-    const std::int64_t v3 = item(admin.list().value(), "duckstation", false)->pending_id.value();
+    const std::int64_t v3 = item(admin.list().value(), "duckstation", false)->pending_id.value_or(0);
     REQUIRE(admin.reject("duckstation", v3, "t").has_value());
     CHECK_FALSE(std::filesystem::exists(download_dir(f.dir / "dl", "duckstation", "v3")));
     CHECK(f.check(f.duck) == "wersja odrzucona, czekam na następną");

@@ -399,6 +399,44 @@ AdminResult<void> AdminClient::set_gog_extra_decision(const std::string& product
     return {};
 }
 
+AdminResult<api::AdminEmulatorList> AdminClient::emulators() {
+    auto body = call(bhttp::verb::get, "emulators", {}, 200);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return parsed(api::parse_admin_emulator_list(*body), "lista emulatorów");
+}
+
+AdminResult<void> AdminClient::approve_emulator(const std::string& id, std::int64_t release_id,
+                                                const std::string& sha256) {
+    auto body =
+        call(bhttp::verb::post, "emulators/" + id + "/releases/" + std::to_string(release_id) + "/approve",
+             api::to_json(api::ReleaseApprove{sha256}), 204);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return {};
+}
+
+AdminResult<void> AdminClient::emulator_action(const std::string& id, std::int64_t release_id,
+                                               std::string_view action) {
+    auto body = call(
+        bhttp::verb::post,
+        "emulators/" + id + "/releases/" + std::to_string(release_id) + "/" + std::string(action), {}, 204);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return {};
+}
+
+AdminResult<void> AdminClient::update_core(const std::string& core) {
+    auto body = call(bhttp::verb::post, "emulators/cores/" + core + "/update", {}, 204);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return {};
+}
+
 AdminResult<void> AdminClient::delete_library_root(std::int64_t root_id) {
     auto body = call(bhttp::verb::delete_, "library-roots/" + std::to_string(root_id), {}, 204);
     if (!body) {

@@ -89,6 +89,14 @@ public:
     [[nodiscard]] AdminResult<void> set_gog_extra_decision(const std::string& product_id,
                                                            const std::string& extra_id, bool download);
 
+    // Emulatory i rdzenie (6b-9a): lista, decyzja o wydaniu (`reject`, `revoke`), nowsza wersja rdzenia.
+    [[nodiscard]] AdminResult<api::AdminEmulatorList> emulators();
+    [[nodiscard]] AdminResult<void> approve_emulator(const std::string& id, std::int64_t release_id,
+                                                     const std::string& sha256);
+    [[nodiscard]] AdminResult<void> emulator_action(const std::string& id, std::int64_t release_id,
+                                                    std::string_view action);
+    [[nodiscard]] AdminResult<void> update_core(const std::string& core);
+
     // Kanał zdarzeń w nowym połączeniu (to połączenie zostaje dla wywołań).
     [[nodiscard]] AdminResult<srv::admin_ipc::PipeClient::Events> open_events();
 

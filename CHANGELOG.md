@@ -15,7 +15,14 @@ Stan: `admin-local.yaml` opisuje trasy `/admin/emulators…` i `/admin/bios…`,
 
 **Nie zmieniam:** BIOS-ów (6b-9b), klienta (6b-10/11), reguł ADR 0017.
 
-**Testy:** każda trasa (sukces, zły skrót, zły stan, brak wydania), MAME bez `auto`, wycofanie przywraca poprzednią wersję, test QML strony.
+**Testy:** każda trasa (sukces, zły skrót, zły stan, brak wydania), wycofanie przywraca poprzednią wersję, test QML strony.
+
+**Wykonanie (2026-12-22), różnice względem planu:**
+- Jedna lista emulatorów i rdzeni (`AdminEmulatorItem`): wersja, rozmiar, źródło, wydanie bieżące i czekające z powodem.
+- Bez `PATCH` polityki i bez historii wydań: polityki są w `emulators.json` (nadpisywane przy starcie), a panel historii nie pokazuje. Obie trasy usunięte z kontraktu.
+- FBNeo i inne rdzenie `manual`: `POST /admin/emulators/cores/{core}/update` → `emu_check` z celem `core:<nazwa>` pobiera nowszą wersję mimo polityki. Lista nie wie z góry, czy nowsza wersja istnieje.
+- Wersja odrzucona albo wycofana nie jest pobierana ponownie; serwer czeka na następną.
+- `emu_check` można uruchomić z panelu („Sprawdź teraz”).
 
 ### Plan: 6b-8c — rozpakowanie wydań i pakiety `emu:` / `core:`
 Wzór: EmustartNXT `emustore._build`, `_prune`, `_hold`, `emucatalog.unpack`, `keep_file`.

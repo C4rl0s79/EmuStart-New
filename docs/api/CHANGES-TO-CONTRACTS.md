@@ -60,7 +60,7 @@ Zamień w tabeli zdarzeń:
 | `GET /admin/enroll-requests`, `POST /admin/enroll-requests/{id}/decision` | ADR 0006: „zgłoszenie zatwierdzane przez administratora” nie miało trasy |
 | `GET /admin/devices/{id}` | wgląd w `device_installs` i `device_jobs` (ADR 0002: raporty „do wglądu administratora”) |
 | `DELETE /admin/gog/account` | odłączenie lub zmiana konta GOG |
-| `PATCH /admin/emulators/{id}`, `GET /admin/emulators/{id}/releases`, `POST …/releases/{rid}/reject` | polityka `auto/manual` i odrzucenie wydania `pending_approval` |
+| `POST /admin/emulators/{id}/releases/{rid}/reject`, `POST /admin/emulators/cores/{core}/update` | odrzucenie wydania `pending_approval`; nowsza wersja rdzenia z polityką `manual` (6b-9a) |
 | `DELETE /admin/bios/{sha256}` | usunięcie błędnego pliku |
 | `POST /admin/jobs/{id}/{action}` | pauza, wznowienie, anulowanie, ponowienie zadań |
 | `GET /admin/secrets`, `DELETE /admin/secrets/{name}` | stan „ustawiony/nieustawiony” bez wartości |

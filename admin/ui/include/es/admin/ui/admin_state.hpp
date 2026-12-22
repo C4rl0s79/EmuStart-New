@@ -48,6 +48,7 @@ class AdminState : public QObject {
     Q_PROPERTY(QVariantList roots READ roots NOTIFY rootsChanged)
     Q_PROPERTY(QVariantList goggames READ goggames NOTIFY goggamesChanged)
     Q_PROPERTY(QVariantList gogextras READ gogextras NOTIFY gogextrasChanged)
+    Q_PROPERTY(QVariantList emulators READ emulators NOTIFY emulatorsChanged)
     // Konto GOG serwera: state, stateText, userId, owned, ingested, refreshed, nextCheck, error.
     Q_PROPERTY(QVariantMap gog READ gog NOTIFY gogChanged)
     // Strona logowania GOG z ostatniego `gogLoginStart` (QML otwiera ją w przeglądarce); pusta = brak
@@ -88,6 +89,7 @@ public:
     [[nodiscard]] QVariantList roots() const { return roots_; }
     [[nodiscard]] QVariantList goggames() const { return goggames_; }
     [[nodiscard]] QVariantList gogextras() const { return gogextras_; }
+    [[nodiscard]] QVariantList emulators() const { return emulators_; }
     [[nodiscard]] QVariantMap newCode() const { return new_code_; }
     [[nodiscard]] QVariantMap gog() const { return gog_; }
     [[nodiscard]] QString gogLoginUrl() const { return gog_login_url_; }
@@ -132,6 +134,14 @@ public:
     Q_INVOKABLE void revokeCode(qint64 codeId);
     Q_INVOKABLE void revokeDevice(qint64 deviceId);
     Q_INVOKABLE void startGc();
+    // Emulatory (6b-9a): sprawdzenie wydań, zgoda (`sha256` z wiersza), `reject`/`revoke`, nowszy rdzeń.
+    Q_INVOKABLE void checkEmulators();
+    Q_INVOKABLE void approveEmulator(const QString& id, qint64 releaseId, const QString& sha256);
+    Q_INVOKABLE void emulatorAction(const QString& id, qint64 releaseId, const QString& action);
+    Q_INVOKABLE void updateCore(const QString& core);
+    // Stan wiersza: `version` = wersja dla klientów (pusta = brak), `pending` = czekająca (pusta = brak).
+    Q_INVOKABLE static QString emulatorText(const QString& version, const QString& pending,
+                                            const QString& hold, bool manualCore);
     Q_INVOKABLE void jobAction(qint64 jobId, const QString& action);
     Q_INVOKABLE void purgeJobs(bool cancelQueued);
     Q_INVOKABLE void cancelGogChecks();
@@ -175,6 +185,7 @@ signals:
     void rootsChanged();
     void goggamesChanged();
     void gogextrasChanged();
+    void emulatorsChanged();
     void newCodeChanged();
     void gogChanged();
     void gogLoginUrlChanged();
@@ -202,7 +213,8 @@ private:
 
     QString connection_ = QStringLiteral("connecting");
     QString message_;
-    QVariantList requests_, users_, codes_, devices_, jobs_, settings_, roots_, goggames_, gogextras_;
+    QVariantList requests_, users_, codes_, devices_, jobs_, settings_, roots_, goggames_, gogextras_,
+        emulators_;
     QVariantMap new_code_;
     QVariantMap secrets_;
     QVariantMap gog_;
