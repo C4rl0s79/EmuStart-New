@@ -379,16 +379,16 @@ bool read_pref_array(const boost::json::object& obj, std::string_view key, Check
     return true;
 }
 
-std::string runtime_json(std::string_view key, const emu::GameRuntimeInfo& rt) {
-    boost::json::object j{
-        {"game_id", key},
-        {"variant_id", rt.variant_id},
-        {"system_id", rt.system_id},
-        {"rom_package_id", rt.rom_package_id},
-        {"emulator_choice", rt.emulator_choice},
-        {"choice_source", std::string(api::to_string(rt.choice_source))},
-    };
-    return boost::json::serialize(j);
+Response runtime_response(db::Database& db, std::int64_t user, std::int64_t game, std::string_view key,
+                          std::optional<std::int64_t> variant) {
+    auto rt = emu::resolve_game_runtime(db, user, game, variant);
+    if (!rt) {
+        return problem(rt.error().code, rt.error().detail);
+    }
+    rt->game_id = key;
+    Response res = json_response(bhttp::status::ok, api::to_json(*rt));
+    res.set(bhttp::field::cache_control, "no-store");
+    return res;
 }
 
 // Pakiet `rom:` jeszcze niegotowy: odpowiedź dla klienta; nullopt = gotowy.
@@ -914,24 +914,7 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
             if (!pkgs) {
                 return problem(ErrorCode::internal, pkgs.error());
             }
-            boost::json::array arr;
-            for (const auto& p : *pkgs) {
-                boost::json::array sys;
-                for (const auto& s : p.systems) {
-                    sys.push_back(boost::json::string(s));
-                }
-                arr.push_back(boost::json::object{
-                    {"package", p.package_id},
-                    {"kind", std::string(api::to_string(p.kind))},
-                    {"index_sha256", p.index_sha256_hex},
-                    {"size", p.total_size},
-                    {"systems", std::move(sys)},
-                    {"games", p.games},
-                });
-            }
-            boost::json::object root;
-            root["items"] = std::move(arr);
-            return with_etag(req, boost::json::serialize(root));
+            return with_etag(req, api::to_json(*pkgs));
         }
         case api::RouteId::getGameRuntime: {
             if (emu_db_ == nullptr) {
@@ -949,11 +932,37 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
             if (!*gid) {
                 return problem(ErrorCode::not_found);
             }
-            const auto rt = emu::resolve_game_runtime(*emu_db_, principal->user.id, **gid, *variant);
-            if (!rt) {
-                return problem(ErrorCode::not_found, rt.error());
+            return runtime_response(*emu_db_, principal->user.id, **gid, *key, *variant);
+        }
+        case api::RouteId::setGameEmulatorChoice:
+        case api::RouteId::setSystemEmulatorChoice: {
+            if (emu_db_ == nullptr) {
+                return problem(ErrorCode::not_found, "moduł emulacji nieaktywny");
             }
-            return json_response(bhttp::status::ok, runtime_json(*key, *rt));
+            const auto body = api::parse_emulator_choice_request(req.body());
+            if (!body) {
+                return from_parse(body);
+            }
+            if (m->id == api::RouteId::setSystemEmulatorChoice) {
+                const auto system = m->param("system_id");
+                const auto saved = emu::set_system_emulator_choice(
+                    *emu_db_, principal->user.id, system ? *system : std::string_view{}, body->choice);
+                return saved ? no_content() : problem(saved.error().code, saved.error().detail);
+            }
+            const auto key = m->param("id");
+            const auto gid = games_->resolve(key ? *key : std::string_view{});
+            if (!gid) {
+                return problem(gid.error());
+            }
+            if (!*gid) {
+                return problem(ErrorCode::not_found);
+            }
+            if (const auto saved =
+                    emu::set_game_emulator_choice(*emu_db_, principal->user.id, **gid, body->choice);
+                !saved) {
+                return problem(saved.error().code, saved.error().detail);
+            }
+            return runtime_response(*emu_db_, principal->user.id, **gid, *key, std::nullopt);
         }
         case api::RouteId::setGameVariantChoice: {
             if (emu_db_ == nullptr) {
@@ -993,11 +1002,7 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
                 return problem(missing_game ? ErrorCode::not_found : ErrorCode::validation_failed,
                                res.error());
             }
-            const auto rt = emu::resolve_game_runtime(*emu_db_, principal->user.id, **gid);
-            if (!rt) {
-                return problem(ErrorCode::internal, rt.error());
-            }
-            return json_response(bhttp::status::ok, runtime_json(*key, *rt));
+            return runtime_response(*emu_db_, principal->user.id, **gid, *key, std::nullopt);
         }
         case api::RouteId::getMyPreferences: {
             if (emu_db_ == nullptr) {

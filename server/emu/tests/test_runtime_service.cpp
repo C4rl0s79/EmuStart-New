@@ -33,9 +33,16 @@ TEST_CASE("6b-6: list_runtime_packages, user_prefs, variant_choice i resolve_gam
                         "VALUES(101, 10, 'nes', 'Mario (Europe)'), (102, 10, 'nes', 'Mario (USA)')")
                 .has_value());
 
+    REQUIRE(db->execute("INSERT INTO file_objects(id, vol_serial, file_id, size, mtime_ns, state) "
+                        "VALUES(1, 1, x'00000000000000000000000000000000', 1, 1, 'changed')")
+                .has_value());
+    REQUIRE(db->execute("INSERT INTO rom_files(variant_id, pkg_path, object_id) "
+                        "VALUES(101, 'Mario.nes', 1), (102, 'Mario (USA).nes', 1)")
+                .has_value());
+
     // Pakiety runtime: kolejność bios_set -> emulator -> emu_core.
     REQUIRE(db->execute("INSERT INTO packages(id, kind) VALUES "
-                        "('core:nestopia', 'emu_core'), ('emu:retroarch', 'emulator'), "
+                        "('core:nestopia:nightly', 'emu_core'), ('emu:retroarch:nightly', 'emulator'), "
                         "('bios:amiga', 'bios_set')")
                 .has_value());
     auto ins_v = db->prepare(
@@ -43,7 +50,7 @@ TEST_CASE("6b-6: list_runtime_packages, user_prefs, variant_choice i resolve_gam
         "VALUES(?1, ?2, 'current', 1)");
     REQUIRE(ins_v.has_value());
     char tag = 1;
-    for (const char* pid : {"core:nestopia", "emu:retroarch", "bios:amiga"}) {
+    for (const char* pid : {"core:nestopia:nightly", "emu:retroarch:nightly", "bios:amiga"}) {
         std::string h(32, tag++);
         REQUIRE(ins_v->reset().has_value());
         REQUIRE(ins_v->bind_text(1, pid).has_value());
@@ -52,10 +59,12 @@ TEST_CASE("6b-6: list_runtime_packages, user_prefs, variant_choice i resolve_gam
     }
     const auto pkgs = list_runtime_packages(*db);
     REQUIRE(pkgs.has_value());
-    REQUIRE(pkgs->size() == 3);
-    CHECK((*pkgs)[0].kind == es::api::PackageKind::bios_set);
-    CHECK((*pkgs)[1].kind == es::api::PackageKind::emulator);
-    CHECK((*pkgs)[2].kind == es::api::PackageKind::emu_core);
+    REQUIRE(pkgs->items.size() == 3);
+    CHECK(pkgs->items[0].kind == es::api::PackageKind::bios_set);
+    CHECK(pkgs->items[1].kind == es::api::PackageKind::emulator);
+    CHECK(pkgs->items[2].kind == es::api::PackageKind::emu_core);
+    CHECK(pkgs->items[2].games == 1);
+    CHECK(pkgs->items[1].systems.size() > 40);  // RetroArch: systemy wszystkich rdzeni
 
     // Preferencje konta.
     const auto def_prefs = get_user_emu_prefs(*db, 1);
@@ -76,14 +85,39 @@ TEST_CASE("6b-6: list_runtime_packages, user_prefs, variant_choice i resolve_gam
     const auto rt_def = resolve_game_runtime(*db, 1, 10);
     REQUIRE(rt_def.has_value());
     CHECK(rt_def->variant_id == 101);
-    CHECK(rt_def->rom_package_id == "rom:101");
-    CHECK(rt_def->emulator_choice == "core:nestopia");
+    CHECK(rt_def->rom == "rom:101");
+    CHECK(rt_def->emulator == "emu:retroarch:nightly");
+    CHECK(rt_def->core == "core:nestopia:nightly");
+    CHECK(rt_def->bios == std::vector<std::string>{"bios:amiga"});
+    CHECK(rt_def->launch_profile.entry == "Mario.nes");
+    CHECK_FALSE(rt_def->launch_profile.set.has_value());
+    REQUIRE(rt_def->options.size() == 1);  // fceumm nie ma wersji na serwerze
+    CHECK(rt_def->options[0].display == "RetroArch: Nestopia UE");
+    CHECK(resolve_game_runtime(*db, 1, 10, 999).error().code == es::api::ErrorCode::validation_failed);
+
+    // Wybór emulatora: gra > system > domyślny; wybrany bez wersji na serwerze → konflikt, bez zamiany.
+    using es::api::EmulatorChoice;
+    using es::api::ReleaseChannel;
+    using es::api::RuntimeChoiceSource;
+    const EmulatorChoice nestopia{"retroarch", "nestopia", ReleaseChannel::nightly};
+    const EmulatorChoice fceumm{"retroarch", "fceumm", ReleaseChannel::nightly};
+    CHECK(set_game_emulator_choice(*db, 1, 10, fceumm).error().code == es::api::ErrorCode::validation_failed);
+    CHECK(set_system_emulator_choice(*db, 1, "brak", nestopia).error().code == es::api::ErrorCode::not_found);
+    REQUIRE(set_system_emulator_choice(*db, 1, "nes", nestopia).has_value());
+    CHECK(resolve_game_runtime(*db, 1, 10)->choice_source == RuntimeChoiceSource::system);
+    REQUIRE(set_game_emulator_choice(*db, 1, 10, nestopia).has_value());
+    CHECK(resolve_game_runtime(*db, 1, 10)->choice_source == RuntimeChoiceSource::game);
+    REQUIRE(db->execute("UPDATE user_game_choice SET choice_key = 'core:fceumm'").has_value());
+    CHECK(resolve_game_runtime(*db, 1, 10).error().code == es::api::ErrorCode::conflict);
+    REQUIRE(set_game_emulator_choice(*db, 1, 10, std::nullopt).has_value());
+    REQUIRE(set_system_emulator_choice(*db, 1, "nes", std::nullopt).has_value());
+    CHECK(resolve_game_runtime(*db, 1, 10)->choice_source == RuntimeChoiceSource::default_);
 
     REQUIRE(set_game_variant_choice(*db, 1, 10, 102).has_value());
     const auto rt_acc = resolve_game_runtime(*db, 1, 10);
     REQUIRE(rt_acc.has_value());
     CHECK(rt_acc->variant_id == 102);
-    CHECK(rt_acc->choice_source == es::api::VariantChoiceSource::account);
+    CHECK(rt_acc->variant_source == es::api::VariantChoiceSource::account);
 
     // Wyczyszczenie wyboru wariantu wraca do domyślnego; brak gry odrzucany.
     REQUIRE(set_game_variant_choice(*db, 1, 10, std::nullopt).has_value());
@@ -91,7 +125,7 @@ TEST_CASE("6b-6: list_runtime_packages, user_prefs, variant_choice i resolve_gam
     const auto rt_cleared = resolve_game_runtime(*db, 1, 10);
     REQUIRE(rt_cleared.has_value());
     CHECK(rt_cleared->variant_id == 101);
-    CHECK(rt_cleared->choice_source == es::api::VariantChoiceSource::default_);
+    CHECK(rt_cleared->variant_source == es::api::VariantChoiceSource::default_);
 
     // Puste tablice w user_prefs nie są nadpisywane domyślnymi.
     UserEmuPrefs empty_prefs;
@@ -116,6 +150,8 @@ TEST_CASE("6b-6: list_runtime_packages, user_prefs, variant_choice i resolve_gam
                                   es::api::mask_bit(es::api::RomVariantTag::translation))
                 .has_value());
     REQUIRE(hidden->step().has_value());
+    REQUIRE(db->execute("INSERT INTO rom_files(variant_id, pkg_path, object_id) VALUES(103, 'pl.nes', 1)")
+                .has_value());
     empty_prefs.show_hidden_variants = false;
     empty_prefs.prefer_translation = true;
     REQUIRE(put_user_emu_prefs(*db, 1, empty_prefs).has_value());
@@ -143,16 +179,16 @@ TEST_CASE("6b-6: list_runtime_packages, user_prefs, variant_choice i resolve_gam
     REQUIRE(ins_m->step().has_value());
     auto ins_vu = db->prepare(
         "INSERT INTO version_units(version_id, unit_key, manifest_sha256) "
-        "SELECT id, 'u', ?1 FROM package_versions WHERE package_id = 'core:nestopia'");
+        "SELECT id, 'u', ?1 FROM package_versions WHERE package_id = 'core:nestopia:nightly'");
     REQUIRE(ins_vu.has_value());
     REQUIRE(ins_vu->bind_blob(1, std::as_bytes(std::span(fake_sha))).has_value());
     REQUIRE(ins_vu->step().has_value());
 
     const auto pkgs2 = list_runtime_packages(*db);
     REQUIRE(pkgs2.has_value());
-    const auto it = std::ranges::find_if(
-        *pkgs2, [](const RuntimePackageInfo& p) { return p.package_id == "core:nestopia"; });
-    REQUIRE(it != pkgs2->end());
-    CHECK(it->total_size == 4096);
+    const auto it =
+        std::ranges::find(pkgs2->items, "core:nestopia:nightly", &es::api::RuntimePackage::package);
+    REQUIRE(it != pkgs2->items.end());
+    CHECK(it->size == 4096);
     CHECK(std::ranges::find(it->systems, "nes") != it->systems.end());
 }

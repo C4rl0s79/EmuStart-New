@@ -216,3 +216,36 @@ TEST_CASE("DTO round-trip: MediaPlanPage i DeviceMediaReport, odrzucenia", "[fas
     CHECK_FALSE(parse_media_plan_query("limit=5001").has_value());
     CHECK_FALSE(parse_media_plan_query("cursor=a").has_value());
 }
+
+TEST_CASE("DTO round-trip: RuntimeResolution, RuntimeSet i wybor emulatora", "[fast][dto]") {
+    RuntimeResolution r;
+    r.game_id = "emu:snes:0123456789abcdef";
+    r.system_id = "snes";
+    r.variant_id = 7;
+    r.rom = "rom:7";
+    r.emulator = "emu:retroarch:nightly";
+    r.core = "core:snes9x:nightly";
+    r.bios = {"bios:all"};
+    r.launch_profile.entry = "folder/Gra (Żółw).sfc";
+    r.launch_profile.settings = {{"Main", "Key.x", "a b"}};
+    r.options = {{{"retroarch", "snes9x", ReleaseChannel::nightly}, "RetroArch: Snes9x", true},
+                 {{"snes9x", std::nullopt, ReleaseChannel::stable}, "Snes9x", false}};
+    CHECK(parse_runtime_resolution(to_json(r)).value() == r);
+    for (const char* bad : {"../x.sfc", "a//b", "/a", "C:/a", "a\\b", ""}) {
+        auto x = r;
+        x.launch_profile.entry = bad;
+        CHECK_FALSE(parse_runtime_resolution(to_json(x)).has_value());
+    }
+
+    RuntimeSet set;
+    set.items = {{"bios:all", PackageKind::bios_set, std::string(64, 'a'), 5, {}, 0},
+                 {"core:snes9x:nightly", PackageKind::emu_core, std::string(64, 'b'), 9, {"snes"}, 3}};
+    CHECK(parse_runtime_set(to_json(set)).value().items == set.items);
+
+    CHECK_FALSE(parse_emulator_choice_request(R"({"choice":null})")->choice.has_value());
+    CHECK(parse_emulator_choice_request(to_json(EmulatorChoiceRequest{r.options[0].choice}))->choice ==
+          r.options[0].choice);
+    CHECK_FALSE(parse_emulator_choice_request("{}").has_value());
+    CHECK_FALSE(
+        parse_emulator_choice_request(R"({"choice":{"emulator":"../x","channel":"stable"}})").has_value());
+}

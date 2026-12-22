@@ -5,6 +5,30 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 6b-11a — serwer mówi, czym uruchomić grę (2026-12-22)
+
+6b-11 idzie w trzech częściach: **11a** odpowiedź serwera, **11b** instalacja emulatorów, rdzeni, BIOS-ów i ROM-ów na
+kliencie, **11c** uruchamianie („Graj”).
+
+Różnice EmustartNXT ↔ EmuStart-New (11a):
+
+- NXT `emulators.options_for`: lista emulatorów i rdzeni systemu, samodzielne przed rdzeniami. Tu `GET
+  /games/{id}/runtime` zwracał tylko klucz domyślny, niezgodnie z `openapi.yaml` — **przenoszę**, pełne
+  `RuntimeResolution`.
+- NXT `emuchoice`: wybór emulatora na koncie dla systemu i gry. Trasy były w kontrakcie bez obsługi — **przenoszę**.
+- NXT bierze pierwszy zainstalowany emulator. Tu wybrany albo domyślny, a gdy serwer go nie ma — 409 z nazwą: inny
+  emulator miałby inne zapisy (ADR 0004).
+- `GET /runtime/packages`: systemy i liczba gier były zawsze puste (klucz bez kanału), więc kolejność instalacji z ADR
+  0018 nie działała — **naprawiam**.
+
+**Nie zmieniam:** klienta (11b, 11c), schematu bazy.
+
+**Testy:** DTO w obie strony, wybór gra > system > domyślny, brak wersji na serwerze, zestaw z automatu, trasy 200/204/404/
+409/422, kolejność pakietów.
+
+**Wykonanie (2026-12-22):** jak w planie. `ctest -L fast`: 792/792. MAME (zawsze czeka na zgodę administratora): dopóki
+wersja nie jest zatwierdzona, gry z folderu `mame` odpowiadają 409 z nazwą emulatora.
+
 ### Plan: 6b-10c — nazwy gier z automatów (2026-12-22)
 
 Różnice EmustartNXT ↔ EmuStart-New:

@@ -501,10 +501,11 @@ paths:
       summary: Wybór wariantu ROM-u gry na koncie (null = wariant domyślny według preferencji)
       description: >-
         variant_id musi należeć do gry (GameDetails.variants), inaczej 422. Zapis w user_variant_choice. Zainstalowany inny
-        wariant zostaje na dysku; klient proponuje instalację wybranego (ADR 0021). Odpowiedź zawiera nowe rozstrzygnięcie.
+        wariant zostaje na dysku; klient proponuje instalację wybranego (ADR 0021). Odpowiedź zawiera nowe rozstrzygnięcie;
+        409 = wybór zapisany, ale serwer nie ma jeszcze emulatora tej gry.
       x-es-requires: {auth: bearer}
       x-es-max-body: 256
-      x-es-errors: [unauthorized, not_found, bad_request, validation_failed, limit_exceeded, rate_limited]
+      x-es-errors: [unauthorized, not_found, bad_request, conflict, validation_failed, limit_exceeded, rate_limited]
       parameters:
         - $ref: '#/components/parameters/GameIdPath'
       requestBody:
@@ -521,6 +522,7 @@ paths:
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
         '413': {$ref: '#/components/responses/PayloadTooLarge'}
         '422': {$ref: '#/components/responses/Unprocessable'}
         '429': {$ref: '#/components/responses/RateLimited'}
@@ -2242,7 +2244,7 @@ components:
               size: {$ref: '#/components/schemas/Bytes'}
               systems:
                 type: array
-                maxItems: 64
+                maxItems: 128
                 items: {$ref: '#/components/schemas/SystemId'}
               games: {type: integer, minimum: 0, maximum: 1000000}
     ClientRelease:

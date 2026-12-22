@@ -858,14 +858,17 @@ TEST_CASE("API 6b-6: runtime/packages (RuntimeSet/ETag), games/runtime?variant, 
         [&s] { return s.clock; }, &s.db);
     REQUIRE(
         s.db.execute("INSERT INTO systems(id, name, exts) VALUES('nes', 'NES', '[\".nes\"]')").has_value());
-    REQUIRE(s.db.execute("INSERT INTO packages(id, kind) VALUES('core:nestopia', 'emu_core')").has_value());
+    REQUIRE(s.db.execute("INSERT INTO packages(id, kind) VALUES('core:nestopia:nightly', 'emu_core'), "
+                         "('emu:retroarch:nightly', 'emulator')")
+                .has_value());
     REQUIRE(s.db.execute("INSERT INTO system_defaults(system_id, choice_key, priority) "
                          "VALUES('nes', 'core:nestopia', 0)")
                 .has_value());
     const std::string idx(32, 'x');
     auto ins_pv = s.db.prepare(
         "INSERT INTO package_versions(package_id, index_sha256, state, created_at) "
-        "VALUES('core:nestopia', ?1, 'current', 100)");
+        "VALUES('core:nestopia:nightly', ?1, 'current', 100), ('emu:retroarch:nightly', zeroblob(32), "
+        "'current', 100)");
     REQUIRE(ins_pv.has_value());
     REQUIRE(ins_pv->bind_blob(1, std::as_bytes(std::span(idx))).has_value());
     REQUIRE(ins_pv->step().has_value());
@@ -877,6 +880,12 @@ TEST_CASE("API 6b-6: runtime/packages (RuntimeSet/ETag), games/runtime?variant, 
                 .has_value());
     REQUIRE(s.db.execute("INSERT INTO rom_variants(id, game_id, system_id, name) "
                          "VALUES(101, 10, 'nes', 'Mario (Europe)'), (102, 10, 'nes', 'Mario (USA)')")
+                .has_value());
+    REQUIRE(s.db.execute("INSERT INTO file_objects(id, vol_serial, file_id, size, mtime_ns, state) "
+                         "VALUES(1, 1, x'00000000000000000000000000000000', 1, 1, 'changed')")
+                .has_value());
+    REQUIRE(s.db.execute("INSERT INTO rom_files(variant_id, pkg_path, object_id) "
+                         "VALUES(101, 'Mario.nes', 1), (102, 'Mario (USA).nes', 1)")
                 .has_value());
 
     const auto call_rt = [&](bhttp::verb verb, std::string target, std::string body = {},
@@ -900,8 +909,10 @@ TEST_CASE("API 6b-6: runtime/packages (RuntimeSet/ETag), games/runtime?variant, 
     REQUIRE(pkgs.result() == bhttp::status::ok);
     REQUIRE(pkgs.find(bhttp::field::etag) != pkgs.end());
     const auto pkgs_json = boost::json::parse(pkgs.body()).as_object();
-    REQUIRE(pkgs_json.at("items").as_array().size() == 1);
-    CHECK(pkgs_json.at("items").as_array()[0].as_object().at("package").as_string() == "core:nestopia");
+    REQUIRE(pkgs_json.at("items").as_array().size() == 2);
+    CHECK(es::api::parse_runtime_set(pkgs.body()).value().items[0].package == "emu:retroarch:nightly");
+    CHECK(pkgs_json.at("items").as_array()[1].as_object().at("package").as_string() ==
+          "core:nestopia:nightly");
     CHECK(call_rt(bhttp::verb::get, "/api/v1/runtime/packages", {}, std::string(pkgs[bhttp::field::etag]))
               .result() == bhttp::status::not_modified);
 
@@ -913,6 +924,27 @@ TEST_CASE("API 6b-6: runtime/packages (RuntimeSet/ETag), games/runtime?variant, 
     CHECK(boost::json::parse(rt_q.body()).as_object().at("game_id").as_string() ==
           "emu:nes:0123456789abcdef");
     CHECK(call_rt(bhttp::verb::get, "/api/v1/games/10/runtime").result_int() == 422);  // numer z bazy
+    const auto full = es::api::parse_runtime_resolution(rt_q.body());
+    INFO(rt_q.body());
+    REQUIRE(full.has_value());
+    CHECK(full->core == "core:nestopia:nightly");
+    CHECK(full->launch_profile.entry == "Mario (USA).nes");
+    CHECK(call_rt(bhttp::verb::get, "/api/v1/games/emu:nes:0123456789abcdef/runtime?variant=999")
+              .result_int() == 422);
+
+    // PUT wyboru emulatora: gra (200 z rozstrzygnięciem) i system (204).
+    const std::string pick = R"({"choice":{"emulator":"retroarch","core":"nestopia","channel":"nightly"}})";
+    const std::string game_pick = "/api/v1/me/games/emu:nes:0123456789abcdef/emulator";
+    const Response picked = call_rt(bhttp::verb::put, game_pick, pick);
+    REQUIRE(picked.result_int() == 200);
+    CHECK(es::api::parse_runtime_resolution(picked.body())->choice_source ==
+          es::api::RuntimeChoiceSource::game);
+    CHECK(call_rt(bhttp::verb::put, game_pick, R"({"choice":null})").result_int() == 200);
+    CHECK(call_rt(bhttp::verb::put, game_pick, "{}").result_int() == 422);
+    CHECK(call_rt(bhttp::verb::put, game_pick, R"({"choice":{"emulator":"pcsx2","channel":"stable"}})")
+              .result_int() == 422);
+    CHECK(call_rt(bhttp::verb::put, "/api/v1/me/systems/nes/emulator", pick).result_int() == 204);
+    CHECK(call_rt(bhttp::verb::put, "/api/v1/me/systems/snes/emulator", pick).result_int() == 404);
 
     // GET /api/v1/games/{id}: wersje i wybór konta.
     const auto details = [&] {

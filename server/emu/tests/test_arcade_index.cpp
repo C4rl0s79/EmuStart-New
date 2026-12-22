@@ -150,9 +150,19 @@ TEST_CASE("6b-10c: skan - pelne nazwy, klony jako wersje, BIOS ukryty i dolaczon
                 .has_value());
     const auto game =
         std::stoll(f.text("SELECT DISTINCT game_id FROM rom_variants WHERE base_title = 'sf2'"));
+    // MAME czeka na zgodę administratora: brak wersji → konflikt; po zgodzie uruchamiany jest zestaw gry.
+    CHECK(resolve_game_runtime(f.db, 1, game).error().code == es::api::ErrorCode::conflict);
+    REQUIRE(f.db.execute("INSERT INTO packages(id, kind) VALUES('emu:mame:stable', 'emulator')").has_value());
+    REQUIRE(f.db.execute("INSERT INTO package_versions(package_id, index_sha256, state, created_at) "
+                         "VALUES('emu:mame:stable', zeroblob(32), 'current', 1)")
+                .has_value());
     const auto rt = resolve_game_runtime(f.db, 1, game);
+    INFO((rt ? "" : rt.error().detail));
     REQUIRE(rt.has_value());
     CHECK(std::to_string(rt->variant_id) == f.text("SELECT id FROM rom_variants WHERE name LIKE '% · sf2'"));
+    CHECK(rt->launch_profile.set == "sf2");
+    const auto slug = std::stoll(f.text("SELECT game_id FROM rom_variants WHERE base_title = 'mslug'"));
+    CHECK(resolve_game_runtime(f.db, 1, slug)->launch_profile.entry == "sub/mslug.zip");  // nie BIOS
 
     // Kolejny skan niczego nie zmienia u klientów.
     const std::string rev = f.text("SELECT MAX(rev) FROM games");
