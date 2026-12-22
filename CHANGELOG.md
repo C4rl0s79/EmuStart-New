@@ -30,6 +30,9 @@ Różnice EmustartNXT ↔ EmuStart-New (cały 6b-10):
 **Testy:** migawka i delta po skanie, bez zmian przy powtórnym skanie, usunięcie i powrót gry z tym samym kluczem;
 regiony i języki; domyślna wersja według regionu; format klucza; trasy z kluczem.
 
+**Wykonanie (2026-12-22):** jak w planie. `ctest -L fast`: 783/783. Klient sprzed tej zmiany odrzuca stronę biblioteki
+z nowym kluczem, więc serwer i klienta trzeba zaktualizować razem.
+
 ### Plan: plan aktualizacji pobranych gier GOG v1 (2026-12-22)
 
 Zgłoszenie: pobrane gry ze starszym formatem buildu (v1) mają w „Aktualizacjach” stan „aktualna” i jednocześnie pełny
