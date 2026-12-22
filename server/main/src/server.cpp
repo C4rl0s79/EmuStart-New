@@ -41,16 +41,19 @@
 
 #include <boost/asio/ip/address.hpp>
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <deque>
+#include <expected>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <iostream>
 #include <mutex>
 #include <stop_token>
+#include <string>
 #include <thread>
 #include <tuple>
 #include <utility>
@@ -492,6 +495,65 @@ namespace {
 // pusty — pierwsze zapytania czytały strony z macierzy HDD zajętej pobieraniem). Plik bazy (i dziennik WAL)
 // czytany po kolei do pamięci systemu, potem tabele chunków przeglądane do pamięci podręcznej SQLite.
 // Komunikat w oknie serwera.
+// Rozmiar pliku przez strumień (`std::filesystem::file_size` daje fałszywy alarm clang-tidy w MSVC); -1 =
+// brak.
+std::streamoff stream_size(const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary | std::ios::ate);
+    return in ? static_cast<std::streamoff>(in.tellg()) : -1;
+}
+
+// 5d-23: baza w `db_dir` (osobna macierz). Pierwszy start z `db_dir`: baza z `data_dir` przenoszona — kopia
+// każdego pliku (`server.sqlite`, `-wal`, `-shm`) pod nazwą tymczasową, sprawdzenie rozmiaru, zmiana nazwy,
+// dopiero potem usunięcie starych (inny wolumin: bez zwykłego `rename`). Przerwanie przed końcem zostawia
+// starą bazę nietkniętą.
+std::expected<std::filesystem::path, std::string> database_file(const ServerConfig& cfg) {
+    const std::filesystem::path old_file = cfg.data_dir / "server.sqlite";
+    if (!cfg.db_dir || *cfg.db_dir == cfg.data_dir) {
+        return old_file;
+    }
+    const std::filesystem::path file = *cfg.db_dir / "server.sqlite";
+    std::error_code ec;
+    std::filesystem::create_directories(*cfg.db_dir, ec);
+    if (ec) {
+        return std::unexpected("nie można utworzyć " + common::utf8_of(*cfg.db_dir) + ": " +
+                               common::error_text(ec));
+    }
+    if (std::filesystem::exists(file, ec) || !std::filesystem::exists(old_file, ec)) {
+        return file;  // już przeniesiona albo nowa baza
+    }
+    std::cerr << "es-server: przenosze baze danych z " << common::utf8_of(cfg.data_dir) << " do "
+              << common::utf8_of(*cfg.db_dir) << '\n';
+    const std::array<std::string, 3> suffixes{"", "-wal", "-shm"};
+    for (const std::string& suf : suffixes) {
+        const std::filesystem::path from = old_file.native() + std::filesystem::path(suf).native();
+        if (!std::filesystem::exists(from, ec)) {
+            continue;
+        }
+        const std::filesystem::path tmp =
+            file.native() + std::filesystem::path(suf + ".przenoszenie").native();
+        std::filesystem::copy_file(from, tmp, std::filesystem::copy_options::overwrite_existing, ec);
+        if (ec || stream_size(tmp) != stream_size(from)) {
+            std::filesystem::remove(tmp, ec);
+            return std::unexpected("przeniesienie bazy: kopia " + common::utf8_of(from) + " nieudana");
+        }
+    }
+    for (const std::string& suf : suffixes) {  // komplet skopiowany: dopiero teraz nazwy docelowe
+        const std::filesystem::path tmp =
+            file.native() + std::filesystem::path(suf + ".przenoszenie").native();
+        if (std::filesystem::exists(tmp, ec)) {
+            std::filesystem::rename(tmp, file.native() + std::filesystem::path(suf).native(), ec);
+            if (ec) {
+                return std::unexpected("przeniesienie bazy: " + common::error_text(ec));
+            }
+        }
+    }
+    for (const std::string& suf : suffixes) {
+        std::filesystem::remove(old_file.native() + std::filesystem::path(suf).native(), ec);
+    }
+    std::cerr << "es-server: baza danych przeniesiona do " << common::utf8_of(file) << '\n';
+    return file;
+}
+
 void warm_database(infra::Database& db, const std::filesystem::path& file) {
     // Rozmiar przez strumień: `std::filesystem::file_size` daje fałszywy alarm analizatora clang-tidy w MSVC.
     std::ifstream probe(file, std::ios::binary | std::ios::ate);
@@ -532,7 +594,11 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
     // podręczna 64 MiB (jak klient i ARCHITECTURE). Wcześniej `open` + `migrate`: tryb dziennika DELETE z
     // pełnym fsync, każda transakcja kilka zapisów na macierz HDD (log 2026-12-22: zapis rekordów 24 ms na
     // chunk).
-    auto db = infra::open_and_migrate(cfg.data_dir / "server.sqlite");
+    const auto db_file = database_file(cfg);
+    if (!db_file) {
+        return std::unexpected("baza: " + db_file.error());
+    }
+    auto db = infra::open_and_migrate(*db_file);
     if (!db) {
         return std::unexpected("baza: " + db.error().message);
     }
@@ -542,7 +608,7 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
     if (auto cache = db->execute("PRAGMA cache_size = -2097152"); !cache) {
         return std::unexpected("baza: " + cache.error().message);
     }
-    warm_database(*db, cfg.data_dir / "server.sqlite");
+    warm_database(*db, *db_file);
     auto id = load_or_create_server_id(*db);
     if (!id) {
         return std::unexpected(id.error());

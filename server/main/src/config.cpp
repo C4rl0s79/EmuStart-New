@@ -99,7 +99,7 @@ std::expected<ServerConfig, std::string> parse_config(std::string_view text) {
             return std::unexpected("niepoprawny JSON: " + es::common::error_text(ec));
         }
         const json::object& o = object_of(root, "(plik)");
-        only_keys(o, "", {"data_dir", "name", "hosts", "private", "public"});
+        only_keys(o, "", {"data_dir", "db_dir", "name", "hosts", "private", "public"});
         ServerConfig cfg;
 
         const json::value* dir = o.if_contains("data_dir");
@@ -111,6 +111,12 @@ std::expected<ServerConfig, std::string> parse_config(std::string_view text) {
         cfg.data_dir = common::path_of(d);
         if (!cfg.data_dir.is_absolute()) {
             bad("data_dir", "wymagana ścieżka bezwzględna");
+        }
+        if (const json::value* db = o.if_contains("db_dir")) {  // 5d-23: baza na osobnych dyskach
+            cfg.db_dir = common::path_of(text_of(*db, "db_dir", 1024));
+            if (!cfg.db_dir->is_absolute()) {
+                bad("db_dir", "wymagana ścieżka bezwzględna");
+            }
         }
         if (const json::value* n = o.if_contains("name")) {
             cfg.name = text_of(*n, "name", 64);

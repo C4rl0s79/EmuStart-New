@@ -161,6 +161,34 @@ TEST_CASE("Serwer 5d-20: baza wczytana przed zadaniami i panelem - komunikat w o
     CHECK(out.find("panel administratora") != std::string::npos);
 }
 
+TEST_CASE("Serwer 5d-23: db_dir - istniejaca baza przeniesiona, dane i server_id zostaja", "[fast][server]") {
+    const Dir dir;
+    std::string id;
+    {
+        auto s = Server::start(config_for(dir), fast());
+        REQUIRE(s.has_value());
+        id = (*s)->server_id();
+        (*s)->stop();
+    }
+    REQUIRE(std::filesystem::exists(dir.path / "server.sqlite"));
+    auto c = config_for(dir);
+    c.db_dir = dir.path / "osobna_macierz";
+    {
+        auto s = Server::start(c, fast());
+        REQUIRE(s.has_value());
+        CHECK((*s)->server_id() == id);  // ta sama baza
+        (*s)->stop();
+    }
+    CHECK(std::filesystem::exists(dir.path / "osobna_macierz" / "server.sqlite"));
+    CHECK_FALSE(std::filesystem::exists(dir.path / "server.sqlite"));
+    for (const auto& e : std::filesystem::directory_iterator(dir.path / "osobna_macierz")) {
+        CHECK(e.path().string().find(".przenoszenie") == std::string::npos);
+    }
+    auto again = Server::start(c, fast());  // drugi start: bez przenoszenia, ta sama baza
+    REQUIRE(again.has_value());
+    CHECK((*again)->server_id() == id);
+}
+
 TEST_CASE("Serwer: zly katalog danych to blad startu, nie wyjatek", "[fast][server]") {
     const Dir dir;
     std::filesystem::create_directories(dir.path);

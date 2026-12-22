@@ -22,6 +22,9 @@ struct ListenAddress {
 
 struct ServerConfig {
     std::filesystem::path data_dir;  // `<server_data>`, ścieżka bezwzględna
+    // Katalog bazy `server.sqlite` (5d-23, opcjonalny): np. osobna macierz, żeby baza nie dzieliła głowic z
+    // zapisem chunków; brak = `data_dir`. Ścieżka bezwzględna.
+    std::optional<std::filesystem::path> db_dir;
     std::string name = "EmuStart";   // nazwa w `/info` (strefa prywatna)
     std::vector<std::string> hosts;  // dopuszczalne `Host` i SAN certyfikatu
     std::vector<ListenAddress> private_listeners;
