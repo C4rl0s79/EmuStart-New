@@ -55,15 +55,17 @@ Probe probe(const fs::path& file, bool want_md5) {
     if (!fs::is_regular_file(file, ec)) {
         return out;
     }
-    const std::uintmax_t size = fs::file_size(file, ec);
-    if (ec || size > kBiosMaxFile) {
+    // Rozmiar przez strumień: `std::filesystem::file_size` daje fałszywy alarm clang-tidy w MSVC.
+    std::ifstream in(file, std::ios::binary | std::ios::ate);
+    const std::streamoff size = in ? static_cast<std::streamoff>(in.tellg()) : -1;
+    if (size < 0 || static_cast<std::uint64_t>(size) > kBiosMaxFile) {
         return out;
     }
-    out.size = size;
+    out.size = static_cast<std::uint64_t>(size);
     if (want_md5) {
-        std::ifstream in(file, std::ios::binary);
         std::string data(static_cast<std::size_t>(size), '\0');
-        if (in.read(data.data(), static_cast<std::streamsize>(data.size()))) {
+        in.seekg(0);
+        if (in.read(data.data(), size)) {
             out.md5 = crypto::md5(data);
         }
     }
