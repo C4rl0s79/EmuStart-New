@@ -5,6 +5,31 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5d-23 — baza serwera na osobnej macierzy (`db_dir`) (2026-12-22)
+
+Propozycja użytkownika (2026-12-22): `E:\ES_DB` na serwerze to fizycznie inny RAID — baza ma tam pracować, żeby nie
+dzieliła głowic z zapisem chunków. Decyzja: na stałe, bez kopiowania z powrotem (dwie kopie bazy = ryzyko rozjazdu).
+- `es-server.json`: opcjonalne `db_dir` (ścieżka bezwzględna); brak = baza w `data_dir` jak dotąd. Reszta (`secrets.bin`,
+  `tls`, `store`, `media`, `logs`) zostaje w `data_dir`.
+- `Server::start`: pierwszy start z `db_dir`, gdy bazy tam nie ma, a jest w `data_dir` — przeniesienie (`server.sqlite`,
+  `-wal`, `-shm`): kopie pod nazwą tymczasową, sprawdzenie rozmiaru, zmiana nazwy, usunięcie starych; komunikat
+  w oknie i logu. Przerwanie przed końcem zostawia starą bazę.
+Czego NIE dotyka: schematu, klienta, położenia pozostałych danych serwera.
+
+**Wykonanie (2026-12-22):** testy `es_srv_main` 11/11 (nowe: `db_dir` w konfiguracji; przeniesienie istniejącej bazy z
+zachowaniem `server_id`, bez plików tymczasowych, drugi start bez przenoszenia).
+
+**Poprawki po przeglądzie (2026-12-22):** (1) `server.sqlite` dostawał nazwę docelową przed `-wal` — przerwanie między
+nimi gubiło transakcje z dziennika (następny start widział gotową bazę bez WAL). Teraz `-wal` pierwszy, `server.sqlite`
+ostatni; `-shm` nie jest przenoszony (SQLite odtwarza go z `-wal`). (2) Kopie zapisane na nośnik przed usunięciem starych.
+(3) `run_clang_tidy.py` wypisuje w UTF-8: polska litera w uwadze kończyła skrypt wyjątkiem i ukrywała uwagę w CI.
+
+### Plan: 5d-22 — pomiar czasu bazy w paczce pobierania (2026-12-22)
+
+Gra z chunkami 2–8 KB po 5d-21: zapis pliku chunka spadł, ale „zapis w bazie” 10–21 ms na chunk i ~5 s niezmierzone
+na paczkę (~450 chunków). Bez zmiany działania: linia `paczka` dostaje „transakcja” (sam zapis rekordów) i
+„sprawdzenie w bazie” (zapytania przed pobraniem, czy chunk już jest).
+
 ### Plan: 5d-24 — limit czasu HTTPS liczony od ostatnich danych, nie od początku pobierania (2026-12-22)
 
 Zgłoszenie: CI #172 (ASan) — „chunk ponad 16 MiB przez domyślne opcje sesji”: `odpowiedź: przekroczony czas`.

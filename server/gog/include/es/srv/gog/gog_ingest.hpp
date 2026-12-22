@@ -125,6 +125,9 @@ private:
         std::int64_t parallel_ns = 0;
         std::int64_t relock_ns = 0;
         std::int64_t record_ns = 0;
+        std::int64_t check_ns = 0;  // 5d-22: zapytania „czy chunk już jest” przed pobraniem
+        std::int64_t insert_ns =
+            0;  // 5d-22: sama transakcja rekordów (reszta `record_ns` = odczyt po zapisie)
         // 5d-16: chunk, którego CDN nie wydaje (403/404 we wszystkich rundach) — kandydat do pominięcia
         // języka.
         std::optional<CdnChunk> gone;

@@ -54,6 +54,17 @@ TEST_CASE("Konfiguracja: data_dir z polskimi znakami czytany jako UTF-8", "[fast
     CHECK(cfg.data_dir == std::filesystem::path(L"C:\\Biblioteka gier\\\u0141\u00f3d\u017a"));
 }
 
+TEST_CASE("Konfiguracja 5d-23: db_dir opcjonalny, tylko sciezka bezwzgledna", "[fast][config]") {
+    const auto none = parse_config(config());
+    REQUIRE(none.has_value());
+    CHECK_FALSE(none->db_dir.has_value());
+    const auto with = parse_config(config(R"(,"db_dir":"E:\\ES_DB")"));
+    REQUIRE(with.has_value());
+    REQUIRE(with->db_dir.has_value());
+    CHECK(with->db_dir->is_absolute());
+    CHECK(error_of(config(R"(,"db_dir":"baza")")).starts_with("db_dir"));
+}
+
 TEST_CASE("Konfiguracja: bledy z nazwa pola", "[fast][config]") {
     CHECK(
         error_of(R"({"hosts":["a"],"private":[{"address":"127.0.0.1","port":1}]})").starts_with("data_dir"));

@@ -62,6 +62,7 @@ def main() -> int:
     ap.add_argument("--clang-tidy", default=shutil.which("clang-tidy") or "clang-tidy")
     ap.add_argument("-j", type=int, default=min(4, os.cpu_count() or 1))
     args = ap.parse_args()
+    sys.stdout.reconfigure(encoding="utf-8")  # konsola runnera to cp1252: polska litera w uwadze kończyła skrypt
 
     db = json.loads((args.build_dir.resolve() / "compile_commands.json").read_text(encoding="utf-8"))
     stds = sorted({tok for e in db for tok in e.get("command", " ".join(e.get("arguments", []))).split()
