@@ -20,6 +20,25 @@ sprawdzenie gry (synchronizacja albo termin okresowy).
 
 **Wykonanie (2026-12-22):** jak w planie; test na starym kodzie odtwarza błąd, z poprawką przechodzi. `ctest -L fast`: 778/778.
 
+### Plan: 6b-9a — panel: emulatory i zatwierdzanie wersji
+Stan: `admin-local.yaml` opisuje trasy `/admin/emulators…` i `/admin/bios…`, serwer nie obsługuje żadnej, panel nie ma strony. BIOS-y osobno w 6b-9b.
+
+**Zmieniam:**
+- Serwer: `adminListEmulators`, `adminPatchEmulator`, `adminListEmulatorReleases`, `adminApprove/Reject/RevokeEmulatorRelease` według kontraktu (zgoda z `expected_sha256`, kolejka `emu_ingest`, wycofanie razem z wersją pakietu, wpis w `audit_log`).
+- Panel: strona „Emulatory” — wersja, stan, rozmiar, źródło, powód wstrzymania; „Sprawdź teraz”, „Zatwierdź”, „Odrzuć”, „Wycofaj”; postęp i czas zadania jak na stronie GOG.
+- Rdzenie na tej samej liście tylko do odczytu; nowa wersja FBNeo czekająca na zgodę — sposób zatwierdzania do ustalenia w kontrakcie przed kodem (kontrakt zna tylko wydania emulatorów).
+
+**Nie zmieniam:** BIOS-ów (6b-9b), klienta (6b-10/11), reguł ADR 0017.
+
+**Testy:** każda trasa (sukces, zły skrót, zły stan, brak wydania), wycofanie przywraca poprzednią wersję, test QML strony.
+
+**Wykonanie (2026-12-22), różnice względem planu:**
+- Jedna lista emulatorów i rdzeni (`AdminEmulatorItem`): wersja, rozmiar, źródło, wydanie bieżące i czekające z powodem.
+- Bez `PATCH` polityki i bez historii wydań: polityki są w `emulators.json` (nadpisywane przy starcie), a panel historii nie pokazuje. Obie trasy usunięte z kontraktu.
+- FBNeo i inne rdzenie `manual`: `POST /admin/emulators/cores/{core}/update` → `emu_check` z celem `core:<nazwa>` pobiera nowszą wersję mimo polityki. Lista nie wie z góry, czy nowsza wersja istnieje.
+- Wersja odrzucona albo wycofana nie jest pobierana ponownie; serwer czeka na następną.
+- `emu_check` można uruchomić z panelu („Sprawdź teraz”).
+
 ### Plan: 6b-8c — rozpakowanie wydań i pakiety `emu:` / `core:`
 Wzór: EmustartNXT `emustore._build`, `_prune`, `_hold`, `emucatalog.unpack`, `keep_file`.
 

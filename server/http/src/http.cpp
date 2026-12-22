@@ -1471,6 +1471,40 @@ Response AdminDispatcher::handle(const Request& req, std::string_view actor) {
         }
         return reply_void(admin_->put_secret(*name, std::move(body->value), actor));
     }
+    if (emulators_ != nullptr && is(bhttp::verb::get, {"emulators"})) {
+        return reply(emulators_->list(),
+                     [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });
+    }
+    if (emulators_ != nullptr && is(bhttp::verb::post, {"emulators", "cores", "*", "update"})) {
+        if (auto bad = body_ok(0)) {
+            return std::move(*bad);
+        }
+        return reply_void(emulators_->update_core(seg[2], actor));
+    }
+    if (emulators_ != nullptr && is(bhttp::verb::post, {"emulators", "*", "releases", "*", "*"})) {
+        const auto id = id_at(3);
+        if (!id) {
+            return problem(ErrorCode::validation_failed, "release_id");
+        }
+        const bool approve = seg[4] == "approve";
+        if (auto bad = body_ok(approve ? 1024 : 0)) {
+            return std::move(*bad);
+        }
+        if (approve) {
+            const auto body = api::parse_release_approve(req.body());
+            if (!body) {
+                return from_parse(body);
+            }
+            return reply_void(emulators_->approve(seg[1], *id, *body, actor));
+        }
+        if (seg[4] == "reject") {
+            return reply_void(emulators_->reject(seg[1], *id, actor));
+        }
+        if (seg[4] == "revoke") {
+            return reply_void(emulators_->revoke(seg[1], *id, actor));
+        }
+        return problem(ErrorCode::not_found);
+    }
     if (is(bhttp::verb::get, {"jobs"})) {
         const auto q = parse_job_query(query);
         if (!q) {

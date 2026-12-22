@@ -473,6 +473,41 @@ TestCase {
         AdminState.setSection("goggames", [])
     }
 
+    function test_emulators_section() {
+        AdminState.setSection("emulators", [
+            {id: "duckstation", title: "DuckStation", kind: "emulator", version: "v1", size: "60 MB", sizeRaw: 1, source: "x",
+             releaseId: 5, pendingId: 7, pendingSha: "ab", manualCore: false, stateText: "czeka"},
+            {id: "fbneo", title: "FBNeo", kind: "rdzeń", version: "2026", size: "9 MB", sizeRaw: 1, source: "x",
+             releaseId: 0, pendingId: 0, pendingSha: "", manualCore: true, stateText: "gotowy"}])
+        win.section = win.sections.findIndex(function (s) { return s.key === "emulators" })
+        var table = findChild(win.contentItem, "table_emulators")
+        compare(table.rows.length, 2)
+        mouseClick(findChild(win.contentItem, "emulatorsCheck"))
+        compare(AdminState.lastAction, "checkEmulators")
+        var a = win.actionsFor("emulators", table.rows[0])
+        compare(a.map(function (x) { return x.label }), ["ZATWIERDŹ", "ODRZUĆ", "WYCOFAJ"])
+        a[0].run()
+        compare(AdminState.lastAction, "approveEmulator:duckstation:7:ab")
+        a[1].run()
+        compare(AdminState.lastAction, "emulatorAction:duckstation:7:reject")
+        a[2].run()  // pierwsze naciśnięcie tylko prosi o potwierdzenie
+        compare(AdminState.lastAction, "emulatorAction:duckstation:7:reject")
+        a = win.actionsFor("emulators", table.rows[0])
+        compare(a[2].label, "POTWIERDŹ WYCOFANIE")
+        a[2].run()
+        compare(AdminState.lastAction, "emulatorAction:duckstation:5:revoke")
+        var c = win.actionsFor("emulators", table.rows[1])
+        compare(c.map(function (x) { return x.label }), ["AKTUALIZUJ"])
+        c[0].run()
+        compare(AdminState.lastAction, "updateCore:fbneo")
+        compare(AdminState.emulatorText("", "", "", false), "jeszcze niepobrany")
+        compare(AdminState.emulatorText("v1", "", "", false), "gotowy")
+        verify(AdminState.emulatorText("v1", "v2", "savestate_incompatible", false).indexOf("UWAGA") > 0)
+        compare(AdminState.sectionsFor("emu_ingest"), ["emulators"])
+        AdminState.setSection("emulators", [])
+        win.section = 0
+    }
+
     function test_gog_sync_text() {
         compare(AdminState.gogSyncText(true, -1, 409, "serwer odpowiedział 409"), "Najpierw zaloguj konto GOG (ZALOGUJ)")
         compare(AdminState.gogSyncText(false, -1, 409, ""), "Najpierw zaloguj konto GOG (ZALOGUJ)")

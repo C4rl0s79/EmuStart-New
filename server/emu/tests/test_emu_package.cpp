@@ -1,4 +1,4 @@
-#include "zip_fixture.hpp"
+#include "emu_fixture.hpp"
 
 #include "es/crypto/hash.hpp"
 #include "es/srv/emu/emu_check.hpp"
@@ -15,86 +15,9 @@
 #include <string>
 
 using namespace es::srv::emu;
+using es::srv::emu::test::Fixture;
 using es::srv::emu::test::write_zip;
 namespace fs = std::filesystem;
-namespace mf = es::manifest;
-
-namespace {
-
-struct Fixture {
-    fs::path dir = fs::temp_directory_path() / ("es_emu_pkg_" + std::to_string(std::random_device{}()));
-    es::db::Database db = es::db::Database::open_memory().value();
-    SystemsCatalog systems = load_systems_file(fs::path(ES_SERVER_DATA_DIR) / "systems.json").value();
-    EmulatorCatalog catalog = load_emulators_dir(fs::path(ES_SERVER_DATA_DIR), systems).value();
-    es::srv::infra::ContentStore store{dir / "store", db};
-    ArchiveExtractor extractor{fs::path(ES_EXTRACT_EXE)};
-    std::string tag = "v1";
-    std::string stamp = "Tue, 22 Dec 2026 06:38:04 GMT";
-    std::string asset;                      // nazwa paczki w odpowiedzi GitHuba
-    std::map<std::string, fs::path> files;  // adres (fragment) → plik do „pobrania”
-    int net_status = 200;
-    NeededItem duck{"duckstation", {}, {"psx"}};
-    EmuNet net;
-
-    Fixture() {
-        fs::create_directories(dir);
-        REQUIRE(es::db::migrate(db, es::srv::infra::server_migrations(), es::srv::infra::kApplicationId)
-                    .has_value());
-        REQUIRE(seed_catalogs(db, systems, catalog).has_value());
-        net.send = [this](const es::net::PublicRequest& r) -> es::net::NetResult<es::net::Response> {
-            es::net::Response res;
-            res.result(200);
-            res.set(boost::beast::http::field::last_modified, stamp);
-            if (r.method == boost::beast::http::verb::get) {
-                res.body() = R"({"tag_name":")" + tag +
-                             R"(","draft":false,"prerelease":false,"assets":[{"name":")" + asset +
-                             R"(","browser_download_url":"https://github.com/x/)" + asset + R"("}]})";
-            }
-            return res;
-        };
-        net.send_to_file = [this](const es::net::PublicRequest& r, const fs::path& file,
-                                  std::uint64_t) -> es::net::NetResult<es::net::Response> {
-            for (const auto& [part, src] : files) {
-                if (r.url.contains(part)) {
-                    fs::copy_file(src, file, fs::copy_options::overwrite_existing);
-                }
-            }
-            es::net::Response res;
-            res.result(static_cast<unsigned>(net_status));
-            return res;
-        };
-    }
-    ~Fixture() {
-        std::error_code ec;
-        fs::remove_all(dir, ec);
-    }
-    Fixture(const Fixture&) = delete;
-    Fixture& operator=(const Fixture&) = delete;
-
-    std::string check(const NeededItem& item) {
-        auto r = check_item(db, catalog, net, dir / "dl", item, 1000);
-        return r ? r->outcome : "blad: " + r.error();
-    }
-    std::string pack(const NeededItem& item) {
-        auto r = package_item(db, store, extractor, catalog, dir / "dl", dir / "work", item, 2000);
-        return r ? *r : "blad: " + r.error();
-    }
-    mf::EsIndex index(const std::string& id) {
-        const auto sha = store.current_index(id).value();
-        REQUIRE(sha.has_value());
-        return mf::parse_index(store.read_index(*sha).value()).value();
-    }
-    std::map<std::string, mf::File> package_files(const std::string& id) {
-        std::map<std::string, mf::File> out;
-        for (const mf::File& f :
-             mf::parse_manifest(store.read_manifest(index(id).units.at(0).manifest).value()).value().files) {
-            out[f.path] = f;
-        }
-        return out;
-    }
-};
-
-}  // namespace
 
 TEST_CASE("6b-8c: emulator - folder nadrzedny, keep, tryb przenosny, druga wersja czeka",
           "[fast][server][emu]") {

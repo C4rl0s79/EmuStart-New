@@ -20,9 +20,11 @@ Window {
         {key: "requests", label: "Zgłoszenia"}, {key: "users", label: "Konta"}, {key: "codes", label: "Kody"},
         {key: "devices", label: "Urządzenia"}, {key: "jobs", label: "Zadania"}, {key: "settings", label: "Ustawienia"},
         {key: "roots", label: "Biblioteka"}, {key: "gog", label: "GOG"}, {key: "goggames", label: "Gry GOG"},
-        {key: "gogextras", label: "Extras GOG"}, {key: "updates", label: "Aktualizacje"}]
+        {key: "gogextras", label: "Extras GOG"}, {key: "updates", label: "Aktualizacje"},
+        {key: "emulators", label: "Emulatory"}]
     property var confirmRoot: -1  // USUŃ korzeń: drugie naciśnięcie potwierdza
     property string confirmGame: ""  // USUŃ Z MAGAZYNU grę GOG: drugie naciśnięcie potwierdza
+    property real confirmEmulator: 0  // WYCOFAJ wydanie emulatora: drugie naciśnięcie potwierdza
     property bool showAllJobs: false
     property bool confirmCancelQueue: false
     property bool confirmServerRestart: false
@@ -203,6 +205,17 @@ Window {
                 text: "URUCHOM GC"; primary: false; size: 13
                 onActivated: AdminState.startGc()
             }
+        }
+
+        ActionButton {
+            id: emulatorsCheck
+            objectName: "emulatorsCheck"
+            visible: root.sections[root.section].key === "emulators"
+            anchors.top: heading.bottom
+            anchors.topMargin: 16
+            height: visible ? implicitHeight : 0
+            text: "SPRAWDŹ TERAZ"; size: 13
+            onActivated: AdminState.checkEmulators()
         }
 
         NewUserForm {
@@ -444,6 +457,7 @@ Window {
                 anchors.top: (modelData.key === "users" ? newUser : modelData.key === "codes" ? newCode
                               : modelData.key === "roots" ? newRoot : modelData.key === "goggames" ? gameSearch
                               : modelData.key === "gogextras" ? extrasFilter
+                              : modelData.key === "emulators" ? emulatorsCheck
                               : modelData.key === "jobs" ? jobsBar
                               : modelData.key === "settings" ? googleSecrets : heading).bottom
                 anchors.topMargin: 20
@@ -472,14 +486,20 @@ Window {
                                {key: "stateText", label: "Stan", width: 260}],
                     gogextras: [{key: "game", label: "Gra", width: 260}, {key: "name", label: "Extras", width: 380},
                                 {key: "size", label: "Rozmiar", width: 90, sortBy: "bytes"},
-                                {key: "stateText", label: "Stan", width: 220}]
+                                {key: "stateText", label: "Stan", width: 220}],
+                    emulators: [{key: "title", label: "Nazwa", width: 210}, {key: "kind", label: "Rodzaj", width: 90},
+                                {key: "version", label: "Wersja", width: 170},
+                                {key: "size", label: "Rozmiar", width: 90, sortBy: "sizeRaw"},
+                                {key: "stateText", label: "Stan", width: 420}, {key: "source", label: "Źródło", width: 220}]
                 })[modelData.key] || []  // sekcja bez tabeli: puste kolumny, nie undefined
                 actions: function (row) { return root.actionsFor(modelData.key, row) }
                 actionsOnCurrentRow: modelData.key === "goggames" || modelData.key === "gogextras"
+                                     || modelData.key === "emulators"
                 emptyText: modelData.key === "requests" ? "Brak zgłoszeń. Nowe pojawią się tu same."
                            : modelData.key === "gogextras" ? "Brak extras. Pojawią się po pobraniu gier GOG (z wybranym folderem extras)."
                            : modelData.key === "goggames" ? (root.gameQuery.trim() !== "" ? "Brak gier o takim tytule."
                                                              : "Brak gier GOG. Zaloguj konto i użyj SPRAWDŹ AKTUALIZACJE w sekcji Aktualizacje.")
+                           : modelData.key === "emulators" ? "Brak emulatorów. Pojawią się, gdy w bibliotece będą gry na konsole."
                            : "Brak pozycji."
                 Keys.onPressed: (event) => {
                     if (Input.action(event) === "back" || (event.key === Qt.Key_Left && currentAction === 0)) {
@@ -549,6 +569,21 @@ Window {
             if (row.decision !== "exclude_admin")
                 x.push({label: "POMIŃ", primary: false, run: function () { AdminState.gogExtraDecision(row.productId, row.extraId, false) }})
             return x
+        case "emulators":
+            var e = []
+            if (row.pendingId > 0) {
+                e.push({label: "ZATWIERDŹ", primary: true, run: function () { AdminState.approveEmulator(row.id, row.pendingId, row.pendingSha) }})
+                e.push({label: "ODRZUĆ", primary: false, run: function () { AdminState.emulatorAction(row.id, row.pendingId, "reject") }})
+            }
+            if (row.manualCore)
+                e.push({label: "AKTUALIZUJ", primary: true, run: function () { AdminState.updateCore(row.id) }})
+            if (row.releaseId > 0)
+                e.push({label: root.confirmEmulator === row.releaseId ? "POTWIERDŹ WYCOFANIE" : "WYCOFAJ", primary: false,
+                        run: function () {
+                            if (root.confirmEmulator === row.releaseId) { AdminState.emulatorAction(row.id, row.releaseId, "revoke"); root.confirmEmulator = 0 }
+                            else root.confirmEmulator = row.releaseId
+                        }})
+            return e
         case "settings": return [{label: "−", primary: false,
                                   run: function () { if (row.value > row.min) AdminState.setSetting(row.key, row.value - 1) }},
                                  {label: "+", primary: true,

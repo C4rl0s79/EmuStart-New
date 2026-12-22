@@ -3081,69 +3081,28 @@ components:
           type: array
           maxItems: 1024
           items: {$ref: '#/components/schemas/BiosFile'}
-    EmulatorRelease:
+    AdminEmulatorItem:
+      description: Emulator albo rdzeń (core = true) potrzebny bibliotece ROM-ów.
       type: object
-      required: [id, emulator_id, channel, version, source_url, sha256, verified_by, state, package_ids, fetched_at]
+      required: [id, core, title, source, update_policy, version, size, release_id, pending_id, pending_version, pending_sha256, hold_reason]
       additionalProperties: false
       properties:
-        id: {$ref: '#/components/schemas/Id64'}
-        emulator_id: {$ref: '#/components/schemas/EmulatorId'}
-        channel: {$ref: '#/components/schemas/ReleaseChannel'}
-        version: {type: string, maxLength: 64}
-        source_url: {type: string, format: uri, maxLength: 2048, pattern: '^https://'}
-        source_digest: {anyOf: [{$ref: '#/components/schemas/Sha256'}, {type: 'null'}]}
-        sha256: {$ref: '#/components/schemas/Sha256'}
-        verified_by: {$ref: '#/components/schemas/VerificationMethod'}
-        state: {$ref: '#/components/schemas/EmulatorReleaseState'}
-        hold_reason: {anyOf: [{$ref: '#/components/schemas/ReleaseHoldReason'}, {type: 'null'}]}
-        savestate_version:
-          anyOf: [{type: string, maxLength: 64}, {type: 'null'}]
-          description: Wartość odczytana regułą stanów zapisu (ADR 0017); null = reguła none albo brak odczytu.
-        revoked_at: {anyOf: [{$ref: '#/components/schemas/UnixMs'}, {type: 'null'}]}
-        package_ids:
-          type: array
-          maxItems: 512
-          description: Pakiet emulatora i (dla RetroArch) pakiety rdzeni z tego wydania.
-          items: {$ref: '#/components/schemas/PackageId'}
-        fetched_at: {$ref: '#/components/schemas/UnixMs'}
-    EmulatorReleasePage:
-      type: object
-      required: [items, next_cursor]
-      additionalProperties: false
-      properties:
-        items:
-          type: array
-          maxItems: 1000
-          items: {$ref: '#/components/schemas/EmulatorRelease'}
-        next_cursor: {anyOf: [{$ref: '#/components/schemas/Cursor'}, {type: 'null'}]}
-    AdminEmulator:
-      type: object
-      required: [id, family, display, source_type, update_policy, savestate_rule, channels]
-      additionalProperties: false
-      properties:
-        id: {$ref: '#/components/schemas/EmulatorId'}
-        family: {$ref: '#/components/schemas/EmulatorFamily'}
-        display: {type: string, maxLength: 64}
-        source_type:
-          description: Podzbiór ReleaseSourceType.
-          type: string
-          enum: [github_release, buildbot_stable]
+        id: {type: string, maxLength: 64}
+        core: {type: boolean}
+        title: {type: string, maxLength: 256}
+        source: {type: string, maxLength: 256}
         update_policy: {$ref: '#/components/schemas/UpdatePolicy'}
-        savestate_rule: {$ref: '#/components/schemas/SavestateRuleKind'}
-        channels:
-          type: array
-          maxItems: 2
-          items:
-            type: object
-            required: [channel, current, pending]
-            additionalProperties: false
-            properties:
-              channel: {$ref: '#/components/schemas/ReleaseChannel'}
-              current: {anyOf: [{$ref: '#/components/schemas/EmulatorRelease'}, {type: 'null'}]}
-              pending:
-                type: array
-                maxItems: 16
-                items: {$ref: '#/components/schemas/EmulatorRelease'}
+        version:
+          anyOf: [{type: string, maxLength: 256}, {type: 'null'}]
+          description: Wersja pakietu wydawanego klientom; null = jeszcze niepobrany.
+        size: {type: [integer, 'null'], minimum: 0}
+        release_id:
+          anyOf: [{$ref: '#/components/schemas/Id64'}, {type: 'null'}]
+          description: Wydanie current (do wycofania); rdzenie nie mają wydań.
+        pending_id: {anyOf: [{$ref: '#/components/schemas/Id64'}, {type: 'null'}]}
+        pending_version: {anyOf: [{type: string, maxLength: 256}, {type: 'null'}]}
+        pending_sha256: {anyOf: [{$ref: '#/components/schemas/Sha256'}, {type: 'null'}]}
+        hold_reason: {anyOf: [{$ref: '#/components/schemas/ReleaseHoldReason'}, {type: 'null'}]}
     AdminEmulatorList:
       type: object
       required: [items]
@@ -3151,25 +3110,14 @@ components:
       properties:
         items:
           type: array
-          maxItems: 128
-          items: {$ref: '#/components/schemas/AdminEmulator'}
-    AdminEmulatorPatch:
-      type: object
-      required: [update_policy]
-      additionalProperties: false
-      properties:
-        update_policy: {$ref: '#/components/schemas/UpdatePolicy'}
+          maxItems: 1024
+          items: {$ref: '#/components/schemas/AdminEmulatorItem'}
     ReleaseApprove:
       type: object
       required: [expected_sha256]
       additionalProperties: false
       properties:
         expected_sha256: {$ref: '#/components/schemas/Sha256'}
-    ReleaseReject:
-      type: object
-      additionalProperties: false
-      properties:
-        reason: {type: string, maxLength: 256, pattern: '^[^\u0000-\u001F\u007F]*$'}
 
     # ---------------- admin: system
     Job:
