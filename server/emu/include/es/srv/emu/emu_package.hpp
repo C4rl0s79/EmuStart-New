@@ -4,10 +4,10 @@
 // `emu:<id>:<kanał>` albo `core:<nazwa>:<kanał>`.
 
 #include "es/api/enums.hpp"
+#include "es/archive/archive_extractor.hpp"
 #include "es/db/sqlite.hpp"
 #include "es/manifest/manifest.hpp"
 #include "es/srv/domain/account.hpp"
-#include "es/srv/emu/archive_extractor.hpp"
 #include "es/srv/emu/catalogs.hpp"
 #include "es/srv/emu/release_source.hpp"
 #include "es/srv/infra/content_store.hpp"
@@ -49,7 +49,7 @@ struct Package {
 // pobranych paczek (`check_item`), `work` = katalog roboczy (czyszczony). Wołać pod `DbLock`: praca na
 // plikach zwalnia blokadę.
 [[nodiscard]] std::expected<std::string, std::string> package_item(
-    db::Database& db, infra::ContentStore& store, const ArchiveExtractor& extractor,
+    db::Database& db, infra::ContentStore& store, const archive::ArchiveExtractor& extractor,
     const EmulatorCatalog& catalog, const std::filesystem::path& dir, const std::filesystem::path& work,
     const NeededItem& item, std::int64_t now_ms);
 

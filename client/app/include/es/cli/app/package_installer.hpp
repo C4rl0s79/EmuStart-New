@@ -80,6 +80,8 @@ public:
     [[nodiscard]] ClientResult<std::optional<std::string>> state_of(const std::string& package_id);
     // Katalog pakietu na dysku (`<root>/<rel_dir>`).
     [[nodiscard]] std::filesystem::path dir_of(const infra::InstalledPackage& package) const;
+    // Katalog klienta `<root>`.
+    [[nodiscard]] std::filesystem::path root_dir() const;
 
     // Po awarii: kończy aktualizacje z zapisanym dziennikiem; zadania bez dziennika porzuca (pliki bez
     // zmian).

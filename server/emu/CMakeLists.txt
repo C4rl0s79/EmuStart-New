@@ -3,7 +3,6 @@ es_add_library(es_srv_emu
   ALIAS es::srv_emu
   SOURCES
     src/arcade_index.cpp
-    src/archive_extractor.cpp
     src/bios_store.cpp
     src/catalogs.cpp
     src/dat_index.cpp
@@ -18,6 +17,7 @@ es_add_library(es_srv_emu
     src/runtime_service.cpp
   PUBLIC_LINK
     es::api
+    es::archive
     es::common
     es::crypto
     es::db

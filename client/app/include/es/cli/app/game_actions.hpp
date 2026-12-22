@@ -107,8 +107,9 @@ public:
     [[nodiscard]] ClientResult<void> repair(const GameView& game, const InstallOptions& options = {});
     // Zapisuje wybrany wariant zadania startowego per gra w bazie klienta (5c-42).
     [[nodiscard]] ClientResult<void> choose_task(const GameView& game, const std::string& key);
-    // Zadanie główne (lub wybrany wariant z bazy); czeka na koniec gry, potem wysyła sesje.
-    [[nodiscard]] ClientResult<PlayResult> play(const GameView& game);
+    // Zadanie główne (lub wybrany wariant z bazy); czeka na koniec gry, potem wysyła sesje. Gra z ROM-u:
+    // najpierw brakujące BIOS-y, emulator i rdzeń.
+    [[nodiscard]] ClientResult<PlayResult> play(const GameView& game, const InstallOptions& options = {});
     // Gra GOG: cofa finalizację, usuwa pliki, potem zależności nieużywane już przez inne gry.
     // `keep_extras`: extras zostają na dysku w `extras/<install_dir>`, inaczej są usuwane razem z grą.
     [[nodiscard]] ClientResult<void> uninstall(const GameView& game, bool keep_extras = false);

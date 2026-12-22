@@ -136,11 +136,23 @@ std::vector<std::string> expand_emu_args(std::string_view args_template,
 std::map<std::string, std::string> default_emu_policy(std::string_view family) {
     if (family == "retroarch") {
         return {
-            {"pause_nonactive", "true"},       {"savestate_thumbnail_enable", "true"},
-            {"quit_on_close_content", "2"},    {"savestate_auto_index", "true"},
-            {"input_joypad_driver", "xinput"}, {"input_enable_hotkey_btn", "7"},
-            {"input_menu_toggle_btn", "0"},    {"input_toggle_fast_forward_btn", "5"},
-            {"input_save_state_btn", "3"},     {"core_updater_auto_backup", "false"},
+            {"pause_nonactive", "true"},
+            {"savestate_thumbnail_enable", "true"},
+            {"quit_on_close_content", "2"},
+            {"savestate_auto_index", "true"},
+            {"input_joypad_driver", "xinput"},
+            {"input_enable_hotkey_btn", "7"},
+            {"input_menu_toggle_btn", "0"},
+            {"input_toggle_fast_forward_btn", "5"},
+            {"input_save_state_btn", "3"},
+            {"core_updater_auto_backup", "false"},
+            // Zapisy dokładnie w folderach podanych przez klienta, bez podfolderów rdzenia i treści.
+            {"sort_savefiles_enable", "false"},
+            {"sort_savestates_enable", "false"},
+            {"sort_savefiles_by_content_enable", "false"},
+            {"sort_savestates_by_content_enable", "false"},
+            {"savefiles_in_content_dir", "false"},
+            {"savestates_in_content_dir", "false"},
         };
     }
     if (family == "duckstation") {
@@ -164,17 +176,21 @@ std::map<std::string, std::string> default_emu_policy(std::string_view family) {
     return {};
 }
 
-std::expected<void, std::string> ensure_portable_mode(const std::filesystem::path& emu_dir) {
+std::expected<void, std::string> ensure_portable_mode(const std::filesystem::path& emu_dir,
+                                                      std::string_view family) {
+    if (family != "duckstation" && family != "dolphin" && family != "pcsx2") {
+        return {};
+    }
     std::error_code ec;
     std::filesystem::create_directories(emu_dir, ec);
     if (ec) {
         return std::unexpected("ensure_portable_mode: mkdir failed: " + ec.message());
     }
-    const auto marker = emu_dir / "portable.txt";
+    const auto marker = emu_dir / (family == "pcsx2" ? "portable.ini" : "portable.txt");
     if (!std::filesystem::exists(marker, ec)) {
         std::ofstream f(marker, std::ios::binary | std::ios::trunc);
         if (!f) {
-            return std::unexpected("ensure_portable_mode: cannot create portable.txt");
+            return std::unexpected("ensure_portable_mode: cannot create marker");
         }
     }
     return {};

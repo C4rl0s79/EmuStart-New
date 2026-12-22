@@ -89,7 +89,8 @@ std::expected<ArcadeSets, std::string> fbneo_sets(const EmuNet& net, const fs::p
     return app::DbLock::unlocked([&] { return read_arcade_xml(file); });
 }
 
-std::expected<ArcadeSets, std::string> mame_sets(const EmuNet& net, const ArchiveExtractor& extractor,
+std::expected<ArcadeSets, std::string> mame_sets(const EmuNet& net,
+                                                 const archive::ArchiveExtractor& extractor,
                                                  const fs::path& work) {
     auto text = fetch_text(net, std::string(kMameLatest));
     if (!text) {
@@ -210,7 +211,7 @@ std::expected<bool, std::string> arcade_index_due(db::Database& db, std::int64_t
 }
 
 std::expected<std::string, std::string> refresh_arcade_index(db::Database& db, const EmuNet& net,
-                                                             const ArchiveExtractor& extractor,
+                                                             const archive::ArchiveExtractor& extractor,
                                                              const fs::path& work, std::int64_t now_ms) {
     std::error_code ec;
     fs::remove_all(work, ec);

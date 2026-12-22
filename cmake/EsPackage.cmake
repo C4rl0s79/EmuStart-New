@@ -20,7 +20,7 @@ include(InstallRequiredSystemLibraries)
 install(PROGRAMS ${CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS} DESTINATION serwer COMPONENT serwer)
 
 if(TARGET es-client)
-  install(TARGETS es-client es-launcher es-elevate RUNTIME DESTINATION klient COMPONENT klient)
+  install(TARGETS es-client es-launcher es-elevate es-extract RUNTIME DESTINATION klient COMPONENT klient)
   install(TARGETS es-admin RUNTIME DESTINATION serwer COMPONENT serwer)
   install(PROGRAMS ${CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS} DESTINATION klient COMPONENT klient)
 

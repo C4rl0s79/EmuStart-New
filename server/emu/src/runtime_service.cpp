@@ -8,6 +8,7 @@
 #include <cctype>
 #include <limits>
 #include <map>
+#include <ranges>
 #include <set>
 #include <tuple>
 
@@ -483,7 +484,8 @@ std::expected<api::RuntimeResolution, ServiceError> resolve_game_runtime(
     }
 
     auto vq = db.prepare(
-        "SELECT v.system_id, COALESCE(v.scan_key, ''), COALESCE(v.discs, 1), s.family = 'arcade' "
+        "SELECT v.system_id, COALESCE(v.scan_key, ''), COALESCE(v.discs, 1), s.family = 'arcade', "
+        "COALESCE(s.exts, '') "
         "FROM rom_variants v JOIN systems s ON s.id = v.system_id WHERE v.id = ?1 AND v.game_id = ?2");
     if (!vq || !vq->bind_int(1, *chosen) || !vq->bind_int(2, game_id)) {
         return db_error("wersja gry");
@@ -519,6 +521,14 @@ std::expected<api::RuntimeResolution, ServiceError> resolve_game_runtime(
         return std::unexpected(ServiceError{api::ErrorCode::not_found, "gra nie ma plików ROM"});
     }
     out.launch_profile.entry = launch_entry(files, vq->column_text(1));
+    const std::string exts = lower_ascii(vq->column_text(4));
+    for (const auto part : std::views::split(exts, ',')) {
+        const std::string_view ext(part);
+        if (!ext.empty() && ext != "zip" && ext != "7z" && ext != "folder" &&
+            out.launch_profile.exts.size() < 32) {
+            out.launch_profile.exts.emplace_back(ext);
+        }
+    }
     if (vq->column_int(3) != 0) {
         std::string set = lower_ascii(out.launch_profile.entry);
         set = set.substr(set.rfind('/') + 1);

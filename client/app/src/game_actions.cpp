@@ -582,10 +582,26 @@ ClientResult<void> GameActions::choose_task(const GameView& game, const std::str
     return launcher_->select_task(game.details.id, key);
 }
 
-ClientResult<PlayResult> GameActions::play(const GameView& game) {
+ClientResult<PlayResult> GameActions::play(const GameView& game, const InstallOptions& options) {
     auto pkg = need_package(game);
     if (!pkg) {
         return std::unexpected(std::move(pkg.error()));
+    }
+    if (game.details.source == api::GameSource::emu) {
+        if (!game.runtime) {
+            return fail(ClientErrc::protocol, game.problem);
+        }
+        if (game.state != PackageState::installed) {
+            return fail(ClientErrc::protocol, "gra nie jest zainstalowana");
+        }
+        if (auto r = provisioner_->install_game(*game.runtime, options); !r) {
+            return std::unexpected(std::move(r.error()));
+        }
+        auto played = launcher_->play_rom(*game.runtime, options.stage);
+        if (played) {
+            [[maybe_unused]] const auto uploaded = launcher_->upload_sessions();
+        }
+        return played;
     }
     // Wpisy HKLM czekające na zgodę UAC: ponowne okno przed startem; odmowa ani błąd nie blokują gry.
     if (pkg->starts_with("gog:")) {

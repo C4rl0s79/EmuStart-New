@@ -659,6 +659,10 @@ fs::path PackageInstaller::dir_of(const infra::InstalledPackage& package) const 
     return root_.root / common::path_of(package.rel_dir).make_preferred();
 }
 
+fs::path PackageInstaller::root_dir() const {
+    return root_.root;
+}
+
 ClientResult<std::vector<std::string>> PackageInstaller::verify(const std::string& package_id) {
     auto pkg = load_installed(store_, root_, package_id);
     if (!pkg) {

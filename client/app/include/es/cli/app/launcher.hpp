@@ -65,14 +65,27 @@ public:
     // UI).
     [[nodiscard]] ClientResult<PlayResult> play(const std::string& package_id, const std::string& game_id,
                                                 const LaunchTask& task);
+    // Gra z ROM-u: pakiety zestawu muszą być zainstalowane. Przygotowuje plik gry i ustawienia emulatora
+    // (zapisy w
+    // `<root>/saves`), uruchamia go i czeka na koniec jak `play`.
+    [[nodiscard]] ClientResult<PlayResult> play_rom(
+        const api::RuntimeResolution& runtime, const std::function<void(const std::string&)>& stage = {});
+    // Program rozpakowujący archiwa; domyślnie `es-extract.exe` obok klienta.
+    void set_extractor(std::filesystem::path exe) { extractor_ = std::move(exe); }
     // Wysyła niewysłane sesje paczkami po 100; wynik: liczba przyjętych.
     [[nodiscard]] ClientResult<std::size_t> upload_sessions();
 
 private:
+    // Start, czekanie na całe drzewo procesów i zapis sesji.
+    [[nodiscard]] ClientResult<PlayResult> run(const std::string& game_id, const std::filesystem::path& exe,
+                                               const std::vector<std::wstring>& args,
+                                               const std::filesystem::path& cwd);
+
     Session* session_;
     PackageInstaller* installer_;
     db::Database* db_;
     infra::PlayLog log_;
+    std::filesystem::path extractor_;
 };
 
 }  // namespace es::cli::app

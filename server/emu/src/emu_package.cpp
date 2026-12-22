@@ -298,7 +298,7 @@ bool keep_file(const EmulatorDef& emulator, std::string_view rel) {
 }
 
 std::expected<std::string, std::string> package_item(db::Database& db, infra::ContentStore& store,
-                                                     const ArchiveExtractor& extractor,
+                                                     const archive::ArchiveExtractor& extractor,
                                                      const EmulatorCatalog& catalog, const fs::path& dir,
                                                      const fs::path& work, const NeededItem& item,
                                                      std::int64_t now_ms) {
@@ -334,7 +334,7 @@ std::expected<std::string, std::string> package_item(db::Database& db, infra::Co
         }
         fs::remove_all(work, ec);
         // 7z RetroArcha to kilkanaście tysięcy plików — dłuższy limit czasu niż domyślny.
-        const ExtractLimits limits{.timeout = std::chrono::minutes{15}};
+        const archive::ExtractLimits limits{.timeout = std::chrono::minutes{15}};
         if (auto r = extractor.extract(s.archive, work / "x", limits); !r) {
             return std::unexpected("rozpakowanie: " + r.error());
         }

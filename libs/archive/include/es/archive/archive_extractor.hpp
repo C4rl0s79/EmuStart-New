@@ -1,5 +1,5 @@
 #pragma once
-// Wrapper serwera uruchamiający izolowany proces `es-extract` (Etap 6b-2, ADR 0004 T-27).
+// Uruchamia izolowany proces `es-extract` (Etap 6b-2, ADR 0004 T-27).
 
 #include <chrono>
 #include <cstdint>
@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-namespace es::srv::emu {
+namespace es::archive {
 
 struct ArchiveEntry {
     std::string path;
@@ -44,4 +44,4 @@ private:
     std::filesystem::path exe_;
 };
 
-}  // namespace es::srv::emu
+}  // namespace es::archive

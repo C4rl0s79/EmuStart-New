@@ -2,8 +2,8 @@
 // Indeks gier z automatów (6b-10c, port EmustartNXT `arcade.py`): pełna nazwa zestawu, jego rodzic, zestaw, z
 // którego dziedziczy pliki, oraz BIOS-y i urządzenia. Źródła: lista FinalBurn Neo i oficjalna lista MAME.
 
+#include "es/archive/archive_extractor.hpp"
 #include "es/db/sqlite.hpp"
-#include "es/srv/emu/archive_extractor.hpp"
 #include "es/srv/emu/emu_check.hpp"
 
 #include <cstdint>
@@ -37,10 +37,8 @@ using ArcadeSets = std::map<std::string, ArcadeSet, std::less<>>;  // nazwa zest
 // Pobiera obie listy i podmienia indeks; MAME ma pierwszeństwo. Gdy jedna zawiedzie, zostaje druga, a
 // następna próba jest za dobę. Zwraca opis do logu. Wołać pod `DbLock`; `net` sam zwalnia blokadę na czas
 // sieci.
-[[nodiscard]] std::expected<std::string, std::string> refresh_arcade_index(db::Database& db,
-                                                                           const EmuNet& net,
-                                                                           const ArchiveExtractor& extractor,
-                                                                           const std::filesystem::path& work,
-                                                                           std::int64_t now_ms);
+[[nodiscard]] std::expected<std::string, std::string> refresh_arcade_index(
+    db::Database& db, const EmuNet& net, const archive::ArchiveExtractor& extractor,
+    const std::filesystem::path& work, std::int64_t now_ms);
 
 }  // namespace es::srv::emu

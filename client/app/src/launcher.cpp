@@ -1,6 +1,8 @@
 #include "es/cli/app/launcher.hpp"
 
+#include "es/cli/app/emu_launcher.hpp"
 #include "es/cli/app/gog_inno.hpp"
+#include "es/cli/app/rom_prepare.hpp"
 #include "es/cli/infra/process.hpp"
 #include "es/common/path.hpp"
 
@@ -102,6 +104,18 @@ bool flag(const boost::json::object& o, const char* key) {
 std::string lower(std::string s) {
     std::ranges::transform(s, s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return s;
+}
+
+// Kickstarty dla WHDLoad (Amiga): rdzeń PUAE szuka ich w folderze zapisów i sam kopiuje tylko część. Brak
+// pliku nie blokuje gry — większość ich nie potrzebuje.
+void install_kickstarts(const fs::path& bios_dir, const fs::path& save_dir) {
+    const fs::path target = save_dir / "WHDLoad" / "Devs" / "Kickstarts";
+    std::error_code ec;
+    fs::create_directories(target, ec);
+    for (const char* name : {"kick33180.A500", "kick34005.A500", "kick37175.A500", "kick40063.A600",
+                             "kick40068.A1200", "kick40068.A4000"}) {
+        fs::copy_file(bios_dir / name, target / name, fs::copy_options::skip_existing, ec);
+    }
 }
 
 }  // namespace
@@ -350,9 +364,13 @@ ClientResult<PlayResult> Launcher::play(const std::string& package_id, const std
         cwd = dir;
     }
 
+    return run(game_id, (dir / exe_rel).lexically_normal(), split_args(task.arguments), cwd);
+}
+
+ClientResult<PlayResult> Launcher::run(const std::string& game_id, const fs::path& exe,
+                                       const std::vector<std::wstring>& args, const fs::path& cwd) {
     const std::int64_t started = now_ms();
-    auto game =
-        infra::GameProcess::start((dir / exe_rel).lexically_normal(), split_args(task.arguments), cwd);
+    auto game = infra::GameProcess::start(exe, args, cwd);
     if (!game) {
         return fail(ClientErrc::disk, game.error());
     }
@@ -371,6 +389,144 @@ ClientResult<PlayResult> Launcher::play(const std::string& package_id, const std
         return fail(ClientErrc::storage, "zapis sesji gry: " + id.error().message);
     }
     return PlayResult{*id, started, ended};
+}
+
+ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtime,
+                                            const std::function<void(const std::string&)>& stage) {
+    const auto package = [&](const std::string& id) { return installer_->installed(id); };
+    const auto names = [](const mf::EsManifest& m) {
+        std::vector<std::string> out;
+        out.reserve(m.files.size());
+        for (const mf::File& f : m.files) {
+            out.push_back(slashes(f.path));
+        }
+        return out;
+    };
+    // Plik spoza manifestu albo za dowiązaniem nie jest uruchamiany (T-71).
+    const auto checked = [&](const fs::path& dir, const std::vector<std::string>& files,
+                             const std::string& rel) -> std::optional<fs::path> {
+        if (std::ranges::find(files, rel) == files.end() || !plain_path(dir, common::path_of(rel))) {
+            return std::nullopt;
+        }
+        return (dir / common::path_of(rel)).lexically_normal();
+    };
+
+    EmuLaunchRequest req;
+    req.game_id = runtime.game_id;
+    req.variant_id = runtime.variant_id;
+    const std::string family(api::to_string(runtime.launch_profile.family));
+
+    auto emulator = package(runtime.emulator);
+    if (!emulator) {
+        return std::unexpected(std::move(emulator.error()));
+    }
+    const auto emulator_files = names(emulator->second);
+    const auto exe = pick_emulator_exe(emulator_files, family);
+    const auto exe_path =
+        exe ? checked(installer_->dir_of(emulator->first), emulator_files, *exe) : std::nullopt;
+    if (!exe_path) {
+        return fail(ClientErrc::protocol, "w pakiecie emulatora nie ma programu: " + family);
+    }
+    req.emulator_exe = *exe_path;
+
+    std::string core_name = "_";
+    if (runtime.core) {
+        auto core = package(*runtime.core);
+        if (!core) {
+            return std::unexpected(std::move(core.error()));
+        }
+        const auto files = names(core->second);
+        const auto dll = std::ranges::find_if(
+            files, [](const std::string& f) { return lower(f).ends_with("_libretro.dll"); });
+        const auto path =
+            dll != files.end() ? checked(installer_->dir_of(core->first), files, *dll) : std::nullopt;
+        if (!path) {
+            return fail(ClientErrc::protocol, "w pakiecie rdzenia nie ma biblioteki: " + *runtime.core);
+        }
+        req.core_dll = *path;
+        core_name = common::utf8_of(path->stem());
+    }
+
+    auto rom = package(runtime.rom);
+    if (!rom) {
+        return std::unexpected(std::move(rom.error()));
+    }
+    const fs::path root = installer_->root_dir();
+    const fs::path work = root / "data" / "tmp" / "gra";
+    std::error_code ec;
+    fs::remove_all(work, ec);  // pozostałość po przerwanej grze
+    fs::create_directories(work, ec);
+    if (ec) {
+        return fail(ClientErrc::disk, "katalog roboczy gry: " + ec.message());
+    }
+
+    RomSource source;
+    source.dir = installer_->dir_of(rom->first);
+    source.entry = runtime.launch_profile.entry;
+    source.files = names(rom->second);
+    source.exts = runtime.launch_profile.exts;
+    source.arcade = runtime.launch_profile.set.has_value();
+    source.disc_count = runtime.launch_profile.disc_count;
+    source.emulator = common::utf8_of(req.emulator_exe.filename());
+    source.work_dir = work;
+    source.extractor = extractor_;
+    if (extractor_.empty()) {
+        std::wstring self(32768, L'\0');
+        self.resize(GetModuleFileNameW(nullptr, self.data(), static_cast<DWORD>(self.size())));
+        source.extractor = fs::path(self).parent_path() / "es-extract.exe";
+    }
+    if (!checked(source.dir, source.files, source.entry)) {
+        return fail(ClientErrc::protocol, "nie ma pliku gry: " + source.entry);
+    }
+    if (stage) {
+        stage("Przygotowanie gry");
+    }
+    auto prepared = prepare_rom(source);
+    if (!prepared) {
+        fs::remove_all(work, ec);
+        return fail(ClientErrc::protocol, prepared.error());
+    }
+    req.rom_path = prepared->rom;
+    req.multi_disc_paths = prepared->discs;
+
+    // Klucz gry zawiera `:`, niedozwolony w nazwie folderu.
+    std::string game_dir = runtime.game_id;
+    std::ranges::replace(game_dir, ':', '_');
+    const fs::path saves =
+        root / "saves" / family / core_name / game_dir / std::to_string(runtime.variant_id);
+    req.save_dir = saves;
+    req.state_dir = saves / "states";
+    req.bios_dir = root / "bios" / "all";
+    req.config_dir = work;
+    for (const api::EmulatorSetting& s : runtime.launch_profile.settings) {
+        req.policy_overrides[s.section.empty() ? s.key : s.section + "|" + s.key] = s.value;
+    }
+    fs::create_directories(req.state_dir, ec);
+    if (ec) {
+        return fail(ClientErrc::disk, "katalog zapisów gry: " + ec.message());
+    }
+    if (runtime.system_id == "amigawhdgames" || runtime.system_id == "amigawhddemos") {
+        install_kickstarts(req.bios_dir, req.save_dir);
+    }
+
+    const auto spec = prepare_emu_launch(req);
+    if (!spec) {
+        return fail(ClientErrc::disk, "ustawienia emulatora: " + spec.error());
+    }
+    if (auto r = record_emu_save_location(*db_, req, *spec); !r) {
+        return fail(ClientErrc::storage, "miejsce zapisów gry: " + r.error());
+    }
+    std::vector<std::wstring> args;
+    args.reserve(spec->args.size());
+    for (const std::string& a : spec->args) {
+        args.push_back(wide(a));
+    }
+    if (stage) {
+        stage("Gra uruchomiona");
+    }
+    auto played = run(runtime.game_id, spec->executable, args, spec->working_dir);
+    fs::remove_all(work, ec);  // rozpakowana gra; nieudane usunięcie powtórzy następny start
+    return played;
 }
 
 ClientResult<std::size_t> Launcher::upload_sessions() {

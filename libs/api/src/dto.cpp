@@ -2291,13 +2291,19 @@ std::string read_package(const json::value& e, const std::string& p) {
 }
 
 LaunchProfile read_launch_profile(const json::value& v, const std::string& ptr) {
-    Scope o(v, ptr, {"family", "entry", "set", "serial", "disc_count", "settings"});
+    Scope o(v, ptr, {"family", "entry", "set", "serial", "disc_count", "exts", "settings"});
     LaunchProfile out;
     out.family = o->enum_of<EmulatorFamily>("family");
     out.entry = o->str("entry", valid_rel_path, "entry");
     out.set = o->str_opt("set", valid_word32, "set");
     out.serial = o->str_opt("serial", valid_serial, "serial");
     out.disc_count = o->small_int("disc_count", 1, 16);
+    out.exts = o->array("exts", 32, [](const json::value& e, const std::string& p) {
+        if (!e.is_string() || !valid_word32(std::string_view{e.get_string()})) {
+            invalid(p, "niepoprawna wartość: rozszerzenie");
+        }
+        return std::string(std::string_view{e.get_string()});
+    });
     out.settings = o->array("settings", 64, [](const json::value& e, const std::string& p) {
         Scope s(e, p, {"section", "key", "value"});
         EmulatorSetting x;
@@ -2416,6 +2422,7 @@ std::string to_json(const RuntimeResolution& v) {
                                                      {"set", text_or_null(v.launch_profile.set)},
                                                      {"serial", text_or_null(v.launch_profile.serial)},
                                                      {"disc_count", v.launch_profile.disc_count},
+                                                     {"exts", strings_value(v.launch_profile.exts)},
                                                      {"settings", std::move(settings)}}},
                      {"options", std::move(options)}});
 }

@@ -5,6 +5,31 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 6b-11c — uruchamianie gier z ROM-ów (2026-12-22)
+
+Różnice EmustartNXT ↔ EmuStart-New (`launcher.py`):
+
+- NXT rozpakowuje ZIP, gdy emulator go nie czyta albo w środku jest kilka plików (muzyka MSU-1) — **przenoszę**, także
+  dla 7z. Rozpakowuje `es-extract` (osobny proces, limity), ten sam co na serwerze: przenoszę go do `libs/archive`.
+- NXT wybiera ROM po rozszerzeniach systemu — **przenoszę**; serwer podaje je w `launch_profile.exts`.
+- Kilka dyskietek w archiwum albo kilka płyt → playlista `.m3u`, a gdy emulator jej nie zna, pierwsza płyta — **przenoszę**.
+- NXT szuka programu emulatora na dysku; tu tylko wśród plików zainstalowanego pakietu (T-71), z tymi samymi wyjątkami.
+- NXT kopiuje Kickstarty dla WHDLoad do folderu zapisów — **przenoszę**.
+- Granie w trakcie pobierania (dysk strumieniowy), adaptery ustawień per emulator, stany zapisu i synchronizacja — 6b-12
+  i później.
+
+Zmiany: przed startem dociągane są brakujące pakiety zestawu; zapisy w `<root>/saves/<rodzina>/<rdzeń>/<gra>/<wersja>`;
+sesja gry jak dla gier GOG; znacznik trybu przenośnego według rodziny emulatora (PCSX2: `portable.ini`).
+
+**Nie zmieniam:** uruchamiania gier GOG, serwerowej części poza polem `exts`.
+
+**Testy:** wybór programu, płyt i ROM-u, archiwa (jeden plik, z muzyką, dyskietki, bez gry), start przeciw serwerowi
+testowemu z programem udającym emulator.
+
+**Wykonanie (2026-12-22):** jak w planie. `ctest -L fast`: 798/798. Nie uruchamiane z prawdziwym RetroArchem ani innym
+emulatorem; Kickstarty bez próby z prawdziwą grą WHDLoad. Rozpakowana gra jest usuwana po zakończeniu, więc duże archiwum
+rozpakowuje się przy każdym starcie.
+
 ### Plan: 6b-11b — emulatory i gry z ROM-ów na kliencie (2026-12-22)
 
 Różnice EmustartNXT ↔ EmuStart-New (11b):

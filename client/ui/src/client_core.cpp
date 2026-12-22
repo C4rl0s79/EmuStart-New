@@ -767,8 +767,8 @@ void ClientCore::remove(const QString& gameId, bool removeGame, const QStringLis
 
 void ClientCore::play(const QString& gameId) {
     runJob(QStringLiteral("Gra uruchomiona"), gameId,
-           [this](const app::GameView& v, const app::InstallOptions&) {
-               auto r = actions_->play(v);
+           [this](const app::GameView& v, const app::InstallOptions& o) {
+               auto r = actions_->play(v, o);
                return r ? app::ClientResult<void>{} : app::ClientResult<void>(std::unexpected(r.error()));
            });
 }
