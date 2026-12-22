@@ -5,6 +5,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5d-26 — pasek postępu extras w bajtach (2026-12-23)
+
+Zgłoszenie użytkownika: pobieranie extras „długo nie zaczyna”. Pasek liczył ukończone pliki, więc przy dużym pliku stał na
+zerze do jego końca. Postęp idzie teraz w bajtach co 16 MB, a panel pokazuje MB/GB i szacowany czas.
+
+**Nie zmieniam:** sposobu pobierania, listy i folderu extras.
+
 ### Plan: 5d-25 — zapis do bazy nie wstrzymuje pobierania (2026-12-23)
 
 Pomiar po 5d-24 na działającym serwerze: z 241 s paczek 91 s to transakcja rekordów chunków, a 72 s część bez pomiaru.

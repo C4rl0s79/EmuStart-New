@@ -165,7 +165,7 @@ Zmiana wersji pakietu (`index_sha256`) **nie** wywołuje `game.changed` (ADR 000
 | `kind` | fazy (`phase`) |
 |---|---|
 | `gog_verify` | `scan` (katalogi z 256), `content` (chunki) |
-| `gog_ingest` | `start` (manifesty depotów), `v1` (pliki), `chunks` (bajty: skompresowane chunki z manifestu, zapis co ok. 1 s), `finish`, `extras` (pliki extras), `media` (opisy i grafiki gry) |
+| `gog_ingest` | `start` (manifesty depotów), `v1` (pliki), `chunks` (bajty: skompresowane chunki z manifestu, zapis co ok. 1 s), `finish`, `extras` (bajty: rozmiary plików z API GOG), `media` (opisy i grafiki gry) |
 | `gc` | `freeze`, `delete` (chunki) |
 | `gog_library_refresh` | `owned`, `meta` (produkty z metadanymi / posiadane), `media` (gry przejrzane pod kątem grafik / posiadane gry; 5c-27) |
 | `gog_check` | brak (jeden krok, cel = produkt) |

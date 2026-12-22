@@ -1588,10 +1588,16 @@ TEST_CASE("GogIngest extras: wznowienie czesciowego pliku i nazwa .. z CDN", "[f
         const auto dir = extras_dir(f);
         std::filesystem::create_directories(dir);
         std::ofstream(dir / "manual EN.pdf.part", std::ios::binary) << manual.substr(0, 1000);
+        std::string& page = f.gog.pages[kExtrasPage];
+        page.replace(page.find(R"("size":1)"), 8, R"("size":7)");
         f.login();
         const auto id = f.start();
         f.drain();
         REQUIRE(f.job(id).state == ServerJobState::completed);
+        // 5d-26: postęp to suma rozmiarów z API (7 za instrukcję), nie liczba plików.
+        CHECK(f.job(id).progress_phase == "extras");
+        CHECK(f.job(id).progress_total >= 7);
+        CHECK(f.job(id).progress_done == f.job(id).progress_total);
         CHECK(f.cdn_hits[x_cdn("manual%20EN.pdf")] == 1);
         std::ifstream in(dir / "manual EN.pdf", std::ios::binary);
         CHECK(std::string(std::istreambuf_iterator<char>(in), {}) == manual);

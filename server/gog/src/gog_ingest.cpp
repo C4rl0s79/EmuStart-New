@@ -1932,9 +1932,19 @@ JobStep GogIngest::extras(app::JobContext& ctx, const std::string& pid) {
         return {JobOutcome::fatal, "stan pobierania extras uszkodzony"};
     }
     const json::array& list = doc.get_array();
-    if (auto r =
-            ctx.set_progress(static_cast<std::int64_t>(n), static_cast<std::int64_t>(list.size()), "extras");
-        !r) {
+    // Postęp w bajtach (rozmiary z API GOG): przy liczbie plików pasek stał przez cały duży plik.
+    const auto bytes_until = [&list](std::size_t k) {
+        std::int64_t sum = 0;
+        for (std::size_t i = 0; i < k; ++i) {
+            const auto* o = list[i].if_object();
+            const auto* v = o == nullptr ? nullptr : o->if_contains("size");
+            sum += v == nullptr ? 0 : std::max<std::int64_t>(0, v->is_int64() ? v->as_int64() : 0);
+        }
+        return sum;
+    };
+    const std::int64_t bytes_before = bytes_until(n);
+    const std::int64_t bytes_total = bytes_until(list.size());
+    if (auto r = ctx.set_progress(bytes_before, bytes_total, "extras"); !r) {
         return retry("baza: " + r.error().message);
     }
     if (n == list.size()) {
@@ -2084,6 +2094,9 @@ JobStep GogIngest::extras(app::JobContext& ctx, const std::string& pid) {
             out.write(res->body().data(), static_cast<std::streamsize>(res->body().size()));
             feed(res->body());
             at += res->body().size();
+            const std::int64_t now_bytes =
+                bytes_before + static_cast<std::int64_t>(std::min<std::uint64_t>(at, api_size));
+            app::DbLock::relocked([&] { std::ignore = ctx.set_progress(now_bytes, bytes_total, "extras"); });
         }
         out.close();
         if (!out || at != total) {
