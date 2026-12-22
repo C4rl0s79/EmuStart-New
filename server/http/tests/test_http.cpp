@@ -872,6 +872,9 @@ TEST_CASE("API 6b-6: runtime/packages (RuntimeSet/ETag), games/runtime?variant, 
     REQUIRE(s.db.execute("INSERT INTO games(id, source, system_id, title, sort_title, rev, updated_at) "
                          "VALUES(10, 'emu', 'nes', 'Mario', 'mario', 1, 100)")
                 .has_value());
+    REQUIRE(s.db.execute("INSERT INTO game_ext_ids(game_id, source, ext_id) "
+                         "VALUES(10, 'emu', 'nes:0123456789abcdef')")
+                .has_value());
     REQUIRE(s.db.execute("INSERT INTO rom_variants(id, game_id, system_id, name) "
                          "VALUES(101, 10, 'nes', 'Mario (Europe)'), (102, 10, 'nes', 'Mario (USA)')")
                 .has_value());
@@ -903,22 +906,29 @@ TEST_CASE("API 6b-6: runtime/packages (RuntimeSet/ETag), games/runtime?variant, 
               .result() == bhttp::status::not_modified);
 
     // GET /api/v1/games/{id}/runtime?variant=102.
-    const Response rt_q = call_rt(bhttp::verb::get, "/api/v1/games/emu:10/runtime?variant=102");
+    const Response rt_q =
+        call_rt(bhttp::verb::get, "/api/v1/games/emu:nes:0123456789abcdef/runtime?variant=102");
     REQUIRE(rt_q.result() == bhttp::status::ok);
     CHECK(boost::json::parse(rt_q.body()).as_object().at("variant_id").as_int64() == 102);
+    CHECK(boost::json::parse(rt_q.body()).as_object().at("game_id").as_string() ==
+          "emu:nes:0123456789abcdef");
+    CHECK(call_rt(bhttp::verb::get, "/api/v1/games/10/runtime").result_int() == 422);  // numer z bazy
 
     // PUT /api/v1/me/games/{id}/variant: 400, 422, 404, 200 (wybór) i 200 (null).
-    CHECK(call_rt(bhttp::verb::put, "/api/v1/me/games/emu:10/variant", "{").result_int() == 400);
-    CHECK(call_rt(bhttp::verb::put, "/api/v1/me/games/emu:10/variant", R"({"variant_id":-1})").result_int() ==
-          422);
-    CHECK(call_rt(bhttp::verb::put, "/api/v1/me/games/emu:999/variant", R"({"variant_id":null})")
+    CHECK(call_rt(bhttp::verb::put, "/api/v1/me/games/emu:nes:0123456789abcdef/variant", "{").result_int() ==
+          400);
+    CHECK(
+        call_rt(bhttp::verb::put, "/api/v1/me/games/emu:nes:0123456789abcdef/variant", R"({"variant_id":-1})")
+            .result_int() == 422);
+    CHECK(call_rt(bhttp::verb::put, "/api/v1/me/games/emu:nes:ffffffffffffffff/variant",
+                  R"({"variant_id":null})")
               .result_int() == 404);
-    CHECK(
-        call_rt(bhttp::verb::put, "/api/v1/me/games/emu:10/variant", R"({"variant_id":102})").result_int() ==
-        200);
-    CHECK(
-        call_rt(bhttp::verb::put, "/api/v1/me/games/emu:10/variant", R"({"variant_id":null})").result_int() ==
-        200);
+    CHECK(call_rt(bhttp::verb::put, "/api/v1/me/games/emu:nes:0123456789abcdef/variant",
+                  R"({"variant_id":102})")
+              .result_int() == 200);
+    CHECK(call_rt(bhttp::verb::put, "/api/v1/me/games/emu:nes:0123456789abcdef/variant",
+                  R"({"variant_id":null})")
+              .result_int() == 200);
 
     // GET/PUT /api/v1/me/preferences: 400, 422 (zły wzorzec i >16 elementów), 200 + puste tablice.
     CHECK(call_rt(bhttp::verb::put, "/api/v1/me/preferences", "{").result_int() == 400);

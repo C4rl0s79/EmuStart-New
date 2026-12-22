@@ -178,6 +178,11 @@ DbResult<bool> LibraryStore::delete_game(Id id) {
     return true;
 }
 
+DbResult<void> LibraryStore::log_game(Id id, bool deleted) {
+    ES_TRY(log_change(*db_, id, deleted ? kOpDelete : kOpUpsert));
+    return {};
+}
+
 DbResult<std::optional<Game>> LibraryStore::find_game(Id id) {
     auto s = db_->prepare(
         "SELECT id, source, system_id, title, sort_title, year, flags, cover_sha256, rev, "

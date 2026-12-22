@@ -5,6 +5,31 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 6b-10a — gry z ROM-ów widoczne dla klientów (2026-12-22)
+
+Różnice EmustartNXT ↔ EmuStart-New (cały 6b-10):
+- NXT: klient dostaje bibliotekę po skanie (`libsync`). Tu gry z ROM-ów są w bazie, ale bez klucza platformy i bez wpisu
+  w dzienniku zmian, więc klient ich nie widzi — **10a**.
+- NXT `catalog.regions` czyta regiony z nazwy. Tu `regions_json` i `languages_json` są zawsze puste, więc domyślna wersja
+  nie zależy od regionu konta — **10a**.
+- NXT `catalog.variants` (wersje i tłumaczenia pod grą, ukryte grupy) i wysyłka plików; tu brak wariantów w szczegółach
+  gry i pakietów `rom:` — **10b**.
+- NXT `arcade.py` (pełne nazwy, rodzic, ukryte BIOS-y i urządzenia z MAME / DAT FBNeo); tu nazwa zestawu — **10c**.
+- Grafiki, gatunki, lata (NXT `metadata`, `art`) — Etap 7.
+
+**Zmieniam (10a):**
+- Klucz `emu:<system>:<16 znaków szesnastkowych>` (SHA-256 nazwy bazowej): stały między serwerami i po ponownym skanie.
+  Sama nazwa z DAT nie mieści się w kluczu (długość, znaki spoza ASCII).
+- Skan zapisuje klucz i dziennik zmian w tej samej transakcji: gra nowa, przywrócona, zniknięta. Gra, która wróciła na
+  dysk, odzyskuje stary wiersz (wybory kont).
+- Regiony i języki wersji z nawiasów nazwy (`(USA, Europe)`, `(En,Fr,De)`).
+- Trasy `/games/{id}/runtime` i `/me/games/{id}/variant` przyjmują i zwracają klucz gry, nie numer z bazy.
+
+**Nie zmieniam:** schematu bazy, plików ROM-ów, klienta (instalacja i „Graj” w 6b-11), gier GOG.
+
+**Testy:** migawka i delta po skanie, bez zmian przy powtórnym skanie, usunięcie i powrót gry z tym samym kluczem;
+regiony i języki; domyślna wersja według regionu; format klucza; trasy z kluczem.
+
 ### Plan: plan aktualizacji pobranych gier GOG v1 (2026-12-22)
 
 Zgłoszenie: pobrane gry ze starszym formatem buildu (v1) mają w „Aktualizacjach” stan „aktualna” i jednocześnie pełny

@@ -1,9 +1,14 @@
 #include "es/srv/emu/rom_rules.hpp"
 
+#include "es/api/dto.hpp"
+#include "es/crypto/hash.hpp"
+#include "es/crypto/hex.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cctype>
 #include <map>
+#include <ranges>
 #include <regex>
 #include <set>
 #include <unordered_map>
@@ -537,6 +542,54 @@ std::string pool_trans(const SystemsCatalog& systems, std::string_view folder_na
     }
     auto lang = translation_lang(parent_name);
     return lang.empty() ? std::string("?") : lang;
+}
+
+NameLocales name_locales(std::string_view name) {
+    static const std::set<std::string, std::less<>> kRegions = {
+        "USA",       "Europe",    "Japan",   "World",       "Germany", "France",      "Spain",
+        "Italy",     "UK",        "Korea",   "Brazil",      "Canada",  "Asia",        "China",
+        "Australia", "Taiwan",    "Sweden",  "Netherlands", "Poland",  "Russia",      "Hong Kong",
+        "Denmark",   "Norway",    "Finland", "Portugal",    "Greece",  "Scandinavia", "Latin America",
+        "Mexico",    "Argentina", "India",   "New Zealand", "Belgium", "Austria",     "Switzerland",
+        "Ireland",   "Turkey",    "Israel",  "Croatia",     "Czech",   "Hungary",     "South Africa"};
+    static const std::set<std::string, std::less<>> kLangs = {
+        "En", "Fr", "De", "Es", "It", "Pt", "Nl", "Sv", "No", "Da", "Fi", "Pl", "Ru", "Ja", "Ko", "Zh",
+        "Cs", "Hu", "Tr", "El", "He", "Ar", "Ca", "Hr", "Ro", "Sk", "Sl", "Uk", "Bg", "Th", "Eu", "Gd"};
+    NameLocales out;
+    const auto add = [](std::vector<std::string>& list, std::string v) {
+        if (list.size() < 16 && !std::ranges::contains(list, v)) {
+            list.push_back(std::move(v));
+        }
+    };
+    for (std::size_t open = name.find('('); open != std::string_view::npos; open = name.find('(', open + 1)) {
+        const std::size_t close = name.find(')', open);
+        if (close == std::string_view::npos) {
+            break;
+        }
+        std::vector<std::string> parts;
+        for (const auto part : std::views::split(name.substr(open + 1, close - open - 1), ',')) {
+            parts.push_back(trim_ws(std::string_view(part)));
+        }
+        // Język z odmianą: `Pt-BR`, `Zh-Hans` — sprawdzany po pierwszych dwóch literach.
+        const auto lang = [&](const std::string& p) {
+            return kLangs.contains(p.substr(0, 2)) && (p.size() == 2 || (p.size() > 3 && p[2] == '-')) &&
+                   api::is_language_tag(lower_ascii(p.substr(0, 2)) + p.substr(2));
+        };
+        if (std::ranges::all_of(parts, [](const std::string& p) { return kRegions.contains(p); })) {
+            for (std::string& p : parts) {
+                add(out.regions, std::move(p));
+            }
+        } else if (std::ranges::all_of(parts, lang)) {
+            for (const std::string& p : parts) {
+                add(out.languages, lower_ascii(p.substr(0, 2)) + p.substr(2));
+            }
+        }
+    }
+    return out;
+}
+
+std::string rom_game_ext_id(std::string_view system_id, std::string_view base) {
+    return std::string(system_id) + ":" + crypto::to_hex(crypto::sha256(base)).substr(0, 16);
 }
 
 std::uint32_t detect_variant_tags(std::string_view name) {

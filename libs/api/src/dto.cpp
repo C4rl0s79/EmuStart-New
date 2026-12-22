@@ -1601,6 +1601,14 @@ bool channel_id(std::string_view rest, std::size_t max_name) noexcept {
 }  // namespace
 
 bool valid_game_key(std::string_view s) noexcept {
+    if (s.starts_with("emu:")) {  // `emu:<system>:<16 znaków szesnastkowych>` (6b-10a)
+        const std::string_view rest = s.substr(4);
+        const std::size_t colon = rest.find(':');
+        return colon != std::string_view::npos && chars_in(rest.substr(0, colon), 32, is_lower_ident) &&
+               rest.size() - colon - 1 == 16 && std::ranges::all_of(rest.substr(colon + 1), [](char c) {
+                   return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+               });
+    }
     for (const std::string_view prefix : {std::string_view("gog:"), std::string_view("steam:")}) {
         if (s.starts_with(prefix)) {
             const std::string_view n = s.substr(prefix.size());

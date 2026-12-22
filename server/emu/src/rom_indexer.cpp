@@ -2,6 +2,7 @@
 
 #include "es/common/path.hpp"
 #include "es/srv/emu/rom_rules.hpp"
+#include "es/srv/infra/library_store.hpp"
 
 #include <windows.h>
 // po windows.h
@@ -657,7 +658,12 @@ std::expected<ScanStats, std::string> scan_rom_root(
     auto game_by_title = db.prepare(
         "SELECT g.id FROM rom_variants v JOIN games g ON g.id = v.game_id "
         "WHERE v.system_id = ?1 AND v.base_title = ?2 AND g.source = 'emu' LIMIT 1");
-    if (!variant_by_key || !other_root_object || !game_by_title) {
+    // Gra po kluczu: także usunięta (plik wrócił na dysk), więc wybory kont zostają. `live` = klient ją ma.
+    auto game_by_ext = db.prepare(
+        "SELECT g.id, g.deleted = 0 AND g.rev > 0 FROM game_ext_ids e JOIN games g ON g.id = e.game_id "
+        "WHERE e.source = 'emu' AND e.ext_id = ?1");
+    infra::LibraryStore library(db);
+    if (!variant_by_key || !other_root_object || !game_by_title || !game_by_ext) {
         return std::unexpected("skan ROM-ów: prepare gier");
     }
     for (const auto& [sys, games] : found) {
@@ -750,17 +756,33 @@ std::expected<ScanStats, std::string> scan_rom_root(
                     size += it->second;
                 }
             }
-            if (!game_by_title->reset() || !game_by_title->bind_text(1, sys.system_id) ||
-                !game_by_title->bind_text(2, base)) {
-                return std::unexpected("skan ROM-ów: gra");
+            const std::string ext_id = rom_game_ext_id(sys.system_id, base);
+            if (!game_by_ext->reset() || !game_by_ext->bind_text(1, ext_id)) {
+                return std::unexpected("skan ROM-ów: klucz gry");
             }
-            row = game_by_title->step();
+            row = game_by_ext->step();
             if (!row) {
-                return std::unexpected("skan ROM-ów: gra");
+                return std::unexpected("skan ROM-ów: klucz gry");
             }
-            std::int64_t game_id = *row ? game_by_title->column_int(0) : 0;
-            if (!game_by_title->reset()) {
-                return std::unexpected("skan ROM-ów: gra");
+            const bool keyed = *row;
+            std::int64_t game_id = keyed ? game_by_ext->column_int(0) : 0;
+            const bool live = keyed && game_by_ext->column_int(1) != 0;
+            if (!game_by_ext->reset()) {
+                return std::unexpected("skan ROM-ów: klucz gry");
+            }
+            if (!keyed) {  // gra ze skanu sprzed 6b-10a: ma wersje, nie ma klucza
+                if (!game_by_title->reset() || !game_by_title->bind_text(1, sys.system_id) ||
+                    !game_by_title->bind_text(2, base)) {
+                    return std::unexpected("skan ROM-ów: gra");
+                }
+                row = game_by_title->step();
+                if (!row) {
+                    return std::unexpected("skan ROM-ów: gra");
+                }
+                game_id = *row ? game_by_title->column_int(0) : 0;
+                if (!game_by_title->reset()) {
+                    return std::unexpected("skan ROM-ów: gra");
+                }
             }
             if (game_id == 0) {
                 if (!exec(db,
@@ -775,6 +797,16 @@ std::expected<ScanStats, std::string> scan_rom_root(
                              game_id)) {
                 return std::unexpected("skan ROM-ów: zapis gry");
             }
+            if (!keyed && !exec(db, "INSERT INTO game_ext_ids(game_id, source, ext_id) VALUES(?1, 'emu', ?2)",
+                                game_id, ext_id)) {
+                return std::unexpected("skan ROM-ów: klucz gry");
+            }
+            if (!live && !library.log_game(game_id, false)) {
+                return std::unexpected("skan ROM-ów: dziennik zmian");
+            }
+            const NameLocales locales = name_locales(name);
+            const std::string regions = json_strings(locales.regions);
+            const std::string languages = json_strings(locales.languages);
             const auto tags = static_cast<std::int64_t>(detect_variant_tags(name));
             const auto discs = static_cast<std::int64_t>(g.multidisc ? g.files.size() : 1);
             const auto bytes = static_cast<std::int64_t>(size);
@@ -782,18 +814,20 @@ std::expected<ScanStats, std::string> scan_rom_root(
                 if (!exec(
                         db,
                         "UPDATE rom_variants SET game_id=?1, name=?2, base_title=?3, tags=?4, trans_lang=?5, "
-                        "discs=?6, size=?7, root_id=?8, seen_at=?9, group_source='title' WHERE id=?10",
-                        game_id, name, base, tags, trans, discs, bytes, root_id, now_ms, *vid)) {
+                        "discs=?6, size=?7, root_id=?8, seen_at=?9, group_source='title', regions_json=?10, "
+                        "languages_json=?11 WHERE id=?12",
+                        game_id, name, base, tags, trans, discs, bytes, root_id, now_ms, regions, languages,
+                        *vid)) {
                     return std::unexpected("skan ROM-ów: zapis wersji");
                 }
             } else {
                 if (!exec(db,
                           "INSERT INTO rom_variants(game_id, system_id, name, base_title, tags, trans_lang, "
                           "discs, "
-                          "size, root_id, scan_key, seen_at, group_source) "
-                          "VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'title')",
-                          game_id, sys.system_id, name, base, tags, trans, discs, bytes, root_id, key,
-                          now_ms)) {
+                          "size, root_id, scan_key, seen_at, group_source, regions_json, languages_json) "
+                          "VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'title', ?12, ?13)",
+                          game_id, sys.system_id, name, base, tags, trans, discs, bytes, root_id, key, now_ms,
+                          regions, languages)) {
                     return std::unexpected("skan ROM-ów: zapis wersji");
                 }
                 vid = db.last_insert_rowid();
@@ -831,15 +865,33 @@ std::expected<ScanStats, std::string> scan_rom_root(
               "(SELECT id FROM rom_variants WHERE root_id = ?1 AND seen_at < ?2)",
               root_id, now_ms) ||
         !exec(db, "DELETE FROM rom_variants WHERE root_id = ?1 AND seen_at < ?2", root_id, now_ms) ||
-        !exec(db,
-              "UPDATE games SET deleted = 1, updated_at = ?1 WHERE source = 'emu' AND deleted = 0 AND NOT "
-              "EXISTS "
-              "(SELECT 1 FROM rom_variants v WHERE v.game_id = games.id)",
-              now_ms) ||
         !exec(db, "DELETE FROM root_file_paths WHERE root_id = ?1 AND seen_at < ?2", root_id, now_ms) ||
         !db.execute("UPDATE file_objects SET state = 'missing' WHERE state <> 'missing' AND NOT EXISTS "
                     "(SELECT 1 FROM root_file_paths r WHERE r.object_id = file_objects.id)")) {
         return std::unexpected("skan ROM-ów: sprzątanie zniknętych");
+    }
+    std::vector<std::int64_t> gone;
+    auto orphans = db.prepare(
+        "SELECT id FROM games g WHERE source = 'emu' AND deleted = 0 AND NOT EXISTS "
+        "(SELECT 1 FROM rom_variants v WHERE v.game_id = g.id)");
+    if (!orphans) {
+        return std::unexpected("skan ROM-ów: zniknięte gry");
+    }
+    for (;;) {
+        const auto row = orphans->step();
+        if (!row) {
+            return std::unexpected("skan ROM-ów: zniknięte gry");
+        }
+        if (!*row) {
+            break;
+        }
+        gone.push_back(orphans->column_int(0));
+    }
+    for (const std::int64_t id : gone) {
+        if (!exec(db, "UPDATE games SET deleted = 1, updated_at = ?1 WHERE id = ?2", now_ms, id) ||
+            !library.log_game(id, true)) {
+            return std::unexpected("skan ROM-ów: zniknięte gry");
+        }
     }
     if (!exec(db, "UPDATE library_roots SET last_scan_at = ?1, unknown_json = ?2 WHERE id = ?3", now_ms,
               json_strings(stats.unknown), root_id)) {

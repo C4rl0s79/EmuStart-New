@@ -35,6 +35,8 @@ public:
                                                    std::optional<std::string_view> ext_id = std::nullopt);
     // Tombstone: `deleted = 1` i wpis `delete` w dzienniku. false = brak gry albo już usunięta.
     [[nodiscard]] DbResult<bool> delete_game(domain::Id id);
+    // Wpis dziennika dla gry zapisanej poza `save_game` (skan ROM-ów), w transakcji wywołującego.
+    [[nodiscard]] DbResult<void> log_game(domain::Id id, bool deleted);
     [[nodiscard]] DbResult<std::optional<domain::Game>> find_game(domain::Id id);
 
     // Największy `rev` w dzienniku (0 dla pustej biblioteki).
