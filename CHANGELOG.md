@@ -5,6 +5,21 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: plan aktualizacji pobranych gier GOG v1 (2026-12-22)
+
+Zgłoszenie: pobrane gry ze starszym formatem buildu (v1) mają w „Aktualizacjach” stan „aktualna” i jednocześnie pełny
+rozmiar „do pobrania”. Przyczyna (od 70837d5, 2026-12-18): `gog_check` pytał o nieistniejące kolumny `gog_products.state`
+i `ingested_build_id`, błąd zapytania był pomijany, więc każde sprawdzenie po pobraniu nadpisywało plan pełnym rozmiarem.
+
+**Zmieniam:** `gog_check` rozpoznaje pobrany build v1 po `current_build_id` i braku stanu `new`; błąd bazy ponawia zadanie.
+
+**Nie zmieniam:** pobierania (planu nie używa), gier v2, schematu bazy. Zapisane błędne liczby poprawia najbliższe
+sprawdzenie gry (synchronizacja albo termin okresowy).
+
+**Test:** pobranie gry v1, potem `gog_check`: 0 do pobrania; po `reingest` znów pełny rozmiar.
+
+**Wykonanie (2026-12-22):** jak w planie; test na starym kodzie odtwarza błąd, z poprawką przechodzi. `ctest -L fast`: 778/778.
+
 ### Plan: 6b-9b — BIOS-y: folder na serwerze, pakiet dla klientów, stan w panelu
 Wzór: EmustartNXT `bios.py`, `remote._bios_get`, ustawienie `bios_dir`.
 

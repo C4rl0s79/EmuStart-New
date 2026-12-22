@@ -544,16 +544,12 @@ app::JobStep GogSync::check_game(const std::string& pid, std::int64_t now,
         }
     } else if (picked != nullptr && picked->generation == 1 && !picked->link.empty() && cdn_transport_) {
         if (const auto total_bytes = fetch_v1_plan_bytes(cdn_transport_, picked->link, pid)) {
-            bool already_ingested = false;
-            if (auto st =
-                    db_->prepare("SELECT state, ingested_build_id FROM gog_products WHERE product_id = ?1")) {
-                if (st->bind_text(1, pid)) {
-                    if (const auto row = st->step(); row && *row) {
-                        already_ingested = (st->column_text(0) == "ingested" && !st->column_is_null(1) &&
-                                            st->column_text(1) == picked->build_id);
-                    }
-                }
+            // Ta sama reguła co stan „aktualna” (`GogStore::games`): bieżący build bez stanu `new` (naprawa).
+            const auto waiting = store_.new_build(pid);
+            if (!waiting) {
+                return retry("baza: " + waiting.error().message);
             }
+            const bool already_ingested = (*p)->current_build_id == picked->build_id && !*waiting;
             const std::int64_t dl_bytes = already_ingested ? 0 : *total_bytes;
             const std::int64_t reused_bytes = already_ingested ? *total_bytes : 0;
             std::ignore = store_.set_plan(pid, dl_bytes, reused_bytes, *total_bytes);
