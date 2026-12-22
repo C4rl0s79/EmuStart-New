@@ -12,6 +12,7 @@
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <random>
 
 using namespace es::cli::app;
 namespace fs = std::filesystem;
@@ -110,7 +111,8 @@ fs::path installer(const std::string& header, bool compressed, std::uint32_t dic
     }
     exe.resize(off0, '\0');
     exe += top + block;
-    const fs::path p = fs::temp_directory_path() / (compressed ? "es-inno-lzma.exe" : "es-inno-raw.exe");
+    const fs::path p = fs::temp_directory_path() / ((compressed ? "es-inno-lzma-" : "es-inno-raw-") +
+                                                    std::to_string(std::random_device{}()) + ".exe");
     std::ofstream(p, std::ios::binary) << exe;
     return p;
 }
@@ -177,7 +179,8 @@ TEST_CASE("GOG galaxy 5c-35d: wpisy rejestru z naglowka Inno (bez uruchamiania)"
     CHECK(skipped == 3);  // RUNASADMIN, {uninstallexe}, {code:…}
 
     // Inny instalator: nie Inno, zły CRC.
-    const fs::path bad = fs::temp_directory_path() / "es-inno-bad.exe";
+    const fs::path bad =
+        fs::temp_directory_path() / ("es-inno-bad-" + std::to_string(std::random_device{}()) + ".exe");
     std::ofstream(bad, std::ios::binary) << std::string(10000, 'M');
     CHECK_FALSE(inno_header(bad).has_value());
     std::string broken = header;

@@ -7,9 +7,28 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ### Plan: limit testu wydajności ChunkSet 1 s → 2 s (2026-12-21)
 
+Przy okazji (CI #164, ASan): testy klienta zapisywały pliki pod stałą nazwą w `%TEMP%` (`es-inno-lzma.exe`,
+`es-inno-raw.exe`, `es-inno-bad.exe`, `es-exec-test`, `es-elevated-test`, `es-args-root`) — przypadki testowe ctest
+idą równolegle w osobnych procesach i nadpisywały sobie pliki („plik używany przez inny proces”). Nazwy z losowym
+sufiksem na proces.
 Decyzja użytkownika (audyt 5d): test `Wydajnosc: ChunkSet kontra tabela SQLite` (1 mln wyszukiwań ≤ 1 s) dwa razy
 losowo zatrzymał CI (1,01 s na runnerze; komputer deweloperski 0,34 s, ADR 0003). Limit 2 s. Czego NIE dotyka:
 kodu ChunkSet, pozostałych limitów.
+### Plan: 5d-16 — język z plikiem niedostępnym na CDN pomijany, gra gotowa (2026-12-21)
+
+Log po 5d-15: Divinity 2 — `chunk 6b3d78…: HTTP 403 z gog-cdn.gcdn.co` we wszystkich rundach; chunk tylko w depocie
+`de-DE` (`CharacterTemplates.dv2`). Serwer archiwizuje wszystkie języki (GogGui pobierał tylko wybrane, więc tego
+depotu nie dotykał) — gra nigdy by się nie dokończyła. Decyzja użytkownika 2026-12-21: pominąć ten język, gra gotowa;
+nadal archiwizować wszystkie języki.
+- `Fetched::gone`: chunk, na który CDN we wszystkich rundach odpowiadał 403/404.
+- `GogIngest::skip_language`: depoty jednego języka z tym chunkiem pomijane w tej wersji gry, o ile produkt ma inny
+  język; depot wspólny (`*`), zależność albo jedyny język → bez pominięcia (ponowienie jak dotąd). Lista w punkcie
+  kontrolnym `skipped_units`; paczka liczona jeszcze raz bez tych plików.
+- `files.bin`: rekord rodzaju 2 (pominięty) — pozycje plików bez zmian; publikacja pomija jednostkę, log
+  `wersja bez jezyka <kod>`.
+Czego NIE dotyka: liczby połączeń, języków pozostałych depotów, ponownej próby pominiętego języka (przy nowej wersji gry
+pobieranie zaczyna od nowa, więc spróbuje go znowu).
+
 ### Plan: 5d-15 — ponowienie chunka przy odmowie CDN i powód w logu (2026-12-21)
 
 Zgłoszenie użytkownika (2026-12-21): pobieranie Divinity 2 przerwane komunikatem „GOG nie odpowiada albo odmówił

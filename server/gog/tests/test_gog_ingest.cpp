@@ -142,6 +142,7 @@ struct Fixture {
     std::map<std::string, int> cdn_hits;
     std::set<std::string> cdn_down;            // adres → 503
     std::map<std::string, int> cdn_flaky;      // adres → ile pierwszych zapytań dostaje 429 (5d-15)
+    std::set<std::string> cdn_gone;            // adres → 403: CDN nie wydaje pliku (5d-16)
     std::map<std::string, std::string> blobs;  // adres `main.bin` → treść (zapytania Range → 206)
     bool blob_no_range = false;                // CDN ignoruje Range i oddaje 200 z całością
     std::mutex cdn_mu;  // GogIngest pyta CDN z kParallel wątków; liczniki i mapy atrapy pod muteksem
@@ -154,6 +155,9 @@ struct Fixture {
                          }
                          if (cdn_down.contains(r.url)) {
                              return reply(503, "{}");
+                         }
+                         if (cdn_gone.contains(r.url)) {
+                             return reply(403, "{}");
                          }
                          if (auto fl = cdn_flaky.find(r.url); fl != cdn_flaky.end() && fl->second > 0) {
                              --fl->second;
@@ -2239,6 +2243,54 @@ TEST_CASE("GogIngest 5d-15: chunk ponawiany przy odmowie CDN, po rundach powod w
         CHECK(j.state == ServerJobState::retry_wait);
         CHECK(j.error.value_or("").find("HTTP 429") != std::string::npos);
         CHECK(f.cdn_hits[kCdnBase + "/" + galaxy(f.b.md5c)] == GogIngest::kChunkAttempts);
+    }
+}
+
+TEST_CASE("GogIngest 5d-16: depot jezyka bez pliku na CDN pominiety, gra gotowa w innych jezykach",
+          "[fast][gog][ingest]") {
+    const std::string kEn = "44444444444444444444444444444444";
+    const std::string kPl = "55555555555555555555555555555555";
+    const Chunk en{"tekst angielski gry"};
+    const Chunk pl{"tekst polski gry"};
+    const auto with_languages = [&](Fixture& f, const std::string& pl_lang) {
+        f.meta["depots"].as_array().push_back(
+            json::object{{"productId", "10"}, {"languages", json::array{"en-US"}}, {"manifest", kEn}});
+        f.meta["depots"].as_array().push_back(json::object{
+            {"productId", "10"}, {"languages", json::array{json::string(pl_lang)}}, {"manifest", kPl}});
+        f.publish();
+        f.cdn[manifest_url(kEn)] = deflate_text(json::serialize(
+            json::object{{"depot", json::object{{"items", json::array{file("lang/en.txt", {&en})}}}}}));
+        f.cdn[manifest_url(kPl)] = deflate_text(json::serialize(
+            json::object{{"depot", json::object{{"items", json::array{file("lang/pl.txt", {&pl})}}}}}));
+        f.cdn[kCdnBase + "/" + galaxy(en.md5c)] = en.z;
+        f.cdn_gone.insert(kCdnBase + "/" + galaxy(pl.md5c));
+    };
+    SECTION("polski niedostepny, angielski jest - wersja bez polskiego") {
+        Fixture f;
+        f.login();
+        with_languages(f, "pl-PL");
+        const auto id = f.start();
+        f.drain();
+        REQUIRE(f.job(id).state == ServerJobState::completed);
+        const auto idx = f.index();
+        CHECK(std::ranges::none_of(idx.units, [](const es::manifest::IndexUnit& u) {
+            return u.languages == std::vector<std::string>{"pl-PL"};
+        }));
+        CHECK(std::ranges::any_of(idx.units, [](const es::manifest::IndexUnit& u) {
+            return u.languages == std::vector<std::string>{"en-US"};
+        }));
+        CHECK(f.cdn_hits[kCdnBase + "/" + galaxy(pl.md5c)] ==
+              GogIngest::kChunkAttempts);  // raz, bez powtórki
+    }
+    SECTION("depot wspolny (*) niedostepny - bez pomijania, ponowienie zadania") {
+        Fixture f;
+        f.login();
+        with_languages(f, "pl-PL");
+        f.cdn_gone.insert(kCdnBase + "/" + galaxy(f.c.md5c));  // readme z depotu `*`
+        const auto id = f.start();
+        f.drain();
+        CHECK(f.job(id).state == ServerJobState::retry_wait);
+        CHECK(f.job(id).error.value_or("").find("HTTP 403") != std::string::npos);
     }
 }
 
