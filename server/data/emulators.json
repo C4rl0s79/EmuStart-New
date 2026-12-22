@@ -1,12 +1,12 @@
 {
-  "rev": 2,
+  "rev": 3,
   "emulators": [
     {
       "id": "retroarch",
       "family": "retroarch",
       "display": "RetroArch",
       "source_type": "buildbot_nightly",
-      "source_ref": "buildbot.libretro.com/nightly/windows/x86_64/latest",
+      "source_ref": "buildbot.libretro.com/nightly/windows/x86_64",
       "asset_regex": "RetroArch\\.7z$",
       "update_policy": "auto",
       "savestate": {"kind": "none"},
@@ -17,6 +17,7 @@
     {
       "id": "duckstation",
       "family": "duckstation",
+      "plats": ["PS1"],
       "display": "DuckStation",
       "source_type": "github_release",
       "source_ref": "stenzek/duckstation",
@@ -30,6 +31,7 @@
     {
       "id": "pcsx2",
       "family": "pcsx2",
+      "plats": ["PS2"],
       "display": "PCSX2",
       "source_type": "github_release",
       "source_ref": "PCSX2/pcsx2",
@@ -43,6 +45,7 @@
     {
       "id": "ppsspp",
       "family": "ppsspp",
+      "plats": ["PSP"],
       "display": "PPSSPP",
       "source_type": "github_release",
       "source_ref": "hrydgard/ppsspp",
@@ -56,6 +59,7 @@
     {
       "id": "dolphin",
       "family": "dolphin",
+      "plats": ["GCN", "WII"],
       "display": "Dolphin",
       "source_type": "dolphin_cdn",
       "source_ref": "dolphin-emu/dolphin",
@@ -69,6 +73,7 @@
     {
       "id": "cemu",
       "family": "cemu",
+      "plats": ["WIIU"],
       "display": "Cemu",
       "source_type": "github_release",
       "source_ref": "cemu-project/Cemu",
@@ -82,6 +87,7 @@
     {
       "id": "melonds",
       "family": "melonds",
+      "plats": ["NDS"],
       "display": "melonDS",
       "source_type": "github_release",
       "source_ref": "melonDS-emu/melonDS",
@@ -95,6 +101,7 @@
     {
       "id": "ares",
       "family": "ares",
+      "plats": ["N64"],
       "display": "ares",
       "source_type": "github_release",
       "source_ref": "ares-emulator/ares",
@@ -108,6 +115,7 @@
     {
       "id": "snes9x",
       "family": "snes9x",
+      "plats": ["SNES", "SNESMSU1"],
       "display": "Snes9x",
       "source_type": "github_release",
       "source_ref": "snes9xgit/snes9x",
@@ -121,6 +129,7 @@
     {
       "id": "mgba",
       "family": "mgba",
+      "plats": ["GBA", "GB", "GBC"],
       "display": "mGBA",
       "source_type": "github_release",
       "source_ref": "mgba-emu/mgba",
@@ -134,6 +143,7 @@
     {
       "id": "flycast",
       "family": "flycast",
+      "plats": ["DC"],
       "display": "Flycast",
       "source_type": "github_release",
       "source_ref": "flyinghead/flycast",
@@ -147,6 +157,7 @@
     {
       "id": "xemu",
       "family": "xemu",
+      "plats": ["XBOX"],
       "display": "xemu",
       "source_type": "github_release",
       "source_ref": "xemu-project/xemu",
@@ -160,6 +171,7 @@
     {
       "id": "mame",
       "family": "mame",
+      "plats": ["MAME"],
       "display": "MAME",
       "source_type": "github_release",
       "source_ref": "mamedev/mame",
@@ -173,6 +185,7 @@
     {
       "id": "rpcs3",
       "family": "rpcs3",
+      "plats": ["PS3"],
       "display": "RPCS3",
       "source_type": "github_release",
       "source_ref": "RPCS3/rpcs3-binaries-win",
@@ -186,6 +199,7 @@
     {
       "id": "vita3k",
       "family": "vita3k",
+      "plats": ["PSVITA"],
       "display": "Vita3K",
       "source_type": "github_release",
       "source_ref": "Vita3K/Vita3K",
@@ -199,6 +213,7 @@
     {
       "id": "eden",
       "family": "eden",
+      "plats": ["NSW"],
       "display": "Eden",
       "source_type": "eden_page",
       "source_ref": "git.eden-emu.dev/eden-emu/eden/releases",
@@ -212,6 +227,7 @@
     {
       "id": "citron",
       "family": "citron",
+      "plats": ["NSW"],
       "display": "Citron",
       "source_type": "github_release",
       "source_ref": "citron-neo/emulator",
@@ -225,6 +241,7 @@
     {
       "id": "azahar",
       "family": "azahar",
+      "plats": ["3DS"],
       "display": "Azahar",
       "source_type": "github_release",
       "source_ref": "azahar-emu/azahar",
@@ -238,6 +255,7 @@
     {
       "id": "xenia",
       "family": "xenia",
+      "plats": ["X360"],
       "display": "Xenia Canary",
       "source_type": "github_release",
       "source_ref": "xenia-canary/xenia-canary-releases",
@@ -251,6 +269,7 @@
     {
       "id": "shadps4",
       "family": "shadps4",
+      "plats": ["PS4"],
       "display": "shadPS4",
       "source_type": "github_release",
       "source_ref": "shadps4-emu/shadPS4",

@@ -6,6 +6,7 @@ es_add_library(es_srv_emu
     src/bios_store.cpp
     src/catalogs.cpp
     src/dat_index.cpp
+    src/release_source.cpp
     src/release_verifier.cpp
     src/rom_indexer.cpp
     src/rom_rules.cpp
@@ -21,6 +22,7 @@ es_add_library(es_srv_emu
     tests/test_dat_index.cpp
     tests/test_extract.cpp
     tests/test_release_bios.cpp
+    tests/test_release_source.cpp
     tests/test_rom_indexer.cpp
     tests/test_runtime_service.cpp)
 
