@@ -5,6 +5,31 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 6b-8b — serwer wykrywa i pobiera wydania emulatorów i rdzeni (`emu_check`) (2026-12-22)
+
+Część planu 6b (zaakceptowany 2026-12-21). Różnice EmustartNXT (`emucatalog.latest`, `emustore.needed/_build/update`)
+↔ EmuStart-New:
+- NXT: zakres = systemy biblioteki → `plan()` (emulator samodzielny według `STANDALONE_PREF`, inaczej RetroArch + rdzeń;
+  Amiga + capsimg) + rdzenie alternatywne + wszystkie rdzenie buildbota. Tu: brak — rodzaj `emu_check` jest, obsługi
+  nie ma, serwer nie pobiera nic. Decyzja 2026-12-21: tylko potrzebne (bez „wszystkich rdzeni buildbota”).
+- NXT `latest()`: GitHub `releases/latest` (pre-release dla PCSX2 — decyzja: tylko release), tagi kroczące → data;
+  Dolphin z tagów + CDN; Eden ze strony; RetroArch buildbot stable; rdzenie nightly (wersja = data pliku z HEAD).
+  Decyzja: RetroArch i rdzenie nightly.
+- NXT `_build`: pobranie, rozpakowanie (`strip_root`, SFX MAME), info.zip RetroArcha, pliki `keep`, `portable`,
+  wersje trzymane („hold”), sprzątanie starych.
+Zakres 6b-8b (serwer, bez pakowania — to 6b-8c):
+- `needed_items(db, catalog)`: systemy z `rom_variants` → `system_defaults` (wybór o najwyższym priorytecie: emulator
+  samodzielny albo rdzeń) + wszystkie rdzenie z `cores.json` dla tych systemów (alternatywy); RetroArch, gdy potrzebny
+  jakikolwiek rdzeń.
+- `ReleaseSource`: najnowsze wydanie pozycji wg `source_type` — `github_release` (`releases/latest`, zasób wg
+  `asset_regex`, `digest` SHA-256 z API), `buildbot_nightly` (RetroArch: `RetroArch.7z`; rdzeń:
+  `<rdzeń>_libretro.dll.zip`, wersja = data `Last-Modified`), `dolphin_cdn`, `eden_page`. Klient HTTPS z allowlistą
+  hostów ADR 0004 (+ dopisek 2026-12-21).
+- Zadanie `emu_check` (ręczne i okresowe co `emu.check_interval` godzin): dla pozycji z nową wersją — pobranie zasobu do
+  magazynu (`send_to_file`, limit rozmiaru), SHA-256 (zgodność z `digest` GitHuba albo `tofu_pinned`),
+  `evaluate_release` + `record_emulator_release` (ta sama wersja, inny skrót → `rejected`). Log jak GOG.
+Czego NIE dotyka: rozpakowania i pakietów `emu:`/`core:` (6b-8c), klienta, panelu (6b-9).
+
 ### Plan: 5d-20 — baza wczytana przed panelem i zadaniami (2026-12-22)
 
 Prośba użytkownika (2026-12-22): po starcie panel administratora był przez chwilę pusty (pierwsze zapytania czytały
