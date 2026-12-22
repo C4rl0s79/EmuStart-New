@@ -476,12 +476,16 @@ TestCase {
     function test_emulators_section() {
         AdminState.setSection("emulators", [
             {id: "duckstation", title: "DuckStation", kind: "emulator", version: "v1", size: "60 MB", sizeRaw: 1, source: "x",
-             releaseId: 5, pendingId: 7, pendingSha: "ab", manualCore: false, stateText: "czeka"},
+             releaseId: 5, pendingId: 7, pendingSha: "ab", manualCore: false, stateText: "czeka", note: "UWAGA: zapisy"},
             {id: "fbneo", title: "FBNeo", kind: "rdzeń", version: "2026", size: "9 MB", sizeRaw: 1, source: "x",
-             releaseId: 0, pendingId: 0, pendingSha: "", manualCore: true, stateText: "gotowy"}])
+             releaseId: 0, pendingId: 0, pendingSha: "", manualCore: true, stateText: "gotowy", note: "na żądanie"}])
         win.section = win.sections.findIndex(function (s) { return s.key === "emulators" })
         var table = findChild(win.contentItem, "table_emulators")
         compare(table.rows.length, 2)
+        compare(findChild(win.contentItem, "emulatorNote").text, "DuckStation v1 — UWAGA: zapisy")
+        table.currentRow = 1
+        compare(findChild(win.contentItem, "emulatorNote").text, "FBNeo 2026 — na żądanie")
+        table.currentRow = 0
         mouseClick(findChild(win.contentItem, "emulatorsCheck"))
         compare(AdminState.lastAction, "checkEmulators")
         var a = win.actionsFor("emulators", table.rows[0])
@@ -503,8 +507,24 @@ TestCase {
         compare(AdminState.emulatorText("", "", "", false), "jeszcze niepobrany")
         compare(AdminState.emulatorText("v1", "", "", false), "gotowy")
         verify(AdminState.emulatorText("v1", "v2", "savestate_incompatible", false).indexOf("UWAGA") > 0)
-        compare(AdminState.sectionsFor("emu_ingest"), ["emulators"])
+        compare(AdminState.sectionsFor("emu_ingest"), ["emulators", "bios"])
         AdminState.setSection("emulators", [])
+        win.section = 0
+    }
+
+    function test_bios_section() {
+        win.section = win.sections.findIndex(function (s) { return s.key === "bios" })
+        verify(findChild(win.contentItem, "biosFolderText").text.indexOf("Wybierz folder") === 0)
+        compare(findChild(win.contentItem, "biosRefresh").visible, false)
+        AdminState.setSection("biosfolder", ["D:\\bios"])
+        AdminState.setSection("bios", [{id: "scph5501.bin", file: "scph5501.bin", requiredText: "", usedBy: "DuckStation",
+                                        size: "512 KB", sizeRaw: 1, stateText: "jest, suma zgodna"}])
+        compare(findChild(win.contentItem, "biosFolderText").text, "Folder: D:\\bios")
+        compare(findChild(win.contentItem, "table_bios").rows.length, 1)
+        mouseClick(findChild(win.contentItem, "biosRefresh"))
+        compare(AdminState.lastAction, "refreshBios")
+        AdminState.setSection("bios", [])
+        AdminState.setSection("biosfolder", [""])
         win.section = 0
     }
 

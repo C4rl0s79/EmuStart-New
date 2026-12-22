@@ -95,23 +95,4 @@ TEST_CASE("6b-5: przypiety SHA-256 (T-26), revoke_release (T-86) i BiosStore", "
     st = db->query_text("SELECT state FROM emulator_releases WHERE id=1");
     REQUIRE(st.has_value());
     CHECK(*st == std::optional<std::string>("rejected"));
-
-    // Parser .info + BiosStore.
-    const auto info = parse_core_info(
-        "display_version = \"1.0\"\n"
-        "firmware0_path = \"kick34005.A500\"\n"
-        "firmware1_path = \"../evil.bin\"\n");
-    CHECK(info.display_version == "1.0");
-    REQUIRE(info.firmware_paths.size() == 1);
-    CHECK(info.firmware_paths[0] == "kick34005.A500");
-
-    const std::string bios_data = "kickstart-rom";
-    const auto bytes = std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(bios_data.data()),
-                                                     bios_data.size());
-    REQUIRE(register_bios_file(*db, "amiga", "kick34005.A500", bytes, 4000).has_value());
-    const auto list = list_bios_for_system(*db, "amiga");
-    REQUIRE(list.has_value());
-    REQUIRE(list->size() == 1);
-    CHECK((*list)[0].filename == "kick34005.A500");
-    CHECK((*list)[0].size == bios_data.size());
 }

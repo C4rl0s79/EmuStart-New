@@ -642,6 +642,20 @@ struct AdminEmulatorList {
     std::vector<AdminEmulatorItem> items;
     friend bool operator==(const AdminEmulatorList&, const AdminEmulatorList&) = default;
 };
+// BIOS-y (6b-9b, `/admin/bios`): pliki potrzebne rdzeniom i emulatorom biblioteki.
+struct AdminBiosItem {
+    std::string path;  // względem folderu BIOS-ów
+    bool required = false;
+    std::vector<std::string> used_by;
+    std::optional<std::int64_t> size;       // brak = pliku nie ma
+    std::optional<BiosVerification> state;  // brak = pliku nie ma
+    friend bool operator==(const AdminBiosItem&, const AdminBiosItem&) = default;
+};
+struct AdminBios {
+    std::optional<std::string> folder;
+    std::vector<AdminBiosItem> items;
+    friend bool operator==(const AdminBios&, const AdminBios&) = default;
+};
 struct ReleaseApprove {
     std::string expected_sha256;  // skrót widziany przez administratora
     friend bool operator==(const ReleaseApprove&, const ReleaseApprove&) = default;
@@ -816,6 +830,7 @@ struct SettingsPatch {
 [[nodiscard]] ParseResult<GogExtraList> parse_gog_extra_list(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<GogExtraDecision> parse_gog_extra_decision(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<AdminEmulatorList> parse_admin_emulator_list(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<AdminBios> parse_admin_bios(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<ReleaseApprove> parse_release_approve(std::string_view body) noexcept;
 
 [[nodiscard]] std::string to_json(const AdminUser& value);
@@ -836,6 +851,7 @@ struct SettingsPatch {
 [[nodiscard]] std::string to_json(const GogExtraList& value);
 [[nodiscard]] std::string to_json(const GogExtraDecision& value);
 [[nodiscard]] std::string to_json(const AdminEmulatorList& value);
+[[nodiscard]] std::string to_json(const AdminBios& value);
 [[nodiscard]] std::string to_json(const ReleaseApprove& value);
 [[nodiscard]] std::string to_json(const SecretPut& value);
 [[nodiscard]] std::string to_json(const GogLoginStart& value);

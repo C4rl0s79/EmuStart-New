@@ -6,6 +6,7 @@
 #include "es/manifest/inflate.hpp"
 #include "es/manifest/manifest.hpp"
 #include "es/srv/app/db_lock.hpp"
+#include "es/srv/emu/bios_store.hpp"
 #include "es/srv/emu/emu_check.hpp"
 
 #include <algorithm>
@@ -243,6 +244,62 @@ std::expected<void, std::string> mark_current(db::Database& db, const Source& s,
     return {};
 }
 
+struct Package {
+    api::PackageKind kind = api::PackageKind::emulator;
+    std::string id;
+    std::string title;
+    std::string install_dir;
+    std::string label;  // puste = początek skrótu manifestu
+    api::ReleaseSourceType source_type = api::ReleaseSourceType::github_release;
+    boost::json::object source_fields;
+    std::vector<std::string> requires_;
+};
+
+// Pliki już w magazynie → manifest, indeks i wersja `current`. Ta sama treść drugi raz niczego nie zmienia.
+std::expected<domain::Id, std::string> publish(infra::ContentStore& store, Package p,
+                                               std::vector<manifest::File> files, std::int64_t now_ms) {
+    if (auto r = store.match_stored(files); !r) {
+        return std::unexpected(r.error().message);
+    }
+    auto m = manifest::make_manifest({api::UnitKind::files, "files"}, std::move(files));
+    if (!m) {
+        return std::unexpected("manifest: " + m.error().detail);
+    }
+    const std::string manifest_bytes = manifest::serialize(*m);
+    if (auto r = store.put_manifest(manifest_bytes); !r) {
+        return std::unexpected("manifest: " + r.error().message);
+    }
+    manifest::EsIndex index;
+    index.package_kind = p.kind;
+    index.package_id = p.id;
+    index.release_label =
+        p.label.empty() ? crypto::to_hex(manifest::document_hash(manifest_bytes)).substr(0, 12) : p.label;
+    index.source_type = p.source_type;
+    index.source_fields = std::move(p.source_fields);
+    index.install_dir = p.install_dir;
+    index.requires_ = std::move(p.requires_);
+    index.units.push_back(manifest::describe_unit(*m, manifest_bytes));
+    if (auto v = manifest::validate(index); !v) {
+        return std::unexpected("indeks: " + v.error().detail);
+    }
+    const std::string canonical = manifest::serialize(index);
+    auto version = store.stage_version(canonical, p.id, p.title, now_ms);
+    if (!version) {
+        return std::unexpected("wersja: " + version.error().message);
+    }
+    auto current = store.current_index(p.id);
+    if (!current) {
+        return std::unexpected("baza: " + current.error().message);
+    }
+    // Ponowienie po przerwaniu: wersja może być już `current` (drugi commit byłby `invalid`).
+    if (*current != manifest::document_hash(canonical)) {
+        if (auto r = store.commit_version(*version, now_ms, kGraceMs); !r) {
+            return std::unexpected("wersja: " + r.error().message);
+        }
+    }
+    return *version;
+}
+
 }  // namespace
 
 bool keep_file(const EmulatorDef& emulator, std::string_view rel) {
@@ -339,43 +396,18 @@ std::expected<std::string, std::string> package_item(db::Database& db, infra::Co
             return std::unexpected("w paczce nie ma " + (s.only_file.empty() ? "plików" : s.only_file));
         }
         const std::size_t count = files.size();
-        if (auto r = store.match_stored(files); !r) {
-            return std::unexpected(r.error().message);
-        }
-        auto m = manifest::make_manifest({api::UnitKind::files, "files"}, std::move(files));
-        if (!m) {
-            return std::unexpected("manifest: " + m.error().detail);
-        }
-        const std::string manifest_bytes = manifest::serialize(*m);
-        if (auto r = store.put_manifest(manifest_bytes); !r) {
-            return std::unexpected("manifest: " + r.error().message);
-        }
-        manifest::EsIndex index;
-        index.package_kind = s.kind;
-        index.package_id = s.package_id;
-        index.release_label = s.version;
-        index.source_type = s.source_type;
-        index.source_fields = {{"sha256", crypto::to_hex(archive_sha)}, {"url", s.url}};
-        index.install_dir = s.install_dir;
-        index.requires_ = s.requires_;
-        index.units.push_back(manifest::describe_unit(*m, manifest_bytes));
-        if (auto v = manifest::validate(index); !v) {
-            return std::unexpected("indeks: " + v.error().detail);
-        }
-        const std::string canonical = manifest::serialize(index);
-        auto version = store.stage_version(canonical, s.package_id, s.title, now_ms);
+        auto version = publish(store,
+                               {s.kind,
+                                s.package_id,
+                                s.title,
+                                s.install_dir,
+                                s.version,
+                                s.source_type,
+                                {{"sha256", crypto::to_hex(archive_sha)}, {"url", s.url}},
+                                s.requires_},
+                               std::move(files), now_ms);
         if (!version) {
-            return std::unexpected("wersja: " + version.error().message);
-        }
-        auto current = store.current_index(s.package_id);
-        if (!current) {
-            return std::unexpected("baza: " + current.error().message);
-        }
-        // Ponowienie po przerwaniu: wersja może być już `current` (drugi commit byłby `invalid`).
-        if (*current != manifest::document_hash(canonical)) {
-            if (auto r = store.commit_version(*version, now_ms, kGraceMs); !r) {
-                return std::unexpected("wersja: " + r.error().message);
-            }
+            return std::unexpected(version.error());
         }
         if (s.emulator != nullptr) {
             if (auto r = mark_current(db, s, *version); !r) {
@@ -395,6 +427,55 @@ std::expected<std::string, std::string> package_item(db::Database& db, infra::Co
         return std::unexpected(built.error());
     }
     return "spakowany " + s.version + " (" + std::to_string(*built) + " plików)";
+}
+
+std::expected<std::string, std::string> package_bios(db::Database& db, infra::ContentStore& store,
+                                                     const EmulatorCatalog& catalog, std::int64_t now_ms) {
+    const auto folder = bios_folder(db);
+    if (!folder) {
+        return std::unexpected(folder.error());
+    }
+    if (!*folder) {
+        return "folder nie wybrany";
+    }
+    const auto items = bios_items(db, store, catalog);
+    if (!items) {
+        return std::unexpected(items.error());
+    }
+    std::vector<manifest::File> files;
+    for (const BiosItem& x : *items) {
+        if (!x.size) {
+            continue;
+        }
+        auto f = store_file(store, **folder / common::path_of(x.file.path), x.file.path);
+        if (!f) {
+            return std::unexpected(f.error());
+        }
+        files.push_back(std::move(*f));
+    }
+    if (files.empty()) {
+        return "brak plików, pakiet bez zmian";  // odłączony dysk nie zabiera BIOS-ów klientom
+    }
+    const std::size_t count = files.size();
+    const auto before = store.current_index(kBiosPackage);
+    auto version = publish(store,
+                           {api::PackageKind::bios_set,
+                            std::string(kBiosPackage),
+                            "BIOS",
+                            "bios",
+                            {},
+                            api::ReleaseSourceType::admin_upload,
+                            {},
+                            {}},
+                           std::move(files), now_ms);
+    if (!version) {
+        return std::unexpected(version.error());
+    }
+    const auto after = store.current_index(kBiosPackage);
+    if (before && after && *before == *after) {
+        return "bez zmian";
+    }
+    return "spakowane pliki: " + std::to_string(count);
 }
 
 }  // namespace es::srv::emu

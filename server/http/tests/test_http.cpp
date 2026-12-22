@@ -795,6 +795,10 @@ TEST_CASE("Panel lokalny: AdminDispatcher - zadania i ustawienia", "[fast][http]
         CHECK(call(bhttp::verb::post, rel + "x/reject").result_int() == 422);
         CHECK(call(bhttp::verb::post, rel + "7/inne").result_int() == 404);
         CHECK(call(bhttp::verb::post, "/api/v1/admin/emulators/cores/fbneo/update").result_int() == 404);
+        CHECK(call(bhttp::verb::get, "/api/v1/admin/bios").body() == R"({"folder":null,"items":[]})");
+        CHECK(call(bhttp::verb::put, "/api/v1/admin/bios/folder", R"({"path":null})").result_int() == 204);
+        CHECK(call(bhttp::verb::put, "/api/v1/admin/bios/folder", R"({"path":"Q:\\nie\\ma"})").result_int() ==
+              422);
         d.set_emulators(nullptr);
     }
     CHECK(call(bhttp::verb::post, "/api/v1/admin/jobs", R"({"kind":"gc"})").result() ==

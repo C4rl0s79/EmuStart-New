@@ -20,6 +20,26 @@ sprawdzenie gry (synchronizacja albo termin okresowy).
 
 **Wykonanie (2026-12-22):** jak w planie; test na starym kodzie odtwarza błąd, z poprawką przechodzi. `ctest -L fast`: 778/778.
 
+### Plan: 6b-9b — BIOS-y: folder na serwerze, pakiet dla klientów, stan w panelu
+Wzór: EmustartNXT `bios.py`, `remote._bios_get`, ustawienie `bios_dir`.
+
+**Różnice NXT ↔ EmuStart-New (przenoszę wszystkie poza oznaczonymi):**
+- NXT: folder BIOS-ów w ustawieniach serwera, układ jak `system` RetroArcha (RetroBat, Batocera). Tu: kontrakt zakładał wgrywanie pojedynczych plików. Przechodzę na folder; trasy wgrywania i usuwania znikają z kontraktu.
+- NXT: lista plików rdzenia z `firmwareN_path` w `info/<rdzeń>_libretro.info`; DuckStation bierze listę rdzenia `swanstation`, PCSX2 cały folder `pcsx2/bios`. Tu tak samo, a `.info` czytane z pakietu RetroArcha w magazynie.
+- NXT: plik najwyżej 64 MiB, ścieżka względna do 4 segmentów, bez `..`. Tu tak samo.
+- NXT: klient pyta o każdy plik przed grą. Tu jeden pakiet `bios:all` w tym samym układzie folderów (ADR 0018: każdy klient ma wszystkie BIOS-y).
+- NXT szuka też w folderach `system` RetroArchów na serwerze. **Nie przenoszę:** nowy serwer nie ma zainstalowanego RetroArcha.
+- Kickstarty dla WHDLoad kopiuje klient: 6b-11.
+- Nowe (plan 6b): panel pokazuje, czego brakuje, i sprawdza MD5 podane w `.info`. Plik ze złą sumą jest wydawany jak w NXT, tylko oznaczony (inne zrzuty też bywają dobre).
+
+**Zmieniam:** `bios_store` (lista, folder w `settings`), pakowanie na końcu `emu_ingest`, trasy `GET /admin/bios` i `PUT /admin/bios/folder`, strona „BIOS” w panelu.
+
+**Nie zmieniam:** klienta, schematu bazy (tabele `bios_files` i `bios_requirements` zostają nieużywane), plików w folderze BIOS-ów (tylko odczyt).
+
+**Testy:** lista z `.info` (wymagany, MD5), brak folderu, brak pliku, zła suma, PCSX2, pakiet i powtórzenie bez zmian, znikający folder nie kasuje pakietu, trasy, strona QML.
+
+**Wykonanie (2026-12-22):** jak w planie. Na stronie „Emulatory” pełny powód wstrzymania zaznaczonej pozycji jest nad tabelą (przyciski zasłaniały ostrzeżenie o szybkich zapisach). `ctest -L fast`: 780 testów. Raz, bez powtórzenia, test „TLS: strefa publiczna - limit polaczen” przekroczył 60 s; 264 kolejne uruchomienia (także 14 naraz) przeszły poniżej 0,6 s, przyczyna nieustalona.
+
 ### Plan: 6b-9a — panel: emulatory i zatwierdzanie wersji
 Stan: `admin-local.yaml` opisuje trasy `/admin/emulators…` i `/admin/bios…`, serwer nie obsługuje żadnej, panel nie ma strony. BIOS-y osobno w 6b-9b.
 
