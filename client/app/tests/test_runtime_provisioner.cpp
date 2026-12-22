@@ -7,6 +7,7 @@
 #include "es/cli/infra/client_db.hpp"
 #include "es/common/path.hpp"
 #include "es/srv/emu/rom_indexer.hpp"
+#include "es/srv/emu/runtime_service.hpp"
 
 using namespace es::cli;
 using namespace es_cli_test;
@@ -38,6 +39,15 @@ struct Client {
           actions(session, installer, launcher, finalizer, provisioner) {}
 };
 
+void scan(es::db::Database& db, const fs::path& roms) {
+    const auto systems =
+        es::srv::emu::load_systems_file(fs::path(ES_SERVER_DATA_DIR) / "systems.json").value();
+    REQUIRE(
+        es::srv::emu::scan_rom_root(db, 1, roms, systems, now_ms(), {}, [](const std::function<void()>& fn) {
+            fn();
+        }).has_value());
+}
+
 // Korzeń z jedną grą SNES; zwraca jej klucz.
 std::string scan_game(Fixture& f) {
     const fs::path roms = f.dir.path / "romy";
@@ -47,12 +57,7 @@ std::string scan_game(Fixture& f) {
     auto root = db.prepare("INSERT INTO library_roots(id, kind, path) VALUES(1, 'roms', ?1)");
     REQUIRE(root->bind_text(1, es::common::utf8_of(roms)).has_value());
     REQUIRE(root->step().has_value());
-    const auto systems =
-        es::srv::emu::load_systems_file(fs::path(ES_SERVER_DATA_DIR) / "systems.json").value();
-    REQUIRE(
-        es::srv::emu::scan_rom_root(db, 1, roms, systems, now_ms(), {}, [](const std::function<void()>& fn) {
-            fn();
-        }).has_value());
+    scan(db, roms);
     REQUIRE(db.execute("DELETE FROM system_defaults WHERE system_id = 'snes'").has_value());
     REQUIRE(
         db.execute(
@@ -169,4 +174,70 @@ TEST_CASE("6b-11b: emulatory z serwera, gra z ROM-u z przygotowaniem na serwerze
     CHECK(fs::is_directory(saves));
     CHECK_FALSE(c.provisioner.binding(key)->has_value());
     CHECK(fs::exists(root / "emulators/retroarch/nightly/retroarch.exe"));
+}
+
+TEST_CASE("6b-13: gra z ROM-u bez serwera, nowa rewizja w kolekcji, usuniecie obu wersji", "[fast][client]") {
+    Fixture f;
+    fs::create_directories(f.dir.path / "klient" / "data");
+    const std::string key = scan_game(f);
+    publish(f, {{"system.rom", {"bios"}}}, "b1", 60'000, "bios:all", "bios");
+    publish(
+        f, {{"retroarch.exe", {read_file(fs::path(ES_LAUNCH_PROBE))}}, {"retroarch.cfg", {"x"}, false, true}},
+        "r1", 60'000, "emu:retroarch:nightly", "RetroArch");
+    publish(f, {{"snes9x_libretro.dll", {"rdzen"}}}, "c1", 60'000, "core:snes9x:nightly", "snes9x");
+    Client c(f);
+    auto v = c.actions.view(key);
+    REQUIRE_OK(v);
+    REQUIRE(v->runtime.has_value());
+    REQUIRE_OK(c.actions.install(*v));
+    const api::RuntimeResolution first = *v->runtime;
+    const fs::path root = f.dir.path / "klient";
+
+    // Nowsza rewizja zmienia wersję domyślną serwera, a zainstalowana gra zostaje przy swojej.
+    const fs::path roms = f.dir.path / "romy";
+    std::ofstream(roms / "snes" / "Gra (Europe) (Rev 1).sfc", std::ios::binary) << "nowsza tresc gry";
+    std::string newer;
+    {
+        auto db = open_server_db(f);
+        scan(db, roms);
+        newer = db.query_text("SELECT max(id) FROM rom_variants").value().value();
+        REQUIRE(newer != std::to_string(first.variant_id));
+        const auto by_default = es::srv::emu::resolve_game_runtime(db, 1, 1, std::nullopt);
+        REQUIRE(by_default.has_value());
+        REQUIRE(std::to_string(by_default->variant_id) == newer);
+    }
+    v = c.actions.view(key);
+    REQUIRE_OK(v);
+    CHECK(v->state == app::PackageState::installed);
+    CHECK(v->runtime->rom == first.rom);
+    CHECK(v->runtime->launch_profile.save_key == first.launch_profile.save_key);
+
+    SECTION("bez serwera gra startuje, a nieznana gra daje blad") {
+        f.admin.reset();
+        f.server.reset();
+        v = c.actions.view(key);
+        REQUIRE_OK(v);
+        CHECK(v->details.title == "Gra");
+        CHECK(v->state == app::PackageState::installed);
+        REQUIRE_OK(c.actions.play(*v));
+        CHECK(fs::exists(root / "emulators/retroarch/nightly/-f"));
+        CHECK(c.actions.view("gog:99").error().code == app::ClientErrc::network);
+    }
+    SECTION("wybor konta ma pierwszenstwo, odinstalowanie usuwa obie wersje") {
+        {
+            auto db = open_server_db(f);
+            REQUIRE(es::srv::emu::set_game_variant_choice(db, 1, 1, std::stoll(newer)).has_value());
+        }
+        v = c.actions.view(key);
+        REQUIRE_OK(v);
+        CHECK(v->state == app::PackageState::none);
+        REQUIRE_OK(c.actions.install(*v));
+        CHECK(fs::exists(root / app::rom_dir(first)));
+        CHECK(fs::exists(root / app::rom_dir(*v->runtime)));
+        REQUIRE_OK(c.actions.uninstall(*v));
+        CHECK_FALSE(fs::exists(root / app::rom_dir(first)));
+        CHECK_FALSE(fs::exists(root / app::rom_dir(*v->runtime)));
+        CHECK(c.db.query_text("SELECT count(*) FROM packages_installed WHERE package_id LIKE 'rom:%'")
+                  .value() == std::optional<std::string>("0"));
+    }
 }

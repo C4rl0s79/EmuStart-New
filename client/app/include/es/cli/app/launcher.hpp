@@ -70,6 +70,14 @@ public:
     // `<root>/saves`), uruchamia go i czeka na koniec jak `play`.
     [[nodiscard]] ClientResult<PlayResult> play_rom(
         const api::RuntimeResolution& runtime, const std::function<void(const std::string&)>& stage = {});
+    // Ostatnie dane gry z serwera (odpowiedź `GET /games/{id}` i zestaw uruchomienia gry z ROM-u), na grę bez
+    // połączenia.
+    struct RememberedGame {
+        std::string details;
+        std::optional<api::RuntimeResolution> runtime;
+    };
+    [[nodiscard]] ClientResult<void> remember(const std::string& game_id, const RememberedGame& game);
+    [[nodiscard]] std::optional<RememberedGame> remembered(const std::string& game_id);
     // Konto, do którego należą zapisy (ADR 0022), zapamiętane na grę bez połączenia. Puste = jeszcze
     // nieznane.
     [[nodiscard]] ClientResult<std::string> save_account();

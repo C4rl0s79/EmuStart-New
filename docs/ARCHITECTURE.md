@@ -41,7 +41,7 @@ Pakiet ma dokładnie jedną **bieżącą wersję** na serwerze. Wersję opisuje 
 │ gog: GogAuth, GogApi, GogCdn, GogSync, GogIngest (v2, v1, SFC, extras,       │
 │      redist), DescriptionRefResolver                                         │
 │ emu: SystemsCatalog, EmulatorCatalog, ReleaseWatcher, ReleaseVerifier,       │
-│      SavestateRules, RomIndexer,  DatIndex, RomIdentity, BiosStore           │
+│      SavestateRules, RomIndexer,  ArcadeIndex, BiosStore                     │
 │ media: LaunchBoxSync, MediaFetcher (LaunchBox, GOG, Steam, SGDB, IGDB)       │
 │ gog_adopt (jednorazowy): GogGuiArchiveReader, AdoptJob (przejęcie na miejscu)│
 │ infra: SQLite (1 writer), ContentStore, ChunkSets, ImagePipeline, SecretStore│
@@ -243,7 +243,7 @@ Zewnętrzne usługi wywołuje serwer: GOG, GitHub (emulatory i wydania klienta),
 | `es_srv_domain` | lib | common, manifest, api | encje, `DescriptionPolicy`, `RuntimeResolver`, `ExtrasClassifier`, `TitleMatcher`, `SavestateRules` |
 | `es_srv_infra` | lib | domain, SQLite, libsodium, libarchive (tylko w `es-extract`) | repozytoria, ContentStore, ChunkSets, SecretStore, CertStore, klient procesów pomocniczych |
 | `es_srv_gog` | lib | domain, infra, net | GogAuth, GogApi, GogCdn, GogSync, GogIngest, DescriptionRefResolver |
-| `es_srv_emu` | lib | domain, infra, net | katalogi, ReleaseWatcher, ReleaseVerifier, RomIndexer, DatIndex, BiosStore |
+| `es_srv_emu` | lib | domain, infra, net | katalogi, ReleaseWatcher, ReleaseVerifier, RomIndexer, ArcadeIndex, BiosStore |
 | `es_srv_media` | lib | domain, infra, net | LaunchBoxSync, MediaFetcher, ImagePipeline (klient `es-imgdec`) |
 | `es_srv_gog_adopt` | lib | infra, gog (parser manifestu depotu) | czytnik archiwum GogGui v1, AdoptJob (przejęcie na miejscu); **do usunięcia po 1.0** |
 | `es_srv_app` | lib | domain, infra, gog, emu, media, gog_adopt | przypadki użycia, Scheduler, JobExecutor, ClientReleases, AdminLocal |

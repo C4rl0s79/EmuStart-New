@@ -20,6 +20,7 @@ namespace es::cli::app {
 
 // Zapisany zestaw gry (`runtime_bindings`).
 struct RuntimeBinding {
+    std::int64_t variant_id = 0;
     std::string rom;
     std::string emulator;
     std::optional<std::string> core;
@@ -38,14 +39,19 @@ public:
     [[nodiscard]] ClientResult<std::size_t> prune(const std::vector<std::string>& gone);
 
     // Zestaw gry z serwera. Odmowa z powodem dla gracza (np. brak emulatora na serwerze): `protocol`.
+    // Zainstalowana wersja gry zostaje, gdy zmieniła się tylko wersja domyślna serwera (nowa rewizja w
+    // kolekcji).
     [[nodiscard]] ClientResult<api::RuntimeResolution> resolve(const std::string& game_id);
     // Brakujące pakiety zestawu, na końcu ROM (serwer może go najpierw przygotować), potem zapis zestawu.
     [[nodiscard]] ClientResult<void> install_game(const api::RuntimeResolution& runtime,
                                                   const InstallOptions& options);
     [[nodiscard]] ClientResult<std::optional<RuntimeBinding>> binding(const std::string& game_id);
-    [[nodiscard]] ClientResult<void> forget(const std::string& game_id);
+    // Usuwa wszystkie zainstalowane wersje ROM-u gry i jej zestaw; `rom_pkg` = pakiet bieżącej wersji.
+    [[nodiscard]] ClientResult<void> uninstall_game(const std::string& game_id, const std::string& rom_pkg);
 
 private:
+    [[nodiscard]] ClientResult<api::RuntimeResolution> ask_runtime(const std::string& game_id,
+                                                                   std::optional<std::int64_t> variant);
     [[nodiscard]] ClientResult<void> fetch(const std::string& package_id, const std::string& rel_dir,
                                            const InstallOptions& options);
     // Czeka, aż serwer policzy sumy plików ROM-u (202 → 200).

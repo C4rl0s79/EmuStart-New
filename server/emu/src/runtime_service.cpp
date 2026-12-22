@@ -10,7 +10,9 @@
 #include <limits>
 #include <map>
 #include <ranges>
+#include <regex>
 #include <set>
+#include <string>
 #include <tuple>
 
 namespace es::srv::emu {
@@ -92,6 +94,17 @@ std::optional<std::int64_t> account_choice(db::Database& db, std::int64_t user_i
 }
 
 // Wszystkie wersje gry od najlepszej dla konta (ADR 0021); pierwsza = domyślna.
+// „(Rev 2)” → 2, „(Rev B)” → 2, bez rewizji 0.
+int revision_of(const std::string& name) {
+    static const std::regex kRev(R"(\(rev ?(?:(\d{1,4})|([a-z]))[).])", std::regex::icase);
+    std::smatch m;
+    if (!std::regex_search(name, m, kRev)) {
+        return 0;
+    }
+    return m[1].matched ? std::stoi(m[1].str())
+                        : std::tolower(static_cast<unsigned char>(m[2].str().front())) - 'a' + 1;
+}
+
 std::expected<std::vector<api::RomVariant>, std::string> ranked_variants(db::Database& db,
                                                                          std::int64_t user_id,
                                                                          std::int64_t game_id) {
@@ -108,7 +121,7 @@ std::expected<std::vector<api::RomVariant>, std::string> ranked_variants(db::Dat
         api::mask_bit(api::RomVariantTag::pirate) | api::mask_bit(api::RomVariantTag::unlicensed) |
         api::mask_bit(api::RomVariantTag::program) | api::mask_bit(api::RomVariantTag::bad_dump);
     constexpr std::size_t kNone = (std::numeric_limits<std::size_t>::max)();
-    using Score = std::tuple<int, int, int, std::size_t, std::size_t, std::int64_t>;
+    using Score = std::tuple<int, int, int, std::size_t, std::size_t, int, std::int64_t>;
     std::vector<std::pair<Score, api::RomVariant>> scored;
     while (true) {
         const auto r = st->step();
@@ -157,7 +170,7 @@ std::expected<std::vector<api::RomVariant>, std::string> ranked_variants(db::Dat
         const int hidden_pen = !prefs.show_hidden_variants && v.hidden ? 1 : 0;
         // Klon z automatu dopiero za zestawem głównym (NXT: domyślny jest rodzic).
         const int alt_pen = (tags & api::mask_bit(api::RomVariantTag::alternate)) != 0U ? 1 : 0;
-        const Score score{hidden_pen, trans_pen, alt_pen, region, language, v.id};
+        const Score score{hidden_pen, trans_pen, alt_pen, region, language, -revision_of(v.name), v.id};
         scored.emplace_back(score, std::move(v));
     }
     std::ranges::sort(scored, {}, &std::pair<Score, api::RomVariant>::first);

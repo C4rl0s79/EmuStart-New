@@ -90,6 +90,9 @@ TEST_CASE("6b-5: przypiety SHA-256 (T-26), revoke_release (T-86) i BiosStore", "
     REQUIRE(st.has_value());
     CHECK(*st == std::optional<std::string>("rejected"));
 
+    CHECK(db->query_text("SELECT count(*) FROM audit_log WHERE action = 'emulator.hash_changed'").value() ==
+          std::optional<std::string>("1"));
+
     // T-86: revoke_release.
     REQUIRE(revoke_emulator_release(*db, *id, 3000).has_value());
     st = db->query_text("SELECT state FROM emulator_releases WHERE id=1");
