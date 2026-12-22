@@ -5,6 +5,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5d-24 — limit czasu HTTPS liczony od ostatnich danych, nie od początku pobierania (2026-12-22)
+
+Zgłoszenie: CI #172 (ASan) — „chunk ponad 16 MiB przez domyślne opcje sesji”: `odpowiedź: przekroczony czas`.
+Przyczyna: jeden limit na połączenie, TLS, żądanie i całą treść. Klient ma 10 s (chunk 17 MiB wymaga ponad 14 Mb/s —
+słabe Wi-Fi nie zainstaluje gry), klient publiczny 30 s (RetroArch ~250 MB z 6b-8b wymaga ok. 70 Mb/s), serwer 30 s
+wspólne dla odczytu żądania, obsługi i wysyłki pliku.
+Zmiana:
+- `libs/net`: wspólne `read_response` dla `HttpsClient` i `PublicHttpsClient` — limit odnawiany po każdej porcji danych
+  (brak danych przez `timeout` = błąd). Połączenie, TLS i wysłanie żądania: limit jak dotąd.
+- `server/http`: limit wysyłki odnawiany przed odpowiedzią i przed każdym 1 MiB pliku.
+Skutek uboczny: strona, która wysyła po trochu, może trzymać połączenie dłużej — ogranicza ją limit rozmiaru treści,
+a na serwerze limit połączeń na adres.
+Czego NIE dotyka: wartości limitów, ponowień, kanału zdarzeń (WebSocket ma własne limity).
+
+**Wykonanie (2026-12-22):** `ctest -L fast` 767/767 (nowy: odpowiedź 2,4 s przy limicie 1,5 s przechodzi; cisza serwera
+nadal kończy się błędem — istniejący test NET-001), clang-tidy bez uwag. Bez osobnego testu: klient publiczny (ten sam
+`read_response`) i wolny odbiorca po stronie serwera.
+
 ### Plan: 5d-21 — chunk GOG zapisywany bez wymuszenia na nośnik (2026-12-22)
 
 Log 2026-12-22 14:01–14:04: gra z chunkami 25–60 KB — 1–4 MB/s (paczka ~1000 chunków, 20–60 MB): zapis pliku chunka
