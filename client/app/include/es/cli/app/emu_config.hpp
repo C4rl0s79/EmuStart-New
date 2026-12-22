@@ -5,6 +5,7 @@
 #include <expected>
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -32,8 +33,8 @@ namespace es::cli::app {
 // w tym wyłączenie auto-updaterów (T-25).
 [[nodiscard]] std::map<std::string, std::string> default_emu_policy(std::string_view family);
 
-// Tworzy pusty znacznik trybu przenośnego obok emulatora, jeśli jego rodzina taki ma (`portable.txt`, PCSX2:
-// `portable.ini`).
+// Tryb przenośny (ADR 0014: nic poza katalogiem klienta): pusty plik albo folder obok emulatora, którego
+// szuka jego rodzina; pozostałe są przenośne same z siebie.
 [[nodiscard]] std::expected<void, std::string> ensure_portable_mode(const std::filesystem::path& emu_dir,
                                                                     std::string_view family);
 
@@ -42,6 +43,23 @@ namespace es::cli::app {
     const std::filesystem::path& cfg_path, const std::filesystem::path& save_dir,
     const std::filesystem::path& state_dir, const std::filesystem::path& bios_dir,
     const std::map<std::string, std::string>& policy_overrides);
+
+// Klucze pliku ustawień: `Sekcja|Klucz`, a bez `|` klucz przed pierwszą sekcją (retroarch.cfg). nullopt =
+// brak klucza.
+using IniValues = std::map<std::string, std::optional<std::string>>;
+// Bieżące wartości podanych kluczy.
+[[nodiscard]] std::expected<IniValues, std::string> read_ini_values(const std::filesystem::path& ini_path,
+                                                                    const IniValues& keys);
+// Ustawia albo usuwa podane klucze, reszta pliku bez zmian; podmiana całego pliku na końcu.
+[[nodiscard]] std::expected<void, std::string> write_ini_values(const std::filesystem::path& ini_path,
+                                                                const IniValues& values);
+// Wszystkie klucze pliku bez sekcji.
+[[nodiscard]] std::map<std::string, std::string> read_flat_config(const std::filesystem::path& path);
+
+// Osobna karta pamięci dla każdej gry zamiast wspólnej w folderze BIOS-ów (rdzenie Flycast i LRPS2); tylko
+// gdy gracz nie ustawił tej opcji sam.
+[[nodiscard]] std::expected<void, std::string> ensure_core_defaults(const std::filesystem::path& emu_dir,
+                                                                    std::string_view core_name);
 
 // Aktualizuje klucze `Sekcja|Klucz` w pliku INI emulatora (DuckStation, PCSX2, Dolphin) bez utraty reszty.
 [[nodiscard]] std::expected<void, std::string> apply_ini_overrides(

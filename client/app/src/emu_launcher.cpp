@@ -1,14 +1,20 @@
 #include "es/cli/app/emu_launcher.hpp"
 
 #include "es/cli/app/emu_config.hpp"
+#include "es/cli/app/emu_session.hpp"
 #include "es/common/path.hpp"
 
+#include <array>
 #include <cctype>
+#include <format>
 #include <utility>
 
 namespace es::cli::app {
 
 namespace {
+
+constexpr std::array<std::string_view, 16> kPadButtons{
+    "a", "b", "x", "y", "l", "r", "l2", "r2", "l3", "r3", "up", "down", "left", "right", "start", "select"};
 
 std::string safe_filename_part(std::string_view s) {
     std::string out;
@@ -21,6 +27,44 @@ std::string safe_filename_part(std::string_view s) {
         }
     }
     return out.empty() ? "game" : out;
+}
+
+// Rodziny bez przekierowania zapisów trzymają je w swoim katalogu (tryb przenośny).
+std::filesystem::path save_path_of(std::string_view family, const std::filesystem::path& emu_dir,
+                                   const std::filesystem::path& save_dir) {
+    if (family == "dolphin") {
+        return emu_dir / "User";
+    }
+    if (family == "ppsspp") {
+        return emu_dir / "memstick" / "PSP";
+    }
+    if (family == "rpcs3") {
+        return emu_dir / "dev_hdd0" / "home" / "00000001" / "savedata";
+    }
+    if (family == "vita3k") {
+        return emu_dir / "portable" / "fs" / "ux0" / "user";
+    }
+    const bool redirected = family == "retroarch" || family == "duckstation" || family == "pcsx2";
+    return redirected ? save_dir : emu_dir;
+}
+
+// Główny plik BIOS-u PS2: wybrany przez gracza, jeśli jest w folderze, inaczej pierwszy `.bin`.
+std::optional<std::string> ps2_bios(const std::filesystem::path& dir, const std::filesystem::path& ini) {
+    std::error_code ec;
+    if (const auto saved = read_ini_values(ini, {{"Filenames|BIOS", std::nullopt}})) {
+        const std::string name = saved->at("Filenames|BIOS").value_or("");
+        if (!name.empty() && std::filesystem::exists(dir / common::path_of(name), ec)) {
+            return std::nullopt;
+        }
+    }
+    std::optional<std::string> best;
+    for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+        const std::string name = common::utf8_of(it->path().filename());
+        if ((name.ends_with(".bin") || name.ends_with(".BIN")) && (!best || name < *best)) {
+            best = name;
+        }
+    }
+    return best;
 }
 
 }  // namespace
@@ -65,17 +109,35 @@ std::expected<EmuLaunchSpec, std::string> prepare_emu_launch(const EmuLaunchRequ
     spec.working_dir = emu_dir;
     spec.family = fam;
     spec.effective_rom = target_rom;
+    spec.save_path = save_path_of(fam, emu_dir, req.save_dir);
 
     if (fam == "retroarch") {
+        if (req.keyboard) {
+            // Bez tego RetroArch zamienia część klawiszy na przyciski pada i przechwytuje F1 oraz Esc.
+            policy["input_auto_game_focus"] = "1";
+            for (const int player : {1, 2}) {
+                for (const std::string_view b : kPadButtons) {
+                    policy[std::format("input_player{}_{}", player, b)] = "nul";
+                }
+            }
+        }
         const auto cfg_path = req.config_dir / "retroarch_append.cfg";
         if (const auto r =
                 write_retroarch_appendconfig(cfg_path, req.save_dir, req.state_dir, req.bios_dir, policy);
             !r) {
             return std::unexpected(r.error());
         }
-        spec.args.emplace_back("-f");
+        const auto session = begin_retroarch_session(emu_dir, req.config_dir);
+        if (!session) {
+            return std::unexpected(session.error());
+        }
+        spec.append_cfg = cfg_path;
+        spec.args = {"-f", "--config", common::utf8_of(*session)};
         if (req.core_dll && !req.core_dll->empty()) {
             spec.core_name = common::utf8_of(req.core_dll->stem());
+            if (const auto r = ensure_core_defaults(emu_dir, spec.core_name); !r) {
+                return std::unexpected(r.error());
+            }
             spec.args.emplace_back("-L");
             spec.args.push_back(common::utf8_of(*req.core_dll));
         }
@@ -85,24 +147,35 @@ std::expected<EmuLaunchSpec, std::string> prepare_emu_launch(const EmuLaunchRequ
         return spec;
     }
 
-    // Standalone: przekierowanie zapisów/stanów przez INI (bez junctionów).
+    // Pozostałe: polityka na stałe w pliku emulatora, foldery zapisów tylko na czas gry.
+    std::error_code ec;
     if (fam == "duckstation") {
-        policy["MemoryCards|Directory"] = common::utf8_of(req.save_dir);
-        policy["Folders|SaveStates"] = common::utf8_of(req.state_dir);
+        spec.session_ini = emu_dir / "settings.ini";
+        spec.session_values = {{"MemoryCards|Directory", common::utf8_of(req.save_dir)},
+                               {"Folders|SaveStates", common::utf8_of(req.state_dir)}};
         policy["BIOS|SearchDirectory"] = common::utf8_of(req.bios_dir);
-        if (const auto r = apply_ini_overrides(emu_dir / "settings.ini", policy); !r) {
-            return std::unexpected(r.error());
+        if (!std::filesystem::exists(spec.session_ini, ec)) {
+            policy["Main|SettingsVersion"] = "3";  // bez wersji DuckStation przywraca domyślne i kreatora
         }
     } else if (fam == "pcsx2") {
-        policy["Folders|MemoryCards"] = common::utf8_of(req.save_dir);
-        policy["Folders|Savestates"] = common::utf8_of(req.state_dir);
-        policy["Folders|Bios"] = common::utf8_of(req.bios_dir);
-        if (const auto r = apply_ini_overrides(emu_dir / "inis" / "PCSX2.ini", policy); !r) {
-            return std::unexpected(r.error());
+        spec.session_ini = emu_dir / "inis" / "PCSX2.ini";
+        spec.session_values = {{"Folders|MemoryCards", common::utf8_of(req.save_dir)},
+                               {"Folders|Savestates", common::utf8_of(req.state_dir)}};
+        const auto bios = req.bios_dir / "pcsx2" / "bios";
+        policy["Folders|Bios"] = common::utf8_of(bios);
+        if (const auto name = ps2_bios(bios, spec.session_ini)) {
+            policy["Filenames|BIOS"] = *name;
+        }
+        if (!std::filesystem::exists(spec.session_ini, ec)) {
+            policy["UI|SettingsVersion"] = "1";
         }
     } else if (fam == "dolphin") {
-        policy["General|WiiSDCardPath"] = common::utf8_of(req.save_dir / "sd.raw");
         if (const auto r = apply_ini_overrides(emu_dir / "User" / "Config" / "Dolphin.ini", policy); !r) {
+            return std::unexpected(r.error());
+        }
+    }
+    if (!spec.session_ini.empty()) {
+        if (const auto r = apply_ini_overrides(spec.session_ini, policy); !r) {
             return std::unexpected(r.error());
         }
     }
@@ -137,7 +210,7 @@ std::expected<void, std::string> record_emu_save_location(db::Database& client_d
             return std::unexpected("record_emu_save_location: bind null serial failed");
         }
     }
-    if (!st->bind_text(7, common::utf8_of(req.save_dir)) || !st->step()) {
+    if (!st->bind_text(7, common::utf8_of(spec.save_path)) || !st->step()) {
         return std::unexpected("record_emu_save_location: step failed");
     }
     return {};

@@ -208,8 +208,14 @@ ClientResult<std::string> Session::refresh_locked() {
         return fail(ClientErrc::protocol, "niepoprawna odpowiedź tokenu");
     }
     token_ = std::move(parsed->access_token);
+    login_ = std::move(parsed->user.login);
     renew_at_ = clock_() + kTokenLifetime - kRenewBefore;
     return *token_;
+}
+
+std::string Session::login() {
+    const std::lock_guard lock(token_mu_);
+    return login_;
 }
 
 ClientResult<std::string> Session::access_token() {

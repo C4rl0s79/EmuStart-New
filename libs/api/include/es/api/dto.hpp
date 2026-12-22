@@ -340,10 +340,12 @@ struct EmulatorSetting {
 };
 struct LaunchProfile {
     EmulatorFamily family = EmulatorFamily::retroarch;
-    std::string entry;               // plik w pakiecie `rom`
+    std::string entry;     // plik w pakiecie `rom`
+    std::string save_key;  // folder zapisów wersji gry, ten sam po przebudowie bazy serwera (ADR 0022)
     std::optional<std::string> set;  // zestaw z automatu
     std::optional<std::string> serial;
     int disc_count = 1;
+    bool keyboard = false;                  // komputer: klawiatura należy do gry
     std::vector<std::string> exts;          // rozszerzenia gier systemu bez archiwów, ≤ 32
     std::vector<EmulatorSetting> settings;  // ≤ 64
 

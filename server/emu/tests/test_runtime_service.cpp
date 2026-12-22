@@ -90,6 +90,8 @@ TEST_CASE("6b-6: list_runtime_packages, user_prefs, variant_choice i resolve_gam
     CHECK(rt_def->core == "core:nestopia:nightly");
     CHECK(rt_def->bios == std::vector<std::string>{"bios:amiga"});
     CHECK(rt_def->launch_profile.entry == "Mario.nes");
+    CHECK(rt_def->launch_profile.save_key.starts_with("nes_"));
+    CHECK(rt_def->launch_profile.save_key.size() == 20);
     CHECK(std::ranges::find(rt_def->launch_profile.exts, "nes") != rt_def->launch_profile.exts.end());
     CHECK(std::ranges::find(rt_def->launch_profile.exts, "zip") == rt_def->launch_profile.exts.end());
     CHECK_FALSE(rt_def->launch_profile.set.has_value());

@@ -86,6 +86,8 @@ public:
     [[nodiscard]] ClientResult<net::Response> send(net::Request request);
 
     [[nodiscard]] const infra::DeviceIdentity& identity() const noexcept { return identity_; }
+    // Konto z ostatniego tokenu; puste przed pierwszym połączeniem.
+    [[nodiscard]] std::string login();
 
     // Odnowienie tokenu; `seen` = token, który serwer odrzucił (inny wątek mógł go już odnowić). Bez `seen`:
     // zawsze nowy (kanał zdarzeń zamknięty kodem 4001). 401 → `rejected` (urządzenie nieważne).
@@ -99,6 +101,7 @@ private:
     Clock clock_;
     std::mutex token_mu_;
     std::optional<std::string> token_;
+    std::string login_;
     std::chrono::steady_clock::time_point renew_at_{};
 };
 

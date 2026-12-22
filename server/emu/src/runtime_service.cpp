@@ -1,6 +1,7 @@
 #include "es/srv/emu/runtime_service.hpp"
 
 #include "es/crypto/hex.hpp"
+#include "es/srv/emu/rom_rules.hpp"
 
 #include <boost/json.hpp>
 
@@ -485,7 +486,7 @@ std::expected<api::RuntimeResolution, ServiceError> resolve_game_runtime(
 
     auto vq = db.prepare(
         "SELECT v.system_id, COALESCE(v.scan_key, ''), COALESCE(v.discs, 1), s.family = 'arcade', "
-        "COALESCE(s.exts, '') "
+        "COALESCE(s.exts, ''), s.family = 'computer' "
         "FROM rom_variants v JOIN systems s ON s.id = v.system_id WHERE v.id = ?1 AND v.game_id = ?2");
     if (!vq || !vq->bind_int(1, *chosen) || !vq->bind_int(2, game_id)) {
         return db_error("wersja gry");
@@ -521,6 +522,10 @@ std::expected<api::RuntimeResolution, ServiceError> resolve_game_runtime(
         return std::unexpected(ServiceError{api::ErrorCode::not_found, "gra nie ma plików ROM"});
     }
     out.launch_profile.entry = launch_entry(files, vq->column_text(1));
+    // Id wersji zmienia się, gdy plik zniknie ze skanu i wróci; miejsce w kolekcji nie.
+    out.launch_profile.save_key = rom_game_ext_id(out.system_id, vq->column_text(1));
+    std::ranges::replace(out.launch_profile.save_key, ':', '_');
+    out.launch_profile.keyboard = vq->column_int(5) != 0;
     const std::string exts = lower_ascii(vq->column_text(4));
     for (const auto part : std::views::split(exts, ',')) {
         const std::string_view ext(part);

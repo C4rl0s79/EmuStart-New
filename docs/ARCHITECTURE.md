@@ -211,7 +211,7 @@ Zewnętrzne usługi wywołuje serwer: GOG, GitHub (emulatory i wydania klienta),
      - RetroArch: `--appendconfig <sesja>.cfg` z `savefile_directory`, `savestate_directory`, `system_directory`;
      - DuckStation i PCSX2: tryb przenośny i klucze folderów w `settings.ini` / `PCSX2.ini`.
 
-     Katalog zapisów: `<root>/saves/<rodzina>/<rdzeń|_>/<game_id>/<variant_id>/` (zapisy i stany zależą od wariantu, ADR 0021). Bez junction (ADR 0004). Dziennik zmian w `<root>/data/sessions/` przywracany przy następnym starcie po awarii (T-76).
+     Katalog zapisów: `<root>/saves/konto_<login>/<rodzina>/<rdzeń|_>/<save_key>/` (zapisy i stany zależą od konta i wariantu, ADR 0022). Bez junction (ADR 0004). Dziennik zmian w `<root>/data/sessions/` przywracany przy następnym starcie po awarii (T-76).
   5. Start bez podniesienia. Śledzenie procesu: drzewo procesów i Job Object z `BREAKAWAY_OK`; bez logowania tytułów okien (T-83). Po wyjściu przywrócenie zmienionych kluczy i `POST /me/sessions`.
 
 ### 6.8 Rejestracja i zatwierdzanie urządzenia

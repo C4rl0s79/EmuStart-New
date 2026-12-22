@@ -1,6 +1,7 @@
 #include "es/cli/app/launcher.hpp"
 
 #include "es/cli/app/emu_launcher.hpp"
+#include "es/cli/app/emu_session.hpp"
 #include "es/cli/app/gog_inno.hpp"
 #include "es/cli/app/rom_prepare.hpp"
 #include "es/cli/infra/process.hpp"
@@ -391,6 +392,25 @@ ClientResult<PlayResult> Launcher::run(const std::string& game_id, const fs::pat
     return PlayResult{*id, started, ended};
 }
 
+ClientResult<std::string> Launcher::save_account() {
+    if (std::string login = session_->login(); !login.empty()) {
+        auto s = db_->prepare("INSERT OR REPLACE INTO settings(key, value) VALUES ('save_account', ?1)");
+        if (!s || !s->bind_text(1, login) || !s->step()) {
+            return fail(ClientErrc::storage, "baza klienta: konto zapisów");
+        }
+        return login;
+    }
+    const auto saved = db_->query_text("SELECT value FROM settings WHERE key = 'save_account'");
+    if (!saved) {
+        return fail(ClientErrc::storage, "baza klienta: konto zapisów");
+    }
+    return saved->value_or("");
+}
+
+void Launcher::recover() {
+    [[maybe_unused]] const auto restored = end_emu_session(installer_->root_dir());
+}
+
 ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtime,
                                             const std::function<void(const std::string&)>& stage) {
     const auto package = [&](const std::string& id) { return installer_->installed(id); };
@@ -489,17 +509,29 @@ ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtim
     req.rom_path = prepared->rom;
     req.multi_disc_paths = prepared->discs;
 
-    // Klucz gry zawiera `:`, niedozwolony w nazwie folderu.
-    std::string game_dir = runtime.game_id;
-    std::ranges::replace(game_dir, ':', '_');
-    const fs::path saves =
-        root / "saves" / family / core_name / game_dir / std::to_string(runtime.variant_id);
+    auto account = save_account();
+    if (!account) {
+        return std::unexpected(std::move(account.error()));
+    }
+    if (account->empty()) {
+        return fail(ClientErrc::protocol, "połącz się raz z serwerem, żeby zapisy trafiły na właściwe konto");
+    }
+    // Przedrostek i `~`: login może być nazwą zastrzeżoną Windows albo kończyć się kropką.
+    std::ranges::replace(*account, '.', '~');
+    const fs::path saves = root / "saves" / ("konto_" + *account) / family / core_name /
+                           common::path_of(runtime.launch_profile.save_key);
     req.save_dir = saves;
     req.state_dir = saves / "states";
     req.bios_dir = root / "bios" / "all";
     req.config_dir = work;
+    req.keyboard = runtime.launch_profile.keyboard;
+    // Z serwera tylko klucze, które klient sam ustawia (T-74): nic, co uruchamia kod albo zmienia foldery.
+    const auto allowed = default_emu_policy(family);
     for (const api::EmulatorSetting& s : runtime.launch_profile.settings) {
-        req.policy_overrides[s.section.empty() ? s.key : s.section + "|" + s.key] = s.value;
+        const std::string key = s.section.empty() ? s.key : s.section + "|" + s.key;
+        if (allowed.contains(key) && !s.value.contains('"')) {
+            req.policy_overrides[key] = s.value;
+        }
     }
     fs::create_directories(req.state_dir, ec);
     if (ec) {
@@ -509,12 +541,26 @@ ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtim
         install_kickstarts(req.bios_dir, req.save_dir);
     }
 
+    if (auto r = end_emu_session(root); !r) {
+        return fail(ClientErrc::disk, r.error());
+    }
     const auto spec = prepare_emu_launch(req);
     if (!spec) {
         return fail(ClientErrc::disk, "ustawienia emulatora: " + spec.error());
     }
     if (auto r = record_emu_save_location(*db_, req, *spec); !r) {
         return fail(ClientErrc::storage, "miejsce zapisów gry: " + r.error());
+    }
+    const bool retroarch = !spec->append_cfg.empty();
+    if (retroarch) {
+        if (auto r = guard_states(req.state_dir); !r) {
+            return fail(ClientErrc::disk, r.error());
+        }
+    }
+    if (!spec->session_ini.empty()) {
+        if (auto r = begin_emu_session(root, spec->session_ini, spec->session_values); !r) {
+            return fail(ClientErrc::disk, r.error());
+        }
     }
     std::vector<std::wstring> args;
     args.reserve(spec->args.size());
@@ -525,6 +571,18 @@ ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtim
         stage("Gra uruchomiona");
     }
     auto played = run(runtime.game_id, spec->executable, args, spec->working_dir);
+    // Nieudane przywrócenie zostaje w dzienniku i jest ponawiane przy następnym starcie.
+    [[maybe_unused]] const auto restored = end_emu_session(root);
+    if (retroarch) {
+        if (auto r = release_states(req.state_dir); !r) {  // kopia zostaje do następnego startu tej gry
+            return fail(ClientErrc::disk, r.error());
+        }
+    }
+    if (played && retroarch) {
+        if (auto r = end_retroarch_session(spec->working_dir, work, spec->append_cfg); !r) {
+            return fail(ClientErrc::disk, r.error());
+        }
+    }
     fs::remove_all(work, ec);  // rozpakowana gra; nieudane usunięcie powtórzy następny start
     return played;
 }

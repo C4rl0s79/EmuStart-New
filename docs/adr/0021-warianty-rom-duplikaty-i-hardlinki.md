@@ -44,7 +44,7 @@ Rozważone: (a) **pakiet `rom:<variant_id>` per wariant**, (b) jeden pakiet `rom
 Wybrane (a):
 - **instalacja:** każdy wariant to inne pliki; klient instaluje tylko wybrany, może mieć dwa naraz (np. oryginał i tłumaczenie) w osobnych katalogach `<root>/roms/<system>/<game_id>/<variant_id>/`;
 - **aktualizacja:** wariant zmienia się niezależnie (nowa rewizja tłumaczenia = nowa wersja jednego pakietu), a `/updates/check` i diff działają bez zmian;
-- **zapisy i stany:** zapisy w grze i stany emulatora zależą od wariantu (inne bajty ROM-u, inny serial); katalog zapisów `<root>/saves/<rodzina>/<rdzeń|_>/<game_id>/<variant_id>/`, a `save_locations` ma `variant_id` i `serial`. Przyszłe kopiowanie stanów dopasowuje po `(rodzina, rdzeń, sha256 wariantu albo serial)`, nigdy po samej grze;
+- **zapisy i stany:** zapisy w grze i stany emulatora zależą od wariantu (inne bajty ROM-u, inny serial); katalog zapisów `<root>/saves/konto_<login>/<rodzina>/<rdzeń|_>/<save_key>/` (ADR 0022), a `save_locations` ma `variant_id` i `serial`. Przyszłe kopiowanie stanów dopasowuje po `(rodzina, rdzeń, sha256 wariantu albo serial)`, nigdy po samej grze;
 - **korekta grupowania** zmienia tylko `game_id` wariantu; `variant_id` i pakiet zostają, więc instalacje i zapisy u klientów przeżywają przeniesienie wariantu do innej gry.
 Wariant (b) zmusiłby `select_units` do znania wyboru wariantu i mieszałby zapisy różnych wersji w jednym pakiecie.
 

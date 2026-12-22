@@ -130,9 +130,9 @@ db::DbResult<void> LibraryCache::forget() {
     }
     // Grafiki i wybory poprzedniego serwera: nowy serwer może mieć inne. Klucze gier są wspólne (5c-29), więc
     // to tylko odświeżenie, nie ochrona przed pomyleniem gier. Pliki grafik zostają (nazwa = skrót treści).
-    for (const db::Sql sql :
-         {db::Sql("DELETE FROM images"), db::Sql("DELETE FROM media_choice"),
-          db::Sql("DELETE FROM runtime_bindings"), db::Sql("DELETE FROM save_locations")}) {
+    for (const db::Sql sql : {db::Sql("DELETE FROM images"), db::Sql("DELETE FROM media_choice"),
+                              db::Sql("DELETE FROM runtime_bindings"), db::Sql("DELETE FROM save_locations"),
+                              db::Sql("DELETE FROM settings WHERE key = 'save_account'")}) {
         if (auto r = db_->execute(sql); !r) {
             return r;
         }

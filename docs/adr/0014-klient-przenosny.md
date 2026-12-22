@@ -14,7 +14,7 @@ Użytkownik chce instalacji w wybranym katalogu, z wszystkimi danymi w jednym mi
   <root>/games/<dir>/          gry GOG
   <root>/roms/<system>/<game_id>/<variant_id>/
   <root>/emulators/<emulator>/<kanał>/   <root>/cores/<kanał>/   <root>/bios/<set>/
-  <root>/saves/<rodzina>/<rdzeń|_>/<game_id>/<variant_id>/
+  <root>/saves/konto_<login>/<rodzina>/<rdzeń|_>/<save_key>/
   ```
 - **Zero danych klienta poza `<root>`:**
   - bez `AppData`, `Dokumentów`, `ProgramData`, rejestru użytkownika (HKCU) i systemowego magazynu poświadczeń;

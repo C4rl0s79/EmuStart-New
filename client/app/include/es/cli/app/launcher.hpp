@@ -70,6 +70,11 @@ public:
     // `<root>/saves`), uruchamia go i czeka na koniec jak `play`.
     [[nodiscard]] ClientResult<PlayResult> play_rom(
         const api::RuntimeResolution& runtime, const std::function<void(const std::string&)>& stage = {});
+    // Konto, do którego należą zapisy (ADR 0022), zapamiętane na grę bez połączenia. Puste = jeszcze
+    // nieznane.
+    [[nodiscard]] ClientResult<std::string> save_account();
+    // Po awarii w trakcie gry: przywraca ustawienia emulatora zmienione na jej czas.
+    void recover();
     // Program rozpakowujący archiwa; domyślnie `es-extract.exe` obok klienta.
     void set_extractor(std::filesystem::path exe) { extractor_ = std::move(exe); }
     // Wysyła niewysłane sesje paczkami po 100; wynik: liczba przyjętych.
