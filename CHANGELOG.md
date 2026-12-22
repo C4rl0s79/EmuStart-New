@@ -19,12 +19,26 @@ Czego NIE dotyka: schematu, klienta, położenia pozostałych danych serwera.
 **Wykonanie (2026-12-22):** testy `es_srv_main` 11/11 (nowe: `db_dir` w konfiguracji; przeniesienie istniejącej bazy z
 zachowaniem `server_id`, bez plików tymczasowych, drugi start bez przenoszenia).
 
+**Poprawki po przeglądzie (2026-12-22):** (1) `server.sqlite` dostawał nazwę docelową przed `-wal` — przerwanie między
+nimi gubiło transakcje z dziennika (następny start widział gotową bazę bez WAL). Teraz `-wal` pierwszy, `server.sqlite`
+ostatni; `-shm` nie jest przenoszony (SQLite odtwarza go z `-wal`). (2) Kopie zapisane na nośnik przed usunięciem starych.
+(3) `run_clang_tidy.py` wypisuje w UTF-8: polska litera w uwadze kończyła skrypt wyjątkiem i ukrywała uwagę w CI.
+
 ### Plan: 5d-22 — pomiar czasu bazy w paczce pobierania (2026-12-22)
 
 Gra z chunkami 2–8 KB po 5d-21: zapis pliku chunka spadł, ale „zapis w bazie” 10–21 ms na chunk i ~5 s niezmierzone
 na paczkę (~450 chunków). Bez zmiany działania: linia `paczka` dostaje „transakcja” (sam zapis rekordów) i
 „sprawdzenie w bazie” (zapytania przed pobraniem, czy chunk już jest).
 
+### Plan: 5d-21 — chunk GOG zapisywany bez wymuszenia na nośnik (2026-12-22)
+
+Log 2026-12-22 14:01–14:04: gra z chunkami 25–60 KB — 1–4 MB/s (paczka ~1000 chunków, 20–60 MB): zapis pliku chunka
+z `FlushFileBuffers` + `MOVEFILE_WRITE_THROUGH` 26–58 ms na chunk (16 wątków na jednej macierzy HDD), rekord w bazie
+7–9 ms (kolejka na dysku). Decyzja użytkownika: wariant A.
+- `write_file_atomic` z `Durability::cached` (bez wymuszeń); `ContentStore::write_gog_chunk` — `cached`,
+  `write_gog_file` (manifesty, stan pobierania) i reszta zapisów — jak dotąd z wymuszeniem.
+- Bezpieczeństwo: nazwa = MD5, zlib z Adler-32, SHA-256 przy odczycie i w weryfikacji magazynu — chunk uszkodzony przy
+  zaniku zasilania jest wykrywany i pobierany ponownie.
 ### Plan: 5d-20 — baza wczytana przed panelem i zadaniami (2026-12-22)
 
 Prośba użytkownika (2026-12-22): po starcie panel administratora był przez chwilę pusty (pierwsze zapytania czytały

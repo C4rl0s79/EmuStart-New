@@ -189,6 +189,28 @@ TEST_CASE("Serwer 5d-23: db_dir - istniejaca baza przeniesiona, dane i server_id
     CHECK((*again)->server_id() == id);
 }
 
+TEST_CASE("Serwer 5d-23: przerwane przenoszenie bazy - nastepny start przenosi od nowa", "[fast][server]") {
+    const Dir dir;
+    std::string id;
+    {
+        auto s = Server::start(config_for(dir), fast());
+        REQUIRE(s.has_value());
+        id = (*s)->server_id();
+        (*s)->stop();
+    }
+    auto c = config_for(dir);
+    c.db_dir = dir.path / "osobna_macierz";
+    std::filesystem::create_directories(*c.db_dir);
+    // Stan po przerwaniu: obcy dziennik już pod nazwą docelową, baza jeszcze tymczasowa (ucięta).
+    std::ofstream(*c.db_dir / "server.sqlite-wal", std::ios::binary) << "resztka";
+    std::ofstream(*c.db_dir / "server.sqlite.przenoszenie", std::ios::binary) << "uciete";
+    auto s = Server::start(c, fast());
+    REQUIRE(s.has_value());
+    CHECK((*s)->server_id() == id);
+    CHECK_FALSE(std::filesystem::exists(dir.path / "server.sqlite"));
+    CHECK_FALSE(std::filesystem::exists(*c.db_dir / "server.sqlite.przenoszenie"));
+}
+
 TEST_CASE("Serwer: zly katalog danych to blad startu, nie wyjatek", "[fast][server]") {
     const Dir dir;
     std::filesystem::create_directories(dir.path);

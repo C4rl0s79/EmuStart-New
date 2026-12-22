@@ -502,16 +502,28 @@ std::streamoff stream_size(const std::filesystem::path& file) {
     return in ? static_cast<std::streamoff>(in.tellg()) : -1;
 }
 
-// 5d-23: baza w `db_dir` (osobna macierz). Pierwszy start z `db_dir`: baza z `data_dir` przenoszona — kopia
-// każdego pliku (`server.sqlite`, `-wal`, `-shm`) pod nazwą tymczasową, sprawdzenie rozmiaru, zmiana nazwy,
-// dopiero potem usunięcie starych (inny wolumin: bez zwykłego `rename`). Przerwanie przed końcem zostawia
-// starą bazę nietkniętą.
+// Zawartość pliku z pamięci systemu na nośnik.
+bool flush_file(const std::filesystem::path& file) {
+    HANDLE h = CreateFileW(file.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                           FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    const BOOL ok = FlushFileBuffers(h);
+    CloseHandle(h);
+    return ok != FALSE;
+}
+
+// 5d-23: baza w `db_dir` (osobna macierz). Pierwszy start z `db_dir`: baza z `data_dir` przenoszona — kopie
+// pod nazwą tymczasową, sprawdzenie rozmiaru, zapis na nośnik, zmiana nazw, dopiero potem usunięcie starych
+// (inny wolumin: bez zwykłego `rename`). `server.sqlite` w nowym miejscu znaczy „komplet”, więc dostaje nazwę
+// ostatni: przerwanie wcześniej = następny start przenosi od nowa. `-shm` SQLite odtwarza z `-wal`.
 std::expected<std::filesystem::path, std::string> database_file(const ServerConfig& cfg) {
-    const std::filesystem::path old_file = cfg.data_dir / "server.sqlite";
+    std::filesystem::path old_file = cfg.data_dir / "server.sqlite";
     if (!cfg.db_dir || *cfg.db_dir == cfg.data_dir) {
         return old_file;
     }
-    const std::filesystem::path file = *cfg.db_dir / "server.sqlite";
+    std::filesystem::path file = *cfg.db_dir / "server.sqlite";
     std::error_code ec;
     std::filesystem::create_directories(*cfg.db_dir, ec);
     if (ec) {
@@ -523,16 +535,19 @@ std::expected<std::filesystem::path, std::string> database_file(const ServerConf
     }
     std::cerr << "es-server: przenosze baze danych z " << common::utf8_of(cfg.data_dir) << " do "
               << common::utf8_of(*cfg.db_dir) << '\n';
-    const std::array<std::string, 3> suffixes{"", "-wal", "-shm"};
+    const std::array<std::string, 2> suffixes{"-wal", ""};  // kolejność istotna: baza ostatnia
     for (const std::string& suf : suffixes) {
         const std::filesystem::path from = old_file.native() + std::filesystem::path(suf).native();
-        if (!std::filesystem::exists(from, ec)) {
-            continue;
-        }
         const std::filesystem::path tmp =
             file.native() + std::filesystem::path(suf + ".przenoszenie").native();
+        if (!std::filesystem::exists(from, ec)) {
+            // Resztki przerwanej próby nie mogą trafić do nowej bazy (obcy dziennik).
+            std::filesystem::remove(tmp, ec);
+            std::filesystem::remove(file.native() + std::filesystem::path(suf).native(), ec);
+            continue;
+        }
         std::filesystem::copy_file(from, tmp, std::filesystem::copy_options::overwrite_existing, ec);
-        if (ec || stream_size(tmp) != stream_size(from)) {
+        if (ec || stream_size(tmp) != stream_size(from) || !flush_file(tmp)) {
             std::filesystem::remove(tmp, ec);
             return std::unexpected("przeniesienie bazy: kopia " + common::utf8_of(from) + " nieudana");
         }
@@ -547,7 +562,7 @@ std::expected<std::filesystem::path, std::string> database_file(const ServerConf
             }
         }
     }
-    for (const std::string& suf : suffixes) {
+    for (const char* suf : {"", "-wal", "-shm"}) {
         std::filesystem::remove(old_file.native() + std::filesystem::path(suf).native(), ec);
     }
     std::cerr << "es-server: baza danych przeniesiona do " << common::utf8_of(file) << '\n';
