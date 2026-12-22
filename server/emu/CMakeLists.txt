@@ -28,6 +28,7 @@ es_add_library(es_srv_emu
     tests/test_dat_index.cpp
     tests/test_emu_package.cpp
     tests/test_emulator_admin.cpp
+    tests/test_bios.cpp
     tests/test_extract.cpp
     tests/test_release_bios.cpp
     tests/test_release_source.cpp

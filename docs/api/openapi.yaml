@@ -3036,51 +3036,29 @@ components:
           maxItems: 1000
           items: {$ref: '#/components/schemas/DatSource'}
         next_cursor: {anyOf: [{$ref: '#/components/schemas/Cursor'}, {type: 'null'}]}
-    BiosFile:
+    AdminBios:
       type: object
-      required: [sha256, name, system_id, size, md5, crc32, verified]
+      required: [folder, items]
       additionalProperties: false
       properties:
-        sha256: {$ref: '#/components/schemas/Sha256'}
-        name: {$ref: '#/components/schemas/RelPathShort'}
-        system_id: {anyOf: [{$ref: '#/components/schemas/SystemId'}, {type: 'null'}]}
-        size: {type: integer, minimum: 0, maximum: 67108864}
-        md5: {type: string, pattern: '^[0-9a-f]{32}$'}
-        crc32: {type: integer, minimum: 0, maximum: 4294967295}
-        verified: {$ref: '#/components/schemas/BiosVerification'}
-    BiosOverview:
-      type: object
-      required: [systems, unassigned]
-      additionalProperties: false
-      properties:
-        systems:
+        folder:
+          anyOf: [{type: string, maxLength: 1024}, {type: 'null'}]
+          description: Folder na dysku serwera; null = nie wybrano.
+        items:
           type: array
-          maxItems: 128
+          maxItems: 4096
           items:
             type: object
-            required: [system_id, package, requirements]
+            required: [path, required, used_by, size, state]
             additionalProperties: false
             properties:
-              system_id: {$ref: '#/components/schemas/SystemId'}
-              package: {anyOf: [{$ref: '#/components/schemas/PackageId'}, {type: 'null'}]}
-              requirements:
-                type: array
-                maxItems: 128
-                items:
-                  type: object
-                  required: [name, required, present]
-                  additionalProperties: false
-                  properties:
-                    name: {$ref: '#/components/schemas/RelPathShort'}
-                    md5: {anyOf: [{type: string, pattern: '^[0-9a-f]{32}$'}, {type: 'null'}]}
-                    required: {type: boolean}
-                    present: {type: boolean}
-                    sha256: {anyOf: [{$ref: '#/components/schemas/Sha256'}, {type: 'null'}]}
-                    verified: {anyOf: [{$ref: '#/components/schemas/BiosVerification'}, {type: 'null'}]}
-        unassigned:
-          type: array
-          maxItems: 1024
-          items: {$ref: '#/components/schemas/BiosFile'}
+              path: {type: string, maxLength: 256, description: Względem folderu BIOS-ów.}
+              required: {type: boolean}
+              used_by: {type: array, maxItems: 512, items: {type: string, maxLength: 256}}
+              size: {type: [integer, 'null'], minimum: 0}
+              state:
+                anyOf: [{$ref: '#/components/schemas/BiosVerification'}, {type: 'null'}]
+                description: null = pliku nie ma; unverified = brak sumy do porównania.
     AdminEmulatorItem:
       description: Emulator albo rdzeń (core = true) potrzebny bibliotece ROM-ów.
       type: object

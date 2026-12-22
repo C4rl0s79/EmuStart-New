@@ -43,6 +43,11 @@ public:
     // Pobranie nowszej wersji rdzenia także wtedy, gdy ma politykę `manual` (FBNeo): zgoda administratora.
     [[nodiscard]] app::AdminResult<void> update_core(std::string_view core, std::string_view actor);
 
+    // BIOS-y (6b-9b): folder na serwerze i lista potrzebnych plików ze stanem.
+    [[nodiscard]] app::AdminResult<api::AdminBios> bios();
+    // Zapis folderu (`path` = null → brak) i zadanie `emu_ingest`, które odświeża pakiet `bios:all`.
+    [[nodiscard]] app::AdminResult<void> set_bios(const api::GogExtrasFolder& req, std::string_view actor);
+
 private:
     struct Release {
         std::string version;

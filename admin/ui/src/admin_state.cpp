@@ -120,7 +120,7 @@ public:
         client_ = std::make_unique<AdminClient>(std::move(*c));
         emit connected();
         for (const char* s : {"requests", "users", "codes", "devices", "jobs", "settings", "secrets", "gog",
-                              "roots", "goggames", "gogextras", "emulators"}) {
+                              "roots", "goggames", "gogextras", "emulators", "bios"}) {
             if (!client_) {
                 break;  // połączenie zerwane w trakcie ładowania — bez rekurencji connectTo -> refresh
             }
@@ -312,6 +312,36 @@ public:
                     {"manualCore", manual_core && x.version.has_value()},
                     {"stateText", AdminState::emulatorText(version, pending, hold, manual_core)}});
             }
+        } else if (section == QStringLiteral("bios")) {
+            auto r = client_->bios();
+            if (!report(r))
+                return;
+            // Od najważniejszych: brak wymaganego, zła suma, obecne, brak opcjonalnego.
+            const auto rank = [](const api::AdminBiosItem& x) {
+                return !x.state ? (x.required ? 0 : 3) : *x.state == api::BiosVerification::mismatch ? 1 : 2;
+            };
+            std::ranges::stable_sort(r->items, {}, rank);
+            for (const api::AdminBiosItem& x : r->items) {
+                QStringList used;
+                for (const std::string& u : x.used_by) {
+                    used << qs(u);
+                }
+                const QString state =
+                    !x.state ? (x.required ? QStringLiteral("BRAKUJE") : QStringLiteral("brak (opcjonalny)"))
+                    : *x.state == api::BiosVerification::verified ? QStringLiteral("jest, suma zgodna")
+                    : *x.state == api::BiosVerification::mismatch
+                        ? QStringLiteral("jest, ale inna wersja niż zalecana")
+                        : QStringLiteral("jest");
+                out.push_back(
+                    QVariantMap{{"id", qs(x.path)},
+                                {"file", qs(x.path)},
+                                {"requiredText", x.required ? QStringLiteral("tak") : QString()},
+                                {"usedBy", used.join(QStringLiteral(", "))},
+                                {"size", x.size ? AdminState::sizeText(*x.size) : QStringLiteral("—")},
+                                {"sizeRaw", QVariant::fromValue<qint64>(x.size.value_or(-1))},
+                                {"stateText", state}});
+            }
+            emit section_loaded(QStringLiteral("biosfolder"), {r->folder ? qs(*r->folder) : QString()});
         } else if (section == QStringLiteral("gog")) {
             auto r = client_->gog_status();
             if (!report(r))
@@ -631,7 +661,7 @@ QStringList AdminState::sectionsFor(const QString& kind) {
         out << QStringLiteral("roots");
     }
     if (kind.startsWith(QStringLiteral("emu_"))) {
-        out << QStringLiteral("emulators");
+        out << QStringLiteral("emulators") << QStringLiteral("bios");
     }
     return out;
 }
@@ -779,7 +809,8 @@ void AdminState::liveRefresh(const QString& kind, bool finished) {
     const bool bulk_check = kind == QStringLiteral("gog_check");
     for (const QString& s : sectionsFor(kind)) {
         qint64& last = refreshed_[s];
-        const bool heavy = s == QStringLiteral("goggames") || s == QStringLiteral("gogextras");
+        const bool heavy = s == QStringLiteral("goggames") || s == QStringLiteral("gogextras") ||
+                           s == QStringLiteral("bios");  // serwer czyta pliki BIOS z dysku
         const qint64 interval = heavy ? kGogGamesLiveMs : kLiveRefreshMs;
         if ((!finished || (bulk_check && heavy)) && now - last < interval) {
             continue;
@@ -1014,6 +1045,12 @@ void AdminState::applySection(const QString& name, const QVariantList& items) {
     } else if (name == QStringLiteral("emulators")) {
         emulators_ = items;
         emit emulatorsChanged();
+    } else if (name == QStringLiteral("bios")) {
+        bios_ = items;
+        emit biosChanged();
+    } else if (name == QStringLiteral("biosfolder")) {
+        bios_folder_ = items.value(0).toString();
+        emit biosChanged();
     } else if (name == QStringLiteral("gog")) {
         gog_ = items.value(0).toMap();
         emit gogChanged();
@@ -1243,6 +1280,16 @@ void AdminState::emulatorAction(const QString& id, qint64 releaseId, const QStri
 void AdminState::updateCore(const QString& core) {
     post([c = core_, n = utf8(core)] { c->act(c->client_->update_core(n), {"jobs"}); },
          QStringLiteral("updateCore:") + core);
+}
+
+void AdminState::setBiosFolder(const QString& path) {
+    post([c = core_, p = utf8(path)] { c->act(c->client_->set_bios_folder(p), {"bios", "jobs"}); },
+         QStringLiteral("setBiosFolder:") + path);
+}
+
+void AdminState::refreshBios() {
+    post([c = core_] { c->act(c->client_->start_job(api::ServerJobKind::emu_ingest), {"bios", "jobs"}); },
+         QStringLiteral("refreshBios"));
 }
 
 QString AdminState::emulatorText(const QString& version, const QString& pending, const QString& hold,

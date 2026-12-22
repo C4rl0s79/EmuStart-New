@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Dialogs
 import EmuStart
 
 // Okno es-admin (decyzja 2026-12-02): panel boczny z sekcjami, tabela sekcji z akcjami, pasek stanu z postępem
@@ -21,7 +22,7 @@ Window {
         {key: "devices", label: "Urządzenia"}, {key: "jobs", label: "Zadania"}, {key: "settings", label: "Ustawienia"},
         {key: "roots", label: "Biblioteka"}, {key: "gog", label: "GOG"}, {key: "goggames", label: "Gry GOG"},
         {key: "gogextras", label: "Extras GOG"}, {key: "updates", label: "Aktualizacje"},
-        {key: "emulators", label: "Emulatory"}]
+        {key: "emulators", label: "Emulatory"}, {key: "bios", label: "BIOS-y"}]
     property var confirmRoot: -1  // USUŃ korzeń: drugie naciśnięcie potwierdza
     property string confirmGame: ""  // USUŃ Z MAGAZYNU grę GOG: drugie naciśnięcie potwierdza
     property real confirmEmulator: 0  // WYCOFAJ wydanie emulatora: drugie naciśnięcie potwierdza
@@ -216,6 +217,50 @@ Window {
             height: visible ? implicitHeight : 0
             text: "SPRAWDŹ TERAZ"; size: 13
             onActivated: AdminState.checkEmulators()
+        }
+
+        // Folder BIOS-ów na dysku serwera (6b-9b); ścieżkę sprawdza serwer.
+        FolderDialog {
+            id: biosPicker
+            title: "Wybierz folder z BIOS-ami"
+            onAccepted: AdminState.setBiosFolder(
+                decodeURIComponent(selectedFolder.toString().replace(/^file:\/{2,3}/, "")).replace(/\//g, "\\"))
+        }
+        Column {
+            id: biosBar
+            objectName: "biosBar"
+            visible: root.sections[root.section].key === "bios"
+            anchors.top: heading.bottom
+            anchors.topMargin: 16
+            width: parent.width
+            height: visible ? implicitHeight : 0
+            spacing: 10
+            Text {
+                objectName: "biosFolderText"
+                width: parent.width
+                wrapMode: Text.Wrap
+                text: AdminState.biosFolder.length > 0
+                      ? "Folder: " + AdminState.biosFolder
+                      : "Wybierz folder z BIOS-ami, np. „bios” z RetroBata albo Batocery. Pliki trafią same na wszystkie urządzenia."
+                color: Theme.text; font.family: Theme.bodyFont; font.pixelSize: 15
+                textFormat: Text.PlainText
+            }
+            ButtonRow {
+                width: parent.width
+                spacing: 8
+                ActionButton {
+                    objectName: "biosPick"
+                    text: "WYBIERZ FOLDER…"; size: 13
+                    primary: AdminState.biosFolder.length === 0
+                    onActivated: biosPicker.open()
+                }
+                ActionButton {
+                    objectName: "biosRefresh"
+                    visible: AdminState.biosFolder.length > 0
+                    text: "SPRAWDŹ PONOWNIE"; size: 13
+                    onActivated: AdminState.refreshBios()
+                }
+            }
         }
 
         NewUserForm {
@@ -458,6 +503,7 @@ Window {
                               : modelData.key === "roots" ? newRoot : modelData.key === "goggames" ? gameSearch
                               : modelData.key === "gogextras" ? extrasFilter
                               : modelData.key === "emulators" ? emulatorsCheck
+                              : modelData.key === "bios" ? biosBar
                               : modelData.key === "jobs" ? jobsBar
                               : modelData.key === "settings" ? googleSecrets : heading).bottom
                 anchors.topMargin: 20
@@ -490,7 +536,11 @@ Window {
                     emulators: [{key: "title", label: "Nazwa", width: 210}, {key: "kind", label: "Rodzaj", width: 90},
                                 {key: "version", label: "Wersja", width: 170},
                                 {key: "size", label: "Rozmiar", width: 90, sortBy: "sizeRaw"},
-                                {key: "stateText", label: "Stan", width: 420}, {key: "source", label: "Źródło", width: 220}]
+                                {key: "stateText", label: "Stan", width: 420}, {key: "source", label: "Źródło", width: 220}],
+                    bios: [{key: "file", label: "Plik", width: 260}, {key: "stateText", label: "Stan", width: 270},
+                           {key: "requiredText", label: "Wymagany", width: 100},
+                           {key: "size", label: "Rozmiar", width: 90, sortBy: "sizeRaw"},
+                           {key: "usedBy", label: "Używają", width: 460}]
                 })[modelData.key] || []  // sekcja bez tabeli: puste kolumny, nie undefined
                 actions: function (row) { return root.actionsFor(modelData.key, row) }
                 actionsOnCurrentRow: modelData.key === "goggames" || modelData.key === "gogextras"
@@ -500,6 +550,7 @@ Window {
                            : modelData.key === "goggames" ? (root.gameQuery.trim() !== "" ? "Brak gier o takim tytule."
                                                              : "Brak gier GOG. Zaloguj konto i użyj SPRAWDŹ AKTUALIZACJE w sekcji Aktualizacje.")
                            : modelData.key === "emulators" ? "Brak emulatorów. Pojawią się, gdy w bibliotece będą gry na konsole."
+                           : modelData.key === "bios" ? "Lista pojawi się, gdy serwer pobierze RetroArcha."
                            : "Brak pozycji."
                 Keys.onPressed: (event) => {
                     if (Input.action(event) === "back" || (event.key === Qt.Key_Left && currentAction === 0)) {

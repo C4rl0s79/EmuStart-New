@@ -2865,6 +2865,44 @@ std::string to_json(const AdminEmulatorList& v) {
     return dump(json::object{{"items", std::move(items)}});
 }
 
+ParseResult<AdminBios> parse_admin_bios(std::string_view body) noexcept {
+    return parse_dto<AdminBios>(body, std::size_t{4} << 20U, [](const json::value& v) {
+        Scope o(v, "", {"folder", "items"});
+        AdminBios out;
+        out.folder = o->str_opt("folder", valid_server_abs_path, "folder");
+        out.items = o->array("items", 4096, [](const json::value& e, const std::string& ptr) {
+            Scope g(e, ptr, {"path", "required", "used_by", "size", "state"});
+            AdminBiosItem x;
+            x.path = g->str("path", valid_display_text, "path");
+            x.required = g->boolean("required");
+            x.used_by = read_unique_strings(g->child("used_by"), ptr + "/used_by", 512, valid_display_text);
+            x.size = g->unix_ms_opt("size");  // liczba bajtów ≥ 0 w zakresie id
+            x.state = g->enum_opt<BiosVerification>("state");
+            g.done();
+            return x;
+        });
+        o.done();
+        return out;
+    });
+}
+
+std::string to_json(const AdminBios& v) {
+    json::array items;
+    items.reserve(v.items.size());
+    for (const AdminBiosItem& x : v.items) {
+        json::value state(nullptr);
+        if (x.state) {
+            state = std::string(to_string(*x.state));
+        }
+        items.push_back(json::object{{"path", x.path},
+                                     {"required", x.required},
+                                     {"used_by", json::array(x.used_by.begin(), x.used_by.end())},
+                                     {"size", opt_value(x.size)},
+                                     {"state", std::move(state)}});
+    }
+    return dump(json::object{{"folder", opt_value(v.folder)}, {"items", std::move(items)}});
+}
+
 ParseResult<ReleaseApprove> parse_release_approve(std::string_view body) noexcept {
     return parse_dto<ReleaseApprove>(body, 1024, [](const json::value& v) {
         Scope o(v, "", {"expected_sha256"});

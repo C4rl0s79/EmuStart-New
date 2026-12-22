@@ -67,6 +67,7 @@ bool target_allowed(api::ServerJobKind kind, const std::optional<std::string>& t
         case K::client_release_check:
         case K::launchbox_sync:
         case K::gog_verify:
+        case K::emu_ingest:
             return !target;
         case K::rom_index:
             return !target || digits;

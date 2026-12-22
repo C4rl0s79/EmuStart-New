@@ -485,8 +485,12 @@ struct Server::Impl {
         if (auto cp = c.checkpoint("item"); cp && *cp) {
             idx = static_cast<std::size_t>(std::stoull(**cp));
         }
+        const auto total = static_cast<std::int64_t>(items->size()) + 1;  // ostatni krok: BIOS-y (6b-9b)
         if (idx >= items->size()) {
-            return {};
+            const auto b = emu::package_bios(db, content, emu_catalog, now());
+            std::cerr << "es-server: BIOS-y: " << (b ? *b : "blad — " + b.error()) << '\n';
+            return c.set_progress(total, total) ? app::JobStep{}
+                                                : app::JobStep{app::JobOutcome::retry, "emu_ingest: baza"};
         }
         const emu::NeededItem& item = (*items)[idx];
         const auto t0 = std::chrono::steady_clock::now();
@@ -498,10 +502,10 @@ struct Server::Impl {
         std::cerr << std::format("es-server: pakiet {}: {} ({:.1f} s)\n", name,
                                  r ? *r : "blad — " + r.error(), took.count());
         if (!c.set_checkpoint("item", std::to_string(idx + 1)) ||
-            !c.set_progress(static_cast<std::int64_t>(idx + 1), static_cast<std::int64_t>(items->size()))) {
+            !c.set_progress(static_cast<std::int64_t>(idx + 1), total)) {
             return {app::JobOutcome::retry, "emu_ingest: baza"};
         }
-        return idx + 1 < items->size() ? app::JobStep{app::JobOutcome::more, {}} : app::JobStep{};
+        return {app::JobOutcome::more, {}};
     }
 
     // `rom_index` (6b-4, 6b-5): jeden korzeń na krok — szybki skan (listing katalogów, gry, systemy), bez
@@ -781,7 +785,7 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
                 cfg.hosts.front(),
                 port,
                 {api::ServerJobKind::gc, api::ServerJobKind::gog_verify, api::ServerJobKind::rom_index,
-                 api::ServerJobKind::emu_check},  // obsługa w `executor`
+                 api::ServerJobKind::emu_check, api::ServerJobKind::emu_ingest},  // obsługa w `executor`
                 cfg.data_dir},
             [raw] { return raw->now(); });
         impl->admin_dispatcher = std::make_unique<http::AdminDispatcher>(
