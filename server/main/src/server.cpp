@@ -493,9 +493,11 @@ namespace {
 // czytany po kolei do pamięci systemu, potem tabele chunków przeglądane do pamięci podręcznej SQLite.
 // Komunikat w oknie serwera.
 void warm_database(infra::Database& db, const std::filesystem::path& file) {
-    std::error_code ec;
-    const auto size = std::filesystem::file_size(file, ec);
-    std::cerr << "es-server: wczytuje baze danych (" << (ec ? 0 : size >> 20U)
+    // Rozmiar przez strumień: `std::filesystem::file_size` daje fałszywy alarm analizatora clang-tidy w MSVC.
+    std::ifstream probe(file, std::ios::binary | std::ios::ate);
+    const std::streamoff size = probe ? static_cast<std::streamoff>(probe.tellg()) : 0;
+    probe.close();
+    std::cerr << "es-server: wczytuje baze danych (" << (size > 0 ? size >> 20U : 0)
               << " MB) — czekaj, panel administratora uruchomi sie po wczytaniu\n";
     const auto t0 = std::chrono::steady_clock::now();
     std::vector<char> buf(std::size_t{4} << 20U);
