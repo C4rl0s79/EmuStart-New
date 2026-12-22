@@ -112,6 +112,25 @@ TEST_CASE("Serwer: start na pustym katalogu, /info przez TLS, staly server_id i 
     CHECK(head[19] == 2);
 }
 
+TEST_CASE("Serwer 5d-25: dziennik bazy przenoszony do pliku w tle, gdy serwer dziala", "[fast][server]") {
+    const Dir dir;
+    auto o = fast();
+    o.checkpoint_every = std::chrono::milliseconds(20);
+    auto s = Server::start(config_for(dir), o);
+    REQUIRE(s.has_value());
+    // Sam plik bazy, bez `-wal`: `server.id` zapisany po migracjach jest w nim tylko po przeniesieniu.
+    const std::string id = (*s)->server_id();
+    bool found = false;
+    for (int i = 0; i < 250 && !found; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        std::ifstream f(dir.path / "server.sqlite", std::ios::binary);
+        std::ostringstream all;
+        all << f.rdbuf();
+        found = all.str().find(id) != std::string::npos;
+    }
+    CHECK(found);
+}
+
 TEST_CASE("Serwer: przerwane zadanie wraca do kolejki, watek w tle wykonuje gc i konczy sie przy stop",
           "[fast][server]") {
     const Dir dir;

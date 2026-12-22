@@ -5,6 +5,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5d-25 — zapis do bazy nie wstrzymuje pobierania (2026-12-23)
+
+Pomiar po 5d-24 na działającym serwerze: z 241 s paczek 91 s to transakcja rekordów chunków, a 72 s część bez pomiaru.
+
+- Przenoszenie dziennika WAL do pliku bazy robi osobny wątek co 30 s, zamiast zatwierdzania co 1000 stron w wątku
+  pobierania. Granica dziennika 256 MiB zostaje, gdy wątek nie nadąża.
+- Linia paczki w logu dostaje czas „male pliki w bazie”.
+
+**Nie zmieniam:** trybu WAL, `synchronous`, schematu ani bazy klienta. Trwałość po zaniku zasilania bez zmian.
+
 ### Plan: 5d-24 — kontener małych plików GOG czytany raz (2026-12-23)
 
 Zgłoszenie użytkownika: przy grach z tysiącami małych plików pobieranie spada do 1–3 MB/s, a dysk z grami mocno pracuje.
