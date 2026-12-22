@@ -1,6 +1,7 @@
 #include "es/srv/emu/rom_indexer.hpp"
 
 #include "es/common/path.hpp"
+#include "es/srv/emu/arcade_index.hpp"
 #include "es/srv/emu/rom_rules.hpp"
 #include "es/srv/infra/library_store.hpp"
 
@@ -443,12 +444,39 @@ std::vector<FoundGame> games_of(const fs::path& root, const std::string& sys_rel
     return out;
 }
 
+// Nazwa zestawu z automatu: plik bez katalogu i rozszerzenia.
+std::string set_name_of(const std::string& rel) {
+    const std::string file = rel.substr(rel.rfind('/') + 1);
+    return file.substr(0, file.rfind('.'));
+}
+
 struct SystemDir {
     std::string rel;
     std::string system_id;
     std::string pool;       // kolekcja tłumaczeń: język albo „+dopisek”; pusty = zwykły folder
     std::string pool_name;  // nazwa folderu kolekcji (w kluczu wersji)
 };
+
+// Plik zestawu `dep`: obok gry, potem w głównych folderach tego systemu.
+std::optional<std::string> dependency_file(const std::unordered_map<std::string, std::string>& lower_rel,
+                                           const std::vector<SystemDir>& dirs, const SystemDir& own,
+                                           const std::string& beside, const std::string& dep) {
+    std::vector<std::string> places{beside.empty() ? own.rel : join_rel(own.rel, beside)};
+    for (const SystemDir& d : dirs) {
+        if (d.system_id == own.system_id) {
+            places.push_back(d.rel);
+        }
+    }
+    for (const std::string& place : places) {
+        for (const std::string_view ext : {".zip", ".7z"}) {
+            if (const auto it = lower_rel.find(lower(join_rel(place, dep + std::string(ext))));
+                it != lower_rel.end()) {
+                return it->second;
+            }
+        }
+    }
+    return std::nullopt;
+}
 
 // Foldery systemów korzenia (scanner.py `collect_systems`): nazwa folderu (ES, No-Intro, Redump, libretro),
 // „korzeń + folder” (WHDLoad „Games”), kolekcje tłumaczeń (sam korzeń albo jego folder `[T-En] …`).
@@ -544,6 +572,7 @@ std::expected<ScanStats, std::string> scan_rom_root(
     ScanStats stats;
     std::vector<Listed> files;
     std::vector<DirNode> dirs;
+    std::vector<SystemDir> sys_dirs;
     std::vector<std::pair<SystemDir, std::vector<FoundGame>>> found;
     bool walked = false;
     run_unlocked([&] {
@@ -551,7 +580,7 @@ std::expected<ScanStats, std::string> scan_rom_root(
         if (!walked) {
             return;
         }
-        const auto sys_dirs = system_dirs(root_path, dirs, systems, stats.unknown);
+        sys_dirs = system_dirs(root_path, dirs, systems, stats.unknown);
         std::unordered_map<std::string, std::vector<const Listed*>> by_dir;
         for (const Listed& f : files) {
             for (const SystemDir& s : sys_dirs) {
@@ -660,7 +689,8 @@ std::expected<ScanStats, std::string> scan_rom_root(
         "WHERE v.system_id = ?1 AND v.base_title = ?2 AND g.source = 'emu' LIMIT 1");
     // Gra po kluczu: także usunięta (plik wrócił na dysk), więc wybory kont zostają. `live` = klient ją ma.
     auto game_by_ext = db.prepare(
-        "SELECT g.id, g.deleted = 0 AND g.rev > 0 FROM game_ext_ids e JOIN games g ON g.id = e.game_id "
+        "SELECT g.id, g.deleted = 0 AND g.rev > 0, g.title FROM game_ext_ids e JOIN games g ON g.id = "
+        "e.game_id "
         "WHERE e.source = 'emu' AND e.ext_id = ?1");
     // Numer usuniętej wersji nie wraca: pakiet `rom:<numer>` u klienta wskazywałby inną grę.
     auto last_variant = db.prepare(
@@ -673,6 +703,19 @@ std::expected<ScanStats, std::string> scan_rom_root(
     infra::LibraryStore library(db);
     if (!variant_by_key || !other_root_object || !game_by_title || !game_by_ext) {
         return std::unexpected("skan ROM-ów: prepare gier");
+    }
+    ArcadeSets arcade_sets;
+    std::unordered_map<std::string, std::string> lower_rel;  // zestawy zależne: nazwa bez względu na litery
+    if (std::ranges::any_of(sys_dirs,
+                            [&](const SystemDir& s) { return systems.family_of(s.system_id) == "arcade"; })) {
+        auto sets = load_arcade_sets(db);
+        if (!sets) {
+            return std::unexpected(sets.error());
+        }
+        arcade_sets = std::move(*sets);
+        for (const Listed& f : files) {
+            lower_rel.emplace(lower(f.rel), f.rel);
+        }
     }
     for (const auto& [sys, games] : found) {
         // Gra wskazuje system kluczem obcym: system z katalogu dopisany, gdy zasilanie przy starcie go nie
@@ -689,6 +732,12 @@ std::expected<ScanStats, std::string> scan_rom_root(
         const bool arcade = systems.family_of(sys.system_id) == "arcade";
         const bool whd = sys.system_id == "amigawhdgames" || sys.system_id == "amigawhddemos";
         for (const FoundGame& g : games) {
+            const std::string set = arcade ? lower(set_name_of(g.rel)) : std::string();
+            const auto known_set = arcade_sets.find(set);
+            const ArcadeSet* info = arcade && known_set != arcade_sets.end() ? &known_set->second : nullptr;
+            if (info != nullptr && info->support) {
+                continue;  // BIOS albo urządzenie: dołączany do gier, sam nie jest grą
+            }
             const std::string key =
                 sys.system_id + "/" + lower(sys.pool_name.empty() ? g.rel : sys.pool_name + "/" + g.rel);
             if (!variant_by_key->reset() || !variant_by_key->bind_text(1, key)) {
@@ -749,8 +798,14 @@ std::expected<ScanStats, std::string> scan_rom_root(
             if (title.empty()) {
                 title = name;
             }
-            // shortcut: arcade ma nazwę setu jako tytuł (np. `sf2`), pełne nazwy z MAME/DAT w kroku DatIndex.
-            const std::string base = arcade ? lower(name) : base_title(name);
+            std::string base = arcade ? lower(name) : base_title(name);
+            if (info != nullptr) {
+                // Klon to wersja gry rodzica; bez rodzica w indeksie zostaje osobną grą.
+                const auto parent = arcade_sets.find(info->parent);
+                base = parent != arcade_sets.end() ? parent->first : set;
+                title = split_title(parent != arcade_sets.end() ? parent->second.title : info->title).first;
+                name = info->title + " · " + set;
+            }
             std::string trans = sys.pool;
             if (trans.empty() && is_translation(name)) {
                 trans = translation_lang(name);
@@ -758,8 +813,24 @@ std::expected<ScanStats, std::string> scan_rom_root(
                     trans = "?";
                 }
             }
-            std::uint64_t size = 0;
+            // Pliki wersji: (ścieżka na serwerze, ścieżka w pakiecie). Zestaw z automatu dostaje obok siebie
+            // rodzica i BIOS, z których bierze brakujące pliki (NXT `_arcade_deps`).
+            // shortcut: tylko z tego samego korzenia, inne korzenie gdy ktoś trzyma BIOS osobno.
+            const std::size_t cut = sys.rel.size() + 1;
+            std::vector<std::pair<std::string, std::string>> parts;
+            parts.reserve(g.files.size());
             for (const std::string& rel : g.files) {
+                parts.emplace_back(rel, rel.substr(cut));
+            }
+            for (const std::string& dep :
+                 info != nullptr ? arcade_dependencies(arcade_sets, set) : std::vector<std::string>{}) {
+                const std::string beside = parent_of(g.rel);
+                if (const auto hit = dependency_file(lower_rel, sys_dirs, sys, beside, dep)) {
+                    parts.emplace_back(*hit, join_rel(beside, hit->substr(hit->rfind('/') + 1)));
+                }
+            }
+            std::uint64_t size = 0;
+            for (const auto& [rel, in_package] : parts) {
                 if (const auto it = size_of.find(rel); it != size_of.end()) {
                     size += it->second;
                 }
@@ -775,6 +846,7 @@ std::expected<ScanStats, std::string> scan_rom_root(
             const bool keyed = *row;
             std::int64_t game_id = keyed ? game_by_ext->column_int(0) : 0;
             const bool live = keyed && game_by_ext->column_int(1) != 0;
+            const bool renamed = info != nullptr && (!keyed || game_by_ext->column_text(2) != title);
             if (!game_by_ext->reset()) {
                 return std::unexpected("skan ROM-ów: klucz gry");
             }
@@ -805,17 +877,23 @@ std::expected<ScanStats, std::string> scan_rom_root(
                              game_id)) {
                 return std::unexpected("skan ROM-ów: zapis gry");
             }
+            if (renamed && !exec(db, "UPDATE games SET title = ?1, sort_title = ?2 WHERE id = ?3", title,
+                                 lower(title), game_id)) {
+                return std::unexpected("skan ROM-ów: tytuł gry");
+            }
             if (!keyed && !exec(db, "INSERT INTO game_ext_ids(game_id, source, ext_id) VALUES(?1, 'emu', ?2)",
                                 game_id, ext_id)) {
                 return std::unexpected("skan ROM-ów: klucz gry");
             }
-            if (!live && !library.log_game(game_id, false)) {
+            if ((!live || renamed) && !library.log_game(game_id, false)) {
                 return std::unexpected("skan ROM-ów: dziennik zmian");
             }
             const NameLocales locales = name_locales(name);
             const std::string regions = json_strings(locales.regions);
             const std::string languages = json_strings(locales.languages);
-            const auto tags = static_cast<std::int64_t>(detect_variant_tags(name));
+            const auto tags = static_cast<std::int64_t>(
+                detect_variant_tags(name) |
+                (info != nullptr && base != set ? api::mask_bit(api::RomVariantTag::alternate) : 0U));
             const auto discs = static_cast<std::int64_t>(g.multidisc ? g.files.size() : 1);
             const auto bytes = static_cast<std::int64_t>(size);
             if (vid) {
@@ -843,14 +921,13 @@ std::expected<ScanStats, std::string> scan_rom_root(
             if (!exec(db, "DELETE FROM rom_files WHERE variant_id = ?1", *vid)) {
                 return std::unexpected("skan ROM-ów: pliki wersji");
             }
-            const std::size_t cut = sys.rel.size() + 1;
-            for (const std::string& rel : g.files) {
+            for (const auto& [rel, in_package] : parts) {
                 if (const auto it = object_of.find(rel);
                     it != object_of.end() &&
                     !exec(
                         db,
                         "INSERT OR IGNORE INTO rom_files(variant_id, pkg_path, object_id) VALUES(?1, ?2, ?3)",
-                        *vid, rel.substr(cut), it->second)) {
+                        *vid, in_package, it->second)) {
                     return std::unexpected("skan ROM-ów: pliki wersji");
                 }
             }

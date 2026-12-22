@@ -49,6 +49,13 @@ inline constexpr std::string_view kCapsimgRepo = "FrodeSolheim/capsimg";
 [[nodiscard]] std::expected<std::string, std::string> package_label(db::Database& db,
                                                                     std::string_view package_id);
 
+// Treść odpowiedzi GET (200).
+[[nodiscard]] std::expected<std::string, std::string> fetch_text(const EmuNet& net, const std::string& url);
+// Pobranie przez `.part`: przerwane nigdy nie wygląda na kompletne. Zwraca SHA-256 pliku.
+[[nodiscard]] std::expected<crypto::Sha256Digest, std::string> download_file(
+    const EmuNet& net, const std::string& url, const std::filesystem::path& target,
+    const std::optional<crypto::Sha256Digest>& digest);
+
 // Najnowsze wydanie pozycji u wydawcy (sieć przez `net.send`).
 [[nodiscard]] std::expected<LatestRelease, std::string> latest_release(const EmuNet& net,
                                                                        const EmulatorDef* emulator,

@@ -21,7 +21,7 @@ std::string_view job_kind_text(ServerJobKind kind) noexcept {
         case K::rom_index:
             return "Indeksowanie ROM-ów";
         case K::dat_load:
-            return "Wczytywanie bazy DAT";
+            return "Nazwy gier z automatów";
         case K::emu_check:
             return "Sprawdzanie emulatorów";
         case K::emu_ingest:

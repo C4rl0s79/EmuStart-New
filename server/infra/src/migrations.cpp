@@ -6,7 +6,7 @@ namespace es::srv::infra {
 
 namespace {
 
-constexpr std::array<Migration, 19> kMigrations{{
+constexpr std::array<Migration, 20> kMigrations{{
     {1, "schema_serwera", &schema_0001_script},      {2, "indeks_chunk_md5c_sha256", &schema_0002_script},
     {3, "kontener_sfc", &schema_0003_script},
 
@@ -18,6 +18,7 @@ constexpr std::array<Migration, 19> kMigrations{{
     {14, "manifesty_ponownie", &schema_0014_script}, {15, "plan_aktualizacji_gog", &schema_0015_script},
     {16, "szybki_skan_romow", &schema_0016_script},  {17, "bez_przejecia_goggui", &schema_0017_script},
     {18, "plan_po_pobraniu", &schema_0018_script},   {19, "emulatory_nxt", &schema_0019_script},
+    {20, "gry_z_automatow", &schema_0020_script},
 }};
 
 }  // namespace

@@ -17,6 +17,7 @@
 #include "es/srv/app/media.hpp"
 #include "es/srv/app/packages.hpp"
 #include "es/srv/app/password.hpp"
+#include "es/srv/emu/arcade_index.hpp"
 #include "es/srv/emu/catalogs.hpp"
 #include "es/srv/emu/emu_check.hpp"
 #include "es/srv/emu/emu_package.hpp"
@@ -425,6 +426,8 @@ struct Server::Impl {
             }
             return InBackground{[this](app::JobContext& x) { return rom_index_step(x); }}(c);
         });
+        executor.on(api::ServerJobKind::dat_load,
+                    InBackground{[this](app::JobContext&) { return arcade_index_step(); }});
         net::PublicHttpsOptions emu_opt;
         for (const std::string_view h : emu::emu_allowed_hosts()) {
             emu_opt.allowed_hosts.emplace_back(h);
@@ -458,14 +461,7 @@ struct Server::Impl {
         if (idx >= items->size()) {
             return {};
         }
-        emu::EmuNet net;
-        net.send = [this](const net::PublicRequest& r) {
-            return app::DbLock::unlocked([&] { return emu_http->send(r); });
-        };
-        net.send_to_file = [this](const net::PublicRequest& r, const std::filesystem::path& f,
-                                  std::uint64_t max) {
-            return app::DbLock::unlocked([&] { return emu_http->send_to_file(r, f, max); });
-        };
+        const emu::EmuNet net = emu_net();
         const emu::NeededItem& item = (*items)[idx];
         const auto t0 = std::chrono::steady_clock::now();
         auto r = emu::check_item(db, emu_catalog, net, emu_downloads, item, now(), only.starts_with("core:"));
@@ -526,6 +522,33 @@ struct Server::Impl {
         return {app::JobOutcome::more, {}};
     }
 
+    // Sieć wydawców emulatorów bez blokady bazy.
+    emu::EmuNet emu_net() {
+        emu::EmuNet net;
+        net.send = [this](const net::PublicRequest& r) {
+            return app::DbLock::unlocked([&] { return emu_http->send(r); });
+        };
+        net.send_to_file = [this](const net::PublicRequest& r, const std::filesystem::path& f,
+                                  std::uint64_t max) {
+            return app::DbLock::unlocked([&] { return emu_http->send_to_file(r, f, max); });
+        };
+        return net;
+    }
+
+    // `dat_load` (6b-10c): nazwy gier z automatów, potem skan, który je zapisze w bibliotece.
+    app::JobStep arcade_index_step() {
+        const emu::ArchiveExtractor extractor(exe_dir() / "es-extract.exe");
+        const auto r = emu::refresh_arcade_index(db, emu_net(), extractor, emu_downloads / "arcade", now());
+        if (!r) {
+            return {app::JobOutcome::retry, "dat_load: " + r.error()};
+        }
+        std::cerr << "es-server: lista gier z automatów: " << *r << '\n';
+        if (!jobs.enqueue(api::ServerJobKind::rom_index, "", 0, now(), now())) {
+            return {app::JobOutcome::retry, "dat_load: baza"};
+        }
+        return {};
+    }
+
     bool enqueue_rom(std::int64_t variant, int priority) {
         const auto id =
             jobs.enqueue(api::ServerJobKind::rom_index, emu::rom_job_target(variant), priority, now(), now());
@@ -573,6 +596,10 @@ struct Server::Impl {
             if (!stale ||
                 !std::ranges::all_of(*stale, [this](std::int64_t v) { return enqueue_rom(v, 0); })) {
                 return {app::JobOutcome::retry, "rom_index: pakiety do odświeżenia"};
+            }
+            const auto due = emu::arcade_index_due(db, now());
+            if (!due || (*due && !jobs.enqueue(api::ServerJobKind::dat_load, "arcade", 0, now(), now()))) {
+                return {app::JobOutcome::retry, "rom_index: lista gier z automatów"};
             }
             return {app::JobOutcome::done};
         }

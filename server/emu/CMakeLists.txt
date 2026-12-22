@@ -2,6 +2,7 @@
 es_add_library(es_srv_emu
   ALIAS es::srv_emu
   SOURCES
+    src/arcade_index.cpp
     src/archive_extractor.cpp
     src/bios_store.cpp
     src/catalogs.cpp
@@ -25,6 +26,7 @@ es_add_library(es_srv_emu
     es::srv_app
     es::srv_infra
   TEST_SOURCES
+    tests/test_arcade_index.cpp
     tests/test_catalogs.cpp
     tests/test_dat_index.cpp
     tests/test_emu_package.cpp
