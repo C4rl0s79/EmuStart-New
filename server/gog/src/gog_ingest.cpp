@@ -133,20 +133,49 @@ infra::ContentResult<void> hash_files(const infra::ContentStore& store, std::siz
         }
     }
     std::vector<crypto::Sha256> hashers(files.size());
-    constexpr std::size_t kWindow = 64;  // chunki GOG do ok. 1 MiB: do ok. 64 MiB w pamięci
+    // 5d-14: okno N+1 czytane (dysk, rozpakowanie) w tle, gdy liczą się skróty okna N, a pliki okna liczone
+    // równolegle. Dwa okna po 32 chunki = tyle pamięci, co wcześniej jedno okno 64.
+    constexpr std::size_t kWindow = 32;
     using Data = infra::ContentResult<std::vector<std::uint8_t>>;
-    for (std::size_t w0 = 0; w0 < reads.size(); w0 += kWindow) {
+    using Window = std::vector<std::optional<Data>>;
+    const auto read_window = [&](std::size_t w0) {
         const std::size_t n = std::min(kWindow, reads.size() - w0);
-        const auto data = run_parallel<std::optional<Data>>(
+        return run_parallel<std::optional<Data>>(
             n, workers,
-            [&](std::size_t k) { return std::optional<Data>(store.read_chunk_data(*reads[w0 + k].second)); },
+            [&, w0](std::size_t k) {
+                return std::optional<Data>(store.read_chunk_data(*reads[w0 + k].second));
+            },
             {});
-        for (std::size_t k = 0; k < n; ++k) {
-            if (!*data[k]) {
-                return std::unexpected((*data[k]).error());
-            }
-            hashers[reads[w0 + k].first].update(**data[k]);
+    };
+    Window data = reads.empty() ? Window{} : read_window(0);
+    for (std::size_t w0 = 0; w0 < reads.size(); w0 += kWindow) {
+        std::future<Window> next;
+        if (w0 + kWindow < reads.size()) {
+            next = std::async(std::launch::async, read_window, w0 + kWindow);
         }
+        for (const std::optional<Data>& d : data) {
+            if (!*d) {
+                return std::unexpected((*d).error());  // `next` kończy się w destruktorze przyszłości
+            }
+        }
+        // Granice plików w oknie: każdy plik dostaje swoje chunki po kolei, różne pliki równolegle.
+        std::vector<std::pair<std::size_t, std::size_t>> spans;  // [od, do) w oknie
+        for (std::size_t k = 0; k < data.size(); ++k) {
+            if (k == 0 || reads[w0 + k].first != reads[w0 + k - 1].first) {
+                spans.emplace_back(k, k);
+            }
+            spans.back().second = k + 1;
+        }
+        std::ignore = run_parallel<char>(  // `char`, nie `bool`: `vector<bool>` pakuje bity (wyścig zapisu)
+            spans.size(), workers,
+            [&](std::size_t i) {
+                for (std::size_t k = spans[i].first; k < spans[i].second; ++k) {
+                    hashers[reads[w0 + k].first].update(**data[k]);
+                }
+                return char{1};
+            },
+            {});
+        data = next.valid() ? next.get() : Window{};
     }
     std::string out;
     for (std::size_t k = 0; k < files.size(); ++k) {

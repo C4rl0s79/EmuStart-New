@@ -28,7 +28,7 @@ TEST_CASE("6b-1: ladowanie prawdziwych katalogow server/data/*.json, aliasy i se
 
     const auto emus = load_emulators_dir(data_dir, *systems);
     REQUIRE(emus.has_value());
-    CHECK(emus->emulators.size() == 15);
+    CHECK(emus->emulators.size() == 20);  // 6b-8a: + Eden, Citron, Azahar, Xenia, shadPS4 (katalog NXT)
     CHECK(emus->cores.size() >= 40);
 
     auto db = es::db::Database::open_memory();
