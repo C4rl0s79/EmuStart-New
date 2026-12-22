@@ -1,6 +1,7 @@
 #include "es/net/https_client.hpp"
 
 #include "pinned_tls.hpp"
+#include "read_response.hpp"
 
 #include "es/common/error_text.hpp"
 #include "es/common/version.hpp"
@@ -272,7 +273,7 @@ NetResult<Response> HttpsClient::attempt(const Endpoint& endpoint, const Request
             beast::flat_buffer buffer;
             http::response_parser<http::string_body> parser;
             parser.body_limit(options_.max_response_bytes);
-            auto [rec2, rn] = co_await http::async_read(stream, buffer, parser, kTuple);
+            const auto rec2 = co_await detail::read_response(stream, buffer, parser, options_.timeout);
             if (rec2) {
                 result = rec2 == http::error::body_limit ? fail(NetErrc::too_large, "odpowiedź za duża")
                          : rec2 == beast::error::timeout

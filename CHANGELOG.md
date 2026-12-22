@@ -13,6 +13,97 @@ preferencje emulatorów), więc Eden, Citron, Azahar i shadPS4 nigdy nie byłyby
 `3ds,cci,cxi,app,3dsx,zcci,zcxi,zip,7z`), `ps4` (PS4; alias `playstation4`; `pkg,folder`) — nazwy folderów jak
 ES-DE. Emulatory z `plats` (6b-8b) dobierają się same. W korzeniach ROM-ów użytkownika tych systemów dziś nie ma.
 
+### Plan: 6b-8b — serwer wykrywa i pobiera wydania emulatorów i rdzeni (`emu_check`) (2026-12-22)
+
+Część planu 6b (zaakceptowany 2026-12-21). Różnice EmustartNXT (`emucatalog.latest`, `emustore.needed/_build/update`)
+↔ EmuStart-New:
+- NXT: zakres = systemy biblioteki → `plan()` (emulator samodzielny według `STANDALONE_PREF`, inaczej RetroArch + rdzeń;
+  Amiga + capsimg) + rdzenie alternatywne + wszystkie rdzenie buildbota. Tu: brak — rodzaj `emu_check` jest, obsługi
+  nie ma, serwer nie pobiera nic. Decyzja 2026-12-21: tylko potrzebne (bez „wszystkich rdzeni buildbota”).
+- NXT `latest()`: GitHub `releases/latest` (pre-release dla PCSX2 — decyzja: tylko release), tagi kroczące → data;
+  Dolphin z tagów + CDN; Eden ze strony; RetroArch buildbot stable; rdzenie nightly (wersja = data pliku z HEAD).
+  Decyzja: RetroArch i rdzenie nightly.
+- NXT `_build`: pobranie, rozpakowanie (`strip_root`, SFX MAME), info.zip RetroArcha, pliki `keep`, `portable`,
+  wersje trzymane („hold”), sprzątanie starych.
+Zakres 6b-8b (serwer, bez pakowania — to 6b-8c):
+- `needed_items(db, catalog)`: systemy z `rom_variants` → `system_defaults` (wybór o najwyższym priorytecie: emulator
+  samodzielny albo rdzeń) + wszystkie rdzenie z `cores.json` dla tych systemów (alternatywy); RetroArch, gdy potrzebny
+  jakikolwiek rdzeń.
+- `ReleaseSource`: najnowsze wydanie pozycji wg `source_type` — `github_release` (`releases/latest`, zasób wg
+  `asset_regex`, `digest` SHA-256 z API), `buildbot_nightly` (RetroArch: `RetroArch.7z`; rdzeń:
+  `<rdzeń>_libretro.dll.zip`, wersja = data `Last-Modified`), `dolphin_cdn`, `eden_page`. Klient HTTPS z allowlistą
+  hostów ADR 0004 (+ dopisek 2026-12-21).
+- Zadanie `emu_check` (ręczne i okresowe co `emu.check_interval` godzin): dla pozycji z nową wersją — pobranie zasobu do
+  magazynu (`send_to_file`, limit rozmiaru), SHA-256 (zgodność z `digest` GitHuba albo `tofu_pinned`),
+  `evaluate_release` + `record_emulator_release` (ta sama wersja, inny skrót → `rejected`). Log jak GOG.
+Czego NIE dotyka: rozpakowania i pakietów `emu:`/`core:` (6b-8c), klienta, panelu (6b-9).
+
+**Wykonanie (2026-12-22):**
+- Wybór emulatora samodzielnego jak NXT `STANDALONE_PREF`: `plats` w `emulators.json` → `system_defaults` (`emu:<id>`,
+  priorytet przed rdzeniami) — ta sama tabela dla pobierania na serwerze i uruchamiania gry (`resolve_game_runtime`).
+- `release_source`: `needed_items`, odczyt GitHub / Dolphin / Eden / buildbot (RetroArch nightly w
+  `nightly/windows/x86_64/`, rdzenie w `.../latest/` — sprawdzone 2026-12-22).
+- `emu_check` (`check_item`, jedna pozycja na krok, sieć bez blokady bazy, log `es-server: emulator …`), zadanie
+  okresowe raz na dobę (jak `gc`; `emu.check_interval` — do podpięcia w 6b-9), paczki w `<data_dir>\emu\downloads`.
+- Allowlista: jedna lista `emu_allowed_hosts` (sprawdzanie i klient HTTPS) + `release-assets.githubusercontent.com`.
+- Rdzenie: wersja i paczka bez wpisu w bazie (tabela wydań tylko dla emulatorów) — wpis w 6b-8c razem z pakietami.
+- Testy: `ctest -L fast` 769/769 (nowe: odczyt źródeł, `needed_items` na prawdziwych katalogach, `check_item` z
+  atrapą sieci — digest, ponowna kontrola bez pobierania, zły skrót odrzucony, rdzeń); clang-tidy bez uwag.
+- Zauważone poza zakresem: `systems.json` nie ma systemów Switch, 3DS i PS4 (NXT je miał) — Eden, Citron, Azahar,
+  shadPS4 nie będą potrzebne, dopóki ich nie dodamy (do decyzji przy 6b-10).
+
+### Plan: 5d-23 — baza serwera na osobnej macierzy (`db_dir`) (2026-12-22)
+
+Propozycja użytkownika (2026-12-22): `E:\ES_DB` na serwerze to fizycznie inny RAID — baza ma tam pracować, żeby nie
+dzieliła głowic z zapisem chunków. Decyzja: na stałe, bez kopiowania z powrotem (dwie kopie bazy = ryzyko rozjazdu).
+- `es-server.json`: opcjonalne `db_dir` (ścieżka bezwzględna); brak = baza w `data_dir` jak dotąd. Reszta (`secrets.bin`,
+  `tls`, `store`, `media`, `logs`) zostaje w `data_dir`.
+- `Server::start`: pierwszy start z `db_dir`, gdy bazy tam nie ma, a jest w `data_dir` — przeniesienie (`server.sqlite`,
+  `-wal`, `-shm`): kopie pod nazwą tymczasową, sprawdzenie rozmiaru, zmiana nazwy, usunięcie starych; komunikat
+  w oknie i logu. Przerwanie przed końcem zostawia starą bazę.
+Czego NIE dotyka: schematu, klienta, położenia pozostałych danych serwera.
+
+**Wykonanie (2026-12-22):** testy `es_srv_main` 11/11 (nowe: `db_dir` w konfiguracji; przeniesienie istniejącej bazy z
+zachowaniem `server_id`, bez plików tymczasowych, drugi start bez przenoszenia).
+
+**Poprawki po przeglądzie (2026-12-22):** (1) `server.sqlite` dostawał nazwę docelową przed `-wal` — przerwanie między
+nimi gubiło transakcje z dziennika (następny start widział gotową bazę bez WAL). Teraz `-wal` pierwszy, `server.sqlite`
+ostatni; `-shm` nie jest przenoszony (SQLite odtwarza go z `-wal`). (2) Kopie zapisane na nośnik przed usunięciem starych.
+(3) `run_clang_tidy.py` wypisuje w UTF-8: polska litera w uwadze kończyła skrypt wyjątkiem i ukrywała uwagę w CI.
+
+### Plan: 5d-22 — pomiar czasu bazy w paczce pobierania (2026-12-22)
+
+Gra z chunkami 2–8 KB po 5d-21: zapis pliku chunka spadł, ale „zapis w bazie” 10–21 ms na chunk i ~5 s niezmierzone
+na paczkę (~450 chunków). Bez zmiany działania: linia `paczka` dostaje „transakcja” (sam zapis rekordów) i
+„sprawdzenie w bazie” (zapytania przed pobraniem, czy chunk już jest).
+
+### Plan: 5d-24 — limit czasu HTTPS liczony od ostatnich danych, nie od początku pobierania (2026-12-22)
+
+Zgłoszenie: CI #172 (ASan) — „chunk ponad 16 MiB przez domyślne opcje sesji”: `odpowiedź: przekroczony czas`.
+Przyczyna: jeden limit na połączenie, TLS, żądanie i całą treść. Klient ma 10 s (chunk 17 MiB wymaga ponad 14 Mb/s —
+słabe Wi-Fi nie zainstaluje gry), klient publiczny 30 s (RetroArch ~250 MB z 6b-8b wymaga ok. 70 Mb/s), serwer 30 s
+wspólne dla odczytu żądania, obsługi i wysyłki pliku.
+Zmiana:
+- `libs/net`: wspólne `read_response` dla `HttpsClient` i `PublicHttpsClient` — limit odnawiany po każdej porcji danych
+  (brak danych przez `timeout` = błąd). Połączenie, TLS i wysłanie żądania: limit jak dotąd.
+- `server/http`: limit wysyłki odnawiany przed odpowiedzią i przed każdym 1 MiB pliku.
+Skutek uboczny: strona, która wysyła po trochu, może trzymać połączenie dłużej — ogranicza ją limit rozmiaru treści,
+a na serwerze limit połączeń na adres.
+Czego NIE dotyka: wartości limitów, ponowień, kanału zdarzeń (WebSocket ma własne limity).
+
+**Wykonanie (2026-12-22):** `ctest -L fast` 767/767 (nowy: odpowiedź 2,4 s przy limicie 1,5 s przechodzi; cisza serwera
+nadal kończy się błędem — istniejący test NET-001), clang-tidy bez uwag. Bez osobnego testu: klient publiczny (ten sam
+`read_response`) i wolny odbiorca po stronie serwera.
+
+### Plan: 5d-21 — chunk GOG zapisywany bez wymuszenia na nośnik (2026-12-22)
+
+Log 2026-12-22 14:01–14:04: gra z chunkami 25–60 KB — 1–4 MB/s (paczka ~1000 chunków, 20–60 MB): zapis pliku chunka
+z `FlushFileBuffers` + `MOVEFILE_WRITE_THROUGH` 26–58 ms na chunk (16 wątków na jednej macierzy HDD), rekord w bazie
+7–9 ms (kolejka na dysku). Decyzja użytkownika: wariant A.
+- `write_file_atomic` z `Durability::cached` (bez wymuszeń); `ContentStore::write_gog_chunk` — `cached`,
+  `write_gog_file` (manifesty, stan pobierania) i reszta zapisów — jak dotąd z wymuszeniem.
+- Bezpieczeństwo: nazwa = MD5, zlib z Adler-32, SHA-256 przy odczycie i w weryfikacji magazynu — chunk uszkodzony przy
+  zaniku zasilania jest wykrywany i pobierany ponownie.
 ### Plan: 5d-20 — baza wczytana przed panelem i zadaniami (2026-12-22)
 
 Prośba użytkownika (2026-12-22): po starcie panel administratora był przez chwilę pusty (pierwsze zapytania czytały

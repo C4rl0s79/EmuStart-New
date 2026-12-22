@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <memory>
 #include <random>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -50,17 +51,17 @@ es::srv::infra::TlsMaterial material(const Dir& dir) {
 
 // Serwer TLS obsługujący `connections` połączeń po kolei: zapisuje, czy dotarły bajty aplikacyjne i nagłówek
 // `Authorization`, odpowiada `body`; `respond` = false: odbiera żądanie i milczy (połączenie otwarte do
-// `join`).
+// `join`); `pause` > 0: odpowiedź w 6 porcjach z taką przerwą przed każdą.
 class TestServer {
 public:
     TestServer(const es::srv::infra::TlsMaterial& tls, int connections, std::string body = "ok",
-               bool respond = true)
+               bool respond = true, std::chrono::milliseconds pause = {})
         : ctx_(ssl::context::tls_server),
           acceptor_(ioc_, tcp::endpoint(asio::ip::make_address("127.0.0.1"), 0)) {
         ctx_.use_certificate_chain(asio::buffer(tls.cert_pem));
         const std::string key(tls.key_pem.reveal());
         ctx_.use_private_key(asio::buffer(key), ssl::context::pem);
-        thread_ = std::thread([this, connections, respond, body = std::move(body)] {
+        thread_ = std::thread([this, connections, respond, pause, body = std::move(body)] {
             for (int i = 0; i < connections; ++i) {
                 beast::ssl_stream<tcp::socket> stream(ioc_, ctx_);
                 boost::system::error_code ec;
@@ -88,7 +89,18 @@ public:
                 bhttp::response<bhttp::string_body> res{bhttp::status::ok, 11};
                 res.body() = body;
                 res.prepare_payload();
-                bhttp::write(stream, res, ec);
+                if (pause.count() > 0) {
+                    std::ostringstream text;
+                    text << res;
+                    const std::string all = text.str();
+                    const std::size_t part = all.size() / 6 + 1;
+                    for (std::size_t at = 0; at < all.size() && !ec; at += part) {
+                        std::this_thread::sleep_for(pause);
+                        asio::write(stream, asio::buffer(all.substr(at, part)), ec);
+                    }
+                } else {
+                    bhttp::write(stream, res, ec);
+                }
                 stream.shutdown(ec);
             }
         });
@@ -199,6 +211,20 @@ TEST_CASE("es_net: odpowiedz ponad limit", "[fast][net]") {
     const auto res = client.send(get_with_token());
     REQUIRE_FALSE(res.has_value());
     CHECK(res.error().code == NetErrc::too_large);
+}
+
+TEST_CASE("es_net 5d-24: wolna odpowiedz dluzsza niz limit czasu, ale bez ciszy - bez bledu", "[fast][net]") {
+    const Dir dir;
+    const auto tls = material(dir);
+    const std::string body(6000, 'x');
+    TestServer server(tls, 1, body, true, std::chrono::milliseconds(400));  // razem 2,4 s
+    HttpsOptions o = quick();
+    o.timeout = std::chrono::milliseconds(1500);
+    o.rounds = 1;
+    HttpsClient client({server.endpoint()}, tls.spki_sha256, "127.0.0.1", o);
+    const auto res = client.send(get_with_token());
+    REQUIRE(res.has_value());
+    CHECK(res->body() == body);
 }
 
 TEST_CASE("es_net przeglad #2 NET-001: brak odpowiedzi po wyslaniu - GET ponawiany, POST nie",

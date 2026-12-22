@@ -48,6 +48,9 @@ struct EmulatorDef {
     std::string args;
     std::string portable;
     std::vector<std::string> keep;
+    // Kody platform (`systems.json` `plat`), dla których ten emulator samodzielny ma pierwszeństwo przed
+    // RetroArchem (EmustartNXT `STANDALONE_PREF`, 6b-8b); kolejność w katalogu = kolejność preferencji.
+    std::vector<std::string> plats;
 };
 
 struct CoreDef {

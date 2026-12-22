@@ -134,7 +134,8 @@ struct TlsServer::Impl {
 
     // Wycinek pliku po 1 MiB, poza blokadą bazy (ARCHITECTURE §5). `false`: połączenie do zamknięcia (błąd
     // zapisu albo odczytu po wysłaniu długości).
-    static awaitable<bool> write_slice(TlsStream& stream, const Response& head, FileSlice& slice) {
+    static awaitable<bool> write_slice(TlsStream& stream, const Response& head, FileSlice& slice,
+                                       std::chrono::milliseconds timeout) {
         constexpr std::uint64_t kBuffer = std::uint64_t{1} << 20U;
         bhttp::response<bhttp::buffer_body> res{head.result(), 11};
         for (const auto& field : head) {
@@ -156,6 +157,7 @@ struct TlsServer::Impl {
             res.body().data = n > 0 ? buf.data() : nullptr;
             res.body().size = n;
             res.body().more = left > 0;
+            beast::get_lowest_layer(stream).expires_after(timeout);  // limit na porcję, nie na cały plik
             auto [ec, w] = co_await bhttp::async_write(stream, sr, kTuple);
             if (ec && ec != bhttp::error::need_buffer) {
                 co_return false;
@@ -270,12 +272,13 @@ struct TlsServer::Impl {
             res.version(11);
             res.keep_alive(keep_alive);
             if (slice) {
-                if (!co_await write_slice(stream, res, *slice) || !keep_alive) {
+                if (!co_await write_slice(stream, res, *slice, options.idle_timeout) || !keep_alive) {
                     break;
                 }
                 continue;
             }
             res.prepare_payload();
+            beast::get_lowest_layer(stream).expires_after(options.idle_timeout);  // bez czasu obsługi
             auto [w_ec, w_n] = co_await bhttp::async_write(stream, res, kTuple);
             if (w_ec || !keep_alive) {
                 break;

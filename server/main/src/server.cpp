@@ -18,6 +18,8 @@
 #include "es/srv/app/packages.hpp"
 #include "es/srv/app/password.hpp"
 #include "es/srv/emu/catalogs.hpp"
+#include "es/srv/emu/emu_check.hpp"
+#include "es/srv/emu/release_verifier.hpp"
 #include "es/srv/emu/rom_indexer.hpp"
 #include "es/srv/gog/gog_api.hpp"
 #include "es/srv/gog/gog_auth.hpp"
@@ -41,16 +43,19 @@
 
 #include <boost/asio/ip/address.hpp>
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <deque>
+#include <expected>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <iostream>
 #include <mutex>
 #include <stop_token>
+#include <string>
 #include <thread>
 #include <tuple>
 #include <utility>
@@ -248,9 +253,12 @@ struct Server::Impl {
     std::unique_ptr<gog::GogIngest> gog_ingest;
     std::unique_ptr<net::PublicHttpsClient> gog_images;  // grafiki GOG (5b-6): tylko images.gog-statics.com
     std::unique_ptr<infra::ImageDecoder> imgdec;
-    std::unique_ptr<gog::GogLibrary> gog_library;  // gra GOG w bibliotece i opisy (5a-9)
-    std::unique_ptr<gog::GogVerify> gog_verify;    // weryfikacja magazynu GOG w tle (5b-4a)
-    emu::SystemsCatalog systems;                   // `data\systems.json` (6b-4)
+    std::unique_ptr<gog::GogLibrary> gog_library;      // gra GOG w bibliotece i opisy (5a-9)
+    std::unique_ptr<gog::GogVerify> gog_verify;        // weryfikacja magazynu GOG w tle (5b-4a)
+    emu::SystemsCatalog systems;                       // `data\systems.json` (6b-4)
+    emu::EmulatorCatalog emu_catalog;                  // `data\emulators.json`, `cores.json` (6b-8b)
+    std::unique_ptr<net::PublicHttpsClient> emu_http;  // wydawcy emulatorów (allowlista ADR 0004)
+    std::filesystem::path emu_downloads;               // paczki wydań emulatorów (6b-8b)
     std::unique_ptr<http::TlsServer> server;
     // Panel lokalny (ADR 0019): powstaje po nasłuchu TLS, bo `enroll_uri` potrzebuje rzeczywistego portu.
     std::unique_ptr<app::AdminService> admin;
@@ -289,7 +297,8 @@ struct Server::Impl {
               jobs,
               opt.schedule_maintenance
                   ? std::vector<app::ScheduleEntry>{{api::ServerJobKind::gc, "", kGcIntervalMs, 0},
-                                                    {api::ServerJobKind::gog_verify, "", kGcIntervalMs, 0}}
+                                                    {api::ServerJobKind::gog_verify, "", kGcIntervalMs, 0},
+                                                    {api::ServerJobKind::emu_check, "", kGcIntervalMs, 0}}
                   : std::vector<app::ScheduleEntry>{},  // raz na dobę
               static_cast<std::uint64_t>(system_now())),
           job_tick(opt.job_tick) {
@@ -324,6 +333,7 @@ struct Server::Impl {
         // Magazyn GOG (ADR 0016) `<server_data>/store/gog`; do przejęcia archiwum GogGui (5b) go nie ma, więc
         // nic nie jest pobierane (decyzja użytkownika 2026-12-08).
         content.set_gog_root(cfg.data_dir / "store" / "gog");
+        emu_downloads = cfg.data_dir / "emu" / "downloads";
         net::PublicHttpsOptions cdn_opt;
         // Hosty CDN gier i ich DLC bywają osobne (np. `gog-cdn-fastly-cp77.gog.com` dla Cyberpunka); każdy
         // adres pochodzi z odpowiedzi `content-system.gog.com`. `gog-cdn.gcdn.co`: test live 2026-12-08.
@@ -387,12 +397,64 @@ struct Server::Impl {
                 if (auto seeded = emu::seed_catalogs(db, systems, *emus); !seeded) {
                     std::cerr << "es-server: katalogi emulacji: " << seeded.error() << '\n';
                 }
+                emu_catalog = std::move(*emus);
             }
         } else {
             std::cerr << "es-server: " << sys.error() << " — ROM-y bez rozpoznawania systemów\n";
         }
         executor.on(api::ServerJobKind::rom_index,
                     InBackground{[this](app::JobContext& c) { return rom_index_step(c); }});
+        net::PublicHttpsOptions emu_opt;
+        for (const std::string_view h : emu::emu_allowed_hosts()) {
+            emu_opt.allowed_hosts.emplace_back(h);
+        }
+        emu_opt.keep_alive = true;
+        emu_http = std::make_unique<net::PublicHttpsClient>(std::move(emu_opt));
+        executor.on(api::ServerJobKind::emu_check,
+                    InBackground{[this](app::JobContext& c) { return emu_check_step(c); }});
+    }
+
+    // `emu_check` (6b-8b): jedna potrzebna pozycja (emulator albo rdzeń) na krok — między pozycjami idą inne
+    // zadania (pobieranie RetroArcha ~250 MB nie blokuje GOG na długo); sieć bez blokady bazy.
+    app::JobStep emu_check_step(app::JobContext& c) {
+        auto items = emu::needed_items(db, emu_catalog);
+        if (!items) {
+            return {app::JobOutcome::retry, "emu_check: " + items.error()};
+        }
+        std::size_t idx = 0;
+        if (auto cp = c.checkpoint("item"); cp && *cp) {
+            idx = static_cast<std::size_t>(std::stoull(**cp));
+        }
+        if (idx >= items->size()) {
+            return {};
+        }
+        emu::EmuNet net;
+        net.send = [this](const net::PublicRequest& r) {
+            return app::DbLock::unlocked([&] { return emu_http->send(r); });
+        };
+        net.send_to_file = [this](const net::PublicRequest& r, const std::filesystem::path& f,
+                                  std::uint64_t max) {
+            return app::DbLock::unlocked([&] { return emu_http->send_to_file(r, f, max); });
+        };
+        const emu::NeededItem& item = (*items)[idx];
+        const auto t0 = std::chrono::steady_clock::now();
+        auto r = emu::check_item(db, emu_catalog, net, emu_downloads, item, now());
+        const auto ms =
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0)
+                .count();
+        const std::string name = item.emulator_id.empty() ? "core:" + item.core : item.emulator_id;
+        if (r) {
+            std::cerr << std::format("es-server: emulator {}: {} — {} ({:.1f} s)\n", name, r->version,
+                                     r->outcome, static_cast<double>(ms) / 1000.0);
+        } else {
+            std::cerr << "es-server: emulator " << name << ": blad — " << r.error()
+                      << '\n';  // następna pozycja
+        }
+        if (!c.set_checkpoint("item", std::to_string(idx + 1)) ||
+            !c.set_progress(static_cast<std::int64_t>(idx + 1), static_cast<std::int64_t>(items->size()))) {
+            return {app::JobOutcome::retry, "emu_check: baza"};
+        }
+        return idx + 1 < items->size() ? app::JobStep{app::JobOutcome::more, {}} : app::JobStep{};
     }
 
     // `rom_index` (6b-4, 6b-5): jeden korzeń na krok — szybki skan (listing katalogów, gry, systemy), bez
@@ -492,6 +554,80 @@ namespace {
 // pusty — pierwsze zapytania czytały strony z macierzy HDD zajętej pobieraniem). Plik bazy (i dziennik WAL)
 // czytany po kolei do pamięci systemu, potem tabele chunków przeglądane do pamięci podręcznej SQLite.
 // Komunikat w oknie serwera.
+// Rozmiar pliku przez strumień (`std::filesystem::file_size` daje fałszywy alarm clang-tidy w MSVC); -1 =
+// brak.
+std::streamoff stream_size(const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary | std::ios::ate);
+    return in ? static_cast<std::streamoff>(in.tellg()) : -1;
+}
+
+// Zawartość pliku z pamięci systemu na nośnik.
+bool flush_file(const std::filesystem::path& file) {
+    HANDLE h = CreateFileW(file.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                           FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    const BOOL ok = FlushFileBuffers(h);
+    CloseHandle(h);
+    return ok != FALSE;
+}
+
+// 5d-23: baza w `db_dir` (osobna macierz). Pierwszy start z `db_dir`: baza z `data_dir` przenoszona — kopie
+// pod nazwą tymczasową, sprawdzenie rozmiaru, zapis na nośnik, zmiana nazw, dopiero potem usunięcie starych
+// (inny wolumin: bez zwykłego `rename`). `server.sqlite` w nowym miejscu znaczy „komplet”, więc dostaje nazwę
+// ostatni: przerwanie wcześniej = następny start przenosi od nowa. `-shm` SQLite odtwarza z `-wal`.
+std::expected<std::filesystem::path, std::string> database_file(const ServerConfig& cfg) {
+    std::filesystem::path old_file = cfg.data_dir / "server.sqlite";
+    if (!cfg.db_dir || *cfg.db_dir == cfg.data_dir) {
+        return old_file;
+    }
+    std::filesystem::path file = *cfg.db_dir / "server.sqlite";
+    std::error_code ec;
+    std::filesystem::create_directories(*cfg.db_dir, ec);
+    if (ec) {
+        return std::unexpected("nie można utworzyć " + common::utf8_of(*cfg.db_dir) + ": " +
+                               common::error_text(ec));
+    }
+    if (std::filesystem::exists(file, ec) || !std::filesystem::exists(old_file, ec)) {
+        return file;  // już przeniesiona albo nowa baza
+    }
+    std::cerr << "es-server: przenosze baze danych z " << common::utf8_of(cfg.data_dir) << " do "
+              << common::utf8_of(*cfg.db_dir) << '\n';
+    const std::array<std::string, 2> suffixes{"-wal", ""};  // kolejność istotna: baza ostatnia
+    for (const std::string& suf : suffixes) {
+        const std::filesystem::path from = old_file.native() + std::filesystem::path(suf).native();
+        const std::filesystem::path tmp =
+            file.native() + std::filesystem::path(suf + ".przenoszenie").native();
+        if (!std::filesystem::exists(from, ec)) {
+            // Resztki przerwanej próby nie mogą trafić do nowej bazy (obcy dziennik).
+            std::filesystem::remove(tmp, ec);
+            std::filesystem::remove(file.native() + std::filesystem::path(suf).native(), ec);
+            continue;
+        }
+        std::filesystem::copy_file(from, tmp, std::filesystem::copy_options::overwrite_existing, ec);
+        if (ec || stream_size(tmp) != stream_size(from) || !flush_file(tmp)) {
+            std::filesystem::remove(tmp, ec);
+            return std::unexpected("przeniesienie bazy: kopia " + common::utf8_of(from) + " nieudana");
+        }
+    }
+    for (const std::string& suf : suffixes) {  // komplet skopiowany: dopiero teraz nazwy docelowe
+        const std::filesystem::path tmp =
+            file.native() + std::filesystem::path(suf + ".przenoszenie").native();
+        if (std::filesystem::exists(tmp, ec)) {
+            std::filesystem::rename(tmp, file.native() + std::filesystem::path(suf).native(), ec);
+            if (ec) {
+                return std::unexpected("przeniesienie bazy: " + common::error_text(ec));
+            }
+        }
+    }
+    for (const char* suf : {"", "-wal", "-shm"}) {
+        std::filesystem::remove(old_file.native() + std::filesystem::path(suf).native(), ec);
+    }
+    std::cerr << "es-server: baza danych przeniesiona do " << common::utf8_of(file) << '\n';
+    return file;
+}
+
 void warm_database(infra::Database& db, const std::filesystem::path& file) {
     // Rozmiar przez strumień: `std::filesystem::file_size` daje fałszywy alarm analizatora clang-tidy w MSVC.
     std::ifstream probe(file, std::ios::binary | std::ios::ate);
@@ -532,7 +668,11 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
     // podręczna 64 MiB (jak klient i ARCHITECTURE). Wcześniej `open` + `migrate`: tryb dziennika DELETE z
     // pełnym fsync, każda transakcja kilka zapisów na macierz HDD (log 2026-12-22: zapis rekordów 24 ms na
     // chunk).
-    auto db = infra::open_and_migrate(cfg.data_dir / "server.sqlite");
+    const auto db_file = database_file(cfg);
+    if (!db_file) {
+        return std::unexpected("baza: " + db_file.error());
+    }
+    auto db = infra::open_and_migrate(*db_file);
     if (!db) {
         return std::unexpected("baza: " + db.error().message);
     }
@@ -542,7 +682,7 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
     if (auto cache = db->execute("PRAGMA cache_size = -2097152"); !cache) {
         return std::unexpected("baza: " + cache.error().message);
     }
-    warm_database(*db, cfg.data_dir / "server.sqlite");
+    warm_database(*db, *db_file);
     auto id = load_or_create_server_id(*db);
     if (!id) {
         return std::unexpected(id.error());
