@@ -21,17 +21,6 @@ net::PublicRequest get_request(std::string url, bool head = false) {
     return r;
 }
 
-std::expected<std::string, std::string> fetch_text(const EmuNet& net, const std::string& url) {
-    auto res = net.send(get_request(url));
-    if (!res) {
-        return std::unexpected("sieć: " + res.error().message);
-    }
-    if (res->result_int() != 200) {
-        return std::unexpected("HTTP " + std::to_string(res->result_int()) + " z " + url);
-    }
-    return res->body();
-}
-
 // Nazwa katalogu bez znaków spoza [a-z0-9._-@] (wersja i id pochodzą z odpowiedzi wydawcy).
 std::string safe_name(std::string_view s) {
     std::string out;
@@ -68,10 +57,22 @@ std::expected<Known, std::string> known_release(db::Database& db, const std::str
                 : Known{};
 }
 
-// Pobranie przez `.part`: przerwane nigdy nie wygląda na kompletne. Zwraca SHA-256 pliku.
-std::expected<crypto::Sha256Digest, std::string> download(const EmuNet& net, const std::string& url,
-                                                          const std::filesystem::path& target,
-                                                          const std::optional<crypto::Sha256Digest>& digest) {
+}  // namespace
+
+std::expected<std::string, std::string> fetch_text(const EmuNet& net, const std::string& url) {
+    auto res = net.send(get_request(url));
+    if (!res) {
+        return std::unexpected("sieć: " + res.error().message);
+    }
+    if (res->result_int() != 200) {
+        return std::unexpected("HTTP " + std::to_string(res->result_int()) + " z " + url);
+    }
+    return res->body();
+}
+
+std::expected<crypto::Sha256Digest, std::string> download_file(
+    const EmuNet& net, const std::string& url, const std::filesystem::path& target,
+    const std::optional<crypto::Sha256Digest>& digest) {
     std::error_code ec;
     std::filesystem::create_directories(target.parent_path(), ec);
     std::filesystem::path part = target;
@@ -95,8 +96,6 @@ std::expected<crypto::Sha256Digest, std::string> download(const EmuNet& net, con
     }
     return sha;
 }
-
-}  // namespace
 
 api::ReleaseChannel release_channel(const EmulatorDef& emulator) noexcept {
     return emulator.source_type == api::ReleaseSourceType::buildbot_nightly ? api::ReleaseChannel::nightly
@@ -230,7 +229,7 @@ std::expected<EmuCheckResult, std::string> check_item(db::Database& db, const Em
             out.outcome = "nowa wersja czeka na zatwierdzenie";
             return out;
         }
-        if (auto sha = download(net, latest->url, target, latest->digest); !sha) {
+        if (auto sha = download_file(net, latest->url, target, latest->digest); !sha) {
             return std::unexpected(sha.error());
         }
         out.outcome = "pobrany";
@@ -263,12 +262,13 @@ std::expected<EmuCheckResult, std::string> check_item(db::Database& db, const Em
         return out;
     }
     if (def->source_type == api::ReleaseSourceType::buildbot_nightly) {  // RetroArch: pliki `info/*.info`
-        if (auto info = download(net, std::string(kRetroarchInfoUrl), target.parent_path() / "info.zip", {});
+        if (auto info =
+                download_file(net, std::string(kRetroarchInfoUrl), target.parent_path() / "info.zip", {});
             !info) {
             return std::unexpected("info.zip: " + info.error());
         }
     }
-    auto sha = download(net, latest->url, target, latest->digest);
+    auto sha = download_file(net, latest->url, target, latest->digest);
     if (!sha) {
         return std::unexpected(sha.error());
     }

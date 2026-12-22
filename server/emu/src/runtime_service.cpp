@@ -117,7 +117,7 @@ std::expected<std::vector<api::RomVariant>, std::string> ranked_variants(db::Dat
         api::mask_bit(api::RomVariantTag::pirate) | api::mask_bit(api::RomVariantTag::unlicensed) |
         api::mask_bit(api::RomVariantTag::program) | api::mask_bit(api::RomVariantTag::bad_dump);
     constexpr std::size_t kNone = (std::numeric_limits<std::size_t>::max)();
-    using Score = std::tuple<int, int, std::size_t, std::size_t, std::int64_t>;
+    using Score = std::tuple<int, int, int, std::size_t, std::size_t, std::int64_t>;
     std::vector<std::pair<Score, api::RomVariant>> scored;
     while (true) {
         const auto r = st->step();
@@ -164,7 +164,9 @@ std::expected<std::vector<api::RomVariant>, std::string> ranked_variants(db::Dat
             trans_pen = !is_trans ? 1 : (rank < kNone ? 0 : 2);
         }
         const int hidden_pen = !prefs.show_hidden_variants && v.hidden ? 1 : 0;
-        const Score score{hidden_pen, trans_pen, region, language, v.id};
+        // Klon z automatu dopiero za zestawem głównym (NXT: domyślny jest rodzic).
+        const int alt_pen = (tags & api::mask_bit(api::RomVariantTag::alternate)) != 0U ? 1 : 0;
+        const Score score{hidden_pen, trans_pen, alt_pen, region, language, v.id};
         scored.emplace_back(score, std::move(v));
     }
     std::ranges::sort(scored, {}, &std::pair<Score, api::RomVariant>::first);

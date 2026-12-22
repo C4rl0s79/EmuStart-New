@@ -5,6 +5,31 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 6b-10c — nazwy gier z automatów (2026-12-22)
+
+Różnice EmustartNXT ↔ EmuStart-New:
+
+- NXT `arcade.py` ma indeks zestawów (pełna nazwa, rodzic, BIOS, urządzenie); tu tytułem jest nazwa pliku, np. `sf2` —
+  **przenoszę**.
+- NXT czyta listę z `mame.exe -listxml` na komputerze użytkownika. Serwer nie uruchamia pobranych emulatorów, więc bierze
+  tę samą listę z oficjalnego wydania MAME (`mameNNNNlx.zip`, skrót SHA-256 z GitHuba) i DAT FinalBurn Neo, jak NXT.
+- NXT pokazuje klony jako wersje gry rodzica z etykietą `nazwa · zestaw`, domyślny jest rodzic; ukrywa BIOS-y i
+  urządzenia — **przenoszę**.
+- NXT dołącza do gry pliki rodzica i BIOS-u (`_arcade_deps`) — **przenoszę**: trafiają do pakietu `rom:` obok gry.
+- Gatunki, lata, producent, liczba graczy (`catver.ini`) — Etap 7, razem z opisami.
+
+**Zmieniam:** migracja 0020 (`arcade_sets`), zadanie `dat_load` (po skanie, gdy są gry z automatów; co 30 dni, po
+niepełnym pobraniu po dobie), skan ROM-ów, wybór domyślnej wersji.
+
+**Nie zmieniam:** plików ROM-ów, rozpoznawania z DAT dla konsol, klienta.
+
+**Testy:** obie listy, granica bloku odczytu, awaria jednej i obu list, terminy, skan przed i po wczytaniu listy, klony,
+ukryty BIOS, pliki zależne, domyślna wersja, brak zmian przy kolejnym skanie.
+
+**Wykonanie (2026-12-22):** jak w planie. `ctest -L fast`: 791/791. Prawdziwe listy: MAME 0.289 (326 MB, 50 368 zestawów)
+i FinalBurn Neo (9 269) czytają się poprawnie. Nie sprawdzone na działającym serwerze z prawdziwą kolekcją. Plików
+rodzica i BIOS-u serwer szuka tylko w tym samym korzeniu ROM-ów.
+
 ### Plan: 6b-10b — wersje gry z ROM-ów i pakiety `rom:` (2026-12-22)
 
 Różnice EmustartNXT ↔ EmuStart-New:

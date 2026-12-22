@@ -195,6 +195,8 @@ dat_sources(id PK, kind TEXT,                          -- DatKind
             system_id NULL, version TEXT, sha256 BLOB, loaded_at)
 dat_entries(dat_id → dat_sources ON DELETE CASCADE, name, set_name NULL, serial NULL, size, crc32, sha1 BLOB)
             IDX(sha1), IDX(crc32, size), IDX(set_name), IDX(serial)
+arcade_sets(name TEXT PK,                              -- gry z automatów: nazwa zestawu małymi literami
+            title, parent, romof TEXT, support INTEGER) WITHOUT ROWID   -- support: BIOS albo urządzenie
 emulators(id TEXT PK, family TEXT,                     -- EmulatorFamily
           display, source_type TEXT,                   -- ReleaseSourceType (github_release | buildbot_stable)
           source_ref TEXT, asset_regex TEXT,           -- tylko z pliku danych wydania (T-29), regex RE2
