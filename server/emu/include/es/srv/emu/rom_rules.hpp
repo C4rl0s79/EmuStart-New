@@ -70,6 +70,17 @@ struct MergedRom {
 [[nodiscard]] std::string pool_trans(const SystemsCatalog& systems, std::string_view folder_name,
                                      std::string_view parent_name);
 
+struct NameLocales {
+    std::vector<std::string> regions;    // nazwy No-Intro, np. „USA”, „Europe”
+    std::vector<std::string> languages;  // kody, np. „en”, „pt-BR”
+};
+// Regiony i języki z nawiasów nazwy: `(USA, Europe)`, `(En,Fr,De)`; nawias z czymkolwiek innym pomijany
+// (EmustartNXT catalog.regions).
+[[nodiscard]] NameLocales name_locales(std::string_view name);
+
+// Klucz gry z ROM-u bez `emu:` (`game_ext_ids`): `<system>:<16 znaków szesnastkowych SHA-256 nazwy bazowej>`.
+[[nodiscard]] std::string rom_game_ext_id(std::string_view system_id, std::string_view base);
+
 // Maska bitowa `es::api::RomVariantTag` wykryta z nawiasów `(...)` i `[...]` w nazwie ROM-u.
 [[nodiscard]] std::uint32_t detect_variant_tags(std::string_view name);
 

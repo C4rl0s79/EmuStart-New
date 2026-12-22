@@ -71,12 +71,15 @@ TEST_CASE("DTO LibraryPage: brak next_cursor, powtorzona flaga, zly rok i pusty 
 
 // 5c-29: klucz gry = numer platformy; numer wewnętrzny serwera (liczba) nie przechodzi.
 TEST_CASE("Klucz gry: gog/steam z numerem, reszta odrzucona", "[fast][dto][library]") {
-    for (const char* ok : {"gog:1207666943", "steam:440", "gog:1", "gog:12345678901234567890"}) {
+    for (const char* ok :
+         {"gog:1207666943", "steam:440", "gog:1", "gog:12345678901234567890", "emu:snes:0123456789abcdef"}) {
         INFO(ok);
         CHECK(valid_game_key(ok));
     }
     for (const char* bad : {"", "gog:", "gog:0", "gog:01", "gog:-1", "gog:1a", "GOG:1", "emu:snes:x",
-                            "epic:1", "1207666943", "gog:123456789012345678901", " gog:1", "gog:1 "}) {
+                            "emu:10", "emu:SNES:0123456789abcdef", "emu::0123456789abcdef",
+                            "emu:snes:0123456789abcdeF", "emu:snes:0123456789abcdef0", "epic:1", "1207666943",
+                            "gog:123456789012345678901", " gog:1", "gog:1 "}) {
         INFO(bad);
         CHECK_FALSE(valid_game_key(bad));
     }

@@ -210,13 +210,6 @@ std::optional<std::int64_t> parse_id(std::string_view text) {
     return v;
 }
 
-std::optional<std::int64_t> runtime_game_id(std::string_view text) {
-    if (text.starts_with("emu:")) {
-        text.remove_prefix(4);
-    }
-    return parse_id(text);
-}
-
 std::optional<std::int64_t> id_param(const RouteMatch& m, std::string_view name) {
     const auto text = m.param(name);
     return text ? parse_id(*text) : std::nullopt;
@@ -386,9 +379,9 @@ bool read_pref_array(const boost::json::object& obj, std::string_view key, Check
     return true;
 }
 
-std::string runtime_json(const emu::GameRuntimeInfo& rt) {
+std::string runtime_json(std::string_view key, const emu::GameRuntimeInfo& rt) {
     boost::json::object j{
-        {"game_id", rt.game_id},
+        {"game_id", key},
         {"variant_id", rt.variant_id},
         {"system_id", rt.system_id},
         {"rom_package_id", rt.rom_package_id},
@@ -899,25 +892,31 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
             if (!variant) {
                 return variant.error();
             }
-            const auto id_str = m->param("id");
-            const auto gid = id_str ? runtime_game_id(*id_str) : std::nullopt;
+            const auto key = m->param("id");
+            const auto gid = games_->resolve(key ? *key : std::string_view{});
             if (!gid) {
-                return problem(ErrorCode::validation_failed, "id");
+                return problem(gid.error());
             }
-            const auto rt = emu::resolve_game_runtime(*emu_db_, principal->user.id, *gid, *variant);
+            if (!*gid) {
+                return problem(ErrorCode::not_found);
+            }
+            const auto rt = emu::resolve_game_runtime(*emu_db_, principal->user.id, **gid, *variant);
             if (!rt) {
                 return problem(ErrorCode::not_found, rt.error());
             }
-            return json_response(bhttp::status::ok, runtime_json(*rt));
+            return json_response(bhttp::status::ok, runtime_json(*key, *rt));
         }
         case api::RouteId::setGameVariantChoice: {
             if (emu_db_ == nullptr) {
                 return problem(ErrorCode::not_found, "moduł emulacji nieaktywny");
             }
-            const auto id_str = m->param("id");
-            const auto gid = id_str ? runtime_game_id(*id_str) : std::nullopt;
+            const auto key = m->param("id");
+            const auto gid = games_->resolve(key ? *key : std::string_view{});
             if (!gid) {
-                return problem(ErrorCode::validation_failed, "id");
+                return problem(gid.error());
+            }
+            if (!*gid) {
+                return problem(ErrorCode::not_found);
             }
             boost::system::error_code ec;
             const auto parsed = boost::json::parse(req.body(), ec);
@@ -939,17 +938,17 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
                 }
                 choice = v->as_int64();
             }
-            const auto res = emu::set_game_variant_choice(*emu_db_, principal->user.id, *gid, choice);
+            const auto res = emu::set_game_variant_choice(*emu_db_, principal->user.id, **gid, choice);
             if (!res) {
                 const bool missing_game = res.error().find("gra nie istnieje") != std::string::npos;
                 return problem(missing_game ? ErrorCode::not_found : ErrorCode::validation_failed,
                                res.error());
             }
-            const auto rt = emu::resolve_game_runtime(*emu_db_, principal->user.id, *gid);
+            const auto rt = emu::resolve_game_runtime(*emu_db_, principal->user.id, **gid);
             if (!rt) {
                 return problem(ErrorCode::internal, rt.error());
             }
-            return json_response(bhttp::status::ok, runtime_json(*rt));
+            return json_response(bhttp::status::ok, runtime_json(*key, *rt));
         }
         case api::RouteId::getMyPreferences: {
             if (emu_db_ == nullptr) {

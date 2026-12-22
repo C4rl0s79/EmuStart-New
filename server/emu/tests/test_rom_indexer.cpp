@@ -1,6 +1,8 @@
 #include "es/common/path.hpp"
 #include "es/srv/emu/rom_indexer.hpp"
 #include "es/srv/emu/rom_rules.hpp"
+#include "es/srv/emu/runtime_service.hpp"
+#include "es/srv/infra/library_store.hpp"
 #include "es/srv/infra/migrations.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -232,4 +234,68 @@ TEST_CASE("6b-4: ta sama sciezka i ten sam plik w drugim korzeniu licza sie raz"
     CHECK(count(db, "SELECT COUNT(*) FROM games WHERE source='emu' AND deleted=0") == 2);
     CHECK(count(db, "SELECT COUNT(*) FROM rom_variants") == 2);
     CHECK(count(db, "SELECT COUNT(*) FROM file_objects") == 2);
+}
+
+TEST_CASE("6b-10a: regiony i jezyki z nazwy, klucz gry", "[fast][server][emu]") {
+    using V = std::vector<std::string>;
+    const auto a = name_locales("Gra (USA, Europe) (En,Fr,Pt-BR) (Rev 1)");
+    CHECK(a.regions == V{"USA", "Europe"});
+    CHECK(a.languages == V{"en", "fr", "pt-BR"});
+    CHECK(name_locales("Gra (Hong Kong)").regions == V{"Hong Kong"});
+    for (const char* none : {"Gra (USA, Beta)", "Gra (Disc 1)", "Gra", "Gra (", "Gra ()", "Gra (Encore)"}) {
+        INFO(none);
+        CHECK(name_locales(none).regions.empty());
+        CHECK(name_locales(none).languages.empty());
+    }
+    CHECK(rom_game_ext_id("snes", "a") == "snes:ca978112ca1bbdca");
+}
+
+TEST_CASE("6b-10a: gra z ROM-u u klienta - migawka, delta, znikniecie i powrot", "[fast][server][emu]") {
+    const Tree t("es-rom-scan-library");
+    t.file("snes/Chrono Trigger (Japan).sfc");
+    t.file("snes/Chrono Trigger (USA).sfc");
+    auto db = fresh_db();
+    const auto systems = catalog();
+    REQUIRE(db.execute("INSERT INTO library_roots(id, kind, path) VALUES(1, 'roms', 'test')").has_value());
+    es::srv::infra::LibraryStore library(db);
+    const auto scan = [&](std::int64_t now) {
+        REQUIRE(scan_rom_root(db, 1, t.dir, systems, now).has_value());
+    };
+
+    scan(1000);
+    const auto first = library.snapshot(0, 10).value();
+    REQUIRE(first.size() == 1);
+    CHECK(first[0].key == "emu:" + rom_game_ext_id("snes", "chrono trigger"));
+    CHECK(first[0].rev > 0);
+
+    // Domyślna wersja konta: Europe, World, USA, Japan — wygrywa USA, choć Japan jest wcześniej w bazie.
+    const auto rt = resolve_game_runtime(db, 1, first[0].id);
+    const auto usa = count(db, "SELECT id FROM rom_variants WHERE name LIKE '%USA%'");
+    REQUIRE(rt.has_value());
+    CHECK(rt->variant_id == usa);
+
+    const auto rev = library.server_rev().value();
+    scan(2000);
+    CHECK(library.server_rev().value() == rev);  // nic nowego dla klientów
+
+    fs::remove_all(t.dir / "snes");
+    scan(3000);
+    CHECK(library.snapshot(0, 10).value().empty());
+    auto delta = library.changes_since(rev, 10).value();
+    REQUIRE(delta.size() == 1);
+    CHECK(delta[0].key == first[0].key);
+    CHECK_FALSE(delta[0].game.has_value());
+
+    t.file("snes/Chrono Trigger (USA).sfc");
+    scan(4000);
+    const auto back = library.snapshot(0, 10).value();
+    REQUIRE(back.size() == 1);
+    CHECK(back[0].id == first[0].id);
+    CHECK(back[0].key == first[0].key);
+
+    // Baza sprzed 6b-10a: gra bez klucza dostaje go przy skanie, bez drugiego wiersza.
+    REQUIRE(db.execute("DELETE FROM game_ext_ids").has_value());
+    scan(5000);
+    CHECK(library.snapshot(0, 10).value().at(0).key == first[0].key);
+    CHECK(count(db, "SELECT COUNT(*) FROM games") == 1);
 }
