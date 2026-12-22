@@ -18,6 +18,20 @@ serwerze. ARCHITECTURE i `open_and_migrate` zakładały WAL.
 Skutek uboczny: plik bazy czytany z innego komputera (udział sieciowy) przy działającym serwerze nie widzi ostatnich
 zmian (pliki `-wal`/`-shm`); kopia zapasowa — przy zatrzymanym serwerze.
 Czego NIE dotyka: schematu, migracji, klienta (już WAL).
+### Plan: 5d-16 — język z plikiem niedostępnym na CDN pomijany, gra gotowa (2026-12-21)
+
+Log po 5d-15: Divinity 2 — `chunk 6b3d78…: HTTP 403 z gog-cdn.gcdn.co` we wszystkich rundach; chunk tylko w depocie
+`de-DE` (`CharacterTemplates.dv2`). Serwer archiwizuje wszystkie języki (GogGui pobierał tylko wybrane, więc tego
+depotu nie dotykał) — gra nigdy by się nie dokończyła. Decyzja użytkownika 2026-12-21: pominąć ten język, gra gotowa;
+nadal archiwizować wszystkie języki.
+- `Fetched::gone`: chunk, na który CDN we wszystkich rundach odpowiadał 403/404.
+- `GogIngest::skip_language`: depoty jednego języka z tym chunkiem pomijane w tej wersji gry, o ile produkt ma inny
+  język; depot wspólny (`*`), zależność albo jedyny język → bez pominięcia (ponowienie jak dotąd). Lista w punkcie
+  kontrolnym `skipped_units`; paczka liczona jeszcze raz bez tych plików.
+- `files.bin`: rekord rodzaju 2 (pominięty) — pozycje plików bez zmian; publikacja pomija jednostkę, log
+  `wersja bez jezyka <kod>`.
+Czego NIE dotyka: liczby połączeń, języków pozostałych depotów, ponownej próby pominiętego języka (przy nowej wersji gry
+pobieranie zaczyna od nowa, więc spróbuje go znowu).
 
 ### Plan: 5d-15 — ponowienie chunka przy odmowie CDN i powód w logu (2026-12-21)
 
