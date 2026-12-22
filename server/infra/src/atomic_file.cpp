@@ -14,7 +14,8 @@
 namespace es::srv::infra::detail {
 
 AtomicWrite write_file_atomic(const std::filesystem::path& file, std::span<const std::uint8_t> bytes,
-                              const std::function<void()>& before_replace) {
+                              const std::function<void()>& before_replace, Durability durability) {
+    const bool flush = durability == Durability::flushed;
     std::random_device rd;
     const std::filesystem::path tmp = file.parent_path() / (file.filename().wstring() + L".tmp-" +
                                                             std::to_wstring(rd()) + std::to_wstring(rd()));
@@ -27,7 +28,7 @@ AtomicWrite write_file_atomic(const std::filesystem::path& file, std::span<const
     const BOOL wrote =
         bytes.size() <= MAXDWORD &&
         WriteFile(h, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr) != FALSE;
-    const BOOL flushed = wrote ? FlushFileBuffers(h) : FALSE;
+    const BOOL flushed = !wrote ? FALSE : flush ? FlushFileBuffers(h) : TRUE;
     CloseHandle(h);
     const auto cleanup = [&] {
         std::error_code ignored;
@@ -45,7 +46,8 @@ AtomicWrite write_file_atomic(const std::filesystem::path& file, std::span<const
         cleanup();
         return AtomicWrite::interrupted;
     }
-    if (MoveFileExW(tmp.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) == FALSE) {
+    if (MoveFileExW(tmp.c_str(), file.c_str(),
+                    MOVEFILE_REPLACE_EXISTING | (flush ? MOVEFILE_WRITE_THROUGH : 0U)) == FALSE) {
         cleanup();
         return AtomicWrite::replace_failed;
     }
