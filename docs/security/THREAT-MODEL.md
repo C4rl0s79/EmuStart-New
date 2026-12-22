@@ -112,7 +112,7 @@ Kolumny: ID | zagrożenie (kategoria STRIDE) | skutek | istniejące zabezpieczen
 
 | ID | Zagrożenie | Skutek | Istniejące | Luka | Wymagane | P |
 |---|---|---|---|---|---|---|
-| T-20 | E: pobranie BIOS-ów/ROM-ów/emulatorów bez `can_emulate` | obejście decyzji E4/E11 (stary błąd `remote.py:319–322`) | `packages.required_perm`, `forbidden` w `/updates/check`, `GET /games/{id}/runtime` (ADR 0004) | autoryzacja musi działać na **każdej** trasie z hashem: `/manifests/{sha256}`, `/packages/{pkg}/index`, chunki, `/media` | jeden punkt kontroli `required_perm` per pakiet, test macierzowy rodzaj pakietu × trasa × uprawnienie (R3-12); `/manifests/{sha}` dozwolony tylko, gdy manifest należy do pakietu, do którego użytkownik ma prawo | W |
+| T-20 | E: pobranie BIOS-ów/ROM-ów/emulatorów bez `can_emulate` (nieaktualne: prawo usunięte decyzją Q3, każde konto może wszystko pobrać; chroni samo logowanie) | obejście decyzji E4/E11 (stary błąd `remote.py:319–322`) | `packages.required_perm`, `forbidden` w `/updates/check`, `GET /games/{id}/runtime` (ADR 0004) | autoryzacja musi działać na **każdej** trasie z hashem: `/manifests/{sha256}`, `/packages/{pkg}/index`, chunki, `/media` | jeden punkt kontroli `required_perm` per pakiet, test macierzowy rodzaj pakietu × trasa × uprawnienie (R3-12); `/manifests/{sha}` dozwolony tylko, gdy manifest należy do pakietu, do którego użytkownik ma prawo | W |
 | T-21 | I: enumeracja katalogów (stary `/v1/bios?dir=`) | wyciek układu dysku | w nowym API brak takiej trasy | – | brak tras listujących katalogi serwera; test ścieżek | N |
 | T-22 | T: path traversal przez parametry (`{sha256}`, `{theme}/{file}`, `{pid}`) | odczyt plików serwera | `safe_rel`; `sha256` budowane z hex (z konwencji) | brak jawnego wymogu | `sha256` walidowane `^[0-9a-f]{64}$` zanim dotkną systemu plików; `file` z `/themes` wyłącznie z indeksu; test traversal | W |
 | T-23 | D: `/updates/check` (≤1000), wielkie `POST` | CPU i pamięć | limit 1000, budżet 50 ms (ARCHITECTURE §10) | brak limitu rozmiaru ciała i walidacji | `body_limit` 256 KB (decyzja użytkownika 2026-11-30, zgodnie z `openapi.yaml`), 1001 pozycji → 422 `validation_failed`, deduplikacja, walidacja hex, rate limit per urządzenie | S |
@@ -181,7 +181,7 @@ Przepływ: klient zapisuje plik kroków, liczy jego SHA-256, uruchamia `es-eleva
 
 | ID | Zagrożenie | Skutek | Istniejące | Luka | Wymagane | P |
 |---|---|---|---|---|---|---|
-| T-57 | I/T: symlink w `rom_roots` (SMB) wskazuje na plik serwera | plik serwera (`secrets.bin`, `tls/`) staje się „ROM-em” i jest serwowany użytkownikom z `can_emulate` | brak | niewymienione | skaner nie podąża za symlinkami/junctionami, ścieżka kanoniczna musi leżeć pod `rom_roots.path`; `rom_roots` nie może nakładać się na `<server_data>` | W |
+| T-57 | I/T: symlink w `rom_roots` (SMB) wskazuje na plik serwera | plik serwera (`secrets.bin`, `tls/`) staje się „ROM-em” i jest serwowany zalogowanym użytkownikom | brak | niewymienione | skaner nie podąża za symlinkami/junctionami, ścieżka kanoniczna musi leżeć pod `rom_roots.path`; `rom_roots` nie może nakładać się na `<server_data>` | W |
 | T-58 | T: DAT XML (XXE, billion laughs), RDB, ogromne pliki | wyczerpanie zasobów, odczyt plików | brak | parser XML nieokreślony | parser z wyłączonymi encjami zewnętrznymi, limit rozmiaru i głębokości (R6-04) | S |
 | T-59 | T/I: BIOS-y bez weryfikacji | uruchamianie obcych plików jako BIOS | MD5 z `.info` RetroArcha pokazane w panelu; do 64 MiB, tylko nazwy z `.info` i `pcsx2/bios` | plik z inną sumą jest wydawany i oznaczony `mismatch` (jak EmustartNXT: inne zrzuty bywają dobre) | zgodą admina jest wybór folderu w panelu lokalnym; BIOS czyta tylko emulator, system go nie uruchamia | S |
 | T-60 | D: pierwszy skan dużych płyt blokuje I/O | niedostępność | 2 wątki I/O, hashowanie w tle (ADR 0005) | – | limit wątków egzekwowany także dla archiwów (libarchive) | N |
@@ -290,7 +290,7 @@ Bez tych poprawek `es-elevate` jest gorszy niż brak pomocnika. Przegląd bezpie
 
 ### 3.11 Prawo `can_emulate` dla BIOS-ów
 
-**Ocena: zaprojektowane poprawnie (`required_perm` per pakiet), ryzyko leży w egzekwowaniu na wszystkich trasach z hashem** (T-20). Stary błąd (`remote.py:319–322`) pokazuje, że brak jednego sprawdzenia unieważnia decyzję. Wymagany test macierzowy generowany z listy tras.
+**Nieaktualne od decyzji Q3 (bez osobnych praw).** Pierwotna **ocena: zaprojektowane poprawnie (`required_perm` per pakiet), ryzyko leży w egzekwowaniu na wszystkich trasach z hashem** (T-20). Stary błąd (`remote.py:319–322`) pokazuje, że brak jednego sprawdzenia unieważnia decyzję. Wymagany test macierzowy generowany z listy tras.
 
 ### 3.12 Opisy HTML z GOG, XSS w QML `Text`
 
@@ -405,7 +405,7 @@ Każdy punkt to test lub sprawdzalny wynik. Tag `[fast]` = `ctest -L fast`; `[ci
 - **R6-07** `[fast]` nakładka konfiguracji: klucz spoza allowlisty, klucz z zakazanej klasy, wartość z `\n`, `\r`, `"`, wartość poza dziedziną (np. ścieżka poza korzeniem, liczba poza zakresem) → odrzucone; polityka wyłącza wbudowane aktualizatory; po wyjściu (także po zabiciu procesu i restarcie klienta) klucze przywrócone.
 - **R6-08** `[fast]` argv: ścieżki w `{rom}`, `{core}`, `{config}`, `{bios_dir}` zawsze bezwzględne; nazwa ROM-u `-batch.chd`/`--config evil` nie jest interpretowana jako opcja; wiele płyt: `.m3u` generowany z `safe_join`.
 - **R6-09** `[fast]` skaner ROM: symlink/junction w `rom_roots` wskazujący na `<server_data>/secrets.bin` nie tworzy pliku w bibliotece; dodanie `rom_roots` nakładającego się na `<server_data>` → odmowa.
-- **R6-10** `[fast]` BIOS: dostęp bez `can_emulate` → 403 na każdej trasie (R3-12 obejmuje `bios_set`); brak trasy listującej katalogi.
+- **R6-10** `[fast]` BIOS: dostęp bez logowania → 401 na każdej trasie (prawo `can_emulate` usunięte decyzją Q3); dla klientów brak trasy listującej katalogi.
 - **R6-11** `[fast]` zmiana nazwy ROM-u zachowuje `game_id` (ADR 0005), a atakujący nie może przez nazwę pliku przejąć tożsamości innej gry (kolizja `name` nie nadpisuje silniejszej tożsamości).
 - **R6-12** `[ręcznie]` obowiązkowy przegląd bezpieczeństwa Etapu 6b.
 
@@ -443,7 +443,7 @@ Serwer loguje się do konta GOG i automatycznie, cyklicznie pobiera gry i ich ak
 ### 5.2 Dystrybucja BIOS-ów i ROM-ów (E3, E4)
 
 Serwer przechowuje i przesyła przez sieć BIOS-y (w tym Kickstarty Amigi), ROM-y i obrazy płyt, chronione prawem autorskim. Skutki:
-- Przesyłanie ich do urządzeń **ma być ograniczone do kont z prawem `can_emulate`** (E11), ale to ograniczenie techniczne, nie prawne: nie sprawdza, czy właściciel konta legalnie posiada oryginał.
+- Przesyłanie ich do urządzeń **wymaga konta** (osobne prawo `can_emulate` usunięte decyzją Q3), ale to ograniczenie techniczne, nie prawne: nie sprawdza, czy właściciel konta legalnie posiada oryginał.
 - Pliki na serwerze mogą zostać udostępnione osobom trzecim (konta rodziny, znajomi, współdzielone węzły Tailscale) lub wyciec (T-57, T-82). W wielu jurysdykcjach to naruszenie praw autorskich po stronie osoby udostępniającej, nie tylko pobierającej.
 - Decyzja E4 **nadpisuje** rekomendację audytu (`AUDYT-EMULATORY.md` §11: „1.0 nie dystrybuuje BIOS-ów”). Jest to świadome odejście od zaleceń.
 - Brak weryfikacji legalności ROM-ów jest stanem zamierzonym (jak w starym systemie).

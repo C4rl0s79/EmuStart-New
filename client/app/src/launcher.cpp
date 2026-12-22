@@ -392,6 +392,41 @@ ClientResult<PlayResult> Launcher::run(const std::string& game_id, const fs::pat
     return PlayResult{*id, started, ended};
 }
 
+ClientResult<void> Launcher::remember(const std::string& game_id, const RememberedGame& game) {
+    boost::json::object o{{"details", game.details}};
+    if (game.runtime) {
+        o["runtime"] = api::to_json(*game.runtime);
+    }
+    auto s = db_->prepare("INSERT OR REPLACE INTO settings(key, value) VALUES (?1, ?2)");
+    if (!s || !s->bind_text(1, "offline_game:" + game_id) || !s->bind_text(2, boost::json::serialize(o)) ||
+        !s->step()) {
+        return fail(ClientErrc::storage, "baza klienta: dane gry");
+    }
+    return {};
+}
+
+std::optional<Launcher::RememberedGame> Launcher::remembered(const std::string& game_id) {
+    auto s = db_->prepare("SELECT value FROM settings WHERE key = ?1");
+    if (!s || !s->bind_text(1, "offline_game:" + game_id)) {
+        return std::nullopt;
+    }
+    const auto row = s->step();
+    if (!row || !*row) {
+        return std::nullopt;
+    }
+    boost::system::error_code ec;
+    const auto v = boost::json::parse(s->column_text(0), ec);
+    if (ec || !v.is_object()) {
+        return std::nullopt;
+    }
+    RememberedGame out{text(v.as_object(), "details"), std::nullopt};
+    if (auto rt = api::parse_runtime_resolution(text(v.as_object(), "runtime"));
+        rt && rt->game_id == game_id) {
+        out.runtime = std::move(*rt);
+    }
+    return out;
+}
+
 ClientResult<std::string> Launcher::save_account() {
     if (std::string login = session_->login(); !login.empty()) {
         auto s = db_->prepare("INSERT OR REPLACE INTO settings(key, value) VALUES ('save_account', ?1)");
@@ -588,6 +623,9 @@ ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtim
 }
 
 ClientResult<std::size_t> Launcher::upload_sessions() {
+    if (session_->offline()) {
+        return fail(ClientErrc::network, "serwer nie odpowiada");  // sesje zostają w bazie
+    }
     std::size_t total = 0;
     for (;;) {
         auto batch = log_.pending(api::kMaxPlaySessions);

@@ -5,6 +5,27 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 6b-13 — audyt Etapu 6 (2026-12-22)
+
+Poprawki potwierdzonych usterek (raport: `docs/security/PRZEGLAD-ETAP6.md`):
+
+- **Granie bez serwera (ADR 0018):** każde otwarcie gry wymagało serwera, więc zainstalowana gra — GOG i z ROM-u — nie
+  startowała bez połączenia. Klient zapamiętuje ostatnie dane otwartej gry i używa ich tylko przy błędzie sieci.
+- **Domyślna wersja to najnowsza rewizja (ADR 0021):** przy tym samym regionie i języku wygrywał plik dodany wcześniej.
+- **Zainstalowana wersja gry zostaje:** lepsza wersja dodana do kolekcji zmieniała wersję domyślną, więc zainstalowana gra
+  wyglądała na niezainstalowaną i miała puste zapisy. Wybór konta nadal ma pierwszeństwo.
+- **Klient nie zacina się bez serwera:** pytanie wyłączonego serwera trwa ok. 30 s na adres, a klient ponawiał je co 30 s
+  na wątku, który obsługuje GRAJ. Teraz pamięta brak odpowiedzi (5 minut), próby rzadsze (30 s → 5 min), reszta po
+  połączeniu.
+- **Odinstalowanie usuwa wszystkie wersje ROM-u tej gry**, także tę, której serwer już nie wskazuje.
+- Wydanie emulatora z innym skrótem niż zapisany trafia do dziennika zdarzeń (R6-05).
+- Usunięty nieużywany parser DAT (`dat_index`, wypisany w 6b-5); model zagrożeń bez prawa `can_emulate` (decyzja Q3).
+
+**Nie zmieniam:** kontraktu API, schematu baz, instalacji gier bez serwera.
+
+**Wykonanie (2026-12-22):** jak w planie; `ctest -L fast` 805/805. Granie bez serwera sprawdzone testem z zatrzymanym
+es-server i programem udającym grę lub emulator, nie z prawdziwym emulatorem ani w działającym oknie klienta.
+
 ### Plan: 6b-12 — adaptery emulatorów i sesja gry (2026-12-22)
 
 Różnice EmustartNXT ↔ EmuStart-New (`ingame.py`):

@@ -171,6 +171,8 @@ ClientResult<infra::DeviceIdentity> enroll(const EnrollTarget& target, const Cre
     return fail(ClientErrc::expired, "zgłoszenie wygasło");
 }
 
+constexpr auto kOffline = std::chrono::minutes(5);
+
 // Odpowiedzi sesji to także chunki (do 32 MiB) i dokumenty (do 256 MiB); domyślne 16 MiB `es_net` by je
 // odrzuciło.
 namespace {
@@ -185,6 +187,21 @@ Session::Session(infra::DeviceIdentity identity, const net::HttpsOptions& http, 
       http_(client_for(identity_.endpoints, identity_.spki_sha256, identity_.host, session_http(http))),
       clock_(clock ? std::move(clock) : Clock([] { return std::chrono::steady_clock::now(); })) {}
 
+net::NetResult<net::Response> Session::ask(const net::Request& request) {
+    auto res = http_.send(request);
+    if (res) {
+        unreachable_at_ = std::chrono::steady_clock::time_point{};
+    } else if (res.error().code == net::NetErrc::unreachable || res.error().code == net::NetErrc::timeout) {
+        unreachable_at_ = clock_();
+    }
+    return res;
+}
+
+bool Session::offline() const {
+    const auto at = unreachable_at_.load();
+    return at != std::chrono::steady_clock::time_point{} && clock_() - at < kOffline;
+}
+
 ClientResult<std::string> Session::refresh(const std::optional<std::string>& seen) {
     const std::lock_guard lock(token_mu_);
     if (seen && token_ && !crypto::ct_equal(*token_, *seen) && clock_() < renew_at_) {
@@ -194,8 +211,7 @@ ClientResult<std::string> Session::refresh(const std::optional<std::string>& see
 }
 
 ClientResult<std::string> Session::refresh_locked() {
-    const auto res =
-        http_.send(post("/api/v1/auth/token", api::to_json(api::TokenRequest{identity_.device_token})));
+    const auto res = ask(post("/api/v1/auth/token", api::to_json(api::TokenRequest{identity_.device_token})));
     if (!res) {
         return from_net(res.error());
     }
@@ -235,7 +251,7 @@ ClientResult<net::Response> Session::send(net::Request request) {
         }
         rejected = *token;
         request.bearer = std::move(*token);
-        auto res = http_.send(request);
+        auto res = ask(request);
         if (!res) {
             return from_net(res.error());
         }

@@ -102,6 +102,7 @@ private:
     void endSession();
     void publishSettings();
     void pollPending();
+    void catchUp();
     void runScheduler(bool force);
     [[nodiscard]] std::optional<cli::app::GameView> view(const QString& gameId);
     void runJob(const QString& title, const QString& gameId,
@@ -148,6 +149,8 @@ private:
     QTimer* pending_ = nullptr;
     std::optional<std::int64_t> published_rev_;
     std::chrono::steady_clock::time_point next_connect_{};
+    std::chrono::seconds reconnect_{30};  // rośnie po nieudanych próbach
+    bool catch_up_ = false;               // start bez serwera: zaległości po połączeniu
     QTimer* pump_ = nullptr;
     std::atomic<bool> cancel_{false};
     std::atomic<int> waiting_{0};

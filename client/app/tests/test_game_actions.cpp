@@ -526,3 +526,30 @@ TEST_CASE("GameActions 5c-43: repair wypelnia pelne GogInstallInfo dla przerwane
     CHECK(fs::exists(ini));
     CHECK(read_file(ini).find("ok") != std::string::npos);
 }
+
+TEST_CASE("6b-13: zainstalowana gra GOG startuje bez serwera", "[fast][client]") {
+    Fixture f;
+    fs::create_directories(f.dir.path / "klient" / "data");
+    const std::string info = boost::json::serialize(
+        boost::json::object{{"playTasks", boost::json::array{boost::json::object{{"name", "Gra"},
+                                                                                 {"path", "game.exe"},
+                                                                                 {"category", "game"},
+                                                                                 {"isPrimary", true},
+                                                                                 {"type", "FileTask"}}}}});
+    publish(f, {{"game.exe", {read_file(ES_LAUNCH_PROBE)}}, {"goggame-7.info", {info}}}, "1");
+    const auto game_id = add_game(f, "Gra testowa", std::string("7"));
+    Client c(f);
+    auto v = c.actions.view(game_id);
+    REQUIRE_OK(v);
+    REQUIRE_OK(c.actions.install(*v));
+    CHECK_FALSE(c.session.offline());
+    f.admin.reset();
+    f.server.reset();
+    v = c.actions.view(game_id);
+    REQUIRE_OK(v);
+    CHECK(c.session.offline());
+    CHECK(v->details.title == "Gra testowa");
+    CHECK(v->state == app::PackageState::installed);
+    REQUIRE_OK(c.actions.play(*v));
+    REQUIRE_OK(c.actions.uninstall(*v));
+}

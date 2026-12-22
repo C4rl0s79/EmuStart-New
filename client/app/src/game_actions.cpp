@@ -177,16 +177,25 @@ ClientResult<GameView> GameActions::view(const std::string& game_id) {
     if (!api::valid_game_key(game_id)) {
         return fail(ClientErrc::protocol, "szczegóły gry: niepoprawny klucz gry");
     }
-    auto res = session_->send(
-        net::Request{boost::beast::http::verb::get, "/api/v1/games/" + game_id, {}, std::nullopt});
-    if (!res) {
+    // Bez serwera: ostatnie dane tej gry, żeby zainstalowana dała się uruchomić (ADR 0018).
+    std::optional<Launcher::RememberedGame> offline;
+    const auto remembered = [&](const ClientError& e) {
+        offline = e.code == ClientErrc::network ? launcher_->remembered(game_id) : std::nullopt;
+        return offline.has_value();
+    };
+    ClientResult<net::Response> res = fail(ClientErrc::network, "serwer nie odpowiada");
+    if (!session_->offline() || !remembered(res.error())) {
+        res = session_->send(
+            net::Request{boost::beast::http::verb::get, "/api/v1/games/" + game_id, {}, std::nullopt});
+    }
+    if (!res && !remembered(res.error())) {
         return std::unexpected(std::move(res.error()));
     }
-    if (res->result_int() != 200) {
+    if (res && res->result_int() != 200) {
         return fail(ClientErrc::protocol,
                     "szczegóły gry: serwer odpowiedział " + std::to_string(res->result_int()));
     }
-    auto details = api::parse_game_details(res->body());
+    auto details = api::parse_game_details(offline ? offline->details : res->body());
     if (!details) {
         return fail(ClientErrc::protocol, "szczegóły gry: odpowiedź spoza kontraktu");
     }
@@ -199,7 +208,15 @@ ClientResult<GameView> GameActions::view(const std::string& game_id) {
         v.package = "gog:" + *v.details.ext->gog_product_id;
     }
     if (v.details.source == api::GameSource::emu) {
-        if (auto rt = provisioner_->resolve(game_id)) {
+        auto rt = offline ? ClientResult<api::RuntimeResolution>(std::unexpected(res.error()))
+                          : provisioner_->resolve(game_id);
+        if (!rt && !offline) {
+            [[maybe_unused]] const bool found = remembered(rt.error());
+        }
+        if (!rt && offline && offline->runtime) {
+            rt = *offline->runtime;
+        }
+        if (rt) {
             v.package = rt->rom;
             v.runtime = std::move(*rt);
         } else if (rt.error().code != ClientErrc::protocol) {
@@ -211,6 +228,10 @@ ClientResult<GameView> GameActions::view(const std::string& game_id) {
                 v.package = (*b)->rom;
             }
         }
+    }
+    if (!offline) {
+        // Nieudany zapis odbiera tylko granie bez serwera; otwarta gra działa.
+        [[maybe_unused]] const auto kept = launcher_->remember(game_id, {res->body(), v.runtime});
     }
     // Sam stan ze wpisu w bazie: manifest instalacji dużej gry (MB) czytają dopiero akcje, które go
     // potrzebują.
@@ -236,8 +257,9 @@ ClientResult<GameView> GameActions::view(const std::string& game_id) {
     }
     // Wybór języków tylko przed instalacją; brak indeksu (serwer bez wersji) = bez wyboru, błąd pokaże
     // instalacja. DLC przed instalacją (wszystkie zaznaczone) i po niej (zaznaczone z zapisu).
-    if (v.package && (v.state == PackageState::none ||
-                      (v.state == PackageState::installed && v.package->starts_with("gog:")))) {
+    if (!offline && v.package &&
+        (v.state == PackageState::none ||
+         (v.state == PackageState::installed && v.package->starts_with("gog:")))) {
         if (auto index = installer_->index_of(*v.package); index) {
             if (auto langs = index_languages(*index); langs.size() > 1 && v.state == PackageState::none) {
                 v.languages = std::move(langs);
@@ -277,7 +299,7 @@ ClientResult<GameView> GameActions::view(const std::string& game_id) {
                 v.extras_dir = dir / "extras";
             }
         }
-        if (!v.extras_installed) {
+        if (!v.extras_installed && !offline) {
             if (auto index = installer_->index_of(extras)) {
                 v.extras = extras;
                 for (const manifest::IndexUnit& u : index->units) {
@@ -285,7 +307,7 @@ ClientResult<GameView> GameActions::view(const std::string& game_id) {
                 }
             }
         }
-        if (v.extras) {
+        if (v.extras && !offline) {
             if (auto files = installer_->available_files(extras)) {
                 for (const manifest::File& f : *files) {
                     const auto k = manifest::fold_path(f.path);
@@ -660,10 +682,7 @@ ClientResult<void> GameActions::uninstall(const GameView& game, bool keep_extras
         }
     }
     if (!pkg->starts_with("gog:")) {
-        if (auto r = installer_->uninstall(*pkg); !r) {
-            return r;
-        }
-        return provisioner_->forget(game.details.id);
+        return provisioner_->uninstall_game(game.details.id, *pkg);
     }
     auto installed = installer_->installed(*pkg);
     if (!installed) {

@@ -1,6 +1,7 @@
 #include "es/srv/emu/release_verifier.hpp"
 
 #include "es/crypto/ct.hpp"
+#include "es/srv/infra/audit_store.hpp"
 
 #include <algorithm>
 #include <array>
@@ -188,6 +189,9 @@ std::expected<std::int64_t, std::string> record_emulator_release(db::Database& d
                 if (rej && rej->bind_int(1, id)) {
                     [[maybe_unused]] const auto r = rej->step();
                 }
+                [[maybe_unused]] const auto logged = infra::AuditStore(db).record(
+                    infra::AuditEntry{now_ms, "system", "emulator.hash_changed", std::nullopt, std::nullopt,
+                                      rec.emulator_id + " " + rec.version});
                 return std::unexpected("T-26: niezgodny SHA-256 dla istniejącej wersji " + rec.version);
             }
             return id;

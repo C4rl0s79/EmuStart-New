@@ -8,6 +8,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <windows.h>
 
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 
@@ -211,6 +212,26 @@ TEST_CASE("6b-4: gry jak w NXT - cue+bin, m3u, plyty bez m3u, gra-katalog, tluma
     const auto before = count(db, "SELECT SUM(id) FROM rom_variants");
     REQUIRE(scan_rom_root(db, 1, t.dir, systems, 2000).has_value());
     CHECK(count(db, "SELECT SUM(id) FROM rom_variants") == before);
+}
+
+TEST_CASE("6b-13 R6-09: dowiazanie w korzeniu ROM nie wprowadza plikow spoza niego", "[fast][server][emu]") {
+    const Tree secret("es-rom-scan-secret");
+    secret.file("tajne.sfc", "dane serwera");
+    const Tree t("es-rom-scan-junction");
+    t.file("snes/Gra (USA).sfc", "x");
+    const std::string cmd =
+        "mklink /J \"" + (t.dir / "snes" / "link").string() + "\" \"" + secret.dir.string() + "\" >nul";
+    REQUIRE(std::system(cmd.c_str()) == 0);  // NOLINT(cert-env33-c): test tworzy junction narzędziem systemu
+    auto db = fresh_db();
+    auto ins = db.prepare("INSERT INTO library_roots(id, kind, path) VALUES(1, 'roms', ?1)");
+    REQUIRE(ins->bind_text(1, es::common::utf8_of(t.dir)).has_value());
+    REQUIRE(ins->step().has_value());
+    const auto s = scan_rom_root(db, 1, t.dir, catalog(), 1000);
+    REQUIRE(s.has_value());
+    CHECK(s->paths_seen == 1);
+    CHECK(s->skipped_reparse == 1);
+    CHECK(count(db, "SELECT COUNT(*) FROM games WHERE source='emu' AND deleted=0") == 1);
+    fs::remove(t.dir / "snes" / "link");
 }
 
 TEST_CASE("6b-4: ta sama sciezka i ten sam plik w drugim korzeniu licza sie raz", "[fast][server][emu]") {

@@ -5,7 +5,6 @@ es_add_library(es_srv_emu
     src/arcade_index.cpp
     src/bios_store.cpp
     src/catalogs.cpp
-    src/dat_index.cpp
     src/emu_package.cpp
     src/emu_check.cpp
     src/emulator_admin.cpp
@@ -28,7 +27,6 @@ es_add_library(es_srv_emu
   TEST_SOURCES
     tests/test_arcade_index.cpp
     tests/test_catalogs.cpp
-    tests/test_dat_index.cpp
     tests/test_emu_package.cpp
     tests/test_emulator_admin.cpp
     tests/test_bios.cpp

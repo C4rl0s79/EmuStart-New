@@ -62,6 +62,7 @@ QString describe(const app::ClientError& e) {
 }
 
 constexpr auto kReconnect = std::chrono::seconds(30);
+constexpr auto kReconnectMax = std::chrono::minutes(5);
 
 }  // namespace
 
@@ -182,7 +183,8 @@ void ClientCore::openSession() {
     scheduler_ = std::make_unique<app::UpdateScheduler>(*installer_, *updates_);
     approvals_ = std::make_unique<app::DeviceApprovals>(*session_);
     (void)installer_->recover();  // dziennik aktualizacji po awarii
-    if (auto synced = sync_->sync(); !synced) {
+    auto synced = sync_->sync();
+    if (!synced) {
         emit phaseChanged(QStringLiteral("offline"), describe(synced.error()));
     } else {
         emit phaseChanged(QStringLiteral("ready"), {});
@@ -190,14 +192,15 @@ void ClientCore::openSession() {
     // Wymuszone: pierwsza publikacja (przed sesją) była bez okładek, a rewizja zwykle się nie zmienia; z tego
     // samego powodu pobieranie grafik trzeba uruchomić jawnie.
     publishLibrary(true);
-    syncMedia();
+    reconnect_ = kReconnect;
     pump_->start();
     hourly_->start();
-    runScheduler(false);  // przy starcie, jeśli zaległe
-    startRuntime();
     admin_ = true;  // nowe urządzenie może należeć do administratora
     pending_->start();
-    pollPending();
+    catch_up_ = !synced;
+    if (synced) {
+        catchUp();
+    }
 }
 
 void ClientCore::publishSettings() {
@@ -269,7 +272,7 @@ void ClientCore::checkUpdatesNow() {
 }
 
 void ClientCore::pollPending() {
-    if (!approvals_ || !admin_) {
+    if (!approvals_ || !admin_ || session_->offline()) {  // pytanie wyłączonego serwera blokuje wątek
         return;
     }
     auto list = approvals_->list();
@@ -480,6 +483,15 @@ void ClientCore::runtimeSlice() {
     QTimer::singleShot(0, this, &ClientCore::runtimeSlice);
 }
 
+// Zaległości wobec serwera; bez połączenia czekają na nie do `pumpEvents`, bo każde pytanie blokuje wątek.
+void ClientCore::catchUp() {
+    catch_up_ = false;
+    syncMedia();
+    runScheduler(false);  // przy starcie, jeśli zaległe
+    startRuntime();
+    pollPending();
+}
+
 void ClientCore::pumpEvents() {
     if (!session_) {
         return;
@@ -488,21 +500,26 @@ void ClientCore::pumpEvents() {
         if (std::chrono::steady_clock::now() < next_connect_) {
             return;
         }
-        next_connect_ = std::chrono::steady_clock::now() + kReconnect;
         const auto& id = session_->identity();
         std::vector<net::Endpoint> eps;
         for (const auto& e : id.endpoints) {
             eps.push_back({e.host, e.port});
         }
         auto token = session_->access_token();
-        if (!token) {
-            return;
-        }
         auto ev = std::make_unique<net::EventsClient>(std::move(eps), id.spki_sha256, id.host);
-        if (!ev->connect(*token)) {
+        if (!token || !ev->connect(*token)) {
+            // Od końca próby: nieudana trwa dziesiątki sekund, a na tym samym wątku czekają polecenia gracza.
+            next_connect_ = std::chrono::steady_clock::now() + reconnect_;
+            reconnect_ = std::min<std::chrono::seconds>(reconnect_ * 2, kReconnectMax);
             return;
         }
         events_ = std::move(ev);
+        reconnect_ = kReconnect;
+        next_connect_ = std::chrono::steady_clock::now() + kReconnect;
+        if (catch_up_) {
+            emit phaseChanged(QStringLiteral("ready"), {});
+            catchUp();
+        }
     }
     // Kilka ramek na takt, bez czekania: wątek roboczy obsługuje też polecenia z UI.
     for (int i = 0; i < 16; ++i) {
