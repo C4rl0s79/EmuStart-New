@@ -1,10 +1,13 @@
 #include "es/srv/emu/emulator_admin.hpp"
 
+#include "es/common/path.hpp"
 #include "es/crypto/hex.hpp"
+#include "es/srv/emu/bios_store.hpp"
 #include "es/srv/emu/emu_check.hpp"
 #include "es/srv/emu/release_source.hpp"
 #include "es/srv/emu/release_verifier.hpp"
 #include "es/srv/infra/audit_store.hpp"
+#include "es/srv/infra/library_root_store.hpp"
 
 #include <algorithm>
 #include <span>
@@ -198,6 +201,49 @@ app::AdminResult<void> EmulatorAdmin::update_core(std::string_view core, std::st
     const std::string target = "core:" + std::string(core);
     if (!jobs_->enqueue(api::ServerJobKind::emu_check, target, 0, now_(), now_()) ||
         !audit(actor, "emulator.update_core", target)) {
+        return err(ErrorCode::internal);
+    }
+    return {};
+}
+
+app::AdminResult<api::AdminBios> EmulatorAdmin::bios() {
+    const auto folder = bios_folder(*db_);
+    const auto items = bios_items(*db_, *store_, *catalog_);
+    if (!folder || !items) {
+        return err(ErrorCode::internal);
+    }
+    api::AdminBios out;
+    if (*folder) {
+        out.folder = common::utf8_of(**folder);
+    }
+    for (const BiosItem& x : *items) {
+        api::AdminBiosItem i;
+        i.path = x.file.path;
+        i.required = x.file.required;
+        i.used_by = x.used_by;
+        if (x.size) {
+            i.size = static_cast<std::int64_t>(*x.size);
+            i.state = !x.md5_ok   ? api::BiosVerification::unverified
+                      : *x.md5_ok ? api::BiosVerification::verified
+                                  : api::BiosVerification::mismatch;
+        }
+        out.items.push_back(std::move(i));
+    }
+    return out;
+}
+
+app::AdminResult<void> EmulatorAdmin::set_bios(const api::GogExtrasFolder& req, std::string_view actor) {
+    std::optional<std::string> path;
+    if (req.path) {
+        const auto dir = infra::check_root_dir(common::path_of(*req.path));
+        if (!dir) {
+            return err(ErrorCode::invalid_path);
+        }
+        path = common::utf8_of(*dir);
+    }
+    if (!set_bios_folder(*db_, path) ||
+        !jobs_->enqueue(api::ServerJobKind::emu_ingest, "", 0, now_(), now_()) ||
+        !audit(actor, "bios.folder", path ? "set" : "cleared")) {
         return err(ErrorCode::internal);
     }
     return {};

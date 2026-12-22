@@ -97,6 +97,10 @@ public:
                                                     std::string_view action);
     [[nodiscard]] AdminResult<void> update_core(const std::string& core);
 
+    // BIOS-y (6b-9b): folder na serwerze i stan potrzebnych plików.
+    [[nodiscard]] AdminResult<api::AdminBios> bios();
+    [[nodiscard]] AdminResult<void> set_bios_folder(std::optional<std::string> path);
+
     // Kanał zdarzeń w nowym połączeniu (to połączenie zostaje dla wywołań).
     [[nodiscard]] AdminResult<srv::admin_ipc::PipeClient::Events> open_events();
 

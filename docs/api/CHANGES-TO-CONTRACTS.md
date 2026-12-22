@@ -61,7 +61,7 @@ Zamień w tabeli zdarzeń:
 | `GET /admin/devices/{id}` | wgląd w `device_installs` i `device_jobs` (ADR 0002: raporty „do wglądu administratora”) |
 | `DELETE /admin/gog/account` | odłączenie lub zmiana konta GOG |
 | `POST /admin/emulators/{id}/releases/{rid}/reject`, `POST /admin/emulators/cores/{core}/update` | odrzucenie wydania `pending_approval`; nowsza wersja rdzenia z polityką `manual` (6b-9a) |
-| `DELETE /admin/bios/{sha256}` | usunięcie błędnego pliku |
+| `PUT /admin/bios/folder` | folder BIOS-ów na serwerze zamiast wgrywania plików (6b-9b, jak EmustartNXT) |
 | `POST /admin/jobs/{id}/{action}` | pauza, wznowienie, anulowanie, ponowienie zadań |
 | `GET /admin/secrets`, `DELETE /admin/secrets/{name}` | stan „ustawiony/nieustawiony” bez wartości |
 | `PUT /admin/themes/{id}`, `DELETE /admin/themes/{id}` (odłożone, ADR 0008) | brak ścieżki dostarczenia motywu (pytanie Q5) |
@@ -70,7 +70,7 @@ Rozwinięcie skrótów z indeksu (bez zmiany znaczenia):
 - `/admin/users` = `GET`, `POST`, `PATCH/DELETE /{id}`;
 - `/admin/rom-roots` = `GET`, `POST`, `PATCH/DELETE /{id}`;
 - `/admin/dats` = `GET`, `POST` (upload), `DELETE /{id}`;
-- `/admin/bios` = `GET`, `POST` (upload);
+- `/admin/bios` = `GET` (stan plików), `PUT /admin/bios/folder` (6b-9b);
 - `/admin/media/{game_id}` = `GET`, `PATCH`, `POST /{kind}` (upload);
 - `/admin/descriptions/{game_id}` = `GET`, `PUT`;
 - `/admin/extras/{pid}` = `GET`, `PATCH`;

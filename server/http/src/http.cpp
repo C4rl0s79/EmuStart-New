@@ -1475,6 +1475,20 @@ Response AdminDispatcher::handle(const Request& req, std::string_view actor) {
         return reply(emulators_->list(),
                      [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });
     }
+    if (emulators_ != nullptr && is(bhttp::verb::get, {"bios"})) {
+        return reply(emulators_->bios(),
+                     [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });
+    }
+    if (emulators_ != nullptr && is(bhttp::verb::put, {"bios", "folder"})) {
+        if (auto bad = body_ok(4096)) {
+            return std::move(*bad);
+        }
+        const auto body = api::parse_gog_extras_folder(req.body());  // ta sama treść: {"path": ... | null}
+        if (!body) {
+            return from_parse(body);
+        }
+        return reply_void(emulators_->set_bios(*body, actor));
+    }
     if (emulators_ != nullptr && is(bhttp::verb::post, {"emulators", "cores", "*", "update"})) {
         if (auto bad = body_ok(0)) {
             return std::move(*bad);

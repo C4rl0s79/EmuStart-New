@@ -183,7 +183,7 @@ Przepływ: klient zapisuje plik kroków, liczy jego SHA-256, uruchamia `es-eleva
 |---|---|---|---|---|---|---|
 | T-57 | I/T: symlink w `rom_roots` (SMB) wskazuje na plik serwera | plik serwera (`secrets.bin`, `tls/`) staje się „ROM-em” i jest serwowany użytkownikom z `can_emulate` | brak | niewymienione | skaner nie podąża za symlinkami/junctionami, ścieżka kanoniczna musi leżeć pod `rom_roots.path`; `rom_roots` nie może nakładać się na `<server_data>` | W |
 | T-58 | T: DAT XML (XXE, billion laughs), RDB, ogromne pliki | wyczerpanie zasobów, odczyt plików | brak | parser XML nieokreślony | parser z wyłączonymi encjami zewnętrznymi, limit rozmiaru i głębokości (R6-04) | S |
-| T-59 | T/I: BIOS-y bez weryfikacji | uruchamianie obcych plików jako BIOS | `bios_files` z md5, `bios_requirements`, `can_emulate` | – | przy wczytaniu md5 vs `bios_requirements`; plik niezgodny = `verified='unknown'`, niedystrybuowany bez zgody admina | S |
+| T-59 | T/I: BIOS-y bez weryfikacji | uruchamianie obcych plików jako BIOS | MD5 z `.info` RetroArcha pokazane w panelu; do 64 MiB, tylko nazwy z `.info` i `pcsx2/bios` | plik z inną sumą jest wydawany i oznaczony `mismatch` (jak EmustartNXT: inne zrzuty bywają dobre) | zgodą admina jest wybór folderu w panelu lokalnym; BIOS czyta tylko emulator, system go nie uruchamia | S |
 | T-60 | D: pierwszy skan dużych płyt blokuje I/O | niedostępność | 2 wątki I/O, hashowanie w tle (ADR 0005) | – | limit wątków egzekwowany także dla archiwów (libarchive) | N |
 
 ### 2.10 Panel administratora (ekrany w kliencie) i opisy/motywy

@@ -1032,80 +1032,42 @@ paths:
     get:
       operationId: adminGetBios
       tags: [admin-emulation]
-      summary: Wymagania BIOS-ów per system i wgrane pliki
+      summary: Folder BIOS-ów i pliki potrzebne emulatorom biblioteki, ze stanem
       x-es-requires: {auth: local}
-      x-es-errors: [unauthorized, forbidden, validation_failed, rate_limited]
-      parameters:
-        - name: system_id
-          in: query
-          required: false
-          schema: {$ref: 'openapi.yaml#/components/schemas/SystemId'}
+      x-es-errors: [unauthorized, forbidden, rate_limited]
       responses:
         '200':
           description: OK
           content:
             application/json:
-              schema: {$ref: 'openapi.yaml#/components/schemas/BiosOverview'}
+              schema: {$ref: 'openapi.yaml#/components/schemas/AdminBios'}
         '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
         '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
-        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
         '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
         '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
-    post:
-      operationId: adminUploadBios
+
+  /admin/bios/folder:
+    put:
+      operationId: adminSetBiosFolder
       tags: [admin-emulation]
-      summary: Wgranie pliku BIOS lub Kickstartu (treść żądania)
+      summary: Folder BIOS-ów na dysku serwera (układ folderu system RetroArcha)
       description: >-
-        name to ścieżka względna w pakiecie bios:{set} (RelPath, ≤ 4 segmenty, np. dc/dc_boot.bin), nie ścieżka z dysku.
-        Serwer liczy SHA-256, MD5, CRC32 i porównuje z bios_requirements. Ten sam name w systemie z inną treścią → 409
-        (najpierw DELETE). Zmiana tworzy nową wersję pakietu bios:{set}; klienci dowiadują się przez /updates/check.
+        path = null → brak folderu. Serwer tylko czyta pliki; kolejkuje emu_ingest, które odświeża pakiet bios:all.
+        Pusty albo niedostępny folder nie usuwa pakietu u klientów.
       x-es-requires: {auth: local}
-      x-es-max-body: 67108864
-      x-es-errors: [unauthorized, forbidden, bad_request, validation_failed, invalid_path, conflict, limit_exceeded, insufficient_space, rate_limited]
-      parameters:
-        - name: name
-          in: query
-          required: true
-          schema: {$ref: 'openapi.yaml#/components/schemas/RelPathShort'}
-        - name: system_id
-          in: query
-          required: false
-          schema: {$ref: 'openapi.yaml#/components/schemas/SystemId'}
+      x-es-max-body: 4096
+      x-es-errors: [unauthorized, forbidden, bad_request, validation_failed, invalid_path, limit_exceeded, rate_limited]
       requestBody:
         required: true
         content:
-          application/octet-stream:
-            schema: {type: string, contentMediaType: application/octet-stream}
+          application/json:
+            schema: {$ref: 'openapi.yaml#/components/schemas/GogExtrasFolder'}
       responses:
-        '201':
-          description: Dodano.
-          content:
-            application/json:
-              schema: {$ref: 'openapi.yaml#/components/schemas/BiosFile'}
+        '204': {description: Zapisano.}
         '400': {$ref: 'openapi.yaml#/components/responses/BadRequest'}
         '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
         '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
-        '409': {$ref: 'openapi.yaml#/components/responses/Conflict'}
         '413': {$ref: 'openapi.yaml#/components/responses/PayloadTooLarge'}
-        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
-        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
-        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
-        '507': {$ref: 'openapi.yaml#/components/responses/InsufficientStorage'}
-
-  /admin/bios/{sha256}:
-    delete:
-      operationId: adminDeleteBios
-      tags: [admin-emulation]
-      summary: Usunięcie pliku BIOS
-      x-es-requires: {auth: local}
-      x-es-errors: [unauthorized, forbidden, not_found, validation_failed, rate_limited]
-      parameters:
-        - $ref: 'openapi.yaml#/components/parameters/Sha256Path'
-      responses:
-        '204': {description: Usunięto.}
-        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
-        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
-        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
         '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
         '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
         '500': {$ref: 'openapi.yaml#/components/responses/Internal'}

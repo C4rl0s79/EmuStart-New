@@ -30,4 +30,10 @@ namespace es::srv::emu {
     const EmulatorCatalog& catalog, const std::filesystem::path& dir, const std::filesystem::path& work,
     const NeededItem& item, std::int64_t now_ms);
 
+// Pliki BIOS z folderu serwera → pakiet `bios:all` (układ folderu `system` RetroArcha). Zwraca opis wyniku.
+[[nodiscard]] std::expected<std::string, std::string> package_bios(db::Database& db,
+                                                                   infra::ContentStore& store,
+                                                                   const EmulatorCatalog& catalog,
+                                                                   std::int64_t now_ms);
+
 }  // namespace es::srv::emu

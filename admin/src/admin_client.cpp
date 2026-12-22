@@ -437,6 +437,23 @@ AdminResult<void> AdminClient::update_core(const std::string& core) {
     return {};
 }
 
+AdminResult<api::AdminBios> AdminClient::bios() {
+    auto body = call(bhttp::verb::get, "bios", {}, 200);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return parsed(api::parse_admin_bios(*body), "BIOS-y");
+}
+
+AdminResult<void> AdminClient::set_bios_folder(std::optional<std::string> path) {
+    auto body =
+        call(bhttp::verb::put, "bios/folder", api::to_json(api::GogExtrasFolder{std::move(path)}), 204);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return {};
+}
+
 AdminResult<void> AdminClient::delete_library_root(std::int64_t root_id) {
     auto body = call(bhttp::verb::delete_, "library-roots/" + std::to_string(root_id), {}, 204);
     if (!body) {
