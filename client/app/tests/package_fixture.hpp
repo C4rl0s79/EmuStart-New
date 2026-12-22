@@ -107,9 +107,7 @@ inline void publish(Fixture& f, const std::vector<TestFile>& files, const std::s
     auto db = open_server_db(f);
     es::srv::infra::ContentStore store(f.dir.path / "server" / "store", db);
     mf::EsIndex x;
-    x.package_kind = package_id.starts_with("gogr:")   ? es::api::PackageKind::gog_redist
-                     : package_id.starts_with("gogx:") ? es::api::PackageKind::gog_extras
-                                                       : es::api::PackageKind::gog_game;
+    x.package_kind = es::api::package_kind_of(package_id).value();
     x.package_id = package_id;
     x.requires_ = requires_;
     x.release_label = label;

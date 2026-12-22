@@ -7,6 +7,7 @@
 #include "es/cli/app/gog_finalizer.hpp"
 #include "es/cli/app/launcher.hpp"
 #include "es/cli/app/package_installer.hpp"
+#include "es/cli/app/runtime_provisioner.hpp"
 
 #include <cstdint>
 #include <functional>
@@ -56,13 +57,20 @@ struct GameView {
     // Zadania startowe zainstalowanej gry (5c-42) i klucz wybranego wariantu.
     std::vector<LaunchTask> launch_tasks;
     std::string selected_task;
+    // Gra z ROM-u: zestaw pakietów z serwera; bez niego `problem` mówi graczowi, dlaczego.
+    std::optional<api::RuntimeResolution> runtime;
+    std::string problem;
 };
 
 class GameActions {
 public:
-    GameActions(Session& session, PackageInstaller& installer, Launcher& launcher,
-                GogFinalizer& finalizer) noexcept
-        : session_(&session), installer_(&installer), launcher_(&launcher), finalizer_(&finalizer) {}
+    GameActions(Session& session, PackageInstaller& installer, Launcher& launcher, GogFinalizer& finalizer,
+                RuntimeProvisioner& provisioner) noexcept
+        : session_(&session),
+          installer_(&installer),
+          launcher_(&launcher),
+          finalizer_(&finalizer),
+          provisioner_(&provisioner) {}
 
     [[nodiscard]] ClientResult<GameView> view(const std::string& game_id);
     // Gra GOG: najpierw zależności (`gogr:*` do `redist/<id>`, tylko pliki), po plikach gry finalizacja
@@ -118,6 +126,7 @@ private:
     PackageInstaller* installer_;
     Launcher* launcher_;
     GogFinalizer* finalizer_;
+    RuntimeProvisioner* provisioner_;
     std::function<std::shared_ptr<void>()> elevation_;
 };
 

@@ -66,7 +66,14 @@ void AppState::setLibrary(std::vector<api::LibraryItem> items) {
 template <class F>
 void AppState::post(F&& f) {
     if (core_ != nullptr) {
-        QMetaObject::invokeMethod(core_, std::forward<F>(f), Qt::QueuedConnection);
+        core_->commandPosted();
+        QMetaObject::invokeMethod(
+            core_,
+            [c = core_, f = std::forward<F>(f)] {
+                c->commandStarted();
+                f();
+            },
+            Qt::QueuedConnection);
     }
 }
 
@@ -177,7 +184,14 @@ void AppState::setSettings(const QVariantMap& settings) {
     setTv(settings_.value(QStringLiteral("profile")).toString() == QStringLiteral("tv") || force_tv_);
 }
 
-void AppState::setJobProgress(const QString& title, double done, double total, const QString& unit) {
+void AppState::setJobProgress(const QString& title, double done, double total, const QString& unit,
+                              bool background) {
+    job_background_ = background;
+    // Praca w tle nie zasłania od razu komunikatu o wyniku gry albo instalacji.
+    if (background && !job_message_.isEmpty() && message_clock_.isValid() &&
+        message_clock_.elapsed() < 10'000) {
+        return;
+    }
     if (!job_active_ || title != job_title_) {
         eta_.reset();  // nowe zadanie albo etap: tempo liczone od nowa
         eta_clock_.start();
@@ -195,6 +209,13 @@ void AppState::setJobProgress(const QString& title, double done, double total, c
 
 void AppState::setJobFinished(bool ok, const QString& message) {
     job_active_ = false;
+    if (job_background_ && message.isEmpty()) {
+        job_background_ = false;
+        emit jobChanged();
+        return;
+    }
+    job_background_ = false;
+    message_clock_.start();
     job_message_ = ok ? message : QStringLiteral("Błąd: ") + message;  // po sukcesie: komunikat dla gracza
     emit jobChanged();
 }

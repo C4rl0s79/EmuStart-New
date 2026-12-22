@@ -51,6 +51,7 @@ struct Client {
     FakeRegistry registry;
     int uac = 0;  // okna UAC; każde odrzucone przez „użytkownika”
     app::GogFinalizer finalizer;
+    app::RuntimeProvisioner provisioner;
     app::GameActions actions;
 
     explicit Client(Fixture& f)
@@ -66,7 +67,8 @@ struct Client {
                   return app::ElevatedRun{};
               },
               [](const fs::path&) { return app::ScriptFolders{}; }),
-          actions(session, installer, launcher, finalizer) {}
+          provisioner(session, installer, db),
+          actions(session, installer, launcher, finalizer, provisioner) {}
 };
 
 }  // namespace

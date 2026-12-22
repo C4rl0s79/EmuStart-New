@@ -101,7 +101,10 @@ void ClientCore::start(const QString& root) {
     // dubluje.
     hourly_ = new QTimer(this);  // NOLINT(cppcoreguidelines-owning-memory): rodzicem jest ten obiekt
     hourly_->setInterval(std::chrono::hours(1));
-    connect(hourly_, &QTimer::timeout, this, [this] { runScheduler(false); });
+    connect(hourly_, &QTimer::timeout, this, [this] {
+        runScheduler(false);
+        startRuntime();
+    });
     pending_ = new QTimer(this);  // NOLINT(cppcoreguidelines-owning-memory): rodzicem jest ten obiekt
     pending_->setInterval(std::chrono::seconds(30));
     connect(pending_, &QTimer::timeout, this, &ClientCore::pollPending);
@@ -156,7 +159,9 @@ void ClientCore::openSession() {
         }
         return std::nullopt;
     });
-    actions_ = std::make_unique<app::GameActions>(*session_, *installer_, *launcher_, *finalizer_);
+    provisioner_ = std::make_unique<app::RuntimeProvisioner>(*session_, *installer_, *db_);
+    actions_ =
+        std::make_unique<app::GameActions>(*session_, *installer_, *launcher_, *finalizer_, *provisioner_);
     actions_->set_elevation([this]() -> std::shared_ptr<void> {
         std::shared_ptr<app::ElevatedSession> s =
             app::ElevatedSession::open(client_root_->root / "es-elevate.exe");
@@ -188,7 +193,8 @@ void ClientCore::openSession() {
     pump_->start();
     hourly_->start();
     runScheduler(false);  // przy starcie, jeśli zaległe
-    admin_ = true;        // nowe urządzenie może należeć do administratora
+    startRuntime();
+    admin_ = true;  // nowe urządzenie może należeć do administratora
     pending_->start();
     pollPending();
 }
@@ -242,6 +248,8 @@ void ClientCore::runScheduler(bool force) {
         return;  // jeszcze nie pora
     }
     const auto& r = **run;
+    // Nieudane usunięcie ponowi następne sprawdzenie.
+    [[maybe_unused]] const auto pruned = provisioner_->prune(r.gone);
     QString s = r.applied.empty() && r.pending.empty()
                     ? QStringLiteral("Wszystko aktualne.")
                     : QStringLiteral("Zaktualizowano: %1, czeka na decyzję: %2.")
@@ -344,7 +352,7 @@ void ClientCore::syncMedia() {
     media_rounds_ = 0;
     media_running_ = true;
     emit jobProgress(QStringLiteral("Pobieranie grafik"), 0, static_cast<double>(media_queue_.size()),
-                     QStringLiteral("items"));
+                     QStringLiteral("items"), true);
     QTimer::singleShot(0, this, &ClientCore::mediaSlice);
 }
 
@@ -363,6 +371,7 @@ void ClientCore::mediaSlice() {
         if (media_downloaded_ > 0) {
             publishLibrary(true);
         }
+        startRuntime();
     };
     const std::size_t n = std::min(kSlice, media_queue_.size() - media_pos_);
     auto batch = media_->fetch(std::span(media_queue_).subspan(media_pos_, n));
@@ -376,7 +385,7 @@ void ClientCore::mediaSlice() {
     media_downloaded_ += batch->downloaded;
     const std::size_t total = media_done_ + (media_queue_.size() - media_pos_);
     emit jobProgress(title, static_cast<double>(media_done_), static_cast<double>(total),
-                     QStringLiteral("items"));
+                     QStringLiteral("items"), true);
     if (media_pos_ < media_queue_.size()) {
         QTimer::singleShot(0, this, &ClientCore::mediaSlice);
         return;
@@ -395,6 +404,79 @@ void ClientCore::mediaSlice() {
     media_pos_ = 0;
     media_reported_ = 0;
     QTimer::singleShot(0, this, &ClientCore::mediaSlice);
+}
+
+void ClientCore::startRuntime() {
+    if (!provisioner_ || runtime_running_ || media_running_) {
+        return;  // po grafikach wywoła ją ich zakończenie
+    }
+    auto items = provisioner_->missing();
+    if (!items || items->empty()) {
+        return;  // serwer niedostępny (następna próba za godzinę) albo wszystko jest
+    }
+    runtime_queue_ = std::move(*items);
+    runtime_pos_ = runtime_failed_ = 0;
+    runtime_done_ = runtime_total_ = runtime_no_space_ = 0;
+    for (const api::RuntimePackage& p : runtime_queue_) {
+        runtime_total_ += static_cast<double>(p.size);
+    }
+    runtime_running_ = true;
+    QTimer::singleShot(0, this, &ClientCore::runtimeSlice);
+}
+
+void ClientCore::runtimeSlice() {
+    if (!runtime_running_) {
+        return;
+    }
+    if (media_running_) {
+        runtime_running_ = false;  // grafiki dokończą się pierwsze i wznowią instalację
+        return;
+    }
+    if (runtime_pos_ >= runtime_queue_.size()) {
+        runtime_running_ = false;
+        QString message;
+        if (runtime_no_space_ > 0) {
+            message = QStringLiteral("Za mało miejsca na część emulatorów: potrzeba jeszcze %1 MB.")
+                          .arg(runtime_no_space_ / (1024.0 * 1024.0), 0, 'f', 0);
+        } else if (runtime_failed_ > 0) {
+            message = QStringLiteral("Nie udało się zainstalować emulatorów: %1. Ponowię za godzinę.")
+                          .arg(runtime_failed_);
+        }
+        emit jobFinished(runtime_no_space_ == 0 && runtime_failed_ == 0, message);
+        return;
+    }
+    const api::RuntimePackage& p = runtime_queue_[runtime_pos_];
+    auto last = std::chrono::steady_clock::time_point{};
+    const auto show = [&](double done) {
+        emit jobProgress(QStringLiteral("Emulatory i BIOS-y"), runtime_done_ + done, runtime_total_,
+                         QStringLiteral("bytes"), true);
+    };
+    app::InstallOptions o;
+    o.pause = [this] { return waiting_.load() > 0; };
+    o.progress = [&](std::uint64_t done, std::uint64_t) {
+        const auto now = std::chrono::steady_clock::now();
+        if (now - last >= std::chrono::milliseconds(250)) {
+            last = now;
+            show(static_cast<double>(done));
+        }
+    };
+    const auto r = provisioner_->install(p.package, o);
+    if (r || r.error().code != app::ClientErrc::paused) {
+        if (!r && r.error().code == app::ClientErrc::network) {
+            runtime_running_ = false;  // serwer niedostępny: stan zostaje, następna próba za godzinę
+            emit jobFinished(true, {});
+            return;
+        }
+        if (!r && r.error().code == app::ClientErrc::no_space) {
+            runtime_no_space_ += static_cast<double>(p.size);
+        } else if (!r) {
+            ++runtime_failed_;
+        }
+        runtime_done_ += static_cast<double>(p.size);
+        ++runtime_pos_;
+        show(0);
+    }
+    QTimer::singleShot(0, this, &ClientCore::runtimeSlice);
 }
 
 void ClientCore::pumpEvents() {
@@ -451,6 +533,7 @@ void ClientCore::endSession() {
     events_.reset();
     media_running_ = false;  // porcja grafik w kolejce kończy się bez pobierania
     media_queue_.clear();
+    runtime_running_ = false;
     pump_->stop();
     hourly_->stop();
     pending_->stop();
@@ -524,6 +607,7 @@ void ClientCore::openGame(const QString& gameId) {
         m.insert(QStringLiteral("genres"), genres);
     }
     m.insert(QStringLiteral("package"), v->package ? qs(*v->package) : QString());
+    m.insert(QStringLiteral("problem"), qs(v->problem));
     static constexpr std::array<const char*, 3> kStates{"none", "installing", "installed"};
     m.insert(QStringLiteral("state"), QString::fromLatin1(kStates[static_cast<std::size_t>(v->state)]));
     QStringList languages;

@@ -1,0 +1,142 @@
+// Emulatory i gry z ROM-ów na kliencie (6b-11b) przeciw prawdziwemu es-server: pakiety środowisk w kolejności
+// serwera, ROM przygotowany przez serwer dopiero na żądanie, zapis zestawu, usunięcie.
+#include "gog_fakes.hpp"
+#include "package_fixture.hpp"
+
+#include "es/cli/app/game_actions.hpp"
+#include "es/cli/infra/client_db.hpp"
+#include "es/common/path.hpp"
+#include "es/srv/emu/rom_indexer.hpp"
+
+using namespace es::cli;
+using namespace es_cli_test;
+namespace fs = std::filesystem;
+
+namespace {
+
+struct Client {
+    app::Session session;
+    es::db::Database db;
+    infra::ClientRoot root;
+    app::PackageInstaller installer;
+    app::Launcher launcher;
+    FakeRegistry registry;
+    app::GogFinalizer finalizer;
+    app::RuntimeProvisioner provisioner;
+    app::GameActions actions;
+
+    explicit Client(Fixture& f)
+        : session(enrolled(f), quick()),
+          db(infra::open_client_db(f.dir.path / "klient" / "data" / "client.sqlite").value()),
+          root(infra::ClientRoot::open(f.dir.path / "klient").value()),
+          installer(session, db, root),
+          launcher(session, installer, db),
+          finalizer(
+              db, root, registry, [](const fs::path&, const std::wstring&) { return app::ElevatedRun{}; },
+              [](const fs::path&) { return app::ScriptFolders{}; }),
+          provisioner(session, installer, db),
+          actions(session, installer, launcher, finalizer, provisioner) {}
+};
+
+// Korzeń z jedną grą SNES; zwraca jej klucz.
+std::string scan_game(Fixture& f) {
+    const fs::path roms = f.dir.path / "romy";
+    fs::create_directories(roms / "snes");
+    std::ofstream(roms / "snes" / "Gra (Europe).sfc", std::ios::binary) << "tresc gry";
+    auto db = open_server_db(f);
+    auto root = db.prepare("INSERT INTO library_roots(id, kind, path) VALUES(1, 'roms', ?1)");
+    REQUIRE(root->bind_text(1, es::common::utf8_of(roms)).has_value());
+    REQUIRE(root->step().has_value());
+    const auto systems =
+        es::srv::emu::load_systems_file(fs::path(ES_SERVER_DATA_DIR) / "systems.json").value();
+    REQUIRE(
+        es::srv::emu::scan_rom_root(db, 1, roms, systems, now_ms(), {}, [](const std::function<void()>& fn) {
+            fn();
+        }).has_value());
+    REQUIRE(db.execute("DELETE FROM system_defaults WHERE system_id = 'snes'").has_value());
+    REQUIRE(
+        db.execute(
+              "INSERT INTO system_defaults(system_id, choice_key, priority) VALUES('snes', 'core:snes9x', 1)")
+            .has_value());
+    return "emu:" + db.query_text(
+                          "SELECT e.ext_id FROM games g JOIN game_ext_ids e ON e.game_id = g.id "
+                          "WHERE g.source = 'emu'")
+                        .value()
+                        .value();
+}
+
+}  // namespace
+
+TEST_CASE("6b-11b: katalogi pakietow emulatorow i gier", "[fast][client]") {
+    CHECK(app::runtime_dir("emu:retroarch:nightly") == "emulators/retroarch/nightly");
+    CHECK(app::runtime_dir("core:snes9x:nightly") == "cores/nightly");
+    CHECK(app::runtime_dir("core:capsimg:nightly") == "bios/all");
+    CHECK(app::runtime_dir("bios:all") == "bios/all");
+    CHECK(app::runtime_dir("rom:7").empty());
+    CHECK(app::runtime_dir("gog:7").empty());
+}
+
+TEST_CASE("6b-11b: emulatory z serwera, gra z ROM-u z przygotowaniem na serwerze, usuniecie",
+          "[fast][client]") {
+    Fixture f;
+    fs::create_directories(f.dir.path / "klient" / "data");
+    const std::string key = scan_game(f);
+    Client c(f);
+    const fs::path root = f.dir.path / "klient";
+
+    // Serwer nie ma emulatora: powód zamiast pakietu.
+    auto v = c.actions.view(key);
+    REQUIRE_OK(v);
+    CHECK_FALSE(v->package.has_value());
+    CHECK_FALSE(v->problem.empty());
+
+    publish(f, {{"system.rom", {"bios"}}}, "b1", 60'000, "bios:all", "bios");
+    publish(f, {{"retroarch.exe", {"exe"}}, {"retroarch.cfg", {"domyslne"}, false, true}}, "r1", 60'000,
+            "emu:retroarch:nightly", "RetroArch");
+    publish(f, {{"snes9x_libretro.dll", {"rdzen"}}}, "c1", 60'000, "core:snes9x:nightly", "snes9x");
+    publish(f, {{"mgba_libretro.dll", {"drugi"}}}, "c2", 60'000, "core:mgba:nightly", "mgba");
+
+    auto missing = c.provisioner.missing();
+    REQUIRE_OK(missing);
+    REQUIRE(missing->size() == 4);
+    CHECK(missing->front().package == "bios:all");
+
+    // Wstrzymanie (polecenie gracza) zostawia pakiet do dokończenia.
+    app::InstallOptions paused;
+    paused.pause = [] { return true; };
+    CHECK(c.provisioner.install("core:mgba:nightly", paused).error().code == app::ClientErrc::paused);
+    REQUIRE_OK(c.provisioner.install("core:mgba:nightly", {}));
+    CHECK(read_file(root / "cores/nightly/mgba_libretro.dll") == "drugi");
+
+    v = c.actions.view(key);
+    REQUIRE_OK(v);
+    REQUIRE(v->runtime.has_value());
+    CHECK(v->state == app::PackageState::none);
+    REQUIRE_OK(c.actions.install(*v));
+    CHECK(read_file(root / "bios/all/system.rom") == "bios");
+    CHECK(read_file(root / "emulators/retroarch/nightly/retroarch.exe") == "exe");
+    CHECK(read_file(root / "cores/nightly/snes9x_libretro.dll") == "rdzen");
+    const fs::path rom = root / app::rom_dir(*v->runtime) / "Gra (Europe).sfc";
+    CHECK(read_file(rom) == "tresc gry");
+    CHECK(c.provisioner.missing()->empty());
+
+    auto b = c.provisioner.binding(key);
+    REQUIRE_OK(b);
+    REQUIRE(b->has_value());
+    CHECK((*b)->rom == v->runtime->rom);
+    CHECK((*b)->core == std::optional<std::string>("core:snes9x:nightly"));
+
+    // Wycofany pakiet używany przez grę zostaje, nieużywany znika.
+    CHECK(c.provisioner.prune({"core:snes9x:nightly", "bios:all", "core:mgba:nightly", "gog:7"}).value() ==
+          1);
+    CHECK(fs::exists(root / "cores/nightly/snes9x_libretro.dll"));
+    CHECK_FALSE(fs::exists(root / "cores/nightly/mgba_libretro.dll"));
+
+    v = c.actions.view(key);
+    REQUIRE_OK(v);
+    CHECK(v->state == app::PackageState::installed);
+    REQUIRE_OK(c.actions.uninstall(*v));
+    CHECK_FALSE(fs::exists(rom));
+    CHECK_FALSE(c.provisioner.binding(key)->has_value());
+    CHECK(fs::exists(root / "emulators/retroarch/nightly/retroarch.exe"));
+}

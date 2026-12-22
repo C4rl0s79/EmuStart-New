@@ -85,7 +85,7 @@ Window {
         GameDetails {
             game: root.details
             view: AppState.game
-            jobActive: AppState.jobActive
+            jobActive: AppState.jobActive && !AppState.jobBackground
             onClosed: root.details = null
             onInstall: (languages, withExtras, extrasSkipped, dlcs) => AppState.install(game.gameId, languages, withExtras, extrasSkipped, dlcs)
             onInstallExtras: (skipped) => AppState.installExtras(game.gameId, skipped)

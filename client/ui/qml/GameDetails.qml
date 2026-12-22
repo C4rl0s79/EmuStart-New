@@ -315,6 +315,7 @@ FocusScope {
                 wrapMode: Text.WordWrap
                 visible: text.length > 0
                 text: !page.loaded ? "Wczytuję szczegóły…"
+                      : page.view.problem ? page.view.problem
                       : !page.hasPackage ? "Ta gra nie ma jeszcze pakietu do instalacji na tym komputerze." : ""
                 color: Theme.textMuted
                 font.family: Theme.bodyFont
