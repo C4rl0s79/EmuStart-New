@@ -298,3 +298,27 @@ TEST_CASE("Migracje 0018: pobrane gry bez planu do pobrania, pozostale bez zmian
     }
     CHECK(got == "0/900 300/0 ");
 }
+
+TEST_CASE("Migracje 0019: emulatory z rodzinami i zrodlami z katalogu NXT, dane zostaja",
+          "[fast][migrations]") {
+    auto db = Database::open_memory();
+    REQUIRE(db.has_value());
+    const auto all = server_migrations();
+    REQUIRE(migrate(*db, all.first(18)).has_value());
+    REQUIRE(db->execute("INSERT INTO emulators(id, family, source_type, update_policy) VALUES "
+                        "('pcsx2', 'pcsx2', 'github_release', 'auto')")
+                .has_value());
+    REQUIRE(migrate(*db, all).has_value());
+    CHECK(db->execute("INSERT INTO emulators(id, family, source_type, update_policy) VALUES "
+                      "('eden', 'eden', 'eden_page', 'auto'), ('retroarch', 'retroarch', 'buildbot_nightly', "
+                      "'auto'), "
+                      "('dolphin', 'dolphin', 'dolphin_cdn', 'auto')")
+              .has_value());
+    CHECK_FALSE(db->execute("INSERT INTO emulators(id, family, source_type, update_policy) VALUES "
+                            "('mame', 'mame', 'github_release', 'auto')")
+                    .has_value());  // MAME tylko ręcznie — CHECK zachowany
+    auto s = db->prepare("SELECT group_concat(id, ',') FROM (SELECT id FROM emulators ORDER BY id)");
+    REQUIRE(s.has_value());
+    REQUIRE(s->step().value());
+    CHECK(s->column_text(0) == "dolphin,eden,pcsx2,retroarch");
+}

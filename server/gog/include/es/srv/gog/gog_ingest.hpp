@@ -21,6 +21,7 @@
 #include "es/srv/infra/gog_store.hpp"
 
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -48,6 +49,9 @@ public:
     // sieć ~80% czasu wątków, gry z chunkami ~200–400 KB 9–15 MB/s (czekanie na odpowiedź, nie
     // przepustowość).
     static constexpr std::size_t kParallel = 16;
+    // Rundy zapytań o chunk po wszystkich adresach CDN i odstęp przed kolejną rundą (×numer rundy), 5d-15.
+    static constexpr int kChunkAttempts = 3;
+    static constexpr std::chrono::milliseconds kChunkRetryBase{500};
     // Odczyt chunków do skrótów plików (dysk, nie sieć): bez zmiany.
     static constexpr std::size_t kHashWorkers = 8;
     static constexpr std::int64_t kGraceMs = std::int64_t{24} * 3600 * 1000;

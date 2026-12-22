@@ -40,7 +40,8 @@
 #define ES_FILE_FLAG(X) \
     X(support) X(keep)
 #define ES_RELEASE_SOURCE_TYPE(X) \
-    X(gog_build) X(github_release) X(buildbot_stable) X(rom_index) X(admin_upload) X(client_release)
+    X(gog_build) X(github_release) X(buildbot_stable) X(rom_index) X(admin_upload) X(client_release) \
+    X(buildbot_nightly) X(dolphin_cdn) X(eden_page)
 #define ES_GAME_SOURCE(X) \
     X(gog) X(steam) X(emu)
 #define ES_OS_PLATFORM(X) \
@@ -49,7 +50,7 @@
     X(stable) X(nightly)
 #define ES_EMULATOR_FAMILY(X) \
     X(retroarch) X(duckstation) X(pcsx2) X(ppsspp) X(dolphin) X(cemu) X(melonds) X(ares) X(snes9x) X(mgba) \
-    X(flycast) X(xemu) X(mame) X(rpcs3) X(vita3k)
+    X(flycast) X(xemu) X(mame) X(rpcs3) X(vita3k) X(eden) X(citron) X(azahar) X(xenia) X(shadps4)
 #define ES_VERIFICATION_METHOD(X) \
     X(github_digest) X(vendor_checksums) X(tofu_pinned)
 #define ES_EMULATOR_RELEASE_STATE(X) \

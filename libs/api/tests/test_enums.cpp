@@ -74,7 +74,7 @@ TEST_CASE("Liczba enumow i wybrane rozmiary zgodne z docs/spec/enums.md", "[fast
     STATIC_REQUIRE(enum_count<ServerJobKind> == 13);
     STATIC_REQUIRE(enum_count<ErrorCode> == 19);
     STATIC_REQUIRE(enum_count<EventType> == 12);
-    STATIC_REQUIRE(enum_count<EmulatorFamily> == 15);
+    STATIC_REQUIRE(enum_count<EmulatorFamily> == 20);  // 6b-8a: + eden, citron, azahar, xenia, shadps4
     STATIC_REQUIRE(enum_count<MediaVariant> == 6);
 }
 

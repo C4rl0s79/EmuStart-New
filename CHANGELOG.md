@@ -10,6 +10,68 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 Decyzja użytkownika (audyt 5d): test `Wydajnosc: ChunkSet kontra tabela SQLite` (1 mln wyszukiwań ≤ 1 s) dwa razy
 losowo zatrzymał CI (1,01 s na runnerze; komputer deweloperski 0,34 s, ADR 0003). Limit 2 s. Czego NIE dotyka:
 kodu ChunkSet, pozostałych limitów.
+### Plan: 5d-15 — ponowienie chunka przy odmowie CDN i powód w logu (2026-12-21)
+
+Zgłoszenie użytkownika (2026-12-21): pobieranie Divinity 2 przerwane komunikatem „GOG nie odpowiada albo odmówił
+pobrania pliku” (16 połączeń od 5d-11). Przyczyna w kodzie: jedno nieudane zapytanie o chunk (inny kod niż 200 albo
+błąd sieci) przerywa całą paczkę bez ponowienia, a kod HTTP i błąd są odrzucane — w logu nic (etap `chunks` nie
+miał linii przy porażce).
+- `ensure`: do `kChunkAttempts` = 3 rund po wszystkich adresach CDN, odstęp 0,5 s × runda; host spoza listy
+  dozwolonych — bez ponawiania. Komunikat błędu: `chunk <md5>: HTTP <kod> z <host>` albo `sieć (<host>): <błąd>`.
+- Porażka kroku `chunks` (ponowienie / błąd) — linia `etap chunks … — ponowienie: …` w logu.
+Czego NIE dotyka: liczby połączeń (decyzja po logu z kodami), opóźnień ponowienia zadania (`job_retry_delay_ms`).
+### Plan: 6b-8a — kontrakty pobierania emulatorów: enumy, migracja 0019, katalog NXT (2026-12-21)
+
+Pierwsza część 6b-8 (ADR 0013: zmiana enumów i migracja osobno). Różnice EmustartNXT `emucatalog.py` ↔ EmuStart-New:
+- emulatory: NXT 19 samodzielnych + RetroArch; tu 15 — brak Eden, Citron, Azahar, Xenia, shadPS4 (capsimg — w 6b-8c
+  jako dodatek RetroArcha, `core:capsimg`);
+- źródła: NXT GitHub (także pre-release PCSX2), Dolphin (tagi + CDN), Eden (strona), buildbot stable RetroArch,
+  buildbot nightly rdzenie; tu tylko `github_release` i `buildbot_stable` (Dolphin błędnie jako GitHub — repo nie ma
+  paczek).
+Zmiana:
+- `EmulatorFamily` + `eden`, `citron`, `azahar`, `xenia`, `shadps4`; `ReleaseSourceType` + `buildbot_nightly`,
+  `dolphin_cdn`, `eden_page` (OpenAPI, `enums.md`).
+- Migracja 0019: przebudowa `emulators` (CHECK z nową listą).
+- `emulators.json` rev 2: 5 nowych pozycji (źródła i `keep` z NXT), RetroArch `buildbot_nightly`, Dolphin
+  `dolphin_cdn`. ADR 0004: dopisek z decyzją 2026-12-21.
+
+Czego NIE dotyka: pobierania (6b-8b/c), klienta (rozpoznaje rodziny po nazwie), `cores.json`.
+
+**Wykonanie (2026-12-21):** `ctest -L fast` 760/760 + nowy test migracji 0019 (dane zostają, nowe rodziny i źródła
+przechodzą CHECK, MAME nadal tylko ręcznie), katalog 20 emulatorów, linty bez uwag.
+### Plan: 6b — pozostałe podetapy emulacji (2026-12-21, zaakceptowany)
+
+Stan (inwentaryzacja 2026-12-21): serwer ma katalogi `systems/emulators/cores.json` (15 emulatorów), indeks ROM-ów
+(szybki skan), `ReleaseVerifier`, `BiosStore`, API runtime (6b-6); klient ma `EmuConfig`/`EmuLauncher` (6b-7). Brakuje:
+obsługi zadań `emu_check`/`emu_ingest` (rodzaje są, handlerów nie ma — serwer nie pobiera żadnego emulatora), pakietów
+emulatorów i rdzeni, instalacji w kliencie, gier ROM w bibliotece klienta i ekranów w panelu. Wzorzec do przeniesienia
+w całości: EmustartNXT `emucatalog.py`, `emustore.py`, `installer.py`, `bios.py`, `emuchoice.py`, `emupolicy.py` —
+przed każdym podetapem pełna lista różnic NXT ↔ EmuStart-New w CHANGELOG.
+
+Podetapy (każdy: osobny PR, testy, scalenie po zielonym CI):
+- **6b-8 serwer: pobieranie emulatorów i rdzeni.** Źródła jak NXT `latest()`: GitHub Releases (także pre-release i tagi
+  kroczące `latest`/`continuous` z datą), Dolphin (tagi GitHuba + CDN), Eden (strona wydań), RetroArch (buildbot
+  stable), rdzenie (buildbot nightly, wersja = data pliku), capsimg. Katalog uzupełniony o Eden, Citron, Azahar, Xenia,
+  shadPS4, capsimg. Rozpakowanie `es-extract`, `ReleaseVerifier` (ta sama wersja, inny skrót → `rejected`), pakiet
+  w magazynie treści (`emu:<id>`, `core:<nazwa>`), pliki użytkownika (`keep`) nie w pakiecie, stare wersje sprzątane,
+  wstrzymanie wersji (NXT `_hold`). Zakres pobierania jak NXT `needed`: tylko emulatory i rdzenie systemów obecnych
+  w korzeniach ROM-ów (+ rdzenie zapasowe). Zadanie okresowe `emu.check_interval`; log etapów jak GOG.
+- **6b-9 panel: Emulatory i BIOS.** Lista emulatorów i rdzeni (wersja, stan, rozmiar, źródło), „Sprawdź”, „Pobierz”,
+  „Wstrzymaj wersję”; BIOS-y: wymagane per system, obecne / brak / zła suma.
+- **6b-10 serwer: gry ROM w bibliotece klientów.** Gry z indeksu z platformą z `systems.json`, wariant domyślny
+  (region, język), wybór wariantu per konto, grafiki i opisy później (Etap 7).
+- **6b-11 klient: instalacja emulatorów i uruchamianie gier ROM.** `RuntimeProvisioner` (jak NXT `installer.plan_for`):
+  emulator, rdzeń i BIOS z serwera, tryb przenośny, pliki użytkownika zachowane, kontrola miejsca, plik zablokowany
+  (emulator działa) → czeka; „Graj” → `/games/{id}/runtime` → instalacja → `EmuLauncher` (`.m3u`, nakładka
+  konfiguracji cofana po wyjściu); reguły stanów zapisu (ADR 0017).
+- **6b-12 adaptery i sesja:** RetroArch, DuckStation, PCSX2 (potem reszta) — `save_locations`, `EmuSession`.
+
+Decyzje użytkownika (2026-12-21): serwer pobiera tylko emulatory i rdzenie potrzebne systemom z korzeni ROM-ów (jak
+NXT `needed`); emulatory samodzielne — wyłącznie wydania release (bez pre-release; NXT brał pre-release PCSX2);
+RetroArch i rdzenie — nightly z buildbota (nie stable); katalog uzupełniony o pozycje z NXT (pełny port); kolejność
+podetapów jak wyżej, realizacja bez czekania, zatrzymanie tylko przy decyzjach.
+
+Czego NIE dotyka: GOG, Steam (6a), grafik i opisów gier ROM (Etap 7), formatu magazynu treści.
 ### Plan: audyt Etapu 5d (PR #140–#157) — poprawki (2026-12-21)
 
 Audyt kamienia milowego 5d: synchronizacja (fazy, wznawianie, 8 wątków `DbLock::parallel`, odświeżanie tokenu

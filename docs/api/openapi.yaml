@@ -1565,7 +1565,7 @@ components:
       enum: [support, keep]
     ReleaseSourceType:
       type: string
-      enum: [gog_build, github_release, buildbot_stable, rom_index, admin_upload, client_release]
+      enum: [gog_build, github_release, buildbot_stable, rom_index, admin_upload, client_release, buildbot_nightly, dolphin_cdn, eden_page]
     GameSource:
       type: string
       enum: [gog, steam, emu]
@@ -1577,7 +1577,7 @@ components:
       enum: [stable, nightly]
     EmulatorFamily:
       type: string
-      enum: [retroarch, duckstation, pcsx2, ppsspp, dolphin, cemu, melonds, ares, snes9x, mgba, flycast, xemu, mame, rpcs3, vita3k]
+      enum: [retroarch, duckstation, pcsx2, ppsspp, dolphin, cemu, melonds, ares, snes9x, mgba, flycast, xemu, mame, rpcs3, vita3k, eden, citron, azahar, xenia, shadps4]
     VerificationMethod:
       type: string
       enum: [github_digest, vendor_checksums, tofu_pinned]

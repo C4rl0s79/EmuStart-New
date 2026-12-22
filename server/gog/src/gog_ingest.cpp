@@ -24,6 +24,7 @@
 #include <future>
 #include <iostream>
 #include <map>
+#include <thread>
 #include <tuple>
 #include <utility>
 
@@ -354,7 +355,8 @@ JobStep GogIngest::ingest(app::JobContext& ctx) {
                    : stage == "chunks" ? chunks(ctx, pid)
                    : stage == "extras" ? extras(ctx, pid)
                                        : finish(ctx, pid);
-    if (stage != "chunks") {  // paczki chunków mają własną linię (`log_batch`)
+    // Paczki chunków mają własną linię (`log_batch`); ich porażka — tutaj, z powodem (5d-15).
+    if (stage != "chunks" || step.outcome == JobOutcome::retry || step.outcome == JobOutcome::fatal) {
         log_stage(pid, stage, ns_between(t0, Clock::now()), step);
     }
     return step;
@@ -1125,43 +1127,61 @@ std::optional<JobStep> GogIngest::ensure(const std::string& pid, const std::vect
                     return f;
                 }
             }
-            for (const std::string& base : bases) {
-                net::PublicRequest req;
-                req.connection_group = pid;  // utrzymane połączenia tylko w obrębie jednej gry
-                req.url = base + "/" + *galaxy_path(hex);
-                const auto t0 = Clock::now();
-                auto res = cdn_(req);
-                const auto t1 = Clock::now();
-                progress.net_ns += ns_between(t0, t1);
-                if (!res || res->result_int() != 200) {
-                    continue;
+            // 5d-15: do `kChunkAttempts` rund po wszystkich adresach CDN, zanim paczka się nie uda (przy 16
+            // połączeniach pojedyncze odmowy CDN); powód ostatniej porażki w komunikacie i logu.
+            std::string last = "brak adresu CDN";
+            for (int attempt = 0; attempt < kChunkAttempts; ++attempt) {
+                if (attempt > 0) {
+                    std::this_thread::sleep_for(kChunkRetryBase * attempt);  // odstęp ponowienia sieci
                 }
-                if (res->body().size() != c.csize) {
-                    f.error = api::ErrorCode::unsupported_format;
-                    f.what = "chunk " + hex + ": rozmiar niezgodny z manifestem";
+                bool blocked = false;
+                for (const std::string& base : bases) {
+                    net::PublicRequest req;
+                    req.connection_group = pid;  // utrzymane połączenia tylko w obrębie jednej gry
+                    req.url = base + "/" + *galaxy_path(hex);
+                    const auto t0 = Clock::now();
+                    auto res = cdn_(req);
+                    const auto t1 = Clock::now();
+                    progress.net_ns += ns_between(t0, t1);
+                    if (!res || res->result_int() != 200) {
+                        const std::string_view rest = std::string_view(base).substr(base.find("//") + 2);
+                        const std::string host(rest.substr(0, rest.find('/')));
+                        last = res ? "HTTP " + std::to_string(res->result_int()) + " z " + host
+                                   : "sieć (" + host + "): " + res.error().message;
+                        blocked = blocked || (!res && res.error().code == net::NetErrc::blocked);
+                        continue;
+                    }
+                    if (res->body().size() != c.csize) {
+                        f.error = api::ErrorCode::unsupported_format;
+                        f.what = "chunk " + hex + ": rozmiar niezgodny z manifestem";
+                        return f;
+                    }
+                    auto ok =
+                        infra::ContentStore::verify_gog_chunk(as_u8(res->body()), c.md5c, c.size, c.md5);
+                    const auto t2 = Clock::now();
+                    progress.verify_ns += ns_between(t1, t2);
+                    if (!ok) {
+                        f.error = api::ErrorCode::unsupported_format;
+                        f.what = "chunk " + hex + ": " + ok.error().message;
+                        return f;
+                    }
+                    const bool written = store_->write_gog_chunk(c.md5c, as_u8(res->body())).has_value();
+                    progress.write_ns += ns_between(t2, Clock::now());
+                    if (!written) {
+                        f.error = api::ErrorCode::internal;
+                        f.what = "zapis chunka " + hex;
+                        return f;
+                    }
+                    progress.got += c.csize;
+                    ++progress.count;
+                    f.chunk = *ok;
                     return f;
                 }
-                auto ok = infra::ContentStore::verify_gog_chunk(as_u8(res->body()), c.md5c, c.size, c.md5);
-                const auto t2 = Clock::now();
-                progress.verify_ns += ns_between(t1, t2);
-                if (!ok) {
-                    f.error = api::ErrorCode::unsupported_format;
-                    f.what = "chunk " + hex + ": " + ok.error().message;
-                    return f;
+                if (blocked) {
+                    break;  // host spoza listy dozwolonych: ponowienie nic nie da
                 }
-                const bool written = store_->write_gog_chunk(c.md5c, as_u8(res->body())).has_value();
-                progress.write_ns += ns_between(t2, Clock::now());
-                if (!written) {
-                    f.error = api::ErrorCode::internal;
-                    f.what = "zapis chunka " + hex;
-                    return f;
-                }
-                progress.got += c.csize;
-                ++progress.count;
-                f.chunk = *ok;
-                return f;
             }
-            f.what = "chunk " + hex;
+            f.what = "chunk " + hex + ": " + last;
             return f;
         };
         const auto par_t0 = Clock::now();
