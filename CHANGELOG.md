@@ -5,6 +5,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5d-20 — baza wczytana przed panelem i zadaniami (2026-12-22)
+
+Prośba użytkownika (2026-12-22): po starcie panel administratora był przez chwilę pusty (pierwsze zapytania czytały
+stronę po stronie z macierzy HDD, na którą już zapisywało pobieranie); panel ma się otworzyć dopiero, gdy wszystko jest
+wczytane, a okno serwera ma o tym mówić.
+- `Server::start`, po otwarciu bazy, przed usługami, wątkiem zadań i panelem: `warm_database` — plik bazy i dziennik WAL
+  czytane po kolei (pamięć systemu), przegląd tabel chunków i indeksu `chunk_md5c_sha256` oraz `gog_products`
+  (pamięć podręczna SQLite). W oknie i logu: „wczytuje baze danych (N MB) — czekaj, panel administratora uruchomi sie
+  po wczytaniu” i „baza danych wczytana w X s”.
+Czego NIE dotyka: schematu, kolejności migracji, klienta.
+
+**Wykonanie (2026-12-22):** testy serwera 9/9 (nowy: komunikaty w kolejności przy starcie).
 ### Plan: 5d-19 — mniej pracy procesora przy skrótach plików, log innych zadań (2026-12-22)
 
 Log po 5d-18 (i5-4570, 4 rdzenie bez SHA-NI): weryfikacja chunków na wątek spadła z 59 do 33 MB/s, ~2 rdzenie; każdy
