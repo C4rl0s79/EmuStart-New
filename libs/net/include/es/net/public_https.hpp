@@ -25,7 +25,7 @@ namespace es::net {
 struct PublicHttpsOptions {
     // Dokładna nazwa ("api.gog.com") albo poddomeny ("*.gog-cdn.com"; sama domena nie pasuje).
     std::vector<std::string> allowed_hosts;
-    std::chrono::milliseconds timeout{30'000};  // na jeden skok
+    std::chrono::milliseconds timeout{30'000};  // na jeden skok do wysłania żądania; potem cisza w odpowiedzi
     std::size_t max_response_bytes = std::size_t{16} << 20U;
     int max_redirects = 3;
     std::chrono::milliseconds min_interval{0};  // odstęp między startami żądań do jednego hosta

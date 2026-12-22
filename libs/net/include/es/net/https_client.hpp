@@ -32,7 +32,7 @@ struct Endpoint {
 };
 
 struct HttpsOptions {
-    std::chrono::milliseconds timeout{10'000};                // na jedno połączenie z żądaniem
+    std::chrono::milliseconds timeout{10'000};  // połączenie z żądaniem; potem cisza w odpowiedzi
     std::size_t max_response_bytes = std::size_t{16} << 20U;  // treść odpowiedzi
     int rounds = 3;                                           // przejścia przez listę adresów
     std::chrono::milliseconds backoff{500};                   // przed 2. przejściem; potem ×2
