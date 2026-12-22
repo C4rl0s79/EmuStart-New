@@ -13,6 +13,7 @@
 #include <boost/beast/ssl/ssl_stream.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -101,6 +102,12 @@ TEST_CASE("Serwer: start na pustym katalogu, /info przez TLS, staly server_id i 
     REQUIRE(again.has_value());
     CHECK((*again)->server_id() == id);
     CHECK((*again)->spki_sha256() == pin);
+    // 5d-17: baza serwera w trybie WAL (nagłówek pliku: wersja zapisu 2), nie DELETE z pełnym fsync.
+    std::ifstream f(dir.path / "server.sqlite", std::ios::binary);
+    std::array<char, 20> head{};
+    f.read(head.data(), head.size());
+    CHECK(head[18] == 2);
+    CHECK(head[19] == 2);
 }
 
 TEST_CASE("Serwer: przerwane zadanie wraca do kolejki, watek w tle wykonuje gc i konczy sie przy stop",

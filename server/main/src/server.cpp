@@ -488,12 +488,13 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
         return std::unexpected("nie można utworzyć " + common::utf8_of(cfg.data_dir) + ": " +
                                es::common::error_text(ec));
     }
-    auto db = infra::Database::open(cfg.data_dir / "server.sqlite");
+    // 5d-17: `open_and_migrate` — tożsamość i wersja przed zmianą pliku, WAL, `synchronous=NORMAL`, pamięć
+    // podręczna 64 MiB (jak klient i ARCHITECTURE). Wcześniej `open` + `migrate`: tryb dziennika DELETE z
+    // pełnym fsync, każda transakcja kilka zapisów na macierz HDD (log 2026-12-22: zapis rekordów 24 ms na
+    // chunk).
+    auto db = infra::open_and_migrate(cfg.data_dir / "server.sqlite");
     if (!db) {
         return std::unexpected("baza: " + db.error().message);
-    }
-    if (auto m = infra::migrate(*db, infra::server_migrations()); !m) {
-        return std::unexpected("migracje: " + m.error().message);
     }
     auto id = load_or_create_server_id(*db);
     if (!id) {

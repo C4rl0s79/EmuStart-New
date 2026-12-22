@@ -5,6 +5,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5d-17 — baza serwera w trybie WAL (2026-12-22)
+
+Log z nocy (12,6 h, 1485 GB, 240 gier): 33 MB/s na zegarze; zapis rekordów chunków 26% czasu paczki (24 ms na
+chunk mimo jednej transakcji, 5d-13). Przyczyna: `Server::start` otwiera bazę przez `Database::open` + `migrate`
+(od Etapu 3c-5a), z pominięciem `open_and_migrate` — baza użytkownika w trybie DELETE (nagłówek: wersja zapisu 1,
+plik `server.sqlite-journal`), `synchronous=FULL`, pamięć podręczna ~2 MiB; ustawienia z 5d-14 nigdy nie działały na
+serwerze. ARCHITECTURE i `open_and_migrate` zakładały WAL.
+- `Server::start` → `infra::open_and_migrate` (tożsamość i wersja przed zmianą pliku, WAL, `synchronous=NORMAL`,
+  64 MiB). Pierwszy start przełącza istniejącą bazę na WAL (trwale, w pliku).
+- Test: po starcie nagłówek bazy w trybie WAL.
+Skutek uboczny: plik bazy czytany z innego komputera (udział sieciowy) przy działającym serwerze nie widzi ostatnich
+zmian (pliki `-wal`/`-shm`); kopia zapasowa — przy zatrzymanym serwerze.
+Czego NIE dotyka: schematu, migracji, klienta (już WAL).
 ### Plan: limit testu wydajności ChunkSet 1 s → 2 s (2026-12-21)
 
 Przy okazji (CI #164, ASan): testy klienta zapisywały pliki pod stałą nazwą w `%TEMP%` (`es-inno-lzma.exe`,
