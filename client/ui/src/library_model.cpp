@@ -212,4 +212,9 @@ QString SourcesModel::labelAt(int row) const {
     return row >= 0 && row < count() ? entries_[static_cast<std::size_t>(row)].label : QString();
 }
 
+int SourcesModel::rowOf(const QString& key) const {
+    const auto it = std::ranges::find(entries_, key, &Entry::key);
+    return it == entries_.end() ? -1 : static_cast<int>(it - entries_.begin());
+}
+
 }  // namespace es::ui

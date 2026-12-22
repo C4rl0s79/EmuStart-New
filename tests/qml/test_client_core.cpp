@@ -1,0 +1,89 @@
+// Rdzeń klienta (wątek roboczy UI) przeciw prawdziwemu es-server: utrata i powrót połączenia przełączają
+// bibliotekę między pełną a samymi zainstalowanymi grami.
+#include "../../client/app/tests/server_fixture.hpp"
+
+#include "es/cli/infra/client_db.hpp"
+#include "es/cli/infra/device_file.hpp"
+#include "es/srv/infra/library_store.hpp"
+#include "es/ui/client_core.hpp"
+
+#include <QCoreApplication>
+
+#include <functional>
+
+using namespace es_cli_test;
+namespace infra = es::cli::infra;
+
+TEST_CASE("6b-14: bez serwera tylko zainstalowane gry, po powrocie cala biblioteka", "[fast][client]") {
+    int argc = 1;
+    char name[] = "es_ui_core_tests";
+    char* argv[] = {name, nullptr};
+    const QCoreApplication app(argc, argv);
+
+    Fixture f;
+    const std::uint16_t port = f.port();
+    {
+        auto db = open_server_db(f);
+        es::srv::infra::LibraryStore store(db);
+        for (const char* pid : {"100", "101"}) {
+            es::srv::domain::Game g;
+            g.title = std::string("Gra ") + pid;
+            g.sort_title = g.title;
+            REQUIRE(store.save_game(g, pid).has_value());
+        }
+    }
+    const auto root = f.dir.path / "klient";
+    {
+        const auto client = infra::ClientRoot::open(root).value();
+        REQUIRE(infra::save_device(client.device_file(), enrolled(f)).has_value());
+        auto db = infra::open_client_db(client.data() / "client.sqlite").value();
+        auto s =
+            db.prepare("INSERT INTO packages_installed(package_id, state) VALUES('gog:100', 'installed')");
+        REQUIRE(s.has_value());
+        REQUIRE(s->step().has_value());
+    }
+
+    es::ui::ClientCore core(nullptr, std::chrono::milliseconds(200));
+    QString phase;
+    std::vector<std::string> games;
+    QObject::connect(&core, &es::ui::ClientCore::phaseChanged,
+                     [&](const QString& p, const QString&) { phase = p; });
+    QObject::connect(&core, &es::ui::ClientCore::libraryLoaded, [&](const es::ui::LibraryItems& items) {
+        games.clear();
+        for (const auto& g : *items) {
+            games.push_back(g.id);
+        }
+    });
+    const auto wait_for = [&](const std::function<bool()>& done) {
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+        while (!done() && std::chrono::steady_clock::now() < until) {
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+        }
+        return done();
+    };
+    const std::vector<std::string> all{"gog:100", "gog:101"};
+    const std::vector<std::string> local{"gog:100"};
+
+    core.start(QString::fromStdWString(root.wstring()));
+    CHECK(phase == QStringLiteral("ready"));
+    CHECK(games == all);
+
+    f.admin.reset();
+    f.server.reset();
+    REQUIRE(wait_for([&] { return phase == QStringLiteral("offline"); }));
+    CHECK(games == local);
+
+    es::srv::main::ServerConfig cfg;
+    cfg.data_dir = f.dir.path / "server";
+    cfg.hosts = {"127.0.0.1"};
+    cfg.private_listeners = {{"127.0.0.1", port}};
+    es::srv::main::ServerOptions o;
+    o.test_hashing = true;
+    o.schedule_maintenance = false;
+    o.admin_pipe = f.pipe;
+    auto again = es::srv::main::Server::start(cfg, o);
+    INFO((again ? std::string("ok") : again.error()));
+    REQUIRE(again.has_value());
+    REQUIRE(wait_for([&] { return phase == QStringLiteral("ready"); }));
+    CHECK(games == all);
+}

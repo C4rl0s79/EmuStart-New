@@ -42,7 +42,9 @@ class ClientCore : public QObject {
     Q_OBJECT
 
 public:
-    explicit ClientCore(QObject* parent = nullptr);
+    // `reconnect`: odstęp prób połączenia (testy: krótszy).
+    explicit ClientCore(QObject* parent = nullptr,
+                        std::chrono::milliseconds reconnect = std::chrono::seconds(30));
     ~ClientCore() override;
 
     // Ustawiane z wątku UI bez kolejki (anulowanie trwającej instalacji).
@@ -103,6 +105,7 @@ private:
     void publishSettings();
     void pollPending();
     void catchUp();
+    void setOnline(bool online);
     void runScheduler(bool force);
     [[nodiscard]] std::optional<cli::app::GameView> view(const QString& gameId);
     void runJob(const QString& title, const QString& gameId,
@@ -148,9 +151,11 @@ private:
     QTimer* hourly_ = nullptr;
     QTimer* pending_ = nullptr;
     std::optional<std::int64_t> published_rev_;
+    bool online_ = false;  // bez serwera biblioteka to tylko zainstalowane gry
     std::chrono::steady_clock::time_point next_connect_{};
-    std::chrono::seconds reconnect_{30};  // rośnie po nieudanych próbach
-    bool catch_up_ = false;               // start bez serwera: zaległości po połączeniu
+    std::chrono::milliseconds reconnect_base_;
+    std::chrono::milliseconds reconnect_;  // rośnie po nieudanych próbach
+    bool catch_up_ = false;                // start bez serwera: zaległości po połączeniu
     QTimer* pump_ = nullptr;
     std::atomic<bool> cancel_{false};
     std::atomic<int> waiting_{0};

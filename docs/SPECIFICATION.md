@@ -43,6 +43,9 @@ Wersja 1.0 obejmuje:
 - uruchamianie gier,
 - Deck / Cover Flow.
 
+Bez połączenia z serwerem biblioteka pokazuje tylko gry zainstalowane na tym komputerze. Deck pokazuje tylko
+zainstalowane gry zawsze, także przy działającym serwerze (decyzja użytkownika 2026-12-22).
+
 Android, synchronizacja zapisów oraz obsługa starszych wersji
 nie są częścią pierwszej wersji.
 

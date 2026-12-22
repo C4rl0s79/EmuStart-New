@@ -19,6 +19,17 @@ FocusScope {
             page.opened(AppState.library.get(row))
     }
 
+    // Nowa lista źródeł (np. bez serwera zostają tylko zainstalowane gry): zaznaczenie idzie za filtrem, a gdy
+    // wybrany system zniknął, wraca „Wszystkie”.
+    Connections {
+        target: AppState.sources
+        function onCountChanged() {
+            var row = Math.max(0, AppState.sources.rowOf(AppState.library.filter))
+            sidebar.currentIndex = row
+            AppState.library.filter = AppState.sources.keyAt(row)
+        }
+    }
+
     Component.onCompleted: {
         for (var i = 0; i < AppState.sources.count; ++i) {
             if (AppState.sources.keyAt(i) === AppState.library.filter)
@@ -72,11 +83,28 @@ FocusScope {
             }
         }
 
+        Text {
+            id: offlineNote
+            objectName: "offlineNote"
+            anchors.bottom: settingsLink.top
+            anchors.bottomMargin: visible ? 16 : 0
+            x: 24
+            width: parent.width - 48
+            height: visible ? implicitHeight : 0
+            visible: AppState.phase === "offline"
+            text: "Brak połączenia z serwerem. Widać tylko zainstalowane gry."
+            wrapMode: Text.WordWrap
+            color: Theme.text
+            font.family: Theme.bodyFont
+            font.pixelSize: 16
+            textFormat: Text.PlainText
+        }
+
         ListView {
             id: sidebar
             anchors.top: logo.bottom
             anchors.topMargin: 20
-            anchors.bottom: settingsLink.top
+            anchors.bottom: offlineNote.top
             width: parent.width
             clip: true
             model: AppState.sources
@@ -84,7 +112,7 @@ FocusScope {
             boundsBehavior: Flickable.StopAtBounds
             SmoothWheel { target: sidebar }
             // Filtr zmienia dopiero użytkownik: przy tworzeniu strony indeks 0 zerowałby filtr (5c-35e, jak TV).
-            onCurrentIndexChanged: if (page.ready) AppState.library.filter = AppState.sources.keyAt(currentIndex)
+            onCurrentIndexChanged: if (page.ready && currentIndex >= 0 && currentIndex < AppState.sources.count) AppState.library.filter = AppState.sources.keyAt(currentIndex)
 
             delegate: Rectangle {
                 required property int index

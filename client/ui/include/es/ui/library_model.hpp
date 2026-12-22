@@ -97,6 +97,8 @@ public:
 
     Q_INVOKABLE [[nodiscard]] QString keyAt(int row) const;
     Q_INVOKABLE [[nodiscard]] QString labelAt(int row) const;
+    // -1 = nie ma takiego źródła.
+    Q_INVOKABLE [[nodiscard]] int rowOf(const QString& key) const;
 
 signals:
     void countChanged();
