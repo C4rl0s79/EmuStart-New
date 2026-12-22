@@ -4,6 +4,7 @@
 #include "es/common/path.hpp"
 #include "es/crypto/hex.hpp"
 #include "es/manifest/canonical.hpp"
+#include "es/manifest/inflate.hpp"
 #include "es/manifest/manifest.hpp"
 #include "es/manifest/plan.hpp"
 #include "es/srv/app/db_lock.hpp"
@@ -1005,7 +1006,7 @@ JobStep GogIngest::convert(app::JobContext& ctx, const std::string& pid) {
             const auto cut = [&](std::string_view data, std::vector<CdnChunk>& chunks, crypto::Md5& whole) {
                 for (std::size_t at = 0; at < data.size(); at += kV1Chunk) {
                     const auto piece = as_u8(data.substr(at, kV1Chunk));
-                    const auto comp = deflate_chunk(piece);
+                    const auto comp = manifest::deflate_chunk(piece);
                     const auto md5c = crypto::md5(comp);
                     if (comp.empty() || !store_->write_gog_chunk(md5c, comp)) {
                         return false;

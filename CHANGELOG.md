@@ -5,6 +5,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 6b-8c — rozpakowanie wydań i pakiety `emu:` / `core:`
+Wzór: EmustartNXT `emustore._build`, `_prune`, `_hold`, `emucatalog.unpack`, `keep_file`.
+
+**Zmieniam:**
+- Pierwsza wersja emulatora (brak wcześniejszej w kanale) jest zatwierdzana automatycznie, poza MAME (decyzja użytkownika 2026-12-22); kolejne według ADR 0017. Dopisek w ADR 0004 i 0017.
+- Pobieranie do pliku `.part` i zmiana nazwy po sprawdzeniu: przerwane pobranie rdzenia nie uchodzi za kompletne.
+- Zadanie `emu_ingest` (po `emu_check`, jedna pozycja na krok, postęp i czas w logu): `es-extract` → folder roboczy → chunki, manifest i indeks w magazynie → wersja `current`. Pakiety `emu:<id>:<kanał>` i `core:<nazwa>:<kanał>`.
+- Zawartość jak w NXT: rdzeń = tylko `<rdzeń>_libretro.dll`; emulator bez jedynego folderu nadrzędnego; RetroArch z plikami `info/` z `info.zip`; `capsimg.dll` jako osobny pakiet, gdy w bibliotece jest Amiga.
+- Pliki użytkownika (`keep` z katalogu i wspólna lista NXT) z flagą `keep`, plik trybu przenośnego w pakiecie.
+- Rdzenie bez nowej tabeli: wersja i SHA-256 paczki w indeksie pakietu. Rdzeń z polityką `manual` (FBNeo) po pierwszej wersji czeka.
+- Po udanym spakowaniu pobrana paczka i folder roboczy są usuwane; stare wersje usuwa istniejące GC.
+
+**Różnice względem NXT (świadome):** kolejne wersje PCSX2 czekają na zgodę zawsze (reguła `manual`), a nie tylko przy zmianie formatu stanów; poprzednia wersja żyje przez okres łaski magazynu, nie bezterminowo; harmonogram raz na dobę, bez cogodzinnego ponawiania braków.
+
+**Nie zmieniam:** klienta (6b-10/11), panelu zatwierdzania (6b-9), formatu manifestu, schematu bazy.
+
+**Testy:** pierwsza i druga wersja, MAME; rdzeń, capsimg, folder nadrzędny, `keep`, tryb przenośny; powtórzenie bez zmian; przerwane pobranie; uszkodzona paczka nie zmienia wersji `current`.
+
 ### Plan: systemy Switch, 3DS i PS4 w `systems.json` (2026-12-22)
 
 Decyzja użytkownika (2026-12-22, po uwadze z 6b-8b): katalog nie miał tych systemów (EmustartNXT też nie — miał tylko

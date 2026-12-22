@@ -31,4 +31,7 @@ namespace es::manifest {
                                                               std::span<const std::uint8_t> stored,
                                                               std::uint64_t limit = kMaxChunkSize);
 
+// Kawałek treści skompresowany zlib (poziom 6, jak GogGui); puste = błąd zlib.
+[[nodiscard]] std::vector<std::uint8_t> deflate_chunk(std::span<const std::uint8_t> data);
+
 }  // namespace es::manifest

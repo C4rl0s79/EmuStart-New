@@ -43,6 +43,75 @@ std::string safe_name(std::string_view s) {
     return out.empty() || out == "." || out == ".." ? std::string("_") : out;
 }
 
+// Ostatnie znane wydanie emulatora w kanale (dowolny stan poza odrzuconym); pusta wersja = brak.
+struct Known {
+    std::int64_t id = 0;
+    std::string version;
+    bool pending = false;
+    bool packaged = false;
+};
+
+std::expected<Known, std::string> known_release(db::Database& db, const std::string& emulator_id,
+                                                api::ReleaseChannel channel) {
+    auto s = db.prepare(
+        "SELECT id, version, state = 'pending_approval', package_version_id IS NOT NULL FROM "
+        "emulator_releases WHERE emulator_id = ?1 AND channel = ?2 AND state <> 'rejected' "
+        "ORDER BY id DESC LIMIT 1");
+    if (!s || !s->bind_text(1, emulator_id) || !s->bind_text(2, api::to_string(channel))) {
+        return std::unexpected("baza: wersja emulatora");
+    }
+    auto row = s->step();
+    if (!row) {
+        return std::unexpected("baza: " + row.error().message);
+    }
+    return *row ? Known{s->column_int(0), s->column_text(1), s->column_int(2) != 0, s->column_int(3) != 0}
+                : Known{};
+}
+
+// Pobranie przez `.part`: przerwane nigdy nie wygląda na kompletne. Zwraca SHA-256 pliku.
+std::expected<crypto::Sha256Digest, std::string> download(const EmuNet& net, const std::string& url,
+                                                          const std::filesystem::path& target,
+                                                          const std::optional<crypto::Sha256Digest>& digest) {
+    std::error_code ec;
+    std::filesystem::create_directories(target.parent_path(), ec);
+    std::filesystem::path part = target;
+    part += ".part";
+    net::PublicRequest req = get_request(url);
+    req.headers.clear();  // zasób: bez nagłówka API
+    auto res = net.send_to_file(req, part, kMaxEmulatorDownload);
+    if (!res || res->result_int() != 200) {
+        std::filesystem::remove(part, ec);
+        return std::unexpected("pobieranie: " +
+                               (res ? "HTTP " + std::to_string(res->result_int()) : res.error().message));
+    }
+    auto sha = sha256_file(part);
+    if (!sha || (digest && *digest != *sha)) {
+        std::filesystem::remove(part, ec);
+        return std::unexpected(sha ? "skrót pobranej paczki niezgodny z digest GitHuba" : sha.error());
+    }
+    std::filesystem::rename(part, target, ec);
+    if (ec) {
+        return std::unexpected("zapis paczki: " + ec.message());
+    }
+    return sha;
+}
+
+}  // namespace
+
+api::ReleaseChannel release_channel(const EmulatorDef& emulator) noexcept {
+    return emulator.source_type == api::ReleaseSourceType::buildbot_nightly ? api::ReleaseChannel::nightly
+                                                                            : api::ReleaseChannel::stable;
+}
+
+std::string core_package_id(std::string_view core) {
+    return "core:" + std::string(core) + (core == kCapsimg ? ":stable" : ":nightly");
+}
+
+std::filesystem::path download_dir(const std::filesystem::path& dir, std::string_view item,
+                                   std::string_view version) {
+    return version.empty() ? dir / safe_name(item) : dir / safe_name(item) / safe_name(version);
+}
+
 std::expected<crypto::Sha256Digest, std::string> sha256_file(const std::filesystem::path& file) {
     std::ifstream in(file, std::ios::binary);
     if (!in) {
@@ -57,15 +126,12 @@ std::expected<crypto::Sha256Digest, std::string> sha256_file(const std::filesyst
     return h.finalize();
 }
 
-// Ostatnia znana wersja emulatora w kanale (dowolny stan poza odrzuconym) albo pusta.
-std::expected<std::string, std::string> known_version(db::Database& db, const std::string& emulator_id,
-                                                      api::ReleaseChannel channel) {
+std::expected<std::string, std::string> package_label(db::Database& db, std::string_view package_id) {
     auto s = db.prepare(
-        "SELECT version FROM emulator_releases WHERE emulator_id = ?1 AND channel = ?2 AND state <> "
-        "'rejected' "
-        "ORDER BY id DESC LIMIT 1");
-    if (!s || !s->bind_text(1, emulator_id) || !s->bind_text(2, api::to_string(channel))) {
-        return std::unexpected("baza: wersja emulatora");
+        "SELECT v.label FROM packages p JOIN package_versions v ON v.id = p.current_version_id WHERE "
+        "p.id = ?1");
+    if (!s || !s->bind_text(1, package_id)) {
+        return std::unexpected("baza: wersja pakietu");
     }
     auto row = s->step();
     if (!row) {
@@ -74,10 +140,16 @@ std::expected<std::string, std::string> known_version(db::Database& db, const st
     return *row ? s->column_text(0) : std::string{};
 }
 
-}  // namespace
-
 std::expected<LatestRelease, std::string> latest_release(const EmuNet& net, const EmulatorDef* emulator,
                                                          std::string_view core) {
+    if (emulator == nullptr && core == kCapsimg) {
+        auto text =
+            fetch_text(net, "https://api.github.com/repos/" + std::string(kCapsimgRepo) + "/releases/latest");
+        if (!text) {
+            return std::unexpected(text.error());
+        }
+        return parse_github_release(*text, R"(Windows_x86-64\.(tar\.xz|zip)$)");
+    }
     if (emulator == nullptr || emulator->source_type == api::ReleaseSourceType::buildbot_nightly) {
         const std::string url = buildbot_url(emulator == nullptr ? core : std::string_view{});
         auto res = net.send(get_request(url, true));
@@ -137,52 +209,53 @@ std::expected<EmuCheckResult, std::string> check_item(db::Database& db, const Em
         return std::unexpected(latest.error());
     }
     out.version = latest->version;
-    const api::ReleaseChannel channel =
-        def == nullptr || def->source_type == api::ReleaseSourceType::buildbot_nightly
-            ? api::ReleaseChannel::nightly
-            : api::ReleaseChannel::stable;
-    std::string prev;
-    if (def != nullptr) {
-        auto known = known_version(db, def->id, channel);
-        if (!known) {
-            return std::unexpected(known.error());
+    const std::filesystem::path target =
+        download_dir(dir, out.item, latest->version) / safe_name(latest->asset);
+    std::error_code ec;
+    const bool on_disk = std::filesystem::exists(target, ec);
+    if (def == nullptr) {
+        auto current = package_label(db, core_package_id(item.core));
+        if (!current) {
+            return std::unexpected(current.error());
         }
-        prev = *known;
-        if (prev == latest->version) {
+        if (on_disk || *current == latest->version) {
             out.outcome = "bez zmian";
             return out;
         }
-    }
-    const std::filesystem::path target =
-        dir / safe_name(out.item) / safe_name(latest->version) / safe_name(latest->asset);
-    std::error_code ec;
-    if (std::filesystem::exists(target, ec) && def == nullptr) {
-        out.outcome = "bez zmian";  // rdzeń: ta wersja już pobrana (wpis w 6b-8c)
-        return out;
-    }
-    std::filesystem::create_directories(target.parent_path(), ec);
-    net::PublicRequest req = get_request(latest->url);
-    req.headers.clear();  // zasób: bez nagłówka API
-    auto res = net.send_to_file(req, target, kMaxEmulatorDownload);
-    if (!res) {
-        return std::unexpected("pobieranie: " + res.error().message);
-    }
-    if (res->result_int() != 200) {
-        std::filesystem::remove(target, ec);
-        return std::unexpected("pobieranie: HTTP " + std::to_string(res->result_int()));
-    }
-    auto sha = sha256_file(target);
-    if (!sha) {
-        return std::unexpected(sha.error());
-    }
-    if (latest->digest && *latest->digest != *sha) {
-        std::filesystem::remove(target, ec);
-        return std::unexpected("skrót pobranej paczki niezgodny z digest GitHuba");
-    }
-    if (def == nullptr) {
+        // Rdzeń z polityką `manual` (FBNeo): po pierwszej wersji nowa czeka na zgodę (ADR 0017).
+        const auto core = std::ranges::find(catalog.cores, item.core, &CoreDef::name);
+        if (!current->empty() && core != catalog.cores.end() &&
+            core->update_policy == api::UpdatePolicy::manual) {
+            out.outcome = "nowa wersja czeka na zatwierdzenie";
+            return out;
+        }
+        if (auto sha = download(net, latest->url, target, latest->digest); !sha) {
+            return std::unexpected(sha.error());
+        }
         out.outcome = "pobrany";
         return out;
     }
+    const api::ReleaseChannel channel = release_channel(*def);
+    auto known = known_release(db, def->id, channel);
+    if (!known) {
+        return std::unexpected(known.error());
+    }
+    // Paczki brak, choć wersja jeszcze niespakowana (np. uszkodzona i usunięta) → pobranie od nowa.
+    if (known->version == latest->version && (known->packaged || on_disk)) {
+        out.outcome = "bez zmian";
+        return out;
+    }
+    if (def->source_type == api::ReleaseSourceType::buildbot_nightly) {  // RetroArch: pliki `info/*.info`
+        if (auto info = download(net, std::string(kRetroarchInfoUrl), target.parent_path() / "info.zip", {});
+            !info) {
+            return std::unexpected("info.zip: " + info.error());
+        }
+    }
+    auto sha = download(net, latest->url, target, latest->digest);
+    if (!sha) {
+        return std::unexpected(sha.error());
+    }
+    const std::string prev = known->version == latest->version ? std::string{} : known->version;
     const ReleaseDecision decision = evaluate_release(*def, prev, latest->version, {}, {});
     ReleaseRecord rec;
     rec.emulator_id = def->id;
@@ -197,6 +270,14 @@ std::expected<EmuCheckResult, std::string> check_item(db::Database& db, const Em
     auto id = record_emulator_release(db, rec, now_ms);
     if (!id) {
         return std::unexpected(id.error());
+    }
+    // Nowsza wersja zastępuje poprzednią, która wciąż czekała na zgodę: jej paczka nie zostaje na dysku.
+    if (!prev.empty() && known->pending) {
+        auto old = db.prepare("UPDATE emulator_releases SET state = 'retired' WHERE id = ?1");
+        if (!old || !old->bind_int(1, known->id) || !old->step()) {
+            return std::unexpected("baza: poprzednie wydanie");
+        }
+        std::filesystem::remove_all(download_dir(dir, out.item, known->version), ec);
     }
     out.outcome = rec.state == api::EmulatorReleaseState::approved ? "nowe wydanie, zatwierdzone"
                   : rec.state == api::EmulatorReleaseState::rejected

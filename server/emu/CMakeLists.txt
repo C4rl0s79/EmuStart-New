@@ -6,6 +6,7 @@ es_add_library(es_srv_emu
     src/bios_store.cpp
     src/catalogs.cpp
     src/dat_index.cpp
+    src/emu_package.cpp
     src/emu_check.cpp
     src/release_source.cpp
     src/release_verifier.cpp
@@ -18,10 +19,13 @@ es_add_library(es_srv_emu
     es::crypto
     es::db
     es::net
+    es::manifest
+    es::srv_app
     es::srv_infra
   TEST_SOURCES
     tests/test_catalogs.cpp
     tests/test_dat_index.cpp
+    tests/test_emu_package.cpp
     tests/test_extract.cpp
     tests/test_release_bios.cpp
     tests/test_release_source.cpp

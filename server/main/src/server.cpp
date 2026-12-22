@@ -19,6 +19,7 @@
 #include "es/srv/app/password.hpp"
 #include "es/srv/emu/catalogs.hpp"
 #include "es/srv/emu/emu_check.hpp"
+#include "es/srv/emu/emu_package.hpp"
 #include "es/srv/emu/release_verifier.hpp"
 #include "es/srv/emu/rom_indexer.hpp"
 #include "es/srv/gog/gog_api.hpp"
@@ -412,6 +413,8 @@ struct Server::Impl {
         emu_http = std::make_unique<net::PublicHttpsClient>(std::move(emu_opt));
         executor.on(api::ServerJobKind::emu_check,
                     InBackground{[this](app::JobContext& c) { return emu_check_step(c); }});
+        executor.on(api::ServerJobKind::emu_ingest,
+                    InBackground{[this](app::JobContext& c) { return emu_ingest_step(c); }});
     }
 
     // `emu_check` (6b-8b): jedna potrzebna pozycja (emulator albo rdzeń) na krok — między pozycjami idą inne
@@ -453,6 +456,41 @@ struct Server::Impl {
         if (!c.set_checkpoint("item", std::to_string(idx + 1)) ||
             !c.set_progress(static_cast<std::int64_t>(idx + 1), static_cast<std::int64_t>(items->size()))) {
             return {app::JobOutcome::retry, "emu_check: baza"};
+        }
+        if (idx + 1 < items->size()) {
+            return {app::JobOutcome::more, {}};
+        }
+        if (!jobs.enqueue(api::ServerJobKind::emu_ingest, "", 0, now(), now())) {
+            return {app::JobOutcome::retry, "emu_check: baza"};
+        }
+        return {};
+    }
+
+    // `emu_ingest` (6b-8c): pobrane paczki → pakiety w magazynie, jedna pozycja na krok.
+    app::JobStep emu_ingest_step(app::JobContext& c) {
+        auto items = emu::needed_items(db, emu_catalog);
+        if (!items) {
+            return {app::JobOutcome::retry, "emu_ingest: " + items.error()};
+        }
+        std::size_t idx = 0;
+        if (auto cp = c.checkpoint("item"); cp && *cp) {
+            idx = static_cast<std::size_t>(std::stoull(**cp));
+        }
+        if (idx >= items->size()) {
+            return {};
+        }
+        const emu::NeededItem& item = (*items)[idx];
+        const auto t0 = std::chrono::steady_clock::now();
+        const emu::ArchiveExtractor extractor(exe_dir() / "es-extract.exe");
+        auto r = emu::package_item(db, content, extractor, emu_catalog, emu_downloads,
+                                   emu_downloads.parent_path() / "work", item, now());
+        const std::chrono::duration<double> took = std::chrono::steady_clock::now() - t0;
+        const std::string name = item.emulator_id.empty() ? "core:" + item.core : item.emulator_id;
+        std::cerr << std::format("es-server: pakiet {}: {} ({:.1f} s)\n", name,
+                                 r ? *r : "blad — " + r.error(), took.count());
+        if (!c.set_checkpoint("item", std::to_string(idx + 1)) ||
+            !c.set_progress(static_cast<std::int64_t>(idx + 1), static_cast<std::int64_t>(items->size()))) {
+            return {app::JobOutcome::retry, "emu_ingest: baza"};
         }
         return idx + 1 < items->size() ? app::JobStep{app::JobOutcome::more, {}} : app::JobStep{};
     }

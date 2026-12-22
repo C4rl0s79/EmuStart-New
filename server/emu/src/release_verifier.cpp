@@ -102,6 +102,11 @@ ReleaseDecision evaluate_release(const EmulatorDef& emu, std::string_view prev_v
                                  std::string_view new_version, std::string_view prev_savestate,
                                  std::string_view new_savestate, std::string_view new_min_savestate,
                                  std::string_view compare_mode) {
+    // 0. Pierwsza wersja (poza MAME) od razu: nie ma jeszcze zapisów, które mogłaby zepsuć (decyzja
+    // użytkownika 2026-12-22).
+    if (prev_version.empty() && emu.family != api::EmulatorFamily::mame) {
+        return {api::EmulatorReleaseState::approved, std::nullopt};
+    }
     // 1. Polityka manual albo MAME -> zawsze ręczna decyzja (ADR 0017).
     if (emu.update_policy == api::UpdatePolicy::manual || emu.family == api::EmulatorFamily::mame ||
         emu.savestate_kind == api::SavestateRuleKind::manual) {
