@@ -9,12 +9,14 @@
 #include <cstdint>
 #include <expected>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 
 namespace es::srv::emu {
 
 // Allowlista hostów źródeł emulatorów (ADR 0004 T-28).
+[[nodiscard]] std::span<const std::string_view> emu_allowed_hosts() noexcept;
 [[nodiscard]] bool is_allowed_emu_host(std::string_view host) noexcept;
 
 // Sprawdza skok wersji głównej > 1 dla semver `^\d+\.\d+\.\d+$` (ADR 0004 T-25).

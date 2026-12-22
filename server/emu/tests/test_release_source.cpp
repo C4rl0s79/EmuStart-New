@@ -1,11 +1,16 @@
+#include "es/crypto/hash.hpp"
 #include "es/crypto/hex.hpp"
 #include "es/srv/emu/catalogs.hpp"
+#include "es/srv/emu/emu_check.hpp"
 #include "es/srv/emu/release_source.hpp"
 #include "es/srv/infra/migrations.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <filesystem>
+#include <fstream>
+#include <map>
+#include <random>
 #include <string>
 
 using namespace es::srv::emu;
@@ -105,4 +110,91 @@ TEST_CASE(
     CHECK(has("", "snes9x"));         // alternatywa SNES dla wyboru na koncie
     CHECK_FALSE(has("dolphin", ""));  // brak gier GameCube/Wii
     CHECK_FALSE(has("mame", ""));
+}
+
+TEST_CASE(
+    "6b-8b: check_item - pobranie, skrot zgodny z digest, wpis wydania, druga kontrola bez zmian, rdzen",
+    "[fast][server][emu]") {
+    auto db = es::db::Database::open_memory();
+    REQUIRE(db.has_value());
+    REQUIRE(es::db::migrate(*db, es::srv::infra::server_migrations(), es::srv::infra::kApplicationId)
+                .has_value());
+    const auto systems = load_systems_file(fs::path(ES_SERVER_DATA_DIR) / "systems.json");
+    REQUIRE(systems.has_value());
+    const auto emus = load_emulators_dir(fs::path(ES_SERVER_DATA_DIR), *systems);
+    REQUIRE(emus.has_value());
+    REQUIRE(seed_catalogs(*db, *systems, *emus).has_value());
+    const fs::path dir =
+        fs::temp_directory_path() / ("es_emu_check_" + std::to_string(std::random_device{}()));
+
+    const std::string payload = "paczka duckstation";
+    const auto sha = es::crypto::sha256(payload);
+    std::string digest_hex;
+    for (const auto b : sha) {
+        static constexpr char kH[] = "0123456789abcdef";
+        digest_hex += kH[b >> 4U];
+        digest_hex += kH[b & 15U];
+    }
+    std::map<std::string, std::string> pages;
+    std::map<std::string, int> hits;
+    const std::string asset_url = "https://github.com/stenzek/duckstation/releases/download/v1/x.zip";
+    const auto api_body = [&](const std::string& digest) {
+        return R"({"tag_name":"v1","draft":false,"prerelease":false,"assets":[{"name":)"
+               R"("duckstation-windows-x64-release.zip","browser_download_url":")" +
+               asset_url + R"(","digest":"sha256:)" + digest + R"("}]})";
+    };
+    pages["https://api.github.com/repos/stenzek/duckstation/releases/latest"] = api_body(digest_hex);
+    EmuNet net;
+    net.send = [&](const es::net::PublicRequest& r) -> es::net::NetResult<es::net::Response> {
+        ++hits[r.url];
+        es::net::Response res;
+        if (r.method == boost::beast::http::verb::head) {
+            res.result(200);
+            res.set(boost::beast::http::field::last_modified, "Tue, 22 Dec 2026 06:38:04 GMT");
+            return res;
+        }
+        const auto it = pages.find(r.url);
+        res.result(it == pages.end() ? 404 : 200);
+        res.body() = it == pages.end() ? "" : it->second;
+        return res;
+    };
+    net.send_to_file = [&](const es::net::PublicRequest& r, const fs::path& file,
+                           std::uint64_t) -> es::net::NetResult<es::net::Response> {
+        ++hits[r.url];
+        std::ofstream(file, std::ios::binary) << payload;
+        es::net::Response res;
+        res.result(200);
+        return res;
+    };
+    const NeededItem duck{"duckstation", {}, {"psx"}};
+    const auto first = check_item(*db, *emus, net, dir, duck, 1000);
+    REQUIRE(first.has_value());
+    CHECK(first->version == "v1");
+    CHECK(first->outcome.starts_with("nowe wydanie"));
+    CHECK(hits[asset_url] == 1);
+    auto row =
+        db->prepare("SELECT version, verified_by FROM emulator_releases WHERE emulator_id = 'duckstation'");
+    REQUIRE(row.has_value());
+    REQUIRE(row->step().value());
+    CHECK(row->column_text(0) == "v1");
+    CHECK(row->column_text(1) == "github_digest");
+
+    const auto again = check_item(*db, *emus, net, dir, duck, 2000);
+    REQUIRE(again.has_value());
+    CHECK(again->outcome == "bez zmian");
+    CHECK(hits[asset_url] == 1);  // bez drugiego pobrania
+
+    pages["https://api.github.com/repos/stenzek/duckstation/releases/latest"] =
+        api_body(std::string(64, '0'))
+            .replace(api_body("").find("\"tag_name\":\"v1\""), 14, "\"tag_name\":\"v2\"");
+    CHECK_FALSE(check_item(*db, *emus, net, dir, duck, 3000).has_value());  // skrót ≠ digest
+
+    const auto core = check_item(*db, *emus, net, dir, NeededItem{{}, "snes9x", {"snes"}}, 4000);
+    REQUIRE(core.has_value());
+    CHECK(core->item == "core:snes9x");
+    CHECK(core->version == "nightly-20261222");
+    CHECK(core->outcome == "pobrany");
+
+    std::error_code ec;
+    fs::remove_all(dir, ec);
 }

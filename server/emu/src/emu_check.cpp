@@ -1,0 +1,208 @@
+#include "es/srv/emu/emu_check.hpp"
+
+#include "es/common/path.hpp"
+#include "es/crypto/hash.hpp"
+#include "es/srv/emu/release_verifier.hpp"
+
+#include <algorithm>
+#include <array>
+#include <fstream>
+#include <system_error>
+#include <vector>
+
+namespace es::srv::emu {
+namespace {
+
+net::PublicRequest get_request(std::string url, bool head = false) {
+    net::PublicRequest r;
+    r.method = head ? boost::beast::http::verb::head : boost::beast::http::verb::get;
+    r.url = std::move(url);
+    r.headers.emplace_back("Accept", "application/vnd.github+json");
+    return r;
+}
+
+std::expected<std::string, std::string> fetch_text(const EmuNet& net, const std::string& url) {
+    auto res = net.send(get_request(url));
+    if (!res) {
+        return std::unexpected("sieć: " + res.error().message);
+    }
+    if (res->result_int() != 200) {
+        return std::unexpected("HTTP " + std::to_string(res->result_int()) + " z " + url);
+    }
+    return res->body();
+}
+
+// Nazwa katalogu bez znaków spoza [a-z0-9._-@] (wersja i id pochodzą z odpowiedzi wydawcy).
+std::string safe_name(std::string_view s) {
+    std::string out;
+    for (const char c : s) {
+        const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+                        c == '.' || c == '-' || c == '_' || c == '@';
+        out.push_back(ok ? c : '_');
+    }
+    return out.empty() || out == "." || out == ".." ? std::string("_") : out;
+}
+
+std::expected<crypto::Sha256Digest, std::string> sha256_file(const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    if (!in) {
+        return std::unexpected("brak pobranego pliku");
+    }
+    crypto::Sha256 h;
+    std::vector<char> buf(std::size_t{1} << 20U);  // na stercie: 1 MiB na stosie przepełniał wątek zadań
+    while (in.read(buf.data(), static_cast<std::streamsize>(buf.size())) || in.gcount() > 0) {
+        h.update(std::span(reinterpret_cast<const std::uint8_t*>(buf.data()),  // NOLINT(*-reinterpret-cast)
+                           static_cast<std::size_t>(in.gcount())));
+    }
+    return h.finalize();
+}
+
+// Ostatnia znana wersja emulatora w kanale (dowolny stan poza odrzuconym) albo pusta.
+std::expected<std::string, std::string> known_version(db::Database& db, const std::string& emulator_id,
+                                                      api::ReleaseChannel channel) {
+    auto s = db.prepare(
+        "SELECT version FROM emulator_releases WHERE emulator_id = ?1 AND channel = ?2 AND state <> "
+        "'rejected' "
+        "ORDER BY id DESC LIMIT 1");
+    if (!s || !s->bind_text(1, emulator_id) || !s->bind_text(2, api::to_string(channel))) {
+        return std::unexpected("baza: wersja emulatora");
+    }
+    auto row = s->step();
+    if (!row) {
+        return std::unexpected("baza: " + row.error().message);
+    }
+    return *row ? s->column_text(0) : std::string{};
+}
+
+}  // namespace
+
+std::expected<LatestRelease, std::string> latest_release(const EmuNet& net, const EmulatorDef* emulator,
+                                                         std::string_view core) {
+    if (emulator == nullptr || emulator->source_type == api::ReleaseSourceType::buildbot_nightly) {
+        const std::string url = buildbot_url(emulator == nullptr ? core : std::string_view{});
+        auto res = net.send(get_request(url, true));
+        if (!res) {
+            return std::unexpected("sieć: " + res.error().message);
+        }
+        if (res->result_int() != 200) {
+            return std::unexpected("HTTP " + std::to_string(res->result_int()) + " z buildbota");
+        }
+        auto ver = buildbot_version(std::string((*res)[boost::beast::http::field::last_modified]));
+        if (!ver) {
+            return std::unexpected(ver.error());
+        }
+        return LatestRelease{*ver, url, url.substr(url.rfind('/') + 1), std::nullopt};
+    }
+    switch (emulator->source_type) {
+        case api::ReleaseSourceType::github_release: {
+            auto text =
+                fetch_text(net, "https://api.github.com/repos/" + emulator->source_ref + "/releases/latest");
+            if (!text) {
+                return std::unexpected(text.error());
+            }
+            return parse_github_release(*text, emulator->asset_regex);
+        }
+        case api::ReleaseSourceType::dolphin_cdn: {
+            auto text =
+                fetch_text(net, "https://api.github.com/repos/" + emulator->source_ref + "/tags?per_page=30");
+            if (!text) {
+                return std::unexpected(text.error());
+            }
+            return parse_dolphin_tags(*text);
+        }
+        case api::ReleaseSourceType::eden_page: {
+            auto text = fetch_text(net, "https://" + emulator->source_ref);
+            if (!text) {
+                return std::unexpected(text.error());
+            }
+            return parse_eden_page(*text, emulator->asset_regex);
+        }
+        default:
+            return std::unexpected("nieobsługiwane źródło " +
+                                   std::string(api::to_string(emulator->source_type)));
+    }
+}
+
+std::expected<EmuCheckResult, std::string> check_item(db::Database& db, const EmulatorCatalog& catalog,
+                                                      const EmuNet& net, const std::filesystem::path& dir,
+                                                      const NeededItem& item, std::int64_t now_ms) {
+    const auto emu = std::ranges::find(catalog.emulators, item.emulator_id, &EmulatorDef::id);
+    const EmulatorDef* def = emu == catalog.emulators.end() ? nullptr : &*emu;
+    EmuCheckResult out{def != nullptr ? def->id : "core:" + item.core, {}, {}};
+    if (def == nullptr && item.core.empty()) {
+        return std::unexpected("nieznany emulator " + item.emulator_id);
+    }
+    auto latest = latest_release(net, def, item.core);
+    if (!latest) {
+        return std::unexpected(latest.error());
+    }
+    out.version = latest->version;
+    const api::ReleaseChannel channel =
+        def == nullptr || def->source_type == api::ReleaseSourceType::buildbot_nightly
+            ? api::ReleaseChannel::nightly
+            : api::ReleaseChannel::stable;
+    std::string prev;
+    if (def != nullptr) {
+        auto known = known_version(db, def->id, channel);
+        if (!known) {
+            return std::unexpected(known.error());
+        }
+        prev = *known;
+        if (prev == latest->version) {
+            out.outcome = "bez zmian";
+            return out;
+        }
+    }
+    const std::filesystem::path target =
+        dir / safe_name(out.item) / safe_name(latest->version) / safe_name(latest->asset);
+    std::error_code ec;
+    if (std::filesystem::exists(target, ec) && def == nullptr) {
+        out.outcome = "bez zmian";  // rdzeń: ta wersja już pobrana (wpis w 6b-8c)
+        return out;
+    }
+    std::filesystem::create_directories(target.parent_path(), ec);
+    net::PublicRequest req = get_request(latest->url);
+    req.headers.clear();  // zasób: bez nagłówka API
+    auto res = net.send_to_file(req, target, kMaxEmulatorDownload);
+    if (!res) {
+        return std::unexpected("pobieranie: " + res.error().message);
+    }
+    if (res->result_int() != 200) {
+        std::filesystem::remove(target, ec);
+        return std::unexpected("pobieranie: HTTP " + std::to_string(res->result_int()));
+    }
+    auto sha = sha256_file(target);
+    if (!sha) {
+        return std::unexpected(sha.error());
+    }
+    if (latest->digest && *latest->digest != *sha) {
+        std::filesystem::remove(target, ec);
+        return std::unexpected("skrót pobranej paczki niezgodny z digest GitHuba");
+    }
+    if (def == nullptr) {
+        out.outcome = "pobrany";
+        return out;
+    }
+    const ReleaseDecision decision = evaluate_release(*def, prev, latest->version, {}, {});
+    ReleaseRecord rec;
+    rec.emulator_id = def->id;
+    rec.channel = channel;
+    rec.version = latest->version;
+    rec.source_url = latest->url;
+    rec.sha256 = *sha;
+    rec.verified_by =
+        latest->digest ? api::VerificationMethod::github_digest : api::VerificationMethod::tofu_pinned;
+    rec.state = decision.state;
+    rec.hold_reason = decision.hold_reason;
+    auto id = record_emulator_release(db, rec, now_ms);
+    if (!id) {
+        return std::unexpected(id.error());
+    }
+    out.outcome = rec.state == api::EmulatorReleaseState::approved ? "nowe wydanie, zatwierdzone"
+                  : rec.state == api::EmulatorReleaseState::rejected
+                      ? "odrzucone: ta sama wersja z innym skrótem"
+                      : "nowe wydanie, czeka na zatwierdzenie";
+    return out;
+}
+
+}  // namespace es::srv::emu

@@ -30,6 +30,20 @@ Zakres 6b-8b (serwer, bez pakowania — to 6b-8c):
   `evaluate_release` + `record_emulator_release` (ta sama wersja, inny skrót → `rejected`). Log jak GOG.
 Czego NIE dotyka: rozpakowania i pakietów `emu:`/`core:` (6b-8c), klienta, panelu (6b-9).
 
+**Wykonanie (2026-12-22):**
+- Wybór emulatora samodzielnego jak NXT `STANDALONE_PREF`: `plats` w `emulators.json` → `system_defaults` (`emu:<id>`,
+  priorytet przed rdzeniami) — ta sama tabela dla pobierania na serwerze i uruchamiania gry (`resolve_game_runtime`).
+- `release_source`: `needed_items`, odczyt GitHub / Dolphin / Eden / buildbot (RetroArch nightly w
+  `nightly/windows/x86_64/`, rdzenie w `.../latest/` — sprawdzone 2026-12-22).
+- `emu_check` (`check_item`, jedna pozycja na krok, sieć bez blokady bazy, log `es-server: emulator …`), zadanie
+  okresowe raz na dobę (jak `gc`; `emu.check_interval` — do podpięcia w 6b-9), paczki w `<data_dir>\emu\downloads`.
+- Allowlista: jedna lista `emu_allowed_hosts` (sprawdzanie i klient HTTPS) + `release-assets.githubusercontent.com`.
+- Rdzenie: wersja i paczka bez wpisu w bazie (tabela wydań tylko dla emulatorów) — wpis w 6b-8c razem z pakietami.
+- Testy: `ctest -L fast` 769/769 (nowe: odczyt źródeł, `needed_items` na prawdziwych katalogach, `check_item` z
+  atrapą sieci — digest, ponowna kontrola bez pobierania, zły skrót odrzucony, rdzeń); clang-tidy bez uwag.
+- Zauważone poza zakresem: `systems.json` nie ma systemów Switch, 3DS i PS4 (NXT je miał) — Eden, Citron, Azahar,
+  shadPS4 nie będą potrzebne, dopóki ich nie dodamy (do decyzji przy 6b-10).
+
 ### Plan: 5d-20 — baza wczytana przed panelem i zadaniami (2026-12-22)
 
 Prośba użytkownika (2026-12-22): po starcie panel administratora był przez chwilę pusty (pierwsze zapytania czytały

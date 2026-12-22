@@ -6,6 +6,7 @@ es_add_library(es_srv_emu
     src/bios_store.cpp
     src/catalogs.cpp
     src/dat_index.cpp
+    src/emu_check.cpp
     src/release_source.cpp
     src/release_verifier.cpp
     src/rom_indexer.cpp
@@ -16,6 +17,7 @@ es_add_library(es_srv_emu
     es::common
     es::crypto
     es::db
+    es::net
     es::srv_infra
   TEST_SOURCES
     tests/test_catalogs.cpp
