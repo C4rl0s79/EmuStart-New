@@ -622,6 +622,31 @@ struct SecretStatusList {
 };
 
 // Tylko zapis: wartości nie ma w żadnej odpowiedzi ani logu.
+// Panel „Emulatory” (6b-9a, `/admin/emulators`): emulator albo rdzeń potrzebny bibliotece ROM-ów.
+struct AdminEmulatorItem {
+    std::string id;  // id emulatora albo nazwa rdzenia
+    bool core = false;
+    std::string title;
+    std::string source;
+    UpdatePolicy update_policy = UpdatePolicy::auto_;
+    std::optional<std::string> version;  // pakiet dla klientów; brak = jeszcze niepobrany
+    std::optional<std::int64_t> size;
+    std::optional<std::int64_t> release_id;  // wydanie `current` (wycofanie); rdzenie nie mają
+    std::optional<std::int64_t> pending_id;  // wydanie czekające na zgodę
+    std::optional<std::string> pending_version;
+    std::optional<std::string> pending_sha256;
+    std::optional<ReleaseHoldReason> hold_reason;
+    friend bool operator==(const AdminEmulatorItem&, const AdminEmulatorItem&) = default;
+};
+struct AdminEmulatorList {
+    std::vector<AdminEmulatorItem> items;
+    friend bool operator==(const AdminEmulatorList&, const AdminEmulatorList&) = default;
+};
+struct ReleaseApprove {
+    std::string expected_sha256;  // skrót widziany przez administratora
+    friend bool operator==(const ReleaseApprove&, const ReleaseApprove&) = default;
+};
+
 // Logowanie serwera do GOG (admin-local.yaml `/admin/gog/*`, ADR 0001).
 struct GogLoginStart {
     std::string login_id;  // 22 znaki base64url
@@ -790,6 +815,8 @@ struct SettingsPatch {
 [[nodiscard]] ParseResult<GogGameList> parse_gog_game_list(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<GogExtraList> parse_gog_extra_list(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<GogExtraDecision> parse_gog_extra_decision(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<AdminEmulatorList> parse_admin_emulator_list(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<ReleaseApprove> parse_release_approve(std::string_view body) noexcept;
 
 [[nodiscard]] std::string to_json(const AdminUser& value);
 [[nodiscard]] std::string to_json(const AdminUserPage& value);
@@ -808,6 +835,8 @@ struct SettingsPatch {
 [[nodiscard]] std::string to_json(const GogGameList& value);
 [[nodiscard]] std::string to_json(const GogExtraList& value);
 [[nodiscard]] std::string to_json(const GogExtraDecision& value);
+[[nodiscard]] std::string to_json(const AdminEmulatorList& value);
+[[nodiscard]] std::string to_json(const ReleaseApprove& value);
 [[nodiscard]] std::string to_json(const SecretPut& value);
 [[nodiscard]] std::string to_json(const GogLoginStart& value);
 [[nodiscard]] std::string to_json(const GogLoginFinish& value);

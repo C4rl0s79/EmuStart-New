@@ -20,6 +20,7 @@
 #include "es/srv/emu/catalogs.hpp"
 #include "es/srv/emu/emu_check.hpp"
 #include "es/srv/emu/emu_package.hpp"
+#include "es/srv/emu/emulator_admin.hpp"
 #include "es/srv/emu/release_verifier.hpp"
 #include "es/srv/emu/rom_indexer.hpp"
 #include "es/srv/gog/gog_api.hpp"
@@ -263,6 +264,7 @@ struct Server::Impl {
     std::unique_ptr<http::TlsServer> server;
     // Panel lokalny (ADR 0019): powstaje po nasłuchu TLS, bo `enroll_uri` potrzebuje rzeczywistego portu.
     std::unique_ptr<app::AdminService> admin;
+    std::unique_ptr<emu::EmulatorAdmin> emulator_admin;
     std::unique_ptr<http::AdminDispatcher> admin_dispatcher;
     std::unique_ptr<admin_ipc::PipeServer> pipe;
 
@@ -424,6 +426,13 @@ struct Server::Impl {
         if (!items) {
             return {app::JobOutcome::retry, "emu_check: " + items.error()};
         }
+        // Cel = jedna pozycja: id emulatora albo `core:<nazwa>` (rdzeń: zgoda administratora, np. FBNeo).
+        const std::string only = c.job().target;
+        if (!only.empty()) {
+            std::erase_if(*items, [&](const emu::NeededItem& i) {
+                return (i.core.empty() ? i.emulator_id : "core:" + i.core) != only;
+            });
+        }
         std::size_t idx = 0;
         if (auto cp = c.checkpoint("item"); cp && *cp) {
             idx = static_cast<std::size_t>(std::stoull(**cp));
@@ -441,7 +450,7 @@ struct Server::Impl {
         };
         const emu::NeededItem& item = (*items)[idx];
         const auto t0 = std::chrono::steady_clock::now();
-        auto r = emu::check_item(db, emu_catalog, net, emu_downloads, item, now());
+        auto r = emu::check_item(db, emu_catalog, net, emu_downloads, item, now(), only.starts_with("core:"));
         const auto ms =
             std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0)
                 .count();
@@ -766,16 +775,21 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
         const std::uint16_t port = impl->server->bound().front().port();
         impl->admin = std::make_unique<app::AdminService>(
             impl->accounts, *impl->auth, impl->secrets, impl->jobs,
-            app::AdminConfig{impl->server_id,
-                             impl->tls.spki_sha256,
-                             cfg.hosts.front(),
-                             port,
-                             {api::ServerJobKind::gc, api::ServerJobKind::gog_verify,
-                              api::ServerJobKind::rom_index},  // obsługa w `executor`
-                             cfg.data_dir},
+            app::AdminConfig{
+                impl->server_id,
+                impl->tls.spki_sha256,
+                cfg.hosts.front(),
+                port,
+                {api::ServerJobKind::gc, api::ServerJobKind::gog_verify, api::ServerJobKind::rom_index,
+                 api::ServerJobKind::emu_check},  // obsługa w `executor`
+                cfg.data_dir},
             [raw] { return raw->now(); });
         impl->admin_dispatcher = std::make_unique<http::AdminDispatcher>(
             *impl->admin, impl->gog_auth.get(), impl->gog_sync.get(), impl->gog_verify.get(), &impl->media);
+        impl->emulator_admin =
+            std::make_unique<emu::EmulatorAdmin>(impl->db, impl->content, impl->jobs, impl->emu_catalog,
+                                                 impl->emu_downloads, [raw] { return raw->now(); });
+        impl->admin_dispatcher->set_emulators(impl->emulator_admin.get());
         impl->admin_dispatcher->set_server_control(
             [raw, cfg_path = options.config_path]() -> std::expected<std::string, std::string> {
                 if (cfg_path.empty()) {

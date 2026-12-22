@@ -197,7 +197,8 @@ std::expected<LatestRelease, std::string> latest_release(const EmuNet& net, cons
 
 std::expected<EmuCheckResult, std::string> check_item(db::Database& db, const EmulatorCatalog& catalog,
                                                       const EmuNet& net, const std::filesystem::path& dir,
-                                                      const NeededItem& item, std::int64_t now_ms) {
+                                                      const NeededItem& item, std::int64_t now_ms,
+                                                      bool approved) {
     const auto emu = std::ranges::find(catalog.emulators, item.emulator_id, &EmulatorDef::id);
     const EmulatorDef* def = emu == catalog.emulators.end() ? nullptr : &*emu;
     EmuCheckResult out{def != nullptr ? def->id : "core:" + item.core, {}, {}};
@@ -224,7 +225,7 @@ std::expected<EmuCheckResult, std::string> check_item(db::Database& db, const Em
         }
         // Rdzeń z polityką `manual` (FBNeo): po pierwszej wersji nowa czeka na zgodę (ADR 0017).
         const auto core = std::ranges::find(catalog.cores, item.core, &CoreDef::name);
-        if (!current->empty() && core != catalog.cores.end() &&
+        if (!approved && !current->empty() && core != catalog.cores.end() &&
             core->update_policy == api::UpdatePolicy::manual) {
             out.outcome = "nowa wersja czeka na zatwierdzenie";
             return out;
@@ -236,6 +237,22 @@ std::expected<EmuCheckResult, std::string> check_item(db::Database& db, const Em
         return out;
     }
     const api::ReleaseChannel channel = release_channel(*def);
+    // Wersja odrzucona albo wycofana przez administratora: bez pobierania w kółko, czekamy na następną.
+    auto refused = db.prepare(
+        "SELECT 1 FROM emulator_releases WHERE emulator_id = ?1 AND channel = ?2 AND version = ?3 AND "
+        "state = 'rejected'");
+    if (!refused || !refused->bind_text(1, def->id) || !refused->bind_text(2, api::to_string(channel)) ||
+        !refused->bind_text(3, latest->version)) {
+        return std::unexpected("baza: odrzucone wydania");
+    }
+    const auto refused_row = refused->step();
+    if (!refused_row) {
+        return std::unexpected("baza: " + refused_row.error().message);
+    }
+    if (*refused_row) {
+        out.outcome = "wersja odrzucona, czekam na następną";
+        return out;
+    }
     auto known = known_release(db, def->id, channel);
     if (!known) {
         return std::unexpected(known.error());

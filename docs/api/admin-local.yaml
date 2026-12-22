@@ -1114,7 +1114,7 @@ paths:
     get:
       operationId: adminListEmulators
       tags: [admin-emulation]
-      summary: Katalog emulatorów z bieżącymi i oczekującymi wydaniami
+      summary: Emulatory i rdzenie potrzebne bibliotece, z wersją bieżącą i oczekującą
       x-es-requires: {auth: local}
       x-es-errors: [unauthorized, forbidden, rate_limited]
       responses:
@@ -1128,64 +1128,26 @@ paths:
         '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
         '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
 
-  /admin/emulators/{emulator_id}:
-    patch:
-      operationId: adminPatchEmulator
+  /admin/emulators/cores/{core}/update:
+    post:
+      operationId: adminUpdateCore
       tags: [admin-emulation]
-      summary: Polityka aktualizacji emulatora
-      description: >-
-        auto: wydanie przechodzi do current od razu, gdy reguła stanów zapisu rodziny (ADR 0017) potwierdza zgodność; zmiana formatu
-        albo niepewność → pending_approval. manual: każde wydanie czeka na decyzję. MAME i FBNeo: tylko manual (auto → 422).
+      summary: Pobranie nowszej wersji rdzenia, także z polityką manual (FBNeo)
+      description: Kolejkuje emu_check z celem core:<nazwa>; rdzeń niepotrzebny bibliotece → 404. Wpis w audit_log.
       x-es-requires: {auth: local}
-      x-es-max-body: 1024
-      x-es-errors: [unauthorized, forbidden, not_found, bad_request, validation_failed, limit_exceeded, rate_limited]
+      x-es-max-body: 0
+      x-es-errors: [unauthorized, forbidden, not_found, limit_exceeded, rate_limited]
       parameters:
-        - $ref: 'openapi.yaml#/components/parameters/EmulatorIdPath'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: 'openapi.yaml#/components/schemas/AdminEmulatorPatch'}
+        - name: core
+          in: path
+          required: true
+          schema: {type: string, maxLength: 64}
       responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema: {$ref: 'openapi.yaml#/components/schemas/AdminEmulator'}
-        '400': {$ref: 'openapi.yaml#/components/responses/BadRequest'}
+        '204': {description: Zakolejkowano emu_check.}
         '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
         '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
         '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
         '413': {$ref: 'openapi.yaml#/components/responses/PayloadTooLarge'}
-        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
-        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
-        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
-
-  /admin/emulators/{emulator_id}/releases:
-    get:
-      operationId: adminListEmulatorReleases
-      tags: [admin-emulation]
-      summary: Historia wydań emulatora
-      x-es-requires: {auth: local}
-      x-es-errors: [unauthorized, forbidden, not_found, validation_failed, rate_limited]
-      parameters:
-        - $ref: 'openapi.yaml#/components/parameters/EmulatorIdPath'
-        - name: state
-          in: query
-          required: false
-          schema: {$ref: 'openapi.yaml#/components/schemas/EmulatorReleaseState'}
-        - $ref: 'openapi.yaml#/components/parameters/Cursor'
-        - $ref: 'openapi.yaml#/components/parameters/Limit'
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema: {$ref: 'openapi.yaml#/components/schemas/EmulatorReleasePage'}
-        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
-        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
-        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
-        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
         '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
         '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
 
@@ -1211,11 +1173,7 @@ paths:
           application/json:
             schema: {$ref: 'openapi.yaml#/components/schemas/ReleaseApprove'}
       responses:
-        '202':
-          description: Zatwierdzono, zakolejkowano emu_ingest.
-          content:
-            application/json:
-              schema: {$ref: 'openapi.yaml#/components/schemas/EmulatorRelease'}
+        '204': {description: 'Zatwierdzono, zakolejkowano emu_ingest.'}
         '400': {$ref: 'openapi.yaml#/components/responses/BadRequest'}
         '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
         '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
@@ -1232,23 +1190,13 @@ paths:
       tags: [admin-emulation]
       summary: Odrzucenie wydania pending_approval (state = rejected, plik z kwarantanny usuwany)
       x-es-requires: {auth: local}
-      x-es-max-body: 1024
-      x-es-errors: [unauthorized, forbidden, not_found, conflict, bad_request, validation_failed, limit_exceeded, rate_limited]
+      x-es-max-body: 0
+      x-es-errors: [unauthorized, forbidden, not_found, conflict, validation_failed, limit_exceeded, rate_limited]
       parameters:
         - $ref: 'openapi.yaml#/components/parameters/EmulatorIdPath'
         - $ref: 'openapi.yaml#/components/parameters/ReleaseIdPath'
-      requestBody:
-        required: false
-        content:
-          application/json:
-            schema: {$ref: 'openapi.yaml#/components/schemas/ReleaseReject'}
       responses:
-        '200':
-          description: Odrzucono.
-          content:
-            application/json:
-              schema: {$ref: 'openapi.yaml#/components/schemas/EmulatorRelease'}
-        '400': {$ref: 'openapi.yaml#/components/responses/BadRequest'}
+        '204': {description: 'Odrzucono.'}
         '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
         '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
         '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
@@ -1268,23 +1216,13 @@ paths:
         serwowane (410 version_gone). Bieżącą wersją staje się poprzednie wydanie retired, o ile jego chunki są jeszcze
         w magazynie; inaczej pakiet nie ma wersji current (gone w /updates/check). Wpis w audit_log.
       x-es-requires: {auth: local}
-      x-es-max-body: 1024
-      x-es-errors: [unauthorized, forbidden, not_found, conflict, bad_request, validation_failed, limit_exceeded, rate_limited]
+      x-es-max-body: 0
+      x-es-errors: [unauthorized, forbidden, not_found, conflict, validation_failed, limit_exceeded, rate_limited]
       parameters:
         - $ref: 'openapi.yaml#/components/parameters/EmulatorIdPath'
         - $ref: 'openapi.yaml#/components/parameters/ReleaseIdPath'
-      requestBody:
-        required: false
-        content:
-          application/json:
-            schema: {$ref: 'openapi.yaml#/components/schemas/ReleaseReject'}
       responses:
-        '200':
-          description: Wycofano.
-          content:
-            application/json:
-              schema: {$ref: 'openapi.yaml#/components/schemas/EmulatorRelease'}
-        '400': {$ref: 'openapi.yaml#/components/responses/BadRequest'}
+        '204': {description: 'Wycofano.'}
         '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
         '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
         '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
