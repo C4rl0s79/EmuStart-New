@@ -153,7 +153,9 @@ TEST_CASE("Wydajnosc: ChunkSet kontra tabela SQLite dla 1 mln chunkow (ADR 0003)
               << "tabela 1 mln: zapis " << table_write << " ms, 1 mln wyszukiwań " << table_lookup_us / 1000.0
               << " ms\n";
     CHECK(set_open <= 1000);
-    CHECK(set_lookup_us <= 1'000'000.0);
+    // 2 s (wcześniej 1 s): runner CI 2026-12-21 dał 1,01 s dwa razy (losowe czerwone CI), komputer
+    // deweloperski 0,34 s (ADR 0003); limit łapie regres rzędu wielkości, nie wahania maszyny.
+    CHECK(set_lookup_us <= 2'000'000.0);
 }
 
 TEST_CASE("Wydajnosc R3-19: /updates/check 1000 pakietow przy 8 rownoleglych klientach <= 50 ms",
