@@ -90,6 +90,27 @@ std::string state_of(Database& db, es::srv::domain::Id id) {
 
 }  // namespace
 
+TEST_CASE("Baza 5d-27: wczytywanie do pamieci obejmuje kazdy indeks tabel chunkow", "[fast][infra]") {
+    Database db = migrated();
+    std::string all;
+    for (const auto& q : es::srv::infra::kChunkWarmQueries) {
+        INFO(q.view());
+        CHECK(db.query_text(q).has_value());
+        all += std::string(q.view()) + ' ';
+    }
+    auto s = db.prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL "
+        "AND tbl_name IN ('chunks', 'chunk_md5c')");
+    REQUIRE(s.has_value());
+    int n = 0;
+    for (auto row = s->step(); row.has_value() && *row; row = s->step()) {
+        INFO(s->column_text(0));
+        CHECK(all.find("INDEXED BY " + s->column_text(0) + ' ') != std::string::npos);
+        ++n;
+    }
+    CHECK(n == 4);
+}
+
 TEST_CASE("ContentStore: chunk sprawdzany przed zapisem, drugi raz bez zmian", "[fast][content]") {
     const testing::TempDir dir;
     Database db = migrated();

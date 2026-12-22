@@ -16,6 +16,7 @@
 #include "es/srv/domain/account.hpp"
 #include "es/srv/infra/sqlite.hpp"
 
+#include <array>
 #include <cstdint>
 #include <expected>
 #include <filesystem>
@@ -147,6 +148,19 @@ struct ChunkFile {
     std::unique_ptr<std::istream> in;
     std::uint64_t csize = 0;
     ChunkLease lease;
+};
+
+// Wczytanie tabel chunków z każdym indeksem do pamięci podręcznej SQLite (5d-27). Klucze są losowe, więc
+// brakująca strona to odczyt z dysku przy każdym zapisie rekordu. Zapytanie musi używać kolumny danego
+// indeksu: przy `count(*)` i samej sumie SQLite wybiera inny, mniejszy indeks (sprawdzone EXPLAIN QUERY
+// PLAN).
+inline constexpr std::array<db::Sql, 6> kChunkWarmQueries{
+    "SELECT sum(size) FROM chunks NOT INDEXED",
+    "SELECT sum(csize) FROM chunk_md5c NOT INDEXED WHERE md5c > x''",
+    "SELECT count(sha256) FROM chunk_md5c INDEXED BY chunk_md5c_sha256",
+    "SELECT count(loc_file_id) FROM chunks INDEXED BY chunks_loc_file_id",
+    "SELECT count(loc_sfc) FROM chunks INDEXED BY chunks_loc_sfc",
+    "SELECT sum(verified_at) FROM chunks INDEXED BY chunks_loc_kind_verified_at",
 };
 
 // Wycinek małego pliku w kontenerze SFC (ADR 0016).

@@ -5,6 +5,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5d-27 — cała baza chunków w pamięci serwera (2026-12-23)
+
+Pomiar po 5d-25: przez ok. 5 minut transakcje trwały 0,0–0,2 s, potem znów 3–6 s. Zwolnienie przyszło po zapisaniu ok.
+14 GB danych, gdy system zwolnił strony bazy ze swojej pamięci.
+
+- Przyczyna: wczytanie bazy przy starcie (5d-20) nie obejmowało tabeli `chunk_md5c` i dwóch indeksów `chunks`, bo SQLite
+  wybierał inny indeks. Każdy rekord czytał brakujące strony z dysku. Na bazie próbnej: 2000–3600 odczytów na 1000
+  rekordów, po zmianie 0.
+- Lista zapytań jest wspólna z testem, który sprawdza, czy obejmuje każdy indeks tabel chunków.
+
+- Granica dziennika z 5d-25 podniesiona z 256 MiB do 1 GiB: przy małych plikach wypełniał się co ok. minutę i jedna
+  paczka czekała wtedy 16–17 s.
+
+**Nie zmieniam:** schematu, limitu pamięci (2 GiB) ani zapisu.
+
+**Wykonanie (2026-12-23):** jak w planie. Na działającym serwerze transakcja paczki z ok. 900 małymi chunkami: z ok. 21 s
+do 0,1–0,2 s. Nowej granicy dziennika na serwerze jeszcze nie sprawdzono.
+
 ### Plan: 5d-26 — pasek postępu extras w bajtach (2026-12-23)
 
 Zgłoszenie użytkownika: pobieranie extras „długo nie zaczyna”. Pasek liczył ukończone pliki, więc przy dużym pliku stał na

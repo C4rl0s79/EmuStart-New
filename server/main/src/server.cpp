@@ -762,10 +762,11 @@ void warm_database(infra::Database& db, const std::filesystem::path& file) {
         }
     }
     // Przegląd tabel, które pobieranie GOG zapisuje przy każdej paczce (indeksy z losowym kluczem).
-    std::ignore = db.query_text("SELECT sum(size) FROM chunks");
-    std::ignore = db.query_text("SELECT sum(csize) FROM chunk_md5c");
-    std::ignore =
-        db.query_text("SELECT count(*) FROM chunk_md5c INDEXED BY chunk_md5c_sha256 WHERE sha256 > x''");
+    for (const db::Sql& q : infra::kChunkWarmQueries) {
+        if (auto r = db.query_text(q); !r) {
+            std::cerr << "es-server: wczytanie bazy: " << r.error().message << '\n';
+        }
+    }
     std::ignore = db.query_text("SELECT count(*) FROM gog_products");
     const auto ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
@@ -824,8 +825,8 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
     }
     // 5d-25: domyślnie każde zatwierdzenie po 1000 stron przenosi dziennik do losowych miejsc pliku bazy i
     // pobieranie na to czeka (log 2026-12-23: 3–7 s na paczkę). Robi to `checkpoint_loop`; tu tylko górna
-    // granica dziennika (65536 stron = 256 MiB), gdy wątek nie nadąża.
-    if (auto limit = db->execute("PRAGMA wal_autocheckpoint = 65536"); !limit) {
+    // granica dziennika (262144 strony = 1 GiB), gdy wątek nie nadąża.
+    if (auto limit = db->execute("PRAGMA wal_autocheckpoint = 262144"); !limit) {
         return std::unexpected("baza: " + limit.error().message);
     }
     warm_database(*db, *db_file);
