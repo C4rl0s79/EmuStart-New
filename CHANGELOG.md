@@ -5,6 +5,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5d-18 — pamięć podręczna bazy serwera 2 GiB (2026-12-22)
+
+Log po 5d-17 (WAL, 1,4 h): zapis rekordów chunków nadal 30% czasu paczki, 42,5 ms na chunk; ten sam zapis na kopii
+bazy (ramdysk) 0,2 ms. Baza 354 MB (1,08 mln chunków, trzy indeksy z losowym kluczem), pamięć podręczna 64 MiB —
+hipoteza: każdy rekord czyta kilka stron z macierzy HDD, z której zapis chunków (~60 MB/s) wypycha bazę z pamięci
+systemu. Decyzja użytkownika (24 GB RAM, nic innego na maszynie): `Server::start` — `cache_size` 2 GiB (limit, rośnie z
+użyciem). Klient bez zmian (64 MiB z `open_and_migrate`).
+
 ### Plan: 5d-17 — baza serwera w trybie WAL (2026-12-22)
 
 Log z nocy (12,6 h, 1485 GB, 240 gier): 33 MB/s na zegarze; zapis rekordów chunków 26% czasu paczki (24 ms na
