@@ -355,6 +355,9 @@ public:
                                                 std::string_view error = {});
 
 private:
+    // Zapis pod `<gog_root>` (5d-21): `flushed` = wymuszenie na nośnik (pliki pomocnicze), bez = chunk GOG.
+    [[nodiscard]] ContentResult<void> write_gog(const std::filesystem::path& rel,
+                                                std::span<const std::uint8_t> bytes, bool flushed) const;
     [[nodiscard]] DbResult<void> remove_gog_chunk(const crypto::Sha256Digest& sha);
     // Rozpakowany kontener wycinka (z pamięci podręcznej albo złożony z chunków i sprawdzony SHA-256).
     [[nodiscard]] ContentResult<std::shared_ptr<const std::vector<std::uint8_t>>> sfc_container(

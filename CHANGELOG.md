@@ -5,6 +5,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5d-21 — chunk GOG zapisywany bez wymuszenia na nośnik (2026-12-22)
+
+Log 2026-12-22 14:01–14:04: gra z chunkami 25–60 KB — 1–4 MB/s (paczka ~1000 chunków, 20–60 MB): zapis pliku chunka
+z `FlushFileBuffers` + `MOVEFILE_WRITE_THROUGH` 26–58 ms na chunk (16 wątków na jednej macierzy HDD), rekord w bazie
+7–9 ms (kolejka na dysku). Decyzja użytkownika: wariant A.
+- `write_file_atomic` z `Durability::cached` (bez wymuszeń); `ContentStore::write_gog_chunk` — `cached`,
+  `write_gog_file` (manifesty, stan pobierania) i reszta zapisów — jak dotąd z wymuszeniem.
+- Bezpieczeństwo: nazwa = MD5, zlib z Adler-32, SHA-256 przy odczycie i w weryfikacji magazynu — chunk uszkodzony przy
+  zaniku zasilania jest wykrywany i pobierany ponownie.
+
 ### Plan: 5d-18 — pamięć podręczna bazy serwera 2 GiB (2026-12-22)
 
 Log po 5d-17 (WAL, 1,4 h): zapis rekordów chunków nadal 30% czasu paczki, 42,5 ms na chunk; ten sam zapis na kopii

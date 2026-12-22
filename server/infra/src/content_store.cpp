@@ -750,11 +750,20 @@ ContentResult<GogChunk> ContentStore::verify_gog_chunk(std::span<const std::uint
 
 ContentResult<void> ContentStore::write_gog_chunk(const crypto::Md5Digest& md5c,
                                                   std::span<const std::uint8_t> stored) const {
-    return write_gog_file(md5_rel(md5c), stored);
+    // 5d-21 (decyzja użytkownika 2026-12-22): chunk bez wymuszonego zapisu na nośnik — przy grach z tysiącami
+    // drobnych chunków `FlushFileBuffers` każdego (30–60 ms na macierzy HDD) ograniczał pobieranie do kilku
+    // MB/s. Treść jest sprawdzalna: nazwa = MD5, zlib ma sumę Adler-32, odczyt i weryfikacja magazynu liczą
+    // SHA-256 — chunk uszkodzony przy zaniku zasilania wychodzi jako błąd i jest pobierany ponownie.
+    return write_gog(md5_rel(md5c), stored, false);
 }
 
 ContentResult<void> ContentStore::write_gog_file(const std::filesystem::path& rel,
                                                  std::span<const std::uint8_t> stored) const {
+    return write_gog(rel, stored, true);
+}
+
+ContentResult<void> ContentStore::write_gog(const std::filesystem::path& rel,
+                                            std::span<const std::uint8_t> stored, bool flushed) const {
     if (!gog_root_) {
         return fail(ContentErrc::missing, "brak magazynu GOG");
     }
@@ -765,7 +774,9 @@ ContentResult<void> ContentStore::write_gog_file(const std::filesystem::path& re
     const std::filesystem::path path = *gog_root_ / rel;
     std::error_code ec;
     std::filesystem::create_directories(path.parent_path(), ec);
-    if (detail::write_file_atomic(path, stored) != detail::AtomicWrite::ok) {
+    if (detail::write_file_atomic(path, stored, {},
+                                  flushed ? detail::Durability::flushed : detail::Durability::cached) !=
+        detail::AtomicWrite::ok) {
         return fail(ContentErrc::io_error, "zapis chunka GOG nie powiódł się");
     }
     return {};
