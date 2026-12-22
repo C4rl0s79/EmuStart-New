@@ -18,6 +18,8 @@ sprawdzenie gry (synchronizacja albo termin okresowy).
 
 **Test:** pobranie gry v1, potem `gog_check`: 0 do pobrania; po `reingest` znów pełny rozmiar.
 
+**Wykonanie (2026-12-22):** jak w planie; test na starym kodzie odtwarza błąd, z poprawką przechodzi. `ctest -L fast`: 778/778.
+
 ### Plan: 6b-8c — rozpakowanie wydań i pakiety `emu:` / `core:`
 Wzór: EmustartNXT `emustore._build`, `_prune`, `_hold`, `emucatalog.unpack`, `keep_file`.
 
