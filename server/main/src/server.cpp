@@ -496,6 +496,12 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
     if (!db) {
         return std::unexpected("baza: " + db.error().message);
     }
+    // 5d-18: pamięć podręczna bazy serwera do 2 GiB (limit, rośnie z użyciem; maszyna serwera: 24 GB RAM,
+    // decyzja użytkownika 2026-12-22). Tabele chunków (~350 MB przy 1 mln chunków) w pamięci: zapis rekordu
+    // nie czyta stron z macierzy HDD zajętej zapisem chunków (log: 24–42 ms na chunk przy 64 MiB).
+    if (auto cache = db->execute("PRAGMA cache_size = -2097152"); !cache) {
+        return std::unexpected("baza: " + cache.error().message);
+    }
     auto id = load_or_create_server_id(*db);
     if (!id) {
         return std::unexpected(id.error());
