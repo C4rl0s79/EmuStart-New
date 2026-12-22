@@ -13,6 +13,7 @@
 #include "es/srv/app/library.hpp"
 #include "es/srv/app/media.hpp"
 #include "es/srv/app/packages.hpp"
+#include "es/srv/emu/rom_package.hpp"
 
 #include <boost/asio/ip/address.hpp>
 #include <boost/beast/http/message.hpp>
@@ -95,6 +96,11 @@ public:
     // nagłówek `Authorization` sprawdzony od razu (zły → 401). Błąd zwracany jako gotowa odpowiedź.
     [[nodiscard]] std::expected<EventsAdmission, Response> admit_events(const Request& request);
 
+    // Stan pakietu `rom:<wersja>`; wywołanie dla niegotowego zleca jego przygotowanie (ADR 0021). Bez
+    // ustawienia trasa indeksu zna tylko gotowe pakiety.
+    using RomPackageState = std::function<std::expected<emu::RomState, std::string>(std::int64_t variant_id)>;
+    void set_rom_packages(RomPackageState state) { rom_state_ = std::move(state); }
+
     [[nodiscard]] const ServerIdentity& identity() const noexcept { return identity_; }
     // Token z ramki `auth` kanału zdarzeń; te same reguły co nagłówek `Authorization`.
     [[nodiscard]] app::AuthResult<app::Principal> authenticate(std::string_view access_token) {
@@ -115,6 +121,7 @@ private:
     ServerIdentity identity_;
     std::function<app::UnixMs()> now_;
     db::Database* emu_db_ = nullptr;
+    RomPackageState rom_state_;
 };
 
 }  // namespace es::srv::http

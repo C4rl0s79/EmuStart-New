@@ -61,7 +61,10 @@ Wariant (b) zmusiłby `select_units` do znania wyboru wariantu i mieszałby zapi
 | ścieżki (z hardlinkami i aliasami) | nieznane | 1 mln |
 - ponowny skan 1 mln ścieżek bez zmian ≤ 60 s na lokalnej macierzy (tylko otwarcie uchwytu i metadane, bez czytania danych);
 - pierwsze hashowanie ≥ 100 MB/s, każdy obiekt czytany raz niezależnie od liczby ścieżek;
-- indeks: `root_file_paths` ≤ 1 mln wierszy, `file_objects` ≤ 500 tys.; chunki ROM-ów nie są wierszami tabeli `chunks`: lokalizacja (obiekt, offset) jest w pliku `chunksets/<version>.bin` wersji pakietu (48 B na chunk: SHA-256 + id obiektu + offset), mmap, więc baza nie rośnie z wolumenem danych.
+- indeks: `root_file_paths` ≤ 1 mln wierszy, `file_objects` ≤ 500 tys.; chunki ROM-ów nie są wierszami tabeli `chunks`: położenie (plik, offset) wynika z manifestu wersji pakietu i `rom_files`, więc baza nie rośnie z wolumenem danych.
+
+### Sumy na żądanie (2026-12-22, 6b-10b)
+Kolekcja ma kilka TB, więc policzenie sum wszystkich plików trwałoby dni. Pakiet `rom:<variant_id>` powstaje przy pierwszym `GET /packages/rom:<id>/index`: serwer odpowiada `202` z postępem w bajtach, czyta pliki tej wersji raz i publikuje pakiet. Po skanie sam odświeża tylko istniejące pakiety, których pliki się zmieniły. CRC32 i SHA-1 (DAT) nie są tu liczone. Numer usuniętego wariantu nie jest używany ponownie.
 
 ## Konsekwencje
 - Biblioteka pokazuje jedną pozycję na grę; liczba pakietów `rom:` = liczba wariantów.

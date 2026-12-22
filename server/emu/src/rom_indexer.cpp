@@ -662,6 +662,14 @@ std::expected<ScanStats, std::string> scan_rom_root(
     auto game_by_ext = db.prepare(
         "SELECT g.id, g.deleted = 0 AND g.rev > 0 FROM game_ext_ids e JOIN games g ON g.id = e.game_id "
         "WHERE e.source = 'emu' AND e.ext_id = ?1");
+    // Numer usuniętej wersji nie wraca: pakiet `rom:<numer>` u klienta wskazywałby inną grę.
+    auto last_variant = db.prepare(
+        "SELECT max(COALESCE((SELECT max(id) FROM rom_variants), 0), COALESCE((SELECT "
+        "max(CAST(substr(id, 5) AS INTEGER)) FROM packages WHERE kind = 'rom'), 0))");
+    if (!last_variant || !last_variant->step()) {
+        return std::unexpected("skan ROM-ów: numer wersji");
+    }
+    std::int64_t next_variant = last_variant->column_int(0) + 1;
     infra::LibraryStore library(db);
     if (!variant_by_key || !other_root_object || !game_by_title || !game_by_ext) {
         return std::unexpected("skan ROM-ów: prepare gier");
@@ -824,13 +832,13 @@ std::expected<ScanStats, std::string> scan_rom_root(
                 if (!exec(db,
                           "INSERT INTO rom_variants(game_id, system_id, name, base_title, tags, trans_lang, "
                           "discs, "
-                          "size, root_id, scan_key, seen_at, group_source, regions_json, languages_json) "
-                          "VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'title', ?12, ?13)",
+                          "size, root_id, scan_key, seen_at, group_source, regions_json, languages_json, id) "
+                          "VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'title', ?12, ?13, ?14)",
                           game_id, sys.system_id, name, base, tags, trans, discs, bytes, root_id, key, now_ms,
-                          regions, languages)) {
+                          regions, languages, next_variant)) {
                     return std::unexpected("skan ROM-ów: zapis wersji");
                 }
-                vid = db.last_insert_rowid();
+                vid = next_variant++;
             }
             if (!exec(db, "DELETE FROM rom_files WHERE variant_id = ?1", *vid)) {
                 return std::unexpected("skan ROM-ów: pliki wersji");

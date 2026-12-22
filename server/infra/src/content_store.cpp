@@ -237,12 +237,15 @@ ContentResult<void> ContentStore::put_chunk(const manifest::Chunk& chunk,
     return put().transform_error(from_db);
 }
 
-ContentResult<Digest> ContentStore::put_manifest(std::string_view canonical) {
+ContentResult<Digest> ContentStore::put_manifest(std::string_view canonical, bool root_files) {
     auto m = manifest::parse_manifest(canonical);
     if (!m) {
         return fail(m.error());
     }
     for (const manifest::File& f : m->files) {
+        if (root_files) {
+            break;
+        }
         for (const manifest::Chunk& c : f.chunks) {
             auto found = find_chunk(c.sha256);
             if (!found) {
@@ -554,6 +557,61 @@ ContentResult<std::optional<StoredChunk>> ContentStore::find_chunk(const Digest&
         }
     }
     return out;
+}
+
+ContentResult<manifest::EsManifest> ContentStore::single_manifest(Id version_id) {
+    auto s = db_->prepare("SELECT manifest_sha256 FROM version_units WHERE version_id = ?1");
+    const auto sha = [&]() -> DbResult<std::optional<Digest>> {
+        ES_TRY(s);
+        ES_TRY(s->bind_int(1, version_id));
+        auto row = first_row(s);
+        ES_TRY(row);
+        return *row ? std::optional(digest_of(s->column_blob(0))) : std::nullopt;
+    }();
+    ES_TRY(sha.transform_error(from_db));
+    if (!*sha) {
+        return fail(ContentErrc::missing, "wersja bez manifestu");
+    }
+    auto bytes = read_manifest(**sha);
+    ES_TRY(bytes);
+    auto m = manifest::parse_manifest(*bytes);
+    if (!m) {
+        return fail(m.error());
+    }
+    return std::move(*m);
+}
+
+ContentResult<std::optional<StoredChunk>> ContentStore::find_rom_chunk(Id variant_id, std::string_view path,
+                                                                       const Digest& file_sha256,
+                                                                       const manifest::Chunk& chunk) {
+    auto q = db_->prepare(
+        "SELECT r.path, p.rel_path, o.size, o.mtime_ns, o.id FROM rom_files f "
+        "JOIN file_objects o ON o.id = f.object_id JOIN root_file_paths p ON p.object_id = o.id "
+        "JOIN library_roots r ON r.id = p.root_id "
+        "WHERE f.variant_id = ?1 AND f.pkg_path = ?2 AND o.sha256 = ?3 AND o.state = 'ok'");
+    const auto found = [&]() -> DbResult<std::optional<StoredChunk>> {
+        ES_TRY(q);
+        ES_TRY(q->bind_int(1, variant_id));
+        ES_TRY(q->bind_text(2, path));
+        ES_TRY(q->bind_blob(3, bytes_of(file_sha256)));
+        auto row = first_row(q);
+        ES_TRY(row);
+        if (!*row) {
+            return std::nullopt;
+        }
+        StoredChunk c;
+        c.sha256 = chunk.sha256;
+        c.size = chunk.size;
+        c.csize = chunk.size;
+        c.location = api::ChunkLocation::root_file;
+        c.offset = chunk.offset;
+        c.path = common::path_of(q->column_text(0)) / common::path_of(q->column_text(1));
+        c.file_size = static_cast<std::uint64_t>(q->column_int(2));
+        c.file_mtime_ns = q->column_int(3);
+        c.file_object = q->column_int(4);
+        return c;
+    }();
+    return found.transform_error(from_db);
 }
 
 ContentResult<ChunkSet> ContentStore::chunk_set(Id version_id) {

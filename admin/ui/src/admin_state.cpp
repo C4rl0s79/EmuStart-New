@@ -64,7 +64,8 @@ QString systems_text(const std::vector<std::string>& systems, const std::vector<
 bool in_bytes(const QString& kind, const QString& phase) {
     static const QStringList kBytes{"emu_ingest", "client_release_check"};
     return kBytes.contains(kind) ||
-           (kind == QStringLiteral("gog_ingest") && phase == QStringLiteral("chunks"));
+           ((kind == QStringLiteral("gog_ingest") || kind == QStringLiteral("rom_index")) &&
+            phase == QStringLiteral("chunks"));
 }
 
 QString amount_text(qint64 v, bool bytes, const QLocale& pl) {

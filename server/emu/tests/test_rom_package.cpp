@@ -1,0 +1,192 @@
+#include "es/common/path.hpp"
+#include "es/crypto/hex.hpp"
+#include "es/srv/app/packages.hpp"
+#include "es/srv/emu/rom_indexer.hpp"
+#include "es/srv/emu/rom_package.hpp"
+#include "es/srv/infra/migrations.hpp"
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <random>
+#include <string>
+
+using namespace es::srv::emu;
+using namespace std::chrono_literals;
+namespace api = es::api;
+namespace fs = std::filesystem;
+
+namespace {
+
+struct Rom {
+    fs::path dir = fs::temp_directory_path() / ("es_rom_pkg_" + std::to_string(std::random_device{}()));
+    fs::path roms = dir / "roms";
+    es::db::Database db = es::db::Database::open_memory().value();
+    SystemsCatalog systems = load_systems_file(fs::path(ES_SERVER_DATA_DIR) / "systems.json").value();
+    es::srv::infra::ContentStore store{dir / "store", db};
+    es::srv::app::PackageService packages{store};
+    RomPackager packager{db, store};
+    std::int64_t clock = 1000;
+
+    Rom() {
+        fs::create_directories(roms);
+        REQUIRE(es::db::migrate(db, es::srv::infra::server_migrations(), es::srv::infra::kApplicationId)
+                    .has_value());
+        auto ins = db.prepare("INSERT INTO library_roots(id, kind, path) VALUES(1, 'roms', ?1)");
+        REQUIRE(ins->bind_text(1, es::common::utf8_of(roms)).has_value());
+        REQUIRE(ins->step().has_value());
+    }
+    ~Rom() {
+        std::error_code ec;
+        fs::remove_all(dir, ec);
+    }
+    Rom(const Rom&) = delete;
+    Rom& operator=(const Rom&) = delete;
+
+    void file(const std::string& rel, const std::string& body) const {
+        const fs::path p = roms / es::common::path_of(rel);
+        fs::create_directories(p.parent_path());
+        std::ofstream(p, std::ios::binary) << body;
+    }
+    ScanStats scan() {
+        const auto s =
+            scan_rom_root(db, 1, roms, systems, ++clock, {}, [](const std::function<void()>& fn) { fn(); });
+        REQUIRE(s.has_value());
+        return *s;
+    }
+    std::int64_t number(es::db::Sql sql) {
+        auto st = db.prepare(sql);
+        REQUIRE(st.has_value());
+        REQUIRE(st->step().value());
+        return st->column_int(0);
+    }
+    RomReadiness ready(std::int64_t variant) { return packager.state(variant, clock)->readiness; }
+    // Liczba kroków do końca.
+    int prepare(std::int64_t variant, std::chrono::milliseconds budget = 60s) {
+        for (int n = 1;; ++n) {
+            const auto r = packager.step(variant, ++clock, budget);
+            INFO((r ? std::string() : r.error()));
+            REQUIRE(r.has_value());
+            if (r->finished) {
+                return n;
+            }
+            CHECK(ready(variant) == RomReadiness::preparing);
+        }
+    }
+    std::string index(std::int64_t variant) {
+        return packages.current_index("rom:" + std::to_string(variant)).value().value();
+    }
+    es::manifest::EsManifest files(std::int64_t variant) {
+        auto st = db.prepare("SELECT id FROM package_versions WHERE package_id = ?1 AND state = 'current'");
+        REQUIRE(st->bind_text(1, "rom:" + std::to_string(variant)).has_value());
+        REQUIRE(st->step().value());
+        return store.single_manifest(st->column_int(0)).value();
+    }
+    std::expected<std::string, api::ErrorCode> chunk(std::int64_t variant, const std::string& index_hex,
+                                                     const es::crypto::Sha256Digest& sha) {
+        auto body =
+            packages.chunk("rom:" + std::to_string(variant), index_hex, es::crypto::to_hex(sha), clock);
+        if (!body) {
+            return std::unexpected(body.error());
+        }
+        return std::string(std::istreambuf_iterator<char>(*body->file.in), {});
+    }
+};
+
+}  // namespace
+
+TEST_CASE("6b-10b: pakiet rom na zadanie - paczki, chunki z pliku, bez wierszy w chunks",
+          "[fast][server][emu]") {
+    Rom r;
+    const std::string disc = std::string(std::size_t{1} << 20U, 'a') +
+                             std::string(std::size_t{1} << 20U, 'a') + std::string(1000, 'b');
+    r.file("psx/Gra (Europe).cue", "FILE \"Gra (Europe).bin\" BINARY");
+    r.file("psx/Gra (Europe).bin", disc);
+    r.scan();
+    const std::int64_t v = r.number("SELECT id FROM rom_variants");
+    REQUIRE(r.ready(v) == RomReadiness::preparing);
+    CHECK(r.packager.state(v, r.clock)->total > disc.size());
+    CHECK(r.ready(v + 1) == RomReadiness::missing);
+
+    CHECK(r.prepare(v, 0ms) == 4);  // 3 chunki obrazu i cue
+    CHECK(r.ready(v) == RomReadiness::ready);
+    CHECK(r.number("SELECT count(*) FROM chunks") == 0);
+    const auto m = r.files(v);
+    REQUIRE(m.files.size() == 2);
+    const auto& bin = m.files[0];
+    CHECK(bin.path == "Gra (Europe).bin");
+    CHECK(bin.sha256 == es::crypto::sha256(disc));
+    REQUIRE(bin.chunks.size() == 3);
+
+    const std::string idx = r.index(v);
+    CHECK(r.chunk(v, idx, bin.chunks[0].sha256).value() == disc.substr(0, std::size_t{1} << 20U));
+    CHECK(r.chunk(v, idx, bin.chunks[2].sha256).value() == std::string(1000, 'b'));
+    CHECK(r.chunk(v, idx, es::crypto::sha256("obce")).error() == api::ErrorCode::chunk_not_in_version);
+
+    // Ponowny skan bez zmian: te same daty plików, pakiet dalej gotowy.
+    CHECK(r.scan().objects_changed == 0);
+    CHECK(r.ready(v) == RomReadiness::ready);
+    CHECK(r.prepare(v) == 1);
+    CHECK(r.index(v) == idx);
+    CHECK(stale_rom_packages(r.db)->empty());
+}
+
+TEST_CASE("6b-10b: zmieniony plik rom - 404, nowa wersja, powrot tresci", "[fast][server][emu]") {
+    Rom r;
+    r.file("snes/Gra (USA).sfc", "wersja pierwsza");
+    r.scan();
+    const std::int64_t v = r.number("SELECT id FROM rom_variants");
+    r.prepare(v);
+    const std::string first = r.index(v);
+    const auto sha = r.files(v).files[0].chunks[0].sha256;
+
+    r.file("snes/Gra (USA).sfc", "wersja druga, dluzsza");  // poza serwerem, przed skanem
+    CHECK(r.chunk(v, first, sha).error() == api::ErrorCode::not_found);
+    CHECK(r.ready(v) == RomReadiness::preparing);
+    REQUIRE(stale_rom_packages(r.db).value() == std::vector{v});
+    r.prepare(v);
+    const std::string second = r.index(v);
+    CHECK(second != first);
+    // Klient ze starym indeksem nie psuje nowej wersji.
+    CHECK(r.chunk(v, first, sha).error() == api::ErrorCode::not_found);
+    CHECK(r.ready(v) == RomReadiness::ready);
+
+    r.file("snes/Gra (USA).sfc", "wersja pierwsza");
+    CHECK(r.scan().objects_changed == 1);
+    r.prepare(v);
+    CHECK(r.index(v) != second);
+    CHECK(r.chunk(v, r.index(v), sha).value() == "wersja pierwsza");
+}
+
+TEST_CASE("6b-10b: brak pliku rom - blad z przerwa, znikniecie, numer wersji nie wraca",
+          "[fast][server][emu]") {
+    Rom r;
+    r.file("snes/A (USA).sfc", "a");
+    r.scan();
+    const std::int64_t v = r.number("SELECT id FROM rom_variants");
+    fs::remove(r.roms / "snes" / "A (USA).sfc");
+    CHECK_FALSE(r.packager.step(v, r.clock, 60s).has_value());
+    CHECK(r.ready(v) == RomReadiness::failed);
+    CHECK(r.packager.state(v, r.clock + RomPackager::kRetryAfterMs)->readiness == RomReadiness::preparing);
+
+    r.file("snes/A (USA).sfc", "a");
+    r.scan();
+    r.prepare(v);
+    fs::remove(r.roms / "snes" / "A (USA).sfc");
+    r.scan();
+    CHECK(r.ready(v) == RomReadiness::missing);
+    CHECK_FALSE(r.packager.step(v, r.clock, 60s).has_value());
+
+    r.file("snes/B (USA).sfc", "b");
+    r.scan();
+    CHECK(r.number("SELECT id FROM rom_variants") > v);
+}
+
+TEST_CASE("6b-10b: cel zadania dla wersji gry", "[fast][server][emu]") {
+    CHECK(rom_job_variant(rom_job_target(12)) == 12);
+    CHECK_FALSE(rom_job_variant("12").has_value());
+    CHECK_FALSE(rom_job_variant("variant:12x").has_value());
+    CHECK_FALSE(rom_job_variant("").has_value());
+}

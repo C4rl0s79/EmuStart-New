@@ -3,19 +3,42 @@
 // `es-extract` → chunki, manifest i indeks w magazynie treści → wersja `current` pakietu
 // `emu:<id>:<kanał>` albo `core:<nazwa>:<kanał>`.
 
+#include "es/api/enums.hpp"
 #include "es/db/sqlite.hpp"
+#include "es/manifest/manifest.hpp"
+#include "es/srv/domain/account.hpp"
 #include "es/srv/emu/archive_extractor.hpp"
 #include "es/srv/emu/catalogs.hpp"
 #include "es/srv/emu/release_source.hpp"
 #include "es/srv/infra/content_store.hpp"
+
+#include <boost/json/object.hpp>
 
 #include <cstdint>
 #include <expected>
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace es::srv::emu {
+
+struct Package {
+    api::PackageKind kind = api::PackageKind::emulator;
+    std::string id;
+    std::string title;
+    std::string install_dir;
+    std::string label;  // puste = początek skrótu manifestu
+    api::ReleaseSourceType source_type = api::ReleaseSourceType::github_release;
+    boost::json::object source_fields;
+    std::vector<std::string> requires_;
+    bool root_files = false;  // pliki zostają w korzeniu ROM-ów (pakiet `rom:`)
+};
+
+// Pliki już w magazynie → manifest, indeks i wersja `current`. Ta sama treść drugi raz niczego nie zmienia.
+[[nodiscard]] std::expected<domain::Id, std::string> publish(infra::ContentStore& store, Package p,
+                                                             std::vector<manifest::File> files,
+                                                             std::int64_t now_ms);
 
 // Czy plik pakietu należy do użytkownika (konfiguracja, zapisy): wzorce `keep` emulatora i wspólne z NXT.
 // `*` obejmuje też `/`, wielkość liter bez znaczenia (jak `fnmatch` w NXT).

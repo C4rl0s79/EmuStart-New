@@ -143,7 +143,7 @@ GOG, naprawa i sprzątanie mikrochunków SFC.
 
 ### ROM-y: indeksowanie na miejscu (`rom_index`)
 - Okresowo (`scan_interval_h` korzenia, domyślnie 24 h) i na żądanie z panelu.
-- **Tylko dodawanie:** nowy plik → jeden odczyt: CRC32, SHA-1, SHA-256 pliku, SHA-256 chunków 1 MiB (`root_file`, zakresy pliku), tożsamość gry (ADR 0005), nowa gra albo nowa płyta istniejącej gry, nowa wersja pakietu `rom:<game_id>`.
+- **Tylko dodawanie:** nowy plik → jeden odczyt: CRC32, SHA-1, SHA-256 pliku, SHA-256 chunków 1 MiB (`root_file`, zakresy pliku), tożsamość gry (ADR 0005), nowa gra albo nowa płyta istniejącej gry, nowa wersja pakietu. Od 6b-10b skan czyta tylko listę plików, a sumy powstają przy pierwszym żądaniu pakietu `rom:<variant_id>` (ADR 0021).
 - Znany plik o tym samym `(size, mtime_ns)` → pominięty (tylko `stat`).
 - **Pliki zmienione poza serwerem:** inny `size` albo `mtime_ns` → `changed`, ponowne hashowanie, nowa wersja pakietu, wpis w `audit_log` i informacja w panelu. Zmiana treści bez zmiany `mtime_ns` jest wykrywana przy serwowaniu (niżej) i przez klienta (SHA-256 chunka).
 - **Brak pliku:** `missing`; gra zostaje w bibliotece, serwowanie jej chunków zwraca 404, alarm w panelu. Serwer nigdy nie usuwa ani nie zmienia plików w korzeniach ROM-ów.

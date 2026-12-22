@@ -49,11 +49,23 @@ public:
 
 private:
     static constexpr std::size_t kMaxCachedSets = 64;
+    static constexpr std::size_t kMaxCachedRoms = 8;  // obraz płyty 50 GB = 50 tys. chunków
+
+    // Pakiet `rom:` (ADR 0021): plik i offset chunka z manifestu wersji.
+    struct RomFiles {
+        manifest::EsManifest files;
+        std::map<crypto::Sha256Digest, std::pair<std::size_t, std::size_t>> chunks;  // (plik, chunk)
+    };
+    [[nodiscard]] std::expected<ChunkBody, api::ErrorCode> rom_chunk(std::string_view package_id,
+                                                                     domain::Id version_id,
+                                                                     const crypto::Sha256Digest& sha);
+    [[nodiscard]] std::expected<ChunkBody, api::ErrorCode> open(const infra::StoredChunk& stored);
 
     infra::ContentStore* store_;
     // Wersja jest niezmienna, więc jej ChunkSet też: cache bez unieważniania, czyszczony w całości po
     // limicie.
     std::map<domain::Id, std::shared_ptr<const infra::ChunkSet>> sets_;
+    std::map<domain::Id, RomFiles> roms_;
 };
 
 }  // namespace es::srv::app

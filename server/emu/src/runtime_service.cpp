@@ -90,6 +90,93 @@ std::string serialize_str_array(const std::vector<std::string>& items) {
     return json::serialize(a);
 }
 
+std::optional<std::int64_t> account_choice(db::Database& db, std::int64_t user_id, std::int64_t game_id) {
+    auto st = db.prepare("SELECT variant_id FROM user_variant_choice WHERE user_id=?1 AND game_id=?2");
+    if (st && st->bind_int(1, user_id) && st->bind_int(2, game_id)) {
+        if (auto r = st->step(); r && *r && !st->column_is_null(0)) {
+            return st->column_int(0);
+        }
+    }
+    return std::nullopt;
+}
+
+// Wszystkie wersje gry od najlepszej dla konta (ADR 0021); pierwsza = domyślna.
+std::expected<std::vector<api::RomVariant>, std::string> ranked_variants(db::Database& db,
+                                                                         std::int64_t user_id,
+                                                                         std::int64_t game_id) {
+    const UserEmuPrefs prefs = get_user_emu_prefs(db, user_id).value_or(UserEmuPrefs{});
+    auto st = db.prepare(
+        "SELECT id, COALESCE(regions_json, '[]'), COALESCE(languages_json, '[]'), COALESCE(tags, 0), "
+        "COALESCE(trans_lang, ''), COALESCE(name, ''), COALESCE(discs, 1), COALESCE(size, 0), "
+        "COALESCE(verified, 0) FROM rom_variants WHERE game_id=?1 ORDER BY id ASC");
+    if (!st || !st->bind_int(1, game_id)) {
+        return std::unexpected("wersje gry: baza");
+    }
+    constexpr std::uint32_t kHiddenMask =
+        api::mask_bit(api::RomVariantTag::beta) | api::mask_bit(api::RomVariantTag::demo) |
+        api::mask_bit(api::RomVariantTag::pirate) | api::mask_bit(api::RomVariantTag::unlicensed) |
+        api::mask_bit(api::RomVariantTag::program) | api::mask_bit(api::RomVariantTag::bad_dump);
+    constexpr std::size_t kNone = (std::numeric_limits<std::size_t>::max)();
+    using Score = std::tuple<int, int, std::size_t, std::size_t, std::int64_t>;
+    std::vector<std::pair<Score, api::RomVariant>> scored;
+    while (true) {
+        const auto r = st->step();
+        if (!r) {
+            return std::unexpected("wersje gry: baza");
+        }
+        if (!*r) {
+            break;
+        }
+        api::RomVariant v;
+        v.id = st->column_int(0);
+        v.package = "rom:" + std::to_string(v.id);
+        v.regions = parse_str_array(st->column_text(1), {});
+        v.languages = parse_str_array(st->column_text(2), {});
+        const auto tags = static_cast<std::uint32_t>(st->column_int(3));
+        for (std::size_t i = 0; i < api::enum_count<api::RomVariantTag>; ++i) {
+            const auto tag = static_cast<api::RomVariantTag>(i);
+            if ((tags & api::mask_bit(tag)) != 0U) {
+                v.tags.push_back(tag);
+            }
+        }
+        const std::string tlang = st->column_text(4);
+        v.name = st->column_text(5);
+        if (v.name.empty()) {
+            v.name = v.package;
+        }
+        v.discs = static_cast<int>(std::clamp<std::int64_t>(st->column_int(6), 1, 16));
+        v.size = std::max<std::int64_t>(0, st->column_int(7));
+        v.verified = st->column_int(8) != 0;
+        v.hidden = (tags & kHiddenMask) != 0U;
+        const bool is_trans = !tlang.empty() || (tags & api::mask_bit(api::RomVariantTag::translation)) != 0U;
+        if (is_trans) {
+            // `?` = tłumaczenie bez podanego języka; w BCP 47 `und`.
+            v.translation_lang = tlang.empty() || tlang == "?" ? "und" : tlang;
+        }
+        const std::size_t region = rank_in(prefs.rom_regions, v.regions);
+        std::size_t language = rank_in(prefs.rom_languages, v.languages);
+        if (!tlang.empty()) {
+            language = std::min(language, lang_rank(prefs.rom_languages, tlang));
+        }
+        int trans_pen = is_trans ? 1 : 0;
+        if (prefs.prefer_translation) {
+            const std::size_t rank = tlang.empty() ? language : lang_rank(prefs.rom_languages, tlang);
+            trans_pen = !is_trans ? 1 : (rank < kNone ? 0 : 2);
+        }
+        const int hidden_pen = !prefs.show_hidden_variants && v.hidden ? 1 : 0;
+        const Score score{hidden_pen, trans_pen, region, language, v.id};
+        scored.emplace_back(score, std::move(v));
+    }
+    std::ranges::sort(scored, {}, &std::pair<Score, api::RomVariant>::first);
+    std::vector<api::RomVariant> out;
+    out.reserve(scored.size());
+    for (auto& [score, v] : scored) {
+        v.is_default = out.empty();
+        out.push_back(std::move(v));
+    }
+    return out;
+}
+
 }  // namespace
 
 std::expected<std::vector<RuntimePackageInfo>, std::string> list_runtime_packages(db::Database& db) {
@@ -224,6 +311,24 @@ std::expected<void, std::string> set_game_variant_choice(db::Database& db, std::
     return {};
 }
 
+std::expected<GameVariants, std::string> list_game_variants(db::Database& db, std::int64_t user_id,
+                                                            std::int64_t game_id) {
+    auto ranked = ranked_variants(db, user_id, game_id);
+    if (!ranked) {
+        return std::unexpected(ranked.error());
+    }
+    GameVariants out{std::move(*ranked), account_choice(db, user_id, game_id)};
+    if (!get_user_emu_prefs(db, user_id).value_or(UserEmuPrefs{}).show_hidden_variants) {
+        std::erase_if(out.items, [&](const api::RomVariant& v) {
+            return v.hidden && !v.is_default && out.chosen != v.id;
+        });
+    }
+    if (out.items.size() > api::kMaxGameVariants) {
+        out.items.resize(api::kMaxGameVariants);
+    }
+    return out;
+}
+
 std::expected<GameRuntimeInfo, std::string> resolve_game_runtime(
     db::Database& db, std::int64_t user_id, std::int64_t game_id,
     std::optional<std::int64_t> requested_variant_id) {
@@ -231,72 +336,18 @@ std::expected<GameRuntimeInfo, std::string> resolve_game_runtime(
     api::VariantChoiceSource source = api::VariantChoiceSource::request;
 
     if (!chosen) {
-        auto st = db.prepare("SELECT variant_id FROM user_variant_choice WHERE user_id=?1 AND game_id=?2");
-        if (st && st->bind_int(1, user_id) && st->bind_int(2, game_id)) {
-            if (auto r = st->step(); r && *r) {
-                chosen = st->column_int(0);
-                source = api::VariantChoiceSource::account;
-            }
-        }
+        chosen = account_choice(db, user_id, game_id);
+        source = api::VariantChoiceSource::account;
     }
     if (!chosen) {
-        const UserEmuPrefs prefs = get_user_emu_prefs(db, user_id).value_or(UserEmuPrefs{});
-        auto st = db.prepare(
-            "SELECT id, COALESCE(regions_json, '[]'), COALESCE(languages_json, '[]'), COALESCE(tags, 0), "
-            "COALESCE(trans_lang, '') FROM rom_variants WHERE game_id=?1 ORDER BY id ASC");
-        if (!st || !st->bind_int(1, game_id)) {
-            return std::unexpected("resolve_game_runtime: variant query failed");
+        const auto ranked = ranked_variants(db, user_id, game_id);
+        if (!ranked) {
+            return std::unexpected(ranked.error());
         }
-        constexpr std::uint32_t kHiddenMask =
-            api::mask_bit(api::RomVariantTag::beta) | api::mask_bit(api::RomVariantTag::demo) |
-            api::mask_bit(api::RomVariantTag::pirate) | api::mask_bit(api::RomVariantTag::unlicensed) |
-            api::mask_bit(api::RomVariantTag::program) | api::mask_bit(api::RomVariantTag::bad_dump);
-        using Score = std::tuple<int, int, std::size_t, std::size_t, std::int64_t>;
-        std::optional<Score> best_score;
-        std::int64_t best_id = 0;
-        while (true) {
-            const auto r = st->step();
-            if (!r) {
-                return std::unexpected("resolve_game_runtime: variant step failed");
-            }
-            if (!*r) {
-                break;
-            }
-            const std::int64_t vid = st->column_int(0);
-            const auto regions = parse_str_array(st->column_text(1), {});
-            const auto langs = parse_str_array(st->column_text(2), {});
-            const auto tags = static_cast<std::uint32_t>(st->column_int(3));
-            const std::string tlang = st->column_text(4);
-            const bool hidden = (tags & kHiddenMask) != 0U;
-            const int hidden_pen = (!prefs.show_hidden_variants && hidden) ? 1 : 0;
-            const bool is_trans =
-                !tlang.empty() || (tags & api::mask_bit(api::RomVariantTag::translation)) != 0U;
-            int trans_pen = 1;
-            std::size_t reg_r = rank_in(prefs.rom_regions, regions);
-            std::size_t lng_r = rank_in(prefs.rom_languages, langs);
-            if (!tlang.empty()) {
-                lng_r = std::min(lng_r, lang_rank(prefs.rom_languages, tlang));
-            }
-            if (prefs.prefer_translation) {
-                if (is_trans && (!tlang.empty() ? lang_rank(prefs.rom_languages, tlang) : lng_r) <
-                                    (std::numeric_limits<std::size_t>::max)()) {
-                    trans_pen = 0;
-                } else {
-                    trans_pen = is_trans ? 2 : 1;
-                }
-            } else {
-                trans_pen = is_trans ? 1 : 0;
-            }
-            const Score s{hidden_pen, trans_pen, reg_r, lng_r, vid};
-            if (!best_score || s < *best_score) {
-                best_score = s;
-                best_id = vid;
-            }
-        }
-        if (!best_score) {
+        if (ranked->empty()) {
             return std::unexpected("resolve_game_runtime: gra nie ma wariantów ROM");
         }
-        chosen = best_id;
+        chosen = ranked->front().id;
         source = api::VariantChoiceSource::default_;
     }
 
