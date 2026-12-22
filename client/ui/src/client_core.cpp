@@ -125,6 +125,7 @@ void ClientCore::openSession() {
     session_ = std::make_unique<app::Session>(std::move(*id));
     installer_ = std::make_unique<app::PackageInstaller>(*session_, *db_, *client_root_);
     launcher_ = std::make_unique<app::Launcher>(*session_, *installer_, *db_);
+    launcher_->recover();
     finalizer_ = std::make_unique<app::GogFinalizer>(*db_, *client_root_, registry_, app::run_elevated,
                                                      app::system_folders);
     // 5c-23: w czasie instalacji/naprawy gry GOG redist i HKLM idą do sesji `es-elevate` (jedno UAC); bez

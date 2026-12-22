@@ -1,0 +1,49 @@
+# ADR 0022: Układ zapisów gier i zasady przyszłej synchronizacji
+
+Data: 2026-12-22. Status: przyjęte. Synchronizacja zapisów zostaje poza 1.0; ten dokument ustala układ plików, który ją
+umożliwi bez przenoszenia zapisów. Źródło: EmustartNXT (`savebundles.py`, `savesync.py`, `syncclient.py`, `CHANGELOG.md`).
+
+## Układ
+
+`<root>/saves/konto_<login>/<rodzina>/<rdzeń|_>/<save_key>/`, stany w podfolderze `states/`.
+
+- **Folder należy do jednej gry.** NXT trzymał zapisy wszystkich gier razem i rozpoznawał je po nazwach; stąd osobne reguły
+  dla Flycast (karta nazwana od ID płyty), WHDLoad i FBNeo. Tutaj wszystko w folderze jest zapisem tej gry, poza
+  `WHDLoad/Devs/Kickstarts` (kopie BIOS-ów).
+- **`save_key` liczy serwer** z systemu i miejsca wersji w kolekcji (`scan_key`). `variant_id` nie nadaje się: zmienia się po
+  przebudowie bazy oraz gdy plik zniknie ze skanu i wróci. Nazwa gry też nie: tytuły z automatów zależą od pobranych list.
+  Przeniesienie albo zmiana nazwy pliku ROM na serwerze daje nowy, pusty folder; stary zostaje na dysku.
+- **Konto w ścieżce.** Zapisy innego konta na tym samym komputerze nie mieszają się ani nie trafią na cudze konto (błąd
+  naprawiony w NXT 0.47). Login, nie id, bo id zmienia się z bazą serwera.
+
+- **Szybkie zapisy RetroArcha** pilnuje klient: zapis na zajęty numer dostaje po grze wolny, a poprzedni wraca (`guard_states`,
+  jak straż numerów w NXT).
+
+## Gry GOG
+
+Zapisują tam, gdzie chce gra: w swoim folderze albo w folderach użytkownika Windows. Klient ich nie przenosi; odinstalowanie
+usuwa tylko pliki z manifestu. Synchronizacja wymaga reguł per gra: NXT brał je z ludusavi-manifest po numerze produktu, z
+poprawkami serwera i gracza, osobno dla zapisów i ustawień. Nigdy cały folder systemowy, bez dowiązań i wpisów rejestru.
+
+## Ograniczenia
+
+- Dolphin, PPSSPP, RPCS3, Vita3K i pozostałe emulatory bez przekierowania mają jeden folder na wszystkie gry i konta. Pliki
+  gry trzeba w nim wybierać po ID płyty albo numerze gry, jak w NXT.
+- Rdzenie zapisujące w folderze BIOS-ów: Flycast i LRPS2 mają włączoną osobną kartę na grę. Nowy rdzeń w katalogu wymaga
+  sprawdzenia, gdzie zapisuje (Xenia Edge zapisuje w `system`).
+
+## Zasady dla synchronizacji (sprawdzone w NXT)
+
+1. Klient pamięta wersję z serwera i skrót treści z ostatniej udanej wymiany. Zmianę wykrywa skrót, nie czas pliku.
+2. Zmiana tylko po jednej stronie: pobranie albo wysłanie. Po obu stronach: decyduje gracz, przegrana wersja zostaje w kopii.
+3. Stany się sumują, zamiast nadpisywać; zajęty numer dostaje następny wolny. Usunięcie zapisuje się jako para (nazwa,
+   skrót), inaczej drugie urządzenie przywróci skasowany stan.
+4. Pusty folder nigdy nie kasuje zapisów na serwerze.
+5. Pobranie: kopia zapasowa, rozpakowanie obok, sprawdzenie, dopiero potem podmiana.
+6. Bez połączenia gra rusza na plikach lokalnych, a zmiana czeka na wysłanie na tym samym koncie.
+7. Stany zależą od rdzenia i wersji emulatora (ADR 0017). Zapisy w grze można dzielić między rdzeniami o tym samym formacie
+   (SNES: snes9x i bsnes; NES: nestopia, fceumm, mesen).
+8. Wysyłka dopiero po zakończeniu emulatora.
+9. Serwer przyjmuje nową wersję tylko wtedy, gdy klient zaczynał od bieżącej, i trzyma 10 poprzednich.
+10. Pierwsza gra po instalacji: pliki domyślne z instalatora ustępują zapisom z serwera bez pytania, po kopii zapasowej.
+11. Do rozstrzygnięcia przed wdrożeniem: czy przenosimy 4 sloty „przejść” gry i kosz stanów z NXT.

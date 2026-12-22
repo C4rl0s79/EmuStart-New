@@ -2291,13 +2291,16 @@ std::string read_package(const json::value& e, const std::string& p) {
 }
 
 LaunchProfile read_launch_profile(const json::value& v, const std::string& ptr) {
-    Scope o(v, ptr, {"family", "entry", "set", "serial", "disc_count", "exts", "settings"});
+    Scope o(v, ptr,
+            {"family", "entry", "save_key", "set", "serial", "disc_count", "keyboard", "exts", "settings"});
     LaunchProfile out;
     out.family = o->enum_of<EmulatorFamily>("family");
     out.entry = o->str("entry", valid_rel_path, "entry");
+    out.save_key = o->str("save_key", valid_word32, "save_key");
     out.set = o->str_opt("set", valid_word32, "set");
     out.serial = o->str_opt("serial", valid_serial, "serial");
     out.disc_count = o->small_int("disc_count", 1, 16);
+    out.keyboard = o->boolean("keyboard");
     out.exts = o->array("exts", 32, [](const json::value& e, const std::string& p) {
         if (!e.is_string() || !valid_word32(std::string_view{e.get_string()})) {
             invalid(p, "niepoprawna wartość: rozszerzenie");
@@ -2419,9 +2422,11 @@ std::string to_json(const RuntimeResolution& v) {
                      {"choice_source", to_string(v.choice_source)},
                      {"launch_profile", json::object{{"family", to_string(v.launch_profile.family)},
                                                      {"entry", v.launch_profile.entry},
+                                                     {"save_key", v.launch_profile.save_key},
                                                      {"set", text_or_null(v.launch_profile.set)},
                                                      {"serial", text_or_null(v.launch_profile.serial)},
                                                      {"disc_count", v.launch_profile.disc_count},
+                                                     {"keyboard", v.launch_profile.keyboard},
                                                      {"exts", strings_value(v.launch_profile.exts)},
                                                      {"settings", std::move(settings)}}},
                      {"options", std::move(options)}});

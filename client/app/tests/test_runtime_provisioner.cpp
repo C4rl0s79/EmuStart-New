@@ -151,12 +151,22 @@ TEST_CASE("6b-11b: emulatory z serwera, gra z ROM-u z przygotowaniem na serwerze
     const std::string args = read_file(root / "emulators/retroarch/nightly/-f");
     CHECK(args.find("snes9x_libretro.dll|--appendconfig|") != std::string::npos);
     CHECK(args.find("Gra (Europe).sfc|") != std::string::npos);
+    CHECK(args.find("--config|") != std::string::npos);
     CHECK_FALSE(fs::exists(root / "data/tmp/gra"));
+    CHECK(read_file(root / "emulators/retroarch/nightly/retroarch.cfg") == "domyslne");
     CHECK(c.db.query_text("SELECT core FROM save_locations").value() ==
           std::optional<std::string>("snes9x_libretro"));
+    // Zapisy osobno dla konta i wersji gry, bez id z bazy serwera (ADR 0022).
+    const fs::path saves =
+        root / "saves/konto_alice/retroarch/snes9x_libretro" / v->runtime->launch_profile.save_key;
+    CHECK(v->runtime->launch_profile.save_key.starts_with("snes_"));
+    CHECK(fs::is_directory(saves / "states"));
+    CHECK(c.db.query_text("SELECT value FROM settings WHERE key = 'save_account'").value() ==
+          std::optional<std::string>("alice"));
 
     REQUIRE_OK(c.actions.uninstall(*v));
     CHECK_FALSE(fs::exists(rom));
+    CHECK(fs::is_directory(saves));
     CHECK_FALSE(c.provisioner.binding(key)->has_value());
     CHECK(fs::exists(root / "emulators/retroarch/nightly/retroarch.exe"));
 }

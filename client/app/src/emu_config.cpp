@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <format>
 #include <fstream>
 #include <sstream>
 #include <utility>
@@ -153,23 +154,35 @@ std::map<std::string, std::string> default_emu_policy(std::string_view family) {
             {"sort_savestates_by_content_enable", "false"},
             {"savefiles_in_content_dir", "false"},
             {"savestates_in_content_dir", "false"},
+            // Select + góra/dół: numer stanu, R3: zrzut ekranu, L3: nagrywanie. Select + A to menu, nie
+            // wyjście z gry.
+            {"input_state_slot_increase_btn", "h0down"},
+            {"input_state_slot_decrease_btn", "h0up"},
+            {"input_screenshot_btn", "9"},
+            {"input_recording_toggle_btn", "8"},
+            {"input_exit_emulator_btn", "nul"},
         };
     }
     if (family == "duckstation") {
         return {
             {"Main|ConfirmPowerOff", "false"},
+            {"Main|SetupWizardIncomplete", "false"},
             {"AutoUpdater|CheckAtStartup", "false"},
         };
     }
     if (family == "pcsx2") {
         return {
             {"UI|ConfirmShutdown", "false"},
+            {"UI|SetupWizardIncomplete", "false"},
             {"AutoUpdater|CheckAtStartup", "false"},
         };
     }
     if (family == "dolphin") {
         return {
             {"Interface|ConfirmStop", "False"},
+            // Bez pytania o statystyki przy pierwszym starcie.
+            {"Analytics|PermissionAsked", "True"},
+            {"Analytics|Enabled", "False"},
             {"AutoUpdate|UpdateTrack", ""},
         };
     }
@@ -178,17 +191,33 @@ std::map<std::string, std::string> default_emu_policy(std::string_view family) {
 
 std::expected<void, std::string> ensure_portable_mode(const std::filesystem::path& emu_dir,
                                                       std::string_view family) {
-    if (family != "duckstation" && family != "dolphin" && family != "pcsx2") {
+    struct Marker {
+        std::string_view family;
+        const char* name;
+        bool directory;
+    };
+    static constexpr std::array<Marker, 11> kMarkers{{{"duckstation", "portable.txt", false},
+                                                      {"dolphin", "portable.txt", false},
+                                                      {"xenia", "portable.txt", false},
+                                                      {"pcsx2", "portable.ini", false},
+                                                      {"mgba", "portable.ini", false},
+                                                      {"cemu", "portable", true},
+                                                      {"vita3k", "portable", true},
+                                                      {"eden", "user", true},
+                                                      {"citron", "user", true},
+                                                      {"azahar", "user", true},
+                                                      {"shadps4", "user", true}}};
+    const auto it = std::ranges::find(kMarkers, family, &Marker::family);
+    if (it == kMarkers.end()) {
         return {};
     }
     std::error_code ec;
-    std::filesystem::create_directories(emu_dir, ec);
+    std::filesystem::create_directories(it->directory ? emu_dir / it->name : emu_dir, ec);
     if (ec) {
         return std::unexpected("ensure_portable_mode: mkdir failed: " + ec.message());
     }
-    const auto marker = emu_dir / (family == "pcsx2" ? "portable.ini" : "portable.txt");
-    if (!std::filesystem::exists(marker, ec)) {
-        std::ofstream f(marker, std::ios::binary | std::ios::trunc);
+    if (!it->directory && !std::filesystem::exists(emu_dir / it->name, ec)) {
+        std::ofstream f(emu_dir / it->name, std::ios::binary | std::ios::trunc);
         if (!f) {
             return std::unexpected("ensure_portable_mode: cannot create marker");
         }
@@ -225,99 +254,201 @@ std::expected<void, std::string> write_retroarch_appendconfig(
     return {};
 }
 
-std::expected<void, std::string> apply_ini_overrides(
-    const std::filesystem::path& ini_path, const std::map<std::string, std::string>& section_key_values) {
-    std::map<std::string, std::map<std::string, std::string>> want;
-    for (const auto& [sk, val] : section_key_values) {
-        const std::size_t bar = sk.find('|');
-        if (bar == std::string::npos) {
-            continue;
-        }
-        want[sk.substr(0, bar)][sk.substr(bar + 1)] = val;
-    }
+namespace {
 
+std::string trimmed(std::string_view s) {
+    const auto first = s.find_first_not_of(" \t");
+    return first == std::string_view::npos
+               ? std::string()
+               : std::string(s.substr(first, s.find_last_not_of(" \t") - first + 1));
+}
+
+std::vector<std::string> read_lines(const std::filesystem::path& path) {
     std::vector<std::string> lines;
-    if (std::ifstream in(ini_path, std::ios::binary); in) {
-        std::string line;
-        while (std::getline(in, line)) {
-            if (!line.empty() && line.back() == '\r') {
-                line.pop_back();
-            }
-            lines.push_back(std::move(line));
+    std::ifstream in(path, std::ios::binary);
+    for (std::string line; std::getline(in, line);) {
+        if (line.ends_with('\r')) {
+            line.pop_back();
         }
+        lines.push_back(std::move(line));
     }
+    return lines;
+}
 
-    std::vector<std::string> out;
-    std::string cur_sec;
-    auto flush_missing = [&](const std::string& sec) {
-        if (auto it = want.find(sec); it != want.end()) {
-            for (const auto& [k, v] : it->second) {
-                std::string row = k;
-                row += " = ";
-                row += v;
-                out.push_back(std::move(row));
-            }
-            want.erase(it);
-        }
-    };
-
+// Wywołuje `fn(sekcja, klucz albo "", wartość, wiersz)` dla każdego wiersza; nagłówek sekcji ma pusty klucz.
+template <class Fn>
+void each_line(const std::vector<std::string>& lines, Fn fn) {
+    std::string section;
     for (const std::string& line : lines) {
-        if (line.size() >= 2 && line.front() == '[' && line.back() == ']') {
-            if (!cur_sec.empty()) {
-                flush_missing(cur_sec);
-            }
-            cur_sec = line.substr(1, line.size() - 2);
-            out.push_back(line);
+        const std::string t = trimmed(line);
+        if (t.size() >= 2 && t.front() == '[' && t.back() == ']') {
+            section = t.substr(1, t.size() - 2);
+            fn(section, std::string(), std::string(), line, true);
             continue;
         }
         const std::size_t eq = line.find('=');
-        if (!cur_sec.empty() && eq != std::string::npos) {
-            std::string key = line.substr(0, eq);
-            while (!key.empty() && std::isspace(static_cast<unsigned char>(key.back())) != 0) {
-                key.pop_back();
-            }
-            while (!key.empty() && std::isspace(static_cast<unsigned char>(key.front())) != 0) {
-                key.erase(key.begin());
-            }
-            if (auto sit = want.find(cur_sec); sit != want.end()) {
-                if (auto kit = sit->second.find(key); kit != sit->second.end()) {
-                    out.push_back(key + " = " + kit->second);
-                    sit->second.erase(kit);
-                    continue;
-                }
-            }
+        const bool pair = eq != std::string::npos && !t.starts_with('#') && !t.starts_with(';');
+        fn(section, pair ? trimmed(std::string_view(line).substr(0, eq)) : std::string(),
+           pair ? trimmed(std::string_view(line).substr(eq + 1)) : std::string(), line, false);
+    }
+}
+
+std::string full_key(const std::string& section, const std::string& key) {
+    return section.empty() ? key : section + "|" + key;
+}
+
+}  // namespace
+
+std::expected<IniValues, std::string> read_ini_values(const std::filesystem::path& ini_path,
+                                                      const IniValues& keys) {
+    IniValues out;
+    for (const auto& [k, v] : keys) {
+        out[k] = std::nullopt;
+    }
+    std::error_code ec;
+    if (std::filesystem::exists(ini_path, ec) && !std::ifstream(ini_path, std::ios::binary)) {
+        return std::unexpected("ustawienia emulatora: nie można odczytać pliku");
+    }
+    each_line(read_lines(ini_path), [&](const std::string& section, const std::string& key,
+                                        const std::string& value, const std::string&, bool) {
+        if (const auto it = key.empty() ? out.end() : out.find(full_key(section, key));
+            it != out.end() && !it->second) {
+            it->second = value;
         }
-        out.push_back(line);
+    });
+    return out;
+}
+
+std::expected<void, std::string> write_ini_values(const std::filesystem::path& ini_path,
+                                                  const IniValues& values) {
+    std::error_code ec;
+    if (std::filesystem::exists(ini_path, ec) && !std::ifstream(ini_path, std::ios::binary)) {
+        return std::unexpected("ustawienia emulatora: nie można odczytać pliku");
     }
-    if (!cur_sec.empty()) {
-        flush_missing(cur_sec);
+    std::map<std::string, std::map<std::string, std::string>> missing;  // sekcja → klucze do dopisania
+    for (const auto& [k, v] : values) {
+        if (v) {
+            const std::size_t bar = k.find('|');
+            missing[bar == std::string::npos ? "" : k.substr(0, bar)]
+                   [bar == std::string::npos ? k : k.substr(bar + 1)] = *v;
+        }
     }
-    for (const auto& [sec, kvs] : want) {
-        if (kvs.empty()) {
+    std::vector<std::string> out;
+    const auto flush = [&](const std::string& section) {
+        const auto it = missing.find(section);
+        if (it == missing.end()) {
+            return;
+        }
+        for (const auto& [k, v] : it->second) {
+            out.push_back(std::format("{} = {}", k, v));
+        }
+        missing.erase(it);
+    };
+    std::string current;
+    each_line(read_lines(ini_path), [&](const std::string& section, const std::string& key,
+                                        const std::string&, const std::string& line, bool header) {
+        if (header) {
+            flush(current);
+            current = section;
+        }
+        const auto want = key.empty() ? values.end() : values.find(full_key(section, key));
+        if (want == values.end()) {
+            out.push_back(line);
+            return;
+        }
+        if (!want->second) {
+            return;
+        }
+        // Drugi raz ten sam klucz w sekcji znika: obowiązuje jedna wartość.
+        if (const auto sec = missing.find(section); sec != missing.end() && sec->second.erase(key) != 0) {
+            out.push_back(std::format("{} = {}", key, *want->second));
+        }
+    });
+    flush(current);
+    for (const auto& [section, keys] : missing) {
+        if (keys.empty()) {
             continue;
         }
-        out.push_back("[" + sec + "]");
-        for (const auto& [k, v] : kvs) {
-            std::string row = k;
-            row += " = ";
-            row += v;
-            out.push_back(std::move(row));
+        if (section.empty()) {
+            for (const auto& [k, v] : keys) {
+                out.insert(out.begin(), std::format("{} = {}", k, v));
+            }
+            continue;
+        }
+        out.push_back("[" + section + "]");
+        for (const auto& [k, v] : keys) {
+            out.push_back(std::format("{} = {}", k, v));
         }
     }
-
-    std::error_code ec;
     std::filesystem::create_directories(ini_path.parent_path(), ec);
-    std::ofstream f(ini_path, std::ios::binary | std::ios::trunc);
-    if (!f) {
-        return std::unexpected("apply_ini_overrides: cannot open ini");
+    std::filesystem::path tmp = ini_path;
+    tmp += ".tmp";
+    {
+        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+        for (const std::string& l : out) {
+            f << l << "\n";
+        }
+        f.flush();
+        if (!f) {
+            return std::unexpected("ustawienia emulatora: zapis nieudany");
+        }
     }
-    for (const std::string& l : out) {
-        f << l << "\n";
-    }
-    if (!f) {
-        return std::unexpected("apply_ini_overrides: write failed");
+    std::filesystem::rename(tmp, ini_path, ec);
+    if (ec) {
+        return std::unexpected("ustawienia emulatora: " + ec.message());
     }
     return {};
+}
+
+std::map<std::string, std::string> read_flat_config(const std::filesystem::path& path) {
+    std::map<std::string, std::string> out;
+    each_line(read_lines(path), [&](const std::string&, const std::string& key, const std::string& value,
+                                    const std::string&, bool) {
+        if (!key.empty()) {
+            out[key] = value;
+        }
+    });
+    return out;
+}
+
+std::expected<void, std::string> ensure_core_defaults(const std::filesystem::path& emu_dir,
+                                                      std::string_view core_name) {
+    std::string_view folder;
+    std::string key;
+    std::string value;
+    if (core_name == "flycast_libretro") {
+        folder = "Flycast";
+        key = "reicast_per_content_vmus";
+        value = "\"VMU A1\"";
+    } else if (core_name == "pcsx2_libretro") {
+        folder = "LRPS2";
+        key = "pcsx2_shared_memory_cards";
+        value = "\"disabled\"";
+    } else {
+        return {};
+    }
+    // RetroArch czyta plik rdzenia, a gdy go nie ma, wspólny.
+    std::filesystem::path file = emu_dir / "config" / folder / (std::string(folder) + ".opt");
+    std::error_code ec;
+    if (!std::filesystem::exists(file, ec)) {
+        file = emu_dir / "retroarch-core-options.cfg";
+    }
+    const auto current = read_ini_values(file, {{key, std::nullopt}});
+    if (!current) {
+        return std::unexpected(current.error());
+    }
+    return current->at(key) ? std::expected<void, std::string>{} : write_ini_values(file, {{key, value}});
+}
+
+std::expected<void, std::string> apply_ini_overrides(
+    const std::filesystem::path& ini_path, const std::map<std::string, std::string>& section_key_values) {
+    IniValues values;
+    for (const auto& [k, v] : section_key_values) {
+        if (k.contains('|')) {
+            values[k] = v;
+        }
+    }
+    return write_ini_values(ini_path, values);
 }
 
 std::expected<void, std::string> write_m3u_playlist(const std::filesystem::path& m3u_path,

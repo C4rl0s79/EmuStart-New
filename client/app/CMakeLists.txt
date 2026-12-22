@@ -6,6 +6,7 @@ es_add_library(es_cli_app
     src/device_approvals.cpp
     src/emu_config.cpp
     src/emu_launcher.cpp
+    src/emu_session.cpp
     src/enrollment.cpp
     src/game_actions.cpp
     src/gog_elevated.cpp
@@ -34,6 +35,7 @@ es_add_library(es_cli_app
     tests/test_admin_events.cpp
     tests/test_device_approvals.cpp
     tests/test_emu_launcher.cpp
+    tests/test_emu_session.cpp
     tests/test_enrollment.cpp
     tests/test_game_actions.cpp
     tests/test_gog_elevated.cpp

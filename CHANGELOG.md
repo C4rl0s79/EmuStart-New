@@ -5,6 +5,34 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 6b-12 — adaptery emulatorów i sesja gry (2026-12-22)
+
+Różnice EmustartNXT ↔ EmuStart-New (`ingame.py`):
+
+- `first_run`: DuckStation i PCSX2 bez kreatora pierwszego uruchomienia, z BIOS-em z serwera — **przenoszę**.
+- `redirect_session`: foldery zapisów tylko na czas gry, po awarii przywracane — **przenoszę** z dziennikiem w
+  `<root>/data/sessions` (T-76). Osobnych nazw kart pamięci nie trzeba: folder jest osobny dla każdej gry i wersji.
+- RetroArch gra na kopii `retroarch.cfg`, a zmiany gracza z menu wracają do oryginału — **przenoszę**; tak samo tryb
+  klawiatury dla komputerów (Amiga, C64…), skróty pada i osobną kartę pamięci na grę (Flycast, LRPS2).
+- Tryb przenośny: NXT znał DuckStation, PCSX2 i Dolphina; tu ADR 0014 wymaga go wszędzie, więc dochodzą Xenia, mGBA,
+  Cemu, Vita3K, Eden, Citron, Azahar i shadPS4.
+- Pierwszy start Dolphina bez pytania o statystyki (NXT tego nie miał).
+- Menu EmuStart w grze, wznawianie ze stanu, podgląd stanów, pady HID, RetroAchievements i synchronizacja zapisów to
+  osobne funkcje, nie część uruchamiania: zostają poza 6b.
+
+Zmiany: `emu_session`; ustawienia z serwera tylko z listy kluczy, które klient sam zna (T-74); `launch_profile.keyboard`;
+`save_locations` wskazuje miejsce, w którym emulator naprawdę zapisuje.
+
+Zapisy pod przyszłą synchronizację (prośba użytkownika, ADR 0022): folder zależy od konta i trwałego klucza wersji gry
+(`launch_profile.save_key`) zamiast id z bazy serwera, które zmienia się po przebudowie bazy albo ponownym pojawieniu się
+pliku. Straż szybkich zapisów RetroArcha z NXT (`saveslots.Guard`). Sama synchronizacja zostaje poza 1.0.
+
+**Nie zmieniam:** uruchamiania gier GOG, doboru emulatora na serwerze.
+
+**Testy:** edycja ini, cofnięcie po grze i po awarii, zmiany gracza w RetroArchu, pierwszy start, ścieżka spoza klienta.
+
+**Wykonanie (2026-12-22):** zgodnie z planem, `ctest -L fast` 803/803. Niesprawdzone z prawdziwymi emulatorami.
+
 ### Plan: 6b-11c — uruchamianie gier z ROM-ów (2026-12-22)
 
 Różnice EmustartNXT ↔ EmuStart-New (`launcher.py`):

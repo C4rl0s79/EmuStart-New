@@ -2185,7 +2185,7 @@ components:
         value: {type: string, maxLength: 256, pattern: '^[^\u0000-\u001F\u007F]*$'}
     LaunchProfile:
       type: object
-      required: [family, entry, disc_count, exts, settings]
+      required: [family, entry, save_key, disc_count, keyboard, exts, settings]
       additionalProperties: false
       description: Dane do szablonu argv adaptera rodziny w kliencie; argv nie jest przesyłane.
       properties:
@@ -2195,7 +2195,12 @@ components:
           description: Plik w pakiecie rom przekazywany jako {rom}; musi być w manifeście instalacji.
         set: {anyOf: [{type: string, pattern: '^[a-z0-9_]{1,32}$'}, {type: 'null'}]}
         serial: {anyOf: [{type: string, pattern: '^[A-Z0-9._-]{1,32}$'}, {type: 'null'}]}
+        save_key:
+          type: string
+          pattern: '^[a-z0-9_]{1,32}$'
+          description: Folder zapisów wersji gry; ten sam po przebudowie bazy serwera (ADR 0022).
         disc_count: {type: integer, minimum: 1, maximum: 16}
+        keyboard: {type: boolean, description: System komputerowy; klawiatura należy do gry.}
         exts:
           type: array
           maxItems: 32

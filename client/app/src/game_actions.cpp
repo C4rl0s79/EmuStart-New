@@ -443,8 +443,14 @@ ClientResult<void> GameActions::install(const GameView& game, const InstallOptio
         return std::unexpected(std::move(pkg.error()));
     }
     if (game.details.source == api::GameSource::emu) {
-        return game.runtime ? provisioner_->install_game(*game.runtime, options)
-                            : fail(ClientErrc::protocol, game.problem);
+        if (!game.runtime) {
+            return fail(ClientErrc::protocol, game.problem);
+        }
+        // Konto zapisów zapamiętane teraz: pierwsze uruchomienie może być już bez połączenia.
+        if (auto account = launcher_->save_account(); !account) {
+            return std::unexpected(std::move(account.error()));
+        }
+        return provisioner_->install_game(*game.runtime, options);
     }
     const bool gog = pkg->starts_with("gog:");
     const auto elevated = gog && elevation_ ? elevation_() : nullptr;  // jedno UAC na całą instalację
