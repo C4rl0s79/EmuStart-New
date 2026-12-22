@@ -17,7 +17,9 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <random>
+#include <sstream>
 #include <string>
 #include <thread>
 
@@ -139,6 +141,24 @@ TEST_CASE("Serwer: przerwane zadanie wraca do kolejki, watek w tle wykonuje gc i
     REQUIRE(st.has_value());
     REQUIRE(st->step().value());
     CHECK(st->column_int(0) >= 1);
+}
+
+TEST_CASE("Serwer 5d-20: baza wczytana przed zadaniami i panelem - komunikat w oknie serwera",
+          "[fast][server]") {
+    const Dir dir;
+    std::ostringstream captured;
+    std::streambuf* old = std::cerr.rdbuf(captured.rdbuf());
+    auto s = Server::start(config_for(dir), fast());
+    std::cerr.rdbuf(old);
+    REQUIRE(s.has_value());
+    (*s)->stop();
+    const std::string out = captured.str();
+    const auto loading = out.find("wczytuje baze danych");
+    const auto loaded = out.find("baza danych wczytana");
+    REQUIRE(loading != std::string::npos);
+    REQUIRE(loaded != std::string::npos);
+    CHECK(loading < loaded);
+    CHECK(out.find("panel administratora") != std::string::npos);
 }
 
 TEST_CASE("Serwer: zly katalog danych to blad startu, nie wyjatek", "[fast][server]") {

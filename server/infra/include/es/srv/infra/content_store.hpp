@@ -340,6 +340,11 @@ public:
     // Treść chunka po dekompresji ze sprawdzeniem rozmiaru i SHA-256 (`store`, `gog_chunk`, `sfc_slice`; bez
     // bazy).
     [[nodiscard]] ContentResult<std::vector<std::uint8_t>> read_chunk_data(const StoredChunk& chunk) const;
+    // Jak `read_chunk_data`, ale chunk GOG bez ponownego SHA-256 (tylko rozmiar po dekompresji) — dla skrótów
+    // plików zaraz po pobraniu, gdy chunk sprawdzono przy zapisie (5d-19: procesor serwera). Zła treść daje
+    // zły skrót pliku, który odrzuca klient przy instalacji i weryfikacja magazynu.
+    [[nodiscard]] ContentResult<std::vector<std::uint8_t>> read_chunk_data_trusted(
+        const StoredChunk& chunk) const;
 
     // ----------------------------------------------------------------------------- GC (ARCHITECTURE §6.4)
     // Fazy 1–3: wygasłe `retiring` → `retired`; chunki `store`, `gog_chunk` (gdy jest magazyn GOG) i

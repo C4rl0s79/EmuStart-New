@@ -993,6 +993,23 @@ ContentResult<std::vector<std::uint8_t>> ContentStore::read_chunk_data(const Sto
     return std::move(*data);
 }
 
+ContentResult<std::vector<std::uint8_t>> ContentStore::read_chunk_data_trusted(
+    const StoredChunk& chunk) const {
+    if (chunk.location != api::ChunkLocation::gog_chunk || chunk.comp != api::ChunkCompression::zlib ||
+        chunk.path.empty() || chunk.csize > manifest::max_zlib_csize(kMaxSfcBytes)) {
+        return read_chunk_data(chunk);  // inne miejsca: pełne sprawdzenie jak dotąd
+    }
+    const auto bytes = read_file(chunk.path, chunk.csize);
+    if (!bytes || bytes->size() != chunk.csize) {
+        return fail(ContentErrc::io_error, "brak albo zły rozmiar pliku chunka");
+    }
+    auto data = manifest::inflate_chunk(as_u8(*bytes), chunk.size, kMaxSfcBytes);  // dokładnie `size` bajtów
+    if (!data) {
+        return fail(data.error());
+    }
+    return std::move(*data);
+}
+
 ContentResult<std::shared_ptr<const std::vector<std::uint8_t>>> ContentStore::sfc_container(
     const StoredChunk& slice) const {
     if (auto hit = sfc_cache_.get(slice.sfc)) {
