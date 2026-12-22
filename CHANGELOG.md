@@ -5,6 +5,21 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5d-19 — mniej pracy procesora przy skrótach plików, log innych zadań (2026-12-22)
+
+Log po 5d-18 (i5-4570, 4 rdzenie bez SHA-NI): weryfikacja chunków na wątek spadła z 59 do 33 MB/s, ~2 rdzenie; każdy
+bajt dwa razy rozpakowany i trzy razy przez SHA-256 (przy pobraniu i ponownie przy skrótach plików); 15 min przerwy
+w logu bez żadnej linii (inne zadanie, prawdopodobnie dzienna synchronizacja). Decyzja użytkownika: punkty 1 i 3.
+1. `hash_files`: plik z jednego chunka — skrót pliku = skrót chunka, bez odczytu; pozostałe chunki przez
+   `ContentStore::read_chunk_data_trusted` (chunk GOG: tylko dekompresja i rozmiar, bez ponownego SHA-256 — sprawdzony
+   przy zapisie; zła treść daje zły skrót pliku, który odrzuca klient i weryfikacja magazynu).
+3. `JobExecutor`: linia w logu na koniec zadania, błąd albo krok ≥ 10 s (rodzaj, cel, faza, czas); pobieranie GOG
+   bez zmian (własne linie).
+Następny krok, jeśli to nie wystarczy: skrót pliku z danych w pamięci przy pobieraniu (bez drugiego odczytu).
+
+**Wykonanie (2026-12-22):** `ctest -L fast` 764/764 (istniejące testy skrótów plików — także wielu chunków i okien —
+bez zmian wyników).
+
 ### Plan: 5d-18 — pamięć podręczna bazy serwera 2 GiB (2026-12-22)
 
 Log po 5d-17 (WAL, 1,4 h): zapis rekordów chunków nadal 30% czasu paczki, 42,5 ms na chunk; ten sam zapis na kopii
