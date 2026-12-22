@@ -9,6 +9,7 @@
 #include "es/srv/app/games.hpp"
 #include "es/srv/gog/gog_ingest.hpp"
 #include "es/srv/gog/gog_library.hpp"
+#include "es/srv/gog/gog_sync.hpp"
 #include "es/srv/gog/gog_verify.hpp"
 #include "es/srv/infra/content_store.hpp"
 #include "es/srv/infra/game_store.hpp"
@@ -1123,6 +1124,37 @@ TEST_CASE("GogIngest v1: main.bin przez Range na chunki 1 MiB, EsManifest jak v2
     auto data = f.store.read_chunk_data(**found);
     REQUIRE(data.has_value());
     CHECK(std::string(data->begin(), data->end()) == g.big.substr(0, kV1Chunk));
+}
+
+TEST_CASE("GogSync v1: sprawdzenie pobranej gry nie wraca do pelnego rozmiaru do pobrania",
+          "[fast][gog][ingest][v1]") {
+    Fixture f;
+    const V1Game g;
+    g.install(f);
+    f.login();
+    GogSync sync{f.db, f.auth, f.api, f.jobs, [&f] { return f.clock; }};
+    sync.set_cdn_transport([&f](const es::net::PublicRequest& r) -> es::net::NetResult<es::net::Response> {
+        const auto it = f.cdn.find(r.url);
+        return it == f.cdn.end() ? reply(404, "{}") : reply(200, it->second);
+    });
+    f.executor.on(ServerJobKind::gog_check, [&sync](es::srv::app::JobContext& c) { return sync.check(c); });
+    const auto plan = [&f, &g] {
+        const auto job = f.jobs.enqueue(ServerJobKind::gog_check, kPid, 0, f.clock, f.clock);
+        REQUIRE(job.has_value());
+        f.drain();
+        const auto total = std::to_string(g.s1.size() + g.s2.size() + g.big.size());
+        const auto out = f.col(
+            "SELECT plan_download_bytes || '/' || plan_reused_bytes FROM gog_products "
+            "WHERE product_id = '10'");
+        return out == total + "/0" ? "calosc" : out == "0/" + total ? "nic" : out;
+    };
+    const auto id = f.start();
+    f.drain();
+    REQUIRE(f.job(id).state == ServerJobState::completed);
+    CHECK(plan() == "nic");
+    // Naprawa: build znów czeka na pobranie.
+    REQUIRE(es::srv::infra::GogStore(f.db).reingest("10").value());
+    CHECK(plan() == "calosc");
 }
 
 TEST_CASE("GogIngest v1: zly MD5 pliku, CDN bez 206, wznowienie z zapisanej paczki",
