@@ -221,7 +221,8 @@ struct BatchStats {
     std::int64_t record_ns = 0;
     std::int64_t check_ns = 0;
     std::int64_t insert_ns = 0;
-    std::int64_t sfc_ns = 0;  // kontenery małych plików: odczyt, rozpakowanie, skróty wycinków
+    std::int64_t slices_ns = 0;  // rekordy małych plików w bazie
+    std::int64_t sfc_ns = 0;     // kontenery małych plików: odczyt, rozpakowanie, skróty wycinków
 };
 
 void log_batch(const std::string& pid, const BatchStats& p, std::int64_t wall_ns, std::int64_t wait_ns) {
@@ -236,7 +237,7 @@ void log_batch(const std::string& pid, const BatchStats& p, std::int64_t wall_ns
               << seconds(p.parallel_ns) << ", czekanie na baze " << seconds(p.relock_ns) << ", zapis w bazie "
               << seconds(p.record_ns) << " (w tym transakcja " << seconds(p.insert_ns)
               << "), sprawdzenie w bazie " << seconds(p.check_ns) << ", kontenery " << seconds(p.sfc_ns)
-              << '\n';
+              << ", male pliki w bazie " << seconds(p.slices_ns) << '\n';
 }
 
 // Etap pobierania gry poza paczkami (5d-11): start (manifesty), v1, extras (plik na krok), finish
@@ -1427,6 +1428,7 @@ JobStep GogIngest::chunks(app::JobContext& ctx, const std::string& pid) {
     if (!opened) {
         return retry("kontener SFC: " + opened.error().message);
     }
+    const auto slices_t0 = Clock::now();
     for (const Box& box : *opened) {
         if (box.slices.empty()) {
             continue;
@@ -1435,6 +1437,7 @@ JobStep GogIngest::chunks(app::JobContext& ctx, const std::string& pid) {
             return retry("baza: " + r.error().message);
         }
     }
+    const std::int64_t slices_ns = ns_between(slices_t0, Clock::now());
     // Wycinek niezgodny z manifestem: ten plik dostaje swoje mikrochunki (decyzja użytkownika 2026-12-08).
     std::map<std::string, std::vector<CdnChunk>> spare;
     for (const auto& [i, sha] : slice_of) {
@@ -1493,7 +1496,7 @@ JobStep GogIngest::chunks(app::JobContext& ctx, const std::string& pid) {
     log_batch(pid,
               {progress.count.load(), progress.got.load(), progress.net_ns.load(), progress.verify_ns.load(),
                progress.write_ns.load(), progress.link_ns, progress.parallel_ns, progress.relock_ns,
-               progress.record_ns, progress.check_ns, progress.insert_ns, sfc_ns},
+               progress.record_ns, progress.check_ns, progress.insert_ns, slices_ns, sfc_ns},
               ns_between(batch_start, downloaded), ns_between(downloaded, Clock::now()));
     if (end < total) {
         std::vector<infra::ChunkLease> leases;
