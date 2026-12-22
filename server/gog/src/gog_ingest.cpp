@@ -24,6 +24,8 @@
 #include <future>
 #include <iostream>
 #include <map>
+#include <set>
+#include <sstream>
 #include <thread>
 #include <tuple>
 #include <utility>
@@ -80,6 +82,7 @@ struct Fetched {
     std::optional<infra::GogChunk> chunk;
     api::ErrorCode error = api::ErrorCode::upstream_unavailable;
     std::string what;
+    bool gone = false;  // 5d-16: CDN we wszystkich rundach odpowiadał 403/404 — pliku nie wydaje
 };
 
 // `n` prac przez `workers` stałych wątków: wolny wątek bierze następną, bez czekania na najwolniejszą z grupy
@@ -251,6 +254,22 @@ void log_stage(const std::string& pid, std::string_view stage, std::int64_t ns, 
 void log_hash(const std::string& pid, std::int64_t ns, bool background) {
     std::cerr << "es-server: GOG " << pid << ": skroty paczki " << (background ? "w tle " : "") << seconds(ns)
               << '\n';
+}
+
+// Klucze jednostek pominiętych w tej wersji gry (5d-16), punkt kontrolny `skipped_units` (linia na klucz).
+std::optional<std::set<std::string>> skipped_units(app::JobContext& ctx) {
+    auto cp = ctx.checkpoint("skipped_units");
+    if (!cp) {
+        return std::nullopt;
+    }
+    std::set<std::string> out;
+    std::istringstream in(cp->value_or(std::string{}));
+    for (std::string line; std::getline(in, line);) {
+        if (!line.empty()) {
+            out.insert(line);
+        }
+    }
+    return out;
 }
 
 }  // namespace
@@ -1130,6 +1149,7 @@ std::optional<JobStep> GogIngest::ensure(const std::string& pid, const std::vect
             // 5d-15: do `kChunkAttempts` rund po wszystkich adresach CDN, zanim paczka się nie uda (przy 16
             // połączeniach pojedyncze odmowy CDN); powód ostatniej porażki w komunikacie i logu.
             std::string last = "brak adresu CDN";
+            bool gone = !bases.empty();  // każda odpowiedź 403/404
             for (int attempt = 0; attempt < kChunkAttempts; ++attempt) {
                 if (attempt > 0) {
                     std::this_thread::sleep_for(kChunkRetryBase * attempt);  // odstęp ponowienia sieci
@@ -1148,6 +1168,7 @@ std::optional<JobStep> GogIngest::ensure(const std::string& pid, const std::vect
                         const std::string host(rest.substr(0, rest.find('/')));
                         last = res ? "HTTP " + std::to_string(res->result_int()) + " z " + host
                                    : "sieć (" + host + "): " + res.error().message;
+                        gone = gone && res && (res->result_int() == 403 || res->result_int() == 404);
                         blocked = blocked || (!res && res.error().code == net::NetErrc::blocked);
                         continue;
                     }
@@ -1182,6 +1203,7 @@ std::optional<JobStep> GogIngest::ensure(const std::string& pid, const std::vect
                 }
             }
             f.what = "chunk " + hex + ": " + last;
+            f.gone = gone;
             return f;
         };
         const auto par_t0 = Clock::now();
@@ -1196,11 +1218,14 @@ std::optional<JobStep> GogIngest::ensure(const std::string& pid, const std::vect
     const auto record_ns = [&] { progress.record_ns += ns_between(record_t0, Clock::now()); };
     std::vector<infra::GogChunk> got;
     got.reserve(fetched.size());
-    for (const Fetched& f : fetched) {
-        if (!f.chunk) {
-            return fail(pid, f.error, f.what);
+    for (std::size_t i = 0; i < fetched.size(); ++i) {
+        if (!fetched[i].chunk) {
+            if (fetched[i].gone) {
+                progress.gone = missing[i];
+            }
+            return fail(pid, fetched[i].error, fetched[i].what);
         }
-        got.push_back(*f.chunk);
+        got.push_back(*fetched[i].chunk);
     }
     if (auto r = store_->record_gog_chunks(got, now_()); !r) {
         return retry("baza: " + r.error().message);
@@ -1222,6 +1247,11 @@ JobStep GogIngest::chunks(app::JobContext& ctx, const std::string& pid) {
         return fail(pid, loaded.error(), "stan pobierania");
     }
     const Work& w = **loaded;
+    const auto skipped = skipped_units(ctx);
+    if (!skipped) {
+        return retry("baza danych");
+    }
+    const auto skip_file = [&](std::size_t i) { return skipped->contains(w.units[w.order[i].first].key); };
     const auto file_at = [&w](std::size_t i) -> const CdnFile& {
         return w.units[w.order[i].first].files[w.order[i].second];
     };
@@ -1259,6 +1289,9 @@ JobStep GogIngest::chunks(app::JobContext& ctx, const std::string& pid) {
         return u.redist.empty() ? u.depot.product_id : std::string{};
     };
     for (std::size_t i = pos; i < end; ++i) {
+        if (skip_file(i)) {
+            continue;  // 5d-16: język pominięty w tej wersji gry
+        }
         const CdnFile& f = file_at(i);
         auto& into = want[owner_of(i)];
         if (!f.sfc) {
@@ -1303,6 +1336,11 @@ JobStep GogIngest::chunks(app::JobContext& ctx, const std::string& pid) {
     std::map<ChunkKey, infra::StoredChunk> known;
     for (const auto& [owner, chunks] : want) {
         if (auto failed = ensure(pid, chunks, known, owner, progress)) {
+            if (progress.gone) {
+                if (auto skip = skip_language(ctx, pid, w, pos, end, *progress.gone, *skipped)) {
+                    return *skip;
+                }
+            }
             return *failed;
         }
     }
@@ -1381,6 +1419,11 @@ JobStep GogIngest::chunks(app::JobContext& ctx, const std::string& pid) {
     }
     for (const auto& [owner, chunks] : spare) {
         if (auto failed = ensure(pid, chunks, known, owner, progress)) {
+            if (progress.gone) {
+                if (auto skip = skip_language(ctx, pid, w, pos, end, *progress.gone, *skipped)) {
+                    return *skip;
+                }
+            }
             return *failed;
         }
     }
@@ -1393,7 +1436,9 @@ JobStep GogIngest::chunks(app::JobContext& ctx, const std::string& pid) {
         const CdnFile& f = file_at(i);
         const auto slice = slice_of.find(i);
         HashIn& h = files[i - pos];
-        if (f.sfc && f.sfc->size == 0) {
+        if (skip_file(i)) {
+            h.kind = 2;  // pominięty (5d-16): miejsce w `files.bin` zostaje, plik nie trafia do indeksu
+        } else if (f.sfc && f.sfc->size == 0) {
             h.kind = 1;
             h.d = crypto::sha256(std::string_view{});
         } else if (slice != slice_of.end() && slice->second) {
@@ -1481,6 +1526,55 @@ std::optional<JobStep> GogIngest::publish(const std::string& pid, const manifest
     return std::nullopt;
 }
 
+std::optional<JobStep> GogIngest::skip_language(app::JobContext& ctx, const std::string& pid, const Work& w,
+                                                std::size_t pos, std::size_t end, const CdnChunk& gone,
+                                                std::set<std::string> skipped) {
+    const auto lang_only = [](const Unit& u) {
+        return u.redist.empty() && u.depot.languages.size() == 1 && u.depot.languages.front() != "*";
+    };
+    std::set<std::size_t> hit;  // jednostki z plikiem w tej paczce, który potrzebuje chunka `gone`
+    for (std::size_t i = pos; i < end; ++i) {
+        const auto [ui, fi] = w.order[i];
+        const CdnFile& f = w.units[ui].files[fi];
+        const auto uses = [&](const std::vector<CdnChunk>& cs) {
+            return std::ranges::any_of(cs, [&](const CdnChunk& c) { return key_of(c) == key_of(gone); });
+        };
+        if (uses(f.chunks) || (f.sfc && uses(w.containers[f.container]))) {
+            hit.insert(ui);
+        }
+    }
+    if (hit.empty()) {
+        return std::nullopt;
+    }
+    for (const std::size_t ui : hit) {
+        const Unit& u = w.units[ui];
+        if (!lang_only(u)) {
+            return std::nullopt;  // depot wspólny albo zależność: bez niego gra nie działa
+        }
+        const bool other = std::ranges::any_of(w.units, [&](const Unit& o) {
+            return lang_only(o) && o.depot.product_id == u.depot.product_id &&
+                   !hit.contains(static_cast<std::size_t>(&o - w.units.data())) && !skipped.contains(o.key);
+        });
+        if (!other) {
+            return std::nullopt;  // jedyny pozostały język produktu
+        }
+    }
+    std::string text;
+    for (const std::size_t ui : hit) {
+        skipped.insert(w.units[ui].key);
+        std::cerr << "es-server: GOG " << pid << ": pomijam jezyk " << w.units[ui].depot.languages.front()
+                  << " (depot " << w.units[ui].key << "): CDN GOG nie wydaje chunka " << hex_of(gone.md5c)
+                  << '\n';
+    }
+    for (const std::string& k : skipped) {
+        text += k + '\n';
+    }
+    if (auto r = ctx.set_checkpoint("skipped_units", text); !r) {
+        return retry("baza: " + r.error().message);
+    }
+    return JobStep{JobOutcome::more, {}};  // ta sama paczka jeszcze raz, bez pominiętych plików
+}
+
 JobStep GogIngest::finish(app::JobContext& ctx, const std::string& pid) {
     if (auto r = ctx.set_progress(0, 0, "finish"); !r) {
         return retry("baza: " + r.error().message);
@@ -1493,6 +1587,10 @@ JobStep GogIngest::finish(app::JobContext& ctx, const std::string& pid) {
     const auto shas = read_all(work_dir(pid) / "files.bin", w.order.size() * kRecord);
     if (!shas || shas->size() != w.order.size() * kRecord) {
         return fail(pid, api::ErrorCode::internal, "niepełny files.bin");
+    }
+    const auto skipped = skipped_units(ctx);
+    if (!skipped) {
+        return retry("baza danych");
     }
     std::map<ChunkKey, crypto::Sha256Digest> chunk_sha;
     manifest::EsIndex index;
@@ -1519,6 +1617,13 @@ JobStep GogIngest::finish(app::JobContext& ctx, const std::string& pid) {
         language_units;  // depoty gry z 1 językiem
     std::size_t at = 0;
     for (const Unit& u : w.units) {
+        if (skipped->contains(u.key)) {
+            at += u.files.size();  // 5d-16: język pominięty w tej wersji gry
+            std::cerr << "es-server: GOG " << pid << ": wersja bez jezyka "
+                      << (u.depot.languages.empty() ? std::string("?") : u.depot.languages.front())
+                      << " (depot " << u.key << ": CDN GOG nie wydaje pliku)\n";
+            continue;
+        }
         std::vector<manifest::File> files;
         files.reserve(u.files.size());
         for (const CdnFile& cf : u.files) {

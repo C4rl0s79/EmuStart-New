@@ -125,12 +125,23 @@ private:
         std::int64_t parallel_ns = 0;
         std::int64_t relock_ns = 0;
         std::int64_t record_ns = 0;
+        // 5d-16: chunk, którego CDN nie wydaje (403/404 we wszystkich rundach) — kandydat do pominięcia
+        // języka.
+        std::optional<CdnChunk> gone;
     };
     [[nodiscard]] std::optional<app::JobStep> ensure(const std::string& pid,
                                                      const std::vector<CdnChunk>& want,
                                                      std::map<ChunkKey, infra::StoredChunk>& known,
                                                      const std::string& owner, Progress& progress);
     [[nodiscard]] app::JobStep finish(app::JobContext& ctx, const std::string& pid);
+    // 5d-16 (decyzja użytkownika 2026-12-21): depoty jednego języka z plikiem, którego CDN nie wydaje
+    // (`progress.gone`), pominięte w tej wersji gry — gra gotowa bez tego języka, o ile ma inny. Zapis w
+    // punkcie kontrolnym `skipped_units`; nullopt = pominąć się nie da (depot wspólny, jedyny język,
+    // zależność).
+    [[nodiscard]] std::optional<app::JobStep> skip_language(app::JobContext& ctx, const std::string& pid,
+                                                            const Work& w, std::size_t pos, std::size_t end,
+                                                            const CdnChunk& gone,
+                                                            std::set<std::string> skipped);
     // Extras (5a-8): lista z GOG i klasyfikacja, potem jeden plik na krok, na końcu pakiet `gogx:<pid>`.
     [[nodiscard]] app::JobStep extras(app::JobContext& ctx, const std::string& pid);
     [[nodiscard]] app::JobStep extras_publish(const std::string& pid, const boost::json::array& list);
