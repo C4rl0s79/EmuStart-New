@@ -5,6 +5,45 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 6b-8b — serwer wykrywa i pobiera wydania emulatorów i rdzeni (`emu_check`) (2026-12-22)
+
+Część planu 6b (zaakceptowany 2026-12-21). Różnice EmustartNXT (`emucatalog.latest`, `emustore.needed/_build/update`)
+↔ EmuStart-New:
+- NXT: zakres = systemy biblioteki → `plan()` (emulator samodzielny według `STANDALONE_PREF`, inaczej RetroArch + rdzeń;
+  Amiga + capsimg) + rdzenie alternatywne + wszystkie rdzenie buildbota. Tu: brak — rodzaj `emu_check` jest, obsługi
+  nie ma, serwer nie pobiera nic. Decyzja 2026-12-21: tylko potrzebne (bez „wszystkich rdzeni buildbota”).
+- NXT `latest()`: GitHub `releases/latest` (pre-release dla PCSX2 — decyzja: tylko release), tagi kroczące → data;
+  Dolphin z tagów + CDN; Eden ze strony; RetroArch buildbot stable; rdzenie nightly (wersja = data pliku z HEAD).
+  Decyzja: RetroArch i rdzenie nightly.
+- NXT `_build`: pobranie, rozpakowanie (`strip_root`, SFX MAME), info.zip RetroArcha, pliki `keep`, `portable`,
+  wersje trzymane („hold”), sprzątanie starych.
+Zakres 6b-8b (serwer, bez pakowania — to 6b-8c):
+- `needed_items(db, catalog)`: systemy z `rom_variants` → `system_defaults` (wybór o najwyższym priorytecie: emulator
+  samodzielny albo rdzeń) + wszystkie rdzenie z `cores.json` dla tych systemów (alternatywy); RetroArch, gdy potrzebny
+  jakikolwiek rdzeń.
+- `ReleaseSource`: najnowsze wydanie pozycji wg `source_type` — `github_release` (`releases/latest`, zasób wg
+  `asset_regex`, `digest` SHA-256 z API), `buildbot_nightly` (RetroArch: `RetroArch.7z`; rdzeń:
+  `<rdzeń>_libretro.dll.zip`, wersja = data `Last-Modified`), `dolphin_cdn`, `eden_page`. Klient HTTPS z allowlistą
+  hostów ADR 0004 (+ dopisek 2026-12-21).
+- Zadanie `emu_check` (ręczne i okresowe co `emu.check_interval` godzin): dla pozycji z nową wersją — pobranie zasobu do
+  magazynu (`send_to_file`, limit rozmiaru), SHA-256 (zgodność z `digest` GitHuba albo `tofu_pinned`),
+  `evaluate_release` + `record_emulator_release` (ta sama wersja, inny skrót → `rejected`). Log jak GOG.
+Czego NIE dotyka: rozpakowania i pakietów `emu:`/`core:` (6b-8c), klienta, panelu (6b-9).
+
+**Wykonanie (2026-12-22):**
+- Wybór emulatora samodzielnego jak NXT `STANDALONE_PREF`: `plats` w `emulators.json` → `system_defaults` (`emu:<id>`,
+  priorytet przed rdzeniami) — ta sama tabela dla pobierania na serwerze i uruchamiania gry (`resolve_game_runtime`).
+- `release_source`: `needed_items`, odczyt GitHub / Dolphin / Eden / buildbot (RetroArch nightly w
+  `nightly/windows/x86_64/`, rdzenie w `.../latest/` — sprawdzone 2026-12-22).
+- `emu_check` (`check_item`, jedna pozycja na krok, sieć bez blokady bazy, log `es-server: emulator …`), zadanie
+  okresowe raz na dobę (jak `gc`; `emu.check_interval` — do podpięcia w 6b-9), paczki w `<data_dir>\emu\downloads`.
+- Allowlista: jedna lista `emu_allowed_hosts` (sprawdzanie i klient HTTPS) + `release-assets.githubusercontent.com`.
+- Rdzenie: wersja i paczka bez wpisu w bazie (tabela wydań tylko dla emulatorów) — wpis w 6b-8c razem z pakietami.
+- Testy: `ctest -L fast` 769/769 (nowe: odczyt źródeł, `needed_items` na prawdziwych katalogach, `check_item` z
+  atrapą sieci — digest, ponowna kontrola bez pobierania, zły skrót odrzucony, rdzeń); clang-tidy bez uwag.
+- Zauważone poza zakresem: `systems.json` nie ma systemów Switch, 3DS i PS4 (NXT je miał) — Eden, Citron, Azahar,
+  shadPS4 nie będą potrzebne, dopóki ich nie dodamy (do decyzji przy 6b-10).
+
 ### Plan: 5d-23 — baza serwera na osobnej macierzy (`db_dir`) (2026-12-22)
 
 Propozycja użytkownika (2026-12-22): `E:\ES_DB` na serwerze to fizycznie inny RAID — baza ma tam pracować, żeby nie

@@ -184,6 +184,13 @@ std::expected<EmulatorCatalog, std::string> load_emulators_json(std::string_view
                 }
             }
         }
+        if (const auto* plats = o.if_contains("plats"); plats != nullptr && plats->is_array()) {
+            for (const json::value& p : plats->as_array()) {
+                if (p.is_string()) {
+                    e.plats.emplace_back(p.as_string());
+                }
+            }
+        }
         out.emulators.push_back(std::move(e));
     }
 
@@ -322,6 +329,25 @@ std::expected<void, std::string> seed_catalogs(db::Database& db, const SystemsCa
             return std::unexpected("seed_catalogs: prepare cores/defaults");
         }
         std::unordered_map<std::string, int> next_prio;
+        // 6b-8b: emulator samodzielny z `plats` systemu przed rdzeniami (priorytet ujemny, rośnie w
+        // kolejności katalogu) — ta sama tabela wyboru dla pobierania na serwerze i uruchamiania gry.
+        std::unordered_map<std::string, int> emu_prio;
+        for (const EmulatorDef& e : emulators.emulators) {
+            for (const SystemDef& sys : systems.systems) {
+                if (std::ranges::find(e.plats, sys.plat) == e.plats.end()) {
+                    continue;
+                }
+                const auto it = emu_prio.try_emplace(sys.id, -100).first;
+                const int prio = it->second++;
+                if (!def->reset() || !def->bind_text(1, sys.id) || !def->bind_text(2, "emu:" + e.id) ||
+                    !def->bind_int(3, static_cast<std::int64_t>(prio))) {
+                    return std::unexpected("seed_catalogs: bind system_defaults");
+                }
+                if (auto r = def->step(); !r) {
+                    return std::unexpected("seed_catalogs: step system_defaults: " + r.error().message);
+                }
+            }
+        }
         for (const CoreDef& c : emulators.cores) {
             json::array sys_arr;
             for (const std::string& s : c.systems) {

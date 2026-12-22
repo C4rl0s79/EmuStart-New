@@ -69,10 +69,24 @@ std::optional<std::uint64_t> parse_int_auto(std::string_view s) noexcept {
 
 }  // namespace
 
+std::span<const std::string_view> emu_allowed_hosts() noexcept {
+    // 6b-8b: `release-assets.githubusercontent.com` (przekierowanie pobrań GitHub od 2025), Dolphin i Eden
+    // (ADR 0004, dopisek 2026-12-21). Jedna lista: sprawdzenie i klient HTTPS serwera.
+    static constexpr std::array<std::string_view, 9> kHosts{"api.github.com",
+                                                            "github.com",
+                                                            "objects.githubusercontent.com",
+                                                            "release-assets.githubusercontent.com",
+                                                            "buildbot.libretro.com",
+                                                            "raw.githubusercontent.com",
+                                                            "dl.dolphin-emu.org",
+                                                            "git.eden-emu.dev",
+                                                            "stable.eden-emu.dev"};
+    return kHosts;
+}
+
 bool is_allowed_emu_host(std::string_view host) noexcept {
     const std::string h = lower_ascii(host);
-    return h == "api.github.com" || h == "github.com" || h == "objects.githubusercontent.com" ||
-           h == "buildbot.libretro.com" || h == "raw.githubusercontent.com";
+    return std::ranges::find(emu_allowed_hosts(), std::string_view(h)) != emu_allowed_hosts().end();
 }
 
 bool is_version_jump(std::string_view old_ver, std::string_view new_ver) noexcept {
