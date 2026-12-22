@@ -221,6 +221,7 @@ struct BatchStats {
     std::int64_t record_ns = 0;
     std::int64_t check_ns = 0;
     std::int64_t insert_ns = 0;
+    std::int64_t sfc_ns = 0;  // kontenery małych plików: odczyt, rozpakowanie, skróty wycinków
 };
 
 void log_batch(const std::string& pid, const BatchStats& p, std::int64_t wall_ns, std::int64_t wait_ns) {
@@ -234,7 +235,8 @@ void log_batch(const std::string& pid, const BatchStats& p, std::int64_t wall_ns
               << seconds(wait_ns) << "; czas paczki: link " << seconds(p.link_ns) << ", rownolegle "
               << seconds(p.parallel_ns) << ", czekanie na baze " << seconds(p.relock_ns) << ", zapis w bazie "
               << seconds(p.record_ns) << " (w tym transakcja " << seconds(p.insert_ns)
-              << "), sprawdzenie w bazie " << seconds(p.check_ns) << '\n';
+              << "), sprawdzenie w bazie " << seconds(p.check_ns) << ", kontenery " << seconds(p.sfc_ns)
+              << '\n';
 }
 
 // Etap pobierania gry poza paczkami (5d-11): start (manifesty), v1, extras (plik na krok), finish
@@ -333,6 +335,7 @@ JobStep GogIngest::fail(const std::string& pid, api::ErrorCode code, const std::
         return retry("GOG niedostępny: " + what);
     }
     work_.reset();
+    open_sfc_.reset();
     if (auto r = gog_.set_error(pid, what); !r) {
         return retry("baza: " + r.error().message);
     }
@@ -393,6 +396,7 @@ JobStep GogIngest::ingest(app::JobContext& ctx) {
 // ------------------------------------------------------------------------------------------------- start
 JobStep GogIngest::start(app::JobContext& ctx, const std::string& pid) {
     work_.reset();
+    open_sfc_.reset();
     if (auto r = ctx.set_progress(0, 0, "start"); !r) {
         return retry("baza: " + r.error().message);
     }
@@ -1358,6 +1362,8 @@ JobStep GogIngest::chunks(app::JobContext& ctx, const std::string& pid) {
         }
     }
 
+    std::int64_t sfc_ns = 0;
+    const auto sfc_t0 = Clock::now();
     // Bez blokady: kontener po kontenerze rozpakowany w pamięci, wycinki sprawdzone z manifestem.
     struct Box {
         crypto::Sha256Digest id{};
@@ -1371,23 +1377,32 @@ JobStep GogIngest::chunks(app::JobContext& ctx, const std::string& pid) {
         std::vector<Box> out;
         for (const std::size_t b : boxes) {
             Box box;
-            std::vector<std::uint8_t> data;
+            std::vector<const infra::StoredChunk*> stored;
             for (const CdnChunk& c : w.containers[b]) {
                 const auto kit = known.find(key_of(c));
                 if (kit == known.end()) {
                     return std::unexpected(
                         infra::ContentError{infra::ContentErrc::invalid, "brak chunka kontenera SFC"});
                 }
-                const infra::StoredChunk& sc = kit->second;
-                auto part = store_->read_chunk_data(sc);
-                if (!part) {
-                    return std::unexpected(part.error());
-                }
-                box.parts.push_back(sc.sha256);
-                data.insert(data.end(), part->begin(), part->end());
+                stored.push_back(&kit->second);
+                box.parts.push_back(kit->second.sha256);
             }
+            if (!open_sfc_ || open_sfc_->parts != box.parts) {
+                open_sfc_.reset();  // najpierw zwolnij poprzedni: w pamięci jest najwyżej jeden kontener
+                OpenSfc next{box.parts, {}, {}};
+                for (const infra::StoredChunk* sc : stored) {
+                    auto part = store_->read_chunk_data(*sc);
+                    if (!part) {
+                        return std::unexpected(part.error());
+                    }
+                    next.data.insert(next.data.end(), part->begin(), part->end());
+                }
+                next.id = crypto::sha256(next.data);
+                open_sfc_ = std::move(next);
+            }
+            const std::vector<std::uint8_t>& data = open_sfc_->data;
             box.size = data.size();
-            box.id = crypto::sha256(data);
+            box.id = open_sfc_->id;
             for (std::size_t i = pos; i < end; ++i) {
                 const CdnFile& f = file_at(i);
                 if (!f.sfc || f.sfc->size == 0 || f.container != b) {
@@ -1405,6 +1420,10 @@ JobStep GogIngest::chunks(app::JobContext& ctx, const std::string& pid) {
         }
         return out;
     });
+    sfc_ns += ns_between(sfc_t0, Clock::now());
+    if (end == total) {
+        open_sfc_.reset();
+    }
     if (!opened) {
         return retry("kontener SFC: " + opened.error().message);
     }
@@ -1474,7 +1493,7 @@ JobStep GogIngest::chunks(app::JobContext& ctx, const std::string& pid) {
     log_batch(pid,
               {progress.count.load(), progress.got.load(), progress.net_ns.load(), progress.verify_ns.load(),
                progress.write_ns.load(), progress.link_ns, progress.parallel_ns, progress.relock_ns,
-               progress.record_ns, progress.check_ns, progress.insert_ns},
+               progress.record_ns, progress.check_ns, progress.insert_ns, sfc_ns},
               ns_between(batch_start, downloaded), ns_between(downloaded, Clock::now()));
     if (end < total) {
         std::vector<infra::ChunkLease> leases;
