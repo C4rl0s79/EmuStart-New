@@ -37,6 +37,7 @@ class AppState : public QObject {
     // Gra z ekranu szczegółów (z serwera): gameId, title, description, package, state.
     Q_PROPERTY(QVariantMap game READ game NOTIFY gameChanged)
     Q_PROPERTY(bool jobActive READ jobActive NOTIFY jobChanged)
+    Q_PROPERTY(bool jobBackground READ jobBackground NOTIFY jobChanged)
     Q_PROPERTY(QString jobTitle READ jobTitle NOTIFY jobChanged)
     Q_PROPERTY(double jobDone READ jobDone NOTIFY jobChanged)
     Q_PROPERTY(double jobTotal READ jobTotal NOTIFY jobChanged)
@@ -78,6 +79,7 @@ public:
     [[nodiscard]] bool enrolling() const noexcept { return enrolling_; }
     [[nodiscard]] QVariantMap game() const { return game_; }
     [[nodiscard]] bool jobActive() const noexcept { return job_active_; }
+    [[nodiscard]] bool jobBackground() const noexcept { return job_background_; }
     [[nodiscard]] QString jobTitle() const { return job_title_; }
     [[nodiscard]] double jobDone() const noexcept { return job_done_; }
     [[nodiscard]] double jobTotal() const noexcept { return job_total_; }
@@ -89,7 +91,8 @@ public:
     [[nodiscard]] QVariantList pendingDevices() const { return pending_devices_; }
     // Testy QML: zgłoszenia i ustawienia bez rdzenia.
     Q_INVOKABLE void setPendingDevices(const QVariantList& items);
-    Q_INVOKABLE void setJobProgress(const QString& title, double done, double total, const QString& unit);
+    Q_INVOKABLE void setJobProgress(const QString& title, double done, double total, const QString& unit,
+                                    bool background = false);
     Q_INVOKABLE void setJobFinished(bool ok, const QString& message);
     void setSettings(const QVariantMap& settings);
 
@@ -158,6 +161,8 @@ private:
     es::cli::app::Eta eta_;
     QElapsedTimer eta_clock_;
     QString job_message_;
+    bool job_background_ = false;
+    QElapsedTimer message_clock_;
     QVariantMap settings_{{QStringLiteral("profile"), QStringLiteral("desktop")},
                           {QStringLiteral("interval"), QStringLiteral("daily")},
                           {QStringLiteral("policy"), QStringLiteral("ask")}};

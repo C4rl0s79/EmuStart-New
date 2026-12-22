@@ -47,6 +47,9 @@ public:
 
     // Ustawiane z wątku UI bez kolejki (anulowanie trwającej instalacji).
     void requestCancel() noexcept { cancel_ = true; }
+    // Polecenie z UI czeka w kolejce: instalacja w tle ustępuje mu przy następnym kawałku pliku.
+    void commandPosted() noexcept { ++waiting_; }
+    void commandStarted() noexcept { --waiting_; }
 
 public slots:
     void start(const QString& root);
@@ -77,8 +80,10 @@ signals:
     void enrollFailed(const QString& message);
     // `state`: none / installing / installed; `package` pusty = brak pakietu.
     void gameLoaded(const QVariantMap& game);
-    // unit: "bytes" (pobieranie, instalacja) albo "items" (sztuki, np. grafiki).
-    void jobProgress(const QString& title, double done, double total, const QString& unit);
+    // unit: "bytes" (pobieranie, instalacja) albo "items" (sztuki, np. grafiki). `background`: praca w tle,
+    // przyciski gry zostają dostępne.
+    void jobProgress(const QString& title, double done, double total, const QString& unit,
+                     bool background = false);
     void jobFinished(bool ok, const QString& message);
     void settingsLoaded(const QVariantMap& settings);
     // Wynik sprawdzenia aktualizacji w zdaniu dla gracza.
@@ -91,6 +96,8 @@ private:
     void publishLibrary(bool force = false);
     void syncMedia();
     void mediaSlice();
+    void startRuntime();
+    void runtimeSlice();
     void pumpEvents();
     void endSession();
     void publishSettings();
@@ -117,6 +124,15 @@ private:
     int media_rounds_ = 0;
     bool media_running_ = false;
     bool media_resynced_ = false;
+    // Emulatory, rdzenie i BIOS-y w tle, po jednym pakiecie (ADR 0018).
+    std::unique_ptr<cli::app::RuntimeProvisioner> provisioner_;
+    std::vector<api::RuntimePackage> runtime_queue_;
+    std::size_t runtime_pos_ = 0;
+    double runtime_done_ = 0;
+    double runtime_total_ = 0;
+    std::size_t runtime_failed_ = 0;
+    double runtime_no_space_ = 0;  // bajty pakietów, które się nie zmieściły
+    bool runtime_running_ = false;
     std::unique_ptr<cli::app::PackageInstaller> installer_;
     std::unique_ptr<cli::app::Launcher> launcher_;
     cli::app::WindowsRegistry registry_;
@@ -134,6 +150,7 @@ private:
     std::chrono::steady_clock::time_point next_connect_{};
     QTimer* pump_ = nullptr;
     std::atomic<bool> cancel_{false};
+    std::atomic<int> waiting_{0};
 };
 
 }  // namespace es::ui

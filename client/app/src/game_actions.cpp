@@ -198,6 +198,20 @@ ClientResult<GameView> GameActions::view(const std::string& game_id) {
     if (v.details.source == api::GameSource::gog && v.details.ext && v.details.ext->gog_product_id) {
         v.package = "gog:" + *v.details.ext->gog_product_id;
     }
+    if (v.details.source == api::GameSource::emu) {
+        if (auto rt = provisioner_->resolve(game_id)) {
+            v.package = rt->rom;
+            v.runtime = std::move(*rt);
+        } else if (rt.error().code != ClientErrc::protocol) {
+            return std::unexpected(std::move(rt.error()));
+        } else {
+            v.problem = std::move(rt.error().message);
+            // Zainstalowaną grę da się usunąć także wtedy, gdy serwer nie ma już jej emulatora.
+            if (auto b = provisioner_->binding(game_id); b && *b) {
+                v.package = (*b)->rom;
+            }
+        }
+    }
     // Sam stan ze wpisu w bazie: manifest instalacji dużej gry (MB) czytają dopiero akcje, które go
     // potrzebują.
     if (v.package) {
@@ -206,7 +220,7 @@ ClientResult<GameView> GameActions::view(const std::string& game_id) {
                       : **st == "installing" ? PackageState::installing
                                              : PackageState::none;
         }
-        if (v.state == PackageState::installed) {
+        if (v.state == PackageState::installed && v.details.source != api::GameSource::emu) {
             if (auto tasks = launcher_->tasks(*v.package); tasks && !tasks->empty()) {
                 v.launch_tasks = std::move(*tasks);
                 const auto saved = launcher_->selected_task(game_id);
@@ -216,6 +230,9 @@ ClientResult<GameView> GameActions::view(const std::string& game_id) {
                 v.selected_task = valid ? *saved : Launcher::task_key(v.launch_tasks.front());
             }
         }
+    }
+    if (v.details.source == api::GameSource::emu) {
+        return v;  // bez pytania o indeks: samo otwarcie gry nie każe serwerowi czytać jej plików
     }
     // Wybór języków tylko przed instalacją; brak indeksu (serwer bez wersji) = bez wyboru, błąd pokaże
     // instalacja. DLC przed instalacją (wszystkie zaznaczone) i po niej (zaznaczone z zapisu).
@@ -425,6 +442,10 @@ ClientResult<void> GameActions::install(const GameView& game, const InstallOptio
     if (!pkg) {
         return std::unexpected(std::move(pkg.error()));
     }
+    if (game.details.source == api::GameSource::emu) {
+        return game.runtime ? provisioner_->install_game(*game.runtime, options)
+                            : fail(ClientErrc::protocol, game.problem);
+    }
     const bool gog = pkg->starts_with("gog:");
     const auto elevated = gog && elevation_ ? elevation_() : nullptr;  // jedno UAC na całą instalację
     auto index = installer_->index_of(*pkg);
@@ -617,7 +638,10 @@ ClientResult<void> GameActions::uninstall(const GameView& game, bool keep_extras
         }
     }
     if (!pkg->starts_with("gog:")) {
-        return installer_->uninstall(*pkg);
+        if (auto r = installer_->uninstall(*pkg); !r) {
+            return r;
+        }
+        return provisioner_->forget(game.details.id);
     }
     auto installed = installer_->installed(*pkg);
     if (!installed) {

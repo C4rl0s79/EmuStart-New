@@ -5,6 +5,29 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 6b-11b — emulatory i gry z ROM-ów na kliencie (2026-12-22)
+
+Różnice EmustartNXT ↔ EmuStart-New (11b):
+
+- NXT `installer.py`: emulator systemu instalowany przed pierwszą grą. Tu wszystkie w tle po starcie klienta, BIOS-y
+  pierwsze (ADR 0018), a brakujące także przed grą.
+- NXT: rdzenie i `capsimg.dll` w katalogu RetroArcha. Tu stałe katalogi `cores/<kanał>` i `bios/all` (ADR 0014);
+  ścieżki poda RetroArchowi konfiguracja startu (11c).
+- NXT `keep_file`: ustawienia i zapisy użytkownika nienadpisywane — jest, przez flagę `keep` w pakiecie.
+- NXT: działający emulator podmieniany później — tu gra blokuje aktualizacje klienta, więc przypadek dotyczy tylko
+  emulatora uruchomionego ręcznie; wtedy aktualizacja się nie udaje i jest ponawiana za godzinę.
+
+Zmiany: `RuntimeProvisioner`; instalacja gry z ROM-u z czekaniem na przygotowanie plików przez serwer (202); praca w tle
+ustępuje poleceniom gracza i nie blokuje przycisków; brak miejsca pomija pakiet i mówi, ile brakuje; powód odmowy serwera
+na ekranie gry.
+
+**Nie zmieniam:** uruchamiania gier z ROM-ów (11c), protokołu.
+
+**Testy:** instalacja przeciw prawdziwemu serwerowi, wstrzymanie i dokończenie, wycofane pakiety, usunięcie gry.
+
+**Wykonanie (2026-12-22):** jak w planie. `ctest -L fast`: 794/794. Bez próby na prawdziwych paczkach RetroArcha
+u klienta i bez oglądania paska pracy w tle w działającym kliencie.
+
 ### Plan: 6b-11a — serwer mówi, czym uruchomić grę (2026-12-22)
 
 6b-11 idzie w trzech częściach: **11a** odpowiedź serwera, **11b** instalacja emulatorów, rdzeni, BIOS-ów i ROM-ów na
