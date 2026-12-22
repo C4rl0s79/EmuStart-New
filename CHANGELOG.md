@@ -5,6 +5,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5d-22 — pomiar czasu bazy w paczce pobierania (2026-12-22)
+
+Gra z chunkami 2–8 KB po 5d-21: zapis pliku chunka spadł, ale „zapis w bazie” 10–21 ms na chunk i ~5 s niezmierzone
+na paczkę (~450 chunków). Bez zmiany działania: linia `paczka` dostaje „transakcja” (sam zapis rekordów) i
+„sprawdzenie w bazie” (zapytania przed pobraniem, czy chunk już jest).
+
 ### Plan: 5d-20 — baza wczytana przed panelem i zadaniami (2026-12-22)
 
 Prośba użytkownika (2026-12-22): po starcie panel administratora był przez chwilę pusty (pierwsze zapytania czytały
