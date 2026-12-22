@@ -25,6 +25,11 @@ TEST_CASE("6b-1: ladowanie prawdziwych katalogow server/data/*.json, aliasy i se
     CHECK(systems->family_of("amigawhdgames") == "computer");
     CHECK(systems->family_of("mame") == "arcade");
     CHECK(systems->family_of("nieznany_system") == "other");
+    // Switch, 3DS, PS4 (decyzja użytkownika 2026-12-22): foldery ES-DE i aliasy.
+    REQUIRE(systems->find("switch") != nullptr);
+    CHECK(systems->find("nsw")->plat == "NSW");
+    CHECK(systems->find("3ds")->id == "n3ds");
+    CHECK(systems->find("ps4")->plat == "PS4");
 
     const auto emus = load_emulators_dir(data_dir, *systems);
     REQUIRE(emus.has_value());

@@ -5,6 +5,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: systemy Switch, 3DS i PS4 w `systems.json` (2026-12-22)
+
+Decyzja użytkownika (2026-12-22, po uwadze z 6b-8b): katalog nie miał tych systemów (EmustartNXT też nie — miał tylko
+preferencje emulatorów), więc Eden, Citron, Azahar i shadPS4 nigdy nie byłyby potrzebne. `systems.json` rev 2:
+`switch` (NSW; aliasy `nsw`, `nintendoswitch`; `nsp,xci,nro,nso,nca`), `n3ds` (3DS; aliasy `3ds`, `nintendo3ds`;
+`3ds,cci,cxi,app,3dsx,zcci,zcxi,zip,7z`), `ps4` (PS4; alias `playstation4`; `pkg,folder`) — nazwy folderów jak
+ES-DE. Emulatory z `plats` (6b-8b) dobierają się same. W korzeniach ROM-ów użytkownika tych systemów dziś nie ma.
+
 ### Plan: 6b-8b — serwer wykrywa i pobiera wydania emulatorów i rdzeni (`emu_check`) (2026-12-22)
 
 Część planu 6b (zaakceptowany 2026-12-21). Różnice EmustartNXT (`emucatalog.latest`, `emustore.needed/_build/update`)
