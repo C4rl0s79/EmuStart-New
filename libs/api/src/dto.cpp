@@ -2812,6 +2812,73 @@ std::string to_json(const GogExtraList& v) {
     return dump(json::object{{"items", std::move(items)}});
 }
 
+ParseResult<AdminEmulatorList> parse_admin_emulator_list(std::string_view body) noexcept {
+    return parse_dto<AdminEmulatorList>(body, std::size_t{1} << 20U, [](const json::value& v) {
+        Scope o(v, "", {"items"});
+        AdminEmulatorList out;
+        out.items = o->array("items", 1024, [](const json::value& e, const std::string& ptr) {
+            Scope g(e, ptr,
+                    {"id", "core", "title", "source", "update_policy", "version", "size", "release_id",
+                     "pending_id", "pending_version", "pending_sha256", "hold_reason"});
+            AdminEmulatorItem x;
+            x.id = g->str("id", valid_display_text, "id");
+            x.core = g->boolean("core");
+            x.title = g->str("title", valid_display_text, "title");
+            x.source = g->str("source", valid_display_text, "source");
+            x.update_policy = g->enum_of<UpdatePolicy>("update_policy");
+            x.version = g->str_opt("version", valid_display_text, "version");
+            x.size = g->unix_ms_opt("size");  // liczba bajtów ≥ 0 w zakresie id
+            x.release_id = g->id_opt("release_id");
+            x.pending_id = g->id_opt("pending_id");
+            x.pending_version = g->str_opt("pending_version", valid_display_text, "pending_version");
+            x.pending_sha256 = g->str_opt("pending_sha256", valid_sha256, "pending_sha256");
+            x.hold_reason = g->enum_opt<ReleaseHoldReason>("hold_reason");
+            g.done();
+            return x;
+        });
+        o.done();
+        return out;
+    });
+}
+
+std::string to_json(const AdminEmulatorList& v) {
+    json::array items;
+    items.reserve(v.items.size());
+    for (const AdminEmulatorItem& x : v.items) {
+        json::value hold(nullptr);
+        if (x.hold_reason) {
+            hold = std::string(to_string(*x.hold_reason));
+        }
+        items.push_back(json::object{{"id", x.id},
+                                     {"core", x.core},
+                                     {"title", x.title},
+                                     {"source", x.source},
+                                     {"update_policy", std::string(to_string(x.update_policy))},
+                                     {"version", opt_value(x.version)},
+                                     {"size", opt_value(x.size)},
+                                     {"release_id", opt_value(x.release_id)},
+                                     {"pending_id", opt_value(x.pending_id)},
+                                     {"pending_version", opt_value(x.pending_version)},
+                                     {"pending_sha256", opt_value(x.pending_sha256)},
+                                     {"hold_reason", std::move(hold)}});
+    }
+    return dump(json::object{{"items", std::move(items)}});
+}
+
+ParseResult<ReleaseApprove> parse_release_approve(std::string_view body) noexcept {
+    return parse_dto<ReleaseApprove>(body, 1024, [](const json::value& v) {
+        Scope o(v, "", {"expected_sha256"});
+        ReleaseApprove out;
+        out.expected_sha256 = o->str("expected_sha256", valid_sha256, "expected_sha256");
+        o.done();
+        return out;
+    });
+}
+
+std::string to_json(const ReleaseApprove& v) {
+    return dump(json::object{{"expected_sha256", v.expected_sha256}});
+}
+
 ParseResult<GogExtraDecision> parse_gog_extra_decision(std::string_view body) noexcept {
     return parse_dto<GogExtraDecision>(body, 4096, [](const json::value& v) {
         Scope o(v, "", {"download"});

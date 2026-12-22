@@ -54,9 +54,10 @@ inline constexpr std::string_view kCapsimgRepo = "FrodeSolheim/capsimg";
                                                                        const EmulatorDef* emulator,
                                                                        std::string_view core);
 
+// `approved` = zgoda administratora na nowszą wersję rdzenia z polityką `manual`.
 // Sprawdza pozycję `items[index]`: nowa wersja → pobranie do `<dir>/<pozycja>/<wersja>/<zasób>`, skrót, wpis.
 [[nodiscard]] std::expected<EmuCheckResult, std::string> check_item(
     db::Database& db, const EmulatorCatalog& catalog, const EmuNet& net, const std::filesystem::path& dir,
-    const NeededItem& item, std::int64_t now_ms);
+    const NeededItem& item, std::int64_t now_ms, bool approved = false);
 
 }  // namespace es::srv::emu

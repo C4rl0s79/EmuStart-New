@@ -781,6 +781,22 @@ TEST_CASE("Panel lokalny: AdminDispatcher - zadania i ustawienia", "[fast][http]
         req.prepare_payload();
         return d.handle(req, "local:S-1-5-21-1");
     };
+    CHECK(call(bhttp::verb::get, "/api/v1/admin/emulators").result_int() == 404);  // bez katalogu emulatorów
+    {
+        infra::ContentStore content(s.media_dir.path / "store", s.db);
+        const emu::EmulatorCatalog catalog;
+        emu::EmulatorAdmin emulators(s.db, content, jobs, catalog, s.media_dir.path, [] { return 1; });
+        d.set_emulators(&emulators);
+        CHECK(call(bhttp::verb::get, "/api/v1/admin/emulators").body() == R"({"items":[]})");
+        const std::string rel = "/api/v1/admin/emulators/pcsx2/releases/";
+        const std::string sha = R"({"expected_sha256":")" + std::string(64, 'a') + "\"}";
+        CHECK(call(bhttp::verb::post, rel + "7/approve", sha).result_int() == 404);
+        CHECK(call(bhttp::verb::post, rel + "7/approve", R"({"expected_sha256":"zly"})").result_int() == 422);
+        CHECK(call(bhttp::verb::post, rel + "x/reject").result_int() == 422);
+        CHECK(call(bhttp::verb::post, rel + "7/inne").result_int() == 404);
+        CHECK(call(bhttp::verb::post, "/api/v1/admin/emulators/cores/fbneo/update").result_int() == 404);
+        d.set_emulators(nullptr);
+    }
     CHECK(call(bhttp::verb::post, "/api/v1/admin/jobs", R"({"kind":"gc"})").result() ==
           bhttp::status::accepted);
     CHECK(call(bhttp::verb::post, "/api/v1/admin/jobs", R"({"kind":"gc"})").result() == bhttp::status::ok);

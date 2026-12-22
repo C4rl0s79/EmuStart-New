@@ -1,0 +1,206 @@
+#include "es/srv/emu/emulator_admin.hpp"
+
+#include "es/crypto/hex.hpp"
+#include "es/srv/emu/emu_check.hpp"
+#include "es/srv/emu/release_source.hpp"
+#include "es/srv/emu/release_verifier.hpp"
+#include "es/srv/infra/audit_store.hpp"
+
+#include <algorithm>
+#include <span>
+#include <system_error>
+#include <utility>
+
+namespace es::srv::emu {
+
+using api::ErrorCode;
+
+namespace {
+
+std::unexpected<ErrorCode> err(ErrorCode c) {
+    return std::unexpected(c);
+}
+
+std::string hex_blob(std::span<const std::byte> b) {
+    return crypto::to_hex({reinterpret_cast<const std::uint8_t*>(b.data()),  // NOLINT(*-reinterpret-cast)
+                           b.size()});
+}
+
+}  // namespace
+
+app::AdminResult<api::AdminEmulatorList> EmulatorAdmin::list() {
+    const auto items = needed_items(*db_, *catalog_);
+    auto package = db_->prepare(
+        "SELECT v.label, (SELECT SUM(m.size) FROM version_units u JOIN manifests m ON m.sha256 = "
+        "u.manifest_sha256 WHERE u.version_id = v.id) FROM packages p JOIN package_versions v ON v.id = "
+        "p.current_version_id WHERE p.id = ?1");
+    auto release = db_->prepare(
+        "SELECT id, version, sha256, hold_reason FROM emulator_releases WHERE emulator_id = ?1 AND state = "
+        "?2 ORDER BY id DESC LIMIT 1");
+    if (!items || !package || !release) {
+        return err(ErrorCode::internal);
+    }
+    api::AdminEmulatorList out;
+    for (const NeededItem& item : *items) {
+        api::AdminEmulatorItem x;
+        std::string package_id;
+        if (item.core.empty()) {
+            const auto def = std::ranges::find(catalog_->emulators, item.emulator_id, &EmulatorDef::id);
+            x.id = def->id;
+            x.title = def->display;
+            x.source = def->source_ref;
+            x.update_policy = def->update_policy;
+            package_id = "emu:" + def->id + ":" + std::string(api::to_string(release_channel(*def)));
+            for (const std::string_view state : {"current", "pending_approval"}) {
+                if (!release->reset() || !release->bind_text(1, def->id) || !release->bind_text(2, state)) {
+                    return err(ErrorCode::internal);
+                }
+                const auto row = release->step();
+                if (!row) {
+                    return err(ErrorCode::internal);
+                }
+                if (!*row) {
+                    continue;
+                }
+                if (state == "current") {
+                    x.release_id = release->column_int(0);
+                } else {
+                    x.pending_id = release->column_int(0);
+                    x.pending_version = release->column_text(1);
+                    x.pending_sha256 = hex_blob(release->column_blob(2));
+                    x.hold_reason = api::parse<api::ReleaseHoldReason>(release->column_text(3));
+                }
+            }
+        } else {
+            const auto def = std::ranges::find(catalog_->cores, item.core, &CoreDef::name);
+            x.id = item.core;
+            x.core = true;
+            x.title = def == catalog_->cores.end() ? item.core : def->display;
+            x.source = item.core == kCapsimg ? std::string(kCapsimgRepo) : "buildbot.libretro.com";
+            x.update_policy = def == catalog_->cores.end() ? api::UpdatePolicy::auto_ : def->update_policy;
+            package_id = core_package_id(item.core);
+        }
+        if (!package->reset() || !package->bind_text(1, package_id)) {
+            return err(ErrorCode::internal);
+        }
+        const auto row = package->step();
+        if (!row) {
+            return err(ErrorCode::internal);
+        }
+        if (*row) {
+            x.version = package->column_text(0);
+            x.size = package->column_int(1);
+        }
+        out.items.push_back(std::move(x));
+    }
+    return out;
+}
+
+app::AdminResult<EmulatorAdmin::Release> EmulatorAdmin::find(std::string_view emulator_id,
+                                                             std::int64_t release_id) {
+    auto s = db_->prepare(
+        "SELECT version, state, sha256, COALESCE(package_version_id, 0) FROM emulator_releases WHERE id = ?1 "
+        "AND emulator_id = ?2");
+    if (!s || !s->bind_int(1, release_id) || !s->bind_text(2, emulator_id)) {
+        return err(ErrorCode::internal);
+    }
+    const auto row = s->step();
+    if (!row) {
+        return err(ErrorCode::internal);
+    }
+    if (!*row) {
+        return err(ErrorCode::not_found);
+    }
+    return Release{s->column_text(0), s->column_text(1), hex_blob(s->column_blob(2)), s->column_int(3)};
+}
+
+bool EmulatorAdmin::set_state(std::int64_t release_id, std::string_view state) {
+    auto s = db_->prepare("UPDATE emulator_releases SET state = ?2 WHERE id = ?1");
+    return s && s->bind_int(1, release_id) && s->bind_text(2, state) && s->step();
+}
+
+bool EmulatorAdmin::audit(std::string_view actor, std::string_view action, const std::string& detail) {
+    return infra::AuditStore(*db_)
+        .record(infra::AuditEntry{now_(), actor, action, std::nullopt, std::nullopt, detail})
+        .has_value();
+}
+
+app::AdminResult<void> EmulatorAdmin::approve(std::string_view emulator_id, std::int64_t release_id,
+                                              const api::ReleaseApprove& req, std::string_view actor) {
+    const auto r = find(emulator_id, release_id);
+    if (!r) {
+        return err(r.error());
+    }
+    if (r->state != "pending_approval") {
+        return err(ErrorCode::conflict);
+    }
+    if (r->sha256 != req.expected_sha256) {
+        return err(ErrorCode::hash_mismatch);
+    }
+    if (!set_state(release_id, "approved") ||
+        !jobs_->enqueue(api::ServerJobKind::emu_ingest, "", 0, now_(), now_()) ||
+        !audit(actor, "emulator.approve", std::string(emulator_id) + " " + r->version)) {
+        return err(ErrorCode::internal);
+    }
+    return {};
+}
+
+app::AdminResult<void> EmulatorAdmin::reject(std::string_view emulator_id, std::int64_t release_id,
+                                             std::string_view actor) {
+    const auto r = find(emulator_id, release_id);
+    if (!r) {
+        return err(r.error());
+    }
+    if (r->state != "pending_approval") {
+        return err(ErrorCode::conflict);
+    }
+    if (!set_state(release_id, "rejected") ||
+        !audit(actor, "emulator.reject", std::string(emulator_id) + " " + r->version)) {
+        return err(ErrorCode::internal);
+    }
+    std::error_code ec;  // plik zajęty zostaje: wersja odrzucona i tak nie będzie pakowana
+    std::filesystem::remove_all(download_dir(downloads_, emulator_id, r->version), ec);
+    return {};
+}
+
+app::AdminResult<void> EmulatorAdmin::revoke(std::string_view emulator_id, std::int64_t release_id,
+                                             std::string_view actor) {
+    const auto r = find(emulator_id, release_id);
+    if (!r) {
+        return err(r.error());
+    }
+    if (r->state != "current" || r->package_version == 0) {
+        return err(ErrorCode::conflict);
+    }
+    if (!store_->revoke_now(r->package_version, now_()) ||
+        !revoke_emulator_release(*db_, release_id, now_())) {
+        return err(ErrorCode::internal);
+    }
+    // Magazyn przywrócił poprzednią wersję pakietu (jeśli jeszcze jest) — jej wydanie znowu `current`.
+    auto back = db_->prepare(
+        "UPDATE emulator_releases SET state = 'current' WHERE emulator_id = ?1 AND package_version_id IN "
+        "(SELECT current_version_id FROM packages WHERE current_version_id IS NOT NULL)");
+    if (!back || !back->bind_text(1, emulator_id) || !back->step() ||
+        !audit(actor, "emulator.revoke", std::string(emulator_id) + " " + r->version)) {
+        return err(ErrorCode::internal);
+    }
+    return {};
+}
+
+app::AdminResult<void> EmulatorAdmin::update_core(std::string_view core, std::string_view actor) {
+    const auto items = needed_items(*db_, *catalog_);
+    if (!items) {
+        return err(ErrorCode::internal);
+    }
+    if (core.empty() || std::ranges::find(*items, core, &NeededItem::core) == items->end()) {
+        return err(ErrorCode::not_found);
+    }
+    const std::string target = "core:" + std::string(core);
+    if (!jobs_->enqueue(api::ServerJobKind::emu_check, target, 0, now_(), now_()) ||
+        !audit(actor, "emulator.update_core", target)) {
+        return err(ErrorCode::internal);
+    }
+    return {};
+}
+
+}  // namespace es::srv::emu

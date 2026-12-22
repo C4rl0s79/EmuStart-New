@@ -6,6 +6,7 @@
 
 #include "es/srv/app/admin.hpp"
 #include "es/srv/app/media.hpp"
+#include "es/srv/emu/emulator_admin.hpp"
 #include "es/srv/gog/gog_auth.hpp"
 #include "es/srv/gog/gog_sync.hpp"
 #include "es/srv/gog/gog_verify.hpp"
@@ -29,6 +30,9 @@ public:
                              app::MediaService* media = nullptr) noexcept
         : admin_(&admin), gog_(gog), sync_(sync), verify_(verify), media_(media) {}
 
+    // Bez wywołania: trasy `/admin/emulators` zwracają 404.
+    void set_emulators(emu::EmulatorAdmin* emulators) noexcept { emulators_ = emulators; }
+
     void set_server_control(std::function<std::expected<std::string, std::string>()> on_reload,
                             std::function<void()> on_restart) noexcept {
         on_reload_ = std::move(on_reload);
@@ -44,6 +48,7 @@ private:
     gog::GogSync* sync_;
     gog::GogVerify* verify_;    // nullptr: 404 dla `/admin/gog/verify`
     app::MediaService* media_;  // nullptr: 404 dla `/admin/gog/games/{id}/logo`
+    emu::EmulatorAdmin* emulators_ = nullptr;
     std::function<std::expected<std::string, std::string>()> on_reload_;
     std::function<void()> on_restart_;
 };
