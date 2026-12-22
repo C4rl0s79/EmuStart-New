@@ -32,6 +32,10 @@ if(NOT ES_BUILD_CLIENT STREQUAL "OFF" AND Qt6_FOUND)
   target_link_libraries(es-client PRIVATE es::common es_ui es_uiplugin Qt6::Quick)
   target_compile_features(es-client PRIVATE cxx_std_23)
   es_target_defaults(es-client)
+  # es-extract obok klienta: archiwa z grami (6b-11c).
+  add_dependencies(es-client es-extract)
+  add_custom_command(TARGET es-client POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:es-extract> $<TARGET_FILE_DIR:es-client>)
   # Skan importów QML do paczki (5c-21): Qt ponawia go tylko po zmianie QML samego es-client, a ekrany są w es_ui —
   # nowy import (np. QtQuick.Effects) nie trafiałby do paczki. Zależność dopisana po utworzeniu reguły przez Qt
   # (finalizacja celu jest odroczona do końca katalogu).

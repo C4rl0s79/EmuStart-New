@@ -344,6 +344,7 @@ struct LaunchProfile {
     std::optional<std::string> set;  // zestaw z automatu
     std::optional<std::string> serial;
     int disc_count = 1;
+    std::vector<std::string> exts;          // rozszerzenia gier systemu bez archiwów, ≤ 32
     std::vector<EmulatorSetting> settings;  // ≤ 64
 
     friend bool operator==(const LaunchProfile&, const LaunchProfile&) = default;

@@ -508,7 +508,7 @@ struct Server::Impl {
         }
         const emu::NeededItem& item = (*items)[idx];
         const auto t0 = std::chrono::steady_clock::now();
-        const emu::ArchiveExtractor extractor(exe_dir() / "es-extract.exe");
+        const archive::ArchiveExtractor extractor(exe_dir() / "es-extract.exe");
         auto r = emu::package_item(db, content, extractor, emu_catalog, emu_downloads,
                                    emu_downloads.parent_path() / "work", item, now());
         const std::chrono::duration<double> took = std::chrono::steady_clock::now() - t0;
@@ -537,7 +537,7 @@ struct Server::Impl {
 
     // `dat_load` (6b-10c): nazwy gier z automatów, potem skan, który je zapisze w bibliotece.
     app::JobStep arcade_index_step() {
-        const emu::ArchiveExtractor extractor(exe_dir() / "es-extract.exe");
+        const archive::ArchiveExtractor extractor(exe_dir() / "es-extract.exe");
         const auto r = emu::refresh_arcade_index(db, emu_net(), extractor, emu_downloads / "arcade", now());
         if (!r) {
             return {app::JobOutcome::retry, "dat_load: " + r.error()};

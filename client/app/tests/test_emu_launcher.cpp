@@ -88,7 +88,6 @@ TEST_CASE(
 
     const auto ra_spec = prepare_emu_launch(ra_req);
     REQUIRE(ra_spec.has_value());
-    CHECK(fs::exists(root / "ra" / "portable.txt"));
     CHECK(ra_spec->family == "retroarch");
     CHECK(ra_spec->core_name == "swanstation_libretro");
     CHECK(ra_spec->effective_rom.extension() == ".m3u");
@@ -113,6 +112,7 @@ TEST_CASE(
 
     const auto ds_spec = prepare_emu_launch(ds_req);
     REQUIRE(ds_spec.has_value());
+    CHECK(fs::exists(root / "ds" / "portable.txt"));
     const std::string ini = read_all(root / "ds" / "settings.ini");
     CHECK(ini.find("CheckAtStartup = false") != std::string::npos);
     CHECK(ini.find("ConfirmPowerOff = false") != std::string::npos);

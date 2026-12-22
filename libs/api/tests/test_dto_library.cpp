@@ -228,6 +228,7 @@ TEST_CASE("DTO round-trip: RuntimeResolution, RuntimeSet i wybor emulatora", "[f
     r.bios = {"bios:all"};
     r.launch_profile.entry = "folder/Gra (Żółw).sfc";
     r.launch_profile.settings = {{"Main", "Key.x", "a b"}};
+    r.launch_profile.exts = {"sfc", "smc"};
     r.options = {{{"retroarch", "snes9x", ReleaseChannel::nightly}, "RetroArch: Snes9x", true},
                  {{"snes9x", std::nullopt, ReleaseChannel::stable}, "Snes9x", false}};
     CHECK(parse_runtime_resolution(to_json(r)).value() == r);

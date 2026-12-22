@@ -32,8 +32,10 @@ namespace es::cli::app {
 // w tym wyłączenie auto-updaterów (T-25).
 [[nodiscard]] std::map<std::string, std::string> default_emu_policy(std::string_view family);
 
-// Tworzy pusty plik `portable.txt` obok emulatora, jeśli nie istnieje.
-[[nodiscard]] std::expected<void, std::string> ensure_portable_mode(const std::filesystem::path& emu_dir);
+// Tworzy pusty znacznik trybu przenośnego obok emulatora, jeśli jego rodzina taki ma (`portable.txt`, PCSX2:
+// `portable.ini`).
+[[nodiscard]] std::expected<void, std::string> ensure_portable_mode(const std::filesystem::path& emu_dir,
+                                                                    std::string_view family);
 
 // Zapisuje plik `--appendconfig` dla RetroArch z przekierowaniem zapisów, stanów i BIOS-ów (bez junctionów).
 [[nodiscard]] std::expected<void, std::string> write_retroarch_appendconfig(

@@ -1,6 +1,6 @@
 #include "zip_fixture.hpp"
 
-#include "es/srv/emu/archive_extractor.hpp"
+#include "es/archive/archive_extractor.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 #include <windows.h>
@@ -38,7 +38,7 @@ TEST_CASE("6b-2: es-extract listuje i rozpakowuje poprawny ZIP", "[fast][server]
     const fs::path zip = tmp.path / "ok.zip";
     write_zip(zip, {{"sub/hello.txt", "czesc"}, {"root.bin", "123456"}});
 
-    ArchiveExtractor ex(fs::path(ES_EXTRACT_EXE));
+    es::archive::ArchiveExtractor ex(fs::path(ES_EXTRACT_EXE));
     const auto listed = ex.list(zip);
     REQUIRE(listed.has_value());
     REQUIRE(listed->size() == 2);
@@ -57,7 +57,7 @@ TEST_CASE("6b-2: es-extract listuje i rozpakowuje poprawny ZIP", "[fast][server]
 TEST_CASE("6b-2 T-27: es-extract odrzuca path traversal, symlinki i przekroczenie limitow",
           "[fast][server][emu]") {
     TempDir tmp;
-    ArchiveExtractor ex(fs::path(ES_EXTRACT_EXE));
+    es::archive::ArchiveExtractor ex(fs::path(ES_EXTRACT_EXE));
 
     // Path traversal
     const fs::path evil = tmp.path / "traversal.zip";
@@ -73,11 +73,11 @@ TEST_CASE("6b-2 T-27: es-extract odrzuca path traversal, symlinki i przekroczeni
     // Limit rozmiaru i liczby plików
     const fs::path big = tmp.path / "limits.zip";
     write_zip(big, {{"a.txt", "1234567890"}, {"b.txt", "1234567890"}});
-    ExtractLimits lim_bytes;
+    es::archive::ExtractLimits lim_bytes;
     lim_bytes.max_bytes = 5;
     CHECK_FALSE(ex.extract(big, tmp.path / "dest3", lim_bytes).has_value());
 
-    ExtractLimits lim_files;
+    es::archive::ExtractLimits lim_files;
     lim_files.max_files = 1;
     CHECK_FALSE(ex.extract(big, tmp.path / "dest4", lim_files).has_value());
 
@@ -102,7 +102,7 @@ TEST_CASE("6b-review #1: es-extract list nie zakleszcza sie przy duzym wyjsciu >
     const fs::path big_list = tmp.path / "many.zip";
     write_zip(big_list, items);
 
-    ArchiveExtractor ex(fs::path(ES_EXTRACT_EXE));
+    es::archive::ArchiveExtractor ex(fs::path(ES_EXTRACT_EXE));
     const auto listed = ex.list(big_list, std::chrono::milliseconds{10'000});
     REQUIRE(listed.has_value());
     CHECK(listed->size() == 200);
@@ -111,7 +111,7 @@ TEST_CASE("6b-review #1: es-extract list nie zakleszcza sie przy duzym wyjsciu >
 TEST_CASE("es-extract: odrzuca nazwy urzadzen Windows, podwojne ukośniki i znaki sterujace",
           "[fast][server][emu]") {
     TempDir tmp;
-    ArchiveExtractor ex(fs::path(ES_EXTRACT_EXE));
+    es::archive::ArchiveExtractor ex(fs::path(ES_EXTRACT_EXE));
     for (const char* bad : {"CON .txt", "dir//file.txt", "COM0", "bad\x7f.txt"}) {
         const fs::path zp = tmp.path / "bad_name.zip";
         write_zip(zp, {{bad, "payload", 0}});

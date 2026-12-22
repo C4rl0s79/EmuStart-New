@@ -91,7 +91,8 @@ TEST_CASE("6b-11b: emulatory z serwera, gra z ROM-u z przygotowaniem na serwerze
     CHECK_FALSE(v->problem.empty());
 
     publish(f, {{"system.rom", {"bios"}}}, "b1", 60'000, "bios:all", "bios");
-    publish(f, {{"retroarch.exe", {"exe"}}, {"retroarch.cfg", {"domyslne"}, false, true}}, "r1", 60'000,
+    const std::string probe = read_file(fs::path(ES_LAUNCH_PROBE));  // program testowy udaje emulator
+    publish(f, {{"retroarch.exe", {probe}}, {"retroarch.cfg", {"domyslne"}, false, true}}, "r1", 60'000,
             "emu:retroarch:nightly", "RetroArch");
     publish(f, {{"snes9x_libretro.dll", {"rdzen"}}}, "c1", 60'000, "core:snes9x:nightly", "snes9x");
     publish(f, {{"mgba_libretro.dll", {"drugi"}}}, "c2", 60'000, "core:mgba:nightly", "mgba");
@@ -114,7 +115,7 @@ TEST_CASE("6b-11b: emulatory z serwera, gra z ROM-u z przygotowaniem na serwerze
     CHECK(v->state == app::PackageState::none);
     REQUIRE_OK(c.actions.install(*v));
     CHECK(read_file(root / "bios/all/system.rom") == "bios");
-    CHECK(read_file(root / "emulators/retroarch/nightly/retroarch.exe") == "exe");
+    CHECK(read_file(root / "emulators/retroarch/nightly/retroarch.exe") == probe);
     CHECK(read_file(root / "cores/nightly/snes9x_libretro.dll") == "rdzen");
     const fs::path rom = root / app::rom_dir(*v->runtime) / "Gra (Europe).sfc";
     CHECK(read_file(rom) == "tresc gry");
@@ -135,6 +136,25 @@ TEST_CASE("6b-11b: emulatory z serwera, gra z ROM-u z przygotowaniem na serwerze
     v = c.actions.view(key);
     REQUIRE_OK(v);
     CHECK(v->state == app::PackageState::installed);
+
+    // GRAJ: usunięty ręcznie rdzeń wraca, emulator dostaje rdzeń, ustawienia i ROM, sesja jest zapisana.
+    REQUIRE_OK(c.installer.uninstall("core:snes9x:nightly"));
+    std::vector<std::string> stages;
+    app::InstallOptions play;
+    play.stage = [&](const std::string& s) { stages.push_back(s); };
+    auto played = c.actions.play(*v, play);
+    REQUIRE_OK(played);
+    CHECK(played->ended_at - played->started_at >= 500);
+    CHECK(stages.back() == "Gra uruchomiona");
+    CHECK(fs::exists(root / "cores/nightly/snes9x_libretro.dll"));
+    // Znacznik programu testowego = pierwszy argument (`-f`) w katalogu emulatora.
+    const std::string args = read_file(root / "emulators/retroarch/nightly/-f");
+    CHECK(args.find("snes9x_libretro.dll|--appendconfig|") != std::string::npos);
+    CHECK(args.find("Gra (Europe).sfc|") != std::string::npos);
+    CHECK_FALSE(fs::exists(root / "data/tmp/gra"));
+    CHECK(c.db.query_text("SELECT core FROM save_locations").value() ==
+          std::optional<std::string>("snes9x_libretro"));
+
     REQUIRE_OK(c.actions.uninstall(*v));
     CHECK_FALSE(fs::exists(rom));
     CHECK_FALSE(c.provisioner.binding(key)->has_value());

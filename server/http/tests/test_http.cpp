@@ -857,7 +857,7 @@ TEST_CASE("API 6b-6: runtime/packages (RuntimeSet/ETag), games/runtime?variant, 
             std::string(32, 'a'), "Dom", "0.1.0", std::string(64, 'b'), {"emustart.lan", "127.0.0.1"}},
         [&s] { return s.clock; }, &s.db);
     REQUIRE(
-        s.db.execute("INSERT INTO systems(id, name, exts) VALUES('nes', 'NES', '[\".nes\"]')").has_value());
+        s.db.execute("INSERT INTO systems(id, name, exts) VALUES('nes', 'NES', 'nes,zip,7z')").has_value());
     REQUIRE(s.db.execute("INSERT INTO packages(id, kind) VALUES('core:nestopia:nightly', 'emu_core'), "
                          "('emu:retroarch:nightly', 'emulator')")
                 .has_value());

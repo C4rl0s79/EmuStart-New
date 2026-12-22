@@ -36,7 +36,7 @@ std::expected<EmuLaunchSpec, std::string> prepare_emu_launch(const EmuLaunchRequ
     const std::string fam = emu_family(common::utf8_of(req.emulator_exe.filename()));
     const std::filesystem::path emu_dir = req.emulator_exe.parent_path();
     if (!emu_dir.empty()) {
-        if (const auto r = ensure_portable_mode(emu_dir); !r) {
+        if (const auto r = ensure_portable_mode(emu_dir, fam); !r) {
             return std::unexpected(r.error());
         }
     }

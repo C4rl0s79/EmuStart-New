@@ -1,4 +1,4 @@
-#include "es/srv/emu/archive_extractor.hpp"
+#include "es/archive/archive_extractor.hpp"
 
 #include "es/common/path.hpp"
 
@@ -10,7 +10,7 @@
 #include <string>
 #include <thread>
 
-namespace es::srv::emu {
+namespace es::archive {
 
 namespace {
 
@@ -220,4 +220,4 @@ std::expected<ExtractStats, std::string> ArchiveExtractor::extract(const fs::pat
     return st;
 }
 
-}  // namespace es::srv::emu
+}  // namespace es::archive

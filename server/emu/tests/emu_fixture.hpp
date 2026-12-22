@@ -25,7 +25,7 @@ struct Fixture {
     SystemsCatalog systems = load_systems_file(fs::path(ES_SERVER_DATA_DIR) / "systems.json").value();
     EmulatorCatalog catalog = load_emulators_dir(fs::path(ES_SERVER_DATA_DIR), systems).value();
     es::srv::infra::ContentStore store{dir / "store", db};
-    ArchiveExtractor extractor{fs::path(ES_EXTRACT_EXE)};
+    archive::ArchiveExtractor extractor{fs::path(ES_EXTRACT_EXE)};
     std::string tag = "v1";
     std::string stamp = "Tue, 22 Dec 2026 06:38:04 GMT";
     std::string asset;                      // nazwa paczki w odpowiedzi GitHuba
