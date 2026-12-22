@@ -42,13 +42,19 @@
 #include <boost/asio/ip/address.hpp>
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <deque>
+#include <filesystem>
+#include <format>
+#include <fstream>
 #include <iostream>
 #include <mutex>
 #include <stop_token>
 #include <thread>
+#include <tuple>
 #include <utility>
+#include <vector>
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -480,6 +486,38 @@ Server::~Server() {
     stop();
 }
 
+namespace {
+
+// 5d-20: baza wczytana przed panelem i zadaniami (prośba użytkownika 2026-12-22: po starcie panel był długo
+// pusty — pierwsze zapytania czytały strony z macierzy HDD zajętej pobieraniem). Plik bazy (i dziennik WAL)
+// czytany po kolei do pamięci systemu, potem tabele chunków przeglądane do pamięci podręcznej SQLite.
+// Komunikat w oknie serwera.
+void warm_database(infra::Database& db, const std::filesystem::path& file) {
+    std::error_code ec;
+    const auto size = std::filesystem::file_size(file, ec);
+    std::cerr << "es-server: wczytuje baze danych (" << (ec ? 0 : size >> 20U)
+              << " MB) — czekaj, panel administratora uruchomi sie po wczytaniu\n";
+    const auto t0 = std::chrono::steady_clock::now();
+    std::vector<char> buf(std::size_t{4} << 20U);
+    for (const auto& f : {file, std::filesystem::path(file.native() + L"-wal")}) {
+        std::ifstream in(f, std::ios::binary);
+        while (in.read(buf.data(), static_cast<std::streamsize>(buf.size())) || in.gcount() > 0) {
+        }
+    }
+    // Przegląd tabel, które pobieranie GOG zapisuje przy każdej paczce (indeksy z losowym kluczem).
+    std::ignore = db.query_text("SELECT sum(size) FROM chunks");
+    std::ignore = db.query_text("SELECT sum(csize) FROM chunk_md5c");
+    std::ignore =
+        db.query_text("SELECT count(*) FROM chunk_md5c INDEXED BY chunk_md5c_sha256 WHERE sha256 > x''");
+    std::ignore = db.query_text("SELECT count(*) FROM gog_products");
+    const auto ms =
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+    std::cerr << std::format("es-server: baza danych wczytana w {:.1f} s\n",
+                             static_cast<double>(ms) / 1000.0);
+}
+
+}  // namespace
+
 std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerConfig& cfg,
                                                                   const ServerOptions& options) {
     std::error_code ec;
@@ -502,6 +540,7 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
     if (auto cache = db->execute("PRAGMA cache_size = -2097152"); !cache) {
         return std::unexpected("baza: " + cache.error().message);
     }
+    warm_database(*db, cfg.data_dir / "server.sqlite");
     auto id = load_or_create_server_id(*db);
     if (!id) {
         return std::unexpected(id.error());
