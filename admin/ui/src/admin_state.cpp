@@ -305,12 +305,15 @@ public:
                     {"version", version.isEmpty() ? QStringLiteral("—") : version},
                     {"size", AdminState::sizeText(x.size.value_or(-1))},
                     {"sizeRaw", QVariant::fromValue<qint64>(x.size.value_or(-1))},
-                    {"source", qs(x.source)},
                     {"releaseId", QVariant::fromValue<qint64>(x.release_id.value_or(0))},
                     {"pendingId", QVariant::fromValue<qint64>(x.pending_id.value_or(0))},
                     {"pendingSha", x.pending_sha256 ? qs(*x.pending_sha256) : QString()},
                     {"manualCore", manual_core && x.version.has_value()},
-                    {"stateText", AdminState::emulatorText(version, pending, hold, manual_core)}});
+                    {"stateText", !pending.isEmpty()  ? QStringLiteral("czeka na zgodę: ") + pending
+                                  : version.isEmpty() ? QStringLiteral("niepobrany")
+                                                      : QStringLiteral("gotowy")},
+                    {"note", AdminState::emulatorText(version, pending, hold, manual_core) +
+                                 QStringLiteral(". Źródło: ") + qs(x.source)}});
             }
         } else if (section == QStringLiteral("bios")) {
             auto r = client_->bios();

@@ -476,12 +476,16 @@ TestCase {
     function test_emulators_section() {
         AdminState.setSection("emulators", [
             {id: "duckstation", title: "DuckStation", kind: "emulator", version: "v1", size: "60 MB", sizeRaw: 1, source: "x",
-             releaseId: 5, pendingId: 7, pendingSha: "ab", manualCore: false, stateText: "czeka"},
+             releaseId: 5, pendingId: 7, pendingSha: "ab", manualCore: false, stateText: "czeka", note: "UWAGA: zapisy"},
             {id: "fbneo", title: "FBNeo", kind: "rdzeń", version: "2026", size: "9 MB", sizeRaw: 1, source: "x",
-             releaseId: 0, pendingId: 0, pendingSha: "", manualCore: true, stateText: "gotowy"}])
+             releaseId: 0, pendingId: 0, pendingSha: "", manualCore: true, stateText: "gotowy", note: "na żądanie"}])
         win.section = win.sections.findIndex(function (s) { return s.key === "emulators" })
         var table = findChild(win.contentItem, "table_emulators")
         compare(table.rows.length, 2)
+        compare(findChild(win.contentItem, "emulatorNote").text, "DuckStation v1 — UWAGA: zapisy")
+        table.currentRow = 1
+        compare(findChild(win.contentItem, "emulatorNote").text, "FBNeo 2026 — na żądanie")
+        table.currentRow = 0
         mouseClick(findChild(win.contentItem, "emulatorsCheck"))
         compare(AdminState.lastAction, "checkEmulators")
         var a = win.actionsFor("emulators", table.rows[0])

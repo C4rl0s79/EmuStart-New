@@ -208,15 +208,30 @@ Window {
             }
         }
 
-        ActionButton {
-            id: emulatorsCheck
-            objectName: "emulatorsCheck"
+        Column {
+            id: emulatorsBar
             visible: root.sections[root.section].key === "emulators"
             anchors.top: heading.bottom
             anchors.topMargin: 16
+            width: parent.width
             height: visible ? implicitHeight : 0
-            text: "SPRAWDŹ TERAZ"; size: 13
-            onActivated: AdminState.checkEmulators()
+            spacing: 10
+            ActionButton {
+                objectName: "emulatorsCheck"
+                text: "SPRAWDŹ TERAZ"; size: 13
+                onActivated: AdminState.checkEmulators()
+            }
+            // Pełny opis zaznaczonej pozycji: w tabeli zasłaniają go przyciski, a to on mówi, na co się zgadzasz.
+            Text {
+                objectName: "emulatorNote"
+                readonly property var table: emulatorsBar.visible ? pages.itemAt(root.section) : null
+                readonly property var row: table && table.currentRow >= 0 ? table.rows[table.currentRow] : undefined
+                width: parent.width
+                wrapMode: Text.Wrap
+                text: row ? row.title + " " + row.version + " — " + row.note : ""
+                color: Theme.text; font.family: Theme.bodyFont; font.pixelSize: 15
+                textFormat: Text.PlainText
+            }
         }
 
         // Folder BIOS-ów na dysku serwera (6b-9b); ścieżkę sprawdza serwer.
@@ -502,7 +517,7 @@ Window {
                 anchors.top: (modelData.key === "users" ? newUser : modelData.key === "codes" ? newCode
                               : modelData.key === "roots" ? newRoot : modelData.key === "goggames" ? gameSearch
                               : modelData.key === "gogextras" ? extrasFilter
-                              : modelData.key === "emulators" ? emulatorsCheck
+                              : modelData.key === "emulators" ? emulatorsBar
                               : modelData.key === "bios" ? biosBar
                               : modelData.key === "jobs" ? jobsBar
                               : modelData.key === "settings" ? googleSecrets : heading).bottom
@@ -536,7 +551,7 @@ Window {
                     emulators: [{key: "title", label: "Nazwa", width: 210}, {key: "kind", label: "Rodzaj", width: 90},
                                 {key: "version", label: "Wersja", width: 170},
                                 {key: "size", label: "Rozmiar", width: 90, sortBy: "sizeRaw"},
-                                {key: "stateText", label: "Stan", width: 420}, {key: "source", label: "Źródło", width: 220}],
+                                {key: "stateText", label: "Stan", width: 330}],
                     bios: [{key: "file", label: "Plik", width: 260}, {key: "stateText", label: "Stan", width: 270},
                            {key: "requiredText", label: "Wymagany", width: 100},
                            {key: "size", label: "Rozmiar", width: 90, sortBy: "sizeRaw"},

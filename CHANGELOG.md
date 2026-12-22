@@ -23,6 +23,8 @@ Wzór: EmustartNXT `bios.py`, `remote._bios_get`, ustawienie `bios_dir`.
 
 **Testy:** lista z `.info` (wymagany, MD5), brak folderu, brak pliku, zła suma, PCSX2, pakiet i powtórzenie bez zmian, znikający folder nie kasuje pakietu, trasy, strona QML.
 
+**Wykonanie (2026-12-22):** jak w planie. Na stronie „Emulatory” pełny powód wstrzymania zaznaczonej pozycji jest nad tabelą (przyciski zasłaniały ostrzeżenie o szybkich zapisach). `ctest -L fast`: 780 testów. Raz, bez powtórzenia, test „TLS: strefa publiczna - limit polaczen” przekroczył 60 s; 264 kolejne uruchomienia (także 14 naraz) przeszły poniżej 0,6 s, przyczyna nieustalona.
+
 ### Plan: 6b-9a — panel: emulatory i zatwierdzanie wersji
 Stan: `admin-local.yaml` opisuje trasy `/admin/emulators…` i `/admin/bios…`, serwer nie obsługuje żadnej, panel nie ma strony. BIOS-y osobno w 6b-9b.
 
