@@ -8,6 +8,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <fstream>
+#include <random>
 
 using namespace es::cli::app;
 namespace fs = std::filesystem;
@@ -17,7 +18,7 @@ namespace {
 const fs::path kDir = R"(D:\Gry\Gra)";
 
 struct Tmp {
-    fs::path root = fs::temp_directory_path() / "es-exec-test";
+    fs::path root = fs::temp_directory_path() / ("es-exec-test-" + std::to_string(std::random_device{}()));
     Tmp() {
         fs::remove_all(root);
         fs::create_directories(root / "bin");

@@ -5,6 +5,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -22,7 +23,8 @@ std::string ascii(std::wstring_view w) {
 }
 
 struct Spy {
-    fs::path root = fs::temp_directory_path() / "es-elevated-test";
+    fs::path root =
+        fs::temp_directory_path() / ("es-elevated-test-" + std::to_string(std::random_device{}()));
     std::vector<std::string> redists;
     std::vector<std::vector<RegValue>> regs;
     std::vector<std::string> sdbs;

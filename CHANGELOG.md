@@ -18,6 +18,15 @@ serwerze. ARCHITECTURE i `open_and_migrate` zakładały WAL.
 Skutek uboczny: plik bazy czytany z innego komputera (udział sieciowy) przy działającym serwerze nie widzi ostatnich
 zmian (pliki `-wal`/`-shm`); kopia zapasowa — przy zatrzymanym serwerze.
 Czego NIE dotyka: schematu, migracji, klienta (już WAL).
+### Plan: limit testu wydajności ChunkSet 1 s → 2 s (2026-12-21)
+
+Przy okazji (CI #164, ASan): testy klienta zapisywały pliki pod stałą nazwą w `%TEMP%` (`es-inno-lzma.exe`,
+`es-inno-raw.exe`, `es-inno-bad.exe`, `es-exec-test`, `es-elevated-test`, `es-args-root`) — przypadki testowe ctest
+idą równolegle w osobnych procesach i nadpisywały sobie pliki („plik używany przez inny proces”). Nazwy z losowym
+sufiksem na proces.
+Decyzja użytkownika (audyt 5d): test `Wydajnosc: ChunkSet kontra tabela SQLite` (1 mln wyszukiwań ≤ 1 s) dwa razy
+losowo zatrzymał CI (1,01 s na runnerze; komputer deweloperski 0,34 s, ADR 0003). Limit 2 s. Czego NIE dotyka:
+kodu ChunkSet, pozostałych limitów.
 ### Plan: 5d-16 — język z plikiem niedostępnym na CDN pomijany, gra gotowa (2026-12-21)
 
 Log po 5d-15: Divinity 2 — `chunk 6b3d78…: HTTP 403 z gog-cdn.gcdn.co` we wszystkich rundach; chunk tylko w depocie

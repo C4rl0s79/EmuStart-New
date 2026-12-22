@@ -10,6 +10,7 @@
 #include <boost/json.hpp>
 
 #include <cstdlib>
+#include <random>
 
 using namespace es::cli;
 using namespace es_cli_test;
@@ -228,7 +229,8 @@ TEST_CASE("Launcher 5c-35d: zadania .bat i .lnk jak EmustartNXT (skrot instalato
 
 TEST_CASE("Launcher: plik z argumentow w katalogu gry - start z katalogu gry (jak EmuStart _args_in_root)",
           "[fast][client]") {
-    const fs::path dir = fs::temp_directory_path() / "es-args-root";
+    const fs::path dir =
+        fs::temp_directory_path() / ("es-args-root-" + std::to_string(std::random_device{}()));
     fs::remove_all(dir);
     fs::create_directories(dir / "DOSBOX");
     std::ofstream(dir / "dosbox_gra.conf") << "[sdl]";
