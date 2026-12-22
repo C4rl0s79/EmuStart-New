@@ -16,8 +16,8 @@ enum class AtomicWrite { ok, create_failed, write_failed, interrupted, replace_f
 
 enum class Durability {
     flushed,  // `FlushFileBuffers` i `MOVEFILE_WRITE_THROUGH`: plik na nośniku, zanim zapis się skończy
-    cached,  // 5d-21: bez wymuszeń (pamięć podręczna systemu) — tylko treść sprawdzalna przy odczycie (chunk
-             // GOG)
+    cached,   // 5d-21: bez wymuszeń (pamięć podręczna systemu) — tylko treść sprawdzalna przy odczycie (chunk
+              // GOG)
 };
 // `before_replace` (testy) jest wołane po zapisie, przed podmianą; wyjątek przerywa zapis.
 [[nodiscard]] AtomicWrite write_file_atomic(const std::filesystem::path& file,
