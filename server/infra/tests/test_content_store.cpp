@@ -542,6 +542,25 @@ TEST_CASE("GC 5c-41 AUD-06: usuwa stare pliki bez wiersza w bazie, zostawia swie
     CHECK(chunk_file(dir, "gamma"));
 }
 
+TEST_CASE("ContentStore 5d-21: chunk GOG zapisany bez wymuszenia - pelna tresc, bez plikow tymczasowych",
+          "[fast][content]") {
+    const testing::TempDir dir;
+    Database db = migrated();
+    ContentStore store(dir.path() / "store", db);
+    store.set_gog_root(dir.path() / "gog");
+    const std::string text = "tresc chunka";
+    const std::span<const std::uint8_t> raw{reinterpret_cast<const std::uint8_t*>(text.data()), text.size()};
+    const auto md5c = crypto::md5(text);
+    REQUIRE(store.write_gog_chunk(md5c, raw).has_value());
+    REQUIRE(store.write_gog_chunk(md5c, raw).has_value());               // nadpisanie tą samą treścią
+    REQUIRE(store.write_gog_file("manifests/x.json", raw).has_value());  // plik pomocniczy z wymuszeniem
+    CHECK(testing::read_file(dir.path() / "gog" / ContentStore::gog_chunk_rel(md5c)) == text);
+    CHECK(testing::read_file(dir.path() / "gog" / "manifests" / "x.json") == text);
+    for (const auto& e : std::filesystem::recursive_directory_iterator(dir.path() / "gog")) {
+        CHECK(e.path().filename().string().find(".tmp-") == std::string::npos);
+    }
+}
+
 TEST_CASE("ContentStore 5d-13: record_gog_chunks - paczka w jednej transakcji, powtorka bez bledu",
           "[fast][content]") {
     const testing::TempDir dir;
