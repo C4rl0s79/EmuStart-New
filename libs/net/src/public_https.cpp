@@ -1,5 +1,7 @@
 #include "es/net/public_https.hpp"
 
+#include "read_response.hpp"
+
 #include "es/common/error_text.hpp"
 #include "es/common/version.hpp"
 
@@ -386,7 +388,7 @@ NetResult<http::response<Body>> hop(Shared& s, const PublicHttpsOptions& o, cons
                     co_return;
                 }
                 beast::flat_buffer buffer;
-                auto [rec, rn] = co_await http::async_read(stream, buffer, parser, kTuple);
+                const auto rec = co_await detail::read_response(stream, buffer, parser, o.timeout);
                 if (rec) {
                     result = rec == http::error::body_limit ? fail(NetErrc::too_large, "odpowiedź za duża")
                              : rec == beast::error::timeout
