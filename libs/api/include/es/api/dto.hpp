@@ -313,6 +313,72 @@ struct GameDetails {
     friend bool operator==(const GameDetails&, const GameDetails&) = default;
 };
 
+// ---------------------------------------------------------------------------- uruchamianie gier emulowanych
+struct EmulatorChoice {
+    std::string emulator;
+    std::optional<std::string> core;  // tylko RetroArch
+    ReleaseChannel channel = ReleaseChannel::stable;
+
+    friend bool operator==(const EmulatorChoice&, const EmulatorChoice&) = default;
+};
+struct EmulatorChoiceRequest {
+    std::optional<EmulatorChoice> choice;  // brak = przywróć dziedziczenie
+};
+struct EmulatorOption {
+    EmulatorChoice choice;
+    std::string display;
+    bool is_default = false;
+
+    friend bool operator==(const EmulatorOption&, const EmulatorOption&) = default;
+};
+struct EmulatorSetting {
+    std::string section;
+    std::string key;
+    std::string value;
+
+    friend bool operator==(const EmulatorSetting&, const EmulatorSetting&) = default;
+};
+struct LaunchProfile {
+    EmulatorFamily family = EmulatorFamily::retroarch;
+    std::string entry;               // plik w pakiecie `rom`
+    std::optional<std::string> set;  // zestaw z automatu
+    std::optional<std::string> serial;
+    int disc_count = 1;
+    std::vector<EmulatorSetting> settings;  // ≤ 64
+
+    friend bool operator==(const LaunchProfile&, const LaunchProfile&) = default;
+};
+// `GET /games/{id}/runtime`: komplet pakietów i dane do uruchomienia gry.
+struct RuntimeResolution {
+    std::string game_id;
+    std::string system_id;
+    std::int64_t variant_id = 0;
+    VariantChoiceSource variant_source = VariantChoiceSource::default_;
+    std::string rom;
+    std::string emulator;
+    std::optional<std::string> core;
+    std::vector<std::string> bios;  // ≤ 8
+    RuntimeChoiceSource choice_source = RuntimeChoiceSource::default_;
+    LaunchProfile launch_profile;
+    std::vector<EmulatorOption> options;  // ≤ 32
+
+    friend bool operator==(const RuntimeResolution&, const RuntimeResolution&) = default;
+};
+// `GET /runtime/packages`
+struct RuntimePackage {
+    std::string package;
+    PackageKind kind = PackageKind::emulator;
+    std::string index_sha256;
+    std::int64_t size = 0;
+    std::vector<std::string> systems;  // ≤ 128
+    std::int64_t games = 0;
+
+    friend bool operator==(const RuntimePackage&, const RuntimePackage&) = default;
+};
+struct RuntimeSet {
+    std::vector<RuntimePackage> items;  // ≤ 4096, kolejność instalacji
+};
+
 // Parametry zapytania `GET /library` (bez `?`). Tryb wynika z `since` albo `cursor` (oba naraz → 400).
 struct LibraryQuery {
     std::optional<std::int64_t> since;
@@ -950,6 +1016,10 @@ struct Problem {
 // Limit `kMaxLibraryPageBody`.
 [[nodiscard]] ParseResult<LibraryPage> parse_library_page(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<GameDetails> parse_game_details(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<EmulatorChoiceRequest> parse_emulator_choice_request(
+    std::string_view body) noexcept;
+[[nodiscard]] ParseResult<RuntimeResolution> parse_runtime_resolution(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<RuntimeSet> parse_runtime_set(std::string_view body) noexcept;
 // Bloki opisu zapisane przez serwer (`descriptions.blocks_json`); te same reguły co w `GameDetails`.
 [[nodiscard]] ParseResult<std::vector<DescriptionBlock>> parse_description_blocks(
     std::string_view body) noexcept;
@@ -975,6 +1045,9 @@ struct Problem {
 [[nodiscard]] std::string to_json(const LibraryItem& value);
 [[nodiscard]] std::string to_json(const LibraryPage& value);
 [[nodiscard]] std::string to_json(const GameDetails& value);
+[[nodiscard]] std::string to_json(const EmulatorChoiceRequest& value);
+[[nodiscard]] std::string to_json(const RuntimeResolution& value);
+[[nodiscard]] std::string to_json(const RuntimeSet& value);
 [[nodiscard]] std::string to_json(const std::vector<DescriptionBlock>& blocks);
 
 }  // namespace es::api

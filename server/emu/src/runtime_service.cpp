@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <cctype>
 #include <limits>
+#include <map>
+#include <set>
 #include <tuple>
 
 namespace es::srv::emu {
@@ -14,19 +16,6 @@ namespace es::srv::emu {
 namespace {
 
 namespace json = boost::json;
-
-int kind_order(api::PackageKind k) noexcept {
-    if (k == api::PackageKind::bios_set) {
-        return 0;
-    }
-    if (k == api::PackageKind::emulator) {
-        return 1;
-    }
-    if (k == api::PackageKind::emu_core) {
-        return 2;
-    }
-    return 3;
-}
 
 std::vector<std::string> parse_str_array(std::string_view text, std::vector<std::string> fallback) {
     if (text.empty()) {
@@ -179,57 +168,197 @@ std::expected<std::vector<api::RomVariant>, std::string> ranked_variants(db::Dat
     return out;
 }
 
-}  // namespace
+std::unexpected<ServiceError> db_error(const char* what) {
+    return std::unexpected(ServiceError{api::ErrorCode::internal, std::string("baza: ") + what});
+}
 
-std::expected<std::vector<RuntimePackageInfo>, std::string> list_runtime_packages(db::Database& db) {
+std::string choice_key(const api::EmulatorChoice& c) {
+    return c.core ? "core:" + *c.core : "emu:" + c.emulator;
+}
+std::string choice_package(const api::EmulatorChoice& c) {
+    return choice_key(c) + ":" + std::string(api::to_string(c.channel));
+}
+
+struct SystemOption {
+    api::EmulatorOption option;
+    api::EmulatorFamily family = api::EmulatorFamily::retroarch;
+    bool available = false;
+};
+
+// Emulatory i rdzenie systemu od domyślnego (`system_defaults`), z informacją, czy serwer ma ich wersję.
+std::expected<std::vector<SystemOption>, ServiceError> system_options(db::Database& db,
+                                                                      std::string_view system_id) {
     auto st = db.prepare(
-        "SELECT p.id, p.kind, v.index_sha256, "
-        "COALESCE((SELECT SUM(m.size) FROM version_units vu JOIN manifests m ON m.sha256 = "
-        "vu.manifest_sha256 "
-        "WHERE vu.version_id = v.id), 0) "
-        "FROM packages p "
-        "JOIN package_versions v ON v.package_id = p.id AND v.state = 'current' "
-        "WHERE p.kind IN ('bios_set', 'emulator', 'emu_core')");
-    if (!st) {
-        return std::unexpected("list_runtime_packages: prepare failed");
+        "SELECT d.choice_key, COALESCE(e.id, 'retroarch'), COALESCE(e.display, c.display, d.choice_key), "
+        "COALESCE(e.family, 'retroarch'), COALESCE(e.source_type = 'buildbot_nightly', 1) "
+        "FROM system_defaults d LEFT JOIN emulators e ON 'emu:' || e.id = d.choice_key "
+        "LEFT JOIN cores c ON 'core:' || c.name = d.choice_key WHERE d.system_id = ?1 "
+        "ORDER BY d.priority, d.choice_key LIMIT 32");
+    auto has = db.prepare("SELECT 1 FROM package_versions WHERE package_id = ?1 AND state = 'current'");
+    if (!st || !has || !st->bind_text(1, system_id)) {
+        return db_error("emulatory systemu");
     }
-    auto sys_st =
-        db.prepare("SELECT system_id FROM system_defaults WHERE choice_key = ?1 ORDER BY system_id");
-    std::vector<RuntimePackageInfo> out;
+    const auto on_server = [&](const std::string& package) -> std::expected<bool, ServiceError> {
+        if (!has->reset() || !has->bind_text(1, package)) {
+            return db_error("wersja emulatora");
+        }
+        const auto row = has->step();
+        return row ? std::expected<bool, ServiceError>(*row) : db_error("wersja emulatora");
+    };
+    const auto retroarch = on_server("emu:retroarch:nightly");
+    if (!retroarch) {
+        return std::unexpected(retroarch.error());
+    }
+    std::vector<SystemOption> out;
     while (true) {
         const auto row = st->step();
         if (!row) {
-            return std::unexpected("list_runtime_packages: step failed");
+            return db_error("emulatory systemu");
         }
         if (!*row) {
-            break;
+            return out;
         }
-        const auto kind = api::parse<api::PackageKind>(st->column_text(1));
-        if (!kind) {
-            continue;
+        SystemOption o;
+        const std::string key = st->column_text(0);
+        const bool core = key.starts_with("core:");
+        o.option.choice.emulator = st->column_text(1);
+        if (core) {
+            o.option.choice.core = key.substr(5);
         }
-        RuntimePackageInfo info;
-        info.package_id = st->column_text(0);
-        info.kind = *kind;
-        const auto blob = st->column_blob(2);
-        info.index_sha256_hex = crypto::to_hex(
-            std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(blob.data()), blob.size()));
-        info.total_size = static_cast<std::uint64_t>(std::max<std::int64_t>(0, st->column_int(3)));
-        if (sys_st && sys_st->reset() && sys_st->bind_text(1, info.package_id)) {
-            while (const auto srow = sys_st->step()) {
-                if (!*srow) {
-                    break;
-                }
-                info.systems.push_back(sys_st->column_text(0));
+        o.option.choice.channel =
+            st->column_int(4) != 0 ? api::ReleaseChannel::nightly : api::ReleaseChannel::stable;
+        o.option.display = (core ? "RetroArch: " : "") + st->column_text(2);
+        o.option.is_default = out.empty();
+        o.family = api::parse<api::EmulatorFamily>(st->column_text(3)).value_or(o.family);
+        const auto ready = on_server(choice_package(o.option.choice));
+        if (!ready) {
+            return std::unexpected(ready.error());
+        }
+        o.available = *ready && (!core || *retroarch);
+        out.push_back(std::move(o));
+    }
+}
+
+std::string lower_ascii(std::string_view s) {
+    std::string out(s);
+    std::ranges::transform(out, out.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return out;
+}
+
+// Plik podawany emulatorowi: ten, od którego skan wziął wersję (`scan_key`); gra-katalog → jej program.
+std::string launch_entry(const std::vector<std::string>& files, std::string_view scan_key) {
+    for (const std::string& f : files) {
+        if (scan_key.ends_with("/" + lower_ascii(f))) {
+            return f;
+        }
+    }
+    for (const std::string_view tail :
+         {".m3u", ".cue", ".gdi", "ps3_game/usrdir/eboot.bin", "eboot.bin", "default.xex", ".rpx"}) {
+        for (const std::string& f : files) {
+            if (lower_ascii(f).ends_with(tail)) {
+                return f;
             }
         }
-        out.push_back(std::move(info));
     }
-    std::ranges::sort(out, [](const RuntimePackageInfo& a, const RuntimePackageInfo& b) {
-        if (kind_order(a.kind) != kind_order(b.kind)) {
-            return kind_order(a.kind) < kind_order(b.kind);
+    return files.front();
+}
+
+// Zapisany wybór konta: `sql` z ?1 = konto, ?2 = gra albo system.
+std::expected<std::string, ServiceError> saved_choice(db::Database& db, db::Sql sql, std::int64_t user_id,
+                                                      const auto& bind) {
+    auto st = db.prepare(sql);
+    if (!st || !st->bind_int(1, user_id) || !bind(*st)) {
+        return db_error("wybór emulatora");
+    }
+    const auto row = st->step();
+    if (!row) {
+        return db_error("wybór emulatora");
+    }
+    return *row ? st->column_text(0) : std::string{};
+}
+
+std::expected<void, ServiceError> check_choice(db::Database& db, std::string_view system_id,
+                                               const std::optional<api::EmulatorChoice>& choice) {
+    if (!choice) {
+        return {};
+    }
+    const auto options = system_options(db, system_id);
+    if (!options) {
+        return std::unexpected(options.error());
+    }
+    if (!std::ranges::any_of(
+            *options, [&](const SystemOption& o) { return o.available && o.option.choice == *choice; })) {
+        return std::unexpected(ServiceError{api::ErrorCode::validation_failed, "choice"});
+    }
+    return {};
+}
+
+}  // namespace
+
+std::expected<api::RuntimeSet, std::string> list_runtime_packages(db::Database& db) {
+    // Klucz wyboru (`emu:x`, `core:x`) → systemy; RetroArch obsługuje systemy wszystkich swoich rdzeni.
+    std::map<std::string, std::set<std::string>, std::less<>> systems;
+    std::map<std::string, std::int64_t, std::less<>> games;
+    auto keys = db.prepare("SELECT choice_key, system_id FROM system_defaults");
+    auto counts = db.prepare(
+        "SELECT system_id, COUNT(*) FROM games WHERE source = 'emu' AND deleted = 0 GROUP BY system_id");
+    auto st = db.prepare(
+        "SELECT p.id, p.kind, v.index_sha256, "
+        "COALESCE((SELECT SUM(m.size) FROM version_units vu JOIN manifests m ON m.sha256 = "
+        "vu.manifest_sha256 WHERE vu.version_id = v.id), 0) "
+        "FROM packages p JOIN package_versions v ON v.package_id = p.id AND v.state = 'current' "
+        "WHERE p.kind IN ('bios_set', 'emulator', 'emu_core')");
+    if (!keys || !counts || !st) {
+        return std::unexpected("list_runtime_packages: prepare failed");
+    }
+    const auto each = [](db::Statement& s, const auto& fn) {
+        while (true) {
+            const auto row = s.step();
+            if (!row || !*row) {
+                return row.has_value();
+            }
+            fn(s);
         }
-        return a.package_id < b.package_id;
+    };
+    api::RuntimeSet out;
+    const bool ok = each(*keys,
+                         [&](db::Statement& s) {
+                             const std::string key = s.column_text(0);
+                             systems[key].insert(s.column_text(1));
+                             if (key.starts_with("core:")) {
+                                 systems["emu:retroarch"].insert(s.column_text(1));
+                             }
+                         }) &&
+                    each(*counts, [&](db::Statement& s) { games[s.column_text(0)] = s.column_int(1); }) &&
+                    each(*st, [&](db::Statement& s) {
+                        const auto kind = api::parse<api::PackageKind>(s.column_text(1));
+                        if (!kind) {
+                            return;
+                        }
+                        api::RuntimePackage p;
+                        p.package = s.column_text(0);
+                        p.kind = *kind;
+                        const auto blob = s.column_blob(2);
+                        p.index_sha256 = crypto::to_hex(std::span<const std::uint8_t>(
+                            reinterpret_cast<const std::uint8_t*>(blob.data()), blob.size()));
+                        p.size = std::max<std::int64_t>(0, s.column_int(3));
+                        const auto it = systems.find(p.package.substr(0, p.package.rfind(':')));
+                        if (it != systems.end()) {
+                            p.systems.assign(it->second.begin(), it->second.end());
+                            for (const std::string& id : it->second) {
+                                const auto n = games.find(id);
+                                p.games += n == games.end() ? 0 : n->second;
+                            }
+                        }
+                        out.items.push_back(std::move(p));
+                    });
+    if (!ok) {
+        return std::unexpected("list_runtime_packages: step failed");
+    }
+    std::ranges::sort(out.items, {}, [](const api::RuntimePackage& p) {
+        return std::tuple(p.kind != api::PackageKind::bios_set, -p.games,
+                          p.kind != api::PackageKind::emulator, p.package);
     });
     return out;
 }
@@ -331,53 +460,203 @@ std::expected<GameVariants, std::string> list_game_variants(db::Database& db, st
     return out;
 }
 
-std::expected<GameRuntimeInfo, std::string> resolve_game_runtime(
+std::expected<api::RuntimeResolution, ServiceError> resolve_game_runtime(
     db::Database& db, std::int64_t user_id, std::int64_t game_id,
     std::optional<std::int64_t> requested_variant_id) {
     std::optional<std::int64_t> chosen = requested_variant_id;
-    api::VariantChoiceSource source = api::VariantChoiceSource::request;
-
+    api::RuntimeResolution out;
+    out.variant_source = api::VariantChoiceSource::request;
     if (!chosen) {
         chosen = account_choice(db, user_id, game_id);
-        source = api::VariantChoiceSource::account;
+        out.variant_source = api::VariantChoiceSource::account;
     }
     if (!chosen) {
         const auto ranked = ranked_variants(db, user_id, game_id);
         if (!ranked) {
-            return std::unexpected(ranked.error());
+            return std::unexpected(ServiceError{api::ErrorCode::internal, ranked.error()});
         }
         if (ranked->empty()) {
-            return std::unexpected("resolve_game_runtime: gra nie ma wariantów ROM");
+            return std::unexpected(ServiceError{api::ErrorCode::not_found, "gra nie ma plików ROM"});
         }
         chosen = ranked->front().id;
-        source = api::VariantChoiceSource::default_;
+        out.variant_source = api::VariantChoiceSource::default_;
     }
 
-    auto vq = db.prepare("SELECT system_id FROM rom_variants WHERE id=?1 AND game_id=?2");
+    auto vq = db.prepare(
+        "SELECT v.system_id, COALESCE(v.scan_key, ''), COALESCE(v.discs, 1), s.family = 'arcade' "
+        "FROM rom_variants v JOIN systems s ON s.id = v.system_id WHERE v.id = ?1 AND v.game_id = ?2");
     if (!vq || !vq->bind_int(1, *chosen) || !vq->bind_int(2, game_id)) {
-        return std::unexpected("resolve_game_runtime: variant lookup failed");
+        return db_error("wersja gry");
     }
     const auto vr = vq->step();
-    if (!vr || !*vr) {
-        return std::unexpected("resolve_game_runtime: wybrany wariant nie istnieje");
+    if (!vr) {
+        return db_error("wersja gry");
     }
+    if (!*vr) {
+        return std::unexpected(ServiceError{api::ErrorCode::validation_failed, "variant"});
+    }
+    out.variant_id = *chosen;
+    out.system_id = vq->column_text(0);
+    out.rom = "rom:" + std::to_string(*chosen);
+    out.launch_profile.disc_count = static_cast<int>(std::clamp<std::int64_t>(vq->column_int(2), 1, 16));
 
-    GameRuntimeInfo info;
-    info.game_id = game_id;
-    info.variant_id = *chosen;
-    info.system_id = vq->column_text(0);
-    info.rom_package_id = "rom:" + std::to_string(*chosen);
-    info.choice_source = source;
-
-    // Domyślny wybór emulatora/rdzenia z `system_defaults`.
-    auto dq =
-        db.prepare("SELECT choice_key FROM system_defaults WHERE system_id=?1 ORDER BY priority ASC LIMIT 1");
-    if (dq && dq->bind_text(1, info.system_id)) {
-        if (auto dr = dq->step(); dr && *dr) {
-            info.emulator_choice = dq->column_text(0);
+    std::vector<std::string> files;
+    auto fq = db.prepare("SELECT pkg_path FROM rom_files WHERE variant_id = ?1 ORDER BY pkg_path");
+    if (!fq || !fq->bind_int(1, *chosen)) {
+        return db_error("pliki gry");
+    }
+    while (true) {
+        const auto row = fq->step();
+        if (!row) {
+            return db_error("pliki gry");
+        }
+        if (!*row) {
+            break;
+        }
+        files.push_back(fq->column_text(0));
+    }
+    if (files.empty()) {
+        return std::unexpected(ServiceError{api::ErrorCode::not_found, "gra nie ma plików ROM"});
+    }
+    out.launch_profile.entry = launch_entry(files, vq->column_text(1));
+    if (vq->column_int(3) != 0) {
+        std::string set = lower_ascii(out.launch_profile.entry);
+        set = set.substr(set.rfind('/') + 1);
+        set = set.substr(0, set.rfind('.'));
+        if (!set.empty() && set.size() <= 32 &&
+            set.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_") == std::string::npos) {
+            out.launch_profile.set = std::move(set);
         }
     }
-    return info;
+
+    auto key = saved_choice(db, "SELECT choice_key FROM user_game_choice WHERE user_id = ?1 AND game_id = ?2",
+                            user_id, [&](db::Statement& s) { return s.bind_int(2, game_id).has_value(); });
+    out.choice_source = api::RuntimeChoiceSource::game;
+    if (key && key->empty()) {
+        key = saved_choice(
+            db, "SELECT choice_key FROM user_system_choice WHERE user_id = ?1 AND system_id = ?2", user_id,
+            [&](db::Statement& s) { return s.bind_text(2, out.system_id).has_value(); });
+        out.choice_source = api::RuntimeChoiceSource::system;
+    }
+    const auto options = system_options(db, out.system_id);
+    if (!key || !options) {
+        return std::unexpected(!key ? key.error() : options.error());
+    }
+    if (key->empty()) {
+        out.choice_source = api::RuntimeChoiceSource::default_;
+    }
+    if (options->empty()) {
+        return std::unexpected(
+            ServiceError{api::ErrorCode::conflict, "serwer nie zna emulatora dla tego systemu"});
+    }
+    const auto pick =
+        key->empty() ? options->begin() : std::ranges::find_if(*options, [&](const SystemOption& o) {
+            return choice_key(o.option.choice) == *key;
+        });
+    if (pick == options->end() || !pick->available) {
+        return std::unexpected(ServiceError{
+            api::ErrorCode::conflict,
+            "serwer nie ma jeszcze emulatora: " + (pick == options->end() ? *key : pick->option.display)});
+    }
+    for (const SystemOption& o : *options) {
+        if (o.available) {
+            out.options.push_back(o.option);
+        }
+    }
+    const api::EmulatorChoice& emulator = pick->option.choice;
+    out.launch_profile.family = pick->family;
+    out.emulator = emulator.core ? "emu:retroarch:nightly" : choice_package(emulator);
+    if (emulator.core) {
+        out.core = choice_package(emulator);
+    }
+
+    auto bios = db.prepare(
+        "SELECT p.id FROM packages p JOIN package_versions v ON v.package_id = p.id AND v.state = 'current' "
+        "WHERE p.kind = 'bios_set' ORDER BY p.id LIMIT 8");
+    auto policy = db.prepare(
+        "SELECT section, key, COALESCE(value, '') FROM emulator_policy WHERE emulator_id = ?1 "
+        "ORDER BY section, key LIMIT 64");
+    if (!bios || !policy || !policy->bind_text(1, emulator.emulator)) {
+        return db_error("ustawienia emulatora");
+    }
+    while (true) {
+        const auto row = bios->step();
+        if (!row) {
+            return db_error("BIOS-y");
+        }
+        if (!*row) {
+            break;
+        }
+        out.bios.push_back(bios->column_text(0));
+    }
+    while (true) {
+        const auto row = policy->step();
+        if (!row) {
+            return db_error("ustawienia emulatora");
+        }
+        if (!*row) {
+            return out;
+        }
+        out.launch_profile.settings.push_back(
+            {policy->column_text(0), policy->column_text(1), policy->column_text(2)});
+    }
+}
+
+std::expected<void, ServiceError> set_game_emulator_choice(db::Database& db, std::int64_t user_id,
+                                                           std::int64_t game_id,
+                                                           const std::optional<api::EmulatorChoice>& choice) {
+    auto game = db.prepare("SELECT system_id FROM games WHERE id = ?1 AND source = 'emu' AND deleted = 0");
+    if (!game || !game->bind_int(1, game_id)) {
+        return db_error("gra");
+    }
+    const auto row = game->step();
+    if (!row) {
+        return db_error("gra");
+    }
+    if (!*row) {
+        return std::unexpected(ServiceError{api::ErrorCode::not_found, "gra spoza emulacji"});
+    }
+    if (auto ok = check_choice(db, game->column_text(0), choice); !ok) {
+        return ok;
+    }
+    auto st = choice ? db.prepare(
+                           "INSERT INTO user_game_choice(user_id, game_id, choice_key) VALUES(?1, ?2, ?3) "
+                           "ON CONFLICT(user_id, game_id) DO UPDATE SET choice_key = excluded.choice_key")
+                     : db.prepare("DELETE FROM user_game_choice WHERE user_id = ?1 AND game_id = ?2");
+    if (!st || !st->bind_int(1, user_id) || !st->bind_int(2, game_id) ||
+        (choice && !st->bind_text(3, choice_key(*choice))) || !st->step()) {
+        return db_error("zapis wyboru emulatora");
+    }
+    return {};
+}
+
+std::expected<void, ServiceError> set_system_emulator_choice(
+    db::Database& db, std::int64_t user_id, std::string_view system_id,
+    const std::optional<api::EmulatorChoice>& choice) {
+    auto system = db.prepare("SELECT 1 FROM systems WHERE id = ?1");
+    if (!system || !system->bind_text(1, system_id)) {
+        return db_error("system");
+    }
+    const auto row = system->step();
+    if (!row) {
+        return db_error("system");
+    }
+    if (!*row) {
+        return std::unexpected(ServiceError{api::ErrorCode::not_found, "nieznany system"});
+    }
+    if (auto ok = check_choice(db, system_id, choice); !ok) {
+        return ok;
+    }
+    auto st = choice
+                  ? db.prepare(
+                        "INSERT INTO user_system_choice(user_id, system_id, choice_key) VALUES(?1, ?2, ?3) "
+                        "ON CONFLICT(user_id, system_id) DO UPDATE SET choice_key = excluded.choice_key")
+                  : db.prepare("DELETE FROM user_system_choice WHERE user_id = ?1 AND system_id = ?2");
+    if (!st || !st->bind_int(1, user_id) || !st->bind_text(2, system_id) ||
+        (choice && !st->bind_text(3, choice_key(*choice))) || !st->step()) {
+        return db_error("zapis wyboru emulatora");
+    }
+    return {};
 }
 
 }  // namespace es::srv::emu

@@ -2227,7 +2227,211 @@ json::array variants_value(const std::vector<RomVariant>& items) {
     return out;
 }
 
+bool valid_any_package(std::string_view s) noexcept {
+    return package_kind_of(s).has_value();
+}
+bool lower_word(std::string_view s, std::size_t max) noexcept {
+    return !s.empty() && s.size() <= max && std::ranges::all_of(s, [](char c) {
+        return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+    });
+}
+bool valid_word32(std::string_view s) noexcept {
+    return lower_word(s, 32);
+}
+bool valid_word64(std::string_view s) noexcept {
+    return lower_word(s, 64);
+}
+bool valid_setting_name(std::string_view s) noexcept {
+    return s.size() <= 64 &&
+           all_of_chars(s, [](char c) noexcept { return is_alnum(c) || c == '_' || c == '.'; });
+}
+bool valid_setting_value(std::string_view s) noexcept {
+    return s.size() <= 256 && std::ranges::none_of(s, [](char c) {
+               return static_cast<unsigned char>(c) < 0x20 || c == '\x7F';
+           });
+}
+// Filtr wstępny `RelPath` z openapi; pełne `safe_rel` sprawdza manifest pakietu.
+bool valid_rel_path(std::string_view s) noexcept {
+    if (s.empty() || s.size() > 1024 || s.find_first_of("\\<>:\"|?*") != std::string_view::npos ||
+        std::ranges::any_of(s, [](char c) { return static_cast<unsigned char>(c) < 0x20 || c == '\x7F'; })) {
+        return false;
+    }
+    while (true) {
+        const auto slash = s.find('/');
+        const std::string_view part = s.substr(0, slash);
+        if (part.empty() || part == "." || part == "..") {
+            return false;
+        }
+        if (slash == std::string_view::npos) {
+            return true;
+        }
+        s.remove_prefix(slash + 1);
+    }
+}
+
+EmulatorChoice read_choice(Obj& o) {
+    EmulatorChoice out;
+    out.emulator = o.str("emulator", valid_word32, "emulator");
+    out.core = o.str_opt("core", valid_word64, "core");
+    out.channel = o.enum_of<ReleaseChannel>("channel");
+    return out;
+}
+
+json::object choice_value(const EmulatorChoice& c) {
+    return {{"emulator", c.emulator},
+            {"core", c.core ? json::value(*c.core) : json::value(nullptr)},
+            {"channel", to_string(c.channel)}};
+}
+
+std::string read_package(const json::value& e, const std::string& p) {
+    if (!e.is_string() || !valid_any_package(std::string_view{e.get_string()})) {
+        invalid(p, "niepoprawna wartość: id pakietu");
+    }
+    return std::string(std::string_view{e.get_string()});
+}
+
+LaunchProfile read_launch_profile(const json::value& v, const std::string& ptr) {
+    Scope o(v, ptr, {"family", "entry", "set", "serial", "disc_count", "settings"});
+    LaunchProfile out;
+    out.family = o->enum_of<EmulatorFamily>("family");
+    out.entry = o->str("entry", valid_rel_path, "entry");
+    out.set = o->str_opt("set", valid_word32, "set");
+    out.serial = o->str_opt("serial", valid_serial, "serial");
+    out.disc_count = o->small_int("disc_count", 1, 16);
+    out.settings = o->array("settings", 64, [](const json::value& e, const std::string& p) {
+        Scope s(e, p, {"section", "key", "value"});
+        EmulatorSetting x;
+        x.section = s->str("section", valid_setting_name, "section");
+        x.key = s->str("key", valid_setting_name, "key");
+        x.value = s->str("value", valid_setting_value, "value");
+        s.done();
+        return x;
+    });
+    o.done();
+    return out;
+}
+
 }  // namespace
+
+ParseResult<EmulatorChoiceRequest> parse_emulator_choice_request(std::string_view body) noexcept {
+    return parse_dto<EmulatorChoiceRequest>(body, 1024, [](const json::value& v) {
+        Scope o(v, "", {"choice"});
+        EmulatorChoiceRequest out;
+        o->require_present("choice");
+        if (const json::value* c = o->find("choice")) {
+            Scope s(*c, "/choice", {"emulator", "core", "channel"});
+            out.choice = read_choice(*s);
+            s.done();
+        }
+        o.done();
+        return out;
+    });
+}
+
+ParseResult<RuntimeResolution> parse_runtime_resolution(std::string_view body) noexcept {
+    return parse_dto<RuntimeResolution>(body, kMaxResponseBody, [](const json::value& v) {
+        Scope o(v, "",
+                {"game_id", "system_id", "variant_id", "variant_source", "rom", "emulator", "core", "bios",
+                 "choice_source", "launch_profile", "options"});
+        RuntimeResolution out;
+        out.game_id = o->str("game_id", valid_game_key, "game_id");
+        out.system_id = o->str("system_id", valid_system_id, "system_id");
+        out.variant_id = o->id("variant_id");
+        out.variant_source = o->enum_of<VariantChoiceSource>("variant_source");
+        out.rom = o->str("rom", valid_rom_package, "id pakietu");
+        out.emulator = o->str("emulator", valid_any_package, "id pakietu");
+        o->require_present("core");
+        out.core = o->str_opt("core", valid_any_package, "id pakietu");
+        out.bios = o->array("bios", 8, read_package);
+        out.choice_source = o->enum_of<RuntimeChoiceSource>("choice_source");
+        out.launch_profile = read_launch_profile(o->child("launch_profile"), "/launch_profile");
+        out.options = o->array("options", 32, [](const json::value& e, const std::string& p) {
+            Scope s(e, p, {"emulator", "core", "channel", "display", "is_default"});
+            EmulatorOption x;
+            x.choice = read_choice(*s);
+            x.display = s->str("display", valid_display_text, "display");
+            x.is_default = s->boolean("is_default");
+            s.done();
+            return x;
+        });
+        o.done();
+        return out;
+    });
+}
+
+ParseResult<RuntimeSet> parse_runtime_set(std::string_view body) noexcept {
+    return parse_dto<RuntimeSet>(body, kMaxResponseBody, [](const json::value& v) {
+        Scope o(v, "", {"items"});
+        RuntimeSet out;
+        out.items = o->array("items", 4096, [](const json::value& e, const std::string& p) {
+            Scope s(e, p, {"package", "kind", "index_sha256", "size", "systems", "games"});
+            RuntimePackage x;
+            x.package = s->str("package", valid_any_package, "id pakietu");
+            x.kind = s->enum_of<PackageKind>("kind");
+            x.index_sha256 = s->str("index_sha256", valid_sha256, "index_sha256");
+            x.size = s->unix_ms("size");  // liczba bajtów ≥ 0 w zakresie id
+            x.systems =
+                read_unique_strings(s->child("systems"), child_pointer(p, "systems"), 128, valid_system_id);
+            x.games = s->unix_ms("games");
+            s.done();
+            return x;
+        });
+        o.done();
+        return out;
+    });
+}
+
+std::string to_json(const EmulatorChoiceRequest& v) {
+    return json::serialize(
+        json::object{{"choice", v.choice ? json::value(choice_value(*v.choice)) : json::value(nullptr)}});
+}
+
+std::string to_json(const RuntimeResolution& v) {
+    const auto text_or_null = [](const std::optional<std::string>& s) {
+        return s ? json::value(*s) : json::value(nullptr);
+    };
+    json::array settings;
+    for (const EmulatorSetting& s : v.launch_profile.settings) {
+        settings.push_back(json::object{{"section", s.section}, {"key", s.key}, {"value", s.value}});
+    }
+    json::array options;
+    for (const EmulatorOption& x : v.options) {
+        json::object e = choice_value(x.choice);
+        e["display"] = x.display;
+        e["is_default"] = x.is_default;
+        options.push_back(std::move(e));
+    }
+    return json::serialize(
+        json::object{{"game_id", v.game_id},
+                     {"system_id", v.system_id},
+                     {"variant_id", v.variant_id},
+                     {"variant_source", to_string(v.variant_source)},
+                     {"rom", v.rom},
+                     {"emulator", v.emulator},
+                     {"core", text_or_null(v.core)},
+                     {"bios", strings_value(v.bios)},
+                     {"choice_source", to_string(v.choice_source)},
+                     {"launch_profile", json::object{{"family", to_string(v.launch_profile.family)},
+                                                     {"entry", v.launch_profile.entry},
+                                                     {"set", text_or_null(v.launch_profile.set)},
+                                                     {"serial", text_or_null(v.launch_profile.serial)},
+                                                     {"disc_count", v.launch_profile.disc_count},
+                                                     {"settings", std::move(settings)}}},
+                     {"options", std::move(options)}});
+}
+
+std::string to_json(const RuntimeSet& v) {
+    json::array items;
+    for (const RuntimePackage& p : v.items) {
+        items.push_back(json::object{{"package", p.package},
+                                     {"kind", to_string(p.kind)},
+                                     {"index_sha256", p.index_sha256},
+                                     {"size", p.size},
+                                     {"systems", strings_value(p.systems)},
+                                     {"games", p.games}});
+    }
+    return json::serialize(json::object{{"items", std::move(items)}});
+}
 
 ParseResult<GameDetails> parse_game_details(std::string_view body) noexcept {
     return parse_dto<GameDetails>(body, kMaxResponseBody, [](const json::value& v) {

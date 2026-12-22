@@ -269,6 +269,18 @@ TEST_CASE("6b-10a: gra z ROM-u u klienta - migawka, delta, znikniecie i powrot",
     CHECK(first[0].rev > 0);
 
     // Domyślna wersja konta: Europe, World, USA, Japan — wygrywa USA, choć Japan jest wcześniej w bazie.
+    REQUIRE(db.execute("INSERT INTO systems(id, name) VALUES('snes', 'SNES') ON CONFLICT(id) DO NOTHING")
+                .has_value());
+    REQUIRE(
+        db.execute(
+              "INSERT INTO system_defaults(system_id, choice_key, priority) VALUES('snes', 'core:snes9x', 1)")
+            .has_value());
+    REQUIRE(db.execute("INSERT INTO packages(id, kind) VALUES('emu:retroarch:nightly', 'emulator'), "
+                       "('core:snes9x:nightly', 'emu_core')")
+                .has_value());
+    REQUIRE(db.execute("INSERT INTO package_versions(package_id, index_sha256, state, created_at) "
+                       "SELECT id, randomblob(32), 'current', 1 FROM packages")
+                .has_value());
     const auto rt = resolve_game_runtime(db, 1, first[0].id);
     const auto usa = count(db, "SELECT id FROM rom_variants WHERE name LIKE '%USA%'");
     REQUIRE(rt.has_value());

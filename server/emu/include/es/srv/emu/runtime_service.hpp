@@ -13,13 +13,9 @@
 
 namespace es::srv::emu {
 
-struct RuntimePackageInfo {
-    std::string package_id;
-    api::PackageKind kind = api::PackageKind::emulator;
-    std::string index_sha256_hex;
-    std::uint64_t total_size = 0;
-    std::vector<std::string> systems;
-    std::uint64_t games = 0;
+struct ServiceError {
+    api::ErrorCode code = api::ErrorCode::internal;
+    std::string detail;
 };
 
 struct UserEmuPrefs {
@@ -29,18 +25,9 @@ struct UserEmuPrefs {
     bool show_hidden_variants = false;
 };
 
-struct GameRuntimeInfo {
-    std::int64_t game_id = 0;
-    std::int64_t variant_id = 0;
-    std::string system_id;
-    std::string rom_package_id;
-    std::string emulator_choice;  // np. "core:nestopia" albo "emu:duckstation"
-    api::VariantChoiceSource choice_source = api::VariantChoiceSource::default_;
-};
-
-// Wszystkie pakiety `bios_set`, `emulator`, `emu_core` w wersji `current` (kolejność ADR 0018).
-[[nodiscard]] std::expected<std::vector<RuntimePackageInfo>, std::string> list_runtime_packages(
-    db::Database& db);
+// Wszystkie pakiety `bios_set`, `emulator`, `emu_core` w wersji `current`, w kolejności instalacji (ADR
+// 0018): BIOS-y, potem według liczby gier obsługiwanych systemów.
+[[nodiscard]] std::expected<api::RuntimeSet, std::string> list_runtime_packages(db::Database& db);
 
 [[nodiscard]] std::expected<UserEmuPrefs, std::string> get_user_emu_prefs(db::Database& db,
                                                                           std::int64_t user_id);
@@ -59,8 +46,20 @@ struct GameVariants {
                                                                           std::int64_t user_id,
                                                                           std::int64_t game_id);
 
-[[nodiscard]] std::expected<GameRuntimeInfo, std::string> resolve_game_runtime(
+// Zestaw pakietów i dane startu gry. Emulator: gra na koncie > system na koncie > domyślny systemu. Gdy
+// wybrany nie ma wersji na serwerze → `conflict`, bez próby innego emulatora (jego zapisy byłyby gdzie
+// indziej). `game_id` (klucz gry) wypełnia wołający.
+[[nodiscard]] std::expected<api::RuntimeResolution, ServiceError> resolve_game_runtime(
     db::Database& db, std::int64_t user_id, std::int64_t game_id,
     std::optional<std::int64_t> requested_variant_id = std::nullopt);
+
+// Wybór emulatora na koncie; brak wyboru = przywróć dziedziczenie. Wybór spoza opcji systemu →
+// `validation_failed`.
+[[nodiscard]] std::expected<void, ServiceError> set_game_emulator_choice(
+    db::Database& db, std::int64_t user_id, std::int64_t game_id,
+    const std::optional<api::EmulatorChoice>& choice);
+[[nodiscard]] std::expected<void, ServiceError> set_system_emulator_choice(
+    db::Database& db, std::int64_t user_id, std::string_view system_id,
+    const std::optional<api::EmulatorChoice>& choice);
 
 }  // namespace es::srv::emu
