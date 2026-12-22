@@ -33,6 +33,7 @@ struct Fixture {
     std::string asset;                      // nazwa paczki w odpowiedzi GitHuba
     std::map<std::string, fs::path> files;  // adres (fragment) → plik do „pobrania”
     int net_status = 200;
+    NeededItem duck{"duckstation", {}, {"psx"}};
     EmuNet net;
 
     Fixture() {
@@ -93,8 +94,6 @@ struct Fixture {
     }
 };
 
-const NeededItem kDuck{"duckstation", {}, {"psx"}};
-
 }  // namespace
 
 TEST_CASE("6b-8c: emulator - folder nadrzedny, keep, tryb przenosny, druga wersja czeka",
@@ -105,8 +104,8 @@ TEST_CASE("6b-8c: emulator - folder nadrzedny, keep, tryb przenosny, druga wersj
     write_zip(f.dir / "a.zip",
               {{"duck/duck.exe", big}, {"duck/settings.ini", "[Main]"}, {"duck/saves/a/b.sav", "s"}});
     f.files["release.zip"] = f.dir / "a.zip";
-    REQUIRE(f.check(kDuck) == "nowe wydanie, zatwierdzone");
-    CHECK(f.pack(kDuck) == "spakowany v1 (4 plików)");
+    REQUIRE(f.check(f.duck) == "nowe wydanie, zatwierdzone");
+    CHECK(f.pack(f.duck) == "spakowany v1 (4 plików)");
 
     const auto idx = f.index("emu:duckstation:stable");
     CHECK(idx.release_label == "v1");
@@ -123,18 +122,18 @@ TEST_CASE("6b-8c: emulator - folder nadrzedny, keep, tryb przenosny, druga wersj
     CHECK_FALSE(fs::exists(f.dir / "work"));
     CHECK_FALSE(fs::exists(download_dir(f.dir / "dl", "duckstation", "v1")));  // paczka zbędna
 
-    CHECK(f.check(kDuck) == "bez zmian");
-    CHECK(f.pack(kDuck) == "bez zmian");
+    CHECK(f.check(f.duck) == "bez zmian");
+    CHECK(f.pack(f.duck) == "bez zmian");
     f.tag = "v2";  // kolejna wersja: reguła `manual` → zgoda administratora
-    CHECK(f.check(kDuck) == "nowe wydanie, czeka na zatwierdzenie");
-    CHECK(f.pack(kDuck) == "bez zmian");
+    CHECK(f.check(f.duck) == "nowe wydanie, czeka na zatwierdzenie");
+    CHECK(f.pack(f.duck) == "bez zmian");
     CHECK(f.index("emu:duckstation:stable").release_label == "v1");
     f.tag = "v3";  // v2 nie doczekała się zgody: jej paczka znika
-    CHECK(f.check(kDuck) == "nowe wydanie, czeka na zatwierdzenie");
+    CHECK(f.check(f.duck) == "nowe wydanie, czeka na zatwierdzenie");
     CHECK_FALSE(fs::exists(download_dir(f.dir / "dl", "duckstation", "v2")));
 
     REQUIRE(f.db.execute("UPDATE emulator_releases SET state = 'approved' WHERE version = 'v3'").has_value());
-    CHECK(f.pack(kDuck).starts_with("spakowany v3"));
+    CHECK(f.pack(f.duck).starts_with("spakowany v3"));
     CHECK(f.index("emu:duckstation:stable").release_label == "v3");
     auto st = f.db.prepare(
         "SELECT group_concat(version || '=' || state, ',') FROM (SELECT version, state "
@@ -149,18 +148,18 @@ TEST_CASE("6b-8c: uszkodzona paczka i przerwane pobranie nie daja pakietu", "[fa
     write_zip(f.dir / "a.zip", {{"duck.exe", "exe"}});
     f.files["release.zip"] = f.dir / "a.zip";
     f.net_status = 503;
-    CHECK(f.check(kDuck).starts_with("blad: pobieranie"));
-    CHECK(f.pack(kDuck) == "bez zmian");
+    CHECK(f.check(f.duck).starts_with("blad: pobieranie"));
+    CHECK(f.pack(f.duck) == "bez zmian");
     f.net_status = 200;
-    REQUIRE(f.check(kDuck) == "nowe wydanie, zatwierdzone");
+    REQUIRE(f.check(f.duck) == "nowe wydanie, zatwierdzone");
 
     const fs::path archive = download_dir(f.dir / "dl", "duckstation", "v1") / f.asset;
     REQUIRE(fs::exists(archive));
     std::ofstream(archive, std::ios::binary | std::ios::app) << "zepsute";
-    CHECK(f.pack(kDuck).starts_with("blad: paczka na dysku"));
+    CHECK(f.pack(f.duck).starts_with("blad: paczka na dysku"));
     CHECK_FALSE(f.store.current_index("emu:duckstation:stable").value().has_value());
-    CHECK(f.check(kDuck) != "bez zmian");  // uszkodzona i usunięta: pobrana od nowa
-    CHECK(f.pack(kDuck) == "spakowany v1 (2 plików)");
+    CHECK(f.check(f.duck) != "bez zmian");  // uszkodzona i usunięta: pobrana od nowa
+    CHECK(f.pack(f.duck) == "spakowany v1 (2 plików)");
 }
 
 TEST_CASE("6b-8c: rdzen, FBNeo reczny, capsimg, info RetroArcha", "[fast][server][emu]") {

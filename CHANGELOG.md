@@ -23,6 +23,8 @@ Wzór: EmustartNXT `emustore._build`, `_prune`, `_hold`, `emucatalog.unpack`, `k
 
 **Testy:** pierwsza i druga wersja, MAME; rdzeń, capsimg, folder nadrzędny, `keep`, tryb przenośny; powtórzenie bez zmian; przerwane pobranie; uszkodzona paczka nie zmienia wersji `current`.
 
+**Wykonanie (2026-12-22):** jak w planie. Kompresja chunków (`deflate_chunk`) przeniesiona z GOG do `es_manifest` (wspólna). Wersja oczekująca, zastąpiona nowszą, przechodzi w `retired`, a jej paczka znika z dysku. `ctest -L fast` 777/777, clang-tidy czysty. Prawdziwe paczki przez `es-extract`: RetroArch nightly (18 221 wpisów, 31 s), MAME 0.289 `.exe` (12 s), PCSX2 2.8.2 (4 s), capsimg 5.1.2 `.tar.xz`.
+
 ### Plan: systemy Switch, 3DS i PS4 w `systems.json` (2026-12-22)
 
 Decyzja użytkownika (2026-12-22, po uwadze z 6b-8b): katalog nie miał tych systemów (EmustartNXT też nie — miał tylko
