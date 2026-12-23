@@ -61,12 +61,12 @@ QString describe(const app::ClientError& e) {
     }
 }
 
-constexpr auto kReconnect = std::chrono::seconds(30);
 constexpr auto kReconnectMax = std::chrono::minutes(5);
 
 }  // namespace
 
-ClientCore::ClientCore(QObject* parent) : QObject(parent) {
+ClientCore::ClientCore(QObject* parent, std::chrono::milliseconds reconnect)
+    : QObject(parent), reconnect_base_(reconnect), reconnect_(reconnect) {
     qRegisterMetaType<LibraryItems>();
     qRegisterMetaType<LibraryArtPtr>();
 }
@@ -103,6 +103,10 @@ void ClientCore::start(const QString& root) {
     hourly_ = new QTimer(this);  // NOLINT(cppcoreguidelines-owning-memory): rodzicem jest ten obiekt
     hourly_->setInterval(std::chrono::hours(1));
     connect(hourly_, &QTimer::timeout, this, [this] {
+        if (!online_) {
+            catch_up_ = true;  // pytanie wyłączonego serwera blokuje wątek
+            return;
+        }
         runScheduler(false);
         startRuntime();
     });
@@ -189,10 +193,11 @@ void ClientCore::openSession() {
     } else {
         emit phaseChanged(QStringLiteral("ready"), {});
     }
+    online_ = synced.has_value();
     // Wymuszone: pierwsza publikacja (przed sesją) była bez okładek, a rewizja zwykle się nie zmienia; z tego
     // samego powodu pobieranie grafik trzeba uruchomić jawnie.
     publishLibrary(true);
-    reconnect_ = kReconnect;
+    reconnect_ = reconnect_base_;
     pump_->start();
     hourly_->start();
     admin_ = true;  // nowe urządzenie może należeć do administratora
@@ -309,7 +314,7 @@ void ClientCore::publishLibrary(bool force) {
     if (!rev || (!force && published_rev_ && *rev == published_rev_)) {
         return;
     }
-    auto items = cache_->all();
+    auto items = cache_->all(!online_);  // bez serwera tylko to, w co da się zagrać
     if (!items) {
         return;
     }
@@ -492,6 +497,16 @@ void ClientCore::catchUp() {
     pollPending();
 }
 
+void ClientCore::setOnline(bool online) {
+    if (online == online_) {
+        return;
+    }
+    online_ = online;
+    emit phaseChanged(online ? QStringLiteral("ready") : QStringLiteral("offline"),
+                      online ? QString() : describe({app::ClientErrc::network, {}}));
+    publishLibrary(true);
+}
+
 void ClientCore::pumpEvents() {
     if (!session_) {
         return;
@@ -507,17 +522,28 @@ void ClientCore::pumpEvents() {
         }
         auto token = session_->access_token();
         auto ev = std::make_unique<net::EventsClient>(std::move(eps), id.spki_sha256, id.host);
-        if (!token || !ev->connect(*token)) {
+        bool unreachable = !token && token.error().code == app::ClientErrc::network;
+        if (token) {
+            if (auto r = ev->connect(*token)) {
+                events_ = std::move(ev);
+            } else {
+                unreachable =
+                    r.error().code == net::NetErrc::unreachable || r.error().code == net::NetErrc::timeout;
+            }
+        }
+        if (!events_) {
             // Od końca próby: nieudana trwa dziesiątki sekund, a na tym samym wątku czekają polecenia gracza.
             next_connect_ = std::chrono::steady_clock::now() + reconnect_;
-            reconnect_ = std::min<std::chrono::seconds>(reconnect_ * 2, kReconnectMax);
+            reconnect_ = std::min<std::chrono::milliseconds>(reconnect_ * 2, kReconnectMax);
+            if (unreachable) {
+                setOnline(false);
+            }
             return;
         }
-        events_ = std::move(ev);
-        reconnect_ = kReconnect;
-        next_connect_ = std::chrono::steady_clock::now() + kReconnect;
+        reconnect_ = reconnect_base_;
+        next_connect_ = std::chrono::steady_clock::now() + reconnect_base_;
+        setOnline(true);
         if (catch_up_) {
-            emit phaseChanged(QStringLiteral("ready"), {});
             catchUp();
         }
     }
@@ -525,7 +551,7 @@ void ClientCore::pumpEvents() {
     for (int i = 0; i < 16; ++i) {
         auto r = app::pump_event(*events_, *sync_, std::chrono::milliseconds(1));
         if (!r) {
-            events_.reset();  // ponowne połączenie za `kReconnect`; `hello` dogoni bibliotekę
+            events_.reset();  // ponowne połączenie za `reconnect_base_`; `hello` dogoni bibliotekę
             bool revoked = r.error().code == app::ClientErrc::rejected;
             if (r.error().code == app::ClientErrc::token_expired) {
                 // 4001 (docs/api/events.md): nowy token; dopiero 401 z `/auth/token` znaczy unieważnienie.
@@ -781,6 +807,9 @@ void ClientCore::remove(const QString& gameId, bool removeGame, const QStringLis
            [this, &drop, removeGame](const app::GameView& v, const app::InstallOptions& o) {
                return actions_->remove(v, removeGame, drop, o);
            });
+    if (!online_) {
+        publishLibrary(true);  // odinstalowana gra znika z listy
+    }
 }
 
 void ClientCore::play(const QString& gameId) {

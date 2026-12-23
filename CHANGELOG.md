@@ -5,6 +5,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 6b-14 — bez serwera tylko zainstalowane gry (2026-12-22)
+
+Decyzja użytkownika: bez połączenia klient ma pokazywać tylko gry zainstalowane na tym komputerze, a Deck zawsze.
+
+- `LibraryCache::all(installed_only)`: jedno zapytanie dla pulpitu i TV, później także dla Decka (Etap 7).
+- Utrata i powrót połączenia przełączają listę same; komunikat na pulpicie i w TV mówi, dlaczego lista jest krótsza.
+- System, który zniknął z listy, wraca do „Wszystkie”; zaznaczenie zawsze zgadza się z filtrem.
+
+**Nie zmieniam:** zapisanej kopii biblioteki, API, schematu baz. Decka jeszcze nie ma: reguła jest w specyfikacji.
+
+**Wykonanie (2026-12-22):** jak w planie; `ctest -L fast` 806/806. Nowy test `es_ui.core` zatrzymuje i uruchamia ponownie
+prawdziwy es-server i sprawdza listę gier w rdzeniu klienta; widoki sprawdzają testy QML, nie działające okno klienta.
+
 ### Plan: 6b-13 — audyt Etapu 6 (2026-12-22)
 
 Poprawki potwierdzonych usterek (raport: `docs/security/PRZEGLAD-ETAP6.md`):

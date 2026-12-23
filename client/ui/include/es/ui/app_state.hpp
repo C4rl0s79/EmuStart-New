@@ -91,6 +91,7 @@ public:
     [[nodiscard]] QVariantList pendingDevices() const { return pending_devices_; }
     // Testy QML: zgłoszenia i ustawienia bez rdzenia.
     Q_INVOKABLE void setPendingDevices(const QVariantList& items);
+    Q_INVOKABLE void setPhase(const QString& phase);
     Q_INVOKABLE void setJobProgress(const QString& title, double done, double total, const QString& unit,
                                     bool background = false);
     Q_INVOKABLE void setJobFinished(bool ok, const QString& message);
@@ -139,7 +140,6 @@ signals:
 private:
     explicit AppState(QObject* parent = nullptr);
     void setNotice(const QString& notice);
-    void setPhase(const QString& phase);
     template <class F>
     void post(F&& f);
 

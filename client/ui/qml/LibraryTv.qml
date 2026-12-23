@@ -34,6 +34,15 @@ FocusScope {
         page.jumpTo(0)
     }
 
+    // Jak na pulpicie: nowa lista źródeł, zaznaczenie idzie za filtrem albo wraca do „Wszystkie”.
+    Connections {
+        target: AppState.sources
+        function onCountChanged() {
+            page.systemIndex = Math.max(0, AppState.sources.rowOf(AppState.library.filter))
+            AppState.library.filter = AppState.sources.keyAt(page.systemIndex)
+        }
+    }
+
     // Klawisze na poziomie strony: fokus bywa na delegacie karuzeli, a zdarzenie i tak dochodzi tutaj.
     Keys.onPressed: (event) => {
         switch (Input.action(event)) {
@@ -148,6 +157,19 @@ FocusScope {
                     textFormat: Text.PlainText
                 }
             }
+        }
+
+        Text {
+            objectName: "offlineNote"
+            anchors.top: systems.bottom
+            anchors.topMargin: 16 * page.u
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: AppState.phase === "offline"
+            text: "Brak połączenia z serwerem. Widać tylko zainstalowane gry."
+            color: Theme.text
+            font.family: Theme.bodyFont
+            font.pixelSize: page.bodySize
+            textFormat: Text.PlainText
         }
 
         PathView {

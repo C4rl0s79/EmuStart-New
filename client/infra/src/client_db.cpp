@@ -265,12 +265,19 @@ db::DbResult<std::optional<api::LibraryItem>> LibraryCache::find(const std::stri
     return std::optional<api::LibraryItem>(std::move(item));
 }
 
-db::DbResult<std::vector<api::LibraryItem>> LibraryCache::all() {
+db::DbResult<std::vector<api::LibraryItem>> LibraryCache::all(bool installed_only) {
+    // Pakiet gry GOG ma ten sam klucz co gra, gra z ROM-u wskazuje swój pakiet w `runtime_bindings`.
     auto s = db_->prepare(
-        "SELECT game_id, source, system_id, title, sort_title, year, rev FROM library ORDER BY sort_title, "
-        "game_id");
+        "SELECT game_id, source, system_id, title, sort_title, year, rev FROM library l "
+        "WHERE ?1 = 0 OR EXISTS (SELECT 1 FROM packages_installed p WHERE p.state = 'installed' "
+        "AND (p.package_id = l.game_id OR p.package_id = "
+        "(SELECT b.rom_pkg FROM runtime_bindings b WHERE b.game_id = l.game_id))) "
+        "ORDER BY sort_title, game_id");
     if (!s) {
         return std::unexpected(std::move(s.error()));
+    }
+    if (auto b = s->bind_int(1, installed_only ? 1 : 0); !b) {
+        return std::unexpected(std::move(b.error()));
     }
     std::vector<api::LibraryItem> out;
     for (;;) {

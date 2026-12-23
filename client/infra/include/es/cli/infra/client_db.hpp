@@ -45,7 +45,8 @@ public:
     [[nodiscard]] db::DbResult<std::int64_t> count();
     [[nodiscard]] db::DbResult<std::optional<api::LibraryItem>> find(const std::string& game_id);
     // Cała biblioteka do UI (bez okładek i flag), posortowana po `sort_title`, potem `game_id`.
-    [[nodiscard]] db::DbResult<std::vector<api::LibraryItem>> all();
+    // `installed_only`: tylko gry zainstalowane na tym komputerze (klient bez połączenia; Deck zawsze).
+    [[nodiscard]] db::DbResult<std::vector<api::LibraryItem>> all(bool installed_only = false);
 
 private:
     db::DbResult<void> clear();  // w transakcji wołającego

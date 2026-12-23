@@ -176,6 +176,38 @@ TestCase {
         compare(page.sidebar.currentIndex, 1)
     }
 
+    // 6b-14: bez serwera znikają źródła bez zainstalowanych gier; zaznaczenie i filtr zostają zgodne.
+    function test_offline_library_keeps_selection_consistent_data() {
+        return [{tag: "pulpit", tv: false}, {tag: "tv", tv: true}]
+    }
+    function test_offline_library_keeps_selection_consistent(row) {
+        AppState.tv = row.tv
+        tryVerify(function () { return screen().item[row.tv ? "flow" : "grid"] !== undefined })
+        var page = screen().item
+        var selected = function () { return row.tv ? page.systemIndex : page.sidebar.currentIndex }
+        var note = findChild(page, "offlineNote")
+        verify(!note.visible)
+
+        AppState.library.filter = "src:gog"
+        AppState.setPhase("offline")
+        Samples.showLibrary(false)
+        verify(note.visible)
+        compare(AppState.library.filter, "")
+        compare(selected(), 0)
+        compare(AppState.library.count, 20)
+
+        // Filtr, który został, ma ten sam klucz pod innym numerem po powrocie serwera.
+        if (row.tv) page.selectSystem(1)
+        else page.sidebar.currentIndex = 1
+        compare(AppState.library.filter, "sys:snes")
+        AppState.setPhase("ready")
+        Samples.showLibrary(true)
+        verify(!note.visible)
+        compare(AppState.library.filter, "sys:snes")
+        compare(AppState.sources.keyAt(selected()), "sys:snes")
+        compare(AppState.library.count, 20)
+    }
+
     function test_cover_not_reloaded_on_focus_change() {
         // 5c-17: fokus zmienia ramkę kafelka; rozmiar dekodowania okładki musi zostać ten sam (inaczej miganie).
         var c = Qt.createComponent("EmuStart", "CoverTile")

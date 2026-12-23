@@ -3,6 +3,7 @@
 #include "es/ui/image_provider.hpp"
 
 #include <QImage>
+#include <QQmlContext>
 #include <QQmlEngine>
 #include <QTemporaryDir>
 #include <QtQml/qqmlextensionplugin.h>
@@ -47,7 +48,19 @@ std::vector<es::api::LibraryItem> sample_library() {
 // Poza przestrzenią anonimową: Qt Quick Test woła slot przez QMetaObject po nazwie klasy.
 class Setup : public QObject {
     Q_OBJECT
+public:
+    // Biblioteka jak bez serwera (tylko SNES) albo znowu pełna.
+    Q_INVOKABLE void showLibrary(bool full) {
+        auto games = sample_library();
+        if (!full) {
+            std::erase_if(games, [](const es::api::LibraryItem& g) { return g.system_id != "snes"; });
+        }
+        es::ui::AppState::instance()->setLibrary(std::move(games));
+    }
 public slots:
+    void qmlEngineAvailable(QQmlEngine* engine) {
+        engine->rootContext()->setContextProperty(QStringLiteral("Samples"), this);
+    }
     void applicationAvailable() {
         // `image://es/<id>` (R4-11): tylko 64 znaki [0-9a-f], nic, co wyjdzie poza katalog grafik.
         using es::ui::EsImageProvider;

@@ -27,3 +27,13 @@ set_tests_properties(qml.ui PROPERTIES
   ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
   ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${ES_QT_BIN_DIR}"
   TIMEOUT 120)
+
+# Rdzeń klienta (es_ui) przeciw es-server w procesie testu.
+add_executable(es_ui_core_tests test_client_core.cpp "${PROJECT_SOURCE_DIR}/tests/support/no_crt_dialogs.cpp")
+target_link_libraries(es_ui_core_tests PRIVATE Catch2::Catch2WithMain es_ui es::srv_main)
+es_target_defaults(es_ui_core_tests)
+add_test(NAME es_ui.core COMMAND es_ui_core_tests)
+set_tests_properties(es_ui.core PROPERTIES
+  LABELS "fast"
+  ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${ES_QT_BIN_DIR}"
+  TIMEOUT 180)

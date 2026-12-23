@@ -169,7 +169,13 @@ TEST_CASE("6b-11b: emulatory z serwera, gra z ROM-u z przygotowaniem na serwerze
     CHECK(c.db.query_text("SELECT value FROM settings WHERE key = 'save_account'").value() ==
           std::optional<std::string>("alice"));
 
+    infra::LibraryCache cache(c.db);
+    api::LibraryPage page;
+    page.upserts = {{.id = key, .source = api::GameSource::emu, .title = "Gra", .sort_title = "Gra"}};
+    REQUIRE(cache.apply(page, true).has_value());
+    CHECK(cache.all(true)->size() == 1);
     REQUIRE_OK(c.actions.uninstall(*v));
+    CHECK(cache.all(true)->empty());
     CHECK_FALSE(fs::exists(rom));
     CHECK(fs::is_directory(saves));
     CHECK_FALSE(c.provisioner.binding(key)->has_value());
