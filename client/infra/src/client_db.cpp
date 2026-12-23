@@ -10,9 +10,10 @@ namespace es::cli::infra {
 
 namespace {
 
-constexpr std::array<db::Migration, 2> kMigrations{{
+constexpr std::array<db::Migration, 3> kMigrations{{
     {1, "schemat_klienta", &client_schema_0001_script},
     {2, "klucze_gier", &client_schema_0002_script},
+    {3, "grafiki_dostawcow", &client_schema_0003_script},
 }};
 
 template <class T>
@@ -109,6 +110,21 @@ CREATE INDEX images_reported ON images(reported);
 )sql";
 }
 
+// 7-5: wybory grafik od dostawców (kopia `/me/art-choices`), pobrane pliki i wyniki wyszukiwania. `retry_at`
+// (ms): kiedy wolno spróbować znowu. `media_choice` była pusta: jej trasa nigdy nie powstała.
+std::string client_schema_0003_script() {
+    return R"sql(
+DROP TABLE media_choice;
+CREATE TABLE art_choice(target TEXT, kind TEXT, animated INTEGER, manual INTEGER, provider TEXT NOT NULL,
+  ref TEXT NOT NULL, pending INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(target, kind, animated, manual)) WITHOUT ROWID;
+CREATE INDEX art_choice_pending ON art_choice(pending) WHERE pending = 1;
+CREATE TABLE art_image(provider TEXT, ref TEXT, sha256 TEXT, retry_at INTEGER NOT NULL,
+  PRIMARY KEY(provider, ref)) WITHOUT ROWID;
+CREATE TABLE art_search(target TEXT, provider TEXT, provider_game TEXT, title TEXT NOT NULL,
+  retry_at INTEGER NOT NULL, PRIMARY KEY(target, provider)) WITHOUT ROWID;
+)sql";
+}
+
 db::DbResult<db::Database> open_client_db(const std::filesystem::path& file) {
     return db::open_and_migrate(file, client_migrations(), kClientApplicationId);
 }
@@ -131,8 +147,9 @@ db::DbResult<void> LibraryCache::forget() {
     // Grafiki i wybory poprzedniego serwera: nowy serwer może mieć inne. Klucze gier są wspólne (5c-29), więc
     // to tylko odświeżenie, nie ochrona przed pomyleniem gier. Pliki grafik zostają (nazwa = skrót treści).
     for (const db::Sql sql :
-         {db::Sql("DELETE FROM images"), db::Sql("DELETE FROM media_choice"),
-          db::Sql("DELETE FROM runtime_bindings"), db::Sql("DELETE FROM save_locations"),
+         {db::Sql("DELETE FROM images"), db::Sql("DELETE FROM art_choice"), db::Sql("DELETE FROM art_search"),
+          db::Sql("DELETE FROM meta WHERE key = 'art_rev'"), db::Sql("DELETE FROM runtime_bindings"),
+          db::Sql("DELETE FROM save_locations"),
           db::Sql("DELETE FROM settings WHERE key = 'save_account' OR key LIKE 'offline_game:%'")}) {
         if (auto r = db_->execute(sql); !r) {
             return r;

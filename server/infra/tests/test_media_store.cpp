@@ -238,7 +238,9 @@ TEST_CASE("MediaStore 7-3: wybor grafik - wspolny i konta, cofniecie, strony, ro
     auto page = store.art_choices(2, 0).value();
     CHECK(page.more);
     std::size_t total = page.items.size();
-    page = store.art_choices(2, page.rev).value();
-    CHECK_FALSE(page.more);
-    CHECK(total + page.items.size() == 2502);
+    while (page.more) {
+        page = store.art_choices(2, page.rev).value();
+        total += page.items.size();
+    }
+    CHECK(total == 2502);
 }

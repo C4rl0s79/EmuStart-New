@@ -5,6 +5,7 @@
 #include "es/cli/infra/device_file.hpp"
 #include "es/common/path.hpp"
 
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QUrl>
 
@@ -115,6 +116,9 @@ void ClientCore::start(const QString& root) {
     publishSettings();
     publishArtSources();
     publishLibrary();
+    art_timer_ = new QTimer(this);  // NOLINT(cppcoreguidelines-owning-memory): rodzicem jest ten obiekt
+    art_timer_->setSingleShot(true);
+    connect(art_timer_, &QTimer::timeout, this, &ClientCore::artSlice);
     pump_ = new QTimer(this);  // NOLINT(cppcoreguidelines-owning-memory): rodzicem jest ten obiekt
     pump_->setInterval(250);
     connect(pump_, &QTimer::timeout, this, &ClientCore::pumpEvents);
@@ -130,6 +134,7 @@ void ClientCore::start(const QString& root) {
         }
         runScheduler(false);
         startRuntime();
+        syncArt();
     });
     pending_ = new QTimer(this);  // NOLINT(cppcoreguidelines-owning-memory): rodzicem jest ten obiekt
     pending_->setInterval(std::chrono::seconds(30));
@@ -148,6 +153,8 @@ void ClientCore::openSession() {
                                  "urządzenie ponownie."));
         return;
     }
+    art_timer_->stop();
+    art_.reset();  // trzyma wskaźnik poprzedniej sesji
     session_ = std::make_unique<app::Session>(std::move(*id));
     installer_ = std::make_unique<app::PackageInstaller>(*session_, *db_, *client_root_);
     launcher_ = std::make_unique<app::Launcher>(*session_, *installer_, *db_);
@@ -304,12 +311,16 @@ void ClientCore::setArtKey(const QString& provider, const QString& key) {
             break;
     }
     publishArtSources(provider, message, r != app::KeyCheck::saved);
+    if (r == app::KeyCheck::saved) {
+        restartArt();
+    }
 }
 
 void ClientCore::removeArtKey(const QString& provider) {
     const auto id = api::parse<api::ArtProvider>(utf8(provider));
     const bool ok = id && keys_ && keys_->erase(app::art_key_name(*id));
     if (ok) {  // „usuń” obejmuje też odłożone pliki z innego komputera
+        restartArt();
         std::error_code ec;
         for (int n = 1; n < 100; ++n) {
             std::filesystem::remove(client_root_->data() / ("keys.bin.old" + std::to_string(n)), ec);
@@ -436,10 +447,7 @@ void ClientCore::publishLibrary(bool force) {
         return;
     }
     // Okładka tylko z lokalnej kopii (wybór konta wygrywa z `cover_sha256` serwera); brak pliku = tytuł.
-    std::map<std::string, std::string> covers;
-    if (auto c = media_ ? media_->covers() : app::ClientResult<std::map<std::string, std::string>>{}) {
-        covers = std::move(*c);
-    }
+    const auto covers = pictures(api::MediaKind::cover);
     for (api::LibraryItem& item : *items) {
         item.cover_sha256.reset();
         if (const auto it = covers.find(item.id); it != covers.end()) {
@@ -447,10 +455,8 @@ void ClientCore::publishLibrary(bool force) {
         }
     }
     auto art = std::make_shared<LibraryArt>();
-    if (media_) {
-        art->hero = media_->images("background").value_or(std::map<std::string, std::string>{});
-        art->logo = media_->images("logo").value_or(std::map<std::string, std::string>{});
-    }
+    art->hero = pictures(api::MediaKind::hero);
+    art->logo = pictures(api::MediaKind::logo);
     emit artLoaded(art);
     queueLogos(*items);
     const bool changed = published_rev_ != *rev;
@@ -461,6 +467,7 @@ void ClientCore::publishLibrary(bool force) {
     emit libraryLoaded(std::make_shared<const std::vector<api::LibraryItem>>(std::move(*items)));
     if (changed && !force) {
         syncMedia();
+        syncArt();
     }
 }
 
@@ -621,6 +628,117 @@ void ClientCore::mediaSlice() {
     QTimer::singleShot(0, this, &ClientCore::mediaSlice);
 }
 
+// Grafika sklepu, chyba że gracz wybrał inną; bez niej grafika od dostawcy.
+std::map<std::string, std::string> ClientCore::pictures(api::MediaKind kind) {
+    std::map<std::string, std::string> out;
+    if (media_) {
+        out = media_->images(kind == api::MediaKind::hero ? "background" : api::to_string(kind))
+                  .value_or(std::map<std::string, std::string>{});
+    }
+    if (const auto art = app::ArtSync::pictures(*db_, kind)) {
+        for (const auto& [target, picture] : *art) {
+            if (picture.manual || !out.contains(target)) {
+                out.insert_or_assign(target, picture.sha256);
+            }
+        }
+    }
+    return out;
+}
+
+// Po zmianie klucza: trwająca praca trzyma jego kopię, a przerwa po limicie dotyczyła poprzedniego.
+void ClientCore::restartArt() {
+    art_.reset();
+    art_timer_->stop();
+    syncArt();
+}
+
+void ClientCore::artFailed(const std::string& message) {
+    std::ofstream(client_root_->data() / "logs" / "grafiki.log", std::ios::app)
+        << QDateTime::currentDateTime().toString(Qt::ISODate).toStdString() << ' ' << message << '\n';
+}
+
+void ClientCore::syncArt() {
+    if (session_ && !art_timer_->isActive()) {
+        art_timer_->start(0);
+    }
+}
+
+bool ClientCore::startArt() {
+    const auto client = [](std::vector<std::string> hosts, std::chrono::seconds timeout, std::size_t max) {
+        net::PublicHttpsOptions o;
+        o.allowed_hosts = std::move(hosts);
+        o.timeout = timeout;
+        o.max_response_bytes = max;
+        o.max_redirects = 0;  // klucz nie idzie za przekierowaniem
+        o.total_timeout = 3 * timeout;
+        o.min_interval = std::chrono::milliseconds(100);
+        return std::make_unique<net::PublicHttpsClient>(std::move(o));
+    };
+    art_api_ = client(app::art_key_hosts(), std::chrono::seconds(10), std::size_t{4} << 20U);
+    art_files_ = client(app::art_file_hosts(), std::chrono::seconds(20), std::size_t{32} << 20U);
+    app::ArtSync::Options o;
+    if (auto key = keys_ ? keys_->get(app::art_key_name(api::ArtProvider::steamgriddb)) : std::nullopt) {
+        o.providers.push_back(
+            app::steamgriddb(*key, [this](const net::PublicRequest& q) { return art_api_->send(q); }));
+    }
+    o.download = [this](const net::PublicRequest& q) { return art_files_->send(q); };
+    const fs::path exe = fs::path(QCoreApplication::applicationDirPath().toStdWString()) / "es-imgdec.exe";
+    o.decode = [exe](std::span<const std::uint8_t> bytes, const imgdec::DecodeRequest& request) {
+        return imgdec::ImageDecoder(exe).decode(bytes, request);
+    };
+    o.now = [] { return QDateTime::currentMSecsSinceEpoch(); };
+    art_ = std::make_unique<app::ArtSync>(*session_, *db_, client_root_->data() / "images", std::move(o));
+    const auto work = art_->begin();
+    if (!work) {
+        artFailed(work.error().message);
+    }
+    if (!work || !*work) {
+        art_.reset();
+        return false;
+    }
+    return true;
+}
+
+void ClientCore::artSlice() {
+    if (!session_ || !online_) {
+        art_.reset();
+        return;
+    }
+    if (media_running_ || runtime_running_) {
+        art_timer_->start(std::chrono::seconds(5));
+        return;
+    }
+    if (!art_ && !startArt()) {
+        return;
+    }
+    const std::size_t before = art_->downloaded();
+    const auto p = art_->next();
+    if (p && p->rejected) {
+        const QString id = qs(std::string(api::to_string(*p->rejected)));
+        publishArtSources(id, QStringLiteral("Serwis nie przyjmuje już tego klucza. Wpisz nowy."), true);
+    }
+    if (!p) {
+        artFailed(p.error().message);
+    }
+    const bool over = !p || p->done;
+    // Nowe grafiki widać w trakcie, co 25, a nie dopiero po całej bibliotece.
+    if (art_->downloaded() / 25 != before / 25 || (over && art_->downloaded() % 25 != 0)) {
+        publishLibrary(true);
+    }
+    if (over) {
+        art_.reset();
+        emit jobFinished(true, {});  // błąd sieci: następna próba za godzinę
+        return;
+    }
+    if (p->wait.count() > 0) {
+        emit jobFinished(true, {});  // limit dostawcy: pasek znika do wznowienia
+    } else {
+        emit jobProgress(QStringLiteral("Szukanie brakujących grafik"), static_cast<double>(art_->position()),
+                         static_cast<double>(art_->total()), QStringLiteral("items"), true);
+    }
+    art_timer_->start(p->wait);
+}
+
 void ClientCore::startRuntime() {
     if (!provisioner_ || runtime_running_ || media_running_) {
         return;  // po grafikach wywoła ją ich zakończenie
@@ -700,6 +818,7 @@ void ClientCore::catchUp() {
     syncMedia();
     runScheduler(false);  // przy starcie, jeśli zaległe
     startRuntime();
+    syncArt();
     pollPending();
 }
 
@@ -782,6 +901,8 @@ void ClientCore::endSession(const QString& message) {
     events_.reset();
     media_running_ = false;  // porcja grafik w kolejce kończy się bez pobierania
     media_queue_.clear();
+    art_timer_->stop();
+    art_.reset();
     runtime_running_ = false;
     pump_->stop();
     hourly_->stop();
@@ -848,11 +969,10 @@ void ClientCore::openGame(const QString& gameId) {
     QVariantMap m;
     m.insert(QStringLiteral("gameId"), qs(v->details.id));
     m.insert(QStringLiteral("title"), qs(v->details.title));
-    if (auto covers = media_ ? media_->covers() : app::ClientResult<std::map<std::string, std::string>>{}) {
-        const auto it = covers->find(gameId.toStdString());
-        m.insert(QStringLiteral("cover"),
-                 it != covers->end() ? QStringLiteral("image://es/") + qs(it->second) : QString());
-    }
+    const auto covers = pictures(api::MediaKind::cover);
+    const auto cover = covers.find(gameId.toStdString());
+    m.insert(QStringLiteral("cover"),
+             cover != covers.end() ? QStringLiteral("image://es/") + qs(cover->second) : QString());
     m.insert(QStringLiteral("description"), qs(v->description));
     // Szczegóły pod okładką (5c-17): studio, wydawca, data wydania, gatunki z metadanych serwera; brak =
     // pominięte.

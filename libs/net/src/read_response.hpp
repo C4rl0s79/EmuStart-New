@@ -17,9 +17,12 @@ namespace es::net::detail {
 template <class Stream, class Buffer, class Parser>
 boost::asio::awaitable<boost::system::error_code> read_response(Stream& stream, Buffer& buffer,
                                                                 Parser& parser,
-                                                                std::chrono::milliseconds timeout) {
+                                                                std::chrono::milliseconds timeout,
+                                                                std::chrono::milliseconds total = {}) {
+    const auto end = std::chrono::steady_clock::now() + total;
     while (!parser.is_done()) {
-        boost::beast::get_lowest_layer(stream).expires_after(timeout);
+        const auto quiet = std::chrono::steady_clock::now() + timeout;
+        boost::beast::get_lowest_layer(stream).expires_at(total.count() > 0 && end < quiet ? end : quiet);
         auto [ec, n] = co_await boost::beast::http::async_read_some(
             stream, buffer, parser, boost::asio::as_tuple(boost::asio::use_awaitable));
         if (ec) {

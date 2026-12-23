@@ -1,0 +1,217 @@
+// 7-5: ArtSync przeciw prawdziwemu es-server; dostawca, pliki i dekoder zastąpione.
+#include "server_fixture.hpp"
+
+#include "es/cli/app/art_sync.hpp"
+#include "es/cli/app/library_sync.hpp"
+#include "es/cli/infra/client_db.hpp"
+#include "es/srv/infra/library_store.hpp"
+
+using namespace es::cli;
+using namespace es_cli_test;
+namespace srv = es::srv;
+namespace api = es::api;
+namespace imgdec = es::imgdec;
+
+namespace {
+
+constexpr std::int64_t kNow = 1'800'000'000'000;
+constexpr std::int64_t kDay = 24LL * 3600 * 1000;
+
+struct Rig {
+    Fixture f;
+    app::Session session{enrolled(f), quick()};
+    std::filesystem::path images = f.dir.path / "images";
+    std::int64_t now = kNow;
+    int identified = 0;
+    int listed = 0;
+    int files = 0;
+    unsigned file_status = 200;
+    std::optional<app::ArtFail> fail;
+
+    Rig() {
+        es::db::Database sdb = open_server_db(f);
+        srv::infra::LibraryStore lib(sdb);
+        for (const auto& [title, id] : {std::pair{"Alfa", "1"}, std::pair{"Beta", "2"}}) {
+            srv::domain::Game g;
+            g.title = title;
+            g.sort_title = title;
+            REQUIRE(lib.save_game(g, id).has_value());
+        }
+    }
+
+    es::db::Database client(const std::string& name) {
+        auto db = infra::open_client_db(f.dir.path / name).value();
+        infra::LibraryCache cache(db);
+        REQUIRE(app::LibrarySync(session, cache).sync().has_value());
+        return db;
+    }
+
+    // Zna tylko „Alfa”: ma okładkę i tło, nie ma logo.
+    app::ArtSync sync(es::db::Database& db, bool with_provider = true) {
+        app::ArtSync::Options o;
+        if (with_provider) {
+            app::ArtProviderClient p;
+            p.identify =
+                [this](const app::ArtGame& g) -> std::expected<std::optional<std::string>, app::ArtFail> {
+                ++identified;
+                if (fail) {
+                    return std::unexpected(*fail);
+                }
+                return g.title == "Alfa" ? std::optional<std::string>("a") : std::nullopt;
+            };
+            p.art = [this](const std::string&,
+                           api::MediaKind k) -> std::expected<std::vector<std::string>, app::ArtFail> {
+                ++listed;
+                return k == api::MediaKind::logo
+                           ? std::vector<std::string>{}
+                           : std::vector<std::string>{std::string(api::to_string(k)) + ".png"};
+            };
+            o.providers.push_back(std::move(p));
+        }
+        o.download = [this](const net::PublicRequest& q) -> net::NetResult<net::Response> {
+            ++files;
+            CHECK(q.headers.empty());
+            net::Response res;
+            res.result(file_status);
+            res.body() = q.url;
+            return res;
+        };
+        o.decode = [](std::span<const std::uint8_t> in,
+                      const imgdec::DecodeRequest&) -> imgdec::MediaResult<imgdec::ReencodedImage> {
+            imgdec::ReencodedImage img;
+            img.variants.push_back({api::MediaVariant::orig, {in.begin(), in.end()}});
+            return img;
+        };
+        o.now = [this] { return now; };
+        return {session, db, images, std::move(o)};
+    }
+};
+
+// Kroki do końca; zwraca ostatni postęp z przerwą albo końcem.
+app::ArtSync::Progress drain(app::ArtSync& s) {
+    for (int i = 0; i < 1000; ++i) {
+        const auto p = s.next();
+        REQUIRE_OK(p);
+        if (p->done || p->wait.count() > 0) {
+            return *p;
+        }
+    }
+    CHECK(false);  // ArtSync nie kończy pracy
+    return {};
+}
+
+}  // namespace
+
+TEST_CASE("7-5: brakujace grafiki znalezione, pobrane i widoczne dla drugiego komputera",
+          "[fast][client][media]") {
+    Rig r;
+    auto db = r.client("a.sqlite");
+    auto sync = r.sync(db);
+    REQUIRE(sync.begin().value());
+    CHECK(drain(sync).done);
+    CHECK(r.identified == 2);
+    CHECK(r.listed == 3);
+    CHECK(r.files == 2);
+    const auto covers = app::ArtSync::pictures(db, api::MediaKind::cover).value();
+    REQUIRE(covers.size() == 1);
+    CHECK_FALSE(covers.at("gog:1").manual);
+    CHECK(std::filesystem::exists(r.images / covers.at("gog:1").sha256));
+    CHECK(app::ArtSync::pictures(db, api::MediaKind::logo).value().empty());
+
+    // Drugi przebieg: nic nie pyta ani nie pobiera; po 30 dniach pyta o brakujące znowu.
+    auto again = r.sync(db);
+    REQUIRE(again.begin().value());
+    CHECK(drain(again).done);
+    CHECK(r.identified == 2);
+    CHECK(r.files == 2);
+    r.now += 31 * kDay;
+    auto later = r.sync(db);
+    REQUIRE(later.begin().value());
+    CHECK(drain(later).done);
+    CHECK(r.identified == 4);
+
+    // Drugi komputer bez klucza dostaje wybór z serwera i pobiera same pliki.
+    auto other = r.client("b.sqlite");
+    r.images = r.f.dir.path / "images-b";
+    auto second = r.sync(other, false);
+    REQUIRE(second.begin().value());
+    CHECK(drain(second).done);
+    CHECK(app::ArtSync::pictures(other, api::MediaKind::cover).value().at("gog:1").sha256 ==
+          covers.at("gog:1").sha256);
+    CHECK(r.files == 4);
+
+    // Skasowany katalog grafik pobiera się od nowa.
+    std::filesystem::remove_all(r.images);
+    auto repair = r.sync(other, false);
+    REQUIRE(repair.begin().value());
+    CHECK(drain(repair).done);
+    CHECK(r.files == 6);
+}
+
+TEST_CASE("7-5: limit czeka i wznawia, odrzucony klucz i awaria koncza bez zapamietania braku",
+          "[fast][client][media]") {
+    Rig r;
+    auto db = r.client("a.sqlite");
+    using Why = app::ArtFail::Why;
+    r.fail = app::ArtFail{Why::limited, std::chrono::seconds(90)};
+    auto sync = r.sync(db);
+    REQUIRE(sync.begin().value());
+    CHECK(drain(sync).wait == std::chrono::seconds(90));
+    r.fail.reset();
+    CHECK(drain(sync).done);  // ta sama gra jeszcze raz, nic nie pominięte
+    CHECK(app::ArtSync::pictures(db, api::MediaKind::cover).value().size() == 1);
+
+    auto fresh = r.client("c.sqlite");
+    REQUIRE(fresh.execute("INSERT INTO meta(key, value) VALUES('art_rev', '1000000')").has_value());
+    for (const auto why : {Why::rejected, Why::unavailable}) {
+        r.fail = app::ArtFail{why, {}};
+        auto broken = r.sync(fresh);
+        REQUIRE(broken.begin().value());
+        const auto first = [&] {
+            for (;;) {
+                const auto p = broken.next().value();
+                if (p.done || p.rejected) {
+                    return p;
+                }
+            }
+        }();
+        CHECK(first.rejected.has_value() == (why == Why::rejected));
+        CHECK(drain(broken).done);
+    }
+    // Odrzucony klucz nic nie zapamiętuje; awaria odkłada na dzień tylko grę, na której wystąpiła.
+    CHECK(fresh.query_text("SELECT count(*) FROM art_search").value() == "1");
+}
+
+TEST_CASE("7-5: awaria serwera plikow konczy runde, a pliki przychodza w nastepnej",
+          "[fast][client][media]") {
+    Rig r;
+    auto db = r.client("a.sqlite");
+    r.file_status = 503;
+    auto sync = r.sync(db);
+    REQUIRE(sync.begin().value());
+    CHECK(drain(sync).done);
+    CHECK(r.files == 1);
+    r.file_status = 200;
+    auto next = r.sync(db);
+    REQUIRE(next.begin().value());
+    CHECK(drain(next).done);
+    CHECK(app::ArtSync::pictures(db, api::MediaKind::cover).value().size() == 1);
+}
+
+TEST_CASE("7-5: reczny wybor wygrywa z automatycznym", "[fast][client][media]") {
+    Rig r;
+    auto db = r.client("a.sqlite");
+    using P = api::ArtProvider;
+    const api::ArtChoiceReport choices{
+        {{"gog:2", api::MediaKind::cover, false, P::steamgriddb, "grid/auto.png", false},
+         {"gog:2", api::MediaKind::cover, false, P::steamgriddb, "grid/moja.png", true}}};
+    REQUIRE(
+        r.session.send(net::Request{bhttp::verb::put, "/api/v1/me/art-choices", api::to_json(choices), {}})
+            .value()
+            .result_int() == 204);
+    auto sync = r.sync(db, false);
+    REQUIRE(sync.begin().value());
+    CHECK(drain(sync).done);
+    CHECK(r.files == 1);  // automatyczna nie jest potrzebna
+    CHECK(app::ArtSync::pictures(db, api::MediaKind::cover).value().at("gog:2").manual);
+}

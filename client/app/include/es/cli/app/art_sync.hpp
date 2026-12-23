@@ -1,0 +1,91 @@
+#pragma once
+
+// Grafiki od dostawców (7-5, ADR 0020): wybory z serwera (`/me/art-choices`), pobranie wybranych plików przez
+// `es-imgdec` do `data/images` i wyszukanie brakujących u dostawców, do których gracz podał klucz. Praca
+// małymi krokami, najwyżej jedno zapytanie na krok; przerwana wznawia się z bazy. Grafika sklepu zostaje,
+// dopóki gracz nie wybierze innej.
+
+#include "es/cli/app/art_provider.hpp"
+#include "es/cli/app/enrollment.hpp"
+#include "es/db/sqlite.hpp"
+#include "es/imgdec/image_decoder.hpp"
+
+#include <chrono>
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <optional>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace es::cli::app {
+
+class ArtSync {
+public:
+    using Decode = std::function<imgdec::MediaResult<imgdec::ReencodedImage>(std::span<const std::uint8_t>,
+                                                                             const imgdec::DecodeRequest&)>;
+    struct Options {
+        std::vector<ArtProviderClient> providers;  // kolejność = pierwszeństwo
+        ArtSend download;                          // pliki; bez kluczy
+        Decode decode;
+        std::function<std::int64_t()> now;  // ms UTC
+    };
+    ArtSync(Session& session, db::Database& db, std::filesystem::path dir, Options options)
+        : session_(&session), db_(&db), dir_(std::move(dir)), options_(std::move(options)) {}
+
+    // Zmiany z serwera i kolejka pracy. false = nic do zrobienia.
+    [[nodiscard]] ClientResult<bool> begin();
+
+    struct Progress {
+        bool done = false;
+        std::optional<api::ArtProvider> rejected;  // dostawca odrzucił klucz; praca idzie dalej bez niego
+        std::chrono::seconds wait{0};              // limit dostawcy: następny krok dopiero po tym czasie
+    };
+    [[nodiscard]] ClientResult<Progress> next();
+
+    // Pliki do pobrania na starcie i gry do sprawdzenia.
+    [[nodiscard]] std::size_t position() const noexcept { return files_ + at_; }
+    [[nodiscard]] std::size_t total() const noexcept { return files_total_ + queue_.size(); }
+    [[nodiscard]] std::size_t downloaded() const noexcept { return downloaded_; }
+
+    struct Picture {
+        std::string sha256;
+        bool manual = false;
+    };
+    // Pobrane statyczne grafiki rodzaju: klucz gry albo platformy → plik w `data/images`.
+    [[nodiscard]] static ClientResult<std::map<std::string, Picture>> pictures(db::Database& db,
+                                                                               api::MediaKind kind);
+
+private:
+    struct Job {
+        std::string target;
+        ArtGame game;
+        std::vector<api::MediaKind> missing;
+        std::size_t provider = 0;
+        std::optional<std::string> id;  // gra u dostawcy; brak = jeszcze nierozpoznana
+        std::size_t kind = 0;
+    };
+    [[nodiscard]] ClientResult<void> pull();
+    [[nodiscard]] ClientResult<void> push();
+    [[nodiscard]] ClientResult<bool> download_one();
+    [[nodiscard]] ClientResult<Progress> search(Job& job);
+    [[nodiscard]] ClientResult<void> mark_searched(const Job& job, std::int64_t again);
+    [[nodiscard]] ClientResult<void> check_files();
+    [[nodiscard]] ClientResult<void> save_choice(const api::ArtChoice& c, bool pending);
+
+    Session* session_;
+    db::Database* db_;
+    std::filesystem::path dir_;
+    Options options_;
+    std::vector<Job> queue_;
+    std::size_t at_ = 0;
+    std::size_t downloaded_ = 0;
+    std::size_t files_ = 0;
+    std::size_t files_total_ = 0;
+    bool files_done_ = false;
+    bool files_blocked_ = false;
+};
+
+}  // namespace es::cli::app
