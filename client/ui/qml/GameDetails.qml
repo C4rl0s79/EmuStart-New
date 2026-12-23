@@ -339,7 +339,8 @@ FocusScope {
             }
             JobBar {
                 width: parent.width
-                visible: page.jobActive || AppState.jobMessage.length > 0
+                // W TV także zadania w tle: pulpit pokazuje je na dole biblioteki.
+                visible: page.jobActive || (AppState.tv && AppState.jobActive) || AppState.jobMessage.length > 0
                 size: page.bodySize
             }
             // Cały opis w wolnym miejscu; dłuższy przewija się strzałkami / padem góra-dół i kółkiem myszy.

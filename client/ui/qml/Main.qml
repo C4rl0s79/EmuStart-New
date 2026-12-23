@@ -61,6 +61,36 @@ Window {
         }
     }
 
+    // TV: co robi program (postęp albo wynik zadania) w prawym górnym rogu. Szczegóły gry mają własny pasek.
+    Rectangle {
+        id: tvJob
+        objectName: "tvJob"
+        readonly property real u: root.height / 1080
+        readonly property bool onScreen: AppState.tv && (AppState.phase === "ready" || AppState.phase === "offline")
+                                         && (root.settingsOpen || root.details === null)
+        visible: onScreen && (AppState.jobActive || (AppState.jobMessage.length > 0 && messageTime.running))
+        anchors.right: parent.right
+        anchors.rightMargin: root.width * 0.05
+        y: root.height * 0.05 + (AppState.phase === "offline" ? 48 * u : 0)  // pod informacją o braku połączenia
+        width: root.width * 0.33
+        height: tvJobBar.implicitHeight + 28 * u
+        radius: 12 * u
+        color: Qt.rgba(Theme.surface.r, Theme.surface.g, Theme.surface.b, 0.9)
+        JobBar {
+            id: tvJobBar
+            x: 18 * tvJob.u
+            y: 14 * tvJob.u
+            width: parent.width - 2 * x
+            size: 24 * tvJob.u
+            wrap: true
+        }
+        Timer { id: messageTime; interval: 15000 }
+        Connections {
+            target: AppState
+            function onJobChanged() { if (AppState.jobMessage.length > 0) messageTime.restart() }
+        }
+    }
+
     Loader {
         id: exitDialog
         objectName: "exitDialog"
