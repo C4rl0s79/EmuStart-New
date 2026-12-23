@@ -5,6 +5,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-7k — własne grafiki dla GOG i „Wszystkie”
+
+Zgłoszenie użytkownika 2026-12-23: GOG nie ma grafiki, a brakujące grafiki miały powstać w ComfyUI. Plan logo platform zostawił tę lukę
+(„GOG i »Wszystkie« bez logo: nazwa”). Zakres zawężony przez użytkownika: tylko GOG, „Wszystkie” i ewentualnie serie.
+
+- Sprawdzone w EmustartNXT: GOG też nie miał pliku logo.
+- GOG i „Wszystkie” dostają ilustracje z ComfyUI w kolorach marki, bez tła, tak jak pozostałe logo w karuzeli. Nazwa jest pod spodem,
+  więc na ilustracji nie ma napisów ani znaku GOG (zasada z `docs/brand-guidelines.md`: model nie rysuje logo).
+- Ilustracja dla serii powstaje teraz, a trafi do programu razem z widokiem serii (7-7b).
+- Pliki leżą w programie, więc działają bez internetu. Własne logo gracza z `data/logos` nadal wygrywa.
+- Prompty i ziarna zapisane w `docs/brand-guidelines.md`.
+- Nie obejmuje: okładek gier (są w trakcie pobierania), logo Pico i Game Pocket Computer ani zmian w istniejących logo.
+
 ### Plan: 7-7j — hero widoczne w całości
 
 Zgłoszenie użytkownika 2026-12-23: hero jest kadrowane, a nikt o to nie prosił.
