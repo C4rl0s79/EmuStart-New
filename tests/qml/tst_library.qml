@@ -409,6 +409,23 @@ TestCase {
         compare(win.visibility, Window.Windowed)
     }
 
+    // 7-7j: szerokie tło w całości, w górnej części ekranu.
+    function test_tv_hero_is_not_cropped() {
+        AppState.tv = true
+        tryVerify(function () { return screen().item.flow !== undefined })
+        win.width = 1920; win.height = 1080
+        var page = screen().item
+        tryVerify(function () { return !page.scrolling })
+        page.settled = {title: "Gra", hero: Samples.shotDir() !== "" ? "file:///" + Samples.shotDir() + "/hero.png" : "qrc:/emustart/hall-backdrop.jpg"}
+        var hero = findChild(page, "hero")
+        tryCompare(hero, "status", Image.Ready)
+        compare(hero.width, page.width)
+        verify(hero.paintedWidth <= hero.width + 1 && hero.paintedHeight <= hero.height + 1)
+        tryCompare(hero, "opacity", 1)
+        if (Samples.shotDir() !== "") { wait(300); grabImage(win.contentItem).save(Samples.shotDir() + "/tv_hero.png") }
+        AppState.tv = false
+    }
+
     // 6b-21: menu nad grą, której emulator nie ma własnego.
     function test_game_menu_over_everything() {
         AppState.tv = true
