@@ -127,6 +127,7 @@ std::expected<Answer, ArtFail> look_up(const ArtSend& send, const std::set<std::
     for (const std::string& l : lookups) {
         values += l + " ";
     }
+    // sql-lint-allow: zapytanie do Wikidaty; wartości sprawdzone w by_slug i by_steam
     const auto links =
         ask(send, "SELECT DISTINCT ?i ?k ?p ?s ?n WHERE { VALUES (?i ?k) { " + values +
                       "} VALUES ?p { wdt:P179 wdt:P1434 wdt:P8345 } ?g ?i ?k; ?p ?s. ?s wdt:P31 ?t." +
@@ -150,6 +151,7 @@ std::expected<Answer, ArtFail> look_up(const ArtSend& send, const std::set<std::
     for (const std::string& s : start) {
         from += "wd:" + s + " ";
     }
+    // sql-lint-allow: zapytanie do Wikidaty; numery sprawdzone w entity
     const auto above =
         ask(send, "SELECT DISTINCT ?a ?s ?n WHERE { VALUES ?f { " + from +
                       "} VALUES ?p { wdt:P179 wdt:P361 wdt:P8345 } ?f (wdt:P179|wdt:P361|wdt:P8345)* ?a. "

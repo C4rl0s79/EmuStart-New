@@ -694,7 +694,7 @@ TEST_CASE("Migracje krawedzie: migrate() odrzuca wersje o jeden wyzsza niz kod, 
     REQUIRE(latest_version(server_migrations()) == 26);  // literał niżej = najnowsza + 1
     REQUIRE(exec_ok(*db, "PRAGMA user_version = 27"));
     CHECK(code_of(migrate(*db, server_migrations())) == DbErrc::schema_too_new);
-    CHECK(version_of(*db) == 26);
+    CHECK(version_of(*db) == 27);
     auto same = Database::open_memory();
     REQUIRE(same.has_value());
     REQUIRE(migrate(*same, server_migrations()).has_value());

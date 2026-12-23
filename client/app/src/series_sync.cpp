@@ -100,11 +100,11 @@ ClientResult<void> SeriesSync::pull() {
                 });
             // Grę rozpoznał już inny komputer.
             if (r && !e.manual && e.series && !e.target.starts_with(api::kSeriesTarget)) {
-                const bool none = e.series->empty() && e.groups.empty();
+                const std::int64_t again = e.series->empty() && e.groups.empty() ? now_() + kSearchAgain : 0;
                 r = detail::write_row(
                     *db_,
                     db::Sql("INSERT OR IGNORE INTO series_search(game, retry_at) VALUES(?1, nullif(?2, 0))"),
-                    [&](detail::Bind& b) { b.text(e.target).num(none ? now_() + kSearchAgain : 0); });
+                    [&](detail::Bind& b) { b.text(e.target).num(again); });
             }
             if (!r) {
                 return from_db(r.error());
