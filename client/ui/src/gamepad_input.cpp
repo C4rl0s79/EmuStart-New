@@ -93,6 +93,8 @@ int GamepadInput::key_of(PadAction action) noexcept {
             return Qt::Key_ZoomIn;
         case PadAction::options:
             return Qt::Key_F2;
+        case PadAction::preview:
+            return Qt::Key_F3;
     }
     return 0;
 }

@@ -225,7 +225,7 @@ jobs:
         run: |
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
           foreach ($exe in 'paczka\serwer\es-server.exe', 'paczka\serwer\es-admin.exe', 'paczka\klient\es-client.exe', 'paczka\klient\es-elevate.exe') {
-            & $exe --version
+            & $exe --version | Out-Host  # potok: PowerShell czeka też na program okienkowy
             if ($LASTEXITCODE -ne 0) { throw "$exe --version: kod $LASTEXITCODE" }
           }
           foreach ($dll in 'vcruntime140.dll', 'msvcp140.dll', 'Qt6Core.dll', 'Qt6Gui.dll', 'Qt6Quick.dll') {

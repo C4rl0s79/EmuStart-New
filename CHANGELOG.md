@@ -5,6 +5,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-7d — wybór grafiki jednym naciśnięciem
+
+Zgłoszenie użytkownika: ponowne pokazywanie grafiki na pełnym ekranie to zbędny krok.
+
+- A, Enter albo kliknięcie grafiki od razu ją wybiera i zamyka okno; okno otwiera się z zaznaczoną pierwszą grafiką.
+- Pełny ekran z powiększaniem tylko na życzenie: Y, F3 albo prawy przycisk myszy.
+- Klient i panel bez dodatkowego czarnego okna konsoli (zamknięcie go zamykało program). Serwer zostaje programem konsolowym.
+- Nie obejmuje: zmiany sposobu zapisu wyboru.
+
 ### Plan: 7-7c — BIOS-y nie są grami
 
 Zgłoszenie użytkownika. Sprawdzone: stary EmuStart zawsze ukrywał BIOS-y automatów (przeniesione w 6b-10c), a BIOS-y konsol przełącznikiem
