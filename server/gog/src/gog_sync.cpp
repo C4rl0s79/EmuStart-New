@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <future>
 #include <map>
+#include <span>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -43,8 +44,9 @@ constexpr int kManualCheckPriority = 1;
 constexpr int kDownloadCheckPriority = 2;
 constexpr std::size_t kPlanParallelDepots = 4;
 
-std::optional<std::map<crypto::Md5Digest, std::uint64_t>> fetch_v2_plan_chunks(const GogTransport& cdn,
-                                                                               const std::string& meta_url) {
+std::optional<std::map<crypto::Md5Digest, std::uint64_t>> fetch_v2_plan_chunks(
+    const GogTransport& cdn, const std::string& meta_url, std::string_view pid,
+    std::span<const std::string> dlcs) {
     const auto fetch = [&](const std::string& url) -> std::optional<std::string> {
         net::PublicRequest req;
         req.method = boost::beast::http::verb::get;
@@ -71,11 +73,10 @@ std::optional<std::map<crypto::Md5Digest, std::uint64_t>> fetch_v2_plan_chunks(c
         return std::nullopt;
     }
     std::vector<std::string> urls;
-    urls.reserve(meta->depots.size());
-    for (const MetaDepot& d : meta->depots) {
-        if (d.manifest.size() == 32) {
-            urls.push_back(std::string(kMetaPrefix) + d.manifest.substr(0, 2) + "/" +
-                           d.manifest.substr(2, 2) + "/" + d.manifest);
+    for (const MetaDepot& d : owned_depots(*meta, pid, dlcs)) {
+        const std::string& m = d.manifest;
+        if (m.size() == 32) {
+            urls.push_back(std::string(kManifestBase) + m.substr(0, 2) + "/" + m.substr(2, 2) + "/" + m);
         }
     }
     std::map<crypto::Md5Digest, std::uint64_t> chunks;
@@ -122,7 +123,7 @@ std::optional<std::map<crypto::Md5Digest, std::uint64_t>> fetch_v2_plan_chunks(c
 }
 
 std::optional<std::int64_t> fetch_v1_plan_bytes(const GogTransport& cdn, const std::string& repo_link,
-                                                std::string_view pid) {
+                                                std::string_view pid, std::span<const std::string> dlcs) {
     if (!cdn || repo_link.empty()) {
         return std::nullopt;
     }
@@ -157,7 +158,7 @@ std::optional<std::int64_t> fetch_v1_plan_bytes(const GogTransport& cdn, const s
     }
     std::int64_t total = 0;
     std::set<std::string> seen_paths;
-    for (const auto& depot : meta->depots) {
+    for (const MetaDepot& depot : owned_depots(*meta, pid, dlcs)) {
         const auto it = v1->manifests.find(depot.manifest);
         if (it == v1->manifests.end() || it->second.empty()) {
             continue;
@@ -512,8 +513,12 @@ app::JobStep GogSync::check_game(const std::string& pid, std::int64_t now,
     }
     const auto meta_url =
         picked != nullptr && picked->generation == 2 ? v2_meta_url(picked->link) : std::nullopt;
+    const auto dlcs = store_.owned_dlcs();
+    if (!dlcs) {
+        return retry("baza: " + dlcs.error().message);
+    }
     if (meta_url && cdn_transport_) {
-        const auto plan_chunks = fetch_v2_plan_chunks(cdn_transport_, *meta_url);
+        const auto plan_chunks = fetch_v2_plan_chunks(cdn_transport_, *meta_url, pid, *dlcs);
         if (plan_chunks) {
             std::int64_t dl_bytes = 0;
             std::int64_t reused_bytes = 0;
@@ -543,7 +548,7 @@ app::JobStep GogSync::check_game(const std::string& pid, std::int64_t now,
             }
         }
     } else if (picked != nullptr && picked->generation == 1 && !picked->link.empty() && cdn_transport_) {
-        if (const auto total_bytes = fetch_v1_plan_bytes(cdn_transport_, picked->link, pid)) {
+        if (const auto total_bytes = fetch_v1_plan_bytes(cdn_transport_, picked->link, pid, *dlcs)) {
             // Ta sama reguła co stan „aktualna” (`GogStore::games`): bieżący build bez stanu `new` (naprawa).
             const auto waiting = store_.new_build(pid);
             if (!waiting) {

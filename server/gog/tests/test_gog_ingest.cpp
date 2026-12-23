@@ -1202,6 +1202,32 @@ TEST_CASE("GogSync v1: sprawdzenie pobranej gry nie wraca do pelnego rozmiaru do
     CHECK(plan() == "calosc");
 }
 
+TEST_CASE("GogSync v2: pobrana gra z nieposiadanym DLC nie ma nic do pobrania", "[fast][gog][ingest]") {
+    Fixture f;  // DLC 30 w buildzie, nieposiadane
+    f.login();
+    const auto id = f.start();
+    f.drain();
+    REQUIRE(f.job(id).state == ServerJobState::completed);
+    GogSync sync{f.db, f.auth, f.api, f.jobs, [&f] { return f.clock; }};
+    sync.set_cdn_transport([&f](const es::net::PublicRequest& r) -> es::net::NetResult<es::net::Response> {
+        const auto it = f.cdn.find(r.url);
+        return it == f.cdn.end() ? reply(404, "{}") : reply(200, it->second);
+    });
+    f.executor.on(ServerJobKind::gog_check, [&sync](es::srv::app::JobContext& c) { return sync.check(c); });
+    const auto plan = [&f] {
+        REQUIRE(f.jobs.enqueue(ServerJobKind::gog_check, kPid, 0, f.clock, f.clock).has_value());
+        f.drain();
+        return f.col(
+            "SELECT plan_download_bytes || '/' || (plan_total_bytes > 0) FROM gog_products WHERE product_id "
+            "= "
+            "'10'");
+    };
+    CHECK(plan() == "0/1");
+    // Kupione DLC: dopiero teraz jest co pobrać.
+    f.exec("UPDATE gog_products SET owned = 1 WHERE product_id = '30'");
+    CHECK(plan() == std::to_string(f.e.z.size()) + "/1");
+}
+
 TEST_CASE("GogIngest v1: zly MD5 pliku, CDN bez 206, wznowienie z zapisanej paczki",
           "[fast][gog][ingest][v1]") {
     SECTION("MD5 pliku z main.bin niezgodny z manifestem: blad zadania") {

@@ -484,11 +484,8 @@ JobStep GogIngest::start(app::JobContext& ctx, const std::string& pid) {
             f.what = "meta buildu";
             return f;
         }
-        for (const MetaDepot& d : meta->depots) {
-            const bool mine = d.product_id == pid || std::ranges::binary_search(*dlcs, d.product_id);
-            if (mine && std::ranges::find(f.depots, d.manifest) == f.depots.end()) {
-                f.depots.push_back(d.manifest);
-            }
+        for (MetaDepot& d : owned_depots(*meta, pid, *dlcs)) {
+            f.depots.push_back(std::move(d.manifest));
         }
         if (repo) {
             for (const std::string& id : f.depots) {

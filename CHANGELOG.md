@@ -5,6 +5,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: „Do pobrania” bez nieposiadanych DLC (2026-12-23)
+
+Zgłoszenie użytkownika: gra „aktualna” ma niezerowe „do pobrania” (np. Baldur's Gate: EE 1,6 GB). `gog_check` liczył
+wszystkie depoty buildu, a pobieranie tylko grę i posiadane DLC. Wspólna reguła `owned_depots` dla pobierania i planu v1/v2.
+Bez zmian w tym, co jest pobierane; stare liczby poprawia następne sprawdzenie gry.
+
 ### Plan: dane Google OAuth z pliku JSON (2026-12-23)
 
 Życzenie użytkownika. Panel, „Ustawienia”: przycisk wczytuje plik klienta OAuth z Google Cloud (`installed` albo `web`),
