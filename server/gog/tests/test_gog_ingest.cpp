@@ -630,6 +630,28 @@ TEST_CASE("GogIngest R5-02/R5-03: zle MD5 z CDN, sam http w secure_link, limit d
     CHECK_FALSE(parse_depot_manifest(huge));
 }
 
+TEST_CASE("GogCdn: depoty innych wersji Windows pominiete, jezyk z podkresleniem jako BCP 47",
+          "[fast][gog]") {
+    const auto depot = [](char id, json::array languages, json::array os) {
+        json::object d{
+            {"productId", "7"}, {"manifest", std::string(32, id)}, {"languages", std::move(languages)}};
+        if (!os.empty()) {
+            d["os"] = std::move(os);
+        }
+        return d;
+    };
+    const auto meta = parse_meta(json::value(json::object{
+        {"installDirectory", "Gra"},
+        {"depots", json::array{depot('a', {"zh_Hans", "zh-Hans"}, {}), depot('b', {"*"}, {"winxp"}),
+                               depot('c', {"*"}, {"win10"}), depot('d', {"*"}, {"win8", "win81"}),
+                               depot('e', {"*"}, {"win10", "win7"})}}}));
+    REQUIRE(meta);
+    REQUIRE(meta->depots.size() == 3);
+    CHECK(meta->depots[0].languages == std::vector<std::string>{"zh-Hans"});
+    CHECK(meta->depots[1].manifest == std::string(32, 'c'));
+    CHECK(meta->depots[2].manifest == std::string(32, 'e'));
+}
+
 TEST_CASE("GogIngest: sciezki, SFC bez chunkow, build v1, klucz jednostki", "[fast][gog][ingest]") {
     const auto manifest_of = [](json::object item) {
         return json::value(json::object{{"depot", json::object{{"items", json::array{std::move(item)}}}}});

@@ -5,6 +5,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: audyt całego repozytorium (2026-12-23)
+
+Pełny przegląd po Etapie 6, raport w `docs/security/AUDYT-2026-12-23.md`. Potwierdzone błędy naprawiane u źródła, większe
+zmiany zachowania po decyzji użytkownika. Poprawki w tej gałęzi:
+
+- **A-01:** gra GOG z osobnymi depotami dla wersji Windows (pole `os`) kończyła się błędem „ścieżka powtórzona”, bo wszystkie
+  depoty trafiały do jednej jednostki. `parse_meta` bierze tylko depoty wspólne i dla Windows 10.
+- **A-02:** język zapisany przez GOG jako `zh_Hans` odrzucał całą grę („język spoza BCP 47”). `parse_meta` zamienia `_` na `-`.
+
+**Nie zmieniam:** formatu manifestu, API ani schematu bazy.
+
 ### Plan: 5d-27 — cała baza chunków w pamięci serwera (2026-12-23)
 
 Pomiar po 5d-25: przez ok. 5 minut transakcje trwały 0,0–0,2 s, potem znów 3–6 s. Zwolnienie przyszło po zapisaniu ok.
