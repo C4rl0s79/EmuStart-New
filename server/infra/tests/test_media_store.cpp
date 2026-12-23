@@ -245,7 +245,8 @@ TEST_CASE("MediaStore 7-3: wybor grafik - wspolny i konta, cofniecie, strony, ro
     CHECK(total == 2502);
 }
 
-TEST_CASE("7-7: serie - wspolna i poprawka konta, nieznana gra pominieta, stronami", "[fast][media]") {
+TEST_CASE("7-7c: serie - wspolna i poprawka konta, nadrzedne, nieznana gra pominieta, stronami",
+          "[fast][media]") {
     const testing::TempDir dir;
     auto db = Database::open_memory().value();
     REQUIRE(migrate(db, server_migrations()).has_value());
@@ -255,17 +256,20 @@ TEST_CASE("7-7: serie - wspolna i poprawka konta, nieznana gra pominieta, strona
                   "(2, 'ola', 'x', 'user', 0)")
                 .has_value());
     (void)add_game(db);  // gog:7
-    const api::GameSeries shared{"gog:7", "Yakuza", "Ryu ga Gotoku", 100, false};
-    api::GameSeries mine{"gog:7", "Moja", "", 100, true};
-    REQUIRE(store.save_series(1, {{shared, mine, {"gog:999", "Obca", "", 0, false}}}).has_value());
+    using Names = std::vector<std::string>;
+    const api::GameSeries shared{"gog:7", Names{"Baldur's Gate", "Bhaal"}, {"Forgotten Realms"}, 100, false};
+    const api::GameSeries world{"series:Forgotten Realms", Names{"Dungeons & Dragons"}, {}, 0, false};
+    api::GameSeries mine{"gog:7", Names{"Moja"}, {}, 100, true};
+    REQUIRE(
+        store.save_series(1, {{shared, world, mine, {"gog:999", Names{"Obca"}, {}, 0, false}}}).has_value());
 
     const auto ala = store.series(1, 0).value();
-    CHECK(ala.items == std::vector{shared, mine});
-    CHECK(store.series(2, 0).value().items == std::vector{shared});
-    REQUIRE(store.save_series(1, {{shared, mine}}).has_value());  // to samo: bez zmiany
+    CHECK(ala.items == std::vector{shared, world, mine});
+    CHECK(store.series(2, 0).value().items == std::vector{shared, world});
+    REQUIRE(store.save_series(1, {{shared, world, mine}}).has_value());  // to samo: bez zmiany
     CHECK(store.series(1, ala.rev).value().items.empty());
 
-    mine.series = "";  // bez serii to co innego niż poprawka cofnięta
+    mine.series = Names{};  // bez serii to co innego niż poprawka cofnięta
     REQUIRE(store.save_series(1, {{mine}}).has_value());
     CHECK(store.series(1, ala.rev).value().items == std::vector{mine});
     mine.series.reset();
@@ -273,16 +277,19 @@ TEST_CASE("7-7: serie - wspolna i poprawka konta, nieznana gra pominieta, strona
     CHECK(store.series(1, ala.rev).value().items == std::vector{mine});
 
     REQUIRE(db.execute("DELETE FROM users WHERE id = 1").has_value());
-    CHECK(store.series(1, 0).value().items == std::vector{shared});
+    CHECK(store.series(1, 0).value().items == std::vector{shared, world});
 
-    REQUIRE(db.execute("WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 599) "
-                       "INSERT INTO game_series(user_id, game, name, grp, released) "
-                       "SELECT 0, 'gog:x' || i, 'x', '', 0 FROM n")
+    REQUIRE(db.execute("WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 19998) "
+                       "INSERT INTO game_series(user_id, target, series, grps, released) "
+                       "SELECT 0, 'series:x' || i, '[]', '[]', 0 FROM n")
                 .has_value());
+    // Limit serii: nowa odpada, znana nadal się zmienia, a gry i serie konta mają osobne miejsce.
+    const api::GameSeries known{"series:x1", Names{"Nowa"}, {}, 0, false};
+    const api::GameSeries own{"series:Nowa", Names{}, {}, 0, true};
+    REQUIRE(store.save_series(2, {{{"series:Nowa", Names{}, {}, 0, false}, known, own}}).has_value());
+    CHECK(store.series(2, 20'004).value().items == std::vector{known, own});
     const auto first = store.series(2, 0).value();
     CHECK(first.items.size() == api::kMaxSeriesPage);
     REQUIRE(first.more);
-    const auto rest = store.series(2, first.rev).value();
-    CHECK(rest.items.size() == 101);
-    CHECK_FALSE(rest.more);
+    CHECK_FALSE(store.series(2, 19'900).value().more);
 }

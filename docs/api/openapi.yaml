@@ -677,7 +677,7 @@ paths:
       tags: [media]
       summary: Zmiany serii gier (7-7)
       description: |
-        Serie rozpoznaje klient w IGDB kluczem gracza; serwer trzyma tylko wynik. Poprawka konta (`manual`) jest ważniejsza od
+        Serie rozpoznaje klient w IGDB i Wikidacie; serwer trzyma tylko wynik. Poprawka konta (`manual`) jest ważniejsza od
         wspólnego wyniku automatycznego. Odpowiedź ma ≤ 500 zmian od najstarszej; `more` = pytać dalej z `since` równym `rev`.
       x-es-requires: {auth: bearer}
       x-es-errors: [unauthorized, bad_request, validation_failed, rate_limited]
@@ -704,7 +704,8 @@ paths:
       tags: [media]
       summary: Zapis serii gier (paczka)
       description: >-
-        `manual` = poprawka konta, inaczej wynik wspólny. Bez `series` wpis jest cofany. Gra, której serwer nie zna, jest pomijana.
+        `manual` = poprawka konta, inaczej wynik wspólny. Bez `series` wpis jest cofany. Gra, której serwer nie zna, i nowa seria
+        ponad 20 000 (osobno wspólnych i konta) są pomijane.
       x-es-requires: {auth: bearer}
       x-es-max-body: 262144
       x-es-errors: [unauthorized, bad_request, validation_failed, limit_exceeded, rate_limited]
@@ -2470,13 +2471,18 @@ components:
           items: {$ref: '#/components/schemas/ArtChoice'}
     GameSeries:
       type: object
-      required: [game_id, group, order, manual]
+      required: [target, groups, order, manual]
       additionalProperties: false
-      description: Brak series = wpis cofnięty; pusty napis = gra bez serii.
+      description: >-
+        Serie gry albo, dla `target` = `series:<nazwa>`, jej serie nadrzędne. Brak `series` = wpis cofnięty; pusta lista = bez serii.
+        Nazwy razem z `target` mają najwyżej 800 bajtów. Seria nie jest swoją nadrzędną i nie ma `groups`.
       properties:
-        game_id: {$ref: '#/components/schemas/GameKey'}
-        series: {type: string, maxLength: 256}
-        group: {type: string, maxLength: 256, description: 'Franczyza; tylko opisuje grupę serii.'}
+        target:
+          oneOf:
+            - {$ref: '#/components/schemas/GameKey'}
+            - {type: string, pattern: '^series:.+$', maxLength: 263}
+        series: {type: array, maxItems: 8, items: {type: string, minLength: 1, maxLength: 256}}
+        groups: {type: array, maxItems: 8, items: {type: string, minLength: 1, maxLength: 256}, description: 'Światy i marki gry.'}
         order: {type: integer, format: int64, minimum: -100000000000, maximum: 100000000000, description: 'Premiera w sekundach UTC; remake i port mają datę oryginału, 0 = nieznana.'}
         manual: {type: boolean}
     GameSeriesPage:

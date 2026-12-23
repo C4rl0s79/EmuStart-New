@@ -78,10 +78,12 @@ art_choice(rev INTEGER PK AUTOINCREMENT, user_id NOT NULL,      -- 0 = wspólny 
            target TEXT NOT NULL,                            -- klucz gry albo sys:<id>
            kind TEXT, animated INTEGER, provider TEXT NULL, -- ArtProvider; NULL = wybór cofnięty
            ref TEXT NOT NULL, UNIQUE(target, kind, animated, user_id))   -- 7-3, ADR 0020
-game_series(rev INTEGER PK AUTOINCREMENT, user_id NOT NULL,     -- 0 = wspólny wynik z IGDB; usuwa wyzwalacz users_delete_series
-            game TEXT NOT NULL, name TEXT NULL,                 -- klucz gry; NULL = wpis cofnięty, '' = bez serii
-            grp TEXT NOT NULL, released INTEGER NOT NULL,       -- franczyza; premiera oryginału, sekundy UTC
-            UNIQUE(game, user_id))                              -- 7-7
+game_series(rev INTEGER PK AUTOINCREMENT, user_id NOT NULL,     -- 0 = wspólny wynik automatyczny; usuwa wyzwalacz users_delete_series
+            target TEXT NOT NULL,                               -- klucz gry albo series:<nazwa>
+            series TEXT NULL,                                   -- tablica JSON; NULL = wpis cofnięty, [] = bez serii (nadrzędnych)
+            grps TEXT NOT NULL,                                 -- tablica JSON: światy i marki gry
+            released INTEGER NOT NULL,                          -- premiera oryginału, sekundy UTC
+            UNIQUE(target, user_id))                            -- 7-7c; najwyżej 20 000 serii na user_id
 user_media_choice(user_id → users ON DELETE CASCADE, game_id → games, kind TEXT, media_id → media,
                   PK(user_id, game_id, kind)) WITHOUT ROWID            -- ADR 0020
 change_log(rev INTEGER PK AUTOINCREMENT, entity TEXT, entity_id INTEGER, op TEXT,

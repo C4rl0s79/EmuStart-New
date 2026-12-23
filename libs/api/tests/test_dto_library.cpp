@@ -255,31 +255,40 @@ TEST_CASE("DTO round-trip: RuntimeResolution, RuntimeSet i wybor emulatora", "[f
         parse_emulator_choice_request(R"({"choice":{"emulator":"../x","channel":"stable"}})").has_value());
 }
 
-TEST_CASE("DTO 7-7: serie gier - round-trip i odrzucenia", "[fast][dto][media]") {
+TEST_CASE("DTO 7-7c: serie gier i serie nadrzedne - round-trip i odrzucenia", "[fast][dto][media]") {
+    using Names = std::vector<std::string>;
     GameSeriesPage page;
     page.rev = 3;
-    page.items.push_back({"gog:3", "Pok\xC3\xA9mon", "Nintendo", -86400, false});
-    page.items.push_back({"steam:4", "", "", 0, true});            // gracz: bez serii
-    page.items.push_back({"steam:5", std::nullopt, "", 0, true});  // poprawka cofnięta
+    page.items.push_back({"gog:3", Names{"Pok\xC3\xA9mon", "Druga"}, {"Nintendo"}, -86400, false});
+    page.items.push_back({"series:Baldur's Gate", Names{"Forgotten Realms"}, {}, 0, false});
+    page.items.push_back({"steam:4", Names{}, {}, 0, true});       // gracz: bez serii
+    page.items.push_back({"steam:5", std::nullopt, {}, 0, true});  // poprawka cofnięta
     CHECK(parse_game_series_page(to_json(page)).value() == page);
 
     const auto accepts = [](const GameSeries& g) {
         return parse_game_series_report(to_json(GameSeriesReport{{g}})).has_value();
     };
-    CHECK(accepts({"gog:3", "Yakuza", "", 1, false}));
-    CHECK_FALSE(accepts({"sys:snes", "Yakuza", "", 1, false}));
-    CHECK_FALSE(accepts({"gog:3", "a\nb", "", 1, false}));
-    CHECK_FALSE(accepts({"gog:3", std::string(257, 'a'), "", 1, false}));
-    CHECK_FALSE(accepts({"gog:3", std::string(401, 'a'), "", 1, false}));
-    GameSeriesPage full;  // najdłuższe nazwy, z podwojeniem przez ucieczki JSON
-    full.items.assign(500, {"gog:3", std::string(256, '"'), std::string(256, '"'), 0, true});
+    CHECK(accepts({"gog:3", Names{"Yakuza"}, {}, 1, false}));
+    CHECK_FALSE(accepts({"sys:snes", Names{"Yakuza"}, {}, 1, false}));
+    CHECK_FALSE(accepts({"series:", Names{"Yakuza"}, {}, 1, false}));
+    CHECK_FALSE(accepts({"series:Yakuza", Names{"Yakuza"}, {}, 1, false}));
+    CHECK_FALSE(accepts({"series:Yakuza", Names{}, {"Sega"}, 1, false}));
+    CHECK_FALSE(accepts({"gog:3", Names{"a\nb"}, {}, 1, false}));
+    CHECK_FALSE(accepts({"gog:3", Names{""}, {}, 1, false}));
+    CHECK_FALSE(accepts({"gog:3", Names{std::string(257, 'a')}, {}, 1, false}));
+    CHECK_FALSE(accepts({"gog:3", Names(9, "a"), {}, 1, false}));
+    CHECK_FALSE(accepts({"gog:3", Names(4, std::string(200, 'a')), {}, 1, false}));
+    CHECK_FALSE(accepts({"gog:3", Names{"a"}, {}, 100'000'000'001, false}));
+    GameSeriesPage full;  // najwięcej bajtów, z podwojeniem przez ucieczki JSON
+    full.items.assign(500,
+                      {"gog:3", Names(8, std::string(49, '"')), Names(8, std::string(49, '"')), 0, true});
     CHECK(to_json(full).size() < kMaxResponseBody);
     CHECK(parse_game_series_page(to_json(full)).has_value());
-    CHECK_FALSE(accepts({"gog:3", "a", "", 100'000'000'001, false}));
     CHECK_FALSE(parse_game_series_report(R"({"items":[]})").has_value());
-    CHECK_FALSE(parse_game_series_report(
-                    to_json(GameSeriesReport{std::vector<GameSeries>(101, {"gog:3", "a", "", 0, false})}))
-                    .has_value());
+    GameSeriesReport report{std::vector<GameSeries>(100, full.items.front())};
+    CHECK(parse_game_series_report(to_json(report)).has_value());
+    report.items.push_back(full.items.front());
+    CHECK_FALSE(parse_game_series_report(to_json(report)).has_value());
 }
 
 TEST_CASE("DTO 7-3: wybor grafik - round-trip i odrzucenia", "[fast][dto][media]") {
