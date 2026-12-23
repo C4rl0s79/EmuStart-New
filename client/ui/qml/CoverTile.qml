@@ -1,7 +1,7 @@
 import QtQuick
 
-// Kafelek okładki (plakat 3:4): obraz z lokalnej kopii (`image://es/<sha256>`), a bez niego albo przy błędzie
-// odczytu tytuł na Igliwiu. Fokus = obrys Świetlika i lekkie powiększenie (tylko transformacja).
+// Kafelek okładki (pole 3:4, okładka zawsze w całości i w swoich proporcjach): obraz z lokalnej kopii
+// (`image://es/<sha256>`), a bez niego albo przy błędzie odczytu tytuł na Igliwiu. Fokus = obrys Świetlika i lekkie powiększenie (tylko transformacja).
 Rectangle {
     id: tile
 
@@ -13,9 +13,10 @@ Rectangle {
 
     radius: width * 0.06
     antialiasing: true
-    color: Theme.surface
+    color: art.visible ? "transparent" : Theme.surface
     border.color: focused ? Theme.focusRing : Theme.surfaceRaised
-    border.width: focused ? Math.max(3, width * 0.025) : 1
+    border.width: art.visible ? 0 : frame
+    readonly property real frame: focused ? Math.max(3, width * 0.025) : 1
     scale: focused ? 1.06 : 1.0
     Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
 
@@ -23,15 +24,26 @@ Rectangle {
         id: art
         objectName: "coverArt"
         anchors.fill: parent
-        anchors.margins: tile.border.width
+        anchors.margins: tile.frame
         source: tile.cover
         visible: status === Image.Ready
         asynchronous: true
         cache: true
-        fillMode: Image.PreserveAspectCrop
+        fillMode: Image.PreserveAspectFit
+        verticalAlignment: Image.AlignBottom
         // Rozmiar dekodowania od kafelka, nie od ramki fokusu: zmiana fokusu nie wczytuje obrazu od nowa (miganie).
         sourceSize.width: Math.ceil(tile.width)
         sourceSize.height: Math.ceil(tile.height)
+    }
+    Rectangle {  // ramka na brzegu okładki, nie pola
+        visible: art.visible
+        anchors.bottom: parent.bottom
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: art.paintedWidth + 2 * tile.frame
+        height: art.paintedHeight + 2 * tile.frame
+        color: "transparent"
+        border.color: tile.border.color
+        border.width: tile.frame
     }
 
     Text {

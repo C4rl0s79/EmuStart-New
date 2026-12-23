@@ -9,6 +9,7 @@
 
 #include <chrono>
 #include <expected>
+#include <filesystem>
 #include <functional>
 #include <optional>
 #include <string>
@@ -25,7 +26,11 @@ struct ArtGame {
     std::string title;
     std::optional<int> year;
     std::string steam_app;  // numer w Steam: dopasowanie bez porównywania tytułów
+    std::string system{};   // platforma gry z ROM-u („snes”)
 };
+// Gra z klucza biblioteki: „steam:<numer>”, „emu:<platforma>:<skrót>”.
+[[nodiscard]] ArtGame art_game(std::string_view game_id, std::string title, std::optional<int> year);
+
 struct ArtCandidate {
     std::string id;  // numer gry u dostawcy
     std::string title;
@@ -70,7 +75,7 @@ struct ArtProviderClient {
     // Numer gry u dostawcy; nullopt = dostawca jej nie ma albo dopasowanie nie jest pewne.
     std::function<std::expected<std::optional<std::string>, ArtFail>(const ArtGame&)> identify;
     // Gry o podobnym tytule, do wyboru przez gracza.
-    std::function<std::expected<std::vector<ArtCandidate>, ArtFail>(const std::string& term)> search;
+    std::function<std::expected<std::vector<ArtCandidate>, ArtFail>(const ArtGame&)> search;
     // Strona grafik, od najlepszej.
     std::function<std::expected<ArtPage, ArtFail>(const std::string& id, const ArtAsk&)> art;
 };
@@ -78,8 +83,11 @@ struct ArtProviderClient {
 [[nodiscard]] ArtProviderClient steamgriddb(const storage::SecretValue& key, const ArtSend& send);
 
 // Dostawcy, do których gracz ma klucz, w kolejności szukania (ADR 0020).
-[[nodiscard]] std::vector<ArtProviderClient> art_providers(const storage::SecretStore& keys,
-                                                           const ArtSend& send);
+// Libretro nie wymaga klucza i jest zawsze ostatni. `lists` = katalog list plików Libretro.
+[[nodiscard]] std::vector<ArtProviderClient> art_providers(const storage::SecretStore* keys,
+                                                           const ArtSend& send,
+                                                           const std::filesystem::path& lists);
+[[nodiscard]] std::string_view art_label(api::ArtProvider provider);
 
 // Adres pliku u dostawcy; nullopt = tego dostawcy ta wersja programu jeszcze nie obsługuje.
 [[nodiscard]] std::optional<std::string> art_url(api::ArtProvider provider, std::string_view ref);

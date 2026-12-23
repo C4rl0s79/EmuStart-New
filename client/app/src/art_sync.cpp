@@ -240,13 +240,9 @@ ClientResult<bool> ArtSync::begin() {
             if (job.missing.empty()) {
                 continue;
             }
-            job.game.title = s->column_text(1);
-            if (job.target.starts_with("steam:")) {
-                job.game.steam_app = job.target.substr(6);
-            }
-            if (const auto year = s->column_int(2); year > 0) {
-                job.game.year = static_cast<int>(year);
-            }
+            const auto year = s->column_int(2);
+            job.game = art_game(job.target, s->column_text(1),
+                                year > 0 ? std::optional(static_cast<int>(year)) : std::nullopt);
             queue_.push_back(std::move(job));
         }
     }
