@@ -723,6 +723,57 @@ paths:
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
 
+  /me/collections:
+    get:
+      operationId: getCollections
+      tags: [media]
+      summary: Zmiany kolekcji gracza (7-7b)
+      description: |
+        Wpis mówi, czy gra należy do kolekcji o tej nazwie. Kolekcja bez gier nie istnieje.
+        Odpowiedź ma ≤ 500 zmian od najstarszej; `more` = pytać dalej z `since` równym `rev`.
+      x-es-requires: {auth: bearer}
+      x-es-errors: [unauthorized, bad_request, validation_failed, rate_limited]
+      parameters:
+        - name: since
+          in: query
+          required: false
+          schema: {type: integer, format: int64, minimum: 0, default: 0}
+      responses:
+        '200':
+          description: OK
+          headers:
+            Cache-Control: {$ref: '#/components/headers/CacheControlNoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CollectionPage'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+    put:
+      operationId: putCollections
+      tags: [media]
+      summary: Zapis kolekcji gracza (paczka)
+      description: >-
+        Nowe wpisy ponad 500 kolekcji albo 100 000 wpisów konta są pomijane.
+      x-es-requires: {auth: bearer}
+      x-es-max-body: 262144
+      x-es-errors: [unauthorized, bad_request, validation_failed, limit_exceeded, rate_limited]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CollectionReport'}
+      responses:
+        '204': {description: Zapisano.}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
   /me/media-plan:
     get:
       operationId: getMediaPlan
@@ -2506,6 +2557,35 @@ components:
           minItems: 1
           maxItems: 100
           items: {$ref: '#/components/schemas/GameSeries'}
+    CollectionEntry:
+      type: object
+      required: [name, game, member]
+      additionalProperties: false
+      properties:
+        name: {type: string, minLength: 1, maxLength: 120}
+        game: {$ref: '#/components/schemas/GameKey'}
+        member: {type: boolean, description: 'false = gra usunięta z kolekcji.'}
+    CollectionPage:
+      type: object
+      required: [items, rev, more]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 500
+          items: {$ref: '#/components/schemas/CollectionEntry'}
+        rev: {type: integer, format: int64, minimum: 0}
+        more: {type: boolean}
+    CollectionReport:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items: {$ref: '#/components/schemas/CollectionEntry'}
     MediaPlanPage:
       type: object
       required: [items, next_cursor]

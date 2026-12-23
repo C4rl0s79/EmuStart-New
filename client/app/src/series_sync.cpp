@@ -67,6 +67,42 @@ db::DbResult<void> store(db::Database& db, const api::GameSeries& e, bool keep) 
 
 }  // namespace
 
+ClientResult<std::vector<api::GameSeries>> load_series(db::Database& db) {
+    auto s = db.prepare(
+        "SELECT target, series, grps, released, manual FROM series s WHERE series IS NOT NULL AND (manual = 1 "
+        "OR NOT EXISTS(SELECT 1 FROM series m WHERE m.target = s.target AND m.manual = 1 AND m.series IS NOT "
+        "NULL))");
+    if (!s) {
+        return from_db(s.error());
+    }
+    std::vector<api::GameSeries> out;
+    for (;;) {
+        auto row = s->step();
+        if (!row) {
+            return from_db(row.error());
+        }
+        if (!*row) {
+            return out;
+        }
+        out.push_back({s->column_text(0), from_text(s->column_text(1)), from_text(s->column_text(2)),
+                       s->column_int(3), s->column_int(4) != 0});
+    }
+}
+
+ClientResult<void> set_series(db::Database& db, const std::string& game,
+                              const std::optional<std::vector<std::string>>& series) {
+    if (auto r = detail::write_row(
+            db,
+            db::Sql("INSERT OR REPLACE INTO series(target, manual, series, grps, released, pending) VALUES(?1, "
+                    "1, nullif(?2, ''), '[]', coalesce((SELECT released FROM series WHERE target = ?1 AND "
+                    "manual = 0), 0), 1)"),
+            [&](detail::Bind& b) { b.text(game).text(series ? to_text(*series) : ""); });
+        !r) {
+        return from_db(r.error());
+    }
+    return {};
+}
+
 ClientResult<void> SeriesSync::pull() {
     for (;;) {
         auto rev = db_->query_text("SELECT value FROM meta WHERE key = 'series_rev'");

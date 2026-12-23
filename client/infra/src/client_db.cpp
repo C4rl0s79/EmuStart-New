@@ -12,12 +12,13 @@ namespace es::cli::infra {
 
 namespace {
 
-constexpr std::array<db::Migration, 5> kMigrations{{
+constexpr std::array<db::Migration, 6> kMigrations{{
     {1, "schemat_klienta", &client_schema_0001_script},
     {2, "klucze_gier", &client_schema_0002_script},
     {3, "grafiki_dostawcow", &client_schema_0003_script},
     {4, "filtry_biblioteki", &client_schema_0004_script},
     {5, "serie_gier", &client_schema_0005_script},
+    {6, "kolekcje", &client_schema_0006_script},
 }};
 
 template <class T>
@@ -184,6 +185,15 @@ CREATE TABLE series(target TEXT, manual INTEGER, series TEXT, grps TEXT NOT NULL
   pending INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(target, manual)) WITHOUT ROWID;
 CREATE INDEX series_pending ON series(pending) WHERE pending = 1;
 CREATE TABLE series_search(game TEXT PRIMARY KEY, retry_at INTEGER) WITHOUT ROWID;
+)sql";
+}
+
+// 7-7b: kopia `/me/collections`; `pending` = zmiana z tego urządzenia czeka na wysłanie.
+std::string client_schema_0006_script() {
+    return R"sql(
+CREATE TABLE collections(name TEXT, game TEXT, member INTEGER NOT NULL, pending INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(name, game)) WITHOUT ROWID;
+CREATE INDEX collections_pending ON collections(pending) WHERE pending = 1;
 )sql";
 }
 

@@ -536,6 +536,31 @@ struct GameSeriesReport {
 [[nodiscard]] bool valid_series_entry(
     const GameSeries& v) noexcept;  // rozmiar, seria nie jest swoją nadrzędną
 
+inline constexpr std::size_t kMaxCollectionPage = 500;    // CollectionPage.items
+inline constexpr std::size_t kMaxCollectionReport = 100;  // CollectionReport.items
+
+// Kolekcja gracza (7-7b) to zbiór wpisów „gra należy / nie należy”, więc dwa urządzenia nie kasują sobie zmian.
+struct CollectionEntry {
+    std::string name;
+    std::string game;  // klucz gry
+    bool member = false;
+
+    friend bool operator==(const CollectionEntry&, const CollectionEntry&) = default;
+};
+struct CollectionPage {
+    std::vector<CollectionEntry> items;  // zmiany po `since`, od najstarszej
+    std::int64_t rev = 0;                // następne `since`
+    bool more = false;
+
+    friend bool operator==(const CollectionPage&, const CollectionPage&) = default;
+};
+struct CollectionReport {
+    std::vector<CollectionEntry> items;  // 1–100
+
+    friend bool operator==(const CollectionReport&, const CollectionReport&) = default;
+};
+[[nodiscard]] bool valid_collection_name(std::string_view s) noexcept;
+
 // ------------------------------------------------------------------------------------------ sesje gry
 inline constexpr std::size_t kMaxPlaySessions = 100;  // PlaySessionsRequest.sessions
 
@@ -1147,6 +1172,10 @@ struct Problem {
 [[nodiscard]] ParseResult<GameSeriesReport> parse_game_series_report(std::string_view body) noexcept;
 [[nodiscard]] std::string to_json(const GameSeriesPage& v);
 [[nodiscard]] std::string to_json(const GameSeriesReport& v);
+[[nodiscard]] ParseResult<CollectionPage> parse_collection_page(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<CollectionReport> parse_collection_report(std::string_view body) noexcept;
+[[nodiscard]] std::string to_json(const CollectionPage& v);
+[[nodiscard]] std::string to_json(const CollectionReport& v);
 [[nodiscard]] ParseResult<ArtChoicePage> parse_art_choice_page(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<ArtChoiceReport> parse_art_choice_report(std::string_view body) noexcept;
 [[nodiscard]] std::string to_json(const ArtChoicePage& v);

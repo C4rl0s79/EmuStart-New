@@ -474,6 +474,65 @@ MediaResult<void> MediaStore::save_series(Id user_id, const api::GameSeriesRepor
     return {};
 }
 
+MediaResult<api::CollectionPage> MediaStore::collections(Id user_id, std::int64_t since) {
+    const auto as_media = [](DbError e) { return MediaError{MediaErrc::db_error, std::move(e.message)}; };
+    auto s = db_->prepare(
+        "SELECT rev, name, game, member FROM user_collections WHERE rev > ?1 AND user_id = ?2 "
+        "ORDER BY rev LIMIT ?3");
+    if (s) {
+        ES_TRY(s->bind_int(1, since).transform_error(as_media));
+        ES_TRY(s->bind_int(2, user_id).transform_error(as_media));
+        ES_TRY(s->bind_int(3, static_cast<std::int64_t>(api::kMaxCollectionPage) + 1).transform_error(as_media));
+    }
+    api::CollectionPage page;
+    page.rev = since;
+    for (;;) {
+        auto row = first_row(s);
+        if (!row) {
+            return db_fail(row.error());
+        }
+        if (!*row) {
+            return page;
+        }
+        if (page.items.size() == api::kMaxCollectionPage) {
+            page.more = true;
+            return page;
+        }
+        page.rev = s->column_int(0);
+        page.items.push_back({s->column_text(1), s->column_text(2), s->column_int(3) != 0});
+    }
+}
+
+MediaResult<void> MediaStore::save_collections(Id user_id, const api::CollectionReport& report) {
+    const auto as_media = [](DbError e) { return MediaError{MediaErrc::db_error, std::move(e.message)}; };
+    auto tx = db_->begin();
+    if (!tx) {
+        return db_fail(tx.error());
+    }
+    for (const api::CollectionEntry& i : report.items) {
+        auto s = db_->prepare(
+            "INSERT OR REPLACE INTO user_collections(user_id, name, game, member) SELECT ?1, ?2, ?3, ?4 "
+            "WHERE NOT EXISTS(SELECT 1 FROM user_collections WHERE user_id = ?1 AND name = ?2 AND game = ?3 "
+            "AND member = ?4) AND (EXISTS(SELECT 1 FROM user_collections WHERE user_id = ?1 AND name = ?2 AND "
+            "game = ?3) OR ((SELECT count(*) FROM user_collections WHERE user_id = ?1) < 100000 AND "
+            "(EXISTS(SELECT 1 FROM user_collections WHERE user_id = ?1 AND name = ?2) OR "
+            "(SELECT count(DISTINCT name) FROM user_collections WHERE user_id = ?1) < 500)))");
+        if (s) {
+            ES_TRY(s->bind_int(1, user_id).transform_error(as_media));
+            ES_TRY(s->bind_text(2, i.name).transform_error(as_media));
+            ES_TRY(s->bind_text(3, i.game).transform_error(as_media));
+            ES_TRY(s->bind_int(4, i.member ? 1 : 0).transform_error(as_media));
+        }
+        if (auto r = run(s); !r) {
+            return db_fail(r.error());
+        }
+    }
+    if (auto c = tx->commit(); !c) {
+        return db_fail(c.error());
+    }
+    return {};
+}
+
 MediaResult<std::optional<api::MediaSource>> MediaStore::default_source(Id game_id, api::MediaKind kind) {
     const auto as_media = [](DbError e) { return MediaError{MediaErrc::db_error, std::move(e.message)}; };
     auto s =
