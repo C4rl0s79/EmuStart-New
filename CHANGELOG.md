@@ -5,7 +5,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
-### Plan: 7-16 — RetroAchievements (propozycja, czeka na akceptację)
+### Plan: 7-16 — RetroAchievements (zaakceptowany 2026-12-24, po padach 6b-22, przed animacjami 7-12)
 
 Pytanie użytkownika 2026-12-24. Etap 0 (D3) odłożył je poza 1.0, w nowym programie nie ma nic poza usuwaniem kluczy `cheevos_*` z ustawień.
 
