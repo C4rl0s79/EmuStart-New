@@ -414,6 +414,12 @@ Item {
             page.game = {gameId: "gog:5", title: "Gra", system: "GOG", year: 1999, hero: "qrc:/emustart/hall-backdrop.jpg"}
             verify(!findChild(page, "hall").visible)
             compare(findChild(page, "backdropPicture").source.toString(), "qrc:/emustart/hall-backdrop.jpg")
+            // 7-7j: cały obraz na szerokość ekranu, w swoich proporcjach.
+            var hero = findChild(page, "backdropPicture")
+            tryCompare(hero, "status", Image.Ready)
+            compare(hero.width, page.width)
+            verify(hero.paintedWidth <= hero.width + 1 && hero.paintedHeight <= hero.height + 1)
+            fuzzyCompare(hero.paintedWidth / hero.paintedHeight, hero.implicitWidth / hero.implicitHeight, 0.02)
             page.game = {gameId: "gog:5", title: "Gra", system: "GOG", year: 1999, hero: "qrc:/brak.jpg"}
             ignoreWarning(/Cannot open/)
             tryVerify(function () { return findChild(page, "hall").visible })  // uszkodzona grafika

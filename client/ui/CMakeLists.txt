@@ -35,6 +35,7 @@ qt_add_qml_module(es_ui
     qml/GameDetails.qml
     qml/OptionsDialog.qml
     qml/JobBar.qml
+    qml/HeroImage.qml
     qml/HintsBar.qml
     qml/Input.qml
     qml/LibraryDesktop.qml

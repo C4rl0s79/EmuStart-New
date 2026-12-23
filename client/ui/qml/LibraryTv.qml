@@ -102,21 +102,16 @@ FocusScope {
         anchors.fill: parent
         visible: page.heroUrl === ""
     }
-    Image {
+    HeroImage {
         id: heroPrev
         anchors.fill: parent
-        fillMode: Image.PreserveAspectCrop
-        asynchronous: true
-        sourceSize.width: Math.ceil(page.width)
         visible: page.heroUrl !== ""
+        opacity: 1 - heroCur.opacity  // wyższe poprzednie tło nie wystaje spod nowego
     }
-    Image {
+    HeroImage {
         id: heroCur
         objectName: "hero"
         anchors.fill: parent
-        fillMode: Image.PreserveAspectCrop
-        asynchronous: true
-        sourceSize.width: Math.ceil(page.width)
         opacity: 0
         onStatusChanged: if (status === Image.Ready) heroFade.restart()
         NumberAnimation on opacity { id: heroFade; running: false; to: 1; duration: 250 }
@@ -125,8 +120,9 @@ FocusScope {
     Rectangle {
         anchors.fill: parent
         gradient: Gradient {
-            GradientStop { position: 0.0; color: Qt.rgba(Theme.background.r, Theme.background.g, Theme.background.b, 0.45) }
-            GradientStop { position: 0.45; color: Qt.rgba(Theme.background.r, Theme.background.g, Theme.background.b, 0.7) }
+            GradientStop { position: 0.0; color: Qt.rgba(Theme.background.r, Theme.background.g, Theme.background.b, 0.35) }
+            GradientStop { position: 0.2; color: Qt.rgba(Theme.background.r, Theme.background.g, Theme.background.b, 0.15) }
+            GradientStop { position: 0.45; color: Qt.rgba(Theme.background.r, Theme.background.g, Theme.background.b, 0.35) }
             GradientStop { position: 0.75; color: Qt.rgba(Theme.background.r, Theme.background.g, Theme.background.b, 0.92) }
             GradientStop { position: 1.0; color: Theme.background }
         }
