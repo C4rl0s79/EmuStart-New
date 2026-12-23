@@ -87,6 +87,12 @@ int GamepadInput::key_of(PadAction action) noexcept {
             return Qt::Key_PageDown;
         case PadAction::menu:
             return Qt::Key_F10;
+        case PadAction::zoom_out:
+            return Qt::Key_ZoomOut;
+        case PadAction::zoom_in:
+            return Qt::Key_ZoomIn;
+        case PadAction::options:
+            return Qt::Key_F2;
     }
     return 0;
 }
@@ -143,6 +149,7 @@ void GamepadInput::poll() {
                 (void)SDL_OpenGamepad(e.gdevice.which);  // zamykany przy usunięciu albo SDL_QuitSubSystem
                 break;
             case SDL_EVENT_GAMEPAD_REMOVED:
+                lt_ = rt_ = {};
                 pad_x_ = pad_y_ = x_ = y_ = 0;  // odłączony w trakcie trzymania nie przewija bez końca
                 if (SDL_Gamepad* g = SDL_GetGamepadFromID(e.gdevice.which); g != nullptr) {
                     SDL_CloseGamepad(g);
@@ -162,6 +169,10 @@ void GamepadInput::poll() {
                     x_ = e.gaxis.value;
                 } else if (e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY) {
                     y_ = e.gaxis.value;
+                } else if (e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER && lt_.update(e.gaxis.value)) {
+                    send(PadAction::zoom_out);
+                } else if (e.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER && rt_.update(e.gaxis.value)) {
+                    send(PadAction::zoom_in);
                 }
                 break;
             default:
