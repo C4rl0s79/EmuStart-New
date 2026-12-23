@@ -5,6 +5,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: zamykanie serwera przy otwartych połączeniach publicznych
+
+Test TLS zawisał co kilkanaście przebiegów. Przyczyna (stos zawieszonego procesu): `TlsServer::Impl` niszczył licznik strefy publicznej
+przed pętlą zdarzeń, a ramki otwartych połączeń, niszczone razem z pętlą, oddawały w nim jeszcze miejsce. Serwer mógł się nie zamknąć,
+gdy ktoś był połączony przez port publiczny.
+
+- Pętla zdarzeń stoi za wszystkim, z czego korzystają połączenia. Test: zamknięcie serwera przy otwartych połączeniach.
+
 ### Plan: grafiki powyżej limitu serwera (2026-12-23)
 
 Zgłoszenie użytkownika: po połączeniu na nowo 211 gier GOG bez okładki. Serwer wydaje urządzeniu 600 grafik na minutę

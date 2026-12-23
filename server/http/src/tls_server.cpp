@@ -142,12 +142,14 @@ struct TlsServer::Impl {
     TlsServerOptions options;
     Dispatcher* dispatcher = nullptr;
     EventHub* hub = nullptr;
-    asio::io_context ioc;
     ssl::context ctx{ssl::context::tls_server};
+    std::unique_ptr<PublicGate> gate;
+    // Za wszystkim, z czego korzystają korutyny połączeń: `~io_context` niszczy ich ramki, a te oddają
+    // jeszcze miejsce w `gate`.
+    asio::io_context ioc;
     std::vector<std::unique_ptr<tcp::acceptor>> acceptors;
     std::vector<tcp::endpoint> endpoints;
     std::vector<std::thread> threads;
-    std::unique_ptr<PublicGate> gate;
 
     Response dispatch(const Request& req, const Context& ctx_, std::optional<FileSlice>& slice) {
         // Jedno połączenie SQLite: żądania po kolei; wolną pracę trasy wykonują w `DbLock::unlocked`.
