@@ -29,7 +29,12 @@ if(MSVC)
   target_compile_options(es_admin_ui PRIVATE /wd4702)  # jak es_ui: C4702 z nagłówków Qt
 endif()
 
-qt_add_executable(es-admin main.cpp)
+# WIN32: bez okna konsoli. Program ma wmain, a punkt wejścia Qt zna tylko main.
+qt_add_executable(es-admin WIN32 main.cpp)
+set_target_properties(es-admin PROPERTIES Qt6_NO_LINK_QTMAIN ON)
+if(MSVC)
+  target_link_options(es-admin PRIVATE /ENTRY:wmainCRTStartup)
+endif()
 target_link_libraries(es-admin PRIVATE es_admin_ui es_admin_uiplugin es_ui es_uiplugin es::common Qt6::Quick)
 target_compile_features(es-admin PRIVATE cxx_std_23)
 es_target_defaults(es-admin)

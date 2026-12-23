@@ -1,7 +1,7 @@
 import QtQuick
 
 // Przeglądarka grafik gry (7-6): okładka / tło / logo, statyczne albo animowane, kolejne strony, zmiana wielkości
-// miniatur i podgląd z powiększaniem, w którym animacje się odtwarzają. Nic się nie zapisuje bez WYBIERZ.
+// miniatur. A albo kliknięcie od razu wybiera grafikę; pełny ekran z powiększaniem tylko pod Y / prawym przyciskiem.
 FocusScope {
     id: page
 
@@ -50,6 +50,9 @@ FocusScope {
         else grid.forceActiveFocus()
     }
     function resize(f) { tile = Math.max(0.7, Math.min(2.2, tile * f)) }
+    function choose(row) {
+        if (row >= 0 && row < art.count) page.chosen(art.kind, art.animated, art.refAt(row))
+    }
     function openPreview(row) {
         if (row < 0 || row >= art.count) return
         previewRow = row
@@ -67,7 +70,7 @@ FocusScope {
 
     Component.onCompleted: {
         if (game) art.open(game.gameId, game.title, game.year || 0)
-        Qt.callLater(function () { if (AppState.tv) grid.forceActiveFocus(); else if (tabs.count > 0) tabs.itemAt(0).forceActiveFocus() })
+        Qt.callLater(function () { grid.forceActiveFocus() })
     }
     Component.onDestruction: art.close()
 
@@ -286,7 +289,8 @@ FocusScope {
                     else if (Math.floor(i / columns) < Math.floor((count - 1) / columns)) currentIndex = count - 1
                     else if (page.art.more) page.art.loadMore()
                     break
-                case "accept": page.openPreview(i); break
+                case "accept": page.choose(i); break
+                case "preview": page.openPreview(i); break
                 default: return
                 }
                 event.accepted = true
@@ -347,7 +351,8 @@ FocusScope {
                 MouseArea {
                     anchors.fill: parent
                     enabled: !AppState.tv
-                    onClicked: page.openPreview(cell.index)
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    onClicked: (mouse) => mouse.button === Qt.RightButton ? page.openPreview(cell.index) : page.choose(cell.index)
                 }
             }
         }
@@ -363,7 +368,7 @@ FocusScope {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 textSize: page.size
-                hints: [{button: "A", label: "Podgląd"}, {button: "LB RB", label: "Rodzaj"}, {button: "LT RT", label: "Wielkość"},
+                hints: [{button: "A", label: "Wybierz"}, {button: "Y", label: "Powiększ"}, {button: "LB RB", label: "Rodzaj"}, {button: "LT RT", label: "Wielkość"},
                         {button: "X", label: "Opcje"}, {button: "B", label: "Wróć"}]
             }
         }
@@ -390,12 +395,11 @@ FocusScope {
             area.contentX = Math.max(0, Math.min(area.contentWidth - area.width, area.contentX + dx * area.width / 5))
             area.contentY = Math.max(0, Math.min(area.contentHeight - area.height, area.contentY + dy * area.height / 5))
         }
-        function choose() { page.chosen(page.art.kind, page.art.animated, page.art.refAt(page.previewRow)) }
 
         Keys.onPressed: (event) => {
             var a = Input.action(event)
             switch (a) {
-            case "accept": choose(); break
+            case "accept": page.choose(page.previewRow); break
             case "back": if (zoom > 1) zoomTo(1); else page.closePreview(); break
             case "zoomIn": zoomTo(zoom * 1.5); break
             case "zoomOut": zoomTo(zoom / 1.5); break
@@ -478,7 +482,7 @@ FocusScope {
             ButtonRow {
                 visible: !AppState.tv
                 spacing: page.size * 0.6
-                ActionButton { objectName: "artChoose"; text: "WYBIERZ"; size: page.size; onActivated: preview.choose() }
+                ActionButton { objectName: "artChoose"; text: "WYBIERZ"; size: page.size; onActivated: page.choose(page.previewRow) }
                 ActionButton { text: "‹"; primary: false; size: page.size; onActivated: page.openPreview(page.previewRow - 1) }
                 ActionButton { text: "›"; primary: false; size: page.size; onActivated: page.openPreview(page.previewRow + 1) }
                 ActionButton { text: "−"; primary: false; size: page.size; onActivated: preview.zoomTo(preview.zoom / 1.5) }
