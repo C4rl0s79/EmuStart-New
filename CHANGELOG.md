@@ -17,6 +17,10 @@ zmiany zachowania po decyzji użytkownika. Poprawki w tej gałęzi:
   wstrzymywał pozostałe. `recover()` przechodzi przez wszystkie i zwraca pierwszy błąd.
 - **A-04:** pierwszy kontakt z wyłączonym serwerem trwał do 3 rund po 10 s na adres. Do pierwszej odpowiedzi w danym
   uruchomieniu klient robi jedną rundę; potem ponawia jak dotąd.
+- **A-05:** nieznana nazwa języka w wydaniu GOG v1 też odrzucała całą grę. Trafia teraz do indeksu jako `und-<nazwa>`.
+- **A-06:** usuwanie wycofanych emulatorów stawało na pierwszym zajętym pakiecie, jak w A-03.
+
+**Wykonanie (2026-12-23):** A-01…A-06 naprawione, raport w `docs/security/AUDYT-2026-12-23.md`.
 
 **Nie zmieniam:** formatu manifestu, API ani schematu bazy.
 

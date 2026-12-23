@@ -642,12 +642,13 @@ TEST_CASE("GogCdn: depoty innych wersji Windows pominiete, jezyk z podkresleniem
     };
     const auto meta = parse_meta(json::value(json::object{
         {"installDirectory", "Gra"},
-        {"depots", json::array{depot('a', {"zh_Hans", "zh-Hans"}, {}), depot('b', {"*"}, {"winxp"}),
-                               depot('c', {"*"}, {"win10"}), depot('d', {"*"}, {"win8", "win81"}),
-                               depot('e', {"*"}, {"win10", "win7"})}}}));
+        {"depots",
+         json::array{depot('a', {"zh_Hans", "zh-Hans", "klingon (old)", "?"}, {}),
+                     depot('b', {"*"}, {"winxp"}), depot('c', {"*"}, {"win10"}),
+                     depot('d', {"*"}, {"win8", "win81"}), depot('e', {"*"}, {"win10", "win7"})}}}));
     REQUIRE(meta);
     REQUIRE(meta->depots.size() == 3);
-    CHECK(meta->depots[0].languages == std::vector<std::string>{"zh-Hans"});
+    CHECK(meta->depots[0].languages == std::vector<std::string>{"und", "und-klingono", "zh-Hans"});
     CHECK(meta->depots[1].manifest == std::string(32, 'c'));
     CHECK(meta->depots[2].manifest == std::string(32, 'e'));
 }

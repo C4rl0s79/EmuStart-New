@@ -220,6 +220,14 @@ GogResult<BuildMeta> parse_meta(const json::value& v) {
         std::erase(md.languages, "*");
         for (std::string& lang : md.languages) {
             std::ranges::replace(lang, '_', '-');  // zdarza się `zh_Hans`; kontrakt: BCP 47
+            if (!api::is_language_tag(lang)) {
+                // Nieznana nazwa (v1: `v1_language`) nie odrzuca całej gry: `und-klingon`.
+                std::string name;
+                std::ranges::copy_if(lang, std::back_inserter(name), [](char ch) {
+                    return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9');
+                });
+                lang = name.size() < 2 ? "und" : "und-" + name.substr(0, 8);
+            }
         }
         std::ranges::sort(md.languages);
         const auto same = std::ranges::unique(md.languages);

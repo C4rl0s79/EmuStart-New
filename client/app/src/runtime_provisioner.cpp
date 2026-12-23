@@ -116,6 +116,7 @@ ClientResult<void> RuntimeProvisioner::install(const std::string& package_id, co
 
 ClientResult<std::size_t> RuntimeProvisioner::prune(const std::vector<std::string>& gone) {
     std::size_t removed = 0;
+    ClientResult<void> first;  // zajęty plik jednego pakietu nie wstrzymuje pozostałych
     for (const std::string& id : gone) {
         if (!runtime_kind(id)) {
             continue;
@@ -133,10 +134,14 @@ ClientResult<std::size_t> RuntimeProvisioner::prune(const std::vector<std::strin
         if (*row) {
             continue;
         }
-        if (auto r = installer_->uninstall(id); !r) {
-            return std::unexpected(std::move(r.error()));
+        if (auto r = installer_->uninstall(id); r) {
+            ++removed;
+        } else if (first) {
+            first = std::move(r);
         }
-        ++removed;
+    }
+    if (!first) {
+        return std::unexpected(std::move(first.error()));
     }
     return removed;
 }
