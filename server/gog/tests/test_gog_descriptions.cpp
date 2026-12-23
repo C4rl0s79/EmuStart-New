@@ -2,13 +2,13 @@
 // „Product Description N” na posiadanych grach (tylko liczby i id, bez treści opisów).
 #include "fake_gog.hpp"
 
+#include "es/imgdec/image_decoder.hpp"
 #include "es/net/public_https.hpp"
 #include "es/srv/domain/description.hpp"
 #include "es/srv/gog/gog_api.hpp"
 #include "es/srv/gog/gog_library.hpp"
 #include "es/srv/gog/gog_sync.hpp"
 #include "es/srv/infra/game_store.hpp"
-#include "es/srv/infra/image_decoder.hpp"
 #include "es/srv/infra/library_store.hpp"
 #include "es/srv/infra/media_store.hpp"
 
@@ -516,7 +516,7 @@ TEST_CASE("GogLibrary [.live]: publiczne v2/games, prawdziwe grafiki z images.go
     img_opt.allowed_hosts = {"images.gog-statics.com"};
     img_opt.min_interval = std::chrono::milliseconds{250};
     es::net::PublicHttpsClient img_http(std::move(img_opt));
-    es::srv::infra::ImageDecoder decoder(ES_IMGDEC_EXE);
+    es::imgdec::ImageDecoder decoder(ES_IMGDEC_EXE);
     int fetched = 0;
     f.lib.set_media(GogMedia{&f.media,
                              [&](const std::string& url) -> GogResult<std::string> {
@@ -531,7 +531,7 @@ TEST_CASE("GogLibrary [.live]: publiczne v2/games, prawdziwe grafiki z images.go
                              },
                              [&](std::span<const std::uint8_t> in) {
                                  return decoder.decode(
-                                     in, es::srv::infra::DecodeRequest{2000, {es::api::MediaVariant::w256}});
+                                     in, es::imgdec::DecodeRequest{2000, {es::api::MediaVariant::w256}});
                              }});
     const auto id = f.lib.ensure_game(pid, "Gra GOG").value();
     REQUIRE(f.lib.refresh(pid, id).has_value());

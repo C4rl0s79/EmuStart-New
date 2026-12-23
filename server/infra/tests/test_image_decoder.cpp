@@ -1,14 +1,18 @@
 // es-imgdec w AppContainer (ADR 0020, T-65, T-66): ponowne kodowanie, limity przed dekodowaniem, izolacja.
 #include "temp_dir.hpp"
 
-#include "es/srv/infra/image_decoder.hpp"
+#include "es/imgdec/image_decoder.hpp"
+#include "es/srv/infra/media_store.hpp"
 #include "es/srv/infra/migrations.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <gif_lib.h>
 #include <png.h>
 #include <turbojpeg.h>
 #include <webp/decode.h>
+#include <webp/demux.h>
 #include <webp/encode.h>
+#include <webp/mux.h>
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -18,12 +22,15 @@
 #endif
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <zlib.h>
 
+#include <array>
 #include <fstream>
 #include <string>
 #include <vector>
 
 using namespace es::srv::infra;
+using namespace es::imgdec;
 namespace api = es::api;
 using namespace std::chrono_literals;
 
@@ -106,6 +113,183 @@ std::string error_of(const MediaResult<ReencodedImage>& r) {
     return r.error().message;
 }
 
+// --- animacje: dwie klatki 60x40, czerwona (120 ms) i półprzezroczysta albo zielona w prawej połowie (250
+// ms)
+constexpr int kAw = 60;
+constexpr int kAh = 40;
+
+std::vector<std::uint8_t> flat(int w, int h, std::array<std::uint8_t, 4> c) {
+    std::vector<std::uint8_t> px;
+    for (int i = 0; i < w * h; ++i) {
+        px.insert(px.end(), c.begin(), c.end());
+    }
+    return px;
+}
+
+std::vector<std::uint8_t> anim_webp(int loop, int frames = 2) {
+    WebPAnimEncoderOptions opt;
+    REQUIRE(WebPAnimEncoderOptionsInit(&opt) != 0);
+    opt.anim_params.loop_count = loop;
+    WebPAnimEncoder* enc = WebPAnimEncoderNew(kAw, kAh, &opt);
+    WebPConfig config;
+    REQUIRE(WebPConfigInit(&config) != 0);
+    config.lossless = 1;
+    int at = 0;
+    for (int i = 0; i < frames; ++i) {
+        const auto px = i % 2 == 0 ? flat(kAw, kAh, {255, 0, 0, 255}) : flat(kAw, kAh, {0, 0, 0, 0});
+        WebPPicture pic;
+        REQUIRE(WebPPictureInit(&pic) != 0);
+        pic.use_argb = 1;
+        pic.width = kAw;
+        pic.height = kAh;
+        REQUIRE(WebPPictureImportRGBA(&pic, px.data(), kAw * 4) != 0);
+        REQUIRE(WebPAnimEncoderAdd(enc, &pic, at, &config) != 0);
+        WebPPictureFree(&pic);
+        at += i % 2 == 0 ? 120 : 250;
+    }
+    REQUIRE(WebPAnimEncoderAdd(enc, nullptr, at, nullptr) != 0);
+    WebPData data;
+    WebPDataInit(&data);
+    REQUIRE(WebPAnimEncoderAssemble(enc, &data) != 0);
+    std::vector<std::uint8_t> out(data.bytes, data.bytes + data.size);  // NOLINT(*-pointer-arithmetic)
+    WebPDataClear(&data);
+    WebPAnimEncoderDelete(enc);
+    return out;
+}
+
+// GIF: druga klatka to prawa połowa; `NETSCAPE2.0` = bez końca.
+std::vector<std::uint8_t> anim_gif(int frames) {
+    std::vector<std::uint8_t> out;
+    int err = 0;
+    GifFileType* gif = EGifOpen(
+        &out,
+        [](GifFileType* g, const GifByteType* b, int n) {
+            auto* v = static_cast<std::vector<std::uint8_t>*>(g->UserData);
+            v->insert(v->end(), b, b + n);  // NOLINT(*-pointer-arithmetic)
+            return n;
+        },
+        &err);
+    REQUIRE(gif != nullptr);
+    EGifSetGifVersion(gif, true);
+    const std::array<GifColorType, 4> colors{{{255, 0, 0}, {0, 255, 0}, {0, 0, 0}, {0, 0, 0}}};
+    ColorMapObject* map = GifMakeMapObject(4, colors.data());
+    REQUIRE(EGifPutScreenDesc(gif, kAw, kAh, 2, 0, map) == GIF_OK);
+    const std::array<unsigned char, 3> loop{1, 0, 0};
+    REQUIRE(EGifPutExtensionLeader(gif, APPLICATION_EXT_FUNC_CODE) == GIF_OK);
+    REQUIRE(EGifPutExtensionBlock(gif, 11, "NETSCAPE2.0") == GIF_OK);
+    REQUIRE(EGifPutExtensionBlock(gif, 3, loop.data()) == GIF_OK);
+    REQUIRE(EGifPutExtensionTrailer(gif) == GIF_OK);
+    for (int i = 0; i < frames; ++i) {
+        const GraphicsControlBlock gcb{DISPOSE_DO_NOT, false, i == 0 ? 12 : 25, NO_TRANSPARENT_COLOR};
+        std::array<GifByteType, 4> ext{};
+        REQUIRE(EGifGCBToExtension(&gcb, ext.data()) == 4);
+        REQUIRE(EGifPutExtension(gif, GRAPHICS_EXT_FUNC_CODE, 4, ext.data()) == GIF_OK);
+        const int left = i == 0 ? 0 : kAw / 2;
+        REQUIRE(EGifPutImageDesc(gif, left, 0, kAw - left, kAh, false, nullptr) == GIF_OK);
+        std::vector<GifPixelType> line(static_cast<std::size_t>(kAw - left),
+                                       static_cast<GifPixelType>(i == 0 ? 0 : 1));
+        for (int y = 0; y < kAh; ++y) {
+            REQUIRE(EGifPutLine(gif, line.data(), kAw - left) == GIF_OK);
+        }
+    }
+    GifFreeMapObject(map);
+    REQUIRE(EGifCloseFile(gif, &err) == GIF_OK);
+    return out;
+}
+
+void chunk(std::vector<std::uint8_t>& out, const std::string& type, const std::vector<std::uint8_t>& data) {
+    const auto be = [&out](std::uint32_t v) {
+        for (int s = 24; s >= 0; s -= 8) {
+            out.push_back(static_cast<std::uint8_t>(v >> s));
+        }
+    };
+    be(static_cast<std::uint32_t>(data.size()));
+    const std::size_t from = out.size();
+    out.insert(out.end(), type.begin(), type.end());
+    out.insert(out.end(), data.begin(), data.end());
+    be(static_cast<std::uint32_t>(
+        crc32(0, out.data() + from, static_cast<uInt>(out.size() - from))));  // NOLINT
+}
+
+// APNG składany z dwóch zwykłych PNG; druga klatka to prawa połowa, 3 odtworzenia.
+std::vector<std::uint8_t> anim_png() {
+    const auto idat = [](int w, std::array<std::uint8_t, 4> c) {
+        const auto px = flat(w, kAh, c);
+        std::vector<std::uint8_t> raw;
+        for (int y = 0; y < kAh; ++y) {
+            raw.push_back(0);
+            const auto row = px.begin() + (static_cast<std::ptrdiff_t>(y) * w * 4);
+            raw.insert(raw.end(), row, row + (static_cast<std::ptrdiff_t>(w) * 4));
+        }
+        uLongf size = compressBound(static_cast<uLong>(raw.size()));
+        std::vector<std::uint8_t> out(size);
+        REQUIRE(compress(out.data(), &size, raw.data(), static_cast<uLong>(raw.size())) == Z_OK);
+        out.resize(size);
+        return out;
+    };
+    const auto u8 = [](int v) { return static_cast<std::uint8_t>(v); };
+    std::vector<std::uint8_t> out{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
+    chunk(out, "IHDR", {0, 0, 0, u8(kAw), 0, 0, 0, u8(kAh), 8, 6, 0, 0, 0});
+    chunk(out, "acTL", {0, 0, 0, 2, 0, 0, 0, 3});
+    chunk(out, "fcTL",
+          {0, 0, 0, 0, 0, 0, 0, u8(kAw), 0, 0, 0, u8(kAh), 0, 0, 0, 0, 0, 0, 0, 0, 0, 120, 3, 232, 0, 0});
+    chunk(out, "IDAT", idat(kAw, {255, 0, 0, 255}));
+    chunk(out, "fcTL", {0, 0, 0,           1, 0, 0, 0, u8(kAw / 2), 0,   0, 0,   u8(kAh), 0,
+                        0, 0, u8(kAw / 2), 0, 0, 0, 0, 0,           250, 3, 232, 0,       0});
+    std::vector<std::uint8_t> fdat{0, 0, 0, 2};
+    const auto second = idat(kAw / 2, {0, 255, 0, 255});
+    fdat.insert(fdat.end(), second.begin(), second.end());
+    chunk(out, "fdAT", fdat);
+    chunk(out, "IEND", {});
+    return out;
+}
+
+struct Played {
+    int w = 0;
+    int h = 0;
+    int loop = -1;
+    std::vector<int> ms;
+    std::vector<std::array<std::uint8_t, 4>> left;   // piksel w lewej połowie każdej klatki
+    std::vector<std::array<std::uint8_t, 4>> right;  // i w prawej
+};
+
+Played play(const std::vector<std::uint8_t>& webp) {
+    const WebPData data{webp.data(), webp.size()};
+    WebPAnimDecoder* dec = WebPAnimDecoderNew(&data, nullptr);
+    REQUIRE(dec != nullptr);
+    WebPAnimInfo info{};
+    REQUIRE(WebPAnimDecoderGetInfo(dec, &info) != 0);
+    Played p{static_cast<int>(info.canvas_width),
+             static_cast<int>(info.canvas_height),
+             static_cast<int>(info.loop_count),
+             {},
+             {},
+             {}};
+    int last = 0;
+    while (WebPAnimDecoderHasMoreFrames(dec) != 0) {
+        std::uint8_t* px = nullptr;
+        int until = 0;
+        REQUIRE(WebPAnimDecoderGetNext(dec, &px, &until) != 0);
+        p.ms.push_back(until - last);
+        last = until;
+        const auto at = [&](int x) {
+            const std::uint8_t* s = px + (((static_cast<std::ptrdiff_t>(p.h / 2) * p.w) + x) * 4);  // NOLINT
+            return std::array<std::uint8_t, 4>{s[0], s[1], s[2], s[3]};                             // NOLINT
+        };
+        p.left.push_back(at(p.w / 4));
+        p.right.push_back(at(p.w * 3 / 4));
+    }
+    WebPAnimDecoderDelete(dec);
+    return p;
+}
+
+bool red(const std::array<std::uint8_t, 4>& c) {
+    return c[0] > 200 && c[1] < 60 && c[2] < 60 && c[3] == 255;
+}
+bool green(const std::array<std::uint8_t, 4>& c) {
+    return c[0] < 60 && c[1] > 200 && c[2] < 60 && c[3] == 255;
+}
+
 }  // namespace
 
 TEST_CASE("es-imgdec: PNG, JPEG i WebP kodowane ponownie do WebP, bez powiekszania", "[fast][imgdec]") {
@@ -146,8 +330,8 @@ TEST_CASE("es-imgdec: PNG, JPEG i WebP kodowane ponownie do WebP, bez powiekszan
 TEST_CASE("es-imgdec: limity przed dekodowaniem i odrzucenia", "[fast][imgdec]") {
     ImageDecoder dec = decoder();
     CHECK(error_of(dec.decode(png_header_only(20000, 20000))) == "too_large");
-    CHECK(error_of(dec.decode(png_header_only(9000, 9000))) == "too_large");  // 81 Mpx > 64 Mpx
-    CHECK(error_of(dec.decode(bytes_of("GIF89a\x01\x00\x01\x00"))) == "unsupported");
+    CHECK(error_of(dec.decode(png_header_only(9000, 9000))) == "too_large");       // 81 Mpx > 64 Mpx
+    CHECK(error_of(dec.decode(bytes_of("GIF89a\x01\x00\x01\x00"))) == "invalid");  // ucięty GIF
     CHECK(error_of(dec.decode(bytes_of("to nie jest obraz"))) == "invalid");
     CHECK(error_of(dec.decode({})) == "invalid");
     std::vector<std::uint8_t> big(std::size_t{16} << 20U, 0);
@@ -188,4 +372,73 @@ TEST_CASE("es-imgdec: AppContainer bez sieci i bez plikow uzytkownika, zawieszon
 
     const auto hang = dec.run({}, {L"--probe-hang"}, 300ms).value();
     CHECK(hang.timed_out);
+}
+
+TEST_CASE("es-imgdec 7-2: WebP, GIF i APNG do animowanego WebP z czasami, petla i przezroczystoscia",
+          "[fast][imgdec]") {
+    ImageDecoder dec = decoder();
+    DecodeRequest req;
+    req.animated = true;
+
+    const auto webp = dec.decode(anim_webp(5), req).value();
+    CHECK(webp.animated);
+    CHECK(webp.w == kAw);
+    REQUIRE(webp.variants.size() == 1);
+    Played p = play(webp.variants[0].bytes);
+    CHECK(p.loop == 5);
+    CHECK(p.ms == std::vector<int>{120, 250});
+    REQUIRE(p.left.size() == 2);
+    CHECK(red(p.left[0]));
+    CHECK(p.left[1][3] == 0);  // przezroczysta klatka zostaje przezroczysta
+
+    // Druga klatka zmienia tylko prawą połowę: lewa pochodzi z pierwszej (składanie na płótnie).
+    const auto gif = dec.decode(anim_gif(2), req).value();
+    p = play(gif.variants[0].bytes);
+    CHECK(p.loop == 0);
+    CHECK(p.ms == std::vector<int>{120, 250});
+    REQUIRE(p.left.size() == 2);
+    CHECK(red(p.right[0]));
+    CHECK(red(p.left[1]));
+    CHECK(green(p.right[1]));
+
+    const auto apng = dec.decode(anim_png(), req).value();
+    p = play(apng.variants[0].bytes);
+    CHECK(p.loop == 3);
+    CHECK(p.ms == std::vector<int>{120, 250});
+    REQUIRE(p.left.size() == 2);
+    CHECK(red(p.right[0]));
+    CHECK(red(p.left[1]));
+    CHECK(green(p.right[1]));
+
+    // Zmniejszanie zachowuje proporcje, powiększania nie ma.
+    req.orig_max = 30;
+    const auto small = dec.decode(anim_gif(2), req).value();
+    CHECK(small.w == 30);
+    CHECK(small.h == 20);
+    CHECK(play(small.variants[0].bytes).w == 30);
+}
+
+TEST_CASE("es-imgdec 7-2: animacja i obraz statyczny sie nie zastepuja, limity klatek", "[fast][imgdec]") {
+    ImageDecoder dec = decoder();
+    for (const auto& input : {anim_webp(0), anim_gif(2), anim_png()}) {
+        CHECK(error_of(dec.decode(input)) == "unsupported");
+    }
+    const auto one = dec.decode(anim_gif(1)).value();  // GIF z jedną klatką to zwykły obraz
+    CHECK(one.w == kAw);
+    CHECK_FALSE(one.animated);
+
+    DecodeRequest req;
+    req.animated = true;
+    for (const auto& input : {png_bytes(), jpeg_bytes(), webp_bytes(), anim_gif(1)}) {
+        CHECK(error_of(dec.decode(input, req)) == "static");
+    }
+    CHECK(error_of(dec.decode(anim_webp(0, 1001), req)) == "too_large");
+    CHECK(error_of(dec.decode(bytes_of("to nie jest obraz"), req)) == "invalid");
+    CHECK(error_of(dec.decode(png_header_only(9000, 9000), req)) == "too_large");
+    auto cut = anim_gif(2);
+    cut.resize(cut.size() / 2);
+    CHECK(error_of(dec.decode(cut, req)) == "invalid");
+    auto cut_png = anim_png();
+    cut_png.resize(cut_png.size() - 30);
+    CHECK(error_of(dec.decode(cut_png, req)) == "invalid");
 }

@@ -13,7 +13,6 @@ es_add_library(es_srv_infra
     src/db_backup.cpp
     src/game_store.cpp
     src/gog_store.cpp
-    src/image_decoder.cpp
     src/job_store.cpp
     src/library_root_store.cpp
     src/library_store.cpp
@@ -47,12 +46,12 @@ es_add_library(es_srv_infra
     es::api
     es::db
     es::crypto
+    es::imgdec_client
     es::manifest
     es::srv_domain
   PRIVATE_LINK
     unofficial::sqlite3::sqlite3
     Crypt32
-    Userenv
     OpenSSL::Crypto
     LibArchive::LibArchive
   TEST_SOURCES
@@ -76,7 +75,10 @@ es_add_library(es_srv_infra
     ZLIB::ZLIB
     WebP::webp
     WebP::webpdecoder
+    WebP::webpdemux
+    WebP::libwebpmux
     PNG::PNG
+    GIF::GIF
     ${ES_TURBOJPEG}
     ws2_32)
 

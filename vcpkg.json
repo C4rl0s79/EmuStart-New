@@ -9,6 +9,7 @@
     "boost-beast",
     "boost-json",
     "catch2",
+    "giflib",
     {
       "name": "libjpeg-turbo",
       "features": [
