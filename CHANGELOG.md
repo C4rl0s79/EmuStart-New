@@ -5,6 +5,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-8 — grafiki z iiDB
+
+Drugi z brakujących dostawców (kolejność użytkownika z 2026-12-23). W starych programach go nie było, więc nie ma czego przenosić.
+
+- Okładki, tła i logo, statyczne i animowane. Miejsce w kolejności: po SteamGridDB, przed IGDB i Libretro.
+- Klucz gracza wpisywany w Ustawieniach → Źródła grafik, sprawdzany przed zapisem (`GET /me/access`), wysyłany wyłącznie do
+  `iidb-api.iisu.network` w nagłówku. Z odpowiedzi nie czytamy ani nie zapisujemy danych konta.
+- Automat bierze tylko pewne dopasowanie: ten sam tytuł, a przy kilku grach zgodny rok. W oknie wyboru działa wyszukiwanie i strony.
+- Pliki pobieramy bez klucza i tylko z `assets.iisu.network`. Ten adres znamy z dokumentacji; bez prawdziwego klucza nie jest sprawdzony.
+- Limit: `Retry-After` jak u innych dostawców. Autorstwo: nazwa serwisu w oknie wyboru i odnośnik w ustawieniach.
+- Poza zakresem: ikony, banery, dźwięki, grafiki platform i kolekcje iiDB (kolekcje oceniane razem z 7-7c).
+
 ### Plan: 7-7c — serie na kilku poziomach, dla wszystkich gier (PROPOZYCJA, czeka na akceptację)
 
 Prośba użytkownika z 2026-12-23: automatyczne grupowanie na kilku poziomach. Jedna reguła dla wszystkich gier i platform; D&D jest tylko
