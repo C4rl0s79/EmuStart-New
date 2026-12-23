@@ -1,7 +1,7 @@
 import QtQuick
 
-// Ustawienia klienta: profil, interwał i polityka aktualizacji, „Sprawdź teraz”. Góra/dół między pozycjami,
-// lewo/prawo albo A zmienia wartość, B wraca (sama klawiatura albo pad).
+// Ustawienia klienta: działy po lewej, opcje działu po prawej. Góra/dół wybiera, A wchodzi albo zmienia, lewo/prawo
+// zmienia wartość, LB/RB przełącza dział, B wraca (sama klawiatura albo pad). Nowa opcja = nowy wpis w `sections`.
 FocusScope {
     id: page
 
@@ -9,198 +9,208 @@ FocusScope {
     signal exitRequested()
 
     readonly property real u: AppState.tv ? height / 1080 : 1
-    readonly property real size: AppState.tv ? 28 * u : 18
-    property int current: 0
-    readonly property alias rows: rowsRepeater
-
-    // key = klucz w bazie, field = pole AppState.settings, values = [wartość, etykieta]...
-    readonly property var options: [
-        {key: "profile", field: "profile", label: "Widok",
-         values: [["desktop", "Pulpit"], ["tv", "Telewizor (pad)"]]},
-        {key: "updates.check_interval", field: "interval", label: "Sprawdzanie aktualizacji",
-         values: [["daily", "Codziennie"], ["weekly", "Co tydzień"]]},
-        {key: "updates.apply_policy", field: "policy", label: "Nowe wersje gier",
-         values: [["ask", "Pytaj przed instalacją"], ["auto", "Instaluj automatycznie"]]},
-        {key: "library.show", field: "show", label: "Pokazuj gry",
-         values: [["all", "Wszystkie"], ["installed", "Zainstalowane"], ["missing", "Niezainstalowane"]]},
-        // Tymczasowo (5c-21): wybór rozmiaru logo w trybie TV do oceny; po decyzji zostaje jeden.
-        {key: "tv.logo_size", field: "logoSize", label: "Logo gry (TV)",
-         values: [["small", "Małe"], ["medium", "Średnie"], ["large", "Duże"]]}
-    ]
-    // Przyciski pod ustawieniami; okno wyboru folderu tylko z myszą i klawiaturą (pad go nie obsłuży).
-    readonly property var buttons: ["systems", "art"].concat(AppState.tv ? [] : ["dir.games", "dir.roms"], ["check", "reconnect", "exit"])
-    readonly property int count: options.length + buttons.length
+    readonly property real size: AppState.tv ? Theme.tvText * u : 18
+    property int section: 0
+    property bool inRows: false
+    readonly property var rows: sections[section].items
+    readonly property var option: inRows ? rows[list.currentIndex] || null : null
     readonly property int hiddenSystems: AppState.systems.filter(function (s) { return !s.shown }).length
     property bool choosingSystems: false
     property bool editingArt: false
+    property int artStart: 0
 
-    function press(name) {
-        if (name === "systems") choosingSystems = true
-        else if (name === "art") editingArt = true
-        else if (name === "check") AppState.checkUpdatesNow()
-        else if (name === "reconnect") reconnect()
-        else if (name === "exit") exitRequested()
-        else AppState.chooseFolder(name)
+    // values = [wartość, etykieta]..., field = pole AppState.settings, key = klucz w bazie; bez `values` wiersz otwiera
+    // okno albo wykonuje czynność (`press`).
+    readonly property var sections: [
+        {key: "look", label: "Wygląd", items: [
+            choice("profile", "profile", "Widok", [["desktop", "Pulpit"], ["tv", "Telewizor (pad)"]],
+                   "Telewizor to pełny ekran z obsługą pada. Pulpit działa z myszą i klawiaturą."),
+            // Tymczasowo (5c-21): wybór rozmiaru logo w trybie TV do oceny; po decyzji zostaje jeden.
+            choice("tv.logo_size", "logoSize", "Logo gry w trybie TV", [["small", "Małe"], ["medium", "Średnie"], ["large", "Duże"]],
+                   "Wielkość logo nad okładkami w bibliotece.")]},
+        {key: "library", label: "Biblioteka", items: [
+            choice("library.show", "show", "Pokazuj gry", [["all", "Wszystkie"], ["installed", "Zainstalowane"], ["missing", "Niezainstalowane"]],
+                   "Które gry widać na liście."),
+            {key: "systems", label: "Widoczne systemy", opens: true,
+             value: (AppState.systems.length - hiddenSystems) + " z " + AppState.systems.length,
+             help: "Odznaczone systemy znikają z biblioteki na tym komputerze. Zainstalowane gry zostają na dysku."},
+            {key: "dir.games", label: "Folder gier GOG", opens: !AppState.tv, value: AppState.settings.gamesDir || "games",
+             help: folderHelp("Tu instalują się nowe gry GOG.")},
+            {key: "dir.roms", label: "Folder ROM-ów", opens: !AppState.tv, value: AppState.settings.romsDir || "roms",
+             help: folderHelp("Tu trafiają nowe ROM-y, każdy system we własnym podfolderze.")}]},
+        {key: "art", label: "Źródła grafik", items: AppState.artSources.map(function (s, i) {
+            return {key: "art", start: i, label: s.label, opens: true, value: s.ready ? "klucz zapisany" : "brak klucza", help: s.about} })},
+        {key: "updates", label: "Aktualizacje", items: [
+            choice("updates.check_interval", "interval", "Sprawdzanie aktualizacji", [["daily", "Codziennie"], ["weekly", "Co tydzień"]],
+                   "Jak często program szuka nowych wersji gier."),
+            choice("updates.apply_policy", "policy", "Nowe wersje gier", [["ask", "Pytaj przed instalacją"], ["auto", "Instaluj automatycznie"]],
+                   "Co zrobić, gdy jest nowa wersja zainstalowanej gry."),
+            {key: "check", label: "Sprawdź aktualizacje teraz", help: AppState.updatesSummary}]},
+        {key: "server", label: "Serwer", items: [
+            {key: "reconnect", label: "Połącz z serwerem od nowa", opens: true,
+             help: "Otwiera ekran rejestracji. Potrzebny jest nowy link albo kod z serwera."}]},
+        {key: "exit", label: "Wyjdź z EmuStart", items: []}
+    ]
+
+    function choice(key, field, label, values, help) {
+        var i = Math.max(0, values.findIndex(function (v) { return v[0] === AppState.settings[field] }))
+        return {key: key, label: label, cycles: true, values: values, index: i, value: values[i][1], help: help}
+    }
+    function folderHelp(text) {
+        return text + (AppState.tv ? " Folder zmienisz w widoku pulpitu." : " Sama nazwa oznacza folder obok programu.")
+    }
+    function press(o) {
+        if (o.values) cycle(o, 1)
+        else if (o.key === "systems") choosingSystems = true
+        else if (o.key === "art") { artStart = o.start; editingArt = true }
+        else if (o.key === "check") AppState.checkUpdatesNow()
+        else if (o.key === "reconnect") reconnect()
+        else if (o.opens) AppState.chooseFolder(o.key)
+    }
+    function cycle(o, step) {
+        AppState.setSetting(o.key, o.values[(o.index + step + o.values.length) % o.values.length][0])
     }
     function saveSystems(shown) {
         AppState.setSetting("library.hidden", AppState.systems.map(function (s) { return s.key })
                             .filter(function (k) { return shown.indexOf(k) < 0 }).join(","))
         choosingSystems = false
     }
+    function reconnect() { page.closed(); AppState.startEnroll() }
+    function show(i) {
+        section = Math.max(0, Math.min(sections.length - 1, i))
+        list.currentIndex = 0
+        if (rows.length === 0) inRows = false
+    }
+    function enter() {
+        if (sections[section].key === "exit") exitRequested()
+        else if (rows.length > 0) inRows = true
+    }
     onEditingArtChanged: if (!editingArt) forceActiveFocus()
     onChoosingSystemsChanged: if (!choosingSystems) forceActiveFocus()
-
-    function vertical(down) {
-        if (current < options.length) {
-            current = Math.max(0, current + (down ? 1 : -1))
-            return
-        }
-        var items = buttons.map(function (b, i) { return buttonsRepeater.itemAt(i) })
-        var next = Input.vertical(items, items[current - options.length], down)
-        if (next) current = options.length + items.indexOf(next)
-        else if (!down) current = options.length - 1
-    }
-
-    function reconnect() { page.closed(); AppState.startEnroll() }
-
-    function valueIndex(row) {
-        var o = options[row]
-        for (var i = 0; i < o.values.length; ++i) {
-            if (o.values[i][0] === AppState.settings[o.field]) return i
-        }
-        return 0
-    }
-    function cycle(row, step) {
-        var o = options[row]
-        var i = (valueIndex(row) + step + o.values.length) % o.values.length
-        AppState.setSetting(o.key, o.values[i][0])
-    }
-
     Component.onCompleted: forceActiveFocus()
 
     Keys.onPressed: (event) => {
-        switch (Input.action(event)) {
-        case "up": vertical(false); break
-        case "down": vertical(true); break
-        case "left":
-            if (current < options.length) cycle(current, -1)
-            else current = Math.max(options.length, current - 1)
+        var a = Input.action(event)
+        switch (a) {
+        case "up": case "down":
+            var step = a === "down" ? 1 : -1
+            if (inRows) list.currentIndex = Math.max(0, Math.min(rows.length - 1, list.currentIndex + step))
+            else show(section + step)
             break
-        case "right":
-            if (current < options.length) cycle(current, 1)
-            else current = Math.min(count - 1, current + 1)
+        case "left": case "right":
+            if (!inRows) { if (a === "right" && rows.length > 0) enter() }
+            else if (option && option.cycles) cycle(option, a === "right" ? 1 : -1)
+            else if (a === "left") inRows = false
             break
-        case "accept":
-            if (current < options.length) cycle(current, 1)
-            else press(buttons[current - options.length])
-            break
-        case "back": case "menu": page.closed(); break
+        case "prev": show(section - 1); break
+        case "next": show(section + 1); break
+        case "accept": if (inRows) { if (option) press(option) } else enter(); break
+        case "back": if (inRows) inRows = false; else page.closed(); break
+        case "menu": page.closed(); break
         default: return
         }
         event.accepted = true
     }
 
-    Column {
+    Backdrop { anchors.fill: parent }
+
+    Item {
+        id: safe
         anchors.fill: parent
         anchors.margins: AppState.tv ? parent.height * 0.05 : 40
-        spacing: page.size
+        readonly property real gap: page.size * 1.2
+        readonly property bool wide: width > page.size * 48  // jest miejsce na wyjaśnienie obok opcji
 
         Text {
+            id: heading
+            x: page.size
             text: "USTAWIENIA"
             color: Theme.primary
             font.family: Theme.displayFont
-            font.pixelSize: page.size * 1.8
+            font.pixelSize: page.size * 1.6
             textFormat: Text.PlainText
         }
-
-        Repeater {
-            id: rowsRepeater
-            model: page.options.length
-            Rectangle {
-                required property int index
-                objectName: "setting" + index
-                readonly property string valueLabel: page.options[index].values[page.valueIndex(index)][1]
-                width: Math.min(parent.width, 40 * page.size)
-                height: page.size * 3
-                radius: 8
-                color: page.current === index ? Theme.surfaceRaised : Theme.surface
-                border.color: page.current === index ? Theme.focusRing : "transparent"
-                border.width: 3
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    x: page.size
-                    text: page.options[index].label
-                    color: Theme.text
-                    font.family: Theme.bodyFont
-                    font.pixelSize: page.size
-                    textFormat: Text.PlainText
-                }
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.right: parent.right
-                    anchors.rightMargin: page.size
-                    text: "‹  " + parent.valueLabel + "  ›"
-                    color: Theme.accentPixel
-                    font.family: Theme.bodyFont
-                    font.pixelSize: page.size
-                    textFormat: Text.PlainText
-                }
-            }
-        }
-
-        ButtonRow {
-            width: parent.width
-            spacing: page.size
+        Column {
+            id: tabs
+            anchors.top: heading.bottom
+            anchors.topMargin: page.size
+            width: page.size * (safe.wide ? 16 : 12)
+            spacing: page.size * 0.25
             Repeater {
-                id: buttonsRepeater
-                model: page.buttons
-                ActionButton {
+                model: page.sections.length
+                MenuRow {
                     required property int index
-                    required property string modelData
-                    objectName: ({systems: "systems", art: "artSources", "dir.games": "gamesDir", "dir.roms": "romsDir",
-                                  check: "checkNow", reconnect: "reconnect", exit: "exit"})[modelData]
-                    text: ({systems: "WIDOCZNE SYSTEMY…" + (page.hiddenSystems > 0 ? " (UKRYTE: " + page.hiddenSystems + ")" : ""),
-                            art: "ŹRÓDŁA GRAFIK…",
-                            "dir.games": "FOLDER GIER GOG…", "dir.roms": "FOLDER ROM-ÓW…",
-                            check: "SPRAWDŹ AKTUALIZACJE TERAZ", reconnect: "POŁĄCZ Z SERWEREM OD NOWA",
-                            exit: "WYJDŹ Z EMUSTART"})[modelData]
-                    primary: false
+                    objectName: "section_" + page.sections[index].key
+                    width: tabs.width
                     size: page.size
-                    activeFocusOnTab: false
-                    marked: page.current === page.options.length + index
-                    onActivated: page.press(modelData)
+                    label: page.sections[index].label
+                    focused: page.section === index && !page.inRows
+                    selected: page.section === index
+                    onActivated: { page.show(index); page.inRows = false; if (page.sections[index].key === "exit") page.enter() }
                 }
             }
         }
-        Text {
-            objectName: "folders"
-            width: parent.width
-            wrapMode: Text.WordWrap
-            text: "Nowe gry GOG: " + (AppState.settings.gamesDir || "folder „games” obok programu")
-                  + "\nROM-y: " + (AppState.settings.romsDir || "folder „roms” obok programu") + " (w środku podfoldery systemów)"
-            color: Theme.textMuted
-            font.family: Theme.bodyFont
-            font.pixelSize: page.size
-            textFormat: Text.PlainText
+        Rectangle {
+            id: line
+            anchors.left: tabs.right
+            anchors.leftMargin: safe.gap
+            anchors.top: tabs.top
+            anchors.bottom: hints.top
+            anchors.bottomMargin: page.size
+            width: 1
+            color: Theme.surfaceRaised
         }
-        Text {
-            objectName: "updatesSummary"
-            text: AppState.updatesSummary
-            visible: text.length > 0
-            color: Theme.text
-            font.family: Theme.bodyFont
-            font.pixelSize: page.size
-            textFormat: Text.PlainText
+        MenuList {
+            id: list
+            objectName: "settingsList"
+            anchors.left: line.right
+            anchors.leftMargin: safe.gap
+            anchors.right: safe.wide ? help.left : parent.right
+            anchors.rightMargin: safe.wide ? safe.gap : 0
+            anchors.top: tabs.top
+            anchors.bottom: safe.wide ? line.bottom : help.top
+            size: page.size
+            items: page.rows
+            active: page.inRows
+            onActivated: (index) => { page.inRows = true; page.press(page.rows[index]) }
         }
-    }
-
-    HintsBar {
-        visible: AppState.tv
-        anchors.bottom: parent.bottom
-        anchors.left: parent.left
-        anchors.margins: parent.height * 0.05
-        textSize: page.size
-        hints: [{button: "A", label: "Zmień"}, {button: "B", label: "Wróć"}]
+        Column {
+            id: help
+            width: safe.wide ? page.size * 15 : list.width
+            x: safe.wide ? safe.width - width : list.x
+            y: safe.wide ? tabs.y : line.y + line.height - height
+            spacing: page.size * 0.5
+            Text {
+                width: parent.width
+                visible: safe.wide && text !== ""
+                wrapMode: Text.WordWrap
+                text: page.option ? page.option.label : ""
+                color: Theme.text
+                font.family: Theme.bodyFont
+                font.weight: Font.DemiBold
+                font.pixelSize: page.size * 1.15
+                textFormat: Text.PlainText
+            }
+            Text {
+                objectName: "help"
+                width: parent.width
+                wrapMode: Text.WordWrap
+                lineHeight: 1.2
+                text: page.option ? page.option.help || "" : ""
+                color: Theme.textMuted
+                font.family: Theme.bodyFont
+                font.pixelSize: page.size * 0.92
+                textFormat: Text.PlainText
+            }
+        }
+        HintsBar {
+            id: hints
+            x: page.size
+            anchors.bottom: parent.bottom
+            textSize: page.size
+            hints: !AppState.tv ? [] : [{button: "A", label: page.option && page.option.cycles ? "Zmień" : "Wybierz"},
+                                        {button: "LB RB", label: "Dział"}, {button: "B", label: "Wróć"}]
+        }
     }
 
     Loader {
@@ -208,10 +218,9 @@ FocusScope {
         anchors.fill: parent
         active: page.editingArt
         focus: active
-        sourceComponent: ArtSources { size: page.size; onClosed: page.editingArt = false }
+        sourceComponent: ArtSources { size: page.size; start: page.artStart; onClosed: page.editingArt = false }
         onLoaded: item.forceActiveFocus()
     }
-
     Loader {
         anchors.fill: parent
         active: page.choosingSystems

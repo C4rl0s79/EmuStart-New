@@ -1,9 +1,8 @@
 import QtQuick
 
-// Szczegóły gry: okładka, tytuł, system, rok, opis z serwera (w TV 8–10 linii) i rząd akcji zależnych od stanu
-// pakietu: GRAJ / ZAINSTALUJ / WZNÓW, NAPRAW, ODINSTALUJ, DLC…, EXTRAS…, OTWÓRZ EXTRAS, WRÓĆ DO BIBLIOTEKI; w
-// trakcie zadania ANULUJ. Lewo/prawo między przyciskami, B wraca. Wybór (języki, DLC, extras) i to, co usunąć, w
-// osobnych oknach (`OptionsDialog`) po ZAINSTALUJ, DLC…, EXTRAS… i ODINSTALUJ — ekran gry zostaje na akcje.
+// Szczegóły gry: tło, okładka, tytuł, opis z serwera i jedna główna akcja zależna od stanu pakietu (GRAJ, ZAINSTALUJ,
+// PRZYŁĄCZ, WZNÓW, w trakcie zadania ANULUJ). Reszta czynności jest pod „WIĘCEJ…” (`MoreMenu`, na padzie też X), B
+// wraca. Wybór (języki, DLC, extras) i to, co usunąć, w osobnych oknach (`OptionsDialog`).
 FocusScope {
     id: page
 
@@ -23,9 +22,10 @@ FocusScope {
     signal cancel()
     signal chooseArt(string kind, bool animated, string ref)
     property bool artOpen: false
+    property bool moreOpen: false
 
     readonly property real u: AppState.tv ? height / 1080 : 1
-    readonly property real bodySize: AppState.tv ? 28 * u : 18
+    readonly property real bodySize: AppState.tv ? Theme.tvText * u : 18
     readonly property bool loaded: view !== undefined && view.gameId !== undefined
     readonly property string pkgState: loaded ? view.state : ""
     readonly property bool hasPackage: loaded && view.package.length > 0
@@ -38,7 +38,7 @@ FocusScope {
     readonly property string selectedTask: loaded && view.selectedTask ? view.selectedTask : ""
     // Otwarte okno: "" = brak, "install", "dlc", "extras", "remove", "variant".
     property string dialogKind: ""
-    onViewChanged: dialogKind = ""
+    onViewChanged: { dialogKind = ""; moreOpen = false }
 
     function extraLabel(f) { return f.name }
     function extrasItems(onlyOnDisk) {
@@ -140,37 +140,53 @@ FocusScope {
             remove((chosen.game || []).length > 0, ex)
     }
 
-    readonly property var stateActions: jobActive ? ["cancel"]
-                                        : !hasPackage ? []
-                                        : pkgState === "installed"
-                                          ? (view.package.indexOf("gog:") === 0 ? ["play", "repair", "uninstall"]
-                                                                                : ["play", "uninstall"])
-                                        : pkgState === "installing" ? ["resume"]
-                                        : view.found ? ["adopt"]  // pliki gry są na dysku (6b-18)
-                                        : extras === "installed" ? ["install", "remove_extras"]  // gra niezainstalowana
-                                        : ["install"]
-    readonly property var extrasActions: jobActive || !hasPackage || pkgState === "installing" ? []
-                                         : (extrasFiles.length > 0 && extras !== "" ? ["extras"] : [])
-                                           .concat(extras === "installed" ? ["extras_open"] : [])
-    readonly property var dlcActions: !jobActive && hasPackage && pkgState === "installed" && dlcs.length > 0
-                                      ? ["dlc"] : []
-    readonly property var variantActions: !jobActive && hasPackage && pkgState === "installed" && launchTasks.length > 1
-                                          ? ["variant"] : []
-    readonly property var actions: stateActions.concat(variantActions, dlcActions, extrasActions, ["art", "close"])
+    readonly property string mainAction: jobActive ? "cancel"
+                                         : !hasPackage ? ""
+                                         : pkgState === "installed" ? "play"
+                                         : pkgState === "installing" ? "resume"
+                                         : view.found ? "adopt"  // pliki gry są na dysku (6b-18)
+                                         : "install"
+    // Przyciski na ekranie; powrót jako przycisk tylko tam, gdzie nie ma pada z B.
+    readonly property var actions: (mainAction !== "" ? [mainAction] : []).concat(["more"], AppState.tv ? [] : ["close"])
+    readonly property var moreItems: {
+        var out = []
+        function add(group, key, label, value, opens) { out.push({group: group, key: key, label: label, value: value || "", opens: opens === true}) }
+        var idle = !jobActive && hasPackage
+        var installed = pkgState === "installed"
+        if (idle && installed && view.package.indexOf("gog:") === 0)
+            add("Gra", "repair", "Sprawdź i napraw pliki")
+        if (idle && installed && launchTasks.length > 1) {
+            var task = launchTasks.find(function (t) { return t.key === selectedTask }) || launchTasks[0]
+            add("Gra", "variant", "Wariant uruchomienia", task.label, true)
+        }
+        if (idle && installed && dlcs.length > 0)
+            add("Gra", "dlc", "DLC", dlcDefault().length + " z " + dlcs.length, true)
+        if (idle && pkgState !== "installing" && extrasFiles.length > 0 && extras !== "")
+            add("Gra", "extras", "Extras", (extras === "installed" ? extrasDefault().length + " z " : "") + extrasFiles.length, true)
+        if (idle && pkgState !== "installing" && extras === "installed")
+            add("Gra", "extras_open", "Otwórz folder extras")
+        add("Wygląd", "art", "Zmień grafiki", "", true)
+        if (idle && installed)
+            add("Dysk", "uninstall", "Odinstaluj", "", true)
+        else if (idle && pkgState === "none" && !view.found && extras === "installed")
+            add("Dysk", "remove_extras", "Usuń extras", "", true)
+        return out
+    }
+    function runMore(key) {
+        moreOpen = false
+        if (key === "repair") repair()
+        else if (key === "extras_open") Qt.openUrlExternally(view.extrasUrl)
+        else if (key === "art") artOpen = true
+        else openDialog(key === "uninstall" || key === "remove_extras" ? "remove" : key)
+    }
 
     function buttonFor(name) {
-        return {cancel: cancelButton, adopt: adoptButton, play: playButton, uninstall: uninstallButton, remove_extras: removeExtrasButton,
-                repair: repairButton, variant: variantButton,
-                resume: resumeButton, install: installButton, dlc: dlcButton, extras: extrasButton, extras_open: extrasOpen, art: artButton,
-                close: closeButton}[name]
+        return {cancel: cancelButton, adopt: adoptButton, play: playButton, resume: resumeButton, install: installButton,
+                more: moreButton, close: closeButton}[name]
     }
     function focusFirst() {
-        if (dialogKind !== "" || artOpen)
-            return
-        if (actions.length > 0)
+        if (dialogKind === "" && !artOpen && !moreOpen)
             buttonFor(actions[0]).forceActiveFocus()
-        else
-            page.forceActiveFocus()
     }
     onActionsChanged: focusFirst()
     onDialogKindChanged: focusFirst()
@@ -186,6 +202,8 @@ FocusScope {
             page.closed()
         } else if (next) {
             next.forceActiveFocus()
+        } else if (a === "options") {
+            moreOpen = true
         } else if ((a === "up" || a === "down") && descFlick.scrollable) {
             descFlick.scrollBy((a === "down" ? 1 : -1) * Math.round(page.bodySize * 1.25 * 5))  // 5 linii; całe piksele (contentY się zaokrągla)
         } else if (a === "left" || a === "right") {
@@ -202,6 +220,15 @@ FocusScope {
         event.accepted = true
     }
 
+    Backdrop {
+        objectName: "backdrop"
+        x: page.width * 0.29
+        width: page.width - x
+        height: page.height * 0.72
+        fadeLeft: true
+        picture: page.game && page.game.hero ? page.game.hero : ""
+    }
+
     Item {
         anchors.fill: parent
         anchors.margins: AppState.tv ? parent.height * 0.05 : 40
@@ -209,11 +236,11 @@ FocusScope {
         CoverTile {
             id: cover
             width: height * 0.75
-            height: parent.height * (AppState.tv ? 0.72 : 0.7)
+            height: parent.height * 0.575
             title: page.game ? page.game.title : ""
             system: page.game ? page.game.system : ""
             cover: page.game && page.game.cover ? page.game.cover : ""
-            textSize: AppState.tv ? 34 * page.u : 22
+            textSize: AppState.tv ? 28 * page.u : 20
         }
 
         // Szczegóły pod okładką: tylko pola, które serwer zna.
@@ -221,9 +248,9 @@ FocusScope {
             id: factsColumn
             objectName: "facts"
             anchors.top: cover.bottom
-            anchors.topMargin: 18 * page.u
+            anchors.topMargin: 24 * page.u
             width: cover.width
-            spacing: 6 * page.u
+            spacing: 10 * page.u
             readonly property var rows: {
                 if (!page.loaded)
                     return []
@@ -241,16 +268,30 @@ FocusScope {
             }
             Repeater {
                 model: factsColumn.rows
-                Text {
+                Item {
+                    id: fact
                     required property var modelData
+                    readonly property string text: modelData.k + ": " + modelData.v
                     objectName: "fact_" + modelData.k
                     width: factsColumn.width
-                    text: modelData.k + ": " + modelData.v
-                    color: Theme.textMuted
-                    font.family: Theme.bodyFont
-                    font.pixelSize: page.bodySize * 0.9
-                    wrapMode: Text.WordWrap
-                    textFormat: Text.PlainText
+                    height: factValue.implicitHeight
+                    Text {
+                        text: fact.modelData.k
+                        color: Theme.textMuted
+                        font: factValue.font
+                        textFormat: Text.PlainText
+                    }
+                    Text {
+                        id: factValue
+                        x: page.bodySize * 6.2
+                        width: parent.width - x
+                        text: fact.modelData.v
+                        color: Theme.text
+                        font.family: Theme.bodyFont
+                        font.pixelSize: page.bodySize * 0.88
+                        wrapMode: Text.WordWrap
+                        textFormat: Text.PlainText
+                    }
                 }
             }
         }
@@ -261,8 +302,9 @@ FocusScope {
             anchors.leftMargin: AppState.tv ? 60 * page.u : 40
             anchors.right: parent.right
             anchors.top: parent.top
+            anchors.topMargin: parent.height * (AppState.tv ? 0.2 : 0.1)  // góra dla tła
             anchors.bottom: parent.bottom
-            anchors.bottomMargin: AppState.tv ? 90 * page.u : 40  // podpowiedzi na dole
+            anchors.bottomMargin: AppState.tv ? 70 * page.u : 40  // podpowiedzi na dole
             spacing: 18 * page.u
             Text {
                 objectName: "detailsTitle"
@@ -270,12 +312,13 @@ FocusScope {
                 text: page.game ? page.game.title.toUpperCase() : ""
                 color: Theme.text
                 font.family: Theme.displayFont
-                font.pixelSize: AppState.tv ? 56 * page.u : 36
+                font.pixelSize: AppState.tv ? 52 * page.u : 36
                 wrapMode: Text.WordWrap
                 textFormat: Text.PlainText
             }
             Text {
-                text: page.game ? page.game.system + (page.game.year ? "  ·  " + page.game.year : "") : ""
+                text: !page.game ? "" : page.game.system + (page.game.year ? "  ·  " + page.game.year : "")
+                      + (page.pkgState === "installed" ? "  ·  zainstalowana" : page.pkgState === "installing" && !page.jobActive ? "  ·  instalacja przerwana" : "")
                 color: Theme.accentPixel
                 font.family: Theme.bodyFont
                 font.pixelSize: page.bodySize
@@ -283,45 +326,20 @@ FocusScope {
             }
             ButtonRow {
                 objectName: "actions"
-                spacing: 24 * page.u
-                ActionButton { id: installButton; objectName: "install"; text: "ZAINSTALUJ"; size: AppState.tv ? 36 * page.u : 24
+                spacing: page.bodySize * 0.7
+                ActionButton { id: installButton; objectName: "install"; text: "ZAINSTALUJ"; size: page.bodySize * 1.25
                                visible: page.actions.indexOf("install") >= 0; onActivated: page.openDialog("install") }
-                ActionButton { id: adoptButton; objectName: "adopt"; text: "PRZYŁĄCZ"; size: AppState.tv ? 36 * page.u : 24
+                ActionButton { id: adoptButton; objectName: "adopt"; text: "PRZYŁĄCZ"; size: page.bodySize * 1.25
                                visible: page.actions.indexOf("adopt") >= 0; onActivated: page.adopt() }
-                ActionButton { id: resumeButton; objectName: "resume"; text: "WZNÓW INSTALACJĘ"; size: AppState.tv ? 36 * page.u : 24
+                ActionButton { id: resumeButton; objectName: "resume"; text: "WZNÓW INSTALACJĘ"; size: page.bodySize * 1.25
                                visible: page.actions.indexOf("resume") >= 0; onActivated: page.install([], false, [], undefined) }
-                ActionButton { id: playButton; objectName: "play"; text: "GRAJ"; size: AppState.tv ? 36 * page.u : 24
+                ActionButton { id: playButton; objectName: "play"; text: "GRAJ"; size: page.bodySize * 1.25
                                visible: page.actions.indexOf("play") >= 0; onActivated: page.play() }
-                ActionButton { id: repairButton; objectName: "repair"; text: "NAPRAW"; primary: false
-                               size: AppState.tv ? 28 * page.u : 18
-                               visible: page.actions.indexOf("repair") >= 0; onActivated: page.repair() }
-                ActionButton { id: uninstallButton; objectName: "uninstall"; text: "ODINSTALUJ"; primary: false
-                               size: AppState.tv ? 28 * page.u : 18
-                               visible: page.actions.indexOf("uninstall") >= 0; onActivated: page.openDialog("remove") }
-                ActionButton { id: removeExtrasButton; objectName: "remove_extras"; text: "USUŃ EXTRAS"; primary: false
-                               size: AppState.tv ? 28 * page.u : 18
-                               visible: page.actions.indexOf("remove_extras") >= 0; onActivated: page.openDialog("remove") }
-                ActionButton { id: dlcButton; objectName: "dlc"; text: "DLC…"; primary: false
-                               size: AppState.tv ? 28 * page.u : 18
-                               visible: page.actions.indexOf("dlc") >= 0; onActivated: page.openDialog("dlc") }
-                ActionButton { id: variantButton; objectName: "variant"; text: "WARIANT…"; primary: false
-                               size: AppState.tv ? 28 * page.u : 18
-                               visible: page.actions.indexOf("variant") >= 0; onActivated: page.openDialog("variant") }
-                ActionButton { id: extrasButton; objectName: "extras"; text: "EXTRAS…"; primary: false
-                               size: AppState.tv ? 28 * page.u : 18
-                               visible: page.actions.indexOf("extras") >= 0; onActivated: page.openDialog("extras") }
-                ActionButton { id: extrasOpen; objectName: "extras_open"; text: "OTWÓRZ EXTRAS"; primary: false
-                               size: AppState.tv ? 28 * page.u : 18
-                               visible: page.actions.indexOf("extras_open") >= 0
-                               onActivated: Qt.openUrlExternally(page.view.extrasUrl) }
-                ActionButton { id: cancelButton; objectName: "cancel"; text: "ANULUJ"; primary: false
-                               size: AppState.tv ? 28 * page.u : 18
+                ActionButton { id: cancelButton; objectName: "cancel"; text: "ANULUJ"; size: page.bodySize * 1.25; primary: false; quiet: true
                                visible: page.actions.indexOf("cancel") >= 0; onActivated: page.cancel() }
-                ActionButton { id: artButton; objectName: "art"; text: "GRAFIKI…"; primary: false
-                               size: AppState.tv ? 28 * page.u : 18
-                               visible: page.actions.indexOf("art") >= 0; onActivated: page.artOpen = true }
-                ActionButton { id: closeButton; objectName: "close"; text: "WRÓĆ DO BIBLIOTEKI"; primary: false
-                               size: AppState.tv ? 28 * page.u : 18
+                ActionButton { id: moreButton; objectName: "more"; text: "Więcej…"; size: page.bodySize * 1.25; primary: false; quiet: true
+                               visible: page.actions.indexOf("more") >= 0; onActivated: page.moreOpen = true }
+                ActionButton { id: closeButton; objectName: "close"; text: "Wróć do biblioteki"; size: page.bodySize * 1.25; primary: false; quiet: true
                                visible: page.actions.indexOf("close") >= 0; onActivated: page.closed() }
             }
             Text {
@@ -393,8 +411,8 @@ FocusScope {
             anchors.bottom: parent.bottom
             textSize: page.bodySize
             hints: descFlick.scrollable
-                   ? [{button: "A", label: "Wybierz"}, {button: "↕", label: "Przewiń opis"}, {button: "B", label: "Wróć"}]
-                   : [{button: "A", label: "Wybierz"}, {button: "B", label: "Wróć"}]
+                   ? [{button: "A", label: "Wybierz"}, {button: "X", label: "Więcej"}, {button: "↕", label: "Przewiń opis"}, {button: "B", label: "Wróć"}]
+                   : [{button: "A", label: "Wybierz"}, {button: "X", label: "Więcej"}, {button: "B", label: "Wróć"}]
         }
 
         Text {
@@ -406,6 +424,21 @@ FocusScope {
             font.family: Theme.bodyFont
             font.pixelSize: 15
         }
+    }
+
+    Loader {
+        anchors.fill: parent
+        active: page.moreOpen
+        focus: active
+        sourceComponent: MoreMenu {
+            objectName: "moreMenu"
+            size: page.bodySize
+            items: page.moreItems
+            onChosen: (key) => page.runMore(key)
+            onClosed: page.moreOpen = false
+        }
+        onLoaded: item.forceActiveFocus()
+        onActiveChanged: if (!active) page.focusFirst()
     }
 
     // Okno wyboru nad ekranem gry; zamknięcie oddaje fokus rzędowi akcji.
@@ -452,6 +485,6 @@ FocusScope {
             onClosed: page.artOpen = false
             onChosen: (kind, animated, ref) => { page.artOpen = false; page.chooseArt(kind, animated, ref) }
         }
-        onActiveChanged: if (!active) artButton.forceActiveFocus()
+        onActiveChanged: if (!active) page.focusFirst()
     }
 }

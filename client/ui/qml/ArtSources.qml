@@ -6,6 +6,7 @@ FocusScope {
     id: page
 
     property real size: 18
+    property int start: 0  // od którego serwisu zacząć
     signal closed()
 
     function focusables() {
@@ -23,7 +24,7 @@ FocusScope {
         }
         all[0].forceActiveFocus()
     }
-    Component.onCompleted: Qt.callLater(move, 1)
+    Component.onCompleted: Qt.callLater(function () { var r = rows.itemAt(page.start); if (r) r.order[0].forceActiveFocus(); else move(1) })
 
     Keys.onPressed: (event) => {
         switch (Input.action(event)) {

@@ -16,6 +16,8 @@ QtObject {
     readonly property color primaryInk: "#0E1712"   // tekst na Świetliku (nazwa bez „on…”, to byłby handler)
     readonly property color focusRing: "#F2C14E"
 
+    readonly property real tvText: 24  // tekst w trybie TV przy 1080p (brand-guidelines §3), dalej razy wysokość / 1080
+
     readonly property string displayFont: bungee.status === FontLoader.Ready ? bungee.name : bodyFont
     readonly property string pixelFont: pixel.status === FontLoader.Ready ? pixel.name : bodyFont
     readonly property string bodyFont: "Segoe UI"

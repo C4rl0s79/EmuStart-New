@@ -11,7 +11,7 @@ FocusScope {
     signal chosen(string kind, bool animated, string ref)  // ref "" = domyślna
 
     readonly property real u: AppState.tv ? height / 1080 : 1
-    readonly property real size: AppState.tv ? 28 * u : 18
+    readonly property real size: AppState.tv ? Theme.tvText * u : 18
     property real tile: 1  // wielkość miniatur: 0.7…2.2
     property int previewRow: -1
     property bool optionsOpen: false  // TV: pasek opcji tylko pod X; rodzaj grafiki zmieniają LB/RB

@@ -7,7 +7,7 @@ FocusScope {
 
     readonly property var request: AppState.pendingDevices.length > 0 ? AppState.pendingDevices[0] : null
     readonly property real u: AppState.tv ? height / 1080 : 1
-    readonly property real size: AppState.tv ? 28 * u : 18
+    readonly property real size: AppState.tv ? Theme.tvText * u : 18
     visible: request !== null
 
     onVisibleChanged: if (visible) allow.forceActiveFocus()

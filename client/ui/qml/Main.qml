@@ -81,7 +81,7 @@ Window {
             x: 18 * tvJob.u
             y: 14 * tvJob.u
             width: parent.width - 2 * x
-            size: 24 * tvJob.u
+            size: 21 * tvJob.u
             wrap: true
         }
         Timer { id: messageTime; interval: 15000 }
@@ -97,7 +97,7 @@ Window {
         anchors.fill: parent
         active: root.exitOpen
         sourceComponent: OptionsDialog {
-            size: AppState.tv ? 28 * root.height / 1080 : 18
+            size: AppState.tv ? Theme.tvText * root.height / 1080 : 18
             title: "Wyjść z EmuStart?"
             note: AppState.jobActive ? "Trwające zadanie zostanie przerwane. Pobieranie gry można potem wznowić." : ""
             allowEmpty: true

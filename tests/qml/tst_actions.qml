@@ -7,6 +7,9 @@ Item {
     id: host
     width: 1280
     height: 720
+    // Zrzuty jak w programie: tło okna i systemowa czcionka (offscreen jej nie zna).
+    Rectangle { anchors.fill: parent; color: Theme.background }
+    FontLoader { source: Samples.shotDir() === "" ? "" : "file:///C:/Windows/Fonts/segoeui.ttf" }
 
     Component { id: detailsC; GameDetails { anchors.fill: parent } }
     Component { id: narrowC; GameDetails { width: 700; height: 600 } }
@@ -29,10 +32,24 @@ Item {
         }
         function visibleActions(page) {
             var names = []
-            for (const n of ["install", "adopt", "resume", "play", "repair", "uninstall", "remove_extras", "cancel"]) {
+            for (const n of ["install", "adopt", "resume", "play", "cancel"]) {
                 if (findChild(page, n).visible) names.push(n)
             }
-            return names
+            return names.concat(page.moreItems.map(function (i) { return i.key })
+                                    .filter(function (k) { return ["repair", "uninstall", "remove_extras"].indexOf(k) >= 0 }))
+        }
+        function hasMore(page, key) { return page.moreItems.some(function (i) { return i.key === key }) }
+        // „Więcej…” z klawiatury: X, strzałki do wiersza, Enter.
+        function more(page, key) {
+            findChild(page, "more").forceActiveFocus()
+            keyClick(Qt.Key_F2)
+            tryVerify(function () { var m = findChild(page, "moreMenu"); return m && m.activeFocus })
+            var at = page.moreItems.findIndex(function (i) { return i.key === key })
+            verify(at >= 0)
+            for (var i = 0; i < at; ++i) keyClick(Qt.Key_Down)
+            compare(findChild(page, "moreMenu").current, at)
+            keyClick(Qt.Key_Return)
+            tryVerify(function () { return findChild(page, "moreMenu") === null })
         }
 
         function test_buttons_follow_package_state() {
@@ -123,15 +140,21 @@ Item {
             keyClick(Qt.Key_Return)
             compare(spy.count, 1)
             keyClick(Qt.Key_Right)
-            verify(findChild(page, "repair").activeFocus)
+            verify(findChild(page, "more").activeFocus)
             spy.signalName = "repair"; spy.clear()
-            keyClick(Qt.Key_Return)
+            more(page, "repair")
             compare(spy.count, 1)
-            keyClick(Qt.Key_Right)
-            verify(findChild(page, "uninstall").activeFocus)
+            tryVerify(function () { return findChild(page, "play").activeFocus })
+            // B zamyka tylko panel, nie kartę gry.
+            spy.signalName = "closed"; spy.clear()
+            keyClick(Qt.Key_F2)
+            tryVerify(function () { return page.moreOpen })
+            keyClick(Qt.Key_Escape)
+            verify(!page.moreOpen)
+            compare(spy.count, 0)
             // ODINSTALUJ otwiera okno (sama gra, zaznaczona); potwierdzenie wysyła remove(gra, bez extras).
             spy.signalName = "remove"; spy.clear()
-            keyClick(Qt.Key_Return)
+            more(page, "uninstall")
             compare(spy.count, 0)
             tryVerify(function () { return findChild(page, "dialogConfirm") !== null
                                            && findChild(page, "dialogConfirm").activeFocus })
@@ -284,10 +307,9 @@ Item {
         function test_installed_game_dlc_change_with_keys() {
             var page = details({gameId: "gog:5", package: "gog:7", state: "installed", description: "",
                                 dlcs: manyDlcs(3, function (i) { return i !== 1 })}, false)
-            verify(findChild(page, "dlc").visible)
-            findChild(page, "dlc").forceActiveFocus()
+            verify(hasMore(page, "dlc"))
             spy.target = page; spy.signalName = "chooseDlcs"; spy.clear()
-            keyClick(Qt.Key_Return)
+            more(page, "dlc")
             var d = dialogOf(page)
             verify(findChild(d, "dialogTitle").text.indexOf("DLC: ") === 0)
             compare(d.chosen.dlc, ["100", "102"])  // jak na dysku
@@ -306,7 +328,7 @@ Item {
             compare(spy.signalArguments[0][0], ["100", "101", "102"])
             // Gra bez DLC: bez przycisku.
             var plain = details({gameId: "gog:5", package: "gog:7", state: "installed", description: ""}, false)
-            verify(!findChild(plain, "dlc").visible)
+            verify(!hasMore(plain, "dlc"))
         }
 
         function test_extras_and_remove_dialogs_with_keys() {
@@ -315,11 +337,10 @@ Item {
             // Gra zainstalowana, extras na dysku (jeden plik pominięty wcześniej).
             var page = details({gameId: "gog:5", package: "gog:7", state: "installed", description: "", extras: "installed",
                                 extrasUrl: "file:///x", extrasFiles: files}, false)
-            verify(findChild(page, "extras").visible)
-            verify(findChild(page, "extras_open").visible)
+            verify(hasMore(page, "extras"))
+            verify(hasMore(page, "extras_open"))
             // EXTRAS…: stan z dysku, zmiana wyboru wysyła pominięte.
-            findChild(page, "extras").forceActiveFocus()
-            keyClick(Qt.Key_Return)
+            more(page, "extras")
             var d = dialogOf(page)
             compare(d.chosen.extras, ["extras/manual.pdf"])
             verify(findChild(d, "dialogNote").text.indexOf("usunięte z dysku") >= 0)
@@ -335,8 +356,7 @@ Item {
 
             // ODINSTALUJ: gra i extras na dysku zaznaczone; odznaczony podręcznik zostaje.
             tryVerify(function () { return findChild(page, "optionsDialog") === null })
-            findChild(page, "uninstall").forceActiveFocus()
-            keyClick(Qt.Key_Return)
+            more(page, "uninstall")
             d = dialogOf(page)
             compare(d.chosen.game, ["game"])
             compare(d.chosen.extras, ["extras/manual.pdf"])
@@ -354,8 +374,7 @@ Item {
             var only = details({gameId: "gog:5", package: "gog:7", state: "none", description: "", extras: "installed",
                                 extrasUrl: "file:///x", extrasFiles: files}, false)
             compare(visibleActions(only), ["install", "remove_extras"])
-            findChild(only, "remove_extras").forceActiveFocus()
-            keyClick(Qt.Key_Return)
+            more(only, "remove_extras")
             d = dialogOf(only)
             verify(d.title.indexOf("Usunięcie extras") === 0)
             compare(findChild(d, "dialogConfirm").text, "USUŃ ZAZNACZONE")
@@ -387,6 +406,51 @@ Item {
             compare(spy.signalArguments[0][2], "x")
             keyClick(Qt.Key_Up)
             verify(!page.connectButton.activeFocus)
+        }
+
+        function test_background_is_game_hero_or_hall() {
+            var page = details({gameId: "gog:5", package: "gog:7", state: "installed", description: ""}, false)
+            verify(findChild(page, "hall").visible)            // gra bez hero: nasza grafika
+            page.game = {gameId: "gog:5", title: "Gra", system: "GOG", year: 1999, hero: "qrc:/emustart/hall-backdrop.jpg"}
+            verify(!findChild(page, "hall").visible)
+            compare(findChild(page, "backdropPicture").source.toString(), "qrc:/emustart/hall-backdrop.jpg")
+            page.game = {gameId: "gog:5", title: "Gra", system: "GOG", year: 1999, hero: "qrc:/brak.jpg"}
+            ignoreWarning(/Cannot open/)
+            tryVerify(function () { return findChild(page, "hall").visible })  // uszkodzona grafika
+        }
+
+        function test_shots() {
+            if (Samples.shotDir() === "") skip("bez ES_QML_SHOTS")
+            AppState.tv = true
+            host.width = 1920; host.height = 1080
+            var lorem = "Opis gry pobrany z serwera. Opowiada o świecie, bohaterach i zasadach w kilku zdaniach. ".repeat(9)
+            var v = {gameId: "gog:5", package: "gog:7", state: "installed", description: lorem + "\n\n" + lorem, developer: "Studio",
+                     publisher: "Wydawca", releaseDate: "2016-02-09", genres: ["Akcja", "Przygodowa", "Pierwszoosobowa"],
+                     extras: "installed", extrasUrl: "file:///x", dlcs: manyDlcs(3, function (i) { return i !== 1 }),
+                     extrasFiles: [{path: "a", name: "a", bytes: 1, selected: true}],
+                     launchTasks: [{key: "p", label: "DirectX 11"}, {key: "q", label: "DirectX 9"}], selectedTask: "p"}
+            for (const hero of ["file:///" + Samples.shotDir() + "/hero.png", ""]) {
+                var page = details(v, false)
+                page.game = {gameId: "gog:5", title: "Przykładowa gra z długim tytułem", system: "GOG", year: 2016, hero: hero}
+                wait(900)
+                grabImage(host).save(Samples.shotDir() + (hero ? "/gra.png" : "/gra_bez_hero.png"))
+                if (hero) {
+                    page.moreOpen = true
+                    wait(300)
+                    grabImage(host).save(Samples.shotDir() + "/gra_wiecej.png")
+                    page.moreOpen = false
+                    page.openDialog("dlc")
+                    wait(300)
+                    grabImage(host).save(Samples.shotDir() + "/gra_dlc.png")
+                }
+                page.destroy()
+                wait(50)
+            }
+            AppState.tv = false
+            host.width = 1280; host.height = 720
+            details(v, false)
+            wait(500)
+            grabImage(host).save(Samples.shotDir() + "/gra_pulpit.png")
         }
 
         function test_variant_dialog_title_and_confirm() {

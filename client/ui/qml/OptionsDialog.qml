@@ -232,6 +232,7 @@ FocusScope {
                                             text: (on ? "✓ " : "") + modelData.label + (primaryLang ? " · GŁÓWNY" : "")
                                                   + (modelData.bytes ? "  " + dialog.mb(modelData.bytes) : "")
                                             primary: on
+                                        quiet: true
                                             size: dialog.size * 0.9
                                             // Listy (DLC, extras) jedna pozycja pod drugą; języki obok siebie.
                                             alignLeft: !sectionColumn.modelData.atLeastOne
@@ -280,10 +281,10 @@ FocusScope {
                 id: buttons
                 spacing: dialog.size
                 ActionButton { id: confirmButton; objectName: "dialogConfirm"; text: dialog.confirmText
-                               size: dialog.size * 1.2; visible: dialog.canConfirm
+                               size: dialog.size * 1.1; visible: dialog.canConfirm
                                onActivated: dialog.confirmed(dialog.chosen) }
                 ActionButton { id: cancelButton; objectName: "dialogCancel"; text: "ANULUJ"; primary: false
-                               size: dialog.size * 1.2; onActivated: dialog.canceled() }
+                               size: dialog.size * 1.1; quiet: true; onActivated: dialog.canceled() }
             }
         }
     }
