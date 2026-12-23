@@ -356,10 +356,9 @@ void ClientCore::chooseArt(const QString& gameId, const QString& kind, bool anim
     publishLibrary(true);
     restartArt();
     emit jobFinished(
-        true,
-        animated && !ref.isEmpty()
-            ? QStringLiteral("Wybór zapisany. Animacja odtwarza się na razie tylko w podglądzie grafik.")
-            : QString());
+        true, animated && !ref.isEmpty()
+                  ? QStringLiteral("Wybór zapisany. Animacja odtwarza się na razie tylko w oknie grafik.")
+                  : QString());
 }
 
 void ClientCore::setSetting(const QString& key, const QString& value) {

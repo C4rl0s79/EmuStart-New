@@ -16,7 +16,7 @@ TEST_CASE("Pad: przyciski na akcje interfejsu", "[fast][client]") {
     CHECK(action_of(PadButton::lt) == PadAction::zoom_out);
     CHECK(action_of(PadButton::rt) == PadAction::zoom_in);
     CHECK(action_of(PadButton::x) == PadAction::options);
-    CHECK_FALSE(action_of(PadButton::y).has_value());
+    CHECK(action_of(PadButton::y) == PadAction::preview);
 }
 
 TEST_CASE("Pad: spust klika raz na wcisniecie", "[fast][client]") {

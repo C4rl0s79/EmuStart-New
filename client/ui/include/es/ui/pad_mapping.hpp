@@ -11,7 +11,21 @@
 namespace es::ui {
 
 enum class PadButton { a, b, x, y, back, start, lb, rb, lt, rt, up, down, left, right };
-enum class PadAction { up, down, left, right, accept, back, prev, next, menu, zoom_out, zoom_in, options };
+enum class PadAction {
+    up,
+    down,
+    left,
+    right,
+    accept,
+    back,
+    prev,
+    next,
+    menu,
+    zoom_out,
+    zoom_in,
+    options,
+    preview
+};
 
 [[nodiscard]] constexpr std::optional<PadAction> action_of(PadButton b) noexcept {
     switch (b) {
@@ -41,7 +55,7 @@ enum class PadAction { up, down, left, right, accept, back, prev, next, menu, zo
         case PadButton::x:
             return PadAction::options;
         case PadButton::y:
-            return std::nullopt;
+            return PadAction::preview;
     }
     return std::nullopt;
 }

@@ -34,7 +34,7 @@ Item {
                  view: {gameId: "gog:1", title: "Gra", description: "", package: "", state: "none"}})
             tryVerify(function () { return findChild(page, "art").activeFocus })
             keyClick(Qt.Key_Return)
-            tryVerify(function () { var k = findChild(page, "kind_cover"); return k && k.activeFocus })
+            tryVerify(function () { var g = findChild(page, "artGrid"); return g && g.activeFocus })
             keyClick(Qt.Key_Escape)
             tryVerify(function () { return findChild(page, "art").activeFocus })
             verify(!page.artOpen)
@@ -51,8 +51,15 @@ Item {
             tryCompare(AppState.art, "count", 60)
             verify(!AppState.art.more)
 
+            spy.target = p; spy.signalName = "chosen"; spy.clear()
+            grid.currentIndex = 2
+            keyClick(Qt.Key_Return)          // jedno naciśnięcie wybiera, bez pełnego ekranu
+            compare(spy.count, 1)
+            compare(spy.signalArguments[0][2], "1/2.png")
+            compare(p.previewRow, -1)
+
             grid.currentIndex = 3
-            keyClick(Qt.Key_Return)
+            keyClick(Qt.Key_F3)
             var preview = findChild(p, "artPreview")
             tryVerify(function () { return preview.visible && AppState.art.preview.toString() !== "" })
             compare(p.previewRow, 3)

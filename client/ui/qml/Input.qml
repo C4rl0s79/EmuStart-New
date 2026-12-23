@@ -3,7 +3,7 @@ import QtQuick
 
 // Jedno miejsce mapowania wejścia na akcje (pad w 4f-2 przyjdzie jako te same akcje): strzałki, Enter = A,
 // Esc/Backspace = B, PageUp/PageDown = LB/RB, F10/Menu = Start,
-// ZoomOut/ZoomIn albo −/+ = LT/RT, F2 = X. Pad (GamepadInput) wysyła te same klawisze.
+// ZoomOut/ZoomIn albo −/+ = LT/RT, F2 = X, F3 = Y. Pad (GamepadInput) wysyła te same klawisze.
 QtObject {
     function action(event) {
         switch (event.key) {
@@ -26,6 +26,7 @@ QtObject {
         case Qt.Key_Plus:
         case Qt.Key_Equal: return "zoomIn"
         case Qt.Key_F2: return "options"
+        case Qt.Key_F3: return "preview"
         }
         return ""
     }
