@@ -4,9 +4,13 @@
 
 #include "es/srv/infra/sqlite.hpp"
 
+#include <boost/json.hpp>
+
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <utility>
+#include <vector>
 
 namespace es::srv::infra::detail {
 
@@ -36,6 +40,24 @@ inline DbResult<bool> first_row(DbResult<Statement>& stmt) {
         return std::unexpected(stmt.error());
     }
     return stmt->step();
+}
+
+// `game_meta.genres_json`: nieczytelna wartość jest pomijana, a nie zgłaszana klientowi jako błąd.
+inline std::optional<std::vector<std::string>> parse_genres(const std::string& text) {
+    boost::system::error_code ec;
+    const boost::json::value v = boost::json::parse(text, ec);
+    const boost::json::array* arr = ec ? nullptr : v.if_array();
+    if (arr == nullptr) {
+        return std::nullopt;
+    }
+    std::vector<std::string> out;
+    for (const boost::json::value& e : *arr) {
+        if (!e.is_string()) {
+            return std::nullopt;
+        }
+        out.emplace_back(e.get_string());
+    }
+    return out;
 }
 
 }  // namespace es::srv::infra::detail

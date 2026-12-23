@@ -510,7 +510,7 @@ FocusScope {
             focus: true
             game: page.game
             onClosed: page.artOpen = false
-            onChosen: (kind, animated, ref) => { page.artOpen = false; page.chooseArt(kind, animated, ref) }
+            onChosen: (kind, animated, ref) => page.chooseArt(kind, animated, ref)
         }
         onActiveChanged: if (!active) page.focusFirst()
     }

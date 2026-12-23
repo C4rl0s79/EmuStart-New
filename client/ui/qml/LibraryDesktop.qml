@@ -13,6 +13,7 @@ FocusScope {
     readonly property alias grid: grid
     readonly property alias sidebar: sidebar
     readonly property alias searchField: search
+    property bool filterOpen: false
 
     function open(row) {
         if (row >= 0 && row < AppState.library.count)
@@ -212,14 +213,28 @@ FocusScope {
         objectName: "showFilter"
         readonly property var modes: [["all", "WSZYSTKIE"], ["installed", "ZAINSTALOWANE"], ["missing", "NIEZAINSTALOWANE"]]
         readonly property int mode: Math.max(0, modes.findIndex(function (m) { return m[0] === AppState.settings.show }))
-        anchors.right: parent.right
-        anchors.rightMargin: 16
+        anchors.right: filterButton.left
+        anchors.rightMargin: 8
         anchors.verticalCenter: searchBox.verticalCenter
         text: "POKAŻ: " + modes[mode][1]
         primary: mode > 0
         size: 16
         onActivated: AppState.setSetting("library.show", modes[(mode + 1) % modes.length][0])
         Keys.onLeftPressed: search.forceActiveFocus()
+        Keys.onRightPressed: filterButton.forceActiveFocus()
+        Keys.onDownPressed: grid.forceActiveFocus()
+    }
+    ActionButton {
+        id: filterButton
+        objectName: "filterButton"
+        anchors.right: parent.right
+        anchors.rightMargin: 16
+        anchors.verticalCenter: searchBox.verticalCenter
+        text: "FILTRY" + (AppState.library.activeFilters > 0 ? " (" + AppState.library.activeFilters + ")" : "")
+        primary: AppState.library.activeFilters > 0
+        size: 16
+        onActivated: page.filterOpen = true
+        Keys.onLeftPressed: showButton.forceActiveFocus()
         Keys.onDownPressed: grid.forceActiveFocus()
     }
 
@@ -318,5 +333,15 @@ FocusScope {
             x: 24
             width: parent.width - 48
         }
+    }
+
+    Loader {
+        anchors.fill: parent
+        z: 5
+        active: page.filterOpen
+        focus: active
+        sourceComponent: LibraryFilter { size: 18; onDismissed: page.filterOpen = false }
+        onLoaded: item.forceActiveFocus()
+        onActiveChanged: if (!active) filterButton.forceActiveFocus()
     }
 }

@@ -1634,7 +1634,7 @@ components:
     GameFlag:
       description: (C-2, C-11). Kolejność = bity w client.sqlite library.flags.
       type: string
-      enum: [has_dlc, has_extras, multi_disc, needs_bios, multi_variant]
+      enum: [has_dlc, has_extras, multi_disc, needs_bios, multi_variant, beta, demo, prototype, program, pirate, unlicensed, bad_dump]
     RuntimeChoiceSource:
       description: (C-2).
       type: string
@@ -1856,6 +1856,12 @@ components:
           uniqueItems: true
           maxItems: 16
           items: {$ref: '#/components/schemas/GameFlag'}
+        genres:
+          type: array
+          uniqueItems: true
+          maxItems: 16
+          items: {type: string, maxLength: 64}
+        players: {type: integer, minimum: 1, maximum: 1000, description: największa liczba graczy}
         rev: {type: integer, minimum: 1, maximum: 9007199254740991}
     LibraryPage:
       type: object

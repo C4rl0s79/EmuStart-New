@@ -2,6 +2,8 @@
 
 #include "es/crypto/hex.hpp"
 
+#include <boost/json.hpp>
+
 #include <array>
 #include <cstring>
 #include <utility>
@@ -10,15 +12,55 @@ namespace es::cli::infra {
 
 namespace {
 
-constexpr std::array<db::Migration, 3> kMigrations{{
+constexpr std::array<db::Migration, 4> kMigrations{{
     {1, "schemat_klienta", &client_schema_0001_script},
     {2, "klucze_gier", &client_schema_0002_script},
     {3, "grafiki_dostawcow", &client_schema_0003_script},
+    {4, "filtry_biblioteki", &client_schema_0004_script},
 }};
 
 template <class T>
 db::DbResult<T> fail_db(db::DbError e) {
     return std::unexpected(std::move(e));
+}
+
+#define ES_LIBRARY_COLUMNS \
+    "game_id, source, system_id, title, sort_title, year, rev, flags, genres_json, players"
+
+api::LibraryItem read_item(const db::Statement& s) {
+    api::LibraryItem item;
+    item.id = s.column_text(0);
+    item.source = api::parse<api::GameSource>(s.column_text(1)).value_or(api::GameSource::gog);
+    if (!s.column_is_null(2)) {
+        item.system_id = s.column_text(2);
+    }
+    item.title = s.column_text(3);
+    item.sort_title = s.column_text(4);
+    if (!s.column_is_null(5)) {
+        item.year = static_cast<int>(s.column_int(5));
+    }
+    item.rev = s.column_int(6);
+    const auto flags = static_cast<std::uint32_t>(s.column_int(7));
+    for (std::size_t i = 0; i < api::enum_count<api::GameFlag>; ++i) {
+        if (const auto f = static_cast<api::GameFlag>(i); (flags & api::mask_bit(f)) != 0U) {
+            item.flags.push_back(f);
+        }
+    }
+    if (!s.column_is_null(8)) {
+        boost::system::error_code ec;
+        const boost::json::value v = boost::json::parse(s.column_text(8), ec);
+        if (const auto* list = ec ? nullptr : v.if_array()) {
+            for (const boost::json::value& g : *list) {
+                if (g.is_string()) {
+                    item.genres.emplace_back(g.get_string());
+                }
+            }
+        }
+    }
+    if (!s.column_is_null(9)) {
+        item.players = static_cast<int>(s.column_int(9));
+    }
+    return item;
 }
 
 }  // namespace
@@ -125,6 +167,15 @@ CREATE TABLE art_search(target TEXT, provider TEXT, provider_game TEXT, title TE
 )sql";
 }
 
+// 6b-20: gatunki i liczba graczy do filtrów. Bez `library_rev` klient pobiera całą listę od nowa.
+std::string client_schema_0004_script() {
+    return R"sql(
+ALTER TABLE library ADD COLUMN genres_json TEXT;
+ALTER TABLE library ADD COLUMN players INTEGER;
+DELETE FROM meta WHERE key = 'library_rev';
+)sql";
+}
+
 db::DbResult<db::Database> open_client_db(const std::filesystem::path& file) {
     return db::open_and_migrate(file, client_migrations(), kClientApplicationId);
 }
@@ -185,12 +236,13 @@ db::DbResult<void> LibraryCache::apply(const api::LibraryPage& page, bool clear_
     for (const api::LibraryItem& item : page.upserts) {
         auto s = db_->prepare(
             "INSERT INTO library(game_id, source, system_id, title, sort_title, year, cover_sha256, flags, "
-            "rev) "
-            "VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) ON CONFLICT(game_id) DO UPDATE SET source = "
+            "rev, genres_json, players) "
+            "VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) ON CONFLICT(game_id) DO UPDATE SET source "
+            "= "
             "excluded.source, "
             "system_id = excluded.system_id, title = excluded.title, sort_title = excluded.sort_title, "
             "year = excluded.year, cover_sha256 = excluded.cover_sha256, flags = excluded.flags, rev = "
-            "excluded.rev");
+            "excluded.rev, genres_json = excluded.genres_json, players = excluded.players");
         if (!s) {
             return std::unexpected(std::move(s.error()));
         }
@@ -199,12 +251,17 @@ db::DbResult<void> LibraryCache::apply(const api::LibraryPage& page, bool clear_
             flags |= api::mask_bit(f);
         }
         const auto cover = item.cover_sha256 ? crypto::sha256_from_hex(*item.cover_sha256) : std::nullopt;
-        const bool bound = s->bind_text(1, item.id) && s->bind_text(2, api::to_string(item.source)) &&
-                           (item.system_id ? s->bind_text(3, *item.system_id) : s->bind_null(3)) &&
-                           s->bind_text(4, item.title) && s->bind_text(5, item.sort_title) &&
-                           (item.year ? s->bind_int(6, *item.year) : s->bind_null(6)) &&
-                           (cover ? s->bind_blob(7, std::as_bytes(std::span(*cover))) : s->bind_null(7)) &&
-                           s->bind_int(8, flags) && s->bind_int(9, item.rev);
+        const bool bound =
+            s->bind_text(1, item.id) && s->bind_text(2, api::to_string(item.source)) &&
+            (item.system_id ? s->bind_text(3, *item.system_id) : s->bind_null(3)) &&
+            s->bind_text(4, item.title) && s->bind_text(5, item.sort_title) &&
+            (item.year ? s->bind_int(6, *item.year) : s->bind_null(6)) &&
+            (cover ? s->bind_blob(7, std::as_bytes(std::span(*cover))) : s->bind_null(7)) &&
+            s->bind_int(8, flags) && s->bind_int(9, item.rev) &&
+            (item.genres.empty() ? s->bind_null(10)
+                                 : s->bind_text(10, boost::json::serialize(boost::json::array(
+                                                        item.genres.begin(), item.genres.end())))) &&
+            (item.players ? s->bind_int(11, *item.players) : s->bind_null(11));
         if (!bound) {
             return std::unexpected(db::DbError{db::DbErrc::misuse, 0, "wiązanie wiersza biblioteki"});
         }
@@ -255,8 +312,7 @@ db::DbResult<std::int64_t> LibraryCache::count() {
 }
 
 db::DbResult<std::optional<api::LibraryItem>> LibraryCache::find(const std::string& game_id) {
-    auto s = db_->prepare(
-        "SELECT game_id, source, system_id, title, sort_title, year, rev FROM library WHERE game_id = ?1");
+    auto s = db_->prepare("SELECT " ES_LIBRARY_COLUMNS " FROM library WHERE game_id = ?1");
     if (!s || !s->bind_text(1, game_id)) {
         return std::unexpected(db::DbError{db::DbErrc::misuse, 0, "odczyt gry"});
     }
@@ -267,29 +323,18 @@ db::DbResult<std::optional<api::LibraryItem>> LibraryCache::find(const std::stri
     if (!*row) {
         return std::optional<api::LibraryItem>{};
     }
-    api::LibraryItem item;
-    item.id = s->column_text(0);
-    item.source = api::parse<api::GameSource>(s->column_text(1)).value_or(api::GameSource::gog);
-    if (!s->column_is_null(2)) {
-        item.system_id = s->column_text(2);
-    }
-    item.title = s->column_text(3);
-    item.sort_title = s->column_text(4);
-    if (!s->column_is_null(5)) {
-        item.year = static_cast<int>(s->column_int(5));
-    }
-    item.rev = s->column_int(6);
-    return std::optional<api::LibraryItem>(std::move(item));
+    return std::optional<api::LibraryItem>(read_item(*s));
 }
 
 db::DbResult<std::vector<api::LibraryItem>> LibraryCache::all(bool installed_only) {
     // Pakiet gry GOG ma ten sam klucz co gra, gra z ROM-u wskazuje swój pakiet w `runtime_bindings`.
-    auto s = db_->prepare(
-        "SELECT game_id, source, system_id, title, sort_title, year, rev FROM library l "
-        "WHERE ?1 = 0 OR EXISTS (SELECT 1 FROM packages_installed p WHERE p.state = 'installed' "
-        "AND (p.package_id = l.game_id OR p.package_id = "
-        "(SELECT b.rom_pkg FROM runtime_bindings b WHERE b.game_id = l.game_id))) "
-        "ORDER BY sort_title, game_id");
+    auto s =
+        db_->prepare("SELECT " ES_LIBRARY_COLUMNS
+                     " FROM library l "
+                     "WHERE ?1 = 0 OR EXISTS (SELECT 1 FROM packages_installed p WHERE p.state = 'installed' "
+                     "AND (p.package_id = l.game_id OR p.package_id = "
+                     "(SELECT b.rom_pkg FROM runtime_bindings b WHERE b.game_id = l.game_id))) "
+                     "ORDER BY sort_title, game_id");
     if (!s) {
         return std::unexpected(std::move(s.error()));
     }
@@ -305,19 +350,7 @@ db::DbResult<std::vector<api::LibraryItem>> LibraryCache::all(bool installed_onl
         if (!*row) {
             return out;
         }
-        api::LibraryItem item;
-        item.id = s->column_text(0);
-        item.source = api::parse<api::GameSource>(s->column_text(1)).value_or(api::GameSource::gog);
-        if (!s->column_is_null(2)) {
-            item.system_id = s->column_text(2);
-        }
-        item.title = s->column_text(3);
-        item.sort_title = s->column_text(4);
-        if (!s->column_is_null(5)) {
-            item.year = static_cast<int>(s->column_int(5));
-        }
-        item.rev = s->column_int(6);
-        out.push_back(std::move(item));
+        out.push_back(read_item(*s));
     }
 }
 

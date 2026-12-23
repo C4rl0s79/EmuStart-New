@@ -52,6 +52,8 @@ api::LibraryItem to_item(const Game& game) {
     item.title = game.title;
     item.sort_title = game.sort_title;
     item.year = game.year;
+    item.genres = game.genres;
+    item.players = game.players;
     if (game.cover_sha256) {
         item.cover_sha256 = to_hex(*game.cover_sha256);
     }

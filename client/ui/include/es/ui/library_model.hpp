@@ -9,6 +9,8 @@
 #include <QObject>
 #include <QSet>
 #include <QString>
+#include <QStringList>
+#include <QVariantList>
 #include <QtQmlIntegration/qqmlintegration.h>
 
 #include <cstdint>
@@ -26,6 +28,12 @@ class LibraryModel : public QAbstractListModel {
     Q_PROPERTY(QString filter READ filter WRITE setFilter NOTIFY filterChanged)
     Q_PROPERTY(QString search READ search WRITE setSearch NOTIFY searchChanged)
     Q_PROPERTY(int count READ count NOTIFY countChanged)
+    // Filtry gracza (6b-20): klucze z `facet()`, "" = bez filtra. `activeFilters` = ile z nich jest
+    // ustawionych.
+    Q_PROPERTY(QString genre READ genre WRITE setGenre NOTIFY filtersChanged)
+    Q_PROPERTY(QString decade READ decade WRITE setDecade NOTIFY filtersChanged)
+    Q_PROPERTY(QString players READ players WRITE setPlayers NOTIFY filtersChanged)
+    Q_PROPERTY(int activeFilters READ activeFilters NOTIFY filtersChanged)
 
 public:
     enum Role {
@@ -56,6 +64,22 @@ public:
     void setShow(const QString& show);
     void setInstalled(QSet<QString> ids);
     void setHidden(QSet<QString> keys);
+    void setHiddenFlags(std::uint32_t mask);  // `GameFlag`: gra z którymś z nich znika z listy
+    void setSort(const QString& sort);        // „title”, „new”, „old”
+    [[nodiscard]] QString genre() const { return genre_; }
+    void setGenre(const QString& v) { setFacet(genre_, v); }
+    [[nodiscard]] QString decade() const { return decade_; }
+    void setDecade(const QString& v) { setFacet(decade_, v); }
+    [[nodiscard]] QString players() const { return players_; }
+    void setPlayers(const QString& v) { setFacet(players_, v); }
+    [[nodiscard]] int activeFilters() const {
+        return int{!genre_.isEmpty()} + int{!decade_.isEmpty()} + int{!players_.isEmpty()};
+    }
+    Q_INVOKABLE void clearFilters();
+    // Wartości filtra „genre”, „decade”, „players” wśród gier, które przechodzą pozostałe: {key, label,
+    // games}.
+    Q_INVOKABLE [[nodiscard]] QVariantList facet(const QString& name) const;
+    Q_INVOKABLE [[nodiscard]] QString facetLabel(const QString& name, const QString& key) const;
     [[nodiscard]] QString search() const { return search_; }
     void setSearch(const QString& search);
     [[nodiscard]] int count() const { return static_cast<int>(visible_.size()); }
@@ -69,11 +93,16 @@ signals:
     void filterChanged();
     void searchChanged();
     void countChanged();
+    void filtersChanged();
 
 private:
     void rebuild();
+    void setFacet(QString& field, const QString& value);
+    // `skip` = filtr, którego wartości właśnie są liczone.
+    [[nodiscard]] bool passes(std::size_t i, const QString& skip = {}) const;
 
     std::vector<api::LibraryItem> items_;
+    std::vector<QStringList> genres_;  // klucze gatunków, równolegle do `items_`
     std::map<std::string, std::string> hero_;
     std::map<std::string, std::string> logo_;
     std::vector<int> visible_;
@@ -81,6 +110,11 @@ private:
     QString show_;
     QSet<QString> installed_;
     QSet<QString> hidden_;
+    std::uint32_t hidden_flags_ = 0;
+    QString sort_;
+    QString genre_;
+    QString decade_;
+    QString players_;
     QString search_;
 };
 
@@ -96,7 +130,8 @@ public:
 
     explicit SourcesModel(QObject* parent = nullptr);
 
-    void rebuild(const std::vector<api::LibraryItem>& items, const QSet<QString>& hidden = {});
+    void rebuild(const std::vector<api::LibraryItem>& items, const QSet<QString>& hidden = {},
+                 std::uint32_t hidden_flags = 0);
     // Klucz pozycji → SHA-256 pliku logo (z „/kolor”) albo ścieżka własnego pliku gracza; brak wpisu = nazwa.
     void setLogos(QHash<QString, QString> logos);
 

@@ -45,7 +45,7 @@ namespace bhttp = boost::beast::http;
 
 namespace {
 
-constexpr int kImportRev = 1;  // podnieś, gdy zmieni się dopasowanie albo zapisywane pola
+constexpr int kImportRev = 2;  // podnieś, gdy zmieni się dopasowanie albo zapisywane pola
 constexpr std::string_view kEtagKey = "launchbox.etag";
 constexpr std::string_view kCheckedKey = "launchbox.checked_at";
 constexpr std::string_view kDoneKey = "launchbox.done";
@@ -142,6 +142,7 @@ struct Entry {
     std::string overview;
     api::GameMeta meta;
     std::optional<int> year;
+    std::optional<int> players;
 };
 
 Entry read_entry(std::string_view game) {
@@ -162,6 +163,9 @@ Entry read_entry(std::string_view game) {
     }
     if (e.year && (*e.year < 1950 || *e.year > 2100)) {
         e.year.reset();
+    }
+    if (const auto n = number<int>(xml_child(game, "MaxPlayers")); n && *n >= 1 && *n <= 1000) {
+        e.players = n;
     }
     return e;
 }
@@ -315,7 +319,7 @@ db::DbResult<bool> save(infra::GameStore& games, infra::LibraryStore& library, d
     auto old = db.prepare(
         "SELECT (SELECT text_raw FROM descriptions WHERE game_id = ?1 AND source = 'launchbox' AND lang = "
         "'en'), "
-        "(SELECT year FROM games WHERE id = ?1)");
+        "(SELECT year FROM games WHERE id = ?1), (SELECT players FROM game_meta WHERE game_id = ?1)");
     if (!old) {
         return std::unexpected(old.error());
     }
@@ -324,6 +328,8 @@ db::DbResult<bool> save(infra::GameStore& games, infra::LibraryStore& library, d
     const std::string had = old->column_text(0);
     const std::optional<int> had_year =
         old->column_is_null(1) ? std::nullopt : std::optional(static_cast<int>(old->column_int(1)));
+    const std::optional<int> had_players =
+        old->column_is_null(2) ? std::nullopt : std::optional(static_cast<int>(old->column_int(2)));
     if (had != e.overview) {
         changed = true;
         const auto blocks = domain::sanitize_description(as_html(e.overview));
@@ -357,8 +363,18 @@ db::DbResult<bool> save(infra::GameStore& games, infra::LibraryStore& library, d
         changed = true;
         ES_TRY(games.save_meta(id, after));
     }
+    if (had_players != e.players) {
+        auto up = db.prepare(
+            "INSERT INTO game_meta(game_id, players) VALUES(?1, ?2) "
+            "ON CONFLICT(game_id) DO UPDATE SET players = excluded.players");
+        if (!up) {
+            return std::unexpected(up.error());
+        }
+        ES_TRY(up->bind_int(1, id));
+        ES_TRY(e.players ? up->bind_int(2, *e.players) : up->bind_null(2));
+        ES_TRY(up->step());
+    }
     if (had_year != e.year) {
-        changed = true;
         auto up = db.prepare("UPDATE games SET year = ?2 WHERE id = ?1");
         if (!up) {
             return std::unexpected(up.error());
@@ -366,7 +382,11 @@ db::DbResult<bool> save(infra::GameStore& games, infra::LibraryStore& library, d
         ES_TRY(up->bind_int(1, id));
         ES_TRY(e.year ? up->bind_int(2, *e.year) : up->bind_null(2));
         ES_TRY(up->step());
-        ES_TRY(library.log_game(id, false));  // rok jest na liście klientów
+    }
+    // Rok, gatunki i liczba graczy są na liście klientów.
+    if (had_year != e.year || had_players != e.players || after.genres != before.genres) {
+        changed = true;
+        ES_TRY(library.log_game(id, false));
     }
     return changed;
 }

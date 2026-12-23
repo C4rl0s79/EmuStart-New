@@ -393,3 +393,28 @@ TEST_CASE("6b-10a: gra z ROM-u u klienta - migawka, delta, znikniecie i powrot",
     CHECK(library.snapshot(0, 10).value().at(0).key == first[0].key);
     CHECK(count(db, "SELECT COUNT(*) FROM games") == 1);
 }
+
+TEST_CASE("6b-20: oznaczenie dostaje tylko gra, ktorej wszystkie wersje je maja", "[fast][server][emu]") {
+    const Tree t("es-rom-hide-flags");
+    t.file("snes/Alfa (USA) (Demo).sfc");
+    t.file("snes/Beta (USA) (Beta).sfc");
+    t.file("snes/Beta (Europe).sfc");
+    t.file("snes/Gamma (USA) (Hack).sfc");
+    auto db = fresh_db();
+    const auto systems = catalog();
+    REQUIRE(db.execute("INSERT INTO library_roots(id, kind, path) VALUES(1, 'roms', 'x')").has_value());
+    const auto flags = [&](es::db::Sql sql) { return static_cast<std::uint32_t>(count(db, sql)); };
+    REQUIRE(scan_rom_root(db, 1, t.dir, systems, 1000).has_value());
+    CHECK(flags("SELECT flags FROM games WHERE title = 'Alfa'") ==
+          es::api::mask_bit(es::api::GameFlag::demo));
+    CHECK(flags("SELECT flags FROM games WHERE title = 'Beta'") == 0U);
+    CHECK(flags("SELECT flags FROM games WHERE title = 'Gamma'") ==
+          es::api::mask_bit(es::api::GameFlag::pirate));
+    const auto rev = count(db, "SELECT MAX(rev) FROM change_log");
+    REQUIRE(scan_rom_root(db, 1, t.dir, systems, 2000).has_value());
+    CHECK(count(db, "SELECT MAX(rev) FROM change_log") == rev);  // bez zmian = bez wpisów dla klientów
+
+    t.file("snes/Alfa (USA).sfc");  // doszła pełna wersja: gra wraca na listę
+    REQUIRE(scan_rom_root(db, 1, t.dir, systems, 3000).has_value());
+    CHECK(flags("SELECT flags FROM games WHERE title = 'Alfa'") == 0U);
+}

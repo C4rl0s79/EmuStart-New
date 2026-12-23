@@ -58,7 +58,7 @@ games(id INTEGER PK, source TEXT NOT NULL,             -- GameSource
       rev INTEGER NOT NULL, updated_at, deleted INTEGER DEFAULT 0)
       IDX(rev), IDX(source, sort_title), IDX(system_id, sort_title)
 game_ext_ids(game_id → games, source TEXT, ext_id TEXT, PK(source, ext_id)) WITHOUT ROWID  IDX(game_id)
-game_meta(game_id PK → games, developer, publisher, genres_json, release_date, serial)
+game_meta(game_id PK → games, developer, publisher, genres_json, release_date, serial, players)
 descriptions(game_id → games, source TEXT,             -- DescriptionSource
              lang TEXT, text_raw, text_resolved,       -- surowe dane źródła, tylko do diagnostyki, nigdy do klienta
              blocks_json TEXT,                         -- zsanityzowany wynik (bloki DescriptionBlockType), jedyne źródło API (T-63)

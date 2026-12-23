@@ -11,6 +11,7 @@ server(id INTEGER PK CHECK(id=1), server_id TEXT, device_id INTEGER,
 meta(key TEXT PK, value TEXT) WITHOUT ROWID            -- library_rev, server_id, schemat biblioteki (C-11)
 library(game_id TEXT PK, source TEXT, system_id TEXT NULL, title, sort_title, year,
         cover_sha256 BLOB, flags INTEGER,              -- bitmaska GameFlag
+        genres_json TEXT NULL, players INTEGER NULL,   -- do filtrów (6b-20)
         rev INTEGER)                                   IDX(sort_title), IDX(system_id, sort_title)
 art_choice(target TEXT, kind TEXT, animated, manual, provider TEXT, ref TEXT, pending,
            PK(target, kind, animated, manual)) WITHOUT ROWID          -- kopia /me/art-choices; pending = jeszcze niewysłane

@@ -25,11 +25,15 @@ constexpr std::string_view kEntityGame = "game";
 #define ES_GAME_KEY                                                                                  \
     "(SELECT g.source || ':' || e.ext_id FROM game_ext_ids e WHERE e.game_id = g.id AND e.source = " \
     "g.source)"
+// Gatunki i liczba graczy do filtrów listy; stoją zaraz po kluczu gry.
+#define ES_GAME_FACETS                                                 \
+    ", (SELECT m.genres_json FROM game_meta m WHERE m.game_id = g.id)" \
+    ", (SELECT m.players FROM game_meta m WHERE m.game_id = g.id)"
 constexpr std::string_view kOpUpsert = "upsert";
 constexpr std::string_view kOpDelete = "delete";
 
 // Kolumny gry w stałej kolejności (od `first`): id, source, system_id, title, sort_title, year, flags,
-// cover_sha256, rev, deleted, klucz gry (`kGameKey`).
+// cover_sha256, rev, deleted, klucz gry (`ES_GAME_KEY`), gatunki, gracze.
 Game read_game(const Statement& s, int first) {
     Game g;
     g.id = s.column_int(first);
@@ -54,6 +58,12 @@ Game read_game(const Statement& s, int first) {
     g.rev = s.column_int(first + 8);
     g.deleted = s.column_int(first + 9) != 0;
     g.key = s.column_is_null(first + 10) ? std::string() : s.column_text(first + 10);
+    if (!s.column_is_null(first + 11)) {
+        g.genres = detail::parse_genres(s.column_text(first + 11)).value_or(std::vector<std::string>{});
+    }
+    if (const auto players = opt_int(s, first + 12)) {
+        g.players = static_cast<int>(*players);
+    }
     return g;
 }
 
@@ -186,7 +196,7 @@ DbResult<void> LibraryStore::log_game(Id id, bool deleted) {
 DbResult<std::optional<Game>> LibraryStore::find_game(Id id) {
     auto s = db_->prepare(
         "SELECT id, source, system_id, title, sort_title, year, flags, cover_sha256, rev, "
-        "deleted, " ES_GAME_KEY " FROM games g WHERE id = ?1");
+        "deleted, " ES_GAME_KEY ES_GAME_FACETS " FROM games g WHERE id = ?1");
     if (s) {
         ES_TRY(s->bind_int(1, id));
     }
@@ -227,7 +237,8 @@ DbResult<std::int64_t> LibraryStore::min_rev() {
 DbResult<std::vector<Game>> LibraryStore::snapshot(Id after_id, std::size_t limit) {
     auto s = db_->prepare(
         "SELECT id, source, system_id, title, sort_title, year, flags, cover_sha256, rev, "
-        "deleted, " ES_GAME_KEY " FROM games g WHERE deleted = 0 AND id > ?1 ORDER BY id LIMIT ?2");
+        "deleted, " ES_GAME_KEY ES_GAME_FACETS
+        " FROM games g WHERE deleted = 0 AND id > ?1 ORDER BY id LIMIT ?2");
     if (s) {
         ES_TRY(s->bind_int(1, after_id));
         ES_TRY(s->bind_int(2, static_cast<std::int64_t>(limit)));
@@ -250,7 +261,7 @@ DbResult<std::vector<ChangeRow>> LibraryStore::changes_since(std::int64_t after_
     auto s = db_->prepare(
         "SELECT c.rev, c.entity_id, c.op, "
         "g.id, g.source, g.system_id, g.title, g.sort_title, g.year, g.flags, g.cover_sha256, g.rev, "
-        "g.deleted, " ES_GAME_KEY
+        "g.deleted, " ES_GAME_KEY ES_GAME_FACETS
         " FROM change_log c LEFT JOIN games g ON g.id = c.entity_id "
         "WHERE c.entity = 'game' AND c.rev > ?1 ORDER BY c.rev LIMIT ?2");
     if (s) {
