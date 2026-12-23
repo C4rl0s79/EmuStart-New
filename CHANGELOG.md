@@ -5,6 +5,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-1 — zintegrowane grafiki i metadane: decyzja i kroki
+
+Zlecenie użytkownika 2026-12-23 (klucze API tylko u klienta, serwer pamięta najwyżej wybór). Sprawdzone: ADR 0020 i kod (`MediaStore`,
+`MediaSync`, `es-imgdec` bez animacji; `/me/secrets` i `launchbox_sync` istnieją tylko w kontrakcie), warunki siedmiu dostawców oraz EmustartNXT
+(`art_sources.py`, `launchbox.py`: normalizacja tytułów, próg podobieństwa 0,8, numery części, rezerwa puli TheGamesDB, spis plików Libretro).
+
+- Rewizja ADR 0020, kroki 7-0…7-13 w `docs/plan/ETAPY.md`, architektura i model zagrożeń. Bez zmian w kodzie.
+- Każdy krok ma własny plan i PR.
+
 ### Plan: 7-0 — wybór platformy w trybie TV z logami platform
 
 Zgłoszenie użytkownika 2026-12-23: z listy gier nie da się wyjść poziom wyżej. Stare wersje (przeczytane): EmustartNXT `logos.py`

@@ -9,7 +9,7 @@ Stan: **zaakceptowany przez użytkownika 2026-11-25** (Etap 1, rewizja 2026-11-2
 - Panel administracji `es-admin` wyłącznie lokalnie na komputerze serwera (ADR 0019).
 - Klient Windows (Qt 6/QML), w pełni przenośny (ADR 0014): biblioteka, pulpit i TV, Deck, Cover Flow, pad, instalacja i aktualizacja pakietów, automatyczna instalacja **wszystkich** emulatorów i BIOS-ów (ADR 0018), lokalna kopia wszystkich grafik z pobieraniem awaryjnym (ADR 0020), uruchamianie gier natywnych, Steam i emulowanych, aktualizacja programu z serwera (ADR 0015), zatwierdzanie urządzeń przez konto `admin`.
 
-**Poza 1.0:** Android, synchronizacja zapisów, RetroAchievements, TheGamesDB, Wikipedia, demoscena, MIDI, serie IGDB, Xbox, nightly emulatorów, motywy z serwera (ADR 0008: jeden wbudowany motyw), podpis indeksów (ADR 0003: tylko zarezerwowane pole), zdalna administracja, kompatybilność wsteczna.
+**Poza 1.0:** Android, synchronizacja zapisów, RetroAchievements, Wikipedia, demoscena, MIDI, serie IGDB, Xbox, nightly emulatorów, motywy z serwera (ADR 0008: jeden wbudowany motyw), podpis indeksów (ADR 0003: tylko zarezerwowane pole), zdalna administracja, kompatybilność wsteczna.
 
 ## 2. Kluczowe pojęcie: pakiet
 
@@ -69,7 +69,7 @@ Pakiet ma dokładnie jedną **bieżącą wersję** na serwerze. Wersję opisuje 
    + EmuStart.exe (es-launcher): start klienta, podmiana app/ z rollbackiem (ADR 0015)
 ```
 
-Zewnętrzne usługi wywołuje serwer: GOG, GitHub (emulatory i wydania klienta), buildbot libretro, LaunchBox, IGDB, Steam Web API, SteamGridDB. Klient łączy się z serwerem i z lokalnym klientem Steam (`steam://`). **Jedyny wyjątek:** gdy serwer jest niedostępny, klient pobiera grafiki bezpośrednio od SteamGridDB, LaunchBox albo IGDB kluczem użytkownika i dekoduje je w izolowanym `es-imgdec` (ADR 0020). Jedynym elevowanym działaniem klienta jest uruchomienie instalatora redist albo `reg.exe import` przez UAC (ADR 0010); stałego pomocnika `es-elevate` nie ma.
+Zewnętrzne usługi wywołuje serwer: GOG, GitHub (emulatory i wydania klienta), buildbot libretro, LaunchBox, IGDB, Steam Web API, SteamGridDB. Klient łączy się z serwerem i z lokalnym klientem Steam (`steam://`). **Wyjątek (ADR 0020, rewizja 2026-12-23):** grafiki gier i logo platform klient pobiera bezpośrednio od dostawców z wbudowanej listy hostów, kluczami użytkownika; grafiki gier dekoduje w izolowanym `es-imgdec`. Jedynym elevowanym działaniem klienta jest uruchomienie instalatora redist albo `reg.exe import` przez UAC (ADR 0010); stałego pomocnika `es-elevate` nie ma.
 
 ## 4. Granica serwer / klient (właściciele logiki)
 
@@ -226,10 +226,11 @@ Zewnętrzne usługi wywołuje serwer: GOG, GitHub (emulatory i wydania klienta),
 3. Kopia `client.sqlite` → `EmuStart.exe --apply-update` → rename `app/` ↔ `app.new/` → start nowej wersji → znacznik sukcesu albo rollback (stary `app/` i kopia bazy).
 
 ### 6.10 Grafiki (ADR 0020)
-1. `launchbox_sync` (co 7 dni): `Metadata.zip` → `launchbox_index` → dopasowanie gier → `media_fetch` z `images.launchbox-app.com`; dla GOG i Steam także grafiki sklepów. Na serwerze wszystko przez `es-imgdec` i ponowne kodowanie do wariantów.
-2. Na żądanie konta: `POST /me/games/{id}/media/search {provider, kinds}`; `admin` kluczami serwera, inne konta własnymi (`/me/secrets`). Wynik do puli gry, wybór per konto (`user_media_choice`).
-3. **Lokalna kopia u klienta:** `MediaSync` pobiera `GET /me/media-plan` (brakujące i zmienione pozycje dla urządzenia), ściąga warianty z `GET /media/{sha256}?v=` do `<root>/data/images/` i raportuje `PUT /devices/me/media` (`device_media`).
-4. **Serwer niedostępny:** dla pozycji z ostatniego planu klient pobiera obraz bezpośrednio od dostawcy z `sources` (SteamGridDB, LaunchBox, IGDB; adres z wbudowanego szablonu i `ref`, klucz użytkownika z `<root>/data/keys.bin`), dekoduje w `es-imgdec` (osobny proces, Job Object, niski poziom integralności, bez sieci) i zapisuje ponownie zakodowany WebP; po powrocie serwera raportuje pozycje z `source` = dostawca.
+Docelowo (Etap 7, rewizja 2026-12-23; kroki w `plan/ETAPY.md`):
+1. **Klient** szuka i pobiera grafiki u dostawców kluczami użytkownika (`<root>/data/keys.bin`), dekoduje w `es-imgdec`, trzyma w `data/images`.
+2. **Serwer** pamięta tylko wybór dla gry albo platformy (dostawca i `ref`); inne klienty pobierają ten sam plik od dostawcy.
+3. Grafiki sklepu GOG: jak dotąd `MediaStore` serwera → `GET /me/media-plan` → `GET /media/{sha256}?v=` → `PUT /devices/me/media`.
+4. `launchbox_sync` (serwer): `Metadata.zip` tylko do opisów i metadanych.
 
 ## 7. Moduły i targety CMake
 
