@@ -1318,6 +1318,26 @@ Response AdminDispatcher::handle(const Request& req, std::string_view actor) {
         return id ? reply_void(portal_->unlink(*id, actor))
                   : problem(ErrorCode::validation_failed, "user_id");
     }
+    if (is(bhttp::verb::get, {"backup"})) {
+        return reply(admin_->backup(),
+                     [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });
+    }
+    if (is(bhttp::verb::post, {"backup"})) {
+        if (auto bad = body_ok(0)) {
+            return std::move(*bad);
+        }
+        return reply_void(admin_->run_backup(actor));
+    }
+    if (is(bhttp::verb::put, {"backup", "folder"})) {
+        if (auto bad = body_ok(4096)) {
+            return std::move(*bad);
+        }
+        const auto body = api::parse_gog_extras_folder(req.body());  // ta sama treść: {"path": ... | null}
+        if (!body) {
+            return from_parse(body);
+        }
+        return reply_void(admin_->set_backup_folder(*body, actor));
+    }
     if (is(bhttp::verb::get, {"enroll-requests"})) {
         return reply(admin_->enroll_requests(),
                      [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });

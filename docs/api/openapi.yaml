@@ -3135,6 +3135,30 @@ components:
               state:
                 anyOf: [{$ref: '#/components/schemas/BiosVerification'}, {type: 'null'}]
                 description: null = pliku nie ma; unverified = brak sumy do porównania.
+    AdminBackup:
+      type: object
+      required: [folder, running, error, copies]
+      additionalProperties: false
+      properties:
+        folder:
+          anyOf: [{type: string, maxLength: 1024}, {type: 'null'}]
+          description: Folder na dysku serwera; null = kopie tylko w <server_data>/backup.
+        running: {type: boolean, description: Kopia właśnie powstaje.}
+        error:
+          anyOf: [{type: string, maxLength: 512}, {type: 'null'}]
+          description: Powód nieudanej ostatniej próby.
+        copies:
+          type: array
+          maxItems: 1024
+          items:
+            type: object
+            required: [name, at, size, delivered]
+            additionalProperties: false
+            properties:
+              name: {type: string, maxLength: 256}
+              at: {$ref: '#/components/schemas/UnixMs'}
+              size: {type: integer, minimum: 0}
+              delivered: {type: boolean, description: Jest w wybranym folderze.}
     AdminEmulatorItem:
       description: Emulator albo rdzeń (core = true) potrzebny bibliotece ROM-ów.
       type: object

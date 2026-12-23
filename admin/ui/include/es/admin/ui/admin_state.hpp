@@ -53,6 +53,9 @@ class AdminState : public QObject {
     // BIOS-y (6b-9b): pliki potrzebne emulatorom; `biosFolder` = folder na serwerze, pusty = nie wybrano.
     Q_PROPERTY(QVariantList bios READ bios NOTIFY biosChanged)
     Q_PROPERTY(QString biosFolder READ biosFolder NOTIFY biosChanged)
+    // Kopie zapasowe (6b-17); `backupInfo`: folder, running, error.
+    Q_PROPERTY(QVariantList backup READ backup NOTIFY backupChanged)
+    Q_PROPERTY(QVariantMap backupInfo READ backupInfo NOTIFY backupChanged)
     // Konto GOG serwera: state, stateText, userId, owned, ingested, refreshed, nextCheck, error.
     Q_PROPERTY(QVariantMap gog READ gog NOTIFY gogChanged)
     // Strona logowania GOG z ostatniego `gogLoginStart` (QML otwiera ją w przeglądarce); pusta = brak
@@ -99,6 +102,8 @@ public:
     [[nodiscard]] QVariantList emulators() const { return emulators_; }
     [[nodiscard]] QVariantList bios() const { return bios_; }
     [[nodiscard]] QString biosFolder() const { return bios_folder_; }
+    [[nodiscard]] QVariantList backup() const { return backup_; }
+    [[nodiscard]] QVariantMap backupInfo() const { return backup_info_; }
     [[nodiscard]] QVariantMap newCode() const { return new_code_; }
     [[nodiscard]] QVariantList web() const { return web_rows_; }
     [[nodiscard]] QVariantMap webInfo() const { return web_; }
@@ -154,6 +159,8 @@ public:
     Q_INVOKABLE void emulatorAction(const QString& id, qint64 releaseId, const QString& action);
     Q_INVOKABLE void updateCore(const QString& core);
     Q_INVOKABLE void setBiosFolder(const QString& path);
+    Q_INVOKABLE void setBackupFolder(const QString& path);
+    Q_INVOKABLE void runBackup();
     Q_INVOKABLE void refreshBios();  // po dołożeniu plików do folderu: nowy pakiet dla klientów
     // Stan wiersza: `version` = wersja dla klientów (pusta = brak), `pending` = czekająca (pusta = brak).
     Q_INVOKABLE static QString emulatorText(const QString& version, const QString& pending,
@@ -204,6 +211,7 @@ signals:
     void gogextrasChanged();
     void emulatorsChanged();
     void biosChanged();
+    void backupChanged();
     void newCodeChanged();
     void webChanged();
     void newInviteChanged();
@@ -236,7 +244,8 @@ private:
     QVariantMap web_, new_invite_;
     QVariantList web_rows_;
     QVariantList requests_, users_, codes_, devices_, jobs_, settings_, roots_, goggames_, gogextras_,
-        emulators_, bios_;
+        emulators_, bios_, backup_;
+    QVariantMap backup_info_;
     QString bios_folder_;
     QVariantMap new_code_;
     QVariantMap secrets_;

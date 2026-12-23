@@ -810,6 +810,8 @@ TEST_CASE("Panel lokalny: AdminDispatcher - zadania i ustawienia", "[fast][http]
               422);
         d.set_emulators(nullptr);
     }
+    CHECK(call(bhttp::verb::get, "/api/v1/admin/backup").result_int() == 404);
+    CHECK(call(bhttp::verb::post, "/api/v1/admin/backup").result_int() == 404);
     CHECK(call(bhttp::verb::post, "/api/v1/admin/jobs", R"({"kind":"gc"})").result() ==
           bhttp::status::accepted);
     CHECK(call(bhttp::verb::post, "/api/v1/admin/jobs", R"({"kind":"gc"})").result() == bhttp::status::ok);

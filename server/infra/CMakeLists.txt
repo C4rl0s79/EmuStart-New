@@ -1,6 +1,7 @@
 # es_srv_infra: SQLite serwera (opakowanie, migracje, schemat 0001). Bez sieci i bez logiki biznesowej.
 # SecretStore (secrets.bin) szyfruje DPAPI (Crypt32, ADR 0001). libsodium (argon2id, 3b) i zlib (ContentStore, 3c)
 # są w vcpkg.json; zlib przychodzi przez es::manifest (ContentStore, 3c-2).
+find_package(LibArchive REQUIRED)  # zapis kopii zapasowych (6b-17)
 es_add_library(es_srv_infra
   ALIAS es::srv_infra
   SOURCES
@@ -9,6 +10,7 @@ es_add_library(es_srv_infra
     src/audit_store.cpp
     src/cert_store.cpp
     src/content_store.cpp
+    src/db_backup.cpp
     src/game_store.cpp
     src/gog_store.cpp
     src/image_decoder.cpp
@@ -52,9 +54,11 @@ es_add_library(es_srv_infra
     Crypt32
     Userenv
     OpenSSL::Crypto
+    LibArchive::LibArchive
   TEST_SOURCES
     tests/test_cert_store.cpp
     tests/test_content_store.cpp
+    tests/test_db_backup.cpp
     tests/test_hardening.cpp
     tests/test_image_decoder.cpp
     tests/test_infra_edge.cpp
