@@ -191,15 +191,20 @@ TEST_CASE("MediaStore 7-3: wybor grafik - wspolny i konta, cofniecie, strony, ro
                   "(2, 'ola', 'x', 'user', 0)")
                 .has_value());
     (void)add_game(db);  // gog:7
+    REQUIRE(db.execute("INSERT INTO systems(id, name) VALUES('snes', 'SNES')").has_value());
+    REQUIRE(db.execute("WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 2499) "
+                       "INSERT INTO systems(id, name) SELECT 's' || i, 'x' FROM n")
+                .has_value());
     using P = api::ArtProvider;
     const api::ArtChoice shared{"gog:7", api::MediaKind::cover, false, P::steamgriddb, "grid/1.png", false};
     const api::ArtChoice mine{"gog:7", api::MediaKind::cover, false, P::iidb, "a/2.webp", true};
     const api::ArtChoice platform{"sys:snes", api::MediaKind::logo, true, P::igdb, "x", false};
     const api::ArtChoice unknown{"gog:999", api::MediaKind::logo, false, P::igdb, "x", false};
-    REQUIRE(store.save_art_choices(1, {{shared, mine, platform, unknown}}).has_value());
+    const api::ArtChoice no_system{"sys:zmyslona", api::MediaKind::logo, false, P::igdb, "x", false};
+    REQUIRE(store.save_art_choices(1, {{shared, mine, platform, unknown, no_system}}).has_value());
 
     const auto ala = store.art_choices(1, 0).value();
-    CHECK(ala.items == std::vector{shared, mine, platform});  // nieznana gra pominięta
+    CHECK(ala.items == std::vector{shared, mine, platform});  // nieznana gra i platforma pominięte
     CHECK_FALSE(ala.more);
     CHECK(store.art_choices(2, 0).value().items ==
           std::vector{shared, platform});  // cudzy ręczny niewidoczny

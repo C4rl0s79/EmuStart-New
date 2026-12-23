@@ -59,7 +59,8 @@ struct DecodeRequest {
 struct ProcessRun {
     int exit_code = -1;
     bool timed_out = false;
-    std::string out;  // stdout
+    bool too_large = false;  // wynik ponad limit, proces zatrzymany
+    std::string out;         // stdout
 };
 
 class ImageDecoder {

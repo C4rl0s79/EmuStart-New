@@ -340,7 +340,8 @@ MediaResult<void> MediaStore::save_art_choices(Id user_id, const api::ArtChoiceR
         const auto key = domain::split_game_key(i.target);  // nullopt = `sys:<id>`
         auto s = db_->prepare(
             "INSERT OR REPLACE INTO art_choice(user_id, target, kind, animated, provider, ref) "
-            "SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE (?7 IS NULL OR EXISTS(SELECT 1 FROM game_ext_ids e "
+            "SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE ((?7 IS NULL AND EXISTS(SELECT 1 FROM systems "
+            "WHERE 'sys:' || id = ?2)) OR EXISTS(SELECT 1 FROM game_ext_ids e "
             "JOIN games g ON g.id = e.game_id AND g.source = e.source WHERE e.source = ?7 AND e.ext_id = "
             "?8)) "
             "AND NOT EXISTS(SELECT 1 FROM art_choice WHERE user_id = ?1 AND target = ?2 AND kind = ?3 "

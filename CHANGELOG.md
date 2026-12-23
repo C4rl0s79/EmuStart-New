@@ -12,7 +12,9 @@ EmustartNXT trzymał klucze w `config.json` na serwerze jako zwykły tekst; to n
 - Ustawienia → „Źródła grafik…”: klucz jest najpierw sprawdzany u dostawcy, a potem zapisywany w `data/keys.bin` (DPAPI). Odrzucony
   klucz nie zastępuje działającego. Serwer kluczy nie dostaje. Na początek SteamGridDB, następni dostawcy razem ze swoim krokiem.
 - Sejf serwera i zapis atomowy przeniesione do `libs/storage`, wspólne z klientem. Plik kluczy przeniesiony z innego komputera jest
-  odkładany jako `keys.bin.old`, bo nie da się go odczytać.
+  odkładany jako `keys.bin.old1` (kolejne: 2, 3…), bo nie da się go odczytać. „Usuń klucz” kasuje też odłożone pliki.
+- Po przeglądzie bezpieczeństwa 7-2…7-4: serwer przyjmuje wybór grafiki tylko dla platformy ze swojej listy, klatka APNG poza płótnem
+  odpada przed dekodowaniem, a wynik dekodera ponad 128 MB od razu kończy proces zamiast czekać na limit czasu.
 
 ### Plan: 7-3 — serwer pamięta wybór grafik
 

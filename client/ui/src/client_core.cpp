@@ -98,8 +98,15 @@ void ClientCore::start(const QString& root) {
     auto keys = storage::SecretStore::open(keys_file);
     if (!keys && keys.error().code == storage::SecretErrc::corrupt) {
         // Folder programu z innego komputera: kluczy nie da się odczytać, więc gracz wpisze je ponownie.
+        // Poprzednie kopie zostają: folder może wrócić na komputer, który je odczyta.
         std::error_code ec;
-        std::filesystem::rename(keys_file, client_root_->data() / "keys.bin.old", ec);
+        for (int n = 1; n < 100; ++n) {
+            const auto old = client_root_->data() / ("keys.bin.old" + std::to_string(n));
+            if (!std::filesystem::exists(old, ec)) {
+                std::filesystem::rename(keys_file, old, ec);
+                break;
+            }
+        }
         keys = storage::SecretStore::open(keys_file);
     }
     if (keys) {
@@ -302,6 +309,12 @@ void ClientCore::setArtKey(const QString& provider, const QString& key) {
 void ClientCore::removeArtKey(const QString& provider) {
     const auto id = api::parse<api::ArtProvider>(utf8(provider));
     const bool ok = id && keys_ && keys_->erase(app::art_key_name(*id));
+    if (ok) {  // „usuń” obejmuje też odłożone pliki z innego komputera
+        std::error_code ec;
+        for (int n = 1; n < 100; ++n) {
+            std::filesystem::remove(client_root_->data() / ("keys.bin.old" + std::to_string(n)), ec);
+        }
+    }
     publishArtSources(provider,
                       ok ? QStringLiteral("Klucz usunięty z tego komputera.")
                          : QStringLiteral("Nie udało się usunąć klucza."),

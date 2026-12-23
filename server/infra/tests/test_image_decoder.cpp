@@ -441,4 +441,9 @@ TEST_CASE("es-imgdec 7-2: animacja i obraz statyczny sie nie zastepuja, limity k
     auto cut_png = anim_png();
     cut_png.resize(cut_png.size() - 30);
     CHECK(error_of(dec.decode(cut_png, req)) == "invalid");
+    // Klatka szersza od płótna: odrzucona po nagłówku, przed dekodowaniem. `fcTL` zaczyna się po sygnaturze
+    // (8), IHDR (25) i acTL (20); szerokość jest za długością, nazwą i numerem (12), CRC nie jest sprawdzane.
+    auto wide = anim_png();
+    wide[8 + 25 + 20 + 12 + 3] = 255;
+    CHECK(error_of(dec.decode(wide, req)) == "invalid");
 }

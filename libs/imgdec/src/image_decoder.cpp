@@ -295,7 +295,7 @@ MediaResult<ProcessRun> ImageDecoder::run(std::span<const std::uint8_t> input,
             }
             in_w.reset();
         });
-        std::jthread reader([&out_r, &result] {
+        std::jthread reader([&out_r, &result, &job] {
             std::array<char, 65536> buf{};
             for (;;) {
                 DWORD n = 0;
@@ -304,6 +304,8 @@ MediaResult<ProcessRun> ImageDecoder::run(std::span<const std::uint8_t> input,
                     break;
                 }
                 if (result.out.size() + n > kMaxOutput) {
+                    result.too_large = true;  // bez czekania na limit czasu: nikt już nie czyta wyniku
+                    TerminateJobObject(job.get(), 1);
                     break;
                 }
                 result.out.append(buf.data(), n);
@@ -338,6 +340,9 @@ MediaResult<ReencodedImage> ImageDecoder::decode(std::span<const std::uint8_t> b
     auto run_result = run(bytes, args, request.timeout, request.memory_limit);
     if (!run_result) {
         return std::unexpected(run_result.error());
+    }
+    if (run_result->too_large) {
+        return fail(MediaErrc::invalid, "too_large");
     }
     if (run_result->timed_out) {
         return fail(MediaErrc::invalid, "timeout");

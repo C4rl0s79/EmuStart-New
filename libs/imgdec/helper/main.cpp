@@ -445,8 +445,9 @@ int decode_apng(const std::vector<std::uint8_t>& in, const FrameSink& sink) {
             flush();
             const std::uint8_t* f = body.data() + 4;  // za numerem kolejnym
             check_dims(be32(f), be32(f + 4));
-            if (be32(f + 8) > static_cast<std::uint32_t>(kMaxSide) ||
-                be32(f + 12) > static_cast<std::uint32_t>(kMaxSide)) {
+            // Klatka poza płótnem odpada przed dekodowaniem (mały plik nie wymusza dużej pamięci).
+            if (std::uint64_t{be32(f)} + be32(f + 8) > be32(ihdr.data()) ||
+                std::uint64_t{be32(f + 4)} + be32(f + 12) > be32(ihdr.data() + 4)) {
                 fail("invalid");
             }
             Patch p;
@@ -507,6 +508,7 @@ int decode_webp_animation(const std::vector<std::uint8_t>& in, const FrameSink& 
     if (!dec || WebPAnimDecoderGetInfo(dec.get(), &info) == 0) {
         fail("invalid");
     }
+    check_canvas(info.canvas_width, info.canvas_height);
     Image canvas{static_cast<int>(info.canvas_width), static_cast<int>(info.canvas_height), {}};
     int last = 0;
     while (WebPAnimDecoderHasMoreFrames(dec.get()) != 0) {
