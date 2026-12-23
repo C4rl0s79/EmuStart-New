@@ -135,8 +135,9 @@ private:
     void artFailed(const std::string& message);
     [[nodiscard]] bool startArt();
     void artSlice();
-    // Serie gier (7-7c) przed grafikami; zapytania paczki idą w osobnym wątku. true = praca trwa.
+    // Serie gier (7-7c) równolegle z grafikami; zapytania paczki idą w osobnym wątku. true = praca trwa.
     [[nodiscard]] bool startSeries();
+    void showArtProgress();
     [[nodiscard]] bool seriesSlice();
     void stopSeries();
     [[nodiscard]] std::map<std::string, std::string> pictures(api::MediaKind kind);
@@ -183,6 +184,8 @@ private:
     std::atomic<bool> series_stop_{false};
     std::future<cli::app::SeriesResult> series_result_;  // po `series_stop_`: niszczenie czeka na wątek
     bool series_due_ = false;
+    std::chrono::steady_clock::time_point art_resume_;  // przerwa po limicie dostawcy, gdy trwają serie
+    bool art_over_ = false;                             // grafiki skończone, trwają jeszcze serie
     bool art_chosen_ = false;  // gracz czeka na swoją grafikę: pokazać ją zaraz po pobraniu
     // Logo platform z biblioteki, po jednym na przebieg pętli zdarzeń; błąd kończy do następnej biblioteki.
     std::vector<const cli::app::SystemLogo*> logo_queue_;

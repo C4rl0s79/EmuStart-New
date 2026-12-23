@@ -49,8 +49,6 @@ TEST_CASE("7-7: IGDB - sekret tylko w tresci do Twitcha, token raz, odswiezenie 
 
 TEST_CASE("7-7c: serie - numer sklepu, platforma, poziomy, remake przy oryginale", "[fast][client]") {
     std::string fail_on;
-    bool cut_short = false;
-    int searches = 0;
     const app::IgdbQuery q = [&](std::string_view endpoint,
                                  const std::string& body) -> std::expected<json::array, app::ArtFail> {
         const auto has = [&](std::string_view s) { return body.find(s) != std::string::npos; };
@@ -81,17 +79,17 @@ TEST_CASE("7-7c: serie - numer sklepu, platforma, poziomy, remake przy oryginale
         if (has("where id = (20)")) {
             return rows(R"([{"id":20,"first_release_date":300,"collections":[2]}])");
         }
-        if (endpoint == "multiquery") {
-            ++searches;
-            const bool all = !cut_short;
-            return rows(std::string(R"([{"name":"0","result":[
-                            {"id":30,"name":"Castlevania Judgment","platforms":[5],"collections":[1]},
+        if (has("where name = (")) {
+            CHECK(has("\"Judgment\""));
+            CHECK(has("\"The Yakuza: Edycja\""));
+            return rows(R"([{"id":30,"name":"Castlevania Judgment","platforms":[5],"collections":[1]},
                             {"id":31,"name":"Judgment","platforms":[6],"first_release_date":9,"collections":[1]},
                             {"id":32,"name":"Judgment","platforms":[8],"first_release_date":40,"collections":[2]},
-                            {"id":33,"name":"Judgment","platforms":[8],"first_release_date":1,"game_type":5}]},
-                            {"name":"1","result":[
-                            {"id":21,"name":"The Yakuza: Edycja","first_release_date":800,"version_parent":20}]})") +
-                        (all ? R"(,{"name":"2","result":[]}])" : "]"));
+                            {"id":33,"name":"Judgment","platforms":[8],"first_release_date":1,"game_type":5}])");
+        }
+        if (has("search \"The Yakuza Edycja\"")) {
+            return rows(
+                R"([{"id":21,"name":"The Yakuza: Edycja","first_release_date":800,"version_parent":20}])");
         }
         if (endpoint == "collection_relations") {
             // Zapętlone dane: Yakuza → Sega → Yakuza.
@@ -107,7 +105,6 @@ TEST_CASE("7-7c: serie - numer sklepu, platforma, poziomy, remake przy oryginale
                                              {"emu:3", "Nieznana", "nes"}};
     const auto r = app::find_series(q, games);
     REQUIRE(r);
-    CHECK(searches == 1);
     REQUIRE(r->games.size() == 4);
     using Names = std::vector<std::string>;
     // „Szeroka” zawiera całą „Yakuzę”, więc jest nad nią; „Sama” ma jedną grę.
@@ -123,14 +120,11 @@ TEST_CASE("7-7c: serie - numer sklepu, platforma, poziomy, remake przy oryginale
     CHECK(r->games[3].id == "emu:3");
 
     // Awaria w dowolnym miejscu nie może wyglądać jak „gra bez serii”.
-    for (const char* where :
-         {"uid = (", "search \"Nieznana\"", "remakes = (", "fields id,name,games", "child_collection = ("}) {
+    for (const char* where : {"uid = (", "where name = (", "search \"Nieznana\"", "remakes = (",
+                              "fields id,name,games", "child_collection = ("}) {
         fail_on = where;
         CHECK_FALSE(app::find_series(q, games));
     }
-    fail_on.clear();
-    cut_short = true;
-    CHECK_FALSE(app::find_series(q, games));
 }
 
 TEST_CASE("7-7: IGDB - okladki i tla, bez logo, animacji i zrzutow ekranu", "[fast][client]") {

@@ -10,6 +10,7 @@
 #include <array>
 #include <chrono>
 #include <cstdlib>
+#include <future>
 #include <initializer_list>
 #include <limits>
 #include <map>
@@ -264,8 +265,8 @@ std::optional<json::object> pick(const SeriesGame& game, const json::array& rows
     });
 }
 
-// „Legend of Zelda, The - X (USA)” → „The Legend of Zelda X”: fraza dla wyszukiwarki, nie do porównania.
-std::string phrase(std::string title) {
+// „Legend of Zelda, The - X (USA)” → „The Legend of Zelda - X”, bez znaków kończących napis w zapytaniu.
+std::string plain_title(std::string title) {
     if (const auto tag = title.find_first_of("(["); tag != std::string::npos && tag > 0) {
         title.resize(tag);
     }
@@ -277,11 +278,26 @@ std::string phrase(std::string title) {
             break;
         }
     }
+    std::ranges::replace_if(title, [](char c) { return c == '"' || c == '\\' || c == ';'; }, ' ');
+    title.erase(title.find_last_not_of(' ') + 1);
+    return title;
+}
+
+// Fraza dla wyszukiwarki, nie do porównania.
+std::string phrase(std::string title) {
+    title = plain_title(std::move(title));
     for (std::size_t at = 0; (at = title.find(" - ", at)) != std::string::npos;) {
         title.replace(at, 3, " ");
     }
-    std::ranges::replace_if(title, [](char c) { return c == '"' || c == '\\' || c == ';'; }, ' ');
-    title.erase(title.find_last_not_of(' ') + 1);
+    return title;
+}
+
+// Zapis z IGDB: „The Legend of Zelda: X”.
+std::string igdb_title(std::string title) {
+    title = plain_title(std::move(title));
+    if (const auto at = title.find(" - "); at != std::string::npos) {
+        title.replace(at, 3, ": ");
+    }
     return title;
 }
 
@@ -508,37 +524,57 @@ std::expected<SeriesFound, ArtFail> find_series(const IgdbQuery& query,
             by_title.push_back(&g);
         }
     }
-    constexpr std::size_t kSearches = 10;  // tyle zapytań IGDB przyjmuje w jednym `multiquery`
-    for (std::size_t i = 0; i < by_title.size(); i += kSearches) {
-        std::string body;
-        for (std::size_t k = i; k < std::min(by_title.size(), i + kSearches); ++k) {
-            // sql-lint-allow: zapytanie do IGDB; tytuł bez cudzysłowów z phrase
-            body += concat({"query games \"", std::to_string(k), "\" { search \"", phrase(by_title[k]->title),
-                            "\"; fields ", kGameFields, "; limit 50; };\n"});
+    // Najpierw dokładne nazwy, wszystkie w jednym zapytaniu. Porównanie bez względu na wielkość liter (`~`)
+    // trwa w IGDB kilka sekund, więc inna pisownia zostaje dla wyszukiwarki.
+    if (!by_title.empty()) {
+        std::set<std::string> titles;
+        for (const SeriesGame* g : by_title) {
+            titles.insert({plain_title(g->title), phrase(g->title), igdb_title(g->title)});
         }
-        const auto answers = query("multiquery", body);
-        if (!answers) {
-            return std::unexpected(answers.error());
+        std::string list;
+        for (const std::string& t : titles) {
+            list += concat({list.empty() ? "\"" : ",\"", t, "\""});
         }
-        std::set<std::string> answered;
-        for (const json::value& a : *answers) {
-            const auto* o = a.if_object();
-            const auto* rows = o == nullptr ? nullptr : o->if_contains("result");
-            if (rows == nullptr || !rows->is_array()) {
-                continue;
-            }
-            for (std::size_t k = i; k < std::min(by_title.size(), i + kSearches); ++k) {
-                if (text(*o, "name") != std::to_string(k)) {
-                    continue;
-                }
-                answered.insert(text(*o, "name"));
-                if (auto best = pick(*by_title[k], rows->get_array())) {
-                    found.emplace(by_title[k]->id, std::move(*best));
-                }
+        // sql-lint-allow: zapytanie do IGDB; tytuły bez cudzysłowów z plain_title
+        const auto rows = query("games", concat({"fields ", kGameFields, "; where name = (", list,
+                                                 ") | alternative_names.name = (", list, "); limit 500;"}));
+        if (!rows) {
+            return std::unexpected(rows.error());
+        }
+        for (const SeriesGame* g : by_title) {
+            if (auto best = pick(*g, *rows)) {
+                found.emplace(g->id, std::move(*best));
             }
         }
-        if (answered.size() != std::min(kSearches, by_title.size() - i)) {
-            return std::unexpected(ArtFail{});  // niepełna odpowiedź to nie „brak serii”
+    }
+    // Reszta przez wyszukiwarkę; ona przyjmuje po jednym tytule. Ta sama gra bywa na kilku platformach.
+    std::map<std::string, std::vector<const SeriesGame*>> searches;
+    for (const SeriesGame* g : by_title) {
+        if (!found.contains(g->id)) {
+            searches[phrase(g->title)].push_back(g);
+        }
+    }
+    constexpr std::size_t kAtOnce = 4;  // IGDB pozwala na 8 otwartych zapytań
+    for (auto it = searches.begin(); it != searches.end();) {
+        std::vector<std::pair<const std::vector<const SeriesGame*>*,
+                              std::future<std::expected<json::array, ArtFail>>>>
+            answers;
+        for (; it != searches.end() && answers.size() < kAtOnce; ++it) {
+            answers.emplace_back(&it->second, std::async(std::launch::async, [&query, &title = it->first] {
+                return query("games",
+                             concat({"search \"", title, "\"; fields ", kGameFields, "; limit 50;"}));
+            }));
+        }
+        for (auto& [wanted, answer] : answers) {
+            const auto rows = answer.get();
+            if (!rows) {
+                return std::unexpected(rows.error());
+            }
+            for (const SeriesGame* g : *wanted) {
+                if (auto best = pick(*g, *rows)) {
+                    found.emplace(g->id, std::move(*best));
+                }
+            }
         }
     }
 

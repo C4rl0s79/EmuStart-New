@@ -71,9 +71,13 @@ TEST_CASE("7-7c: swiat i marka z Wikidaty, poziomy wyzej, petla, awaria", "[fast
                 sparql({{{"i", i}, {"k", k}, {"p", wd("P179")}, {"s", wd("Q1")}, {"n", "Seria z Wikidaty"}},
                         {{"i", i}, {"k", k}, {"p", wd("P1434")}, {"s", wd("Q2")}, {"n", "Forgotten Realms"}},
                         {{"i", i}, {"k", k}, {"p", wd("P8345")}, {"s", "zle\"id"}, {"n", "Odrzucone"}}});
+        } else if (q.body.find("HAVING") != std::string::npos) {
+            CHECK(q.body.find("Q4") != std::string::npos);
+            res.body() = sparql({{{"s", wd("Q4")}}});
         } else {
             CHECK(q.body.find("zle") == std::string::npos);
             res.body() = sparql({{{"a", wd("Q2")}, {"s", wd("Q3")}, {"n", "Dungeons & Dragons universe"}},
+                                 {{"a", wd("Q2")}, {"s", wd("Q4")}, {"n", "Wydawca universe"}},  // firma
                                  {{"a", wd("Q3")}, {"s", wd("Q2")}, {"n", "Forgotten Realms"}}});
         }
         return res;
