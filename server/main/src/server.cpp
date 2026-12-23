@@ -278,6 +278,7 @@ struct Server::Impl {
     std::mutex wake_mu;
     std::condition_variable_any wake;
     std::jthread job_thread;
+    std::jthread checkpoint_thread;
 
     Impl(const ServerConfig& cfg, const ServerOptions& opt, infra::Database database, infra::SecretStore sec,
          infra::TlsMaterial material, std::string id)
@@ -761,15 +762,37 @@ void warm_database(infra::Database& db, const std::filesystem::path& file) {
         }
     }
     // Przegląd tabel, które pobieranie GOG zapisuje przy każdej paczce (indeksy z losowym kluczem).
-    std::ignore = db.query_text("SELECT sum(size) FROM chunks");
-    std::ignore = db.query_text("SELECT sum(csize) FROM chunk_md5c");
-    std::ignore =
-        db.query_text("SELECT count(*) FROM chunk_md5c INDEXED BY chunk_md5c_sha256 WHERE sha256 > x''");
+    for (const db::Sql& q : infra::kChunkWarmQueries) {
+        if (auto r = db.query_text(q); !r) {
+            std::cerr << "es-server: wczytanie bazy: " << r.error().message << '\n';
+        }
+    }
     std::ignore = db.query_text("SELECT count(*) FROM gog_products");
     const auto ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
     std::cerr << std::format("es-server: baza danych wczytana w {:.1f} s\n",
                              static_cast<double>(ms) / 1000.0);
+}
+
+// Własne połączenie: `PASSIVE` nie blokuje zapisujących ani czytających.
+void checkpoint_loop(const std::stop_token& st, const std::filesystem::path& file, milliseconds every) {
+    auto db = infra::Database::open(file);
+    if (!db) {
+        std::cerr << "es-server: dziennik bazy w tle: " << db.error().message << '\n';
+        return;  // zostaje granica `wal_autocheckpoint`
+    }
+    std::mutex mu;
+    std::condition_variable_any cv;
+    std::unique_lock lock(mu);
+    while (!st.stop_requested()) {
+        std::ignore = cv.wait_for(lock, st, every, [] { return false; });
+        if (st.stop_requested()) {
+            return;
+        }
+        if (auto r = db->query_text("PRAGMA wal_checkpoint(PASSIVE)"); !r) {
+            std::cerr << "es-server: dziennik bazy w tle: " << r.error().message << '\n';
+        }
+    }
 }
 
 }  // namespace
@@ -799,6 +822,12 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
     // nie czyta stron z macierzy HDD zajętej zapisem chunków (log: 24–42 ms na chunk przy 64 MiB).
     if (auto cache = db->execute("PRAGMA cache_size = -2097152"); !cache) {
         return std::unexpected("baza: " + cache.error().message);
+    }
+    // 5d-25: domyślnie każde zatwierdzenie po 1000 stron przenosi dziennik do losowych miejsc pliku bazy i
+    // pobieranie na to czeka (log 2026-12-23: 3–7 s na paczkę). Robi to `checkpoint_loop`; tu tylko górna
+    // granica dziennika (262144 strony = 1 GiB), gdy wątek nie nadąża.
+    if (auto limit = db->execute("PRAGMA wal_autocheckpoint = 262144"); !limit) {
+        return std::unexpected("baza: " + limit.error().message);
     }
     warm_database(*db, *db_file);
     auto id = load_or_create_server_id(*db);
@@ -915,6 +944,10 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
         impl->pipe = std::move(*pipe);
     }
     impl->job_thread = std::jthread([raw](const std::stop_token& st) { raw->run_jobs(st); });
+    impl->checkpoint_thread =
+        std::jthread([file = *db_file, every = options.checkpoint_every](const std::stop_token& st) {
+            checkpoint_loop(st, file, every);
+        });
     return std::unique_ptr<Server>(new Server(std::move(impl)));
 }
 
@@ -925,6 +958,10 @@ void Server::stop() noexcept {
     if (impl_->job_thread.joinable()) {
         impl_->job_thread.request_stop();
         impl_->job_thread.join();
+    }
+    if (impl_->checkpoint_thread.joinable()) {
+        impl_->checkpoint_thread.request_stop();
+        impl_->checkpoint_thread.join();
     }
     if (impl_->gog_ingest) {
         impl_->gog_ingest->join_pending();

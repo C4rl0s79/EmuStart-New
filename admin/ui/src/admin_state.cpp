@@ -60,12 +60,13 @@ QString systems_text(const std::vector<std::string>& systems, const std::vector<
     return out;
 }
 
-// Postęp w bajtach (events.md §4.7): pobieranie GOG w fazie `chunks` i zadania liczone w bajtach.
+// Postęp w bajtach (events.md §4.7): pobieranie GOG w fazach `chunks` i `extras` oraz zadania liczone w
+// bajtach.
 bool in_bytes(const QString& kind, const QString& phase) {
     static const QStringList kBytes{"emu_ingest", "client_release_check"};
     return kBytes.contains(kind) ||
            ((kind == QStringLiteral("gog_ingest") || kind == QStringLiteral("rom_index")) &&
-            phase == QStringLiteral("chunks"));
+            (phase == QStringLiteral("chunks") || phase == QStringLiteral("extras")));
 }
 
 QString amount_text(qint64 v, bool bytes, const QLocale& pl) {

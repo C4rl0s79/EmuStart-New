@@ -20,9 +20,10 @@
 namespace es::srv::main {
 
 struct ServerOptions {
-    bool test_hashing = false;                  // Argon2 MINIMUM zamiast MODERATE (tylko testy)
-    std::chrono::milliseconds job_tick{1'000};  // okres pętli zadań, gdy nic nie czeka
-    std::function<std::int64_t()> now;          // ms UTC; puste = zegar systemowy
+    bool test_hashing = false;                           // Argon2 MINIMUM zamiast MODERATE (tylko testy)
+    std::chrono::milliseconds job_tick{1'000};           // okres pętli zadań, gdy nic nie czeka
+    std::chrono::milliseconds checkpoint_every{30'000};  // przenoszenie dziennika WAL do pliku bazy w tle
+    std::function<std::int64_t()> now;                   // ms UTC; puste = zegar systemowy
     // Harmonogram GC i `gog_verify`. Wyłączany w testach, które piszą do magazynu poza zadaniami (GC nie
     // widzi takiego zapisu i usuwa świeże chunki bez manifestu).
     bool schedule_maintenance = true;

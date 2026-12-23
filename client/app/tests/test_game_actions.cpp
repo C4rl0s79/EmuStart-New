@@ -563,6 +563,12 @@ TEST_CASE("6b-13: zainstalowana gra GOG startuje bez serwera", "[fast][client]")
     CHECK(v->details.title == "Gra testowa");
     CHECK(v->state == app::PackageState::installed);
     REQUIRE_OK(c.actions.play(*v));
-    REQUIRE_OK(c.actions.uninstall(*v));
+    // Uruchomiony program może się jeszcze zamykać i trzymać swój plik.
+    auto removed = c.actions.uninstall(*v);
+    for (int i = 0; i < 100 && !removed; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        removed = c.actions.uninstall(*v);
+    }
+    REQUIRE_OK(removed);
     CHECK(cache.all(true)->empty());
 }

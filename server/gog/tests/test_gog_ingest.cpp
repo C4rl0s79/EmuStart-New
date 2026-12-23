@@ -832,6 +832,28 @@ TEST_CASE("GogIngest SFC: pobierany tylko kontener, maly plik jako wycinek comp 
     CHECK_FALSE(fresh.open_chunk(**again).has_value());
 }
 
+TEST_CASE("GogIngest SFC: kontener malych plikow czytany z dysku raz na wiele paczek",
+          "[fast][gog][ingest][sfc]") {
+    Fixture f;
+    SfcGame g;
+    for (std::size_t i = 0; i < (2 * GogIngest::kBatchFiles) + 10; ++i) {
+        f.items1.push_back(SfcGame::small("many/s" + std::to_string(i) + ".txt", &g.s1, 0, g.s1.data.size()));
+    }
+    g.install(f);
+    f.login();
+    const auto id = f.start();
+    for (int n = 0; f.col("SELECT COUNT(*) FROM sfc_containers") == "0"; ++n) {
+        REQUIRE(n < 1000);
+        REQUIRE(f.executor.run_one(f.clock).has_value());
+    }
+    // Pierwsza paczka gotowa; bez pliku kontenera następne mogą powstać tylko z pamięci.
+    REQUIRE(f.job(id).state != ServerJobState::completed);
+    REQUIRE(std::filesystem::remove(f.dir.path / "store" / "gog" / "chunks" / galaxy(g.box.md5c)));
+    f.drain();
+    CHECK(f.job(id).state == ServerJobState::completed);
+    CHECK(f.cdn_hits[kCdnBase + "/" + galaxy(g.box.md5c)] == 1);
+}
+
 TEST_CASE("GogIngest SFC 5c-22: tresc wycinka zapisana juz jako zlib - manifest opisuje zlib",
           "[fast][gog][ingest][sfc]") {
     Fixture f;
@@ -1566,10 +1588,16 @@ TEST_CASE("GogIngest extras: wznowienie czesciowego pliku i nazwa .. z CDN", "[f
         const auto dir = extras_dir(f);
         std::filesystem::create_directories(dir);
         std::ofstream(dir / "manual EN.pdf.part", std::ios::binary) << manual.substr(0, 1000);
+        std::string& page = f.gog.pages[kExtrasPage];
+        page.replace(page.find(R"("size":1)"), 8, R"("size":7)");
         f.login();
         const auto id = f.start();
         f.drain();
         REQUIRE(f.job(id).state == ServerJobState::completed);
+        // 5d-26: postęp to suma rozmiarów z API (7 za instrukcję), nie liczba plików.
+        CHECK(f.job(id).progress_phase == "extras");
+        CHECK(f.job(id).progress_total >= 7);
+        CHECK(f.job(id).progress_done == f.job(id).progress_total);
         CHECK(f.cdn_hits[x_cdn("manual%20EN.pdf")] == 1);
         std::ifstream in(dir / "manual EN.pdf", std::ios::binary);
         CHECK(std::string(std::istreambuf_iterator<char>(in), {}) == manual);

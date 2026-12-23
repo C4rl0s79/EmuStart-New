@@ -5,6 +5,55 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 5d-27 — cała baza chunków w pamięci serwera (2026-12-23)
+
+Pomiar po 5d-25: przez ok. 5 minut transakcje trwały 0,0–0,2 s, potem znów 3–6 s. Zwolnienie przyszło po zapisaniu ok.
+14 GB danych, gdy system zwolnił strony bazy ze swojej pamięci.
+
+- Przyczyna: wczytanie bazy przy starcie (5d-20) nie obejmowało tabeli `chunk_md5c` i dwóch indeksów `chunks`, bo SQLite
+  wybierał inny indeks. Każdy rekord czytał brakujące strony z dysku. Na bazie próbnej: 2000–3600 odczytów na 1000
+  rekordów, po zmianie 0.
+- Lista zapytań jest wspólna z testem, który sprawdza, czy obejmuje każdy indeks tabel chunków.
+
+- Granica dziennika z 5d-25 podniesiona z 256 MiB do 1 GiB: przy małych plikach wypełniał się co ok. minutę i jedna
+  paczka czekała wtedy 16–17 s.
+
+**Nie zmieniam:** schematu, limitu pamięci (2 GiB) ani zapisu.
+
+**Wykonanie (2026-12-23):** jak w planie. Na działającym serwerze transakcja paczki z ok. 900 małymi chunkami: z ok. 21 s
+do 0,1–0,2 s. Nowej granicy dziennika na serwerze jeszcze nie sprawdzono.
+
+### Plan: 5d-26 — pasek postępu extras w bajtach (2026-12-23)
+
+Zgłoszenie użytkownika: pobieranie extras „długo nie zaczyna”. Pasek liczył ukończone pliki, więc przy dużym pliku stał na
+zerze do jego końca. Postęp idzie teraz w bajtach co 16 MB, a panel pokazuje MB/GB i szacowany czas.
+
+**Nie zmieniam:** sposobu pobierania, listy i folderu extras.
+
+### Plan: 5d-25 — zapis do bazy nie wstrzymuje pobierania (2026-12-23)
+
+Pomiar po 5d-24 na działającym serwerze: z 241 s paczek 91 s to transakcja rekordów chunków, a 72 s część bez pomiaru.
+
+- Przenoszenie dziennika WAL do pliku bazy robi osobny wątek co 30 s, zamiast zatwierdzania co 1000 stron w wątku
+  pobierania. Granica dziennika 256 MiB zostaje, gdy wątek nie nadąża.
+- Linia paczki w logu dostaje czas „male pliki w bazie”.
+
+**Nie zmieniam:** trybu WAL, `synchronous`, schematu ani bazy klienta. Trwałość po zaniku zasilania bez zmian.
+
+### Plan: 5d-24 — kontener małych plików GOG czytany raz (2026-12-23)
+
+Zgłoszenie użytkownika: przy grach z tysiącami małych plików pobieranie spada do 1–3 MB/s, a dysk z grami mocno pracuje.
+Log serwera: paczki po kilkanaście chunków trwają 7–8 s przy poniżej 1 s zmierzonych etapów.
+
+- Przyczyna w kodzie: każda paczka (do 1024 plików) czyta z dysku i rozpakowuje od nowa cały kontener małych plików (do
+  256 MiB), choć zrobiła to poprzednia. Ostatni rozpakowany kontener zostaje w pamięci do końca pobierania gry.
+- Linia paczki w logu dostaje czas „kontenery”, bo tej części pomiar dotąd nie obejmował.
+
+**Nie zmieniam:** układu magazynu, bazy, sprawdzania sum ani zapisu chunków.
+
+**Wykonanie (2026-12-23):** jak w planie; `ctest -L fast` 807/807. Nowy test usuwa plik kontenera po pierwszej paczce: na
+starym kodzie pobieranie się zatrzymuje, na nowym kończy. Zysku na prawdziwym serwerze jeszcze nie zmierzono.
+
 ### Plan: 6b-14 — bez serwera tylko zainstalowane gry (2026-12-22)
 
 Decyzja użytkownika: bez połączenia klient ma pokazywać tylko gry zainstalowane na tym komputerze, a Deck zawsze.
