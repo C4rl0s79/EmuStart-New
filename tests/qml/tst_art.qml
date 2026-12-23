@@ -32,11 +32,13 @@ Item {
             var page = createTemporaryObject(detailsC, host,
                 {game: {gameId: "gog:1", title: "Gra", system: "GOG", year: 1999},
                  view: {gameId: "gog:1", title: "Gra", description: "", package: "", state: "none"}})
-            tryVerify(function () { return findChild(page, "art").activeFocus })
+            tryVerify(function () { return findChild(page, "more").activeFocus })
             keyClick(Qt.Key_Return)
+            tryVerify(function () { return findChild(page, "moreMenu") !== null })
+            keyClick(Qt.Key_Return)  // „Zmień grafiki”: jedyny wiersz gry bez pakietu
             tryVerify(function () { var g = findChild(page, "artGrid"); return g && g.activeFocus })
             keyClick(Qt.Key_Escape)
-            tryVerify(function () { return findChild(page, "art").activeFocus })
+            tryVerify(function () { return findChild(page, "more").activeFocus })
             verify(!page.artOpen)
         }
 

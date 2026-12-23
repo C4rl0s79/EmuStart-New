@@ -9,7 +9,7 @@ FocusScope {
     signal exitRequested()
 
     readonly property real u: height / 1080
-    readonly property real bodySize: 28 * u
+    readonly property real bodySize: Theme.tvText * u
     readonly property alias systems: systems
 
     // Bez animacji: powrót nie przejeżdża przez całą listę.
@@ -43,6 +43,8 @@ FocusScope {
         function onCountChanged() { page.restore() }
     }
 
+    Backdrop { anchors.fill: parent }
+
     Text {
         id: heading
         anchors.top: parent.top
@@ -52,7 +54,7 @@ FocusScope {
         text: "PLATFORMY"
         color: Theme.text
         font.family: Theme.displayFont
-        font.pixelSize: 46 * page.u
+        font.pixelSize: 38 * page.u
         textFormat: Text.PlainText
     }
 
@@ -102,7 +104,7 @@ FocusScope {
                 font.family: Theme.displayFont
                 font.pixelSize: 80 * page.u
                 fontSizeMode: Text.Fit
-                minimumPixelSize: 28 * page.u
+                minimumPixelSize: Theme.tvText * page.u
                 wrapMode: Text.WordWrap
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignBottom
@@ -127,7 +129,7 @@ FocusScope {
             text: { AppState.sources.count; return AppState.sources.labelAt(systems.currentIndex).toUpperCase() }
             color: Theme.text
             font.family: Theme.displayFont
-            font.pixelSize: 46 * page.u
+            font.pixelSize: 38 * page.u
             textFormat: Text.PlainText
         }
         Text {

@@ -7,15 +7,17 @@ Row {
     property var hints: []
     property real textSize: 26
 
-    spacing: textSize * 1.2
+    readonly property real s: textSize * 0.88  // podpowiedzi ciszej niż treść
+
+    spacing: s * 1.4
 
     Repeater {
         model: bar.hints
         Row {
-            spacing: bar.textSize * 0.4
+            spacing: bar.s * 0.4
             Rectangle {
-                width: Math.max(height, glyph.implicitWidth + bar.textSize * 0.6)
-                height: bar.textSize * 1.3
+                width: Math.max(height, glyph.implicitWidth + bar.s * 0.6)
+                height: bar.s * 1.3
                 radius: height / 2
                 color: Theme.surfaceRaised
                 border.color: Theme.secondary
@@ -25,16 +27,16 @@ Row {
                     text: modelData.button
                     color: Theme.primary
                     font.family: Theme.pixelFont
-                    font.pixelSize: bar.textSize * 0.55
+                    font.pixelSize: bar.s * 0.55
                     textFormat: Text.PlainText
                 }
             }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 text: modelData.label
-                color: Theme.text
+                color: Theme.textMuted
                 font.family: Theme.bodyFont
-                font.pixelSize: bar.textSize
+                font.pixelSize: bar.s
                 textFormat: Text.PlainText
             }
         }
