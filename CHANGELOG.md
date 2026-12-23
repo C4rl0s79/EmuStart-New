@@ -5,18 +5,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
-### Plan: 7-7c — serie na kilku poziomach (PROPOZYCJA, czeka na akceptację)
+### Plan: 7-7c — serie na kilku poziomach, dla wszystkich gier (PROPOZYCJA, czeka na akceptację)
 
-Prośba użytkownika z 2026-12-23: automatyczne grupowanie na kilku poziomach, np. D&D, a w nim kolekcje według settingu.
+Prośba użytkownika z 2026-12-23: automatyczne grupowanie na kilku poziomach. Jedna reguła dla wszystkich gier i platform; D&D jest tylko
+przykładem. W kodzie nie ma nazw marek ani listy wyjątków, poziomy wynikają wyłącznie z danych.
 
 - Źródła: IGDB (oficjalne API, klucz gracza) podaje serie i związki seria → seria nadrzędna (`collection_relations`). Wikidata (bez klucza,
-  licencja CC0) podaje serię (P179), uniwersum albo setting (P1434) i do czego setting należy (P361), a gry mają tam identyfikatory
-  IGDB, Steam i GOG.
-- Zmierzone na bibliotece użytkownika po samym tytule: Wikidata zna serię dla 178 z 572 gier GOG i 5573 z 36 882 gier z ROM-ów.
-  Pokrycie IGDB nie jest jeszcze zmierzone.
-- Poziomy: marka (D&D) → setting (Forgotten Realms, Dragonlance, Planescape) → seria (Baldur's Gate, Eye of the Beholder) → gry.
-  Gra może być w kilku miejscach. Poziom z jedną pozycją jest pomijany.
-- Setting bierzemy z samej gry, nie z jej serii: „Gold Box” obejmuje Forgotten Realms, Dragonlance i Buck Rogers.
+  licencja CC0) podaje serię (P179), uniwersum (P1434), markę (P8345) i związki między nimi (P361), a gry mają tam identyfikatory IGDB,
+  Steam i GOG.
+- Zmierzone na całej bibliotece (37 454 pozycje, dopasowanie po samym tytule): Wikidata daje grupę dla 6733 gier, a dwa poziomy lub
+  więcej dla 2327. Pokrycie IGDB nie jest jeszcze zmierzone. Reszta gier zostaje bez serii, nic nie jest zgadywane z tytułu.
+- Poziomy: marka albo uniwersum → seria nadrzędna → seria → gry, tyle, ile znają źródła. Gra może być w kilku miejscach. Poziom z jedną
+  pozycją jest pomijany. Pętle w danych są przerywane.
+- Uniwersum bierzemy z samej gry, nie z jej serii, bo jedna seria bywa w kilku uniwersach.
+- Ta sama gra na różnych platformach trafia do tej samej serii.
 - Gracz może przenieść grę albo kolekcję, a automat nie zmienia jego poprawek.
 - Zmiana schematu: seria dostaje opcjonalną serię nadrzędną (serwer, API i klient).
 
