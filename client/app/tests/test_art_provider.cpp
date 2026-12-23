@@ -87,7 +87,7 @@ TEST_CASE("7-5: SteamGridDB - adresy, klucz w naglowku, tylko pliki z jego serwe
     CHECK_FALSE(app::art_url(api::ArtProvider::steamgriddb, "a@b/c").has_value());
     CHECK_FALSE(app::art_url(api::ArtProvider::steamgriddb, "a/../b.png").has_value());
     CHECK_FALSE(app::art_url(api::ArtProvider::steamgriddb, std::string(513, 'a')).has_value());
-    CHECK_FALSE(app::art_url(api::ArtProvider::iidb, "a.png").has_value());
+    CHECK_FALSE(app::art_url(api::ArtProvider::thegamesdb, "a.png").has_value());
 
     status = 404;
     CHECK(sgdb.art("5", {.kind = api::MediaKind::logo}).value().items.empty());

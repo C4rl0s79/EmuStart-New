@@ -1,6 +1,7 @@
 #include "es/cli/app/art_sources.hpp"
 
 #include "es/cli/app/igdb.hpp"
+#include "es/cli/app/iidb_art.hpp"
 
 #include <algorithm>
 #include <array>
@@ -14,6 +15,9 @@ constexpr std::array kSources{
         api::ArtProvider::steamgriddb, "SteamGridDB",
         "Okładki, tła i logo gier, także animowane. Potrzebne jest darmowe konto (logowanie przez Steam).",
         "https://www.steamgriddb.com/profile/preferences/api", "Klucz API", ""},
+    ArtSource{api::ArtProvider::iidb, "iiDB",
+              "Okładki, tła i logo gier z konsol, także animowane. Potrzebne jest darmowe konto iiSU.",
+              "https://iidb.iisu.network", "Klucz API", ""},
     ArtSource{
         api::ArtProvider::igdb, "IGDB",
         "Serie gier oraz okładki i tła, których nie ma SteamGridDB. Potrzebne jest darmowe konto Twitch z "
@@ -34,7 +38,7 @@ std::span<const ArtSource> art_sources() {
 }
 
 std::vector<std::string> art_key_hosts() {
-    return {"www.steamgriddb.com", "id.twitch.tv", "api.igdb.com", "api.github.com"};
+    return {"www.steamgriddb.com", "iidb-api.iisu.network", "id.twitch.tv", "api.igdb.com", "api.github.com"};
 }
 
 std::string art_key_name(api::ArtProvider provider) {
@@ -61,8 +65,13 @@ KeyCheck check_and_save_key(storage::SecretStore& keys, api::ArtProvider provide
                                                             : KeyCheck::unavailable;
     }
     net::PublicRequest request;
-    request.url = "https://www.steamgriddb.com/api/v2/search/autocomplete/tetris";
-    request.headers = {{"Authorization", "Bearer " + std::string(key)}};
+    if (provider == api::ArtProvider::iidb) {
+        request.url = std::string(kIidbApi) + "me/access";
+        request.headers = {{"X-API-Key", std::string(key)}};
+    } else {
+        request.url = "https://www.steamgriddb.com/api/v2/search/autocomplete/tetris";
+        request.headers = {{"Authorization", "Bearer " + std::string(key)}};
+    }
     const auto res = send(request);
     if (!res) {
         return KeyCheck::unavailable;

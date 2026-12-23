@@ -88,6 +88,8 @@ struct ArtProviderClient {
                                                            const ArtSend& send,
                                                            const std::filesystem::path& lists);
 [[nodiscard]] std::string_view art_label(api::ArtProvider provider);
+// Błąd z odpowiedzi serwisu; nullopt = 200 albo 404 (brak gry).
+[[nodiscard]] std::optional<ArtFail> art_failure(const net::NetResult<net::Response>& res);
 
 // Adres pliku u dostawcy; nullopt = tego dostawcy ta wersja programu jeszcze nie obsługuje.
 [[nodiscard]] std::optional<std::string> art_url(api::ArtProvider provider, std::string_view ref);
