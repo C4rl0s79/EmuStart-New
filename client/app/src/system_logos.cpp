@@ -190,10 +190,10 @@ std::optional<std::filesystem::path> own_logo(std::string_view key, const std::f
         return std::nullopt;
     }
     for (const char* ext : {".svg", ".png"}) {
-        std::error_code ec;
         auto file = dir / (id + ext);
-        if (std::filesystem::is_regular_file(file, ec) &&
-            std::filesystem::file_size(file, ec) <= (std::uintmax_t{4} << 20U) && !ec) {
+        // Otwarcie pomija też katalog o tej nazwie.
+        std::ifstream in(file, std::ios::binary | std::ios::ate);
+        if (in && in.tellg() <= std::streamoff{4 << 20}) {
             return file;
         }
     }
