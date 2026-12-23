@@ -3,26 +3,56 @@
 // Klient procesu `es-imgdec` (ADR 0020, THREAT-MODEL T-65, T-66). Bajty obrazu z internetu dekoduje wyłącznie
 // osobny proces w AppContainer bez uprawnień: bez sieci i bez dostępu do plików poza programem. Proces ma Job
 // Object z limitem pamięci i jednym procesem oraz limit czasu. Wynik to zawsze ponownie kodowany WebP, gotowy
-// dla `MediaStore::add`. Tylko Windows.
+// dla `MediaStore::add` serwera albo `data/images` klienta. Tylko Windows.
 
 #include "es/api/enums.hpp"
-#include "es/srv/infra/media_store.hpp"
+#include "es/crypto/hash.hpp"
 
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <span>
 #include <string>
 #include <vector>
 
-namespace es::srv::infra {
+namespace es::imgdec {
+
+struct ReencodedVariant {
+    api::MediaVariant variant = api::MediaVariant::orig;
+    std::vector<std::uint8_t> bytes;  // zakodowany obraz w formacie `ReencodedImage::mime`
+};
+
+struct ReencodedImage {
+    crypto::Sha256Digest source_sha256{};  // hash bajtów źródłowych: identyfikator grafiki (`media.sha256`)
+    std::string mime;                      // image/webp, image/png, image/jpeg
+    int w = 0;                             // wymiary wariantu `orig`
+    int h = 0;
+    bool animated = false;
+    std::vector<ReencodedVariant> variants;  // musi zawierać `orig`
+};
+
+enum class MediaErrc { invalid, io_error, db_error };
+
+struct MediaError {
+    MediaErrc code = MediaErrc::io_error;
+    std::string message;
+};
+
+template <class T>
+using MediaResult = std::expected<T, MediaError>;
+
+constexpr std::chrono::milliseconds kAnimatedTimeout{120'000};
 
 struct DecodeRequest {
     int orig_max = 2000;                    // `orig`: dłuższy bok (ADR 0020)
     std::vector<api::MediaVariant> widths;  // dodatkowe warianty szerokości (`w256` … `w3840`)
     std::chrono::milliseconds timeout{20'000};
     std::size_t memory_limit = std::size_t{512} << 20U;
+    // Animacja (WebP, GIF, APNG) → animowany WebP z jednym wariantem `orig`, wejście do 64 MB. Rodzaje się
+    // nie zastępują: animacja bez tej flagi to `unsupported`, obraz statyczny z flagą to `static`.
+    bool animated = false;
 };
 
 // Surowy wynik procesu (testy izolacji i diagnostyka).
@@ -37,8 +67,10 @@ public:
     // `exe` = pełna ścieżka `es-imgdec.exe`.
     explicit ImageDecoder(std::filesystem::path exe) : exe_(std::move(exe)) {}
 
-    // `invalid` z kodem procesu w komunikacie (`invalid`, `too_large`, `unsupported`, `timeout`, `internal`),
-    // `io_error` gdy procesu nie da się uruchomić.
+    // `invalid` z kodem procesu w komunikacie (`invalid`, `too_large`, `unsupported`, `static`, `timeout`,
+    // `internal`), `io_error` gdy procesu nie da się uruchomić. Animacja: czas i pamięć z `request` to za
+    // mało na setki klatek, więc wywołujący podaje własne limity
+    // (`kAnimatedTimeout`).
     [[nodiscard]] MediaResult<ReencodedImage> decode(std::span<const std::uint8_t> bytes,
                                                      const DecodeRequest& request = {});
 
@@ -52,4 +84,4 @@ private:
     std::filesystem::path exe_;
 };
 
-}  // namespace es::srv::infra
+}  // namespace es::imgdec

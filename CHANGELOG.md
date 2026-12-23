@@ -5,6 +5,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-2 — animowane grafiki w `es-imgdec`, ten sam dekoder u klienta
+
+Sprawdzone: EmustartNXT zapisywał pliki od dostawców bez ponownego kodowania, więc nie ma czego przenieść; układ biblioteki i procesu
+jest jak w `libs/archive`.
+
+- `libs/imgdec`: `ImageDecoder` i `es-imgdec` przeniesione z serwera, wspólne; `es-imgdec.exe` trafia też do paczki klienta.
+- `--animated`: WebP, GIF i APNG → animowany WebP z czasami klatek, pętlą, proporcjami i przezroczystością. Klatki do 10 ms trwają 100 ms.
+- Animacja i obraz statyczny się nie zastępują (`unsupported`, `static`). GIF z jedną klatką to zwykły obraz.
+- Limity animacji: 64 MB wejścia, płótno 16 Mpx, 1000 klatek, 512 Mpx łącznie, godzina odtwarzania.
+- Nowa zależność: `giflib`. APNG bez łatanej libpng: każda klatka jest składana do zwykłego PNG.
+
 ### Plan: 7-1 — zintegrowane grafiki i metadane: decyzja i kroki
 
 Zlecenie użytkownika 2026-12-23 (klucze API tylko u klienta, serwer pamięta najwyżej wybór). Sprawdzone: ADR 0020 i kod (`MediaStore`,

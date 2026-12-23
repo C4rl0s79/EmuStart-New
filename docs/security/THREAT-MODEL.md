@@ -590,6 +590,8 @@ Decyzje części 7–8 mają pierwszeństwo przed wpisami wyżej, gdzie się ró
   Libretro, ArcadeDB i TheGamesDB, bez LaunchBox. Kluczy API nie ma na serwerze. Serwer podaje dostawcę i `ref`, nigdy adres. Konto domownika
   może zapisać wspólny wybór automatyczny: skutkiem jest co najwyżej inny obraz od dozwolonego dostawcy. Logo platform (SVG) rysuje proces
   klienta, ale tylko pliki o SHA-256 zapisanym w programie. Przegląd bezpieczeństwa przed scaleniem kroków 7-2…7-5.
+- **Animacje (7-2):** nowe parsery w `es-imgdec`: giflib, libwebpdemux i własne dzielenie APNG na klatki. Ta sama izolacja; limity: 64 MB,
+  płótno 16 Mpx, 1000 klatek, 512 Mpx łącznie, liczone przed zakodowaniem kolejnej klatki, i limit czasu procesu.
 
 **Wpisy rejestru gier GOG (część 7 pkt 6, ADR 0010).** HKCU i HKLM są niezbędne i zaakceptowane jako wyjątek od przenośności; ustawienie blokujące HKLM usunięte. T-34 bez zmian (allowlista kluczy, typów i długości); ryzyko TOCTOU `reg import` opisane w ADR 0010.
 

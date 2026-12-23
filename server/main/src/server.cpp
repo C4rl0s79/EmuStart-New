@@ -6,6 +6,7 @@
 #include "es/common/version.hpp"
 #include "es/crypto/hex.hpp"
 #include "es/crypto/random.hpp"
+#include "es/imgdec/image_decoder.hpp"
 #include "es/srv/admin_ipc/pipe.hpp"
 #include "es/srv/app/admin.hpp"
 #include "es/srv/app/auth.hpp"
@@ -40,7 +41,6 @@
 #include "es/srv/infra/content_store.hpp"
 #include "es/srv/infra/db_backup.hpp"
 #include "es/srv/infra/game_store.hpp"
-#include "es/srv/infra/image_decoder.hpp"
 #include "es/srv/infra/job_store.hpp"
 #include "es/srv/infra/library_store.hpp"
 #include "es/srv/infra/media_store.hpp"
@@ -272,7 +272,7 @@ struct Server::Impl {
     std::unique_ptr<net::PublicHttpsClient> gog_cdn;  // CDN GOG: bez limitu tempa na host, bez tokenu
     std::unique_ptr<gog::GogIngest> gog_ingest;
     std::unique_ptr<net::PublicHttpsClient> gog_images;  // grafiki GOG (5b-6): tylko images.gog-statics.com
-    std::unique_ptr<infra::ImageDecoder> imgdec;
+    std::unique_ptr<imgdec::ImageDecoder> imgdec;
     std::unique_ptr<gog::GogLibrary> gog_library;      // gra GOG w bibliotece i opisy (5a-9)
     std::unique_ptr<gog::GogVerify> gog_verify;        // weryfikacja magazynu GOG w tle (5b-4a)
     emu::SystemsCatalog systems;                       // `data\systems.json` (6b-4)
@@ -443,7 +443,7 @@ struct Server::Impl {
         gog_sync->set_content(&content);
         gog_library = std::make_unique<gog::GogLibrary>(db, *gog_api, games, [this] { return now(); });
         if (const auto exe = imgdec_exe(); !exe.empty() && std::filesystem::exists(exe)) {
-            imgdec = std::make_unique<infra::ImageDecoder>(exe);
+            imgdec = std::make_unique<imgdec::ImageDecoder>(exe);
             net::PublicHttpsOptions img_opt;
             img_opt.allowed_hosts = {"images.gog-statics.com"};
             img_opt.max_response_bytes = std::size_t{16} << 20U;
@@ -462,9 +462,9 @@ struct Server::Impl {
                 [this](std::span<const std::uint8_t> bytes) {
                     return app::DbLock::unlocked([&] {
                         return imgdec->decode(
-                            bytes, infra::DecodeRequest{2000,
-                                                        {api::MediaVariant::w256, api::MediaVariant::w512,
-                                                         api::MediaVariant::w1024}});
+                            bytes, imgdec::DecodeRequest{2000,
+                                                         {api::MediaVariant::w256, api::MediaVariant::w512,
+                                                          api::MediaVariant::w1024}});
                     });
                 }});
         } else {
