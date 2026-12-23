@@ -572,8 +572,7 @@ ClientResult<void> PackageInstaller::install(const std::string& package_id, cons
         bool ready = keep_existing(dir, f);
         if (!ready) {
             const bool ours = done->contains(static_cast<std::int64_t>(i));
-            std::error_code size_ec;
-            if (ours || fs::file_size(file_in(dir, f.path), size_ec) == f.size) {
+            if (ours || infra::size_of(file_in(dir, f.path)) == f.size) {
                 const auto sha = game_file_sha(dir, file_in(dir, f.path));
                 ready = sha && *sha == f.sha256;
             }
