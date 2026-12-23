@@ -298,7 +298,15 @@ void rank_games(const ArtGame& game, std::vector<ArtCandidate>& found) {
         const int years = game.year && c.year ? std::min(9, std::abs(*game.year - *c.year)) : 5;
         return (10 * alike) - years;  // rok rozstrzyga tylko między równie podobnymi
     };
-    std::ranges::stable_sort(found, std::ranges::greater{}, score);
+    // Wynik liczony raz na kandydata: krótkie hasło w zbiorze Libretro daje ich tysiące.
+    std::vector<std::pair<int, ArtCandidate>> scored;
+    scored.reserve(found.size());
+    for (ArtCandidate& c : found) {
+        const int points = score(c);
+        scored.emplace_back(points, std::move(c));
+    }
+    std::ranges::stable_sort(scored, std::ranges::greater{}, &std::pair<int, ArtCandidate>::first);
+    std::ranges::transform(scored, found.begin(), [](auto& s) { return std::move(s.second); });
 }
 
 std::optional<std::string> pick_game(const ArtGame& game, const std::vector<ArtCandidate>& found) {
