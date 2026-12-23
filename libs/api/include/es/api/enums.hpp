@@ -123,7 +123,8 @@
 #define ES_BIOS_VERIFICATION(X) \
     X(verified) X(unverified) X(mismatch)
 #define ES_GAME_FLAG(X) \
-    X(has_dlc) X(has_extras) X(multi_disc) X(needs_bios) X(multi_variant)
+    X(has_dlc) X(has_extras) X(multi_disc) X(needs_bios) X(multi_variant) X(beta) X(demo) \
+    X(prototype) X(program) X(pirate) X(unlicensed) X(bad_dump)
 #define ES_RUNTIME_CHOICE_SOURCE(X) \
     X(game) X(system) X(default_)
 #define ES_SERVER_FEATURE(X) \

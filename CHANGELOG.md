@@ -5,6 +5,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 6b-20 — ukrywanie dem, bet i hacków, filtry i sortowanie
+
+Prośba użytkownika 2026-12-23.
+
+- Sprawdzone w EmustartNXT (`library.py` `HIDE_GROUPS`, `visible_counts`): grupy beta, demo, pirackie z hackami, bez licencji i programy,
+  rozpoznawane po nawiasach w nazwie; liczniki systemów liczone po ukryciu. Klony z automatów są już wersjami jednej gry, więc osobny
+  przełącznik nie jest potrzebny.
+- Serwer: po skanie gra dostaje oznaczenie tylko wtedy, gdy mają je wszystkie jej wersje. Lista gier niesie też gatunki i liczbę graczy
+  (z bazy LaunchBox); migracja 0025, reguły skanu rev 2, ponowny import LaunchBox z już pobranej paczki.
+- Klient: Ustawienia → Biblioteka → „Ukryte rodzaje gier”. Domyślnie ukryte: dema, bety, programy, wersje pirackie z hackami i uszkodzone
+  kopie; prototypy i gry bez licencji zostają. Osobny system „Amiga WHDLoad — dema” nie jest ukrywany.
+- Panel „Filtry” (przycisk na pulpicie, X na padzie): gatunek, dekada, liczba graczy, sortowanie, „Pokazuj”. Przy wartościach jest liczba gier.
+- Przy okazji (zgłoszenie 2026-12-23): wybór grafiki nie zamyka okna grafik. Wybrana jest oznaczona i od razu można zmienić tło i logo.
+- Serwer i klient trzeba podmienić razem: stary klient odrzuca nowe oznaczenia.
+- Nie obejmuje: ukrywania pojedynczych gier ani zapamiętywania filtrów po zamknięciu programu.
+
 ### Plan: 7-11 — opisy gier z ROM-ów z bazy LaunchBox
 
 Zgłoszenie użytkownika 2026-12-23: gry z ROM-ów nie mają opisów.

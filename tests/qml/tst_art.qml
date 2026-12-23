@@ -79,8 +79,14 @@ Item {
             compare(spy.count, 1)
             compare(spy.signalArguments[0][0], "cover")
             compare(spy.signalArguments[0][2], "1/4.png")
-            keyClick(Qt.Key_Escape)
-            tryVerify(function () { return grid.activeFocus })
+            // Wybór wraca do listy i nie zamyka okna: grafika jest oznaczona, LB/RB od razu daje następny rodzaj.
+            tryVerify(function () { return grid.activeFocus && !preview.visible })
+            compare(p.picked.cover, "1/4.png")
+            verify(findChild(p, "artStatus").text.indexOf("Wybrano") === 0)
+            shot("wybrana")
+            keyClick(Qt.Key_PageDown)
+            compare(AppState.art.kind, "hero")
+            compare(p.pickedNote, "")
         }
 
         function test_animation_plays_in_preview() {

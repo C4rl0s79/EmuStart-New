@@ -29,24 +29,6 @@ std::string genres_json(const std::vector<std::string>& genres) {
     return boost::json::serialize(arr);
 }
 
-// Gatunki zapisuje tylko ten moduł; nieczytelna wartość jest pomijana, a nie zgłaszana klientowi jako błąd.
-std::optional<std::vector<std::string>> parse_genres(const std::string& text) {
-    boost::system::error_code ec;
-    const boost::json::value v = boost::json::parse(text, ec);
-    const boost::json::array* arr = ec ? nullptr : v.if_array();
-    if (arr == nullptr) {
-        return std::nullopt;
-    }
-    std::vector<std::string> out;
-    for (const boost::json::value& e : *arr) {
-        if (!e.is_string()) {
-            return std::nullopt;
-        }
-        out.emplace_back(e.get_string());
-    }
-    return out;
-}
-
 }  // namespace
 
 DbResult<void> GameStore::save_meta(Id game_id, const api::GameMeta& meta) {
@@ -84,7 +66,7 @@ DbResult<std::optional<api::GameMeta>> GameStore::meta(Id game_id) {
     m.developer = opt_text(*s, 0);
     m.publisher = opt_text(*s, 1);
     if (const auto g = opt_text(*s, 2)) {
-        m.genres = parse_genres(*g);
+        m.genres = detail::parse_genres(*g);
     }
     m.release_date = opt_text(*s, 3);
     m.serial = opt_text(*s, 4);

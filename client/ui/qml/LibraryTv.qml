@@ -14,6 +14,8 @@ FocusScope {
     readonly property real bodySize: Theme.tvText * u
     readonly property alias flow: flow
     property int systemIndex: 0
+    property bool filterOpen: false
+    property string filterFrom: ""  // gra sprzed otwarcia filtrów
 
     function open() {
         if (flow.currentIndex >= 0 && AppState.library.count > 0)
@@ -53,6 +55,7 @@ FocusScope {
         case "right": flow.incrementCurrentIndex(); break
         case "accept": page.open(); break
         case "back": page.platformsRequested(); break
+        case "options": filterFrom = current ? current.gameId : ""; page.filterOpen = true; break
         case "prev": page.selectSystem(page.systemIndex - 1); break
         case "next": page.selectSystem(page.systemIndex + 1); break
         default: return
@@ -223,7 +226,7 @@ FocusScope {
                 horizontalAlignment: Text.AlignHCenter
                 elide: Text.ElideRight
                 text: parent.game ? parent.game.title.toUpperCase()
-                      : AppState.notice.length > 0 ? AppState.notice : "Brak gier do pokazania. Zmień „Pokazuj gry” w Ustawieniach."
+                      : AppState.notice.length > 0 ? AppState.notice : "Brak gier do pokazania. Zmień filtry przyciskiem X."
                 color: Theme.text
                 font.family: parent.game ? Theme.displayFont : Theme.bodyFont
                 font.pixelSize: 40 * page.u
@@ -247,9 +250,19 @@ FocusScope {
             anchors.bottom: parent.bottom
             anchors.horizontalCenter: parent.horizontalCenter
             textSize: page.bodySize
-            hints: [{button: "A", label: "Szczegóły"}, {button: "LB", label: "Poprzedni system"},
-                    {button: "RB", label: "Następny system"}, {button: "START", label: "Ustawienia"},
+            hints: [{button: "A", label: "Szczegóły"}, {button: "LB RB", label: "System"},
+                    {button: "X", label: "Filtry" + (AppState.library.activeFilters > 0 ? " (" + AppState.library.activeFilters + ")" : "")},
+                    {button: "START", label: "Ustawienia"},
                     {button: "B", label: "Platformy"}]
         }
+    }
+
+    Loader {
+        anchors.fill: parent
+        active: page.filterOpen
+        focus: active
+        sourceComponent: LibraryFilter { size: page.bodySize; onDismissed: page.filterOpen = false }
+        onLoaded: item.forceActiveFocus()
+        onActiveChanged: if (!active) { page.jumpTo(Math.max(0, AppState.library.rowOf(page.filterFrom))); flow.forceActiveFocus() }
     }
 }

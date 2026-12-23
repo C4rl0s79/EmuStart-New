@@ -9,6 +9,13 @@ FocusScope {
     property var art: AppState.art
     signal closed()
     signal chosen(string kind, bool animated, string ref)  // ref "" = domyślna
+    // Wybór nie zamyka okna: od razu można zmienić tło i logo. Rodzaj grafiki → ref wybrany w tym oknie.
+    property var picked: ({})
+    readonly property string pickedKey: art.kind + (art.animated ? "+" : "")
+    readonly property string pickedNote: picked[pickedKey] === undefined ? ""
+        : AppState.jobMessage !== "" ? AppState.jobMessage
+        : (picked[pickedKey] === "" ? "Przywrócono domyślną grafikę." : "Wybrano grafikę.")
+          + (AppState.tv ? " LB / RB: następny rodzaj." : " Możesz od razu zmienić pozostałe.")
 
     readonly property real u: AppState.tv ? height / 1080 : 1
     readonly property real size: AppState.tv ? Theme.tvText * u : 18
@@ -51,7 +58,14 @@ FocusScope {
     }
     function resize(f) { tile = Math.max(0.7, Math.min(2.2, tile * f)) }
     function choose(row) {
-        if (row >= 0 && row < art.count) page.chosen(art.kind, art.animated, art.refAt(row))
+        if (row >= 0 && row < art.count) pickRef(art.refAt(row))
+        if (previewRow >= 0) closePreview()
+    }
+    function pickRef(ref) {
+        var next = Object.assign({}, picked)
+        next[pickedKey] = ref
+        picked = next
+        page.chosen(art.kind, art.animated, ref)
     }
     function openPreview(row) {
         if (row < 0 || row >= art.count) return
@@ -217,7 +231,7 @@ FocusScope {
                     primary: false
                     quiet: true
                     size: page.size
-                    onActivated: page.chosen(page.art.kind, page.art.animated, "")
+                    onActivated: page.pickRef("")
                 }
             }
             ButtonRow {  // podobne tytuły dopiero, gdy gracz coś wpisze
@@ -250,7 +264,7 @@ FocusScope {
                 wrapMode: Text.WordWrap
                 visible: text.length > 0
                 text: page.art.message.length > 0 ? page.art.message
-                      : page.art.busy ? (page.art.count > 0 ? "Wczytuję kolejne…" : "Szukam grafik…") : ""
+                      : page.art.busy ? (page.art.count > 0 ? "Wczytuję kolejne…" : "Szukam grafik…") : page.pickedNote
                 color: Theme.text
                 font.family: Theme.bodyFont
                 font.pixelSize: page.size
@@ -307,6 +321,7 @@ FocusScope {
                 required property bool failed
                 required property string info
                 readonly property bool current: GridView.isCurrentItem && grid.activeFocus
+                readonly property bool isPicked: page.picked[page.pickedKey] !== undefined && page.picked[page.pickedKey] === page.art.refAt(index)
                 width: grid.cellWidth
                 height: grid.cellHeight
                 Component.onCompleted: page.art.loadThumb(index)
@@ -316,8 +331,8 @@ FocusScope {
                     anchors.margins: page.size * 0.3
                     anchors.bottomMargin: page.size * 1.6
                     color: Theme.surface
-                    border.color: cell.current ? Theme.focusRing : Theme.surfaceRaised
-                    border.width: cell.current ? Math.max(3, page.size * 0.15) : 1
+                    border.color: cell.current ? Theme.focusRing : cell.isPicked ? Theme.primary : Theme.surfaceRaised
+                    border.width: cell.current || cell.isPicked ? Math.max(3, page.size * 0.15) : 1
                     AnimatedImage {
                         objectName: "tile" + cell.index
                         anchors.fill: parent
@@ -346,8 +361,8 @@ FocusScope {
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
                     elide: Text.ElideRight
-                    text: cell.info
-                    color: Theme.textMuted
+                    text: cell.isPicked ? "WYBRANA" : cell.info
+                    color: cell.isPicked ? Theme.primary : Theme.textMuted
                     font.family: Theme.bodyFont
                     font.pixelSize: page.size * 0.85
                     textFormat: Text.PlainText

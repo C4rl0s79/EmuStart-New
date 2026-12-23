@@ -124,6 +124,16 @@ TEST_CASE("Baza klienta: strony biblioteki, rev dopiero po ostatniej stronie, us
     CHECK(list[0].title == "Alfa");
     CHECK(list[2].title == "Gamma");
 
+    api::LibraryItem rich = game(4, "Delta", 6);
+    rich.flags = {api::GameFlag::multi_disc, api::GameFlag::demo};
+    rich.genres = {"Action", "Role-Playing"};
+    rich.players = 4;
+    rich.cover_sha256.reset();  // lista z bazy nie niesie okładki: dokłada ją `ClientCore`
+    REQUIRE(cache.apply(api::LibraryPage{11, 11, false, {rich}, {"gog:4"}, std::nullopt}, false).has_value());
+    REQUIRE(cache.apply(api::LibraryPage{11, 11, false, {rich}, {}, std::nullopt}, false).has_value());
+    CHECK(cache.find("gog:4").value() == rich);
+    REQUIRE(cache.apply(api::LibraryPage{11, 11, false, {}, {"gog:4"}, std::nullopt}, false).has_value());
+
     api::LibraryPage delta{12, 12, false, {game(2, "Beta 2", 12)}, {"gog:1"}, std::nullopt};
     REQUIRE(cache.apply(delta, false).has_value());
     CHECK(cache.rev().value() == 12);

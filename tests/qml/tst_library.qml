@@ -20,6 +20,9 @@ TestCase {
         AppState.library.search = ""
         AppState.setSetting("library.show", "all")
         AppState.setSetting("library.hidden", "")
+        AppState.setSetting("library.hide", "")
+        AppState.setSetting("library.sort", "title")
+        AppState.library.clearFilters()
         var component = Qt.createComponent("EmuStart", "Main")
         compare(component.status, Component.Ready, component.errorString())
         win = component.createObject(null)
@@ -216,6 +219,68 @@ TestCase {
         compare(AppState.sources.rowOf("sys:snes"), -1)
         verify(AppState.systems.some(function (s) { return s.key === "sys:snes" && !s.shown }))
         AppState.setSetting("library.hidden", "")
+        compare(AppState.library.count, 70)
+    }
+
+    // 6b-20: ukrywane rodzaje gier, filtry i sortowanie w modelu.
+    function test_hidden_kinds_filters_and_sort() {
+        var lib = AppState.library
+        AppState.setSetting("library.hide", "demo,beta")
+        compare(lib.count, 69)
+        compare(AppState.sources.gamesAt(AppState.sources.rowOf("sys:snes")), 19)
+        AppState.setSetting("library.hide", "")
+        compare(lib.count, 70)
+
+        lib.genre = "platform"  // „Platform” z LaunchBox i „Platformer” z GOG to jeden gatunek
+        compare(lib.count, 11)
+        compare(lib.activeFilters, 1)
+        lib.players = "2"
+        compare(lib.count, 2)
+        var genres = lib.facet("genre")  // liczby wśród gier z pozostałych filtrów
+        compare(genres.map(function (g) { return g.key + g.games }).sort().join(), "action3,platform2,puzzle3")
+        compare(lib.facetLabel("genre", "platform"), "Platformowe")
+        lib.clearFilters()
+        compare(lib.activeFilters, 0)
+        lib.decade = "2020"
+        compare(lib.count, 1)
+        compare(lib.facetLabel("decade", "2020"), "2020–2029")
+        lib.clearFilters()
+
+        AppState.setSetting("library.sort", "new")
+        compare(lib.get(0).year, 2020)
+        AppState.setSetting("library.sort", "old")
+        compare(lib.get(0).year, 1991)
+        AppState.setSetting("library.sort", "title")
+        compare(lib.get(0).title, "Gra GOG 01")
+    }
+
+    function test_filter_panel_with_pad_data() {
+        return [{tag: "pulpit", tv: false}, {tag: "tv", tv: true}]
+    }
+    function test_filter_panel_with_pad(data) {
+        AppState.tv = data.tv
+        tryVerify(function () { return screen().item && (data.tv ? screen().item.flow : screen().item.grid) })
+        var page = screen().item
+        if (data.tv) { tryVerify(function () { return page.flow.activeFocus }); key(Qt.Key_F2) }
+        else { findChild(page, "filterButton").activated() }
+        tryVerify(function () { return findChild(page, "libraryFilter") !== null })
+        var panel = findChild(page, "libraryFilter")
+        tryVerify(function () { return panel.activeFocus })
+        key(Qt.Key_Down); key(Qt.Key_Return)              // Gatunek
+        compare(panel.facet, "genre")
+        if (Samples.shotDir() !== "") { wait(300); grabImage(win.contentItem).save(Samples.shotDir() + "/filtry_" + data.tag + ".png") }
+        key(Qt.Key_Escape)                                // B: poziom wyżej, panel zostaje
+        compare(panel.facet, "")
+        verify(page.filterOpen)
+        compare(panel.current, 1)
+        key(Qt.Key_Return); key(Qt.Key_Down); key(Qt.Key_Return)
+        compare(AppState.library.genre, "action")
+        compare(AppState.library.count, 10)
+        compare(panel.items[1].value, "Akcja")
+        if (Samples.shotDir() !== "") { wait(300); grabImage(win.contentItem).save(Samples.shotDir() + "/filtry_lista_" + data.tag + ".png") }
+        key(Qt.Key_Escape)
+        tryVerify(function () { return !page.filterOpen })
+        AppState.library.clearFilters()
         compare(AppState.library.count, 70)
     }
 

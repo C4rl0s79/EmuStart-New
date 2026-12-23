@@ -50,7 +50,7 @@ Stan: Etap 1, rewizja 2026-11-25 (z PODSUMOWANIE częściami 7–8). Jedno źró
 | `RootFileState` | `ok`, `changed`, `missing` | `file_objects.state` (ADR 0016) |
 | `DatKind` | `no_intro`, `redump`, `mame`, `fbneo`, `libretro_rdb` | `dat_sources.kind` |
 | `BiosVerification` | `verified`, `unverified`, `mismatch` | `bios_files.verified` |
-| `GameFlag` (bitmaska) | `has_dlc`, `has_extras`, `multi_disc`, `needs_bios`, `multi_variant` | `games.flags`, `LibraryItem.flags`, `client.library.flags` (bit = pozycja w X-macro) |
+| `GameFlag` (bitmaska) | `has_dlc`, `has_extras`, `multi_disc`, `needs_bios`, `multi_variant`, `beta`, `demo`, `prototype`, `program`, `pirate`, `unlicensed`, `bad_dump` | `games.flags`, `LibraryItem.flags`, `client.library.flags` (bit = pozycja w X-macro); od `beta` do `bad_dump`: oznaczenie mają wszystkie wersje gry |
 | `RuntimeChoiceSource` | `game`, `system`, `default` | `RuntimeResolution.choice_source` |
 | `ServerFeature` | `gog`, `steam`, `emulation`, `client_updates`, `public_access` | `GET /info` |
 | `SecretName` | `igdb_client_id`, `igdb_client_secret`, `steam_web_api_key`, `steamgriddb_api_key`, `github_token`, `google_client_id`, `google_client_secret` | sekrety serwera, tylko panel lokalny (`admin-local.yaml`) |

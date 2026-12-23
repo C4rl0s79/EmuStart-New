@@ -162,6 +162,7 @@ GogResult<void> GogLibrary::refresh_game(const std::string& pid, domain::Id game
         m.genres = v.genres;
     }
     m.release_date = v.release_date ? v.release_date : m.release_date;
+    const bool relist = m.genres != meta->value_or(api::GameMeta{}).genres;  // gatunki są na liście klientów
     if (m != meta->value_or(api::GameMeta{})) {
         if (auto r = store_.save_meta(game_id, m); !r) {
             return std::unexpected(api::ErrorCode::internal);
@@ -191,7 +192,7 @@ GogResult<void> GogLibrary::refresh_game(const std::string& pid, domain::Id game
     domain::Game g = **game;
     g.year = year ? year : g.year;
     g.cover_sha256 = cover ? cover : g.cover_sha256;
-    if (g != **game) {
+    if (g != **game || relist) {
         if (auto r = library_.save_game(std::move(g));
             !r) {  // nowy `rev`: klienci dostają zmianę synchronizacją
             return std::unexpected(api::ErrorCode::internal);

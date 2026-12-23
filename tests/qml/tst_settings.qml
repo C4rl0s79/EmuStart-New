@@ -28,6 +28,7 @@ Item {
             AppState.setSetting("updates.apply_policy", "ask")
             AppState.setSetting("library.show", "all")
             AppState.setSetting("library.hidden", "")
+            AppState.setSetting("library.hide", "")
             AppState.tv = false
         }
 
@@ -80,6 +81,20 @@ Item {
             compare(spy.count, 0)
             keyClick(Qt.Key_Escape)
             compare(spy.count, 1)
+        }
+
+        function test_hidden_kinds_dialog() {
+            var page = open("library")
+            keyClick(Qt.Key_Right); keyClick(Qt.Key_Down); keyClick(Qt.Key_Down)
+            compare(page.option.key, "kinds")
+            keyClick(Qt.Key_Return)
+            tryVerify(function () { return findChild(page, "kindsDialog") !== null })
+            var dialog = findChild(page, "kindsDialog")
+            compare(dialog.sections[0].items.length, 7)
+            dialog.confirmed({kinds: ["demo", "pirate"]})
+            compare(AppState.settings.hide, "demo,pirate")
+            tryVerify(function () { return page.activeFocus })
+            compare(page.option.value, "2 z 7")
         }
 
         function test_exit_is_last_section() {

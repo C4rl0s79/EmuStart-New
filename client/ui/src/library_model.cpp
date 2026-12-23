@@ -2,6 +2,8 @@
 
 #include <QUrl>
 
+#include <algorithm>
+#include <array>
 #include <map>
 #include <utility>
 
@@ -38,6 +40,81 @@ QString source_label(api::GameSource s) {
     return {};
 }
 
+bool has_flag(const api::LibraryItem& g, std::uint32_t mask) {
+    return std::ranges::any_of(g.flags, [mask](api::GameFlag f) { return (api::mask_bit(f) & mask) != 0U; });
+}
+
+// GOG i LaunchBox nazywają to samo różnie: nazwa ze źródła (małe litery) → klucz filtra i polska nazwa.
+// Gatunek spoza listy zostaje pod nazwą ze źródła.
+struct Genre {
+    const char* name;
+    const char* key;
+    const char* label;
+};
+constexpr auto kGenres = std::to_array<Genre>({
+    {"action", "action", "Akcja"},
+    {"adventure", "adventure", "Przygodowe"},
+    {"arcade", "arcade", "Zręcznościowe"},
+    {"beat 'em up", "beat", "Chodzone bijatyki"},
+    {"board game", "board", "Planszowe"},
+    {"building", "management", "Zarządzanie i budowa"},
+    {"casino", "casino", "Kasyno"},
+    {"comedy", "comedy", "Komedia"},
+    {"compilation", "compilation", "Składanki"},
+    {"construction and management simulation", "management", "Zarządzanie i budowa"},
+    {"detective-mystery", "detective", "Detektywistyczne"},
+    {"economic", "management", "Zarządzanie i budowa"},
+    {"education", "education", "Edukacyjne"},
+    {"exploration", "exploration", "Eksploracja"},
+    {"fighting", "fighting", "Bijatyki"},
+    {"flight simulator", "flight", "Symulatory lotu"},
+    {"fpp", "fpp", "Pierwsza osoba"},
+    {"historical", "historical", "Historyczne"},
+    {"life simulation", "life", "Symulatory życia"},
+    {"managerial", "management", "Zarządzanie i budowa"},
+    {"music", "music", "Muzyczne"},
+    {"open world", "openworld", "Otwarty świat"},
+    {"party", "party", "Imprezowe"},
+    {"pinball", "pinball", "Pinball"},
+    {"platform", "platform", "Platformowe"},
+    {"platformer", "platform", "Platformowe"},
+    {"point-and-click", "pointclick", "Wskaż i kliknij"},
+    {"puzzle", "puzzle", "Logiczne"},
+    {"quiz", "quiz", "Quizy"},
+    {"racing", "racing", "Wyścigi"},
+    {"rally", "racing", "Wyścigi"},
+    {"real-time", "realtime", "Czas rzeczywisty"},
+    {"role-playing", "rpg", "Fabularne (RPG)"},
+    {"sandbox", "openworld", "Otwarty świat"},
+    {"sci-fi", "scifi", "Science fiction"},
+    {"shooter", "shooter", "Strzelanki"},
+    {"simulation", "simulation", "Symulatory"},
+    {"sports", "sports", "Sportowe"},
+    {"stealth", "stealth", "Skradanki"},
+    {"strategy", "strategy", "Strategiczne"},
+    {"tactical", "tactical", "Taktyczne"},
+    {"tpp", "tpp", "Trzecia osoba"},
+    {"turn-based", "turnbased", "Turowe"},
+    {"vehicle simulation", "vehicle", "Symulatory pojazdów"},
+});
+
+QString genre_key(const std::string& name) {
+    const QString low = qs(name).toLower();
+    const auto it =
+        std::ranges::find_if(kGenres, [&](const Genre& g) { return low == QLatin1String(g.name); });
+    return it != kGenres.end() ? QString::fromLatin1(it->key) : low;
+}
+
+QString genre_label(const QString& key) {
+    const auto it =
+        std::ranges::find_if(kGenres, [&](const Genre& g) { return key == QLatin1String(g.key); });
+    return it != kGenres.end() ? QString::fromUtf8(it->label) : key.left(1).toUpper() + key.mid(1);
+}
+
+QString decade_key(const api::LibraryItem& g) {
+    return g.year ? QString::number(*g.year / 10 * 10) : QString();
+}
+
 }  // namespace
 
 LibraryModel::LibraryModel(QObject* parent) : QAbstractListModel(parent) {}
@@ -45,35 +122,140 @@ LibraryModel::LibraryModel(QObject* parent) : QAbstractListModel(parent) {}
 void LibraryModel::setItems(std::vector<api::LibraryItem> items) {
     beginResetModel();
     items_ = std::move(items);
+    genres_.assign(items_.size(), {});
+    for (std::size_t i = 0; i < items_.size(); ++i) {
+        for (const std::string& g : items_[i].genres) {
+            if (const QString key = genre_key(g); !genres_[i].contains(key)) {
+                genres_[i].append(key);
+            }
+        }
+    }
     visible_.clear();
     endResetModel();
     rebuild();
+}
+
+bool LibraryModel::passes(std::size_t i, const QString& skip) const {
+    const api::LibraryItem& g = items_[i];
+    if (hidden_.contains(item_key(g)) || has_flag(g, hidden_flags_) ||
+        (show_ == QStringLiteral("installed") && !installed_.contains(qs(g.id))) ||
+        (show_ == QStringLiteral("missing") && installed_.contains(qs(g.id)))) {
+        return false;
+    }
+    if (!filter_.isEmpty() && filter_ != source_key(g) && filter_ != system_key(g)) {
+        return false;
+    }
+    if (!genre_.isEmpty() && skip != QStringLiteral("genre") && !genres_[i].contains(genre_)) {
+        return false;
+    }
+    if (!decade_.isEmpty() && skip != QStringLiteral("decade") && decade_ != decade_key(g)) {
+        return false;
+    }
+    if (!players_.isEmpty() && skip != QStringLiteral("players") &&
+        g.players.value_or(0) < players_.toInt()) {
+        return false;
+    }
+    const QString needle = search_.trimmed();
+    return needle.isEmpty() || qs(g.title).contains(needle, Qt::CaseInsensitive);
 }
 
 void LibraryModel::rebuild() {
     const int before = count();
     beginResetModel();
     visible_.clear();
-    const QString needle = search_.trimmed();
-    for (int i = 0; i < static_cast<int>(items_.size()); ++i) {
-        const api::LibraryItem& g = items_[static_cast<std::size_t>(i)];
-        if (hidden_.contains(item_key(g)) ||
-            (show_ == QStringLiteral("installed") && !installed_.contains(qs(g.id))) ||
-            (show_ == QStringLiteral("missing") && installed_.contains(qs(g.id)))) {
-            continue;
+    for (std::size_t i = 0; i < items_.size(); ++i) {
+        if (passes(i)) {
+            visible_.push_back(static_cast<int>(i));
         }
-        if (!filter_.isEmpty() && filter_ != source_key(g) && filter_ != system_key(g)) {
-            continue;
-        }
-        if (!needle.isEmpty() && !qs(g.title).contains(needle, Qt::CaseInsensitive)) {
-            continue;
-        }
-        visible_.push_back(i);
+    }
+    if (sort_ == QStringLiteral("new") || sort_ == QStringLiteral("old")) {
+        const bool newest = sort_ == QStringLiteral("new");
+        // Bez roku zawsze na końcu; w tym samym roku zostaje kolejność tytułów.
+        std::ranges::stable_sort(visible_, {}, [&](int i) {
+            const auto& year = items_[static_cast<std::size_t>(i)].year;
+            return !year ? 10'000 : newest ? -*year : *year;
+        });
     }
     endResetModel();
     if (count() != before) {
         emit countChanged();
     }
+}
+
+void LibraryModel::setFacet(QString& field, const QString& value) {
+    if (field != value) {
+        field = value;
+        rebuild();
+        emit filtersChanged();
+    }
+}
+
+void LibraryModel::clearFilters() {
+    if (activeFilters() > 0) {
+        genre_.clear();
+        decade_.clear();
+        players_.clear();
+        rebuild();
+        emit filtersChanged();
+    }
+}
+
+void LibraryModel::setHiddenFlags(std::uint32_t mask) {
+    if (mask != hidden_flags_) {
+        hidden_flags_ = mask;
+        rebuild();
+    }
+}
+
+void LibraryModel::setSort(const QString& sort) {
+    if (sort != sort_) {
+        sort_ = sort;
+        rebuild();
+    }
+}
+
+QString LibraryModel::facetLabel(const QString& name, const QString& key) const {
+    return name == QStringLiteral("genre")    ? genre_label(key)
+           : name == QStringLiteral("decade") ? key + QStringLiteral("–") + QString::number(key.toInt() + 9)
+                                              : key + QStringLiteral(" i więcej");
+}
+
+QVariantList LibraryModel::facet(const QString& name) const {
+    std::map<QString, int> counts;
+    for (std::size_t i = 0; i < items_.size(); ++i) {
+        if (!passes(i, name)) {
+            continue;
+        }
+        if (name == QStringLiteral("genre")) {
+            for (const QString& g : genres_[i]) {
+                ++counts[g];
+            }
+        } else if (name == QStringLiteral("decade")) {
+            if (const QString d = decade_key(items_[i]); !d.isEmpty()) {
+                ++counts[d];
+            }
+        } else {
+            for (const int n : {2, 3, 4}) {
+                if (items_[i].players.value_or(0) >= n) {
+                    ++counts[QString::number(n)];
+                }
+            }
+        }
+    }
+    std::vector<QVariantMap> rows;
+    rows.reserve(counts.size());
+    for (const auto& [key, n] : counts) {
+        rows.push_back({{QStringLiteral("key"), key},
+                        {QStringLiteral("label"), facetLabel(name, key)},
+                        {QStringLiteral("games"), n}});
+    }
+    if (name == QStringLiteral("genre")) {
+        std::ranges::sort(rows, [](const QVariantMap& a, const QVariantMap& b) {
+            return QString::localeAwareCompare(a.value(QStringLiteral("label")).toString(),
+                                               b.value(QStringLiteral("label")).toString()) < 0;
+        });
+    }
+    return {rows.begin(), rows.end()};
 }
 
 int LibraryModel::rowCount(const QModelIndex& parent) const {
@@ -187,12 +369,13 @@ QVariantMap LibraryModel::get(int row) const {
 
 SourcesModel::SourcesModel(QObject* parent) : QAbstractListModel(parent) {}
 
-void SourcesModel::rebuild(const std::vector<api::LibraryItem>& items, const QSet<QString>& hidden) {
+void SourcesModel::rebuild(const std::vector<api::LibraryItem>& items, const QSet<QString>& hidden,
+                           std::uint32_t hidden_flags) {
     int shown = 0;
     std::map<QString, int> sources;
     std::map<QString, int> systems;  // posortowane po kluczu = po nazwie systemu
     for (const api::LibraryItem& g : items) {
-        if (hidden.contains(item_key(g))) {
+        if (hidden.contains(item_key(g)) || has_flag(g, hidden_flags)) {
             continue;
         }
         ++shown;
