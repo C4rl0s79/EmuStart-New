@@ -1,8 +1,10 @@
 #include "emu_fixture.hpp"
 
 #include "es/crypto/hash.hpp"
+#include "es/net/public_https.hpp"
 #include "es/srv/emu/emu_check.hpp"
 #include "es/srv/emu/emu_package.hpp"
+#include "es/srv/emu/release_verifier.hpp"
 #include "es/srv/infra/migrations.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -125,4 +127,27 @@ TEST_CASE("6b-8c: rdzen, FBNeo reczny, capsimg, info RetroArcha", "[fast][server
     const auto files = f.package_files("emu:retroarch:nightly");
     CHECK(files.contains("retroarch.exe"));
     CHECK(files.contains("info/snes9x_libretro.info"));
+}
+
+// Prawdziwe pobranie (~250 MB) i spakowanie RetroArcha oraz rdzenia; poza CI.
+TEST_CASE("6b-15: RetroArch i rdzen z prawdziwej sieci do pakietu", "[.live]") {
+    Fixture f;
+    es::net::PublicHttpsOptions o;
+    for (const std::string_view h : emu_allowed_hosts()) {
+        o.allowed_hosts.emplace_back(h);
+    }
+    es::net::PublicHttpsClient client(std::move(o));
+    f.net.send = [&](const es::net::PublicRequest& r) { return client.send(r); };
+    f.net.send_to_file = [&](const es::net::PublicRequest& r, const fs::path& file, std::uint64_t max) {
+        return client.send_to_file(r, file, max);
+    };
+    for (const NeededItem& item :
+         {NeededItem{"retroarch", {}, {"psx"}}, NeededItem{{}, "swanstation", {"psx"}}}) {
+        const std::string got = f.check(item);
+        INFO(item.emulator_id << item.core << ": " << got);
+        CHECK_FALSE(got.starts_with("blad"));
+        CHECK(f.pack(item).starts_with("spakowany"));
+    }
+    CHECK(f.package_files("emu:retroarch:nightly").contains("retroarch.exe"));
+    CHECK(f.package_files("emu:retroarch:nightly").contains("info/swanstation_libretro.info"));
 }

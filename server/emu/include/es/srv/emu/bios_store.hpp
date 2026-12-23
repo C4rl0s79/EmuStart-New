@@ -39,6 +39,7 @@ struct BiosItem {
     std::vector<std::string> used_by;   // nazwy rdzeni i emulatorów
     std::optional<std::uint64_t> size;  // brak = pliku nie ma w folderze
     std::optional<bool> md5_ok;         // brak = nie ma pliku albo sumy do porównania
+    std::filesystem::path source;       // gdzie plik leży, względem folderu; w pakiecie zawsze `file.path`
 };
 
 // Folder BIOS-ów; nullopt = nie wybrano.

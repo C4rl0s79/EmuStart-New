@@ -437,7 +437,7 @@ std::expected<std::string, std::string> package_bios(db::Database& db, infra::Co
         if (!x.size) {
             continue;
         }
-        auto f = store_file(store, **folder / common::path_of(x.file.path), x.file.path);
+        auto f = store_file(store, **folder / x.source, x.file.path);
         if (!f) {
             return std::unexpected(f.error());
         }

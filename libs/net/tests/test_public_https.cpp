@@ -374,6 +374,12 @@ TEST_CASE("PublicHttps: limit tresci, plik docelowy i usuniecie przy bledzie", "
     o.max_response_bytes = 4000;
     PublicHttpsClient client(o);
     CHECK(client.send({.url = url("api.test.example", server.port())}).error().code == NetErrc::too_large);
+    // HEAD: rozmiar pliku ponad limitem to nie treść (RetroArch, 244 MB).
+    const auto head =
+        client.send({.method = bhttp::verb::head, .url = url("api.test.example", server.port())});
+    REQUIRE(head.has_value());
+    CHECK((*head)[bhttp::field::content_length] == "5000");
+    CHECK(head->body().empty());
 
     const auto file = dir.path / u8"pobrane ż.bin";
     const auto saved = client.send_to_file({.url = url("api.test.example", server.port())}, file, 5000);

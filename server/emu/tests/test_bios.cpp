@@ -107,10 +107,33 @@ TEST_CASE("6b-9b: folder BIOS-ow, stan plikow i pakiet bios:all", "[fast][server
     CHECK_FALSE(files.contains("niepotrzebny.iso"));
     CHECK(package_bios(f.db, f.store, f.catalog, 20).value() == "bez zmian");
 
+    // Pliki w innych podfolderach: PS2 po zawartości, pozostałe po nazwie i sumie; układ pakietu bez zmian.
+    fs::remove_all(dir / "pcsx2");
+    fs::remove(dir / "scph5501.bin");
+    write(dir / "inny/scph5501.bin", "zla suma");
+    write(dir / "psx/SCPH5501.BIN", "us");
+    std::string ps2(std::size_t{4} << 20U, 'x');
+    write(dir / "ps2_bios/losowy.bin", ps2);
+    ps2.replace(16, 6, std::string("RESET\0", 6));
+    write(dir / "ps2_bios/PS2 V6.bin", ps2);
+    write(dir / "ps2_bios/PS2 V6.NVM", "nvm");
+    write(dir / "ps2_bios/rom1.bin", "rom1");
+    list = items();
+    CHECK(find(list, "scph5501.bin")->md5_ok == true);
+    CHECK(find(list, "scph5501.bin")->source == fs::path("psx/SCPH5501.BIN").make_preferred());
+    CHECK(find(list, "pcsx2/bios/PS2 V6.bin")->source == fs::path("ps2_bios/PS2 V6.bin").make_preferred());
+    CHECK(find(list, "pcsx2/bios/PS2 V6.bin")->file.required);
+    CHECK_FALSE(find(list, "pcsx2/bios/PS2 V6.NVM")->file.required);
+    CHECK(find(list, "pcsx2/bios/rom1.bin") == nullptr);
+    CHECK(find(list, "pcsx2/bios/losowy.bin") == nullptr);
+    CHECK(package_bios(f.db, f.store, f.catalog, 25).value() == "spakowane pliki: 4");
+    CHECK(f.package_files("bios:all").contains("pcsx2/bios/PS2 V6.bin"));
+    CHECK(f.package_files("bios:all").contains("scph5501.bin"));
+
     // Odłączony folder nie zabiera pakietu klientom.
     fs::remove_all(dir);
     CHECK(package_bios(f.db, f.store, f.catalog, 30).value() == "brak plików, pakiet bez zmian");
-    CHECK(f.package_files("bios:all").size() == 3);
+    CHECK(f.package_files("bios:all").size() == 4);
     REQUIRE(set_bios_folder(f.db, std::nullopt).has_value());
     CHECK_FALSE(bios_folder(f.db).value().has_value());
 }

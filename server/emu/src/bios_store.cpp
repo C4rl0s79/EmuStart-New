@@ -49,6 +49,90 @@ struct Probe {
     std::optional<crypto::Md5Digest> md5;
 };
 
+std::string lower_name(fs::path p) {
+    std::string s = common::utf8_of(p.make_preferred());
+    std::ranges::transform(s, s.begin(), [](char ch) {
+        return ch >= 'A' && ch <= 'Z' ? static_cast<char>(ch - 'A' + 'a') : ch;
+    });
+    return s;
+}
+
+// Pliki folderu BIOS-ów do 4 poziomów (jak `safe_rel`), posortowane.
+std::vector<fs::path> files_in(const fs::path& folder) {
+    std::vector<fs::path> out;
+    std::error_code ec;
+    for (fs::recursive_directory_iterator it(folder, fs::directory_options::skip_permission_denied, ec), end;
+         !ec && it != end; it.increment(ec)) {
+        std::error_code entry;
+        if (it->is_regular_file(entry)) {
+            out.push_back(it->path());
+        } else if (it.depth() >= 3) {
+            it.disable_recursion_pending();
+        }
+    }
+    std::ranges::sort(out);
+    return out;
+}
+
+// BIOS PS2 po zawartości (jak PCSX2): 4–8 MiB i wpis `RESET` w ROMDIR w pierwszych 512 KiB.
+bool is_ps2_bios(const fs::path& file) {
+    std::ifstream in(file, std::ios::binary | std::ios::ate);
+    const std::streamoff size = in ? static_cast<std::streamoff>(in.tellg()) : -1;
+    if (size < (std::streamoff{4} << 20) || size > (std::streamoff{8} << 20)) {
+        return false;
+    }
+    std::string head(std::size_t{512} << 10U, '\0');
+    in.seekg(0);
+    if (!in.read(head.data(), static_cast<std::streamsize>(head.size()))) {
+        return false;
+    }
+    constexpr std::string_view kReset{"RESET\0", 6};
+    for (std::size_t i = 0; i < head.size(); i += 16) {
+        if (std::string_view(head).substr(i, kReset.size()) == kReset) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Pliki PS2 dla pakietu: cały `pcsx2/bios`, a gdy go nie ma — BIOS-y z dowolnego podfolderu i ich pliki
+// towarzyszące (ta sama nazwa: `.nvm`, `.mec`, `.rom1`, `.erom`). `required` tylko przy samym BIOS-ie.
+std::vector<BiosItem> ps2_files(const fs::path& folder, const std::vector<fs::path>& all) {
+    std::vector<BiosItem> out;
+    const auto add = [&](const fs::path& file, bool required) {
+        const std::string rel = std::string(kPcsx2Dir) + "/" + common::utf8_of(file.filename());
+        if (!safe_rel(rel).empty() &&
+            std::ranges::none_of(out, [&](const BiosItem& x) { return x.file.path == rel; })) {
+            BiosItem x;
+            x.file = {rel, required, std::nullopt};
+            x.source = file.lexically_relative(folder);
+            out.push_back(std::move(x));
+        }
+    };
+    const fs::path own = folder / kPcsx2Dir;
+    for (const fs::path& f : all) {
+        if (lower_name(f.parent_path()) == lower_name(own)) {
+            add(f, true);
+        }
+    }
+    if (!out.empty()) {
+        return out;
+    }
+    for (const fs::path& bios : all) {
+        if (!is_ps2_bios(bios)) {
+            continue;
+        }
+        add(bios, true);
+        for (const fs::path& f : all) {
+            if (f != bios && f.parent_path() == bios.parent_path() &&
+                lower_name(f.stem()) == lower_name(bios.stem())) {
+                add(f, false);
+            }
+        }
+    }
+    return out;
+}
+
 Probe probe(const fs::path& file, bool want_md5) {
     std::error_code ec;
     Probe out;
@@ -215,6 +299,17 @@ std::expected<std::vector<BiosItem>, std::string> bios_items(db::Database& db, i
     if (!infos) {
         return std::unexpected(infos.error());
     }
+    std::vector<fs::path> all;
+    std::vector<BiosItem> ps2;
+    if (*folder) {
+        const bool want_ps2 = std::ranges::contains(*needed, "pcsx2", &NeededItem::emulator_id);
+        app::DbLock::unlocked([&] {
+            all = files_in(**folder);
+            if (want_ps2) {
+                ps2 = ps2_files(**folder, all);
+            }
+        });
+    }
     std::map<std::string, BiosItem> items;
     const auto add = [&items](Firmware f, const std::string& user) {
         BiosItem& x = items[f.path];
@@ -234,23 +329,12 @@ std::expected<std::vector<BiosItem>, std::string> bios_items(db::Database& db, i
             if (n.emulator_id == "duckstation") {
                 core = "swanstation";  // te same pliki co rdzeń (NXT)
             } else if (n.emulator_id == "pcsx2") {
-                std::vector<std::string> found;
-                if (*folder) {
-                    app::DbLock::unlocked([&] {
-                        std::error_code ec;
-                        for (fs::directory_iterator it(**folder / kPcsx2Dir, ec), end; !ec && it != end;
-                             it.increment(ec)) {
-                            found.push_back(std::string(kPcsx2Dir) + "/" +
-                                            common::utf8_of(it->path().filename()));
-                        }
-                    });
+                if (ps2.empty()) {
+                    add({std::string(kPcsx2Dir) + "/*.bin", true, std::nullopt}, user);  // pozycja „brakuje”
                 }
-                std::erase_if(found, [](const std::string& p) { return safe_rel(p).empty(); });
-                if (found.empty()) {
-                    found.push_back(std::string(kPcsx2Dir) + "/*.bin");  // pozycja „brakuje”
-                }
-                for (std::string& p : found) {
-                    add({std::move(p), true, std::nullopt}, user);
+                for (const BiosItem& x : ps2) {
+                    add(x.file, user);
+                    items[x.file.path].source = x.source;
                 }
                 continue;
             }
@@ -275,7 +359,23 @@ std::expected<std::vector<BiosItem>, std::string> bios_items(db::Database& db, i
     app::DbLock::unlocked([&] {
         for (auto& [path, x] : items) {
             if (*folder && !path.contains('*')) {
-                const Probe p = probe(**folder / common::path_of(path), x.file.md5.has_value());
+                if (x.source.empty()) {
+                    x.source = common::path_of(path);
+                }
+                Probe p = probe(**folder / x.source, x.file.md5.has_value());
+                if (!p.size && x.file.md5) {  // w innym podfolderze: ta sama nazwa i zgodna suma
+                    const std::string name = lower_name(x.source.filename());
+                    for (const fs::path& f : all) {
+                        if (lower_name(f.filename()) != name) {
+                            continue;
+                        }
+                        if (Probe other = probe(f, true); other.md5 == x.file.md5) {
+                            p = other;
+                            x.source = f.lexically_relative(**folder);
+                            break;
+                        }
+                    }
+                }
                 x.size = p.size;
                 if (p.md5) {
                     x.md5_ok = p.md5 == x.file.md5;
