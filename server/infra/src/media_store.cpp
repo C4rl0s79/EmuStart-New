@@ -431,6 +431,16 @@ MediaResult<void> MediaStore::save_series(Id user_id, const api::GameSeriesRepor
                 return db_fail(row.error());
             }
             room[owner] = *row && n->column_int(0) < kMaxStoredSeries;
+            if (!room[owner] && owner == 0) {
+                // Wspólne: najdawniejsze ustępują, żeby jedno konto nie zapełniło limitu na zawsze.
+                if (auto r = db_->execute("DELETE FROM game_series WHERE rev IN (SELECT rev FROM game_series "
+                                          "WHERE user_id = 0 AND target >= 'series:' AND target < 'series;' "
+                                          "ORDER BY rev LIMIT 100)");
+                    !r) {
+                    return db_fail(r.error());
+                }
+                room[owner] = true;
+            }
         }
         auto s = db_->prepare(
             "INSERT OR REPLACE INTO game_series(user_id, target, series, grps, released) "

@@ -283,11 +283,14 @@ TEST_CASE("7-7c: serie - wspolna i poprawka konta, nadrzedne, nieznana gra pomin
                        "INSERT INTO game_series(user_id, target, series, grps, released) "
                        "SELECT 0, 'series:x' || i, '[]', '[]', 0 FROM n")
                 .has_value());
-    // Limit serii: nowa odpada, znana nadal się zmienia, a gry i serie konta mają osobne miejsce.
+    // Limit wspólnych serii: najdawniejsze ustępują nowym; gry i serie konta mają osobne miejsce.
     const api::GameSeries known{"series:x1", Names{"Nowa"}, {}, 0, false};
     const api::GameSeries own{"series:Nowa", Names{}, {}, 0, true};
-    REQUIRE(store.save_series(2, {{{"series:Nowa", Names{}, {}, 0, false}, known, own}}).has_value());
-    CHECK(store.series(2, 20'004).value().items == std::vector{known, own});
+    const api::GameSeries fresh{"series:Nowa", Names{}, {}, 0, false};
+    REQUIRE(store.save_series(2, {{fresh, known, own}}).has_value());
+    CHECK(store.series(2, 20'004).value().items == std::vector{fresh, known, own});
+    CHECK(db.query_text("SELECT count(*) FROM game_series WHERE user_id = 0 AND target LIKE 'series:%'")
+              .value() == "19902");
     const auto first = store.series(2, 0).value();
     CHECK(first.items.size() == api::kMaxSeriesPage);
     REQUIRE(first.more);

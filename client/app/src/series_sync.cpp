@@ -8,6 +8,7 @@
 #include <boost/json.hpp>
 
 #include <algorithm>
+#include <charconv>
 #include <optional>
 #include <set>
 #include <string_view>
@@ -82,7 +83,9 @@ ClientResult<void> SeriesSync::pull() {
             return fail(ClientErrc::protocol, "serwer odpowiedział " + std::to_string(res->result_int()));
         }
         const auto page = api::parse_game_series_page(res->body());
-        if (!page || (page->more && std::to_string(page->rev) == since)) {
+        std::int64_t from = 0;
+        std::from_chars(since.data(), since.data() + since.size(), from);
+        if (!page || (page->more && page->rev <= from)) {
             return fail(ClientErrc::protocol, "odpowiedź spoza kontraktu");  // `more` bez postępu = pętla
         }
         auto tx = db_->begin();
@@ -203,7 +206,7 @@ ClientResult<bool> SeriesSync::begin() {
         "SELECT l.game_id, l.title, coalesce(l.system_id, '') FROM library l LEFT JOIN series_search s "
         "ON s.game = l.game_id WHERE (s.game IS NULL OR s.retry_at <= ?1) AND "
         "coalesce(l.system_id, '') <> 'amigawhddemos' AND (?2 = 1 OR l.game_id LIKE 'steam:%') "
-        "ORDER BY l.sort_title");
+        "ORDER BY coalesce(s.retry_at, 0), l.sort_title");
     if (!s) {
         return from_db(s.error());
     }
@@ -231,6 +234,14 @@ std::vector<SeriesGame> SeriesSync::batch() const {
 }
 
 bool SeriesSync::skip() {
+    // Na koniec kolejki następnego przebiegu: paczka, która zawsze się nie udaje, nie zatrzymuje reszty.
+    for (const SeriesGame& g : batch()) {
+        if (!detail::write_row(*db_,
+                               db::Sql("INSERT OR REPLACE INTO series_search(game, retry_at) VALUES(?1, ?2)"),
+                               [&](detail::Bind& b) { b.text(g.id).num(now_()); })) {
+            return false;
+        }
+    }
     at_ += std::min(kBatch, queue_.size() - at_);
     return ++failures_ < 3;
 }
@@ -243,9 +254,16 @@ ClientResult<void> SeriesSync::save(const SeriesFound& found) {
     }
     for (const SeriesInfo& g : found.games) {
         const std::int64_t order = g.order >= -kMaxRelease && g.order <= kMaxRelease ? g.order : 0;
-        auto r = store(*db_, {g.id, g.series, g.groups, order, false}, found.partial);
+        // Wynik bez któregoś źródła nie zmienia znanego, a pusty nic nie mówi: inni nie mogą dostać „brak
+        // serii”.
+        const bool empty = g.series.empty() && g.groups.empty();
+        const bool unsure = found.partial || !igdb_;
+        db::DbResult<void> r;
+        if (!unsure || !empty) {
+            r = store(*db_, {g.id, g.series, g.groups, order, false}, unsure);
+        }
         if (r) {
-            const bool none = !igdb_ || (g.series.empty() && g.groups.empty());
+            const bool none = !igdb_ || empty;
             const std::int64_t again = found.partial ? now_() + kDay : none ? now_() + kSearchAgain : 0;
             r = detail::write_row(
                 *db_,

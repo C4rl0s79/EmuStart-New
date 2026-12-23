@@ -166,3 +166,17 @@ TEST_CASE("7-7: IGDB - okladki i tla, bez logo, animacji i zrzutow ekranu", "[fa
     CHECK(p.art("5; where id = 1", {K::cover, false, 0}).value().items.empty());  // tylko numer
     CHECK(asked == 0);
 }
+
+TEST_CASE("7-7c: dlugi lancuch serii jest ucinany", "[fast][client]") {
+    app::SeriesParents up;
+    app::SeriesParents down;
+    for (int i = 0; i < 20'000; ++i) {
+        app::add_parent(up, "s" + std::to_string(i + 1), "s" + std::to_string(i));
+        app::add_parent(down, "s" + std::to_string(i), "s" + std::to_string(i + 1));
+    }
+    CHECK(up.contains("s5"));
+    CHECK_FALSE(up.contains("s40"));
+    std::vector<std::string> names{"s1", "s19999"};
+    app::drop_ancestors(names, {"s0"}, down);
+    CHECK(names == std::vector<std::string>{"s19999"});
+}
