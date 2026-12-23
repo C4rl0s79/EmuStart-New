@@ -5,6 +5,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: postęp przygotowania emulatorów w sztukach (2026-12-23)
+
+Zgłoszenie użytkownika: pasek „Pobieranie emulatora: 0,0 MB z 0,0 MB”. `emu_ingest` liczy pozycje, panel pokazywał je jako bajty.
+Panel: „6 z 64”, nazwa zadania „Przygotowanie emulatorów” (pobiera `emu_check`); poprawiony `events.md`. Bez zmian w serwerze.
+
 ### Plan: „Do pobrania” bez nieposiadanych DLC (2026-12-23)
 
 Zgłoszenie użytkownika: gra „aktualna” ma niezerowe „do pobrania” (np. Baldur's Gate: EE 1,6 GB). `gog_check` liczył

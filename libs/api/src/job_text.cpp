@@ -25,7 +25,7 @@ std::string_view job_kind_text(ServerJobKind kind) noexcept {
         case K::emu_check:
             return "Sprawdzanie emulatorów";
         case K::emu_ingest:
-            return "Pobieranie emulatora";
+            return "Przygotowanie emulatorów";
         case K::launchbox_sync:
             return "Aktualizacja bazy LaunchBox";
         case K::media_fetch:

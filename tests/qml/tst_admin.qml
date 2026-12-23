@@ -229,6 +229,10 @@ TestCase {
                 "błąd: GOG podał nieznany adres opisu wersji gry")
         compare(AdminState.current.amount, "dane: 1,0 GB z 10,0 GB")  // trwające pobieranie: prawa połowa
         compare(AdminState.current.fraction, 0.1)
+        AdminState.setSection("jobs", [
+            {id: 32, kind: "emu_ingest", state: "running", done: 6, total: 64, phase: "", target: "", error: "", progress: ""}])
+        compare(AdminState.current.title, "Przygotowanie emulatorów")
+        compare(AdminState.current.amount, "6 z 64")  // pozycje, nie bajty
         var table = findChild(win.contentItem, "table_jobs")
         verify(table !== null)
         compare(table.columns[0].label, "Zadanie")
