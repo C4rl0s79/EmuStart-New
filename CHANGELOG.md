@@ -5,6 +5,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-15 — program dla różnych komputerów i graczy (propozycja, czeka na akceptację)
+
+Uwaga użytkownika 2026-12-24: program nie może być dopasowany do jednej konfiguracji. Przegląd kodu nie znalazł ścieżek, adresów, nazwisk
+ani modeli sprzętu z jednej instalacji. Zostały założenia w wartościach domyślnych.
+
+- (1) Języki i regiony: domyślnie z języka i kraju Windows danego gracza, zmiana w ustawieniach klienta (pulpit i TV). Jedna lista decyduje o wersji
+  ROM-u, zaznaczonym języku instalacji GOG, języku opisu i regionie okładki. Dziś: `UserEmuPrefs` ma stałe Europe/World/USA/Japan i pl/en
+  bez ekranu w kliencie, instalacja GOG zaznacza angielski, opisy GOG są tylko pl/en, Libretro ma własną kolejność regionów.
+- (2) Pierwsze uruchomienie serwera: wybór adresu sieciowego i portu w panelu. Dziś nasłuch `127.0.0.1:8443`, zmiana tylko w pliku.
+- (3) Pady: plan 6b-22; do tego podpowiedzi z nazwami przycisków podłączonego pada (Xbox, PlayStation, Nintendo).
+- (4) Interfejs w innych językach: osobna decyzja, bo obejmuje wszystkie teksty klienta i panelu.
+- Test: czysty komputer bez danych, Windows w innym języku i kraju, pad inny niż XInput.
+- Nie obejmuje: innych systemów niż Windows.
+
 ### Plan: spacja w polu szukania gier
 
 - Błąd: na pulpicie spacja w polu „Szukaj gry…” działała jak Enter i przenosiła na listę gier. Teraz wpisuje spację; na listę
