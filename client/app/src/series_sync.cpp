@@ -106,7 +106,7 @@ ClientResult<void> set_series(db::Database& db, const std::string& game,
 }
 
 ClientResult<void> SeriesSync::pull() {
-    for (;;) {
+    for (int n = 0; n < 1000; ++n) {  // zepsuty serwer: `more` bez końca
         auto rev = db_->query_text("SELECT value FROM meta WHERE key = 'series_rev'");
         if (!rev) {
             return from_db(rev.error());
@@ -164,6 +164,7 @@ ClientResult<void> SeriesSync::pull() {
             return {};
         }
     }
+    return fail(ClientErrc::protocol, "za dużo stron");
 }
 
 ClientResult<void> SeriesSync::push() {

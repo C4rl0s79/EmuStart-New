@@ -73,6 +73,10 @@ Drugi z brakujących dostawców (kolejność użytkownika z 2026-12-23). W stary
 
 - Wykonane 2026-12-24. Przy okazji: tło zastępcze w TV także wtedy, gdy pliku tła nie da się wczytać. LB/RB w menu z boku ekranu
   przeskakuje o 10 pozycji.
+- Po przeglądzie bezpieczeństwa: rejestracja na inne konto usuwa z klienta kolekcje poprzedniego (inaczej trafiłyby na nowe); limit 500
+  liczy tylko niepuste kolekcje, a klient mówi o jego przekroczeniu; synchronizacja kolekcji, serii i wyborów grafik kończy się najwyżej
+  po 1000 stron.
+
 **Nie obejmuje:** zmiany nazwy kolekcji, własnej grafiki i kolejności gier w kolekcji, przenoszenia całych serii pod inną serię,
 importu kolekcji ze starego EmuStart. Klient i serwer trzeba podmienić razem.
 

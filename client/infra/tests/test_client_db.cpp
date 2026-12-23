@@ -92,12 +92,18 @@ TEST_CASE("Baza klienta: forget czysci biblioteke i rev poprzedniego serwera", "
     REQUIRE(db.execute("INSERT INTO images(game_id, kind, sha256) VALUES('gog:6', 'logo', zeroblob(32))")
                 .has_value());
     REQUIRE(db.execute("INSERT INTO art_choice VALUES('gog:6', 'logo', 0, 0, 'iidb', 'x', 0)").has_value());
+    // Kolekcje poprzedniego konta, także niewysłane, nie mogą trafić na nowe.
+    REQUIRE(db.execute("INSERT INTO collections(name, game, member, pending) VALUES('RPG', 'gog:6', 1, 1)")
+                .has_value());
+    REQUIRE(db.execute("INSERT INTO meta(key, value) VALUES('collections_rev', '7')").has_value());
     REQUIRE(cache.forget().has_value());
+    CHECK(db.query_text("SELECT count(*) FROM meta WHERE key = 'collections_rev'").value() == "0");
     CHECK_FALSE(cache.rev().value().has_value());
     CHECK(cache.count().value() == 0);
     // Grafiki i wybory poprzedniego serwera znikają; nowy serwer przysyła własne.
     for (const es::db::Sql sql :
-         {es::db::Sql("SELECT COUNT(*) FROM images"), es::db::Sql("SELECT COUNT(*) FROM art_choice")}) {
+         {es::db::Sql("SELECT COUNT(*) FROM images"), es::db::Sql("SELECT COUNT(*) FROM art_choice"),
+          es::db::Sql("SELECT COUNT(*) FROM collections")}) {
         auto s = db.prepare(sql);
         REQUIRE(s.has_value());
         REQUIRE(s->step().value());
