@@ -775,6 +775,29 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
             }
             return Response{bhttp::status::no_content, 11};
         }
+        case api::RouteId::getArtChoices: {
+            const auto since = api::parse_art_choices_query(query);
+            if (!since) {
+                return from_parse(since);
+            }
+            const auto page = media_->art_choices(principal->user.id, *since);
+            if (!page) {
+                return problem(page.error());
+            }
+            Response res = json_response(bhttp::status::ok, api::to_json(*page));
+            res.set(bhttp::field::cache_control, "no-store");
+            return res;
+        }
+        case api::RouteId::putArtChoices: {
+            const auto report = api::parse_art_choice_report(req.body());
+            if (!report) {
+                return from_parse(report);
+            }
+            if (auto r = media_->save_art_choices(principal->user.id, *report); !r) {
+                return problem(r.error());
+            }
+            return Response{bhttp::status::no_content, 11};
+        }
         case api::RouteId::forgetDeviceMedia: {
             if (auto r = media_->forget(principal->device.id); !r) {
                 return problem(r.error());

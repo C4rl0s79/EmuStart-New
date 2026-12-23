@@ -467,6 +467,37 @@ struct DeviceMediaReport {
     friend bool operator==(const DeviceMediaReport&, const DeviceMediaReport&) = default;
 };
 
+// ------------------------------------------------------------------------- wybór grafik (ADR 0020, Etap 7)
+inline constexpr std::size_t kMaxArtChoices = 2000;      // ArtChoicePage.items
+inline constexpr std::size_t kMaxArtChoiceReport = 500;  // ArtChoiceReport.items
+
+// Która grafika u dostawcy jest wybrana. Serwer nie zna jej treści ani adresu: `ref` to identyfikator zasobu,
+// z którego klient składa adres według wbudowanego szablonu dostawcy.
+struct ArtChoice {
+    std::string target;                 // klucz gry albo `sys:<id systemu>`
+    MediaKind kind = MediaKind::cover;  // cover, hero, logo
+    bool animated = false;
+    std::optional<ArtProvider> provider;  // brak (razem z `ref`) = wybór cofnięty
+    std::string ref;
+    bool manual = false;  // ręczny wybór konta; inaczej wspólny wybór automatyczny
+
+    friend bool operator==(const ArtChoice&, const ArtChoice&) = default;
+};
+
+struct ArtChoicePage {
+    std::vector<ArtChoice> items;  // zmiany po `since`, od najstarszej
+    std::int64_t rev = 0;          // następne `since`
+    bool more = false;
+
+    friend bool operator==(const ArtChoicePage&, const ArtChoicePage&) = default;
+};
+
+struct ArtChoiceReport {
+    std::vector<ArtChoice> items;  // 1–500
+
+    friend bool operator==(const ArtChoiceReport&, const ArtChoiceReport&) = default;
+};
+
 // ------------------------------------------------------------------------------------------ sesje gry
 inline constexpr std::size_t kMaxPlaySessions = 100;  // PlaySessionsRequest.sessions
 
@@ -1072,6 +1103,12 @@ struct Problem {
 [[nodiscard]] ParseResult<DeviceMediaReport> parse_device_media_report(std::string_view body) noexcept;
 [[nodiscard]] std::string to_json(const MediaPlanPage& v);
 [[nodiscard]] std::string to_json(const DeviceMediaReport& v);
+// `GET /me/art-choices`: tylko `since` (domyślnie 0).
+[[nodiscard]] ParseResult<std::int64_t> parse_art_choices_query(std::string_view query) noexcept;
+[[nodiscard]] ParseResult<ArtChoicePage> parse_art_choice_page(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<ArtChoiceReport> parse_art_choice_report(std::string_view body) noexcept;
+[[nodiscard]] std::string to_json(const ArtChoicePage& v);
+[[nodiscard]] std::string to_json(const ArtChoiceReport& v);
 
 // Odpowiedzi (klient): limit `kMaxResponseBody`.
 [[nodiscard]] ParseResult<ServerInfo> parse_server_info(std::string_view body) noexcept;

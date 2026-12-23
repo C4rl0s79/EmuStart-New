@@ -211,7 +211,7 @@ TEST_CASE("Schemat 0001: CHECK kolumn enumow dokladnie z listy X-macro", "[fast]
         {"devices", "state", quoted<api::DeviceState>()},
         {"enroll_pending", "zone", quoted<api::NetworkZone>()},
         {"auth_throttle", "zone", quoted<api::NetworkZone>()},
-        {"user_secrets", "provider", quoted<api::UserSecretProvider>()},
+        {"art_choice", "provider", quoted<api::ArtProvider>()},
         {"games", "source", quoted<api::GameSource>()},
         {"descriptions", "source", quoted<api::DescriptionSource>()},
         {"descriptions", "ref_state", quoted<api::DescriptionRefState>()},

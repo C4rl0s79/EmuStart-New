@@ -37,12 +37,8 @@
     R(putMyPreferences, put, "/me/preferences", bearer, any_role, any_network, 2048) \
     R(setSystemEmulatorChoice, put, "/me/systems/{system_id}/emulator", bearer, any_role, any_network, 1024) \
     R(listRuntimePackages, get, "/runtime/packages", bearer, any_role, any_network, 0) \
-    R(listMySecrets, get, "/me/secrets", bearer, any_role, any_network, 0) \
-    R(putMySecret, put, "/me/secrets/{provider}", bearer, any_role, any_network, 4096) \
-    R(deleteMySecret, delete_, "/me/secrets/{provider}", bearer, any_role, any_network, 0) \
-    R(searchGameMedia, post, "/me/games/{id}/media/search", bearer, any_role, any_network, 1024) \
-    R(chooseGameMedia, put, "/me/games/{id}/media/{kind}", bearer, any_role, any_network, 256) \
-    R(listMyMediaChoices, get, "/me/media-choices", bearer, any_role, any_network, 0) \
+    R(getArtChoices, get, "/me/art-choices", bearer, any_role, any_network, 0) \
+    R(putArtChoices, put, "/me/art-choices", bearer, any_role, any_network, 262144) \
     R(getMediaPlan, get, "/me/media-plan", bearer, any_role, any_network, 0) \
     R(reportDeviceMedia, put, "/devices/me/media", bearer, any_role, any_network, 262144) \
     R(forgetDeviceMedia, delete_, "/devices/me/media", bearer, any_role, any_network, 0) \

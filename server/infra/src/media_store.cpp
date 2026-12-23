@@ -295,6 +295,80 @@ MediaResult<void> MediaStore::forget(Id device_id) {
     return {};
 }
 
+MediaResult<api::ArtChoicePage> MediaStore::art_choices(Id user_id, std::int64_t since) {
+    const auto as_media = [](DbError e) { return MediaError{MediaErrc::db_error, std::move(e.message)}; };
+    auto s = db_->prepare(
+        "SELECT rev, target, kind, animated, provider, ref, user_id FROM art_choice "
+        "WHERE rev > ?1 AND user_id IN (0, ?2) ORDER BY rev LIMIT ?3");
+    if (s) {
+        ES_TRY(s->bind_int(1, since).transform_error(as_media));
+        ES_TRY(s->bind_int(2, user_id).transform_error(as_media));
+        ES_TRY(s->bind_int(3, static_cast<std::int64_t>(api::kMaxArtChoices) + 1).transform_error(as_media));
+    }
+    api::ArtChoicePage page;
+    page.rev = since;
+    for (;;) {
+        auto row = first_row(s);
+        if (!row) {
+            return db_fail(row.error());
+        }
+        if (!*row) {
+            return page;
+        }
+        if (page.items.size() == api::kMaxArtChoices) {
+            page.more = true;
+            return page;
+        }
+        const auto kind = api::parse<api::MediaKind>(s->column_text(2));
+        if (!kind) {
+            return fail(MediaErrc::db_error, "art_choice.kind");
+        }
+        page.rev = s->column_int(0);
+        page.items.push_back(api::ArtChoice{s->column_text(1), *kind, s->column_int(3) != 0,
+                                            api::parse<api::ArtProvider>(s->column_text(4)),
+                                            s->column_text(5), s->column_int(6) != 0});
+    }
+}
+
+MediaResult<void> MediaStore::save_art_choices(Id user_id, const api::ArtChoiceReport& report) {
+    const auto as_media = [](DbError e) { return MediaError{MediaErrc::db_error, std::move(e.message)}; };
+    auto tx = db_->begin();
+    if (!tx) {
+        return db_fail(tx.error());
+    }
+    for (const api::ArtChoice& i : report.items) {
+        const auto key = domain::split_game_key(i.target);  // nullopt = `sys:<id>`
+        auto s = db_->prepare(
+            "INSERT OR REPLACE INTO art_choice(user_id, target, kind, animated, provider, ref) "
+            "SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE (?7 IS NULL OR EXISTS(SELECT 1 FROM game_ext_ids e "
+            "JOIN games g ON g.id = e.game_id AND g.source = e.source WHERE e.source = ?7 AND e.ext_id = "
+            "?8)) "
+            "AND NOT EXISTS(SELECT 1 FROM art_choice WHERE user_id = ?1 AND target = ?2 AND kind = ?3 "
+            "AND animated = ?4 AND provider IS ?5 AND ref = ?6)");
+        if (s) {
+            ES_TRY(s->bind_int(1, i.manual ? user_id : 0).transform_error(as_media));
+            ES_TRY(s->bind_text(2, i.target).transform_error(as_media));
+            ES_TRY(s->bind_text(3, api::to_string(i.kind)).transform_error(as_media));
+            ES_TRY(s->bind_int(4, i.animated ? 1 : 0).transform_error(as_media));
+            if (i.provider) {
+                ES_TRY(s->bind_text(5, api::to_string(*i.provider)).transform_error(as_media));
+            }
+            ES_TRY(s->bind_text(6, i.ref).transform_error(as_media));
+            if (key) {
+                ES_TRY(s->bind_text(7, api::to_string(key->source)).transform_error(as_media));
+                ES_TRY(s->bind_text(8, key->ext_id).transform_error(as_media));
+            }
+        }
+        if (auto r = run(s); !r) {
+            return db_fail(r.error());
+        }
+    }
+    if (auto c = tx->commit(); !c) {
+        return db_fail(c.error());
+    }
+    return {};
+}
+
 MediaResult<std::optional<api::MediaSource>> MediaStore::default_source(Id game_id, api::MediaKind kind) {
     const auto as_media = [](DbError e) { return MediaError{MediaErrc::db_error, std::move(e.message)}; };
     auto s =

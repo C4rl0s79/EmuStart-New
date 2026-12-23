@@ -252,3 +252,44 @@ TEST_CASE("DTO round-trip: RuntimeResolution, RuntimeSet i wybor emulatora", "[f
     CHECK_FALSE(
         parse_emulator_choice_request(R"({"choice":{"emulator":"../x","channel":"stable"}})").has_value());
 }
+
+TEST_CASE("DTO 7-3: wybor grafik - round-trip i odrzucenia", "[fast][dto][media]") {
+    ArtChoicePage page;
+    page.rev = 12;
+    page.more = true;
+    page.items.push_back({"gog:3", MediaKind::hero, true, ArtProvider::iidb, "a/b.webp", true});
+    page.items.push_back({"sys:snes", MediaKind::logo, false, std::nullopt, "", false});
+    CHECK(parse_art_choice_page(to_json(page)).value() == page);
+
+    const auto accepts = [](const ArtChoice& c) {
+        return parse_art_choice_report(to_json(ArtChoiceReport{{c}})).has_value();
+    };
+    ArtChoice c{"gog:3",
+                MediaKind::cover,
+                false,
+                ArtProvider::libretro,
+                "Nintendo - SNES/Named_Boxarts/Pok\xC3\xA9mon, The (USA).png",
+                false};
+    CHECK(accepts(c));
+    for (const char* bad : {"", "/x", "a/../b", "https://x/y", "a?b", "a#b", "a%2e", "a\\b", "a\nb"}) {
+        c.ref = bad;
+        INFO(bad);
+        CHECK_FALSE(accepts(c));
+    }
+    c.ref = "x";
+    c.kind = MediaKind::screenshot;  // zrzut nie jest rodzajem do wyboru
+    CHECK_FALSE(accepts(c));
+    c.kind = MediaKind::logo;
+    c.target = "sys:../x";
+    CHECK_FALSE(accepts(c));
+    CHECK_FALSE(parse_art_choice_report(R"({"items":[]})").has_value());
+    CHECK_FALSE(
+        parse_art_choice_report(
+            R"({"items":[{"target":"gog:3","kind":"logo","animated":false,"manual":false,"ref":"x"}]})")
+            .has_value());  // ref bez dostawcy
+
+    CHECK(parse_art_choices_query("").value() == 0);
+    CHECK(parse_art_choices_query("since=7").value() == 7);
+    CHECK_FALSE(parse_art_choices_query("since=-1").has_value());
+    CHECK_FALSE(parse_art_choices_query("limit=1").has_value());
+}

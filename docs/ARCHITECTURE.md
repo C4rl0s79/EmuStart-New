@@ -374,8 +374,7 @@ Pełne kontrakty: `docs/api/openapi.yaml` (sieć), `docs/api/admin-local.yaml` (
 | `GET /runtime/packages` | wszystkie emulatory, rdzenie i BIOS-y do automatycznej instalacji (ADR 0018) |
 | `GET /me/media-plan`, `PUT /devices/me/media` | lokalna kopia grafik u klienta: co i skąd pobrać, co urządzenie ma (ADR 0020) |
 | `PUT /me/games/{id}/favorite` | ulubione (C-26) |
-| `GET /me/secrets`, `PUT/DELETE /me/secrets/{provider}` | własne klucze API konta, tylko zapis (ADR 0020) |
-| `POST /me/games/{id}/media/search`, `PUT /me/games/{id}/media/{kind}`, `GET /me/media-choices` | grafiki dodatkowe i wybór per konto (ADR 0020) |
+| `GET/PUT /me/art-choices` | wybór grafik u dostawców, bez plików i kluczy API (ADR 0020) |
 | `GET /media/{sha256}?v=` | grafiki niezmienne (`immutable`), wariant `MediaVariant` (C-16) |
 | `GET /packages/{pkg}/index` | bieżący EsIndex (ETag) |
 | `GET /manifests/{sha256}` | EsManifest (niezmienny), tylko z wersji `current`/`retiring` |
