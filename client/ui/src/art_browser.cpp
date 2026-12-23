@@ -1,5 +1,6 @@
 #include "es/ui/art_browser.hpp"
 
+#include "es/cli/app/libretro_art.hpp"
 #include "es/cli/app/media_sync.hpp"
 #include "es/crypto/hash.hpp"
 #include "es/crypto/hex.hpp"
@@ -176,11 +177,12 @@ ArtBrowser::Backend ArtBrowser::program(const fs::path& root) {
         std::ofstream(file, std::ios::app)
             << QDateTime::currentDateTime().toString(Qt::ISODate).toStdString() << ' ' << line << '\n';
     };
-    if (const auto keys = storage::SecretStore::open(root / "data" / "keys.bin")) {
-        b.providers = app::art_providers(
-            *keys, [http = client(app::art_key_hosts(), std::chrono::seconds(30), std::size_t{4} << 20U)](
-                       const net::PublicRequest& q) { return http->send(q); });
-    }
+    const auto keys = storage::SecretStore::open(root / "data" / "keys.bin");
+    b.providers = app::art_providers(
+        keys ? &*keys : nullptr,
+        [http = client(app::art_key_hosts(), std::chrono::seconds(30), std::size_t{4} << 20U)](
+            const net::PublicRequest& q) { return http->send(q); },
+        root / "data" / "libretro");
     b.download = [http = client(app::art_file_hosts(), std::chrono::seconds(180), std::size_t{64} << 20U)](
                      const net::PublicRequest& q) { return http->send(q); };
     const fs::path exe = fs::path(QCoreApplication::applicationDirPath().toStdWString()) / "es-imgdec.exe";
@@ -292,7 +294,18 @@ void ArtBrowser::open(const QString& gameId, const QString& title, int year) {
     game_id_ = gameId;
     games_.clear();
     picked_.clear();
-    backend_ = make_ ? std::make_shared<const Backend>(make_()) : nullptr;
+    game_ = app::art_game(gameId.toStdString(), title.toStdString(),
+                          year > 0 ? std::optional(year) : std::nullopt);
+    backend_ = nullptr;
+    if (make_) {
+        auto made = std::make_shared<Backend>(make_());
+        if (app::libretro_repo(game_.system)
+                .empty()) {  // zostaje podpowiedź o kluczu zamiast pustego serwisu
+            std::erase_if(made->providers,
+                          [](const auto& p) { return p.provider == api::ArtProvider::libretro; });
+        }
+        backend_ = std::move(made);
+    }
     if (!backend_ || backend_->providers.empty()) {
         message_ =
             QStringLiteral("Brak klucza do serwisu z grafikami. Dodaj go w Ustawieniach → Źródła grafik.");
@@ -303,14 +316,6 @@ void ArtBrowser::open(const QString& gameId, const QString& title, int year) {
         provider_ = backend_->providers.front().provider;
     }
     trim(backend_->dir);
-    game_ = {};
-    game_.title = title.toStdString();
-    if (year > 0) {
-        game_.year = year;
-    }
-    if (gameId.startsWith(QLatin1String("steam:"))) {
-        game_.steam_app = gameId.mid(6).toStdString();
-    }
     identify();
 }
 
@@ -342,9 +347,8 @@ QVariantList ArtBrowser::sources() const {
     QVariantList out;
     if (backend_) {
         for (const app::ArtProviderClient& p : backend_->providers) {
-            const auto known = std::ranges::find(app::art_sources(), p.provider, &app::ArtSource::provider);
             out.append(QVariantMap{{QStringLiteral("id"), qs(std::string(api::to_string(p.provider)))},
-                                   {QStringLiteral("label"), qs(std::string(known->label))}});
+                                   {QStringLiteral("label"), qs(std::string(app::art_label(p.provider)))}});
         }
     }
     return out;
@@ -450,7 +454,7 @@ void ArtBrowser::search(const QString& title) {
                  return g;
              }()]() -> std::expected<std::vector<app::ArtCandidate>, app::ArtFail> {
             for (const std::string& phrase : app::search_phrases(game.title)) {
-                auto found = p->search(phrase);
+                auto found = p->search(app::ArtGame{phrase, {}, {}, game.system});
                 if (!found || !found->empty()) {
                     if (found) {
                         app::rank_games(game, *found);

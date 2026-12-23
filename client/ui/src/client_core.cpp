@@ -735,10 +735,9 @@ bool ClientCore::startArt() {
     art_api_ = client(app::art_key_hosts(), std::chrono::seconds(10), std::size_t{4} << 20U);
     art_files_ = client(app::art_file_hosts(), std::chrono::seconds(20), std::size_t{32} << 20U);
     app::ArtSync::Options o;
-    if (keys_) {
-        o.providers =
-            app::art_providers(*keys_, [this](const net::PublicRequest& q) { return art_api_->send(q); });
-    }
+    o.providers = app::art_providers(
+        keys_ ? &*keys_ : nullptr, [this](const net::PublicRequest& q) { return art_api_->send(q); },
+        client_root_->data() / "libretro");
     o.download = [this](const net::PublicRequest& q) { return art_files_->send(q); };
     const fs::path exe = fs::path(QCoreApplication::applicationDirPath().toStdWString()) / "es-imgdec.exe";
     o.decode = [exe](std::span<const std::uint8_t> bytes, const imgdec::DecodeRequest& request) {

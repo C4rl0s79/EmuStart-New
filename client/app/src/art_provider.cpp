@@ -1,6 +1,7 @@
 #include "es/cli/app/art_provider.hpp"
 
 #include "es/cli/app/igdb.hpp"
+#include "es/cli/app/libretro_art.hpp"
 #include "es/common/url.hpp"
 
 #include <boost/beast/http/field.hpp>
@@ -320,8 +321,8 @@ std::optional<std::string> pick_game(const ArtGame& game, const std::vector<ArtC
 ArtProviderClient steamgriddb(const storage::SecretValue& key, const ArtSend& send) {
     ArtProviderClient out;
     out.provider = api::ArtProvider::steamgriddb;
-    out.search = [key, send](const std::string& title) -> std::expected<std::vector<ArtCandidate>, ArtFail> {
-        std::string term = title;
+    out.search = [key, send](const ArtGame& game) -> std::expected<std::vector<ArtCandidate>, ArtFail> {
+        std::string term = game.title;
         if (const auto tag = term.find_first_of("(["); tag != std::string::npos && tag > 0) {
             term.resize(tag);  // „(USA)” psuje wyszukiwanie; porównanie i tak pomija tagi
         }
@@ -334,7 +335,7 @@ ArtProviderClient steamgriddb(const storage::SecretValue& key, const ArtSend& se
     out.identify = [key, send, search = out.search](
                        const ArtGame& game) -> std::expected<std::optional<std::string>, ArtFail> {
         if (game.steam_app.empty()) {
-            const auto found = search(game.title);
+            const auto found = search(game);
             if (!found) {
                 return std::unexpected(found.error());
             }
@@ -397,18 +398,41 @@ ArtProviderClient steamgriddb(const storage::SecretValue& key, const ArtSend& se
     return out;
 }
 
-std::vector<ArtProviderClient> art_providers(const storage::SecretStore& keys, const ArtSend& send) {
+std::vector<ArtProviderClient> art_providers(const storage::SecretStore* keys, const ArtSend& send,
+                                             const std::filesystem::path& lists) {
     std::vector<ArtProviderClient> out;
-    if (const auto key = keys.get(art_key_name(api::ArtProvider::steamgriddb))) {
+    if (const auto key =
+            keys == nullptr ? std::nullopt : keys->get(art_key_name(api::ArtProvider::steamgriddb))) {
         out.push_back(steamgriddb(*key, send));
     }
-    if (const auto key = keys.get(art_key_name(api::ArtProvider::igdb))) {
+    if (const auto key = keys == nullptr ? std::nullopt : keys->get(art_key_name(api::ArtProvider::igdb))) {
         out.push_back(igdb_art(igdb(*key, send)));
     }
+    out.push_back(libretro_art(send, lists));
     return out;
 }
 
+std::string_view art_label(api::ArtProvider provider) {
+    const auto known = std::ranges::find(art_sources(), provider, &ArtSource::provider);
+    return known == art_sources().end() ? "Libretro" : known->label;  // jedyny dostawca bez klucza
+}
+
+ArtGame art_game(std::string_view game_id, std::string title, std::optional<int> year) {
+    ArtGame game{std::move(title), year, {}, {}};
+    if (game_id.starts_with("steam:")) {
+        game.steam_app = game_id.substr(6);
+    } else if (game_id.starts_with("emu:")) {
+        const auto rest = game_id.substr(4);
+        game.system = rest.substr(0, rest.find(':'));
+    }
+    return game;
+}
+
 std::optional<std::string> art_url(api::ArtProvider provider, std::string_view ref) {
+    if (provider == api::ArtProvider::libretro) {
+        auto url = libretro_url(ref);
+        return url.empty() ? std::nullopt : std::optional(std::move(url));
+    }
     const std::string_view files = provider == api::ArtProvider::steamgriddb ? kSgdbFiles
                                    : provider == api::ArtProvider::igdb      ? kIgdbFiles
                                                                              : std::string_view();
@@ -422,7 +446,7 @@ std::optional<std::string> art_url(api::ArtProvider provider, std::string_view r
 }
 
 std::vector<std::string> art_file_hosts() {
-    return {"cdn2.steamgriddb.com", "images.igdb.com"};
+    return {"cdn2.steamgriddb.com", "images.igdb.com", "raw.githubusercontent.com"};
 }
 
 }  // namespace es::cli::app

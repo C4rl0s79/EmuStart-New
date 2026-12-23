@@ -328,6 +328,18 @@ TestCase {
         verify(art.width < 300)  // ramka fokusu zmniejsza obszar, a dekodowanie zostaje
     }
 
+    function test_cover_is_not_cropped() {
+        // 7-9: pudełka bywają poziome; okładka widoczna w całości, ramka na jej brzegu.
+        var c = Qt.createComponent("EmuStart", "CoverTile")
+        var svg = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='600' height='400'><rect width='600' height='400' fill='red'/></svg>"
+        var tile = createTemporaryObject(c, win.contentItem, {width: 300, height: 400, title: "Gra", cover: svg})
+        var art = findChild(tile, "coverArt")
+        tryCompare(art, "status", Image.Ready)
+        verify(art.paintedWidth <= art.width)
+        verify(Math.abs(art.paintedWidth / art.paintedHeight - 1.5) < 0.02)
+        compare(tile.border.width, 0)
+    }
+
     function test_tv_hero_logo_and_low_cover_flow() {
         // 5c-19: tło i logo bieżącej gry, cover flow tuż nad tytułem, linia systemu biała.
         AppState.tv = true

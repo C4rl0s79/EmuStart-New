@@ -66,8 +66,8 @@ es::ui::ArtBrowser::Backend fake_art(const std::filesystem::path& dir) {
     p.identify = [](const app::ArtGame& g) -> std::expected<std::optional<std::string>, app::ArtFail> {
         return g.title == "Nieznana" ? std::nullopt : std::optional<std::string>("1");
     };
-    p.search = [](const std::string& term) -> std::expected<std::vector<app::ArtCandidate>, app::ArtFail> {
-        if (term == "awaria") {
+    p.search = [](const app::ArtGame& game) -> std::expected<std::vector<app::ArtCandidate>, app::ArtFail> {
+        if (game.title == "awaria") {
             return std::unexpected(app::ArtFail{});
         }
         return std::vector<app::ArtCandidate>{{"1", "Gra A", 1990}, {"2", "Gra B", {}}};

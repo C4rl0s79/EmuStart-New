@@ -34,7 +34,7 @@ std::span<const ArtSource> art_sources() {
 }
 
 std::vector<std::string> art_key_hosts() {
-    return {"www.steamgriddb.com", "id.twitch.tv", "api.igdb.com"};
+    return {"www.steamgriddb.com", "id.twitch.tv", "api.igdb.com", "api.github.com"};
 }
 
 std::string art_key_name(api::ArtProvider provider) {

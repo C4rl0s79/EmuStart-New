@@ -347,10 +347,9 @@ IgdbQuery igdb(const storage::SecretValue& key, const ArtSend& send) {
 ArtProviderClient igdb_art(const IgdbQuery& query) {
     ArtProviderClient out;
     out.provider = api::ArtProvider::igdb;
-    out.search = [query](const std::string& title) -> std::expected<std::vector<ArtCandidate>, ArtFail> {
-        const auto rows =
-            query("games",
-                  concat({"search \"", phrase(title), "\"; fields id,name,first_release_date; limit 20;"}));
+    out.search = [query](const ArtGame& game) -> std::expected<std::vector<ArtCandidate>, ArtFail> {
+        const auto rows = query("games", concat({"search \"", phrase(game.title),
+                                                 "\"; fields id,name,first_release_date; limit 20;"}));
         if (!rows) {
             return std::unexpected(rows.error());
         }
@@ -376,7 +375,7 @@ ArtProviderClient igdb_art(const IgdbQuery& query) {
                 return std::to_string(number(it->second, "id"));
             }
         }
-        const auto found = search(game.title);
+        const auto found = search(game);
         if (!found) {
             return std::unexpected(found.error());
         }
