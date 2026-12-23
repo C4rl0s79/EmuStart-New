@@ -2046,7 +2046,8 @@ std::string to_json(const GameSeriesReport& v) {
 }
 
 bool valid_collection_name(std::string_view s) noexcept {
-    return !s.empty() && s.size() <= 480 && s.front() != ' ' && s.back() != ' ' && valid_display_text(s);
+    const auto chars = std::ranges::count_if(s, [](char c) { return (c & 0xC0) != 0x80; });
+    return !s.empty() && chars <= 120 && s.front() != ' ' && s.back() != ' ' && valid_display_text(s);
 }
 
 namespace {
@@ -2085,16 +2086,17 @@ ParseResult<CollectionPage> parse_collection_page(std::string_view body) noexcep
 }
 
 ParseResult<CollectionReport> parse_collection_report(std::string_view body) noexcept {
-    return parse_dto<CollectionReport>(body, request_limit(RouteId::putCollections), [](const json::value& v) {
-        Scope o(v, "", {"items"});
-        CollectionReport out;
-        out.items = o->array("items", kMaxCollectionReport, read_collection_entry);
-        if (out.items.empty()) {
-            invalid("/items", "co najmniej jedna pozycja");
-        }
-        o.done();
-        return out;
-    });
+    return parse_dto<CollectionReport>(
+        body, request_limit(RouteId::putCollections), [](const json::value& v) {
+            Scope o(v, "", {"items"});
+            CollectionReport out;
+            out.items = o->array("items", kMaxCollectionReport, read_collection_entry);
+            if (out.items.empty()) {
+                invalid("/items", "co najmniej jedna pozycja");
+            }
+            o.done();
+            return out;
+        });
 }
 
 std::string to_json(const CollectionPage& v) {

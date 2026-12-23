@@ -296,3 +296,29 @@ TEST_CASE("7-7c: serie - wspolna i poprawka konta, nadrzedne, nieznana gra pomin
     REQUIRE(first.more);
     CHECK_FALSE(store.series(2, 19'900).value().more);
 }
+
+TEST_CASE("Kolekcje: zmiany z urzadzen lacza sie po wpisie, kazde konto swoje", "[fast][media]") {
+    auto db = fresh_db();
+    MediaStore store(db);
+    REQUIRE(db.execute(
+                  "INSERT INTO users(id, login, pw_hash, role, created_at) VALUES(1, 'ala', 'x', 'user', 0), "
+                  "(2, 'ola', 'x', 'user', 0)")
+                .has_value());
+    const api::CollectionEntry a{"Na wieczór", "gog:1", true};
+    const api::CollectionEntry b{"Na wieczór", "gog:2", true};
+    REQUIRE(store.save_collections(1, {{a}}).has_value());
+    REQUIRE(store.save_collections(1, {{b}}).has_value());  // drugie urządzenie nie kasuje pierwszego
+    const auto first = store.collections(1, 0).value();
+    CHECK(first.items == std::vector{a, b});
+    CHECK_FALSE(first.more);
+    CHECK(store.collections(2, 0).value().items.empty());
+
+    REQUIRE(store.save_collections(1, {{a}}).has_value());  // to samo: bez zmiany
+    CHECK(store.collections(1, first.rev).value().items.empty());
+    const api::CollectionEntry gone{"Na wieczór", "gog:1", false};
+    REQUIRE(store.save_collections(1, {{gone}}).has_value());
+    CHECK(store.collections(1, first.rev).value().items == std::vector{gone});
+
+    REQUIRE(db.execute("DELETE FROM users WHERE id = 1").has_value());
+    CHECK(db.query_text("SELECT count(*) FROM user_collections").value() == "0");
+}

@@ -482,7 +482,8 @@ MediaResult<api::CollectionPage> MediaStore::collections(Id user_id, std::int64_
     if (s) {
         ES_TRY(s->bind_int(1, since).transform_error(as_media));
         ES_TRY(s->bind_int(2, user_id).transform_error(as_media));
-        ES_TRY(s->bind_int(3, static_cast<std::int64_t>(api::kMaxCollectionPage) + 1).transform_error(as_media));
+        ES_TRY(
+            s->bind_int(3, static_cast<std::int64_t>(api::kMaxCollectionPage) + 1).transform_error(as_media));
     }
     api::CollectionPage page;
     page.rev = since;
@@ -513,7 +514,8 @@ MediaResult<void> MediaStore::save_collections(Id user_id, const api::Collection
         auto s = db_->prepare(
             "INSERT OR REPLACE INTO user_collections(user_id, name, game, member) SELECT ?1, ?2, ?3, ?4 "
             "WHERE NOT EXISTS(SELECT 1 FROM user_collections WHERE user_id = ?1 AND name = ?2 AND game = ?3 "
-            "AND member = ?4) AND (EXISTS(SELECT 1 FROM user_collections WHERE user_id = ?1 AND name = ?2 AND "
+            "AND member = ?4) AND (EXISTS(SELECT 1 FROM user_collections WHERE user_id = ?1 AND name = ?2 "
+            "AND "
             "game = ?3) OR ((SELECT count(*) FROM user_collections WHERE user_id = ?1) < 100000 AND "
             "(EXISTS(SELECT 1 FROM user_collections WHERE user_id = ?1 AND name = ?2) OR "
             "(SELECT count(DISTINCT name) FROM user_collections WHERE user_id = ?1) < 500)))");

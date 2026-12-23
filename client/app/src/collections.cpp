@@ -80,7 +80,8 @@ ClientResult<void> set_collection(db::Database& db, const api::CollectionEntry& 
         return fail(ClientErrc::storage, "niedozwolona nazwa");
     }
     if (auto r = detail::write_row(
-            db, db::Sql("INSERT OR REPLACE INTO collections(name, game, member, pending) VALUES(?1, ?2, ?3, 1)"),
+            db,
+            db::Sql("INSERT OR REPLACE INTO collections(name, game, member, pending) VALUES(?1, ?2, ?3, 1)"),
             [&](detail::Bind& b) { b.text(entry.name).text(entry.game).num(entry.member ? 1 : 0); });
         !r) {
         return from_db(r.error());

@@ -21,6 +21,8 @@ art_search(target TEXT, provider TEXT, provider_game TEXT NULL, title TEXT, retr
                                                        -- wynik szukania; NULL = dostawca nie ma gry, ponów po 30 dniach
 series(target TEXT, manual, series TEXT NULL, grps TEXT, released INTEGER, pending, PK(target, manual)) WITHOUT ROWID
                                                        -- kopia /me/series; target = klucz gry albo series:<nazwa>; listy JSON (7-7c)
+collections(name TEXT, game TEXT, member, pending, PK(name, game)) WITHOUT ROWID
+                                                       -- kopia /me/collections; pending = 1 czeka na wysłanie (7-7b)
 series_search(game TEXT PK, retry_at) WITHOUT ROWID    -- gry sprawdzone; NULL = rozpoznana, inaczej ponów po retry_at (ms)
 packages_installed(package_id TEXT PK, kind TEXT,      -- PackageKind
                    game_id NULL, rel_dir TEXT,         -- względem <root>, np. games/<dir>, emulators/<id>/<kanał>
@@ -72,6 +74,9 @@ update_schedule(id INTEGER PK CHECK(id=1), next_check_at INTEGER, last_result TE
 client_update(id INTEGER PK CHECK(id=1), installed_version TEXT, pending_version TEXT NULL,
               state TEXT, backup_rel TEXT NULL, updated_at)            -- ADR 0015
 ```
+
+Zmiany w rewizji 2026-12-24 (7-7b, migracja 6 `kolekcje`): `collections`; `meta.collections_rev` to ostatni odebrany numer z
+`/me/collections`.
 
 Zmiany w rewizji 2026-12-23 (7-7c, migracja 5 `serie_gier`): `series`, `series_search`; `meta.series_rev` to ostatni odebrany numer z
 `/me/series`.
