@@ -115,7 +115,7 @@ void GroupTree::build_series(const std::vector<api::LibraryItem>& items,
         if (s.target.starts_with(kSeries)) {
             up[s.target.substr(kSeries.size())] = *s.series;
         } else if (const auto it = index.find(s.target); it != index.end()) {
-            released_[static_cast<std::size_t>(it->second)] = s.released;
+            released_[static_cast<std::size_t>(it->second)] = s.order;
             games.emplace_back(it->second, &s);
         }
     }
