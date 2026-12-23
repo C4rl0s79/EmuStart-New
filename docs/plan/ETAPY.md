@@ -44,9 +44,9 @@ dostawca nie może zapisać pliku.
 | 7-0 | wybór platformy w TV, logo platform | – |
 | 7-1 | audyt, warunki dostawców, ADR i ten plan | – |
 | 7-2 | `es-imgdec`: animacje (WebP, GIF, APNG), wspólna biblioteka uruchamiająca, paczka klienta | 7-1 |
-| 7-3 | kontrakt i baza: wybór grafik na serwerze, stan dopasowań u klienta; usunięcie `/me/secrets` i wyszukiwania na serwerze | 7-1 |
+| 7-3 | kontrakt i baza: wybór grafik na serwerze; usunięcie `/me/secrets` i wyszukiwania na serwerze | 7-1 |
 | 7-4 | klucze u klienta (`keys.bin`), ekran źródeł ze sprawdzeniem klucza | 7-3 |
-| 7-5 | `MediaProvider`, `MediaResolver`, SteamGridDB | 7-2, 7-3, 7-4 |
+| 7-5 | `MediaProvider`, `MediaResolver`, stan dopasowań u klienta, SteamGridDB | 7-2, 7-3, 7-4 |
 | 7-6 | iiDB | 7-5 |
 | 7-7 | IGDB | 7-5 |
 | 7-8 | Libretro, ArcadeDB (po wiadomości do autora) | 7-5 |

@@ -68,6 +68,12 @@ public:
     [[nodiscard]] MediaResult<void> forget(domain::Id device_id);
 
     // Bajty pliku po sprawdzeniu SHA-256; niezgodność → `io_error`.
+    // Wybór grafik u dostawców (7-3): zmiany po `since` wspólne i własne konta, od najstarszej.
+    [[nodiscard]] MediaResult<api::ArtChoicePage> art_choices(domain::Id user_id, std::int64_t since);
+    // Ręczne trafiają do konta, automatyczne do wspólnych. Nieznana gra jest pomijana, ten sam wybór nic nie
+    // zmienia.
+    [[nodiscard]] MediaResult<void> save_art_choices(domain::Id user_id, const api::ArtChoiceReport& report);
+
     [[nodiscard]] MediaResult<std::string> read(const MediaFile& file) const;
     // Logo gry GOG do panelu (5c-27): logo gry z biblioteki (domyślne najpierw), inaczej pobrane przy
     // synchronizacji (`gog_media`); wariant w512, w256, potem pozostałe. nullopt = gra bez logo.

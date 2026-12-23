@@ -58,6 +58,23 @@ std::expected<void, api::ErrorCode> MediaService::report(std::int64_t device_id,
     return {};
 }
 
+std::expected<api::ArtChoicePage, api::ErrorCode> MediaService::art_choices(std::int64_t user_id,
+                                                                            std::int64_t since) {
+    auto page = store_->art_choices(user_id, since);
+    if (!page) {
+        return std::unexpected(api::ErrorCode::internal);
+    }
+    return std::move(*page);
+}
+
+std::expected<void, api::ErrorCode> MediaService::save_art_choices(std::int64_t user_id,
+                                                                   const api::ArtChoiceReport& report) {
+    if (!store_->save_art_choices(user_id, report)) {
+        return std::unexpected(api::ErrorCode::internal);
+    }
+    return {};
+}
+
 std::expected<void, api::ErrorCode> MediaService::forget(std::int64_t device_id) {
     if (!store_->forget(device_id)) {
         return std::unexpected(api::ErrorCode::internal);

@@ -250,12 +250,12 @@ TEST_CASE("Migracje krawedzie: user_version na granicy int32 jest nowszy niz kod
     CHECK(r.error().message.find("2147483647") != std::string::npos);
     CHECK(testing::read_file(file) == before);
     // Wersja tuż nad kodem też jest odrzucona (literał: przy nowej migracji podnieść).
-    REQUIRE(latest_version(server_migrations()) == 21);
+    REQUIRE(latest_version(server_migrations()) == 22);
     {
         auto db = Database::open(file);
         REQUIRE(db.has_value());
         REQUIRE(exec_ok(*db, "PRAGMA application_id = 1163087409"));
-        REQUIRE(exec_ok(*db, "PRAGMA user_version = 22"));
+        REQUIRE(exec_ok(*db, "PRAGMA user_version = 23"));
     }
     CHECK(code_of(open_and_migrate(file)) == DbErrc::schema_too_new);
 }
@@ -428,8 +428,12 @@ TEST_CASE("Schemat krawedzie: usuniecie konta kaskadowo czysci wszystkie tabele 
         db,
         "INSERT INTO enroll_pending(user_id, poll_hash, zone, created_at, expires_at, device_name) VALUES(1, "
         "x'0202020202020202020202020202020202020202020202020202020202020202', 'private', 0, 0, 'tv')"));
-    REQUIRE(
-        exec_ok(db, "INSERT INTO user_secrets(user_id, provider, secret_ref) VALUES(1, 'steamgriddb', 'r')"));
+    REQUIRE(exec_ok(
+        db,
+        "INSERT INTO art_choice(user_id, target, kind, animated, ref) VALUES(1, 'gog:1', 'logo', 0, '')"));
+    REQUIRE(exec_ok(
+        db,
+        "INSERT INTO art_choice(user_id, target, kind, animated, ref) VALUES(0, 'gog:1', 'logo', 0, '')"));
     REQUIRE(exec_ok(db, "INSERT INTO user_prefs(user_id) VALUES(1)"));
     REQUIRE(exec_ok(db, "INSERT INTO user_steam_games(user_id, game_id) VALUES(1, 1)"));
     REQUIRE(exec_ok(db, "INSERT INTO user_prefs(user_id) VALUES(2)"));
@@ -437,7 +441,7 @@ TEST_CASE("Schemat krawedzie: usuniecie konta kaskadowo czysci wszystkie tabele 
     REQUIRE(exec_ok(db, "DELETE FROM users WHERE id = 1"));
     CHECK(scalar(db, "SELECT COUNT(*) FROM enroll_codes") == 0);
     CHECK(scalar(db, "SELECT COUNT(*) FROM enroll_pending") == 0);
-    CHECK(scalar(db, "SELECT COUNT(*) FROM user_secrets") == 0);
+    CHECK(scalar(db, "SELECT COUNT(*) FROM art_choice") == 1);  // wspólny wybór zostaje
     CHECK(scalar(db, "SELECT COUNT(*) FROM user_prefs WHERE user_id = 1") == 0);
     CHECK(scalar(db, "SELECT COUNT(*) FROM user_steam_games") == 0);
     CHECK(scalar(db, "SELECT COUNT(*) FROM user_prefs WHERE user_id = 2") == 1);  // cudze dane nietkniete
@@ -687,10 +691,10 @@ TEST_CASE("Migracje krawedzie: migrate() odrzuca wersje o jeden wyzsza niz kod, 
     auto db = Database::open_memory();
     REQUIRE(db.has_value());
     REQUIRE(exec_ok(*db, "PRAGMA application_id = 1163087409"));
-    REQUIRE(latest_version(server_migrations()) == 21);  // literał niżej = najnowsza + 1
-    REQUIRE(exec_ok(*db, "PRAGMA user_version = 22"));
+    REQUIRE(latest_version(server_migrations()) == 22);  // literał niżej = najnowsza + 1
+    REQUIRE(exec_ok(*db, "PRAGMA user_version = 23"));
     CHECK(code_of(migrate(*db, server_migrations())) == DbErrc::schema_too_new);
-    CHECK(version_of(*db) == 22);
+    CHECK(version_of(*db) == 23);
     auto same = Database::open_memory();
     REQUIRE(same.has_value());
     REQUIRE(migrate(*same, server_migrations()).has_value());

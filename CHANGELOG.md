@@ -5,6 +5,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-3 — serwer pamięta wybór grafik
+
+EmustartNXT trzymał pobrane pliki i klucze na serwerze; decyzja z 2026-12-23 to zmienia, więc przenoszona jest tylko zasada „ręczny wybór
+nie jest nadpisywany”.
+
+- `GET/PUT /me/art-choices`: gra albo platforma, rodzaj (`cover`, `hero`, `logo`), statyczna/animowana, dostawca i `ref`. Wybór
+  automatyczny jest wspólny, ręczny należy do konta. Klient pobiera tylko zmiany od ostatniego numeru.
+- Usunięte z kontraktu, nigdy niewdrożone: `/me/secrets`, `/me/games/{id}/media/search`, `/me/games/{id}/media/{kind}`,
+  `/me/media-choices`. Migracja 0022 usuwa pustą tabelę `user_secrets`.
+- Klient zacznie z tego korzystać w 7-5.
+
 ### Plan: 7-2 — animowane grafiki w `es-imgdec`, ten sam dekoder u klienta
 
 Sprawdzone: EmustartNXT zapisywał pliki od dostawców bez ponownego kodowania, więc nie ma czego przenieść; układ biblioteki i procesu
