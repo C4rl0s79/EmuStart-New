@@ -3,7 +3,7 @@
 **Status:** przyjęta (informacje od użytkownika, 2026-11-25). Potwierdzone przez użytkownika 2026-11-25:
 - pakiet per wariant (`rom:<variant_id>`);
 - ta sama zawartość w dwóch systemach (np. MAME i FBNeo) to dwie osobne gry dzielące zawartość;
-- domyślna kolejność regionów Europe, World, USA, Japan; tłumaczenia fanowskie domyślne tylko przy `prefer_translation`.
+- domyślna kolejność regionów USA, World, Europe, Japan (decyzja użytkownika 2026-12-24, wcześniej Europe, World, USA, Japan); tłumaczenia fanowskie domyślne tylko przy `prefer_translation`.
 
 ## Kontekst
 - Plików ROM jest znacznie więcej niż gier: gra istnieje w kilku wersjach (regiony, rewizje) i z fanowskimi tłumaczeniami (`[T-En]`). W bibliotece to **jeden wpis gry**, a użytkownik wybiera wersję.
@@ -36,7 +36,7 @@
   - **ten sam system** (np. ten sam plik w dwóch podkatalogach systemu albo w kolekcji): **jeden wariant jednej gry**; dodatkowe ścieżki to aliasy (odpowiednik „wygrywa pierwszy folder” ze `scanner.py:248–252`, ale po zawartości, nie po nazwie);
   - **różne systemy** (np. zestaw w folderze MAME i FBNeo): **osobne gry w osobnych systemach**, każda z własnym wariantem i własnym pakietem `rom:`, dzielące tę samą zawartość (te same chunki i `sha256`); system decyduje o emulatorze, BIOS-ach i zapisach, więc nie łączymy ich w jedną grę;
   - różne pliki o tej samej treści (kopie, nie hardlinki): to samo co wyżej, deduplikacja po `sha256`.
-- **Domyślny wariant (per konto):** spośród wariantów nieukrytych (bez tagów beta, demo, pirate, unlicensed, program, bad_dump – koncepcja `HIDE_GROUPS`): pierwszy region z `rom_regions` konta (domyślnie język klienta → `Europe`/`World`/`USA`/`Japan`), potem wariant zweryfikowany w DAT, potem najnowsza rewizja; tłumaczenie fanowskie na pierwszy język z `rom_languages` wygrywa tylko przy `prefer_translation = true`; inaczej tłumaczenia są widoczne, ale nie domyślne (koncepcja „chowa się pod oryginałem”). Zmiana wersji domyślnej na serwerze nie rusza zainstalowanej gry: klient zostaje przy swojej wersji, dopóki konto nie wybierze innej (6b-13).
+- **Domyślny wariant (per konto):** spośród wariantów nieukrytych (bez tagów beta, demo, pirate, unlicensed, program, bad_dump – koncepcja `HIDE_GROUPS`): pierwszy region z `rom_regions` konta (domyślnie `USA`/`World`/`Europe`/`Japan`), potem wariant zweryfikowany w DAT, potem najnowsza rewizja; tłumaczenie fanowskie na pierwszy język z `rom_languages` wygrywa tylko przy `prefer_translation = true`; inaczej tłumaczenia są widoczne, ale nie domyślne (koncepcja „chowa się pod oryginałem”). Zmiana wersji domyślnej na serwerze nie rusza zainstalowanej gry: klient zostaje przy swojej wersji, dopóki konto nie wybierze innej (6b-13).
 - **Wybór per konto:** `PUT /me/games/{id}/variant` (`user_variant_choice`), preferencje `PUT /me/preferences`. `GET /games/{id}/runtime?variant=` pozwala zainstalować inny wariant bez zmiany wyboru.
 
 ### Pakiet per wariant (wybrany wariant) – uzasadnienie

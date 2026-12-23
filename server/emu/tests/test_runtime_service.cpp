@@ -69,8 +69,7 @@ TEST_CASE("6b-6: list_runtime_packages, user_prefs, variant_choice i resolve_gam
     // Preferencje konta.
     const auto def_prefs = get_user_emu_prefs(*db, 1);
     REQUIRE(def_prefs.has_value());
-    REQUIRE(def_prefs->rom_regions.size() == 4);
-    CHECK(def_prefs->rom_regions[0] == "Europe");
+    CHECK(def_prefs->rom_regions == std::vector<std::string>{"USA", "World", "Europe", "Japan"});
 
     UserEmuPrefs custom;
     custom.rom_regions = {"USA", "Europe"};

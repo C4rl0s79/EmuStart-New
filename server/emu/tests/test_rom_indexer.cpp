@@ -350,7 +350,7 @@ TEST_CASE("6b-10a: gra z ROM-u u klienta - migawka, delta, znikniecie i powrot",
     CHECK(first[0].key == "emu:" + rom_game_ext_id("snes", "chrono trigger"));
     CHECK(first[0].rev > 0);
 
-    // Domyślna wersja konta: Europe, World, USA, Japan — wygrywa USA, choć Japan jest wcześniej w bazie.
+    // Domyślna wersja konta: USA, World, Europe, Japan — wygrywa USA, choć Japan jest wcześniej w bazie.
     REQUIRE(db.execute("INSERT INTO systems(id, name) VALUES('snes', 'SNES') ON CONFLICT(id) DO NOTHING")
                 .has_value());
     REQUIRE(

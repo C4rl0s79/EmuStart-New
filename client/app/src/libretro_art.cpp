@@ -110,12 +110,13 @@ struct File {
 };
 using Files = std::vector<File>;  // posortowane po kluczu
 
-// Które wydanie najpierw: World, USA, Europa, reszta; wersje próbne i kolejne płyty na końcu.
+// Które wydanie najpierw: USA, World, Europa, Japonia, reszta (jak wersja ROM-u, 7-15); wersje próbne i
+// kolejne płyty na końcu.
 std::tuple<int, std::size_t, std::string_view> order(const File& f) {
     const std::string_view name = f.name;
     const std::string_view tags = name.substr(std::min(name.find('('), name.size()));
     const auto has = [&](std::string_view s) { return tags.contains(s); };
-    int rank = has("World") ? 0 : has("USA") ? 1 : has("Europe") ? 2 : 3;
+    int rank = has("USA") ? 0 : has("World") ? 1 : has("Europe") ? 2 : has("Japan") ? 3 : 4;
     if (has("(Disc ") && !has("(Disc 1")) {
         rank += 10;
     }

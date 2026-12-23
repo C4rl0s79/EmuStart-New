@@ -2146,7 +2146,7 @@ components:
         rom_regions:
           type: array
           maxItems: 16
-          description: Kolejność regionów przy wyborze domyślnego wariantu, np. [Europe, World, USA, Japan].
+          description: Kolejność regionów przy wyborze domyślnego wariantu, domyślnie [USA, World, Europe, Japan].
           items: {type: string, pattern: '^[A-Za-z][A-Za-z ]{1,31}$'}
         rom_languages:
           type: array
