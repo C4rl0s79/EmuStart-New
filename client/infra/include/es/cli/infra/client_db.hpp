@@ -26,6 +26,7 @@ inline constexpr std::int64_t kClientApplicationId = 0x45534331;  // „ESC1”
 [[nodiscard]] std::string client_schema_0003_script();
 [[nodiscard]] std::string client_schema_0004_script();
 [[nodiscard]] std::string client_schema_0005_script();
+[[nodiscard]] std::string client_schema_0006_script();
 
 // Otwiera i migruje `file` (WAL, klucze obce).
 [[nodiscard]] db::DbResult<db::Database> open_client_db(const std::filesystem::path& file);

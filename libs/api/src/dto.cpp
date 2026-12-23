@@ -2045,6 +2045,66 @@ std::string to_json(const GameSeriesReport& v) {
     return dump(json::object{{"items", game_series_value(v.items)}});
 }
 
+bool valid_collection_name(std::string_view s) noexcept {
+    return !s.empty() && s.size() <= 480 && s.front() != ' ' && s.back() != ' ' && valid_display_text(s);
+}
+
+namespace {
+
+CollectionEntry read_collection_entry(const json::value& v, const std::string& ptr) {
+    Scope o(v, ptr, {"name", "game", "member"});
+    CollectionEntry out;
+    out.name = o->str("name", valid_collection_name, "name");
+    out.game = o->str("game", valid_game_key, "game");
+    out.member = o->boolean("member");
+    o.done();
+    return out;
+}
+
+json::array collection_value(const std::vector<CollectionEntry>& items) {
+    json::array out;
+    out.reserve(items.size());
+    for (const CollectionEntry& i : items) {
+        out.emplace_back(json::object{{"name", i.name}, {"game", i.game}, {"member", i.member}});
+    }
+    return out;
+}
+
+}  // namespace
+
+ParseResult<CollectionPage> parse_collection_page(std::string_view body) noexcept {
+    return parse_dto<CollectionPage>(body, kMaxResponseBody, [](const json::value& v) {
+        Scope o(v, "", {"items", "rev", "more"});
+        CollectionPage out;
+        out.items = o->array("items", kMaxCollectionPage, read_collection_entry);
+        out.rev = o->unix_ms("rev");
+        out.more = o->boolean("more");
+        o.done();
+        return out;
+    });
+}
+
+ParseResult<CollectionReport> parse_collection_report(std::string_view body) noexcept {
+    return parse_dto<CollectionReport>(body, request_limit(RouteId::putCollections), [](const json::value& v) {
+        Scope o(v, "", {"items"});
+        CollectionReport out;
+        out.items = o->array("items", kMaxCollectionReport, read_collection_entry);
+        if (out.items.empty()) {
+            invalid("/items", "co najmniej jedna pozycja");
+        }
+        o.done();
+        return out;
+    });
+}
+
+std::string to_json(const CollectionPage& v) {
+    return dump(json::object{{"items", collection_value(v.items)}, {"rev", v.rev}, {"more", v.more}});
+}
+
+std::string to_json(const CollectionReport& v) {
+    return dump(json::object{{"items", collection_value(v.items)}});
+}
+
 ParseResult<ArtChoicePage> parse_art_choice_page(std::string_view body) noexcept {
     return parse_dto<ArtChoicePage>(body, kMaxResponseBody, [](const json::value& v) {
         Scope o(v, "", {"items", "rev", "more"});

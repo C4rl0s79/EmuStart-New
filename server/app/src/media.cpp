@@ -92,6 +92,23 @@ std::expected<void, api::ErrorCode> MediaService::save_series(std::int64_t user_
     return {};
 }
 
+std::expected<api::CollectionPage, api::ErrorCode> MediaService::collections(std::int64_t user_id,
+                                                                             std::int64_t since) {
+    auto page = store_->collections(user_id, since);
+    if (!page) {
+        return std::unexpected(api::ErrorCode::internal);
+    }
+    return std::move(*page);
+}
+
+std::expected<void, api::ErrorCode> MediaService::save_collections(std::int64_t user_id,
+                                                                   const api::CollectionReport& report) {
+    if (!store_->save_collections(user_id, report)) {
+        return std::unexpected(api::ErrorCode::internal);
+    }
+    return {};
+}
+
 std::expected<void, api::ErrorCode> MediaService::forget(std::int64_t device_id) {
     if (!store_->forget(device_id)) {
         return std::unexpected(api::ErrorCode::internal);

@@ -4,6 +4,7 @@
 // `/me/series` w bazie klienta i kolejka gier do rozpoznania. Zapytania do serwisów (`recognise_series`) nie
 // dotykają bazy, więc mogą iść w osobnym wątku.
 
+#include "es/api/dto.hpp"
 #include "es/cli/app/enrollment.hpp"
 #include "es/cli/app/igdb.hpp"
 #include "es/db/sqlite.hpp"
@@ -12,6 +13,7 @@
 #include <cstdint>
 #include <expected>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -26,6 +28,12 @@ using SeriesResult = std::expected<SeriesFound, ArtFail>;
 // `partial`.
 [[nodiscard]] SeriesResult recognise_series(const IgdbQuery& query, const ArtSend& send,
                                             const std::vector<SeriesGame>& games);
+
+// Obowiązujące wpisy gier i serii: poprawka konta wygrywa z wynikiem automatycznym (7-7b).
+[[nodiscard]] ClientResult<std::vector<api::GameSeries>> load_series(db::Database& db);
+// Poprawka gracza; brak `series` = z powrotem wynik automatyczny. Wysyła ją najbliższe `begin` albo `save`.
+[[nodiscard]] ClientResult<void> set_series(db::Database& db, const std::string& game,
+                                            const std::optional<std::vector<std::string>>& series);
 
 class SeriesSync {
 public:
