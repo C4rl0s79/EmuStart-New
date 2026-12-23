@@ -25,6 +25,13 @@ TEST_CASE("Kolekcje: zmiana bez polaczenia, wysylka i drugi komputer", "[fast][c
     REQUIRE_OK(app::set_collection(a, {"RPG", "gog:1", true}));
     REQUIRE_OK(app::set_collection(b, {"RPG", "gog:2", true}));
     CHECK_FALSE(app::set_collection(a, {" ", "gog:1", true}));
+    REQUIRE(
+        b.execute("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 499) INSERT INTO "
+                  "collections(name, game, member) SELECT 'K' || i, 'gog:9', 1 FROM n")
+            .has_value());
+    CHECK_FALSE(app::set_collection(b, {"Nowa", "gog:1", true}));  // 501. kolekcja
+    CHECK(app::set_collection(b, {"K1", "gog:1", true}));
+    REQUIRE(b.execute("DELETE FROM collections WHERE name LIKE 'K%'").has_value());
     CHECK(app::load_collections(a).value().size() == 1);  // widać od razu, przed wysyłką
 
     REQUIRE(app::sync_collections(session, a).has_value());

@@ -6,6 +6,7 @@
 
 #include <charconv>
 #include <optional>
+#include <set>
 #include <utility>
 
 namespace es::cli::app {
@@ -79,6 +80,20 @@ ClientResult<void> set_collection(db::Database& db, const api::CollectionEntry& 
     if (!api::valid_collection_name(entry.name)) {
         return fail(ClientErrc::storage, "niedozwolona nazwa");
     }
+    if (entry.member) {
+        // Serwer pomija wpisy ponad limit bez błędu, więc gracz dowiaduje się tutaj.
+        const auto all = load_collections(db);
+        if (!all) {
+            return std::unexpected(all.error());
+        }
+        std::set<std::string> names{entry.name};
+        for (const api::CollectionEntry& e : *all) {
+            names.insert(e.name);
+        }
+        if (names.size() > 500 || all->size() >= 100'000) {
+            return fail(ClientErrc::storage, "limit 500 kolekcji i 100 000 wpisów");
+        }
+    }
     if (auto r = detail::write_row(
             db,
             db::Sql("INSERT OR REPLACE INTO collections(name, game, member, pending) VALUES(?1, ?2, ?3, 1)"),
@@ -94,7 +109,7 @@ ClientResult<bool> sync_collections(Session& session, db::Database& db) {
         return std::unexpected(std::move(r.error()));
     }
     bool changed = false;
-    for (;;) {
+    for (int n = 0; n < 1000; ++n) {  // zepsuty serwer: `more` bez końca
         auto rev = db.query_text("SELECT value FROM meta WHERE key = 'collections_rev'");
         if (!rev) {
             return from_db(rev.error());
@@ -140,6 +155,7 @@ ClientResult<bool> sync_collections(Session& session, db::Database& db) {
             return changed;
         }
     }
+    return fail(ClientErrc::protocol, "za dużo stron");
 }
 
 }  // namespace es::cli::app

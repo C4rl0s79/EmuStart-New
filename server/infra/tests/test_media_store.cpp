@@ -321,6 +321,23 @@ TEST_CASE("Kolekcje: zmiany z urzadzen lacza sie po wpisie, kazde konto swoje", 
     REQUIRE(store.save_collections(1, {{gone}}).has_value());
     CHECK(store.collections(1, first.rev).value().items == std::vector{gone});
 
+    // Limit liczy tylko niepuste kolekcje: opróżnienie jednej robi miejsce na nową.
+    REQUIRE(db.execute(
+                  "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 500) INSERT INTO "
+                  "user_collections(user_id, name, game, member) SELECT 1, 'K' || i, 'gog:9', 1 FROM n")
+                .has_value());
+    const auto has_new = [&] {
+        return db.query_text("SELECT count(*) FROM user_collections WHERE name = 'Nowa'").value();
+    };
+    REQUIRE(store.save_collections(1, {{{"Nowa", "gog:1", true}}}).has_value());
+    CHECK(has_new() == "0");
+    REQUIRE(store.save_collections(1, {{{"K1", "gog:9", false}, {"Nowa", "gog:2", false}}}).has_value());
+    CHECK(has_new() == "0");
+    REQUIRE(
+        store.save_collections(1, {{{"K1", "gog:9", false}, {"Na wieczór", "gog:2", false}}}).has_value());
+    REQUIRE(store.save_collections(1, {{{"Nowa", "gog:1", true}}}).has_value());
+    CHECK(has_new() == "1");
+
     REQUIRE(db.execute("DELETE FROM users WHERE id = 1").has_value());
     CHECK(db.query_text("SELECT count(*) FROM user_collections").value() == "0");
 }

@@ -221,7 +221,8 @@ db::DbResult<void> LibraryCache::forget() {
     for (const db::Sql sql :
          {db::Sql("DELETE FROM images"), db::Sql("DELETE FROM art_choice"), db::Sql("DELETE FROM art_search"),
           db::Sql("DELETE FROM series"), db::Sql("DELETE FROM series_search"),
-          db::Sql("DELETE FROM meta WHERE key IN ('art_rev', 'series_rev')"),
+          db::Sql("DELETE FROM collections"),
+          db::Sql("DELETE FROM meta WHERE key IN ('art_rev', 'series_rev', 'collections_rev')"),
           db::Sql("DELETE FROM runtime_bindings"), db::Sql("DELETE FROM save_locations"),
           db::Sql("DELETE FROM settings WHERE key = 'save_account' OR key LIKE 'offline_game:%'")}) {
         if (auto r = db_->execute(sql); !r) {

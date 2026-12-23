@@ -83,7 +83,7 @@ ClientResult<void> ArtSync::choose(Session& session, db::Database& db, const api
 }
 
 ClientResult<void> ArtSync::pull() {
-    for (;;) {
+    for (int n = 0; n < 1000; ++n) {  // zepsuty serwer: `more` bez końca
         auto rev = db_->query_text("SELECT value FROM meta WHERE key = 'art_rev'");
         if (!rev) {
             return from_db(rev.error());
@@ -121,6 +121,7 @@ ClientResult<void> ArtSync::pull() {
             return {};
         }
     }
+    return fail(ClientErrc::protocol, "za dużo stron");
 }
 
 ClientResult<void> ArtSync::push() {

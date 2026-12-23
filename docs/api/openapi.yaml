@@ -756,7 +756,8 @@ paths:
       tags: [media]
       summary: Zapis kolekcji gracza (paczka)
       description: >-
-        Nowe wpisy ponad 500 kolekcji albo 100 000 wpisów konta są pomijane.
+        Nowe wpisy ponad 500 niepustych kolekcji albo 100 000 wpisów konta są pomijane (klient odmawia wcześniej), tak samo
+        usunięcie gry, której konto w tej kolekcji nie miało.
       x-es-requires: {auth: bearer}
       x-es-max-body: 262144
       x-es-errors: [unauthorized, bad_request, validation_failed, limit_exceeded, rate_limited]

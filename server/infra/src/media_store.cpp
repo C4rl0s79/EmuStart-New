@@ -516,9 +516,10 @@ MediaResult<void> MediaStore::save_collections(Id user_id, const api::Collection
             "WHERE NOT EXISTS(SELECT 1 FROM user_collections WHERE user_id = ?1 AND name = ?2 AND game = ?3 "
             "AND member = ?4) AND (EXISTS(SELECT 1 FROM user_collections WHERE user_id = ?1 AND name = ?2 "
             "AND "
-            "game = ?3) OR ((SELECT count(*) FROM user_collections WHERE user_id = ?1) < 100000 AND "
-            "(EXISTS(SELECT 1 FROM user_collections WHERE user_id = ?1 AND name = ?2) OR "
-            "(SELECT count(DISTINCT name) FROM user_collections WHERE user_id = ?1) < 500)))");
+            "game = ?3) OR (?4 = 1 AND (SELECT count(*) FROM user_collections WHERE user_id = ?1) < 100000)) "
+            "AND (?4 = 0 OR EXISTS(SELECT 1 FROM user_collections WHERE user_id = ?1 AND name = ?2 AND "
+            "member = 1) OR (SELECT count(DISTINCT name) FROM user_collections WHERE user_id = ?1 AND "
+            "member = 1) < 500)");
         if (s) {
             ES_TRY(s->bind_int(1, user_id).transform_error(as_media));
             ES_TRY(s->bind_text(2, i.name).transform_error(as_media));

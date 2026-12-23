@@ -17,6 +17,7 @@ using Links = std::map<std::string, Names>;
 constexpr std::string_view kSeries = "series:";
 constexpr std::size_t kMaxPaths = 64;  // dane z sieci: seria w wielu światach naraz
 constexpr std::size_t kMaxDepth = 40;
+constexpr std::size_t kMaxAbove = 256;  // nadrzędne jednej serii
 
 std::unordered_map<std::string_view, int> index_of(const std::vector<api::LibraryItem>& items) {
     std::unordered_map<std::string_view, int> out;
@@ -42,7 +43,7 @@ public:
         const auto [it, fresh] = known_.try_emplace(name);
         if (fresh) {
             Names queue{name};
-            while (!queue.empty()) {
+            while (!queue.empty() && it->second.size() < kMaxAbove) {
                 const auto next = up_->find(queue.back());
                 queue.pop_back();
                 if (next == up_->end()) {
