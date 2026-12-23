@@ -111,7 +111,7 @@ Kolejność ustalona przez użytkownika 2026-12-23: brakujący dostawcy przed ko
 - Bez okładek: dema WHDLoad (tytuł dema bywa taki jak tytuł gry), Game Pocket Computer i platformy, których zbiór nie ma.
 - Nie używamy gamesdatabase.org: regulamin zabrania dostępu programem bez pisemnej zgody, a serwis nie ma API (sprawdzone 2026-12-23).
 
-### Plan: 6b-22 — pady ustawiane raz, dla wszystkich emulatorów (propozycja, czeka na akceptację)
+### Plan: 6b-22 — pady ustawiane raz, dla wszystkich emulatorów (decyzja o kolejności graczy: 2026-12-23)
 
 Pomysł użytkownika 2026-12-23: jak w Batocerze, pad konfiguruje się w EmuStart, a program wpisuje ustawienia do emulatorów przy starcie gry.
 
@@ -121,12 +121,14 @@ Pomysł użytkownika 2026-12-23: jak w Batocerze, pad konfiguruje się w EmuStar
   zapamiętany po numerze miejsca w Windows, a nie po modelu.
 - O numerze gracza decyduje lista gracza, nigdy kolejność podłączenia ani numer nadany przez Windows. Gra pierwszy podłączony z listy.
   Nowy pad trafia na koniec listy. Kolejność jest ustalana przy starcie gry.
-- Pady użytkownika: Xbox Series tylko XInput; PS5 tylko SDL; GameSir przez odbiornik tylko XInput. GameSir w innych trybach zgłasza się jako
+- Decyzja użytkownika 2026-12-23: żaden model nie ma pierwszeństwa. Z programu będą korzystać inni, z zupełnie innymi padami, więc kod
+  i ustawienia domyślne nie zawierają nazw modeli; o miejscu na liście decyduje wyłącznie gracz.
+- Przykłady do testów, nie reguły w kodzie: Xbox Series tylko XInput; PS5 tylko SDL; GameSir przez odbiornik tylko XInput. GameSir w innych trybach zgłasza się jako
   Switch Pro Controller albo pad PS4 i jest wtedy traktowany jak pad tego typu, osobna pozycja na liście.
 - Każdy pad trafia do emulatora raz, właściwym źródłem (XInput albo SDL). Puste wpisy odbiornika są pomijane.
 - Kroki: (1) pady SDL działają w grach razem z Home i skrótami; (2) ekran „Pady” z kolejnością graczy; (3) własne mapowanie przycisków
   i wyłącznik dla pojedynczej gry. Emulatory: RetroArch, PCSX2, DuckStation, Dolphin; pozostałe później.
-- Test: wszystkie kolejności podłączania trzech padów dają tego samego gracza 1.
+- Test: wszystkie kolejności podłączania trzech padów dają tego samego gracza 1, dla każdej kolejności na liście, także z padem nieznanego modelu.
 - Nie obejmuje: gier z GOG i Steam (same czytają pada) ani zmiany kolejności w trakcie gry.
 
 ### Plan: 7-7k — własne grafiki dla GOG i „Wszystkie”
