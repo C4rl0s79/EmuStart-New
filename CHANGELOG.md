@@ -31,6 +31,28 @@ Drugi z brakujących dostawców (kolejność użytkownika z 2026-12-23). W stary
 - Limit: `Retry-After` jak u innych dostawców. Autorstwo: nazwa serwisu w oknie wyboru i odnośnik w ustawieniach.
 - Poza zakresem: ikony, banery, dźwięki, grafiki platform i kolekcje iiDB (kolekcje oceniane razem z 7-7c).
 
+### Plan: 7-7c, kroki 1 i 2 — serwer i rozpoznawanie serii (zlecone 2026-12-23)
+
+Widoki „Serie” i „Kolekcje” oraz ręczne poprawki w oknie gry to krok 3, poza tym zakresem: po tych krokach serii jeszcze nie widać.
+
+**Krok 1, format i serwer:**
+- Jeden wpis = gra albo seria (`series:<nazwa>`). Ma listę serii nadrzędnych, a gra dodatkowo listę światów i marek. Najwyżej 8 nazw na
+  listę i 800 bajtów na wpis. Serii najwyżej 20 000 na konto i tyle samo wspólnych.
+- Tabela `game_series` powstaje od nowa (migracja 26). Żaden klient jeszcze do niej nie zapisywał, więc nic nie ginie.
+- Zmienia się kontrakt `/me/series`: klient i serwer podmieniamy razem.
+
+**Krok 2, klient:**
+- IGDB: wszystkie serie gry z co najmniej dwiema grami; seria, która zawiera inną serię tej gry, staje się jej poziomem wyżej. Do tego związki
+  `collection_relations`, najwyżej 5 poziomów. Szukanie po tytule po 10 gier w jednym zapytaniu.
+- Wikidata, nowa usługa `query-next.wikidata.org`, bez klucza: świat i marka gry oraz ich poziomy wyżej; seria tylko wtedy, gdy nie ma jej IGDB.
+  Łączenie wyłącznie po identyfikatorze gry w IGDB albo numerze Steam. Numerów GOG Wikidata nie ma, sprawdzone na żywo.
+- „X universe” i „universe of X” to ta sama grupa co „X”. Firmy, listy i pojedyncze gry nie są poziomem.
+- Paczki po 50 gier w osobnym wątku, pasek z postępem, wznawianie po przerwie, wynik na serwer. Grafiki czekają, aż serie się skończą;
+  wyjątkiem jest plik właśnie wybrany przez gracza.
+- Błąd IGDB: paczka nie jest zapisywana i wraca za godzinę. Błąd samej Wikidaty: wynik IGDB zostaje, a gra wraca po dobie.
+  „Brak serii” jest sprawdzany ponownie po 30 dniach.
+- Dema WHDLoad są pomijane (tytuł dema bywa taki sam jak tytuł gry). Bez klucza IGDB rozpoznawane są tylko gry Steam.
+
 ### Plan: 7-7c — serie na kilku poziomach, dla wszystkich gier (zaakceptowany 2026-12-23)
 
 Prośba użytkownika z 2026-12-23: automatyczne grupowanie na kilku poziomach. Jedna reguła dla wszystkich gier i platform; D&D jest tylko
