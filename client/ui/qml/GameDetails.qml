@@ -233,10 +233,7 @@ FocusScope {
 
     Backdrop {
         objectName: "backdrop"
-        x: page.width * 0.29
-        width: page.width - x
-        height: page.height * 0.72
-        fadeLeft: true
+        anchors.fill: parent
         picture: page.game && page.game.hero ? page.game.hero : ""
     }
 
