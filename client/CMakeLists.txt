@@ -32,6 +32,7 @@ if(NOT ES_BUILD_CLIENT STREQUAL "OFF" AND Qt6_FOUND)
   target_link_libraries(es-client PRIVATE es::common es_ui es_uiplugin Qt6::Quick)
   target_compile_features(es-client PRIVATE cxx_std_23)
   es_target_defaults(es-client)
+  es_app_icon(es-client)
   # es-extract (archiwa z grami, 6b-11c) i es-imgdec (grafiki od dostawców, 7-2) obok klienta.
   add_dependencies(es-client es-extract es-imgdec)
   add_custom_command(TARGET es-client POST_BUILD

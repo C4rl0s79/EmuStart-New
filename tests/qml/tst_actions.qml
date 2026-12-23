@@ -95,9 +95,9 @@ Item {
             var area = findChild(page, "descriptionArea")
             verify(area.scrollable)
             compare(area.contentY, 0)
-            keyClick(Qt.Key_Down)
+            for (i = 0; i < 4 && area.contentY === 0; ++i) keyClick(Qt.Key_Down)  // najpierw niższe linie przycisków
             verify(area.contentY > 0)
-            verify(findChild(page, "install").activeFocus)  // fokus zostaje na przyciskach
+            verify(Input.focused(page.actions.map(page.buttonFor)) !== null)  // fokus zostaje na przyciskach
             keyClick(Qt.Key_Up)
             compare(area.contentY, 0)
         }

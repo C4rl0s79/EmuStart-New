@@ -623,7 +623,31 @@ TEST_CASE("6b-18: gra z dysku przylaczona - zgodne pliki zostaja, inne sa pobran
     CHECK(fs::exists(dir / "readme.txt"));
     CHECK(read_file(dir / "zapis.sav") == "moje");
 
-    REQUIRE_OK(c.actions.adopt(view, found[0]));
+    // Przerwanie już przy pierwszym sprawdzanym pliku: nic z folderu gracza nie znika.
+    cancel.cancel = [] { return true; };
+    CHECK(c.actions.adopt(view, found[0], cancel).error().code == app::ClientErrc::cancelled);
+    CHECK(read_file(dir / "game.exe") == probe);
+    CHECK(read_file(dir / "readme.txt") == "mod!");
+    CHECK_FALSE(infra::PackageStore(c.db).find("gog:7").value().has_value());
+
+    app::InstallOptions shown;
+    std::vector<std::string> stages;
+    std::uint64_t checked = 0;
+    std::uint64_t to_check = 0;
+    shown.stage = [&](const std::string& s) { stages.push_back(s); };
+    shown.progress = [&](std::uint64_t done, std::uint64_t total) {
+        if (stages.size() == 1) {
+            CHECK(done >= checked);
+            checked = done;
+            to_check = total;
+        }
+    };
+    REQUIRE_OK(c.actions.adopt(view, found[0], shown));
+    REQUIRE(stages.size() >= 2);
+    CHECK(stages[0] == "Sprawdzanie plików");
+    CHECK(stages[1] == "Pobieranie plików");
+    CHECK(to_check == probe.size() + info.size() + 4);  // z „readme.txt” o tym samym rozmiarze
+    CHECK(checked == to_check);
     CHECK(c.actions.view(game_id).value().state == app::PackageState::installed);
     CHECK(fs::last_write_time(dir / "game.exe") == old);  // nie pobrany ponownie
     CHECK(read_file(dir / "readme.txt") == "nowe");

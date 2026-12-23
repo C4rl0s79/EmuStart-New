@@ -148,13 +148,52 @@ ClientResult<void> no_reparse(const fs::path& dir, const fs::path& p) {
 }
 
 // SHA-256 pliku gry; plik za punktem ponownej analizy liczy się jak brak pliku.
-std::optional<crypto::Sha256Digest> game_file_sha(const fs::path& dir, const fs::path& file) {
+std::optional<crypto::Sha256Digest> game_file_sha(const fs::path& dir, const fs::path& file,
+                                                  const std::function<bool(std::uint64_t)>& step) {
     if (!no_reparse(dir, file)) {
         return std::nullopt;
     }
-    auto sha = infra::sha256_file(file);
+    auto sha = infra::sha256_file(file, step);
     return sha ? std::optional(*sha) : std::nullopt;
 }
+
+// Sprawdzanie plików na dysku: postęp w bajtach i przerwanie także w środku dużego pliku.
+class FileCheck {
+public:
+    FileCheck(const InstallOptions& options, std::uint64_t total) : options_(&options), total_(total) {}
+
+    // Czy plik ma treść z manifestu. Po przerwaniu `false` i ustawione `stopped`.
+    bool matches(const fs::path& dir, const mf::File& f) {
+        const std::uint64_t end = done_ + f.size;
+        const auto sha = game_file_sha(dir, file_in(dir, f.path), [&](std::uint64_t bytes) {
+            if (options_->cancel && options_->cancel()) {
+                stopped = ClientError{ClientErrc::cancelled, "przerwane na żądanie"};
+            } else if (options_->pause && options_->pause()) {
+                stopped = ClientError{ClientErrc::paused, "wstrzymane"};
+            }
+            report(std::min(done_ + bytes, end));
+            return !stopped;
+        });
+        if (!stopped) {
+            report(end);  // brakujący albo krótszy plik też jest już sprawdzony
+        }
+        return !stopped && sha && *sha == f.sha256;
+    }
+
+    std::optional<ClientError> stopped;
+
+private:
+    void report(std::uint64_t done) {
+        done_ = done;
+        if (options_->progress) {
+            options_->progress(done_, total_);
+        }
+    }
+
+    const InstallOptions* options_;
+    std::uint64_t done_ = 0;
+    std::uint64_t total_ = 0;
+};
 
 fs::path with_suffix(const fs::path& target, const char* suffix) {
     auto p = target;
@@ -565,19 +604,62 @@ ClientResult<void> PackageInstaller::install(const std::string& package_id, cons
     // Pliki gotowe z poprzedniego przebiegu sprawdzane z treści (T-39); reszta liczy się do miejsca (T-44).
     std::vector<mf::FilePlan> todo;
     std::vector<std::size_t> todo_idx;
+    // Gra była tu przed instalacją (6b-18): anulowanie nie usuwa jej plików, także gdy przerwano sprawdzanie.
     bool had_files = false;
+    std::vector<bool> to_check(plan.add.size(), false);
+    std::uint64_t check_bytes = 0;
+    for (std::size_t i = 0; i < plan.add.size(); ++i) {
+        const mf::File& f = plan.add[i].target;
+        std::error_code ec;
+        const fs::path file = file_in(dir, f.path);
+        if (f.has_flag(api::FileFlag::keep) || !fs::exists(file, ec)) {
+            continue;
+        }
+        had_files = had_files || !done->contains(static_cast<std::int64_t>(i));
+        if (infra::size_of(file) == f.size) {
+            to_check[i] = true;
+            check_bytes += f.size;
+        }
+    }
+    const auto cancelled = [&]() -> ClientResult<void> {
+        std::error_code ec;
+        std::vector<fs::path> parents{dir};
+        for (const mf::FilePlan& p : plan.add) {  // tylko pliki z planu (§6.1 pkt 8), bez `keep`
+            if (!no_reparse(dir, with_suffix(file_in(dir, p.target.path), ".es-part"))) {
+                continue;
+            }
+            fs::remove(with_suffix(file_in(dir, p.target.path), ".es-part"), ec);
+            if (!had_files && !p.target.has_flag(api::FileFlag::keep)) {
+                fs::remove(file_in(dir, p.target.path), ec);
+            }
+            parents.push_back(file_in(dir, p.target.path).parent_path());
+        }
+        // Puste katalogi po anulowaniu (5c-17), najgłębsze najpierw; niepuste zostają.
+        std::ranges::sort(parents, [](const fs::path& a, const fs::path& b) {
+            return std::distance(a.begin(), a.end()) > std::distance(b.begin(), b.end());
+        });
+        for (const fs::path& p : parents) {
+            remove_empty_parents(p, dir);
+        }
+        if (auto rm = store_.remove(package_id); !rm) {
+            return from_db(rm.error());
+        }
+        return fail(ClientErrc::cancelled, "instalacja anulowana");
+    };
+    InstallOptions check_options = options;
+    if (!options.stage) {
+        check_options.progress = {};  // bez nazwy etapu postęp sprawdzania wyglądałby jak cofnięte pobieranie
+    } else if (check_bytes > 0) {
+        options.stage("Sprawdzanie plików");
+    }
+    FileCheck check(check_options, check_bytes);
     Progress progress{0, r->manifest.size};
     for (std::size_t i = 0; i < plan.add.size(); ++i) {
         const mf::File& f = plan.add[i].target;
-        bool ready = keep_existing(dir, f);
-        if (!ready) {
-            const bool ours = done->contains(static_cast<std::int64_t>(i));
-            if (ours || infra::size_of(file_in(dir, f.path)) == f.size) {
-                const auto sha = game_file_sha(dir, file_in(dir, f.path));
-                ready = sha && *sha == f.sha256;
-            }
-            // Gra była tu przed instalacją (6b-18): bez `file_done`, żeby wznowienie też to rozpoznało.
-            had_files = had_files || (ready && !ours);
+        const bool ready = keep_existing(dir, f) || (to_check[i] && check.matches(dir, f));
+        if (check.stopped) {
+            return check.stopped->code == ClientErrc::cancelled ? cancelled()
+                                                                : std::unexpected(std::move(*check.stopped));
         }
         if (ready) {
             progress.done += f.size;
@@ -585,6 +667,9 @@ ClientResult<void> PackageInstaller::install(const std::string& package_id, cons
             todo.push_back(plan.add[i]);
             todo_idx.push_back(i);
         }
+    }
+    if (options.stage && check_bytes > 0 && !todo.empty()) {
+        options.stage("Pobieranie plików");
     }
     if (auto space = check_space(dir, space_needed(todo)); !space) {
         return space;
@@ -605,29 +690,7 @@ ClientResult<void> PackageInstaller::install(const std::string& package_id, cons
         };
         auto built = build_file(*session_, *r, fp, part, dir, options, progress, &resume);
         if (!built && built.error().code == ClientErrc::cancelled) {
-            std::error_code ec;
-            std::vector<fs::path> parents{dir};
-            for (const mf::FilePlan& p : plan.add) {  // tylko pliki z planu (§6.1 pkt 8), bez `keep`
-                if (!no_reparse(dir, with_suffix(file_in(dir, p.target.path), ".es-part"))) {
-                    continue;
-                }
-                fs::remove(with_suffix(file_in(dir, p.target.path), ".es-part"), ec);
-                if (!had_files && !p.target.has_flag(api::FileFlag::keep)) {
-                    fs::remove(file_in(dir, p.target.path), ec);
-                }
-                parents.push_back(file_in(dir, p.target.path).parent_path());
-            }
-            // Puste katalogi po anulowaniu (5c-17), najgłębsze najpierw; niepuste zostają.
-            std::ranges::sort(parents, [](const fs::path& a, const fs::path& b) {
-                return std::distance(a.begin(), a.end()) > std::distance(b.begin(), b.end());
-            });
-            for (const fs::path& p : parents) {
-                remove_empty_parents(p, dir);
-            }
-            if (auto rm = store_.remove(package_id); !rm) {
-                return from_db(rm.error());
-            }
-            return fail(ClientErrc::cancelled, "instalacja anulowana");
+            return cancelled();
         }
         if (!built) {
             return built;
@@ -689,19 +752,31 @@ fs::path PackageInstaller::root_dir() const {
     return root_.root;
 }
 
-ClientResult<std::vector<std::string>> PackageInstaller::verify(const std::string& package_id) {
+ClientResult<std::vector<std::string>> PackageInstaller::verify(const std::string& package_id,
+                                                                const InstallOptions& options) {
     auto pkg = load_installed(store_, root_, package_id);
     if (!pkg) {
         return std::unexpected(std::move(pkg.error()));
     }
     const fs::path dir = root_.root / common::path_of(pkg->first.rel_dir).make_preferred();
     std::vector<std::string> bad;
+    // Bez konfiguracji użytkownika i plików wsparcia GOG zmienianych przez skrypt gry.
+    const auto skipped = [](const mf::File& f) {
+        return f.has_flag(api::FileFlag::keep) || f.has_flag(api::FileFlag::support);
+    };
+    std::uint64_t total = 0;
     for (const mf::File& f : pkg->second.files) {
-        if (f.has_flag(api::FileFlag::keep) || f.has_flag(api::FileFlag::support)) {
-            continue;  // konfiguracja użytkownika albo plik wsparcia GOG zmieniany przez skrypt gry
+        total += skipped(f) ? 0 : f.size;
+    }
+    FileCheck check(options, total);
+    for (const mf::File& f : pkg->second.files) {
+        if (skipped(f)) {
+            continue;
         }
-        const auto sha = game_file_sha(dir, file_in(dir, f.path));
-        if (!sha || *sha != f.sha256) {
+        if (!check.matches(dir, f)) {
+            if (check.stopped) {
+                return std::unexpected(std::move(*check.stopped));
+            }
             bad.push_back(f.path);
         }
     }

@@ -47,6 +47,10 @@ Item {
             var bar = createTemporaryObject(barC, host)
             AppState.setJobProgress("Instalacja", 0, 0, "bytes")
             compare(label(bar), "Instalacja…")
+            var busy = findChild(bar, "jobBusy")
+            verify(busy.visible)             // etap bez liczb też ma pasek
+            AppState.setJobProgress("Instalacja", 1, 2, "bytes")
+            verify(!busy.visible)
             AppState.setJobFinished(false, "brak miejsca")
             compare(label(bar), "Błąd: brak miejsca")
         }

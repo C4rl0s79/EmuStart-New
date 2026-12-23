@@ -178,8 +178,14 @@ FocusScope {
 
     Keys.onPressed: (event) => {
         var a = Input.action(event)
+        var items = actions.map(buttonFor)
+        var from = Input.focused(items)
+        // Przewinięty opis najpierw wraca na początek, dopiero potem „w górę” zmienia linię przycisków.
+        var next = from && (a === "down" || (a === "up" && descFlick.contentY <= 0)) ? Input.vertical(items, from, a === "down") : null
         if (a === "back") {
             page.closed()
+        } else if (next) {
+            next.forceActiveFocus()
         } else if ((a === "up" || a === "down") && descFlick.scrollable) {
             descFlick.scrollBy((a === "down" ? 1 : -1) * Math.round(page.bodySize * 1.25 * 5))  // 5 linii; całe piksele (contentY się zaokrągla)
         } else if (a === "left" || a === "right") {

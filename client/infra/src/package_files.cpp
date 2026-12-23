@@ -103,7 +103,8 @@ FileResult<void> OffsetFile::finish(std::uint64_t size) {
     return {};
 }
 
-FileResult<crypto::Sha256Digest> sha256_file(const std::filesystem::path& file) {
+FileResult<crypto::Sha256Digest> sha256_file(const std::filesystem::path& file,
+                                             const std::function<bool(std::uint64_t bytes)>& step) {
     std::ifstream in(file, std::ios::binary);
     if (!in) {
         return std::unexpected("nie można otworzyć " + common::utf8_of(file.filename()));
@@ -114,6 +115,9 @@ FileResult<crypto::Sha256Digest> sha256_file(const std::filesystem::path& file) 
         in.read(buf.data(), static_cast<std::streamsize>(buf.size()));
         const auto n = static_cast<std::size_t>(in.gcount());
         h.update(std::string_view(buf.data(), n));
+        if (step && !step(n)) {
+            return std::unexpected("przerwany odczyt " + common::utf8_of(file.filename()));
+        }
     }
     if (in.bad()) {
         return std::unexpected("odczyt " + common::utf8_of(file.filename()));
