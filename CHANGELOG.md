@@ -5,6 +5,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-7b — mniejsze przyciski i więcej miejsca na grafiki
+
+Zgłoszenie użytkownika ze zrzutem: przyciski i lista tytułów zajmowały ponad pół okna grafik.
+
+- `ActionButton` i `FormField` są niższe i węższe w całym kliencie i panelu; tekst przycisku w TV ma ok. 24 px przy 1080p.
+- Okno grafik: na górze szukanie działające w trakcie pisania i filtr nieruchome / animowane; podobne tytuły dopiero po wpisaniu tekstu; WRÓĆ w nagłówku (w TV sam przycisk B).
+- Okno grafik w TV bez paska przycisków: LB/RB rodzaj grafiki, LT/RT wielkość (spusty są nowe w obsłudze pada), X opcje.
+- Nie obejmuje: zmiany kolorów poza oknem grafik.
+
 ### Plan: 7-7a — grafiki od razu po kliknięciu, platformy w kolorach i w karuzeli
 
 Zgłoszenie użytkownika. Sprawdzone: PyLinksWeb skraca tytuł bez trafień i zawsze pokazuje grafiki najlepszego wyniku; EmuStart czekał

@@ -33,6 +33,8 @@ private:
 
     QTimer timer_;
     StickRepeat stick_;
+    TriggerPress lt_;
+    TriggerPress rt_;
     std::int16_t x_ = 0;
     std::int16_t y_ = 0;
     std::int16_t pad_x_ = 0;  // krzyżak jako pełne wychylenie; ma pierwszeństwo przed drążkiem

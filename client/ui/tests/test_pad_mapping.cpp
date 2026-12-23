@@ -13,7 +13,20 @@ TEST_CASE("Pad: przyciski na akcje interfejsu", "[fast][client]") {
     CHECK(action_of(PadButton::lb) == PadAction::prev);
     CHECK(action_of(PadButton::rb) == PadAction::next);
     CHECK(action_of(PadButton::left) == PadAction::left);
-    CHECK_FALSE(action_of(PadButton::x).has_value());
+    CHECK(action_of(PadButton::lt) == PadAction::zoom_out);
+    CHECK(action_of(PadButton::rt) == PadAction::zoom_in);
+    CHECK(action_of(PadButton::x) == PadAction::options);
+    CHECK_FALSE(action_of(PadButton::y).has_value());
+}
+
+TEST_CASE("Pad: spust klika raz na wcisniecie", "[fast][client]") {
+    es::ui::TriggerPress t;
+    CHECK_FALSE(t.update(9000));
+    CHECK(t.update(20000));
+    CHECK_FALSE(t.update(12000));  // drżenie powyżej progu puszczenia
+    CHECK_FALSE(t.update(32767));
+    CHECK_FALSE(t.update(0));
+    CHECK(t.update(32767));
 }
 
 TEST_CASE("Pad: drazek - martwa strefa, os dominujaca, powtarzanie", "[fast][client]") {

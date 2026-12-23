@@ -58,7 +58,7 @@ Item {
             compare(p.previewRow, 3)
             keyClick(Qt.Key_Right)
             compare(p.previewRow, 4)
-            keyClick(Qt.Key_PageDown)
+            keyClick(Qt.Key_Plus)
             compare(preview.zoom, 1.5)
             keyClick(Qt.Key_Right)          // powiększona: przesuwa, nie zmienia grafiki
             compare(p.previewRow, 4)
@@ -94,13 +94,22 @@ Item {
             tryVerify(function () { return AppState.art.games.length === 2 })
             tryCompare(AppState.art, "count", 50)  // grafiki najbliższego tytułu bez pytania
             compare(AppState.art.picked, AppState.art.games[0].id)
-            verify(findChild(p, "artGuess").visible)
             shot("najblizszy")
+            var term = findChild(p, "artTerm")
+            verify(!findChild(p, "artGame1").visible)  // bez podpowiedzi, dopóki nic nie wpisano
+            term.forceActiveFocus()
+            keyClick("n"); keyClick("i"); keyClick("e")
+            verify(findChild(p, "artGame1").visible)
+            shot("szukanie")
+            wait(700)  // szuka samo po przerwie w pisaniu
+            tryVerify(function () { return AppState.art.games.length === 2 && findChild(p, "artGame1") !== null })
             tryVerify(function () { return findChild(p, "artGame1") !== null })
             findChild(p, "artGame1").forceActiveFocus()
             keyClick(Qt.Key_Return)
             tryCompare(AppState.art, "count", 50)
             compare(AppState.art.refAt(0), "2/0.png")
+            compare(term.text, "")
+            verify(findChild(p, "artGrid").activeFocus)
             AppState.art.search("awaria")
             tryVerify(function () { return findChild(p, "artStatus").text.indexOf("nie odpowiada") >= 0 })
         }
@@ -136,14 +145,53 @@ Item {
             AppState.setArtSources([])
         }
 
-        function test_tv_layout_fits() {
+        function test_tv_pad_only() {
+            AppState.tv = true
+            var p = picker("Gra")
+            var grid = findChild(p, "artGrid")
+            tryCompare(AppState.art, "count", 50)
+            tryVerify(function () { return grid.activeFocus })
+            wait(300)
+            shot("tv")
+            verify(findChild(p, "motion").visible && !findChild(p, "restoreArt").visible && !findChild(p, "artClose").visible)
+            verify(grid.height > host.height * 0.7, "siatka ma " + grid.height)
+
+            keyClick(Qt.Key_PageDown)
+            compare(AppState.art.kind, "hero")
+            keyClick(Qt.Key_PageUp); keyClick(Qt.Key_PageUp)
+            compare(AppState.art.kind, "logo")
+            keyClick(Qt.Key_PageDown)
+            compare(AppState.art.kind, "cover")
+            tryCompare(AppState.art, "count", 50)
+            keyClick(Qt.Key_Plus)
+            compare(p.tile, 1.25)
+
+            keyClick(Qt.Key_F2)  // X: opcje
+            tryVerify(function () { return findChild(p, "source_steamgriddb").activeFocus })
+            verify(!findChild(p, "kind_cover").visible)
+            shot("tv_opcje")
+            keyClick(Qt.Key_Escape)
+            verify(grid.activeFocus && !p.optionsOpen)
+
+            keyClick(Qt.Key_Up)  // z pierwszego rzędu do szukania
+            verify(findChild(p, "artTerm").activeFocus)
+            keyClick(Qt.Key_Backspace)
+            verify(findChild(p, "artTerm").activeFocus)
+            keyClick(Qt.Key_Escape)
+            verify(grid.activeFocus)
+            spy.target = p; spy.signalName = "closed"; spy.clear()
+            keyClick(Qt.Key_Escape)
+            compare(spy.count, 1)
+        }
+
+        function test_tv_not_found_leads_to_title_field() {
             AppState.tv = true
             var p = picker("Gra")
             tryCompare(AppState.art, "count", 50)
-            wait(300)
-            shot("tv")
-            var grid = findChild(p, "artGrid")
-            verify(grid.height > 200, "siatka ma " + grid.height)
+            AppState.art.search("awaria")
+            tryCompare(AppState.art, "count", 0)
+            keyClick(Qt.Key_Down)
+            verify(findChild(p, "artTerm").activeFocus)
         }
     }
 }
