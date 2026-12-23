@@ -25,6 +25,8 @@ FocusScope {
         flow.highlightMoveDuration = 0
         flow.currentIndex = row
         flow.highlightMoveDuration = d
+        settle.stop()  // skok to nie przewijanie: tło i logo tej gry od razu, bez migania pierwszą z listy
+        settled = current
     }
     function selectSystem(i) {
         if (i < 0 || i >= AppState.sources.count)

@@ -5,6 +5,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-7i — animowane grafiki ruszają się na liście wyboru
+
+- Zgłoszenie użytkownika 2026-12-23: przy filtrze „Animowane” okładki stały, bo ruszał się tylko zaznaczony kafelek.
+- Ruszają się wszystkie widoczne kafelki; w trakcie przewijania i poza ekranem stoją.
+- Animacja, do której serwis podaje nieruchomą miniaturę, jest pobierana w całości.
+- Animowane tła o 600 klatkach się otwierają: łączny limit pikseli 2048 Mpx zamiast 512 (czas i pamięć procesu bez zmian).
+- Lista z miniaturami zostaje do wyjścia z wyboru grafik: powrót do okładek, teł, logo albo serwisu nie wczytuje od nowa.
+- Kafelek dostaje mniejszą animację (720 px), do trzech przygotowywanych naraz; powiększenie zaczyna od niej.
+- Tryb TV: po powrocie z karty gry od razu widać tło i logo tej gry, a nie na chwilę pierwszej z listy.
+- Nie obejmuje: animacji w bibliotece i na karcie gry (7-12).
+
 ### Plan: 7-7h — dekoder obrazów startuje pewnie w kilku procesach naraz
 
 - Przyczyna niestabilnego testu w CI (#208, #210): kilka procesów naraz zakładało ten sam profil AppContainer.

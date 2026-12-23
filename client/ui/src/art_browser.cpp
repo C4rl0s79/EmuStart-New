@@ -6,7 +6,9 @@
 
 #include <QCoreApplication>
 #include <QDateTime>
+#include <QThread>
 
+#include <algorithm>
 #include <condition_variable>
 #include <fstream>
 #include <mutex>
@@ -25,6 +27,7 @@ namespace fs = std::filesystem;
 constexpr int kThumbSide = 600;
 constexpr int kFullSide = 3840;
 constexpr int kAnimatedSide = 1280;
+constexpr int kAnimatedTile = 720;  // 600 klatek: 12 s zamiast 20 s i lżejsze odtwarzanie wielu naraz
 
 QString qs(const std::string& s) {
     return QString::fromStdString(s);
@@ -144,7 +147,7 @@ QUrl url_of(const fs::path& file) {
 
 ArtBrowser::ArtBrowser(QObject* parent) : QAbstractListModel(parent) {
     pool_.setMaxThreadCount(3);
-    heavy_.setMaxThreadCount(1);
+    heavy_.setMaxThreadCount(std::clamp(QThread::idealThreadCount() / 4, 1, 3));
     full_.setMaxThreadCount(1);
 }
 
@@ -284,6 +287,8 @@ void ArtBrowser::failed(const app::ArtFail& f) {
 
 void ArtBrowser::open(const QString& gameId, const QString& title, int year) {
     restart();
+    kept_.clear();
+    picks_.clear();
     game_id_ = gameId;
     games_.clear();
     picked_.clear();
@@ -355,15 +360,24 @@ void ArtBrowser::useSource(const QString& id) {
         !std::ranges::contains(backend_->providers, *p, &app::ArtProviderClient::provider)) {
         return;
     }
+    keep();
     provider_ = *p;
     restart();
     games_.clear();
     picked_.clear();
+    if (const auto it = picks_.find(provider_); it != picks_.end()) {
+        picked_ = it->second.first;
+        games_ = it->second.second;
+        load();
+        return;
+    }
     identify();
 }
 
 void ArtBrowser::close() {
     restart();
+    kept_.clear();
+    picks_.clear();
     game_id_.clear();
     games_.clear();
     picked_.clear();
@@ -375,6 +389,7 @@ void ArtBrowser::show(const QString& kind, bool animated) {
     if (!k || (*k == kind_ && animated == animated_)) {
         return;
     }
+    keep();
     kind_ = *k;
     animated_ = animated;
     if (picked_.isEmpty()) {
@@ -382,13 +397,44 @@ void ArtBrowser::show(const QString& kind, bool animated) {
         return;
     }
     restart();
-    fetchPage(0);
+    load();
+}
+
+// Lista z miniaturami zostaje do wyjścia z wyboru grafik: powrót do rodzaju albo serwisu nie pyta od nowa.
+void ArtBrowser::keep() {
+    if (picked_.isEmpty()) {
+        return;
+    }
+    picks_[provider_] = {picked_, games_};
+    if (items_.empty()) {
+        return;
+    }
+    for (Item& i : items_) {
+        i.asked = i.failed || !i.thumb.isEmpty();  // przerwane pobieranie zacznie się znowu
+    }
+    kept_[{provider_, picked_, kind_, animated_}] = {items_, page_, more_};
+}
+
+void ArtBrowser::load() {
+    const auto it = kept_.find({provider_, picked_, kind_, animated_});
+    if (it == kept_.end()) {
+        fetchPage(0);
+        return;
+    }
+    beginResetModel();
+    items_ = it->second.items;
+    endResetModel();
+    page_ = it->second.page;
+    more_ = it->second.more;
+    emit countChanged();
+    emit changed();
 }
 
 void ArtBrowser::search(const QString& title) {
     if (client() == nullptr || title.trimmed().isEmpty()) {
         return;
     }
+    keep();
     restart();
     games_.clear();
     picked_.clear();
@@ -442,9 +488,10 @@ void ArtBrowser::setGames(const std::vector<app::ArtCandidate>& found) {
 }
 
 void ArtBrowser::pick(const QString& id) {
+    keep();
     restart();
     picked_ = id;
-    fetchPage(0);
+    load();
 }
 
 void ArtBrowser::loadMore() {
@@ -497,14 +544,14 @@ void ArtBrowser::loadThumb(int row) {
     }
     Item& item = items_[static_cast<std::size_t>(row)];
     item.asked = true;
-    // Animacja z obrazkową miniaturą pokazuje ją; bez niej kafelek dostaje całą animację.
-    const bool whole = item.art.thumb.empty();
-    const bool moving = whole && animated_;
+    // Animacja zawsze w całości: jej miniatura bywa nieruchomym obrazkiem.
+    const bool moving = animated_;
+    const bool whole = moving || item.art.thumb.empty();
     run(
         moving ? heavy_ : pool_, list_,
         [b = backend_, p = provider_, ref = whole ? item.art.ref : item.art.thumb, moving, current = list_,
          mine = list_->load()] {
-            return fetch(*b, p, ref, moving, moving ? kAnimatedSide : kThumbSide,
+            return fetch(*b, p, ref, moving, moving ? kAnimatedTile : kThumbSide,
                          [&] { return *current != mine; });
         },
         [this, row](const fs::path& file) {
@@ -524,6 +571,10 @@ void ArtBrowser::openPreview(int row) {
     if (row < 0 || row >= count()) {
         return;
     }
+    if (animated_) {  // animacja z kafelka od razu, pełna po przygotowaniu
+        preview_ = items_[static_cast<std::size_t>(row)].thumb;
+        emit previewChanged();
+    }
     run(
         full_, shown_,
         [b = backend_, p = provider_, ref = items_[static_cast<std::size_t>(row)].art.ref, moving = animated_,
@@ -532,8 +583,10 @@ void ArtBrowser::openPreview(int row) {
                          [&] { return *current != mine; });
         },
         [this](const fs::path& file) {
-            preview_ = url_of(file);
-            preview_failed_ = file.empty();
+            if (!file.empty()) {
+                preview_ = url_of(file);
+            }
+            preview_failed_ = preview_.isEmpty();
             emit previewChanged();
         });
 }

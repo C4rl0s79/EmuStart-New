@@ -319,14 +319,15 @@ FocusScope {
                     border.color: cell.current ? Theme.focusRing : Theme.surfaceRaised
                     border.width: cell.current ? Math.max(3, page.size * 0.15) : 1
                     AnimatedImage {
+                        objectName: "tile" + cell.index
                         anchors.fill: parent
                         anchors.margins: frame.border.width
                         source: cell.file
                         fillMode: Image.PreserveAspectFit
                         asynchronous: true
                         cache: false
-                        // Rusza się tylko zaznaczony kafelek i ten pod kursorem myszy.
-                        paused: !(cell.current || hover.hovered)
+                        // Ruszają się wszystkie widoczne kafelki; w trakcie przewijania i poza ekranem stoją.
+                        paused: grid.moving || cell.y + cell.height <= grid.contentY || cell.y >= grid.contentY + grid.height
                     }
                     Text {
                         anchors.centerIn: parent
@@ -351,7 +352,6 @@ FocusScope {
                     font.pixelSize: page.size * 0.85
                     textFormat: Text.PlainText
                 }
-                HoverHandler { id: hover; enabled: !AppState.tv }
                 MouseArea {
                     anchors.fill: parent
                     enabled: !AppState.tv

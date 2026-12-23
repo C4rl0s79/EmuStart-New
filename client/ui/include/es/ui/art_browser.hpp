@@ -17,7 +17,10 @@
 #include <atomic>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 namespace es::ui {
@@ -105,11 +108,18 @@ private:
         bool asked = false;
         bool failed = false;
     };
+    struct Kept {
+        std::vector<Item> items;
+        int page = 0;
+        bool more = false;
+    };
     template <class Work, class Done>
     void run(QThreadPool& pool, const std::shared_ptr<std::atomic<int>>& current, Work work, Done done);
     [[nodiscard]] const cli::app::ArtProviderClient* client() const;
     void identify();
     void restart();  // unieważnia trwające zapytania i czyści listę
+    void keep();
+    void load();
     void fetchPage(int page);
     void failed(const cli::app::ArtFail& f);
     void setGames(const std::vector<cli::app::ArtCandidate>& found);
@@ -118,6 +128,8 @@ private:
     std::shared_ptr<const Backend> backend_;
     api::ArtProvider provider_ = api::ArtProvider::steamgriddb;
     std::vector<Item> items_;
+    std::map<std::tuple<api::ArtProvider, QString, api::MediaKind, bool>, Kept> kept_;
+    std::map<api::ArtProvider, std::pair<QString, QVariantList>> picks_;  // gra wybrana w serwisie
     QString game_id_;
     cli::app::ArtGame game_;
     QString message_;

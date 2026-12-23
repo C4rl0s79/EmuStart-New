@@ -90,11 +90,27 @@ Item {
             keyClick(Qt.Key_Return)
             verify(AppState.art.animated)
             tryCompare(AppState.art, "count", 50)
+            // Na liście ruszają się wszystkie widoczne, choć fokus jest na filtrze; 0 ma nieruchomą miniaturę serwisu.
+            verify(findChild(p, "motion").activeFocus)
+            for (const name of ["tile0", "tile1"]) {
+                tryVerify(function () { var t = findChild(p, name); return t && t.frameCount === 2 })
+                var tile = findChild(p, name)
+                var frame = tile.currentFrame
+                tryVerify(function () { return tile.currentFrame !== frame }, 2000)
+            }
             p.openPreview(0)
             var full = findChild(p, "artFull")
             tryVerify(function () { return full.status === AnimatedImage.Ready && full.frameCount === 2 })
             var first = full.currentFrame
             tryVerify(function () { return full.currentFrame !== first }, 2000)
+            // Powrót do rodzaju w tym samym oknie: lista i miniatury od razu, bez pytania serwisu.
+            p.closePreview()
+            AppState.art.show("hero", true)
+            compare(AppState.art.count, 0)
+            tryCompare(AppState.art, "count", 50)
+            AppState.art.show("cover", true)
+            compare(AppState.art.count, 50)
+            tryVerify(function () { var t = findChild(p, "tile0"); return t && t.source.toString() !== "" }, 100)
             AppState.art.show("cover", false)
         }
 
