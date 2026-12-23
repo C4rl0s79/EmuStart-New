@@ -83,10 +83,12 @@ struct ArtProviderClient {
 [[nodiscard]] ArtProviderClient steamgriddb(const storage::SecretValue& key, const ArtSend& send);
 
 // Dostawcy, do których gracz ma klucz, w kolejności szukania (ADR 0020).
-// Libretro nie wymaga klucza i jest zawsze ostatni. `lists` = katalog list plików Libretro.
+// Libretro nie wymaga klucza i jest zawsze. `lists` = katalog list plików Libretro; `tgdb_reserve` = ile
+// zapytań z miesięcznej puli TheGamesDB zostawić (automat).
 [[nodiscard]] std::vector<ArtProviderClient> art_providers(const storage::SecretStore* keys,
                                                            const ArtSend& send,
-                                                           const std::filesystem::path& lists);
+                                                           const std::filesystem::path& lists,
+                                                           int tgdb_reserve = 0);
 [[nodiscard]] std::string_view art_label(api::ArtProvider provider);
 // Błąd z odpowiedzi serwisu; nullopt = 200 albo 404 (brak gry).
 [[nodiscard]] std::optional<ArtFail> art_failure(const net::NetResult<net::Response>& res);

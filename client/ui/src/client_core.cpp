@@ -737,7 +737,7 @@ bool ClientCore::startArt() {
     app::ArtSync::Options o;
     o.providers = app::art_providers(
         keys_ ? &*keys_ : nullptr, [this](const net::PublicRequest& q) { return art_api_->send(q); },
-        client_root_->data() / "libretro");
+        client_root_->data() / "libretro", 100);
     o.download = [this](const net::PublicRequest& q) { return art_files_->send(q); };
     const fs::path exe = fs::path(QCoreApplication::applicationDirPath().toStdWString()) / "es-imgdec.exe";
     o.decode = [exe](std::span<const std::uint8_t> bytes, const imgdec::DecodeRequest& request) {

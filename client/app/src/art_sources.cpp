@@ -2,6 +2,10 @@
 
 #include "es/cli/app/igdb.hpp"
 #include "es/cli/app/iidb_art.hpp"
+#include "es/cli/app/thegamesdb_art.hpp"
+#include "es/common/url.hpp"
+
+#include <boost/json.hpp>
 
 #include <algorithm>
 #include <array>
@@ -23,12 +27,31 @@ constexpr std::array kSources{
         "Serie gier oraz okładki i tła, których nie ma SteamGridDB. Potrzebne jest darmowe konto Twitch z "
         "włączonym logowaniem dwuetapowym: zarejestruj aplikację i przepisz jej dwa pola.",
         "https://dev.twitch.tv/console/apps", "Client ID", "Client Secret"},
+    ArtSource{
+        api::ArtProvider::thegamesdb, "TheGamesDB",
+        "Uzupełnia braki po pozostałych serwisach. Potrzebne jest darmowe konto; serwis ma miesięczną pulę "
+        "zapytań.",
+        "https://api.thegamesdb.net/key.php", "Klucz API", ""},
 };
 
 // Klucz trafia do nagłówka HTTP: tylko widoczne znaki ASCII.
 bool valid_key(std::string_view key) {
     return !key.empty() && key.size() <= 512 &&
            std::ranges::all_of(key, [](char c) { return c > ' ' && c < '\x7F'; });
+}
+
+// Na nieznany klucz TheGamesDB odpowiada 200, zerową pulą i zerowym czasem do jej odnowienia (sprawdzone
+// 2026-12-23).
+bool tgdb_key_known(std::string_view body) {
+    boost::system::error_code ec;
+    const auto v = boost::json::parse(body, ec);
+    const auto* o = ec ? nullptr : v.if_object();
+    const auto positive = [&](std::string_view field) {
+        const auto* n = o == nullptr ? nullptr : o->if_contains(field);
+        return n != nullptr && n->is_int64() && n->get_int64() > 0;
+    };
+    return positive("remaining_monthly_allowance") || positive("extra_allowance") ||
+           positive("allowance_refresh_timer");
 }
 
 }  // namespace
@@ -38,7 +61,8 @@ std::span<const ArtSource> art_sources() {
 }
 
 std::vector<std::string> art_key_hosts() {
-    return {"www.steamgriddb.com", "iidb-api.iisu.network", "id.twitch.tv", "api.igdb.com", "api.github.com"};
+    return {"www.steamgriddb.com", "iidb-api.iisu.network", "api.thegamesdb.net",
+            "id.twitch.tv",        "api.igdb.com",          "api.github.com"};
 }
 
 std::string art_key_name(api::ArtProvider provider) {
@@ -68,6 +92,9 @@ KeyCheck check_and_save_key(storage::SecretStore& keys, api::ArtProvider provide
     if (provider == api::ArtProvider::iidb) {
         request.url = std::string(kIidbApi) + "me/access";
         request.headers = {{"X-API-Key", std::string(key)}};
+    } else if (provider == api::ArtProvider::thegamesdb) {
+        request.url = std::string(kTgdbApi) +
+                      "v1/API/Limit?apikey=" + common::url_encode(key);  // sql-lint-allow: adres WWW
     } else {
         request.url = "https://www.steamgriddb.com/api/v2/search/autocomplete/tetris";
         request.headers = {{"Authorization", "Bearer " + std::string(key)}};
@@ -81,6 +108,9 @@ KeyCheck check_and_save_key(storage::SecretStore& keys, api::ArtProvider provide
     }
     if (res->result_int() != 200) {
         return KeyCheck::unavailable;
+    }
+    if (provider == api::ArtProvider::thegamesdb && !tgdb_key_known(res->body())) {
+        return KeyCheck::rejected;
     }
     return save();
 }
