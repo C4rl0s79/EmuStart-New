@@ -394,13 +394,20 @@ void ClientCore::mediaSlice() {
         finish(false, describe(batch.error()));
         return;
     }
-    media_pos_ += n;
-    media_done_ += n;
+    media_pos_ += batch->done;
+    media_done_ += batch->done;
     media_reported_ += batch->reported;
     media_downloaded_ += batch->downloaded;
     const std::size_t total = media_done_ + (media_queue_.size() - media_pos_);
     emit jobProgress(title, static_cast<double>(media_done_), static_cast<double>(total),
                      QStringLiteral("items"), true);
+    if (batch->limited) {
+        if (batch->downloaded > 0) {
+            publishLibrary(true);  // pobrane okładki widać od razu, nie dopiero po całości
+        }
+        QTimer::singleShot(std::chrono::seconds(5), this, &ClientCore::mediaSlice);
+        return;
+    }
     if (media_pos_ < media_queue_.size()) {
         QTimer::singleShot(0, this, &ClientCore::mediaSlice);
         return;

@@ -106,6 +106,11 @@ ClientResult<MediaSync::Batch> MediaSync::fetch(std::span<const api::MediaPlanIt
             if (!img) {
                 return std::unexpected(std::move(img.error()));
             }
+            if (img->result() == http::status::too_many_requests) {
+                batch.limited = true;
+                break;
+            }
+            ++batch.done;
             const std::string etag(img->base()[http::field::etag]);
             const bool ok =
                 img->result_int() == 200 && etag == "\"" + crypto::to_hex(crypto::sha256(img->body())) + "\"";
@@ -116,6 +121,8 @@ ClientResult<MediaSync::Batch> MediaSync::fetch(std::span<const api::MediaPlanIt
                 return fail(ClientErrc::storage, "grafiki: zapis pliku nie powiódł się");
             }
             ++batch.downloaded;
+        } else {
+            ++batch.done;
         }
         const auto sha = crypto::sha256_from_hex(item.sha256);
         auto s = db_->prepare(
@@ -171,6 +178,9 @@ ClientResult<std::size_t> MediaSync::sync(const Progress& progress) {
         auto batch = fetch(*items);
         if (!batch) {
             return std::unexpected(std::move(batch.error()));
+        }
+        if (batch->limited) {
+            return fail(ClientErrc::rate_limited, "grafiki: serwer ogranicza liczbę zapytań");
         }
         fetched += batch->downloaded;
         done += items->size();

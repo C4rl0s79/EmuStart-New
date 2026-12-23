@@ -5,6 +5,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: grafiki powyżej limitu serwera (2026-12-23)
+
+Zgłoszenie użytkownika: po połączeniu na nowo 211 gier GOG bez okładki. Serwer wydaje urządzeniu 600 grafik na minutę
+(`openapi.yaml`), a klient brał odmowę 429 za brak grafiki i kończył bez komunikatu po ok. 1200 z 1986.
+
+- Klient: 429 przerywa porcję; pobrane grafiki są widoczne od razu, po 5 s klient wraca do odrzuconej pozycji.
+- Bez zmian: limit serwera, API, pomijanie grafik, których serwer naprawdę nie ma.
+
 ### Plan: połączenie klienta z serwerem od nowa (2026-12-23)
 
 Zgłoszenie użytkownika: „Klucz serwera nie zgadza się z kodem rejestracji” i brak miejsca na nowy link. Klient pamięta poprzedni
