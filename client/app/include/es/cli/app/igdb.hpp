@@ -62,7 +62,7 @@ void drop_ancestors(std::vector<std::string>& names, const std::vector<std::stri
 // Numer platformy w IGDB; nullopt = platformy nie ma na liście, więc nie rozstrzyga ona dopasowania.
 [[nodiscard]] std::optional<int> igdb_platform(std::string_view system);
 
-// Serie paczki gier (najlepiej do 50). Błąd = nic nie wiadomo o żadnej z nich, nigdy „brak serii”.
+// Serie paczki gier (najlepiej do 100). Błąd = nic nie wiadomo o żadnej z nich, nigdy „brak serii”.
 [[nodiscard]] std::expected<SeriesFound, ArtFail> find_series(const IgdbQuery& query,
                                                               const std::vector<SeriesGame>& games);
 
