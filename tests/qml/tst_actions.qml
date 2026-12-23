@@ -453,6 +453,28 @@ Item {
             grabImage(host).save(Samples.shotDir() + "/gra_pulpit.png")
         }
 
+        function test_rom_version_picked_with_one_press() {
+            var v = {gameId: "gog:5", package: "rom:7", state: "none", description: "", version: "(Europe)", versionChoice: "7",
+                     versions: [{key: "7", label: "(Europe)"}, {key: "8", label: "(USA) (Rev 1)"}, {key: "9", label: "(Japan) (Demo)"}]}
+            var page = details(v, false)
+            compare(findChild(page, "fact_Wersja").text, "Wersja: (Europe)")
+            more(page, "version")
+            tryVerify(function () { var m = findChild(page, "versionMenu"); return m && m.activeFocus })
+            var m = findChild(page, "versionMenu")
+            compare(m.items.map(function (i) { return i.label }), ["Automatycznie", "(Europe)", "(USA) (Rev 1)", "(Japan) (Demo)"])
+            compare(m.current, 1)  // zaznaczona wybrana
+            if (Samples.shotDir() !== "") { wait(300); grabImage(host).save(Samples.shotDir() + "/gra_wersje.png") }
+            spy.target = page; spy.signalName = "chooseVersion"; spy.clear()
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Return)
+            compare(spy.count, 1)
+            compare(spy.signalArguments[0][0], "8")
+            tryVerify(function () { return findChild(page, "versionMenu") === null })
+            // Jedna wersja = nie ma czego wybierać.
+            verify(!hasMore(details({gameId: "gog:5", package: "rom:7", state: "none", description: "", version: "(Europe)",
+                                     versions: [v.versions[0]]}, false), "version"))
+        }
+
         function test_variant_dialog_title_and_confirm() {
             var page = details({gameId: "gog:5", package: "gog:7", state: "installed", description: "",
                                 launchTasks: [{key: "play", label: "Gra"}, {key: "setup", label: "Konfiguracja"}],

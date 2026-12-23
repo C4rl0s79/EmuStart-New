@@ -26,6 +26,7 @@
 #include "es/srv/emu/release_verifier.hpp"
 #include "es/srv/emu/rom_indexer.hpp"
 #include "es/srv/emu/rom_package.hpp"
+#include "es/srv/emu/rom_rules.hpp"
 #include "es/srv/gog/gog_api.hpp"
 #include "es/srv/gog/gog_auth.hpp"
 #include "es/srv/gog/gog_ingest.hpp"
@@ -109,6 +110,7 @@ struct InBackground {
     }
 };
 
+constexpr std::string_view kRomRulesKey = "roms.rules_rev";
 constexpr std::int64_t kGcIntervalMs = 24LL * 60 * 60 * 1000;
 constexpr std::ptrdiff_t kConcurrentHashes = 2;
 constexpr int kRomRequestPriority = 100;  // klient czeka na grę
@@ -368,7 +370,10 @@ struct Server::Impl {
               opt.schedule_maintenance
                   ? std::vector<app::ScheduleEntry>{{api::ServerJobKind::gc, "", kGcIntervalMs, 0},
                                                     {api::ServerJobKind::gog_verify, "", kGcIntervalMs, 0},
-                                                    {api::ServerJobKind::emu_check, "", kGcIntervalMs, 0}}
+                                                    {api::ServerJobKind::emu_check, "", kGcIntervalMs, 0},
+                                                    // shortcut: jeden termin dla wszystkich folderów, osobny
+                                                    // gdy panel pozwoli ustawić `scan_interval_h`
+                                                    {api::ServerJobKind::rom_index, "", kGcIntervalMs, 0}}
                   : std::vector<app::ScheduleEntry>{},  // raz na dobę
               static_cast<std::uint64_t>(system_now())),
           job_tick(opt.job_tick) {
@@ -932,6 +937,19 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
     if (auto recovered = infra::JobStore(*db).recover_running(options.now ? options.now() : system_now());
         !recovered) {
         return std::unexpected("zadania: " + recovered.error().message);
+    }
+
+    if (options.schedule_maintenance) {
+        // Nowe reguły rozpoznawania: pliki już są, więc bez skanu gry z nich nie pojawiłyby się do jutra.
+        infra::SettingsStore settings(*db);
+        const auto scanned = settings.text(kRomRulesKey);
+        const std::string rules = std::to_string(emu::kRomRulesRev);
+        const std::int64_t at = options.now ? options.now() : system_now();
+        if (!scanned || (*scanned != rules &&
+                         (!infra::JobStore(*db).enqueue(api::ServerJobKind::rom_index, "", 0, at, at) ||
+                          !settings.set_text(kRomRulesKey, rules)))) {
+            return std::unexpected("baza: skan ROM-ów po zmianie reguł");
+        }
     }
 
     auto impl = std::make_unique<Impl>(cfg, options, std::move(*db), std::move(*secrets), std::move(*tls),

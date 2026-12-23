@@ -162,6 +162,42 @@ TEST_CASE("Serwer: przerwane zadanie wraca do kolejki, watek w tle wykonuje gc i
     CHECK(st->column_int(0) >= 1);
 }
 
+TEST_CASE("Serwer 6b-19: skan ROM-ow po zmianie regul rozpoznawania", "[fast][server]") {
+    const Dir dir;
+    const auto count = [&dir](es::db::Sql sql) {
+        auto db = infra::Database::open(dir.path / "server.sqlite").value();
+        return db.query_text(sql).value();
+    };
+    const auto start_and_stop = [&dir] {
+        auto s = Server::start(config_for(dir), fast());
+        REQUIRE(s.has_value());
+        (*s)->stop();
+    };
+    constexpr es::db::Sql rules{"SELECT value FROM settings WHERE key = 'roms.rules_rev'"};
+    start_and_stop();
+    const auto current = count(rules);
+    CHECK(current.has_value());
+    CHECK(count("SELECT count(*) > 0 FROM jobs WHERE kind = 'rom_index'") == std::optional<std::string>("1"));
+    {
+        auto db = infra::Database::open(dir.path / "server.sqlite").value();
+        // Skan zakończony przed chwilą: sam termin dobowy nic by nie dodał.
+        REQUIRE(
+            db.execute(
+                  "UPDATE jobs SET state = 'completed', updated_at = 9000000000000 WHERE kind = 'rom_index'")
+                .has_value());
+    }
+    const auto before = count("SELECT count(*) FROM jobs WHERE kind = 'rom_index'");
+    start_and_stop();
+    CHECK(count("SELECT count(*) FROM jobs WHERE kind = 'rom_index'") == before);
+    {
+        auto db = infra::Database::open(dir.path / "server.sqlite").value();
+        REQUIRE(db.execute("UPDATE settings SET value = '0' WHERE key = 'roms.rules_rev'").has_value());
+    }
+    start_and_stop();
+    CHECK(count("SELECT count(*) FROM jobs WHERE kind = 'rom_index'") != before);
+    CHECK(count(rules) == current);
+}
+
 TEST_CASE("Serwer 5d-20: baza wczytana przed zadaniami i panelem - komunikat w oknie serwera",
           "[fast][server]") {
     const Dir dir;

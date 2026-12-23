@@ -230,16 +230,19 @@ TEST_CASE("6b-13: gra z ROM-u bez serwera, nowa rewizja w kolekcji, usuniecie ob
         CHECK(c.actions.view("gog:99").error().code == app::ClientErrc::network);
     }
     SECTION("wybor konta ma pierwszenstwo, odinstalowanie usuwa obie wersje") {
-        {
-            auto db = open_server_db(f);
-            REQUIRE(es::srv::emu::set_game_variant_choice(db, 1, 1, std::stoll(newer)).has_value());
-        }
+        REQUIRE(v->details.variants.size() == 2);
+        CHECK_FALSE(v->details.variant_choice.has_value());
+        REQUIRE_OK(c.actions.choose_variant(key, std::stoll(newer)));
+        CHECK(c.actions.choose_variant(key, 999).error().code == app::ClientErrc::protocol);
         v = c.actions.view(key);
         REQUIRE_OK(v);
+        CHECK(v->details.variant_choice == std::stoll(newer));
         CHECK(v->state == app::PackageState::none);
         REQUIRE_OK(c.actions.install(*v));
         CHECK(fs::exists(root / app::rom_dir("roms", first)));
         CHECK(fs::exists(root / app::rom_dir("roms", *v->runtime)));
+        REQUIRE_OK(c.actions.choose_variant(key, std::nullopt));
+        CHECK_FALSE(c.actions.view(key)->details.variant_choice.has_value());
         REQUIRE_OK(c.actions.uninstall(*v));
         CHECK_FALSE(fs::exists(root / app::rom_dir("roms", first)));
         CHECK_FALSE(fs::exists(root / app::rom_dir("roms", *v->runtime)));

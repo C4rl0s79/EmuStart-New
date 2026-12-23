@@ -75,6 +75,7 @@ public slots:
     void chooseExtras(const QString& gameId, const QStringList& skipped);
     void chooseDlcs(const QString& gameId, const QStringList& dlcs);
     void chooseTask(const QString& gameId, const QString& key);
+    void chooseVersion(const QString& gameId, const QString& key);
     void repair(const QString& gameId);
     void play(const QString& gameId);
     // Okno odinstalowania: gra (gdy `removeGame`) i wybrane pliki extras; reszta extras zostaje.

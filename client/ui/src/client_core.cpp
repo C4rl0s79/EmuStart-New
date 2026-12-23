@@ -1093,6 +1093,29 @@ void ClientCore::openGame(const QString& gameId) {
     }
     m.insert(QStringLiteral("launchTasks"), tasks);
     m.insert(QStringLiteral("selectedTask"), qs(v->selected_task));
+    // Wersje gry z ROM-u: klucz wyboru, nazwa; `versionChoice` = wybór na koncie ("" = domyślna serwera).
+    // Nazwa bez powtarzania tytułu („(Europe) (Rev 1)”), chyba że wersja nazywa się inaczej niż pierwsza.
+    const auto tags_at = [](const std::string& name) { return name.find_first_of("(["); };
+    const auto label = [&](const std::string& name) {
+        const std::string& first = v->details.variants.front().name;
+        const std::size_t at = tags_at(name);
+        const bool same = at != std::string::npos && at > 0 && tags_at(first) == at &&
+                          name.compare(0, at, first, 0, at) == 0;
+        return qs(same ? name.substr(at) : name);
+    };
+    QVariantList versions;
+    for (const api::RomVariant& r : v->details.variants) {
+        QVariantMap e;
+        e.insert(QStringLiteral("key"), QString::number(r.id));
+        e.insert(QStringLiteral("label"), label(r.name));
+        versions.append(e);
+        if (v->runtime && v->runtime->variant_id == r.id) {
+            m.insert(QStringLiteral("version"), label(r.name));
+        }
+    }
+    m.insert(QStringLiteral("versions"), versions);
+    m.insert(QStringLiteral("versionChoice"),
+             v->details.variant_choice ? QString::number(*v->details.variant_choice) : QString());
     emit gameLoaded(m);
 }
 
@@ -1182,6 +1205,19 @@ void ClientCore::chooseTask(const QString& gameId, const QString& key) {
         return;
     }
     if (auto r = actions_->choose_task(*v, key.toStdString()); !r) {
+        emit jobFinished(false, describe(r.error()));
+        return;
+    }
+    openGame(gameId);
+}
+
+void ClientCore::chooseVersion(const QString& gameId, const QString& key) {
+    if (!actions_) {
+        emit jobFinished(false, QStringLiteral("Brak połączenia z serwerem."));
+        return;
+    }
+    const auto id = key.isEmpty() ? std::nullopt : std::optional<std::int64_t>(key.toLongLong());
+    if (auto r = actions_->choose_variant(gameId.toStdString(), id); !r) {
         emit jobFinished(false, describe(r.error()));
         return;
     }

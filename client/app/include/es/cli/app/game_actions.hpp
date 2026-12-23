@@ -112,6 +112,11 @@ public:
     // plików; wynik dla gracza przez `options.notice`. Uszkodzonych plików nie pobiera ponownie.
     [[nodiscard]] ClientResult<void> repair(const GameView& game, const InstallOptions& options = {});
     // Zapisuje wybrany wariant zadania startowego per gra w bazie klienta (5c-42).
+    // Wersja gry z ROM-u wybrana na koncie; nullopt = domyślna serwera.
+    [[nodiscard]] ClientResult<void> choose_variant(const std::string& game_id,
+                                                    std::optional<std::int64_t> variant) {
+        return provisioner_->choose_variant(game_id, variant);
+    }
     [[nodiscard]] ClientResult<void> choose_task(const GameView& game, const std::string& key);
     // Zadanie główne (lub wybrany wariant z bazy); czeka na koniec gry, potem wysyła sesje. Gra z ROM-u:
     // najpierw brakujące BIOS-y, emulator i rdzeń.
