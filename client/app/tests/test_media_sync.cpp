@@ -157,23 +157,22 @@ TEST_CASE("MediaSync: plan i fetch porcjami daja to samo co sync", "[fast][clien
 
 TEST_CASE("MediaSync: limit serwera konczy porcje przed odrzucona grafika, bez pomijania",
           "[fast][client][media]") {
-    // Zegar serwera stoi: zmiana minuty w trakcie zerowałaby limit i podwajała liczbę zapytań (CI z ASan: 60
-    // s).
+    // Zegar serwera stoi: zmiana minuty w trakcie zerowałaby limit.
     const auto start = std::chrono::duration_cast<std::chrono::milliseconds>(
                            std::chrono::system_clock::now().time_since_epoch())
                            .count();
-    Fixture f([start] { return start; });
+    Fixture f([start] { return start; }, 5);
     app::Session session(enrolled(f), quick());
     es::db::Database cdb = infra::open_client_db(f.dir.path / "client.sqlite").value();
     app::MediaSync sync(session, cdb, f.dir.path / "client-images");
-    // Nieznana grafika (404) też liczy się do limitu 600 na minutę.
+    // Nieznana grafika (404) też liczy się do limitu.
     api::MediaPlanItem item;
     item.game_id = "gog:7";
     item.kind = api::MediaKind::cover;
     item.sha256 = std::string(64, 'a');
-    const std::vector<api::MediaPlanItem> items(602, item);
+    const std::vector<api::MediaPlanItem> items(7, item);
     const auto b = sync.fetch(items).value();
     CHECK(b.limited);
-    CHECK(b.done == 600);
+    CHECK(b.done == 5);
     CHECK(b.reported == 0);
 }

@@ -12,7 +12,12 @@ meta(key TEXT PK, value TEXT) WITHOUT ROWID            -- library_rev, server_id
 library(game_id TEXT PK, source TEXT, system_id TEXT NULL, title, sort_title, year,
         cover_sha256 BLOB, flags INTEGER,              -- bitmaska GameFlag
         rev INTEGER)                                   IDX(sort_title), IDX(system_id, sort_title)
-media_choice(game_id TEXT, kind TEXT, sha256 BLOB, PK(game_id, kind)) WITHOUT ROWID   -- wybory konta (/me/media-choices)
+art_choice(target TEXT, kind TEXT, animated, manual, provider TEXT, ref TEXT, pending,
+           PK(target, kind, animated, manual)) WITHOUT ROWID          -- kopia /me/art-choices; pending = jeszcze niewysłane
+art_image(provider TEXT, ref TEXT, sha256 TEXT NULL, retry_at, PK(provider, ref)) WITHOUT ROWID
+                                                       -- plik `data/images/<sha256>`; NULL = nieudane, ponów po retry_at (ms)
+art_search(target TEXT, provider TEXT, provider_game TEXT NULL, title TEXT, retry_at, PK(target, provider)) WITHOUT ROWID
+                                                       -- wynik szukania; NULL = dostawca nie ma gry, ponów po 30 dniach
 packages_installed(package_id TEXT PK, kind TEXT,      -- PackageKind
                    game_id NULL, rel_dir TEXT,         -- względem <root>, np. games/<dir>, emulators/<id>/<kanał>
                    index_sha256 BLOB, install_manifest_sha256 BLOB, selection_json TEXT,
@@ -63,6 +68,9 @@ update_schedule(id INTEGER PK CHECK(id=1), next_check_at INTEGER, last_result TE
 client_update(id INTEGER PK CHECK(id=1), installed_version TEXT, pending_version TEXT NULL,
               state TEXT, backup_rel TEXT NULL, updated_at)            -- ADR 0015
 ```
+
+Zmiany w rewizji 2026-12-23 (7-5, migracja 3 `grafiki_dostawcow`): `art_choice`, `art_image`, `art_search` zamiast pustej
+`media_choice`; `meta.art_rev` to ostatni odebrany numer z `/me/art-choices`.
 
 Zmiany w rewizji 2026-12-15 (5c-29, migracja 2 `klucze_gier`):
 - `game_id` w `library`, `media_choice`, `runtime_bindings`, `save_locations`, `play_sessions` i `images` to klucz

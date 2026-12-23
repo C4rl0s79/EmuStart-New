@@ -5,6 +5,21 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-5 — brakujące grafiki ze SteamGridDB
+
+Z EmustartNXT (`art_sources.py`) przeniesione: wyszukiwanie po tytule, wymiary okładek, usuwanie tagów i przestawianie przedimków. Nie
+przeniesione: próg podobieństwa 0,8, bo mylił części serii. Tytuł musi być ten sam po ujednoliceniu, a rok (gdy znany) zgodny do 2 lat;
+kilka gier o tym samym tytule bez roku = brak wyboru. Gry Steam są rozpoznawane po numerze.
+
+- Klient po zapisaniu klucza szuka brakujących okładek, teł i logo, po jednym zapytaniu, po grafikach sklepu i emulatorach. Grafika
+  sklepu zostaje. Postęp jest na pasku zadań, praca wznawia się po przerwaniu, limit dostawcy jest przestrzegany.
+- Wybór trafia na serwer, więc drugi komputer pobiera te same pliki bez klucza i bez szukania. Plik przechodzi przez `es-imgdec`.
+- Brak wyniku jest pamiętany 30 dni, nieudane pobranie dzień. Migracja 3 bazy klienta.
+- Po przeglądzie bezpieczeństwa: usunięcie klucza od razu kończy pracę z nim, awaria serwisu nie blokuje plików na dobę, cała odpowiedź
+  ma limit czasu, a błędy są w `data/logs/grafiki.log`.
+- Nie obejmuje: animacji i ręcznego wyboru w oknie gry (7-11), kolejnych dostawców (7-6…7-9), szukania według platformy (SteamGridDB jej
+  nie podaje, więc gra o identycznym tytule z innej platformy może dostać jej grafikę).
+
 ### Plan: 7-4 — klucze API na komputerze gracza
 
 EmustartNXT trzymał klucze w `config.json` na serwerze jako zwykły tekst; to nie jest przenoszone.

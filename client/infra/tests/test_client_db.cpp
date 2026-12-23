@@ -91,13 +91,13 @@ TEST_CASE("Baza klienta: forget czysci biblioteke i rev poprzedniego serwera", "
     REQUIRE(cache.rev().value() == 40);
     REQUIRE(db.execute("INSERT INTO images(game_id, kind, sha256) VALUES('gog:6', 'logo', zeroblob(32))")
                 .has_value());
-    REQUIRE(db.execute("INSERT INTO media_choice(game_id, kind) VALUES('gog:6', 'logo')").has_value());
+    REQUIRE(db.execute("INSERT INTO art_choice VALUES('gog:6', 'logo', 0, 0, 'iidb', 'x', 0)").has_value());
     REQUIRE(cache.forget().has_value());
     CHECK_FALSE(cache.rev().value().has_value());
     CHECK(cache.count().value() == 0);
     // Grafiki i wybory poprzedniego serwera znikają; nowy serwer przysyła własne.
     for (const es::db::Sql sql :
-         {es::db::Sql("SELECT COUNT(*) FROM images"), es::db::Sql("SELECT COUNT(*) FROM media_choice")}) {
+         {es::db::Sql("SELECT COUNT(*) FROM images"), es::db::Sql("SELECT COUNT(*) FROM art_choice")}) {
         auto s = db.prepare(sql);
         REQUIRE(s.has_value());
         REQUIRE(s->step().value());

@@ -395,6 +395,7 @@ struct Server::Impl {
                 const net::PublicRequest& r) { return client->send(r); },
             [this] { return now(); });
         dispatcher->set_portal(portal.get());
+        dispatcher->set_media_limit(opt.media_per_minute);
         rom_packager = std::make_unique<emu::RomPackager>(db, content);
         dispatcher->set_rom_packages(
             [this](std::int64_t variant) -> std::expected<emu::RomState, std::string> {

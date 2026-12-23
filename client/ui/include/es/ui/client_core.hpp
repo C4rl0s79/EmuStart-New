@@ -6,6 +6,7 @@
 
 #include "es/api/dto.hpp"
 #include "es/cli/app/art_sources.hpp"
+#include "es/cli/app/art_sync.hpp"
 #include "es/cli/app/device_approvals.hpp"
 #include "es/cli/app/game_actions.hpp"
 #include "es/cli/app/gog_elevated.hpp"
@@ -116,6 +117,13 @@ private:
     void publishInstalled();
     void syncMedia();
     void mediaSlice();
+    // Grafiki od dostawców (7-5): po grafikach sklepu i emulatorach, po jednym zapytaniu na przebieg pętli.
+    void syncArt();
+    void restartArt();
+    void artFailed(const std::string& message);
+    [[nodiscard]] bool startArt();
+    void artSlice();
+    [[nodiscard]] std::map<std::string, std::string> pictures(api::MediaKind kind);
     void queueLogos(const std::vector<api::LibraryItem>& items);
     void logoSlice();
     void startRuntime();
@@ -150,6 +158,10 @@ private:
     int media_rounds_ = 0;
     bool media_running_ = false;
     bool media_resynced_ = false;
+    std::unique_ptr<net::PublicHttpsClient> art_api_;
+    std::unique_ptr<net::PublicHttpsClient> art_files_;
+    std::unique_ptr<cli::app::ArtSync> art_;
+    QTimer* art_timer_ = nullptr;
     // Logo platform z biblioteki, po jednym na przebieg pętli zdarzeń; błąd kończy do następnej biblioteki.
     std::vector<const cli::app::SystemLogo*> logo_queue_;
     QHash<QString, QString> logos_;

@@ -360,7 +360,8 @@ NetResult<http::response<Body>> hop(Shared& s, const PublicHttpsOptions& o, cons
                     co_return;
                 }
                 beast::flat_buffer buffer;
-                const auto rec = co_await detail::read_response(stream, buffer, parser, o.timeout);
+                const auto rec =
+                    co_await detail::read_response(stream, buffer, parser, o.timeout, o.total_timeout);
                 if (rec) {
                     result = rec == http::error::body_limit ? fail(NetErrc::too_large, "odpowiedź za duża")
                              : rec == beast::error::timeout

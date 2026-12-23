@@ -627,7 +627,7 @@ paths:
       description: |
         Serwer pamięta tylko, który zasób dostawcy jest wybrany; plików i kluczy API nie ma. Klient pobiera plik sam: adres składa z
         wbudowanego szablonu dostawcy i `ref`. Wybór ręczny konta (`manual`) jest ważniejszy od wspólnego automatycznego.
-        Odpowiedź ma ≤ 2000 zmian od najstarszej; `more` = pytać dalej z `since` równym `rev`.
+        Odpowiedź ma ≤ 1000 zmian od najstarszej; `more` = pytać dalej z `since` równym `rev`.
       x-es-requires: {auth: bearer}
       x-es-errors: [unauthorized, bad_request, validation_failed, rate_limited]
       parameters:
@@ -2397,7 +2397,7 @@ components:
       properties:
         items:
           type: array
-          maxItems: 2000
+          maxItems: 1000
           items: {$ref: '#/components/schemas/ArtChoice'}
         rev: {type: integer, format: int64, minimum: 0}
         more: {type: boolean}

@@ -52,13 +52,14 @@ struct Fixture {
     std::unique_ptr<es::srv::main::Server> server;
     std::optional<ipc::PipeClient> admin;
 
-    explicit Fixture(std::function<std::int64_t()> now = {}) {
+    explicit Fixture(std::function<std::int64_t()> now = {}, int media_per_minute = 600) {
         es::srv::main::ServerConfig cfg;
         cfg.data_dir = dir.path / "server";
         cfg.hosts = {"127.0.0.1"};
         cfg.private_listeners = {{"127.0.0.1", 0}};
         es::srv::main::ServerOptions o;
         o.test_hashing = true;
+        o.media_per_minute = media_per_minute;
         o.schedule_maintenance = false;  // fikstura pisze do magazynu poza zadaniami (5c-31)
         o.now = std::move(now);          // puste = zegar systemowy
         o.admin_pipe = pipe;

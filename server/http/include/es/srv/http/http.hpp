@@ -108,6 +108,7 @@ public:
     [[nodiscard]] const ServerIdentity& identity() const noexcept { return identity_; }
     // Dopuszczalne nazwy po (prze)ładowaniu konfiguracji; tylko gdy żaden `TlsServer` nie działa.
     void set_hosts(std::vector<std::string> hosts) { identity_.hosts = std::move(hosts); }
+    void set_media_limit(int per_minute) noexcept { media_per_minute_ = per_minute; }  // testy
     // Strona serwera (6b-16); bez niej żądania spoza `/api/` dostają 404.
     void set_portal(WebPortal* portal) noexcept { portal_ = portal; }
     [[nodiscard]] const WebPortal* portal() const noexcept { return portal_; }
@@ -125,6 +126,7 @@ private:
     app::MediaService* media_;
     app::PackageService* packages_;
     // Limity na urządzenie (openapi `x-es-rate-limit`), okno minutowe: `getMedia` ≤ 600, `checkUpdates` ≤ 12.
+    int media_per_minute_ = 600;
     std::map<app::Id, std::pair<std::int64_t, int>> media_rate_;
     std::map<app::Id, std::pair<std::int64_t, int>> updates_rate_;
     ServerIdentity identity_;

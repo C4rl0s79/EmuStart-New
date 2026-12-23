@@ -468,7 +468,7 @@ struct DeviceMediaReport {
 };
 
 // ------------------------------------------------------------------------- wybór grafik (ADR 0020, Etap 7)
-inline constexpr std::size_t kMaxArtChoices = 2000;      // ArtChoicePage.items
+inline constexpr std::size_t kMaxArtChoices = 1000;      // ArtChoicePage.items
 inline constexpr std::size_t kMaxArtChoiceReport = 500;  // ArtChoiceReport.items
 
 // Która grafika u dostawcy jest wybrana. Serwer nie zna jej treści ani adresu: `ref` to identyfikator zasobu,
@@ -484,6 +484,9 @@ struct ArtChoice {
     friend bool operator==(const ArtChoice&, const ArtChoice&) = default;
 };
 
+// `ref` grafiki u dostawcy. Nazwy plików Libretro mają spacje i znaki spoza ASCII; odpada wszystko, co
+// mogłoby zmienić adres.
+[[nodiscard]] bool valid_art_ref(std::string_view s) noexcept;
 struct ArtChoicePage {
     std::vector<ArtChoice> items;  // zmiany po `since`, od najstarszej
     std::int64_t rev = 0;          // następne `since`

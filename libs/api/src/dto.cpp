@@ -1870,15 +1870,6 @@ bool valid_art_target(std::string_view s) noexcept {
     return s.starts_with("sys:") ? valid_system_id(s.substr(4)) : valid_game_key(s);
 }
 
-// Nazwy plików Libretro mają spacje i znaki spoza ASCII; odpada wszystko, co mogłoby zmienić adres.
-bool valid_art_ref(std::string_view s) noexcept {
-    return !s.empty() && s.size() <= 512 && !s.starts_with('/') && s.find("..") == std::string_view::npos &&
-           std::ranges::none_of(s, [](char c) {
-               const auto u = static_cast<unsigned char>(c);
-               return u < 0x20U || u == 0x7FU || c == '\\' || c == '?' || c == '#' || c == '%' || c == ':';
-           });
-}
-
 ArtChoice read_art_choice(const json::value& v, const std::string& ptr) {
     Scope o(v, ptr, {"target", "kind", "animated", "provider", "ref", "manual"});
     ArtChoice out;
@@ -1917,6 +1908,14 @@ json::array art_choices_value(const std::vector<ArtChoice>& items) {
 }
 
 }  // namespace
+
+bool valid_art_ref(std::string_view s) noexcept {
+    return !s.empty() && s.size() <= 512 && !s.starts_with('/') && s.find("..") == std::string_view::npos &&
+           std::ranges::none_of(s, [](char c) {
+               const auto u = static_cast<unsigned char>(c);
+               return u < 0x20U || u == 0x7FU || c == '\\' || c == '?' || c == '#' || c == '%' || c == ':';
+           });
+}
 
 ParseResult<ArtChoicePage> parse_art_choice_page(std::string_view body) noexcept {
     return parse_dto<ArtChoicePage>(body, kMaxResponseBody, [](const json::value& v) {

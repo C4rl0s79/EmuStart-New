@@ -1,0 +1,59 @@
+#pragma once
+
+// Dostawca grafik widziany przez klienta (7-5, ADR 0020): rozpoznanie gry i lista grafik danego rodzaju,
+// zawsze jedno zapytanie na wywołanie, żeby polecenia gracza wchodziły między nie. Widoki nie znają
+// dostawców.
+
+#include "es/api/dto.hpp"
+#include "es/cli/app/art_sources.hpp"
+
+#include <chrono>
+#include <expected>
+#include <functional>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace es::cli::app {
+
+// Tytuł do porównań: bez tagów w nawiasach, znaków i akcentów, przedimek z końca na początek, liczby rzymskie
+// jako arabskie („Legend of Zelda, The - Part III (USA)” → „thelegendofzeldapart3”).
+[[nodiscard]] std::string title_key(std::string_view title);
+
+struct ArtGame {
+    std::string title;
+    std::optional<int> year;
+    std::string steam_app;  // numer w Steam: dopasowanie bez porównywania tytułów
+};
+struct ArtCandidate {
+    std::string id;  // numer gry u dostawcy
+    std::string title;
+    std::optional<int> year;
+};
+// Pewne dopasowanie: ten sam tytuł, a rok (gdy znany) różny najwyżej o 2. Kilka gier o tym samym tytule bez
+// rozstrzygającego roku (remake) = brak wyboru, nigdy zgadywanie.
+[[nodiscard]] std::optional<std::string> pick_game(const ArtGame& game,
+                                                   const std::vector<ArtCandidate>& found);
+
+struct ArtFail {
+    enum class Why { rejected, limited, unavailable } why = Why::unavailable;
+    std::chrono::seconds retry_after{60};  // `limited`
+};
+
+struct ArtProviderClient {
+    api::ArtProvider provider = api::ArtProvider::steamgriddb;
+    // Numer gry u dostawcy; nullopt = dostawca jej nie ma albo dopasowanie nie jest pewne.
+    std::function<std::expected<std::optional<std::string>, ArtFail>(const ArtGame&)> identify;
+    // Grafiki statyczne od najlepszej (`ref` do `art_url`).
+    std::function<std::expected<std::vector<std::string>, ArtFail>(const std::string& id, api::MediaKind)>
+        art;
+};
+
+[[nodiscard]] ArtProviderClient steamgriddb(const storage::SecretValue& key, const ArtSend& send);
+
+// Adres pliku u dostawcy; nullopt = tego dostawcy ta wersja programu jeszcze nie obsługuje.
+[[nodiscard]] std::optional<std::string> art_url(api::ArtProvider provider, std::string_view ref);
+[[nodiscard]] std::vector<std::string> art_file_hosts();
+
+}  // namespace es::cli::app

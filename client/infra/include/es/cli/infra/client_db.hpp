@@ -23,6 +23,7 @@ inline constexpr std::int64_t kClientApplicationId = 0x45534331;  // „ESC1”
 [[nodiscard]] std::span<const db::Migration> client_migrations() noexcept;
 [[nodiscard]] std::string client_schema_0001_script();
 [[nodiscard]] std::string client_schema_0002_script();
+[[nodiscard]] std::string client_schema_0003_script();
 
 // Otwiera i migruje `file` (WAL, klucze obce).
 [[nodiscard]] db::DbResult<db::Database> open_client_db(const std::filesystem::path& file);
@@ -37,7 +38,7 @@ public:
     [[nodiscard]] db::DbResult<void> apply(const api::LibraryPage& page, bool clear_first);
     // Biblioteka innego serwera (nowa rejestracja urządzenia): pusta, bez `rev` — następna synchronizacja to
     // pełna migawka. Bez tego `since` starego serwera mieści się w dzienniku nowego i zostają stare gry.
-    // Czyści też grafiki i wybory poprzedniego serwera (`images`, `media_choice`, `runtime_bindings`,
+    // Czyści też grafiki i wybory poprzedniego serwera (`images`, `art_choice`, `runtime_bindings`,
     // `save_locations`); instalacje (`packages_installed`, klucz: pakiet) zostają.
     [[nodiscard]] db::DbResult<void> forget();
     // `rev` ostatniej zakończonej synchronizacji; nullopt = jeszcze żadnej.

@@ -26,6 +26,7 @@ struct PublicHttpsOptions {
     // Dokładna nazwa ("api.gog.com") albo poddomeny ("*.gog-cdn.com"; sama domena nie pasuje).
     std::vector<std::string> allowed_hosts;
     std::chrono::milliseconds timeout{30'000};  // na jeden skok do wysłania żądania; potem cisza w odpowiedzi
+    std::chrono::milliseconds total_timeout{0};  // cała odpowiedź razem; 0 = tylko limit ciszy (duże pliki)
     std::size_t max_response_bytes = std::size_t{16} << 20U;
     int max_redirects = 3;
     std::chrono::milliseconds min_interval{0};  // odstęp między startami żądań do jednego hosta

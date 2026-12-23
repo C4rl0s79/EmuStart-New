@@ -718,8 +718,7 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
             return with_etag(req, api::to_json(out));
         }
         case api::RouteId::getMedia: {
-            constexpr int kMediaPerMinute = 600;
-            if (over_limit(media_rate_[principal->device.id], now_(), kMediaPerMinute)) {
+            if (over_limit(media_rate_[principal->device.id], now_(), media_per_minute_)) {
                 return problem(ErrorCode::rate_limited);
             }
             const auto variant = api::parse_media_query(query);
