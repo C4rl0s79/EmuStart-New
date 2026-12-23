@@ -43,12 +43,14 @@ Widoki „Serie” i „Kolekcje” oraz ręczne poprawki w oknie gry to krok 3,
 
 **Krok 2, klient:**
 - IGDB: wszystkie serie gry z co najmniej dwiema grami; seria, która zawiera inną serię tej gry, staje się jej poziomem wyżej. Do tego związki
-  `collection_relations`, najwyżej 5 poziomów. Szukanie po tytule po 10 gier w jednym zapytaniu.
+  `collection_relations`, najwyżej 5 poziomów. Tytuły: najpierw dokładne nazwy (także inne nazwy z IGDB) wielu gier
+  w jednym zapytaniu, potem szukanie dla reszty, do 4 zapytań naraz. Zapytanie zbiorcze IGDB nie obsługuje szukania (sprawdzone na żywo).
 - Wikidata, nowa usługa `query-next.wikidata.org`, bez klucza: świat i marka gry oraz ich poziomy wyżej; seria tylko wtedy, gdy nie ma jej IGDB.
   Łączenie wyłącznie po identyfikatorze gry w IGDB albo numerze Steam. Numerów GOG Wikidata nie ma, sprawdzone na żywo.
-- „X universe” i „universe of X” to ta sama grupa co „X”. Firmy, listy i pojedyncze gry nie są poziomem.
-- Paczki po 50 gier w osobnym wątku, pasek z postępem, wznawianie po przerwie, wynik na serwer. Grafiki czekają, aż serie się skończą;
-  wyjątkiem jest plik właśnie wybrany przez gracza.
+- „X universe” i „universe of X” to ta sama grupa co „X”. Firmy, listy i pojedyncze gry nie są poziomem
+  (świat o nazwie wydawcy co najmniej 20 gier, np. „Ubisoft universe”, to firma).
+- Paczki po 50 gier w osobnym wątku, pasek z postępem, wznawianie po przerwie, wynik na serwer. Grafiki pobierają się
+  w tym samym czasie (serie całej biblioteki to ponad godzina), a pasek pokazuje obie prace.
 - Błąd IGDB: paczka nie jest zapisywana i wraca za godzinę. Błąd samej Wikidaty: wynik IGDB zostaje, a gra wraca po dobie.
   „Brak serii” jest sprawdzany ponownie po 30 dniach.
 - Dema WHDLoad są pomijane (tytuł dema bywa taki sam jak tytuł gry). Bez klucza IGDB rozpoznawane są tylko gry Steam.

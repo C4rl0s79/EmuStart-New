@@ -710,6 +710,7 @@ std::map<std::string, std::string> ClientCore::pictures(api::MediaKind kind) {
 
 // Po zmianie klucza: trwająca praca trzyma jego kopię, a przerwa po limicie dotyczyła poprzedniego.
 void ClientCore::restartArt() {
+    art_resume_ = {};
     art_.reset();
     art_timer_->stop();
     syncArt();
@@ -723,6 +724,7 @@ void ClientCore::artFailed(const std::string& message) {
 void ClientCore::syncArt() {
     if (session_ && !art_timer_->isActive()) {
         series_due_ = true;
+        art_over_ = false;
         art_timer_->start(0);
     }
 }
@@ -802,18 +804,23 @@ bool ClientCore::seriesSlice() {
         }
         if (!go_on) {
             series_.reset();  // reszta za godzinę
-            emit jobFinished(true, {});
+            if (!art_) {
+                emit jobFinished(true, {});
+            }
             return false;
         }
     }
     auto games = series_->batch();
     if (games.empty()) {
         series_.reset();
-        emit jobFinished(true, {});
+        if (!art_) {
+            emit jobFinished(true, {});
+        }
         return false;
     }
-    emit jobProgress(QStringLiteral("Rozpoznawanie serii gier"), static_cast<double>(series_->position()),
-                     static_cast<double>(series_->total()), QStringLiteral("items"), true);
+    if (!art_) {
+        showArtProgress();
+    }
     series_result_ = std::async(std::launch::async, series_ask_, std::move(games));
     return true;
 }
@@ -863,15 +870,17 @@ void ClientCore::artSlice() {
         art_timer_->start(std::chrono::seconds(5));
         return;
     }
-    if (!art_chosen_ && seriesSlice()) {
-        art_timer_->start(std::chrono::milliseconds(200));
+    const bool series = seriesSlice();
+    if (!art_ && (art_over_ || !startArt())) {
+        art_over_ = art_over_ || series;
+        art_chosen_ = false;
+        if (series) {
+            art_timer_->start(std::chrono::milliseconds(500));
+        }
         return;
     }
-    if (!art_ && !startArt()) {
-        art_chosen_ = false;
-        if (series_) {
-            art_timer_->start(0);
-        }
+    if (series && std::chrono::steady_clock::now() < art_resume_) {
+        art_timer_->start(std::chrono::milliseconds(500));
         return;
     }
     const std::size_t before = art_->downloaded();
@@ -894,18 +903,34 @@ void ClientCore::artSlice() {
         art_.reset();
         emit jobFinished(true, {});  // błąd sieci: następna próba za godzinę
         art_chosen_ = false;
-        if (series_) {
+        art_over_ = series;
+        if (series) {
             art_timer_->start(0);
         }
+        return;
+    }
+    if (series) {  // przerwa dostawcy grafik nie zatrzymuje serii
+        art_resume_ = std::chrono::steady_clock::now() + p->wait;
+        showArtProgress();
+        art_timer_->start(0);
         return;
     }
     if (p->wait.count() > 0) {
         emit jobFinished(true, {});  // limit dostawcy: pasek znika do wznowienia
     } else {
-        emit jobProgress(QStringLiteral("Szukanie brakujących grafik"), static_cast<double>(art_->position()),
-                         static_cast<double>(art_->total()), QStringLiteral("items"), true);
+        showArtProgress();
     }
     art_timer_->start(p->wait);
+}
+
+// Jeden licznik na obie prace: tytuł zmieniany w trakcie zerowałby szacowany czas.
+void ClientCore::showArtProgress() {
+    const std::size_t done = (art_ ? art_->position() : 0) + (series_ ? series_->position() : 0);
+    const std::size_t total = (art_ ? art_->total() : 0) + (series_ ? series_->total() : 0);
+    emit jobProgress(!series_ ? QStringLiteral("Szukanie brakujących grafik")
+                     : art_   ? QStringLiteral("Szukanie grafik i serii gier")
+                              : QStringLiteral("Rozpoznawanie serii gier"),
+                     static_cast<double>(done), static_cast<double>(total), QStringLiteral("items"), true);
 }
 
 void ClientCore::startRuntime() {

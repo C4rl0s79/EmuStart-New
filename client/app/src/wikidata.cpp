@@ -17,6 +17,7 @@ namespace {
 namespace json = boost::json;
 
 constexpr int kMaxLevels = 5;
+constexpr std::string_view kUniverse = " universe";
 constexpr std::string_view kPrefixes =
     "PREFIX wdt: <http://www.wikidata.org/prop/direct/> PREFIX wd: <http://www.wikidata.org/entity/> "
     "PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#> ";
@@ -83,10 +84,9 @@ bool entity(std::string_view s) {
 
 // „X universe” i „universe of X” to ta sama grupa co „X”.
 std::string plain_name(std::string name) {
-    constexpr std::string_view kAfter = " universe";
     constexpr std::string_view kBefore = "universe of ";
-    if (name.ends_with(kAfter)) {
-        name.resize(name.size() - kAfter.size());
+    if (name.ends_with(kUniverse)) {
+        name.resize(name.size() - kUniverse.size());
     } else if (name.starts_with(kBefore)) {
         name.erase(0, kBefore.size());
     }
@@ -118,18 +118,22 @@ std::string by_steam(std::string_view id) {
     return ok ? "(wdt:P1733 \"" + std::string(n) + "\")" : std::string();
 }
 
+std::string joined(const std::set<std::string>& values) {
+    std::string out;
+    for (const std::string& v : values) {
+        out += v + " ";
+    }
+    return out;
+}
+
 std::expected<Answer, ArtFail> look_up(const ArtSend& send, const std::set<std::string>& lookups) {
     Answer out;
     if (lookups.empty()) {
         return out;
     }
-    std::string values;
-    for (const std::string& l : lookups) {
-        values += l + " ";
-    }
     // sql-lint-allow: zapytanie do Wikidaty; wartości sprawdzone w by_slug i by_steam
     const auto links =
-        ask(send, "SELECT DISTINCT ?i ?k ?p ?s ?n WHERE { VALUES (?i ?k) { " + values +
+        ask(send, "SELECT DISTINCT ?i ?k ?p ?s ?n WHERE { VALUES (?i ?k) { " + joined(lookups) +
                       "} VALUES ?p { wdt:P179 wdt:P1434 wdt:P8345 } ?g ?i ?k; ?p ?s. ?s wdt:P31 ?t." +
                       std::string(kKinds) + std::string(kName));
     if (!links) {
@@ -141,30 +145,55 @@ std::expected<Answer, ArtFail> look_up(const ArtSend& send, const std::set<std::
             out.games["(wdt:" + cell(r, "i") + " \"" + cell(r, "k") + "\")"].push_back(
                 {cell(r, "p"), cell(r, "s")});
             out.names[cell(r, "s")] = name;
-            start.insert(cell(r, "s"));
+            start.insert("wd:" + cell(r, "s"));
         }
     }
     if (start.empty()) {
         return out;
     }
-    std::string from;
-    for (const std::string& s : start) {
-        from += "wd:" + s + " ";
-    }
     // sql-lint-allow: zapytanie do Wikidaty; numery sprawdzone w entity
     const auto above =
-        ask(send, "SELECT DISTINCT ?a ?s ?n WHERE { VALUES ?f { " + from +
+        ask(send, "SELECT DISTINCT ?a ?s ?n WHERE { VALUES ?f { " + joined(start) +
                       "} VALUES ?p { wdt:P179 wdt:P361 wdt:P8345 } ?f (wdt:P179|wdt:P361|wdt:P8345)* ?a. "
                       "?a ?p ?s. ?s wdt:P31 ?t." +
                       std::string(kKinds) + std::string(kName));
     if (!above) {
         return std::unexpected(above.error());
     }
+    std::set<std::string> worlds;
+    for (const auto* rows : {&*links, &*above}) {
+        for (const Row& r : *rows) {
+            if (cell(r, "n").ends_with(kUniverse) && entity(cell(r, "s"))) {
+                worlds.insert("wd:" + cell(r, "s"));
+            }
+        }
+    }
+    std::set<std::string> companies;
+    if (!worlds.empty()) {
+        // „Ubisoft universe” to wszystkie gry firmy, a nie świat.
+        // sql-lint-allow: zapytanie do Wikidaty; numery sprawdzone w entity
+        const auto rows =
+            ask(send, "SELECT ?s WHERE { VALUES ?s { " + joined(worlds) +
+                          "} VALUES ?l { \"en\" \"mul\" } ?s rdfs:label ?n FILTER(lang(?n) = \"en\") "
+                          "BIND(STRLANG(REPLACE(STR(?n), \" universe$\", \"\"), ?l) AS ?c) "
+                          "?f rdfs:label ?c. ?x wdt:P123|wdt:P178 ?f. ?x wdt:P31 wd:Q7889 } "
+                          "GROUP BY ?s HAVING(COUNT(DISTINCT ?x) >= 20)");
+        if (!rows) {
+            return std::unexpected(rows.error());
+        }
+        for (const Row& r : *rows) {
+            companies.insert(cell(r, "s"));
+        }
+    }
     for (const Row& r : *above) {
-        if (const std::string name = plain_name(cell(r, "n")); !name.empty()) {
+        if (const std::string name = plain_name(cell(r, "n"));
+            !name.empty() && !companies.contains(cell(r, "s"))) {
             out.parents[cell(r, "a")].push_back(cell(r, "s"));
             out.names[cell(r, "s")] = name;
         }
+    }
+    for (auto& [key, of_game] : out.games) {
+        std::erase_if(of_game, [&](const Link& l) { return companies.contains(l.id); });
     }
     return out;
 }
