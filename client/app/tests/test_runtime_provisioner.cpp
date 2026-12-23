@@ -122,7 +122,7 @@ TEST_CASE("6b-11b: emulatory z serwera, gra z ROM-u z przygotowaniem na serwerze
     CHECK(read_file(root / "bios/all/system.rom") == "bios");
     CHECK(read_file(root / "emulators/retroarch/nightly/retroarch.exe") == probe);
     CHECK(read_file(root / "cores/nightly/snes9x_libretro.dll") == "rdzen");
-    const fs::path rom = root / app::rom_dir(*v->runtime) / "Gra (Europe).sfc";
+    const fs::path rom = root / app::rom_dir("roms", *v->runtime) / "Gra (Europe).sfc";
     CHECK(read_file(rom) == "tresc gry");
     CHECK(c.provisioner.missing()->empty());
 
@@ -238,11 +238,11 @@ TEST_CASE("6b-13: gra z ROM-u bez serwera, nowa rewizja w kolekcji, usuniecie ob
         REQUIRE_OK(v);
         CHECK(v->state == app::PackageState::none);
         REQUIRE_OK(c.actions.install(*v));
-        CHECK(fs::exists(root / app::rom_dir(first)));
-        CHECK(fs::exists(root / app::rom_dir(*v->runtime)));
+        CHECK(fs::exists(root / app::rom_dir("roms", first)));
+        CHECK(fs::exists(root / app::rom_dir("roms", *v->runtime)));
         REQUIRE_OK(c.actions.uninstall(*v));
-        CHECK_FALSE(fs::exists(root / app::rom_dir(first)));
-        CHECK_FALSE(fs::exists(root / app::rom_dir(*v->runtime)));
+        CHECK_FALSE(fs::exists(root / app::rom_dir("roms", first)));
+        CHECK_FALSE(fs::exists(root / app::rom_dir("roms", *v->runtime)));
         CHECK(c.db.query_text("SELECT count(*) FROM packages_installed WHERE package_id LIKE 'rom:%'")
                   .value() == std::optional<std::string>("0"));
     }

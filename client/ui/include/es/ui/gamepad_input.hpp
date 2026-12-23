@@ -27,12 +27,16 @@ public:
 
 private:
     void poll();
+    void repeat();
+    bool direction(PadAction action, bool down);
     static void send(PadAction action);
 
     QTimer timer_;
     StickRepeat stick_;
     std::int16_t x_ = 0;
     std::int16_t y_ = 0;
+    std::int16_t pad_x_ = 0;  // krzyżak jako pełne wychylenie; ma pierwszeństwo przed drążkiem
+    std::int16_t pad_y_ = 0;
     bool started_ = false;
 };
 

@@ -12,6 +12,9 @@
 #include <boost/json.hpp>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <fstream>
 
 using namespace es::cli;
 using namespace es_cli_test;
@@ -579,4 +582,74 @@ TEST_CASE("6b-13: zainstalowana gra GOG startuje bez serwera", "[fast][client]")
     }
     REQUIRE_OK(removed);
     CHECK(cache.all(true)->empty());
+}
+
+TEST_CASE("6b-18: gra z dysku przylaczona - zgodne pliki zostaja, inne sa pobrane, anulowanie nic nie kasuje",
+          "[fast][client]") {
+    Fixture f;
+    const fs::path root = f.dir.path / "klient";
+    fs::create_directories(root / "data");
+    const std::string probe = read_file(ES_LAUNCH_PROBE);
+    const std::string info =
+        R"({"gameId":"7","rootGameId":"7","buildId":"1","playTasks":[{"name":"Gra","path":"game.exe",)"
+        R"("category":"game","isPrimary":true,"type":"FileTask"}]})";
+    publish(
+        f, {{"game.exe", {probe}}, {"goggame-7.info", {info}}, {"readme.txt", {"nowe"}}, {"brak.txt", {"b"}}},
+        "1");
+    const auto game_id = add_game(f, "Gra testowa", std::string("7"));
+    const fs::path dir = root / "games" / "Stary folder";
+    fs::create_directories(dir);
+    const auto put = [&](const char* name, const std::string& body) {
+        std::ofstream(dir / name, std::ios::binary) << body;
+    };
+    put("game.exe", probe);
+    put("goggame-7.info", info);
+    put("readme.txt", "mod!");  // ten sam rozmiar, inna treść
+    put("zapis.sav", "moje");
+    const auto old = fs::file_time_type::clock::now() - std::chrono::hours(48);
+    fs::last_write_time(dir / "game.exe", old);
+
+    Client c(f);
+    const auto found = app::find_games(root, "games");
+    REQUIRE(found.size() == 1);
+    const auto view = c.actions.view(game_id).value();
+
+    app::InstallOptions cancel;
+    std::atomic<int> n{0};
+    cancel.cancel = [&] { return ++n > 1; };
+    CHECK(c.actions.adopt(view, found[0], cancel).error().code == app::ClientErrc::cancelled);
+    CHECK(read_file(dir / "game.exe") == probe);
+    CHECK(fs::exists(dir / "goggame-7.info"));
+    CHECK(fs::exists(dir / "readme.txt"));
+    CHECK(read_file(dir / "zapis.sav") == "moje");
+
+    REQUIRE_OK(c.actions.adopt(view, found[0]));
+    CHECK(c.actions.view(game_id).value().state == app::PackageState::installed);
+    CHECK(fs::last_write_time(dir / "game.exe") == old);  // nie pobrany ponownie
+    CHECK(read_file(dir / "readme.txt") == "nowe");
+    CHECK(read_file(dir / "brak.txt") == "b");
+    CHECK(read_file(dir / "zapis.sav") == "moje");
+    CHECK_FALSE(fs::exists(root / "games" / "Gra testowa"));
+}
+
+TEST_CASE("6b-18: folder gier z ustawien poza katalogiem klienta", "[fast][client]") {
+    Fixture f;
+    fs::create_directories(f.dir.path / "klient" / "data");
+    publish(f, {{"game.exe", {read_file(ES_LAUNCH_PROBE)}}, {"readme.txt", {"gra"}}}, "1");
+    const auto game_id = add_game(f, "Gra testowa", std::string("7"));
+    Client c(f);
+    const fs::path other = f.dir.path / "Inny dysk";
+    fs::create_directories(other);
+    infra::UpdateStore settings(c.db);
+    REQUIRE(settings.set_setting(app::kGamesDirKey, other.generic_string()).has_value());
+
+    REQUIRE_OK(c.actions.install(c.actions.view(game_id).value()));
+    CHECK_FALSE(fs::exists(f.dir.path / "klient" / "games"));
+    const auto rel = infra::PackageStore(c.db).find("gog:7").value()->rel_dir;
+    CHECK(rel.starts_with(other.generic_string()));
+    CHECK(read_file(fs::path(rel) / "readme.txt") == "gra");
+    CHECK(c.installer.verify("gog:7").value().empty());
+    REQUIRE_OK(c.actions.uninstall(c.actions.view(game_id).value(), false));
+    CHECK_FALSE(fs::exists(fs::path(rel) / "readme.txt"));
+    CHECK(fs::exists(other));
 }

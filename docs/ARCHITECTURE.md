@@ -327,7 +327,7 @@ Przed przejęciem archiwum leży w `<rom_root>\gog` (u użytkownika `<udział si
 **Dane klienta** (ADR 0014): **wszystko w jednym wybranym katalogu `<root>`**, nic w `AppData`, rejestrze użytkownika ani w systemowym magazynie poświadczeń.
 ```
 <root>/EmuStart.exe   app/   data/{client.sqlite, device.bin, keys.bin, manifests/, images/ (wszystkie grafiki), sessions/, logs/, cache/, tmp/, backup/}
-<root>/games/   roms/   emulators/   cores/   bios/   saves/
+<root>/games/   roms/   emulators/   cores/   bios/   saves/     (gry i ROM-y także w folderach z ustawień dir.games, dir.roms)
 ```
 `device.bin` jest zaszyfrowany DPAPI w zakresie bieżącego użytkownika Windows, więc przeniesienie `<root>` na inny komputer albo do innego konta Windows wymaga ponownej rejestracji urządzenia; przeniesienie na inny dysk tego samego komputera działa bez zmian.
 

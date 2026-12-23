@@ -8,6 +8,7 @@ FocusScope {
     id: page
 
     property var restoreGameId: null
+    signal exitRequested()
     signal opened(var game)
 
     readonly property real u: height / 1080
@@ -50,6 +51,7 @@ FocusScope {
         case "left": flow.decrementCurrentIndex(); break
         case "right": flow.incrementCurrentIndex(); break
         case "accept": page.open(); break
+        case "back": page.exitRequested(); break
         case "prev": page.selectSystem(page.systemIndex - 1); break
         case "next": page.selectSystem(page.systemIndex + 1); break
         default: return
@@ -75,7 +77,16 @@ FocusScope {
         var g = AppState.library.count > 0 ? AppState.library.get(flow.currentIndex) : null
         return g && g.title !== undefined ? g : null
     }
-    readonly property string heroUrl: current && current.hero ? current.hero : ""
+    // Gra tła i logo: przy przewijaniu dopiero po 350 ms bez ruchu (6b-18), pojedynczy krok od razu.
+    property var settled: null
+    readonly property bool scrolling: settle.running
+    onCurrentChanged: {
+        if (!settle.running)
+            settled = current
+        settle.restart()
+    }
+    Timer { id: settle; interval: 350; onTriggered: page.settled = page.current }
+    readonly property string heroUrl: settled && settled.hero ? settled.hero : ""
 
     // Tło hero (5c-19): grafika tła bieżącej gry, poprzednia zostaje pod spodem, nowa pojawia się po wczytaniu.
     onHeroUrlChanged: {
@@ -131,7 +142,7 @@ FocusScope {
                                            : AppState.settings.logoSize === "large" ? 1.5 : 1.15
             width: parent.width * 0.26 * factor
             height: parent.height * 0.2 * factor
-            source: page.current && page.current.logo ? page.current.logo : ""
+            source: page.settled && page.settled.logo ? page.settled.logo : ""
             visible: status === Image.Ready
             fillMode: Image.PreserveAspectFit
             horizontalAlignment: Image.AlignLeft
@@ -141,28 +152,9 @@ FocusScope {
             sourceSize.height: Math.ceil(height)
         }
 
-        Row {
-            id: systems
-            anchors.horizontalCenter: parent.horizontalCenter
-            spacing: 36 * page.u
-            Repeater {
-                model: AppState.sources
-                Text {
-                    required property int index
-                    required property string label
-                    text: label.toUpperCase()
-                    color: index === page.systemIndex ? Theme.primary : Theme.textMuted
-                    font.family: Theme.displayFont
-                    font.pixelSize: 30 * page.u
-                    textFormat: Text.PlainText
-                }
-            }
-        }
-
         Text {
             objectName: "offlineNote"
-            anchors.top: systems.bottom
-            anchors.topMargin: 16 * page.u
+            anchors.top: parent.top
             anchors.horizontalCenter: parent.horizontalCenter
             visible: AppState.phase === "offline"
             text: "Brak połączenia z serwerem. Widać tylko zainstalowane gry." + (AppState.notice.length > 0 ? " " + AppState.notice : "")
@@ -306,7 +298,8 @@ FocusScope {
                 width: safe.width
                 horizontalAlignment: Text.AlignHCenter
                 elide: Text.ElideRight
-                text: parent.game ? parent.game.title.toUpperCase() : AppState.notice
+                text: parent.game ? parent.game.title.toUpperCase()
+                      : AppState.notice.length > 0 ? AppState.notice : "Brak gier do pokazania. Zmień „Pokazuj gry” w Ustawieniach."
                 color: Theme.text
                 font.family: parent.game ? Theme.displayFont : Theme.bodyFont
                 font.pixelSize: 46 * page.u
@@ -331,7 +324,8 @@ FocusScope {
             anchors.horizontalCenter: parent.horizontalCenter
             textSize: page.bodySize
             hints: [{button: "A", label: "Szczegóły"}, {button: "LB", label: "Poprzedni system"},
-                    {button: "RB", label: "Następny system"}, {button: "START", label: "Ustawienia"}]
+                    {button: "RB", label: "Następny system"}, {button: "START", label: "Ustawienia"},
+                    {button: "B", label: "Wyjdź"}]
         }
     }
 }

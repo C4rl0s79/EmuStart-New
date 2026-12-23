@@ -75,6 +75,10 @@ DATA_BLOB blob_of(std::string& s) {
 }  // namespace
 
 std::expected<ClientRoot, RootError> ClientRoot::open(const fs::path& root) {
+    return check(root, true);
+}
+
+std::expected<ClientRoot, RootError> ClientRoot::check(const fs::path& root, bool create_data) {
     if (!root.is_absolute()) {
         return root_fail(RootErrc::not_absolute, "katalog klienta musi być ścieżką bezwzględną");
     }
@@ -95,7 +99,9 @@ std::expected<ClientRoot, RootError> ClientRoot::open(const fs::path& root) {
                          "katalog klienta nie może być korzeniem dysku systemowego");
     }
     std::error_code ec;
-    fs::create_directories(root / "data", ec);
+    if (create_data) {
+        fs::create_directories(root / "data", ec);
+    }
     if (ec) {
         return root_fail(RootErrc::io_error,
                          "nie można utworzyć katalogu danych: " + es::common::error_text(ec));

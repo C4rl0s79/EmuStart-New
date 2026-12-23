@@ -7,6 +7,7 @@
 
 #include <QAbstractListModel>
 #include <QObject>
+#include <QSet>
 #include <QString>
 #include <QtQmlIntegration/qqmlintegration.h>
 
@@ -51,6 +52,10 @@ public:
 
     [[nodiscard]] QString filter() const { return filter_; }
     void setFilter(const QString& filter);
+    // Ustawienia gracza (6b-18): „all”, „installed”, „missing” i ukryte systemy (klucze jak w `filter`).
+    void setShow(const QString& show);
+    void setInstalled(QSet<QString> ids);
+    void setHidden(QSet<QString> keys);
     [[nodiscard]] QString search() const { return search_; }
     void setSearch(const QString& search);
     [[nodiscard]] int count() const { return static_cast<int>(visible_.size()); }
@@ -73,6 +78,9 @@ private:
     std::map<std::string, std::string> logo_;
     std::vector<int> visible_;
     QString filter_;
+    QString show_;
+    QSet<QString> installed_;
+    QSet<QString> hidden_;
     QString search_;
 };
 
@@ -88,7 +96,7 @@ public:
 
     explicit SourcesModel(QObject* parent = nullptr);
 
-    void rebuild(const std::vector<api::LibraryItem>& items);
+    void rebuild(const std::vector<api::LibraryItem>& items, const QSet<QString>& hidden = {});
 
     [[nodiscard]] int rowCount(const QModelIndex& parent = {}) const override;
     [[nodiscard]] QVariant data(const QModelIndex& index, int role) const override;
