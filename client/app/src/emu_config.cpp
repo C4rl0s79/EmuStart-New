@@ -143,10 +143,14 @@ std::map<std::string, std::string> default_emu_policy(std::string_view family) {
             {"savestate_auto_index", "true"},
             {"input_joypad_driver", "xinput"},
             {"input_enable_hotkey_btn", "7"},
-            {"input_menu_toggle_btn", "0"},
+            {"input_menu_toggle_btn", "nul"},
             {"input_toggle_fast_forward_btn", "5"},
             {"input_save_state_btn", "3"},
             {"core_updater_auto_backup", "false"},
+            // Home otwiera menu poleceniem od EmuStart; bez adresu RetroArch słuchałby całej sieci.
+            {"network_cmd_enable", "true"},
+            {"network_cmd_port", "55355"},
+            {"network_cmd_bind_address", "127.0.0.1"},
             // Zapisy dokładnie w folderach podanych przez klienta, bez podfolderów rdzenia i treści.
             {"sort_savefiles_enable", "false"},
             {"sort_savestates_enable", "false"},
@@ -154,8 +158,7 @@ std::map<std::string, std::string> default_emu_policy(std::string_view family) {
             {"sort_savestates_by_content_enable", "false"},
             {"savefiles_in_content_dir", "false"},
             {"savestates_in_content_dir", "false"},
-            // Select + góra/dół: numer stanu, R3: zrzut ekranu, L3: nagrywanie. Select + A to menu, nie
-            // wyjście z gry.
+            // Select + góra/dół: numer stanu, R3: zrzut ekranu, L3: nagrywanie. Menu to Home.
             {"input_state_slot_increase_btn", "h0down"},
             {"input_state_slot_decrease_btn", "h0up"},
             {"input_screenshot_btn", "9"},

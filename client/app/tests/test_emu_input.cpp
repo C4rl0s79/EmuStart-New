@@ -1,5 +1,6 @@
 #include "es/cli/app/emu_config.hpp"
 #include "es/cli/app/emu_input.hpp"
+#include "es/cli/infra/game_window.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 #include <windows.h>
@@ -144,6 +145,17 @@ TEST_CASE("6b-21: PPSSPP bez wlasnego pliku sterowania zostaje bez zmian", "[es_
     CHECK(keys.prev_slot == "CTRL+F10");
 }
 
+TEST_CASE("6b-21b: Home otwiera menu bez Select", "[es_cli_app][fast]") {
+    app::ShortcutReader pad;
+    const auto t = app::ShortcutReader::Clock::now();
+    CHECK(pad.update(es::cli::infra::kPadHome, t) == app::PadShortcut::menu);
+    CHECK_FALSE(pad.update(es::cli::infra::kPadHome, t).has_value());  // przytrzymanie = raz
+    CHECK_FALSE(pad.update(0, t).has_value());
+    CHECK(app::emu_keys("retroarch", {}).retroarch);
+    // RetroArch przyjmuje polecenia tylko z tego komputera.
+    CHECK(app::default_emu_policy("retroarch").at("network_cmd_bind_address") == "127.0.0.1");
+}
+
 TEST_CASE("6b-21: Select z przyciskiem i wybor slotu przez 3 sekundy", "[es_cli_app][fast]") {
     using S = app::PadShortcut;
     app::ShortcutReader pad;
@@ -154,8 +166,9 @@ TEST_CASE("6b-21: Select z przyciskiem i wybor slotu przez 3 sekundy", "[es_cli_
     CHECK_FALSE(at(XINPUT_GAMEPAD_A, 0ms).has_value());  // bez Select to przycisk gry
     CHECK_FALSE(at(0, 10ms).has_value());
     CHECK_FALSE(at(XINPUT_GAMEPAD_BACK, 20ms).has_value());
-    CHECK(at(XINPUT_GAMEPAD_BACK | XINPUT_GAMEPAD_A, 30ms) == S::menu);
-    CHECK_FALSE(at(XINPUT_GAMEPAD_BACK | XINPUT_GAMEPAD_A, 40ms).has_value());  // przytrzymanie = raz
+    CHECK_FALSE(at(XINPUT_GAMEPAD_BACK | XINPUT_GAMEPAD_A, 30ms).has_value());  // menu to Home
+    CHECK(at(XINPUT_GAMEPAD_BACK | XINPUT_GAMEPAD_X, 40ms) == S::save_here);
+    CHECK_FALSE(at(XINPUT_GAMEPAD_BACK | XINPUT_GAMEPAD_X, 45ms).has_value());  // przytrzymanie = raz
     CHECK_FALSE(at(XINPUT_GAMEPAD_BACK, 50ms).has_value());
     CHECK(at(XINPUT_GAMEPAD_BACK | XINPUT_GAMEPAD_DPAD_DOWN, 60ms) == S::slot_down);
     CHECK_FALSE(at(0, 70ms).has_value());

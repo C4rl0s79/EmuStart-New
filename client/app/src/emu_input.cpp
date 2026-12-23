@@ -417,6 +417,7 @@ std::expected<void, std::string> prepare_emu_input(std::string_view family, cons
 
 EmuKeys emu_keys(std::string_view family, const fs::path& emu_dir) {
     EmuKeys k;
+    k.retroarch = family == "retroarch";
     if (family == "pcsx2" || family == "duckstation") {
         const auto section = read_ini_section(qt_ini(family, emu_dir), "Hotkeys");
         const auto key = [&](const char* name, const char* fallback) {
@@ -484,9 +485,8 @@ EmuKeys emu_keys(std::string_view family, const fs::path& emu_dir) {
 }
 
 std::optional<PadShortcut> ShortcutReader::update(std::uint16_t buttons, Clock::time_point now) {
-    static constexpr std::array<std::pair<int, PadShortcut>, 8> kCombos{
-        {{XINPUT_GAMEPAD_A, PadShortcut::menu},
-         {XINPUT_GAMEPAD_Y, PadShortcut::save_next},
+    static constexpr std::array<std::pair<int, PadShortcut>, 7> kCombos{
+        {{XINPUT_GAMEPAD_Y, PadShortcut::save_next},
          {XINPUT_GAMEPAD_X, PadShortcut::save_here},
          {XINPUT_GAMEPAD_DPAD_UP, PadShortcut::slot_up},
          {XINPUT_GAMEPAD_DPAD_DOWN, PadShortcut::slot_down},
@@ -497,6 +497,10 @@ std::optional<PadShortcut> ShortcutReader::update(std::uint16_t buttons, Clock::
     before_ = buttons;
     if (pressed == 0) {
         return std::nullopt;
+    }
+    if ((pressed & infra::kPadHome) != 0) {
+        pick_until_ = {};
+        return PadShortcut::menu;
     }
     if ((buttons & XINPUT_GAMEPAD_BACK) == 0) {
         if (now >= pick_until_) {
@@ -583,21 +587,27 @@ void GameShortcuts::tick(infra::GameProcess& game) {
         }
         return;
     }
+    const std::uint16_t buttons = infra::xinput_buttons();
+    const auto shortcut = reader_.update(buttons, ShortcutReader::Clock::now());
+    const bool home = shortcut == PadShortcut::menu;
     if (menu_open_) {
-        if (const GameMenuAction action = menu_->action(); action != GameMenuAction::none) {
-            act(action, game.pids());
+        const GameMenuAction action = menu_->action();
+        if (home || action != GameMenuAction::none) {
+            act(action != GameMenuAction::none ? action : GameMenuAction::back, game.pids());
         }
         return;
     }
-    const auto shortcut = reader_.update(infra::xinput_buttons(), ShortcutReader::Clock::now());
-    if (!shortcut) {
+    // Select + Home RetroArch obsługuje sam, z profilu pada.
+    if (!shortcut || (keys_.retroarch && (!home || (buttons & XINPUT_GAMEPAD_BACK) != 0))) {
         return;
     }
     const auto pids = game.pids();
     if (!infra::has_foreground(pids)) {
         return;  // klawisze poszłyby do cudzego okna
     }
-    if (*shortcut != PadShortcut::menu || !keys_.menu.empty()) {
+    if (keys_.retroarch) {
+        infra::retroarch_command("MENU_TOGGLE");
+    } else if (*shortcut != PadShortcut::menu || !keys_.menu.empty()) {
         press(*shortcut);
     } else if (menu_->open) {
         infra::send_keys(keys_.pause);

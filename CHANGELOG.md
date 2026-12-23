@@ -5,6 +5,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 6b-21b — Home otwiera menu gry
+
+Prośba użytkownika 2026-12-23: menu w grze ma być pod przyciskiem Home (logo Xbox).
+
+- Sprawdzone w EmustartNXT: kod otwierał menu przez Select + A; użytkownik używał Home, a Select + A miało
+  sens tylko dla padów SDL z niedziałającym Home. Home zastępuje Select + A we wszystkich emulatorach; pozostałe skróty bez zmian.
+- Home otwiera i zamyka menu emulatora albo menu EmuStart. W RetroArchu otwiera jego menu poleceniem przyjmowanym tylko z tego
+  komputera (EmustartNXT używał tego samego kanału, ale na wszystkich adresach).
+- Nie obejmuje: gier GOG (nie mają menu EmuStart) ani padów PS i Switch przez HID.
+
 ### Plan: 6b-21 — pad i skróty w emulatorach, wybór emulatora, program do sprawdzania pada
 
 Zgłoszenia użytkownika 2026-12-23: z emulatora PlayStation nie da się wyjść, skróty nie działają albo są inne niż w starym EmuStart, brak
