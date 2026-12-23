@@ -1,5 +1,6 @@
 #include "es/cli/app/igdb.hpp"
 
+#include "es/api/dto.hpp"
 #include "es/common/url.hpp"
 
 #include <boost/beast/http/field.hpp>
@@ -26,8 +27,9 @@ namespace json = boost::json;
 using Clock = std::chrono::steady_clock;
 using Ids = std::set<std::int64_t>;
 
+constexpr int kMaxLevels = 5;  // serie nad serią gry
 constexpr std::string_view kGameFields =
-    "id,name,alternative_names.name,platforms,collections,franchises,franchise,first_release_date,"
+    "id,slug,name,alternative_names.name,platforms,collections,franchises,franchise,first_release_date,"
     "version_parent,game_type";
 
 // Wspólny odstęp zapytań: grafiki i serie używają jednego klucza.
@@ -448,24 +450,94 @@ std::optional<int> igdb_platform(std::string_view system) {
     return it == kPlatforms.end() ? std::nullopt : std::optional(it->second);
 }
 
-std::expected<std::vector<SeriesInfo>, ArtFail> find_series(const IgdbQuery& query,
-                                                            const std::vector<SeriesGame>& games) {
+void add_parent(SeriesParents& parents, const std::string& child, const std::string& parent) {
+    if (title_key(child) == title_key(parent)) {
+        return;
+    }
+    std::vector<std::string> above{parent};  // czy `child` jest już nad `parent`
+    for (std::size_t i = 0; i < above.size(); ++i) {
+        const auto it = parents.find(above[i]);
+        if (it == parents.end()) {
+            continue;
+        }
+        for (const std::string& p : it->second) {
+            if (p == child) {
+                return;
+            }
+            if (!std::ranges::contains(above, p)) {
+                above.push_back(p);
+            }
+        }
+    }
+    if (auto& own = parents[child]; !std::ranges::contains(own, parent)) {
+        own.push_back(parent);
+    }
+}
+
+void drop_ancestors(std::vector<std::string>& names, const std::vector<std::string>& below,
+                    const SeriesParents& parents) {
+    std::vector<std::string> above;
+    const auto climb = [&](const std::string& name) {
+        if (const auto it = parents.find(name); it != parents.end()) {
+            for (const std::string& p : it->second) {
+                if (!std::ranges::contains(above, p)) {
+                    above.push_back(p);
+                }
+            }
+        }
+    };
+    std::ranges::for_each(below, climb);
+    for (std::size_t i = 0; i < above.size(); ++i) {
+        climb(std::string(above[i]));  // kopia: `above` rośnie w trakcie
+    }
+    std::erase_if(names, [&](const std::string& n) {
+        return std::ranges::any_of(above, [&](const std::string& a) { return title_key(a) == title_key(n); });
+    });
+}
+
+std::expected<SeriesFound, ArtFail> find_series(const IgdbQuery& query,
+                                                const std::vector<SeriesGame>& games) {
     auto known = by_store(query, games);
     if (!known) {
         return std::unexpected(known.error());
     }
     std::map<std::string, json::object>& found = *known;
+    std::vector<const SeriesGame*> by_title;
     for (const SeriesGame& g : games) {
-        if (found.contains(g.id) || phrase(g.title).empty()) {
-            continue;
+        if (!found.contains(g.id) && !phrase(g.title).empty()) {
+            by_title.push_back(&g);
         }
-        const auto rows =
-            query("games", concat({"search \"", phrase(g.title), "\"; fields ", kGameFields, "; limit 50;"}));
-        if (!rows) {
-            return std::unexpected(rows.error());
+    }
+    constexpr std::size_t kSearches = 10;  // tyle zapytań IGDB przyjmuje w jednym `multiquery`
+    for (std::size_t i = 0; i < by_title.size(); i += kSearches) {
+        std::string body;
+        for (std::size_t k = i; k < std::min(by_title.size(), i + kSearches); ++k) {
+            body += concat({"query games \"", std::to_string(k), "\" { search \"", phrase(by_title[k]->title),
+                            "\"; fields ", kGameFields, "; limit 50; };\n"});
         }
-        if (auto best = pick(g, *rows)) {
-            found.emplace(g.id, std::move(*best));
+        const auto answers = query("multiquery", body);
+        if (!answers) {
+            return std::unexpected(answers.error());
+        }
+        std::set<std::string> answered;
+        for (const json::value& a : *answers) {
+            const auto* o = a.if_object();
+            const auto* rows = o == nullptr ? nullptr : o->if_contains("result");
+            if (rows == nullptr || !rows->is_array()) {
+                continue;
+            }
+            for (std::size_t k = i; k < std::min(by_title.size(), i + kSearches); ++k) {
+                if (text(*o, "name") != std::to_string(k)) {
+                    continue;
+                }
+                answered.insert(text(*o, "name"));
+                if (auto best = pick(*by_title[k], rows->get_array())) {
+                    found.emplace(by_title[k]->id, std::move(*best));
+                }
+            }
+        }
+        if (answered.size() != std::min(kSearches, by_title.size() - i)) {
+            return std::unexpected(ArtFail{});  // niepełna odpowiedź to nie „brak serii”
         }
     }
 
@@ -478,7 +550,7 @@ std::expected<std::vector<SeriesInfo>, ArtFail> find_series(const IgdbQuery& que
         }
     }
     const auto parents =
-        by_id(query, "games", "id,first_release_date,collections,franchises,franchise", parent_ids);
+        by_id(query, "games", "id,slug,first_release_date,collections,franchises,franchise", parent_ids);
     if (!parents) {
         return std::unexpected(parents.error());
     }
@@ -535,36 +607,100 @@ std::expected<std::vector<SeriesInfo>, ArtFail> find_series(const IgdbQuery& que
         return std::unexpected(franchise_rows.error());
     }
 
-    std::vector<SeriesInfo> out;
-    out.reserve(games.size());
+    SeriesFound out;
+    const auto name_of = [](const Rows& rows, std::int64_t id) {
+        const auto it = rows.find(id);
+        std::string name = it == rows.end() ? std::string() : text(it->second, "name");
+        return api::valid_series_name(name) ? name : std::string();
+    };
+    // Związki kolekcji, poziom po poziomie.
+    Ids seen = collection_ids;
+    Ids level = collection_ids;
+    std::map<std::int64_t, std::string> names;
+    for (const std::int64_t id : collection_ids) {
+        names[id] = name_of(*collection_rows, id);
+    }
+    for (int depth = 0; depth < kMaxLevels && !level.empty(); ++depth) {
+        Ids next;
+        const std::vector<std::int64_t> ask(level.begin(), level.end());
+        for (std::size_t i = 0; i < ask.size(); i += 100) {
+            const std::string list =
+                join(std::span(ask).subspan(i, std::min<std::size_t>(100, ask.size() - i)));
+            const auto rows =
+                query("collection_relations", concat({"fields child_collection,parent_collection.name; where "
+                                                      "child_collection = (",
+                                                      list, "); limit 500;"}));
+            if (!rows) {
+                return std::unexpected(rows.error());
+            }
+            for (const json::value& r : *rows) {
+                const auto* o = r.if_object();
+                const auto* parent = o == nullptr ? nullptr : o->if_contains("parent_collection");
+                if (parent == nullptr || !parent->is_object()) {
+                    continue;
+                }
+                const std::int64_t id = number(parent->get_object(), "id");
+                const std::string name = text(parent->get_object(), "name");
+                const auto child = names.find(number(*o, "child_collection"));
+                if (id == 0 || child == names.end() || child->second.empty() ||
+                    !api::valid_series_name(name)) {
+                    continue;
+                }
+                names.emplace(id, name);
+                add_parent(out.parents, child->second, name);
+                if (seen.insert(id).second) {
+                    next.insert(id);
+                }
+            }
+        }
+        level = std::move(next);
+    }
+
+    // Gry kolekcji; jednoelementowa zostawiłaby grę samą.
+    std::map<std::int64_t, Ids> members;
+    for (const auto& [id, row] : *collection_rows) {
+        const auto all_games = numbers(row, "games");
+        if (all_games.size() >= 2 && !names[id].empty()) {
+            members[id] = Ids(all_games.begin(), all_games.end());
+        }
+    }
+    const auto add_name = [](std::vector<std::string>& to, const std::string& name) {
+        if (!name.empty() &&
+            std::ranges::none_of(to, [&](const std::string& n) { return title_key(n) == title_key(name); })) {
+            to.push_back(name);
+        }
+    };
+    out.games.reserve(games.size());
     for (const SeriesGame& g : games) {
-        SeriesInfo info{g.id, {}, {}, 0};
+        SeriesInfo info;
+        info.id = g.id;
         if (const auto it = found.find(g.id); it != found.end()) {
             const json::object& row = it->second;
-            // Najwęższa kolekcja z co najmniej dwiema grami; jednoelementowa zostawiłaby grę samą.
-            std::size_t best = 0;
-            for (const std::int64_t id : inherited(row, collections)) {
-                const auto c = collection_rows->find(id);
-                const std::size_t size = c == collection_rows->end() ? 0 : numbers(c->second, "games").size();
-                if (size >= 2 && (best == 0 || size < best)) {
-                    best = size;
-                    info.series = text(c->second, "name");
+            const auto parent = parents->find(number(row, "version_parent"));
+            info.slug = text(row, "slug");
+            info.base_slug = parent == parents->end() ? std::string() : text(parent->second, "slug");
+            std::vector<std::int64_t> own = inherited(row, collections);
+            std::erase_if(own, [&](std::int64_t id) { return !members.contains(id); });
+            std::ranges::sort(own, {}, [&](std::int64_t id) { return std::pair(members[id].size(), id); });
+            for (std::size_t i = 0; i < own.size(); ++i) {
+                add_name(info.series, names[own[i]]);
+                for (std::size_t k = i + 1; k < own.size(); ++k) {
+                    if (members[own[i]].size() < members[own[k]].size() &&
+                        std::ranges::includes(members[own[k]], members[own[i]])) {
+                        add_parent(out.parents, names[own[i]], names[own[k]]);
+                    }
                 }
             }
             for (const std::int64_t id : inherited(row, franchises)) {
-                if (const auto f = franchise_rows->find(id); f != franchise_rows->end()) {
-                    info.group = text(f->second, "name");
-                    break;
-                }
+                add_name(info.groups, name_of(*franchise_rows, id));
             }
             const auto first = original.find(number(row, "id"));
-            const auto parent = parents->find(number(row, "version_parent"));
             const auto base = parent == parents->end() ? 0 : number(parent->second, "first_release_date");
             info.order = first != original.end() ? first->second
                          : base != 0             ? base
                                                  : number(row, "first_release_date");
         }
-        out.push_back(std::move(info));
+        out.games.push_back(std::move(info));
     }
     return out;
 }

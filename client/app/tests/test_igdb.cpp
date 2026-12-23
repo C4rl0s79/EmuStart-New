@@ -47,8 +47,10 @@ TEST_CASE("7-7: IGDB - sekret tylko w tresci do Twitcha, token raz, odswiezenie 
     CHECK(q("games", "fields id;").error().why == app::ArtFail::Why::unavailable);
 }
 
-TEST_CASE("7-7: serie - numer sklepu, platforma, waska kolekcja, remake przy oryginale", "[fast][client]") {
+TEST_CASE("7-7c: serie - numer sklepu, platforma, poziomy, remake przy oryginale", "[fast][client]") {
     std::string fail_on;
+    bool cut_short = false;
+    int searches = 0;
     const app::IgdbQuery q = [&](std::string_view endpoint,
                                  const std::string& body) -> std::expected<json::array, app::ArtFail> {
         const auto has = [&](std::string_view s) { return body.find(s) != std::string::npos; };
@@ -63,7 +65,7 @@ TEST_CASE("7-7: serie - numer sklepu, platforma, waska kolekcja, remake przy ory
         }
         if (endpoint == "collections") {
             return rows(
-                R"([{"id":1,"name":"Szeroka","games":[1,2,3,4,5]},{"id":2,"name":"Yakuza","games":[10,11]},
+                R"([{"id":1,"name":"Szeroka","games":[1,2,3,10,11]},{"id":2,"name":"Yakuza","games":[10,11]},
                             {"id":3,"name":"Sama","games":[10]}])");
         }
         if (endpoint == "franchises") {
@@ -79,15 +81,23 @@ TEST_CASE("7-7: serie - numer sklepu, platforma, waska kolekcja, remake przy ory
         if (has("where id = (20)")) {
             return rows(R"([{"id":20,"first_release_date":300,"collections":[2]}])");
         }
-        if (has("search \"Judgment\"")) {
-            return rows(R"([{"id":30,"name":"Castlevania Judgment","platforms":[5],"collections":[1]},
+        if (endpoint == "multiquery") {
+            ++searches;
+            const bool all = !cut_short;
+            return rows(std::string(R"([{"name":"0","result":[
+                            {"id":30,"name":"Castlevania Judgment","platforms":[5],"collections":[1]},
                             {"id":31,"name":"Judgment","platforms":[6],"first_release_date":9,"collections":[1]},
                             {"id":32,"name":"Judgment","platforms":[8],"first_release_date":40,"collections":[2]},
-                            {"id":33,"name":"Judgment","platforms":[8],"first_release_date":1,"game_type":5}])");
+                            {"id":33,"name":"Judgment","platforms":[8],"first_release_date":1,"game_type":5}]},
+                            {"name":"1","result":[
+                            {"id":21,"name":"The Yakuza: Edycja","first_release_date":800,"version_parent":20}]})") +
+                        (all ? R"(,{"name":"2","result":[]}])" : "]"));
         }
-        if (has("search \"The Yakuza Edycja\"")) {
-            return rows(
-                R"([{"id":21,"name":"The Yakuza: Edycja","first_release_date":800,"version_parent":20}])");
+        if (endpoint == "collection_relations") {
+            // Zapętlone dane: Yakuza → Sega → Yakuza.
+            return has("(1,2,3)")
+                       ? rows(R"([{"child_collection":2,"parent_collection":{"id":8,"name":"Sega"}}])")
+                       : rows(R"([{"child_collection":8,"parent_collection":{"id":2,"name":"Yakuza"}}])");
         }
         return json::array{};
     };
@@ -97,22 +107,30 @@ TEST_CASE("7-7: serie - numer sklepu, platforma, waska kolekcja, remake przy ory
                                              {"emu:3", "Nieznana", "nes"}};
     const auto r = app::find_series(q, games);
     REQUIRE(r);
-    REQUIRE(r->size() == 4);
-    CHECK((*r)[0].series == "Yakuza");
-    CHECK((*r)[0].group == "Ryu ga Gotoku");
-    CHECK((*r)[0].order == 1000);  // data oryginału, nie remake'u
-    CHECK((*r)[1].series == "Yakuza");
-    CHECK((*r)[1].order == 40);
-    CHECK((*r)[2].series == "Yakuza");  // z gry bazowej
-    CHECK((*r)[2].order == 300);
-    CHECK((*r)[3].series.empty());
-    CHECK((*r)[3].id == "emu:3");
+    CHECK(searches == 1);
+    REQUIRE(r->games.size() == 4);
+    using Names = std::vector<std::string>;
+    // „Szeroka” zawiera całą „Yakuzę”, więc jest nad nią; „Sama” ma jedną grę.
+    CHECK(r->games[0].series == Names{"Yakuza", "Szeroka"});
+    CHECK(r->games[0].groups == Names{"Ryu ga Gotoku"});
+    CHECK(r->games[0].order == 1000);  // data oryginału, nie remake'u
+    CHECK(r->parents == app::SeriesParents{{"Yakuza", {"Sega", "Szeroka"}}});
+    CHECK(r->games[1].series == Names{"Yakuza"});
+    CHECK(r->games[1].order == 40);
+    CHECK(r->games[2].series == Names{"Yakuza"});  // z gry bazowej
+    CHECK(r->games[2].order == 300);
+    CHECK(r->games[3].series.empty());
+    CHECK(r->games[3].id == "emu:3");
 
     // Awaria w dowolnym miejscu nie może wyglądać jak „gra bez serii”.
-    for (const char* where : {"uid = (", "search \"Nieznana\"", "remakes = (", "fields id,name,games"}) {
+    for (const char* where :
+         {"uid = (", "search \"Nieznana\"", "remakes = (", "fields id,name,games", "child_collection = ("}) {
         fail_on = where;
         CHECK_FALSE(app::find_series(q, games));
     }
+    fail_on.clear();
+    cut_short = true;
+    CHECK_FALSE(app::find_series(q, games));
 }
 
 TEST_CASE("7-7: IGDB - okladki i tla, bez logo, animacji i zrzutow ekranu", "[fast][client]") {

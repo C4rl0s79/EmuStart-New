@@ -1,5 +1,7 @@
 #include "es/cli/app/art_sync.hpp"
 
+#include "db_write.hpp"
+
 #include "es/api/dto.hpp"
 #include "es/cli/app/media_sync.hpp"
 #include "es/crypto/hash.hpp"
@@ -33,35 +35,11 @@ std::unexpected<ClientError> from_db(const db::DbError& e) {
     return fail(ClientErrc::storage, "baza klienta: " + e.message);
 }
 
-struct Bind {
-    db::Statement* s;
-    int at = 0;
-    db::DbResult<void> r{};
-    Bind& text(std::string_view v) {
-        ++at;
-        r = r ? s->bind_text(at, v) : std::move(r);
-        return *this;
-    }
-    Bind& num(std::int64_t v) {
-        ++at;
-        r = r ? s->bind_int(at, v) : std::move(r);
-        return *this;
-    }
-};
+using detail::Bind;
 
-// Zapis jednego wiersza; `fill` wiąże parametry po kolei.
 template <class Fill>
 ClientResult<void> write(db::Database& db, db::Sql sql, Fill&& fill) {
-    auto s = db.prepare(sql);
-    if (!s) {
-        return from_db(s.error());
-    }
-    Bind b{&*s};
-    fill(b);
-    if (!b.r) {
-        return from_db(b.r.error());
-    }
-    if (auto r = s->step(); !r) {
+    if (auto r = detail::write_row(db, sql, std::forward<Fill>(fill)); !r) {
         return from_db(r.error());
     }
     return {};

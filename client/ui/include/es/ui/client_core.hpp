@@ -12,6 +12,7 @@
 #include "es/cli/app/gog_elevated.hpp"
 #include "es/cli/app/library_sync.hpp"
 #include "es/cli/app/media_sync.hpp"
+#include "es/cli/app/series_sync.hpp"
 #include "es/cli/app/system_logos.hpp"
 #include "es/cli/app/update_scheduler.hpp"
 #include "es/net/public_https.hpp"
@@ -29,6 +30,7 @@
 #include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <future>
 #include <map>
 #include <memory>
 #include <optional>
@@ -133,6 +135,10 @@ private:
     void artFailed(const std::string& message);
     [[nodiscard]] bool startArt();
     void artSlice();
+    // Serie gier (7-7c) przed grafikami; zapytania paczki idą w osobnym wątku. true = praca trwa.
+    [[nodiscard]] bool startSeries();
+    [[nodiscard]] bool seriesSlice();
+    void stopSeries();
     [[nodiscard]] std::map<std::string, std::string> pictures(api::MediaKind kind);
     void queueLogos(const std::vector<api::LibraryItem>& items);
     void logoSlice();
@@ -172,6 +178,11 @@ private:
     std::unique_ptr<net::PublicHttpsClient> art_files_;
     std::unique_ptr<cli::app::ArtSync> art_;
     QTimer* art_timer_ = nullptr;
+    std::unique_ptr<cli::app::SeriesSync> series_;
+    std::function<cli::app::SeriesResult(std::vector<cli::app::SeriesGame>)> series_ask_;
+    std::atomic<bool> series_stop_{false};
+    std::future<cli::app::SeriesResult> series_result_;  // po `series_stop_`: niszczenie czeka na wątek
+    bool series_due_ = false;
     bool art_chosen_ = false;  // gracz czeka na swoją grafikę: pokazać ją zaraz po pobraniu
     // Logo platform z biblioteki, po jednym na przebieg pętli zdarzeń; błąd kończy do następnej biblioteki.
     std::vector<const cli::app::SystemLogo*> logo_queue_;

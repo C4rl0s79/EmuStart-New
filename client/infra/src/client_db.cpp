@@ -12,11 +12,12 @@ namespace es::cli::infra {
 
 namespace {
 
-constexpr std::array<db::Migration, 4> kMigrations{{
+constexpr std::array<db::Migration, 5> kMigrations{{
     {1, "schemat_klienta", &client_schema_0001_script},
     {2, "klucze_gier", &client_schema_0002_script},
     {3, "grafiki_dostawcow", &client_schema_0003_script},
     {4, "filtry_biblioteki", &client_schema_0004_script},
+    {5, "serie_gier", &client_schema_0005_script},
 }};
 
 template <class T>
@@ -176,6 +177,16 @@ DELETE FROM meta WHERE key = 'library_rev';
 )sql";
 }
 
+// 7-7c: kopia `/me/series` i gry już sprawdzone. `retry_at` (ms) NULL = rozpoznana.
+std::string client_schema_0005_script() {
+    return R"sql(
+CREATE TABLE series(target TEXT, manual INTEGER, series TEXT, grps TEXT NOT NULL, released INTEGER NOT NULL,
+  pending INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(target, manual)) WITHOUT ROWID;
+CREATE INDEX series_pending ON series(pending) WHERE pending = 1;
+CREATE TABLE series_search(game TEXT PRIMARY KEY, retry_at INTEGER) WITHOUT ROWID;
+)sql";
+}
+
 db::DbResult<db::Database> open_client_db(const std::filesystem::path& file) {
     return db::open_and_migrate(file, client_migrations(), kClientApplicationId);
 }
@@ -199,8 +210,9 @@ db::DbResult<void> LibraryCache::forget() {
     // to tylko odświeżenie, nie ochrona przed pomyleniem gier. Pliki grafik zostają (nazwa = skrót treści).
     for (const db::Sql sql :
          {db::Sql("DELETE FROM images"), db::Sql("DELETE FROM art_choice"), db::Sql("DELETE FROM art_search"),
-          db::Sql("DELETE FROM meta WHERE key = 'art_rev'"), db::Sql("DELETE FROM runtime_bindings"),
-          db::Sql("DELETE FROM save_locations"),
+          db::Sql("DELETE FROM series"), db::Sql("DELETE FROM series_search"),
+          db::Sql("DELETE FROM meta WHERE key IN ('art_rev', 'series_rev')"),
+          db::Sql("DELETE FROM runtime_bindings"), db::Sql("DELETE FROM save_locations"),
           db::Sql("DELETE FROM settings WHERE key = 'save_account' OR key LIKE 'offline_game:%'")}) {
         if (auto r = db_->execute(sql); !r) {
             return r;

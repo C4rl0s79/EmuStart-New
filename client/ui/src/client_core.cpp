@@ -74,7 +74,9 @@ ClientCore::ClientCore(QObject* parent, std::chrono::milliseconds reconnect)
     qRegisterMetaType<LibraryArtPtr>();
 }
 
-ClientCore::~ClientCore() = default;
+ClientCore::~ClientCore() {
+    stopSeries();
+}
 
 void ClientCore::start(const QString& root) {
     root_ = std::filesystem::path(root.toStdWString());
@@ -154,6 +156,7 @@ void ClientCore::openSession() {
         return;
     }
     art_timer_->stop();
+    stopSeries();
     art_.reset();  // trzyma wskaźnik poprzedniej sesji
     session_ = std::make_unique<app::Session>(std::move(*id));
     installer_ = std::make_unique<app::PackageInstaller>(*session_, *db_, *client_root_);
@@ -324,6 +327,7 @@ void ClientCore::setArtKey(const QString& provider, const QString& key) {
     }
     publishArtSources(provider, message, r != app::KeyCheck::saved);
     if (r == app::KeyCheck::saved) {
+        stopSeries();
         restartArt();
     }
 }
@@ -332,6 +336,7 @@ void ClientCore::removeArtKey(const QString& provider) {
     const auto id = api::parse<api::ArtProvider>(utf8(provider));
     const bool ok = id && keys_ && keys_->erase(app::art_key_name(*id));
     if (ok) {  // „usuń” obejmuje też odłożone pliki z innego komputera
+        stopSeries();
         restartArt();
         std::error_code ec;
         for (int n = 1; n < 100; ++n) {
@@ -717,8 +722,100 @@ void ClientCore::artFailed(const std::string& message) {
 
 void ClientCore::syncArt() {
     if (session_ && !art_timer_->isActive()) {
+        series_due_ = true;
         art_timer_->start(0);
     }
+}
+
+void ClientCore::stopSeries() {
+    series_stop_ = true;
+    if (series_result_.valid()) {
+        series_result_.wait();  // najwyżej jedno zapytanie
+        series_result_ = {};
+    }
+    series_.reset();
+    series_stop_ = false;
+}
+
+bool ClientCore::startSeries() {
+    net::PublicHttpsOptions o;
+    o.allowed_hosts = {"id.twitch.tv", "api.igdb.com", std::string(app::kWikidataHost)};
+    o.timeout = std::chrono::seconds(20);
+    o.total_timeout = std::chrono::seconds(60);
+    o.max_response_bytes = std::size_t{16} << 20U;
+    o.max_redirects = 0;  // klucz nie idzie za przekierowaniem
+    const app::ArtSend send = [this, http = std::make_shared<net::PublicHttpsClient>(std::move(o))](
+                                  const net::PublicRequest& q) -> net::NetResult<net::Response> {
+        if (series_stop_) {
+            return std::unexpected(net::NetError{});
+        }
+        return http->send(q);
+    };
+    app::IgdbQuery query;
+    if (keys_) {
+        if (const auto key = keys_->get(app::art_key_name(api::ArtProvider::igdb))) {
+            query = app::igdb(*key, send);
+        }
+    }
+    series_ = std::make_unique<app::SeriesSync>(*session_, *db_, static_cast<bool>(query),
+                                                [] { return QDateTime::currentMSecsSinceEpoch(); });
+    series_ask_ = [query, send](const std::vector<app::SeriesGame>& games) {
+        return app::recognise_series(query, send, games);
+    };
+    const auto work = series_->begin();
+    if (!work) {
+        artFailed(work.error().message);
+    }
+    if (!work || !*work) {
+        series_.reset();
+        return false;
+    }
+    return true;
+}
+
+bool ClientCore::seriesSlice() {
+    if (!series_ && !std::exchange(series_due_, false)) {
+        return false;
+    }
+    if (!series_ && !startSeries()) {
+        return false;
+    }
+    if (series_result_.valid()) {
+        if (series_result_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+            return true;
+        }
+        const app::SeriesResult found = series_result_.get();
+        bool go_on = true;
+        if (found) {
+            const auto saved = series_->save(*found);
+            go_on = saved.has_value();
+            if (!saved) {
+                artFailed(saved.error().message);
+            }
+        } else if (found.error().why == app::ArtFail::Why::rejected) {
+            go_on = false;
+            publishArtSources(QStringLiteral("igdb"),
+                              QStringLiteral("Serwis nie przyjmuje już tego klucza. Wpisz nowy."), true);
+        } else {
+            artFailed("serie gier: IGDB nie odpowiada");
+            go_on = series_->skip();
+        }
+        if (!go_on) {
+            series_.reset();  // reszta za godzinę
+            emit jobFinished(true, {});
+            return false;
+        }
+    }
+    auto games = series_->batch();
+    if (games.empty()) {
+        series_.reset();
+        emit jobFinished(true, {});
+        return false;
+    }
+    emit jobProgress(QStringLiteral("Rozpoznawanie serii gier"), static_cast<double>(series_->position()),
+                     static_cast<double>(series_->total()), QStringLiteral("items"), true);
+    series_result_ = std::async(std::launch::async, series_ask_, std::move(games));
+    return true;
 }
 
 bool ClientCore::startArt() {
@@ -758,6 +855,7 @@ bool ClientCore::startArt() {
 
 void ClientCore::artSlice() {
     if (!session_ || !online_) {
+        stopSeries();
         art_.reset();
         return;
     }
@@ -765,7 +863,15 @@ void ClientCore::artSlice() {
         art_timer_->start(std::chrono::seconds(5));
         return;
     }
+    if (!art_chosen_ && seriesSlice()) {
+        art_timer_->start(std::chrono::milliseconds(200));
+        return;
+    }
     if (!art_ && !startArt()) {
+        art_chosen_ = false;
+        if (series_) {
+            art_timer_->start(0);
+        }
         return;
     }
     const std::size_t before = art_->downloaded();
@@ -787,6 +893,10 @@ void ClientCore::artSlice() {
     if (over) {
         art_.reset();
         emit jobFinished(true, {});  // błąd sieci: następna próba za godzinę
+        art_chosen_ = false;
+        if (series_) {
+            art_timer_->start(0);
+        }
         return;
     }
     if (p->wait.count() > 0) {
@@ -961,6 +1071,7 @@ void ClientCore::endSession(const QString& message) {
     media_running_ = false;  // porcja grafik w kolejce kończy się bez pobierania
     media_queue_.clear();
     art_timer_->stop();
+    stopSeries();
     art_.reset();
     runtime_running_ = false;
     pump_->stop();
