@@ -107,7 +107,12 @@ void GroupTree::build_series(const std::vector<api::LibraryItem>& items,
     const auto index = index_of(items);
 
     Links up;
-    std::vector<std::pair<int, const api::GameSeries*>> games;
+    struct Placed {
+        int item;
+        const Names* series;
+        const Names* groups;
+    };
+    std::vector<Placed> games;
     for (const api::GameSeries& s : series) {
         if (!s.series) {
             continue;
@@ -116,7 +121,7 @@ void GroupTree::build_series(const std::vector<api::LibraryItem>& items,
             up[s.target.substr(kSeries.size())] = *s.series;
         } else if (const auto it = index.find(s.target); it != index.end()) {
             released_[static_cast<std::size_t>(it->second)] = s.order;
-            games.emplace_back(it->second, &s);
+            games.push_back({it->second, &*s.series, &s.groups});
         }
     }
 
@@ -124,9 +129,9 @@ void GroupTree::build_series(const std::vector<api::LibraryItem>& items,
     {
         Ancestors above(up);
         std::map<std::string, std::pair<int, std::map<std::string, int>>> votes;
-        for (const auto& [item, s] : games) {
+        for (const Placed& g : games) {
             std::set<std::string> tops;
-            for (const std::string& name : *s->series) {
+            for (const std::string& name : *g.series) {
                 if (!up.contains(name) || up.at(name).empty()) {
                     tops.insert(name);
                 }
@@ -136,7 +141,7 @@ void GroupTree::build_series(const std::vector<api::LibraryItem>& items,
                     }
                 }
             }
-            const Names worlds = above.lowest(s->groups);
+            const Names worlds = above.lowest(*g.groups);
             for (const std::string& top : tops) {
                 auto& [all, by_world] = votes[top];
                 ++all;
@@ -162,15 +167,15 @@ void GroupTree::build_series(const std::vector<api::LibraryItem>& items,
         direct[name] = above.lowest(parents);
     }
     std::map<std::string, std::vector<Path>> paths;
-    for (const auto& [item, s] : games) {
-        for (const std::string& name : above.lowest(s->series->empty() ? s->groups : *s->series)) {
+    for (const Placed& g : games) {
+        for (const std::string& name : above.lowest(g.series->empty() ? *g.groups : *g.series)) {
             const auto [it, fresh] = paths.try_emplace(name);
             if (fresh) {
                 Names stack;
                 climb(direct, name, stack, it->second);
             }
             for (const Path& p : it->second) {
-                insert(p, item);
+                insert(p, g.item);
             }
         }
     }

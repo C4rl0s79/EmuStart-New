@@ -14,10 +14,7 @@ FocusScope {
     signal closed()
 
     function toField() { if (placeholder !== "") field.forceActiveFocus() }
-    Component.onCompleted: {
-        forceActiveFocus()
-        if (items.length === 0) toField()
-    }
+    Component.onCompleted: forceActiveFocus()
     Keys.onPressed: (event) => {
         if (field.activeFocus) {
             switch (Input.action(event)) {

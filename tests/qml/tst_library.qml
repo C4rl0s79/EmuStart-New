@@ -623,6 +623,7 @@ TestCase {
         tryVerify(function () { menu = findChild(page, "groupMenu"); return menu !== null && menu.activeFocus })
         compare(menu.items.map(function (i) { return i.label }).slice(0, 4), ["Automatycznie", "Bez serii", "Saga Lasu", "Gra SNES"])
         compare(menu.items[0].value, "✓")
+        verify(!findChild(menu, "moreField").activeFocus)  // start na liście
         if (Samples.shotDir() !== "") { wait(300); grabImage(win.contentItem).save(Samples.shotDir() + "/tv_seria_menu.png") }
         key(Qt.Key_Escape)
         Samples.showGroups(false)

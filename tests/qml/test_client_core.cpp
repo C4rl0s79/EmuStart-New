@@ -9,6 +9,7 @@
 
 #include <QCoreApplication>
 
+#include <algorithm>
 #include <functional>
 
 using namespace es_cli_test;
@@ -93,4 +94,42 @@ TEST_CASE("6b-14: bez serwera tylko zainstalowane gry, po powrocie cala bibliote
     REQUIRE(again.has_value());
     REQUIRE(wait_for([&] { return phase == QStringLiteral("ready"); }));
     CHECK(games == all);
+}
+
+TEST_CASE("7-7b: kolekcje i poprawka serii bez polaczenia", "[fast][client]") {
+    int argc = 1;
+    char name[] = "es_ui_core_tests";
+    char* argv[] = {name, nullptr};
+    const QCoreApplication app(argc, argv);
+    const Dir dir;
+
+    es::ui::ClientCore core(nullptr, std::chrono::milliseconds(200));
+    es::ui::LibraryGroupsPtr groups;
+    QObject::connect(&core, &es::ui::ClientCore::groupsLoaded,
+                     [&](const es::ui::LibraryGroupsPtr& g) { groups = g; });
+    core.start(QString::fromStdWString((dir.path / "klient").wstring()));
+    REQUIRE(groups);
+    const auto members = [&] {
+        std::vector<std::string> out;
+        for (const auto& c : groups->collections) {
+            if (c.member) {
+                out.push_back(c.name + "/" + c.game);
+            }
+        }
+        return out;
+    };
+    core.setCollection("gog:1", "  Na   wieczor ", true);
+    core.setCollection("gog:2", "NA WIECZOR", true);  // znana pisownia
+    CHECK(members() == std::vector<std::string>{"Na wieczor/gog:1", "Na wieczor/gog:2"});
+    core.setCollection("gog:1", "na wieczor", false);
+    CHECK(members() == std::vector<std::string>{"Na wieczor/gog:2"});
+    core.setCollection("gog:1", "   ", true);  // pusta nazwa: odmowa
+    CHECK(members().size() == 1);
+
+    core.setSeries("gog:1", "own", "Moja seria");
+    REQUIRE(groups->series.size() == 1);
+    CHECK(groups->series[0].manual);
+    CHECK(groups->series[0].series == std::vector<std::string>{"Moja seria"});
+    core.setSeries("gog:1", "auto", "");
+    CHECK(std::ranges::none_of(groups->series, [](const auto& s) { return s.series.has_value(); }));
 }
