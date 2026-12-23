@@ -51,8 +51,8 @@ przykładem. W kodzie nie ma nazw marek ani listy wyjątków, poziomy wynikają 
 - Powtórzone nazwy serii i marki tej samej gry są łączone w jedną pozycję.
 - Gry z podserii IGDB zwykle ma już w serii nadrzędnej, a spin-offów przeważnie nie, więc spin-offy dołączamy przez związki serii.
 - Wikidata: od razu nowa wersja usługi zapytań, bo obecna działa do czerwca 2027.
-- Osobna decyzja użytkownika: rozpoznawanie ROM-ów po sumie kontrolnej przez Playmatch (podaje numer gry w IGDB). Mniej pomyłek niż po
-  tytule, ale sumy plików trafiałyby do obcego serwisu. Bez tej zgody zostaje dopasowanie po tytule i platformie.
+- Bez sum kontrolnych i bez Playmatch (uwaga użytkownika z 2026-12-23): ROM-y mają już nazwy No-Intro i Redump, więc suma dałaby tylko
+  tę samą nazwę. Gry GOG łączymy po numerze produktu, ROM-y po nazwie z pliku, platformie i nazwach alternatywnych z IGDB.
 
 ### Plan: 7-9 — okładki z Libretro, bez klucza
 
