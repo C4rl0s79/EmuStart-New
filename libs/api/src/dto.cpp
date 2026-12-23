@@ -698,9 +698,13 @@ ProblemError read_problem_error(const json::value& v, const std::string& ptr) {
     return out;
 }
 
+std::vector<std::string> read_unique_strings(const json::value& v, const std::string& ptr, std::size_t max,
+                                             bool (*valid)(std::string_view) noexcept);
+
 LibraryItem read_library_item(const json::value& v, const std::string& ptr) {
     Scope o(v, ptr,
-            {"id", "source", "system_id", "title", "sort_title", "year", "cover_sha256", "flags", "rev"});
+            {"id", "source", "system_id", "title", "sort_title", "year", "cover_sha256", "flags", "genres",
+             "players", "rev"});
     LibraryItem out;
     out.id = o->str("id", valid_game_key, "id");
     out.source = o->enum_of<GameSource>("source");
@@ -727,6 +731,10 @@ LibraryItem read_library_item(const json::value& v, const std::string& ptr) {
         }
         out.flags = std::move(*flags);
     }
+    if (const json::value* genres = o->find("genres")) {
+        out.genres = read_unique_strings(*genres, child_pointer(ptr, "genres"), 16, valid_genre);
+    }
+    out.players = o->small_int_opt("players", 1, 1000);
     out.rev = o->id("rev");
     o.done();
     return out;
@@ -1253,6 +1261,12 @@ json::value to_value(const LibraryItem& v) {
             flags.emplace_back(std::string(to_string(f)));
         }
         o["flags"] = std::move(flags);
+    }
+    if (!v.genres.empty()) {
+        o["genres"] = json::array(v.genres.begin(), v.genres.end());
+    }
+    if (v.players) {
+        o["players"] = *v.players;
     }
     return o;
 }

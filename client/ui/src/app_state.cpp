@@ -24,6 +24,17 @@ QSet<QString> hidden_systems(const QVariantMap& settings) {
     return {keys.begin(), keys.end()};
 }
 
+// `library.hide`: nazwy `GameFlag` ukrywanych rodzajów gier po przecinku.
+std::uint32_t hidden_flags(const QVariantMap& settings) {
+    std::uint32_t mask = 0;
+    for (const QString& name : settings.value(QStringLiteral("hide")).toString().split(QLatin1Char(','))) {
+        if (const auto f = api::parse<api::GameFlag>(name.toStdString())) {
+            mask |= api::mask_bit(*f);
+        }
+    }
+    return mask;
+}
+
 }  // namespace
 
 AppState::AppState(QObject* parent) : QObject(parent) {}
@@ -78,7 +89,7 @@ void AppState::setPhase(const QString& phase) {
 }
 
 void AppState::setLibrary(std::vector<api::LibraryItem> items) {
-    sources_.rebuild(items, hidden_systems(settings_));
+    sources_.rebuild(items, hidden_systems(settings_), hidden_flags(settings_));
     library_.setItems(std::move(items));
     emit systemsChanged();
 }
@@ -265,12 +276,16 @@ void AppState::cancelJob() {
 
 void AppState::setSettings(const QVariantMap& settings) {
     const QSet<QString> before = hidden_systems(settings_);
+    const std::uint32_t flags_before = hidden_flags(settings_);
     settings_ = settings;
     const QSet<QString> hidden = hidden_systems(settings_);
+    const std::uint32_t flags = hidden_flags(settings_);
+    library_.setSort(settings_.value(QStringLiteral("sort")).toString());
     library_.setShow(settings_.value(QStringLiteral("show")).toString());
-    if (hidden != before) {
+    if (hidden != before || flags != flags_before) {
         library_.setHidden(hidden);
-        sources_.rebuild(library_.items(), hidden);
+        library_.setHiddenFlags(flags);
+        sources_.rebuild(library_.items(), hidden, flags);
         emit systemsChanged();
     }
     emit settingsChanged();
@@ -326,7 +341,9 @@ void AppState::setSetting(const QString& key, const QString& value) {
             {QStringLiteral("updates.apply_policy"), QStringLiteral("policy")},
             {QStringLiteral("tv.logo_size"), QStringLiteral("logoSize")},
             {QStringLiteral("library.show"), QStringLiteral("show")},
-            {QStringLiteral("library.hidden"), QStringLiteral("hidden")}};
+            {QStringLiteral("library.hidden"), QStringLiteral("hidden")},
+            {QStringLiteral("library.hide"), QStringLiteral("hide")},
+            {QStringLiteral("library.sort"), QStringLiteral("sort")}};
         QVariantMap m = settings_;
         m.insert(kNames.value(key, key), value);
         setSettings(m);

@@ -4,6 +4,7 @@
 #include "es/srv/emu/launchbox.hpp"
 #include "es/srv/infra/game_store.hpp"
 #include "es/srv/infra/job_store.hpp"
+#include "es/srv/infra/library_store.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -27,7 +28,7 @@ constexpr std::string_view kXml = R"(<?xml version="1.0" standalone="yes"?>
 
 Drugi akapit.
 - lista</Overview><DatabaseID>10</DatabaseID><Platform>Super Nintendo Entertainment System</Platform>
-    <Genres>Action; Adventure; Action</Genres><Developer>Nintendo</Developer><Publisher>Nintendo&#10;x</Publisher></Game>
+    <MaxPlayers>2</MaxPlayers><Genres>Action; Adventure; Action</Genres><Developer>Nintendo</Developer><Publisher>Nintendo&#10;x</Publisher></Game>
   <Game><Name>Same Name</Name><DatabaseID>11</DatabaseID><Platform>Super Nintendo Entertainment System</Platform></Game>
   <Game><Name>Same Name</Name><ReleaseYear>1993</ReleaseYear><Overview>z opisem</Overview><DatabaseID>12</DatabaseID>
     <Platform>Super Nintendo Entertainment System</Platform></Game>
@@ -170,6 +171,10 @@ TEST_CASE("LaunchBox: dopasowanie, limity pol i zapis samych zmian", "[fast][lau
     CHECK_FALSE(meta.publisher.has_value());  // znak sterujący
     CHECK(meta.genres == std::vector<std::string>{"Action", "Adventure"});
     CHECK(meta.release_date == "1991-11-21");
+    const auto listed =
+        infra::LibraryStore(f.db).find_game(1).value().value();  // NOLINT(bugprone-unchecked-optional-access)
+    CHECK(listed.genres == std::vector<std::string>{"Action", "Adventure"});
+    CHECK(listed.players == 2);
     CHECK(f.one("SELECT year FROM games WHERE id = 1") == "1991");
     CHECK(f.one("SELECT year FROM games WHERE id = 2") == "1993");
     CHECK(f.one("SELECT year FROM games WHERE id = 3").empty());  // rok spoza zakresu

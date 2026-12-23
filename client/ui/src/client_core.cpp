@@ -254,6 +254,8 @@ void ClientCore::publishSettings() {
     m.insert(QStringLiteral("logoSize"), get("tv.logo_size", "medium"));
     m.insert(QStringLiteral("show"), get("library.show", "all"));
     m.insert(QStringLiteral("hidden"), get("library.hidden", ""));
+    m.insert(QStringLiteral("hide"), get("library.hide", "beta,demo,program,pirate,bad_dump"));
+    m.insert(QStringLiteral("sort"), get("library.sort", "title"));
     m.insert(QStringLiteral("gamesDir"), get(app::kGamesDirKey, ""));
     m.insert(QStringLiteral("romsDir"), get(app::kRomsDirKey, ""));
     emit settingsLoaded(m);
@@ -362,7 +364,7 @@ void ClientCore::chooseArt(const QString& gameId, const QString& kind, bool anim
 }
 
 void ClientCore::setSetting(const QString& key, const QString& value) {
-    static const std::array<std::pair<const char*, std::array<const char*, 3>>, 5> kAllowed{{
+    static const std::array<std::pair<const char*, std::array<const char*, 3>>, 6> kAllowed{{
         {"profile", {"desktop", "tv", "desktop"}},
         {"updates.check_interval", {"daily", "weekly", "daily"}},
         {"updates.apply_policy", {"ask", "auto", "ask"}},
@@ -370,6 +372,7 @@ void ClientCore::setSetting(const QString& key, const QString& value) {
         // rozmiar.
         {"tv.logo_size", {"small", "medium", "large"}},
         {"library.show", {"all", "installed", "missing"}},
+        {"library.sort", {"title", "new", "old"}},
     }};
     const std::string k = utf8(key);
     std::string v = utf8(value);
@@ -386,7 +389,8 @@ void ClientCore::setSetting(const QString& key, const QString& value) {
             v.pop_back();
         }
     }
-    const bool ok = folder || k == "library.hidden" || std::ranges::any_of(kAllowed, [&](const auto& e) {
+    const bool ok = folder || k == "library.hidden" || k == "library.hide" ||
+                    std::ranges::any_of(kAllowed, [&](const auto& e) {
                         return k == e.first && std::ranges::find(e.second, v) != e.second.end();
                     });
     if (ok && updates_ && updates_->set_setting(k, v)) {

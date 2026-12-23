@@ -190,7 +190,9 @@ struct LibraryItem {
     std::string sort_title;                // 1–256 znaków
     std::optional<int> year;               // 1950–2100
     std::optional<std::string> cover_sha256;
-    std::vector<GameFlag> flags;  // unikalne, ≤ kMaxGameFlags; serializacja zachowuje kolejność
+    std::vector<GameFlag> flags;      // unikalne, ≤ kMaxGameFlags; serializacja zachowuje kolejność
+    std::vector<std::string> genres;  // unikalne, ≤ 16; puste = nieznane
+    std::optional<int> players;       // największa liczba graczy, 1–1000
     std::int64_t rev = 1;
 
     friend bool operator==(const LibraryItem&, const LibraryItem&) = default;

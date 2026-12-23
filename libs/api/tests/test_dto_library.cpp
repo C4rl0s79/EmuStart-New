@@ -19,6 +19,8 @@ LibraryItem item(std::int64_t id) {
     it.year = 1994;
     it.cover_sha256 = std::string(64, 'c');
     it.flags = {GameFlag::has_dlc, GameFlag::multi_disc};
+    it.genres = {"Action", "Puzzle"};
+    it.players = 4;
     it.rev = 7;
     return it;
 }

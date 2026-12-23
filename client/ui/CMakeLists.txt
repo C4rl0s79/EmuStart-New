@@ -42,6 +42,7 @@ qt_add_qml_module(es_ui
     qml/Main.qml
     qml/MenuList.qml
     qml/MenuRow.qml
+    qml/LibraryFilter.qml
     qml/MoreMenu.qml
     qml/PlatformsTv.qml
     qml/SettingsScreen.qml

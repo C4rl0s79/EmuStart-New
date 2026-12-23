@@ -16,6 +16,12 @@ FocusScope {
     readonly property var option: inRows ? rows[list.currentIndex] || null : null
     readonly property int hiddenSystems: AppState.systems.filter(function (s) { return !s.shown }).length
     property bool choosingSystems: false
+    property bool choosingKinds: false
+    // Rodzaje gier do ukrycia (6b-20): klucz = GameFlag; gra ma go, gdy mają go wszystkie jej wersje.
+    readonly property var kinds: [{key: "demo", label: "Dema"}, {key: "beta", label: "Wersje beta"}, {key: "prototype", label: "Prototypy"},
+                                  {key: "program", label: "Programy i narzędzia"}, {key: "pirate", label: "Wersje pirackie i hacki"},
+                                  {key: "unlicensed", label: "Gry bez licencji"}, {key: "bad_dump", label: "Uszkodzone kopie"}]
+    readonly property var hiddenKinds: (AppState.settings.hide || "").split(",").filter(function (k) { return k !== "" })
     property bool editingArt: false
     property int artStart: 0
 
@@ -34,6 +40,8 @@ FocusScope {
             {key: "systems", label: "Widoczne systemy", opens: true,
              value: (AppState.systems.length - hiddenSystems) + " z " + AppState.systems.length,
              help: "Odznaczone systemy znikają z biblioteki na tym komputerze. Zainstalowane gry zostają na dysku."},
+            {key: "kinds", label: "Ukryte rodzaje gier", opens: true, value: hiddenKinds.length + " z " + kinds.length,
+             help: "Dema, wersje beta, hacki i podobne. Gra z choć jedną zwykłą wersją zostaje na liście."},
             {key: "dir.games", label: "Folder gier GOG", opens: !AppState.tv, value: AppState.settings.gamesDir || "games",
              help: folderHelp("Tu instalują się nowe gry GOG.")},
             {key: "dir.roms", label: "Folder ROM-ów", opens: !AppState.tv, value: AppState.settings.romsDir || "roms",
@@ -62,6 +70,7 @@ FocusScope {
     function press(o) {
         if (o.values) cycle(o, 1)
         else if (o.key === "systems") choosingSystems = true
+        else if (o.key === "kinds") choosingKinds = true
         else if (o.key === "art") { artStart = o.start; editingArt = true }
         else if (o.key === "check") AppState.checkUpdatesNow()
         else if (o.key === "reconnect") reconnect()
@@ -87,6 +96,7 @@ FocusScope {
     }
     onEditingArtChanged: if (!editingArt) forceActiveFocus()
     onChoosingSystemsChanged: if (!choosingSystems) forceActiveFocus()
+    onChoosingKindsChanged: if (!choosingKinds) forceActiveFocus()
     Component.onCompleted: forceActiveFocus()
 
     Keys.onPressed: (event) => {
@@ -234,6 +244,23 @@ FocusScope {
             confirmText: "ZAPISZ"
             onConfirmed: (chosen) => page.saveSystems(chosen.systems || [])
             onCanceled: page.choosingSystems = false
+        }
+        onLoaded: Qt.callLater(function () { if (item) item.focusStart() })
+    }
+    Loader {
+        anchors.fill: parent
+        active: page.choosingKinds
+        sourceComponent: OptionsDialog {
+            objectName: "kindsDialog"
+            size: page.size
+            title: "Ukryte rodzaje gier"
+            note: "Zaznaczone rodzaje znikają z biblioteki na tym komputerze. Gra z choć jedną zwykłą wersją zostaje na liście."
+            allowEmpty: true
+            sections: [{id: "kinds", title: "Ukrywaj", items: page.kinds}]
+            chosen: ({kinds: page.hiddenKinds})
+            confirmText: "ZAPISZ"
+            onConfirmed: (chosen) => { AppState.setSetting("library.hide", (chosen.kinds || []).join(",")); page.choosingKinds = false }
+            onCanceled: page.choosingKinds = false
         }
         onLoaded: Qt.callLater(function () { if (item) item.focusStart() })
     }

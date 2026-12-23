@@ -8,6 +8,7 @@
 #include <windows.h>
 // po windows.h
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <fstream>
 #include <functional>
@@ -573,6 +574,71 @@ std::string json_strings(const std::vector<std::string>& items) {
     return out + "]";
 }
 
+// Oznaczenie dostaje gra, której wszystkie wersje je mają: z betą obok zwykłej wersji gra zostaje na liście.
+// Dema Amigi to osobny system, w całości z dem.
+// shortcut: gra złożona z samych różnych oznaczeń (demo i beta) nie dostaje żadnego, poprawić po zgłoszeniu.
+bool update_hide_flags(db::Database& db, infra::LibraryStore& library) {
+    using Tag = api::RomVariantTag;
+    using Flag = api::GameFlag;
+    static constexpr std::array<std::pair<std::uint32_t, Flag>, 7> kGroups{{
+        {api::mask_bit(Tag::beta), Flag::beta},
+        {api::mask_bit(Tag::demo), Flag::demo},
+        {api::mask_bit(Tag::prototype), Flag::prototype},
+        {api::mask_bit(Tag::program), Flag::program},
+        {api::mask_bit(Tag::pirate) | api::mask_bit(Tag::hack), Flag::pirate},
+        {api::mask_bit(Tag::unlicensed), Flag::unlicensed},
+        {api::mask_bit(Tag::bad_dump), Flag::bad_dump},
+    }};
+    auto rows = db.prepare(
+        "SELECT g.id, g.flags, COALESCE(v.tags, 0), g.system_id = 'amigawhddemos' FROM games g "
+        "JOIN rom_variants v ON v.game_id = g.id WHERE g.source = 'emu' AND g.deleted = 0 ORDER BY g.id");
+    if (!rows) {
+        return false;
+    }
+    std::uint32_t all = 0;
+    for (const auto& [tags, flag] : kGroups) {
+        all |= api::mask_bit(flag);
+    }
+    struct Game {
+        std::int64_t id = 0;
+        std::uint32_t had = 0;
+        std::uint32_t common = 0;  // oznaczenia obecne w każdej dotychczasowej wersji
+    };
+    std::vector<Game> games;
+    for (;;) {
+        const auto row = rows->step();
+        if (!row) {
+            return false;
+        }
+        if (!*row) {
+            break;
+        }
+        const auto tags = static_cast<std::uint32_t>(rows->column_int(2));
+        std::uint32_t flags = 0;
+        for (const auto& [group, flag] : kGroups) {
+            const bool demo_system = flag == Flag::demo && rows->column_int(3) != 0;
+            if ((tags & group) != 0U && !demo_system) {
+                flags |= api::mask_bit(flag);
+            }
+        }
+        const std::int64_t id = rows->column_int(0);
+        if (games.empty() || games.back().id != id) {
+            games.push_back({id, static_cast<std::uint32_t>(rows->column_int(1)), flags});
+        } else {
+            games.back().common &= flags;
+        }
+    }
+    for (const Game& g : games) {
+        const std::uint32_t now = (g.had & ~all) | g.common;
+        if (now != g.had &&
+            (!exec(db, "UPDATE games SET flags = ?1 WHERE id = ?2", static_cast<std::int64_t>(now), g.id) ||
+             !library.log_game(g.id, false))) {
+            return false;
+        }
+    }
+    return true;
+}
+
 }  // namespace
 
 std::expected<ScanStats, std::string> scan_rom_root(
@@ -996,6 +1062,9 @@ std::expected<ScanStats, std::string> scan_rom_root(
             !library.log_game(id, true)) {
             return std::unexpected("skan ROM-ów: zniknięte gry");
         }
+    }
+    if (!update_hide_flags(db, library)) {
+        return std::unexpected("skan ROM-ów: oznaczenia gier");
     }
     if (!exec(db, "UPDATE library_roots SET last_scan_at = ?1, unknown_json = ?2 WHERE id = ?3", now_ms,
               json_strings(stats.unknown), root_id)) {

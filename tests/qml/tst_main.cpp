@@ -35,6 +35,16 @@ std::vector<es::api::LibraryItem> sample_library() {
             g.title = prefix + (i < 10 ? " 0" : " ") + std::to_string(i);
             g.sort_title = g.title;
             g.year = 1990 + i;
+            if (system != nullptr && prefix == "Gra SNES") {  // 6b-20: filtry i ukrywanie
+                g.genres = i % 2 == 0 ? std::vector<std::string>{"Platform"}
+                                      : std::vector<std::string>{"Action", "Puzzle"};
+                g.players = i <= 5 ? 4 : 1;
+                if (i == 20) {
+                    g.flags = {es::api::GameFlag::demo};
+                }
+            } else if (prefix == "Gra GOG" && i == 1) {
+                g.genres = {"Platformer"};
+            }
             out.push_back(std::move(g));
         }
     };
