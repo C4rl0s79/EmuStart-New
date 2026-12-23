@@ -407,6 +407,17 @@ TEST_CASE("TLS: goscie tunelu maja osobne limity, naglowek dziala tylko pod nazw
     REQUIRE(b.connect(pub));  // limit połączeń na adres nie dotyczy samego tunelu
 }
 
+TEST_CASE("TLS: zamkniecie serwera przy otwartych polaczeniach publicznych nie zawisa", "[fast][tls]") {
+    // Klienci żyją dłużej niż serwer: ramki ich połączeń niszczy dopiero koniec serwera.
+    for (int i = 0; i < 5; ++i) {
+        Client a;
+        Client b;
+        const Fixture f;
+        REQUIRE(a.connect(f.server->bound()[1]));
+        REQUIRE(b.connect(f.server->bound()[1]));
+    }
+}
+
 TEST_CASE("TLS: strefa publiczna - limit polaczen na adres i zadan na sekunde (ADR 0007)", "[fast][tls]") {
     Fixture f(PublicLimits{32, 2, 3});
     const tcp::endpoint pub = f.server->bound()[1];
