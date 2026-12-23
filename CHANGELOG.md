@@ -5,6 +5,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: folder jednego systemu dodany jako biblioteka ROM-ów (2026-12-23)
+
+Zgłoszenie: `…\WHDLoad\Games` i `…\WHDLoad\Demos` dodane w panelu mają policzone pliki, ale 0 gier. Skan (jak w EmustartNXT,
+`scanner.py`) rozpoznawał systemy tylko po podfolderach dodanego folderu.
+
+- Gdy żaden podfolder nie jest systemem, sprawdzana jest nazwa samego folderu, a potem „nadrzędny + folder”. Dotyczy każdego systemu.
+- Bez zmian: foldery z podfolderami systemów, klucze gier i wersji.
+
 ### Plan: 6b-17 — kopie zapasowe bazy serwera
 
 Zgoda użytkownika 2026-12-23. EmustartNXT (`acctbackup.py`, przeczytany): codzienny ZIP danych konta, 14 ostatnich, kopia przed
