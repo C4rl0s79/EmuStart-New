@@ -128,9 +128,8 @@ FocusScope {
                         ActionButton {
                             id: open
                             objectName: "artOpen" + row.index
-                            visible: !AppState.tv
                             primary: false
-                            text: "OTWÓRZ STRONĘ Z KLUCZEM"
+                            text: "OTWÓRZ W PRZEGLĄDARCE"
                             size: page.size
                             onActivated: Qt.openUrlExternally(row.source.keyPage)
                         }

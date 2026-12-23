@@ -139,6 +139,11 @@ Item {
             verify(findChild(s, "artSecret0").password)
             findChild(s, "artSecret0").text = "def"
             shot("klucz_igdb")
+            AppState.tv = true  // w TV nie ma kursora, więc adres da się otworzyć tylko przyciskiem
+            verify(findChild(s, "artOpen0").visible)
+            findChild(s, "artSave0").forceActiveFocus()
+            keyClick(Qt.Key_Right)
+            verify(findChild(s, "artOpen0").activeFocus)
             findChild(s, "artSave0").activated()
             compare(findChild(s, "artSecret0").text, "")
             compare(findChild(s, "artKey0").text, "")
