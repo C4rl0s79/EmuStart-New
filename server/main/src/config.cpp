@@ -41,6 +41,18 @@ const json::object& object_of(const json::value& v, const std::string& field) {
     return v.get_object();
 }
 
+std::string host_of(std::string h, const std::string& field) {
+    const bool ok = std::ranges::all_of(h, [](char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' ||
+               c == '-' || c == ':';
+    });
+    if (!ok) {
+        bad(field, "dozwolone litery, cyfry, '.', '-' i ':'");
+    }
+    std::ranges::transform(h, h.begin(), [](char c) { return c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c; });
+    return h;
+}
+
 std::string text_of(const json::value& v, const std::string& field, std::size_t max) {
     if (!v.is_string() || v.get_string().empty() || v.get_string().size() > max) {
         bad(field, "oczekiwano niepustego tekstu (najwyżej " + std::to_string(max) + " bajtów)");
@@ -129,17 +141,7 @@ std::expected<ServerConfig, std::string> parse_config(std::string_view text) {
         }
         for (std::size_t i = 0; i < hosts->get_array().size(); ++i) {
             const std::string field = "hosts[" + std::to_string(i) + "]";
-            std::string h = text_of(hosts->get_array()[i], field, 253);
-            const bool ok = std::ranges::all_of(h, [](char c) {
-                return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-                       c == '.' || c == '-' || c == ':';
-            });
-            if (!ok) {
-                bad(field, "dozwolone litery, cyfry, '.', '-' i ':'");
-            }
-            std::ranges::transform(h, h.begin(),
-                                   [](char c) { return c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c; });
-            cfg.hosts.push_back(std::move(h));
+            cfg.hosts.push_back(host_of(text_of(hosts->get_array()[i], field, 253), field));
         }
 
         const json::value* priv = o.if_contains("private");
@@ -154,7 +156,7 @@ std::expected<ServerConfig, std::string> parse_config(std::string_view text) {
 
         if (const json::value* pub = o.if_contains("public")) {
             const json::object& p = object_of(*pub, "public");
-            only_keys(p, "public.", {"enabled", "address", "port", "allow_enroll"});
+            only_keys(p, "public.", {"enabled", "address", "port", "allow_enroll", "tunnel_host"});
             const json::value* enabled = p.if_contains("enabled");
             if (enabled != nullptr && bool_of(*enabled, "public.enabled")) {
                 json::object addr;
@@ -170,6 +172,12 @@ std::expected<ServerConfig, std::string> parse_config(std::string_view text) {
             }
             if (const json::value* e = p.if_contains("allow_enroll")) {
                 cfg.allow_public_enroll = bool_of(*e, "public.allow_enroll");
+            }
+            if (const json::value* t = p.if_contains("tunnel_host")) {
+                cfg.tunnel_host = host_of(text_of(*t, "public.tunnel_host", 253), "public.tunnel_host");
+                if (cfg.tunnel_host.contains(':') || !cfg.tunnel_host.contains('.')) {
+                    bad("public.tunnel_host", "wymagana nazwa domeny bez portu");
+                }
             }
         }
         return cfg;

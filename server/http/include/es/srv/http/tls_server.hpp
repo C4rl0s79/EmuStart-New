@@ -50,6 +50,9 @@ struct TlsServerOptions {
     std::chrono::milliseconds handshake_timeout{10'000};
     std::chrono::milliseconds idle_timeout{30'000};
     PublicLimits public_limits;
+    // Nazwa tunelu (`public.tunnel_host`). Tunel łączy się z loopbacka na nasłuchu publicznym; tylko wtedy i
+    // tylko przy tym `Host` adres gościa pochodzi z `CF-Connecting-IP`. Strefa zostaje publiczna.
+    std::string tunnel_host;
     EventsOptions events;
     // Sprzątanie bazy (np. `AuthService::purge_expired`), wołane co `maintenance_period` pod `db_mutex`.
     std::function<void()> maintenance;

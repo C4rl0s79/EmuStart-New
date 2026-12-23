@@ -39,6 +39,8 @@ using Response = bhttp::response<bhttp::string_body>;
 // Tailscale 100.64.0.0/10 i fd7a:115c:a1e0::/48. IPv4-mapped (::ffff:a.b.c.d) oceniany jak IPv4.
 [[nodiscard]] bool is_private_peer(const boost::asio::ip::address& peer) noexcept;
 [[nodiscard]] boost::asio::ip::address normalize(const boost::asio::ip::address& peer) noexcept;
+// Nagłówek `Host` bez portu, małymi literami.
+[[nodiscard]] std::string host_without_port(std::string_view host);
 
 // ------------------------------------------------------------------------------------------------ router
 struct RouteMatch {
@@ -102,6 +104,8 @@ public:
     void set_rom_packages(RomPackageState state) { rom_state_ = std::move(state); }
 
     [[nodiscard]] const ServerIdentity& identity() const noexcept { return identity_; }
+    // Dopuszczalne nazwy po (prze)ładowaniu konfiguracji; tylko gdy żaden `TlsServer` nie działa.
+    void set_hosts(std::vector<std::string> hosts) { identity_.hosts = std::move(hosts); }
     // Token z ramki `auth` kanału zdarzeń; te same reguły co nagłówek `Authorization`.
     [[nodiscard]] app::AuthResult<app::Principal> authenticate(std::string_view access_token) {
         return auth_->authenticate(access_token);
