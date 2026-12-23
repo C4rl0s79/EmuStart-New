@@ -3,6 +3,7 @@
 es_add_library(es_cli_app
   ALIAS es::cli_app
   SOURCES
+    src/art_sources.cpp
     src/device_approvals.cpp
     src/emu_config.cpp
     src/emu_launcher.cpp
@@ -33,8 +34,10 @@ es_add_library(es_cli_app
     es::cli_infra
     es::manifest
     es::net
+    es::storage
   TEST_SOURCES
     tests/test_admin_events.cpp
+    tests/test_art_sources.cpp
     tests/test_device_approvals.cpp
     tests/test_emu_launcher.cpp
     tests/test_emu_session.cpp

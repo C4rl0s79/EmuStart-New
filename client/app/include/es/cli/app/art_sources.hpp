@@ -1,0 +1,39 @@
+#pragma once
+
+// Dostawcy grafik wymagający własnego klucza gracza (7-4, ADR 0020). Klucze są tylko na tym komputerze, w
+// sejfie
+// `<root>/data/keys.bin` (DPAPI); serwer ich nie zna.
+
+#include "es/api/enums.hpp"
+#include "es/net/public_https.hpp"
+#include "es/storage/secret_store.hpp"
+
+#include <functional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace es::cli::app {
+
+struct ArtSource {
+    api::ArtProvider provider = api::ArtProvider::steamgriddb;
+    std::string_view label;
+    std::string_view about;     // co daje, jednym zdaniem dla gracza
+    std::string_view key_page;  // strona, na której gracz dostaje klucz
+};
+
+// Dostawca pojawia się tu razem ze swoim wdrożeniem (kroki 7-5…7-9).
+[[nodiscard]] std::span<const ArtSource> art_sources();
+[[nodiscard]] std::vector<std::string> art_key_hosts();
+[[nodiscard]] std::string art_key_name(api::ArtProvider provider);  // nazwa w sejfie
+
+enum class KeyCheck { saved, malformed, rejected, unavailable, not_saved };
+
+using ArtSend = std::function<net::NetResult<net::Response>(const net::PublicRequest&)>;
+// Pyta dostawcę, czy przyjmuje klucz, i dopiero wtedy zapisuje go w sejfie. Każdy inny wynik zostawia
+// poprzedni klucz.
+[[nodiscard]] KeyCheck check_and_save_key(storage::SecretStore& keys, api::ArtProvider provider,
+                                          std::string_view key, const ArtSend& send);
+
+}  // namespace es::cli::app

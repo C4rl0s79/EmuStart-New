@@ -28,13 +28,15 @@ FocusScope {
          values: [["small", "Małe"], ["medium", "Średnie"], ["large", "Duże"]]}
     ]
     // Przyciski pod ustawieniami; okno wyboru folderu tylko z myszą i klawiaturą (pad go nie obsłuży).
-    readonly property var buttons: ["systems"].concat(AppState.tv ? [] : ["dir.games", "dir.roms"], ["check", "reconnect", "exit"])
+    readonly property var buttons: ["systems", "art"].concat(AppState.tv ? [] : ["dir.games", "dir.roms"], ["check", "reconnect", "exit"])
     readonly property int count: options.length + buttons.length
     readonly property int hiddenSystems: AppState.systems.filter(function (s) { return !s.shown }).length
     property bool choosingSystems: false
+    property bool editingArt: false
 
     function press(name) {
         if (name === "systems") choosingSystems = true
+        else if (name === "art") editingArt = true
         else if (name === "check") AppState.checkUpdatesNow()
         else if (name === "reconnect") reconnect()
         else if (name === "exit") exitRequested()
@@ -45,6 +47,7 @@ FocusScope {
                             .filter(function (k) { return shown.indexOf(k) < 0 }).join(","))
         choosingSystems = false
     }
+    onEditingArtChanged: if (!editingArt) forceActiveFocus()
     onChoosingSystemsChanged: if (!choosingSystems) forceActiveFocus()
 
     function reconnect() { page.closed(); AppState.startEnroll() }
@@ -142,9 +145,10 @@ FocusScope {
                 ActionButton {
                     required property int index
                     required property string modelData
-                    objectName: ({systems: "systems", "dir.games": "gamesDir", "dir.roms": "romsDir",
+                    objectName: ({systems: "systems", art: "artSources", "dir.games": "gamesDir", "dir.roms": "romsDir",
                                   check: "checkNow", reconnect: "reconnect", exit: "exit"})[modelData]
                     text: ({systems: "WIDOCZNE SYSTEMY…" + (page.hiddenSystems > 0 ? " (UKRYTE: " + page.hiddenSystems + ")" : ""),
+                            art: "ŹRÓDŁA GRAFIK…",
                             "dir.games": "FOLDER GIER GOG…", "dir.roms": "FOLDER ROM-ÓW…",
                             check: "SPRAWDŹ AKTUALIZACJE TERAZ", reconnect: "POŁĄCZ Z SERWEREM OD NOWA",
                             exit: "WYJDŹ Z EMUSTART"})[modelData]
@@ -185,6 +189,15 @@ FocusScope {
         anchors.margins: parent.height * 0.05
         textSize: page.size
         hints: [{button: "A", label: "Zmień"}, {button: "B", label: "Wróć"}]
+    }
+
+    Loader {
+        id: artLoader
+        anchors.fill: parent
+        active: page.editingArt
+        focus: active
+        sourceComponent: ArtSources { size: page.size; onClosed: page.editingArt = false }
+        onLoaded: item.forceActiveFocus()
     }
 
     Loader {

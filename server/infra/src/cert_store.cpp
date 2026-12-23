@@ -1,11 +1,10 @@
 #include "es/srv/infra/cert_store.hpp"
 
-#include "atomic_file.hpp"
-
 #include "es/crypto/hash.hpp"
 #include "es/crypto/hex.hpp"
 #include "es/crypto/random.hpp"
 #include "es/crypto/spki.hpp"
+#include "es/storage/atomic_file.hpp"
 
 #include <openssl/bio.h>
 #include <openssl/bn.h>
@@ -98,7 +97,7 @@ CertResult<void> write_file(const std::filesystem::path& path, const std::string
     std::error_code ec;
     std::filesystem::create_directories(path.parent_path(), ec);
     const auto* bytes = reinterpret_cast<const std::uint8_t*>(data.data());  // NOLINT: bajty tekstu PEM
-    if (detail::write_file_atomic(path, std::span(bytes, data.size())) != detail::AtomicWrite::ok) {
+    if (storage::write_file_atomic(path, std::span(bytes, data.size())) != storage::AtomicWrite::ok) {
         return fail(CertErrc::io_error, "zapis certyfikatu");
     }
     return {};

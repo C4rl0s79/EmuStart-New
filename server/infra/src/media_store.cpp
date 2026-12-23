@@ -1,10 +1,10 @@
 #include "es/srv/infra/media_store.hpp"
 
-#include "atomic_file.hpp"
 #include "store_util.hpp"
 
 #include "es/crypto/hex.hpp"
 #include "es/srv/domain/library.hpp"
+#include "es/storage/atomic_file.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -103,7 +103,7 @@ MediaResult<Id> MediaStore::add(const ReencodedImage& image) {
         std::error_code ec;
         if (!std::filesystem::exists(path, ec)) {
             std::filesystem::create_directories(path.parent_path(), ec);
-            if (detail::write_file_atomic(path, v.bytes) != detail::AtomicWrite::ok) {
+            if (storage::write_file_atomic(path, v.bytes) != storage::AtomicWrite::ok) {
                 return fail(MediaErrc::io_error, "zapis pliku wariantu nie powiódł się");
             }
         }

@@ -1,6 +1,6 @@
 #pragma once
 
-// Wewnętrzny zapis atomowy pliku `es_srv_infra` (sejf, certyfikat, grafiki): plik tymczasowy o losowej nazwie
+// Zapis atomowy pliku (sejf serwera i klienta, certyfikat, grafiki): plik tymczasowy o losowej nazwie
 // w tym samym katalogu, tworzony tylko jako nowy, `FlushFileBuffers`, potem `MoveFileExW` z zastąpieniem
 // i zapisem przez pamięć podręczną. Przerwanie przed podmianą zostawia poprzedni plik i nie zostawia pliku
 // tymczasowego.
@@ -10,7 +10,7 @@
 #include <functional>
 #include <span>
 
-namespace es::srv::infra::detail {
+namespace es::storage {
 
 enum class AtomicWrite { ok, create_failed, write_failed, interrupted, replace_failed };
 
@@ -25,4 +25,4 @@ enum class Durability {
                                             const std::function<void()>& before_replace = {},
                                             Durability durability = Durability::flushed);
 
-}  // namespace es::srv::infra::detail
+}  // namespace es::storage

@@ -150,6 +150,7 @@ void AppState::startCore(const std::filesystem::path& root) {
     connect(core_, &ClientCore::jobProgress, this, &AppState::setJobProgress);
     connect(core_, &ClientCore::jobFinished, this, &AppState::setJobFinished);
     connect(core_, &ClientCore::settingsLoaded, this, [this](const QVariantMap& m) { setSettings(m); });
+    connect(core_, &ClientCore::artSourcesLoaded, this, [this](const QVariantList& l) { setArtSources(l); });
     connect(core_, &ClientCore::updatesChecked, this, [this](const QString& summary) {
         updates_summary_ = summary;
         emit updatesSummaryChanged();
@@ -323,6 +324,28 @@ void AppState::setSetting(const QString& key, const QString& value) {
         return;
     }
     post([c = core_, key, value] { c->setSetting(key, value); });
+}
+
+void AppState::setArtSources(const QVariantList& sources) {
+    art_sources_ = sources;
+    emit artSourcesChanged();
+}
+
+void AppState::setArtKey(const QString& provider, const QString& key) {
+    for (QVariant& v : art_sources_) {
+        QVariantMap m = v.toMap();
+        if (m.value(QStringLiteral("id")).toString() == provider) {
+            m.insert(QStringLiteral("checking"), true);
+            m.insert(QStringLiteral("message"), QString());
+            v = m;
+        }
+    }
+    emit artSourcesChanged();
+    post([c = core_, provider, key] { c->setArtKey(provider, key); });
+}
+
+void AppState::removeArtKey(const QString& provider) {
+    post([c = core_, provider] { c->removeArtKey(provider); });
 }
 
 void AppState::checkUpdatesNow() {

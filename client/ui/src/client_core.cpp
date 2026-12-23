@@ -94,7 +94,19 @@ void ClientCore::start(const QString& root) {
     db_ = std::make_unique<db::Database>(std::move(*db));
     cache_ = std::make_unique<infra::LibraryCache>(*db_);
     updates_ = std::make_unique<infra::UpdateStore>(*db_);
+    const auto keys_file = client_root_->data() / "keys.bin";
+    auto keys = storage::SecretStore::open(keys_file);
+    if (!keys && keys.error().code == storage::SecretErrc::corrupt) {
+        // Folder programu z innego komputera: kluczy nie da się odczytać, więc gracz wpisze je ponownie.
+        std::error_code ec;
+        std::filesystem::rename(keys_file, client_root_->data() / "keys.bin.old", ec);
+        keys = storage::SecretStore::open(keys_file);
+    }
+    if (keys) {
+        keys_.emplace(std::move(*keys));
+    }
     publishSettings();
+    publishArtSources();
     publishLibrary();
     pump_ = new QTimer(this);  // NOLINT(cppcoreguidelines-owning-memory): rodzicem jest ten obiekt
     pump_->setInterval(250);
@@ -231,6 +243,69 @@ void ClientCore::publishSettings() {
     m.insert(QStringLiteral("gamesDir"), get(app::kGamesDirKey, ""));
     m.insert(QStringLiteral("romsDir"), get(app::kRomsDirKey, ""));
     emit settingsLoaded(m);
+}
+
+void ClientCore::publishArtSources(const QString& provider, const QString& message, bool failed) {
+    QVariantList out;
+    for (const app::ArtSource& s : app::art_sources()) {
+        const QString id = qs(std::string(api::to_string(s.provider)));
+        const bool here = id == provider;
+        out.append(
+            QVariantMap{{QStringLiteral("id"), id},
+                        {QStringLiteral("label"), qs(std::string(s.label))},
+                        {QStringLiteral("about"), qs(std::string(s.about))},
+                        {QStringLiteral("keyPage"), qs(std::string(s.key_page))},
+                        {QStringLiteral("ready"), keys_ && keys_->contains(app::art_key_name(s.provider))},
+                        {QStringLiteral("message"), here ? message : QString()},
+                        {QStringLiteral("failed"), here && failed}});
+    }
+    emit artSourcesLoaded(out);
+}
+
+void ClientCore::setArtKey(const QString& provider, const QString& key) {
+    const auto id = api::parse<api::ArtProvider>(utf8(provider));
+    if (!id || !keys_) {
+        publishArtSources(provider, QStringLiteral("Nie da się otworzyć pliku kluczy na tym komputerze."),
+                          true);
+        return;
+    }
+    net::PublicHttpsOptions o;
+    o.allowed_hosts = app::art_key_hosts();
+    o.timeout = std::chrono::seconds(10);
+    o.max_response_bytes = std::size_t{1} << 20U;
+    o.max_redirects = 0;  // klucz nie idzie za przekierowaniem
+    net::PublicHttpsClient http(std::move(o));
+    const auto r = app::check_and_save_key(*keys_, *id, utf8(key.trimmed()),
+                                           [&](const net::PublicRequest& q) { return http.send(q); });
+    QString message;
+    switch (r) {
+        case app::KeyCheck::saved:
+            message = QStringLiteral("Klucz działa i jest zapisany.");
+            break;
+        case app::KeyCheck::malformed:
+            message = QStringLiteral("To nie wygląda na klucz API. Skopiuj go w całości ze strony serwisu.");
+            break;
+        case app::KeyCheck::rejected:
+            message = QStringLiteral("Serwis odrzucił ten klucz. Sprawdź, czy jest skopiowany w całości.");
+            break;
+        case app::KeyCheck::unavailable:
+            message = QStringLiteral(
+                "Nie udało się połączyć z serwisem. Klucz nie został zapisany, spróbuj później.");
+            break;
+        case app::KeyCheck::not_saved:
+            message = QStringLiteral("Klucz działa, ale nie da się go zapisać na dysku.");
+            break;
+    }
+    publishArtSources(provider, message, r != app::KeyCheck::saved);
+}
+
+void ClientCore::removeArtKey(const QString& provider) {
+    const auto id = api::parse<api::ArtProvider>(utf8(provider));
+    const bool ok = id && keys_ && keys_->erase(app::art_key_name(*id));
+    publishArtSources(provider,
+                      ok ? QStringLiteral("Klucz usunięty z tego komputera.")
+                         : QStringLiteral("Nie udało się usunąć klucza."),
+                      !ok);
 }
 
 void ClientCore::setSetting(const QString& key, const QString& value) {

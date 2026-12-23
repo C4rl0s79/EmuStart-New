@@ -1,0 +1,59 @@
+#include "es/cli/app/art_sources.hpp"
+
+#include <algorithm>
+#include <array>
+
+namespace es::cli::app {
+
+namespace {
+
+constexpr std::array kSources{
+    ArtSource{
+        api::ArtProvider::steamgriddb, "SteamGridDB",
+        "Okładki, tła i logo gier, także animowane. Potrzebne jest darmowe konto (logowanie przez Steam).",
+        "https://www.steamgriddb.com/profile/preferences/api"},
+};
+
+// Klucz trafia do nagłówka HTTP: tylko widoczne znaki ASCII.
+bool valid_key(std::string_view key) {
+    return !key.empty() && key.size() <= 512 &&
+           std::ranges::all_of(key, [](char c) { return c > ' ' && c < '\x7F'; });
+}
+
+}  // namespace
+
+std::span<const ArtSource> art_sources() {
+    return kSources;
+}
+
+std::vector<std::string> art_key_hosts() {
+    return {"www.steamgriddb.com"};
+}
+
+std::string art_key_name(api::ArtProvider provider) {
+    return "art." + std::string(api::to_string(provider));
+}
+
+KeyCheck check_and_save_key(storage::SecretStore& keys, api::ArtProvider provider, std::string_view key,
+                            const ArtSend& send) {
+    if (!valid_key(key) || std::ranges::find(kSources, provider, &ArtSource::provider) == kSources.end()) {
+        return KeyCheck::malformed;
+    }
+    net::PublicRequest request;
+    request.url = "https://www.steamgriddb.com/api/v2/search/autocomplete/tetris";
+    request.headers = {{"Authorization", "Bearer " + std::string(key)}};
+    const auto res = send(request);
+    if (!res) {
+        return KeyCheck::unavailable;
+    }
+    if (res->result_int() == 401 || res->result_int() == 403) {
+        return KeyCheck::rejected;
+    }
+    if (res->result_int() != 200) {
+        return KeyCheck::unavailable;
+    }
+    return keys.set(art_key_name(provider), storage::SecretValue(std::string(key))) ? KeyCheck::saved
+                                                                                    : KeyCheck::not_saved;
+}
+
+}  // namespace es::cli::app

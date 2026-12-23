@@ -5,6 +5,7 @@
 // 250 ms.
 
 #include "es/api/dto.hpp"
+#include "es/cli/app/art_sources.hpp"
 #include "es/cli/app/device_approvals.hpp"
 #include "es/cli/app/game_actions.hpp"
 #include "es/cli/app/gog_elevated.hpp"
@@ -13,6 +14,7 @@
 #include "es/cli/app/system_logos.hpp"
 #include "es/cli/app/update_scheduler.hpp"
 #include "es/net/public_https.hpp"
+#include "es/storage/secret_store.hpp"
 
 #include <QHash>
 #include <QObject>
@@ -78,6 +80,9 @@ public slots:
     void remove(const QString& gameId, bool removeGame, const QStringList& extrasRemove);
     // Klucze: profile (desktop/tv), updates.check_interval (daily/weekly), updates.apply_policy (ask/auto).
     void setSetting(const QString& key, const QString& value);
+    // Klucz dostawcy grafik (7-4): sprawdzony u dostawcy, zapisany w `keys.bin`.
+    void setArtKey(const QString& provider, const QString& key);
+    void removeArtKey(const QString& provider);
     void checkUpdatesNow();
     void decideDevice(qint64 requestId, bool allow);
 
@@ -99,6 +104,7 @@ signals:
                      bool background = false);
     void jobFinished(bool ok, const QString& message);
     void settingsLoaded(const QVariantMap& settings);
+    void artSourcesLoaded(const QVariantList& sources);
     // Wynik sprawdzenia aktualizacji w zdaniu dla gracza.
     void updatesChecked(const QString& summary);
     // Zgłoszenia urządzeń dla konta admin: id, login, deviceName.
@@ -117,6 +123,8 @@ private:
     void pumpEvents();
     void endSession(const QString& message);
     void publishSettings();
+    // `message` przy dostawcy `provider`; pusty = bez komunikatu.
+    void publishArtSources(const QString& provider = {}, const QString& message = {}, bool failed = false);
     void pollPending();
     void catchUp();
     void setOnline(bool online);
@@ -146,6 +154,7 @@ private:
     std::vector<const cli::app::SystemLogo*> logo_queue_;
     QHash<QString, QString> logos_;
     std::unique_ptr<net::PublicHttpsClient> logo_http_;
+    std::optional<storage::SecretStore> keys_;  // brak = plik uszkodzony albo z innego komputera
     // Emulatory, rdzenie i BIOS-y w tle, po jednym pakiecie (ADR 0018).
     std::unique_ptr<cli::app::RuntimeProvisioner> provisioner_;
     std::vector<api::RuntimePackage> runtime_queue_;

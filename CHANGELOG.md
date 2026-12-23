@@ -5,6 +5,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-4 — klucze API na komputerze gracza
+
+EmustartNXT trzymał klucze w `config.json` na serwerze jako zwykły tekst; to nie jest przenoszone.
+
+- Ustawienia → „Źródła grafik…”: klucz jest najpierw sprawdzany u dostawcy, a potem zapisywany w `data/keys.bin` (DPAPI). Odrzucony
+  klucz nie zastępuje działającego. Serwer kluczy nie dostaje. Na początek SteamGridDB, następni dostawcy razem ze swoim krokiem.
+- Sejf serwera i zapis atomowy przeniesione do `libs/storage`, wspólne z klientem. Plik kluczy przeniesiony z innego komputera jest
+  odkładany jako `keys.bin.old`, bo nie da się go odczytać.
+
 ### Plan: 7-3 — serwer pamięta wybór grafik
 
 EmustartNXT trzymał pobrane pliki i klucze na serwerze; decyzja z 2026-12-23 to zmienia, więc przenoszona jest tylko zasada „ręczny wybór
