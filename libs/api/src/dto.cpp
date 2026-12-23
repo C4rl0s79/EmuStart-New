@@ -1996,10 +1996,13 @@ ParseResult<EnrollRequest> parse_enroll_request(std::string_view body) noexcept 
     return parse_dto<EnrollRequest>(body, request_limit(RouteId::enrollDevice), [](const json::value& v) {
         Scope o(v, "", {"login", "password", "device_name", "enroll_code"});
         EnrollRequest out;
-        out.login = o->str("login", valid_login, "login");
-        out.password = o->str("password", valid_password, "hasło");
-        out.device_name = o->str("device_name", valid_device_name, "nazwa urządzenia");
         out.enroll_code = o->str_opt("enroll_code", valid_enroll_code, "kod rejestracji");
+        // Z kodem login i hasło można pominąć, ale tylko razem.
+        if (!out.enroll_code || o->present("login") || o->present("password")) {
+            out.login = o->str("login", valid_login, "login");
+            out.password = o->str("password", valid_password, "hasło");
+        }
+        out.device_name = o->str("device_name", valid_device_name, "nazwa urządzenia");
         o.done();
         return out;
     });
@@ -2577,7 +2580,13 @@ std::string to_json(const ServerInfo& v) {
 }
 
 std::string to_json(const EnrollRequest& v) {
-    json::object o{{"login", v.login}, {"password", v.password}, {"device_name", v.device_name}};
+    json::object o{{"device_name", v.device_name}};
+    if (!v.login.empty()) {
+        o["login"] = v.login;
+    }
+    if (!v.password.empty()) {
+        o["password"] = v.password;
+    }
     if (v.enroll_code) {
         o["enroll_code"] = *v.enroll_code;
     }

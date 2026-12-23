@@ -44,6 +44,10 @@ TEST_CASE("Klient: rejestracja kodem, device.bin, sesja i zadanie z tokenem", "[
 
     // Ten sam kod drugi raz nie działa.
     CHECK(app::enroll(target, {"alice", kHaslo, "Drugi"}, o).error().code == app::ClientErrc::rejected);
+
+    // Nowy kod bez loginu i hasła wystarcza (6b-16).
+    target.code = f.code().code;
+    CHECK(app::enroll(target, {"", "", "Trzeci"}, o).has_value());
 }
 
 TEST_CASE("Klient: zgloszenie bez kodu zatwierdzone w panelu, odrzucone i zle haslo", "[fast][client]") {

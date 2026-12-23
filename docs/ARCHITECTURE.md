@@ -358,7 +358,7 @@ Pełne kontrakty: `docs/api/openapi.yaml` (sieć), `docs/api/admin-local.yaml` (
 | Trasa (sieć) | Opis |
 |---|---|
 | `GET /info` | bez autoryzacji: `server_id`, `api: 1`, `zone`; w strefie prywatnej też nazwa, wersja, `features`, SPKI (informacyjnie) |
-| `POST /devices/enroll`, `POST /devices/enroll/poll` | rejestracja: login + hasło, opcjonalnie kod; w strefie publicznej domyślnie wyłączona |
+| `POST /devices/enroll`, `POST /devices/enroll/poll` | rejestracja: jednorazowy kod albo login + hasło (6b-16); w strefie publicznej domyślnie wyłączona |
 | `POST /auth/token`, `POST /auth/logout` | `device_token` → `access_token` (1 h) |
 | `GET /devices`, `DELETE /devices/{id}` | urządzenia konta |
 | `GET /devices/pending`, `POST /devices/pending/{id}/decision` | zatwierdzanie urządzeń, rola `admin`, strefa prywatna (jedyna operacja administracyjna w kliencie) |

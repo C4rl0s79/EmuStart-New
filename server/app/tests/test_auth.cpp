@@ -321,3 +321,38 @@ TEST_CASE("Auth: zmiana hasla w trakcie weryfikacji odrzuca rejestracje starym h
     CHECK(f.auth.enroll(Fixture::request(kZleHaslo, code.code), kHome)
               .has_value());  // nowe hasło, kod nie zużyty
 }
+
+TEST_CASE("Auth: sam kod loguje na swoje konto raz, bez loginu i hasla", "[fast][auth]") {
+    Fixture f;
+    const auto only = [](const std::string& code) { return es::api::EnrollRequest{"", "", "Telefon", code}; };
+    const EnrollCode code = f.auth.create_enroll_code(f.alice, "local:x").value();
+    const auto res = f.auth.enroll(only(code.code), kHome);
+    REQUIRE(res.has_value());
+    CHECK(res->state == EnrollState::approved);
+    CHECK(f.store.find_device(*res->device_id).value()->user_id == f.alice);
+    CHECK(f.hasher.verifies == 0);
+    CHECK(code_of(f.auth.enroll(only(code.code), kHome)) == ErrorCode::unauthorized);  // drugi raz
+
+    const EnrollCode late = f.auth.create_enroll_code(f.alice, "local:x", 1000).value();
+    f.clock += 1001;
+    CHECK(code_of(f.auth.enroll(only(late.code), kHome)) == ErrorCode::unauthorized);
+
+    const EnrollCode off = f.auth.create_enroll_code(f.alice, "local:x").value();
+    REQUIRE(f.auth.set_disabled(f.alice, true).has_value());
+    CHECK(code_of(f.auth.enroll(only(off.code), kHome)) == ErrorCode::unauthorized);
+    // Bez kodu puste dane nie przechodzą, a login bez hasła nie korzysta ze ścieżki samego kodu.
+    CHECK(code_of(f.auth.enroll({"", "", "X", std::nullopt}, kHome)) == ErrorCode::unauthorized);
+    const EnrollCode adm = f.auth.create_enroll_code(f.admin, "local:x").value();
+    CHECK(code_of(f.auth.enroll({"admin", "", "X", adm.code}, kHome)) == ErrorCode::unauthorized);
+}
+
+TEST_CASE("Auth: zgadywanie samych kodow blokuje adres", "[fast][auth]") {
+    Fixture f;
+    const EnrollCode good = f.auth.create_enroll_code(f.alice, "local:x").value();
+    ErrorCode last = ErrorCode::unauthorized;
+    for (int i = 0; i < 100 && last == ErrorCode::unauthorized; ++i) {
+        last = code_of(f.auth.enroll({"", "", "X", generate_enroll_code()}, kHome));
+    }
+    CHECK(last == ErrorCode::rate_limited);
+    CHECK(code_of(f.auth.enroll({"", "", "X", good.code}, kHome)) == ErrorCode::rate_limited);
+}

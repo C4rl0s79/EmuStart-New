@@ -61,6 +61,18 @@ TEST_CASE("DTO ostre: brak pola wymaganego", "[fast][dto][strict]") {
     expect_error(parse_enroll_request("{}"), ErrorCode::validation_failed, "/login");
 }
 
+TEST_CASE("DTO ostre: sam kod bez loginu i hasla, ale nie z jednym z nich", "[fast][dto][strict]") {
+    const auto only = parse_enroll_request(R"({"device_name":"x","enroll_code":"ABCDEFGHJKMNP"})");
+    REQUIRE(only.has_value());
+    CHECK((only->login.empty() && only->password.empty()));
+    CHECK(parse_enroll_request(to_json(*only)).value() == *only);
+    expect_error(parse_enroll_request(R"({"login":"jan","device_name":"x","enroll_code":"ABCDEFGHJKMNP"})"),
+                 ErrorCode::validation_failed, "/password");
+    expect_error(parse_enroll_request(
+                     R"({"password":"bardzo-dlugie-haslo","device_name":"x","enroll_code":"ABCDEFGHJKMNP"})"),
+                 ErrorCode::validation_failed, "/login");
+}
+
 TEST_CASE("DTO ostre: zle typy pol", "[fast][dto][strict]") {
     expect_error(parse_enroll_request(R"({"login":5,"password":"bardzo-dlugie-haslo","device_name":"x"})"),
                  ErrorCode::validation_failed, "/login");
