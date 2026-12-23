@@ -329,6 +329,38 @@ TestCase {
         compare(win.visibility, Window.Windowed)
     }
 
+    // 7-7e: w TV widać, co robi program; na pulpicie robi to pasek na dole biblioteki.
+    function test_tv_shows_job_progress() {
+        AppState.tv = true
+        tryVerify(function () { return screen().item.flow !== undefined })
+        win.width = 1920; win.height = 1080
+        var box = findChild(win.contentItem, "tvJob")
+        var label = findChild(box, "jobLabel")
+        verify(!box.visible)
+        AppState.setJobProgress("Szukanie brakujących grafik", 370, 33761, "items")
+        verify(box.visible)
+        tryCompare(label.font, "pixelSize", 24)
+        verify(label.text.indexOf("370 z 33761") > 0)
+        verify(!label.truncated && box.x + box.width <= win.width * 0.951)
+        if (Samples.shotDir() !== "") { wait(400); grabImage(win.contentItem).save(Samples.shotDir() + "/tv_postep.png") }
+        key(Qt.Key_Escape)
+        tryVerify(function () { return screen().item.systems !== undefined })
+        verify(box.visible)
+        if (Samples.shotDir() !== "") { wait(400); grabImage(win.contentItem).save(Samples.shotDir() + "/tv_postep_platformy.png") }
+        key(Qt.Key_F10)
+        tryVerify(function () { return win.settingsOpen })
+        verify(box.visible)
+        if (Samples.shotDir() !== "") { wait(400); grabImage(win.contentItem).save(Samples.shotDir() + "/tv_postep_ustawienia.png") }
+        AppState.setJobFinished(false, "brak miejsca")
+        verify(box.visible && label.text === "Błąd: brak miejsca")
+        AppState.setJobFinished(true, "")
+        verify(!box.visible)
+        AppState.setJobProgress("Instalacja", 1, 2, "items")
+        AppState.tv = false
+        verify(!box.visible)
+        AppState.setJobFinished(true, "")
+    }
+
     function test_tv_text_scales_with_screen_height() {
         AppState.tv = true
         tryVerify(function () { return screen().item.flow !== undefined })

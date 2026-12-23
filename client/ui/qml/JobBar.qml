@@ -6,6 +6,7 @@ Item {
     id: bar
 
     property real size: 15
+    property bool wrap: false  // wąskie miejsce: tekst postępu w kilku liniach, żeby czas do końca nie był ucięty
     implicitHeight: label.implicitHeight + (AppState.jobActive ? track.height + 6 : 0)
 
     function amount() {
@@ -32,7 +33,7 @@ Item {
         objectName: "jobLabel"
         width: parent.width
         elide: Text.ElideRight
-        wrapMode: AppState.jobActive ? Text.NoWrap : Text.WordWrap  // komunikat po zadaniu: w całości
+        wrapMode: AppState.jobActive && !bar.wrap ? Text.NoWrap : Text.WordWrap  // komunikat po zadaniu: w całości
         maximumLineCount: 3
         text: AppState.jobActive
               ? AppState.jobTitle + (AppState.jobTotal > 0 ? ": " + bar.amount() + bar.etaText(AppState.jobEta) : "…")

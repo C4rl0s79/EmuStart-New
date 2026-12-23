@@ -5,6 +5,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-7e — postęp zadań widoczny w trybie TV
+
+Zgłoszenie użytkownika ze zrzutem: pasek z pulpitu („Szukanie brakujących grafik: 370 z 33761”) nie miał odpowiednika w TV.
+
+- Biblioteka, wybór platformy i ustawienia w TV: w prawym górnym rogu nazwa zadania, postęp i czas do końca; wynik albo błąd przez 15 s.
+- Szczegóły gry w TV pokazują też zadania w tle.
+- Ten sam element `JobBar` co na pulpicie. Nie obejmuje: listy kilku zadań naraz.
+
 ### Plan: 7-7d — wybór grafiki jednym naciśnięciem
 
 Zgłoszenie użytkownika: ponowne pokazywanie grafiki na pełnym ekranie to zbędny krok.
