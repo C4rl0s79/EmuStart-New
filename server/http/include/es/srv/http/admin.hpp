@@ -21,6 +21,8 @@
 
 namespace es::srv::http {
 
+class WebPortal;
+
 class AdminDispatcher {
 public:
     // `gog` = nullptr: trasy `/admin/gog/*` zwracają 404; `sync` = nullptr: 404 dla `/admin/gog/sync`,
@@ -32,6 +34,9 @@ public:
 
     // Bez wywołania: trasy `/admin/emulators` zwracają 404.
     void set_emulators(emu::EmulatorAdmin* emulators) noexcept { emulators_ = emulators; }
+
+    // Bez wywołania: trasy `/admin/web*` zwracają 404.
+    void set_portal(WebPortal* portal) noexcept { portal_ = portal; }
 
     void set_server_control(std::function<std::expected<std::string, std::string>()> on_reload,
                             std::function<void()> on_restart) noexcept {
@@ -49,6 +54,7 @@ private:
     gog::GogVerify* verify_;    // nullptr: 404 dla `/admin/gog/verify`
     app::MediaService* media_;  // nullptr: 404 dla `/admin/gog/games/{id}/logo`
     emu::EmulatorAdmin* emulators_ = nullptr;
+    WebPortal* portal_ = nullptr;
     std::function<std::expected<std::string, std::string>()> on_reload_;
     std::function<void()> on_restart_;
 };

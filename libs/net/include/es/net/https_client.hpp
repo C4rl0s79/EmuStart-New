@@ -3,8 +3,9 @@
 // Klient HTTPS klienta EmuStart (ARCHITECTURE §8 `es_net`, ADR 0006, ADR 0007): TLS 1.3, przypięty SHA-256
 // SPKI serwera zamiast CA. Pin jest sprawdzany w handshake, więc przy niezgodnym kluczu nie wychodzi żaden
 // bajt aplikacyjny (ani hasło, ani `Authorization`, R3-11, T-11): to twardy błąd bez „zaufaj nowemu”. Adresy
-// serwera (LAN, Tailscale, publiczny) próbowane po kolei; ponowienia z rosnącym opóźnieniem tylko dla błędów
-// sieci. Bez logiki biznesowej i bez Qt.
+// serwera (LAN, Tailscale, publiczny, tunel) próbowane po kolei, także po złym pinie: poza domem adres LAN
+// może należeć do cudzego urządzenia. Zły pin wygrywa z innymi błędami, gdy żaden adres nie zadziałał;
+// ponowienia z rosnącym opóźnieniem tylko dla błędów sieci. Bez logiki biznesowej i bez Qt.
 
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/beast/http/message.hpp>
@@ -29,6 +30,9 @@ namespace es::net {
 struct Endpoint {
     std::string host;  // adres IP albo nazwa
     std::uint16_t port = 0;
+    // Adres za tunelem (ADR 0007): zwykły certyfikat na `host` zamiast pinu, `Host` = `host`. TLS kończy
+    // pośrednik.
+    bool ca = false;
     friend bool operator==(const Endpoint&, const Endpoint&) = default;
 };
 
@@ -40,6 +44,7 @@ struct HttpsOptions {
     std::function<void(std::chrono::milliseconds)> sleep;     // puste = std::this_thread::sleep_for
     // Adresy dla nazwy hosta (testy: atrapa); puste = DNS systemu. Obowiązuje limit `timeout`.
     std::function<std::vector<boost::asio::ip::tcp::endpoint>(const std::string&, std::uint16_t)> resolve;
+    std::string extra_ca_pem;  // dodatkowe CA dla adresów `ca` (testy)
 };
 
 enum class NetErrc {

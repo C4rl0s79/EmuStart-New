@@ -34,6 +34,7 @@
 #include "es/srv/http/events.hpp"
 #include "es/srv/http/http.hpp"
 #include "es/srv/http/tls_server.hpp"
+#include "es/srv/http/web_portal.hpp"
 #include "es/srv/infra/account_store.hpp"
 #include "es/srv/infra/cert_store.hpp"
 #include "es/srv/infra/content_store.hpp"
@@ -258,6 +259,8 @@ struct Server::Impl {
     app::JobExecutor executor;
     app::Scheduler scheduler;
     std::unique_ptr<emu::RomPackager> rom_packager;
+    ServerConfig active;  // konfiguracja działających nasłuchów
+    std::unique_ptr<http::WebPortal> portal;
     std::unique_ptr<http::Dispatcher> dispatcher;
     std::unique_ptr<http::EventHub> hub;
     // GOG (ADR 0001): klient HTTPS z allowlistą hostów GOG i logowanie serwera.
@@ -289,9 +292,36 @@ struct Server::Impl {
     std::jthread job_thread;
     std::jthread checkpoint_thread;
 
-    // Nasłuchy z konfiguracji: start serwera i przeładowanie z panelu.
+    // Link dla urządzenia: nazwa z certyfikatu, adresy prywatnych nasłuchów (LAN, Tailscale), na końcu tunel.
+    // Pod blokadą bazy (jak podmiana `server`).
+    std::string enroll_uri(std::string_view code) {
+        const auto port_of = [this](std::size_t i) {  // port 0 w testach: prawdziwy zna dopiero nasłuch
+            return std::to_string(server ? server->bound().at(i).port()
+                                         : active.private_listeners.at(i).port);
+        };
+        std::string uri = "esn-enroll:?host=" + active.hosts.front() + "&port=" + port_of(0);
+        for (std::size_t i = 0; i < std::min<std::size_t>(active.private_listeners.size(), 8); ++i) {
+            const auto addr = boost::asio::ip::make_address(active.private_listeners.at(i).address);
+            const std::string text = addr.to_string();
+            if (!addr.is_loopback() && text != active.hosts.front()) {
+                uri += "&alt=" + (addr.is_v6() ? "[" + text + "]" : text) + ":" + port_of(i);
+            }
+        }
+        if (active.public_listener && !active.tunnel_host.empty()) {
+            uri += "&web=" + active.tunnel_host;
+        }
+        return uri + "&code=" + std::string(code) + "&fp=" + tls.spki_sha256;
+    }
+
+    // Nasłuchy z konfiguracji: start serwera i przeładowanie z panelu (żaden `TlsServer` wtedy nie działa).
     http::TlsServerOptions listen_options(const ServerConfig& cfg) {
+        active = cfg;
+        dispatcher->set_hosts(hosts_of(cfg));
+        const std::string web_host = cfg.public_listener ? cfg.tunnel_host : std::string{};
+        portal->configure({web_host, [this](std::string_view code) { return enroll_uri(code); },
+                           cfg.data_dir / "clients" / "EmuStart-windows.zip"});
         http::TlsServerOptions o;
+        o.threads = 8;  // logowanie Google zajmuje wątek na czas zapytania (najwyżej 2 naraz, `WebPortal`)
         for (const ListenAddress& a : cfg.private_listeners) {
             o.listeners.push_back(listener_of(a, api::NetworkZone::private_));
         }
@@ -350,6 +380,19 @@ struct Server::Impl {
             http::ServerIdentity{server_id, cfg.name, std::string(common::kVersion), tls.spki_sha256,
                                  cfg.hosts},
             [this] { return now(); }, &db);
+        net::PublicHttpsOptions google_opt;
+        google_opt.allowed_hosts = {"oauth2.googleapis.com"};
+        google_opt.timeout = std::chrono::seconds(10);
+        google_opt.max_response_bytes = std::size_t{64} << 10U;
+        google_opt.max_redirects = 0;
+        // Fałszywy alarm analizatora przy przeniesieniu `google_opt`.
+        // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks)
+        portal = std::make_unique<http::WebPortal>(
+            *auth, accounts, secrets,
+            [client = std::make_shared<net::PublicHttpsClient>(std::move(google_opt))](
+                const net::PublicRequest& r) { return client->send(r); },
+            [this] { return now(); });
+        dispatcher->set_portal(portal.get());
         rom_packager = std::make_unique<emu::RomPackager>(db, content);
         dispatcher->set_rom_packages(
             [this](std::int64_t variant) -> std::expected<emu::RomState, std::string> {
@@ -880,22 +923,22 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
     auto impl = std::make_unique<Impl>(cfg, options, std::move(*db), std::move(*secrets), std::move(*tls),
                                        std::move(*id));
     Impl* raw = impl.get();
-    impl->dispatcher->set_hosts(hosts_of(cfg));
     auto server = http::TlsServer::start(raw->listen_options(cfg), *impl->dispatcher, *impl->hub);
     if (!server) {
         return std::unexpected("nasłuch: " + server.error());
     }
-    impl->server = std::move(*server);
+    {
+        const app::DbLock lock(impl->hub->db_mutex());  // żądania już przychodzą, a strona czyta `server`
+        impl->server = std::move(*server);
+    }
 
     if (options.admin_pipe) {
-        const std::uint16_t port = impl->server->bound().front().port();
         impl->admin = std::make_unique<app::AdminService>(
             impl->accounts, *impl->auth, impl->secrets, impl->jobs,
             app::AdminConfig{
                 impl->server_id,
                 impl->tls.spki_sha256,
-                cfg.hosts.front(),
-                port,
+                [raw](std::string_view code) { return raw->enroll_uri(code); },
                 {api::ServerJobKind::gc, api::ServerJobKind::gog_verify, api::ServerJobKind::rom_index,
                  api::ServerJobKind::emu_check, api::ServerJobKind::emu_ingest},  // obsługa w `executor`
                 cfg.data_dir},
@@ -906,6 +949,7 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
             std::make_unique<emu::EmulatorAdmin>(impl->db, impl->content, impl->jobs, impl->emu_catalog,
                                                  impl->emu_downloads, [raw] { return raw->now(); });
         impl->admin_dispatcher->set_emulators(impl->emulator_admin.get());
+        impl->admin_dispatcher->set_portal(impl->portal.get());
         impl->admin_dispatcher->set_server_control(
             [raw, cfg_path = options.config_path]() -> std::expected<std::string, std::string> {
                 if (cfg_path.empty()) {
@@ -916,10 +960,10 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
                     return std::unexpected(loaded.error());
                 }
                 if (raw->server) {
-                    raw->server->stop();
+                    // `stop` czeka na wątki, a te mogą czekać na blokadę bazy trzymaną przez to żądanie.
+                    app::DbLock::unlocked([raw] { raw->server->stop(); });
                     raw->server.reset();
                 }
-                raw->dispatcher->set_hosts(hosts_of(*loaded));
                 auto restarted =
                     http::TlsServer::start(raw->listen_options(*loaded), *raw->dispatcher, *raw->hub);
                 if (!restarted) {

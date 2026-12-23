@@ -494,6 +494,7 @@ struct PlaySessionsResponse {
 // ----------------------------------------------------------------------- panel lokalny (admin-local.yaml)
 inline constexpr std::size_t kMaxAdminPage = 1000;
 inline constexpr std::size_t kMaxEnrollCodes = 256;
+inline constexpr std::size_t kMaxWebRows = 1000;  // zaproszenia i połączenia Google, każde osobno
 inline constexpr std::size_t kMaxSecretValue = 4096;
 
 struct AdminUser {
@@ -561,6 +562,46 @@ struct EnrollCodeInfo {
     std::optional<std::int64_t> used_at;
 
     friend bool operator==(const EnrollCodeInfo&, const EnrollCodeInfo&) = default;
+};
+
+// Strona serwera w panelu (6b-16): zaproszenia i konta połączone z Google.
+struct WebInviteInfo {
+    std::int64_t id = 0;
+    std::string email;
+    std::optional<std::string> login;  // konto do połączenia; brak = gość zakłada nowe
+    std::int64_t expires_at = 0;
+
+    friend bool operator==(const WebInviteInfo&, const WebInviteInfo&) = default;
+};
+
+struct WebLinkInfo {
+    std::int64_t user_id = 0;
+    std::string login;
+    std::string email;
+
+    friend bool operator==(const WebLinkInfo&, const WebLinkInfo&) = default;
+};
+
+struct WebAdminState {
+    bool google_ready = false;
+    std::string redirect_uri;  // do wpisania w Google Cloud; pusty = strona wyłączona w konfiguracji
+    std::vector<WebInviteInfo> invites;
+    std::vector<WebLinkInfo> links;
+
+    friend bool operator==(const WebAdminState&, const WebAdminState&) = default;
+};
+
+struct WebInviteCreate {
+    std::string email;
+    std::optional<std::string> login;
+
+    friend bool operator==(const WebInviteCreate&, const WebInviteCreate&) = default;
+};
+
+struct WebInviteCreated {
+    std::string url;  // zwracany tylko raz
+
+    friend bool operator==(const WebInviteCreated&, const WebInviteCreated&) = default;
 };
 
 struct EnrollCodeList {
@@ -901,6 +942,9 @@ struct SettingsPatch {
 [[nodiscard]] ParseResult<AdminUserCreate> parse_admin_user_create(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<AdminUserPatch> parse_admin_user_patch(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<EnrollCodeCreate> parse_enroll_code_create(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<WebAdminState> parse_web_admin_state(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<WebInviteCreate> parse_web_invite_create(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<WebInviteCreated> parse_web_invite_created(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<SecretPut> parse_secret_put(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<GogLoginStart> parse_gog_login_start(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<GogLoginFinish> parse_gog_login_finish(std::string_view body) noexcept;
@@ -930,6 +974,9 @@ struct SettingsPatch {
 [[nodiscard]] std::string to_json(const AdminUserCreate& value);
 [[nodiscard]] std::string to_json(const AdminUserPatch& value);
 [[nodiscard]] std::string to_json(const EnrollCodeCreate& value);
+[[nodiscard]] std::string to_json(const WebAdminState& value);
+[[nodiscard]] std::string to_json(const WebInviteCreate& value);
+[[nodiscard]] std::string to_json(const WebInviteCreated& value);
 [[nodiscard]] std::string to_json(const EnrollCodeCreated& value);
 [[nodiscard]] std::string to_json(const EnrollCodeList& value);
 [[nodiscard]] std::string to_json(const AdminDevicePage& value);

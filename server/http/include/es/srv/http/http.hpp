@@ -83,6 +83,8 @@ struct FileSlice {
     std::uint64_t length = 0;
 };
 
+class WebPortal;
+
 class Dispatcher {
 public:
     Dispatcher(app::AuthService& auth, app::LibraryService& library, app::GameService& games,
@@ -106,6 +108,9 @@ public:
     [[nodiscard]] const ServerIdentity& identity() const noexcept { return identity_; }
     // Dopuszczalne nazwy po (prze)ładowaniu konfiguracji; tylko gdy żaden `TlsServer` nie działa.
     void set_hosts(std::vector<std::string> hosts) { identity_.hosts = std::move(hosts); }
+    // Strona serwera (6b-16); bez niej żądania spoza `/api/` dostają 404.
+    void set_portal(WebPortal* portal) noexcept { portal_ = portal; }
+    [[nodiscard]] const WebPortal* portal() const noexcept { return portal_; }
     // Token z ramki `auth` kanału zdarzeń; te same reguły co nagłówek `Authorization`.
     [[nodiscard]] app::AuthResult<app::Principal> authenticate(std::string_view access_token) {
         return auth_->authenticate(access_token);
@@ -126,6 +131,7 @@ private:
     std::function<app::UnixMs()> now_;
     db::Database* emu_db_ = nullptr;
     RomPackageState rom_state_;
+    WebPortal* portal_ = nullptr;
 };
 
 }  // namespace es::srv::http

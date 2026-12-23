@@ -71,6 +71,9 @@ class AdminState : public QObject {
     Q_PROPERTY(QString currentLogo READ currentLogo NOTIFY currentLogoChanged)
     // Ostatni utworzony kod (code, link, expiresAt) do pokazania raz.
     Q_PROPERTY(QVariantMap newCode READ newCode NOTIFY newCodeChanged)
+    Q_PROPERTY(QVariantList web READ web NOTIFY webChanged)         // zaproszenia i połączenia Google
+    Q_PROPERTY(QVariantMap webInfo READ webInfo NOTIFY webChanged)  // googleReady, redirectUri
+    Q_PROPERTY(QVariantMap newInvite READ newInvite NOTIFY newInviteChanged)
 
 public:
     static AdminState* instance();
@@ -97,6 +100,9 @@ public:
     [[nodiscard]] QVariantList bios() const { return bios_; }
     [[nodiscard]] QString biosFolder() const { return bios_folder_; }
     [[nodiscard]] QVariantMap newCode() const { return new_code_; }
+    [[nodiscard]] QVariantList web() const { return web_rows_; }
+    [[nodiscard]] QVariantMap webInfo() const { return web_; }
+    [[nodiscard]] QVariantMap newInvite() const { return new_invite_; }
     [[nodiscard]] QVariantMap gog() const { return gog_; }
     [[nodiscard]] QString gogLoginUrl() const { return gog_login_url_; }
     [[nodiscard]] QString busyText() const { return busy_text_; }
@@ -137,6 +143,8 @@ public:
     Q_INVOKABLE void createUser(const QString& login, const QString& password, bool admin);
     Q_INVOKABLE void setDisabled(qint64 userId, bool disabled);
     Q_INVOKABLE void createCode(qint64 userId);
+    Q_INVOKABLE void createInvite(const QString& email, const QString& login);
+    Q_INVOKABLE void removeWeb(qint64 id, bool invite);  // zaproszenie albo połączenie konta z Google
     Q_INVOKABLE void revokeCode(qint64 codeId);
     Q_INVOKABLE void revokeDevice(qint64 deviceId);
     Q_INVOKABLE void startGc();
@@ -197,6 +205,8 @@ signals:
     void emulatorsChanged();
     void biosChanged();
     void newCodeChanged();
+    void webChanged();
+    void newInviteChanged();
     void gogChanged();
     void gogLoginUrlChanged();
     void busyChanged();
@@ -223,6 +233,8 @@ private:
 
     QString connection_ = QStringLiteral("connecting");
     QString message_;
+    QVariantMap web_, new_invite_;
+    QVariantList web_rows_;
     QVariantList requests_, users_, codes_, devices_, jobs_, settings_, roots_, goggames_, gogextras_,
         emulators_, bios_;
     QString bios_folder_;

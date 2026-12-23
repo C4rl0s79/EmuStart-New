@@ -6,6 +6,7 @@
 #include "es/srv/app/db_lock.hpp"
 #include "es/srv/emu/runtime_service.hpp"
 #include "es/srv/http/admin.hpp"
+#include "es/srv/http/web_portal.hpp"
 
 #include <boost/beast/http/field.hpp>
 #include <boost/json.hpp>
@@ -532,6 +533,9 @@ std::expected<EventsAdmission, Response> Dispatcher::admit_events(const Request&
 }
 
 Response Dispatcher::handle(const Request& req, const Context& ctx, std::optional<FileSlice>* stream) {
+    if (portal_ != nullptr && portal_->handles(req, ctx)) {
+        return portal_->handle(req, ctx, stream);  // własna kontrola Host i Origin
+    }
     if (auto rejected = check_host_and_origin(req)) {
         return std::move(*rejected);
     }
@@ -1289,6 +1293,30 @@ Response AdminDispatcher::handle(const Request& req, std::string_view actor) {
         const auto id = id_at(1);
         return id ? reply_void(admin_->revoke_enroll_code(*id, actor))
                   : problem(ErrorCode::validation_failed, "code_id");
+    }
+    if (portal_ != nullptr && is(bhttp::verb::get, {"web"})) {
+        return reply(portal_->admin_state(),
+                     [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });
+    }
+    if (portal_ != nullptr && is(bhttp::verb::post, {"web", "invites"})) {
+        if (auto bad = body_ok(1024)) {
+            return std::move(*bad);
+        }
+        const auto body = api::parse_web_invite_create(req.body());
+        if (!body) {
+            return from_parse(body);
+        }
+        return reply(portal_->invite(*body, actor), [](const auto& v) { return created(api::to_json(v)); });
+    }
+    if (portal_ != nullptr && is(bhttp::verb::delete_, {"web", "invites", "*"})) {
+        const auto id = id_at(2);
+        return id ? reply_void(portal_->delete_invite(*id, actor))
+                  : problem(ErrorCode::validation_failed, "invite_id");
+    }
+    if (portal_ != nullptr && is(bhttp::verb::delete_, {"web", "links", "*"})) {
+        const auto id = id_at(2);
+        return id ? reply_void(portal_->unlink(*id, actor))
+                  : problem(ErrorCode::validation_failed, "user_id");
     }
     if (is(bhttp::verb::get, {"enroll-requests"})) {
         return reply(admin_->enroll_requests(),

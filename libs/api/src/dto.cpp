@@ -165,6 +165,9 @@ bool valid_title(std::string_view s) noexcept {
     const std::size_t n = code_points(s);
     return n >= 1 && n <= 256 && no_controls(s);
 }
+bool valid_web_url_or_empty(std::string_view s) noexcept {
+    return s.empty() || (s.starts_with("https://") && s.size() <= 512 && no_controls(s));
+}
 bool valid_system_id(std::string_view s) noexcept {
     return !s.empty() && s.size() <= 32 && std::ranges::all_of(s, [](char c) {
         return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
@@ -876,7 +879,7 @@ bool valid_secret_value(std::string_view s) noexcept {
            std::ranges::none_of(s, [](char c) { return static_cast<unsigned char>(c) < 0x20 || c == 0x7F; });
 }
 bool valid_enroll_uri(std::string_view s) noexcept {
-    return s.starts_with("esn-enroll:?") && s.size() <= 512 && no_controls(s);
+    return s.starts_with("esn-enroll:?") && s.size() <= 1024 && no_controls(s);
 }
 bool valid_gog_login_id(std::string_view s) noexcept {
     return s.size() == 22 && all_of_chars(s, is_base64url);
@@ -1098,6 +1101,37 @@ json::value to_value(const EnrollCodeInfo& v) {
                         {"created_at", v.created_at},
                         {"expires_at", v.expires_at},
                         {"used_at", opt_value(v.used_at)}};
+}
+
+WebInviteInfo read_web_invite(const json::value& v, const std::string& ptr) {
+    Scope o(v, ptr, {"id", "email", "login", "expires_at"});
+    WebInviteInfo out;
+    out.id = o->id("id");
+    out.email = o->str("email", valid_title, "email");
+    o->require_present("login");
+    out.login = o->str_opt("login", valid_login, "login");
+    out.expires_at = o->unix_ms("expires_at");
+    o.done();
+    return out;
+}
+
+json::value to_value(const WebInviteInfo& v) {
+    return json::object{
+        {"id", v.id}, {"email", v.email}, {"login", opt_value(v.login)}, {"expires_at", v.expires_at}};
+}
+
+WebLinkInfo read_web_link(const json::value& v, const std::string& ptr) {
+    Scope o(v, ptr, {"user_id", "login", "email"});
+    WebLinkInfo out;
+    out.user_id = o->id("user_id");
+    out.login = o->str("login", valid_login, "login");
+    out.email = o->str("email", valid_title, "email");
+    o.done();
+    return out;
+}
+
+json::value to_value(const WebLinkInfo& v) {
+    return json::object{{"user_id", v.user_id}, {"login", v.login}, {"email", v.email}};
 }
 
 LibraryRoot read_library_root(const json::value& v, const std::string& ptr) {
@@ -2795,6 +2829,40 @@ ParseResult<AdminUserPatch> parse_admin_user_patch(std::string_view body) noexce
     });
 }
 
+ParseResult<WebAdminState> parse_web_admin_state(std::string_view body) noexcept {
+    return parse_dto<WebAdminState>(body, kMaxResponseBody, [](const json::value& v) {
+        Scope o(v, "", {"google_ready", "redirect_uri", "invites", "links"});
+        WebAdminState out;
+        out.google_ready = o->boolean("google_ready");
+        out.redirect_uri = o->str("redirect_uri", valid_web_url_or_empty, "redirect_uri");
+        out.invites = o->array("invites", kMaxWebRows, read_web_invite);
+        out.links = o->array("links", kMaxWebRows, read_web_link);
+        o.done();
+        return out;
+    });
+}
+
+ParseResult<WebInviteCreate> parse_web_invite_create(std::string_view body) noexcept {
+    return parse_dto<WebInviteCreate>(body, 1024, [](const json::value& v) {
+        Scope o(v, "", {"email", "login"});
+        WebInviteCreate out;
+        out.email = o->str("email", valid_title, "email");
+        out.login = o->str_opt("login", valid_login, "login");
+        o.done();
+        return out;
+    });
+}
+
+ParseResult<WebInviteCreated> parse_web_invite_created(std::string_view body) noexcept {
+    return parse_dto<WebInviteCreated>(body, kMaxResponseBody, [](const json::value& v) {
+        Scope o(v, "", {"url"});
+        WebInviteCreated out;
+        out.url = o->str("url", valid_web_url_or_empty, "url");
+        o.done();
+        return out;
+    });
+}
+
 ParseResult<EnrollCodeCreate> parse_enroll_code_create(std::string_view body) noexcept {
     return parse_dto<EnrollCodeCreate>(body, 1024, [](const json::value& v) {
         Scope o(v, "", {"user_id", "ttl_s"});
@@ -3023,6 +3091,21 @@ std::string to_json(const AdminUserPatch& v) {
         o["disabled"] = *v.disabled;
     }
     return dump(o);
+}
+
+std::string to_json(const WebAdminState& v) {
+    return dump(json::object{{"google_ready", v.google_ready},
+                             {"redirect_uri", v.redirect_uri},
+                             {"invites", items_of(v.invites)},
+                             {"links", items_of(v.links)}});
+}
+
+std::string to_json(const WebInviteCreate& v) {
+    return dump(json::object{{"email", v.email}, {"login", opt_value(v.login)}});
+}
+
+std::string to_json(const WebInviteCreated& v) {
+    return dump(json::object{{"url", v.url}});
 }
 
 std::string to_json(const EnrollCodeCreate& v) {

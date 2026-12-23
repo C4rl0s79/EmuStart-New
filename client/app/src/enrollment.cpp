@@ -47,7 +47,7 @@ net::HttpsClient client_for(const std::vector<infra::ServerEndpoint>& endpoints,
     std::vector<net::Endpoint> eps;
     eps.reserve(endpoints.size());
     for (const auto& e : endpoints) {
-        eps.push_back({e.host, e.port});
+        eps.push_back({e.host, e.port, e.ca});
     }
     return net::HttpsClient(std::move(eps), pin, host, options);
 }
@@ -62,15 +62,24 @@ infra::DeviceIdentity identity_of(const EnrollTarget& t, const api::EnrollRespon
         t.endpoints};
 }
 
+std::optional<std::uint16_t> parse_port(std::string_view s) {
+    std::uint16_t p = 0;
+    const auto [ptr, ec] = std::from_chars(s.data(), s.data() + s.size(), p);  // NOLINT
+    return ec == std::errc{} && ptr == s.data() + s.size() && p != 0 ? std::optional(p)
+                                                                     : std::nullopt;  // NOLINT
+}
+
 }  // namespace
 
 std::optional<EnrollTarget> parse_enroll_uri(std::string_view uri) {
     constexpr std::string_view kPrefix = "esn-enroll:?";
-    if (!uri.starts_with(kPrefix) || uri.size() > 512) {
+    if (!uri.starts_with(kPrefix) || uri.size() > 1024) {
         return std::nullopt;
     }
     EnrollTarget t;
     std::optional<std::uint16_t> port;
+    std::vector<infra::ServerEndpoint> others;
+    std::optional<infra::ServerEndpoint> tunnel;
     std::string_view rest = uri.substr(kPrefix.size());
     while (!rest.empty()) {
         const std::size_t amp = rest.find('&');
@@ -85,12 +94,24 @@ std::optional<EnrollTarget> parse_enroll_uri(std::string_view uri) {
         if (key == "host" && !value.empty() && value.size() <= 253) {
             t.host = std::string(value);
         } else if (key == "port") {
-            std::uint16_t p = 0;
-            const auto [ptr, ec] = std::from_chars(value.data(), value.data() + value.size(), p);  // NOLINT
-            if (ec != std::errc{} || ptr != value.data() + value.size() || p == 0) {               // NOLINT
+            port = parse_port(value);
+            if (!port) {
                 return std::nullopt;
             }
-            port = p;
+        } else if (key == "alt" && others.size() < 8) {  // `adres:port`, IPv6 w nawiasach
+            const std::size_t colon = value.rfind(':');
+            const auto p =
+                colon == std::string_view::npos ? std::nullopt : parse_port(value.substr(colon + 1));
+            std::string_view host = value.substr(0, colon);
+            if (host.starts_with('[') && host.ends_with(']')) {
+                host = host.substr(1, host.size() - 2);
+            }
+            if (!p || host.empty() || host.size() > 253) {
+                return std::nullopt;
+            }
+            others.push_back({std::string(host), *p});
+        } else if (key == "web" && !tunnel && !value.empty() && value.size() <= 253) {
+            tunnel = infra::ServerEndpoint{std::string(value), 443, true};
         } else if (key == "code" && !value.empty() && value.size() <= 32) {
             t.code = std::string(value);
         } else if (key == "fp" && crypto::sha256_from_hex(value)) {
@@ -103,6 +124,10 @@ std::optional<EnrollTarget> parse_enroll_uri(std::string_view uri) {
         return std::nullopt;
     }
     t.endpoints = {{t.host, *port}};
+    t.endpoints.insert(t.endpoints.end(), others.begin(), others.end());
+    if (tunnel) {
+        t.endpoints.push_back(std::move(*tunnel));  // na końcu: wolniejszy i przez pośrednika
+    }
     return t;
 }
 

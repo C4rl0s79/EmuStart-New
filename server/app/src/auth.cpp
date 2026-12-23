@@ -204,7 +204,9 @@ AuthResult<EnrollCode> AuthService::create_enroll_code(Id user_id, std::string_v
 
 // --------------------------------------------------------------------------------------------- rejestracja
 AuthResult<api::EnrollResponse> AuthService::enroll(const api::EnrollRequest& req, const Peer& peer) {
-    if (peer.zone == api::NetworkZone::public_ && !config_.allow_public_enroll) {
+    // Z internetu wystarcza kod wydany zalogowanemu (6b-16); login i hasło tylko za zgodą w konfiguracji.
+    const bool code_only = req.enroll_code && req.login.empty() && req.password.empty();
+    if (peer.zone == api::NetworkZone::public_ && !config_.allow_public_enroll && !code_only) {
         return std::unexpected(ErrorCode::forbidden);
     }
     const std::string code_key = req.enroll_code ? crypto::to_hex(sha(*req.enroll_code)) : std::string{};
@@ -222,7 +224,7 @@ AuthResult<api::EnrollResponse> AuthService::enroll(const api::EnrollRequest& re
     };
 
     Id user_id = 0;
-    if (req.login.empty() && req.password.empty() && req.enroll_code) {
+    if (code_only) {
         // Sam kod (6b-16): 65 bitów, jednorazowy i z terminem, konto zapisane przy jego tworzeniu.
         ES_DB(code, store_->find_enroll_code(sha(*req.enroll_code)));
         if (!*code) {

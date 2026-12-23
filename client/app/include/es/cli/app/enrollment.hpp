@@ -54,7 +54,8 @@ struct EnrollTarget {
     std::optional<std::string> code;
 };
 
-// `esn-enroll:?host=…&port=…&code=…&fp=…` (ADR 0006); nullopt dla każdej innej postaci.
+// `esn-enroll:?host=…&port=…[&alt=adres:port…][&web=nazwa]&code=…&fp=…` (ADR 0006): adres główny, dalsze
+// adresy serwera i nazwa za tunelem (port 443, zwykły certyfikat); nullopt dla każdej innej postaci.
 [[nodiscard]] std::optional<EnrollTarget> parse_enroll_uri(std::string_view uri);
 
 struct Credentials {

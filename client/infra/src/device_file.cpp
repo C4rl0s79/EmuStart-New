@@ -125,7 +125,7 @@ std::expected<ClientRoot, RootError> ClientRoot::open(const fs::path& root) {
 std::expected<void, DeviceFileError> save_device(const fs::path& file, const DeviceIdentity& id) {
     json::array endpoints;
     for (const ServerEndpoint& e : id.endpoints) {
-        endpoints.push_back(json::object{{"host", e.host}, {"port", e.port}});
+        endpoints.push_back(json::object{{"host", e.host}, {"port", e.port}, {"ca", e.ca}});
     }
     std::string secret = json::serialize(json::object{{"device_token", id.device_token},
                                                       {"spki_sha256", id.spki_sha256},
@@ -215,7 +215,8 @@ std::expected<DeviceIdentity, DeviceFileError> load_device(const fs::path& file)
         for (const json::value& e : o.at("endpoints").as_array()) {
             const json::object& eo = e.as_object();
             id.endpoints.push_back(ServerEndpoint{std::string(eo.at("host").as_string()),
-                                                  static_cast<std::uint16_t>(eo.at("port").as_int64())});
+                                                  static_cast<std::uint16_t>(eo.at("port").as_int64()),
+                                                  eo.contains("ca") && eo.at("ca").as_bool()});
         }
     } catch (const std::exception&) {
         SecureZeroMemory(secret.data(), secret.size());

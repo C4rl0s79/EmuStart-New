@@ -532,6 +532,28 @@ TestCase {
         win.section = 0
     }
 
+    function test_web_section() {
+        for (var i = 0; i < win.sections.length; ++i) if (win.sections[i].key === "web") win.section = i
+        AdminState.setSection("web", [
+            {id: 4, invite: true, email: "jan@example.com", login: "nowe konto", stateText: "zaproszenie"},
+            {id: 9, invite: false, email: "ola@example.com", login: "ola", stateText: "połączone z Google"}])
+        verify(findChild(win.contentItem, "webStatus").text.indexOf("tunnel_host") > 0)  // strona wyłączona
+        verify(!findChild(win.contentItem, "inviteLink").visible)
+        var email = findChild(win.contentItem, "inviteEmail")
+        email.forceActiveFocus()
+        keyClick(Qt.Key_Return)  // pusty adres: nic się nie dzieje
+        verify(AdminState.lastAction.indexOf("createInvite") < 0)
+        email.text = "jan@example.com"
+        findChild(win.contentItem, "inviteLogin").text = "ola"
+        keyClick(Qt.Key_Return)
+        compare(AdminState.lastAction, "createInvite:jan@example.com:ola")
+        var table = findChild(win.contentItem, "table_web")
+        table.forceActiveFocus()
+        keyClick(Qt.Key_Down)
+        keyClick(Qt.Key_Return)  // ODŁĄCZ
+        compare(AdminState.lastAction, "removeWeb:9:0")
+    }
+
     function test_gog_sync_text() {
         compare(AdminState.gogSyncText(true, -1, 409, "serwer odpowiedział 409"), "Najpierw zaloguj konto GOG (ZALOGUJ)")
         compare(AdminState.gogSyncText(false, -1, 409, ""), "Najpierw zaloguj konto GOG (ZALOGUJ)")

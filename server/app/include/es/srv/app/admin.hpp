@@ -30,8 +30,8 @@ namespace es::srv::app {
 struct AdminConfig {
     std::string server_id;
     std::string cert_sha256;
-    std::string host;
-    std::uint16_t port = 0;
+    // Link `esn-enroll:` z jednorazowym kodem i wszystkimi adresami serwera.
+    std::function<std::string(std::string_view code)> enroll_uri;
     // Rodzaje zadań z zarejestrowaną obsługą w `JobExecutor`: tylko je wolno uruchomić ręcznie.
     std::vector<api::ServerJobKind> runnable_jobs;
     // `<server_data>`: korzeń biblioteki nie może być w nim ani go zawierać (ADR 0016).

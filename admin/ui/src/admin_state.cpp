@@ -120,8 +120,8 @@ public:
         }
         client_ = std::make_unique<AdminClient>(std::move(*c));
         emit connected();
-        for (const char* s : {"requests", "users", "codes", "devices", "jobs", "settings", "secrets", "gog",
-                              "roots", "goggames", "gogextras", "emulators", "bios"}) {
+        for (const char* s : {"requests", "users", "codes", "web", "devices", "jobs", "settings", "secrets",
+                              "gog", "roots", "goggames", "gogextras", "emulators", "bios"}) {
             if (!client_) {
                 break;  // połączenie zerwane w trakcie ładowania — bez rekurencji connectTo -> refresh
             }
@@ -169,6 +169,26 @@ public:
                                           {"expires", when(x.expires_at)},
                                           {"used", x.used_at.has_value()},
                                           {"usedText", x.used_at ? "użyty" : "ważny"}});
+            }
+        } else if (section == QStringLiteral("web")) {
+            auto r = client_->web_state();
+            if (!report(r))
+                return;
+            emit web_loaded(r->google_ready, qs(r->redirect_uri));
+            for (const auto& x : r->invites) {
+                out.push_back(QVariantMap{
+                    {"id", QVariant::fromValue<qint64>(x.id)},
+                    {"invite", true},
+                    {"email", qs(x.email)},
+                    {"login", x.login ? qs(*x.login) : QStringLiteral("nowe konto")},
+                    {"stateText", QStringLiteral("zaproszenie, ważne do ") + when(x.expires_at)}});
+            }
+            for (const auto& x : r->links) {
+                out.push_back(QVariantMap{{"id", QVariant::fromValue<qint64>(x.user_id)},
+                                          {"invite", false},
+                                          {"email", qs(x.email)},
+                                          {"login", qs(x.login)},
+                                          {"stateText", QStringLiteral("połączone z Google")}});
             }
         } else if (section == QStringLiteral("devices")) {
             auto r = client_->devices();
@@ -476,6 +496,8 @@ signals:
     void failed(const QString& message, bool offline);
     void section_loaded(const QString& section, const QVariantList& items);
     void code_created(const QVariantMap& code);
+    void web_loaded(bool google_ready, const QString& redirect_uri);
+    void invite_created(const QVariantMap& invite);
     void gog_login_started(const QString& login_id, const QString& url);
     void logo_loaded(const QString& product_id, const QByteArray& bytes);
 };
@@ -1022,6 +1044,9 @@ void AdminState::applySection(const QString& name, const QVariantList& items) {
     } else if (name == QStringLiteral("codes")) {
         codes_ = items;
         emit codesChanged();
+    } else if (name == QStringLiteral("web")) {
+        web_rows_ = items;
+        emit webChanged();
     } else if (name == QStringLiteral("devices")) {
         devices_ = items;
         emit devicesChanged();
@@ -1152,6 +1177,14 @@ void AdminState::start(std::wstring pipe, std::filesystem::path server_image) {
         new_code_ = code;
         emit newCodeChanged();
     });
+    connect(core_, &AdminWorker::web_loaded, this, [this](bool ready, const QString& uri) {
+        web_ = QVariantMap{{"googleReady", ready}, {"redirectUri", uri}};
+        emit webChanged();
+    });
+    connect(core_, &AdminWorker::invite_created, this, [this](const QVariantMap& invite) {
+        new_invite_ = invite;
+        emit newInviteChanged();
+    });
     connect(core_, &AdminWorker::logo_loaded, this, &AdminState::setLogo);
     connect(core_, &AdminWorker::gog_login_started, this, [this](const QString& id, const QString& url) {
         gog_login_id_ = id;
@@ -1259,6 +1292,30 @@ void AdminState::createCode(qint64 userId) {
 void AdminState::revokeCode(qint64 codeId) {
     post([c = core_, codeId] { c->act(c->client_->revoke_enroll_code(codeId), {"codes"}); },
          QStringLiteral("revokeCode:%1").arg(codeId));
+}
+
+void AdminState::createInvite(const QString& email, const QString& login) {
+    api::WebInviteCreate i{email.trimmed().toStdString(), std::nullopt};
+    if (!login.trimmed().isEmpty()) {
+        i.login = login.trimmed().toLower().toStdString();
+    }
+    post(
+        [c = core_, i] {
+            auto r = c->client_->create_web_invite(i);
+            if (r) {
+                emit c->invite_created(QVariantMap{{"email", qs(i.email)}, {"url", qs(r->url)}});
+            }
+            c->act(r, {"web"});
+        },
+        QStringLiteral("createInvite:") + email + QLatin1Char(':') + login);
+}
+
+void AdminState::removeWeb(qint64 id, bool invite) {
+    post(
+        [c = core_, id, invite] {
+            c->act(invite ? c->client_->delete_web_invite(id) : c->client_->unlink_google(id), {"web"});
+        },
+        QStringLiteral("removeWeb:%1:%2").arg(id).arg(invite ? 1 : 0));
 }
 
 void AdminState::revokeDevice(qint64 deviceId) {

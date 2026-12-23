@@ -2,6 +2,7 @@
 
 #include "es/common/error_text.hpp"
 #include "es/srv/app/db_lock.hpp"
+#include "es/srv/http/web_portal.hpp"
 
 #include <boost/asio/as_tuple.hpp>
 #include <boost/asio/co_spawn.hpp>
@@ -271,7 +272,11 @@ struct TlsServer::Impl {
             target = target.substr(0, target.find('?'));
             const bool is_events = target == kEventsPath;
             const auto route = known ? match_route(method, target) : std::nullopt;
-            const std::uint64_t limit = route ? api::route(route->id).max_body : 0;
+            const WebPortal* portal = dispatcher->portal();
+            const std::uint64_t limit = portal != nullptr && portal->handles(parser.get(), context)
+                                            ? WebPortal::kMaxBody
+                                        : route ? api::route(route->id).max_body
+                                                : 0;
             if (parser.content_length() && *parser.content_length() > limit) {
                 Response res = problem(api::ErrorCode::limit_exceeded);
                 co_await bhttp::async_write(stream, res, kTuple);

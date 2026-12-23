@@ -166,15 +166,50 @@ TEST_CASE("es_net: przypiety klucz serwera - odpowiedz i naglowek Authorization"
 TEST_CASE("es_net R3-11: inny klucz serwera - blad pinu, zadne dane aplikacji nie wychodza", "[fast][net]") {
     const Dir dir;
     const auto tls = material(dir);
-    TestServer server(tls, 1);
+    TestServer server(tls, 2);
     HttpsClient client({server.endpoint(), server.endpoint()}, std::string(64, 'a'), "127.0.0.1", quick());
     const auto res = client.send(get_with_token());
     REQUIRE_FALSE(res.has_value());
     CHECK(res.error().code == NetErrc::pin_mismatch);
-    server.join();  // jedno połączenie: bez prób kolejnego adresu
-    CHECK(server.handshake_failures == 1);
+    server.join();  // każdy adres raz, bez ponownych rund
+    CHECK(server.handshake_failures == 2);
     CHECK(server.requests == 0);  // ani żądanie, ani nagłówek Authorization nie dotarły
     CHECK(server.authorization.empty());
+}
+
+TEST_CASE("es_net 6b-16: cudze urzadzenie pod adresem domowym nie blokuje nastepnego adresu", "[fast][net]") {
+    const Dir dir;
+    const Dir other;
+    const auto tls = material(dir);
+    TestServer stranger(material(other), 1);
+    TestServer server(tls, 1);
+    HttpsClient client({stranger.endpoint(), server.endpoint()}, tls.spki_sha256, "127.0.0.1", quick());
+    REQUIRE(client.send(get_with_token()).has_value());
+    stranger.join();
+    CHECK(stranger.requests == 0);
+    CHECK(client.preferred() == server.endpoint());
+}
+
+TEST_CASE("es_net 6b-16: adres za tunelem wymaga zaufanego certyfikatu na swoja nazwe", "[fast][net]") {
+    const Dir dir;
+    const auto tls = material(dir);  // certyfikat na `localhost`
+    const auto send = [&](const std::string& name, const std::string& ca) {
+        TestServer server(tls, 1);
+        HttpsOptions o = quick();
+        o.extra_ca_pem = ca;
+        o.resolve = [](const std::string&, std::uint16_t port) {
+            return std::vector<tcp::endpoint>{{asio::ip::make_address("127.0.0.1"), port}};
+        };
+        // Pin celowo zły: przy `ca` nie bierze udziału.
+        HttpsClient client({{name, server.endpoint().port, true}}, std::string(64, 'a'), "127.0.0.1", o);
+        auto res = client.send(get_with_token());
+        server.join();
+        CHECK(server.requests == (res ? 1 : 0));
+        return res;
+    };
+    CHECK(send("localhost", tls.cert_pem).has_value());
+    CHECK(send("localhost", {}).error().code == NetErrc::tls);                  // nieznane CA
+    CHECK(send("gry.example.org", tls.cert_pem).error().code == NetErrc::tls);  // cudza nazwa
 }
 
 TEST_CASE("es_net: niedostepny pierwszy adres - nastepny z listy, potem zapamietany", "[fast][net]") {

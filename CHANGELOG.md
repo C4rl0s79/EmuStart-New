@@ -34,6 +34,15 @@ Utwardzenia względem poprzedniej wersji:
 Czego nie zmieniam: EmuStart Android i Lumen na stronie (nie ma ich wersji dla tego serwera), administracja tylko lokalnie,
 konfiguracja serwera użytkownika (osobna zgoda). Przed scaleniem części 2–4: przegląd bezpieczeństwa.
 
+**Wykonanie (2026-12-23):** części 1, 3, 4 i z części 2 obsługa tunelu. Link dla urządzenia zawiera wszystkie adresy serwera, a klient
+po złym kluczu pod jednym adresem próbuje następnych, nic tam nie wysyłając. Zostaje z części 2: przekierowanie portu (UPnP), adres
+zewnętrzny, CGNAT i ich stan w panelu. Pobieranie klienta ze strony działa, gdy w `<server_data>/clients` leży
+`EmuStart-windows.zip`. Niesprawdzone z prawdziwym Google i tunelem.
+
+Przegląd bezpieczeństwa (2026-12-23): bez obejścia logowania ani przejęcia konta. Naprawione: obca strona mogła zablokować adres
+domownika, powolne Google zatrzymywało nasłuchy, przeładowanie konfiguracji mogło zakleszczyć serwer (błąd sprzed tej zmiany),
+logowanie dało się zapchać, link działał po odłączeniu konta, zmiana zaproszenia w trakcie zakładania konta była pomijana.
+
 ### Plan: postęp przygotowania emulatorów w sztukach (2026-12-23)
 
 Zgłoszenie użytkownika: pasek „Pobieranie emulatora: 0,0 MB z 0,0 MB”. `emu_ingest` liczy pozycje, panel pokazywał je jako bajty.

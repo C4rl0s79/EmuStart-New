@@ -2664,8 +2664,10 @@ components:
         cert_sha256: {$ref: '#/components/schemas/Sha256'}
         enroll_uri:
           type: string
-          maxLength: 512
-          description: Treść kodu QR, postać esn-enroll:?host=…&port=…&code=…&fp=… (nie adres HTTP).
+          maxLength: 1024
+          description: >-
+            Treść kodu QR, postać esn-enroll:?host=…&port=…[&alt=adres:port…][&web=nazwa]&code=…&fp=… (nie adres HTTP).
+            `alt` = dalsze adresy prywatne serwera, `web` = nazwa za tunelem (port 443, zwykły certyfikat).
           pattern: '^esn-enroll:\?'
     EnrollCodeInfo:
       type: object
@@ -2686,6 +2688,45 @@ components:
           type: array
           maxItems: 256
           items: {$ref: '#/components/schemas/EnrollCodeInfo'}
+    WebInviteInfo:
+      type: object
+      required: [id, email, login, expires_at]
+      additionalProperties: false
+      properties:
+        id: {$ref: '#/components/schemas/Id64'}
+        email: {type: string, minLength: 1, maxLength: 256}
+        login: {type: [string, 'null'], description: "Konto do połączenia; null = zaproszony zakłada nowe."}
+        expires_at: {$ref: '#/components/schemas/UnixMs'}
+    WebLinkInfo:
+      type: object
+      required: [user_id, login, email]
+      additionalProperties: false
+      properties:
+        user_id: {$ref: '#/components/schemas/Id64'}
+        login: {type: string}
+        email: {type: string, minLength: 1, maxLength: 256}
+    WebAdminState:
+      type: object
+      required: [google_ready, redirect_uri, invites, links]
+      additionalProperties: false
+      properties:
+        google_ready: {type: boolean}
+        redirect_uri: {type: string, maxLength: 512, description: "Pusty = strona wyłączona w konfiguracji."}
+        invites: {type: array, maxItems: 1000, items: {$ref: '#/components/schemas/WebInviteInfo'}}
+        links: {type: array, maxItems: 1000, items: {$ref: '#/components/schemas/WebLinkInfo'}}
+    WebInviteCreate:
+      type: object
+      required: [email]
+      additionalProperties: false
+      properties:
+        email: {type: string, minLength: 1, maxLength: 256}
+        login: {type: [string, 'null']}
+    WebInviteCreated:
+      type: object
+      required: [url]
+      additionalProperties: false
+      properties:
+        url: {type: string, maxLength: 512}
     EnrollRequestInfo:
       type: object
       required: [id, user_id, login, device_name, created_at, expires_at, state]

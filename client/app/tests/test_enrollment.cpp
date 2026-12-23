@@ -12,6 +12,15 @@ TEST_CASE("Klient: enroll_uri z panelu - host, port, kod i pin", "[fast][client]
     CHECK(t->endpoints == std::vector<infra::ServerEndpoint>{{"emustart.lan", 8443}});
     CHECK(t->code == "0123456789ABC");
     CHECK(t->spki_sha256 == std::string(64, 'a'));
+    const std::string fp = "&fp=" + std::string(64, 'a');
+    CHECK(app::parse_enroll_uri(
+              "esn-enroll:?host=10.0.0.2&port=8443&alt=100.64.0.1:8443&alt=[fd00::1]:9&web=gry.example.org" +
+              fp)
+              ->endpoints ==
+          std::vector<infra::ServerEndpoint>{
+              {"10.0.0.2", 8443}, {"100.64.0.1", 8443}, {"fd00::1", 9}, {"gry.example.org", 443, true}});
+    CHECK_FALSE(app::parse_enroll_uri("esn-enroll:?host=h&port=1&alt=10.0.0.2" + fp).has_value());
+    CHECK_FALSE(app::parse_enroll_uri("esn-enroll:?host=h&port=1&web=a&web=b" + fp).has_value());
     CHECK_FALSE(app::parse_enroll_uri("https://emustart.lan/?code=x").has_value());
     CHECK_FALSE(app::parse_enroll_uri("esn-enroll:?host=h&port=8443&code=X").has_value());  // bez pinu
     CHECK_FALSE(app::parse_enroll_uri("esn-enroll:?host=h&port=0&fp=" + std::string(64, 'a')).has_value());
