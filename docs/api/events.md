@@ -172,7 +172,8 @@ Zmiana wersji pakietu (`index_sha256`) **nie** wywołuje `game.changed` (ADR 000
 
 | `kind` | jednostka `done`/`total` |
 |---|---|
-| `rom_index`, `emu_ingest`, `client_release_check` | bajty |
+| `rom_index`, `client_release_check` | bajty |
+| `emu_ingest` | pozycje (emulatory, rdzenie i na końcu BIOS-y) |
 | `gog_ingest`, `gog_verify`, `gc` | według fazy (tabela wyżej) |
 | `gog_library_refresh`, `gog_check` | produkty |
 | `dat_load` | wpisy |
