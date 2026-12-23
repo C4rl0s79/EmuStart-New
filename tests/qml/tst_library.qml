@@ -148,6 +148,21 @@ TestCase {
         compare(page.flow.highlightMoveDuration, 180)  // nawigacja lewo/prawo nadal z animacją
     }
 
+    function test_tv_return_shows_background_of_same_game_at_once() {
+        AppState.tv = true
+        tryVerify(function () { return screen().item.flow !== undefined })
+        var page = screen().item
+        page.jumpTo(5)
+        var id = AppState.library.get(5).gameId
+        compare(page.settled.gameId, id)
+        key(Qt.Key_Return)
+        tryVerify(function () { return win.details !== null })
+        key(Qt.Key_Escape)
+        verify(win.details === null)
+        verify(screen().item.flow !== undefined)
+        compare(screen().item.settled.gameId, id)  // bez czekania: pierwsza gra z listy nie mignie
+    }
+
     function test_desktop_return_from_details_shows_game() {
         var page = screen().item
         tryVerify(function () { return page.grid.activeFocus })

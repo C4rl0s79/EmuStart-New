@@ -66,7 +66,7 @@ es::ui::ArtBrowser::Backend fake_art(const std::filesystem::path& dir) {
         app::ArtPage page;
         for (int i = ask.page * 49; i < (ask.page == 0 ? 50 : 60); ++i) {
             page.items.push_back({.ref = id + "/" + std::to_string(i) + ".png",
-                                  .thumb = {},
+                                  .thumb = ask.animated && i == 0 ? "1/0-mini.png" : "",
                                   .w = 600,
                                   .h = 900,
                                   .author = "Ola"});
