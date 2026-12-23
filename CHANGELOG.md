@@ -31,7 +31,7 @@ Drugi z brakujących dostawców (kolejność użytkownika z 2026-12-23). W stary
 - Limit: `Retry-After` jak u innych dostawców. Autorstwo: nazwa serwisu w oknie wyboru i odnośnik w ustawieniach.
 - Poza zakresem: ikony, banery, dźwięki, grafiki platform i kolekcje iiDB (kolekcje oceniane razem z 7-7c).
 
-### Plan: 7-7c — serie na kilku poziomach, dla wszystkich gier (PROPOZYCJA, czeka na akceptację)
+### Plan: 7-7c — serie na kilku poziomach, dla wszystkich gier (zaakceptowany 2026-12-23)
 
 Prośba użytkownika z 2026-12-23: automatyczne grupowanie na kilku poziomach. Jedna reguła dla wszystkich gier i platform; D&D jest tylko
 przykładem. W kodzie nie ma nazw marek ani listy wyjątków, poziomy wynikają wyłącznie z danych.
