@@ -2,6 +2,10 @@
 
 **Status:** przyjęta (PODSUMOWANIE część 6, część 7 pkt 5 i część 9 pkt 3, 2026-11-25). Rozdzielczości: **przyjęte domyślnie.** Szczegóły planu pobierania i lista dostawców awaryjnych: **decyzja architekta.**
 
+
+> **Obowiązuje rewizja 2026-12-23 (na końcu, „Zintegrowane grafiki i metadane”).** Zastępuje w tym dokumencie: LaunchBox jako źródło
+> grafik, klucze API na serwerze (`/me/secrets`, klucze serwera dla `admin`), wyszukiwanie grafik przez serwer i „pobieranie awaryjne”.
+
 ## Kontekst
 Podstawowe grafiki pochodzą z LaunchBox, jak dziś (`launchbox.py:32–34`, hosty `gamesdb.launchbox-app.com`, `images.launchbox-app.com`), bez klucza. SteamGridDB i IGDB wymagają kluczy. Rola `admin` korzysta z kluczy serwera; zwykli użytkownicy podają własne klucze (część 6, część 7 pkt 5). Klient trzyma **wszystkie grafiki lokalnie**, bo przeglądanie tysięcy małych plików przez sieć jest za wolne. Serwer pamięta, który plik klient pobrał, i mówi, co i skąd pobrać. **Gdy serwer ma problem, klient może pobrać grafikę sam ze źródła** – jedyny wyjątek od zasady „klient łączy się tylko z serwerem”. Obrazy z internetu są dekodowane w izolowanym `es-imgdec`.
 
@@ -48,3 +52,68 @@ Podstawowe grafiki pochodzą z LaunchBox, jak dziś (`launchbox.py:32–34`, hos
   awaryjne od dostawców odłożone (osobny krok); wtedy wraca dekodowanie u klienta w `es-imgdec`. `images.thumb_rel`
   zostaje puste. Przy bibliotece rzędu 100 tys. gier do sprawdzenia, czy skalowanie `orig` wystarcza, zanim
   serwer zacznie podawać `w256`/`w512` w planie.
+- 2026-12-23 (rewizja, decyzja użytkownika): zintegrowane grafiki i metadane, sekcja niżej.
+
+## Rewizja 2026-12-23: zintegrowane grafiki i metadane (Etap 7)
+
+### Podział pracy
+- **Klucze API są tylko u klienta** (`<root>/data/keys.bin`, DPAPI). Serwer ich nie dostaje i nie zna. `/me/secrets`, `user_secrets`,
+  `/me/games/{id}/media/search` i klucze SteamGridDB/IGDB w sekretach serwera znikają z kontraktu.
+- **Klient** identyfikuje grę u dostawcy, szuka, ocenia, pobiera, dekoduje w swoim `es-imgdec` i trzyma pliki w `data/images`.
+- **Serwer** trzyma wyłącznie wybór: cel (gra albo `sys:<id>`), rodzaj, statyczna/animowana, dostawca i `ref` zasobu, czy ręczny. Bez
+  plików od dostawców. Grafiki sklepu GOG zostają jak dotąd w `MediaStore` serwera.
+- Klient bez klucza korzysta z wyboru zapisanego przez inny klient: adres pliku składa z wbudowanego szablonu dostawcy i `ref`
+  (wzorzec, lista hostów). Adresu URL podanego przez serwer nie używa.
+- Metadane LaunchBox (`Metadata.zip`, bez klucza) indeksuje serwer, bo to jeden plik ok. 110 MB dla całego domu.
+
+### Rodzaje
+Trzy przeznaczenia (`cover` = Poster, `hero`, `logo` = Clear Logo) razy statyczna/animowana: sześć niezależnych pozycji. Animowana nie
+zastępuje statycznej. `background`, `screenshot`, `icon` zostają. Zrzut ekranu nigdy nie jest zapisywany jako `hero`; może być tylko
+zastępczym tłem w widoku. Brak logo = sformatowany tytuł.
+
+### Kolejność domyślna (konfiguracja, nie kod widoków)
+| Pozycja | Kolejność |
+|---|---|
+| Poster | SteamGridDB, iiDB, IGDB, Libretro, ArcadeDB (arcade), TheGamesDB |
+| Hero | SteamGridDB, iiDB, IGDB Artwork, TheGamesDB |
+| Clear Logo | SteamGridDB, iiDB, ArcadeDB (arcade), TheGamesDB |
+| Animowane | SteamGridDB, iiDB, potem statyczna |
+| Metadane retro | LaunchBox, iiDB, IGDB |
+
+Gry GOG/PC: grafika i opis sklepu zostają, dopóki użytkownik nie wybierze innych. Pewność dopasowania gry jest ważniejsza od kolejności
+dostawców: wynik poniżej progu nie jest wybierany automatycznie, tylko pokazywany do wyboru.
+
+### Dostawcy: warunki sprawdzone 2026-12-23
+| Dostawca | Dostęp | Limit | Przechowywanie i uznanie autorstwa |
+|---|---|---|---|
+| SteamGridDB | API v2, własny klucz (`Authorization: Bearer`) | niepodany; 429 | **Regulaminu nie udało się odczytać** (strona wymaga JavaScriptu); według wtórnego źródła tylko użytek osobisty i niekomercyjny |
+| iiDB | REST v1, własny klucz (`X-API-Key`), paczki do 25 gier | zależny od poziomu konta, nagłówki `X-IIDB-*`, `Retry-After` | regulamin §8 pozwala trzymać pliki zwrócone przez API lokalnie i w serwerze integracji; bez masowego archiwum; widoczne wskazanie źródła z linkiem; metadane CC BY-SA 4.0; klucz nigdy do hosta plików |
+| IGDB | Twitch OAuth, własna aplikacja (client id + secret) | 4/s, 8 równoległych, paczka 10 zapytań | FAQ zaleca trzymanie danych u siebie; użytek komercyjny przez partnerstwo |
+| Libretro Thumbnails | pliki publiczne, bez klucza | niepodany | brak licencji obrazów; tylko `Named_Boxarts`, `Named_Snaps`, `Named_Titles` |
+| ArcadeDB | bez klucza, **jedna gra na zapytanie** (od czerwca 2026) | jedno połączenie na adres IP, dzienne limity pobrań | wymagany podpis źródła; **autor prosi o wiadomość przed użyciem usługi** |
+| TheGamesDB | klucz w adresie (API nie daje innej drogi) | miesięczna pula, `remaining_monthly_allowance` | uzupełnienie braków; zatrzymanie przy małej puli; adresy z kluczem nigdy w logach |
+| LaunchBox | `Metadata.zip`, ETag, Range | – | tylko opisy i metadane; żadnych grafik ani `images.launchbox-app.com` |
+
+Poza projektem: EmuMovies, ScreenScraper, Skraper, ARRM, pobieranie ze stron WWW. Dostawca, który przestanie być darmowy i publiczny, jest
+wyłączany z zapisaną przyczyną, bez nieoficjalnego zamiennika. ArcadeDB zostaje domyślnie wyłączone do czasu wiadomości do autora.
+
+### Mechanizm
+- Jeden kontrakt `MediaProvider`: możliwości (rodzaje, animacje, przezroczystość), autoryzacja, wielkość paczki, limit. Osobno: identyfikacja,
+  wyszukiwanie, ocena, pobranie. Jeden `MediaResolver` stosuje kolejność i próg. Widoki nie znają dostawców.
+- Identyfikacja: najpierw identyfikator Steam/GOG, potem serial, zestaw MAME albo suma, **o ile już są w bazie**, na końcu tytuł z
+  platformą. ROM-y nie są liczone sumą tylko dla grafik. Numery części muszą się zgadzać („Part 3” to nie „Part II”).
+- Dopasowanie i brak wyniku są pamiętane w `client.sqlite`; brak wygasa. Błąd sieci, zły klucz i limit to nie „brak grafiki”.
+- Wybór ręczny nigdy nie jest nadpisywany automatem. Wybór automatyczny jest wspólny dla domu, ręczny należy do konta.
+- Kolejka na dostawcę, `Retry-After`, wznowienie po restarcie; statyczne przed animowanymi; pobieranie animowanych można wyłączyć.
+- `es-imgdec` trafia też do klienta. Wejście PNG, JPEG, WebP, GIF, APNG rozpoznane po treści, wyjście WebP (także animowany): przezroczystość,
+  proporcje, czasy klatek i pętla zachowane, bez powiększania. Limity: bajty, wymiary, liczba klatek, suma pikseli wszystkich klatek.
+- Animacja w widoku tylko dla zaznaczonej pozycji po zatrzymaniu przewijania.
+
+### Logo platform
+Klient pobiera je z jednej ustalonej wersji zestawu Canvas i sprawdza z SHA-256 zapisanym w programie (7-0). To jedyne pliki z internetu
+rysowane bez `es-imgdec`: ich treść jest znana z góry.
+
+### Konsekwencje
+- Klient łączy się na co dzień z dostawcami (wcześniej tylko awaryjnie), więc dostawcy widzą adres IP każdego klienta z włączonym pobieraniem.
+- Każde urządzenie pobiera pliki samo; serwer nie rozprowadza cudzych grafik.
+- Wyszukiwanie dla nowych gier działa, gdy włączony jest klient z kluczem.
