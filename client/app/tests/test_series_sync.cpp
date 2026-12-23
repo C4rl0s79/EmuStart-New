@@ -167,8 +167,30 @@ TEST_CASE("7-7c: serie na serwer i dla drugiego komputera, ponowienia", "[fast][
     now += 2 * kDay;
     auto last = sync(b);
     REQUIRE(last.begin().value());
+    // Niepełny pusty wynik (Wikidata padła albo brak klucza) nie staje się „brakiem serii” dla innych.
+    auto c = client("c.sqlite");
+    REQUIRE(c.execute("DELETE FROM series_search").has_value());
+    auto unsure = sync(c);
+    REQUIRE(unsure.begin().value());
+    REQUIRE(c.execute("DELETE FROM series WHERE target = 'gog:1'").has_value());
+    app::SeriesFound none;
+    none.games.resize(1);
+    none.games[0].id = "gog:1";
+    none.partial = true;
+    REQUIRE_OK(unsure.save(none));
+    CHECK(c.query_text("SELECT count(*) FROM series WHERE target = 'gog:1'").value() == "0");
+    auto keyless = sync(b, false);
+    none.partial = false;
+    REQUIRE_OK(keyless.save(none));
+    CHECK(b.query_text("SELECT series FROM series WHERE target = 'gog:1'").value() == R"(["Seria"])");
+
     CHECK(last.skip());  // awaria paczki nie zatrzymuje następnych, trzecia z rzędu tak
     CHECK(last.batch().empty());
     CHECK(last.skip());
     CHECK_FALSE(last.skip());
+    REQUIRE(b.execute("DELETE FROM series_search WHERE game = 'gog:3'").has_value());
+    auto order = sync(b);
+    REQUIRE(order.begin().value());
+    REQUIRE(order.batch().size() == 2);
+    CHECK(order.batch()[1].id == "gog:2");  // nieudana na końcu
 }

@@ -466,24 +466,35 @@ std::optional<int> igdb_platform(std::string_view system) {
     return it == kPlatforms.end() ? std::nullopt : std::optional(it->second);
 }
 
+// Serie nad `names`, najwyżej kMaxAbove + 1: dane z serwera mogą mieć łańcuch dowolnej długości.
+constexpr std::size_t kMaxAbove = 32;
+
+static std::vector<std::string> all_above(const std::vector<std::string>& names,
+                                          const SeriesParents& parents) {
+    std::vector<std::string> above;
+    const auto climb = [&](const std::string& name) {
+        if (const auto it = parents.find(name); it != parents.end()) {
+            for (const std::string& p : it->second) {
+                if (above.size() <= kMaxAbove && !std::ranges::contains(above, p)) {
+                    above.push_back(p);
+                }
+            }
+        }
+    };
+    std::ranges::for_each(names, climb);
+    for (std::size_t i = 0; i < above.size(); ++i) {
+        climb(std::string(above[i]));  // kopia: `above` rośnie w trakcie
+    }
+    return above;
+}
+
 void add_parent(SeriesParents& parents, const std::string& child, const std::string& parent) {
     if (title_key(child) == title_key(parent)) {
         return;
     }
-    std::vector<std::string> above{parent};  // czy `child` jest już nad `parent`
-    for (std::size_t i = 0; i < above.size(); ++i) {
-        const auto it = parents.find(above[i]);
-        if (it == parents.end()) {
-            continue;
-        }
-        for (const std::string& p : it->second) {
-            if (p == child) {
-                return;
-            }
-            if (!std::ranges::contains(above, p)) {
-                above.push_back(p);
-            }
-        }
+    const auto above = all_above({parent}, parents);
+    if (above.size() >= kMaxAbove || std::ranges::contains(above, child)) {
+        return;
     }
     if (auto& own = parents[child]; !std::ranges::contains(own, parent)) {
         own.push_back(parent);
@@ -492,20 +503,7 @@ void add_parent(SeriesParents& parents, const std::string& child, const std::str
 
 void drop_ancestors(std::vector<std::string>& names, const std::vector<std::string>& below,
                     const SeriesParents& parents) {
-    std::vector<std::string> above;
-    const auto climb = [&](const std::string& name) {
-        if (const auto it = parents.find(name); it != parents.end()) {
-            for (const std::string& p : it->second) {
-                if (!std::ranges::contains(above, p)) {
-                    above.push_back(p);
-                }
-            }
-        }
-    };
-    std::ranges::for_each(below, climb);
-    for (std::size_t i = 0; i < above.size(); ++i) {
-        climb(std::string(above[i]));  // kopia: `above` rośnie w trakcie
-    }
+    const auto above = all_above(below, parents);
     std::erase_if(names, [&](const std::string& n) {
         return std::ranges::any_of(above, [&](const std::string& a) { return title_key(a) == title_key(n); });
     });

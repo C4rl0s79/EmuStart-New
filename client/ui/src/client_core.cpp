@@ -732,7 +732,7 @@ void ClientCore::syncArt() {
 void ClientCore::stopSeries() {
     series_stop_ = true;
     if (series_result_.valid()) {
-        series_result_.wait();  // najwyżej jedno zapytanie
+        series_result_.wait();  // najwyżej jedna runda zapytań, do 30 s
         series_result_ = {};
     }
     series_.reset();
@@ -743,7 +743,7 @@ bool ClientCore::startSeries() {
     net::PublicHttpsOptions o;
     o.allowed_hosts = {"id.twitch.tv", "api.igdb.com", std::string(app::kWikidataHost)};
     o.timeout = std::chrono::seconds(20);
-    o.total_timeout = std::chrono::seconds(60);
+    o.total_timeout = std::chrono::seconds(30);
     o.max_response_bytes = std::size_t{16} << 20U;
     o.max_redirects = 0;  // klucz nie idzie za przekierowaniem
     const app::ArtSend send = [this, http = std::make_shared<net::PublicHttpsClient>(std::move(o))](
