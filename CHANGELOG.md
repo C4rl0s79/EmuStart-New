@@ -71,6 +71,8 @@ Drugi z brakujących dostawców (kolejność użytkownika z 2026-12-23). W stary
 - Zmiana działa bez połączenia i wysyła się przy najbliższej synchronizacji. Limity: 500 kolekcji i 100 000 wpisów na konto, nazwa do
   120 znaków.
 
+- Wykonane 2026-12-24. Przy okazji: tło zastępcze w TV także wtedy, gdy pliku tła nie da się wczytać. LB/RB w menu z boku ekranu
+  przeskakuje o 10 pozycji.
 **Nie obejmuje:** zmiany nazwy kolekcji, własnej grafiki i kolejności gier w kolekcji, przenoszenia całych serii pod inną serię,
 importu kolekcji ze starego EmuStart. Klient i serwer trzeba podmienić razem.
 
