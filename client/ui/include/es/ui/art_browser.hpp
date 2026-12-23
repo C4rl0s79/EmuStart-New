@@ -1,0 +1,132 @@
+#pragma once
+
+// Przeglądarka grafik gry (7-6, ADR 0020): lista od dostawcy stronami, miniatury i duży podgląd. Każde
+// otwarcie pyta dostawcę na nowo. Pliki z internetu czyta tylko `es-imgdec`; na ekran idą jego wyniki z
+// katalogu podglądu. Własne wątki: długie dekodowanie animacji nie zatrzymuje poleceń gracza.
+
+#include "es/cli/app/art_provider.hpp"
+#include "es/cli/app/art_sync.hpp"
+
+#include <QAbstractListModel>
+#include <QString>
+#include <QThreadPool>
+#include <QUrl>
+#include <QVariantList>
+#include <QtQmlIntegration/qqmlintegration.h>
+
+#include <atomic>
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <vector>
+
+namespace es::ui {
+
+class ArtBrowser : public QAbstractListModel {
+    Q_OBJECT
+    QML_ANONYMOUS
+    Q_PROPERTY(int count READ count NOTIFY countChanged)
+    Q_PROPERTY(bool busy READ busy NOTIFY changed)
+    Q_PROPERTY(bool more READ more NOTIFY changed)
+    Q_PROPERTY(QString message READ message NOTIFY changed)
+    Q_PROPERTY(QString gameId READ gameId NOTIFY changed)
+    Q_PROPERTY(QString kind READ kind NOTIFY changed)  // cover, hero, logo
+    Q_PROPERTY(bool animated READ animated NOTIFY changed)
+    Q_PROPERTY(QVariantList games READ games NOTIFY changed)  // {id, title} do wyboru
+    Q_PROPERTY(QString picked READ picked NOTIFY changed)     // wybrana z `games`
+    // Duży podgląd: pusty adres = jeszcze się wczytuje albo `previewFailed`.
+    Q_PROPERTY(QUrl preview READ preview NOTIFY previewChanged)
+    Q_PROPERTY(bool previewFailed READ previewFailed NOTIFY previewChanged)
+
+public:
+    struct Backend {
+        std::optional<cli::app::ArtProviderClient> provider;  // brak = nie ma klucza
+        cli::app::ArtSend download;
+        cli::app::ArtSync::Decode decode;
+        std::filesystem::path dir;                    // katalog podglądu
+        std::function<void(const std::string&)> log;  // przyczyna nieudanej grafiki
+    };
+    explicit ArtBrowser(QObject* parent = nullptr);
+    ~ArtBrowser() override;
+    ArtBrowser(const ArtBrowser&) = delete;
+    ArtBrowser& operator=(const ArtBrowser&) = delete;
+    ArtBrowser(ArtBrowser&&) = delete;
+    ArtBrowser& operator=(ArtBrowser&&) = delete;
+
+    // Wołane przy każdym otwarciu, więc widzi klucz dodany w Ustawieniach.
+    void setBackend(std::function<Backend()> make) { make_ = std::move(make); }
+    // Dostawca i dekoder programu dla `<root>`.
+    static Backend program(const std::filesystem::path& root);
+
+    enum Role { FileRole = Qt::UserRole + 1, FailedRole, InfoRole };
+    [[nodiscard]] int rowCount(const QModelIndex& parent = {}) const override;
+    [[nodiscard]] QVariant data(const QModelIndex& index, int role) const override;
+    [[nodiscard]] QHash<int, QByteArray> roleNames() const override;
+
+    [[nodiscard]] int count() const { return static_cast<int>(items_.size()); }
+    [[nodiscard]] bool busy() const noexcept { return busy_; }
+    [[nodiscard]] bool more() const noexcept { return more_; }
+    [[nodiscard]] QString message() const { return message_; }
+    [[nodiscard]] QString gameId() const { return game_id_; }
+    [[nodiscard]] QString kind() const;
+    [[nodiscard]] bool animated() const noexcept { return animated_; }
+    [[nodiscard]] QVariantList games() const { return games_; }
+    [[nodiscard]] QString picked() const { return picked_; }
+    [[nodiscard]] QUrl preview() const { return preview_; }
+    [[nodiscard]] bool previewFailed() const noexcept { return preview_failed_; }
+
+    Q_INVOKABLE void open(const QString& gameId, const QString& title, int year);
+    Q_INVOKABLE void close();
+    Q_INVOKABLE void show(const QString& kind, bool animated);
+    Q_INVOKABLE void search(const QString& title);
+    Q_INVOKABLE void pick(const QString& id);
+    Q_INVOKABLE void loadMore();
+    // Miniatura widocznego kafelka; animacja bez miniatury wczytuje się cała, po jednej.
+    Q_INVOKABLE void loadThumb(int row);
+    Q_INVOKABLE void openPreview(int row);
+    Q_INVOKABLE [[nodiscard]] QString refAt(int row) const;
+    Q_INVOKABLE [[nodiscard]] QString infoAt(int row) const;
+    [[nodiscard]] api::ArtProvider provider() const noexcept { return provider_; }
+
+signals:
+    void countChanged();
+    void changed();
+    void previewChanged();
+
+private:
+    struct Item {
+        cli::app::ArtItem art;
+        QUrl thumb;
+        bool asked = false;
+        bool failed = false;
+    };
+    template <class Work, class Done>
+    void run(QThreadPool& pool, const std::shared_ptr<std::atomic<int>>& current, Work work, Done done);
+    void restart();  // unieważnia trwające zapytania i czyści listę
+    void fetchPage(int page);
+    void failed(const cli::app::ArtFail& f);
+    void setGames(const std::vector<cli::app::ArtCandidate>& found);
+
+    std::function<Backend()> make_;
+    std::shared_ptr<const Backend> backend_;
+    api::ArtProvider provider_ = api::ArtProvider::steamgriddb;
+    std::vector<Item> items_;
+    QString game_id_;
+    QString message_;
+    QVariantList games_;
+    QString picked_;
+    api::MediaKind kind_ = api::MediaKind::cover;
+    bool animated_ = false;
+    bool busy_ = false;
+    bool more_ = false;
+    int page_ = 0;
+    QUrl preview_;
+    bool preview_failed_ = false;
+    std::shared_ptr<std::atomic<int>> list_ = std::make_shared<std::atomic<int>>(0);
+    std::shared_ptr<std::atomic<int>> shown_ = std::make_shared<std::atomic<int>>(0);
+    QThreadPool pool_;   // zapytania i miniatury
+    QThreadPool heavy_;  // animacje: po jednej, dekodowanie zajmuje rdzeń i pamięć
+    QThreadPool full_;   // duży podgląd nie czeka za miniaturami
+};
+
+}  // namespace es::ui

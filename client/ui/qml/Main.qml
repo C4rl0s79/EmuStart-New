@@ -157,6 +157,15 @@ Window {
             onPlay: AppState.play(game.gameId)
             onRemove: (removeGame, extrasRemove) => AppState.remove(game.gameId, removeGame, extrasRemove)
             onCancel: AppState.cancelJob()
+            onChooseArt: (kind, animated, ref) => AppState.chooseArt(game.gameId, kind, animated, ref)
+            // Nowa okładka po wyborze: wiersz gry jest kopią z chwili otwarcia.
+            Connections {
+                target: AppState.library
+                function onModelReset() {
+                    var row = root.details ? AppState.library.rowOf(root.details.gameId) : -1
+                    if (row >= 0) root.details = AppState.library.get(row)
+                }
+            }
         }
     }
 }

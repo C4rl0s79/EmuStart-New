@@ -41,13 +41,33 @@ struct ArtFail {
     std::chrono::seconds retry_after{60};  // `limited`
 };
 
+// Grafika na liście dostawcy; `ref` i `thumb` do `art_url`, `thumb` pusty = brak miniatury, którą da się
+// odczytać.
+struct ArtItem {
+    std::string ref;
+    std::string thumb;
+    int w = 0;
+    int h = 0;
+    std::string author;
+};
+struct ArtPage {
+    std::vector<ArtItem> items;
+    bool more = false;
+};
+struct ArtAsk {
+    api::MediaKind kind = api::MediaKind::cover;
+    bool animated = false;
+    int page = 0;
+};
+
 struct ArtProviderClient {
     api::ArtProvider provider = api::ArtProvider::steamgriddb;
     // Numer gry u dostawcy; nullopt = dostawca jej nie ma albo dopasowanie nie jest pewne.
     std::function<std::expected<std::optional<std::string>, ArtFail>(const ArtGame&)> identify;
-    // Grafiki statyczne od najlepszej (`ref` do `art_url`).
-    std::function<std::expected<std::vector<std::string>, ArtFail>(const std::string& id, api::MediaKind)>
-        art;
+    // Gry o podobnym tytule, do wyboru przez gracza.
+    std::function<std::expected<std::vector<ArtCandidate>, ArtFail>(const std::string& term)> search;
+    // Strona grafik, od najlepszej.
+    std::function<std::expected<ArtPage, ArtFail>(const std::string& id, const ArtAsk&)> art;
 };
 
 [[nodiscard]] ArtProviderClient steamgriddb(const storage::SecretValue& key, const ArtSend& send);

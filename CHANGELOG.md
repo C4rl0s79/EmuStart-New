@@ -12,11 +12,13 @@ miniatur, podpowiedzi tytułów pomagają, gdy automat nie trafił. Klik od razu
 jest pokazywana jako pierwsza klatka.
 
 - Logo: gra GOG dostaje logo ze SteamGridDB, gdy gracz ma klucz. Logo sklepu zostaje, gdy dostawca go nie ma. Okładka i tło bez zmian.
-- Ekran „GRAFIKI…” w oknie gry (pulpit i pad): okładka, tło, logo; statyczne albo animowane; siatka z „POKAŻ WIĘCEJ” i zmianą wielkości
+- Ekran „GRAFIKI…” w oknie gry (pulpit i pad): okładka, tło, logo; statyczne albo animowane; siatka, która sama dociąga kolejne strony, i zmiana wielkości
   miniatur; własny tytuł do wyszukania i wybór gry z wyników.
 - Podgląd na cały ekran z powiększeniem. **Animacje odtwarzają się w podglądzie.** Wybór zapisuje się dopiero przyciskiem.
-- „PRZYWRÓĆ DOMYŚLNĄ” usuwa wybór gracza. Każde otwarcie pyta dostawcę na nowo, więc nowe grafiki są widoczne.
+- Wybrana animacja jest zapamiętana, ale w bibliotece zagra dopiero po 7-12. „PRZYWRÓĆ DOMYŚLNĄ” usuwa wybór gracza. Każde otwarcie pyta dostawcę na nowo, więc nowe grafiki są widoczne.
 - Wszystkie pliki, także miniatury, przechodzą przez `es-imgdec`. Podgląd trzyma pliki w `data/images/podglad`, czyszczonym przy starcie.
+- Po przeglądzie bezpieczeństwa: ta sama animacja nie jest pobierana dwa razy naraz, nieaktualne zadania są pomijane, przyczyny błędów trafiają
+  do `grafiki.log`, katalog podglądu ma limit 512 MB, a `es-extract` nie dziedziczy potoków innych procesów.
 - Nie obejmuje: innych dostawców (iiDB jest teraz krokiem 7-7), grafik platform, animacji w samej bibliotece i karuzeli (7-12).
 
 ### Plan: 7-5 — brakujące grafiki ze SteamGridDB

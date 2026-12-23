@@ -2,6 +2,7 @@
 #include "es/ui/app_state.hpp"
 #include "es/ui/image_provider.hpp"
 
+#include <QBuffer>
 #include <QFile>
 #include <QImage>
 #include <QQmlContext>
@@ -44,6 +45,69 @@ std::vector<es::api::LibraryItem> sample_library() {
     return out;
 }
 
+// Dostawca bez sieci: 50 grafik na pierwszej stronie, 11 na drugiej (jedna powtórzona). Animacja to GIF 2×1
+// z dwiema klatkami po 100 ms, statyczna to PNG.
+es::ui::ArtBrowser::Backend fake_art(const std::filesystem::path& dir) {
+    namespace app = es::cli::app;
+    es::ui::ArtBrowser::Backend b;
+    b.dir = dir;
+    app::ArtProviderClient p;
+    p.identify = [](const app::ArtGame& g) -> std::expected<std::optional<std::string>, app::ArtFail> {
+        return g.title == "Nieznana" ? std::nullopt : std::optional<std::string>("1");
+    };
+    p.search = [](const std::string& term) -> std::expected<std::vector<app::ArtCandidate>, app::ArtFail> {
+        if (term == "awaria") {
+            return std::unexpected(app::ArtFail{});
+        }
+        return std::vector<app::ArtCandidate>{{"1", "Gra A", 1990}, {"2", "Gra B", {}}};
+    };
+    p.art = [](const std::string& id, const app::ArtAsk& ask) -> std::expected<app::ArtPage, app::ArtFail> {
+        app::ArtPage page;
+        for (int i = ask.page * 49; i < (ask.page == 0 ? 50 : 60); ++i) {
+            page.items.push_back({.ref = id + "/" + std::to_string(i) + ".png",
+                                  .thumb = {},
+                                  .w = 600,
+                                  .h = 900,
+                                  .author = "Ola"});
+        }
+        page.more = ask.page == 0;
+        return page;
+    };
+    b.provider = p;
+    b.download = [](const es::net::PublicRequest&) -> es::net::NetResult<es::net::Response> {
+        es::net::Response res;
+        res.result(200);
+        res.body() = "x";
+        return res;
+    };
+    b.decode = [](std::span<const std::uint8_t>,
+                  const es::imgdec::DecodeRequest& d) -> es::imgdec::MediaResult<es::imgdec::ReencodedImage> {
+        QByteArray bytes;
+        if (d.animated) {
+            const QByteArray frame = QByteArray::fromHex("21f904000a0000002c000000000200010000");
+            bytes = QByteArray::fromHex("47494638396102000100800000ff00000000ff") +
+                    QByteArray::fromHex("21ff0b4e45545343415045322e300301000000") + frame +
+                    QByteArray::fromHex(
+                        "02028400"
+                        "00") +
+                    frame +
+                    QByteArray::fromHex(
+                        "02028c0a"
+                        "00") +
+                    QByteArray::fromHex("3b");
+        } else {
+            QBuffer out(&bytes);
+            QImage img(60, 90, QImage::Format_RGB32);
+            img.fill(QColor(200, 90, 40));
+            img.save(&out, "PNG");
+        }
+        es::imgdec::ReencodedImage img;
+        img.variants.push_back({es::api::MediaVariant::orig, {bytes.begin(), bytes.end()}});
+        return img;
+    };
+    return b;
+}
+
 }  // namespace
 
 // Poza przestrzenią anonimową: Qt Quick Test woła slot przez QMetaObject po nazwie klasy.
@@ -58,6 +122,8 @@ public:
         }
         es::ui::AppState::instance()->setLibrary(std::move(games));
     }
+    // Zrzut do obejrzenia: tylko gdy ustawiono ES_QML_SHOTS.
+    Q_INVOKABLE QString shotDir() const { return qEnvironmentVariable("ES_QML_SHOTS"); }
 public slots:
     void qmlEngineAvailable(QQmlEngine* engine) {
         engine->rootContext()->setContextProperty(QStringLiteral("Samples"), this);
@@ -99,12 +165,17 @@ public slots:
                 qFatal("EsImageProvider: SVG nie rośnie do żądanego rozmiaru");
             }
         }
+        es::ui::AppState::instance()->art()->setBackend(
+            [this] { return fake_art(art_dir_.path().toStdWString()); });
         es::ui::AppState::instance()->setLibrary(sample_library());
         es::ui::AppState::instance()->sources()->setLogos({{QStringLiteral("sys:snes"), QString(64, u'e')}});
         // Tło i logo tylko dla pierwszej gry (gog:1): reszta bez grafik (5c-19).
         es::ui::AppState::instance()->library()->setArt({{"gog:1", std::string(64, 'b')}},
                                                         {{"gog:1", std::string(64, 'c')}});
     }
+
+private:
+    QTemporaryDir art_dir_;
 };
 
 QUICK_TEST_MAIN_WITH_SETUP(es_qml_tests, Setup)

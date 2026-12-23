@@ -21,6 +21,8 @@ FocusScope {
     signal play()
     signal remove(bool removeGame, var extrasRemove)
     signal cancel()
+    signal chooseArt(string kind, bool animated, string ref)
+    property bool artOpen: false
 
     readonly property real u: AppState.tv ? height / 1080 : 1
     readonly property real bodySize: AppState.tv ? 28 * u : 18
@@ -154,16 +156,16 @@ FocusScope {
                                       ? ["dlc"] : []
     readonly property var variantActions: !jobActive && hasPackage && pkgState === "installed" && launchTasks.length > 1
                                           ? ["variant"] : []
-    readonly property var actions: stateActions.concat(variantActions, dlcActions, extrasActions, ["close"])
+    readonly property var actions: stateActions.concat(variantActions, dlcActions, extrasActions, ["art", "close"])
 
     function buttonFor(name) {
         return {cancel: cancelButton, adopt: adoptButton, play: playButton, uninstall: uninstallButton, remove_extras: removeExtrasButton,
                 repair: repairButton, variant: variantButton,
-                resume: resumeButton, install: installButton, dlc: dlcButton, extras: extrasButton, extras_open: extrasOpen,
+                resume: resumeButton, install: installButton, dlc: dlcButton, extras: extrasButton, extras_open: extrasOpen, art: artButton,
                 close: closeButton}[name]
     }
     function focusFirst() {
-        if (dialogKind !== "")
+        if (dialogKind !== "" || artOpen)
             return
         if (actions.length > 0)
             buttonFor(actions[0]).forceActiveFocus()
@@ -309,6 +311,9 @@ FocusScope {
                 ActionButton { id: cancelButton; objectName: "cancel"; text: "ANULUJ"; primary: false
                                size: AppState.tv ? 28 * page.u : 18
                                visible: page.actions.indexOf("cancel") >= 0; onActivated: page.cancel() }
+                ActionButton { id: artButton; objectName: "art"; text: "GRAFIKI…"; primary: false
+                               size: AppState.tv ? 28 * page.u : 18
+                               visible: page.actions.indexOf("art") >= 0; onActivated: page.artOpen = true }
                 ActionButton { id: closeButton; objectName: "close"; text: "WRÓĆ DO BIBLIOTEKI"; primary: false
                                size: AppState.tv ? 28 * page.u : 18
                                visible: page.actions.indexOf("close") >= 0; onActivated: page.closed() }
@@ -428,5 +433,18 @@ FocusScope {
             onCanceled: page.dialogKind = ""
         }
         onLoaded: Qt.callLater(function () { if (item) item.focusStart() })  // po ustaleniu widoczności przycisków
+    }
+
+    Loader {
+        anchors.fill: parent
+        active: page.artOpen
+        sourceComponent: ArtPicker {
+            objectName: "artPicker"
+            focus: true
+            game: page.game
+            onClosed: page.artOpen = false
+            onChosen: (kind, animated, ref) => { page.artOpen = false; page.chooseArt(kind, animated, ref) }
+        }
+        onActiveChanged: if (!active) artButton.forceActiveFocus()
     }
 }

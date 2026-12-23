@@ -50,6 +50,7 @@ dostawca nie może zapisać pliku.
 | 7-6 | logo SteamGridDB dla GOG; przeglądarka grafik gry (pulpit, TV): strony, powiększanie, odtwarzanie animacji | 7-5 |
 | 7-7 | iiDB | 7-6 |
 | 7-8 | IGDB | 7-6 |
+| 7-8b | **Propozycja, do decyzji:** serie i kolekcje. Seria = rozpoznana automatycznie (IGDB: franczyza, potem najwęższa kolekcja; remake układany według daty oryginału), kolekcja = lista gracza. Baza LaunchBox nie zawiera serii (sprawdzone wszystkie pola `Metadata.xml`, 194 225 gier, 2026-12-23); pomaga tylko w dopasowaniu gry: nazwy alternatywne, `SteamAppId`, daty. Wzór: `EmustartNXT/emustart/emustart/igdbseries.py`, `PyLinksWeb/pylinks/services/{series,collections}.py` | 7-8, 7-11 |
 | 7-9 | Libretro, ArcadeDB (po wiadomości do autora) | 7-6 |
 | 7-10 | TheGamesDB jako uzupełnienie | 7-6 |
 | 7-11 | LaunchBox: metadane i opisy na serwerze | 7-3 |
