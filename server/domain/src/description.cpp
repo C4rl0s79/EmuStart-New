@@ -531,12 +531,14 @@ int source_rank(api::DescriptionSource source) noexcept {
             return 1;
         case api::DescriptionSource::steam:
             return 2;
-        case api::DescriptionSource::igdb:
+        case api::DescriptionSource::launchbox:
             return 3;
-        case api::DescriptionSource::local_file:
+        case api::DescriptionSource::igdb:
             return 4;
+        case api::DescriptionSource::local_file:
+            return 5;
     }
-    return 5;
+    return 6;
 }
 
 }  // namespace es::srv::domain

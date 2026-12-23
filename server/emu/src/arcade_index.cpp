@@ -1,12 +1,14 @@
 #include "es/srv/emu/arcade_index.hpp"
 
+#include "xml_elements.hpp"
+
 #include "es/srv/app/db_lock.hpp"
 #include "es/srv/emu/release_source.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <charconv>
-#include <fstream>
 #include <optional>
 #include <system_error>
 #include <utility>
@@ -24,29 +26,10 @@ constexpr std::string_view kMameLatest = "https://api.github.com/repos/mamedev/m
 constexpr std::string_view kDueKey = "arcade.next_refresh";
 constexpr std::int64_t kDayMs = std::int64_t{24} * 3600 * 1000;
 constexpr std::int64_t kRefreshMs = 30 * kDayMs;
-constexpr std::size_t kMaxElement = std::size_t{64} << 20U;  // jedna maszyna; więcej = to nie ta lista
 
 std::string lower(std::string s) {
     std::ranges::transform(s, s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return s;
-}
-
-std::string text_of(std::string_view s) {
-    static constexpr std::pair<std::string_view, char> kEntities[] = {
-        {"&amp;", '&'}, {"&lt;", '<'}, {"&gt;", '>'}, {"&quot;", '"'}, {"&apos;", '\''}};
-    std::string out;
-    while (!s.empty()) {
-        const auto* hit =
-            std::ranges::find_if(kEntities, [&](const auto& e) { return s.starts_with(e.first); });
-        if (hit != std::end(kEntities)) {
-            out.push_back(hit->second);
-            s.remove_prefix(hit->first.size());
-        } else {
-            out.push_back(s.front());
-            s.remove_prefix(1);
-        }
-    }
-    return out;
 }
 
 std::string attribute(std::string_view tag, std::string_view key) {
@@ -56,7 +39,7 @@ std::string attribute(std::string_view tag, std::string_view key) {
         return {};
     }
     const std::string_view rest = tag.substr(at + pattern.size());
-    return text_of(rest.substr(0, rest.find('"')));
+    return xml_text(rest.substr(0, rest.find('"')));
 }
 
 void add_set(ArcadeSets& out, std::string_view element) {
@@ -69,7 +52,7 @@ void add_set(ArcadeSets& out, std::string_view element) {
     constexpr std::string_view kOpen = "<description>";
     if (const auto from = element.find(kOpen); from != std::string_view::npos) {
         const std::string_view rest = element.substr(from + kOpen.size());
-        s.title = text_of(rest.substr(0, rest.find('<')));
+        s.title = xml_text(rest.substr(0, rest.find('<')));
     }
     if (s.title.empty()) {
         s.title = name;
@@ -122,36 +105,13 @@ std::expected<ArcadeSets, std::string> mame_sets(const EmuNet& net,
 }  // namespace
 
 std::expected<ArcadeSets, std::string> read_arcade_xml(const fs::path& file) {
-    std::ifstream in(file, std::ios::binary);
-    if (!in) {
-        return std::unexpected("brak listy gier");
-    }
+    static constexpr std::array<XmlElement, 2> kSets{XmlElement{"<machine ", "</machine>"},
+                                                     XmlElement{"<game ", "</game>"}};
     ArcadeSets out;
-    std::string buffer;
-    std::string block(std::size_t{1} << 20U, '\0');
-    while (in) {
-        in.read(block.data(), static_cast<std::streamsize>(block.size()));
-        buffer.append(block.data(), static_cast<std::size_t>(in.gcount()));
-        std::size_t from = 0;
-        while (true) {
-            const std::size_t open = std::min(buffer.find("<machine ", from), buffer.find("<game ", from));
-            if (open == std::string::npos) {
-                from = buffer.size() - std::min<std::size_t>(buffer.size() - from, 16);  // urwany znacznik
-                break;
-            }
-            const std::string_view end = buffer.compare(open, 6, "<game ") == 0 ? "</game>" : "</machine>";
-            const std::size_t close = buffer.find(end, open);
-            if (close == std::string::npos) {
-                from = open;
-                break;
-            }
-            add_set(out, std::string_view(buffer).substr(open, close - open));
-            from = close + end.size();
-        }
-        buffer.erase(0, from);
-        if (buffer.size() > kMaxElement) {
-            return std::unexpected("lista gier ma nieznany format");
-        }
+    if (auto r = for_each_xml_element(
+            file, kSets, [&out](std::size_t, std::string_view element) { add_set(out, element); });
+        !r) {
+        return std::unexpected(r.error());
     }
     if (out.empty()) {
         return std::unexpected("lista bez gier");

@@ -1575,7 +1575,7 @@ components:
       enum: [cover, background, logo, icon, screenshot, hero]
     DescriptionSource:
       type: string
-      enum: [manual, gog, steam, igdb, local_file]
+      enum: [manual, gog, steam, launchbox, igdb, local_file]
     DescriptionRefState:
       type: string
       enum: [none, resolved, unresolved, cycle, fetch_failed]

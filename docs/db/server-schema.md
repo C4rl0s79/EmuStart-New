@@ -66,7 +66,7 @@ descriptions(game_id → games, source TEXT,             -- DescriptionSource
              resolved_from TEXT NULL, fetched_at,
              checked_at,                               -- migracja 0013: NULL dla GOG = pobierz ponownie przy sprawdzeniu
              PK(game_id, source, lang)) WITHOUT ROWID
-description_choice(game_id PK → games, source TEXT NULL)        -- NULL = auto: manual > gog > steam > igdb
+description_choice(game_id PK → games, source TEXT NULL)        -- NULL = auto: manual > gog > steam > launchbox > igdb
 media(id PK, sha256 BLOB UNIQUE, mime, w, h, animated, bytes, rel_path)    -- tylko wynik ponownego kodowania (T-66)
 media_variants(media_id → media, variant TEXT,         -- MediaVariant
                sha256 BLOB, rel_path, PK(media_id, variant))
@@ -84,7 +84,6 @@ game_series(rev INTEGER PK AUTOINCREMENT, user_id NOT NULL,     -- 0 = wspólny 
             UNIQUE(game, user_id))                              -- 7-7
 user_media_choice(user_id → users ON DELETE CASCADE, game_id → games, kind TEXT, media_id → media,
                   PK(user_id, game_id, kind)) WITHOUT ROWID            -- ADR 0020
-launchbox_index(platform TEXT, name_key TEXT, lb_id INTEGER, PK(platform, name_key, lb_id)) WITHOUT ROWID  -- z Metadata.zip
 change_log(rev INTEGER PK AUTOINCREMENT, entity TEXT, entity_id INTEGER, op TEXT,
            UNIQUE(entity, entity_id))                  -- C-8: jeden wiersz na encję
 ```

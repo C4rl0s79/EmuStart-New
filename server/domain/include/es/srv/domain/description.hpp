@@ -42,7 +42,8 @@ struct DescriptionKey {
 [[nodiscard]] std::optional<DescriptionRef> find_reference(std::string_view text);
 [[nodiscard]] std::optional<DescriptionRef> find_reference(const std::vector<api::DescriptionBlock>& blocks);
 
-// Kolejność automatycznego wyboru źródła: ręczny > GOG > Steam > IGDB > plik lokalny (mniejsze = lepsze).
+// Kolejność automatycznego wyboru źródła: ręczny > GOG > Steam > LaunchBox > IGDB > plik lokalny (mniejsze =
+// lepsze).
 [[nodiscard]] int source_rank(api::DescriptionSource source) noexcept;
 
 }  // namespace es::srv::domain

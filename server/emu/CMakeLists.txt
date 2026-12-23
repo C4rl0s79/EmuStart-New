@@ -8,12 +8,14 @@ es_add_library(es_srv_emu
     src/emu_package.cpp
     src/emu_check.cpp
     src/emulator_admin.cpp
+    src/launchbox.cpp
     src/release_source.cpp
     src/release_verifier.cpp
     src/rom_indexer.cpp
     src/rom_package.cpp
     src/rom_rules.cpp
     src/runtime_service.cpp
+    src/xml_elements.cpp
   PUBLIC_LINK
     es::api
     es::archive
@@ -31,6 +33,7 @@ es_add_library(es_srv_emu
     tests/test_emulator_admin.cpp
     tests/test_bios.cpp
     tests/test_extract.cpp
+    tests/test_launchbox.cpp
     tests/test_release_bios.cpp
     tests/test_release_source.cpp
     tests/test_rom_indexer.cpp
