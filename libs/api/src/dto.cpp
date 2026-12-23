@@ -161,6 +161,7 @@ bool valid_device_name(std::string_view s) noexcept {
 bool valid_display_text(std::string_view s) noexcept {
     return code_points(s) <= 256 && no_controls(s);
 }
+constexpr std::int64_t kMaxReleaseSeconds = 100'000'000'000;
 bool valid_title(std::string_view s) noexcept {
     const std::size_t n = code_points(s);
     return n >= 1 && n <= 256 && no_controls(s);
@@ -360,6 +361,9 @@ public:
     std::optional<std::int64_t> id_opt(std::string_view key) {
         const json::value* v = find(key);
         return v == nullptr ? std::nullopt : std::optional<std::int64_t>(int_in(*v, key, 1, kMaxId));
+    }
+    std::int64_t release_s(std::string_view key) {
+        return int_in(require(key), key, -kMaxReleaseSeconds, kMaxReleaseSeconds);
     }
     std::int64_t unix_ms(std::string_view key) { return int_in(require(key), key, 0, kMaxId); }
     std::optional<std::int64_t> unix_ms_opt(std::string_view key) {
@@ -1917,6 +1921,73 @@ bool valid_art_ref(std::string_view s) noexcept {
            });
 }
 
+bool valid_series_name(std::string_view s) noexcept {
+    return s.size() <= 400 &&
+           valid_display_text(s);  // bajty: pełna strona (500) mieści się w kMaxResponseBody
+}
+
+namespace {
+
+GameSeries read_game_series(const json::value& v, const std::string& ptr) {
+    Scope o(v, ptr, {"game_id", "series", "group", "order", "manual"});
+    GameSeries out;
+    out.game_id = o->str("game_id", valid_game_key, "game_id");
+    out.series = o->str_opt("series", valid_series_name, "series");
+    out.group = o->str("group", valid_series_name, "group");
+    out.order = o->release_s("order");
+    out.manual = o->boolean("manual");
+    o.done();
+    return out;
+}
+
+json::array game_series_value(const std::vector<GameSeries>& items) {
+    json::array out;
+    out.reserve(items.size());
+    for (const GameSeries& i : items) {
+        json::object o{{"game_id", i.game_id}, {"group", i.group}, {"order", i.order}, {"manual", i.manual}};
+        if (i.series) {
+            o["series"] = *i.series;
+        }
+        out.emplace_back(std::move(o));
+    }
+    return out;
+}
+
+}  // namespace
+
+ParseResult<GameSeriesPage> parse_game_series_page(std::string_view body) noexcept {
+    return parse_dto<GameSeriesPage>(body, kMaxResponseBody, [](const json::value& v) {
+        Scope o(v, "", {"items", "rev", "more"});
+        GameSeriesPage out;
+        out.items = o->array("items", kMaxSeriesPage, read_game_series);
+        out.rev = o->unix_ms("rev");
+        out.more = o->boolean("more");
+        o.done();
+        return out;
+    });
+}
+
+ParseResult<GameSeriesReport> parse_game_series_report(std::string_view body) noexcept {
+    return parse_dto<GameSeriesReport>(body, request_limit(RouteId::putSeries), [](const json::value& v) {
+        Scope o(v, "", {"items"});
+        GameSeriesReport out;
+        out.items = o->array("items", kMaxSeriesReport, read_game_series);
+        if (out.items.empty()) {
+            invalid("/items", "co najmniej jedna pozycja");
+        }
+        o.done();
+        return out;
+    });
+}
+
+std::string to_json(const GameSeriesPage& v) {
+    return dump(json::object{{"items", game_series_value(v.items)}, {"rev", v.rev}, {"more", v.more}});
+}
+
+std::string to_json(const GameSeriesReport& v) {
+    return dump(json::object{{"items", game_series_value(v.items)}});
+}
+
 ParseResult<ArtChoicePage> parse_art_choice_page(std::string_view body) noexcept {
     return parse_dto<ArtChoicePage>(body, kMaxResponseBody, [](const json::value& v) {
         Scope o(v, "", {"items", "rev", "more"});
@@ -2030,7 +2101,7 @@ ParseResult<std::size_t> parse_media_plan_query(std::string_view query) noexcept
     return static_cast<std::size_t>(*n);
 }
 
-ParseResult<std::int64_t> parse_art_choices_query(std::string_view query) noexcept {
+ParseResult<std::int64_t> parse_since_query(std::string_view query) noexcept {
     if (query.empty()) {
         return 0;
     }

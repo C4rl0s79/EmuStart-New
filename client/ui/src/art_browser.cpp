@@ -174,11 +174,9 @@ ArtBrowser::Backend ArtBrowser::program(const fs::path& root) {
             << QDateTime::currentDateTime().toString(Qt::ISODate).toStdString() << ' ' << line << '\n';
     };
     if (const auto keys = storage::SecretStore::open(root / "data" / "keys.bin")) {
-        if (const auto key = keys->get(app::art_key_name(api::ArtProvider::steamgriddb))) {
-            b.provider = app::steamgriddb(
-                *key, [http = client(app::art_key_hosts(), std::chrono::seconds(30), std::size_t{4} << 20U)](
-                          const net::PublicRequest& q) { return http->send(q); });
-        }
+        b.providers = app::art_providers(
+            *keys, [http = client(app::art_key_hosts(), std::chrono::seconds(30), std::size_t{4} << 20U)](
+                       const net::PublicRequest& q) { return http->send(q); });
     }
     b.download = [http = client(app::art_file_hosts(), std::chrono::seconds(180), std::size_t{64} << 20U)](
                      const net::PublicRequest& q) { return http->send(q); };
@@ -290,35 +288,78 @@ void ArtBrowser::open(const QString& gameId, const QString& title, int year) {
     games_.clear();
     picked_.clear();
     backend_ = make_ ? std::make_shared<const Backend>(make_()) : nullptr;
-    if (!backend_ || !backend_->provider) {
+    if (!backend_ || backend_->providers.empty()) {
         message_ =
             QStringLiteral("Brak klucza do serwisu z grafikami. Dodaj go w Ustawieniach → Źródła grafik.");
         emit changed();
         return;
     }
-    provider_ = backend_->provider->provider;
+    if (client() == nullptr) {  // ostatnio wybrany serwis zostaje, o ile dalej ma klucz
+        provider_ = backend_->providers.front().provider;
+    }
     trim(backend_->dir);
-    busy_ = true;
-    emit changed();
-    app::ArtGame game;
-    game.title = title.toStdString();
+    game_ = {};
+    game_.title = title.toStdString();
     if (year > 0) {
-        game.year = year;
+        game_.year = year;
     }
     if (gameId.startsWith(QLatin1String("steam:"))) {
-        game.steam_app = gameId.mid(6).toStdString();
+        game_.steam_app = gameId.mid(6).toStdString();
     }
+    identify();
+}
+
+const app::ArtProviderClient* ArtBrowser::client() const {
+    if (!backend_) {
+        return nullptr;
+    }
+    const auto it = std::ranges::find(backend_->providers, provider_, &app::ArtProviderClient::provider);
+    return it == backend_->providers.end() ? nullptr : &*it;
+}
+
+void ArtBrowser::identify() {
+    busy_ = true;
+    emit changed();
     run(
-        pool_, list_, [b = backend_, game] { return b->provider->identify(game); },
-        [this, title](const std::expected<std::optional<std::string>, app::ArtFail>& id) {
+        pool_, list_, [b = backend_, p = client(), game = game_] { return p->identify(game); },
+        [this](const std::expected<std::optional<std::string>, app::ArtFail>& id) {
             if (!id) {
                 failed(id.error());
             } else if (*id) {
                 pick(qs(**id));
             } else {
-                search(title);  // niepewne dopasowanie: decyduje gracz
+                search(qs(game_.title));  // niepewne: najbliższy tytuł i lista do poprawienia
             }
         });
+}
+
+QVariantList ArtBrowser::sources() const {
+    QVariantList out;
+    if (backend_) {
+        for (const app::ArtProviderClient& p : backend_->providers) {
+            const auto known = std::ranges::find(app::art_sources(), p.provider, &app::ArtSource::provider);
+            out.append(QVariantMap{{QStringLiteral("id"), qs(std::string(api::to_string(p.provider)))},
+                                   {QStringLiteral("label"), qs(std::string(known->label))}});
+        }
+    }
+    return out;
+}
+
+QString ArtBrowser::source() const {
+    return qs(std::string(api::to_string(provider_)));
+}
+
+void ArtBrowser::useSource(const QString& id) {
+    const auto p = api::parse<api::ArtProvider>(id.toStdString());
+    if (!p || *p == provider_ || !backend_ ||
+        !std::ranges::contains(backend_->providers, *p, &app::ArtProviderClient::provider)) {
+        return;
+    }
+    provider_ = *p;
+    restart();
+    games_.clear();
+    picked_.clear();
+    identify();
 }
 
 void ArtBrowser::close() {
@@ -345,7 +386,7 @@ void ArtBrowser::show(const QString& kind, bool animated) {
 }
 
 void ArtBrowser::search(const QString& title) {
-    if (!backend_ || !backend_->provider || title.trimmed().isEmpty()) {
+    if (client() == nullptr || title.trimmed().isEmpty()) {
         return;
     }
     restart();
@@ -355,7 +396,24 @@ void ArtBrowser::search(const QString& title) {
     emit changed();
     run(
         pool_, list_,
-        [b = backend_, term = title.trimmed().toStdString()] { return b->provider->search(term); },
+        [b = backend_, p = client(),
+         game =
+             [&] {
+                 app::ArtGame g = game_;
+                 g.title = title.trimmed().toStdString();
+                 return g;
+             }()]() -> std::expected<std::vector<app::ArtCandidate>, app::ArtFail> {
+            for (const std::string& phrase : app::search_phrases(game.title)) {
+                auto found = p->search(phrase);
+                if (!found || !found->empty()) {
+                    if (found) {
+                        app::rank_games(game, *found);
+                    }
+                    return found;
+                }
+            }
+            return std::vector<app::ArtCandidate>{};
+        },
         [this](const std::expected<std::vector<app::ArtCandidate>, app::ArtFail>& found) {
             if (!found) {
                 failed(found.error());
@@ -375,13 +433,11 @@ void ArtBrowser::setGames(const std::vector<app::ArtCandidate>& found) {
                         {QStringLiteral("title"),
                          qs(c.title) + (c.year ? QStringLiteral(" (%1)").arg(*c.year) : QString())}});
     }
-    if (found.size() == 1) {
-        pick(qs(found.front().id));
+    if (!found.empty()) {
+        pick(qs(found.front().id));  // najbliższy tytuł od razu; inny gracz wybierze z listy
         return;
     }
-    message_ = found.empty()
-                   ? QStringLiteral("Serwis nie zna takiego tytułu. Wpisz inny, na przykład krótszy.")
-                   : QStringLiteral("Wybierz grę z listy.");
+    message_ = QStringLiteral("Serwis nie zna takiego tytułu. Wpisz inny, na przykład krótszy.");
     emit changed();
 }
 
@@ -403,7 +459,8 @@ void ArtBrowser::fetchPage(int page) {
     emit changed();
     const app::ArtAsk ask{kind_, animated_, page};
     run(
-        pool_, list_, [b = backend_, id = picked_.toStdString(), ask] { return b->provider->art(id, ask); },
+        pool_, list_,
+        [b = backend_, p = client(), id = picked_.toStdString(), ask] { return p->art(id, ask); },
         [this, page](const std::expected<app::ArtPage, app::ArtFail>& got) {
             if (!got) {
                 failed(got.error());

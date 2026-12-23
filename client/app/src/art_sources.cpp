@@ -1,5 +1,7 @@
 #include "es/cli/app/art_sources.hpp"
 
+#include "es/cli/app/igdb.hpp"
+
 #include <algorithm>
 #include <array>
 
@@ -11,7 +13,12 @@ constexpr std::array kSources{
     ArtSource{
         api::ArtProvider::steamgriddb, "SteamGridDB",
         "Okładki, tła i logo gier, także animowane. Potrzebne jest darmowe konto (logowanie przez Steam).",
-        "https://www.steamgriddb.com/profile/preferences/api"},
+        "https://www.steamgriddb.com/profile/preferences/api", "Klucz API", ""},
+    ArtSource{
+        api::ArtProvider::igdb, "IGDB",
+        "Serie gier oraz okładki i tła, których nie ma SteamGridDB. Potrzebne jest darmowe konto Twitch z "
+        "włączonym logowaniem dwuetapowym: zarejestruj aplikację i przepisz jej dwa pola.",
+        "https://dev.twitch.tv/console/apps", "Client ID", "Client Secret"},
 };
 
 // Klucz trafia do nagłówka HTTP: tylko widoczne znaki ASCII.
@@ -27,7 +34,7 @@ std::span<const ArtSource> art_sources() {
 }
 
 std::vector<std::string> art_key_hosts() {
-    return {"www.steamgriddb.com"};
+    return {"www.steamgriddb.com", "id.twitch.tv", "api.igdb.com"};
 }
 
 std::string art_key_name(api::ArtProvider provider) {
@@ -38,6 +45,20 @@ KeyCheck check_and_save_key(storage::SecretStore& keys, api::ArtProvider provide
                             const ArtSend& send) {
     if (!valid_key(key) || std::ranges::find(kSources, provider, &ArtSource::provider) == kSources.end()) {
         return KeyCheck::malformed;
+    }
+    const auto save = [&] {
+        return keys.set(art_key_name(provider), storage::SecretValue(std::string(key))) ? KeyCheck::saved
+                                                                                        : KeyCheck::not_saved;
+    };
+    if (provider == api::ArtProvider::igdb) {
+        const auto colon = key.find(':');  // „Client ID:Client Secret”
+        if (colon == 0 || colon == std::string_view::npos || colon + 1 == key.size()) {
+            return KeyCheck::malformed;
+        }
+        const auto rows = igdb(storage::SecretValue(std::string(key)), send)("games", "fields id; limit 1;");
+        return rows                                         ? save()
+               : rows.error().why == ArtFail::Why::rejected ? KeyCheck::rejected
+                                                            : KeyCheck::unavailable;
     }
     net::PublicRequest request;
     request.url = "https://www.steamgriddb.com/api/v2/search/autocomplete/tetris";
@@ -52,8 +73,7 @@ KeyCheck check_and_save_key(storage::SecretStore& keys, api::ArtProvider provide
     if (res->result_int() != 200) {
         return KeyCheck::unavailable;
     }
-    return keys.set(art_key_name(provider), storage::SecretValue(std::string(key))) ? KeyCheck::saved
-                                                                                    : KeyCheck::not_saved;
+    return save();
 }
 
 }  // namespace es::cli::app

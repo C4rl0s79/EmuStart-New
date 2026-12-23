@@ -253,6 +253,33 @@ TEST_CASE("DTO round-trip: RuntimeResolution, RuntimeSet i wybor emulatora", "[f
         parse_emulator_choice_request(R"({"choice":{"emulator":"../x","channel":"stable"}})").has_value());
 }
 
+TEST_CASE("DTO 7-7: serie gier - round-trip i odrzucenia", "[fast][dto][media]") {
+    GameSeriesPage page;
+    page.rev = 3;
+    page.items.push_back({"gog:3", "Pok\xC3\xA9mon", "Nintendo", -86400, false});
+    page.items.push_back({"steam:4", "", "", 0, true});            // gracz: bez serii
+    page.items.push_back({"steam:5", std::nullopt, "", 0, true});  // poprawka cofnięta
+    CHECK(parse_game_series_page(to_json(page)).value() == page);
+
+    const auto accepts = [](const GameSeries& g) {
+        return parse_game_series_report(to_json(GameSeriesReport{{g}})).has_value();
+    };
+    CHECK(accepts({"gog:3", "Yakuza", "", 1, false}));
+    CHECK_FALSE(accepts({"sys:snes", "Yakuza", "", 1, false}));
+    CHECK_FALSE(accepts({"gog:3", "a\nb", "", 1, false}));
+    CHECK_FALSE(accepts({"gog:3", std::string(257, 'a'), "", 1, false}));
+    CHECK_FALSE(accepts({"gog:3", std::string(401, 'a'), "", 1, false}));
+    GameSeriesPage full;  // najdłuższe nazwy, z podwojeniem przez ucieczki JSON
+    full.items.assign(500, {"gog:3", std::string(256, '"'), std::string(256, '"'), 0, true});
+    CHECK(to_json(full).size() < kMaxResponseBody);
+    CHECK(parse_game_series_page(to_json(full)).has_value());
+    CHECK_FALSE(accepts({"gog:3", "a", "", 100'000'000'001, false}));
+    CHECK_FALSE(parse_game_series_report(R"({"items":[]})").has_value());
+    CHECK_FALSE(parse_game_series_report(
+                    to_json(GameSeriesReport{std::vector<GameSeries>(101, {"gog:3", "a", "", 0, false})}))
+                    .has_value());
+}
+
 TEST_CASE("DTO 7-3: wybor grafik - round-trip i odrzucenia", "[fast][dto][media]") {
     ArtChoicePage page;
     page.rev = 12;
@@ -288,8 +315,8 @@ TEST_CASE("DTO 7-3: wybor grafik - round-trip i odrzucenia", "[fast][dto][media]
             R"({"items":[{"target":"gog:3","kind":"logo","animated":false,"manual":false,"ref":"x"}]})")
             .has_value());  // ref bez dostawcy
 
-    CHECK(parse_art_choices_query("").value() == 0);
-    CHECK(parse_art_choices_query("since=7").value() == 7);
-    CHECK_FALSE(parse_art_choices_query("since=-1").has_value());
-    CHECK_FALSE(parse_art_choices_query("limit=1").has_value());
+    CHECK(parse_since_query("").value() == 0);
+    CHECK(parse_since_query("since=7").value() == 7);
+    CHECK_FALSE(parse_since_query("since=-1").has_value());
+    CHECK_FALSE(parse_since_query("limit=1").has_value());
 }

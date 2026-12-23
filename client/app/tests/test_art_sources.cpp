@@ -58,3 +58,35 @@ TEST_CASE("7-4: kazdy dostawca ma strone klucza przez https", "[fast][client]") 
         CHECK(SecretStore::valid_name(app::art_key_name(s.provider)));
     }
 }
+
+TEST_CASE("7-7: klucz IGDB z dwoch czesci, zapisany dopiero po odpowiedzi IGDB", "[fast][client]") {
+    const es_cli_test::Dir t;
+    auto keys = SecretStore::open(t.path / "keys.bin").value();
+    unsigned token_status = 200;
+    unsigned api_status = 200;
+    int calls = 0;
+    const app::ArtSend send = [&](const net::PublicRequest& r) -> net::NetResult<net::Response> {
+        ++calls;
+        net::Response res;
+        const bool token = r.url.starts_with("https://id.twitch.tv/");
+        res.result(token ? token_status : api_status);
+        res.body() = token ? R"({"access_token":"abc","expires_in":3600})" : "[]";
+        return res;
+    };
+    const auto check = [&](std::string_view key) {
+        return app::check_and_save_key(keys, ArtProvider::igdb, key, send);
+    };
+    for (const char* bad : {"samo-id", ":sekret", "id:", ""}) {
+        CHECK(check(bad) == app::KeyCheck::malformed);
+    }
+    CHECK(calls == 0);
+    token_status = 400;  // Twitch: zły identyfikator
+    CHECK(check("id:sekret") == app::KeyCheck::rejected);
+    token_status = 200;
+    api_status = 500;
+    CHECK(check("id:sekret") == app::KeyCheck::unavailable);
+    CHECK_FALSE(keys.contains(app::art_key_name(ArtProvider::igdb)));
+    api_status = 200;
+    CHECK(check("id:sekret") == app::KeyCheck::saved);
+    CHECK(keys.get(app::art_key_name(ArtProvider::igdb)).value().reveal() == "id:sekret");
+}

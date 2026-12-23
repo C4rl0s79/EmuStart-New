@@ -1,0 +1,573 @@
+#include "es/cli/app/igdb.hpp"
+
+#include "es/common/url.hpp"
+
+#include <boost/beast/http/field.hpp>
+#include <boost/json.hpp>
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cstdlib>
+#include <initializer_list>
+#include <limits>
+#include <map>
+#include <mutex>
+#include <set>
+#include <span>
+#include <thread>
+#include <utility>
+
+namespace es::cli::app {
+
+namespace {
+
+namespace json = boost::json;
+using Clock = std::chrono::steady_clock;
+using Ids = std::set<std::int64_t>;
+
+constexpr std::string_view kGameFields =
+    "id,name,alternative_names.name,platforms,collections,franchises,franchise,first_release_date,"
+    "version_parent,game_type";
+
+// Wspólny odstęp zapytań: grafiki i serie używają jednego klucza.
+void wait_turn() {
+    static std::mutex mutex;
+    static Clock::time_point next;
+    Clock::time_point mine;
+    {
+        const std::scoped_lock lock(mutex);
+        mine = std::max(next, Clock::now());
+        next = mine + std::chrono::milliseconds(300);
+    }
+    std::this_thread::sleep_until(mine);
+}
+
+ArtFail failure(const net::NetResult<net::Response>& res) {
+    if (res && res->result_int() == 429) {
+        return {ArtFail::Why::limited, std::chrono::seconds(60)};
+    }
+    return {};
+}
+
+class Session {
+public:
+    Session(const storage::SecretValue& key, ArtSend send) : send_(std::move(send)) {
+        const std::string_view k = key.reveal();
+        const auto colon = k.find(':');
+        id_ = std::string(k.substr(0, colon));
+        secret_ =
+            storage::SecretValue(std::string(colon == std::string_view::npos ? "" : k.substr(colon + 1)));
+    }
+
+    std::expected<json::array, ArtFail> query(std::string_view endpoint, const std::string& body) {
+        for (int attempt = 0;; ++attempt) {
+            const auto bearer = token(attempt > 0);
+            if (!bearer) {
+                return std::unexpected(bearer.error());
+            }
+            net::PublicRequest q;
+            q.method = boost::beast::http::verb::post;
+            q.url = "https://api.igdb.com/v4/" + std::string(endpoint);
+            q.headers = {{"Client-ID", id_}, {"Authorization", "Bearer " + *bearer}};
+            q.body = body;
+            q.content_type = "text/plain";
+            wait_turn();
+            const auto res = send_(q);
+            if (res && res->result_int() == 401 && attempt == 0) {
+                continue;  // token unieważniony przed czasem
+            }
+            if (res && (res->result_int() == 401 || res->result_int() == 403)) {
+                return std::unexpected(ArtFail{ArtFail::Why::rejected, {}});
+            }
+            if (!res || res->result_int() != 200) {
+                return std::unexpected(failure(res));
+            }
+            boost::system::error_code ec;
+            auto v = json::parse(res->body(), ec);
+            if (ec || !v.is_array()) {
+                return std::unexpected(ArtFail{});
+            }
+            return std::move(v.get_array());
+        }
+    }
+
+private:
+    std::expected<std::string, ArtFail> token(bool renew) {
+        const std::scoped_lock lock(mutex_);
+        if (!renew && !token_.empty() && Clock::now() < expires_) {
+            return std::string(token_.reveal());
+        }
+        net::PublicRequest q;
+        q.method = boost::beast::http::verb::post;
+        q.url = "https://id.twitch.tv/oauth2/token";
+        q.content_type = "application/x-www-form-urlencoded";
+        q.body = "client_id=" + common::url_encode(id_) +
+                 "&client_secret=" + common::url_encode(std::string(secret_.reveal())) +
+                 "&grant_type=client_credentials";
+        const auto res = send_(q);
+        if (res && (res->result_int() == 400 || res->result_int() == 401 || res->result_int() == 403)) {
+            return std::unexpected(ArtFail{ArtFail::Why::rejected, {}});
+        }
+        if (!res || res->result_int() != 200) {
+            return std::unexpected(failure(res));
+        }
+        boost::system::error_code ec;
+        const auto v = json::parse(res->body(), ec);
+        const auto* o = ec ? nullptr : v.if_object();
+        const auto* t = o == nullptr ? nullptr : o->if_contains("access_token");
+        const auto* s = o == nullptr ? nullptr : o->if_contains("expires_in");
+        // Token trafia do nagłówka: tylko widoczne znaki ASCII.
+        if (t == nullptr || !t->is_string() || t->get_string().empty() ||
+            !std::ranges::all_of(t->get_string(), [](char c) { return c > ' ' && c < '\x7F'; })) {
+            return std::unexpected(ArtFail{});
+        }
+        const std::int64_t seconds = s != nullptr && s->is_int64() ? s->get_int64() : 3600;
+        token_ = storage::SecretValue(std::string(t->get_string()));
+        expires_ =
+            Clock::now() + std::chrono::seconds(std::clamp<std::int64_t>(seconds, 120, 7'776'000) - 60);
+        return std::string(token_.reveal());
+    }
+
+    ArtSend send_;
+    std::string id_;
+    storage::SecretValue secret_;
+    std::mutex mutex_;
+    storage::SecretValue token_;
+    Clock::time_point expires_;
+};
+
+std::int64_t number(const json::object& o, std::string_view field) {
+    const auto* v = o.if_contains(field);
+    return v != nullptr && v->is_int64() ? v->get_int64() : 0;
+}
+
+std::string text(const json::object& o, std::string_view field) {
+    const auto* v = o.if_contains(field);
+    return v != nullptr && v->is_string() ? std::string(v->get_string()) : std::string();
+}
+
+std::vector<std::int64_t> numbers(const json::object& o, std::string_view field) {
+    std::vector<std::int64_t> out;
+    const auto* v = o.if_contains(field);
+    if (v != nullptr && v->is_array()) {
+        for (const json::value& i : v->get_array()) {
+            if (i.is_int64()) {
+                out.push_back(i.get_int64());
+            }
+        }
+    }
+    return out;
+}
+
+std::vector<std::int64_t> franchises(const json::object& o) {
+    auto out = numbers(o, "franchises");
+    if (const auto main = number(o, "franchise"); main != 0) {
+        std::erase(out, main);
+        out.insert(out.begin(), main);
+    }
+    return out;
+}
+
+std::string join(std::span<const std::int64_t> ids) {
+    std::string out;
+    for (const std::int64_t id : ids) {
+        out += (out.empty() ? "" : ",") + std::to_string(id);
+    }
+    return out;
+}
+
+std::string concat(std::initializer_list<std::string_view> parts) {
+    std::string out;
+    for (const std::string_view p : parts) {
+        out += p;
+    }
+    return out;
+}
+
+using Rows = std::map<std::int64_t, json::object>;
+
+// Wiersze o podanych numerach, po 100 na zapytanie.
+std::expected<Rows, ArtFail> by_id(const IgdbQuery& query, std::string_view endpoint, std::string_view fields,
+                                   const Ids& ids) {
+    Rows out;
+    const std::vector<std::int64_t> all(ids.begin(), ids.end());
+    for (std::size_t i = 0; i < all.size(); i += 100) {
+        const auto part = std::span(all).subspan(i, std::min<std::size_t>(100, all.size() - i));
+        auto rows =
+            query(endpoint, concat({"fields ", fields, "; where id = (", join(part), "); limit 100;"}));
+        if (!rows) {
+            return std::unexpected(rows.error());
+        }
+        for (json::value& r : *rows) {
+            if (auto* o = r.if_object()) {
+                const std::int64_t id = number(*o, "id");
+                out.insert_or_assign(id, std::move(*o));
+            }
+        }
+    }
+    return out;
+}
+
+bool same_title(const std::string& key, const json::object& row) {
+    if (title_key(text(row, "name")) == key) {
+        return true;
+    }
+    const auto* alt = row.if_contains("alternative_names");
+    return alt != nullptr && alt->is_array() &&
+           std::ranges::any_of(alt->get_array(), [&](const json::value& v) {
+               return v.is_object() && title_key(text(v.get_object(), "name")) == key;
+           });
+}
+
+std::optional<int> year_of_release(std::int64_t seconds) {
+    if (seconds == 0 || std::abs(seconds / 86400) > 60'000) {  // ±164 lata
+        return std::nullopt;
+    }
+    const auto day =
+        std::chrono::floor<std::chrono::days>(std::chrono::sys_seconds{std::chrono::seconds(seconds)});
+    return static_cast<int>(std::chrono::year_month_day(day).year());
+}
+
+// Gra o tym samym tytule: najpierw zgodna platforma, potem nie mod ani fork, gra główna, wcześniejsze
+// wydanie.
+std::optional<json::object> pick(const SeriesGame& game, const json::array& rows) {
+    const std::string key = title_key(game.title);
+    const auto platform = igdb_platform(game.system);
+    std::vector<const json::object*> found;
+    for (const json::value& v : rows) {
+        if (const auto* o = v.if_object(); o != nullptr && !key.empty() && same_title(key, *o)) {
+            found.push_back(o);
+        }
+    }
+    const auto prefer = [&found](const auto& keep) {
+        if (std::ranges::any_of(found, keep)) {
+            std::erase_if(found, [&](const json::object* o) { return !keep(o); });
+        }
+    };
+    if (platform) {
+        prefer([&](const json::object* o) {
+            return std::ranges::contains(numbers(*o, "platforms"), *platform);
+        });
+    }
+    prefer(
+        [](const json::object* o) { return number(*o, "game_type") != 5 && number(*o, "game_type") != 12; });
+    prefer([](const json::object* o) { return number(*o, "game_type") == 0; });
+    if (found.empty()) {
+        return std::nullopt;
+    }
+    return **std::ranges::min_element(found, {}, [](const json::object* o) {
+        const auto date = number(*o, "first_release_date");
+        return date != 0 ? date : std::numeric_limits<std::int64_t>::max();
+    });
+}
+
+// „Legend of Zelda, The - X (USA)” → „The Legend of Zelda X”: fraza dla wyszukiwarki, nie do porównania.
+std::string phrase(std::string title) {
+    if (const auto tag = title.find_first_of("(["); tag != std::string::npos && tag > 0) {
+        title.resize(tag);
+    }
+    for (const std::string_view article : {", The", ", A", ", An"}) {
+        const auto at = title.find(article);
+        const auto end = at + article.size();
+        if (at != std::string::npos && (end == title.size() || title[end] == ' ' || title[end] == ':')) {
+            title = std::string(article.substr(2)) + " " + title.substr(0, at) + title.substr(end);
+            break;
+        }
+    }
+    for (std::size_t at = 0; (at = title.find(" - ", at)) != std::string::npos;) {
+        title.replace(at, 3, " ");
+    }
+    std::ranges::replace_if(title, [](char c) { return c == '"' || c == '\\' || c == ';'; }, ' ');
+    title.erase(title.find_last_not_of(' ') + 1);
+    return title;
+}
+
+// Gry ze sklepu po numerze: {klucz gry → wiersz IGDB}. Źródło w IGDB: 1 = Steam, 5 = GOG.
+std::expected<std::map<std::string, json::object>, ArtFail> by_store(const IgdbQuery& query,
+                                                                     const std::vector<SeriesGame>& games) {
+    std::vector<std::string> uids;
+    for (const SeriesGame& g : games) {
+        const auto colon = g.id.find(':');
+        const std::string uid = g.id.substr(colon + 1);
+        if ((g.id.starts_with("steam:") || g.id.starts_with("gog:")) && !uid.empty() &&
+            std::ranges::all_of(uid, [](char c) { return c >= '0' && c <= '9'; })) {
+            uids.push_back(uid);
+        }
+    }
+    std::map<std::string, std::int64_t> links;
+    // Po 10: ten sam numer bywa w wielu sklepach, a odpowiedź ma najwyżej 500 wierszy.
+    for (std::size_t i = 0; i < uids.size(); i += 10) {
+        std::string list;
+        for (std::size_t k = i; k < std::min(uids.size(), i + 10); ++k) {
+            list += (list.empty() ? "\"" : ",\"") + uids[k] + "\"";
+        }
+        const auto rows = query(
+            "external_games",
+            concat({"fields uid,game,external_game_source,category; where uid = (", list, "); limit 500;"}));
+        if (!rows) {
+            return std::unexpected(rows.error());
+        }
+        for (const json::value& r : *rows) {
+            const auto* o = r.if_object();
+            if (o == nullptr) {
+                continue;
+            }
+            const auto source = number(*o, "external_game_source") != 0 ? number(*o, "external_game_source")
+                                                                        : number(*o, "category");
+            if ((source == 1 || source == 5) && number(*o, "game") != 0) {
+                links[(source == 1 ? "steam:" : "gog:") + text(*o, "uid")] = number(*o, "game");
+            }
+        }
+    }
+    Ids ids;
+    for (const auto& [key, id] : links) {
+        ids.insert(id);
+    }
+    const auto rows = by_id(query, "games", kGameFields, ids);
+    if (!rows) {
+        return std::unexpected(rows.error());
+    }
+    std::map<std::string, json::object> out;
+    for (const auto& [key, id] : links) {
+        if (const auto it = rows->find(id); it != rows->end()) {
+            out.emplace(key, it->second);
+        }
+    }
+    return out;
+}
+
+}  // namespace
+
+IgdbQuery igdb(const storage::SecretValue& key, const ArtSend& send) {
+    return [session = std::make_shared<Session>(key, send)](
+               std::string_view endpoint, const std::string& body) { return session->query(endpoint, body); };
+}
+
+ArtProviderClient igdb_art(const IgdbQuery& query) {
+    ArtProviderClient out;
+    out.provider = api::ArtProvider::igdb;
+    out.search = [query](const std::string& title) -> std::expected<std::vector<ArtCandidate>, ArtFail> {
+        const auto rows =
+            query("games",
+                  concat({"search \"", phrase(title), "\"; fields id,name,first_release_date; limit 20;"}));
+        if (!rows) {
+            return std::unexpected(rows.error());
+        }
+        std::vector<ArtCandidate> found;
+        for (const json::value& v : *rows) {
+            const auto* o = v.if_object();
+            if (o != nullptr && number(*o, "id") > 0 && !text(*o, "name").empty()) {
+                found.push_back({std::to_string(number(*o, "id")), text(*o, "name"),
+                                 year_of_release(number(*o, "first_release_date"))});
+            }
+        }
+        return found;
+    };
+    out.identify = [query, search = out.search](
+                       const ArtGame& game) -> std::expected<std::optional<std::string>, ArtFail> {
+        if (!game.steam_app.empty()) {
+            const std::string key = "steam:" + game.steam_app;
+            const auto rows = by_store(query, {{key, game.title, ""}});
+            if (!rows) {
+                return std::unexpected(rows.error());
+            }
+            if (const auto it = rows->find(key); it != rows->end()) {
+                return std::to_string(number(it->second, "id"));
+            }
+        }
+        const auto found = search(game.title);
+        if (!found) {
+            return std::unexpected(found.error());
+        }
+        return pick_game(game, *found);
+    };
+    out.art = [query](const std::string& id, const ArtAsk& ask) -> std::expected<ArtPage, ArtFail> {
+        ArtPage page;
+        const bool cover = ask.kind == api::MediaKind::cover;
+        if (ask.animated || (!cover && ask.kind != api::MediaKind::hero) || id.empty() ||
+            !std::ranges::all_of(id, [](char c) { return c >= '0' && c <= '9'; })) {
+            return page;
+        }
+        constexpr int kLimit = 50;
+        const auto rows = query(cover ? "covers" : "artworks",
+                                concat({"fields image_id,width,height; where game = ", id,
+                                        "; limit 50; offset ", std::to_string(ask.page * kLimit), ";"}));
+        if (!rows) {
+            return std::unexpected(rows.error());
+        }
+        for (const json::value& v : *rows) {
+            const auto* o = v.if_object();
+            const std::string image = o == nullptr ? "" : text(*o, "image_id");
+            if (image.empty()) {
+                continue;
+            }
+            const auto side = [&](std::string_view field) {
+                return static_cast<int>(std::clamp<std::int64_t>(number(*o, field), 0, 16384));
+            };
+            page.items.push_back({concat({cover ? "t_cover_big_2x/" : "t_1080p/", image, ".jpg"}),
+                                  concat({cover ? "t_cover_big/" : "t_screenshot_med/", image, ".jpg"}),
+                                  side("width"),
+                                  side("height"),
+                                  {}});
+        }
+        page.more = rows->size() >= kLimit;
+        return page;
+    };
+    return out;
+}
+
+std::optional<int> igdb_platform(std::string_view system) {
+    static constexpr std::array<std::pair<std::string_view, int>, 45> kPlatforms{
+        {{"", 6},           {"psx", 7},
+         {"ps2", 8},        {"ps3", 9},
+         {"ps4", 48},       {"psp", 38},
+         {"psvita", 46},    {"nes", 18},
+         {"fds", 51},       {"snes", 19},
+         {"snesmsu1", 19},  {"n64", 4},
+         {"gb", 33},        {"gbc", 22},
+         {"gba", 24},       {"nds", 20},
+         {"n3ds", 37},      {"switch", 130},
+         {"gamecube", 21},  {"wii", 5},
+         {"wiiu", 41},      {"mastersystem", 64},
+         {"megadrive", 29}, {"gamegear", 35},
+         {"sega32x", 30},   {"segacd", 78},
+         {"saturn", 32},    {"dreamcast", 23},
+         {"pcengine", 86},  {"pc98", 149},
+         {"atari2600", 59}, {"atari5200", 66},
+         {"atari7800", 60}, {"atarijaguar", 62},
+         {"lynx", 61},      {"3do", 50},
+         {"amiga", 16},     {"amigawhdgames", 16},
+         {"c64", 15},       {"msx", 27},
+         {"msx2", 53},      {"ngp", 119},
+         {"xbox", 11},      {"xbox360", 12},
+         {"mame", 52}}};
+    if (system == "fbneo") {
+        system = "mame";
+    }
+    const auto it = std::ranges::find(kPlatforms, system, &std::pair<std::string_view, int>::first);
+    return it == kPlatforms.end() ? std::nullopt : std::optional(it->second);
+}
+
+std::expected<std::vector<SeriesInfo>, ArtFail> find_series(const IgdbQuery& query,
+                                                            const std::vector<SeriesGame>& games) {
+    auto known = by_store(query, games);
+    if (!known) {
+        return std::unexpected(known.error());
+    }
+    std::map<std::string, json::object>& found = *known;
+    for (const SeriesGame& g : games) {
+        if (found.contains(g.id) || phrase(g.title).empty()) {
+            continue;
+        }
+        const auto rows =
+            query("games", concat({"search \"", phrase(g.title), "\"; fields ", kGameFields, "; limit 50;"}));
+        if (!rows) {
+            return std::unexpected(rows.error());
+        }
+        if (auto best = pick(g, *rows)) {
+            found.emplace(g.id, std::move(*best));
+        }
+    }
+
+    Ids ids;
+    Ids parent_ids;
+    for (const auto& [key, row] : found) {
+        ids.insert(number(row, "id"));
+        if (const auto p = number(row, "version_parent"); p != 0) {
+            parent_ids.insert(p);
+        }
+    }
+    const auto parents =
+        by_id(query, "games", "id,first_release_date,collections,franchises,franchise", parent_ids);
+    if (!parents) {
+        return std::unexpected(parents.error());
+    }
+    // Remake nie wskazuje oryginału: listę wydań trzyma oryginał, więc pytanie idzie odwrotnie.
+    std::map<std::int64_t, std::int64_t> original;
+    const std::vector<std::int64_t> all(ids.begin(), ids.end());
+    constexpr std::array<std::string_view, 4> kCopies{"remakes", "remasters", "expanded_games", "ports"};
+    for (std::size_t i = 0; i < all.size(); i += 50) {
+        const std::string list = join(std::span(all).subspan(i, std::min<std::size_t>(50, all.size() - i)));
+        std::string where;
+        for (const std::string_view field : kCopies) {
+            where += (where.empty() ? "" : " | ") + std::string(field) + " = (" + list + ")";
+        }
+        const auto rows = query(
+            "games", concat({"fields id,first_release_date,remakes,remasters,expanded_games,ports; where ",
+                             where, "; limit 500;"}));
+        if (!rows) {
+            return std::unexpected(rows.error());
+        }
+        for (const json::value& r : *rows) {
+            const auto* o = r.if_object();
+            const auto date = o == nullptr ? 0 : number(*o, "first_release_date");
+            if (date == 0) {
+                continue;
+            }
+            for (const std::string_view field : kCopies) {
+                for (const std::int64_t copy : numbers(*o, field)) {
+                    const auto [it, added] = original.emplace(copy, date);
+                    it->second = std::min(it->second, date);
+                }
+            }
+        }
+    }
+
+    // Edycja (GOTY, Director's Cut) bez własnej serii bierze ją z gry bazowej.
+    const auto inherited = [&](const json::object& row, const auto& read) {
+        auto own = read(row);
+        const auto parent = parents->find(number(row, "version_parent"));
+        return own.empty() && parent != parents->end() ? read(parent->second) : own;
+    };
+    const auto collections = [](const json::object& o) { return numbers(o, "collections"); };
+    Ids collection_ids;
+    Ids franchise_ids;
+    for (const auto& [key, row] : found) {
+        collection_ids.insert_range(inherited(row, collections));
+        franchise_ids.insert_range(inherited(row, franchises));
+    }
+    const auto collection_rows = by_id(query, "collections", "id,name,games", collection_ids);
+    if (!collection_rows) {
+        return std::unexpected(collection_rows.error());
+    }
+    const auto franchise_rows = by_id(query, "franchises", "id,name", franchise_ids);
+    if (!franchise_rows) {
+        return std::unexpected(franchise_rows.error());
+    }
+
+    std::vector<SeriesInfo> out;
+    out.reserve(games.size());
+    for (const SeriesGame& g : games) {
+        SeriesInfo info{g.id, {}, {}, 0};
+        if (const auto it = found.find(g.id); it != found.end()) {
+            const json::object& row = it->second;
+            // Najwęższa kolekcja z co najmniej dwiema grami; jednoelementowa zostawiłaby grę samą.
+            std::size_t best = 0;
+            for (const std::int64_t id : inherited(row, collections)) {
+                const auto c = collection_rows->find(id);
+                const std::size_t size = c == collection_rows->end() ? 0 : numbers(c->second, "games").size();
+                if (size >= 2 && (best == 0 || size < best)) {
+                    best = size;
+                    info.series = text(c->second, "name");
+                }
+            }
+            for (const std::int64_t id : inherited(row, franchises)) {
+                if (const auto f = franchise_rows->find(id); f != franchise_rows->end()) {
+                    info.group = text(f->second, "name");
+                    break;
+                }
+            }
+            const auto first = original.find(number(row, "id"));
+            const auto parent = parents->find(number(row, "version_parent"));
+            const auto base = parent == parents->end() ? 0 : number(parent->second, "first_release_date");
+            info.order = first != original.end() ? first->second
+                         : base != 0             ? base
+                                                 : number(row, "first_release_date");
+        }
+        out.push_back(std::move(info));
+    }
+    return out;
+}
+
+}  // namespace es::cli::app

@@ -39,6 +39,8 @@
     R(listRuntimePackages, get, "/runtime/packages", bearer, any_role, any_network, 0) \
     R(getArtChoices, get, "/me/art-choices", bearer, any_role, any_network, 0) \
     R(putArtChoices, put, "/me/art-choices", bearer, any_role, any_network, 262144) \
+    R(getSeries, get, "/me/series", bearer, any_role, any_network, 0) \
+    R(putSeries, put, "/me/series", bearer, any_role, any_network, 262144) \
     R(getMediaPlan, get, "/me/media-plan", bearer, any_role, any_network, 0) \
     R(reportDeviceMedia, put, "/devices/me/media", bearer, any_role, any_network, 262144) \
     R(forgetDeviceMedia, delete_, "/devices/me/media", bearer, any_role, any_network, 0) \

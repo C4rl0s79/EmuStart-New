@@ -244,3 +244,45 @@ TEST_CASE("MediaStore 7-3: wybor grafik - wspolny i konta, cofniecie, strony, ro
     }
     CHECK(total == 2502);
 }
+
+TEST_CASE("7-7: serie - wspolna i poprawka konta, nieznana gra pominieta, stronami", "[fast][media]") {
+    const testing::TempDir dir;
+    auto db = Database::open_memory().value();
+    REQUIRE(migrate(db, server_migrations()).has_value());
+    MediaStore store(dir.path() / "media", db);
+    REQUIRE(db.execute(
+                  "INSERT INTO users(id, login, pw_hash, role, created_at) VALUES(1, 'ala', 'x', 'user', 0), "
+                  "(2, 'ola', 'x', 'user', 0)")
+                .has_value());
+    (void)add_game(db);  // gog:7
+    const api::GameSeries shared{"gog:7", "Yakuza", "Ryu ga Gotoku", 100, false};
+    api::GameSeries mine{"gog:7", "Moja", "", 100, true};
+    REQUIRE(store.save_series(1, {{shared, mine, {"gog:999", "Obca", "", 0, false}}}).has_value());
+
+    const auto ala = store.series(1, 0).value();
+    CHECK(ala.items == std::vector{shared, mine});
+    CHECK(store.series(2, 0).value().items == std::vector{shared});
+    REQUIRE(store.save_series(1, {{shared, mine}}).has_value());  // to samo: bez zmiany
+    CHECK(store.series(1, ala.rev).value().items.empty());
+
+    mine.series = "";  // bez serii to co innego niż poprawka cofnięta
+    REQUIRE(store.save_series(1, {{mine}}).has_value());
+    CHECK(store.series(1, ala.rev).value().items == std::vector{mine});
+    mine.series.reset();
+    REQUIRE(store.save_series(1, {{mine}}).has_value());
+    CHECK(store.series(1, ala.rev).value().items == std::vector{mine});
+
+    REQUIRE(db.execute("DELETE FROM users WHERE id = 1").has_value());
+    CHECK(store.series(1, 0).value().items == std::vector{shared});
+
+    REQUIRE(db.execute("WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 599) "
+                       "INSERT INTO game_series(user_id, game, name, grp, released) "
+                       "SELECT 0, 'gog:x' || i, 'x', '', 0 FROM n")
+                .has_value());
+    const auto first = store.series(2, 0).value();
+    CHECK(first.items.size() == api::kMaxSeriesPage);
+    REQUIRE(first.more);
+    const auto rest = store.series(2, first.rev).value();
+    CHECK(rest.items.size() == 101);
+    CHECK_FALSE(rest.more);
+}

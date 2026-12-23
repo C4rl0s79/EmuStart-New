@@ -37,6 +37,11 @@ public:
                                                                                 std::int64_t since);
     [[nodiscard]] std::expected<void, api::ErrorCode> save_art_choices(std::int64_t user_id,
                                                                        const api::ArtChoiceReport& report);
+    // Serie gier (7-7).
+    [[nodiscard]] std::expected<api::GameSeriesPage, api::ErrorCode> series(std::int64_t user_id,
+                                                                            std::int64_t since);
+    [[nodiscard]] std::expected<void, api::ErrorCode> save_series(std::int64_t user_id,
+                                                                  const api::GameSeriesReport& report);
     [[nodiscard]] std::expected<void, api::ErrorCode> forget(std::int64_t device_id);
 
 private:

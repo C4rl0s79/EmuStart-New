@@ -269,6 +269,8 @@ void ClientCore::publishArtSources(const QString& provider, const QString& messa
                         {QStringLiteral("label"), qs(std::string(s.label))},
                         {QStringLiteral("about"), qs(std::string(s.about))},
                         {QStringLiteral("keyPage"), qs(std::string(s.key_page))},
+                        {QStringLiteral("keyLabel"), qs(std::string(s.key_label))},
+                        {QStringLiteral("secretLabel"), qs(std::string(s.secret_label))},
                         {QStringLiteral("ready"), keys_ && keys_->contains(app::art_key_name(s.provider))},
                         {QStringLiteral("message"), here ? message : QString()},
                         {QStringLiteral("failed"), here && failed}});
@@ -506,7 +508,14 @@ void ClientCore::queueLogos(const std::vector<api::LibraryItem>& items) {
         keys.insert(g.system_id ? "sys:" + *g.system_id : "src:" + std::string(api::to_string(g.source)));
     }
     logo_queue_.clear();
+    bool own_new = false;
     for (const std::string& key : keys) {
+        if (const auto own = app::own_logo(key, client_root_->data() / "logos")) {
+            const QString now = QString::fromStdWString(own->wstring());
+            own_new = own_new || logos_.value(qs(key)) != now;
+            logos_.insert(qs(key), now);
+            continue;
+        }
         const app::SystemLogo* logo = app::find_system_logo(key);
         if (logo != nullptr && !logos_.contains(qs(key))) {
             logo_queue_.push_back(logo);
@@ -514,6 +523,9 @@ void ClientCore::queueLogos(const std::vector<api::LibraryItem>& items) {
     }
     if (!running && !logo_queue_.empty()) {
         QTimer::singleShot(0, this, &ClientCore::logoSlice);
+    }
+    if (own_new) {
+        emit logosLoaded(logos_);
     }
 }
 
@@ -530,18 +542,25 @@ void ClientCore::logoSlice() {
         logo_http_ = std::make_unique<net::PublicHttpsClient>(std::move(o));
     }
     const app::SystemLogo& logo = *logo_queue_.back();
-    const bool ok = app::fetch_system_logo(logo, client_root_->data() / "images",
-                                           [this](const std::string& url) -> std::optional<std::string> {
-                                               net::PublicRequest request;
-                                               request.url = url;
-                                               auto res = logo_http_->send(request);
-                                               if (!res || res->result_int() != 200) {
-                                                   return std::nullopt;
-                                               }
-                                               return std::move(res->body());
-                                           });
+    bool offline = false;
+    const bool ok =
+        app::fetch_system_logo(logo, client_root_->data() / "images",
+                               [this, &offline](const std::string& url) -> std::optional<std::string> {
+                                   net::PublicRequest request;
+                                   request.url = url;
+                                   auto res = logo_http_->send(request);
+                                   offline = !res;
+                                   if (!res || res->result_int() != 200) {
+                                       return std::nullopt;
+                                   }
+                                   return std::move(res->body());
+                               });
     if (ok) {
-        logos_.insert(qs(std::string(logo.key)), qs(std::string(logo.sha256)));
+        const QString tint = logo.tint.empty() ? QString() : u'/' + qs(std::string(logo.tint));
+        logos_.insert(qs(std::string(logo.key)), qs(std::string(logo.sha256)) + tint);
+        logo_queue_.pop_back();
+    } else if (!offline) {  // jeden zły plik nie zatrzymuje pozostałych
+        artFailed("logo " + std::string(logo.key) + ": brak pliku albo inna zawartość");
         logo_queue_.pop_back();
     } else {
         logo_queue_.clear();  // bez internetu nie próbujemy kolejnych: widać nazwy platform
@@ -705,9 +724,9 @@ bool ClientCore::startArt() {
     art_api_ = client(app::art_key_hosts(), std::chrono::seconds(10), std::size_t{4} << 20U);
     art_files_ = client(app::art_file_hosts(), std::chrono::seconds(20), std::size_t{32} << 20U);
     app::ArtSync::Options o;
-    if (auto key = keys_ ? keys_->get(app::art_key_name(api::ArtProvider::steamgriddb)) : std::nullopt) {
-        o.providers.push_back(
-            app::steamgriddb(*key, [this](const net::PublicRequest& q) { return art_api_->send(q); }));
+    if (keys_) {
+        o.providers =
+            app::art_providers(*keys_, [this](const net::PublicRequest& q) { return art_api_->send(q); });
     }
     o.download = [this](const net::PublicRequest& q) { return art_files_->send(q); };
     const fs::path exe = fs::path(QCoreApplication::applicationDirPath().toStdWString()) / "es-imgdec.exe";

@@ -5,6 +5,42 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-7a — grafiki od razu po kliknięciu, platformy w kolorach i w karuzeli
+
+Zgłoszenie użytkownika. Sprawdzone: PyLinksWeb skraca tytuł bez trafień i zawsze pokazuje grafiki najlepszego wyniku; EmuStart czekał
+na wybór z listy. Logo platform były z zestawu jednobarwnego, stara wersja używała kolorowego Carbon.
+
+- „GRAFIKI…” od razu wczytuje grafiki najbliższego tytułu; pod spodem lista innych gier do poprawienia. Pobieranie w tle nadal tylko przy pewnym dopasowaniu.
+- Logo platform w kolorach, bez kart, na ciemnym tle: zestaw Carbon z rozjaśnionymi czarnymi napisami, brakujące z Canvas w kolorze marki.
+- Własne logo gracza: `data/logos/<id platformy>.png` albo `.svg`, także `gog.png` i `steam.png`.
+- Po przeglądzie bezpieczeństwa: SVG rysowany tylko, gdy to logo z listy programu; jedno wadliwe logo nie wstrzymuje pozostałych; limit długości nazw serii.
+- Wybór platformy w TV to karuzela z odbiciami, z tego samego mechanizmu co gry.
+- Nie obejmuje: widoku pulpitu, wyboru innego logo platformy.
+
+### Plan: 7-7 — IGDB, serie i kolekcje
+
+Decyzja użytkownika 2026-12-23. Baza LaunchBox nie zawiera serii (sprawdzone wszystkie pola `Metadata.xml`, 194 225 gier), więc serie
+pochodzą z IGDB, jak w PyLinksWeb (`services/series.py`) i EmustartNXT (`igdbseries.py`).
+
+Przeniesione z EmustartNXT w całości:
+- **Seria = najwęższa kolekcja IGDB z co najmniej dwiema grami, franczyza = tylko grupa nad serią.** Zgłoszenie z 2026-11-16: franczyza
+  jako seria łączyła niezależne gry („Dungeons & Dragons”).
+- Gry GOG i Steam rozpoznawane po numerze w sklepie; po tytule tylko pozostałe, z platformą, nazwami alternatywnymi, bez modów i forków.
+- Edycja bierze serię gry bazowej, remake i port są układane według daty oryginału. „Nie znaleziono” jest sprawdzane ponownie po 30 dniach.
+- Błąd sieci albo limit nigdy nie zapisuje się jako „brak serii”.
+
+Inaczej niż w EmustartNXT:
+- Pyta klient swoim kluczem (klucze są tylko u klienta). Wynik trafia na serwer, więc inne urządzenia, też Deck, mają serie bez klucza.
+- Token Twitcha tylko w pamięci, sekret tylko w treści zapytania do `id.twitch.tv`. Limit 4 zapytań na sekundę wspólny dla serii i grafik.
+
+Kroki:
+1. **7-7:** klucz IGDB (identyfikator i sekret) w źródłach grafik; IGDB jako dostawca okładek i teł, za SteamGridDB; rozpoznawanie serii w tle
+   z postępem; zapis na serwerze: wynik wspólny i ręczna poprawka konta, która wygrywa.
+2. **7-7b:** kolekcje konta (nazwa, gry z różnych platform), synchronizowane między urządzeniami. „Serie” i „Kolekcje” obok platform na
+   pulpicie i w TV, obsługa padem; w oknie gry „KOLEKCJE…” i poprawa serii. Kafelki z grafiką z ComfyUI w stylu programu.
+
+Nie obejmuje: zgadywania serii z tytułu, wspólnych kolekcji kilku kont, kolejności fabularnej.
+
 ### Plan: 7-6 — logo ze SteamGridDB dla GOG i przeglądarka grafik
 
 Sprawdzone w PyLinksWeb (`web/app.js`, `services/art.py`): „pokaż więcej” dopisuje kolejną stronę bez powtórek, suwak zmienia wielkość
@@ -19,7 +55,7 @@ jest pokazywana jako pierwsza klatka.
 - Wszystkie pliki, także miniatury, przechodzą przez `es-imgdec`. Podgląd trzyma pliki w `data/images/podglad`, czyszczonym przy starcie.
 - Po przeglądzie bezpieczeństwa: ta sama animacja nie jest pobierana dwa razy naraz, nieaktualne zadania są pomijane, przyczyny błędów trafiają
   do `grafiki.log`, katalog podglądu ma limit 512 MB, a `es-extract` nie dziedziczy potoków innych procesów.
-- Nie obejmuje: innych dostawców (iiDB jest teraz krokiem 7-7), grafik platform, animacji w samej bibliotece i karuzeli (7-12).
+- Nie obejmuje: innych dostawców (IGDB to krok 7-7, iiDB 7-8), grafik platform, animacji w samej bibliotece i karuzeli (7-12).
 
 ### Plan: 7-5 — brakujące grafiki ze SteamGridDB
 

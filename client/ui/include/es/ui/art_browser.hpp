@@ -32,15 +32,17 @@ class ArtBrowser : public QAbstractListModel {
     Q_PROPERTY(QString gameId READ gameId NOTIFY changed)
     Q_PROPERTY(QString kind READ kind NOTIFY changed)  // cover, hero, logo
     Q_PROPERTY(bool animated READ animated NOTIFY changed)
-    Q_PROPERTY(QVariantList games READ games NOTIFY changed)  // {id, title} do wyboru
-    Q_PROPERTY(QString picked READ picked NOTIFY changed)     // wybrana z `games`
+    Q_PROPERTY(QVariantList games READ games NOTIFY changed)      // {id, title} do wyboru
+    Q_PROPERTY(QString picked READ picked NOTIFY changed)         // wybrana z `games`
+    Q_PROPERTY(QVariantList sources READ sources NOTIFY changed)  // {id, label}: serwisy z kluczem
+    Q_PROPERTY(QString source READ source NOTIFY changed)
     // Duży podgląd: pusty adres = jeszcze się wczytuje albo `previewFailed`.
     Q_PROPERTY(QUrl preview READ preview NOTIFY previewChanged)
     Q_PROPERTY(bool previewFailed READ previewFailed NOTIFY previewChanged)
 
 public:
     struct Backend {
-        std::optional<cli::app::ArtProviderClient> provider;  // brak = nie ma klucza
+        std::vector<cli::app::ArtProviderClient> providers;  // brak = nie ma żadnego klucza
         cli::app::ArtSend download;
         cli::app::ArtSync::Decode decode;
         std::filesystem::path dir;                    // katalog podglądu
@@ -72,11 +74,14 @@ public:
     [[nodiscard]] bool animated() const noexcept { return animated_; }
     [[nodiscard]] QVariantList games() const { return games_; }
     [[nodiscard]] QString picked() const { return picked_; }
+    [[nodiscard]] QVariantList sources() const;
+    [[nodiscard]] QString source() const;
     [[nodiscard]] QUrl preview() const { return preview_; }
     [[nodiscard]] bool previewFailed() const noexcept { return preview_failed_; }
 
     Q_INVOKABLE void open(const QString& gameId, const QString& title, int year);
     Q_INVOKABLE void close();
+    Q_INVOKABLE void useSource(const QString& id);
     Q_INVOKABLE void show(const QString& kind, bool animated);
     Q_INVOKABLE void search(const QString& title);
     Q_INVOKABLE void pick(const QString& id);
@@ -102,6 +107,8 @@ private:
     };
     template <class Work, class Done>
     void run(QThreadPool& pool, const std::shared_ptr<std::atomic<int>>& current, Work work, Done done);
+    [[nodiscard]] const cli::app::ArtProviderClient* client() const;
+    void identify();
     void restart();  // unieważnia trwające zapytania i czyści listę
     void fetchPage(int page);
     void failed(const cli::app::ArtFail& f);
@@ -112,6 +119,7 @@ private:
     api::ArtProvider provider_ = api::ArtProvider::steamgriddb;
     std::vector<Item> items_;
     QString game_id_;
+    cli::app::ArtGame game_;
     QString message_;
     QVariantList games_;
     QString picked_;

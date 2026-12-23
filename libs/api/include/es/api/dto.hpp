@@ -501,6 +501,33 @@ struct ArtChoiceReport {
     friend bool operator==(const ArtChoiceReport&, const ArtChoiceReport&) = default;
 };
 
+inline constexpr std::size_t kMaxSeriesPage = 500;    // GameSeriesPage.items
+inline constexpr std::size_t kMaxSeriesReport = 100;  // GameSeriesReport.items
+
+// Seria gry (7-7). Automatyczna z IGDB jest wspólna, poprawka gracza należy do konta i wygrywa.
+struct GameSeries {
+    std::string game_id;                // klucz gry
+    std::optional<std::string> series;  // „” = gra bez serii; brak = wpis cofnięty
+    std::string group;                  // franczyza, może być pusta
+    std::int64_t order = 0;             // premiera w sekundach UTC, także przed 1970; 0 = nieznana
+    bool manual = false;
+
+    friend bool operator==(const GameSeries&, const GameSeries&) = default;
+};
+struct GameSeriesPage {
+    std::vector<GameSeries> items;  // zmiany po `since`, od najstarszej
+    std::int64_t rev = 0;           // następne `since`
+    bool more = false;
+
+    friend bool operator==(const GameSeriesPage&, const GameSeriesPage&) = default;
+};
+struct GameSeriesReport {
+    std::vector<GameSeries> items;  // 1–100
+
+    friend bool operator==(const GameSeriesReport&, const GameSeriesReport&) = default;
+};
+[[nodiscard]] bool valid_series_name(std::string_view s) noexcept;  // „” dozwolone
+
 // ------------------------------------------------------------------------------------------ sesje gry
 inline constexpr std::size_t kMaxPlaySessions = 100;  // PlaySessionsRequest.sessions
 
@@ -1107,7 +1134,11 @@ struct Problem {
 [[nodiscard]] std::string to_json(const MediaPlanPage& v);
 [[nodiscard]] std::string to_json(const DeviceMediaReport& v);
 // `GET /me/art-choices`: tylko `since` (domyślnie 0).
-[[nodiscard]] ParseResult<std::int64_t> parse_art_choices_query(std::string_view query) noexcept;
+[[nodiscard]] ParseResult<std::int64_t> parse_since_query(std::string_view query) noexcept;
+[[nodiscard]] ParseResult<GameSeriesPage> parse_game_series_page(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<GameSeriesReport> parse_game_series_report(std::string_view body) noexcept;
+[[nodiscard]] std::string to_json(const GameSeriesPage& v);
+[[nodiscard]] std::string to_json(const GameSeriesReport& v);
 [[nodiscard]] ParseResult<ArtChoicePage> parse_art_choice_page(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<ArtChoiceReport> parse_art_choice_report(std::string_view body) noexcept;
 [[nodiscard]] std::string to_json(const ArtChoicePage& v);

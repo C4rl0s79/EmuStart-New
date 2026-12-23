@@ -78,6 +78,10 @@ art_choice(rev INTEGER PK AUTOINCREMENT, user_id NOT NULL,      -- 0 = wspólny 
            target TEXT NOT NULL,                            -- klucz gry albo sys:<id>
            kind TEXT, animated INTEGER, provider TEXT NULL, -- ArtProvider; NULL = wybór cofnięty
            ref TEXT NOT NULL, UNIQUE(target, kind, animated, user_id))   -- 7-3, ADR 0020
+game_series(rev INTEGER PK AUTOINCREMENT, user_id NOT NULL,     -- 0 = wspólny wynik z IGDB; usuwa wyzwalacz users_delete_series
+            game TEXT NOT NULL, name TEXT NULL,                 -- klucz gry; NULL = wpis cofnięty, '' = bez serii
+            grp TEXT NOT NULL, released INTEGER NOT NULL,       -- franczyza; premiera oryginału, sekundy UTC
+            UNIQUE(game, user_id))                              -- 7-7
 user_media_choice(user_id → users ON DELETE CASCADE, game_id → games, kind TEXT, media_id → media,
                   PK(user_id, game_id, kind)) WITHOUT ROWID            -- ADR 0020
 launchbox_index(platform TEXT, name_key TEXT, lb_id INTEGER, PK(platform, name_key, lb_id)) WITHOUT ROWID  -- z Metadata.zip

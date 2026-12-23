@@ -103,3 +103,23 @@ TEST_CASE("7-5: SteamGridDB - adresy, klucz w naglowku, tylko pliki z jego serwe
     answers["search/"] = "<html>";
     CHECK(sgdb.identify({"Doom", 1993, {}}).error().why == Why::unavailable);
 }
+
+TEST_CASE("7-7: okno grafik bierze najblizszy tytul, a zapytanie sie skraca", "[fast][client]") {
+    using V = std::vector<std::string>;
+    CHECK(app::search_phrases("Doom (USA)") == V{"Doom"});
+    CHECK(app::search_phrases("007 - Spy Who Loved Me, The") ==
+          V{"007 - Spy Who Loved Me", "Spy Who Loved Me", "007"});
+    CHECK(app::search_phrases("Puzzle Bobble / Bust-A-Move").at(1) == "Puzzle Bobble");
+    CHECK(app::search_phrases("").empty());
+
+    std::vector<app::ArtCandidate> found{{"1", "007 Racing", 2000},
+                                         {"2", "Spy vs Spy", 1984},
+                                         {"3", "The Spy Who Loved Me", 1990},
+                                         {"4", "The Spy Who Loved Me", 1978}};
+    app::rank_games({"007 - Spy Who Loved Me, The", 1990, {}}, found);
+    CHECK(found[0].id == "3");  // rok rozstrzyga między takimi samymi tytułami
+    CHECK(found[1].id == "4");
+    found = {{"1", "Doom Eternal", {}}, {"2", "DOOM", {}}};
+    app::rank_games({"Doom", {}, {}}, found);
+    CHECK(found[0].id == "2");
+}

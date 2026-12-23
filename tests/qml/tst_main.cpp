@@ -3,6 +3,7 @@
 #include "es/ui/image_provider.hpp"
 
 #include <QBuffer>
+#include <QCryptographicHash>
 #include <QFile>
 #include <QImage>
 #include <QQmlContext>
@@ -73,7 +74,16 @@ es::ui::ArtBrowser::Backend fake_art(const std::filesystem::path& dir) {
         page.more = ask.page == 0;
         return page;
     };
-    b.provider = p;
+    b.providers.push_back(p);
+    p.provider = es::api::ArtProvider::igdb;  // drugi serwis: jedna strona, inne numery
+    p.identify = [](const app::ArtGame&) -> std::expected<std::optional<std::string>, app::ArtFail> {
+        return "9";
+    };
+    p.art = [](const std::string& id, const app::ArtAsk&) -> std::expected<app::ArtPage, app::ArtFail> {
+        return app::ArtPage{
+            {{.ref = "t_1080p/" + id + ".jpg", .thumb = {}, .w = 1920, .h = 1080, .author = {}}}, false};
+    };
+    b.providers.push_back(p);
     b.download = [](const es::net::PublicRequest&) -> es::net::NetResult<es::net::Response> {
         es::net::Response res;
         res.result(200);
@@ -152,15 +162,29 @@ public slots:
         // Logo platformy (SVG) rysowane w rozmiarze ekranu, nie w swoim małym.
         {
             QTemporaryDir dir;
-            const QString id(64, u'e');
-            QFile svg(dir.filePath(id));
-            if (!svg.open(QIODevice::WriteOnly) ||
-                svg.write("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 40 20\"><path d=\"M0 "
-                          "0h40v20H0z\"/></svg>") < 0) {
-                qFatal("nie da się zapisać SVG");
+            const QByteArray body =
+                "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 40 20\"><path d=\"M0 "
+                "0h40v20H0z\"/></svg>";
+            const QString id = QCryptographicHash::hash(body, QCryptographicHash::Sha256).toHex();
+            const QString fake(64, u'e');
+            for (const QString& name : {id, fake}) {
+                QFile svg(dir.filePath(name));
+                if (!svg.open(QIODevice::WriteOnly) || svg.write(body) < 0) {
+                    qFatal("nie da się zapisać SVG");
+                }
             }
-            svg.close();
-            EsImageProvider provider(dir.path().toStdWString());
+            EsImageProvider provider(dir.path().toStdWString(), [](const std::string&) { return true; });
+            EsImageProvider strict(dir.path().toStdWString());
+            if (!strict.requestImage(id, nullptr, {}).isNull() ||
+                !provider.requestImage(fake, nullptr, {}).isNull()) {
+                qFatal("EsImageProvider rysuje SVG spoza listy logo albo pod cudzym skrótem");
+            }
+            if (provider.requestImage(id + "/ff0000", nullptr, QSize(40, 20)).pixelColor(20, 10) !=
+                    QColor(255, 0, 0) ||
+                provider.requestImage(id + "/light", nullptr, QSize(40, 20)).pixelColor(20, 10).value() <
+                    200) {
+                qFatal("EsImageProvider: zły kolor logo");
+            }
             if (provider.requestImage(id, nullptr, QSize(400, 400)).size() != QSize(400, 200)) {
                 qFatal("EsImageProvider: SVG nie rośnie do żądanego rozmiaru");
             }

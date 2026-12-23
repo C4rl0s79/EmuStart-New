@@ -110,8 +110,9 @@ wyłączany z zapisaną przyczyną, bez nieoficjalnego zamiennika. ArcadeDB zost
 - Animacja w widoku tylko dla zaznaczonej pozycji po zatrzymaniu przewijania.
 
 ### Logo platform
-Klient pobiera je z jednej ustalonej wersji zestawu Canvas i sprawdza z SHA-256 zapisanym w programie (7-0). To jedyne pliki z internetu
-rysowane bez `es-imgdec`: ich treść jest znana z góry.
+Klient pobiera je z ustalonych wersji zestawów Carbon (kolorowe) i Canvas (jednobarwne, rysowane w kolorze marki; tylko platformy, których
+nie ma w Carbon) i sprawdza z SHA-256 zapisanym w programie (7-0, 7-7). To jedyne pliki z internetu
+rysowane bez `es-imgdec`: ich treść jest znana z góry. Pliki, które gracz sam włożył do `data/logos`, mają pierwszeństwo.
 
 ### Konsekwencje
 - Klient łączy się na co dzień z dostawcami (wcześniej tylko awaryjnie), więc dostawcy widzą adres IP każdego klienta z włączonym pobieraniem.

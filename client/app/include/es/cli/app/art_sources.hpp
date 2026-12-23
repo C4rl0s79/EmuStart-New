@@ -21,6 +21,8 @@ struct ArtSource {
     std::string_view label;
     std::string_view about;     // co daje, jednym zdaniem dla gracza
     std::string_view key_page;  // strona, na której gracz dostaje klucz
+    std::string_view key_label;
+    std::string_view secret_label;  // drugie pole; klucz to wtedy „pierwsze:drugie”
 };
 
 // Dostawca pojawia się tu razem ze swoim wdrożeniem (kroki 7-5…7-10).

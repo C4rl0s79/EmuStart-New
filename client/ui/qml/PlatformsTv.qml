@@ -1,6 +1,7 @@
 import QtQuick
 
-// Wybór platformy w TV (7-0): poziom nad biblioteką. Logo z lokalnej kopii, bez logo sama nazwa.
+// Wybór platformy w TV (7-0): poziom nad biblioteką, karuzela jak przy grach. Same logo w swoich
+// kolorach na ciemnym tle (decyzja użytkownika 2026-12-23), bez logo sama nazwa.
 FocusScope {
     id: page
 
@@ -9,22 +10,23 @@ FocusScope {
 
     readonly property real u: height / 1080
     readonly property real bodySize: 28 * u
-    readonly property alias grid: grid
+    readonly property alias systems: systems
 
+    // Bez animacji: powrót nie przejeżdża przez całą listę.
     function restore() {
-        grid.currentIndex = Math.max(0, AppState.sources.rowOf(AppState.library.filter))
-        grid.positionViewAtIndex(grid.currentIndex, GridView.Center)
+        var d = systems.highlightMoveDuration
+        systems.highlightMoveDuration = 0
+        systems.currentIndex = Math.max(0, AppState.sources.rowOf(AppState.library.filter))
+        systems.highlightMoveDuration = d
     }
 
     Keys.onPressed: (event) => {
         switch (Input.action(event)) {
-        case "left": grid.moveCurrentIndexLeft(); break
-        case "right": grid.moveCurrentIndexRight(); break
-        case "up": grid.moveCurrentIndexUp(); break
-        case "down": grid.moveCurrentIndexDown(); break
+        case "left": case "up": systems.decrementCurrentIndex(); break
+        case "right": case "down": systems.incrementCurrentIndex(); break
         case "accept":
-            if (grid.currentIndex >= 0)
-                page.chosen(AppState.sources.keyAt(grid.currentIndex))
+            if (systems.currentIndex >= 0)
+                page.chosen(AppState.sources.keyAt(systems.currentIndex))
             break
         case "back": page.exitRequested(); break
         default: return
@@ -33,7 +35,7 @@ FocusScope {
     }
     Component.onCompleted: {
         page.restore()
-        grid.forceActiveFocus()
+        systems.forceActiveFocus()
     }
     // Lista wczytana od nowa: zaznaczenie wraca na wybraną platformę.
     Connections {
@@ -45,7 +47,8 @@ FocusScope {
         id: heading
         anchors.top: parent.top
         anchors.topMargin: page.height * 0.05
-        anchors.left: grid.left
+        anchors.left: parent.left
+        anchors.leftMargin: page.width * 0.05
         text: "PLATFORMY"
         color: Theme.text
         font.family: Theme.displayFont
@@ -53,84 +56,88 @@ FocusScope {
         textFormat: Text.PlainText
     }
 
-    GridView {
-        id: grid
-        readonly property int columns: 4
+    PathView {
+        id: systems
         anchors.top: heading.bottom
-        anchors.topMargin: 24 * page.u
-        anchors.bottom: hints.top
-        anchors.bottomMargin: 24 * page.u
+        anchors.topMargin: 40 * page.u
+        anchors.bottom: info.top
         anchors.horizontalCenter: parent.horizontalCenter
-        width: parent.width * 0.9
-        cellWidth: Math.floor(width / columns)
-        cellHeight: 250 * page.u
-        clip: true
+        width: parent.width
         model: AppState.sources
-        highlightMoveDuration: 120
-        keyNavigationEnabled: false
+        pathItemCount: 5
+        preferredHighlightBegin: 0.5
+        preferredHighlightEnd: 0.5
+        highlightRangeMode: PathView.StrictlyEnforceRange
+        highlightMoveDuration: 180
         interactive: !AppState.tv
+        path: FlowPath { w: systems.width; h: systems.height; gap: 0.3; before: 0.3; side: 0.45; far: 0.3 }
 
-        delegate: Item {
+        delegate: FlowSlot {
             id: cell
             required property string label
-            required property int games
             required property string logo
-            readonly property bool current: GridView.isCurrentItem
-            width: grid.cellWidth
-            height: grid.cellHeight
+            height: systems.height
+            coverHeight: systems.height * 0.62
+            width: systems.width * 0.36
+            moving: systems.moving
+            gap: 6 * page.u
             Accessible.role: Accessible.ListItem
             Accessible.name: label
 
-            Rectangle {
+            Image {
+                id: art
+                objectName: "platformLogo"
                 anchors.fill: parent
-                anchors.margins: 12 * page.u
-                radius: 12 * page.u
-                color: cell.current ? Theme.surfaceRaised : Theme.surface
-                border.width: cell.current ? 6 * page.u : 0
-                border.color: Theme.focusRing
-
-                Image {
-                    id: art
-                    objectName: "platformLogo"
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    anchors.top: parent.top
-                    anchors.topMargin: 28 * page.u
-                    width: parent.width * 0.74
-                    height: 104 * page.u
-                    source: cell.logo
-                    sourceSize: Qt.size(Math.ceil(width), Math.ceil(height))
-                    fillMode: Image.PreserveAspectFit
-                    asynchronous: true
-                }
-                Text {
-                    visible: art.status !== Image.Ready
-                    anchors.fill: art
-                    text: cell.label
-                    color: Theme.text
-                    font.family: Theme.displayFont
-                    font.pixelSize: 40 * page.u
-                    fontSizeMode: Text.Fit
-                    minimumPixelSize: 24 * page.u
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                    textFormat: Text.PlainText
-                }
-                // Nazwa także przy logo: gry i dema WHDLoad mają to samo logo Amigi.
-                Text {
-                    objectName: "platformInfo"
-                    anchors.bottom: parent.bottom
-                    anchors.bottomMargin: 18 * page.u
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    width: parent.width - 24 * page.u
-                    horizontalAlignment: Text.AlignHCenter
-                    elide: Text.ElideMiddle
-                    text: (art.status === Image.Ready ? cell.label + "  ·  " : "") + "gry: " + cell.games
-                    color: Theme.text
-                    font.family: Theme.bodyFont
-                    font.pixelSize: page.bodySize
-                    textFormat: Text.PlainText
-                }
+                source: cell.logo
+                sourceSize: Qt.size(Math.ceil(width), Math.ceil(height))
+                fillMode: Image.PreserveAspectFit
+                verticalAlignment: Image.AlignBottom  // wszystkie stoją na jednej „podłodze”
+                asynchronous: true
             }
+            Text {
+                visible: art.status !== Image.Ready
+                anchors.fill: parent
+                text: cell.label
+                color: Theme.text
+                font.family: Theme.displayFont
+                font.pixelSize: 80 * page.u
+                fontSizeMode: Text.Fit
+                minimumPixelSize: 28 * page.u
+                wrapMode: Text.WordWrap
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignBottom
+                textFormat: Text.PlainText
+            }
+        }
+    }
+
+    // Nazwa także przy logo: gry i dema WHDLoad mają to samo logo Amigi.
+    Column {
+        id: info
+        anchors.bottom: hints.top
+        anchors.bottomMargin: 36 * page.u
+        anchors.horizontalCenter: parent.horizontalCenter
+        spacing: 10 * page.u
+        Text {
+            objectName: "platformName"
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: page.width * 0.9
+            horizontalAlignment: Text.AlignHCenter
+            elide: Text.ElideRight
+            text: { AppState.sources.count; return AppState.sources.labelAt(systems.currentIndex).toUpperCase() }
+            color: Theme.text
+            font.family: Theme.displayFont
+            font.pixelSize: 46 * page.u
+            textFormat: Text.PlainText
+        }
+        Text {
+            objectName: "platformInfo"
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: { AppState.sources.count; return "gry: " + AppState.sources.gamesAt(systems.currentIndex) }
+            color: Theme.text
+            font.family: Theme.bodyFont
+            font.pixelSize: page.bodySize
+            textFormat: Text.PlainText
         }
     }
 
