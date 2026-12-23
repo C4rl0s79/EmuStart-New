@@ -55,6 +55,8 @@ qt_add_resources(es_ui "es_ui_fonts"
   BASE "${PROJECT_SOURCE_DIR}/assets/brand"
   FILES
     "${PROJECT_SOURCE_DIR}/assets/brand/hall-backdrop.jpg"
+    "${PROJECT_SOURCE_DIR}/assets/brand/platform-all.png"
+    "${PROJECT_SOURCE_DIR}/assets/brand/platform-gog.png"
     "${PROJECT_SOURCE_DIR}/assets/brand/fonts/Bungee-Regular.ttf"
     "${PROJECT_SOURCE_DIR}/assets/brand/fonts/PressStart2P-Regular.ttf")
 target_include_directories(es_ui PUBLIC include)
