@@ -25,6 +25,7 @@ struct Rig {
     int identified = 0;
     int listed = 0;
     int files = 0;
+    bool with_logo = false;
     unsigned file_status = 200;
     std::optional<app::ArtFail> fail;
 
@@ -62,7 +63,7 @@ struct Rig {
             p.art = [this](const std::string&,
                            api::MediaKind k) -> std::expected<std::vector<std::string>, app::ArtFail> {
                 ++listed;
-                return k == api::MediaKind::logo
+                return k == api::MediaKind::logo && !with_logo
                            ? std::vector<std::string>{}
                            : std::vector<std::string>{std::string(api::to_string(k)) + ".png"};
             };
@@ -214,4 +215,21 @@ TEST_CASE("7-5: reczny wybor wygrywa z automatycznym", "[fast][client][media]") 
     CHECK(drain(sync).done);
     CHECK(r.files == 1);  // automatyczna nie jest potrzebna
     CHECK(app::ArtSync::pictures(db, api::MediaKind::cover).value().at("gog:2").manual);
+}
+
+TEST_CASE("7-6: logo dostawcy zastepuje logo sklepu GOG, okladka sklepu zostaje", "[fast][client][media]") {
+    Rig r;
+    r.with_logo = true;
+    auto db = r.client("a.sqlite");
+    REQUIRE(db.execute("INSERT INTO images(game_id, kind) VALUES('gog:1', 'logo'), ('gog:1', 'cover'), "
+                       "('gog:1', 'background')")
+                .has_value());
+    auto sync = r.sync(db);
+    REQUIRE(sync.begin().value());
+    CHECK(drain(sync).done);
+    CHECK(app::ArtSync::pictures(db, api::MediaKind::logo).value().contains("gog:1"));
+    CHECK(app::ArtSync::pictures(db, api::MediaKind::cover).value().empty());
+    CHECK(app::replaces_store("gog:1", api::MediaKind::logo));
+    CHECK_FALSE(app::replaces_store("gog:1", api::MediaKind::cover));
+    CHECK_FALSE(app::replaces_store("steam:1", api::MediaKind::logo));
 }

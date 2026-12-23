@@ -3,7 +3,7 @@
 // Grafiki od dostawców (7-5, ADR 0020): wybory z serwera (`/me/art-choices`), pobranie wybranych plików przez
 // `es-imgdec` do `data/images` i wyszukanie brakujących u dostawców, do których gracz podał klucz. Praca
 // małymi krokami, najwyżej jedno zapytanie na krok; przerwana wznawia się z bazy. Grafika sklepu zostaje,
-// dopóki gracz nie wybierze innej.
+// dopóki gracz nie wybierze innej; wyjątek: `replaces_store`.
 
 #include "es/cli/app/art_provider.hpp"
 #include "es/cli/app/enrollment.hpp"
@@ -18,9 +18,13 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace es::cli::app {
+
+// Logo gier GOG: znalezione u dostawcy zastępuje logo sklepu (decyzja użytkownika 2026-12-23).
+[[nodiscard]] bool replaces_store(std::string_view target, api::MediaKind kind);
 
 class ArtSync {
 public:

@@ -628,7 +628,7 @@ void ClientCore::mediaSlice() {
     QTimer::singleShot(0, this, &ClientCore::mediaSlice);
 }
 
-// Grafika sklepu, chyba że gracz wybrał inną; bez niej grafika od dostawcy.
+// Grafika sklepu, chyba że gracz wybrał inną albo dostawca ma pierwszeństwo; bez niej grafika od dostawcy.
 std::map<std::string, std::string> ClientCore::pictures(api::MediaKind kind) {
     std::map<std::string, std::string> out;
     if (media_) {
@@ -637,7 +637,7 @@ std::map<std::string, std::string> ClientCore::pictures(api::MediaKind kind) {
     }
     if (const auto art = app::ArtSync::pictures(*db_, kind)) {
         for (const auto& [target, picture] : *art) {
-            if (picture.manual || !out.contains(target)) {
+            if (picture.manual || !out.contains(target) || app::replaces_store(target, kind)) {
                 out.insert_or_assign(target, picture.sha256);
             }
         }

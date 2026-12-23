@@ -69,6 +69,10 @@ ClientResult<void> write(db::Database& db, db::Sql sql, Fill&& fill) {
 
 }  // namespace
 
+bool replaces_store(std::string_view target, MediaKind kind) {
+    return kind == MediaKind::logo && target.starts_with("gog:");
+}
+
 ClientResult<void> ArtSync::save_choice(const api::ArtChoice& c, bool pending) {
     if (!c.provider) {
         return write(
@@ -194,7 +198,7 @@ ClientResult<bool> ArtSync::begin() {
             "EXISTS(SELECT 1 FROM images i WHERE i.game_id = l.game_id AND i.kind = 'background') OR "
             "EXISTS(SELECT 1 FROM art_choice c WHERE c.target = l.game_id AND c.kind = 'hero' AND c.animated "
             "= 0), "
-            "EXISTS(SELECT 1 FROM images i WHERE i.game_id = l.game_id AND i.kind = 'logo') OR "
+            "EXISTS(SELECT 1 FROM images i WHERE i.game_id = l.game_id AND i.kind = 'logo'), "
             "EXISTS(SELECT 1 FROM art_choice c WHERE c.target = l.game_id AND c.kind = 'logo' AND c.animated "
             "= 0) "
             "FROM library l ORDER BY l.sort_title");
@@ -210,16 +214,19 @@ ClientResult<bool> ArtSync::begin() {
                 break;
             }
             Job job;
-            for (const auto& [col, kind] : {std::pair{3, MediaKind::cover}, std::pair{4, MediaKind::hero},
-                                            std::pair{5, MediaKind::logo}}) {
+            job.target = s->column_text(0);
+            for (const auto& [col, kind] : {std::pair{3, MediaKind::cover}, std::pair{4, MediaKind::hero}}) {
                 if (s->column_int(col) == 0) {
                     job.missing.push_back(kind);
                 }
             }
+            const bool store_logo = s->column_int(5) != 0 && !replaces_store(job.target, MediaKind::logo);
+            if (!store_logo && s->column_int(6) == 0) {
+                job.missing.push_back(MediaKind::logo);
+            }
             if (job.missing.empty()) {
                 continue;
             }
-            job.target = s->column_text(0);
             job.game.title = s->column_text(1);
             if (job.target.starts_with("steam:")) {
                 job.game.steam_app = job.target.substr(6);
