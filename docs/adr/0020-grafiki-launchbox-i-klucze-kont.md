@@ -89,12 +89,12 @@ dostawców: wynik poniżej progu nie jest wybierany automatycznie, tylko pokazyw
 | SteamGridDB | API v2, własny klucz (`Authorization: Bearer`) | niepodany; 429 | **Regulaminu nie udało się odczytać** (strona wymaga JavaScriptu); według wtórnego źródła tylko użytek osobisty i niekomercyjny |
 | iiDB | REST v1, własny klucz (`X-API-Key`), paczki do 25 gier | zależny od poziomu konta, nagłówki `X-IIDB-*`, `Retry-After` | regulamin §8 pozwala trzymać pliki zwrócone przez API lokalnie i w serwerze integracji; bez masowego archiwum; widoczne wskazanie źródła z linkiem; metadane CC BY-SA 4.0; klucz nigdy do hosta plików |
 | IGDB | Twitch OAuth, własna aplikacja (client id + secret) | 4/s, 8 równoległych, paczka 10 zapytań | FAQ zaleca trzymanie danych u siebie; użytek komercyjny przez partnerstwo |
-| Libretro Thumbnails | pliki publiczne, bez klucza | niepodany | brak licencji obrazów; tylko `Named_Boxarts`, `Named_Snaps`, `Named_Titles` |
+| Libretro Thumbnails | repozytoria `libretro-thumbnails` na GitHubie, bez klucza (`thumbnails.libretro.com` pusty 2026-12-23) | 60 zapytań o listy na godzinę | brak licencji obrazów; tylko `Named_Boxarts`, `Named_Snaps`, `Named_Titles` |
 | ArcadeDB | bez klucza, **jedna gra na zapytanie** (od czerwca 2026) | jedno połączenie na adres IP, dzienne limity pobrań | wymagany podpis źródła; **autor prosi o wiadomość przed użyciem usługi** |
 | TheGamesDB | klucz w adresie (API nie daje innej drogi) | miesięczna pula, `remaining_monthly_allowance` | uzupełnienie braków; zatrzymanie przy małej puli; adresy z kluczem nigdy w logach |
 | LaunchBox | `Metadata.zip`, ETag, Range | – | tylko opisy i metadane; żadnych grafik ani `images.launchbox-app.com` |
 
-Poza projektem: EmuMovies, ScreenScraper, Skraper, ARRM, pobieranie ze stron WWW. Dostawca, który przestanie być darmowy i publiczny, jest
+Poza projektem: gamesdatabase.org (regulamin zabrania dostępu programem bez pisemnej zgody, brak API), EmuMovies, ScreenScraper, Skraper, ARRM, pobieranie ze stron WWW. Dostawca, który przestanie być darmowy i publiczny, jest
 wyłączany z zapisaną przyczyną, bez nieoficjalnego zamiennika. ArcadeDB zostaje domyślnie wyłączone do czasu wiadomości do autora.
 
 ### Mechanizm
