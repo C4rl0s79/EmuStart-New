@@ -10,8 +10,11 @@
 #include "es/cli/app/gog_elevated.hpp"
 #include "es/cli/app/library_sync.hpp"
 #include "es/cli/app/media_sync.hpp"
+#include "es/cli/app/system_logos.hpp"
 #include "es/cli/app/update_scheduler.hpp"
+#include "es/net/public_https.hpp"
 
+#include <QHash>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -83,6 +86,8 @@ signals:
     void phaseChanged(const QString& phase, const QString& message);
     void libraryLoaded(const es::ui::LibraryItems& items);
     void artLoaded(const es::ui::LibraryArtPtr& art);
+    // Logo platform obecne na dysku: klucz pozycji panelu → SHA-256 pliku.
+    void logosLoaded(const QHash<QString, QString>& logos);
     // Zainstalowane i znalezione na dysku (6b-18), po każdej zmianie.
     void installedLoaded(const QStringList& ids);
     void enrollFailed(const QString& message);
@@ -105,6 +110,8 @@ private:
     void publishInstalled();
     void syncMedia();
     void mediaSlice();
+    void queueLogos(const std::vector<api::LibraryItem>& items);
+    void logoSlice();
     void startRuntime();
     void runtimeSlice();
     void pumpEvents();
@@ -135,6 +142,10 @@ private:
     int media_rounds_ = 0;
     bool media_running_ = false;
     bool media_resynced_ = false;
+    // Logo platform z biblioteki, po jednym na przebieg pętli zdarzeń; błąd kończy do następnej biblioteki.
+    std::vector<const cli::app::SystemLogo*> logo_queue_;
+    QHash<QString, QString> logos_;
+    std::unique_ptr<net::PublicHttpsClient> logo_http_;
     // Emulatory, rdzenie i BIOS-y w tle, po jednym pakiecie (ADR 0018).
     std::unique_ptr<cli::app::RuntimeProvisioner> provisioner_;
     std::vector<api::RuntimePackage> runtime_queue_;

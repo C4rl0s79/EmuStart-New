@@ -216,6 +216,13 @@ void SourcesModel::rebuild(const std::vector<api::LibraryItem>& items, const QSe
     emit countChanged();
 }
 
+void SourcesModel::setLogos(QHash<QString, QString> logos) {
+    logos_ = std::move(logos);
+    if (count() > 0) {
+        emit dataChanged(index(0), index(count() - 1), {LogoRole});
+    }
+}
+
 int SourcesModel::rowCount(const QModelIndex& parent) const {
     return parent.isValid() ? 0 : count();
 }
@@ -233,13 +240,17 @@ QVariant SourcesModel::data(const QModelIndex& index, int role) const {
             return e.label;
         case CountRole:
             return e.count;
+        case LogoRole: {
+            const QString sha = logos_.value(e.key);
+            return sha.isEmpty() ? QString() : QStringLiteral("image://es/") + sha;
+        }
         default:
             return {};
     }
 }
 
 QHash<int, QByteArray> SourcesModel::roleNames() const {
-    return {{KeyRole, "key"}, {LabelRole, "label"}, {CountRole, "games"}};
+    return {{KeyRole, "key"}, {LabelRole, "label"}, {CountRole, "games"}, {LogoRole, "logo"}};
 }
 
 QString SourcesModel::keyAt(int row) const {

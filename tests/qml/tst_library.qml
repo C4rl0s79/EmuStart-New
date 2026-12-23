@@ -269,7 +269,37 @@ TestCase {
         verify(page.flow.mapToItem(null, 0, 0).y > page.height * 0.2)  // góra ekranu wolna dla tła i logo
     }
 
-    // 6b-18: B w bibliotece TV pyta o wyjście; B zamyka pytanie i fokus wraca do karuzeli.
+    // 7-0: B w bibliotece TV otwiera wybór platformy, A pokazuje jej gry, logo gdy jest na dysku.
+    function test_tv_platforms() {
+        AppState.tv = true
+        tryVerify(function () { return screen().item.flow !== undefined })
+        key(Qt.Key_Escape)
+        tryVerify(function () { return screen().item.grid !== undefined })
+        var page = screen().item
+        compare(page.grid.count, AppState.sources.count)
+        compare(page.grid.currentIndex, 0)
+        key(Qt.Key_Right)
+        compare(AppState.sources.keyAt(page.grid.currentIndex), "src:gog")
+        page.grid.currentIndex = AppState.sources.rowOf("sys:snes")
+        compare(findChild(page.grid.currentItem, "platformLogo").source.toString(), "image://es/" + "e".repeat(64))
+        var info = findChild(page.grid.currentItem, "platformInfo")
+        verify(info.text.indexOf("20") >= 0)
+        win.width = 1920; win.height = 1080
+        tryCompare(info.font, "pixelSize", 28)
+        win.width = 3840; win.height = 2160
+        tryCompare(info.font, "pixelSize", 56)
+        win.width = 1280; win.height = 720
+        key(Qt.Key_Return)
+        tryVerify(function () { return screen().item.flow !== undefined })
+        compare(AppState.library.filter, "sys:snes")
+        compare(AppState.library.count, 20)
+        key(Qt.Key_Escape)  // powrót na wybraną platformę
+        tryVerify(function () { return screen().item.grid !== undefined })
+        compare(AppState.sources.keyAt(screen().item.grid.currentIndex), "sys:snes")
+        win.platformsOpen = false
+    }
+
+    // 6b-18: B na wyborze platformy pyta o wyjście; B zamyka pytanie i fokus wraca do listy.
     function test_tv_exit_question() {
         AppState.tv = true
         tryVerify(function () { return screen().item.flow !== undefined })
@@ -281,14 +311,17 @@ TestCase {
         verify(!win.fullscreen)
         compare(win.visibility, Window.Windowed)
         key(Qt.Key_Escape)
+        tryVerify(function () { return screen().item.grid !== undefined && screen().item.grid.activeFocus })
+        key(Qt.Key_Escape)
         tryVerify(function () { return win.exitOpen })
         var dialog = findChild(win.contentItem, "exitDialog")
         tryVerify(function () { return dialog.item && findChild(dialog.item, "dialogConfirm").activeFocus })
         key(Qt.Key_Escape)
         verify(!win.exitOpen)
-        tryVerify(function () { return screen().item.flow.activeFocus })
+        tryVerify(function () { return screen().item.grid.activeFocus })
         key(Qt.Key_Right)
-        compare(screen().item.flow.currentIndex, 1)
+        compare(screen().item.grid.currentIndex, 1)
+        win.platformsOpen = false
         AppState.tv = false
         AppState.tv = true
         compare(win.visibility, Window.FullScreen)

@@ -364,6 +364,7 @@ void ClientCore::publishLibrary(bool force) {
         art->logo = media_->images("logo").value_or(std::map<std::string, std::string>{});
     }
     emit artLoaded(art);
+    queueLogos(*items);
     const bool changed = published_rev_ != *rev;
     published_rev_ = *rev;
     if (changed || !force) {
@@ -373,6 +374,60 @@ void ClientCore::publishLibrary(bool force) {
     if (changed && !force) {
         syncMedia();
     }
+}
+
+void ClientCore::queueLogos(const std::vector<api::LibraryItem>& items) {
+    const bool running = !logo_queue_.empty();
+    std::set<std::string> keys;
+    for (const api::LibraryItem& g : items) {
+        keys.insert(g.system_id ? "sys:" + *g.system_id : "src:" + std::string(api::to_string(g.source)));
+    }
+    logo_queue_.clear();
+    for (const std::string& key : keys) {
+        const app::SystemLogo* logo = app::find_system_logo(key);
+        if (logo != nullptr && !logos_.contains(qs(key))) {
+            logo_queue_.push_back(logo);
+        }
+    }
+    if (!running && !logo_queue_.empty()) {
+        QTimer::singleShot(0, this, &ClientCore::logoSlice);
+    }
+}
+
+void ClientCore::logoSlice() {
+    if (logo_queue_.empty()) {
+        return;
+    }
+    if (!logo_http_) {
+        net::PublicHttpsOptions o;
+        o.allowed_hosts = {std::string(app::kSystemLogoHost)};
+        o.timeout = std::chrono::seconds(10);
+        o.max_response_bytes = std::size_t{1} << 20U;
+        o.keep_alive = true;
+        logo_http_ = std::make_unique<net::PublicHttpsClient>(std::move(o));
+    }
+    const app::SystemLogo& logo = *logo_queue_.back();
+    const bool ok = app::fetch_system_logo(logo, client_root_->data() / "images",
+                                           [this](const std::string& url) -> std::optional<std::string> {
+                                               net::PublicRequest request;
+                                               request.url = url;
+                                               auto res = logo_http_->send(request);
+                                               if (!res || res->result_int() != 200) {
+                                                   return std::nullopt;
+                                               }
+                                               return std::move(res->body());
+                                           });
+    if (ok) {
+        logos_.insert(qs(std::string(logo.key)), qs(std::string(logo.sha256)));
+        logo_queue_.pop_back();
+    } else {
+        logo_queue_.clear();  // bez internetu nie próbujemy kolejnych: widać nazwy platform
+    }
+    if (logo_queue_.empty()) {
+        emit logosLoaded(logos_);
+        return;
+    }
+    QTimer::singleShot(0, this, &ClientCore::logoSlice);
 }
 
 void ClientCore::publishInstalled() {

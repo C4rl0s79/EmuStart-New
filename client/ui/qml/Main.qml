@@ -9,6 +9,7 @@ Window {
     property var lastGameId: null
     property bool settingsOpen: false
     property bool exitOpen: false
+    property bool platformsOpen: false
     // Tylko w programie (client/main): w testach okno nie zajmuje ekranu.
     property bool manageFullscreen: false
     property bool fullscreen: AppState.tv
@@ -49,7 +50,8 @@ Window {
                        : AppState.phase === "enroll" ? enrollPage
                        : root.settingsOpen ? settingsPage
                        : root.details !== null ? detailsPage
-                       : (AppState.tv ? tvPage : desktopPage)
+                       : !AppState.tv ? desktopPage
+                       : root.platformsOpen ? platformsPage : tvPage
         // Start / F10 z biblioteki otwiera ustawienia (klawisz, którego ekran nie obsłużył).
         Keys.onPressed: (event) => {
             if (Input.action(event) === "menu" && root.details === null && AppState.phase !== "enroll") {
@@ -122,8 +124,20 @@ Window {
         id: tvPage
         LibraryTv {
             restoreGameId: root.lastGameId
-            onExitRequested: root.exitOpen = true
+            onPlatformsRequested: root.platformsOpen = true
             onOpened: (game) => { root.lastGameId = game.gameId; root.details = game; AppState.openGame(game.gameId) }
+        }
+    }
+    Component {
+        id: platformsPage
+        PlatformsTv {
+            onExitRequested: root.exitOpen = true
+            onChosen: (key) => {
+                if (key !== AppState.library.filter)
+                    root.lastGameId = null
+                AppState.library.filter = key
+                root.platformsOpen = false
+            }
         }
     }
     Component {

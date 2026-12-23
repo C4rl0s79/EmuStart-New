@@ -92,11 +92,13 @@ class SourcesModel : public QAbstractListModel {
     Q_PROPERTY(int count READ count NOTIFY countChanged)
 
 public:
-    enum Role { KeyRole = Qt::UserRole + 1, LabelRole, CountRole };
+    enum Role { KeyRole = Qt::UserRole + 1, LabelRole, CountRole, LogoRole };
 
     explicit SourcesModel(QObject* parent = nullptr);
 
     void rebuild(const std::vector<api::LibraryItem>& items, const QSet<QString>& hidden = {});
+    // Klucz pozycji → SHA-256 pliku logo; brak wpisu = sama nazwa.
+    void setLogos(QHash<QString, QString> logos);
 
     [[nodiscard]] int rowCount(const QModelIndex& parent = {}) const override;
     [[nodiscard]] QVariant data(const QModelIndex& index, int role) const override;
@@ -118,6 +120,7 @@ private:
         int count = 0;
     };
     std::vector<Entry> entries_;
+    QHash<QString, QString> logos_;
 };
 
 }  // namespace es::ui
