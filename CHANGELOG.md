@@ -47,6 +47,12 @@ przykładem. W kodzie nie ma nazw marek ani listy wyjątków, poziomy wynikają 
 - Ta sama gra na różnych platformach trafia do tej samej serii.
 - Gracz może przenieść grę albo kolekcję, a automat nie zmienia jego poprawek.
 - Zmiana schematu: seria dostaje opcjonalną serię nadrzędną (serwer, API i klient).
+- Po badaniu źródeł z 2026-12-23 wybór zostaje: IGDB główne, Wikidata uzupełnia. RAWG, ScreenScraper i Giant Bomb odpadają.
+- Powtórzone nazwy serii i marki tej samej gry są łączone w jedną pozycję.
+- Gry z podserii IGDB zwykle ma już w serii nadrzędnej, a spin-offów przeważnie nie, więc spin-offy dołączamy przez związki serii.
+- Wikidata: od razu nowa wersja usługi zapytań, bo obecna działa do czerwca 2027.
+- Osobna decyzja użytkownika: rozpoznawanie ROM-ów po sumie kontrolnej przez Playmatch (podaje numer gry w IGDB). Mniej pomyłek niż po
+  tytule, ale sumy plików trafiałyby do obcego serwisu. Bez tej zgody zostaje dopasowanie po tytule i platformie.
 
 ### Plan: 7-9 — okładki z Libretro, bez klucza
 
