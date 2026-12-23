@@ -57,6 +57,9 @@ public slots:
     void start(const QString& root);
     void enroll(const QString& link, const QString& login, const QString& password,
                 const QString& deviceName);
+    // Połączenie z serwerem od nowa: ekran rejestracji; plik urządzenia zostaje do udanej rejestracji.
+    void startEnroll();
+    void cancelEnroll();
     void openGame(const QString& gameId);
     // `extrasSkipped` / `skipped`: ścieżki plików extras odznaczone przez gracza.
     void install(const QString& gameId, const QStringList& languages, bool withExtras,
@@ -101,7 +104,7 @@ private:
     void startRuntime();
     void runtimeSlice();
     void pumpEvents();
-    void endSession();
+    void endSession(const QString& message);
     void publishSettings();
     void pollPending();
     void catchUp();

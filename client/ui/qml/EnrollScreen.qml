@@ -7,7 +7,7 @@ FocusScope {
 
     readonly property real u: AppState.tv ? height / 1080 : 1
     readonly property real size: AppState.tv ? 28 * u : 18
-    readonly property var order: [link, login, password, device, connect]
+    readonly property var order: AppState.enrollOptional ? [link, login, password, device, connect, back] : [link, login, password, device, connect]
     readonly property alias linkField: link
     readonly property alias loginField: login
     readonly property alias passwordField: password
@@ -31,7 +31,10 @@ FocusScope {
 
     Keys.onPressed: (event) => {
         var a = Input.action(event)
-        if (a === "down" || (a === "accept" && !connect.activeFocus)) {
+        if (a === "back" && AppState.enrollOptional && !AppState.enrolling) {
+            AppState.cancelEnroll()
+            event.accepted = true
+        } else if (a === "down" || (a === "accept" && !connect.activeFocus)) {
             move(1)
             event.accepted = true
         } else if (a === "up") {
@@ -77,6 +80,15 @@ FocusScope {
             text: AppState.enrolling ? "ŁĄCZĘ…" : "POŁĄCZ"
             size: page.size
             onActivated: if (!AppState.enrolling) page.submit()
+        }
+        ActionButton {
+            id: back
+            objectName: "enrollBack"
+            visible: AppState.enrollOptional
+            primary: false
+            text: "WRÓĆ BEZ ZMIAN"
+            size: page.size
+            onActivated: if (!AppState.enrolling) AppState.cancelEnroll()
         }
         Text {
             objectName: "enrollError"

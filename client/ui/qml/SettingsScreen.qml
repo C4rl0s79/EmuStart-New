@@ -24,7 +24,9 @@ FocusScope {
         {key: "tv.logo_size", field: "logoSize", label: "Logo gry (TV)",
          values: [["small", "Małe"], ["medium", "Średnie"], ["large", "Duże"]]}
     ]
-    readonly property int count: options.length + 1  // + „Sprawdź teraz”
+    readonly property int count: options.length + 2  // + „Sprawdź teraz” i „Połącz od nowa”
+
+    function reconnect() { page.closed(); AppState.startEnroll() }
 
     function valueIndex(row) {
         var o = options[row]
@@ -49,7 +51,8 @@ FocusScope {
         case "right": if (current < options.length) cycle(current, 1); break
         case "accept":
             if (current < options.length) cycle(current, 1)
-            else AppState.checkUpdatesNow()
+            else if (current === options.length) AppState.checkUpdatesNow()
+            else reconnect()
             break
         case "back": case "menu": page.closed(); break
         default: return
@@ -121,6 +124,15 @@ FocusScope {
                 font.family: Theme.displayFont
                 font.pixelSize: page.size
             }
+        }
+        ActionButton {
+            objectName: "reconnect"
+            text: "POŁĄCZ Z SERWEREM OD NOWA"
+            primary: false
+            size: page.size
+            activeFocusOnTab: false
+            marked: page.current === page.options.length + 1
+            onActivated: page.reconnect()
         }
         Text {
             objectName: "updatesSummary"

@@ -5,6 +5,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: połączenie klienta z serwerem od nowa (2026-12-23)
+
+Zgłoszenie użytkownika: „Klucz serwera nie zgadza się z kodem rejestracji” i brak miejsca na nowy link. Klient pamięta poprzedni
+serwer, a ekran rejestracji otwierał się tylko bez pliku urządzenia albo po unieważnieniu.
+
+- Ustawienia klienta: „POŁĄCZ Z SERWEREM OD NOWA” otwiera ekran rejestracji; dotychczasowe połączenie zostaje do udanej
+  rejestracji, można wrócić bez zmian. EmustartNXT miał do tego wylogowanie (`api.py`), które najpierw kasowało klucz.
+- Inny klucz serwera: komunikat w bibliotece mówi, co zrobić. Samo połączenie nadal jest odrzucane.
+- Panel: plik Google typu „Aplikacja komputerowa” odrzucany, bo strona wymaga typu „Aplikacja internetowa”.
+- Bez zmian: serwer, API, format pliku urządzenia, zainstalowane gry.
+
 ### Plan: 6b-16 — strona serwera, logowanie Google i dostęp z internetu na porcie starego EmuStarta
 
 Poprzednie wersje (EmustartNXT, przeczytane w całości): `webportal.py`, `invites.py`, `public.py`, `upnp.py`, `enroll.py`,

@@ -130,7 +130,7 @@ TEST_CASE("AdminClient: plik klienta Google - zapis i zniszczenie, bledny zostaj
     };
     CHECK(c->import_google_client(file).error().status == 422);  // nie ma pliku
     for (const char* bad : {"{", "[]", R"({"web":{"client_id":"tajne-id"}})",
-                            R"({"installed":{"client_id":"tajne-id","client_secret":""}})"}) {
+                            R"({"installed":{"client_id":"tajne-id","client_secret":"s"}})"}) {
         write(bad);
         const auto r = c->import_google_client(file);
         REQUIRE_FALSE(r.has_value());
