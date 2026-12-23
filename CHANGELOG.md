@@ -37,6 +37,29 @@ Drugi z brakujących dostawców (kolejność użytkownika z 2026-12-23). W stary
 - Limit: `Retry-After` jak u innych dostawców. Autorstwo: nazwa serwisu w oknie wyboru i odnośnik w ustawieniach.
 - Poza zakresem: ikony, banery, dźwięki, grafiki platform i kolekcje iiDB (kolekcje oceniane razem z 7-7c).
 
+### Plan: 7-7b — widoki „Serie” i „Kolekcje” (krok 3, zaakceptowany 2026-12-24)
+
+**Wygląd i obsługa:**
+- „Serie” i „Kolekcje” to dwie pozycje obok platform: w panelu bocznym na komputerze i w karuzeli platform w TV. Pozycja bez zawartości
+  jest ukryta.
+- Wejście pokazuje kafle: serie najwyższego poziomu albo kolekcje. Seria otwiera serie pod sobą i własne gry, B albo Esc wraca o poziom.
+  Nad listą widać, gdzie jesteś. Gry od najstarszej, wszystkie platformy razem.
+- Seria z jedną grą w bibliotece jest pomijana, a poziom, w którym jest tylko jedna seria i żadnej gry, przechodzi od razu niżej.
+- Liczą się gry widoczne w bibliotece: ukryte platformy, dema i filtry działają tak samo jak na listach platform.
+- Kafel ma okładkę pierwszej gry z okładką, nazwę i liczbę gier, a bez okładki naszą grafikę serii (ComfyUI, bez napisów).
+- Okno gry, „Więcej…”: „Kolekcje…” (lista z zaznaczaniem i pole nowej nazwy) oraz „Seria…” (przenieś do innej serii, wyjmij z serii,
+  przywróć automatyczną). Poprawka gracza ma pierwszeństwo przed automatem.
+- Wszystko działa padem. Nazwę nowej kolekcji wpisuje się z klawiatury, klawiatury ekranowej nie ma.
+
+**Kolekcje na serwerze** (zasada ze starego EmuStart: ta sama nazwa na dwóch urządzeniach to jedna kolekcja, pusta znika):
+- Zapis pojedynczego faktu „gra należy / nie należy do kolekcji X” z numerem zmiany, osobno dla konta. Dwa urządzenia zmieniające tę samą
+  kolekcję nie kasują sobie zmian. Nowa tabela (migracja 27), `GET/PUT /me/collections`, kopia i kolejka wysyłki w bazie klienta.
+- Zmiana działa bez połączenia i wysyła się przy najbliższej synchronizacji. Limity: 500 kolekcji i 100 000 wpisów na konto, nazwa do
+  120 znaków.
+
+**Nie obejmuje:** zmiany nazwy kolekcji, własnej grafiki i kolejności gier w kolekcji, przenoszenia całych serii pod inną serię,
+importu kolekcji ze starego EmuStart. Klient i serwer trzeba podmienić razem.
+
 ### Plan: 7-7c, kroki 1 i 2 — serwer i rozpoznawanie serii (zlecone 2026-12-23)
 
 Widoki „Serie” i „Kolekcje” oraz ręczne poprawki w oknie gry to krok 3, poza tym zakresem: po tych krokach serii jeszcze nie widać.
