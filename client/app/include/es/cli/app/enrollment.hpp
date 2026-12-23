@@ -105,6 +105,7 @@ private:
     net::HttpsClient http_;
     Clock clock_;
     std::atomic<std::chrono::steady_clock::time_point> unreachable_at_{};  // zero = serwer odpowiada
+    std::atomic<bool> contacted_{false};  // serwer odpowiedział w tym uruchomieniu
     std::mutex token_mu_;
     std::optional<std::string> token_;
     std::string login_;

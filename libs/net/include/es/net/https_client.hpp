@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <expected>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -78,7 +79,9 @@ public:
     // Odpowiedź HTTP każdego statusu (4xx/5xx to też odpowiedź); błąd tylko dla sieci, TLS i protokołu.
     // Bezpieczne z wielu wątków naraz: każde żądanie ma własne połączenie. Po wysłaniu żądania ponawiane
     // tylko GET, HEAD i PUT: POST/DELETE mógł już zadziałać na serwerze (np. token wydawany raz, R3-06).
-    [[nodiscard]] NetResult<Response> send(const Request& request);
+    // `max_rounds` skraca `HttpsOptions::rounds` dla tego żądania.
+    [[nodiscard]] NetResult<Response> send(const Request& request,
+                                           int max_rounds = std::numeric_limits<int>::max());
 
     // Adres, który odpowiedział ostatnio (próbowany jako pierwszy przy następnym żądaniu).
     [[nodiscard]] const Endpoint& preferred() const { return endpoints_.at(preferred_->load()); }

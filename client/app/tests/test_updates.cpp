@@ -126,6 +126,32 @@ TEST_CASE("Aktualizacja: plik zablokowany przy podmianie, recover() konczy z dzi
     REQUIRE(c.installer.recover().has_value());  // nic do zrobienia
 }
 
+TEST_CASE("Aktualizacja: recover() konczy pozostale pakiety mimo zajetego pliku", "[fast][client]") {
+    Fixture f;
+    fs::create_directories(f.dir.path / "klient" / "data");
+    Client c(f);
+    install_v1(f, c);
+    publish(f, v1(), "1", 60'000, "gog:8", "Druga");
+    REQUIRE_OK(c.installer.install("gog:8", "games/Druga", {}));
+    publish(f, v2(), "2");
+    publish(f, v2(), "2", 60'000, "gog:8", "Druga");
+    const fs::path first = c.game() / "bin" / "game.exe";
+    const fs::path second = c.game().parent_path() / "Druga" / "bin" / "game.exe";
+    const auto lock = [](const fs::path& p) {
+        return CreateFileW(p.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    };
+    HANDLE a = lock(first);
+    HANDLE b = lock(second);
+    CHECK_FALSE(c.installer.update("gog:7").has_value());
+    CHECK_FALSE(c.installer.update("gog:8").has_value());
+    CloseHandle(b);
+    CHECK(c.installer.recover().error().code == app::ClientErrc::disk);  // pierwszy nadal zajęty
+    CHECK(read_file(second) == kBig + "nowy koniec");
+    CloseHandle(a);
+    REQUIRE_OK(c.installer.recover());
+    CHECK(read_file(first) == kBig + "nowy koniec");
+}
+
 TEST_CASE("Aktualizacja: wersja wycofana w trakcie (410) - nowy indeks i plan", "[fast][client]") {
     Fixture f;
     fs::create_directories(f.dir.path / "klient" / "data");

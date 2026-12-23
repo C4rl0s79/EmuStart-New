@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <limits>
 #include <thread>
 #include <utility>
 
@@ -188,8 +189,11 @@ Session::Session(infra::DeviceIdentity identity, const net::HttpsOptions& http, 
       clock_(clock ? std::move(clock) : Clock([] { return std::chrono::steady_clock::now(); })) {}
 
 net::NetResult<net::Response> Session::ask(const net::Request& request) {
-    auto res = http_.send(request);
+    // Pierwszy kontakt jedną rundą: przy wyłączonym serwerze trzy rundy trzymały ekran startu ok. 30 s na
+    // adres.
+    auto res = http_.send(request, contacted_ ? std::numeric_limits<int>::max() : 1);
     if (res) {
+        contacted_ = true;
         unreachable_at_ = std::chrono::steady_clock::time_point{};
     } else if (res.error().code == net::NetErrc::unreachable || res.error().code == net::NetErrc::timeout) {
         unreachable_at_ = clock_();

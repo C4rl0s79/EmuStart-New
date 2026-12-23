@@ -13,6 +13,10 @@ zmiany zachowania po decyzji użytkownika. Poprawki w tej gałęzi:
 - **A-01:** gra GOG z osobnymi depotami dla wersji Windows (pole `os`) kończyła się błędem „ścieżka powtórzona”, bo wszystkie
   depoty trafiały do jednej jednostki. `parse_meta` bierze tylko depoty wspólne i dla Windows 10.
 - **A-02:** język zapisany przez GOG jako `zh_Hans` odrzucał całą grę („język spoza BCP 47”). `parse_meta` zamienia `_` na `-`.
+- **A-03:** po awarii klient kończył przerwane aktualizacje po kolei i stawał na pierwszej nieudanej; zajęty plik jednej gry
+  wstrzymywał pozostałe. `recover()` przechodzi przez wszystkie i zwraca pierwszy błąd.
+- **A-04:** pierwszy kontakt z wyłączonym serwerem trwał do 3 rund po 10 s na adres. Do pierwszej odpowiedzi w danym
+  uruchomieniu klient robi jedną rundę; potem ponawia jak dotąd.
 
 **Nie zmieniam:** formatu manifestu, API ani schematu bazy.
 

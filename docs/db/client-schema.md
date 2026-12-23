@@ -57,7 +57,8 @@ images(game_id TEXT, kind TEXT, sha256 BLOB,
        thumb_rel TEXT NULL,                                         -- miniatura 360×540 (okładka) / 360 px (logo), generowana lokalnie w es-imgdec
        reported INTEGER DEFAULT 0, fetched_at, PK(game_id, kind)) WITHOUT ROWID   IDX(reported)
 settings(key TEXT PK, value TEXT) WITHOUT ROWID        -- updates.check_interval, updates.apply_policy, profile,
-                                                       -- media.fallback (pobieranie bez serwera), media.backgrounds_4k, ui.*
+                                                       -- media.fallback (pobieranie bez serwera), media.backgrounds_4k, ui.*,
+                                                       -- launch_task:<gra> (wariant), offline_game:<gra> (start bez serwera)
 update_schedule(id INTEGER PK CHECK(id=1), next_check_at INTEGER, last_result TEXT)
 client_update(id INTEGER PK CHECK(id=1), installed_version TEXT, pending_version TEXT NULL,
               state TEXT, backup_rel TEXT NULL, updated_at)            -- ADR 0015
