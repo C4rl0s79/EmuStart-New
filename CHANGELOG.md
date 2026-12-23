@@ -5,6 +5,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-7h — dekoder obrazów startuje pewnie w kilku procesach naraz
+
+- Przyczyna niestabilnego testu w CI (#208, #210): kilka procesów naraz zakładało ten sam profil AppContainer.
+- Profil i uprawnienia pliku przygotowuje jeden proces naraz, a istniejący profil nie jest zakładany ponownie.
+- Nie obejmuje: zmian w samej izolacji dekodera.
+
 ### Plan: 7-7g — nowy układ ustawień i karty gry
 
 Decyzja użytkownika 2026-12-23 po obejrzeniu projektu: opcje nie mieszczą się na ekranie TV, litery i przyciski są za duże.

@@ -21,6 +21,7 @@
 #define NOMINMAX
 #endif
 #include <aclapi.h>
+#include <combaseapi.h>
 #include <sddl.h>
 #include <userenv.h>
 #include <windows.h>
@@ -69,10 +70,54 @@ private:
     HANDLE h_ = nullptr;
 };
 
+// Profil i uprawnienia przygotowuje jeden proces naraz: równoległe CreateAppContainerProfile (także dla
+// istniejącego profilu) psuło start es-imgdec w pozostałych (7-7h, 43 błędy na 96 uruchomień po cztery
+// naraz).
+class SetupLock {
+public:
+    SetupLock() : mutex_(CreateMutexW(nullptr, FALSE, L"Local\\EmuStart.imgdec.setup")) {
+        const DWORD got = mutex_ ? WaitForSingleObject(mutex_.get(), 10'000) : WAIT_FAILED;
+        owned_ = got == WAIT_OBJECT_0 || got == WAIT_ABANDONED;
+    }
+    SetupLock(const SetupLock&) = delete;
+    SetupLock& operator=(const SetupLock&) = delete;
+    SetupLock(SetupLock&&) = delete;
+    SetupLock& operator=(SetupLock&&) = delete;
+    ~SetupLock() {
+        if (owned_) {
+            ReleaseMutex(mutex_.get());
+        }
+    }
+
+private:
+    Handle mutex_;
+    bool owned_ = false;
+};
+
+bool profile_exists(PSID sid) {
+    LPWSTR text = nullptr;
+    if (ConvertSidToStringSidW(sid, &text) == 0) {
+        return false;
+    }
+    PWSTR folder = nullptr;
+    const bool found = SUCCEEDED(GetAppContainerFolderPath(text, &folder));
+    CoTaskMemFree(folder);
+    LocalFree(text);
+    return found;
+}
+
 // SID profilu AppContainer (tworzony przy pierwszym użyciu, potem odczytywany).
 struct ContainerSid {
     PSID sid = nullptr;
     ContainerSid() {
+        const SetupLock lock;
+        if (SUCCEEDED(DeriveAppContainerSidFromAppContainerName(kProfile, &sid)) && profile_exists(sid)) {
+            return;
+        }
+        if (sid != nullptr) {
+            FreeSid(sid);
+            sid = nullptr;
+        }
         HRESULT hr = CreateAppContainerProfile(kProfile, L"EmuStart imgdec",
                                                L"Dekoder grafik EmuStart bez sieci", nullptr, 0, &sid);
         if (hr == HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS)) {
@@ -156,6 +201,7 @@ void ensure_access(const std::filesystem::path& exe) {
     if (!done.insert(exe).second) {
         return;
     }
+    const SetupLock setup;
     grant_app_packages(exe);
     std::error_code ec;
     for (const auto& e : std::filesystem::directory_iterator(exe.parent_path(), ec)) {
