@@ -512,6 +512,7 @@ std::expected<SeriesFound, ArtFail> find_series(const IgdbQuery& query,
     for (std::size_t i = 0; i < by_title.size(); i += kSearches) {
         std::string body;
         for (std::size_t k = i; k < std::min(by_title.size(), i + kSearches); ++k) {
+            // sql-lint-allow: zapytanie do IGDB; tytuł bez cudzysłowów z phrase
             body += concat({"query games \"", std::to_string(k), "\" { search \"", phrase(by_title[k]->title),
                             "\"; fields ", kGameFields, "; limit 50; };\n"});
         }
