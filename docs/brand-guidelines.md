@@ -155,3 +155,12 @@ Tekst i logo nakładamy zawsze w HTML/QML (Bungee, Press Start 2P), nigdy przez 
 Tło ekranów bez własnej grafiki (2026-12-23): `assets/brand/hall-backdrop.jpg`, prompt z szablonu, seed 7102, [SCENA] = `long row of
 cabinets receding into the distance seen from a low angle, reflections on a polished dark floor, wide dark empty space
 in the center`. Rozmyte (Gauss 7 px) i przyciemnione, więc zmyślonych napisów modelu nie da się przeczytać.
+
+Ilustracje platform bez logo (2026-12-23): `assets/brand/platform-gog.png` i `platform-all.png`, 1152 × 896, seed 8101, tło wycięte,
+zmyślone napisy zasłonięte. Prompt = [PRZEDMIOT] + `, single centered object, whole object visible with margin around it, isolated on a pure
+solid black background, product render, painted deep pine green and moss green with warm golden trim, screen glowing with warm firefly yellow
+light, soft rim light, cinematic, high detail, unbranded`.
+- GOG: `retro 1990s desktop gaming computer with a beige-green tower, CRT monitor, keyboard and joystick`
+- Wszystkie: `group of three classic video game machines side by side, an arcade cabinet, a home console with gamepad and a CRT computer`
+- Serie (seed 8102, wejdzie z widokiem serii): `row of four matching video game boxes standing on a small shelf like a book series, blank covers in
+  green and gold, a gamepad leaning in front`

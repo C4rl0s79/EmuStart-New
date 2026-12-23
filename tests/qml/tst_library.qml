@@ -358,8 +358,20 @@ TestCase {
         var page = screen().item
         compare(page.systems.count, AppState.sources.count)
         compare(page.systems.currentIndex, 0)
+        // 7-7k: „Wszystkie” i GOG mają własne ilustracje.
+        var picture = findChild(page.systems.currentItem, "platformLogo")
+        compare(picture.source.toString(), "qrc:/emustart/platform-all.png")
+        tryCompare(picture, "status", Image.Ready)
         key(Qt.Key_Right)
         compare(AppState.sources.keyAt(page.systems.currentIndex), "src:gog")
+        picture = findChild(page.systems.currentItem, "platformLogo")
+        compare(picture.source.toString(), "qrc:/emustart/platform-gog.png")
+        tryCompare(picture, "status", Image.Ready)
+        if (Samples.shotDir() !== "") {
+            win.width = 1920; win.height = 1080
+            wait(500)
+            grabImage(win.contentItem).save(Samples.shotDir() + "/platformy_gog.png")
+        }
         page.systems.currentIndex = AppState.sources.rowOf("sys:snes")
         compare(findChild(page.systems.currentItem, "platformLogo").source.toString(), "image://es/" + "e".repeat(64))
         var info = findChild(page, "platformInfo")

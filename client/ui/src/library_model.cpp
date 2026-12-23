@@ -428,7 +428,10 @@ QVariant SourcesModel::data(const QModelIndex& index, int role) const {
         case LogoRole: {
             const QString logo = logos_.value(e.key);
             if (logo.isEmpty()) {
-                return QString();
+                // Własne ilustracje (7-7k): „Wszystkie” i GOG nie mają logo w zestawach.
+                return e.key.isEmpty()                      ? QStringLiteral("qrc:/emustart/platform-all.png")
+                       : e.key == QStringLiteral("src:gog") ? QStringLiteral("qrc:/emustart/platform-gog.png")
+                                                            : QString();
             }
             const bool own = logo.contains(u'.');  // plik gracza; inaczej SHA-256 w lokalnej kopii
             return own ? QUrl::fromLocalFile(logo).toString() : QStringLiteral("image://es/") + logo;
