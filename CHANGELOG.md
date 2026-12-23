@@ -5,14 +5,33 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
-### Plan: 7-15 — program dla różnych komputerów i graczy (propozycja, czeka na akceptację)
+### Plan: 7-16 — RetroAchievements (propozycja, czeka na akceptację)
+
+Pytanie użytkownika 2026-12-24. Etap 0 (D3) odłożył je poza 1.0, w nowym programie nie ma nic poza usuwaniem kluczy `cheevos_*` z ustawień.
+
+- Sprawdzone w EmustartNXT (`api.py` ra_login, `profiles.py`, `ingame.py` apply_cheevos): logowanie w programie, hasło idzie tylko do
+  retroachievements.org, zapisany jest token; konto osobno dla gracza; przed grą program wpisuje je do RetroArch, DuckStation i PCSX2;
+  tryb hardcore jako przełącznik; przejęcie konta zalogowanego już w emulatorze.
+- Zakres: to samo w nowym kliencie, dodatkowo Dolphin. Token w `keys.bin` klienta, nigdy na serwerze ani w logach, usuwany z ustawień
+  emulatora po grze. Wylogowanie. Ekran w ustawieniach, pulpit i TV.
+- Hardcore domyślnie wyłączony, bo blokuje wczytywanie stanów; po włączeniu menu gry nie pokazuje „Wczytaj stan”.
+- Do sprawdzenia przed kodem: aktualne zasady i API serwisu, zachowanie tłumaczeń i wersji regionalnych, zapis tokenu w Dolphin.
+- Nie obejmuje: listy osiągnięć gry w oknie EmuStart i kont kilku graczy naraz.
+
+### Plan: 7-15 — program dla różnych komputerów i graczy (zaakceptowany 2026-12-24 ze zmianą użytkownika)
 
 Uwaga użytkownika 2026-12-24: program nie może być dopasowany do jednej konfiguracji. Przegląd kodu nie znalazł ścieżek, adresów, nazwisk
 ani modeli sprzętu z jednej instalacji. Zostały założenia w wartościach domyślnych.
 
-- (1) Języki i regiony: domyślnie z języka i kraju Windows danego gracza, zmiana w ustawieniach klienta (pulpit i TV). Jedna lista decyduje o wersji
-  ROM-u, zaznaczonym języku instalacji GOG, języku opisu i regionie okładki. Dziś: `UserEmuPrefs` ma stałe Europe/World/USA/Japan i pl/en
-  bez ekranu w kliencie, instalacja GOG zaznacza angielski, opisy GOG są tylko pl/en, Libretro ma własną kolejność regionów.
+- (1a) Wersja gry emulowanej, decyzja użytkownika 2026-12-24: domyślna kolejność USA, Europa, Japonia, taka sama dla każdego gracza
+  i niezależna od kraju w Windows. Wydania „World” stoją zaraz za USA. Ta sama kolejność dla okładek Libretro (dziś własna). Zmienia
+  ADR 0021 (było Europe, World, USA, Japan).
+- (1b) Gdy domyślna wersja nie ma języka, który gracz zna, a jest tłumaczenie fanowskie (`T-En` itp.) na taki język, klient pyta przed
+  pierwszą instalacją albo uruchomieniem: oryginał (np. po japońsku) czy z tłumaczeniem. Wybór zapisuje się na koncie, więc pytanie pada
+  raz; zmiana dalej w „Więcej…”, „Wersja gry”. Reguła patrzy na języki, nie na listę tytułów ani samą Japonię.
+- (1c) Języki gracza: domyślnie z Windows i angielski na końcu, zapisane na koncie, zmiana w ustawieniach klienta (pulpit i TV) razem
+  z kolejnością regionów. Decydują o zaznaczonym języku instalacji GOG, języku opisu i pytaniu z (1b). Dziś stałe pl/en bez ekranu,
+  instalacja GOG zaznacza angielski, opisy GOG są tylko pl/en.
 - (2) Pierwsze uruchomienie serwera: wybór adresu sieciowego i portu w panelu. Dziś nasłuch `127.0.0.1:8443`, zmiana tylko w pliku.
 - (3) Pady: plan 6b-22; do tego podpowiedzi z nazwami przycisków podłączonego pada (Xbox, PlayStation, Nintendo).
 - (4) Interfejs w innych językach: osobna decyzja, bo obejmuje wszystkie teksty klienta i panelu.
