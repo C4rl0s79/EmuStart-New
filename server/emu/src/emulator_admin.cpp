@@ -218,7 +218,8 @@ app::AdminResult<api::AdminBios> EmulatorAdmin::bios() {
     }
     for (const BiosItem& x : *items) {
         api::AdminBiosItem i;
-        i.path = x.file.path;
+        i.path = x.size ? common::utf8_of(x.source) : x.file.path;
+        std::ranges::replace(i.path, '\\', '/');
         i.required = x.file.required;
         i.used_by = x.used_by;
         if (x.size) {

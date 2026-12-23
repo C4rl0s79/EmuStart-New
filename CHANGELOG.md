@@ -5,6 +5,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 6b-15 — BIOS-y w dowolnym podfolderze i pobieranie RetroArcha (2026-12-23)
+
+Zgłoszenie użytkownika: panel nie widzi BIOS-ów PS2 leżących w `system\ps2_bios`; RetroArch: „odpowiedź za duża”.
+
+- BIOS PS2 jest rozpoznawany po zawartości (wpis `RESET` w ROMDIR, 4–8 MiB) w całym folderze, do 4 poziomów. Razem z nim
+  idą pliki o tej samej nazwie (`.nvm`, `.mec`…). `pcsx2/bios` ma nadal pierwszeństwo; klient dostaje ten sam układ co dotąd.
+- Pozostałe pliki z `.info`: gdy brak ich pod podaną ścieżką, szukane są po nazwie, ale tylko ze zgodną sumą MD5.
+- Panel pokazuje miejsce, w którym plik naprawdę leży.
+- `PublicHttpsClient`: odpowiedź na HEAD nie ma treści, więc `Content-Length` nie podlega limitowi i nie jest wyczekiwana.
+  Dotyczyło RetroArcha i wszystkich rdzeni (wersja z daty pliku na buildbocie).
+- Bez zmian: API, baza, format pakietu, klient.
+
 ### Plan: audyt całego repozytorium (2026-12-23)
 
 Pełny przegląd po Etapie 6, raport w `docs/security/AUDYT-2026-12-23.md`. Potwierdzone błędy naprawiane u źródła, większe

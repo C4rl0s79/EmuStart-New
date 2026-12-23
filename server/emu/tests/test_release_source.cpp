@@ -1,8 +1,10 @@
 #include "es/crypto/hash.hpp"
 #include "es/crypto/hex.hpp"
+#include "es/net/public_https.hpp"
 #include "es/srv/emu/catalogs.hpp"
 #include "es/srv/emu/emu_check.hpp"
 #include "es/srv/emu/release_source.hpp"
+#include "es/srv/emu/release_verifier.hpp"
 #include "es/srv/infra/migrations.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -202,4 +204,28 @@ TEST_CASE(
 
     std::error_code ec;
     fs::remove_all(dir, ec);
+}
+
+// Prawdziwi wydawcy (atrapy nie wykryły, że HEAD z dużym `Content-Length` jest odrzucany); poza CI.
+TEST_CASE("6b-15: najnowsze wydanie kazdego emulatora i rdzenia z prawdziwej sieci", "[.live]") {
+    const fs::path data(ES_SERVER_DATA_DIR);
+    const auto systems = load_systems_file(data / "systems.json").value();
+    const auto catalog = load_emulators_dir(data, systems).value();
+    es::net::PublicHttpsOptions o;
+    for (const std::string_view h : emu_allowed_hosts()) {
+        o.allowed_hosts.emplace_back(h);
+    }
+    es::net::PublicHttpsClient client(std::move(o));
+    EmuNet net;
+    net.send = [&](const es::net::PublicRequest& r) { return client.send(r); };
+    for (const EmulatorDef& e : catalog.emulators) {
+        const auto r = latest_release(net, &e, {});
+        INFO(e.id << ": " << (r ? r->version : r.error()));
+        CHECK(r.has_value());
+    }
+    for (const CoreDef& c : catalog.cores) {
+        const auto r = latest_release(net, nullptr, c.name);
+        INFO(c.name << ": " << (r ? r->version : r.error()));
+        CHECK(r.has_value());
+    }
 }

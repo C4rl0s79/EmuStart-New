@@ -355,6 +355,7 @@ NetResult<http::response<Body>> hop(Shared& s, const PublicHttpsOptions& o, cons
         }
         http::response_parser<Body> parser;
         parser.body_limit(limit);
+        parser.skip(req.method() == http::verb::head);  // `Content-Length` bez treści
         if (auto ready = prepare(parser); !ready) {
             return std::unexpected(std::move(ready.error()));
         }
