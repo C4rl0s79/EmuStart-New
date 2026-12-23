@@ -5,6 +5,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-7c — BIOS-y nie są grami
+
+Zgłoszenie użytkownika. Sprawdzone: stary EmuStart zawsze ukrywał BIOS-y automatów (przeniesione w 6b-10c), a BIOS-y konsol przełącznikiem
+„programy”; nowa wersja stosowała te grupy tylko przy wyborze wariantu, nie na liście gier.
+
+- Pliki z `[BIOS]` albo `(BIOS)` w nazwie nie trafiają do biblioteki; dotychczasowe wpisy znikają przy najbliższym skanie ROM-ów.
+- Pliki zostają na dysku, a BIOS-y dla emulatorów nadal pochodzą z osobnego folderu.
+- Nie obejmuje: przełączników dla dem, bet, prototypów, programów i pirackich kopii (czeka na decyzję o ustawieniach domyślnych).
+
 ### Plan: 7-7b — mniejsze przyciski i więcej miejsca na grafiki
 
 Zgłoszenie użytkownika ze zrzutem: przyciski i lista tytułów zajmowały ponad pół okna grafik.
