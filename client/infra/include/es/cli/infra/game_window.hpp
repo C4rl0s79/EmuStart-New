@@ -9,7 +9,10 @@
 
 namespace es::cli::infra {
 
-// Przyciski wszystkich padów XInput razem (maska `XINPUT_GAMEPAD_*`).
+// Home (Guide, logo Xbox): brak w oficjalnym nagłówku XInput, wartość jak w SDL i RetroArchu.
+inline constexpr std::uint16_t kPadHome = 0x0400;
+
+// Przyciski wszystkich padów XInput razem (maska `XINPUT_GAMEPAD_*` i `kPadHome`).
 [[nodiscard]] std::uint16_t xinput_buttons();
 
 using ProcessIds = std::vector<std::uint32_t>;
@@ -26,5 +29,9 @@ void close_windows(const ProcessIds& pids);
 [[nodiscard]] bool known_key(std::string_view name);
 void send_keys(std::string_view combo);
 void key_state(std::string_view combo, bool down);
+
+// Polecenie do działającego RetroArcha (`network_cmd_enable`), tylko na tym komputerze.
+inline constexpr std::uint16_t kRetroarchPort = 55355;
+void retroarch_command(std::string_view command);
 
 }  // namespace es::cli::infra

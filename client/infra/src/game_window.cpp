@@ -72,6 +72,18 @@ void send(const std::vector<WORD>& keys, bool down) {
     }
 }
 
+// Oficjalne `XInputGetState` pomija Home. Pełny stan oddaje funkcja nr 100 tej samej biblioteki (używają jej
+// SDL i RetroArch); bez niej działa wszystko poza Home.
+DWORD pad_state(DWORD slot, XINPUT_STATE* state) {
+    using GetState = DWORD(WINAPI*)(DWORD, XINPUT_STATE*);
+    static GetState get = [] {
+        HMODULE dll = LoadLibraryExW(L"xinput1_4.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        FARPROC full = dll != nullptr ? GetProcAddress(dll, MAKEINTRESOURCEA(100)) : nullptr;
+        return full != nullptr ? reinterpret_cast<GetState>(full) : &XInputGetState;
+    }();
+    return get(slot, state);
+}
+
 bool owned_by(HWND window, const ProcessIds& pids) {
     DWORD pid = 0;
     GetWindowThreadProcessId(window, &pid);
@@ -118,7 +130,7 @@ std::uint16_t xinput_buttons() {
             continue;
         }
         XINPUT_STATE state{};
-        if (XInputGetState(i, &state) == ERROR_SUCCESS) {
+        if (pad_state(i, &state) == ERROR_SUCCESS) {
             all = static_cast<WORD>(all | state.Gamepad.wButtons);
         } else {
             retry.at(i) = now + std::chrono::seconds(2);

@@ -613,8 +613,7 @@ ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtim
         stage("Gra uruchomiona");
     }
     GameShortcuts shortcuts(emu_keys(spec->family, spec->working_dir), menu_);
-    auto played = run(runtime.game_id, spec->executable, args, spec->working_dir,
-                      retroarch ? nullptr : &shortcuts);  // RetroArch ma skróty we własnych ustawieniach
+    auto played = run(runtime.game_id, spec->executable, args, spec->working_dir, &shortcuts);
     // Nieudane przywrócenie zostaje w dzienniku i jest ponawiane przy następnym starcie.
     [[maybe_unused]] const auto restored = end_emu_session(root);
     if (retroarch) {
