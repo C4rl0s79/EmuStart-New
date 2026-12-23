@@ -19,6 +19,7 @@ Item {
         when: windowShown
 
         function cleanup() {
+            host.width = 1280
             AppState.setSetting("profile", "desktop")
             AppState.setSetting("updates.check_interval", "daily")
             AppState.setSetting("updates.apply_policy", "ask")
@@ -54,7 +55,23 @@ Item {
             compare(AppState.settings.logoSize, "medium")
             keyClick(Qt.Key_Right)
             compare(AppState.settings.logoSize, "large")
+            // Przyciski zawinięte do drugiej linii: „w dół” idzie do przycisku poniżej, a nie do sąsiada obok.
+            keyClick(Qt.Key_Down)
+            compare(page.current, 5)
+            host.width = 900
+            var systems = findChild(page, "systems"), exit = findChild(page, "exit")
+            tryVerify(function () { return exit.y > systems.y })
+            keyClick(Qt.Key_Down)
+            verify(page.current > 5)
+            var below = findChild(page, ["systems", "artSources", "checkNow", "reconnect", "exit"][page.current - 5])
+            compare(below.x, systems.x)
+            verify(below.y > systems.y)
+            keyClick(Qt.Key_Up)
+            compare(page.current, 5)
+            keyClick(Qt.Key_Up)
+            compare(page.current, 4)
             for (var d = 0; d < 7; ++d) keyClick(Qt.Key_Down)
+            for (d = 0; d < 7; ++d) keyClick(Qt.Key_Right)
             compare(page.current, 9)              // TV bez wyboru folderów; „Wyjdź” po „Połącz od nowa” = ostatnia pozycja, bez wyjścia poza listę
             spy.target = page; spy.signalName = "closed"; spy.clear()
             keyClick(Qt.Key_Escape)
@@ -65,7 +82,8 @@ Item {
             var page = createTemporaryObject(settingsC, host)
             tryVerify(function () { return page.activeFocus })
             spy.target = page; spy.signalName = "closed"; spy.clear()
-            for (var i = 0; i < page.count - 2; ++i) keyClick(Qt.Key_Down)
+            for (var i = 0; i < page.options.length; ++i) keyClick(Qt.Key_Down)
+            while (page.current < page.count - 2) keyClick(Qt.Key_Right)
             keyClick(Qt.Key_Return)
             compare(spy.count, 1)
             compare(AppState.phase, "enroll")
@@ -88,7 +106,8 @@ Item {
                                      keyPage: "https://example.test/klucz", ready: false, message: "", failed: false}])
             var page = createTemporaryObject(settingsC, host)
             tryVerify(function () { return page.activeFocus })
-            for (var i = 0; i < page.options.length + 1; ++i) keyClick(Qt.Key_Down)
+            for (var i = 0; i < page.options.length; ++i) keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Right)
             keyClick(Qt.Key_Return)
             verify(page.editingArt)
             tryVerify(function () { var k = findChild(page, "artKey0"); return k && k.activeFocus })

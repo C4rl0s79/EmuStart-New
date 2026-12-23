@@ -77,6 +77,8 @@ FocusScope {
     // Klawisze, których nie obsłużył przycisk ani siatka.
     Keys.onPressed: (event) => {
         var a = Input.action(event)
+        var from = a === "up" || a === "down" ? Input.focused(controls()) : null
+        var next = from ? Input.vertical(controls(), from, a === "down") : null
         if (a === "back" && term.activeFocus && (event.key === Qt.Key_Backspace || art.count > 0)) {
             if (event.key !== Qt.Key_Backspace) grid.forceActiveFocus()  // Backspace w pustym polu nie zamyka okna
         } else if (a === "back" && optionsOpen) setOptions(false)
@@ -86,9 +88,11 @@ FocusScope {
         else if (a === "zoomOut") resize(1 / 1.25)
         else if (a === "zoomIn") resize(1.25)
         else if (a === "options" && AppState.tv) setOptions(!optionsOpen)
+        else if (next) next.forceActiveFocus()
         else if (a === "down" && art.count > 0) { grid.currentIndex = Math.max(0, grid.currentIndex); grid.forceActiveFocus() }
-        else if (a === "right" || a === "down") move(1)
-        else if (a === "left" || a === "up") move(-1)
+        else if (a === "right") move(1)
+        else if (a === "left") move(-1)
+        else if (a === "up" || a === "down") { if (!from) move(1) }
         else if (a === "accept" && term.activeFocus) searchNow()
         else return
         event.accepted = true

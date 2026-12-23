@@ -53,10 +53,18 @@ function(es_add_library name)
   endif()
 endfunction()
 
+# Ikona EmuStart w pliku programu.
+function(es_app_icon target)
+  if(WIN32)
+    target_sources(${target} PRIVATE "${PROJECT_SOURCE_DIR}/assets/brand/emustart.rc")
+  endif()
+endfunction()
+
 # es_add_executable(<nazwa> SOURCES ... [LINK ...])
 function(es_add_executable name)
   cmake_parse_arguments(ARG "" "" "SOURCES;LINK" ${ARGN})
   add_executable(${name} ${ARG_SOURCES})
+  es_app_icon(${name})
   target_link_libraries(${name} PRIVATE ${ARG_LINK})
   target_compile_features(${name} PRIVATE cxx_std_23)
   es_target_defaults(${name})

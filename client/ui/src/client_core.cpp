@@ -1105,13 +1105,14 @@ void ClientCore::runJob(
     }
     cancel_ = false;
     auto last = std::chrono::steady_clock::time_point{};
+    QString current = title;  // nazwa etapu zostaje przy liczbach tego etapu
     app::InstallOptions o;
     o.cancel = [this] { return cancel_.load(); };
     o.progress = [&](std::uint64_t done, std::uint64_t total) {
         const auto now = std::chrono::steady_clock::now();
         if (now - last >= std::chrono::milliseconds(250) || done == total) {
             last = now;
-            emit jobProgress(title, static_cast<double>(done), static_cast<double>(total),
+            emit jobProgress(current, static_cast<double>(done), static_cast<double>(total),
                              QStringLiteral("bytes"));
         }
     };
@@ -1119,8 +1120,10 @@ void ClientCore::runJob(
     o.notice = [&notes](const std::string& text) {
         notes += (notes.isEmpty() ? QString() : QStringLiteral(" ")) + QString::fromUtf8(text.c_str());
     };
-    o.stage = [this](const std::string& name) {
-        emit jobProgress(QString::fromUtf8(name.c_str()), 0, 0, QStringLiteral("bytes"));
+    o.stage = [&](const std::string& name) {
+        current = QString::fromUtf8(name.c_str());
+        last = {};
+        emit jobProgress(current, 0, 0, QStringLiteral("bytes"));
     };
     emit jobProgress(title, 0, 0, QStringLiteral("bytes"));
     const auto r = op(*v, o);

@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -45,7 +46,9 @@ private:
     void* handle_ = nullptr;
 };
 
-[[nodiscard]] FileResult<crypto::Sha256Digest> sha256_file(const std::filesystem::path& file);
+// `step` dostaje liczbę bajtów każdego odczytu; `false` przerywa (wynik: błąd).
+[[nodiscard]] FileResult<crypto::Sha256Digest> sha256_file(
+    const std::filesystem::path& file, const std::function<bool(std::uint64_t bytes)>& step = {});
 
 // Manifest instalacji (kanoniczne bajty) pod `<root>/data/manifests/<sha256>.json`; zapis przez własny plik
 // tymczasowy z `FlushFileBuffers`; odczyt odrzuca plik większy niż `max_bytes` przed wczytaniem.

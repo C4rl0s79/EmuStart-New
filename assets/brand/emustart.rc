@@ -1,0 +1,2 @@
+// Program icon rendered from emustart-app-icon.svg. Qt also uses IDI_ICON1 for windows and the taskbar.
+IDI_ICON1 ICON "emustart.ico"

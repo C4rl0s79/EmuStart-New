@@ -50,6 +50,17 @@ FocusScope {
     onEditingArtChanged: if (!editingArt) forceActiveFocus()
     onChoosingSystemsChanged: if (!choosingSystems) forceActiveFocus()
 
+    function vertical(down) {
+        if (current < options.length) {
+            current = Math.max(0, current + (down ? 1 : -1))
+            return
+        }
+        var items = buttons.map(function (b, i) { return buttonsRepeater.itemAt(i) })
+        var next = Input.vertical(items, items[current - options.length], down)
+        if (next) current = options.length + items.indexOf(next)
+        else if (!down) current = options.length - 1
+    }
+
     function reconnect() { page.closed(); AppState.startEnroll() }
 
     function valueIndex(row) {
@@ -69,8 +80,8 @@ FocusScope {
 
     Keys.onPressed: (event) => {
         switch (Input.action(event)) {
-        case "up": current = Math.max(0, current - 1); break
-        case "down": current = Math.min(count - 1, current + 1); break
+        case "up": vertical(false); break
+        case "down": vertical(true); break
         case "left":
             if (current < options.length) cycle(current, -1)
             else current = Math.max(options.length, current - 1)
@@ -141,6 +152,7 @@ FocusScope {
             width: parent.width
             spacing: page.size
             Repeater {
+                id: buttonsRepeater
                 model: page.buttons
                 ActionButton {
                     required property int index
