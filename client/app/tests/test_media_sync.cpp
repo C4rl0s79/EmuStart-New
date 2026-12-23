@@ -8,6 +8,7 @@
 #include "es/srv/infra/library_store.hpp"
 #include "es/srv/infra/media_store.hpp"
 
+#include <chrono>
 #include <fstream>
 #include <iterator>
 
@@ -156,20 +157,23 @@ TEST_CASE("MediaSync: plan i fetch porcjami daja to samo co sync", "[fast][clien
 
 TEST_CASE("MediaSync: limit serwera konczy porcje przed odrzucona grafika, bez pomijania",
           "[fast][client][media]") {
-    Fixture f;
+    // Zegar serwera stoi: zmiana minuty w trakcie zerowałaby limit i podwajała liczbę zapytań (CI z ASan: 60
+    // s).
+    const auto start = std::chrono::duration_cast<std::chrono::milliseconds>(
+                           std::chrono::system_clock::now().time_since_epoch())
+                           .count();
+    Fixture f([start] { return start; });
     app::Session session(enrolled(f), quick());
     es::db::Database cdb = infra::open_client_db(f.dir.path / "client.sqlite").value();
     app::MediaSync sync(session, cdb, f.dir.path / "client-images");
-    // Nieznana grafika (404) też liczy się do limitu 600 na minutę; 1201 zapytań przekracza go także wtedy,
-    // gdy w trakcie testu zmieni się minuta.
+    // Nieznana grafika (404) też liczy się do limitu 600 na minutę.
     api::MediaPlanItem item;
     item.game_id = "gog:7";
     item.kind = api::MediaKind::cover;
     item.sha256 = std::string(64, 'a');
-    const std::vector<api::MediaPlanItem> items(1201, item);
+    const std::vector<api::MediaPlanItem> items(602, item);
     const auto b = sync.fetch(items).value();
     CHECK(b.limited);
-    CHECK(b.done >= 600);
-    CHECK(b.done < items.size());
+    CHECK(b.done == 600);
     CHECK(b.reported == 0);
 }

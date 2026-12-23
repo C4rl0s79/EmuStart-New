@@ -12,6 +12,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <filesystem>
+#include <functional>
 #include <random>
 #include <string>
 
@@ -51,7 +52,7 @@ struct Fixture {
     std::unique_ptr<es::srv::main::Server> server;
     std::optional<ipc::PipeClient> admin;
 
-    Fixture() {
+    explicit Fixture(std::function<std::int64_t()> now = {}) {
         es::srv::main::ServerConfig cfg;
         cfg.data_dir = dir.path / "server";
         cfg.hosts = {"127.0.0.1"};
@@ -59,6 +60,7 @@ struct Fixture {
         es::srv::main::ServerOptions o;
         o.test_hashing = true;
         o.schedule_maintenance = false;  // fikstura pisze do magazynu poza zadaniami (5c-31)
+        o.now = std::move(now);          // puste = zegar systemowy
         o.admin_pipe = pipe;
         o.admin_console_session = ipc::current_process_session;
         auto started = es::srv::main::Server::start(cfg, o);
