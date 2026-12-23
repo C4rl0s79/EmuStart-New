@@ -4,6 +4,7 @@
 // indeksach (bez kopiowania wierszy), panel źródeł i systemów z liczbą gier. Ten sam model dla pulpitu i TV.
 
 #include "es/api/dto.hpp"
+#include "es/ui/group_tree.hpp"
 
 #include <QAbstractListModel>
 #include <QObject>
@@ -15,6 +16,7 @@
 
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -24,7 +26,7 @@ class LibraryModel : public QAbstractListModel {
     Q_OBJECT
     QML_ELEMENT
     QML_UNCREATABLE("dostępny przez AppState.library")
-    // "" = wszystkie; "src:gog", "src:steam"; "sys:<system_id>".
+    // "" = wszystkie; "src:gog", "src:steam"; "sys:<system_id>"; "grp:series", "grp:collections" (7-7b).
     Q_PROPERTY(QString filter READ filter WRITE setFilter NOTIFY filterChanged)
     Q_PROPERTY(QString search READ search WRITE setSearch NOTIFY searchChanged)
     Q_PROPERTY(int count READ count NOTIFY countChanged)
@@ -34,6 +36,8 @@ class LibraryModel : public QAbstractListModel {
     Q_PROPERTY(QString decade READ decade WRITE setDecade NOTIFY filtersChanged)
     Q_PROPERTY(QString players READ players WRITE setPlayers NOTIFY filtersChanged)
     Q_PROPERTY(int activeFilters READ activeFilters NOTIFY filtersChanged)
+    // Otwarta seria albo kolekcja ze wszystkimi poziomami („Świat › Seria”); "" = nie w grupie.
+    Q_PROPERTY(QString crumbs READ crumbs NOTIFY crumbsChanged)
 
 public:
     enum Role {
@@ -44,12 +48,26 @@ public:
         YearRole,
         CoverRole,
         HeroRole,
-        LogoRole
+        LogoRole,
+        GroupRole  // kafel serii albo kolekcji; false = gra
     };
 
     explicit LibraryModel(QObject* parent = nullptr);
 
     void setItems(std::vector<api::LibraryItem> items);
+    void setGroups(std::shared_ptr<const LibraryGroups> groups);
+    // Liczba kafli na najwyższym poziomie („grp:…”) bez ukrytych systemów i rodzajów gier.
+    [[nodiscard]] int groupCount(const QString& key) const;
+    // Wejście w kafel grupy; false = wiersz jest grą.
+    Q_INVOKABLE bool enter(int row);
+    // Poziom wyżej: wiersz kafla, z którego wyszedł gracz; -1 = to już najwyższy poziom.
+    Q_INVOKABLE int leave();
+    // Wybór na karcie gry: {key, label, on}. Serie podobne do tytułu są pierwsze.
+    Q_INVOKABLE [[nodiscard]] QVariantList collectionChoices(const QString& gameId) const;
+    Q_INVOKABLE [[nodiscard]] QVariantList seriesChoices(const QString& gameId) const;
+    // Poprawka gracza: „auto” (brak), „none” (bez serii) albo „own”.
+    Q_INVOKABLE [[nodiscard]] QString seriesMode(const QString& gameId) const;
+    [[nodiscard]] QString crumbs() const;
     // Tło (hero) i logo: game_id → sha256 (hex) z lokalnej kopii.
     void setArt(std::map<std::string, std::string> hero, std::map<std::string, std::string> logo);
     [[nodiscard]] const std::vector<api::LibraryItem>& items() const noexcept { return items_; }
@@ -82,7 +100,7 @@ public:
     Q_INVOKABLE [[nodiscard]] QString facetLabel(const QString& name, const QString& key) const;
     [[nodiscard]] QString search() const { return search_; }
     void setSearch(const QString& search);
-    [[nodiscard]] int count() const { return static_cast<int>(visible_.size()); }
+    [[nodiscard]] int count() const { return static_cast<int>(tiles_.size() + visible_.size()); }
 
     // Wiersz gry o `game_id` w bieżącym widoku; -1 = niewidoczna.
     Q_INVOKABLE [[nodiscard]] int rowOf(const QString& gameId) const;
@@ -94,9 +112,18 @@ signals:
     void searchChanged();
     void countChanged();
     void filtersChanged();
+    void crumbsChanged();
 
 private:
-    void rebuild();
+    // `keep` = bez odświeżania widoku, gdy wynik jest ten sam (praca w tle).
+    void rebuild(bool keep = false);
+    void buildTrees();
+    void sortVisible(std::vector<int>& rows) const;
+    [[nodiscard]] const GroupTree* tree() const;
+    [[nodiscard]] GroupTree::Path path() const { return stack_.empty() ? GroupTree::Path{} : stack_.back(); }
+    // Pierwsza gra kafla, dla której `has` jest prawdą; -1 = żadna.
+    [[nodiscard]] int pick(const GroupTree::Tile& tile, const std::function<bool(int)>& has) const;
+    [[nodiscard]] QVariant tileData(const GroupTree::Tile& tile, int role) const;
     void setFacet(QString& field, const QString& value);
     // `skip` = filtr, którego wartości właśnie są liczone.
     [[nodiscard]] bool passes(std::size_t i, const QString& skip = {}) const;
@@ -105,6 +132,12 @@ private:
     std::vector<QStringList> genres_;  // klucze gatunków, równolegle do `items_`
     std::map<std::string, std::string> hero_;
     std::map<std::string, std::string> logo_;
+    std::shared_ptr<const LibraryGroups> groups_ = std::make_shared<const LibraryGroups>();
+    GroupTree series_;
+    GroupTree collections_;
+    std::vector<GroupTree::Path> stack_;  // otwarte kafle, ostatni = bieżący
+    std::vector<GroupTree::Tile> tiles_;  // wiersze przed grami
+    std::vector<char> members_;           // gry bieżącej grupy (dla `facet`); puste = widok bez grup
     std::vector<int> visible_;
     QString filter_;
     QString show_;
@@ -131,7 +164,7 @@ public:
     explicit SourcesModel(QObject* parent = nullptr);
 
     void rebuild(const std::vector<api::LibraryItem>& items, const QSet<QString>& hidden = {},
-                 std::uint32_t hidden_flags = 0);
+                 std::uint32_t hidden_flags = 0, int series = 0, int collections = 0);
     // Klucz pozycji → SHA-256 pliku logo (z „/kolor”) albo ścieżka własnego pliku gracza; brak wpisu = nazwa.
     void setLogos(QHash<QString, QString> logos);
 

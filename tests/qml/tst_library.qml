@@ -513,4 +513,119 @@ TestCase {
         win.width = 3840; win.height = 2160
         tryCompare(meta.font, "pixelSize", 48)  // bez górnego limitu na 4K
     }
+
+    // 7-7b: serie i kolekcje samym padem; B cofa o poziom na kafel, z którego wszedł gracz.
+    function test_tv_series_levels_with_pad() {
+        Samples.showGroups(true)
+        AppState.tv = true
+        tryVerify(function () { return screen().item.flow !== undefined })
+        win.width = 1920; win.height = 1080
+        compare(AppState.sources.keyAt(1), "grp:series")
+        compare(AppState.sources.keyAt(2), "grp:collections")
+        key(Qt.Key_PageDown)
+        var page = screen().item
+        var lib = AppState.library
+        compare(lib.count, 2)  // „Gra SNES”, „Kraina”
+        compare(page.current.title, "Gra SNES")
+        compare(page.current.system, "3 gry")
+        key(Qt.Key_Right)
+        compare(page.current.title, "Kraina")
+        compare(page.current.system, "30 gier")
+        if (Samples.shotDir() !== "") { wait(700); grabImage(win.contentItem).save(Samples.shotDir() + "/tv_serie.png") }
+        key(Qt.Key_Return)
+        compare(lib.crumbs, "Kraina")
+        compare(lib.count, 2)
+        key(Qt.Key_Right)
+        key(Qt.Key_Return)
+        compare(lib.crumbs, "Kraina › Saga Morza")
+        compare(lib.count, 15)
+        compare(page.current.title, "Gra GOG 30")  // najstarsza pierwsza
+        if (Samples.shotDir() !== "") { wait(700); grabImage(win.contentItem).save(Samples.shotDir() + "/tv_seria.png") }
+        key(Qt.Key_Right)
+        key(Qt.Key_Return)  // szczegóły i powrót na tę samą grę w tej samej serii
+        tryVerify(function () { return win.details !== null })
+        win.details = null
+        tryVerify(function () { return screen().item.flow !== undefined })
+        page = screen().item
+        compare(lib.crumbs, "Kraina › Saga Morza")
+        compare(page.current.title, "Gra GOG 29")
+        key(Qt.Key_Escape)
+        compare(page.current.title, "Saga Morza")
+        key(Qt.Key_Escape)
+        compare(page.current.title, "Kraina")
+        compare(lib.crumbs, "")
+        key(Qt.Key_Escape)
+        tryVerify(function () { return screen().item.systems !== undefined })
+        compare(findChild(screen().item, "platformInfo").text, "serie: 2")
+        if (Samples.shotDir() !== "") { wait(700); grabImage(win.contentItem).save(Samples.shotDir() + "/tv_platforma_serie.png") }
+        win.platformsOpen = false
+        Samples.showGroups(false)
+        compare(AppState.sources.keyAt(1), "src:gog")
+        compare(lib.filter, "")
+    }
+
+    function test_desktop_series_and_search() {
+        Samples.showGroups(true)
+        var page = screen().item
+        var lib = AppState.library
+        page.sidebar.currentIndex = AppState.sources.rowOf("grp:series")
+        page.grid.forceActiveFocus()
+        compare(lib.count, 2)
+        lib.search = "kraina"  // nazwa grupy pokazuje całą grupę
+        compare(lib.count, 1)
+        compare(lib.get(0).system, "30 gier")
+        lib.search = "GOG 0"  // tytuł gry: tylko grupy z trafieniem; jedyna podgrupa otwiera się od razu
+        compare(lib.count, 1)
+        compare(lib.get(0).title, "Saga Lasu")
+        lib.search = ""
+        page.open(1)
+        page.open(0)
+        compare(lib.crumbs, "Kraina › Saga Lasu")
+        verify(findChild(page, "crumbs").visible)
+        compare(lib.facet("genre").length, 1)  // filtry liczą tylko gry tej serii
+        if (Samples.shotDir() !== "") { wait(300); grabImage(win.contentItem).save(Samples.shotDir() + "/pulpit_seria.png") }
+        key(Qt.Key_Escape)
+        key(Qt.Key_Escape)
+        compare(lib.crumbs, "")
+        compare(page.grid.currentIndex, 1)
+        page.sidebar.currentIndex = AppState.sources.rowOf("grp:collections")
+        compare(lib.count, 1)
+        compare(lib.get(0).system, "4 gry")
+        Samples.showGroups(false)
+        compare(lib.filter, "")
+    }
+
+    function test_game_group_menus() {
+        Samples.showGroups(true)
+        AppState.tv = true
+        tryVerify(function () { return screen().item.flow !== undefined })
+        win.width = 1920; win.height = 1080
+        screen().item.open()  // Gra GOG 01
+        tryVerify(function () { return win.details !== null && screen().item.runMore !== undefined })
+        var page = screen().item
+        page.runMore("collections")
+        var menu
+        tryVerify(function () { menu = findChild(page, "groupMenu"); return menu !== null && menu.activeFocus })
+        compare(menu.items.length, 1)
+        compare(menu.items[0].value, "✓")
+        key(Qt.Key_Down)  // za ostatnią pozycją jest pole nowej kolekcji
+        verify(findChild(menu, "moreField").activeFocus)
+        keyClick("a"); keyClick(Qt.Key_Space); keyClick("b")
+        compare(findChild(menu, "moreField").text, "a b")
+        if (Samples.shotDir() !== "") { wait(300); grabImage(win.contentItem).save(Samples.shotDir() + "/tv_kolekcje.png") }
+        key(Qt.Key_Backspace)
+        compare(findChild(menu, "moreField").text, "a ")
+        key(Qt.Key_Up)
+        verify(!findChild(menu, "moreField").activeFocus)
+        key(Qt.Key_Escape)
+        tryVerify(function () { return page.grouping === "" })
+        page.runMore("series")
+        tryVerify(function () { menu = findChild(page, "groupMenu"); return menu !== null && menu.activeFocus })
+        compare(menu.items.map(function (i) { return i.label }).slice(0, 4), ["Automatycznie", "Bez serii", "Saga Lasu", "Gra SNES"])
+        compare(menu.items[0].value, "✓")
+        if (Samples.shotDir() !== "") { wait(300); grabImage(win.contentItem).save(Samples.shotDir() + "/tv_seria_menu.png") }
+        key(Qt.Key_Escape)
+        Samples.showGroups(false)
+        win.details = null
+    }
 }

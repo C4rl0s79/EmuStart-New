@@ -115,6 +115,7 @@ public:
     Q_INVOKABLE void setArtSources(const QVariantList& sources);
 
     void setLibrary(std::vector<api::LibraryItem> items);
+    void setGroups(std::shared_ptr<const LibraryGroups> groups);
     // Rdzeń klienta dla `<root>` na wątku roboczym (aplikacja; testy QML go nie uruchamiają).
     void startCore(const std::filesystem::path& root);
 
@@ -153,6 +154,8 @@ public:
     // Grafika z przeglądarki dla gry; pusty `ref` = z powrotem domyślna.
     Q_INVOKABLE void chooseArt(const QString& gameId, const QString& kind, bool animated, const QString& ref);
     Q_INVOKABLE void removeArtKey(const QString& provider);
+    Q_INVOKABLE void setCollection(const QString& gameId, const QString& name, bool member);
+    Q_INVOKABLE void setSeries(const QString& gameId, const QString& mode, const QString& name = {});
     Q_INVOKABLE void checkUpdatesNow();
     Q_INVOKABLE void decideDevice(qint64 requestId, bool allow);
     Q_INVOKABLE [[nodiscard]] QString defaultDeviceName() const;
@@ -167,6 +170,7 @@ signals:
     void gameMenuChanged();
     void jobChanged();
     void settingsChanged();
+    void groupsChanged();
     void updatesSummaryChanged();
     void systemsChanged();
     void artSourcesChanged();
@@ -177,6 +181,8 @@ private:
     void setNotice(const QString& notice);
     template <class F>
     void post(F&& f);
+
+    void rebuildSources();
 
     LibraryModel library_;
     SourcesModel sources_;

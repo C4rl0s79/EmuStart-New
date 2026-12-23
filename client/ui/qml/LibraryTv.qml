@@ -18,7 +18,9 @@ FocusScope {
     property string filterFrom: ""  // gra sprzed otwarcia filtrów
 
     function open() {
-        if (flow.currentIndex >= 0 && AppState.library.count > 0)
+        if (AppState.library.enter(flow.currentIndex))  // seria albo kolekcja
+            page.jumpTo(0)
+        else if (flow.currentIndex >= 0 && AppState.library.count > 0)
             page.opened(AppState.library.get(flow.currentIndex))
     }
     // Skok bez animacji (5c-36): przy przywróceniu gry i zmianie systemu karuzela nie przejeżdża przez listę.
@@ -54,7 +56,11 @@ FocusScope {
         case "left": flow.decrementCurrentIndex(); break
         case "right": flow.incrementCurrentIndex(); break
         case "accept": page.open(); break
-        case "back": page.platformsRequested(); break
+        case "back":
+            var row = AppState.library.leave()
+            if (row >= 0) page.jumpTo(row)
+            else page.platformsRequested()
+            break
         case "options": filterFrom = current ? current.gameId : ""; page.filterOpen = true; break
         case "prev": page.selectSystem(page.systemIndex - 1); break
         case "next": page.selectSystem(page.systemIndex + 1); break
@@ -215,6 +221,19 @@ FocusScope {
             spacing: 10 * page.u
             readonly property var game: page.current
             Text {
+                objectName: "crumbs"
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: safe.width
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideLeft
+                visible: text !== ""
+                text: AppState.library.crumbs
+                color: Theme.accentPixel
+                font.family: Theme.bodyFont
+                font.pixelSize: page.bodySize
+                textFormat: Text.PlainText
+            }
+            Text {
                 id: focusedTitle
                 objectName: "focusedTitle"
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -246,10 +265,10 @@ FocusScope {
             anchors.bottom: parent.bottom
             anchors.horizontalCenter: parent.horizontalCenter
             textSize: page.bodySize
-            hints: [{button: "A", label: "Szczegóły"}, {button: "LB RB", label: "System"},
+            hints: [{button: "A", label: page.current && page.current.group ? "Otwórz" : "Szczegóły"}, {button: "LB RB", label: "System"},
                     {button: "X", label: "Filtry" + (AppState.library.activeFilters > 0 ? " (" + AppState.library.activeFilters + ")" : "")},
                     {button: "START", label: "Ustawienia"},
-                    {button: "B", label: "Platformy"}]
+                    {button: "B", label: AppState.library.crumbs !== "" ? "Poziom wyżej" : "Platformy"}]
         }
     }
 

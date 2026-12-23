@@ -17,6 +17,7 @@
 #include "es/cli/app/update_scheduler.hpp"
 #include "es/net/public_https.hpp"
 #include "es/storage/secret_store.hpp"
+#include "es/ui/group_tree.hpp"
 
 #include <QHash>
 #include <QObject>
@@ -45,6 +46,7 @@ struct LibraryArt {
     std::map<std::string, std::string> logo;
 };
 using LibraryArtPtr = std::shared_ptr<const LibraryArt>;
+using LibraryGroupsPtr = std::shared_ptr<const LibraryGroups>;
 
 class ClientCore : public QObject {
     Q_OBJECT
@@ -93,6 +95,10 @@ public slots:
     // Grafika wybrana w przeglądarce (7-6); pusty `ref` = domyślna.
     void chooseArt(const QString& gameId, const QString& kind, bool animated, const QString& provider,
                    const QString& ref);
+    // Kolekcje i poprawki serii (7-7b): zapis od razu w bazie klienta, na serwer przy połączeniu.
+    void setCollection(const QString& gameId, const QString& name, bool member);
+    // „auto”, „none” albo „own” z nazwą serii.
+    void setSeries(const QString& gameId, const QString& mode, const QString& name);
     void checkUpdatesNow();
     void decideDevice(qint64 requestId, bool allow);
 
@@ -101,6 +107,7 @@ signals:
     void phaseChanged(const QString& phase, const QString& message);
     void libraryLoaded(const es::ui::LibraryItems& items);
     void artLoaded(const es::ui::LibraryArtPtr& art);
+    void groupsLoaded(const es::ui::LibraryGroupsPtr& groups);
     // Logo platform obecne na dysku: klucz pozycji panelu → SHA-256 pliku.
     void logosLoaded(const QHash<QString, QString>& logos);
     // Zainstalowane i znalezione na dysku (6b-18), po każdej zmianie.
@@ -127,6 +134,8 @@ private:
     void openSession();
     void publishLibrary(bool force = false);
     void publishInstalled();
+    void publishGroups();
+    void syncCollections();
     void syncMedia();
     void mediaSlice();
     // Grafiki od dostawców (7-5): po grafikach sklepu i emulatorach, po jednym zapytaniu na przebieg pętli.
@@ -231,3 +240,4 @@ private:
 
 Q_DECLARE_METATYPE(es::ui::LibraryItems)
 Q_DECLARE_METATYPE(es::ui::LibraryArtPtr)
+Q_DECLARE_METATYPE(es::ui::LibraryGroupsPtr)

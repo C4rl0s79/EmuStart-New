@@ -135,7 +135,11 @@ FocusScope {
         Text {
             objectName: "platformInfo"
             anchors.horizontalCenter: parent.horizontalCenter
-            text: { AppState.sources.count; return "gry: " + AppState.sources.gamesAt(systems.currentIndex) }
+            text: { AppState.sources.count; 
+                var key = AppState.sources.keyAt(systems.currentIndex)
+                return (key === "grp:series" ? "serie: " : key === "grp:collections" ? "kolekcje: " : "gry: ")
+                       + AppState.sources.gamesAt(systems.currentIndex)
+            }
             color: Theme.text
             font.family: Theme.bodyFont
             font.pixelSize: page.bodySize
@@ -149,6 +153,6 @@ FocusScope {
         anchors.bottomMargin: page.height * 0.05
         anchors.horizontalCenter: parent.horizontalCenter
         textSize: page.bodySize
-        hints: [{button: "A", label: "Pokaż gry"}, {button: "START", label: "Ustawienia"}, {button: "B", label: "Wyjdź"}]
+        hints: [{button: "A", label: "Otwórz"}, {button: "START", label: "Ustawienia"}, {button: "B", label: "Wyjdź"}]
     }
 }

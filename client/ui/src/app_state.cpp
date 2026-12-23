@@ -89,9 +89,34 @@ void AppState::setPhase(const QString& phase) {
 }
 
 void AppState::setLibrary(std::vector<api::LibraryItem> items) {
-    sources_.rebuild(items, hidden_systems(settings_), hidden_flags(settings_));
     library_.setItems(std::move(items));
+    rebuildSources();
     emit systemsChanged();
+}
+
+void AppState::rebuildSources() {
+    sources_.rebuild(library_.items(), hidden_systems(settings_), hidden_flags(settings_),
+                     library_.groupCount(QStringLiteral("grp:series")),
+                     library_.groupCount(QStringLiteral("grp:collections")));
+}
+
+void AppState::setGroups(std::shared_ptr<const LibraryGroups> groups) {
+    const int series = library_.groupCount(QStringLiteral("grp:series"));
+    const int collections = library_.groupCount(QStringLiteral("grp:collections"));
+    library_.setGroups(std::move(groups));
+    emit groupsChanged();
+    if (series != library_.groupCount(QStringLiteral("grp:series")) ||
+        collections != library_.groupCount(QStringLiteral("grp:collections"))) {
+        rebuildSources();
+    }
+}
+
+void AppState::setCollection(const QString& gameId, const QString& name, bool member) {
+    post([c = core_, gameId, name, member] { c->setCollection(gameId, name, member); });
+}
+
+void AppState::setSeries(const QString& gameId, const QString& mode, const QString& name) {
+    post([c = core_, gameId, mode, name] { c->setSeries(gameId, mode, name); });
 }
 
 QVariantList AppState::systems() const {
@@ -142,6 +167,8 @@ void AppState::startCore(const std::filesystem::path& root) {
     });
     connect(core_, &ClientCore::artLoaded, this,
             [this](const LibraryArtPtr& art) { library_.setArt(art->hero, art->logo); });
+    connect(core_, &ClientCore::groupsLoaded, this,
+            [this](const LibraryGroupsPtr& groups) { setGroups(groups); });
     connect(core_, &ClientCore::logosLoaded, this,
             [this](const QHash<QString, QString>& logos) { sources_.setLogos(logos); });
     connect(core_, &ClientCore::libraryLoaded, this,
@@ -307,7 +334,7 @@ void AppState::setSettings(const QVariantMap& settings) {
     if (hidden != before || flags != flags_before) {
         library_.setHidden(hidden);
         library_.setHiddenFlags(flags);
-        sources_.rebuild(library_.items(), hidden, flags);
+        rebuildSources();
         emit systemsChanged();
     }
     emit settingsChanged();

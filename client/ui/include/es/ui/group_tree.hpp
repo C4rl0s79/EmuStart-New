@@ -1,0 +1,69 @@
+#pragma once
+
+// Drzewo serii albo kolekcji nad listą gier (7-7b): świat → seria → podseria → gry. Bez Qt Quick i bazy.
+
+#include "es/api/dto.hpp"
+
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <string>
+#include <vector>
+
+namespace es::ui {
+
+struct LibraryGroups {
+    std::vector<api::GameSeries> series;  // obowiązujące: jeden wpis na grę albo serię
+    std::vector<api::CollectionEntry> collections;
+};
+
+class GroupTree {
+public:
+    using Path = std::vector<std::string>;  // nazwy od najwyższego poziomu
+    struct Tile {
+        Path path;
+        std::vector<int> games;  // indeksy gier w całym poddrzewie, rosnąco, bez powtórzeń
+        bool operator==(const Tile&) const = default;
+    };
+    struct Level {
+        std::vector<Tile> tiles;
+        std::vector<int> games;  // gry bezpośrednio na tym poziomie
+    };
+    struct Rules {
+        std::function<bool(int)> shown;                 // gra przechodzi filtry
+        std::function<bool(int)> found;                 // tytuł pasuje do szukania
+        std::function<bool(const std::string&)> named;  // nazwa grupy pasuje do szukania
+    };
+
+    void build_series(const std::vector<api::LibraryItem>& items, const std::vector<api::GameSeries>& series);
+    void build_collections(const std::vector<api::LibraryItem>& items,
+                           const std::vector<api::CollectionEntry>& collections);
+
+    // Grupa z jedną grą nie jest osobnym poziomem: gra stoi poziom wyżej (na samej górze jest pomijana).
+    // Grupa, w której jest tylko jedna podgrupa, otwiera od razu tę podgrupę. Nie dotyczy kolekcji.
+    [[nodiscard]] Level level(const Path& path, const Rules& rules) const;
+    [[nodiscard]] bool has(const Path& path) const { return find(path) >= 0; }
+    // Wszystkie gry poddrzewa, rosnąco.
+    [[nodiscard]] std::vector<int> games(const Path& path) const;
+    [[nodiscard]] std::int64_t released(int item) const {
+        return released_.empty() ? 0 : released_[static_cast<std::size_t>(item)];
+    }
+
+private:
+    struct Node {
+        std::string name;
+        std::map<std::string, int> children;
+        std::vector<int> games;
+    };
+    [[nodiscard]] const Node& at(int node) const { return nodes_[static_cast<std::size_t>(node)]; }
+    [[nodiscard]] int find(const Path& path) const;
+    void insert(const Path& path, int item);
+    void collect(int node, bool all, const Rules& rules, std::vector<int>& out) const;
+    [[nodiscard]] Level level_at(int node, const Path& path, bool all, const Rules& rules) const;
+
+    std::vector<Node> nodes_{Node{}};
+    std::vector<std::int64_t> released_;
+    bool nested_ = false;
+};
+
+}  // namespace es::ui
