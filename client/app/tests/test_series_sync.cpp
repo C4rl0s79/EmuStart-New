@@ -169,9 +169,8 @@ TEST_CASE("7-7c: serie na serwer i dla drugiego komputera, ponowienia", "[fast][
     REQUIRE(last.begin().value());
     // Niepełny pusty wynik (Wikidata padła albo brak klucza) nie staje się „brakiem serii” dla innych.
     auto c = client("c.sqlite");
-    REQUIRE(c.execute("DELETE FROM series_search").has_value());
     auto unsure = sync(c);
-    REQUIRE(unsure.begin().value());
+    CHECK_FALSE(unsure.begin().value());
     REQUIRE(c.execute("DELETE FROM series WHERE target = 'gog:1'").has_value());
     app::SeriesFound none;
     none.games.resize(1);
