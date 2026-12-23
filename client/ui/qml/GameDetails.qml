@@ -17,6 +17,7 @@ FocusScope {
     signal chooseDlcs(var dlcs)
     signal chooseTask(string key)
     signal chooseVersion(string key)
+    signal chooseEmulator(string key, bool system)
     signal repair()
     signal play()
     signal remove(bool removeGame, var extrasRemove)
@@ -24,7 +25,7 @@ FocusScope {
     signal chooseArt(string kind, bool animated, string ref)
     property bool artOpen: false
     property bool moreOpen: false
-    property bool versionOpen: false
+    property string picking: ""  // version / emulator / systemEmulator
 
     readonly property real u: AppState.tv ? height / 1080 : 1
     readonly property real bodySize: AppState.tv ? Theme.tvText * u : 18
@@ -41,7 +42,7 @@ FocusScope {
     readonly property var versions: loaded && view.versions ? view.versions : []  // wersje ROM-u [{key, label}]
     // Otwarte okno: "" = brak, "install", "dlc", "extras", "remove", "variant".
     property string dialogKind: ""
-    onViewChanged: { dialogKind = ""; moreOpen = false; versionOpen = false }
+    onViewChanged: { dialogKind = ""; moreOpen = false; picking = "" }
 
     function extraLabel(f) { return f.name }
     function extrasItems(onlyOnDisk) {
@@ -164,6 +165,10 @@ FocusScope {
         }
         if (!jobActive && versions.length > 1)
             add("Gra", "version", "Wersja gry", view.version || "", true)
+        if (!jobActive && view.emulated === true) {
+            add("Gra", "emulator", "Emulator tej gry", view.emulatorSource === "game" ? view.emulator || "" : "Automatycznie", true)
+            add("Gra", "systemEmulator", "Emulator całego systemu", view.emulatorSource === "game" ? "" : view.emulator || "", true)
+        }
         if (idle && installed && dlcs.length > 0)
             add("Gra", "dlc", "DLC", dlcDefault().length + " z " + dlcs.length, true)
         if (idle && pkgState !== "installing" && extrasFiles.length > 0 && extras !== "")
@@ -182,7 +187,7 @@ FocusScope {
         if (key === "repair") repair()
         else if (key === "extras_open") Qt.openUrlExternally(view.extrasUrl)
         else if (key === "art") artOpen = true
-        else if (key === "version") versionOpen = true
+        else if (key === "version" || key === "emulator" || key === "systemEmulator") picking = key
         else openDialog(key === "uninstall" || key === "remove_extras" ? "remove" : key)
     }
 
@@ -191,7 +196,7 @@ FocusScope {
                 more: moreButton, close: closeButton}[name]
     }
     function focusFirst() {
-        if (dialogKind === "" && !artOpen && !moreOpen && !versionOpen)
+        if (dialogKind === "" && !artOpen && !moreOpen && picking === "")
             buttonFor(actions[0]).forceActiveFocus()
     }
     onActionsChanged: focusFirst()
@@ -448,20 +453,28 @@ FocusScope {
         onActiveChanged: if (!active) page.focusFirst()
     }
 
-    // Wersje ROM-u: jedno naciśnięcie wybiera i zamyka. Pierwsza pozycja = wybór serwera.
+    // Wersja ROM-u i emulator: jedno naciśnięcie wybiera i zamyka. Pierwsza pozycja = wybór serwera.
     Loader {
         anchors.fill: parent
-        active: page.versionOpen
+        active: page.picking !== ""
         focus: active
         sourceComponent: MoreMenu {
-            readonly property string choice: page.view.versionChoice || ""
+            readonly property bool version: page.picking === "version"
+            readonly property bool chosenHere: page.view.emulatorSource === (page.picking === "emulator" ? "game" : "system")
+            readonly property string mark: version ? "wybrana" : "wybrany"
+            readonly property string choice: version ? page.view.versionChoice || "" : chosenHere ? page.view.emulatorKey || "" : ""
             objectName: "versionMenu"
-            title: "WERSJA GRY"
+            title: version ? "WERSJA GRY" : page.picking === "emulator" ? "EMULATOR TEJ GRY" : "EMULATOR SYSTEMU"
             size: page.bodySize
-            items: [{key: "", label: "Automatycznie", value: choice === "" ? "wybrana" : ""}].concat(page.versions.map(function (v) {
-                return {key: v.key, label: v.label, value: v.key === choice ? "wybrana" : ""} }))
-            onChosen: (key) => { page.versionOpen = false; page.chooseVersion(key) }
-            onClosed: page.versionOpen = false
+            items: [{key: "", label: "Automatycznie", value: choice === "" ? mark : ""}].concat((version ? page.versions : page.view.emulators || []).map(function (v) {
+                return {key: v.key, label: v.label, value: v.key === choice ? mark : ""} }))
+            onChosen: (key) => {
+                var kind = page.picking
+                page.picking = ""
+                if (kind === "version") page.chooseVersion(key)
+                else page.chooseEmulator(key, kind === "systemEmulator")
+            }
+            onClosed: page.picking = ""
             Component.onCompleted: current = Math.max(0, items.findIndex(function (i) { return i.key === choice }))
         }
         onLoaded: item.forceActiveFocus()

@@ -186,15 +186,22 @@ TEST_CASE("Serwer 6b-19: skan ROM-ow po zmianie regul rozpoznawania", "[fast][se
                   "UPDATE jobs SET state = 'completed', updated_at = 9000000000000 WHERE kind = 'rom_index'")
                 .has_value());
     }
-    const auto before = count("SELECT count(*) FROM jobs WHERE kind = 'rom_index'");
+    // Bez jutrzejszego wpisu harmonogramu, który pojawia się zależnie od chwili zatrzymania.
+    constexpr es::db::Sql due{
+        "SELECT count(*) FROM jobs WHERE kind = 'rom_index' AND next_run_at < 8000000000000"};
+    const auto before = count(due);
     start_and_stop();
-    CHECK(count("SELECT count(*) FROM jobs WHERE kind = 'rom_index'") == before);
+    CHECK(count(due) == before);
     {
         auto db = infra::Database::open(dir.path / "server.sqlite").value();
         REQUIRE(db.execute("UPDATE settings SET value = '0' WHERE key = 'roms.rules_rev'").has_value());
+        // Zwykły stan działającego serwera: jutrzejszy skan już czeka w kolejce.
+        REQUIRE(infra::JobStore(db)
+                    .enqueue(es::api::ServerJobKind::rom_index, "", 0, 9000000000000, 9000000000000)
+                    .has_value());
     }
     start_and_stop();
-    CHECK(count("SELECT count(*) FROM jobs WHERE kind = 'rom_index'") != before);
+    CHECK(count(due) != before);
     CHECK(count(rules) == current);
 }
 

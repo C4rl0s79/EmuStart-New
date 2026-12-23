@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cwctype>
 #include <system_error>
 #include <utility>
@@ -226,6 +227,37 @@ FileResult<bool> GameProcess::wait(std::chrono::milliseconds timeout) {
         finished_ = msg == JOB_OBJECT_MSG_ACTIVE_PROCESS_ZERO;
     }
     return true;
+}
+
+std::vector<std::uint32_t> GameProcess::pids() const {
+    if (process_ != nullptr) {
+        return {GetProcessId(process_)};
+    }
+    // Ponad 64 procesy jednej gry się nie zdarzają; nadmiar Windows pomija.
+    alignas(JOBOBJECT_BASIC_PROCESS_ID_LIST)
+        std::array<std::byte, sizeof(JOBOBJECT_BASIC_PROCESS_ID_LIST) + 64 * sizeof(ULONG_PTR)>
+            buffer{};
+    auto* const list = reinterpret_cast<JOBOBJECT_BASIC_PROCESS_ID_LIST*>(buffer.data());
+    if (QueryInformationJobObject(job_, JobObjectBasicProcessIdList, buffer.data(),
+                                  static_cast<DWORD>(buffer.size()), nullptr) == 0 &&
+        GetLastError() != ERROR_MORE_DATA) {
+        return {};
+    }
+    std::vector<std::uint32_t> out;
+    out.reserve(list->NumberOfProcessIdsInList);
+    const ULONG_PTR* const ids = &list->ProcessIdList[0];
+    for (DWORD i = 0; i < list->NumberOfProcessIdsInList; ++i) {
+        out.push_back(static_cast<std::uint32_t>(ids[i]));
+    }
+    return out;
+}
+
+void GameProcess::terminate() noexcept {
+    if (process_ != nullptr) {
+        TerminateProcess(process_, 1);
+    } else {
+        TerminateJobObject(job_, 1);
+    }
 }
 
 }  // namespace es::cli::infra

@@ -615,6 +615,32 @@ ClientResult<void> GameActions::choose_task(const GameView& game, const std::str
     return launcher_->select_task(game.details.id, key);
 }
 
+std::string GameActions::emulator_key(const api::EmulatorChoice& choice) {
+    return choice.emulator + "|" + choice.core.value_or("") + "|" +
+           std::string(api::to_string(choice.channel));
+}
+
+ClientResult<void> GameActions::choose_emulator(const GameView& game, const std::string& key, bool system) {
+    std::optional<api::EmulatorChoice> choice;
+    if (!key.empty()) {
+        if (!game.runtime) {
+            return fail(ClientErrc::protocol, game.problem);
+        }
+        const auto& options = game.runtime->options;
+        const auto it = std::ranges::find_if(
+            options, [&](const api::EmulatorOption& o) { return emulator_key(o.choice) == key; });
+        if (it == options.end()) {
+            return fail(ClientErrc::protocol, "tego emulatora nie ma już na liście serwera");
+        }
+        choice = it->choice;
+    }
+    if (!system) {
+        return provisioner_->choose_game_emulator(game.details.id, choice);
+    }
+    return game.details.system_id ? provisioner_->choose_system_emulator(*game.details.system_id, choice)
+                                  : fail(ClientErrc::protocol, "gra nie ma systemu");
+}
+
 ClientResult<PlayResult> GameActions::play(const GameView& game, const InstallOptions& options) {
     auto pkg = need_package(game);
     if (!pkg) {

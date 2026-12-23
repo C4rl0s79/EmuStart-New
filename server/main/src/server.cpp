@@ -111,6 +111,13 @@ struct InBackground {
     }
 };
 
+// Zadanie z terminem dobowym, potrzebne od razu: harmonogram trzyma już w kolejce jutrzejsze i samo `enqueue`
+// oddałoby je bez zmiany terminu.
+bool queue_now(infra::JobStore& jobs, api::ServerJobKind kind, std::int64_t at) {
+    const std::array<std::string, 1> all{};
+    return jobs.enqueue_batch(kind, all, 0, at, at).has_value();
+}
+
 constexpr std::string_view kRomRulesKey = "roms.rules_rev";
 constexpr std::int64_t kGcIntervalMs = 24LL * 60 * 60 * 1000;
 constexpr std::ptrdiff_t kConcurrentHashes = 2;
@@ -632,7 +639,7 @@ struct Server::Impl {
             return {app::JobOutcome::retry, "dat_load: " + r.error()};
         }
         std::cerr << "es-server: lista gier z automatów: " << *r << '\n';
-        if (!jobs.enqueue(api::ServerJobKind::rom_index, "", 0, now(), now())) {
+        if (!queue_now(jobs, api::ServerJobKind::rom_index, now())) {
             return {app::JobOutcome::retry, "dat_load: baza"};
         }
         return {};
@@ -690,8 +697,7 @@ struct Server::Impl {
             if (!due || (*due && !jobs.enqueue(api::ServerJobKind::dat_load, "arcade", 0, now(), now()))) {
                 return {app::JobOutcome::retry, "rom_index: lista gier z automatów"};
             }
-            if (!jobs.enqueue(api::ServerJobKind::launchbox_sync, "", 0, now(),
-                              now())) {  // opisy nowych gier
+            if (!queue_now(jobs, api::ServerJobKind::launchbox_sync, now())) {  // opisy nowych gier
                 return {app::JobOutcome::retry, "rom_index: opisy gier"};
             }
             return {app::JobOutcome::done};
@@ -954,12 +960,12 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
     if (options.schedule_maintenance) {
         // Nowe reguły rozpoznawania: pliki już są, więc bez skanu gry z nich nie pojawiłyby się do jutra.
         infra::SettingsStore settings(*db);
+        infra::JobStore store(*db);
         const auto scanned = settings.text(kRomRulesKey);
         const std::string rules = std::to_string(emu::kRomRulesRev);
         const std::int64_t at = options.now ? options.now() : system_now();
-        if (!scanned || (*scanned != rules &&
-                         (!infra::JobStore(*db).enqueue(api::ServerJobKind::rom_index, "", 0, at, at) ||
-                          !settings.set_text(kRomRulesKey, rules)))) {
+        if (!scanned || (*scanned != rules && (!queue_now(store, api::ServerJobKind::rom_index, at) ||
+                                               !settings.set_text(kRomRulesKey, rules)))) {
             return std::unexpected("baza: skan ROM-ów po zmianie reguł");
         }
     }

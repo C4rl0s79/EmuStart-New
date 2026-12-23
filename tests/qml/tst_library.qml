@@ -409,6 +409,24 @@ TestCase {
         compare(win.visibility, Window.Windowed)
     }
 
+    // 6b-21: menu nad grą, której emulator nie ma własnego.
+    function test_game_menu_over_everything() {
+        AppState.tv = true
+        tryVerify(function () { return screen().item.flow !== undefined })
+        win.width = 1920; win.height = 1080
+        var loader = findChild(win.contentItem, "gameMenu")
+        verify(!loader.active)
+        AppState.setGameMenu("basic")
+        tryVerify(function () { return loader.item && loader.item.activeFocus })
+        compare(loader.item.items.map(function (i) { return i.key }), ["back", "exit"])
+        AppState.setGameMenu("states")
+        compare(loader.item.items.map(function (i) { return i.key }), ["back", "save", "load", "exit"])
+        if (Samples.shotDir() !== "") { wait(300); grabImage(win.contentItem).save(Samples.shotDir() + "/tv_menu_gry.png") }
+        AppState.setGameMenu("")
+        tryVerify(function () { return !loader.active && screen().activeFocus })
+        AppState.tv = false
+    }
+
     // 7-7e: w TV widać, co robi program; na pulpicie robi to pasek na dole biblioteki.
     function test_tv_shows_job_progress() {
         AppState.tv = true

@@ -84,7 +84,7 @@ struct NameLocales {
 // Maska bitowa `es::api::RomVariantTag` wykryta z nawiasów `(...)` i `[...]` w nazwie ROM-u.
 // Podnieś przy każdej zmianie rozpoznawania folderów, nazw albo oznaczeń: serwer skanuje wtedy foldery od
 // nowa.
-inline constexpr int kRomRulesRev = 2;
+inline constexpr int kRomRulesRev = 3;
 
 [[nodiscard]] std::uint32_t detect_variant_tags(std::string_view name);
 

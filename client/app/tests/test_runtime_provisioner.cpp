@@ -118,6 +118,31 @@ TEST_CASE("6b-11b: emulatory z serwera, gra z ROM-u z przygotowaniem na serwerze
     REQUIRE_OK(v);
     REQUIRE(v->runtime.has_value());
     CHECK(v->state == app::PackageState::none);
+
+    // 6b-21: emulator gry i systemu; wybór gry ma pierwszeństwo, pusty wraca do wyboru serwera.
+    {
+        auto db = open_server_db(f);
+        REQUIRE(db.execute("INSERT INTO system_defaults(system_id, choice_key, priority) VALUES('snes', "
+                           "'core:mgba', 2)")
+                    .has_value());
+    }
+    const auto core_now = [&] { return c.actions.view(key)->runtime->core.value_or(""); };
+    v = c.actions.view(key);
+    REQUIRE(v->runtime->options.size() == 2);
+    const std::string mgba = "retroarch|mgba|nightly";
+    CHECK(app::GameActions::emulator_key(v->runtime->options.back().choice) == mgba);
+    REQUIRE_OK(c.actions.choose_emulator(*v, mgba, true));
+    CHECK(core_now() == "core:mgba:nightly");
+    CHECK(c.actions.view(key)->runtime->choice_source == es::api::RuntimeChoiceSource::system);
+    REQUIRE_OK(c.actions.choose_emulator(*v, "retroarch|snes9x|nightly", false));
+    CHECK(core_now() == "core:snes9x:nightly");
+    CHECK(c.actions.view(key)->runtime->choice_source == es::api::RuntimeChoiceSource::game);
+    CHECK(c.actions.choose_emulator(*v, "obcy||stable", false).error().code == app::ClientErrc::protocol);
+    REQUIRE_OK(c.actions.choose_emulator(*v, "", false));
+    REQUIRE_OK(c.actions.choose_emulator(*v, "", true));
+    CHECK(c.actions.view(key)->runtime->choice_source == es::api::RuntimeChoiceSource::default_);
+
+    v = c.actions.view(key);
     REQUIRE_OK(c.actions.install(*v));
     CHECK(read_file(root / "bios/all/system.rom") == "bios");
     CHECK(read_file(root / "emulators/retroarch/nightly/retroarch.exe") == probe);

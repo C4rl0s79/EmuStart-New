@@ -299,6 +299,18 @@ std::string full_key(const std::string& section, const std::string& key) {
 
 }  // namespace
 
+std::map<std::string, std::string> read_ini_section(const std::filesystem::path& path,
+                                                    std::string_view section) {
+    std::map<std::string, std::string> out;
+    each_line(read_lines(path), [&](const std::string& in, const std::string& key, const std::string& value,
+                                    const std::string&, bool) {
+        if (!key.empty() && in == section) {
+            out.try_emplace(key, value);
+        }
+    });
+    return out;
+}
+
 std::expected<IniValues, std::string> read_ini_values(const std::filesystem::path& ini_path,
                                                       const IniValues& keys) {
     IniValues out;

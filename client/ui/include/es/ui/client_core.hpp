@@ -55,6 +55,8 @@ public:
 
     // Ustawiane z wątku UI bez kolejki (anulowanie trwającej instalacji).
     void requestCancel() noexcept { cancel_ = true; }
+    // Wybór z menu w grze: wątek roboczy czeka wtedy na koniec gry, więc też flaga atomowa.
+    void requestGameMenu(cli::app::GameMenuAction action) noexcept { game_menu_ = action; }
     // Polecenie z UI czeka w kolejce: instalacja w tle ustępuje mu przy następnym kawałku pliku.
     void commandPosted() noexcept { ++waiting_; }
     void commandStarted() noexcept { --waiting_; }
@@ -76,6 +78,7 @@ public slots:
     void chooseDlcs(const QString& gameId, const QStringList& dlcs);
     void chooseTask(const QString& gameId, const QString& key);
     void chooseVersion(const QString& gameId, const QString& key);
+    void chooseEmulator(const QString& gameId, const QString& key, bool system);
     void repair(const QString& gameId);
     void play(const QString& gameId);
     // Okno odinstalowania: gra (gdy `removeGame`) i wybrane pliki extras; reszta extras zostaje.
@@ -108,6 +111,9 @@ signals:
     void jobProgress(const QString& title, double done, double total, const QString& unit,
                      bool background = false);
     void jobFinished(bool ok, const QString& message);
+    // Menu EmuStart nad działającą grą: "" = zamknięte, "states" = z zapisem i wczytaniem stanu, "basic" =
+    // bez.
+    void gameMenuChanged(const QString& menu);
     void settingsLoaded(const QVariantMap& settings);
     void artSourcesLoaded(const QVariantList& sources);
     // Wynik sprawdzenia aktualizacji w zdaniu dla gracza.
@@ -203,6 +209,7 @@ private:
     bool catch_up_ = false;                // start bez serwera: zaległości po połączeniu
     QTimer* pump_ = nullptr;
     std::atomic<bool> cancel_{false};
+    std::atomic<cli::app::GameMenuAction> game_menu_{cli::app::GameMenuAction::none};
     std::atomic<int> waiting_{0};
 };
 

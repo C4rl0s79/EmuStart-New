@@ -12,6 +12,7 @@
 #include "es/cli/infra/package_files.hpp"
 
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -44,6 +45,9 @@ public:
     // true = w zadaniu nie ma już procesów, false = limit czasu; błąd Windows osobno (nie limit czasu,
     // PROC-002).
     [[nodiscard]] FileResult<bool> wait(std::chrono::milliseconds timeout);
+    // Procesy gry (całe drzewo) i ich natychmiastowe zakończenie.
+    [[nodiscard]] std::vector<std::uint32_t> pids() const;
+    void terminate() noexcept;
 
 private:
     GameProcess(void* job, void* port) noexcept : job_(job), port_(port) {}

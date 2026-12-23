@@ -1,0 +1,619 @@
+#include "es/cli/app/emu_input.hpp"
+
+#include "es/cli/app/emu_config.hpp"
+#include "es/cli/infra/game_window.hpp"
+
+#include <windows.h>
+#include <xinput.h>
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <map>
+#include <set>
+#include <span>
+#include <thread>
+#include <utility>
+#include <vector>
+
+namespace es::cli::app {
+
+namespace fs = std::filesystem;
+using namespace std::chrono_literals;
+
+namespace {
+
+using Pair = std::pair<std::string_view, std::string_view>;
+
+// PCSX2 i DuckStation: te same nazwy przycisków pada i źródła XInput.
+constexpr std::array<Pair, 26> kPadButtons{{{"Up", "DPadUp"},
+                                            {"Down", "DPadDown"},
+                                            {"Left", "DPadLeft"},
+                                            {"Right", "DPadRight"},
+                                            {"Triangle", "Y"},
+                                            {"Circle", "B"},
+                                            {"Cross", "A"},
+                                            {"Square", "X"},
+                                            {"Select", "Back"},
+                                            {"Start", "Start"},
+                                            {"L1", "LeftShoulder"},
+                                            {"R1", "RightShoulder"},
+                                            {"L2", "+LeftTrigger"},
+                                            {"R2", "+RightTrigger"},
+                                            {"L3", "LeftStick"},
+                                            {"R3", "RightStick"},
+                                            {"LUp", "-LeftY"},
+                                            {"LDown", "+LeftY"},
+                                            {"LLeft", "-LeftX"},
+                                            {"LRight", "+LeftX"},
+                                            {"RUp", "-RightY"},
+                                            {"RDown", "+RightY"},
+                                            {"RLeft", "-RightX"},
+                                            {"RRight", "+RightX"},
+                                            {"LargeMotor", "LargeMotor"},
+                                            {"SmallMotor", "SmallMotor"}}};
+
+// Domyślne skróty emulatorów i te, których potrzebuje Select + przycisk.
+constexpr std::array<Pair, 10> kPcsx2Hotkeys{{{"OpenPauseMenu", "Keyboard/Escape"},
+                                              {"TogglePause", "Keyboard/Space"},
+                                              {"ToggleFullscreen", "Keyboard/Alt & Keyboard/Return"},
+                                              {"ToggleTurbo", "Keyboard/Tab"},
+                                              {"SaveStateToSlot", "Keyboard/F1"},
+                                              {"NextSaveStateSlot", "Keyboard/F2"},
+                                              {"PreviousSaveStateSlot", "Keyboard/Shift & Keyboard/F2"},
+                                              {"LoadStateFromSlot", "Keyboard/F3"},
+                                              {"Screenshot", "Keyboard/F8"},
+                                              {"ToggleVideoCapture", "Keyboard/Control & Keyboard/F12"}}};
+constexpr std::array<Pair, 11> kDuckHotkeys{{{"OpenPauseMenu", "Keyboard/Escape"},
+                                             {"TogglePause", "Keyboard/Space"},
+                                             {"ToggleFullscreen", "Keyboard/F11"},
+                                             {"FastForward", "Keyboard/Tab"},
+                                             {"ToggleFastForward", "Keyboard/Control & Keyboard/F11"},
+                                             {"LoadSelectedSaveState", "Keyboard/F1"},
+                                             {"SaveSelectedSaveState", "Keyboard/F2"},
+                                             {"SelectPreviousSaveStateSlot", "Keyboard/F3"},
+                                             {"SelectNextSaveStateSlot", "Keyboard/F4"},
+                                             {"Screenshot", "Keyboard/F10"},
+                                             {"ToggleMediaCapture", "Keyboard/Control & Keyboard/F12"}}};
+
+// Skróty Dolphina, które naciska EmuStart (EmustartNXT `Dolphin._HK`).
+constexpr std::array<Pair, 7> kDolphinHotkeys{
+    {{"Other State Hotkeys/Increase Selected State Slot", "CTRL+F11"},
+     {"Other State Hotkeys/Decrease Selected State Slot", "CTRL+F10"},
+     {"Save State/Save to Selected Slot", "CTRL+F12"},
+     {"Load State/Load from Selected Slot", "CTRL+F9"},
+     {"General/Toggle Pause", "F10"},
+     {"General/Take Screenshot", "F9"},
+     {"Emulation Speed/Disable Emulation Speed Limit", "TAB"}}};
+
+// Profil pada GameCube z paczki Dolphina (`Sys/Profiles/GCPad`), urządzenie XInput.
+constexpr std::array<Pair, 26> kDolphinPad{{{"Device", "XInput/0/Gamepad"},
+                                            {"Buttons/A", "`Button A`"},
+                                            {"Buttons/B", "`Button B`"},
+                                            {"Buttons/X", "`Button X`"},
+                                            {"Buttons/Y", "`Button Y`"},
+                                            {"Buttons/Z", "`Shoulder R`"},
+                                            {"Buttons/Start", "`Start`"},
+                                            {"Main Stick/Up", "`Left Y+`"},
+                                            {"Main Stick/Down", "`Left Y-`"},
+                                            {"Main Stick/Left", "`Left X-`"},
+                                            {"Main Stick/Right", "`Left X+`"},
+                                            {"C-Stick/Up", "`Right Y+`"},
+                                            {"C-Stick/Down", "`Right Y-`"},
+                                            {"C-Stick/Left", "`Right X-`"},
+                                            {"C-Stick/Right", "`Right X+`"},
+                                            {"Triggers/L", "`Trigger L`"},
+                                            {"Triggers/R", "`Trigger R`"},
+                                            {"Triggers/L-Analog", "`Trigger L`"},
+                                            {"Triggers/R-Analog", "`Trigger R`"},
+                                            {"D-Pad/Up", "`Pad N`"},
+                                            {"D-Pad/Down", "`Pad S`"},
+                                            {"D-Pad/Left", "`Pad W`"},
+                                            {"D-Pad/Right", "`Pad E`"},
+                                            {"Rumble/Motor", "`Motor L` | `Motor R`"},
+                                            {"Main Stick/Calibration", "100.00"},
+                                            {"C-Stick/Calibration", "100.00"}}};
+
+constexpr std::string_view kDolphinKeyboard = "DInput/0/Keyboard Mouse";
+
+std::string upper(std::string_view s) {
+    std::string out(s);
+    std::ranges::transform(out, out.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+    return out;
+}
+
+std::string_view trim(std::string_view s) {
+    const auto a = s.find_first_not_of(" \t`");
+    return a == std::string_view::npos ? std::string_view() : s.substr(a, s.find_last_not_of(" \t`") - a + 1);
+}
+
+std::vector<std::string_view> split(std::string_view s, char by) {
+    std::vector<std::string_view> out;
+    for (std::size_t at = 0; at <= s.size();) {
+        const std::size_t end = std::min(s.find(by, at), s.size());
+        if (const auto part = trim(s.substr(at, end - at)); !part.empty()) {
+            out.push_back(part);
+        }
+        at = end + 1;
+    }
+    return out;
+}
+
+// Nazwa klawisza z ustawień emulatora → nazwa dla `send_keys`; pusta = nie da się nacisnąć.
+std::string key_name(std::string_view raw) {
+    std::string name = upper(raw);
+    if (name.ends_with("CONTROL")) {
+        name = "CTRL";
+    } else if (name == "RETURN") {
+        name = "ENTER";
+    } else if (name == "LSHIFT" || name == "RSHIFT") {
+        name = "SHIFT";
+    } else if (name == "MENU" || name == "LMENU" || name == "RMENU") {
+        name = "ALT";
+    }
+    return infra::known_key(name) ? name : std::string();
+}
+
+// `Keyboard/Shift & Keyboard/F2` (PCSX2, DuckStation) → `SHIFT+F2`; przypisanie spoza klawiatury = puste.
+std::string qt_keys(std::string_view binding) {
+    std::string out;
+    for (std::string_view part : split(binding, '&')) {
+        if (!part.starts_with("Keyboard/")) {
+            return {};
+        }
+        const std::string name = key_name(part.substr(9));
+        if (name.empty()) {
+            return {};
+        }
+        out += (out.empty() ? "" : "+") + name;
+    }
+    return out;
+}
+
+// Jedna alternatywa Dolphina, np. @(`DInput/0/Keyboard Mouse:Ctrl`+`F11`) → (urządzenie albo "", nazwa).
+std::vector<std::pair<std::string, std::string>> dolphin_tokens(std::string_view alt) {
+    if (alt.starts_with("@(") && alt.ends_with(')')) {
+        alt = alt.substr(2, alt.size() - 3);
+    }
+    std::vector<std::pair<std::string, std::string>> out;
+    for (const std::string_view token : split(alt, '+')) {
+        const auto colon = token.rfind(':');
+        out.emplace_back(colon == std::string_view::npos ? "" : token.substr(0, colon),
+                         colon == std::string_view::npos ? token : token.substr(colon + 1));
+    }
+    return out;
+}
+
+// `on_keyboard`: urządzeniem skrótów w pliku jest klawiatura, więc nazwa bez urządzenia to klawisz.
+std::string dolphin_keys(std::string_view alt, bool on_keyboard) {
+    std::string out;
+    for (const auto& [device, name] : dolphin_tokens(alt)) {
+        const bool keyboard = device.empty() ? on_keyboard : upper(device).contains("KEYBOARD");
+        const std::string key = keyboard ? key_name(name) : std::string();
+        if (key.empty()) {
+            return {};
+        }
+        out += (out.empty() ? "" : "+") + key;
+    }
+    return out;
+}
+
+// Skrót Dolphina na samym Select albo na Select z przyciskiem, który należy do EmuStart.
+bool dolphin_conflict(std::string_view alt) {
+    static const std::set<std::string, std::less<>> kOurs{"BUTTON A", "BUTTON X",   "BUTTON Y", "BUTTON S",
+                                                          "BUTTON W", "BUTTON N",   "PAD N",    "PAD S",
+                                                          "THUMB L",  "SHOULDER R", "THUMB R"};
+    const auto tokens = dolphin_tokens(alt);
+    const bool select = std::ranges::any_of(tokens, [](const auto& t) { return upper(t.second) == "BACK"; });
+    return select && (tokens.size() == 1 || std::ranges::any_of(tokens, [](const auto& t) {
+                          return kOurs.contains(upper(t.second));
+                      }));
+}
+
+std::string dolphin_expression(std::string_view keys, std::string_view device) {
+    std::string out;
+    std::size_t count = 0;
+    for (const std::string_view key : split(keys, '+')) {
+        const std::string_view name = key == "CTRL"    ? "Ctrl"
+                                      : key == "SHIFT" ? "Shift"
+                                      : key == "ALT"   ? "Alt"
+                                      : key == "ENTER" ? "RETURN"
+                                                       : key;
+        out += (count++ == 0 ? "`" : "+`") + std::string(device) + ":" + std::string(name) + "`";
+    }
+    return count > 1 ? "@(" + out + ")" : out;
+}
+
+bool dolphin_on_keyboard(const std::map<std::string, std::string>& section) {
+    const auto it = section.find("Device");
+    return it == section.end() || it->second.empty() || upper(it->second).contains("KEYBOARD");
+}
+
+std::string joined(const std::vector<std::string>& alternatives) {
+    std::string out;
+    for (const std::string& a : alternatives) {
+        out += (out.empty() ? "" : " | ") + a;
+    }
+    return out;
+}
+
+// `split` zdejmuje znaki `, więc alternatywy Dolphina dzielone osobno.
+std::vector<std::string> dolphin_alternatives(std::string_view raw) {
+    std::vector<std::string> out;
+    for (std::size_t at = 0; at <= raw.size();) {
+        const std::size_t end = std::min(raw.find('|', at), raw.size());
+        const std::string_view part = raw.substr(at, end - at);
+        if (const auto a = part.find_first_not_of(" \t"); a != std::string_view::npos) {
+            out.emplace_back(part.substr(a, part.find_last_not_of(" \t") - a + 1));
+        }
+        at = end + 1;
+    }
+    return out;
+}
+
+std::expected<void, std::string> prepare_dolphin(const fs::path& emu_dir) {
+    const fs::path config = emu_dir / "User" / "Config";
+    std::error_code ec;
+    fs::create_directories(config, ec);
+    if (const fs::path pad = config / "GCPadNew.ini"; !fs::exists(pad, ec)) {
+        IniValues values;
+        for (const auto& [key, value] : kDolphinPad) {
+            values["GCPad1|" + std::string(key)] = std::string(value);
+        }
+        if (auto r = write_ini_values(pad, values); !r) {
+            return r;
+        }
+    }
+
+    const fs::path file = config / "Hotkeys.ini";
+    const auto section = read_ini_section(file, "Hotkeys");
+    const bool on_keyboard = dolphin_on_keyboard(section);
+    const auto device = section.find("Device");
+    const std::string target = on_keyboard && device != section.end() && !device->second.empty()
+                                   ? device->second
+                                   : std::string(kDolphinKeyboard);
+    IniValues changes;
+    if (section.empty()) {  // nowy plik: Dolphin nie dopisze już swoich domyślnych
+        changes["Hotkeys|Device"] = target;
+        changes["Hotkeys|General/Stop"] = dolphin_expression("ESCAPE", target);
+        changes["Hotkeys|General/Toggle Fullscreen"] = dolphin_expression("ALT+ENTER", target);
+    }
+    std::map<std::string, std::set<std::string>> used;  // klawisze → skróty, które już je mają
+    std::map<std::string, std::vector<std::string>> kept;
+    for (const auto& [name, raw] : section) {
+        if (name == "Device") {
+            continue;
+        }
+        const auto all = dolphin_alternatives(raw);
+        auto& keep = kept[name];
+        std::ranges::copy_if(all, std::back_inserter(keep),
+                             [](const std::string& a) { return !dolphin_conflict(a); });
+        if (keep.size() != all.size()) {
+            changes["Hotkeys|" + name] = joined(keep);
+        }
+        for (const std::string& a : keep) {
+            if (const std::string keys = dolphin_keys(a, on_keyboard); !keys.empty()) {
+                used[keys].insert(name);
+            }
+        }
+    }
+    for (const auto& [name_view, fallback] : kDolphinHotkeys) {
+        const std::string name(name_view);
+        auto& mine = kept[name];
+        if (std::ranges::any_of(
+                mine, [&](const std::string& a) { return !dolphin_keys(a, on_keyboard).empty(); })) {
+            continue;
+        }
+        const auto taken = used.find(std::string(fallback));
+        if (taken != used.end() && !taken->second.empty()) {
+            continue;  // klawisz robi już w Dolphinie coś innego
+        }
+        mine.push_back(dolphin_expression(fallback, target));
+        changes["Hotkeys|" + name] = joined(mine);
+    }
+    return changes.empty() ? std::expected<void, std::string>{} : write_ini_values(file, changes);
+}
+
+fs::path qt_ini(std::string_view family, const fs::path& emu_dir) {
+    return family == "pcsx2" ? emu_dir / "inis" / "PCSX2.ini" : emu_dir / "settings.ini";
+}
+
+std::expected<void, std::string> prepare_qt(std::string_view family, const fs::path& emu_dir) {
+    const fs::path file = qt_ini(family, emu_dir);
+    const auto empty_in = [](const std::map<std::string, std::string>& section, std::string_view key) {
+        const auto it = section.find(std::string(key));
+        return it == section.end() || it->second.empty();
+    };
+    IniValues changes;
+    const auto hotkeys = read_ini_section(file, "Hotkeys");
+    for (const auto& [key, value] :
+         family == "pcsx2" ? std::span<const Pair>(kPcsx2Hotkeys) : std::span<const Pair>(kDuckHotkeys)) {
+        if (empty_in(hotkeys, key)) {
+            changes["Hotkeys|" + std::string(key)] = std::string(value);
+        }
+    }
+    // Pad w całości albo wcale: gracz, który przypisał choć jeden przycisk, ma swoje sterowanie.
+    const auto pad = read_ini_section(file, "Pad1");
+    if (std::ranges::all_of(kPadButtons, [&](const Pair& p) { return empty_in(pad, p.first); })) {
+        changes["Pad1|Type"] = family == "pcsx2" ? "DualShock2" : "AnalogController";
+        for (const auto& [key, value] : kPadButtons) {
+            changes["Pad1|" + std::string(key)] = "XInput-0/" + std::string(value);
+        }
+        // Samo XInput: przez SDL odbiorniki USB pokazują oprócz pada swoje dodatkowe urządzenia.
+        changes["InputSources|XInput"] = "true";
+        changes["InputSources|SDL"] = "false";
+    }
+    return changes.empty() ? std::expected<void, std::string>{} : write_ini_values(file, changes);
+}
+
+fs::path ppsspp_controls(const fs::path& emu_dir) {
+    return emu_dir / "memstick" / "PSP" / "SYSTEM" / "controls.ini";
+}
+
+// `1-113:1-140` (urządzenie-kod klawisza Androida; kilka naraz przez „:”, alternatywy przez „,”).
+std::string ppsspp_keys(std::string_view raw) {
+    static const std::map<int, std::string_view> kNames{{61, "TAB"},   {68, "GRAVE"}, {111, "ESCAPE"},
+                                                        {113, "CTRL"}, {114, "CTRL"}, {59, "SHIFT"},
+                                                        {60, "SHIFT"}};
+    for (const std::string_view alternative : split(raw, ',')) {
+        std::string out;
+        bool ok = true;
+        for (const std::string_view one : split(alternative, ':')) {
+            int code = 0;
+            ok = ok && one.starts_with("1-") && one.size() > 2 && one.size() <= 6;
+            for (const char c : ok ? one.substr(2) : std::string_view()) {
+                ok = ok && c >= '0' && c <= '9';
+                code = code * 10 + (c - '0');
+            }
+            const auto named = kNames.find(code);
+            const std::string name = code >= 131 && code <= 142 ? "F" + std::to_string(code - 130)
+                                     : named != kNames.end()    ? std::string(named->second)
+                                                                : std::string();
+            ok = ok && !name.empty();
+            out += (out.empty() ? "" : "+") + name;
+        }
+        if (ok && !out.empty()) {
+            return out;
+        }
+    }
+    return {};
+}
+
+std::expected<void, std::string> prepare_ppsspp(const fs::path& emu_dir) {
+    const fs::path file = ppsspp_controls(emu_dir);
+    const auto section = read_ini_section(file, "ControlMapping");
+    if (section.empty()) {
+        return {};  // plik z samymi naszymi klawiszami zabrałby domyślne sterowanie
+    }
+    // Ctrl + F10 / F11 / F12.
+    static constexpr std::array<Pair, 3> kWanted{{{"Previous Slot", "1-113:1-140"},
+                                                  {"Audio/Video Recording", "1-113:1-141"},
+                                                  {"Screenshot", "1-113:1-142"}}};
+    IniValues changes;
+    for (const auto& [key, value] : kWanted) {
+        const auto it = section.find(std::string(key));
+        if (it == section.end() || it->second.empty()) {
+            changes["ControlMapping|" + std::string(key)] = std::string(value);
+        }
+    }
+    return changes.empty() ? std::expected<void, std::string>{} : write_ini_values(file, changes);
+}
+
+}  // namespace
+
+std::expected<void, std::string> prepare_emu_input(std::string_view family, const fs::path& emu_dir) {
+    if (family == "pcsx2" || family == "duckstation") {
+        return prepare_qt(family, emu_dir);
+    }
+    if (family == "dolphin") {
+        return prepare_dolphin(emu_dir);
+    }
+    if (family == "ppsspp") {
+        return prepare_ppsspp(emu_dir);
+    }
+    return {};
+}
+
+EmuKeys emu_keys(std::string_view family, const fs::path& emu_dir) {
+    EmuKeys k;
+    if (family == "pcsx2" || family == "duckstation") {
+        const auto section = read_ini_section(qt_ini(family, emu_dir), "Hotkeys");
+        const auto key = [&](const char* name, const char* fallback) {
+            const auto it = section.find(name);
+            const std::string keys = it == section.end() ? std::string() : qt_keys(it->second);
+            return keys.empty() ? std::string(fallback) : keys;
+        };
+        k.menu = key("OpenPauseMenu", "ESCAPE");
+        k.pause = key("TogglePause", "SPACE");
+        if (family == "pcsx2") {
+            k.next_slot = key("NextSaveStateSlot", "F2");
+            k.prev_slot = key("PreviousSaveStateSlot", "SHIFT+F2");
+            k.save = key("SaveStateToSlot", "F1");
+            k.load = key("LoadStateFromSlot", "F3");
+            k.screenshot = key("Screenshot", "F8");
+            k.record = key("ToggleVideoCapture", "");
+            k.fast_forward = key("ToggleTurbo", "TAB");
+        } else {
+            k.next_slot = key("SelectNextSaveStateSlot", "F4");
+            k.prev_slot = key("SelectPreviousSaveStateSlot", "F3");
+            k.save = key("SaveSelectedSaveState", "F2");
+            k.load = key("LoadSelectedSaveState", "F1");
+            k.screenshot = key("Screenshot", "F10");
+            k.record = key("ToggleMediaCapture", "");
+            k.fast_forward = key("ToggleFastForward", "");
+        }
+    } else if (family == "dolphin") {
+        const auto section = read_ini_section(emu_dir / "User" / "Config" / "Hotkeys.ini", "Hotkeys");
+        const bool on_keyboard = dolphin_on_keyboard(section);
+        const auto key = [&](std::size_t i) {
+            const auto it = section.find(std::string(kDolphinHotkeys.at(i).first));
+            for (const std::string& a :
+                 it == section.end() ? std::vector<std::string>() : dolphin_alternatives(it->second)) {
+                if (std::string keys = dolphin_keys(a, on_keyboard); !keys.empty()) {
+                    return keys;
+                }
+            }
+            return std::string();  // klawisz domyślny należy do innego skrótu gracza
+        };
+        k.next_slot = key(0);
+        k.prev_slot = key(1);
+        k.save = key(2);
+        k.load = key(3);
+        k.pause = key(4);
+        k.screenshot = key(5);
+        k.fast_forward = key(6);
+        k.hold_fast_forward = true;
+    } else if (family == "ppsspp") {
+        const auto section = read_ini_section(ppsspp_controls(emu_dir), "ControlMapping");
+        const auto key = [&](const char* name, const char* fallback) {
+            const auto it = section.find(name);
+            const std::string keys = it == section.end() ? std::string() : ppsspp_keys(it->second);
+            return keys.empty() ? std::string(fallback) : keys;
+        };
+        k.menu = "ESCAPE";
+        k.next_slot = key("Next Slot", "F3");
+        k.prev_slot = key("Previous Slot", "");
+        k.save = key("Save State", "F2");
+        k.load = key("Load State", "F4");
+        k.screenshot = key("Screenshot", "");
+        k.record = key("Audio/Video Recording", "");
+        k.fast_forward = key("SpeedToggle", "GRAVE");
+    }
+    return k;
+}
+
+std::optional<PadShortcut> ShortcutReader::update(std::uint16_t buttons, Clock::time_point now) {
+    static constexpr std::array<std::pair<int, PadShortcut>, 8> kCombos{
+        {{XINPUT_GAMEPAD_A, PadShortcut::menu},
+         {XINPUT_GAMEPAD_Y, PadShortcut::save_next},
+         {XINPUT_GAMEPAD_X, PadShortcut::save_here},
+         {XINPUT_GAMEPAD_DPAD_UP, PadShortcut::slot_up},
+         {XINPUT_GAMEPAD_DPAD_DOWN, PadShortcut::slot_down},
+         {XINPUT_GAMEPAD_RIGHT_SHOULDER, PadShortcut::fast_forward},
+         {XINPUT_GAMEPAD_RIGHT_THUMB, PadShortcut::screenshot},
+         {XINPUT_GAMEPAD_LEFT_THUMB, PadShortcut::record}}};
+    const int pressed = buttons & ~before_;
+    before_ = buttons;
+    if (pressed == 0) {
+        return std::nullopt;
+    }
+    if ((buttons & XINPUT_GAMEPAD_BACK) == 0) {
+        if (now >= pick_until_) {
+            return std::nullopt;
+        }
+        const bool load = (pressed & XINPUT_GAMEPAD_A) != 0;
+        const bool save = (pressed & XINPUT_GAMEPAD_Y) != 0;
+        if (load || save || (pressed & XINPUT_GAMEPAD_B) != 0) {
+            pick_until_ = {};
+        }
+        return load   ? std::optional(PadShortcut::load_here)
+               : save ? std::optional(PadShortcut::save_here)
+                      : std::nullopt;
+    }
+    for (const auto& [mask, shortcut] : kCombos) {
+        if ((pressed & mask) != 0) {
+            const bool slot = shortcut == PadShortcut::slot_up || shortcut == PadShortcut::slot_down;
+            pick_until_ = slot ? now + 3s : Clock::time_point{};
+            return shortcut;
+        }
+    }
+    return std::nullopt;
+}
+
+void GameShortcuts::press(PadShortcut shortcut) {
+    switch (shortcut) {
+        case PadShortcut::menu:
+            return infra::send_keys(keys_.menu);
+        case PadShortcut::save_next:
+            if (!keys_.next_slot.empty()) {
+                infra::send_keys(keys_.next_slot);
+                std::this_thread::sleep_for(150ms);
+            }
+            return infra::send_keys(keys_.save);
+        case PadShortcut::save_here:
+            return infra::send_keys(keys_.save);
+        case PadShortcut::load_here:
+            return infra::send_keys(keys_.load);
+        case PadShortcut::slot_up:
+            return infra::send_keys(keys_.prev_slot);
+        case PadShortcut::slot_down:
+            return infra::send_keys(keys_.next_slot);
+        case PadShortcut::fast_forward:
+            if (keys_.hold_fast_forward) {
+                fast_ = !fast_;
+                return infra::key_state(keys_.fast_forward, fast_);
+            }
+            return infra::send_keys(keys_.fast_forward);
+        case PadShortcut::screenshot:
+            return infra::send_keys(keys_.screenshot);
+        case PadShortcut::record:
+            return infra::send_keys(keys_.record);
+    }
+}
+
+void GameShortcuts::act(GameMenuAction action, const std::vector<std::uint32_t>& pids) {
+    menu_open_ = false;
+    menu_->close();
+    // Przycisk, którym gracz wybrał pozycję, nie może trafić do gry.
+    for (int i = 0; i < 100 && infra::xinput_buttons() != 0; ++i) {
+        std::this_thread::sleep_for(15ms);
+    }
+    if (action == GameMenuAction::exit) {
+        infra::close_windows(pids);
+        kill_at_ = ShortcutReader::Clock::now() + 15s;
+        return;
+    }
+    infra::bring_to_front(pids);
+    std::this_thread::sleep_for(350ms);
+    if (!infra::has_foreground(pids)) {
+        return;
+    }
+    if (action == GameMenuAction::save || action == GameMenuAction::load) {
+        infra::send_keys(action == GameMenuAction::save ? keys_.save : keys_.load);
+        std::this_thread::sleep_for(500ms);
+    }
+    infra::send_keys(keys_.pause);
+}
+
+void GameShortcuts::tick(infra::GameProcess& game) {
+    if (kill_at_) {
+        if (ShortcutReader::Clock::now() >= *kill_at_) {
+            game.terminate();
+        }
+        return;
+    }
+    if (menu_open_) {
+        if (const GameMenuAction action = menu_->action(); action != GameMenuAction::none) {
+            act(action, game.pids());
+        }
+        return;
+    }
+    const auto shortcut = reader_.update(infra::xinput_buttons(), ShortcutReader::Clock::now());
+    if (!shortcut) {
+        return;
+    }
+    const auto pids = game.pids();
+    if (!infra::has_foreground(pids)) {
+        return;  // klawisze poszłyby do cudzego okna
+    }
+    if (*shortcut != PadShortcut::menu || !keys_.menu.empty()) {
+        press(*shortcut);
+    } else if (menu_->open) {
+        infra::send_keys(keys_.pause);
+        menu_open_ = true;
+        menu_->open(!keys_.save.empty() && !keys_.load.empty());
+        infra::bring_to_front({GetCurrentProcessId()});
+    }
+}
+
+void GameShortcuts::finish() {
+    if (fast_) {
+        infra::key_state(keys_.fast_forward, false);
+    }
+    if (menu_open_) {
+        menu_->close();
+    }
+}
+
+}  // namespace es::cli::app

@@ -64,6 +64,15 @@ TEST_CASE("GameProcess: czeka na potomka, ktory zyje dluzej niz rodzic", "[fast]
     CHECK(quick->wait(std::chrono::seconds(20)).value());
     CHECK(fs::exists(dir / "drugi.txt"));
 
+    // 6b-21: procesy gry i siłowe zakończenie całego drzewa.
+    auto killed = GameProcess::start(ES_LAUNCH_PROBE, {(dir / "trzeci.txt").wstring()}, dir);
+    REQUIRE(killed.has_value());
+    CHECK_FALSE(killed->pids().empty());
+    killed->terminate();
+    CHECK(killed->wait(std::chrono::seconds(20)).value());
+    CHECK(killed->pids().empty());
+    CHECK_FALSE(fs::exists(dir / "trzeci.txt"));
+
     CHECK_FALSE(GameProcess::start(dir / "brak.exe", {}, dir).has_value());
     std::error_code ec;
     fs::remove_all(dir, ec);
