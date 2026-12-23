@@ -47,11 +47,12 @@ dostawca nie może zapisać pliku.
 | 7-3 | kontrakt i baza: wybór grafik na serwerze; usunięcie `/me/secrets` i wyszukiwania na serwerze | 7-1 |
 | 7-4 | klucze u klienta (`keys.bin`), ekran źródeł ze sprawdzeniem klucza | 7-3 |
 | 7-5 | `MediaProvider`, `MediaResolver`, stan dopasowań u klienta, SteamGridDB | 7-2, 7-3, 7-4 |
-| 7-6 | iiDB | 7-5 |
-| 7-7 | IGDB | 7-5 |
-| 7-8 | Libretro, ArcadeDB (po wiadomości do autora) | 7-5 |
-| 7-9 | TheGamesDB jako uzupełnienie | 7-5 |
-| 7-10 | LaunchBox: metadane i opisy na serwerze | 7-3 |
-| 7-11 | przeglądarka grafik gry i platformy (pulpit, TV, Deck), animacje w widokach | 7-5 |
-| 7-12 | panel: pokrycie według platform, stan indeksu LaunchBox | 7-3, 7-10 |
-| 7-13 | testy wydajności 50–100 tys. gier, pomiar pokrycia sześciu pozycji osobno, audyt całego podsystemu | wszystkie |
+| 7-6 | logo SteamGridDB dla GOG; przeglądarka grafik gry (pulpit, TV): strony, powiększanie, odtwarzanie animacji | 7-5 |
+| 7-7 | iiDB | 7-6 |
+| 7-8 | IGDB | 7-6 |
+| 7-9 | Libretro, ArcadeDB (po wiadomości do autora) | 7-6 |
+| 7-10 | TheGamesDB jako uzupełnienie | 7-6 |
+| 7-11 | LaunchBox: metadane i opisy na serwerze | 7-3 |
+| 7-12 | animacje w bibliotece i karuzeli, grafiki platform w przeglądarce | 7-6 |
+| 7-13 | panel: pokrycie według platform, stan indeksu LaunchBox | 7-3, 7-11 |
+| 7-14 | testy wydajności 50–100 tys. gier, pomiar pokrycia sześciu pozycji osobno, audyt całego podsystemu | wszystkie |
