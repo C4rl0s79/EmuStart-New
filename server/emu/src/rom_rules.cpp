@@ -592,6 +592,11 @@ std::string rom_game_ext_id(std::string_view system_id, std::string_view base) {
     return std::string(system_id) + ":" + crypto::to_hex(crypto::sha256(base)).substr(0, 16);
 }
 
+bool is_bios_name(std::string_view name) {
+    static const std::regex kBios(R"([\[(]\s*bios\b)", std::regex::icase);
+    return std::regex_search(name.begin(), name.end(), kBios);
+}
+
 std::uint32_t detect_variant_tags(std::string_view name) {
     static const std::regex kBrackets(R"([\(\[]([^\)\]]+)[\)\]])");
     static const std::regex kBeta(

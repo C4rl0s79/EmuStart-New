@@ -160,6 +160,38 @@ TEST_CASE("6b-5: szybki skan - hardlink jednym obiektem, bez czytania plikow i b
     CHECK(count(db, "SELECT COUNT(*) FROM file_objects WHERE state='missing'") == 1);
 }
 
+TEST_CASE("7-7c: BIOS konsoli nie jest gra i znika z biblioteki po skanie", "[fast][server][emu]") {
+    CHECK(is_bios_name("[BIOS] Sony PlayStation (USA)"));
+    CHECK(is_bios_name("Sega CD (USA) (BIOS)"));
+    CHECK_FALSE(is_bios_name("BioShock (USA)"));
+    CHECK_FALSE(is_bios_name("Bios Fear (USA) (Demo)"));
+
+    const Tree t("es-rom-scan-bios");
+    t.file("gba/Gra (USA).gba");
+    t.file("gba/[BIOS] Game Boy Advance (World).gba", "b");
+    auto db = fresh_db();
+    const auto systems = catalog();
+    REQUIRE(db.execute("INSERT INTO library_roots(id, kind, path) VALUES(1, 'roms', 'test')").has_value());
+    // Biblioteka sprzed zmiany: BIOS zapisany jako gra.
+    REQUIRE(scan_rom_root(db, 1, t.dir, systems, 1000).has_value());
+    REQUIRE(db.execute("INSERT INTO games(id, source, system_id, title, sort_title, flags, rev, updated_at, "
+                       "deleted) VALUES(500, 'emu', 'gba', 'BIOS', 'bios', 0, 0, 1000, 0)")
+                .has_value());
+    REQUIRE(
+        db.execute("INSERT INTO rom_variants(game_id, system_id, name, base_title, tags, trans_lang, discs, "
+                   "size, root_id, scan_key, seen_at, group_source, regions_json, languages_json) "
+                   "VALUES(500, 'gba', '[BIOS] Game Boy Advance (World)', 'bios', 0, '', 1, 1, 1, "
+                   "'gba/[bios] game boy advance (world).gba', 1000, 'title', '[]', '[]')")
+            .has_value());
+
+    REQUIRE(scan_rom_root(db, 1, t.dir, systems, 2000).has_value());
+    CHECK(count(db, "SELECT COUNT(*) FROM games WHERE deleted = 0") == 1);
+    CHECK(count(db, "SELECT COUNT(*) FROM games WHERE id = 500 AND deleted = 1") == 1);
+    CHECK(count(db, "SELECT COUNT(*) FROM change_log WHERE entity_id = 500 AND op = 'delete'") == 1);
+    CHECK(count(db, "SELECT COUNT(*) FROM rom_variants") == 1);
+    CHECK(count(db, "SELECT COUNT(*) FROM root_file_paths") == 2);  // plik nadal znany serwerowi
+}
+
 TEST_CASE("6b-4: gry jak w NXT - cue+bin, m3u, plyty bez m3u, gra-katalog, tlumaczenia, nieznane foldery",
           "[fast][server][emu]") {
     const Tree t("es-rom-scan-games");

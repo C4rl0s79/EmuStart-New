@@ -84,4 +84,7 @@ struct NameLocales {
 // Maska bitowa `es::api::RomVariantTag` wykryta z nawiasów `(...)` i `[...]` w nazwie ROM-u.
 [[nodiscard]] std::uint32_t detect_variant_tags(std::string_view name);
 
+// Plik BIOS-u konsoli oznaczony w nazwie („[BIOS] …”): nie jest grą i nie trafia do biblioteki.
+[[nodiscard]] bool is_bios_name(std::string_view name);
+
 }  // namespace es::srv::emu
