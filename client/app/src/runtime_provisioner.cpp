@@ -190,15 +190,31 @@ ClientResult<api::RuntimeResolution> RuntimeProvisioner::ask_runtime(const std::
 ClientResult<void> RuntimeProvisioner::choose_variant(const std::string& game_id,
                                                       std::optional<std::int64_t> variant) {
     const json::object body{{"variant_id", variant ? json::value(*variant) : json::value()}};
+    return put_choice("/api/v1/me/games/" + game_id + "/variant", json::serialize(body), "wybór wersji gry");
+}
+
+ClientResult<void> RuntimeProvisioner::choose_game_emulator(
+    const std::string& game_id, const std::optional<api::EmulatorChoice>& choice) {
+    return put_choice("/api/v1/me/games/" + game_id + "/emulator",
+                      api::to_json(api::EmulatorChoiceRequest{choice}), "wybór emulatora");
+}
+
+ClientResult<void> RuntimeProvisioner::choose_system_emulator(
+    const std::string& system_id, const std::optional<api::EmulatorChoice>& choice) {
+    return put_choice("/api/v1/me/systems/" + system_id + "/emulator",
+                      api::to_json(api::EmulatorChoiceRequest{choice}), "wybór emulatora");
+}
+
+ClientResult<void> RuntimeProvisioner::put_choice(const std::string& path, std::string body,
+                                                  const char* what) {
     auto res =
-        session_->send(net::Request{boost::beast::http::verb::put, "/api/v1/me/games/" + game_id + "/variant",
-                                    json::serialize(body), std::nullopt});
+        session_->send(net::Request{boost::beast::http::verb::put, path, std::move(body), std::nullopt});
     if (!res) {
         return std::unexpected(std::move(res.error()));
     }
     // 409 = wybór zapisany, ale serwer nie ma jeszcze emulatora tej gry (powód pokaże widok gry).
-    if (res->result_int() != 200 && res->result_int() != 409) {
-        return refused(*res, "wybór wersji gry");
+    if (res->result_int() / 100 != 2 && res->result_int() != 409) {
+        return refused(*res, what);
     }
     return {};
 }

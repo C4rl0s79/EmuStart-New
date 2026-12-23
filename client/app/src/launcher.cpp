@@ -369,20 +369,27 @@ ClientResult<PlayResult> Launcher::play(const std::string& package_id, const std
 }
 
 ClientResult<PlayResult> Launcher::run(const std::string& game_id, const fs::path& exe,
-                                       const std::vector<std::wstring>& args, const fs::path& cwd) {
+                                       const std::vector<std::wstring>& args, const fs::path& cwd,
+                                       GameShortcuts* shortcuts) {
     const std::int64_t started = now_ms();
     auto game = infra::GameProcess::start(exe, args, cwd);
     if (!game) {
         return fail(ClientErrc::disk, game.error());
     }
     for (;;) {
-        auto done = game->wait(std::chrono::hours(1));
+        auto done = game->wait(shortcuts != nullptr ? std::chrono::milliseconds(16) : std::chrono::hours(1));
         if (!done) {
             return fail(ClientErrc::disk, "śledzenie gry: " + done.error());
         }
         if (*done) {
             break;
         }
+        if (shortcuts != nullptr) {
+            shortcuts->tick(*game);
+        }
+    }
+    if (shortcuts != nullptr) {
+        shortcuts->finish();
     }
     const std::int64_t ended = now_ms();
     auto id = log_.add(game_id, started, ended);
@@ -605,7 +612,9 @@ ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtim
     if (stage) {
         stage("Gra uruchomiona");
     }
-    auto played = run(runtime.game_id, spec->executable, args, spec->working_dir);
+    GameShortcuts shortcuts(emu_keys(spec->family, spec->working_dir), menu_);
+    auto played = run(runtime.game_id, spec->executable, args, spec->working_dir,
+                      retroarch ? nullptr : &shortcuts);  // RetroArch ma skróty we własnych ustawieniach
     // Nieudane przywrócenie zostaje w dzienniku i jest ponawiane przy następnym starcie.
     [[maybe_unused]] const auto restored = end_emu_session(root);
     if (retroarch) {

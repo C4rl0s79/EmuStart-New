@@ -4,6 +4,7 @@
 // manifestu instalacji, w katalogu pakietu, z rozszerzeniem `.exe` i bez punktów ponownej analizy na ścieżce
 // w chwili startu. Czas gry zapisywany lokalnie i wysyłany `POST /me/sessions`.
 
+#include "es/cli/app/emu_input.hpp"
 #include "es/cli/app/package_installer.hpp"
 #include "es/cli/infra/client_db.hpp"
 
@@ -85,6 +86,8 @@ public:
     void recover();
     // Program rozpakowujący archiwa; domyślnie `es-extract.exe` obok klienta.
     void set_extractor(std::filesystem::path exe) { extractor_ = std::move(exe); }
+    // Menu EmuStart w grze, której emulator nie ma własnego (6b-21).
+    void set_game_menu(GameMenu menu) { menu_ = std::move(menu); }
     // Wysyła niewysłane sesje paczkami po 100; wynik: liczba przyjętych.
     [[nodiscard]] ClientResult<std::size_t> upload_sessions();
 
@@ -92,13 +95,15 @@ private:
     // Start, czekanie na całe drzewo procesów i zapis sesji.
     [[nodiscard]] ClientResult<PlayResult> run(const std::string& game_id, const std::filesystem::path& exe,
                                                const std::vector<std::wstring>& args,
-                                               const std::filesystem::path& cwd);
+                                               const std::filesystem::path& cwd,
+                                               GameShortcuts* shortcuts = nullptr);
 
     Session* session_;
     PackageInstaller* installer_;
     db::Database* db_;
     infra::PlayLog log_;
     std::filesystem::path extractor_;
+    GameMenu menu_;
 };
 
 }  // namespace es::cli::app

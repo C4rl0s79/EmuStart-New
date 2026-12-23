@@ -45,7 +45,7 @@ Window {
         objectName: "screen"
         anchors.fill: parent
         focus: true
-        enabled: !approval.visible && !root.exitOpen
+        enabled: !approval.visible && !root.exitOpen && AppState.gameMenu === ""
         sourceComponent: AppState.phase === "loading" ? loadingPage
                        : AppState.phase === "enroll" ? enrollPage
                        : root.settingsOpen ? settingsPage
@@ -106,6 +106,26 @@ Window {
             onCanceled: root.exitOpen = false
         }
         onLoaded: Qt.callLater(function () { if (item) item.focusStart() })
+        onActiveChanged: if (!active) screen.forceActiveFocus()
+    }
+
+    // Select + A w grze, której emulator nie ma własnego menu (6b-21).
+    Loader {
+        id: gameMenu
+        objectName: "gameMenu"
+        anchors.fill: parent
+        z: 20
+        active: AppState.gameMenu !== ""
+        sourceComponent: MoreMenu {
+            title: "GRA"
+            size: AppState.tv ? Theme.tvText * root.height / 1080 : 18
+            items: [{key: "back", label: "Wróć do gry"}]
+                .concat(AppState.gameMenu === "states" ? [{key: "save", label: "Zapisz stan"}, {key: "load", label: "Wczytaj stan"}] : [])
+                .concat([{key: "exit", label: "Wyjdź z gry"}])
+            onChosen: (key) => AppState.chooseGameMenu(key)
+            onClosed: AppState.chooseGameMenu("back")
+        }
+        onLoaded: item.forceActiveFocus()
         onActiveChanged: if (!active) screen.forceActiveFocus()
     }
 
@@ -184,6 +204,7 @@ Window {
             onChooseDlcs: (dlcs) => AppState.chooseDlcs(game.gameId, dlcs)
             onChooseTask: (key) => AppState.chooseTask(game.gameId, key)
             onChooseVersion: (key) => AppState.chooseVersion(game.gameId, key)
+            onChooseEmulator: (key, system) => AppState.chooseEmulator(game.gameId, key, system)
             onRepair: AppState.repair(game.gameId)
             onPlay: AppState.play(game.gameId)
             onRemove: (removeGame, extrasRemove) => AppState.remove(game.gameId, removeGame, extrasRemove)

@@ -158,6 +158,7 @@ void AppState::startCore(const std::filesystem::path& root) {
         game_ = game;
         emit gameChanged();
     });
+    connect(core_, &ClientCore::gameMenuChanged, this, &AppState::setGameMenu);
     connect(core_, &ClientCore::jobProgress, this, &AppState::setJobProgress);
     connect(core_, &ClientCore::jobFinished, this, &AppState::setJobFinished);
     connect(core_, &ClientCore::settingsLoaded, this, [this](const QVariantMap& m) { setSettings(m); });
@@ -254,6 +255,27 @@ void AppState::chooseTask(const QString& gameId, const QString& key) {
 
 void AppState::chooseVersion(const QString& gameId, const QString& key) {
     post([c = core_, gameId, key] { c->chooseVersion(gameId, key); });
+}
+
+void AppState::chooseEmulator(const QString& gameId, const QString& key, bool system) {
+    post([c = core_, gameId, key, system] { c->chooseEmulator(gameId, key, system); });
+}
+
+void AppState::setGameMenu(const QString& menu) {
+    if (game_menu_ != menu) {
+        game_menu_ = menu;
+        emit gameMenuChanged();
+    }
+}
+
+void AppState::chooseGameMenu(const QString& key) {
+    using Action = cli::app::GameMenuAction;
+    if (core_ != nullptr) {
+        core_->requestGameMenu(key == QStringLiteral("exit")   ? Action::exit
+                               : key == QStringLiteral("save") ? Action::save
+                               : key == QStringLiteral("load") ? Action::load
+                                                               : Action::back);
+    }
 }
 
 void AppState::repair(const QString& gameId) {

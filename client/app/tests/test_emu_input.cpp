@@ -1,0 +1,168 @@
+#include "es/cli/app/emu_config.hpp"
+#include "es/cli/app/emu_input.hpp"
+
+#include <catch2/catch_test_macros.hpp>
+#include <windows.h>
+#include <xinput.h>
+
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <string>
+
+namespace app = es::cli::app;
+namespace fs = std::filesystem;
+using namespace std::chrono_literals;
+
+namespace {
+
+struct TempDir {
+    fs::path path = fs::temp_directory_path() / ("es_emu_input_" + std::to_string(GetCurrentProcessId()));
+    TempDir() {
+        std::error_code ec;
+        fs::remove_all(path, ec);
+        fs::create_directories(path);
+    }
+    TempDir(const TempDir&) = delete;
+    TempDir& operator=(const TempDir&) = delete;
+    TempDir(TempDir&&) = delete;
+    TempDir& operator=(TempDir&&) = delete;
+    ~TempDir() {
+        std::error_code ec;
+        fs::remove_all(path, ec);
+    }
+    void write(const fs::path& rel, const std::string& text) const {
+        fs::create_directories((path / rel).parent_path());
+        std::ofstream(path / rel, std::ios::binary) << text;
+    }
+};
+
+}  // namespace
+
+TEST_CASE("6b-21: PCSX2 i DuckStation dostaja pada XInput i skroty, gdy ich nie maja", "[es_cli_app][fast]") {
+    const TempDir dir;
+    struct Case {
+        const char* family;
+        const char* file;
+        const char* type;
+        const char* next;
+        const char* prev;
+    };
+    for (const Case& c : {Case{"pcsx2", "inis/PCSX2.ini", "DualShock2", "F2", "SHIFT+F2"},
+                          Case{"duckstation", "settings.ini", "AnalogController", "F4", "F3"}}) {
+        INFO(c.family);
+        dir.write(c.file, "[UI]\nSettingsVersion = 1\n");
+        REQUIRE(app::prepare_emu_input(c.family, dir.path).has_value());
+        const auto pad = app::read_ini_section(dir.path / c.file, "Pad1");
+        CHECK(pad.at("Type") == c.type);
+        CHECK(pad.at("Cross") == "XInput-0/A");
+        CHECK(pad.at("LUp") == "XInput-0/-LeftY");
+        const auto sources = app::read_ini_section(dir.path / c.file, "InputSources");
+        CHECK(sources.at("XInput") == "true");
+        CHECK(sources.at("SDL") == "false");
+        CHECK(app::read_ini_section(dir.path / c.file, "UI").at("SettingsVersion") == "1");
+        const auto keys = app::emu_keys(c.family, dir.path);
+        CHECK(keys.menu == "ESCAPE");
+        CHECK(keys.next_slot == c.next);
+        CHECK(keys.prev_slot == c.prev);
+        CHECK(keys.record == "CTRL+F12");
+        CHECK_FALSE(keys.hold_fast_forward);
+    }
+}
+
+TEST_CASE("6b-21: przypisania gracza zostaja", "[es_cli_app][fast]") {
+    const TempDir dir;
+    const fs::path file = dir.path / "inis" / "PCSX2.ini";
+    dir.write("inis/PCSX2.ini",
+              "[InputSources]\nSDL = true\n[Pad1]\nCross = SDL-0/FaceSouth\n[Hotkeys]\nOpenPauseMenu = "
+              "Keyboard/Control & Keyboard/P\nScreenshot = SDL-0/Guide\n");
+    REQUIRE(app::prepare_emu_input("pcsx2", dir.path).has_value());
+    const auto pad = app::read_ini_section(file, "Pad1");
+    CHECK(pad.size() == 1);
+    CHECK(app::read_ini_section(file, "InputSources").at("SDL") == "true");
+    CHECK(app::read_ini_section(file, "Hotkeys").at("Screenshot") == "SDL-0/Guide");
+    const auto keys = app::emu_keys("pcsx2", dir.path);
+    CHECK(keys.menu == "CTRL+P");
+    CHECK(keys.save == "F1");
+}
+
+TEST_CASE("6b-21: Dolphin ma pada, a Select nalezy do EmuStart", "[es_cli_app][fast]") {
+    const TempDir dir;
+    const fs::path config = dir.path / "User" / "Config";
+    SECTION("pierwsze uruchomienie") {
+        REQUIRE(app::prepare_emu_input("dolphin", dir.path).has_value());
+        const auto pad = app::read_ini_section(config / "GCPadNew.ini", "GCPad1");
+        CHECK(pad.at("Device") == "XInput/0/Gamepad");
+        CHECK(pad.at("Main Stick/Up") == "`Left Y+`");
+        const auto hot = app::read_ini_section(config / "Hotkeys.ini", "Hotkeys");
+        CHECK(hot.at("General/Stop") == "`DInput/0/Keyboard Mouse:ESCAPE`");
+        CHECK(hot.at("Save State/Save to Selected Slot") ==
+              "@(`DInput/0/Keyboard Mouse:Ctrl`+`DInput/0/Keyboard Mouse:F12`)");
+        const auto keys = app::emu_keys("dolphin", dir.path);
+        CHECK(keys.menu.empty());  // menu EmuStart
+        CHECK(keys.next_slot == "CTRL+F11");
+        CHECK(keys.save == "CTRL+F12");
+        CHECK(keys.pause == "F10");
+        CHECK(keys.hold_fast_forward);
+    }
+    SECTION("skroty gracza na padzie") {
+        dir.write("User/Config/GCPadNew.ini", "[GCPad1]\nDevice = SDL/0/Pad\n");
+        dir.write("User/Config/Hotkeys.ini",
+                  "[Hotkeys]\nDevice = XInput/0/Gamepad\nGeneral/Toggle Pause = `Guide`\n"
+                  "Other State Hotkeys/Increase Selected State Slot = @(`Back`+`Shoulder R`)\n"
+                  "General/Exit = @(`Back`+`Start`)\nGeneral/Reset = `DInput/0/Keyboard Mouse:F9`\n");
+        REQUIRE(app::prepare_emu_input("dolphin", dir.path).has_value());
+        CHECK(app::read_ini_section(config / "GCPadNew.ini", "GCPad1").size() == 1);
+        const auto hot = app::read_ini_section(config / "Hotkeys.ini", "Hotkeys");
+        CHECK(hot.at("Device") == "XInput/0/Gamepad");
+        CHECK(hot.at("General/Toggle Pause") == "`Guide` | `DInput/0/Keyboard Mouse:F10`");
+        CHECK(hot.at("Other State Hotkeys/Increase Selected State Slot") ==
+              "@(`DInput/0/Keyboard Mouse:Ctrl`+`DInput/0/Keyboard Mouse:F11`)");
+        CHECK(hot.at("General/Exit") == "@(`Back`+`Start`)");
+        CHECK_FALSE(hot.contains("General/Take Screenshot"));  // F9 gracza robi co innego
+        const auto keys = app::emu_keys("dolphin", dir.path);
+        CHECK(keys.pause == "F10");
+        CHECK(keys.screenshot.empty());
+    }
+    // Drugie przygotowanie niczego nie zmienia.
+    const auto before = app::read_ini_section(config / "Hotkeys.ini", "Hotkeys");
+    REQUIRE(app::prepare_emu_input("dolphin", dir.path).has_value());
+    CHECK(app::read_ini_section(config / "Hotkeys.ini", "Hotkeys") == before);
+}
+
+TEST_CASE("6b-21: PPSSPP bez wlasnego pliku sterowania zostaje bez zmian", "[es_cli_app][fast]") {
+    const TempDir dir;
+    const fs::path rel = "memstick/PSP/SYSTEM/controls.ini";
+    REQUIRE(app::prepare_emu_input("ppsspp", dir.path).has_value());
+    CHECK_FALSE(fs::exists(dir.path / rel));
+    CHECK(app::emu_keys("ppsspp", dir.path).menu == "ESCAPE");
+    dir.write(rel, "[ControlMapping]\nSave State = 10-190,1-113:1-131\nNext Slot = 1-x\n");
+    REQUIRE(app::prepare_emu_input("ppsspp", dir.path).has_value());
+    const auto keys = app::emu_keys("ppsspp", dir.path);
+    CHECK(keys.save == "CTRL+F1");
+    CHECK(keys.next_slot == "F3");
+    CHECK(keys.prev_slot == "CTRL+F10");
+}
+
+TEST_CASE("6b-21: Select z przyciskiem i wybor slotu przez 3 sekundy", "[es_cli_app][fast]") {
+    using S = app::PadShortcut;
+    app::ShortcutReader pad;
+    const auto t = app::ShortcutReader::Clock::now();
+    const auto at = [&](int buttons, std::chrono::milliseconds when) {
+        return pad.update(static_cast<std::uint16_t>(buttons), t + when);
+    };
+    CHECK_FALSE(at(XINPUT_GAMEPAD_A, 0ms).has_value());  // bez Select to przycisk gry
+    CHECK_FALSE(at(0, 10ms).has_value());
+    CHECK_FALSE(at(XINPUT_GAMEPAD_BACK, 20ms).has_value());
+    CHECK(at(XINPUT_GAMEPAD_BACK | XINPUT_GAMEPAD_A, 30ms) == S::menu);
+    CHECK_FALSE(at(XINPUT_GAMEPAD_BACK | XINPUT_GAMEPAD_A, 40ms).has_value());  // przytrzymanie = raz
+    CHECK_FALSE(at(XINPUT_GAMEPAD_BACK, 50ms).has_value());
+    CHECK(at(XINPUT_GAMEPAD_BACK | XINPUT_GAMEPAD_DPAD_DOWN, 60ms) == S::slot_down);
+    CHECK_FALSE(at(0, 70ms).has_value());
+    CHECK(at(XINPUT_GAMEPAD_A, 1000ms) == S::load_here);
+    CHECK_FALSE(at(0, 1010ms).has_value());
+    CHECK_FALSE(at(XINPUT_GAMEPAD_A, 1020ms).has_value());  // wybór zużyty
+    CHECK(at(XINPUT_GAMEPAD_BACK | XINPUT_GAMEPAD_DPAD_UP, 1100ms) == S::slot_up);
+    CHECK_FALSE(at(0, 1110ms).has_value());
+    CHECK_FALSE(at(XINPUT_GAMEPAD_Y, 4200ms).has_value());  // po 3 s
+}

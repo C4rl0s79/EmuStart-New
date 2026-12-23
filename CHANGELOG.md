@@ -5,6 +5,26 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 6b-21 — pad i skróty w emulatorach, wybór emulatora, program do sprawdzania pada
+
+Zgłoszenia użytkownika 2026-12-23: z emulatora PlayStation nie da się wyjść, skróty nie działają albo są inne niż w starym EmuStart, brak
+wyboru emulatora, PCSX2 widzi kilka padów przy jednym.
+
+- Przyczyna: klient sam tworzy plik ustawień PCSX2 i DuckStation, więc emulator nie wpisuje swoich domyślnych przycisków ani skrótów.
+  Dodatkowe pady to atrapy tworzone przez odbiornik USB; widać je przez SDL, a przez XInput jest jeden pad.
+- Sprawdzone w EmustartNXT (`hotkey.py`, `ingame.py`, `xinput.py`, `winutil.py`): przytrzymany Select + A menu, Y zapis w kolejnym slocie,
+  X zapis w bieżącym, góra/dół wybór slotu (potem przez 3 s A wczytuje, Y zapisuje, B anuluje), RB przyspieszenie, R3 zrzut, L3 nagrywanie.
+  RetroArch robi to sam. Emulator z własnym menu pauzy dostaje je, pozostałe menu EmuStart z wyjściem z gry.
+- PCSX2, DuckStation, Dolphin: brakujące przypisania pada (XInput) i skrótów są dopisywane przed grą; własne przypisania gracza zostają.
+- Klawisze trafiają do emulatora tylko wtedy, gdy jego okno jest aktywne. Wyjście: zamknięcie okna, po 15 s zakończenie procesu.
+- Karta gry → Więcej: „Emulator tej gry” i „Emulator całego systemu” (serwer ma to od 6b).
+- `es-padtest.exe` obok klienta: lista padów z XInput i SDL, przyciski i gałki na żywo, ostrzeżenia po polsku, raport do pliku.
+- Różnice wobec EmustartNXT: skróty i menu tylko dla padów XInput (pady PS i Switch przez HID jeszcze nie), bez „Quicksave i wyjdź”
+  (przyjdzie ze slotami zapisów), PPSSPP bez dopisywania skrótów, dopóki nie ma własnego `controls.ini`.
+- Przy okazji: skan ROM-ów po zmianie reguł (i opisy nowych gier) czekał do następnego dnia, bo w kolejce był już jutrzejszy skan. Teraz
+  ten wpis rusza od razu; reguły skanu rev 3, żeby serwery nadrobiły pominięty skan.
+- Nie obejmuje: kolejności padów dla kilku graczy ani przypisań pilota Wii.
+
 ### Plan: 6b-20 — ukrywanie dem, bet i hacków, filtry i sortowanie
 
 Prośba użytkownika 2026-12-23.

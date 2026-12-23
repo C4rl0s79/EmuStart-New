@@ -1,6 +1,7 @@
 #include "es/cli/app/emu_launcher.hpp"
 
 #include "es/cli/app/emu_config.hpp"
+#include "es/cli/app/emu_input.hpp"
 #include "es/cli/app/emu_session.hpp"
 #include "es/common/path.hpp"
 
@@ -178,6 +179,10 @@ std::expected<EmuLaunchSpec, std::string> prepare_emu_launch(const EmuLaunchRequ
         if (const auto r = apply_ini_overrides(spec.session_ini, policy); !r) {
             return std::unexpected(r.error());
         }
+    }
+
+    if (const auto r = prepare_emu_input(fam, emu_dir); !r) {
+        return std::unexpected(r.error());
     }
 
     spec.args = expand_emu_args(default_emu_args_template(fam), target_rom);

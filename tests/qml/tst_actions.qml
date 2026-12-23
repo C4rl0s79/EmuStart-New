@@ -475,6 +475,30 @@ Item {
                                      versions: [v.versions[0]]}, false), "version"))
         }
 
+        function test_emulator_picked_for_game_and_system() {
+            var v = {gameId: "gog:5", package: "rom:7", state: "none", description: "", emulated: true, emulator: "PCSX2",
+                     emulatorKey: "pcsx2||stable", emulatorSource: "system",
+                     emulators: [{key: "pcsx2||stable", label: "PCSX2"}, {key: "retroarch|pcsx2|nightly", label: "LRPS2"}]}
+            var cases = [{more: "emulator", current: 0, system: false}, {more: "systemEmulator", current: 1, system: true}]
+            for (var i = 0; i < cases.length; ++i) {
+                var page = details(v, false)
+                more(page, cases[i].more)
+                tryVerify(function () { var m = findChild(page, "versionMenu"); return m && m.activeFocus })
+                var m = findChild(page, "versionMenu")
+                compare(m.items.map(function (x) { return x.label }), ["Automatycznie", "PCSX2", "LRPS2"])
+                compare(m.current, cases[i].current)
+                if (Samples.shotDir() !== "" && i === 1) { wait(300); grabImage(host).save(Samples.shotDir() + "/gra_emulator.png") }
+                spy.target = page; spy.signalName = "chooseEmulator"; spy.clear()
+                keyClick(Qt.Key_Down); keyClick(Qt.Key_Down)
+                keyClick(Qt.Key_Return)
+                compare(spy.count, 1)
+                compare(spy.signalArguments[0][0], "retroarch|pcsx2|nightly")
+                compare(spy.signalArguments[0][1], cases[i].system)
+                tryVerify(function () { return findChild(page, "versionMenu") === null })
+            }
+            verify(!hasMore(details({gameId: "gog:5", package: "gog:7", state: "none", description: ""}, false), "emulator"))
+        }
+
         function test_variant_dialog_title_and_confirm() {
             var page = details({gameId: "gog:5", package: "gog:7", state: "installed", description: "",
                                 launchTasks: [{key: "play", label: "Gra"}, {key: "setup", label: "Konfiguracja"}],

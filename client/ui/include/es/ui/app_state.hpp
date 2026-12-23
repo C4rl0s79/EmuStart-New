@@ -40,6 +40,7 @@ class AppState : public QObject {
     Q_PROPERTY(bool enrollOptional READ enrollOptional NOTIFY phaseChanged)
     // Gra z ekranu szczegółów (z serwera): gameId, title, description, package, state.
     Q_PROPERTY(QVariantMap game READ game NOTIFY gameChanged)
+    Q_PROPERTY(QString gameMenu READ gameMenu NOTIFY gameMenuChanged)
     Q_PROPERTY(bool jobActive READ jobActive NOTIFY jobChanged)
     Q_PROPERTY(bool jobBackground READ jobBackground NOTIFY jobChanged)
     Q_PROPERTY(QString jobTitle READ jobTitle NOTIFY jobChanged)
@@ -99,11 +100,14 @@ public:
     [[nodiscard]] QVariantList systems() const;
     // Źródła grafik: id, label, about, keyPage, ready, checking, message, failed (7-4).
     [[nodiscard]] QVariantList artSources() const { return art_sources_; }
+    // Menu nad działającą grą (6b-21): "" / "basic" / "states".
+    [[nodiscard]] QString gameMenu() const { return game_menu_; }
     [[nodiscard]] QString updatesSummary() const { return updates_summary_; }
     [[nodiscard]] QVariantList pendingDevices() const { return pending_devices_; }
     // Testy QML: zgłoszenia i ustawienia bez rdzenia.
     Q_INVOKABLE void setPendingDevices(const QVariantList& items);
     Q_INVOKABLE void setPhase(const QString& phase);
+    Q_INVOKABLE void setGameMenu(const QString& menu);
     Q_INVOKABLE void setJobProgress(const QString& title, double done, double total, const QString& unit,
                                     bool background = false);
     Q_INVOKABLE void setJobFinished(bool ok, const QString& message);
@@ -135,6 +139,10 @@ public:
     Q_INVOKABLE void chooseTask(const QString& gameId, const QString& key);
     // Wersja gry z ROM-u: `key` z `game.versions`; pusty = domyślna serwera.
     Q_INVOKABLE void chooseVersion(const QString& gameId, const QString& key);
+    // Emulator gry albo całego systemu: `key` z `game.emulators`; pusty = wybór serwera.
+    Q_INVOKABLE void chooseEmulator(const QString& gameId, const QString& key, bool system);
+    // back / save / load / exit
+    Q_INVOKABLE void chooseGameMenu(const QString& key);
     Q_INVOKABLE void repair(const QString& gameId);
     Q_INVOKABLE void play(const QString& gameId);
     // `extrasRemove`: ścieżki z `game.extrasFiles` do usunięcia; reszta extras zostaje na dysku.
@@ -156,6 +164,7 @@ signals:
     void enrollErrorChanged();
     void enrollingChanged();
     void gameChanged();
+    void gameMenuChanged();
     void jobChanged();
     void settingsChanged();
     void updatesSummaryChanged();
@@ -180,6 +189,7 @@ private:
     bool enrolling_ = false;
     bool enroll_optional_ = false;
     QVariantMap game_;
+    QString game_menu_;
     bool job_active_ = false;
     QString job_title_;
     double job_done_ = 0;

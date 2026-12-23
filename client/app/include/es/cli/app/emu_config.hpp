@@ -53,6 +53,9 @@ using IniValues = std::map<std::string, std::optional<std::string>>;
 // Ustawia albo usuwa podane klucze, reszta pliku bez zmian; podmiana całego pliku na końcu.
 [[nodiscard]] std::expected<void, std::string> write_ini_values(const std::filesystem::path& ini_path,
                                                                 const IniValues& values);
+// Wszystkie klucze jednej sekcji; powtórzony klucz: pierwsza wartość.
+[[nodiscard]] std::map<std::string, std::string> read_ini_section(const std::filesystem::path& path,
+                                                                  std::string_view section);
 // Wszystkie klucze pliku bez sekcji.
 [[nodiscard]] std::map<std::string, std::string> read_flat_config(const std::filesystem::path& path);
 

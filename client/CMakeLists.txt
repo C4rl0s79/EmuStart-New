@@ -38,6 +38,7 @@ if(NOT ES_BUILD_CLIENT STREQUAL "OFF" AND Qt6_FOUND)
   add_custom_command(TARGET es-client POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:es-extract> $<TARGET_FILE:es-imgdec>
             $<TARGET_FILE_DIR:es-client>)
+  add_subdirectory(padtest)
   # Skan importów QML do paczki (5c-21): Qt ponawia go tylko po zmianie QML samego es-client, a ekrany są w es_ui —
   # nowy import (np. QtQuick.Effects) nie trafiałby do paczki. Zależność dopisana po utworzeniu reguły przez Qt
   # (finalizacja celu jest odroczona do końca katalogu).

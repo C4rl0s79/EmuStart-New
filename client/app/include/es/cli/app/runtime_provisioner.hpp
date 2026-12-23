@@ -45,6 +45,11 @@ public:
     // Wersja gry wybrana na koncie; nullopt = domyślna serwera.
     [[nodiscard]] ClientResult<void> choose_variant(const std::string& game_id,
                                                     std::optional<std::int64_t> variant);
+    // Emulator wybrany na koncie dla gry albo całego systemu; nullopt = wybór serwera.
+    [[nodiscard]] ClientResult<void> choose_game_emulator(const std::string& game_id,
+                                                          const std::optional<api::EmulatorChoice>& choice);
+    [[nodiscard]] ClientResult<void> choose_system_emulator(const std::string& system_id,
+                                                            const std::optional<api::EmulatorChoice>& choice);
     // Brakujące pakiety zestawu, na końcu ROM (serwer może go najpierw przygotować), potem zapis zestawu.
     [[nodiscard]] ClientResult<void> install_game(const api::RuntimeResolution& runtime,
                                                   const InstallOptions& options);
@@ -53,6 +58,7 @@ public:
     [[nodiscard]] ClientResult<void> uninstall_game(const std::string& game_id, const std::string& rom_pkg);
 
 private:
+    [[nodiscard]] ClientResult<void> put_choice(const std::string& path, std::string body, const char* what);
     [[nodiscard]] ClientResult<api::RuntimeResolution> ask_runtime(const std::string& game_id,
                                                                    std::optional<std::int64_t> variant);
     [[nodiscard]] ClientResult<void> fetch(const std::string& package_id, const std::string& rel_dir,

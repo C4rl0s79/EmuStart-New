@@ -159,6 +159,14 @@ void ClientCore::openSession() {
     installer_ = std::make_unique<app::PackageInstaller>(*session_, *db_, *client_root_);
     launcher_ = std::make_unique<app::Launcher>(*session_, *installer_, *db_);
     launcher_->recover();
+    launcher_->set_game_menu({.open =
+                                  [this](bool states) {
+                                      game_menu_ = app::GameMenuAction::none;
+                                      emit gameMenuChanged(states ? QStringLiteral("states")
+                                                                  : QStringLiteral("basic"));
+                                  },
+                              .close = [this] { emit gameMenuChanged(QString()); },
+                              .action = [this] { return game_menu_.exchange(app::GameMenuAction::none); }});
     finalizer_ = std::make_unique<app::GogFinalizer>(*db_, *client_root_, registry_, app::run_elevated,
                                                      app::system_folders);
     // 5c-23: w czasie instalacji/naprawy gry GOG redist i HKLM idą do sesji `es-elevate` (jedno UAC); bez
@@ -1122,6 +1130,27 @@ void ClientCore::openGame(const QString& gameId) {
         }
     }
     m.insert(QStringLiteral("versions"), versions);
+    // Emulatory gry z ROM-u: `emulator` = bieżący, wybór gry i systemu ("" = wybór serwera).
+    if (v->details.source == api::GameSource::emu) {
+        QVariantList emulators;
+        if (v->runtime) {
+            for (const api::EmulatorOption& o : v->runtime->options) {
+                const std::string channel(api::to_string(o.choice.channel));
+                const QString key = qs(app::GameActions::emulator_key(o.choice));
+                emulators.append(
+                    QVariantMap{{QStringLiteral("key"), key}, {QStringLiteral("label"), qs(o.display)}});
+                if (o.choice.core ? v->runtime->core == "core:" + *o.choice.core + ":" + channel
+                                  : v->runtime->emulator == "emu:" + o.choice.emulator + ":" + channel) {
+                    m.insert(QStringLiteral("emulator"), qs(o.display));
+                    m.insert(QStringLiteral("emulatorKey"), key);
+                }
+            }
+            m.insert(QStringLiteral("emulatorSource"),
+                     qs(std::string(api::to_string(v->runtime->choice_source))));
+        }
+        m.insert(QStringLiteral("emulators"), emulators);
+        m.insert(QStringLiteral("emulated"), true);
+    }
     m.insert(QStringLiteral("versionChoice"),
              v->details.variant_choice ? QString::number(*v->details.variant_choice) : QString());
     emit gameLoaded(m);
@@ -1226,6 +1255,18 @@ void ClientCore::chooseVersion(const QString& gameId, const QString& key) {
     }
     const auto id = key.isEmpty() ? std::nullopt : std::optional<std::int64_t>(key.toLongLong());
     if (auto r = actions_->choose_variant(gameId.toStdString(), id); !r) {
+        emit jobFinished(false, describe(r.error()));
+        return;
+    }
+    openGame(gameId);
+}
+
+void ClientCore::chooseEmulator(const QString& gameId, const QString& key, bool system) {
+    const auto v = view(gameId);
+    if (!v) {
+        return;
+    }
+    if (auto r = actions_->choose_emulator(*v, key.toStdString(), system); !r) {
         emit jobFinished(false, describe(r.error()));
         return;
     }

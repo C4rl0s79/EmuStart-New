@@ -9,6 +9,7 @@ es_add_library(es_cli_app
     src/igdb.cpp
     src/device_approvals.cpp
     src/emu_config.cpp
+    src/emu_input.cpp
     src/emu_launcher.cpp
     src/emu_session.cpp
     src/enrollment.cpp
@@ -46,6 +47,7 @@ es_add_library(es_cli_app
     tests/test_art_sync.cpp
     tests/test_igdb.cpp
     tests/test_device_approvals.cpp
+    tests/test_emu_input.cpp
     tests/test_emu_launcher.cpp
     tests/test_emu_session.cpp
     tests/test_enrollment.cpp
