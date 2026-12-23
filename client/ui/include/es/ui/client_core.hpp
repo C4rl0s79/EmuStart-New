@@ -64,6 +64,7 @@ public slots:
     // `extrasSkipped` / `skipped`: ścieżki plików extras odznaczone przez gracza.
     void install(const QString& gameId, const QStringList& languages, bool withExtras,
                  const QStringList& extrasSkipped, const QVariant& dlcs);
+    void adopt(const QString& gameId);
     void installExtras(const QString& gameId, const QStringList& skipped);
     void chooseExtras(const QString& gameId, const QStringList& skipped);
     void chooseDlcs(const QString& gameId, const QStringList& dlcs);
@@ -82,6 +83,8 @@ signals:
     void phaseChanged(const QString& phase, const QString& message);
     void libraryLoaded(const es::ui::LibraryItems& items);
     void artLoaded(const es::ui::LibraryArtPtr& art);
+    // Zainstalowane i znalezione na dysku (6b-18), po każdej zmianie.
+    void installedLoaded(const QStringList& ids);
     void enrollFailed(const QString& message);
     // `state`: none / installing / installed; `package` pusty = brak pakietu.
     void gameLoaded(const QVariantMap& game);
@@ -99,6 +102,7 @@ signals:
 private:
     void openSession();
     void publishLibrary(bool force = false);
+    void publishInstalled();
     void syncMedia();
     void mediaSlice();
     void startRuntime();
@@ -148,6 +152,7 @@ private:
     std::unique_ptr<cli::app::GameActions> actions_;
     std::unique_ptr<net::EventsClient> events_;
     std::unique_ptr<cli::infra::UpdateStore> updates_;
+    std::map<std::string, cli::app::FoundGame> found_;  // klucz gry → folder bez wpisu w bazie
     std::unique_ptr<cli::app::UpdateScheduler> scheduler_;
     std::unique_ptr<cli::app::DeviceApprovals> approvals_;
     bool admin_ = true;  // do pierwszego 403 z /devices/pending

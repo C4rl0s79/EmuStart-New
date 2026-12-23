@@ -4,6 +4,7 @@
 // uruchomienie zadania głównego z wysyłką sesji, deinstalacja. Bez Qt; wołane z wątku roboczego klienta.
 
 #include "es/api/dto.hpp"
+#include "es/cli/app/found_games.hpp"
 #include "es/cli/app/gog_finalizer.hpp"
 #include "es/cli/app/launcher.hpp"
 #include "es/cli/app/package_installer.hpp"
@@ -53,6 +54,7 @@ struct GameView {
     std::filesystem::path extras_dir;  // gdy zainstalowane
     // Pełna lista z serwera; pusta = serwer niedostępny (wtedy bez wyboru: wszystkie pliki).
     std::vector<ExtrasFile> extras_files;
+    std::string server_build;   // wersja GOG na serwerze (niezainstalowana gra, 6b-18); pusta = nieznana
     std::vector<DlcView> dlcs;  // DLC w pakiecie (posortowane po nazwie); puste = gra bez DLC
     // Zadania startowe zainstalowanej gry (5c-42) i klucz wybranego wariantu.
     std::vector<LaunchTask> launch_tasks;
@@ -83,7 +85,11 @@ public:
         const GameView& game, const InstallOptions& options = {},
         const std::vector<std::string>& languages = {}, bool with_extras = false,
         const std::vector<std::string>& extras_skipped = {},
-        const std::optional<std::vector<std::string>>& dlcs = std::nullopt);
+        const std::optional<std::vector<std::string>>& dlcs = std::nullopt, const std::string& dir = {});
+    // Gra obecna na dysku bez wpisu (6b-18): instalacja w jej folderze z językiem i DLC z plików gry; zgodne
+    // pliki zostają, reszta jest pobierana.
+    [[nodiscard]] ClientResult<void> adopt(const GameView& game, const FoundGame& found,
+                                           const InstallOptions& options = {});
     // Nowy wybór DLC zainstalowanej gry: pliki nowych DLC dociągnięte, odznaczonych usunięte z dysku.
     [[nodiscard]] ClientResult<void> choose_dlcs(const GameView& game, const std::vector<std::string>& dlcs,
                                                  const InstallOptions& options = {});

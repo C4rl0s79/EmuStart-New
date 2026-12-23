@@ -12,6 +12,7 @@
 #include <array>
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <span>
 #include <utility>
 
@@ -202,6 +203,7 @@ void ClientCore::openSession() {
     online_ = synced.has_value();
     // Wymuszone: pierwsza publikacja (przed sesją) była bez okładek, a rewizja zwykle się nie zmienia; z tego
     // samego powodu pobieranie grafik trzeba uruchomić jawnie.
+    publishInstalled();
     publishLibrary(true);
     reconnect_ = reconnect_base_;
     pump_->start();
@@ -224,25 +226,46 @@ void ClientCore::publishSettings() {
     m.insert(QStringLiteral("interval"), get("updates.check_interval", "daily"));
     m.insert(QStringLiteral("policy"), get("updates.apply_policy", "ask"));
     m.insert(QStringLiteral("logoSize"), get("tv.logo_size", "medium"));
+    m.insert(QStringLiteral("show"), get("library.show", "all"));
+    m.insert(QStringLiteral("hidden"), get("library.hidden", ""));
+    m.insert(QStringLiteral("gamesDir"), get(app::kGamesDirKey, ""));
+    m.insert(QStringLiteral("romsDir"), get(app::kRomsDirKey, ""));
     emit settingsLoaded(m);
 }
 
 void ClientCore::setSetting(const QString& key, const QString& value) {
-    static const std::array<std::pair<const char*, std::array<const char*, 3>>, 4> kAllowed{{
+    static const std::array<std::pair<const char*, std::array<const char*, 3>>, 5> kAllowed{{
         {"profile", {"desktop", "tv", "desktop"}},
         {"updates.check_interval", {"daily", "weekly", "daily"}},
         {"updates.apply_policy", {"ask", "auto", "ask"}},
         // shortcut: wybór rozmiaru logo tylko do oceny przez użytkownika (5c-21); po wyborze zostaje jeden
         // rozmiar.
         {"tv.logo_size", {"small", "medium", "large"}},
+        {"library.show", {"all", "installed", "missing"}},
     }};
     const std::string k = utf8(key);
-    const std::string v = utf8(value);
-    const bool ok = std::ranges::any_of(kAllowed, [&](const auto& e) {
-        return k == e.first && std::ranges::find(e.second, v) != e.second.end();
-    });
+    std::string v = utf8(value);
+    const bool folder = k == app::kGamesDirKey || k == app::kRomsDirKey;
+    if (folder) {
+        const auto dir = infra::ClientRoot::check(common::path_of(v));
+        if (!dir) {
+            emit updatesChecked(QStringLiteral("Tego folderu nie da się użyć: ") + qs(dir.error().message));
+            return;
+        }
+        v = common::utf8_of(common::path_of(v).lexically_normal());
+        std::ranges::replace(v, '\\', '/');
+        while (v.ends_with('/')) {
+            v.pop_back();
+        }
+    }
+    const bool ok = folder || k == "library.hidden" || std::ranges::any_of(kAllowed, [&](const auto& e) {
+                        return k == e.first && std::ranges::find(e.second, v) != e.second.end();
+                    });
     if (ok && updates_ && updates_->set_setting(k, v)) {
         publishSettings();
+        if (folder) {
+            publishInstalled();
+        }
     }
 }
 
@@ -343,10 +366,37 @@ void ClientCore::publishLibrary(bool force) {
     emit artLoaded(art);
     const bool changed = published_rev_ != *rev;
     published_rev_ = *rev;
+    if (changed || !force) {
+        publishInstalled();
+    }
     emit libraryLoaded(std::make_shared<const std::vector<api::LibraryItem>>(std::move(*items)));
     if (changed && !force) {
         syncMedia();
     }
+}
+
+void ClientCore::publishInstalled() {
+    found_.clear();
+    QStringList ids;
+    if (auto items = cache_->all(true)) {
+        for (const api::LibraryItem& g : *items) {
+            ids.append(qs(g.id));
+        }
+    }
+    if (installer_) {
+        const std::set<std::string> dirs{"games", installer_->base_dir(app::kGamesDirKey, "games")};
+        for (const std::string& dir : dirs) {
+            for (app::FoundGame& g : app::find_games(client_root_->root, dir)) {
+                const std::string id = "gog:" + g.product_id;
+                const auto state = installer_->state_of(id);
+                const auto known = cache_->find(id);
+                if (state && !*state && known && *known && found_.emplace(id, std::move(g)).second) {
+                    ids.append(qs(id));
+                }
+            }
+        }
+    }
+    emit installedLoaded(ids);
 }
 
 void ClientCore::syncMedia() {
@@ -677,6 +727,14 @@ void ClientCore::openGame(const QString& gameId) {
     m.insert(QStringLiteral("problem"), qs(v->problem));
     static constexpr std::array<const char*, 3> kStates{"none", "installing", "installed"};
     m.insert(QStringLiteral("state"), QString::fromLatin1(kStates[static_cast<std::size_t>(v->state)]));
+    // Gra leży na dysku bez wpisu: "same" = wersja jak na serwerze, "other" = inna, "unknown" = nie wiadomo.
+    if (const auto it = found_.find(v->details.id);
+        it != found_.end() && v->state == app::PackageState::none) {
+        m.insert(QStringLiteral("found"), it->second.build_id.empty() || v->server_build.empty()
+                                              ? QStringLiteral("unknown")
+                                          : it->second.build_id == v->server_build ? QStringLiteral("same")
+                                                                                   : QStringLiteral("other"));
+    }
     QStringList languages;
     for (const std::string& l : v->languages) {
         languages.append(qs(l));
@@ -756,6 +814,7 @@ void ClientCore::runJob(
     emit jobProgress(title, 0, 0, QStringLiteral("bytes"));
     const auto r = op(*v, o);
     emit jobFinished(r.has_value(), r ? notes : describe(r.error()));
+    publishInstalled();
     openGame(gameId);
 }
 
@@ -781,6 +840,18 @@ void ClientCore::install(const QString& gameId, const QStringList& languages, bo
         [this, &langs, &skipped, &chosen, withExtras](const app::GameView& v, const app::InstallOptions& o) {
             return actions_->install(v, o, langs, withExtras, skipped, chosen);
         });
+}
+
+void ClientCore::adopt(const QString& gameId) {
+    const auto it = found_.find(gameId.toStdString());
+    if (it == found_.end()) {
+        emit jobFinished(false, QStringLiteral("Folderu tej gry nie ma już na dysku."));
+        return;
+    }
+    runJob(QStringLiteral("Sprawdzanie plików gry"), gameId,
+           [this, found = it->second](const app::GameView& v, const app::InstallOptions& o) {
+               return actions_->adopt(v, found, o);
+           });
 }
 
 void ClientCore::chooseDlcs(const QString& gameId, const QStringList& dlcs) {

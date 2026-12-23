@@ -59,9 +59,9 @@ std::string runtime_dir(std::string_view package_id) {
     return name == "capsimg" ? "bios/all" : "cores/" + channel;
 }
 
-std::string rom_dir(const api::RuntimeResolution& runtime) {
-    return "roms/" + runtime.system_id + "/" + runtime.game_id.substr(runtime.game_id.rfind(':') + 1) + "/" +
-           std::to_string(runtime.variant_id);
+std::string rom_dir(const std::string& base, const api::RuntimeResolution& runtime) {
+    return base + "/" + runtime.system_id + "/" + runtime.game_id.substr(runtime.game_id.rfind(':') + 1) +
+           "/" + std::to_string(runtime.variant_id);
 }
 
 ClientResult<std::vector<api::RuntimePackage>> RuntimeProvisioner::missing() {
@@ -237,7 +237,8 @@ ClientResult<void> RuntimeProvisioner::install_game(const api::RuntimeResolution
         if (options.stage) {
             options.stage("Instalacja");
         }
-        if (auto r = fetch(runtime.rom, rom_dir(runtime), options); !r) {
+        if (auto r = fetch(runtime.rom, rom_dir(installer_->base_dir(kRomsDirKey, "roms"), runtime), options);
+            !r) {
             return r;
         }
     }

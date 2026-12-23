@@ -25,7 +25,15 @@ TEST_CASE("Pad: drazek - martwa strefa, os dominujaca, powtarzanie", "[fast][cli
     CHECK(s.update(30000, 10000, t0 + 400ms) == PadAction::right);
     CHECK_FALSE(s.update(30000, 10000, t0 + 450ms).has_value());
     CHECK(s.update(30000, 10000, t0 + 520ms) == PadAction::right);  // co 120 ms
-    CHECK(s.update(12000, -31000, t0 + 530ms) == PadAction::up);    // zmiana kierunku od razu
-    CHECK_FALSE(s.update(0, 0, t0 + 540ms).has_value());            // puszczony
-    CHECK(s.update(-32768, 0, t0 + 550ms) == PadAction::left);      // skrajne wychylenie bez przepełnienia
+    CHECK_FALSE(s.update(30000, 10000, t0 + 525ms).has_value());
+    CHECK(s.update(12000, -31000, t0 + 530ms) == PadAction::up);  // zmiana kierunku od razu
+    CHECK_FALSE(s.update(0, 0, t0 + 540ms).has_value());          // puszczony
+    CHECK(s.update(-32768, 0, t0 + 550ms) == PadAction::left);    // skrajne wychylenie bez przepełnienia
+    // Przytrzymany kierunek przyspiesza do ok. 30 kroków na sekundę (6b-18).
+    int steps = 0;
+    for (auto t = 551ms; t <= 2550ms; t += 1ms) {
+        steps += s.update(-32768, 0, t0 + t).has_value() ? 1 : 0;
+    }
+    CHECK(steps > 40);
+    CHECK(steps < 60);
 }

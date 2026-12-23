@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import QtTest
 import EmuStart
 
@@ -17,6 +18,8 @@ TestCase {
         AppState.tv = false
         AppState.library.filter = ""
         AppState.library.search = ""
+        AppState.setSetting("library.show", "all")
+        AppState.setSetting("library.hidden", "")
         var component = Qt.createComponent("EmuStart", "Main")
         compare(component.status, Component.Ready, component.errorString())
         win = component.createObject(null)
@@ -176,6 +179,31 @@ TestCase {
         compare(page.sidebar.currentIndex, 1)
     }
 
+    // 6b-18: filtr zainstalowanych i ukryte systemy.
+    function test_show_filter_and_hidden_systems() {
+        var page = screen().item
+        tryVerify(function () { return page.grid.activeFocus })
+        AppState.library.filter = ""
+        var button = findChild(page, "showFilter")
+        button.activated()
+        compare(AppState.settings.show, "installed")
+        compare(AppState.library.count, 0)  // bez rdzenia nic nie jest zainstalowane
+        verify(findChild(page, "emptyLibrary").visible)
+        button.activated()
+        compare(AppState.settings.show, "missing")
+        compare(AppState.library.count, 70)
+        button.activated()
+        compare(AppState.settings.show, "all")
+
+        compare(AppState.systems.length, AppState.sources.count - 1)
+        AppState.setSetting("library.hidden", "sys:snes")
+        compare(AppState.library.count, 50)
+        compare(AppState.sources.rowOf("sys:snes"), -1)
+        verify(AppState.systems.some(function (s) { return s.key === "sys:snes" && !s.shown }))
+        AppState.setSetting("library.hidden", "")
+        compare(AppState.library.count, 70)
+    }
+
     // 6b-14: bez serwera znikają źródła bez zainstalowanych gier; zaznaczenie i filtr zostają zgodne.
     function test_offline_library_keeps_selection_consistent_data() {
         return [{tag: "pulpit", tv: false}, {tag: "tv", tv: true}]
@@ -226,17 +254,46 @@ TestCase {
         tryVerify(function () { return screen().item.flow !== undefined })
         var page = screen().item
         page.flow.currentIndex = AppState.library.rowOf("gog:1")
-        compare(findChild(page, "gameLogo").source.toString(), "image://es/" + "c".repeat(64))
+        tryVerify(function () { return findChild(page, "gameLogo").source.toString() === "image://es/" + "c".repeat(64) })
         // 5c-21: domyślnie średnie logo (1,15 × 26% szerokości bezpiecznego obszaru).
         var logo = findChild(page, "gameLogo")
         verify(Math.abs(logo.width - logo.parent.width * 0.26 * 1.15) < 1)
         compare(findChild(page, "hero").source.toString(), "image://es/" + "b".repeat(64))
         page.flow.currentIndex = AppState.library.rowOf("gog:2")
-        compare(findChild(page, "gameLogo").source.toString(), "")
+        verify(page.scrolling)                // 6b-18: szybkie kroki nie wczytują tła i logo
+        compare(findChild(page, "gameLogo").source.toString(), "image://es/" + "c".repeat(64))
+        tryVerify(function () { return findChild(page, "gameLogo").source.toString() === "" })
         compare(findChild(page, "focusedMeta").color, Theme.text)
         var title = findChild(page, "focusedTitle")
         verify(page.flow.mapToItem(null, 0, page.flow.height).y <= title.mapToItem(null, 0, 0).y)
         verify(page.flow.mapToItem(null, 0, 0).y > page.height * 0.2)  // góra ekranu wolna dla tła i logo
+    }
+
+    // 6b-18: B w bibliotece TV pyta o wyjście; B zamyka pytanie i fokus wraca do karuzeli.
+    function test_tv_exit_question() {
+        AppState.tv = true
+        tryVerify(function () { return screen().item.flow !== undefined })
+        verify(win.fullscreen)
+        win.manageFullscreen = true
+        win.applyFullscreen()
+        compare(win.visibility, Window.FullScreen)
+        key(Qt.Key_F11)
+        verify(!win.fullscreen)
+        compare(win.visibility, Window.Windowed)
+        key(Qt.Key_Escape)
+        tryVerify(function () { return win.exitOpen })
+        var dialog = findChild(win.contentItem, "exitDialog")
+        tryVerify(function () { return dialog.item && findChild(dialog.item, "dialogConfirm").activeFocus })
+        key(Qt.Key_Escape)
+        verify(!win.exitOpen)
+        tryVerify(function () { return screen().item.flow.activeFocus })
+        key(Qt.Key_Right)
+        compare(screen().item.flow.currentIndex, 1)
+        AppState.tv = false
+        AppState.tv = true
+        compare(win.visibility, Window.FullScreen)
+        AppState.tv = false
+        compare(win.visibility, Window.Windowed)
     }
 
     function test_tv_text_scales_with_screen_height() {

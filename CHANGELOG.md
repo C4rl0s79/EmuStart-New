@@ -12,6 +12,24 @@ Zgłoszenie: `…\WHDLoad\Games` i `…\WHDLoad\Demos` dodane w panelu mają pol
 
 - Gdy żaden podfolder nie jest systemem, sprawdzana jest nazwa samego folderu, a potem „nadrzędny + folder”. Dotyczy każdego systemu.
 - Bez zmian: foldery z podfolderami systemów, klucze gier i wersji.
+### Plan: 6b-18 — gry już obecne na dysku, filtr zainstalowanych, foldery docelowe
+
+Zgłoszenie użytkownika 2026-12-23. Stare wersje (przeczytane): EmustartNXT trzyma bezwzględny `install_dir` każdej gry, folder gier
+z ustawień; gier obecnych na dysku nie rozpoznaje.
+
+- Gry na dysku: foldery z `goggame-<pid>.info` bez wpisu w bazie klienta są widoczne jako znalezione. PRZYŁĄCZ sprawdza pliki
+  z manifestem serwera i pobiera tylko brakujące albo inne. DLC i język odczytane z plików gry.
+- Instalacja do istniejącego folderu nie pobiera plików o zgodnej treści. Anulowanie nie usuwa plików, które były tam wcześniej
+  (dotąd usuwało cały plan).
+- Aktualność: `buildId` z plików gry porównany z wersją na serwerze jeszcze przed przyłączeniem; po nim zwykłe sprawdzanie aktualizacji.
+- Filtr listy: wszystkie / zainstalowane / niezainstalowane (pulpit i TV), razem z wyborem systemu.
+- Ustawienia: które systemy są widoczne w bibliotece (nowe systemy widoczne domyślnie). TV bez górnego paska nazw systemów.
+- TV na całym ekranie (F11 przełącza w obu widokach); wyjście z programu: B w bibliotece TV i przycisk w Ustawieniach.
+- TV: przytrzymany kierunek (krzyżak i drążek) przewija coraz szybciej, do ok. 30 gier na sekundę; tło i logo po 350 ms bez ruchu
+  (ustalenie z Lumena). Animowane plakaty (Etap 7) ruszą tak samo dopiero po zatrzymaniu.
+- Ustawienia: folder gier GOG i folder ROM-ów (podkatalogi platform tworzy klient), także na innym dysku. Zmiana dotyczy nowych
+  instalacji; zainstalowane zostają na miejscu. Zmienia ADR 0014 („jeden katalog”).
+- Poza zakresem: przenoszenie zainstalowanych gier między folderami; gry bez `goggame-*.info`; ROM-y już obecne na dysku.
 
 ### Plan: 6b-17 — kopie zapasowe bazy serwera
 

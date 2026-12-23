@@ -51,6 +51,8 @@ class AppState : public QObject {
     Q_PROPERTY(QString jobMessage READ jobMessage NOTIFY jobChanged)
     // Ustawienia: profile (desktop/tv), interval (daily/weekly), policy (ask/auto).
     Q_PROPERTY(QVariantMap settings READ settings NOTIFY settingsChanged)
+    // Wszystkie systemy i sklepy biblioteki do wyboru widocznych (6b-18): key, label, games, shown.
+    Q_PROPERTY(QVariantList systems READ systems NOTIFY systemsChanged)
     Q_PROPERTY(QString updatesSummary READ updatesSummary NOTIFY updatesSummaryChanged)
     // Zgłoszenia urządzeń dla konta admin (id, login, deviceName); puste = brak albo nie admin.
     Q_PROPERTY(QVariantList pendingDevices READ pendingDevices NOTIFY pendingDevicesChanged)
@@ -90,6 +92,7 @@ public:
     [[nodiscard]] QString jobUnit() const { return job_unit_; }
     [[nodiscard]] QString jobMessage() const { return job_message_; }
     [[nodiscard]] QVariantMap settings() const { return settings_; }
+    [[nodiscard]] QVariantList systems() const;
     [[nodiscard]] QString updatesSummary() const { return updates_summary_; }
     [[nodiscard]] QVariantList pendingDevices() const { return pending_devices_; }
     // Testy QML: zgłoszenia i ustawienia bez rdzenia.
@@ -115,6 +118,9 @@ public:
     Q_INVOKABLE void install(const QString& gameId, const QStringList& languages = {},
                              bool withExtras = false, const QStringList& extrasSkipped = {},
                              const QVariant& dlcs = {});
+    Q_INVOKABLE void adopt(const QString& gameId);
+    // Okno Windows wyboru folderu; `key`: dir.games albo dir.roms.
+    Q_INVOKABLE void chooseFolder(const QString& key);
     Q_INVOKABLE void installExtras(const QString& gameId, const QStringList& skipped = {});
     Q_INVOKABLE void chooseExtras(const QString& gameId, const QStringList& skipped);
     // Nowy wybór DLC zainstalowanej gry: brakujące pobrane, odznaczone usunięte z dysku.
@@ -140,6 +146,7 @@ signals:
     void jobChanged();
     void settingsChanged();
     void updatesSummaryChanged();
+    void systemsChanged();
     void pendingDevicesChanged();
 
 private:

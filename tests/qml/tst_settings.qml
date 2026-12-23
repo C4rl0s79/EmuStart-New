@@ -22,6 +22,8 @@ Item {
             AppState.setSetting("profile", "desktop")
             AppState.setSetting("updates.check_interval", "daily")
             AppState.setSetting("updates.apply_policy", "ask")
+            AppState.setSetting("library.show", "all")
+            AppState.setSetting("library.hidden", "")
             AppState.tv = false
         }
 
@@ -42,13 +44,18 @@ Item {
             compare(AppState.settings.profile, "tv")
             verify(AppState.tv)
             keyClick(Qt.Key_Down); keyClick(Qt.Key_Down); keyClick(Qt.Key_Down)
-            compare(page.current, 3)              // logo gry (TV), 5c-21; w teście bez rdzenia brak wartości = „Małe”
+            compare(page.current, 3)              // pokazuj gry (6b-18)
+            keyClick(Qt.Key_Right)
+            compare(AppState.settings.show, "installed")
+            keyClick(Qt.Key_Left)
+            keyClick(Qt.Key_Down)
+            compare(page.current, 4)              // logo gry (TV), 5c-21; w teście bez rdzenia brak wartości = „Małe”
             keyClick(Qt.Key_Right)
             compare(AppState.settings.logoSize, "medium")
             keyClick(Qt.Key_Right)
             compare(AppState.settings.logoSize, "large")
-            keyClick(Qt.Key_Down); keyClick(Qt.Key_Down); keyClick(Qt.Key_Down)
-            compare(page.current, 5)              // „Połącz od nowa” = ostatnia pozycja, bez wyjścia poza listę
+            for (var d = 0; d < 6; ++d) keyClick(Qt.Key_Down)
+            compare(page.current, 8)              // TV bez wyboru folderów; „Wyjdź” po „Połącz od nowa” = ostatnia pozycja, bez wyjścia poza listę
             spy.target = page; spy.signalName = "closed"; spy.clear()
             keyClick(Qt.Key_Escape)
             compare(spy.count, 1)
@@ -58,7 +65,7 @@ Item {
             var page = createTemporaryObject(settingsC, host)
             tryVerify(function () { return page.activeFocus })
             spy.target = page; spy.signalName = "closed"; spy.clear()
-            for (var i = 0; i < 5; ++i) keyClick(Qt.Key_Down)
+            for (var i = 0; i < page.count - 2; ++i) keyClick(Qt.Key_Down)
             keyClick(Qt.Key_Return)
             compare(spy.count, 1)
             compare(AppState.phase, "enroll")

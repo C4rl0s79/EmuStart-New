@@ -264,6 +264,10 @@ ClientResult<GameView> GameActions::view(const std::string& game_id) {
             if (auto langs = index_languages(*index); langs.size() > 1 && v.state == PackageState::none) {
                 v.languages = std::move(langs);
                 v.single_language = single_language(*index);
+                if (const auto* b = index->source_fields.if_contains("build_id");
+                    b != nullptr && b->is_string()) {
+                    v.server_build = std::string(b->get_string());
+                }
             }
             v.dlcs = index_dlcs(*index);
             if (v.state == PackageState::installed) {
@@ -459,7 +463,8 @@ ClientResult<void> GameActions::choose_dlcs(const GameView& game, const std::vec
 ClientResult<void> GameActions::install(const GameView& game, const InstallOptions& options,
                                         const std::vector<std::string>& languages, bool with_extras,
                                         const std::vector<std::string>& extras_skipped,
-                                        const std::optional<std::vector<std::string>>& dlcs) {
+                                        const std::optional<std::vector<std::string>>& dlcs,
+                                        const std::string& dir) {
     auto pkg = need_package(game);
     if (!pkg) {
         return std::unexpected(std::move(pkg.error()));
@@ -492,13 +497,13 @@ ClientResult<void> GameActions::install(const GameView& game, const InstallOptio
             if (*state == std::optional<std::string>("installed")) {
                 continue;
             }
-            std::string dir = "redist/" + dep.substr(dep.find(':') + 1);
-            if (auto r = installer_->install(dep, dir, {}, options); !r) {
+            const std::string redist = "redist/" + dep.substr(dep.find(':') + 1);
+            if (auto r = installer_->install(dep, redist, {}, options); !r) {
                 return r;
             }
         }
     }
-    if (auto r = installer_->install(*pkg, {}, selection, options); !r) {
+    if (auto r = installer_->install(*pkg, dir, selection, options); !r) {
         return r;
     }
     if (!gog) {
@@ -661,6 +666,25 @@ ClientResult<PlayResult> GameActions::play(const GameView& game, const InstallOp
         [[maybe_unused]] const auto uploaded = launcher_->upload_sessions();
     }
     return played;
+}
+
+ClientResult<void> GameActions::adopt(const GameView& game, const FoundGame& found,
+                                      const InstallOptions& options) {
+    std::vector<std::string> languages;
+    for (const std::string& have : found.languages) {  // `en` w pliku gry, `en-US` w pakiecie albo odwrotnie
+        const auto same = [&](const std::string& l) { return l.substr(0, 2) == have.substr(0, 2); };
+        if (const auto it = std::ranges::find_if(game.languages, same);
+            it != game.languages.end() && std::ranges::find(languages, *it) == languages.end()) {
+            languages.push_back(*it);
+        }
+    }
+    std::vector<std::string> dlcs;
+    for (const DlcView& d : game.dlcs) {
+        if (std::ranges::find(found.dlcs, d.product_id) != found.dlcs.end()) {
+            dlcs.push_back(d.product_id);
+        }
+    }
+    return install(game, options, languages, false, {}, dlcs, found.dir);
 }
 
 ClientResult<void> GameActions::uninstall(const GameView& game, bool keep_extras) {

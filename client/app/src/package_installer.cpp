@@ -74,9 +74,11 @@ std::span<const std::uint8_t> as_u8(const std::string& s) {
 }
 
 // Katalog pakietu względem <root>: tylko względny, bez `..` (ADR 0014).
-bool safe_rel_dir(const std::string& rel) {
-    const fs::path p(rel);
-    if (rel.empty() || p.is_absolute() || p.has_root_name() || p.has_root_directory()) {
+// Względem <root> albo bezwzględny na dysku lokalnym (folder z ustawień, 6b-18), zawsze bez `..`.
+bool safe_dir(const std::string& dir) {
+    const fs::path p = common::path_of(dir);
+    if (dir.empty() || (!p.is_absolute() && (p.has_root_name() || p.has_root_directory())) ||
+        (p.is_absolute() && (p.root_name().native().size() != 2 || !p.has_relative_path()))) {
         return false;
     }
     return std::ranges::none_of(p, [](const fs::path& seg) { return seg == ".." || seg == "."; });
@@ -464,8 +466,11 @@ std::uint64_t space_needed(const std::vector<mf::FilePlan>& files) {
     return n + n / 20U;  // + 5% (T-44)
 }
 
-ClientResult<void> check_space(const fs::path& root, std::uint64_t needed) {
+ClientResult<void> check_space(fs::path root, std::uint64_t needed) {
     std::error_code ec;
+    while (!fs::exists(root, ec) && root.has_relative_path()) {
+        root = root.parent_path();  // katalog gry jeszcze nie istnieje: liczy się jego dysk
+    }
     const auto space = fs::space(root, ec);
     if (!ec && space.available < needed) {
         return fail(ClientErrc::no_space, "za mało miejsca: potrzeba " + std::to_string(needed) +
@@ -482,6 +487,15 @@ void remove_file_clear_ro(const fs::path& target, std::error_code& ec) {
         SetFileAttributesW(target.c_str(), attrs & ~FILE_ATTRIBUTE_READONLY);
     }
     fs::remove(target, ec);
+}
+
+// Zmiana nazwy albo, między dyskami (foldery z ustawień, 6b-18), kopia i usunięcie źródła.
+void move_file(const fs::path& from, const fs::path& to, std::error_code& ec) {
+    ec.clear();
+    if (MoveFileExW(from.c_str(), to.c_str(),
+                    MOVEFILE_COPY_ALLOWED | MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) == 0) {
+        ec = std::error_code(static_cast<int>(GetLastError()), std::system_category());
+    }
 }
 
 // Puste katalogi od `start` w górę, do `dir` włącznie; niepusty (pliki `keep`, zapisy gry) zostaje.
@@ -519,16 +533,17 @@ ClientResult<std::pair<infra::InstalledPackage, mf::EsManifest>> load_installed(
 
 ClientResult<void> PackageInstaller::install(const std::string& package_id, const std::string& requested_dir,
                                              const mf::Selection& selection, const InstallOptions& options) {
-    if (!requested_dir.empty() && !safe_rel_dir(requested_dir)) {
-        return fail(ClientErrc::protocol, "katalog pakietu musi być względny wobec <root>, bez ..");
+    if (!requested_dir.empty() && !safe_dir(requested_dir)) {
+        return fail(ClientErrc::protocol, "katalog pakietu: niedozwolona ścieżka");
     }
     auto r = resolve(*session_, root_, package_id, selection);
     if (!r) {
         return std::unexpected(std::move(r.error()));
     }
     // Domyślnie `games/<install_dir>`: jeden segment ścieżki sprawdzony przy walidacji indeksu.
-    const std::string rel_dir = requested_dir.empty() ? "games/" + r->index.install_dir : requested_dir;
-    if (!safe_rel_dir(rel_dir)) {
+    const std::string rel_dir =
+        requested_dir.empty() ? base_dir(kGamesDirKey, "games") + "/" + r->index.install_dir : requested_dir;
+    if (!safe_dir(rel_dir)) {
         return fail(ClientErrc::protocol, "katalog instalacji z indeksu poza <root>");
     }
     const mf::Plan plan = mf::diff(mf::EsManifest{}, r->manifest);
@@ -550,13 +565,20 @@ ClientResult<void> PackageInstaller::install(const std::string& package_id, cons
     // Pliki gotowe z poprzedniego przebiegu sprawdzane z treści (T-39); reszta liczy się do miejsca (T-44).
     std::vector<mf::FilePlan> todo;
     std::vector<std::size_t> todo_idx;
+    bool had_files = false;
     Progress progress{0, r->manifest.size};
     for (std::size_t i = 0; i < plan.add.size(); ++i) {
         const mf::File& f = plan.add[i].target;
         bool ready = keep_existing(dir, f);
-        if (!ready && done->contains(static_cast<std::int64_t>(i))) {
-            const auto sha = game_file_sha(dir, file_in(dir, f.path));
-            ready = sha && *sha == f.sha256;
+        if (!ready) {
+            const bool ours = done->contains(static_cast<std::int64_t>(i));
+            std::error_code size_ec;
+            if (ours || fs::file_size(file_in(dir, f.path), size_ec) == f.size) {
+                const auto sha = game_file_sha(dir, file_in(dir, f.path));
+                ready = sha && *sha == f.sha256;
+            }
+            // Gra była tu przed instalacją (6b-18): bez `file_done`, żeby wznowienie też to rozpoznało.
+            had_files = had_files || (ready && !ours);
         }
         if (ready) {
             progress.done += f.size;
@@ -565,7 +587,7 @@ ClientResult<void> PackageInstaller::install(const std::string& package_id, cons
             todo_idx.push_back(i);
         }
     }
-    if (auto space = check_space(root_.root, space_needed(todo)); !space) {
+    if (auto space = check_space(dir, space_needed(todo)); !space) {
         return space;
     }
 
@@ -591,7 +613,7 @@ ClientResult<void> PackageInstaller::install(const std::string& package_id, cons
                     continue;
                 }
                 fs::remove(with_suffix(file_in(dir, p.target.path), ".es-part"), ec);
-                if (!p.target.has_flag(api::FileFlag::keep)) {
+                if (!had_files && !p.target.has_flag(api::FileFlag::keep)) {
                     fs::remove(file_in(dir, p.target.path), ec);
                 }
                 parents.push_back(file_in(dir, p.target.path).parent_path());
@@ -659,6 +681,11 @@ fs::path PackageInstaller::dir_of(const infra::InstalledPackage& package) const 
     return root_.root / common::path_of(package.rel_dir).make_preferred();
 }
 
+std::string PackageInstaller::base_dir(const std::string& key, const std::string& fallback) {
+    auto set = settings_.setting(key);
+    return set && *set && !(*set)->empty() ? **set : fallback;
+}
+
 fs::path PackageInstaller::root_dir() const {
     return root_.root;
 }
@@ -683,7 +710,7 @@ ClientResult<std::vector<std::string>> PackageInstaller::verify(const std::strin
 }
 
 ClientResult<void> PackageInstaller::relocate(const std::string& package_id, const std::string& rel_dir) {
-    if (!safe_rel_dir(rel_dir)) {
+    if (!safe_dir(rel_dir)) {
         return fail(ClientErrc::protocol, "katalog pakietu poza <root>");
     }
     auto pkg = load_installed(store_, root_, package_id);
@@ -711,7 +738,7 @@ ClientResult<void> PackageInstaller::relocate(const std::string& package_id, con
         for (auto it = moved.rbegin(); it != moved.rend(); ++it) {
             std::error_code rec;
             fs::create_directories(it->first.parent_path(), rec);
-            fs::rename(it->second, it->first, rec);
+            move_file(it->second, it->first, rec);
             remove_empty_parents(it->second.parent_path(), to);
         }
         remove_empty_parents(to, to);
@@ -724,7 +751,7 @@ ClientResult<void> PackageInstaller::relocate(const std::string& package_id, con
             continue;
         }
         fs::create_directories(dst.parent_path(), ec);
-        fs::rename(src, dst, ec);
+        move_file(src, dst, ec);
         if (ec) {
             rollback();
             return fail(ClientErrc::disk, "przenoszenie " + f.path + ": " + es::common::error_text(ec));
@@ -875,7 +902,7 @@ ClientResult<void> PackageInstaller::update_once(const std::string& package_id, 
     for (const mf::FilePlan& fp : todo) {
         progress.total += fp.target.size;
     }
-    if (auto space = check_space(root_.root, space_needed(todo)); !space) {
+    if (auto space = check_space(dir, space_needed(todo)); !space) {
         return space;
     }
     auto job = store_.begin_job(package_id, "update", r->index_sha, static_cast<std::int64_t>(progress.total),

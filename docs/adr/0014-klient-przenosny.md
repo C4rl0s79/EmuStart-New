@@ -33,15 +33,16 @@ Użytkownik chce instalacji w wybranym katalogu, z wszystkimi danymi w jednym mi
   - na inny komputer albo do innego konta Windows: DPAPI nie odszyfruje `device.bin`; klient wykrywa to przy starcie, pokazuje ekran rejestracji i po rejestracji używa istniejących gier i bazy (weryfikacja pakietów przy pierwszym sprawdzeniu aktualizacji). Stare urządzenie zostaje na serwerze jako aktywne, dopóki użytkownik albo administrator go nie unieważni; klient proponuje unieważnienie poprzedniego `device_id` po rejestracji.
   - kopia katalogu nie klonuje tożsamości urządzenia (zaleta: skopiowany pendrive nie daje dostępu do serwera).
 - **Wybór `<root>`:** użytkownik musi mieć w nim prawo zapisu bez podniesienia. Klient odrzuca katalogi pod `%SystemRoot%`, `%ProgramFiles%*`, `%ProgramData%`, korzeniem dysku systemowego i udziały sieciowe (`\\host\…`). Wymagany NTFS albo exFAT; na exFAT brak ochrony ACL i reparse pointów, więc klient ostrzega.
-- **Brak korzeni instalacji:** tabela `install_roots` znika; wszystkie pakiety w stałych podkatalogach `<root>`.
+- **Foldery gier i ROM-ów (zmiana 2026-12-23, na prośbę użytkownika):** ustawienia `dir.games` i `dir.roms` wskazują inny folder, także na innym dysku, dla **nowych** instalacji; domyślnie `<root>/games` i `<root>/roms`. Te same warunki co dla `<root>` (NTFS/exFAT, bez katalogów systemowych i udziałów sieciowych). Emulatory, BIOS-y, zapisy i baza zostają w `<root>`. Tabeli `install_roots` nie ma: `packages_installed.rel_dir` jest wtedy ścieżką bezwzględną.
 
 ## Konsekwencje
 - Zmiana komputera = ponowna rejestracja urządzenia (opisane wyżej).
 - Katalog programu jest zapisywalny przez użytkownika, więc nie ma w nim żadnego programu uruchamianego z podniesieniem (ADR 0010), a aktualizacja programu weryfikuje podpis Ed25519 (ADR 0015).
-- Jeden dysk dla gier i emulatorów. Większe biblioteki wymagają większego dysku albo przeniesienia całego `<root>`.
+- Domyślnie jeden dysk dla gier i emulatorów. Gry w folderze z ustawień nie przenoszą się razem z `<root>`; po zmianie litery dysku trzeba je przyłączyć od nowa.
 - Proces tego samego użytkownika może czytać i zmieniać `<root>` (tak samo jak wcześniej `AppData`); to nie jest granica bezpieczeństwa.
 
 ## Historia zmian
 - 2026-11-25: pierwsza wersja.
 - 2026-11-25 (rewizja, część 7): wyjątek rejestru gier potwierdzony; `keys.bin` i lokalna kopia wszystkich grafik.
 - 2026-11-25 (rewizja): katalogi ROM-ów i zapisów per wariant (ADR 0021).
+- 2026-12-23: osobne foldery gier GOG i ROM-ów z ustawień klienta (6b-18).

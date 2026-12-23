@@ -33,6 +33,9 @@ struct ClientRoot {
 
     // Sprawdza `root` i tworzy `<root>/data`.
     [[nodiscard]] static std::expected<ClientRoot, RootError> open(const std::filesystem::path& root);
+    // Te same warunki dla istniejącego folderu gier z ustawień (6b-18), bez tworzenia `data`.
+    [[nodiscard]] static std::expected<ClientRoot, RootError> check(const std::filesystem::path& root,
+                                                                    bool create_data = false);
 };
 
 struct ServerEndpoint {

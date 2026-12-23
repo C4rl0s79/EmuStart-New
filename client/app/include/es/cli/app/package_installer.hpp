@@ -38,10 +38,15 @@ struct InstallOptions {
     unsigned workers = 6;
 };
 
+// Foldery docelowe nowych instalacji (6b-18): klucze `settings`, wartość = ścieżka bezwzględna, pusta =
+// <root>.
+inline constexpr const char* kGamesDirKey = "dir.games";
+inline constexpr const char* kRomsDirKey = "dir.roms";
+
 class PackageInstaller {
 public:
     PackageInstaller(Session& session, db::Database& database, infra::ClientRoot root) noexcept
-        : session_(&session), store_(database), root_(std::move(root)) {}
+        : session_(&session), store_(database), settings_(database), root_(std::move(root)) {}
 
     // `rel_dir` względem <root>, bez `..` i bez ścieżki bezwzględnej; pusty = `games/<install_dir>` z
     // indeksu.
@@ -78,7 +83,9 @@ public:
     [[nodiscard]] ClientResult<std::optional<manifest::Selection>> selection(const std::string& package_id);
     // Stan wpisu pakietu (`installing`, `installed`); nullopt = brak wpisu.
     [[nodiscard]] ClientResult<std::optional<std::string>> state_of(const std::string& package_id);
-    // Katalog pakietu na dysku (`<root>/<rel_dir>`).
+    // Folder z ustawień albo `fallback` względem <root>.
+    [[nodiscard]] std::string base_dir(const std::string& key, const std::string& fallback);
+    // Katalog pakietu na dysku (`<root>/<rel_dir>` albo ścieżka bezwzględna).
     [[nodiscard]] std::filesystem::path dir_of(const infra::InstalledPackage& package) const;
     // Katalog klienta `<root>`.
     [[nodiscard]] std::filesystem::path root_dir() const;
@@ -95,6 +102,7 @@ private:
 
     Session* session_;
     infra::PackageStore store_;
+    infra::UpdateStore settings_;
     infra::ClientRoot root_;
 };
 

@@ -29,7 +29,7 @@ Item {
         }
         function visibleActions(page) {
             var names = []
-            for (const n of ["install", "resume", "play", "repair", "uninstall", "remove_extras", "cancel"]) {
+            for (const n of ["install", "adopt", "resume", "play", "repair", "uninstall", "remove_extras", "cancel"]) {
                 if (findChild(page, n).visible) names.push(n)
             }
             return names
@@ -44,6 +44,15 @@ Item {
             compare(visibleActions(none), ["install"])
             tryVerify(function () { return findChild(none, "install").activeFocus })
             compare(findChild(none, "description").text, "Opis")
+
+            // 6b-18: pliki gry są na dysku bez wpisu.
+            var found = details({gameId: "gog:5", package: "gog:7", state: "none", description: "", found: "same"}, false)
+            compare(visibleActions(found), ["adopt"])
+            verify(findChild(found, "status").text.indexOf("w tej samej wersji") >= 0)
+            tryVerify(function () { return findChild(found, "adopt").activeFocus })
+            spy.target = found; spy.signalName = "adopt"; spy.clear()
+            keyClick(Qt.Key_Return)
+            compare(spy.count, 1)
 
             var noPkg = details({gameId: "gog:5", package: "", state: "none", description: ""}, false)
             compare(visibleActions(noPkg), [])

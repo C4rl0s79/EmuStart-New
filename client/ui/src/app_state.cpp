@@ -1,12 +1,30 @@
 #include "es/ui/app_state.hpp"
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+// po windows.h
 #include <QCursor>
 #include <QGuiApplication>
 #include <QSysInfo>
+#include <shobjidl.h>
+#include <wrl/client.h>
 
 #include <utility>
 
 namespace es::ui {
+
+namespace {
+
+// `library.hidden`: klucze pozycji panelu (`src:…`, `sys:…`) po przecinku.
+QSet<QString> hidden_systems(const QVariantMap& settings) {
+    const QStringList keys =
+        settings.value(QStringLiteral("hidden")).toString().split(QLatin1Char(','), Qt::SkipEmptyParts);
+    return {keys.begin(), keys.end()};
+}
+
+}  // namespace
 
 AppState::AppState(QObject* parent) : QObject(parent) {}
 
@@ -60,8 +78,24 @@ void AppState::setPhase(const QString& phase) {
 }
 
 void AppState::setLibrary(std::vector<api::LibraryItem> items) {
-    sources_.rebuild(items);
+    sources_.rebuild(items, hidden_systems(settings_));
     library_.setItems(std::move(items));
+    emit systemsChanged();
+}
+
+QVariantList AppState::systems() const {
+    const QSet<QString> hidden = hidden_systems(settings_);
+    SourcesModel every;
+    every.rebuild(library_.items());
+    QVariantList out;
+    for (int i = 1; i < every.count(); ++i) {  // 0 = „Wszystkie”
+        const QString key = every.keyAt(i);
+        out.append(QVariantMap{{QStringLiteral("key"), key},
+                               {QStringLiteral("label"), every.labelAt(i)},
+                               {QStringLiteral("games"), every.data(every.index(i), SourcesModel::CountRole)},
+                               {QStringLiteral("shown"), !hidden.contains(key)}});
+    }
+    return out;
 }
 
 template <class F>
@@ -99,6 +133,8 @@ void AppState::startCore(const std::filesystem::path& root) {
             [this](const LibraryArtPtr& art) { library_.setArt(art->hero, art->logo); });
     connect(core_, &ClientCore::libraryLoaded, this,
             [this](const LibraryItems& items) { setLibrary(std::vector<api::LibraryItem>(*items)); });
+    connect(core_, &ClientCore::installedLoaded, this,
+            [this](const QStringList& ids) { library_.setInstalled(QSet<QString>(ids.begin(), ids.end())); });
     connect(core_, &ClientCore::enrollFailed, this, [this](const QString& message) {
         enroll_error_ = message;
         enrolling_ = false;
@@ -158,6 +194,29 @@ void AppState::install(const QString& gameId, const QStringList& languages, bool
     });
 }
 
+void AppState::adopt(const QString& gameId) {
+    post([c = core_, gameId] { c->adopt(gameId); });
+}
+
+void AppState::chooseFolder(const QString& key) {
+    Microsoft::WRL::ComPtr<IFileOpenDialog> dialog;  // COM wątku okna uruchamia Qt
+    DWORD options = 0;
+    if (FAILED(
+            CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog))) ||
+        FAILED(dialog->GetOptions(&options)) ||
+        FAILED(dialog->SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM)) ||
+        FAILED(dialog->Show(GetActiveWindow()))) {
+        return;  // także rezygnacja gracza
+    }
+    Microsoft::WRL::ComPtr<IShellItem> item;
+    PWSTR path = nullptr;
+    if (SUCCEEDED(dialog->GetResult(&item)) && SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
+        const QString chosen = QString::fromWCharArray(path);
+        CoTaskMemFree(path);
+        setSetting(key, chosen);
+    }
+}
+
 void AppState::installExtras(const QString& gameId, const QStringList& skipped) {
     post([c = core_, gameId, skipped] { c->installExtras(gameId, skipped); });
 }
@@ -193,7 +252,15 @@ void AppState::cancelJob() {
 }
 
 void AppState::setSettings(const QVariantMap& settings) {
+    const QSet<QString> before = hidden_systems(settings_);
     settings_ = settings;
+    const QSet<QString> hidden = hidden_systems(settings_);
+    library_.setShow(settings_.value(QStringLiteral("show")).toString());
+    if (hidden != before) {
+        library_.setHidden(hidden);
+        sources_.rebuild(library_.items(), hidden);
+        emit systemsChanged();
+    }
     emit settingsChanged();
     setTv(settings_.value(QStringLiteral("profile")).toString() == QStringLiteral("tv") || force_tv_);
 }
@@ -245,7 +312,9 @@ void AppState::setSetting(const QString& key, const QString& value) {
             {QStringLiteral("profile"), QStringLiteral("profile")},
             {QStringLiteral("updates.check_interval"), QStringLiteral("interval")},
             {QStringLiteral("updates.apply_policy"), QStringLiteral("policy")},
-            {QStringLiteral("tv.logo_size"), QStringLiteral("logoSize")}};
+            {QStringLiteral("tv.logo_size"), QStringLiteral("logoSize")},
+            {QStringLiteral("library.show"), QStringLiteral("show")},
+            {QStringLiteral("library.hidden"), QStringLiteral("hidden")}};
         QVariantMap m = settings_;
         m.insert(kNames.value(key, key), value);
         setSettings(m);
