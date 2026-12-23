@@ -20,6 +20,9 @@
 
 namespace es::cli::app {
 
+// Zapis przez plik tymczasowy i zmianę nazwy: pod docelową nazwą jest zawsze cała treść.
+[[nodiscard]] bool write_atomic(const std::filesystem::path& file, std::string_view body);
+
 class MediaSync {
 public:
     using Progress = std::function<void(std::size_t done, std::size_t total)>;

@@ -25,6 +25,7 @@ es_add_library(es_cli_app
     src/package_installer.cpp
     src/rom_prepare.cpp
     src/runtime_provisioner.cpp
+    src/system_logos.cpp
     src/update_scheduler.cpp
   PUBLIC_LINK
     es::api
@@ -54,6 +55,7 @@ es_add_library(es_cli_app
     tests/test_portability.cpp
     tests/test_rom_prepare.cpp
     tests/test_runtime_provisioner.cpp
+    tests/test_system_logos.cpp
     tests/test_chunk_budget.cpp
     tests/test_ws_budget.cpp
     tests/test_updates.cpp

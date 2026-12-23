@@ -28,7 +28,9 @@ QImage EsImageProvider::requestImage(const QString& id, QSize* size, const QSize
     }
     // Jeden wymiar 0 (np. `sourceSize.width` bez wysokości) = drugi z proporcji; bez tego skala dawała 0×0 i
     // pusty obraz (5c-21).
-    if (full.isValid() && requestedSize.width() > 0 && full.width() > requestedSize.width()) {
+    // Grafika wektorowa (logo platform) rysuje się od razu w docelowym rozmiarze, także większym od własnego.
+    const bool vector = reader.format() == "svg";
+    if (full.isValid() && requestedSize.width() > 0 && (vector || full.width() > requestedSize.width())) {
         const QSize want(requestedSize.width(), requestedSize.height() > 0
                                                     ? requestedSize.height()
                                                     : full.height() * requestedSize.width() / full.width());

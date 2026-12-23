@@ -8,7 +8,7 @@ FocusScope {
     id: page
 
     property var restoreGameId: null
-    signal exitRequested()
+    signal platformsRequested()
     signal opened(var game)
 
     readonly property real u: height / 1080
@@ -51,7 +51,7 @@ FocusScope {
         case "left": flow.decrementCurrentIndex(); break
         case "right": flow.incrementCurrentIndex(); break
         case "accept": page.open(); break
-        case "back": page.exitRequested(); break
+        case "back": page.platformsRequested(); break
         case "prev": page.selectSystem(page.systemIndex - 1); break
         case "next": page.selectSystem(page.systemIndex + 1); break
         default: return
@@ -325,7 +325,7 @@ FocusScope {
             textSize: page.bodySize
             hints: [{button: "A", label: "Szczegóły"}, {button: "LB", label: "Poprzedni system"},
                     {button: "RB", label: "Następny system"}, {button: "START", label: "Ustawienia"},
-                    {button: "B", label: "Wyjdź"}]
+                    {button: "B", label: "Platformy"}]
         }
     }
 }

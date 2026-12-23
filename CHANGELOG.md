@@ -5,6 +5,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-0 — wybór platformy w trybie TV z logami platform
+
+Zgłoszenie użytkownika 2026-12-23: z listy gier nie da się wyjść poziom wyżej. Stare wersje (przeczytane): EmustartNXT `logos.py`
+pobiera logo z motywów ES-DE, a platforma bez własnego logo dostaje logo nadrzędnej (WHDLoad → Amiga, MSU-1 → SNES).
+
+- Nowy ekran TV „Platformy”: siatka widocznych systemów z logo, nazwą i liczbą gier. B w liście gier otwiera platformy, A pokazuje gry
+  wybranej, B na platformach pyta o wyjście. LB/RB działa jak dotąd.
+- Logo pobiera klient z jednej ustalonej wersji zestawu Canvas (raw.githubusercontent.com) i sprawdza z SHA-256 zapisanym w programie.
+  Pliki nie leżą w repozytorium: LICENSE zestawu mówi CC0, README CC BY-NC-SA. Bez internetu widać nazwy.
+- Pico, Game Pocket Computer, GOG i „Wszystkie” bez logo: nazwa.
+- Poza zakresem: wybór innego logo platformy przez użytkownika (dalsza część etapu 7); widok pulpitu.
+
 ### Plan: folder jednego systemu dodany jako biblioteka ROM-ów (2026-12-23)
 
 Zgłoszenie: `…\WHDLoad\Games` i `…\WHDLoad\Demos` dodane w panelu mają policzone pliki, ale 0 gier. Skan (jak w EmustartNXT,

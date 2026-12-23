@@ -33,6 +33,7 @@ qt_add_qml_module(es_ui
     qml/LibraryDesktop.qml
     qml/LibraryTv.qml
     qml/Main.qml
+    qml/PlatformsTv.qml
     qml/SettingsScreen.qml
     qml/SmoothWheel.qml
     qml/Theme.qml)
