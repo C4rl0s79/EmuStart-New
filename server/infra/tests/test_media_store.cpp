@@ -298,7 +298,8 @@ TEST_CASE("7-7c: serie - wspolna i poprawka konta, nadrzedne, nieznana gra pomin
 }
 
 TEST_CASE("Kolekcje: zmiany z urzadzen lacza sie po wpisie, kazde konto swoje", "[fast][media]") {
-    auto db = fresh_db();
+    auto db = Database::open_memory().value();
+    REQUIRE(migrate(db, server_migrations()).has_value());
     MediaStore store(db);
     REQUIRE(db.execute(
                   "INSERT INTO users(id, login, pw_hash, role, created_at) VALUES(1, 'ala', 'x', 'user', 0), "
