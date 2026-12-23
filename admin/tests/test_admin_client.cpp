@@ -111,6 +111,43 @@ TEST_CASE("AdminClient: konto GOG bez polaczenia z GOG", "[fast][admin][gog]") {
     REQUIRE(c->gog_disconnect().has_value());
 }
 
+TEST_CASE("AdminClient: plik klienta Google - zapis i zniszczenie, bledny zostaje", "[fast][admin]") {
+    Fixture f;
+    auto c = admin::AdminClient::connect(f.pipe, ipc::current_process_image());
+    REQUIRE(c.has_value());
+    const auto file = std::filesystem::temp_directory_path() /
+                      ("es_google_" + std::to_string(std::random_device{}()) + ".json");
+    const auto write = [&](std::string_view text) { std::ofstream(file, std::ios::binary) << text; };
+    const auto is_set = [&](api::SecretName name) {
+        const auto list = c->secrets().value();
+        return std::ranges::any_of(list.items, [&](const auto& s) { return s.name == name && s.set; });
+    };
+    CHECK(c->import_google_client(file).error().status == 422);  // nie ma pliku
+    for (const char* bad : {"{", "[]", R"({"web":{"client_id":"tajne-id"}})",
+                            R"({"installed":{"client_id":"tajne-id","client_secret":""}})"}) {
+        write(bad);
+        const auto r = c->import_google_client(file);
+        REQUIRE_FALSE(r.has_value());
+        CHECK_FALSE(r.error().message.contains("tajne-id"));
+        CHECK(std::filesystem::exists(file));
+    }
+    CHECK_FALSE(is_set(api::SecretName::google_client_id));
+
+    write(R"({"web":{"client_id":"id.apps.googleusercontent.com","client_secret":"sekret","auth_uri":"x"}})");
+    REQUIRE(c->import_google_client(file).has_value());
+    CHECK(is_set(api::SecretName::google_client_id));
+    CHECK(is_set(api::SecretName::google_client_secret));
+    CHECK_FALSE(std::filesystem::exists(file));
+
+    // Serwer odrzuca wartość: jedyna kopia zostaje nietknięta.
+    const std::string big =
+        R"({"web":{"client_id":")" + std::string(20000, 'x') + R"(","client_secret":"s"}})";
+    write(big);
+    CHECK_FALSE(c->import_google_client(file).has_value());
+    CHECK(std::filesystem::file_size(file) == big.size());
+    std::filesystem::remove(file);
+}
+
 TEST_CASE("AdminClient: korzenie biblioteki", "[fast][admin]") {
     Fixture f;
     auto c = admin::AdminClient::connect(f.pipe, ipc::current_process_image());

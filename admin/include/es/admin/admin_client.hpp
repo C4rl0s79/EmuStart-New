@@ -57,6 +57,9 @@ public:
     // Sekrety serwera (DPAPI, `/admin/secrets`): lista zwraca tylko status `set`, bez wartości.
     [[nodiscard]] AdminResult<api::SecretStatusList> secrets();
     [[nodiscard]] AdminResult<void> set_secret(api::SecretName name, std::string value);
+    // Plik klienta OAuth z Google Cloud: zapis obu wartości, potem zniszczenie pliku. Przy błędzie zapisu
+    // plik zostaje. Komunikaty błędów bez treści pliku.
+    [[nodiscard]] AdminResult<void> import_google_client(const std::filesystem::path& file);
     [[nodiscard]] AdminResult<void> delete_secret(api::SecretName name);
 
     // Konto GOG serwera (`/admin/gog/*`). Wklejony adres logowania nie trafia do komunikatów błędów.

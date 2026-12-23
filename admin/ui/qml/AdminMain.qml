@@ -379,6 +379,19 @@ Window {
                 font.pixelSize: 14
                 textFormat: Text.PlainText
             }
+            FileDialog {
+                id: googleJsonPicker
+                title: "Plik JSON z Google Cloud (po zapisaniu zostanie trwale usunięty)"
+                nameFilters: ["Plik JSON (*.json)"]
+                onAccepted: AdminState.importGoogleJson(selectedFile)
+            }
+            ActionButton {
+                objectName: "importGoogleJson"
+                text: "WCZYTAJ PLIK JSON I GO USUŃ…"
+                size: 14
+                primary: true
+                onActivated: googleJsonPicker.open()
+            }
             FormField {
                 id: googleIdField
                 objectName: "googleIdField"
