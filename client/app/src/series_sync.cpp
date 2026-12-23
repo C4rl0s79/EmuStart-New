@@ -1,0 +1,283 @@
+#include "es/cli/app/series_sync.hpp"
+
+#include "db_write.hpp"
+
+#include "es/api/dto.hpp"
+
+#include <boost/beast/http/verb.hpp>
+#include <boost/json.hpp>
+
+#include <algorithm>
+#include <optional>
+#include <set>
+#include <string_view>
+#include <utility>
+
+namespace es::cli::app {
+
+namespace {
+
+namespace http = boost::beast::http;
+namespace json = boost::json;
+
+constexpr std::int64_t kDay = 24LL * 3600 * 1000;
+constexpr std::int64_t kSearchAgain = 30 * kDay;  // „brak serii” wygasa: serwisom przybywa danych
+constexpr std::int64_t kMaxRelease = 100'000'000'000;
+
+std::unexpected<ClientError> fail(ClientErrc code, std::string message) {
+    return std::unexpected(ClientError{code, "serie gier: " + std::move(message)});
+}
+
+std::unexpected<ClientError> from_db(const db::DbError& e) {
+    return fail(ClientErrc::storage, "baza klienta: " + e.message);
+}
+
+std::string to_text(const std::vector<std::string>& names) {
+    return json::serialize(json::value_from(names));
+}
+
+std::vector<std::string> from_text(const std::string& text) {
+    std::vector<std::string> out;
+    boost::system::error_code ec;
+    const json::value v = json::parse(text, ec);
+    if (const auto* a = ec ? nullptr : v.if_array()) {
+        for (const json::value& i : *a) {
+            if (i.is_string()) {
+                out.emplace_back(i.get_string());
+            }
+        }
+    }
+    return out;
+}
+
+// Zmieniony wpis czeka na wysłanie. `keep` = istniejącego nie ruszać.
+db::DbResult<void> store(db::Database& db, const api::GameSeries& e, bool keep) {
+    return detail::write_row(
+        db,
+        db::Sql(
+            "INSERT INTO series(target, manual, series, grps, released, pending) "
+            "VALUES(?1, 0, ?2, ?3, ?4, 1) ON CONFLICT(target, manual) DO UPDATE SET series = "
+            "excluded.series, grps = excluded.grps, released = excluded.released, pending = 1 WHERE ?5 = 0 "
+            "AND (series IS NOT excluded.series OR grps <> excluded.grps OR released <> excluded.released)"),
+        [&](detail::Bind& b) {
+            b.text(e.target).text(to_text(*e.series)).text(to_text(e.groups)).num(e.order).num(keep ? 1 : 0);
+        });
+}
+
+}  // namespace
+
+ClientResult<void> SeriesSync::pull() {
+    for (;;) {
+        auto rev = db_->query_text("SELECT value FROM meta WHERE key = 'series_rev'");
+        if (!rev) {
+            return from_db(rev.error());
+        }
+        const std::string since = rev->value_or("0");
+        auto res = session_->send(
+            net::Request{http::verb::get, "/api/v1/me/series?since=" + since, {}, std::nullopt});
+        if (!res) {
+            return std::unexpected(std::move(res.error()));
+        }
+        if (res->result_int() != 200) {
+            return fail(ClientErrc::protocol, "serwer odpowiedział " + std::to_string(res->result_int()));
+        }
+        const auto page = api::parse_game_series_page(res->body());
+        if (!page || (page->more && std::to_string(page->rev) == since)) {
+            return fail(ClientErrc::protocol, "odpowiedź spoza kontraktu");  // `more` bez postępu = pętla
+        }
+        auto tx = db_->begin();
+        if (!tx) {
+            return from_db(tx.error());
+        }
+        for (const api::GameSeries& e : page->items) {
+            auto r = detail::write_row(
+                *db_,
+                db::Sql("INSERT OR REPLACE INTO series(target, manual, series, grps, released) "
+                        "VALUES(?1, ?2, nullif(?3, ''), ?4, ?5)"),
+                [&](detail::Bind& b) {
+                    b.text(e.target).num(e.manual ? 1 : 0).text(e.series ? to_text(*e.series) : "");
+                    b.text(to_text(e.groups)).num(e.order);
+                });
+            // Grę rozpoznał już inny komputer.
+            if (r && !e.manual && e.series && !e.target.starts_with(api::kSeriesTarget)) {
+                const bool none = e.series->empty() && e.groups.empty();
+                r = detail::write_row(
+                    *db_,
+                    db::Sql("INSERT OR IGNORE INTO series_search(game, retry_at) VALUES(?1, nullif(?2, 0))"),
+                    [&](detail::Bind& b) { b.text(e.target).num(none ? now_() + kSearchAgain : 0); });
+            }
+            if (!r) {
+                return from_db(r.error());
+            }
+        }
+        if (auto r = detail::write_row(
+                *db_, db::Sql("INSERT OR REPLACE INTO meta(key, value) VALUES('series_rev', ?1)"),
+                [&](detail::Bind& b) { b.text(std::to_string(page->rev)); });
+            !r) {
+            return from_db(r.error());
+        }
+        if (auto c = tx->commit(); !c) {
+            return from_db(c.error());
+        }
+        if (!page->more) {
+            return {};
+        }
+    }
+}
+
+ClientResult<void> SeriesSync::push() {
+    for (;;) {
+        api::GameSeriesReport report;
+        {
+            auto s = db_->prepare(
+                "SELECT target, manual, series, grps, released FROM series WHERE pending = 1 LIMIT 100");
+            if (!s) {
+                return from_db(s.error());
+            }
+            for (;;) {
+                auto row = s->step();
+                if (!row) {
+                    return from_db(row.error());
+                }
+                if (!*row) {
+                    break;
+                }
+                report.items.push_back(
+                    {s->column_text(0),
+                     s->column_is_null(2) ? std::nullopt : std::optional(from_text(s->column_text(2))),
+                     from_text(s->column_text(3)), s->column_int(4), s->column_int(1) != 0});
+            }
+        }
+        if (report.items.empty()) {
+            return {};
+        }
+        auto res = session_->send(
+            net::Request{http::verb::put, "/api/v1/me/series", api::to_json(report), std::nullopt});
+        if (!res) {
+            return std::unexpected(std::move(res.error()));
+        }
+        if (res->result_int() != 204) {
+            return fail(ClientErrc::protocol, "zapis odrzucony (" + std::to_string(res->result_int()) + ")");
+        }
+        for (const api::GameSeries& e : report.items) {
+            if (auto r = detail::write_row(
+                    *db_, db::Sql("UPDATE series SET pending = 0 WHERE target = ?1 AND manual = ?2"),
+                    [&](detail::Bind& b) { b.text(e.target).num(e.manual ? 1 : 0); });
+                !r) {
+                return from_db(r.error());
+            }
+        }
+    }
+}
+
+ClientResult<bool> SeriesSync::begin() {
+    queue_.clear();
+    parents_.clear();
+    at_ = failures_ = 0;
+    if (auto r = push(); !r) {  // wyniki sprzed przerwania
+        return std::unexpected(std::move(r.error()));
+    }
+    if (auto r = pull(); !r) {
+        return std::unexpected(std::move(r.error()));
+    }
+    auto known = db_->prepare(
+        "SELECT target, series FROM series WHERE manual = 0 AND series IS NOT NULL AND target >= 'series:' "
+        "AND target < 'series;'");
+    if (!known) {
+        return from_db(known.error());
+    }
+    for (;;) {
+        auto row = known->step();
+        if (!row) {
+            return from_db(row.error());
+        }
+        if (!*row) {
+            break;
+        }
+        for (const std::string& p : from_text(known->column_text(1))) {
+            add_parent(parents_, known->column_text(0).substr(api::kSeriesTarget.size()), p);
+        }
+    }
+    // Bez dem WHDLoad: tytuł dema bywa taki sam jak tytuł gry na Amigę.
+    auto s = db_->prepare(
+        "SELECT l.game_id, l.title, coalesce(l.system_id, '') FROM library l LEFT JOIN series_search s "
+        "ON s.game = l.game_id WHERE (s.game IS NULL OR s.retry_at <= ?1) AND "
+        "coalesce(l.system_id, '') <> 'amigawhddemos' AND (?2 = 1 OR l.game_id LIKE 'steam:%') "
+        "ORDER BY l.sort_title");
+    if (!s) {
+        return from_db(s.error());
+    }
+    if (auto b = s->bind_int(1, now_()); !b) {
+        return from_db(b.error());
+    }
+    if (auto b = s->bind_int(2, igdb_ ? 1 : 0); !b) {
+        return from_db(b.error());
+    }
+    for (;;) {
+        auto row = s->step();
+        if (!row) {
+            return from_db(row.error());
+        }
+        if (!*row) {
+            return !queue_.empty();
+        }
+        queue_.push_back({s->column_text(0), s->column_text(1), s->column_text(2)});
+    }
+}
+
+std::vector<SeriesGame> SeriesSync::batch() const {
+    const auto from = queue_.begin() + static_cast<std::ptrdiff_t>(at_);
+    return {from, from + static_cast<std::ptrdiff_t>(std::min(kBatch, queue_.size() - at_))};
+}
+
+bool SeriesSync::skip() {
+    at_ += std::min(kBatch, queue_.size() - at_);
+    return ++failures_ < 3;
+}
+
+ClientResult<void> SeriesSync::save(const SeriesFound& found) {
+    failures_ = 0;
+    auto tx = db_->begin();
+    if (!tx) {
+        return from_db(tx.error());
+    }
+    for (const SeriesInfo& g : found.games) {
+        const std::int64_t order = g.order >= -kMaxRelease && g.order <= kMaxRelease ? g.order : 0;
+        auto r = store(*db_, {g.id, g.series, g.groups, order, false}, found.partial);
+        if (r) {
+            const bool none = !igdb_ || (g.series.empty() && g.groups.empty());
+            const std::int64_t again = found.partial ? now_() + kDay : none ? now_() + kSearchAgain : 0;
+            r = detail::write_row(
+                *db_,
+                db::Sql("INSERT OR REPLACE INTO series_search(game, retry_at) VALUES(?1, nullif(?2, 0))"),
+                [&](detail::Bind& b) { b.text(g.id).num(again); });
+        }
+        if (!r) {
+            return from_db(r.error());
+        }
+    }
+    for (const auto& [child, above] : found.parents) {
+        for (const std::string& p : above) {
+            add_parent(parents_, child, p);
+        }
+        const auto it = parents_.find(child);
+        if (it == parents_.end()) {
+            continue;  // tylko zapętlenia
+        }
+        api::GameSeries e{std::string(api::kSeriesTarget) + child, it->second, {}, 0, false};
+        e.series->resize(std::min(e.series->size(), api::kMaxSeriesNames));
+        while (!e.series->empty() && !api::valid_series_entry(e)) {
+            e.series->pop_back();
+        }
+        if (auto r = store(*db_, e, false); !r) {
+            return from_db(r.error());
+        }
+    }
+    if (auto c = tx->commit(); !c) {
+        return from_db(c.error());
+    }
+    at_ += std::min(found.games.size(), queue_.size() - at_);
+    return push();
+}
+
+}  // namespace es::cli::app

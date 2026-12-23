@@ -7,6 +7,8 @@ es_add_library(es_cli_app
     src/art_sources.cpp
     src/art_sync.cpp
     src/igdb.cpp
+    src/wikidata.cpp
+    src/series_sync.cpp
     src/device_approvals.cpp
     src/emu_config.cpp
     src/emu_input.cpp
@@ -49,6 +51,7 @@ es_add_library(es_cli_app
     tests/test_art_sources.cpp
     tests/test_art_sync.cpp
     tests/test_igdb.cpp
+    tests/test_series_sync.cpp
     tests/test_device_approvals.cpp
     tests/test_emu_input.cpp
     tests/test_emu_launcher.cpp
