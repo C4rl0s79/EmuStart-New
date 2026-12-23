@@ -52,6 +52,26 @@ bool is_private_peer(const ip::address& raw) noexcept {
     return ula || link_local || tailscale;
 }
 
+namespace {
+
+std::string lower(std::string_view s) {
+    std::string out(s);
+    std::ranges::transform(out, out.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return out;
+}
+
+}  // namespace
+
+std::string host_without_port(std::string_view host) {
+    if (host.starts_with('[')) {  // [::1]:8443
+        const std::size_t close = host.find(']');
+        return close == std::string_view::npos ? std::string{} : lower(host.substr(1, close - 1));
+    }
+    const std::size_t colon = host.rfind(':');
+    return lower(colon == std::string_view::npos ? host : host.substr(0, colon));
+}
+
 // ------------------------------------------------------------------------------------------------ router
 std::optional<std::string_view> RouteMatch::param(std::string_view name) const {
     for (const auto& [k, v] : params) {
@@ -170,22 +190,6 @@ Response no_content() {
     Response res{bhttp::status::no_content, 11};
     res.set(bhttp::field::cache_control, "no-store");
     return res;
-}
-
-std::string lower(std::string_view s) {
-    std::string out(s);
-    std::ranges::transform(out, out.begin(),
-                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return out;
-}
-
-std::string host_without_port(std::string_view host) {
-    if (host.starts_with('[')) {  // [::1]:8443
-        const std::size_t close = host.find(']');
-        return close == std::string_view::npos ? std::string{} : lower(host.substr(1, close - 1));
-    }
-    const std::size_t colon = host.rfind(':');
-    return lower(colon == std::string_view::npos ? host : host.substr(0, colon));
 }
 
 bool is_json(std::string_view content_type) {

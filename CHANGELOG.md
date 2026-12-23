@@ -17,8 +17,10 @@ Części (osobne PR, w tej kolejności):
 2. **Tunel i port publiczny.** `public.tunnel_host` w `es-server.json`. Adres gościa z `CF-Connecting-IP` tylko od połączenia
    z loopbacka na nasłuchu publicznym i tylko przy `Host` = `tunnel_host`; limity i blokady liczone na ten adres. Ruch tunelu zawsze
    w strefie publicznej. Przekierowanie portu na routerze (UPnP, odnawiane), adres zewnętrzny, wykrycie CGNAT, stan w panelu.
-3. **Strona.** Logowanie Google (kod + PKCE S256, `state`, `nonce`), zaproszenia na adres (30 dni, w bazie sam skrót), kod
-   logowania z linkiem i QR (10 min), opcjonalne hasło, wylogowanie, pobieranie klienta Windows; zaproszenia i stan w panelu.
+3. **Strona.** Logowanie Google (kod + PKCE S256, `state`, `nonce`), zaproszenia na adres (30 dni, w bazie sam skrót).
+   Kolejność ustalona z użytkownikiem 2026-12-23: Google → przy nowym adresie założenie konta (nazwa i hasło) → dopiero wtedy link
+   i QR (10 min, jednorazowe), które potwierdzają urządzenie. Bez zalogowania i konta z hasłem strona nie wyda kodu. Do tego zmiana
+   hasła, wylogowanie, pobieranie klienta Windows; zaproszenia i stan w panelu.
 4. **Klient.** Adres tunelu jako ostatnia droga, ze zwykłym certyfikatem CA zamiast przypiętego klucza.
 
 Utwardzenia względem poprzedniej wersji:

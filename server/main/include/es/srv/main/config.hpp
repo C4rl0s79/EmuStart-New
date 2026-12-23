@@ -30,6 +30,7 @@ struct ServerConfig {
     std::vector<ListenAddress> private_listeners;
     std::optional<ListenAddress> public_listener;  // nullopt = nasłuch publiczny wyłączony (domyślnie)
     bool allow_public_enroll = false;
+    std::string tunnel_host;  // `public.tunnel_host`: nazwa strony za tunelem Cloudflare; pusta = bez tunelu
     friend bool operator==(const ServerConfig&, const ServerConfig&) = default;
 };
 

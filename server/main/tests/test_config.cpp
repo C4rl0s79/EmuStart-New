@@ -41,6 +41,11 @@ TEST_CASE("Konfiguracja: poprawny plik, nasluch publiczny domyslnie wylaczony", 
     CHECK(*pub.public_listener == ListenAddress{"0.0.0.0", 8444});
     CHECK(pub.allow_public_enroll);
     CHECK_FALSE(parse_config(config(R"(,"public":{"enabled":false,"port":8444})")).value().public_listener);
+    CHECK(parse_config(config(R"(,"public":{"enabled":true,"port":8742,"tunnel_host":"Gry.Example.org"})"))
+              .value()
+              .tunnel_host == "gry.example.org");
+    CHECK_FALSE(parse_config(config(R"(,"public":{"tunnel_host":"gry.example.org:443"})")).has_value());
+    CHECK_FALSE(parse_config(config(R"(,"public":{"tunnel_host":"localhost"})")).has_value());
     CHECK(parse_config("\xEF\xBB\xBF" + config()).has_value());  // BOM UTF-8 (Notatnik, PowerShell 5.1)
 }
 

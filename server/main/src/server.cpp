@@ -153,6 +153,15 @@ infra::CertSubject subject_of(const ServerConfig& cfg) {
     return s;
 }
 
+// Dopuszczalne `Host`: nazwy serwera i strona za tunelem.
+std::vector<std::string> hosts_of(const ServerConfig& cfg) {
+    std::vector<std::string> hosts = cfg.hosts;
+    if (cfg.public_listener && !cfg.tunnel_host.empty()) {
+        hosts.push_back(cfg.tunnel_host);
+    }
+    return hosts;
+}
+
 http::Listener listener_of(const ListenAddress& a, api::NetworkZone zone) {
     return {boost::asio::ip::tcp::endpoint(boost::asio::ip::make_address(a.address), a.port), zone};
 }
@@ -279,6 +288,26 @@ struct Server::Impl {
     std::condition_variable_any wake;
     std::jthread job_thread;
     std::jthread checkpoint_thread;
+
+    // Nasłuchy z konfiguracji: start serwera i przeładowanie z panelu.
+    http::TlsServerOptions listen_options(const ServerConfig& cfg) {
+        http::TlsServerOptions o;
+        for (const ListenAddress& a : cfg.private_listeners) {
+            o.listeners.push_back(listener_of(a, api::NetworkZone::private_));
+        }
+        if (cfg.public_listener) {
+            o.listeners.push_back(listener_of(*cfg.public_listener, api::NetworkZone::public_));
+            o.tunnel_host = cfg.tunnel_host;
+        }
+        o.cert_pem = tls.cert_pem;
+        o.key_pem = std::string(tls.key_pem.reveal());
+        o.maintenance = [this] {
+            if (auto r = auth->purge_expired(); !r) {
+                std::cerr << "es-server: sprzątanie tokenów nie powiodło się\n";
+            }
+        };
+        return o;
+    }
 
     Impl(const ServerConfig& cfg, const ServerOptions& opt, infra::Database database, infra::SecretStore sec,
          infra::TlsMaterial material, std::string id)
@@ -850,22 +879,9 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
 
     auto impl = std::make_unique<Impl>(cfg, options, std::move(*db), std::move(*secrets), std::move(*tls),
                                        std::move(*id));
-    http::TlsServerOptions o;
-    for (const ListenAddress& a : cfg.private_listeners) {
-        o.listeners.push_back(listener_of(a, api::NetworkZone::private_));
-    }
-    if (cfg.public_listener) {
-        o.listeners.push_back(listener_of(*cfg.public_listener, api::NetworkZone::public_));
-    }
-    o.cert_pem = impl->tls.cert_pem;
-    o.key_pem = std::string(impl->tls.key_pem.reveal());
     Impl* raw = impl.get();
-    o.maintenance = [raw] {
-        if (auto r = raw->auth->purge_expired(); !r) {
-            std::cerr << "es-server: sprzątanie tokenów nie powiodło się\n";
-        }
-    };
-    auto server = http::TlsServer::start(std::move(o), *impl->dispatcher, *impl->hub);
+    impl->dispatcher->set_hosts(hosts_of(cfg));
+    auto server = http::TlsServer::start(raw->listen_options(cfg), *impl->dispatcher, *impl->hub);
     if (!server) {
         return std::unexpected("nasłuch: " + server.error());
     }
@@ -899,25 +915,13 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
                 if (!loaded) {
                     return std::unexpected(loaded.error());
                 }
-                http::TlsServerOptions no;
-                for (const ListenAddress& a : loaded->private_listeners) {
-                    no.listeners.push_back(listener_of(a, api::NetworkZone::private_));
-                }
-                if (loaded->public_listener) {
-                    no.listeners.push_back(listener_of(*loaded->public_listener, api::NetworkZone::public_));
-                }
-                no.cert_pem = raw->tls.cert_pem;
-                no.key_pem = std::string(raw->tls.key_pem.reveal());
-                no.maintenance = [raw] {
-                    if (auto r = raw->auth->purge_expired(); !r) {
-                        std::cerr << "es-server: sprzątanie tokenów nie powiodło się\n";
-                    }
-                };
                 if (raw->server) {
                     raw->server->stop();
                     raw->server.reset();
                 }
-                auto restarted = http::TlsServer::start(std::move(no), *raw->dispatcher, *raw->hub);
+                raw->dispatcher->set_hosts(hosts_of(*loaded));
+                auto restarted =
+                    http::TlsServer::start(raw->listen_options(*loaded), *raw->dispatcher, *raw->hub);
                 if (!restarted) {
                     return std::unexpected("nasłuch: " + restarted.error());
                 }
