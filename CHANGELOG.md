@@ -5,6 +5,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: spacja w polu szukania gier
+
+- Błąd: na pulpicie spacja w polu „Szukaj gry…” działała jak Enter i przenosiła na listę gier. Teraz wpisuje spację; na listę
+  przechodzi Enter albo strzałka w dół, jak dotąd.
+- Pozostałe pola tekstowe (wspólne `FormField`) dostają klawisz przed skrótami ekranu, więc błędu nie mają; pilnuje tego test.
+
 ### Plan: 7-10 — grafiki z TheGamesDB
 
 Trzeci z brakujących dostawców (kolejność użytkownika z 2026-12-23).
