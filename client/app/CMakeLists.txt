@@ -3,11 +3,13 @@
 es_add_library(es_cli_app
   ALIAS es::cli_app
   SOURCES
+    src/art_sources.cpp
     src/device_approvals.cpp
     src/emu_config.cpp
     src/emu_launcher.cpp
     src/emu_session.cpp
     src/enrollment.cpp
+    src/found_games.cpp
     src/game_actions.cpp
     src/gog_elevated.cpp
     src/gog_elevated_windows.cpp
@@ -24,6 +26,7 @@ es_add_library(es_cli_app
     src/package_installer.cpp
     src/rom_prepare.cpp
     src/runtime_provisioner.cpp
+    src/system_logos.cpp
     src/update_scheduler.cpp
   PUBLIC_LINK
     es::api
@@ -31,12 +34,15 @@ es_add_library(es_cli_app
     es::cli_infra
     es::manifest
     es::net
+    es::storage
   TEST_SOURCES
     tests/test_admin_events.cpp
+    tests/test_art_sources.cpp
     tests/test_device_approvals.cpp
     tests/test_emu_launcher.cpp
     tests/test_emu_session.cpp
     tests/test_enrollment.cpp
+    tests/test_found_games.cpp
     tests/test_game_actions.cpp
     tests/test_gog_elevated.cpp
     tests/test_gog_exec.cpp
@@ -52,6 +58,7 @@ es_add_library(es_cli_app
     tests/test_portability.cpp
     tests/test_rom_prepare.cpp
     tests/test_runtime_provisioner.cpp
+    tests/test_system_logos.cpp
     tests/test_chunk_budget.cpp
     tests/test_ws_budget.cpp
     tests/test_updates.cpp

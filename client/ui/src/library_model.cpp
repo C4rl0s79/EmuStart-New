@@ -19,6 +19,11 @@ QString system_key(const api::LibraryItem& g) {
     return g.system_id ? QStringLiteral("sys:") + qs(*g.system_id) : QString();
 }
 
+// Klucz pozycji panelu, w której leży gra: system albo sklep.
+QString item_key(const api::LibraryItem& g) {
+    return g.system_id ? system_key(g) : source_key(g);
+}
+
 QString source_label(api::GameSource s) {
     switch (s) {
         case api::GameSource::gog:
@@ -50,6 +55,11 @@ void LibraryModel::rebuild() {
     const QString needle = search_.trimmed();
     for (int i = 0; i < static_cast<int>(items_.size()); ++i) {
         const api::LibraryItem& g = items_[static_cast<std::size_t>(i)];
+        if (hidden_.contains(item_key(g)) ||
+            (show_ == QStringLiteral("installed") && !installed_.contains(qs(g.id))) ||
+            (show_ == QStringLiteral("missing") && installed_.contains(qs(g.id)))) {
+            continue;
+        }
         if (!filter_.isEmpty() && filter_ != source_key(g) && filter_ != system_key(g)) {
             continue;
         }
@@ -122,6 +132,29 @@ void LibraryModel::setFilter(const QString& filter) {
     rebuild();
 }
 
+void LibraryModel::setShow(const QString& show) {
+    if (show != show_) {
+        show_ = show;
+        rebuild();
+    }
+}
+
+void LibraryModel::setInstalled(QSet<QString> ids) {
+    if (ids != installed_) {
+        installed_ = std::move(ids);
+        if (show_ == QStringLiteral("installed") || show_ == QStringLiteral("missing")) {
+            rebuild();
+        }
+    }
+}
+
+void LibraryModel::setHidden(QSet<QString> keys) {
+    if (keys != hidden_) {
+        hidden_ = std::move(keys);
+        rebuild();
+    }
+}
+
 void LibraryModel::setSearch(const QString& search) {
     if (search == search_) {
         return;
@@ -152,10 +185,15 @@ QVariantMap LibraryModel::get(int row) const {
 
 SourcesModel::SourcesModel(QObject* parent) : QAbstractListModel(parent) {}
 
-void SourcesModel::rebuild(const std::vector<api::LibraryItem>& items) {
+void SourcesModel::rebuild(const std::vector<api::LibraryItem>& items, const QSet<QString>& hidden) {
+    int shown = 0;
     std::map<QString, int> sources;
     std::map<QString, int> systems;  // posortowane po kluczu = po nazwie systemu
     for (const api::LibraryItem& g : items) {
+        if (hidden.contains(item_key(g))) {
+            continue;
+        }
+        ++shown;
         if (g.system_id) {
             ++systems[system_key(g)];
         } else {
@@ -164,7 +202,7 @@ void SourcesModel::rebuild(const std::vector<api::LibraryItem>& items) {
     }
     beginResetModel();
     entries_.clear();
-    entries_.push_back({QString(), QStringLiteral("Wszystkie"), static_cast<int>(items.size())});
+    entries_.push_back({QString(), QStringLiteral("Wszystkie"), shown});
     for (const api::GameSource s : {api::GameSource::gog, api::GameSource::steam, api::GameSource::emu}) {
         const QString key = QStringLiteral("src:") + qs(std::string(api::to_string(s)));
         if (const auto it = sources.find(key); it != sources.end()) {
@@ -176,6 +214,13 @@ void SourcesModel::rebuild(const std::vector<api::LibraryItem>& items) {
     }
     endResetModel();
     emit countChanged();
+}
+
+void SourcesModel::setLogos(QHash<QString, QString> logos) {
+    logos_ = std::move(logos);
+    if (count() > 0) {
+        emit dataChanged(index(0), index(count() - 1), {LogoRole});
+    }
 }
 
 int SourcesModel::rowCount(const QModelIndex& parent) const {
@@ -195,13 +240,17 @@ QVariant SourcesModel::data(const QModelIndex& index, int role) const {
             return e.label;
         case CountRole:
             return e.count;
+        case LogoRole: {
+            const QString sha = logos_.value(e.key);
+            return sha.isEmpty() ? QString() : QStringLiteral("image://es/") + sha;
+        }
         default:
             return {};
     }
 }
 
 QHash<int, QByteArray> SourcesModel::roleNames() const {
-    return {{KeyRole, "key"}, {LabelRole, "label"}, {CountRole, "games"}};
+    return {{KeyRole, "key"}, {LabelRole, "label"}, {CountRole, "games"}, {LogoRole, "logo"}};
 }
 
 QString SourcesModel::keyAt(int row) const {

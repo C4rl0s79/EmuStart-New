@@ -214,6 +214,35 @@ TEST_CASE("6b-4: gry jak w NXT - cue+bin, m3u, plyty bez m3u, gra-katalog, tluma
     CHECK(count(db, "SELECT SUM(id) FROM rom_variants") == before);
 }
 
+TEST_CASE("6b-18: korzen, ktory sam jest folderem systemu", "[fast][server][emu]") {
+    const Tree t("es-rom-scan-root-system");
+    t.file("WHDLoad/Games/1869_v1.0_AGA.lha", "a");
+    t.file("WHDLoad/Games/1943_v1.4.lha", "b");
+    t.file("WHDLoad/Demos/242_v1.2_Fairlight.lha", "c");
+    t.file("snes/Zelda (USA).sfc", "d");
+    t.file("snes/Hacki/Zelda X (USA).sfc", "e");
+    auto db = fresh_db();
+    const auto systems = catalog();
+    const std::vector<std::string> roots{"WHDLoad/Games", "WHDLoad/Demos", "snes"};
+    std::int64_t id = 0;
+    for (const std::string& r : roots) {
+        auto ins = db.prepare("INSERT INTO library_roots(id, kind, path) VALUES(?1, 'roms', ?2)");
+        REQUIRE(ins.has_value());
+        REQUIRE(ins->bind_int(1, ++id).has_value());
+        REQUIRE(ins->bind_text(2, r).has_value());
+        REQUIRE(ins->step().has_value());
+        const auto s = scan_rom_root(db, id, t.dir / es::common::path_of(r), systems, 1000);
+        INFO((s ? "" : s.error()));
+        REQUIRE(s.has_value());
+        CHECK(s->unknown.empty());
+    }
+    CHECK(count(db, "SELECT COUNT(*) FROM rom_variants WHERE system_id='amigawhdgames'") == 2);
+    CHECK(count(db, "SELECT COUNT(*) FROM rom_variants WHERE system_id='amigawhddemos'") == 1);
+    CHECK(count(db, "SELECT COUNT(*) FROM rom_variants WHERE system_id='snes'") == 2);
+    // Ścieżka w pakiecie bez uciętej pierwszej litery.
+    CHECK(count(db, "SELECT COUNT(*) FROM rom_files WHERE pkg_path='1943_v1.4.lha'") == 1);
+}
+
 TEST_CASE("6b-13 R6-09: dowiazanie w korzeniu ROM nie wprowadza plikow spoza niego", "[fast][server][emu]") {
     const Tree secret("es-rom-scan-secret");
     secret.file("tajne.sfc", "dane serwera");

@@ -131,8 +131,8 @@
 #define ES_SECRET_NAME(X)                                                                                \
     X(igdb_client_id) X(igdb_client_secret) X(steam_web_api_key) X(steamgriddb_api_key) X(github_token) \
         X(google_client_id) X(google_client_secret)
-#define ES_USER_SECRET_PROVIDER(X) \
-    X(steamgriddb) X(igdb)
+#define ES_ART_PROVIDER(X) \
+    X(steamgriddb) X(iidb) X(igdb) X(libretro) X(arcadedb) X(thegamesdb)
 #define ES_MEDIA_FETCH_SOURCE(X) \
     X(server) X(steamgriddb) X(launchbox) X(igdb)
 #define ES_SERVER_JOB_ACTION(X) \
@@ -206,7 +206,7 @@
     E(RuntimeChoiceSource, ES_RUNTIME_CHOICE_SOURCE) \
     E(ServerFeature, ES_SERVER_FEATURE) \
     E(SecretName, ES_SECRET_NAME) \
-    E(UserSecretProvider, ES_USER_SECRET_PROVIDER) \
+    E(ArtProvider, ES_ART_PROVIDER) \
     E(MediaFetchSource, ES_MEDIA_FETCH_SOURCE) \
     E(ServerJobAction, ES_SERVER_JOB_ACTION) \
     E(GameChangedField, ES_GAME_CHANGED_FIELD) \

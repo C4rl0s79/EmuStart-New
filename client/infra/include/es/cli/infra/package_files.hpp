@@ -8,11 +8,16 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 
 namespace es::cli::infra {
+
+// Rozmiar pliku przez Win32: `std::filesystem::file_size` daje fałszywy alarm clang-tidy (EnumCastOutOfRange
+// w STL).
+[[nodiscard]] std::optional<std::uint64_t> size_of(const std::filesystem::path& file);
 
 template <class T>
 using FileResult = std::expected<T, std::string>;

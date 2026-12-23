@@ -27,8 +27,6 @@ web_invites(id INTEGER PK, email TEXT UNIQUE NOT NULL, user_id NULL → users ON
 auth_throttle(zone TEXT, addr TEXT, login TEXT,        -- '' = licznik tylko po adresie; zone = NetworkZone
               fails, window_start, blocked_until, block_level  -- INTEGER NOT NULL DEFAULT 0 (wszystkie cztery)
               PK(zone, addr, login)) WITHOUT ROWID      -- T-05; poziom podwaja blokadę w strefie publicznej
-user_secrets(user_id → users ON DELETE CASCADE, provider TEXT,  -- UserSecretProvider; wartość w secrets.bin
-             secret_ref TEXT NOT NULL, updated_at, PK(user_id, provider)) WITHOUT ROWID   -- ADR 0020
 ```
 - Każde żądanie sprawdza `devices.state`, `users.disabled_at` i rolę **bez pamięci podręcznej** (R3-07: unieważniony
   token odrzucony już w następnym żądaniu; decyzja użytkownika 2026-11-30, zastępuje wcześniejsze „cache ≤ 5 s”).
@@ -76,6 +74,10 @@ game_media(game_id → games, kind TEXT,                 -- MediaKind
            media_id → media, source TEXT,              -- MediaSource
            fetched_by INTEGER NULL → users ON DELETE SET NULL,   -- NULL = zadanie serwera
            is_default INTEGER, PK(game_id, kind, media_id))
+art_choice(rev INTEGER PK AUTOINCREMENT, user_id NOT NULL,      -- 0 = wspólny wybór automatyczny; usuwa wyzwalacz users_delete_art
+           target TEXT NOT NULL,                            -- klucz gry albo sys:<id>
+           kind TEXT, animated INTEGER, provider TEXT NULL, -- ArtProvider; NULL = wybór cofnięty
+           ref TEXT NOT NULL, UNIQUE(target, kind, animated, user_id))   -- 7-3, ADR 0020
 user_media_choice(user_id → users ON DELETE CASCADE, game_id → games, kind TEXT, media_id → media,
                   PK(user_id, game_id, kind)) WITHOUT ROWID            -- ADR 0020
 launchbox_index(platform TEXT, name_key TEXT, lb_id INTEGER, PK(platform, name_key, lb_id)) WITHOUT ROWID  -- z Metadata.zip

@@ -15,8 +15,8 @@ namespace es::cli::app {
 
 // Stały katalog pakietu względem <root> (ADR 0014); pusty = to nie jest emulator, rdzeń ani BIOS.
 [[nodiscard]] std::string runtime_dir(std::string_view package_id);
-// `roms/<system>/<skrót gry>/<wersja>`.
-[[nodiscard]] std::string rom_dir(const api::RuntimeResolution& runtime);
+// `<base>/<system>/<skrót gry>/<wersja>`; `base` = folder ROM-ów (`roms` albo z ustawień).
+[[nodiscard]] std::string rom_dir(const std::string& base, const api::RuntimeResolution& runtime);
 
 // Zapisany zestaw gry (`runtime_bindings`).
 struct RuntimeBinding {

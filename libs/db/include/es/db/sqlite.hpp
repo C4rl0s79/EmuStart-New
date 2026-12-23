@@ -167,6 +167,8 @@ public:
 
     [[nodiscard]] std::int64_t last_insert_rowid() const noexcept;
     [[nodiscard]] int changes() const noexcept;
+    // Przerywa trwające zapytanie tego połączenia (kończy się błędem). Wolno wołać z innego wątku.
+    void interrupt() noexcept;
 
 private:
     friend class DdlAccess;

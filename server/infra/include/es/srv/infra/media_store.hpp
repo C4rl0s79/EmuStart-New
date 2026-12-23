@@ -11,6 +11,7 @@
 
 #include "es/api/dto.hpp"
 #include "es/crypto/hash.hpp"
+#include "es/imgdec/image_decoder.hpp"
 #include "es/srv/domain/account.hpp"
 #include "es/srv/infra/sqlite.hpp"
 
@@ -23,29 +24,12 @@
 
 namespace es::srv::infra {
 
-struct ReencodedVariant {
-    api::MediaVariant variant = api::MediaVariant::orig;
-    std::vector<std::uint8_t> bytes;  // zakodowany obraz w formacie `ReencodedImage::mime`
-};
-
-struct ReencodedImage {
-    crypto::Sha256Digest source_sha256{};  // hash bajtów źródłowych: identyfikator grafiki (`media.sha256`)
-    std::string mime;                      // image/webp, image/png, image/jpeg
-    int w = 0;                             // wymiary wariantu `orig`
-    int h = 0;
-    bool animated = false;
-    std::vector<ReencodedVariant> variants;  // musi zawierać `orig`
-};
-
-enum class MediaErrc { invalid, io_error, db_error };
-
-struct MediaError {
-    MediaErrc code = MediaErrc::io_error;
-    std::string message;
-};
-
-template <class T>
-using MediaResult = std::expected<T, MediaError>;
+// Wynik `es-imgdec` i błędy grafik: wspólne z klientem (libs/imgdec).
+using imgdec::MediaErrc;
+using imgdec::MediaError;
+using imgdec::MediaResult;
+using imgdec::ReencodedImage;
+using imgdec::ReencodedVariant;
 
 struct MediaFile {
     std::string mime;
@@ -84,6 +68,12 @@ public:
     [[nodiscard]] MediaResult<void> forget(domain::Id device_id);
 
     // Bajty pliku po sprawdzeniu SHA-256; niezgodność → `io_error`.
+    // Wybór grafik u dostawców (7-3): zmiany po `since` wspólne i własne konta, od najstarszej.
+    [[nodiscard]] MediaResult<api::ArtChoicePage> art_choices(domain::Id user_id, std::int64_t since);
+    // Ręczne trafiają do konta, automatyczne do wspólnych. Nieznana gra jest pomijana, ten sam wybór nic nie
+    // zmienia.
+    [[nodiscard]] MediaResult<void> save_art_choices(domain::Id user_id, const api::ArtChoiceReport& report);
+
     [[nodiscard]] MediaResult<std::string> read(const MediaFile& file) const;
     // Logo gry GOG do panelu (5c-27): logo gry z biblioteki (domyślne najpierw), inaczej pobrane przy
     // synchronizacji (`gog_media`); wariant w512, w256, potem pozostałe. nullopt = gra bez logo.

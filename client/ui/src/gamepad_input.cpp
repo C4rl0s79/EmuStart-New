@@ -103,6 +103,37 @@ void GamepadInput::send(PadAction action) {
     QGuiApplication::sendEvent(w, &release);
 }
 
+void GamepadInput::repeat() {
+    const bool pad = pad_x_ != 0 || pad_y_ != 0;
+    if (const auto a = stick_.update(pad ? pad_x_ : x_, pad ? pad_y_ : y_, StickRepeat::Clock::now())) {
+        send(*a);
+    }
+}
+
+// Krzyżak: wciśnięty powtarza jak drążek. Krok od razu, więc krótkie naciśnięcie nie ginie między odczytami.
+bool GamepadInput::direction(PadAction action, bool down) {
+    constexpr std::int16_t kFull = 32767;
+    const auto set = [&](std::int16_t& axis, std::int16_t value) {
+        if (down || axis == value) {
+            axis = down ? value : std::int16_t{0};
+        }
+        repeat();
+        return true;
+    };
+    switch (action) {
+        case PadAction::left:
+            return set(pad_x_, -kFull);
+        case PadAction::right:
+            return set(pad_x_, kFull);
+        case PadAction::up:
+            return set(pad_y_, -kFull);
+        case PadAction::down:
+            return set(pad_y_, kFull);
+        default:
+            return false;
+    }
+}
+
 void GamepadInput::poll() {
 #if defined(ES_HAVE_SDL3)
     SDL_Event e;
@@ -112,13 +143,16 @@ void GamepadInput::poll() {
                 (void)SDL_OpenGamepad(e.gdevice.which);  // zamykany przy usunięciu albo SDL_QuitSubSystem
                 break;
             case SDL_EVENT_GAMEPAD_REMOVED:
+                pad_x_ = pad_y_ = x_ = y_ = 0;  // odłączony w trakcie trzymania nie przewija bez końca
                 if (SDL_Gamepad* g = SDL_GetGamepadFromID(e.gdevice.which); g != nullptr) {
                     SDL_CloseGamepad(g);
                 }
                 break;
             case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+            case SDL_EVENT_GAMEPAD_BUTTON_UP:
                 if (const auto b = button_of(e.gbutton.button)) {
-                    if (const auto a = action_of(*b)) {
+                    const auto a = action_of(*b);
+                    if (a && !direction(*a, e.gbutton.down) && e.gbutton.down) {
                         send(*a);
                     }
                 }
@@ -134,9 +168,7 @@ void GamepadInput::poll() {
                 break;
         }
     }
-    if (const auto a = stick_.update(x_, y_, StickRepeat::Clock::now())) {
-        send(*a);
-    }
+    repeat();
 #endif
 }
 

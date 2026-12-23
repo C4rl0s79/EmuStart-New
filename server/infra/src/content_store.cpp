@@ -6,12 +6,12 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include "atomic_file.hpp"
 #include "store_util.hpp"
 
 #include "es/common/path.hpp"
 #include "es/crypto/hex.hpp"
 #include "es/manifest/inflate.hpp"
+#include "es/storage/atomic_file.hpp"
 
 #include <boost/json/parse.hpp>
 #include <boost/json/serialize.hpp>
@@ -107,7 +107,7 @@ ContentResult<void> store_file(const std::filesystem::path& path, std::span<cons
         return {};
     }
     std::filesystem::create_directories(path.parent_path(), ec);
-    if (detail::write_file_atomic(path, bytes) != detail::AtomicWrite::ok) {
+    if (storage::write_file_atomic(path, bytes) != storage::AtomicWrite::ok) {
         return fail(ContentErrc::io_error, "zapis pliku magazynu nie powiódł się");
     }
     return {};
@@ -164,7 +164,7 @@ ContentResult<Digest> ChunkSet::write(const std::filesystem::path& file, std::ve
     }
     std::error_code ec;
     std::filesystem::create_directories(file.parent_path(), ec);
-    if (detail::write_file_atomic(file, bytes) != detail::AtomicWrite::ok) {
+    if (storage::write_file_atomic(file, bytes) != storage::AtomicWrite::ok) {
         return fail(ContentErrc::io_error, "zapis ChunkSet nie powiódł się");
     }
     return crypto::sha256(std::span<const std::uint8_t>(bytes));
@@ -832,9 +832,9 @@ ContentResult<void> ContentStore::write_gog(const std::filesystem::path& rel,
     const std::filesystem::path path = *gog_root_ / rel;
     std::error_code ec;
     std::filesystem::create_directories(path.parent_path(), ec);
-    if (detail::write_file_atomic(path, stored, {},
-                                  flushed ? detail::Durability::flushed : detail::Durability::cached) !=
-        detail::AtomicWrite::ok) {
+    if (storage::write_file_atomic(path, stored, {},
+                                   flushed ? storage::Durability::flushed : storage::Durability::cached) !=
+        storage::AtomicWrite::ok) {
         return fail(ContentErrc::io_error, "zapis chunka GOG nie powiódł się");
     }
     return {};
@@ -1398,7 +1398,7 @@ ContentResult<GcRun> ContentStore::gc_freeze(UnixMs now) {
     const std::filesystem::path rel = gc_list_rel(out.run_id);
     std::error_code ec;
     std::filesystem::create_directories((dir_ / rel).parent_path(), ec);
-    if (detail::write_file_atomic(dir_ / rel, list) != detail::AtomicWrite::ok) {
+    if (storage::write_file_atomic(dir_ / rel, list) != storage::AtomicWrite::ok) {
         return fail(ContentErrc::io_error, "zapis listy GC nie powiódł się");
     }
     auto upd = db_->prepare("UPDATE gc_runs SET frozen_list_path = ?2 WHERE id = ?1");

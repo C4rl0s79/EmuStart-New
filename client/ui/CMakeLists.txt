@@ -20,6 +20,7 @@ qt_add_qml_module(es_ui
     src/library_model.cpp
   QML_FILES
     qml/ActionButton.qml
+    qml/ArtSources.qml
     qml/ButtonRow.qml
     qml/CoverTile.qml
     qml/DeviceApproval.qml
@@ -33,6 +34,7 @@ qt_add_qml_module(es_ui
     qml/LibraryDesktop.qml
     qml/LibraryTv.qml
     qml/Main.qml
+    qml/PlatformsTv.qml
     qml/SettingsScreen.qml
     qml/SmoothWheel.qml
     qml/Theme.qml)

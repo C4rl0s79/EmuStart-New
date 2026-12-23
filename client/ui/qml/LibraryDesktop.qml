@@ -164,7 +164,7 @@ FocusScope {
     Rectangle {
         id: searchBox
         anchors.left: side.right
-        anchors.right: parent.right
+        anchors.right: showButton.left
         anchors.top: parent.top
         anchors.margins: 16
         height: 48
@@ -186,7 +186,10 @@ FocusScope {
             onTextChanged: AppState.library.search = text
             Keys.onPressed: (event) => {
                 var a = Input.action(event)
-                if (a === "down" || a === "accept" || (a === "back" && text.length === 0)) {
+                if (a === "right" && cursorPosition === text.length) {
+                    showButton.forceActiveFocus()
+                    event.accepted = true
+                } else if (a === "down" || a === "accept" || (a === "back" && text.length === 0)) {
                     grid.forceActiveFocus()
                     event.accepted = true
                 }
@@ -201,6 +204,34 @@ FocusScope {
             font.family: Theme.bodyFont
             font.pixelSize: 18
         }
+    }
+
+    // Filtr zainstalowanych (6b-18): zapamiętany w ustawieniach, wspólny z widokiem TV.
+    ActionButton {
+        id: showButton
+        objectName: "showFilter"
+        readonly property var modes: [["all", "WSZYSTKIE"], ["installed", "ZAINSTALOWANE"], ["missing", "NIEZAINSTALOWANE"]]
+        readonly property int mode: Math.max(0, modes.findIndex(function (m) { return m[0] === AppState.settings.show }))
+        anchors.right: parent.right
+        anchors.rightMargin: 16
+        anchors.verticalCenter: searchBox.verticalCenter
+        text: "POKAŻ: " + modes[mode][1]
+        primary: mode > 0
+        size: 16
+        onActivated: AppState.setSetting("library.show", modes[(mode + 1) % modes.length][0])
+        Keys.onLeftPressed: search.forceActiveFocus()
+        Keys.onDownPressed: grid.forceActiveFocus()
+    }
+
+    Text {
+        objectName: "emptyLibrary"
+        anchors.centerIn: grid
+        visible: AppState.library.count === 0
+        text: "Brak gier do pokazania."
+        color: Theme.textMuted
+        font.family: Theme.bodyFont
+        font.pixelSize: 18
+        textFormat: Text.PlainText
     }
 
     GridView {

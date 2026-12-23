@@ -121,7 +121,7 @@ CREATE TABLE auth_throttle(
 ) WITHOUT ROWID;
 CREATE TABLE user_secrets(
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  provider TEXT NOT NULL CHECK(provider IN (@UserSecretProvider@)),
+  provider TEXT NOT NULL CHECK(provider IN ('steamgriddb', 'igdb')),
   secret_ref TEXT NOT NULL,
   updated_at INTEGER,
   PRIMARY KEY(user_id, provider)

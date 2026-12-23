@@ -22,6 +22,8 @@ Item {
             AppState.setSetting("profile", "desktop")
             AppState.setSetting("updates.check_interval", "daily")
             AppState.setSetting("updates.apply_policy", "ask")
+            AppState.setSetting("library.show", "all")
+            AppState.setSetting("library.hidden", "")
             AppState.tv = false
         }
 
@@ -42,13 +44,18 @@ Item {
             compare(AppState.settings.profile, "tv")
             verify(AppState.tv)
             keyClick(Qt.Key_Down); keyClick(Qt.Key_Down); keyClick(Qt.Key_Down)
-            compare(page.current, 3)              // logo gry (TV), 5c-21; w teście bez rdzenia brak wartości = „Małe”
+            compare(page.current, 3)              // pokazuj gry (6b-18)
+            keyClick(Qt.Key_Right)
+            compare(AppState.settings.show, "installed")
+            keyClick(Qt.Key_Left)
+            keyClick(Qt.Key_Down)
+            compare(page.current, 4)              // logo gry (TV), 5c-21; w teście bez rdzenia brak wartości = „Małe”
             keyClick(Qt.Key_Right)
             compare(AppState.settings.logoSize, "medium")
             keyClick(Qt.Key_Right)
             compare(AppState.settings.logoSize, "large")
-            keyClick(Qt.Key_Down); keyClick(Qt.Key_Down); keyClick(Qt.Key_Down)
-            compare(page.current, 5)              // „Połącz od nowa” = ostatnia pozycja, bez wyjścia poza listę
+            for (var d = 0; d < 7; ++d) keyClick(Qt.Key_Down)
+            compare(page.current, 9)              // TV bez wyboru folderów; „Wyjdź” po „Połącz od nowa” = ostatnia pozycja, bez wyjścia poza listę
             spy.target = page; spy.signalName = "closed"; spy.clear()
             keyClick(Qt.Key_Escape)
             compare(spy.count, 1)
@@ -58,7 +65,7 @@ Item {
             var page = createTemporaryObject(settingsC, host)
             tryVerify(function () { return page.activeFocus })
             spy.target = page; spy.signalName = "closed"; spy.clear()
-            for (var i = 0; i < 5; ++i) keyClick(Qt.Key_Down)
+            for (var i = 0; i < page.count - 2; ++i) keyClick(Qt.Key_Down)
             keyClick(Qt.Key_Return)
             compare(spy.count, 1)
             compare(AppState.phase, "enroll")
@@ -73,6 +80,35 @@ Item {
             compare(AppState.phase, "loading")
             verify(!AppState.enrollOptional)
             AppState.setPhase("ready")
+        }
+
+        // 7-4: ekran źródeł grafik obsługiwany samą klawiaturą; klucz znika z pola po wysłaniu.
+        function test_art_sources_key_entry() {
+            AppState.setArtSources([{id: "steamgriddb", label: "SteamGridDB", about: "Okładki",
+                                     keyPage: "https://example.test/klucz", ready: false, message: "", failed: false}])
+            var page = createTemporaryObject(settingsC, host)
+            tryVerify(function () { return page.activeFocus })
+            for (var i = 0; i < page.options.length + 1; ++i) keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Return)
+            verify(page.editingArt)
+            tryVerify(function () { var k = findChild(page, "artKey0"); return k && k.activeFocus })
+            var key = findChild(page, "artKey0")
+            keyClick(Qt.Key_A); keyClick(Qt.Key_B)
+            compare(key.text, "ab")
+            keyClick(Qt.Key_Return)
+            verify(findChild(page, "artSave0").activeFocus)
+            verify(!findChild(page, "artDrop0").visible)
+            keyClick(Qt.Key_Return)
+            compare(key.text, "")
+            compare(findChild(page, "artSave0").text, "SPRAWDZAM…")
+            AppState.setArtSources([{id: "steamgriddb", label: "SteamGridDB", about: "Okładki",
+                                     keyPage: "https://example.test/klucz", ready: true, message: "Działa", failed: false}])
+            verify(findChild(page, "artDrop0").visible)
+            compare(findChild(page, "artMessage0").text, "Działa")
+            keyClick(Qt.Key_Escape)
+            verify(!page.editingArt)
+            tryVerify(function () { return page.activeFocus })
+            AppState.setArtSources([])
         }
 
         function test_device_approval_overlay_traps_focus_and_decides() {

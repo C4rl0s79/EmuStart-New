@@ -1,6 +1,6 @@
-#include "es/srv/infra/secret_store.hpp"
+#include "es/storage/secret_store.hpp"
 
-#include "atomic_file.hpp"
+#include "es/storage/atomic_file.hpp"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -20,7 +20,7 @@
 #include <random>
 #include <utility>
 
-namespace es::srv::infra {
+namespace es::storage {
 
 namespace {
 
@@ -116,7 +116,7 @@ DATA_BLOB blob_of(const void* data, std::size_t size) {
 // ------------------------------------------------------------------------------------------------
 // SecretValue
 void SecretValue::wipe() noexcept {
-    infra::wipe(value_);
+    storage::wipe(value_);
 }
 
 SecretValue& SecretValue::operator=(const SecretValue& other) {
@@ -253,19 +253,19 @@ SecretResult<void> SecretStore::save(const std::map<std::string, SecretValue, st
     bytes.insert(bytes.end(), cipher.pbData, cipher.pbData + cipher.cbData);
     LocalFree(cipher.pbData);
 
-    switch (detail::write_file_atomic(file_, bytes, before_replace_for_tests)) {
-        case detail::AtomicWrite::ok:
+    switch (write_file_atomic(file_, bytes, before_replace_for_tests)) {
+        case AtomicWrite::ok:
             break;
-        case detail::AtomicWrite::create_failed:
+        case AtomicWrite::create_failed:
             return fail(SecretErrc::io_error, "nie da się utworzyć pliku tymczasowego sejfu");
-        case detail::AtomicWrite::write_failed:
+        case AtomicWrite::write_failed:
             return fail(SecretErrc::io_error, "zapis pliku tymczasowego sejfu nie powiódł się");
-        case detail::AtomicWrite::interrupted:
+        case AtomicWrite::interrupted:
             return fail(SecretErrc::io_error, "zapis sejfu przerwany przed podmianą");
-        case detail::AtomicWrite::replace_failed:
+        case AtomicWrite::replace_failed:
             return fail(SecretErrc::io_error, "podmiana pliku sejfu nie powiodła się");
     }
     return {};
 }
 
-}  // namespace es::srv::infra
+}  // namespace es::storage

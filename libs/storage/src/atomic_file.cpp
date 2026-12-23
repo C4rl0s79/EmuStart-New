@@ -1,4 +1,4 @@
-#include "atomic_file.hpp"
+#include "es/storage/atomic_file.hpp"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -11,7 +11,7 @@
 #include <random>
 #include <string>
 
-namespace es::srv::infra::detail {
+namespace es::storage {
 
 AtomicWrite write_file_atomic(const std::filesystem::path& file, std::span<const std::uint8_t> bytes,
                               const std::function<void()>& before_replace, Durability durability) {
@@ -54,4 +54,4 @@ AtomicWrite write_file_atomic(const std::filesystem::path& file, std::span<const
     return AtomicWrite::ok;
 }
 
-}  // namespace es::srv::infra::detail
+}  // namespace es::storage

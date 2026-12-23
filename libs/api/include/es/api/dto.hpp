@@ -467,6 +467,37 @@ struct DeviceMediaReport {
     friend bool operator==(const DeviceMediaReport&, const DeviceMediaReport&) = default;
 };
 
+// ------------------------------------------------------------------------- wybór grafik (ADR 0020, Etap 7)
+inline constexpr std::size_t kMaxArtChoices = 2000;      // ArtChoicePage.items
+inline constexpr std::size_t kMaxArtChoiceReport = 500;  // ArtChoiceReport.items
+
+// Która grafika u dostawcy jest wybrana. Serwer nie zna jej treści ani adresu: `ref` to identyfikator zasobu,
+// z którego klient składa adres według wbudowanego szablonu dostawcy.
+struct ArtChoice {
+    std::string target;                 // klucz gry albo `sys:<id systemu>`
+    MediaKind kind = MediaKind::cover;  // cover, hero, logo
+    bool animated = false;
+    std::optional<ArtProvider> provider;  // brak (razem z `ref`) = wybór cofnięty
+    std::string ref;
+    bool manual = false;  // ręczny wybór konta; inaczej wspólny wybór automatyczny
+
+    friend bool operator==(const ArtChoice&, const ArtChoice&) = default;
+};
+
+struct ArtChoicePage {
+    std::vector<ArtChoice> items;  // zmiany po `since`, od najstarszej
+    std::int64_t rev = 0;          // następne `since`
+    bool more = false;
+
+    friend bool operator==(const ArtChoicePage&, const ArtChoicePage&) = default;
+};
+
+struct ArtChoiceReport {
+    std::vector<ArtChoice> items;  // 1–500
+
+    friend bool operator==(const ArtChoiceReport&, const ArtChoiceReport&) = default;
+};
+
 // ------------------------------------------------------------------------------------------ sesje gry
 inline constexpr std::size_t kMaxPlaySessions = 100;  // PlaySessionsRequest.sessions
 
@@ -789,6 +820,21 @@ struct AdminBios {
     std::vector<AdminBiosItem> items;
     friend bool operator==(const AdminBios&, const AdminBios&) = default;
 };
+// Kopie zapasowe bazy (6b-17, `/admin/backup`).
+struct AdminBackupCopy {
+    std::string name;
+    std::int64_t at = 0;
+    std::int64_t size = 0;
+    bool delivered = false;  // jest w wybranym folderze, nie tylko na serwerze
+    friend bool operator==(const AdminBackupCopy&, const AdminBackupCopy&) = default;
+};
+struct AdminBackup {
+    std::optional<std::string> folder;
+    bool running = false;
+    std::optional<std::string> error;     // ostatnia próba nieudana
+    std::vector<AdminBackupCopy> copies;  // od najnowszej
+    friend bool operator==(const AdminBackup&, const AdminBackup&) = default;
+};
 struct ReleaseApprove {
     std::string expected_sha256;  // skrót widziany przez administratora
     friend bool operator==(const ReleaseApprove&, const ReleaseApprove&) = default;
@@ -967,6 +1013,7 @@ struct SettingsPatch {
 [[nodiscard]] ParseResult<GogExtraDecision> parse_gog_extra_decision(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<AdminEmulatorList> parse_admin_emulator_list(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<AdminBios> parse_admin_bios(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<AdminBackup> parse_admin_backup(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<ReleaseApprove> parse_release_approve(std::string_view body) noexcept;
 
 [[nodiscard]] std::string to_json(const AdminUser& value);
@@ -991,6 +1038,7 @@ struct SettingsPatch {
 [[nodiscard]] std::string to_json(const GogExtraDecision& value);
 [[nodiscard]] std::string to_json(const AdminEmulatorList& value);
 [[nodiscard]] std::string to_json(const AdminBios& value);
+[[nodiscard]] std::string to_json(const AdminBackup& value);
 [[nodiscard]] std::string to_json(const ReleaseApprove& value);
 [[nodiscard]] std::string to_json(const SecretPut& value);
 [[nodiscard]] std::string to_json(const GogLoginStart& value);
@@ -1055,6 +1103,12 @@ struct Problem {
 [[nodiscard]] ParseResult<DeviceMediaReport> parse_device_media_report(std::string_view body) noexcept;
 [[nodiscard]] std::string to_json(const MediaPlanPage& v);
 [[nodiscard]] std::string to_json(const DeviceMediaReport& v);
+// `GET /me/art-choices`: tylko `since` (domyślnie 0).
+[[nodiscard]] ParseResult<std::int64_t> parse_art_choices_query(std::string_view query) noexcept;
+[[nodiscard]] ParseResult<ArtChoicePage> parse_art_choice_page(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<ArtChoiceReport> parse_art_choice_report(std::string_view body) noexcept;
+[[nodiscard]] std::string to_json(const ArtChoicePage& v);
+[[nodiscard]] std::string to_json(const ArtChoiceReport& v);
 
 // Odpowiedzi (klient): limit `kMaxResponseBody`.
 [[nodiscard]] ParseResult<ServerInfo> parse_server_info(std::string_view body) noexcept;

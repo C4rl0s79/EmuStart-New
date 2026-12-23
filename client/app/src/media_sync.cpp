@@ -39,12 +39,14 @@ std::int64_t now_ms() {
         .count();
 }
 
-bool write_atomic(const std::filesystem::path& file, const std::string& bytes) {
+}  // namespace
+
+bool write_atomic(const std::filesystem::path& file, std::string_view body) {
     auto tmp = file;
     tmp += ".tmp";
     {
         std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        out.write(body.data(), static_cast<std::streamsize>(body.size()));
         if (!out.flush()) {
             return false;
         }
@@ -53,8 +55,6 @@ bool write_atomic(const std::filesystem::path& file, const std::string& bytes) {
     std::filesystem::rename(tmp, file, ec);
     return !ec;
 }
-
-}  // namespace
 
 ClientResult<std::vector<api::MediaPlanItem>> MediaSync::plan() {
     static_assert(api::kMaxMediaPlanItems == 5000, "limit w adresie planu");

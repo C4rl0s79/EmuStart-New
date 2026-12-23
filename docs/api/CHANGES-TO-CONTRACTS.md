@@ -62,6 +62,7 @@ Zamień w tabeli zdarzeń:
 | `DELETE /admin/gog/account` | odłączenie lub zmiana konta GOG |
 | `POST /admin/emulators/{id}/releases/{rid}/reject`, `POST /admin/emulators/cores/{core}/update` | odrzucenie wydania `pending_approval`; nowsza wersja rdzenia z polityką `manual` (6b-9a) |
 | `PUT /admin/bios/folder` | folder BIOS-ów na serwerze zamiast wgrywania plików (6b-9b, jak EmustartNXT) |
+| `GET/POST /admin/backup`, `PUT /admin/backup/folder` | kopie zapasowe bazy (6b-17) |
 | `POST /admin/jobs/{id}/{action}` | pauza, wznowienie, anulowanie, ponowienie zadań |
 | `GET /admin/secrets`, `DELETE /admin/secrets/{name}` | stan „ustawiony/nieustawiony” bez wartości |
 | `PUT /admin/themes/{id}`, `DELETE /admin/themes/{id}` (odłożone, ADR 0008) | brak ścieżki dostarczenia motywu (pytanie Q5) |

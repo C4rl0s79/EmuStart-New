@@ -5,13 +5,18 @@
 // 250 ms.
 
 #include "es/api/dto.hpp"
+#include "es/cli/app/art_sources.hpp"
 #include "es/cli/app/device_approvals.hpp"
 #include "es/cli/app/game_actions.hpp"
 #include "es/cli/app/gog_elevated.hpp"
 #include "es/cli/app/library_sync.hpp"
 #include "es/cli/app/media_sync.hpp"
+#include "es/cli/app/system_logos.hpp"
 #include "es/cli/app/update_scheduler.hpp"
+#include "es/net/public_https.hpp"
+#include "es/storage/secret_store.hpp"
 
+#include <QHash>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -64,6 +69,7 @@ public slots:
     // `extrasSkipped` / `skipped`: ścieżki plików extras odznaczone przez gracza.
     void install(const QString& gameId, const QStringList& languages, bool withExtras,
                  const QStringList& extrasSkipped, const QVariant& dlcs);
+    void adopt(const QString& gameId);
     void installExtras(const QString& gameId, const QStringList& skipped);
     void chooseExtras(const QString& gameId, const QStringList& skipped);
     void chooseDlcs(const QString& gameId, const QStringList& dlcs);
@@ -74,6 +80,9 @@ public slots:
     void remove(const QString& gameId, bool removeGame, const QStringList& extrasRemove);
     // Klucze: profile (desktop/tv), updates.check_interval (daily/weekly), updates.apply_policy (ask/auto).
     void setSetting(const QString& key, const QString& value);
+    // Klucz dostawcy grafik (7-4): sprawdzony u dostawcy, zapisany w `keys.bin`.
+    void setArtKey(const QString& provider, const QString& key);
+    void removeArtKey(const QString& provider);
     void checkUpdatesNow();
     void decideDevice(qint64 requestId, bool allow);
 
@@ -82,6 +91,10 @@ signals:
     void phaseChanged(const QString& phase, const QString& message);
     void libraryLoaded(const es::ui::LibraryItems& items);
     void artLoaded(const es::ui::LibraryArtPtr& art);
+    // Logo platform obecne na dysku: klucz pozycji panelu → SHA-256 pliku.
+    void logosLoaded(const QHash<QString, QString>& logos);
+    // Zainstalowane i znalezione na dysku (6b-18), po każdej zmianie.
+    void installedLoaded(const QStringList& ids);
     void enrollFailed(const QString& message);
     // `state`: none / installing / installed; `package` pusty = brak pakietu.
     void gameLoaded(const QVariantMap& game);
@@ -91,6 +104,7 @@ signals:
                      bool background = false);
     void jobFinished(bool ok, const QString& message);
     void settingsLoaded(const QVariantMap& settings);
+    void artSourcesLoaded(const QVariantList& sources);
     // Wynik sprawdzenia aktualizacji w zdaniu dla gracza.
     void updatesChecked(const QString& summary);
     // Zgłoszenia urządzeń dla konta admin: id, login, deviceName.
@@ -99,13 +113,18 @@ signals:
 private:
     void openSession();
     void publishLibrary(bool force = false);
+    void publishInstalled();
     void syncMedia();
     void mediaSlice();
+    void queueLogos(const std::vector<api::LibraryItem>& items);
+    void logoSlice();
     void startRuntime();
     void runtimeSlice();
     void pumpEvents();
     void endSession(const QString& message);
     void publishSettings();
+    // `message` przy dostawcy `provider`; pusty = bez komunikatu.
+    void publishArtSources(const QString& provider = {}, const QString& message = {}, bool failed = false);
     void pollPending();
     void catchUp();
     void setOnline(bool online);
@@ -131,6 +150,11 @@ private:
     int media_rounds_ = 0;
     bool media_running_ = false;
     bool media_resynced_ = false;
+    // Logo platform z biblioteki, po jednym na przebieg pętli zdarzeń; błąd kończy do następnej biblioteki.
+    std::vector<const cli::app::SystemLogo*> logo_queue_;
+    QHash<QString, QString> logos_;
+    std::unique_ptr<net::PublicHttpsClient> logo_http_;
+    std::optional<storage::SecretStore> keys_;  // brak = plik uszkodzony albo z innego komputera
     // Emulatory, rdzenie i BIOS-y w tle, po jednym pakiecie (ADR 0018).
     std::unique_ptr<cli::app::RuntimeProvisioner> provisioner_;
     std::vector<api::RuntimePackage> runtime_queue_;
@@ -148,6 +172,7 @@ private:
     std::unique_ptr<cli::app::GameActions> actions_;
     std::unique_ptr<net::EventsClient> events_;
     std::unique_ptr<cli::infra::UpdateStore> updates_;
+    std::map<std::string, cli::app::FoundGame> found_;  // klucz gry → folder bez wpisu w bazie
     std::unique_ptr<cli::app::UpdateScheduler> scheduler_;
     std::unique_ptr<cli::app::DeviceApprovals> approvals_;
     bool admin_ = true;  // do pierwszego 403 z /devices/pending

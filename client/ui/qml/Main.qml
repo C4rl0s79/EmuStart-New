@@ -8,6 +8,12 @@ Window {
     property var details: null
     property var lastGameId: null
     property bool settingsOpen: false
+    property bool exitOpen: false
+    property bool platformsOpen: false
+    // Tylko w programie (client/main): w testach okno nie zajmuje ekranu.
+    property bool manageFullscreen: false
+    property bool fullscreen: AppState.tv
+    property int windowedVisibility: Window.Windowed
 
     width: 1280
     height: 720
@@ -15,17 +21,37 @@ Window {
     title: "EmuStart"
     color: Theme.background
 
+    // TV = cały ekran; F11 przełącza w obu widokach (6b-18).
+    onFullscreenChanged: applyFullscreen()
+    Component.onCompleted: applyFullscreen()
+    function applyFullscreen() {
+        if (!manageFullscreen || fullscreen === (visibility === Window.FullScreen))
+            return
+        if (fullscreen) {
+            windowedVisibility = visibility === Window.Maximized ? Window.Maximized : Window.Windowed
+            visibility = Window.FullScreen
+        } else {
+            visibility = windowedVisibility
+        }
+    }
+    Connections {
+        target: AppState
+        function onTvChanged() { root.fullscreen = AppState.tv }
+    }
+    Shortcut { sequence: "F11"; onActivated: root.fullscreen = !root.fullscreen }
+
     Loader {
         id: screen
         objectName: "screen"
         anchors.fill: parent
         focus: true
-        enabled: !approval.visible
+        enabled: !approval.visible && !root.exitOpen
         sourceComponent: AppState.phase === "loading" ? loadingPage
                        : AppState.phase === "enroll" ? enrollPage
                        : root.settingsOpen ? settingsPage
                        : root.details !== null ? detailsPage
-                       : (AppState.tv ? tvPage : desktopPage)
+                       : !AppState.tv ? desktopPage
+                       : root.platformsOpen ? platformsPage : tvPage
         // Start / F10 z biblioteki otwiera ustawienia (klawisz, którego ekran nie obsłużył).
         Keys.onPressed: (event) => {
             if (Input.action(event) === "menu" && root.details === null && AppState.phase !== "enroll") {
@@ -33,6 +59,24 @@ Window {
                 event.accepted = true
             }
         }
+    }
+
+    Loader {
+        id: exitDialog
+        objectName: "exitDialog"
+        anchors.fill: parent
+        active: root.exitOpen
+        sourceComponent: OptionsDialog {
+            size: AppState.tv ? 28 * root.height / 1080 : 18
+            title: "Wyjść z EmuStart?"
+            note: AppState.jobActive ? "Trwające zadanie zostanie przerwane. Pobieranie gry można potem wznowić." : ""
+            allowEmpty: true
+            confirmText: "WYJDŹ"
+            onConfirmed: Qt.quit()
+            onCanceled: root.exitOpen = false
+        }
+        onLoaded: Qt.callLater(function () { if (item) item.focusStart() })
+        onActiveChanged: if (!active) screen.forceActiveFocus()
     }
 
     // Nad wszystkim: zgłoszenia nowych urządzeń dla konta admin.
@@ -63,7 +107,10 @@ Window {
     }
     Component {
         id: settingsPage
-        SettingsScreen { onClosed: root.settingsOpen = false }
+        SettingsScreen {
+            onClosed: root.settingsOpen = false
+            onExitRequested: root.exitOpen = true
+        }
     }
     Component {
         id: desktopPage
@@ -77,7 +124,20 @@ Window {
         id: tvPage
         LibraryTv {
             restoreGameId: root.lastGameId
+            onPlatformsRequested: root.platformsOpen = true
             onOpened: (game) => { root.lastGameId = game.gameId; root.details = game; AppState.openGame(game.gameId) }
+        }
+    }
+    Component {
+        id: platformsPage
+        PlatformsTv {
+            onExitRequested: root.exitOpen = true
+            onChosen: (key) => {
+                if (key !== AppState.library.filter)
+                    root.lastGameId = null
+                AppState.library.filter = key
+                root.platformsOpen = false
+            }
         }
     }
     Component {
@@ -88,6 +148,7 @@ Window {
             jobActive: AppState.jobActive && !AppState.jobBackground
             onClosed: root.details = null
             onInstall: (languages, withExtras, extrasSkipped, dlcs) => AppState.install(game.gameId, languages, withExtras, extrasSkipped, dlcs)
+            onAdopt: AppState.adopt(game.gameId)
             onInstallExtras: (skipped) => AppState.installExtras(game.gameId, skipped)
             onChooseExtras: (skipped) => AppState.chooseExtras(game.gameId, skipped)
             onChooseDlcs: (dlcs) => AppState.chooseDlcs(game.gameId, dlcs)

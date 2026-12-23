@@ -619,162 +619,55 @@ paths:
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
 
-  /me/secrets:
+  /me/art-choices:
     get:
-      operationId: listMySecrets
+      operationId: getArtChoices
       tags: [media]
-      summary: Które własne klucze API konta są ustawione (nigdy wartości)
-      x-es-requires: {auth: bearer}
-      x-es-errors: [unauthorized, rate_limited]
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/UserSecretStatusList'}
-        '401': {$ref: '#/components/responses/Unauthorized'}
-        '429': {$ref: '#/components/responses/RateLimited'}
-        '500': {$ref: '#/components/responses/Internal'}
-
-  /me/secrets/{provider}:
-    put:
-      operationId: putMySecret
-      tags: [media]
-      summary: Zapis własnego klucza API konta (tylko zapis)
-      description: >-
-        Klucz trafia do SecretStore serwera pod nazwą powiązaną z kontem (ADR 0020); nigdy nie jest zwracany ani logowany.
-        Klient trzyma kopię klucza lokalnie (DPAPI w `<root>/data/keys.bin`) wyłącznie do pobierania grafik bez serwera.
-        Serwer sprawdza klucz jednym zapytaniem do dostawcy; odrzucony → 422, dostawca niedostępny → 502 (klucz nie jest zapisany).
-        Przyjęte domyślnie, do potwierdzenia.
-      x-es-requires: {auth: bearer}
-      x-es-max-body: 4096
-      x-es-rate-limit: 10 na godzinę na konto
-      x-es-errors: [unauthorized, bad_request, validation_failed, limit_exceeded, upstream_unavailable, rate_limited]
-      parameters:
-        - name: provider
-          in: path
-          required: true
-          schema: {$ref: '#/components/schemas/UserSecretProvider'}
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/UserSecretPut'}
-      responses:
-        '204': {description: Zapisano.}
-        '400': {$ref: '#/components/responses/BadRequest'}
-        '401': {$ref: '#/components/responses/Unauthorized'}
-        '413': {$ref: '#/components/responses/PayloadTooLarge'}
-        '422': {$ref: '#/components/responses/Unprocessable'}
-        '429': {$ref: '#/components/responses/RateLimited'}
-        '500': {$ref: '#/components/responses/Internal'}
-        '502': {$ref: '#/components/responses/BadGateway'}
-    delete:
-      operationId: deleteMySecret
-      tags: [media]
-      summary: Usunięcie własnego klucza API konta
-      x-es-requires: {auth: bearer}
-      x-es-errors: [unauthorized, not_found, validation_failed, rate_limited]
-      parameters:
-        - name: provider
-          in: path
-          required: true
-          schema: {$ref: '#/components/schemas/UserSecretProvider'}
-      responses:
-        '204': {description: Usunięto.}
-        '401': {$ref: '#/components/responses/Unauthorized'}
-        '404': {$ref: '#/components/responses/NotFound'}
-        '422': {$ref: '#/components/responses/Unprocessable'}
-        '429': {$ref: '#/components/responses/RateLimited'}
-        '500': {$ref: '#/components/responses/Internal'}
-
-  /me/games/{id}/media/search:
-    post:
-      operationId: searchGameMedia
-      tags: [media]
-      summary: Dodatkowe grafiki gry z SteamGridDB albo IGDB (pobiera serwer w imieniu konta)
+      summary: Zmiany wyboru grafik u dostawców (ADR 0020, rewizja 2026-12-23)
       description: |
-        - Konto `admin`: serwer używa kluczy API serwera. Inne konto: tylko własnych kluczy z `/me/secrets` (brak klucza → 409 `conflict`).
-        - Serwer pobiera obrazy z hostów z allowlisty dostawcy, z limitami rozmiaru i wymiarów, dekoduje w osobnym procesie i koduje ponownie (T-65, T-66). Klient nigdy nie łączy się z dostawcą.
-        - Wynik trafia do wspólnej puli grafik gry (`game_media.source`, `fetched_by`). Wybór grafiki jest per konto (`PUT /me/games/{id}/media/{kind}`); domyślna grafika biblioteki pochodzi z LaunchBox, GOG albo Steam.
-        - Klient pobiera wybrane grafiki do lokalnej kopii według `GET /me/media-plan` (ADR 0020).
+        Serwer pamięta tylko, który zasób dostawcy jest wybrany; plików i kluczy API nie ma. Klient pobiera plik sam: adres składa z
+        wbudowanego szablonu dostawcy i `ref`. Wybór ręczny konta (`manual`) jest ważniejszy od wspólnego automatycznego.
+        Odpowiedź ma ≤ 2000 zmian od najstarszej; `more` = pytać dalej z `since` równym `rev`.
       x-es-requires: {auth: bearer}
-      x-es-max-body: 1024
-      x-es-rate-limit: 30 na godzinę na konto
-      x-es-errors: [unauthorized, not_found, conflict, bad_request, validation_failed, limit_exceeded, upstream_unavailable, rate_limited]
+      x-es-errors: [unauthorized, bad_request, validation_failed, rate_limited]
       parameters:
-        - $ref: '#/components/parameters/GameIdPath'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/MediaSearchRequest'}
-      responses:
-        '200':
-          description: Kandydaci (już przekodowani przez serwer).
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/MediaSearchResult'}
-        '400': {$ref: '#/components/responses/BadRequest'}
-        '401': {$ref: '#/components/responses/Unauthorized'}
-        '404': {$ref: '#/components/responses/NotFound'}
-        '409': {$ref: '#/components/responses/Conflict'}
-        '413': {$ref: '#/components/responses/PayloadTooLarge'}
-        '422': {$ref: '#/components/responses/Unprocessable'}
-        '429': {$ref: '#/components/responses/RateLimited'}
-        '500': {$ref: '#/components/responses/Internal'}
-        '502': {$ref: '#/components/responses/BadGateway'}
-
-  /me/games/{id}/media/{kind}:
-    put:
-      operationId: chooseGameMedia
-      tags: [media]
-      summary: Wybór grafiki danego rodzaju na koncie (null = domyślna)
-      description: sha256 musi należeć do puli grafik tej gry, inaczej 422.
-      x-es-requires: {auth: bearer}
-      x-es-max-body: 256
-      x-es-errors: [unauthorized, not_found, bad_request, validation_failed, limit_exceeded, rate_limited]
-      parameters:
-        - $ref: '#/components/parameters/GameIdPath'
-        - name: kind
-          in: path
-          required: true
-          schema: {$ref: '#/components/schemas/MediaKind'}
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/MediaChoiceRequest'}
-      responses:
-        '204': {description: Zapisano.}
-        '400': {$ref: '#/components/responses/BadRequest'}
-        '401': {$ref: '#/components/responses/Unauthorized'}
-        '404': {$ref: '#/components/responses/NotFound'}
-        '413': {$ref: '#/components/responses/PayloadTooLarge'}
-        '422': {$ref: '#/components/responses/Unprocessable'}
-        '429': {$ref: '#/components/responses/RateLimited'}
-        '500': {$ref: '#/components/responses/Internal'}
-
-  /me/media-choices:
-    get:
-      operationId: listMyMediaChoices
-      tags: [media]
-      summary: Wybory grafik konta (nakładka na cover_sha256 z biblioteki)
-      description: Mała lista; klient trzyma ją w client.sqlite i odświeża po zmianie ETag.
-      x-es-requires: {auth: bearer}
-      x-es-errors: [unauthorized, rate_limited]
-      parameters:
-        - $ref: '#/components/parameters/IfNoneMatch'
+        - name: since
+          in: query
+          required: false
+          schema: {type: integer, format: int64, minimum: 0, default: 0}
       responses:
         '200':
           description: OK
           headers:
-            ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control: {$ref: '#/components/headers/CacheControlNoStore'}
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/MediaChoices'}
-        '304': {$ref: '#/components/responses/NotModified'}
+              schema: {$ref: '#/components/schemas/ArtChoicePage'}
+        '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+    put:
+      operationId: putArtChoices
+      tags: [media]
+      summary: Zapis wyboru grafik (paczka)
+      description: >-
+        `manual` = wybór konta, inaczej wspólny. Bez `provider` i `ref` wybór jest cofany. Gra, której serwer nie zna, jest pomijana.
+      x-es-requires: {auth: bearer}
+      x-es-max-body: 262144
+      x-es-errors: [unauthorized, bad_request, validation_failed, limit_exceeded, rate_limited]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ArtChoiceReport'}
+      responses:
+        '204': {description: Zapisano.}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
 
@@ -1715,10 +1608,10 @@ components:
       description: (C-2). Używane w zdarzeniu library.resync_hint.
       type: string
       enum: [delta_too_large, queue_overflow, bulk_change]
-    UserSecretProvider:
-      description: Dostawca, dla którego konto podaje własny klucz API (ADR 0020, PODSUMOWANIE część 7 pkt 5).
+    ArtProvider:
+      description: Dostawca grafik, z którego klient pobiera pliki (ADR 0020, rewizja 2026-12-23).
       type: string
-      enum: [steamgriddb, igdb]
+      enum: [steamgriddb, iidb, igdb, libretro, arcadedb, thegamesdb]
     NetworkZone:
       description: Strefa sieci żądania (ADR 0007).
       type: string
@@ -2485,52 +2378,39 @@ components:
           maxItems: 100
           items: {$ref: '#/components/schemas/Id64'}
 
-    UserSecretPut:
+    ArtChoice:
       type: object
-      required: [key]
+      required: [target, kind, animated, manual]
       additionalProperties: false
-      description: steamgriddb = key; igdb = client_id + key (client secret).
+      description: provider i ref występują razem; brak obu = wybór cofnięty.
       properties:
-        key: {type: string, minLength: 1, maxLength: 512, writeOnly: true, pattern: '^[\x21-\x7E]+$'}
-        client_id: {type: string, minLength: 1, maxLength: 128, pattern: '^[\x21-\x7E]+$'}
-    UserSecretStatusList:
+        target: {type: string, maxLength: 128, description: 'GameKey albo sys:<id systemu>.'}
+        kind: {type: string, enum: [cover, hero, logo]}
+        animated: {type: boolean}
+        provider: {$ref: '#/components/schemas/ArtProvider'}
+        ref: {type: string, minLength: 1, maxLength: 512, description: 'Identyfikator zasobu u dostawcy: bez schematu, hosta, "..", znaków sterujących i \\ ? # % :.'}
+        manual: {type: boolean}
+    ArtChoicePage:
+      type: object
+      required: [items, rev, more]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 2000
+          items: {$ref: '#/components/schemas/ArtChoice'}
+        rev: {type: integer, format: int64, minimum: 0}
+        more: {type: boolean}
+    ArtChoiceReport:
       type: object
       required: [items]
       additionalProperties: false
       properties:
         items:
-          type: array
-          maxItems: 8
-          items:
-            type: object
-            required: [provider, set, updated_at]
-            additionalProperties: false
-            properties:
-              provider: {$ref: '#/components/schemas/UserSecretProvider'}
-              set: {type: boolean}
-              updated_at: {anyOf: [{$ref: '#/components/schemas/UnixMs'}, {type: 'null'}]}
-    MediaSearchRequest:
-      type: object
-      required: [provider, kinds]
-      additionalProperties: false
-      properties:
-        provider: {$ref: '#/components/schemas/UserSecretProvider'}
-        kinds:
           type: array
           minItems: 1
-          uniqueItems: true
-          maxItems: 6
-          items: {$ref: '#/components/schemas/MediaKind'}
-        limit: {type: integer, minimum: 1, maximum: 20, default: 8}
-    MediaSearchResult:
-      type: object
-      required: [items]
-      additionalProperties: false
-      properties:
-        items:
-          type: array
-          maxItems: 120
-          items: {$ref: '#/components/schemas/MediaRef'}
+          maxItems: 500
+          items: {$ref: '#/components/schemas/ArtChoice'}
     MediaPlanPage:
       type: object
       required: [items, next_cursor]
@@ -2580,28 +2460,6 @@ components:
               kind: {$ref: '#/components/schemas/MediaKind'}
               sha256: {$ref: '#/components/schemas/Sha256'}
               source: {$ref: '#/components/schemas/MediaFetchSource'}
-    MediaChoiceRequest:
-      type: object
-      required: [sha256]
-      additionalProperties: false
-      properties:
-        sha256: {anyOf: [{$ref: '#/components/schemas/Sha256'}, {type: 'null'}]}
-    MediaChoices:
-      type: object
-      required: [items]
-      additionalProperties: false
-      properties:
-        items:
-          type: array
-          maxItems: 100000
-          items:
-            type: object
-            required: [game_id, kind, sha256]
-            additionalProperties: false
-            properties:
-              game_id: {$ref: '#/components/schemas/GameKey'}
-              kind: {$ref: '#/components/schemas/MediaKind'}
-              sha256: {$ref: '#/components/schemas/Sha256'}
 
     # ---------------- admin: konta (schematy używane przez admin-local.yaml)
     AdminUser:
@@ -3135,6 +2993,30 @@ components:
               state:
                 anyOf: [{$ref: '#/components/schemas/BiosVerification'}, {type: 'null'}]
                 description: null = pliku nie ma; unverified = brak sumy do porównania.
+    AdminBackup:
+      type: object
+      required: [folder, running, error, copies]
+      additionalProperties: false
+      properties:
+        folder:
+          anyOf: [{type: string, maxLength: 1024}, {type: 'null'}]
+          description: Folder na dysku serwera; null = kopie tylko w <server_data>/backup.
+        running: {type: boolean, description: Kopia właśnie powstaje.}
+        error:
+          anyOf: [{type: string, maxLength: 512}, {type: 'null'}]
+          description: Powód nieudanej ostatniej próby.
+        copies:
+          type: array
+          maxItems: 1024
+          items:
+            type: object
+            required: [name, at, size, delivered]
+            additionalProperties: false
+            properties:
+              name: {type: string, maxLength: 256}
+              at: {$ref: '#/components/schemas/UnixMs'}
+              size: {type: integer, minimum: 0}
+              delivered: {type: boolean, description: Jest w wybranym folderze.}
     AdminEmulatorItem:
       description: Emulator albo rdzeń (core = true) potrzebny bibliotece ROM-ów.
       type: object

@@ -5,6 +5,100 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-4 — klucze API na komputerze gracza
+
+EmustartNXT trzymał klucze w `config.json` na serwerze jako zwykły tekst; to nie jest przenoszone.
+
+- Ustawienia → „Źródła grafik…”: klucz jest najpierw sprawdzany u dostawcy, a potem zapisywany w `data/keys.bin` (DPAPI). Odrzucony
+  klucz nie zastępuje działającego. Serwer kluczy nie dostaje. Na początek SteamGridDB, następni dostawcy razem ze swoim krokiem.
+- Sejf serwera i zapis atomowy przeniesione do `libs/storage`, wspólne z klientem. Plik kluczy przeniesiony z innego komputera jest
+  odkładany jako `keys.bin.old1` (kolejne: 2, 3…), bo nie da się go odczytać. „Usuń klucz” kasuje też odłożone pliki.
+- Po przeglądzie bezpieczeństwa 7-2…7-4: serwer przyjmuje wybór grafiki tylko dla platformy ze swojej listy, klatka APNG poza płótnem
+  odpada przed dekodowaniem, a wynik dekodera ponad 128 MB od razu kończy proces zamiast czekać na limit czasu.
+
+### Plan: 7-3 — serwer pamięta wybór grafik
+
+EmustartNXT trzymał pobrane pliki i klucze na serwerze; decyzja z 2026-12-23 to zmienia, więc przenoszona jest tylko zasada „ręczny wybór
+nie jest nadpisywany”.
+
+- `GET/PUT /me/art-choices`: gra albo platforma, rodzaj (`cover`, `hero`, `logo`), statyczna/animowana, dostawca i `ref`. Wybór
+  automatyczny jest wspólny, ręczny należy do konta. Klient pobiera tylko zmiany od ostatniego numeru.
+- Usunięte z kontraktu, nigdy niewdrożone: `/me/secrets`, `/me/games/{id}/media/search`, `/me/games/{id}/media/{kind}`,
+  `/me/media-choices`. Migracja 0022 usuwa pustą tabelę `user_secrets`.
+- Klient zacznie z tego korzystać w 7-5.
+
+### Plan: 7-2 — animowane grafiki w `es-imgdec`, ten sam dekoder u klienta
+
+Sprawdzone: EmustartNXT zapisywał pliki od dostawców bez ponownego kodowania, więc nie ma czego przenieść; układ biblioteki i procesu
+jest jak w `libs/archive`.
+
+- `libs/imgdec`: `ImageDecoder` i `es-imgdec` przeniesione z serwera, wspólne; `es-imgdec.exe` trafia też do paczki klienta.
+- `--animated`: WebP, GIF i APNG → animowany WebP z czasami klatek, pętlą, proporcjami i przezroczystością. Klatki do 10 ms trwają 100 ms.
+- Animacja i obraz statyczny się nie zastępują (`unsupported`, `static`). GIF z jedną klatką to zwykły obraz.
+- Limity animacji: 64 MB wejścia, płótno 16 Mpx, 1000 klatek, 512 Mpx łącznie, godzina odtwarzania.
+- Nowa zależność: `giflib`. APNG bez łatanej libpng: każda klatka jest składana do zwykłego PNG.
+
+### Plan: 7-1 — zintegrowane grafiki i metadane: decyzja i kroki
+
+Zlecenie użytkownika 2026-12-23 (klucze API tylko u klienta, serwer pamięta najwyżej wybór). Sprawdzone: ADR 0020 i kod (`MediaStore`,
+`MediaSync`, `es-imgdec` bez animacji; `/me/secrets` i `launchbox_sync` istnieją tylko w kontrakcie), warunki siedmiu dostawców oraz EmustartNXT
+(`art_sources.py`, `launchbox.py`: normalizacja tytułów, próg podobieństwa 0,8, numery części, rezerwa puli TheGamesDB, spis plików Libretro).
+
+- Rewizja ADR 0020, kroki 7-0…7-13 w `docs/plan/ETAPY.md`, architektura i model zagrożeń. Bez zmian w kodzie.
+- Każdy krok ma własny plan i PR.
+
+### Plan: 7-0 — wybór platformy w trybie TV z logami platform
+
+Zgłoszenie użytkownika 2026-12-23: z listy gier nie da się wyjść poziom wyżej. Stare wersje (przeczytane): EmustartNXT `logos.py`
+pobiera logo z motywów ES-DE, a platforma bez własnego logo dostaje logo nadrzędnej (WHDLoad → Amiga, MSU-1 → SNES).
+
+- Nowy ekran TV „Platformy”: siatka widocznych systemów z logo, nazwą i liczbą gier. B w liście gier otwiera platformy, A pokazuje gry
+  wybranej, B na platformach pyta o wyjście. LB/RB działa jak dotąd.
+- Logo pobiera klient z jednej ustalonej wersji zestawu Canvas (raw.githubusercontent.com) i sprawdza z SHA-256 zapisanym w programie.
+  Pliki nie leżą w repozytorium: LICENSE zestawu mówi CC0, README CC BY-NC-SA. Bez internetu widać nazwy.
+- Pico, Game Pocket Computer, GOG i „Wszystkie” bez logo: nazwa.
+- Poza zakresem: wybór innego logo platformy przez użytkownika (dalsza część etapu 7); widok pulpitu.
+
+### Plan: folder jednego systemu dodany jako biblioteka ROM-ów (2026-12-23)
+
+Zgłoszenie: `…\WHDLoad\Games` i `…\WHDLoad\Demos` dodane w panelu mają policzone pliki, ale 0 gier. Skan (jak w EmustartNXT,
+`scanner.py`) rozpoznawał systemy tylko po podfolderach dodanego folderu.
+
+- Gdy żaden podfolder nie jest systemem, sprawdzana jest nazwa samego folderu, a potem „nadrzędny + folder”. Dotyczy każdego systemu.
+- Bez zmian: foldery z podfolderami systemów, klucze gier i wersji.
+### Plan: 6b-18 — gry już obecne na dysku, filtr zainstalowanych, foldery docelowe
+
+Zgłoszenie użytkownika 2026-12-23. Stare wersje (przeczytane): EmustartNXT trzyma bezwzględny `install_dir` każdej gry, folder gier
+z ustawień; gier obecnych na dysku nie rozpoznaje.
+
+- Gry na dysku: foldery z `goggame-<pid>.info` bez wpisu w bazie klienta są widoczne jako znalezione. PRZYŁĄCZ sprawdza pliki
+  z manifestem serwera i pobiera tylko brakujące albo inne. DLC i język odczytane z plików gry.
+- Instalacja do istniejącego folderu nie pobiera plików o zgodnej treści. Anulowanie nie usuwa plików, które były tam wcześniej
+  (dotąd usuwało cały plan).
+- Aktualność: `buildId` z plików gry porównany z wersją na serwerze jeszcze przed przyłączeniem; po nim zwykłe sprawdzanie aktualizacji.
+- Filtr listy: wszystkie / zainstalowane / niezainstalowane (pulpit i TV), razem z wyborem systemu.
+- Ustawienia: które systemy są widoczne w bibliotece (nowe systemy widoczne domyślnie). TV bez górnego paska nazw systemów.
+- TV na całym ekranie (F11 przełącza w obu widokach); wyjście z programu: B w bibliotece TV i przycisk w Ustawieniach.
+- TV: przytrzymany kierunek (krzyżak i drążek) przewija coraz szybciej, do ok. 30 gier na sekundę; tło i logo po 350 ms bez ruchu
+  (ustalenie z Lumena). Animowane plakaty (Etap 7) ruszą tak samo dopiero po zatrzymaniu.
+- Ustawienia: folder gier GOG i folder ROM-ów (podkatalogi platform tworzy klient), także na innym dysku. Zmiana dotyczy nowych
+  instalacji; zainstalowane zostają na miejscu. Zmienia ADR 0014 („jeden katalog”).
+- Poza zakresem: przenoszenie zainstalowanych gier między folderami; gry bez `goggame-*.info`; ROM-y już obecne na dysku.
+
+### Plan: 6b-17 — kopie zapasowe bazy serwera
+
+Zgoda użytkownika 2026-12-23. EmustartNXT (`acctbackup.py`, przeczytany): codzienny ZIP danych konta, 14 ostatnich, kopia przed
+odtworzeniem. Tutaj cała baza, bo konta, biblioteka i stan pobrań są w jednym pliku.
+
+- Kopia raz na dobę, na żądanie z panelu i przed każdą zmianą układu bazy. Serwer nie jest zatrzymywany (`VACUUM INTO`).
+- ZIP `emustart-RRRRMMDD-GGMMSSZ.zip` (czas UTC): `server.sqlite` i `es-server.json`. Baza sprawdzona (`quick_check`), archiwum odczytane
+  ponownie. Dopiero potem kasowana jest najstarsza; zostaje 7.
+- Folder wybierany w panelu (np. folder synchronizowany z chmurą). Niedostępny: kopia czeka w `<server_data>\backup` i trafia tam później.
+- Nieudana kopia przed zmianą układu bazy zatrzymuje start z komunikatem.
+- Panel: sekcja „Kopie” z ostatnią kopią, błędem i przyciskiem.
+- Poza zakresem: sekrety i klucz TLS (szyfrowane dla tego komputera), gry, emulatory, grafiki; odtwarzanie z panelu (opis ręczny
+  w ARCHITECTURE); zapisy gier dojdą z ich synchronizacją.
+
 ### Plan: zamykanie serwera przy otwartych połączeniach publicznych
 
 Test TLS zawisał co kilkanaście przebiegów. Przyczyna (stos zawieszonego procesu): `TlsServer::Impl` niszczył licznik strefy publicznej

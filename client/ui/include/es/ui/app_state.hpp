@@ -51,6 +51,9 @@ class AppState : public QObject {
     Q_PROPERTY(QString jobMessage READ jobMessage NOTIFY jobChanged)
     // Ustawienia: profile (desktop/tv), interval (daily/weekly), policy (ask/auto).
     Q_PROPERTY(QVariantMap settings READ settings NOTIFY settingsChanged)
+    // Wszystkie systemy i sklepy biblioteki do wyboru widocznych (6b-18): key, label, games, shown.
+    Q_PROPERTY(QVariantList artSources READ artSources NOTIFY artSourcesChanged)
+    Q_PROPERTY(QVariantList systems READ systems NOTIFY systemsChanged)
     Q_PROPERTY(QString updatesSummary READ updatesSummary NOTIFY updatesSummaryChanged)
     // Zgłoszenia urządzeń dla konta admin (id, login, deviceName); puste = brak albo nie admin.
     Q_PROPERTY(QVariantList pendingDevices READ pendingDevices NOTIFY pendingDevicesChanged)
@@ -90,6 +93,9 @@ public:
     [[nodiscard]] QString jobUnit() const { return job_unit_; }
     [[nodiscard]] QString jobMessage() const { return job_message_; }
     [[nodiscard]] QVariantMap settings() const { return settings_; }
+    [[nodiscard]] QVariantList systems() const;
+    // Źródła grafik: id, label, about, keyPage, ready, checking, message, failed (7-4).
+    [[nodiscard]] QVariantList artSources() const { return art_sources_; }
     [[nodiscard]] QString updatesSummary() const { return updates_summary_; }
     [[nodiscard]] QVariantList pendingDevices() const { return pending_devices_; }
     // Testy QML: zgłoszenia i ustawienia bez rdzenia.
@@ -99,6 +105,7 @@ public:
                                     bool background = false);
     Q_INVOKABLE void setJobFinished(bool ok, const QString& message);
     void setSettings(const QVariantMap& settings);
+    Q_INVOKABLE void setArtSources(const QVariantList& sources);
 
     void setLibrary(std::vector<api::LibraryItem> items);
     // Rdzeń klienta dla `<root>` na wątku roboczym (aplikacja; testy QML go nie uruchamiają).
@@ -115,6 +122,9 @@ public:
     Q_INVOKABLE void install(const QString& gameId, const QStringList& languages = {},
                              bool withExtras = false, const QStringList& extrasSkipped = {},
                              const QVariant& dlcs = {});
+    Q_INVOKABLE void adopt(const QString& gameId);
+    // Okno Windows wyboru folderu; `key`: dir.games albo dir.roms.
+    Q_INVOKABLE void chooseFolder(const QString& key);
     Q_INVOKABLE void installExtras(const QString& gameId, const QStringList& skipped = {});
     Q_INVOKABLE void chooseExtras(const QString& gameId, const QStringList& skipped);
     // Nowy wybór DLC zainstalowanej gry: brakujące pobrane, odznaczone usunięte z dysku.
@@ -126,6 +136,8 @@ public:
     Q_INVOKABLE void remove(const QString& gameId, bool removeGame, const QStringList& extrasRemove);
     Q_INVOKABLE void cancelJob();
     Q_INVOKABLE void setSetting(const QString& key, const QString& value);
+    Q_INVOKABLE void setArtKey(const QString& provider, const QString& key);
+    Q_INVOKABLE void removeArtKey(const QString& provider);
     Q_INVOKABLE void checkUpdatesNow();
     Q_INVOKABLE void decideDevice(qint64 requestId, bool allow);
     Q_INVOKABLE [[nodiscard]] QString defaultDeviceName() const;
@@ -140,6 +152,8 @@ signals:
     void jobChanged();
     void settingsChanged();
     void updatesSummaryChanged();
+    void systemsChanged();
+    void artSourcesChanged();
     void pendingDevicesChanged();
 
 private:
@@ -174,6 +188,7 @@ private:
                           {QStringLiteral("policy"), QStringLiteral("ask")}};
     QString updates_summary_;
     QVariantList pending_devices_;
+    QVariantList art_sources_;
     QThread worker_;
     ClientCore* core_ = nullptr;
 };

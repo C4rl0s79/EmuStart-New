@@ -143,6 +143,11 @@ std::string join_rel(std::string_view dir, std::string_view name) {
     return dir.empty() ? std::string(name) : std::string(dir) + "/" + std::string(name);
 }
 
+// Długość przedrostka `dir/` w ścieżkach względem korzenia; pusty `dir` = sam korzeń.
+std::size_t prefix_size(std::string_view dir) {
+    return dir.empty() ? 0 : dir.size() + 1;
+}
+
 // Jeden katalog: wpisy z FileId, rozmiarem i datą jednym wywołaniem na paczkę (bez otwierania plików).
 bool list_dir(const fs::path& dir, std::uint64_t vol, std::string_view rel, std::vector<Listed>& files,
               std::vector<DirNode>& dirs, std::uint64_t& reparse) {
@@ -370,7 +375,7 @@ struct FoundGame {
 std::vector<FoundGame> games_of(const fs::path& root, const std::string& sys_rel,
                                 const std::vector<const Listed*>& files, const std::set<std::string>& exts,
                                 const std::string& system_id) {
-    const std::size_t cut = sys_rel.size() + 1;
+    const std::size_t cut = prefix_size(sys_rel);
     const auto local = [&](const Listed* f) { return f->rel.substr(cut); };
     std::vector<FoundGame> out;
     std::vector<ScanUnit> units;
@@ -451,7 +456,7 @@ std::string set_name_of(const std::string& rel) {
 }
 
 struct SystemDir {
-    std::string rel;
+    std::string rel;  // pusty = korzeń jest folderem systemu
     std::string system_id;
     std::string pool;       // kolekcja tłumaczeń: język albo „+dopisek”; pusty = zwykły folder
     std::string pool_name;  // nazwa folderu kolekcji (w kluczu wersji)
@@ -479,7 +484,8 @@ std::optional<std::string> dependency_file(const std::unordered_map<std::string,
 }
 
 // Foldery systemów korzenia (scanner.py `collect_systems`): nazwa folderu (ES, No-Intro, Redump, libretro),
-// „korzeń + folder” (WHDLoad „Games”), kolekcje tłumaczeń (sam korzeń albo jego folder `[T-En] …`).
+// „korzeń + folder” (WHDLoad „Games”), sam korzeń, gdy żaden podfolder nie pasuje, kolekcje tłumaczeń (sam
+// korzeń albo jego folder `[T-En] …`).
 std::vector<SystemDir> system_dirs(const fs::path& root, const std::vector<DirNode>& dirs,
                                    const SystemsCatalog& systems, std::vector<std::string>& unknown) {
     const std::string root_name = common::utf8_of(root.filename());
@@ -514,6 +520,16 @@ std::vector<SystemDir> system_dirs(const fs::path& root, const std::vector<DirNo
         }
         out.push_back({d.rel, *es, pool ? pool_trans(systems, d.name, parent) : std::string(),
                        pool ? d.name : std::string()});
+    }
+    if (out.empty()) {  // dodany sam folder systemu, np. `…/snes` albo `…/WHDLoad/Games`
+        auto es = match_folder(systems, root_name);
+        if (!es) {
+            es = match_folder(systems, common::utf8_of(root.parent_path().filename()) + " " + root_name);
+        }
+        if (es) {
+            unknown.clear();  // podfoldery to jego zawartość
+            return {{"", *es, {}, {}}};
+        }
     }
     std::ranges::sort(out,
                       [](const SystemDir& a, const SystemDir& b) { return lower(a.rel) < lower(b.rel); });
@@ -584,7 +600,7 @@ std::expected<ScanStats, std::string> scan_rom_root(
         std::unordered_map<std::string, std::vector<const Listed*>> by_dir;
         for (const Listed& f : files) {
             for (const SystemDir& s : sys_dirs) {
-                if (f.rel.size() > s.rel.size() && f.rel[s.rel.size()] == '/' && f.rel.starts_with(s.rel)) {
+                if (s.rel.empty() || f.rel.starts_with(s.rel + "/")) {
                     by_dir[s.rel].push_back(&f);
                     break;
                 }
@@ -816,7 +832,7 @@ std::expected<ScanStats, std::string> scan_rom_root(
             // Pliki wersji: (ścieżka na serwerze, ścieżka w pakiecie). Zestaw z automatu dostaje obok siebie
             // rodzica i BIOS, z których bierze brakujące pliki (NXT `_arcade_deps`).
             // shortcut: tylko z tego samego korzenia, inne korzenie gdy ktoś trzyma BIOS osobno.
-            const std::size_t cut = sys.rel.size() + 1;
+            const std::size_t cut = prefix_size(sys.rel);
             std::vector<std::pair<std::string, std::string>> parts;
             parts.reserve(g.files.size());
             for (const std::string& rel : g.files) {

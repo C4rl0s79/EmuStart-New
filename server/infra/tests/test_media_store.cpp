@@ -180,3 +180,65 @@ TEST_CASE("MediaStore: plan grafik urzadzenia - wybor konta, raport, zmiana graf
     rep.items[0].sha256 = "zly";
     CHECK_FALSE(store.report(5, rep, 1000).has_value());
 }
+
+TEST_CASE("MediaStore 7-3: wybor grafik - wspolny i konta, cofniecie, strony, rosnacy rev", "[fast][media]") {
+    const testing::TempDir dir;
+    auto db = Database::open_memory().value();
+    REQUIRE(migrate(db, server_migrations()).has_value());
+    MediaStore store(dir.path() / "media", db);
+    REQUIRE(db.execute(
+                  "INSERT INTO users(id, login, pw_hash, role, created_at) VALUES(1, 'ala', 'x', 'user', 0), "
+                  "(2, 'ola', 'x', 'user', 0)")
+                .has_value());
+    (void)add_game(db);  // gog:7
+    REQUIRE(db.execute("INSERT INTO systems(id, name) VALUES('snes', 'SNES')").has_value());
+    REQUIRE(db.execute("WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 2499) "
+                       "INSERT INTO systems(id, name) SELECT 's' || i, 'x' FROM n")
+                .has_value());
+    using P = api::ArtProvider;
+    const api::ArtChoice shared{"gog:7", api::MediaKind::cover, false, P::steamgriddb, "grid/1.png", false};
+    const api::ArtChoice mine{"gog:7", api::MediaKind::cover, false, P::iidb, "a/2.webp", true};
+    const api::ArtChoice platform{"sys:snes", api::MediaKind::logo, true, P::igdb, "x", false};
+    const api::ArtChoice unknown{"gog:999", api::MediaKind::logo, false, P::igdb, "x", false};
+    const api::ArtChoice no_system{"sys:zmyslona", api::MediaKind::logo, false, P::igdb, "x", false};
+    REQUIRE(store.save_art_choices(1, {{shared, mine, platform, unknown, no_system}}).has_value());
+
+    const auto ala = store.art_choices(1, 0).value();
+    CHECK(ala.items == std::vector{shared, mine, platform});  // nieznana gra i platforma pominięte
+    CHECK_FALSE(ala.more);
+    CHECK(store.art_choices(2, 0).value().items ==
+          std::vector{shared, platform});  // cudzy ręczny niewidoczny
+
+    REQUIRE(store.save_art_choices(1, {{shared}}).has_value());  // to samo: bez zmiany
+    CHECK(store.art_choices(1, ala.rev).value().items.empty());
+    CHECK(store.art_choices(1, ala.rev).value().rev == ala.rev);
+
+    api::ArtChoice undo = mine;
+    undo.provider.reset();
+    undo.ref.clear();
+    REQUIRE(store.save_art_choices(1, {{undo}}).has_value());
+    const auto after = store.art_choices(1, ala.rev).value();
+    CHECK(after.items == std::vector{undo});
+
+    // Usunięcie konta z najnowszym wpisem: następna zmiana ma nadal większy numer niż wszystkie wydane.
+    REQUIRE(db.execute("DELETE FROM users WHERE id = 1").has_value());
+    api::ArtChoice next = shared;
+    next.ref = "grid/3.png";
+    REQUIRE(store.save_art_choices(2, {{next}}).has_value());
+    CHECK(store.art_choices(2, after.rev).value().items == std::vector{next});
+
+    for (int part = 0; part < 5; ++part) {
+        api::ArtChoiceReport many;
+        for (int i = 0; i < 500; ++i) {
+            many.items.push_back({"sys:s" + std::to_string((part * 500) + i), api::MediaKind::logo, false,
+                                  P::iidb, "r", false});
+        }
+        REQUIRE(store.save_art_choices(2, many).has_value());
+    }
+    auto page = store.art_choices(2, 0).value();
+    CHECK(page.more);
+    std::size_t total = page.items.size();
+    page = store.art_choices(2, page.rev).value();
+    CHECK_FALSE(page.more);
+    CHECK(total + page.items.size() == 2502);
+}

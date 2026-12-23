@@ -121,7 +121,7 @@ public:
         client_ = std::make_unique<AdminClient>(std::move(*c));
         emit connected();
         for (const char* s : {"requests", "users", "codes", "web", "devices", "jobs", "settings", "secrets",
-                              "gog", "roots", "goggames", "gogextras", "emulators", "bios"}) {
+                              "gog", "roots", "goggames", "gogextras", "emulators", "bios", "backup"}) {
             if (!client_) {
                 break;  // połączenie zerwane w trakcie ładowania — bez rekurencji connectTo -> refresh
             }
@@ -366,6 +366,22 @@ public:
                                 {"stateText", state}});
             }
             emit section_loaded(QStringLiteral("biosfolder"), {r->folder ? qs(*r->folder) : QString()});
+        } else if (section == QStringLiteral("backup")) {
+            auto r = client_->backup();
+            if (!report(r))
+                return;
+            for (const api::AdminBackupCopy& x : r->copies) {
+                out.push_back(QVariantMap{{"id", qs(x.name)},
+                                          {"when", when(x.at)},
+                                          {"size", AdminState::sizeText(x.size)},
+                                          {"place", x.delivered ? QStringLiteral("w wybranym folderze")
+                                                                : QStringLiteral("tylko na serwerze")},
+                                          {"file", qs(x.name)}});
+            }
+            emit section_loaded(QStringLiteral("backupinfo"),
+                                {QVariantMap{{"folder", r->folder ? qs(*r->folder) : QString()},
+                                             {"running", r->running},
+                                             {"error", r->error ? qs(*r->error) : QString()}}});
         } else if (section == QStringLiteral("gog")) {
             auto r = client_->gog_status();
             if (!report(r))
@@ -1087,6 +1103,12 @@ void AdminState::applySection(const QString& name, const QVariantList& items) {
     } else if (name == QStringLiteral("biosfolder")) {
         bios_folder_ = items.value(0).toString();
         emit biosChanged();
+    } else if (name == QStringLiteral("backup")) {
+        backup_ = items;
+        emit backupChanged();
+    } else if (name == QStringLiteral("backupinfo")) {
+        backup_info_ = items.value(0).toMap();
+        emit backupChanged();
     } else if (name == QStringLiteral("gog")) {
         gog_ = items.value(0).toMap();
         emit gogChanged();
@@ -1353,6 +1375,15 @@ void AdminState::updateCore(const QString& core) {
 void AdminState::setBiosFolder(const QString& path) {
     post([c = core_, p = utf8(path)] { c->act(c->client_->set_bios_folder(p), {"bios", "jobs"}); },
          QStringLiteral("setBiosFolder:") + path);
+}
+
+void AdminState::setBackupFolder(const QString& path) {
+    post([c = core_, p = utf8(path)] { c->act(c->client_->set_backup_folder(p), {"backup"}); },
+         QStringLiteral("setBackupFolder:") + path);
+}
+
+void AdminState::runBackup() {
+    post([c = core_] { c->act(c->client_->run_backup(), {"backup"}); }, QStringLiteral("runBackup"));
 }
 
 void AdminState::refreshBios() {

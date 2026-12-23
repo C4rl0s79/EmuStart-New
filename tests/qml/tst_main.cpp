@@ -2,6 +2,7 @@
 #include "es/ui/app_state.hpp"
 #include "es/ui/image_provider.hpp"
 
+#include <QFile>
 #include <QImage>
 #include <QQmlContext>
 #include <QQmlEngine>
@@ -82,7 +83,24 @@ public slots:
                 qFatal("EsImageProvider: sama szerokość daje zły rozmiar");
             }
         }
+        // Logo platformy (SVG) rysowane w rozmiarze ekranu, nie w swoim małym.
+        {
+            QTemporaryDir dir;
+            const QString id(64, u'e');
+            QFile svg(dir.filePath(id));
+            if (!svg.open(QIODevice::WriteOnly) ||
+                svg.write("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 40 20\"><path d=\"M0 "
+                          "0h40v20H0z\"/></svg>") < 0) {
+                qFatal("nie da się zapisać SVG");
+            }
+            svg.close();
+            EsImageProvider provider(dir.path().toStdWString());
+            if (provider.requestImage(id, nullptr, QSize(400, 400)).size() != QSize(400, 200)) {
+                qFatal("EsImageProvider: SVG nie rośnie do żądanego rozmiaru");
+            }
+        }
         es::ui::AppState::instance()->setLibrary(sample_library());
+        es::ui::AppState::instance()->sources()->setLogos({{QStringLiteral("sys:snes"), QString(64, u'e')}});
         // Tło i logo tylko dla pierwszej gry (gog:1): reszta bez grafik (5c-19).
         es::ui::AppState::instance()->library()->setArt({{"gog:1", std::string(64, 'b')}},
                                                         {{"gog:1", std::string(64, 'c')}});

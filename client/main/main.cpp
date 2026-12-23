@@ -46,6 +46,7 @@ int main(int argc, char* argv[]) {
         Qt::QueuedConnection);
     // Silnik przejmuje dostawcę na własność.
     engine.addImageProvider(QStringLiteral("es"), new es::ui::EsImageProvider(root / "data" / "images"));
+    engine.setInitialProperties({{QStringLiteral("manageFullscreen"), true}});
     engine.loadFromModule("EmuStart", "Main");
     return QGuiApplication::exec();
 }

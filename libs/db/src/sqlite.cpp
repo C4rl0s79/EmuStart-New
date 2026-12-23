@@ -359,6 +359,10 @@ int Database::changes() const noexcept {
     return sqlite3_changes(db_);
 }
 
+void Database::interrupt() noexcept {
+    sqlite3_interrupt(db_);
+}
+
 DbResult<void> Database::exec_script(std::string_view script) noexcept {
     const std::string text(script);  // sqlite3_exec wymaga napisu zakończonego zerem
     char* message = nullptr;

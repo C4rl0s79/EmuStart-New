@@ -775,6 +775,29 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
             }
             return Response{bhttp::status::no_content, 11};
         }
+        case api::RouteId::getArtChoices: {
+            const auto since = api::parse_art_choices_query(query);
+            if (!since) {
+                return from_parse(since);
+            }
+            const auto page = media_->art_choices(principal->user.id, *since);
+            if (!page) {
+                return problem(page.error());
+            }
+            Response res = json_response(bhttp::status::ok, api::to_json(*page));
+            res.set(bhttp::field::cache_control, "no-store");
+            return res;
+        }
+        case api::RouteId::putArtChoices: {
+            const auto report = api::parse_art_choice_report(req.body());
+            if (!report) {
+                return from_parse(report);
+            }
+            if (auto r = media_->save_art_choices(principal->user.id, *report); !r) {
+                return problem(r.error());
+            }
+            return Response{bhttp::status::no_content, 11};
+        }
         case api::RouteId::forgetDeviceMedia: {
             if (auto r = media_->forget(principal->device.id); !r) {
                 return problem(r.error());
@@ -1317,6 +1340,26 @@ Response AdminDispatcher::handle(const Request& req, std::string_view actor) {
         const auto id = id_at(2);
         return id ? reply_void(portal_->unlink(*id, actor))
                   : problem(ErrorCode::validation_failed, "user_id");
+    }
+    if (is(bhttp::verb::get, {"backup"})) {
+        return reply(admin_->backup(),
+                     [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });
+    }
+    if (is(bhttp::verb::post, {"backup"})) {
+        if (auto bad = body_ok(0)) {
+            return std::move(*bad);
+        }
+        return reply_void(admin_->run_backup(actor));
+    }
+    if (is(bhttp::verb::put, {"backup", "folder"})) {
+        if (auto bad = body_ok(4096)) {
+            return std::move(*bad);
+        }
+        const auto body = api::parse_gog_extras_folder(req.body());  // ta sama treść: {"path": ... | null}
+        if (!body) {
+            return from_parse(body);
+        }
+        return reply_void(admin_->set_backup_folder(*body, actor));
     }
     if (is(bhttp::verb::get, {"enroll-requests"})) {
         return reply(admin_->enroll_requests(),

@@ -6,6 +6,7 @@ FocusScope {
     id: page
 
     signal closed()
+    signal exitRequested()
 
     readonly property real u: AppState.tv ? height / 1080 : 1
     readonly property real size: AppState.tv ? 28 * u : 18
@@ -20,11 +21,34 @@ FocusScope {
          values: [["daily", "Codziennie"], ["weekly", "Co tydzień"]]},
         {key: "updates.apply_policy", field: "policy", label: "Nowe wersje gier",
          values: [["ask", "Pytaj przed instalacją"], ["auto", "Instaluj automatycznie"]]},
+        {key: "library.show", field: "show", label: "Pokazuj gry",
+         values: [["all", "Wszystkie"], ["installed", "Zainstalowane"], ["missing", "Niezainstalowane"]]},
         // Tymczasowo (5c-21): wybór rozmiaru logo w trybie TV do oceny; po decyzji zostaje jeden.
         {key: "tv.logo_size", field: "logoSize", label: "Logo gry (TV)",
          values: [["small", "Małe"], ["medium", "Średnie"], ["large", "Duże"]]}
     ]
-    readonly property int count: options.length + 2  // + „Sprawdź teraz” i „Połącz od nowa”
+    // Przyciski pod ustawieniami; okno wyboru folderu tylko z myszą i klawiaturą (pad go nie obsłuży).
+    readonly property var buttons: ["systems", "art"].concat(AppState.tv ? [] : ["dir.games", "dir.roms"], ["check", "reconnect", "exit"])
+    readonly property int count: options.length + buttons.length
+    readonly property int hiddenSystems: AppState.systems.filter(function (s) { return !s.shown }).length
+    property bool choosingSystems: false
+    property bool editingArt: false
+
+    function press(name) {
+        if (name === "systems") choosingSystems = true
+        else if (name === "art") editingArt = true
+        else if (name === "check") AppState.checkUpdatesNow()
+        else if (name === "reconnect") reconnect()
+        else if (name === "exit") exitRequested()
+        else AppState.chooseFolder(name)
+    }
+    function saveSystems(shown) {
+        AppState.setSetting("library.hidden", AppState.systems.map(function (s) { return s.key })
+                            .filter(function (k) { return shown.indexOf(k) < 0 }).join(","))
+        choosingSystems = false
+    }
+    onEditingArtChanged: if (!editingArt) forceActiveFocus()
+    onChoosingSystemsChanged: if (!choosingSystems) forceActiveFocus()
 
     function reconnect() { page.closed(); AppState.startEnroll() }
 
@@ -47,12 +71,17 @@ FocusScope {
         switch (Input.action(event)) {
         case "up": current = Math.max(0, current - 1); break
         case "down": current = Math.min(count - 1, current + 1); break
-        case "left": if (current < options.length) cycle(current, -1); break
-        case "right": if (current < options.length) cycle(current, 1); break
+        case "left":
+            if (current < options.length) cycle(current, -1)
+            else current = Math.max(options.length, current - 1)
+            break
+        case "right":
+            if (current < options.length) cycle(current, 1)
+            else current = Math.min(count - 1, current + 1)
+            break
         case "accept":
             if (current < options.length) cycle(current, 1)
-            else if (current === options.length) AppState.checkUpdatesNow()
-            else reconnect()
+            else press(buttons[current - options.length])
             break
         case "back": case "menu": page.closed(); break
         default: return
@@ -108,31 +137,39 @@ FocusScope {
             }
         }
 
-        Rectangle {
-            objectName: "checkNow"
-            width: checkLabel.implicitWidth + page.size * 2.4
-            height: page.size * 3
-            radius: 8
-            color: Theme.secondary
-            border.color: page.current === page.options.length ? Theme.text : "transparent"
-            border.width: 3
-            Text {
-                id: checkLabel
-                anchors.centerIn: parent
-                text: "SPRAWDŹ AKTUALIZACJE TERAZ"
-                color: Theme.primaryInk
-                font.family: Theme.displayFont
-                font.pixelSize: page.size
+        ButtonRow {
+            width: parent.width
+            spacing: page.size
+            Repeater {
+                model: page.buttons
+                ActionButton {
+                    required property int index
+                    required property string modelData
+                    objectName: ({systems: "systems", art: "artSources", "dir.games": "gamesDir", "dir.roms": "romsDir",
+                                  check: "checkNow", reconnect: "reconnect", exit: "exit"})[modelData]
+                    text: ({systems: "WIDOCZNE SYSTEMY…" + (page.hiddenSystems > 0 ? " (UKRYTE: " + page.hiddenSystems + ")" : ""),
+                            art: "ŹRÓDŁA GRAFIK…",
+                            "dir.games": "FOLDER GIER GOG…", "dir.roms": "FOLDER ROM-ÓW…",
+                            check: "SPRAWDŹ AKTUALIZACJE TERAZ", reconnect: "POŁĄCZ Z SERWEREM OD NOWA",
+                            exit: "WYJDŹ Z EMUSTART"})[modelData]
+                    primary: false
+                    size: page.size
+                    activeFocusOnTab: false
+                    marked: page.current === page.options.length + index
+                    onActivated: page.press(modelData)
+                }
             }
         }
-        ActionButton {
-            objectName: "reconnect"
-            text: "POŁĄCZ Z SERWEREM OD NOWA"
-            primary: false
-            size: page.size
-            activeFocusOnTab: false
-            marked: page.current === page.options.length + 1
-            onActivated: page.reconnect()
+        Text {
+            objectName: "folders"
+            width: parent.width
+            wrapMode: Text.WordWrap
+            text: "Nowe gry GOG: " + (AppState.settings.gamesDir || "folder „games” obok programu")
+                  + "\nROM-y: " + (AppState.settings.romsDir || "folder „roms” obok programu") + " (w środku podfoldery systemów)"
+            color: Theme.textMuted
+            font.family: Theme.bodyFont
+            font.pixelSize: page.size
+            textFormat: Text.PlainText
         }
         Text {
             objectName: "updatesSummary"
@@ -152,5 +189,31 @@ FocusScope {
         anchors.margins: parent.height * 0.05
         textSize: page.size
         hints: [{button: "A", label: "Zmień"}, {button: "B", label: "Wróć"}]
+    }
+
+    Loader {
+        id: artLoader
+        anchors.fill: parent
+        active: page.editingArt
+        focus: active
+        sourceComponent: ArtSources { size: page.size; onClosed: page.editingArt = false }
+        onLoaded: item.forceActiveFocus()
+    }
+
+    Loader {
+        anchors.fill: parent
+        active: page.choosingSystems
+        sourceComponent: OptionsDialog {
+            size: page.size
+            title: "Widoczne systemy"
+            note: "Odznaczone systemy znikają z biblioteki na tym komputerze. Zainstalowane gry zostają na dysku."
+            sections: [{id: "systems", title: "Systemy i sklepy", items: AppState.systems.map(function (s) {
+                return {key: s.key, label: s.label + "  (" + s.games + ")"} })}]
+            chosen: ({systems: AppState.systems.filter(function (s) { return s.shown }).map(function (s) { return s.key })})
+            confirmText: "ZAPISZ"
+            onConfirmed: (chosen) => page.saveSystems(chosen.systems || [])
+            onCanceled: page.choosingSystems = false
+        }
+        onLoaded: Qt.callLater(function () { if (item) item.focusStart() })
     }
 }

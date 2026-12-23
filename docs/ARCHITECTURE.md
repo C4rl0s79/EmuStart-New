@@ -9,7 +9,7 @@ Stan: **zaakceptowany przez użytkownika 2026-11-25** (Etap 1, rewizja 2026-11-2
 - Panel administracji `es-admin` wyłącznie lokalnie na komputerze serwera (ADR 0019).
 - Klient Windows (Qt 6/QML), w pełni przenośny (ADR 0014): biblioteka, pulpit i TV, Deck, Cover Flow, pad, instalacja i aktualizacja pakietów, automatyczna instalacja **wszystkich** emulatorów i BIOS-ów (ADR 0018), lokalna kopia wszystkich grafik z pobieraniem awaryjnym (ADR 0020), uruchamianie gier natywnych, Steam i emulowanych, aktualizacja programu z serwera (ADR 0015), zatwierdzanie urządzeń przez konto `admin`.
 
-**Poza 1.0:** Android, synchronizacja zapisów, RetroAchievements, TheGamesDB, Wikipedia, demoscena, MIDI, serie IGDB, Xbox, nightly emulatorów, motywy z serwera (ADR 0008: jeden wbudowany motyw), podpis indeksów (ADR 0003: tylko zarezerwowane pole), zdalna administracja, kompatybilność wsteczna.
+**Poza 1.0:** Android, synchronizacja zapisów, RetroAchievements, Wikipedia, demoscena, MIDI, serie IGDB, Xbox, nightly emulatorów, motywy z serwera (ADR 0008: jeden wbudowany motyw), podpis indeksów (ADR 0003: tylko zarezerwowane pole), zdalna administracja, kompatybilność wsteczna.
 
 ## 2. Kluczowe pojęcie: pakiet
 
@@ -69,7 +69,7 @@ Pakiet ma dokładnie jedną **bieżącą wersję** na serwerze. Wersję opisuje 
    + EmuStart.exe (es-launcher): start klienta, podmiana app/ z rollbackiem (ADR 0015)
 ```
 
-Zewnętrzne usługi wywołuje serwer: GOG, GitHub (emulatory i wydania klienta), buildbot libretro, LaunchBox, IGDB, Steam Web API, SteamGridDB. Klient łączy się z serwerem i z lokalnym klientem Steam (`steam://`). **Jedyny wyjątek:** gdy serwer jest niedostępny, klient pobiera grafiki bezpośrednio od SteamGridDB, LaunchBox albo IGDB kluczem użytkownika i dekoduje je w izolowanym `es-imgdec` (ADR 0020). Jedynym elevowanym działaniem klienta jest uruchomienie instalatora redist albo `reg.exe import` przez UAC (ADR 0010); stałego pomocnika `es-elevate` nie ma.
+Zewnętrzne usługi wywołuje serwer: GOG, GitHub (emulatory i wydania klienta), buildbot libretro, LaunchBox, IGDB, Steam Web API, SteamGridDB. Klient łączy się z serwerem i z lokalnym klientem Steam (`steam://`). **Wyjątek (ADR 0020, rewizja 2026-12-23):** grafiki gier i logo platform klient pobiera bezpośrednio od dostawców z wbudowanej listy hostów, kluczami użytkownika; grafiki gier dekoduje w izolowanym `es-imgdec`. Jedynym elevowanym działaniem klienta jest uruchomienie instalatora redist albo `reg.exe import` przez UAC (ADR 0010); stałego pomocnika `es-elevate` nie ma.
 
 ## 4. Granica serwer / klient (właściciele logiki)
 
@@ -226,10 +226,11 @@ Zewnętrzne usługi wywołuje serwer: GOG, GitHub (emulatory i wydania klienta),
 3. Kopia `client.sqlite` → `EmuStart.exe --apply-update` → rename `app/` ↔ `app.new/` → start nowej wersji → znacznik sukcesu albo rollback (stary `app/` i kopia bazy).
 
 ### 6.10 Grafiki (ADR 0020)
-1. `launchbox_sync` (co 7 dni): `Metadata.zip` → `launchbox_index` → dopasowanie gier → `media_fetch` z `images.launchbox-app.com`; dla GOG i Steam także grafiki sklepów. Na serwerze wszystko przez `es-imgdec` i ponowne kodowanie do wariantów.
-2. Na żądanie konta: `POST /me/games/{id}/media/search {provider, kinds}`; `admin` kluczami serwera, inne konta własnymi (`/me/secrets`). Wynik do puli gry, wybór per konto (`user_media_choice`).
-3. **Lokalna kopia u klienta:** `MediaSync` pobiera `GET /me/media-plan` (brakujące i zmienione pozycje dla urządzenia), ściąga warianty z `GET /media/{sha256}?v=` do `<root>/data/images/` i raportuje `PUT /devices/me/media` (`device_media`).
-4. **Serwer niedostępny:** dla pozycji z ostatniego planu klient pobiera obraz bezpośrednio od dostawcy z `sources` (SteamGridDB, LaunchBox, IGDB; adres z wbudowanego szablonu i `ref`, klucz użytkownika z `<root>/data/keys.bin`), dekoduje w `es-imgdec` (osobny proces, Job Object, niski poziom integralności, bez sieci) i zapisuje ponownie zakodowany WebP; po powrocie serwera raportuje pozycje z `source` = dostawca.
+Docelowo (Etap 7, rewizja 2026-12-23; kroki w `plan/ETAPY.md`):
+1. **Klient** szuka i pobiera grafiki u dostawców kluczami użytkownika (`<root>/data/keys.bin`), dekoduje w `es-imgdec`, trzyma w `data/images`.
+2. **Serwer** pamięta tylko wybór dla gry albo platformy (dostawca i `ref`); inne klienty pobierają ten sam plik od dostawcy.
+3. Grafiki sklepu GOG: jak dotąd `MediaStore` serwera → `GET /me/media-plan` → `GET /media/{sha256}?v=` → `PUT /devices/me/media`.
+4. `launchbox_sync` (serwer): `Metadata.zip` tylko do opisów i metadanych.
 
 ## 7. Moduły i targety CMake
 
@@ -241,7 +242,7 @@ Zewnętrzne usługi wywołuje serwer: GOG, GitHub (emulatory i wydania klienta),
 | `es_api` | lib | Boost.JSON | DTO, **wszystkie enumy z granicy** (X-macro), kody błędów, trasy, wersja API |
 | `es_net` | lib | common, Asio, Beast, OpenSSL | klient HTTPS z przypięciem SPKI lub CA, allowlista hostów, retry z backoffem, limiter; bez logiki biznesowej |
 | `es_srv_domain` | lib | common, manifest, api | encje, `DescriptionPolicy`, `RuntimeResolver`, `ExtrasClassifier`, `TitleMatcher`, `SavestateRules` |
-| `es_srv_infra` | lib | domain, SQLite, libsodium, libarchive (tylko w `es-extract`) | repozytoria, ContentStore, ChunkSets, SecretStore, CertStore, klient procesów pomocniczych |
+| `es_srv_infra` | lib | domain, SQLite, libsodium, libarchive (tu tylko zapis i kontrola własnych kopii zapasowych; cudze archiwa czyta `es-extract`) | repozytoria, ContentStore, ChunkSets, SecretStore, CertStore, klient procesów pomocniczych |
 | `es_srv_gog` | lib | domain, infra, net | GogAuth, GogApi, GogCdn, GogSync, GogIngest, DescriptionRefResolver |
 | `es_srv_emu` | lib | domain, infra, net | katalogi, ReleaseWatcher, ReleaseVerifier, RomIndexer, ArcadeIndex, BiosStore |
 | `es_srv_media` | lib | domain, infra, net | LaunchBoxSync, MediaFetcher, ImagePipeline (klient `es-imgdec`) |
@@ -309,7 +310,11 @@ store/indexes/<aa>/<sha256>.json       kanoniczne EsIndex
 store/chunksets/<version_id>.bin       posortowane 32-bajtowe sha256 chunków wersji
 store/gog/                             magazyn GOG (opis niżej)
 media/  quarantine/  tmp/  logs/
+backup/                                kopie zapasowe bazy czekające na folder z panelu (6b-17)
 ```
+Odtworzenie bazy z kopii (ręcznie): zatrzymać serwer; zmienić nazwy `server.sqlite`, `server.sqlite-wal` i `server.sqlite-shm`
+w katalogu bazy; wypakować tam `server.sqlite` z `emustart-<data>Z.zip`; uruchomić serwer. Kopia nie zawiera `secrets.bin` ani `tls/`:
+na innym komputerze trzeba ponownie zalogować GOG, wpisać dane Google i połączyć urządzenia.
 **Biblioteka serwera** (lokalny wolumin serwera, macierz; ADR 0016):
 ```
 <server_data>\store\gog\                magazyn GOG: archiwum GogGui przeniesione przy przejęciu (pisze tylko serwer, poza udziałem)
@@ -323,7 +328,7 @@ Przed przejęciem archiwum leży w `<rom_root>\gog` (u użytkownika `<udział si
 **Dane klienta** (ADR 0014): **wszystko w jednym wybranym katalogu `<root>`**, nic w `AppData`, rejestrze użytkownika ani w systemowym magazynie poświadczeń.
 ```
 <root>/EmuStart.exe   app/   data/{client.sqlite, device.bin, keys.bin, manifests/, images/ (wszystkie grafiki), sessions/, logs/, cache/, tmp/, backup/}
-<root>/games/   roms/   emulators/   cores/   bios/   saves/
+<root>/games/   roms/   emulators/   cores/   bios/   saves/     (gry i ROM-y także w folderach z ustawień dir.games, dir.roms)
 ```
 `device.bin` jest zaszyfrowany DPAPI w zakresie bieżącego użytkownika Windows, więc przeniesienie `<root>` na inny komputer albo do innego konta Windows wymaga ponownej rejestracji urządzenia; przeniesienie na inny dysk tego samego komputera działa bez zmian.
 
@@ -369,8 +374,7 @@ Pełne kontrakty: `docs/api/openapi.yaml` (sieć), `docs/api/admin-local.yaml` (
 | `GET /runtime/packages` | wszystkie emulatory, rdzenie i BIOS-y do automatycznej instalacji (ADR 0018) |
 | `GET /me/media-plan`, `PUT /devices/me/media` | lokalna kopia grafik u klienta: co i skąd pobrać, co urządzenie ma (ADR 0020) |
 | `PUT /me/games/{id}/favorite` | ulubione (C-26) |
-| `GET /me/secrets`, `PUT/DELETE /me/secrets/{provider}` | własne klucze API konta, tylko zapis (ADR 0020) |
-| `POST /me/games/{id}/media/search`, `PUT /me/games/{id}/media/{kind}`, `GET /me/media-choices` | grafiki dodatkowe i wybór per konto (ADR 0020) |
+| `GET/PUT /me/art-choices` | wybór grafik u dostawców, bez plików i kluczy API (ADR 0020) |
 | `GET /media/{sha256}?v=` | grafiki niezmienne (`immutable`), wariant `MediaVariant` (C-16) |
 | `GET /packages/{pkg}/index` | bieżący EsIndex (ETag) |
 | `GET /manifests/{sha256}` | EsManifest (niezmienny), tylko z wersji `current`/`retiring` |

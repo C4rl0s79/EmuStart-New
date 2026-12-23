@@ -1,17 +1,17 @@
 # es_srv_infra: SQLite serwera (opakowanie, migracje, schemat 0001). Bez sieci i bez logiki biznesowej.
 # SecretStore (secrets.bin) szyfruje DPAPI (Crypt32, ADR 0001). libsodium (argon2id, 3b) i zlib (ContentStore, 3c)
 # są w vcpkg.json; zlib przychodzi przez es::manifest (ContentStore, 3c-2).
+find_package(LibArchive REQUIRED)  # zapis kopii zapasowych (6b-17)
 es_add_library(es_srv_infra
   ALIAS es::srv_infra
   SOURCES
     src/account_store.cpp
-    src/atomic_file.cpp
     src/audit_store.cpp
     src/cert_store.cpp
     src/content_store.cpp
+    src/db_backup.cpp
     src/game_store.cpp
     src/gog_store.cpp
-    src/image_decoder.cpp
     src/job_store.cpp
     src/library_root_store.cpp
     src/library_store.cpp
@@ -38,23 +38,26 @@ es_add_library(es_srv_infra
     src/schema_0019.cpp
     src/schema_0020.cpp
     src/schema_0021.cpp
+    src/schema_0022.cpp
     src/web_store.cpp
-    src/secret_store.cpp
     src/settings_store.cpp
   PUBLIC_LINK
     es::api
     es::db
     es::crypto
+    es::imgdec_client
     es::manifest
+    es::storage
     es::srv_domain
   PRIVATE_LINK
     unofficial::sqlite3::sqlite3
     Crypt32
-    Userenv
     OpenSSL::Crypto
+    LibArchive::LibArchive
   TEST_SOURCES
     tests/test_cert_store.cpp
     tests/test_content_store.cpp
+    tests/test_db_backup.cpp
     tests/test_hardening.cpp
     tests/test_image_decoder.cpp
     tests/test_infra_edge.cpp
@@ -72,7 +75,10 @@ es_add_library(es_srv_infra
     ZLIB::ZLIB
     WebP::webp
     WebP::webpdecoder
+    WebP::webpdemux
+    WebP::libwebpmux
     PNG::PNG
+    GIF::GIF
     ${ES_TURBOJPEG}
     ws2_32)
 

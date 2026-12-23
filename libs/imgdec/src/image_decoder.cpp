@@ -1,4 +1,4 @@
-#include "es/srv/infra/image_decoder.hpp"
+#include "es/imgdec/image_decoder.hpp"
 
 #include "es/crypto/hash.hpp"
 
@@ -25,7 +25,7 @@
 #include <userenv.h>
 #include <windows.h>
 
-namespace es::srv::infra {
+namespace es::imgdec {
 
 namespace {
 
@@ -295,7 +295,7 @@ MediaResult<ProcessRun> ImageDecoder::run(std::span<const std::uint8_t> input,
             }
             in_w.reset();
         });
-        std::jthread reader([&out_r, &result] {
+        std::jthread reader([&out_r, &result, &job] {
             std::array<char, 65536> buf{};
             for (;;) {
                 DWORD n = 0;
@@ -304,6 +304,8 @@ MediaResult<ProcessRun> ImageDecoder::run(std::span<const std::uint8_t> input,
                     break;
                 }
                 if (result.out.size() + n > kMaxOutput) {
+                    result.too_large = true;  // bez czekania na limit czasu: nikt już nie czyta wyniku
+                    TerminateJobObject(job.get(), 1);
                     break;
                 }
                 result.out.append(buf.data(), n);
@@ -324,7 +326,10 @@ MediaResult<ProcessRun> ImageDecoder::run(std::span<const std::uint8_t> input,
 MediaResult<ReencodedImage> ImageDecoder::decode(std::span<const std::uint8_t> bytes,
                                                  const DecodeRequest& request) {
     std::vector<std::wstring> args{L"--orig-max", std::to_wstring(request.orig_max)};
-    if (!request.widths.empty()) {
+    if (request.animated) {
+        args.emplace_back(L"--animated");
+    }
+    if (!request.animated && !request.widths.empty()) {
         std::wstring list;
         for (const api::MediaVariant v : request.widths) {
             const std::string_view name = api::to_string(v);
@@ -335,6 +340,9 @@ MediaResult<ReencodedImage> ImageDecoder::decode(std::span<const std::uint8_t> b
     auto run_result = run(bytes, args, request.timeout, request.memory_limit);
     if (!run_result) {
         return std::unexpected(run_result.error());
+    }
+    if (run_result->too_large) {
+        return fail(MediaErrc::invalid, "too_large");
     }
     if (run_result->timed_out) {
         return fail(MediaErrc::invalid, "timeout");
@@ -360,6 +368,7 @@ MediaResult<ReencodedImage> ImageDecoder::decode(std::span<const std::uint8_t> b
     ReencodedImage img;
     img.source_sha256 = crypto::sha256(bytes);
     img.mime = "image/webp";
+    img.animated = request.animated;
     std::size_t pos = eol + 1;
     for (const boost::json::value& v : variants->as_array()) {
         const auto* o = v.if_object();
@@ -396,4 +405,4 @@ MediaResult<ReencodedImage> ImageDecoder::decode(std::span<const std::uint8_t> b
     return img;
 }
 
-}  // namespace es::srv::infra
+}  // namespace es::imgdec

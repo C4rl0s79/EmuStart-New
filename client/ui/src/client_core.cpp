@@ -12,6 +12,7 @@
 #include <array>
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <span>
 #include <utility>
 
@@ -93,7 +94,26 @@ void ClientCore::start(const QString& root) {
     db_ = std::make_unique<db::Database>(std::move(*db));
     cache_ = std::make_unique<infra::LibraryCache>(*db_);
     updates_ = std::make_unique<infra::UpdateStore>(*db_);
+    const auto keys_file = client_root_->data() / "keys.bin";
+    auto keys = storage::SecretStore::open(keys_file);
+    if (!keys && keys.error().code == storage::SecretErrc::corrupt) {
+        // Folder programu z innego komputera: kluczy nie da się odczytać, więc gracz wpisze je ponownie.
+        // Poprzednie kopie zostają: folder może wrócić na komputer, który je odczyta.
+        std::error_code ec;
+        for (int n = 1; n < 100; ++n) {
+            const auto old = client_root_->data() / ("keys.bin.old" + std::to_string(n));
+            if (!std::filesystem::exists(old, ec)) {
+                std::filesystem::rename(keys_file, old, ec);
+                break;
+            }
+        }
+        keys = storage::SecretStore::open(keys_file);
+    }
+    if (keys) {
+        keys_.emplace(std::move(*keys));
+    }
     publishSettings();
+    publishArtSources();
     publishLibrary();
     pump_ = new QTimer(this);  // NOLINT(cppcoreguidelines-owning-memory): rodzicem jest ten obiekt
     pump_->setInterval(250);
@@ -202,6 +222,7 @@ void ClientCore::openSession() {
     online_ = synced.has_value();
     // Wymuszone: pierwsza publikacja (przed sesją) była bez okładek, a rewizja zwykle się nie zmienia; z tego
     // samego powodu pobieranie grafik trzeba uruchomić jawnie.
+    publishInstalled();
     publishLibrary(true);
     reconnect_ = reconnect_base_;
     pump_->start();
@@ -224,25 +245,115 @@ void ClientCore::publishSettings() {
     m.insert(QStringLiteral("interval"), get("updates.check_interval", "daily"));
     m.insert(QStringLiteral("policy"), get("updates.apply_policy", "ask"));
     m.insert(QStringLiteral("logoSize"), get("tv.logo_size", "medium"));
+    m.insert(QStringLiteral("show"), get("library.show", "all"));
+    m.insert(QStringLiteral("hidden"), get("library.hidden", ""));
+    m.insert(QStringLiteral("gamesDir"), get(app::kGamesDirKey, ""));
+    m.insert(QStringLiteral("romsDir"), get(app::kRomsDirKey, ""));
     emit settingsLoaded(m);
 }
 
+void ClientCore::publishArtSources(const QString& provider, const QString& message, bool failed) {
+    QVariantList out;
+    for (const app::ArtSource& s : app::art_sources()) {
+        const QString id = qs(std::string(api::to_string(s.provider)));
+        const bool here = id == provider;
+        out.append(
+            QVariantMap{{QStringLiteral("id"), id},
+                        {QStringLiteral("label"), qs(std::string(s.label))},
+                        {QStringLiteral("about"), qs(std::string(s.about))},
+                        {QStringLiteral("keyPage"), qs(std::string(s.key_page))},
+                        {QStringLiteral("ready"), keys_ && keys_->contains(app::art_key_name(s.provider))},
+                        {QStringLiteral("message"), here ? message : QString()},
+                        {QStringLiteral("failed"), here && failed}});
+    }
+    emit artSourcesLoaded(out);
+}
+
+void ClientCore::setArtKey(const QString& provider, const QString& key) {
+    const auto id = api::parse<api::ArtProvider>(utf8(provider));
+    if (!id || !keys_) {
+        publishArtSources(provider, QStringLiteral("Nie da się otworzyć pliku kluczy na tym komputerze."),
+                          true);
+        return;
+    }
+    net::PublicHttpsOptions o;
+    o.allowed_hosts = app::art_key_hosts();
+    o.timeout = std::chrono::seconds(10);
+    o.max_response_bytes = std::size_t{1} << 20U;
+    o.max_redirects = 0;  // klucz nie idzie za przekierowaniem
+    net::PublicHttpsClient http(std::move(o));
+    const auto r = app::check_and_save_key(*keys_, *id, utf8(key.trimmed()),
+                                           [&](const net::PublicRequest& q) { return http.send(q); });
+    QString message;
+    switch (r) {
+        case app::KeyCheck::saved:
+            message = QStringLiteral("Klucz działa i jest zapisany.");
+            break;
+        case app::KeyCheck::malformed:
+            message = QStringLiteral("To nie wygląda na klucz API. Skopiuj go w całości ze strony serwisu.");
+            break;
+        case app::KeyCheck::rejected:
+            message = QStringLiteral("Serwis odrzucił ten klucz. Sprawdź, czy jest skopiowany w całości.");
+            break;
+        case app::KeyCheck::unavailable:
+            message = QStringLiteral(
+                "Nie udało się połączyć z serwisem. Klucz nie został zapisany, spróbuj później.");
+            break;
+        case app::KeyCheck::not_saved:
+            message = QStringLiteral("Klucz działa, ale nie da się go zapisać na dysku.");
+            break;
+    }
+    publishArtSources(provider, message, r != app::KeyCheck::saved);
+}
+
+void ClientCore::removeArtKey(const QString& provider) {
+    const auto id = api::parse<api::ArtProvider>(utf8(provider));
+    const bool ok = id && keys_ && keys_->erase(app::art_key_name(*id));
+    if (ok) {  // „usuń” obejmuje też odłożone pliki z innego komputera
+        std::error_code ec;
+        for (int n = 1; n < 100; ++n) {
+            std::filesystem::remove(client_root_->data() / ("keys.bin.old" + std::to_string(n)), ec);
+        }
+    }
+    publishArtSources(provider,
+                      ok ? QStringLiteral("Klucz usunięty z tego komputera.")
+                         : QStringLiteral("Nie udało się usunąć klucza."),
+                      !ok);
+}
+
 void ClientCore::setSetting(const QString& key, const QString& value) {
-    static const std::array<std::pair<const char*, std::array<const char*, 3>>, 4> kAllowed{{
+    static const std::array<std::pair<const char*, std::array<const char*, 3>>, 5> kAllowed{{
         {"profile", {"desktop", "tv", "desktop"}},
         {"updates.check_interval", {"daily", "weekly", "daily"}},
         {"updates.apply_policy", {"ask", "auto", "ask"}},
         // shortcut: wybór rozmiaru logo tylko do oceny przez użytkownika (5c-21); po wyborze zostaje jeden
         // rozmiar.
         {"tv.logo_size", {"small", "medium", "large"}},
+        {"library.show", {"all", "installed", "missing"}},
     }};
     const std::string k = utf8(key);
-    const std::string v = utf8(value);
-    const bool ok = std::ranges::any_of(kAllowed, [&](const auto& e) {
-        return k == e.first && std::ranges::find(e.second, v) != e.second.end();
-    });
+    std::string v = utf8(value);
+    const bool folder = k == app::kGamesDirKey || k == app::kRomsDirKey;
+    if (folder) {
+        const auto dir = infra::ClientRoot::check(common::path_of(v));
+        if (!dir) {
+            emit updatesChecked(QStringLiteral("Tego folderu nie da się użyć: ") + qs(dir.error().message));
+            return;
+        }
+        v = common::utf8_of(common::path_of(v).lexically_normal());
+        std::ranges::replace(v, '\\', '/');
+        while (v.ends_with('/')) {
+            v.pop_back();
+        }
+    }
+    const bool ok = folder || k == "library.hidden" || std::ranges::any_of(kAllowed, [&](const auto& e) {
+                        return k == e.first && std::ranges::find(e.second, v) != e.second.end();
+                    });
     if (ok && updates_ && updates_->set_setting(k, v)) {
         publishSettings();
+        if (folder) {
+            publishInstalled();
+        }
     }
 }
 
@@ -341,12 +452,94 @@ void ClientCore::publishLibrary(bool force) {
         art->logo = media_->images("logo").value_or(std::map<std::string, std::string>{});
     }
     emit artLoaded(art);
+    queueLogos(*items);
     const bool changed = published_rev_ != *rev;
     published_rev_ = *rev;
+    if (changed || !force) {
+        publishInstalled();
+    }
     emit libraryLoaded(std::make_shared<const std::vector<api::LibraryItem>>(std::move(*items)));
     if (changed && !force) {
         syncMedia();
     }
+}
+
+void ClientCore::queueLogos(const std::vector<api::LibraryItem>& items) {
+    const bool running = !logo_queue_.empty();
+    std::set<std::string> keys;
+    for (const api::LibraryItem& g : items) {
+        keys.insert(g.system_id ? "sys:" + *g.system_id : "src:" + std::string(api::to_string(g.source)));
+    }
+    logo_queue_.clear();
+    for (const std::string& key : keys) {
+        const app::SystemLogo* logo = app::find_system_logo(key);
+        if (logo != nullptr && !logos_.contains(qs(key))) {
+            logo_queue_.push_back(logo);
+        }
+    }
+    if (!running && !logo_queue_.empty()) {
+        QTimer::singleShot(0, this, &ClientCore::logoSlice);
+    }
+}
+
+void ClientCore::logoSlice() {
+    if (logo_queue_.empty()) {
+        return;
+    }
+    if (!logo_http_) {
+        net::PublicHttpsOptions o;
+        o.allowed_hosts = {std::string(app::kSystemLogoHost)};
+        o.timeout = std::chrono::seconds(10);
+        o.max_response_bytes = std::size_t{1} << 20U;
+        o.keep_alive = true;
+        logo_http_ = std::make_unique<net::PublicHttpsClient>(std::move(o));
+    }
+    const app::SystemLogo& logo = *logo_queue_.back();
+    const bool ok = app::fetch_system_logo(logo, client_root_->data() / "images",
+                                           [this](const std::string& url) -> std::optional<std::string> {
+                                               net::PublicRequest request;
+                                               request.url = url;
+                                               auto res = logo_http_->send(request);
+                                               if (!res || res->result_int() != 200) {
+                                                   return std::nullopt;
+                                               }
+                                               return std::move(res->body());
+                                           });
+    if (ok) {
+        logos_.insert(qs(std::string(logo.key)), qs(std::string(logo.sha256)));
+        logo_queue_.pop_back();
+    } else {
+        logo_queue_.clear();  // bez internetu nie próbujemy kolejnych: widać nazwy platform
+    }
+    if (logo_queue_.empty()) {
+        emit logosLoaded(logos_);
+        return;
+    }
+    QTimer::singleShot(0, this, &ClientCore::logoSlice);
+}
+
+void ClientCore::publishInstalled() {
+    found_.clear();
+    QStringList ids;
+    if (auto items = cache_->all(true)) {
+        for (const api::LibraryItem& g : *items) {
+            ids.append(qs(g.id));
+        }
+    }
+    if (installer_) {
+        const std::set<std::string> dirs{"games", installer_->base_dir(app::kGamesDirKey, "games")};
+        for (const std::string& dir : dirs) {
+            for (app::FoundGame& g : app::find_games(client_root_->root, dir)) {
+                const std::string id = "gog:" + g.product_id;
+                const auto state = installer_->state_of(id);
+                const auto known = cache_->find(id);
+                if (state && !*state && known && *known && found_.emplace(id, std::move(g)).second) {
+                    ids.append(qs(id));
+                }
+            }
+        }
+    }
+    emit installedLoaded(ids);
 }
 
 void ClientCore::syncMedia() {
@@ -677,6 +870,14 @@ void ClientCore::openGame(const QString& gameId) {
     m.insert(QStringLiteral("problem"), qs(v->problem));
     static constexpr std::array<const char*, 3> kStates{"none", "installing", "installed"};
     m.insert(QStringLiteral("state"), QString::fromLatin1(kStates[static_cast<std::size_t>(v->state)]));
+    // Gra leży na dysku bez wpisu: "same" = wersja jak na serwerze, "other" = inna, "unknown" = nie wiadomo.
+    if (const auto it = found_.find(v->details.id);
+        it != found_.end() && v->state == app::PackageState::none) {
+        m.insert(QStringLiteral("found"), it->second.build_id.empty() || v->server_build.empty()
+                                              ? QStringLiteral("unknown")
+                                          : it->second.build_id == v->server_build ? QStringLiteral("same")
+                                                                                   : QStringLiteral("other"));
+    }
     QStringList languages;
     for (const std::string& l : v->languages) {
         languages.append(qs(l));
@@ -756,6 +957,7 @@ void ClientCore::runJob(
     emit jobProgress(title, 0, 0, QStringLiteral("bytes"));
     const auto r = op(*v, o);
     emit jobFinished(r.has_value(), r ? notes : describe(r.error()));
+    publishInstalled();
     openGame(gameId);
 }
 
@@ -781,6 +983,18 @@ void ClientCore::install(const QString& gameId, const QStringList& languages, bo
         [this, &langs, &skipped, &chosen, withExtras](const app::GameView& v, const app::InstallOptions& o) {
             return actions_->install(v, o, langs, withExtras, skipped, chosen);
         });
+}
+
+void ClientCore::adopt(const QString& gameId) {
+    const auto it = found_.find(gameId.toStdString());
+    if (it == found_.end()) {
+        emit jobFinished(false, QStringLiteral("Folderu tej gry nie ma już na dysku."));
+        return;
+    }
+    runJob(QStringLiteral("Sprawdzanie plików gry"), gameId,
+           [this, found = it->second](const app::GameView& v, const app::InstallOptions& o) {
+               return actions_->adopt(v, found, o);
+           });
 }
 
 void ClientCore::chooseDlcs(const QString& gameId, const QStringList& dlcs) {

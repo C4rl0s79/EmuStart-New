@@ -5,6 +5,7 @@
 #include "es/manifest/manifest.hpp"
 #include "es/srv/app/db_lock.hpp"
 #include "es/srv/emu/release_source.hpp"
+#include "es/srv/infra/settings_store.hpp"
 
 #include <algorithm>
 #include <fstream>
@@ -263,23 +264,15 @@ CoreInfoMeta parse_core_info(std::string_view info_text) {
 }
 
 std::expected<std::optional<fs::path>, std::string> bios_folder(db::Database& db) {
-    auto st = db.prepare("SELECT value FROM settings WHERE key = ?1");
-    if (!st || !st->bind_text(1, kFolderKey)) {
-        return std::unexpected("baza: folder BIOS-ów");
+    const auto path = infra::SettingsStore(db).text(kFolderKey);
+    if (!path) {
+        return std::unexpected("baza: " + path.error().message);
     }
-    const auto row = st->step();
-    if (!row) {
-        return std::unexpected("baza: " + row.error().message);
-    }
-    return *row ? std::optional(common::path_of(st->column_text(0))) : std::nullopt;
+    return *path ? std::optional(common::path_of(**path)) : std::nullopt;
 }
 
 std::expected<void, std::string> set_bios_folder(db::Database& db, const std::optional<std::string>& path) {
-    auto st = path ? db.prepare(
-                         "INSERT INTO settings(key, value) VALUES(?1, ?2) ON CONFLICT(key) DO UPDATE SET "
-                         "value = excluded.value")
-                   : db.prepare("DELETE FROM settings WHERE key = ?1");
-    if (!st || !st->bind_text(1, kFolderKey) || (path && !st->bind_text(2, *path)) || !st->step()) {
+    if (!infra::SettingsStore(db).set_text(kFolderKey, path)) {
         return std::unexpected("baza: folder BIOS-ów");
     }
     return {};

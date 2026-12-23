@@ -1866,7 +1866,90 @@ DeviceMediaItem read_device_media(const json::value& v, const std::string& ptr) 
     return out;
 }
 
+bool valid_art_target(std::string_view s) noexcept {
+    return s.starts_with("sys:") ? valid_system_id(s.substr(4)) : valid_game_key(s);
+}
+
+// Nazwy plików Libretro mają spacje i znaki spoza ASCII; odpada wszystko, co mogłoby zmienić adres.
+bool valid_art_ref(std::string_view s) noexcept {
+    return !s.empty() && s.size() <= 512 && !s.starts_with('/') && s.find("..") == std::string_view::npos &&
+           std::ranges::none_of(s, [](char c) {
+               const auto u = static_cast<unsigned char>(c);
+               return u < 0x20U || u == 0x7FU || c == '\\' || c == '?' || c == '#' || c == '%' || c == ':';
+           });
+}
+
+ArtChoice read_art_choice(const json::value& v, const std::string& ptr) {
+    Scope o(v, ptr, {"target", "kind", "animated", "provider", "ref", "manual"});
+    ArtChoice out;
+    out.target = o->str("target", valid_art_target, "target");
+    out.kind = o->enum_of<MediaKind>("kind");
+    if (out.kind != MediaKind::cover && out.kind != MediaKind::hero && out.kind != MediaKind::logo) {
+        invalid(ptr + "/kind", "dozwolone: cover, hero, logo");
+    }
+    out.animated = o->boolean("animated");
+    out.provider = o->enum_opt<ArtProvider>("provider");
+    const auto ref = o->str_opt("ref", valid_art_ref, "ref");
+    if (ref.has_value() != out.provider.has_value()) {
+        invalid(ptr + "/ref", "provider i ref występują razem");
+    }
+    out.ref = ref.value_or("");
+    out.manual = o->boolean("manual");
+    o.done();
+    return out;
+}
+
+json::array art_choices_value(const std::vector<ArtChoice>& items) {
+    json::array out;
+    out.reserve(items.size());
+    for (const ArtChoice& i : items) {
+        json::object o{{"target", i.target},
+                       {"kind", to_string(i.kind)},
+                       {"animated", i.animated},
+                       {"manual", i.manual}};
+        if (i.provider) {
+            o["provider"] = to_string(*i.provider);
+            o["ref"] = i.ref;
+        }
+        out.emplace_back(std::move(o));
+    }
+    return out;
+}
+
 }  // namespace
+
+ParseResult<ArtChoicePage> parse_art_choice_page(std::string_view body) noexcept {
+    return parse_dto<ArtChoicePage>(body, kMaxResponseBody, [](const json::value& v) {
+        Scope o(v, "", {"items", "rev", "more"});
+        ArtChoicePage out;
+        out.items = o->array("items", kMaxArtChoices, read_art_choice);
+        out.rev = o->unix_ms("rev");
+        out.more = o->boolean("more");
+        o.done();
+        return out;
+    });
+}
+
+ParseResult<ArtChoiceReport> parse_art_choice_report(std::string_view body) noexcept {
+    return parse_dto<ArtChoiceReport>(body, request_limit(RouteId::putArtChoices), [](const json::value& v) {
+        Scope o(v, "", {"items"});
+        ArtChoiceReport out;
+        out.items = o->array("items", kMaxArtChoiceReport, read_art_choice);
+        if (out.items.empty()) {
+            invalid("/items", "co najmniej jedna pozycja");
+        }
+        o.done();
+        return out;
+    });
+}
+
+std::string to_json(const ArtChoicePage& v) {
+    return dump(json::object{{"items", art_choices_value(v.items)}, {"rev", v.rev}, {"more", v.more}});
+}
+
+std::string to_json(const ArtChoiceReport& v) {
+    return dump(json::object{{"items", art_choices_value(v.items)}});
+}
 
 ParseResult<MediaPlanPage> parse_media_plan_page(std::string_view body) noexcept {
     return parse_dto<MediaPlanPage>(body, kMaxResponseBody, [](const json::value& v) {
@@ -1946,6 +2029,20 @@ ParseResult<std::size_t> parse_media_plan_query(std::string_view query) noexcept
         return query_error(ErrorCode::validation_failed, "/limit", "liczba poza zakresem 1–5000");
     }
     return static_cast<std::size_t>(*n);
+}
+
+ParseResult<std::int64_t> parse_art_choices_query(std::string_view query) noexcept {
+    if (query.empty()) {
+        return 0;
+    }
+    if (!query.starts_with("since=") || query.find('&') != std::string_view::npos) {
+        return query_error(ErrorCode::bad_request, "", "dozwolony jest tylko parametr since");
+    }
+    const auto n = query_int(query.substr(6));
+    if (!n || *n < 0) {
+        return query_error(ErrorCode::validation_failed, "/since", "oczekiwano liczby od 0");
+    }
+    return *n;
 }
 
 ParseResult<MediaVariant> parse_media_query(std::string_view query) noexcept {
@@ -3304,6 +3401,41 @@ std::string to_json(const AdminBios& v) {
                                      {"state", std::move(state)}});
     }
     return dump(json::object{{"folder", opt_value(v.folder)}, {"items", std::move(items)}});
+}
+
+ParseResult<AdminBackup> parse_admin_backup(std::string_view body) noexcept {
+    return parse_dto<AdminBackup>(body, std::size_t{256} << 10U, [](const json::value& v) {
+        Scope o(v, "", {"folder", "running", "error", "copies"});
+        AdminBackup out;
+        out.folder = o->str_opt("folder", valid_server_abs_path, "folder");
+        out.running = o->boolean("running");
+        out.error = o->str_opt("error", valid_display_text, "error");
+        out.copies = o->array("copies", 1024, [](const json::value& e, const std::string& ptr) {
+            Scope g(e, ptr, {"name", "at", "size", "delivered"});
+            AdminBackupCopy x;
+            x.name = g->str("name", valid_display_text, "name");
+            x.at = g->unix_ms("at");
+            x.size = g->unix_ms("size");  // liczba bajtów ≥ 0 w zakresie id
+            x.delivered = g->boolean("delivered");
+            g.done();
+            return x;
+        });
+        o.done();
+        return out;
+    });
+}
+
+std::string to_json(const AdminBackup& v) {
+    json::array copies;
+    copies.reserve(v.copies.size());
+    for (const AdminBackupCopy& x : v.copies) {
+        copies.push_back(
+            json::object{{"name", x.name}, {"at", x.at}, {"size", x.size}, {"delivered", x.delivered}});
+    }
+    return dump(json::object{{"folder", opt_value(v.folder)},
+                             {"running", v.running},
+                             {"error", opt_value(v.error)},
+                             {"copies", std::move(copies)}});
 }
 
 ParseResult<ReleaseApprove> parse_release_approve(std::string_view body) noexcept {

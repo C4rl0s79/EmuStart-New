@@ -12,6 +12,7 @@ FocusScope {
     property bool jobActive: false
     signal closed()
     signal install(var languages, bool withExtras, var extrasSkipped, var dlcs)  // dlcs: undefined = wszystkie
+    signal adopt()
     signal installExtras(var skipped)
     signal chooseExtras(var skipped)
     signal chooseDlcs(var dlcs)
@@ -143,6 +144,7 @@ FocusScope {
                                           ? (view.package.indexOf("gog:") === 0 ? ["play", "repair", "uninstall"]
                                                                                 : ["play", "uninstall"])
                                         : pkgState === "installing" ? ["resume"]
+                                        : view.found ? ["adopt"]  // pliki gry są na dysku (6b-18)
                                         : extras === "installed" ? ["install", "remove_extras"]  // gra niezainstalowana
                                         : ["install"]
     readonly property var extrasActions: jobActive || !hasPackage || pkgState === "installing" ? []
@@ -155,7 +157,7 @@ FocusScope {
     readonly property var actions: stateActions.concat(variantActions, dlcActions, extrasActions, ["close"])
 
     function buttonFor(name) {
-        return {cancel: cancelButton, play: playButton, uninstall: uninstallButton, remove_extras: removeExtrasButton,
+        return {cancel: cancelButton, adopt: adoptButton, play: playButton, uninstall: uninstallButton, remove_extras: removeExtrasButton,
                 repair: repairButton, variant: variantButton,
                 resume: resumeButton, install: installButton, dlc: dlcButton, extras: extrasButton, extras_open: extrasOpen,
                 close: closeButton}[name]
@@ -276,6 +278,8 @@ FocusScope {
                 spacing: 24 * page.u
                 ActionButton { id: installButton; objectName: "install"; text: "ZAINSTALUJ"; size: AppState.tv ? 36 * page.u : 24
                                visible: page.actions.indexOf("install") >= 0; onActivated: page.openDialog("install") }
+                ActionButton { id: adoptButton; objectName: "adopt"; text: "PRZYŁĄCZ"; size: AppState.tv ? 36 * page.u : 24
+                               visible: page.actions.indexOf("adopt") >= 0; onActivated: page.adopt() }
                 ActionButton { id: resumeButton; objectName: "resume"; text: "WZNÓW INSTALACJĘ"; size: AppState.tv ? 36 * page.u : 24
                                visible: page.actions.indexOf("resume") >= 0; onActivated: page.install([], false, [], undefined) }
                 ActionButton { id: playButton; objectName: "play"; text: "GRAJ"; size: AppState.tv ? 36 * page.u : 24
@@ -316,7 +320,13 @@ FocusScope {
                 visible: text.length > 0
                 text: !page.loaded ? "Wczytuję szczegóły…"
                       : page.view.problem ? page.view.problem
-                      : !page.hasPackage ? "Ta gra nie ma jeszcze pakietu do instalacji na tym komputerze." : ""
+                      : !page.hasPackage ? "Ta gra nie ma jeszcze pakietu do instalacji na tym komputerze."
+                      : page.actions.indexOf("adopt") >= 0
+                        ? (page.view.found === "same" ? "Gra jest już na dysku, w tej samej wersji co na serwerze. PRZYŁĄCZ sprawdzi jej pliki."
+                           : page.view.found === "other" ? "Gra jest już na dysku, ale w innej wersji niż na serwerze. PRZYŁĄCZ pobierze tylko różnice."
+                           : "Gra jest już na dysku. PRZYŁĄCZ sprawdzi jej pliki i pobierze brakujące.")
+                          + " Pliki zmienione ręcznie (np. mody) wrócą do oryginału."
+                      : ""
                 color: Theme.textMuted
                 font.family: Theme.bodyFont
                 font.pixelSize: page.bodySize

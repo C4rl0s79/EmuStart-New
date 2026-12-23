@@ -74,8 +74,8 @@ TestCase {
         compare(AdminState.lastAction, "setDisabled:1:1")
 
         keyClick(Qt.Key_Escape)
-        keyClick(Qt.Key_Down); keyClick(Qt.Key_Down); keyClick(Qt.Key_Down)  // Zadania
-        compare(win.section, 4)
+        keyClick(Qt.Key_Down); keyClick(Qt.Key_Down); keyClick(Qt.Key_Down); keyClick(Qt.Key_Down)  // Zadania
+        compare(win.section, 5)
         keyClick(Qt.Key_Right)
         keyClick(Qt.Key_Return)  // PAUZA
         compare(AdminState.lastAction, "jobAction:3:pause")
@@ -86,8 +86,8 @@ TestCase {
                                          stateText: "—"}])
         var nav = findChild(win.contentItem, "nav")
         tryVerify(function () { return nav.activeFocus })
-        for (var i = 0; i < 6; ++i) keyClick(Qt.Key_Down)
-        compare(win.section, 6)
+        for (var i = 0; i < 7; ++i) keyClick(Qt.Key_Down)
+        compare(win.section, 7)
         keyClick(Qt.Key_Right) // tabela korzeni, USUŃ
         verify(findChild(win.contentItem, "table_roots").activeFocus)
         keyClick(Qt.Key_Return) // pierwsze naciśnięcie tylko prosi o potwierdzenie
@@ -116,8 +116,8 @@ TestCase {
         win.width = 640
         var nav = findChild(win.contentItem, "nav")
         tryVerify(function () { return nav.activeFocus })
-        for (var i = 0; i < 7; ++i) keyClick(Qt.Key_Down)
-        compare(win.section, 7)
+        for (var i = 0; i < 8; ++i) keyClick(Qt.Key_Down)
+        compare(win.section, 8)
         var first = findChild(win.contentItem, "gogAction_0")
         var row = first.parent
         var lines = {}
@@ -138,8 +138,8 @@ TestCase {
                                        extras: "nie wybrano — wybierz FOLDER EXTRAS…, inaczej extras nie będą pobierane", autoDownload: 1}])
         var nav = findChild(win.contentItem, "nav")
         tryVerify(function () { return nav.activeFocus })
-        for (var i = 0; i < 7; ++i) keyClick(Qt.Key_Down)
-        compare(win.section, 7)
+        for (var i = 0; i < 8; ++i) keyClick(Qt.Key_Down)
+        compare(win.section, 8)
         compare(findChild(win.contentItem, "gog_Konto").text, "WYMAGA LOGOWANIA (id 48151623)")
         compare(findChild(win.contentItem, "gog_Produkty").text, "954 posiadane / 0 pobrane")
         compare(findChild(win.contentItem, "gog_Magazyn").text, "sprawdzone 3 z 5, naprawy: 2, nieużywane pliki: 1 (0.0 GB)")
@@ -181,7 +181,7 @@ TestCase {
     // Pasek pracy (2026-12-10): widoczny w każdej sekcji, zadania w kolejce i postęp z fazą; znika po końcu.
     function test_work_bar() {
         var bar = findChild(win.contentItem, "workBar")
-        win.section = 7  // GOG: inna sekcja niż Zadania
+        win.section = 8  // GOG: inna sekcja niż Zadania
         AdminState.setSection("jobs", [
             {id: 5, kind: "gog_verify", state: "running", done: 120, total: 256, phase: "scan", progress: "120 z 256"},
             {id: 6, kind: "gog_ingest", state: "queued", done: 0, total: 0, target: "1207658924", progress: "—"}])
@@ -459,8 +459,8 @@ TestCase {
                                             state: "not_ingested", stateText: "nie pobrana", downloaded: false}])
         var nav = findChild(win.contentItem, "nav")
         tryVerify(function () { return nav.activeFocus })
-        for (var i = 0; i < 8; ++i) keyClick(Qt.Key_Down)
-        compare(win.section, 8)
+        for (var i = 0; i < 9; ++i) keyClick(Qt.Key_Down)
+        compare(win.section, 9)
         keyClick(Qt.Key_Right)  // tabela gier: NAPRAW (pobrana gra nie ma POBIERZ)
         verify(findChild(win.contentItem, "table_goggames").activeFocus)
         keyClick(Qt.Key_Return)
@@ -532,6 +532,25 @@ TestCase {
         win.section = 0
     }
 
+    function test_backup_section() {
+        win.section = win.sections.findIndex(function (s) { return s.key === "backup" })
+        verify(findChild(win.contentItem, "backupStatus").text.indexOf("Nie ma jeszcze kopii") === 0)
+        verify(findChild(win.contentItem, "backupFolder").text.indexOf("tylko na dysku serwera") > 0)
+        AdminState.setSection("backupinfo", [{folder: "D:\\kopie", running: false, error: ""}])
+        AdminState.setSection("backup", [{id: "a", when: "2026-12-23 12:00", size: "1 MB", place: "w wybranym folderze", file: "a"}])
+        compare(findChild(win.contentItem, "backupStatus").text.indexOf("Ostatnia kopia: 2026-12-23 12:00"), 0)
+        compare(findChild(win.contentItem, "table_backup").rows.length, 1)
+        mouseClick(findChild(win.contentItem, "backupRun"))
+        compare(AdminState.lastAction, "runBackup")
+        AdminState.setSection("backupinfo", [{folder: "D:\\kopie", running: false, error: "folder niedostępny"}])
+        compare(findChild(win.contentItem, "backupStatus").text, "UWAGA: folder niedostępny")
+        AdminState.setSection("backupinfo", [{folder: "D:\\kopie", running: true, error: ""}])
+        compare(findChild(win.contentItem, "backupRun").visible, false)
+        AdminState.setSection("backup", [])
+        AdminState.setSection("backupinfo", [{}])
+        win.section = 0
+    }
+
     function test_web_section() {
         for (var i = 0; i < win.sections.length; ++i) if (win.sections[i].key === "web") win.section = i
         AdminState.setSection("web", [
@@ -600,8 +619,8 @@ TestCase {
         ])
         var nav = findChild(win.contentItem, "nav")
         tryVerify(function () { return nav.activeFocus })
-        for (var i = 0; i < 4; ++i) keyClick(Qt.Key_Down)  // Zadania (indeks 4)
-        compare(win.section, 4)
+        for (var i = 0; i < 5; ++i) keyClick(Qt.Key_Down)  // Zadania (indeks 5)
+        compare(win.section, 5)
         var jobsTable = findChild(win.contentItem, "table_jobs")
         compare(jobsTable.rows.length, 1)  // domyślnie tylko aktywne (bez cancelled/completed)
 
@@ -618,7 +637,7 @@ TestCase {
         // Przejście do zakładki Aktualizacje (ostatnia pozycja, indeks 10).
         nav.forceActiveFocus()
         for (var j = 4; j < 10; ++j) keyClick(Qt.Key_Down)
-        compare(win.section, 10)
+        compare(win.section, 11)
         var updatesTable = findChild(win.contentItem, "table_updates")
         compare(updatesTable.rows.length, 2)
         mouseClick(findChild(win.contentItem, "updatesFilterUpdate"))

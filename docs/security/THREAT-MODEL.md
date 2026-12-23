@@ -554,7 +554,7 @@ Rewizja dokumentów Etapu 1 przez właściciela kontraktów po decyzjach użytko
 - **T-47, T-51, T-59, T-82, T-84, T-85, T-86, T-87:** zaadresowane (ADR 0001, 0004, 0016, 0017, `server-schema.md`).
 - **T-70:** nie dotyczy 1.0 (ADR 0008).
 - **Nowe zagrożenia panelu lokalnego** (inny użytkownik komputera, proces bez podniesienia, fałszywy pipe, dostęp zdalny): opisane ze środkami w ADR 0019. Do dopisania do §2 przez security-reviewera przy przeglądzie Etapu 3.
-- **Klucze API kont na serwerze (ADR 0020):** nowy zasób w `secrets.bin` (ta sama ochrona co T-82); wyszukiwanie grafik na żądanie konta zwiększa ruch do zewnętrznych dostawców (limit 30/h na konto). Do dopisania do §1.1 i §2.10 przy przeglądzie Etapu 7.
+- **Nieaktualne od 7-3** (klucze są tylko u klienta). **Klucze API kont na serwerze (ADR 0020):** nowy zasób w `secrets.bin` (ta sama ochrona co T-82); wyszukiwanie grafik na żądanie konta zwiększa ruch do zewnętrznych dostawców (limit 30/h na konto). Do dopisania do §1.1 i §2.10 przy przeglądzie Etapu 7.
 
 ### Pytania §6
 O-1, O-2, O-3 (bez podpisu w 1.0, pole `signature`), O-4, O-7, O-8, O-9: rozstrzygnięte przez użytkownika (PODSUMOWANIE części 4–5). O-5: rozstrzygnięte przez O-4 (brak czcionek z serwera). O-6: nieaktualne po decyzji o administracji lokalnej.
@@ -586,6 +586,12 @@ Decyzje części 7–8 mają pierwszeństwo przed wpisami wyżej, gdzie się ró
 - **Klucze API użytkownika lokalnie:** `<root>/data/keys.bin`, DPAPI w zakresie użytkownika Windows (jak `device.bin`); redakcja w logach (T-83). Proces tego samego użytkownika może je odczytać (jak `device.bin`). Kopia na serwerze w `SecretStore` (T-82).
 - **Plan pobierania od serwera** (`/me/media-plan`): serwer może wskazać tylko `sha256` i identyfikatory zasobów; przejęty serwer może wymusić pobranie dowolnego obrazu z tych trzech dostawców, ale nie z innych hostów.
 - Do dopisania do §1.1, §1.2 (granica klient ↔ internet dla grafik) i §2.10 przy przeglądzie Etapu 7.
+- **Rewizja 2026-12-23 (ADR 0020):** pobieranie od dostawców jest zwykłą drogą, nie awaryjną; lista hostów obejmuje SteamGridDB, iiDB, IGDB,
+  Libretro, ArcadeDB i TheGamesDB, bez LaunchBox. Kluczy API nie ma na serwerze. Serwer podaje dostawcę i `ref`, nigdy adres. Konto domownika
+  może zapisać wspólny wybór automatyczny: skutkiem jest co najwyżej inny obraz od dozwolonego dostawcy. Logo platform (SVG) rysuje proces
+  klienta, ale tylko pliki o SHA-256 zapisanym w programie. Przegląd bezpieczeństwa przed scaleniem kroków 7-2…7-5.
+- **Animacje (7-2):** nowe parsery w `es-imgdec`: giflib, libwebpdemux i własne dzielenie APNG na klatki. Ta sama izolacja; limity: 64 MB,
+  płótno 16 Mpx, 1000 klatek, 512 Mpx łącznie, liczone przed zakodowaniem kolejnej klatki, i limit czasu procesu.
 
 **Wpisy rejestru gier GOG (część 7 pkt 6, ADR 0010).** HKCU i HKLM są niezbędne i zaakceptowane jako wyjątek od przenośności; ustawienie blokujące HKLM usunięte. T-34 bez zmian (allowlista kluczy, typów i długości); ryzyko TOCTOU `reg import` opisane w ADR 0010.
 

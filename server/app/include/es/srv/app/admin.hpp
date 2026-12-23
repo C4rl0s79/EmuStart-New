@@ -9,6 +9,7 @@
 #include "es/srv/app/auth.hpp"
 #include "es/srv/infra/account_store.hpp"
 #include "es/srv/infra/audit_store.hpp"
+#include "es/srv/infra/db_backup.hpp"
 #include "es/srv/infra/gog_store.hpp"
 #include "es/srv/infra/job_store.hpp"
 #include "es/srv/infra/library_root_store.hpp"
@@ -114,6 +115,12 @@ public:
     // Folder extras GOG (5b-5): ta sama kontrola co korzeń biblioteki; nie w katalogu danych serwera ani w
     // korzeniu biblioteki (i odwrotnie). `path` = null → extras nie są pobierane.
     [[nodiscard]] AdminResult<api::GogExtrasFolder> gog_extras_folder();
+    // Kopie zapasowe (6b-17). Bez `set_backup`: `not_found`.
+    void set_backup(infra::DbBackup* backup) noexcept { backup_ = backup; }
+    [[nodiscard]] AdminResult<api::AdminBackup> backup();
+    [[nodiscard]] AdminResult<void> run_backup(std::string_view actor);
+    [[nodiscard]] AdminResult<void> set_backup_folder(const api::GogExtrasFolder& req,
+                                                      std::string_view actor);
     // Lista gier GOG w panelu; tytuł i błąd skrócone do 256 znaków.
     [[nodiscard]] AdminResult<api::GogGameList> gog_games();
     // Extras wszystkich gier (5c-12): najpierw czekające na decyzję; nazwy skrócone do 256 znaków.
@@ -135,6 +142,7 @@ private:
 
     infra::AccountStore* accounts_;
     infra::AuditStore audit_;
+    infra::DbBackup* backup_ = nullptr;
     infra::SettingsStore settings_;
     infra::LibraryRootStore roots_;
     infra::GogStore gog_;
