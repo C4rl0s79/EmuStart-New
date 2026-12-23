@@ -370,6 +370,75 @@ MediaResult<void> MediaStore::save_art_choices(Id user_id, const api::ArtChoiceR
     return {};
 }
 
+MediaResult<api::GameSeriesPage> MediaStore::series(Id user_id, std::int64_t since) {
+    const auto as_media = [](DbError e) { return MediaError{MediaErrc::db_error, std::move(e.message)}; };
+    auto s = db_->prepare(
+        "SELECT rev, game, name, grp, released, user_id FROM game_series "
+        "WHERE rev > ?1 AND user_id IN (0, ?2) ORDER BY rev LIMIT ?3");
+    if (s) {
+        ES_TRY(s->bind_int(1, since).transform_error(as_media));
+        ES_TRY(s->bind_int(2, user_id).transform_error(as_media));
+        ES_TRY(s->bind_int(3, static_cast<std::int64_t>(api::kMaxSeriesPage) + 1).transform_error(as_media));
+    }
+    api::GameSeriesPage page;
+    page.rev = since;
+    for (;;) {
+        auto row = first_row(s);
+        if (!row) {
+            return db_fail(row.error());
+        }
+        if (!*row) {
+            return page;
+        }
+        if (page.items.size() == api::kMaxSeriesPage) {
+            page.more = true;
+            return page;
+        }
+        page.rev = s->column_int(0);
+        page.items.push_back({s->column_text(1),
+                              s->column_is_null(2) ? std::nullopt : std::optional(s->column_text(2)),
+                              s->column_text(3), s->column_int(4), s->column_int(5) != 0});
+    }
+}
+
+MediaResult<void> MediaStore::save_series(Id user_id, const api::GameSeriesReport& report) {
+    const auto as_media = [](DbError e) { return MediaError{MediaErrc::db_error, std::move(e.message)}; };
+    auto tx = db_->begin();
+    if (!tx) {
+        return db_fail(tx.error());
+    }
+    for (const api::GameSeries& i : report.items) {
+        const auto key = domain::split_game_key(i.game_id);
+        if (!key) {
+            continue;
+        }
+        auto s = db_->prepare(
+            "INSERT OR REPLACE INTO game_series(user_id, game, name, grp, released) "
+            "SELECT ?1, ?2, ?3, ?4, ?5 WHERE EXISTS(SELECT 1 FROM game_ext_ids e "
+            "JOIN games g ON g.id = e.game_id AND g.source = e.source WHERE e.source = ?6 AND e.ext_id = ?7) "
+            "AND NOT EXISTS(SELECT 1 FROM game_series WHERE user_id = ?1 AND game = ?2 AND name IS ?3 "
+            "AND grp = ?4 AND released = ?5)");
+        if (s) {
+            ES_TRY(s->bind_int(1, i.manual ? user_id : 0).transform_error(as_media));
+            ES_TRY(s->bind_text(2, i.game_id).transform_error(as_media));
+            if (i.series) {
+                ES_TRY(s->bind_text(3, *i.series).transform_error(as_media));
+            }
+            ES_TRY(s->bind_text(4, i.group).transform_error(as_media));
+            ES_TRY(s->bind_int(5, i.order).transform_error(as_media));
+            ES_TRY(s->bind_text(6, api::to_string(key->source)).transform_error(as_media));
+            ES_TRY(s->bind_text(7, key->ext_id).transform_error(as_media));
+        }
+        if (auto r = run(s); !r) {
+            return db_fail(r.error());
+        }
+    }
+    if (auto c = tx->commit(); !c) {
+        return db_fail(c.error());
+    }
+    return {};
+}
+
 MediaResult<std::optional<api::MediaSource>> MediaStore::default_source(Id game_id, api::MediaKind kind) {
     const auto as_media = [](DbError e) { return MediaError{MediaErrc::db_error, std::move(e.message)}; };
     auto s =

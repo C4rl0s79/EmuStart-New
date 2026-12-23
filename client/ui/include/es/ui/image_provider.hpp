@@ -6,12 +6,16 @@
 #include <QQuickImageProvider>
 
 #include <filesystem>
+#include <functional>
+#include <string>
 
 namespace es::ui {
 
 class EsImageProvider : public QQuickImageProvider {
 public:
-    explicit EsImageProvider(std::filesystem::path dir);
+    // SVG rysuje proces okna, więc tylko pliki o skrócie z listy; domyślnie logo platform wpisane w program.
+    using SvgAllowed = std::function<bool(const std::string& sha256)>;
+    explicit EsImageProvider(std::filesystem::path dir, SvgAllowed svg_allowed = {});
 
     QImage requestImage(const QString& id, QSize* size, const QSize& requestedSize) override;
 
@@ -20,6 +24,7 @@ public:
 
 private:
     std::filesystem::path dir_;
+    SvgAllowed svg_allowed_;
 };
 
 }  // namespace es::ui

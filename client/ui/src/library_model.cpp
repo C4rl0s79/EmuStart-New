@@ -1,5 +1,7 @@
 #include "es/ui/library_model.hpp"
 
+#include <QUrl>
+
 #include <map>
 #include <utility>
 
@@ -241,8 +243,12 @@ QVariant SourcesModel::data(const QModelIndex& index, int role) const {
         case CountRole:
             return e.count;
         case LogoRole: {
-            const QString sha = logos_.value(e.key);
-            return sha.isEmpty() ? QString() : QStringLiteral("image://es/") + sha;
+            const QString logo = logos_.value(e.key);
+            if (logo.isEmpty()) {
+                return QString();
+            }
+            const bool own = logo.contains(u'.');  // plik gracza; inaczej SHA-256 w lokalnej kopii
+            return own ? QUrl::fromLocalFile(logo).toString() : QStringLiteral("image://es/") + logo;
         }
         default:
             return {};
@@ -255,6 +261,10 @@ QHash<int, QByteArray> SourcesModel::roleNames() const {
 
 QString SourcesModel::keyAt(int row) const {
     return row >= 0 && row < count() ? entries_[static_cast<std::size_t>(row)].key : QString();
+}
+
+int SourcesModel::gamesAt(int row) const {
+    return row >= 0 && row < count() ? entries_[static_cast<std::size_t>(row)].count : 0;
 }
 
 QString SourcesModel::labelAt(int row) const {

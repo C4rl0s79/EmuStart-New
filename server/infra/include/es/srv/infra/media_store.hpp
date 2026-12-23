@@ -74,6 +74,10 @@ public:
     // zmienia.
     [[nodiscard]] MediaResult<void> save_art_choices(domain::Id user_id, const api::ArtChoiceReport& report);
 
+    // Serie gier (7-7): te same zasady co wybór grafik.
+    [[nodiscard]] MediaResult<api::GameSeriesPage> series(domain::Id user_id, std::int64_t since);
+    [[nodiscard]] MediaResult<void> save_series(domain::Id user_id, const api::GameSeriesReport& report);
+
     [[nodiscard]] MediaResult<std::string> read(const MediaFile& file) const;
     // Logo gry GOG do panelu (5c-27): logo gry z biblioteki (domyślne najpierw), inaczej pobrane przy
     // synchronizacji (`gog_media`); wariant w512, w256, potem pozostałe. nullopt = gra bez logo.

@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Effects
 
 // Biblioteka w TV (decyzja 2026-12-02): Cover Flow, systemy przełączane LB/RB, sterowanie tylko padem. Rozmiary
 // z wysokości ekranu (u = 1 przy 1080p, bez górnego limitu na 4K), marginesy 5% na overscan. Animacje tylko
@@ -179,102 +178,21 @@ FocusScope {
             highlightMoveDuration: 180
             interactive: !AppState.tv
 
-            path: Path {
-                startX: 0; startY: flow.height / 2
-                PathAttribute { name: "itemScale"; value: 0.6 }
-                PathAttribute { name: "itemAngle"; value: 55 }
-                PathAttribute { name: "itemZ"; value: 0 }
-                PathLine { x: flow.width * 0.42; y: flow.height / 2 }
-                PathAttribute { name: "itemScale"; value: 0.85 }
-                PathAttribute { name: "itemAngle"; value: 40 }
-                PathAttribute { name: "itemZ"; value: 50 }
-                PathLine { x: flow.width * 0.5; y: flow.height / 2 }
-                PathAttribute { name: "itemScale"; value: 1.0 }
-                PathAttribute { name: "itemAngle"; value: 0 }
-                PathAttribute { name: "itemZ"; value: 100 }
-                PathLine { x: flow.width * 0.58; y: flow.height / 2 }
-                PathAttribute { name: "itemScale"; value: 0.85 }
-                PathAttribute { name: "itemAngle"; value: -40 }
-                PathAttribute { name: "itemZ"; value: 50 }
-                PathLine { x: flow.width; y: flow.height / 2 }
-                PathAttribute { name: "itemScale"; value: 0.6 }
-                PathAttribute { name: "itemAngle"; value: -55 }
-                PathAttribute { name: "itemZ"; value: 0 }
-            }
+            path: FlowPath { w: flow.width; h: flow.height }
 
-            delegate: Item {
+            delegate: FlowSlot {
                 id: slot
                 required property string title
                 required property string system
                 required property string cover
-                readonly property real itemAngle: PathView.itemAngle ?? 0  // delegat usuwany: bez atrybutów ścieżki
-                readonly property real itemScale: PathView.itemScale ?? 0
-                readonly property real coverHeight: flow.height * 0.68
-                width: coverHeight * 0.75
                 height: flow.height
-                z: PathView.itemZ ?? 0
-                opacity: PathView.isCurrentItem ? 1.0 : 0.7
-                // Skala od dolnej krawędzi okładki: okładki stoją na jednej „podłodze”, odbicia pod nimi.
-                transform: [
-                    Scale {
-                        origin.x: slot.width / 2
-                        origin.y: slot.coverHeight
-                        xScale: slot.itemScale
-                        yScale: slot.itemScale
-                    },
-                    Rotation {
-                        origin.x: slot.width / 2
-                        origin.y: slot.coverHeight / 2
-                        axis { x: 0; y: 1; z: 0 }
-                        angle: slot.itemAngle
-                    }
-                ]
-                // Odbicie (5c-21): żywa kopia kafelka okładki (animacje też), lustrzana, zanikająca maską
-                // przezroczystości — bez zamalowywania kolorem, więc pasuje do każdego tła hero. Przy przewijaniu
-                // kopia stoi (wydajność). Bez GPU (renderowanie programowe) odbicia nie ma.
-                ShaderEffectSource {
-                    id: mirror
-                    sourceItem: tile
-                    live: !flow.moving
-                    hideSource: false
-                    visible: false
-                }
-                Item {
-                    id: fade
-                    width: slot.width
-                    height: slot.coverHeight
-                    visible: false
-                    layer.enabled: true
-                    // Maska w układzie okładki przed odbiciem: dół okładki (po odbiciu tuż pod nią) najmocniej.
-                    Rectangle {
-                        anchors.fill: parent
-                        gradient: Gradient {
-                            GradientStop { position: 0.5; color: "transparent" }
-                            GradientStop { position: 1.0; color: "white" }
-                        }
-                    }
-                }
-                MultiEffect {
-                    id: reflection
-                    objectName: "reflection"
-                    y: slot.coverHeight + 6 * page.u
-                    width: slot.width
-                    height: slot.coverHeight
-                    visible: slot.cover !== "" && GraphicsInfo.api !== GraphicsInfo.Software
-                    source: mirror
-                    maskEnabled: true
-                    maskSource: fade
-                    // Bez tego maska Qt jest progowa (widać / nie widać) i odbicie urywa się linią; tu płynnie wg alfy.
-                    maskThresholdMin: 0.0
-                    maskSpreadAtMin: 1.0
-                    opacity: 0.4
-                    // Lustro: dolna krawędź okładki u góry odbicia; zanika w 45% wysokości, więc mieści się nad tytułem.
-                    transform: Scale { origin.y: slot.coverHeight / 2; yScale: -1 }
-                }
+                coverHeight: flow.height * 0.68
+                width: coverHeight * 0.75
+                moving: flow.moving
+                mirrored: cover !== ""
+                gap: 6 * page.u
                 CoverTile {
-                    id: tile
-                    width: parent.width
-                    height: slot.coverHeight
+                    anchors.fill: parent
                     title: slot.title
                     system: slot.system
                     cover: slot.cover

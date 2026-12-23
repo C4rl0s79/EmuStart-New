@@ -19,6 +19,7 @@ FocusScope {
     function controls() {
         var out = []
         for (var i = 0; i < tabs.count; ++i) out.push(tabs.itemAt(i))
+        for (var s = 0; s < sourceTabs.count; ++s) out.push(sourceTabs.itemAt(s))
         out = out.concat([motion, smaller, bigger, restoreButton, term, find])
         for (var j = 0; j < gameRows.count; ++j) out.push(gameRows.itemAt(j))
         return out.concat([back]).filter(function (c) { return c && c.visible })
@@ -106,6 +107,18 @@ FocusScope {
                         onActivated: page.art.show(modelData.key, page.art.animated)
                     }
                 }
+                Repeater {
+                    id: sourceTabs
+                    model: page.art.sources.length > 1 ? page.art.sources : []
+                    ActionButton {
+                        required property var modelData
+                        objectName: "source_" + modelData.id
+                        text: modelData.label.toUpperCase()
+                        primary: page.art.source === modelData.id
+                        size: page.size
+                        onActivated: page.art.useSource(modelData.id)
+                    }
+                }
                 ActionButton {
                     id: motion
                     objectName: "motion"
@@ -149,9 +162,18 @@ FocusScope {
                     }
                 }
             }
+            Text {
+                objectName: "artGuess"
+                visible: page.art.games.length > 0
+                text: "Najbliższy tytuł w serwisie. Jeśli to inna gra, wybierz właściwą:"
+                color: Theme.textMuted
+                font.family: Theme.bodyFont
+                font.pixelSize: page.size
+                textFormat: Text.PlainText
+            }
             ButtonRow {
                 width: parent.width
-                visible: page.art.games.length > 1
+                visible: page.art.games.length > 0
                 spacing: page.size * 0.6
                 Repeater {
                     id: gameRows

@@ -33,6 +33,11 @@ struct ArtCandidate {
 };
 // Pewne dopasowanie: ten sam tytuł, a rok (gdy znany) różny najwyżej o 2. Kilka gier o tym samym tytule bez
 // rozstrzygającego roku (remake) = brak wyboru, nigdy zgadywanie.
+// Coraz krótsze zapytania o ten sam tytuł, gdy pełny nic nie daje (reguła z PyLinksWeb).
+[[nodiscard]] std::vector<std::string> search_phrases(std::string_view title);
+// Wyniki od najbardziej podobnego do gry. Tylko do okna wyboru: automat w tle bierze wyłącznie pewne
+// (`pick_game`).
+void rank_games(const ArtGame& game, std::vector<ArtCandidate>& found);
 [[nodiscard]] std::optional<std::string> pick_game(const ArtGame& game,
                                                    const std::vector<ArtCandidate>& found);
 
@@ -71,6 +76,10 @@ struct ArtProviderClient {
 };
 
 [[nodiscard]] ArtProviderClient steamgriddb(const storage::SecretValue& key, const ArtSend& send);
+
+// Dostawcy, do których gracz ma klucz, w kolejności szukania (ADR 0020).
+[[nodiscard]] std::vector<ArtProviderClient> art_providers(const storage::SecretStore& keys,
+                                                           const ArtSend& send);
 
 // Adres pliku u dostawcy; nullopt = tego dostawcy ta wersja programu jeszcze nie obsługuje.
 [[nodiscard]] std::optional<std::string> art_url(api::ArtProvider provider, std::string_view ref);

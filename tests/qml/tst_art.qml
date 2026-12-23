@@ -9,6 +9,7 @@ Item {
     height: 720
 
     Component { id: detailsC; GameDetails { anchors.fill: parent } }
+    Component { id: sourcesC; ArtSources { anchors.fill: parent } }
     Component { id: pickerC; ArtPicker { anchors.fill: parent } }
     SignalSpy { id: spy }
 
@@ -88,10 +89,13 @@ Item {
             AppState.art.show("cover", false)
         }
 
-        function test_uncertain_match_asks_and_search_reports_failure() {
+        function test_uncertain_match_loads_best_and_lets_correct() {
             var p = picker("Nieznana")
             tryVerify(function () { return AppState.art.games.length === 2 })
-            compare(AppState.art.count, 0)
+            tryCompare(AppState.art, "count", 50)  // grafiki najbliższego tytułu bez pytania
+            compare(AppState.art.picked, AppState.art.games[0].id)
+            verify(findChild(p, "artGuess").visible)
+            shot("najblizszy")
             tryVerify(function () { return findChild(p, "artGame1") !== null })
             findChild(p, "artGame1").forceActiveFocus()
             keyClick(Qt.Key_Return)
@@ -99,6 +103,37 @@ Item {
             compare(AppState.art.refAt(0), "2/0.png")
             AppState.art.search("awaria")
             tryVerify(function () { return findChild(p, "artStatus").text.indexOf("nie odpowiada") >= 0 })
+        }
+
+        function test_second_source() {
+            var p = picker("Gra")
+            tryCompare(AppState.art, "count", 50)
+            tryVerify(function () { return findChild(p, "source_igdb") !== null })
+            findChild(p, "source_igdb").forceActiveFocus()
+            keyClick(Qt.Key_Return)
+            tryCompare(AppState.art, "count", 1)
+            compare(AppState.art.refAt(0), "t_1080p/9.jpg")
+            verify(findChild(p, "source_igdb").primary)
+            shot("dwa_serwisy")
+            AppState.art.useSource("steamgriddb")
+            tryCompare(AppState.art, "count", 50)
+        }
+
+        function test_two_part_key() {
+            AppState.setArtSources([{id: "igdb", label: "IGDB", about: "Serie", keyPage: "https://x", ready: false,
+                                     keyLabel: "Client ID", secretLabel: "Client Secret"}])
+            var s = createTemporaryObject(sourcesC, host)
+            tryVerify(function () { var k = findChild(s, "artKey0"); return k && k.activeFocus })
+            findChild(s, "artKey0").text = "abc"
+            keyClick(Qt.Key_Return)
+            tryVerify(function () { return findChild(s, "artSecret0").activeFocus })
+            verify(findChild(s, "artSecret0").password)
+            findChild(s, "artSecret0").text = "def"
+            shot("klucz_igdb")
+            findChild(s, "artSave0").activated()
+            compare(findChild(s, "artSecret0").text, "")
+            compare(findChild(s, "artKey0").text, "")
+            AppState.setArtSources([])
         }
 
         function test_tv_layout_fits() {

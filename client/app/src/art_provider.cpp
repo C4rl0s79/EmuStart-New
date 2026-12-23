@@ -1,5 +1,6 @@
 #include "es/cli/app/art_provider.hpp"
 
+#include "es/cli/app/igdb.hpp"
 #include "es/common/url.hpp"
 
 #include <boost/beast/http/field.hpp>
@@ -17,6 +18,7 @@
 #include <array>
 #include <charconv>
 #include <cstdlib>
+#include <set>
 #include <utility>
 
 namespace es::cli::app {
@@ -27,6 +29,7 @@ namespace json = boost::json;
 
 constexpr std::string_view kSgdbApi = "https://www.steamgriddb.com/api/v2/";
 constexpr std::string_view kSgdbFiles = "https://cdn2.steamgriddb.com/";
+constexpr std::string_view kIgdbFiles = "https://images.igdb.com/igdb/image/upload/";
 
 // Małe litery bez akcentów, UTF-16.
 std::wstring folded(std::string_view s) {
@@ -220,6 +223,83 @@ std::string title_key(std::string_view title) {
     return utf8;
 }
 
+namespace {
+
+std::string trimmed(std::string_view s) {
+    constexpr std::string_view kEdge = " :;,-";
+    const auto from = s.find_first_not_of(kEdge);
+    return from == std::string_view::npos ? std::string()
+                                          : std::string(s.substr(from, s.find_last_not_of(kEdge) - from + 1));
+}
+
+std::set<std::string> title_words(std::string_view title) {
+    std::set<std::string> out;
+    for (std::size_t at = 0; at < title.size();) {
+        const auto end = std::min(title.find_first_of(" -:/,.()[]&+", at), title.size());
+        if (auto word = title_key(title.substr(at, end - at)); !word.empty()) {
+            out.insert(std::move(word));
+        }
+        at = end + 1;
+    }
+    return out;
+}
+
+}  // namespace
+
+std::vector<std::string> search_phrases(std::string_view title) {
+    std::vector<std::string> out;
+    const auto add = [&](std::string_view s) {
+        std::string phrase = trimmed(s);
+        for (const std::string_view article : {", The", ", A", ", An"}) {
+            if (phrase.ends_with(article)) {
+                phrase.resize(phrase.size() - article.size());
+            }
+        }
+        if (!phrase.empty() && std::ranges::find(out, phrase) == out.end()) {
+            out.push_back(std::move(phrase));
+        }
+    };
+    if (const auto tag = title.find_first_of("(["); tag != std::string_view::npos && tag > 0) {
+        title = title.substr(0, tag);
+    }
+    add(title);
+    for (const std::string_view sep : {" / ", " - ", ": "}) {
+        if (const auto at = title.find(sep); at != std::string_view::npos) {
+            const std::string_view after = title.substr(at + sep.size());
+            if (after.find(' ') != std::string_view::npos) {
+                add(after);  // „007 - A View to a Kill”: podtytuł mówi więcej niż numer
+            }
+            add(title.substr(0, at));
+        }
+    }
+    const auto first = title.find(' ');
+    const auto second = first == std::string_view::npos ? first : title.find(' ', first + 1);
+    if (second != std::string_view::npos) {
+        add(title.substr(0, second));
+    }
+    if (first != std::string_view::npos && first >= 4) {
+        add(title.substr(0, first));
+    }
+    return out;
+}
+
+void rank_games(const ArtGame& game, std::vector<ArtCandidate>& found) {
+    const std::string key = title_key(game.title);
+    const auto words = title_words(game.title);
+    const auto score = [&](const ArtCandidate& c) {
+        const auto other = title_words(c.title);
+        const auto common = std::ranges::count_if(words, [&](const auto& w) { return other.contains(w); });
+        const int alike =
+            title_key(c.title) == key
+                ? 1000
+                : static_cast<int>(200 * common /
+                                   std::max<std::ptrdiff_t>(1, std::ssize(words) + std::ssize(other)));
+        const int years = game.year && c.year ? std::min(9, std::abs(*game.year - *c.year)) : 5;
+        return (10 * alike) - years;  // rok rozstrzyga tylko między równie podobnymi
+    };
+    std::ranges::stable_sort(found, std::ranges::greater{}, score);
+}
+
 std::optional<std::string> pick_game(const ArtGame& game, const std::vector<ArtCandidate>& found) {
     const std::string key = title_key(game.title);
     if (key.empty()) {
@@ -317,19 +397,32 @@ ArtProviderClient steamgriddb(const storage::SecretValue& key, const ArtSend& se
     return out;
 }
 
+std::vector<ArtProviderClient> art_providers(const storage::SecretStore& keys, const ArtSend& send) {
+    std::vector<ArtProviderClient> out;
+    if (const auto key = keys.get(art_key_name(api::ArtProvider::steamgriddb))) {
+        out.push_back(steamgriddb(*key, send));
+    }
+    if (const auto key = keys.get(art_key_name(api::ArtProvider::igdb))) {
+        out.push_back(igdb_art(igdb(*key, send)));
+    }
+    return out;
+}
+
 std::optional<std::string> art_url(api::ArtProvider provider, std::string_view ref) {
-    if (provider != api::ArtProvider::steamgriddb || !api::valid_art_ref(ref) ||
-        !std::ranges::all_of(ref, [](char c) {
+    const std::string_view files = provider == api::ArtProvider::steamgriddb ? kSgdbFiles
+                                   : provider == api::ArtProvider::igdb      ? kIgdbFiles
+                                                                             : std::string_view();
+    if (files.empty() || !api::valid_art_ref(ref) || !std::ranges::all_of(ref, [](char c) {
             return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '/' ||
                    c == '.' || c == '-' || c == '_';
         })) {
         return std::nullopt;
     }
-    return std::string(kSgdbFiles) + std::string(ref);
+    return std::string(files) + std::string(ref);
 }
 
 std::vector<std::string> art_file_hosts() {
-    return {"cdn2.steamgriddb.com"};
+    return {"cdn2.steamgriddb.com", "images.igdb.com"};
 }
 
 }  // namespace es::cli::app

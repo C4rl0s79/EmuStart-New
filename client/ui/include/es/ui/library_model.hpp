@@ -97,7 +97,7 @@ public:
     explicit SourcesModel(QObject* parent = nullptr);
 
     void rebuild(const std::vector<api::LibraryItem>& items, const QSet<QString>& hidden = {});
-    // Klucz pozycji → SHA-256 pliku logo; brak wpisu = sama nazwa.
+    // Klucz pozycji → SHA-256 pliku logo (z „/kolor”) albo ścieżka własnego pliku gracza; brak wpisu = nazwa.
     void setLogos(QHash<QString, QString> logos);
 
     [[nodiscard]] int rowCount(const QModelIndex& parent = {}) const override;
@@ -107,6 +107,7 @@ public:
 
     Q_INVOKABLE [[nodiscard]] QString keyAt(int row) const;
     Q_INVOKABLE [[nodiscard]] QString labelAt(int row) const;
+    Q_INVOKABLE [[nodiscard]] int gamesAt(int row) const;
     // -1 = nie ma takiego źródła.
     Q_INVOKABLE [[nodiscard]] int rowOf(const QString& key) const;
 

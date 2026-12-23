@@ -274,15 +274,15 @@ TestCase {
         AppState.tv = true
         tryVerify(function () { return screen().item.flow !== undefined })
         key(Qt.Key_Escape)
-        tryVerify(function () { return screen().item.grid !== undefined })
+        tryVerify(function () { return screen().item.systems !== undefined })
         var page = screen().item
-        compare(page.grid.count, AppState.sources.count)
-        compare(page.grid.currentIndex, 0)
+        compare(page.systems.count, AppState.sources.count)
+        compare(page.systems.currentIndex, 0)
         key(Qt.Key_Right)
-        compare(AppState.sources.keyAt(page.grid.currentIndex), "src:gog")
-        page.grid.currentIndex = AppState.sources.rowOf("sys:snes")
-        compare(findChild(page.grid.currentItem, "platformLogo").source.toString(), "image://es/" + "e".repeat(64))
-        var info = findChild(page.grid.currentItem, "platformInfo")
+        compare(AppState.sources.keyAt(page.systems.currentIndex), "src:gog")
+        page.systems.currentIndex = AppState.sources.rowOf("sys:snes")
+        compare(findChild(page.systems.currentItem, "platformLogo").source.toString(), "image://es/" + "e".repeat(64))
+        var info = findChild(page, "platformInfo")
         verify(info.text.indexOf("20") >= 0)
         win.width = 1920; win.height = 1080
         tryCompare(info.font, "pixelSize", 28)
@@ -294,8 +294,8 @@ TestCase {
         compare(AppState.library.filter, "sys:snes")
         compare(AppState.library.count, 20)
         key(Qt.Key_Escape)  // powrót na wybraną platformę
-        tryVerify(function () { return screen().item.grid !== undefined })
-        compare(AppState.sources.keyAt(screen().item.grid.currentIndex), "sys:snes")
+        tryVerify(function () { return screen().item.systems !== undefined })
+        compare(AppState.sources.keyAt(screen().item.systems.currentIndex), "sys:snes")
         win.platformsOpen = false
     }
 
@@ -311,16 +311,16 @@ TestCase {
         verify(!win.fullscreen)
         compare(win.visibility, Window.Windowed)
         key(Qt.Key_Escape)
-        tryVerify(function () { return screen().item.grid !== undefined && screen().item.grid.activeFocus })
+        tryVerify(function () { return screen().item.systems !== undefined && screen().item.systems.activeFocus })
         key(Qt.Key_Escape)
         tryVerify(function () { return win.exitOpen })
         var dialog = findChild(win.contentItem, "exitDialog")
         tryVerify(function () { return dialog.item && findChild(dialog.item, "dialogConfirm").activeFocus })
         key(Qt.Key_Escape)
         verify(!win.exitOpen)
-        tryVerify(function () { return screen().item.grid.activeFocus })
+        tryVerify(function () { return screen().item.systems.activeFocus })
         key(Qt.Key_Right)
-        compare(screen().item.grid.currentIndex, 1)
+        compare(screen().item.systems.currentIndex, 1)
         win.platformsOpen = false
         AppState.tv = false
         AppState.tv = true

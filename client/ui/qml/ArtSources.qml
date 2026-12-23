@@ -71,7 +71,7 @@ FocusScope {
                     id: row
                     required property int index
                     readonly property var source: AppState.artSources[index] || ({})
-                    readonly property var order: [key, save, open, drop]
+                    readonly property var order: [key, secret, save, open, drop]
                     width: content.width
                     spacing: page.size * 0.6
                     Text {
@@ -99,7 +99,16 @@ FocusScope {
                         width: Math.min(parent.width, 40 * page.size)
                         size: page.size
                         password: true
-                        label: row.source.ready ? "Nowy klucz API (zastąpi zapisany)" : "Klucz API"
+                        label: (row.source.keyLabel || "Klucz API") + (row.source.ready ? " (nowy, zastąpi zapisany)" : "")
+                    }
+                    FormField {
+                        id: secret
+                        objectName: "artSecret" + row.index
+                        visible: (row.source.secretLabel || "").length > 0
+                        width: key.width
+                        size: page.size
+                        password: true
+                        label: row.source.secretLabel || ""
                     }
                     ButtonRow {
                         width: parent.width
@@ -111,8 +120,9 @@ FocusScope {
                             size: page.size
                             onActivated: {
                                 if (row.source.checking) return
-                                AppState.setArtKey(row.source.id, key.text)
+                                AppState.setArtKey(row.source.id, key.text.trim() + (secret.visible ? ":" + secret.text.trim() : ""))
                                 key.text = ""
+                                secret.text = ""
                             }
                         }
                         ActionButton {

@@ -28,6 +28,8 @@ qt_add_qml_module(es_ui
     qml/CoverTile.qml
     qml/DeviceApproval.qml
     qml/EnrollScreen.qml
+    qml/FlowPath.qml
+    qml/FlowSlot.qml
     qml/FormField.qml
     qml/GameDetails.qml
     qml/OptionsDialog.qml

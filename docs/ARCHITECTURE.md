@@ -375,6 +375,7 @@ Pełne kontrakty: `docs/api/openapi.yaml` (sieć), `docs/api/admin-local.yaml` (
 | `GET /me/media-plan`, `PUT /devices/me/media` | lokalna kopia grafik u klienta: co i skąd pobrać, co urządzenie ma (ADR 0020) |
 | `PUT /me/games/{id}/favorite` | ulubione (C-26) |
 | `GET/PUT /me/art-choices` | wybór grafik u dostawców, bez plików i kluczy API (ADR 0020) |
+| `GET/PUT /me/series` | serie gier rozpoznane przez klienta w IGDB i poprawki konta (7-7) |
 | `GET /media/{sha256}?v=` | grafiki niezmienne (`immutable`), wariant `MediaVariant` (C-16) |
 | `GET /packages/{pkg}/index` | bieżący EsIndex (ETag) |
 | `GET /manifests/{sha256}` | EsManifest (niezmienny), tylko z wersji `current`/`retiring` |

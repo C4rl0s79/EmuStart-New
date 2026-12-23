@@ -671,6 +671,57 @@ paths:
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
 
+  /me/series:
+    get:
+      operationId: getSeries
+      tags: [media]
+      summary: Zmiany serii gier (7-7)
+      description: |
+        Serie rozpoznaje klient w IGDB kluczem gracza; serwer trzyma tylko wynik. Poprawka konta (`manual`) jest ważniejsza od
+        wspólnego wyniku automatycznego. Odpowiedź ma ≤ 500 zmian od najstarszej; `more` = pytać dalej z `since` równym `rev`.
+      x-es-requires: {auth: bearer}
+      x-es-errors: [unauthorized, bad_request, validation_failed, rate_limited]
+      parameters:
+        - name: since
+          in: query
+          required: false
+          schema: {type: integer, format: int64, minimum: 0, default: 0}
+      responses:
+        '200':
+          description: OK
+          headers:
+            Cache-Control: {$ref: '#/components/headers/CacheControlNoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GameSeriesPage'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+    put:
+      operationId: putSeries
+      tags: [media]
+      summary: Zapis serii gier (paczka)
+      description: >-
+        `manual` = poprawka konta, inaczej wynik wspólny. Bez `series` wpis jest cofany. Gra, której serwer nie zna, jest pomijana.
+      x-es-requires: {auth: bearer}
+      x-es-max-body: 262144
+      x-es-errors: [unauthorized, bad_request, validation_failed, limit_exceeded, rate_limited]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/GameSeriesReport'}
+      responses:
+        '204': {description: Zapisano.}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
   /me/media-plan:
     get:
       operationId: getMediaPlan
@@ -2411,6 +2462,38 @@ components:
           minItems: 1
           maxItems: 500
           items: {$ref: '#/components/schemas/ArtChoice'}
+    GameSeries:
+      type: object
+      required: [game_id, group, order, manual]
+      additionalProperties: false
+      description: Brak series = wpis cofnięty; pusty napis = gra bez serii.
+      properties:
+        game_id: {$ref: '#/components/schemas/GameKey'}
+        series: {type: string, maxLength: 256}
+        group: {type: string, maxLength: 256, description: 'Franczyza; tylko opisuje grupę serii.'}
+        order: {type: integer, format: int64, minimum: -100000000000, maximum: 100000000000, description: 'Premiera w sekundach UTC; remake i port mają datę oryginału, 0 = nieznana.'}
+        manual: {type: boolean}
+    GameSeriesPage:
+      type: object
+      required: [items, rev, more]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 500
+          items: {$ref: '#/components/schemas/GameSeries'}
+        rev: {type: integer, format: int64, minimum: 0}
+        more: {type: boolean}
+    GameSeriesReport:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items: {$ref: '#/components/schemas/GameSeries'}
     MediaPlanPage:
       type: object
       required: [items, next_cursor]
