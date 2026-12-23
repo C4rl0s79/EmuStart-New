@@ -54,7 +54,8 @@ constexpr float kQuality = 90.0F;
 // Animacje: większe pliki, ale mniejsze płótno (dwa płótna RGBA dekodera i kodera w limicie pamięci procesu).
 constexpr std::size_t kMaxAnimInput = std::size_t{64} << 20U;
 constexpr std::uint64_t kMaxAnimCanvas = std::uint64_t{16} << 20U;
-constexpr std::uint64_t kMaxAnimPixels = std::uint64_t{512} << 20U;  // suma pikseli wszystkich klatek
+// Suma pikseli wszystkich klatek: 1000 klatek 1080p (tła SteamGridDB mają po 600 klatek 1920x620).
+constexpr std::uint64_t kMaxAnimPixels = std::uint64_t{2048} << 20U;
 constexpr int kMaxFrames = 1000;
 constexpr float kAnimQuality = 80.0F;
 
@@ -501,6 +502,7 @@ int decode_webp_animation(const std::vector<std::uint8_t>& in, const FrameSink& 
     if (WebPAnimDecoderOptionsInit(&opt) == 0) {
         fail("internal");
     }
+    opt.use_threads = 1;
     opt.color_mode = MODE_RGBA;
     const std::unique_ptr<WebPAnimDecoder, void (*)(WebPAnimDecoder*)> dec(WebPAnimDecoderNew(&data, &opt),
                                                                            WebPAnimDecoderDelete);
@@ -615,6 +617,7 @@ Variant encode_animation(const std::vector<std::uint8_t>& in, int orig_max) {
         fail("internal");
     }
     config.quality = kAnimQuality;
+    config.thread_level = 1;
     config.method = 2;  // setki klatek: szybkość ważniejsza od kilku procent rozmiaru
     Variant out{"orig", 0, 0, {}};
     int frames = 0;
