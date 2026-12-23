@@ -800,6 +800,9 @@ std::expected<ScanStats, std::string> scan_rom_root(
                 !e.empty() && e.size() <= 4 && name.size() > e.size() + 1) {
                 name.resize(name.size() - e.size() - 1);
             }
+            if (is_bios_name(name)) {
+                continue;  // wpis z wcześniejszego skanu znika niżej, razem z wersjami bez pliku
+            }
             std::string title = name;
             if (whd) {
                 auto [t, tags] = whd_title(name, sys.system_id == "amigawhddemos");
