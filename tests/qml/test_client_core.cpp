@@ -68,6 +68,13 @@ TEST_CASE("6b-14: bez serwera tylko zainstalowane gry, po powrocie cala bibliote
     CHECK(phase == QStringLiteral("ready"));
     CHECK(games == all);
 
+    // Połączenie od nowa: rezygnacja wraca do tego samego serwera, bez zmiany pliku urządzenia.
+    core.startEnroll();
+    CHECK(phase == QStringLiteral("enroll"));
+    core.cancelEnroll();
+    CHECK(phase == QStringLiteral("ready"));
+    CHECK(games == all);
+
     f.admin.reset();
     f.server.reset();
     REQUIRE(wait_for([&] { return phase == QStringLiteral("offline"); }));

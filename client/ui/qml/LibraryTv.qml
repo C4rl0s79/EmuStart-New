@@ -165,7 +165,7 @@ FocusScope {
             anchors.topMargin: 16 * page.u
             anchors.horizontalCenter: parent.horizontalCenter
             visible: AppState.phase === "offline"
-            text: "Brak połączenia z serwerem. Widać tylko zainstalowane gry."
+            text: "Brak połączenia z serwerem. Widać tylko zainstalowane gry." + (AppState.notice.length > 0 ? " " + AppState.notice : "")
             color: Theme.text
             font.family: Theme.bodyFont
             font.pixelSize: page.bodySize

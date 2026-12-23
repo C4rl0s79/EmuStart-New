@@ -10,6 +10,7 @@ Item {
     height: 720
 
     Component { id: settingsC; SettingsScreen { anchors.fill: parent } }
+    Component { id: enrollC; EnrollScreen { anchors.fill: parent } }
     Component { id: approvalC; DeviceApproval { anchors.fill: parent } }
     SignalSpy { id: spy }
 
@@ -46,11 +47,32 @@ Item {
             compare(AppState.settings.logoSize, "medium")
             keyClick(Qt.Key_Right)
             compare(AppState.settings.logoSize, "large")
-            keyClick(Qt.Key_Down); keyClick(Qt.Key_Down)
-            compare(page.current, 4)              // „Sprawdź teraz” = ostatnia pozycja, bez wyjścia poza listę
+            keyClick(Qt.Key_Down); keyClick(Qt.Key_Down); keyClick(Qt.Key_Down)
+            compare(page.current, 5)              // „Połącz od nowa” = ostatnia pozycja, bez wyjścia poza listę
             spy.target = page; spy.signalName = "closed"; spy.clear()
             keyClick(Qt.Key_Escape)
             compare(spy.count, 1)
+        }
+
+        function test_reconnect_opens_enroll_screen_and_back_keeps_server() {
+            var page = createTemporaryObject(settingsC, host)
+            tryVerify(function () { return page.activeFocus })
+            spy.target = page; spy.signalName = "closed"; spy.clear()
+            for (var i = 0; i < 5; ++i) keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Return)
+            compare(spy.count, 1)
+            compare(AppState.phase, "enroll")
+            verify(AppState.enrollOptional)
+            page.destroy()
+            var enroll = createTemporaryObject(enrollC, host)
+            tryVerify(function () { return enroll.linkField.activeFocus })
+            for (i = 0; i < 5; ++i) keyClick(Qt.Key_Down)
+            var back = findChild(enroll, "enrollBack")
+            verify(back.visible && back.activeFocus)
+            keyClick(Qt.Key_Return)
+            compare(AppState.phase, "loading")
+            verify(!AppState.enrollOptional)
+            AppState.setPhase("ready")
         }
 
         function test_device_approval_overlay_traps_focus_and_decides() {

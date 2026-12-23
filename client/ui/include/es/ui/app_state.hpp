@@ -34,6 +34,8 @@ class AppState : public QObject {
     Q_PROPERTY(QString phase READ phase NOTIFY phaseChanged)
     Q_PROPERTY(QString enrollError READ enrollError NOTIFY enrollErrorChanged)
     Q_PROPERTY(bool enrolling READ enrolling NOTIFY enrollingChanged)
+    // Ekran rejestracji otwarty z Ustawień: można wrócić do dotychczasowego serwera.
+    Q_PROPERTY(bool enrollOptional READ enrollOptional NOTIFY phaseChanged)
     // Gra z ekranu szczegółów (z serwera): gameId, title, description, package, state.
     Q_PROPERTY(QVariantMap game READ game NOTIFY gameChanged)
     Q_PROPERTY(bool jobActive READ jobActive NOTIFY jobChanged)
@@ -77,6 +79,7 @@ public:
     [[nodiscard]] QString phase() const { return phase_; }
     [[nodiscard]] QString enrollError() const { return enroll_error_; }
     [[nodiscard]] bool enrolling() const noexcept { return enrolling_; }
+    [[nodiscard]] bool enrollOptional() const noexcept { return enroll_optional_; }
     [[nodiscard]] QVariantMap game() const { return game_; }
     [[nodiscard]] bool jobActive() const noexcept { return job_active_; }
     [[nodiscard]] bool jobBackground() const noexcept { return job_background_; }
@@ -103,6 +106,8 @@ public:
 
     Q_INVOKABLE void enroll(const QString& link, const QString& login, const QString& password,
                             const QString& deviceName);
+    Q_INVOKABLE void startEnroll();
+    Q_INVOKABLE void cancelEnroll();
     Q_INVOKABLE void openGame(const QString& gameId);
     // `languages`: wybór gracza z `game.languages` (pierwszy = główny); pusty = domyślny.
     // `extrasSkipped` / `skipped`: ścieżki z `game.extrasFiles` odznaczone przez gracza.
@@ -151,6 +156,7 @@ private:
     QString phase_ = QStringLiteral("ready");
     QString enroll_error_;
     bool enrolling_ = false;
+    bool enroll_optional_ = false;
     QVariantMap game_;
     bool job_active_ = false;
     QString job_title_;

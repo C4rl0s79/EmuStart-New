@@ -302,16 +302,19 @@ AdminResult<void> AdminClient::import_google_client(const std::filesystem::path&
     std::string id;
     std::string secret;
     if (const auto* root = bad ? nullptr : doc.if_object()) {
-        for (const char* kind : {"installed", "web"}) {
-            const auto* v = root->if_contains(kind);
-            const auto* o = v != nullptr ? v->if_object() : nullptr;
-            const auto* i = o != nullptr ? o->if_contains("client_id") : nullptr;
-            const auto* s = o != nullptr ? o->if_contains("client_secret") : nullptr;
-            if (i != nullptr && s != nullptr && i->is_string() && s->is_string()) {
-                id = i->as_string();
-                secret = s->as_string();
-                break;
-            }
+        if (root->contains("installed")) {
+            return fail(
+                422,
+                "To klient typu „Aplikacja komputerowa”, a strona wymaga typu „Aplikacja internetowa”. "
+                "Plik zostaje bez zmian.");
+        }
+        const auto* v = root->if_contains("web");
+        const auto* o = v != nullptr ? v->if_object() : nullptr;
+        const auto* i = o != nullptr ? o->if_contains("client_id") : nullptr;
+        const auto* s = o != nullptr ? o->if_contains("client_secret") : nullptr;
+        if (i != nullptr && s != nullptr && i->is_string() && s->is_string()) {
+            id = i->as_string();
+            secret = s->as_string();
         }
     }
     if (id.empty() || secret.empty()) {

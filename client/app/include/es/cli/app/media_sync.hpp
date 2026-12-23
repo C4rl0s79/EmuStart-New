@@ -28,6 +28,8 @@ public:
         : session_(&session), db_(&db), dir_(std::move(dir)) {}
 
     struct Batch {
+        std::size_t done = 0;        // pozycje obsłużone od początku porcji, razem z pominiętymi
+        bool limited = false;        // serwer odmówił (429): reszta porcji później
         std::size_t reported = 0;    // pozycje zapisane i zgłoszone (nowe pliki i już obecne)
         std::size_t downloaded = 0;  // nowe pliki
     };
@@ -36,7 +38,8 @@ public:
     [[nodiscard]] ClientResult<std::vector<api::MediaPlanItem>> plan();
     // `DELETE /devices/me/media`: serwer zapomina, co urządzenie ma (następny plan = wszystkie grafiki).
     [[nodiscard]] ClientResult<void> forget();
-    // Pobranie, zapis i raport części planu (porcje dla wątku z pętlą zdarzeń).
+    // Pobranie, zapis i raport części planu (porcje dla wątku z pętlą zdarzeń). Limit serwera (`limited`)
+    // kończy porcję przed odrzuconą pozycją.
     [[nodiscard]] ClientResult<Batch> fetch(std::span<const api::MediaPlanItem> items);
     // Całość: `plan` + `fetch` w rundach; liczba nowych plików. Pozycja bez wariantu albo ze złym hashem jest
     // pomijana (runda bez zgłoszeń kończy synchronizację); błąd sieci albo bazy przerywa, następne wywołanie

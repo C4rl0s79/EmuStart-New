@@ -54,6 +54,7 @@ void AppState::setNotice(const QString& notice) {
 void AppState::setPhase(const QString& phase) {
     if (phase != phase_) {
         phase_ = phase;
+        enroll_optional_ = enroll_optional_ && phase == QStringLiteral("enroll");
         emit phaseChanged();
     }
 }
@@ -129,6 +130,19 @@ void AppState::enroll(const QString& link, const QString& login, const QString& 
     emit enrollErrorChanged();
     emit enrollingChanged();
     post([c = core_, link, login, password, deviceName] { c->enroll(link, login, password, deviceName); });
+}
+
+void AppState::startEnroll() {
+    enroll_error_.clear();
+    emit enrollErrorChanged();
+    enroll_optional_ = true;
+    setPhase(QStringLiteral("enroll"));
+    post([c = core_] { c->startEnroll(); });
+}
+
+void AppState::cancelEnroll() {
+    setPhase(QStringLiteral("loading"));
+    post([c = core_] { c->cancelEnroll(); });
 }
 
 void AppState::openGame(const QString& gameId) {

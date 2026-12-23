@@ -62,6 +62,7 @@ QString describe(const app::ClientError& e) {
 }
 
 constexpr auto kReconnectMax = std::chrono::minutes(5);
+const QString kRevoked = QStringLiteral("Urządzenie zostało unieważnione. Zarejestruj je ponownie.");
 
 }  // namespace
 
@@ -189,7 +190,12 @@ void ClientCore::openSession() {
     (void)installer_->recover();  // dziennik aktualizacji po awarii
     auto synced = sync_->sync();
     if (!synced) {
-        emit phaseChanged(QStringLiteral("offline"), describe(synced.error()));
+        emit phaseChanged(QStringLiteral("offline"),
+                          synced.error().code == app::ClientErrc::pin_mismatch
+                              ? QStringLiteral("To inny serwer niż ten, z którym połączono ten komputer. "
+                                               "Jeśli serwer został zmieniony, otwórz Ustawienia i wybierz "
+                                               "POŁĄCZ Z SERWEREM OD NOWA.")
+                              : describe(synced.error()));
     } else {
         emit phaseChanged(QStringLiteral("ready"), {});
     }
@@ -388,13 +394,20 @@ void ClientCore::mediaSlice() {
         finish(false, describe(batch.error()));
         return;
     }
-    media_pos_ += n;
-    media_done_ += n;
+    media_pos_ += batch->done;
+    media_done_ += batch->done;
     media_reported_ += batch->reported;
     media_downloaded_ += batch->downloaded;
     const std::size_t total = media_done_ + (media_queue_.size() - media_pos_);
     emit jobProgress(title, static_cast<double>(media_done_), static_cast<double>(total),
                      QStringLiteral("items"), true);
+    if (batch->limited) {
+        if (batch->downloaded > 0) {
+            publishLibrary(true);  // pobrane okładki widać od razu, nie dopiero po całości
+        }
+        QTimer::singleShot(std::chrono::seconds(5), this, &ClientCore::mediaSlice);
+        return;
+    }
     if (media_pos_ < media_queue_.size()) {
         QTimer::singleShot(0, this, &ClientCore::mediaSlice);
         return;
@@ -559,21 +572,20 @@ void ClientCore::pumpEvents() {
                 revoked = !fresh && fresh.error().code == app::ClientErrc::rejected;
             }
             if (revoked) {
-                endSession();
+                endSession(kRevoked);
             }
             break;
         }
         if (*r == app::EventsState::revoked) {
-            endSession();
+            endSession(kRevoked);
             break;
         }
     }
     publishLibrary();
 }
 
-// Urządzenie unieważnione: koniec pracy z serwerem do ponownej rejestracji (timery stoją, bez zapytań
-// z unieważnionym tokenem).
-void ClientCore::endSession() {
+// Koniec pracy z serwerem do ponownej rejestracji (timery stoją, bez zapytań starym tokenem).
+void ClientCore::endSession(const QString& message) {
     events_.reset();
     media_running_ = false;  // porcja grafik w kolejce kończy się bez pobierania
     media_queue_.clear();
@@ -581,8 +593,19 @@ void ClientCore::endSession() {
     pump_->stop();
     hourly_->stop();
     pending_->stop();
-    emit phaseChanged(QStringLiteral("enroll"),
-                      QStringLiteral("Urządzenie zostało unieważnione. Zarejestruj je ponownie."));
+    emit phaseChanged(QStringLiteral("enroll"), message);
+}
+
+void ClientCore::startEnroll() {
+    if (session_) {
+        endSession({});
+    }
+}
+
+void ClientCore::cancelEnroll() {
+    if (session_) {
+        openSession();
+    }
 }
 
 void ClientCore::enroll(const QString& link, const QString& login, const QString& password,

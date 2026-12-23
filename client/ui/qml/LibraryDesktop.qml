@@ -92,7 +92,7 @@ FocusScope {
             width: parent.width - 48
             height: visible ? implicitHeight : 0
             visible: AppState.phase === "offline"
-            text: "Brak połączenia z serwerem. Widać tylko zainstalowane gry."
+            text: "Brak połączenia z serwerem. Widać tylko zainstalowane gry." + (AppState.notice.length > 0 ? " " + AppState.notice : "")
             wrapMode: Text.WordWrap
             color: Theme.text
             font.family: Theme.bodyFont
