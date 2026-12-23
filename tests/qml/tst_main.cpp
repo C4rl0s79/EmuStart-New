@@ -142,6 +142,24 @@ public:
         }
         es::ui::AppState::instance()->setLibrary(std::move(games));
     }
+    // Świat „Kraina” z dwiema seriami (30 gier GOG po połowie), osobna seria SNES, dwie kolekcje.
+    Q_INVOKABLE void showGroups(bool on) {
+        using Names = std::vector<std::string>;
+        auto groups = std::make_shared<es::ui::LibraryGroups>();
+        for (const es::api::LibraryItem& g : on ? sample_library() : std::vector<es::api::LibraryItem>()) {
+            const int n = std::stoi(g.title.substr(g.title.size() - 2));
+            if (g.source == es::api::GameSource::gog) {
+                groups->series.push_back(
+                    {g.id, Names{n <= 15 ? "Saga Lasu" : "Saga Morza"}, {"Kraina"}, 1'000'000 - n, false});
+            } else if (g.system_id == "snes" && n <= 3) {
+                groups->series.push_back({g.id, Names{"Gra SNES"}, {}, 0, false});
+            }
+            if (n == 1) {
+                groups->collections.push_back({"Na wieczór", g.id, true});
+            }
+        }
+        es::ui::AppState::instance()->setGroups(std::move(groups));
+    }
     // Zrzut do obejrzenia: tylko gdy ustawiono ES_QML_SHOTS.
     Q_INVOKABLE QString shotDir() const { return qEnvironmentVariable("ES_QML_SHOTS"); }
 public slots:

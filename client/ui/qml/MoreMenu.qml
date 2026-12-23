@@ -8,14 +8,36 @@ FocusScope {
     property string title: "WIĘCEJ"
     property real size: 24
     property alias current: list.currentIndex
+    property string placeholder: ""  // niepusty = na dole pole na własną nazwę
     signal chosen(string key)
+    signal typed(string text)
     signal closed()
 
-    Component.onCompleted: forceActiveFocus()
+    function toField() { if (placeholder !== "") field.forceActiveFocus() }
+    Component.onCompleted: {
+        forceActiveFocus()
+        if (items.length === 0) toField()
+    }
     Keys.onPressed: (event) => {
+        if (field.activeFocus) {
+            switch (Input.action(event)) {
+            case "up": if (list.count > 0) { field.focus = false; menu.forceActiveFocus() } break
+            case "accept":
+                if (field.text.trim() !== "") { menu.typed(field.text.trim()); field.text = "" }
+                break
+            case "back": if (event.key === Qt.Key_Escape) menu.closed(); break
+            }
+            event.accepted = true
+            return
+        }
         switch (Input.action(event)) {
         case "up": list.currentIndex = Math.max(0, list.currentIndex - 1); break
-        case "down": list.currentIndex = Math.min(list.count - 1, list.currentIndex + 1); break
+        case "down":
+            if (list.currentIndex >= list.count - 1) menu.toField()
+            else list.currentIndex += 1
+            break
+        case "prev": list.currentIndex = Math.max(0, list.currentIndex - 10); break
+        case "next": list.currentIndex = Math.min(list.count - 1, list.currentIndex + 10); break
         case "accept": if (list.count > 0) menu.chosen(items[list.currentIndex].key); break
         case "back": case "left": case "options": menu.closed(); break
         }
@@ -49,11 +71,23 @@ FocusScope {
             width: parent.width - 2 * x
             anchors.top: heading.bottom
             anchors.topMargin: menu.size
+            anchors.bottom: field.visible ? field.top : hints.top
+            anchors.bottomMargin: menu.size
+            size: menu.size
+            active: !field.activeFocus
+            items: menu.items
+            onActivated: (index) => menu.chosen(menu.items[index].key)
+        }
+        FormField {
+            id: field
+            objectName: "moreField"
+            visible: menu.placeholder !== ""
+            x: heading.x
+            width: parent.width - 2 * x
             anchors.bottom: hints.top
             anchors.bottomMargin: menu.size
             size: menu.size
-            items: menu.items
-            onActivated: (index) => menu.chosen(menu.items[index].key)
+            placeholder: menu.placeholder
         }
         HintsBar {
             id: hints

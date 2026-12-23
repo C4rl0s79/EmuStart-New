@@ -25,6 +25,7 @@ FocusScope {
     signal chooseArt(string kind, bool animated, string ref)
     property bool artOpen: false
     property bool moreOpen: false
+    property string grouping: ""  // collections / series
     property string picking: ""  // version / emulator / systemEmulator
 
     readonly property real u: AppState.tv ? height / 1080 : 1
@@ -175,6 +176,8 @@ FocusScope {
             add("Gra", "extras", "Extras", (extras === "installed" ? extrasDefault().length + " z " : "") + extrasFiles.length, true)
         if (idle && pkgState !== "installing" && extras === "installed")
             add("Gra", "extras_open", "Otwórz folder extras")
+        add("Gra", "collections", "Kolekcje", "", true)
+        add("Gra", "series", "Seria", "", true)
         add("Wygląd", "art", "Zmień grafiki", "", true)
         if (idle && installed)
             add("Dysk", "uninstall", "Odinstaluj", "", true)
@@ -187,6 +190,7 @@ FocusScope {
         if (key === "repair") repair()
         else if (key === "extras_open") Qt.openUrlExternally(view.extrasUrl)
         else if (key === "art") artOpen = true
+        else if (key === "collections" || key === "series") grouping = key
         else if (key === "version" || key === "emulator" || key === "systemEmulator") picking = key
         else openDialog(key === "uninstall" || key === "remove_extras" ? "remove" : key)
     }
@@ -196,7 +200,7 @@ FocusScope {
                 more: moreButton, close: closeButton}[name]
     }
     function focusFirst() {
-        if (dialogKind === "" && !artOpen && !moreOpen && picking === "")
+        if (dialogKind === "" && !artOpen && !moreOpen && picking === "" && grouping === "")
             buttonFor(actions[0]).forceActiveFocus()
     }
     onActionsChanged: focusFirst()
@@ -447,6 +451,57 @@ FocusScope {
             onClosed: page.moreOpen = false
         }
         onLoaded: item.forceActiveFocus()
+        onActiveChanged: if (!active) page.focusFirst()
+    }
+
+    // Kolekcje: naciśnięcie dodaje albo usuwa grę, lista zostaje otwarta. Seria: jedno naciśnięcie wybiera i zamyka.
+    Loader {
+        anchors.fill: parent
+        active: page.grouping !== ""
+        focus: active
+        sourceComponent: MoreMenu {
+            id: groupMenu
+            readonly property bool collections: page.grouping === "collections"
+            readonly property string gameId: page.game ? page.game.gameId : ""
+            objectName: "groupMenu"
+            title: collections ? "KOLEKCJE" : "SERIA"
+            size: page.bodySize
+            placeholder: collections ? "Nowa kolekcja" : "Inna seria"
+            function refresh() {
+                var row = current
+                var lib = AppState.library
+                if (collections) {
+                    items = lib.collectionChoices(gameId).map(function (c) { return {key: c.key, label: c.label, value: c.on ? "✓" : ""} })
+                } else {
+                    var mode = lib.seriesMode(gameId)
+                    items = [{key: "auto", label: "Automatycznie", value: mode === "auto" ? "✓" : ""},
+                             {key: "none", label: "Bez serii", value: mode === "none" ? "✓" : ""}]
+                        .concat(lib.seriesChoices(gameId).map(function (c) { return {key: "own:" + c.key, label: c.label, value: c.on ? "✓" : ""} }))
+                }
+                current = Math.max(0, Math.min(row, items.length - 1))
+            }
+            onChosen: (key) => {
+                if (collections) {
+                    AppState.setCollection(gameId, key, items[current].value === "")
+                    return
+                }
+                page.grouping = ""
+                if (key.indexOf("own:") === 0) AppState.setSeries(gameId, "own", key.substring(4))
+                else AppState.setSeries(gameId, key)
+            }
+            onTyped: (text) => {
+                if (collections) {
+                    AppState.setCollection(gameId, text, true)
+                } else {
+                    page.grouping = ""
+                    AppState.setSeries(gameId, "own", text)
+                }
+            }
+            onClosed: page.grouping = ""
+            Component.onCompleted: { refresh(); if (items.length === 0) toField() }
+            Connections { target: AppState; function onGroupsChanged() { groupMenu.refresh() } }
+        }
+        onLoaded: if (!item.activeFocus) item.forceActiveFocus()
         onActiveChanged: if (!active) page.focusFirst()
     }
 

@@ -15,8 +15,19 @@ FocusScope {
     readonly property alias searchField: search
     property bool filterOpen: false
 
+    function show(row) {
+        grid.currentIndex = row
+        grid.positionViewAtIndex(row, GridView.Contain)
+    }
+    function leaveGroup() {
+        var row = AppState.library.leave()
+        if (row >= 0) page.show(row)
+        return row >= 0
+    }
     function open(row) {
-        if (row >= 0 && row < AppState.library.count)
+        if (AppState.library.enter(row))  // seria albo kolekcja
+            page.show(0)
+        else if (row >= 0 && row < AppState.library.count)
             page.opened(AppState.library.get(row))
     }
 
@@ -41,8 +52,7 @@ FocusScope {
             var row = AppState.library.rowOf(restoreGameId)
             if (row >= 0)
             {
-                grid.currentIndex = row
-                grid.positionViewAtIndex(row, GridView.Contain)  // 5c-36: przywrócona gra widoczna
+                page.show(row)  // 5c-36: przywrócona gra widoczna
             }
         }
         grid.forceActiveFocus()
@@ -250,11 +260,30 @@ FocusScope {
         textFormat: Text.PlainText
     }
 
+    // Otwarta seria albo kolekcja; kliknięcie albo Esc = poziom wyżej.
+    Text {
+        id: crumbs
+        objectName: "crumbs"
+        anchors.left: searchBox.left
+        anchors.right: filterButton.right
+        anchors.top: searchBox.bottom
+        anchors.topMargin: visible ? 12 : 0
+        height: visible ? implicitHeight : 0
+        visible: AppState.library.crumbs !== ""
+        text: "‹  " + AppState.library.crumbs
+        elide: Text.ElideLeft
+        color: Theme.accentPixel
+        font.family: Theme.bodyFont
+        font.pixelSize: 18
+        textFormat: Text.PlainText
+        MouseArea { anchors.fill: parent; enabled: !AppState.tv; onClicked: { page.leaveGroup(); grid.forceActiveFocus() } }
+    }
+
     GridView {
         id: grid
         anchors.left: side.right
         anchors.right: parent.right
-        anchors.top: searchBox.bottom
+        anchors.top: crumbs.bottom
         anchors.bottom: jobs.top
         anchors.margins: 16
         clip: true
@@ -305,6 +334,7 @@ FocusScope {
                 break
             case "down": moveCurrentIndexDown(); break
             case "accept": page.open(currentIndex); break
+            case "back": if (!page.leaveGroup()) return; break
             default: return
             }
             event.accepted = true

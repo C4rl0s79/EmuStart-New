@@ -1,5 +1,6 @@
 #include "es/ui/client_core.hpp"
 
+#include "es/cli/app/collections.hpp"
 #include "es/cli/app/enrollment.hpp"
 #include "es/cli/infra/client_db.hpp"
 #include "es/cli/infra/device_file.hpp"
@@ -72,6 +73,7 @@ ClientCore::ClientCore(QObject* parent, std::chrono::milliseconds reconnect)
     : QObject(parent), reconnect_base_(reconnect), reconnect_(reconnect) {
     qRegisterMetaType<LibraryItems>();
     qRegisterMetaType<LibraryArtPtr>();
+    qRegisterMetaType<LibraryGroupsPtr>();
 }
 
 ClientCore::~ClientCore() {
@@ -117,6 +119,7 @@ void ClientCore::start(const QString& root) {
     }
     publishSettings();
     publishArtSources();
+    publishGroups();
     publishLibrary();
     art_timer_ = new QTimer(this);  // NOLINT(cppcoreguidelines-owning-memory): rodzicem jest ten obiekt
     art_timer_->setSingleShot(true);
@@ -721,6 +724,78 @@ void ClientCore::artFailed(const std::string& message) {
         << QDateTime::currentDateTime().toString(Qt::ISODate).toStdString() << ' ' << message << '\n';
 }
 
+void ClientCore::publishGroups() {
+    auto series = app::load_series(*db_);
+    auto collections = app::load_collections(*db_);
+    if (series && collections) {
+        emit groupsLoaded(std::make_shared<const LibraryGroups>(
+            LibraryGroups{std::move(*series), std::move(*collections)}));
+    }
+}
+
+void ClientCore::syncCollections() {
+    if (!session_ || !online_) {
+        return;  // zmiany czekają w bazie
+    }
+    const auto changed = app::sync_collections(*session_, *db_);
+    if (!changed) {
+        artFailed(changed.error().message);
+    } else if (*changed) {
+        publishGroups();
+    }
+}
+
+void ClientCore::setCollection(const QString& gameId, const QString& name, bool member) {
+    const auto known = app::load_collections(*db_);
+    if (!known) {
+        emit jobFinished(false, describe(known.error()));
+        return;
+    }
+    // Ta sama nazwa inną wielkością liter to ta sama kolekcja: dopisanie używa znanej pisowni, usunięcie
+    // obejmuje wszystkie.
+    std::string spelling = utf8(name.simplified());
+    std::set<std::string> gone;
+    for (const api::CollectionEntry& c : *known) {
+        if (qs(c.name).toCaseFolded() == name.simplified().toCaseFolded()) {
+            spelling = c.name;
+            if (c.game == utf8(gameId)) {
+                gone.insert(c.name);
+            }
+        }
+    }
+    if (member) {
+        gone = {spelling};
+    }
+    for (const std::string& n : gone) {
+        if (const auto r = app::set_collection(*db_, {n, utf8(gameId), member}); !r) {
+            emit jobFinished(false,
+                             QStringLiteral("Nie da się zapisać kolekcji: %1").arg(describe(r.error())));
+            return;
+        }
+    }
+    publishGroups();
+    syncCollections();
+}
+
+void ClientCore::setSeries(const QString& gameId, const QString& mode, const QString& name) {
+    std::optional<std::vector<std::string>> series;
+    if (mode == QStringLiteral("own")) {
+        series = {utf8(name.simplified())};
+        if (!api::valid_collection_name(series->front())) {
+            return;
+        }
+    } else if (mode == QStringLiteral("none")) {
+        series.emplace();
+    }
+    if (const auto r = app::set_series(*db_, utf8(gameId), series); !r) {
+        emit jobFinished(false, describe(r.error()));
+        return;
+    }
+    publishGroups();
+    series_due_ = true;  // rozpoznawanie w toku wyśle poprawkę przy najbliższym zapisie
+    syncArt();
+}
+
 void ClientCore::syncArt() {
     if (session_ && !art_timer_->isActive()) {
         series_due_ = true;
@@ -768,6 +843,8 @@ bool ClientCore::startSeries() {
     if (!work) {
         artFailed(work.error().message);
     }
+    syncCollections();
+    publishGroups();  // `begin` odbiera też serie z innych urządzeń
     if (!work || !*work) {
         series_.reset();
         return false;
@@ -793,6 +870,8 @@ bool ClientCore::seriesSlice() {
             go_on = saved.has_value();
             if (!saved) {
                 artFailed(saved.error().message);
+            } else {
+                publishGroups();
             }
         } else if (found.error().why == app::ArtFail::Why::rejected) {
             go_on = false;

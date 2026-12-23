@@ -78,7 +78,7 @@ art_choice(rev INTEGER PK AUTOINCREMENT, user_id NOT NULL,      -- 0 = wspólny 
            target TEXT NOT NULL,                            -- klucz gry albo sys:<id>
            kind TEXT, animated INTEGER, provider TEXT NULL, -- ArtProvider; NULL = wybór cofnięty
            ref TEXT NOT NULL, UNIQUE(target, kind, animated, user_id))   -- 7-3, ADR 0020
-user_collections(rev INTEGER PK AUTOINCREMENT, user_id REFERENCES users ON DELETE CASCADE,
+user_collections(rev INTEGER PK AUTOINCREMENT, user_id → users ON DELETE CASCADE,
                  name TEXT, game TEXT, member INTEGER,          -- member 0 = gra usunięta z kolekcji, żeby inne urządzenia to odebrały
                  UNIQUE(user_id, name, game))                   -- 7-7b, migracja 27
 game_series(rev INTEGER PK AUTOINCREMENT, user_id NOT NULL,     -- 0 = wspólny wynik automatyczny; usuwa wyzwalacz users_delete_series

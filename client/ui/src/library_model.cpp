@@ -4,7 +4,9 @@
 
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <map>
+#include <set>
 #include <utility>
 
 namespace es::ui {
@@ -115,11 +117,30 @@ QString decade_key(const api::LibraryItem& g) {
     return g.year ? QString::number(*g.year / 10 * 10) : QString();
 }
 
+constexpr QLatin1StringView kGroups{"grp:"};
+constexpr QLatin1StringView kSeriesKey{"grp:series"};
+constexpr QLatin1StringView kCollectionsKey{"grp:collections"};
+
+// 1 gra, 2 gry, 5 gier, 12 gier, 22 gry.
+QString games_text(std::size_t n) {
+    const auto last = n % 10;
+    const bool few = last >= 2 && last <= 4 && (n % 100 < 12 || n % 100 > 14);
+    return QString::number(n) + (n == 1 ? QStringLiteral(" gra")
+                                 : few  ? QStringLiteral(" gry")
+                                        : QStringLiteral(" gier"));
+}
+
+QString folded(const std::string& name) {
+    return qs(name).toCaseFolded();
+}
+
 }  // namespace
 
 LibraryModel::LibraryModel(QObject* parent) : QAbstractListModel(parent) {}
 
 void LibraryModel::setItems(std::vector<api::LibraryItem> items) {
+    // Ta sama lista gier (np. po pobraniu okładki): drzewa grup zostają.
+    const bool same = std::ranges::equal(items, items_, {}, &api::LibraryItem::id, &api::LibraryItem::id);
     beginResetModel();
     items_ = std::move(items);
     genres_.assign(items_.size(), {});
@@ -130,9 +151,138 @@ void LibraryModel::setItems(std::vector<api::LibraryItem> items) {
             }
         }
     }
+    tiles_.clear();
     visible_.clear();
+    if (!same) {
+        buildTrees();
+    }
     endResetModel();
     rebuild();
+}
+
+void LibraryModel::buildTrees() {
+    series_.build_series(items_, groups_->series);
+    collections_.build_collections(items_, groups_->collections);
+    members_.clear();
+}
+
+void LibraryModel::setGroups(std::shared_ptr<const LibraryGroups> groups) {
+    groups_ = std::move(groups);
+    buildTrees();
+    if (tree() != nullptr) {
+        rebuild(true);
+    }
+}
+
+const GroupTree* LibraryModel::tree() const {
+    return filter_ == kSeriesKey ? &series_ : filter_ == kCollectionsKey ? &collections_ : nullptr;
+}
+
+int LibraryModel::groupCount(const QString& key) const {
+    const GroupTree& t = key == kSeriesKey ? series_ : collections_;
+    return static_cast<int>(
+        t.level({}, {.shown =
+                         [this](int i) {
+                             const api::LibraryItem& g = items_[static_cast<std::size_t>(i)];
+                             return !hidden_.contains(item_key(g)) && !has_flag(g, hidden_flags_);
+                         },
+                     .found = [](int) { return true; },
+                     .named = [](const std::string&) { return false; }})
+            .tiles.size());
+}
+
+bool LibraryModel::enter(int row) {
+    if (row < 0 || std::cmp_greater_equal(row, tiles_.size())) {
+        return false;
+    }
+    stack_.push_back(GroupTree::Path(tiles_[static_cast<std::size_t>(row)].path));
+    rebuild();
+    emit crumbsChanged();
+    return true;
+}
+
+int LibraryModel::leave() {
+    if (stack_.empty()) {
+        return -1;
+    }
+    const GroupTree::Path left = std::move(stack_.back());
+    stack_.pop_back();
+    rebuild();
+    emit crumbsChanged();
+    const auto it = std::ranges::find(tiles_, left, &GroupTree::Tile::path);
+    return it != tiles_.end() ? static_cast<int>(it - tiles_.begin()) : 0;
+}
+
+QString LibraryModel::crumbs() const {
+    QStringList names;
+    for (const GroupTree::Path& p : stack_) {
+        names.append(qs(p.back()));
+    }
+    return names.join(QStringLiteral(" › "));
+}
+
+QVariantList LibraryModel::collectionChoices(const QString& gameId) const {
+    const std::string id = gameId.toStdString();
+    std::map<QString, std::pair<QString, bool>> found;
+    for (const api::CollectionEntry& c : groups_->collections) {
+        if (c.member) {
+            auto& [name, on] = found.try_emplace(folded(c.name), qs(c.name), false).first->second;
+            on = on || c.game == id;
+        }
+    }
+    QVariantList out;
+    for (const auto& [key, v] : found) {
+        out.append(QVariantMap{{QStringLiteral("key"), v.first},
+                               {QStringLiteral("label"), v.first},
+                               {QStringLiteral("on"), v.second}});
+    }
+    return out;
+}
+
+QVariantList LibraryModel::seriesChoices(const QString& gameId) const {
+    const std::string id = gameId.toStdString();
+    const auto game = std::ranges::find(items_, id, &api::LibraryItem::id);
+    const QString title = game != items_.end() ? qs(game->title).toCaseFolded() : QString();
+    std::map<QString, std::pair<QString, bool>> found;
+    for (const api::GameSeries& s : groups_->series) {
+        if (s.series && !s.target.starts_with("series:")) {
+            for (const std::string& name : *s.series) {
+                auto& [label, on] = found.try_emplace(folded(name), qs(name), false).first->second;
+                on = on || s.target == id;
+            }
+        }
+    }
+    struct Choice {
+        int rank;
+        QString name;
+        bool on;
+    };
+    std::vector<Choice> rows;
+    rows.reserve(found.size());
+    for (const auto& [key, v] : found) {
+        // Podobna: pierwsze słowo nazwy (co najmniej 3 litery) jest osobnym słowem w tytule.
+        const QString word = key.section(QLatin1Char(' '), 0, 0);
+        const bool like = word.size() >= 3 && (QLatin1Char(' ') + title + QLatin1Char(' '))
+                                                  .contains(QLatin1Char(' ') + word + QLatin1Char(' '));
+        rows.push_back({v.second ? 0 : like ? 1 : 2, v.first, v.second});
+    }
+    std::ranges::sort(rows, [](const Choice& a, const Choice& b) {
+        return a.rank != b.rank ? a.rank < b.rank : QString::localeAwareCompare(a.name, b.name) < 0;
+    });
+    QVariantList out;
+    for (const Choice& c : rows) {
+        out.append(QVariantMap{{QStringLiteral("key"), c.name},
+                               {QStringLiteral("label"), c.name},
+                               {QStringLiteral("on"), c.on}});
+    }
+    return out;
+}
+
+QString LibraryModel::seriesMode(const QString& gameId) const {
+    const auto it = std::ranges::find(groups_->series, gameId.toStdString(), &api::GameSeries::target);
+    return it == groups_->series.end() || !it->manual ? QStringLiteral("auto")
+           : it->series && it->series->empty()        ? QStringLiteral("none")
+                                                      : QStringLiteral("own");
 }
 
 bool LibraryModel::passes(std::size_t i, const QString& skip) const {
@@ -142,7 +292,11 @@ bool LibraryModel::passes(std::size_t i, const QString& skip) const {
         (show_ == QStringLiteral("missing") && installed_.contains(qs(g.id)))) {
         return false;
     }
-    if (!filter_.isEmpty() && filter_ != source_key(g) && filter_ != system_key(g)) {
+    if (tree() != nullptr) {
+        if (skip != QStringLiteral("search") && i < members_.size() && members_[i] == 0) {
+            return false;
+        }
+    } else if (!filter_.isEmpty() && filter_ != source_key(g) && filter_ != system_key(g)) {
         return false;
     }
     if (!genre_.isEmpty() && skip != QStringLiteral("genre") && !genres_[i].contains(genre_)) {
@@ -155,30 +309,131 @@ bool LibraryModel::passes(std::size_t i, const QString& skip) const {
         g.players.value_or(0) < players_.toInt()) {
         return false;
     }
-    const QString needle = search_.trimmed();
+    const QString needle = skip == QStringLiteral("search") ? QString() : search_.trimmed();
     return needle.isEmpty() || qs(g.title).contains(needle, Qt::CaseInsensitive);
 }
 
-void LibraryModel::rebuild() {
+void LibraryModel::rebuild(bool keep) {
     const int before = count();
-    beginResetModel();
-    visible_.clear();
-    for (std::size_t i = 0; i < items_.size(); ++i) {
-        if (passes(i)) {
-            visible_.push_back(static_cast<int>(i));
+    const std::size_t depth = stack_.size();
+    std::vector<int> rows;
+    std::vector<GroupTree::Tile> tiles;
+    members_.clear();
+    if (const GroupTree* t = tree(); t != nullptr) {
+        while (!stack_.empty() && !t->has(stack_.back())) {
+            stack_.pop_back();  // grupa zniknęła, np. po zmianie serii na innym urządzeniu
         }
+        const QString needle = search_.trimmed();
+        std::vector<char> known(items_.size(), 2);  // gra bywa w kilku grupach, filtr liczony raz
+        auto level = t->level(
+            path(), {.shown =
+                         [&](int i) {
+                             char& k = known[static_cast<std::size_t>(i)];
+                             if (k == 2) {
+                                 k = passes(static_cast<std::size_t>(i), QStringLiteral("search")) ? 1 : 0;
+                             }
+                             return k == 1;
+                         },
+                     .found =
+                         [&](int i) {
+                             return needle.isEmpty() || qs(items_[static_cast<std::size_t>(i)].title)
+                                                            .contains(needle, Qt::CaseInsensitive);
+                         },
+                     .named =
+                         [&](const std::string& name) {
+                             return !needle.isEmpty() && qs(name).contains(needle, Qt::CaseInsensitive);
+                         }});
+        rows = std::move(level.games);
+        tiles = std::move(level.tiles);
+        std::ranges::sort(tiles, [](const GroupTree::Tile& a, const GroupTree::Tile& b) {
+            return QString::localeAwareCompare(qs(a.path.back()), qs(b.path.back())) < 0;
+        });
+        members_.assign(items_.size(), 0);
+        for (const int i : t->games(path())) {
+            members_[static_cast<std::size_t>(i)] = 1;
+        }
+    } else {
+        stack_.clear();
+        for (std::size_t i = 0; i < items_.size(); ++i) {
+            if (passes(i)) {
+                rows.push_back(static_cast<int>(i));
+            }
+        }
+    }
+    sortVisible(rows);
+    if (!keep || rows != visible_ || tiles != tiles_) {
+        beginResetModel();
+        visible_ = std::move(rows);
+        tiles_ = std::move(tiles);
+        endResetModel();
+    }
+    if (count() != before) {
+        emit countChanged();
+    }
+    if (stack_.size() != depth) {
+        emit crumbsChanged();
+    }
+}
+
+void LibraryModel::sortVisible(std::vector<int>& rows) const {
+    if (filter_ == kSeriesKey) {  // zawsze od najstarszej, bez daty na końcu
+        std::ranges::stable_sort(rows, {}, [&](int i) {
+            const std::int64_t released = series_.released(i);
+            const auto& year = items_[static_cast<std::size_t>(i)].year;
+            constexpr std::int64_t kYear = 31'556'952;
+            return released != 0 ? released
+                   : year        ? (std::int64_t{*year} - 1970) * kYear
+                                 : std::numeric_limits<std::int64_t>::max();
+        });
+        return;
     }
     if (sort_ == QStringLiteral("new") || sort_ == QStringLiteral("old")) {
         const bool newest = sort_ == QStringLiteral("new");
         // Bez roku zawsze na końcu; w tym samym roku zostaje kolejność tytułów.
-        std::ranges::stable_sort(visible_, {}, [&](int i) {
+        std::ranges::stable_sort(rows, {}, [&](int i) {
             const auto& year = items_[static_cast<std::size_t>(i)].year;
             return !year ? 10'000 : newest ? -*year : *year;
         });
     }
-    endResetModel();
-    if (count() != before) {
-        emit countChanged();
+}
+
+int LibraryModel::pick(const GroupTree::Tile& tile, const std::function<bool(int)>& has) const {
+    std::vector<int> games = tile.games;
+    sortVisible(games);
+    const auto it = std::ranges::find_if(games, has);
+    return it != games.end() ? *it : -1;
+}
+
+QVariant LibraryModel::tileData(const GroupTree::Tile& tile, int role) const {
+    switch (role) {
+        case Qt::DisplayRole:
+        case TitleRole:
+            return qs(tile.path.back());
+        case SystemRole:
+            return games_text(tile.games.size());
+        case GroupRole:
+            return true;
+        case CoverRole: {
+            const int i = pick(
+                tile, [&](int g) { return items_[static_cast<std::size_t>(g)].cover_sha256.has_value(); });
+            return i >= 0
+                       ? QStringLiteral("image://es/") + qs(*items_[static_cast<std::size_t>(i)].cover_sha256)
+                   : filter_ == kSeriesKey ? QStringLiteral("qrc:/emustart/platform-series.png")
+                                           : QStringLiteral("qrc:/emustart/platform-collections.png");
+        }
+        case HeroRole: {
+            const int i =
+                pick(tile, [&](int g) { return hero_.contains(items_[static_cast<std::size_t>(g)].id); });
+            return i >= 0
+                       ? QStringLiteral("image://es/") + qs(hero_.at(items_[static_cast<std::size_t>(i)].id))
+                       : QString();
+        }
+        case GameIdRole:
+        case SourceRole:
+        case LogoRole:
+            return QString();
+        default:
+            return {};
     }
 }
 
@@ -266,8 +521,11 @@ QVariant LibraryModel::data(const QModelIndex& index, int role) const {
     if (!index.isValid() || index.row() < 0 || index.row() >= count()) {
         return {};
     }
-    const api::LibraryItem& g =
-        items_[static_cast<std::size_t>(visible_[static_cast<std::size_t>(index.row())])];
+    const auto row = static_cast<std::size_t>(index.row());
+    if (row < tiles_.size()) {
+        return tileData(tiles_[row], role);
+    }
+    const api::LibraryItem& g = items_[static_cast<std::size_t>(visible_[row - tiles_.size()])];
     switch (role) {
         case GameIdRole:
             return qs(g.id);
@@ -278,6 +536,8 @@ QVariant LibraryModel::data(const QModelIndex& index, int role) const {
             return g.system_id ? qs(*g.system_id).toUpper() : source_label(g.source);
         case SourceRole:
             return qs(std::string(api::to_string(g.source)));
+        case GroupRole:
+            return false;
         case YearRole:
             return g.year ? QVariant(*g.year) : QVariant();
         case CoverRole:  // `cover_sha256` = okładka zapisana lokalnie (ClientCore), pusty = tytuł zamiast
@@ -295,8 +555,9 @@ QVariant LibraryModel::data(const QModelIndex& index, int role) const {
 }
 
 QHash<int, QByteArray> LibraryModel::roleNames() const {
-    return {{GameIdRole, "gameId"}, {TitleRole, "title"}, {SystemRole, "system"}, {SourceRole, "source"},
-            {YearRole, "year"},     {CoverRole, "cover"}, {HeroRole, "hero"},     {LogoRole, "logo"}};
+    return {{GameIdRole, "gameId"}, {TitleRole, "title"}, {SystemRole, "system"},
+            {SourceRole, "source"}, {YearRole, "year"},   {CoverRole, "cover"},
+            {HeroRole, "hero"},     {LogoRole, "logo"},   {GroupRole, "group"}};
 }
 
 void LibraryModel::setArt(std::map<std::string, std::string> hero, std::map<std::string, std::string> logo) {
@@ -312,8 +573,13 @@ void LibraryModel::setFilter(const QString& filter) {
         return;
     }
     filter_ = filter;
+    const bool inside = !stack_.empty();
+    stack_.clear();
     emit filterChanged();
     rebuild();
+    if (inside) {
+        emit crumbsChanged();
+    }
 }
 
 void LibraryModel::setShow(const QString& show) {
@@ -349,13 +615,11 @@ void LibraryModel::setSearch(const QString& search) {
 }
 
 int LibraryModel::rowOf(const QString& gameId) const {
-    for (int r = 0; r < count(); ++r) {
-        if (items_[static_cast<std::size_t>(visible_[static_cast<std::size_t>(r)])].id ==
-            gameId.toStdString()) {
-            return r;
-        }
-    }
-    return -1;
+    const std::string id = gameId.toStdString();
+    const auto it = std::ranges::find(
+        visible_, id, [&](int i) -> const std::string& { return items_[static_cast<std::size_t>(i)].id; });
+    return it != visible_.end() ? static_cast<int>(it - visible_.begin()) + static_cast<int>(tiles_.size())
+                                : -1;
 }
 
 QVariantMap LibraryModel::get(int row) const {
@@ -370,7 +634,7 @@ QVariantMap LibraryModel::get(int row) const {
 SourcesModel::SourcesModel(QObject* parent) : QAbstractListModel(parent) {}
 
 void SourcesModel::rebuild(const std::vector<api::LibraryItem>& items, const QSet<QString>& hidden,
-                           std::uint32_t hidden_flags) {
+                           std::uint32_t hidden_flags, int series, int collections) {
     int shown = 0;
     std::map<QString, int> sources;
     std::map<QString, int> systems;  // posortowane po kluczu = po nazwie systemu
@@ -388,6 +652,12 @@ void SourcesModel::rebuild(const std::vector<api::LibraryItem>& items, const QSe
     beginResetModel();
     entries_.clear();
     entries_.push_back({QString(), QStringLiteral("Wszystkie"), shown});
+    if (series > 0) {
+        entries_.push_back({kSeriesKey, QStringLiteral("Serie"), series});
+    }
+    if (collections > 0) {
+        entries_.push_back({kCollectionsKey, QStringLiteral("Kolekcje"), collections});
+    }
     for (const api::GameSource s : {api::GameSource::gog, api::GameSource::steam, api::GameSource::emu}) {
         const QString key = QStringLiteral("src:") + qs(std::string(api::to_string(s)));
         if (const auto it = sources.find(key); it != sources.end()) {
@@ -431,7 +701,9 @@ QVariant SourcesModel::data(const QModelIndex& index, int role) const {
                 // Własne ilustracje (7-7k): „Wszystkie” i GOG nie mają logo w zestawach.
                 return e.key.isEmpty()                      ? QStringLiteral("qrc:/emustart/platform-all.png")
                        : e.key == QStringLiteral("src:gog") ? QStringLiteral("qrc:/emustart/platform-gog.png")
-                                                            : QString();
+                       : e.key.startsWith(kGroups)
+                           ? QStringLiteral("qrc:/emustart/platform-%1.png").arg(e.key.mid(kGroups.size()))
+                           : QString();
             }
             const bool own = logo.contains(u'.');  // plik gracza; inaczej SHA-256 w lokalnej kopii
             return own ? QUrl::fromLocalFile(logo).toString() : QStringLiteral("image://es/") + logo;

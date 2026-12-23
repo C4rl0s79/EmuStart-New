@@ -12,12 +12,14 @@ qt_add_qml_module(es_ui
     include/es/ui/art_browser.hpp
     include/es/ui/client_core.hpp
     include/es/ui/gamepad_input.hpp
+    include/es/ui/group_tree.hpp
     include/es/ui/image_provider.hpp
     include/es/ui/library_model.hpp
     src/app_state.cpp
     src/art_browser.cpp
     src/client_core.cpp
     src/gamepad_input.cpp
+    src/group_tree.cpp
     src/image_provider.cpp
     src/library_model.cpp
   QML_FILES
@@ -57,6 +59,8 @@ qt_add_resources(es_ui "es_ui_fonts"
     "${PROJECT_SOURCE_DIR}/assets/brand/hall-backdrop.jpg"
     "${PROJECT_SOURCE_DIR}/assets/brand/platform-all.png"
     "${PROJECT_SOURCE_DIR}/assets/brand/platform-gog.png"
+    "${PROJECT_SOURCE_DIR}/assets/brand/platform-series.png"
+    "${PROJECT_SOURCE_DIR}/assets/brand/platform-collections.png"
     "${PROJECT_SOURCE_DIR}/assets/brand/fonts/Bungee-Regular.ttf"
     "${PROJECT_SOURCE_DIR}/assets/brand/fonts/PressStart2P-Regular.ttf")
 target_include_directories(es_ui PUBLIC include)
