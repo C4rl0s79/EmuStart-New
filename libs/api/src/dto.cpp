@@ -1936,21 +1936,61 @@ bool valid_art_ref(std::string_view s) noexcept {
 }
 
 bool valid_series_name(std::string_view s) noexcept {
-    return s.size() <= 400 &&
-           valid_display_text(s);  // bajty: pełna strona (500) mieści się w kMaxResponseBody
+    return !s.empty() && s.size() <= 400 && valid_display_text(s);
+}
+
+// Bajty: pełna strona (500 wpisów, ucieczki JSON podwajają) mieści się w kMaxResponseBody.
+bool valid_series_entry(const GameSeries& v) noexcept {
+    std::size_t bytes = v.target.size();
+    const bool is_series = v.target.starts_with(kSeriesTarget);
+    if (is_series && !v.groups.empty()) {
+        return false;
+    }
+    if (v.series) {
+        for (const std::string& s : *v.series) {
+            bytes += s.size();
+            if (is_series && v.target.compare(kSeriesTarget.size(), std::string::npos, s) == 0) {
+                return false;
+            }
+        }
+    }
+    for (const std::string& s : v.groups) {
+        bytes += s.size();
+    }
+    return bytes <= kMaxSeriesBytes;
 }
 
 namespace {
 
+bool valid_series_target(std::string_view s) noexcept {
+    return s.starts_with(kSeriesTarget) ? valid_series_name(s.substr(kSeriesTarget.size()))
+                                        : valid_game_key(s);
+}
+
+json::array names_value(const std::vector<std::string>& names) {
+    json::array out;
+    for (const std::string& n : names) {
+        out.emplace_back(n);
+    }
+    return out;
+}
+
 GameSeries read_game_series(const json::value& v, const std::string& ptr) {
-    Scope o(v, ptr, {"game_id", "series", "group", "order", "manual"});
+    Scope o(v, ptr, {"target", "series", "groups", "order", "manual"});
     GameSeries out;
-    out.game_id = o->str("game_id", valid_game_key, "game_id");
-    out.series = o->str_opt("series", valid_series_name, "series");
-    out.group = o->str("group", valid_series_name, "group");
+    out.target = o->str("target", valid_series_target, "target");
+    if (const json::value* names = o->find("series"); names != nullptr) {
+        out.series =
+            read_unique_strings(*names, child_pointer(ptr, "series"), kMaxSeriesNames, valid_series_name);
+    }
+    out.groups = read_unique_strings(o->child("groups"), child_pointer(ptr, "groups"), kMaxSeriesNames,
+                                     valid_series_name);
     out.order = o->release_s("order");
     out.manual = o->boolean("manual");
     o.done();
+    if (!valid_series_entry(out)) {
+        invalid(ptr, "za długie nazwy albo seria nadrzędna samej siebie");
+    }
     return out;
 }
 
@@ -1958,9 +1998,12 @@ json::array game_series_value(const std::vector<GameSeries>& items) {
     json::array out;
     out.reserve(items.size());
     for (const GameSeries& i : items) {
-        json::object o{{"game_id", i.game_id}, {"group", i.group}, {"order", i.order}, {"manual", i.manual}};
+        json::object o{{"target", i.target},
+                       {"groups", names_value(i.groups)},
+                       {"order", i.order},
+                       {"manual", i.manual}};
         if (i.series) {
-            o["series"] = *i.series;
+            o["series"] = names_value(*i.series);
         }
         out.emplace_back(std::move(o));
     }

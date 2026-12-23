@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstring>
 #include <fstream>
+#include <map>
 #include <span>
 
 namespace es::srv::infra {
@@ -19,6 +20,7 @@ using detail::first_row;
 using detail::run;
 using domain::Id;
 
+constexpr std::int64_t kMaxStoredSeries = 20'000;  // na właściciela: wspólne albo jedno konto
 constexpr std::uintmax_t kMaxVariantBytes = std::uintmax_t{64} << 20U;
 
 std::unexpected<MediaError> fail(MediaErrc code, std::string message) {
@@ -373,7 +375,7 @@ MediaResult<void> MediaStore::save_art_choices(Id user_id, const api::ArtChoiceR
 MediaResult<api::GameSeriesPage> MediaStore::series(Id user_id, std::int64_t since) {
     const auto as_media = [](DbError e) { return MediaError{MediaErrc::db_error, std::move(e.message)}; };
     auto s = db_->prepare(
-        "SELECT rev, game, name, grp, released, user_id FROM game_series "
+        "SELECT rev, target, series, grps, released, user_id FROM game_series "
         "WHERE rev > ?1 AND user_id IN (0, ?2) ORDER BY rev LIMIT ?3");
     if (s) {
         ES_TRY(s->bind_int(1, since).transform_error(as_media));
@@ -396,8 +398,9 @@ MediaResult<api::GameSeriesPage> MediaStore::series(Id user_id, std::int64_t sin
         }
         page.rev = s->column_int(0);
         page.items.push_back({s->column_text(1),
-                              s->column_is_null(2) ? std::nullopt : std::optional(s->column_text(2)),
-                              s->column_text(3), s->column_int(4), s->column_int(5) != 0});
+                              s->column_is_null(2) ? std::nullopt : detail::parse_genres(s->column_text(2)),
+                              detail::parse_genres(s->column_text(3)).value_or(std::vector<std::string>{}),
+                              s->column_int(4), s->column_int(5) != 0});
     }
 }
 
@@ -407,27 +410,49 @@ MediaResult<void> MediaStore::save_series(Id user_id, const api::GameSeriesRepor
     if (!tx) {
         return db_fail(tx.error());
     }
+    // Serii, inaczej niż gier, nie ogranicza biblioteka. Liczone raz na paczkę: przekroczenie najwyżej o nią.
+    std::map<Id, bool> room;
     for (const api::GameSeries& i : report.items) {
-        const auto key = domain::split_game_key(i.game_id);
-        if (!key) {
+        const Id owner = i.manual ? user_id : 0;
+        const bool is_series = i.target.starts_with(api::kSeriesTarget);
+        const auto key = is_series ? std::nullopt : domain::split_game_key(i.target);
+        if (!is_series && !key) {
             continue;
         }
-        auto s = db_->prepare(
-            "INSERT OR REPLACE INTO game_series(user_id, game, name, grp, released) "
-            "SELECT ?1, ?2, ?3, ?4, ?5 WHERE EXISTS(SELECT 1 FROM game_ext_ids e "
-            "JOIN games g ON g.id = e.game_id AND g.source = e.source WHERE e.source = ?6 AND e.ext_id = ?7) "
-            "AND NOT EXISTS(SELECT 1 FROM game_series WHERE user_id = ?1 AND game = ?2 AND name IS ?3 "
-            "AND grp = ?4 AND released = ?5)");
-        if (s) {
-            ES_TRY(s->bind_int(1, i.manual ? user_id : 0).transform_error(as_media));
-            ES_TRY(s->bind_text(2, i.game_id).transform_error(as_media));
-            if (i.series) {
-                ES_TRY(s->bind_text(3, *i.series).transform_error(as_media));
+        if (is_series && !room.contains(owner)) {
+            auto n = db_->prepare(
+                "SELECT count(*) FROM game_series WHERE user_id = ?1 AND target >= 'series:' AND target < "
+                "'series;'");
+            if (n) {
+                ES_TRY(n->bind_int(1, owner).transform_error(as_media));
             }
-            ES_TRY(s->bind_text(4, i.group).transform_error(as_media));
+            auto row = first_row(n);
+            if (!row) {
+                return db_fail(row.error());
+            }
+            room[owner] = *row && n->column_int(0) < kMaxStoredSeries;
+        }
+        auto s = db_->prepare(
+            "INSERT OR REPLACE INTO game_series(user_id, target, series, grps, released) "
+            "SELECT ?1, ?2, ?3, ?4, ?5 WHERE (?8 OR EXISTS(SELECT 1 FROM game_series WHERE user_id = ?1 AND "
+            "target = ?2 AND ?6 = '') OR EXISTS(SELECT 1 FROM game_ext_ids e "
+            "JOIN games g ON g.id = e.game_id AND g.source = e.source WHERE e.source = ?6 AND e.ext_id = "
+            "?7)) "
+            "AND NOT EXISTS(SELECT 1 FROM game_series WHERE user_id = ?1 AND target = ?2 AND series IS ?3 "
+            "AND grps = ?4 AND released = ?5)");
+        if (s) {
+            ES_TRY(s->bind_int(1, owner).transform_error(as_media));
+            ES_TRY(s->bind_text(2, i.target).transform_error(as_media));
+            if (i.series) {
+                ES_TRY(s->bind_text(3, boost::json::serialize(boost::json::value_from(*i.series)))
+                           .transform_error(as_media));
+            }
+            ES_TRY(s->bind_text(4, boost::json::serialize(boost::json::value_from(i.groups)))
+                       .transform_error(as_media));
             ES_TRY(s->bind_int(5, i.order).transform_error(as_media));
-            ES_TRY(s->bind_text(6, api::to_string(key->source)).transform_error(as_media));
-            ES_TRY(s->bind_text(7, key->ext_id).transform_error(as_media));
+            ES_TRY(s->bind_text(6, key ? api::to_string(key->source) : "").transform_error(as_media));
+            ES_TRY(s->bind_text(7, key ? std::string_view(key->ext_id) : "").transform_error(as_media));
+            ES_TRY(s->bind_int(8, is_series && room[owner] ? 1 : 0).transform_error(as_media));
         }
         if (auto r = run(s); !r) {
             return db_fail(r.error());

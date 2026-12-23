@@ -505,13 +505,17 @@ struct ArtChoiceReport {
 
 inline constexpr std::size_t kMaxSeriesPage = 500;    // GameSeriesPage.items
 inline constexpr std::size_t kMaxSeriesReport = 100;  // GameSeriesReport.items
+inline constexpr std::size_t kMaxSeriesNames = 8;     // GameSeries.series, GameSeries.groups
+inline constexpr std::size_t kMaxSeriesBytes = 800;   // wszystkie nazwy wpisu razem z `target`
+inline constexpr std::string_view kSeriesTarget = "series:";
 
-// Seria gry (7-7). Automatyczna z IGDB jest wspólna, poprawka gracza należy do konta i wygrywa.
+// Serie gry albo serie nadrzędne serii (7-7c). Wynik automatyczny jest wspólny, poprawka gracza należy do
+// konta i wygrywa.
 struct GameSeries {
-    std::string game_id;                // klucz gry
-    std::optional<std::string> series;  // „” = gra bez serii; brak = wpis cofnięty
-    std::string group;                  // franczyza, może być pusta
-    std::int64_t order = 0;             // premiera w sekundach UTC, także przed 1970; 0 = nieznana
+    std::string target;                              // klucz gry albo `series:<nazwa>`
+    std::optional<std::vector<std::string>> series;  // pusta = bez serii (nadrzędnych); brak = wpis cofnięty
+    std::vector<std::string> groups;                 // światy i marki; tylko dla gry
+    std::int64_t order = 0;  // premiera w sekundach UTC, także przed 1970; 0 = nieznana
     bool manual = false;
 
     friend bool operator==(const GameSeries&, const GameSeries&) = default;
@@ -528,7 +532,9 @@ struct GameSeriesReport {
 
     friend bool operator==(const GameSeriesReport&, const GameSeriesReport&) = default;
 };
-[[nodiscard]] bool valid_series_name(std::string_view s) noexcept;  // „” dozwolone
+[[nodiscard]] bool valid_series_name(std::string_view s) noexcept;
+[[nodiscard]] bool valid_series_entry(
+    const GameSeries& v) noexcept;  // rozmiar, seria nie jest swoją nadrzędną
 
 // ------------------------------------------------------------------------------------------ sesje gry
 inline constexpr std::size_t kMaxPlaySessions = 100;  // PlaySessionsRequest.sessions
