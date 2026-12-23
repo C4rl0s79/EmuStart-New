@@ -109,7 +109,7 @@ Window {
         onActiveChanged: if (!active) screen.forceActiveFocus()
     }
 
-    // Select + A w grze, której emulator nie ma własnego menu (6b-21).
+    // Home w grze, której emulator nie ma własnego menu (6b-21).
     Loader {
         id: gameMenu
         objectName: "gameMenu"

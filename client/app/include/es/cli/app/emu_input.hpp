@@ -1,8 +1,8 @@
 #pragma once
 
 // Pad i skróty emulatorów (6b-21), port `ingame.py` i `hotkey.py` z EmustartNXT: przytrzymany Select +
-// przycisk robi to samo w każdym emulatorze. RetroArch ma te skróty we własnych ustawieniach
-// (`default_emu_policy`).
+// przycisk robi to samo w każdym emulatorze. Home otwiera menu. RetroArch ma skróty z Select we własnych
+// ustawieniach (`default_emu_policy`), od EmuStart dostaje tylko Home.
 
 #include "es/cli/infra/process.hpp"
 
@@ -28,6 +28,7 @@ struct EmuKeys {
     std::string screenshot;
     std::string record;
     std::string fast_forward;
+    bool retroarch = false;          // tylko Home, poleceniem do RetroArcha
     bool hold_fast_forward = false;  // przyspieszenie działa, dopóki klawisz jest wciśnięty
 };
 
@@ -49,8 +50,8 @@ enum class PadShortcut {
     record
 };
 
-// Z kolejnych odczytów przycisków (maska XInput) wybiera skrót. Po wyborze slotu przez 3 s samo A wczytuje, Y
-// zapisuje, B anuluje.
+// Z kolejnych odczytów przycisków (maska XInput) wybiera skrót; Home = menu bez Select. Po wyborze slotu
+// przez 3 s samo A wczytuje, Y zapisuje, B anuluje.
 class ShortcutReader {
 public:
     using Clock = std::chrono::steady_clock;

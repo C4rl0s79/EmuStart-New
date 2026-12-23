@@ -5,6 +5,7 @@ es_add_library(es_cli_infra
     src/client_db.cpp
     src/device_file.cpp
     src/game_window.cpp
+    src/retroarch_command.cpp
     src/package_files.cpp
     src/package_store.cpp
     src/process.cpp
