@@ -133,6 +133,8 @@ public:
     // Nowy wybór DLC zainstalowanej gry: brakujące pobrane, odznaczone usunięte z dysku.
     Q_INVOKABLE void chooseDlcs(const QString& gameId, const QStringList& dlcs);
     Q_INVOKABLE void chooseTask(const QString& gameId, const QString& key);
+    // Wersja gry z ROM-u: `key` z `game.versions`; pusty = domyślna serwera.
+    Q_INVOKABLE void chooseVersion(const QString& gameId, const QString& key);
     Q_INVOKABLE void repair(const QString& gameId);
     Q_INVOKABLE void play(const QString& gameId);
     // `extrasRemove`: ścieżki z `game.extrasFiles` do usunięcia; reszta extras zostaje na dysku.

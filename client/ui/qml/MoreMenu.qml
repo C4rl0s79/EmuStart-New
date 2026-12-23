@@ -1,10 +1,11 @@
 import QtQuick
 
-// „Więcej…” na karcie gry: lista wysuwana z prawej. Nowe czynności dochodzą jako wiersze, nie jako przyciski.
+// „Więcej…” i wersje na karcie gry: lista wysuwana z prawej. Nowe czynności dochodzą jako wiersze, nie jako przyciski.
 FocusScope {
     id: menu
 
     property var items: []
+    property string title: "WIĘCEJ"
     property real size: 24
     property alias current: list.currentIndex
     signal chosen(string key)
@@ -35,7 +36,7 @@ FocusScope {
             id: heading
             x: menu.size * 2.25
             y: parent.height * 0.05
-            text: "WIĘCEJ"
+            text: menu.title
             color: Theme.primary
             font.family: Theme.displayFont
             font.pixelSize: menu.size * 1.35

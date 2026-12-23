@@ -187,6 +187,22 @@ ClientResult<api::RuntimeResolution> RuntimeProvisioner::ask_runtime(const std::
     return std::move(*rt);
 }
 
+ClientResult<void> RuntimeProvisioner::choose_variant(const std::string& game_id,
+                                                      std::optional<std::int64_t> variant) {
+    const json::object body{{"variant_id", variant ? json::value(*variant) : json::value()}};
+    auto res =
+        session_->send(net::Request{boost::beast::http::verb::put, "/api/v1/me/games/" + game_id + "/variant",
+                                    json::serialize(body), std::nullopt});
+    if (!res) {
+        return std::unexpected(std::move(res.error()));
+    }
+    // 409 = wybór zapisany, ale serwer nie ma jeszcze emulatora tej gry (powód pokaże widok gry).
+    if (res->result_int() != 200 && res->result_int() != 409) {
+        return refused(*res, "wybór wersji gry");
+    }
+    return {};
+}
+
 ClientResult<void> RuntimeProvisioner::wait_ready(const std::string& package_id,
                                                   const InstallOptions& options) {
     bool announced = false;

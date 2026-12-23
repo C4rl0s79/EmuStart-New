@@ -82,6 +82,10 @@ struct NameLocales {
 [[nodiscard]] std::string rom_game_ext_id(std::string_view system_id, std::string_view base);
 
 // Maska bitowa `es::api::RomVariantTag` wykryta z nawiasów `(...)` i `[...]` w nazwie ROM-u.
+// Podnieś przy każdej zmianie rozpoznawania folderów, nazw albo oznaczeń: serwer skanuje wtedy foldery od
+// nowa.
+inline constexpr int kRomRulesRev = 1;
+
 [[nodiscard]] std::uint32_t detect_variant_tags(std::string_view name);
 
 // Plik BIOS-u konsoli oznaczony w nazwie („[BIOS] …”): nie jest grą i nie trafia do biblioteki.

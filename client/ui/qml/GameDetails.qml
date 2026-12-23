@@ -16,6 +16,7 @@ FocusScope {
     signal chooseExtras(var skipped)
     signal chooseDlcs(var dlcs)
     signal chooseTask(string key)
+    signal chooseVersion(string key)
     signal repair()
     signal play()
     signal remove(bool removeGame, var extrasRemove)
@@ -23,6 +24,7 @@ FocusScope {
     signal chooseArt(string kind, bool animated, string ref)
     property bool artOpen: false
     property bool moreOpen: false
+    property bool versionOpen: false
 
     readonly property real u: AppState.tv ? height / 1080 : 1
     readonly property real bodySize: AppState.tv ? Theme.tvText * u : 18
@@ -36,9 +38,10 @@ FocusScope {
     readonly property var dlcs: loaded && view.dlcs ? view.dlcs : []  // [{id, title, bytes, selected}]
     readonly property var launchTasks: loaded && view.launchTasks ? view.launchTasks : []  // [{key, label}]
     readonly property string selectedTask: loaded && view.selectedTask ? view.selectedTask : ""
+    readonly property var versions: loaded && view.versions ? view.versions : []  // wersje ROM-u [{key, label}]
     // Otwarte okno: "" = brak, "install", "dlc", "extras", "remove", "variant".
     property string dialogKind: ""
-    onViewChanged: { dialogKind = ""; moreOpen = false }
+    onViewChanged: { dialogKind = ""; moreOpen = false; versionOpen = false }
 
     function extraLabel(f) { return f.name }
     function extrasItems(onlyOnDisk) {
@@ -159,6 +162,8 @@ FocusScope {
             var task = launchTasks.find(function (t) { return t.key === selectedTask }) || launchTasks[0]
             add("Gra", "variant", "Wariant uruchomienia", task.label, true)
         }
+        if (!jobActive && versions.length > 1)
+            add("Gra", "version", "Wersja gry", view.version || "", true)
         if (idle && installed && dlcs.length > 0)
             add("Gra", "dlc", "DLC", dlcDefault().length + " z " + dlcs.length, true)
         if (idle && pkgState !== "installing" && extrasFiles.length > 0 && extras !== "")
@@ -177,6 +182,7 @@ FocusScope {
         if (key === "repair") repair()
         else if (key === "extras_open") Qt.openUrlExternally(view.extrasUrl)
         else if (key === "art") artOpen = true
+        else if (key === "version") versionOpen = true
         else openDialog(key === "uninstall" || key === "remove_extras" ? "remove" : key)
     }
 
@@ -185,7 +191,7 @@ FocusScope {
                 more: moreButton, close: closeButton}[name]
     }
     function focusFirst() {
-        if (dialogKind === "" && !artOpen && !moreOpen)
+        if (dialogKind === "" && !artOpen && !moreOpen && !versionOpen)
             buttonFor(actions[0]).forceActiveFocus()
     }
     onActionsChanged: focusFirst()
@@ -256,6 +262,7 @@ FocusScope {
                     return []
                 var v = page.view
                 var out = []
+                if (v.version && page.versions.length > 1) out.push({k: "Wersja", v: v.version})
                 if (v.developer) out.push({k: "Studio", v: v.developer})
                 if (v.publisher) out.push({k: "Wydawca", v: v.publisher})
                 if (v.releaseDate) {
@@ -436,6 +443,26 @@ FocusScope {
             items: page.moreItems
             onChosen: (key) => page.runMore(key)
             onClosed: page.moreOpen = false
+        }
+        onLoaded: item.forceActiveFocus()
+        onActiveChanged: if (!active) page.focusFirst()
+    }
+
+    // Wersje ROM-u: jedno naciśnięcie wybiera i zamyka. Pierwsza pozycja = wybór serwera.
+    Loader {
+        anchors.fill: parent
+        active: page.versionOpen
+        focus: active
+        sourceComponent: MoreMenu {
+            readonly property string choice: page.view.versionChoice || ""
+            objectName: "versionMenu"
+            title: "WERSJA GRY"
+            size: page.bodySize
+            items: [{key: "", label: "Automatycznie", value: choice === "" ? "wybrana" : ""}].concat(page.versions.map(function (v) {
+                return {key: v.key, label: v.label, value: v.key === choice ? "wybrana" : ""} }))
+            onChosen: (key) => { page.versionOpen = false; page.chooseVersion(key) }
+            onClosed: page.versionOpen = false
+            Component.onCompleted: current = Math.max(0, items.findIndex(function (i) { return i.key === choice }))
         }
         onLoaded: item.forceActiveFocus()
         onActiveChanged: if (!active) page.focusFirst()

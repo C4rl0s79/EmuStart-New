@@ -5,6 +5,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 6b-19 — wybór wersji gry z ROM-u i samodzielny skan folderów
+
+Zgłoszenie użytkownika 2026-12-23: nie ma gdzie wybrać wersji ROM-u ani gier i dem Amigi jako WHDLoad, choć EmustartNXT to miał.
+
+- Sprawdzone w EmustartNXT (`catalog.variants`, `translations.py`, `set_variant`, `web/options.js`): opcja „Wersja” w menu gry, wybór zapisany
+  w profilu gracza, „oryginał” cofa wybór. Serwer umiał to od 6b-10, brakowało ekranu w kliencie.
+- „Więcej…” → „Wersja gry”: wszystkie wersje z regionem, językami i oznaczeniami; pierwsza pozycja oddaje wybór serwerowi. Wybór jest na
+  koncie, więc działa na każdym urządzeniu. Wybrana wersja jest też pod okładką.
+- Różnica: wersje z oznaczeniami (beta, demo itd.) są na końcu listy, nie znikają; zainstalowana inna wersja zostaje na dysku.
+- WHDLoad: foldery były przeskanowane przed poprawką rozpoznawania i nic nie uruchomiło skanu ponownie. Serwer skanuje foldery ROM-ów raz na
+  dobę (ADR 0016 przewidywał to od początku) i od razu po starcie, gdy zmieniły się reguły rozpoznawania.
+- Nie obejmuje: osobnego odstępu skanu dla każdego folderu ani wyboru emulatora dla gry (następne kroki).
+
 ### Plan: 7-7i — animowane grafiki ruszają się na liście wyboru
 
 - Zgłoszenie użytkownika 2026-12-23: przy filtrze „Animowane” okładki stały, bo ruszał się tylko zaznaczony kafelek.

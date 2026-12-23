@@ -42,6 +42,9 @@ public:
     // Zainstalowana wersja gry zostaje, gdy zmieniła się tylko wersja domyślna serwera (nowa rewizja w
     // kolekcji).
     [[nodiscard]] ClientResult<api::RuntimeResolution> resolve(const std::string& game_id);
+    // Wersja gry wybrana na koncie; nullopt = domyślna serwera.
+    [[nodiscard]] ClientResult<void> choose_variant(const std::string& game_id,
+                                                    std::optional<std::int64_t> variant);
     // Brakujące pakiety zestawu, na końcu ROM (serwer może go najpierw przygotować), potem zapis zestawu.
     [[nodiscard]] ClientResult<void> install_game(const api::RuntimeResolution& runtime,
                                                   const InstallOptions& options);
