@@ -69,7 +69,8 @@ db::DbResult<void> store(db::Database& db, const api::GameSeries& e, bool keep) 
 
 ClientResult<std::vector<api::GameSeries>> load_series(db::Database& db) {
     auto s = db.prepare(
-        "SELECT target, series, grps, released, manual FROM series s WHERE series IS NOT NULL AND (manual = 1 "
+        "SELECT target, series, grps, released, manual FROM series s WHERE series IS NOT NULL AND (manual = "
+        "1 "
         "OR NOT EXISTS(SELECT 1 FROM series m WHERE m.target = s.target AND m.manual = 1 AND m.series IS NOT "
         "NULL))");
     if (!s) {
@@ -93,9 +94,10 @@ ClientResult<void> set_series(db::Database& db, const std::string& game,
                               const std::optional<std::vector<std::string>>& series) {
     if (auto r = detail::write_row(
             db,
-            db::Sql("INSERT OR REPLACE INTO series(target, manual, series, grps, released, pending) VALUES(?1, "
-                    "1, nullif(?2, ''), '[]', coalesce((SELECT released FROM series WHERE target = ?1 AND "
-                    "manual = 0), 0), 1)"),
+            db::Sql(
+                "INSERT OR REPLACE INTO series(target, manual, series, grps, released, pending) VALUES(?1, "
+                "1, nullif(?2, ''), '[]', coalesce((SELECT released FROM series WHERE target = ?1 AND "
+                "manual = 0), 0), 1)"),
             [&](detail::Bind& b) { b.text(game).text(series ? to_text(*series) : ""); });
         !r) {
         return from_db(r.error());

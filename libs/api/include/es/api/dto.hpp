@@ -539,7 +539,8 @@ struct GameSeriesReport {
 inline constexpr std::size_t kMaxCollectionPage = 500;    // CollectionPage.items
 inline constexpr std::size_t kMaxCollectionReport = 100;  // CollectionReport.items
 
-// Kolekcja gracza (7-7b) to zbiór wpisów „gra należy / nie należy”, więc dwa urządzenia nie kasują sobie zmian.
+// Kolekcja gracza (7-7b) to zbiór wpisów „gra należy / nie należy”, więc dwa urządzenia nie kasują sobie
+// zmian.
 struct CollectionEntry {
     std::string name;
     std::string game;  // klucz gry

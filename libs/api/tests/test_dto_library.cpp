@@ -331,3 +331,26 @@ TEST_CASE("DTO 7-3: wybor grafik - round-trip i odrzucenia", "[fast][dto][media]
     CHECK_FALSE(parse_since_query("since=-1").has_value());
     CHECK_FALSE(parse_since_query("limit=1").has_value());
 }
+
+TEST_CASE("DTO 7-7b: kolekcje - round-trip i odrzucenia", "[fast][dto]") {
+    CollectionPage page{{{"Na wiecz\xC3\xB3r", "gog:3", true}, {"RPG", "steam:4", false}}, 7, true};
+    CHECK(parse_collection_page(to_json(page)).value() == page);
+    const auto accepts = [](const std::string& name, const std::string& game) {
+        return parse_collection_report(to_json(CollectionReport{{{name, game, true}}})).has_value();
+    };
+    std::string longest;
+    for (int i = 0; i < 120; ++i) {
+        longest += "\xC3\xB3";
+    }
+    CHECK(accepts(longest, "gog:3"));
+    CHECK_FALSE(accepts(longest + "a", "gog:3"));
+    CHECK_FALSE(accepts("", "gog:3"));
+    CHECK_FALSE(accepts(" RPG", "gog:3"));
+    CHECK_FALSE(accepts("a\nb", "gog:3"));
+    CHECK_FALSE(accepts("RPG", "sys:snes"));
+    CHECK_FALSE(parse_collection_report(R"({"items":[]})").has_value());
+    CollectionReport report{std::vector<CollectionEntry>(kMaxCollectionReport, page.items.front())};
+    CHECK(parse_collection_report(to_json(report)).has_value());
+    report.items.push_back(page.items.front());
+    CHECK_FALSE(parse_collection_report(to_json(report)).has_value());
+}
