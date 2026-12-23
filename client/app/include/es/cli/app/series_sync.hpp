@@ -29,7 +29,7 @@ using SeriesResult = std::expected<SeriesFound, ArtFail>;
 
 class SeriesSync {
 public:
-    static constexpr std::size_t kBatch = 50;
+    static constexpr std::size_t kBatch = 100;
 
     SeriesSync(Session& session, db::Database& db, bool igdb, std::function<std::int64_t()> now)
         : session_(&session), db_(&db), igdb_(igdb), now_(std::move(now)) {}

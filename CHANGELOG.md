@@ -49,7 +49,7 @@ Widoki „Serie” i „Kolekcje” oraz ręczne poprawki w oknie gry to krok 3,
   Łączenie wyłącznie po identyfikatorze gry w IGDB albo numerze Steam. Numerów GOG Wikidata nie ma, sprawdzone na żywo.
 - „X universe” i „universe of X” to ta sama grupa co „X”. Firmy, listy i pojedyncze gry nie są poziomem
   (świat o nazwie wydawcy co najmniej 20 gier, np. „Ubisoft universe”, to firma).
-- Paczki po 50 gier w osobnym wątku, pasek z postępem, wznawianie po przerwie, wynik na serwer. Grafiki pobierają się
+- Paczki po 100 gier w osobnym wątku, pasek z postępem, wznawianie po przerwie, wynik na serwer. Grafiki pobierają się
   w tym samym czasie (serie całej biblioteki to ponad godzina), a pasek pokazuje obie prace.
 - Błąd IGDB: paczka nie jest zapisywana i wraca za godzinę. Błąd samej Wikidaty: wynik IGDB zostaje, a gra wraca po dobie.
   „Brak serii” jest sprawdzany ponownie po 30 dniach.

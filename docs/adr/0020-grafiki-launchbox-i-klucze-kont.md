@@ -125,3 +125,11 @@ rysowane bez `es-imgdec`: ich treść jest znana z góry. Pliki, które gracz sa
 - Dopasowanie: platforma z `systems.json` + dokładny klucz tytułu albo nazwy alternatywnej. Pierwszeństwo: nazwa główna, pozycja z opisem, niższy numer.
 - Dane trafiają wprost do `descriptions`, `game_meta` i `games.year`; tabela `launchbox_index` była nieużywana i znika w migracji 0024.
 - Tekst przechodzi przez tę samą sanityzację co opisy GOG (T-63), pola krótkie mają limity kontraktu API.
+
+## Dopisek 2026-12-23 (7-7c): serie gier
+
+- Serie rozpoznaje klient: kolekcje IGDB i ich związki (klucz gracza) oraz świat i marka z Wikidaty (`query-next.wikidata.org`, dane CC0,
+  bez klucza, POST; limit usługi 60 s na zapytanie, limit liczby zapytań zapowiedziany na styczeń 2027). Serwer trzyma tylko wynik.
+- Do Wikidaty trafiają identyfikatory gier z IGDB i numery Steam, do IGDB tytuły i numery sklepów; nigdy ścieżki ani nazwa konta.
+- Dopasowanie po numerze sklepu albo po dokładnym tytule lub innej nazwie z IGDB z platformą; ROM-y nie są liczone sumą.
+- „Multiquery” IGDB po cichu pomija `search`, dlatego dokładne nazwy idą jedną listą, a wyszukiwarka dostaje resztę po jednym tytule.
