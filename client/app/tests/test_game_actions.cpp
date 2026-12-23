@@ -555,8 +555,16 @@ TEST_CASE("6b-13: zainstalowana gra GOG startuje bez serwera", "[fast][client]")
     REQUIRE(local.has_value());
     REQUIRE(local->size() == 1);
     CHECK(local->front().id == game_id);
+    // Audyt A-04: ponowienia dopiero po pierwszej odpowiedzi serwera w tym uruchomieniu.
+    int waits = 0;
+    es::net::HttpsOptions http;
+    http.timeout = std::chrono::milliseconds(300);
+    http.sleep = [&waits](std::chrono::milliseconds) { ++waits; };
+    app::Session fresh(c.session.identity(), http);
     f.admin.reset();
     f.server.reset();
+    CHECK_FALSE(fresh.access_token().has_value());
+    CHECK(waits == 0);
     v = c.actions.view(game_id);
     REQUIRE_OK(v);
     CHECK(c.session.offline());

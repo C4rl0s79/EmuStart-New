@@ -5,6 +5,25 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: audyt całego repozytorium (2026-12-23)
+
+Pełny przegląd po Etapie 6, raport w `docs/security/AUDYT-2026-12-23.md`. Potwierdzone błędy naprawiane u źródła, większe
+zmiany zachowania po decyzji użytkownika. Poprawki w tej gałęzi:
+
+- **A-01:** gra GOG z osobnymi depotami dla wersji Windows (pole `os`) kończyła się błędem „ścieżka powtórzona”, bo wszystkie
+  depoty trafiały do jednej jednostki. `parse_meta` bierze tylko depoty wspólne i dla Windows 10.
+- **A-02:** język zapisany przez GOG jako `zh_Hans` odrzucał całą grę („język spoza BCP 47”). `parse_meta` zamienia `_` na `-`.
+- **A-03:** po awarii klient kończył przerwane aktualizacje po kolei i stawał na pierwszej nieudanej; zajęty plik jednej gry
+  wstrzymywał pozostałe. `recover()` przechodzi przez wszystkie i zwraca pierwszy błąd.
+- **A-04:** pierwszy kontakt z wyłączonym serwerem trwał do 3 rund po 10 s na adres. Do pierwszej odpowiedzi w danym
+  uruchomieniu klient robi jedną rundę; potem ponawia jak dotąd.
+- **A-05:** nieznana nazwa języka w wydaniu GOG v1 też odrzucała całą grę. Trafia teraz do indeksu jako `und-<nazwa>`.
+- **A-06:** usuwanie wycofanych emulatorów stawało na pierwszym zajętym pakiecie, jak w A-03.
+
+**Wykonanie (2026-12-23):** A-01…A-06 naprawione, raport w `docs/security/AUDYT-2026-12-23.md`.
+
+**Nie zmieniam:** formatu manifestu, API ani schematu bazy.
+
 ### Plan: 5d-27 — cała baza chunków w pamięci serwera (2026-12-23)
 
 Pomiar po 5d-25: przez ok. 5 minut transakcje trwały 0,0–0,2 s, potem znów 3–6 s. Zwolnienie przyszło po zapisaniu ok.

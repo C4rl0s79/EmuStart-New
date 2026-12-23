@@ -210,8 +210,28 @@ GogResult<BuildMeta> parse_meta(const json::value& v) {
         MetaDepot md;
         md.product_id = std::move(*pid);
         md.manifest = std::string(man->get_string());
+        // Osobne depoty dla wersji Windows niosą te same ścieżki (`goggame-<pid>.script`) z inną treścią:
+        // jak GOG Galaxy bierzemy tylko wspólne i te dla Windows 10 (tak GOG oznacza też 11).
+        if (const auto os = sorted_strings(d->if_contains("os"), 32);
+            !os.empty() && !std::ranges::contains(os, "win10")) {
+            continue;
+        }
         md.languages = sorted_strings(d->if_contains("languages"), 35);
         std::erase(md.languages, "*");
+        for (std::string& lang : md.languages) {
+            std::ranges::replace(lang, '_', '-');  // zdarza się `zh_Hans`; kontrakt: BCP 47
+            if (!api::is_language_tag(lang)) {
+                // Nieznana nazwa (v1: `v1_language`) nie odrzuca całej gry: `und-klingon`.
+                std::string name;
+                std::ranges::copy_if(lang, std::back_inserter(name), [](char ch) {
+                    return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9');
+                });
+                lang = name.size() < 2 ? "und" : "und-" + name.substr(0, 8);
+            }
+        }
+        std::ranges::sort(md.languages);
+        const auto same = std::ranges::unique(md.languages);
+        md.languages.erase(same.begin(), same.end());
         md.bitness = sorted_strings(d->if_contains("osBitness"), 2);
         if (std::ranges::any_of(md.bitness, [](const std::string& b) { return b != "32" && b != "64"; })) {
             return bad();

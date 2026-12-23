@@ -1000,6 +1000,7 @@ ClientResult<void> PackageInstaller::recover() {
     if (!jobs) {
         return from_db(jobs.error());
     }
+    ClientResult<void> first;  // zajęty plik jednego pakietu nie wstrzymuje pozostałych
     for (const auto& job : *jobs) {
         if (!job.journaled) {
             // Pliki `.es-new` przerwanej budowy zostają: następna aktualizacja tworzy je od zera,
@@ -1009,11 +1010,11 @@ ClientResult<void> PackageInstaller::recover() {
             }
             continue;
         }
-        if (auto r = replay(job.package_id, job.id); !r) {
-            return r;
+        if (auto r = replay(job.package_id, job.id); !r && first) {
+            first = std::move(r);
         }
     }
-    return {};
+    return first;
 }
 
 }  // namespace es::cli::app

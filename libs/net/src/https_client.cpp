@@ -154,13 +154,14 @@ HttpsClient::HttpsClient(std::vector<Endpoint> endpoints, std::string spki_sha25
       options_(std::move(options)),
       dns_(std::make_shared<DnsPool>()) {}
 
-NetResult<Response> HttpsClient::send(const Request& request) {
+NetResult<Response> HttpsClient::send(const Request& request, int max_rounds) {
     if (endpoints_.empty()) {
         return fail(NetErrc::unreachable, "brak adresów serwera");
     }
     NetError last{NetErrc::unreachable, "brak odpowiedzi"};
     auto delay = options_.backoff;
-    for (int round = 0; round < options_.rounds; ++round) {
+    const int rounds = std::min(options_.rounds, max_rounds);
+    for (int round = 0; round < rounds; ++round) {
         for (std::size_t k = 0; k < endpoints_.size(); ++k) {
             const std::size_t idx = (preferred_->load() + k) % endpoints_.size();
             bool sent = false;
@@ -187,7 +188,7 @@ NetResult<Response> HttpsClient::send(const Request& request) {
             }
             last = std::move(res.error());
         }
-        if (round + 1 < options_.rounds) {
+        if (round + 1 < rounds) {
             if (options_.sleep) {
                 options_.sleep(delay);
             } else {
