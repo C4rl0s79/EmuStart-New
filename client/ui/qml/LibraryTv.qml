@@ -83,7 +83,13 @@ FocusScope {
     }
 
     // Bieżąca gra (wiersz chwilowo pusty przy zmianie filtra = null).
+    property int revision: 0  // nowa lista o tej samej liczbie pozycji: indeks i `count` się nie zmieniają
+    Connections {
+        target: AppState.library
+        function onModelReset() { ++page.revision }
+    }
     readonly property var current: {
+        page.revision
         var g = AppState.library.count > 0 ? AppState.library.get(flow.currentIndex) : null
         return g && g.title !== undefined ? g : null
     }
@@ -104,9 +110,9 @@ FocusScope {
         heroCur.opacity = 0
         heroCur.source = heroUrl
     }
-    Backdrop {  // gra bez własnego tła
+    Backdrop {  // gra bez własnego tła albo z plikiem, którego nie da się wczytać
         anchors.fill: parent
-        visible: page.heroUrl === ""
+        visible: page.heroUrl === "" || heroCur.status === Image.Error
     }
     HeroImage {
         id: heroPrev
