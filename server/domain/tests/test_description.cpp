@@ -173,5 +173,7 @@ TEST_CASE("Klucze opisu GOG: cale pole albo caly blok, 6-12 cyfr", "[fast][descr
     CHECK(html.substr(keys[0].pos, keys[0].len) == "product_description_12");
     CHECK(html.substr(keys[1].pos, keys[1].len) == "product_feature_1207664663");
     CHECK(source_rank(api::DescriptionSource::manual) < source_rank(api::DescriptionSource::gog));
+    CHECK(source_rank(api::DescriptionSource::steam) < source_rank(api::DescriptionSource::launchbox));
+    CHECK(source_rank(api::DescriptionSource::launchbox) < source_rank(api::DescriptionSource::igdb));
     CHECK(source_rank(api::DescriptionSource::igdb) < source_rank(api::DescriptionSource::local_file));
 }

@@ -64,6 +64,7 @@ QString systems_text(const std::vector<std::string>& systems, const std::vector<
 // bajtach.
 bool in_bytes(const QString& kind, const QString& phase) {
     return kind == QStringLiteral("client_release_check") ||
+           (kind == QStringLiteral("launchbox_sync") && phase == QStringLiteral("download")) ||
            ((kind == QStringLiteral("gog_ingest") || kind == QStringLiteral("rom_index")) &&
             (phase == QStringLiteral("chunks") || phase == QStringLiteral("extras")));
 }

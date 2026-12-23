@@ -1,5 +1,5 @@
 {
-  "rev": 2,
+  "rev": 3,
   "systems": [
     {"id": "psx", "name": "PlayStation", "plat": "PS1", "family": "console", "kind": "disc", "exts": "m3u,chd,cue,gdi,cdi,iso,rvz,cso,pbp", "libretro_db": "Sony - PlayStation", "launchbox_platform": "Sony Playstation"},
     {"id": "ps2", "name": "PlayStation 2", "plat": "PS2", "family": "console", "kind": "disc", "exts": "m3u,chd,cue,gdi,cdi,iso,rvz,cso,pbp", "libretro_db": "Sony - PlayStation 2", "launchbox_platform": "Sony Playstation 2"},
@@ -12,7 +12,7 @@
     {"id": "snes", "name": "Super Nintendo", "plat": "SNES", "family": "console", "kind": "cart", "exts": "sfc,smc,zip,7z", "libretro_db": "Nintendo - Super Nintendo Entertainment System", "launchbox_platform": "Super Nintendo Entertainment System"},
     {"id": "snesmsu1", "name": "SNES MSU-1", "plat": "SNESMSU1", "family": "console", "kind": "mixed", "exts": "sfc,smc,zip", "libretro_db": "Nintendo - Super Nintendo Entertainment System", "launchbox_platform": "Super Nintendo Entertainment System", "aliases": ["SNESMSU1"]},
     {"id": "satellaview", "name": "Satellaview", "plat": "SNES", "family": "console", "kind": "cart", "exts": "bs,zip,7z", "libretro_db": "Nintendo - Satellaview", "launchbox_platform": "Nintendo Satellaview"},
-    {"id": "sufami", "name": "Sufami Turbo", "plat": "SNES", "family": "console", "kind": "cart", "exts": "st,zip,7z", "libretro_db": "Nintendo - Sufami Turbo", "launchbox_platform": "Nintendo Sufami Turbo"},
+    {"id": "sufami", "name": "Sufami Turbo", "plat": "SNES", "family": "console", "kind": "cart", "exts": "st,zip,7z", "libretro_db": "Nintendo - Sufami Turbo", "launchbox_platform": "Super Nintendo Entertainment System"},
     {"id": "n64", "name": "Nintendo 64", "plat": "N64", "family": "console", "kind": "cart", "exts": "z64,n64,v64,zip,7z", "libretro_db": "Nintendo - Nintendo 64", "launchbox_platform": "Nintendo 64"},
     {"id": "n64dd", "name": "Nintendo 64DD", "plat": "N64", "family": "console", "kind": "cart", "exts": "ndd,zip,7z", "libretro_db": "Nintendo - Nintendo 64DD", "launchbox_platform": "Nintendo 64DD"},
     {"id": "gb", "name": "Game Boy", "plat": "GB", "family": "console", "kind": "cart", "exts": "gb,zip,7z", "libretro_db": "Nintendo - Game Boy", "launchbox_platform": "Nintendo Game Boy"},
@@ -33,7 +33,7 @@
     {"id": "saturn", "name": "Saturn", "plat": "SATURN", "family": "console", "kind": "disc", "exts": "m3u,chd,cue,gdi,cdi,iso,rvz,cso,pbp", "libretro_db": "Sega - Saturn", "launchbox_platform": "Sega Saturn"},
     {"id": "dreamcast", "name": "Dreamcast", "plat": "DC", "family": "console", "kind": "disc", "exts": "m3u,chd,cue,gdi,cdi,iso,rvz,cso,pbp", "libretro_db": "Sega - Dreamcast", "launchbox_platform": "Sega Dreamcast"},
     {"id": "pcengine", "name": "PC Engine", "plat": "PCENGINE", "family": "console", "kind": "mixed", "exts": "pce,zip,7z,m3u,chd,cue,gdi,cdi,iso,rvz,cso,pbp", "libretro_db": "NEC - PC Engine - TurboGrafx 16", "launchbox_platform": "NEC TurboGrafx-16", "aliases": ["tg16"]},
-    {"id": "supergrafx", "name": "SuperGrafx", "plat": "SUPERGRAFX", "family": "console", "kind": "cart", "exts": "sgx,pce,zip,7z", "libretro_db": "NEC - PC Engine SuperGrafx", "launchbox_platform": "NEC SuperGrafx"},
+    {"id": "supergrafx", "name": "SuperGrafx", "plat": "SUPERGRAFX", "family": "console", "kind": "cart", "exts": "sgx,pce,zip,7z", "libretro_db": "NEC - PC Engine SuperGrafx", "launchbox_platform": "PC Engine SuperGrafx"},
     {"id": "pc88", "name": "PC-8801", "plat": "PC88", "family": "computer", "kind": "mixed", "exts": "d88,m3u,zip,7z", "libretro_db": "NEC - PC-8001 - PC-8801", "launchbox_platform": "NEC PC-8801"},
     {"id": "pc98", "name": "PC-9801", "plat": "PC98", "family": "computer", "kind": "mixed", "exts": "hdi,fdi,d88,m3u,zip,7z", "libretro_db": "NEC - PC-98", "launchbox_platform": "NEC PC-9801"},
     {"id": "atari2600", "name": "Atari 2600", "plat": "ATARI2600", "family": "console", "kind": "cart", "exts": "a26,bin,zip,7z", "libretro_db": "Atari - 2600", "launchbox_platform": "Atari 2600"},

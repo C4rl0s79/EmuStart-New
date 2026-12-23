@@ -31,7 +31,7 @@ Stan: Etap 1, rewizja 2026-11-25 (z PODSUMOWANIE częściami 7–8). Jedno źró
 | `MediaKind` | `cover`, `background`, `logo`, `icon`, `screenshot`, `hero` | `game_media.kind` |
 | `MediaSource` | `manual`, `gog`, `steam`, `steamgriddb`, `igdb`, `launchbox` | `game_media.source` (ADR 0020) |
 | `MediaVariant` | `orig`, `w256`, `w512`, `w1024`, `w1920`, `w3840` | `media_variants.variant`, `GET /media/{sha256}?v=` |
-| `DescriptionSource` | `manual`, `gog`, `steam`, `igdb`, `local_file` | `descriptions.source` |
+| `DescriptionSource` | `manual`, `gog`, `steam`, `launchbox`, `igdb`, `local_file` | `descriptions.source` |
 | `DescriptionRefState` | `none`, `resolved`, `unresolved`, `cycle`, `fetch_failed` | `descriptions.ref_state` |
 | `DescriptionBlockType` | `paragraph`, `heading`, `list_item` | `descriptions.blocks_json`, `GameDescription.blocks` (ADR 0012) |
 | `RomVariantTag` (bitmaska w bazie) | `translation`, `hack`, `revision`, `alternate`, `beta`, `demo`, `prototype`, `unlicensed`, `pirate`, `program`, `bad_dump` | `rom_variants.tags`, `RomVariant.tags` (ADR 0021) |

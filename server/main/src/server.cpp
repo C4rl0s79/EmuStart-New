@@ -23,6 +23,7 @@
 #include "es/srv/emu/emu_check.hpp"
 #include "es/srv/emu/emu_package.hpp"
 #include "es/srv/emu/emulator_admin.hpp"
+#include "es/srv/emu/launchbox.hpp"
 #include "es/srv/emu/release_verifier.hpp"
 #include "es/srv/emu/rom_indexer.hpp"
 #include "es/srv/emu/rom_package.hpp"
@@ -373,7 +374,9 @@ struct Server::Impl {
                                                     {api::ServerJobKind::emu_check, "", kGcIntervalMs, 0},
                                                     // shortcut: jeden termin dla wszystkich folderów, osobny
                                                     // gdy panel pozwoli ustawić `scan_interval_h`
-                                                    {api::ServerJobKind::rom_index, "", kGcIntervalMs, 0}}
+                                                    {api::ServerJobKind::rom_index, "", kGcIntervalMs, 0},
+                                                    {api::ServerJobKind::launchbox_sync, "", kGcIntervalMs,
+                                                     0}}
                   : std::vector<app::ScheduleEntry>{},  // raz na dobę
               static_cast<std::uint64_t>(system_now())),
           job_tick(opt.job_tick) {
@@ -509,6 +512,11 @@ struct Server::Impl {
         });
         executor.on(api::ServerJobKind::dat_load,
                     InBackground{[this](app::JobContext&) { return arcade_index_step(); }});
+        executor.on(api::ServerJobKind::launchbox_sync, InBackground{[this](app::JobContext& c) {
+                        const archive::ArchiveExtractor extractor(exe_dir() / "es-extract.exe");
+                        return emu::launchbox_step(c, db, emu_net(), extractor,
+                                                   emu_downloads.parent_path() / "launchbox", now());
+                    }});
         net::PublicHttpsOptions emu_opt;
         for (const std::string_view h : emu::emu_allowed_hosts()) {
             emu_opt.allowed_hosts.emplace_back(h);
@@ -681,6 +689,10 @@ struct Server::Impl {
             const auto due = emu::arcade_index_due(db, now());
             if (!due || (*due && !jobs.enqueue(api::ServerJobKind::dat_load, "arcade", 0, now(), now()))) {
                 return {app::JobOutcome::retry, "rom_index: lista gier z automatów"};
+            }
+            if (!jobs.enqueue(api::ServerJobKind::launchbox_sync, "", 0, now(),
+                              now())) {  // opisy nowych gier
+                return {app::JobOutcome::retry, "rom_index: opisy gier"};
             }
             return {app::JobOutcome::done};
         }
@@ -980,7 +992,8 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
                 impl->tls.spki_sha256,
                 [raw](std::string_view code) { return raw->enroll_uri(code); },
                 {api::ServerJobKind::gc, api::ServerJobKind::gog_verify, api::ServerJobKind::rom_index,
-                 api::ServerJobKind::emu_check, api::ServerJobKind::emu_ingest},  // obsługa w `executor`
+                 api::ServerJobKind::emu_check, api::ServerJobKind::emu_ingest,
+                 api::ServerJobKind::launchbox_sync},  // obsługa w `executor`
                 cfg.data_dir},
             [raw] { return raw->now(); });
         impl->admin->set_backup(impl->backup.get());

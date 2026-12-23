@@ -1021,7 +1021,11 @@ void ClientCore::openGame(const QString& gameId) {
     const auto cover = covers.find(gameId.toStdString());
     m.insert(QStringLiteral("cover"),
              cover != covers.end() ? QStringLiteral("image://es/") + qs(cover->second) : QString());
-    m.insert(QStringLiteral("description"), qs(v->description));
+    QString description = qs(v->description);
+    if (v->details.description && v->details.description->source == api::DescriptionSource::launchbox) {
+        description += QStringLiteral("\n\nOpis: LaunchBox Games Database");
+    }
+    m.insert(QStringLiteral("description"), description);
     // Szczegóły pod okładką (5c-17): studio, wydawca, data wydania, gatunki z metadanych serwera; brak =
     // pominięte.
     if (const auto& meta = v->details.meta) {

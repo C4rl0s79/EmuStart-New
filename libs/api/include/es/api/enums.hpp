@@ -83,7 +83,7 @@
 #define ES_MEDIA_VARIANT(X) \
     X(orig) X(w256) X(w512) X(w1024) X(w1920) X(w3840)
 #define ES_DESCRIPTION_SOURCE(X) \
-    X(manual) X(gog) X(steam) X(igdb) X(local_file)
+    X(manual) X(gog) X(steam) X(launchbox) X(igdb) X(local_file)
 #define ES_DESCRIPTION_REF_STATE(X) \
     X(none) X(resolved) X(unresolved) X(cycle) X(fetch_failed)
 #define ES_DESCRIPTION_BLOCK_TYPE(X) \

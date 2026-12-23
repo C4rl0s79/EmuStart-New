@@ -592,6 +592,8 @@ Decyzje części 7–8 mają pierwszeństwo przed wpisami wyżej, gdzie się ró
   klienta, ale tylko pliki o SHA-256 zapisanym w programie. Przegląd bezpieczeństwa przed scaleniem kroków 7-2…7-5.
 - **Animacje (7-2):** nowe parsery w `es-imgdec`: giflib, libwebpdemux i własne dzielenie APNG na klatki. Ta sama izolacja; limity: 64 MB,
   płótno 16 Mpx, 1000 klatek, 2048 Mpx łącznie, liczone przed zakodowaniem kolejnej klatki, i limit czasu procesu.
+- **Baza LaunchBox (7-11):** serwer łączy się z `gamesdb.launchbox-app.com` (lista hostów, HTTPS). Paczka do 1 GB, rozpakowanie w `es-extract`,
+  własny czytnik XML bez DTD i encji zewnętrznych, element do 4 MB; ucięty plik i nagły spadek liczby dopasowań nie kasują opisów. Tekst jest obcy: sanityzacja jak opisy GOG, limity pól kontraktu.
 
 **Wpisy rejestru gier GOG (część 7 pkt 6, ADR 0010).** HKCU i HKLM są niezbędne i zaakceptowane jako wyjątek od przenośności; ustawienie blokujące HKLM usunięte. T-34 bez zmian (allowlista kluczy, typów i długości); ryzyko TOCTOU `reg import` opisane w ADR 0010.
 

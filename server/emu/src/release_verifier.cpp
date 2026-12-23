@@ -73,15 +73,16 @@ std::optional<std::uint64_t> parse_int_auto(std::string_view s) noexcept {
 std::span<const std::string_view> emu_allowed_hosts() noexcept {
     // 6b-8b: `release-assets.githubusercontent.com` (przekierowanie pobrań GitHub od 2025), Dolphin i Eden
     // (ADR 0004, dopisek 2026-12-21). Jedna lista: sprawdzenie i klient HTTPS serwera.
-    static constexpr std::array<std::string_view, 9> kHosts{"api.github.com",
-                                                            "github.com",
-                                                            "objects.githubusercontent.com",
-                                                            "release-assets.githubusercontent.com",
-                                                            "buildbot.libretro.com",
-                                                            "raw.githubusercontent.com",
-                                                            "dl.dolphin-emu.org",
-                                                            "git.eden-emu.dev",
-                                                            "stable.eden-emu.dev"};
+    static constexpr std::array<std::string_view, 10> kHosts{"api.github.com",
+                                                             "github.com",
+                                                             "objects.githubusercontent.com",
+                                                             "release-assets.githubusercontent.com",
+                                                             "buildbot.libretro.com",
+                                                             "raw.githubusercontent.com",
+                                                             "dl.dolphin-emu.org",
+                                                             "git.eden-emu.dev",
+                                                             "stable.eden-emu.dev",
+                                                             "gamesdb.launchbox-app.com"};
     return kHosts;
 }
 

@@ -118,3 +118,10 @@ rysowane bez `es-imgdec`: ich treść jest znana z góry. Pliki, które gracz sa
 - Klient łączy się na co dzień z dostawcami (wcześniej tylko awaryjnie), więc dostawcy widzą adres IP każdego klienta z włączonym pobieraniem.
 - Każde urządzenie pobiera pliki samo; serwer nie rozprowadza cudzych grafik.
 - Wyszukiwanie dla nowych gier działa, gdy włączony jest klient z kluczem.
+
+## Dopisek 2026-12-23 (7-11): opisy LaunchBox
+
+- `launchbox_sync` pobiera `Metadata.zip` kawałkami po 8 MB z `If-Range`, rozpakowuje przez `es-extract` i czyta XML strumieniowo, bez DTD i encji zewnętrznych.
+- Dopasowanie: platforma z `systems.json` + dokładny klucz tytułu albo nazwy alternatywnej. Pierwszeństwo: nazwa główna, pozycja z opisem, niższy numer.
+- Dane trafiają wprost do `descriptions`, `game_meta` i `games.year`; tabela `launchbox_index` była nieużywana i znika w migracji 0024.
+- Tekst przechodzi przez tę samą sanityzację co opisy GOG (T-63), pola krótkie mają limity kontraktu API.

@@ -5,6 +5,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-11 — opisy gier z ROM-ów z bazy LaunchBox
+
+Zgłoszenie użytkownika 2026-12-23: gry z ROM-ów nie mają opisów.
+
+- Sprawdzone w EmustartNXT (`launchbox.py`, `metadata.py`): publiczna paczka `Metadata.zip` bez klucza, odświeżana co 7 dni, dopasowanie po
+  platformie i tytule bez oznaczeń, przedimka i interpunkcji oraz po nazwach alternatywnych.
+- Serwer pobiera paczkę po kawałku (ok. 110 MB, wznawialne, z postępem) i zapisuje opis, studio, wydawcę, gatunki, datę i rok. Rusza samo po
+  skanie folderów ROM-ów i raz na dobę; bez nowej paczki i nowych gier kończy od razu. Zapisuje tylko zmiany.
+- Kolejność źródeł opisu: własny, GOG, Steam, LaunchBox, IGDB, plik lokalny (ADR 0020). Pod opisem jest podane źródło.
+- Różnice względem starej wersji: tylko dokładne dopasowanie, bez zgadywania po podobieństwie nazw; niepewna gra zostaje bez opisu. Bez grafik.
+- Poprawione nazwy platform Sufami Turbo i SuperGrafx, przez które ich gry nigdy by się nie dopasowały.
+- Klient sprzed tej zmiany nie otworzy karty gry z takim opisem: serwer i klient trzeba podmienić razem.
+- Nie obejmuje: tłumaczenia opisów, liczby graczy (przyjdzie z filtrami) ani dem Amigi (nie ma ich w tej bazie).
+
 ### Plan: 6b-19 — wybór wersji gry z ROM-u i samodzielny skan folderów
 
 Zgłoszenie użytkownika 2026-12-23: nie ma gdzie wybrać wersji ROM-u ani gier i dem Amigi jako WHDLoad, choć EmustartNXT to miał.
