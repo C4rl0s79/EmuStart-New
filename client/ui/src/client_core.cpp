@@ -518,7 +518,7 @@ void ClientCore::pumpEvents() {
         const auto& id = session_->identity();
         std::vector<net::Endpoint> eps;
         for (const auto& e : id.endpoints) {
-            eps.push_back({e.host, e.port});
+            eps.push_back({e.host, e.port, e.ca});
         }
         auto token = session_->access_token();
         auto ev = std::make_unique<net::EventsClient>(std::move(eps), id.spki_sha256, id.host);

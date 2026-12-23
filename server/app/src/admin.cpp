@@ -239,8 +239,7 @@ AdminResult<api::EnrollCodeCreated> AdminService::create_enroll_code(const api::
     out.expires_at = code->expires_at;
     out.server_id = config_.server_id;
     out.cert_sha256 = config_.cert_sha256;
-    out.enroll_uri = "esn-enroll:?host=" + config_.host + "&port=" + std::to_string(config_.port) +
-                     "&code=" + code->code + "&fp=" + config_.cert_sha256;
+    out.enroll_uri = config_.enroll_uri(code->code);
     return out;
 }
 

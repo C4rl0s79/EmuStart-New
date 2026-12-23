@@ -6,6 +6,7 @@
 #include "es/srv/app/db_lock.hpp"
 #include "es/srv/emu/runtime_service.hpp"
 #include "es/srv/http/admin.hpp"
+#include "es/srv/http/web_portal.hpp"
 
 #include <boost/beast/http/field.hpp>
 #include <boost/json.hpp>
@@ -50,6 +51,26 @@ bool is_private_peer(const ip::address& raw) noexcept {
     const bool tailscale = b[0] == 0xFD && b[1] == 0x7A && b[2] == 0x11 && b[3] == 0x5C && b[4] == 0xA1 &&
                            b[5] == 0xE0;  // fd7a:115c:a1e0::/48
     return ula || link_local || tailscale;
+}
+
+namespace {
+
+std::string lower(std::string_view s) {
+    std::string out(s);
+    std::ranges::transform(out, out.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return out;
+}
+
+}  // namespace
+
+std::string host_without_port(std::string_view host) {
+    if (host.starts_with('[')) {  // [::1]:8443
+        const std::size_t close = host.find(']');
+        return close == std::string_view::npos ? std::string{} : lower(host.substr(1, close - 1));
+    }
+    const std::size_t colon = host.rfind(':');
+    return lower(colon == std::string_view::npos ? host : host.substr(0, colon));
 }
 
 // ------------------------------------------------------------------------------------------------ router
@@ -170,22 +191,6 @@ Response no_content() {
     Response res{bhttp::status::no_content, 11};
     res.set(bhttp::field::cache_control, "no-store");
     return res;
-}
-
-std::string lower(std::string_view s) {
-    std::string out(s);
-    std::ranges::transform(out, out.begin(),
-                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return out;
-}
-
-std::string host_without_port(std::string_view host) {
-    if (host.starts_with('[')) {  // [::1]:8443
-        const std::size_t close = host.find(']');
-        return close == std::string_view::npos ? std::string{} : lower(host.substr(1, close - 1));
-    }
-    const std::size_t colon = host.rfind(':');
-    return lower(colon == std::string_view::npos ? host : host.substr(0, colon));
 }
 
 bool is_json(std::string_view content_type) {
@@ -528,6 +533,9 @@ std::expected<EventsAdmission, Response> Dispatcher::admit_events(const Request&
 }
 
 Response Dispatcher::handle(const Request& req, const Context& ctx, std::optional<FileSlice>* stream) {
+    if (portal_ != nullptr && portal_->handles(req, ctx)) {
+        return portal_->handle(req, ctx, stream);  // własna kontrola Host i Origin
+    }
     if (auto rejected = check_host_and_origin(req)) {
         return std::move(*rejected);
     }
@@ -1285,6 +1293,30 @@ Response AdminDispatcher::handle(const Request& req, std::string_view actor) {
         const auto id = id_at(1);
         return id ? reply_void(admin_->revoke_enroll_code(*id, actor))
                   : problem(ErrorCode::validation_failed, "code_id");
+    }
+    if (portal_ != nullptr && is(bhttp::verb::get, {"web"})) {
+        return reply(portal_->admin_state(),
+                     [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });
+    }
+    if (portal_ != nullptr && is(bhttp::verb::post, {"web", "invites"})) {
+        if (auto bad = body_ok(1024)) {
+            return std::move(*bad);
+        }
+        const auto body = api::parse_web_invite_create(req.body());
+        if (!body) {
+            return from_parse(body);
+        }
+        return reply(portal_->invite(*body, actor), [](const auto& v) { return created(api::to_json(v)); });
+    }
+    if (portal_ != nullptr && is(bhttp::verb::delete_, {"web", "invites", "*"})) {
+        const auto id = id_at(2);
+        return id ? reply_void(portal_->delete_invite(*id, actor))
+                  : problem(ErrorCode::validation_failed, "invite_id");
+    }
+    if (portal_ != nullptr && is(bhttp::verb::delete_, {"web", "links", "*"})) {
+        const auto id = id_at(2);
+        return id ? reply_void(portal_->unlink(*id, actor))
+                  : problem(ErrorCode::validation_failed, "user_id");
     }
     if (is(bhttp::verb::get, {"enroll-requests"})) {
         return reply(admin_->enroll_requests(),

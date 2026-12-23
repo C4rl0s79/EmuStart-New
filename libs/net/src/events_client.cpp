@@ -1,5 +1,6 @@
 #include "es/net/events_client.hpp"
 
+#include "ca_tls.hpp"
 #include "pinned_tls.hpp"
 
 #include "es/common/error_text.hpp"
@@ -52,6 +53,7 @@ struct EventsClient::Impl {
     EventsOptions options;
     asio::io_context ioc;
     ssl::context ctx{ssl::context::tls_client};
+    ssl::context ca_ctx{ssl::context::tls_client};  // adresy `ca` (tunel)
     bool pin_failed = false;
     std::unique_ptr<Ws> ws;
     std::optional<std::uint16_t> close_code;
@@ -108,6 +110,7 @@ EventsClient::EventsClient(std::vector<Endpoint> endpoints, std::string spki_sha
     impl_->host = std::move(host_header);
     impl_->options = options;
     detail::pin_context(impl_->ctx, impl_->spki, impl_->pin_failed);
+    detail::ca_context(impl_->ca_ctx, {});
 }
 
 EventsClient::EventsClient(EventsClient&&) noexcept = default;
@@ -117,9 +120,14 @@ EventsClient::~EventsClient() = default;
 NetResult<void> EventsClient::connect(const std::string& access_token) {
     Impl& s = *impl_;
     NetResult<void> result = fail(NetErrc::unreachable, "brak adresów serwera");
+    std::optional<NetError> mismatch;
     for (const Endpoint& ep : s.endpoints) {
         s.pin_failed = false;
-        s.ws = std::make_unique<Ws>(s.ioc, s.ctx);
+        s.ws = std::make_unique<Ws>(s.ioc, ep.ca ? s.ca_ctx : s.ctx);
+        if (ep.ca && !detail::expect_host(s.ws->next_layer().native_handle(), ep.host)) {
+            result = fail(NetErrc::tls, "TLS: nie można ustawić nazwy hosta do weryfikacji");
+            continue;
+        }
         s.run([&]() -> asio::awaitable<void> {
             tcp::resolver resolver(s.ioc);
             auto [rec, results] = co_await resolver.async_resolve(ep.host, std::to_string(ep.port), kTuple);
@@ -147,7 +155,7 @@ NetResult<void> EventsClient::connect(const std::string& access_token) {
                       std::string("EmuStart/") + std::string(common::kVersion));
             }));
             s.ws->read_message_max(s.options.max_frame_bytes);
-            auto [wec] = co_await s.ws->async_handshake(s.host, "/api/v1/events", kTuple);
+            auto [wec] = co_await s.ws->async_handshake(ep.ca ? ep.host : s.host, "/api/v1/events", kTuple);
             if (wec) {
                 result = fail(NetErrc::protocol, "upgrade kanału zdarzeń: " + es::common::error_text(wec));
                 co_return;
@@ -157,11 +165,14 @@ NetResult<void> EventsClient::connect(const std::string& access_token) {
             s.ws->set_option(websocket::stream_base::timeout::suggested(beast::role_type::client));
             result = {};
         });
-        if (result || result.error().code == NetErrc::pin_mismatch) {
+        if (result) {
             return result;
         }
+        if (result.error().code == NetErrc::pin_mismatch) {
+            mismatch = result.error();  // nic nie wysłano: inny adres może być właściwym serwerem
+        }
     }
-    return result;
+    return mismatch ? std::unexpected(std::move(*mismatch)) : std::move(result);
 }
 
 NetResult<std::optional<std::string>> EventsClient::read(std::chrono::milliseconds timeout) {

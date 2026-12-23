@@ -1,5 +1,6 @@
 #include "es/srv/gog/gog_auth.hpp"
 
+#include "es/common/url.hpp"
 #include "es/crypto/ct.hpp"
 #include "es/crypto/random.hpp"
 #include "es/srv/app/db_lock.hpp"
@@ -26,88 +27,15 @@ constexpr std::string_view kRedirectUri = "https://embed.gog.com/on_login_succes
 constexpr std::size_t kMaxTokenResponse = std::size_t{64} * 1024;
 constexpr std::int64_t kMaxExpiresInS = 30LL * 24 * 60 * 60;
 
-bool unreserved(char c) noexcept {
-    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' ||
-           c == '.' || c == '_' || c == '~';
-}
-
-// application/x-www-form-urlencoded i parametry adresu: wszystko poza znakami niezastrzeżonymi jako %XX.
-std::string encode(std::string_view s) {
-    constexpr std::string_view kHex = "0123456789ABCDEF";
-    std::string out;
-    out.reserve(s.size());
-    for (const char c : s) {
-        if (unreserved(c)) {
-            out += c;
-        } else {
-            const auto b = static_cast<unsigned char>(c);
-            out += '%';
-            out += kHex[b >> 4U];
-            out += kHex[b & 0x0FU];
-        }
-    }
-    return out;
-}
-
-int hex_value(char c) noexcept {
-    if (c >= '0' && c <= '9') {
-        return c - '0';
-    }
-    if (c >= 'A' && c <= 'F') {
-        return c - 'A' + 10;
-    }
-    if (c >= 'a' && c <= 'f') {
-        return c - 'a' + 10;
-    }
-    return -1;
-}
-
-std::optional<std::string> decode(std::string_view s) {
-    std::string out;
-    for (std::size_t i = 0; i < s.size(); ++i) {
-        if (s[i] == '%') {
-            if (i + 2 >= s.size()) {
-                return std::nullopt;
-            }
-            const int hi = hex_value(s[i + 1]);
-            const int lo = hex_value(s[i + 2]);
-            if (hi < 0 || lo < 0) {
-                return std::nullopt;
-            }
-            out += static_cast<char>((hi << 4) | lo);
-            i += 2;
-        } else {
-            out += s[i] == '+' ? ' ' : s[i];
-        }
-    }
-    return out;
-}
-
-// Parametr `code` z zapytania adresu końcowego (host i ścieżkę sprawdził już parser DTO). Fragment po `#`
-// jest pomijany; powtórzony `code` → odrzucenie.
+// Parametr `code` z adresu końcowego (host i ścieżkę sprawdził już parser DTO). Fragment po `#` jest
+// pomijany.
 std::optional<std::string> code_from(std::string_view url) {
-    std::string_view query = url.substr(url.find('?') + 1);
-    query = query.substr(0, query.find('#'));
-    std::optional<std::string> code;
-    while (!query.empty()) {
-        const std::size_t amp = query.find('&');
-        const std::string_view pair = query.substr(0, amp);
-        query = amp == std::string_view::npos ? std::string_view{} : query.substr(amp + 1);
-        if (pair.starts_with("code=")) {
-            if (code) {
-                return std::nullopt;
-            }
-            code = decode(pair.substr(5));
-            if (!code) {
-                return std::nullopt;
-            }
-        }
-    }
-    return code;
+    const std::string_view query = url.substr(url.find('?') + 1);
+    return common::query_param(query.substr(0, query.find('#')), "code");
 }
 
 bool valid_code(std::string_view s) noexcept {
-    return !s.empty() && s.size() <= 2048 && std::ranges::all_of(s, unreserved);
+    return !s.empty() && s.size() <= 2048 && std::ranges::all_of(s, common::url_unreserved);
 }
 
 bool valid_token(std::string_view s) noexcept {
@@ -154,8 +82,9 @@ GogResult<api::GogLoginStart> GogAuth::start() {
         const std::lock_guard lock(mu_);
         pending_ = Pending{*id, expires_at};  // poprzedni `login_id` przestaje działać
     }
-    std::string url = "https://auth.gog.com/auth?client_id=" + encode(kClientId) +
-                      "&redirect_uri=" + encode(kRedirectUri) + "&response_type=code&layout=client2";
+    std::string url = "https://auth.gog.com/auth?client_id=" + common::url_encode(kClientId) +
+                      "&redirect_uri=" + common::url_encode(kRedirectUri) +
+                      "&response_type=code&layout=client2";
     return api::GogLoginStart{std::move(*id), std::move(url), expires_at};
 }
 
@@ -236,9 +165,10 @@ GogResult<void> GogAuth::finish(const api::GogLoginFinish& req, std::string_view
     if (!code || !valid_code(*code)) {
         return std::unexpected(api::ErrorCode::validation_failed);
     }
-    const std::string form = "client_id=" + encode(kClientId) + "&client_secret=" + encode(kClientSecret) +
-                             "&grant_type=authorization_code&code=" + encode(*code) +
-                             "&redirect_uri=" + encode(kRedirectUri);
+    const std::string form = "client_id=" + common::url_encode(kClientId) +
+                             "&client_secret=" + common::url_encode(kClientSecret) +
+                             "&grant_type=authorization_code&code=" + common::url_encode(*code) +
+                             "&redirect_uri=" + common::url_encode(kRedirectUri);
     Tokens t;
     const Exchange r = app::DbLock::unlocked([&] { return exchange(form, t); });
     const std::lock_guard lock(mu_);
@@ -398,9 +328,9 @@ GogResult<infra::SecretValue> GogAuth::access_token() {
             }
             refresh = std::string(cache_->refresh.reveal());
         }
-        const std::string form = "client_id=" + encode(kClientId) +
-                                 "&client_secret=" + encode(kClientSecret) +
-                                 "&grant_type=refresh_token&refresh_token=" + encode(refresh);
+        const std::string form = "client_id=" + common::url_encode(kClientId) +
+                                 "&client_secret=" + common::url_encode(kClientSecret) +
+                                 "&grant_type=refresh_token&refresh_token=" + common::url_encode(refresh);
         Tokens t;
         r = exchange(form, t);
         if (r == Exchange::ok) {

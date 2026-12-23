@@ -204,7 +204,9 @@ AuthResult<EnrollCode> AuthService::create_enroll_code(Id user_id, std::string_v
 
 // --------------------------------------------------------------------------------------------- rejestracja
 AuthResult<api::EnrollResponse> AuthService::enroll(const api::EnrollRequest& req, const Peer& peer) {
-    if (peer.zone == api::NetworkZone::public_ && !config_.allow_public_enroll) {
+    // Z internetu wystarcza kod wydany zalogowanemu (6b-16); login i hasło tylko za zgodą w konfiguracji.
+    const bool code_only = req.enroll_code && req.login.empty() && req.password.empty();
+    if (peer.zone == api::NetworkZone::public_ && !config_.allow_public_enroll && !code_only) {
         return std::unexpected(ErrorCode::forbidden);
     }
     const std::string code_key = req.enroll_code ? crypto::to_hex(sha(*req.enroll_code)) : std::string{};
@@ -221,27 +223,43 @@ AuthResult<api::EnrollResponse> AuthService::enroll(const api::EnrollRequest& re
         return std::unexpected(ErrorCode::unauthorized);
     };
 
-    ES_DB(found, store_->find_user_by_login(req.login));
-    if (!found->has_value()) {
-        static_cast<void>(hasher_->verify(dummy_hash_, req.password));  // stały czas dla nieznanego loginu
-        return fail();
-    }
-    const auto& [user, pw_hash] = found->value();
-    if (!hasher_->verify(pw_hash, req.password) || user.disabled()) {
-        return fail();
-    }
-    // Weryfikacja mogła trwać bez blokady bazy (`UnlockedHasher`): konto mogło zostać w tym czasie wyłączone,
-    // usunięte albo dostać nowe hasło (AUTH-001: stare hasło nie może dokończyć rejestracji).
-    ES_DB(again, store_->find_user_by_login(req.login));
-    if (!again->has_value() || again->value().first.id != user.id || again->value().first.disabled() ||
-        again->value().second != pw_hash) {
-        return fail();
+    Id user_id = 0;
+    if (code_only) {
+        // Sam kod (6b-16): 65 bitów, jednorazowy i z terminem, konto zapisane przy jego tworzeniu.
+        ES_DB(code, store_->find_enroll_code(sha(*req.enroll_code)));
+        if (!*code) {
+            return fail();
+        }
+        ES_DB(owner, store_->find_user((*code)->user_id));
+        if (!*owner || (*owner)->disabled()) {
+            return fail();
+        }
+        user_id = (*owner)->id;
+    } else {
+        ES_DB(found, store_->find_user_by_login(req.login));
+        if (!found->has_value()) {
+            static_cast<void>(
+                hasher_->verify(dummy_hash_, req.password));  // stały czas dla nieznanego loginu
+            return fail();
+        }
+        const auto& [user, pw_hash] = found->value();
+        if (!hasher_->verify(pw_hash, req.password) || user.disabled()) {
+            return fail();
+        }
+        // Weryfikacja mogła trwać bez blokady bazy (`UnlockedHasher`): konto mogło zostać w tym czasie
+        // wyłączone, usunięte albo dostać nowe hasło (AUTH-001: stare hasło nie może dokończyć rejestracji).
+        ES_DB(again, store_->find_user_by_login(req.login));
+        if (!again->has_value() || again->value().first.id != user.id || again->value().first.disabled() ||
+            again->value().second != pw_hash) {
+            return fail();
+        }
+        user_id = user.id;
     }
     const UnixMs now = now_();
 
     if (req.enroll_code) {
         ES_DB(code, store_->find_enroll_code(sha(*req.enroll_code)));
-        if (!*code || (*code)->user_id != user.id || (*code)->used_at || (*code)->expires_at <= now) {
+        if (!*code || (*code)->user_id != user_id || (*code)->used_at || (*code)->expires_at <= now) {
             return fail();
         }
         auto tx = store_->db().begin();
@@ -253,11 +271,13 @@ AuthResult<api::EnrollResponse> AuthService::enroll(const api::EnrollRequest& re
             return fail();  // równoległe zużycie tego samego kodu
         }
         const std::string device_token = token(kDeviceTokenPrefix);
-        ES_DB(device_id, store_->create_device(user.id, req.device_name, sha(device_token), now));
+        ES_DB(device_id, store_->create_device(user_id, req.device_name, sha(device_token), now));
         if (!tx->commit()) {
             return std::unexpected(ErrorCode::internal);
         }
-        ES_DB(cleared, store_->clear_throttle(peer.zone, "*", req.login));
+        if (!req.login.empty()) {
+            ES_DB(cleared, store_->clear_throttle(peer.zone, "*", req.login));
+        }
         api::EnrollResponse res;
         res.state = api::EnrollState::approved;
         res.server_id = config_.server_id;
@@ -267,7 +287,7 @@ AuthResult<api::EnrollResponse> AuthService::enroll(const api::EnrollRequest& re
     }
 
     // Bez kodu: zgłoszenie do zatwierdzenia (T-03: limity liczby oczekujących).
-    ES_DB(mine, store_->count_open_pending(user.id, now));
+    ES_DB(mine, store_->count_open_pending(user_id, now));
     ES_DB(all, store_->count_open_pending(std::nullopt, now));
     if (*mine >= config_.max_pending_per_user || *all >= config_.max_pending_total) {
         return std::unexpected(ErrorCode::rate_limited);
@@ -277,7 +297,7 @@ AuthResult<api::EnrollResponse> AuthService::enroll(const api::EnrollRequest& re
         return std::unexpected(ErrorCode::internal);
     }
     const UnixMs expires = now + config_.enroll_ttl_ms;
-    ES_DB(pending_id, store_->insert_pending(user.id, req.device_name, sha(*poll_secret), peer.addr,
+    ES_DB(pending_id, store_->insert_pending(user_id, req.device_name, sha(*poll_secret), peer.addr,
                                              peer.zone, now, expires));
     api::EnrollResponse res;
     res.state = api::EnrollState::pending;

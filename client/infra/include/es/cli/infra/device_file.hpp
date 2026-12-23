@@ -38,6 +38,7 @@ struct ClientRoot {
 struct ServerEndpoint {
     std::string host;
     std::uint16_t port = 0;
+    bool ca = false;  // adres za tunelem: zwykły certyfikat zamiast pinu (`net::Endpoint::ca`)
     friend bool operator==(const ServerEndpoint&, const ServerEndpoint&) = default;
 };
 

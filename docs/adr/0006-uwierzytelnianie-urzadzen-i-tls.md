@@ -13,7 +13,8 @@
   - wszystkie błędy uwierzytelnienia dają jedną odpowiedź 401;
   - limity prób per adres, per login i per kod: 20 na 10 min → blokada 30 min (T-01, T-05); w strefie publicznej ostrzej (ADR 0007);
   - w strefie publicznej rejestracja domyślnie wyłączona (opcja w pliku konfiguracyjnym serwera);
-  - `enroll_uri` dla QR: `esn-enroll:?host=…&port=…&code=…&fp=<SPKI SHA-256>`.
+  - `enroll_uri` dla QR: `esn-enroll:?host=…&port=…[&alt=adres:port…][&web=nazwa]&code=…&fp=<SPKI SHA-256>`: wszystkie adresy prywatne i nazwa za tunelem (6b-16);
+  - od 6b-16 sam kod wystarcza (bez loginu i hasła), także ze strefy publicznej: kod wydaje panel lokalny albo strona serwera zalogowanemu użytkownikowi z kontem i hasłem. Bez kodu login i hasło nadal obowiązkowe.
 - **Tokeny (C-25):**
   - `device_token` = `esd_` + 43 znaki base64url (256 bit); serwer trzyma SHA-256. Klient trzyma token w `<root>/data/device.bin`, zaszyfrowany DPAPI w zakresie bieżącego użytkownika Windows (ADR 0014). **Bez systemowego magazynu poświadczeń.**
   - `access_token` = `esa_` + 43 znaki, 1 h, tylko w nagłówku `Authorization`, także dla WS, nigdy w URL;
@@ -23,7 +24,8 @@
 - **TLS:**
   - TLS 1.3 poza loopbackiem; na loopbacku też TLS, chyba że jawna opcja konfiguracji (T-13); własny certyfikat EC P-256;
   - klient przypina **SHA-256 SPKI** (klucz publiczny), nie całego certyfikatu (T-12); pin pochodzi z kodu lub QR rejestracji, nigdy z `GET /info`;
-  - klient sprawdza pin w handshake, **zanim** wyśle hasło albo nagłówek `Authorization`; niezgodność = twardy błąd bez „zaufaj nowemu” (T-11);
+  - klient sprawdza pin w handshake, **zanim** wyśle hasło albo nagłówek `Authorization`; niezgodność = twardy błąd bez „zaufaj nowemu” (T-11). Od 6b-16 klient próbuje jeszcze pozostałych adresów, bo poza domem adres LAN może należeć do cudzego urządzenia; nic nie wysyła pod adres ze złym kluczem;
+  - wyjątek: adres za tunelem (`web`) ma zwykły certyfikat (CA z Windows i nazwa hosta) zamiast pinu, bo TLS kończy pośrednik. Pośrednik widzi wtedy ruch, także tokeny; dlatego to ostatnia droga (ADR 0007);
   - rotacja certyfikatu z tym samym kluczem nie wymaga ponownej rejestracji; zmiana klucza tak (procedura w panelu lokalnym);
   - klucz prywatny w DPAPI (konto usługi) albo w pliku 0600 poza katalogiem danych.
 - **Role:** `admin` i `user`, bez praw per konto (ADR 0018). Unieważnienie urządzenia zrywa WS (`device.revoked`).

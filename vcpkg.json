@@ -20,6 +20,7 @@
     "liblzma",
     "libsodium",
     "libwebp",
+    "nayuki-qr-code-generator",
     "openssl",
     "sqlite3",
     "zlib"

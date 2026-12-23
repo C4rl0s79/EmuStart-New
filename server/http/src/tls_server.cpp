@@ -2,6 +2,7 @@
 
 #include "es/common/error_text.hpp"
 #include "es/srv/app/db_lock.hpp"
+#include "es/srv/http/web_portal.hpp"
 
 #include <boost/asio/as_tuple.hpp>
 #include <boost/asio/co_spawn.hpp>
@@ -59,6 +60,27 @@ Response problem(api::ErrorCode code, int status = 0) {
     return res;
 }
 
+// Adres do limitów i blokad. IPv6: sieć /64, bo jeden gość dostaje ich całą pulę adresów.
+std::string limit_addr(const asio::ip::address& peer) {
+    if (peer.is_v4() || peer.is_loopback()) {
+        return peer.to_string();
+    }
+    auto bytes = peer.to_v6().to_bytes();
+    std::fill(bytes.begin() + 8, bytes.end(), std::uint8_t{0});
+    return asio::ip::address_v6(bytes).to_string();
+}
+
+// Adres gościa tunelu; nullopt = żądanie nie przyszło tunelem.
+std::optional<std::string> tunnel_guest(const bhttp::request_header<>& req, const std::string& tunnel_host) {
+    if (tunnel_host.empty() || host_without_port(req[bhttp::field::host]) != tunnel_host ||
+        req.count("CF-Connecting-IP") != 1) {
+        return std::nullopt;
+    }
+    boost::system::error_code ec;
+    const auto ip = asio::ip::make_address(std::string_view(req["CF-Connecting-IP"]), ec);
+    return ec ? std::nullopt : std::optional(limit_addr(normalize(ip)));
+}
+
 app::UnixMs wall_now() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
                std::chrono::system_clock::now().time_since_epoch())
@@ -72,9 +94,12 @@ class PublicGate {
 public:
     explicit PublicGate(PublicLimits limits) : limits_(limits) {}
 
-    bool enter(const std::string& addr) {
+    // `shared`: połączenie tunelu niesie wielu gości, więc obowiązuje je tylko limit łączny.
+    bool enter(const std::string& addr, bool shared) {
         const std::lock_guard lock(mu_);
-        if (total_ >= limits_.max_connections || per_addr_[addr] >= limits_.max_per_address) {
+        const auto it = per_addr_.find(addr);
+        if (total_ >= limits_.max_connections ||
+            (!shared && it != per_addr_.end() && it->second >= limits_.max_per_address)) {
             return false;
         }
         ++total_;
@@ -94,6 +119,9 @@ public:
         const auto second = std::chrono::duration_cast<std::chrono::seconds>(
                                 std::chrono::steady_clock::now().time_since_epoch())
                                 .count();
+        if (rate_.size() > 4096) {  // adresy gości tunelu nie znikają z końcem połączenia
+            std::erase_if(rate_, [second](const auto& e) { return e.second.first != second; });
+        }
         auto& [window, count] = rate_[addr];
         if (window != second) {
             window = second;
@@ -192,9 +220,10 @@ struct TlsServer::Impl {
         if (zone == api::NetworkZone::private_ && !is_private_peer(peer)) {
             co_return;  // nasłuch prywatny przyjmuje tylko adresy sieci prywatnej (ADR 0007)
         }
-        const std::string addr = peer.to_string();
         const bool is_public = zone == api::NetworkZone::public_;
-        if (is_public && !gate->enter(addr)) {
+        const std::string addr = is_public ? limit_addr(peer) : peer.to_string();
+        const bool maybe_tunnel = is_public && peer.is_loopback() && !options.tunnel_host.empty();
+        if (is_public && !gate->enter(addr, maybe_tunnel)) {
             co_return;
         }
         struct Leave {
@@ -214,7 +243,6 @@ struct TlsServer::Impl {
             co_return;
         }
         beast::flat_buffer buffer;
-        const Context context{zone, addr};
         for (;;) {
             bhttp::request_parser<bhttp::string_body> parser;
             parser.header_limit(static_cast<std::uint32_t>(options.max_header_bytes));
@@ -228,7 +256,11 @@ struct TlsServer::Impl {
             if (h_ec) {
                 break;
             }
-            if (is_public && !gate->allow_request(addr)) {
+            Context context{zone, addr};
+            if (maybe_tunnel) {
+                context.peer_addr = tunnel_guest(parser.get(), options.tunnel_host).value_or(addr);
+            }
+            if (is_public && !gate->allow_request(context.peer_addr)) {
                 Response res = problem(api::ErrorCode::rate_limited);
                 co_await bhttp::async_write(stream, res, kTuple);
                 break;
@@ -240,7 +272,11 @@ struct TlsServer::Impl {
             target = target.substr(0, target.find('?'));
             const bool is_events = target == kEventsPath;
             const auto route = known ? match_route(method, target) : std::nullopt;
-            const std::uint64_t limit = route ? api::route(route->id).max_body : 0;
+            const WebPortal* portal = dispatcher->portal();
+            const std::uint64_t limit = portal != nullptr && portal->handles(parser.get(), context)
+                                            ? WebPortal::kMaxBody
+                                        : route ? api::route(route->id).max_body
+                                                : 0;
             if (parser.content_length() && *parser.content_length() > limit) {
                 Response res = problem(api::ErrorCode::limit_exceeded);
                 co_await bhttp::async_write(stream, res, kTuple);

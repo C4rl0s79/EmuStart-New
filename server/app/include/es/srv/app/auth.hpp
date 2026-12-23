@@ -110,6 +110,12 @@ public:
     [[nodiscard]] std::expected<std::vector<Id>, api::ApiError> record_play_sessions(
         const Principal& who, const std::vector<api::PlaySession>& sessions);
 
+    // Licznik nieudanych prób adresu, wspólny z rejestracją i tokenami (strona serwera).
+    [[nodiscard]] AuthResult<bool> is_blocked(const Peer& peer) { return blocked(peer, keys_for(peer, {})); }
+    [[nodiscard]] AuthResult<void> note_failure(const Peer& peer) {
+        return record_failure(peer, keys_for(peer, {}));
+    }
+
 private:
     struct Key {
         std::string addr;

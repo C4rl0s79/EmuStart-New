@@ -8,6 +8,7 @@ es_add_library(es_common
     src/path.cpp
     src/redact.cpp
     src/result.cpp
+    src/url.cpp
     src/utf8.cpp
   TEST_SOURCES
     tests/test_casefold.cpp
@@ -18,6 +19,7 @@ es_add_library(es_common
     tests/test_redact.cpp
     tests/test_redact_edge.cpp
     tests/test_redact_fixes.cpp
+    tests/test_url.cpp
     tests/test_utf8.cpp
   TEST_LINK
     Boost::beast)

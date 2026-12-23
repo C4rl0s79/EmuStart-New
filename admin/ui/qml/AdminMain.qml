@@ -22,7 +22,8 @@ Window {
         {key: "devices", label: "Urządzenia"}, {key: "jobs", label: "Zadania"}, {key: "settings", label: "Ustawienia"},
         {key: "roots", label: "Biblioteka"}, {key: "gog", label: "GOG"}, {key: "goggames", label: "Gry GOG"},
         {key: "gogextras", label: "Extras GOG"}, {key: "updates", label: "Aktualizacje"},
-        {key: "emulators", label: "Emulatory"}, {key: "bios", label: "BIOS-y"}]
+        {key: "emulators", label: "Emulatory"}, {key: "bios", label: "BIOS-y"},
+        {key: "web", label: "Strona"}]
     property var confirmRoot: -1  // USUŃ korzeń: drugie naciśnięcie potwierdza
     property string confirmGame: ""  // USUŃ Z MAGAZYNU grę GOG: drugie naciśnięcie potwierdza
     property real confirmEmulator: 0  // WYCOFAJ wydanie emulatora: drugie naciśnięcie potwierdza
@@ -286,6 +287,14 @@ Window {
             anchors.topMargin: 16
         }
 
+        WebPanel {
+            id: webPanel
+            width: parent.width
+            visible: root.sections[root.section].key === "web"
+            anchors.top: heading.bottom
+            anchors.topMargin: 16
+        }
+
         NewRootForm {
             id: newRoot
             width: parent.width
@@ -528,7 +537,7 @@ Window {
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: (modelData.key === "users" ? newUser : modelData.key === "codes" ? newCode
-                              : modelData.key === "roots" ? newRoot : modelData.key === "goggames" ? gameSearch
+                              : modelData.key === "web" ? webPanel : modelData.key === "roots" ? newRoot : modelData.key === "goggames" ? gameSearch
                               : modelData.key === "gogextras" ? extrasFilter
                               : modelData.key === "emulators" ? emulatorsBar
                               : modelData.key === "bios" ? biosBar
@@ -545,6 +554,8 @@ Window {
                             {key: "devices", label: "Urządzeń", width: 90}, {key: "disabledText", label: "Stan", width: 120}],
                     codes: [{key: "id", label: "Kod nr", width: 80}, {key: "userId", label: "Konto nr", width: 90},
                             {key: "expires", label: "Wygasa", width: 160}, {key: "usedText", label: "Stan", width: 120}],
+                    web: [{key: "email", label: "Adres Google", width: 280}, {key: "login", label: "Konto", width: 180},
+                          {key: "stateText", label: "Stan", width: 320}],
                     devices: [{key: "login", label: "Konto", width: 150}, {key: "name", label: "Urządzenie", width: 200},
                               {key: "state", label: "Stan", width: 100}, {key: "lastSeen", label: "Ostatnio", width: 160}],
                     jobs: [{key: "what", label: "Zadanie", width: 380}, {key: "stateText", label: "Stan", width: 130},
@@ -605,6 +616,8 @@ Window {
                               {label: row.disabled ? "WŁĄCZ" : "WYŁĄCZ", primary: false,
                                run: function () { AdminState.setDisabled(row.id, !row.disabled) }}]
         case "codes": return row.used ? [] : [{label: "UNIEWAŻNIJ", primary: false, run: function () { AdminState.revokeCode(row.id) }}]
+        case "web": return [{label: row.invite ? "COFNIJ" : "ODŁĄCZ", primary: false,
+                             run: function () { AdminState.removeWeb(row.id, row.invite) }}]
         case "devices": return row.state === "active"
                         ? [{label: "UNIEWAŻNIJ", primary: false, run: function () { AdminState.revokeDevice(row.id) }}] : []
         case "jobs":

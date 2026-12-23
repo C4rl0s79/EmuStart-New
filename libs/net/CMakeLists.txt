@@ -4,6 +4,7 @@
 es_add_library(es_net
   ALIAS es::net
   SOURCES
+    src/ca_tls.cpp
     src/events_client.cpp
     src/https_client.cpp
     src/public_https.cpp

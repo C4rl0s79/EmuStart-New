@@ -132,6 +132,38 @@ AdminResult<void> AdminClient::revoke_enroll_code(std::int64_t code_id) {
     return {};
 }
 
+AdminResult<api::WebAdminState> AdminClient::web_state() {
+    auto body = call(bhttp::verb::get, "web", {}, 200);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return parsed(api::parse_web_admin_state(*body), "strona");
+}
+
+AdminResult<api::WebInviteCreated> AdminClient::create_web_invite(const api::WebInviteCreate& invite) {
+    auto body = call(bhttp::verb::post, "web/invites", api::to_json(invite), 201);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return parsed(api::parse_web_invite_created(*body), "zaproszenie");
+}
+
+AdminResult<void> AdminClient::delete_web_invite(std::int64_t invite_id) {
+    auto body = call(bhttp::verb::delete_, "web/invites/" + std::to_string(invite_id), {}, 204);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return {};
+}
+
+AdminResult<void> AdminClient::unlink_google(std::int64_t user_id) {
+    auto body = call(bhttp::verb::delete_, "web/links/" + std::to_string(user_id), {}, 204);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return {};
+}
+
 AdminResult<std::vector<api::EnrollRequestInfo>> AdminClient::enroll_requests() {
     auto body = call(bhttp::verb::get, "enroll-requests", {}, 200);
     if (!body) {

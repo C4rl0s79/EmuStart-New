@@ -200,6 +200,100 @@ paths:
         '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
         '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
 
+  /admin/web:
+    get:
+      operationId: adminGetWeb
+      tags: [admin-accounts]
+      summary: Strona serwera — gotowość logowania Google, zaproszenia i połączone konta
+      x-es-requires: {auth: local}
+      x-es-errors: [unauthorized, forbidden, rate_limited]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/WebAdminState'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
+  /admin/web/invites:
+    post:
+      operationId: adminCreateWebInvite
+      tags: [admin-accounts]
+      summary: Zaproszenie na adres Google (30 dni, jednorazowe)
+      description: >-
+        Link zwracany tylko raz; w bazie tylko hash tokenu. Nowe zaproszenie zastępuje poprzednie na ten sam adres.
+        `login` = połączenie z istniejącym kontem; bez niego zaproszony zakłada konto. 409, gdy strona jest wyłączona.
+      x-es-requires: {auth: local}
+      x-es-max-body: 1024
+      x-es-errors: [unauthorized, forbidden, not_found, conflict, bad_request, validation_failed, limit_exceeded, rate_limited]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: 'openapi.yaml#/components/schemas/WebInviteCreate'}
+      responses:
+        '201':
+          description: Utworzono.
+          headers:
+            Cache-Control: {$ref: 'openapi.yaml#/components/headers/CacheControlNoStore'}
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/WebInviteCreated'}
+        '400': {$ref: 'openapi.yaml#/components/responses/BadRequest'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '409': {$ref: 'openapi.yaml#/components/responses/Conflict'}
+        '413': {$ref: 'openapi.yaml#/components/responses/PayloadTooLarge'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
+  /admin/web/invites/{invite_id}:
+    delete:
+      operationId: adminDeleteWebInvite
+      tags: [admin-accounts]
+      summary: Cofnięcie zaproszenia
+      x-es-requires: {auth: local}
+      x-es-errors: [unauthorized, forbidden, not_found, validation_failed, rate_limited]
+      parameters:
+        - name: invite_id
+          in: path
+          required: true
+          schema: {$ref: 'openapi.yaml#/components/schemas/Id64'}
+      responses:
+        '204': {description: Usunięto.}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
+  /admin/web/links/{user_id}:
+    delete:
+      operationId: adminUnlinkGoogle
+      tags: [admin-accounts]
+      summary: Odłączenie konta od Google (kończy sesje na stronie)
+      x-es-requires: {auth: local}
+      x-es-errors: [unauthorized, forbidden, not_found, validation_failed, rate_limited]
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema: {$ref: 'openapi.yaml#/components/schemas/Id64'}
+      responses:
+        '204': {description: Usunięto.}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
   /admin/enroll-requests:
     get:
       operationId: adminListEnrollRequests

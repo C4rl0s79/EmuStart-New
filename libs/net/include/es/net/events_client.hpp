@@ -29,7 +29,8 @@ public:
     EventsClient& operator=(EventsClient&&) noexcept;
     ~EventsClient();
 
-    // Połączenie z pierwszym działającym adresem; `pin_mismatch` przerywa bez prób kolejnych.
+    // Połączenie z pierwszym działającym adresem; `pin_mismatch` wygrywa z innymi błędami, gdy żaden nie
+    // działa.
     [[nodiscard]] NetResult<void> connect(const std::string& access_token);
     // Następna ramka tekstowa; nullopt = brak ramki w `timeout`. Zamknięcie przez serwer → błąd `protocol`
     // z kodem zamknięcia w `close_code()`.

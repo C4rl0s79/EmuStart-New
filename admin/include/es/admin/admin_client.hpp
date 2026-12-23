@@ -39,6 +39,12 @@ public:
     [[nodiscard]] AdminResult<api::EnrollCodeCreated> create_enroll_code(std::int64_t user_id);
     [[nodiscard]] AdminResult<void> revoke_enroll_code(std::int64_t code_id);
 
+    // Strona serwera (6b-16).
+    [[nodiscard]] AdminResult<api::WebAdminState> web_state();
+    [[nodiscard]] AdminResult<api::WebInviteCreated> create_web_invite(const api::WebInviteCreate& invite);
+    [[nodiscard]] AdminResult<void> delete_web_invite(std::int64_t invite_id);
+    [[nodiscard]] AdminResult<void> unlink_google(std::int64_t user_id);
+
     [[nodiscard]] AdminResult<std::vector<api::EnrollRequestInfo>> enroll_requests();
     [[nodiscard]] AdminResult<void> decide(std::int64_t request_id, bool allow);
 

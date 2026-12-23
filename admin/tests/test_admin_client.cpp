@@ -37,6 +37,12 @@ TEST_CASE("AdminClient: konta, kody, zgloszenia, urzadzenia, zadania, ustawienia
     CHECK(c->enroll_codes().value().size() == 1);
     REQUIRE(c->revoke_enroll_code(code.id).has_value());
 
+    // Strona serwera: bez public.tunnel_host wyłączona, zaproszenie odrzucone.
+    CHECK(c->web_state().value() == api::WebAdminState{});
+    CHECK(c->create_web_invite({"jan@example.com", std::nullopt}).error().status == 409);
+    CHECK(c->delete_web_invite(1).error().status == 404);
+    CHECK(c->unlink_google(1).error().status == 404);
+
     // Zdarzenia w osobnym połączeniu; zgłoszenie bez kodu, decyzja przez AdminClient.
     auto events = c->open_events();
     REQUIRE(events.has_value());

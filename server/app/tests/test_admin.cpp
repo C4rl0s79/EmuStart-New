@@ -17,6 +17,10 @@ using es::api::UserRole;
 
 namespace {
 
+std::string link_of(std::string_view code) {
+    return "esn-enroll:?host=emustart.lan&port=8443&code=" + std::string(code);
+}
+
 // Hasła testowe z fikstury, nie dane logowania.
 const std::string kHaslo = "bardzo-dlugie-haslo";  // skipcq: SCT-A000
 const std::string kActor = "local:S-1-5-21-1";
@@ -64,8 +68,7 @@ struct Fixture {
                        jobs,
                        AdminConfig{std::string(32, 'a'),
                                    std::string(64, 'b'),
-                                   "emustart.lan",
-                                   8443,
+                                   link_of,
                                    {es::api::ServerJobKind::gc},
                                    dir.path / "data"},
                        [this] { return clock; }};
@@ -141,8 +144,7 @@ TEST_CASE("Panel: kod rejestracji pokazany raz, enroll_uri, uniewaznienie", "[fa
     const Id alice = f.add("alice", UserRole::user);
     const auto code = f.admin.create_enroll_code({alice, 120}, kActor).value();
     CHECK(code.expires_at == f.clock + 120'000);
-    CHECK(code.enroll_uri ==
-          "esn-enroll:?host=emustart.lan&port=8443&code=" + code.code + "&fp=" + std::string(64, 'b'));
+    CHECK(code.enroll_uri == link_of(code.code));
     const auto list = f.admin.enroll_codes().value();
     REQUIRE(list.items.size() == 1);
     CHECK(list.items[0].id == code.id);
@@ -375,8 +377,7 @@ TEST_CASE("Panel: rom_index dopuszcza wszystkie korzenie lub cel liczbowy", "[fa
                            f.jobs,
                            AdminConfig{std::string(32, 'a'),
                                        std::string(64, 'b'),
-                                       "emustart.lan",
-                                       8443,
+                                       link_of,
                                        {es::api::ServerJobKind::gc, es::api::ServerJobKind::rom_index},
                                        f.dir.path / "data"},
                            [&f] { return f.clock; }};

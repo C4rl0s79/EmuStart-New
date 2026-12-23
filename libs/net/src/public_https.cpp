@@ -1,5 +1,6 @@
 #include "es/net/public_https.hpp"
 
+#include "ca_tls.hpp"
 #include "read_response.hpp"
 
 #include "es/common/error_text.hpp"
@@ -171,35 +172,6 @@ bool v4_public(const asio::ip::address_v4& a) {
     });
 }
 
-void add_windows_roots(X509_STORE* store) {
-    HCERTSTORE system = CertOpenSystemStoreW(0, L"ROOT");
-    if (system == nullptr) {
-        return;  // brak magazynu: każde połączenie skończy się błędem weryfikacji, nie zaufaniem
-    }
-    PCCERT_CONTEXT cert = nullptr;
-    while ((cert = CertEnumCertificatesInStore(system, cert)) != nullptr) {
-        const unsigned char* der = cert->pbCertEncoded;
-        X509* x = d2i_X509(nullptr, &der, static_cast<long>(cert->cbCertEncoded));
-        if (x != nullptr) {
-            X509_STORE_add_cert(store, x);
-            X509_free(x);
-        }
-    }
-    CertCloseStore(system, 0);
-}
-
-void add_pem(X509_STORE* store, const std::string& pem) {
-    if (pem.empty()) {
-        return;
-    }
-    BIO* bio = BIO_new_mem_buf(pem.data(), static_cast<int>(pem.size()));
-    while (X509* x = PEM_read_bio_X509(bio, nullptr, nullptr, nullptr)) {
-        X509_STORE_add_cert(store, x);
-        X509_free(x);
-    }
-    BIO_free(bio);
-}
-
 NetResult<std::vector<asio::ip::address>> resolve_checked(const PublicHttpsOptions& o,
                                                           const std::string& host) {
     std::vector<asio::ip::address> addresses;
@@ -267,8 +239,7 @@ struct PublicHttpsClient::Shared {
     explicit Shared(const PublicHttpsOptions& o) : ctx(ssl::context::tls_client) {
         SSL_CTX_set_min_proto_version(ctx.native_handle(), TLS1_2_VERSION);
         X509_STORE* store = SSL_CTX_get_cert_store(ctx.native_handle());
-        add_windows_roots(store);
-        add_pem(store, o.extra_ca_pem);
+        detail::add_roots(store, o.extra_ca_pem);
         ctx.set_verify_mode(ssl::verify_peer);
     }
 

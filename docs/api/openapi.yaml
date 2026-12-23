@@ -121,9 +121,10 @@ paths:
     post:
       operationId: enrollDevice
       tags: [auth]
-      summary: Rejestracja urządzenia (login, hasło, opcjonalnie jednorazowy kod)
+      summary: Rejestracja urządzenia (jednorazowy kod albo login i hasło)
       description: |
         - Z ważnym `enroll_code` przypisanym do tego konta: urządzenie jest aktywne od razu, odpowiedź 200 z `device_token` (jedyny raz).
+        - Sam `enroll_code` bez `login` i `password`: konto wynika z kodu, reszta jak wyżej (6b-16). Jedno z dwóch pól bez drugiego: 422.
         - Bez kodu: zgłoszenie czeka na decyzję administratora (`/devices/pending` w kliencie albo panel lokalny), odpowiedź 202 z `enroll_id` i `poll_secret`; zgłoszenie wygasa po 10 min.
         - Złe hasło, nieznany login, konto wyłączone, kod zły, zużyty, wygasły albo cudzy: zawsze ta sama odpowiedź 401 (bez rozróżnienia), czas odpowiedzi wyrównany.
         - Hasło weryfikuje argon2id (ADR 0006): semafor ≤ 2 równoczesnych haszowań, limit prób sprawdzany przed haszowaniem, dla nieznanego loginu haszowanie atrapy (stały czas, T-04).
@@ -1811,7 +1812,11 @@ components:
         server_time: {$ref: '#/components/schemas/UnixMs'}
     EnrollRequest:
       type: object
-      required: [login, password, device_name]
+      required: [device_name]
+      anyOf:
+        - required: [login, password]
+        - required: [enroll_code]
+      dependentRequired: {login: [password], password: [login]}
       additionalProperties: false
       properties:
         login: {$ref: '#/components/schemas/Login'}
@@ -2659,8 +2664,10 @@ components:
         cert_sha256: {$ref: '#/components/schemas/Sha256'}
         enroll_uri:
           type: string
-          maxLength: 512
-          description: Treść kodu QR, postać esn-enroll:?host=…&port=…&code=…&fp=… (nie adres HTTP).
+          maxLength: 1024
+          description: >-
+            Treść kodu QR, postać esn-enroll:?host=…&port=…[&alt=adres:port…][&web=nazwa]&code=…&fp=… (nie adres HTTP).
+            `alt` = dalsze adresy prywatne serwera, `web` = nazwa za tunelem (port 443, zwykły certyfikat).
           pattern: '^esn-enroll:\?'
     EnrollCodeInfo:
       type: object
@@ -2681,6 +2688,45 @@ components:
           type: array
           maxItems: 256
           items: {$ref: '#/components/schemas/EnrollCodeInfo'}
+    WebInviteInfo:
+      type: object
+      required: [id, email, login, expires_at]
+      additionalProperties: false
+      properties:
+        id: {$ref: '#/components/schemas/Id64'}
+        email: {type: string, minLength: 1, maxLength: 256}
+        login: {type: [string, 'null'], description: "Konto do połączenia; null = zaproszony zakłada nowe."}
+        expires_at: {$ref: '#/components/schemas/UnixMs'}
+    WebLinkInfo:
+      type: object
+      required: [user_id, login, email]
+      additionalProperties: false
+      properties:
+        user_id: {$ref: '#/components/schemas/Id64'}
+        login: {type: string}
+        email: {type: string, minLength: 1, maxLength: 256}
+    WebAdminState:
+      type: object
+      required: [google_ready, redirect_uri, invites, links]
+      additionalProperties: false
+      properties:
+        google_ready: {type: boolean}
+        redirect_uri: {type: string, maxLength: 512, description: "Pusty = strona wyłączona w konfiguracji."}
+        invites: {type: array, maxItems: 1000, items: {$ref: '#/components/schemas/WebInviteInfo'}}
+        links: {type: array, maxItems: 1000, items: {$ref: '#/components/schemas/WebLinkInfo'}}
+    WebInviteCreate:
+      type: object
+      required: [email]
+      additionalProperties: false
+      properties:
+        email: {type: string, minLength: 1, maxLength: 256}
+        login: {type: [string, 'null']}
+    WebInviteCreated:
+      type: object
+      required: [url]
+      additionalProperties: false
+      properties:
+        url: {type: string, maxLength: 512}
     EnrollRequestInfo:
       type: object
       required: [id, user_id, login, device_name, created_at, expires_at, state]

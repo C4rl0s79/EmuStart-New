@@ -108,7 +108,7 @@ struct Fixture {
     }
 
     explicit Fixture(PublicLimits limits = {}, EventsOptions events = fast_events(),
-                     EventHubOptions hub_options = {})
+                     EventHubOptions hub_options = {}, const std::string& tunnel_host = {})
         : db(migrated()),
           store(db),
           auth(store, hasher, app::AuthConfig{std::string(32, 'a')}, [this] { return clock.load(); }),
@@ -132,6 +132,10 @@ struct Fixture {
         o.cert_pem = tls.cert_pem;
         o.key_pem = std::string(tls.key_pem.reveal());
         o.public_limits = limits;
+        if (!tunnel_host.empty()) {
+            o.tunnel_host = tunnel_host;
+            dispatcher.set_hosts({"127.0.0.1", tunnel_host});
+        }
         o.events = events;
         auto s = TlsServer::start(std::move(o), dispatcher, hub);
         REQUIRE(s.has_value());
@@ -363,6 +367,44 @@ TEST_CASE("TLS R3-15: naglowek ponad 16 KiB to 431, Content-Length ponad limit t
     const auto res = c2.send(post);
     REQUIRE(res.has_value());
     CHECK(res->result() == bhttp::status::payload_too_large);
+}
+
+TEST_CASE("TLS: goscie tunelu maja osobne limity, naglowek dziala tylko pod nazwa tunelu", "[fast][tls]") {
+    Fixture f(PublicLimits{32, 1, 3}, fast_events(), {}, "gry.example.org");
+    // Czy 20 szybkich żądań jednym połączeniem trafia na limit 3/s; `guest(i)` = adres z nagłówka.
+    const auto limited = [&](const tcp::endpoint& to, const std::string& host, auto guest) {
+        Client c;
+        REQUIRE(c.connect(to));
+        for (int i = 0; i < 20; ++i) {
+            Request r = info_request();
+            r.set(bhttp::field::host, host);
+            r.set("CF-Connecting-IP", guest(i));
+            const auto res = c.send(r);
+            REQUIRE(res.has_value());
+            if (res->result() == bhttp::status::too_many_requests) {
+                return true;
+            }
+            REQUIRE(res->result() == bhttp::status::ok);
+            CHECK(api::parse_server_info(res->body()).value().zone ==
+                  (to == f.server->bound()[1] ? api::NetworkZone::public_ : api::NetworkZone::private_));
+        }
+        return false;
+    };
+    const tcp::endpoint pub = f.server->bound()[1];
+    const auto many = [](int i) { return "203.0.113." + std::to_string(i + 1); };
+    const auto one = [](int) { return std::string("203.0.113.1"); };
+    const auto v6 = [](int i) { return "2001:db8:1:2::" + std::to_string(i + 1); };  // jedna sieć /64
+    const auto junk = [](int i) { return "zly" + std::to_string(i); };
+    CHECK_FALSE(limited(pub, "gry.example.org", many));
+    CHECK(limited(pub, "gry.example.org", one));
+    CHECK(limited(pub, "gry.example.org", v6));
+    CHECK(limited(pub, "gry.example.org", junk));
+    CHECK(limited(pub, "127.0.0.1", many));  // inny Host: nagłówek pominięty
+
+    Client a;
+    Client b;
+    REQUIRE(a.connect(pub));
+    REQUIRE(b.connect(pub));  // limit połączeń na adres nie dotyczy samego tunelu
 }
 
 TEST_CASE("TLS: strefa publiczna - limit polaczen na adres i zadan na sekunde (ADR 0007)", "[fast][tls]") {

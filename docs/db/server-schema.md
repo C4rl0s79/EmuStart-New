@@ -19,6 +19,11 @@ enroll_pending(id INTEGER PK, user_id → users ON DELETE CASCADE, device_name, 
                peer_addr TEXT, zone TEXT,              -- NetworkZone
                created_at NOT NULL, expires_at NOT NULL, decided_at, decided_by TEXT NULL, allowed INTEGER NULL,
                device_id NULL → devices ON DELETE SET NULL, token_issued_at)  -- C-7, T-02
+google_links(user_id PK → users ON DELETE CASCADE,     -- konto połączone z Google (6b-16)
+             sub TEXT UNIQUE NOT NULL,                 -- stały identyfikator Google; email tylko do wyświetlenia
+             email TEXT NOT NULL, linked_at NOT NULL)
+web_invites(id INTEGER PK, email TEXT UNIQUE NOT NULL, user_id NULL → users ON DELETE CASCADE,  -- NULL = nowe konto
+            token_hash BLOB UNIQUE NOT NULL, created_at NOT NULL, expires_at NOT NULL)
 auth_throttle(zone TEXT, addr TEXT, login TEXT,        -- '' = licznik tylko po adresie; zone = NetworkZone
               fails, window_start, blocked_until, block_level  -- INTEGER NOT NULL DEFAULT 0 (wszystkie cztery)
               PK(zone, addr, login)) WITHOUT ROWID      -- T-05; poziom podwaja blokadę w strefie publicznej

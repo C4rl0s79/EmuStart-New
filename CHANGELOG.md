@@ -5,6 +5,44 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 6b-16 — strona serwera, logowanie Google i dostęp z internetu na porcie starego EmuStarta
+
+Poprzednie wersje (EmustartNXT, przeczytane w całości): `webportal.py`, `invites.py`, `public.py`, `upnp.py`, `enroll.py`,
+`accounts.py`, `clientdist.py`, `web/portal/*`; w części `remote.py` (link logowania, adresy). Zgoda użytkownika 2026-12-23: przenieść
+całość i utwardzić.
+
+Części (osobne PR, w tej kolejności):
+1. **Logowanie samym kodem.** `enrollDevice` przyjmuje kod bez loginu i hasła (konto wynika z kodu, jednorazowy, z terminem).
+   Login i hasło nadal razem; bez kodu wymagane jak dotąd. Klient: puste pola loginu i hasła przy linku z kodem.
+2. **Tunel i port publiczny.** `public.tunnel_host` w `es-server.json`. Adres gościa z `CF-Connecting-IP` tylko od połączenia
+   z loopbacka na nasłuchu publicznym i tylko przy `Host` = `tunnel_host`; limity i blokady liczone na ten adres. Ruch tunelu zawsze
+   w strefie publicznej. Przekierowanie portu na routerze (UPnP, odnawiane), adres zewnętrzny, wykrycie CGNAT, stan w panelu.
+3. **Strona.** Logowanie Google (kod + PKCE S256, `state`, `nonce`), zaproszenia na adres (30 dni, w bazie sam skrót).
+   Kolejność ustalona z użytkownikiem 2026-12-23: Google → przy nowym adresie założenie konta (nazwa i hasło) → dopiero wtedy link
+   i QR (10 min, jednorazowe), które potwierdzają urządzenie. Bez zalogowania i konta z hasłem strona nie wyda kodu. Do tego zmiana
+   hasła, wylogowanie, pobieranie klienta Windows; zaproszenia i stan w panelu.
+4. **Klient.** Adres tunelu jako ostatnia droga, ze zwykłym certyfikatem CA zamiast przypiętego klucza.
+
+Utwardzenia względem poprzedniej wersji:
+- ciasteczka `__Host-` (Secure, HttpOnly, SameSite=Lax), w pamięci serwera tylko skrót sesji; POST wymaga nagłówka strony i `Origin`
+  równego `https://<tunnel_host>`,
+- ustawienie hasła tylko do 10 min po logowaniu Google; wyłączenie konta albo odłączenie Google kończy sesje od razu,
+- trasy strony tylko pod `tunnel_host`; panel administracyjny nadal nigdy przez sieć (ADR 0007),
+- UPnP rozmawia wyłącznie z prywatnymi adresami IPv4 sieci lokalnej, z limitem rozmiaru odpowiedzi,
+- kody, tokeny i dane Google nigdy w logu; zaproszenia, połączenia kont i wydane kody w dzienniku działań.
+
+Czego nie zmieniam: EmuStart Android i Lumen na stronie (nie ma ich wersji dla tego serwera), administracja tylko lokalnie,
+konfiguracja serwera użytkownika (osobna zgoda). Przed scaleniem części 2–4: przegląd bezpieczeństwa.
+
+**Wykonanie (2026-12-23):** części 1, 3, 4 i z części 2 obsługa tunelu. Link dla urządzenia zawiera wszystkie adresy serwera, a klient
+po złym kluczu pod jednym adresem próbuje następnych, nic tam nie wysyłając. Zostaje z części 2: przekierowanie portu (UPnP), adres
+zewnętrzny, CGNAT i ich stan w panelu. Pobieranie klienta ze strony działa, gdy w `<server_data>/clients` leży
+`EmuStart-windows.zip`. Niesprawdzone z prawdziwym Google i tunelem.
+
+Przegląd bezpieczeństwa (2026-12-23): bez obejścia logowania ani przejęcia konta. Naprawione: obca strona mogła zablokować adres
+domownika, powolne Google zatrzymywało nasłuchy, przeładowanie konfiguracji mogło zakleszczyć serwer (błąd sprzed tej zmiany),
+logowanie dało się zapchać, link działał po odłączeniu konta, zmiana zaproszenia w trakcie zakładania konta była pomijana.
+
 ### Plan: postęp przygotowania emulatorów w sztukach (2026-12-23)
 
 Zgłoszenie użytkownika: pasek „Pobieranie emulatora: 0,0 MB z 0,0 MB”. `emu_ingest` liczy pozycje, panel pokazywał je jako bajty.

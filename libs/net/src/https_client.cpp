@@ -1,5 +1,6 @@
 #include "es/net/https_client.hpp"
 
+#include "ca_tls.hpp"
 #include "pinned_tls.hpp"
 #include "read_response.hpp"
 
@@ -161,6 +162,7 @@ NetResult<Response> HttpsClient::send(const Request& request, int max_rounds) {
     NetError last{NetErrc::unreachable, "brak odpowiedzi"};
     auto delay = options_.backoff;
     const int rounds = std::min(options_.rounds, max_rounds);
+    std::optional<NetError> refused;  // pin albo TLS: nic nie wysłano, więc wolno spróbować innego adresu
     for (int round = 0; round < rounds; ++round) {
         for (std::size_t k = 0; k < endpoints_.size(); ++k) {
             const std::size_t idx = (preferred_->load() + k) % endpoints_.size();
@@ -177,7 +179,13 @@ NetResult<Response> HttpsClient::send(const Request& request, int max_rounds) {
                 preferred_->store(idx);
                 return res;
             }
-            // Pin, TLS i protokół to nie problem sieci: inny adres tego samego serwera da to samo.
+            if (!sent && (res.error().code == NetErrc::pin_mismatch || res.error().code == NetErrc::tls)) {
+                if (!refused || refused->code != NetErrc::pin_mismatch) {
+                    refused = std::move(res.error());
+                }
+                continue;
+            }
+            // Protokół i limit to nie problem sieci: inny adres tego samego serwera da to samo.
             if (res.error().code != NetErrc::unreachable && res.error().code != NetErrc::timeout) {
                 return std::unexpected(std::move(res.error()));
             }
@@ -187,6 +195,9 @@ NetResult<Response> HttpsClient::send(const Request& request, int max_rounds) {
                 return std::unexpected(std::move(res.error()));
             }
             last = std::move(res.error());
+        }
+        if (refused) {
+            return std::unexpected(std::move(*refused));
         }
         if (round + 1 < rounds) {
             if (options_.sleep) {
@@ -227,14 +238,23 @@ NetResult<Response> HttpsClient::attempt(const Endpoint& endpoint, const Request
     asio::io_context ioc;
     ssl::context ctx(ssl::context::tls_client);
     bool pin_failed = false;
-    detail::pin_context(ctx, spki_sha256_, pin_failed);
+    if (endpoint.ca) {
+        detail::ca_context(ctx, options_.extra_ca_pem);
+    } else {
+        detail::pin_context(ctx, spki_sha256_, pin_failed);
+    }
+    const std::string& host_name = endpoint.ca ? endpoint.host : host_header_;
 
     beast::ssl_stream<beast::tcp_stream> stream(ioc, ctx);
-    if (!is_ip(host_header_)) {
-        SSL_set_tlsext_host_name(stream.native_handle(), host_header_.c_str());
+    if (endpoint.ca) {
+        if (!detail::expect_host(stream.native_handle(), host_name)) {
+            return fail(NetErrc::tls, "TLS: nie można ustawić nazwy hosta do weryfikacji");
+        }
+    } else if (!is_ip(host_name)) {
+        SSL_set_tlsext_host_name(stream.native_handle(), host_name.c_str());
     }
     http::request<http::string_body> req{request.method, request.target, 11};
-    req.set(http::field::host, host_header_);
+    req.set(http::field::host, host_name);
     req.set(http::field::user_agent, std::string("EmuStart/") + std::string(common::kVersion));
     if (request.bearer) {
         req.set(http::field::authorization, "Bearer " + *request.bearer);
@@ -249,13 +269,17 @@ NetResult<Response> HttpsClient::attempt(const Endpoint& endpoint, const Request
     asio::co_spawn(
         ioc,
         [&]() -> asio::awaitable<void> {
-            beast::get_lowest_layer(stream).expires_after(options_.timeout);
+            // Przy kilku adresach nieosiągalny (np. domowy poza domem) nie może trzymać całego limitu.
+            constexpr std::chrono::milliseconds kConnect{3000};
+            beast::get_lowest_layer(stream).expires_after(
+                endpoints_.size() > 1 ? std::min(options_.timeout, kConnect) : options_.timeout);
             auto [cec, ep] = co_await beast::get_lowest_layer(stream).async_connect(*addrs, kTuple);
             if (cec) {
                 result = fail(cec == beast::error::timeout ? NetErrc::timeout : NetErrc::unreachable,
                               "połączenie z " + endpoint.host + ": " + es::common::error_text(cec));
                 co_return;
             }
+            beast::get_lowest_layer(stream).expires_after(options_.timeout);
             auto [hec] = co_await stream.async_handshake(ssl::stream_base::client, kTuple);
             if (hec) {
                 result = pin_failed ? fail(NetErrc::pin_mismatch, "klucz serwera nie zgadza się z przypiętym")
@@ -283,6 +307,13 @@ NetResult<Response> HttpsClient::attempt(const Endpoint& endpoint, const Request
                 co_return;
             }
             result = parser.release();
+            // Pośrednik działa, serwer nie (502, 504, 52x/530 Cloudflare): dla klienta to brak serwera.
+            if (const unsigned st = result->result_int();
+                endpoint.ca && (st == 502 || st == 504 || (st >= 520 && st <= 530))) {
+                sent = st == 504 || st == 520 || st == 524;  // żądanie mogło już dojść do serwera
+                result = fail(NetErrc::unreachable,
+                              "serwer za tunelem nie odpowiada (" + std::to_string(st) + ")");
+            }
             beast::get_lowest_layer(stream).expires_after(std::chrono::seconds(2));
             auto [sec] = co_await stream.async_shutdown(kTuple);
             (void)sec;  // serwer może zamknąć połączenie pierwszy
