@@ -27,8 +27,14 @@ FocusScope {
 
     Keys.onPressed: (event) => {
         switch (Input.action(event)) {
-        case "down": case "right": move(1); break
-        case "up": case "left": move(-1); break
+        case "right": move(1); break
+        case "left": move(-1); break
+        case "down": case "up":
+            var from = Input.focused(focusables())
+            var next = from ? Input.vertical(focusables(), from, Input.action(event) === "down") : null
+            if (next) next.forceActiveFocus()
+            else if (!from) move(1)
+            break
         case "accept": move(1); break  // Enter w polu klucza → SPRAWDŹ I ZAPISZ
         case "back": page.closed(); break
         default: return

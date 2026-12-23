@@ -38,6 +38,7 @@ endif()
 target_link_libraries(es-admin PRIVATE es_admin_ui es_admin_uiplugin es_ui es_uiplugin es::common Qt6::Quick)
 target_compile_features(es-admin PRIVATE cxx_std_23)
 es_target_defaults(es-admin)
+es_app_icon(es-admin)
 
 if(TARGET es-server)
   target_link_libraries(es-server PRIVATE es_admin_ui es_admin_uiplugin es_ui es_uiplugin Qt6::Quick)

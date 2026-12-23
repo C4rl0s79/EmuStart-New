@@ -102,6 +102,21 @@ TEST_CASE("Instalacja: wstrzymanie i wznowienie, anulowanie usuwa pliki planu", 
     REQUIRE_OK(c.installer.install("gog:7", "games/Gra", {}));
     CHECK(c.installer.verify("gog:7").value().empty());
 
+    // Sprawdzanie zainstalowanej gry: postęp do końca, a ANULUJ przerywa bez zmiany plików.
+    std::uint64_t seen = 0;
+    std::uint64_t all = 0;
+    app::InstallOptions watch;
+    watch.progress = [&](std::uint64_t done, std::uint64_t total) {
+        seen = done;
+        all = total;
+    };
+    CHECK(c.installer.verify("gog:7", watch).value().empty());
+    CHECK(all > 0);
+    CHECK(seen == all);
+    watch.cancel = [] { return true; };
+    CHECK(c.installer.verify("gog:7", watch).error().code == app::ClientErrc::cancelled);
+    CHECK(c.installer.verify("gog:7").value().empty());
+
     // Anulowanie nowej instalacji w innym katalogu: pliki planu i wpis znikają.
     REQUIRE_OK(c.installer.uninstall("gog:7"));
     std::atomic<int> n{0};

@@ -30,4 +30,29 @@ QtObject {
         }
         return ""
     }
+
+    // Góra/dół po ekranie, nie po kolejności: element najbliższej linii nad albo pod `from`, najbliżej jego lewej
+    // krawędzi. Rzędy przycisków zawijają się różnie zależnie od okna. Brak takiej linii: null.
+    function vertical(items, from, down) {
+        var p = from.mapToItem(null, 0, 0)
+        var best = null, bestY = 0, bestX = 0
+        for (var i = 0; i < items.length; ++i) {
+            var it = items[i]
+            var half = Math.min(it.height, from.height) / 2
+            var q = it.mapToItem(null, 0, 0)
+            var dy = (q.y + it.height / 2 - p.y - from.height / 2) * (down ? 1 : -1)
+            var dx = Math.abs(q.x - p.x)
+            if (it === from || !it.visible || dy <= half)
+                continue
+            if (!best || dy < bestY - half || (dy < bestY + half && dx < bestX)) {
+                best = it; bestY = dy; bestX = dx
+            }
+        }
+        return best
+    }
+    function focused(items) {
+        for (var i = 0; i < items.length; ++i)
+            if (items[i].activeFocus) return items[i]
+        return null
+    }
 }

@@ -599,7 +599,7 @@ ClientResult<void> GameActions::repair(const GameView& game, const InstallOption
     if (options.stage) {
         options.stage("Sprawdzanie plików");
     }
-    auto bad = installer_->verify(*pkg);
+    auto bad = installer_->verify(*pkg, options);
     if (!bad) {
         return std::unexpected(std::move(bad.error()));
     }

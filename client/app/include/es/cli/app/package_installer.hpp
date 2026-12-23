@@ -54,7 +54,8 @@ public:
                                              const manifest::Selection& selection,
                                              const InstallOptions& options = {});
     // Pliki zainstalowanego pakietu, których treść nie zgadza się z manifestem (bez plików `keep`).
-    [[nodiscard]] ClientResult<std::vector<std::string>> verify(const std::string& package_id);
+    [[nodiscard]] ClientResult<std::vector<std::string>> verify(const std::string& package_id,
+                                                                const InstallOptions& options = {});
     // Usuwa pliki manifestu (bez `keep`) i puste katalogi, potem wpis w bazie.
     [[nodiscard]] ClientResult<void> uninstall(const std::string& package_id);
     // Przenosi pliki zainstalowanego pakietu do `<root>/<rel_dir>` (ten sam wolumin: zmiana nazwy) i zapisuje

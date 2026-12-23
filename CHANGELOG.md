@@ -5,6 +5,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-7f — każde zadanie ma pasek postępu
+
+Zgłoszenie użytkownika ze zrzutem: „Sprawdzanie plików gry…” bez paska i liczb. Przyczyna: instalator liczył sumy plików już obecnych na
+dysku bez zgłaszania postępu i bez sprawdzania ANULUJ; tak samo NAPRAW i wznowienie instalacji.
+
+- Sprawdzanie plików pokazuje bajty i czas do końca, a ANULUJ i wstrzymanie działają także w środku dużego pliku.
+- Anulowanie przyłączania gry nigdy nie usuwa plików, które były w folderze wcześniej.
+- Etapy, których czasu nie da się policzyć (konfiguracja gry, biblioteki, rozpakowanie), mają przesuwający się pasek.
+- Góra/dół na padzie i klawiaturze idzie do przycisku widocznego wyżej albo niżej (ustawienia, karta gry, źródła i wybór grafik),
+  a nie do następnego w kolejności.
+- Zatwierdzona ikona (`emustart-app-icon.svg`) w plikach programów, oknach i na pasku zadań.
+- Nie obejmuje: procentu dla rozpakowywania archiwów i odinstalowania.
+
 ### Plan: 7-7e — postęp zadań widoczny w trybie TV
 
 Zgłoszenie użytkownika ze zrzutem: pasek z pulpitu („Szukanie brakujących grafik: 370 z 33761”) nie miał odpowiednika w TV.

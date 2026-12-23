@@ -46,14 +46,32 @@ Item {
 
     Rectangle {
         id: track
-        visible: AppState.jobActive && AppState.jobTotal > 0
+        visible: AppState.jobActive
+        clip: true
         anchors.top: label.bottom
         anchors.topMargin: 6
         width: parent.width
         height: Math.max(4, bar.size * 0.35)
         radius: height / 2
         color: Theme.surfaceRaised
+        Rectangle {  // etap bez liczb: przesuwający się odcinek; stoi, gdy okno nie jest aktywne (np. trwa gra)
+            id: busy
+            objectName: "jobBusy"
+            visible: AppState.jobActive && AppState.jobTotal <= 0
+            width: parent.width * 0.25
+            height: parent.height
+            radius: parent.radius
+            color: Theme.accentPixel
+            NumberAnimation on x {
+                running: busy.visible && Qt.application.state === Qt.ApplicationActive
+                loops: Animation.Infinite
+                from: -busy.width
+                to: track.width
+                duration: 1600
+            }
+        }
         Rectangle {
+            visible: AppState.jobTotal > 0
             width: parent.width * (AppState.jobTotal > 0 ? AppState.jobDone / AppState.jobTotal : 0)
             height: parent.height
             radius: parent.radius
