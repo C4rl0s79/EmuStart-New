@@ -5,6 +5,33 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 6b-16 — strona serwera, logowanie Google i dostęp z internetu na porcie starego EmuStarta
+
+Poprzednie wersje (EmustartNXT, przeczytane w całości): `webportal.py`, `invites.py`, `public.py`, `upnp.py`, `enroll.py`,
+`accounts.py`, `clientdist.py`, `web/portal/*`; w części `remote.py` (link logowania, adresy). Zgoda użytkownika 2026-12-23: przenieść
+całość i utwardzić.
+
+Części (osobne PR, w tej kolejności):
+1. **Logowanie samym kodem.** `enrollDevice` przyjmuje kod bez loginu i hasła (konto wynika z kodu, jednorazowy, z terminem).
+   Login i hasło nadal razem; bez kodu wymagane jak dotąd. Klient: puste pola loginu i hasła przy linku z kodem.
+2. **Tunel i port publiczny.** `public.tunnel_host` w `es-server.json`. Adres gościa z `CF-Connecting-IP` tylko od połączenia
+   z loopbacka na nasłuchu publicznym i tylko przy `Host` = `tunnel_host`; limity i blokady liczone na ten adres. Ruch tunelu zawsze
+   w strefie publicznej. Przekierowanie portu na routerze (UPnP, odnawiane), adres zewnętrzny, wykrycie CGNAT, stan w panelu.
+3. **Strona.** Logowanie Google (kod + PKCE S256, `state`, `nonce`), zaproszenia na adres (30 dni, w bazie sam skrót), kod
+   logowania z linkiem i QR (10 min), opcjonalne hasło, wylogowanie, pobieranie klienta Windows; zaproszenia i stan w panelu.
+4. **Klient.** Adres tunelu jako ostatnia droga, ze zwykłym certyfikatem CA zamiast przypiętego klucza.
+
+Utwardzenia względem poprzedniej wersji:
+- ciasteczka `__Host-` (Secure, HttpOnly, SameSite=Lax), w pamięci serwera tylko skrót sesji; POST wymaga nagłówka strony i `Origin`
+  równego `https://<tunnel_host>`,
+- ustawienie hasła tylko do 10 min po logowaniu Google; wyłączenie konta albo odłączenie Google kończy sesje od razu,
+- trasy strony tylko pod `tunnel_host`; panel administracyjny nadal nigdy przez sieć (ADR 0007),
+- UPnP rozmawia wyłącznie z prywatnymi adresami IPv4 sieci lokalnej, z limitem rozmiaru odpowiedzi,
+- kody, tokeny i dane Google nigdy w logu; zaproszenia, połączenia kont i wydane kody w dzienniku działań.
+
+Czego nie zmieniam: EmuStart Android i Lumen na stronie (nie ma ich wersji dla tego serwera), administracja tylko lokalnie,
+konfiguracja serwera użytkownika (osobna zgoda). Przed scaleniem części 2–4: przegląd bezpieczeństwa.
+
 ### Plan: postęp przygotowania emulatorów w sztukach (2026-12-23)
 
 Zgłoszenie użytkownika: pasek „Pobieranie emulatora: 0,0 MB z 0,0 MB”. `emu_ingest` liczy pozycje, panel pokazywał je jako bajty.

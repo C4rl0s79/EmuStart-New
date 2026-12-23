@@ -75,6 +75,7 @@ struct ServerInfo {
 };
 
 struct EnrollRequest {
+    // Oba puste = logowanie samym kodem: konto wynika z `enroll_code` (6b-16).
     std::string login;                       // ^[a-z0-9._-]{3,32}$
     std::string password;                    // 12..256 znaków
     std::string device_name;                 // 1..64 znaków bez znaków sterujących

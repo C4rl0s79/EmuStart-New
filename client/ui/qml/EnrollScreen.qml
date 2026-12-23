@@ -55,15 +55,15 @@ FocusScope {
         Text {
             width: parent.width
             wrapMode: Text.WordWrap
-            text: "Wklej link rejestracji z panelu serwera (esn-enroll:…) albo zeskanowany z kodu QR, potem zaloguj się kontem."
+            text: "Wklej link rejestracji (esn-enroll:…) ze strony albo z panelu serwera. Link z kodem wystarczy: login i hasło możesz zostawić puste."
             color: Theme.textMuted
             font.family: Theme.bodyFont
             font.pixelSize: page.size * 0.85
             textFormat: Text.PlainText
         }
         FormField { id: link; width: parent.width; size: page.size; label: "Link rejestracji" }
-        FormField { id: login; width: parent.width; size: page.size; label: "Login" }
-        FormField { id: password; width: parent.width; size: page.size; label: "Hasło"; password: true }
+        FormField { id: login; width: parent.width; size: page.size; label: "Login (niewymagany przy linku z kodem)" }
+        FormField { id: password; width: parent.width; size: page.size; label: "Hasło (niewymagane przy linku z kodem)"; password: true }
         FormField {
             id: device
             width: parent.width
