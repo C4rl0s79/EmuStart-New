@@ -732,7 +732,7 @@ bool ClientCore::startArt() {
         o.min_interval = std::chrono::milliseconds(100);
         return std::make_unique<net::PublicHttpsClient>(std::move(o));
     };
-    art_api_ = client(app::art_key_hosts(), std::chrono::seconds(10), std::size_t{4} << 20U);
+    art_api_ = client(app::art_key_hosts(), std::chrono::seconds(10), std::size_t{16} << 20U);
     art_files_ = client(app::art_file_hosts(), std::chrono::seconds(20), std::size_t{32} << 20U);
     app::ArtSync::Options o;
     o.providers = app::art_providers(

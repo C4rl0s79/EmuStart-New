@@ -180,7 +180,7 @@ ArtBrowser::Backend ArtBrowser::program(const fs::path& root) {
     const auto keys = storage::SecretStore::open(root / "data" / "keys.bin");
     b.providers = app::art_providers(
         keys ? &*keys : nullptr,
-        [http = client(app::art_key_hosts(), std::chrono::seconds(30), std::size_t{4} << 20U)](
+        [http = client(app::art_key_hosts(), std::chrono::seconds(30), std::size_t{16} << 20U)](
             const net::PublicRequest& q) { return http->send(q); },
         root / "data" / "libretro");
     b.download = [http = client(app::art_file_hosts(), std::chrono::seconds(180), std::size_t{64} << 20U)](
