@@ -10,8 +10,8 @@
 
 namespace es::ui {
 
-enum class PadButton { a, b, x, y, back, start, lb, rb, up, down, left, right };
-enum class PadAction { up, down, left, right, accept, back, prev, next, menu };
+enum class PadButton { a, b, x, y, back, start, lb, rb, lt, rt, up, down, left, right };
+enum class PadAction { up, down, left, right, accept, back, prev, next, menu, zoom_out, zoom_in, options };
 
 [[nodiscard]] constexpr std::optional<PadAction> action_of(PadButton b) noexcept {
     switch (b) {
@@ -34,12 +34,31 @@ enum class PadAction { up, down, left, right, accept, back, prev, next, menu };
             return PadAction::left;
         case PadButton::right:
             return PadAction::right;
+        case PadButton::lt:
+            return PadAction::zoom_out;
+        case PadButton::rt:
+            return PadAction::zoom_in;
         case PadButton::x:
+            return PadAction::options;
         case PadButton::y:
-            return std::nullopt;  // bez znaczenia w 4f; akcje dodatkowe później
+            return std::nullopt;
     }
     return std::nullopt;
 }
+
+// Spust (0…32767) jako przycisk: true raz, przy wciśnięciu. Osobny próg puszczenia, żeby drżenie osi nie
+// klikało.
+class TriggerPress {
+public:
+    [[nodiscard]] constexpr bool update(std::int16_t value) noexcept {
+        const bool before = down_;
+        down_ = value > (down_ ? 8000 : 16000);
+        return down_ && !before;
+    }
+
+private:
+    bool down_ = false;
+};
 
 // Kierunek z drążka albo krzyżaka: od razu, potem po `kDelay` powtarzanie coraz szybciej, od `kRepeat` do
 // `kFastest` (6b-18). Ruch po przekątnej wybiera oś o większym wychyleniu.
