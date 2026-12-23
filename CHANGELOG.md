@@ -5,6 +5,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 6b-22 — pady ustawiane raz, dla wszystkich emulatorów (propozycja, czeka na akceptację)
+
+Pomysł użytkownika 2026-12-23: jak w Batocerze, pad konfiguruje się w EmuStart, a program wpisuje ustawienia do emulatorów przy starcie gry.
+
+- Stan dziś: PCSX2, DuckStation i Dolphin dostają tylko pierwszego pada XInput, a PCSX2 ma wyłączone SDL (6b-21). Pad PS5 nie działa tam
+  w grach. Home i skróty z Select są czytane tylko przez XInput.
+- Sprawdzone w EmustartNXT (`pads.py`, `hidpad.py`, `sdlpads.py`, `ingame.py`): kolejność graczy i pady HID w emulatorach. Pad XInput był tam
+  zapamiętany po numerze miejsca w Windows, a nie po modelu.
+- O numerze gracza decyduje lista gracza, nigdy kolejność podłączenia ani numer nadany przez Windows. Gra pierwszy podłączony z listy.
+  Nowy pad trafia na koniec listy. Kolejność jest ustalana przy starcie gry.
+- Pady użytkownika: Xbox Series tylko XInput; PS5 tylko SDL; GameSir przez odbiornik tylko XInput. GameSir w innych trybach zgłasza się jako
+  Switch Pro Controller albo pad PS4 i jest wtedy traktowany jak pad tego typu, osobna pozycja na liście.
+- Każdy pad trafia do emulatora raz, właściwym źródłem (XInput albo SDL). Puste wpisy odbiornika są pomijane.
+- Kroki: (1) pady SDL działają w grach razem z Home i skrótami; (2) ekran „Pady” z kolejnością graczy; (3) własne mapowanie przycisków
+  i wyłącznik dla pojedynczej gry. Emulatory: RetroArch, PCSX2, DuckStation, Dolphin; pozostałe później.
+- Test: wszystkie kolejności podłączania trzech padów dają tego samego gracza 1.
+- Nie obejmuje: gier z GOG i Steam (same czytają pada) ani zmiany kolejności w trakcie gry.
+
 ### Plan: 7-7k — własne grafiki dla GOG i „Wszystkie”
 
 Zgłoszenie użytkownika 2026-12-23: GOG nie ma grafiki, a brakujące grafiki miały powstać w ComfyUI. Plan logo platform zostawił tę lukę
