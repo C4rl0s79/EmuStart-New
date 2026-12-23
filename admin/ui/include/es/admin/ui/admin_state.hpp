@@ -16,6 +16,7 @@
 #include <QStringList>
 #include <QThread>
 #include <QTimer>
+#include <QUrl>
 #include <QVariantList>
 #include <QVariantMap>
 #include <QtQmlIntegration/qqmlintegration.h>
@@ -156,6 +157,7 @@ public:
     // Sekrety serwera (DPAPI): zapis (wartość nie trafia do lastAction ani komunikatów) i usunięcie.
     Q_INVOKABLE void saveSecret(const QString& name, const QString& value);
     Q_INVOKABLE void deleteSecret(const QString& name);
+    Q_INVOKABLE void importGoogleJson(const QUrl& file);  // zapis danych OAuth i zniszczenie pliku
     Q_INVOKABLE void reloadServer();
     Q_INVOKABLE void restartServer();
     Q_INVOKABLE void setAutoDownload(int mode);

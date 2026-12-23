@@ -1,8 +1,11 @@
 #include "es/admin/admin_client.hpp"
 
 #include <boost/beast/http/field.hpp>
+#include <boost/json.hpp>
 
 #include <chrono>
+#include <fstream>
+#include <system_error>
 #include <utility>
 
 namespace es::admin {
@@ -250,6 +253,54 @@ AdminResult<void> AdminClient::set_secret(api::SecretName name, std::string valu
         call(bhttp::verb::put, "secrets/" + std::string(api::to_string(name)), api::to_json(put), 204);
     if (!body) {
         return std::unexpected(std::move(body.error()));
+    }
+    return {};
+}
+
+AdminResult<void> AdminClient::import_google_client(const std::filesystem::path& file) {
+    constexpr std::size_t kMax = std::size_t{64} * 1024U;
+    std::string text(kMax + 1, '\0');
+    {
+        std::ifstream in(file, std::ios::binary);
+        in.read(text.data(), static_cast<std::streamsize>(text.size()));
+        text.resize(static_cast<std::size_t>(in.gcount()));
+    }
+    boost::system::error_code bad;
+    const auto doc = text.size() > kMax ? boost::json::value{} : boost::json::parse(text, bad);
+    std::string id;
+    std::string secret;
+    if (const auto* root = bad ? nullptr : doc.if_object()) {
+        for (const char* kind : {"installed", "web"}) {
+            const auto* v = root->if_contains(kind);
+            const auto* o = v != nullptr ? v->if_object() : nullptr;
+            const auto* i = o != nullptr ? o->if_contains("client_id") : nullptr;
+            const auto* s = o != nullptr ? o->if_contains("client_secret") : nullptr;
+            if (i != nullptr && s != nullptr && i->is_string() && s->is_string()) {
+                id = i->as_string();
+                secret = s->as_string();
+                break;
+            }
+        }
+    }
+    if (id.empty() || secret.empty()) {
+        return fail(422,
+                    "To nie jest plik klienta OAuth z Google Cloud (brak client_id lub client_secret). "
+                    "Plik zostaje bez zmian.");
+    }
+    for (auto& [name, value] : {std::pair{api::SecretName::google_client_id, id},
+                                std::pair{api::SecretName::google_client_secret, secret}}) {
+        if (auto r = set_secret(name, value); !r) {
+            return r;
+        }
+    }
+    // Zera przed usunięciem: na SSD i przy kopiach w tle to tylko najlepsza dostępna próba.
+    {
+        std::fstream out(file, std::ios::binary | std::ios::in | std::ios::out);
+        out << std::string(text.size(), '\0') << std::flush;
+    }
+    std::error_code ec;
+    if (!std::filesystem::remove(file, ec)) {
+        return fail(422, "Dane Google zapisane, ale pliku nie udało się usunąć. Usuń go ręcznie.");
     }
     return {};
 }

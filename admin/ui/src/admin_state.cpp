@@ -432,6 +432,13 @@ public:
         refresh(QStringLiteral("gog"));
     }
 
+    void import_google(const std::filesystem::path& file) {
+        if (report(client_->import_google_client(file))) {
+            emit failed(QStringLiteral("Dane Google zapisane, plik JSON usunięty."), false);
+        }
+        refresh(QStringLiteral("secrets"));
+    }
+
     template <class T>
     void act(const AdminResult<T>& r, std::initializer_list<const char*> sections) {
         if (report(r)) {
@@ -1442,6 +1449,14 @@ void AdminState::deleteSecret(const QString& name) {
     }
     post([c = core_, n = *parsed] { c->act(c->client_->delete_secret(n), {"secrets"}); },
          QStringLiteral("deleteSecret:") + name);
+}
+
+void AdminState::importGoogleJson(const QUrl& file) {
+    if (!file.isLocalFile()) {
+        return;
+    }
+    post([c = core_, p = std::filesystem::path(file.toLocalFile().toStdWString())] { c->import_google(p); },
+         QStringLiteral("importGoogleJson"));
 }
 
 void AdminState::gogLoginStart() {

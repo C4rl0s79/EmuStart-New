@@ -5,6 +5,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: dane Google OAuth z pliku JSON (2026-12-23)
+
+Życzenie użytkownika. Panel, „Ustawienia”: przycisk wczytuje plik klienta OAuth z Google Cloud (`installed` albo `web`),
+zapisuje `google_client_id` i `google_client_secret` w `SecretStore`, a potem niszczy plik (zera, usunięcie z pominięciem
+Kosza). Plik zostaje, gdy jest nieprawidłowy albo serwer nie potwierdził obu zapisów. Bez zmian API i serwera; logowania przez
+Google nadal nie ma.
+
 ### Plan: 6b-15 — BIOS-y w dowolnym podfolderze i pobieranie RetroArcha (2026-12-23)
 
 Zgłoszenie użytkownika: panel nie widzi BIOS-ów PS2 leżących w `system\ps2_bios`; RetroArch: „odpowiedź za duża”.
