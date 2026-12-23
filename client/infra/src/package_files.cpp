@@ -22,8 +22,8 @@ std::unexpected<std::string> win_fail(std::string what) {
                            std::system_category().message(static_cast<int>(GetLastError())));
 }
 
-// Rozmiar przez Win32: `std::filesystem::file_size` daje fałszywy alarm clang-tidy (EnumCastOutOfRange w
-// STL).
+}  // namespace
+
 std::optional<std::uint64_t> size_of(const std::filesystem::path& file) {
     WIN32_FILE_ATTRIBUTE_DATA a{};
     if (GetFileAttributesExW(file.c_str(), GetFileExInfoStandard, &a) == 0) {
@@ -31,8 +31,6 @@ std::optional<std::uint64_t> size_of(const std::filesystem::path& file) {
     }
     return (std::uint64_t{a.nFileSizeHigh} << 32U) | a.nFileSizeLow;
 }
-
-}  // namespace
 
 FileResult<OffsetFile> OffsetFile::create(const std::filesystem::path& file) {
     HANDLE h =

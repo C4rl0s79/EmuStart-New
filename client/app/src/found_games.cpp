@@ -1,5 +1,6 @@
 #include "es/cli/app/found_games.hpp"
 
+#include "es/cli/infra/package_files.hpp"
 #include "es/common/path.hpp"
 
 #include <boost/json.hpp>
@@ -35,7 +36,7 @@ std::string text(const json::object& o, std::string_view key) {
 
 std::optional<Info> read_info(const fs::path& file) {
     std::error_code ec;
-    if (fs::file_size(file, ec) > kMaxInfo || ec) {
+    if (infra::size_of(file).value_or(kMaxInfo + 1) > kMaxInfo) {
         return std::nullopt;
     }
     std::ifstream in(file, std::ios::binary);
