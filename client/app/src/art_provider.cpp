@@ -1,6 +1,7 @@
 #include "es/cli/app/art_provider.hpp"
 
 #include "es/cli/app/igdb.hpp"
+#include "es/cli/app/iidb_art.hpp"
 #include "es/cli/app/libretro_art.hpp"
 #include "es/common/url.hpp"
 
@@ -107,23 +108,6 @@ std::wstring_view roman(std::wstring_view word) {
     return it == kRoman.end() ? word : it->second;
 }
 
-std::optional<ArtFail> failure(const net::NetResult<net::Response>& res) {
-    if (!res) {
-        return ArtFail{};
-    }
-    const unsigned status = res->result_int();
-    if (status == 401 || status == 403) {
-        return ArtFail{ArtFail::Why::rejected, {}};
-    }
-    if (status == 429) {
-        const std::string_view after = res->base()[boost::beast::http::field::retry_after];
-        int seconds = 60;
-        std::from_chars(after.data(), after.data() + after.size(), seconds);
-        return ArtFail{ArtFail::Why::limited, std::chrono::seconds(std::clamp(seconds, 1, 3600))};
-    }
-    return status == 200 || status == 404 ? std::nullopt : std::optional(ArtFail{});
-}
-
 struct SgdbData {
     json::array items;
     std::int64_t total = 0;  // wszystkie strony razem; 0 = serwis nie podał
@@ -136,7 +120,7 @@ std::expected<SgdbData, ArtFail> sgdb_get(const storage::SecretValue& key, const
     request.url = std::string(kSgdbApi) + path;
     request.headers = {{"Authorization", "Bearer " + std::string(key.reveal())}};
     const auto res = send(request);
-    if (auto f = failure(res)) {
+    if (auto f = art_failure(res)) {
         return std::unexpected(*f);
     }
     if (res->result_int() == 404) {
@@ -191,6 +175,23 @@ std::vector<ArtCandidate> sgdb_games(const json::array& data) {
 }
 
 }  // namespace
+
+std::optional<ArtFail> art_failure(const net::NetResult<net::Response>& res) {
+    if (!res) {
+        return ArtFail{};
+    }
+    const unsigned status = res->result_int();
+    if (status == 401 || status == 403) {
+        return ArtFail{ArtFail::Why::rejected, {}};
+    }
+    if (status == 429) {
+        const std::string_view after = res->base()[boost::beast::http::field::retry_after];
+        int seconds = 60;
+        std::from_chars(after.data(), after.data() + after.size(), seconds);
+        return ArtFail{ArtFail::Why::limited, std::chrono::seconds(std::clamp(seconds, 1, 3600))};
+    }
+    return status == 200 || status == 404 ? std::nullopt : std::optional(ArtFail{});
+}
 
 std::string title_key(std::string_view title) {
     std::wstring s = folded(title);
@@ -413,6 +414,9 @@ std::vector<ArtProviderClient> art_providers(const storage::SecretStore* keys, c
             keys == nullptr ? std::nullopt : keys->get(art_key_name(api::ArtProvider::steamgriddb))) {
         out.push_back(steamgriddb(*key, send));
     }
+    if (const auto key = keys == nullptr ? std::nullopt : keys->get(art_key_name(api::ArtProvider::iidb))) {
+        out.push_back(iidb_art(*key, send));
+    }
     if (const auto key = keys == nullptr ? std::nullopt : keys->get(art_key_name(api::ArtProvider::igdb))) {
         out.push_back(igdb_art(igdb(*key, send)));
     }
@@ -443,6 +447,7 @@ std::optional<std::string> art_url(api::ArtProvider provider, std::string_view r
     }
     const std::string_view files = provider == api::ArtProvider::steamgriddb ? kSgdbFiles
                                    : provider == api::ArtProvider::igdb      ? kIgdbFiles
+                                   : provider == api::ArtProvider::iidb      ? kIidbFiles
                                                                              : std::string_view();
     if (files.empty() || !api::valid_art_ref(ref) || !std::ranges::all_of(ref, [](char c) {
             return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '/' ||
@@ -454,7 +459,7 @@ std::optional<std::string> art_url(api::ArtProvider provider, std::string_view r
 }
 
 std::vector<std::string> art_file_hosts() {
-    return {"cdn2.steamgriddb.com", "images.igdb.com", "raw.githubusercontent.com"};
+    return {"cdn2.steamgriddb.com", "assets.iisu.network", "images.igdb.com", "raw.githubusercontent.com"};
 }
 
 }  // namespace es::cli::app
