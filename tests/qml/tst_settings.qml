@@ -8,6 +8,9 @@ Item {
     id: host
     width: 1280
     height: 720
+    // Zrzuty jak w programie: tło okna i systemowa czcionka (offscreen jej nie zna).
+    Rectangle { anchors.fill: parent; color: Theme.background }
+    FontLoader { source: Samples.shotDir() === "" ? "" : "file:///C:/Windows/Fonts/segoeui.ttf" }
 
     Component { id: settingsC; SettingsScreen { anchors.fill: parent } }
     Component { id: enrollC; EnrollScreen { anchors.fill: parent } }
@@ -28,62 +31,88 @@ Item {
             AppState.tv = false
         }
 
-        function test_change_values_with_keys_and_close() {
+        function open(section) {
             var page = createTemporaryObject(settingsC, host)
             tryVerify(function () { return page.activeFocus })
-            compare(page.current, 0)
-            keyClick(Qt.Key_Down)                 // interwał
+            for (var i = 0; page.sections[page.section].key !== section && i < 10; ++i) keyClick(Qt.Key_Down)
+            compare(page.sections[page.section].key, section)
+            return page
+        }
+
+        function test_change_values_with_keys_and_close() {
+            var page = open("look")
+            verify(!page.inRows)
+            keyClick(Qt.Key_Right)                // z działu do opcji
+            verify(page.inRows)
+            compare(page.option.key, "profile")
+            keyClick(Qt.Key_Right)                // widok → TV
+            compare(AppState.settings.profile, "tv")
+            verify(AppState.tv)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Right)                // bez rdzenia brak wartości = „Małe”
+            compare(AppState.settings.logoSize, "medium")
+            keyClick(Qt.Key_Down)                 // koniec listy: bez wyjścia poza nią
+            compare(page.option.key, "tv.logo_size")
+
+            keyClick(Qt.Key_PageDown)             // RB: następny dział, fokus zostaje w opcjach
+            verify(page.inRows)
+            compare(page.option.key, "library.show")
+            keyClick(Qt.Key_Return)
+            compare(AppState.settings.show, "installed")
+            keyClick(Qt.Key_Down)
+            compare(page.option.key, "systems")
+            keyClick(Qt.Key_Left)                 // wiersz bez wartości: lewo wraca do działów
+            verify(!page.inRows)
+
+            keyClick(Qt.Key_PageDown); keyClick(Qt.Key_PageDown)
+            keyClick(Qt.Key_Return)
+            compare(page.option.key, "updates.check_interval")
             keyClick(Qt.Key_Right)
             compare(AppState.settings.interval, "weekly")
             keyClick(Qt.Key_Left)
             compare(AppState.settings.interval, "daily")
-            keyClick(Qt.Key_Down)                 // polityka
+            keyClick(Qt.Key_Down)
             keyClick(Qt.Key_Return)
             compare(AppState.settings.policy, "auto")
-            keyClick(Qt.Key_Up); keyClick(Qt.Key_Up)
-            keyClick(Qt.Key_Right)                // profil → TV
-            compare(AppState.settings.profile, "tv")
-            verify(AppState.tv)
-            keyClick(Qt.Key_Down); keyClick(Qt.Key_Down); keyClick(Qt.Key_Down)
-            compare(page.current, 3)              // pokazuj gry (6b-18)
-            keyClick(Qt.Key_Right)
-            compare(AppState.settings.show, "installed")
-            keyClick(Qt.Key_Left)
-            keyClick(Qt.Key_Down)
-            compare(page.current, 4)              // logo gry (TV), 5c-21; w teście bez rdzenia brak wartości = „Małe”
-            keyClick(Qt.Key_Right)
-            compare(AppState.settings.logoSize, "medium")
-            keyClick(Qt.Key_Right)
-            compare(AppState.settings.logoSize, "large")
-            // Przyciski zawinięte do drugiej linii: „w dół” idzie do przycisku poniżej, a nie do sąsiada obok.
-            keyClick(Qt.Key_Down)
-            compare(page.current, 5)
-            host.width = 900
-            var systems = findChild(page, "systems"), exit = findChild(page, "exit")
-            tryVerify(function () { return exit.y > systems.y })
-            keyClick(Qt.Key_Down)
-            verify(page.current > 5)
-            var below = findChild(page, ["systems", "artSources", "checkNow", "reconnect", "exit"][page.current - 5])
-            compare(below.x, systems.x)
-            verify(below.y > systems.y)
-            keyClick(Qt.Key_Up)
-            compare(page.current, 5)
-            keyClick(Qt.Key_Up)
-            compare(page.current, 4)
-            for (var d = 0; d < 7; ++d) keyClick(Qt.Key_Down)
-            for (d = 0; d < 7; ++d) keyClick(Qt.Key_Right)
-            compare(page.current, 9)              // TV bez wyboru folderów; „Wyjdź” po „Połącz od nowa” = ostatnia pozycja, bez wyjścia poza listę
+
             spy.target = page; spy.signalName = "closed"; spy.clear()
+            keyClick(Qt.Key_Escape)               // najpierw do działów, potem wyjście
+            compare(spy.count, 0)
             keyClick(Qt.Key_Escape)
             compare(spy.count, 1)
         }
 
+        function test_exit_is_last_section() {
+            var page = open("exit")
+            keyClick(Qt.Key_Down)
+            compare(page.section, page.sections.length - 1)
+            spy.target = page; spy.signalName = "exitRequested"; spy.clear()
+            keyClick(Qt.Key_Return)
+            compare(spy.count, 1)
+        }
+
+        function test_shots() {
+            if (Samples.shotDir() === "") skip("bez ES_QML_SHOTS")
+            AppState.tv = true
+            host.width = 1920; host.height = 1080
+            var page = open("library")
+            keyClick(Qt.Key_Right)
+            wait(700)
+            grabImage(host).save(Samples.shotDir() + "/ustawienia.png")
+            AppState.tv = false
+            host.width = 1280; host.height = 720
+            wait(300)
+            grabImage(host).save(Samples.shotDir() + "/ustawienia_pulpit.png")
+            host.width = 700; host.height = 500
+            wait(300)
+            grabImage(host).save(Samples.shotDir() + "/ustawienia_waskie.png")
+            host.height = 720
+        }
+
         function test_reconnect_opens_enroll_screen_and_back_keeps_server() {
-            var page = createTemporaryObject(settingsC, host)
-            tryVerify(function () { return page.activeFocus })
+            var page = open("server")
+            keyClick(Qt.Key_Return)
             spy.target = page; spy.signalName = "closed"; spy.clear()
-            for (var i = 0; i < page.options.length; ++i) keyClick(Qt.Key_Down)
-            while (page.current < page.count - 2) keyClick(Qt.Key_Right)
             keyClick(Qt.Key_Return)
             compare(spy.count, 1)
             compare(AppState.phase, "enroll")
@@ -91,7 +120,7 @@ Item {
             page.destroy()
             var enroll = createTemporaryObject(enrollC, host)
             tryVerify(function () { return enroll.linkField.activeFocus })
-            for (i = 0; i < 5; ++i) keyClick(Qt.Key_Down)
+            for (var i = 0; i < 5; ++i) keyClick(Qt.Key_Down)
             var back = findChild(enroll, "enrollBack")
             verify(back.visible && back.activeFocus)
             keyClick(Qt.Key_Return)
@@ -104,9 +133,7 @@ Item {
         function test_art_sources_key_entry() {
             AppState.setArtSources([{id: "steamgriddb", label: "SteamGridDB", about: "Okładki",
                                      keyPage: "https://example.test/klucz", ready: false, message: "", failed: false}])
-            var page = createTemporaryObject(settingsC, host)
-            tryVerify(function () { return page.activeFocus })
-            for (var i = 0; i < page.options.length; ++i) keyClick(Qt.Key_Down)
+            var page = open("art")
             keyClick(Qt.Key_Right)
             keyClick(Qt.Key_Return)
             verify(page.editingArt)

@@ -285,9 +285,9 @@ TestCase {
         var info = findChild(page, "platformInfo")
         verify(info.text.indexOf("20") >= 0)
         win.width = 1920; win.height = 1080
-        tryCompare(info.font, "pixelSize", 28)
+        tryCompare(info.font, "pixelSize", 24)
         win.width = 3840; win.height = 2160
-        tryCompare(info.font, "pixelSize", 56)
+        tryCompare(info.font, "pixelSize", 48)
         win.width = 1280; win.height = 720
         key(Qt.Key_Return)
         tryVerify(function () { return screen().item.flow !== undefined })
@@ -339,7 +339,7 @@ TestCase {
         verify(!box.visible)
         AppState.setJobProgress("Szukanie brakujących grafik", 370, 33761, "items")
         verify(box.visible)
-        tryCompare(label.font, "pixelSize", 24)
+        tryCompare(label.font, "pixelSize", 21)
         verify(label.text.indexOf("370 z 33761") > 0)
         verify(!label.truncated && box.x + box.width <= win.width * 0.951)
         if (Samples.shotDir() !== "") { wait(400); grabImage(win.contentItem).save(Samples.shotDir() + "/tv_postep.png") }
@@ -366,8 +366,8 @@ TestCase {
         tryVerify(function () { return screen().item.flow !== undefined })
         win.width = 1920; win.height = 1080
         var meta = findChild(screen().item, "focusedMeta")
-        tryCompare(meta.font, "pixelSize", 28)
+        tryCompare(meta.font, "pixelSize", 24)
         win.width = 3840; win.height = 2160
-        tryCompare(meta.font, "pixelSize", 56)  // bez górnego limitu na 4K
+        tryCompare(meta.font, "pixelSize", 48)  // bez górnego limitu na 4K
     }
 }

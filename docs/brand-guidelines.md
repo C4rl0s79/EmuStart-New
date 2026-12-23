@@ -72,12 +72,15 @@ Kolor nigdy nie jest jedynym nośnikiem informacji (stan zadania ma też ikonę 
 
 | Rola | Krój | Licencja | Plik |
 |---|---|---|---|
-| Logo, nagłówki, przyciski | **Bungee** | SIL OFL 1.1 | `assets/brand/fonts/Bungee-Regular.ttf` |
+| Logo, nagłówki, przycisk głównej akcji | **Bungee** | SIL OFL 1.1 | `assets/brand/fonts/Bungee-Regular.ttf` |
 | Akcenty pikselowe (krótkie etykiety, „PRESS START”) | **Press Start 2P** | SIL OFL 1.1 | `assets/brand/fonts/PressStart2P-Regular.ttf` |
-| Tekst ciągły | systemowy bezszeryfowy (Segoe UI w Windows) | systemowa | — |
+| Tekst ciągły, pozostałe przyciski, wiersze list | systemowy bezszeryfowy (Segoe UI w Windows) | systemowa | — |
 
 - Licencje leżą obok czcionek (`*-OFL.txt`) i muszą być dołączane do każdej dystrybucji.
 - Bungee i Press Start 2P tylko wersalikami i krótko (do kilku słów). Press Start 2P nigdy w akapitach.
+- Na ekranie jest jeden przycisk w Bungee: główna akcja. Pozostałe są na Sośnie, pogrubionym krojem systemowym.
+- Tryb TV przy 1080p: tekst 24 px, podpowiedzi pada 21 px, wiersz listy 60 px; wszystko rośnie z wysokością ekranu.
+- Opcje i rzadsze czynności to wiersze list (ustawienia z działami, „Więcej…”), nie kolejne przyciski.
 - Bahnschrift i inne czcionki Windows nie są dystrybuowane z programem.
 
 ## 4. Logo
@@ -148,3 +151,7 @@ blurry, watermark
 ```
 
 Tekst i logo nakładamy zawsze w HTML/QML (Bungee, Press Start 2P), nigdy przez model.
+
+Tło ekranów bez własnej grafiki (2026-12-23): `assets/brand/hall-backdrop.jpg`, prompt z szablonu, seed 7102, [SCENA] = `long row of
+cabinets receding into the distance seen from a low angle, reflections on a polished dark floor, wide dark empty space
+in the center`. Rozmyte (Gauss 7 px) i przyciemnione, więc zmyślonych napisów modelu nie da się przeczytać.

@@ -5,6 +5,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-7g — nowy układ ustawień i karty gry
+
+Decyzja użytkownika 2026-12-23 po obejrzeniu projektu: opcje nie mieszczą się na ekranie TV, litery i przyciski są za duże.
+
+- Ustawienia: działy po lewej, opcje po prawej, wyjaśnienie obok; LB/RB przełącza dział. Lista się przewija.
+- Karta gry: jedna główna akcja i „Więcej…” (na padzie X) z resztą czynności. Tłem jest hero gry, a bez hero rozmyty salon gier.
+- Tryb TV: tekst 24 px zamiast 28 px, cichsze podpowiedzi pada. Bungee tylko w tytułach i na głównej akcji (brandbook §3).
+- To samo tło na platformach, w ustawieniach i przy grach bez własnego tła.
+- Nie obejmuje: przełączników ukrywania dem, bet itd. (następny krok, wymaga zmiany serwera) i kolekcji.
+
 ### Plan: 7-7f — każde zadanie ma pasek postępu
 
 Zgłoszenie użytkownika ze zrzutem: „Sprawdzanie plików gry…” bez paska i liczb. Przyczyna: instalator liczył sumy plików już obecnych na

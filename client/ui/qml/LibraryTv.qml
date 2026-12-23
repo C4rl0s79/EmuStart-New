@@ -11,7 +11,7 @@ FocusScope {
     signal opened(var game)
 
     readonly property real u: height / 1080
-    readonly property real bodySize: 28 * u
+    readonly property real bodySize: Theme.tvText * u
     readonly property alias flow: flow
     property int systemIndex: 0
 
@@ -92,6 +92,10 @@ FocusScope {
         heroPrev.source = heroCur.status === Image.Ready ? heroCur.source : heroPrev.source
         heroCur.opacity = 0
         heroCur.source = heroUrl
+    }
+    Backdrop {  // gra bez własnego tła
+        anchors.fill: parent
+        visible: page.heroUrl === ""
     }
     Image {
         id: heroPrev
@@ -220,7 +224,7 @@ FocusScope {
                       : AppState.notice.length > 0 ? AppState.notice : "Brak gier do pokazania. Zmień „Pokazuj gry” w Ustawieniach."
                 color: Theme.text
                 font.family: parent.game ? Theme.displayFont : Theme.bodyFont
-                font.pixelSize: 46 * page.u
+                font.pixelSize: 40 * page.u
                 textFormat: Text.PlainText
             }
             Text {

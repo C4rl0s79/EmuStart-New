@@ -39,8 +39,11 @@ Rectangle {
         elide: Text.ElideRight
         text: button.text
         color: button.quiet && !button.primary ? Theme.text : Theme.primaryInk
-        font.family: Theme.displayFont
-        font.pixelSize: Math.max(13, button.size * 0.85)
+        // Bungee tylko na głównej akcji: jest szeroki i na wszystkich przyciskach zabierał miejsce (§3).
+        readonly property bool loud: button.primary && !button.quiet
+        font.family: loud ? Theme.displayFont : Theme.bodyFont
+        font.weight: loud ? Font.Normal : Font.DemiBold
+        font.pixelSize: Math.max(13, button.size * (loud ? 0.9 : 0.95))
         textFormat: Text.PlainText
     }
 

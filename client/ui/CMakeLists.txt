@@ -24,6 +24,7 @@ qt_add_qml_module(es_ui
     qml/ActionButton.qml
     qml/ArtPicker.qml
     qml/ArtSources.qml
+    qml/Backdrop.qml
     qml/ButtonRow.qml
     qml/CoverTile.qml
     qml/DeviceApproval.qml
@@ -39,15 +40,19 @@ qt_add_qml_module(es_ui
     qml/LibraryDesktop.qml
     qml/LibraryTv.qml
     qml/Main.qml
+    qml/MenuList.qml
+    qml/MenuRow.qml
+    qml/MoreMenu.qml
     qml/PlatformsTv.qml
     qml/SettingsScreen.qml
     qml/SmoothWheel.qml
     qml/Theme.qml)
-# Czcionki marki (licencje OFL leżą obok i idą do dystrybucji razem z nimi).
+# Tło ekranów bez własnej grafiki i czcionki marki (licencje OFL leżą obok i idą do dystrybucji razem z nimi).
 qt_add_resources(es_ui "es_ui_fonts"
   PREFIX "/emustart"
   BASE "${PROJECT_SOURCE_DIR}/assets/brand"
   FILES
+    "${PROJECT_SOURCE_DIR}/assets/brand/hall-backdrop.jpg"
     "${PROJECT_SOURCE_DIR}/assets/brand/fonts/Bungee-Regular.ttf"
     "${PROJECT_SOURCE_DIR}/assets/brand/fonts/PressStart2P-Regular.ttf")
 target_include_directories(es_ui PUBLIC include)
