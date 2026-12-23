@@ -186,6 +186,7 @@ FocusScope {
             selectByMouse: !AppState.tv
             onTextChanged: AppState.library.search = text
             Keys.onPressed: (event) => {
+                if (event.key === Qt.Key_Space) return  // tu spacja pisze, a nie zatwierdza
                 var a = Input.action(event)
                 if (a === "right" && cursorPosition === text.length) {
                     showButton.forceActiveFocus()

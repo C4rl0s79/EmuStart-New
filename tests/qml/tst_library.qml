@@ -95,6 +95,10 @@ TestCase {
         verify(page.searchField.activeFocus)
         keyClick(Qt.Key_2); keyClick(Qt.Key_5)
         compare(AppState.library.count, 1)
+        keyClick(" ")
+        verify(page.searchField.activeFocus)
+        compare(page.searchField.text, "25 ")
+        compare(AppState.library.count, 1)
         key(Qt.Key_Down)
         verify(page.grid.activeFocus)
     }

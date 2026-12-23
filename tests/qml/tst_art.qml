@@ -129,7 +129,8 @@ Item {
             var term = findChild(p, "artTerm")
             verify(!findChild(p, "artGame1").visible)  // bez podpowiedzi, dopóki nic nie wpisano
             term.forceActiveFocus()
-            keyClick("n"); keyClick("i"); keyClick("e")
+            keyClick("n"); keyClick(" "); keyClick("e")
+            compare(term.text, "n e")
             verify(findChild(p, "artGame1").visible)
             shot("szukanie")
             wait(700)  // szuka samo po przerwie w pisaniu
