@@ -174,8 +174,8 @@ TEST_CASE("7-7c: dlugi lancuch serii jest ucinany", "[fast][client]") {
         app::add_parent(up, "s" + std::to_string(i + 1), "s" + std::to_string(i));
         app::add_parent(down, "s" + std::to_string(i), "s" + std::to_string(i + 1));
     }
-    CHECK(up.contains("s5"));
-    CHECK_FALSE(up.contains("s40"));
+    CHECK(up.contains("s32"));
+    CHECK_FALSE(up.contains("s33"));  // tu łańcuch jest przecięty
     std::vector<std::string> names{"s1", "s19999"};
     app::drop_ancestors(names, {"s0"}, down);
     CHECK(names == std::vector<std::string>{"s19999"});
