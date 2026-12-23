@@ -183,6 +183,18 @@ std::optional<std::string> v2_meta_url(std::string_view link) {
                                                                  : std::string(kManifestBase) + *path;
 }
 
+std::vector<MetaDepot> owned_depots(const BuildMeta& meta, std::string_view pid,
+                                    std::span<const std::string> dlcs) {
+    std::vector<MetaDepot> out;
+    for (const MetaDepot& d : meta.depots) {
+        const bool mine = d.product_id == pid || std::ranges::binary_search(dlcs, d.product_id);
+        if (mine && !std::ranges::contains(out, d.manifest, &MetaDepot::manifest)) {
+            out.push_back(d);
+        }
+    }
+    return out;
+}
+
 GogResult<BuildMeta> parse_meta(const json::value& v) {
     const json::object* o = v.if_object();
     const json::value* depots = o == nullptr ? nullptr : o->if_contains("depots");

@@ -68,6 +68,11 @@ struct BuildMeta {
 // Meta buildu v2. Brak `depots`, zły manifest albo katalog instalacji → unsupported_format.
 [[nodiscard]] GogResult<BuildMeta> parse_meta(const boost::json::value& v);
 
+// Depoty gry i posiadanych DLC (`dlcs` posortowane), bez powtórzeń: to samo dla pobierania i
+// planu.
+[[nodiscard]] std::vector<MetaDepot> owned_depots(const BuildMeta& meta, std::string_view pid,
+                                                  std::span<const std::string> dlcs);
+
 struct CdnChunk {
     crypto::Md5Digest md5c{};              // MD5 skompresowanego = nazwa pliku
     std::optional<crypto::Md5Digest> md5;  // MD5 po dekompresji (gdy podany)
