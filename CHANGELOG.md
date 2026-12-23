@@ -5,6 +5,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-7j — hero widoczne w całości
+
+Zgłoszenie użytkownika 2026-12-23: hero jest kadrowane, a nikt o to nie prosił.
+
+- Przyczyna: 5c-19 i 7-7g rozciągały hero na cały ekran z obcięciem boków (`PreserveAspectCrop`) i nie zapisały tego jako decyzji. Tła
+  mają zwykle 2000×512–523, więc na ekranie 16:9 znikała ponad połowa obrazu.
+- Sprawdzone w EmustartNXT (`tv.css`, wstęga okładek): hero w górnej połowie ekranu na całą szerokość, „żeby prawie nic nie uciąć”.
+- Biblioteka TV i karta gry: hero na całą szerokość ekranu, od góry, w swoich proporcjach, bez obcinania; dół obrazu przechodzi w kolor
+  tła. Obraz wyższy niż ekran jest pomniejszany w całości.
+- Przyciemnienie dopasowane do nowego położenia obrazu, żeby tekst i okładki były czytelne.
+- Bez zmian: nasza grafika zastępcza (salon gier), okładki, logo, okno wyboru grafik, pobieranie i wielkość plików.
+
 ### Plan: 6b-21b — Home otwiera menu gry
 
 Prośba użytkownika 2026-12-23: menu w grze ma być pod przyciskiem Home (logo Xbox).
