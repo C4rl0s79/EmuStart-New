@@ -241,7 +241,7 @@ Zewnętrzne usługi wywołuje serwer: GOG, GitHub (emulatory i wydania klienta),
 | `es_api` | lib | Boost.JSON | DTO, **wszystkie enumy z granicy** (X-macro), kody błędów, trasy, wersja API |
 | `es_net` | lib | common, Asio, Beast, OpenSSL | klient HTTPS z przypięciem SPKI lub CA, allowlista hostów, retry z backoffem, limiter; bez logiki biznesowej |
 | `es_srv_domain` | lib | common, manifest, api | encje, `DescriptionPolicy`, `RuntimeResolver`, `ExtrasClassifier`, `TitleMatcher`, `SavestateRules` |
-| `es_srv_infra` | lib | domain, SQLite, libsodium, libarchive (tylko w `es-extract`) | repozytoria, ContentStore, ChunkSets, SecretStore, CertStore, klient procesów pomocniczych |
+| `es_srv_infra` | lib | domain, SQLite, libsodium, libarchive (tu tylko zapis i kontrola własnych kopii zapasowych; cudze archiwa czyta `es-extract`) | repozytoria, ContentStore, ChunkSets, SecretStore, CertStore, klient procesów pomocniczych |
 | `es_srv_gog` | lib | domain, infra, net | GogAuth, GogApi, GogCdn, GogSync, GogIngest, DescriptionRefResolver |
 | `es_srv_emu` | lib | domain, infra, net | katalogi, ReleaseWatcher, ReleaseVerifier, RomIndexer, ArcadeIndex, BiosStore |
 | `es_srv_media` | lib | domain, infra, net | LaunchBoxSync, MediaFetcher, ImagePipeline (klient `es-imgdec`) |
@@ -309,7 +309,11 @@ store/indexes/<aa>/<sha256>.json       kanoniczne EsIndex
 store/chunksets/<version_id>.bin       posortowane 32-bajtowe sha256 chunków wersji
 store/gog/                             magazyn GOG (opis niżej)
 media/  quarantine/  tmp/  logs/
+backup/                                kopie zapasowe bazy czekające na folder z panelu (6b-17)
 ```
+Odtworzenie bazy z kopii (ręcznie): zatrzymać serwer; zmienić nazwy `server.sqlite`, `server.sqlite-wal` i `server.sqlite-shm`
+w katalogu bazy; wypakować tam `server.sqlite` z `emustart-<data>Z.zip`; uruchomić serwer. Kopia nie zawiera `secrets.bin` ani `tls/`:
+na innym komputerze trzeba ponownie zalogować GOG, wpisać dane Google i połączyć urządzenia.
 **Biblioteka serwera** (lokalny wolumin serwera, macierz; ADR 0016):
 ```
 <server_data>\store\gog\                magazyn GOG: archiwum GogGui przeniesione przy przejęciu (pisze tylko serwer, poza udziałem)

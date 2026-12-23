@@ -38,6 +38,7 @@
 #include "es/srv/infra/account_store.hpp"
 #include "es/srv/infra/cert_store.hpp"
 #include "es/srv/infra/content_store.hpp"
+#include "es/srv/infra/db_backup.hpp"
 #include "es/srv/infra/game_store.hpp"
 #include "es/srv/infra/image_decoder.hpp"
 #include "es/srv/infra/job_store.hpp"
@@ -280,6 +281,7 @@ struct Server::Impl {
     std::filesystem::path emu_downloads;               // paczki wydań emulatorów (6b-8b)
     std::unique_ptr<http::TlsServer> server;
     // Panel lokalny (ADR 0019): powstaje po nasłuchu TLS, bo `enroll_uri` potrzebuje rzeczywistego portu.
+    std::unique_ptr<infra::DbBackup> backup;  // kopie zapasowe (6b-17); używa go `admin`
     std::unique_ptr<app::AdminService> admin;
     std::unique_ptr<emu::EmulatorAdmin> emulator_admin;
     std::unique_ptr<http::AdminDispatcher> admin_dispatcher;
@@ -885,6 +887,17 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
     if (!db_file) {
         return std::unexpected("baza: " + db_file.error());
     }
+    const infra::BackupSource backup_source{*db_file, options.config_path, cfg.data_dir / "backup"};
+    // 6b-17: zmiana układu bazy tylko z kopią poprzedniego (starsza wersja serwera nowego nie otworzy).
+    if (const auto version = infra::read_file_version(*db_file);
+        version && *version && **version > 0 &&
+        **version < infra::latest_version(infra::server_migrations())) {
+        std::cerr << "es-server: nowa wersja bazy danych, najpierw kopia zapasowa — czekaj\n";
+        if (auto made = infra::make_backup(backup_source, options.now ? options.now() : system_now());
+            !made) {
+            return std::unexpected("kopia zapasowa przed zmianą bazy: " + made.error());
+        }
+    }
     auto db = infra::open_and_migrate(*db_file);
     if (!db) {
         return std::unexpected("baza: " + db.error().message);
@@ -932,6 +945,14 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
         impl->server = std::move(*server);
     }
 
+    auto backup_folder = infra::SettingsStore(impl->db).text(infra::kBackupFolderKey);
+    if (!backup_folder) {
+        return std::unexpected("baza: " + backup_folder.error().message);
+    }
+    impl->backup = std::make_unique<infra::DbBackup>(
+        backup_source, *backup_folder ? std::optional(common::path_of(**backup_folder)) : std::nullopt,
+        [raw] { return raw->now(); }, infra::DbBackup::Options{});
+
     if (options.admin_pipe) {
         impl->admin = std::make_unique<app::AdminService>(
             impl->accounts, *impl->auth, impl->secrets, impl->jobs,
@@ -943,6 +964,7 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
                  api::ServerJobKind::emu_check, api::ServerJobKind::emu_ingest},  // obsługa w `executor`
                 cfg.data_dir},
             [raw] { return raw->now(); });
+        impl->admin->set_backup(impl->backup.get());
         impl->admin_dispatcher = std::make_unique<http::AdminDispatcher>(
             *impl->admin, impl->gog_auth.get(), impl->gog_sync.get(), impl->gog_verify.get(), &impl->media);
         impl->emulator_admin =
@@ -1017,6 +1039,7 @@ void Server::stop() noexcept {
     if (impl_->pipe) {
         impl_->pipe->stop();
     }
+    impl_->backup.reset();  // po panelu, który z niego korzysta; przerywa trwającą kopię
     if (impl_->server) {
         impl_->server->stop();
     }

@@ -10,6 +10,7 @@ qt_add_qml_module(es_admin_ui
     src/admin_state.cpp
   QML_FILES
     qml/AdminMain.qml
+    qml/BackupPanel.qml
     qml/DataTable.qml
     qml/GogPage.qml
     qml/NewRootForm.qml

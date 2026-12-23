@@ -789,6 +789,21 @@ struct AdminBios {
     std::vector<AdminBiosItem> items;
     friend bool operator==(const AdminBios&, const AdminBios&) = default;
 };
+// Kopie zapasowe bazy (6b-17, `/admin/backup`).
+struct AdminBackupCopy {
+    std::string name;
+    std::int64_t at = 0;
+    std::int64_t size = 0;
+    bool delivered = false;  // jest w wybranym folderze, nie tylko na serwerze
+    friend bool operator==(const AdminBackupCopy&, const AdminBackupCopy&) = default;
+};
+struct AdminBackup {
+    std::optional<std::string> folder;
+    bool running = false;
+    std::optional<std::string> error;     // ostatnia próba nieudana
+    std::vector<AdminBackupCopy> copies;  // od najnowszej
+    friend bool operator==(const AdminBackup&, const AdminBackup&) = default;
+};
 struct ReleaseApprove {
     std::string expected_sha256;  // skrót widziany przez administratora
     friend bool operator==(const ReleaseApprove&, const ReleaseApprove&) = default;
@@ -967,6 +982,7 @@ struct SettingsPatch {
 [[nodiscard]] ParseResult<GogExtraDecision> parse_gog_extra_decision(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<AdminEmulatorList> parse_admin_emulator_list(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<AdminBios> parse_admin_bios(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<AdminBackup> parse_admin_backup(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<ReleaseApprove> parse_release_approve(std::string_view body) noexcept;
 
 [[nodiscard]] std::string to_json(const AdminUser& value);
@@ -991,6 +1007,7 @@ struct SettingsPatch {
 [[nodiscard]] std::string to_json(const GogExtraDecision& value);
 [[nodiscard]] std::string to_json(const AdminEmulatorList& value);
 [[nodiscard]] std::string to_json(const AdminBios& value);
+[[nodiscard]] std::string to_json(const AdminBackup& value);
 [[nodiscard]] std::string to_json(const ReleaseApprove& value);
 [[nodiscard]] std::string to_json(const SecretPut& value);
 [[nodiscard]] std::string to_json(const GogLoginStart& value);

@@ -1166,6 +1166,65 @@ paths:
         '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
         '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
 
+  /admin/backup:
+    get:
+      operationId: adminGetBackup
+      tags: [admin-system]
+      summary: Kopie zapasowe bazy serwera i stan ostatniej próby
+      x-es-requires: {auth: local}
+      x-es-errors: [unauthorized, forbidden, not_found, rate_limited]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/AdminBackup'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+    post:
+      operationId: adminRunBackup
+      tags: [admin-system]
+      summary: Kopia teraz (powstaje w tle, stan w GET)
+      x-es-requires: {auth: local}
+      x-es-errors: [unauthorized, forbidden, not_found, rate_limited]
+      responses:
+        '204': {description: Zlecono.}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
+  /admin/backup/folder:
+    put:
+      operationId: adminSetBackupFolder
+      tags: [admin-system]
+      summary: Folder kopii zapasowych na dysku serwera
+      description: >-
+        path = null → kopie zostają tylko w <server_data>/backup. Serwer usuwa z folderu wyłącznie własne kopie
+        (emustart-RRRRMMDD-GGMMSSZ.zip) powyżej siedmiu.
+      x-es-requires: {auth: local}
+      x-es-max-body: 4096
+      x-es-errors: [unauthorized, forbidden, not_found, bad_request, validation_failed, invalid_path, limit_exceeded, rate_limited]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: 'openapi.yaml#/components/schemas/GogExtrasFolder'}
+      responses:
+        '204': {description: Zapisano.}
+        '400': {$ref: 'openapi.yaml#/components/responses/BadRequest'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '413': {$ref: 'openapi.yaml#/components/responses/PayloadTooLarge'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
   /admin/emulators:
     get:
       operationId: adminListEmulators

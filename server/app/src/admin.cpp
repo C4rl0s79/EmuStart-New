@@ -620,6 +620,54 @@ AdminResult<void> AdminService::set_gog_extra_decision(std::string_view product_
     return {};
 }
 
+AdminResult<api::AdminBackup> AdminService::backup() {
+    if (backup_ == nullptr) {
+        return err(ErrorCode::not_found);
+    }
+    auto folder = settings_.text(infra::kBackupFolderKey);
+    if (!folder) {
+        return err(ErrorCode::internal);
+    }
+    const infra::DbBackup::Status s = backup_->status();
+    api::AdminBackup out{std::move(*folder), s.running, s.error, {}};
+    for (const auto& c : s.copies) {
+        out.copies.push_back({c.name, c.at, c.size, c.delivered});
+    }
+    return out;
+}
+
+AdminResult<void> AdminService::run_backup(std::string_view actor) {
+    if (backup_ == nullptr) {
+        return err(ErrorCode::not_found);
+    }
+    if (!audit(actor, "backup.run")) {
+        return err(ErrorCode::internal);
+    }
+    backup_->request();
+    return {};
+}
+
+AdminResult<void> AdminService::set_backup_folder(const api::GogExtrasFolder& req, std::string_view actor) {
+    if (backup_ == nullptr) {
+        return err(ErrorCode::not_found);
+    }
+    std::optional<std::filesystem::path> dir;
+    if (req.path) {
+        auto checked = infra::check_root_dir(common::path_of(*req.path));
+        if (!checked) {
+            return err(ErrorCode::invalid_path);
+        }
+        dir = std::move(*checked);
+    }
+    if (!settings_.set_text(infra::kBackupFolderKey,
+                            dir ? std::optional(common::utf8_of(*dir)) : std::nullopt) ||
+        !audit(actor, "backup.folder", std::nullopt, std::nullopt, dir ? "set" : "cleared")) {
+        return err(ErrorCode::internal);
+    }
+    backup_->set_folder(std::move(dir));
+    return {};
+}
+
 AdminResult<api::GogExtrasFolder> AdminService::gog_extras_folder() {
     auto path = gog_.extras_folder();
     if (!path) {

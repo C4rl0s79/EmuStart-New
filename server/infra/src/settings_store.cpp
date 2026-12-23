@@ -40,6 +40,19 @@ DbResult<void> SettingsStore::set(std::string_view key, std::optional<int> value
     if (spec == nullptr || (value && (*value < spec->min || *value > spec->max))) {
         return std::unexpected(DbError{DbErrc::misuse, 0, "ustawienie spoza listy albo zakresu"});
     }
+    return set_text(key, value ? std::optional(std::to_string(*value)) : std::nullopt);
+}
+
+DbResult<std::optional<std::string>> SettingsStore::text(std::string_view key) {
+    auto s = db_->prepare("SELECT value FROM settings WHERE key = ?1");
+    ES_TRY(s);
+    ES_TRY(s->bind_text(1, key));
+    auto row = detail::first_row(s);
+    ES_TRY(row);
+    return *row ? std::optional(s->column_text(0)) : std::nullopt;
+}
+
+DbResult<void> SettingsStore::set_text(std::string_view key, const std::optional<std::string>& value) {
     if (!value) {
         auto del = db_->prepare("DELETE FROM settings WHERE key = ?1");
         ES_TRY(del);
@@ -51,7 +64,7 @@ DbResult<void> SettingsStore::set(std::string_view key, std::optional<int> value
         "excluded.value");
     ES_TRY(s);
     ES_TRY(s->bind_text(1, key));
-    ES_TRY(s->bind_text(2, std::to_string(*value)));
+    ES_TRY(s->bind_text(2, *value));
     return detail::run(s);
 }
 

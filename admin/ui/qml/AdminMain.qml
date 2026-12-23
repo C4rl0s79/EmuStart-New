@@ -19,11 +19,12 @@ Window {
     Component.onCompleted: AdminState.showSection(sections[section].key)
     readonly property var sections: [
         {key: "requests", label: "Zgłoszenia"}, {key: "users", label: "Konta"}, {key: "codes", label: "Kody"},
+        {key: "web", label: "Strona"},
         {key: "devices", label: "Urządzenia"}, {key: "jobs", label: "Zadania"}, {key: "settings", label: "Ustawienia"},
         {key: "roots", label: "Biblioteka"}, {key: "gog", label: "GOG"}, {key: "goggames", label: "Gry GOG"},
         {key: "gogextras", label: "Extras GOG"}, {key: "updates", label: "Aktualizacje"},
         {key: "emulators", label: "Emulatory"}, {key: "bios", label: "BIOS-y"},
-        {key: "web", label: "Strona"}]
+        {key: "backup", label: "Kopie"}]
     property var confirmRoot: -1  // USUŃ korzeń: drugie naciśnięcie potwierdza
     property string confirmGame: ""  // USUŃ Z MAGAZYNU grę GOG: drugie naciśnięcie potwierdza
     property real confirmEmulator: 0  // WYCOFAJ wydanie emulatora: drugie naciśnięcie potwierdza
@@ -287,6 +288,14 @@ Window {
             anchors.topMargin: 16
         }
 
+        BackupPanel {
+            id: backupPanel
+            width: parent.width
+            visible: root.sections[root.section].key === "backup"
+            anchors.top: heading.bottom
+            anchors.topMargin: 16
+        }
+
         WebPanel {
             id: webPanel
             width: parent.width
@@ -541,6 +550,7 @@ Window {
                               : modelData.key === "gogextras" ? extrasFilter
                               : modelData.key === "emulators" ? emulatorsBar
                               : modelData.key === "bios" ? biosBar
+                              : modelData.key === "backup" ? backupPanel
                               : modelData.key === "jobs" ? jobsBar
                               : modelData.key === "settings" ? googleSecrets : heading).bottom
                 anchors.topMargin: 20
@@ -554,6 +564,8 @@ Window {
                             {key: "devices", label: "Urządzeń", width: 90}, {key: "disabledText", label: "Stan", width: 120}],
                     codes: [{key: "id", label: "Kod nr", width: 80}, {key: "userId", label: "Konto nr", width: 90},
                             {key: "expires", label: "Wygasa", width: 160}, {key: "usedText", label: "Stan", width: 120}],
+                    backup: [{key: "when", label: "Kiedy", width: 170}, {key: "size", label: "Rozmiar", width: 110},
+                             {key: "place", label: "Gdzie", width: 220}, {key: "file", label: "Plik", width: 360}],
                     web: [{key: "email", label: "Adres Google", width: 280}, {key: "login", label: "Konto", width: 180},
                           {key: "stateText", label: "Stan", width: 320}],
                     devices: [{key: "login", label: "Konto", width: 150}, {key: "name", label: "Urządzenie", width: 200},

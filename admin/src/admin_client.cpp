@@ -523,6 +523,31 @@ AdminResult<void> AdminClient::update_core(const std::string& core) {
     return {};
 }
 
+AdminResult<api::AdminBackup> AdminClient::backup() {
+    auto body = call(bhttp::verb::get, "backup", {}, 200);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return parsed(api::parse_admin_backup(*body), "kopie zapasowe");
+}
+
+AdminResult<void> AdminClient::run_backup() {
+    auto body = call(bhttp::verb::post, "backup", {}, 204);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return {};
+}
+
+AdminResult<void> AdminClient::set_backup_folder(std::optional<std::string> path) {
+    auto body =
+        call(bhttp::verb::put, "backup/folder", api::to_json(api::GogExtrasFolder{std::move(path)}), 204);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return {};
+}
+
 AdminResult<api::AdminBios> AdminClient::bios() {
     auto body = call(bhttp::verb::get, "bios", {}, 200);
     if (!body) {

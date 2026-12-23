@@ -5,6 +5,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 6b-17 — kopie zapasowe bazy serwera
+
+Zgoda użytkownika 2026-12-23. EmustartNXT (`acctbackup.py`, przeczytany): codzienny ZIP danych konta, 14 ostatnich, kopia przed
+odtworzeniem. Tutaj cała baza, bo konta, biblioteka i stan pobrań są w jednym pliku.
+
+- Kopia raz na dobę, na żądanie z panelu i przed każdą zmianą układu bazy. Serwer nie jest zatrzymywany (`VACUUM INTO`).
+- ZIP `emustart-RRRRMMDD-GGMMSSZ.zip` (czas UTC): `server.sqlite` i `es-server.json`. Baza sprawdzona (`quick_check`), archiwum odczytane
+  ponownie. Dopiero potem kasowana jest najstarsza; zostaje 7.
+- Folder wybierany w panelu (np. folder synchronizowany z chmurą). Niedostępny: kopia czeka w `<server_data>\backup` i trafia tam później.
+- Nieudana kopia przed zmianą układu bazy zatrzymuje start z komunikatem.
+- Panel: sekcja „Kopie” z ostatnią kopią, błędem i przyciskiem.
+- Poza zakresem: sekrety i klucz TLS (szyfrowane dla tego komputera), gry, emulatory, grafiki; odtwarzanie z panelu (opis ręczny
+  w ARCHITECTURE); zapisy gier dojdą z ich synchronizacją.
+
 ### Plan: zamykanie serwera przy otwartych połączeniach publicznych
 
 Test TLS zawisał co kilkanaście przebiegów. Przyczyna (stos zawieszonego procesu): `TlsServer::Impl` niszczył licznik strefy publicznej

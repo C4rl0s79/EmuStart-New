@@ -3306,6 +3306,41 @@ std::string to_json(const AdminBios& v) {
     return dump(json::object{{"folder", opt_value(v.folder)}, {"items", std::move(items)}});
 }
 
+ParseResult<AdminBackup> parse_admin_backup(std::string_view body) noexcept {
+    return parse_dto<AdminBackup>(body, std::size_t{256} << 10U, [](const json::value& v) {
+        Scope o(v, "", {"folder", "running", "error", "copies"});
+        AdminBackup out;
+        out.folder = o->str_opt("folder", valid_server_abs_path, "folder");
+        out.running = o->boolean("running");
+        out.error = o->str_opt("error", valid_display_text, "error");
+        out.copies = o->array("copies", 1024, [](const json::value& e, const std::string& ptr) {
+            Scope g(e, ptr, {"name", "at", "size", "delivered"});
+            AdminBackupCopy x;
+            x.name = g->str("name", valid_display_text, "name");
+            x.at = g->unix_ms("at");
+            x.size = g->unix_ms("size");  // liczba bajtów ≥ 0 w zakresie id
+            x.delivered = g->boolean("delivered");
+            g.done();
+            return x;
+        });
+        o.done();
+        return out;
+    });
+}
+
+std::string to_json(const AdminBackup& v) {
+    json::array copies;
+    copies.reserve(v.copies.size());
+    for (const AdminBackupCopy& x : v.copies) {
+        copies.push_back(
+            json::object{{"name", x.name}, {"at", x.at}, {"size", x.size}, {"delivered", x.delivered}});
+    }
+    return dump(json::object{{"folder", opt_value(v.folder)},
+                             {"running", v.running},
+                             {"error", opt_value(v.error)},
+                             {"copies", std::move(copies)}});
+}
+
 ParseResult<ReleaseApprove> parse_release_approve(std::string_view body) noexcept {
     return parse_dto<ReleaseApprove>(body, 1024, [](const json::value& v) {
         Scope o(v, "", {"expected_sha256"});

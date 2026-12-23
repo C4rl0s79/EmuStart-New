@@ -106,6 +106,11 @@ public:
                                                     std::string_view action);
     [[nodiscard]] AdminResult<void> update_core(const std::string& core);
 
+    // Kopie zapasowe bazy serwera (6b-17).
+    [[nodiscard]] AdminResult<api::AdminBackup> backup();
+    [[nodiscard]] AdminResult<void> run_backup();
+    [[nodiscard]] AdminResult<void> set_backup_folder(std::optional<std::string> path);
+
     // BIOS-y (6b-9b): folder na serwerze i stan potrzebnych plików.
     [[nodiscard]] AdminResult<api::AdminBios> bios();
     [[nodiscard]] AdminResult<void> set_bios_folder(std::optional<std::string> path);
