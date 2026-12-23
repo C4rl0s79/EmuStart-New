@@ -90,3 +90,25 @@ TEST_CASE("7-7: klucz IGDB z dwoch czesci, zapisany dopiero po odpowiedzi IGDB",
     CHECK(check("id:sekret") == app::KeyCheck::saved);
     CHECK(keys.get(app::art_key_name(ArtProvider::igdb)).value().reveal() == "id:sekret");
 }
+
+TEST_CASE("7-10: TheGamesDB na zly klucz odpowiada 200 - klucz nie jest zapisywany", "[fast][client]") {
+    const es_cli_test::Dir t;
+    auto keys = SecretStore::open(t.path / "keys.bin").value();
+    std::string body = R"({"remaining_monthly_allowance":0,"allowance_refresh_timer":0})";
+    const app::ArtSend send = [&](const net::PublicRequest& r) -> net::NetResult<net::Response> {
+        CHECK(r.url == "https://api.thegamesdb.net/v1/API/Limit?apikey=klucz%26x");
+        net::Response res;
+        res.result(200);
+        res.body() = body;
+        return res;
+    };
+    const auto check = [&] {
+        return app::check_and_save_key(keys, ArtProvider::thegamesdb, "klucz&x", send);
+    };
+    CHECK(check() == app::KeyCheck::rejected);
+    body = "<html>";
+    CHECK(check() == app::KeyCheck::rejected);
+    CHECK_FALSE(keys.contains(app::art_key_name(ArtProvider::thegamesdb)));
+    body = R"({"remaining_monthly_allowance":0,"allowance_refresh_timer":3600})";  // dobry klucz, pula zużyta
+    CHECK(check() == app::KeyCheck::saved);
+}

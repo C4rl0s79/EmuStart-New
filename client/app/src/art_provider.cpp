@@ -3,6 +3,7 @@
 #include "es/cli/app/igdb.hpp"
 #include "es/cli/app/iidb_art.hpp"
 #include "es/cli/app/libretro_art.hpp"
+#include "es/cli/app/thegamesdb_art.hpp"
 #include "es/common/url.hpp"
 
 #include <boost/beast/http/field.hpp>
@@ -408,7 +409,7 @@ ArtProviderClient steamgriddb(const storage::SecretValue& key, const ArtSend& se
 }
 
 std::vector<ArtProviderClient> art_providers(const storage::SecretStore* keys, const ArtSend& send,
-                                             const std::filesystem::path& lists) {
+                                             const std::filesystem::path& lists, int tgdb_reserve) {
     std::vector<ArtProviderClient> out;
     if (const auto key =
             keys == nullptr ? std::nullopt : keys->get(art_key_name(api::ArtProvider::steamgriddb))) {
@@ -421,6 +422,10 @@ std::vector<ArtProviderClient> art_providers(const storage::SecretStore* keys, c
         out.push_back(igdb_art(igdb(*key, send)));
     }
     out.push_back(libretro_art(send, lists));
+    if (const auto key =
+            keys == nullptr ? std::nullopt : keys->get(art_key_name(api::ArtProvider::thegamesdb))) {
+        out.push_back(thegamesdb_art(*key, send, tgdb_reserve));
+    }
     return out;
 }
 
@@ -445,10 +450,11 @@ std::optional<std::string> art_url(api::ArtProvider provider, std::string_view r
         auto url = libretro_url(ref);
         return url.empty() ? std::nullopt : std::optional(std::move(url));
     }
-    const std::string_view files = provider == api::ArtProvider::steamgriddb ? kSgdbFiles
-                                   : provider == api::ArtProvider::igdb      ? kIgdbFiles
-                                   : provider == api::ArtProvider::iidb      ? kIidbFiles
-                                                                             : std::string_view();
+    const std::string_view files = provider == api::ArtProvider::steamgriddb  ? kSgdbFiles
+                                   : provider == api::ArtProvider::igdb       ? kIgdbFiles
+                                   : provider == api::ArtProvider::iidb       ? kIidbFiles
+                                   : provider == api::ArtProvider::thegamesdb ? kTgdbFiles
+                                                                              : std::string_view();
     if (files.empty() || !api::valid_art_ref(ref) || !std::ranges::all_of(ref, [](char c) {
             return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '/' ||
                    c == '.' || c == '-' || c == '_';
@@ -459,7 +465,8 @@ std::optional<std::string> art_url(api::ArtProvider provider, std::string_view r
 }
 
 std::vector<std::string> art_file_hosts() {
-    return {"cdn2.steamgriddb.com", "assets.iisu.network", "images.igdb.com", "raw.githubusercontent.com"};
+    return {"cdn2.steamgriddb.com", "assets.iisu.network", "cdn.thegamesdb.net", "images.igdb.com",
+            "raw.githubusercontent.com"};
 }
 
 }  // namespace es::cli::app
