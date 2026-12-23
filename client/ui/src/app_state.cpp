@@ -157,6 +157,11 @@ void AppState::startCore(const std::filesystem::path& root) {
     });
     connect(core_, &ClientCore::pendingDevices, this,
             [this](const QVariantList& items) { setPendingDevices(items); });
+    {
+        std::error_code ec;
+        std::filesystem::remove_all(root / "data" / "images" / "podglad", ec);  // poprzednie uruchomienie
+    }
+    art_.setBackend([root] { return ArtBrowser::program(root); });
     worker_.start();
     const QString r = QString::fromStdWString(root.wstring());
     post([c = core_, r] { c->start(r); });
@@ -342,6 +347,13 @@ void AppState::setArtKey(const QString& provider, const QString& key) {
     }
     emit artSourcesChanged();
     post([c = core_, provider, key] { c->setArtKey(provider, key); });
+}
+
+void AppState::chooseArt(const QString& gameId, const QString& kind, bool animated, const QString& ref) {
+    const QString provider = QString::fromStdString(std::string(api::to_string(art_.provider())));
+    post([c = core_, gameId, kind, animated, provider, ref] {
+        c->chooseArt(gameId, kind, animated, provider, ref);
+    });
 }
 
 void AppState::removeArtKey(const QString& provider) {

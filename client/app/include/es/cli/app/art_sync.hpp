@@ -3,7 +3,7 @@
 // Grafiki od dostawców (7-5, ADR 0020): wybory z serwera (`/me/art-choices`), pobranie wybranych plików przez
 // `es-imgdec` do `data/images` i wyszukanie brakujących u dostawców, do których gracz podał klucz. Praca
 // małymi krokami, najwyżej jedno zapytanie na krok; przerwana wznawia się z bazy. Grafika sklepu zostaje,
-// dopóki gracz nie wybierze innej.
+// dopóki gracz nie wybierze innej; wyjątek: `replaces_store`.
 
 #include "es/cli/app/art_provider.hpp"
 #include "es/cli/app/enrollment.hpp"
@@ -18,9 +18,13 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace es::cli::app {
+
+// Logo gier GOG: znalezione u dostawcy zastępuje logo sklepu (decyzja użytkownika 2026-12-23).
+[[nodiscard]] bool replaces_store(std::string_view target, api::MediaKind kind);
 
 class ArtSync {
 public:
@@ -50,6 +54,13 @@ public:
     [[nodiscard]] std::size_t total() const noexcept { return files_total_ + queue_.size(); }
     [[nodiscard]] std::size_t downloaded() const noexcept { return downloaded_; }
 
+    // Wybrane pliki są na dysku albo serwis plików nie odpowiada: teraz nic więcej nie przybędzie.
+    [[nodiscard]] bool files_settled() const noexcept { return files_done_ || files_blocked_; }
+
+    // Wybór gracza od razu na serwer i do bazy; bez dostawcy = wybór usunięty.
+    [[nodiscard]] static ClientResult<void> choose(Session& session, db::Database& db,
+                                                   const api::ArtChoice& choice);
+
     struct Picture {
         std::string sha256;
         bool manual = false;
@@ -73,7 +84,6 @@ private:
     [[nodiscard]] ClientResult<Progress> search(Job& job);
     [[nodiscard]] ClientResult<void> mark_searched(const Job& job, std::int64_t again);
     [[nodiscard]] ClientResult<void> check_files();
-    [[nodiscard]] ClientResult<void> save_choice(const api::ArtChoice& c, bool pending);
 
     Session* session_;
     db::Database* db_;

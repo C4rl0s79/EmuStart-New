@@ -8,6 +8,7 @@
 #include <boost/beast/http/verb.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstring>
 #include <fstream>
@@ -42,8 +43,9 @@ std::int64_t now_ms() {
 }  // namespace
 
 bool write_atomic(const std::filesystem::path& file, std::string_view body) {
+    static std::atomic<unsigned> serial{0};
     auto tmp = file;
-    tmp += ".tmp";
+    tmp += "." + std::to_string(++serial) + ".tmp";  // ten sam plik bywa zapisywany z dwóch wątków
     {
         std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
         out.write(body.data(), static_cast<std::streamsize>(body.size()));

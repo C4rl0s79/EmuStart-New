@@ -7,8 +7,12 @@
 #include <boost/json.hpp>
 
 #include <array>
+#include <cstddef>
+#include <memory>
 #include <string>
 #include <thread>
+#include <type_traits>
+#include <vector>
 
 namespace es::archive {
 
@@ -89,17 +93,37 @@ std::expected<RunOutput, std::string> run_isolated(const fs::path& exe, const st
         return std::unexpected("es-extract: SetInformationJobObject failed");
     }
 
-    STARTUPINFOW si{};
-    si.cb = sizeof si;
-    si.dwFlags = STARTF_USESTDHANDLES;
-    si.hStdOutput = h_out_w.h;
-    si.hStdError = h_err_w.h;
-    si.hStdInput = nullptr;
+    // Dziecko dostaje tylko swoje dwa potoki. Bez listy przejęłoby też potoki procesu uruchamianego obok w
+    // innym wątku (es-imgdec), a ten czekałby na koniec danych aż do zakończenia rozpakowywania.
+    std::array<HANDLE, 2> inherit{h_out_w.h, h_err_w.h};
+    SIZE_T attr_size = 0;
+    (void)InitializeProcThreadAttributeList(nullptr, 1, 0, &attr_size);
+    std::vector<std::byte> attr_buf(attr_size);
+    auto* attrs = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attr_buf.data());  // NOLINT
+    if (InitializeProcThreadAttributeList(attrs, 1, 0, &attr_size) == 0) {
+        return std::unexpected("es-extract: atrybuty procesu");
+    }
+    const auto free_attrs =
+        std::unique_ptr<std::remove_pointer_t<LPPROC_THREAD_ATTRIBUTE_LIST>,
+                        decltype(&DeleteProcThreadAttributeList)>(attrs, DeleteProcThreadAttributeList);
+    if (UpdateProcThreadAttribute(attrs, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+                                  static_cast<void*>(inherit.data()), sizeof(HANDLE) * inherit.size(),
+                                  nullptr, nullptr) == 0) {
+        return std::unexpected("es-extract: atrybuty procesu");
+    }
+    STARTUPINFOEXW si{};
+    si.StartupInfo.cb = sizeof si;
+    si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+    si.StartupInfo.hStdOutput = h_out_w.h;
+    si.StartupInfo.hStdError = h_err_w.h;
+    si.StartupInfo.hStdInput = nullptr;
+    si.lpAttributeList = attrs;
 
     PROCESS_INFORMATION pi{};
     std::wstring mutable_cmd = cmdline;
     const BOOL ok = CreateProcessW(exe.c_str(), mutable_cmd.data(), nullptr, nullptr, TRUE,
-                                   CREATE_NO_WINDOW | CREATE_SUSPENDED, nullptr, nullptr, &si, &pi);
+                                   EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW | CREATE_SUSPENDED,
+                                   nullptr, nullptr, &si.StartupInfo, &pi);
     if (ok == 0) {
         return std::unexpected("es-extract: CreateProcessW failed");
     }

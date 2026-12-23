@@ -84,6 +84,9 @@ public slots:
     // Klucz dostawcy grafik (7-4): sprawdzony u dostawcy, zapisany w `keys.bin`.
     void setArtKey(const QString& provider, const QString& key);
     void removeArtKey(const QString& provider);
+    // Grafika wybrana w przeglądarce (7-6); pusty `ref` = domyślna.
+    void chooseArt(const QString& gameId, const QString& kind, bool animated, const QString& provider,
+                   const QString& ref);
     void checkUpdatesNow();
     void decideDevice(qint64 requestId, bool allow);
 
@@ -162,6 +165,7 @@ private:
     std::unique_ptr<net::PublicHttpsClient> art_files_;
     std::unique_ptr<cli::app::ArtSync> art_;
     QTimer* art_timer_ = nullptr;
+    bool art_chosen_ = false;  // gracz czeka na swoją grafikę: pokazać ją zaraz po pobraniu
     // Logo platform z biblioteki, po jednym na przebieg pętli zdarzeń; błąd kończy do następnej biblioteki.
     std::vector<const cli::app::SystemLogo*> logo_queue_;
     QHash<QString, QString> logos_;

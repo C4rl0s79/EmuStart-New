@@ -120,9 +120,14 @@ std::optional<ArtFail> failure(const net::NetResult<net::Response>& res) {
     return status == 200 || status == 404 ? std::nullopt : std::optional(ArtFail{});
 }
 
+struct SgdbData {
+    json::array items;
+    std::int64_t total = 0;  // wszystkie strony razem; 0 = serwis nie podał
+};
+
 // `data` z koperty odpowiedzi; 404 = pusta lista.
-std::expected<json::array, ArtFail> sgdb_get(const storage::SecretValue& key, const ArtSend& send,
-                                             const std::string& path) {
+std::expected<SgdbData, ArtFail> sgdb_get(const storage::SecretValue& key, const ArtSend& send,
+                                          const std::string& path) {
     net::PublicRequest request;
     request.url = std::string(kSgdbApi) + path;
     request.headers = {{"Authorization", "Bearer " + std::string(key.reveal())}};
@@ -131,19 +136,30 @@ std::expected<json::array, ArtFail> sgdb_get(const storage::SecretValue& key, co
         return std::unexpected(*f);
     }
     if (res->result_int() == 404) {
-        return json::array{};
+        return SgdbData{};
     }
     boost::system::error_code ec;
     auto body = json::parse(res->body(), ec);
     auto* root = ec ? nullptr : body.if_object();
     auto* data = root == nullptr ? nullptr : root->if_contains("data");
     if (data != nullptr && data->is_object()) {
-        return json::array{std::move(*data)};
+        return SgdbData{{std::move(*data)}, 0};
     }
     if (data == nullptr || !data->is_array()) {
         return std::unexpected(ArtFail{});
     }
-    return std::move(data->get_array());
+    const auto* total = root->if_contains("total");
+    return SgdbData{std::move(data->get_array()),
+                    total != nullptr && total->is_int64() ? total->get_int64() : 0};
+}
+
+std::string sgdb_ref(const json::object& o, std::string_view field) {
+    const auto* url = o.if_contains(field);
+    if (url == nullptr || !url->is_string()) {
+        return {};
+    }
+    const std::string_view u = url->get_string();
+    return u.starts_with(kSgdbFiles) ? std::string(u.substr(kSgdbFiles.size())) : std::string();
 }
 
 std::optional<int> year_of(const json::object& o) {
@@ -155,6 +171,19 @@ std::optional<int> year_of(const json::object& o) {
     const int year =
         static_cast<int>(std::chrono::year_month_day(std::chrono::floor<std::chrono::days>(t)).year());
     return year >= 1950 && year <= 2100 ? std::optional(year) : std::nullopt;
+}
+
+std::vector<ArtCandidate> sgdb_games(const json::array& data) {
+    std::vector<ArtCandidate> found;
+    for (const json::value& v : data) {
+        const auto* o = v.if_object();
+        const auto* id = o == nullptr ? nullptr : o->if_contains("id");
+        const auto* name = o == nullptr ? nullptr : o->if_contains("name");
+        if (id != nullptr && id->is_int64() && name != nullptr && name->is_string()) {
+            found.push_back({std::to_string(id->get_int64()), std::string(name->get_string()), year_of(*o)});
+        }
+    }
+    return found;
 }
 
 }  // namespace
@@ -211,55 +240,79 @@ std::optional<std::string> pick_game(const ArtGame& game, const std::vector<ArtC
 ArtProviderClient steamgriddb(const storage::SecretValue& key, const ArtSend& send) {
     ArtProviderClient out;
     out.provider = api::ArtProvider::steamgriddb;
-    out.identify = [key, send](const ArtGame& game) -> std::expected<std::optional<std::string>, ArtFail> {
-        std::string term = game.title;
+    out.search = [key, send](const std::string& title) -> std::expected<std::vector<ArtCandidate>, ArtFail> {
+        std::string term = title;
         if (const auto tag = term.find_first_of("(["); tag != std::string::npos && tag > 0) {
             term.resize(tag);  // „(USA)” psuje wyszukiwanie; porównanie i tak pomija tagi
         }
-        const bool by_app = !game.steam_app.empty();
-        auto data = sgdb_get(key, send,
-                             by_app ? "games/steam/" + common::url_encode(game.steam_app)
-                                    : "search/autocomplete/" + common::url_encode(term));
+        auto data = sgdb_get(key, send, "search/autocomplete/" + common::url_encode(term));
         if (!data) {
             return std::unexpected(data.error());
         }
-        std::vector<ArtCandidate> found;
-        for (const json::value& v : *data) {
-            const auto* o = v.if_object();
-            const auto* id = o == nullptr ? nullptr : o->if_contains("id");
-            const auto* name = o == nullptr ? nullptr : o->if_contains("name");
-            if (id != nullptr && id->is_int64() && name != nullptr && name->is_string()) {
-                found.push_back(
-                    {std::to_string(id->get_int64()), std::string(name->get_string()), year_of(*o)});
-            }
-        }
-        if (by_app) {
-            return found.empty() ? std::nullopt : std::optional(found.front().id);
-        }
-        return pick_game(game, found);
+        return sgdb_games(data->items);
     };
-    out.art = [key, send](const std::string& id,
-                          api::MediaKind kind) -> std::expected<std::vector<std::string>, ArtFail> {
-        const std::string path = kind == api::MediaKind::cover
-                                     ? "grids/game/" + id + "?dimensions=600x900,342x482,660x930&"
-                                 : kind == api::MediaKind::hero ? "heroes/game/" + id + "?"
-                                                                : "logos/game/" + id + "?";
-        auto data = sgdb_get(key, send, path + "types=static&nsfw=false&humor=false");
+    out.identify = [key, send, search = out.search](
+                       const ArtGame& game) -> std::expected<std::optional<std::string>, ArtFail> {
+        if (game.steam_app.empty()) {
+            const auto found = search(game.title);
+            if (!found) {
+                return std::unexpected(found.error());
+            }
+            return pick_game(game, *found);
+        }
+        auto data = sgdb_get(key, send, "games/steam/" + common::url_encode(game.steam_app));
         if (!data) {
             return std::unexpected(data.error());
         }
-        std::vector<std::string> refs;
-        for (const json::value& v : *data) {
-            const auto* o = v.if_object();
-            const auto* url = o == nullptr ? nullptr : o->if_contains("url");
-            if (url != nullptr && url->is_string()) {
-                const std::string_view u = url->get_string();
-                if (u.starts_with(kSgdbFiles) && u.size() > kSgdbFiles.size()) {
-                    refs.emplace_back(u.substr(kSgdbFiles.size()));
-                }
-            }
+        const auto found = sgdb_games(data->items);
+        return found.empty() ? std::nullopt : std::optional(found.front().id);
+    };
+    out.art = [key, send](const std::string& id, const ArtAsk& ask) -> std::expected<ArtPage, ArtFail> {
+        constexpr int kLimit = 50;  // bez `limit` serwis zwraca tylko kilka teł i logo
+        constexpr std::string_view kFilters = "&nsfw=false&humor=false&limit=50&page=";
+        const std::string path = ask.kind == api::MediaKind::cover
+                                     ? "grids/game/" + id + "?dimensions=600x900,342x482,660x930&"
+                                 : ask.kind == api::MediaKind::hero ? "heroes/game/" + id + "?"
+                                                                    : "logos/game/" + id + "?";
+        const std::string query =
+            path + (ask.animated ? "types=animated" : "types=static") + std::string(kFilters);
+        auto data = sgdb_get(key, send, query + std::to_string(ask.page));
+        if (!data) {
+            return std::unexpected(data.error());
         }
-        return refs;
+        ArtPage out_page;
+        out_page.more = data->total > 0 ? data->total > std::int64_t{ask.page + 1} * kLimit
+                                        : data->items.size() >= kLimit;
+        for (const json::value& v : data->items) {
+            const auto* o = v.if_object();
+            ArtItem item;
+            if (o != nullptr) {
+                item.ref = sgdb_ref(*o, "url");
+            }
+            if (item.ref.empty()) {
+                continue;
+            }
+            const auto number = [&](std::string_view field) {
+                const auto* n = o->if_contains(field);
+                return n != nullptr && n->is_int64() && n->get_int64() > 0 && n->get_int64() <= 16384
+                           ? static_cast<int>(n->get_int64())
+                           : 0;
+            };
+            item.w = number("width");
+            item.h = number("height");
+            item.thumb = sgdb_ref(*o, "thumb");
+            if (item.thumb.ends_with(".webm")) {
+                item.thumb.clear();  // miniatura animacji to film, którego `es-imgdec` nie czyta
+            }
+            const auto* author = o->if_contains("author");
+            const auto* name =
+                author != nullptr && author->is_object() ? author->get_object().if_contains("name") : nullptr;
+            if (name != nullptr && name->is_string()) {
+                item.author = std::string(name->get_string());
+            }
+            out_page.items.push_back(std::move(item));
+        }
+        return out_page;
     };
     return out;
 }

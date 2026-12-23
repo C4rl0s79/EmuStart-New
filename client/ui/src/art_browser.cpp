@@ -1,0 +1,484 @@
+#include "es/ui/art_browser.hpp"
+
+#include "es/cli/app/media_sync.hpp"
+#include "es/crypto/hash.hpp"
+#include "es/crypto/hex.hpp"
+
+#include <QCoreApplication>
+#include <QDateTime>
+
+#include <condition_variable>
+#include <fstream>
+#include <mutex>
+#include <set>
+#include <span>
+#include <string_view>
+#include <utility>
+
+namespace es::ui {
+
+namespace {
+
+namespace app = cli::app;
+namespace fs = std::filesystem;
+
+constexpr int kThumbSide = 600;
+constexpr int kFullSide = 3840;
+constexpr int kAnimatedSide = 1280;
+
+QString qs(const std::string& s) {
+    return QString::fromStdString(s);
+}
+
+// Pliki właśnie pobierane: kafelek i podgląd tej samej animacji nie robią tego dwa razy.
+class Busy {
+public:
+    explicit Busy(fs::path file) : file_(std::move(file)) {
+        std::unique_lock lock(mutex());
+        changed().wait(lock, [&] { return !files().contains(file_); });
+        files().insert(file_);
+    }
+    ~Busy() {
+        {
+            const std::scoped_lock lock(mutex());
+            files().erase(file_);
+        }
+        changed().notify_all();
+    }
+    Busy(const Busy&) = delete;
+    Busy& operator=(const Busy&) = delete;
+    Busy(Busy&&) = delete;
+    Busy& operator=(Busy&&) = delete;
+
+private:
+    static std::mutex& mutex() {
+        static std::mutex m;
+        return m;
+    }
+    static std::condition_variable& changed() {
+        static std::condition_variable c;
+        return c;
+    }
+    static std::set<fs::path>& files() {
+        static std::set<fs::path> f;
+        return f;
+    }
+    fs::path file_;
+};
+
+// Podgląd z jednej sesji nie może zająć dysku: ponad limit zaczyna się od pustego katalogu.
+void trim(const fs::path& dir) {
+    constexpr std::uintmax_t kMax = std::uintmax_t{512} << 20U;
+    std::error_code ec;
+    std::uintmax_t total = 0;
+    for (const auto& e : fs::directory_iterator(dir, ec)) {
+        std::error_code size_error;
+        const auto size = e.file_size(size_error);
+        total += size_error ? 0 : size;
+    }
+    if (total > kMax) {
+        fs::remove_all(dir, ec);
+    }
+}
+
+// Plik dostawcy po `es-imgdec` w katalogu podglądu; pusta ścieżka = nie da się pobrać albo odczytać, albo
+// `stale` (gracz ogląda już co innego).
+fs::path fetch(const ArtBrowser::Backend& b, api::ArtProvider provider, const std::string& ref, bool animated,
+               int side, const std::function<bool()>& stale) {
+    const auto failed = [&](const std::string& why) {
+        if (b.log) {
+            b.log("podgląd " + ref + ": " + why);
+        }
+        return fs::path{};
+    };
+    const auto url = app::art_url(provider, ref);
+    if (!url) {
+        return {};
+    }
+    const std::string key = *url + (animated ? "|a|" : "|s|") + std::to_string(side);
+    fs::path file = b.dir / (crypto::to_hex(crypto::sha256(key)) + ".webp");
+    const Busy busy(file);
+    std::error_code ec;
+    if (fs::exists(file, ec)) {
+        return file;
+    }
+    if (stale()) {
+        return {};
+    }
+    net::PublicRequest request;
+    request.url = *url;
+    const auto res = b.download(request);
+    if (!res) {
+        return failed(res.error().message);
+    }
+    if (res->result_int() != 200) {
+        return failed("odpowiedź " + std::to_string(res->result_int()));
+    }
+    if (stale()) {
+        return {};  // dekodowanie animacji trwa sekundy
+    }
+    imgdec::DecodeRequest d;
+    d.orig_max = side;
+    d.animated = animated;
+    if (animated) {
+        d.timeout = imgdec::kAnimatedTimeout;
+        d.memory_limit = std::size_t{1} << 30U;
+    }
+    const std::string& body = res->body();
+    const auto img =
+        b.decode(std::span(reinterpret_cast<const std::uint8_t*>(body.data()), body.size()), d);  // NOLINT
+    if (!img || img->variants.empty()) {
+        return failed(img ? "brak wyniku es-imgdec" : "es-imgdec: " + img.error().message);
+    }
+    const auto& bytes = img->variants.front().bytes;
+    fs::create_directories(b.dir, ec);
+    const std::string_view out(reinterpret_cast<const char*>(bytes.data()), bytes.size());  // NOLINT
+    return app::write_atomic(file, out) ? file : failed("zapis pliku nie powiódł się");
+}
+
+QUrl url_of(const fs::path& file) {
+    return file.empty() ? QUrl() : QUrl::fromLocalFile(QString::fromStdWString(file.wstring()));
+}
+
+}  // namespace
+
+ArtBrowser::ArtBrowser(QObject* parent) : QAbstractListModel(parent) {
+    pool_.setMaxThreadCount(3);
+    heavy_.setMaxThreadCount(1);
+    full_.setMaxThreadCount(1);
+}
+
+ArtBrowser::~ArtBrowser() {
+    ++*list_;
+    ++*shown_;
+}
+
+ArtBrowser::Backend ArtBrowser::program(const fs::path& root) {
+    const auto client = [](std::vector<std::string> hosts, std::chrono::seconds total, std::size_t max) {
+        net::PublicHttpsOptions o;
+        o.allowed_hosts = std::move(hosts);
+        o.timeout = std::chrono::seconds(20);
+        o.total_timeout = total;
+        o.max_response_bytes = max;
+        o.max_redirects = 0;  // klucz nie idzie za przekierowaniem
+        o.keep_alive = true;
+        o.max_connections = 6;  // podgląd nie czeka za miniaturami
+        return std::make_shared<net::PublicHttpsClient>(std::move(o));
+    };
+    Backend b;
+    b.dir = root / "data" / "images" / "podglad";
+    b.log = [file = root / "data" / "logs" / "grafiki.log"](const std::string& line) {
+        static std::mutex mutex;
+        const std::scoped_lock lock(mutex);
+        std::ofstream(file, std::ios::app)
+            << QDateTime::currentDateTime().toString(Qt::ISODate).toStdString() << ' ' << line << '\n';
+    };
+    if (const auto keys = storage::SecretStore::open(root / "data" / "keys.bin")) {
+        if (const auto key = keys->get(app::art_key_name(api::ArtProvider::steamgriddb))) {
+            b.provider = app::steamgriddb(
+                *key, [http = client(app::art_key_hosts(), std::chrono::seconds(30), std::size_t{4} << 20U)](
+                          const net::PublicRequest& q) { return http->send(q); });
+        }
+    }
+    b.download = [http = client(app::art_file_hosts(), std::chrono::seconds(180), std::size_t{64} << 20U)](
+                     const net::PublicRequest& q) { return http->send(q); };
+    const fs::path exe = fs::path(QCoreApplication::applicationDirPath().toStdWString()) / "es-imgdec.exe";
+    b.decode = [exe](std::span<const std::uint8_t> bytes, const imgdec::DecodeRequest& request) {
+        return imgdec::ImageDecoder(exe).decode(bytes, request);
+    };
+    return b;
+}
+
+// `work` na wątku puli, `done` na wątku okna; oba pominięte, gdy w międzyczasie zaczęto coś nowego.
+template <class Work, class Done>
+void ArtBrowser::run(QThreadPool& pool, const std::shared_ptr<std::atomic<int>>& current, Work work,
+                     Done done) {
+    const int mine = *current;
+    pool.start([this, current, mine, work = std::move(work), done = std::move(done)] {
+        if (*current != mine) {
+            return;
+        }
+        auto result = work();
+        QMetaObject::invokeMethod(
+            this,
+            [current, mine, done, result = std::move(result)] {
+                if (*current == mine) {
+                    done(result);
+                }
+            },
+            Qt::QueuedConnection);
+    });
+}
+
+int ArtBrowser::rowCount(const QModelIndex& parent) const {
+    return parent.isValid() ? 0 : count();
+}
+
+QVariant ArtBrowser::data(const QModelIndex& index, int role) const {
+    if (!index.isValid() || index.row() >= count()) {
+        return {};
+    }
+    const Item& i = items_[static_cast<std::size_t>(index.row())];
+    switch (role) {
+        case FileRole:
+            return i.thumb;
+        case FailedRole:
+            return i.failed;
+        case InfoRole:
+            return infoAt(index.row());
+        default:
+            return {};
+    }
+}
+
+QHash<int, QByteArray> ArtBrowser::roleNames() const {
+    return {{FileRole, "file"}, {FailedRole, "failed"}, {InfoRole, "info"}};
+}
+
+QString ArtBrowser::kind() const {
+    return qs(std::string(api::to_string(kind_)));
+}
+
+QString ArtBrowser::refAt(int row) const {
+    return row >= 0 && row < count() ? qs(items_[static_cast<std::size_t>(row)].art.ref) : QString();
+}
+
+QString ArtBrowser::infoAt(int row) const {
+    if (row < 0 || row >= count()) {
+        return {};
+    }
+    const app::ArtItem& a = items_[static_cast<std::size_t>(row)].art;
+    QString out = a.w > 0 && a.h > 0 ? QStringLiteral("%1 × %2").arg(a.w).arg(a.h) : QString();
+    if (!a.author.empty()) {
+        out += (out.isEmpty() ? QString() : QStringLiteral("  ·  ")) + qs(a.author);
+    }
+    return out;
+}
+
+void ArtBrowser::restart() {
+    ++*list_;
+    ++*shown_;
+    pool_.clear();
+    heavy_.clear();
+    full_.clear();
+    beginResetModel();
+    items_.clear();
+    endResetModel();
+    busy_ = more_ = false;
+    page_ = 0;
+    message_.clear();
+    preview_.clear();
+    preview_failed_ = false;
+    emit countChanged();
+    emit previewChanged();
+}
+
+void ArtBrowser::failed(const app::ArtFail& f) {
+    busy_ = false;
+    using Why = app::ArtFail::Why;
+    message_ = f.why == Why::rejected
+                   ? QStringLiteral("Serwis nie przyjmuje klucza. Wpisz nowy w Ustawieniach → Źródła grafik.")
+               : f.why == Why::limited
+                   ? QStringLiteral("Serwis prosi o przerwę. Spróbuj za %1 s.").arg(f.retry_after.count())
+                   : QStringLiteral("Serwis grafik nie odpowiada. Spróbuj ponownie później.");
+    emit changed();
+}
+
+void ArtBrowser::open(const QString& gameId, const QString& title, int year) {
+    restart();
+    game_id_ = gameId;
+    games_.clear();
+    picked_.clear();
+    backend_ = make_ ? std::make_shared<const Backend>(make_()) : nullptr;
+    if (!backend_ || !backend_->provider) {
+        message_ =
+            QStringLiteral("Brak klucza do serwisu z grafikami. Dodaj go w Ustawieniach → Źródła grafik.");
+        emit changed();
+        return;
+    }
+    provider_ = backend_->provider->provider;
+    trim(backend_->dir);
+    busy_ = true;
+    emit changed();
+    app::ArtGame game;
+    game.title = title.toStdString();
+    if (year > 0) {
+        game.year = year;
+    }
+    if (gameId.startsWith(QLatin1String("steam:"))) {
+        game.steam_app = gameId.mid(6).toStdString();
+    }
+    run(
+        pool_, list_, [b = backend_, game] { return b->provider->identify(game); },
+        [this, title](const std::expected<std::optional<std::string>, app::ArtFail>& id) {
+            if (!id) {
+                failed(id.error());
+            } else if (*id) {
+                pick(qs(**id));
+            } else {
+                search(title);  // niepewne dopasowanie: decyduje gracz
+            }
+        });
+}
+
+void ArtBrowser::close() {
+    restart();
+    game_id_.clear();
+    games_.clear();
+    picked_.clear();
+    emit changed();
+}
+
+void ArtBrowser::show(const QString& kind, bool animated) {
+    const auto k = api::parse<api::MediaKind>(kind.toStdString());
+    if (!k || (*k == kind_ && animated == animated_)) {
+        return;
+    }
+    kind_ = *k;
+    animated_ = animated;
+    if (picked_.isEmpty()) {
+        emit changed();  // trwa rozpoznawanie albo czeka wybór gry; lista przyjdzie po nim
+        return;
+    }
+    restart();
+    fetchPage(0);
+}
+
+void ArtBrowser::search(const QString& title) {
+    if (!backend_ || !backend_->provider || title.trimmed().isEmpty()) {
+        return;
+    }
+    restart();
+    games_.clear();
+    picked_.clear();
+    busy_ = true;
+    emit changed();
+    run(
+        pool_, list_,
+        [b = backend_, term = title.trimmed().toStdString()] { return b->provider->search(term); },
+        [this](const std::expected<std::vector<app::ArtCandidate>, app::ArtFail>& found) {
+            if (!found) {
+                failed(found.error());
+                return;
+            }
+            setGames(*found);
+        });
+}
+
+void ArtBrowser::setGames(const std::vector<app::ArtCandidate>& found) {
+    constexpr std::size_t kShown = 8;
+    busy_ = false;
+    for (std::size_t i = 0; i < std::min(found.size(), kShown); ++i) {
+        const app::ArtCandidate& c = found[i];
+        games_.append(
+            QVariantMap{{QStringLiteral("id"), qs(c.id)},
+                        {QStringLiteral("title"),
+                         qs(c.title) + (c.year ? QStringLiteral(" (%1)").arg(*c.year) : QString())}});
+    }
+    if (found.size() == 1) {
+        pick(qs(found.front().id));
+        return;
+    }
+    message_ = found.empty()
+                   ? QStringLiteral("Serwis nie zna takiego tytułu. Wpisz inny, na przykład krótszy.")
+                   : QStringLiteral("Wybierz grę z listy.");
+    emit changed();
+}
+
+void ArtBrowser::pick(const QString& id) {
+    restart();
+    picked_ = id;
+    fetchPage(0);
+}
+
+void ArtBrowser::loadMore() {
+    if (more_ && !busy_) {
+        fetchPage(page_ + 1);
+    }
+}
+
+void ArtBrowser::fetchPage(int page) {
+    busy_ = true;
+    message_.clear();
+    emit changed();
+    const app::ArtAsk ask{kind_, animated_, page};
+    run(
+        pool_, list_, [b = backend_, id = picked_.toStdString(), ask] { return b->provider->art(id, ask); },
+        [this, page](const std::expected<app::ArtPage, app::ArtFail>& got) {
+            if (!got) {
+                failed(got.error());
+                return;
+            }
+            std::vector<Item> fresh;
+            for (const app::ArtItem& a : got->items) {
+                const auto same = [&](const Item& i) { return i.art.ref == a.ref; };
+                if (app::art_url(provider_, a.ref) && std::ranges::none_of(items_, same)) {
+                    fresh.push_back({a, {}, false, false});  // strony mogą się przesunąć: bez powtórek
+                }
+            }
+            if (!fresh.empty()) {
+                beginInsertRows({}, count(), count() + static_cast<int>(fresh.size()) - 1);
+                std::ranges::move(fresh, std::back_inserter(items_));
+                endInsertRows();
+                emit countChanged();
+            }
+            busy_ = false;
+            page_ = page;
+            more_ = got->more;
+            if (items_.empty()) {
+                message_ = animated_
+                               ? QStringLiteral("Serwis nie ma animowanych grafik tego rodzaju dla tej gry.")
+                               : QStringLiteral("Serwis nie ma grafik tego rodzaju dla tej gry.");
+            }
+            emit changed();
+        });
+}
+
+void ArtBrowser::loadThumb(int row) {
+    if (row < 0 || row >= count() || items_[static_cast<std::size_t>(row)].asked) {
+        return;
+    }
+    Item& item = items_[static_cast<std::size_t>(row)];
+    item.asked = true;
+    // Animacja z obrazkową miniaturą pokazuje ją; bez niej kafelek dostaje całą animację.
+    const bool whole = item.art.thumb.empty();
+    const bool moving = whole && animated_;
+    run(
+        moving ? heavy_ : pool_, list_,
+        [b = backend_, p = provider_, ref = whole ? item.art.ref : item.art.thumb, moving, current = list_,
+         mine = list_->load()] {
+            return fetch(*b, p, ref, moving, moving ? kAnimatedSide : kThumbSide,
+                         [&] { return *current != mine; });
+        },
+        [this, row](const fs::path& file) {
+            Item& i = items_[static_cast<std::size_t>(row)];  // lista tylko rośnie, dopóki nie ma `restart`
+            i.thumb = url_of(file);
+            i.failed = file.empty();
+            emit dataChanged(index(row), index(row));
+        });
+}
+
+void ArtBrowser::openPreview(int row) {
+    ++*shown_;
+    full_.clear();
+    preview_.clear();
+    preview_failed_ = false;
+    emit previewChanged();
+    if (row < 0 || row >= count()) {
+        return;
+    }
+    run(
+        full_, shown_,
+        [b = backend_, p = provider_, ref = items_[static_cast<std::size_t>(row)].art.ref, moving = animated_,
+         current = shown_, mine = shown_->load()] {
+            return fetch(*b, p, ref, moving, moving ? kAnimatedSide : kFullSide,
+                         [&] { return *current != mine; });
+        },
+        [this](const fs::path& file) {
+            preview_ = url_of(file);
+            preview_failed_ = file.empty();
+            emit previewChanged();
+        });
+}
+
+}  // namespace es::ui

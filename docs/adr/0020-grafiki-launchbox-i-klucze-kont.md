@@ -80,7 +80,7 @@ zastępczym tłem w widoku. Brak logo = sformatowany tytuł.
 | Animowane | SteamGridDB, iiDB, potem statyczna |
 | Metadane retro | LaunchBox, iiDB, IGDB |
 
-Gry GOG/PC: grafika i opis sklepu zostają, dopóki użytkownik nie wybierze innych. Pewność dopasowania gry jest ważniejsza od kolejności
+Gry GOG/PC: grafika i opis sklepu zostają, dopóki użytkownik nie wybierze innych. Wyjątek (decyzja 2026-12-23): logo gry GOG pochodzi domyślnie ze SteamGridDB, gdy gracz ma klucz; logo sklepu zostaje, gdy dostawca go nie ma. Pewność dopasowania gry jest ważniejsza od kolejności
 dostawców: wynik poniżej progu nie jest wybierany automatycznie, tylko pokazywany do wyboru.
 
 ### Dostawcy: warunki sprawdzone 2026-12-23

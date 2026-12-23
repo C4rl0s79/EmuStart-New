@@ -1,0 +1,428 @@
+import QtQuick
+
+// Przeglądarka grafik gry (7-6): okładka / tło / logo, statyczne albo animowane, kolejne strony, zmiana wielkości
+// miniatur i podgląd z powiększaniem, w którym animacje się odtwarzają. Nic się nie zapisuje bez WYBIERZ.
+FocusScope {
+    id: page
+
+    property var game: null
+    property var art: AppState.art
+    signal closed()
+    signal chosen(string kind, bool animated, string ref)  // ref "" = domyślna
+
+    readonly property real u: AppState.tv ? height / 1080 : 1
+    readonly property real size: AppState.tv ? 28 * u : 18
+    property real tile: 1  // wielkość miniatur: 0.7…2.2
+    property int previewRow: -1
+    readonly property var kinds: [{key: "cover", label: "OKŁADKA"}, {key: "hero", label: "TŁO"}, {key: "logo", label: "LOGO"}]
+
+    function controls() {
+        var out = []
+        for (var i = 0; i < tabs.count; ++i) out.push(tabs.itemAt(i))
+        out = out.concat([motion, smaller, bigger, restoreButton, term, find])
+        for (var j = 0; j < gameRows.count; ++j) out.push(gameRows.itemAt(j))
+        return out.concat([back]).filter(function (c) { return c && c.visible })
+    }
+    function move(step) {
+        var all = controls()
+        for (var i = 0; i < all.length; ++i) {
+            if (all[i].activeFocus) {
+                all[Math.max(0, Math.min(all.length - 1, i + step))].forceActiveFocus()
+                return
+            }
+        }
+        all[0].forceActiveFocus()
+    }
+    function resize(f) { tile = Math.max(0.7, Math.min(2.2, tile * f)) }
+    function openPreview(row) {
+        if (row < 0 || row >= art.count) return
+        previewRow = row
+        grid.currentIndex = row
+        art.openPreview(row)
+        preview.reset()
+        preview.forceActiveFocus()
+        if (row >= art.count - 3) art.loadMore()
+    }
+    function closePreview() {
+        previewRow = -1
+        art.openPreview(-1)
+        grid.forceActiveFocus()
+    }
+
+    Component.onCompleted: {
+        if (game) art.open(game.gameId, game.title, game.year || 0)
+        Qt.callLater(function () { if (tabs.count > 0) tabs.itemAt(0).forceActiveFocus() })
+    }
+    Component.onDestruction: art.close()
+
+    // Klawisze, których nie obsłużył przycisk ani siatka.
+    Keys.onPressed: (event) => {
+        var a = Input.action(event)
+        if (a === "back") page.closed()
+        else if (a === "prev") resize(1 / 1.25)
+        else if (a === "next") resize(1.25)
+        else if (a === "down" && art.count > 0) { grid.currentIndex = Math.max(0, grid.currentIndex); grid.forceActiveFocus() }
+        else if (a === "right" || a === "down") move(1)
+        else if (a === "left" || a === "up") move(-1)
+        else if (a === "accept" && term.activeFocus) find.activated()
+        else return
+        event.accepted = true
+    }
+
+    Rectangle { anchors.fill: parent; color: Theme.background }
+    MouseArea { anchors.fill: parent }
+
+    Item {
+        id: body
+        anchors.fill: parent
+        anchors.margins: AppState.tv ? parent.height * 0.05 : 32
+        visible: page.previewRow < 0
+
+        Column {
+            id: top
+            width: parent.width
+            spacing: page.size * 0.7
+            Text {
+                width: parent.width
+                elide: Text.ElideRight
+                text: "GRAFIKI: " + (page.game ? page.game.title : "")
+                color: Theme.primary
+                font.family: Theme.displayFont
+                font.pixelSize: page.size * 1.5
+                textFormat: Text.PlainText
+            }
+            ButtonRow {
+                width: parent.width
+                spacing: page.size * 0.6
+                Repeater {
+                    id: tabs
+                    model: page.kinds
+                    ActionButton {
+                        required property var modelData
+                        objectName: "kind_" + modelData.key
+                        text: modelData.label
+                        primary: page.art.kind === modelData.key
+                        size: page.size
+                        onActivated: page.art.show(modelData.key, page.art.animated)
+                    }
+                }
+                ActionButton {
+                    id: motion
+                    objectName: "motion"
+                    text: page.art.animated ? "ANIMOWANE" : "STATYCZNE"
+                    primary: page.art.animated
+                    size: page.size
+                    onActivated: page.art.show(page.art.kind, !page.art.animated)
+                }
+                ActionButton { id: smaller; objectName: "smaller"; text: "−"; primary: false; size: page.size; onActivated: page.resize(1 / 1.25) }
+                ActionButton { id: bigger; objectName: "bigger"; text: "+"; primary: false; size: page.size; onActivated: page.resize(1.25) }
+                ActionButton {
+                    id: restoreButton
+                    objectName: "restoreArt"
+                    text: "PRZYWRÓĆ DOMYŚLNĄ"
+                    primary: false
+                    size: page.size
+                    onActivated: page.chosen(page.art.kind, page.art.animated, "")
+                }
+            }
+            ButtonRow {
+                width: parent.width
+                spacing: page.size * 0.6
+                FormField {
+                    id: term
+                    objectName: "artTerm"
+                    width: 22 * page.size
+                    size: page.size
+                    label: "Szukaj pod innym tytułem"
+                }
+                Item {  // przycisk w linii z polem, nie z jego podpisem
+                    width: find.width
+                    height: term.height
+                    ActionButton {
+                        id: find
+                        objectName: "artFind"
+                        anchors.bottom: parent.bottom
+                        text: "SZUKAJ"
+                        primary: false
+                        size: page.size
+                        onActivated: page.art.search(term.text)
+                    }
+                }
+            }
+            ButtonRow {
+                width: parent.width
+                visible: page.art.games.length > 1
+                spacing: page.size * 0.6
+                Repeater {
+                    id: gameRows
+                    model: page.art.games
+                    ActionButton {
+                        required property var modelData
+                        required property int index
+                        objectName: "artGame" + index
+                        text: modelData.title
+                        primary: page.art.picked === modelData.id
+                        size: page.size * 0.85
+                        onActivated: page.art.pick(modelData.id)
+                    }
+                }
+            }
+            Text {
+                objectName: "artStatus"
+                width: parent.width
+                wrapMode: Text.WordWrap
+                visible: text.length > 0
+                text: page.art.message.length > 0 ? page.art.message
+                      : page.art.busy ? (page.art.count > 0 ? "Wczytuję kolejne…" : "Szukam grafik…") : ""
+                color: Theme.text
+                font.family: Theme.bodyFont
+                font.pixelSize: page.size
+                textFormat: Text.PlainText
+            }
+        }
+
+        GridView {
+            id: grid
+            objectName: "artGrid"
+            anchors.top: top.bottom
+            anchors.topMargin: page.size
+            anchors.bottom: footer.top
+            anchors.bottomMargin: page.size * 0.6
+            width: parent.width
+            clip: true
+            model: page.art
+            keyNavigationEnabled: false
+            highlightMoveDuration: 120
+            readonly property real ratio: page.art.kind === "cover" ? 1.5 : page.art.kind === "hero" ? 0.33 : 0.5
+            readonly property real wanted: (page.art.kind === "cover" ? 190 : 380) * page.tile * Math.max(1, page.u)
+            readonly property int columns: Math.max(1, Math.floor(width / wanted))
+            cellWidth: Math.floor(width / columns)
+            cellHeight: Math.floor((cellWidth - page.size) * ratio + page.size * 2.4)
+            // Koniec listy w zasięgu wzroku = następna strona.
+            onAtYEndChanged: if (atYEnd && count > 0) page.art.loadMore()
+
+            Keys.onPressed: (event) => {
+                var i = currentIndex
+                switch (Input.action(event)) {
+                case "left": if (i > 0) --currentIndex; break
+                case "right": if (i < count - 1) ++currentIndex; break
+                case "up":
+                    if (i >= columns) currentIndex = i - columns
+                    else tabs.itemAt(0).forceActiveFocus()
+                    break
+                case "down":
+                    if (i + columns < count) currentIndex = i + columns
+                    else if (Math.floor(i / columns) < Math.floor((count - 1) / columns)) currentIndex = count - 1
+                    else if (page.art.more) page.art.loadMore()
+                    else back.forceActiveFocus()
+                    break
+                case "accept": page.openPreview(i); break
+                default: return
+                }
+                event.accepted = true
+            }
+
+            delegate: Item {
+                id: cell
+                required property int index
+                required property url file
+                required property bool failed
+                required property string info
+                readonly property bool current: GridView.isCurrentItem && grid.activeFocus
+                width: grid.cellWidth
+                height: grid.cellHeight
+                Component.onCompleted: page.art.loadThumb(index)
+                Rectangle {
+                    id: frame
+                    anchors.fill: parent
+                    anchors.margins: page.size * 0.3
+                    anchors.bottomMargin: page.size * 1.6
+                    color: Theme.surface
+                    border.color: cell.current ? Theme.focusRing : Theme.surfaceRaised
+                    border.width: cell.current ? Math.max(3, page.size * 0.15) : 1
+                    AnimatedImage {
+                        anchors.fill: parent
+                        anchors.margins: frame.border.width
+                        source: cell.file
+                        fillMode: Image.PreserveAspectFit
+                        asynchronous: true
+                        cache: false
+                        // Rusza się tylko zaznaczony kafelek i ten pod kursorem myszy.
+                        paused: !(cell.current || hover.hovered)
+                    }
+                    Text {
+                        anchors.centerIn: parent
+                        visible: cell.file.toString() === ""
+                        text: cell.failed ? "nie da się\notworzyć" : "wczytuję…"
+                        horizontalAlignment: Text.AlignHCenter
+                        color: Theme.textMuted
+                        font.family: Theme.bodyFont
+                        font.pixelSize: page.size * 0.85
+                        textFormat: Text.PlainText
+                    }
+                }
+                Text {
+                    anchors.top: frame.bottom
+                    anchors.topMargin: page.size * 0.2
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
+                    text: cell.info
+                    color: Theme.textMuted
+                    font.family: Theme.bodyFont
+                    font.pixelSize: page.size * 0.85
+                    textFormat: Text.PlainText
+                }
+                HoverHandler { id: hover; enabled: !AppState.tv }
+                MouseArea {
+                    anchors.fill: parent
+                    enabled: !AppState.tv
+                    onClicked: page.openPreview(cell.index)
+                }
+            }
+        }
+
+        Item {
+            id: footer
+            anchors.bottom: parent.bottom
+            width: parent.width
+            height: Math.max(back.height, hints.height)
+            ActionButton {
+                id: back
+                objectName: "artClose"
+                text: "WRÓĆ"
+                primary: false
+                size: page.size
+                onActivated: page.closed()
+            }
+            HintsBar {
+                id: hints
+                visible: AppState.tv
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                textSize: page.size
+                hints: [{button: "A", label: "Podgląd"}, {button: "LB", label: "Mniejsze"}, {button: "RB", label: "Większe"},
+                        {button: "B", label: "Wróć"}]
+            }
+        }
+    }
+
+    // Podgląd na cały ekran. Strzałki: poprzednia / następna, a po powiększeniu przesuwanie; LB/RB albo kółko: skala.
+    FocusScope {
+        id: preview
+        objectName: "artPreview"
+        anchors.fill: parent
+        visible: page.previewRow >= 0
+        property real zoom: 1
+        function reset() { zoom = 1; area.contentX = 0; area.contentY = 0 }
+        function zoomTo(z) {
+            z = Math.max(1, Math.min(8, z))
+            // Środek widoku zostaje w miejscu.
+            var cx = (area.contentX + area.width / 2) / area.contentWidth
+            var cy = (area.contentY + area.height / 2) / area.contentHeight
+            zoom = z
+            area.contentX = Math.max(0, Math.min(area.contentWidth - area.width, cx * area.contentWidth - area.width / 2))
+            area.contentY = Math.max(0, Math.min(area.contentHeight - area.height, cy * area.contentHeight - area.height / 2))
+        }
+        function pan(dx, dy) {
+            area.contentX = Math.max(0, Math.min(area.contentWidth - area.width, area.contentX + dx * area.width / 5))
+            area.contentY = Math.max(0, Math.min(area.contentHeight - area.height, area.contentY + dy * area.height / 5))
+        }
+        function choose() { page.chosen(page.art.kind, page.art.animated, page.art.refAt(page.previewRow)) }
+
+        Keys.onPressed: (event) => {
+            var a = Input.action(event)
+            if (event.key === Qt.Key_Plus || event.key === Qt.Key_Equal) a = "next"
+            else if (event.key === Qt.Key_Minus) a = "prev"
+            switch (a) {
+            case "accept": choose(); break
+            case "back": if (zoom > 1) zoomTo(1); else page.closePreview(); break
+            case "next": zoomTo(zoom * 1.5); break
+            case "prev": zoomTo(zoom / 1.5); break
+            case "left": if (zoom > 1) pan(-1, 0); else page.openPreview(page.previewRow - 1); break
+            case "right": if (zoom > 1) pan(1, 0); else page.openPreview(page.previewRow + 1); break
+            case "up": pan(0, -1); break
+            case "down": pan(0, 1); break
+            default: return
+            }
+            event.accepted = true
+        }
+
+        Rectangle { anchors.fill: parent; color: Theme.background }
+        MouseArea { anchors.fill: parent }
+
+        Flickable {
+            id: area
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: bar.top
+            anchors.margins: page.size
+            contentWidth: width * preview.zoom
+            contentHeight: height * preview.zoom
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            interactive: !AppState.tv && preview.zoom > 1
+            AnimatedImage {
+                objectName: "artFull"
+                width: area.contentWidth
+                height: area.contentHeight
+                source: page.art.preview
+                fillMode: Image.PreserveAspectFit
+                asynchronous: true
+                cache: false
+                playing: preview.visible
+            }
+        }
+        WheelHandler {
+            enabled: !AppState.tv
+            onWheel: (event) => preview.zoomTo(preview.zoom * (event.angleDelta.y > 0 ? 1.25 : 0.8))
+        }
+        Text {
+            anchors.centerIn: area
+            visible: page.art.preview.toString() === ""
+            text: page.art.previewFailed ? "Tej grafiki nie da się otworzyć."
+                  : page.art.animated ? "Wczytuję animację. Duża może potrwać do 2 minut." : "Wczytuję…"
+            color: Theme.text
+            font.family: Theme.bodyFont
+            font.pixelSize: page.size
+            textFormat: Text.PlainText
+        }
+        Column {
+            id: bar
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.margins: AppState.tv ? page.height * 0.05 : 24
+            spacing: page.size * 0.6
+            Text {
+                objectName: "artPreviewInfo"
+                text: (page.previewRow + 1) + " z " + page.art.count + (page.art.more ? "+" : "") + "    "
+                      + page.art.infoAt(page.previewRow) + "    " + Math.round(preview.zoom * 100) + "%"
+                color: Theme.text
+                font.family: Theme.bodyFont
+                font.pixelSize: page.size
+                textFormat: Text.PlainText
+            }
+            HintsBar {
+                visible: AppState.tv
+                textSize: page.size
+                hints: preview.zoom > 1
+                       ? [{button: "A", label: "Wybierz"}, {button: "✥", label: "Przesuń"}, {button: "LB", label: "Mniejsze"},
+                          {button: "RB", label: "Większe"}, {button: "B", label: "Cała grafika"}]
+                       : [{button: "A", label: "Wybierz"}, {button: "↔", label: "Następna"}, {button: "RB", label: "Powiększ"},
+                          {button: "B", label: "Wróć"}]
+            }
+            ButtonRow {
+                visible: !AppState.tv
+                spacing: page.size * 0.6
+                ActionButton { objectName: "artChoose"; text: "WYBIERZ"; size: page.size; onActivated: preview.choose() }
+                ActionButton { text: "‹"; primary: false; size: page.size; onActivated: page.openPreview(page.previewRow - 1) }
+                ActionButton { text: "›"; primary: false; size: page.size; onActivated: page.openPreview(page.previewRow + 1) }
+                ActionButton { text: "−"; primary: false; size: page.size; onActivated: preview.zoomTo(preview.zoom / 1.5) }
+                ActionButton { text: "+"; primary: false; size: page.size; onActivated: preview.zoomTo(preview.zoom * 1.5) }
+                ActionButton { text: "WRÓĆ"; primary: false; size: page.size; onActivated: page.closePreview() }
+            }
+        }
+    }
+}

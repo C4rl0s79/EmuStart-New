@@ -25,6 +25,7 @@ struct Rig {
     int identified = 0;
     int listed = 0;
     int files = 0;
+    bool with_logo = false;
     unsigned file_status = 200;
     std::optional<app::ArtFail> fail;
 
@@ -60,11 +61,12 @@ struct Rig {
                 return g.title == "Alfa" ? std::optional<std::string>("a") : std::nullopt;
             };
             p.art = [this](const std::string&,
-                           api::MediaKind k) -> std::expected<std::vector<std::string>, app::ArtFail> {
+                           const app::ArtAsk& ask) -> std::expected<app::ArtPage, app::ArtFail> {
+                const api::MediaKind k = ask.kind;
                 ++listed;
-                return k == api::MediaKind::logo
-                           ? std::vector<std::string>{}
-                           : std::vector<std::string>{std::string(api::to_string(k)) + ".png"};
+                return k == api::MediaKind::logo && !with_logo
+                           ? app::ArtPage{}
+                           : app::ArtPage{{{.ref = std::string(api::to_string(k)) + ".png"}}, false};
             };
             o.providers.push_back(std::move(p));
         }
@@ -214,4 +216,44 @@ TEST_CASE("7-5: reczny wybor wygrywa z automatycznym", "[fast][client][media]") 
     CHECK(drain(sync).done);
     CHECK(r.files == 1);  // automatyczna nie jest potrzebna
     CHECK(app::ArtSync::pictures(db, api::MediaKind::cover).value().at("gog:2").manual);
+}
+
+TEST_CASE("7-6: logo dostawcy zastepuje logo sklepu GOG, okladka sklepu zostaje", "[fast][client][media]") {
+    Rig r;
+    r.with_logo = true;
+    auto db = r.client("a.sqlite");
+    REQUIRE(db.execute("INSERT INTO images(game_id, kind) VALUES('gog:1', 'logo'), ('gog:1', 'cover'), "
+                       "('gog:1', 'background')")
+                .has_value());
+    auto sync = r.sync(db);
+    REQUIRE(sync.begin().value());
+    CHECK(drain(sync).done);
+    CHECK(app::ArtSync::pictures(db, api::MediaKind::logo).value().contains("gog:1"));
+    CHECK(app::ArtSync::pictures(db, api::MediaKind::cover).value().empty());
+    CHECK(app::replaces_store("gog:1", api::MediaKind::logo));
+    CHECK_FALSE(app::replaces_store("gog:1", api::MediaKind::cover));
+    CHECK_FALSE(app::replaces_store("steam:1", api::MediaKind::logo));
+}
+
+TEST_CASE("7-6: wybor gracza trafia na serwer, a przywrocenie domyslnej go usuwa", "[fast][client][media]") {
+    Rig r;
+    auto db = r.client("a.sqlite");
+    auto other = r.client("b.sqlite");
+    using P = api::ArtProvider;
+    const auto run = [&](es::db::Database& d) {
+        auto sync = r.sync(d, false);
+        if (sync.begin().value()) {
+            CHECK(drain(sync).done);
+        }
+        return app::ArtSync::pictures(d, api::MediaKind::cover).value();
+    };
+    api::ArtChoice mine{"gog:1", api::MediaKind::cover, false, P::steamgriddb, "grid/moja.png", true};
+    REQUIRE_OK(app::ArtSync::choose(r.session, db, mine));
+    CHECK(run(db).at("gog:1").manual);
+    CHECK(run(other).at("gog:1").manual);
+    mine.provider.reset();
+    mine.ref.clear();
+    REQUIRE_OK(app::ArtSync::choose(r.session, db, mine));
+    CHECK(run(db).empty());
+    CHECK(run(other).empty());
 }

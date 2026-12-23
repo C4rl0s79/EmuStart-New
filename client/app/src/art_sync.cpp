@@ -67,24 +67,41 @@ ClientResult<void> write(db::Database& db, db::Sql sql, Fill&& fill) {
     return {};
 }
 
-}  // namespace
-
-ClientResult<void> ArtSync::save_choice(const api::ArtChoice& c, bool pending) {
+ClientResult<void> save_choice(db::Database& db, const api::ArtChoice& c, bool pending) {
     if (!c.provider) {
         return write(
-            *db_,
+            db,
             db::Sql(
                 "DELETE FROM art_choice WHERE target = ?1 AND kind = ?2 AND animated = ?3 AND manual = ?4"),
             [&](Bind& b) { b.text(c.target).text(api::to_string(c.kind)).num(c.animated).num(c.manual); });
     }
     return write(
-        *db_,
+        db,
         db::Sql("INSERT OR REPLACE INTO art_choice(target, kind, animated, manual, provider, ref, pending) "
                 "VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7)"),
         [&](Bind& b) {
             b.text(c.target).text(api::to_string(c.kind)).num(c.animated).num(c.manual);
             b.text(api::to_string(*c.provider)).text(c.ref).num(pending);
         });
+}
+
+}  // namespace
+
+bool replaces_store(std::string_view target, MediaKind kind) {
+    return kind == MediaKind::logo && target.starts_with("gog:");
+}
+
+ClientResult<void> ArtSync::choose(Session& session, db::Database& db, const api::ArtChoice& choice) {
+    auto res = session.send(net::Request{http::verb::put, "/api/v1/me/art-choices",
+                                         api::to_json(api::ArtChoiceReport{{choice}}), std::nullopt});
+    if (!res) {
+        return std::unexpected(std::move(res.error()));
+    }
+    if (res->result_int() != 204) {
+        return fail(ClientErrc::protocol,
+                    "zapis wyboru odrzucony (" + std::to_string(res->result_int()) + ")");
+    }
+    return save_choice(db, choice, false);
 }
 
 ClientResult<void> ArtSync::pull() {
@@ -110,7 +127,7 @@ ClientResult<void> ArtSync::pull() {
             return from_db(tx.error());
         }
         for (const api::ArtChoice& c : page->items) {
-            if (auto r = save_choice(c, false); !r) {
+            if (auto r = save_choice(*db_, c, false); !r) {
                 return r;
             }
         }
@@ -165,7 +182,7 @@ ClientResult<void> ArtSync::push() {
                         "zapis wyboru odrzucony (" + std::to_string(res->result_int()) + ")");
         }
         for (const api::ArtChoice& c : report.items) {
-            if (auto r = save_choice(c, false); !r) {
+            if (auto r = save_choice(*db_, c, false); !r) {
                 return r;
             }
         }
@@ -194,7 +211,7 @@ ClientResult<bool> ArtSync::begin() {
             "EXISTS(SELECT 1 FROM images i WHERE i.game_id = l.game_id AND i.kind = 'background') OR "
             "EXISTS(SELECT 1 FROM art_choice c WHERE c.target = l.game_id AND c.kind = 'hero' AND c.animated "
             "= 0), "
-            "EXISTS(SELECT 1 FROM images i WHERE i.game_id = l.game_id AND i.kind = 'logo') OR "
+            "EXISTS(SELECT 1 FROM images i WHERE i.game_id = l.game_id AND i.kind = 'logo'), "
             "EXISTS(SELECT 1 FROM art_choice c WHERE c.target = l.game_id AND c.kind = 'logo' AND c.animated "
             "= 0) "
             "FROM library l ORDER BY l.sort_title");
@@ -210,16 +227,19 @@ ClientResult<bool> ArtSync::begin() {
                 break;
             }
             Job job;
-            for (const auto& [col, kind] : {std::pair{3, MediaKind::cover}, std::pair{4, MediaKind::hero},
-                                            std::pair{5, MediaKind::logo}}) {
+            job.target = s->column_text(0);
+            for (const auto& [col, kind] : {std::pair{3, MediaKind::cover}, std::pair{4, MediaKind::hero}}) {
                 if (s->column_int(col) == 0) {
                     job.missing.push_back(kind);
                 }
             }
+            const bool store_logo = s->column_int(5) != 0 && !replaces_store(job.target, MediaKind::logo);
+            if (!store_logo && s->column_int(6) == 0) {
+                job.missing.push_back(MediaKind::logo);
+            }
             if (job.missing.empty()) {
                 continue;
             }
-            job.target = s->column_text(0);
             job.game.title = s->column_text(1);
             if (job.target.starts_with("steam:")) {
                 job.game.steam_app = job.target.substr(6);
@@ -420,17 +440,17 @@ ClientResult<ArtSync::Progress> ArtSync::search(Job& job) {
     }
     if (job.kind < job.missing.size()) {
         const MediaKind kind = job.missing[job.kind];
-        auto refs = p.art(*job.id, kind);
+        auto refs = p.art(*job.id, {.kind = kind});
         if (!refs) {
             return stopped(refs.error());
         }
         const auto usable = std::ranges::find_if(
-            *refs, [&](const std::string& r) { return art_url(p.provider, r).has_value(); });
-        if (usable == refs->end()) {
+            refs->items, [&](const ArtItem& i) { return art_url(p.provider, i.ref).has_value(); });
+        if (usable == refs->items.end()) {
             ++job.kind;
             return Progress{};
         }
-        if (auto r = save_choice({job.target, kind, false, p.provider, *usable, false}, true); !r) {
+        if (auto r = save_choice(*db_, {job.target, kind, false, p.provider, usable->ref, false}, true); !r) {
             return std::unexpected(std::move(r.error()));
         }
         files_done_ = false;

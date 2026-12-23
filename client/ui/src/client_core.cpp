@@ -332,6 +332,34 @@ void ClientCore::removeArtKey(const QString& provider) {
                       !ok);
 }
 
+void ClientCore::chooseArt(const QString& gameId, const QString& kind, bool animated, const QString& provider,
+                           const QString& ref) {
+    const auto k = api::parse<api::MediaKind>(utf8(kind));
+    const auto p = api::parse<api::ArtProvider>(utf8(provider));
+    if (!k || (!ref.isEmpty() && (!p || !app::art_url(*p, utf8(ref))))) {
+        return;
+    }
+    if (!session_ || !online_) {
+        emit jobFinished(false,
+                         QStringLiteral("Bez połączenia z serwerem nie da się zapisać wyboru grafiki."));
+        return;
+    }
+    const auto r = app::ArtSync::choose(
+        *session_, *db_, {utf8(gameId), *k, animated, ref.isEmpty() ? std::nullopt : p, utf8(ref), true});
+    if (!r) {
+        emit jobFinished(false, describe(r.error()));
+        return;
+    }
+    art_chosen_ = true;
+    publishLibrary(true);
+    restartArt();
+    emit jobFinished(
+        true,
+        animated && !ref.isEmpty()
+            ? QStringLiteral("Wybór zapisany. Animacja odtwarza się na razie tylko w podglądzie grafik.")
+            : QString());
+}
+
 void ClientCore::setSetting(const QString& key, const QString& value) {
     static const std::array<std::pair<const char*, std::array<const char*, 3>>, 5> kAllowed{{
         {"profile", {"desktop", "tv", "desktop"}},
@@ -628,7 +656,7 @@ void ClientCore::mediaSlice() {
     QTimer::singleShot(0, this, &ClientCore::mediaSlice);
 }
 
-// Grafika sklepu, chyba że gracz wybrał inną; bez niej grafika od dostawcy.
+// Grafika sklepu, chyba że gracz wybrał inną albo dostawca ma pierwszeństwo; bez niej grafika od dostawcy.
 std::map<std::string, std::string> ClientCore::pictures(api::MediaKind kind) {
     std::map<std::string, std::string> out;
     if (media_) {
@@ -637,7 +665,7 @@ std::map<std::string, std::string> ClientCore::pictures(api::MediaKind kind) {
     }
     if (const auto art = app::ArtSync::pictures(*db_, kind)) {
         for (const auto& [target, picture] : *art) {
-            if (picture.manual || !out.contains(target)) {
+            if (picture.manual || !out.contains(target) || app::replaces_store(target, kind)) {
                 out.insert_or_assign(target, picture.sha256);
             }
         }
@@ -722,7 +750,9 @@ void ClientCore::artSlice() {
     }
     const bool over = !p || p->done;
     // Nowe grafiki widać w trakcie, co 25, a nie dopiero po całej bibliotece.
-    if (art_->downloaded() / 25 != before / 25 || (over && art_->downloaded() % 25 != 0)) {
+    if (art_->downloaded() / 25 != before / 25 || (over && art_->downloaded() % 25 != 0) ||
+        (art_chosen_ && art_->files_settled())) {
+        art_chosen_ = false;
         publishLibrary(true);
     }
     if (over) {

@@ -23,7 +23,7 @@ struct ArtSource {
     std::string_view key_page;  // strona, na której gracz dostaje klucz
 };
 
-// Dostawca pojawia się tu razem ze swoim wdrożeniem (kroki 7-5…7-9).
+// Dostawca pojawia się tu razem ze swoim wdrożeniem (kroki 7-5…7-10).
 [[nodiscard]] std::span<const ArtSource> art_sources();
 [[nodiscard]] std::vector<std::string> art_key_hosts();
 [[nodiscard]] std::string art_key_name(api::ArtProvider provider);  // nazwa w sejfie

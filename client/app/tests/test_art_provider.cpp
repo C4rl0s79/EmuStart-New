@@ -64,9 +64,25 @@ TEST_CASE("7-5: SteamGridDB - adresy, klucz w naglowku, tylko pliki z jego serwe
 
     answers["grids/game/5"] = R"({"success":true,"data":[{"url":"https://evil.example/a.png"},
         {"url":"https://cdn2.steamgriddb.com/grid/abc.png"},{"brak":1}]})";
-    const auto refs = sgdb.art("5", api::MediaKind::cover).value();
-    REQUIRE(refs == std::vector<std::string>{"grid/abc.png"});
-    CHECK(app::art_url(api::ArtProvider::steamgriddb, refs[0]) ==
+    const auto page = sgdb.art("5", {.kind = api::MediaKind::cover}).value();
+    CHECK_FALSE(page.more);
+    REQUIRE(page.items.size() == 1);
+    CHECK(page.items[0].ref == "grid/abc.png");
+    CHECK(last.ends_with("types=static&nsfw=false&humor=false&limit=50&page=0"));
+    answers["heroes/game/5"] =
+        R"({"success":true,"total":120,"data":[{"url":"https://cdn2.steamgriddb.com/hero/a.webp","width":1920,
+        "height":620,"thumb":"https://cdn2.steamgriddb.com/thumb/a.webm","author":{"name":"Ola"}},
+        {"url":"https://cdn2.steamgriddb.com/hero/b.webp","thumb":"https://cdn2.steamgriddb.com/thumb/b.jpg"}]})";
+    const auto heroes = sgdb.art("5", {.kind = api::MediaKind::hero, .animated = true, .page = 1}).value();
+    CHECK(last.ends_with("types=animated&nsfw=false&humor=false&limit=50&page=1"));
+    CHECK(heroes.more);
+    REQUIRE(heroes.items.size() == 2);
+    CHECK(heroes.items[0].w == 1920);
+    CHECK(heroes.items[0].author == "Ola");
+    CHECK(heroes.items[0].thumb.empty());  // film, nie obraz
+    CHECK(heroes.items[1].thumb == "thumb/b.jpg");
+    CHECK_FALSE(sgdb.art("5", {.kind = api::MediaKind::hero, .animated = true, .page = 2}).value().more);
+    CHECK(app::art_url(api::ArtProvider::steamgriddb, page.items[0].ref) ==
           "https://cdn2.steamgriddb.com/grid/abc.png");
     CHECK_FALSE(app::art_url(api::ArtProvider::steamgriddb, "a@b/c").has_value());
     CHECK_FALSE(app::art_url(api::ArtProvider::steamgriddb, "a/../b.png").has_value());
@@ -74,10 +90,10 @@ TEST_CASE("7-5: SteamGridDB - adresy, klucz w naglowku, tylko pliki z jego serwe
     CHECK_FALSE(app::art_url(api::ArtProvider::iidb, "a.png").has_value());
 
     status = 404;
-    CHECK(sgdb.art("5", api::MediaKind::logo).value().empty());
+    CHECK(sgdb.art("5", {.kind = api::MediaKind::logo}).value().items.empty());
     using Why = app::ArtFail::Why;
     status = 401;
-    CHECK(sgdb.art("5", api::MediaKind::logo).error().why == Why::rejected);
+    CHECK(sgdb.art("5", {.kind = api::MediaKind::logo}).error().why == Why::rejected);
     status = 429;
     CHECK(sgdb.identify({"Doom", 1993, {}}).error().why == Why::limited);
     CHECK(sgdb.identify({"Doom", 1993, {}}).error().retry_after == std::chrono::seconds(120));

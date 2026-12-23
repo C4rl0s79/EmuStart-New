@@ -6,6 +6,7 @@
 // (ARCHITECTURE §5).
 
 #include "es/cli/app/eta.hpp"
+#include "es/ui/art_browser.hpp"
 #include "es/ui/client_core.hpp"
 #include "es/ui/library_model.hpp"
 
@@ -27,6 +28,7 @@ class AppState : public QObject {
     QML_SINGLETON
     Q_PROPERTY(es::ui::LibraryModel* library READ library CONSTANT)
     Q_PROPERTY(es::ui::SourcesModel* sources READ sources CONSTANT)
+    Q_PROPERTY(es::ui::ArtBrowser* art READ art CONSTANT)
     Q_PROPERTY(bool tv READ tv WRITE setTv NOTIFY tvChanged)
     // Komunikat zamiast biblioteki (np. serwer niedostępny); pusty = brak.
     Q_PROPERTY(QString notice READ notice NOTIFY noticeChanged)
@@ -71,6 +73,7 @@ public:
 
     [[nodiscard]] LibraryModel* library() noexcept { return &library_; }
     [[nodiscard]] SourcesModel* sources() noexcept { return &sources_; }
+    [[nodiscard]] ArtBrowser* art() noexcept { return &art_; }
     [[nodiscard]] bool tv() const noexcept { return tv_; }
     void setTv(bool tv);
     // `--tv`: profil TV bez względu na ustawienie.
@@ -137,6 +140,8 @@ public:
     Q_INVOKABLE void cancelJob();
     Q_INVOKABLE void setSetting(const QString& key, const QString& value);
     Q_INVOKABLE void setArtKey(const QString& provider, const QString& key);
+    // Grafika z przeglądarki dla gry; pusty `ref` = z powrotem domyślna.
+    Q_INVOKABLE void chooseArt(const QString& gameId, const QString& kind, bool animated, const QString& ref);
     Q_INVOKABLE void removeArtKey(const QString& provider);
     Q_INVOKABLE void checkUpdatesNow();
     Q_INVOKABLE void decideDevice(qint64 requestId, bool allow);
@@ -164,6 +169,7 @@ private:
 
     LibraryModel library_;
     SourcesModel sources_;
+    ArtBrowser art_;
     bool tv_ = false;
     bool force_tv_ = false;
     QString notice_;
