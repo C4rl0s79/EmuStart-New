@@ -5,6 +5,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-9 — okładki z Libretro, bez klucza
+
+Kolejność ustalona przez użytkownika 2026-12-23: brakujący dostawcy przed kolekcjami, najpierw Libretro, potem iiDB i TheGamesDB.
+
+- Sprawdzone w EmustartNXT (`art_sources.py`): lista plików z `thumbnails.libretro.com` zapamiętana na 30 dni i dopasowanie po tytule bez
+  dopisków. Ten adres jest dziś pusty (404), także dla pojedynczych plików. Oficjalny zbiór działa na GitHubie (`libretro-thumbnails`),
+  z którego korzystał też PyLinksWeb: jedno zapytanie na platformę, potem pliki z `raw.githubusercontent.com`.
+- Tylko `Named_Boxarts` jako okładka. Zrzut ekranu nigdy nie jest tłem. Libretro jest ostatni: po SteamGridDB i IGDB.
+- Dopasowanie: ta sama platforma i ten sam tytuł. Z kilku wydań: World, USA, Europa, potem reszta; wersje próbne i kolejne płyty na końcu.
+  Dopasowania „podobna nazwa” z EmustartNXT nie przenosimy: automat ma brać tylko pewne. Ręcznie można wyszukać inny tytuł.
+- Zmierzone na bibliotece użytkownika: PS2 97 %, GBA 94 %, PS1 93 %, SNES 88 %, C64 87 %, Mega Drive 86 %, NES 71 %, arcade 66 %,
+  Amiga WHDLoad 63 % gier ma okładkę.
+- GitHub pozwala na 60 zapytań na godzinę bez konta. Po wyczerpaniu Libretro czeka do następnej rundy, a pozostali dostawcy pracują dalej.
+- Działa bez żadnego klucza, także w oknie wyboru grafik.
+- Okładka w kafelku jest widoczna w całości, w swoich proporcjach, bez przycinania do 3:4: pudełka bywają poziome i kwadratowe.
+- Bez okładek: dema WHDLoad (tytuł dema bywa taki jak tytuł gry), Game Pocket Computer i platformy, których zbiór nie ma.
+- Nie używamy gamesdatabase.org: regulamin zabrania dostępu programem bez pisemnej zgody, a serwis nie ma API (sprawdzone 2026-12-23).
+
 ### Plan: 6b-22 — pady ustawiane raz, dla wszystkich emulatorów (propozycja, czeka na akceptację)
 
 Pomysł użytkownika 2026-12-23: jak w Batocerze, pad konfiguruje się w EmuStart, a program wpisuje ustawienia do emulatorów przy starcie gry.
