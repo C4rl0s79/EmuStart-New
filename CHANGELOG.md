@@ -5,6 +5,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-10 — grafiki z TheGamesDB
+
+Trzeci z brakujących dostawców (kolejność użytkownika z 2026-12-23).
+
+- Sprawdzone w EmustartNXT (`art_sources.py`, `Tgdb`): numery platform, rezerwa 100 zapytań z miesięcznej puli (ok. 1000) i przednia
+  okładka przenosimy. Dopasowania „podobna nazwa” nie: automat bierze tylko pewne.
+- Okładka (przód pudełka), tło (`fanart`) i logo (`clearlogo`), tylko statyczne. Zrzut ekranu i ekran tytułowy nie są tłem.
+- Ostatni w kolejności, po Libretro: pyta tylko o gry, którym nadal czegoś brakuje. Jedna gra to najwyżej dwa zapytania.
+- Automat najpierw pyta o stan puli (to zapytanie jej nie zużywa) i kończy przy 100 pozostałych, żeby zostało na ręczny wybór.
+- Skutek: przy puli 1000 automat obsłuży ok. 450 gier miesięcznie.
+- API przyjmuje klucz tylko w adresie, więc adresu tych zapytań nigdzie nie zapisujemy. Pliki pobieramy bez klucza z `cdn.thegamesdb.net`.
+- Automat pomija platformy bez znanego numeru (m.in. ZX Spectrum, Atari ST, Neo Geo, Xbox, Switch) oraz dema WHDLoad. Ręczne
+  wyszukiwanie działa także dla nich, bez filtra platformy.
+
 ### Plan: 7-8 — grafiki z iiDB
 
 Drugi z brakujących dostawców (kolejność użytkownika z 2026-12-23). W starych programach go nie było, więc nie ma czego przenosić.
