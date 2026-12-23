@@ -55,6 +55,15 @@ Widoki „Serie” i „Kolekcje” oraz ręczne poprawki w oknie gry to krok 3,
   „Brak serii” jest sprawdzany ponownie po 30 dniach.
 - Dema WHDLoad są pomijane (tytuł dema bywa taki sam jak tytuł gry). Bez klucza IGDB rozpoznawane są tylko gry Steam.
 
+**Poprawki po przeglądzie bezpieczeństwa (2026-12-23):**
+- Wynik niepełny (bez klucza IGDB albo gdy Wikidata nie odpowiada) nie nadpisuje znanego, a „brak serii” z takiego wyniku nie jest
+  zapisywany ani wysyłany. Gra tylko czeka na ponowienie.
+- Seria może mieć najwyżej 32 poziomy i serie nad sobą łącznie. Dłuższy łańcuch, np. z serwera, jest ucinany i nie zawiesza programu.
+- Pełny limit wspólnych serii na serwerze usuwa 100 najdawniej zapisanych, zamiast po cichu odrzucać nowe. Poprawki konta zostają.
+- Nieudana paczka idzie na koniec kolejki, więc nie zatrzymuje pozostałych gier.
+- Zamknięcie programu i zmiana klucza czekają na trwające zapytanie najwyżej ok. 30 s (było 60 s).
+- Odpowiedź serwera bez postępu kończy pobieranie serii błędem zamiast pętlą.
+
 ### Plan: 7-7c — serie na kilku poziomach, dla wszystkich gier (zaakceptowany 2026-12-23)
 
 Prośba użytkownika z 2026-12-23: automatyczne grupowanie na kilku poziomach. Jedna reguła dla wszystkich gier i platform; D&D jest tylko
