@@ -181,9 +181,9 @@ std::expected<EmuLaunchSpec, std::string> prepare_emu_launch(const EmuLaunchRequ
         }
     }
 
-    const infra::GamePad pad = infra::player_pad();
-    spec.env = pad_environment(fam, pad);
-    if (const auto r = prepare_emu_input(fam, emu_dir, pad); !r) {
+    const auto pads = infra::player_pads();
+    spec.env = pad_environment(fam, pads);
+    if (const auto r = prepare_emu_input(fam, emu_dir, pads); !r) {
         return std::unexpected(r.error());
     }
 

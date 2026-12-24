@@ -1,5 +1,7 @@
 #include "es/ui/app_state.hpp"
 
+#include "es/cli/infra/pads.hpp"
+
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -7,11 +9,15 @@
 // po windows.h
 #include <QCursor>
 #include <QGuiApplication>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLocale>
 #include <QSysInfo>
 #include <shobjidl.h>
 #include <wrl/client.h>
 
+#include <algorithm>
 #include <utility>
 
 namespace es::ui {
@@ -350,7 +356,70 @@ void AppState::setSettings(const QVariantMap& settings) {
         emit systemsChanged();
     }
     emit settingsChanged();
+    mergePads();
     setTv(settings_.value(QStringLiteral("profile")).toString() == QStringLiteral("tv") || force_tv_);
+}
+
+void AppState::setPads(const QVariantList& connected) {
+    connected_pads_ = connected;
+    mergePads();
+}
+
+// Zapisana kolejność, a na jej końcu pady widziane pierwszy raz.
+void AppState::mergePads() {
+    const QString key = QStringLiteral("pads");
+    QVariantList known =
+        QJsonDocument::fromJson(settings_.value(key).toString().toUtf8()).array().toVariantList();
+    bool added = false;
+    for (const QVariant& pad : connected_pads_) {
+        const auto same = [&pad](const QVariant& k) {
+            return k.toMap().value(QStringLiteral("id")) == pad.toMap().value(QStringLiteral("id"));
+        };
+        if (std::ranges::none_of(known, same)) {
+            known.append(pad);
+            added = true;
+        }
+    }
+    applyPads(known, added && settings_.contains(key));  // przed odczytem ustawień zapis skasowałby kolejność
+}
+
+void AppState::movePad(const QString& id, int index) {
+    QVariantList known = pads_;
+    for (qsizetype i = 0; i < known.size(); ++i) {
+        if (known[i].toMap().value(QStringLiteral("id")).toString() == id) {
+            known.move(i, std::clamp<qsizetype>(index, 0, known.size() - 1));
+            applyPads(known, true);
+            return;
+        }
+    }
+}
+
+void AppState::applyPads(QVariantList known, bool save) {
+    std::vector<std::string> order;
+    QJsonArray saved;
+    int player = 0;
+    for (QVariant& pad : known) {
+        const QVariantMap m = pad.toMap();
+        const QString id = m.value(QStringLiteral("id")).toString();
+        const QString name = m.value(QStringLiteral("name")).toString();
+        const bool here = std::ranges::any_of(connected_pads_, [&id](const QVariant& c) {
+            return c.toMap().value(QStringLiteral("id")).toString() == id;
+        });
+        order.push_back(id.toStdString());
+        saved.append(QJsonObject{{QStringLiteral("id"), id}, {QStringLiteral("name"), name}});
+        pad = QVariantMap{{QStringLiteral("id"), id},
+                          {QStringLiteral("name"), name},
+                          {QStringLiteral("player"), here ? ++player : 0}};
+    }
+    cli::infra::set_pad_order(std::move(order));
+    if (known != pads_) {
+        pads_ = std::move(known);
+        emit padsChanged();
+    }
+    if (save) {
+        setSetting(QStringLiteral("pads.order"),
+                   QString::fromUtf8(QJsonDocument(saved).toJson(QJsonDocument::Compact)));
+    }
 }
 
 void AppState::setJobProgress(const QString& title, double done, double total, const QString& unit,
@@ -406,6 +475,7 @@ void AppState::setSetting(const QString& key, const QString& value) {
             {QStringLiteral("library.hide"), QStringLiteral("hide")},
             {QStringLiteral("library.sort"), QStringLiteral("sort")},
             {QStringLiteral("account.languages"), QStringLiteral("languages")},
+            {QStringLiteral("pads.order"), QStringLiteral("pads")},
             {QStringLiteral("account.regions"), QStringLiteral("regions")}};
         QVariantMap m = settings_;
         m.insert(kNames.value(key, key), value);

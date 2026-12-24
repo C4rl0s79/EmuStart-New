@@ -34,12 +34,13 @@ struct EmuKeys {
 };
 
 // Dopisuje przypisania pada i skróty, których w ustawieniach emulatora nie ma; ustawione przez gracza
-// zostają. Przypisania wpisane przez EmuStart przechodzą na `pad` (6b-22).
-[[nodiscard]] std::expected<void, std::string> prepare_emu_input(std::string_view family,
-                                                                 const std::filesystem::path& emu_dir,
-                                                                 const infra::GamePad& pad = {});
-// Emulator na SDL widzi tylko pada gracza, bez atrap odbiornika; pad XInput albo inny emulator = nic.
-[[nodiscard]] infra::EnvVars pad_environment(std::string_view family, const infra::GamePad& pad);
+// zostają. Przypisania wpisane przez EmuStart przechodzą na `pads`, pierwszy = gracz 1 (6b-22).
+[[nodiscard]] std::expected<void, std::string> prepare_emu_input(
+    std::string_view family, const std::filesystem::path& emu_dir,
+    const std::vector<infra::GamePad>& pads = {});
+// Emulator na SDL widzi tylko pady graczy, bez atrap odbiornika; same pady XInput albo inny emulator = nic.
+[[nodiscard]] infra::EnvVars pad_environment(std::string_view family,
+                                             const std::vector<infra::GamePad>& pads);
 [[nodiscard]] EmuKeys emu_keys(std::string_view family, const std::filesystem::path& emu_dir);
 
 enum class PadShortcut {

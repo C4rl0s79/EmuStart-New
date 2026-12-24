@@ -6,11 +6,15 @@
 #include <windows.h>
 #include <xinput.h>
 
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <string>
 #include <tuple>
+#include <utility>
+#include <vector>
 
 namespace app = es::cli::app;
 namespace fs = std::filesystem;
@@ -73,8 +77,8 @@ TEST_CASE("6b-21: PCSX2 i DuckStation dostaja pada XInput i skroty, gdy ich nie 
 }
 
 TEST_CASE("6b-22: przypisania EmuStart przechodza na pada gracza, SDL i XInput", "[es_cli_app][fast]") {
-    const es::cli::infra::GamePad sdl{false, 0, 0x054c, 0x0ce6, "Pad SDL"};
-    const es::cli::infra::GamePad second{true, 1, 0, 0, ""};
+    const es::cli::infra::GamePad sdl{false, 0, 0x054c, 0x0ce6, "Pad SDL", ""};
+    const es::cli::infra::GamePad second{true, 1, 0, 0, "", ""};
     for (const auto& [family, rel, south] : {std::tuple{"pcsx2", "inis/PCSX2.ini", "SDL-0/FaceSouth"},
                                              std::tuple{"duckstation", "settings.ini", "SDL-0/A"}}) {
         INFO(family);
@@ -82,17 +86,17 @@ TEST_CASE("6b-22: przypisania EmuStart przechodza na pada gracza, SDL i XInput",
         const auto section = [&](const char* name) { return app::read_ini_section(dir.path / rel, name); };
         dir.write(rel, "[UI]\nSettingsVersion = 1\n");
         REQUIRE(app::prepare_emu_input(family, dir.path).has_value());
-        REQUIRE(app::prepare_emu_input(family, dir.path, sdl).has_value());
+        REQUIRE(app::prepare_emu_input(family, dir.path, {sdl}).has_value());
         CHECK(section("Pad1").at("Cross") == south);
         CHECK(section("Pad1").at("L2") == "SDL-0/+LeftTrigger");
         CHECK(section("InputSources").at("SDL") == "true");
         CHECK(section("InputSources").at("XInput") == "false");
-        REQUIRE(app::prepare_emu_input(family, dir.path, second).has_value());
+        REQUIRE(app::prepare_emu_input(family, dir.path, {second}).has_value());
         CHECK(section("Pad1").at("Cross") == "XInput-1/A");
         CHECK(section("InputSources").at("SDL") == "false");
         // Jeden przycisk zmieniony przez gracza: całe sterowanie jest jego.
         REQUIRE(app::write_ini_values(dir.path / rel, {{"Pad1|Cross", "XInput-1/B"}}).has_value());
-        REQUIRE(app::prepare_emu_input(family, dir.path, sdl).has_value());
+        REQUIRE(app::prepare_emu_input(family, dir.path, {sdl}).has_value());
         CHECK(section("Pad1").at("Circle") == "XInput-1/B");
         CHECK(section("InputSources").at("XInput") == "true");
     }
@@ -100,19 +104,100 @@ TEST_CASE("6b-22: przypisania EmuStart przechodza na pada gracza, SDL i XInput",
     const auto device = [&] {
         return app::read_ini_section(dir.path / "User" / "Config" / "GCPadNew.ini", "GCPad1").at("Device");
     };
-    REQUIRE(app::prepare_emu_input("dolphin", dir.path, second).has_value());
+    REQUIRE(app::prepare_emu_input("dolphin", dir.path, {second}).has_value());
     CHECK(device() == "XInput/1/Gamepad");
-    REQUIRE(app::prepare_emu_input("dolphin", dir.path, sdl).has_value());
+    REQUIRE(app::prepare_emu_input("dolphin", dir.path, {sdl}).has_value());
     CHECK(device() == "SDL/0/Pad SDL");
 
-    const auto env = app::pad_environment("pcsx2", sdl);
+    const auto env = app::pad_environment("pcsx2", {sdl});
     REQUIRE(env.size() == 1);
     CHECK(env[0].second == L"0x054c/0x0ce6");
-    CHECK(app::pad_environment("pcsx2", second).empty());
-    CHECK(app::pad_environment("retroarch", sdl).empty());
-    CHECK(es::cli::infra::first_pad({sdl, second}) == second);
-    CHECK(es::cli::infra::first_pad({sdl}) == sdl);
-    CHECK(es::cli::infra::first_pad({}) == es::cli::infra::GamePad{});
+    CHECK(app::pad_environment("pcsx2", {second}).empty());
+    CHECK(app::pad_environment("retroarch", {sdl}).empty());
+}
+
+TEST_CASE("6b-22: gracz 1 zalezy od listy gracza, nie od kolejnosci podlaczania", "[es_cli_app][fast]") {
+    namespace infra = es::cli::infra;
+    // Trzy pady, w tym nieznany model; Windows numeruje XInput w kolejności podłączenia.
+    const std::array<infra::GamePad, 3> models{{{true, 0, 0x045e, 0x0b12, "A", ""},
+                                                {false, 0, 0x054c, 0x0ce6, "B", "aa-bb"},
+                                                {true, 0, 0x1234, 0x5678, "C", ""}}};
+    const std::array<std::string, 3> ids{"xinput:045e:0b12", "sdl:054c:0ce6:aa-bb", "xinput:1234:5678"};
+    std::array<std::size_t, 3> wanted{0, 1, 2};
+    do {
+        std::array<std::size_t, 3> plugged{0, 1, 2};
+        do {
+            std::vector<infra::GamePad> pads;
+            int slot = 0;
+            for (const std::size_t i : plugged) {
+                pads.push_back(models.at(i));
+                if (pads.back().xinput) {
+                    pads.back().slot = slot++;
+                }
+            }
+            infra::identify_pads(pads);
+            const auto players =
+                infra::in_player_order(pads, {ids.at(wanted[0]), ids.at(wanted[1]), ids.at(wanted[2])});
+            for (std::size_t i = 0; i < 3; ++i) {
+                CHECK(players.at(i).name == models.at(wanted.at(i)).name);
+            }
+        } while (std::ranges::next_permutation(plugged).found);
+    } while (std::ranges::next_permutation(wanted).found);
+
+    std::vector<infra::GamePad> twins{{true, 2, 1, 1, "", ""}, {true, 0, 1, 1, "", ""}};
+    infra::identify_pads(twins);
+    CHECK(twins[0].slot == 0);
+    CHECK(twins[0].id == "xinput:0001:0001");
+    CHECK(twins[1].id == "xinput:0001:0001#2");
+    CHECK(infra::in_player_order(twins, {twins[1].id}).front().slot == 2);
+}
+
+TEST_CASE("6b-22: drugi gracz dostaje pada i jest odpinany", "[es_cli_app][fast]") {
+    using es::cli::infra::GamePad;
+    const GamePad x0{true, 0, 1, 1, "X", ""};
+    const GamePad x1{true, 1, 1, 2, "Y", ""};
+    const GamePad sdl{false, 0, 0x054c, 0x0ce6, "S", ""};
+    const GamePad other{false, 0, 0x057e, 0x2009, "O", ""};
+    for (const auto& [family, rel] :
+         {std::pair{"pcsx2", "inis/PCSX2.ini"}, std::pair{"duckstation", "settings.ini"}}) {
+        INFO(family);
+        const TempDir dir;
+        const auto section = [&](const char* name) { return app::read_ini_section(dir.path / rel, name); };
+        dir.write(rel, "[UI]\nSettingsVersion = 1\n");
+        REQUIRE(app::prepare_emu_input(family, dir.path, {sdl, x1, x0}).has_value());
+        CHECK(section("Pad1").at("L1") == "SDL-0/LeftShoulder");
+        CHECK(section("Pad2").at("L1") == "XInput-1/LeftShoulder");
+        CHECK(section("InputSources").at("SDL") == "true");
+        CHECK(section("InputSources").at("XInput") == "true");
+        REQUIRE(app::prepare_emu_input(family, dir.path, {x1}).has_value());
+        CHECK(section("Pad1").at("L1") == "XInput-1/LeftShoulder");
+        CHECK(section("Pad2").at("L1").empty());
+        CHECK(section("Pad2").at("Type") == "None");
+        CHECK(section("InputSources").at("SDL") == "false");
+        // Własne sterowanie gracza 2 zostaje, a jego źródło nie jest wyłączane.
+        REQUIRE(
+            app::write_ini_values(dir.path / rel, {{"Pad2|L1", "SDL-3/Back"}, {"InputSources|SDL", "true"}})
+                .has_value());
+        REQUIRE(app::prepare_emu_input(family, dir.path, {x0, x1}).has_value());
+        CHECK(section("Pad1").at("L1") == "XInput-0/LeftShoulder");
+        CHECK(section("Pad2").at("L1") == "SDL-3/Back");
+        CHECK(section("InputSources").at("SDL") == "true");
+    }
+    const TempDir dir;
+    const fs::path config = dir.path / "User" / "Config";
+    const auto device = [&](const char* name) {
+        return app::read_ini_section(config / "GCPadNew.ini", name).at("Device");
+    };
+    // Pad SDL innego modelu niż pierwszy jest pomijany, reszta przesuwa się o miejsce.
+    REQUIRE(app::prepare_emu_input("dolphin", dir.path, {x1, sdl, other, x0}).has_value());
+    CHECK(device("GCPad1") == "XInput/1/Gamepad");
+    CHECK(device("GCPad2") == "SDL/0/S");
+    CHECK(device("GCPad3") == "XInput/0/Gamepad");
+    CHECK(app::read_ini_section(config / "Dolphin.ini", "Core").at("SIDevice2") == "6");
+    REQUIRE(app::prepare_emu_input("dolphin", dir.path, {x0}).has_value());
+    CHECK(device("GCPad1") == "XInput/0/Gamepad");
+    CHECK(device("GCPad2").empty());
+    CHECK(app::read_ini_section(config / "Dolphin.ini", "Core").at("SIDevice1") == "0");
 }
 
 TEST_CASE("6b-21: przypisania gracza zostaja", "[es_cli_app][fast]") {

@@ -252,31 +252,87 @@ std::vector<std::string> dolphin_alternatives(std::string_view raw) {
     return out;
 }
 
-std::string dolphin_device(const infra::GamePad& pad) {
-    return pad.xinput ? "XInput/" + std::to_string(pad.slot) + "/Gamepad" : "SDL/0/" + pad.name;
+// Pady graczy, które emulator dostanie: najwyżej `seats`. `slot` pada SDL = jego numer w emulatorze.
+// shortcut: z padów SDL tylko model pierwszego z nich, bo numerów różnych modeli nie znamy przed startem;
+// zmienić po odczycie numerów biblioteką SDL emulatora (EmustartNXT `sdlpads.py`).
+std::vector<infra::GamePad> emu_pads(const std::vector<infra::GamePad>& pads, std::size_t seats) {
+    std::vector<infra::GamePad> out;
+    int sdl = 0;
+    const auto first = std::ranges::find(pads, false, &infra::GamePad::xinput);
+    for (infra::GamePad p : pads) {
+        if (out.size() == seats) {
+            break;
+        }
+        if (!p.xinput) {
+            if (p.vendor != first->vendor || p.product != first->product) {
+                continue;
+            }
+            p.slot = sdl++;
+        }
+        out.push_back(std::move(p));
+    }
+    if (out.empty()) {
+        out.emplace_back();  // żaden pad nie jest podłączony: miejsce 0 XInput, pad włączony później zadziała
+    }
+    return out;
 }
 
-std::expected<void, std::string> prepare_dolphin(const fs::path& emu_dir, const infra::GamePad& player) {
+constexpr std::size_t kQtSeats = 2;
+constexpr std::size_t kDolphinSeats = 4;
+
+std::string dolphin_device(const infra::GamePad& pad) {
+    return (pad.xinput ? "XInput/" : "SDL/") + std::to_string(pad.slot) + "/" +
+           (pad.xinput ? "Gamepad" : pad.name);
+}
+
+std::expected<void, std::string> prepare_dolphin_pads(const fs::path& config,
+                                                      const std::vector<infra::GamePad>& players) {
+    const fs::path file = config / "GCPadNew.ini";
+    IniValues values;
+    IniValues ports;
+    for (std::size_t n = 0; n < kDolphinSeats; ++n) {
+        const std::string name = "GCPad" + std::to_string(n + 1);
+        const auto bound = read_ini_section(file, name);
+        const auto get = [&](std::string_view key) {
+            const auto it = bound.find(std::string(key));
+            return it == bound.end() ? std::string() : it->second;
+        };
+        const std::string device = get("Device");
+        const bool free = device.empty() || get("Buttons/A").empty();
+        const bool ours =
+            (device.starts_with("XInput/") || device.starts_with("SDL/")) &&
+            std::ranges::all_of(kDolphinPad, [&](const Pair& p) { return get(p.first) == p.second; });
+        if (n == 0 && !ours && !bound.empty()) {
+            return {};  // własne sterowanie gracza 1
+        }
+        const std::string port = "Core|SIDevice" + std::to_string(n);
+        if (n < players.size() && (free || (ours && device != dolphin_device(players[n])))) {
+            values[name + "|Device"] = dolphin_device(players[n]);
+            for (const auto& [key, value] : kDolphinPad) {
+                values[name + "|" + std::string(key)] = std::string(value);
+            }
+            ports[port] = "6";  // pad GameCube w gnieździe
+        } else if (n >= players.size() && ours) {
+            values[name + "|Device"] = "";
+            ports[port] = "0";
+        }
+    }
+    if (values.empty()) {
+        return {};
+    }
+    if (auto r = write_ini_values(file, values); !r) {
+        return r;
+    }
+    return write_ini_values(config / "Dolphin.ini", ports);
+}
+
+std::expected<void, std::string> prepare_dolphin(const fs::path& emu_dir,
+                                                 const std::vector<infra::GamePad>& players) {
     const fs::path config = emu_dir / "User" / "Config";
     std::error_code ec;
     fs::create_directories(config, ec);
-    const fs::path pad = config / "GCPadNew.ini";
-    const auto bound = read_ini_section(pad, "GCPad1");
-    const auto bound_to = bound.find("Device");
-    const bool ours = bound_to != bound.end() &&
-                      (bound_to->second.starts_with("XInput/") || bound_to->second.starts_with("SDL/")) &&
-                      std::ranges::all_of(kDolphinPad, [&](const Pair& p) {
-                          const auto it = bound.find(std::string(p.first));
-                          return it != bound.end() && it->second == p.second;
-                      });
-    if (!fs::exists(pad, ec) || (ours && bound_to->second != dolphin_device(player))) {
-        IniValues values{{"GCPad1|Device", dolphin_device(player)}};
-        for (const auto& [key, value] : kDolphinPad) {
-            values["GCPad1|" + std::string(key)] = std::string(value);
-        }
-        if (auto r = write_ini_values(pad, values); !r) {
-            return r;
-        }
+    if (auto r = prepare_dolphin_pads(config, players); !r) {
+        return r;
     }
 
     const fs::path file = config / "Hotkeys.ini";
@@ -332,7 +388,7 @@ fs::path qt_ini(std::string_view family, const fs::path& emu_dir) {
     return family == "pcsx2" ? emu_dir / "inis" / "PCSX2.ini" : emu_dir / "settings.ini";
 }
 
-// Przycisk pada w ustawieniach PCSX2 i DuckStation. Pad SDL jest jedyny (`pad_environment`), więc ma numer 0.
+// Przycisk pada w ustawieniach PCSX2 i DuckStation.
 std::string pad_binding(std::string_view family, bool xinput, int slot, std::string_view button) {
     static constexpr std::array<Pair, 4> kPcsx2Sdl{
         {{"A", "FaceSouth"}, {"B", "FaceEast"}, {"X", "FaceWest"}, {"Y", "FaceNorth"}}};
@@ -341,11 +397,62 @@ std::string pad_binding(std::string_view family, bool xinput, int slot, std::str
             button = it->second;
         }
     }
-    return (xinput ? "XInput-" + std::to_string(slot) : std::string("SDL-0")) + "/" + std::string(button);
+    return (xinput ? "XInput-" : "SDL-") + std::to_string(slot) + "/" + std::string(button);
+}
+
+// Pad w całości albo wcale: gracz, który przypisał choć jeden przycisk, ma swoje sterowanie.
+void prepare_qt_pads(std::string_view family, const fs::path& file,
+                     const std::vector<infra::GamePad>& players, IniValues& changes) {
+    bool changed = false;
+    bool own = false;
+    for (std::size_t n = 0; n < kQtSeats; ++n) {
+        const std::string name = "Pad" + std::to_string(n + 1);
+        const auto pad = read_ini_section(file, name);
+        const auto written_for = [&](bool xinput, int slot) {
+            return std::ranges::all_of(kPadButtons, [&](const Pair& p) {
+                const auto it = pad.find(std::string(p.first));
+                return it != pad.end() && it->second == pad_binding(family, xinput, slot, p.second);
+            });
+        };
+        const bool free = std::ranges::all_of(kPadButtons, [&](const Pair& p) {
+            const auto it = pad.find(std::string(p.first));
+            return it == pad.end() || it->second.empty();
+        });
+        bool ours = false;
+        for (int slot = 0; slot < 4 && !free && !ours; ++slot) {
+            ours = written_for(true, slot) || written_for(false, slot);
+        }
+        if (!free && !ours) {
+            if (n == 0) {
+                return;  // własne sterowanie gracza 1
+            }
+            own = true;
+        } else if (n < players.size() && !written_for(players[n].xinput, players[n].slot)) {
+            changed = true;
+            changes[name + "|Type"] = family == "pcsx2" ? "DualShock2" : "AnalogController";
+            for (const auto& [key, value] : kPadButtons) {
+                changes[name + "|" + std::string(key)] =
+                    pad_binding(family, players[n].xinput, players[n].slot, value);
+            }
+        } else if (n >= players.size() && ours) {
+            changed = true;  // odpięty, żeby jeden pad nie sterował dwoma graczami
+            changes[name + "|Type"] = "None";
+            for (const auto& [key, value] : kPadButtons) {
+                changes[name + "|" + std::string(key)] = "";
+            }
+        }
+    }
+    // Tylko potrzebne źródła: przez oba naraz ten sam pad byłby w emulatorze dwa razy.
+    for (const bool xinput : {true, false}) {
+        const bool needed = std::ranges::find(players, xinput, &infra::GamePad::xinput) != players.end();
+        if (changed && (needed || !own)) {
+            changes[xinput ? "InputSources|XInput" : "InputSources|SDL"] = needed ? "true" : "false";
+        }
+    }
 }
 
 std::expected<void, std::string> prepare_qt(std::string_view family, const fs::path& emu_dir,
-                                            const infra::GamePad& player) {
+                                            const std::vector<infra::GamePad>& players) {
     const fs::path file = qt_ini(family, emu_dir);
     const auto empty_in = [](const std::map<std::string, std::string>& section, std::string_view key) {
         const auto it = section.find(std::string(key));
@@ -359,26 +466,7 @@ std::expected<void, std::string> prepare_qt(std::string_view family, const fs::p
             changes["Hotkeys|" + std::string(key)] = std::string(value);
         }
     }
-    // Pad w całości albo wcale: gracz, który przypisał choć jeden przycisk, ma swoje sterowanie.
-    const auto pad = read_ini_section(file, "Pad1");
-    const auto written_for = [&](bool xinput, int slot) {
-        return std::ranges::all_of(kPadButtons, [&](const Pair& p) {
-            const auto it = pad.find(std::string(p.first));
-            return it != pad.end() && it->second == pad_binding(family, xinput, slot, p.second);
-        });
-    };
-    const bool ours = written_for(false, 0) || written_for(true, 0) || written_for(true, 1) ||
-                      written_for(true, 2) || written_for(true, 3);
-    const bool none = std::ranges::all_of(kPadButtons, [&](const Pair& p) { return empty_in(pad, p.first); });
-    if (none || (ours && !written_for(player.xinput, player.slot))) {
-        changes["Pad1|Type"] = family == "pcsx2" ? "DualShock2" : "AnalogController";
-        for (const auto& [key, value] : kPadButtons) {
-            changes["Pad1|" + std::string(key)] = pad_binding(family, player.xinput, player.slot, value);
-        }
-        // Jedno źródło: przez oba naraz ten sam pad byłby w emulatorze dwa razy.
-        changes["InputSources|XInput"] = player.xinput ? "true" : "false";
-        changes["InputSources|SDL"] = player.xinput ? "false" : "true";
-    }
+    prepare_qt_pads(family, file, players, changes);
     return changes.empty() ? std::expected<void, std::string>{} : write_ini_values(file, changes);
 }
 
@@ -438,12 +526,12 @@ std::expected<void, std::string> prepare_ppsspp(const fs::path& emu_dir) {
 }  // namespace
 
 std::expected<void, std::string> prepare_emu_input(std::string_view family, const fs::path& emu_dir,
-                                                   const infra::GamePad& pad) {
+                                                   const std::vector<infra::GamePad>& pads) {
     if (family == "pcsx2" || family == "duckstation") {
-        return prepare_qt(family, emu_dir, pad);
+        return prepare_qt(family, emu_dir, emu_pads(pads, kQtSeats));
     }
     if (family == "dolphin") {
-        return prepare_dolphin(emu_dir, pad);
+        return prepare_dolphin(emu_dir, emu_pads(pads, kDolphinSeats));
     }
     if (family == "ppsspp") {
         return prepare_ppsspp(emu_dir);
@@ -451,13 +539,18 @@ std::expected<void, std::string> prepare_emu_input(std::string_view family, cons
     return {};
 }
 
-infra::EnvVars pad_environment(std::string_view family, const infra::GamePad& pad) {
-    if (pad.xinput || (family != "pcsx2" && family != "duckstation" && family != "dolphin")) {
+infra::EnvVars pad_environment(std::string_view family, const std::vector<infra::GamePad>& pads) {
+    const bool dolphin = family == "dolphin";
+    if (!dolphin && family != "pcsx2" && family != "duckstation") {
         return {};
     }
-    // shortcut: dwa pady tego samego modelu przechodzą oba; rozróżnia je dopiero krok 2 (kolejność graczy).
+    const auto players = emu_pads(pads, dolphin ? kDolphinSeats : kQtSeats);
+    const auto sdl = std::ranges::find(players, false, &infra::GamePad::xinput);
+    if (sdl == players.end()) {
+        return {};
+    }
     return {{L"SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT",
-             std::format(L"0x{:04x}/0x{:04x}", pad.vendor, pad.product)}};
+             std::format(L"0x{:04x}/0x{:04x}", sdl->vendor, sdl->product)}};
 }
 
 EmuKeys emu_keys(std::string_view family, const fs::path& emu_dir) {

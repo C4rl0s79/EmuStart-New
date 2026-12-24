@@ -75,11 +75,24 @@ void GamepadInput::publish_pads() {
         p.vendor = SDL_GetGamepadVendorForID(ids[i]);
         p.product = SDL_GetGamepadProductForID(ids[i]);
         const char* const name = SDL_GetGamepadNameForID(ids[i]);
-        p.name = name != nullptr ? name : "";
+        p.name = name != nullptr ? name : "Pad";
+        if (p.xinput) {
+            p.name = p.name.substr(0, p.name.find(" #"));  // „#1” to miejsce w Windows, nie nazwa pada
+        }
+        SDL_Gamepad* const open = SDL_GetGamepadFromID(ids[i]);
+        const char* const serial = open != nullptr ? SDL_GetGamepadSerial(open) : nullptr;
+        p.id = serial != nullptr ? serial : "";
         pads.push_back(std::move(p));
     }
     SDL_free(ids);
+    cli::infra::identify_pads(pads);
+    QVariantList list;
+    for (const cli::infra::GamePad& p : pads) {
+        list.append(QVariantMap{{QStringLiteral("id"), QString::fromStdString(p.id)},
+                                {QStringLiteral("name"), QString::fromStdString(p.name)}});
+    }
     cli::infra::set_pads(std::move(pads));
+    emit padsChanged(list);
 }
 
 // Pady XInput czyta wątek gry sam (`xinput_buttons`); tu tylko pozostałe.

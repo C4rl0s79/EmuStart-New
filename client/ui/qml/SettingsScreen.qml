@@ -71,6 +71,15 @@ FocusScope {
         {key: "server", label: "Serwer", items: [
             {key: "reconnect", label: "Połącz z serwerem od nowa", opens: true,
              help: "Otwiera ekran rejestracji. Potrzebny jest nowy link albo kod z serwera."}]},
+        // Kolejność graczy (6b-22): numer zależy od listy, nie od kolejności podłączania.
+        {key: "pads", label: "Pady", items: AppState.pads.length === 0
+            ? [{key: "noPads", label: "Nie wykryto pada", help: "Podłącz pada, a pojawi się na liście."}]
+            : AppState.pads.map(function (p) {
+                return {key: "pad", pad: p.id, label: p.name, cycles: true, value: p.player > 0 ? "Gracz " + p.player : "niepodłączony",
+                        help: "W grach na emulatorach graczem 1 jest pierwszy podłączony pad z tej listy. " +
+                              (AppState.tv ? "A ustawia pada na początku, lewo i prawo przesuwają go w górę i w dół."
+                                           : "Enter albo kliknięcie ustawia pada na początku, strzałki w lewo i w prawo przesuwają go w górę i w dół.")}
+            })},
         {key: "exit", label: "Wyjdź z EmuStart", items: []}
     ]
 
@@ -81,7 +90,12 @@ FocusScope {
     function folderHelp(text) {
         return text + (AppState.tv ? " Folder zmienisz w widoku pulpitu." : " Sama nazwa oznacza folder obok programu.")
     }
+    function movePad(o, index) {
+        list.currentIndex = Math.max(0, Math.min(rows.length - 1, index))
+        AppState.movePad(o.pad, index)
+    }
     function press(o) {
+        if (o.pad) { movePad(o, 0); return }
         if (o.values) cycle(o, 1)
         else if (o.key === "systems") choosingSystems = true
         else if (o.key === "kinds") choosingKinds = true
@@ -92,6 +106,7 @@ FocusScope {
         else if (o.opens) AppState.chooseFolder(o.key)
     }
     function cycle(o, step) {
+        if (o.pad) { movePad(o, list.currentIndex + step); return }
         AppState.setSetting(o.key, o.values[(o.index + step + o.values.length) % o.values.length][0])
     }
     function saveSystems(shown) {
@@ -234,7 +249,7 @@ FocusScope {
             x: page.size
             anchors.bottom: parent.bottom
             textSize: page.size
-            hints: !AppState.tv ? [] : [{button: "A", label: page.option && page.option.cycles ? "Zmień" : "Wybierz"},
+            hints: !AppState.tv ? [] : [{button: "A", label: page.option && page.option.pad ? "Na początek" : page.option && page.option.cycles ? "Zmień" : "Wybierz"},
                                         {button: "LB RB", label: "Dział"}, {button: "B", label: "Wróć"}]
         }
     }
