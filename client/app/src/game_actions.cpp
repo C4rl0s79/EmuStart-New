@@ -660,7 +660,7 @@ ClientResult<void> GameActions::choose_emulator(const GameView& game, const std:
 }
 
 ClientResult<PlayResult> GameActions::play(const GameView& game, const InstallOptions& options,
-                                           SaveChoice saves) {
+                                           SaveChoice saves, const std::string& state) {
     auto pkg = need_package(game);
     if (!pkg) {
         return std::unexpected(std::move(pkg.error()));
@@ -675,7 +675,7 @@ ClientResult<PlayResult> GameActions::play(const GameView& game, const InstallOp
         if (auto r = provisioner_->install_game(*game.runtime, options); !r) {
             return std::unexpected(std::move(r.error()));
         }
-        auto played = launcher_->play_rom(*game.runtime, options.stage, options.notice, saves);
+        auto played = launcher_->play_rom(*game.runtime, options.stage, options.notice, saves, state);
         if (played && !played->save_conflict) {
             [[maybe_unused]] const auto uploaded = launcher_->upload_sessions();
         }

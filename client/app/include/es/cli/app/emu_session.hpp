@@ -35,4 +35,11 @@ void discard_retroarch_session(const std::filesystem::path& work_dir);
 [[nodiscard]] std::expected<void, std::string> guard_states(const std::filesystem::path& state_dir);
 [[nodiscard]] std::expected<void, std::string> release_states(const std::filesystem::path& state_dir);
 
+// Wybrany stan `name` jako autozapis wczytywany przy starcie (jak EmustartNXT; `--entryslot` ustawiałby numer
+// następnego zapisu). Autozapis gracza czeka w `state_dir/.autozapis`; po grze wraca, chyba że gra zapisała
+// nowszy.
+[[nodiscard]] std::expected<void, std::string> begin_chosen_state(const std::filesystem::path& state_dir,
+                                                                  const std::string& name);
+[[nodiscard]] std::expected<void, std::string> end_chosen_state(const std::filesystem::path& state_dir);
+
 }  // namespace es::cli::app

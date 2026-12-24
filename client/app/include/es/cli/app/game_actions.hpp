@@ -127,7 +127,8 @@ public:
     // Zadanie główne (lub wybrany wariant z bazy); czeka na koniec gry, potem wysyła sesje. Gra z ROM-u:
     // najpierw brakujące BIOS-y, emulator i rdzeń.
     [[nodiscard]] ClientResult<PlayResult> play(const GameView& game, const InstallOptions& options = {},
-                                                SaveChoice saves = SaveChoice::ask);
+                                                SaveChoice saves = SaveChoice::ask,
+                                                const std::string& state = {});
     // Gra GOG: cofa finalizację, usuwa pliki, potem zależności nieużywane już przez inne gry.
     // `keep_extras`: extras zostają na dysku w `extras/<install_dir>`, inaczej są usuwane razem z grą.
     [[nodiscard]] ClientResult<void> uninstall(const GameView& game, bool keep_extras = false);

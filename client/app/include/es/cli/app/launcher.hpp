@@ -10,6 +10,7 @@
 #include "es/cli/app/save_sync.hpp"
 #include "es/cli/infra/client_db.hpp"
 
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <functional>
@@ -35,6 +36,28 @@ struct PlayResult {
     std::int64_t started_at = 0;
     std::int64_t ended_at = 0;
     std::optional<SaveConflict> save_conflict;
+};
+
+// Zapisy jednej gry na ekranie „Zapisy” (6c-3).
+struct SavesView {
+    struct Slot {
+        std::size_t states = 0;
+        std::int64_t at = 0;  // UTC ms, najnowszy plik slotu; 0 = pusty
+    };
+    SaveGame game;  // `slot` = wybrany
+    std::filesystem::path dir;
+    std::array<Slot, api::kSaveSlots> slots;
+    std::vector<SavedState> states;  // wybranego slotu
+    std::vector<SavedState> trash;
+    std::vector<SaveSync::Version> versions;  // puste także bez połączenia
+};
+struct SavesChange {
+    enum class What { slot, number, copy, move, remove, restore, version };
+    What what = What::slot;
+    std::string name;                           // stan
+    int number = 0;                             // slot albo nowy numer stanu
+    std::int64_t version = 0;                   // wersja z serwera
+    api::SaveKind kind = api::SaveKind::saves;  // wersji
 };
 
 // Zadania `FileTask` z plikiem `.exe`, `.bat`, `.cmd` albo `.lnk` (5c-35d) z treści `goggame-*.info`, jak GOG
@@ -79,7 +102,13 @@ public:
     // i po niej (6c-2); `save_conflict` w wyniku = gra nie ruszyła, gracz ma wybrać wersję.
     [[nodiscard]] ClientResult<PlayResult> play_rom(
         const api::RuntimeResolution& runtime, const std::function<void(const std::string&)>& stage = {},
-        const std::function<void(const std::string&)>& notice = {}, SaveChoice saves = SaveChoice::ask);
+        const std::function<void(const std::string&)>& notice = {}, SaveChoice saves = SaveChoice::ask,
+        const std::string& state = {});
+    // Ekran „Zapisy”. Zmiana jest odrzucana, gdy działa emulator.
+    [[nodiscard]] ClientResult<SavesView> saves_of(const api::RuntimeResolution& runtime);
+    [[nodiscard]] ClientResult<void> change_saves(const api::RuntimeResolution& runtime,
+                                                  const SavesChange& change,
+                                                  const std::function<void(const std::string&)>& stage = {});
     // Zapisy zmienione bez połączenia albo przed tą wersją programu; wynik: liczba gier.
     [[nodiscard]] ClientResult<SaveCatchUp> upload_saves(
         const std::function<void(const std::string&)>& stage = {});
@@ -106,6 +135,8 @@ public:
     [[nodiscard]] ClientResult<std::size_t> upload_sessions();
 
 private:
+    // Konto, emulator, rdzeń i wybrany slot gry; rdzeń musi być zainstalowany.
+    [[nodiscard]] ClientResult<SaveGame> save_game(const api::RuntimeResolution& runtime);
     // Start, czekanie na całe drzewo procesów i zapis sesji.
     [[nodiscard]] ClientResult<PlayResult> run(const std::string& game_id, const std::filesystem::path& exe,
                                                const std::vector<std::wstring>& args,

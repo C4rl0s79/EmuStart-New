@@ -37,6 +37,7 @@ bool session_only(std::string_view key) {
 }
 
 constexpr const char* kGuard = ".przed-gra";
+constexpr const char* kAuto = ".autozapis";
 
 // Numer stanu `<gra>.state<N>` (bez numeru = 0) i część przed numerem; autozapis i miniatury nie mają numeru.
 std::optional<std::pair<std::string, unsigned>> numbered_state(const std::string& name) {
@@ -159,6 +160,80 @@ std::expected<void, std::string> release_states(const fs::path& state_dir) {
         return failed();
     }
     return {};
+}
+
+std::expected<void, std::string> begin_chosen_state(const fs::path& state_dir, const std::string& name) {
+    if (auto r = end_chosen_state(state_dir); !r) {
+        return r;
+    }
+    const auto state = numbered_state(name);
+    if (!state) {
+        return name.ends_with(".state.auto") ? std::expected<void, std::string>{}
+                                             : std::unexpected("tego zapisu nie da się wczytać przy starcie");
+    }
+    const std::string auto_name = state->first + ".auto";
+    const fs::path live = state_dir / common::path_of(auto_name);
+    const fs::path kept = state_dir / kAuto;
+    std::error_code ec;
+    fs::create_directories(kept, ec);
+    if (!ec && fs::exists(live, ec)) {
+        fs::rename(live, kept / common::path_of(auto_name), ec);
+        std::error_code picture;
+        fs::rename(thumbnail(live), thumbnail(kept / common::path_of(auto_name)), picture);
+    }
+    // Kopia do porównania po grze: ten sam czas i rozmiar = gra nie zapisała własnego autozapisu.
+    const fs::path mark = kept / common::path_of(auto_name + ".wczytany");
+    if (!ec) {
+        fs::copy_file(state_dir / common::path_of(name), mark, ec);
+    }
+    if (!ec) {
+        fs::copy_file(mark, live, ec);
+    }
+    if (ec) {
+        const std::string why = ec.message();
+        [[maybe_unused]] const auto undone = end_chosen_state(state_dir);
+        return std::unexpected("wczytanie zapisu: " + why);
+    }
+    return {};
+}
+
+std::expected<void, std::string> end_chosen_state(const fs::path& state_dir) {
+    const fs::path kept = state_dir / kAuto;
+    std::error_code ec;
+    if (!fs::exists(kept, ec)) {
+        return {};
+    }
+    constexpr std::string_view kMark = ".wczytany";
+    std::vector<std::string> names;
+    for (fs::directory_iterator it(kept, ec), end; !ec && it != end; it.increment(ec)) {
+        std::string name = common::utf8_of(it->path().filename());
+        if (name.ends_with(kMark)) {
+            name.resize(name.size() - kMark.size());
+        }
+        if (!name.ends_with(".png") && !std::ranges::contains(names, name)) {
+            names.push_back(std::move(name));
+        }
+    }
+    for (const std::string& name : names) {
+        const fs::path live = state_dir / common::path_of(name);
+        const fs::path old = kept / common::path_of(name);
+        if (fs::exists(live, ec) &&
+            !same_file_stamp(live, kept / common::path_of(name + std::string(kMark)))) {
+            continue;  // autozapis z tej gry jest nowszy niż poprzedni
+        }
+        fs::remove(live, ec);
+        if (!ec && fs::exists(old, ec)) {
+            fs::rename(old, live, ec);
+            std::error_code picture;
+            fs::rename(thumbnail(old), thumbnail(live), picture);
+        }
+        if (ec) {
+            return std::unexpected("przywracanie autozapisu: " + ec.message());
+        }
+    }
+    fs::remove_all(kept, ec);
+    return ec ? std::unexpected("przywracanie autozapisu: " + ec.message())
+              : std::expected<void, std::string>{};
 }
 
 std::expected<void, std::string> begin_emu_session(const fs::path& root,

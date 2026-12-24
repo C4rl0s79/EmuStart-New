@@ -1,0 +1,307 @@
+#include "es/cli/app/save_states.hpp"
+
+#include "es/common/path.hpp"
+
+#include <windows.h>
+
+#include <algorithm>
+#include <charconv>
+#include <chrono>
+#include <format>
+#include <system_error>
+#include <utility>
+
+namespace es::cli::app {
+
+namespace {
+
+namespace fs = std::filesystem;
+
+constexpr std::size_t kTrashKept = 10;
+constexpr int kTopRetroArch = 999;  // tyle miejsc ma RetroArch
+
+std::unexpected<ClientError> fail(std::string message) {
+    return std::unexpected(ClientError{ClientErrc::disk, std::move(message)});
+}
+
+struct Parts {
+    std::string before;
+    int number = 0;
+    std::string after;
+    int width = 1;
+    int first = 0;
+    int last = kTopRetroArch;
+};
+
+std::optional<Parts> parts_of(const std::string& name) {
+    const auto digits_before = [&](std::size_t end) {
+        std::size_t from = end;
+        while (from > 0 && name[from - 1] >= '0' && name[from - 1] <= '9') {
+            --from;
+        }
+        return from;
+    };
+    const auto value = [&](std::size_t from, std::size_t end) -> std::optional<int> {
+        int n = 0;
+        const auto [stop, bad] = std::from_chars(name.data() + from, name.data() + end, n);
+        return from == end                                       ? std::optional(0)
+               : bad == std::errc{} && stop == name.data() + end ? std::optional(n)
+                                                                 : std::nullopt;
+    };
+    if (const std::size_t from = digits_before(name.size()); name.substr(0, from).ends_with(".state")) {
+        const auto n = value(from, name.size());
+        return n ? std::optional(Parts{name.substr(0, from), *n, {}, 1, 0, kTopRetroArch}) : std::nullopt;
+    }
+    // PCSX2 i DuckStation: 10 miejsc na grę.
+    struct Format {
+        std::string_view ext;
+        char mark;
+        int width;
+    };
+    for (const auto& [ext, mark, width] : {Format{".p2s", '.', 2}, Format{".sav", '_', 1}}) {
+        if (!name.ends_with(ext)) {
+            continue;
+        }
+        const std::size_t end = name.size() - ext.size();
+        const std::size_t from = digits_before(end);
+        const auto n = value(from, end);
+        if (from != end && from != 0 && name[from - 1] == mark && n) {
+            return Parts{name.substr(0, from), *n, std::string(ext), width, 1, 10};
+        }
+    }
+    return std::nullopt;
+}
+
+std::string named(const Parts& p, int number) {
+    // RetroArch: numer 0 to nazwa bez cyfr.
+    return p.after.empty() && number == 0 ? p.before
+                                          : p.before + std::format("{:0{}}", number, p.width) + p.after;
+}
+
+fs::path picture_of(fs::path state) {
+    state += ".png";
+    return state;
+}
+
+std::int64_t file_time(const fs::path& file) {
+    WIN32_FILE_ATTRIBUTE_DATA a{};
+    if (GetFileAttributesExW(file.c_str(), GetFileExInfoStandard, &a) == 0) {
+        return 0;
+    }
+    const auto ticks =
+        static_cast<std::int64_t>((static_cast<std::uint64_t>(a.ftLastWriteTime.dwHighDateTime) << 32U) |
+                                  a.ftLastWriteTime.dwLowDateTime);
+    return std::max<std::int64_t>(0, (ticks - 116'444'736'000'000'000) / 10'000);
+}
+
+std::set<std::string> used_names(const fs::path& dir) {
+    std::set<std::string> out;
+    std::error_code ec;
+    for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+        out.insert(folded_name(common::utf8_of(it->path().filename())));
+    }
+    return out;
+}
+
+bool has_state(const fs::path& dir, const std::string& name) {
+    return std::ranges::contains(list_states(dir), name, &SavedState::name);
+}
+
+// Stan z miniaturą pod nową nazwą; cel nie istnieje. Miniatura jest dodatkiem, jej brak nie jest błędem.
+ClientResult<void> put(const fs::path& from, const fs::path& to, bool move) {
+    std::error_code ec;
+    fs::create_directories(to.parent_path(), ec);
+    if (!ec && fs::exists(to, ec)) {
+        return fail("ten numer jest zajęty");
+    }
+    if (!ec) {
+        // Kopia obok i zmiana nazwy: przerwanie nie zostawia połowy stanu.
+        fs::path part = to;
+        part += ".part";
+        if (move) {
+            fs::rename(from, to, ec);
+        } else {
+            fs::copy_file(from, part, fs::copy_options::overwrite_existing, ec);
+            if (!ec) {
+                fs::rename(part, to, ec);
+            }
+        }
+    }
+    if (ec) {
+        return fail("zapis gry: " + ec.message());
+    }
+    std::error_code picture;
+    if (move) {
+        fs::rename(picture_of(from), picture_of(to), picture);
+    } else {
+        fs::copy_file(picture_of(from), picture_of(to), fs::copy_options::overwrite_existing, picture);
+    }
+    return {};
+}
+
+std::unexpected<ClientError> gone() {
+    return fail("tego zapisu już nie ma");
+}
+
+}  // namespace
+
+std::string folded_name(std::string_view name) {
+    std::wstring w = common::path_of(std::string(name)).wstring();
+    CharLowerBuffW(w.data(), static_cast<DWORD>(w.size()));
+    return common::utf8_of(fs::path(w));
+}
+
+std::optional<int> state_number(const std::string& name) {
+    const auto p = parts_of(name);
+    return p ? std::optional(p->number) : std::nullopt;
+}
+
+std::optional<std::string> state_with_number(const std::string& name, int number) {
+    const auto p = parts_of(name);
+    return p && number >= p->first && number <= p->last ? std::optional(named(*p, number)) : std::nullopt;
+}
+
+std::optional<std::string> free_state_name(const std::string& name, const std::set<std::string>& used) {
+    const auto p = parts_of(name);
+    if (!p) {
+        return std::nullopt;
+    }
+    int from = p->first;
+    if (p->after.empty()) {
+        const std::string before = folded_name(p->before);
+        for (const std::string& other : used) {
+            const auto o = parts_of(other);
+            if (o && o->after.empty() && o->before == before) {
+                from = std::max(from, o->number + 1);
+            }
+        }
+        from = std::max(from, 1);
+    }
+    for (int n = from; n <= p->last; ++n) {
+        std::string next = named(*p, n);
+        if (!used.contains(folded_name(next))) {
+            return next;
+        }
+    }
+    return std::nullopt;
+}
+
+std::vector<SavedState> list_states(const fs::path& dir) {
+    std::vector<SavedState> out;
+    std::error_code ec;
+    for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+        std::string name = common::utf8_of(it->path().filename());
+        const bool state = name.ends_with(".p2s") || name.ends_with(".sav") ||
+                           name.ends_with(".state.auto") || (state_number(name) && !name.ends_with(".png"));
+        if (!state || !it->is_regular_file(ec)) {
+            continue;
+        }
+        fs::path picture = picture_of(it->path());
+        std::error_code none;
+        if (!fs::exists(picture, none)) {
+            picture.clear();
+        }
+        const auto number = state_number(name);
+        out.push_back({std::move(name), number, file_time(it->path()), std::move(picture)});
+    }
+    std::ranges::sort(out, [](const SavedState& a, const SavedState& b) {
+        return a.at != b.at ? a.at > b.at : a.name < b.name;
+    });
+    return out;
+}
+
+std::vector<int> free_state_numbers(const fs::path& dir, const std::string& name) {
+    const auto p = parts_of(name);
+    std::vector<int> out;
+    if (!p) {
+        return out;
+    }
+    const auto used = used_names(dir);
+    for (int n = p->first; n <= p->last && out.size() < 10; ++n) {
+        if (!used.contains(folded_name(named(*p, n)))) {
+            out.push_back(n);
+        }
+    }
+    return out;
+}
+
+ClientResult<void> renumber_state(const fs::path& dir, const std::string& name, int number) {
+    const auto next = state_with_number(name, number);
+    if (!has_state(dir, name)) {
+        return gone();
+    }
+    if (!next) {
+        return fail("ten emulator nie ma takiego numeru");
+    }
+    return put(dir / common::path_of(name), dir / common::path_of(*next), true);
+}
+
+ClientResult<void> copy_state(const fs::path& dir, const std::string& name, const fs::path& to, bool move) {
+    if (!has_state(dir, name)) {
+        return gone();
+    }
+    const auto used = used_names(to);
+    // W innym slocie numer zostaje, jeśli jest wolny.
+    const auto next = used.contains(folded_name(name)) ? free_state_name(name, used) : std::optional(name);
+    if (!next) {
+        return fail("nie ma wolnego numeru");
+    }
+    return put(dir / common::path_of(name), to / common::path_of(*next), move);
+}
+
+ClientResult<void> trash_state(const fs::path& dir, const std::string& name, const fs::path& trash) {
+    if (!has_state(dir, name)) {
+        return gone();
+    }
+    const std::string at = std::format(
+        "{:%Y%m%d-%H%M%S}", std::chrono::floor<std::chrono::milliseconds>(std::chrono::system_clock::now()));
+    const fs::path here = trash / at;
+    if (auto r = put(dir / common::path_of(name), here / common::path_of(name), true); !r) {
+        return r;
+    }
+    std::vector<fs::path> old;
+    std::error_code ec;
+    for (fs::directory_iterator it(trash, ec), end; !ec && it != end; it.increment(ec)) {
+        if (it->path() != here) {
+            old.push_back(it->path());
+        }
+    }
+    std::ranges::sort(old);
+    for (std::size_t i = 0; i + kTrashKept <= old.size(); ++i) {
+        fs::remove_all(old[i], ec);
+    }
+    return {};
+}
+
+std::vector<SavedState> list_trash(const fs::path& trash) {
+    std::vector<fs::path> days;
+    std::error_code ec;
+    for (fs::directory_iterator it(trash, ec), end; !ec && it != end; it.increment(ec)) {
+        days.push_back(it->path());
+    }
+    std::ranges::sort(days, std::greater{});
+    std::vector<SavedState> out;
+    for (const fs::path& day : days) {
+        for (SavedState& s : list_states(day)) {
+            s.name = common::utf8_of(day.filename()) + "/" + s.name;
+            out.push_back(std::move(s));
+        }
+    }
+    return out;
+}
+
+ClientResult<void> restore_state(const fs::path& trash, const std::string& name, const fs::path& dir) {
+    if (!std::ranges::contains(list_trash(trash), name, &SavedState::name)) {
+        return gone();
+    }
+    const auto slash = name.find('/');
+    const fs::path day = trash / common::path_of(name.substr(0, slash));
+    if (auto r = copy_state(day, name.substr(slash + 1), dir, true); !r) {
+        return r;
+    }
+    std::error_code ec;
+    fs::remove_all(day, ec);
+    return {};
+}
+
+}  // namespace es::cli::app

@@ -12,7 +12,7 @@ namespace es::cli::infra {
 
 namespace {
 
-constexpr std::array<db::Migration, 8> kMigrations{{
+constexpr std::array<db::Migration, 9> kMigrations{{
     {1, "schemat_klienta", &client_schema_0001_script},
     {2, "klucze_gier", &client_schema_0002_script},
     {3, "grafiki_dostawcow", &client_schema_0003_script},
@@ -21,6 +21,7 @@ constexpr std::array<db::Migration, 8> kMigrations{{
     {6, "kolekcje", &client_schema_0006_script},
     {7, "tytuly z dwiema nazwami", &client_schema_0007_script},
     {8, "zapisy gier", &client_schema_0008_script},
+    {9, "slot zapisow", &client_schema_0009_script},
 }};
 
 template <class T>
@@ -214,6 +215,13 @@ std::string client_schema_0008_script() {
 CREATE TABLE save_sync(account TEXT, game TEXT, family TEXT, core TEXT, slot INTEGER, kind TEXT,
   version INTEGER NOT NULL, files_json TEXT NOT NULL,
   PRIMARY KEY(account, game, family, core, slot, kind)) WITHOUT ROWID;
+)sql";
+}
+
+std::string client_schema_0009_script() {
+    return R"sql(
+CREATE TABLE save_slot(account TEXT, game TEXT, slot INTEGER NOT NULL, at INTEGER NOT NULL,
+  pending INTEGER NOT NULL, PRIMARY KEY(account, game)) WITHOUT ROWID;
 )sql";
 }
 
