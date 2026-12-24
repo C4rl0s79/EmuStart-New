@@ -614,6 +614,14 @@ TEST_CASE("ContentStore 5d-13: record_gog_chunks - paczka w jednej transakcji, p
         REQUIRE(found.has_value());
         CHECK(store.find_gog_chunk(c.md5c, c.csize, c.size).value() == c.sha256);
     }
+
+    // 7-23: po nagłym wyłączeniu do sprawdzenia wracają tylko chunki z końca pracy.
+    REQUIRE(store.mark_verified(std::vector{chunks[0].sha256}, 1000).has_value());
+    REQUIRE(store.mark_verified(std::vector{chunks[1].sha256}, 1990).has_value());
+    REQUIRE(store.mark_verified(std::vector{chunks[2].sha256}, 2000).has_value());
+    CHECK(store.gog_verify_batch(1, 10, 1U << 20U).value().empty());
+    CHECK(store.recheck_last_gog_chunks(10).value() == 2);
+    CHECK(store.gog_verify_batch(1, 10, 1U << 20U).value().size() == 2);
 }
 
 TEST_CASE("GC: lease_stored chroni sfc_parts przed usunieciem", "[fast][content][gc]") {
