@@ -19,22 +19,29 @@ inline constexpr std::wstring_view kPostUpdateArg = L"--post-update";  // start 
 
 [[nodiscard]] std::filesystem::path update_dir(const std::filesystem::path& root);
 
-// Trwa podmiana: jeden launcher naraz, a klient uruchomiony ręcznie ustępuje.
-class UpdateLock {
+// Plik blokady w `<root>/data`, trzymany do końca życia obiektu.
+class FileLock {
 public:
-    [[nodiscard]] static std::optional<UpdateLock> take(const std::filesystem::path& root);
-    UpdateLock(UpdateLock&& other) noexcept;
-    UpdateLock& operator=(UpdateLock&&) = delete;
-    UpdateLock(const UpdateLock&) = delete;
-    UpdateLock& operator=(const UpdateLock&) = delete;
-    ~UpdateLock();
+    enum class Kind {
+        client,  // działa klient: jeden na folder, bo baza i pliki programu są wspólne
+        update   // działa launcher
+    };
+    // nullopt = ktoś ją trzyma albo nie da się utworzyć pliku (`busy` mówi, że to pierwsze).
+    [[nodiscard]] static std::optional<FileLock> take(const std::filesystem::path& root, Kind kind,
+                                                      bool* busy = nullptr);
+    FileLock(FileLock&& other) noexcept;
+    FileLock& operator=(FileLock&&) = delete;
+    FileLock(const FileLock&) = delete;
+    FileLock& operator=(const FileLock&) = delete;
+    ~FileLock();
 
 private:
-    explicit UpdateLock(void* handle) noexcept : handle_(handle) {}
+    explicit FileLock(void* handle) noexcept : handle_(handle) {}
     void* handle_;
 };
 
-// Klient: `update/new` jest kompletne; uruchamia launchera. Potem klient ma się zamknąć.
+// Klient: `update/new` jest kompletne; uruchamia launchera. Potem klient ma się zamknąć. Odmawia, dopóki
+// poprzednia podmiana czeka na cofnięcie: jej kopie są jedyne.
 [[nodiscard]] FileResult<void> begin_update(const std::filesystem::path& root, std::string_view version,
                                             const std::vector<std::wstring>& client_args);
 
@@ -48,11 +55,14 @@ enum class UpdateOutcome {
 // Przy false nie może już działać.
 [[nodiscard]] UpdateOutcome apply_update(const std::filesystem::path& root,
                                          const std::function<bool()>& trial);
-// Launcher: cofa podmianę przerwaną w połowie.
+// Launcher: cofa podmianę przerwaną w połowie albo wersję, która nie potwierdziła startu.
 [[nodiscard]] UpdateOutcome recover_update(const std::filesystem::path& root);
 
-// Klient na początku: false = ma się zamknąć, bo trwa podmiana albo launcher cofa przerwaną.
+// Klient na początku, z blokadą `client`: false = ma się zamknąć, bo trwa podmiana albo launcher cofa
+// przerwaną.
 [[nodiscard]] bool may_start(const std::filesystem::path& root, const std::vector<std::wstring>& args);
+// Zostały pliki do cofnięcia; uruchamia launchera z `update/run`. false = nie ma czego cofać albo nie ruszył.
+[[nodiscard]] bool start_recovery(const std::filesystem::path& root, const std::vector<std::wstring>& args);
 // Klient po otwarciu bazy i okna: nowa wersja działa.
 void confirm_update(const std::filesystem::path& root);
 [[nodiscard]] bool update_confirmed(const std::filesystem::path& root);

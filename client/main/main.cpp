@@ -8,6 +8,7 @@
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QtQml/qqmlextensionplugin.h>
+#include <windows.h>
 
 #include <cstring>
 #include <filesystem>
@@ -15,6 +16,7 @@
 #include <optional>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 Q_IMPORT_QML_PLUGIN(EmuStartPlugin)
@@ -57,6 +59,23 @@ int main(int argc, char* argv[]) {
     std::vector<std::wstring> args;
     for (const QString& a : QCoreApplication::arguments().mid(1)) {
         args.push_back(a.toStdWString());
+    }
+    // Jeden klient na folder: baza i pliki programu są wspólne, a podmiana czeka na zamknięcie.
+    bool busy = false;
+    std::optional<es::cli::infra::FileLock> only;
+    {
+        std::error_code ec;
+        std::filesystem::create_directories(root / "data", ec);
+        if (auto lock = es::cli::infra::FileLock::take(root, es::cli::infra::FileLock::Kind::client, &busy)) {
+            only.emplace(std::move(*lock));
+        }
+    }
+    if (busy) {
+        if (HWND window = FindWindowW(nullptr, L"EmuStart"); window != nullptr) {
+            ShowWindow(window, IsIconic(window) != 0 ? SW_RESTORE : SW_SHOW);
+            SetForegroundWindow(window);
+        }
+        return 0;
     }
     if (!es::cli::infra::may_start(root, args)) {
         return 0;  // trwa podmiana programu; launcher uruchomi go zaraz sam
