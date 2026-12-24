@@ -58,11 +58,11 @@ constexpr std::uint64_t kMaxPixels = std::uint64_t{64} << 20U;  // T-65: 64 Mpx 
 constexpr int kMaxSide = 16384;
 constexpr float kQuality = 90.0F;
 // Animacje: większe pliki, ale mniejsze płótno (dwa płótna RGBA dekodera i kodera w limicie pamięci procesu).
-constexpr std::size_t kMaxAnimInput = std::size_t{64} << 20U;
+constexpr std::size_t kMaxAnimInput = std::size_t{96} << 20U;
 constexpr std::uint64_t kMaxAnimCanvas = std::uint64_t{16} << 20U;
 // Suma pikseli wszystkich klatek: 1000 klatek 1080p (tła SteamGridDB mają po 600 klatek 1920x620).
 constexpr std::uint64_t kMaxAnimPixels = std::uint64_t{2048} << 20U;
-constexpr int kMaxFrames = 1000;
+constexpr int kMaxFrames = 2000;
 constexpr float kAnimQuality = 80.0F;
 
 struct Failure {
@@ -915,7 +915,7 @@ Variant encode_animation(const std::vector<std::uint8_t>& in, int orig_max) {
     std::uint64_t pixels = 0;
     const FrameSink sink = [&](const Image& canvas, int ms) {
         pixels += static_cast<std::uint64_t>(canvas.w) * static_cast<std::uint64_t>(canvas.h);
-        if (++frames > kMaxFrames || pixels > kMaxAnimPixels) {
+        if (frames >= kMaxFrames || pixels > kMaxAnimPixels) {
             fail("too_large");
         }
         if (!enc) {
@@ -929,16 +929,25 @@ Variant encode_animation(const std::vector<std::uint8_t>& in, int orig_max) {
             fail("too_large");
         }
         enc->add(canvas, shown);
+        ++frames;
     };
     int plays = 0;
-    if (has_sig(in, "\x89PNG\r\n\x1a\n")) {
-        plays = decode_apng(in, sink);
-    } else if (has_sig(in, "GIF8")) {
-        plays = decode_gif(in, sink);
-    } else if (has_sig(in, "RIFF") && has_sig(in, "WEBP", 8)) {
-        plays = decode_webp_animation(in, sink);
-    } else {
-        fail(has_sig(in, "\xFF\xD8\xFF") ? "static" : "invalid");
+    try {
+        if (has_sig(in, "\x89PNG\r\n\x1a\n")) {
+            plays = decode_apng(in, sink);
+        } else if (has_sig(in, "GIF8")) {
+            plays = decode_gif(in, sink);
+        } else if (has_sig(in, "RIFF") && has_sig(in, "WEBP", 8)) {
+            plays = decode_webp_animation(in, sink);
+        } else {
+            fail(has_sig(in, "\xFF\xD8\xFF") ? "static" : "invalid");
+        }
+    } catch (const Failure& f) {
+        // Plik urwany, uszkodzony dalej albo ponad limit (7-29): gra początek, który dało się odczytać.
+        const std::string_view code(f.code);
+        if (frames < 2 || (code != "invalid" && code != "too_large")) {
+            throw;
+        }
     }
     if (!enc || frames < 2) {
         fail("static");

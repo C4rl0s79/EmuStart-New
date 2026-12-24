@@ -1,5 +1,7 @@
 #include "es/ui/motion_view.hpp"
 
+#include "es/imgdec/image_decoder.hpp"
+
 #include <QFuture>
 #include <QImageReader>
 #include <QPromise>
@@ -9,7 +11,15 @@
 #include <QThreadPool>
 
 #include <algorithm>
+#include <tuple>
 #include <utility>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace es::ui {
 
@@ -26,6 +36,15 @@ QThreadPool& pool() {
     }();
     std::ignore = once;
     return threads;
+}
+
+// Klatki liczą wydajne rdzenie, okno i reszta programu mieszczą się na pozostałych.
+void use_fast_cores() {
+#ifdef _WIN32
+    static const std::uint64_t mask = imgdec::fast_cores(imgdec::system_cores());
+    thread_local const bool once = mask == 0 || SetThreadAffinityMask(GetCurrentThread(), mask) != 0;
+    std::ignore = once;
+#endif
 }
 
 }  // namespace
@@ -104,6 +123,7 @@ void MotionView::request() {
     // Kontekst `this`: po usunięciu elementu wynik przepada.
     promise->future().then(this, [this, reel = reel_](const Frame& frame) { arrived(reel, frame); });
     pool().start([promise, reel = reel_] {
+        use_fast_cores();
         promise->start();
         // Trzyma go już tylko to zadanie i jego wynik: element ma inny plik albo go nie ma.
         promise->addResult(reel.use_count() > 2 ? decode(*reel) : Frame{});
