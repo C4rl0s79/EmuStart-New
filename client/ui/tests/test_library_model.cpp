@@ -106,3 +106,18 @@ TEST_CASE("Ukryte serie: wybrane, wszystkie i zadne", "[fast][client]") {
     m.setHiddenSeries("");
     CHECK(m.count() == 3);
 }
+
+TEST_CASE("Szukanie 8-11: gra wychodzi takze po tytule innego wydania", "[fast][client]") {
+    es::api::LibraryItem g;
+    g.id = "gog:1";
+    g.title = "Gra";
+    g.sort_title = "gra";
+    LibraryModel m;
+    m.setItems({g});
+    m.setSearch("spiel");
+    CHECK(m.count() == 0);
+    m.setSearch("");
+    m.setReleaseTitles({{"gog:1", "Das Spiel"}});
+    m.setSearch("spiel");
+    CHECK(m.count() == 1);
+}
