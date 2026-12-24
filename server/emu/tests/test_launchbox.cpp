@@ -317,9 +317,9 @@ TEST_CASE("8-11: wydania jednej gry pod roznymi tytulami", "[fast][server][emu]"
     REQUIRE(changes.has_value());
     CHECK(std::ranges::none_of(*changes, [](const auto& c) { return c.id == 11 && c.game; }));
 
-    const auto rev = library.server_rev();
+    const auto rev = library.server_rev().value();
     f.import();
-    CHECK(library.server_rev() == rev);  // bez zmian nic nie idzie do klientów
+    CHECK(library.server_rev().value() == rev);  // bez zmian nic nie idzie do klientów
 
     // Poprawione dane rozdzielają gry same.
     REQUIRE(f.db.execute("UPDATE games SET launchbox_id = NULL WHERE id = 13").has_value());
