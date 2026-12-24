@@ -5,6 +5,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-6 — kafelki serii jak platformy, z własną ilustracją i logo
+
+Zgłoszenie: kafelek serii wygląda jak okładka gry, więc trudno odróżnić serię od gry. Uzgodnione z użytkownikiem 2026-12-24:
+kafelek poziomy 20:9 jak logo systemu, ilustracja zrobiona dla każdej serii w ComfyUI, na niej prawdziwe logo z gry.
+
+- Nowy kafelek serii: ilustracja na całe pole, przyciemniony dół, logo na środku dolnej części. Bez logo ozdobny napis z nazwą.
+  Działa w TV i na komputerze, także dla podserii wewnątrz serii. Karuzela i siatka dostają odstępy do szerokich kafelków.
+- Logo pochodzi z gry, której tytuł zaczyna się od nazwy serii (najbliższy tytuł). Gdy takiej nie ma, zostaje napis z nazwą,
+  a nie logo przypadkowej gry.
+- Seria spoza paczki dostaje ilustrację ogólną według gatunku swoich gier; te kilka ilustracji jest w samym programie.
+- Paczka ilustracji (ok. 1860 serii, ok. 140 MB) leży w osobnym wydaniu na GitHubie. Adres, rozmiar i suma SHA-256 są
+  wpisane w serwer. Serwer pobiera ją raz w tle, klient bierze z serwera tylko obrazy, które pokazuje, i trzyma je u siebie.
+- Bez zmian: kolekcje i gry zostają przy okładkach.
+- Publikacja paczki na GitHubie dopiero po osobnej zgodzie użytkownika; do tego czasu działają ilustracje ogólne.
+
+Zakres systemowy: wszystkie serie i podserie w obu widokach biblioteki, nie wybrane tytuły.
+U innych użytkowników: ilustracje zależą od nazwy serii, nie od czyjejś biblioteki; brak internetu albo paczki daje ilustrację ogólną.
+
 ### Plan: 8-5b — zamknięcie serwera nie czeka na pobieranie z internetu
 
 Wykryte przez testy na GitHubie: sześć testów serwera przekroczyło minutę. Zamykany serwer czekał, aż skończy się pobieranie listy
