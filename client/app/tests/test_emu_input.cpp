@@ -307,12 +307,36 @@ TEST_CASE("6b-21: PPSSPP bez wlasnego pliku sterowania zostaje bez zmian", "[es_
     REQUIRE(app::prepare_emu_input("ppsspp", dir.path).has_value());
     CHECK_FALSE(fs::exists(dir.path / rel));
     CHECK(app::emu_keys("ppsspp", dir.path).menu == "ESCAPE");
+    CHECK(app::emu_keys("ppsspp", dir.path).native_home);
+    CHECK(app::default_emu_args_template("ppsspp") == "--fullscreen --pause-menu-exit");
     dir.write(rel, "[ControlMapping]\nSave State = 10-190,1-113:1-131\nNext Slot = 1-x\n");
     REQUIRE(app::prepare_emu_input("ppsspp", dir.path).has_value());
     const auto keys = app::emu_keys("ppsspp", dir.path);
     CHECK(keys.save == "CTRL+F1");
     CHECK(keys.next_slot == "F3");
     CHECK(keys.prev_slot == "CTRL+F10");
+    CHECK_FALSE(keys.native_home);  // gracz odpiął Home: menu otwiera Esc
+}
+
+TEST_CASE("8-5: Home w PPSSPP obsluguje emulator, dla kazdego pada XInput", "[es_cli_app][fast]") {
+    const TempDir dir;
+    const fs::path rel = "memstick/PSP/SYSTEM/controls.ini";
+    const auto pause = [&] {
+        return app::read_ini_section(dir.path / rel, "ControlMapping").at("Pause");
+    };
+    dir.write(rel, "[ControlMapping]\nPause = 1-111,20-4034,20-3,10-109\n");
+    REQUIRE(app::prepare_emu_input("ppsspp", dir.path).has_value());
+    CHECK(pause() == "1-111,20-4034,20-3,10-109,21-3,22-3,23-3");
+    REQUIRE(app::prepare_emu_input("ppsspp", dir.path).has_value());
+    CHECK(pause() == "1-111,20-4034,20-3,10-109,21-3,22-3,23-3");  // drugi raz bez zmian
+    CHECK(app::emu_keys("ppsspp", dir.path).native_home);
+    dir.write(rel, "[ControlMapping]\nPause = 1-111,20-30\n");  // 20-30 to inny przycisk
+    REQUIRE(app::prepare_emu_input("ppsspp", dir.path).has_value());
+    CHECK(pause() == "1-111,20-30");
+    CHECK_FALSE(app::emu_keys("ppsspp", dir.path).native_home);
+    for (const std::string_view other : {"pcsx2", "duckstation", "dolphin", "retroarch", "mgba"}) {
+        CHECK_FALSE(app::emu_keys(other, dir.path).native_home);
+    }
 }
 
 TEST_CASE("6b-21b: Home otwiera menu bez Select", "[es_cli_app][fast]") {

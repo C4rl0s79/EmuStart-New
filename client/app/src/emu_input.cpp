@@ -503,6 +503,13 @@ std::string ppsspp_keys(std::string_view raw) {
     return {};
 }
 
+// Home pierwszego pada XInput: urządzenie 20–23 = pad, 3 = NKCODE_HOME.
+constexpr std::string_view kPpssppHome = "20-3";
+
+bool binds(std::string_view raw, std::string_view key) {
+    return std::ranges::contains(split(raw, ','), key);
+}
+
 std::expected<void, std::string> prepare_ppsspp(const fs::path& emu_dir) {
     const fs::path file = ppsspp_controls(emu_dir);
     const auto section = read_ini_section(file, "ControlMapping");
@@ -518,6 +525,18 @@ std::expected<void, std::string> prepare_ppsspp(const fs::path& emu_dir) {
         const auto it = section.find(std::string(key));
         if (it == section.end() || it->second.empty()) {
             changes["ControlMapping|" + std::string(key)] = std::string(value);
+        }
+    }
+    // Domyślnie pauzę otwiera Home tylko pierwszego pada XInput.
+    if (const auto it = section.find("Pause"); it != section.end() && binds(it->second, kPpssppHome)) {
+        std::string pause = it->second;
+        for (const std::string_view home : {"21-3", "22-3", "23-3"}) {
+            if (!binds(pause, home)) {
+                pause += "," + std::string(home);
+            }
+        }
+        if (pause != it->second) {
+            changes["ControlMapping|Pause"] = pause;
         }
     }
     return changes.empty() ? std::expected<void, std::string>{} : write_ini_values(file, changes);
@@ -703,6 +722,10 @@ EmuKeys emu_keys(std::string_view family, const fs::path& emu_dir) {
             return keys.empty() ? std::string(fallback) : keys;
         };
         k.menu = "ESCAPE";
+        // Bez pliku działają przypisania domyślne, a w nich Home = pauza.
+        k.native_home = section.empty() || std::ranges::any_of(section, [](const auto& entry) {
+                            return binds(entry.second, kPpssppHome);
+                        });
         k.next_slot = key("Next Slot", "F3");
         k.prev_slot = key("Previous Slot", "");
         k.save = key("Save State", "F2");
@@ -820,6 +843,9 @@ void GameShortcuts::tick(infra::GameProcess& game) {
     const std::uint16_t buttons = infra::pad_buttons();
     const auto shortcut = reader_.update(buttons, ShortcutReader::Clock::now());
     const bool home = shortcut == PadShortcut::menu;
+    if (home && keys_.native_home && (infra::xinput_buttons() & infra::kPadHome) != 0) {
+        return;
+    }
     if (menu_open_) {
         const GameMenuAction action = menu_->action();
         if (home || action != GameMenuAction::none) {

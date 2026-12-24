@@ -5,6 +5,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-5 — Home w PSP otwiera menu, powrót z menu na tę samą pozycję
+
+Zgłoszenia: w PSP przycisk Home od razu zamyka emulator, także przy przypisywaniu przycisków; po wyjściu z menu (Start)
+zaznaczona jest pierwsza gra z listy.
+
+- PPSSPP: opcja `--escape-exit` zamienia każdą pauzę w wyjście z programu, na każdym ekranie. Zastępuje ją
+  `--pause-menu-exit`: Home otwiera menu pauzy, a emulator zamyka dopiero pozycja „Wyjdź”.
+- PPSSPP sam obsługuje Home padów Xbox, więc nie dostaje wtedy dodatkowo klawisza Esc (menu od razu by się zamknęło,
+  a w ustawieniach Esc przerywa przypisywanie). Domyślnie robi to tylko pierwszy pad, dopisujemy pozostałe trzy.
+- Biblioteka na bieżąco pamięta zaznaczoną pozycję, nie tylko ostatnio otwartą grę: także kafelek serii i kolekcji.
+  Wybór platform w TV pamięta zaznaczoną platformę, a pole szukania na komputerze wpisany tekst.
+- Bez zmian: pozostałe emulatory (Home otwiera ich własne menu albo menu EmuStart).
+
+Zakres systemowy: argumenty i klawisz menu wszystkich rodzin emulatorów; każde wyjście z listy gier i z listy platform.
+U innych użytkowników: przypisania Home zmienione przez gracza zostają; pad PS5 w PPSSPP dalej otwiera menu przez Esc.
+
 ### Plan: 8-4 — zaznaczenie nie znika, gdy lista się skróci
 
 Zgłoszenie: w oknie grafik po wyjściu z pola „Szukaj” nie widać zaznaczenia i nie da się nic wybrać.
