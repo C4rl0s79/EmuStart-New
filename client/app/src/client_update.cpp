@@ -28,12 +28,16 @@ std::unexpected<ClientError> fail(ClientErrc code, std::string message) {
     return std::unexpected(ClientError{code, std::move(message)});
 }
 
+std::unexpected<ClientError> bad_release(const std::string& what) {
+    return fail(ClientErrc::protocol, "nowa wersja programu odrzucona: " + what);
+}
+
 }  // namespace
 
 ClientResult<ClientRelease> parse_client_release(std::string_view body, std::string_view key_hex) {
     auto release = manifest::parse_client_release(body, key_hex);
     if (!release) {
-        return fail(ClientErrc::protocol, "nowa wersja programu odrzucona: " + release.error());
+        return bad_release(release.error());
     }
     return std::move(*release);
 }

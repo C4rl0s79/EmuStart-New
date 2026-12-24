@@ -42,6 +42,7 @@
 #include "es/srv/http/web_portal.hpp"
 #include "es/srv/infra/account_store.hpp"
 #include "es/srv/infra/cert_store.hpp"
+#include "es/srv/infra/client_release.hpp"
 #include "es/srv/infra/content_store.hpp"
 #include "es/srv/infra/db_backup.hpp"
 #include "es/srv/infra/db_recovery.hpp"
