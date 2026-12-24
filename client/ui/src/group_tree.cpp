@@ -457,7 +457,7 @@ void GroupTree::build_series(const std::vector<api::LibraryItem>& items,
         KnownSeries named;
         for (const Placed& g : games) {
             const auto& keys = keys_of(items[static_cast<std::size_t>(g.item)].title);
-            if (const Names all = g.all(); !g.fixed && !all.empty() && !keys.whole.empty()) {
+            if (const Names all = g.all(); !g.fixed && !g.guessed && !all.empty() && !keys.whole.empty()) {
                 named.add(keys.whole, keys.starts, all);
             }
         }
@@ -569,6 +569,46 @@ void GroupTree::build_series(const std::vector<api::LibraryItem>& items,
             insert(p, g.item);
         }
     }
+    std::vector<bool> guessed(items.size());
+    for (const Placed& g : games) {
+        guessed[static_cast<std::size_t>(g.item)] = g.guessed;
+    }
+    for (const auto& [name, node] : nodes_.front().children) {
+        drop_unproven(node, guessed);
+    }
+}
+
+// Jedyna podgrupa, obok której są tylko gry o serii zgadniętej z tytułu: nic nie mówi, że do niej nie należą.
+void GroupTree::drop_unproven(int node, const std::vector<bool>& guessed) {
+    const Rules all{
+        .shown = [](int) { return true; }, .found = {}, .named = [](const std::string&) { return false; }};
+    for (const auto& [name, child] : at(node).children) {
+        drop_unproven(child, guessed);
+    }
+    std::vector<int> beside = at(node).games;
+    std::vector<int> groups;
+    for (const auto& [name, child] : at(node).children) {
+        std::vector<int> inside;
+        collect(child, true, all, inside);
+        unique(inside);
+        if (one_game(inside)) {  // na liście to gra, nie kafelek
+            beside.insert(beside.end(), inside.begin(), inside.end());
+        } else {
+            groups.push_back(child);
+        }
+    }
+    if (groups.size() != 1 || beside.empty() ||
+        !std::ranges::all_of(beside, [&](int i) { return guessed[static_cast<std::size_t>(i)]; })) {
+        return;
+    }
+    const Node group = at(groups.front());
+    Node& own = nodes_[static_cast<std::size_t>(node)];
+    if (std::ranges::any_of(group.children, [&](const auto& c) { return own.children.contains(c.first); })) {
+        return;
+    }
+    own.children.erase(group.name);
+    own.games.insert(own.games.end(), group.games.begin(), group.games.end());
+    own.children.insert(group.children.begin(), group.children.end());
 }
 
 void GroupTree::build_collections(const std::vector<api::LibraryItem>& items,

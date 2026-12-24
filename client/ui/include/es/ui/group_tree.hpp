@@ -67,6 +67,7 @@ private:
     void collect(int node, bool all, const Rules& rules, std::vector<int>& out) const;
     [[nodiscard]] Level level_at(int node, const Path& path, bool all, const Rules& rules) const;
     [[nodiscard]] bool one_game(std::vector<int> items) const;
+    void drop_unproven(int node, const std::vector<bool>& guessed);
 
     struct TitleKeys {
         std::vector<std::string> whole;   // `title_key` każdej nazwy
