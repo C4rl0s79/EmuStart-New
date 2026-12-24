@@ -204,6 +204,9 @@ ClientResult<GameView> GameActions::view(const std::string& game_id) {
     }
     GameView v;
     v.details = std::move(*details);
+    if (offline) {
+        v.details.id = game_id;  // dane mogą być z dołączonego wydania (8-11)
+    }
     if (v.details.description) {
         v.description = plain_description(*v.details.description);
     }

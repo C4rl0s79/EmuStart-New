@@ -3,6 +3,7 @@
 #include <boost/beast/http/verb.hpp>
 #include <boost/json.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <thread>
 #include <utility>
@@ -318,15 +319,40 @@ ClientResult<std::optional<RuntimeBinding>> RuntimeProvisioner::binding(const st
 
 ClientResult<void> RuntimeProvisioner::uninstall_game(const std::string& game_id,
                                                       const std::string& rom_pkg) {
+    // Dołączone wydania (8-11) zainstalowane, gdy stały na liście same, leżą we własnych folderach.
+    std::vector<std::string> bases{rom_pkg};
+    auto joined = db_->prepare(
+        "SELECT DISTINCT b.rom_pkg FROM runtime_bindings b JOIN packages_installed p ON p.package_id = "
+        "b.rom_pkg "
+        "WHERE b.rom_pkg <> ?2 AND (b.game_id = ?1 OR b.game_id IN (SELECT game_id FROM releases WHERE "
+        "main_id "
+        "= ?1))");
+    if (!joined || !joined->bind_text(1, game_id) || !joined->bind_text(2, rom_pkg)) {
+        return db_fail("wydania gry");
+    }
+    while (true) {
+        const auto row = joined->step();
+        if (!row) {
+            return db_fail("wydania gry");
+        }
+        if (!*row) {
+            break;
+        }
+        bases.push_back(joined->column_text(0));
+    }
     std::vector<std::string> roms;
-    if (auto current = installer_->installed(rom_pkg)) {
+    for (const std::string& base : bases) {
+        auto current = installer_->installed(base);
+        if (!current) {
+            continue;
+        }
         // `roms/<system>/<skrót gry>/`: obok leżą inne wersje tej samej gry.
         const std::string& dir = current->first.rel_dir;
         const std::string game_dir = dir.substr(0, dir.rfind('/') + 1);
         auto st = db_->prepare(
             "SELECT package_id FROM packages_installed WHERE substr(rel_dir, 1, length(?1)) = ?1 AND "
             "package_id LIKE 'rom:%' AND package_id <> ?2");
-        if (!st || !st->bind_text(1, game_dir) || !st->bind_text(2, rom_pkg)) {
+        if (!st || !st->bind_text(1, game_dir) || !st->bind_text(2, base)) {
             return db_fail("wersje gry");
         }
         while (true) {
@@ -340,13 +366,18 @@ ClientResult<void> RuntimeProvisioner::uninstall_game(const std::string& game_id
             roms.push_back(st->column_text(0));
         }
     }
-    roms.push_back(rom_pkg);
+    roms.insert(roms.end(), bases.begin(), bases.end());
+    std::ranges::sort(roms);
+    const auto twice = std::ranges::unique(roms);
+    roms.erase(twice.begin(), twice.end());
     for (const std::string& id : roms) {
         if (auto r = installer_->uninstall(id); !r) {
             return r;
         }
     }
-    auto st = db_->prepare("DELETE FROM runtime_bindings WHERE game_id = ?1 OR rom_pkg = ?2");
+    auto st = db_->prepare(
+        "DELETE FROM runtime_bindings WHERE game_id = ?1 OR rom_pkg = ?2 OR game_id IN (SELECT game_id FROM "
+        "releases WHERE main_id = ?1)");
     if (!st || !st->bind_text(1, game_id) || !st->bind_text(2, rom_pkg) || !st->step()) {
         return db_fail("zestaw gry");
     }

@@ -299,6 +299,9 @@ TEST_CASE("Dyspozytor 8-11: GET /library/releases - token, wydania, zle zapytani
     const auto main = s.library_store.save_game(g, "5").value();
     g.title = "Das Spiel";
     const auto other = s.library_store.save_game(g, "6").value();
+    REQUIRE(s.db.execute("UPDATE games SET source = 'emu'").has_value());
+    REQUIRE(s.db.execute("UPDATE game_ext_ids SET source = 'emu', ext_id = 'snes:000000000000000' || ext_id")
+                .has_value());
     auto up = s.db.prepare("UPDATE games SET main_id = ?1 WHERE id = ?2");
     REQUIRE(up.has_value());
     REQUIRE(up->bind_int(1, main.id).has_value());
@@ -311,8 +314,8 @@ TEST_CASE("Dyspozytor 8-11: GET /library/releases - token, wydania, zle zapytani
     REQUIRE(ok.result() == bhttp::status::ok);
     const auto page = es::api::parse_release_page(ok.body()).value();
     REQUIRE(page.items.size() == 1);
-    CHECK(page.items[0].id == "gog:6");
-    CHECK(page.items[0].main == "gog:5");
+    CHECK(page.items[0].id == "emu:snes:0000000000000006");
+    CHECK(page.items[0].main == "emu:snes:0000000000000005");
     CHECK(page.items[0].title == "Das Spiel");
     CHECK(s.call(bhttp::verb::get, "/api/v1/library/releases?since=x", {}, token).result_int() >= 400);
 }

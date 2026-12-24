@@ -55,6 +55,8 @@ std::vector<int> numbers_of(std::string_view title) {
     return out;
 }
 
+constexpr std::size_t kMaxReleases = 64;
+
 // Ten sam kraj z różnymi numerami to dwie części; różne kraje numerują tę samą grę po swojemu.
 bool other_part(const Release& a, const Release& b) {
     return a.numbers != b.numbers &&
@@ -118,12 +120,13 @@ bool group_releases(db::Database& db, infra::LibraryStore& library) {
     }
     std::vector<std::pair<std::int64_t, std::int64_t>> changes;
     for (auto& [at, list] : *groups) {
+        // Gra ma najwyżej kilka wydań; setki pod jednym numerem to uszkodzone dane LaunchBox.
+        const bool usable = at.second != 0 && list.size() <= kMaxReleases;
         std::ranges::sort(list, {}, rank);
         std::vector<std::vector<const Release*>> games;
         for (const Release& r : list) {
             const auto same = std::ranges::find_if(games, [&](const auto& g) {
-                return at.second != 0 &&
-                       std::ranges::none_of(g, [&](const Release* o) { return other_part(r, *o); });
+                return usable && std::ranges::none_of(g, [&](const Release* o) { return other_part(r, *o); });
             });
             if (same == games.end()) {
                 games.push_back({&r});

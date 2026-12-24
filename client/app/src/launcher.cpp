@@ -435,12 +435,13 @@ ClientResult<void> Launcher::remember(const std::string& game_id, const Remember
 }
 
 std::optional<Launcher::RememberedGame> Launcher::remembered(const std::string& game_id) {
-    // Gra dołączona do innej (8-11): dane zapamiętane, gdy stała na liście sama.
+    // Gra z dołączonym wydaniem (8-11): dane zapamiętane, gdy wydanie stało na liście samo. Zainstalowane
+    // pierwsze.
     auto s = db_->prepare(
-        "SELECT value FROM settings WHERE key = 'offline_game:' || ?1 OR key IN (SELECT 'offline_game:' || "
-        "r.game_id FROM releases r JOIN runtime_bindings b ON b.game_id = r.game_id JOIN packages_installed "
-        "p ON p.package_id = b.rom_pkg AND p.state = 'installed' WHERE r.main_id = ?1) "
-        "ORDER BY key = 'offline_game:' || ?1 DESC LIMIT 1");
+        "WITH g(id) AS (SELECT ?1 UNION SELECT game_id FROM releases WHERE main_id = ?1) "
+        "SELECT s.value, g.id FROM g JOIN settings s ON s.key = 'offline_game:' || g.id "
+        "ORDER BY EXISTS (SELECT 1 FROM runtime_bindings b JOIN packages_installed p ON p.package_id = "
+        "b.rom_pkg AND p.state = 'installed' WHERE b.game_id = g.id) DESC, g.id = ?1 DESC LIMIT 1");
     if (!s || !s->bind_text(1, game_id)) {
         return std::nullopt;
     }
@@ -455,7 +456,8 @@ std::optional<Launcher::RememberedGame> Launcher::remembered(const std::string& 
     }
     RememberedGame out{text(v.as_object(), "details"), std::nullopt};
     if (auto rt = api::parse_runtime_resolution(text(v.as_object(), "runtime"));
-        rt && rt->game_id == game_id) {
+        rt && rt->game_id == s->column_text(1)) {
+        rt->game_id = game_id;
         out.runtime = std::move(*rt);
     }
     return out;

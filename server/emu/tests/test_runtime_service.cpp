@@ -169,6 +169,24 @@ TEST_CASE("6b-6: list_runtime_packages, user_prefs, variant_choice i resolve_gam
     CHECK(with_chosen->items[2].translation_lang == "pl");
     REQUIRE(set_game_variant_choice(*db, 1, 10, std::nullopt).has_value());
 
+    // 8-11: wersja dołączonego wydania do wyboru; po rozdzieleniu gier wraca domyślna, bez błędu.
+    REQUIRE(
+        db->execute("INSERT INTO games(id, source, system_id, title, sort_title, rev, updated_at, main_id) "
+                    "VALUES(11, 'emu', 'nes', 'Mario II', 'mario ii', 1, 100, 10)")
+            .has_value());
+    REQUIRE(db->execute("INSERT INTO rom_variants(id, game_id, system_id, name) "
+                        "VALUES(111, 11, 'nes', 'Mario II (Japan)')")
+                .has_value());
+    REQUIRE(db->execute("INSERT INTO rom_files(variant_id, pkg_path, object_id) VALUES(111, 'j.nes', 1)")
+                .has_value());
+    CHECK(list_game_variants(*db, 1, 10)->items.size() == 3);
+    REQUIRE(set_game_variant_choice(*db, 1, 10, 111).has_value());
+    CHECK(resolve_game_runtime(*db, 1, 10)->variant_id == 111);
+    REQUIRE(db->execute("UPDATE games SET main_id = NULL WHERE id = 11").has_value());
+    CHECK(resolve_game_runtime(*db, 1, 10)->variant_id == 101);
+    CHECK_FALSE(list_game_variants(*db, 1, 10)->chosen.has_value());
+    REQUIRE(set_game_variant_choice(*db, 1, 10, std::nullopt).has_value());
+
     empty_prefs.show_hidden_variants = true;
     empty_prefs.rom_languages = {"pl"};
     REQUIRE(put_user_emu_prefs(*db, 1, empty_prefs).has_value());

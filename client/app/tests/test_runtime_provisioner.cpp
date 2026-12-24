@@ -255,6 +255,24 @@ TEST_CASE("6b-13: gra z ROM-u bez serwera, nowa rewizja w kolekcji, usuniecie ob
         CHECK(fs::exists(root / "emulators/retroarch/nightly/-f"));
         CHECK(c.actions.view("gog:99").error().code == app::ClientErrc::network);
     }
+    SECTION("8-11: wydanie dolaczone do innej gry startuje bez serwera i daje sie odinstalowac") {
+        const std::string main = "emu:snes:0123456789abcdef";
+        auto join = c.db.prepare("INSERT INTO releases(game_id, main_id, title) VALUES(?1, ?2, 'Gra')");
+        REQUIRE((join && join->bind_text(1, key) && join->bind_text(2, main) && join->step()));
+        f.admin.reset();
+        f.server.reset();
+        v = c.actions.view(main);
+        REQUIRE_OK(v);
+        CHECK(v->details.id == main);
+        CHECK(v->state == app::PackageState::installed);
+        REQUIRE(v->runtime.has_value());
+        CHECK(v->runtime->game_id == main);
+        CHECK(v->runtime->launch_profile.save_key == first.launch_profile.save_key);
+        // Główna gra ma też własną, niepobraną wersję: usunięcie obejmuje wydanie leżące w innym folderze.
+        REQUIRE_OK(c.provisioner.uninstall_game(main, "rom:999"));
+        CHECK_FALSE(fs::exists(root / app::rom_dir("roms", first)));
+        CHECK_FALSE(c.provisioner.binding(main)->has_value());
+    }
     SECTION("wybor konta ma pierwszenstwo, odinstalowanie usuwa obie wersje") {
         REQUIRE(v->details.variants.size() == 2);
         CHECK_FALSE(v->details.variant_choice.has_value());

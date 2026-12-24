@@ -199,4 +199,15 @@ TEST_CASE("8-11: wydanie dolaczone do innej gry - lista, instalacja, kolekcja i 
     CHECK(rpg.front().game == key);
     REQUIRE_OK(app::set_collection(c.db, {"RPG", key, false}));
     CHECK(app::load_collections(c.db).value().empty());
+
+    // Rozdzielenie przychodzi jako dopisanie gry: stare powiązanie znika od razu.
+    api::LibraryDeltaEvent split;
+    split.from_rev = c.cache.rev().value().value();
+    REQUIRE(lib.db.execute("UPDATE games SET main_id = NULL").has_value());
+    REQUIRE(lib.store.log_game(other, false).has_value());
+    split.rev = lib.rev();
+    split.upserts = {{.id = old, .title = "Sand II", .sort_title = "Sand II"}};
+    CHECK(c.sync.on_delta(split).value() == lib.rev());
+    CHECK(c.cache.release_titles().value().empty());
+    CHECK(c.cache.all(true).value().front().id == old);
 }

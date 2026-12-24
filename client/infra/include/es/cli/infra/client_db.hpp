@@ -63,6 +63,8 @@ public:
     [[nodiscard]] db::DbResult<void> set_releases(const std::vector<api::GameRelease>& items,
                                                   std::int64_t rev);
     [[nodiscard]] db::DbResult<bool> releases_current(std::int64_t rev);
+    // Czy któraś z gier była dotąd wydaniem dołączonym do innej.
+    [[nodiscard]] db::DbResult<bool> has_release(const std::vector<api::LibraryItem>& items);
     // Klucz gry → tytuły jej innych wydań, każdy w osobnej linii (szukanie).
     [[nodiscard]] db::DbResult<std::map<std::string, std::string>> release_titles();
 

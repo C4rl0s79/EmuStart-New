@@ -84,7 +84,11 @@ std::string serialize_str_array(const std::vector<std::string>& items) {
 }
 
 std::optional<std::int64_t> account_choice(db::Database& db, std::int64_t user_id, std::int64_t game_id) {
-    auto st = db.prepare("SELECT variant_id FROM user_variant_choice WHERE user_id=?1 AND game_id=?2");
+    // Wersja wydania, które już nie należy do tej gry (8-11), nie jest wyborem.
+    auto st = db.prepare(
+        "SELECT c.variant_id FROM user_variant_choice c JOIN rom_variants v ON v.id=c.variant_id JOIN games "
+        "g "
+        "ON g.id=v.game_id WHERE c.user_id=?1 AND c.game_id=?2 AND (g.id=?2 OR g.main_id=?2)");
     if (st && st->bind_int(1, user_id) && st->bind_int(2, game_id)) {
         if (auto r = st->step(); r && *r && !st->column_is_null(0)) {
             return st->column_int(0);
