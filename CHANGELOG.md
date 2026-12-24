@@ -5,21 +5,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
-### Plan: 7-12 — animacje w bibliotece (propozycja, czeka na akceptację)
+### Plan: 7-12 — animacje w bibliotece (zaakceptowany 2026-12-24, ze zmianą użytkownika)
 
-Wcześniejsze decyzje: tło animowane gra od razu, gdy jest dostępne (2026-12-14); animacja tylko dla zaznaczonej pozycji po zatrzymaniu
-przewijania (ADR 0020); statyczna i animowana to osobne wybory, żadna nie zastępuje drugiej.
+Zmiana użytkownika: gdy obok siebie leży kilka animowanych okładek, ruszają się **wszystkie widoczne**, nie tylko zaznaczona. Zastępuje
+to zdanie z ADR 0020 „tylko dla zaznaczonej pozycji”. Wcześniejsze decyzje zostają: tło animowane gra od razu, gdy jest dostępne
+(2026-12-14); statyczna i animowana to osobne wybory.
 
-- Co się rusza: okładka zaznaczonej gry (pulpit, lista i karuzela TV) oraz tło i logo tej gry w TV i na karcie gry. Reszta stoi. Start po
-  chwili bez przewijania; do tego czasu i przy braku animacji widać grafikę statyczną, bez pustego miejsca i bez migania.
-- Skąd: najpierw animacja wybrana przez gracza. Bez wyboru samo **tło** jest szukane w SteamGridDB, potem iiDB. Okładki i loga ruszają się
-  tylko po wyborze gracza.
-- Pobieranie: dopiero gdy gracz zatrzyma się na grze, nie dla całej biblioteki. Przygotowane pliki zostają na dysku w `data/images` z limitem
-  2 GB; najdawniej oglądane znikają pierwsze, wybrane przez gracza na końcu. Bez internetu grają te, które są na dysku.
-- Pauza: gdy działa gra albo okno programu jest nieaktywne. Dekodowanie nadal tylko w `es-imgdec`.
+- Co się rusza: wszystkie widoczne okładki z wybraną animacją (pulpit, karuzela TV, karta gry) oraz tło (TV i karta gry) i logo (TV)
+  zaznaczonej gry. Przy przewijaniu i poza ekranem stoją. Do czasu przygotowania i przy braku animacji widać grafikę statyczną.
+- Skąd: animacja wybrana przez gracza. Bez wyboru samo **tło** jest szukane w SteamGridDB, potem iiDB (gdy jest klucz); tło statyczne
+  wybrane ręcznie wyłącza to szukanie dla tej gry. Okładki i loga ruszają się tylko po wyborze gracza.
+- Pobieranie: dopiero dla gier, przy których gracz się zatrzymał, najwyżej dwie naraz. Przygotowane pliki w `data/images/ruch`, limit 2 GB;
+  najdawniej oglądane znikają pierwsze, wybrane przez gracza na końcu. Bez internetu grają te, które są na dysku. Pasek zadań pokazuje,
+  ile animacji jest w przygotowaniu.
+- Pauza (także pobierania): gdy działa gra albo okno programu jest nieaktywne. Dekodowanie nadal tylko w `es-imgdec`.
 - Ustawienia → Wygląd: „Animacje” włączone / wyłączone, domyślnie włączone; wyłączone także nie pobiera.
-- Pomiar przed scaleniem: pamięć i płynność przy przewijaniu 1000 gier z animacjami i bez.
-- Nie obejmuje: grafik platform w przeglądarce grafik (osobny krok) i animowania kilku okładek naraz.
+- Pomiar przed scaleniem: pamięć i procesor przy kilku animowanych okładkach naraz.
+- Nie obejmuje: grafik platform w przeglądarce grafik (osobny krok) i samodzielnego szukania animowanych okładek i logo.
 
 ### Plan: 7-16 — RetroAchievements (zaakceptowany 2026-12-24, po padach 6b-22, przed animacjami 7-12)
 
