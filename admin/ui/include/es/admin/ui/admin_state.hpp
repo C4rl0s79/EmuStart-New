@@ -74,8 +74,9 @@ class AdminState : public QObject {
     Q_PROPERTY(QString currentLogo READ currentLogo NOTIFY currentLogoChanged)
     // Ostatni utworzony kod (code, link, expiresAt) do pokazania raz.
     Q_PROPERTY(QVariantMap newCode READ newCode NOTIFY newCodeChanged)
-    Q_PROPERTY(QVariantList web READ web NOTIFY webChanged)         // zaproszenia i połączenia Google
-    Q_PROPERTY(QVariantMap webInfo READ webInfo NOTIFY webChanged)  // googleReady, redirectUri
+    Q_PROPERTY(QVariantList web READ web NOTIFY webChanged)          // zaproszenia i połączenia Google
+    Q_PROPERTY(QVariantMap listen READ listen NOTIFY listenChanged)  // address, port, localOnly, addresses
+    Q_PROPERTY(QVariantMap webInfo READ webInfo NOTIFY webChanged)   // googleReady, redirectUri
     Q_PROPERTY(QVariantMap newInvite READ newInvite NOTIFY newInviteChanged)
 
 public:
@@ -106,6 +107,7 @@ public:
     [[nodiscard]] QVariantMap backupInfo() const { return backup_info_; }
     [[nodiscard]] QVariantMap newCode() const { return new_code_; }
     [[nodiscard]] QVariantList web() const { return web_rows_; }
+    [[nodiscard]] QVariantMap listen() const { return listen_; }
     [[nodiscard]] QVariantMap webInfo() const { return web_; }
     [[nodiscard]] QVariantMap newInvite() const { return new_invite_; }
     [[nodiscard]] QVariantMap gog() const { return gog_; }
@@ -174,6 +176,7 @@ public:
     Q_INVOKABLE void deleteSecret(const QString& name);
     Q_INVOKABLE void importGoogleJson(const QUrl& file);  // zapis danych OAuth i zniszczenie pliku
     Q_INVOKABLE void reloadServer();
+    Q_INVOKABLE void saveListen(const QString& address, int port);
     Q_INVOKABLE void restartServer();
     Q_INVOKABLE void setAutoDownload(int mode);
     // `download`, `check`, `repair`, `delete` dla gry z sekcji „Gry GOG”.
@@ -213,6 +216,7 @@ signals:
     void biosChanged();
     void backupChanged();
     void newCodeChanged();
+    void listenChanged();
     void webChanged();
     void newInviteChanged();
     void gogChanged();
@@ -245,7 +249,7 @@ private:
     QVariantList web_rows_;
     QVariantList requests_, users_, codes_, devices_, jobs_, settings_, roots_, goggames_, gogextras_,
         emulators_, bios_, backup_;
-    QVariantMap backup_info_;
+    QVariantMap backup_info_, listen_;
     QString bios_folder_;
     QVariantMap new_code_;
     QVariantMap secrets_;

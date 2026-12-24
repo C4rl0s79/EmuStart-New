@@ -3148,6 +3148,42 @@ ParseResult<AdminUserPatch> parse_admin_user_patch(std::string_view body) noexce
     });
 }
 
+namespace {
+
+// Kształt adresu IP; poprawność sprawdza konfiguracja serwera (`parse_config`).
+bool valid_ip_text(std::string_view s) noexcept {
+    return !s.empty() && s.size() <= 64 && std::ranges::all_of(s, [](char c) {
+        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') || c == '.' ||
+               c == ':';
+    });
+}
+
+}  // namespace
+
+ParseResult<ServerListen> parse_server_listen(std::string_view body) noexcept {
+    return parse_dto<ServerListen>(body, kMaxResponseBody, [](const json::value& v) {
+        Scope o(v, "", {"address", "port", "local_only", "addresses"});
+        ServerListen out;
+        out.address = o->str("address", valid_ip_text, "address");
+        out.port = o->small_int("port", 1, 65535);
+        out.local_only = o->boolean("local_only");
+        out.addresses = read_unique_strings(o->child("addresses"), "/addresses", 64, valid_ip_text);
+        o.done();
+        return out;
+    });
+}
+
+ParseResult<ServerListenChange> parse_server_listen_change(std::string_view body) noexcept {
+    return parse_dto<ServerListenChange>(body, 1024, [](const json::value& v) {
+        Scope o(v, "", {"address", "port"});
+        ServerListenChange out;
+        out.address = o->str("address", valid_ip_text, "address");
+        out.port = o->small_int("port", 1, 65535);
+        o.done();
+        return out;
+    });
+}
+
 ParseResult<WebAdminState> parse_web_admin_state(std::string_view body) noexcept {
     return parse_dto<WebAdminState>(body, kMaxResponseBody, [](const json::value& v) {
         Scope o(v, "", {"google_ready", "redirect_uri", "invites", "links"});
@@ -3410,6 +3446,17 @@ std::string to_json(const AdminUserPatch& v) {
         o["disabled"] = *v.disabled;
     }
     return dump(o);
+}
+
+std::string to_json(const ServerListen& v) {
+    return dump(json::object{{"address", v.address},
+                             {"port", v.port},
+                             {"local_only", v.local_only},
+                             {"addresses", json::array(v.addresses.begin(), v.addresses.end())}});
+}
+
+std::string to_json(const ServerListenChange& v) {
+    return dump(json::object{{"address", v.address}, {"port", v.port}});
 }
 
 std::string to_json(const WebAdminState& v) {

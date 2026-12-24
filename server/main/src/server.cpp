@@ -48,8 +48,12 @@
 #include "es/srv/infra/media_store.hpp"
 #include "es/srv/infra/migrations.hpp"
 #include "es/srv/infra/secret_store.hpp"
+#include "es/storage/atomic_file.hpp"
 
+#include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/address.hpp>
+#include <boost/asio/ip/host_name.hpp>
+#include <boost/asio/ip/tcp.hpp>
 
 #include <array>
 #include <atomic>
@@ -172,6 +176,25 @@ std::vector<std::string> hosts_of(const ServerConfig& cfg) {
         hosts.push_back(cfg.tunnel_host);
     }
     return hosts;
+}
+
+// Adresy IPv4 tego komputera (LAN, VPN) do wyboru w panelu; bez adresów 169.254 (karta bez sieci).
+std::vector<std::string> local_addresses() {
+    std::vector<std::string> out{"127.0.0.1"};
+    boost::asio::io_context io;
+    boost::asio::ip::tcp::resolver resolver(io);
+    boost::system::error_code ec;
+    const std::string name = boost::asio::ip::host_name(ec);
+    if (ec) {
+        return out;
+    }
+    for (const auto& r : resolver.resolve(boost::asio::ip::tcp::v4(), name, "", ec)) {
+        std::string a = r.endpoint().address().to_string();
+        if (!a.starts_with("169.254.") && std::ranges::find(out, a) == out.end() && out.size() < 32) {
+            out.push_back(std::move(a));
+        }
+    }
+    return out;
 }
 
 http::Listener listener_of(const ListenAddress& a, api::NetworkZone zone) {
@@ -349,6 +372,69 @@ struct Server::Impl {
             }
         };
         return o;
+    }
+
+    // Przełączenie nasłuchów w działającym serwerze (panel). Gdy nowe nie wstają, wracają poprzednie.
+    std::expected<void, std::string> relisten(const ServerConfig& next) {
+        const ServerConfig previous = active;
+        if (server) {
+            // `stop` czeka na wątki, a te mogą czekać na blokadę bazy trzymaną przez to żądanie.
+            app::DbLock::unlocked([this] { server->stop(); });
+            server.reset();
+        }
+        auto started = http::TlsServer::start(listen_options(next), *dispatcher, *hub);
+        if (started) {
+            server = std::move(*started);
+            return {};
+        }
+        std::string why = "nasłuch: " + started.error();
+        auto back = http::TlsServer::start(listen_options(previous), *dispatcher, *hub);
+        if (!back) {
+            return std::unexpected(why + "; poprzedni adres też nie działa: " + back.error());
+        }
+        server = std::move(*back);
+        return std::unexpected(why + ". Serwer dalej działa pod poprzednim adresem.");
+    }
+
+    api::ServerListen listen_info() {
+        api::ServerListen out;
+        const ListenAddress& first = active.private_listeners.front();
+        out.address = first.address;
+        out.port = server ? server->bound().front().port() : first.port;
+        out.local_only = !active.public_listener &&
+                         std::ranges::all_of(active.private_listeners, [](const ListenAddress& l) {
+                             return boost::asio::ip::make_address(l.address).is_loopback();
+                         });
+        out.addresses = local_addresses();
+        if (std::ranges::find(out.addresses, out.address) == out.addresses.end()) {
+            out.addresses.push_back(out.address);
+        }
+        return out;
+    }
+
+    // Najpierw nasłuch, potem plik: przerwanie w trakcie zostawia działającą, starą konfigurację na dysku.
+    std::expected<void, std::string> set_listen(const std::filesystem::path& file,
+                                                const api::ServerListenChange& change) {
+        const auto text = read_config_text(file);
+        if (!text) {
+            return std::unexpected(text.error());
+        }
+        const auto next =
+            with_private_address(*text, {change.address, static_cast<std::uint16_t>(change.port)});
+        if (!next) {
+            return std::unexpected(next.error());
+        }
+        const ServerConfig previous = active;
+        if (auto r = relisten(parse_config(*next).value()); !r) {
+            return r;
+        }
+        const auto* bytes = reinterpret_cast<const std::uint8_t*>(next->data());
+        if (storage::write_file_atomic(file, {bytes, next->size()}) != storage::AtomicWrite::ok) {
+            auto back = relisten(previous);
+            return std::unexpected("nie można zapisać pliku konfiguracji" +
+                                   (back ? std::string{} : "; " + back.error()));
+        }
+        return {};
     }
 
     Impl(const ServerConfig& cfg, const ServerOptions& opt, infra::Database database, infra::SecretStore sec,
@@ -1019,21 +1105,20 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
                 if (!loaded) {
                     return std::unexpected(loaded.error());
                 }
-                if (raw->server) {
-                    // `stop` czeka na wątki, a te mogą czekać na blokadę bazy trzymaną przez to żądanie.
-                    app::DbLock::unlocked([raw] { raw->server->stop(); });
-                    raw->server.reset();
+                if (auto r = raw->relisten(*loaded); !r) {
+                    return std::unexpected(r.error());
                 }
-                auto restarted =
-                    http::TlsServer::start(raw->listen_options(*loaded), *raw->dispatcher, *raw->hub);
-                if (!restarted) {
-                    return std::unexpected("nasłuch: " + restarted.error());
-                }
-                raw->server = std::move(*restarted);
                 return "Przeładowano konfigurację (nasłuchów: " +
                        std::to_string(raw->server->bound().size()) + ")";
             },
             options.on_restart_requested);
+        if (!options.config_path.empty()) {
+            impl->admin_dispatcher->set_listen_control(
+                [raw] { return raw->listen_info(); },
+                [raw, file = options.config_path](const api::ServerListenChange& c) {
+                    return raw->set_listen(file, c);
+                });
+        }
         admin_ipc::ServerOptions po;
         po.pipe_name = *options.admin_pipe;
         po.console_session = options.admin_console_session;

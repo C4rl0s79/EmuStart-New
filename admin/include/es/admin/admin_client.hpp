@@ -83,6 +83,8 @@ public:
                                                                     std::string path);
     [[nodiscard]] AdminResult<void> delete_library_root(std::int64_t root_id);
     [[nodiscard]] AdminResult<std::string> reload_server();
+    [[nodiscard]] AdminResult<api::ServerListen> server_listen();
+    [[nodiscard]] AdminResult<api::ServerListen> set_server_listen(const api::ServerListenChange& change);
     [[nodiscard]] AdminResult<void> restart_server();
     // Weryfikacja magazynu GOG w tle (5b-4a); 404 = brak magazynu GOG.
     [[nodiscard]] AdminResult<api::GogVerifyStatus> gog_verify_status();

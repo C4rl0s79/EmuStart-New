@@ -1529,6 +1529,23 @@ Response AdminDispatcher::handle(const Request& req, std::string_view actor) {
         return json_response(bhttp::status::ok,
                              boost::json::serialize(boost::json::object{{"message", *res}}));
     }
+    if (listen_ && is(bhttp::verb::get, {"server", "listen"})) {
+        return json_response(bhttp::status::ok, api::to_json(listen_()));
+    }
+    if (set_listen_ && is(bhttp::verb::put, {"server", "listen"})) {
+        if (auto bad = body_ok(1024)) {
+            return std::move(*bad);
+        }
+        const auto body = api::parse_server_listen_change(req.body());
+        if (!body) {
+            return from_parse(body);
+        }
+        if (auto r = set_listen_(*body); !r) {
+            return problem(ErrorCode::validation_failed, r.error());
+        }
+        const auto logged = admin_->listen_changed(actor);
+        return logged ? json_response(bhttp::status::ok, api::to_json(listen_())) : problem(logged.error());
+    }
     if (is(bhttp::verb::post, {"server", "restart"})) {
         if (!on_restart_) {
             return problem(ErrorCode::not_found);

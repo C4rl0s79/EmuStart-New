@@ -9,6 +9,7 @@ es_add_library(es_srv_main
   PUBLIC_LINK
     es::srv_admin_ipc
     es::srv_http
+    es::storage
     Boost::json
   TEST_SOURCES
     tests/test_config.cpp

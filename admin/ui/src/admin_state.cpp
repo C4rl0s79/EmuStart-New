@@ -220,6 +220,17 @@ public:
                                 {"progress", progress_text(x.progress_done, x.progress_total)}});
             }
         } else if (section == QStringLiteral("settings")) {
+            const auto l = client_->server_listen();
+            if (!report(l))
+                return;
+            QVariantList addresses;
+            for (const auto& a : l->addresses) {
+                addresses.push_back(qs(a));
+            }
+            emit section_loaded(QStringLiteral("listen"), {QVariantMap{{"address", qs(l->address)},
+                                                                       {"port", l->port},
+                                                                       {"localOnly", l->local_only},
+                                                                       {"addresses", addresses}}});
             auto r = client_->settings();
             if (!report(r))
                 return;
@@ -1107,6 +1118,9 @@ void AdminState::applySection(const QString& name, const QVariantList& items) {
     } else if (name == QStringLiteral("backup")) {
         backup_ = items;
         emit backupChanged();
+    } else if (name == QStringLiteral("listen")) {
+        listen_ = items.value(0).toMap();
+        emit listenChanged();
     } else if (name == QStringLiteral("backupinfo")) {
         backup_info_ = items.value(0).toMap();
         emit backupChanged();
@@ -1421,6 +1435,14 @@ void AdminState::reloadServer() {
             emit c->failed(qs(*r), false);
         },
         QStringLiteral("reloadServer"));
+}
+
+void AdminState::saveListen(const QString& address, int port) {
+    post(
+        [c = core_, change = api::ServerListenChange{utf8(address), port}] {
+            c->act(c->client_->set_server_listen(change), {"settings"});
+        },
+        QStringLiteral("saveListen:%1:%2").arg(address).arg(port));
 }
 
 void AdminState::restartServer() {

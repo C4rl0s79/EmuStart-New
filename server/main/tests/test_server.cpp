@@ -316,3 +316,57 @@ TEST_CASE("Serwer: panel lokalny przez named pipe tworzy pierwsze konto administ
     ipc::Request unknown{bhttp::verb::get, "/api/v1/admin/nieznane", 11};
     CHECK(client->send(unknown).value().result() == bhttp::status::not_found);
 }
+
+TEST_CASE("Serwer 7-15: zmiana portu z panelu dziala od razu, zajety port zostawia stary nasluch",
+          "[fast][server]") {
+    namespace ipc = es::srv::admin_ipc;
+    const Dir dir;
+    std::filesystem::create_directories(dir.path);
+    const auto free_port = [] {
+        asio::io_context io;
+        return asio::ip::tcp::acceptor(io, {asio::ip::make_address("127.0.0.1"), 0}).local_endpoint().port();
+    };
+    const std::string first = std::to_string(free_port());
+    const auto file = dir.path / "es-server.json";
+    {
+        std::ofstream(file) << R"({"data_dir":")" << dir.path.generic_string()
+                            << R"(","hosts":["127.0.0.1"],"private":[{"address":"127.0.0.1","port":)" << first
+                            << "}]}";
+    }
+    ServerOptions o = fast();
+    o.config_path = file;
+    o.admin_pipe = LR"(\\.\pipe\es-server-admin-test-)" + std::to_wstring(std::random_device{}());
+    o.admin_console_session = ipc::current_process_session;
+    auto s = Server::start(load_config(file).value(), o);
+    REQUIRE(s.has_value());
+    auto client =
+        ipc::PipeClient::connect(*o.admin_pipe, ipc::current_process_image(), std::chrono::seconds(5));
+    REQUIRE(client.has_value());
+    const auto put = [&](std::uint16_t port) {
+        ipc::Request r{bhttp::verb::put, "/api/v1/admin/server/listen", 11};
+        r.set(bhttp::field::content_type, "application/json");
+        r.body() = R"({"address":"127.0.0.1","port":)" + std::to_string(port) + "}";
+        r.prepare_payload();
+        return client->send(r).value();
+    };
+
+    asio::io_context io;
+    asio::ip::tcp::acceptor busy(io);
+    busy.open(asio::ip::tcp::v4());
+    busy.set_option(asio::detail::socket_option::boolean<SOL_SOCKET, SO_EXCLUSIVEADDRUSE>(true));
+    busy.bind({asio::ip::make_address("127.0.0.1"), 0});
+    busy.listen();
+    CHECK(put(busy.local_endpoint().port()).result() == bhttp::status::unprocessable_entity);
+    CHECK(std::to_string(load_config(file).value().private_listeners.front().port) == first);
+    CHECK_FALSE(get_info({asio::ip::make_address("127.0.0.1"), static_cast<std::uint16_t>(std::stoi(first))})
+                    .empty());
+
+    const std::uint16_t next = free_port();
+    const auto ok = put(next);
+    REQUIRE(ok.result() == bhttp::status::ok);
+    const auto info = es::api::parse_server_listen(ok.body()).value();
+    CHECK(info.port == next);
+    CHECK(info.local_only);
+    CHECK_FALSE(get_info({asio::ip::make_address("127.0.0.1"), next}).empty());
+    CHECK(load_config(file).value().private_listeners.front().port == next);
+}

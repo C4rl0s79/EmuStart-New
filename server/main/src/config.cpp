@@ -186,7 +186,7 @@ std::expected<ServerConfig, std::string> parse_config(std::string_view text) {
     }
 }
 
-std::expected<ServerConfig, std::string> load_config(const std::filesystem::path& file) {
+std::expected<std::string, std::string> read_config_text(const std::filesystem::path& file) {
     std::ifstream in(file, std::ios::binary);
     if (!in) {
         return std::unexpected("nie można otworzyć pliku konfiguracji " + common::utf8_of(file));
@@ -196,7 +196,55 @@ std::expected<ServerConfig, std::string> load_config(const std::filesystem::path
     if (buf.str().size() > std::size_t{64} * 1024U) {
         return std::unexpected("plik konfiguracji większy niż 64 KiB");
     }
-    return parse_config(buf.str());
+    return buf.str();
+}
+
+std::expected<ServerConfig, std::string> load_config(const std::filesystem::path& file) {
+    const auto text = read_config_text(file);
+    if (!text) {
+        return std::unexpected(text.error());
+    }
+    return parse_config(*text);
+}
+
+std::expected<std::string, std::string> with_private_address(std::string_view text,
+                                                             const ListenAddress& next) {
+    const auto old = parse_config(text);
+    if (!old) {
+        return std::unexpected(old.error());
+    }
+    if (text.starts_with("\xEF\xBB\xBF")) {
+        text.remove_prefix(3);
+    }
+    json::value doc = json::parse(text);  // poprawność sprawdził już `parse_config`
+    json::object& o = doc.as_object();
+    o["private"].as_array().front() = json::object{{"address", next.address}, {"port", next.port}};
+    const std::string& was = old->private_listeners.front().address;
+    const auto loopback = [](const std::string& h) {
+        return h == "localhost" || h == "::1" || h.starts_with("127.");
+    };
+    const bool still_used =
+        std::ranges::any_of(old->private_listeners.begin() + 1, old->private_listeners.end(),
+                            [&](const ListenAddress& l) { return l.address == was; });
+    const bool first = old->hosts.front() == was || loopback(old->hosts.front());
+    json::array hosts;
+    if (first) {
+        hosts.emplace_back(next.address);
+    }
+    for (const std::string& h : old->hosts) {
+        if (h != next.address && (h != was || loopback(h) || still_used)) {
+            hosts.emplace_back(h);
+        }
+    }
+    if (!first) {
+        hosts.emplace_back(next.address);
+    }
+    o["hosts"] = std::move(hosts);
+    std::string out = json::serialize(doc) + "\n";
+    if (const auto check = parse_config(out); !check) {
+        return std::unexpected(check.error());
+    }
+    return out;
 }
 
 std::expected<ServerConfig, std::string> load_or_init_config(const std::filesystem::path& file) {

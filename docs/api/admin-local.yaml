@@ -200,6 +200,44 @@ paths:
         '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
         '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
 
+  /admin/server/listen:
+    get:
+      operationId: adminGetServerListen
+      tags: [admin-settings]
+      summary: Adres i port pierwszego nasłuchu prywatnego oraz adresy tego komputera
+      x-es-requires: {auth: local}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/ServerListen'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+    put:
+      operationId: adminPutServerListen
+      tags: [admin-settings]
+      summary: Zmiana adresu i portu; serwer przełącza się od razu
+      description: >-
+        Zmienia w `es-server.json` tylko `private[0]` i `hosts`. Gdy nowy adres nie działa, wraca poprzedni nasłuch,
+        a plik zostaje bez zmian (422 z przyczyną). Nasłuch publiczny tylko w pliku (ADR 0007). Wpis
+        `server.listen` w `audit_log`.
+      x-es-requires: {auth: local}
+      x-es-max-body: 1024
+      x-es-errors: [bad_request, not_found, validation_failed]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: 'openapi.yaml#/components/schemas/ServerListenChange'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/ServerListen'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+
   /admin/web:
     get:
       operationId: adminGetWeb

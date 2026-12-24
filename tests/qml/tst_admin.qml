@@ -551,6 +551,30 @@ TestCase {
         win.section = 0
     }
 
+    function test_listen_address() {
+        for (var i = 0; i < win.sections.length; ++i) if (win.sections[i].key === "settings") win.section = i
+        AdminState.setSection("listen", [{address: "127.0.0.1", port: 8443, localOnly: true, addresses: ["127.0.0.1", "192.168.1.10"]}])
+        verify(findChild(win.contentItem, "listenNow").text.indexOf("tylko na tym komputerze") > 0)
+        var save = findChild(win.contentItem, "listenSave")
+        verify(!save.visible)  // nic się nie zmieniło
+        findChild(win.contentItem, "listen_192.168.1.10").activated()
+        verify(save.visible)
+        save.activated()
+        verify(AdminState.lastAction.indexOf("saveListen") < 0)  // najpierw ostrzeżenie
+        verify(findChild(win.contentItem, "listenWarning").visible)
+        findChild(win.contentItem, "listenPort").text = "99999"
+        verify(!save.visible)
+        findChild(win.contentItem, "listenPort").text = "9443"
+        save.activated()
+        if (Samples.shotDir() !== "") grabImage(win.contentItem).save(Samples.shotDir() + "/panel_adres.png")
+        save.activated()
+        compare(AdminState.lastAction, "saveListen:192.168.1.10:9443")
+        AdminState.setSection("listen", [{address: "192.168.1.10", port: 9443, localOnly: false, addresses: ["127.0.0.1", "192.168.1.10"]}])
+        verify(!save.visible)
+        AdminState.setSection("listen", [{}])
+        win.section = 0
+    }
+
     function test_web_section() {
         for (var i = 0; i < win.sections.length; ++i) if (win.sections[i].key === "web") win.section = i
         AdminState.setSection("web", [

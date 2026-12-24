@@ -44,6 +44,14 @@ public:
         on_restart_ = std::move(on_restart);
     }
 
+    // Bez wywołania: `/admin/server/listen` zwraca 404.
+    void set_listen_control(
+        std::function<api::ServerListen()> get,
+        std::function<std::expected<void, std::string>(const api::ServerListenChange&)> set) noexcept {
+        listen_ = std::move(get);
+        set_listen_ = std::move(set);
+    }
+
     [[nodiscard]] boost::beast::http::response<boost::beast::http::string_body> handle(
         const boost::beast::http::request<boost::beast::http::string_body>& req, std::string_view actor);
 
@@ -57,6 +65,8 @@ private:
     WebPortal* portal_ = nullptr;
     std::function<std::expected<std::string, std::string>()> on_reload_;
     std::function<void()> on_restart_;
+    std::function<api::ServerListen()> listen_;
+    std::function<std::expected<void, std::string>(const api::ServerListenChange&)> set_listen_;
 };
 
 }  // namespace es::srv::http
