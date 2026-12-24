@@ -138,6 +138,7 @@ private:
     std::vector<std::chrono::steady_clock::time_point> free_at_;  // dostawca przyjmie następne zapytanie
     // Na końcu: niszczone pierwsze, a zapytania w toku korzystają z `options_`.
     std::list<Job> asking_;
+    std::vector<std::list<Job>> waiting_;  // dla każdego dostawcy: gry czekające, aż przyjmie zapytanie
     std::list<Download> downloads_;
 };
 

@@ -12,6 +12,8 @@ odmowa wstrzymywała też pozostałe serwisy.
 
 - iiDB: najwyżej jedno zapytanie na sekundę, więc bez stałych odmów.
 - Po „za dużo zapytań” czeka tylko ten serwis, przez podany przez niego czas; gry, które go nie potrzebują, idą dalej.
+- Gra czekająca na zajęty serwis odchodzi na bok i nie wstrzymuje następnych. Bez tego całą kolejkę prowadził najwolniejszy
+  serwis (ok. 45 gier na minutę), choć prawie wszystkie grafiki dają pozostałe. Pierwszeństwo serwisów bez zmian.
 - Analiza kodu: czas pliku zapisu czytany jedną wspólną funkcją (fałszywy alarm analizatora o `last_write_time`).
 
 Zakres systemowy: reguła w `ArtSync`, wspólna dla wszystkich serwisów; odstęp jest cechą serwisu.
