@@ -28,6 +28,7 @@ public:
 
 signals:
     void padsChanged(const QVariantList& pads);  // podłączone pady: `id`, `name`
+    void padUsed(const QString& kind);           // `xbox`, `ps` albo `nintendo`
 
 private:
     void poll();

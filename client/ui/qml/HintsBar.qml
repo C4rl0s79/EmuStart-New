@@ -1,6 +1,7 @@
 import QtQuick
 
-// Pasek podpowiedzi pada dla bieżącego kontekstu: [{button: "A", label: "Szczegóły"}, ...].
+// Pasek podpowiedzi pada dla bieżącego kontekstu: [{button: "A", label: "Szczegóły"}, ...]. Nazwy przycisków jak na
+// padzie Xbox; `Input.padName` zamienia je na nazwy używanego pada.
 Row {
     id: bar
 
@@ -24,7 +25,7 @@ Row {
                 Text {
                     id: glyph
                     anchors.centerIn: parent
-                    text: modelData.button
+                    text: Input.padName(modelData.button)
                     color: Theme.primary
                     font.family: Theme.pixelFont
                     font.pixelSize: bar.s * 0.55

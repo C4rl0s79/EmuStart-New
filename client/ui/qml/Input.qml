@@ -5,6 +5,16 @@ import QtQuick
 // Esc/Backspace = B, PageUp/PageDown = LB/RB, F10/Menu = Start,
 // ZoomOut/ZoomIn albo −/+ = LT/RT, F2 = X, F3 = Y. Pad (GamepadInput) wysyła te same klawisze.
 QtObject {
+    // Podpowiedzi piszemy nazwami Xbox; ten sam przycisk (to samo miejsce) na padzie PlayStation i Nintendo.
+    readonly property var padNames: ({
+        ps: {A: "✕", B: "○", X: "□", Y: "△", LB: "L1", RB: "R1", LT: "L2", RT: "R2", START: "OPTIONS"},
+        nintendo: {A: "B", B: "A", X: "Y", Y: "X", LB: "L", RB: "R", LT: "ZL", RT: "ZR", START: "+"}
+    })
+    function padName(buttons) {
+        var names = padNames[AppState.padKind] || {}
+        return buttons.split(" ").map(function (b) { return names[b] || b }).join(" ")
+    }
+
     function action(event) {
         switch (event.key) {
         case Qt.Key_Up: return "up"

@@ -112,6 +112,25 @@ Item {
             compare(AppState.settings.regions, "Europe,World,USA,Japan")
         }
 
+        function test_hints_follow_pad_kind() {
+            compare(Input.padName("LB RB"), "LB RB")
+            AppState.padKind = "ps"
+            compare(Input.padName("LB RB"), "L1 R1")
+            compare(Input.padName("↕"), "↕")
+            if (Samples.shotDir() !== "") {
+                AppState.tv = true
+                host.width = 1920; host.height = 1080
+                var bar = createTemporaryQmlObject('import EmuStart; HintsBar { x: 80; y: 800; textSize: 30; hints: ["A", "B", "X", "Y", "LT RT", "START"].map(function (b) { return {button: b, label: b} }) }', host)
+                wait(300)
+                grabImage(host).save(Samples.shotDir() + "/podpowiedzi_ps.png")
+                host.width = 1280; host.height = 720
+            }
+            AppState.padKind = "nintendo"
+            compare(Input.padName("A"), "B")
+            compare(Input.padName("START"), "+")
+            AppState.padKind = "xbox"
+        }
+
         function test_pads_order() {
             AppState.setPads([])
             AppState.setSetting("pads.order", "")

@@ -15,7 +15,7 @@ FocusScope {
     readonly property string pickedNote: picked[pickedKey] === undefined ? ""
         : AppState.jobMessage !== "" ? AppState.jobMessage
         : (picked[pickedKey] === "" ? "Przywrócono domyślną grafikę." : "Wybrano grafikę.")
-          + (AppState.tv ? " LB / RB: następny rodzaj." : " Możesz od razu zmienić pozostałe.")
+          + (AppState.tv ? " " + Input.padName("LB / RB") + ": następny rodzaj." : " Możesz od razu zmienić pozostałe.")
 
     readonly property real u: AppState.tv ? height / 1080 : 1
     readonly property real size: AppState.tv ? Theme.tvText * u : 18

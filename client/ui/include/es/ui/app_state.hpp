@@ -56,6 +56,8 @@ class AppState : public QObject {
     Q_PROPERTY(QVariantMap settings READ settings NOTIFY settingsChanged)
     // Znane pady w kolejności graczy: `id`, `name`, `player` (0 = niepodłączony).
     Q_PROPERTY(QVariantList pads READ pads NOTIFY padsChanged)
+    // Rodzaj ostatnio używanego pada: `xbox`, `ps`, `nintendo`.
+    Q_PROPERTY(QString padKind MEMBER pad_kind_ NOTIFY padKindChanged)
     // Wszystkie systemy i sklepy biblioteki do wyboru widocznych (6b-18): key, label, games, shown.
     Q_PROPERTY(QVariantList artSources READ artSources NOTIFY artSourcesChanged)
     Q_PROPERTY(QVariantList systems READ systems NOTIFY systemsChanged)
@@ -178,6 +180,7 @@ signals:
     void jobChanged();
     void settingsChanged();
     void padsChanged();
+    void padKindChanged();
     void groupsChanged();
     void updatesSummaryChanged();
     void systemsChanged();
@@ -222,6 +225,7 @@ private:
     void mergePads();
     QVariantList pads_;
     QVariantList connected_pads_;
+    QString pad_kind_ = QStringLiteral("xbox");
     QString updates_summary_;
     QVariantList pending_devices_;
     QVariantList art_sources_;

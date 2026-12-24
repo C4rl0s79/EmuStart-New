@@ -53,6 +53,22 @@ std::optional<PadButton> button_of(Uint8 b) {
     }
 }
 
+QString kind_of(SDL_JoystickID id) {
+    switch (SDL_GetGamepadTypeForID(id)) {
+        case SDL_GAMEPAD_TYPE_PS3:
+        case SDL_GAMEPAD_TYPE_PS4:
+        case SDL_GAMEPAD_TYPE_PS5:
+            return QStringLiteral("ps");
+        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO:
+        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
+        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
+            return QStringLiteral("nintendo");
+        default:
+            return QStringLiteral("xbox");
+    }
+}
+
 bool is_xinput(SDL_JoystickID id) {
     const char* const path = SDL_GetGamepadPathForID(id);
     return path != nullptr && std::string_view(path).starts_with("XInput#");
@@ -234,6 +250,7 @@ void GamepadInput::poll() {
         switch (e.type) {
             case SDL_EVENT_GAMEPAD_ADDED:
                 changed = true;
+                emit padUsed(kind_of(e.gdevice.which));  // właśnie podłączony
                 (void)SDL_OpenGamepad(e.gdevice.which);  // zamykany przy usunięciu albo SDL_QuitSubSystem
                 break;
             case SDL_EVENT_GAMEPAD_REMOVED:
@@ -247,6 +264,9 @@ void GamepadInput::poll() {
             case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
             case SDL_EVENT_GAMEPAD_BUTTON_UP:
                 buttons = true;
+                if (e.gbutton.down) {
+                    emit padUsed(kind_of(e.gbutton.which));
+                }
                 if (const auto b = button_of(e.gbutton.button)) {
                     const auto a = action_of(*b);
                     if (a && !direction(*a, e.gbutton.down) && e.gbutton.down) {
