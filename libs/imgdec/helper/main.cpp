@@ -654,8 +654,13 @@ public:
         const std::size_t dst = static_cast<std::size_t>(w) * h * 4;
         const std::size_t fit = kThreadMemory / ((src * 2) + (dst * 6));  // kopia klatki, płótna kodera
         const int threads = std::clamp(static_cast<int>(std::min<std::size_t>(fit, 64)), 1, core_count());
-        for (int i = 0; i < threads; ++i) {
-            threads_.emplace_back([this] { work(); });
+        try {
+            for (int i = 0; i < threads; ++i) {
+                threads_.emplace_back([this] { work(); });
+            }
+        } catch (...) {
+            stop();  // bez tego już uruchomione wątki czekałyby bez końca
+            throw;
         }
     }
     ParallelEncoder(const ParallelEncoder&) = delete;

@@ -188,7 +188,8 @@ int run(const std::vector<std::filesystem::path>& args) {
     es::srv::main::LogTee server_log(std::cerr, cfg->data_dir / "logs");
     std::optional<es::common::diag::Session> diagnostics;  // 7-18: plik obok programu włącza pomiary
     if (std::error_code ec; std::filesystem::exists(self_exe_path().parent_path() / "diagnostyka.txt", ec)) {
-        diagnostics.emplace([&server_log](std::string_view s) { server_log.note(s); });
+        // Osobny plik: log serwera nie ma limitu rozmiaru, a zapytania przysyła też internet.
+        diagnostics.emplace(es::common::diag::file_sink(cfg->data_dir / "logs" / "diagnostyka.log"));
         es::common::diag::line("diagnostyka włączona");
     }
     std::atomic<bool> restart_requested{false};
