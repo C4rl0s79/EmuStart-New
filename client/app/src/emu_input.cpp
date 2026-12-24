@@ -625,6 +625,9 @@ std::map<std::string, std::string> retroarch_pads(const fs::path& emu_dir,
     for (fs::directory_iterator it(emu_dir / "autoconfig" / "dinput", ec), end; !ec && it != end;
          it.increment(ec)) {
         auto values = read_flat_config(it->path());
+        for (auto& [key, value] : values) {
+            std::erase(value, '"');
+        }
         if (values["input_vendor_id"] == std::to_string(pads.front().vendor) &&
             values["input_product_id"] == std::to_string(pads.front().product)) {
             profile = std::move(values);
