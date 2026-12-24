@@ -251,6 +251,8 @@ struct TlsServer::Impl {
         for (;;) {
             bhttp::request_parser<bhttp::string_body> parser;
             parser.header_limit(static_cast<std::uint32_t>(options.max_header_bytes));
+            // Domyślny 1 MiB odrzuca żądanie już przy nagłówku; właściwy limit trasy jest ustawiany niżej.
+            parser.body_limit(boost::none);
             beast::get_lowest_layer(stream).expires_after(options.idle_timeout);
             auto [h_ec, h_n] = co_await bhttp::async_read_header(stream, buffer, parser, kTuple);
             if (h_ec == bhttp::error::header_limit) {
