@@ -5,6 +5,29 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-25 — brakujące serie w całej bibliotece (przyjęte 2026-12-24)
+
+Zgłoszenie użytkownika 2026-12-24: w seriach brakuje gier, zauważone przy automatach.
+
+Zakres systemowy: wszystkie systemy i cała biblioteka (36 661 gier). Sprawdzono dotąd 23 500: serię ma 8 596 (37%).
+
+Pomiar, gdzie giną gry (23 100 sprawdzonych): 26% nierozpoznanych w IGDB, 30% rozpoznanych, ale bez serii w IGDB,
+7% tylko z marką. Kolejka idzie alfabetycznie; brakuje jeszcze gier od O do Z.
+
+- Tytuł z dwiema nazwami („A / B”, 93 gry) szuka w IGDB każdej nazwy osobno. Dziś szuka całości i prawie nigdy nie
+  trafia. To samo dotyczy doboru grafik: SteamGridDB, iiDB i IGDB nie znalazły żadnej z 8 sprawdzonych takich gier.
+  Zapamiętane „nie znaleziono” dla tych tytułów są kasowane.
+- Gra bez serii dostaje ją od innych gier w bibliotece, w tej kolejności:
+  1. ten sam tytuł na innym systemie (trafność 99,1%),
+  2. ten sam początek tytułu co co najmniej dwie różne gry ze wspólną serią (98,0%),
+  3. początek tytułu równy nazwie znanej serii (92,9%).
+  Trafność zmierzona na grach o znanej serii. Razem 96,5%, serię zyskuje 1 449 gier.
+- Reguły liczy klient przy budowaniu listy. Wynik nie trafia do bazy ani na serwer; wybór gracza ma pierwszeństwo.
+- Bez list tytułów w kodzie.
+- Bez zmian: rozpoznawanie kolekcji, ręczne serie, zasada „jeden tytuł na kilku platformach to nie seria”.
+- Poza zakresem: 721 rodzin (2 306 gier) z numerem albo podtytułem, których IGDB nie zna jako serii. Tu trafności nie da się zmierzyć.
+
+
 ### Plan: 7-24 — mniejsze litery w TV, strona gry bez pustych miejsc, procesor serwera
 
 Zgłoszenia użytkownika 2026-12-24: litery w TV za duże (na 16:9 też), puste miejsce nad tytułem gry, za szerokie marginesy
