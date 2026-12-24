@@ -80,6 +80,8 @@ zastępczym tłem w widoku. Brak logo = sformatowany tytuł.
 | Animowane | SteamGridDB, iiDB, potem statyczna |
 | Metadane retro | LaunchBox, iiDB, IGDB |
 
+Automatyczne szukanie pyta iiDB na końcu, po wszystkich pozostałych (decyzja użytkownika 2026-12-24, 7-37): serwis przyjmuje ok. 60 zapytań na minutę. Tabela obowiązuje w przeglądarce grafik.
+
 Gry GOG/PC: grafika i opis sklepu zostają, dopóki użytkownik nie wybierze innych. Wyjątek (decyzja 2026-12-23): logo gry GOG pochodzi domyślnie ze SteamGridDB, gdy gracz ma klucz; logo sklepu zostaje, gdy dostawca go nie ma. Pewność dopasowania gry jest ważniejsza od kolejności
 dostawców: wynik poniżej progu nie jest wybierany automatycznie, tylko pokazywany do wyboru.
 

@@ -36,6 +36,7 @@ struct Rig {
     unsigned file_status = 200;
     std::optional<app::ArtFail> fail;
     bool second_provider = false;  // zna obie gry, nie zna limitów
+    bool second_slow = false;      // ma te same grafiki co pierwszy, ale z odstępem
 
     Rig() {
         es::db::Database sdb = open_server_db(f);
@@ -86,6 +87,10 @@ struct Rig {
                     ++identified;
                     return std::expected<std::optional<std::string>, app::ArtFail>(std::nullopt);
                 };
+                if (second_slow) {
+                    other.interval = std::chrono::milliseconds(1);
+                    other.identify = p.identify;
+                }
                 o.providers.push_back(std::move(other));
             }
             o.providers.push_back(std::move(p));
@@ -270,6 +275,18 @@ TEST_CASE("7-36: limit jednego serwisu nie zatrzymuje drugiego", "[fast][client]
     r.fail.reset();
     CHECK(drain(sync).done);
     CHECK(sync.position() == sync.total());
+}
+
+TEST_CASE("7-37: wolny serwis pytany po szybkich", "[fast][client][media]") {
+    Rig r;
+    auto db = r.client("a.sqlite");
+    r.second_provider = r.second_slow = true;  // wolny jest pierwszy na liście
+    auto sync = r.sync(db);
+    REQUIRE(sync.begin().value());
+    CHECK(drain(sync).done);
+    CHECK(db.query_text("SELECT group_concat(DISTINCT provider) FROM art_choice").value() == "steamgriddb");
+    CHECK(db.query_text("SELECT count(DISTINCT provider) FROM art_search").value() ==
+          "2");  // o brakujące pyta też wolny
 }
 
 TEST_CASE("7-5: reczny wybor wygrywa z automatycznym", "[fast][client][media]") {

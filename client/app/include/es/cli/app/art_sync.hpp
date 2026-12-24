@@ -33,7 +33,7 @@ public:
     using Decode = std::function<imgdec::MediaResult<imgdec::ReencodedImage>(std::span<const std::uint8_t>,
                                                                              const imgdec::DecodeRequest&)>;
     struct Options {
-        std::vector<ArtProviderClient> providers;  // kolejność = pierwszeństwo
+        std::vector<ArtProviderClient> providers;  // kolejność = pierwszeństwo; z `interval` na końcu
         ArtSend download;                          // pliki; bez kluczy
         Decode decode;
         std::function<std::int64_t()> now;  // ms UTC

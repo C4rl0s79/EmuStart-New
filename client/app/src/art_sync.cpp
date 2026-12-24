@@ -189,6 +189,8 @@ ClientResult<void> ArtSync::push() {
 ClientResult<bool> ArtSync::begin() {
     queue_.clear();
     asking_.clear();
+    // 7-37: gra nie czeka na wolnego dostawcę, zanim zapyta szybkich.
+    std::ranges::stable_partition(options_.providers, [](const auto& p) { return p.interval.count() == 0; });
     waiting_ = std::vector<std::list<Job>>(options_.providers.size());
     downloads_.clear();
     at_ = finished_ = downloaded_ = files_ = files_total_ = 0;
