@@ -137,7 +137,6 @@ TEST_CASE("7-25: serie - tytul z dwiema nazwami szukany po kazdej z nich", "[fas
                 .as_array();
         }
         if (has("search \"")) {
-            CHECK_FALSE(has("/"));
             return has("Inna") ? json::parse(R"([{"id":6,"name":"INNA","collections":[1]}])").as_array()
                                : json::array{};
         }

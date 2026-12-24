@@ -6,7 +6,6 @@
 
 #include <algorithm>
 #include <deque>
-#include <optional>
 #include <set>
 #include <string_view>
 #include <unordered_map>
@@ -122,11 +121,10 @@ public:
     void add(const std::vector<std::string>& whole, const std::vector<std::string>& starts,
              const Names& series) {
         for (const std::string& key : whole) {
-            common(titles_[key].series, series);
+            common(titles_, key, series);
         }
         for (const std::string& key : starts) {
-            Shared& s = starts_[key];
-            common(s.series, series);
+            Shared& s = common(starts_, key, series);
             if (s.title.empty()) {
                 s.title = whole.front();
             } else {
@@ -145,14 +143,14 @@ public:
     [[nodiscard]] Names guess(const std::vector<std::string>& whole,
                               const std::vector<std::string>& starts) const {
         for (const std::string& key : whole) {
-            if (const auto it = titles_.find(key); it != titles_.end() && !it->second.series->empty()) {
-                return *it->second.series;
+            if (const auto it = titles_.find(key); it != titles_.end() && !it->second.series.empty()) {
+                return it->second.series;
             }
         }
         for (const std::string& key : starts) {
             if (const auto it = starts_.find(key);
-                it != starts_.end() && it->second.many && !it->second.series->empty()) {
-                return *it->second.series;
+                it != starts_.end() && it->second.many && !it->second.series.empty()) {
+                return it->second.series;
             }
         }
         for (const std::string& key : starts) {
@@ -165,16 +163,20 @@ public:
 
 private:
     struct Shared {
-        std::optional<Names> series;  // wspólne dla wszystkich gier o tym kluczu
+        Names series;  // wspólne dla wszystkich gier o tym kluczu
         std::string title;
         bool many = false;  // co najmniej dwa różne tytuły
     };
-    static void common(std::optional<Names>& all, const Names& one) {
-        if (!all) {
-            all = one;
+    static Shared& common(std::unordered_map<std::string, Shared>& all, const std::string& key,
+                          const Names& series) {
+        const auto [it, fresh] = all.try_emplace(key);
+        if (fresh) {
+            it->second.series = series;
         } else {
-            std::erase_if(*all, [&](const std::string& n) { return std::ranges::find(one, n) == one.end(); });
+            std::erase_if(it->second.series,
+                          [&](const std::string& n) { return std::ranges::find(series, n) == series.end(); });
         }
+        return it->second;
     }
 
     std::unordered_map<std::string, Shared> titles_;
