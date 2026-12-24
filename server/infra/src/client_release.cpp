@@ -7,7 +7,6 @@
 
 #include <algorithm>
 #include <fstream>
-#include <system_error>
 
 namespace es::srv::infra {
 
@@ -63,10 +62,11 @@ std::optional<ClientRelease> find_client_release(const std::filesystem::path& cl
         return std::nullopt;
     }
     out.file = clients_dir / name;
-    std::error_code ec;
-    out.size = std::filesystem::file_size(out.file, ec);
+    // Bez `fs::file_size`: w STL daje fałszywy alarm clang-tidy (EnumCastOutOfRange).
+    std::ifstream zip(out.file, std::ios::binary | std::ios::ate);
+    out.size = zip ? static_cast<std::uint64_t>(zip.tellg()) : 0;
     const json::value* size = release->if_contains("size");
-    if (ec || out.size == 0 || size == nullptr || !size->is_int64() ||
+    if (out.size == 0 || size == nullptr || !size->is_int64() ||
         static_cast<std::uint64_t>(size->get_int64()) != out.size) {
         return std::nullopt;
     }

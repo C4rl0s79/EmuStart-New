@@ -1,6 +1,7 @@
 #include "es/cli/infra/self_update.hpp"
 
 #include "es/cli/infra/process.hpp"
+#include "es/common/path.hpp"
 
 #include <windows.h>
 
@@ -134,9 +135,7 @@ bool prepare(const fs::path& root, const std::vector<fs::path>& files) {
     fs::remove_all(old, ec);
     std::string list;
     for (const fs::path& rel : files) {
-        const std::u8string name = rel.generic_u8string();
-        list.append(name.begin(), name.end());
-        list += '\n';
+        list += common::utf8_of(rel) + "\n";
         if (!flush_file(update_dir(root) / "new" / rel) ||
             (fs::exists(root / rel, ec) && !copy_durable(root / rel, old / "files" / rel))) {
             return false;
@@ -171,7 +170,7 @@ UpdateOutcome roll_back(const fs::path& root, const std::string& version) {
     std::error_code ec;
     std::ifstream list(update_dir(root) / "files", std::ios::binary);
     for (std::string line; std::getline(list, line);) {
-        const fs::path rel(std::u8string(line.begin(), line.end()));
+        const fs::path rel = common::path_of(line);
         if (fs::exists(old / "files" / rel, ec)) {
             ok = restore(old / "files" / rel, root / rel) && ok;
         } else {

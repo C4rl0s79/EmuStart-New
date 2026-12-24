@@ -61,8 +61,11 @@ std::optional<ProgramVersion> parse_version(std::string_view text) {
     const char* p = text.data();
     const char* const end = p + text.size();
     for (std::size_t i = 0; i < out.size(); ++i) {
-        if (i > 0 && (p == end || *p++ != '.')) {
-            return std::nullopt;
+        if (i > 0) {
+            if (p == end || *p != '.') {
+                return std::nullopt;
+            }
+            ++p;
         }
         const auto r = std::from_chars(p, end, out.at(i));
         if (r.ec != std::errc{}) {
