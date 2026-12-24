@@ -27,8 +27,11 @@ Row {
                     anchors.centerIn: parent
                     text: Input.padName(modelData.button)
                     color: Theme.primary
-                    font.family: Theme.pixelFont
-                    font.pixelSize: bar.s * 0.55
+                    // Symbole (✕, ↕, +) w czcionce pikselowej byłyby za małe na telewizor.
+                    readonly property bool symbol: !/[A-Z]/.test(text)
+                    font.family: symbol ? Theme.bodyFont : Theme.pixelFont
+                    font.weight: symbol ? Font.Bold : Font.Normal
+                    font.pixelSize: bar.s * (symbol ? 1.05 : 0.55)
                     textFormat: Text.PlainText
                 }
             }
