@@ -29,6 +29,7 @@ struct Rig {
     std::string zip = "zawartosc";
     std::string served = zip;  // co naprawdę odda GitHub
     int status = 200;
+    std::string padding;  // dopisane obok podpisanego pola
     std::multiset<std::string> asked;
     emu::EmuNet net;
 
@@ -56,7 +57,8 @@ struct Rig {
         REQUIRE(EVP_DigestSignInit(ctx.get(), nullptr, nullptr, nullptr, key.get()) == 1);
         REQUIRE(EVP_DigestSign(ctx.get(), sig.data(), &n, reinterpret_cast<const unsigned char*>(text.data()),
                                text.size()) == 1);
-        return json::serialize(json::object{{"release", text}, {"signature", es::crypto::to_hex(sig)}});
+        return json::serialize(
+            json::object{{"release", text}, {"signature", es::crypto::to_hex(sig)}, {"x", padding}});
     }
 
     Rig() {
@@ -119,6 +121,29 @@ TEST_CASE("8-2: serwer pobiera nowe wydanie klienta, starszego nie przyjmuje", "
     REQUIRE(r.run().has_value());
     CHECK(r.offered() == "0.1.11");
     CHECK_FALSE(fs::exists(first));
+
+    // Zanik prądu albo antywirus: ZIP o dobrym rozmiarze i złej treści, potem brak ZIP-a.
+    std::ofstream(r.dir / r.file(), std::ios::binary) << "xxxxxxxxx";
+    REQUIRE(r.run().has_value());
+    CHECK(fs::exists(r.dir / r.file()));
+    {
+        std::ifstream in(r.dir / r.file(), std::ios::binary);
+        CHECK(std::string(std::istreambuf_iterator<char>(in), {}) == r.zip);
+    }
+    fs::remove(r.dir / r.file());
+    r.version = "0.1.8";
+    r.asked.clear();
+    REQUIRE(r.run().has_value());
+    CHECK_FALSE(r.downloaded());  // starsze wydanie nie wchodzi w miejsce brakującego pliku
+}
+
+TEST_CASE("8-2: dopelniony opis z dobrym podpisem nie usuwa dzialajacego wydania", "[fast][client_release]") {
+    Rig r;
+    REQUIRE(r.run().has_value());
+    r.version = "0.1.11";
+    r.padding.assign(20000, 'x');
+    CHECK_FALSE(r.run().has_value());
+    CHECK(r.offered() == "0.1.10");
 }
 
 TEST_CASE("8-2: wydanie z obcym podpisem, zlym plikiem albo dla nowszego serwera nie trafia do klientow",

@@ -57,7 +57,7 @@ inline constexpr std::string_view kCapsimgRepo = "FrodeSolheim/capsimg";
 // Pobranie przez `.part`: przerwane nigdy nie wygląda na kompletne. Zwraca SHA-256 pliku.
 [[nodiscard]] std::expected<crypto::Sha256Digest, std::string> download_file(
     const EmuNet& net, const std::string& url, const std::filesystem::path& target,
-    const std::optional<crypto::Sha256Digest>& digest);
+    const std::optional<crypto::Sha256Digest>& digest, std::uint64_t max_bytes = kMaxEmulatorDownload);
 
 // Najnowsze wydanie pozycji u wydawcy (sieć przez `net.send`).
 [[nodiscard]] std::expected<LatestRelease, std::string> latest_release(const EmuNet& net,

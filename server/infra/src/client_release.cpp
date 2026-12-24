@@ -6,12 +6,6 @@
 
 namespace es::srv::infra {
 
-namespace {
-
-constexpr std::size_t kMaxDocument = 16384;
-
-}  // namespace
-
 std::optional<ClientRelease> find_client_release(const std::filesystem::path& clients_dir,
                                                  std::string_view platform) {
     if (platform != "windows") {
@@ -22,7 +16,7 @@ std::optional<ClientRelease> find_client_release(const std::filesystem::path& cl
         return std::nullopt;
     }
     ClientRelease out;
-    out.document.resize(kMaxDocument);
+    out.document.resize(manifest::kMaxClientRelease);
     in.read(out.document.data(), static_cast<std::streamsize>(out.document.size()));
     out.document.resize(static_cast<std::size_t>(in.gcount()));
     const auto release = manifest::read_client_release(out.document);

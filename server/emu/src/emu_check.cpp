@@ -74,14 +74,14 @@ std::expected<std::string, std::string> fetch_text(const EmuNet& net, const std:
 
 std::expected<crypto::Sha256Digest, std::string> download_file(
     const EmuNet& net, const std::string& url, const std::filesystem::path& target,
-    const std::optional<crypto::Sha256Digest>& digest) {
+    const std::optional<crypto::Sha256Digest>& digest, std::uint64_t max_bytes) {
     std::error_code ec;
     std::filesystem::create_directories(target.parent_path(), ec);
     std::filesystem::path part = target;
     part += ".part";
     net::PublicRequest req = get_request(url);
     req.headers.clear();  // zasób: bez nagłówka API
-    auto res = net.send_to_file(req, part, kMaxEmulatorDownload);
+    auto res = net.send_to_file(req, part, max_bytes);
     if (!res || res->result_int() != 200) {
         std::filesystem::remove(part, ec);
         return std::unexpected("pobieranie: " +

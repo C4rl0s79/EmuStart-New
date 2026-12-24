@@ -54,7 +54,7 @@ def git(*args: str) -> str:
 
 def server_min(version: str) -> str:
     """Najstarszy serwer z tym samym kontraktem: numer commita, który ostatnio zmienił `libs/api`."""
-    last = git("log", "-1", "--format=%H", "--", "libs/api/include", "libs/api/src")
+    last = git("log", "-1", "--first-parent", "--format=%H", "--", "libs/api/include", "libs/api/src")
     return f"{version.rsplit('.', 1)[0]}.{git('rev-list', '--count', last)}"
 
 
@@ -79,6 +79,10 @@ def pack(build: Path, key_file: Path, out: Path) -> None:
     version = re.search(r"^CMAKE_PROJECT_VERSION:STATIC=(\d+\.\d+\.\d+)$", cache, re.M)[1]
     if version.endswith(".0"):
         sys.exit("budowanie bez numeru wydania (-DES_BUILD_NUMBER)")
+    if git("status", "--porcelain", "--", ".", ":!graphify-out"):
+        sys.exit("niezatwierdzone zmiany: wydanie musi odpowiadać commitowi")
+    if git("rev-list", "--count", "HEAD") != version.rsplit(".", 1)[1]:
+        sys.exit("program zbudowany z innego commita niż bieżący")
     key = Ed25519PrivateKey.from_private_bytes(bytes.fromhex(key_file.read_text(encoding="ascii").strip()))
     out.mkdir(parents=True, exist_ok=True)
     name = f"EmuStart-{version}-{PLATFORM}.zip"
@@ -99,7 +103,7 @@ def pack(build: Path, key_file: Path, out: Path) -> None:
                 z.write(p, p.relative_to(client).as_posix())
     release = json.dumps({"api": 1, "product": "es-client", "platform": PLATFORM, "version": version, "file": name,
                           "size": (out / name).stat().st_size, "sha256": sha256(out / name),
-                          "server_min": server_min(version), "published_at": int(time.time() * 1000)}, sort_keys=True, separators=(",", ":"))
+                          "server_min": server_min(version), "commit": git("rev-parse", "HEAD"), "published_at": int(time.time() * 1000)}, sort_keys=True, separators=(",", ":"))
     signature = key.sign(release.encode())
     try:
         Ed25519PublicKey.from_public_bytes(public_key()).verify(signature, release.encode())
@@ -134,7 +138,7 @@ def release(out: Path) -> None:
     info = json.loads(json.loads(meta.read_text(encoding="ascii"))["release"])
     version = info["version"]
     head = git("rev-parse", "HEAD")
-    if git("rev-list", "--count", "HEAD") != version.rsplit(".", 1)[1]:
+    if head != info["commit"]:
         sys.exit("wydanie zbudowane z innego commita niż bieżący")
     git("fetch", "-q", "origin", "main")
     if subprocess.run(["git", "-C", str(ROOT), "merge-base", "--is-ancestor", head, "origin/main"]).returncode:

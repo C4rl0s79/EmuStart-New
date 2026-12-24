@@ -52,4 +52,7 @@ Klient łączy się tylko z serwerem (ARCHITECTURE §3). Użytkownik wybrał akt
     programie, sprawdza podpis przed pobraniem ZIP-a, potem SHA-256. Starszego ani tego samego nie pobiera. Klienci dalej biorą
     program tylko ze swojego serwera i sprawdzają podpis sami.
   - `server_min` w podpisanym opisie: numer commita, który ostatnio zmienił `libs/api`. Starszy serwer nie bierze takiego klienta.
-  - Podpis powstaje na komputerze budującym; GitHub nie zna klucza, więc przejęte konto nie podmieni programu.
+  - Podpis powstaje na komputerze budującym; GitHub nie zna klucza, więc przejęte konto nie podmieni klienta.
+  - ZIP serwera w wydaniu nie jest podpisany: kto pobiera go ręcznie, ufa kontu na GitHubie (konto z 2FA). Podpis sprawdzi dopiero
+    aktualizacja serwera z panelu (plan 8-3).
+  - Świeży serwer bez wydania przyjmie każde podpisane wydanie, także starsze; klienci starszego od siebie nie zainstalują.

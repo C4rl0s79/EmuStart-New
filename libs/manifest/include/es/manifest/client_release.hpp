@@ -4,6 +4,7 @@
 // pobraniem wydania z GitHuba, klient przed instalacją. `release` to tekst JSON, podpis obejmuje jego bajty.
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <optional>
@@ -15,6 +16,9 @@ namespace es::manifest {
 // Klucz publiczny wydań (Ed25519). Prywatny leży poza repozytorium (`tools/publish_client.py keygen`).
 inline constexpr std::string_view kReleaseKey =
     "e908540083792c1b54baaa02fe282cb9ea0303ce8c4789b1924558f459c6a9ba";
+
+// Dłuższy opis jest odrzucany: podpis nie obejmuje tego, co ktoś dopisał obok pola `release`.
+inline constexpr std::size_t kMaxClientRelease = 16384;
 
 struct ClientRelease {
     std::string version;
