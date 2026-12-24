@@ -3,6 +3,7 @@
 #include "es/api/events.hpp"
 #include "es/api/job_text.hpp"
 
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QHash>
 #include <QLocale>

@@ -103,7 +103,8 @@ bool same_file(const fs::path& a, const fs::path& b) {
         x.read(p.data(), static_cast<std::streamsize>(p.size()));
         y.read(q.data(), static_cast<std::streamsize>(q.size()));
         if (x.bad() || y.bad() || x.gcount() != y.gcount() ||
-            !std::equal(p.begin(), p.begin() + x.gcount(), q.begin())) {
+            std::string_view(p.data(), static_cast<std::size_t>(x.gcount())) !=
+                std::string_view(q.data(), static_cast<std::size_t>(y.gcount()))) {
             return false;
         }
     }
