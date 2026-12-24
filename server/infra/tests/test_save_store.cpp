@@ -150,7 +150,7 @@ TEST_CASE("SaveStore 6c-1: numer wersji nie wraca po przywroceniu bazy", "[fast]
 }
 
 TEST_CASE("SaveStore 6c-1: pelne konto oddaje najstarsza historie, nigdy biezace wersje", "[fast][saves]") {
-    Saves f(3 * 4096 + 2000);  // trzy kawałki i ich spisy
+    Saves f(std::int64_t{3} * 4096 + 2000);  // trzy kawałki i ich spisy
     std::int64_t base = 0;
     for (int i = 0; i < 3; ++i) {
         const std::string text = "stan " + std::to_string(i);
@@ -164,7 +164,7 @@ TEST_CASE("SaveStore 6c-1: pelne konto oddaje najstarsza historie, nigdy biezace
     CHECK(f.store.needs_chunk(2, sha_of("abc"), 3, 4).value());  // limit jest na konto
 
     // Kawałek większy niż całe wolne miejsce: odmowa i nic nie ginie.
-    CHECK(f.store.needs_chunk(1, sha_of("duzy"), 3 * 4096, 5).error() == SaveErrc::limit);
+    CHECK(f.store.needs_chunk(1, sha_of("duzy"), std::int64_t{3} * 4096, 5).error() == SaveErrc::limit);
     CHECK(f.store.list(1, "g").value().bundles[0].versions.size() == 3);
     // Sam spis plików też liczy się do limitu.
     auto many = Saves::pack(base, {});

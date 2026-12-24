@@ -1086,6 +1086,6 @@ TEST_CASE("6c-1: zapisy gier przez API - kawalki, wersje, konflikt, cudze konto"
     CHECK(s.call(bhttp::verb::get, "/api/v1/me/save-chunks/x", {}, token).result() ==
           bhttp::status::unprocessable_entity);
 
-    commit.files[0].mtime = 2;  // drugie urządzenie zaczynało od pustego
+    commit.files[0].name = "gra.rtc";  // drugie urządzenie zaczynało od pustego
     CHECK(post(token).result() == bhttp::status::conflict);
 }
