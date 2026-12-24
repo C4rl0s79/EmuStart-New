@@ -558,14 +558,12 @@ FocusScope {
         active: page.askTranslation
         focus: active
         sourceComponent: MoreMenu {
-            readonly property var offer: page.view.translation || {translated: {key: "", label: "", lang: ""}, original: {key: "", label: "", lang: ""}}
+            readonly property var offer: page.view.translation || {translated: {key: "", lang: ""}, original: {key: "", lang: ""}}
             objectName: "translationMenu"
             title: "W JAKIM JĘZYKU GRAĆ?"
             size: page.bodySize
-            items: [{key: offer.translated.key, value: offer.translated.label,
-                     label: "Tłumaczenie fanowskie: " + Qt.locale(offer.translated.lang).nativeLanguageName},
-                    {key: offer.original.key, value: offer.original.label,
-                     label: "Oryginał: " + Qt.locale(offer.original.lang).nativeLanguageName}]
+            items: [{key: offer.translated.key, label: "Tłumaczenie fanowskie: " + AppState.languageName(offer.translated.lang), value: ""},
+                    {key: offer.original.key, label: "Oryginał: " + AppState.languageName(offer.original.lang), value: ""}]
             onChosen: (key) => {
                 page.askTranslation = false
                 page.awaited = key

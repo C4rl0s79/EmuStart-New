@@ -204,7 +204,7 @@ FocusScope {
                                     ActionButton {
                                         id: allToggle
                                         objectName: "all_" + sectionColumn.modelData.id
-                                        visible: !sectionColumn.modelData.atLeastOne
+                                        visible: !sectionColumn.modelData.atLeastOne && !sectionColumn.modelData.sideBySide
                                                  && sectionColumn.modelData.items.length > 3
                                         readonly property bool on: dialog.allOn(sectionColumn.modelData)
                                         text: on ? "ŻADNE" : "WSZYSTKIE"

@@ -1414,10 +1414,8 @@ void ClientCore::openGame(const QString& gameId) {
     m.insert(QStringLiteral("versions"), versions);
     if (online_ && prefs_ && v->runtime) {
         if (const auto o = app::translation_offer(v->details, prefs_->rom_languages)) {
-            const auto entry = [&](std::int64_t id, const std::string& lang) {
-                const auto r = std::ranges::find(v->details.variants, id, &api::RomVariant::id);
+            const auto entry = [](std::int64_t id, const std::string& lang) {
                 return QVariantMap{{QStringLiteral("key"), QString::number(id)},
-                                   {QStringLiteral("label"), label(r->name)},
                                    {QStringLiteral("lang"), qs(lang)}};
             };
             m.insert(QStringLiteral("translation"),

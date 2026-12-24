@@ -65,7 +65,7 @@ Item {
             keyClick(Qt.Key_Left)                 // wiersz bez wartości: lewo wraca do działów
             verify(!page.inRows)
 
-            keyClick(Qt.Key_PageDown); keyClick(Qt.Key_PageDown)
+            for (var i = 0; i < 3; ++i) keyClick(Qt.Key_PageDown)
             keyClick(Qt.Key_Return)
             compare(page.option.key, "updates.check_interval")
             keyClick(Qt.Key_Right)
@@ -105,6 +105,7 @@ Item {
             tryVerify(function () { return findChild(page, "languagesDialog") !== null })
             if (Samples.shotDir() !== "") { wait(300); grabImage(page).save(Samples.shotDir() + "/ust_jezyki.png") }
             findChild(page, "languagesDialog").confirmed({main: ["de"], known: ["en", "de", "pl"]})
+            compare(page.option.value, "Deutsch, English, polski")
             compare(AppState.settings.languages, "de,en,pl")  // główny pierwszy, bez powtórzenia
             tryVerify(function () { return page.activeFocus })
             keyClick(Qt.Key_Down); keyClick(Qt.Key_Right)
