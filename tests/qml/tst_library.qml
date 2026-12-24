@@ -679,7 +679,7 @@ TestCase {
         var lib = AppState.library
         compare(lib.count, 2)  // „Gra SNES”, „Kraina”
         compare(page.current.title, "Gra SNES")
-        compare(page.current.system, "3 gry")
+        compare(page.current.system, "20 gier")  // 7-25: trzy mają serię, reszta ten sam początek tytułu
         key(Qt.Key_Right)
         compare(page.current.title, "Kraina")
         compare(page.current.system, "30 gier")
