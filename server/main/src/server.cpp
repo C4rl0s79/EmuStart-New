@@ -48,6 +48,7 @@
 #include "es/srv/infra/media_store.hpp"
 #include "es/srv/infra/migrations.hpp"
 #include "es/srv/infra/secret_store.hpp"
+#include "es/srv/main/start_progress.hpp"
 #include "es/storage/atomic_file.hpp"
 
 #include <boost/asio/ip/address.hpp>
@@ -950,6 +951,14 @@ std::expected<std::filesystem::path, std::string> database_file(const ServerConf
     return file;
 }
 
+std::uint64_t size_of(const std::filesystem::path& file) {
+    // Bez otwierania pliku: `make_backup` kasuje i przenosi te same pliki w innym wątku.
+    WIN32_FILE_ATTRIBUTE_DATA d{};
+    return GetFileAttributesExW(file.c_str(), GetFileExInfoStandard, &d) == 0
+               ? 0
+               : (std::uint64_t{d.nFileSizeHigh} << 32U) | d.nFileSizeLow;
+}
+
 void warm_database(infra::Database& db, const std::filesystem::path& file) {
     // Rozmiar przez strumień: `std::filesystem::file_size` daje fałszywy alarm analizatora clang-tidy w MSVC.
     std::ifstream probe(file, std::ios::binary | std::ios::ate);
@@ -958,12 +967,21 @@ void warm_database(infra::Database& db, const std::filesystem::path& file) {
     std::cerr << "es-server: wczytuje baze danych (" << (size > 0 ? size >> 20U : 0)
               << " MB) — czekaj, panel administratora uruchomi sie po wczytaniu\n";
     const auto t0 = std::chrono::steady_clock::now();
+    std::atomic<std::uint64_t> done{0};
+    std::atomic<bool> read{false};
+    const std::uint64_t whole = size_of(file) + size_of(std::filesystem::path(file.native() + L"-wal"));
+    std::optional<StartProgress> progress;
+    progress.emplace([&done, &read, whole] {
+        return read ? StepState{"przegląd tabel bazy"} : StepState{"wczytywanie bazy", done, whole};
+    });
     std::vector<char> buf(std::size_t{4} << 20U);
     for (const auto& f : {file, std::filesystem::path(file.native() + L"-wal")}) {
         std::ifstream in(f, std::ios::binary);
         while (in.read(buf.data(), static_cast<std::streamsize>(buf.size())) || in.gcount() > 0) {
+            done += static_cast<std::uint64_t>(in.gcount());
         }
     }
+    read = true;
     // Przegląd tabel, które pobieranie GOG zapisuje przy każdej paczce (indeksy z losowym kluczem).
     for (const db::Sql& q : infra::kChunkWarmQueries) {
         if (auto r = db.query_text(q); !r) {
@@ -971,6 +989,7 @@ void warm_database(infra::Database& db, const std::filesystem::path& file) {
         }
     }
     std::ignore = db.query_text("SELECT count(*) FROM gog_products");
+    progress.reset();
     const auto ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
     std::cerr << std::format("es-server: baza danych wczytana w {:.1f} s\n",
@@ -1022,6 +1041,22 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
         version && *version && **version > 0 &&
         **version < infra::latest_version(infra::server_migrations())) {
         std::cerr << "es-server: nowa wersja bazy danych, najpierw kopia zapasowa — czekaj\n";
+        const auto part = backup_source.local_dir / "server.sqlite.tmp";
+        const auto zip = backup_source.local_dir / "kopia.zip.tmp";
+        const std::uint64_t whole = size_of(*db_file);
+        const auto journal = backup_source.local_dir / "server.sqlite.tmp-journal";
+        const StartProgress progress([part, journal, zip, whole] {
+            std::error_code none;
+            if (std::filesystem::exists(zip, none)) {
+                return StepState{"pakowanie kopii bazy"};
+            }
+            // SQLite trzyma dziennik obok pliku tylko w trakcie kopiowania; potem kopia jest sprawdzana.
+            const std::uint64_t copied = size_of(part);
+            if (copied > 0 && !std::filesystem::exists(journal, none)) {
+                return StepState{"sprawdzanie kopii bazy"};
+            }
+            return StepState{"kopia bazy", copied, whole};
+        });
         if (auto made = infra::make_backup(backup_source, options.now ? options.now() : system_now());
             !made) {
             return std::unexpected("kopia zapasowa przed zmianą bazy: " + made.error());
