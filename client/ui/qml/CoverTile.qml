@@ -49,7 +49,8 @@ Rectangle {
         gameId: tile.gameId
         title: tile.title
         still: tile.still
-        verticalAlignment: tile.atTop ? Image.AlignTop : Image.AlignBottom
+        atTop: tile.atTop
+        atBottom: !tile.atTop
         visible: ready
     }
     Rectangle {  // ramka na brzegu okładki, nie pola

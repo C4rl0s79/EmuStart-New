@@ -443,10 +443,10 @@ TestCase {
         var a = motionOf(screen().item, "gog:1"), b = motionOf(screen().item, "gog:2")
         if (!a || !b || !a.ready || !b.ready || a.paused || b.paused)
             return false
-        var fa = a.currentFrame, fb = b.currentFrame
-        for (var i = 0; i < 20 && (a.currentFrame === fa || b.currentFrame === fb); ++i)
+        var fa = a.shownFrames, fb = b.shownFrames
+        for (var i = 0; i < 20 && (a.shownFrames === fa || b.shownFrames === fb); ++i)
             wait(20)
-        return a.currentFrame !== fa || b.currentFrame !== fb
+        return a.shownFrames !== fa || b.shownFrames !== fb
     }
     function test_all_visible_animated_covers_move() {
         Samples.motion(true)

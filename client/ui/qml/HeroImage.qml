@@ -28,7 +28,7 @@ Image {
         title: hero.title
         year: hero.year
         still: hero.still
-        verticalAlignment: Image.AlignTop
+        atTop: true
     }
     Rectangle {
         width: hero.width
