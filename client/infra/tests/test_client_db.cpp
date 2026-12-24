@@ -131,7 +131,7 @@ TEST_CASE("7-25: zapomniane wyniki szukania tylko dla tytulow z dwiema nazwami",
     REQUIRE(db.execute("INSERT INTO art_search VALUES('gog:1', 'igdb', NULL, 'A / B', 9), "
                        "('gog:2', 'igdb', NULL, 'AC/DC', 9), ('gog:3', 'igdb', '5', 'C / D', 9)")
                 .has_value());
-    REQUIRE(db.execute_script(client_schema_0007_script()).has_value());
+    REQUIRE(db.exec_script(client_schema_0007_script()).has_value());
     CHECK(db.query_text("SELECT group_concat(game) FROM series_search").value() == "gog:2,gog:3");
     CHECK(db.query_text("SELECT group_concat(target) FROM art_search").value() == "gog:2,gog:3");
 }
