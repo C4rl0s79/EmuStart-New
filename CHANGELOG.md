@@ -209,6 +209,15 @@ Pomysł użytkownika 2026-12-23: jak w Batocerze, pad konfiguruje się w EmuStar
     więc nie widzi atrap odbiornika. Do potwierdzenia na prawdziwym padzie: że numer jest wtedy zawsze `SDL-0`.
   - Przepinane są tylko przypisania wpisane przez EmuStart. Sterowanie ustawione przez gracza w emulatorze zostaje.
   - Home i Select czytane także z pada SDL, tylko w trakcie gry.
+- Krok 2, ekran „Pady” (2026-12-24). W Ustawieniach dział „Pady”: lista padów, które były podłączone, w kolejności graczy, z dopiskiem
+  „Gracz 1” albo „niepodłączony”. A ustawia pada na początku, lewo i prawo przesuwają go o jedno miejsce. Zapis tylko na tym komputerze.
+  - Pad jest rozpoznawany po rodzaju (XInput albo SDL), modelu i numerze seryjnym, jeśli go podaje. Dwóch jednakowych padów bez numeru
+    nie da się odróżnić; dostają „#1” i „#2” według miejsca w Windows.
+  - (2a) Gracze z listy: PCSX2 i DuckStation 1–2, Dolphin 1–4. Pad gracza, który odszedł, jest w emulatorze odpinany, żeby jeden pad nie
+    sterował dwoma graczami. Sterowanie gracza 1 ustawione własnoręcznie w emulatorze = EmuStart nie rusza tam żadnego pada.
+  - (2b) RetroArch: numer portu na czas gry, liczony jak w EmustartNXT z listy DirectInput (`ra_ports`).
+  - Ograniczenie: dwa pady SDL różnych modeli w jednej grze. Ich numerów w emulatorze nie znamy przed startem, więc gra ten, który jest
+    wyżej na liście. Pady XInput i drugi pad SDL tego samego modelu działają razem z nim.
 - Test: wszystkie kolejności podłączania trzech padów dają tego samego gracza 1, dla każdej kolejności na liście, także z padem nieznanego modelu.
 - Nie obejmuje: gier z GOG i Steam (same czytają pada) ani zmiany kolejności w trakcie gry.
 
