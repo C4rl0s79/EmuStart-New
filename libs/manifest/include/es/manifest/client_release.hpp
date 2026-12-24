@@ -1,7 +1,8 @@
 #pragma once
 
-// Podpisany opis wydania klienta `{release, signature}` (8-1, 8-2, ADR 0015): serwer sprawdza go przed
-// pobraniem wydania z GitHuba, klient przed instalacją. `release` to tekst JSON, podpis obejmuje jego bajty.
+// Podpisany opis wydania klienta albo serwera `{release, signature}` (8-1…8-3, ADR 0015): serwer sprawdza go
+// przed pobraniem wydania z GitHuba i przed instalacją, klient przed instalacją. `release` to tekst JSON,
+// podpis obejmuje jego bajty.
 
 #include <array>
 #include <cstddef>
@@ -20,6 +21,9 @@ inline constexpr std::string_view kReleaseKey =
 // Dłuższy opis jest odrzucany: podpis nie obejmuje tego, co ktoś dopisał obok pola `release`.
 inline constexpr std::size_t kMaxClientRelease = 16384;
 
+inline constexpr std::string_view kClientProduct = "es-client";
+inline constexpr std::string_view kServerProduct = "es-server";
+
 struct ClientRelease {
     std::string version;
     std::uint64_t size = 0;
@@ -36,6 +40,7 @@ using ProgramVersion = std::array<std::uint32_t, 3>;
 
 // Najpierw podpis, potem pola.
 [[nodiscard]] std::expected<ClientRelease, std::string> parse_client_release(
-    std::string_view document, std::string_view key_hex = kReleaseKey);
+    std::string_view document, std::string_view key_hex = kReleaseKey,
+    std::string_view product = kClientProduct);
 
 }  // namespace es::manifest

@@ -45,6 +45,10 @@ struct ServerOptions {
     std::function<bool(const RestoreOffer&)> confirm_restore;
     // Wywoływane przy `POST /admin/server/restart` — `main.cpp` zamyka serwer i uruchamia ponownie.
     std::function<void()> on_restart_requested;
+    // Rozpakowana i sprawdzona nowa wersja czeka w `update_files` — `main.cpp` zamyka serwer i ją instaluje.
+    std::function<void(const std::string& version)> on_update_requested;
+    std::filesystem::path update_files;        // puste = bez instalowania z panelu
+    std::optional<std::string> failed_update;  // ta wersja przed chwilą nie wystartowała i wróciła poprzednia
 };
 
 class Server {

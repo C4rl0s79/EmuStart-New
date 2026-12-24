@@ -1,6 +1,6 @@
-#include "es/cli/infra/self_update.hpp"
+#include "es/update/self_update.hpp"
 
-#include "es/cli/infra/process.hpp"
+#include "es/common/cmdline.hpp"
 #include "es/common/path.hpp"
 
 #include <windows.h>
@@ -13,7 +13,7 @@
 #include <thread>
 #include <utility>
 
-namespace es::cli::infra {
+namespace es::update {
 
 namespace fs = std::filesystem;
 
@@ -84,40 +84,41 @@ bool copy_durable(const fs::path& from, const fs::path& to) {
     return flush_file(to);
 }
 
-State read_state(const fs::path& root) {
-    const std::string s = read_text(update_dir(root) / "state");
+State read_state(const Installation& in) {
+    const std::string s = read_text(in.dir / "state");
     const std::size_t space = s.find(' ');
     return space == std::string::npos ? State{} : State{s.substr(0, space), s.substr(space + 1)};
 }
 
-bool write_state(const fs::path& root, std::string_view phase, std::string_view version) {
-    return write_durable(update_dir(root) / "state", std::string(phase) + " " + std::string(version));
+bool write_state(const Installation& in, std::string_view phase, std::string_view version) {
+    return write_durable(in.dir / "state", std::string(phase) + " " + std::string(version));
 }
 
 bool same_file(const fs::path& a, const fs::path& b) {
-    const auto size = size_of(a);
-    if (!size || size != size_of(b)) {
-        return false;
+    std::ifstream x(a, std::ios::binary);
+    std::ifstream y(b, std::ios::binary);
+    std::vector<char> p(std::size_t{1} << 20U);
+    std::vector<char> q(p.size());
+    while (x && y) {
+        x.read(p.data(), static_cast<std::streamsize>(p.size()));
+        y.read(q.data(), static_cast<std::streamsize>(q.size()));
+        if (x.bad() || y.bad() || x.gcount() != y.gcount() ||
+            !std::equal(p.begin(), p.begin() + x.gcount(), q.begin())) {
+            return false;
+        }
     }
-    const auto x = sha256_file(a);
-    const auto y = sha256_file(b);
-    return x && y && *x == *y;
-}
-
-std::vector<fs::path> database_files(const fs::path& root) {
-    const fs::path data = root / "data";
-    return {data / "client.sqlite", data / "client.sqlite-wal", data / "client.sqlite-shm"};
+    return x.eof() && y.eof();
 }
 
 // Pliki wydania różne od obecnych; program na końcu, żeby do ostatniej chwili działała stara wersja.
-FileResult<std::vector<fs::path>> changed_files(const fs::path& root) {
-    const fs::path fresh = update_dir(root) / "new";
+Result<std::vector<fs::path>> changed_files(const Installation& in) {
+    const fs::path fresh = in.dir / "new";
     std::vector<fs::path> out;
     std::error_code ec;
     for (fs::recursive_directory_iterator it(fresh, ec), end; !ec && it != end; it.increment(ec)) {
         if (it->is_regular_file()) {
             fs::path rel = it->path().lexically_relative(fresh);
-            if (!same_file(it->path(), root / rel)) {
+            if (!same_file(it->path(), in.root / rel)) {
                 out.push_back(std::move(rel));
             }
         }
@@ -125,35 +126,35 @@ FileResult<std::vector<fs::path>> changed_files(const fs::path& root) {
     if (ec) {
         return std::unexpected("odczyt nowej wersji: " + std::to_string(ec.value()));
     }
-    std::ranges::stable_partition(out, [](const fs::path& p) { return p != "es-client.exe"; });
+    std::ranges::stable_partition(out, [&in](const fs::path& p) { return p.native() != in.exe; });
     return out;
 }
 
-bool prepare(const fs::path& root, const std::vector<fs::path>& files) {
-    const fs::path old = update_dir(root) / "old";
+bool prepare(const Installation& in, const std::vector<fs::path>& files) {
+    const fs::path old = in.dir / "old";
     std::error_code ec;
     fs::remove_all(old, ec);
     std::string list;
     for (const fs::path& rel : files) {
         list += common::utf8_of(rel) + "\n";
-        if (!flush_file(update_dir(root) / "new" / rel) ||
-            (fs::exists(root / rel, ec) && !copy_durable(root / rel, old / "files" / rel))) {
+        if (!flush_file(in.dir / "new" / rel) ||
+            (fs::exists(in.root / rel, ec) && !copy_durable(in.root / rel, old / "files" / rel))) {
             return false;
         }
     }
-    for (const fs::path& file : database_files(root)) {
+    for (const fs::path& file : in.data) {
         if (fs::exists(file, ec) && !copy_durable(file, old / "data" / file.filename())) {
             return false;
         }
     }
-    return write_durable(update_dir(root) / "files", list);
+    return write_durable(in.dir / "files", list);
 }
 
-void clean(const fs::path& root) {
+void clean(const Installation& in) {
     std::error_code ec;
-    fs::remove(update_dir(root) / "state", ec);  // pierwszy: reszta bez niego nic nie znaczy
+    fs::remove(in.dir / "state", ec);  // pierwszy: reszta bez niego nic nie znaczy
     for (const char* name : {"new", "old", "files", "ok", "tried"}) {
-        fs::remove_all(update_dir(root) / name, ec);
+        fs::remove_all(in.dir / name, ec);
     }
 }
 
@@ -163,23 +164,23 @@ bool restore(const fs::path& copy, const fs::path& to) {
     return copy_durable(copy, tmp) && replace_patiently(tmp, to);
 }
 
-UpdateOutcome roll_back(const fs::path& root, const std::string& version) {
-    const fs::path old = update_dir(root) / "old";
+UpdateOutcome roll_back(const Installation& in, const std::string& version) {
+    const fs::path old = in.dir / "old";
     // Od tej chwili każde przerwanie kończy się ponownym cofnięciem.
-    bool ok = write_state(root, kSwap, version);
+    bool ok = write_state(in, kSwap, version);
     std::error_code ec;
-    std::ifstream list(update_dir(root) / "files", std::ios::binary);
+    std::ifstream list(in.dir / "files", std::ios::binary);
     for (std::string line; std::getline(list, line);) {
         const fs::path rel = common::path_of(line);
         if (fs::exists(old / "files" / rel, ec)) {
-            ok = restore(old / "files" / rel, root / rel) && ok;
+            ok = restore(old / "files" / rel, in.root / rel) && ok;
         } else {
-            fs::remove(root / rel, ec);
+            fs::remove(in.root / rel, ec);
         }
     }
     list.close();
-    if (fs::exists(old / "data" / "client.sqlite", ec)) {
-        for (const fs::path& file : database_files(root)) {
+    if (!in.data.empty() && fs::exists(old / "data" / in.data.front().filename(), ec)) {
+        for (const fs::path& file : in.data) {
             const fs::path copy = old / "data" / file.filename();
             if (fs::exists(copy, ec)) {
                 ok = restore(copy, file) && ok;
@@ -192,21 +193,52 @@ UpdateOutcome roll_back(const fs::path& root, const std::string& version) {
     if (!ok) {
         return UpdateOutcome::incomplete;
     }
-    (void)write_durable(update_dir(root) / "failed", version);
-    clean(root);
+    (void)write_durable(in.dir / "failed", version);
+    clean(in);
     return UpdateOutcome::restored;
 }
 
 }  // namespace
 
-fs::path update_dir(const fs::path& root) {
-    return root / "update";
+Installation client_at(const fs::path& root) {
+    const fs::path data = root / "data";
+    return {root,
+            L"es-client.exe",
+            root / "update",
+            data / "client.lock",
+            data / "update.lock",
+            {data / "client.sqlite", data / "client.sqlite-wal", data / "client.sqlite-shm"}};
 }
 
-std::optional<FileLock> FileLock::take(const fs::path& root, Kind kind, bool* busy) {
-    const wchar_t* name = kind == Kind::client ? L"client.lock" : L"update.lock";
-    HANDLE h = CreateFileW((root / "data" / name).c_str(), GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS,
-                           FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+Installation server_at(const fs::path& root) {
+    return {root,
+            L"es-server.exe",
+            root / "server-update",
+            root / "es-server.lock",
+            root / "es-server-update.lock",
+            {}};
+}
+
+Result<void> start_program(const fs::path& exe, const std::vector<std::wstring>& args, const fs::path& cwd) {
+    std::vector<std::wstring> argv{exe.wstring()};
+    argv.insert(argv.end(), args.begin(), args.end());
+    std::wstring line = common::quote_argv(argv);
+    STARTUPINFOW si{};
+    si.cb = sizeof si;
+    PROCESS_INFORMATION pi{};
+    if (CreateProcessW(exe.c_str(), line.data(), nullptr, nullptr, FALSE, 0, nullptr, cwd.c_str(), &si,
+                       &pi) == 0) {
+        return std::unexpected("nie da się uruchomić " + common::utf8_of(exe.filename()) + " (kod " +
+                               std::to_string(GetLastError()) + ")");
+    }
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return {};
+}
+
+std::optional<FileLock> FileLock::take(const fs::path& file, bool* busy) {
+    HANDLE h =
+        CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS, FILE_FLAG_DELETE_ON_CLOSE, nullptr);
     if (h != INVALID_HANDLE_VALUE) {
         return FileLock(h);
     }
@@ -225,19 +257,19 @@ FileLock::~FileLock() {
     }
 }
 
-FileResult<void> begin_update(const fs::path& root, std::string_view version,
-                              const std::vector<std::wstring>& client_args) {
-    if (const State state = read_state(root); state.phase == kSwap || state.phase == kTrial) {
+Result<void> begin_update(const Installation& in, std::string_view version,
+                          const std::vector<std::wstring>& program_args) {
+    if (const State state = read_state(in); state.phase == kSwap || state.phase == kTrial) {
         return std::unexpected("poprzednia aktualizacja nie jest dokończona; uruchom program ponownie");
     }
-    const fs::path run = update_dir(root) / "run";
+    const fs::path run = in.dir / "run";
     std::error_code ec;
     fs::remove_all(run, ec);
     fs::create_directories(run, ec);
     // Launcher podmienia też siebie i biblioteki, więc działa z kopii.
     bool copied =
-        CopyFileW((root / "es-launcher.exe").c_str(), (run / "es-launcher.exe").c_str(), FALSE) != 0;
-    for (fs::directory_iterator it(root, ec), end; copied && !ec && it != end; it.increment(ec)) {
+        CopyFileW((in.root / "es-launcher.exe").c_str(), (run / "es-launcher.exe").c_str(), FALSE) != 0;
+    for (fs::directory_iterator it(in.root, ec), end; copied && !ec && it != end; it.increment(ec)) {
         const std::wstring name = it->path().filename().wstring();
         if (name.ends_with(L".dll") && (name.starts_with(L"msvcp140") || name.starts_with(L"vcruntime140"))) {
             copied = CopyFileW(it->path().c_str(), (run / name).c_str(), FALSE) != 0;
@@ -246,112 +278,118 @@ FileResult<void> begin_update(const fs::path& root, std::string_view version,
     if (!copied || ec) {
         return std::unexpected("nie da się przygotować programu podmieniającego pliki");
     }
-    if (!write_state(root, kStaged, version)) {
+    if (!write_state(in, kStaged, version)) {
         return std::unexpected("nie da się zapisać stanu aktualizacji");
     }
     std::vector<std::wstring> args{L"--apply"};
-    args.insert(args.end(), client_args.begin(), client_args.end());
-    auto started = GameProcess::start(run / "es-launcher.exe", args, run);
-    if (!started) {
-        return std::unexpected(started.error());
-    }
-    return {};
+    args.insert(args.end(), program_args.begin(), program_args.end());
+    return start_program(run / "es-launcher.exe", args, run);
 }
 
-UpdateOutcome apply_update(const fs::path& root, const std::function<bool()>& trial) {
-    const State state = read_state(root);
+UpdateOutcome apply_update(const Installation& in, const std::function<bool()>& trial) {
+    const State state = read_state(in);
     if (state.phase != kStaged) {
         return UpdateOutcome::restored;
     }
-    const auto files = changed_files(root);
-    if (!files || !prepare(root, *files) || !write_state(root, kSwap, state.version)) {
-        (void)write_durable(update_dir(root) / "failed", state.version);
-        clean(root);
+    const auto files = changed_files(in);
+    if (!files || !prepare(in, *files) || !write_state(in, kSwap, state.version)) {
+        (void)write_durable(in.dir / "failed", state.version);
+        clean(in);
         return UpdateOutcome::restored;
     }
     std::error_code ec;
     bool ok = true;
     for (const fs::path& rel : *files) {
-        fs::create_directories((root / rel).parent_path(), ec);
-        if (!replace_patiently(update_dir(root) / "new" / rel, root / rel)) {
+        fs::create_directories((in.root / rel).parent_path(), ec);
+        if (!replace_patiently(in.dir / "new" / rel, in.root / rel)) {
             ok = false;
             break;
         }
     }
     // Potwierdzenie z poprzedniej aktualizacji nie może zaliczyć tej próby.
     for (const char* name : {"ok", "tried"}) {
-        fs::remove(update_dir(root) / name, ec);
-        ok = !fs::exists(update_dir(root) / name, ec) && ok;
+        fs::remove(in.dir / name, ec);
+        ok = !fs::exists(in.dir / name, ec) && ok;
     }
-    if (ok && write_state(root, kTrial, state.version) && trial()) {
-        clean(root);
+    if (ok && write_state(in, kTrial, state.version) && trial()) {
+        clean(in);
         return UpdateOutcome::installed;
     }
-    return roll_back(root, state.version);
+    return roll_back(in, state.version);
 }
 
-UpdateOutcome recover_update(const fs::path& root) {
-    const State state = read_state(root);
-    return state.phase == kSwap || state.phase == kTrial ? roll_back(root, state.version)
+UpdateOutcome recover_update(const Installation& in) {
+    const State state = read_state(in);
+    return state.phase == kSwap || state.phase == kTrial ? roll_back(in, state.version)
                                                          : UpdateOutcome::restored;
 }
 
-bool start_recovery(const fs::path& root, const std::vector<std::wstring>& args) {
-    const std::string phase = read_state(root).phase;
+bool start_recovery(const Installation& in, const std::vector<std::wstring>& args) {
+    const std::string phase = read_state(in).phase;
     if (phase != kSwap && phase != kTrial) {
         return false;
     }
-    const fs::path run = update_dir(root) / "run";
+    const fs::path run = in.dir / "run";
     std::vector<std::wstring> out{L"--recover"};
     out.insert(out.end(), args.begin(), args.end());
-    return GameProcess::start(run / "es-launcher.exe", out, run).has_value();
+    return start_program(run / "es-launcher.exe", out, run).has_value();
 }
 
-bool may_start(const fs::path& root, const std::vector<std::wstring>& args) {
+bool may_start(const Installation& in, const std::vector<std::wstring>& args) {
     if (std::ranges::find(args, kPostUpdateArg) != args.end()) {
         return true;
     }
-    const State state = read_state(root);
+    const State state = read_state(in);
     if (state.phase.empty()) {
         return true;
     }
-    if (!FileLock::take(root, FileLock::Kind::update)) {
+    if (!FileLock::take(in.update_lock)) {
         return false;
     }
     if (state.phase == kTrial) {
         // Próbę przerwał np. zanik prądu: jeszcze jedna, a bez potwierdzenia wraca poprzednia wersja.
-        const fs::path tried = update_dir(root) / "tried";
+        const fs::path tried = in.dir / "tried";
         std::error_code ec;
         if (!fs::exists(tried, ec)) {
             (void)write_durable(tried, "1");
             return true;
         }
     }
-    return !start_recovery(root, args);
+    return !start_recovery(in, args);
 }
 
-void confirm_update(const fs::path& root) {
-    if (read_state(root).phase != kTrial) {
+void confirm_update(const Installation& in) {
+    if (read_state(in).phase != kTrial) {
         return;
     }
-    (void)write_durable(update_dir(root) / "ok", "ok");
-    if (const auto lock =
-            FileLock::take(root, FileLock::Kind::update)) {  // launcher już nie działa (np. zanik prądu)
-        clean(root);
+    (void)write_durable(in.dir / "ok", "ok");
+    if (const auto lock = FileLock::take(in.update_lock)) {  // launcher już nie działa (np. zanik prądu)
+        clean(in);
     }
 }
 
-bool update_confirmed(const fs::path& root) {
+bool update_confirmed(const Installation& in) {
     std::error_code ec;
-    return fs::exists(update_dir(root) / "ok", ec);
+    return fs::exists(in.dir / "ok", ec);
 }
 
-std::optional<std::string> take_failed_update(const fs::path& root) {
-    const fs::path file = update_dir(root) / "failed";
+bool in_trial(const Installation& in) {
+    return read_state(in).phase == kTrial;
+}
+
+void abandon_update(const Installation& in) {
+    if (const State state = read_state(in); state.phase == kStaged) {
+        (void)write_durable(in.dir / "failed", state.version);
+        clean(in);
+    }
+}
+
+std::optional<std::string> take_failed_update(const Installation& in) {
+    const fs::path file = in.dir / "failed";
     std::string version = read_text(file);
     std::error_code ec;
     fs::remove(file, ec);
     return version.empty() ? std::nullopt : std::optional(std::move(version));
 }
 
-}  // namespace es::cli::infra
+}  // namespace es::update

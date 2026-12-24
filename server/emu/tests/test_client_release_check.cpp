@@ -29,11 +29,14 @@ struct Rig {
     std::string zip = "zawartosc";
     std::string served = zip;  // co naprawdę odda GitHub
     int status = 200;
+    bool for_server = false;
     std::string padding;  // dopisane obok podpisanego pola
     std::multiset<std::string> asked;
     emu::EmuNet net;
 
-    [[nodiscard]] std::string file() const { return "EmuStart-" + version + "-windows.zip"; }
+    [[nodiscard]] std::string file() const {
+        return "EmuStart-" + std::string(for_server ? "serwer-" : "") + version + "-windows.zip";
+    }
     [[nodiscard]] std::string public_hex() const {
         std::vector<std::uint8_t> out(32);
         std::size_t n = out.size();
@@ -43,14 +46,15 @@ struct Rig {
     [[nodiscard]] std::string document() const {
         es::crypto::Sha256 h;
         h.update(std::span(reinterpret_cast<const std::uint8_t*>(zip.data()), zip.size()));
-        const std::string text = json::serialize(json::object{{"api", 1},
-                                                              {"product", "es-client"},
-                                                              {"platform", "windows"},
-                                                              {"version", version},
-                                                              {"file", file()},
-                                                              {"size", zip.size()},
-                                                              {"sha256", es::crypto::to_hex(h.finalize())},
-                                                              {"server_min", server_min}});
+        const std::string text =
+            json::serialize(json::object{{"api", 1},
+                                         {"product", for_server ? "es-server" : "es-client"},
+                                         {"platform", "windows"},
+                                         {"version", version},
+                                         {"file", file()},
+                                         {"size", zip.size()},
+                                         {"sha256", es::crypto::to_hex(h.finalize())},
+                                         {"server_min", server_min}});
         const std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> ctx(EVP_MD_CTX_new(), &EVP_MD_CTX_free);
         std::vector<std::uint8_t> sig(64);
         std::size_t n = sig.size();
@@ -66,12 +70,12 @@ struct Rig {
             asked.insert(r.url);
             es::net::Response res;
             res.result(static_cast<unsigned>(status));
-            if (r.url.ends_with("/windows.json")) {
+            if (r.url.ends_with(".json")) {
                 res.body() = document();
             } else {
                 json::array assets;
                 for (const std::string& n :
-                     {std::string("windows.json"), "EmuStart-serwer-" + version + ".zip", file()}) {
+                     {std::string("windows.json"), std::string("serwer.json"), file()}) {
                     assets.push_back({{"name", n}, {"browser_download_url", "https://github.com/x/" + n}});
                 }
                 res.body() = json::serialize(json::object{{"tag_name", "v" + version}, {"assets", assets}});
@@ -163,4 +167,36 @@ TEST_CASE("8-2: wydanie z obcym podpisem, zlym plikiem albo dla nowszego serwera
     r.status = 404;  // repozytorium bez wydań
     CHECK(r.run().has_value());
     CHECK(r.offered().empty());
+}
+
+TEST_CASE("8-3: nowsza wersja serwera czeka na zgode, starsza i obca nie", "[fast][client_release]") {
+    Rig r;
+    r.for_server = true;
+    const auto check = [&](std::string_view mine) {
+        return emu::check_server_release(r.net, r.dir, mine, r.public_hex());
+    };
+    const auto waiting = [&](std::string_view mine) {
+        const auto w = emu::waiting_server_release(r.dir, mine, r.public_hex());
+        return w ? w->version : std::string{};
+    };
+    REQUIRE(check("0.1.10").has_value());  // ta sama wersja: nic do pobrania
+    CHECK_FALSE(r.downloaded());
+    REQUIRE(check("0.1.9").has_value());
+    CHECK(waiting("0.1.9") == "0.1.10");
+    CHECK(waiting("0.1.10").empty());                                      // już zainstalowana
+    CHECK_FALSE(emu::waiting_server_release(r.dir, "0.1.9").has_value());  // podpis nie naszym kluczem
+
+    std::ofstream(r.dir / r.file(), std::ios::binary) << "xxxxxxxxx";  // uszkodzona po pobraniu
+    const auto broken =
+        emu::unpack_server_release(r.dir, r.dir / "new", ES_EXTRACT_EXE, "0.1.9", r.public_hex());
+    CHECK_FALSE(broken.has_value());
+    CHECK_FALSE(fs::exists(r.dir / "new"));
+    CHECK(waiting("0.1.9").empty());
+
+    REQUIRE(check("0.1.9").has_value());
+    REQUIRE(check("0.1.10").has_value());  // po instalacji paczka znika
+    CHECK_FALSE(fs::exists(r.dir / r.file()));
+
+    r.for_server = false;  // podpisany klient pod nazwą serwera
+    CHECK_FALSE(check("0.1.9").has_value());
 }

@@ -109,6 +109,11 @@ std::expected<std::optional<std::string>, std::string> database_damage(const fs:
     return text == "ok" ? std::optional<std::string>{} : std::optional(text);
 }
 
+bool newer_than_program(const fs::path& db_file) {
+    const auto version = read_file_version(db_file);
+    return version && *version && **version > latest_version(server_migrations());
+}
+
 std::optional<std::string> stage_backup(const fs::path& backup_dir, const fs::path& db_file) {
     const fs::path out = unpacked(db_file);
     for (std::string& name : list_backups(backup_dir)) {
@@ -120,10 +125,12 @@ std::optional<std::string> stage_backup(const fs::path& backup_dir, const fs::pa
             auto copy = Database::open_read_only(out);
             const auto check =
                 copy ? copy->query_text("PRAGMA quick_check(1)") : std::unexpected(copy.error());
-            if (check && check->value_or("") == "ok") {
+            const bool sound = check && check->value_or("") == "ok";
+            if (sound && !newer_than_program(out)) {
                 return std::move(name);
             }
-            done = std::unexpected(std::string("baza w kopii jest uszkodzona"));
+            done = std::unexpected(
+                std::string(sound ? "zrobiła ją nowsza wersja serwera" : "baza w kopii jest uszkodzona"));
         }
         std::cerr << "es-server: kopia " << name << " pominięta: " << done.error() << '\n';
     }
@@ -166,7 +173,7 @@ std::expected<void, std::string> finish_restore(const fs::path& db_file) {
     if (ec) {
         return std::unexpected("przywracanie kopii: " + common::error_text(ec));
     }
-    std::cerr << "es-server: baza przywrócona z kopii, uszkodzona zostaje jako "
+    std::cerr << "es-server: baza przywrócona z kopii, poprzednia zostaje jako "
               << common::utf8_of(aside.filename()) << '\n';
     return {};
 }

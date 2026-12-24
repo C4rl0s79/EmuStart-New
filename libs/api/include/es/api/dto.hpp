@@ -712,6 +712,14 @@ struct ServerListenChange {
     friend bool operator==(const ServerListenChange&, const ServerListenChange&) = default;
 };
 
+// Wersja programu serwera w panelu (`/admin/server/update`, 8-3).
+struct ServerUpdate {
+    std::string version;
+    std::optional<std::string> available;  // nowsza, pobrana i podpisana
+    std::optional<std::string> failed;     // próba z tego uruchomienia: wróciła poprzednia wersja
+    friend bool operator==(const ServerUpdate&, const ServerUpdate&) = default;
+};
+
 struct WebInviteCreate {
     std::string email;
     std::optional<std::string> login;
@@ -1081,6 +1089,7 @@ struct SettingsPatch {
 [[nodiscard]] ParseResult<WebAdminState> parse_web_admin_state(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<ServerListen> parse_server_listen(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<ServerListenChange> parse_server_listen_change(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<ServerUpdate> parse_server_update(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<WebInviteCreate> parse_web_invite_create(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<WebInviteCreated> parse_web_invite_created(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<SecretPut> parse_secret_put(std::string_view body) noexcept;
@@ -1116,6 +1125,7 @@ struct SettingsPatch {
 [[nodiscard]] std::string to_json(const WebAdminState& value);
 [[nodiscard]] std::string to_json(const ServerListen& value);
 [[nodiscard]] std::string to_json(const ServerListenChange& value);
+[[nodiscard]] std::string to_json(const ServerUpdate& value);
 [[nodiscard]] std::string to_json(const WebInviteCreate& value);
 [[nodiscard]] std::string to_json(const WebInviteCreated& value);
 [[nodiscard]] std::string to_json(const EnrollCodeCreated& value);

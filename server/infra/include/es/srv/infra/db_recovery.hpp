@@ -39,7 +39,11 @@ private:
 [[nodiscard]] std::expected<std::optional<std::string>, std::string> database_damage(
     const std::filesystem::path& db_file, bool full);
 
-// Rozpakowuje obok bazy najnowszą kopię, która przechodzi sprawdzenie. Wynik: jej nazwa; nullopt = brak.
+// Bazę zmieniła już nowsza wersja serwera (8-3): ten program jej nie otworzy.
+[[nodiscard]] bool newer_than_program(const std::filesystem::path& db_file);
+
+// Rozpakowuje obok bazy najnowszą kopię, która przechodzi sprawdzenie i którą ten program otworzy. Wynik: jej
+// nazwa; nullopt = brak.
 [[nodiscard]] std::optional<std::string> stage_backup(const std::filesystem::path& backup_dir,
                                                       const std::filesystem::path& db_file);
 void drop_staged_backup(const std::filesystem::path& db_file) noexcept;

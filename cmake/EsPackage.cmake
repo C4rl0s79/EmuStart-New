@@ -7,7 +7,7 @@ if(NOT WIN32)
   return()
 endif()
 
-install(TARGETS es-server es-imgdec es-extract es-admin-cli RUNTIME DESTINATION serwer COMPONENT serwer)
+install(TARGETS es-server es-imgdec es-extract es-admin-cli es-launcher RUNTIME DESTINATION serwer COMPONENT serwer)
 install(DIRECTORY "${CMAKE_SOURCE_DIR}/server/data/"
         DESTINATION serwer/data
         COMPONENT serwer

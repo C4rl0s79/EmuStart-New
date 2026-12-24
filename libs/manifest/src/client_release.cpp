@@ -47,9 +47,9 @@ bool plain_zip(std::string_view s) {
            });
 }
 
-std::expected<ClientRelease, std::string> fields_of(std::string_view signed_text) {
+std::expected<ClientRelease, std::string> fields_of(std::string_view signed_text, std::string_view product) {
     const auto release = object_of(signed_text);
-    if (!release || number(*release, "api") != 1 || text(*release, "product") != "es-client" ||
+    if (!release || number(*release, "api") != 1 || text(*release, "product") != product ||
         text(*release, "platform") != "windows") {
         return std::unexpected("to nie jest program dla tego komputera");
     }
@@ -87,11 +87,13 @@ std::optional<ProgramVersion> parse_version(std::string_view text) {
 
 std::expected<ClientRelease, std::string> read_client_release(std::string_view document) {
     const auto outer = outer_of(document);
-    return outer ? fields_of(text(*outer, "release")) : std::unexpected(std::string("zły opis"));
+    return outer ? fields_of(text(*outer, "release"), kClientProduct)
+                 : std::unexpected(std::string("zły opis"));
 }
 
 std::expected<ClientRelease, std::string> parse_client_release(std::string_view document,
-                                                               std::string_view key_hex) {
+                                                               std::string_view key_hex,
+                                                               std::string_view product) {
     const auto outer = outer_of(document);
     if (!outer) {
         return std::unexpected("zły opis");
@@ -107,7 +109,7 @@ std::expected<ClientRelease, std::string> parse_client_release(std::string_view 
             *signature)) {
         return std::unexpected("zły podpis");
     }
-    return fields_of(signed_text);
+    return fields_of(signed_text, product);
 }
 
 }  // namespace es::manifest

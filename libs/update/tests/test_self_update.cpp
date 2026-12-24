@@ -1,5 +1,5 @@
 // 8-1: podmiana plików programu, cofnięcie i przerwanie w połowie.
-#include "es/cli/infra/self_update.hpp"
+#include "es/update/self_update.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -9,7 +9,7 @@
 #include <random>
 #include <string>
 
-namespace infra = es::cli::infra;
+namespace update = es::update;
 namespace fs = std::filesystem;
 
 namespace {
@@ -36,6 +36,7 @@ struct Rig {
         fs::remove_all(root, ec);
     }
 
+    [[nodiscard]] update::Installation in() const { return update::client_at(root); }
     void put(const std::string& rel, const std::string& text) const {
         fs::create_directories((root / rel).parent_path());
         std::ofstream(root / rel, std::ios::binary) << text;
@@ -59,28 +60,28 @@ struct Rig {
 
 TEST_CASE("8-1: potwierdzona wersja zostaje", "[fast][self_update]") {
     const Rig r;
-    CHECK(infra::apply_update(r.root, [&] {
+    CHECK(update::apply_update(r.in(), [&] {
               CHECK(r.get("es-client.exe") == "nowy");
-              infra::confirm_update(r.root);  // bez blokady launchera klient sprząta sam
+              update::confirm_update(r.in());  // bez blokady launchera klient sprząta sam
               return true;
-          }) == infra::UpdateOutcome::installed);
+          }) == update::UpdateOutcome::installed);
     CHECK(r.get("es-client.exe") == "nowy");
     CHECK(r.get("qml/A.qml") == "a2");
     CHECK(r.get("qml/B.qml") == "b2");
     CHECK(r.get("update/state") == "brak");
-    CHECK_FALSE(infra::take_failed_update(r.root).has_value());
+    CHECK_FALSE(update::take_failed_update(r.in()).has_value());
 }
 
 TEST_CASE("8-1: niepotwierdzona wersja wraca razem z baza", "[fast][self_update]") {
     const Rig r;
-    CHECK(infra::apply_update(r.root, [&] {
+    CHECK(update::apply_update(r.in(), [&] {
               r.put("data/client.sqlite", "baza2");  // nowa wersja przebudowała bazę
               r.put("data/client.sqlite-wal", "dziennik2");
               return false;
-          }) == infra::UpdateOutcome::restored);
+          }) == update::UpdateOutcome::restored);
     r.check_old();
-    CHECK(infra::take_failed_update(r.root) == "0.1.9");
-    CHECK_FALSE(infra::take_failed_update(r.root).has_value());
+    CHECK(update::take_failed_update(r.in()) == "0.1.9");
+    CHECK_FALSE(update::take_failed_update(r.in()).has_value());
 }
 
 TEST_CASE("8-1: zablokowany plik cofa juz podmienione", "[fast][self_update]") {
@@ -88,7 +89,7 @@ TEST_CASE("8-1: zablokowany plik cofa juz podmienione", "[fast][self_update]") {
     fs::remove(r.root / "es-client.exe");
     fs::create_directories(r.root / "es-client.exe" / "x");  // tego celu nie da się zastąpić
     bool started = false;
-    CHECK(infra::apply_update(r.root, [&] { return started = true; }) != infra::UpdateOutcome::installed);
+    CHECK(update::apply_update(r.in(), [&] { return started = true; }) != update::UpdateOutcome::installed);
     CHECK_FALSE(started);
     CHECK(r.get("qml/A.qml") == "a1");
     CHECK(r.get("qml/B.qml") == "brak");
@@ -98,28 +99,28 @@ TEST_CASE("8-1: podmiana przerwana w polowie cofa sie", "[fast][self_update]") {
     const Rig r;
     struct Cut {};
     // Przerwanie po podmianie wszystkich plików, przed wynikiem próby, a potem stan z połowy.
-    CHECK_THROWS_AS(infra::apply_update(r.root, []() -> bool { throw Cut{}; }), Cut);
+    CHECK_THROWS_AS(update::apply_update(r.in(), []() -> bool { throw Cut{}; }), Cut);
     r.put("update/state", "swap 0.1.9");
     r.put("es-client.exe", "stary");
-    CHECK(infra::recover_update(r.root) == infra::UpdateOutcome::restored);
+    CHECK(update::recover_update(r.in()) == update::UpdateOutcome::restored);
     r.check_old();
 }
 
 TEST_CASE("8-1: klient ustepuje trwajacej podmianie", "[fast][self_update]") {
     const Rig r;
-    CHECK(infra::may_start(r.root, {}));  // przygotowane, nic nie podmieniono
+    CHECK(update::may_start(r.in(), {}));  // przygotowane, nic nie podmieniono
     {
-        const auto lock = infra::FileLock::take(r.root, infra::FileLock::Kind::update);
+        const auto lock = update::FileLock::take(r.in().update_lock);
         REQUIRE(lock.has_value());
         bool busy = false;
-        CHECK_FALSE(infra::FileLock::take(r.root, infra::FileLock::Kind::update, &busy).has_value());
+        CHECK_FALSE(update::FileLock::take(r.in().update_lock, &busy).has_value());
         CHECK(busy);
-        CHECK(infra::FileLock::take(r.root, infra::FileLock::Kind::client).has_value());
-        CHECK_FALSE(infra::may_start(r.root, {}));
-        CHECK(infra::may_start(r.root, {std::wstring(infra::kPostUpdateArg)}));
+        CHECK(update::FileLock::take(r.in().running_lock).has_value());
+        CHECK_FALSE(update::may_start(r.in(), {}));
+        CHECK(update::may_start(r.in(), {std::wstring(update::kPostUpdateArg)}));
     }
     r.put("update/state", "swap 0.1.9");
-    CHECK(infra::may_start(r.root, {}));  // brak launchera: lepszy program w połowie niż żaden
+    CHECK(update::may_start(r.in(), {}));  // brak launchera: lepszy program w połowie niż żaden
 }
 
 TEST_CASE("8-1: nieudane cofniecie zachowuje kopie i nie wpuszcza kolejnej aktualizacji",
@@ -127,17 +128,17 @@ TEST_CASE("8-1: nieudane cofniecie zachowuje kopie i nie wpuszcza kolejnej aktua
     const Rig r;
     fs::remove(r.root / "data/client.sqlite");
     r.put("data/client.sqlite", "baza1");
-    CHECK(infra::apply_update(r.root, [&] {
+    CHECK(update::apply_update(r.in(), [&] {
               fs::remove(r.root / "qml/A.qml");
               fs::create_directories(r.root / "qml/A.qml/x");  // przywrócenie tego pliku się nie uda
               return false;
-          }) == infra::UpdateOutcome::incomplete);
+          }) == update::UpdateOutcome::incomplete);
     CHECK(r.get("update/state") == "swap 0.1.9");
     CHECK(r.get("update/old/files/es-client.exe") == "stary");
-    CHECK_FALSE(infra::begin_update(r.root, "0.1.10", {}).has_value());
+    CHECK_FALSE(update::begin_update(r.in(), "0.1.10", {}).has_value());
     CHECK(r.get("update/state") == "swap 0.1.9");
     fs::remove_all(r.root / "qml/A.qml");
-    CHECK(infra::recover_update(r.root) == infra::UpdateOutcome::restored);
+    CHECK(update::recover_update(r.in()) == update::UpdateOutcome::restored);
     r.check_old();
 }
 
@@ -145,15 +146,37 @@ TEST_CASE("8-1: przerwana proba ma jedna szanse, stare potwierdzenie sie nie lic
     const Rig r;
     struct Cut {};
     r.put("update/ok", "ok");
-    CHECK_THROWS_AS(infra::apply_update(r.root,
-                                        [&]() -> bool {
-                                            CHECK_FALSE(infra::update_confirmed(r.root));
-                                            throw Cut{};
-                                        }),
+    CHECK_THROWS_AS(update::apply_update(r.in(),
+                                         [&]() -> bool {
+                                             CHECK_FALSE(update::update_confirmed(r.in()));
+                                             throw Cut{};
+                                         }),
                     Cut);
-    CHECK(infra::may_start(r.root, {}));
+    CHECK(update::may_start(r.in(), {}));
     CHECK(r.get("update/tried") == "1");
-    CHECK_FALSE(infra::start_recovery(r.root, {}));  // w teście nie ma launchera
-    CHECK(infra::recover_update(r.root) == infra::UpdateOutcome::restored);
+    CHECK_FALSE(update::start_recovery(r.in(), {}));  // w teście nie ma launchera
+    CHECK(update::recover_update(r.in()) == update::UpdateOutcome::restored);
     r.check_old();
+}
+
+TEST_CASE("8-3: serwer obok klienta: osobne pliki aktualizacji, baza bez kopii", "[fast][self_update]") {
+    const Rig r;
+    const auto in = update::server_at(r.root);
+    r.put("es-server.exe", "stary");
+    r.put("server-update/new/es-server.exe", "nowy");
+    r.put("server-update/state", "staged 0.2.0");
+    CHECK(update::apply_update(in, [&] {
+              CHECK(update::in_trial(in));
+              CHECK(r.get("es-server.exe") == "nowy");
+              return false;  // zamknął się przed potwierdzeniem
+          }) == update::UpdateOutcome::restored);
+    CHECK(r.get("es-server.exe") == "stary");
+    CHECK_FALSE(update::in_trial(in));
+    CHECK(update::take_failed_update(in) == "0.2.0");
+    CHECK(r.get("update/state") == "staged 0.1.9");  // aktualizacja klienta nietknięta
+
+    r.put("server-update/state", "staged 0.2.1");
+    update::abandon_update(in);
+    CHECK(update::may_start(in, {}));
+    CHECK(update::take_failed_update(in) == "0.2.1");
 }

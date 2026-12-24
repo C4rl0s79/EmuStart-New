@@ -1577,6 +1577,21 @@ Response AdminDispatcher::handle(const Request& req, std::string_view actor) {
         const auto logged = admin_->listen_changed(actor);
         return logged ? json_response(bhttp::status::ok, api::to_json(listen_())) : problem(logged.error());
     }
+    if (update_ && is(bhttp::verb::get, {"server", "update"})) {
+        return json_response(bhttp::status::ok, api::to_json(update_()));
+    }
+    if (install_update_ && is(bhttp::verb::post, {"server", "update"})) {
+        if (!req.body().empty()) {
+            return problem(ErrorCode::limit_exceeded);  // x-es-max-body: 0
+        }
+        if (auto logged = admin_->update_requested(actor); !logged) {
+            return problem(logged.error());
+        }
+        if (auto r = install_update_(); !r) {
+            return problem(ErrorCode::conflict, r.error());
+        }
+        return json_response(bhttp::status::accepted, R"({"status":"updating"})");
+    }
     if (is(bhttp::verb::post, {"server", "restart"})) {
         if (!on_restart_) {
             return problem(ErrorCode::not_found);

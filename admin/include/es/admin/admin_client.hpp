@@ -86,6 +86,9 @@ public:
     [[nodiscard]] AdminResult<api::ServerListen> server_listen();
     [[nodiscard]] AdminResult<api::ServerListen> set_server_listen(const api::ServerListenChange& change);
     [[nodiscard]] AdminResult<void> restart_server();
+    [[nodiscard]] AdminResult<api::ServerUpdate> server_update();
+    // Serwer rozpakowuje czekającą wersję, zamyka się i uruchamia ją.
+    [[nodiscard]] AdminResult<void> install_server_update();
     // Weryfikacja magazynu GOG w tle (5b-4a); 404 = brak magazynu GOG.
     [[nodiscard]] AdminResult<api::GogVerifyStatus> gog_verify_status();
     // Folder extras GOG na serwerze (5b-5); nullopt = nie wybrano.

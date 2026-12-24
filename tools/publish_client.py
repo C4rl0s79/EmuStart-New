@@ -35,6 +35,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
 PLATFORM = "windows"
+SERVER_META = "serwer.json"  # tak nazywa go `check_server_release`
 ROOT = Path(__file__).resolve().parent.parent
 KEY_SOURCE = ROOT / "libs/manifest/include/es/manifest/client_release.hpp"
 REPO_SOURCE = ROOT / "server/emu/include/es/srv/emu/client_release_check.hpp"
@@ -74,6 +75,19 @@ def keygen(path: Path) -> None:
     print(key.public_key().public_bytes_raw().hex())
 
 
+def sign(key: Ed25519PrivateKey, out: Path, product: str, version: str, name: str, meta: str, extra: dict) -> None:
+    release = json.dumps({"api": 1, "product": product, "platform": PLATFORM, "version": version, "file": name,
+                          "size": (out / name).stat().st_size, "sha256": sha256(out / name),
+                          "commit": git("rev-parse", "HEAD"), "published_at": int(time.time() * 1000), **extra},
+                         sort_keys=True, separators=(",", ":"))
+    signature = key.sign(release.encode())
+    try:
+        Ed25519PublicKey.from_public_bytes(public_key()).verify(signature, release.encode())
+    except InvalidSignature:
+        sys.exit("ten klucz nie pasuje do kReleaseKey w programie")
+    (out / meta).write_text(json.dumps({"release": release, "signature": signature.hex()}), encoding="ascii")
+
+
 def pack(build: Path, key_file: Path, out: Path) -> None:
     cache = (build / "CMakeCache.txt").read_text(encoding="utf-8")
     version = re.search(r"^CMAKE_PROJECT_VERSION:STATIC=(\d+\.\d+\.\d+)$", cache, re.M)[1]
@@ -101,34 +115,33 @@ def pack(build: Path, key_file: Path, out: Path) -> None:
         with zipfile.ZipFile(out / name, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
             for p in files:
                 z.write(p, p.relative_to(client).as_posix())
-    release = json.dumps({"api": 1, "product": "es-client", "platform": PLATFORM, "version": version, "file": name,
-                          "size": (out / name).stat().st_size, "sha256": sha256(out / name),
-                          "server_min": server_min(version), "commit": git("rev-parse", "HEAD"), "published_at": int(time.time() * 1000)}, sort_keys=True, separators=(",", ":"))
-    signature = key.sign(release.encode())
-    try:
-        Ed25519PublicKey.from_public_bytes(public_key()).verify(signature, release.encode())
-    except InvalidSignature:
-        sys.exit("ten klucz nie pasuje do kReleaseKey w kliencie")
-    (out / f"{PLATFORM}.json").write_text(json.dumps({"release": release, "signature": signature.hex()}),
-                                          encoding="ascii")
+    sign(key, out, "es-client", version, name, f"{PLATFORM}.json", {"server_min": server_min(version)})
     print(f"{name}: {len(files)} plików, {(out / name).stat().st_size / 2**20:.1f} MB")
-    pack_server(build, version, out)
+    pack_server(build, version, key, out)
 
 
-def pack_server(build: Path, version: str, out: Path) -> None:
-    """ZIP serwera do tego samego wydania: nowa osoba zaczyna od niego."""
+def pack_server(build: Path, version: str, key: Ed25519PrivateKey, out: Path) -> None:
+    """ZIP serwera do tego samego wydania: dla nowej osoby i dla aktualizacji z panelu."""
     name = f"EmuStart-serwer-{version}-{PLATFORM}.zip"
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         subprocess.run(["cmake", "--install", str(build), "--prefix", tmp, "--component", "serwer"], check=True,
                        stdout=subprocess.DEVNULL)
         server = Path(tmp) / "serwer"
         files = sorted(p for p in server.rglob("*") if p.is_file())
+        names = {p.relative_to(server).as_posix() for p in files}
+        for must in ("es-server.exe", "es-launcher.exe", "es-extract.exe", "es-imgdec.exe", "data/systems.json"):
+            if must not in names:
+                sys.exit(f"paczka serwera bez {must}")
+        for own in ("es-server.json", "diagnostyka.txt"):
+            if own in names:
+                sys.exit(f"paczka serwera nadpisałaby {own}")
         said = subprocess.run([server / "es-server.exe", "--version"], capture_output=True, text=True).stdout.strip()
         if said != f"es-server {version}":
             sys.exit(f"serwer podaje {said!r}, a wydanie ma mieć {version}")
         with zipfile.ZipFile(out / name, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
             for p in files:
                 z.write(p, p.relative_to(server).as_posix())
+    sign(key, out, "es-server", version, name, SERVER_META, {})
     print(f"{name}: {len(files)} plików, {(out / name).stat().st_size / 2**20:.1f} MB")
 
 
@@ -143,8 +156,11 @@ def release(out: Path) -> None:
     git("fetch", "-q", "origin", "main")
     if subprocess.run(["git", "-C", str(ROOT), "merge-base", "--is-ancestor", head, "origin/main"]).returncode:
         sys.exit("wydanie tylko z main")
-    files = [out / info["file"], out / f"EmuStart-serwer-{version}-{PLATFORM}.zip", meta]
-    if sha256(files[0]) != info["sha256"]:
+    server = json.loads(json.loads((out / SERVER_META).read_text(encoding="ascii"))["release"])
+    if (server["version"], server["commit"]) != (version, head):
+        sys.exit("serwer i klient z różnych budowań")
+    files = [out / info["file"], out / server["file"], meta, out / SERVER_META]
+    if sha256(files[0]) != info["sha256"] or sha256(files[1]) != server["sha256"]:
         sys.exit("ZIP różni się od opisu")
     # Szkic do końca wysyłania: serwery nie zobaczą wydania bez plików.
     tag = f"v{version}"

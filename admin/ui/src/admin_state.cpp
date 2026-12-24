@@ -121,8 +121,9 @@ public:
         }
         client_ = std::make_unique<AdminClient>(std::move(*c));
         emit connected();
-        for (const char* s : {"requests", "users", "codes", "web", "devices", "jobs", "settings", "secrets",
-                              "gog", "roots", "goggames", "gogextras", "emulators", "bios", "backup"}) {
+        for (const char* s :
+             {"requests", "users", "codes", "web", "devices", "jobs", "settings", "secrets", "gog", "roots",
+              "goggames", "gogextras", "emulators", "bios", "backup", "update"}) {
             if (!client_) {
                 break;  // połączenie zerwane w trakcie ładowania — bez rekurencji connectTo -> refresh
             }
@@ -246,6 +247,13 @@ public:
                                           {"def", spec.def},
                                           {"range", QStringLiteral("%1–%2").arg(spec.min).arg(spec.max)}});
             }
+        } else if (section == QStringLiteral("update")) {
+            const auto r = client_->server_update();
+            if (!report(r))
+                return;
+            out.push_back(QVariantMap{{"version", qs(r->version)},
+                                      {"available", qs(r->available.value_or(std::string{}))},
+                                      {"failed", qs(r->failed.value_or(std::string{}))}});
         } else if (section == QStringLiteral("secrets")) {
             auto r = client_->secrets();
             if (!report(r))
@@ -735,6 +743,9 @@ QStringList AdminState::sectionsFor(const QString& kind) {
     if (kind.startsWith(QStringLiteral("emu_"))) {
         out << QStringLiteral("emulators") << QStringLiteral("bios");
     }
+    if (kind == QStringLiteral("client_release_check")) {
+        out << QStringLiteral("update");
+    }
     return out;
 }
 
@@ -1151,6 +1162,9 @@ void AdminState::applySection(const QString& name, const QVariantList& items) {
     } else if (name == QStringLiteral("listen")) {
         listen_ = items.value(0).toMap();
         emit listenChanged();
+    } else if (name == QStringLiteral("update")) {
+        update_ = items.value(0).toMap();
+        emit updateChanged();
     } else if (name == QStringLiteral("backupinfo")) {
         backup_info_ = items.value(0).toMap();
         emit backupChanged();
@@ -1487,6 +1501,24 @@ void AdminState::restartServer() {
             emit c->failed(QStringLiteral("Restartowanie serwera…"), false);
         },
         QStringLiteral("restartServer"));
+}
+
+void AdminState::checkServerUpdate() {
+    post([c = core_] { c->act(c->client_->start_job(api::ServerJobKind::client_release_check), {"jobs"}); },
+         QStringLiteral("checkServerUpdate"));
+}
+
+void AdminState::installServerUpdate() {
+    post(
+        [c = core_] {
+            if (auto r = c->client_->install_server_update(); !r) {
+                emit c->failed(qs(r.error().message), r.error().status == 0);
+                return;
+            }
+            // Osobne okno panelu działa z tych samych plików, więc musi je zwolnić.
+            QMetaObject::invokeMethod(QCoreApplication::instance(), "quit", Qt::QueuedConnection);
+        },
+        QStringLiteral("installServerUpdate"), QStringLiteral("Przygotowuję nową wersję serwera"));
 }
 
 void AdminState::jobAction(qint64 jobId, const QString& action) {

@@ -6,6 +6,7 @@
 #include "es/srv/main/config.hpp"
 #include "es/srv/main/log_file.hpp"
 #include "es/srv/main/server.hpp"
+#include "es/update/self_update.hpp"
 
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/signal_set.hpp>
@@ -169,11 +170,11 @@ void qt_log_handler(QtMsgType type, const QMessageLogContext& /*ctx*/, const QSt
 bool confirm_restore(const es::srv::main::RestoreOffer& offer) {
     const std::chrono::sys_time<std::chrono::milliseconds> made{std::chrono::milliseconds(offer.made)};
     const auto local = std::chrono::current_zone()->to_local(std::chrono::floor<std::chrono::minutes>(made));
-    return ask(std::format("Baza danych serwera jest uszkodzona, najpewniej po zaniku prądu.\n\n"
+    return ask(std::format("Serwer nie może użyć swojej bazy danych: {}.\n\n"
                            "Przywrócić ostatnią sprawną kopię z {:%Y-%m-%d %H:%M}?\n\n"
-                           "Zmiany zrobione później przepadną. Uszkodzona baza zostanie zachowana obok pod "
+                           "Zmiany zrobione później przepadną. Obecna baza zostanie zachowana obok pod "
                            "inną nazwą. „Nie” zamyka serwer bez żadnych zmian.",
-                           local),
+                           offer.damage, local),
                true);
 }
 
@@ -187,6 +188,8 @@ int run(const std::vector<std::filesystem::path>& args) {
     std::filesystem::path config = default_config();
     es::srv::main::ServerOptions opts;
     bool headless = false;
+    const auto program = es::update::server_at(self_exe_path().parent_path());
+    std::vector<std::wstring> same_args;  // do ponownego startu, także z innego folderu bieżącego
     for (std::size_t i = 0; i < args.size(); ++i) {
         const std::filesystem::path& a = args[i];
         if (a == "--version") {
@@ -194,14 +197,23 @@ int run(const std::vector<std::filesystem::path>& args) {
             return 0;
         }
         if (a == "--config" && i + 1 < args.size()) {
-            config = args[++i];
+            config = std::filesystem::absolute(args[++i]);
+            same_args.insert(same_args.end(), {a.wstring(), config.wstring()});
         } else if (a == "--pipe" && i + 1 < args.size()) {
             opts.admin_pipe = args[++i].wstring();
+            same_args.insert(same_args.end(), {a.wstring(), *opts.admin_pipe});
         } else if (a == "--headless") {
             headless = true;
-        } else {
+            same_args.push_back(a.wstring());
+        } else if (a.wstring() != es::update::kPostUpdateArg) {
             return usage();
         }
+    }
+    // Launcher podmienia pliki dopiero, gdy żaden serwer z tego folderu nie działa.
+    const auto running = es::update::FileLock::take(program.running_lock);
+    if (!es::update::may_start(program, std::vector<std::wstring>(args.begin(), args.end()))) {
+        std::cout << "es-server: trwa aktualizacja programu, serwer za chwilę uruchomi się sam\n";
+        return 0;
     }
     const auto cfg = es::srv::main::load_or_init_config(config);
     if (!cfg) {
@@ -218,7 +230,14 @@ int run(const std::vector<std::filesystem::path>& args) {
         es::common::diag::line("diagnostyka włączona");
     }
     std::atomic<bool> restart_requested{false};
+    std::string new_version;
     opts.config_path = config;
+    opts.update_files = program.dir / "new";
+    opts.failed_update = es::update::take_failed_update(program);
+    if (opts.failed_update) {
+        std::cerr << "es-server: wersja " << *opts.failed_update
+                  << " nie uruchomiła się, wróciła poprzednia\n";
+    }
     boost::asio::io_context signals_io;
     opts.on_restart_requested = [&] {
         restart_requested.store(true);
@@ -230,18 +249,24 @@ int run(const std::vector<std::filesystem::path>& args) {
 #endif
     };
 
-    const auto spawn_self = [] {
-#ifdef _WIN32
-        std::wstring cmd = GetCommandLineW();
-        STARTUPINFOW si{};
-        si.cb = sizeof(si);
-        PROCESS_INFORMATION pi{};
-        if (CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi) !=
-            0) {
-            CloseHandle(pi.hThread);
-            CloseHandle(pi.hProcess);
+    opts.on_update_requested = [&](const std::string& version) {
+        new_version = version;
+        opts.on_restart_requested();
+    };
+    // Po zamknięciu serwera: nowa wersja przez launchera albo ta sama jeszcze raz.
+    const auto start_again = [&] {
+        if (!new_version.empty()) {
+            const auto r = es::update::begin_update(program, new_version, same_args);
+            if (r) {
+                return;
+            }
+            std::cerr << "es-server: aktualizacja programu: " << r.error() << '\n';
         }
-#endif
+        if (const auto r =
+                es::update::start_program(self_exe_path(), same_args, std::filesystem::current_path());
+            !r) {
+            std::cerr << "es-server: " << r.error() << '\n';
+        }
     };
 
     bool window = !headless;  // pytania i błędy startu w oknie tylko przy uruchomieniu przez użytkownika
@@ -255,7 +280,7 @@ int run(const std::vector<std::filesystem::path>& args) {
     auto server = es::srv::main::Server::start(*cfg, opts);
     if (!server) {
         std::cerr << "es-server: start: " << server.error() << '\n';
-        if (window) {
+        if (window && !es::update::in_trial(program)) {  // przy próbie zaraz wróci poprzednia wersja
             ask("Serwer nie wystartował: " + server.error(), false);
         }
         return 1;
@@ -301,6 +326,7 @@ int run(const std::vector<std::filesystem::path>& args) {
         engine.loadFromModule("EsAdmin", "AdminMain");
         int rc = 1;
         if (!engine.rootObjects().isEmpty()) {
+            es::update::confirm_update(program);
             rc = QGuiApplication::exec();
         } else {
             write_ui_log("loadFromModule(EsAdmin, AdminMain): rootObjects empty");
@@ -314,7 +340,7 @@ int run(const std::vector<std::filesystem::path>& args) {
         std::cout << "es-server: zatrzymany\n";
         server->reset();
         if (restart_requested.load()) {
-            spawn_self();
+            start_again();
         }
         return rc;
     }
@@ -326,6 +352,7 @@ int run(const std::vector<std::filesystem::path>& args) {
 #ifdef SIGBREAK
     sigset.add(SIGBREAK);  // Ctrl+Break i zamknięcie okna konsoli
 #endif
+    es::update::confirm_update(program);
     sigset.async_wait([](const boost::system::error_code&, int) {});
     signals_io.run();
     stopping.store(true);
@@ -337,7 +364,7 @@ int run(const std::vector<std::filesystem::path>& args) {
     std::cout << "es-server: zatrzymany\n";
     server->reset();
     if (restart_requested.load()) {
-        spawn_self();
+        start_again();
     }
     return 0;
 }

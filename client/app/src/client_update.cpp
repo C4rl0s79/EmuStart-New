@@ -2,9 +2,9 @@
 
 #include "es/archive/archive_extractor.hpp"
 #include "es/cli/infra/package_files.hpp"
-#include "es/cli/infra/self_update.hpp"
 #include "es/common/version.hpp"
 #include "es/crypto/hex.hpp"
+#include "es/update/self_update.hpp"
 
 #include <boost/beast/http/field.hpp>
 #include <boost/beast/http/verb.hpp>
@@ -74,7 +74,7 @@ ClientResult<void> ClientUpdater::download(const ClientRelease& release,
                                            const std::function<void(std::uint64_t, std::uint64_t)>& progress,
                                            const std::function<bool()>& cancelled,
                                            const std::function<void()>& unpacking) {
-    const fs::path dir = infra::update_dir(root_);
+    const fs::path dir = update::client_at(root_).dir;
     const fs::path zip = dir / (release.sha256 + ".zip");
     std::error_code ec;
     fs::create_directories(dir, ec);

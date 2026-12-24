@@ -1,9 +1,9 @@
-#include "es/cli/infra/self_update.hpp"
 #include "es/common/diag.hpp"
 #include "es/common/version.hpp"
 #include "es/ui/app_state.hpp"
 #include "es/ui/gamepad_input.hpp"
 #include "es/ui/image_provider.hpp"
+#include "es/update/self_update.hpp"
 
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
@@ -62,11 +62,12 @@ int main(int argc, char* argv[]) {
     }
     // Jeden klient na folder: baza i pliki programu są wspólne, a podmiana czeka na zamknięcie.
     bool busy = false;
-    std::optional<es::cli::infra::FileLock> only;
+    const auto program = es::update::client_at(root);
+    std::optional<es::update::FileLock> only;
     {
         std::error_code ec;
         std::filesystem::create_directories(root / "data", ec);
-        if (auto lock = es::cli::infra::FileLock::take(root, es::cli::infra::FileLock::Kind::client, &busy)) {
+        if (auto lock = es::update::FileLock::take(program.running_lock, &busy)) {
             only.emplace(std::move(*lock));
         }
     }
@@ -77,7 +78,7 @@ int main(int argc, char* argv[]) {
         }
         return 0;
     }
-    if (!es::cli::infra::may_start(root, args)) {
+    if (!es::update::may_start(program, args)) {
         return 0;  // trwa podmiana programu; launcher uruchomi go zaraz sam
     }
     std::optional<es::common::diag::Session> diagnostics;  // 7-18: plik obok programu włącza pomiary
@@ -104,9 +105,9 @@ int main(int argc, char* argv[]) {
     engine.addImageProvider(QStringLiteral("es"), new es::ui::EsImageProvider(root / "data" / "images"));
     engine.setInitialProperties({{QStringLiteral("manageFullscreen"), true}});
     engine.loadFromModule("EmuStart", "Main");
-    QObject::connect(state, &es::ui::AppState::coreStarted, &app, [&engine, root] {
+    QObject::connect(state, &es::ui::AppState::coreStarted, &app, [&engine, program] {
         if (!engine.rootObjects().isEmpty()) {
-            es::cli::infra::confirm_update(root);
+            es::update::confirm_update(program);
         }
     });
     return QGuiApplication::exec();

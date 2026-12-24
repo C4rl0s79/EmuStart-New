@@ -326,6 +326,8 @@ struct Server::Impl {
     std::unique_ptr<net::PublicHttpsClient> emu_http;  // wydawcy emulatorów (allowlista ADR 0004)
     std::filesystem::path emu_downloads;               // paczki wydań emulatorów (6b-8b)
     std::filesystem::path clients_dir;                 // wydanie klienta dla klientów i strony (8-2)
+    std::filesystem::path releases_dir;                // nowsza wersja serwera do zainstalowania (8-3)
+    std::atomic<bool> updating{false};
     std::unique_ptr<http::TlsServer> server;
     // Panel lokalny (ADR 0019): powstaje po nasłuchu TLS, bo `enroll_uri` potrzebuje rzeczywistego portu.
     std::unique_ptr<infra::DbBackup> backup;  // kopie zapasowe (6b-17); używa go `admin`
@@ -421,6 +423,32 @@ struct Server::Impl {
         }
         server = std::move(*back);
         return std::unexpected(why + ". Serwer dalej działa pod poprzednim adresem.");
+    }
+
+    api::ServerUpdate update_info(const std::optional<std::string>& failed) {
+        api::ServerUpdate out;
+        out.version = std::string(common::kVersion);
+        out.failed = failed;
+        if (auto next = emu::waiting_server_release(releases_dir, common::kVersion)) {
+            out.available = std::move(next->version);
+        }
+        return out;
+    }
+
+    std::expected<void, std::string> install_update(const ServerOptions& options) {
+        if (updating.exchange(true)) {
+            return std::unexpected("aktualizacja serwera już trwa");
+        }
+        const auto version = app::DbLock::unlocked([&] {
+            return emu::unpack_server_release(releases_dir, options.update_files,
+                                              exe_dir() / "es-extract.exe", common::kVersion);
+        });
+        if (!version) {
+            updating = false;
+            return std::unexpected(version.error());
+        }
+        options.on_update_requested(*version);
+        return {};
     }
 
     api::ServerListen listen_info() {
@@ -564,6 +592,7 @@ struct Server::Impl {
         content.set_gog_root(cfg.data_dir / "store" / "gog");
         emu_downloads = cfg.data_dir / "emu" / "downloads";
         clients_dir = cfg.data_dir / "clients";
+        releases_dir = cfg.data_dir / "server-release";
         net::PublicHttpsOptions cdn_opt;
         // Hosty CDN gier i ich DLC bywają osobne (np. `gog-cdn-fastly-cp77.gog.com` dla Cyberpunka); każdy
         // adres pochodzi z odpowiedzi `content-system.gog.com`. `gog-cdn.gcdn.co`: test live 2026-12-08.
@@ -654,11 +683,19 @@ struct Server::Impl {
         executor.on(api::ServerJobKind::emu_check,
                     InBackground{[this](app::JobContext& c) { return emu_check_step(c); }});
         executor.on(api::ServerJobKind::client_release_check, InBackground{[this](app::JobContext&) {
-                        const auto r = emu::check_client_release(emu_net(), clients_dir, common::kVersion);
-                        std::cerr << "es-server: wydanie klienta: " << (r ? *r : "blad — " + r.error())
-                                  << '\n';
-                        return r ? app::JobStep{}
-                                 : app::JobStep{app::JobOutcome::retry, "client_release_check: " + r.error()};
+                        const auto own = emu::check_server_release(emu_net(), releases_dir, common::kVersion);
+                        const auto client =
+                            emu::check_client_release(emu_net(), clients_dir, common::kVersion);
+                        std::string error;
+                        for (const auto& [name, r] : {std::pair{"serwer", &own}, {"klient", &client}}) {
+                            std::cerr << "es-server: wydanie, " << name << ": "
+                                      << (*r ? **r : "blad — " + r->error()) << '\n';
+                            if (!*r) {
+                                error += std::string(error.empty() ? "" : "; ") + name + ": " + r->error();
+                            }
+                        }
+                        return error.empty() ? app::JobStep{}
+                                             : app::JobStep{app::JobOutcome::retry, std::move(error)};
                     }});
         executor.on(api::ServerJobKind::emu_ingest,
                     InBackground{[this](app::JobContext& c) { return emu_ingest_step(c); }});
@@ -992,7 +1029,9 @@ std::expected<void, std::string> recover_database(const infra::BackupSource& sou
         return {};
     }
     std::expected<std::optional<std::string>, std::string> damage;
-    if (unclean) {
+    if (const bool newer = infra::newer_than_program(file); newer) {
+        damage = std::optional<std::string>("zmieniła ją nowsza wersja serwera, a ta jej nie otworzy");
+    } else if (unclean) {
         std::cerr << "es-server: poprzednio serwer został nagle wyłączony, sprawdzam bazę danych — czekaj\n";
         std::atomic<std::uint64_t> done{0};
         std::atomic<bool> read{false};
@@ -1015,20 +1054,25 @@ std::expected<void, std::string> recover_database(const infra::BackupSource& sou
         }
         return {};
     }
-    std::cerr << "es-server: baza danych jest uszkodzona: " << **damage << '\n';
+    std::cerr << "es-server: bazy danych nie da się użyć: " << **damage << '\n';
     std::optional<std::string> name;
     {
         const StartProgress progress([] { return StepState{"szukanie sprawnej kopii bazy"}; });
         name = infra::stage_backup(source.local_dir, file);
     }
     if (!name) {
-        return std::unexpected("baza danych jest uszkodzona, a w " + common::utf8_of(source.local_dir) +
-                               " nie ma sprawnej kopii");
+        return std::unexpected("bazy danych nie da się użyć (" + **damage + "), a w " +
+                               common::utf8_of(source.local_dir) + " nie ma sprawnej kopii");
     }
-    if (!options.confirm_restore ||
-        !options.confirm_restore({**damage, *name, infra::backup_time(*name).value_or(0)})) {
+    // Po nieudanej aktualizacji wraca kopia, którą nowa wersja zrobiła tuż przed zmianą układu: bez pytania,
+    // bo serwer bez okna nie miałby kto odpowiedzieć.
+    const bool after_update = options.failed_update && infra::newer_than_program(file);
+    if (!after_update &&
+        (!options.confirm_restore ||
+         !options.confirm_restore({**damage, *name, infra::backup_time(*name).value_or(0)}))) {
         infra::drop_staged_backup(file);
-        return std::unexpected("baza danych jest uszkodzona; kopia " + *name + " nie została przywrócona");
+        return std::unexpected("bazy danych nie da się użyć (" + **damage + "); kopia " + *name +
+                               " nie została przywrócona");
     }
     return infra::restore_staged_backup(file);
 }
@@ -1225,10 +1269,10 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
     auto impl = std::make_unique<Impl>(std::move(*marker), cfg, options, std::move(*db), std::move(*secrets),
                                        std::move(*tls), std::move(*id));
     Impl* raw = impl.get();
-    // Nowy serwer od razu ma program do pobrania ze strony, bez czekania na dobowy termin.
-    if (options.schedule_maintenance && !infra::find_client_release(raw->clients_dir, "windows") &&
+    // Nowe wersje programów od razu, bez czekania na dobowy termin.
+    if (options.schedule_maintenance &&
         !queue_now(raw->jobs, api::ServerJobKind::client_release_check, raw->now())) {
-        return std::unexpected("baza: wydanie klienta");
+        return std::unexpected("baza: sprawdzenie wydań");
     }
     if (unclean) {
         const auto recheck = impl->content.recheck_last_gog_chunks(kUnsafeWindowMs);
@@ -1291,6 +1335,11 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
                        std::to_string(raw->server->bound().size()) + ")";
             },
             options.on_restart_requested);
+        if (options.on_update_requested && !options.update_files.empty()) {
+            impl->admin_dispatcher->set_update_control(
+                [raw, failed = options.failed_update] { return raw->update_info(failed); },
+                [raw, options] { return raw->install_update(options); });
+        }
         if (!options.config_path.empty()) {
             impl->admin_dispatcher->set_listen_control(
                 [raw] { return raw->listen_info(); },

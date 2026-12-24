@@ -52,6 +52,13 @@ public:
         set_listen_ = std::move(set);
     }
 
+    // Bez wywołania: `/admin/server/update` zwraca 404.
+    void set_update_control(std::function<api::ServerUpdate()> get,
+                            std::function<std::expected<void, std::string>()> install) noexcept {
+        update_ = std::move(get);
+        install_update_ = std::move(install);
+    }
+
     [[nodiscard]] boost::beast::http::response<boost::beast::http::string_body> handle(
         const boost::beast::http::request<boost::beast::http::string_body>& req, std::string_view actor);
 
@@ -67,6 +74,8 @@ private:
     std::function<void()> on_restart_;
     std::function<api::ServerListen()> listen_;
     std::function<std::expected<void, std::string>(const api::ServerListenChange&)> set_listen_;
+    std::function<api::ServerUpdate()> update_;
+    std::function<std::expected<void, std::string>()> install_update_;
 };
 
 }  // namespace es::srv::http

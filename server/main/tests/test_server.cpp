@@ -122,6 +122,32 @@ TEST_CASE("Serwer 7-23: drugi serwer na tych samych danych nie rusza", "[fast][s
     CHECK(second.error().find("już działa") != std::string::npos);
 }
 
+TEST_CASE("Serwer 8-3: po cofnietej aktualizacji wraca baza sprzed niej", "[fast][server]") {
+    const Dir dir;
+    const auto db = dir.path / "server.sqlite";
+    std::string id;
+    {
+        const auto s = Server::start(config_for(dir), fast());
+        REQUIRE(s.has_value());
+        id = (*s)->server_id();
+    }
+    REQUIRE(infra::make_backup({db, {}, dir.path / "backup"}, 1'798'027'200'000).has_value());
+    {
+        auto newer = infra::Database::open(db);
+        REQUIRE(newer.has_value());
+        REQUIRE(newer->execute("PRAGMA user_version = 9999").has_value());
+    }
+    REQUIRE(infra::make_backup({db, {}, dir.path / "backup"}, 1'798'027'260'000).has_value());  // już nowa
+
+    CHECK_FALSE(Server::start(config_for(dir), fast()).has_value());  // zwykły start nic nie cofa sam
+    CHECK(infra::newer_than_program(db));
+    auto o = fast();
+    o.failed_update = "0.2.0";
+    const auto s = Server::start(config_for(dir), o);
+    REQUIRE(s.has_value());
+    CHECK((*s)->server_id() == id);
+}
+
 TEST_CASE("Serwer 7-23: po naglym wylaczeniu uszkodzona baza wraca z kopii tylko za zgoda",
           "[fast][server]") {
     const Dir dir;
