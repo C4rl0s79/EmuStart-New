@@ -77,7 +77,7 @@ FocusScope {
             : AppState.pads.map(function (p) {
                 return {key: "pad", pad: p.id, label: p.name, cycles: true, value: p.player > 0 ? "Gracz " + p.player : "niepodłączony",
                         help: "W grach na emulatorach graczem 1 jest pierwszy podłączony pad z tej listy. " +
-                              (AppState.tv ? "A ustawia pada na początku, lewo i prawo przesuwają go w górę i w dół."
+                              (AppState.tv ? Input.padName("A") + " ustawia pada na początku, lewo i prawo przesuwają go w górę i w dół."
                                            : "Enter albo kliknięcie ustawia pada na początku, strzałki w lewo i w prawo przesuwają go w górę i w dół.")}
             })},
         {key: "exit", label: "Wyjdź z EmuStart", items: []}
