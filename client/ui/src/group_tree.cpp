@@ -5,7 +5,7 @@
 #include <QString>
 
 #include <algorithm>
-#include <deque>
+#include <iterator>
 #include <set>
 #include <string_view>
 #include <unordered_map>
@@ -185,6 +185,88 @@ private:
     std::set<std::string> seen_;
 };
 
+// Gra i nazwy, do których należy.
+struct Placed {
+    int item = 0;
+    int title = -1;  // numer tytułu; -1 = nieznany
+    Names series;
+    Names groups;
+    bool fixed = false;  // ręcznie albo demo: bez nowych grup
+
+    [[nodiscard]] Names all() const {
+        Names out = series;
+        std::ranges::copy_if(groups, std::back_inserter(out), [&](const std::string& n) {
+            return std::ranges::find(series, n) == series.end();
+        });
+        return out;
+    }
+};
+
+// Które grupy zawierają się w których: po różnych tytułach w całej bibliotece, z grami podgrup.
+class Sizes {
+public:
+    Sizes(const std::vector<Placed>& games, Ancestors& above) : above_(&above) {
+        for (const Placed& g : games) {
+            for (const std::string& name : g.all()) {
+                members_[name].push_back(g.title);
+                for (const std::string& a : above.of(name)) {
+                    members_[a].push_back(g.title);
+                }
+            }
+        }
+        for (auto& [name, titles] : members_) {
+            unique(titles);
+        }
+    }
+
+    [[nodiscard]] std::size_t of(const std::string& name) const {
+        const auto it = members_.find(name);
+        return it == members_.end() ? 0 : it->second.size();
+    }
+    [[nodiscard]] bool narrower(const std::string& a, const std::string& b) const { return of(a) < of(b); }
+    // Wszystkie gry `a` należą też do większej `b`.
+    bool inside(const std::string& a, const std::string& b) {
+        const auto [it, fresh] = inside_.try_emplace({a, b});
+        if (fresh) {
+            it->second = above_->of(a).contains(b) ||
+                         (narrower(a, b) && std::ranges::includes(members_.at(b), members_.at(a)));
+        }
+        return it->second;
+    }
+
+private:
+    Ancestors* above_;
+    std::map<std::string, std::vector<int>> members_;
+    std::map<std::pair<std::string, std::string>, bool> inside_;
+};
+
+// Węższe grupy gry wewnątrz `path`: najpierw najszersze, w nich następne.
+void nest(const Names& names, Sizes& sizes, Ancestors& above, const GroupTree::Path& path,
+          std::set<GroupTree::Path>& out) {
+    const std::string& last = path.back();
+    Names inner;
+    for (const std::string& n : names) {
+        if (sizes.narrower(n, last) && !above.of(last).contains(n) &&
+            std::ranges::find(path, n) == path.end()) {
+            inner.push_back(n);
+        }
+    }
+    bool deeper = false;
+    for (const std::string& n : inner) {
+        const bool covered = std::ranges::any_of(
+            inner, [&](const std::string& other) { return other != n && sizes.inside(n, other); });
+        if (!covered && out.size() < kMaxPaths && path.size() < kMaxDepth) {
+            deeper = true;
+            auto next = path;
+            next.push_back(n);
+            nest(inner, sizes, above, next, out);
+        }
+    }
+    if (!deeper) {
+        out.insert(path);
+    }
+}
+
 }  // namespace
 
 const GroupTree::TitleKeys& GroupTree::keys_of(const std::string& title) {
@@ -198,6 +280,19 @@ const GroupTree::TitleKeys& GroupTree::keys_of(const std::string& title) {
         for (const std::string& name : cli::app::title_names(title)) {
             add(it->second.whole, cli::app::title_key(name));
             add(it->second.starts, cli::app::title_start(name));
+            for (std::string_view rest = name;;) {
+                const auto dash = rest.find(" - ");
+                const auto colon = rest.find(": ");
+                if (std::min(dash, colon) == std::string_view::npos) {
+                    break;
+                }
+                rest.remove_prefix(dash < colon ? dash + 3 : colon + 2);
+                const auto part = rest.substr(0, std::min(rest.find(" - "), rest.find(": ")));
+                auto key = cli::app::title_key(part);
+                if (key.size() >= 4) {  // „II”, „Vol” pasowałyby do wszystkiego
+                    it->second.parts.emplace_back(std::move(key), cli::app::title_start(part));
+                }
+            }
         }
     }
     return it->second;
@@ -214,11 +309,6 @@ void GroupTree::build_series(const std::vector<api::LibraryItem>& items,
     const auto index = index_of(items);
 
     Links up;
-    struct Placed {
-        int item;
-        const Names* series;
-        const Names* groups;
-    };
     std::vector<Placed> games;
     if (keys_.size() > 2 * items.size()) {
         keys_.clear();  // tytuły sprzed zmian biblioteki
@@ -266,7 +356,7 @@ void GroupTree::build_series(const std::vector<api::LibraryItem>& items,
                 continue;  // seria od innych gier, niżej
             }
             listed[at] = true;
-            games.push_back({it->second, &*s.series, &s.groups});
+            games.push_back({it->second, same_[at].first, *s.series, s.groups, s.manual || demo(at)});
             if (!s.series->empty() && !s.manual && !keys.whole.empty()) {
                 known.add(keys.whole, keys.starts, *s.series);
             }
@@ -278,8 +368,6 @@ void GroupTree::build_series(const std::vector<api::LibraryItem>& items,
             brands[it->second] = &s.groups;
         }
     }
-    static const Names kNone;
-    std::deque<Names> guessed;  // adresy w `games`
     for (std::size_t at = 0; at < items.size(); ++at) {
         if (listed[at] || demo(at)) {
             continue;
@@ -293,9 +381,71 @@ void GroupTree::build_series(const std::vector<api::LibraryItem>& items,
         if (same_[at].first < 0 && !keys.whole.empty()) {
             same_[at].first = title_of(at);
         }
-        guessed.push_back(std::move(found));
-        games.push_back(
-            {static_cast<int>(at), &guessed.back(), brand == brands.end() ? &kNone : brand->second});
+        games.push_back({static_cast<int>(at), same_[at].first, std::move(found),
+                         brand == brands.end() ? Names{} : *brand->second, false});
+    }
+
+    // Serie i światy od gier o tym samym tytule albo części tytułu, tylko spokrewnione z tym, co gra już ma.
+    {
+        KnownSeries named;
+        for (const Placed& g : games) {
+            const auto& keys = keys_of(items[static_cast<std::size_t>(g.item)].title);
+            if (const Names all = g.all(); !g.fixed && !all.empty() && !keys.whole.empty()) {
+                named.add(keys.whole, keys.starts, all);
+            }
+        }
+        Ancestors above(up);
+        for (Placed& g : games) {
+            if (g.fixed) {
+                continue;
+            }
+            const auto& keys = keys_of(items[static_cast<std::size_t>(g.item)].title);
+            std::set<std::string> own;
+            for (const std::string& name : g.all()) {
+                own.insert(name);
+                own.insert_range(above.of(name));
+            }
+            const auto take = [&](const Names& found) {
+                const bool related = std::ranges::any_of(found, [&](const std::string& n) {
+                    return own.contains(n) || std::ranges::any_of(above.of(n), [&](const std::string& a) {
+                               return own.contains(a);
+                           });
+                });
+                if (related) {
+                    std::ranges::copy_if(found, std::back_inserter(g.groups),
+                                         [&](const std::string& n) { return !own.contains(n); });
+                    own.insert_range(found);
+                }
+            };
+            take(named.guess(keys.whole, keys.starts));
+            for (const auto& [whole, start] : keys.parts) {
+                take(named.guess({whole}, {start}));
+            }
+        }
+    }
+
+    // Brakujące „należy do”: wszystkie gry węższej serii są w szerszej, a nazwa szerszej w nazwie węższej.
+    {
+        Ancestors above(up);
+        Sizes sizes(games, above);
+        std::set<std::pair<std::string, std::string>> links;
+        for (const Placed& g : games) {
+            const Names all = g.all();
+            for (const std::string& a : all) {
+                for (const std::string& b : all) {
+                    if (a != b && sizes.of(a) >= 2 && sizes.of(b) * 2 >= sizes.of(a) * 3 &&
+                        !above.of(a).contains(b) && sizes.inside(a, b)) {
+                        links.emplace(a, b);
+                    }
+                }
+            }
+        }
+        for (const auto& [a, b] : links) {
+            const std::string name = cli::app::title_key(b);
+            if (!name.empty() && cli::app::title_key(a).contains(name)) {
+                up[a].push_back(b);
+            }
+        }
     }
 
     // Seria bez nadrzędnej trafia do świata albo marki, którą ma co najmniej połowa jej gier.
@@ -304,7 +454,7 @@ void GroupTree::build_series(const std::vector<api::LibraryItem>& items,
         std::map<std::string, std::pair<int, std::map<std::string, int>>> votes;
         for (const Placed& g : games) {
             std::set<std::string> tops;
-            for (const std::string& name : *g.series) {
+            for (const std::string& name : g.series) {
                 if (!up.contains(name) || up.at(name).empty()) {
                     tops.insert(name);
                 }
@@ -314,7 +464,7 @@ void GroupTree::build_series(const std::vector<api::LibraryItem>& items,
                     }
                 }
             }
-            const Names worlds = above.lowest(*g.groups);
+            const Names worlds = above.lowest(g.groups);
             for (const std::string& top : tops) {
                 auto& [all, by_world] = votes[top];
                 ++all;
@@ -340,16 +490,43 @@ void GroupTree::build_series(const std::vector<api::LibraryItem>& items,
         direct[name] = above.lowest(parents);
     }
     std::map<std::string, std::vector<Path>> paths;
+    const auto paths_of = [&](const std::string& name) -> const std::vector<Path>& {
+        const auto [it, fresh] = paths.try_emplace(name);
+        if (fresh) {
+            Names stack;
+            climb(direct, name, stack, it->second);
+        }
+        return it->second;
+    };
+    Sizes sizes(games, above);
     for (const Placed& g : games) {
-        for (const std::string& name : above.lowest(g.series->empty() ? *g.groups : *g.series)) {
-            const auto [it, fresh] = paths.try_emplace(name);
-            if (fresh) {
-                Names stack;
-                climb(direct, name, stack, it->second);
+        const Names names = g.all();
+        Names base = g.series.empty() ? g.groups : g.series;
+        // Świat zapisany jako część serii tej gry: gra idzie do niego.
+        for (const std::string& w : g.groups) {
+            if (std::ranges::any_of(g.series,
+                                    [&](const std::string& n) { return above.of(w).contains(n); })) {
+                base.push_back(w);
             }
-            for (const Path& p : it->second) {
-                insert(p, g.item);
+        }
+        std::set<Path> out;
+        for (const std::string& name : above.lowest(base)) {
+            for (const Path& p : paths_of(name)) {
+                nest(names, sizes, above, p, out);
             }
+            // Węższy świat ma też własne miejsce pod wspólną nadrzędną: tam są wszystkie jego gry.
+            for (const std::string& w : names) {
+                const bool sibling = sizes.narrower(w, name) && !above.of(name).contains(w) &&
+                                     std::ranges::any_of(above.of(w), [&](const std::string& a) {
+                                         return above.of(name).contains(a);
+                                     });
+                if (sibling && out.size() < kMaxPaths) {
+                    out.insert_range(paths_of(w));
+                }
+            }
+        }
+        for (const Path& p : out) {
+            insert(p, g.item);
         }
     }
 }

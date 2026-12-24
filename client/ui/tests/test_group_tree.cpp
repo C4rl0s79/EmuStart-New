@@ -145,6 +145,72 @@ TEST_CASE("7-25: gra bez serii dostaje ja od innych gier", "[fast][client]") {
     CHECK_FALSE(t.has({"Marka"}));  // gra 2 ma już serię
 }
 
+TEST_CASE("7-27: seria dzieli sie na wezsze serie i swiaty", "[fast][client]") {
+    auto items = games(14);
+    const auto put = [&](int i, const char* title) { items[static_cast<std::size_t>(i)].title = title; };
+    const char* const titles[] = {"Zamek",
+                                  "Wieza",
+                                  "Most",
+                                  "Lochy",
+                                  "Las",
+                                  "Rzeka",
+                                  "Statek",
+                                  "Port",
+                                  "Morze",
+                                  "Burza",
+                                  "Marka - Zamek - Opis",
+                                  "Zamek",
+                                  "Obcy",
+                                  "Inne - Zamek"};
+    for (int i = 0; i < 14; ++i) {
+        put(i, titles[i]);
+    }
+    auto own = game(11, {"Moja"});  // gracz: bez nowych grup mimo tego samego tytułu
+    own.manual = true;
+    GroupTree t;
+    t.build_series(items, {game(0, {"Wielka Marka"}, {"Kraina"}),
+                           game(1, {"Wielka Marka"}, {"Kraina"}),
+                           game(2, {"Wielka Marka", "Marka"}, {"Kraina", "Rycerze"}),
+                           game(3, {"Wielka Marka", "Marka"}, {"Kraina", "Rycerze"}),
+                           game(4, {"Wielka Marka", "Marka"}),
+                           game(5, {"Marka"}),
+                           game(6, {"Marka"}),
+                           game(7, {"Marka"}),
+                           game(8, {"Marka"}),
+                           game(9, {"Marka"}),
+                           game(10, {"Marka"}),
+                           own,
+                           game(12, {"Druga"}),
+                           game(13, {"Druga"}),
+                           {"series:Wielka Marka", Names{"Marka"}, {}, 0, false},
+                           {"series:Kraina", Names{"Marka"}, {}, 0, false}});
+
+    // Kraina jest i w węższej serii, i obok niej ze wszystkimi swoimi grami.
+    CHECK(tiles(t.level({"Marka"}, kAll)) ==
+          std::vector<Path>{{"Marka", "Kraina"}, {"Marka", "Wielka Marka"}});
+    const auto inside = t.level({"Marka", "Wielka Marka"}, kAll);
+    CHECK(tiles(inside) == std::vector<Path>{{"Marka", "Wielka Marka", "Kraina"}});
+    CHECK(inside.games == std::vector{4});
+    CHECK(tiles(t.level({"Marka", "Wielka Marka", "Kraina"}, kAll)) ==
+          std::vector<Path>{{"Marka", "Wielka Marka", "Kraina", "Rycerze"}});
+    CHECK(t.games({"Marka", "Kraina"}) == std::vector{0, 1, 2, 3, 10});  // 10: część tytułu
+    CHECK(t.games({"Moja"}) == std::vector{11});
+    CHECK(t.games({"Druga"}) == std::vector{12, 13});  // ta sama część tytułu, seria niespokrewniona
+}
+
+TEST_CASE("7-27: brakujace nalezy do", "[fast][client]") {
+    auto items = games(5);
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        items[i].title = std::string(1, static_cast<char>('A' + i));
+    }
+    GroupTree t;
+    t.build_series(items, {game(0, {"Nowa Seria", "Seria"}), game(1, {"Nowa Seria", "Seria"}),
+                           game(2, {"Seria"}), game(3, {"Seria", "Obca"}), game(4, {"Obca"})});
+    CHECK(tiles(t.level({}, kAll)) == std::vector<Path>{{"Obca"}, {"Seria"}});
+    CHECK(tiles(t.level({"Seria"}, kAll)) == std::vector<Path>{{"Seria", "Nowa Seria"}});
+    CHECK_FALSE(t.has({"Nowa Seria"}));
+}
+
 TEST_CASE("Serie: petla w danych i wiele swiatow nie wieszaja programu", "[fast][client]") {
     GroupTree t;
     std::vector<es::api::GameSeries> loop{game(0, {"A"}),

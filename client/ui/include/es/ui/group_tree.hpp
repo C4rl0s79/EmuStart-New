@@ -38,7 +38,8 @@ public:
     };
 
     // Gra bez serii dostaje ją od innych gier (7-25): ten sam tytuł, potem początek tytułu. Nie dotyczy gier
-    // ustawionych ręcznie; ręczne serie też nie przechodzą na inne gry.
+    // ustawionych ręcznie; ręczne serie też nie przechodzą na inne gry. Seria dzieli się na węższe serie i
+    // światy swoich gier (7-27).
     void build_series(const std::vector<api::LibraryItem>& items, const std::vector<api::GameSeries>& series);
     void build_collections(const std::vector<api::LibraryItem>& items,
                            const std::vector<api::CollectionEntry>& collections);
@@ -70,6 +71,8 @@ private:
     struct TitleKeys {
         std::vector<std::string> whole;   // `title_key` każdej nazwy
         std::vector<std::string> starts;  // `title_start` każdej nazwy
+        // To samo dla dalszych części tytułu („Marka - Tytuł - Opis”).
+        std::vector<std::pair<std::string, std::string>> parts;
     };
     const TitleKeys& keys_of(const std::string& title);
 
