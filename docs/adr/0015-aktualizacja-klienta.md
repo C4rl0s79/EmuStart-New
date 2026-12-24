@@ -56,3 +56,11 @@ Klient łączy się tylko z serwerem (ARCHITECTURE §3). Użytkownik wybrał akt
   - ZIP serwera w wydaniu nie jest podpisany: kto pobiera go ręcznie, ufa kontu na GitHubie (konto z 2FA). Podpis sprawdzi dopiero
     aktualizacja serwera z panelu (plan 8-3).
   - Świeży serwer bez wydania przyjmie każde podpisane wydanie, także starsze; klienci starszego od siebie nie zainstalują.
+- 2026-12-24 (8-3): serwer aktualizuje się z panelu tym samym mechanizmem (`libs/update`).
+  - Paczka serwera ma własny opis `serwer.json` (`product: es-server`, ten sam klucz). `client_release_check` pobiera nowszą do
+    `<dane>/server-release`; instaluje tylko administrator w panelu lokalnym (`POST /admin/server/update`).
+  - Podpis, SHA-256 i wersja są sprawdzane jeszcze raz przy instalacji. Rozpakowuje `es-extract` do `<root>/server-update/new`.
+  - Blokady `es-server.lock` i `es-server-update.lock`; klient i serwer mogą leżeć w jednym folderze.
+  - Próba serwera nie ma limitu czasu: kopia bazy przed zmianą układu bywa długa. Kończy ją potwierdzenie albo koniec procesu.
+  - Launcher nie kopiuje bazy. Gdy po cofnięciu jest nowsza od programu, serwer przywraca najnowszą kopię, którą umie otworzyć,
+    a nowszą bazę zostawia obok.

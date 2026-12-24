@@ -600,6 +600,28 @@ TestCase {
         win.section = 0
     }
 
+    function test_server_update() {
+        AdminState.setSection("update", [{version: "0.1.9", available: "", failed: ""}])
+        var note = findChild(win.contentItem, "updateNote")
+        verify(!note.visible)
+        AdminState.setSection("update", [{version: "0.1.9", available: "0.1.10", failed: "0.1.10"}])
+        tryVerify(function () { return note.visible })
+        note.activated()  // z każdej strony prowadzi do ustawień
+        compare(win.sections[win.section].key, "settings")
+        var text = findChild(win.contentItem, "serverVersion")
+        verify(text.text.indexOf("0.1.10 nie uruchomiła się") > 0)
+        var install = findChild(win.contentItem, "serverUpdateBtn")
+        install.activated()
+        verify(AdminState.lastAction !== "installServerUpdate")  // najpierw potwierdzenie
+        if (Samples.shotDir() !== "") grabImage(win.contentItem).save(Samples.shotDir() + "/panel_aktualizacja.png")
+        install.activated()
+        compare(AdminState.lastAction, "installServerUpdate")
+        findChild(win.contentItem, "serverUpdateCheck").activated()
+        compare(AdminState.lastAction, "checkServerUpdate")
+        AdminState.setSection("update", [{}])
+        win.section = 0
+    }
+
     function test_web_section() {
         for (var i = 0; i < win.sections.length; ++i) if (win.sections[i].key === "web") win.section = i
         AdminState.setSection("web", [
