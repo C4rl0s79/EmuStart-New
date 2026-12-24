@@ -310,6 +310,7 @@ FocusScope {
             required property string system
             required property string cover
             required property string gameId
+            required property bool group
             width: GridView.view.cellWidth
             height: GridView.view.cellHeight
             CoverTile {
@@ -321,6 +322,7 @@ FocusScope {
                 gameId: parent.gameId
                 still: grid.moving || parent.y + parent.height <= grid.contentY || parent.y >= grid.contentY + grid.height
                 textSize: 17
+                named: parent.group
                 badge: AppState.library.filter.startsWith("grp:")
                 focused: parent.GridView.isCurrentItem && grid.activeFocus
             }

@@ -1,6 +1,7 @@
 // Złożenie es-server: dane w katalogu serwera, stały server_id i pin, /info przez TLS, zadania w tle.
 #include "es/api/dto.hpp"
 #include "es/srv/admin_ipc/pipe.hpp"
+#include "es/srv/infra/db_backup.hpp"
 #include "es/srv/infra/job_store.hpp"
 #include "es/srv/infra/migrations.hpp"
 #include "es/srv/main/server.hpp"
@@ -110,6 +111,64 @@ TEST_CASE("Serwer: start na pustym katalogu, /info przez TLS, staly server_id i 
     f.read(head.data(), head.size());
     CHECK(head[18] == 2);
     CHECK(head[19] == 2);
+}
+
+TEST_CASE("Serwer 7-23: drugi serwer na tych samych danych nie rusza", "[fast][server]") {
+    const Dir dir;
+    const auto first = Server::start(config_for(dir), fast());
+    REQUIRE(first.has_value());
+    const auto second = Server::start(config_for(dir), fast());
+    REQUIRE_FALSE(second.has_value());
+    CHECK(second.error().find("już działa") != std::string::npos);
+}
+
+TEST_CASE("Serwer 7-23: po naglym wylaczeniu uszkodzona baza wraca z kopii tylko za zgoda",
+          "[fast][server]") {
+    const Dir dir;
+    const auto db = dir.path / "server.sqlite";
+    const auto marker = dir.path / "serwer-pracuje";
+    std::string id;
+    {
+        const auto s = Server::start(config_for(dir), fast());
+        REQUIRE(s.has_value());
+        id = (*s)->server_id();
+        CHECK(std::filesystem::exists(marker));
+        REQUIRE(infra::make_backup({db, {}, dir.path / "backup"}, 1'798'027'200'000).has_value());
+    }
+    CHECK_FALSE(std::filesystem::exists(marker));  // zwykłe zamknięcie
+
+    std::ofstream(marker) << "";  // sprawna baza po nagłym wyłączeniu: start bez pytania
+    auto o = fast();
+    int asked = 0;
+    bool agree = false;
+    o.confirm_restore = [&](const RestoreOffer& offer) {
+        ++asked;
+        CHECK(offer.made == 1'798'027'200'000);
+        return agree;
+    };
+    {
+        const auto s = Server::start(config_for(dir), o);
+        REQUIRE(s.has_value());
+    }
+    CHECK(asked == 0);
+    CHECK_FALSE(std::filesystem::exists(marker));
+
+    std::ofstream(marker) << "";
+    const std::string junk(16384, 'x');
+    std::ofstream(db, std::ios::binary | std::ios::trunc) << junk;
+    const auto refused = Server::start(config_for(dir), o);
+    CHECK_FALSE(refused.has_value());
+    CHECK(asked == 1);
+    CHECK(std::filesystem::exists(marker));  // następny start znowu sprawdzi
+    std::ostringstream left;
+    left << std::ifstream(db, std::ios::binary).rdbuf();
+    CHECK(left.str() == junk);  // bez zgody nic nie zmienione
+
+    agree = true;
+    const auto restored = Server::start(config_for(dir), o);
+    REQUIRE(restored.has_value());
+    CHECK(asked == 2);
+    CHECK((*restored)->server_id() == id);
 }
 
 TEST_CASE("Serwer 5d-25: dziennik bazy przenoszony do pliku w tle, gdy serwer dziala", "[fast][server]") {

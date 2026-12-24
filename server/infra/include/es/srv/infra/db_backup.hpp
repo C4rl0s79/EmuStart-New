@@ -40,6 +40,9 @@ struct BackupSource {
 [[nodiscard]] std::expected<std::filesystem::path, std::string> make_backup(const BackupSource& source,
                                                                             std::int64_t now_ms,
                                                                             const std::stop_token& stop = {});
+// Baza z archiwum kopii do pliku `out`; suma kontrolna archiwum musi się zgadzać.
+[[nodiscard]] std::expected<void, std::string> extract_database(const std::filesystem::path& zip_file,
+                                                                const std::filesystem::path& out);
 // Kopiuje do `folder` brakujące kopie lokalne (sprawdzone po zapisie), potem zostawia w obu miejscach po
 // `kBackupsKept` najnowszych.
 [[nodiscard]] std::expected<void, std::string> deliver_backups(

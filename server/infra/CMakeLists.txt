@@ -10,6 +10,7 @@ es_add_library(es_srv_infra
     src/cert_store.cpp
     src/content_store.cpp
     src/db_backup.cpp
+        src/db_recovery.cpp
     src/game_store.cpp
     src/gog_store.cpp
     src/job_store.cpp
@@ -63,6 +64,7 @@ es_add_library(es_srv_infra
     tests/test_cert_store.cpp
     tests/test_content_store.cpp
     tests/test_db_backup.cpp
+        tests/test_db_recovery.cpp
     tests/test_hardening.cpp
     tests/test_image_decoder.cpp
     tests/test_infra_edge.cpp
