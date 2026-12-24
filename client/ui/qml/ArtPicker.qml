@@ -342,16 +342,13 @@ FocusScope {
                     color: Theme.surface
                     border.color: cell.current ? Theme.focusRing : cell.isPicked ? Theme.primary : Theme.surfaceRaised
                     border.width: cell.current || cell.isPicked ? Math.max(3, page.size * 0.15) : 1
-                    AnimatedImage {
+                    MotionView {
                         objectName: "tile" + cell.index
                         anchors.fill: parent
                         anchors.margins: frame.border.width
                         source: cell.file
-                        fillMode: Image.PreserveAspectFit
-                        asynchronous: true
-                        cache: false
-                        // Ruszają się wszystkie widoczne kafelki; w trakcie przewijania i poza ekranem stoją.
-                        paused: grid.moving || cell.y + cell.height <= grid.contentY || cell.y >= grid.contentY + grid.height
+                        // Ruszają się wszystkie widoczne kafelki; przy przewijaniu, poza ekranem, w trakcie gry i w nieaktywnym oknie stoją.
+                        paused: !AppState.motion.active || grid.moving || cell.y + cell.height <= grid.contentY || cell.y >= grid.contentY + grid.height
                     }
                     Text {
                         anchors.centerIn: parent
@@ -457,15 +454,12 @@ FocusScope {
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             interactive: !AppState.tv && preview.zoom > 1
-            AnimatedImage {
+            MotionView {
                 objectName: "artFull"
                 width: area.contentWidth
                 height: area.contentHeight
                 source: page.art.preview
-                fillMode: Image.PreserveAspectFit
-                asynchronous: true
-                cache: false
-                playing: preview.visible
+                paused: !AppState.motion.active
             }
         }
         WheelHandler {

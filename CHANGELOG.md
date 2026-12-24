@@ -14,7 +14,7 @@ co 33–65 ms, czyli 3–13% rdzenia na jedną grafikę; dziennik pokazał zaci�
 Zakres systemowy: wspólny odtwarzacz dla wszystkich miejsc z `AnimatedImage` (kafelki i podgląd w wyborze grafik, okładki na pulpicie i w
 karuzeli TV, karta gry, tła), a nie sam ekran wyboru grafik.
 
-- Nowy element `MotionView` (C++): klatki dekodowane w puli wątków w tle o niskim priorytecie (połowa rdzeni, najwyżej 8), okno tylko
+- Nowy element `MotionView` (C++): klatki dekodowane w puli wątków w tle (połowa rdzeni, najwyżej 8), okno tylko
   podmienia gotowy obraz. Dla jednej grafiki czeka najwyżej jedna klatka, więc pamięć nie rośnie.
 - Gdy procesor nie nadąża, zwalniają animacje, a nie okno. Klatki nie są nadrabiane.
 - Stoją: przy przewijaniu, poza ekranem, niewidoczne, w trakcie gry i w nieaktywnym oknie. Kafelki i podgląd w wyborze grafik dotąd nie

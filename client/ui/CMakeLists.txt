@@ -16,6 +16,7 @@ qt_add_qml_module(es_ui
     include/es/ui/group_tree.hpp
     include/es/ui/image_provider.hpp
     include/es/ui/library_model.hpp
+    include/es/ui/motion_view.hpp
     src/app_state.cpp
     src/art_browser.cpp
     src/art_motion.cpp
@@ -24,6 +25,7 @@ qt_add_qml_module(es_ui
     src/group_tree.cpp
     src/image_provider.cpp
     src/library_model.cpp
+    src/motion_view.cpp
   QML_FILES
     qml/ActionButton.qml
     qml/ArtPicker.qml
