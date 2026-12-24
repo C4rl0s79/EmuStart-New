@@ -75,6 +75,16 @@ TEST_CASE("6c-3: stan z kosza wraca, takze gdy numer jest juz zajety", "[fast][c
     CHECK(text(dir / "gra.state1") == "nowy");
     CHECK(text(dir / "gra.state2") == "stary");
     CHECK(app::list_trash(trash).empty());
+
+    // Autozapis jest jeden: z kosza wraca w zamian za obecny.
+    put(dir / "gra.state.auto", "dawny");
+    REQUIRE(app::trash_state(dir, "gra.state.auto", trash).has_value());
+    put(dir / "gra.state.auto", "obecny");
+    REQUIRE(app::restore_state(trash, app::list_trash(trash).at(0).name, dir).has_value());
+    CHECK(text(dir / "gra.state.auto") == "dawny");
+    REQUIRE(app::list_trash(trash).size() == 1);
+    REQUIRE(app::restore_state(trash, app::list_trash(trash)[0].name, dir).has_value());
+    CHECK(text(dir / "gra.state.auto") == "obecny");
 }
 
 TEST_CASE("6c-3: wybrany stan wczytuje sie jako autozapis, a autozapis gracza wraca", "[fast][client]") {

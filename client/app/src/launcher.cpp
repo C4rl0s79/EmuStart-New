@@ -24,6 +24,8 @@ namespace es::cli::app {
 
 namespace {
 
+constexpr std::string_view kOtherSlot = "inne urządzenie zmieniło wybrany slot; otwórz zapisy jeszcze raz";
+
 namespace fs = std::filesystem;
 namespace mf = es::manifest;
 
@@ -586,6 +588,9 @@ ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtim
         return std::unexpected(found_saves.error());
     }
     const SaveGame& played_saves = *found_saves;
+    if (!state.empty() && other_slot_shown(played_saves)) {
+        return fail(ClientErrc::protocol, std::string(kOtherSlot));
+    }
     const fs::path saves = SaveSync::dir_of(root, played_saves);
     req.save_dir = saves;
     req.state_dir = saves / "states";
@@ -773,6 +778,7 @@ ClientResult<SavesView> Launcher::saves_of(const api::RuntimeResolution& runtime
     const fs::path& root = installer_->root_dir();
     SavesView out;
     out.game = std::move(*game);
+    shown_ = out.game;
     out.dir = SaveSync::dir_of(root, out.game) / "states";
     SaveGame other = out.game;
     for (std::size_t i = 0; i < out.places.size(); ++i) {
@@ -803,6 +809,9 @@ ClientResult<void> Launcher::change_saves(const api::RuntimeResolution& runtime,
     }
     if (change.what == SavesChange::What::slot) {
         return saves_.choose_slot(game->account, game->key, change.number);
+    }
+    if (other_slot_shown(*game)) {
+        return fail(ClientErrc::protocol, std::string(kOtherSlot));
     }
     if (change.what == SavesChange::What::version) {
         return saves_.restore_version(root, *game, change.kind, change.version, stage);
@@ -839,6 +848,10 @@ ClientResult<void> Launcher::change_saves(const api::RuntimeResolution& runtime,
     }
     if (!done) {
         return done;
+    }
+    if ((change.what == SavesChange::What::move || change.what == SavesChange::What::remove) &&
+        list_states(dir).empty()) {
+        SaveSync::mark_emptied(dir);
     }
     // Nieudana wymiana nie cofa zmiany: zaległości wyśle `upload_saves` albo następna gra.
     [[maybe_unused]] const auto sent = saves_.sync(root, *game, SaveChoice::ask, stage);
