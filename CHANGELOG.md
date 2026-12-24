@@ -5,6 +5,21 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-7 — ukrywanie serii w ustawieniach klienta
+
+Prośba użytkownika 2026-12-24: w opcjach klienta ukrywanie serii: wszystkie, żadne albo wybrane.
+
+- Ustawienia → Biblioteka → „Widoczne serie”: lista wszystkich serii z wierszami „Pokaż wszystkie” i „Ukryj wszystkie” na górze.
+  Każdą serię można przełączyć osobno. LT/RT skacze do kolejnej litery, LB/RB o dziesięć wierszy.
+- „Ukryj wszystkie” dotyczy też serii, które dojdą później; pozycja „Serie” znika wtedy z panelu i z listy platform.
+- Ukryta seria znika tylko z widoku „Serie”. Jej gry zostają w „Wszystkie”, na swoich platformach i w kolekcjach.
+- Wybór jest zapisany na tym komputerze, jak widoczne systemy.
+- Gdy ukryta zostaje pozycja panelu, która jest właśnie otwarta, biblioteka wraca do „Wszystkie” (dotyczy też systemów).
+- Bez zmian: podserii wewnątrz serii nie da się ukryć osobno, a serwer nie wie o ukrywaniu.
+
+Zakres systemowy: jedna reguła dla wszystkich serii w obu widokach (TV i pulpit) i dla liczby w panelu.
+U innych użytkowników: domyślnie wszystkie serie są widoczne; lista powstaje z ich własnej biblioteki.
+
 ### Plan: 8-6 — kafelki serii jak platformy, z własną ilustracją i logo
 
 Zgłoszenie: kafelek serii wygląda jak okładka gry, więc trudno odróżnić serię od gry. Uzgodnione z użytkownikiem 2026-12-24:

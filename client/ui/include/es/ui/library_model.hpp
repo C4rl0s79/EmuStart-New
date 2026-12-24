@@ -86,6 +86,9 @@ public:
     void setShow(const QString& show);
     void setInstalled(QSet<QString> ids);
     void setHidden(QSet<QString> keys);
+    // Serie ukryte w widoku „Serie” (8-7): „*” = wszystkie, inaczej lista nazw w JSON; pusty = żadna.
+    void setHiddenSeries(const QString& value);
+    Q_INVOKABLE [[nodiscard]] QStringList seriesNames() const;  // wszystkie, także ukryte
     void setHiddenFlags(std::uint32_t mask);  // `GameFlag`: gra z którymś z nich znika z listy
     void setSort(const QString& sort);        // „title”, „new”, „old”
     [[nodiscard]] QString genre() const { return genre_; }
@@ -134,6 +137,8 @@ private:
     // Pierwsza gra kafla, dla której `has` jest prawdą; -1 = żadna.
     [[nodiscard]] int pick(const GroupTree::Tile& tile, const std::function<bool(int)>& has) const;
     [[nodiscard]] QVariant tileData(const GroupTree::Tile& tile, int role) const;
+    [[nodiscard]] std::vector<GroupTree::Tile> topTiles(const QString& key) const;
+    [[nodiscard]] bool seriesHidden(const GroupTree::Tile& tile) const;
     [[nodiscard]] QString seriesPicture(const GroupTree::Tile& tile) const;
     [[nodiscard]] QString seriesLogo(const GroupTree::Tile& tile) const;
     void setFacet(QString& field, const QString& value);
@@ -156,6 +161,8 @@ private:
     QString show_;
     QSet<QString> installed_;
     QSet<QString> hidden_;
+    QSet<QString> hidden_series_;
+    bool hide_all_series_ = false;
     std::uint32_t hidden_flags_ = 0;
     QString sort_;
     QString genre_;

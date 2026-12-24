@@ -23,6 +23,13 @@ FocusScope {
                                   {key: "program", label: "Programy i narzędzia"}, {key: "pirate", label: "Wersje pirackie i hacki"},
                                   {key: "unlicensed", label: "Gry bez licencji"}, {key: "bad_dump", label: "Uszkodzone kopie"}]
     readonly property var hiddenKinds: (AppState.settings.hide || "").split(",").filter(function (k) { return k !== "" })
+    // Ukryte serie (8-7): kopia robocza otwartej listy, zapis przy zamknięciu. `allSeriesHidden` obejmuje też przyszłe serie.
+    property bool choosingSeries: false
+    property var seriesNames: []
+    property var hiddenSeries: ({})
+    property bool allSeriesHidden: false
+    readonly property string seriesSetting: AppState.settings.hiddenSeries || ""
+    readonly property int hiddenSeriesCount: seriesSetting === "" || seriesSetting === "*" ? 0 : JSON.parse(seriesSetting).length
     property bool choosingLanguages: false
     // Języki gracza (na koncie), pierwszy = główny.
     readonly property var languages: (AppState.settings.languages || "").split(",").filter(function (l) { return l !== "" })
@@ -52,6 +59,9 @@ FocusScope {
             {key: "systems", label: "Widoczne systemy", opens: true,
              value: (AppState.systems.length - hiddenSystems) + " z " + AppState.systems.length,
              help: "Odznaczone systemy znikają z biblioteki na tym komputerze. Zainstalowane gry zostają na dysku."},
+            {key: "series", label: "Widoczne serie", opens: true,
+             value: seriesSetting === "*" ? "żadna" : hiddenSeriesCount > 0 ? "ukryte: " + hiddenSeriesCount : "wszystkie",
+             help: "Ukryta seria znika z widoku „Serie” na tym komputerze. Jej gry zostają na liście wszystkich gier i na swoich platformach."},
             {key: "kinds", label: "Ukryte rodzaje gier", opens: true, value: hiddenKinds.length + " z " + kinds.length,
              help: "Dema, wersje beta, hacki i podobne. Gra z choć jedną zwykłą wersją zostaje na liście."},
             {key: "dir.games", label: "Folder gier GOG", opens: !AppState.tv, value: AppState.settings.gamesDir || "games",
@@ -121,6 +131,7 @@ FocusScope {
         if (o.pad) { movePad(o, 0); return }
         if (o.values) cycle(o, 1)
         else if (o.key === "systems") choosingSystems = true
+        else if (o.key === "series") openSeries()
         else if (o.key === "kinds") choosingKinds = true
         else if (o.key === "languages") choosingLanguages = true
         else if (o.key === "art") { artStart = o.start; editingArt = true }
@@ -141,6 +152,34 @@ FocusScope {
                             .filter(function (k) { return shown.indexOf(k) < 0 }).join(","))
         choosingSystems = false
     }
+    function openSeries() {
+        var hidden = {}
+        if (hiddenSeriesCount > 0) JSON.parse(seriesSetting).forEach(function (n) { hidden[n] = true })
+        hiddenSeries = hidden
+        allSeriesHidden = seriesSetting === "*"
+        seriesNames = AppState.library.seriesNames()
+        choosingSeries = true
+    }
+    function toggleSeries(key) {
+        var hidden = {}
+        if (key === "none" || key === "all") { hiddenSeries = hidden; allSeriesHidden = key === "none"; return }
+        var name = key.slice(2)
+        if (allSeriesHidden) seriesNames.forEach(function (n) { hidden[n] = true })
+        else hidden = Object.assign(hidden, hiddenSeries)
+        if (hidden[name]) delete hidden[name]
+        else hidden[name] = true
+        allSeriesHidden = false
+        hiddenSeries = hidden
+    }
+    function saveSeries() {
+        var names = Object.keys(hiddenSeries)
+        AppState.setSetting("library.hidden_series", allSeriesHidden ? "*" : names.length > 0 ? JSON.stringify(names) : "")
+        choosingSeries = false
+    }
+    function letter(name) {
+        var c = name.normalize("NFD").charAt(0).toUpperCase()
+        return c.toLowerCase() !== c ? c : "#"
+    }
     function reconnect() { page.closed(); AppState.startEnroll() }
     function show(i) {
         section = Math.max(0, Math.min(sections.length - 1, i))
@@ -155,6 +194,7 @@ FocusScope {
     onEditingArtChanged: if (!editingArt) forceActiveFocus()
     onChoosingSystemsChanged: if (!choosingSystems) forceActiveFocus()
     onChoosingKindsChanged: if (!choosingKinds) forceActiveFocus()
+    onChoosingSeriesChanged: if (!choosingSeries) forceActiveFocus()
     onChoosingLanguagesChanged: if (!choosingLanguages) forceActiveFocus()
     Component.onCompleted: forceActiveFocus()
 
@@ -313,6 +353,23 @@ FocusScope {
             onCanceled: page.choosingSystems = false
         }
         onLoaded: Qt.callLater(function () { if (item) item.focusStart() })
+    }
+    Loader {
+        anchors.fill: parent
+        active: page.choosingSeries
+        sourceComponent: MoreMenu {
+            objectName: "seriesMenu"
+            size: page.size
+            title: "WIDOCZNE SERIE"
+            hints: [{button: "A", label: "Pokaż / ukryj"}, {button: "LT RT", label: "Litera"}, {button: "B", label: "Zapisz i wróć"}]
+            items: [{key: "all", label: "Pokaż wszystkie"}, {key: "none", label: "Ukryj wszystkie"}]
+                .concat(page.seriesNames.map(function (n) {
+                    return {key: "s:" + n, label: n, group: page.letter(n),
+                            value: page.allSeriesHidden || page.hiddenSeries[n] ? "ukryta" : "✓ widoczna"} }))
+            onChosen: (key) => page.toggleSeries(key)
+            onClosed: page.saveSeries()
+        }
+        onLoaded: item.forceActiveFocus()
     }
     Loader {
         anchors.fill: parent

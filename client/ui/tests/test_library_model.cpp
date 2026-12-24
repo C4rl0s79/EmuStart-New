@@ -55,3 +55,49 @@ TEST_CASE("Kafelek serii: logo gry o nazwie serii, ilustracja z paczki albo wedl
     m.setSeriesArt({{"Saga", a}});
     CHECK(m.get(m.rowOf("grp:Saga")).value("cover").toString() == "image://es/" + QString::fromStdString(a));
 }
+
+TEST_CASE("Ukryte serie: wybrane, wszystkie i zadne", "[fast][client]") {
+    LibraryModel m;
+    std::vector<es::api::LibraryItem> items;
+    auto groups = std::make_shared<es::ui::LibraryGroups>();
+    for (int i = 0; i < 8; ++i) {
+        es::api::LibraryItem g;
+        g.id = "gog:" + std::to_string(i);
+        g.title = g.sort_title = "Gra " + std::to_string(i);
+        items.push_back(g);
+        // Dwie serie jednego świata i dwie osobne; nazwa z przecinkiem i cudzysłowem.
+        const std::string name = i < 2 ? "Las" : i < 4 ? "Morze" : i < 6 ? "Raz, \"dwa\"" : "Zamek";
+        groups->series.push_back({g.id, std::vector<std::string>{name},
+                                  i < 4 ? std::vector<std::string>{"Kraina"} : std::vector<std::string>{}, 0,
+                                  false});
+    }
+    m.setItems(items);
+    m.setGroups(groups);
+    m.setFilter("grp:series");
+    const QStringList all{"Kraina", "Raz, \"dwa\"", "Zamek"};
+    REQUIRE(m.count() == 3);
+    CHECK(m.seriesNames() == all);
+
+    m.setHiddenSeries(R"(["Kraina","Raz, \"dwa\""])");
+    CHECK(m.count() == 1);
+    CHECK(m.groupCount("grp:series") == 1);
+    CHECK(m.seriesNames() == all);  // w ustawieniach zostają, żeby dało się je przywrócić
+    m.setSearch("las");
+    CHECK(m.count() == 0);  // szukanie nie odkrywa ukrytej serii
+    m.setSearch("");
+
+    m.setHiddenSeries("*");
+    CHECK(m.count() == 0);
+    CHECK(m.groupCount("grp:series") == 0);
+    CHECK(m.seriesNames() == all);
+    m.setFilter("");
+    CHECK(m.count() == 8);  // gry zostają
+
+    m.setFilter("grp:series");
+    m.setHiddenSeries(R"(["Las"])");
+    CHECK(m.count() == 3);  // podseria: nazwa spoza najwyższego poziomu niczego nie ukrywa
+    m.setHiddenSeries("nie json");
+    CHECK(m.count() == 3);
+    m.setHiddenSeries("");
+    CHECK(m.count() == 3);
+}
