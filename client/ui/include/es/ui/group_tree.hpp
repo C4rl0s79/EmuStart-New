@@ -8,6 +8,7 @@
 #include <functional>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace es::ui {
@@ -39,7 +40,8 @@ public:
     void build_collections(const std::vector<api::LibraryItem>& items,
                            const std::vector<api::CollectionEntry>& collections);
 
-    // Grupa z jedną grą nie jest osobnym poziomem: gra stoi poziom wyżej (na samej górze jest pomijana).
+    // Grupa z jedną grą, także na kilku platformach (7-22), nie jest osobnym poziomem: gra stoi poziom wyżej
+    // (na samej górze jest pomijana).
     // Grupa, w której jest tylko jedna podgrupa, otwiera od razu tę podgrupę. Nie dotyczy kolekcji.
     [[nodiscard]] Level level(const Path& path, const Rules& rules) const;
     [[nodiscard]] bool has(const Path& path) const { return find(path) >= 0; }
@@ -60,9 +62,12 @@ private:
     void insert(const Path& path, int item);
     void collect(int node, bool all, const Rules& rules, std::vector<int>& out) const;
     [[nodiscard]] Level level_at(int node, const Path& path, bool all, const Rules& rules) const;
+    [[nodiscard]] bool one_game(std::vector<int> items) const;
 
     std::vector<Node> nodes_{Node{}};
     std::vector<std::int64_t> released_;
+    // Na pozycję biblioteki: numer tytułu i numer pary premiera + liczby z tytułu; -1 = nieznane.
+    std::vector<std::pair<int, int>> same_;
     bool nested_ = false;
 };
 

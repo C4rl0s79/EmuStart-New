@@ -705,6 +705,10 @@ TestCase {
         page.open(1)
         page.open(0)
         compare(lib.crumbs, "Kraina › Saga Lasu")
+        page.grid.forceLayout()
+        var tile = page.grid.itemAtIndex(0).children[0]
+        verify(tile.badge)  // 7-22: platforma na kafelku serii
+        compare(tile.system, "GOG")
         verify(findChild(page, "crumbs").visible)
         compare(lib.facet("genre").length, 1)  // filtry liczą tylko gry tej serii
         if (Samples.shotDir() !== "") { wait(300); grabImage(win.contentItem).save(Samples.shotDir() + "/pulpit_seria.png") }
@@ -717,6 +721,8 @@ TestCase {
         compare(lib.get(0).system, "4 gry")
         Samples.showGroups(false)
         compare(lib.filter, "")
+        tryVerify(function () { return page.grid.itemAtIndex(0) !== null })
+        verify(!page.grid.itemAtIndex(0).children[0].badge)
     }
 
     function test_game_group_menus() {

@@ -1,5 +1,7 @@
 #include "es/ui/group_tree.hpp"
 
+#include "es/cli/app/art_provider.hpp"
+
 #include <QString>
 
 #include <algorithm>
@@ -32,6 +34,20 @@ void unique(std::vector<int>& v) {
     std::ranges::sort(v);
     const auto rest = std::ranges::unique(v);
     v.erase(rest.begin(), rest.end());
+}
+
+// „tytuł 2 część 3” → „2.3.”
+std::string numbers(std::string_view title) {
+    std::string out;
+    for (std::size_t i = 0; i < title.size(); ++i) {
+        if (title[i] >= '0' && title[i] <= '9') {
+            out += title[i];
+            if (i + 1 == title.size() || title[i + 1] < '0' || title[i + 1] > '9') {
+                out += '.';
+            }
+        }
+    }
+    return out;
 }
 
 // Serie nadrzędne wszystkich poziomów (bez samej serii, chyba że dane są zapętlone).
@@ -104,6 +120,9 @@ void GroupTree::build_series(const std::vector<api::LibraryItem>& items,
                              const std::vector<api::GameSeries>& series) {
     nodes_.assign(1, Node{});
     released_.assign(items.size(), 0);
+    same_.assign(items.size(), {-1, -1});
+    std::map<std::string, int> titles;
+    std::map<std::pair<std::int64_t, std::string>, int> premieres;
     nested_ = true;
     const auto index = index_of(items);
 
@@ -121,7 +140,16 @@ void GroupTree::build_series(const std::vector<api::LibraryItem>& items,
         if (s.target.starts_with(kSeries)) {
             up[s.target.substr(kSeries.size())] = *s.series;
         } else if (const auto it = index.find(s.target); it != index.end()) {
-            released_[static_cast<std::size_t>(it->second)] = s.order;
+            const auto at = static_cast<std::size_t>(it->second);
+            released_[at] = s.order;
+            if (const std::string key = cli::app::title_key(items[at].title); !key.empty()) {
+                same_[at].first = titles.try_emplace(key, static_cast<int>(titles.size())).first->second;
+                if (s.order != 0) {
+                    same_[at].second =
+                        premieres.try_emplace({s.order, numbers(key)}, static_cast<int>(premieres.size()))
+                            .first->second;
+                }
+            }
             games.push_back({it->second, &*s.series, &s.groups});
         }
     }
@@ -234,6 +262,32 @@ void GroupTree::collect(int node, bool all, const Rules& rules, std::vector<int>
     }
 }
 
+// Wszystkie pozycje to jedna gra: łączy je ten sam tytuł albo premiera, także przez inną pozycję.
+bool GroupTree::one_game(std::vector<int> items) const {
+    std::set<int> titles;
+    std::set<int> premieres;
+    const auto take = [&](int item) {
+        const auto [title, premiere] = same_[static_cast<std::size_t>(item)];
+        titles.insert(title);
+        premieres.insert(premiere);
+    };
+    if (!items.empty()) {
+        take(items.back());
+        items.pop_back();
+    }
+    while (std::erase_if(items, [&](int item) {
+               const auto [title, premiere] = same_[static_cast<std::size_t>(item)];
+               const bool same =
+                   (title >= 0 && titles.contains(title)) || (premiere >= 0 && premieres.contains(premiere));
+               if (same) {
+                   take(item);
+               }
+               return same;
+           }) > 0) {
+    }
+    return items.empty();
+}
+
 GroupTree::Level GroupTree::level_at(int node, const Path& path, bool all, const Rules& rules) const {
     Level out;
     for (const int i : at(node).games) {
@@ -249,13 +303,16 @@ GroupTree::Level GroupTree::level_at(int node, const Path& path, bool all, const
         if (tile.games.empty()) {
             continue;
         }
-        if (nested_ && tile.games.size() == 1) {
-            if (!path.empty()) {
-                out.games.push_back(tile.games.front());
-            }
-            continue;
-        }
         if (nested_) {
+            std::vector<int> whole;  // bez szukania: seria nie znika, gdy pasuje jedna jej gra
+            collect(child, true, rules, whole);
+            unique(whole);
+            if (one_game(std::move(whole))) {
+                if (!path.empty()) {
+                    out.games.insert(out.games.end(), tile.games.begin(), tile.games.end());
+                }
+                continue;
+            }
             Level inside = level_at(child, tile.path, all || rules.named(name), rules);
             if (inside.games.empty() && inside.tiles.size() == 1) {
                 tile = std::move(inside.tiles.front());  // sam już zszedł najniżej, jak się da

@@ -66,6 +66,47 @@ TEST_CASE("Serie: swiat, podserie, pojedyncze gry i jedyna podgrupa", "[fast][cl
     CHECK(t.level({}, odd).tiles.size() == 1);
 }
 
+TEST_CASE("7-22: jedna gra na kilku platformach to nie seria", "[fast][client]") {
+    auto items = games(11);
+    const auto put = [&](int i, const char* title) { items[static_cast<std::size_t>(i)].title = title; };
+    put(0, "Gra, The");  // ten sam tytuł, inny zapis
+    put(1, "The Gra (Europe)");
+    put(2, "Gra Nihon");  // inna nazwa, ta sama premiera
+    put(3, "Czesc 1");    // jedna premiera, różne numery
+    put(4, "Czesc 2");
+    put(5, "Rok");  // różne gry
+    put(6, "Inna");
+    put(7, "Solo");
+    put(8, "Solo");
+    put(9, "Rok");
+    put(10, "Rok");
+    const auto dated = [](int i, const char* series, std::int64_t order) {
+        auto g = game(i, {series});
+        g.order = order;
+        return g;
+    };
+    GroupTree t;
+    t.build_series(items, {dated(0, "Platformy", 100),
+                           dated(1, "Platformy", 0),
+                           dated(2, "Platformy", 100),
+                           dated(3, "Czesci", 200),
+                           dated(4, "Czesci", 200),
+                           dated(5, "Rozne", 1),
+                           dated(6, "Rozne", 2),
+                           dated(7, "Podseria", 0),
+                           dated(8, "Podseria", 0),
+                           dated(9, "Rozne", 1),
+                           dated(10, "Rozne", 1),
+                           {"series:Podseria", Names{"Rozne"}, {}, 0, false}});
+    CHECK(tiles(t.level({}, kAll)) == std::vector<Path>{{"Czesci"}, {"Rozne"}});
+    const auto inside = t.level({"Rozne"}, kAll);
+    CHECK(inside.tiles.empty());
+    CHECK(inside.games == std::vector{5, 6, 7, 8, 9, 10});  // obie platformy poziom wyżej
+    auto search = kAll;
+    search.found = [](int i) { return i == 6; };
+    CHECK(t.level({}, search).tiles.size() == 1);  // jedno trafienie: seria dalej widoczna
+}
+
 TEST_CASE("Serie: petla w danych i wiele swiatow nie wieszaja programu", "[fast][client]") {
     GroupTree t;
     std::vector<es::api::GameSeries> loop{game(0, {"A"}),
