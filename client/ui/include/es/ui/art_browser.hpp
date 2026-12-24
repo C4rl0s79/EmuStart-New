@@ -149,4 +149,13 @@ private:
     QThreadPool full_;   // duży podgląd nie czeka za miniaturami
 };
 
+// Nazwa pliku grafiki w `Backend::dir`.
+[[nodiscard]] std::filesystem::path art_file(const ArtBrowser::Backend& b, api::ArtProvider provider,
+                                             const std::string& ref, bool animated, int side);
+// Plik dostawcy po `es-imgdec`; pusta ścieżka = nie da się pobrać albo odczytać, albo `stale` (gracz ogląda
+// już co innego).
+[[nodiscard]] std::filesystem::path fetch_art(const ArtBrowser::Backend& b, api::ArtProvider provider,
+                                              const std::string& ref, bool animated, int side,
+                                              const std::function<bool()>& stale);
+
 }  // namespace es::ui

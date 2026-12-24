@@ -344,6 +344,71 @@ TestCase {
         compare(tile.border.width, 0)
     }
 
+    // 7-12: obok siebie ruszają się wszystkie wybrane animowane okładki, nie tylko zaznaczona.
+    function motionOf(item, gameId) {
+        if (item.objectName === "coverMotion" && item.gameId === gameId)
+            return item
+        for (var i = 0; i < item.children.length; ++i) {
+            var found = motionOf(item.children[i], gameId)
+            if (found)
+                return found
+        }
+        return null
+    }
+    function bothMove() {
+        var a = motionOf(screen().item, "gog:1"), b = motionOf(screen().item, "gog:2")
+        if (!a || !b || !a.ready || !b.ready || a.paused || b.paused)
+            return false
+        var fa = a.currentFrame, fb = b.currentFrame
+        for (var i = 0; i < 20 && (a.currentFrame === fa || b.currentFrame === fb); ++i)
+            wait(20)
+        return a.currentFrame !== fa || b.currentFrame !== fb
+    }
+    function test_all_visible_animated_covers_move() {
+        Samples.motion(true)
+        for (var tv = 0; tv < 2; ++tv) {
+            AppState.tv = tv === 1
+            tryVerify(function () { return screen().item && (screen().item.flow !== undefined) === (tv === 1) })
+            if (tv === 1)
+                screen().item.flow.currentIndex = AppState.library.rowOf("gog:1")
+            tryVerify(bothMove, 5000)
+            verify(!motionOf(screen().item, "gog:3").ready)  // bez wyboru okładka stoi
+        }
+        Samples.motionActive(false)  // gra albo nieaktywne okno
+        verify(motionOf(screen().item, "gog:1").paused && motionOf(screen().item, "gog:2").paused)
+        Samples.motionActive(true)
+        verify(!motionOf(screen().item, "gog:1").paused)
+        AppState.setSetting("look.animations", "0")
+        compare(motionOf(screen().item, "gog:1").source.toString(), "")
+        AppState.setSetting("look.animations", "1")
+        Samples.motion(false)
+    }
+    function test_tv_hero_moves_unless_player_chose_still() {
+        AppState.tv = true
+        tryVerify(function () { return screen().item.flow !== undefined })
+        var page = screen().item
+        page.flow.currentIndex = AppState.library.rowOf("gog:1")
+        Samples.motion(true)
+        var motion = findChild(findChild(page, "hero"), "heroMotion")
+        tryVerify(function () { return motion.ready && !motion.paused }, 5000)
+        Samples.motion(true, true)
+        verify(!AppState.motion.may("gog:1", "hero"))
+        compare(motion.source.toString(), "")
+        Samples.motion(false)
+    }
+    function test_animations_keep_disk_limit() {
+        AppState.library.filter = "sys:psx"  // widok nie zgłasza okładek z wyborem
+        Samples.motion(true)
+        AppState.motion.want("gog:1", "Gra", 0, "cover")
+        tryVerify(function () { return AppState.motion.file("gog:1", "cover").toString() !== "" })
+        Samples.motionLimit()
+        AppState.motion.want("gog:2", "Gra", 0, "cover")
+        tryVerify(function () { return AppState.motion.file("gog:2", "cover").toString() !== "" })
+        compare(AppState.motion.file("gog:1", "cover").toString(), "")
+        compare(Samples.motionFiles(), 1)
+        Samples.motion(false)
+    }
+
     function test_tv_hero_logo_and_low_cover_flow() {
         // 5c-19: tło i logo bieżącej gry, cover flow tuż nad tytułem, linia systemu biała.
         AppState.tv = true

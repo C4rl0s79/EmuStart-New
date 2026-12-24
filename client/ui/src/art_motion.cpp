@@ -1,0 +1,288 @@
+#include "es/ui/art_motion.hpp"
+
+#include "es/cli/app/media_sync.hpp"
+#include "es/crypto/hash.hpp"
+#include "es/crypto/hex.hpp"
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <fstream>
+#include <iterator>
+#include <utility>
+
+namespace es::ui {
+
+namespace {
+
+namespace app = cli::app;
+namespace fs = std::filesystem;
+
+constexpr int kSide = 720;       // okładka i logo
+constexpr int kHeroSide = 1280;  // tło: 600 klatek w większym rozmiarze to minuty przygotowania
+constexpr qint64 kForget = 10'000;
+constexpr qint64 kFailed = 3'600'000;
+constexpr auto kSearchAgain = std::chrono::hours(24 * 30);
+
+QString key_of(const QString& kind, const QString& game) {
+    return kind + QLatin1Char('|') + game;
+}
+
+// Ponad limit: najpierw najdawniej oglądane, wybrane przez gracza na końcu. Otwarty plik zostaje.
+void trim(const fs::path& dir, const std::set<fs::path>& own, const fs::path& fresh, std::uintmax_t limit) {
+    struct File {
+        bool own;
+        fs::file_time_type used;
+        fs::path path;
+        std::uintmax_t size;
+    };
+    std::vector<File> files;
+    std::uintmax_t total = 0;
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(dir, ec)) {
+        std::error_code bad;
+        if (e.path().extension() != ".webp" || e.path() == fresh) {
+            continue;
+        }
+        const auto size = e.file_size(bad);
+        const auto used = e.last_write_time(bad);
+        if (!bad) {
+            files.push_back({own.contains(e.path()), used, e.path(), size});
+            total += size;
+        }
+    }
+    if (const auto size = fs::file_size(fresh, ec); !ec) {
+        total += size;
+    }
+    std::ranges::sort(files, {}, [](const File& f) { return std::pair(f.own, f.used); });
+    for (const File& f : files) {
+        if (total <= limit) {
+            break;
+        }
+        if (fs::remove(f.path, ec)) {
+            total -= f.size;
+        }
+    }
+}
+
+}  // namespace
+
+ArtMotion::ArtMotion(QObject* parent) : QObject(parent) {
+    pool_.setMaxThreadCount(2);
+    clock_.start();
+}
+
+ArtMotion::~ArtMotion() {
+    pool_.clear();
+}
+
+void ArtMotion::bump() {
+    ++revision_;
+    emit changed();
+}
+
+void ArtMotion::setBackend(std::function<ArtBrowser::Backend()> make) {
+    make_ = std::move(make);
+    backend_ = nullptr;
+    failed_.clear();
+    bump();
+}
+
+void ArtMotion::setChoices(std::vector<app::ArtSync::Own> own) {
+    if (own == own_) {
+        return;  // lista gier publikuje się często, wybory rzadko
+    }
+    own_ = std::move(own);
+    chosen_.clear();
+    still_.clear();
+    for (const auto& o : own_) {
+        const QString key = key_of(QString::fromStdString(std::string(api::to_string(o.kind))),
+                                   QString::fromStdString(o.target));
+        if (o.animated) {
+            chosen_.insert(key, {o.provider, o.ref});
+        } else {
+            still_.insert(key);
+        }
+    }
+    ++generation_;
+    ready_.clear();
+    failed_.clear();
+    queue_.clear();
+    bump();
+}
+
+void ArtMotion::setOn(bool on) {
+    if (on != on_) {
+        on_ = on;
+        queue_.clear();
+        bump();
+    }
+}
+
+void ArtMotion::setActive(bool active) {
+    if (active != active_) {
+        active_ = active;
+        queue_.clear();  // po powrocie widok zgłosi widoczne od nowa
+        bump();
+    }
+}
+
+void ArtMotion::retry() {
+    failed_.clear();
+}
+
+bool ArtMotion::may(const QString& gameId, const QString& kind) const {
+    if (!on_ || !make_ || gameId.isEmpty()) {
+        return false;
+    }
+    const QString key = key_of(kind, gameId);
+    return chosen_.contains(key) || (kind == QStringLiteral("hero") && !still_.contains(key));
+}
+
+QUrl ArtMotion::file(const QString& gameId, const QString& kind) const {
+    return may(gameId, kind) ? ready_.value(key_of(kind, gameId)) : QUrl();
+}
+
+void ArtMotion::want(const QString& gameId, const QString& title, int year, const QString& kind) {
+    const QString key = key_of(kind, gameId);
+    const qint64 now = clock_.elapsed();
+    if (!active_ || !may(gameId, kind) || ready_.contains(key) || busy_.contains(key) ||
+        failed_.value(key) > now) {
+        return;
+    }
+    std::erase_if(queue_, [&](const Item& i) { return i.key == key; });
+    Item item;
+    item.key = key;
+    item.game = app::art_game(gameId.toStdString(), title.toStdString(),
+                              year > 0 ? std::optional(year) : std::nullopt);
+    if (const auto it = chosen_.constFind(key); it != chosen_.cend()) {
+        item.choice = *it;
+    }
+    item.side = kind == QStringLiteral("hero") ? kHeroSide : kSide;
+    item.seen = now;
+    queue_.push_back(std::move(item));
+    pump();
+    emit changed();
+}
+
+void ArtMotion::pump() {
+    const qint64 now = clock_.elapsed();
+    std::erase_if(queue_, [&](const Item& i) { return now - i.seen > kForget; });
+    while (running_ < pool_.maxThreadCount() && !queue_.empty()) {
+        if (!backend_) {
+            backend_ = std::make_shared<const ArtBrowser::Backend>(make_());
+        }
+        Item item = std::move(queue_.back());
+        queue_.pop_back();
+        std::set<fs::path> own;
+        for (const auto& o : own_) {
+            if (o.animated) {
+                own.insert(art_file(*backend_, o.provider, o.ref, true,
+                                    o.kind == api::MediaKind::hero ? kHeroSide : kSide));
+            }
+        }
+        ++running_;
+        busy_.insert(item.key);
+        pool_.start([this, b = backend_, item = std::move(item), own = std::move(own), limit = limit_,
+                     mine = generation_] {
+            fs::path file = prepare(*b, item, own, limit);
+            QMetaObject::invokeMethod(
+                this,
+                [this, file = std::move(file), key = item.key, mine] {
+                    --running_;
+                    busy_.erase(key);
+                    if (mine == generation_) {
+                        if (!file.empty()) {
+                            ready_.insert(key, QUrl::fromLocalFile(QString::fromStdWString(file.wstring())));
+                        } else {
+                            failed_.insert(key, clock_.elapsed() + kFailed);
+                        }
+                        // Sprzątanie limitu mogło usunąć plik, którego nikt już nie ogląda.
+                        ready_.removeIf([](const auto& e) {
+                            std::error_code ec;
+                            return !fs::exists(e.value().toLocalFile().toStdWString(), ec);
+                        });
+                    }
+                    pump();
+                    bump();
+                },
+                Qt::QueuedConnection);
+        });
+    }
+}
+
+// Na wątku puli.
+fs::path ArtMotion::prepare(const ArtBrowser::Backend& b, const Item& item, const std::set<fs::path>& own,
+                            std::uintmax_t limit) {
+    std::optional<Choice> choice = item.choice;
+    std::error_code ec;
+    if (!choice) {
+        constexpr std::array kOrder{api::ArtProvider::steamgriddb, api::ArtProvider::iidb};
+        std::string asked = "tło|" + item.key.toStdString() + "|" + item.game.title;
+        std::vector<const app::ArtProviderClient*> providers;
+        for (const auto kind : kOrder) {
+            const auto it = std::ranges::find(b.providers, kind, &app::ArtProviderClient::provider);
+            if (it != b.providers.end()) {
+                providers.push_back(&*it);
+                asked += "|" + std::string(api::to_string(kind));
+            }
+        }
+        // Wynik szukania obok animacji: „serwis ref” albo pusty = nic nie mają.
+        const fs::path note = b.dir / (crypto::to_hex(crypto::sha256(asked)) + ".txt");
+        std::string saved;
+        bool known = false;
+        if (std::ifstream in(note, std::ios::binary); in) {
+            known = true;
+            saved.assign(std::istreambuf_iterator<char>(in), {});
+        }
+        if (const auto space = saved.find(' '); space != std::string::npos) {
+            if (const auto p = api::parse<api::ArtProvider>(saved.substr(0, space))) {
+                choice = Choice{*p, saved.substr(space + 1)};
+            }
+        }
+        const auto written = fs::last_write_time(note, ec);
+        if (!known || ec || fs::file_time_type::clock::now() - written > kSearchAgain) {
+            bool answered = !providers.empty();
+            std::optional<Choice> found;
+            for (const auto* p : providers) {
+                const auto id = p->identify(item.game);
+                if (!id) {
+                    answered = false;
+                    continue;
+                }
+                if (!*id) {
+                    continue;
+                }
+                const auto page = p->art(**id, {.kind = api::MediaKind::hero, .animated = true});
+                if (!page) {
+                    answered = false;
+                    continue;
+                }
+                const auto it = std::ranges::find_if(page->items, [&](const app::ArtItem& i) {
+                    return app::art_url(p->provider, i.ref).has_value();
+                });
+                if (it != page->items.end()) {
+                    found = Choice{p->provider, it->ref};
+                    break;
+                }
+            }
+            if (found || answered) {
+                fs::create_directories(b.dir, ec);
+                [[maybe_unused]] const bool ok = app::write_atomic(
+                    note, found ? std::string(api::to_string(found->provider)) + " " + found->ref : "");
+                choice = found;
+            }  // awaria serwisu: zostaje poprzednie znalezisko
+        }
+        if (!choice) {
+            return {};
+        }
+    }
+    const fs::path file = fetch_art(b, choice->provider, choice->ref, true, item.side, [] { return false; });
+    if (!file.empty()) {
+        fs::last_write_time(file, fs::file_time_type::clock::now(), ec);  // ostatnio oglądane
+        trim(b.dir, own, file, limit);
+    }
+    return file;
+}
+
+}  // namespace es::ui

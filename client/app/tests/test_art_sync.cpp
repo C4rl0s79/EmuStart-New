@@ -257,3 +257,18 @@ TEST_CASE("7-6: wybor gracza trafia na serwer, a przywrocenie domyslnej go usuwa
     CHECK(run(db).empty());
     CHECK(run(other).empty());
 }
+
+TEST_CASE("7-12: do animacji ida tylko reczne wybory", "[fast][client][media]") {
+    Rig r;
+    auto db = r.client("a.sqlite");
+    REQUIRE(db.execute(
+        es::db::Sql("INSERT INTO art_choice(target, kind, animated, manual, provider, ref, pending) VALUES"
+                    "('gog:1','cover',1,1,'steamgriddb','a.png',0),('gog:1','hero',0,1,'iidb','b.png',0),"
+                    "('gog:2','hero',0,0,'iidb','c.png',0),('gog:2','cover',0,1,'iidb','d.png',0)")));
+    const auto own = app::ArtSync::own(db).value();
+    REQUIRE(own.size() == 2);
+    CHECK(own[0].animated);
+    CHECK(own[0].provider == api::ArtProvider::steamgriddb);
+    CHECK(own[1].kind == api::MediaKind::hero);
+    CHECK_FALSE(own[1].animated);
+}

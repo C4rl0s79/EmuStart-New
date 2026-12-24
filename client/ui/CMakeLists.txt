@@ -10,6 +10,7 @@ qt_add_qml_module(es_ui
   SOURCES
     include/es/ui/app_state.hpp
     include/es/ui/art_browser.hpp
+    include/es/ui/art_motion.hpp
     include/es/ui/client_core.hpp
     include/es/ui/gamepad_input.hpp
     include/es/ui/group_tree.hpp
@@ -17,6 +18,7 @@ qt_add_qml_module(es_ui
     include/es/ui/library_model.hpp
     src/app_state.cpp
     src/art_browser.cpp
+    src/art_motion.cpp
     src/client_core.cpp
     src/gamepad_input.cpp
     src/group_tree.cpp
@@ -48,6 +50,7 @@ qt_add_qml_module(es_ui
     qml/MenuRow.qml
     qml/LibraryFilter.qml
     qml/MoreMenu.qml
+    qml/MotionImage.qml
     qml/PlatformsTv.qml
     qml/SettingsScreen.qml
     qml/SmoothWheel.qml

@@ -259,6 +259,9 @@ FocusScope {
         objectName: "backdrop"
         anchors.fill: parent
         picture: page.game && page.game.hero ? page.game.hero : ""
+        gameId: page.game ? page.game.gameId : ""
+        title: page.game ? page.game.title : ""
+        year: page.game && page.game.year ? page.game.year : 0
     }
 
     Item {
@@ -272,6 +275,7 @@ FocusScope {
             title: page.game ? page.game.title : ""
             system: page.game ? page.game.system : ""
             cover: page.game && page.game.cover ? page.game.cover : ""
+            gameId: page.game ? page.game.gameId : ""
             textSize: AppState.tv ? 28 * page.u : 20
         }
 

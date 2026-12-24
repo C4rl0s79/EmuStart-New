@@ -85,10 +85,19 @@ void trim(const fs::path& dir) {
     }
 }
 
-// Plik dostawcy po `es-imgdec` w katalogu podglądu; pusta ścieżka = nie da się pobrać albo odczytać, albo
-// `stale` (gracz ogląda już co innego).
-fs::path fetch(const ArtBrowser::Backend& b, api::ArtProvider provider, const std::string& ref, bool animated,
-               int side, const std::function<bool()>& stale) {
+}  // namespace
+
+fs::path art_file(const ArtBrowser::Backend& b, api::ArtProvider provider, const std::string& ref,
+                  bool animated, int side) {
+    const auto url = app::art_url(provider, ref);
+    return url ? b.dir / (crypto::to_hex(
+                              crypto::sha256(*url + (animated ? "|a|" : "|s|") + std::to_string(side))) +
+                          ".webp")
+               : fs::path{};
+}
+
+fs::path fetch_art(const ArtBrowser::Backend& b, api::ArtProvider provider, const std::string& ref,
+                   bool animated, int side, const std::function<bool()>& stale) {
     const auto failed = [&](const std::string& why) {
         if (b.log) {
             b.log("podgląd " + ref + ": " + why);
@@ -99,8 +108,7 @@ fs::path fetch(const ArtBrowser::Backend& b, api::ArtProvider provider, const st
     if (!url) {
         return {};
     }
-    const std::string key = *url + (animated ? "|a|" : "|s|") + std::to_string(side);
-    fs::path file = b.dir / (crypto::to_hex(crypto::sha256(key)) + ".webp");
+    fs::path file = art_file(b, provider, ref, animated, side);
     const Busy busy(file);
     std::error_code ec;
     if (fs::exists(file, ec)) {
@@ -139,6 +147,8 @@ fs::path fetch(const ArtBrowser::Backend& b, api::ArtProvider provider, const st
     const std::string_view out(reinterpret_cast<const char*>(bytes.data()), bytes.size());  // NOLINT
     return app::write_atomic(file, out) ? file : failed("zapis pliku nie powiódł się");
 }
+
+namespace {
 
 QUrl url_of(const fs::path& file) {
     return file.empty() ? QUrl() : QUrl::fromLocalFile(QString::fromStdWString(file.wstring()));
@@ -555,8 +565,8 @@ void ArtBrowser::loadThumb(int row) {
         moving ? heavy_ : pool_, list_,
         [b = backend_, p = provider_, ref = whole ? item.art.ref : item.art.thumb, moving, current = list_,
          mine = list_->load()] {
-            return fetch(*b, p, ref, moving, moving ? kAnimatedTile : kThumbSide,
-                         [&] { return *current != mine; });
+            return fetch_art(*b, p, ref, moving, moving ? kAnimatedTile : kThumbSide,
+                             [&] { return *current != mine; });
         },
         [this, row](const fs::path& file) {
             Item& i = items_[static_cast<std::size_t>(row)];  // lista tylko rośnie, dopóki nie ma `restart`
@@ -583,8 +593,8 @@ void ArtBrowser::openPreview(int row) {
         full_, shown_,
         [b = backend_, p = provider_, ref = items_[static_cast<std::size_t>(row)].art.ref, moving = animated_,
          current = shown_, mine = shown_->load()] {
-            return fetch(*b, p, ref, moving, moving ? kAnimatedSide : kFullSide,
-                         [&] { return *current != mine; });
+            return fetch_art(*b, p, ref, moving, moving ? kAnimatedSide : kFullSide,
+                             [&] { return *current != mine; });
         },
         [this](const fs::path& file) {
             if (!file.empty()) {

@@ -42,7 +42,9 @@ FocusScope {
                    "Telewizor to pełny ekran z obsługą pada. Pulpit działa z myszą i klawiaturą."),
             // Tymczasowo (5c-21): wybór rozmiaru logo w trybie TV do oceny; po decyzji zostaje jeden.
             choice("tv.logo_size", "logoSize", "Logo gry w trybie TV", [["small", "Małe"], ["medium", "Średnie"], ["large", "Duże"]],
-                   "Wielkość logo nad okładkami w bibliotece.")]},
+                   "Wielkość logo nad okładkami w bibliotece."),
+            choice("look.animations", "animations", "Animacje", [["1", "Włączone"], ["0", "Wyłączone"]],
+                   "Ruchome okładki, tła i loga. Stoją w trakcie gry. Zajmują najwyżej 2 GB na dysku.")]},
         {key: "library", label: "Biblioteka", items: [
             choice("library.show", "show", "Pokazuj gry", [["all", "Wszystkie"], ["installed", "Zainstalowane"], ["missing", "Niezainstalowane"]],
                    "Które gry widać na liście."),

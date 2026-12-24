@@ -68,7 +68,7 @@ Window {
         readonly property real u: root.height / 1080
         readonly property bool onScreen: AppState.tv && (AppState.phase === "ready" || AppState.phase === "offline")
                                          && (root.settingsOpen || root.details === null)
-        visible: onScreen && (AppState.jobActive || (AppState.jobMessage.length > 0 && messageTime.running))
+        visible: onScreen && (AppState.jobActive || tvJobBar.animating || (AppState.jobMessage.length > 0 && messageTime.running))
         anchors.right: parent.right
         anchors.rightMargin: root.width * 0.05
         y: root.height * 0.05 + (AppState.phase === "offline" ? 48 * u : 0)  // pod informacją o braku połączenia

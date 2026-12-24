@@ -69,6 +69,17 @@ public:
     [[nodiscard]] static ClientResult<std::map<std::string, Picture>> pictures(db::Database& db,
                                                                                api::MediaKind kind);
 
+    // Ręczne wybory dla animacji: wszystkie animowane i tła statyczne (te wyłączają szukanie animowanego).
+    struct Own {
+        std::string target;
+        api::MediaKind kind;
+        api::ArtProvider provider;
+        std::string ref;
+        bool animated = false;
+        bool operator==(const Own&) const = default;
+    };
+    [[nodiscard]] static ClientResult<std::vector<Own>> own(db::Database& db);
+
 private:
     struct Job {
         std::string target;

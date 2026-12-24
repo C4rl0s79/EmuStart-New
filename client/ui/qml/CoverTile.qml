@@ -8,14 +8,17 @@ Rectangle {
     property string title
     property string system
     property string cover
+    property string gameId      // animacja okładki (7-12); pusty = bez
+    property bool still: false  // widok się przewija albo kafelek jest poza ekranem
     property bool focused: false
     property real textSize: 16
 
     radius: width * 0.06
     antialiasing: true
-    color: art.visible ? "transparent" : Theme.surface
+    color: shown.visible ? "transparent" : Theme.surface
     border.color: focused ? Theme.focusRing : Theme.surfaceRaised
-    border.width: art.visible ? 0 : frame
+    border.width: shown.visible ? 0 : frame
+    readonly property Item shown: motion.ready ? motion : art
     readonly property real frame: focused ? Math.max(3, width * 0.025) : 1
     scale: focused ? 1.06 : 1.0
     Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
@@ -26,7 +29,7 @@ Rectangle {
         anchors.fill: parent
         anchors.margins: tile.frame
         source: tile.cover
-        visible: status === Image.Ready
+        visible: status === Image.Ready && !motion.ready
         asynchronous: true
         cache: true
         fillMode: Image.PreserveAspectFit
@@ -35,19 +38,29 @@ Rectangle {
         sourceSize.width: Math.ceil(tile.width)
         sourceSize.height: Math.ceil(tile.height)
     }
+    MotionImage {
+        id: motion
+        objectName: "coverMotion"
+        anchors.fill: art
+        gameId: tile.gameId
+        title: tile.title
+        still: tile.still
+        verticalAlignment: Image.AlignBottom
+        visible: ready
+    }
     Rectangle {  // ramka na brzegu okładki, nie pola
-        visible: art.visible
+        visible: tile.shown.visible
         anchors.bottom: parent.bottom
         anchors.horizontalCenter: parent.horizontalCenter
-        width: art.paintedWidth + 2 * tile.frame
-        height: art.paintedHeight + 2 * tile.frame
+        width: tile.shown.paintedWidth + 2 * tile.frame
+        height: tile.shown.paintedHeight + 2 * tile.frame
         color: "transparent"
         border.color: tile.border.color
         border.width: tile.frame
     }
 
     Text {
-        visible: !art.visible
+        visible: !tile.shown.visible
         anchors.fill: parent
         anchors.margins: tile.width * 0.08
         text: tile.title
@@ -63,7 +76,7 @@ Rectangle {
     }
 
     Text {
-        visible: !art.visible
+        visible: !tile.shown.visible
         anchors.bottom: parent.bottom
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottomMargin: tile.width * 0.06

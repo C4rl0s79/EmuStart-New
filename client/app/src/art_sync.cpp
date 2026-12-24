@@ -488,4 +488,28 @@ ClientResult<std::map<std::string, ArtSync::Picture>> ArtSync::pictures(db::Data
     }
 }
 
+ClientResult<std::vector<ArtSync::Own>> ArtSync::own(db::Database& db) {
+    auto s = db.prepare(
+        "SELECT target, kind, provider, ref, animated FROM art_choice WHERE manual = 1 AND (animated = 1 OR "
+        "kind = 'hero') ORDER BY target, kind, animated");
+    if (!s) {
+        return from_db(s.error());
+    }
+    std::vector<Own> out;
+    for (;;) {
+        auto row = s->step();
+        if (!row) {
+            return from_db(row.error());
+        }
+        if (!*row) {
+            return out;
+        }
+        const auto kind = api::parse<MediaKind>(s->column_text(1));
+        const auto provider = api::parse<api::ArtProvider>(s->column_text(2));
+        if (kind && provider) {
+            out.push_back({s->column_text(0), *kind, *provider, s->column_text(3), s->column_int(4) != 0});
+        }
+    }
+}
+
 }  // namespace es::cli::app
