@@ -47,6 +47,8 @@ ani modeli sprzętu z jednej instalacji. Zostały założenia w wartościach dom
   W Ustawieniach to jeden wiersz rozwijany przyciskiem ZMIEŃ ADRES SERWERA, żeby nie zabierał miejsca tabeli.
   Nie obejmuje: reguły zapory Windows i przekierowania portu na routerze (6b-16).
 - (3) Pady: plan 6b-22; do tego podpowiedzi z nazwami przycisków podłączonego pada (Xbox, PlayStation, Nintendo).
+  Szczegóły (2026-12-24): nazwy według pada, na którym ostatnio naciśnięto przycisk; pad nieznanego rodzaju = nazwy Xbox. Działanie
+  zależy od miejsca przycisku, nie od litery: dolny przycisk zatwierdza, więc na padzie Nintendo podpowiedź pokazuje „B”.
 - (4) Interfejs w innych językach: osobna decyzja, bo obejmuje wszystkie teksty klienta i panelu.
 - Test: czysty komputer bez danych, Windows w innym języku i kraju, pad inny niż XInput.
 - Nie obejmuje: innych systemów niż Windows.
