@@ -155,6 +155,8 @@ TEST_CASE("7-7c: serie na serwer i dla drugiego komputera, ponowienia", "[fast][
     auto later = sync(b);
     REQUIRE(later.begin().value());
     REQUIRE(later.batch().size() == 1);
+    CHECK(later.position() == 2);  // 7-20: rozpoznane liczą się jako zrobione
+    CHECK(later.total() == 3);
     CHECK(later.batch()[0].id == "gog:2");
 
     // Sama Wikidata nie odpowiada: znany wynik zostaje, gra wraca po dobie.

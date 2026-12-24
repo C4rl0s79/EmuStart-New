@@ -49,9 +49,9 @@ public:
     };
     [[nodiscard]] ClientResult<Progress> next();
 
-    // Pliki do pobrania na starcie i gry do sprawdzenia.
-    [[nodiscard]] std::size_t position() const noexcept { return files_ + at_; }
-    [[nodiscard]] std::size_t total() const noexcept { return files_total_ + queue_.size(); }
+    // Pliki do pobrania na starcie i wszystkie gry: gotowe i niedawno sprawdzone liczą się jako zrobione.
+    [[nodiscard]] std::size_t position() const noexcept { return files_ + ready_ + at_; }
+    [[nodiscard]] std::size_t total() const noexcept { return files_total_ + ready_ + queue_.size(); }
     [[nodiscard]] std::size_t downloaded() const noexcept { return downloaded_; }
 
     // Wybrane pliki są na dysku albo serwis plików nie odpowiada: teraz nic więcej nie przybędzie.
@@ -102,6 +102,7 @@ private:
     Options options_;
     std::vector<Job> queue_;
     std::size_t at_ = 0;
+    std::size_t ready_ = 0;
     std::size_t downloaded_ = 0;
     std::size_t files_ = 0;
     std::size_t files_total_ = 0;

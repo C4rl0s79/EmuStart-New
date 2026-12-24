@@ -2,6 +2,7 @@
 
 #include "es/common/path.hpp"
 #include "es/crypto/hash.hpp"
+#include "es/srv/app/db_lock.hpp"
 #include "es/srv/emu/release_verifier.hpp"
 
 #include <algorithm>
@@ -85,7 +86,7 @@ std::expected<crypto::Sha256Digest, std::string> download_file(
         return std::unexpected("pobieranie: " +
                                (res ? "HTTP " + std::to_string(res->result_int()) : res.error().message));
     }
-    auto sha = sha256_file(part);
+    auto sha = app::DbLock::unlocked([&] { return sha256_file(part); });
     if (!sha || (digest && *digest != *sha)) {
         std::filesystem::remove(part, ec);
         return std::unexpected(sha ? "skrót pobranej paczki niezgodny z digest GitHuba" : sha.error());

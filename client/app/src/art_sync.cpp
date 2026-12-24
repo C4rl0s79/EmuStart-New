@@ -13,6 +13,7 @@
 #include <cstring>
 #include <span>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 
 namespace es::cli::app {
@@ -181,7 +182,32 @@ ClientResult<bool> ArtSync::begin() {
     if (auto r = pull(); !r) {
         return std::unexpected(std::move(r.error()));
     }
+    ready_ = 0;
     if (!options_.providers.empty()) {
+        // Gry, o które niedawno pytano już wszystkie serwisy.
+        std::unordered_map<std::string, std::size_t> asked;
+        auto known = db_->prepare("SELECT target, provider, title FROM art_search WHERE retry_at > ?1");
+        if (!known) {
+            return from_db(known.error());
+        }
+        if (auto b = known->bind_int(1, options_.now()); !b) {
+            return from_db(b.error());
+        }
+        for (;;) {
+            auto row = known->step();
+            if (!row) {
+                return from_db(row.error());
+            }
+            if (!*row) {
+                break;
+            }
+            const std::string provider = known->column_text(1);
+            if (std::ranges::any_of(options_.providers, [&](const ArtProviderClient& p) {
+                    return api::to_string(p.provider) == provider;
+                })) {
+                ++asked[known->column_text(0) + '\n' + known->column_text(2)];
+            }
+        }
         auto s = db_->prepare(
             "SELECT l.game_id, l.title, l.year, "
             "EXISTS(SELECT 1 FROM images i WHERE i.game_id = l.game_id AND i.kind = 'cover') OR "
@@ -217,11 +243,17 @@ ClientResult<bool> ArtSync::begin() {
                 job.missing.push_back(MediaKind::logo);
             }
             if (job.missing.empty()) {
+                ++ready_;
                 continue;
             }
             const auto year = s->column_int(2);
             job.game = art_game(job.target, s->column_text(1),
                                 year > 0 ? std::optional(static_cast<int>(year)) : std::nullopt);
+            if (const auto n = asked.find(job.target + '\n' + job.game.title);
+                n != asked.end() && n->second == options_.providers.size()) {
+                ++ready_;
+                continue;
+            }
             queue_.push_back(std::move(job));
         }
     }
@@ -452,9 +484,7 @@ ClientResult<ArtSync::Progress> ArtSync::next() {
         const std::size_t before = at_;
         auto p = search(queue_[at_]);
         if (p && at_ != before && at_ % kPushEvery == 0) {
-            if (auto r = push(); !r) {
-                return std::unexpected(std::move(r.error()));
-            }
+            (void)push();  // zajęty serwer nie przerywa szukania: wybory czekają w bazie na następny zapis
         }
         return p;
     }

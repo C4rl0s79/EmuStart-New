@@ -358,6 +358,7 @@ struct TlsServer::Impl {
                 }
                 continue;
             }
+            (void)socket.set_option(tcp::no_delay(true), ec);  // 7-20: odpowiedź bez czekania na pakiet
             auto executor = socket.get_executor();
             asio::co_spawn(executor, session(std::move(socket), zone), asio::detached);
         }

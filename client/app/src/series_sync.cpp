@@ -215,7 +215,7 @@ ClientResult<void> SeriesSync::push() {
 ClientResult<bool> SeriesSync::begin() {
     queue_.clear();
     parents_.clear();
-    at_ = failures_ = 0;
+    at_ = ready_ = failures_ = 0;
     if (auto r = push(); !r) {  // wyniki sprzed przerwania
         return std::unexpected(std::move(r.error()));
     }
@@ -242,8 +242,9 @@ ClientResult<bool> SeriesSync::begin() {
     }
     // Bez dem WHDLoad: tytuł dema bywa taki sam jak tytuł gry na Amigę.
     auto s = db_->prepare(
-        "SELECT l.game_id, l.title, coalesce(l.system_id, '') FROM library l LEFT JOIN series_search s "
-        "ON s.game = l.game_id WHERE (s.game IS NULL OR s.retry_at <= ?1) AND "
+        "SELECT l.game_id, l.title, coalesce(l.system_id, ''), s.game IS NULL OR s.retry_at <= ?1 FROM "
+        "library l LEFT JOIN series_search s "
+        "ON s.game = l.game_id WHERE "
         "coalesce(l.system_id, '') <> 'amigawhddemos' AND (?2 = 1 OR l.game_id LIKE 'steam:%') "
         "ORDER BY coalesce(s.retry_at, 0), l.sort_title");
     if (!s) {
@@ -262,6 +263,10 @@ ClientResult<bool> SeriesSync::begin() {
         }
         if (!*row) {
             return !queue_.empty();
+        }
+        if (s->column_int(3) == 0) {
+            ++ready_;
+            continue;
         }
         queue_.push_back({s->column_text(0), s->column_text(1), s->column_text(2)});
     }
@@ -334,7 +339,8 @@ ClientResult<void> SeriesSync::save(const SeriesFound& found) {
         return from_db(c.error());
     }
     at_ += std::min(found.games.size(), queue_.size() - at_);
-    return push();
+    (void)push();  // zajęty serwer nie przerywa rozpoznawania: wyniki idą z następną paczką
+    return {};
 }
 
 }  // namespace es::cli::app

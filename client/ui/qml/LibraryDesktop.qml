@@ -116,14 +116,19 @@ FocusScope {
             anchors.top: logo.bottom
             anchors.topMargin: 20
             anchors.bottom: offlineNote.top
+            anchors.bottomMargin: 16
             width: parent.width
             clip: true
             model: AppState.sources
             keyNavigationEnabled: false
             boundsBehavior: Flickable.StopAtBounds
-            SmoothWheel { target: sidebar }
+            highlightFollowsCurrentItem: false
+            SmoothWheel { id: sideWheel; target: sidebar }
             // Filtr zmienia dopiero użytkownik: przy tworzeniu strony indeks 0 zerowałby filtr (5c-35e, jak TV).
-            onCurrentIndexChanged: if (page.ready && currentIndex >= 0 && currentIndex < AppState.sources.count) AppState.library.filter = AppState.sources.keyAt(currentIndex)
+            onCurrentIndexChanged: {
+                sideWheel.follow()
+                if (page.ready && currentIndex >= 0 && currentIndex < AppState.sources.count) AppState.library.filter = AppState.sources.keyAt(currentIndex)
+            }
 
             delegate: Rectangle {
                 required property int index
@@ -294,7 +299,8 @@ FocusScope {
         highlightFollowsCurrentItem: false
         cacheBuffer: cellHeight * 2
         boundsBehavior: Flickable.StopAtBounds
-        SmoothWheel { target: grid }
+        SmoothWheel { id: gridWheel; target: grid }
+        onCurrentIndexChanged: gridWheel.follow()
 
         readonly property int columns: Math.max(1, Math.floor(width / cellWidth))
 

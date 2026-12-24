@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <mutex>
 #include <thread>
@@ -34,8 +35,8 @@ public:
         if (held == nullptr) {
             return std::forward<F>(f)();
         }
-        held->lock_.unlock();
-        const Relock relock{held->lock_};
+        held->release();
+        const Relock relock{*held};
         const Background background;  // kończy się przed ponownym wzięciem blokady
         return std::forward<F>(f)();
     }
@@ -50,8 +51,8 @@ public:
             return std::forward<F>(f)();
         }
         const Foreground foreground;  // przed blokadą, kończy się po jej oddaniu
-        held->lock_.lock();
-        const Unlock unlock{held->lock_};
+        held->acquire();
+        const Unlock unlock{*held};
         return std::forward<F>(f)();
     }
 
@@ -123,29 +124,32 @@ private:
     };
 
     struct Unlock {
-        explicit Unlock(std::unique_lock<std::mutex>& l) noexcept : lock(l) {}
-        std::unique_lock<std::mutex>& lock;
+        explicit Unlock(DbLock& l) noexcept : lock(l) {}
+        DbLock& lock;
         Unlock(const Unlock&) = delete;
         Unlock& operator=(const Unlock&) = delete;
         Unlock(Unlock&&) = delete;
         Unlock& operator=(Unlock&&) = delete;
-        ~Unlock() { lock.unlock(); }
+        ~Unlock() { lock.release(); }
     };
 
     struct Relock {
-        explicit Relock(std::unique_lock<std::mutex>& l) noexcept : lock(l) {}
-        std::unique_lock<std::mutex>& lock;
+        explicit Relock(DbLock& l) noexcept : lock(l) {}
+        DbLock& lock;
         Relock(const Relock&) = delete;
         Relock& operator=(const Relock&) = delete;
         Relock(Relock&&) = delete;
         Relock& operator=(Relock&&) = delete;
-        ~Relock() { lock.lock(); }
+        ~Relock() { lock.acquire(); }
     };
 
     [[nodiscard]] static DbLock*& current() noexcept;
+    void acquire();
+    void release();  // w trybie diagnostycznym zgłasza bazę trzymaną ponad sekundę
 
     std::unique_lock<std::mutex> lock_;
     DbLock* previous_;
+    std::chrono::steady_clock::time_point since_;
 };
 
 }  // namespace es::srv::app

@@ -96,7 +96,9 @@ Window {
             focus: true
             activeFocusOnTab: true
             boundsBehavior: Flickable.StopAtBounds
-            SmoothWheel { target: nav }
+            highlightFollowsCurrentItem: false
+            onCurrentIndexChanged: navWheel.follow()
+            SmoothWheel { id: navWheel; target: nav }
             delegate: Rectangle {
                 required property var modelData
                 required property int index

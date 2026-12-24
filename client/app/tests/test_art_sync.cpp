@@ -122,8 +122,9 @@ TEST_CASE("7-5: brakujace grafiki znalezione, pobrane i widoczne dla drugiego ko
 
     // Drugi przebieg: nic nie pyta ani nie pobiera; po 30 dniach pyta o brakujące znowu.
     auto again = r.sync(db);
-    REQUIRE(again.begin().value());
-    CHECK(drain(again).done);
+    CHECK_FALSE(again.begin().value());
+    CHECK(again.total() == 2);  // 7-20: sprawdzone gry zostają w liczniku
+    CHECK(again.position() == 2);
     CHECK(r.identified == 2);
     CHECK(r.files == 2);
     r.now += 31 * kDay;

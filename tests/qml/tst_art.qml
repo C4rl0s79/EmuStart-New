@@ -179,6 +179,35 @@ Item {
             tryCompare(AppState.art, "count", 50)
         }
 
+        function test_sources_scroll_to_focused_field() {
+            var list = []
+            for (var i = 0; i < 5; ++i)
+                list.push({id: "s" + i, label: "Serwis " + i, about: "Okładki", keyPage: "https://x", ready: false})
+            AppState.setArtSources(list)
+            var s = createTemporaryObject(sourcesC, host)
+            tryVerify(function () { var k = findChild(s, "artKey0"); return k && k.activeFocus })
+            for (var j = 0; j < 14; ++j) {
+                keyClick(Qt.Key_Down)
+                var item = Input.focused(s.focusables())
+                var y = item.mapToItem(s, 0, 0).y
+                verify(y >= 0 && y + item.height <= s.height, "krok " + j + ": pole na " + y)
+            }
+            verify(findChild(s, "artKey4").mapToItem(s, 0, 0).y < s.height)
+            AppState.setArtSources([])
+        }
+
+        function test_grid_selection_stays_on_screen() {
+            var p = picker("Gra")
+            var grid = findChild(p, "artGrid")
+            tryCompare(AppState.art, "count", 50)
+            grid.forceActiveFocus()
+            for (var i = 0; i < 12; ++i) {
+                keyClick(Qt.Key_Down); wait(33)
+                var item = grid.itemAtIndex(grid.currentIndex)
+                verify(item && item.y + item.height > grid.contentY && item.y < grid.contentY + grid.height, "krok " + i)
+            }
+        }
+
         function test_two_part_key() {
             AppState.setArtSources([{id: "igdb", label: "IGDB", about: "Serie", keyPage: "https://x", ready: false,
                                      keyLabel: "Client ID", secretLabel: "Client Secret"}])

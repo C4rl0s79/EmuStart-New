@@ -186,6 +186,36 @@ TestCase {
         verify(item.y + item.height > page.grid.contentY && item.y < page.grid.contentY + page.grid.height)
     }
 
+    // 7-20: przytrzymany klawisz (30 naciśnięć na sekundę) nie wyprowadza zaznaczenia poza ekran.
+    function hold(view, k, times) {
+        for (var i = 0; i < times; ++i) {
+            keyClick(k)
+            wait(33)
+            var item = view.itemAtIndex(view.currentIndex)
+            verify(item !== null, "wiersz " + view.currentIndex + " poza widokiem")
+            verify(item.y + item.height > view.contentY && item.y < view.contentY + view.height,
+                   "wiersz " + view.currentIndex + " poza ekranem")
+        }
+        wait(200)
+        item = view.itemAtIndex(view.currentIndex)
+        verify(item.y >= view.contentY - 1 && item.y + item.height <= view.contentY + view.height + 1, "wiersz ucięty")
+    }
+
+    function test_desktop_selection_stays_on_screen() {
+        win.height = 420
+        var page = screen().item
+        tryVerify(function () { return page.grid.activeFocus })
+        verify(page.grid.contentHeight > page.grid.height)
+        hold(page.grid, Qt.Key_Down, 8)
+        verify(page.grid.contentY > 0)
+        hold(page.grid, Qt.Key_Up, 5)
+        page.sidebar.forceActiveFocus()
+        win.height = 240
+        tryVerify(function () { return page.sidebar.contentHeight > page.sidebar.height })
+        hold(page.sidebar, Qt.Key_Down, page.sidebar.count - 1)
+        verify(page.sidebar.contentY > 0)
+    }
+
     // 5c-35e: pulpit po powrocie ze szczegółów zostaje przy wybranym systemie (jak TV), nie wraca do „Wszystkie”.
     function test_desktop_return_from_details_keeps_filter() {
         var page = screen().item
