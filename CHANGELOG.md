@@ -5,6 +5,25 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-24 — mniejsze litery w TV, strona gry bez pustych miejsc, procesor serwera
+
+Zgłoszenia użytkownika 2026-12-24: litery w TV za duże, puste miejsce nad tytułem gry, za szerokie marginesy okładki;
+serwer zajmuje 30% procesora, choć nic nie robi.
+
+Przyczyny:
+- Skala TV liczyła się z samej wysokości ekranu, więc na ekranach 16:10 i 3:2 wszystko było za duże.
+- Pulsujący kwadrat w panelu odświeżał całe okno z częstotliwością ekranu, także gdy zadania tylko czekały. Na komputerze
+  bez sprawnej karty graficznej rysuje to procesor (pomiar: 159% rdzenia, bez animacji 0%).
+
+Zmiany:
+- Wszystkie ekrany TV: skala z mniejszej wartości (szerokość / 1920, wysokość / 1080), tekst 22 px zamiast 24 px przy 1080p.
+- Tytuły w TV: strona gry 36 zamiast 52, lista gier 32 zamiast 40, podpisy platform 32 zamiast 38.
+- Strona gry (TV i okno): tytuł zaczyna się na wysokości góry okładki; ramka okładki ma szerokość obrazka, odstęp do
+  tekstu jest mniejszy.
+- Panel: wskaźnik miga raz na 0,6 s bez płynnego przejścia i tylko wtedy, gdy zadanie trwa. Klient: pasek zadania bez liczb
+  przesuwa się 10 razy na sekundę.
+- Bez zmian: okno na pulpicie poza stroną gry, ustawienie wielkości liter w programie.
+
 ### Plan: 7-23 — zanik prądu, zajęty dysk, nazwa serii na kafelku
 
 Prośba użytkownika (2026-12-24): nazwa serii na jej kafelku i zabezpieczenie serwera przed zanikami prądu.
