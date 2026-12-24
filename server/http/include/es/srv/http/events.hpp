@@ -135,6 +135,7 @@ private:
         std::int64_t done = -1;
         app::UnixMs at = 0;
         std::string phase;
+        app::UnixMs next = 0;
     };
 
     void library_tick();

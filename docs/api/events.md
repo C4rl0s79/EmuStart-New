@@ -156,9 +156,9 @@ Zmiana wersji pakietu (`index_sha256`) **nie** wywołuje `game.changed` (ADR 000
 
 ### 4.7 `job.progress` (panel lokalny)
 ```json
-{"type":"job.progress","seq":13,"data":{"job_id":88,"kind":"gog_ingest","state":"running","done":1048576,"total":73400320,"phase":"chunks","target":"gog:1207664663"}}
+{"type":"job.progress","seq":13,"data":{"job_id":88,"kind":"gog_ingest","state":"running","done":1048576,"total":73400320,"phase":"chunks","target":"gog:1207664663","next_run_at":1764068400000}}
 ```
-`data`: `{job_id: Id64, kind: ServerJobKind, state: ServerJobState, done: int, total: int, phase: string ^[a-z_]{1,32}$ | null, target: string ≤ 128 | null}`. Pole `state` jest dodane (C-5). `phase` = faza zadania wieloetapowego (2026-12-10); zmiana fazy, jak zmiana `state`, wychodzi od razu.
+`data`: `{job_id: Id64, kind: ServerJobKind, state: ServerJobState, done: int, total: int, phase: string ^[a-z_]{1,32}$ | null, target: string ≤ 128 | null, next_run_at: UnixMs}`. `next_run_at` = kiedy ruszy zadanie `queued` albo `retry_wait`; zmiana terminu wychodzi od razu. Pole `state` jest dodane (C-5). `phase` = faza zadania wieloetapowego (2026-12-10); zmiana fazy, jak zmiana `state`, wychodzi od razu.
 
 **Zasada (wymaganie użytkownika 2026-12-10):** każde zadanie zgłasza postęp `done`/`total` w jednostce z tabeli niżej (`total` = 0 tylko, gdy nieznany) i fazę, gdy ma kilka etapów; panel pokazuje opis, postęp i szacowany czas do końca bez ręcznego odświeżania. Plan każdego nowego zadania zawiera ten punkt i test.
 

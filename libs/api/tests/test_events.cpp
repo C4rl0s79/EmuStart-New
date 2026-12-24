@@ -32,7 +32,7 @@ TEST_CASE("Ramki zdarzen: round-trip kazdego typu i koperta z gotowego data", "[
         ResyncHintEvent{20511, ResyncReason::queue_overflow},
         DeviceRevokedEvent{7},
         JobProgressEvent{88, ServerJobKind::gc, ServerJobState::running, 1048576, 73400320, "delete",
-                         "gog:1207664663"},
+                         "gog:1207664663", 1764068400000},
         JobProgressEvent{89, ServerJobKind::gc, ServerJobState::completed, 5, 5, std::nullopt, std::nullopt},
         EnrollRequestedEvent{12, "ania", "Laptop", 1764069000000}};
     std::int64_t seq = 1;

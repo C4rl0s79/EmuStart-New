@@ -16,7 +16,7 @@ QtObject {
     readonly property color primaryInk: "#0E1712"   // tekst na Świetliku (nazwa bez „on…”, to byłby handler)
     readonly property color focusRing: "#F2C14E"
 
-    readonly property real tvText: 22  // tekst w trybie TV przy 1080p (brand-guidelines §3), dalej razy `tvScale`
+    readonly property real tvText: 18  // tekst w trybie TV przy 1080p (brand-guidelines §3), dalej razy `tvScale`
     // Z mniejszego wymiaru: na ekranie 16:10 albo 3:2 sama wysokość dawała za duże litery (7-24).
     function tvScale(width, height) { return Math.min(width / 1920, height / 1080) }
 

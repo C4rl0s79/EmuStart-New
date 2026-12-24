@@ -300,16 +300,17 @@ void EventHub::jobs_tick() {
     }
     for (const infra::JobRecord& j : jobs) {
         SentJob& sent = sent_jobs_[j.id];
-        const bool state_changed = sent.done < 0 || sent.state != j.state || sent.phase != j.progress_phase;
+        const bool state_changed = sent.done < 0 || sent.state != j.state || sent.phase != j.progress_phase ||
+                                   (j.state == api::ServerJobState::queued && sent.next != j.next_run_at);
         const bool progressed = j.progress_done != sent.done && now - sent.at >= kMinInterval;
         if (!state_changed && !progressed) {
             continue;
         }
-        sent = SentJob{j.state, j.progress_done, now, j.progress_phase};
+        sent = SentJob{j.state, j.progress_done, now, j.progress_phase, j.next_run_at};
         broadcast(make_frame(api::JobProgressEvent{
                       j.id, j.kind, j.state, j.progress_done, j.progress_total,
                       j.progress_phase.empty() ? std::nullopt : std::optional<std::string>(j.progress_phase),
-                      j.target.empty() ? std::nullopt : std::optional<std::string>(j.target)}),
+                      j.target.empty() ? std::nullopt : std::optional<std::string>(j.target), j.next_run_at}),
                   0, Audience::panel);
     }
     std::erase_if(sent_jobs_, [](const auto& kv) {

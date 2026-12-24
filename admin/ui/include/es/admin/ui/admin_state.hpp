@@ -128,6 +128,8 @@ public:
     // Zadania po polsku: stan i przyczyna błędu bez szczegółów technicznych (treść z serwera zostaje w
     // logach).
     Q_INVOKABLE static QString jobStateText(const QString& state);
+    // Kiedy ruszy czekające zadanie: data i godzina; puste = termin już minął albo nieznany.
+    Q_INVOKABLE static QString jobStartText(qint64 next);
     Q_INVOKABLE static QString jobNoteText(const QString& detail);
     // `gog.auto_download`: 0 nic, 1 tylko aktualizacje pobranych, 2 wszystkie posiadane.
     Q_INVOKABLE static QString autoDownloadText(int mode);
@@ -235,7 +237,7 @@ private:
     void applySection(const QString& name, const QVariantList& items);
     void eventsLoop();
     void applyJobEvent(qint64 id, const QString& state, qint64 done, qint64 total, const QString& kind,
-                       const QString& phase, const QString& target, bool finished);
+                       const QString& phase, const QString& target, qint64 next, bool finished);
     void flushJobs();
     void rebuildActivity();
     void loadLogo(const QString& product_id);

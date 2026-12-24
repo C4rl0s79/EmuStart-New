@@ -543,9 +543,9 @@ TestCase {
         var info = findChild(page, "platformInfo")
         verify(info.text.indexOf("20") >= 0)
         win.width = 1920; win.height = 1080
-        tryCompare(info.font, "pixelSize", 24)
+        tryCompare(info.font, "pixelSize", 18)
         win.width = 3840; win.height = 2160
-        tryCompare(info.font, "pixelSize", 48)
+        tryCompare(info.font, "pixelSize", 36)
         win.width = 1280; win.height = 720
         key(Qt.Key_Return)
         tryVerify(function () { return screen().item.flow !== undefined })
@@ -634,7 +634,7 @@ TestCase {
         verify(!box.visible)
         AppState.setJobProgress("Szukanie brakujących grafik", 370, 33761, "items")
         verify(box.visible)
-        tryCompare(label.font, "pixelSize", 21)
+        tryCompare(label.font, "pixelSize", 15)
         verify(label.text.indexOf("370 z 33761") > 0)
         verify(!label.truncated && box.x + box.width <= win.width * 0.951)
         if (Samples.shotDir() !== "") { wait(400); grabImage(win.contentItem).save(Samples.shotDir() + "/tv_postep.png") }
@@ -661,9 +661,9 @@ TestCase {
         tryVerify(function () { return screen().item.flow !== undefined })
         win.width = 1920; win.height = 1080
         var meta = findChild(screen().item, "focusedMeta")
-        tryCompare(meta.font, "pixelSize", 24)
+        tryCompare(meta.font, "pixelSize", 18)
         win.width = 3840; win.height = 2160
-        tryCompare(meta.font, "pixelSize", 48)  // bez górnego limitu na 4K
+        tryCompare(meta.font, "pixelSize", 36)  // bez górnego limitu na 4K
     }
 
     // 7-7b: serie i kolekcje samym padem; B cofa o poziom na kafel, z którego wszedł gracz.
@@ -734,7 +734,7 @@ TestCase {
         tryVerify(function () { return cover.shown.visible && cover.shown.paintedWidth > 0 })
         verify(Math.abs(title.mapToItem(page, 0, 0).y - cover.mapToItem(page, 0, 0).y) < 2)
         verify(cover.width - cover.shown.paintedWidth < 4)
-        compare(title.font.pixelSize, 36)
+        compare(title.font.pixelSize, 30)
         if (Samples.shotDir() !== "") { wait(500); grabImage(win.contentItem).save(Samples.shotDir() + "/tv_strona_gry.png") }
         page.game = Object.assign({}, page.game, {cover: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='300' height='200'><rect width='300' height='200' fill='steelblue'/></svg>"})
         tryVerify(function () { return cover.shown.visible && cover.shownHeight < cover.width })  // szeroka okładka

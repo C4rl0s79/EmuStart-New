@@ -606,6 +606,16 @@ QString AdminState::jobStateText(const QString& state) {
     return kStates.value(state, state);
 }
 
+QString AdminState::jobStartText(qint64 next) {
+    const QDateTime at = QDateTime::fromMSecsSinceEpoch(next);
+    if (next <= QDateTime::currentMSecsSinceEpoch() + 60'000) {
+        return {};
+    }
+    return QLocale(QLocale::Polish)
+        .toString(at, at.date() == QDate::currentDate() ? QStringLiteral("'dziś o' HH:mm")
+                                                        : QStringLiteral("d MMMM, HH:mm"));
+}
+
 // Treść błędu z serwera (krótki opis techniczny, np. „GOG niedostępny: chunk <md5>”) → zdanie dla człowieka.
 QString AdminState::jobNoteText(const QString& detail) {
     if (detail.isEmpty()) {
@@ -737,6 +747,7 @@ void AdminState::rebuildActivity() {
         int rank = 0;  // 0 trwa, 1 wstrzymane/ponawiane, 2 w kolejce
         QString what, detail;
         QVariantMap row;
+        bool due = false;  // termin minął: czeka tylko na trwające zadanie
     };
     std::vector<Line> active;
     std::map<qint64, Track> seen;
@@ -767,18 +778,19 @@ void AdminState::rebuildActivity() {
             {"productId", j.value(QStringLiteral("kind")).toString() == QStringLiteral("gog_ingest")
                               ? j.value(QStringLiteral("target")).toString()
                               : QString()}};
-        const qint64 next = j.value(QStringLiteral("next")).toLongLong();
-        if (state == QStringLiteral("queued") && next > now + 60'000) {
-            line.detail = QStringLiteral("zaplanowane na ") +
-                          pl.toString(QDateTime::fromMSecsSinceEpoch(next), QStringLiteral("d MMMM, HH:mm"));
+        const QString start = jobStartText(j.value(QStringLiteral("next")).toLongLong());
+        if (state == QStringLiteral("queued") && !start.isEmpty()) {
+            line.detail = QStringLiteral("zaplanowane: ") + start;
         } else if (state == QStringLiteral("queued")) {
-            line.detail = QStringLiteral("w kolejce");
+            line.due = true;
+            line.detail = QStringLiteral("w kolejce, ruszy za chwilę");
         } else if (state == QStringLiteral("paused")) {
             line.detail = QStringLiteral("wstrzymane");
         } else if (state == QStringLiteral("retry_wait")) {
             const QString note = j.value(QStringLiteral("note")).toString();
-            line.detail = note.isEmpty() ? QStringLiteral("błąd, ponowię za chwilę")
-                                         : note + QStringLiteral("; ponowię za chwilę");
+            line.detail =
+                (note.isEmpty() ? QStringLiteral("błąd, ponowię ") : note + QStringLiteral("; ponowię ")) +
+                (start.isEmpty() ? QStringLiteral("za chwilę") : start);
         } else {
             const bool bytes = in_bytes(j.value(QStringLiteral("kind")).toString(), phase);
             QString amount = phase.isEmpty() ? QString() : phase_label(phase);
@@ -823,6 +835,14 @@ void AdminState::rebuildActivity() {
         current = cur->row;
         current.insert(QStringLiteral("detail"), cur->detail);
         active.erase(cur);
+        const QString eta = current.value(QStringLiteral("eta")).toString();
+        for (Line& l : active) {
+            if (l.due) {
+                l.detail = QStringLiteral("w kolejce, ruszy po trwającym zadaniu") +
+                           (eta.startsWith(QStringLiteral("zostało")) ? QStringLiteral(" (%1)").arg(eta)
+                                                                      : QString());
+            }
+        }
     }
     QVariantList lines;
     for (const Line& l : active) {
@@ -974,8 +994,16 @@ void decorateOneJob(QVariantMap& j, const QHash<QString, QString>& titles) {
                       state == QStringLiteral("retry_wait");
     j.insert(QStringLiteral("fraction"),
              live && total > 0 ? static_cast<double>(done) / static_cast<double>(total) : -1.0);
+    QString state_text = AdminState::jobStateText(state);
+    if (state == QStringLiteral("queued") || state == QStringLiteral("retry_wait")) {
+        const QString start = AdminState::jobStartText(j.value(QStringLiteral("next")).toLongLong());
+        if (state == QStringLiteral("queued") && !start.isEmpty()) {
+            state_text = QStringLiteral("zaplanowane");
+        }
+        progress = start.isEmpty() ? QStringLiteral("ruszy za chwilę") : QStringLiteral("ruszy ") + start;
+    }
     j.insert(QStringLiteral("what"), what);
-    j.insert(QStringLiteral("stateText"), AdminState::jobStateText(state));
+    j.insert(QStringLiteral("stateText"), state_text);
     j.insert(QStringLiteral("progressText"), progress);
     j.insert(QStringLiteral("note"), AdminState::jobNoteText(j.value(QStringLiteral("error")).toString()));
 }
@@ -1012,7 +1040,7 @@ void AdminState::flushJobs() {
 }
 
 void AdminState::applyJobEvent(qint64 id, const QString& state, qint64 done, qint64 total,
-                               const QString& kind, const QString& phase, const QString& target,
+                               const QString& kind, const QString& phase, const QString& target, qint64 next,
                                bool finished) {
     if (locally_cancelled_jobs_.contains(id)) {
         return;
@@ -1035,6 +1063,7 @@ void AdminState::applyJobEvent(qint64 id, const QString& state, qint64 done, qin
             m.insert(QStringLiteral("done"), done);
             m.insert(QStringLiteral("total"), total);
             m.insert(QStringLiteral("phase"), phase);
+            m.insert(QStringLiteral("next"), next);
             m.insert(QStringLiteral("progress"), progress_text(done, total));
             decorateOneJob(m, one_title);
             v = m;
@@ -1043,9 +1072,9 @@ void AdminState::applyJobEvent(qint64 id, const QString& state, qint64 done, qin
         }
     }
     if (!found) {
-        QVariantMap m{
-            {"id", id},       {"kind", kind},   {"state", state},   {"done", done},
-            {"total", total}, {"phase", phase}, {"target", target}, {"progress", progress_text(done, total)}};
+        QVariantMap m{{"id", id},         {"kind", kind},   {"state", state},
+                      {"done", done},     {"total", total}, {"phase", phase},
+                      {"target", target}, {"next", next},   {"progress", progress_text(done, total)}};
         decorateOneJob(m, one_title);
         jobs_.push_front(std::move(m));
     }
@@ -1272,13 +1301,14 @@ void AdminState::eventsLoop() {
                     const QString kind = qs(std::string(api::to_string(j->kind)));
                     const QString phase = qs(j->phase.value_or(std::string{}));
                     const QString target = qs(j->target.value_or(std::string{}));
+                    const qint64 next = j->next_run_at;
                     const bool finished = j->state == api::ServerJobState::completed ||
                                           j->state == api::ServerJobState::failed ||
                                           j->state == api::ServerJobState::cancelled;
                     QMetaObject::invokeMethod(
                         this,
-                        [this, id, state, done, total, kind, phase, target, finished] {
-                            applyJobEvent(id, state, done, total, kind, phase, target, finished);
+                        [this, id, state, done, total, kind, phase, target, next, finished] {
+                            applyJobEvent(id, state, done, total, kind, phase, target, next, finished);
                         },
                         Qt::QueuedConnection);
                 }

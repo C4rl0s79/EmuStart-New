@@ -85,12 +85,17 @@ Rectangle {
         anchors.bottom: parent.bottom
         anchors.bottomMargin: tile.width * 0.05
         anchors.horizontalCenter: parent.horizontalCenter
-        width: Math.min(Math.max(badgeText.implicitWidth, nameText.visible ? nameText.implicitWidth : 0) + tile.textSize, tile.width * 0.92)
+        width: Math.min(Math.max(badgeText.implicitWidth, tile.named ? nameSize.width : 0) + tile.textSize, tile.width * 0.92)
         height: badgeLines.height + tile.textSize * 0.4
         radius: tile.textSize * 0.35
         color: Theme.background
         border.color: Theme.surfaceRaised
         border.width: 1
+        TextMetrics {  // szerokość bez zawijania; `implicitWidth` zawiniętego tekstu zależy od szerokości plakietki
+            id: nameSize
+            text: tile.title
+            font: nameText.font
+        }
         Column {
             id: badgeLines
             anchors.centerIn: parent

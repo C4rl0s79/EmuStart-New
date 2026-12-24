@@ -1447,7 +1447,8 @@ EventData read_event_data(EventType type, const json::value& v) {
             return d;
         }
         case EventType::job_progress: {
-            Scope o(v, "/data", {"job_id", "kind", "state", "done", "total", "phase", "target"});
+            Scope o(v, "/data",
+                    {"job_id", "kind", "state", "done", "total", "phase", "target", "next_run_at"});
             JobProgressEvent j;
             j.job_id = o->id("job_id");
             j.kind = o->enum_of<ServerJobKind>("kind");
@@ -1458,6 +1459,7 @@ EventData read_event_data(EventType type, const json::value& v) {
             j.phase = o->str_opt("phase", valid_job_phase, "phase");
             o->require_present("target");
             j.target = o->str_opt("target", valid_stored_job_target, "target");
+            j.next_run_at = o->unix_ms("next_run_at");
             o.done();
             return j;
         }
@@ -1522,7 +1524,8 @@ json::value event_value(const EventData& data) {
                                     {"done", e.done},
                                     {"total", e.total},
                                     {"phase", opt_value(e.phase)},
-                                    {"target", e.target ? json::value(*e.target) : json::value(nullptr)}};
+                                    {"target", e.target ? json::value(*e.target) : json::value(nullptr)},
+                                    {"next_run_at", e.next_run_at}};
             } else if constexpr (std::is_same_v<E, GogAuthRequiredEvent>) {
                 return json::object{{"since", e.since}, {"detail", opt_value(e.detail)}};
             } else if constexpr (std::is_same_v<E, EnrollRequestedEvent>) {
