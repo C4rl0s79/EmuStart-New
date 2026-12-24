@@ -10,6 +10,12 @@ Window {
     property bool settingsOpen: false
     property bool exitOpen: false
     property bool platformsOpen: false
+    property bool updateOpen: false
+    property string offeredVersion  // propozycja nowej wersji programu raz na uruchomienie, tylko w bibliotece
+    readonly property bool offerUpdate: AppState.newVersion !== "" && AppState.newVersion !== offeredVersion && active
+                                        && AppState.phase === "ready" && details === null && !settingsOpen && !exitOpen
+                                        && !approval.visible && (!AppState.jobActive || AppState.jobBackground)
+    onOfferUpdateChanged: if (offerUpdate) updateOpen = true
     // Tylko w programie (client/main): w testach okno nie zajmuje ekranu.
     property bool manageFullscreen: false
     property bool fullscreen: AppState.tv
@@ -45,7 +51,7 @@ Window {
         objectName: "screen"
         anchors.fill: parent
         focus: true
-        enabled: !approval.visible && !root.exitOpen && AppState.gameMenu === ""
+        enabled: !approval.visible && !root.exitOpen && !root.updateOpen && AppState.gameMenu === ""
         sourceComponent: AppState.phase === "loading" ? loadingPage
                        : AppState.phase === "enroll" ? enrollPage
                        : root.settingsOpen ? settingsPage
@@ -109,6 +115,24 @@ Window {
         onActiveChanged: if (!active) screen.forceActiveFocus()
     }
 
+    Loader {
+        objectName: "updateDialog"
+        anchors.fill: parent
+        active: root.updateOpen
+        sourceComponent: OptionsDialog {
+            size: AppState.tv ? Theme.tvText * Theme.tvScale(root.width, root.height) : 18
+            title: "Nowa wersja EmuStart: " + AppState.newVersion
+            note: "Do pobrania " + mb(AppState.newVersionBytes) + ". Potem program zamknie się i uruchomi w nowej wersji. "
+                  + "Gry, zapisy i ustawienia zostają. Zainstalujesz ją też później w Ustawieniach → Aktualizacje."
+            allowEmpty: true
+            confirmText: "ZAINSTALUJ"
+            onConfirmed: { root.updateOpen = false; AppState.installProgram() }
+            onCanceled: root.updateOpen = false
+        }
+        onLoaded: { root.offeredVersion = AppState.newVersion; Qt.callLater(function () { if (item) item.focusStart() }) }
+        onActiveChanged: if (!active) screen.forceActiveFocus()
+    }
+
     // Home w grze, której emulator nie ma własnego menu (6b-21).
     Loader {
         id: gameMenu
@@ -161,6 +185,7 @@ Window {
         SettingsScreen {
             onClosed: root.settingsOpen = false
             onExitRequested: root.exitOpen = true
+            onProgramRequested: root.updateOpen = true
         }
     }
     Component {

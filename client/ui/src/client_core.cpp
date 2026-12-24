@@ -6,6 +6,8 @@
 #include "es/cli/app/enrollment.hpp"
 #include "es/cli/infra/client_db.hpp"
 #include "es/cli/infra/device_file.hpp"
+#include "es/cli/infra/self_update.hpp"
+#include "es/common/diag.hpp"
 #include "es/common/path.hpp"
 
 #include <QCoreApplication>
@@ -144,6 +146,13 @@ void ClientCore::start(const QString& root) {
     publishAchievements();
     publishGroups();
     publishLibrary();
+    emit started();
+    if (const auto failed = infra::take_failed_update(root_)) {
+        emit jobFinished(false,
+                         QStringLiteral("Nowa wersja programu (%1) nie uruchomiła się. Wróciła poprzednia, "
+                                        "a gry i ustawienia zostały bez zmian.")
+                             .arg(qs(*failed)));
+    }
     art_timer_ = new QTimer(this);  // NOLINT(cppcoreguidelines-owning-memory): rodzicem jest ten obiekt
     art_timer_->setSingleShot(true);
     connect(art_timer_, &QTimer::timeout, this, &ClientCore::artSlice);
@@ -160,6 +169,7 @@ void ClientCore::start(const QString& root) {
             catch_up_ = true;  // pytanie wyłączonego serwera blokuje wątek
             return;
         }
+        checkProgram(false);
         runScheduler(false);
         startRuntime();
         syncArt();
@@ -262,6 +272,8 @@ void ClientCore::openSession() {
     media_ = std::make_unique<app::MediaSync>(*session_, *db_, client_root_->data() / "images");
     scheduler_ = std::make_unique<app::UpdateScheduler>(*installer_, *updates_);
     approvals_ = std::make_unique<app::DeviceApprovals>(*session_);
+    updater_ = std::make_unique<app::ClientUpdater>(*session_, root_);
+    program_check_ = {};
     (void)installer_->recover();  // dziennik aktualizacji po awarii
     auto synced = sync_->sync();
     if (!synced) {
@@ -604,7 +616,64 @@ void ClientCore::runScheduler(bool force) {
 }
 
 void ClientCore::checkUpdatesNow() {
+    checkProgram(true);
     runScheduler(true);
+}
+
+void ClientCore::checkProgram(bool force) {
+    const auto now = std::chrono::steady_clock::now();
+    if (!updater_ || (!force && now < program_check_)) {
+        return;
+    }
+    auto found = updater_->check();
+    if (!found) {
+        common::diag::line("nowa wersja programu: " + found.error().message);
+        if (force && found.error().code == app::ClientErrc::protocol) {
+            emit jobFinished(false, describe(found.error()));
+        }
+        return;  // następna próba za godzinę
+    }
+    program_check_ = now + std::chrono::hours(24);
+    release_ = std::move(*found);
+    emit programUpdateFound(release_ ? qs(release_->version) : QString(),
+                            release_ ? static_cast<double>(release_->size) : 0.0);
+}
+
+void ClientCore::installProgram(const QStringList& args) {
+    if (!updater_ || !release_) {
+        return;
+    }
+    cancel_ = false;
+    const QString title = QStringLiteral("Pobieranie nowej wersji programu");
+    emit jobProgress(title, 0, static_cast<double>(release_->size), QStringLiteral("bytes"));
+    auto r = updater_->download(
+        *release_,
+        [&](std::uint64_t done, std::uint64_t total) {
+            emit jobProgress(title, static_cast<double>(done), static_cast<double>(total),
+                             QStringLiteral("bytes"));
+        },
+        [this] { return cancel_.load(); },
+        [this] {
+            emit jobProgress(QStringLiteral("Przygotowanie nowej wersji programu"), 0, 0,
+                             QStringLiteral("bytes"));
+        });
+    if (!r) {
+        if (r.error().code == app::ClientErrc::version_gone) {
+            checkProgram(true);
+        }
+        emit jobFinished(false, describe(r.error()));
+        return;
+    }
+    std::vector<std::wstring> client_args;
+    for (const QString& a : args) {
+        client_args.push_back(a.toStdWString());
+    }
+    if (const auto started = infra::begin_update(root_, release_->version, client_args); !started) {
+        emit jobFinished(false, QStringLiteral("Podmiana programu: ") + qs(started.error()));
+        return;
+    }
+    emit jobFinished(true, QStringLiteral("Uruchamiam nową wersję programu…"));
+    emit restartRequested();
 }
 
 void ClientCore::pollPending() {
@@ -1247,6 +1316,7 @@ void ClientCore::catchUp() {
     catch_up_ = false;
     syncPreferences();
     syncMedia();
+    checkProgram(false);
     runScheduler(false);  // przy starcie, jeśli zaległe
     startRuntime();
     syncArt();

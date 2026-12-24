@@ -2,8 +2,12 @@
 add_subdirectory(infra)
 add_subdirectory(app)
 
-# es-launcher: bez Qt (EmuStart.exe: start klienta, --apply-update, rollback; Etap 8).
-es_add_executable(es-launcher SOURCES launcher/main.cpp LINK es::common es::crypto)
+# es-launcher: podmiana programu klienta z cofaniem (8-1), bez Qt i bez okna konsoli.
+es_add_executable(es-launcher SOURCES launcher/main.cpp LINK es::common es::cli_infra)
+set_target_properties(es-launcher PROPERTIES WIN32_EXECUTABLE ON)
+if(MSVC)
+  target_link_options(es-launcher PRIVATE /ENTRY:wmainCRTStartup)
+endif()
 # es-elevate: sesja podniesienia na czas instalacji gry GOG (5c-23, ADR 0010), bez Qt.
 es_add_executable(es-elevate SOURCES elevate/main.cpp LINK es::cli_app)
 

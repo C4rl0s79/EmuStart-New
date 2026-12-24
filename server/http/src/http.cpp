@@ -7,6 +7,7 @@
 #include "es/srv/emu/runtime_service.hpp"
 #include "es/srv/http/admin.hpp"
 #include "es/srv/http/web_portal.hpp"
+#include "es/srv/infra/client_release.hpp"
 
 #include <boost/beast/http/field.hpp>
 #include <boost/json.hpp>
@@ -297,7 +298,6 @@ std::optional<std::string> decode_once(std::string_view s) {
     return out;
 }
 
-// Jeden zakres `Range: bytes=a-b | a- | -n` w obrębie `size` bajtów → [first, last]; nullopt = zły zakres.
 // Wycinek pliku w pamięci (odpowiedź bez transportu strumieniowego).
 std::optional<std::string> read_slice(FileSlice& slice) {
     std::string out(static_cast<std::size_t>(slice.length), '\0');
@@ -308,6 +308,7 @@ std::optional<std::string> read_slice(FileSlice& slice) {
     return out;
 }
 
+// Jeden zakres `Range: bytes=a-b | a- | -n` w obrębie `size` bajtów → [first, last]; nullopt = zły zakres.
 std::optional<std::pair<std::uint64_t, std::uint64_t>> byte_range(std::string_view header,
                                                                   std::uint64_t size) {
     constexpr std::string_view kUnit = "bytes=";
@@ -345,6 +346,40 @@ std::optional<std::pair<std::uint64_t, std::uint64_t>> byte_range(std::string_vi
         return std::nullopt;
     }
     return std::pair{*first, std::min(*last, size - 1)};
+}
+
+// Cały plik albo jeden zakres `Range`; `res` ma już nagłówki treści.
+Response send_file(const Request& req, Response res, infra::ChunkFile file, std::uint64_t size,
+                   std::optional<FileSlice>* stream) {
+    std::uint64_t first = 0;
+    std::uint64_t length = size;
+    if (const auto range = req.find(bhttp::field::range); range != req.end()) {
+        const auto r = byte_range(range->value(), size);
+        if (!r) {
+            api::Problem p = api::make_problem(ErrorCode::bad_request, "zły zakres");
+            p.status = 416;
+            Response bad = problem(p);
+            bad.set(bhttp::field::content_range, "bytes */" + std::to_string(size));
+            return bad;
+        }
+        res.result(bhttp::status::partial_content);
+        res.set(bhttp::field::content_range, "bytes " + std::to_string(r->first) + "-" +
+                                                 std::to_string(r->second) + "/" + std::to_string(size));
+        first = r->first;
+        length = r->second - r->first + 1;
+    }
+    FileSlice slice{std::move(file), first, length};
+    if (stream != nullptr) {
+        res.content_length(length);
+        *stream = std::move(slice);
+        return res;
+    }
+    auto body = read_slice(slice);
+    if (!body) {
+        return problem(ErrorCode::internal);
+    }
+    res.body() = std::move(*body);
+    return res;
 }
 
 Response runtime_response(db::Database& db, std::int64_t user, std::int64_t game, std::string_view key,
@@ -875,36 +910,32 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
             res.set("X-Es-Chunk-Comp", api::to_string(chunk->comp));
             res.set("X-Es-Chunk-Size", std::to_string(chunk->size));
             res.set(bhttp::field::content_type, "application/octet-stream");
-            std::uint64_t first = 0;
-            std::uint64_t length = csize;
-            if (const auto range = req.find(bhttp::field::range); range != req.end()) {
-                const auto r = byte_range(range->value(), csize);
-                if (!r) {
-                    api::Problem p = api::make_problem(ErrorCode::bad_request, "zły zakres");
-                    p.status = 416;
-                    Response bad = problem(p);
-                    bad.set(bhttp::field::content_range, "bytes */" + std::to_string(csize));
-                    return bad;
-                }
-                res.result(bhttp::status::partial_content);
-                res.set(bhttp::field::content_range, "bytes " + std::to_string(r->first) + "-" +
-                                                         std::to_string(r->second) + "/" +
-                                                         std::to_string(csize));
-                first = r->first;
-                length = r->second - r->first + 1;
+            return send_file(req, std::move(res), std::move(chunk->file), csize, stream);
+        }
+        case api::RouteId::getClientRelease: {
+            const auto release = infra::find_client_release(clients_dir_, m->param("platform").value_or(""));
+            if (!release) {
+                return problem(ErrorCode::not_found);
             }
-            FileSlice slice{std::move(chunk->file), first, length};
-            if (stream != nullptr) {
-                res.content_length(length);
-                *stream = std::move(slice);
-                return res;
-            }
-            auto body = read_slice(slice);
-            if (!body) {
-                return problem(ErrorCode::internal);
-            }
-            res.body() = std::move(*body);
+            Response res = json_response(bhttp::status::ok, release->document);
+            res.set(bhttp::field::cache_control, "no-cache");
             return res;
+        }
+        case api::RouteId::getClientFile: {
+            const auto release = infra::find_client_release(clients_dir_, m->param("platform").value_or(""));
+            infra::ChunkFile file;
+            if (release) {
+                file.in = std::make_unique<std::ifstream>(release->file, std::ios::binary);
+            }
+            if (!release || !*file.in) {
+                return problem(ErrorCode::not_found);
+            }
+            Response res{bhttp::status::ok, 11};
+            res.set(bhttp::field::etag, "\"" + release->sha256 + "\"");
+            res.set(bhttp::field::cache_control, "no-cache");
+            res.set(bhttp::field::accept_ranges, "bytes");
+            res.set(bhttp::field::content_type, "application/octet-stream");
+            return send_file(req, std::move(res), std::move(file), release->size, stream);
         }
         case api::RouteId::checkUpdates: {
             constexpr int kChecksPerMinute = 12;

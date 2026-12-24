@@ -26,7 +26,7 @@ struct WebPortalConfig {
     std::string host;  // `public.tunnel_host`; pusty = strona wyłączona
     // Link dla urządzenia z jednorazowym kodem (`esn-enroll:…`).
     std::function<std::string(std::string_view code)> enroll_uri;
-    std::filesystem::path client_file;  // paczka klienta Windows do pobrania; brak pliku = bez przycisku
+    std::filesystem::path clients_dir;  // wydania klienta (`find_client_release`); brak = bez przycisku
 };
 
 struct GoogleIdentity {

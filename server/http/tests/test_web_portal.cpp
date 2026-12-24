@@ -262,9 +262,11 @@ TEST_CASE("Strona: zly token Google, obca przegladarka i powtorzony powrot nie l
 
 TEST_CASE("Strona: klient Windows do pobrania tylko dla zalogowanego", "[fast][portal]") {
     Fixture f;
-    const auto zip = f.dir / "klient.zip";
-    std::ofstream(zip, std::ios::binary) << "PK-dane";
-    f.portal.configure({kHost, [](std::string_view) { return std::string("esn-enroll:?"); }, zip});
+    std::ofstream(f.dir / "EmuStart-0.1.5-windows.zip", std::ios::binary) << "PK-dane";
+    std::ofstream(f.dir / "windows.json", std::ios::binary)
+        << R"({"release":"{\"file\":\"EmuStart-0.1.5-windows.zip\",\"size\":7,\"sha256\":\")"
+        << std::string(64, 'a') << R"(\"}","signature":""})";
+    f.portal.configure({kHost, [](std::string_view) { return std::string("esn-enroll:?"); }, f.dir});
     Browser b;
     (void)f.auth.create_user("ola", kHaslo, es::api::UserRole::user).value();
     REQUIRE(f.portal.invite({"jan@example.com", "ola"}, "test").has_value());

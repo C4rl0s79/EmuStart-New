@@ -1,5 +1,6 @@
 # es_cli_app: przypadki użycia klienta bez Qt (ARCHITECTURE §8). Rejestracja urządzenia, sesja, synchronizacja biblioteki.
 # Testy uruchamiają prawdziwy es-server w procesie (es_srv_main) i zakładają konta przez panel na pipe.
+find_package(LibArchive REQUIRED)  # ZIP w teście aktualizacji klienta
 es_add_library(es_cli_app
   ALIAS es::cli_app
   SOURCES
@@ -9,6 +10,7 @@ es_add_library(es_cli_app
     src/art_sync.cpp
     src/igdb.cpp
     src/wikidata.cpp
+    src/client_update.cpp
     src/collections.cpp
     src/series_sync.cpp
     src/device_approvals.cpp
@@ -55,6 +57,7 @@ es_add_library(es_cli_app
     tests/test_art_sources.cpp
     tests/test_art_sync.cpp
     tests/test_igdb.cpp
+    tests/test_client_update.cpp
     tests/test_collections.cpp
     tests/test_series_sync.cpp
     tests/test_device_approvals.cpp
@@ -88,6 +91,8 @@ es_add_library(es_cli_app
     tests/test_updates.cpp
   TEST_LINK
     es::srv_main
+    LibArchive::LibArchive
+    OpenSSL::Crypto
     ZLIB::ZLIB
     liblzma::liblzma)
 target_link_libraries(es_cli_app PRIVATE ZLIB::ZLIB liblzma::liblzma)  # nagłówek Inno (5c-35d)

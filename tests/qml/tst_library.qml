@@ -613,6 +613,31 @@ TestCase {
         compare(win.visibility, Window.Windowed)
     }
 
+    SignalSpy { id: updateSpy; target: AppState; signalName: "installProgramRequested" }
+    // 8-1: propozycja nowej wersji raz, w bibliotece; potem z ustawień.
+    function test_new_program_version_is_offered_once() {
+        win.requestActivate()
+        tryVerify(function () { return win.active })
+        AppState.setNewVersion("0.1.999", 80000000)
+        tryVerify(function () { return win.updateOpen })
+        var dialog = findChild(win.contentItem, "updateDialog")
+        tryVerify(function () { return dialog.item && findChild(dialog.item, "dialogConfirm").activeFocus })
+        key(Qt.Key_Escape)
+        verify(!win.updateOpen)
+        win.settingsOpen = true
+        tryVerify(function () { return screen().item.sections !== undefined })
+        screen().item.programRequested()
+        tryVerify(function () { return dialog.item && findChild(dialog.item, "dialogConfirm").activeFocus })
+        updateSpy.clear()
+        key(Qt.Key_Return)
+        compare(updateSpy.count, 1)
+        verify(!win.updateOpen)
+        win.settingsOpen = false
+        wait(50)
+        verify(!win.updateOpen)  // bez ponownego pytania
+        AppState.setNewVersion("", 0)
+    }
+
     // 7-7j: szerokie tło w całości, w górnej części ekranu.
     function test_tv_hero_is_not_cropped() {
         AppState.tv = true

@@ -7,6 +7,7 @@ FocusScope {
 
     signal closed()
     signal exitRequested()
+    signal programRequested()
 
     readonly property real u: AppState.tv ? Theme.tvScale(width, height) : 1
     readonly property real size: AppState.tv ? Theme.tvText * u : 18
@@ -77,6 +78,11 @@ FocusScope {
                       "Osiągnięcia są więcej warte, ale w grze nie da się wczytywać stanów. Dotyczy następnej uruchomionej gry."),
                {key: "raLogout", label: "Wyloguj", help: raHelp("Usuwa konto z tego komputera. Osiągnięcia zostają w serwisie.")}])},
         {key: "updates", label: "Aktualizacje", items: [
+            AppState.newVersion !== ""
+                ? {key: "program", label: "Zainstaluj nową wersję programu", opens: true, value: AppState.newVersion,
+                   help: "Masz wersję " + AppState.programVersion + ". Program pobierze nową z serwera i uruchomi się ponownie."}
+                : {key: "programVersion", label: "Wersja programu", value: AppState.programVersion,
+                   help: "Nowe wersje pobierają się z Twojego serwera EmuStart. Program sam sprawdza je raz na dobę."},
             choice("updates.check_interval", "interval", "Sprawdzanie aktualizacji", [["daily", "Codziennie"], ["weekly", "Co tydzień"]],
                    "Jak często program szuka nowych wersji gier."),
             choice("updates.apply_policy", "policy", "Nowe wersje gier", [["ask", "Pytaj przed instalacją"], ["auto", "Instaluj automatycznie"]],
@@ -122,6 +128,7 @@ FocusScope {
         else if (o.key === "raUse") { list.currentIndex = 0; AppState.raUse(o.family) }
         else if (o.key === "raLogout") { list.currentIndex = 0; AppState.raLogout() }
         else if (o.key === "check") AppState.checkUpdatesNow()
+        else if (o.key === "program") programRequested()
         else if (o.key === "reconnect") reconnect()
         else if (o.opens) AppState.chooseFolder(o.key)
     }

@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+"""Wydanie klienta na serwer EmuStart (8-1, ADR 0015).
+
+    python tools/publish_client.py keygen <plik klucza>
+        nowy klucz prywatny (hex) do pliku poza repozytorium; wypisuje klucz publiczny do kReleaseKey
+
+    python tools/publish_client.py pack --build <katalog budowania> --key <plik klucza> --out <katalog>
+        składa klienta (`cmake --install`), pakuje do ZIP-a i podpisuje opis
+
+    python tools/publish_client.py publish --out <katalog z pack> --server <dane serwera>
+        kopiuje ZIP, a na końcu opis do <dane serwera>/clients; serwer podaje wydanie od razu
+
+Numer wersji to numer z budowania: `cmake -DES_BUILD_NUMBER=$(git rev-list --count HEAD)`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import zipfile
+from pathlib import Path
+
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
+
+PLATFORM = "windows"
+ROOT = Path(__file__).resolve().parent.parent
+KEY_SOURCE = ROOT / "client/app/include/es/cli/app/client_update.hpp"
+
+
+def public_key() -> bytes:
+    """Klucz wkompilowany w klienta: podpis innym kluczem byłby odrzucony dopiero u gracza."""
+    m = re.search(r'kReleaseKey\s*=\s*"([0-9a-f]{64})"', KEY_SOURCE.read_text(encoding="utf-8"))
+    if not m:
+        sys.exit(f"brak kReleaseKey w {KEY_SOURCE}")
+    return bytes.fromhex(m[1])
+
+
+def sha256(path: Path) -> str:
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def keygen(path: Path) -> None:
+    if path.exists():
+        sys.exit(f"{path} już istnieje, nie nadpisuję klucza")
+    key = Ed25519PrivateKey.generate()
+    with path.open("x", encoding="ascii") as f:
+        f.write(key.private_bytes_raw().hex() + "\n")
+    print(key.public_key().public_bytes_raw().hex())
+
+
+def pack(build: Path, key_file: Path, out: Path) -> None:
+    cache = (build / "CMakeCache.txt").read_text(encoding="utf-8")
+    version = re.search(r"^CMAKE_PROJECT_VERSION:STATIC=(\d+\.\d+\.\d+)$", cache, re.M)[1]
+    if version.endswith(".0"):
+        sys.exit("budowanie bez numeru wydania (-DES_BUILD_NUMBER)")
+    key = Ed25519PrivateKey.from_private_bytes(bytes.fromhex(key_file.read_text(encoding="ascii").strip()))
+    out.mkdir(parents=True, exist_ok=True)
+    name = f"EmuStart-{version}-{PLATFORM}.zip"
+    with tempfile.TemporaryDirectory(dir=out) as tmp:
+        subprocess.run(["cmake", "--install", str(build), "--prefix", tmp, "--component", "klient"], check=True,
+                       stdout=subprocess.DEVNULL)
+        client = Path(tmp) / "klient"
+        files = sorted(p for p in client.rglob("*") if p.is_file())
+        names = {p.relative_to(client).as_posix() for p in files}
+        for must in ("es-client.exe", "es-launcher.exe", "es-extract.exe", "Qt6Core.dll", "vcruntime140.dll"):
+            if must not in names:
+                sys.exit(f"paczka bez {must}")
+        with zipfile.ZipFile(out / name, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+            for p in files:
+                z.write(p, p.relative_to(client).as_posix())
+    release = json.dumps({"api": 1, "product": "es-client", "platform": PLATFORM, "version": version, "file": name,
+                          "size": (out / name).stat().st_size, "sha256": sha256(out / name),
+                          "published_at": int(time.time() * 1000)}, sort_keys=True, separators=(",", ":"))
+    signature = key.sign(release.encode())
+    try:
+        Ed25519PublicKey.from_public_bytes(public_key()).verify(signature, release.encode())
+    except InvalidSignature:
+        sys.exit("ten klucz nie pasuje do kReleaseKey w kliencie")
+    (out / f"{PLATFORM}.json").write_text(json.dumps({"release": release, "signature": signature.hex()}),
+                                          encoding="ascii")
+    print(f"{name}: {len(files)} plików, {(out / name).stat().st_size / 2**20:.1f} MB")
+
+
+def publish(out: Path, server: Path) -> None:
+    if not (server / "server.sqlite").exists() and not (server / "store").is_dir():
+        sys.exit(f"{server} nie wygląda na dane serwera")
+    meta = out / f"{PLATFORM}.json"
+    release = json.loads(json.loads(meta.read_text(encoding="ascii"))["release"])
+    clients = server / "clients"
+    clients.mkdir(exist_ok=True)
+    target = clients / release["file"]
+    part = target.with_suffix(".part")
+    shutil.copyfile(out / release["file"], part)
+    if sha256(part) != release["sha256"]:
+        part.unlink()
+        sys.exit("kopia na serwerze różni się od paczki")
+    os.replace(part, target)
+    shutil.copyfile(meta, clients / "opis.part")
+    os.replace(clients / "opis.part", clients / meta.name)  # od tej chwili serwer podaje nowe wydanie
+    for old in clients.glob(f"EmuStart-*-{PLATFORM}.zip"):
+        if old != target:
+            try:
+                old.unlink()
+            except OSError:
+                print(f"{old.name} zostaje: ktoś go właśnie pobiera")
+    print(f"serwer podaje {release['version']}")
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("keygen").add_argument("file", type=Path)
+    a = sub.add_parser("pack")
+    for name in ("--build", "--key", "--out"):
+        a.add_argument(name, type=Path, required=True)
+    b = sub.add_parser("publish")
+    for name in ("--out", "--server"):
+        b.add_argument(name, type=Path, required=True)
+    o = p.parse_args()
+    if o.cmd == "keygen":
+        keygen(o.file)
+    elif o.cmd == "pack":
+        pack(o.build.resolve(), o.key, o.out.resolve())
+    else:
+        publish(o.out, o.server)
+
+
+if __name__ == "__main__":
+    main()

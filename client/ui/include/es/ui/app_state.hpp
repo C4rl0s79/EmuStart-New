@@ -66,6 +66,10 @@ class AppState : public QObject {
     Q_PROPERTY(QVariantMap achievements READ achievements NOTIFY achievementsChanged)
     Q_PROPERTY(QVariantList systems READ systems NOTIFY systemsChanged)
     Q_PROPERTY(QString updatesSummary READ updatesSummary NOTIFY updatesSummaryChanged)
+    // Program (8-1): wersja tego i nowsza z serwera (pusta = brak) z rozmiarem pobrania.
+    Q_PROPERTY(QString programVersion READ programVersion CONSTANT)
+    Q_PROPERTY(QString newVersion READ newVersion NOTIFY newVersionChanged)
+    Q_PROPERTY(double newVersionBytes READ newVersionBytes NOTIFY newVersionChanged)
     // Zgłoszenia urządzeń dla konta admin (id, login, deviceName); puste = brak albo nie admin.
     Q_PROPERTY(QVariantList pendingDevices READ pendingDevices NOTIFY pendingDevicesChanged)
 
@@ -116,6 +120,10 @@ public:
     // Menu nad działającą grą (6b-21): "" / "basic" / "states".
     [[nodiscard]] QString gameMenu() const { return game_menu_; }
     [[nodiscard]] QString updatesSummary() const { return updates_summary_; }
+    [[nodiscard]] QString programVersion() const;
+    [[nodiscard]] QString newVersion() const { return new_version_; }
+    [[nodiscard]] double newVersionBytes() const noexcept { return new_version_bytes_; }
+    Q_INVOKABLE void setNewVersion(const QString& version, double bytes);
     [[nodiscard]] QVariantList pendingDevices() const { return pending_devices_; }
     // Testy QML: zgłoszenia i ustawienia bez rdzenia.
     Q_INVOKABLE void setPendingDevices(const QVariantList& items);
@@ -176,6 +184,7 @@ public:
     Q_INVOKABLE void setCollection(const QString& gameId, const QString& name, bool member);
     Q_INVOKABLE void setSeries(const QString& gameId, const QString& mode, const QString& name = {});
     Q_INVOKABLE void checkUpdatesNow();
+    Q_INVOKABLE void installProgram();
     Q_INVOKABLE void decideDevice(qint64 requestId, bool allow);
     Q_INVOKABLE [[nodiscard]] QString defaultDeviceName() const;
 
@@ -193,6 +202,9 @@ signals:
     void padKindChanged();
     void groupsChanged();
     void updatesSummaryChanged();
+    void newVersionChanged();
+    void coreStarted();
+    void installProgramRequested();
     void systemsChanged();
     void artSourcesChanged();
     void achievementsChanged();
@@ -241,6 +253,8 @@ private:
     QVariantList connected_pads_;
     QString pad_kind_ = QStringLiteral("xbox");
     QString updates_summary_;
+    QString new_version_;
+    double new_version_bytes_ = 0;
     QVariantList pending_devices_;
     QVariantList art_sources_;
     QVariantMap achievements_;

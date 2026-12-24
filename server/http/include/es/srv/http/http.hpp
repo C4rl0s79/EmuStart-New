@@ -111,6 +111,8 @@ public:
     void set_media_limit(int per_minute) noexcept { media_per_minute_ = per_minute; }  // testy
     // Strona serwera (6b-16); bez niej żądania spoza `/api/` dostają 404.
     void set_portal(WebPortal* portal) noexcept { portal_ = portal; }
+    // Katalog wydań klienta (8-1); pusty = brak wydań.
+    void set_clients_dir(std::filesystem::path dir) { clients_dir_ = std::move(dir); }
     [[nodiscard]] const WebPortal* portal() const noexcept { return portal_; }
     // Token z ramki `auth` kanału zdarzeń; te same reguły co nagłówek `Authorization`.
     [[nodiscard]] app::AuthResult<app::Principal> authenticate(std::string_view access_token) {
@@ -134,6 +136,7 @@ private:
     db::Database* emu_db_ = nullptr;
     RomPackageState rom_state_;
     WebPortal* portal_ = nullptr;
+    std::filesystem::path clients_dir_;
 };
 
 }  // namespace es::srv::http

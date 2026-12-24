@@ -55,7 +55,8 @@
     R(reportJob, put, "/devices/me/jobs/{job_id}", bearer, any_role, any_network, 1024) \
     R(reportSteam, put, "/devices/me/steam", bearer, any_role, any_network, 1048576) \
     R(uploadPlaySessions, post, "/me/sessions", bearer, any_role, any_network, 65536) \
-    R(getClientRelease, get, "/client/release", bearer, any_role, any_network, 0) \
+    R(getClientRelease, get, "/client/{platform}/release", bearer, any_role, any_network, 0) \
+    R(getClientFile, get, "/client/{platform}/file", bearer, any_role, any_network, 0) \
     R(openEvents, get, "/events", bearer, any_role, any_network, 0)
 // clang-format on
 
