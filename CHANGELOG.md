@@ -21,6 +21,8 @@ swojego serwera. Obejmuje wszystkie wydania klienta; to samo wydanie na GitHubie
 
 Nie obejmuje: aktualizacji samego serwera z panelu (osobny plan 8-3), budowania wydań na GitHubie, innych systemów niż Windows.
 
+README napisane od nowa według obecnego stanu: co działa, co jest w planach, instalacja serwera i klienta, aktualizacje.
+
 ### Plan: 8-1 — aktualizacja klienta z serwera EmuStart (decyzja użytkownika 2026-12-24)
 
 Klient aktualizuje się sam z serwera, a nowy komputer pobiera program ze strony serwera, jak w EmustartNXT. Bez GitHuba: wydanie
