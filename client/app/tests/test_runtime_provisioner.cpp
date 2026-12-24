@@ -208,7 +208,10 @@ TEST_CASE("6b-11b: emulatory z serwera, gra z ROM-u z przygotowaniem na serwerze
     CHECK(fs::exists(root / "emulators/retroarch/nightly/retroarch.exe"));
 }
 
-TEST_CASE("6b-13: gra z ROM-u bez serwera, nowa rewizja w kolekcji, usuniecie obu wersji", "[fast][client]") {
+namespace {
+
+// Dwa osobne testy, a nie sekcje: pod ASan razem nie mieszczą się w limicie czasu jednego testu.
+void newer_revision(bool server_stops) {
     Fixture f;
     fs::create_directories(f.dir.path / "klient" / "data");
     const std::string key = scan_game(f);
@@ -244,7 +247,7 @@ TEST_CASE("6b-13: gra z ROM-u bez serwera, nowa rewizja w kolekcji, usuniecie ob
     CHECK(v->runtime->rom == first.rom);
     CHECK(v->runtime->launch_profile.save_key == first.launch_profile.save_key);
 
-    SECTION("bez serwera gra startuje, a nieznana gra daje blad") {
+    if (server_stops) {
         f.admin.reset();
         f.server.reset();
         v = c.actions.view(key);
@@ -254,13 +257,11 @@ TEST_CASE("6b-13: gra z ROM-u bez serwera, nowa rewizja w kolekcji, usuniecie ob
         REQUIRE_OK(c.actions.play(*v));
         CHECK(fs::exists(root / "emulators/retroarch/nightly/-f"));
         CHECK(c.actions.view("gog:99").error().code == app::ClientErrc::network);
-    }
-    SECTION("8-11: wydanie dolaczone do innej gry startuje bez serwera i daje sie odinstalowac") {
+
+        // 8-11: to samo wydanie dołączone do innej gry startuje spod jej klucza i daje się odinstalować.
         const std::string main = "emu:snes:0123456789abcdef";
         auto join = c.db.prepare("INSERT INTO releases(game_id, main_id, title) VALUES(?1, ?2, 'Gra')");
         REQUIRE((join && join->bind_text(1, key) && join->bind_text(2, main) && join->step()));
-        f.admin.reset();
-        f.server.reset();
         v = c.actions.view(main);
         REQUIRE_OK(v);
         CHECK(v->details.id == main);
@@ -283,8 +284,7 @@ TEST_CASE("6b-13: gra z ROM-u bez serwera, nowa rewizja w kolekcji, usuniecie ob
         CHECK_FALSE(fs::exists(own));
         CHECK_FALSE(fs::exists(root / app::rom_dir("roms", first)));
         CHECK_FALSE(c.provisioner.binding(main)->has_value());
-    }
-    SECTION("wybor konta ma pierwszenstwo, odinstalowanie usuwa obie wersje") {
+    } else {
         REQUIRE(v->details.variants.size() == 2);
         CHECK_FALSE(v->details.variant_choice.has_value());
         REQUIRE_OK(c.actions.choose_variant(key, std::stoll(newer)));
@@ -304,4 +304,14 @@ TEST_CASE("6b-13: gra z ROM-u bez serwera, nowa rewizja w kolekcji, usuniecie ob
         CHECK(c.db.query_text("SELECT count(*) FROM packages_installed WHERE package_id LIKE 'rom:%'")
                   .value() == std::optional<std::string>("0"));
     }
+}
+
+}  // namespace
+
+TEST_CASE("6b-13, 8-11: gra z ROM-u bez serwera, takze jako wydanie innej gry", "[fast][client]") {
+    newer_revision(true);
+}
+
+TEST_CASE("6b-13: nowa rewizja w kolekcji - wybor konta, usuniecie obu wersji", "[fast][client]") {
+    newer_revision(false);
 }
