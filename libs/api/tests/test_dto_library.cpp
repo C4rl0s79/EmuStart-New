@@ -296,6 +296,9 @@ TEST_CASE("DTO 6c-1: zapisy gier - round-trip i odrzucenia", "[fast][dto][saves]
     const SaveBundleKey key{"pcsx2", "_", 2, SaveKind::states};
     const SaveList list{{{key, {{7, 1000, "Sal\xC3\xB3n", 2, 30}}}}};
     CHECK(parse_save_list(to_json(list)).value() == list);
+    CHECK(parse_save_list(to_json(SaveList{{}, {3, 5}})).value().active == SaveSlot{3, 5});
+    CHECK(parse_save_slot(to_json(SaveSlot{4, 1})).value() == SaveSlot{4, 1});
+    CHECK_FALSE(parse_save_slot(R"({"slot":5,"at":1})").has_value());
     CHECK_FALSE(parse_save_list(to_json(SaveList{{{key, {}}}})).has_value());
     const SaveCommitResult result{0, {sha}};
     CHECK(parse_save_commit_result(to_json(result)).value() == result);

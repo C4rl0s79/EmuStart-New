@@ -4064,6 +4064,19 @@ std::vector<SaveFile> read_save_files(Obj& o) {
     return out;
 }
 
+SaveSlot read_save_slot(const json::value& v, const std::string& ptr) {
+    Scope o(v, ptr, {"slot", "at"});
+    SaveSlot out;
+    out.slot = o->small_int("slot", 1, kSaveSlots);
+    out.at = o->unix_ms("at");
+    o.done();
+    return out;
+}
+
+json::object save_slot_value(const SaveSlot& s) {
+    return {{"slot", s.slot}, {"at", s.at}};
+}
+
 json::object save_key_value(const SaveBundleKey& k) {
     return {{"family", k.family}, {"core", k.core}, {"slot", k.slot}, {"kind", to_string(k.kind)}};
 }
@@ -4082,8 +4095,9 @@ json::array save_files_value(const std::vector<SaveFile>& files) {
 
 ParseResult<SaveList> parse_save_list(std::string_view body) noexcept {
     return parse_dto<SaveList>(body, kMaxResponseBody, [](const json::value& v) {
-        Scope o(v, "", {"bundles"});
+        Scope o(v, "", {"bundles", "active"});
         SaveList out;
+        out.active = read_save_slot(o->child("active"), "/active");
         out.bundles = o->array("bundles", kMaxSaveBundles, [](const json::value& b, const std::string& ptr) {
             Scope e(b, ptr, {"key", "versions"});
             SaveBundle bundle;
@@ -4109,6 +4123,11 @@ ParseResult<SaveList> parse_save_list(std::string_view body) noexcept {
         o.done();
         return out;
     });
+}
+
+ParseResult<SaveSlot> parse_save_slot(std::string_view body) noexcept {
+    return parse_dto<SaveSlot>(body, request_limit(RouteId::putSaveSlot),
+                               [](const json::value& v) { return read_save_slot(v, ""); });
 }
 
 ParseResult<SaveFiles> parse_save_files(std::string_view body) noexcept {
@@ -4160,7 +4179,11 @@ std::string to_json(const SaveList& v) {
         }
         bundles.emplace_back(json::object{{"key", save_key_value(b.key)}, {"versions", std::move(versions)}});
     }
-    return dump(json::object{{"bundles", std::move(bundles)}});
+    return dump(json::object{{"bundles", std::move(bundles)}, {"active", save_slot_value(v.active)}});
+}
+
+std::string to_json(const SaveSlot& v) {
+    return dump(save_slot_value(v));
 }
 
 std::string to_json(const SaveFiles& v) {

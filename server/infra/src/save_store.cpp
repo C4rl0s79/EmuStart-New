@@ -75,6 +75,11 @@ SaveResult<api::SaveList> SaveStore::list(std::int64_t user, std::string_view ga
                  "WHERE v.user_id = ?1 AND v.game = ?2 ORDER BY v.family, v.core, v.slot, v.kind, v.id DESC",
                  {user, game});
     api::SaveList out;
+    if (const auto active = slot(user, game)) {
+        out.active = *active;
+    } else {
+        return std::unexpected(active.error());
+    }
     for (;;) {
         const auto row = detail::first_row(s);
         if (!row) {
@@ -95,6 +100,32 @@ SaveResult<api::SaveList> SaveStore::list(std::int64_t user, std::string_view ga
         out.bundles.back().versions.push_back(
             {s->column_int(4), s->column_int(5), s->column_text(6), s->column_int(7), s->column_int(8)});
     }
+}
+
+SaveResult<api::SaveSlot> SaveStore::slot(std::int64_t user, std::string_view game) {
+    auto s = prepared(*db_, "SELECT slot, at FROM save_slots WHERE user_id = ?1 AND game = ?2", {user, game});
+    const auto row = detail::first_row(s);
+    if (!row) {
+        return std::unexpected(SaveErrc::internal);
+    }
+    return *row ? api::SaveSlot{static_cast<int>(s->column_int(0)), s->column_int(1)} : api::SaveSlot{};
+}
+
+SaveResult<api::SaveSlot> SaveStore::set_slot(std::int64_t user, std::string_view game,
+                                              const api::SaveSlot& s, std::int64_t now) {
+    // Zegar urządzenia w przyszłości nie może zablokować późniejszych wyborów.
+    // shortcut: ten sam limit gier konta co dla paczek; więcej nie zmieści się też zapisów.
+    if (const auto r = exec(*db_,
+                            "INSERT INTO save_slots(user_id, game, slot, at) SELECT ?1, ?2, ?3, min(?4, ?5) "
+                            "WHERE (SELECT count(*) FROM save_slots WHERE user_id = ?1) < ?6 OR EXISTS("
+                            "SELECT 1 FROM save_slots WHERE user_id = ?1 AND game = ?2) "
+                            "ON CONFLICT(user_id, game) DO UPDATE SET slot = excluded.slot, at = excluded.at "
+                            "WHERE excluded.at >= at",
+                            {user, game, std::int64_t{s.slot}, s.at, now, kMaxUserBundles});
+        !r) {
+        return std::unexpected(SaveErrc::internal);
+    }
+    return slot(user, game);
 }
 
 SaveResult<std::optional<std::string>> SaveStore::files(std::int64_t user, std::string_view game,
