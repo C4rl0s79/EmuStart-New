@@ -275,9 +275,9 @@ QString ArtBrowser::infoAt(int row) const {
     if (!a.author.empty()) {
         out += (out.isEmpty() ? QString() : QStringLiteral("  ·  ")) + qs(a.author);
     }
-    if (feeds_.size() > 1) {
-        out +=
-            (out.isEmpty() ? QString() : QStringLiteral("  ·  ")) + qs(std::string(app::art_label(provider)));
+    if (feeds_.size() > 1) {  // nazwa serwisu z przodu: długi autor ucina się na końcu
+        out = qs(std::string(app::art_label(provider))) +
+              (out.isEmpty() ? QString() : QStringLiteral("  ·  ")) + out;
     }
     return out;
 }
