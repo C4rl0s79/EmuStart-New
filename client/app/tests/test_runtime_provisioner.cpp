@@ -268,8 +268,19 @@ TEST_CASE("6b-13: gra z ROM-u bez serwera, nowa rewizja w kolekcji, usuniecie ob
         REQUIRE(v->runtime.has_value());
         CHECK(v->runtime->game_id == main);
         CHECK(v->runtime->launch_profile.save_key == first.launch_profile.save_key);
-        // Główna gra ma też własną, niepobraną wersję: usunięcie obejmuje wydanie leżące w innym folderze.
+        // Główna gra ma też własną wersję w innym folderze: znikają obie.
+        auto twin = c.db.prepare(
+            "INSERT INTO packages_installed SELECT 'rom:999', kind, game_id, 'roms/snes/inna/999', "
+            "index_sha256, "
+            "install_manifest_sha256, selection_json, state, auto_installed, installed_at, last_checked_at "
+            "FROM "
+            "packages_installed WHERE package_id = ?1");
+        REQUIRE((twin && twin->bind_text(1, first.rom) && twin->step()));
+        const fs::path own = root / "roms" / "snes" / "inna" / "999";
+        fs::create_directories(own.parent_path());
+        fs::copy(root / app::rom_dir("roms", first), own, fs::copy_options::recursive);
         REQUIRE_OK(c.provisioner.uninstall_game(main, "rom:999"));
+        CHECK_FALSE(fs::exists(own));
         CHECK_FALSE(fs::exists(root / app::rom_dir("roms", first)));
         CHECK_FALSE(c.provisioner.binding(main)->has_value());
     }
