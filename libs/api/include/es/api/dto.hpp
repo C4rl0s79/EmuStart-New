@@ -210,6 +210,23 @@ struct LibraryPage {
     friend bool operator==(const LibraryPage&, const LibraryPage&) = default;
 };
 
+// `GET /library/releases` (8-11): wydanie pod innym tytułem jest wersją gry `main` i nie stoi w bibliotece.
+inline constexpr std::size_t kMaxReleasePage = 2000;  // ReleasePage.items
+struct GameRelease {
+    std::string id;    // klucz gry dołączonego wydania
+    std::string main;  // klucz gry na liście
+    std::string title;
+
+    friend bool operator==(const GameRelease&, const GameRelease&) = default;
+};
+struct ReleasePage {
+    std::vector<GameRelease> items;
+    std::int64_t rev = 0;  // następne `since`
+    bool more = false;
+
+    friend bool operator==(const ReleasePage&, const ReleasePage&) = default;
+};
+
 // ---------------------------------------------------------------------------------------------- szczegóły
 // gry
 inline constexpr std::size_t kMaxDescriptionBlocks = 512;
@@ -1336,6 +1353,7 @@ struct Problem {
 [[nodiscard]] ParseResult<Problem> parse_problem(std::string_view body) noexcept;
 // Limit `kMaxLibraryPageBody`.
 [[nodiscard]] ParseResult<LibraryPage> parse_library_page(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<ReleasePage> parse_release_page(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<GameDetails> parse_game_details(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<EmulatorChoiceRequest> parse_emulator_choice_request(
     std::string_view body) noexcept;
@@ -1365,6 +1383,7 @@ struct Problem {
 [[nodiscard]] std::string to_json(const Problem& value);
 [[nodiscard]] std::string to_json(const LibraryItem& value);
 [[nodiscard]] std::string to_json(const LibraryPage& value);
+[[nodiscard]] std::string to_json(const ReleasePage& value);
 [[nodiscard]] std::string to_json(const GameDetails& value);
 [[nodiscard]] std::string to_json(const EmulatorChoiceRequest& value);
 [[nodiscard]] std::string to_json(const RuntimeResolution& value);

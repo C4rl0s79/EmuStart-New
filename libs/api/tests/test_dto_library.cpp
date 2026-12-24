@@ -404,3 +404,15 @@ TEST_CASE("DTO 7-7b: kolekcje - round-trip i odrzucenia", "[fast][dto]") {
     report.items.push_back(page.items.front());
     CHECK_FALSE(parse_collection_report(to_json(report)).has_value());
 }
+
+TEST_CASE("DTO 8-11: wydania jednej gry", "[fast][dto]") {
+    const ReleasePage page{{{"gog:1", "gog:2", "Sand II"}}, 11, true};
+    CHECK(parse_release_page(to_json(page)).value() == page);
+    CHECK(parse_release_page(R"({"items":[{"id":"gog:1","main":"gog:2","title":"x"}],"rev":1,"more":false})")
+              .has_value());
+    CHECK_FALSE(
+        parse_release_page(R"({"items":[{"id":"gog:1","main":"x y","title":"x"}],"rev":1,"more":false})")
+            .has_value());
+    CHECK_FALSE(
+        parse_release_page(R"({"items":[{"id":"gog:1","title":"x"}],"rev":1,"more":false})").has_value());
+}

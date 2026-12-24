@@ -48,6 +48,8 @@ public:
     [[nodiscard]] DbResult<std::vector<domain::Game>> snapshot(domain::Id after_id, std::size_t limit);
     // Wpisy dziennika o `rev > after_rev`, rosnąco po `rev`, najwyżej `limit`.
     [[nodiscard]] DbResult<std::vector<ChangeRow>> changes_since(std::int64_t after_rev, std::size_t limit);
+    // Wydania dołączone do innych gier (8-11), od `id > after_id`; `rev` = ostatnie `id`.
+    [[nodiscard]] DbResult<api::ReleasePage> releases(domain::Id after_id, std::size_t limit);
 
 private:
     Database* db_;

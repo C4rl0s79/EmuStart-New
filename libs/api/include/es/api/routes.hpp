@@ -28,6 +28,7 @@
     R(listPendingDevices, get, "/devices/pending", bearer, admin, private_, 0) \
     R(decidePendingDevice, post, "/devices/pending/{request_id}/decision", bearer, admin, private_, 256) \
     R(getLibrary, get, "/library", bearer, any_role, any_network, 0) \
+    R(getReleases, get, "/library/releases", bearer, any_role, any_network, 0) \
     R(getGame, get, "/games/{id}", bearer, any_role, any_network, 0) \
     R(getGameRuntime, get, "/games/{id}/runtime", bearer, any_role, any_network, 0) \
     R(setGameEmulatorChoice, put, "/me/games/{id}/emulator", bearer, any_role, any_network, 1024) \

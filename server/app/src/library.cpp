@@ -17,6 +17,14 @@ std::unexpected<ApiError> db_failure() {
 
 }  // namespace
 
+std::expected<api::ReleasePage, ApiError> LibraryService::releases(std::int64_t since) {
+    auto page = store_->releases(since, api::kMaxReleasePage);
+    if (!page) {
+        return db_failure();
+    }
+    return std::move(*page);
+}
+
 std::expected<api::LibraryPage, ApiError> LibraryService::page(const api::LibraryQuery& query) {
     const auto server_rev = store_->server_rev();
     if (!server_rev) {

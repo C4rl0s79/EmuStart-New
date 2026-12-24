@@ -13,6 +13,8 @@ library(game_id TEXT PK, source TEXT, system_id TEXT NULL, title, sort_title, ye
         cover_sha256 BLOB, flags INTEGER,              -- bitmaska GameFlag
         genres_json TEXT NULL, players INTEGER NULL,   -- do filtrów (6b-20)
         rev INTEGER)                                   IDX(sort_title), IDX(system_id, sort_title)
+releases(game_id TEXT PK, main_id TEXT, title TEXT) WITHOUT ROWID   IDX(main_id)
+                                                       -- wydanie dołączone do gry main_id (8-11), kopia /library/releases
 art_choice(target TEXT, kind TEXT, animated, manual, provider TEXT, ref TEXT, pending,
            PK(target, kind, animated, manual)) WITHOUT ROWID          -- kopia /me/art-choices; pending = jeszcze niewysłane
 art_image(provider TEXT, ref TEXT, sha256 TEXT NULL, retry_at, PK(provider, ref)) WITHOUT ROWID

@@ -2492,6 +2492,26 @@ ParseResult<EnrollRequestList> parse_enroll_request_list(std::string_view body) 
     });
 }
 
+ParseResult<ReleasePage> parse_release_page(std::string_view body) noexcept {
+    return parse_dto<ReleasePage>(body, kMaxResponseBody, [](const json::value& v) {
+        Scope o(v, "", {"items", "rev", "more"});
+        ReleasePage out;
+        out.items = o->array("items", kMaxReleasePage, [](const json::value& item, const std::string& ptr) {
+            Scope i(item, ptr, {"id", "main", "title"});
+            GameRelease r;
+            r.id = i->str("id", valid_game_key, "id");
+            r.main = i->str("main", valid_game_key, "main");
+            r.title = i->str("title", valid_title, "title");
+            i.done();
+            return r;
+        });
+        out.rev = o->unix_ms("rev");
+        out.more = o->boolean("more");
+        o.done();
+        return out;
+    });
+}
+
 ParseResult<LibraryPage> parse_library_page(std::string_view body) noexcept {
     return parse_dto<LibraryPage>(body, kMaxLibraryPageBody, [](const json::value& v) {
         Scope o(v, "", {"rev", "server_rev", "reset", "upserts", "deletes", "next_cursor"});
@@ -3066,6 +3086,15 @@ std::string to_json(const Problem& v) {
 
 std::string to_json(const LibraryItem& v) {
     return dump(to_value(v));
+}
+
+std::string to_json(const ReleasePage& v) {
+    json::array items;
+    items.reserve(v.items.size());
+    for (const GameRelease& r : v.items) {
+        items.emplace_back(json::object{{"id", r.id}, {"main", r.main}, {"title", r.title}});
+    }
+    return json::serialize(json::object{{"items", std::move(items)}, {"rev", v.rev}, {"more", v.more}});
 }
 
 std::string to_json(const LibraryPage& v) {

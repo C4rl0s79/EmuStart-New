@@ -7,6 +7,7 @@
 #include "es/crypto/hex.hpp"
 #include "es/srv/app/db_lock.hpp"
 #include "es/srv/domain/description.hpp"
+#include "es/srv/emu/release_groups.hpp"
 #include "es/srv/infra/game_store.hpp"
 #include "es/srv/infra/library_store.hpp"
 #include "es/srv/infra/settings_store.hpp"
@@ -45,7 +46,7 @@ namespace bhttp = boost::beast::http;
 
 namespace {
 
-constexpr int kImportRev = 2;  // podnieś, gdy zmieni się dopasowanie albo zapisywane pola
+constexpr int kImportRev = 3;  // podnieś, gdy zmieni się dopasowanie albo zapisywane pola
 constexpr std::string_view kEtagKey = "launchbox.etag";
 constexpr std::string_view kCheckedKey = "launchbox.checked_at";
 constexpr std::string_view kDoneKey = "launchbox.done";
@@ -139,6 +140,7 @@ std::string as_html(std::string_view text) {
 }
 
 struct Entry {
+    std::int64_t id = 0;  // numer pozycji w bazie, 0 = nie znaleziona
     std::string overview;
     api::GameMeta meta;
     std::optional<int> year;
@@ -301,7 +303,8 @@ std::expected<std::unordered_map<std::int64_t, Entry>, std::string> match(const 
                                           if (it == chosen.end()) {
                                               return;
                                           }
-                                          const Entry entry = read_entry(e);
+                                          Entry entry = read_entry(e);
+                                          entry.id = *id;
                                           for (const std::int64_t game : it->second) {
                                               out.insert_or_assign(game, entry);
                                           }
@@ -316,6 +319,14 @@ std::expected<std::unordered_map<std::int64_t, Entry>, std::string> match(const 
 db::DbResult<bool> save(infra::GameStore& games, infra::LibraryStore& library, db::Database& db,
                         std::int64_t id, const Entry& e, std::int64_t now_ms) {
     bool changed = false;
+    auto entry = db.prepare(
+        "UPDATE games SET launchbox_id = NULLIF(?2, 0) WHERE id = ?1 AND COALESCE(launchbox_id, 0) <> ?2");
+    if (!entry) {
+        return std::unexpected(entry.error());
+    }
+    ES_TRY(entry->bind_int(1, id));
+    ES_TRY(entry->bind_int(2, e.id));
+    ES_TRY(entry->step());
     auto old = db.prepare(
         "SELECT (SELECT text_raw FROM descriptions WHERE game_id = ?1 AND source = 'launchbox' AND lang = "
         "'en'), "
@@ -524,6 +535,10 @@ std::expected<LaunchboxImport, std::string> import_launchbox(
             on_progress(to, library->ids.size());
         }
         app::DbLock::unlocked([] {});  // klienci między paczkami
+    }
+    auto tx = db.begin();
+    if (!tx || !group_releases(db, changes) || !tx->commit()) {
+        return db_fail();
     }
     return out;
 }

@@ -2,6 +2,7 @@
 #include "emu_fixture.hpp"
 
 #include "es/srv/emu/launchbox.hpp"
+#include "es/srv/emu/release_groups.hpp"
 #include "es/srv/infra/game_store.hpp"
 #include "es/srv/infra/job_store.hpp"
 #include "es/srv/infra/library_store.hpp"
@@ -277,4 +278,54 @@ TEST_CASE("LaunchBox: prawdziwa baza", "[.real]") {
                   << ", " << std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count()
                   << " s\n";
     }
+}
+
+TEST_CASE("8-11: wydania jednej gry pod roznymi tytulami", "[fast][server][emu]") {
+    LaunchboxFixture f;
+    f.write_xml(R"(<LaunchBox>
+  <Game><Name>Sand</Name><DatabaseID>20</DatabaseID><Platform>Super Nintendo Entertainment System</Platform></Game>
+  <Game><Name>Quest</Name><DatabaseID>21</DatabaseID><Platform>Super Nintendo Entertainment System</Platform></Game>
+  <GameAlternateName><AlternateName>Sand II</AlternateName><DatabaseID>20</DatabaseID></GameAlternateName>
+  <GameAlternateName><AlternateName>Wueste</AlternateName><DatabaseID>20</DatabaseID></GameAlternateName>
+  <GameAlternateName><AlternateName>Quest 2</AlternateName><DatabaseID>21</DatabaseID></GameAlternateName>
+</LaunchBox>)");
+    f.game(11, "snes", "Sand II");
+    f.game(12, "snes", "Sand");
+    f.game(13, "snes", "Wueste");
+    f.game(14, "snes", "Quest");
+    f.game(15, "snes", "Quest 2");
+    REQUIRE(f.db.execute("INSERT INTO rom_variants(id, game_id, system_id, name, regions_json) VALUES "
+                         "(1, 11, 'snes', 'Sand II (Europe)', '[\"Europe\"]'), "
+                         "(2, 12, 'snes', 'Sand (USA)', '[\"USA\"]'), "
+                         "(3, 13, 'snes', 'Wueste (Germany)', '[\"Germany\"]'), "
+                         "(4, 14, 'snes', 'Quest (USA)', '[\"USA\"]'), "
+                         "(5, 15, 'snes', 'Quest 2 (USA)', '[\"USA\"]')")
+                .has_value());
+    f.import();
+    const auto mains = [&f] {
+        return f.one(
+            "SELECT group_concat(id || '>' || main_id, ' ') FROM (SELECT id, main_id FROM games "
+            "WHERE main_id IS NOT NULL ORDER BY id)");
+    };
+    // Inny numer w innym kraju to ta sama gra; dwa numery w jednym kraju to dwie części.
+    CHECK(mains() == "11>12 13>12");
+    infra::LibraryStore library(f.db);
+    const auto listed = library.snapshot(0, 100);
+    REQUIRE(listed.has_value());
+    CHECK(std::ranges::none_of(*listed, [](const auto& g) { return g.id == 11 || g.id == 13; }));
+    const auto changes = library.changes_since(0, 1000);
+    REQUIRE(changes.has_value());
+    CHECK(std::ranges::none_of(*changes, [](const auto& c) { return c.id == 11 && c.game; }));
+
+    const auto rev = library.server_rev();
+    f.import();
+    CHECK(library.server_rev() == rev);  // bez zmian nic nie idzie do klientów
+
+    // Poprawione dane rozdzielają gry same.
+    REQUIRE(f.db.execute("UPDATE games SET launchbox_id = NULL WHERE id = 13").has_value());
+    REQUIRE(group_releases(f.db, library));
+    CHECK(mains() == "11>12");
+    REQUIRE(f.db.execute("UPDATE games SET deleted = 1 WHERE id = 12").has_value());
+    REQUIRE(group_releases(f.db, library));
+    CHECK(mains() == "NULL");
 }

@@ -89,6 +89,8 @@ public:
     // Ustawienia gracza (6b-18): „all”, „installed”, „missing” i ukryte systemy (klucze jak w `filter`).
     void setShow(const QString& show);
     void setInstalled(QSet<QString> ids);
+    // Widoczne od następnego `setItems`.
+    void setReleaseTitles(QHash<QString, QString> titles) { release_titles_ = std::move(titles); }
     void setHidden(QSet<QString> keys);
     // Serie ukryte w widoku „Serie” (8-7): „*” = wszystkie, inaczej lista nazw w JSON; pusty = żadna.
     void setHiddenSeries(const QString& value);
@@ -163,7 +165,10 @@ private:
     std::vector<int> visible_;
     QString filter_;
     QString show_;
+    [[nodiscard]] bool titled(const api::LibraryItem& g, const QString& needle) const;
+
     QSet<QString> installed_;
+    QHash<QString, QString> release_titles_;  // gra → tytuły innych wydań
     QSet<QString> hidden_;
     QSet<QString> hidden_series_;
     bool hide_all_series_ = false;

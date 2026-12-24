@@ -781,6 +781,13 @@ void ClientCore::publishLibrary(bool force) {
     if (changed || !force) {
         publishInstalled();
     }
+    if (const auto titles = cache_->release_titles()) {
+        QHash<QString, QString> other;
+        for (const auto& [id, names] : *titles) {
+            other.insert(qs(id), qs(names));
+        }
+        emit releaseTitlesLoaded(other);
+    }
     emit libraryLoaded(std::make_shared<const std::vector<api::LibraryItem>>(std::move(*items)));
     if (changed && !force) {
         syncMedia();

@@ -238,7 +238,7 @@ DbResult<std::vector<Game>> LibraryStore::snapshot(Id after_id, std::size_t limi
     auto s = db_->prepare(
         "SELECT id, source, system_id, title, sort_title, year, flags, cover_sha256, rev, "
         "deleted, " ES_GAME_KEY ES_GAME_FACETS
-        " FROM games g WHERE deleted = 0 AND id > ?1 ORDER BY id LIMIT ?2");
+        " FROM games g WHERE deleted = 0 AND main_id IS NULL AND id > ?1 ORDER BY id LIMIT ?2");
     if (s) {
         ES_TRY(s->bind_int(1, after_id));
         ES_TRY(s->bind_int(2, static_cast<std::int64_t>(limit)));
@@ -257,11 +257,42 @@ DbResult<std::vector<Game>> LibraryStore::snapshot(Id after_id, std::size_t limi
     }
 }
 
+DbResult<api::ReleasePage> LibraryStore::releases(Id after_id, std::size_t limit) {
+    auto s = db_->prepare(
+        "SELECT g.id, g.title, " ES_GAME_KEY
+        ", (SELECT 'emu:' || e.ext_id FROM game_ext_ids e WHERE e.game_id = g.main_id AND e.source = 'emu') "
+        "FROM games g WHERE g.deleted = 0 AND g.source = 'emu' AND g.main_id IS NOT NULL AND g.id > ?1 "
+        "ORDER BY g.id LIMIT ?2");
+    if (s) {
+        ES_TRY(s->bind_int(1, after_id));
+        ES_TRY(s->bind_int(2, static_cast<std::int64_t>(limit) + 1));
+    }
+    api::ReleasePage out;
+    out.rev = after_id;
+    for (std::size_t n = 0;; ++n) {
+        auto row = first_row(s);
+        if (!row) {
+            return std::unexpected(row.error());
+        }
+        if (!*row) {
+            return out;
+        }
+        if (n == limit) {
+            out.more = true;
+            return out;
+        }
+        out.rev = s->column_int(0);
+        if (!s->column_is_null(2) && !s->column_is_null(3)) {
+            out.items.push_back({s->column_text(2), s->column_text(3), s->column_text(1)});
+        }
+    }
+}
+
 DbResult<std::vector<ChangeRow>> LibraryStore::changes_since(std::int64_t after_rev, std::size_t limit) {
     auto s = db_->prepare(
         "SELECT c.rev, c.entity_id, c.op, "
         "g.id, g.source, g.system_id, g.title, g.sort_title, g.year, g.flags, g.cover_sha256, g.rev, "
-        "g.deleted, " ES_GAME_KEY ES_GAME_FACETS
+        "(g.deleted <> 0 OR g.main_id IS NOT NULL), " ES_GAME_KEY ES_GAME_FACETS
         " FROM change_log c LEFT JOIN games g ON g.id = c.entity_id "
         "WHERE c.entity = 'game' AND c.rev > ?1 ORDER BY c.rev LIMIT ?2");
     if (s) {

@@ -2,6 +2,7 @@
 
 #include "es/common/path.hpp"
 #include "es/srv/emu/arcade_index.hpp"
+#include "es/srv/emu/release_groups.hpp"
 #include "es/srv/emu/rom_rules.hpp"
 #include "es/srv/infra/library_store.hpp"
 
@@ -1065,6 +1066,9 @@ std::expected<ScanStats, std::string> scan_rom_root(
     }
     if (!update_hide_flags(db, library)) {
         return std::unexpected("skan ROM-ów: oznaczenia gier");
+    }
+    if (!group_releases(db, library)) {
+        return std::unexpected("skan ROM-ów: wydania gier");
     }
     if (!exec(db, "UPDATE library_roots SET last_scan_at = ?1, unknown_json = ?2 WHERE id = ?3", now_ms,
               json_strings(stats.unknown), root_id)) {

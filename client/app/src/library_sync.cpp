@@ -4,9 +4,13 @@
 
 #include <boost/beast/http/verb.hpp>
 
+#include <algorithm>
+#include <iterator>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <variant>
+#include <vector>
 
 namespace es::cli::app {
 
@@ -60,12 +64,41 @@ ClientResult<std::int64_t> LibrarySync::run(std::optional<std::int64_t> since) {
             return from_db(saved.error());
         }
         if (!page->next_cursor) {
+            refresh_releases(page->rev);
             return page->rev;
         }
         first = false;
         target = base + "&cursor=" + *page->next_cursor;  // sql-lint-allow: adres HTTP, nie SQL
     }
     return fail(ClientErrc::protocol, "biblioteka: zbyt wiele stron");
+}
+
+void LibrarySync::refresh_releases(std::int64_t rev) {
+    if (const auto current = cache_->releases_current(rev); !current || *current) {
+        return;
+    }
+    std::vector<api::GameRelease> all;
+    std::int64_t since = 0;
+    for (int i = 0; i < kMaxPages; ++i) {
+        const auto res =
+            session_->send(net::Request{boost::beast::http::verb::get,
+                                        "/api/v1/library/releases?since=" + std::to_string(since),
+                                        {},
+                                        std::nullopt});
+        if (!res || res->result_int() != 200) {
+            return;  // starszy serwer nie łączy wydań
+        }
+        auto page = api::parse_release_page(res->body());
+        if (!page || (page->more && page->rev <= since)) {
+            return;
+        }
+        since = page->rev;
+        std::ranges::move(page->items, std::back_inserter(all));
+        if (!page->more) {
+            std::ignore = cache_->set_releases(all, rev);
+            return;
+        }
+    }
 }
 
 ClientResult<std::int64_t> LibrarySync::sync() {
@@ -85,6 +118,7 @@ ClientResult<std::int64_t> LibrarySync::on_hello(const api::HelloEvent& hello) {
         return run(std::nullopt);
     }
     if (*rev && hello.server_rev == **rev) {
+        refresh_releases(**rev);  // program zaktualizowany później niż serwer
         return **rev;
     }
     return run(*rev);
@@ -104,6 +138,9 @@ ClientResult<std::int64_t> LibrarySync::on_delta(const api::LibraryDeltaEvent& d
     const api::LibraryPage page{delta.rev, delta.rev, false, delta.upserts, delta.deletes, std::nullopt};
     if (auto saved = cache_->apply(page, false); !saved) {
         return from_db(saved.error());
+    }
+    if (!delta.deletes.empty()) {
+        refresh_releases(delta.rev);  // dołączone wydanie znika z listy, więc jest w `deletes`
     }
     return delta.rev;
 }

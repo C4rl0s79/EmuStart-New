@@ -194,6 +194,8 @@ void AppState::startCore(const std::filesystem::path& root) {
             [this](const QHash<QString, QString>& art) { library_.setSeriesArt(art); });
     connect(core_, &ClientCore::logosLoaded, this,
             [this](const QHash<QString, QString>& logos) { sources_.setLogos(logos); });
+    connect(core_, &ClientCore::releaseTitlesLoaded, this,
+            [this](const QHash<QString, QString>& titles) { library_.setReleaseTitles(titles); });
     connect(core_, &ClientCore::libraryLoaded, this,
             [this](const LibraryItems& items) { setLibrary(std::vector<api::LibraryItem>(*items)); });
     connect(core_, &ClientCore::installedLoaded, this,

@@ -250,7 +250,7 @@ TEST_CASE("Migracje krawedzie: user_version na granicy int32 jest nowszy niz kod
     CHECK(r.error().message.find("2147483647") != std::string::npos);
     CHECK(testing::read_file(file) == before);
     // Wersja tuż nad kodem też jest odrzucona (literał: przy nowej migracji podnieść).
-    REQUIRE(latest_version(server_migrations()) == 29);
+    REQUIRE(latest_version(server_migrations()) == 30);
     {
         auto db = Database::open(file);
         REQUIRE(db.has_value());
@@ -691,7 +691,7 @@ TEST_CASE("Migracje krawedzie: migrate() odrzuca wersje o jeden wyzsza niz kod, 
     auto db = Database::open_memory();
     REQUIRE(db.has_value());
     REQUIRE(exec_ok(*db, "PRAGMA application_id = 1163087409"));
-    REQUIRE(latest_version(server_migrations()) == 29);  // literał niżej = najnowsza + 1
+    REQUIRE(latest_version(server_migrations()) == 30);  // literał niżej = najnowsza + 1
     REQUIRE(exec_ok(*db, "PRAGMA user_version = 30"));
     CHECK(code_of(migrate(*db, server_migrations())) == DbErrc::schema_too_new);
     CHECK(version_of(*db) == 30);

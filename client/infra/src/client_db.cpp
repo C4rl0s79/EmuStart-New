@@ -12,7 +12,7 @@ namespace es::cli::infra {
 
 namespace {
 
-constexpr std::array<db::Migration, 12> kMigrations{{
+constexpr std::array<db::Migration, 13> kMigrations{{
     {1, "schemat_klienta", &client_schema_0001_script},
     {2, "klucze_gier", &client_schema_0002_script},
     {3, "grafiki_dostawcow", &client_schema_0003_script},
@@ -25,6 +25,7 @@ constexpr std::array<db::Migration, 12> kMigrations{{
     {10, "ponowne szukanie grafik", &client_schema_0010_script},
     {11, "gra w serwisie grafik", &client_schema_0011_script},
     {12, "logo alfabetem lacinskim", &client_schema_0012_script},
+    {13, "wydania jednej gry", &client_schema_0013_script},
 }};
 
 template <class T>
@@ -251,6 +252,12 @@ DELETE FROM art_choice WHERE provider = 'steamgriddb' AND kind = 'logo' AND manu
 )sql";
 }
 
+// 8-11: wydanie pod innym tytułem → gra, w której jest wersją do wyboru.
+std::string client_schema_0013_script() {
+    return "CREATE TABLE IF NOT EXISTS releases(game_id TEXT PRIMARY KEY, main_id TEXT NOT NULL, title TEXT "
+           "NOT NULL) WITHOUT ROWID;\nCREATE INDEX IF NOT EXISTS releases_main ON releases(main_id);\n";
+}
+
 db::DbResult<db::Database> open_client_db(const std::filesystem::path& file) {
     return db::open_and_migrate(file, client_migrations(), kClientApplicationId);
 }
@@ -274,9 +281,10 @@ db::DbResult<void> LibraryCache::forget() {
     // to tylko odświeżenie, nie ochrona przed pomyleniem gier. Pliki grafik zostają (nazwa = skrót treści).
     for (const db::Sql sql :
          {db::Sql("DELETE FROM images"), db::Sql("DELETE FROM art_choice"), db::Sql("DELETE FROM art_search"),
-          db::Sql("DELETE FROM art_match"), db::Sql("DELETE FROM series"),
+          db::Sql("DELETE FROM art_match"), db::Sql("DELETE FROM series"), db::Sql("DELETE FROM releases"),
           db::Sql("DELETE FROM series_search"), db::Sql("DELETE FROM collections"),
-          db::Sql("DELETE FROM meta WHERE key IN ('art_rev', 'series_rev', 'collections_rev')"),
+          db::Sql(
+              "DELETE FROM meta WHERE key IN ('art_rev', 'series_rev', 'collections_rev', 'releases_rev')"),
           db::Sql("DELETE FROM runtime_bindings"), db::Sql("DELETE FROM save_locations"),
           db::Sql("DELETE FROM save_sync"),
           db::Sql("DELETE FROM settings WHERE key IN ('save_account', 'account.languages', "
@@ -407,13 +415,15 @@ db::DbResult<std::optional<api::LibraryItem>> LibraryCache::find(const std::stri
 
 db::DbResult<std::vector<api::LibraryItem>> LibraryCache::all(bool installed_only) {
     // Pakiet gry GOG ma ten sam klucz co gra, gra z ROM-u wskazuje swój pakiet w `runtime_bindings`.
-    auto s =
-        db_->prepare("SELECT " ES_LIBRARY_COLUMNS
-                     " FROM library l "
-                     "WHERE ?1 = 0 OR EXISTS (SELECT 1 FROM packages_installed p WHERE p.state = 'installed' "
-                     "AND (p.package_id = l.game_id OR p.package_id = "
-                     "(SELECT b.rom_pkg FROM runtime_bindings b WHERE b.game_id = l.game_id))) "
-                     "ORDER BY sort_title COLLATE NOCASE, game_id");
+    auto s = db_->prepare(
+        "SELECT " ES_LIBRARY_COLUMNS
+        " FROM library l "
+        "WHERE ?1 = 0 OR EXISTS (SELECT 1 FROM packages_installed p WHERE p.state = 'installed' "
+        "AND (p.package_id = l.game_id OR p.package_id = "
+        "(SELECT b.rom_pkg FROM runtime_bindings b WHERE b.game_id = l.game_id) OR p.package_id IN "
+        "(SELECT b.rom_pkg FROM releases r JOIN runtime_bindings b ON b.game_id = r.game_id "
+        "WHERE r.main_id = l.game_id))) "
+        "ORDER BY sort_title COLLATE NOCASE, game_id");
     if (!s) {
         return std::unexpected(std::move(s.error()));
     }
@@ -430,6 +440,58 @@ db::DbResult<std::vector<api::LibraryItem>> LibraryCache::all(bool installed_onl
             return out;
         }
         out.push_back(read_item(*s));
+    }
+}
+
+db::DbResult<void> LibraryCache::set_releases(const std::vector<api::GameRelease>& items, std::int64_t rev) {
+    auto tx = db_->begin();
+    if (!tx) {
+        return fail_db<void>(std::move(tx.error()));
+    }
+    if (auto r = db_->execute("DELETE FROM releases"); !r) {
+        return r;
+    }
+    auto s = db_->prepare("INSERT OR REPLACE INTO releases(game_id, main_id, title) VALUES(?1, ?2, ?3)");
+    auto m = db_->prepare("INSERT OR REPLACE INTO meta(key, value) VALUES('releases_rev', ?1)");
+    const db::DbError failed{db::DbErrc::misuse, 0, "zapis wydań gry"};
+    if (!s || !m) {
+        return std::unexpected(failed);
+    }
+    for (const api::GameRelease& r : items) {
+        if (!s->reset() || !s->bind_text(1, r.id) || !s->bind_text(2, r.main) || !s->bind_text(3, r.title) ||
+            !s->step()) {
+            return std::unexpected(failed);
+        }
+    }
+    if (!m->bind_text(1, std::to_string(rev)) || !m->step()) {
+        return std::unexpected(failed);
+    }
+    return tx->commit();
+}
+
+db::DbResult<bool> LibraryCache::releases_current(std::int64_t rev) {
+    auto text = db_->query_text("SELECT value FROM meta WHERE key = 'releases_rev'");
+    if (!text) {
+        return std::unexpected(std::move(text.error()));
+    }
+    return *text == std::to_string(rev);
+}
+
+db::DbResult<std::map<std::string, std::string>> LibraryCache::release_titles() {
+    auto s = db_->prepare("SELECT main_id, group_concat(title, char(10)) FROM releases GROUP BY main_id");
+    if (!s) {
+        return std::unexpected(std::move(s.error()));
+    }
+    std::map<std::string, std::string> out;
+    for (;;) {
+        auto row = s->step();
+        if (!row) {
+            return std::unexpected(std::move(row.error()));
+        }
+        if (!*row) {
+            return out;
+        }
+        out.emplace(s->column_text(0), s->column_text(1));
     }
 }
 

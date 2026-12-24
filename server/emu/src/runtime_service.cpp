@@ -112,7 +112,8 @@ std::expected<std::vector<api::RomVariant>, std::string> ranked_variants(db::Dat
     auto st = db.prepare(
         "SELECT id, COALESCE(regions_json, '[]'), COALESCE(languages_json, '[]'), COALESCE(tags, 0), "
         "COALESCE(trans_lang, ''), COALESCE(name, ''), COALESCE(discs, 1), COALESCE(size, 0), "
-        "COALESCE(verified, 0) FROM rom_variants WHERE game_id=?1 ORDER BY id ASC");
+        "COALESCE(verified, 0) FROM rom_variants WHERE game_id IN "
+        "(SELECT id FROM games WHERE id = ?1 OR main_id = ?1) ORDER BY id ASC");
     if (!st || !st->bind_int(1, game_id)) {
         return std::unexpected("wersje gry: baza");
     }
@@ -317,7 +318,8 @@ std::expected<api::RuntimeSet, std::string> list_runtime_packages(db::Database& 
     std::map<std::string, std::int64_t, std::less<>> games;
     auto keys = db.prepare("SELECT choice_key, system_id FROM system_defaults");
     auto counts = db.prepare(
-        "SELECT system_id, COUNT(*) FROM games WHERE source = 'emu' AND deleted = 0 GROUP BY system_id");
+        "SELECT system_id, COUNT(*) FROM games WHERE source = 'emu' AND deleted = 0 AND main_id IS NULL "
+        "GROUP BY system_id");
     auto st = db.prepare(
         "SELECT p.id, p.kind, v.index_sha256, "
         "COALESCE((SELECT SUM(m.size) FROM version_units vu JOIN manifests m ON m.sha256 = "
@@ -439,7 +441,9 @@ std::expected<void, std::string> set_game_variant_choice(db::Database& db, std::
     }
     // Sprawdzenie, że wariant należy do wskazanej gry.
     {
-        auto chk = db.prepare("SELECT 1 FROM rom_variants WHERE id = ?1 AND game_id = ?2");
+        auto chk = db.prepare(
+            "SELECT 1 FROM rom_variants WHERE id = ?1 AND game_id IN "
+            "(SELECT id FROM games WHERE id = ?2 OR main_id = ?2)");
         if (!chk || !chk->bind_int(1, *variant_id) || !chk->bind_int(2, game_id)) {
             return std::unexpected("set_game_variant_choice: check prepare/bind failed");
         }
@@ -501,7 +505,8 @@ std::expected<api::RuntimeResolution, ServiceError> resolve_game_runtime(
     auto vq = db.prepare(
         "SELECT v.system_id, COALESCE(v.scan_key, ''), COALESCE(v.discs, 1), s.family = 'arcade', "
         "COALESCE(s.exts, ''), s.family = 'computer' "
-        "FROM rom_variants v JOIN systems s ON s.id = v.system_id WHERE v.id = ?1 AND v.game_id = ?2");
+        "FROM rom_variants v JOIN systems s ON s.id = v.system_id WHERE v.id = ?1 AND v.game_id IN "
+        "(SELECT id FROM games WHERE id = ?2 OR main_id = ?2)");
     if (!vq || !vq->bind_int(1, *chosen) || !vq->bind_int(2, game_id)) {
         return db_error("wersja gry");
     }

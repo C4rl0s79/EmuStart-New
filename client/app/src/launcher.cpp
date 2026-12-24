@@ -435,8 +435,13 @@ ClientResult<void> Launcher::remember(const std::string& game_id, const Remember
 }
 
 std::optional<Launcher::RememberedGame> Launcher::remembered(const std::string& game_id) {
-    auto s = db_->prepare("SELECT value FROM settings WHERE key = ?1");
-    if (!s || !s->bind_text(1, "offline_game:" + game_id)) {
+    // Gra dołączona do innej (8-11): dane zapamiętane, gdy stała na liście sama.
+    auto s = db_->prepare(
+        "SELECT value FROM settings WHERE key = 'offline_game:' || ?1 OR key IN (SELECT 'offline_game:' || "
+        "r.game_id FROM releases r JOIN runtime_bindings b ON b.game_id = r.game_id JOIN packages_installed "
+        "p ON p.package_id = b.rom_pkg AND p.state = 'installed' WHERE r.main_id = ?1) "
+        "ORDER BY key = 'offline_game:' || ?1 DESC LIMIT 1");
+    if (!s || !s->bind_text(1, game_id)) {
         return std::nullopt;
     }
     const auto row = s->step();

@@ -16,6 +16,7 @@ public:
 
     // Błąd: `validation_failed` dla kursora, którego serwer nie wydał; `internal` dla błędu bazy.
     [[nodiscard]] std::expected<api::LibraryPage, api::ApiError> page(const api::LibraryQuery& query);
+    [[nodiscard]] std::expected<api::ReleasePage, api::ApiError> releases(std::int64_t since);
 
 private:
     infra::LibraryStore* store_;
