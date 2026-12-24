@@ -81,7 +81,7 @@ Window {
             x: 18 * tvJob.u
             y: 14 * tvJob.u
             width: parent.width - 2 * x
-            size: 21 * tvJob.u
+            size: Theme.tvText * 0.88 * tvJob.u
             wrap: true
         }
         Timer { id: messageTime; interval: 15000 }

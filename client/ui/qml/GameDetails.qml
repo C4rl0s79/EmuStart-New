@@ -278,7 +278,7 @@ FocusScope {
             system: page.game ? page.game.system : ""
             cover: page.game && page.game.cover ? page.game.cover : ""
             gameId: page.game ? page.game.gameId : ""
-            textSize: AppState.tv ? 28 * page.u : 20
+            textSize: AppState.tv ? 22 * page.u : 20
         }
 
         // Szczegóły pod okładką: tylko pola, które serwer zna.
