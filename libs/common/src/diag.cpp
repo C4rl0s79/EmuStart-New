@@ -122,9 +122,10 @@ Sink file_sink(std::filesystem::path file, std::uint64_t max_bytes) {
         void open() {
             std::error_code ec;
             std::filesystem::create_directories(file.parent_path(), ec);
-            const auto n = std::filesystem::file_size(file, ec);
-            size = ec ? 0 : n;
             out.open(file, std::ios::binary | std::ios::app);
+            out.seekp(0, std::ios::end);  // bez `file_size`: fałszywy alarm clang-tidy w MSVC
+            const std::streamoff at = out.tellp();
+            size = at > 0 ? static_cast<std::uint64_t>(at) : 0;
         }
     };
     auto s = std::make_shared<State>(State{std::move(file), max_bytes, 0, {}});
