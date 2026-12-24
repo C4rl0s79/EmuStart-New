@@ -5,10 +5,26 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-2 — wydania klienta z GitHuba na każdym serwerze (uwaga użytkownika 2026-12-24)
+
+W 8-1 nowe wersje trafiały tylko na serwer, na który wgrał je komputer budujący. Na serwerach innych osób nie pojawiłyby się nigdy.
+
+Zakres systemowy: każdy serwer EmuStart, bez ustawień i bez dostępu do komputera budującego. Klienci dalej pobierają program tylko ze
+swojego serwera. Obejmuje wszystkie wydania klienta; to samo wydanie na GitHubie ma też paczkę serwera dla nowych osób.
+
+| Część | Co robi |
+|---|---|
+| Serwer | zadanie `client_release_check` raz na dobę i przy starcie bez wydania: najnowsze wydanie z publicznego repozytorium programu, podpis tym samym kluczem co klient, pobranie ZIP-a, SHA-256, dopiero potem opis. Starszej wersji nie przyjmuje |
+| Zgodność | podpisany opis podaje najstarszy serwer, z którym klient działa (`server_min`: ostatnia zmiana kontraktu `libs/api`, liczona sama przy pakowaniu). Starszy serwer nie bierze takiego klienta i pisze o tym w logu |
+| Wspólny kod | odczyt i podpis opisu w `libs/manifest`, używany przez serwer i klienta |
+| Wydanie | `publish_client.py release`: wydanie na GitHubie z ZIP-em klienta, opisem i ZIP-em serwera. Podpis dalej na komputerze budującym, klucz nie trafia do GitHuba. `publish` zostaje do serwera bez internetu |
+
+Nie obejmuje: aktualizacji samego serwera z panelu (osobny plan 8-3), budowania wydań na GitHubie, innych systemów niż Windows.
+
 ### Plan: 8-1 — aktualizacja klienta z serwera EmuStart (decyzja użytkownika 2026-12-24)
 
 Klient aktualizuje się sam z serwera, a nowy komputer pobiera program ze strony serwera, jak w EmustartNXT. Bez GitHuba: wydanie
-trafia na serwer prosto z komputera, na którym powstało. Zmienia ADR 0015 w tej części; podpis i cofanie zostają.
+trafia na serwer prosto z komputera, na którym powstało (zmienione w 8-2). Zmienia ADR 0015 w tej części; podpis i cofanie zostają.
 
 Zakres systemowy: jedno wydanie dla każdego klienta i dla strony. Protokół podaje system (`windows`), więc wydania na inne systemy
 dojdą bez zmiany tras.
