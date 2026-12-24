@@ -21,6 +21,7 @@
 #include <array>
 #include <charconv>
 #include <cstdlib>
+#include <ranges>
 #include <set>
 #include <utility>
 
@@ -226,6 +227,38 @@ std::string title_key(std::string_view title) {
     return utf8;
 }
 
+std::vector<std::string> title_names(const std::string& title) {
+    std::vector<std::string> out{title};
+    constexpr std::string_view kSep = " / ";
+    if (title.find(kSep) != std::string::npos) {
+        for (const auto part : std::views::split(std::string_view(title), kSep)) {
+            if (!part.empty()) {
+                out.emplace_back(part.begin(), part.end());
+            }
+        }
+    }
+    return out;
+}
+
+std::string title_start(std::string_view title) {
+    for (const std::string_view cut : {" (", " [", " - ", ": "}) {
+        if (const auto at = title.find(cut); at != std::string_view::npos && at > 0) {
+            title = title.substr(0, at);
+        }
+    }
+    for (;;) {
+        const auto space = title.find_last_of(' ');
+        if (space == std::string_view::npos || space == 0) {
+            return title_key(title);
+        }
+        const std::string last = title_key(title.substr(space + 1));  // „II” i „'98” to też liczby
+        if (!std::ranges::all_of(last, [](char c) { return c >= '0' && c <= '9'; })) {
+            return title_key(title);
+        }
+        title = title.substr(0, space);
+    }
+}
+
 namespace {
 
 std::string trimmed(std::string_view s) {
@@ -326,6 +359,19 @@ std::optional<std::string> pick_game(const ArtGame& game, const std::vector<ArtC
         std::erase_if(same, [](const ArtCandidate* c) { return !c->year; });
     }
     return same.size() == 1 ? std::optional(same.front()->id) : std::nullopt;
+}
+
+std::expected<std::optional<std::string>, ArtFail> identify_game(const ArtProviderClient& provider,
+                                                                 const ArtGame& game) {
+    for (const std::string& name : title_names(game.title)) {
+        ArtGame named = game;
+        named.title = name;
+        auto id = provider.identify(named);
+        if (!id || *id) {
+            return id;
+        }
+    }
+    return std::nullopt;
 }
 
 ArtProviderClient steamgriddb(const storage::SecretValue& key, const ArtSend& send) {

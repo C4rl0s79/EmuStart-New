@@ -433,7 +433,7 @@ ClientResult<ArtSync::Progress> ArtSync::search(Job& job) {
         if (*row) {
             return next_provider();  // niedawno pytany: bez zapytania
         }
-        auto id = p.identify(job.game);
+        auto id = identify_game(p, job.game);
         if (!id) {
             return stopped(id.error());
         }

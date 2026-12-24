@@ -212,14 +212,14 @@ std::expected<Rows, ArtFail> by_id(const IgdbQuery& query, std::string_view endp
     return out;
 }
 
-bool same_title(const std::string& key, const json::object& row) {
-    if (title_key(text(row, "name")) == key) {
+bool same_title(const std::vector<std::string>& keys, const json::object& row) {
+    if (std::ranges::contains(keys, title_key(text(row, "name")))) {
         return true;
     }
     const auto* alt = row.if_contains("alternative_names");
     return alt != nullptr && alt->is_array() &&
            std::ranges::any_of(alt->get_array(), [&](const json::value& v) {
-               return v.is_object() && title_key(text(v.get_object(), "name")) == key;
+               return v.is_object() && std::ranges::contains(keys, title_key(text(v.get_object(), "name")));
            });
 }
 
@@ -235,11 +235,16 @@ std::optional<int> year_of_release(std::int64_t seconds) {
 // Gra o tym samym tytule: najpierw zgodna platforma, potem nie mod ani fork, gra główna, wcześniejsze
 // wydanie.
 std::optional<json::object> pick(const SeriesGame& game, const json::array& rows) {
-    const std::string key = title_key(game.title);
+    std::vector<std::string> keys;
+    for (const std::string& name : title_names(game.title)) {
+        if (auto key = title_key(name); !key.empty()) {
+            keys.push_back(std::move(key));
+        }
+    }
     const auto platform = igdb_platform(game.system);
     std::vector<const json::object*> found;
     for (const json::value& v : rows) {
-        if (const auto* o = v.if_object(); o != nullptr && !key.empty() && same_title(key, *o)) {
+        if (const auto* o = v.if_object(); o != nullptr && same_title(keys, *o)) {
             found.push_back(o);
         }
     }
@@ -527,7 +532,9 @@ std::expected<SeriesFound, ArtFail> find_series(const IgdbQuery& query,
     if (!by_title.empty()) {
         std::set<std::string> titles;
         for (const SeriesGame* g : by_title) {
-            titles.insert({plain_title(g->title), phrase(g->title), igdb_title(g->title)});
+            for (const std::string& name : title_names(g->title)) {
+                titles.insert({plain_title(name), phrase(name), igdb_title(name)});
+            }
         }
         std::string list;
         for (const std::string& t : titles) {
@@ -549,7 +556,11 @@ std::expected<SeriesFound, ArtFail> find_series(const IgdbQuery& query,
     std::map<std::string, std::vector<const SeriesGame*>> searches;
     for (const SeriesGame* g : by_title) {
         if (!found.contains(g->id)) {
-            searches[phrase(g->title)].push_back(g);
+            for (const std::string& name : title_names(g->title)) {
+                if (auto words = phrase(name); !words.empty()) {
+                    searches[std::move(words)].push_back(g);
+                }
+            }
         }
     }
     constexpr std::size_t kAtOnce = 4;  // IGDB pozwala na 8 otwartych zapytań

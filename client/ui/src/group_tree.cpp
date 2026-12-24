@@ -5,6 +5,8 @@
 #include <QString>
 
 #include <algorithm>
+#include <deque>
+#include <optional>
 #include <set>
 #include <string_view>
 #include <unordered_map>
@@ -114,7 +116,90 @@ void climb(const Links& up, const std::string& name, Names& stack, std::vector<G
     stack.pop_back();
 }
 
+// Serie znane z innych gier: po tytule, po początku tytułu i po nazwie serii.
+class KnownSeries {
+public:
+    void add(const std::vector<std::string>& whole, const std::vector<std::string>& starts,
+             const Names& series) {
+        for (const std::string& key : whole) {
+            common(titles_[key].series, series);
+        }
+        for (const std::string& key : starts) {
+            Shared& s = starts_[key];
+            common(s.series, series);
+            if (s.title.empty()) {
+                s.title = whole.front();
+            } else {
+                s.many = s.many || s.title != whole.front();
+            }
+        }
+        for (const std::string& name : series) {
+            if (seen_.insert(name).second) {
+                names_[cli::app::title_key(name)].push_back(name);
+            }
+        }
+    }
+
+    // Trafność na grach o znanej serii: ten sam tytuł 99%, początek jak u dwóch różnych gier 98%, początek
+    // równy nazwie serii 93%.
+    [[nodiscard]] Names guess(const std::vector<std::string>& whole,
+                              const std::vector<std::string>& starts) const {
+        for (const std::string& key : whole) {
+            if (const auto it = titles_.find(key); it != titles_.end() && !it->second.series->empty()) {
+                return *it->second.series;
+            }
+        }
+        for (const std::string& key : starts) {
+            if (const auto it = starts_.find(key);
+                it != starts_.end() && it->second.many && !it->second.series->empty()) {
+                return *it->second.series;
+            }
+        }
+        for (const std::string& key : starts) {
+            if (const auto it = names_.find(key); it != names_.end() && it->second.size() == 1) {
+                return it->second;
+            }
+        }
+        return {};
+    }
+
+private:
+    struct Shared {
+        std::optional<Names> series;  // wspólne dla wszystkich gier o tym kluczu
+        std::string title;
+        bool many = false;  // co najmniej dwa różne tytuły
+    };
+    static void common(std::optional<Names>& all, const Names& one) {
+        if (!all) {
+            all = one;
+        } else {
+            std::erase_if(*all, [&](const std::string& n) { return std::ranges::find(one, n) == one.end(); });
+        }
+    }
+
+    std::unordered_map<std::string, Shared> titles_;
+    std::unordered_map<std::string, Shared> starts_;
+    std::unordered_map<std::string, Names> names_;
+    std::set<std::string> seen_;
+};
+
 }  // namespace
+
+const GroupTree::TitleKeys& GroupTree::keys_of(const std::string& title) {
+    const auto [it, fresh] = keys_.try_emplace(title);
+    if (fresh) {
+        const auto add = [](std::vector<std::string>& to, std::string key) {
+            if (!key.empty() && std::ranges::find(to, key) == to.end()) {
+                to.push_back(std::move(key));
+            }
+        };
+        for (const std::string& name : cli::app::title_names(title)) {
+            add(it->second.whole, cli::app::title_key(name));
+            add(it->second.starts, cli::app::title_start(name));
+        }
+    }
+    return it->second;
+}
 
 void GroupTree::build_series(const std::vector<api::LibraryItem>& items,
                              const std::vector<api::GameSeries>& series) {
@@ -133,6 +218,29 @@ void GroupTree::build_series(const std::vector<api::LibraryItem>& items,
         const Names* groups;
     };
     std::vector<Placed> games;
+    if (keys_.size() > 2 * items.size()) {
+        keys_.clear();  // tytuły sprzed zmian biblioteki
+    }
+    const auto title_of = [&](std::size_t at) {
+        // Nazwy „A / B” to jedna gra, więc także ten sam numer co „A” i „B”.
+        const auto& whole = keys_of(items[at].title).whole;
+        int id = -1;
+        for (const std::string& key : whole) {
+            if (const auto it = titles.find(key); it != titles.end()) {
+                id = it->second;
+                break;
+            }
+        }
+        for (const std::string& key : whole) {
+            id = id < 0 ? static_cast<int>(titles.size()) : id;
+            titles.try_emplace(key, id);
+        }
+        return id;
+    };
+    KnownSeries known;
+    std::vector<bool> listed(items.size());
+    // Tytuł dema bywa taki sam jak tytuł gry na Amigę.
+    const auto demo = [&](std::size_t at) { return items[at].system_id == "amigawhddemos"; };
     for (const api::GameSeries& s : series) {
         if (!s.series) {
             continue;
@@ -142,16 +250,50 @@ void GroupTree::build_series(const std::vector<api::LibraryItem>& items,
         } else if (const auto it = index.find(s.target); it != index.end()) {
             const auto at = static_cast<std::size_t>(it->second);
             released_[at] = s.order;
-            if (const std::string key = cli::app::title_key(items[at].title); !key.empty()) {
-                same_[at].first = titles.try_emplace(key, static_cast<int>(titles.size())).first->second;
+            const auto& keys = keys_of(items[at].title);
+            if (!keys.whole.empty()) {
+                same_[at].first = title_of(at);
                 if (s.order != 0) {
-                    same_[at].second =
-                        premieres.try_emplace({s.order, numbers(key)}, static_cast<int>(premieres.size()))
-                            .first->second;
+                    same_[at].second = premieres
+                                           .try_emplace({s.order, numbers(keys.whole.front())},
+                                                        static_cast<int>(premieres.size()))
+                                           .first->second;
                 }
             }
+            if (s.series->empty() && !s.manual && !demo(at)) {
+                continue;  // seria od innych gier, niżej
+            }
+            listed[at] = true;
             games.push_back({it->second, &*s.series, &s.groups});
+            if (!s.series->empty() && !s.manual && !keys.whole.empty()) {
+                known.add(keys.whole, keys.starts, *s.series);
+            }
         }
+    }
+    std::unordered_map<int, const Names*> brands;
+    for (const api::GameSeries& s : series) {
+        if (const auto it = index.find(s.target); it != index.end()) {
+            brands[it->second] = &s.groups;
+        }
+    }
+    static const Names kNone;
+    std::deque<Names> guessed;  // adresy w `games`
+    for (std::size_t at = 0; at < items.size(); ++at) {
+        if (listed[at] || demo(at)) {
+            continue;
+        }
+        const auto& keys = keys_of(items[at].title);
+        Names found = known.guess(keys.whole, keys.starts);
+        const auto brand = brands.find(static_cast<int>(at));
+        if (found.empty() && brand == brands.end()) {
+            continue;
+        }
+        if (same_[at].first < 0 && !keys.whole.empty()) {
+            same_[at].first = title_of(at);
+        }
+        guessed.push_back(std::move(found));
+        games.push_back(
+            {static_cast<int>(at), &guessed.back(), brand == brands.end() ? &kNone : brand->second});
     }
 
     // Seria bez nadrzędnej trafia do świata albo marki, którą ma co najmniej połowa jej gier.
