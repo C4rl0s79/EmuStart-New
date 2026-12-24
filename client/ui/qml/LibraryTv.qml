@@ -32,6 +32,9 @@ FocusScope {
         settle.stop()  // skok to nie przewijanie: tło i logo tej gry od razu, bez migania pierwszą z listy
         settled = current
     }
+    function keepSelection() {  // jak w SmoothWheel (8-4)
+        if (flow.count > 0 && flow.currentIndex >= flow.count) page.jumpTo(0)
+    }
     function selectSystem(i) {
         if (i < 0 || i >= AppState.sources.count)
             return
@@ -189,6 +192,7 @@ FocusScope {
 
         PathView {
             id: flow
+            onCountChanged: Qt.callLater(page.keepSelection)
             // Cover flow nisko, tuż nad tytułem i podpowiedziami (5c-19); góra ekranu dla tła i logo.
             anchors.bottom: info.top
             anchors.bottomMargin: 8 * page.u

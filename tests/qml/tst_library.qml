@@ -283,6 +283,39 @@ TestCase {
     }
 
     // 6b-20: ukrywane rodzaje gier, filtry i sortowanie w modelu.
+    // 8-4: po zawężeniu listy zaznaczenie nie może zostać poza jej końcem.
+    function test_desktop_selection_survives_shorter_list() {
+        var page = screen().item
+        tryVerify(function () { return page.grid.activeFocus })
+        page.grid.currentIndex = 60
+        AppState.library.search = "sNeS 1"
+        tryCompare(page.grid, "count", 10)
+        tryCompare(page.grid, "currentIndex", 0)
+        verify(page.grid.currentItem)
+        AppState.library.search = ""
+        tryCompare(page.grid, "count", 70)
+        page.grid.currentIndex = 60
+        AppState.library.genre = "platform"
+        tryCompare(page.grid, "count", 11)
+        tryCompare(page.grid, "currentIndex", 0)
+        page.grid.currentIndex = 5
+        AppState.library.clearFilters()
+        wait(50)
+        compare(page.grid.currentIndex, 5)  // nadal na liście: zostaje
+    }
+
+    function test_tv_selection_survives_shorter_list() {
+        AppState.tv = true
+        tryVerify(function () { return screen().item && screen().item.flow !== undefined })
+        var flow = screen().item.flow
+        flow.currentIndex = 60
+        AppState.library.genre = "platform"
+        tryCompare(flow, "count", 11)
+        tryCompare(flow, "currentIndex", 0)
+        verify(screen().item.current !== null)
+        AppState.library.clearFilters()
+    }
+
     function test_hidden_kinds_filters_and_sort() {
         var lib = AppState.library
         AppState.setSetting("library.hide", "demo,beta")
