@@ -291,6 +291,32 @@ TEST_CASE("Dyspozytor: GET /library - token, tryby zapytania, 400 i 422", "[fast
     CHECK(s.call(bhttp::verb::get, "/api/v1/library?cursor=zzz", {}, token).result_int() == 422);
 }
 
+TEST_CASE("Dyspozytor 8-11: GET /library/releases - token, wydania, zle zapytanie", "[fast][http][library]") {
+    Server s;
+    domain::Game g;
+    g.title = "Gra";
+    g.sort_title = "gra";
+    const auto main = s.library_store.save_game(g, "5").value();
+    g.title = "Das Spiel";
+    const auto other = s.library_store.save_game(g, "6").value();
+    auto up = s.db.prepare("UPDATE games SET main_id = ?1 WHERE id = ?2");
+    REQUIRE(up.has_value());
+    REQUIRE(up->bind_int(1, main.id).has_value());
+    REQUIRE(up->bind_int(2, other.id).has_value());
+    REQUIRE(up->step().has_value());
+    const auto [device_token, token] = s.login("alice");
+
+    CHECK(s.call(bhttp::verb::get, "/api/v1/library/releases").result() == bhttp::status::unauthorized);
+    const Response ok = s.call(bhttp::verb::get, "/api/v1/library/releases?since=0", {}, token);
+    REQUIRE(ok.result() == bhttp::status::ok);
+    const auto page = es::api::parse_release_page(ok.body()).value();
+    REQUIRE(page.items.size() == 1);
+    CHECK(page.items[0].id == "gog:6");
+    CHECK(page.items[0].main == "gog:5");
+    CHECK(page.items[0].title == "Das Spiel");
+    CHECK(s.call(bhttp::verb::get, "/api/v1/library/releases?since=x", {}, token).result_int() >= 400);
+}
+
 TEST_CASE("Dyspozytor: GET /games/{id} - ETag, If-None-Match 304, 404 i 422", "[fast][http][games]") {
     Server s;
     domain::Game g;
