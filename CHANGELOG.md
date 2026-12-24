@@ -5,6 +5,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-26 — LT/RT przeskakuje do następnej litery
+
+Zgłoszenie użytkownika 2026-12-24: LB/RB zmienia platformę, więc LT/RT ma przeskakiwać litery w oglądanym systemie.
+
+- `LibraryModel::jump(wiersz, naprzód)`: pierwszy wiersz następnej albo poprzedniej litery. Litera z tytułu do
+  sortowania, bez znaków diakrytycznych; cyfry i znaki to jedna grupa. Na końcu listy zawija się jak karuzela.
+- Lista ułożona po roku (sortowanie „najnowsze/najstarsze”, wnętrze serii) skacze o rok, bo litery są tam wymieszane.
+- TV: skok bez przewijania karuzeli, podpowiedź „LT RT Litera” (przy liście po roku „Rok”). Pulpit: to samo w siatce
+  gier, z klawiatury − i +.
+- Zakres systemowy: wspólny model, więc wszystkie systemy, „Wszystkie”, serie i kolekcje w obu widokach. Wybór grafik
+  zachowuje LT/RT jako rozmiar. Bez zmian: wybór platformy, ustawienia, przytrzymanie spustu (jeden skok na naciśnięcie).
+
 ### Plan: 7-25 — brakujące serie w całej bibliotece (przyjęte 2026-12-24)
 
 Zgłoszenie użytkownika 2026-12-24: w seriach brakuje gier, zauważone przy automatach.
