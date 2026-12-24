@@ -14,6 +14,8 @@ Zgłoszenie użytkownika 2026-12-24: LB/RB zmienia platformę, więc LT/RT ma pr
 - Lista ułożona po roku (sortowanie „najnowsze/najstarsze”, wnętrze serii) skacze o rok, bo litery są tam wymieszane.
 - TV: skok bez przewijania karuzeli, podpowiedź „LT RT Litera” (przy liście po roku „Rok”). Pulpit: to samo w siatce
   gier, z klawiatury − i +.
+- Kolejność listy bez rozróżniania wielkości liter. Dziś w „Wszystkie” alfabet leci dwa razy (najpierw tytuły wielką
+  literą, potem małą), a w GOG jedna gra na M stoi po Z.
 - Zakres systemowy: wspólny model, więc wszystkie systemy, „Wszystkie”, serie i kolekcje w obu widokach. Wybór grafik
   zachowuje LT/RT jako rozmiar. Bez zmian: wybór platformy, ustawienia, przytrzymanie spustu (jeden skok na naciśnięcie).
 

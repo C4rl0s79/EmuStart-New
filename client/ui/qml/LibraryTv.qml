@@ -64,6 +64,8 @@ FocusScope {
         case "options": filterFrom = current ? current.gameId : ""; page.filterOpen = true; break
         case "prev": page.selectSystem(page.systemIndex - 1); break
         case "next": page.selectSystem(page.systemIndex + 1); break
+        case "zoomOut": page.jumpTo(AppState.library.jump(flow.currentIndex, false)); break
+        case "zoomIn": page.jumpTo(AppState.library.jump(flow.currentIndex, true)); break
         default: return
         }
         event.accepted = true
@@ -283,6 +285,7 @@ FocusScope {
             anchors.horizontalCenter: parent.horizontalCenter
             textSize: page.bodySize
             hints: [{button: "A", label: page.current && page.current.group ? "Otwórz" : "Szczegóły"}, {button: "LB RB", label: "System"},
+                    {button: "LT RT", label: page.current && !page.current.group && (AppState.library.filter === "grp:series" || AppState.settings.sort === "new" || AppState.settings.sort === "old") ? "Rok" : "Litera"},
                     {button: "X", label: "Filtry" + (AppState.library.activeFilters > 0 ? " (" + AppState.library.activeFilters + ")" : "")},
                     {button: "START", label: "Ustawienia"},
                     {button: "B", label: AppState.library.crumbs !== "" ? "Poziom wyżej" : "Platformy"}]
