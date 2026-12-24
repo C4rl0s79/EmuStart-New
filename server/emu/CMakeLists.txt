@@ -5,6 +5,7 @@ es_add_library(es_srv_emu
     src/arcade_index.cpp
     src/bios_store.cpp
     src/catalogs.cpp
+    src/client_release_check.cpp
     src/emu_package.cpp
     src/emu_check.cpp
     src/emulator_admin.cpp
@@ -29,6 +30,7 @@ es_add_library(es_srv_emu
   TEST_SOURCES
     tests/test_arcade_index.cpp
     tests/test_catalogs.cpp
+    tests/test_client_release_check.cpp
     tests/test_emu_package.cpp
     tests/test_emulator_admin.cpp
     tests/test_bios.cpp
@@ -38,7 +40,9 @@ es_add_library(es_srv_emu
     tests/test_release_source.cpp
     tests/test_rom_indexer.cpp
     tests/test_rom_package.cpp
-    tests/test_runtime_service.cpp)
+    tests/test_runtime_service.cpp
+  TEST_LINK
+    OpenSSL::Crypto)
 
 if(ES_BUILD_TESTS)
   target_compile_definitions(es_srv_emu_tests PRIVATE

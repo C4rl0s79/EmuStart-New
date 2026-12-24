@@ -4,8 +4,8 @@
 // `<root>/update/new`. Podmianę plików robi `infra::begin_update`.
 
 #include "es/cli/app/enrollment.hpp"
+#include "es/manifest/client_release.hpp"
 
-#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -15,18 +15,9 @@
 
 namespace es::cli::app {
 
-// Klucz publiczny wydań (Ed25519). Prywatny leży poza repozytorium (`tools/publish_client.py keygen`).
-inline constexpr std::string_view kReleaseKey =
-    "e908540083792c1b54baaa02fe282cb9ea0303ce8c4789b1924558f459c6a9ba";
-
-struct ClientRelease {
-    std::string version;
-    std::uint64_t size = 0;
-    std::string sha256;
-};
-
-using ProgramVersion = std::array<std::uint32_t, 3>;
-[[nodiscard]] std::optional<ProgramVersion> parse_version(std::string_view text);
+using manifest::ClientRelease;
+using manifest::kReleaseKey;
+using manifest::parse_version;
 
 // Odpowiedź `GET /client/{platform}/release`. Podpis przed odczytem pól; zły podpis, inny program albo opis
 // spoza kontraktu → błąd.

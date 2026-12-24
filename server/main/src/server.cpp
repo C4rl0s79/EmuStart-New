@@ -21,6 +21,7 @@
 #include "es/srv/app/password.hpp"
 #include "es/srv/emu/arcade_index.hpp"
 #include "es/srv/emu/catalogs.hpp"
+#include "es/srv/emu/client_release_check.hpp"
 #include "es/srv/emu/emu_check.hpp"
 #include "es/srv/emu/emu_package.hpp"
 #include "es/srv/emu/emulator_admin.hpp"
@@ -323,6 +324,7 @@ struct Server::Impl {
     emu::EmulatorCatalog emu_catalog;                  // `data\emulators.json`, `cores.json` (6b-8b)
     std::unique_ptr<net::PublicHttpsClient> emu_http;  // wydawcy emulatorów (allowlista ADR 0004)
     std::filesystem::path emu_downloads;               // paczki wydań emulatorów (6b-8b)
+    std::filesystem::path clients_dir;                 // wydanie klienta dla klientów i strony (8-2)
     std::unique_ptr<http::TlsServer> server;
     // Panel lokalny (ADR 0019): powstaje po nasłuchu TLS, bo `enroll_uri` potrzebuje rzeczywistego portu.
     std::unique_ptr<infra::DbBackup> backup;  // kopie zapasowe (6b-17); używa go `admin`
@@ -366,8 +368,8 @@ struct Server::Impl {
         dispatcher->set_hosts(hosts_of(cfg));
         const std::string web_host = cfg.public_listener ? cfg.tunnel_host : std::string{};
         portal->configure(
-            {web_host, [this](std::string_view code) { return enroll_uri(code); }, cfg.data_dir / "clients"});
-        dispatcher->set_clients_dir(cfg.data_dir / "clients");
+            {web_host, [this](std::string_view code) { return enroll_uri(code); }, clients_dir});
+        dispatcher->set_clients_dir(clients_dir);
         http::TlsServerOptions o;
         o.threads = 8;  // logowanie Google zajmuje wątek na czas zapytania (najwyżej 2 naraz, `WebPortal`)
         for (const ListenAddress& a : cfg.private_listeners) {
@@ -494,6 +496,8 @@ struct Server::Impl {
                   ? std::vector<app::ScheduleEntry>{{api::ServerJobKind::gc, "", kGcIntervalMs, 0},
                                                     {api::ServerJobKind::gog_verify, "", kGcIntervalMs, 0},
                                                     {api::ServerJobKind::emu_check, "", kGcIntervalMs, 0},
+                                                    {api::ServerJobKind::client_release_check, "",
+                                                     kGcIntervalMs, 0},
                                                     // shortcut: jeden termin dla wszystkich folderów, osobny
                                                     // gdy panel pozwoli ustawić `scan_interval_h`
                                                     {api::ServerJobKind::rom_index, "", kGcIntervalMs, 0},
@@ -558,6 +562,7 @@ struct Server::Impl {
         // nic nie jest pobierane (decyzja użytkownika 2026-12-08).
         content.set_gog_root(cfg.data_dir / "store" / "gog");
         emu_downloads = cfg.data_dir / "emu" / "downloads";
+        clients_dir = cfg.data_dir / "clients";
         net::PublicHttpsOptions cdn_opt;
         // Hosty CDN gier i ich DLC bywają osobne (np. `gog-cdn-fastly-cp77.gog.com` dla Cyberpunka); każdy
         // adres pochodzi z odpowiedzi `content-system.gog.com`. `gog-cdn.gcdn.co`: test live 2026-12-08.
@@ -647,6 +652,13 @@ struct Server::Impl {
         emu_http = std::make_unique<net::PublicHttpsClient>(std::move(emu_opt));
         executor.on(api::ServerJobKind::emu_check,
                     InBackground{[this](app::JobContext& c) { return emu_check_step(c); }});
+        executor.on(api::ServerJobKind::client_release_check, InBackground{[this](app::JobContext&) {
+                        const auto r = emu::check_client_release(emu_net(), clients_dir, common::kVersion);
+                        std::cerr << "es-server: wydanie klienta: " << (r ? *r : "blad — " + r.error())
+                                  << '\n';
+                        return r ? app::JobStep{}
+                                 : app::JobStep{app::JobOutcome::retry, "client_release_check: " + r.error()};
+                    }});
         executor.on(api::ServerJobKind::emu_ingest,
                     InBackground{[this](app::JobContext& c) { return emu_ingest_step(c); }});
     }
@@ -1212,6 +1224,11 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
     auto impl = std::make_unique<Impl>(std::move(*marker), cfg, options, std::move(*db), std::move(*secrets),
                                        std::move(*tls), std::move(*id));
     Impl* raw = impl.get();
+    // Nowy serwer od razu ma program do pobrania ze strony, bez czekania na dobowy termin.
+    if (options.schedule_maintenance && !infra::find_client_release(raw->clients_dir, "windows") &&
+        !queue_now(raw->jobs, api::ServerJobKind::client_release_check, raw->now())) {
+        return std::unexpected("baza: wydanie klienta");
+    }
     if (unclean) {
         const auto recheck = impl->content.recheck_last_gog_chunks(kUnsafeWindowMs);
         if (!recheck || (*recheck > 0 && options.schedule_maintenance &&
@@ -1240,14 +1257,14 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
     if (options.admin_pipe) {
         impl->admin = std::make_unique<app::AdminService>(
             impl->accounts, *impl->auth, impl->secrets, impl->jobs,
-            app::AdminConfig{
-                impl->server_id,
-                impl->tls.spki_sha256,
-                [raw](std::string_view code) { return raw->enroll_uri(code); },
-                {api::ServerJobKind::gc, api::ServerJobKind::gog_verify, api::ServerJobKind::rom_index,
-                 api::ServerJobKind::emu_check, api::ServerJobKind::emu_ingest,
-                 api::ServerJobKind::launchbox_sync},  // obsługa w `executor`
-                cfg.data_dir},
+            app::AdminConfig{impl->server_id,
+                             impl->tls.spki_sha256,
+                             [raw](std::string_view code) { return raw->enroll_uri(code); },
+                             {api::ServerJobKind::gc, api::ServerJobKind::gog_verify,
+                              api::ServerJobKind::rom_index, api::ServerJobKind::emu_check,
+                              api::ServerJobKind::emu_ingest, api::ServerJobKind::launchbox_sync,
+                              api::ServerJobKind::client_release_check},  // obsługa w `executor`
+                             cfg.data_dir},
             [raw] { return raw->now(); });
         impl->admin->set_backup(impl->backup.get());
         impl->admin_dispatcher = std::make_unique<http::AdminDispatcher>(

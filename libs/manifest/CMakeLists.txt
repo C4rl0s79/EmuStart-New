@@ -4,6 +4,7 @@ es_add_library(es_manifest
   ALIAS es::manifest
   SOURCES
     src/canonical.cpp
+    src/client_release.cpp
     src/inflate.cpp
     src/manifest.cpp
     src/plan.cpp

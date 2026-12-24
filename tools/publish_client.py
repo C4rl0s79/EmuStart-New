@@ -8,7 +8,10 @@
         składa klienta (`cmake --install`), pakuje do ZIP-a i podpisuje opis
 
     python tools/publish_client.py publish --out <katalog z pack> --server <dane serwera>
-        kopiuje ZIP, a na końcu opis do <dane serwera>/clients; serwer podaje wydanie od razu
+        kopiuje ZIP, a na końcu opis do <dane serwera>/clients; tylko dla serwera bez internetu
+
+    python tools/publish_client.py release --out <katalog z pack>
+        wydanie na GitHubie; każdy serwer pobiera je sam (zadanie `client_release_check`)
 
 Numer wersji to numer z budowania: `cmake -DES_BUILD_NUMBER=$(git rev-list --count HEAD)`.
 """
@@ -33,7 +36,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,
 
 PLATFORM = "windows"
 ROOT = Path(__file__).resolve().parent.parent
-KEY_SOURCE = ROOT / "client/app/include/es/cli/app/client_update.hpp"
+KEY_SOURCE = ROOT / "libs/manifest/include/es/manifest/client_release.hpp"
+REPO_SOURCE = ROOT / "server/emu/include/es/srv/emu/client_release_check.hpp"
 
 
 def public_key() -> bytes:
@@ -42,6 +46,16 @@ def public_key() -> bytes:
     if not m:
         sys.exit(f"brak kReleaseKey w {KEY_SOURCE}")
     return bytes.fromhex(m[1])
+
+
+def git(*args: str) -> str:
+    return subprocess.run(["git", "-C", str(ROOT), *args], check=True, capture_output=True, text=True).stdout.strip()
+
+
+def server_min(version: str) -> str:
+    """Najstarszy serwer z tym samym kontraktem: numer commita, który ostatnio zmienił `libs/api`."""
+    last = git("log", "-1", "--format=%H", "--", "libs/api/include", "libs/api/src")
+    return f"{version.rsplit('.', 1)[0]}.{git('rev-list', '--count', last)}"
 
 
 def sha256(path: Path) -> str:
@@ -85,7 +99,7 @@ def pack(build: Path, key_file: Path, out: Path) -> None:
                 z.write(p, p.relative_to(client).as_posix())
     release = json.dumps({"api": 1, "product": "es-client", "platform": PLATFORM, "version": version, "file": name,
                           "size": (out / name).stat().st_size, "sha256": sha256(out / name),
-                          "published_at": int(time.time() * 1000)}, sort_keys=True, separators=(",", ":"))
+                          "server_min": server_min(version), "published_at": int(time.time() * 1000)}, sort_keys=True, separators=(",", ":"))
     signature = key.sign(release.encode())
     try:
         Ed25519PublicKey.from_public_bytes(public_key()).verify(signature, release.encode())
@@ -94,6 +108,45 @@ def pack(build: Path, key_file: Path, out: Path) -> None:
     (out / f"{PLATFORM}.json").write_text(json.dumps({"release": release, "signature": signature.hex()}),
                                           encoding="ascii")
     print(f"{name}: {len(files)} plików, {(out / name).stat().st_size / 2**20:.1f} MB")
+    pack_server(build, version, out)
+
+
+def pack_server(build: Path, version: str, out: Path) -> None:
+    """ZIP serwera do tego samego wydania: nowa osoba zaczyna od niego."""
+    name = f"EmuStart-serwer-{version}-{PLATFORM}.zip"
+    with tempfile.TemporaryDirectory(dir=out) as tmp:
+        subprocess.run(["cmake", "--install", str(build), "--prefix", tmp, "--component", "serwer"], check=True,
+                       stdout=subprocess.DEVNULL)
+        server = Path(tmp) / "serwer"
+        files = sorted(p for p in server.rglob("*") if p.is_file())
+        said = subprocess.run([server / "es-server.exe", "--version"], capture_output=True, text=True).stdout.strip()
+        if said != f"es-server {version}":
+            sys.exit(f"serwer podaje {said!r}, a wydanie ma mieć {version}")
+        with zipfile.ZipFile(out / name, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+            for p in files:
+                z.write(p, p.relative_to(server).as_posix())
+    print(f"{name}: {len(files)} plików, {(out / name).stat().st_size / 2**20:.1f} MB")
+
+
+def release(out: Path) -> None:
+    repo = re.search(r'kProgramRepo\s*=\s*"([^"]+)"', REPO_SOURCE.read_text(encoding="utf-8"))[1]
+    meta = out / f"{PLATFORM}.json"
+    info = json.loads(json.loads(meta.read_text(encoding="ascii"))["release"])
+    version = info["version"]
+    head = git("rev-parse", "HEAD")
+    if git("rev-list", "--count", "HEAD") != version.rsplit(".", 1)[1]:
+        sys.exit("wydanie zbudowane z innego commita niż bieżący")
+    git("fetch", "-q", "origin", "main")
+    if subprocess.run(["git", "-C", str(ROOT), "merge-base", "--is-ancestor", head, "origin/main"]).returncode:
+        sys.exit("wydanie tylko z main")
+    files = [out / info["file"], out / f"EmuStart-serwer-{version}-{PLATFORM}.zip", meta]
+    if sha256(files[0]) != info["sha256"]:
+        sys.exit("ZIP różni się od opisu")
+    # Szkic do końca wysyłania: serwery nie zobaczą wydania bez plików.
+    tag = f"v{version}"
+    subprocess.run(["gh", "release", "create", tag, *map(str, files), "--repo", repo, "--target", head, "--title",
+                    f"EmuStart {version}", "--notes", "Klient i serwer EmuStart dla Windows.", "--draft"], check=True)
+    subprocess.run(["gh", "release", "edit", tag, "--repo", repo, "--draft=false", "--latest"], check=True)
 
 
 def publish(out: Path, server: Path) -> None:
@@ -131,11 +184,14 @@ def main() -> None:
     b = sub.add_parser("publish")
     for name in ("--out", "--server"):
         b.add_argument(name, type=Path, required=True)
+    sub.add_parser("release").add_argument("--out", type=Path, required=True)
     o = p.parse_args()
     if o.cmd == "keygen":
         keygen(o.file)
     elif o.cmd == "pack":
         pack(o.build.resolve(), o.key, o.out.resolve())
+    elif o.cmd == "release":
+        release(o.out.resolve())
     else:
         publish(o.out, o.server)
 

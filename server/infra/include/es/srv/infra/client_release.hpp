@@ -1,7 +1,8 @@
 #pragma once
 
 // Wydanie klienta podawane przez serwer (8-1, ADR 0015): `<dane>/clients/<system>.json` (podpisany opis) i
-// ZIP obok. Pliki wgrywa `tools/publish_client.py`. Podpis sprawdza klient własnym kluczem.
+// ZIP obok. Pliki pobiera zadanie `client_release_check` (8-2) albo wgrywa `tools/publish_client.py`. Podpis
+// sprawdza klient własnym kluczem.
 
 #include <cstdint>
 #include <filesystem>
@@ -14,6 +15,7 @@ namespace es::srv::infra {
 struct ClientRelease {
     std::string document;  // JSON {release, signature} bez zmian
     std::filesystem::path file;
+    std::string version;
     std::string sha256;
     std::uint64_t size = 0;
 };

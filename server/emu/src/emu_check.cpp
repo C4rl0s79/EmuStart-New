@@ -90,7 +90,7 @@ std::expected<crypto::Sha256Digest, std::string> download_file(
     auto sha = app::DbLock::unlocked([&] { return sha256_file(part); });
     if (!sha || (digest && *digest != *sha)) {
         std::filesystem::remove(part, ec);
-        return std::unexpected(sha ? "skrót pobranej paczki niezgodny z digest GitHuba" : sha.error());
+        return std::unexpected(sha ? "skrót pobranego pliku się nie zgadza" : sha.error());
     }
     std::filesystem::rename(part, target, ec);
     if (ec) {
