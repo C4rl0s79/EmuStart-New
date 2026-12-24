@@ -1,12 +1,14 @@
 import QtQuick
 import EmuStart
 
-// Adres i port serwera (7-15): wybór z adresów tego komputera. Zmiana wymaga drugiego naciśnięcia.
+// Adres i port serwera (7-15): wybór z adresów tego komputera. Zmiana wymaga drugiego naciśnięcia. Zwinięty to jeden
+// wiersz, żeby nie zabierał miejsca tabeli ustawień.
 Column {
     id: panel
     spacing: 10
 
     readonly property var now: AdminState.listen
+    property bool open: false
     property string picked
     property bool confirming: false
     readonly property int portNumber: /^[0-9]{1,5}$/.test(port.text) ? parseInt(port.text) : 0
@@ -18,6 +20,7 @@ Column {
         port.text = now.port ? String(now.port) : ""
         confirming = false
     }
+    onOpenChanged: reset()
     onNowChanged: reset()
     Component.onCompleted: reset()
 
@@ -32,6 +35,7 @@ Column {
               + (panel.now.localOnly ? ". Działa tylko na tym komputerze: wybierz adres sieciowy, żeby połączyć inne urządzenia." : "")
     }
     ButtonRow {
+        visible: panel.open
         width: parent.width
         Repeater {
             model: panel.now.addresses || []
@@ -48,6 +52,7 @@ Column {
     FormField {
         id: port
         objectName: "listenPort"
+        visible: panel.open
         width: 160
         size: 14
         label: "Port"
@@ -56,7 +61,7 @@ Column {
     }
     Text {
         objectName: "listenWarning"
-        visible: panel.confirming
+        visible: panel.open && panel.confirming
         width: parent.width
         wrapMode: Text.WordWrap
         textFormat: Text.PlainText
@@ -66,13 +71,14 @@ Column {
     }
     ActionButton {
         objectName: "listenSave"
-        visible: panel.changed
-        text: panel.confirming ? "POTWIERDŹ ZMIANĘ ADRESU" : "ZMIEŃ ADRES"
+        visible: panel.open && panel.changed
+        text: panel.confirming ? "POTWIERDŹ ZMIANĘ ADRESU" : "ZAPISZ ADRES"
         size: 13
         onActivated: {
             if (!panel.confirming) { panel.confirming = true; return }
-            panel.confirming = false
-            AdminState.saveListen(panel.picked, panel.portNumber)
+            var address = panel.picked, number = panel.portNumber  // zwinięcie przywraca pola
+            panel.open = false
+            AdminState.saveListen(address, number)
         }
     }
 }

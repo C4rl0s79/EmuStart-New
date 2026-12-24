@@ -50,7 +50,6 @@
 #include "es/srv/infra/secret_store.hpp"
 #include "es/storage/atomic_file.hpp"
 
-#include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/address.hpp>
 #include <boost/asio/ip/host_name.hpp>
 #include <boost/asio/ip/tcp.hpp>
@@ -65,6 +64,7 @@
 #include <format>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <mutex>
 #include <stop_token>
 #include <string>
@@ -81,6 +81,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <ws2tcpip.h>
 #endif
 
 namespace es::srv::main {
@@ -181,16 +182,20 @@ std::vector<std::string> hosts_of(const ServerConfig& cfg) {
 // Adresy IPv4 tego komputera (LAN, VPN) do wyboru w panelu; bez adresów 169.254 (karta bez sieci).
 std::vector<std::string> local_addresses() {
     std::vector<std::string> out{"127.0.0.1"};
-    boost::asio::io_context io;
-    boost::asio::ip::tcp::resolver resolver(io);
     boost::system::error_code ec;
     const std::string name = boost::asio::ip::host_name(ec);
-    if (ec) {
+    addrinfo hints{};
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    addrinfo* list = nullptr;
+    if (ec || getaddrinfo(name.c_str(), nullptr, &hints, &list) != 0) {
         return out;
     }
-    for (const auto& r : resolver.resolve(boost::asio::ip::tcp::v4(), name, "", ec)) {
-        std::string a = r.endpoint().address().to_string();
-        if (!a.starts_with("169.254.") && std::ranges::find(out, a) == out.end() && out.size() < 32) {
+    const std::unique_ptr<addrinfo, decltype(&freeaddrinfo)> owner(list, freeaddrinfo);
+    for (const addrinfo* i = list; i != nullptr && out.size() < 32; i = i->ai_next) {
+        const auto* v4 = reinterpret_cast<const sockaddr_in*>(i->ai_addr);
+        std::string a = boost::asio::ip::address_v4(ntohl(v4->sin_addr.s_addr)).to_string();
+        if (!a.starts_with("169.254.") && std::ranges::find(out, a) == out.end()) {
             out.push_back(std::move(a));
         }
     }
