@@ -175,7 +175,8 @@ TEST_CASE("6b-11b: emulatory z serwera, gra z ROM-u z przygotowaniem na serwerze
     auto played = c.actions.play(*v, play);
     REQUIRE_OK(played);
     CHECK(played->ended_at - played->started_at >= 500);
-    CHECK(stages.back() == "Gra uruchomiona");
+    CHECK(std::ranges::contains(stages, "Gra uruchomiona"));
+    CHECK(stages.back() == "Wysyłanie zapisów gry");  // 6c-2
     CHECK(fs::exists(root / "cores/nightly/snes9x_libretro.dll"));
     // Znacznik programu testowego = pierwszy argument (`-f`) w katalogu emulatora.
     const std::string args = read_file(root / "emulators/retroarch/nightly/-f");
