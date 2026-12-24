@@ -67,6 +67,7 @@ FocusScope {
     function pickRef(ref) {
         var next = Object.assign({}, picked)
         next[pickedKey] = ref
+        if (!art.animated || ref === "") delete next[art.kind + (art.animated ? "" : "+")]  // ostatni wybór wygrywa
         picked = next
         page.chosen(art.kind, art.animated, ref)
     }

@@ -259,6 +259,38 @@ TEST_CASE("7-6: wybor gracza trafia na serwer, a przywrocenie domyslnej go usuwa
     CHECK(run(other).empty());
 }
 
+TEST_CASE("7-30: ostatni wybor wygrywa, domyslna usuwa oba", "[fast][client][media]") {
+    Rig r;
+    auto db = r.client("a.sqlite");
+    auto other = r.client("b.sqlite");
+    using P = api::ArtProvider;
+    const api::ArtChoice still{"gog:1", api::MediaKind::hero, false, P::steamgriddb, "hero/a.png", true};
+    const api::ArtChoice moving{"gog:1", api::MediaKind::hero, true, P::steamgriddb, "hero/b.png", true};
+    const auto refs = [&] {
+        auto sync = r.sync(other, false);
+        REQUIRE_OK(sync.begin());
+        std::vector<std::string> out;
+        const auto mine = app::ArtSync::own(db).value();
+        CHECK(mine == app::ArtSync::own(other).value());  // drugie urządzenie widzi to samo
+        for (const auto& o : mine) {
+            out.push_back(o.ref);
+        }
+        std::ranges::sort(out);
+        return out;
+    };
+    REQUIRE_OK(app::ArtSync::choose(r.session, db, still));
+    REQUIRE_OK(app::ArtSync::choose(r.session, db, moving));
+    CHECK(refs() == std::vector<std::string>{"hero/a.png", "hero/b.png"});  // nieruchoma czeka pod animacją
+    REQUIRE_OK(app::ArtSync::choose(r.session, db, still));
+    CHECK(refs() == std::vector<std::string>{"hero/a.png"});
+    for (const bool filter : {false, true}) {
+        REQUIRE_OK(app::ArtSync::choose(r.session, db, moving));
+        REQUIRE_OK(app::ArtSync::choose(r.session, db,
+                                        {"gog:1", api::MediaKind::hero, filter, std::nullopt, {}, true}));
+        CHECK(refs().empty());
+    }
+}
+
 TEST_CASE("7-12: do animacji ida tylko reczne wybory", "[fast][client][media]") {
     Rig r;
     auto db = r.client("a.sqlite");

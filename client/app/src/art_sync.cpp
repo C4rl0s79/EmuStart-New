@@ -72,8 +72,14 @@ bool replaces_store(std::string_view target, MediaKind kind) {
 }
 
 ClientResult<void> ArtSync::choose(Session& session, db::Database& db, const api::ArtChoice& choice) {
-    auto res = session.send(net::Request{http::verb::put, "/api/v1/me/art-choices",
-                                         api::to_json(api::ArtChoiceReport{{choice}}), std::nullopt});
+    api::ArtChoiceReport report{{choice}};
+    // Ostatni wybór wygrywa (7-30): nieruchoma usuwa animację, a „domyślna” oba wybory. Pod animacją
+    // nieruchoma zostaje.
+    if (!choice.animated || !choice.provider) {
+        report.items.push_back({choice.target, choice.kind, !choice.animated, std::nullopt, {}, true});
+    }
+    auto res = session.send(
+        net::Request{http::verb::put, "/api/v1/me/art-choices", api::to_json(report), std::nullopt});
     if (!res) {
         return std::unexpected(std::move(res.error()));
     }
@@ -81,7 +87,12 @@ ClientResult<void> ArtSync::choose(Session& session, db::Database& db, const api
         return fail(ClientErrc::protocol,
                     "zapis wyboru odrzucony (" + std::to_string(res->result_int()) + ")");
     }
-    return save_choice(db, choice, false);
+    for (const api::ArtChoice& c : report.items) {
+        if (auto r = save_choice(db, c, false); !r) {
+            return r;
+        }
+    }
+    return {};
 }
 
 ClientResult<void> ArtSync::pull() {

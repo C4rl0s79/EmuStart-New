@@ -520,15 +520,10 @@ void ClientCore::chooseArt(const QString& gameId, const QString& kind, bool anim
     art_chosen_ = true;
     publishLibrary(true);
     restartArt();
-    const auto own = app::ArtSync::own(*db_);
-    const bool moves = own && std::ranges::any_of(*own, [&](const app::ArtSync::Own& o) {
-                           return o.animated && o.kind == *k && o.target == utf8(gameId);
-                       });
-    emit jobFinished(
-        true, ref.isEmpty() || !moves ? QString()
-              : animated ? QStringLiteral("Wybór zapisany. Animacja zagra w bibliotece, gdy się przygotuje.")
-                         : QStringLiteral("Wybór zapisany. Dalej gra wybrana animacja: usuniesz ją przy "
-                                          "filtrze „Animowane” przyciskiem „Przywróć domyślną”."));
+    emit jobFinished(true,
+                     animated && !ref.isEmpty()
+                         ? QStringLiteral("Wybór zapisany. Animacja zagra w bibliotece, gdy się przygotuje.")
+                         : QString());
 }
 
 void ClientCore::setSetting(const QString& key, const QString& value) {
