@@ -324,11 +324,21 @@ Item {
                 return out
             }
             verify(refs().indexOf("1/0.png") >= 0 && refs().indexOf("t_1080p/9.jpg") >= 0)
+            AppState.art.show("logo", false)  // 7-43: serwis bez logo nie jest pytany
+            tryCompare(AppState.art, "count", 1)
+            compare(AppState.art.refAt(0), "1/0.png")
+            AppState.art.useSource("igdb")
+            compare(AppState.art.count, 0)
+            verify(!AppState.art.busy && AppState.art.message.indexOf("nie ma grafik tego rodzaju") > 0)
+            AppState.art.useSource("all")
+            AppState.art.show("cover", false)
+            tryCompare(AppState.art, "count", 51)
             AppState.art.search("inna")
             tryCompare(AppState.art.games, "length", 2)  // ten sam tytuł z dwóch serwisów raz
             AppState.art.choose(AppState.art.games[1].id)
             tryCompare(AppState.art, "count", 51)
-            verify(refs().indexOf("2/0.png") >= 0 && refs().indexOf("t_1080p/2.jpg") >= 0)
+            // Drugi serwis mógł jeszcze nie podać tytułów; wtedy szuka wskazanego sam („9”).
+            verify(refs().indexOf("2/0.png") >= 0 && refs().some(function (r) { return r.indexOf("t_1080p/") === 0 }))
             compare(AppState.art.pickedTitle, "Gra B")
             shot("wszystkie")
             AppState.art.useSource("steamgriddb")

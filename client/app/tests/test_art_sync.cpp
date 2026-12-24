@@ -37,6 +37,7 @@ struct Rig {
     std::optional<app::ArtFail> fail;
     bool second_provider = false;  // zna obie gry, nie zna limitów
     bool second_slow = false;      // ma te same grafiki co pierwszy, ale z odstępem
+    bool second_empty = false;     // nie ma żadnego z szukanych rodzajów
 
     Rig() {
         es::db::Database sdb = open_server_db(f);
@@ -87,6 +88,9 @@ struct Rig {
                     ++identified;
                     return std::expected<std::optional<std::string>, app::ArtFail>(std::nullopt);
                 };
+                if (second_empty) {
+                    other.kinds.clear();
+                }
                 if (second_slow) {
                     other.interval = std::chrono::milliseconds(1);
                     other.extra = true;
@@ -323,6 +327,17 @@ TEST_CASE("7-37: wolny serwis pytany po szybkich", "[fast][client][media]") {
     CHECK(db.query_text("SELECT group_concat(DISTINCT provider) FROM art_choice").value() == "steamgriddb");
     CHECK(db.query_text("SELECT count(DISTINCT provider) FROM art_search").value() ==
           "2");  // o brakujące pyta też wolny
+}
+
+TEST_CASE("7-43: serwis bez szukanych rodzajow nie jest pytany", "[fast][client][media]") {
+    Rig r;
+    auto db = r.client("a.sqlite");
+    r.second_provider = r.second_empty = true;
+    auto sync = r.sync(db);
+    REQUIRE(sync.begin().value());
+    CHECK(drain(sync).done);
+    CHECK(r.identified == 2);  // tylko drugi serwis, raz na grę
+    CHECK(db.query_text("SELECT group_concat(DISTINCT provider) FROM art_search").value() == "steamgriddb");
 }
 
 TEST_CASE("7-5: reczny wybor wygrywa z automatycznym", "[fast][client][media]") {

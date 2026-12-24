@@ -358,11 +358,11 @@ void ArtBrowser::open(const QString& gameId, const QString& title, int year) {
     load();
 }
 
-std::vector<const app::ArtProviderClient*> ArtBrowser::active() const {
+std::vector<const app::ArtProviderClient*> ArtBrowser::active(bool any) const {
     std::vector<const app::ArtProviderClient*> out;
     if (backend_) {
         for (const app::ArtProviderClient& p : backend_->providers) {
-            if (!only_ || *only_ == p.provider) {
+            if ((!only_ || *only_ == p.provider) && (any || p.offers(kind_, animated_))) {
                 out.push_back(&p);
             }
         }
@@ -404,7 +404,9 @@ void ArtBrowser::start(api::ArtProvider provider) {
 }
 
 void ArtBrowser::settle() {
-    if (!busy() && items_.empty() && message_.isEmpty()) {
+    if (feeds_.empty()) {
+        message_ = QStringLiteral("Ten serwis nie ma grafik tego rodzaju.");
+    } else if (!busy() && items_.empty() && message_.isEmpty()) {
         const bool known = std::ranges::any_of(feeds_, [&](const Feed& f) {
             const auto it = picks_.find(f.provider);
             return it != picks_.end() && !it->second.id.empty();
@@ -496,7 +498,7 @@ void ArtBrowser::show(const QString& kind, bool animated) {
     kind_ = *k;
     animated_ = animated;
     restart();
-    if (active().empty()) {
+    if (active(true).empty()) {
         emit changed();
         return;
     }
@@ -649,7 +651,7 @@ void ArtBrowser::choose(const QString& id) {
     app::ArtSync::Matches changes;
     restart();
     kept_.clear();
-    for (const app::ArtProviderClient* p : active()) {
+    for (const app::ArtProviderClient* p : active(true)) {
         const auto own = it->ids.find(p->provider);
         if (own != it->ids.end()) {
             picks_[p->provider] = {own->second, label(it->name, it->year)};
