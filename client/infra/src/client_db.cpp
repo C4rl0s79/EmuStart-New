@@ -244,6 +244,7 @@ db::DbResult<void> LibraryCache::forget() {
           db::Sql("DELETE FROM collections"),
           db::Sql("DELETE FROM meta WHERE key IN ('art_rev', 'series_rev', 'collections_rev')"),
           db::Sql("DELETE FROM runtime_bindings"), db::Sql("DELETE FROM save_locations"),
+          db::Sql("DELETE FROM save_sync"),
           db::Sql("DELETE FROM settings WHERE key IN ('save_account', 'account.languages', "
                   "'account.regions') OR key LIKE 'offline_game:%'")}) {
         if (auto r = db_->execute(sql); !r) {

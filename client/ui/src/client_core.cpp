@@ -1890,7 +1890,12 @@ void ClientCore::syncSaves() {
         shown = true;
         emit jobProgress(QString::fromUtf8(text.c_str()), 0, 0, QStringLiteral("items"), true);
     });
-    if (shown) {
+    if (sent && sent->left > 0) {
+        emit jobFinished(false,
+                         QStringLiteral("Zapisy %1 gier zostały tylko na tym komputerze. Szczegóły pokażę "
+                                        "przy uruchomieniu gry.")
+                             .arg(sent->left));
+    } else if (shown) {
         emit jobFinished(sent.has_value(), sent
                                                ? QStringLiteral("Zapisy gier są na serwerze.")
                                                : QStringLiteral("Zapisy gier wyślę po powrocie połączenia."));
