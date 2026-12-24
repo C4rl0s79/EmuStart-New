@@ -208,6 +208,7 @@ FocusScope {
                 required property string system
                 required property string cover
                 required property string gameId
+                required property bool group
                 height: flow.height
                 coverHeight: flow.height * 0.68
                 width: coverHeight * 0.75
@@ -222,6 +223,7 @@ FocusScope {
                     gameId: slot.gameId
                     still: flow.moving
                     textSize: 30 * page.u
+                    named: slot.group
                     badge: AppState.library.filter.startsWith("grp:")
                     focused: slot.PathView.isCurrentItem && flow.activeFocus
                 }

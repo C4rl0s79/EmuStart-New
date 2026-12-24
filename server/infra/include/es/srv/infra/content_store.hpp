@@ -335,6 +335,9 @@ public:
     // serwowane.
     [[nodiscard]] ContentResult<void> mark_root_file_changed(domain::Id file_object);
     // ------------------------------------------------------------------ weryfikacja w tle (5b-4a)
+    // Po nagłym wyłączeniu: chunki z ostatnich `window_ms` pracy mogły nie dotrzeć na nośnik, więc idą do
+    // weryfikacji jako pierwsze. Wynik: ile.
+    [[nodiscard]] ContentResult<int> recheck_last_gog_chunks(std::int64_t window_ms);
     // Chunki `gog_chunk` z `verified_at` pustym albo `< before`, najpierw nigdy niesprawdzone, potem
     // najstarsze; najwyżej `limit` plików i (poza pierwszym) `max_bytes` bajtów, posortowane po nazwie pliku.
     [[nodiscard]] ContentResult<std::vector<GogVerifyItem>> gog_verify_batch(domain::UnixMs before,

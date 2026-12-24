@@ -1,6 +1,7 @@
 #include "es/srv/main/server.hpp"
 
 #include "es/api/job_text.hpp"
+#include "es/common/diag.hpp"
 #include "es/common/error_text.hpp"
 #include "es/common/path.hpp"
 #include "es/common/version.hpp"
@@ -42,6 +43,7 @@
 #include "es/srv/infra/cert_store.hpp"
 #include "es/srv/infra/content_store.hpp"
 #include "es/srv/infra/db_backup.hpp"
+#include "es/srv/infra/db_recovery.hpp"
 #include "es/srv/infra/game_store.hpp"
 #include "es/srv/infra/job_store.hpp"
 #include "es/srv/infra/library_store.hpp"
@@ -125,6 +127,8 @@ bool queue_now(infra::JobStore& jobs, api::ServerJobKind kind, std::int64_t at) 
 }
 
 constexpr std::string_view kRomRulesKey = "roms.rules_rev";
+// Chunki GOG są zapisywane bez czekania na nośnik; system oddaje je w sekundy, reszta to zapas.
+constexpr std::int64_t kUnsafeWindowMs = 10LL * 60 * 1000;
 constexpr std::int64_t kGcIntervalMs = 24LL * 60 * 60 * 1000;
 constexpr std::ptrdiff_t kConcurrentHashes = 2;
 constexpr int kRomRequestPriority = 100;  // klient czeka na grę
@@ -277,6 +281,7 @@ void serve_panel(http::EventHub& hub, admin_ipc::EventsChannel& channel,
 
 // Kolejność pól = kolejność budowy (zależności) i odwrotna kolejność niszczenia.
 struct Server::Impl {
+    infra::RunMarker marker;  // pierwszy: znika dopiero po zamknięciu bazy
     std::function<std::int64_t()> now;
     infra::Database db;
     infra::SecretStore secrets;
@@ -326,6 +331,7 @@ struct Server::Impl {
     std::unique_ptr<http::AdminDispatcher> admin_dispatcher;
     std::unique_ptr<admin_ipc::PipeServer> pipe;
 
+    std::atomic<bool> unsaved{false};  // zmiana z klienta albo panelu czeka na zapis na nośnik
     milliseconds job_tick;
     std::atomic<std::uint64_t> job_steps{0};
     std::mutex wake_mu;
@@ -377,6 +383,7 @@ struct Server::Impl {
                 std::cerr << "es-server: sprzątanie tokenów nie powiodło się\n";
             }
         };
+        o.changed = [this] { unsaved = true; };
         return o;
     }
 
@@ -457,9 +464,10 @@ struct Server::Impl {
         return {};
     }
 
-    Impl(const ServerConfig& cfg, const ServerOptions& opt, infra::Database database, infra::SecretStore sec,
-         infra::TlsMaterial material, std::string id)
-        : now(opt.now ? opt.now : std::function<std::int64_t()>(system_now)),
+    Impl(infra::RunMarker run_marker, const ServerConfig& cfg, const ServerOptions& opt,
+         infra::Database database, infra::SecretStore sec, infra::TlsMaterial material, std::string id)
+        : marker(std::move(run_marker)),
+          now(opt.now ? opt.now : std::function<std::int64_t()>(system_now)),
           db(std::move(database)),
           secrets(std::move(sec)),
           tls(std::move(material)),
@@ -884,18 +892,6 @@ std::streamoff stream_size(const std::filesystem::path& file) {
     return in ? static_cast<std::streamoff>(in.tellg()) : -1;
 }
 
-// Zawartość pliku z pamięci systemu na nośnik.
-bool flush_file(const std::filesystem::path& file) {
-    HANDLE h = CreateFileW(file.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
-                           FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (h == INVALID_HANDLE_VALUE) {
-        return false;
-    }
-    const BOOL ok = FlushFileBuffers(h);
-    CloseHandle(h);
-    return ok != FALSE;
-}
-
 // 5d-23: baza w `db_dir` (osobna macierz). Pierwszy start z `db_dir`: baza z `data_dir` przenoszona — kopie
 // pod nazwą tymczasową, sprawdzenie rozmiaru, zapis na nośnik, zmiana nazw, dopiero potem usunięcie starych
 // (inny wolumin: bez zwykłego `rename`). `server.sqlite` w nowym miejscu znaczy „komplet”, więc dostaje nazwę
@@ -929,7 +925,7 @@ std::expected<std::filesystem::path, std::string> database_file(const ServerConf
             continue;
         }
         std::filesystem::copy_file(from, tmp, std::filesystem::copy_options::overwrite_existing, ec);
-        if (ec || stream_size(tmp) != stream_size(from) || !flush_file(tmp)) {
+        if (ec || stream_size(tmp) != stream_size(from) || !infra::flush_file(tmp)) {
             std::filesystem::remove(tmp, ec);
             return std::unexpected("przeniesienie bazy: kopia " + common::utf8_of(from) + " nieudana");
         }
@@ -959,6 +955,70 @@ std::uint64_t size_of(const std::filesystem::path& file) {
                : (std::uint64_t{d.nFileSizeHigh} << 32U) | d.nFileSizeLow;
 }
 
+// Plik bazy i dziennik po kolei do pamięci systemu.
+void read_through(const std::filesystem::path& file, std::atomic<std::uint64_t>& done) {
+    std::vector<char> buf(std::size_t{4} << 20U);
+    for (const auto& f : {file, std::filesystem::path(file.native() + L"-wal")}) {
+        std::ifstream in(f, std::ios::binary);
+        while (in.read(buf.data(), static_cast<std::streamsize>(buf.size())) || in.gcount() > 0) {
+            done += static_cast<std::uint64_t>(in.gcount());
+        }
+    }
+}
+
+// 7-23: po nagłym wyłączeniu baza jest sprawdzana, a uszkodzona wraca z kopii — tylko za zgodą użytkownika.
+std::expected<void, std::string> recover_database(const infra::BackupSource& source,
+                                                  const ServerOptions& options, bool unclean) {
+    const std::filesystem::path& file = source.db_file;
+    if (auto r = infra::finish_restore(file); !r) {
+        return r;
+    }
+    std::error_code ec;
+    if (!std::filesystem::exists(file, ec)) {
+        return {};
+    }
+    std::expected<std::optional<std::string>, std::string> damage;
+    if (unclean) {
+        std::cerr << "es-server: poprzednio serwer został nagle wyłączony, sprawdzam bazę danych — czekaj\n";
+        std::atomic<std::uint64_t> done{0};
+        std::atomic<bool> read{false};
+        const std::uint64_t whole = size_of(file) + size_of(std::filesystem::path(file.native() + L"-wal"));
+        const StartProgress progress([&done, &read, whole] {
+            return read ? StepState{"sprawdzanie bazy"} : StepState{"wczytywanie bazy", done, whole};
+        });
+        read_through(file, done);
+        read = true;
+        damage = infra::database_damage(file, true);
+    } else {
+        damage = infra::database_damage(file, false);
+    }
+    if (!damage) {
+        return std::unexpected("sprawdzenie bazy: " + damage.error());
+    }
+    if (!*damage) {
+        if (unclean) {
+            std::cerr << "es-server: baza danych jest sprawna\n";
+        }
+        return {};
+    }
+    std::cerr << "es-server: baza danych jest uszkodzona: " << **damage << '\n';
+    std::optional<std::string> name;
+    {
+        const StartProgress progress([] { return StepState{"szukanie sprawnej kopii bazy"}; });
+        name = infra::stage_backup(source.local_dir, file);
+    }
+    if (!name) {
+        return std::unexpected("baza danych jest uszkodzona, a w " + common::utf8_of(source.local_dir) +
+                               " nie ma sprawnej kopii");
+    }
+    if (!options.confirm_restore ||
+        !options.confirm_restore({**damage, *name, infra::backup_time(*name).value_or(0)})) {
+        infra::drop_staged_backup(file);
+        return std::unexpected("baza danych jest uszkodzona; kopia " + *name + " nie została przywrócona");
+    }
+    return infra::restore_staged_backup(file);
+}
+
 void warm_database(infra::Database& db, const std::filesystem::path& file) {
     // Rozmiar przez strumień: `std::filesystem::file_size` daje fałszywy alarm analizatora clang-tidy w MSVC.
     std::ifstream probe(file, std::ios::binary | std::ios::ate);
@@ -974,13 +1034,7 @@ void warm_database(infra::Database& db, const std::filesystem::path& file) {
     progress.emplace([&done, &read, whole] {
         return read ? StepState{"przegląd tabel bazy"} : StepState{"wczytywanie bazy", done, whole};
     });
-    std::vector<char> buf(std::size_t{4} << 20U);
-    for (const auto& f : {file, std::filesystem::path(file.native() + L"-wal")}) {
-        std::ifstream in(f, std::ios::binary);
-        while (in.read(buf.data(), static_cast<std::streamsize>(buf.size())) || in.gcount() > 0) {
-            done += static_cast<std::uint64_t>(in.gcount());
-        }
-    }
+    read_through(file, done);
     read = true;
     // Przegląd tabel, które pobieranie GOG zapisuje przy każdej paczce (indeksy z losowym kluczem).
     for (const db::Sql& q : infra::kChunkWarmQueries) {
@@ -996,22 +1050,57 @@ void warm_database(infra::Database& db, const std::filesystem::path& file) {
                              static_cast<double>(ms) / 1000.0);
 }
 
-// Własne połączenie: `PASSIVE` nie blokuje zapisujących ani czytających.
-void checkpoint_loop(const std::stop_token& st, const std::filesystem::path& file, milliseconds every) {
-    auto db = infra::Database::open(file);
-    if (!db) {
-        std::cerr << "es-server: dziennik bazy w tle: " << db.error().message << '\n';
-        return;  // zostaje granica `wal_autocheckpoint`
+// Pomiar kroku, który na zajętym dysku potrafi trwać minuty.
+template <class F>
+auto timed(std::string_view what, F&& step) {
+    const auto t0 = common::diag::Clock::now();
+    auto r = std::forward<F>(step)();
+    if (const auto ms = common::diag::ms_since(t0); ms > 1000) {
+        common::diag::line("dysk bazy: " + std::string(what) + " " + std::to_string(ms) + " ms");
     }
+    return r;
+}
+
+// Własne połączenie: `PASSIVE` nie blokuje zapisujących ani czytających. Przy ciągłych zapisach nigdy nie
+// dogania końca, więc za duży dziennik opróżnia `TRUNCATE`: blokuje zapis tylko na dopisaną w tym czasie
+// resztę. Zmiany z klientów i panelu (`unsaved`) idą na nośnik w ok. sekundę, bez blokady bazy (7-23).
+void checkpoint_loop(const std::stop_token& st, const std::filesystem::path& file, milliseconds every,
+                     std::atomic<bool>& unsaved) {
+    constexpr std::uint64_t kLongJournal = std::uint64_t{256} << 20U;
+    const std::filesystem::path journal = file.native() + L"-wal";
+    std::optional<infra::Database> db;
     std::mutex mu;
     std::condition_variable_any cv;
     std::unique_lock lock(mu);
+    auto next = std::chrono::steady_clock::now() + every;
     while (!st.stop_requested()) {
-        std::ignore = cv.wait_for(lock, st, every, [] { return false; });
+        std::ignore = cv.wait_for(lock, st, std::min(every, milliseconds(1000)), [] { return false; });
         if (st.stop_requested()) {
             return;
         }
-        if (auto r = db->query_text("PRAGMA wal_checkpoint(PASSIVE)"); !r) {
+        if (unsaved.exchange(false) &&
+            !timed("zapis dziennika", [&] { return infra::flush_file(journal); })) {
+            std::cerr << "es-server: dziennik bazy: zapis na nośnik nie powiódł się\n";
+        }
+        if (std::chrono::steady_clock::now() < next) {
+            continue;
+        }
+        next = std::chrono::steady_clock::now() + every;
+        if (!db) {
+            auto opened = infra::Database::open(file);
+            if (!opened) {
+                std::cerr << "es-server: dziennik bazy w tle: " << opened.error().message << '\n';
+                continue;  // do następnej próby zostaje granica `wal_autocheckpoint`
+            }
+            db.emplace(std::move(*opened));
+        }
+        auto r =
+            timed("przenoszenie dziennika", [&] { return db->query_text("PRAGMA wal_checkpoint(PASSIVE)"); });
+        if (r && size_of(journal) > kLongJournal) {
+            r = timed("opróżnianie dziennika",
+                      [&] { return db->query_text("PRAGMA wal_checkpoint(TRUNCATE)"); });
+        }
+        if (!r) {
             std::cerr << "es-server: dziennik bazy w tle: " << r.error().message << '\n';
         }
     }
@@ -1031,11 +1120,19 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
     // podręczna 64 MiB (jak klient i ARCHITECTURE). Wcześniej `open` + `migrate`: tryb dziennika DELETE z
     // pełnym fsync, każda transakcja kilka zapisów na macierz HDD (log 2026-12-22: zapis rekordów 24 ms na
     // chunk).
+    auto marker = infra::RunMarker::acquire(cfg.data_dir);
+    if (!marker) {
+        return std::unexpected(marker.error());
+    }
     const auto db_file = database_file(cfg);
     if (!db_file) {
         return std::unexpected("baza: " + db_file.error());
     }
     const infra::BackupSource backup_source{*db_file, options.config_path, cfg.data_dir / "backup"};
+    if (auto r = recover_database(backup_source, options, marker->unclean()); !r) {
+        return std::unexpected(r.error());
+    }
+    marker->data_ok();
     // 6b-17: zmiana układu bazy tylko z kopią poprzedniego (starsza wersja serwera nowego nie otworzy).
     if (const auto version = infra::read_file_version(*db_file);
         version && *version && **version > 0 &&
@@ -1110,9 +1207,18 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
         }
     }
 
-    auto impl = std::make_unique<Impl>(cfg, options, std::move(*db), std::move(*secrets), std::move(*tls),
-                                       std::move(*id));
+    const bool unclean = marker->unclean();
+    auto impl = std::make_unique<Impl>(std::move(*marker), cfg, options, std::move(*db), std::move(*secrets),
+                                       std::move(*tls), std::move(*id));
     Impl* raw = impl.get();
+    if (unclean) {
+        const auto recheck = impl->content.recheck_last_gog_chunks(kUnsafeWindowMs);
+        if (!recheck || (*recheck > 0 && options.schedule_maintenance &&
+                         !queue_now(impl->jobs, api::ServerJobKind::gog_verify, impl->now()))) {
+            return std::unexpected("baza: ponowne sprawdzenie ostatnich plików gier");
+        }
+        std::cerr << "es-server: pliki gier do ponownego sprawdzenia: " << *recheck << '\n';
+    }
     auto server = http::TlsServer::start(raw->listen_options(cfg), *impl->dispatcher, *impl->hub);
     if (!server) {
         return std::unexpected("nasłuch: " + server.error());
@@ -1182,7 +1288,11 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
         auto pipe = admin_ipc::PipeServer::start(
             std::move(po), [raw](const admin_ipc::Request& req, const admin_ipc::LocalCaller& caller) {
                 const app::DbLock lock(raw->hub->db_mutex());
-                return raw->admin_dispatcher->handle(req, "local:" + caller.sid);
+                auto res = raw->admin_dispatcher->handle(req, "local:" + caller.sid);
+                if (req.method() != boost::beast::http::verb::get) {
+                    raw->unsaved = true;
+                }
+                return res;
             });
         if (!pipe) {
             impl->server->stop();
@@ -1192,8 +1302,8 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
     }
     impl->job_thread = std::jthread([raw](const std::stop_token& st) { raw->run_jobs(st); });
     impl->checkpoint_thread =
-        std::jthread([file = *db_file, every = options.checkpoint_every](const std::stop_token& st) {
-            checkpoint_loop(st, file, every);
+        std::jthread([raw, file = *db_file, every = options.checkpoint_every](const std::stop_token& st) {
+            checkpoint_loop(st, file, every, raw->unsaved);
         });
     return std::unique_ptr<Server>(new Server(std::move(impl)));
 }

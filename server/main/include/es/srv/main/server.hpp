@@ -19,6 +19,13 @@
 
 namespace es::srv::main {
 
+// Uszkodzona baza i najnowsza sprawna kopia, którą można ją zastąpić (7-23).
+struct RestoreOffer {
+    std::string damage;
+    std::string backup;     // nazwa pliku kopii
+    std::int64_t made = 0;  // ms UTC
+};
+
 struct ServerOptions {
     bool test_hashing = false;                           // Argon2 MINIMUM zamiast MODERATE (tylko testy)
     std::chrono::milliseconds job_tick{1'000};           // okres pętli zadań, gdy nic nie czeka
@@ -34,6 +41,8 @@ struct ServerOptions {
     std::function<std::uint32_t()> admin_console_session;
     // Ścieżka pliku `es-server.json` dla `POST /admin/server/reload` (pusta = przeładowanie niedostępne).
     std::filesystem::path config_path;
+    // Pytanie do użytkownika przy uszkodzonej bazie; puste albo `false` = serwer nie rusza i nic nie zmienia.
+    std::function<bool(const RestoreOffer&)> confirm_restore;
     // Wywoływane przy `POST /admin/server/restart` — `main.cpp` zamyka serwer i uruchamia ponownie.
     std::function<void()> on_restart_requested;
 };

@@ -389,6 +389,15 @@ TestCase {
             verify(badge.width <= tile.width)
         }
         if (Samples.shotDir() !== "") { wait(300); grabImage(win.contentItem).save(Samples.shotDir() + "/plakietka.png") }
+        verify(!findChild(tile, "groupName").visible)
+        // 7-23: kafelek grupy ma na okładce nazwę, najwyżej w dwóch wierszach, i liczbę gier.
+        tile.system = "12 gier"
+        tile.title = "Bardzo długa nazwa serii gier, która nie mieści się w dwóch wierszach"
+        tile.named = true
+        verify(findChild(tile, "groupName").visible)
+        compare(findChild(tile, "groupName").lineCount, 2)
+        verify(badge.width <= tile.width && badge.height < tile.height / 2)
+        if (Samples.shotDir() !== "") { wait(300); grabImage(win.contentItem).save(Samples.shotDir() + "/nazwa_serii.png") }
         tile.badge = false
         verify(!badge.visible)
     }
@@ -717,6 +726,8 @@ TestCase {
         lib.search = "kraina"  // nazwa grupy pokazuje całą grupę
         compare(lib.count, 1)
         compare(lib.get(0).system, "30 gier")
+        page.grid.forceLayout()
+        verify(page.grid.itemAtIndex(0).children[0].named)  // 7-23
         lib.search = "GOG 0"  // tytuł gry: tylko grupy z trafieniem; jedyna podgrupa otwiera się od razu
         compare(lib.count, 1)
         compare(lib.get(0).title, "Saga Lasu")
@@ -727,6 +738,7 @@ TestCase {
         page.grid.forceLayout()
         var tile = page.grid.itemAtIndex(0).children[0]
         verify(tile.badge)  // 7-22: platforma na kafelku serii
+        verify(!tile.named)
         compare(tile.system, "GOG")
         verify(findChild(page, "crumbs").visible)
         compare(lib.facet("genre").length, 1)  // filtry liczą tylko gry tej serii

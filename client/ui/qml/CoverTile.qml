@@ -11,6 +11,7 @@ Rectangle {
     property string gameId      // animacja okładki (7-12); pusty = bez
     property bool still: false  // widok się przewija albo kafelek jest poza ekranem
     property bool focused: false
+    property bool named: false  // tytuł także na okładce (7-23: kafelek serii albo kolekcji)
     property bool badge: false  // platforma także na okładce (7-22: serie i kolekcje)
     property real textSize: 16
 
@@ -82,23 +83,44 @@ Rectangle {
         anchors.bottom: parent.bottom
         anchors.bottomMargin: tile.width * 0.05
         anchors.horizontalCenter: parent.horizontalCenter
-        width: Math.min(badgeText.implicitWidth + tile.textSize, tile.width * 0.92)
-        height: badgeText.implicitHeight + tile.textSize * 0.4
-        radius: height / 4
+        width: Math.min(Math.max(badgeText.implicitWidth, nameText.visible ? nameText.implicitWidth : 0) + tile.textSize, tile.width * 0.92)
+        height: badgeLines.height + tile.textSize * 0.4
+        radius: tile.textSize * 0.35
         color: Theme.background
         border.color: Theme.surfaceRaised
         border.width: 1
-        Text {
-            id: badgeText
+        Column {
+            id: badgeLines
             anchors.centerIn: parent
-            width: Math.min(implicitWidth, parent.width - tile.textSize * 0.6)
-            text: tile.system
-            elide: Text.ElideRight
-            color: Theme.text
-            font.family: Theme.bodyFont
-            font.pixelSize: tile.textSize * 0.8
-            font.bold: true
-            textFormat: Text.PlainText
+            width: parent.width - tile.textSize * 0.6
+            Text {
+                id: nameText
+                objectName: "groupName"
+                visible: tile.named
+                width: parent.width
+                text: tile.title
+                wrapMode: Text.WordWrap
+                maximumLineCount: 2
+                elide: Text.ElideRight
+                horizontalAlignment: Text.AlignHCenter
+                color: Theme.text
+                font.family: Theme.bodyFont
+                font.pixelSize: tile.textSize * 0.9
+                font.bold: true
+                textFormat: Text.PlainText
+            }
+            Text {
+                id: badgeText
+                width: parent.width
+                text: tile.system
+                elide: Text.ElideRight
+                horizontalAlignment: Text.AlignHCenter
+                color: tile.named ? Theme.textMuted : Theme.text
+                font.family: Theme.bodyFont
+                font.pixelSize: tile.textSize * 0.8
+                font.bold: !tile.named
+                textFormat: Text.PlainText
+            }
         }
     }
 

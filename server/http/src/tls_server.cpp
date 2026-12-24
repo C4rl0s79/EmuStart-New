@@ -314,6 +314,9 @@ struct TlsServer::Impl {
                                                         : std::string();
             std::optional<FileSlice> slice;  // plik i dzierżawa chunka żyją do końca wysyłki
             Response res = dispatch(req, context, slice);
+            if (options.changed && req.method() != bhttp::verb::get && res.result_int() < 300) {
+                options.changed();
+            }
             res.version(11);
             res.keep_alive(keep_alive);
             const std::int64_t handled = common::diag::ms_since(started);
@@ -323,7 +326,7 @@ struct TlsServer::Impl {
                     common::diag::line("http " + what + ": " + std::to_string(res.result_int()) +
                                        ", obsługa " + std::to_string(handled) + " ms, wysyłka " +
                                        common::diag::amount(bytes, common::diag::ms_since(sending)) +
-                                       (ok ? "" : ", przerwana"));
+                                       (ok ? "" : ", przerwana") + ", od " + context.peer_addr);
                 }
             };
             if (slice) {

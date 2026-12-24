@@ -288,6 +288,37 @@ std::expected<fs::path, std::string> make_backup(const BackupSource& source, std
     return out;
 }
 
+std::expected<void, std::string> extract_database(const fs::path& zip_file, const fs::path& out) {
+    const std::unique_ptr<archive, FreeRead> zip(archive_read_new());
+    archive_read_support_format_zip(zip.get());
+    if (archive_read_open_filename_w(zip.get(), zip_file.c_str(), kBuffer) != ARCHIVE_OK) {
+        return fail(archive_text(zip.get()));
+    }
+    archive_entry* entry = nullptr;
+    int rc = ARCHIVE_OK;
+    while ((rc = archive_read_next_header(zip.get(), &entry)) == ARCHIVE_OK) {
+        const char* name = archive_entry_pathname(entry);
+        if (name == nullptr || std::string_view(name) != "server.sqlite") {
+            continue;
+        }
+        std::ofstream file(out, std::ios::binary | std::ios::trunc);
+        std::vector<char> buf(kBuffer);
+        for (;;) {
+            const auto n = archive_read_data(zip.get(), buf.data(), buf.size());
+            if (n < 0) {
+                return fail(archive_text(zip.get()));
+            }
+            if (n == 0) {
+                break;
+            }
+            file.write(buf.data(), n);
+        }
+        file.close();
+        return file ? std::expected<void, std::string>{} : fail("nie można zapisać " + common::utf8_of(out));
+    }
+    return fail(rc == ARCHIVE_EOF ? "brak bazy w archiwum" : archive_text(zip.get()));
+}
+
 std::expected<void, std::string> deliver_backups(const fs::path& local_dir,
                                                  const std::optional<fs::path>& folder,
                                                  const std::stop_token& stop) {

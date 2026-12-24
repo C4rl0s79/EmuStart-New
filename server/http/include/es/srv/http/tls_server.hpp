@@ -57,6 +57,8 @@ struct TlsServerOptions {
     // Sprzątanie bazy (np. `AuthService::purge_expired`), wołane co `maintenance_period` pod `db_mutex`.
     std::function<void()> maintenance;
     std::chrono::milliseconds maintenance_period{60LL * 60 * 1000};
+    // Udane żądanie, które mogło zmienić bazę; wołane z wątków nasłuchu.
+    std::function<void()> changed;
 };
 
 class TlsServer {

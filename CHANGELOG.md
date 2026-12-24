@@ -16,7 +16,9 @@ Prośba użytkownika (2026-12-24): nazwa serii na jej kafelku i zabezpieczenie s
 - Uszkodzona baza: serwer pokazuje datę najnowszej sprawnej kopii i pyta, czy ją przywrócić; bez zgody nie rusza niczego i się zamyka.
   Uszkodzone pliki zostają obok pod inną nazwą. Zanik prądu w trakcie przywracania: następny start je kończy.
 - Zmiany z klientów i z panelu trafiają na nośnik w ok. sekundę (dotąd do 30 s), w osobnym wątku, bez czekania klientów.
-- Dziennik bazy przenosi do pliku wyłącznie wątek w tle; zapis pod blokadą bazy już tego nie robi (zajęty dysk zatrzymywał wszystkich).
+- Dziennik bazy powyżej 256 MB wątek w tle opróżnia do końca. Przy ciągłych zapisach rósł dotąd do 1 GB, a wtedy przenosił go
+  zapis pod blokadą bazy i czekali wszyscy. Granica 1 GB zostaje na wypadek awarii wątku.
+- Diagnostyka: zapis dziennika na nośnik dłuższy niż sekunda trafia do pliku diagnostyki.
 - Pliki gier GOG zapisane w ostatnich 10 minutach przed nagłym wyłączeniem są sprawdzane w pierwszej kolejności, uszkodzone pobierane ponownie.
 - Diagnostyka: przy zapytaniach HTTP adres pytającego (tylko w pliku diagnostyki, włączanym ręcznie).
 - Nie obejmuje: kopii szukanych poza folderem lokalnym serwera, wstrzymywania innych zadań na zajętym dysku (robi to już

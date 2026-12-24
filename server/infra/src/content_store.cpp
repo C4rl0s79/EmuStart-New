@@ -1637,6 +1637,19 @@ ContentResult<std::vector<GogVerifyItem>> ContentStore::gog_verify_batch(UnixMs 
     return query().transform_error(from_db);
 }
 
+ContentResult<int> ContentStore::recheck_last_gog_chunks(std::int64_t window_ms) {
+    const auto mark = [&]() -> DbResult<int> {
+        auto s = db_->prepare(
+            "UPDATE chunks SET verified_at = NULL WHERE loc_kind = 'gog_chunk' AND verified_at >= "
+            "(SELECT max(verified_at) FROM chunks WHERE loc_kind = 'gog_chunk') - ?1");
+        ES_TRY(s);
+        ES_TRY(s->bind_int(1, window_ms));
+        ES_TRY(run(s));
+        return db_->changes();
+    };
+    return mark().transform_error(from_db);
+}
+
 ContentResult<void> ContentStore::mark_verified(std::span<const Digest> chunks, UnixMs now) {
     const auto mark = [&]() -> DbResult<void> {
         auto tx = db_->begin();

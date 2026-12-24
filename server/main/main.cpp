@@ -15,6 +15,7 @@
 #include <chrono>
 #include <csignal>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iostream>
 #include <mutex>
@@ -152,6 +153,30 @@ void qt_log_handler(QtMsgType type, const QMessageLogContext& /*ctx*/, const QSt
 }
 #endif
 
+// Okno zamiast samej konsoli: po błędzie startu konsola znika razem z komunikatem.
+[[maybe_unused]] bool ask(const std::string& text, bool question) {
+#ifdef _WIN32
+    return MessageBoxW(nullptr, es::common::path_of(text).c_str(), L"EmuStart Server",
+                       (question ? MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING : MB_OK | MB_ICONERROR) |
+                           MB_SETFOREGROUND) == IDYES;
+#else
+    (void)text;
+    (void)question;
+    return false;
+#endif
+}
+
+bool confirm_restore(const es::srv::main::RestoreOffer& offer) {
+    const std::chrono::sys_time<std::chrono::milliseconds> made{std::chrono::milliseconds(offer.made)};
+    const auto local = std::chrono::current_zone()->to_local(std::chrono::floor<std::chrono::minutes>(made));
+    return ask(std::format("Baza danych serwera jest uszkodzona, najpewniej po zaniku prądu.\n\n"
+                           "Przywrócić ostatnią sprawną kopię z {:%Y-%m-%d %H:%M}?\n\n"
+                           "Zmiany zrobione później przepadną. Uszkodzona baza zostanie zachowana obok pod "
+                           "inną nazwą. „Nie” zamyka serwer bez żadnych zmian.",
+                           local),
+               true);
+}
+
 int usage() {
     std::cerr
         << "użycie: es-server [--config <plik es-server.json>] [--pipe <nazwa>] [--headless] | --version\n";
@@ -219,9 +244,20 @@ int run(const std::vector<std::filesystem::path>& args) {
 #endif
     };
 
+    bool window = !headless;  // pytania i błędy startu w oknie tylko przy uruchomieniu przez użytkownika
+#ifdef _WIN32
+    DWORD mode = 0;
+    window = window && GetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE), &mode) != 0;
+#endif
+    if (window) {
+        opts.confirm_restore = confirm_restore;
+    }
     auto server = es::srv::main::Server::start(*cfg, opts);
     if (!server) {
         std::cerr << "es-server: start: " << server.error() << '\n';
+        if (window) {
+            ask("Serwer nie wystartował: " + server.error(), false);
+        }
         return 1;
     }
     {
