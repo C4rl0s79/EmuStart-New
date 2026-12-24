@@ -9,7 +9,7 @@ Item {
     property string picture
     property string logo
     property bool focused: false
-    readonly property real corner: height * 0.07
+    readonly property real corner: software ? 0 : height * 0.07
     readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
 
     Accessible.role: Accessible.ListItem
