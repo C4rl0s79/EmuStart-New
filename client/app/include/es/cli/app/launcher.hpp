@@ -96,7 +96,8 @@ private:
     [[nodiscard]] ClientResult<PlayResult> run(const std::string& game_id, const std::filesystem::path& exe,
                                                const std::vector<std::wstring>& args,
                                                const std::filesystem::path& cwd,
-                                               GameShortcuts* shortcuts = nullptr);
+                                               GameShortcuts* shortcuts = nullptr,
+                                               const infra::EnvVars& env = {});
 
     Session* session_;
     PackageInstaller* installer_;

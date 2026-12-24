@@ -8,6 +8,7 @@
 #include <array>
 #include <cstddef>
 #include <cwctype>
+#include <map>
 #include <system_error>
 #include <utility>
 
@@ -66,9 +67,40 @@ std::wstring quote_argv(const std::vector<std::wstring>& args) {
     return out;
 }
 
+namespace {
+
+// Środowisko klienta z dopisanymi zmiennymi, w postaci dla `CreateProcessW` (posortowane, podwójne zero).
+std::wstring environment_with(const EnvVars& extra) {
+    const auto less = [](const std::wstring& a, const std::wstring& b) {
+        return CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE) == CSTR_LESS_THAN;
+    };
+    std::map<std::wstring, std::wstring, decltype(less)> all(less);
+    wchar_t* const own = GetEnvironmentStringsW();
+    for (const wchar_t* p = own; p != nullptr && *p != L'\0'; p += wcslen(p) + 1) {
+        const std::wstring_view line(p);
+        const std::size_t eq = line.find(L'=', 1);  // „=C:=…” zaczyna się od znaku równości
+        if (eq != std::wstring_view::npos) {
+            all.insert_or_assign(std::wstring(line.substr(0, eq)), std::wstring(line.substr(eq + 1)));
+        }
+    }
+    if (own != nullptr) {
+        FreeEnvironmentStringsW(own);
+    }
+    for (const auto& [name, value] : extra) {
+        all.insert_or_assign(name, value);
+    }
+    std::wstring out;
+    for (const auto& [name, value] : all) {
+        out += name + L'=' + value + L'\0';
+    }
+    return out + L'\0';
+}
+
+}  // namespace
+
 FileResult<GameProcess> GameProcess::start(const std::filesystem::path& exe,
                                            const std::vector<std::wstring>& args,
-                                           const std::filesystem::path& cwd) {
+                                           const std::filesystem::path& cwd, const EnvVars& env) {
     HANDLE job = CreateJobObjectW(nullptr, nullptr);
     if (job == nullptr) {
         return win_fail("Job Object");
@@ -108,11 +140,13 @@ FileResult<GameProcess> GameProcess::start(const std::filesystem::path& exe,
         app = std::wstring(sys.data(), n) + L"\\cmd.exe";
         cmdline = L"cmd.exe " + *tail;
     }
+    std::wstring block = env.empty() ? std::wstring() : environment_with(env);
     STARTUPINFOW si{};
     si.cb = sizeof si;
     PROCESS_INFORMATION pi{};
     if (CreateProcessW(app.c_str(), cmdline.data(), nullptr, nullptr, FALSE,
-                       CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT, nullptr, cwd.c_str(), &si, &pi) == 0) {
+                       CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT, env.empty() ? nullptr : block.data(),
+                       cwd.c_str(), &si, &pi) == 0) {
         if (GetLastError() == ERROR_ELEVATION_REQUIRED) {
             return start_elevated(exe, args, cwd);
         }

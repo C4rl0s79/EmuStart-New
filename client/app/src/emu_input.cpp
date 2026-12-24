@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <format>
 #include <map>
 #include <set>
 #include <span>
@@ -25,7 +26,7 @@ namespace {
 
 using Pair = std::pair<std::string_view, std::string_view>;
 
-// PCSX2 i DuckStation: te same nazwy przycisków pada i źródła XInput.
+// PCSX2 i DuckStation: te same nazwy przycisków pada i źródła XInput; SDL: `pad_binding`.
 constexpr std::array<Pair, 26> kPadButtons{{{"Up", "DPadUp"},
                                             {"Down", "DPadDown"},
                                             {"Left", "DPadLeft"},
@@ -86,9 +87,8 @@ constexpr std::array<Pair, 7> kDolphinHotkeys{
      {"General/Take Screenshot", "F9"},
      {"Emulation Speed/Disable Emulation Speed Limit", "TAB"}}};
 
-// Profil pada GameCube z paczki Dolphina (`Sys/Profiles/GCPad`), urządzenie XInput.
-constexpr std::array<Pair, 26> kDolphinPad{{{"Device", "XInput/0/Gamepad"},
-                                            {"Buttons/A", "`Button A`"},
+// Profil pada GameCube z paczki Dolphina (`Sys/Profiles/GCPad`), ten sam dla XInput i SDL; `Device` osobno.
+constexpr std::array<Pair, 25> kDolphinPad{{{"Buttons/A", "`Button A`"},
                                             {"Buttons/B", "`Button B`"},
                                             {"Buttons/X", "`Button X`"},
                                             {"Buttons/Y", "`Button Y`"},
@@ -252,12 +252,25 @@ std::vector<std::string> dolphin_alternatives(std::string_view raw) {
     return out;
 }
 
-std::expected<void, std::string> prepare_dolphin(const fs::path& emu_dir) {
+std::string dolphin_device(const infra::GamePad& pad) {
+    return pad.xinput ? "XInput/" + std::to_string(pad.slot) + "/Gamepad" : "SDL/0/" + pad.name;
+}
+
+std::expected<void, std::string> prepare_dolphin(const fs::path& emu_dir, const infra::GamePad& player) {
     const fs::path config = emu_dir / "User" / "Config";
     std::error_code ec;
     fs::create_directories(config, ec);
-    if (const fs::path pad = config / "GCPadNew.ini"; !fs::exists(pad, ec)) {
-        IniValues values;
+    const fs::path pad = config / "GCPadNew.ini";
+    const auto bound = read_ini_section(pad, "GCPad1");
+    const auto bound_to = bound.find("Device");
+    const bool ours = bound_to != bound.end() &&
+                      (bound_to->second.starts_with("XInput/") || bound_to->second.starts_with("SDL/")) &&
+                      std::ranges::all_of(kDolphinPad, [&](const Pair& p) {
+                          const auto it = bound.find(std::string(p.first));
+                          return it != bound.end() && it->second == p.second;
+                      });
+    if (!fs::exists(pad, ec) || (ours && bound_to->second != dolphin_device(player))) {
+        IniValues values{{"GCPad1|Device", dolphin_device(player)}};
         for (const auto& [key, value] : kDolphinPad) {
             values["GCPad1|" + std::string(key)] = std::string(value);
         }
@@ -319,7 +332,20 @@ fs::path qt_ini(std::string_view family, const fs::path& emu_dir) {
     return family == "pcsx2" ? emu_dir / "inis" / "PCSX2.ini" : emu_dir / "settings.ini";
 }
 
-std::expected<void, std::string> prepare_qt(std::string_view family, const fs::path& emu_dir) {
+// Przycisk pada w ustawieniach PCSX2 i DuckStation. Pad SDL jest jedyny (`pad_environment`), więc ma numer 0.
+std::string pad_binding(std::string_view family, bool xinput, int slot, std::string_view button) {
+    static constexpr std::array<Pair, 4> kPcsx2Sdl{
+        {{"A", "FaceSouth"}, {"B", "FaceEast"}, {"X", "FaceWest"}, {"Y", "FaceNorth"}}};
+    if (!xinput && family == "pcsx2") {
+        if (const auto it = std::ranges::find(kPcsx2Sdl, button, &Pair::first); it != kPcsx2Sdl.end()) {
+            button = it->second;
+        }
+    }
+    return (xinput ? "XInput-" + std::to_string(slot) : std::string("SDL-0")) + "/" + std::string(button);
+}
+
+std::expected<void, std::string> prepare_qt(std::string_view family, const fs::path& emu_dir,
+                                            const infra::GamePad& player) {
     const fs::path file = qt_ini(family, emu_dir);
     const auto empty_in = [](const std::map<std::string, std::string>& section, std::string_view key) {
         const auto it = section.find(std::string(key));
@@ -335,14 +361,23 @@ std::expected<void, std::string> prepare_qt(std::string_view family, const fs::p
     }
     // Pad w całości albo wcale: gracz, który przypisał choć jeden przycisk, ma swoje sterowanie.
     const auto pad = read_ini_section(file, "Pad1");
-    if (std::ranges::all_of(kPadButtons, [&](const Pair& p) { return empty_in(pad, p.first); })) {
+    const auto written_for = [&](bool xinput, int slot) {
+        return std::ranges::all_of(kPadButtons, [&](const Pair& p) {
+            const auto it = pad.find(std::string(p.first));
+            return it != pad.end() && it->second == pad_binding(family, xinput, slot, p.second);
+        });
+    };
+    const bool ours = written_for(false, 0) || written_for(true, 0) || written_for(true, 1) ||
+                      written_for(true, 2) || written_for(true, 3);
+    const bool none = std::ranges::all_of(kPadButtons, [&](const Pair& p) { return empty_in(pad, p.first); });
+    if (none || (ours && !written_for(player.xinput, player.slot))) {
         changes["Pad1|Type"] = family == "pcsx2" ? "DualShock2" : "AnalogController";
         for (const auto& [key, value] : kPadButtons) {
-            changes["Pad1|" + std::string(key)] = "XInput-0/" + std::string(value);
+            changes["Pad1|" + std::string(key)] = pad_binding(family, player.xinput, player.slot, value);
         }
-        // Samo XInput: przez SDL odbiorniki USB pokazują oprócz pada swoje dodatkowe urządzenia.
-        changes["InputSources|XInput"] = "true";
-        changes["InputSources|SDL"] = "false";
+        // Jedno źródło: przez oba naraz ten sam pad byłby w emulatorze dwa razy.
+        changes["InputSources|XInput"] = player.xinput ? "true" : "false";
+        changes["InputSources|SDL"] = player.xinput ? "false" : "true";
     }
     return changes.empty() ? std::expected<void, std::string>{} : write_ini_values(file, changes);
 }
@@ -402,17 +437,27 @@ std::expected<void, std::string> prepare_ppsspp(const fs::path& emu_dir) {
 
 }  // namespace
 
-std::expected<void, std::string> prepare_emu_input(std::string_view family, const fs::path& emu_dir) {
+std::expected<void, std::string> prepare_emu_input(std::string_view family, const fs::path& emu_dir,
+                                                   const infra::GamePad& pad) {
     if (family == "pcsx2" || family == "duckstation") {
-        return prepare_qt(family, emu_dir);
+        return prepare_qt(family, emu_dir, pad);
     }
     if (family == "dolphin") {
-        return prepare_dolphin(emu_dir);
+        return prepare_dolphin(emu_dir, pad);
     }
     if (family == "ppsspp") {
         return prepare_ppsspp(emu_dir);
     }
     return {};
+}
+
+infra::EnvVars pad_environment(std::string_view family, const infra::GamePad& pad) {
+    if (pad.xinput || (family != "pcsx2" && family != "duckstation" && family != "dolphin")) {
+        return {};
+    }
+    // shortcut: dwa pady tego samego modelu przechodzą oba; rozróżnia je dopiero krok 2 (kolejność graczy).
+    return {{L"SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT",
+             std::format(L"0x{:04x}/0x{:04x}", pad.vendor, pad.product)}};
 }
 
 EmuKeys emu_keys(std::string_view family, const fs::path& emu_dir) {
@@ -560,7 +605,7 @@ void GameShortcuts::act(GameMenuAction action, const std::vector<std::uint32_t>&
     menu_open_ = false;
     menu_->close();
     // Przycisk, którym gracz wybrał pozycję, nie może trafić do gry.
-    for (int i = 0; i < 100 && infra::xinput_buttons() != 0; ++i) {
+    for (int i = 0; i < 100 && infra::pad_buttons() != 0; ++i) {
         std::this_thread::sleep_for(15ms);
     }
     if (action == GameMenuAction::exit) {
@@ -587,7 +632,7 @@ void GameShortcuts::tick(infra::GameProcess& game) {
         }
         return;
     }
-    const std::uint16_t buttons = infra::xinput_buttons();
+    const std::uint16_t buttons = infra::pad_buttons();
     const auto shortcut = reader_.update(buttons, ShortcutReader::Clock::now());
     const bool home = shortcut == PadShortcut::menu;
     if (menu_open_) {

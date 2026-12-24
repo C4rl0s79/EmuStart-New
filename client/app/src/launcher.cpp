@@ -370,9 +370,9 @@ ClientResult<PlayResult> Launcher::play(const std::string& package_id, const std
 
 ClientResult<PlayResult> Launcher::run(const std::string& game_id, const fs::path& exe,
                                        const std::vector<std::wstring>& args, const fs::path& cwd,
-                                       GameShortcuts* shortcuts) {
+                                       GameShortcuts* shortcuts, const infra::EnvVars& env) {
     const std::int64_t started = now_ms();
-    auto game = infra::GameProcess::start(exe, args, cwd);
+    auto game = infra::GameProcess::start(exe, args, cwd, env);
     if (!game) {
         return fail(ClientErrc::disk, game.error());
     }
@@ -613,7 +613,7 @@ ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtim
         stage("Gra uruchomiona");
     }
     GameShortcuts shortcuts(emu_keys(spec->family, spec->working_dir), menu_);
-    auto played = run(runtime.game_id, spec->executable, args, spec->working_dir, &shortcuts);
+    auto played = run(runtime.game_id, spec->executable, args, spec->working_dir, &shortcuts, spec->env);
     // Nieudane przywrócenie zostaje w dzienniku i jest ponawiane przy następnym starcie.
     [[maybe_unused]] const auto restored = end_emu_session(root);
     if (retroarch) {
