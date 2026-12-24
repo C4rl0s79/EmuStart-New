@@ -5,6 +5,21 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-30 — ostatnio wybrana grafika wygrywa (zgłoszenie użytkownika 2026-12-24)
+
+Dotąd nieruchoma i animowana były osobnymi wyborami, a animowana zawsze zasłaniała nieruchomą. Po wybraniu nieruchomej trzeba było
+ręcznie usuwać animację pod innym filtrem. Zastępuje to zdanie „statyczna i animowana to osobne wybory” z 7-12.
+
+Zakres systemowy: wspólny zapis wyboru (`ArtSync::choose`), czyli okładki i tła wszystkich gier, na serwerze i na innych urządzeniach
+konta, a nie jeden ekran.
+
+- Wybór nieruchomej usuwa wybraną animację tej samej grafiki, w jednym zapisie na serwerze.
+- Wybór animowanej zasłania nieruchomą. Wcześniej wybrana nieruchoma zostaje pod spodem na czas przygotowania i przy wyłączonych
+  animacjach.
+- „Przywróć domyślną” usuwa oba wybory, niezależnie od filtra.
+- Znika komunikat o usuwaniu animacji.
+- Nie obejmuje: gier, które już mają oba wybory (2 na komputerze użytkownika); wystarczy wybrać grafikę jeszcze raz.
+
 ### Plan: 7-29 — animacje, których nie dało się otworzyć (zgłoszenie użytkownika 2026-12-24)
 
 Pomiar: dzienniki wskazują 11 różnych plików. Pięć to tła po ok. 600 klatek odrzucone 2026-12-23, przed zmianą limitów z 7-17. Sześć nie
