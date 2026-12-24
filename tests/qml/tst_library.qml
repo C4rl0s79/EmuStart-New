@@ -692,7 +692,7 @@ TestCase {
     function test_tv_hero_is_not_cropped() {
         AppState.tv = true
         tryVerify(function () { return screen().item.flow !== undefined })
-        win.width = 1920; win.height = 1080
+        win.width = 1920; win.height = Samples.shotDir() !== "" ? 1080 : 1400  // obraz zapasowy to 16:9: miejsce pod nim
         var page = screen().item
         tryVerify(function () { return !page.scrolling })
         page.settled = {title: "Gra", hero: Samples.shotDir() !== "" ? "file:///" + Samples.shotDir() + "/hero.png" : "qrc:/emustart/hall-backdrop.jpg"}
