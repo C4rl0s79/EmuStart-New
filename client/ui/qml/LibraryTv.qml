@@ -241,7 +241,7 @@ FocusScope {
                     picture: slot.wide ? slot.cover : ""
                     logo: slot.wide ? slot.logo : ""
                     bare: AppState.settings.seriesTv === "logo"
-                    focused: slot.PathView.isCurrentItem && flow.activeFocus
+                    focused: !bare && slot.PathView.isCurrentItem && flow.activeFocus  // samo logo: bez ramki, jak platformy
                 }
                 CoverTile {
                     visible: !slot.wide
