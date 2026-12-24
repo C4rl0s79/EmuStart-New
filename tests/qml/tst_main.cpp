@@ -13,6 +13,7 @@
 #include <QtQml/qqmlextensionplugin.h>
 #include <QtQuickTest/quicktest.h>
 
+#include <atomic>
 #include <string>
 #include <vector>
 
@@ -157,6 +158,47 @@ public:
             [this] { return fake_art(std::filesystem::path(art_dir_.path().toStdWString()) / "ruch"); });
         m->setChoices(own);
     }
+    // Serwis prosi o przerwę przy pierwszym pytaniu; `motionAsked` = ile razy go zapytano.
+    Q_INVOKABLE void motionRefused() {
+        auto* m = es::ui::AppState::instance()->motion();
+        m->setChoices({});
+        m->setBackend([this] {
+            auto b = fake_art(std::filesystem::path(art_dir_.path().toStdWString()) / "ruch-odmowa");
+            b.providers.resize(1);
+            b.providers.front().identify = [this](const es::cli::app::ArtGame&)
+                -> std::expected<std::optional<std::string>, es::cli::app::ArtFail> {
+                ++asked_;
+                return std::unexpected(es::cli::app::ArtFail{es::cli::app::ArtFail::Why::limited});
+            };
+            return b;
+        });
+    }
+    Q_INVOKABLE int motionAsked() const { return asked_; }
+    // Pobieranie czeka na `motionRelease`; `motionDecoded` = ile plików poszło potem do dekodowania.
+    Q_INVOKABLE void motionSlow() {
+        motion(true);
+        released_ = false;
+        es::ui::AppState::instance()->motion()->setBackend([this] {
+            auto b = fake_art(std::filesystem::path(art_dir_.path().toStdWString()) / "ruch-wolno");
+            b.download = [this, get = b.download](const es::net::PublicRequest& q) {
+                ++downloading_;
+                released_.wait(false);
+                return get(q);
+            };
+            b.decode = [this, decode = b.decode](std::span<const std::uint8_t> bytes,
+                                                 const es::imgdec::DecodeRequest& d) {
+                ++decoded_;
+                return decode(bytes, d);
+            };
+            return b;
+        });
+    }
+    Q_INVOKABLE int motionDownloading() const { return downloading_; }
+    Q_INVOKABLE int motionDecoded() const { return decoded_; }
+    Q_INVOKABLE void motionRelease() {
+        released_ = true;
+        released_.notify_all();
+    }
     Q_INVOKABLE void motionActive(bool active) { es::ui::AppState::instance()->motion()->setActive(active); }
     // Limit dysku 1 bajt: po przygotowaniu zostaje tylko najnowszy plik.
     Q_INVOKABLE void motionLimit() { es::ui::AppState::instance()->motion()->setLimit(1); }
@@ -258,6 +300,10 @@ public slots:
 
 private:
     QTemporaryDir art_dir_;
+    std::atomic<int> asked_{0};
+    std::atomic<int> downloading_{0};
+    std::atomic<int> decoded_{0};
+    std::atomic<bool> released_{true};
 };
 
 QUICK_TEST_MAIN_WITH_SETUP(es_qml_tests, Setup)

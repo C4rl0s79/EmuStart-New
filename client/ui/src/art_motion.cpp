@@ -9,6 +9,7 @@
 #include <chrono>
 #include <fstream>
 #include <iterator>
+#include <mutex>
 #include <utility>
 
 namespace es::ui {
@@ -21,7 +22,7 @@ namespace fs = std::filesystem;
 constexpr int kSide = 720;       // okładka i logo
 constexpr int kHeroSide = 1280;  // tło: 600 klatek w większym rozmiarze to minuty przygotowania
 constexpr qint64 kForget = 10'000;
-constexpr qint64 kFailed = 3'600'000;
+constexpr std::chrono::milliseconds kFailed = std::chrono::hours(1);
 constexpr auto kSearchAgain = std::chrono::hours(24 * 30);
 
 QString key_of(const QString& kind, const QString& game) {
@@ -39,14 +40,16 @@ void trim(const fs::path& dir, const std::set<fs::path>& own, const fs::path& fr
     std::vector<File> files;
     std::uintmax_t total = 0;
     std::error_code ec;
-    for (const auto& e : fs::directory_iterator(dir, ec)) {
+    for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+        const auto& e = *it;
         std::error_code bad;
         if (e.path().extension() != ".webp" || e.path() == fresh) {
             continue;
         }
         const auto size = e.file_size(bad);
-        const auto used = e.last_write_time(bad);
-        if (!bad) {
+        std::error_code no_time;
+        const auto used = e.last_write_time(no_time);
+        if (!bad && !no_time) {
             files.push_back({own.contains(e.path()), used, e.path(), size});
             total += size;
         }
@@ -73,6 +76,7 @@ ArtMotion::ArtMotion(QObject* parent) : QObject(parent) {
 }
 
 ArtMotion::~ArtMotion() {
+    ++*generation_;
     pool_.clear();
 }
 
@@ -84,6 +88,8 @@ void ArtMotion::bump() {
 void ArtMotion::setBackend(std::function<ArtBrowser::Backend()> make) {
     make_ = std::move(make);
     backend_ = nullptr;
+    pauses_ = std::make_shared<Pauses>();  // nowy klucz: bez starych przerw
+    ++*generation_;
     failed_.clear();
     bump();
 }
@@ -104,7 +110,7 @@ void ArtMotion::setChoices(std::vector<app::ArtSync::Own> own) {
             still_.insert(key);
         }
     }
-    ++generation_;
+    ++*generation_;
     ready_.clear();
     failed_.clear();
     queue_.clear();
@@ -114,6 +120,7 @@ void ArtMotion::setChoices(std::vector<app::ArtSync::Own> own) {
 void ArtMotion::setOn(bool on) {
     if (on != on_) {
         on_ = on;
+        ++*generation_;
         queue_.clear();
         bump();
     }
@@ -122,6 +129,7 @@ void ArtMotion::setOn(bool on) {
 void ArtMotion::setActive(bool active) {
     if (active != active_) {
         active_ = active;
+        ++*generation_;
         queue_.clear();  // po powrocie widok zgłosi widoczne od nowa
         bump();
     }
@@ -184,18 +192,19 @@ void ArtMotion::pump() {
         ++running_;
         busy_.insert(item.key);
         pool_.start([this, b = backend_, item = std::move(item), own = std::move(own), limit = limit_,
-                     mine = generation_] {
-            fs::path file = prepare(*b, item, own, limit);
+                     current = generation_, mine = generation_->load(), pauses = pauses_] {
+            Result r = prepare(*b, item, own, limit, *pauses, [&] { return *current != mine; });
             QMetaObject::invokeMethod(
                 this,
-                [this, file = std::move(file), key = item.key, mine] {
+                [this, r = std::move(r), key = item.key, mine] {
                     --running_;
                     busy_.erase(key);
-                    if (mine == generation_) {
-                        if (!file.empty()) {
-                            ready_.insert(key, QUrl::fromLocalFile(QString::fromStdWString(file.wstring())));
+                    if (mine == *generation_) {
+                        if (!r.file.empty()) {
+                            ready_.insert(key,
+                                          QUrl::fromLocalFile(QString::fromStdWString(r.file.wstring())));
                         } else {
-                            failed_.insert(key, clock_.elapsed() + kFailed);
+                            failed_.insert(key, clock_.elapsed() + r.again.count());
                         }
                         // Sprzątanie limitu mogło usunąć plik, którego nikt już nie ogląda.
                         ready_.removeIf([](const auto& e) {
@@ -212,8 +221,11 @@ void ArtMotion::pump() {
 }
 
 // Na wątku puli.
-fs::path ArtMotion::prepare(const ArtBrowser::Backend& b, const Item& item, const std::set<fs::path>& own,
-                            std::uintmax_t limit) {
+ArtMotion::Result ArtMotion::prepare(const ArtBrowser::Backend& b, const Item& item,
+                                     const std::set<fs::path>& own, std::uintmax_t limit, Pauses& pauses,
+                                     const std::function<bool()>& stale) {
+    using Clock = std::chrono::steady_clock;
+    std::chrono::milliseconds again = kFailed;
     std::optional<Choice> choice = item.choice;
     std::error_code ec;
     if (!choice) {
@@ -244,10 +256,41 @@ fs::path ArtMotion::prepare(const ArtBrowser::Backend& b, const Item& item, cons
         if (!known || ec || fs::file_time_type::clock::now() - written > kSearchAgain) {
             bool answered = !providers.empty();
             std::optional<Choice> found;
+            // Serwis wstrzymany dla wszystkich gier, nie tylko tej, przy której odmówił.
+            const auto refused = [&](const app::ArtProviderClient& p, const app::ArtFail& f) {
+                answered = false;
+                if (f.why == app::ArtFail::Why::unavailable) {
+                    return;
+                }
+                const std::chrono::milliseconds pause =
+                    f.why == app::ArtFail::Why::limited ? f.retry_after : kFailed;
+                again = std::min(again, pause);
+                {
+                    const std::scoped_lock lock(pauses.mutex);
+                    pauses.until[p.provider] = Clock::now() + pause;
+                }
+                if (b.log) {
+                    b.log("animowane tła: " + std::string(api::to_string(p.provider)) +
+                          (f.why == app::ArtFail::Why::limited ? " prosi o przerwę" : " odrzucił klucz"));
+                }
+            };
             for (const auto* p : providers) {
+                if (stale()) {
+                    return {{}, again};
+                }
+                {
+                    const std::scoped_lock lock(pauses.mutex);
+                    const auto it = pauses.until.find(p->provider);
+                    if (it != pauses.until.end() && it->second > Clock::now()) {
+                        answered = false;
+                        again = std::min(
+                            again, std::chrono::ceil<std::chrono::milliseconds>(it->second - Clock::now()));
+                        continue;
+                    }
+                }
                 const auto id = p->identify(item.game);
                 if (!id) {
-                    answered = false;
+                    refused(*p, id.error());
                     continue;
                 }
                 if (!*id) {
@@ -255,7 +298,7 @@ fs::path ArtMotion::prepare(const ArtBrowser::Backend& b, const Item& item, cons
                 }
                 const auto page = p->art(**id, {.kind = api::MediaKind::hero, .animated = true});
                 if (!page) {
-                    answered = false;
+                    refused(*p, page.error());
                     continue;
                 }
                 const auto it = std::ranges::find_if(page->items, [&](const app::ArtItem& i) {
@@ -274,15 +317,15 @@ fs::path ArtMotion::prepare(const ArtBrowser::Backend& b, const Item& item, cons
             }  // awaria serwisu: zostaje poprzednie znalezisko
         }
         if (!choice) {
-            return {};
+            return {{}, again};
         }
     }
-    const fs::path file = fetch_art(b, choice->provider, choice->ref, true, item.side, [] { return false; });
+    const fs::path file = fetch_art(b, choice->provider, choice->ref, true, item.side, stale);
     if (!file.empty()) {
         fs::last_write_time(file, fs::file_time_type::clock::now(), ec);  // ostatnio oglądane
         trim(b.dir, own, file, limit);
     }
-    return file;
+    return {file, again};
 }
 
 }  // namespace es::ui

@@ -396,6 +396,33 @@ TestCase {
         compare(motion.source.toString(), "")
         Samples.motion(false)
     }
+    // Serwis prosi o przerwę: następna gra już go nie pyta.
+    function test_animations_respect_service_pause() {
+        AppState.library.filter = "sys:psx"
+        AppState.setSetting("look.animations", "1")
+        Samples.motionRefused()
+        AppState.motion.want("gog:1", "Gra", 0, "hero")
+        tryVerify(function () { return Samples.motionAsked() === 1 && AppState.motion.preparing === 0 })
+        AppState.motion.want("gog:2", "Gra druga", 0, "hero")
+        tryCompare(AppState.motion, "preparing", 0)
+        compare(Samples.motionAsked(), 1)
+        Samples.motion(false)
+    }
+    // Uruchomienie gry przerywa zaczęte przygotowanie, a po powrocie animacja przygotuje się od nowa.
+    function test_starting_game_stops_preparation() {
+        AppState.library.filter = "sys:psx"
+        Samples.motionSlow()
+        AppState.motion.want("gog:1", "Gra", 0, "cover")
+        tryVerify(function () { return Samples.motionDownloading() === 1 })
+        Samples.motionActive(false)
+        Samples.motionRelease()
+        tryCompare(AppState.motion, "preparing", 0)
+        compare(Samples.motionDecoded(), 0)
+        Samples.motionActive(true)
+        AppState.motion.want("gog:1", "Gra", 0, "cover")
+        tryVerify(function () { return AppState.motion.file("gog:1", "cover").toString() !== "" })
+        Samples.motion(false)
+    }
     function test_animations_keep_disk_limit() {
         AppState.library.filter = "sys:psx"  // widok nie zgłasza okładek z wyborem
         Samples.motion(true)

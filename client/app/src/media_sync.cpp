@@ -46,16 +46,21 @@ bool write_atomic(const std::filesystem::path& file, std::string_view body) {
     static std::atomic<unsigned> serial{0};
     auto tmp = file;
     tmp += "." + std::to_string(++serial) + ".tmp";  // ten sam plik bywa zapisywany z dwóch wątków
+    std::error_code ec;
+    bool ok = false;
     {
         std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
         out.write(body.data(), static_cast<std::streamsize>(body.size()));
-        if (!out.flush()) {
-            return false;
-        }
+        ok = static_cast<bool>(out.flush());
     }
-    std::error_code ec;
-    std::filesystem::rename(tmp, file, ec);
-    return !ec;
+    if (ok) {
+        std::filesystem::rename(tmp, file, ec);
+        ok = !ec;
+    }
+    if (!ok) {
+        std::filesystem::remove(tmp, ec);  // pełny dysk: niedokończony plik nie zostaje
+    }
+    return ok;
 }
 
 ClientResult<std::vector<api::MediaPlanItem>> MediaSync::plan() {

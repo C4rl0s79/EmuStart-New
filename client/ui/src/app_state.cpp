@@ -214,6 +214,13 @@ void AppState::startCore(const std::filesystem::path& root) {
     {
         std::error_code ec;
         std::filesystem::remove_all(root / "data" / "images" / "podglad", ec);  // poprzednie uruchomienie
+        for (std::filesystem::directory_iterator it(root / "data" / "images" / "ruch", ec), end;
+             !ec && it != end; it.increment(ec)) {
+            std::error_code busy;
+            if (it->path().extension() == ".tmp") {  // zapis przerwany zamknięciem programu
+                std::filesystem::remove(it->path(), busy);
+            }
+        }
     }
     art_.setBackend([root] { return ArtBrowser::program(root); });
     const auto motion = [this, root] {

@@ -10,10 +10,14 @@
 #include <QThreadPool>
 #include <QUrl>
 
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <string>
@@ -71,12 +75,21 @@ private:
         int side = 0;
         qint64 seen = 0;
     };
+    // Serwisy, które prosiły o przerwę albo odrzuciły klucz; wspólne dla wątków puli.
+    struct Pauses {
+        std::mutex mutex;
+        std::map<api::ArtProvider, std::chrono::steady_clock::time_point> until;
+    };
+    struct Result {
+        std::filesystem::path file;  // pusta = nie ma animacji albo się nie udało
+        std::chrono::milliseconds again;
+    };
+
     void pump();
     void bump();
-    // Gotowy plik; pusta ścieżka = nie ma animacji albo się nie udało.
-    [[nodiscard]] static std::filesystem::path prepare(const ArtBrowser::Backend& b, const Item& item,
-                                                       const std::set<std::filesystem::path>& own,
-                                                       std::uintmax_t limit);
+    [[nodiscard]] static Result prepare(const ArtBrowser::Backend& b, const Item& item,
+                                        const std::set<std::filesystem::path>& own, std::uintmax_t limit,
+                                        Pauses& pauses, const std::function<bool()>& stale);
 
     std::function<ArtBrowser::Backend()> make_;
     std::shared_ptr<const ArtBrowser::Backend> backend_;
@@ -91,7 +104,9 @@ private:
     std::uintmax_t limit_ = std::uintmax_t{2} << 30U;
     int running_ = 0;
     int revision_ = 0;
-    int generation_ = 0;  // wynik sprzed zmiany wyborów jest pomijany
+    // Rośnie przy zmianie wyborów, pauzie i wyłączeniu: zaczęta praca się przerywa, jej wynik jest pomijany.
+    std::shared_ptr<std::atomic<int>> generation_ = std::make_shared<std::atomic<int>>(0);
+    std::shared_ptr<Pauses> pauses_ = std::make_shared<Pauses>();
     bool on_ = true;
     bool active_ = true;
     QThreadPool pool_;  // na końcu: niszczona pierwsza, czeka na zadania
