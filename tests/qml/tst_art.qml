@@ -162,8 +162,16 @@ Item {
             keyClick(Qt.Key_Return)
             tryCompare(AppState.art, "count", 50)
             compare(AppState.art.refAt(0), "2/0.png")
-            compare(term.text, "")
+            verify(findChild(p, "artGame0").visible)  // lista tytułów zostaje po wyborze
             verify(findChild(p, "artGrid").activeFocus)
+            shot("tytuly")
+            // 7-38: następne otwarcie pokazuje od razu wskazaną grę.
+            p.destroy()
+            p = picker("Nieznana")
+            tryCompare(AppState.art, "count", 50)
+            compare(AppState.art.picked, "2")
+            compare(AppState.art.games.length, 1)
+            verify(findChild(p, "artStatus").text.indexOf("Gra B") >= 0)
             AppState.art.search("awaria")
             tryVerify(function () { return findChild(p, "artStatus").text.indexOf("nie odpowiada") >= 0 })
         }

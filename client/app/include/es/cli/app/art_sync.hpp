@@ -67,6 +67,18 @@ public:
     [[nodiscard]] static ClientResult<void> choose(Session& session, db::Database& db,
                                                    const api::ArtChoice& choice);
 
+    // Gra wskazana przez gracza w serwisie; ważniejsza niż szukanie po tytule (7-38).
+    struct Match {
+        std::string id;
+        std::string title;
+        bool operator==(const Match&) const = default;
+    };
+    using Matches = std::map<std::pair<std::string, api::ArtProvider>, Match>;  // klucz gry i serwis
+    [[nodiscard]] static ClientResult<Matches> matches(db::Database& db);
+    // Serwis pytany jest o tę grę od nowa.
+    [[nodiscard]] static ClientResult<void> remember(db::Database& db, const std::string& target,
+                                                     api::ArtProvider provider, const Match& match);
+
     struct Picture {
         std::string sha256;
         bool manual = false;
@@ -134,6 +146,7 @@ private:
     bool files_blocked_ = false;
     bool look_for_files_ = true;  // od ostatniego sprawdzenia coś się zmieniło
     std::size_t finished_ = 0;
+    Matches matches_;
     std::vector<bool> off_;                                       // dostawcy wyłączeni do końca rundy
     std::vector<std::chrono::steady_clock::time_point> free_at_;  // dostawca przyjmie następne zapytanie
     // Na końcu: niszczone pierwsze, a zapytania w toku korzystają z `options_`.

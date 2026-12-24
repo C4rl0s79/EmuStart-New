@@ -338,6 +338,12 @@ const app::ArtProviderClient* ArtBrowser::client() const {
 }
 
 void ArtBrowser::identify() {
+    if (const auto it = matches_.find({game_id_.toStdString(), provider_}); it != matches_.end()) {
+        games_ = {QVariantMap{{QStringLiteral("id"), qs(it->second.id)},
+                              {QStringLiteral("title"), qs(it->second.title)}}};
+        pick(qs(it->second.id));
+        return;
+    }
     busy_ = true;
     emit changed();
     run(
@@ -485,7 +491,7 @@ void ArtBrowser::search(const QString& title) {
 }
 
 void ArtBrowser::setGames(const std::vector<app::ArtCandidate>& found) {
-    constexpr std::size_t kShown = 8;
+    constexpr std::size_t kShown = 24;  // krótkie hasło w zbiorze Libretro daje ich tysiące
     busy_ = false;
     for (std::size_t i = 0; i < std::min(found.size(), kShown); ++i) {
         const app::ArtCandidate& c = found[i];
@@ -507,6 +513,28 @@ void ArtBrowser::pick(const QString& id) {
     restart();
     picked_ = id;
     load();
+}
+
+void ArtBrowser::choose(const QString& id) {
+    pick(id);
+    remember();
+}
+
+void ArtBrowser::remember() {
+    for (const QVariant& v : games_) {  // puste = serwis sam rozpoznał grę
+        const QVariantMap g = v.toMap();
+        if (g.value(QStringLiteral("id")).toString() != picked_) {
+            continue;
+        }
+        const QString title = g.value(QStringLiteral("title")).toString();
+        const app::ArtSync::Match match{picked_.toStdString(), title.toStdString()};
+        auto& known = matches_[{game_id_.toStdString(), provider_}];
+        if (known != match) {
+            known = match;
+            emit matched(game_id_, source(), picked_, title);
+        }
+        return;
+    }
 }
 
 void ArtBrowser::loadMore() {

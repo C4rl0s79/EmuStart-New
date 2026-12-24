@@ -44,6 +44,8 @@ public:
     // `dir` w Backend = katalog animacji.
     void setBackend(std::function<ArtBrowser::Backend()> make);
     void setChoices(std::vector<cli::app::ArtSync::Own> own);
+    void setMatches(cli::app::ArtSync::Matches matches) { matches_ = std::move(matches); }
+    void setMatch(const QString& gameId, api::ArtProvider provider, const QString& id);
     void setOn(bool on);
     void setActive(bool active);
     void setLimit(std::uintmax_t bytes) { limit_ = bytes; }
@@ -71,7 +73,8 @@ private:
     struct Item {
         QString key;
         cli::app::ArtGame game;
-        std::optional<Choice> choice;  // brak = szukanie tła
+        std::optional<Choice> choice;                   // brak = szukanie tła
+        std::map<api::ArtProvider, std::string> known;  // gra wskazana w serwisie
         int side = 0;
         qint64 seen = 0;
     };
@@ -95,6 +98,7 @@ private:
     std::shared_ptr<const ArtBrowser::Backend> backend_;
     QHash<QString, Choice> chosen_;
     std::vector<cli::app::ArtSync::Own> own_;
+    cli::app::ArtSync::Matches matches_;
     std::set<QString> still_;  // tło statyczne wybrane ręcznie
     QHash<QString, QUrl> ready_;
     QHash<QString, qint64> failed_;  // do kiedy nie próbować

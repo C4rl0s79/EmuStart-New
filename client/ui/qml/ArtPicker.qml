@@ -18,6 +18,14 @@ FocusScope {
         : (picked[pickedKey] === "" ? "Przywrócono domyślną grafikę." : "Wybrano grafikę.")
           + (AppState.tv ? " " + Input.padName("LB / RB") + ": następny rodzaj." : " Możesz od razu zmienić pozostałe.")
 
+    // Czyje grafiki widać, gdy serwis nie rozpoznał gry na pewno, i co zrobić, gdy to nie ta.
+    readonly property string gameNote: {
+        if (art.games.length === 0) return ""
+        if (term.text !== "") return "Nie ma tu Twojej gry? Serwis podaje tylko najbliższe tytuły. Wpisz dokładniejszy."
+        var game = art.games.find(function (g) { return g.id === art.picked })
+        return game ? "Grafiki gry: " + game.title + ". Jeśli to nie ta, wpisz tytuł w polu szukania." : ""
+    }
+
     readonly property real u: AppState.tv ? Theme.tvScale(width, height) : 1
     readonly property real size: AppState.tv ? Theme.tvText * u : 18
     property real tile: 1  // wielkość miniatur: 0.7…2.2
@@ -248,7 +256,7 @@ FocusScope {
                 spacing: page.size * 0.4
                 Repeater {
                     id: gameRows
-                    model: page.art.games.slice(0, 8)
+                    model: page.art.games
                     ActionButton {
                         required property var modelData
                         required property int index
@@ -259,9 +267,8 @@ FocusScope {
                         size: page.size * 0.85
                         onActivated: {
                             var id = modelData.id
-                            term.text = ""
                             grid.forceActiveFocus()
-                            page.art.pick(id)
+                            page.art.choose(id)
                         }
                     }
                 }
@@ -272,7 +279,7 @@ FocusScope {
                 wrapMode: Text.WordWrap
                 visible: text.length > 0
                 text: page.art.message.length > 0 ? page.art.message
-                      : page.art.busy ? (page.art.count > 0 ? "Wczytuję kolejne…" : "Szukam grafik…") : page.pickedNote
+                      : page.art.busy ? (page.art.count > 0 ? "Wczytuję kolejne…" : "Szukam grafik…") : page.pickedNote !== "" ? page.pickedNote : page.gameNote
                 color: Theme.text
                 font.family: Theme.bodyFont
                 font.pixelSize: page.size

@@ -277,6 +277,25 @@ TEST_CASE("7-36: limit jednego serwisu nie zatrzymuje drugiego", "[fast][client]
     CHECK(sync.position() == sync.total());
 }
 
+TEST_CASE("7-38: gra wskazana przez gracza wazniejsza niz szukanie po tytule", "[fast][client][media]") {
+    Rig r;
+    auto db = r.client("a.sqlite");
+    auto sync = r.sync(db);
+    REQUIRE(sync.begin().value());
+    CHECK(drain(sync).done);
+    CHECK_FALSE(app::ArtSync::pictures(db, api::MediaKind::cover).value().contains("gog:2"));
+    CHECK(r.identified == 2);
+
+    const app::ArtSync::Match match{"b", "Inna nazwa"};
+    REQUIRE(app::ArtSync::remember(db, "gog:2", api::ArtProvider::steamgriddb, match).has_value());
+    CHECK(app::ArtSync::matches(db).value() ==
+          app::ArtSync::Matches{{{"gog:2", api::ArtProvider::steamgriddb}, match}});
+    REQUIRE(sync.begin().value());  // od razu, nie po 30 dniach
+    CHECK(drain(sync).done);
+    CHECK(app::ArtSync::pictures(db, api::MediaKind::cover).value().contains("gog:2"));
+    CHECK(r.identified == 2);
+}
+
 TEST_CASE("7-37: wolny serwis pytany po szybkich", "[fast][client][media]") {
     Rig r;
     auto db = r.client("a.sqlite");

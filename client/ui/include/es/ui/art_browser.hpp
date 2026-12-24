@@ -88,6 +88,9 @@ public:
     Q_INVOKABLE void show(const QString& kind, bool animated);
     Q_INVOKABLE void search(const QString& title);
     Q_INVOKABLE void pick(const QString& id);
+    Q_INVOKABLE void choose(const QString& id);  // gracz wskazał grę: zapamiętana
+    void remember();                             // pokazana gra jest właściwa
+    void setMatches(cli::app::ArtSync::Matches matches) { matches_ = std::move(matches); }
     Q_INVOKABLE void loadMore();
     // Miniatura widocznego kafelka; animacja bez miniatury wczytuje się cała, po jednej.
     Q_INVOKABLE void loadThumb(int row);
@@ -100,6 +103,7 @@ signals:
     void countChanged();
     void changed();
     void previewChanged();
+    void matched(const QString& gameId, const QString& provider, const QString& id, const QString& title);
 
 private:
     struct Item {
@@ -130,6 +134,7 @@ private:
     std::vector<Item> items_;
     std::map<std::tuple<api::ArtProvider, QString, api::MediaKind, bool>, Kept> kept_;
     std::map<api::ArtProvider, std::pair<QString, QVariantList>> picks_;  // gra wybrana w serwisie
+    cli::app::ArtSync::Matches matches_;
     QString game_id_;
     cli::app::ArtGame game_;
     QString message_;
