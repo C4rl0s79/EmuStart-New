@@ -5,6 +5,27 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-10 — podgrupa tylko tam, gdzie coś ją odróżnia
+
+Zgłoszenie użytkownika 2026-12-24: w serii stoi podgrupa, a obok niej gry, które do niej należą. Pomiar prawdziwym kodem na całej
+bibliotece: 304 serie z podgrupami, z tego 36 z jedyną podgrupą, obok której są same gry nieznane serwisowi.
+
+Przyczyny:
+
+- Gra nieznana serwisowi dostaje serię z tytułu, ale bez podgrupy.
+- Takie gry brały potem udział w zgadywaniu podgrup dla innych i psuły wynik: wspólna część wychodziła bez podgrupy.
+
+Zmiany w `GroupTree`:
+
+- Podgrupy zgaduje się tylko z gier, których serię podał serwis.
+- Jedyna podgrupa zostaje, gdy choć jedna gra obok niej ma serię od serwisu albo gracza. Inaczej jej gry stoją razem z resztą.
+
+Poprzednie wersje: `emustart/igdbseries.py` nie robiło podgrup na liście (grupa była tylko w oknie „Seria”), więc tego błędu tam nie
+było. Miało też próg podobieństwa tytułów 0,80 zamiast równości; to osobny krok, najpierw pomiar.
+Czego nie zmienia: serii z kilkoma podgrupami i podgrup potwierdzonych przez serwis.
+Zakres systemowy: jedno miejsce budowy drzewa serii, więc wszystkie serie, w TV i na komputerze.
+U innych użytkowników: tak samo; liczone z danych przy każdym wczytaniu, bez migracji.
+
 ### Plan: 7-44 — logo tylko alfabetem łacińskim
 
 Decyzja użytkownika 2026-12-24. Automat brał pierwsze logo z listy bez patrzenia na język; u użytkownika jest tak wybranych

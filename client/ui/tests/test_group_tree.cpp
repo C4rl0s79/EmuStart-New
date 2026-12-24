@@ -254,6 +254,33 @@ TEST_CASE("Serie: petla w danych i wiele swiatow nie wieszaja programu", "[fast]
     CHECK(t.level({}, kAll).tiles.size() <= 64);
 }
 
+TEST_CASE("Serie: 8-10 jedyna podgrupa obok gier o zgadnietej serii znika", "[fast][client]") {
+    auto items = games(6);
+    items[0].title = "Alfa";
+    items[1].title = "Alfa II";
+    items[2].title = "Alfa 2000";
+    items[3].title = "Alfa - Wydanie obce";  // serwis nie zna, seria z tytułu
+    items[4].title = "Alfa - Inne wydanie";
+    items[5].title = "Beta";
+    const std::vector series{game(0, {"Alfa"}, {"Swiat Alfy"}), game(1, {"Alfa"}, {"Swiat Alfy"}),
+                             game(3, {}), game(4, {})};
+    GroupTree t;
+    t.build_series(items, series);
+    auto top = t.level({}, kAll);
+    REQUIRE(top.tiles.size() == 1);
+    CHECK(top.tiles[0].games.size() == 5);
+    CHECK(t.level(top.tiles[0].path, kAll).tiles.empty());
+    CHECK(t.level(top.tiles[0].path, kAll).games == std::vector{0, 1, 2, 3, 4});
+
+    // Gra potwierdzona przez serwis stoi poza podgrupą, więc podgrupa zostaje.
+    auto confirmed = series;
+    confirmed.push_back(game(2, {"Alfa"}));
+    t.build_series(items, confirmed);
+    top = t.level({}, kAll);
+    REQUIRE(top.tiles.size() == 1);
+    CHECK(t.level(top.tiles[0].path, kAll).tiles.size() == 1);
+}
+
 TEST_CASE("Kolekcje: wielkosc liter, usuniete wpisy i jedna gra", "[fast][client]") {
     GroupTree t;
     t.build_collections(games(3), {{"RPG", "gog:0", true},
