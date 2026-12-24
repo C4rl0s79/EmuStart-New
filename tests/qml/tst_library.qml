@@ -859,6 +859,42 @@ TestCase {
         compare(lib.filter, "")
     }
 
+    // 8-6: kafelek serii poziomy 20:9, ilustracja wczytana, sąsiedzi nie zachodzą na środkowy.
+    function test_series_tiles_are_wide() {
+        Samples.showGroups(true)
+        AppState.tv = true
+        tryVerify(function () { return screen().item.flow !== undefined })
+        win.width = 1920; win.height = 1080
+        AppState.library.filter = "grp:series"
+        var page = screen().item
+        verify(page.wide)
+        var tile = page.flow.currentItem
+        verify(Math.abs(tile.width / tile.coverHeight - 20 / 9) < 0.01)
+        verify(tile.width < page.flow.width * 0.5)
+        var picture = findChild(tile, "seriesPicture")
+        tryCompare(picture, "status", Image.Ready)
+        verify(findChild(tile, "seriesName").visible)  // próbka nie ma logo
+        verify(page.flow.path.gap * page.flow.width > tile.width * 0.5 * (1 + page.flow.path.side * 0.77))
+        AppState.library.enter(AppState.library.rowOf("grp:Gra SNES"))
+        verify(!page.wide)  // same gry: karuzela okładek jak dotąd
+        verify(page.flow.currentItem.width < page.flow.currentItem.coverHeight)
+        AppState.library.filter = "grp:collections"
+        verify(!page.wide)
+
+        AppState.tv = false
+        tryVerify(function () { return screen().item.grid !== undefined })
+        page = screen().item
+        page.sidebar.currentIndex = AppState.sources.rowOf("grp:series")
+        page.grid.forceLayout()
+        compare(page.grid.cellWidth, 368)
+        var cell = page.grid.itemAtIndex(0)
+        tryCompare(findChild(cell, "seriesPicture"), "status", Image.Ready)
+        compare(findChild(cell, "seriesCaption").text, "Gra SNES  ·  20 gier")
+        if (Samples.shotDir() !== "") { wait(500); grabImage(win.contentItem).save(Samples.shotDir() + "/pulpit_serie.png") }
+        AppState.library.filter = ""
+        compare(page.grid.cellWidth, 184)
+        Samples.showGroups(false)
+    }
     // 7-24: litery w TV zależą też od szerokości, a strona gry nie ma pustego miejsca nad tytułem ani przy okładce.
     function test_tv_details_layout() {
         compare(Theme.tvScale(1920, 1080), 1)

@@ -1,9 +1,11 @@
 #include "es/ui/library_model.hpp"
 
+#include <QHash>
 #include <QUrl>
 
 #include <algorithm>
 #include <array>
+#include <initializer_list>
 #include <limits>
 #include <map>
 #include <set>
@@ -120,6 +122,40 @@ QString decade_key(const api::LibraryItem& g) {
 constexpr QLatin1StringView kGroups{"grp:"};
 constexpr QLatin1StringView kSeriesKey{"grp:series"};
 constexpr QLatin1StringView kCollectionsKey{"grp:collections"};
+
+// Gatunek → ilustracja ogólna serii (`assets/brand/series/<nazwa>.jpg`); pusty = gatunek nic nie mówi.
+QLatin1StringView picture_kind(const QString& genre) {
+    static const QHash<QString, QLatin1StringView> kinds = [] {
+        QHash<QString, QLatin1StringView> out;
+        const auto add = [&](QLatin1StringView kind, std::initializer_list<const char*> genres) {
+            for (const char* g : genres) {
+                out.insert(QString::fromLatin1(g), kind);
+            }
+        };
+        add(QLatin1StringView("shooter"), {"shooter", "fpp", "scifi", "flight"});
+        add(QLatin1StringView("platform"), {"platform", "arcade", "pinball"});
+        add(QLatin1StringView("racing"), {"racing", "vehicle"});
+        add(QLatin1StringView("sports"), {"sports"});
+        add(QLatin1StringView("fighting"), {"fighting", "beat"});
+        add(QLatin1StringView("rpg"), {"rpg", "adventure", "exploration", "openworld"});
+        add(QLatin1StringView("strategy"), {"strategy", "tactical", "turnbased", "management", "historical"});
+        add(QLatin1StringView("puzzle"), {"puzzle", "board", "casino", "quiz", "education"});
+        add(QLatin1StringView("music"), {"music", "party"});
+        add(QLatin1StringView("mystery"), {"detective", "pointclick", "stealth"});
+        return out;
+    }();
+    return kinds.value(genre);
+}
+
+// „The Seria: Podtytuł” → „seria podtytuł”.
+QString words(const std::string& title) {
+    QString out;
+    for (const QChar c : qs(title).toCaseFolded()) {
+        out += c.isLetterOrNumber() ? c : u' ';
+    }
+    out = out.simplified();
+    return out.startsWith(QLatin1StringView("the ")) ? out.mid(4) : out;
+}
 
 // 1 gra, 2 gry, 5 gier, 12 gier, 22 gry.
 QString games_text(std::size_t n) {
@@ -445,6 +481,45 @@ int LibraryModel::pick(const GroupTree::Tile& tile, const std::function<bool(int
     return it != games.end() ? *it : -1;
 }
 
+// Ilustracja z paczki, a bez niej ogólna według najczęstszego gatunku gier serii.
+QString LibraryModel::seriesPicture(const GroupTree::Tile& tile) const {
+    if (const auto it = series_art_.find(tile.path.back()); it != series_art_.end()) {
+        return QStringLiteral("image://es/") + qs(it->second);
+    }
+    std::map<QLatin1StringView, int> votes;
+    for (const int g : tile.games) {
+        for (const QString& genre : genres_[static_cast<std::size_t>(g)]) {
+            if (const auto kind = picture_kind(genre); !kind.isEmpty()) {
+                ++votes[kind];
+            }
+        }
+    }
+    const auto top = std::ranges::max_element(votes, {}, [](const auto& v) { return v.second; });
+    return QStringLiteral("qrc:/emustart/series/%1.jpg")
+        .arg(top != votes.end() ? top->first : QLatin1StringView("action"));
+}
+
+// Logo gry, której tytuł to nazwa serii albo od niej się zaczyna; najkrótszy tytuł jest najbliższy.
+QString LibraryModel::seriesLogo(const GroupTree::Tile& tile) const {
+    const QString name = words(tile.path.back());
+    const std::string* best = nullptr;
+    qsizetype length = 0;
+    for (const int g : tile.games) {
+        const api::LibraryItem& item = items_[static_cast<std::size_t>(g)];
+        const auto it = logo_.find(item.id);
+        if (it == logo_.end()) {
+            continue;
+        }
+        const QString title = words(item.title);
+        if (!name.isEmpty() && (title == name || title.startsWith(name + u' ')) &&
+            (best == nullptr || title.size() < length)) {
+            best = &it->second;
+            length = title.size();
+        }
+    }
+    return best != nullptr ? QStringLiteral("image://es/") + qs(*best) : QString();
+}
+
 QVariant LibraryModel::tileData(const GroupTree::Tile& tile, int role) const {
     switch (role) {
         case Qt::DisplayRole:
@@ -454,13 +529,17 @@ QVariant LibraryModel::tileData(const GroupTree::Tile& tile, int role) const {
             return games_text(tile.games.size());
         case GroupRole:
             return true;
+        case WideRole:
+            return filter_ == kSeriesKey;
         case CoverRole: {
+            if (filter_ == kSeriesKey) {
+                return seriesPicture(tile);
+            }
             const int i = pick(
                 tile, [&](int g) { return items_[static_cast<std::size_t>(g)].cover_sha256.has_value(); });
             return i >= 0
                        ? QStringLiteral("image://es/") + qs(*items_[static_cast<std::size_t>(i)].cover_sha256)
-                   : filter_ == kSeriesKey ? QStringLiteral("qrc:/emustart/platform-series.png")
-                                           : QStringLiteral("qrc:/emustart/platform-collections.png");
+                       : QStringLiteral("qrc:/emustart/platform-collections.png");
         }
         case HeroRole: {
             const int i =
@@ -471,8 +550,9 @@ QVariant LibraryModel::tileData(const GroupTree::Tile& tile, int role) const {
         }
         case GameIdRole:
         case SourceRole:
-        case LogoRole:
             return QString();
+        case LogoRole:
+            return filter_ == kSeriesKey ? seriesLogo(tile) : QString();
         default:
             return {};
     }
@@ -578,6 +658,7 @@ QVariant LibraryModel::data(const QModelIndex& index, int role) const {
         case SourceRole:
             return qs(std::string(api::to_string(g.source)));
         case GroupRole:
+        case WideRole:
             return false;
         case YearRole:
             return g.year ? QVariant(*g.year) : QVariant();
@@ -596,9 +677,9 @@ QVariant LibraryModel::data(const QModelIndex& index, int role) const {
 }
 
 QHash<int, QByteArray> LibraryModel::roleNames() const {
-    return {{GameIdRole, "gameId"}, {TitleRole, "title"}, {SystemRole, "system"},
-            {SourceRole, "source"}, {YearRole, "year"},   {CoverRole, "cover"},
-            {HeroRole, "hero"},     {LogoRole, "logo"},   {GroupRole, "group"}};
+    return {{GameIdRole, "gameId"}, {TitleRole, "title"}, {SystemRole, "system"}, {SourceRole, "source"},
+            {YearRole, "year"},     {CoverRole, "cover"}, {HeroRole, "hero"},     {LogoRole, "logo"},
+            {GroupRole, "group"},   {WideRole, "wide"}};
 }
 
 void LibraryModel::setArt(std::map<std::string, std::string> hero, std::map<std::string, std::string> logo) {
@@ -606,6 +687,13 @@ void LibraryModel::setArt(std::map<std::string, std::string> hero, std::map<std:
     logo_ = std::move(logo);
     if (count() > 0) {
         emit dataChanged(index(0), index(count() - 1), {HeroRole, LogoRole});
+    }
+}
+
+void LibraryModel::setSeriesArt(std::map<std::string, std::string> art) {
+    series_art_ = std::move(art);
+    if (count() > 0) {
+        emit dataChanged(index(0), index(count() - 1), {CoverRole});
     }
 }
 

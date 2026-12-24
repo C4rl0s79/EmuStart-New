@@ -54,6 +54,7 @@ qt_add_qml_module(es_ui
     qml/MoreMenu.qml
     qml/MotionImage.qml
     qml/PlatformsTv.qml
+    qml/SeriesTile.qml
     qml/SettingsScreen.qml
     qml/SmoothWheel.qml
     qml/Theme.qml)
@@ -66,6 +67,17 @@ qt_add_resources(es_ui "es_ui_fonts"
     "${PROJECT_SOURCE_DIR}/assets/brand/platform-all.png"
     "${PROJECT_SOURCE_DIR}/assets/brand/platform-gog.png"
     "${PROJECT_SOURCE_DIR}/assets/brand/platform-series.png"
+    "${PROJECT_SOURCE_DIR}/assets/brand/series/action.jpg"
+    "${PROJECT_SOURCE_DIR}/assets/brand/series/shooter.jpg"
+    "${PROJECT_SOURCE_DIR}/assets/brand/series/platform.jpg"
+    "${PROJECT_SOURCE_DIR}/assets/brand/series/racing.jpg"
+    "${PROJECT_SOURCE_DIR}/assets/brand/series/sports.jpg"
+    "${PROJECT_SOURCE_DIR}/assets/brand/series/fighting.jpg"
+    "${PROJECT_SOURCE_DIR}/assets/brand/series/rpg.jpg"
+    "${PROJECT_SOURCE_DIR}/assets/brand/series/strategy.jpg"
+    "${PROJECT_SOURCE_DIR}/assets/brand/series/puzzle.jpg"
+    "${PROJECT_SOURCE_DIR}/assets/brand/series/music.jpg"
+    "${PROJECT_SOURCE_DIR}/assets/brand/series/mystery.jpg"
     "${PROJECT_SOURCE_DIR}/assets/brand/platform-collections.png"
     "${PROJECT_SOURCE_DIR}/assets/brand/fonts/Bungee-Regular.ttf"
     "${PROJECT_SOURCE_DIR}/assets/brand/fonts/PressStart2P-Regular.ttf")

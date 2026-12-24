@@ -99,6 +99,8 @@ FocusScope {
         var g = AppState.library.count > 0 ? AppState.library.get(flow.currentIndex) : null
         return g && g.title !== undefined ? g : null
     }
+    // Wiersz z kafelkami serii (8-6): odstępy jak na liście platform.
+    readonly property bool wide: { page.revision; return AppState.library.count > 0 && AppState.library.get(0).wide === true }
     // Gra tła i logo: przy przewijaniu dopiero po 350 ms bez ruchu (6b-18), pojedynczy krok od razu.
     property var settled: null
     readonly property bool scrolling: settle.running
@@ -169,7 +171,7 @@ FocusScope {
                                            : AppState.settings.logoSize === "large" ? 1.5 : 1.15
             width: parent.width * 0.26 * factor
             height: parent.height * 0.2 * factor
-            source: page.settled && page.settled.logo ? page.settled.logo : ""
+            source: page.settled && !page.settled.group && page.settled.logo ? page.settled.logo : ""  // logo serii jest na kafelku
             visible: status === Image.Ready
             fillMode: Image.PreserveAspectFit
             horizontalAlignment: Image.AlignLeft
@@ -200,14 +202,20 @@ FocusScope {
             width: parent.width
             height: parent.height * 0.56
             model: AppState.library
-            pathItemCount: 7
+            pathItemCount: page.wide ? 5 : 7
             preferredHighlightBegin: 0.5
             preferredHighlightEnd: 0.5
             highlightRangeMode: PathView.StrictlyEnforceRange
             highlightMoveDuration: 180
             interactive: !AppState.tv
 
-            path: FlowPath { w: flow.width; h: flow.height }
+            path: FlowPath {
+                w: flow.width; h: flow.height
+                gap: page.wide ? 0.31 : 0.08
+                before: page.wide ? 0.3 : 0.42
+                side: page.wide ? 0.45 : 0.85
+                far: page.wide ? 0.3 : 0.6
+            }
 
             delegate: FlowSlot {
                 id: slot
@@ -216,17 +224,28 @@ FocusScope {
                 required property string cover
                 required property string gameId
                 required property bool group
+                required property bool wide
+                required property string logo
                 height: flow.height
-                coverHeight: flow.height * 0.68
-                width: coverHeight * 0.75
+                coverHeight: flow.height * (page.wide ? 0.62 : 0.68)
+                width: coverHeight * (wide ? 20 / 9 : 0.75)
                 moving: flow.moving
                 mirrored: cover !== ""
                 gap: 6 * page.u
+                SeriesTile {
+                    visible: slot.wide
+                    anchors.fill: parent
+                    title: slot.title
+                    picture: slot.wide ? slot.cover : ""
+                    logo: slot.wide ? slot.logo : ""
+                    focused: slot.PathView.isCurrentItem && flow.activeFocus
+                }
                 CoverTile {
+                    visible: !slot.wide
                     anchors.fill: parent
                     title: slot.title
                     system: slot.system
-                    cover: slot.cover
+                    cover: slot.wide ? "" : slot.cover
                     gameId: slot.gameId
                     still: flow.moving
                     textSize: 22 * page.u
