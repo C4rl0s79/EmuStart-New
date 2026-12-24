@@ -359,17 +359,34 @@ TestCase {
         tryVerify(function () { return findChild(page, "libraryFilter") !== null })
         var panel = findChild(page, "libraryFilter")
         tryVerify(function () { return panel.activeFocus })
+        if (data.tv) {  // 7-34: szukanie z pada; klawiatura pisze, START kończy
+            key(Qt.Key_Return)
+            tryVerify(function () { var k = findChild(page, "screenKeyboard"); return k && k.activeFocus })
+            var board = findChild(page, "screenKeyboard")
+            key(Qt.Key_Down); key(Qt.Key_Return); key(Qt.Key_Up)  // a
+            compare(board.text, "a")
+            key(Qt.Key_ZoomOut); key(Qt.Key_Return); key(Qt.Key_F2); key(Qt.Key_F3)
+            compare(board.text, "a ")
+            if (Samples.shotDir() !== "") { wait(300); grabImage(win.contentItem).save(Samples.shotDir() + "/tv_klawiatura.png") }
+            board.text = "Steam 0"
+            key(Qt.Key_F10)
+            tryVerify(function () { return panel.activeFocus && !panel.typing })
+            compare(AppState.library.search, "Steam 0")
+            verify(AppState.library.count > 0 && AppState.library.count < 70)
+            AppState.library.search = ""
+            key(Qt.Key_Down)
+        }
         key(Qt.Key_Down); key(Qt.Key_Return)              // Gatunek
         compare(panel.facet, "genre")
         if (Samples.shotDir() !== "") { wait(300); grabImage(win.contentItem).save(Samples.shotDir() + "/filtry_" + data.tag + ".png") }
         key(Qt.Key_Escape)                                // B: poziom wyżej, panel zostaje
         compare(panel.facet, "")
         verify(page.filterOpen)
-        compare(panel.current, 1)
+        compare(panel.current, data.tv ? 2 : 1)
         key(Qt.Key_Return); key(Qt.Key_Down); key(Qt.Key_Return)
         compare(AppState.library.genre, "action")
         compare(AppState.library.count, 10)
-        compare(panel.items[1].value, "Akcja")
+        compare(panel.items[data.tv ? 2 : 1].value, "Akcja")
         if (Samples.shotDir() !== "") { wait(300); grabImage(win.contentItem).save(Samples.shotDir() + "/filtry_lista_" + data.tag + ".png") }
         key(Qt.Key_Escape)
         tryVerify(function () { return !page.filterOpen })

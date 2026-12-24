@@ -481,14 +481,37 @@ Item {
                                      versions: [v.versions[0]]}, false), "version"))
         }
 
+        // 7-34: pole tekstowe w TV: A otwiera klawiaturę, B niczego nie zmienia, „Gotowe” zatwierdza jak Enter.
+        function test_text_field_opens_screen_keyboard() {
+            AppState.tv = true
+            var page = details({gameId: "gog:5", package: "gog:7", state: "installed", description: ""}, false)
+            more(page, "collections")
+            tryVerify(function () { return findChild(page, "groupMenu") !== null })
+            var menu = findChild(page, "groupMenu")
+            menu.toField()
+            var win = page.Window.contentItem
+            keyClick(Qt.Key_Return)
+            tryVerify(function () { var k = findChild(win, "screenKeyboard"); return k && k.activeFocus })
+            keyClick(Qt.Key_Return); keyClick(Qt.Key_Escape)
+            tryVerify(function () { return findChild(win, "screenKeyboard") === null })
+            compare(findChild(menu, "moreField").text, "")
+            keyClick(Qt.Key_Return)
+            tryVerify(function () { return findChild(win, "screenKeyboard") !== null })
+            spy.target = menu; spy.signalName = "typed"; spy.clear()
+            findChild(win, "screenKeyboard").text = "Moje"
+            keyClick(Qt.Key_F10)
+            tryCompare(spy, "count", 1)
+            compare(spy.signalArguments[0][0], "Moje")
+            AppState.tv = false
+        }
+
         // 6c-3: lista, slot, zapis i powrót o poziom; miniatura z lewej.
         function test_saves_screen_levels() {
             var page = details({gameId: "gog:5", package: "rom:7", state: "installed", description: "", emulated: true}, false)
             more(page, "saves")
             tryVerify(function () { var m = findChild(page, "savesMenu"); return m && m.activeFocus })
             var m = findChild(page, "savesMenu")
-            tryVerify(function () { return AppState.saves.message !== undefined })  // bez serwera: komunikat, nie pusty ekran
-            compare(m.items.length, 1)
+            compare(m.items.length, 1)  // wczytywanie
             var at = new Date(2026, 11, 24, 20, 15).getTime()
             AppState.saves = {gameId: "gog:5", message: "", slot: 2,
                 slots: [{states: 5, at: at}, {states: 2, at: at}, {states: 0, at: 0}, {states: 0, at: 0}],

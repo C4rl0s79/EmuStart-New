@@ -16,9 +16,11 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QKeyEvent>
 #include <QLocale>
 #include <QSysInfo>
 #include <QTimer>
+#include <QWindow>
 #include <shobjidl.h>
 #include <wrl/client.h>
 
@@ -408,6 +410,16 @@ void AppState::repair(const QString& gameId) {
 void AppState::play(const QString& gameId, const QString& saves, const QString& state) {
     setSaveConflict({});
     post([c = core_, gameId, saves, state] { c->play(gameId, saves, state); });
+}
+
+void AppState::sendEnter() {
+    if (QWindow* w = QGuiApplication::focusWindow()) {
+        constexpr quint32 kScanEnter = 28;
+        for (const auto type : {QEvent::KeyPress, QEvent::KeyRelease}) {
+            QKeyEvent e(type, Qt::Key_Return, Qt::NoModifier, kScanEnter, 0, 0);
+            QGuiApplication::sendEvent(w, &e);
+        }
+    }
 }
 
 void AppState::openSaves(const QString& gameId) {
