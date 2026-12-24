@@ -79,7 +79,7 @@ std::expected<std::string, std::string> check_client_release(const EmuNet& net, 
         }
         if (mine == theirs) {
             const auto sha = app::DbLock::unlocked([&] { return sha256_file(clients_dir / have->file); });
-            if (sha && sha == digest) {
+            if (sha && digest && *sha == *digest) {
                 return "bez zmian, wersja " + have->version;
             }  // brak albo uszkodzony ZIP, np. po zaniku prądu: pobranie od nowa
         }
