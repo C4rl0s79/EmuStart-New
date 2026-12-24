@@ -33,6 +33,7 @@ struct Rig {
     std::size_t parallel = 1;
     std::function<void()> meet;  // w trakcie zapytania
     bool with_logo = false;
+    bool foreign_logo = false;  // pierwsze logo innym alfabetem
     unsigned file_status = 200;
     std::optional<app::ArtFail> fail;
     bool second_provider = false;  // zna obie gry, nie zna limitów
@@ -77,6 +78,9 @@ struct Rig {
                            const app::ArtAsk& ask) -> std::expected<app::ArtPage, app::ArtFail> {
                 const api::MediaKind k = ask.kind;
                 ++listed;
+                if (k == api::MediaKind::logo && foreign_logo) {
+                    return app::ArtPage{{{.ref = "obce.png", .latin = false}, {.ref = "logo.png"}}, false};
+                }
                 return k == api::MediaKind::logo && !with_logo
                            ? app::ArtPage{}
                            : app::ArtPage{{{.ref = std::string(api::to_string(k)) + ".png"}}, false};
@@ -338,6 +342,27 @@ TEST_CASE("7-43: serwis bez szukanych rodzajow nie jest pytany", "[fast][client]
     CHECK(drain(sync).done);
     CHECK(r.identified == 2);  // tylko drugi serwis, raz na grę
     CHECK(db.query_text("SELECT group_concat(DISTINCT provider) FROM art_search").value() == "steamgriddb");
+}
+
+TEST_CASE("7-44: automat pomija logo innym alfabetem", "[fast][client][media]") {
+    Rig r;
+    auto db = r.client("a.sqlite");
+    r.foreign_logo = true;
+    auto sync = r.sync(db);
+    REQUIRE(sync.begin().value());
+    CHECK(drain(sync).done);
+    CHECK(db.query_text("SELECT group_concat(ref) FROM art_choice WHERE kind = 'logo'").value() ==
+          "logo.png");
+    // Migracja 12 usuwa tylko automatyczne logo tego serwisu, razem z pamięcią o pytaniu.
+    REQUIRE(db.execute("INSERT INTO art_choice(target, kind, animated, manual, provider, ref) "
+                       "VALUES('x', 'logo', 0, 1, 'steamgriddb', 'reczne.png')")
+                .has_value());
+    const auto upgrade = infra::client_schema_0012_script();
+    REQUIRE(db.exec_script(upgrade).has_value());
+    CHECK(db.query_text("SELECT group_concat(ref) FROM art_choice WHERE kind = 'logo'").value() ==
+          "reczne.png");
+    CHECK(db.query_text("SELECT count(*) FROM art_choice WHERE kind = 'cover'").value() == "1");
+    CHECK(db.query_text("SELECT count(*) FROM art_search").value() == "1");  // gra bez trafienia zostaje
 }
 
 TEST_CASE("7-5: reczny wybor wygrywa z automatycznym", "[fast][client][media]") {

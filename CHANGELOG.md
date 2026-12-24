@@ -5,6 +5,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-44 — logo tylko alfabetem łacińskim
+
+Decyzja użytkownika 2026-12-24. Automat brał pierwsze logo z listy bez patrzenia na język; u użytkownika jest tak wybranych
+5850 logo ze SteamGridDB.
+
+- SteamGridDB podaje język grafiki. Automat pomija logo w językach pisanych innym alfabetem i bierze następne z listy. Gdy innych
+  nie ma, gra zostaje bez logo z tego serwisu. Logo bez podanego języka przechodzi.
+- Migracja 12 bazy klienta: automatyczne logo ze SteamGridDB są wybierane jeszcze raz. Wybory gracza zostają.
+- Okno grafik dalej pokazuje wszystkie logo, więc gracz może wskazać dowolne.
+
+Czego nie zmienia: okładek i teł; inne serwisy nie podają języka, więc ich logo nie są sprawdzane.
+Zakres systemowy: jedno miejsce automatycznego wyboru (`ArtSync`), więc dotyczy logo gier i serii, w bibliotece i przyszłym decku.
+U innych użytkowników: tak samo; konto z logo wybranym wcześniej na innym komputerze dostanie nowe po jego aktualizacji.
+
 ### Plan: 8-9 — logo serii z pierwszej gry
 
 Decyzja użytkownika 2026-12-24, zastępuje 8-8: seria bez gry o swojej nazwie bierze logo pierwszej gry. Pomiar na 1863 seriach:

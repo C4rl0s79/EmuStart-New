@@ -629,8 +629,10 @@ ClientResult<ArtSync::Progress> ArtSync::take(Job& job) {
         return stopped(refs.error());
     }
     const api::ArtProvider provider = options_.providers[job.provider].provider;
-    const auto usable = std::ranges::find_if(
-        refs->items, [&](const ArtItem& i) { return art_url(provider, i.ref).has_value(); });
+    const bool logo = job.missing[job.kind] == MediaKind::logo;
+    const auto usable = std::ranges::find_if(refs->items, [&](const ArtItem& i) {
+        return (i.latin || !logo) && art_url(provider, i.ref).has_value();
+    });
     if (usable == refs->items.end()) {
         ++job.kind;
         return Progress{};

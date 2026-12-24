@@ -67,6 +67,7 @@ struct ArtItem {
     int w = 0;
     int h = 0;
     std::string author;
+    bool latin = true;  // false: serwis podał język pisany innym alfabetem
 };
 struct ArtPage {
     std::vector<ArtItem> items;
