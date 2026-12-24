@@ -169,7 +169,8 @@ TEST_CASE("8-11: wydanie dolaczone do innej gry - lista, instalacja, kolekcja i 
     const auto main = lib.add("Sand");
     const auto other = lib.add("Sand II");
     REQUIRE(lib.db.execute("UPDATE games SET source = 'emu'").has_value());
-    REQUIRE(lib.db.execute("UPDATE game_ext_ids SET source = 'emu'").has_value());
+    REQUIRE(lib.db.execute("UPDATE game_ext_ids SET source = 'emu', ext_id = 'snes:0000000000000' || ext_id")
+                .has_value());
     const std::string key = lib.key(main);
     const std::string old = lib.key(other);
     Client c(f, enrolled(f));
