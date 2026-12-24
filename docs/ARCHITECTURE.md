@@ -66,7 +66,7 @@ Pakiet ma dokładnie jedną **bieżącą wersję** na serwerze. Wersję opisuje 
 │      (DPAPI), Win32 (procesy, rejestr gier, ShellExecuteEx runas,          │
 │      WinVerifyTrust, Job Objects), SDL3, VDF/ACF, ImageDiskCache            │
 └────────────────────────────────────────────────────────────────────────────┘
-   + EmuStart.exe (es-launcher): start klienta, podmiana app/ z rollbackiem (ADR 0015)
+   + es-launcher.exe: podmiana programu klienta z cofaniem (ADR 0015)
 ```
 
 Zewnętrzne usługi wywołuje serwer: GOG, GitHub (emulatory i wydania klienta), buildbot libretro, LaunchBox, IGDB, Steam Web API, SteamGridDB. Klient łączy się z serwerem i z lokalnym klientem Steam (`steam://`). **Wyjątek (ADR 0020, rewizja 2026-12-23):** grafiki gier i logo platform klient pobiera bezpośrednio od dostawców z wbudowanej listy hostów, kluczami użytkownika; grafiki gier dekoduje w izolowanym `es-imgdec`. Jedynym elevowanym działaniem klienta jest uruchomienie instalatora redist albo `reg.exe import` przez UAC (ADR 0010); stałego pomocnika `es-elevate` nie ma.
@@ -262,7 +262,7 @@ Docelowo (Etap 7, rewizja 2026-12-23; kroki w `plan/ETAPY.md`):
 | `es_cli_qt` | lib | app, Qt6::Quick | modele, ImageProvider, most Asio ↔ Qt, przekierowanie cache Qt do `<root>/data` |
 | `es_ui` | moduł QML `EmuStart` (statyczny) | Qt6::Quick, cli_infra | modele biblioteki (`LibraryModel`, `SourcesModel`), `AppState` (profil pulpit/TV), widoki, `Theme` z tokenów marki, mapowanie wejścia `Input` |
 | `es-client` | exe | cli_qt, es_ui | `main` |
-| `es-launcher` | exe | common, crypto | `EmuStart.exe`: start klienta, `--apply-update`, rollback |
+| `es-launcher` | exe | common, cli_infra | podmiana programu klienta (`--apply`, `--recover`) z cofaniem |
 | `es_tests_*` | testy | – | `unit_<lib>`, `api`, `qml`, `integration`, `perf`, `portability` (etykiety `fast` / `full`) |
 
 ```
@@ -274,7 +274,7 @@ server: srv_domain ◄─ srv_infra ◄─ {srv_gog, srv_emu, srv_media, srv_gog
 admin:  es_admin_core ◄─ es_admin_ui ◄─ es-admin (+ es_ui);  es_admin_cli ◄─ es-admin-cli
 client: cli_domain ◄─ cli_infra ◄─ cli_app ◄─ cli_qt ◄─ es-client (+ es_ui)
         cli_emu ◄──────────────────┘
-        es-launcher: es_common, es_crypto
+        es-launcher: es_common, es_cli_infra
 ```
 
 Reguły:
