@@ -5,6 +5,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-37 — wolny serwis grafik na końcu automatycznego szukania
+
+Decyzja użytkownika 2026-12-24. Po 7-36 SteamGridDB sprawdza 271 gier na minutę, ale IGDB i Libretro stoją za iiDB, które
+wystarcza na 19. iiDB dało dotąd ok. 2% grafik, IGDB i Libretro razem ok. 23%.
+
+- Automatyczne szukanie pyta serwis z odstępem między zapytaniami (dziś tylko iiDB) po wszystkich pozostałych.
+- Skutek: gdy grafikę ma i iiDB, i inny serwis, wygrywa ten drugi. Grafiki już wybrane się nie zmieniają.
+- Przeglądarka grafik i wybór ręczny bez zmian.
+
+Zakres systemowy: reguła w `ArtSync` według cechy serwisu, dla wszystkich gier i rodzajów grafik.
+U innych użytkowników: tak samo; bez klucza iiDB nic się nie zmienia.
+
 ### Plan: 7-36 — limit jednego serwisu grafik nie zatrzymuje pozostałych
 
 Pomiar po 7-35 (5 minut): 460 zapytań na minutę zamiast 133, ale iiDB przyjmuje ok. 60 na minutę i odrzuciło 78 z 379. Każda
