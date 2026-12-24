@@ -18,6 +18,7 @@ namespace {
 
 constexpr std::int64_t kDay = 24LL * 3600 * 1000;
 constexpr std::int64_t kMaxUserBundles = 20'000;
+constexpr std::uintmax_t kDiskReserve = std::uintmax_t{2} << 30U;  // na tym dysku bywa też baza serwera
 
 using Arg = std::variant<std::int64_t, std::string_view>;
 
@@ -41,6 +42,16 @@ DbResult<Statement> prepared(Database& db, Sql sql, std::initializer_list<Arg> a
 
 SaveErrc internal(const DbError& /*e*/) {
     return SaveErrc::internal;
+}
+
+// Te same pliki z tą samą treścią; sam czas zapisu się nie liczy, bo emulatory przepisują niezmienione pliki.
+bool same_content(std::vector<api::SaveFile> a, std::vector<api::SaveFile> b) {
+    for (auto* files : {&a, &b}) {
+        for (api::SaveFile& f : *files) {
+            f.mtime = 0;
+        }
+    }
+    return a == b;
 }
 
 DbResult<void> exec(Database& db, Sql sql, std::initializer_list<Arg> args) {
@@ -109,6 +120,7 @@ SaveResult<api::SaveCommitResult> SaveStore::commit(std::int64_t user, std::int6
         return std::unexpected(SaveErrc::internal);
     }
     std::int64_t current = 0;
+    bool same = false;
     {
         auto s = prepared(*db_,
                           "SELECT id, files_json FROM save_versions WHERE user_id = ?1 AND game = ?2 AND "
@@ -120,12 +132,11 @@ SaveResult<api::SaveCommitResult> SaveStore::commit(std::int64_t user, std::int6
         }
         if (*row) {
             current = s->column_int(0);
-            if (s->column_text(1) == body) {  // powtórzone żądanie po zgubionej odpowiedzi
-                return api::SaveCommitResult{current, {}};
-            }
+            const auto stored = api::parse_save_files(s->column_text(1));
+            same = stored && same_content(stored->files, list.files);
         }
     }
-    if (c.base != current) {
+    if (c.base != current && !same) {  // `same` ze starym `base`: powtórzone żądanie po zgubionej odpowiedzi
         return std::unexpected(SaveErrc::conflict);
     }
     if (current == 0) {
@@ -151,14 +162,16 @@ SaveResult<api::SaveCommitResult> SaveStore::commit(std::int64_t user, std::int6
         size += f.size;
         for (std::size_t i = 0; i < f.chunks.size(); ++i) {
             const std::string& sha = f.chunks[i];
-            if (!wanted.insert(sha).second) {
-                continue;
-            }
             const auto file = chunk(user, sha);
             if (!file) {
                 return std::unexpected(file.error());
             }
-            if (!*file) {
+            const std::int64_t expected =
+                std::min(api::kSaveChunk, f.size - static_cast<std::int64_t>(i) * api::kSaveChunk);
+            if (*file && std::cmp_not_equal((*file)->size, expected)) {
+                return std::unexpected(SaveErrc::invalid);
+            }
+            if (wanted.insert(sha).second && !*file) {
                 out.missing.push_back(sha);
             }
         }
@@ -166,14 +179,20 @@ SaveResult<api::SaveCommitResult> SaveStore::commit(std::int64_t user, std::int6
     if (!out.missing.empty()) {
         return out;
     }
+    if (same) {
+        out.version = current;
+        return out;
+    }
 
-    auto insert =
-        prepared(*db_,
-                 "INSERT INTO save_versions(user_id, game, family, core, slot, kind, device_id, "
-                 "saved_at, file_count, size, files_json) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, "
-                 "?10, ?11) RETURNING id",
-                 {user, game, c.key.family, c.key.core, std::int64_t{c.key.slot}, kind, device, now,
-                  static_cast<std::int64_t>(list.files.size()), size, body});
+    // Numer z zegara: po zaniku prądu albo przywróceniu bazy z kopii nie wraca numer, który klient już zna.
+    auto insert = prepared(
+        *db_,
+        "INSERT INTO save_versions(id, user_id, game, family, core, slot, kind, device_id, "
+        "saved_at, file_count, size, files_json) VALUES(max(?8, ifnull((SELECT seq FROM sqlite_sequence "
+        "WHERE name = 'save_versions'), 0) + 1), ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, "
+        "?10, ?11) RETURNING id",
+        {user, game, c.key.family, c.key.core, std::int64_t{c.key.slot}, kind, device, now,
+         static_cast<std::int64_t>(list.files.size()), size, body});
     if (const auto row = detail::first_row(insert); !row || !*row) {
         return std::unexpected(SaveErrc::internal);
     }
@@ -194,32 +213,89 @@ SaveResult<api::SaveCommitResult> SaveStore::commit(std::int64_t user, std::int6
              {user, game, c.key.family, c.key.core, std::int64_t{c.key.slot}, kind,
               static_cast<std::int64_t>(api::kMaxSaveVersions)})
             .transform_error(internal));
+    // Dopiero teraz: kawałki nowej wersji mają już odwołania.
+    std::vector<std::string> gone;
+    ES_TRY(make_room(user, 0, now, gone));
     ES_TRY(tx->commit().transform_error(internal));
-    ES_TRY(prune(user, now));
+    remove_files(user, gone);
     return out;
 }
 
 // Najpierw wiersz, potem plik: przerwanie zostawia najwyżej plik bez wpisu, który nadpisze ponowne wysłanie.
-SaveResult<void> SaveStore::prune(std::int64_t user, std::int64_t now) {
-    std::vector<std::string> gone;
-    auto s =
-        prepared(*db_,
-                 "DELETE FROM save_chunks WHERE user_id = ?1 AND used_at < ?2 AND NOT EXISTS(SELECT 1 "
-                 "FROM save_refs r WHERE r.user_id = ?1 AND r.sha256 = save_chunks.sha256) RETURNING sha256",
-                 {user, now - kDay});
-    for (;;) {
-        const auto row = detail::first_row(s);
-        if (!row) {
-            return std::unexpected(SaveErrc::internal);
-        }
-        if (!*row) {
-            break;
-        }
-        gone.push_back(s->column_text(0));
-    }
+void SaveStore::remove_files(std::int64_t user, const std::vector<std::string>& gone) const {
     for (const std::string& sha : gone) {
         std::error_code ec;
         std::filesystem::remove(path_of(user, sha), ec);
+    }
+}
+
+// Usuwa stare kawałki bez wersji, a gdy to za mało, najstarsze poprzednie wersje konta. Bieżących nie rusza.
+SaveResult<void> SaveStore::make_room(std::int64_t user, std::int64_t need, std::int64_t now,
+                                      std::vector<std::string>& gone) {
+    const auto drop_chunks = [&](DbResult<Statement> s) -> SaveResult<std::int64_t> {
+        std::int64_t freed = 0;
+        for (;;) {
+            const auto row = detail::first_row(s);
+            if (!row) {
+                return std::unexpected(SaveErrc::internal);
+            }
+            if (!*row) {
+                return freed;
+            }
+            gone.push_back(s->column_text(0));
+            freed += s->column_int(1);
+        }
+    };
+    ES_TRY(drop_chunks(
+        prepared(*db_,
+                 "DELETE FROM save_chunks WHERE user_id = ?1 AND used_at < ?2 AND NOT EXISTS(SELECT 1 FROM "
+                 "save_refs r "
+                 "WHERE r.user_id = ?1 AND r.sha256 = save_chunks.sha256) RETURNING sha256, max(size, 4096)",
+                 {user, now - kDay})));
+    std::int64_t used = need;
+    {
+        auto s = prepared(
+            *db_,
+            "SELECT (SELECT ifnull(sum(max(size, 4096)), 0) FROM save_chunks WHERE user_id = ?1) + "
+            "(SELECT ifnull(sum(octet_length(files_json)), 0) FROM save_versions WHERE user_id = ?1)",
+            {user});
+        const auto row = detail::first_row(s);
+        if (!row || !*row) {
+            return std::unexpected(SaveErrc::internal);
+        }
+        used += s->column_int(0);
+    }
+    while (used > max_user_bytes_) {
+        std::int64_t oldest = 0;
+        {
+            auto s = prepared(
+                *db_,
+                "SELECT id, octet_length(files_json) FROM save_versions WHERE user_id = ?1 AND id NOT "
+                "IN (SELECT max(id) FROM save_versions WHERE user_id = ?1 GROUP BY game, family, core, "
+                "slot, kind) ORDER BY id LIMIT 1",
+                {user});
+            const auto row = detail::first_row(s);
+            if (!row) {
+                return std::unexpected(SaveErrc::internal);
+            }
+            if (!*row) {
+                return std::unexpected(SaveErrc::limit);
+            }
+            oldest = s->column_int(0);
+            used -= s->column_int(1);
+        }
+        const auto freed = drop_chunks(prepared(*db_,
+                                                "DELETE FROM save_chunks WHERE user_id = ?1 AND sha256 IN "
+                                                "(SELECT sha256 FROM save_refs WHERE version_id "
+                                                "= ?2) AND NOT EXISTS(SELECT 1 FROM save_refs r WHERE "
+                                                "r.user_id = ?1 AND r.sha256 = save_chunks.sha256 "
+                                                "AND r.version_id <> ?2) RETURNING sha256, max(size, 4096)",
+                                                {user, oldest}));
+        if (!freed) {
+            return std::unexpected(freed.error());
+        }
+        used -= *freed;
+        ES_TRY(exec(*db_, "DELETE FROM save_versions WHERE id = ?1", {oldest}).transform_error(internal));
     }
     return {};
 }
@@ -236,18 +312,14 @@ SaveResult<bool> SaveStore::needs_chunk(std::int64_t user, const std::string& sh
     if (*known) {
         return false;
     }
-    auto s = prepared(*db_,
-                      "SELECT (SELECT ifnull(sum(size), 0) FROM save_chunks WHERE user_id = ?1) + (SELECT "
-                      "ifnull(sum(length(files_json)), 0) FROM save_versions WHERE user_id = ?1)",
-                      {user});
-    const auto row = detail::first_row(s);
-    if (!row || !*row) {
+    auto tx = db_->begin();  // brak miejsca mimo sprzątania: poprzednie wersje zostają
+    if (!tx) {
         return std::unexpected(SaveErrc::internal);
     }
-    if (s->column_int(0) + size > max_user_bytes_) {
-        ES_TRY(prune(user, now));  // następna próba skorzysta ze zwolnionego miejsca
-        return std::unexpected(SaveErrc::limit);
-    }
+    std::vector<std::string> gone;
+    ES_TRY(make_room(user, std::max<std::int64_t>(size, 4096), now, gone));
+    ES_TRY(tx->commit().transform_error(internal));
+    remove_files(user, gone);
     return true;
 }
 
@@ -257,7 +329,9 @@ bool SaveStore::write(std::int64_t user, const std::string& sha, std::string_vie
     std::filesystem::create_directories(file.parent_path(), ec);
     const auto* data =
         reinterpret_cast<const std::uint8_t*>(bytes.data());  // NOLINT(*-reinterpret-cast): bajty
-    return !ec && storage::write_file_atomic(file, std::span(data, bytes.size())) == storage::AtomicWrite::ok;
+    const auto space = std::filesystem::space(file.parent_path(), ec);
+    return !ec && space.available > kDiskReserve &&
+           storage::write_file_atomic(file, std::span(data, bytes.size())) == storage::AtomicWrite::ok;
 }
 
 SaveResult<void> SaveStore::add_chunk(std::int64_t user, const std::string& sha, std::int64_t size,
@@ -275,12 +349,15 @@ SaveResult<std::optional<SaveChunkFile>> SaveStore::chunk(std::int64_t user, con
         return std::unexpected(SaveErrc::internal);
     }
     // Baza przywrócona z kopii może znać kawałek, którego nie ma na dysku: klient wyśle go jeszcze raz.
-    std::error_code ec;
-    SaveChunkFile out{path_of(user, sha), 0};
-    if (!*row || !std::filesystem::exists(out.path, ec)) {
+    // Tak samo z plikiem uciętym.
+    if (!*row) {
         return std::optional<SaveChunkFile>{};
     }
-    out.size = static_cast<std::uint64_t>(s->column_int(0));
+    SaveChunkFile out{path_of(user, sha), static_cast<std::uint64_t>(s->column_int(0))};
+    std::error_code ec;
+    if (std::filesystem::file_size(out.path, ec) != out.size || ec) {
+        return std::optional<SaveChunkFile>{};
+    }
     return std::optional(std::move(out));
 }
 

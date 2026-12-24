@@ -3999,7 +3999,9 @@ bool valid_sha256_hex(std::string_view s) noexcept {
 namespace {
 
 bool valid_save_name(std::string_view s) noexcept {
-    return s.size() <= 200 && valid_rel_path(s);
+    // Windows obcina końcową kropkę i spację, więc `a.` i `a` byłyby tam jednym plikiem.
+    return s.size() <= 200 && valid_rel_path(s) && !s.ends_with('.') && !s.ends_with(' ') &&
+           s.find("./") == std::string_view::npos && s.find(" /") == std::string_view::npos;
 }
 
 bool valid_device_label(std::string_view s) noexcept {
@@ -4050,6 +4052,13 @@ std::vector<SaveFile> read_save_files(Obj& o) {
         });
         if (!names.insert(std::move(name)).second || total > kMaxSaveBundle) {
             invalid("/files", "powtórzona nazwa albo za duża paczka");
+        }
+    }
+    for (const std::string& name : names) {
+        for (auto i = name.find('/'); i != std::string::npos; i = name.find('/', i + 1)) {
+            if (names.contains(name.substr(0, i))) {
+                invalid("/files", "nazwa jest jednocześnie plikiem i folderem");
+            }
         }
     }
     return out;

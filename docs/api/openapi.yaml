@@ -915,7 +915,8 @@ paths:
       tags: [saves]
       summary: Wysłanie kawałka pliku zapisu
       description: >-
-        Treść musi mieć podany SHA-256, inaczej 422 `hash_mismatch`. Kawałek, którego przez dobę nie użyje żadna wersja, znika.
+        Treść musi mieć podany SHA-256, inaczej 422 `hash_mismatch`. Kawałek, którego przez dobę nie użyje żadna wersja, znika. Gdy konto jest
+        pełne, serwer usuwa jego najstarsze poprzednie wersje; 413 dopiero, gdy nie mieszczą się same bieżące.
       x-es-requires: {auth: bearer}
       x-es-max-body: 4194304
       x-es-rate-limit: 1200 żądań na minutę na urządzenie, wspólnie dla wszystkich tras zapisów

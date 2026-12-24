@@ -529,6 +529,8 @@ Response Dispatcher::saves_route(const RouteMatch& m, const Request& req, const 
                 return problem(ErrorCode::conflict, "zapis zmieniło inne urządzenie");
             case infra::SaveErrc::limit:
                 return problem(ErrorCode::limit_exceeded, "brak miejsca na zapisy konta");
+            case infra::SaveErrc::invalid:
+                return problem(ErrorCode::validation_failed, "rozmiar pliku nie zgadza się z kawałkami");
             case infra::SaveErrc::internal:
                 break;
         }

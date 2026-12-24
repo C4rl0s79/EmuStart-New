@@ -71,6 +71,10 @@ TEST_CASE("SaveStore 6c-1: wersje, brakujace kawalki, konflikt, powtorzone zadan
     REQUIRE(v1.version > 0);
     CHECK(f.store.commit(1, 5, "snes_a", first, 11).value().version == v1.version);  // zgubiona odpowiedź
 
+    auto touched = first;  // emulator przepisał plik bez zmian
+    touched.files[0].mtime = 99;
+    CHECK(f.store.commit(1, 5, "snes_a", touched, 11).value().version == v1.version);
+
     // Zmiana jednego stanu wysyła tylko jego.
     const auto second = Saves::pack(v1.version, {{"gra.state1", "jeden"}, {"gra.state2", "trzy"}});
     CHECK(f.store.commit(1, 5, "snes_a", second, 12).value().missing == std::vector{sha_of("trzy")});
@@ -118,12 +122,55 @@ TEST_CASE("SaveStore 6c-1: dziesiec poprzednich wersji i sprzatanie kawalkow", "
           1);
 }
 
-TEST_CASE("SaveStore 6c-1: limit miejsca konta", "[fast][saves]") {
-    Saves f(10);
-    f.upload(1, "12345678", 1);
-    CHECK(f.store.needs_chunk(1, sha_of("abc"), 3, 1).error() == SaveErrc::limit);
-    CHECK(f.store.needs_chunk(2, sha_of("abc"), 3, 1).value());  // limit jest na konto
-    // Nieużyty kawałek po dobie zwalnia miejsce.
-    CHECK(f.store.needs_chunk(1, sha_of("abc"), 3, 2 * kDay).error() == SaveErrc::limit);
-    CHECK(f.store.needs_chunk(1, sha_of("abc"), 3, 2 * kDay).value());
+TEST_CASE("SaveStore 6c-1: uszkodzony plik i zly rozmiar", "[fast][saves]") {
+    Saves f;
+    f.upload(1, "tresc", 1);
+    const auto pack = Saves::pack(0, {{"s", "tresc"}});
+    const auto version = f.store.commit(1, 5, "g", pack, 1).value().version;
+    // Ucięty plik bieżącej wersji: to samo zgłoszenie prosi o niego, a wysłanie go naprawia.
+    std::ofstream(f.dir.path() / "saves" / "1" / sha_of("tresc").substr(0, 2) / sha_of("tresc")) << "tr";
+    CHECK(f.store.commit(1, 5, "g", pack, 2).value().missing == std::vector{sha_of("tresc")});
+    f.upload(1, "tresc", 2);
+    CHECK(f.store.commit(1, 5, "g", pack, 2).value().version == version);
+
+    auto wrong = Saves::pack(version, {{"s", "tresc"}});
+    wrong.files[0].size = 4;
+    CHECK(f.store.commit(1, 5, "g", wrong, 3).error() == SaveErrc::invalid);
+}
+
+TEST_CASE("SaveStore 6c-1: numer wersji nie wraca po przywroceniu bazy", "[fast][saves]") {
+    Saves f;
+    f.upload(1, "a", 1000);
+    const auto lost = f.store.commit(1, 5, "g", Saves::pack(0, {{"s", "a"}}), 1000).value().version;
+    REQUIRE(f.db.execute("DELETE FROM save_versions").has_value());
+    REQUIRE(f.db.execute("DELETE FROM sqlite_sequence").has_value());
+    f.upload(1, "b", 2000);
+    CHECK(f.store.commit(1, 5, "g", Saves::pack(0, {{"s", "b"}}), 2000).value().version > lost);
+    CHECK(f.store.commit(1, 5, "g", Saves::pack(lost, {{"s", "a"}}), 3000).error() == SaveErrc::conflict);
+}
+
+TEST_CASE("SaveStore 6c-1: pelne konto oddaje najstarsza historie, nigdy biezace wersje", "[fast][saves]") {
+    Saves f(3 * 4096 + 2000);  // trzy kawałki i ich spisy
+    std::int64_t base = 0;
+    for (int i = 0; i < 3; ++i) {
+        const std::string text = "stan " + std::to_string(i);
+        f.upload(1, text, i);
+        base = f.store.commit(1, 5, "g", Saves::pack(base, {{"s", text}}), i).value().version;
+    }
+    f.upload(1, "stan 3", 4);
+    CHECK(f.store.list(1, "g").value().bundles[0].versions.size() == 2);
+    CHECK_FALSE(f.store.chunk(1, sha_of("stan 0")).value().has_value());
+    base = f.store.commit(1, 5, "g", Saves::pack(base, {{"s", "stan 3"}}), 4).value().version;
+    CHECK(f.store.needs_chunk(2, sha_of("abc"), 3, 4).value());  // limit jest na konto
+
+    // Kawałek większy niż całe wolne miejsce: odmowa i nic nie ginie.
+    CHECK(f.store.needs_chunk(1, sha_of("duzy"), 3 * 4096, 5).error() == SaveErrc::limit);
+    CHECK(f.store.list(1, "g").value().bundles[0].versions.size() == 3);
+    // Sam spis plików też liczy się do limitu.
+    auto many = Saves::pack(base, {});
+    for (int i = 0; i < 200; ++i) {
+        many.files.push_back({"s" + std::to_string(i), 6, 1, {sha_of("stan 3")}});
+    }
+    CHECK(f.store.commit(1, 5, "g", many, 6).error() == SaveErrc::limit);
+    CHECK(f.store.list(1, "g").value().bundles[0].versions.front().id == base);
 }

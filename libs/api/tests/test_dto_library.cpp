@@ -311,10 +311,11 @@ TEST_CASE("DTO 6c-1: zapisy gier - round-trip i odrzucenia", "[fast][dto][saves]
     CHECK_FALSE(accepts({}, {"pcsx2", "_", 2, SaveKind::saves}));  // pusty folder nie kasuje zapisów
     CHECK_FALSE(accepts({good}, {"pcsx2", "_", 5, SaveKind::saves}));
     CHECK_FALSE(accepts({good}, {"PCSX2", "_", 1, SaveKind::saves}));
-    for (const char* name : {"../x", "/x", "a//b", "C:/x", "a\\b", "", "x\ny"}) {
+    for (const char* name : {"../x", "/x", "a//b", "C:/x", "a\\b", "", "x\ny", "a.", "a ", "a./b", "a /b"}) {
         INFO(name);
         CHECK_FALSE(accepts({{name, 1, 5, {sha}}}, key));
     }
+    CHECK_FALSE(accepts({{"a", 1, 5, {sha}}, {"A/b", 1, 5, {sha}}}, key));
     CHECK_FALSE(accepts({{"a", 1, 5, {}}}, key));
     CHECK_FALSE(accepts({{"a", 1, 5, {sha, sha}}}, key));
     CHECK_FALSE(accepts({{"a", 1, 5, {sha}}, {"A", 1, 5, {sha}}}, key));
