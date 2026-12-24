@@ -87,7 +87,8 @@ public slots:
     void chooseVersion(const QString& gameId, const QString& key);
     void chooseEmulator(const QString& gameId, const QString& key, bool system);
     void repair(const QString& gameId);
-    void play(const QString& gameId);
+    // `saves`: "" = zapytaj przy konflikcie zapisów, "local" / "remote" = wybór gracza (6c-2).
+    void play(const QString& gameId, const QString& saves = {});
     // Okno odinstalowania: gra (gdy `removeGame`) i wybrane pliki extras; reszta extras zostaje.
     void remove(const QString& gameId, bool removeGame, const QStringList& extrasRemove);
     // Klucze: profile (desktop/tv), updates.check_interval (daily/weekly), updates.apply_policy (ask/auto).
@@ -138,6 +139,8 @@ signals:
     // Menu EmuStart nad działającą grą: "" = zamknięte, "states" = z zapisem i wczytaniem stanu, "basic" =
     // bez.
     void gameMenuChanged(const QString& menu);
+    // Zapisy gry zmienione tutaj i na innym urządzeniu: gameId, localAt, serverAt (ms), device.
+    void saveConflict(const QVariantMap& conflict);
     void settingsLoaded(const QVariantMap& settings);
     void artSourcesLoaded(const QVariantList& sources);
     void achievementsLoaded(const QVariantMap& state);
@@ -154,6 +157,7 @@ private:
     void publishGroups();
     void syncCollections();
     void syncMedia();
+    void syncSaves();
     void mediaSlice();
     // Grafiki od dostawców (7-5): po grafikach sklepu i emulatorach, po jednym zapytaniu na przebieg pętli.
     void syncArt();

@@ -1420,6 +1420,7 @@ void ClientCore::runtimeSlice() {
 void ClientCore::catchUp() {
     catch_up_ = false;
     syncPreferences();
+    syncSaves();
     syncMedia();
     checkProgram(false);
     runScheduler(false);  // przy starcie, jeśli zaległe
@@ -1437,6 +1438,9 @@ void ClientCore::setOnline(bool online) {
     emit phaseChanged(online ? QStringLiteral("ready") : QStringLiteral("offline"),
                       online ? QString() : describe({app::ClientErrc::network, {}}));
     publishLibrary(true);
+    if (online && !catch_up_) {  // inaczej zrobi to `catchUp`
+        syncSaves();
+    }
 }
 
 void ClientCore::pumpEvents() {
@@ -1855,12 +1859,42 @@ void ClientCore::remove(const QString& gameId, bool removeGame, const QStringLis
     }
 }
 
-void ClientCore::play(const QString& gameId) {
+void ClientCore::play(const QString& gameId, const QString& saves) {
+    const auto choice = saves == QStringLiteral("local")    ? app::SaveChoice::local
+                        : saves == QStringLiteral("remote") ? app::SaveChoice::remote
+                                                            : app::SaveChoice::ask;
+    std::optional<app::SaveConflict> conflict;
     runJob(QStringLiteral("Gra uruchomiona"), gameId,
-           [this](const app::GameView& v, const app::InstallOptions& o) {
-               auto r = actions_->play(v, o);
+           [this, choice, &conflict](const app::GameView& v, const app::InstallOptions& o) {
+               auto r = actions_->play(v, o, choice);
+               if (r) {
+                   conflict = std::move(r->save_conflict);
+               }
                return r ? app::ClientResult<void>{} : app::ClientResult<void>(std::unexpected(r.error()));
            });
+    if (conflict) {
+        emit saveConflict({{QStringLiteral("gameId"), gameId},
+                           {QStringLiteral("localAt"), static_cast<double>(conflict->local_at)},
+                           {QStringLiteral("serverAt"), static_cast<double>(conflict->server_at)},
+                           {QStringLiteral("device"), QString::fromUtf8(conflict->device.c_str())}});
+    }
+}
+
+// Zapisy z gier bez połączenia i sprzed 6c-2.
+void ClientCore::syncSaves() {
+    if (!launcher_ || !online_) {
+        return;
+    }
+    bool shown = false;
+    const auto sent = launcher_->upload_saves([&](const std::string& text) {
+        shown = true;
+        emit jobProgress(QString::fromUtf8(text.c_str()), 0, 0, QStringLiteral("items"), true);
+    });
+    if (shown) {
+        emit jobFinished(sent.has_value(), sent
+                                               ? QStringLiteral("Zapisy gier są na serwerze.")
+                                               : QStringLiteral("Zapisy gier wyślę po powrocie połączenia."));
+    }
 }
 
 }  // namespace es::ui

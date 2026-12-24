@@ -1,0 +1,229 @@
+// 6c-2: synchronizacja zapisów gier przeciw prawdziwemu es-server; dwa komputery to dwa foldery i dwie bazy.
+#include "server_fixture.hpp"
+
+#include "es/cli/app/save_sync.hpp"
+#include "es/cli/infra/client_db.hpp"
+#include "es/crypto/hash.hpp"
+#include "es/crypto/hex.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <fstream>
+#include <iterator>
+#include <map>
+
+using namespace es::cli;
+using namespace es_cli_test;
+namespace fs = std::filesystem;
+using app::SaveChoice;
+using Names = std::vector<std::string>;
+
+namespace {
+
+const app::SaveGame kGame{"konto_alice", "retroarch", "snes9x_libretro", "snes_0011223344556677"};
+
+struct Computer {
+    fs::path root;
+    es::db::Database db;
+    app::SaveSync sync;
+
+    Computer(Fixture& f, app::Session& session, const std::string& name)
+        : root(f.dir.path / name),
+          db(infra::open_client_db(f.dir.path / (name + ".sqlite")).value()),
+          sync(session, db) {}
+
+    [[nodiscard]] fs::path dir() const { return app::SaveSync::dir_of(root, kGame); }
+    // `minute` = czas pliku; większy = nowszy.
+    void put(const std::string& name, const std::string& text, int minute = 0) const {
+        const fs::path file = dir() / name;
+        fs::create_directories(file.parent_path());
+        std::ofstream(file, std::ios::binary) << text;
+        fs::last_write_time(file, std::chrono::clock_cast<std::chrono::file_clock>(
+                                      std::chrono::sys_days{std::chrono::year{2026} / 12 / 1} +
+                                      std::chrono::minutes(minute)));
+    }
+    [[nodiscard]] std::map<std::string, std::string> files() const {
+        std::map<std::string, std::string> out;
+        for (const auto& e : fs::recursive_directory_iterator(dir())) {
+            if (e.is_regular_file()) {
+                std::ifstream in(e.path(), std::ios::binary);
+                out[e.path().lexically_relative(dir()).generic_string()] =
+                    std::string(std::istreambuf_iterator<char>(in), {});
+            }
+        }
+        return out;
+    }
+    std::optional<app::SaveConflict> run(SaveChoice choice = SaveChoice::ask) {
+        auto r = sync.sync(root, kGame, choice, {});
+        INFO("sync: " << (r ? std::string("ok") : r.error().message));
+        REQUIRE(r.has_value());
+        return *r;
+    }
+    [[nodiscard]] int backups() const {
+        const fs::path all = root / "saves" / kGame.account / ".kopie";
+        return fs::exists(all)
+                   ? static_cast<int>(std::count_if(fs::recursive_directory_iterator(all), {},
+                                                    [](const auto& e) { return e.is_regular_file(); }))
+                   : 0;
+    }
+};
+
+api::SaveFile file(const std::string& name, char content, std::int64_t mtime = 0) {
+    return {name, 1, mtime, {std::string(64, content)}};
+}
+
+}  // namespace
+
+TEST_CASE("6c-2: zapis idzie na drugi komputer i wraca, bez zmian nic sie nie dzieje", "[fast][client]") {
+    Fixture f;
+    app::Session session{enrolled(f), quick()};
+    Computer a(f, session, "a");
+    Computer b(f, session, "b");
+    const std::string big(static_cast<std::size_t>(api::kSaveChunk) + 100, 'x');  // dwa kawałki
+    a.put("gra.srm", "poziom 1");
+    a.put("karty/Zażółć.ps2", big);
+    a.put("states/gra.state", "stan");
+    a.put("states/.przed-gra/gra.state", "straz");  // nie jest zapisem
+    CHECK_FALSE(a.run());
+    CHECK_FALSE(b.run());
+    CHECK(b.files() == std::map<std::string, std::string>{
+                           {"gra.srm", "poziom 1"}, {"karty/Zażółć.ps2", big}, {"states/gra.state", "stan"}});
+    CHECK(b.backups() == 0);
+
+    b.put("gra.srm", "poziom 2", 5);
+    fs::remove(b.dir() / "karty" / fs::path(u8"Zażółć.ps2"));
+    CHECK_FALSE(b.run());
+    CHECK_FALSE(a.run());
+    CHECK(a.files().at("gra.srm") == "poziom 2");
+    CHECK_FALSE(a.files().contains("karty/Zażółć.ps2"));
+    CHECK(a.backups() == 2);  // obie wersje sprzed podmiany
+
+    // Pusty folder (nowa instalacja z tą samą bazą) nie kasuje niczego na serwerze.
+    fs::remove_all(a.dir());
+    CHECK_FALSE(a.run());
+    CHECK(a.files().at("gra.srm") == "poziom 2");
+    CHECK(a.files().at("states/gra.state") == "stan");
+}
+
+TEST_CASE("6c-2: zapisy zmienione w dwoch miejscach - gracz wybiera, druga wersja w kopii",
+          "[fast][client]") {
+    Fixture f;
+    app::Session session{enrolled(f), quick()};
+    Computer a(f, session, "a");
+    Computer b(f, session, "b");
+    a.put("gra.srm", "wspolny");
+    CHECK_FALSE(a.run());
+    CHECK_FALSE(b.run());
+    a.put("gra.srm", "z a", 1);
+    CHECK_FALSE(a.run());
+    b.put("gra.srm", "z b", 2);
+    const auto conflict = b.run();
+    REQUIRE(conflict);
+    CHECK(conflict->local_at > 0);
+    CHECK(conflict->server_at > 0);
+    CHECK(conflict->device == "Laptop");
+    CHECK(b.files().at("gra.srm") == "z b");                         // samo pytanie niczego nie zmienia
+    CHECK(b.sync.catch_up(b.root, kGame.account, {}).value() == 0);  // w tle też nie
+
+    CHECK_FALSE(b.run(SaveChoice::remote));
+    CHECK(b.files().at("gra.srm") == "z a");
+    CHECK(b.backups() == 1);
+
+    b.put("gra.srm", "znowu b", 3);
+    CHECK_FALSE(b.run());
+    a.put("gra.srm", "znowu a", 4);
+    REQUIRE(a.run());
+    CHECK_FALSE(a.run(SaveChoice::local));
+    CHECK_FALSE(b.run());
+    CHECK(b.files().at("gra.srm") == "znowu a");
+}
+
+TEST_CASE("6c-2: stany z dwoch miejsc sumuja sie, usuniety nie wraca", "[fast][client]") {
+    Fixture f;
+    app::Session session{enrolled(f), quick()};
+    Computer a(f, session, "a");
+    Computer b(f, session, "b");
+    a.put("states/gra.state", "zero");
+    a.put("states/gra.state1", "jeden");
+    CHECK_FALSE(a.run());
+    CHECK_FALSE(b.run());
+    fs::remove(a.dir() / "states/gra.state");
+    a.put("states/gra.state2", "dwa a", 1);
+    a.put("states/gra.state2.png", "obraz a", 1);
+    CHECK_FALSE(a.run());
+    b.put("states/gra.state2", "dwa b", 2);
+    CHECK_FALSE(b.run());
+    const std::map<std::string, std::string> sum{{"states/gra.state1", "jeden"},
+                                                 {"states/gra.state2", "dwa b"},
+                                                 {"states/gra.state3", "dwa a"},
+                                                 {"states/gra.state3.png", "obraz a"}};
+    CHECK(b.files() == sum);
+    CHECK_FALSE(a.run());
+    CHECK(a.files() == sum);
+}
+
+TEST_CASE("6c-2: zaleglosci w tle, tylko zmienione gry", "[fast][client]") {
+    Fixture f;
+    app::Session session{enrolled(f), quick()};
+    Computer a(f, session, "a");
+    a.put("gra.srm", "sprzed synchronizacji");
+    CHECK(a.sync.catch_up(a.root, kGame.account, {}).value() == 1);
+    CHECK(a.sync.catch_up(a.root, kGame.account, {}).value() == 0);
+    a.put("gra.srm", "bez polaczenia", 1);
+    CHECK(a.sync.catch_up(a.root, kGame.account, {}).value() == 1);
+    CHECK(a.sync.catch_up(a.root, "konto_inne", {}).value() == 0);
+    Computer b(f, session, "b");
+    CHECK_FALSE(b.run());
+    CHECK(b.files().at("gra.srm") == "bez polaczenia");
+}
+
+TEST_CASE("6c-2: nazwy, ktorych Windows nie zapisze, nie ruszaja folderu gry", "[fast][client]") {
+    Fixture f;
+    app::Session session{enrolled(f), quick()};
+    Computer a(f, session, "a");
+    const std::string sha = es::crypto::to_hex(es::crypto::sha256(std::string_view("x")));
+    std::int64_t base = 0;
+    for (const Names& names : {Names{"NUL.srm"}, Names{"karty/com1"}, Names{"Ż.srm", "ż.srm"}}) {
+        api::SaveCommit c{{kGame.family, kGame.core, 1, api::SaveKind::saves}, base, {}};
+        for (const std::string& n : names) {
+            c.files.push_back({n, 1, 1, {sha}});
+        }
+        const auto commit = [&] {
+            return api::parse_save_commit_result(
+                       session.send({bhttp::verb::post, "/api/v1/me/saves/" + kGame.key, api::to_json(c), {}})
+                           .value()
+                           .body())
+                .value();
+        };
+        if (!commit().missing.empty()) {
+            net::Request put{bhttp::verb::put, "/api/v1/me/save-chunks/" + sha, "x", {}};
+            put.content_type = "application/octet-stream";
+            REQUIRE(session.send(put).value().result_int() == 204);
+        }
+        base = std::max(base, commit().version);
+        const auto r = a.sync.sync(a.root, kGame, SaveChoice::ask, {});
+        INFO(names.front());
+        REQUIRE_FALSE(r);
+        CHECK(r.error().code == app::ClientErrc::protocol);
+        CHECK_FALSE(fs::exists(a.dir()));
+    }
+}
+
+TEST_CASE("6c-2: wolny numer stanu w kazdym emulatorze", "[fast][client]") {
+    const auto older_goes_to = [](const std::string& name, const Names& also = {}) {
+        std::vector<api::SaveFile> mine{file(name, 'a', 2)};
+        for (const std::string& n : also) {
+            mine.push_back(file(n, 'c'));
+        }
+        const auto picks = app::merge_states({}, mine, {file(name, 'b', 1)});
+        const auto it = std::ranges::find(picks, false, &app::SavePick::mine);
+        CHECK(std::ranges::contains(picks, app::SavePick{name, true, name}));
+        return it != picks.end() ? it->name : std::string();
+    };
+    CHECK(older_goes_to("Gra (USA).state") == "Gra (USA).state1");
+    CHECK(older_goes_to("Gra.state2", {"Gra.state7"}) == "Gra.state8");
+    CHECK(older_goes_to("Gra.state.auto").empty());
+    CHECK(older_goes_to("SLUS-20312 (AB12CD34).01.p2s") == "SLUS-20312 (AB12CD34).02.p2s");
+    CHECK(older_goes_to("SLUS-01324_1.sav", {"SLUS-01324_2.sav"}) == "SLUS-01324_3.sav");
+    CHECK(older_goes_to("SLUS-01324_resume.sav").empty());
+}

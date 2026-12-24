@@ -12,7 +12,7 @@ namespace es::cli::infra {
 
 namespace {
 
-constexpr std::array<db::Migration, 7> kMigrations{{
+constexpr std::array<db::Migration, 8> kMigrations{{
     {1, "schemat_klienta", &client_schema_0001_script},
     {2, "klucze_gier", &client_schema_0002_script},
     {3, "grafiki_dostawcow", &client_schema_0003_script},
@@ -20,6 +20,7 @@ constexpr std::array<db::Migration, 7> kMigrations{{
     {5, "serie_gier", &client_schema_0005_script},
     {6, "kolekcje", &client_schema_0006_script},
     {7, "tytuly z dwiema nazwami", &client_schema_0007_script},
+    {8, "zapisy gier", &client_schema_0008_script},
 }};
 
 template <class T>
@@ -204,6 +205,15 @@ std::string client_schema_0007_script() {
 DELETE FROM series_search WHERE retry_at IS NOT NULL AND game IN
   (SELECT game_id FROM library WHERE title LIKE '% / %');
 DELETE FROM art_search WHERE provider_game IS NULL AND title LIKE '% / %';
+)sql";
+}
+
+// 6c-2: ostatnia wersja zapisów wspólna z serwerem; `files_json` = `SaveFiles` z czasami plików na dysku.
+std::string client_schema_0008_script() {
+    return R"sql(
+CREATE TABLE save_sync(account TEXT, game TEXT, family TEXT, core TEXT, slot INTEGER, kind TEXT,
+  version INTEGER NOT NULL, files_json TEXT NOT NULL,
+  PRIMARY KEY(account, game, family, core, slot, kind)) WITHOUT ROWID;
 )sql";
 }
 

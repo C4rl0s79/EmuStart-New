@@ -12,6 +12,7 @@ es_add_library(es_cli_app
     src/wikidata.cpp
     src/client_update.cpp
     src/collections.cpp
+    src/save_sync.cpp
     src/series_art.cpp
     src/series_sync.cpp
     src/device_approvals.cpp
@@ -61,6 +62,7 @@ es_add_library(es_cli_app
     tests/test_igdb.cpp
     tests/test_client_update.cpp
     tests/test_collections.cpp
+    tests/test_save_sync.cpp
     tests/test_series_art.cpp
     tests/test_series_sync.cpp
     tests/test_device_approvals.cpp

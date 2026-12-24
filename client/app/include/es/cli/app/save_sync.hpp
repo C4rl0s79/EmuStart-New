@@ -1,0 +1,97 @@
+#pragma once
+
+// Synchronizacja zapisów gier z serwerem (6c-2, ADR 0022). Jedna reguła przed grą, po grze i dla zaległości:
+// folder na dysku, ostatnia wspólna wersja z bazy klienta i bieżąca wersja serwera. Wątek roboczy klienta.
+
+#include "es/api/dto.hpp"
+#include "es/cli/app/enrollment.hpp"
+#include "es/db/sqlite.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace es::cli::app {
+
+enum class SaveChoice { ask, local, remote };
+
+// Zapisy zmienione tutaj i na innym urządzeniu; decyduje gracz.
+struct SaveConflict {
+    std::int64_t local_at = 0;  // UTC ms, najnowszy plik
+    std::int64_t server_at = 0;
+    std::string device;  // pusta = urządzenie usunięte
+};
+
+struct SaveGame {
+    std::string account;  // folder konta: `konto_<login>`
+    std::string family;
+    std::string core;  // `_` = rodzina bez rdzeni
+    std::string key;   // `LaunchProfile.save_key`
+};
+
+// Skąd wziąć plik wyniku: `source` to nazwa po stronie gracza (`mine`) albo serwera.
+struct SavePick {
+    std::string name;
+    bool mine = true;
+    std::string source;
+
+    friend bool operator==(const SavePick&, const SavePick&) = default;
+};
+// Suma stanów z dwóch miejsc; stan i jego miniatura `<stan>.png` idą razem. `base` = ostatnia wspólna wersja.
+[[nodiscard]] std::vector<SavePick> merge_states(const std::vector<api::SaveFile>& base,
+                                                 const std::vector<api::SaveFile>& mine,
+                                                 const std::vector<api::SaveFile>& server);
+
+class SaveSync {
+public:
+    using Stage = std::function<void(const std::string&)>;
+
+    SaveSync(Session& session, db::Database& database) noexcept : session_(&session), db_(&database) {}
+
+    // Emulatory z osobnym folderem zapisów na grę.
+    [[nodiscard]] static bool supported(const std::string& family) {
+        return family == "retroarch" || family == "duckstation" || family == "pcsx2";
+    }
+    [[nodiscard]] static std::filesystem::path dir_of(const std::filesystem::path& root,
+                                                      const SaveGame& game);
+
+    // Zapisy i stany gry. Konflikt zapisów: przy `ask` nic się nie zmienia. `network` i `protocol` nie
+    // przeszkadzają w grze, `disk` znaczy, że podmiana plików się nie udała (kopia jest w `.kopie`).
+    [[nodiscard]] ClientResult<std::optional<SaveConflict>> sync(const std::filesystem::path& root,
+                                                                 const SaveGame& game, SaveChoice choice,
+                                                                 const Stage& stage);
+    // Foldery konta zmienione od ostatniej wymiany; wynik: gry, których zapisy udało się wymienić.
+    [[nodiscard]] ClientResult<std::size_t> catch_up(const std::filesystem::path& root,
+                                                     const std::string& account, const Stage& stage);
+
+private:
+    struct Bundle;
+    struct Base {
+        std::int64_t version = 0;
+        std::vector<api::SaveFile> files;
+    };
+    [[nodiscard]] ClientResult<std::optional<Base>> base_of(const Bundle& b);
+    [[nodiscard]] ClientResult<void> remember(const Bundle& b, std::int64_t version,
+                                              const std::vector<api::SaveFile>& files);
+    [[nodiscard]] static ClientResult<std::vector<api::SaveFile>> scan(
+        const Bundle& b, const std::vector<api::SaveFile>& known);
+    [[nodiscard]] ClientResult<std::string> get(const std::string& target);
+    [[nodiscard]] ClientResult<std::optional<SaveConflict>> sync_bundle(const Bundle& b, SaveChoice choice,
+                                                                        const Stage& stage);
+    // `nullopt` = serwer ma już nowszą wersję.
+    [[nodiscard]] ClientResult<std::optional<std::int64_t>> push(const Bundle& b, std::int64_t base,
+                                                                 const std::vector<api::SaveFile>& files,
+                                                                 const Stage& stage);
+    [[nodiscard]] ClientResult<void> apply(const Bundle& b, const std::vector<SavePick>& picks,
+                                           const std::vector<api::SaveFile>& mine,
+                                           const std::vector<api::SaveFile>& server, const Stage& stage);
+
+    Session* session_;
+    db::Database* db_;
+};
+
+}  // namespace es::cli::app

@@ -67,10 +67,11 @@ using NetResult = std::expected<T, NetError>;
 
 struct Request {
     boost::beast::http::verb method = boost::beast::http::verb::get;
-    std::string target;                 // np. "/api/v1/info"
-    std::string body;                   // JSON albo pusty
-    std::optional<std::string> bearer;  // access_token (tylko w nagłówku, nigdy w URL)
-    std::string range;                  // np. "bytes=0-99"; pusty = całość
+    std::string target;                             // np. "/api/v1/info"
+    std::string body;                               // pusty = bez treści
+    std::optional<std::string> bearer;              // access_token (tylko w nagłówku, nigdy w URL)
+    std::string range;                              // np. "bytes=0-99"; pusty = całość
+    std::string content_type = "application/json";  // treści `body`
 };
 
 using Response = boost::beast::http::response<boost::beast::http::string_body>;

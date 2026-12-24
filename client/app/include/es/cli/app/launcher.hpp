@@ -7,6 +7,7 @@
 #include "es/cli/app/achievements.hpp"
 #include "es/cli/app/emu_input.hpp"
 #include "es/cli/app/package_installer.hpp"
+#include "es/cli/app/save_sync.hpp"
 #include "es/cli/infra/client_db.hpp"
 
 #include <chrono>
@@ -33,6 +34,7 @@ struct PlayResult {
     std::int64_t session_id = 0;
     std::int64_t started_at = 0;
     std::int64_t ended_at = 0;
+    std::optional<SaveConflict> save_conflict;
 };
 
 // Zadania `FileTask` z plikiem `.exe`, `.bat`, `.cmd` albo `.lnk` (5c-35d) z treści `goggame-*.info`, jak GOG
@@ -55,7 +57,11 @@ struct InnoReg;
 class Launcher {
 public:
     Launcher(Session& session, PackageInstaller& installer, db::Database& database) noexcept
-        : session_(&session), installer_(&installer), db_(&database), log_(database) {}
+        : session_(&session),
+          installer_(&installer),
+          db_(&database),
+          log_(database),
+          saves_(session, database) {}
 
     // `play_tasks_of` każdego pliku `goggame-*.info` z manifestu w katalogu głównym pakietu.
     [[nodiscard]] ClientResult<std::vector<LaunchTask>> tasks(const std::string& package_id);
@@ -69,9 +75,14 @@ public:
                                                 const LaunchTask& task);
     // Gra z ROM-u: pakiety zestawu muszą być zainstalowane. Przygotowuje plik gry i ustawienia emulatora
     // (zapisy w
-    // `<root>/saves`), uruchamia go i czeka na koniec jak `play`.
+    // `<root>/saves`), uruchamia go i czeka na koniec jak `play`. Zapisy są wymieniane z serwerem przed grą
+    // i po niej (6c-2); `save_conflict` w wyniku = gra nie ruszyła, gracz ma wybrać wersję.
     [[nodiscard]] ClientResult<PlayResult> play_rom(
-        const api::RuntimeResolution& runtime, const std::function<void(const std::string&)>& stage = {});
+        const api::RuntimeResolution& runtime, const std::function<void(const std::string&)>& stage = {},
+        const std::function<void(const std::string&)>& notice = {}, SaveChoice saves = SaveChoice::ask);
+    // Zapisy zmienione bez połączenia albo przed tą wersją programu; wynik: liczba gier.
+    [[nodiscard]] ClientResult<std::size_t> upload_saves(
+        const std::function<void(const std::string&)>& stage = {});
     // Ostatnie dane gry z serwera (odpowiedź `GET /games/{id}` i zestaw uruchomienia gry z ROM-u), na grę bez
     // połączenia.
     struct RememberedGame {
@@ -106,6 +117,7 @@ private:
     PackageInstaller* installer_;
     db::Database* db_;
     infra::PlayLog log_;
+    SaveSync saves_;
     std::filesystem::path extractor_;
     GameMenu menu_;
     std::function<std::optional<RaAccount>()> achievements_;

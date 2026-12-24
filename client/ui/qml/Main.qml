@@ -53,6 +53,7 @@ Window {
         anchors.fill: parent
         focus: true
         enabled: !approval.visible && !root.exitOpen && !root.updateOpen && AppState.gameMenu === ""
+                 && !AppState.saveConflict.gameId
         sourceComponent: AppState.phase === "loading" ? loadingPage
                        : AppState.phase === "enroll" ? enrollPage
                        : root.settingsOpen ? settingsPage
@@ -131,6 +132,30 @@ Window {
             onCanceled: root.updateOpen = false
         }
         onLoaded: { root.offeredVersion = AppState.newVersion; Qt.callLater(function () { if (item) item.focusStart() }) }
+        onActiveChanged: if (!active) screen.forceActiveFocus()
+    }
+
+    // Zapisy gry zmienione tutaj i na innym urządzeniu (6c-2): gra rusza po wyborze, druga wersja zostaje w kopii.
+    Loader {
+        objectName: "saveConflictDialog"
+        anchors.fill: parent
+        active: !!AppState.saveConflict.gameId
+        sourceComponent: OptionsDialog {
+            readonly property var conflict: AppState.saveConflict
+            function when(ms) { return new Date(ms).toLocaleString(Qt.locale("pl_PL"), "d MMMM yyyy, HH:mm") }
+            size: AppState.tv ? Theme.tvText * Theme.tvScale(root.width, root.height) : 18
+            title: "Który zapis gry wczytać?"
+            note: "Zapisy zmieniły się na tym komputerze i na innym urządzeniu. Druga wersja zostanie w kopii."
+            sections: [{id: "saves", title: "Zapis", atLeastOne: true, single: true, items: [
+                {key: "local", label: "Z tego komputera, " + when(conflict.localAt)},
+                {key: "remote", label: "Z serwera, " + when(conflict.serverAt)
+                                       + (conflict.device ? " (" + conflict.device + ")" : "")}]}]
+            chosen: ({saves: [conflict.localAt >= conflict.serverAt ? "local" : "remote"]})
+            confirmText: "GRAJ"
+            onConfirmed: (chosen) => AppState.play(conflict.gameId, chosen.saves[0])
+            onCanceled: AppState.saveConflict = ({})
+        }
+        onLoaded: Qt.callLater(function () { if (item) item.focusStart() })
         onActiveChanged: if (!active) screen.forceActiveFocus()
     }
 
