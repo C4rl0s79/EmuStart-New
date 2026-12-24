@@ -18,6 +18,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <memory>
 
 namespace es::cli::app {
 
@@ -450,7 +451,11 @@ ClientResult<std::string> Launcher::save_account() {
 }
 
 void Launcher::recover() {
+    if (infra::running_under(installer_->root_dir() / "emulators")) {
+        return;  // emulator przeżył klienta: przy wyjściu nadpisałby przywrócone ustawienia
+    }
     [[maybe_unused]] const auto restored = end_emu_session(installer_->root_dir());
+    discard_retroarch_session(installer_->root_dir() / "data" / "tmp" / "gra");
 }
 
 ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtime,
@@ -567,6 +572,9 @@ ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtim
     req.bios_dir = root / "bios" / "all";
     req.config_dir = work;
     req.keyboard = runtime.launch_profile.keyboard;
+    if (achievements_) {
+        req.achievements = achievements_();
+    }
     // Z serwera tylko klucze, które klient sam ustawia (T-74): nic, co uruchamia kod albo zmienia foldery.
     const auto allowed = default_emu_policy(family);
     for (const api::EmulatorSetting& s : runtime.launch_profile.settings) {
@@ -586,6 +594,13 @@ ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtim
     if (auto r = end_emu_session(root); !r) {
         return fail(ClientErrc::disk, r.error());
     }
+    // Każde wyjście, także nieudany start: ustawienia gracza wracają, token konta znika z dysku. Nieudane
+    // przywrócenie zostaje w dzienniku i jest ponawiane przy następnym starcie.
+    const auto clean = [&root](const fs::path* dir) {
+        [[maybe_unused]] const auto restored = end_emu_session(root);
+        discard_retroarch_session(*dir);
+    };
+    const std::unique_ptr<const fs::path, decltype(clean)> cleanup(&work, clean);
     const auto spec = prepare_emu_launch(req);
     if (!spec) {
         return fail(ClientErrc::disk, "ustawienia emulatora: " + spec.error());
@@ -599,8 +614,8 @@ ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtim
             return fail(ClientErrc::disk, r.error());
         }
     }
-    if (!spec->session_ini.empty()) {
-        if (auto r = begin_emu_session(root, spec->session_ini, spec->session_values); !r) {
+    if (!spec->session.empty()) {
+        if (auto r = begin_emu_session(root, spec->session); !r) {
             return fail(ClientErrc::disk, r.error());
         }
     }
@@ -612,18 +627,21 @@ ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtim
     if (stage) {
         stage("Gra uruchomiona");
     }
-    GameShortcuts shortcuts(emu_keys(spec->family, spec->working_dir), menu_);
+    EmuKeys keys = emu_keys(spec->family, spec->working_dir);
+    if (req.achievements && req.achievements->hardcore) {
+        keys.load = {};  // hardcore nie pozwala wczytywać stanów
+    }
+    GameShortcuts shortcuts(std::move(keys), menu_);
     auto played = run(runtime.game_id, spec->executable, args, spec->working_dir, &shortcuts, spec->env);
-    // Nieudane przywrócenie zostaje w dzienniku i jest ponawiane przy następnym starcie.
-    [[maybe_unused]] const auto restored = end_emu_session(root);
     if (retroarch) {
         if (auto r = release_states(req.state_dir); !r) {  // kopia zostaje do następnego startu tej gry
             return fail(ClientErrc::disk, r.error());
         }
     }
     if (played && retroarch) {
-        if (auto r = end_retroarch_session(spec->working_dir, work, spec->append_cfg); !r) {
-            return fail(ClientErrc::disk, r.error());
+        auto kept = end_retroarch_session(spec->working_dir, work, spec->append_cfg);
+        if (!kept) {
+            return fail(ClientErrc::disk, kept.error());
         }
     }
     fs::remove_all(work, ec);  // rozpakowana gra; nieudane usunięcie powtórzy następny start

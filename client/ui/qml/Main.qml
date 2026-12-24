@@ -120,7 +120,8 @@ Window {
             title: "GRA"
             size: AppState.tv ? Theme.tvText * root.height / 1080 : 18
             items: [{key: "back", label: "Wróć do gry"}]
-                .concat(AppState.gameMenu === "states" ? [{key: "save", label: "Zapisz stan"}, {key: "load", label: "Wczytaj stan"}] : [])
+                .concat([{key: "save", label: "Zapisz stan"}, {key: "load", label: "Wczytaj stan"}]
+                        .filter(function (e) { return AppState.gameMenu.split(" ").indexOf(e.key) >= 0 }))
                 .concat([{key: "exit", label: "Wyjdź z gry"}])
             onChosen: (key) => AppState.chooseGameMenu(key)
             onClosed: AppState.chooseGameMenu("back")

@@ -1,6 +1,7 @@
 #pragma once
 // Przygotowanie uruchomienia gry emulowanej (Etap 6b-7, ADR 0004/0017/0018/0021).
 
+#include "es/cli/app/achievements.hpp"
 #include "es/cli/app/emu_config.hpp"
 #include "es/cli/infra/process.hpp"
 #include "es/db/sqlite.hpp"
@@ -27,7 +28,8 @@ struct EmuLaunchRequest {
     std::filesystem::path bios_dir;
     std::filesystem::path config_dir;  // katalog na appendconfig / tymczasowe .m3u
     std::map<std::string, std::string> policy_overrides;
-    bool keyboard = false;  // system komputerowy: klawiatura należy do gry
+    bool keyboard = false;                  // system komputerowy: klawiatura należy do gry
+    std::optional<RaAccount> achievements;  // brak = konto wpisane w emulatorze zostaje bez zmian
 };
 
 struct EmuLaunchSpec {
@@ -38,9 +40,8 @@ struct EmuLaunchSpec {
     std::string core_name;
     std::filesystem::path effective_rom;
     std::filesystem::path save_path;  // gdzie emulator naprawdę zapisuje grę
-    // Klucze ustawiane tylko na czas gry (`begin_emu_session`); puste = brak. RetroArch: `append_cfg`.
-    std::filesystem::path session_ini;
-    IniValues session_values;
+    // Klucze plików ini ustawiane tylko na czas gry (`begin_emu_session`). RetroArch: `append_cfg`.
+    std::map<std::filesystem::path, IniValues> session;
     std::filesystem::path append_cfg;
     infra::EnvVars env;  // pad gracza dla emulatorów na SDL
 };

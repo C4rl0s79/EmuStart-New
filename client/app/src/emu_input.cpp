@@ -842,7 +842,7 @@ void GameShortcuts::tick(infra::GameProcess& game) {
     } else if (menu_->open) {
         infra::send_keys(keys_.pause);
         menu_open_ = true;
-        menu_->open(!keys_.save.empty() && !keys_.load.empty());
+        menu_->open(!keys_.save.empty(), !keys_.load.empty());
         infra::bring_to_front({GetCurrentProcessId()});
     }
 }

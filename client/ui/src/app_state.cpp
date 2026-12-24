@@ -196,6 +196,7 @@ void AppState::startCore(const std::filesystem::path& root) {
     connect(core_, &ClientCore::jobProgress, this, &AppState::setJobProgress);
     connect(core_, &ClientCore::jobFinished, this, &AppState::setJobFinished);
     connect(core_, &ClientCore::settingsLoaded, this, [this](const QVariantMap& m) { setSettings(m); });
+    connect(core_, &ClientCore::achievementsLoaded, this, &AppState::setAchievements);
     connect(core_, &ClientCore::artSourcesLoaded, this, [this](const QVariantList& l) { setArtSources(l); });
     connect(core_, &ClientCore::updatesChecked, this, [this](const QString& summary) {
         updates_summary_ = summary;
@@ -488,6 +489,26 @@ void AppState::setSetting(const QString& key, const QString& value) {
 void AppState::setArtSources(const QVariantList& sources) {
     art_sources_ = sources;
     emit artSourcesChanged();
+}
+
+void AppState::setAchievements(const QVariantMap& state) {
+    achievements_ = state;
+    emit achievementsChanged();
+}
+
+void AppState::raLogin(const QString& user, const QString& password) {
+    achievements_.insert(QStringLiteral("checking"), true);
+    achievements_.insert(QStringLiteral("message"), QString());
+    emit achievementsChanged();
+    post([c = core_, user, password] { c->raLogin(user, password); });
+}
+
+void AppState::raUse(const QString& family) {
+    post([c = core_, family] { c->raUse(family); });
+}
+
+void AppState::raLogout() {
+    post([c = core_] { c->raLogout(); });
 }
 
 void AppState::setArtKey(const QString& provider, const QString& key) {

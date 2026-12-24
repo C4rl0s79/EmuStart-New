@@ -83,21 +83,21 @@ TEST_CASE("6b-12: ustawienia wracaja po grze i po awarii", "[fast][client]") {
     write(ini, "[Folders]\nSaveStates = moje\n");
     const IniValues first{{"Folders|SaveStates", "gra1"}, {"MemoryCards|Directory", "karty1"}};
 
-    REQUIRE(begin_emu_session(t.path, ini, first).has_value());
+    REQUIRE(begin_emu_session(t.path, {{ini, first}}).has_value());
     CHECK(read(ini).contains("SaveStates = gra1"));
     CHECK(fs::exists(journal));
     // Awaria: następna gra zaczyna od przywrócenia, więc zapamiętuje wartości gracza, nie poprzedniej sesji.
-    REQUIRE(begin_emu_session(t.path, ini, {{"Folders|SaveStates", "gra2"}}).has_value());
+    REQUIRE(begin_emu_session(t.path, {{ini, {{"Folders|SaveStates", "gra2"}}}}).has_value());
     CHECK_FALSE(read(ini).contains("karty1"));
     REQUIRE(end_emu_session(t.path).has_value());
     CHECK(read(ini).contains("SaveStates = moje"));
     CHECK_FALSE(fs::exists(journal));
     REQUIRE(end_emu_session(t.path).has_value());
 
-    write(journal, "{\"ini\":\"emul");  // urwany zapis dziennika
+    write(journal, "[{\"ini\":\"emul");  // urwany zapis dziennika
     REQUIRE(end_emu_session(t.path).has_value());
     CHECK_FALSE(fs::exists(journal));
-    write(journal, R"({"ini":"../obcy.ini","old":{"A|k":"v"}})");
+    write(journal, R"([{"ini":"../obcy.ini","old":{"A|k":"v"}}])");
     CHECK_FALSE(end_emu_session(t.path).has_value());
     CHECK_FALSE(fs::exists(t.path.parent_path() / "obcy.ini"));
 }
@@ -146,8 +146,8 @@ TEST_CASE("6b-12: pierwszy start bez kreatora, foldery zapisow tylko na czas gry
     auto spec = prepare_emu_launch(req);
     REQUIRE(spec.has_value());
     const fs::path ini = t.path / "emu" / "inis" / "PCSX2.ini";
-    CHECK(spec->session_ini == ini);
-    CHECK(spec->session_values.at("Folders|MemoryCards") == es::common::utf8_of(req.save_dir));
+    REQUIRE(spec->session.contains(ini));
+    CHECK(spec->session.at(ini).at("Folders|MemoryCards") == es::common::utf8_of(req.save_dir));
     std::string text = read(ini);
     CHECK(text.contains("SetupWizardIncomplete = false"));
     CHECK(text.contains("SettingsVersion = 1"));
@@ -164,7 +164,7 @@ TEST_CASE("6b-12: pierwszy start bez kreatora, foldery zapisow tylko na czas gry
 
     spec = prepare_emu_launch(request(t.path, "Dolphin.exe"));
     REQUIRE(spec.has_value());
-    CHECK(spec->session_ini.empty());
+    CHECK(spec->session.empty());
     CHECK(spec->save_path == t.path / "emu" / "User");
     CHECK(read(t.path / "emu" / "User" / "Config" / "Dolphin.ini").contains("PermissionAsked = True"));
     REQUIRE(prepare_emu_launch(request(t.path, "azahar.exe")).has_value());

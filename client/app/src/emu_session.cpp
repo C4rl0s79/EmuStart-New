@@ -24,6 +24,7 @@ namespace json = boost::json;
 
 constexpr const char* kStart = "retroarch_start.cfg";
 constexpr const char* kSession = "retroarch_session.cfg";
+constexpr const char* kAppend = "retroarch_append.cfg";  // `prepare_emu_launch`
 
 fs::path journal_of(const fs::path& root) {
     return root / "data" / "sessions" / "emulator.json";
@@ -82,6 +83,13 @@ fs::path thumbnail(fs::path state) {
 }
 
 }  // namespace
+
+void discard_retroarch_session(const fs::path& work_dir) {
+    std::error_code ec;
+    for (const char* name : {kStart, kSession, kAppend}) {
+        fs::remove(work_dir / name, ec);
+    }
+}
 
 std::expected<void, std::string> guard_states(const fs::path& state_dir) {
     if (auto r = release_states(state_dir); !r) {
@@ -153,33 +161,42 @@ std::expected<void, std::string> release_states(const fs::path& state_dir) {
     return {};
 }
 
-std::expected<void, std::string> begin_emu_session(const fs::path& root, const fs::path& ini,
-                                                   const IniValues& values) {
+std::expected<void, std::string> begin_emu_session(const fs::path& root,
+                                                   const std::map<fs::path, IniValues>& files) {
     if (auto r = end_emu_session(root); !r) {
         return r;
     }
-    const auto old = read_ini_values(ini, values);
-    if (!old) {
-        return std::unexpected(old.error());
+    json::array entries;
+    for (const auto& [ini, values] : files) {
+        const auto old = read_ini_values(ini, values);
+        if (!old) {
+            return std::unexpected(old.error());
+        }
+        json::object keys;
+        for (const auto& [k, v] : *old) {
+            keys[k] = v ? json::value(*v) : json::value(nullptr);
+        }
+        std::string rel = common::utf8_of(ini.lexically_relative(root));
+        std::ranges::replace(rel, '\\', '/');
+        entries.push_back(json::object{{"ini", rel}, {"old", std::move(keys)}});
     }
-    json::object keys;
-    for (const auto& [k, v] : *old) {
-        keys[k] = v ? json::value(*v) : json::value(nullptr);
-    }
-    std::string rel = common::utf8_of(ini.lexically_relative(root));
-    std::ranges::replace(rel, '\\', '/');
     const fs::path journal = journal_of(root);
     std::error_code ec;
     fs::create_directories(journal.parent_path(), ec);
     {
         std::ofstream out(journal, std::ios::binary | std::ios::trunc);
-        out << json::serialize(json::object{{"ini", rel}, {"old", std::move(keys)}});
+        out << json::serialize(entries);
         out.flush();
         if (!out) {
             return std::unexpected("dziennik ustawień emulatora: zapis");
         }
     }
-    return write_ini_values(ini, values);
+    for (const auto& [ini, values] : files) {
+        if (auto r = write_ini_values(ini, values); !r) {
+            return r;  // dziennik cofnie pliki już zmienione
+        }
+    }
+    return {};
 }
 
 std::expected<void, std::string> end_emu_session(const fs::path& root) {
@@ -195,23 +212,36 @@ std::expected<void, std::string> end_emu_session(const fs::path& root) {
     std::error_code ec;
     boost::system::error_code bad;
     const json::value doc = json::parse(text, bad);
-    const auto* o = bad ? nullptr : doc.if_object();
-    const auto* ini = o != nullptr ? o->if_contains("ini") : nullptr;
-    const auto* old = o != nullptr ? o->if_contains("old") : nullptr;
     // Urwany dziennik = awaria przed zmianą ustawień: nie ma czego cofać.
-    if (ini != nullptr && ini->is_string() && old != nullptr && old->is_object()) {
-        const auto file = common::safe_join(root, std::string_view(ini->get_string()));
-        if (!file) {
-            return std::unexpected("dziennik ustawień emulatora: ścieżka spoza katalogu klienta");
+    const json::array none;
+    const auto* entries = bad ? nullptr : doc.if_array();
+    json::array left;  // plik zajęty nie zatrzymuje pozostałych; zostaje w dzienniku do następnej próby
+    std::string error;
+    for (const json::value& entry : entries != nullptr ? *entries : none) {
+        const auto* o = entry.if_object();
+        const auto* ini = o != nullptr ? o->if_contains("ini") : nullptr;
+        const auto* old = o != nullptr ? o->if_contains("old") : nullptr;
+        if (ini == nullptr || !ini->is_string() || old == nullptr || !old->is_object()) {
+            continue;
         }
         IniValues values;
         for (const auto& [k, v] : old->get_object()) {
             values[std::string(k)] =
                 v.is_string() ? std::optional(std::string(v.get_string())) : std::nullopt;
         }
-        if (auto r = write_ini_values(*file, values); !r) {
-            return r;  // dziennik zostaje do następnej próby
+        const auto file = common::safe_join(root, std::string_view(ini->get_string()));
+        const auto done = file ? write_ini_values(*file, values)
+                               : std::unexpected<std::string>("ścieżka spoza katalogu klienta");
+        if (!done) {
+            error = "dziennik ustawień emulatora: " + done.error();
+            left.push_back(entry);
         }
+    }
+    if (!left.empty()) {
+        if (left.size() != entries->size()) {
+            std::ofstream(journal, std::ios::binary | std::ios::trunc) << json::serialize(left);
+        }
+        return std::unexpected(error);
     }
     fs::remove(journal, ec);
     if (ec) {

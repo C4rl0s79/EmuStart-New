@@ -111,3 +111,13 @@ TEST_CASE("GameProcess 5c-35d: zadanie .bat przez cmd.exe, & w sciezce, cudzyslo
     std::error_code ec;
     fs::remove_all(dir, ec);
 }
+
+TEST_CASE("7-16: program uruchomiony z folderu", "[fast][client]") {
+    std::wstring self(32768, L'\0');
+    self.resize(GetModuleFileNameW(nullptr, self.data(), static_cast<DWORD>(self.size())));
+    const fs::path dir = fs::path(self).parent_path();
+    CHECK(es::cli::infra::running_under(dir));
+    CHECK(es::cli::infra::running_under(dir.parent_path()));
+    CHECK_FALSE(es::cli::infra::running_under(dir / "nie-ma"));
+    CHECK_FALSE(es::cli::infra::running_under(fs::path(dir.wstring().substr(0, dir.wstring().size() - 1))));
+}
