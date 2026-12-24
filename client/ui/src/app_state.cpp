@@ -1,6 +1,7 @@
 #include "es/ui/app_state.hpp"
 
 #include "es/cli/infra/pads.hpp"
+#include "es/common/diag.hpp"
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -14,6 +15,7 @@
 #include <QJsonObject>
 #include <QLocale>
 #include <QSysInfo>
+#include <QTimer>
 #include <shobjidl.h>
 #include <wrl/client.h>
 
@@ -234,10 +236,49 @@ void AppState::startCore(const std::filesystem::path& root) {
     connect(core_, &ClientCore::artSourcesLoaded, this, motion);  // nowy albo usunięty klucz
     connect(this, &AppState::phaseChanged, &motion_, &ArtMotion::retry);
     connect(this, &AppState::jobChanged, this, &AppState::updateMotion);
+    if (common::diag::on()) {
+        traceUi();
+    }
     connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, &AppState::updateMotion);
     worker_.start();
     const QString r = QString::fromStdWString(root.wstring());
     post([c = core_, r] { c->start(r); });
+}
+
+// 7-18: zadania z paska, stan programu i zacięcia okna.
+void AppState::traceUi() {
+    namespace diag = common::diag;
+    static constexpr int kTick = 50;
+    connect(this, &AppState::phaseChanged, this, [this] { diag::line("stan: " + phase_.toStdString()); });
+    connect(this, &AppState::jobChanged, this,
+            [this, title = QString(), start = diag::Clock::now()]() mutable {
+                const QString now = job_active_ ? job_title_ : QString();
+                if (now == title) {
+                    return;
+                }
+                if (!title.isEmpty()) {
+                    diag::line("zadanie: koniec „" + title.toStdString() + "” po " +
+                               std::to_string(diag::ms_since(start)) + " ms" +
+                               (job_message_.isEmpty() ? "" : ": " + job_message_.toStdString()));
+                }
+                if (!now.isEmpty()) {
+                    diag::line("zadanie: początek „" + now.toStdString() + "”");
+                }
+                title = now;
+                start = diag::Clock::now();
+            });
+    auto* tick = new QTimer(this);
+    tick->setTimerType(Qt::PreciseTimer);
+    connect(tick, &QTimer::timeout, this, [this, last = diag::Clock::now()]() mutable {
+        constexpr int kStall = 200;
+        const auto gap = diag::ms_since(last) - kTick;
+        if (gap >= kStall) {
+            diag::line("okno: zacięcie " + std::to_string(gap) + " ms" +
+                       (job_active_ ? ", zadanie „" + job_title_.toStdString() + "”" : ""));
+        }
+        last = diag::Clock::now();
+    });
+    tick->start(kTick);
 }
 
 void AppState::enroll(const QString& link, const QString& login, const QString& password,

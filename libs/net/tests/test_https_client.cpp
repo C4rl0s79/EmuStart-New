@@ -1,4 +1,5 @@
 // Klient HTTPS (ADR 0006, ADR 0007, R3-11): pin SPKI w handshake, lista adresów, ponowienia, limity.
+#include "es/common/diag.hpp"
 #include "es/net/https_client.hpp"
 #include "es/srv/infra/cert_store.hpp"
 #include "es/srv/infra/secret_store.hpp"
@@ -161,6 +162,22 @@ TEST_CASE("es_net: przypiety klucz serwera - odpowiedz i naglowek Authorization"
     CHECK(res->result() == bhttp::status::ok);
     CHECK(res->body() == "ok");
     CHECK(server.authorization == "Bearer esa_tajny_token");
+}
+
+TEST_CASE("es_net 7-18: diagnostyka zapisuje zapytanie bez tokenu", "[fast][net]") {
+    const Dir dir;
+    const auto tls = material(dir);
+    TestServer server(tls, 1);
+    HttpsClient client({server.endpoint()}, tls.spki_sha256, "127.0.0.1", quick());
+    std::vector<std::string> got;
+    {
+        const es::common::diag::Session session([&](std::string_view s) { got.emplace_back(s); });
+        REQUIRE(client.send(get_with_token()).has_value());
+    }
+    REQUIRE(got.size() == 1);
+    CHECK(got[0].starts_with("serwer GET /"));
+    CHECK(got[0].find(": 200, 2 B w ") != std::string::npos);
+    CHECK(got[0].find("tajny") == std::string::npos);
 }
 
 TEST_CASE("es_net R3-11: inny klucz serwera - blad pinu, zadne dane aplikacji nie wychodza", "[fast][net]") {

@@ -205,6 +205,7 @@ private:
     void post(F&& f);
 
     void rebuildSources();
+    void traceUi();
     void updateMotion();  // animacje stoją w nieaktywnym oknie i w trakcie gry
 
     LibraryModel library_;

@@ -4,6 +4,7 @@
 #include "pinned_tls.hpp"
 #include "read_response.hpp"
 
+#include "es/common/diag.hpp"
 #include "es/common/error_text.hpp"
 #include "es/common/version.hpp"
 
@@ -156,6 +157,21 @@ HttpsClient::HttpsClient(std::vector<Endpoint> endpoints, std::string spki_sha25
       dns_(std::make_shared<DnsPool>()) {}
 
 NetResult<Response> HttpsClient::send(const Request& request, int max_rounds) {
+    namespace diag = common::diag;
+    const auto start = diag::Clock::now();
+    auto res = send_rounds(request, max_rounds);
+    if (diag::on()) {
+        diag::line(
+            "serwer " + std::string(http::to_string(request.method)) + ' ' + diag::address(request.target) +
+            ": " +
+            (res ? std::to_string(res->result_int()) + ", " +
+                       diag::amount(res->body().size(), diag::ms_since(start))
+                 : "błąd po " + std::to_string(diag::ms_since(start)) + " ms: " + res.error().message));
+    }
+    return res;
+}
+
+NetResult<Response> HttpsClient::send_rounds(const Request& request, int max_rounds) {
     if (endpoints_.empty()) {
         return fail(NetErrc::unreachable, "brak adresów serwera");
     }

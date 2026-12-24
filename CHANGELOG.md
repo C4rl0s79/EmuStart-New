@@ -18,6 +18,8 @@ Prośba użytkownika: rozbudowane logi obu programów do śledzenia na żywo prz
   procesor.
 - Prywatność: bez nagłówków, treści i części adresu po `?`; ścieżki z kodami jednorazowymi są zasłonięte.
 - Nie obejmuje: przełącznika w ustawieniach i wysyłania logów gdziekolwiek.
+- Razem z tym decyzja użytkownika (2026-12-24, zmienia 7-12): animowane są tylko okładki i tła; **logo jest zawsze nieruchome**, z
+  przezroczystością. Wybór grafik nie pokazuje animowanych logo i żadne nie są pobierane.
 
 ### Plan: 7-17 — szybsze przygotowanie animacji na wydajnych rdzeniach (zaakceptowany 2026-12-24)
 

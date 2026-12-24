@@ -11,6 +11,7 @@ FocusScope {
     signal chosen(string kind, bool animated, string ref)  // ref "" = domyślna
     // Wybór nie zamyka okna: od razu można zmienić tło i logo. Rodzaj grafiki → ref wybrany w tym oknie.
     property var picked: ({})
+    property bool moving: false  // filtr zostaje po przejściu przez logo, które nie ma animacji
     readonly property string pickedKey: art.kind + (art.animated ? "+" : "")
     readonly property string pickedNote: picked[pickedKey] === undefined ? ""
         : AppState.jobMessage !== "" ? AppState.jobMessage
@@ -44,7 +45,9 @@ FocusScope {
     }
     function nextKind(step) {
         var i = kinds.findIndex(function (k) { return k.key === art.kind })
-        art.show(kinds[(i + step + kinds.length) % kinds.length].key, art.animated)
+        var next = kinds[(i + step + kinds.length) % kinds.length].key
+        if (next === "logo" && motion.activeFocus) grid.forceActiveFocus()  // przy logo filtr znika
+        art.show(next, moving)
     }
     function searchNow() {
         typing.stop()
@@ -188,7 +191,11 @@ FocusScope {
                     primary: page.art.animated
                     quiet: true
                     size: page.size
-                    onActivated: page.art.show(page.art.kind, !page.art.animated)
+                    visible: page.art.kind !== "logo"
+                    onActivated: {
+                        page.moving = !page.art.animated
+                        page.art.show(page.art.kind, page.moving)
+                    }
                 }
             }
             ButtonRow {
@@ -206,7 +213,7 @@ FocusScope {
                         primary: page.art.kind === modelData.key
                         quiet: true
                         size: page.size
-                        onActivated: page.art.show(modelData.key, page.art.animated)
+                        onActivated: page.art.show(modelData.key, page.moving)
                     }
                 }
                 Repeater {

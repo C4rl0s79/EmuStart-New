@@ -92,6 +92,7 @@ public:
     [[nodiscard]] const Endpoint& preferred() const { return endpoints_.at(preferred_->load()); }
 
 private:
+    [[nodiscard]] NetResult<Response> send_rounds(const Request& request, int max_rounds);
     // `sent` = żądanie (choćby częściowo) wyszło do serwera.
     [[nodiscard]] NetResult<Response> attempt(const Endpoint& endpoint, const Request& request,
                                               bool& sent) const;
