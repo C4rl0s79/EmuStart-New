@@ -12,6 +12,7 @@
 #include <expected>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -38,6 +39,11 @@ struct EmuKeys {
 [[nodiscard]] std::expected<void, std::string> prepare_emu_input(
     std::string_view family, const std::filesystem::path& emu_dir,
     const std::vector<infra::GamePad>& pads = {});
+// RetroArch na czas jednej gry (6b-22): numery portów graczy i, gdy gracz 1 ma pada spoza XInput, skróty z
+// `policy` przeliczone na przyciski tego pada według jego profilu w `autoconfig`.
+[[nodiscard]] std::map<std::string, std::string> retroarch_pads(
+    const std::filesystem::path& emu_dir, const std::vector<infra::GamePad>& pads,
+    const infra::GameControllers& controllers, const std::map<std::string, std::string>& policy);
 // Emulator na SDL widzi tylko pady graczy, bez atrap odbiornika; same pady XInput albo inny emulator = nic.
 [[nodiscard]] infra::EnvVars pad_environment(std::string_view family,
                                              const std::vector<infra::GamePad>& pads);

@@ -122,6 +122,10 @@ std::expected<EmuLaunchSpec, std::string> prepare_emu_launch(const EmuLaunchRequ
                 }
             }
         }
+        for (const auto& [k, v] :
+             retroarch_pads(emu_dir, infra::player_pads(), infra::game_controllers(), policy)) {
+            policy[k] = v;
+        }
         const auto cfg_path = req.config_dir / "retroarch_append.cfg";
         if (const auto r =
                 write_retroarch_appendconfig(cfg_path, req.save_dir, req.state_dir, req.bios_dir, policy);

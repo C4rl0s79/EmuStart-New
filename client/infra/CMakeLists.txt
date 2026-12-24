@@ -19,6 +19,8 @@ es_add_library(es_cli_infra
     Boost::json
     Crypt32
     User32
+    Dinput8
+    Dxguid
     Xinput
   TEST_SOURCES
     tests/test_client_db.cpp
