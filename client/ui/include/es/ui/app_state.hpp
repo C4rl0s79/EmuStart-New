@@ -139,6 +139,8 @@ public:
     Q_INVOKABLE void chooseDlcs(const QString& gameId, const QStringList& dlcs);
     Q_INVOKABLE void chooseTask(const QString& gameId, const QString& key);
     // Wersja gry z ROM-u: `key` z `game.versions`; pusty = domyślna serwera.
+    // Nazwa języka w nim samym, bez kraju („English”, nie „American English”).
+    Q_INVOKABLE static QString languageName(const QString& tag);
     Q_INVOKABLE void chooseVersion(const QString& gameId, const QString& key);
     // Emulator gry albo całego systemu: `key` z `game.emulators`; pusty = wybór serwera.
     Q_INVOKABLE void chooseEmulator(const QString& gameId, const QString& key, bool system);

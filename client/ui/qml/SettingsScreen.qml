@@ -28,7 +28,7 @@ FocusScope {
     readonly property var commonLanguages: ["en", "pl", "de", "fr", "es", "it", "pt", "nl", "sv", "no", "da", "fi", "cs", "sk", "hu", "ro", "bg",
                                             "hr", "uk", "ru", "tr", "el", "ja", "ko", "zh"]
     readonly property var allLanguages: commonLanguages.concat(languages.filter(function (l) { return commonLanguages.indexOf(l) < 0 }))
-        .map(function (l) { return {key: l, label: languageName(l)} })
+        .map(function (l) { return {key: l, label: AppState.languageName(l)} })
     property bool editingArt: false
     property int artStart: 0
 
@@ -55,7 +55,7 @@ FocusScope {
              help: folderHelp("Tu trafiają nowe ROM-y, każdy system we własnym podfolderze.")}]},
         {key: "language", label: "Języki i wersje gier", items: [
             {key: "languages", label: "Moje języki", opens: true,
-             value: languages.map(languageName).join(", "),
+             value: languages.map(function (l) { return AppState.languageName(l) }).join(", "),
              help: "Pierwszy jest główny: zaznacza się przy instalacji gier GOG i w nim są opisy, jeśli istnieją. Zapisane na koncie; zmiana wymaga połączenia z serwerem."},
             choice("account.regions", "regions", "Wydania gier na konsole", [["USA,World,Europe,Japan", "Najpierw USA"],
                    ["Europe,World,USA,Japan", "Najpierw Europa"], ["Japan,World,USA,Europe", "Najpierw Japonia"]],
@@ -74,7 +74,6 @@ FocusScope {
         {key: "exit", label: "Wyjdź z EmuStart", items: []}
     ]
 
-    function languageName(l) { return Qt.locale(l).nativeLanguageName || l }
     function choice(key, field, label, values, help) {
         var i = Math.max(0, values.findIndex(function (v) { return v[0] === AppState.settings[field] }))
         return {key: key, label: label, cycles: true, values: values, index: i, value: values[i][1], help: help}

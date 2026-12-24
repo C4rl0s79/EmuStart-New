@@ -484,7 +484,7 @@ Item {
         function test_translation_asked_once_then_game_starts() {
             var v = {gameId: "gog:5", package: "rom:7", state: "installed", description: "", version: "(Japan)", versionChoice: "",
                      versions: [{key: "7", label: "(Japan)"}, {key: "8", label: "(Japan) [T-En]"}],
-                     translation: {original: {key: "7", label: "(Japan)", lang: "ja"}, translated: {key: "8", label: "(Japan) [T-En]", lang: "en"}}}
+                     translation: {original: {key: "7", lang: "ja"}, translated: {key: "8", lang: "en"}}}
             var page = details(v, false)
             findChild(page, "play").forceActiveFocus()
             keyClick(Qt.Key_Return)

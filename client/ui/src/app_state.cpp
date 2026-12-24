@@ -7,6 +7,7 @@
 // po windows.h
 #include <QCursor>
 #include <QGuiApplication>
+#include <QLocale>
 #include <QSysInfo>
 #include <shobjidl.h>
 #include <wrl/client.h>
@@ -278,6 +279,17 @@ void AppState::chooseDlcs(const QString& gameId, const QStringList& dlcs) {
 
 void AppState::chooseTask(const QString& gameId, const QString& key) {
     post([c = core_, gameId, key] { c->chooseTask(gameId, key); });
+}
+
+QString AppState::languageName(const QString& tag) {
+    if (tag == QStringLiteral("en")) {
+        return QStringLiteral("English");
+    }
+    if (tag == QStringLiteral("es")) {
+        return QStringLiteral("español");
+    }
+    const QString name = QLocale(tag).nativeLanguageName();
+    return name.isEmpty() ? tag : name;
 }
 
 void AppState::chooseVersion(const QString& gameId, const QString& key) {

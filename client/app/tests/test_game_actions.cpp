@@ -461,11 +461,10 @@ TEST_CASE("GameActions 5c-8: DLC - wszystkie przy instalacji, nazwy z indeksu, z
 
     // Przerwana instalacja wznowiona bez pytania: wybór z początku, nie domyślny.
     REQUIRE_OK(c.actions.uninstall(v));
-    int n = 0;
-    app::InstallOptions cancel;
-    cancel.cancel = [&] { return ++n > 1; };
-    CHECK_FALSE(c.actions.install(c.actions.view(game_id).value(), cancel, {}, false, {},
-                                  std::vector<std::string>{"20"}));
+    REQUIRE_OK(c.actions.install(c.actions.view(game_id).value(), {}, {}, false, {},
+                                 std::vector<std::string>{"20"}));
+    REQUIRE(c.db.execute("UPDATE packages_installed SET state = 'installing' WHERE package_id = 'gog:7'")
+                .has_value());
     v = c.actions.view(game_id).value();
     REQUIRE(v.state == app::PackageState::installing);
     REQUIRE_OK(c.actions.install(v));

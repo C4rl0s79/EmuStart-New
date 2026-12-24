@@ -81,7 +81,7 @@ TEST_CASE("GogApi description: pola opisu, 404, v2 i odrzucane dane", "[fast][go
     SECTION("zły identyfikator albo język: bez żądania") {
         const std::size_t before = f.gog.requests.size();
         CHECK(f.api.description("1a", "en-US").error() == es::api::ErrorCode::validation_failed);
-        CHECK(f.api.description("10", "de-DE").error() == es::api::ErrorCode::validation_failed);
+        CHECK(f.api.description("10", "es-ES").error() == es::api::ErrorCode::validation_failed);
         CHECK(f.api.description_v2("10", "en-US&x=1").error() == es::api::ErrorCode::validation_failed);
         CHECK(f.gog.requests.size() == before);
     }
