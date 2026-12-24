@@ -264,8 +264,9 @@ TEST_CASE("Strona: klient Windows do pobrania tylko dla zalogowanego", "[fast][p
     Fixture f;
     std::ofstream(f.dir / "EmuStart-0.1.5-windows.zip", std::ios::binary) << "PK-dane";
     std::ofstream(f.dir / "windows.json", std::ios::binary)
-        << R"({"release":"{\"file\":\"EmuStart-0.1.5-windows.zip\",\"size\":7,\"sha256\":\")"
-        << std::string(64, 'a') << R"(\"}","signature":""})";
+        << R"({"release":"{\"api\":1,\"product\":\"es-client\",\"platform\":\"windows\",\"version\":\"0.1.5\",)"
+        << R"(\"file\":\"EmuStart-0.1.5-windows.zip\",\"size\":7,\"sha256\":\")" << std::string(64, 'a')
+        << R"(\"}","signature":""})";
     f.portal.configure({kHost, [](std::string_view) { return std::string("esn-enroll:?"); }, f.dir});
     Browser b;
     (void)f.auth.create_user("ola", kHaslo, es::api::UserRole::user).value();

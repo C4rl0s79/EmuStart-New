@@ -221,9 +221,9 @@ Zewnętrzne usługi wywołuje serwer: GOG, GitHub (emulatory i wydania klienta),
 4. Klient zapisuje `device_token` w `<root>/data/device.bin` (DPAPI) i pobiera `access_token` (1 h).
 
 ### 6.9 Aktualizacja programu klienta (ADR 0015)
-1. Serwer (`client_release_check`): GitHub Releases → kwarantanna → podpis Ed25519 `release.json` i SHA-256 plików → pakiet `client:windows` + `GET /client/release`.
-2. Klient: podpis własnym kluczem, `version` > zainstalowanej, pakiet do `<root>/app.new/`, zgodność plików z podpisaną listą.
-3. Kopia `client.sqlite` → `EmuStart.exe --apply-update` → rename `app/` ↔ `app.new/` → start nowej wersji → znacznik sukcesu albo rollback (stary `app/` i kopia bazy).
+1. Serwer (`client_release_check`, raz na dobę): najnowsze wydanie z GitHuba → podpis Ed25519 `windows.json`, wymagana wersja serwera → ZIP, SHA-256 → `<dane>/clients` → `GET /client/{platform}/release` i strona serwera.
+2. Klient: podpis własnym kluczem, `version` > zainstalowanej, SHA-256 ZIP-a, rozpakowanie do `<root>/update/new`.
+3. `es-launcher.exe --apply`: kopia zmienianych plików i `client.sqlite` do `update/old` → podmiana → start nowej wersji → potwierdzenie albo cofnięcie plików i bazy.
 
 ### 6.10 Grafiki (ADR 0020)
 Docelowo (Etap 7, rewizja 2026-12-23; kroki w `plan/ETAPY.md`):

@@ -47,3 +47,9 @@ Klient łączy się tylko z serwerem (ARCHITECTURE §3). Użytkownik wybrał akt
   - Klient trzyma `data/client.lock`, launcher `data/update.lock`; podmiana rusza dopiero, gdy żaden klient z tego folderu nie działa.
   - Wersja bez potwierdzenia, przerwana np. zanikiem prądu, dostaje jeszcze jeden start, potem jest cofana. Gdy klient w ogóle się nie
     ładuje, `es-launcher.exe` uruchomiony z folderu programu dokańcza cofanie.
+- 2026-12-24 (8-2, uwaga użytkownika): GitHub wraca jako źródło dla serwerów, bo samo wgrywanie działało tylko u autora.
+  - Zadanie `client_release_check` (raz na dobę i przy starcie bez wydania) bierze najnowsze wydanie z repozytorium zapisanego w
+    programie, sprawdza podpis przed pobraniem ZIP-a, potem SHA-256. Starszego ani tego samego nie pobiera. Klienci dalej biorą
+    program tylko ze swojego serwera i sprawdzają podpis sami.
+  - `server_min` w podpisanym opisie: numer commita, który ostatnio zmienił `libs/api`. Starszy serwer nie bierze takiego klienta.
+  - Podpis powstaje na komputerze budującym; GitHub nie zna klucza, więc przejęte konto nie podmieni programu.

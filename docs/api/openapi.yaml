@@ -1176,7 +1176,8 @@ paths:
       tags: [client]
       summary: Bieżące wydanie klienta z podpisem Ed25519 (ADR 0015)
       description: |
-        Wydanie wgrywa na serwer `tools/publish_client.py` (`<dane serwera>/clients`). Klient sprawdza podpis kluczem
+        Wydanie pobiera serwer z repozytorium programu na GitHubie (`client_release_check`, raz na dobę) do
+        `<dane serwera>/clients`; serwerowi bez internetu wgrywa je `tools/publish_client.py`. Klient sprawdza podpis kluczem
         wkompilowanym w siebie, zanim odczyta pola, i przyjmuje tylko `version` wyższą od swojej. Brak wydania → 404.
       x-es-requires: {auth: bearer}
       x-es-errors: [unauthorized, not_found, rate_limited]
