@@ -4,6 +4,8 @@
 
 #include "es/storage/atomic_file.hpp"
 
+#include <windows.h>
+
 #include <algorithm>
 #include <set>
 #include <span>
@@ -354,8 +356,9 @@ SaveResult<std::optional<SaveChunkFile>> SaveStore::chunk(std::int64_t user, con
         return std::optional<SaveChunkFile>{};
     }
     SaveChunkFile out{path_of(user, sha), static_cast<std::uint64_t>(s->column_int(0))};
-    std::error_code ec;
-    if (std::filesystem::file_size(out.path, ec) != out.size || ec) {
+    WIN32_FILE_ATTRIBUTE_DATA d{};
+    if (GetFileAttributesExW(out.path.c_str(), GetFileExInfoStandard, &d) == 0 ||
+        ((std::uint64_t{d.nFileSizeHigh} << 32U) | d.nFileSizeLow) != out.size) {
         return std::optional<SaveChunkFile>{};
     }
     return std::optional(std::move(out));
