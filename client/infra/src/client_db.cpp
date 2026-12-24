@@ -23,6 +23,7 @@ constexpr std::array<db::Migration, 10> kMigrations{{
     {8, "zapisy gier", &client_schema_0008_script},
     {9, "slot zapisow", &client_schema_0009_script},
     {10, "ponowne szukanie grafik", &client_schema_0010_script},
+    {11, "gra w serwisie grafik", &client_schema_0011_script},
 }};
 
 template <class T>
@@ -232,6 +233,14 @@ std::string client_schema_0010_script() {
     return "DELETE FROM art_search WHERE provider_game IS NULL OR target LIKE 'gog:%';\n";
 }
 
+// 7-38: gra wskazana przez gracza w serwisie grafik.
+std::string client_schema_0011_script() {
+    return R"sql(
+CREATE TABLE art_match(target TEXT, provider TEXT, provider_game TEXT NOT NULL, title TEXT NOT NULL,
+  PRIMARY KEY(target, provider)) WITHOUT ROWID;
+)sql";
+}
+
 db::DbResult<db::Database> open_client_db(const std::filesystem::path& file) {
     return db::open_and_migrate(file, client_migrations(), kClientApplicationId);
 }
@@ -255,8 +264,8 @@ db::DbResult<void> LibraryCache::forget() {
     // to tylko odświeżenie, nie ochrona przed pomyleniem gier. Pliki grafik zostają (nazwa = skrót treści).
     for (const db::Sql sql :
          {db::Sql("DELETE FROM images"), db::Sql("DELETE FROM art_choice"), db::Sql("DELETE FROM art_search"),
-          db::Sql("DELETE FROM series"), db::Sql("DELETE FROM series_search"),
-          db::Sql("DELETE FROM collections"),
+          db::Sql("DELETE FROM art_match"), db::Sql("DELETE FROM series"),
+          db::Sql("DELETE FROM series_search"), db::Sql("DELETE FROM collections"),
           db::Sql("DELETE FROM meta WHERE key IN ('art_rev', 'series_rev', 'collections_rev')"),
           db::Sql("DELETE FROM runtime_bindings"), db::Sql("DELETE FROM save_locations"),
           db::Sql("DELETE FROM save_sync"),

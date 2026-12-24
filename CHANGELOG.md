@@ -5,6 +5,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-38 — gra wskazana w serwisie grafik zostaje zapamiętana, lista tytułów bez ucinania
+
+Zgłoszenie użytkownika 2026-12-24. Wybrane grafiki się zapisują, ale gra wskazana w serwisie nie: przy każdym otwarciu okno
+szuka od nowa po tytule i pokazuje pierwszą z listy, często obcą. Lista tytułów kończy się na 8 i znika po wyborze.
+
+- Wskazanie tytułu z listy albo wybór grafiki po szukaniu zapamiętuje grę w tym serwisie (baza klienta, migracja 11).
+- Korzystają z tego: okno grafik, automatyczne szukanie brakujących i animowane tła.
+- Okno pokazuje wszystkie tytuły z odpowiedzi serwisu (najwyżej 24) i nie chowa ich po wyborze. Pod nimi podpowiedź, że
+  dokładniejszy tytuł daje inne wyniki: SteamGridDB podaje najwyżej ok. 10 na hasło.
+- Bez zmian: grafiki już wybrane. Zapamiętana gra nie przechodzi na inne urządzenia konta.
+
+Zakres systemowy: jedna tabela dla wszystkich gier i serwisów; wszystkie trzy miejsca, które szukają gry po tytule.
+U innych użytkowników: tak samo, bez ustawień.
+
 ### Plan: 7-37 — wolny serwis grafik na końcu automatycznego szukania
 
 Decyzja użytkownika 2026-12-24. Po 7-36 SteamGridDB sprawdza 271 gier na minutę, ale IGDB i Libretro stoją za iiDB, które

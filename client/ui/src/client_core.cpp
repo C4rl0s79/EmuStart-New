@@ -159,6 +159,9 @@ void ClientCore::start(const QString& root) {
     }
     publishSettings();
     publishArtSources();
+    if (const auto matches = app::ArtSync::matches(*db_)) {
+        emit artMatchesLoaded(*matches);
+    }
     publishAchievements();
     publishGroups();
     series_art_ = std::make_unique<app::SeriesArt>(client_root_->data() / "images",
@@ -558,6 +561,21 @@ void ClientCore::chooseArt(const QString& gameId, const QString& kind, bool anim
                      animated && !ref.isEmpty()
                          ? QStringLiteral("Wybór zapisany. Animacja zagra w bibliotece, gdy się przygotuje.")
                          : QString());
+}
+
+void ClientCore::rememberArt(const QString& gameId, const QString& provider, const QString& id,
+                             const QString& title) {
+    const auto p = api::parse<api::ArtProvider>(utf8(provider));
+    if (!p || id.isEmpty()) {
+        return;
+    }
+    if (const auto r = app::ArtSync::remember(*db_, utf8(gameId), *p, {utf8(id), utf8(title)}); !r) {
+        emit jobFinished(false, describe(r.error()));
+        return;
+    }
+    if (session_ && online_) {
+        restartArt();
+    }
 }
 
 void ClientCore::setSetting(const QString& key, const QString& value) {

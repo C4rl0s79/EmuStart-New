@@ -105,6 +105,8 @@ public slots:
     // Grafika wybrana w przeglądarce (7-6); pusty `ref` = domyślna.
     void chooseArt(const QString& gameId, const QString& kind, bool animated, const QString& provider,
                    const QString& ref);
+    // Gra wskazana w serwisie grafik (7-38).
+    void rememberArt(const QString& gameId, const QString& provider, const QString& id, const QString& title);
     // Kolekcje i poprawki serii (7-7b): zapis od razu w bazie klienta, na serwer przy połączeniu.
     void setCollection(const QString& gameId, const QString& name, bool member);
     // „auto”, „none” albo „own” z nazwą serii.
@@ -147,6 +149,7 @@ signals:
     void savesLoaded(const QVariantMap& saves);
     void settingsLoaded(const QVariantMap& settings);
     void artSourcesLoaded(const QVariantList& sources);
+    void artMatchesLoaded(const es::cli::app::ArtSync::Matches& matches);
     void achievementsLoaded(const QVariantMap& state);
     // Wynik sprawdzenia aktualizacji w zdaniu dla gracza.
     void updatesChecked(const QString& summary);

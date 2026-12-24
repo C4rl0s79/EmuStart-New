@@ -19,6 +19,8 @@ art_image(provider TEXT, ref TEXT, sha256 TEXT NULL, retry_at, PK(provider, ref)
                                                        -- plik `data/images/<sha256>`; NULL = nieudane, ponów po retry_at (ms)
 art_search(target TEXT, provider TEXT, provider_game TEXT NULL, title TEXT, retry_at, PK(target, provider)) WITHOUT ROWID
                                                        -- wynik szukania; NULL = dostawca nie ma gry, ponów po 30 dniach
+art_match(target TEXT, provider TEXT, provider_game TEXT, title TEXT, PK(target, provider)) WITHOUT ROWID
+                                                       -- gra wskazana przez gracza w serwisie (7-38); pierwsza przed szukaniem
 series(target TEXT, manual, series TEXT NULL, grps TEXT, released INTEGER, pending, PK(target, manual)) WITHOUT ROWID
                                                        -- kopia /me/series; target = klucz gry albo series:<nazwa>; listy JSON (7-7c)
 collections(name TEXT, game TEXT, member, pending, PK(name, game)) WITHOUT ROWID
@@ -77,6 +79,8 @@ update_schedule(id INTEGER PK CHECK(id=1), next_check_at INTEGER, last_result TE
 client_update(id INTEGER PK CHECK(id=1), installed_version TEXT, pending_version TEXT NULL,
               state TEXT, backup_rel TEXT NULL, updated_at)            -- ADR 0015
 ```
+
+Zmiany w rewizji 2026-12-24 (7-38, migracja 11 `gra w serwisie grafik`): `art_match`.
 
 Zmiany w rewizji 2026-12-24 (7-32, migracja 10 `ponowne szukanie grafik`): usunięte wpisy `art_search` bez trafienia i wszystkie dla gier GOG.
 

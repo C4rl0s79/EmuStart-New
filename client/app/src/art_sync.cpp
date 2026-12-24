@@ -100,6 +100,40 @@ ClientResult<void> ArtSync::choose(Session& session, db::Database& db, const api
     return {};
 }
 
+ClientResult<ArtSync::Matches> ArtSync::matches(db::Database& db) {
+    auto s = db.prepare("SELECT target, provider, provider_game, title FROM art_match");
+    if (!s) {
+        return from_db(s.error());
+    }
+    Matches out;
+    for (;;) {
+        auto row = s->step();
+        if (!row) {
+            return from_db(row.error());
+        }
+        if (!*row) {
+            return out;
+        }
+        if (const auto p = api::parse<api::ArtProvider>(s->column_text(1))) {
+            out.insert_or_assign({s->column_text(0), *p}, Match{s->column_text(2), s->column_text(3)});
+        }
+    }
+}
+
+ClientResult<void> ArtSync::remember(db::Database& db, const std::string& target, api::ArtProvider provider,
+                                     const Match& match) {
+    if (auto r = write(
+            db,
+            db::Sql("INSERT OR REPLACE INTO art_match(target, provider, provider_game, title) "
+                    "VALUES(?1, ?2, ?3, ?4)"),
+            [&](Bind& b) { b.text(target).text(api::to_string(provider)).text(match.id).text(match.title); });
+        !r) {
+        return r;
+    }
+    return write(db, db::Sql("DELETE FROM art_search WHERE target = ?1 AND provider = ?2"),
+                 [&](Bind& b) { b.text(target).text(api::to_string(provider)); });
+}
+
 ClientResult<void> ArtSync::pull() {
     for (int n = 0; n < 1000; ++n) {  // zepsuty serwer: `more` bez końca
         auto rev = db_->query_text("SELECT value FROM meta WHERE key = 'art_rev'");
@@ -192,6 +226,11 @@ ClientResult<bool> ArtSync::begin() {
     // 7-37: gra nie czeka na wolnego dostawcę, zanim zapyta szybkich.
     std::ranges::stable_partition(options_.providers, [](const auto& p) { return p.interval.count() == 0; });
     waiting_ = std::vector<std::list<Job>>(options_.providers.size());
+    if (auto known = matches(*db_)) {
+        matches_ = std::move(*known);
+    } else {
+        return std::unexpected(std::move(known.error()));
+    }
     downloads_.clear();
     at_ = finished_ = downloaded_ = files_ = files_total_ = 0;
     files_done_ = files_blocked_ = false;
@@ -484,6 +523,10 @@ ClientResult<bool> ArtSync::ask(Job& job) {
         }
         if (*row) {
             next_provider();
+            continue;
+        }
+        if (const auto m = matches_.find({job.target, p->provider}); m != matches_.end()) {
+            job.id = m->second.id;
             continue;
         }
         free_at_[job.provider] = now + p->interval;

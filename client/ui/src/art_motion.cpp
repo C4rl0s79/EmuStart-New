@@ -151,6 +151,16 @@ QUrl ArtMotion::file(const QString& gameId, const QString& kind) const {
     return may(gameId, kind) ? ready_.value(key_of(kind, gameId)) : QUrl();
 }
 
+void ArtMotion::setMatch(const QString& gameId, api::ArtProvider provider, const QString& id) {
+    matches_[{gameId.toStdString(), provider}].id = id.toStdString();
+    const QString key = key_of(QStringLiteral("hero"), gameId);
+    if (!chosen_.contains(key)) {
+        ready_.remove(key);
+        failed_.remove(key);
+        bump();
+    }
+}
+
 void ArtMotion::want(const QString& gameId, const QString& title, int year, const QString& kind) {
     const QString key = key_of(kind, gameId);
     const qint64 now = clock_.elapsed();
@@ -165,6 +175,10 @@ void ArtMotion::want(const QString& gameId, const QString& title, int year, cons
                               year > 0 ? std::optional(year) : std::nullopt);
     if (const auto it = chosen_.constFind(key); it != chosen_.cend()) {
         item.choice = *it;
+    }
+    for (auto it = matches_.lower_bound({gameId.toStdString(), {}});
+         it != matches_.end() && it->first.first == gameId.toStdString(); ++it) {
+        item.known.emplace(it->first.second, it->second.id);
     }
     item.side = kind == QStringLiteral("hero") ? kHeroSide : kSide;
     item.seen = now;
@@ -237,6 +251,9 @@ ArtMotion::Result ArtMotion::prepare(const ArtBrowser::Backend& b, const Item& i
             if (it != b.providers.end()) {
                 providers.push_back(&*it);
                 asked += "|" + std::string(api::to_string(kind));
+                if (const auto known = item.known.find(kind); known != item.known.end()) {
+                    asked += "=" + known->second;
+                }
             }
         }
         // Wynik szukania obok animacji: „serwis ref” albo pusty = nic nie mają.
@@ -288,7 +305,10 @@ ArtMotion::Result ArtMotion::prepare(const ArtBrowser::Backend& b, const Item& i
                         continue;
                     }
                 }
-                const auto id = app::identify_game(*p, item.game);
+                const auto match = item.known.find(p->provider);
+                const std::expected<std::optional<std::string>, app::ArtFail> id =
+                    match != item.known.end() ? std::optional(match->second)
+                                              : app::identify_game(*p, item.game);
                 if (!id) {
                     refused(*p, id.error());
                     continue;
