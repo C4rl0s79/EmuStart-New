@@ -164,6 +164,7 @@ ArtBrowser::ArtBrowser(QObject* parent) : QAbstractListModel(parent) {
 
 ArtBrowser::~ArtBrowser() {
     ++*list_;
+    ++*names_;
     ++*shown_;
 }
 
@@ -270,6 +271,7 @@ QString ArtBrowser::infoAt(int row) const {
 
 void ArtBrowser::restart() {
     ++*list_;
+    ++*names_;
     ++*shown_;
     pool_.clear();
     heavy_.clear();
@@ -304,6 +306,7 @@ void ArtBrowser::open(const QString& gameId, const QString& title, int year) {
     game_id_ = gameId;
     games_.clear();
     picked_.clear();
+    picked_title_.clear();
     game_ = app::art_game(gameId.toStdString(), title.toStdString(),
                           year > 0 ? std::optional(year) : std::nullopt);
     backend_ = nullptr;
@@ -339,8 +342,7 @@ const app::ArtProviderClient* ArtBrowser::client() const {
 
 void ArtBrowser::identify() {
     if (const auto it = matches_.find({game_id_.toStdString(), provider_}); it != matches_.end()) {
-        games_ = {QVariantMap{{QStringLiteral("id"), qs(it->second.id)},
-                              {QStringLiteral("title"), qs(it->second.title)}}};
+        picked_title_ = qs(it->second.title);
         pick(qs(it->second.id));
         return;
     }
@@ -354,7 +356,7 @@ void ArtBrowser::identify() {
             } else if (*id) {
                 pick(qs(**id));
             } else {
-                search(qs(game_.title));  // niepewne: najbliższy tytuł i lista do poprawienia
+                search(qs(game_.title), true);  // niepewne: najbliższy tytuł i lista do poprawienia
             }
         });
 }
@@ -385,9 +387,10 @@ void ArtBrowser::useSource(const QString& id) {
     restart();
     games_.clear();
     picked_.clear();
+    picked_title_.clear();
     if (const auto it = picks_.find(provider_); it != picks_.end()) {
         picked_ = it->second.first;
-        games_ = it->second.second;
+        picked_title_ = it->second.second;
         load();
         return;
     }
@@ -401,6 +404,7 @@ void ArtBrowser::close() {
     game_id_.clear();
     games_.clear();
     picked_.clear();
+    picked_title_.clear();
     emit changed();
 }
 
@@ -426,7 +430,7 @@ void ArtBrowser::keep() {
     if (picked_.isEmpty()) {
         return;
     }
-    picks_[provider_] = {picked_, games_};
+    picks_[provider_] = {picked_, picked_title_};
     if (items_.empty()) {
         return;
     }
@@ -451,18 +455,23 @@ void ArtBrowser::load() {
     emit changed();
 }
 
-void ArtBrowser::search(const QString& title) {
+void ArtBrowser::search(const QString& title, bool show) {
     if (client() == nullptr || title.trimmed().isEmpty()) {
         return;
     }
-    keep();
-    restart();
+    if (show) {
+        keep();
+        restart();
+        picked_.clear();
+        picked_title_.clear();
+        busy_ = true;
+    }
+    ++*names_;
     games_.clear();
-    picked_.clear();
-    busy_ = true;
+    message_.clear();
     emit changed();
     run(
-        pool_, list_,
+        full_, names_,
         [b = backend_, p = client(),
          game =
              [&] {
@@ -481,18 +490,20 @@ void ArtBrowser::search(const QString& title) {
             }
             return std::vector<app::ArtCandidate>{};
         },
-        [this](const std::expected<std::vector<app::ArtCandidate>, app::ArtFail>& found) {
+        [this, show](const std::expected<std::vector<app::ArtCandidate>, app::ArtFail>& found) {
             if (!found) {
                 failed(found.error());
                 return;
             }
-            setGames(*found);
+            setGames(*found, show);
         });
 }
 
-void ArtBrowser::setGames(const std::vector<app::ArtCandidate>& found) {
+void ArtBrowser::setGames(const std::vector<app::ArtCandidate>& found, bool show) {
     constexpr std::size_t kShown = 24;  // krótkie hasło w zbiorze Libretro daje ich tysiące
-    busy_ = false;
+    if (show) {
+        busy_ = false;
+    }
     for (std::size_t i = 0; i < std::min(found.size(), kShown); ++i) {
         const app::ArtCandidate& c = found[i];
         games_.append(
@@ -501,7 +512,12 @@ void ArtBrowser::setGames(const std::vector<app::ArtCandidate>& found) {
                          qs(c.title) + (c.year ? QStringLiteral(" (%1)").arg(*c.year) : QString())}});
     }
     if (!found.empty()) {
-        pick(qs(found.front().id));  // najbliższy tytuł od razu; inny gracz wybierze z listy
+        if (show) {
+            picked_title_ = games_.front().toMap().value(QStringLiteral("title")).toString();
+            pick(qs(found.front().id));
+        } else {
+            emit changed();
+        }
         return;
     }
     message_ = QStringLiteral("Serwis nie zna takiego tytułu. Wpisz inny, na przykład krótszy.");
@@ -516,24 +532,29 @@ void ArtBrowser::pick(const QString& id) {
 }
 
 void ArtBrowser::choose(const QString& id) {
-    pick(id);
+    const auto it = std::ranges::find_if(
+        games_, [&](const QVariant& g) { return g.toMap().value(QStringLiteral("id")).toString() == id; });
+    if (it == games_.end()) {
+        return;
+    }
+    const QString title = it->toMap().value(QStringLiteral("title")).toString();
+    keep();  // przed zmianą tytułu: zapisuje poprzednią grę
+    picked_title_ = title;
+    restart();
+    picked_ = id;
+    load();
     remember();
 }
 
 void ArtBrowser::remember() {
-    for (const QVariant& v : games_) {  // puste = serwis sam rozpoznał grę
-        const QVariantMap g = v.toMap();
-        if (g.value(QStringLiteral("id")).toString() != picked_) {
-            continue;
-        }
-        const QString title = g.value(QStringLiteral("title")).toString();
-        const app::ArtSync::Match match{picked_.toStdString(), title.toStdString()};
-        auto& known = matches_[{game_id_.toStdString(), provider_}];
-        if (known != match) {
-            known = match;
-            emit matched(game_id_, source(), picked_, title);
-        }
+    if (picked_title_.isEmpty()) {  // serwis sam rozpoznał grę
         return;
+    }
+    const app::ArtSync::Match match{picked_.toStdString(), picked_title_.toStdString()};
+    auto& known = matches_[{game_id_.toStdString(), provider_}];
+    if (known != match) {
+        known = match;
+        emit matched(game_id_, source(), picked_, picked_title_);
     }
 }
 

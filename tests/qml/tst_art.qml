@@ -149,28 +149,33 @@ Item {
             compare(AppState.art.picked, AppState.art.games[0].id)
             shot("najblizszy")
             var term = findChild(p, "artTerm")
-            verify(!findChild(p, "artGame1").visible)  // bez podpowiedzi, dopóki nic nie wpisano
+            var list = findChild(p, "artTitles")
+            verify(!list.visible)  // bez podpowiedzi, dopóki nic nie wpisano
             term.forceActiveFocus()
             keyClick("n"); keyClick(" "); keyClick("e")
             compare(term.text, "n e")
-            verify(findChild(p, "artGame1").visible)
+            wait(400)  // szuka samo po przerwie w pisaniu
+            tryVerify(function () { return list.visible && AppState.art.games.length === 2 })
+            // 7-38: samo pisanie nie zmienia grafik; dopiero wskazany tytuł.
+            compare(AppState.art.picked, "1")
+            compare(AppState.art.count, 50)
             shot("szukanie")
-            wait(700)  // szuka samo po przerwie w pisaniu
-            tryVerify(function () { return AppState.art.games.length === 2 && findChild(p, "artGame1") !== null })
-            tryVerify(function () { return findChild(p, "artGame1") !== null })
-            findChild(p, "artGame1").forceActiveFocus()
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Down)
             keyClick(Qt.Key_Return)
             tryCompare(AppState.art, "count", 50)
             compare(AppState.art.refAt(0), "2/0.png")
-            verify(findChild(p, "artGame0").visible)  // lista tytułów zostaje po wyborze
+            verify(!list.visible)
             verify(findChild(p, "artGrid").activeFocus)
-            shot("tytuly")
-            // 7-38: następne otwarcie pokazuje od razu wskazaną grę.
+            term.forceActiveFocus()  // powrót do pola: lista znowu jest
+            verify(list.visible)
+            keyClick(Qt.Key_Escape)
+            verify(!list.visible)
+            // Następne otwarcie pokazuje od razu wskazaną grę.
             p.destroy()
             p = picker("Nieznana")
             tryCompare(AppState.art, "count", 50)
             compare(AppState.art.picked, "2")
-            compare(AppState.art.games.length, 1)
             verify(findChild(p, "artStatus").text.indexOf("Gra B") >= 0)
             AppState.art.search("awaria")
             tryVerify(function () { return findChild(p, "artStatus").text.indexOf("nie odpowiada") >= 0 })

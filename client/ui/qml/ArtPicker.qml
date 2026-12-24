@@ -18,13 +18,12 @@ FocusScope {
         : (picked[pickedKey] === "" ? "Przywrócono domyślną grafikę." : "Wybrano grafikę.")
           + (AppState.tv ? " " + Input.padName("LB / RB") + ": następny rodzaj." : " Możesz od razu zmienić pozostałe.")
 
+    // Lista tytułów pod polem: przy pisaniu i po powrocie do pola; znika po wskazaniu tytułu.
+    property bool suggesting: false
+    readonly property bool titlesOpen: suggesting && term.text.trim() !== "" && art.games.length > 0
     // Czyje grafiki widać, gdy serwis nie rozpoznał gry na pewno, i co zrobić, gdy to nie ta.
-    readonly property string gameNote: {
-        if (art.games.length === 0) return ""
-        if (term.text !== "") return "Nie ma tu Twojej gry? Serwis podaje tylko najbliższe tytuły. Wpisz dokładniejszy."
-        var game = art.games.find(function (g) { return g.id === art.picked })
-        return game ? "Grafiki gry: " + game.title + ". Jeśli to nie ta, wpisz tytuł w polu szukania." : ""
-    }
+    readonly property string gameNote: art.pickedTitle === "" ? ""
+        : "Grafiki gry: " + art.pickedTitle + ". Jeśli to nie ta, wpisz tytuł w polu szukania."
 
     readonly property real u: AppState.tv ? Theme.tvScale(width, height) : 1
     readonly property real size: AppState.tv ? Theme.tvText * u : 18
@@ -38,7 +37,6 @@ FocusScope {
         for (var i = 0; i < tabs.count; ++i) out.push(tabs.itemAt(i))
         for (var s = 0; s < sourceTabs.count; ++s) out.push(sourceTabs.itemAt(s))
         out = out.concat([smaller, bigger, restoreButton, back])
-        for (var j = 0; j < gameRows.count; ++j) out.push(gameRows.itemAt(j))
         return out.filter(function (c) { return c && c.visible })
     }
     function move(step) {
@@ -57,11 +55,19 @@ FocusScope {
         if (next === "logo" && motion.activeFocus) grid.forceActiveFocus()  // przy logo filtr znika
         art.show(next, moving)
     }
-    function searchNow() {
+    function searchNow(show) {
         typing.stop()
-        if (term.text.trim() !== "") art.search(term.text)
+        if (term.text.trim() !== "") art.search(term.text, show)
+        if (show) suggesting = false
     }
-    Timer { id: typing; interval: 600; onTriggered: page.searchNow() }
+    function chooseGame(row) {
+        var game = art.games[row]
+        if (!game) return
+        art.choose(game.id)
+        suggesting = false
+        grid.forceActiveFocus()
+    }
+    Timer { id: typing; interval: 300; onTriggered: page.searchNow(false) }
     function setOptions(on) {
         optionsOpen = on
         if (on) (sourceTabs.count > 0 ? sourceTabs.itemAt(0) : restoreButton).forceActiveFocus()
@@ -105,7 +111,9 @@ FocusScope {
         var a = Input.action(event)
         var from = a === "up" || a === "down" ? Input.focused(controls()) : null
         var next = from ? Input.vertical(controls(), from, a === "down") : null
-        if (a === "back" && term.activeFocus && (event.key === Qt.Key_Backspace || art.count > 0)) {
+        if (a === "back" && titlesOpen) { suggesting = false; term.forceActiveFocus() }
+        else if (a === "down" && term.activeFocus && titlesOpen) { titles.currentIndex = 0; titles.forceActiveFocus() }
+        else if (a === "back" && term.activeFocus && (event.key === Qt.Key_Backspace || art.count > 0)) {
             if (event.key !== Qt.Key_Backspace) grid.forceActiveFocus()  // Backspace w pustym polu nie zamyka okna
         } else if (a === "back" && optionsOpen) setOptions(false)
         else if (a === "back") page.closed()
@@ -119,7 +127,7 @@ FocusScope {
         else if (a === "right") move(1)
         else if (a === "left") move(-1)
         else if (a === "up" || a === "down") { if (!from) move(1) }
-        else if (a === "accept" && term.activeFocus) searchNow()
+        else if (a === "accept" && term.activeFocus) searchNow(true)
         else return
         event.accepted = true
     }
@@ -182,6 +190,7 @@ FocusScope {
                 }
             }
             ButtonRow {
+                id: searchRow
                 width: parent.width
                 spacing: page.size * 0.6
                 FormField {
@@ -190,7 +199,11 @@ FocusScope {
                     width: Math.min(24 * page.size, top.width * 0.6)
                     size: page.size
                     placeholder: "Szukaj pod innym tytułem"
-                    onTextChanged: if (text.trim().length > 1) typing.restart(); else typing.stop()
+                    onTextChanged: {
+                        page.suggesting = true
+                        if (text.trim().length > 1) typing.restart(); else typing.stop()
+                    }
+                    onActiveFocusChanged: if (activeFocus) page.suggesting = true
                 }
                 ActionButton {
                     id: motion
@@ -250,29 +263,6 @@ FocusScope {
                     onActivated: page.pickRef("")
                 }
             }
-            ButtonRow {  // podobne tytuły dopiero, gdy gracz coś wpisze
-                width: parent.width
-                visible: term.text !== "" && page.art.games.length > 0
-                spacing: page.size * 0.4
-                Repeater {
-                    id: gameRows
-                    model: page.art.games
-                    ActionButton {
-                        required property var modelData
-                        required property int index
-                        objectName: "artGame" + index
-                        text: modelData.title
-                        primary: page.art.picked === modelData.id
-                        quiet: true
-                        size: page.size * 0.85
-                        onActivated: {
-                            var id = modelData.id
-                            grid.forceActiveFocus()
-                            page.art.choose(id)
-                        }
-                    }
-                }
-            }
             Text {
                 objectName: "artStatus"
                 width: parent.width
@@ -283,6 +273,71 @@ FocusScope {
                 color: Theme.text
                 font.family: Theme.bodyFont
                 font.pixelSize: page.size
+                textFormat: Text.PlainText
+            }
+        }
+
+        Rectangle {
+            objectName: "artTitles"
+            z: 2
+            x: 0
+            y: top.y + searchRow.y + term.height + 4
+            width: Math.min(body.width, 34 * page.size)
+            height: titles.height + titlesHint.height + page.size
+            visible: page.titlesOpen
+            color: Theme.surface
+            border.color: Theme.surfaceRaised
+            border.width: 2
+            radius: 8
+            ListView {
+                id: titles
+                objectName: "artTitlesList"
+                x: page.size * 0.5
+                y: page.size * 0.5
+                width: parent.width - page.size
+                height: Math.min(contentHeight, body.height * 0.6)
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                keyNavigationEnabled: false
+                highlightFollowsCurrentItem: false
+                onCurrentIndexChanged: titlesWheel.follow()
+                SmoothWheel { id: titlesWheel; target: titles }
+                model: page.art.games
+                delegate: ActionButton {
+                    required property var modelData
+                    required property int index
+                    objectName: "artGame" + index
+                    width: titles.width
+                    alignLeft: true
+                    text: modelData.title
+                    primary: page.art.picked === modelData.id
+                    quiet: true
+                    marked: titles.activeFocus && titles.currentIndex === index
+                    size: page.size * 0.9
+                    onActivated: page.chooseGame(index)
+                }
+                Keys.onPressed: (event) => {
+                    switch (Input.action(event)) {
+                    case "down": currentIndex = Math.min(count - 1, currentIndex + 1); break
+                    case "up": if (currentIndex > 0) --currentIndex; else term.forceActiveFocus(); break
+                    case "accept": page.chooseGame(currentIndex); break
+                    case "left": case "right": break
+                    default: return
+                    }
+                    event.accepted = true
+                }
+            }
+            Text {
+                id: titlesHint
+                x: page.size
+                y: titles.y + titles.height
+                width: parent.width - 2 * page.size
+                wrapMode: Text.WordWrap
+                topPadding: page.size * 0.4
+                text: "Nie ma tu Twojej gry? Serwis podaje tylko najbliższe tytuły. Wpisz dokładniejszy."
+                color: Theme.textMuted
+                font.family: Theme.bodyFont
+                font.pixelSize: page.size * 0.85
                 textFormat: Text.PlainText
             }
         }

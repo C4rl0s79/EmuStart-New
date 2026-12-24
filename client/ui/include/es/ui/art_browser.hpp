@@ -35,10 +35,10 @@ class ArtBrowser : public QAbstractListModel {
     Q_PROPERTY(QString gameId READ gameId NOTIFY changed)
     Q_PROPERTY(QString kind READ kind NOTIFY changed)  // cover, hero, logo
     Q_PROPERTY(bool animated READ animated NOTIFY changed)
-    Q_PROPERTY(QVariantList games READ games NOTIFY changed)      // {id, title} do wyboru
+    Q_PROPERTY(QVariantList games READ games NOTIFY changed)  // {id, title} do wyboru
     Q_PROPERTY(QString picked READ picked NOTIFY changed)
     Q_PROPERTY(QString pickedTitle READ pickedTitle NOTIFY changed)  // pusty = serwis sam rozpoznał grę
-    Q_PROPERTY(QVariantList sources READ sources NOTIFY changed)  // {id, label}: serwisy z kluczem
+    Q_PROPERTY(QVariantList sources READ sources NOTIFY changed)     // {id, label}: serwisy z kluczem
     Q_PROPERTY(QString source READ source NOTIFY changed)
     // Duży podgląd: pusty adres = jeszcze się wczytuje albo `previewFailed`.
     Q_PROPERTY(QUrl preview READ preview NOTIFY previewChanged)
