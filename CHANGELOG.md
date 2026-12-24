@@ -32,6 +32,8 @@ kafelek poziomy 20:9 jak logo systemu, ilustracja zrobiona dla każdej serii w C
 - Seria spoza paczki dostaje ilustrację ogólną według gatunku swoich gier; te kilka ilustracji jest w samym programie.
 - Paczka ilustracji (ok. 1860 serii, ok. 140 MB) leży w osobnym wydaniu na GitHubie. Adres, rozmiar i suma SHA-256 są
   wpisane w serwer. Serwer pobiera ją raz w tle, klient bierze z serwera tylko obrazy, które pokazuje, i trzyma je u siebie.
+- Do paczki na GitHubie nie trafiają ilustracje ze znakami firmowymi. Serwer czyta też ilustracje z własnego folderu
+  właściciela i daje im pierwszeństwo przed paczką, więc prywatne obrazy zostają na jego serwerze.
 - Bez zmian: kolekcje i gry zostają przy okładkach.
 - Publikacja paczki na GitHubie dopiero po osobnej zgodzie użytkownika; do tego czasu działają ilustracje ogólne.
 
