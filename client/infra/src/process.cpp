@@ -91,9 +91,10 @@ std::wstring environment_with(const EnvVars& extra) {
     }
     std::wstring out;
     for (const auto& [name, value] : all) {
-        out += name + L'=' + value + L'\0';
+        out.append(name).append(1, L'=').append(value).append(1, L'\0');
     }
-    return out + L'\0';
+    out.push_back(L'\0');
+    return out;
 }
 
 }  // namespace
