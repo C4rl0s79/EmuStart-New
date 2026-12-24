@@ -408,7 +408,8 @@ FocusScope {
         GridView {
             id: grid
             objectName: "artGrid"
-            y: Math.max(top.y + top.height, current.y + current.height) + page.size * 0.5
+            anchors.top: top.bottom
+            anchors.topMargin: Math.max(0, current.y + current.height - top.y - top.height) + page.size * 0.5
             anchors.bottom: footer.top
             anchors.bottomMargin: page.size * 0.6
             width: parent.width
