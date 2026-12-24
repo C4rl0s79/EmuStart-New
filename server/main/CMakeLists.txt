@@ -6,6 +6,7 @@ es_add_library(es_srv_main
     src/config.cpp
     src/log_file.cpp
     src/server.cpp
+    src/start_progress.cpp
   PUBLIC_LINK
     es::srv_admin_ipc
     es::srv_http
@@ -14,7 +15,8 @@ es_add_library(es_srv_main
   TEST_SOURCES
     tests/test_config.cpp
     tests/test_log_file.cpp
-    tests/test_server.cpp)
+    tests/test_server.cpp
+    tests/test_start_progress.cpp)
 
 es_add_executable(es-server SOURCES main.cpp LINK es::srv_main es::common)
 # es-imgdec i es-extract obok es-server: serwer szuka narzędzi pomocniczych w swoim katalogu (5b-6, 6b-2).
