@@ -357,8 +357,8 @@ TEST_CASE("7-44: automat pomija logo innym alfabetem", "[fast][client][media]") 
     REQUIRE(db.execute("INSERT INTO art_choice(target, kind, animated, manual, provider, ref) "
                        "VALUES('x', 'logo', 0, 1, 'steamgriddb', 'reczne.png')")
                 .has_value());
-    const auto upgrade = infra::client_schema_0012_script();
-    REQUIRE(db.exec_script(upgrade).has_value());
+    REQUIRE(db.execute("PRAGMA user_version = 11").has_value());
+    db = r.client("a.sqlite");
     CHECK(db.query_text("SELECT group_concat(ref) FROM art_choice WHERE kind = 'logo'").value() ==
           "reczne.png");
     CHECK(db.query_text("SELECT count(*) FROM art_choice WHERE kind = 'cover'").value() == "1");
