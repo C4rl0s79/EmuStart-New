@@ -5,6 +5,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-29 — animacje, których nie dało się otworzyć (zgłoszenie użytkownika 2026-12-24)
+
+Pomiar: dzienniki wskazują 11 różnych plików. Pięć to tła po ok. 600 klatek odrzucone 2026-12-23, przed zmianą limitów z 7-17. Sześć nie
+otwiera się nadal: 3 pliki PNG są urwane już u dostawcy (62 z 80, 45 z 91 i 39 z 66 klatek), 2 mają 1800 i 3423 klatki przy limicie
+1000, a 1 ma 73 MB przy limicie pobierania 64 MB.
+
+Zakres systemowy: wspólny dekoder `es-imgdec` i wspólne pobieranie, czyli wszystkie animacje (okładki i tła, wybór grafik i biblioteka)
+w każdym formacie, a nie sześć wymienionych plików.
+
+- Plik urwany albo uszkodzony w środku gra tyle, ile da się odczytać, od 2 klatek wzwyż. Mniej = błąd jak dotąd.
+- Animacja ponad limit klatek albo pikseli gra swój początek zamiast odpaść. Limit klatek 1000 → 2000; limit pikseli bez zmian.
+- Limit pobierania i wejścia animacji 64 → 96 MB. Limity pamięci i czasu dekodera, izolacja procesu i limity obrazów nieruchomych bez zmian.
+- Odtwarzacz z 7-28: wątki dekodujące klatki dostają wydajne rdzenie, jeżeli procesor ma dwa rodzaje.
+
 ### Plan: 7-28 — płynne okno przy wielu animacjach (zgłoszenie użytkownika 2026-12-24)
 
 Objaw: przy kilkunastu animowanych plakatach naraz okno odświeża się raz na sekundę i przestaje reagować.
