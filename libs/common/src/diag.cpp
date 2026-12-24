@@ -2,6 +2,7 @@
 
 #include "es/common/redact.hpp"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstdio>
@@ -119,10 +120,10 @@ Sink file_sink(std::filesystem::path file, std::uint64_t max_bytes) {
         std::uint64_t max;
         std::uint64_t size = 0;
         std::ofstream out;
-        void open() {
+        void open(std::ios::openmode mode = std::ios::app) {
             std::error_code ec;
             std::filesystem::create_directories(file.parent_path(), ec);
-            out.open(file, std::ios::binary | std::ios::app);
+            out.open(file, std::ios::binary | mode);
             out.seekp(0, std::ios::end);  // bez `file_size`: fałszywy alarm clang-tidy w MSVC
             const std::streamoff at = out.tellp();
             size = at > 0 ? static_cast<std::uint64_t>(at) : 0;
@@ -139,9 +140,10 @@ Sink file_sink(std::filesystem::path file, std::uint64_t max_bytes) {
             std::error_code ec;
             std::filesystem::rename(s->file, old, ec);
             if (ec) {
-                std::filesystem::remove(s->file, ec);  // ktoś trzyma `.1`: ważniejszy limit niż historia
+                s->open(std::ios::trunc);  // ktoś trzyma plik: ważniejszy limit niż historia
+            } else {
+                s->open();
             }
-            s->open();
         }
         s->out.write(full.data(), static_cast<std::streamsize>(full.size()));
         s->out.flush();
@@ -182,7 +184,11 @@ void line(std::string_view text) {
     if (!on()) {
         return;
     }
-    const std::string safe = redact(text);
+    // Adresy przychodzą też od niezalogowanych: krótka linia ogranicza pracę `redact` i przyrost pliku.
+    constexpr std::size_t kMaxLine = 1000;
+    std::string safe = redact(text.substr(0, kMaxLine));
+    std::ranges::replace_if(
+        safe, [](unsigned char c) { return c < 0x20 || c == 0x7F; }, ' ');  // jeden wpis = jedna linia
     const std::scoped_lock lock(shared().mutex);
     if (shared().sink) {
         shared().sink(safe);

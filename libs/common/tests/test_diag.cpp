@@ -28,6 +28,14 @@ TEST_CASE("7-18: diagnostyka pisze tylko w trakcie sesji i zaslania sekrety", "[
     CHECK(got[0].starts_with("GET /x"));
 }
 
+TEST_CASE("7-18: jeden wpis to jedna krotka linia", "[fast][common]") {
+    std::string got;
+    const diag::Session session([&](std::string_view s) { got = s; }, 1h);
+    diag::line("a\nb\r\x1b" + std::string(100'000, '-'));
+    CHECK(got.starts_with("a b  -"));
+    CHECK(got.size() <= 1000);
+}
+
 TEST_CASE("7-18: zuzycie pamieci zapisywane co okres", "[fast][common]") {
     std::mutex mutex;
     std::string got;
