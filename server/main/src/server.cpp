@@ -720,7 +720,7 @@ struct Server::Impl {
                 }},
                 &stopping});
         executor.on(api::ServerJobKind::emu_ingest,
-                    Interruptible{{[this](app::JobContext& c) { return emu_ingest_step(c); }}, &stopping});
+                    InBackground{[this](app::JobContext& c) { return emu_ingest_step(c); }});
     }
 
     // `emu_check` (6b-8b): jedna potrzebna pozycja (emulator albo rdzeń) na krok — między pozycjami idą inne
@@ -751,6 +751,9 @@ struct Server::Impl {
         const auto ms =
             std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0)
                 .count();
+        if (!r && stopping) {  // przerwana pozycja nie jest sprawdzona: bez przejścia do następnej
+            return {app::JobOutcome::retry, "emu_check: przerwane"};
+        }
         const std::string name = item.emulator_id.empty() ? "core:" + item.core : item.emulator_id;
         if (r) {
             std::cerr << std::format("es-server: emulator {}: {} — {} ({:.1f} s)\n", name, r->version,
@@ -824,6 +827,9 @@ struct Server::Impl {
         const auto r = emu::refresh_arcade_index(db, emu_net(), extractor, emu_downloads / "arcade", now());
         if (!r) {
             return {app::JobOutcome::retry, "dat_load: " + r.error()};
+        }
+        if (stopping) {  // jedna z list mogła się nie pobrać, a wynik częściowy to sukces
+            return {app::JobOutcome::retry, "dat_load: przerwane"};
         }
         std::cerr << "es-server: lista gier z automatów: " << *r << '\n';
         if (!queue_now(jobs, api::ServerJobKind::rom_index, now())) {
