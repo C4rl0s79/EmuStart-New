@@ -112,6 +112,7 @@ TEST_CASE("6b-14: bez serwera tylko zainstalowane gry, po powrocie cala bibliote
     cfg.private_listeners = {{"127.0.0.1", port}};
     es::srv::main::ServerOptions o;
     o.test_hashing = true;
+    o.internet = false;
     o.schedule_maintenance = false;
     o.admin_pipe = f.pipe;
     auto again = es::srv::main::Server::start(cfg, o);
