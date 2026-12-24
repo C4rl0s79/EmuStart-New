@@ -375,6 +375,36 @@ paths:
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
 
+  /library/releases:
+    get:
+      operationId: getReleases
+      tags: [library]
+      summary: Wydania dołączone do innych gier (8-11)
+      description: |
+        Ta sama gra bywa w innym kraju wydana pod innym tytułem. Takie wydanie nie stoi w bibliotece: jego wersje są w
+        `GET /games/{main}`, a ta lista mówi klientowi, gdzie szukać tego, co miał pod kluczem `id`.
+        Odpowiedź ma ≤ 2000 pozycji; `more` = pytać dalej z `since` równym `rev`. Lista jest zawsze pełna, bez delt.
+      x-es-requires: {auth: bearer}
+      x-es-errors: [unauthorized, bad_request, validation_failed, rate_limited]
+      parameters:
+        - name: since
+          in: query
+          required: false
+          schema: {type: integer, format: int64, minimum: 0, default: 0}
+      responses:
+        '200':
+          description: OK
+          headers:
+            Cache-Control: {$ref: '#/components/headers/CacheControlNoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReleasePage'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
   /games/{id}:
     get:
       operationId: getGame
@@ -2214,6 +2244,25 @@ components:
           items: {type: string, maxLength: 64}
         players: {type: integer, minimum: 1, maximum: 1000, description: największa liczba graczy}
         rev: {type: integer, minimum: 1, maximum: 9007199254740991}
+    GameRelease:
+      type: object
+      required: [id, main, title]
+      additionalProperties: false
+      properties:
+        id: {$ref: '#/components/schemas/GameKey'}
+        main: {$ref: '#/components/schemas/GameKey'}
+        title: {type: string, minLength: 1, maxLength: 256}
+    ReleasePage:
+      type: object
+      required: [items, rev, more]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 2000
+          items: {$ref: '#/components/schemas/GameRelease'}
+        rev: {type: integer, format: int64, minimum: 0}
+        more: {type: boolean}
     LibraryPage:
       type: object
       required: [rev, server_rev, reset, upserts, deletes, next_cursor]

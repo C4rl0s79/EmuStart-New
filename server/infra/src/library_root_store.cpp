@@ -20,7 +20,9 @@ DbResult<std::vector<api::LibraryRoot>> LibraryRootStore::list() {
     auto s = db_->prepare(
         "SELECT r.id, r.kind, r.path, r.label, r.system_hint, r.io_threads, r.scan_interval_h, NULL, "
         "r.last_scan_at, (SELECT count(*) FROM root_file_paths p WHERE p.root_id = r.id), "
-        "(SELECT count(DISTINCT v.game_id) FROM rom_variants v WHERE v.root_id = r.id), "
+        "(SELECT count(DISTINCT COALESCE(g.main_id, g.id)) FROM rom_variants v JOIN games g ON g.id = "
+        "v.game_id "
+        "WHERE v.root_id = r.id), "
         "(SELECT group_concat(s, ',') FROM (SELECT DISTINCT v.system_id AS s FROM rom_variants v "
         "WHERE v.root_id = r.id ORDER BY 1)), r.unknown_json "
         "FROM library_roots r ORDER BY r.id");

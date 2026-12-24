@@ -55,8 +55,10 @@ games(id INTEGER PK, source TEXT NOT NULL,             -- GameSource
       system_id TEXT NULL → systems, title, sort_title, year,
       flags INTEGER NOT NULL DEFAULT 0,                -- bitmaska GameFlag (C-11)
       cover_sha256 BLOB NULL,                          -- domyślna okładka, zdenormalizowana (C-11)
-      rev INTEGER NOT NULL, updated_at, deleted INTEGER DEFAULT 0)
-      IDX(rev), IDX(source, sort_title), IDX(system_id, sort_title)
+      rev INTEGER NOT NULL, updated_at, deleted INTEGER DEFAULT 0,
+      launchbox_id INTEGER NULL,                       -- pozycja w bazie LaunchBox (8-11)
+      main_id INTEGER NULL → games)                    -- gra, w której to wydanie jest wersją; NULL = na liście samo
+      IDX(rev), IDX(source, sort_title), IDX(system_id, sort_title), IDX(main_id)
 game_ext_ids(game_id → games, source TEXT, ext_id TEXT, PK(source, ext_id)) WITHOUT ROWID  IDX(game_id)
 game_meta(game_id PK → games, developer, publisher, genres_json, release_date, serial, players)
 descriptions(game_id → games, source TEXT,             -- DescriptionSource

@@ -354,6 +354,11 @@ QString LibraryModel::seriesMode(const QString& gameId) const {
                                                       : QStringLiteral("own");
 }
 
+bool LibraryModel::titled(const api::LibraryItem& g, const QString& needle) const {
+    return qs(g.title).contains(needle, Qt::CaseInsensitive) ||
+           release_titles_.value(qs(g.id)).contains(needle, Qt::CaseInsensitive);
+}
+
 bool LibraryModel::passes(std::size_t i, const QString& skip) const {
     const api::LibraryItem& g = items_[i];
     if (hidden_.contains(item_key(g)) || has_flag(g, hidden_flags_) ||
@@ -379,7 +384,7 @@ bool LibraryModel::passes(std::size_t i, const QString& skip) const {
         return false;
     }
     const QString needle = skip == QStringLiteral("search") ? QString() : search_.trimmed();
-    return needle.isEmpty() || qs(g.title).contains(needle, Qt::CaseInsensitive);
+    return needle.isEmpty() || titled(g, needle);
 }
 
 void LibraryModel::rebuild(bool keep) {
@@ -405,8 +410,7 @@ void LibraryModel::rebuild(bool keep) {
                          },
                      .found =
                          [&](int i) {
-                             return needle.isEmpty() || qs(items_[static_cast<std::size_t>(i)].title)
-                                                            .contains(needle, Qt::CaseInsensitive);
+                             return needle.isEmpty() || titled(items_[static_cast<std::size_t>(i)], needle);
                          },
                      .named =
                          [&](const std::string& name) {

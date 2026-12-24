@@ -125,6 +125,8 @@ signals:
     // phase: "enroll" (brak rejestracji), "ready", "offline" (biblioteka z bazy, serwer niedostępny).
     void phaseChanged(const QString& phase, const QString& message);
     void libraryLoaded(const es::ui::LibraryItems& items);
+    // Tytuły innych wydań gry (8-11), przed `libraryLoaded`.
+    void releaseTitlesLoaded(const QHash<QString, QString>& titles);
     void artLoaded(const es::ui::LibraryArtPtr& art);
     void groupsLoaded(const es::ui::LibraryGroupsPtr& groups);
     // Ilustracje serii obecne na dysku (8-6): `title_words` nazwy → plik.

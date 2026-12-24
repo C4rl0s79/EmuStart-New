@@ -3,6 +3,7 @@
 // widzi je w `change_log` tak samo jak zmiany z produkcji.
 #include "server_fixture.hpp"
 
+#include "es/cli/app/collections.hpp"
 #include "es/cli/app/library_sync.hpp"
 #include "es/cli/infra/client_db.hpp"
 #include "es/srv/infra/library_store.hpp"
@@ -160,4 +161,41 @@ TEST_CASE("Kanal zdarzen: hello synchronizuje, library.delta dopisuje gre, uniew
         ended = (r && *r == app::EventsState::revoked) || (!r && r.error().code == app::ClientErrc::rejected);
     }
     CHECK(ended);
+}
+
+TEST_CASE("8-11: wydanie dolaczone do innej gry - lista, instalacja, kolekcja i tytul", "[fast][client]") {
+    Fixture f;
+    ServerLibrary lib(f);
+    const auto main = lib.add("Sand");
+    const auto other = lib.add("Sand II");
+    REQUIRE(lib.db.execute("UPDATE games SET source = 'emu'").has_value());
+    REQUIRE(lib.db.execute("UPDATE game_ext_ids SET source = 'emu'").has_value());
+    const std::string key = lib.key(main);
+    const std::string old = lib.key(other);
+    Client c(f, enrolled(f));
+    REQUIRE(c.sync.sync().has_value());
+    CHECK(c.cache.count().value() == 2);
+    REQUIRE_OK(app::set_collection(c.db, {"RPG", old, true}));
+    REQUIRE(c.db.execute("INSERT INTO packages_installed(package_id, kind, state) VALUES('rom:7', 'rom', "
+                         "'installed')")
+                .has_value());
+    auto bind = c.db.prepare(
+        "INSERT INTO runtime_bindings(game_id, variant_id, rom_pkg, emulator_pkg) VALUES(?1, 7, 'rom:7', "
+        "'emu:retroarch:nightly')");
+    REQUIRE((bind && bind->bind_text(1, old) && bind->step()));
+
+    REQUIRE(lib.db.execute("UPDATE games SET main_id = (SELECT min(id) FROM games) WHERE title = 'Sand II'")
+                .has_value());
+    REQUIRE(lib.store.log_game(other, true).has_value());
+    REQUIRE(c.sync.sync().has_value());
+    CHECK(c.cache.count().value() == 1);
+    const auto installed = c.cache.all(true).value();
+    REQUIRE(installed.size() == 1);
+    CHECK(installed.front().id == key);
+    CHECK(c.cache.release_titles().value() == std::map<std::string, std::string>{{key, "Sand II"}});
+    const auto rpg = app::load_collections(c.db).value();
+    REQUIRE(rpg.size() == 1);
+    CHECK(rpg.front().game == key);
+    REQUIRE_OK(app::set_collection(c.db, {"RPG", key, false}));
+    CHECK(app::load_collections(c.db).value().empty());
 }

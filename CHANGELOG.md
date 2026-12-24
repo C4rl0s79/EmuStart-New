@@ -5,6 +5,40 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-11 — wydania w innych językach to wersje jednej gry
+
+Zgłoszenie użytkownika 2026-12-24: wydanie niemieckie albo japońskie pod innym tytułem stoi na liście jako osobna gra, a powinno być
+wersją do wyboru w tej samej grze. Pomiar na kopii bazy serwera (ten sam system i ten sam opis z LaunchBox): 2887 gier w 6329
+pozycjach, czyli 3442 pozycje za dużo. Numer w tytule sam nie rozstrzyga: to samo wydanie bywa w jednym kraju „II”, a w innym bez numeru
+(351 takich gier), ale bywają też dwie części pod jednym opisem.
+
+Poprzednie wersje (EmustartNXT, przeczytane `catalog.variants`, `library.list_games`, `launchbox.py`):
+
+- tłumaczenia i klony z automatów jako wersje jednej gry: już przeniesione;
+- „inne nazwy” z LaunchBox tylko do opisów: już przeniesione, tu dostają drugie zastosowanie;
+- tytuły regionalne były tam osobnymi grami, więc tego łączenia nie ma skąd przenieść.
+
+Zmiany:
+
+- Dopasowanie do LaunchBox zapisuje numer pozycji. Gry jednego systemu z tym samym numerem to wydania jednej gry. Wyjątek: różne liczby
+  w tytule przy tym samym regionie (albo bez regionu) to dwie części, więc zostają osobno. Pomiar tej reguły: 2771 z 2887 gier
+  połączonych w całości, 17 częściowo, 99 osobno; lista krótsza o 3278 pozycji.
+- Serwer liczy grupy od nowa po każdym skanie i po każdym pobraniu opisów. Na liście zostaje jedna gra, według ustalonej kolejności
+  wydań: USA, Europa, Japonia; pozostałe wydania są jej wersjami. Format listy gier się nie zmienia.
+- Nowy adres `GET /library/releases` mówi klientowi, które gry zostały dołączone i do której.
+- Klient pokazuje grupę jako jedną pozycję: na listach, w seriach, kolekcjach, wyszukiwaniu i licznikach. W wyborze wersji są wydania
+  wszystkich gier grupy. Gra jest zainstalowana, gdy zainstalowane jest którekolwiek wydanie; szukanie znajduje ją po każdym tytule.
+- Pliki, zapisy i czas gry nie są przenoszone. Gra zainstalowana albo dodana do kolekcji pod dawnym tytułem jest pokazana przy grze
+  głównej.
+
+Dlaczego nie sklejenie w bazie: przegląd planu (Antigravity i sprawdzenie w kodzie) pokazał, że przepięcie `game_ext_ids` zmienia klucz
+gry, zostawia duplikaty u klientów i nie da się cofnąć. Zapisy są przypisane do pliku wydania, więc nie nadpisują się ani dziś, ani po tej
+zmianie. Zapis z jednego wydania nie pojawia się w drugim; tak jest też dziś.
+Czego nie zmienia: gier z GOG i z automatów, plików na dysku, danych graczy.
+Zakres systemowy: wszystkie systemy konsol i komputerów z opisami LaunchBox oraz każde miejsce klienta, które pokazuje albo liczy gry.
+U innych użytkowników: działa po pierwszym pobraniu opisów. Starszy klient też dostaje krótszą listę, ale nie
+rozpozna, że gra pod dawnym tytułem jest już zainstalowana, dopóki się nie zaktualizuje.
+
 ### Plan: 8-10 — podgrupa tylko tam, gdzie coś ją odróżnia
 
 Zgłoszenie użytkownika 2026-12-24: w serii stoi podgrupa, a obok niej gry, które do niej należą. Pomiar prawdziwym kodem na całej

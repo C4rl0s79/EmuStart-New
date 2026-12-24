@@ -781,6 +781,17 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
             }
             return json_response(bhttp::status::ok, api::to_json(*page));
         }
+        case api::RouteId::getReleases: {
+            const auto since = api::parse_since_query(query);
+            if (!since) {
+                return from_parse(since);
+            }
+            const auto page = library_->releases(*since);
+            if (!page) {
+                return problem(api::make_problem(page.error()));
+            }
+            return json_response(bhttp::status::ok, api::to_json(*page));
+        }
         case api::RouteId::getGame: {
             const auto key = m->param("id");
             if (!key || !api::valid_game_key(*key)) {

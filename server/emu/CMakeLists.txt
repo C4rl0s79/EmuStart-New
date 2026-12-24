@@ -10,6 +10,7 @@ es_add_library(es_srv_emu
     src/emu_check.cpp
     src/emulator_admin.cpp
     src/launchbox.cpp
+    src/release_groups.cpp
     src/release_source.cpp
     src/release_verifier.cpp
     src/rom_indexer.cpp

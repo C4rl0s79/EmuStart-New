@@ -295,7 +295,10 @@ ClientResult<void> RuntimeProvisioner::install_game(const api::RuntimeResolution
 
 ClientResult<std::optional<RuntimeBinding>> RuntimeProvisioner::binding(const std::string& game_id) {
     auto st = db_->prepare(
-        "SELECT rom_pkg, emulator_pkg, core_pkg, variant_id FROM runtime_bindings WHERE game_id = ?1");
+        "SELECT rom_pkg, emulator_pkg, core_pkg, variant_id FROM runtime_bindings b WHERE game_id = ?1 OR "
+        "game_id IN (SELECT r.game_id FROM releases r WHERE r.main_id = ?1) ORDER BY EXISTS (SELECT 1 FROM "
+        "packages_installed p WHERE p.package_id = b.rom_pkg AND p.state = 'installed') DESC, game_id = ?1 "
+        "DESC, updated_at DESC LIMIT 1");
     if (!st || !st->bind_text(1, game_id)) {
         return db_fail("zestaw gry");
     }
@@ -343,8 +346,8 @@ ClientResult<void> RuntimeProvisioner::uninstall_game(const std::string& game_id
             return r;
         }
     }
-    auto st = db_->prepare("DELETE FROM runtime_bindings WHERE game_id = ?1");
-    if (!st || !st->bind_text(1, game_id) || !st->step()) {
+    auto st = db_->prepare("DELETE FROM runtime_bindings WHERE game_id = ?1 OR rom_pkg = ?2");
+    if (!st || !st->bind_text(1, game_id) || !st->bind_text(2, rom_pkg) || !st->step()) {
         return db_fail("zestaw gry");
     }
     return {};

@@ -73,7 +73,8 @@ ClientResult<void> push(Session& session, db::Database& db) {
 }  // namespace
 
 ClientResult<std::vector<api::CollectionEntry>> load_collections(db::Database& db) {
-    return read(db, db::Sql("SELECT name, game, member FROM collections WHERE member = 1"));
+    return read(db, db::Sql("SELECT DISTINCT c.name, COALESCE(r.main_id, c.game), 1 FROM collections c "
+                            "LEFT JOIN releases r ON r.game_id = c.game WHERE c.member = 1"));
 }
 
 ClientResult<void> set_collection(db::Database& db, const api::CollectionEntry& entry) {
@@ -100,6 +101,17 @@ ClientResult<void> set_collection(db::Database& db, const api::CollectionEntry& 
             [&](detail::Bind& b) { b.text(entry.name).text(entry.game).num(entry.member ? 1 : 0); });
         !r) {
         return from_db(r.error());
+    }
+    if (!entry.member) {
+        // Gra mogła trafić do kolekcji pod kluczem dołączonego dziś wydania.
+        if (auto r = detail::write_row(
+                db,
+                db::Sql("UPDATE collections SET member = 0, pending = 1 WHERE name = ?1 AND member = 1 AND "
+                        "game IN (SELECT game_id FROM releases WHERE main_id = ?2)"),
+                [&](detail::Bind& b) { b.text(entry.name).text(entry.game); });
+            !r) {
+            return from_db(r.error());
+        }
     }
     return {};
 }

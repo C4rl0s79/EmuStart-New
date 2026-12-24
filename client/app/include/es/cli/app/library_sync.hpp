@@ -28,6 +28,8 @@ public:
 
 private:
     [[nodiscard]] ClientResult<std::int64_t> run(std::optional<std::int64_t> since);
+    // Lista dołączonych wydań dla biblioteki o tym `rev`; nieudane pobranie ponawia następna synchronizacja.
+    void refresh_releases(std::int64_t rev);
 
     Session* session_;
     infra::LibraryCache* cache_;

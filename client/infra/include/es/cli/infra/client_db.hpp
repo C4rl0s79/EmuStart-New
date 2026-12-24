@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -33,6 +34,7 @@ inline constexpr std::int64_t kClientApplicationId = 0x45534331;  // „ESC1”
 [[nodiscard]] std::string client_schema_0010_script();
 [[nodiscard]] std::string client_schema_0011_script();
 [[nodiscard]] std::string client_schema_0012_script();
+[[nodiscard]] std::string client_schema_0013_script();
 
 // Otwiera i migruje `file` (WAL, klucze obce).
 [[nodiscard]] db::DbResult<db::Database> open_client_db(const std::filesystem::path& file);
@@ -57,6 +59,12 @@ public:
     // Cała biblioteka do UI (bez okładek i flag), posortowana po `sort_title`, potem `game_id`.
     // `installed_only`: tylko gry zainstalowane na tym komputerze (klient bez połączenia; Deck zawsze).
     [[nodiscard]] db::DbResult<std::vector<api::LibraryItem>> all(bool installed_only = false);
+    // Wydania dołączone do innych gier (8-11): cała lista naraz, ważna dla biblioteki o tym `rev`.
+    [[nodiscard]] db::DbResult<void> set_releases(const std::vector<api::GameRelease>& items,
+                                                  std::int64_t rev);
+    [[nodiscard]] db::DbResult<bool> releases_current(std::int64_t rev);
+    // Klucz gry → tytuły jej innych wydań, każdy w osobnej linii (szukanie).
+    [[nodiscard]] db::DbResult<std::map<std::string, std::string>> release_titles();
 
 private:
     db::DbResult<void> clear();  // w transakcji wołającego
