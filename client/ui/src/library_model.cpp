@@ -149,16 +149,6 @@ QLatin1StringView picture_kind(const QString& genre) {
     return kinds.value(genre);
 }
 
-// „The Seria: Podtytuł” → „seria podtytuł”.
-QString words(const std::string& title) {
-    QString out;
-    for (const QChar c : qs(title).toCaseFolded()) {
-        out += c.isLetterOrNumber() ? c : u' ';
-    }
-    out = out.simplified();
-    return out.startsWith(QLatin1StringView("the ")) ? out.mid(4) : out;
-}
-
 // 1 gra, 2 gry, 5 gier, 12 gier, 22 gry.
 QString games_text(std::size_t n) {
     const auto last = n % 10;
@@ -526,10 +516,19 @@ int LibraryModel::pick(const GroupTree::Tile& tile, const std::function<bool(int
     return it != games.end() ? *it : -1;
 }
 
+QString title_words(const std::string& title) {
+    QString out;
+    for (const QChar c : qs(title).toCaseFolded()) {
+        out += c.isLetterOrNumber() ? c : u' ';
+    }
+    out = out.simplified();
+    return out.startsWith(QLatin1StringView("the ")) ? out.mid(4) : out;
+}
+
 // Ilustracja z paczki, a bez niej ogólna według najczęstszego gatunku gier serii.
 QString LibraryModel::seriesPicture(const GroupTree::Tile& tile) const {
-    if (const auto it = series_art_.find(tile.path.back()); it != series_art_.end()) {
-        return QStringLiteral("image://es/") + qs(it->second);
+    if (const auto it = series_art_.constFind(title_words(tile.path.back())); it != series_art_.cend()) {
+        return QStringLiteral("image://es/") + *it;
     }
     std::map<QLatin1StringView, int> votes;
     for (const int g : tile.games) {
@@ -546,7 +545,7 @@ QString LibraryModel::seriesPicture(const GroupTree::Tile& tile) const {
 
 // Logo gry, której tytuł to nazwa serii albo od niej się zaczyna; najkrótszy tytuł jest najbliższy.
 QString LibraryModel::seriesLogo(const GroupTree::Tile& tile) const {
-    const QString name = words(tile.path.back());
+    const QString name = title_words(tile.path.back());
     const std::string* best = nullptr;
     qsizetype length = 0;
     for (const int g : tile.games) {
@@ -555,7 +554,7 @@ QString LibraryModel::seriesLogo(const GroupTree::Tile& tile) const {
         if (it == logo_.end()) {
             continue;
         }
-        const QString title = words(item.title);
+        const QString title = title_words(item.title);
         if (!name.isEmpty() && (title == name || title.startsWith(name + u' ')) &&
             (best == nullptr || title.size() < length)) {
             best = &it->second;
@@ -735,7 +734,7 @@ void LibraryModel::setArt(std::map<std::string, std::string> hero, std::map<std:
     }
 }
 
-void LibraryModel::setSeriesArt(std::map<std::string, std::string> art) {
+void LibraryModel::setSeriesArt(QHash<QString, QString> art) {
     series_art_ = std::move(art);
     if (count() > 0) {
         emit dataChanged(index(0), index(count() - 1), {CoverRole});

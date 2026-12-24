@@ -893,6 +893,69 @@ paths:
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
 
+  /series-art:
+    get:
+      operationId: getSeriesArtList
+      tags: [media]
+      summary: Ilustracje serii na serwerze (8-6)
+      description: >-
+        Pliki z folderu `series-art` w danych serwera, potem z jego podfolderu `pack`. Nazwa pliku to nazwa serii; przy
+        powtórzonej obowiązuje pierwsza. Pusta lista = klient pokazuje ilustracje ogólne.
+      x-es-requires: {auth: bearer}
+      x-es-errors: [unauthorized, rate_limited]
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: OK
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SeriesArtList'}
+        '304': {$ref: '#/components/responses/NotModified'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  /series-art/{sha256}:
+    get:
+      operationId: getSeriesArt
+      tags: [media]
+      summary: Obraz z listy ilustracji serii
+      description: >-
+        `sha256` to `id` z listy, a nie skrót treści; podmieniony plik ma nowe. Serwer nie sprawdza zawartości, więc klient
+        dekoduje obraz w odizolowanym procesie.
+      x-es-requires: {auth: bearer}
+      x-es-rate-limit: 600 żądań na minutę na urządzenie, wspólnie z `/media/{sha256}`
+      x-es-errors: [unauthorized, not_found, bad_request, rate_limited]
+      parameters:
+        - $ref: '#/components/parameters/Sha256Path'
+        - $ref: '#/components/parameters/Range'
+      responses:
+        '200':
+          description: Cały plik.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control: {$ref: '#/components/headers/CacheControlImmutable'}
+            X-Content-Type-Options: {$ref: '#/components/headers/NoSniff'}
+          content:
+            application/octet-stream:
+              schema: {type: string, contentMediaType: application/octet-stream}
+        '206':
+          description: Fragment pliku.
+          headers:
+            Content-Range: {$ref: '#/components/headers/ContentRange'}
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/octet-stream:
+              schema: {type: string, contentMediaType: application/octet-stream}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '416': {$ref: '#/components/responses/RangeNotSatisfiable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
   /packages/{pkg}/index:
     get:
       operationId: getPackageIndex
@@ -2578,6 +2641,21 @@ components:
         groups: {type: array, maxItems: 8, items: {type: string, minLength: 1, maxLength: 256}, description: 'Światy i marki gry.'}
         order: {type: integer, format: int64, minimum: -100000000000, maximum: 100000000000, description: 'Premiera w sekundach UTC; remake i port mają datę oryginału, 0 = nieznana.'}
         manual: {type: boolean}
+    SeriesArtList:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 3000
+          items:
+            type: object
+            required: [name, id]
+            additionalProperties: false
+            properties:
+              name: {type: string, minLength: 1, maxLength: 200}
+              id: {$ref: '#/components/schemas/Sha256'}
     GameSeriesPage:
       type: object
       required: [items, rev, more]

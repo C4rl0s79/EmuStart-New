@@ -13,6 +13,7 @@
 #include "es/cli/app/gog_elevated.hpp"
 #include "es/cli/app/library_sync.hpp"
 #include "es/cli/app/media_sync.hpp"
+#include "es/cli/app/series_art.hpp"
 #include "es/cli/app/series_sync.hpp"
 #include "es/cli/app/system_logos.hpp"
 #include "es/cli/app/update_scheduler.hpp"
@@ -120,6 +121,8 @@ signals:
     void libraryLoaded(const es::ui::LibraryItems& items);
     void artLoaded(const es::ui::LibraryArtPtr& art);
     void groupsLoaded(const es::ui::LibraryGroupsPtr& groups);
+    // Ilustracje serii obecne na dysku (8-6): `title_words` nazwy → plik.
+    void seriesArtLoaded(const QHash<QString, QString>& art);
     // Logo platform obecne na dysku: klucz pozycji panelu → SHA-256 pliku.
     void logosLoaded(const QHash<QString, QString>& logos);
     // Zainstalowane i znalezione na dysku (6b-18), po każdej zmianie.
@@ -169,6 +172,9 @@ private:
     [[nodiscard]] std::map<std::string, std::string> pictures(api::MediaKind kind);
     void queueLogos(const std::vector<api::LibraryItem>& items);
     void logoSlice();
+    void syncSeriesArt();
+    void seriesArtSlice();
+    void publishSeriesArt();
     void startRuntime();
     void runtimeSlice();
     void pumpEvents();
@@ -218,6 +224,10 @@ private:
     std::vector<const cli::app::SystemLogo*> logo_queue_;
     QHash<QString, QString> logos_;
     std::unique_ptr<net::PublicHttpsClient> logo_http_;
+    // Ilustracje serii z serwera, po jednej na przebieg pętli zdarzeń.
+    std::unique_ptr<cli::app::SeriesArt> series_art_;
+    std::vector<api::SeriesArtItem> series_art_queue_;
+    std::size_t series_art_total_ = 0;          // 0 = nic się nie pobiera
     std::optional<storage::SecretStore> keys_;  // brak = plik uszkodzony albo z innego komputera
     // Emulatory, rdzenie i BIOS-y w tle, po jednym pakiecie (ADR 0018).
     std::unique_ptr<cli::app::RuntimeProvisioner> provisioner_;

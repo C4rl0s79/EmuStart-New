@@ -18,6 +18,7 @@ es_add_library(es_srv_infra
     src/library_root_store.cpp
     src/library_store.cpp
     src/media_store.cpp
+    src/series_art.cpp
     src/migrations.cpp
     src/schema_0001.cpp
     src/schema_0002.cpp

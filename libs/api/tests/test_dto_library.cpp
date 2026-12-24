@@ -291,6 +291,21 @@ TEST_CASE("DTO 7-7c: serie gier i serie nadrzedne - round-trip i odrzucenia", "[
     CHECK_FALSE(parse_game_series_report(to_json(report)).has_value());
 }
 
+TEST_CASE("DTO 8-6: ilustracje serii - round-trip i odrzucenia", "[fast][dto][media]") {
+    const std::string id(64, 'a');
+    const SeriesArtList list{{{"Pok\xC3\xA9mon", id}, {"Saga", id}}};
+    CHECK(parse_series_art_list(to_json(list)).value() == list);
+    CHECK(parse_series_art_list(to_json(SeriesArtList{})).has_value());
+    CHECK_FALSE(parse_series_art_list(to_json(SeriesArtList{{{"Saga", "../x"}}})).has_value());
+    CHECK_FALSE(parse_series_art_list(to_json(SeriesArtList{{{"", id}}})).has_value());
+    SeriesArtList full;
+    full.items.assign(kMaxSeriesArt, {std::string(kMaxSeriesArtName, 'a'), id});
+    CHECK(to_json(full).size() < kMaxResponseBody);
+    CHECK(parse_series_art_list(to_json(full)).has_value());
+    full.items.push_back(full.items.front());
+    CHECK_FALSE(parse_series_art_list(to_json(full)).has_value());
+}
+
 TEST_CASE("DTO 7-3: wybor grafik - round-trip i odrzucenia", "[fast][dto][media]") {
     ArtChoicePage page;
     page.rev = 12;

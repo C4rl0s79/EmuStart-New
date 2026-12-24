@@ -1942,6 +1942,11 @@ bool valid_series_name(std::string_view s) noexcept {
     return !s.empty() && s.size() <= 400 && valid_display_text(s);
 }
 
+bool valid_series_art_name(std::string_view s) noexcept {
+    return s.size() <= kMaxSeriesArtName && valid_series_name(s) &&
+           s.find_first_of("\"\\") == std::string_view::npos;
+}
+
 // Bajty: pełna strona (500 wpisów, ucieczki JSON podwajają) mieści się w kMaxResponseBody.
 bool valid_series_entry(const GameSeries& v) noexcept {
     std::size_t bytes = v.target.size();
@@ -2046,6 +2051,32 @@ std::string to_json(const GameSeriesPage& v) {
 
 std::string to_json(const GameSeriesReport& v) {
     return dump(json::object{{"items", game_series_value(v.items)}});
+}
+
+ParseResult<SeriesArtList> parse_series_art_list(std::string_view body) noexcept {
+    return parse_dto<SeriesArtList>(body, kMaxResponseBody, [](const json::value& v) {
+        Scope o(v, "", {"items"});
+        SeriesArtList out;
+        out.items = o->array("items", kMaxSeriesArt, [](const json::value& i, const std::string& ptr) {
+            Scope e(i, ptr, {"name", "id"});
+            SeriesArtItem item;
+            item.name = e->str("name", valid_series_art_name, "name");
+            item.id = e->str("id", valid_sha256, "id");
+            e.done();
+            return item;
+        });
+        o.done();
+        return out;
+    });
+}
+
+std::string to_json(const SeriesArtList& v) {
+    json::array items;
+    items.reserve(v.items.size());
+    for (const SeriesArtItem& i : v.items) {
+        items.emplace_back(json::object{{"name", i.name}, {"id", i.id}});
+    }
+    return dump(json::object{{"items", std::move(items)}});
 }
 
 bool valid_collection_name(std::string_view s) noexcept {

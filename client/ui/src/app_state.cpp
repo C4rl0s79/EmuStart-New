@@ -188,6 +188,8 @@ void AppState::startCore(const std::filesystem::path& root) {
     });
     connect(core_, &ClientCore::groupsLoaded, this,
             [this](const LibraryGroupsPtr& groups) { setGroups(groups); });
+    connect(core_, &ClientCore::seriesArtLoaded, this,
+            [this](const QHash<QString, QString>& art) { library_.setSeriesArt(art); });
     connect(core_, &ClientCore::logosLoaded, this,
             [this](const QHash<QString, QString>& logos) { sources_.setLogos(logos); });
     connect(core_, &ClientCore::libraryLoaded, this,

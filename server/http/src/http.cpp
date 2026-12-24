@@ -739,6 +739,39 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
             res.body() = std::move(*bytes);
             return res;
         }
+        case api::RouteId::getSeriesArtList: {
+            api::SeriesArtList list;
+            if (series_art_ != nullptr) {
+                for (auto& f : app::DbLock::unlocked([&] { return series_art_->list(); })) {
+                    list.items.push_back({std::move(f.name), std::move(f.id)});
+                }
+            }
+            return with_etag(req, api::to_json(list));
+        }
+        case api::RouteId::getSeriesArt: {
+            if (over_limit(media_rate_[principal->device.id], now_(), media_per_minute_)) {
+                return problem(ErrorCode::rate_limited);
+            }
+            infra::ChunkFile file;
+            const auto art = app::DbLock::unlocked([&]() -> std::optional<infra::SeriesArtFile> {
+                auto f = series_art_ != nullptr ? series_art_->find(m->param("sha256").value_or(""))
+                                                : std::nullopt;
+                if (f) {
+                    file.in = std::make_unique<std::ifstream>(f->path, std::ios::binary);
+                }
+                return f;
+            });
+            if (!art || !*file.in) {
+                return problem(ErrorCode::not_found);
+            }
+            Response res{bhttp::status::ok, 11};
+            res.set(bhttp::field::etag, "\"" + art->id + "\"");
+            res.set(bhttp::field::cache_control, "private, max-age=31536000, immutable");
+            res.set("X-Content-Type-Options", "nosniff");
+            res.set(bhttp::field::accept_ranges, "bytes");
+            res.set(bhttp::field::content_type, "application/octet-stream");
+            return send_file(req, std::move(res), std::move(file), art->size, stream);
+        }
         case api::RouteId::getMediaPlan: {
             const auto limit = api::parse_media_plan_query(query);
             if (!limit) {
