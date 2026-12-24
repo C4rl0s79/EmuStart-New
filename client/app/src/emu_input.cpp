@@ -553,6 +553,95 @@ infra::EnvVars pad_environment(std::string_view family, const std::vector<infra:
              std::format(L"0x{:04x}/0x{:04x}", sdl->vendor, sdl->product)}};
 }
 
+std::map<std::string, std::string> retroarch_pads(const fs::path& emu_dir,
+                                                  const std::vector<infra::GamePad>& pads,
+                                                  const infra::GameControllers& controllers,
+                                                  const std::map<std::string, std::string>& policy) {
+    std::map<std::string, std::string> out;
+    if (pads.empty()) {
+        return out;
+    }
+    // Port = miejsce na liście DirectInput (sterownik „xinput” RetroArcha 1.22, port `ra_ports` z
+    // EmustartNXT). Wpis modelu z interfejsem XInput bierze kolejne zajęte miejsce XInput; nadmiarowe wpisy
+    // odbiornika to porty bez pada (-1). Bez żadnego pada XInput działa sterownik „dinput”: każdy wpis to
+    // pad.
+    struct Port {
+        int slot = -1;
+        infra::ModelId model;
+    };
+    std::array<bool, 5> connected{};
+    for (const infra::GamePad& p : pads) {
+        if (p.xinput) {
+            connected.at(static_cast<std::size_t>(p.slot)) = true;
+        }
+    }
+    const bool hybrid = std::ranges::contains(connected, true);
+    // Modele, które RetroArch uznaje za XInput bez sprawdzania interfejsu.
+    static const std::set<infra::ModelId> kKnown{{0x28de, 0x11ff}, {0x045e, 0x02a1}, {0x045e, 0x028e}};
+    std::vector<Port> ports;
+    std::size_t next = 0;
+    for (const infra::ModelId& id : controllers.dinput) {
+        while (next < 3 && !connected.at(next)) {
+            ++next;
+        }
+        if (hybrid && (controllers.xinput.contains(id) || kKnown.contains(id))) {
+            ports.push_back({next < 4 && connected.at(next) ? static_cast<int>(next) : -1, {}});
+            next = std::min<std::size_t>(next + 1, 4);
+        } else {
+            ports.push_back({-1, id});
+        }
+    }
+    std::set<std::size_t> used;
+    for (std::size_t player = 0; player < 4; ++player) {
+        std::size_t port = ports.size();  // gracz bez pada: port bez urządzenia
+        if (player < pads.size()) {
+            const infra::GamePad& p = pads[player];
+            for (port = 0; port < ports.size(); ++port) {
+                const Port& at = ports[port];
+                const bool same = p.xinput ? at.slot == p.slot
+                                           : at.slot < 0 && at.model == infra::ModelId(p.vendor, p.product);
+                if (same && !used.contains(port)) {
+                    break;
+                }
+            }
+            if (port == ports.size() && !p.xinput) {
+                continue;  // RetroArch go nie widzi
+            }
+            port = port == ports.size() ? static_cast<std::size_t>(p.slot) : port;
+            used.insert(port);
+        }
+        if (port < 16) {
+            out["input_player" + std::to_string(player + 1) + "_joypad_index"] = std::to_string(port);
+        }
+    }
+    if (pads.front().xinput) {
+        return out;
+    }
+    // Skróty są zapisane numerami przycisków XInput (0 = A … 9 = R3); nazwy przycisków jak w profilu pada.
+    static constexpr std::array<std::string_view, 10> kNames{"b", "a",     "y",      "x",  "l",
+                                                             "r", "start", "select", "l3", "r3"};
+    std::map<std::string, std::string> profile;
+    std::error_code ec;
+    for (fs::directory_iterator it(emu_dir / "autoconfig" / "dinput", ec), end; !ec && it != end;
+         it.increment(ec)) {
+        auto values = read_flat_config(it->path());
+        if (values["input_vendor_id"] == std::to_string(pads.front().vendor) &&
+            values["input_product_id"] == std::to_string(pads.front().product)) {
+            profile = std::move(values);
+            break;
+        }
+    }
+    for (const auto& [key, value] : policy) {
+        if (key.ends_with("_btn") && value.size() == 1 && value[0] >= '0' && value[0] <= '9') {
+            const auto it = profile.find(
+                "input_" + std::string(kNames.at(static_cast<std::size_t>(value[0] - '0'))) + "_btn");
+            // Bez profilu skrót jest wyłączony: ten sam numer to na innym padzie inny przycisk.
+            out[key] = it == profile.end() || it->second.empty() ? "nul" : it->second;
+        }
+    }
+    return out;
+}
+
 EmuKeys emu_keys(std::string_view family, const fs::path& emu_dir) {
     EmuKeys k;
     k.retroarch = family == "retroarch";

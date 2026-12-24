@@ -200,6 +200,47 @@ TEST_CASE("6b-22: drugi gracz dostaje pada i jest odpinany", "[es_cli_app][fast]
     CHECK(app::read_ini_section(config / "Dolphin.ini", "Core").at("SIDevice1") == "0");
 }
 
+TEST_CASE("6b-22: porty RetroArcha wedlug kolejnosci graczy", "[es_cli_app][fast]") {
+    using es::cli::infra::GamePad;
+    const TempDir dir;
+    dir.write("autoconfig/dinput/inny.cfg",
+              "input_vendor_id = \"1\"\ninput_product_id = \"3302\"\ninput_x_btn = \"9\"\n");
+    dir.write("autoconfig/dinput/ps5.cfg",
+              "input_vendor_id = \"1356\"\ninput_product_id = \"3302\"\ninput_select_btn = "
+              "\"8\"\ninput_x_btn = \"3\"\n");
+    const std::map<std::string, std::string> policy{{"input_enable_hotkey_btn", "7"},
+                                                    {"input_save_state_btn", "3"},
+                                                    {"input_screenshot_btn", "9"},
+                                                    {"input_state_slot_increase_btn", "h0down"},
+                                                    {"savestate_auto_index", "true"}};
+    const GamePad xbox{true, 0, 0x045e, 0x0b12, "", ""};
+    const GamePad receiver{true, 1, 0x3537, 0x1010, "", ""};
+    const GamePad ps5{false, 0, 0x054c, 0x0ce6, "", ""};
+    // Odbiornik ma na liście trzy wpisy i jednego pada.
+    es::cli::infra::GameControllers all{
+        {{0x045e, 0x0b12}, {0x054c, 0x0ce6}, {0x3537, 0x1010}, {0x3537, 0x1010}, {0x3537, 0x1010}},
+        {{0x045e, 0x0b12}, {0x3537, 0x1010}}};
+    auto out = app::retroarch_pads(dir.path, {receiver, xbox, ps5}, all, policy);
+    CHECK(out.at("input_player1_joypad_index") == "2");
+    CHECK(out.at("input_player2_joypad_index") == "0");
+    CHECK(out.at("input_player3_joypad_index") == "1");
+    CHECK(out.at("input_player4_joypad_index") == "5");  // za listą, nie atrapa odbiornika
+    CHECK(out.size() == 4);
+
+    out = app::retroarch_pads(dir.path, {ps5, xbox}, all, policy);
+    CHECK(out.at("input_player1_joypad_index") == "1");
+    CHECK(out.at("input_player2_joypad_index") == "0");
+    CHECK(out.at("input_enable_hotkey_btn") == "8");
+    CHECK(out.at("input_save_state_btn") == "3");
+    CHECK(out.at("input_screenshot_btn") == "nul");  // profil go nie zna
+    CHECK_FALSE(out.contains("input_state_slot_increase_btn"));
+
+    all.dinput = {{0x3537, 0x1010}, {0x054c, 0x0ce6}};  // odbiornik bez pada: sterownik „dinput”
+    out = app::retroarch_pads(dir.path, {ps5}, all, policy);
+    CHECK(out.at("input_player1_joypad_index") == "1");
+    CHECK(app::retroarch_pads(dir.path, {}, all, policy).empty());
+}
+
 TEST_CASE("6b-21: przypisania gracza zostaja", "[es_cli_app][fast]") {
     const TempDir dir;
     const fs::path file = dir.path / "inis" / "PCSX2.ini";

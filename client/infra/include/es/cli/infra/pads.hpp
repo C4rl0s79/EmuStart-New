@@ -4,7 +4,9 @@
 // czyta je wątek uruchomionej gry. Każdy pad jest na liście raz: XInput albo SDL.
 
 #include <cstdint>
+#include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace es::cli::infra {
@@ -32,6 +34,15 @@ void set_pad_order(std::vector<std::string> ids);
                                                    const std::vector<std::string>& order);
 // Podłączone pady, pierwszy = gracz 1.
 [[nodiscard]] std::vector<GamePad> player_pads();
+
+// Kontrolery tak, jak numeruje je RetroArch: lista DirectInput (producent, produkt; pady XInput też na niej
+// są) i modele, które mają interfejs XInput.
+using ModelId = std::pair<std::uint16_t, std::uint16_t>;
+struct GameControllers {
+    std::vector<ModelId> dinput;
+    std::set<ModelId> xinput;
+};
+[[nodiscard]] GameControllers game_controllers();
 
 // Przyciski wszystkich padów razem (maska `XINPUT_GAMEPAD_*` i `kPadHome`), także bez fokusu.
 [[nodiscard]] std::uint16_t pad_buttons();
