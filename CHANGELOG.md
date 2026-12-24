@@ -15,6 +15,8 @@ Zakres systemowy: wspólny dekoder `es-imgdec` i wspólne pobieranie, czyli wszy
 w każdym formacie, a nie sześć wymienionych plików.
 
 - Plik urwany albo uszkodzony w środku gra tyle, ile da się odczytać, od 2 klatek wzwyż. Mniej = błąd jak dotąd.
+  Wyjątek: WebP urwany w połowie biblioteka może odrzucić w całości (nie sprawdzone; w dziennikach takiego nie było).
+- Wynik ponad 128 MB nadal odpada w całości; najdłuższe zmierzone pliki dają 22–32 MB.
 - Animacja ponad limit klatek albo pikseli gra swój początek zamiast odpaść. Limit klatek 1000 → 2000; limit pikseli bez zmian.
 - Limit pobierania i wejścia animacji 64 → 96 MB. Limity pamięci i czasu dekodera, izolacja procesu i limity obrazów nieruchomych bez zmian.
 - Odtwarzacz z 7-28: wątki dekodujące klatki dostają wydajne rdzenie, jeżeli procesor ma dwa rodzaje.
