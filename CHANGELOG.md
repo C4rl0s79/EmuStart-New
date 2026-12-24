@@ -15,7 +15,17 @@ Pytanie użytkownika 2026-12-24. Etap 0 (D3) odłożył je poza 1.0, w nowym pro
 - Zakres: to samo w nowym kliencie, dodatkowo Dolphin. Token w `keys.bin` klienta, nigdy na serwerze ani w logach, usuwany z ustawień
   emulatora po grze. Wylogowanie. Ekran w ustawieniach, pulpit i TV.
 - Hardcore domyślnie wyłączony, bo blokuje wczytywanie stanów; po włączeniu menu gry nie pokazuje „Wczytaj stan”.
-- Do sprawdzenia przed kodem: aktualne zasady i API serwisu, zachowanie tłumaczeń i wersji regionalnych, zapis tokenu w Dolphin.
+- Sprawdzone przed kodem (2026-12-24): serwis wymaga nagłówka z nazwą i wersją programu, a token każe traktować jak hasło; hasło idzie w
+  treści zapytania, nie w adresie. Gra jest rozpoznawana po sumie pliku: tłumaczenie albo wydanie spoza listy serwisu nie ma osiągnięć,
+  program tego nie obchodzi. Hardcore zależy od wersji emulatora; nieuznana daje tylko osiągnięcia zwykłe. Dolphin:
+  `User/Config/RetroAchievements.ini` (`Enabled`, `Username`, `ApiToken`, `HardcoreEnabled`, domyślnie włączony, więc zapisujemy zawsze).
+- Kroki: (1) logowanie, przechowanie i wpisanie konta do emulatora na czas gry; PCSX2 trzyma token w osobnym `secrets.ini`, więc dziennik
+  przywracania obsługuje kilka plików; (2) dział „Osiągnięcia” w ustawieniach.
+- Po przeglądzie bezpieczeństwa (2026-12-24): wspólne sprzątanie konta przy każdym wyjściu z gry, także po nieudanym starcie; błąd w jednym
+  pliku nie zatrzymuje przywracania pozostałych; po ponownym starcie klienta nic nie jest przywracane, dopóki działa emulator z folderu
+  EmuStart (ponawia następna gra, start klienta albo wylogowanie). Zostaje: dwa klienty naraz i gra uruchomiona, gdy poprzedni emulator
+  jeszcze działa.
+- Bez konta w EmuStart program nie zmienia konta wpisanego w emulatorze. Z kontem: własne wpisy gracza wracają po grze.
 - Nie obejmuje: listy osiągnięć gry w oknie EmuStart i kont kilku graczy naraz.
 
 ### Plan: 7-15 — program dla różnych komputerów i graczy (zaakceptowany 2026-12-24 ze zmianą użytkownika)
