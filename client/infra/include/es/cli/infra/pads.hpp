@@ -15,16 +15,23 @@ struct GamePad {
     std::uint16_t vendor = 0;
     std::uint16_t product = 0;
     std::string name;  // nazwa z SDL
+    std::string id;    // stała tożsamość, niezależna od miejsca w Windows (`identify_pads`)
     friend bool operator==(const GamePad&, const GamePad&) = default;
 };
 
 void set_pads(std::vector<GamePad> pads);
 void set_sdl_buttons(std::uint16_t mask) noexcept;
 
-// shortcut: bez listy gracza (ekran „Pady”, krok 2) gra najniższe miejsce XInput, a bez niego pierwszy pad
-// SDL.
-[[nodiscard]] GamePad first_pad(const std::vector<GamePad>& pads);
-[[nodiscard]] GamePad player_pad();
+// Nadaje `id` (przed wywołaniem `id` = numer seryjny albo puste): rodzaj, model, numer seryjny. Jednakowe
+// pady bez numeru dostają „#2”, „#3” według miejsca XInput: nie da się ich odróżnić inaczej.
+void identify_pads(std::vector<GamePad>& pads);
+
+// Kolejność ustawiona przez gracza (`id`), a za nią pady spoza listy: XInput według miejsca, potem SDL.
+void set_pad_order(std::vector<std::string> ids);
+[[nodiscard]] std::vector<GamePad> in_player_order(std::vector<GamePad> pads,
+                                                   const std::vector<std::string>& order);
+// Podłączone pady, pierwszy = gracz 1.
+[[nodiscard]] std::vector<GamePad> player_pads();
 
 // Przyciski wszystkich padów razem (maska `XINPUT_GAMEPAD_*` i `kPadHome`), także bez fokusu.
 [[nodiscard]] std::uint16_t pad_buttons();

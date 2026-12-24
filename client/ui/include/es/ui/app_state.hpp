@@ -54,6 +54,8 @@ class AppState : public QObject {
     Q_PROPERTY(QString jobMessage READ jobMessage NOTIFY jobChanged)
     // Ustawienia: profile (desktop/tv), interval (daily/weekly), policy (ask/auto).
     Q_PROPERTY(QVariantMap settings READ settings NOTIFY settingsChanged)
+    // Znane pady w kolejności graczy: `id`, `name`, `player` (0 = niepodłączony).
+    Q_PROPERTY(QVariantList pads READ pads NOTIFY padsChanged)
     // Wszystkie systemy i sklepy biblioteki do wyboru widocznych (6b-18): key, label, games, shown.
     Q_PROPERTY(QVariantList artSources READ artSources NOTIFY artSourcesChanged)
     Q_PROPERTY(QVariantList systems READ systems NOTIFY systemsChanged)
@@ -97,6 +99,9 @@ public:
     [[nodiscard]] QString jobUnit() const { return job_unit_; }
     [[nodiscard]] QString jobMessage() const { return job_message_; }
     [[nodiscard]] QVariantMap settings() const { return settings_; }
+    [[nodiscard]] QVariantList pads() const { return pads_; }
+    Q_INVOKABLE void setPads(const QVariantList& connected);
+    Q_INVOKABLE void movePad(const QString& id, int index);
     [[nodiscard]] QVariantList systems() const;
     // Źródła grafik: id, label, about, keyPage, ready, checking, message, failed (7-4).
     [[nodiscard]] QVariantList artSources() const { return art_sources_; }
@@ -172,6 +177,7 @@ signals:
     void gameMenuChanged();
     void jobChanged();
     void settingsChanged();
+    void padsChanged();
     void groupsChanged();
     void updatesSummaryChanged();
     void systemsChanged();
@@ -212,6 +218,10 @@ private:
     QVariantMap settings_{{QStringLiteral("profile"), QStringLiteral("desktop")},
                           {QStringLiteral("interval"), QStringLiteral("daily")},
                           {QStringLiteral("policy"), QStringLiteral("ask")}};
+    void applyPads(QVariantList known, bool save);
+    void mergePads();
+    QVariantList pads_;
+    QVariantList connected_pads_;
     QString updates_summary_;
     QVariantList pending_devices_;
     QVariantList art_sources_;

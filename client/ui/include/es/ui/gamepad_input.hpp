@@ -8,6 +8,7 @@
 
 #include <QObject>
 #include <QTimer>
+#include <QVariantList>
 
 namespace es::ui {
 
@@ -25,11 +26,14 @@ public:
     // Klawisz Qt dla akcji (ten sam, który mapuje Input.qml).
     [[nodiscard]] static int key_of(PadAction action) noexcept;
 
+signals:
+    void padsChanged(const QVariantList& pads);  // podłączone pady: `id`, `name`
+
 private:
     void poll();
     void repeat();
     bool direction(PadAction action, bool down);
-    static void publish_pads();
+    void publish_pads();
     static void publish_buttons();
     static void send(PadAction action);
 

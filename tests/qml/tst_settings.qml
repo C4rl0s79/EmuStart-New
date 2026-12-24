@@ -112,6 +112,40 @@ Item {
             compare(AppState.settings.regions, "Europe,World,USA,Japan")
         }
 
+        function test_pads_order() {
+            AppState.setPads([])
+            AppState.setSetting("pads.order", "")
+            var page = open("pads")
+            keyClick(Qt.Key_Right)
+            compare(page.option.key, "noPads")
+            function names() { return AppState.pads.map(function (p) { return p.name + p.player }).join(" ") }
+            AppState.setPads([{id: "a", name: "A"}, {id: "b", name: "B"}])
+            compare(names(), "A1 B2")
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Return)               // B na początek, zaznaczenie idzie za nim
+            compare(names(), "B1 A2")
+            compare(page.option.label, "B")
+            compare(page.option.value, "Gracz 1")
+            AppState.setPads([{id: "c", name: "C"}, {id: "a", name: "A"}])  // B odłączony, C pierwszy raz
+            compare(names(), "B0 A1 C2")
+            AppState.setPads([{id: "c", name: "C"}, {id: "a", name: "A"}, {id: "b", name: "B"}])
+            compare(names(), "B1 A2 C3")
+            keyClick(Qt.Key_Right)
+            compare(names(), "A1 B2 C3")
+            compare(page.option.label, "B")
+            compare(JSON.parse(AppState.settings.pads).map(function (p) { return p.id }).join(""), "abc")
+            if (Samples.shotDir() !== "") {
+                AppState.setPads([{id: "a", name: "A"}, {id: "b", name: "B"}])
+                AppState.tv = true
+                host.width = 1920; host.height = 1080
+                wait(500)
+                grabImage(host).save(Samples.shotDir() + "/ustawienia_pady.png")
+                host.width = 1280; host.height = 720
+            }
+            AppState.setPads([])
+            AppState.setSetting("pads.order", "")
+        }
+
         function test_exit_is_last_section() {
             var page = open("exit")
             keyClick(Qt.Key_Down)

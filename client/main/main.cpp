@@ -40,6 +40,7 @@ int main(int argc, char* argv[]) {
     state->startCore(root);
 
     es::ui::GamepadInput pad;
+    QObject::connect(&pad, &es::ui::GamepadInput::padsChanged, state, &es::ui::AppState::setPads);
     QQmlApplicationEngine engine;
     QObject::connect(
         &engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); },
