@@ -295,8 +295,14 @@ FocusScope {
         anchors.bottom: jobs.top
         anchors.margins: 16
         clip: true
-        cellWidth: 184
-        cellHeight: 264
+        // Kafelki serii (8-6) są szerokie; obok gier w jednej serii komórka mieści jedno i drugie.
+        property int revision: 0
+        Connections { target: AppState.library; function onModelReset() { ++grid.revision } }
+        readonly property int total: AppState.library.count
+        readonly property bool wide: { grid.revision; return total > 0 && AppState.library.get(0).wide === true }
+        readonly property bool onlyWide: { grid.revision; return wide && AppState.library.get(total - 1).wide === true }
+        cellWidth: wide ? 368 : 184
+        cellHeight: onlyWide ? 210 : 264
         model: AppState.library
         keyNavigationEnabled: false
         highlightFollowsCurrentItem: false
@@ -314,20 +320,50 @@ FocusScope {
             required property string cover
             required property string gameId
             required property bool group
+            required property bool wide
+            required property string logo
             width: GridView.view.cellWidth
             height: GridView.view.cellHeight
             CoverTile {
-                anchors.fill: parent
-                anchors.margins: 12
+                visible: !parent.wide
+                height: parent.height - 24
+                width: 160
+                anchors.centerIn: parent
                 title: parent.title
                 system: parent.system
-                cover: parent.cover
+                cover: parent.wide ? "" : parent.cover
                 gameId: parent.gameId
                 still: grid.moving || parent.y + parent.height <= grid.contentY || parent.y >= grid.contentY + grid.height
                 textSize: 17
                 named: parent.group
                 badge: AppState.library.filter.startsWith("grp:")
                 focused: parent.GridView.isCurrentItem && grid.activeFocus
+            }
+            SeriesTile {
+                visible: parent.wide
+                x: 12
+                y: parent.height - height - 40
+                width: parent.width - 24
+                height: width * 9 / 20
+                title: parent.title
+                picture: parent.wide ? parent.cover : ""
+                logo: parent.wide ? parent.logo : ""
+                focused: parent.GridView.isCurrentItem && grid.activeFocus
+            }
+            Text {
+                objectName: "seriesCaption"
+                visible: parent.wide
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 10
+                x: 12
+                width: parent.width - 24
+                text: parent.title + "  ·  " + parent.system
+                color: Theme.textMuted
+                font.family: Theme.bodyFont
+                font.pixelSize: 16
+                elide: Text.ElideRight
+                horizontalAlignment: Text.AlignHCenter
+                textFormat: Text.PlainText
             }
             MouseArea {
                 anchors.fill: parent

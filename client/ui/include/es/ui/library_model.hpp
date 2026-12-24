@@ -49,7 +49,8 @@ public:
         CoverRole,
         HeroRole,
         LogoRole,
-        GroupRole  // kafel serii albo kolekcji; false = gra
+        GroupRole,  // kafel serii albo kolekcji; false = gra
+        WideRole    // kafel serii (8-6): poziomy 20:9 z ilustracją i logo
     };
 
     explicit LibraryModel(QObject* parent = nullptr);
@@ -70,6 +71,9 @@ public:
     [[nodiscard]] QString crumbs() const;
     // Tło (hero) i logo: game_id → sha256 (hex) z lokalnej kopii.
     void setArt(std::map<std::string, std::string> hero, std::map<std::string, std::string> logo);
+    // Ilustracje serii (8-6): nazwa serii → sha256 (hex) z lokalnej kopii; brak = ilustracja ogólna.
+    void setSeriesArt(std::map<std::string, std::string> art);
+
     [[nodiscard]] const std::vector<api::LibraryItem>& items() const noexcept { return items_; }
 
     [[nodiscard]] int rowCount(const QModelIndex& parent = {}) const override;
@@ -130,6 +134,8 @@ private:
     // Pierwsza gra kafla, dla której `has` jest prawdą; -1 = żadna.
     [[nodiscard]] int pick(const GroupTree::Tile& tile, const std::function<bool(int)>& has) const;
     [[nodiscard]] QVariant tileData(const GroupTree::Tile& tile, int role) const;
+    [[nodiscard]] QString seriesPicture(const GroupTree::Tile& tile) const;
+    [[nodiscard]] QString seriesLogo(const GroupTree::Tile& tile) const;
     void setFacet(QString& field, const QString& value);
     // `skip` = filtr, którego wartości właśnie są liczone.
     [[nodiscard]] bool passes(std::size_t i, const QString& skip = {}) const;
@@ -138,6 +144,7 @@ private:
     std::vector<QStringList> genres_;  // klucze gatunków, równolegle do `items_`
     std::map<std::string, std::string> hero_;
     std::map<std::string, std::string> logo_;
+    std::map<std::string, std::string> series_art_;
     std::shared_ptr<const LibraryGroups> groups_ = std::make_shared<const LibraryGroups>();
     GroupTree series_;
     GroupTree collections_;
