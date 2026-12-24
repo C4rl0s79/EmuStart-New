@@ -716,6 +716,32 @@ TestCase {
         compare(lib.filter, "")
     }
 
+    // 7-24: litery w TV zależą też od szerokości, a strona gry nie ma pustego miejsca nad tytułem ani przy okładce.
+    function test_tv_details_layout() {
+        compare(Theme.tvScale(1920, 1080), 1)
+        compare(Theme.tvScale(1920, 1200), 1)
+        compare(Theme.tvScale(2560, 1080), 1)
+        AppState.tv = true
+        tryVerify(function () { return screen().item.flow !== undefined })
+        win.width = 1920; win.height = 1200
+        screen().item.open()
+        tryVerify(function () { return win.details !== null && findChild(screen().item, "detailsTitle") !== null })
+        var page = screen().item
+        page.game = {gameId: page.game.gameId, system: "AMIGA", year: 1991, title: "Bardzo długi tytuł gry, który zajmuje więcej niż jeden wiersz - część pierwsza",
+                     cover: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='300'><rect width='200' height='300' fill='steelblue'/></svg>"}
+        var cover = findChild(page, "detailsCover")
+        var title = findChild(page, "detailsTitle")
+        tryVerify(function () { return cover.shown.visible && cover.shown.paintedWidth > 0 })
+        verify(Math.abs(title.mapToItem(page, 0, 0).y - cover.mapToItem(page, 0, 0).y) < 2)
+        verify(cover.width - cover.shown.paintedWidth < 4)
+        compare(title.font.pixelSize, 36)
+        if (Samples.shotDir() !== "") { wait(500); grabImage(win.contentItem).save(Samples.shotDir() + "/tv_strona_gry.png") }
+        page.game = Object.assign({}, page.game, {cover: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='300' height='200'><rect width='300' height='200' fill='steelblue'/></svg>"})
+        tryVerify(function () { return cover.shown.visible && cover.shownHeight < cover.width })  // szeroka okładka
+        verify(findChild(page, "facts").y < cover.height * 0.6)
+        if (Samples.shotDir() !== "") { wait(300); grabImage(win.contentItem).save(Samples.shotDir() + "/tv_strona_gry_szeroka.png") }
+    }
+
     function test_desktop_series_and_search() {
         Samples.showGroups(true)
         var page = screen().item

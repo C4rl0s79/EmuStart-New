@@ -8,7 +8,7 @@ FocusScope {
     signal chosen(string key)
     signal exitRequested()
 
-    readonly property real u: height / 1080
+    readonly property real u: Theme.tvScale(width, height)
     readonly property real bodySize: Theme.tvText * u
     readonly property alias systems: systems
 
@@ -54,7 +54,7 @@ FocusScope {
         text: "PLATFORMY"
         color: Theme.text
         font.family: Theme.displayFont
-        font.pixelSize: 38 * page.u
+        font.pixelSize: 32 * page.u
         textFormat: Text.PlainText
     }
 
@@ -129,7 +129,7 @@ FocusScope {
             text: { AppState.sources.count; return AppState.sources.labelAt(systems.currentIndex).toUpperCase() }
             color: Theme.text
             font.family: Theme.displayFont
-            font.pixelSize: 38 * page.u
+            font.pixelSize: 32 * page.u
             textFormat: Text.PlainText
         }
         Text {

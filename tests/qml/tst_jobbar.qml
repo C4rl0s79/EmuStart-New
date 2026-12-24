@@ -49,6 +49,9 @@ Item {
             compare(label(bar), "Instalacja…")
             var busy = findChild(bar, "jobBusy")
             verify(busy.visible)             // etap bez liczb też ma pasek
+            verify(busy.x < 0)
+            busy.step = 16
+            compare(busy.x, busy.parent.width)
             AppState.setJobProgress("Instalacja", 1, 2, "bytes")
             verify(!busy.visible)
             AppState.setJobFinished(false, "brak miejsca")

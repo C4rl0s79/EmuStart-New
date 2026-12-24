@@ -68,12 +68,14 @@ Item {
             height: parent.height
             radius: parent.radius
             color: Theme.accentPixel
-            NumberAnimation on x {
+            // 10 razy na sekundę: płynna animacja przy rysowaniu procesorem zajmuje ponad cały rdzeń (7-24).
+            property int step: 0
+            x: track.width * (step / 16 * 1.25 - 0.25)
+            Timer {
+                interval: 100
+                repeat: true
                 running: busy.visible && Qt.application.state === Qt.ApplicationActive
-                loops: Animation.Infinite
-                from: -busy.width
-                to: track.width
-                duration: 1600
+                onTriggered: busy.step = (busy.step + 1) % 17
             }
         }
         Rectangle {
