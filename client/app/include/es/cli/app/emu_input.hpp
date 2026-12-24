@@ -4,6 +4,7 @@
 // przycisk robi to samo w każdym emulatorze. Home otwiera menu. RetroArch ma skróty z Select we własnych
 // ustawieniach (`default_emu_policy`), od EmuStart dostaje tylko Home.
 
+#include "es/cli/infra/pads.hpp"
 #include "es/cli/infra/process.hpp"
 
 #include <chrono>
@@ -33,9 +34,12 @@ struct EmuKeys {
 };
 
 // Dopisuje przypisania pada i skróty, których w ustawieniach emulatora nie ma; ustawione przez gracza
-// zostają.
+// zostają. Przypisania wpisane przez EmuStart przechodzą na `pad` (6b-22).
 [[nodiscard]] std::expected<void, std::string> prepare_emu_input(std::string_view family,
-                                                                 const std::filesystem::path& emu_dir);
+                                                                 const std::filesystem::path& emu_dir,
+                                                                 const infra::GamePad& pad = {});
+// Emulator na SDL widzi tylko pada gracza, bez atrap odbiornika; pad XInput albo inny emulator = nic.
+[[nodiscard]] infra::EnvVars pad_environment(std::string_view family, const infra::GamePad& pad);
 [[nodiscard]] EmuKeys emu_keys(std::string_view family, const std::filesystem::path& emu_dir);
 
 enum class PadShortcut {

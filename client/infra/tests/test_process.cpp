@@ -74,6 +74,18 @@ TEST_CASE("GameProcess: czeka na potomka, ktory zyje dluzej niz rodzic", "[fast]
     CHECK_FALSE(fs::exists(dir / "trzeci.txt"));
 
     CHECK_FALSE(GameProcess::start(dir / "brak.exe", {}, dir).has_value());
+
+    // 6b-22: dodatkowa zmienna trafia do gry, reszta środowiska zostaje.
+    std::ofstream(dir / "env.bat") << "@echo %ES_PAD%-%SystemRoot%> env.txt\r\n";
+    auto with_env = GameProcess::start(dir / "env.bat", {}, dir, {{L"ES_PAD", L"0x054c/0x0ce6"}});
+    REQUIRE(with_env.has_value());
+    CHECK(with_env->wait(std::chrono::seconds(20)).value());
+    std::ifstream env_file(dir / "env.txt");
+    std::string line;
+    std::getline(env_file, line);
+    CHECK(line.starts_with("0x054c/0x0ce6-"));
+    CHECK_FALSE(line.contains('%'));
+    env_file.close();
     std::error_code ec;
     fs::remove_all(dir, ec);
 }

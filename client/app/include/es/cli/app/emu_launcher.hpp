@@ -2,6 +2,7 @@
 // Przygotowanie uruchomienia gry emulowanej (Etap 6b-7, ADR 0004/0017/0018/0021).
 
 #include "es/cli/app/emu_config.hpp"
+#include "es/cli/infra/process.hpp"
 #include "es/db/sqlite.hpp"
 
 #include <cstdint>
@@ -41,6 +42,7 @@ struct EmuLaunchSpec {
     std::filesystem::path session_ini;
     IniValues session_values;
     std::filesystem::path append_cfg;
+    infra::EnvVars env;  // pad gracza dla emulatorów na SDL
 };
 
 // Przygotowuje tryb przenośny, politykę/przekierowanie zapisów (bez junctionów), opcjonalne .m3u

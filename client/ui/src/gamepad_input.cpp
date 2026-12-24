@@ -1,5 +1,8 @@
 #include "es/ui/gamepad_input.hpp"
 
+#include "es/cli/infra/game_window.hpp"
+#include "es/cli/infra/pads.hpp"
+
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QWindow>
@@ -7,6 +10,12 @@
 #if defined(ES_HAVE_SDL3)
 #include <SDL3/SDL.h>
 #endif
+
+#include <algorithm>
+#include <array>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 namespace es::ui {
 
@@ -43,14 +52,75 @@ std::optional<PadButton> button_of(Uint8 b) {
             return std::nullopt;
     }
 }
+
+bool is_xinput(SDL_JoystickID id) {
+    const char* const path = SDL_GetGamepadPathForID(id);
+    return path != nullptr && std::string_view(path).starts_with("XInput#");
+}
 #endif
 
 }  // namespace
 
+#if defined(ES_HAVE_SDL3)
+void GamepadInput::publish_pads() {
+    std::vector<cli::infra::GamePad> pads;
+    int count = 0;
+    SDL_JoystickID* const ids = SDL_GetGamepads(&count);
+    for (int i = 0; ids != nullptr && i < count; ++i) {
+        cli::infra::GamePad p;
+        p.xinput = is_xinput(ids[i]);
+        if (p.xinput) {
+            p.slot = std::clamp(SDL_GetGamepadPathForID(ids[i])[7] - '0', 0, 3);
+        }
+        p.vendor = SDL_GetGamepadVendorForID(ids[i]);
+        p.product = SDL_GetGamepadProductForID(ids[i]);
+        const char* const name = SDL_GetGamepadNameForID(ids[i]);
+        p.name = name != nullptr ? name : "";
+        pads.push_back(std::move(p));
+    }
+    SDL_free(ids);
+    cli::infra::set_pads(std::move(pads));
+}
+
+// Pady XInput czyta wątek gry sam (`xinput_buttons`); tu tylko pozostałe.
+void GamepadInput::publish_buttons() {
+    static constexpr std::array<std::pair<SDL_GamepadButton, std::uint16_t>, 15> kMask{
+        {{SDL_GAMEPAD_BUTTON_SOUTH, 0x1000},
+         {SDL_GAMEPAD_BUTTON_EAST, 0x2000},
+         {SDL_GAMEPAD_BUTTON_WEST, 0x4000},
+         {SDL_GAMEPAD_BUTTON_NORTH, 0x8000},
+         {SDL_GAMEPAD_BUTTON_BACK, 0x0020},
+         {SDL_GAMEPAD_BUTTON_START, 0x0010},
+         {SDL_GAMEPAD_BUTTON_GUIDE, cli::infra::kPadHome},
+         {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, 0x0100},
+         {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, 0x0200},
+         {SDL_GAMEPAD_BUTTON_LEFT_STICK, 0x0040},
+         {SDL_GAMEPAD_BUTTON_RIGHT_STICK, 0x0080},
+         {SDL_GAMEPAD_BUTTON_DPAD_UP, 0x0001},
+         {SDL_GAMEPAD_BUTTON_DPAD_DOWN, 0x0002},
+         {SDL_GAMEPAD_BUTTON_DPAD_LEFT, 0x0004},
+         {SDL_GAMEPAD_BUTTON_DPAD_RIGHT, 0x0008}}};
+    std::uint16_t all = 0;
+    int count = 0;
+    SDL_JoystickID* const ids = SDL_GetGamepads(&count);
+    for (int i = 0; ids != nullptr && i < count; ++i) {
+        SDL_Gamepad* const pad = is_xinput(ids[i]) ? nullptr : SDL_GetGamepadFromID(ids[i]);
+        for (const auto& [button, mask] : kMask) {
+            if (pad != nullptr && SDL_GetGamepadButton(pad, button)) {
+                all = static_cast<std::uint16_t>(all | mask);
+            }
+        }
+    }
+    SDL_free(ids);
+    cli::infra::set_sdl_buttons(all);
+}
+#endif
+
 GamepadInput::GamepadInput(QObject* parent) : QObject(parent) {
 #if defined(ES_HAVE_SDL3)
-    // Zdarzenia pada tylko, gdy okno klienta ma fokus (gra uruchomiona z klienta dostaje pad sama).
-    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "0");
+    // Home i Select w trakcie gry (6b-22); interfejsu to nie rusza, bo `send` bez okna z fokusem nic nie
+    // robi.
+    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
     started_ = SDL_Init(SDL_INIT_GAMEPAD);
     if (started_) {
         connect(&timer_, &QTimer::timeout, this, &GamepadInput::poll);
@@ -145,12 +215,16 @@ bool GamepadInput::direction(PadAction action, bool down) {
 void GamepadInput::poll() {
 #if defined(ES_HAVE_SDL3)
     SDL_Event e;
+    bool changed = false;
+    bool buttons = false;
     while (SDL_PollEvent(&e)) {
         switch (e.type) {
             case SDL_EVENT_GAMEPAD_ADDED:
+                changed = true;
                 (void)SDL_OpenGamepad(e.gdevice.which);  // zamykany przy usunięciu albo SDL_QuitSubSystem
                 break;
             case SDL_EVENT_GAMEPAD_REMOVED:
+                changed = true;
                 lt_ = rt_ = {};
                 pad_x_ = pad_y_ = x_ = y_ = 0;  // odłączony w trakcie trzymania nie przewija bez końca
                 if (SDL_Gamepad* g = SDL_GetGamepadFromID(e.gdevice.which); g != nullptr) {
@@ -159,6 +233,7 @@ void GamepadInput::poll() {
                 break;
             case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
             case SDL_EVENT_GAMEPAD_BUTTON_UP:
+                buttons = true;
                 if (const auto b = button_of(e.gbutton.button)) {
                     const auto a = action_of(*b);
                     if (a && !direction(*a, e.gbutton.down) && e.gbutton.down) {
@@ -180,6 +255,12 @@ void GamepadInput::poll() {
             default:
                 break;
         }
+    }
+    if (changed) {
+        publish_pads();
+    }
+    if (changed || buttons) {
+        publish_buttons();
     }
     repeat();
 #endif

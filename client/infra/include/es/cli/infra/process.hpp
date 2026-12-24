@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace es::cli::infra {
@@ -29,12 +30,16 @@ namespace es::cli::infra {
 // linia w którymkolwiek elemencie → brak wyniku (R4-08).
 [[nodiscard]] std::optional<std::wstring> script_args(const std::vector<std::wstring>& argv);
 
+// Zmienne środowiska dopisane tylko uruchamianemu programowi: nazwa i wartość.
+using EnvVars = std::vector<std::pair<std::wstring, std::wstring>>;
+
 class GameProcess {
 public:
-    // `exe` i `cwd` bezwzględne; `args` bez nazwy programu.
+    // `exe` i `cwd` bezwzględne; `args` bez nazwy programu. Start z podniesieniem nie przekazuje `env`.
     [[nodiscard]] static FileResult<GameProcess> start(const std::filesystem::path& exe,
                                                        const std::vector<std::wstring>& args,
-                                                       const std::filesystem::path& cwd);
+                                                       const std::filesystem::path& cwd,
+                                                       const EnvVars& env = {});
     GameProcess(GameProcess&& other) noexcept;
     GameProcess& operator=(GameProcess&& other) noexcept;
     GameProcess(const GameProcess&) = delete;

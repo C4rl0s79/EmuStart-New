@@ -29,6 +29,8 @@ private:
     void poll();
     void repeat();
     bool direction(PadAction action, bool down);
+    static void publish_pads();
+    static void publish_buttons();
     static void send(PadAction action);
 
     QTimer timer_;
