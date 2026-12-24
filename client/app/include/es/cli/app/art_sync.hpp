@@ -1,9 +1,9 @@
 #pragma once
 
 // Grafiki od dostawców (7-5, ADR 0020): wybory z serwera (`/me/art-choices`), pobranie wybranych plików przez
-// `es-imgdec` do `data/images` i wyszukanie brakujących u dostawców, do których gracz podał klucz. Praca
-// małymi krokami, najwyżej jedno zapytanie na krok; przerwana wznawia się z bazy. Grafika sklepu zostaje,
-// dopóki gracz nie wybierze innej; wyjątek: `replaces_store`.
+// `es-imgdec` do `data/images` i wyszukanie brakujących u dostawców, do których gracz podał klucz. Zapytania
+// i pliki idą równolegle, baza zostaje w wątku wywołującego `next`; przerwana praca wznawia się z bazy.
+// Grafika sklepu zostaje, dopóki gracz nie wybierze innej; wyjątek: `replaces_store`.
 
 #include "es/cli/app/art_provider.hpp"
 #include "es/cli/app/enrollment.hpp"
@@ -14,6 +14,8 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <future>
+#include <list>
 #include <map>
 #include <optional>
 #include <span>
@@ -35,6 +37,9 @@ public:
         ArtSend download;                          // pliki; bez kluczy
         Decode decode;
         std::function<std::int64_t()> now;  // ms UTC
+        // Naraz; przy więcej niż 1 `providers`, `download` i `decode` są wołane z wielu wątków.
+        std::size_t searches = 1;
+        std::size_t downloads = 1;
     };
     ArtSync(Session& session, db::Database& db, std::filesystem::path dir, Options options)
         : session_(&session), db_(&db), dir_(std::move(dir)), options_(std::move(options)) {}
@@ -47,10 +52,11 @@ public:
         std::optional<api::ArtProvider> rejected;  // dostawca odrzucił klucz; praca idzie dalej bez niego
         std::chrono::seconds wait{0};              // limit dostawcy: następny krok dopiero po tym czasie
     };
+    // Zbiera gotowe odpowiedzi i wysyła następne zapytania; czeka najwyżej ułamek sekundy.
     [[nodiscard]] ClientResult<Progress> next();
 
     // Pliki do pobrania na starcie i wszystkie gry: gotowe i niedawno sprawdzone liczą się jako zrobione.
-    [[nodiscard]] std::size_t position() const noexcept { return files_ + ready_ + at_; }
+    [[nodiscard]] std::size_t position() const noexcept { return files_ + ready_ + finished_; }
     [[nodiscard]] std::size_t total() const noexcept { return files_total_ + ready_ + queue_.size(); }
     [[nodiscard]] std::size_t downloaded() const noexcept { return downloaded_; }
 
@@ -88,11 +94,28 @@ private:
         std::size_t provider = 0;
         std::optional<std::string> id;  // gra u dostawcy; brak = jeszcze nierozpoznana
         std::size_t kind = 0;
+        // Zapytanie w toku: najwyżej jedno z dwóch.
+        std::future<std::expected<std::optional<std::string>, ArtFail>> identified;
+        std::future<std::expected<ArtPage, ArtFail>> page;
+    };
+    struct File {
+        bool unavailable = false;  // awaria serwisu, nie pliku
+        std::vector<std::uint8_t> bytes;
+    };
+    struct Download {
+        std::string provider;
+        std::string ref;
+        std::future<File> file;
     };
     [[nodiscard]] ClientResult<void> pull();
     [[nodiscard]] ClientResult<void> push();
-    [[nodiscard]] ClientResult<bool> download_one();
-    [[nodiscard]] ClientResult<Progress> search(Job& job);
+    [[nodiscard]] ClientResult<void> start_downloads();
+    [[nodiscard]] File fetch(const std::string& kind, const std::string& provider,
+                             const std::string& ref) const;
+    [[nodiscard]] ClientResult<void> save_file(const Download& d, const File& file);
+    [[nodiscard]] ClientResult<bool> ask(Job& job);  // false = gra skończona
+    [[nodiscard]] ClientResult<Progress> take(Job& job);
+    [[nodiscard]] bool answered() const;
     [[nodiscard]] ClientResult<void> mark_searched(const Job& job, std::int64_t again);
     [[nodiscard]] ClientResult<void> check_files();
 
@@ -108,6 +131,12 @@ private:
     std::size_t files_total_ = 0;
     bool files_done_ = false;
     bool files_blocked_ = false;
+    bool look_for_files_ = true;  // od ostatniego sprawdzenia coś się zmieniło
+    std::size_t finished_ = 0;
+    std::vector<bool> off_;  // dostawcy wyłączeni do końca rundy
+    // Na końcu: niszczone pierwsze, a zapytania w toku korzystają z `options_`.
+    std::list<Job> asking_;
+    std::list<Download> downloads_;
 };
 
 }  // namespace es::cli::app

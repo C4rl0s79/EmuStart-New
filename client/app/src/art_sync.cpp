@@ -10,9 +10,13 @@
 #include <boost/beast/http/verb.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cstring>
+#include <future>
+#include <iterator>
 #include <span>
 #include <string_view>
+#include <thread>
 #include <tuple>
 #include <unordered_map>
 #include <utility>
@@ -183,8 +187,12 @@ ClientResult<void> ArtSync::push() {
 
 ClientResult<bool> ArtSync::begin() {
     queue_.clear();
-    at_ = downloaded_ = files_ = files_total_ = 0;
+    asking_.clear();
+    downloads_.clear();
+    at_ = finished_ = downloaded_ = files_ = files_total_ = 0;
     files_done_ = files_blocked_ = false;
+    look_for_files_ = true;
+    off_.assign(options_.providers.size(), false);
     if (auto r = check_files(); !r) {
         return std::unexpected(std::move(r.error()));
     }
@@ -314,75 +322,100 @@ ClientResult<void> ArtSync::check_files() {
     return {};
 }
 
-// Jeden wybrany plik, którego nie ma na dysku; false = wszystkie są.
-ClientResult<bool> ArtSync::download_one() {
-    const std::int64_t now = options_.now();
+// Wybrane pliki, których nie ma na dysku, do wolnych miejsc.
+ClientResult<void> ArtSync::start_downloads() {
+    look_for_files_ = false;
     auto s = db_->prepare(
         "SELECT c.target, c.kind, c.provider, c.ref FROM art_choice c LEFT JOIN art_image i "
         "ON i.provider = c.provider AND i.ref = c.ref WHERE c.animated = 0 AND (i.ref IS NULL OR "
         "(i.sha256 IS NULL AND i.retry_at <= ?1)) AND (c.manual = 1 OR NOT EXISTS(SELECT 1 FROM art_choice m "
         "WHERE m.target = c.target AND m.kind = c.kind AND m.animated = 0 AND m.manual = 1)) "
-        "ORDER BY c.manual DESC LIMIT 1");  // na wybór gracza ktoś patrzy, reszta może poczekać
+        "ORDER BY c.manual DESC LIMIT ?2");  // na wybór gracza ktoś patrzy, reszta może poczekać
     if (!s) {
         return from_db(s.error());
     }
-    if (auto b = s->bind_int(1, now); !b) {
-        return from_db(b.error());
+    // Pliki w toku nadal są w wyniku, więc tyle wierszy wystarcza na wolne miejsca.
+    Bind b{&*s};
+    b.num(options_.now()).num(static_cast<std::int64_t>(options_.downloads));
+    if (!b.r) {
+        return from_db(b.r.error());
     }
-    auto row = s->step();
-    if (!row) {
-        return from_db(row.error());
+    for (bool any = false;; any = true) {
+        auto row = s->step();
+        if (!row) {
+            return from_db(row.error());
+        }
+        if (!*row) {
+            files_done_ = !any;
+            return {};
+        }
+        const std::string provider = s->column_text(2);
+        const std::string ref = s->column_text(3);
+        if (downloads_.size() >= options_.downloads ||
+            std::ranges::any_of(downloads_,
+                                [&](const Download& d) { return d.provider == provider && d.ref == ref; })) {
+            continue;
+        }
+        downloads_.push_back(
+            {provider, ref, std::async(std::launch::async, [this, kind = s->column_text(1), provider, ref] {
+                 return fetch(kind, provider, ref);
+             })});
     }
-    if (!*row) {
-        return false;
-    }
-    const std::string kind = s->column_text(1);
-    const std::string provider = s->column_text(2);
-    const std::string ref = s->column_text(3);
-    std::string sha;
+}
+
+// W wątku pobierania: bez bazy i bez zmiany stanu.
+ArtSync::File ArtSync::fetch(const std::string& kind, const std::string& provider,
+                             const std::string& ref) const {
     const auto known = api::parse<api::ArtProvider>(provider);
-    if (const auto url = known ? art_url(*known, ref) : std::nullopt) {
-        net::PublicRequest request;
-        request.url = *url;
-        const auto res = options_.download(request);
-        if (!res || res->result_int() == 429 || res->result_int() >= 500) {
-            files_blocked_ = true;  // awaria serwisu, nie pliku: reszta w następnej rundzie
-            return false;
-        }
-        if (res->result_int() == 200) {
-            imgdec::DecodeRequest d;
-            d.orig_max = kind == "cover" ? 930 : 2000;
-            const std::string& body = res->body();
-            const auto img =
-                options_.decode(std::span(reinterpret_cast<const std::uint8_t*>(body.data()), body.size()),
-                                d);  // NOLINT: bajty
-            if (img && !img->variants.empty()) {
-                const auto& bytes = img->variants.front().bytes;
-                const std::string_view out(reinterpret_cast<const char*>(bytes.data()),
-                                           bytes.size());  // NOLINT: bajty
-                std::error_code ec;
-                std::filesystem::create_directories(dir_, ec);
-                // Nazwa z zapisanej treści: ta sama grafika wybrana dla dwóch gier to jeden plik.
-                const std::string name = crypto::to_hex(crypto::sha256(out));
-                if (!write_atomic(dir_ / name, out)) {
-                    return fail(ClientErrc::storage, "zapis pliku nie powiódł się");
-                }
-                sha = name;
-            }
-        }
+    const auto url = known ? art_url(*known, ref) : std::nullopt;
+    if (!url) {
+        return {};
     }
-    if (!sha.empty()) {
+    net::PublicRequest request;
+    request.url = *url;
+    const auto res = options_.download(request);
+    if (!res || res->result_int() == 429 || res->result_int() >= 500) {
+        return {.unavailable = true, .bytes = {}};
+    }
+    if (res->result_int() != 200) {
+        return {};
+    }
+    imgdec::DecodeRequest d;
+    d.orig_max = kind == "cover" ? 930 : 2000;
+    const std::string& body = res->body();
+    auto img = options_.decode(std::span(reinterpret_cast<const std::uint8_t*>(body.data()), body.size()),
+                               d);  // NOLINT: bajty
+    if (!img || img->variants.empty()) {
+        return {};
+    }
+    return {.unavailable = false, .bytes = std::move(img->variants.front().bytes)};
+}
+
+ClientResult<void> ArtSync::save_file(const Download& d, const File& file) {
+    look_for_files_ = true;
+    if (file.unavailable) {
+        files_blocked_ = true;  // reszta w następnej rundzie
+        return {};
+    }
+    std::string sha;
+    if (!file.bytes.empty()) {
+        const std::string_view out(reinterpret_cast<const char*>(file.bytes.data()),
+                                   file.bytes.size());  // NOLINT: bajty
+        std::error_code ec;
+        std::filesystem::create_directories(dir_, ec);
+        // Nazwa z zapisanej treści: ta sama grafika wybrana dla dwóch gier to jeden plik.
+        sha = crypto::to_hex(crypto::sha256(out));
+        if (!write_atomic(dir_ / sha, out)) {
+            return fail(ClientErrc::storage, "zapis pliku nie powiódł się");
+        }
         ++downloaded_;
     }
-    const std::int64_t retry = now + kDownloadAgain;
-    auto saved = write(*db_,
-                       db::Sql("INSERT OR REPLACE INTO art_image(provider, ref, sha256, retry_at) "
-                               "VALUES(?1, ?2, nullif(?3, ''), ?4)"),
-                       [&](Bind& b) { b.text(provider).text(ref).text(sha).num(retry); });
-    if (!saved) {
-        return std::unexpected(std::move(saved.error()));
-    }
-    return true;
+    files_ = std::min(files_ + 1, files_total_);
+    const std::int64_t retry = options_.now() + kDownloadAgain;
+    return write(*db_,
+                 db::Sql("INSERT OR REPLACE INTO art_image(provider, ref, sha256, retry_at) "
+                         "VALUES(?1, ?2, nullif(?3, ''), ?4)"),
+                 [&](Bind& b) { b.text(d.provider).text(d.ref).text(sha).num(retry); });
 }
 
 ClientResult<void> ArtSync::mark_searched(const Job& job, std::int64_t again) {
@@ -395,119 +428,203 @@ ClientResult<void> ArtSync::mark_searched(const Job& job, std::int64_t again) {
                  });
 }
 
-ClientResult<ArtSync::Progress> ArtSync::search(Job& job) {
-    // Limit: ten sam krok po przerwie. Odrzucony klucz albo awaria: reszta kolejki bez tego dostawcy.
-    const auto stopped = [&](const ArtFail& f) -> ClientResult<Progress> {
-        Progress out;
-        if (f.why == ArtFail::Why::limited) {
-            out.wait = f.retry_after;
-            return out;
-        }
-        if (f.why == ArtFail::Why::rejected) {
-            out.rejected = options_.providers[job.provider].provider;
-        } else {
-            // Gra, na której serwis stale zwraca błąd, nie może co godzinę zatrzymywać całej kolejki.
-            job.id.reset();
-            if (auto r = mark_searched(job, kDownloadAgain); !r) {
-                return std::unexpected(std::move(r.error()));
-            }
-        }
-        options_.providers.erase(options_.providers.begin() + static_cast<std::ptrdiff_t>(job.provider));
-        job.id.reset();
-        job.kind = 0;
-        if (options_.providers.empty()) {
-            at_ = queue_.size();
-        } else if (job.provider >= options_.providers.size()) {
-            ++at_;
-        }
-        return out;
-    };
-    const auto next_provider = [&]() -> ClientResult<Progress> {
+// Następne zapytanie o grę; to, o co niedawno pytano, i wyłączeni dostawcy są pomijani.
+ClientResult<bool> ArtSync::ask(Job& job) {
+    const auto next_provider = [&job] {
         ++job.provider;
         job.id.reset();
         job.kind = 0;
-        if (job.provider >= options_.providers.size() || job.missing.empty()) {
-            ++at_;
-        }
-        return Progress{};
     };
-    const ArtProviderClient& p = options_.providers[job.provider];
-    if (!job.id) {
+    while (job.provider < options_.providers.size()) {
+        const ArtProviderClient* p = &options_.providers[job.provider];
+        if (off_[job.provider]) {
+            next_provider();
+            continue;
+        }
+        if (job.id) {
+            if (job.kind < job.missing.size()) {
+                job.page = std::async(std::launch::async, [p, id = *job.id, kind = job.missing[job.kind]] {
+                    return p->art(id, {.kind = kind});
+                });
+                return true;
+            }
+            if (auto r = mark_searched(job, kSearchAgain); !r) {
+                return std::unexpected(std::move(r.error()));
+            }
+            next_provider();
+            continue;
+        }
+        if (job.missing.empty()) {
+            return false;
+        }
         auto s = db_->prepare(
             "SELECT 1 FROM art_search WHERE target = ?1 AND provider = ?2 AND title = ?3 AND retry_at > ?4");
         if (!s) {
             return from_db(s.error());
         }
         Bind b{&*s};
-        b.text(job.target).text(api::to_string(p.provider)).text(job.game.title).num(options_.now());
+        b.text(job.target).text(api::to_string(p->provider)).text(job.game.title).num(options_.now());
         auto row = b.r ? s->step() : db::DbResult<bool>(std::unexpected(b.r.error()));
         if (!row) {
             return from_db(row.error());
         }
         if (*row) {
-            return next_provider();  // niedawno pytany: bez zapytania
+            next_provider();
+            continue;
         }
-        auto id = identify_game(p, job.game);
+        job.identified =
+            std::async(std::launch::async, [p, game = job.game] { return identify_game(*p, game); });
+        return true;
+    }
+    return false;
+}
+
+// Odpowiedź na zapytanie; następne wysyła `ask`.
+ClientResult<ArtSync::Progress> ArtSync::take(Job& job) {
+    // Limit: to samo zapytanie po przerwie. Odrzucony klucz albo awaria: reszta rundy bez tego dostawcy.
+    const auto stopped = [&](const ArtFail& f) -> ClientResult<Progress> {
+        Progress out;
+        if (f.why == ArtFail::Why::limited) {
+            out.wait = f.retry_after;
+        } else if (!off_[job.provider]) {
+            off_[job.provider] = true;
+            if (f.why == ArtFail::Why::rejected) {
+                out.rejected = options_.providers[job.provider].provider;
+            } else {
+                // Gra, na której serwis stale zwraca błąd, nie może co godzinę zatrzymywać całej kolejki.
+                job.id.reset();
+                if (auto r = mark_searched(job, kDownloadAgain); !r) {
+                    return std::unexpected(std::move(r.error()));
+                }
+            }
+        }
+        return out;
+    };
+    if (job.identified.valid()) {
+        auto id = job.identified.get();
         if (!id) {
             return stopped(id.error());
         }
-        if (!*id) {
-            if (auto r = mark_searched(job, kSearchAgain); !r) {
-                return std::unexpected(std::move(r.error()));
-            }
-            return next_provider();
-        }
-        job.id = std::move(*id);
-        return Progress{};
-    }
-    if (job.kind < job.missing.size()) {
-        const MediaKind kind = job.missing[job.kind];
-        auto refs = p.art(*job.id, {.kind = kind});
-        if (!refs) {
-            return stopped(refs.error());
-        }
-        const auto usable = std::ranges::find_if(
-            refs->items, [&](const ArtItem& i) { return art_url(p.provider, i.ref).has_value(); });
-        if (usable == refs->items.end()) {
-            ++job.kind;
+        if (*id) {
+            job.id = std::move(*id);
             return Progress{};
         }
-        if (auto r = save_choice(*db_, {job.target, kind, false, p.provider, usable->ref, false}, true); !r) {
+        if (auto r = mark_searched(job, kSearchAgain); !r) {
             return std::unexpected(std::move(r.error()));
         }
-        files_done_ = false;
-        job.missing.erase(job.missing.begin() + static_cast<std::ptrdiff_t>(job.kind));
+        ++job.provider;
         return Progress{};
     }
-    if (auto r = mark_searched(job, kSearchAgain); !r) {
+    const auto refs = job.page.get();
+    if (!refs) {
+        return stopped(refs.error());
+    }
+    const api::ArtProvider provider = options_.providers[job.provider].provider;
+    const auto usable = std::ranges::find_if(
+        refs->items, [&](const ArtItem& i) { return art_url(provider, i.ref).has_value(); });
+    if (usable == refs->items.end()) {
+        ++job.kind;
+        return Progress{};
+    }
+    if (auto r =
+            save_choice(*db_, {job.target, job.missing[job.kind], false, provider, usable->ref, false}, true);
+        !r) {
         return std::unexpected(std::move(r.error()));
     }
-    return next_provider();
+    files_done_ = false;
+    look_for_files_ = true;
+    job.missing.erase(job.missing.begin() + static_cast<std::ptrdiff_t>(job.kind));
+    return Progress{};
+}
+
+namespace {
+
+template <class T>
+bool ready(const std::future<T>& f) {
+    return f.valid() && f.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+}
+
+}  // namespace
+
+bool ArtSync::answered() const {
+    return std::ranges::any_of(downloads_, [](const Download& d) { return ready(d.file); }) ||
+           std::ranges::any_of(asking_, [](const Job& j) { return ready(j.identified) || ready(j.page); });
 }
 
 ClientResult<ArtSync::Progress> ArtSync::next() {
-    if (!files_done_ && !files_blocked_) {
-        auto more = download_one();
-        if (!more) {
-            return std::unexpected(std::move(more.error()));
+    if (look_for_files_ && !files_done_ && !files_blocked_) {
+        if (auto r = start_downloads(); !r) {
+            return std::unexpected(std::move(r.error()));
         }
-        files_done_ = !*more;
-        files_ = files_done_ ? files_total_ : std::min(files_ + 1, files_total_);
-        return Progress{};
-    }
-    if (at_ < queue_.size()) {
-        const std::size_t before = at_;
-        auto p = search(queue_[at_]);
-        if (p && at_ != before && at_ % kPushEvery == 0) {
-            std::ignore =
-                push();  // zajęty serwer nie przerywa szukania: wybory czekają w bazie na następny zapis
+        if (files_done_) {
+            files_ = files_total_;
         }
-        return p;
     }
-    if (auto r = push(); !r) {
-        return std::unexpected(std::move(r.error()));
+    while (asking_.size() < options_.searches && at_ < queue_.size()) {
+        asking_.push_back(std::move(queue_[at_++]));
     }
-    return Progress{.done = true};
+    for (auto job = asking_.begin(); job != asking_.end();) {
+        if (!job->identified.valid() && !job->page.valid()) {
+            const auto more = ask(*job);
+            if (!more) {
+                return std::unexpected(more.error());
+            }
+            if (!*more) {
+                job = asking_.erase(job);
+                if (++finished_ % kPushEvery == 0) {
+                    std::ignore = push();  // zajęty serwer nie przerywa szukania: wybory czekają w bazie
+                }
+                continue;
+            }
+        }
+        ++job;
+    }
+    if (asking_.empty() && downloads_.empty()) {
+        if (at_ < queue_.size() || (!files_done_ && !files_blocked_)) {
+            return Progress{};
+        }
+        if (auto r = push(); !r) {
+            return std::unexpected(std::move(r.error()));
+        }
+        return Progress{.done = true};
+    }
+
+    // Krótko: ten sam wątek obsługuje też polecenia gracza.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(200);
+    while (!answered() && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    for (auto d = downloads_.begin(); d != downloads_.end();) {
+        if (!ready(d->file)) {
+            ++d;
+            continue;
+        }
+        const File file = d->file.get();
+        if (auto r = save_file(*d, file); !r) {
+            return std::unexpected(std::move(r.error()));
+        }
+        d = downloads_.erase(d);
+    }
+    Progress out;
+    for (auto job = asking_.begin(); job != asking_.end();) {
+        // Po odpowiedzi „za dużo zapytań” zbieramy też resztę: wysłane razem, więc przerwa jest wspólna.
+        const bool waiting = job->identified.valid() || job->page.valid();
+        if (!waiting || (out.wait.count() == 0 && !ready(job->identified) && !ready(job->page))) {
+            ++job;
+            continue;
+        }
+        const auto p = take(*job);
+        if (!p) {
+            return std::unexpected(p.error());
+        }
+        if (p->rejected) {
+            out.rejected = p->rejected;
+        }
+        const bool first = out.wait.count() == 0 && p->wait.count() > 0;
+        out.wait = std::max(out.wait, p->wait);
+        job = first ? asking_.begin() : std::next(job);
+    }
+    return out;
 }
 
 ClientResult<std::map<std::string, ArtSync::Picture>> ArtSync::pictures(db::Database& db, MediaKind kind) {

@@ -6,6 +6,10 @@
 #include "es/cli/infra/client_db.hpp"
 #include "es/srv/infra/library_store.hpp"
 
+#include <atomic>
+#include <latch>
+#include <thread>
+
 using namespace es::cli;
 using namespace es_cli_test;
 namespace srv = es::srv;
@@ -22,9 +26,12 @@ struct Rig {
     app::Session session{enrolled(f), quick()};
     std::filesystem::path images = f.dir.path / "images";
     std::int64_t now = kNow;
-    int identified = 0;
-    int listed = 0;
-    int files = 0;
+    std::atomic<int> identified = 0;
+    std::atomic<int> listed = 0;
+    std::atomic<int> files = 0;
+    std::atomic<int> with_headers = 0;
+    std::size_t parallel = 1;
+    std::function<void()> meet;  // w trakcie zapytania
     bool with_logo = false;
     unsigned file_status = 200;
     std::optional<app::ArtFail> fail;
@@ -55,6 +62,9 @@ struct Rig {
             p.identify =
                 [this](const app::ArtGame& g) -> std::expected<std::optional<std::string>, app::ArtFail> {
                 ++identified;
+                if (meet) {
+                    meet();
+                }
                 if (fail) {
                     return std::unexpected(*fail);
                 }
@@ -72,7 +82,7 @@ struct Rig {
         }
         o.download = [this](const net::PublicRequest& q) -> net::NetResult<net::Response> {
             ++files;
-            CHECK(q.headers.empty());
+            with_headers += q.headers.empty() ? 0 : 1;
             net::Response res;
             res.result(file_status);
             res.body() = q.url;
@@ -85,6 +95,7 @@ struct Rig {
             return img;
         };
         o.now = [this] { return now; };
+        o.searches = o.downloads = parallel;
         return {session, db, images, std::move(o)};
     }
 };
@@ -114,6 +125,7 @@ TEST_CASE("7-5: brakujace grafiki znalezione, pobrane i widoczne dla drugiego ko
     CHECK(r.identified == 2);
     CHECK(r.listed == 3);
     CHECK(r.files == 2);
+    CHECK(r.with_headers == 0);
     const auto covers = app::ArtSync::pictures(db, api::MediaKind::cover).value();
     REQUIRE(covers.size() == 1);
     CHECK_FALSE(covers.at("gog:1").manual);
@@ -198,6 +210,31 @@ TEST_CASE("7-5: awaria serwera plikow konczy runde, a pliki przychodza w nastepn
     auto next = r.sync(db);
     REQUIRE(next.begin().value());
     CHECK(drain(next).done);
+    CHECK(app::ArtSync::pictures(db, api::MediaKind::cover).value().size() == 1);
+}
+
+TEST_CASE("7-35: gry szukane rownolegle, limit wspolny dla zapytan w toku", "[fast][client][media]") {
+    Rig r;
+    auto db = r.client("a.sqlite");
+    r.parallel = 4;
+    std::latch both(2);
+    r.meet = [&] {  // szukane po kolei nie spotkałyby się nigdy
+        both.count_down();
+        for (int i = 0; i < 1000 && !both.try_wait(); ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+    };
+    r.fail = app::ArtFail{app::ArtFail::Why::limited, std::chrono::seconds(90)};
+    auto sync = r.sync(db);
+    REQUIRE(sync.begin().value());
+    CHECK(drain(sync).wait == std::chrono::seconds(90));
+    CHECK(both.try_wait());
+    CHECK(r.identified == 2);
+    r.meet = nullptr;
+    r.fail.reset();
+    CHECK(drain(sync).done);  // jedna przerwa, obie gry sprawdzone
+    CHECK(sync.position() == sync.total());
+    CHECK(r.files == 2);
     CHECK(app::ArtSync::pictures(db, api::MediaKind::cover).value().size() == 1);
 }
 
