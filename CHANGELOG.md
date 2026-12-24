@@ -5,6 +5,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-21 — wersje emulatorów czekające na zgodę widoczne na górze
+
+Zgłoszenie użytkownika (2026-12-24): log mówi, że nowa wersja rdzenia FBNeo czeka na zatwierdzenie, a panel tego nie pokazuje;
+pozycje do zatwierdzenia mają być zawsze na górze listy.
+
+- Przyczyna: przy rdzeniach aktualizowanych ręcznie serwer pisał „czeka” tylko do logu. Teraz zapamiętuje tę wersję i podaje ją panelowi.
+- Panel: taki rdzeń ma stan „czeka na zgodę: wersja” i przycisk ZATWIERDŹ (dotąd „gotowy” i AKTUALIZUJ).
+- Pozycje czekające na zgodę zawsze na górze listy emulatorów, także po sortowaniu kolumną.
+- Nie obejmuje: ODRZUĆ dla rdzeni (bez zgody zostaje obecna wersja), innych sekcji panelu.
+
 ### Plan: 7-20 — zaznaczenie zawsze widoczne, szybsze małe zapisy
 
 Zgłoszenie użytkownika (2026-12-24): zaznaczenie wychodzi poza ekran, a lista się nie przewija, w kilku miejscach.
