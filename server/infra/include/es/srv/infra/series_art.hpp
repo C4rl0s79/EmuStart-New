@@ -26,7 +26,8 @@ public:
     explicit SeriesArt(std::filesystem::path dir) : dir_(std::move(dir)) {}
 
     // Czyta folder od nowa; własne pliki przed plikami z paczki, więc przy tej samej nazwie wygrywa pierwszy.
-    [[nodiscard]] std::vector<SeriesArtFile> list();
+    // nullopt = folderu nie da się przeczytać (pusta lista kazałaby klientom skasować ich kopie).
+    [[nodiscard]] std::optional<std::vector<SeriesArtFile>> list();
     // Tylko plik z ostatniej listy: identyfikator z zapytania nigdy nie jest ścieżką.
     [[nodiscard]] std::optional<SeriesArtFile> find(std::string_view id);
 

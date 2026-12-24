@@ -831,7 +831,7 @@ void ClientCore::publishSeriesArt() {
     QHash<QString, QString> out;
     for (const api::SeriesArtItem& i : series_art_->items()) {
         if (const QString key = title_words(i.name); !out.contains(key) && series_art_->present(i)) {
-            out.insert(key, qs(i.id));
+            out.insert(key, qs(app::SeriesArt::file(i)));
         }
     }
     emit seriesArtLoaded(out);
@@ -895,6 +895,9 @@ void ClientCore::seriesArtSlice() {
             artFailed("ilustracja serii " + series_art_queue_.back().name + ": brak pliku albo to nie obraz");
         }
         series_art_queue_.pop_back();
+    }
+    if (!got && online_) {
+        artFailed(got.error().message);
     }
     const bool over = !got || series_art_queue_.empty();  // błąd: następna próba za godzinę
     if (over || series_art_queue_.size() % 25 == 0) {

@@ -64,7 +64,7 @@ TEST_CASE("8-6: ilustracje serii z folderu serwera", "[fast][client][media]") {
     CHECK(client.items()[3].name == "Saga");  // z paczki: po własnej
     CHECK_FALSE(client.present(own));
     CHECK(client.fetch(session, own, decode).value() == app::SeriesArt::Got::saved);
-    CHECK(read_all(images / own.id) == "webp:obraz-wlasny");
+    CHECK(read_all(images / app::SeriesArt::file(own)) == "webp:obraz-wlasny");
     CHECK(client.present(own));
     CHECK(client.fetch(session, client.items()[1], decode).value() == app::SeriesArt::Got::skipped);
     CHECK_FALSE(client.present(client.items()[1]));
@@ -78,6 +78,6 @@ TEST_CASE("8-6: ilustracje serii z folderu serwera", "[fast][client][media]") {
     put(art / "Saga.webp", "obraz-wlasny-2");
     REQUIRE_OK(client.refresh(session));
     CHECK(client.items()[0].id != own.id);
-    CHECK_FALSE(fs::exists(images / own.id));
+    CHECK_FALSE(fs::exists(images / app::SeriesArt::file(own)));
     CHECK(client.fetch(session, client.items()[0], decode).value() == app::SeriesArt::Got::saved);
 }

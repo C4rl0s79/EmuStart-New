@@ -590,6 +590,9 @@ Decyzje części 7–8 mają pierwszeństwo przed wpisami wyżej, gdzie się ró
   Libretro, ArcadeDB i TheGamesDB, bez LaunchBox. Kluczy API nie ma na serwerze. Serwer podaje dostawcę i `ref`, nigdy adres. Konto domownika
   może zapisać wspólny wybór automatyczny: skutkiem jest co najwyżej inny obraz od dozwolonego dostawcy. Logo platform (SVG) rysuje proces
   klienta, ale tylko pliki o SHA-256 zapisanym w programie. Przegląd bezpieczeństwa przed scaleniem kroków 7-2…7-5.
+- **Ilustracje serii (8-6):** serwer wydaje obrazy z folderu właściciela `series-art` bez dekodowania, tylko pliki z własnej
+  listy (bez dowiązań, ≤ 16 MB, limit żądań wspólny z `/media`). Klient dekoduje je w `es-imgdec` i zapisuje wynik pod nazwą
+  wyliczoną z identyfikatora, więc serwer nie wskaże innego pliku we wspólnym katalogu grafik.
 - **Animacje (7-2):** nowe parsery w `es-imgdec`: giflib, libwebpdemux i własne dzielenie APNG na klatki. Ta sama izolacja; limity: 64 MB,
   płótno 16 Mpx, 1000 klatek, 2048 Mpx łącznie, liczone przed zakodowaniem kolejnej klatki, i limit czasu procesu.
 - **Baza LaunchBox (7-11):** serwer łączy się z `gamesdb.launchbox-app.com` (lista hostów, HTTPS). Paczka do 1 GB, rozpakowanie w `es-extract`,

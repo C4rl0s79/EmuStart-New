@@ -740,9 +740,16 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
             return res;
         }
         case api::RouteId::getSeriesArtList: {
+            if (over_limit(media_rate_[principal->device.id], now_(), media_per_minute_)) {
+                return problem(ErrorCode::rate_limited);
+            }
             api::SeriesArtList list;
             if (series_art_ != nullptr) {
-                for (auto& f : app::DbLock::unlocked([&] { return series_art_->list(); })) {
+                auto files = app::DbLock::unlocked([&] { return series_art_->list(); });
+                if (!files) {
+                    return problem(ErrorCode::internal, "nie da się przeczytać folderu series-art");
+                }
+                for (auto& f : *files) {
                     list.items.push_back({std::move(f.name), std::move(f.id)});
                 }
             }

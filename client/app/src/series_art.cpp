@@ -1,6 +1,8 @@
 #include "es/cli/app/series_art.hpp"
 
 #include "es/cli/app/media_sync.hpp"
+#include "es/crypto/hash.hpp"
+#include "es/crypto/hex.hpp"
 
 #include <boost/beast/http/verb.hpp>
 
@@ -32,9 +34,13 @@ SeriesArt::SeriesArt(std::filesystem::path images, std::filesystem::path index)
     }
 }
 
+std::string SeriesArt::file(const api::SeriesArtItem& item) {
+    return crypto::to_hex(crypto::sha256("series-art\n" + item.id));
+}
+
 bool SeriesArt::present(const api::SeriesArtItem& item) const {
     std::error_code ec;
-    return std::filesystem::exists(images_ / item.id, ec);
+    return std::filesystem::exists(images_ / file(item), ec);
 }
 
 ClientResult<void> SeriesArt::refresh(Session& session) {
@@ -62,7 +68,7 @@ ClientResult<void> SeriesArt::refresh(Session& session) {
     for (const auto& old : items_) {
         if (!kept.contains(old.id)) {
             std::error_code ec;
-            std::filesystem::remove(images_ / old.id, ec);
+            std::filesystem::remove(images_ / file(old), ec);
         }
     }
     items_ = std::move(list->items);
@@ -78,21 +84,27 @@ ClientResult<SeriesArt::Got> SeriesArt::fetch(Session& session, const api::Serie
     if (res->result() == http::status::too_many_requests) {
         return Got::limited;
     }
-    if (res->result_int() != 200) {
+    if (res->result() == http::status::not_found) {
         return Got::skipped;
+    }
+    if (res->result_int() != 200) {
+        return fail(ClientErrc::protocol, "serwer odpowiedział " + std::to_string(res->result_int()));
     }
     imgdec::DecodeRequest request;
     request.orig_max = 1408;
     const std::string& body = res->body();
     const auto image = decode(std::span(reinterpret_cast<const std::uint8_t*>(body.data()), body.size()),
                               request);  // NOLINT: bajty
+    if (!image && image.error().code != imgdec::MediaErrc::invalid) {
+        return fail(ClientErrc::storage, image.error().message);  // dekoder nie działa: nie pobierać reszty
+    }
     if (!image || image->variants.empty()) {
         return Got::skipped;
     }
     const auto& bytes = image->variants.front().bytes;
     std::error_code ec;
     std::filesystem::create_directories(images_, ec);
-    if (!write_atomic(images_ / item.id,
+    if (!write_atomic(images_ / file(item),
                       {reinterpret_cast<const char*>(bytes.data()), bytes.size()})) {  // NOLINT: bajty
         return fail(ClientErrc::storage, "zapis pliku nie powiódł się");
     }
