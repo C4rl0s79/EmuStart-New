@@ -21,6 +21,9 @@ to zdanie z ADR 0020 „tylko dla zaznaczonej pozycji”. Wcześniejsze decyzje 
 - Pauza (także pobierania): gdy działa gra albo okno programu jest nieaktywne. Dekodowanie nadal tylko w `es-imgdec`.
 - Ustawienia → Wygląd: „Animacje” włączone / wyłączone, domyślnie włączone; wyłączone także nie pobiera.
 - Pomiar przed scaleniem: pamięć i procesor przy kilku animowanych okładkach naraz.
+- Po przeglądzie bezpieczeństwa: włączenie gry, nieaktywne okno i wyłącznik przerywają też zaczęte przygotowanie (najpóźniej po bieżącym
+  pobraniu albo dekodowaniu); prośba serwisu o przerwę i odrzucony klucz wstrzymują szukanie teł we wszystkich grach; pliki `.tmp` po
+  przerwanym zapisie są usuwane; limit dysku znosi nieczytelne wpisy.
 - Nie obejmuje: grafik platform w przeglądarce grafik (osobny krok) i samodzielnego szukania animowanych okładek i logo.
 
 ### Plan: 7-16 — RetroAchievements (zaakceptowany 2026-12-24, po padach 6b-22, przed animacjami 7-12)
