@@ -1,9 +1,11 @@
 #include "es/srv/emu/client_release_check.hpp"
 
+#include "es/archive/archive_extractor.hpp"
 #include "es/crypto/hex.hpp"
 #include "es/srv/app/db_lock.hpp"
 #include "es/srv/emu/release_source.hpp"
 
+#include <chrono>
 #include <fstream>
 #include <optional>
 #include <system_error>
@@ -31,19 +33,34 @@ void remove_old(const fs::path& dir, const std::string& keep) {
     }
 }
 
-std::optional<manifest::ClientRelease> offered(const fs::path& dir, std::string_view key) {
-    std::ifstream in(dir / "windows.json", std::ios::binary);
+struct Kind {
+    std::string_view product;
+    std::string document;  // plik z podpisanym opisem, tak samo nazwany w wydaniu i na dysku
+    std::string zip;       // wzorzec nazwy paczki w wydaniu
+};
+
+const Kind& client_kind() {
+    static const Kind k{manifest::kClientProduct, "windows.json", R"(^EmuStart-[0-9.]+-windows\.zip$)"};
+    return k;
+}
+const Kind& server_kind() {
+    static const Kind k{manifest::kServerProduct, "serwer.json", R"(^EmuStart-serwer-[0-9.]+-windows\.zip$)"};
+    return k;
+}
+
+std::optional<manifest::ClientRelease> offered(const fs::path& dir, const Kind& kind, std::string_view key) {
+    std::ifstream in(dir / kind.document, std::ios::binary);
     std::string text(manifest::kMaxClientRelease, '\0');
     in.read(text.data(), static_cast<std::streamsize>(text.size()));
     text.resize(static_cast<std::size_t>(in.gcount()));
-    auto release = manifest::parse_client_release(text, key);
+    auto release = manifest::parse_client_release(text, key, kind.product);
     return release ? std::optional(std::move(*release)) : std::nullopt;
 }
 
-}  // namespace
-
-std::expected<std::string, std::string> check_client_release(const EmuNet& net, const fs::path& clients_dir,
-                                                             std::string_view server, std::string_view key) {
+std::expected<std::string, std::string> check_release(const EmuNet& net, const fs::path& dir,
+                                                      const Kind& kind, std::string_view server,
+                                                      std::string_view key) {
+    const bool own = kind.product == manifest::kServerProduct;
     net::PublicRequest latest;
     latest.url = "https://api.github.com/repos/" + std::string(kProgramRepo) + "/releases/latest";
     latest.headers.emplace_back("Accept", "application/vnd.github+json");
@@ -57,7 +74,7 @@ std::expected<std::string, std::string> check_client_release(const EmuNet& net, 
     if (res->result_int() != 200) {
         return std::unexpected("HTTP " + std::to_string(res->result_int()) + " z GitHuba");
     }
-    const auto description = parse_github_release(res->body(), R"(^windows\.json$)");
+    const auto description = parse_github_release(res->body(), "^" + kind.document + "$");
     if (!description) {
         return std::unexpected(description.error());
     }
@@ -65,42 +82,48 @@ std::expected<std::string, std::string> check_client_release(const EmuNet& net, 
     if (!document) {
         return std::unexpected(document.error());
     }
-    const auto release = manifest::parse_client_release(*document, key);
+    const auto release = manifest::parse_client_release(*document, key, kind.product);
     if (!release) {
         return std::unexpected("wydanie odrzucone: " + release.error());
     }
     const auto digest = crypto::sha256_from_hex(release->sha256);
+    if (own && manifest::parse_version(release->version) <= manifest::parse_version(server)) {
+        remove_old(dir, {});  // paczka już zainstalowanej wersji
+        return "aktualny, wersja " + std::string(server);
+    }
     // Wersja z opisu, także gdy brak ZIP-a: inaczej usunięty plik otwierałby drogę starszemu wydaniu.
-    if (const auto have = offered(clients_dir, key)) {
+    if (const auto have = offered(dir, kind, key)) {
         const auto mine = manifest::parse_version(have->version);
         const auto theirs = manifest::parse_version(release->version);
         if (mine > theirs) {
             return "bez zmian, wersja " + have->version;
         }
         if (mine == theirs) {
-            const auto sha = app::DbLock::unlocked([&] { return sha256_file(clients_dir / have->file); });
+            const auto sha = app::DbLock::unlocked([&] { return sha256_file(dir / have->file); });
             if (sha && digest && *sha == *digest) {
                 return "bez zmian, wersja " + have->version;
             }  // brak albo uszkodzony ZIP, np. po zaniku prądu: pobranie od nowa
         }
     }
-    const auto needs = manifest::parse_version(release->server_min);
-    if (!needs) {
-        return std::unexpected("wydanie odrzucone: brak wymaganej wersji serwera");
+    if (!own) {
+        const auto needs = manifest::parse_version(release->server_min);
+        if (!needs) {
+            return std::unexpected("wydanie odrzucone: brak wymaganej wersji serwera");
+        }
+        if (manifest::parse_version(server) < needs) {
+            return "klient " + release->version + " wymaga serwera " + release->server_min + " (ten ma " +
+                   std::string(server) + "), zaktualizuj serwer";
+        }
     }
-    if (manifest::parse_version(server) < needs) {
-        return "klient " + release->version + " wymaga serwera " + release->server_min + " (ten ma " +
-               std::string(server) + "), zaktualizuj serwer";
-    }
-    const auto zip = parse_github_release(res->body(), R"(^EmuStart-[0-9.]+-windows\.zip$)");
+    const auto zip = parse_github_release(res->body(), kind.zip);
     if (!zip || zip->asset != release->file) {
         return std::unexpected("wydanie bez pliku " + release->file);
     }
-    if (auto got = download_file(net, zip->url, clients_dir / release->file, digest, release->size); !got) {
+    if (auto got = download_file(net, zip->url, dir / release->file, digest, release->size); !got) {
         return std::unexpected(got.error());
     }
     // Opis na końcu: od tej chwili serwer podaje nowe wydanie.
-    const fs::path part = clients_dir / "windows.json.part";
+    const fs::path part = dir / (kind.document + ".part");
     {
         std::ofstream out(part, std::ios::binary | std::ios::trunc);
         out << *document;
@@ -110,12 +133,70 @@ std::expected<std::string, std::string> check_client_release(const EmuNet& net, 
         }
     }
     std::error_code ec;
-    fs::rename(part, clients_dir / "windows.json", ec);
+    fs::rename(part, dir / kind.document, ec);
     if (ec) {
         return std::unexpected("zapis opisu wydania: " + ec.message());
     }
-    remove_old(clients_dir, release->file);
+    remove_old(dir, release->file);
     return "pobrana wersja " + release->version;
+}
+
+}  // namespace
+
+std::expected<std::string, std::string> check_client_release(const EmuNet& net, const fs::path& clients_dir,
+                                                             std::string_view server, std::string_view key) {
+    return check_release(net, clients_dir, client_kind(), server, key);
+}
+
+std::expected<std::string, std::string> check_server_release(const EmuNet& net, const fs::path& releases_dir,
+                                                             std::string_view server, std::string_view key) {
+    return check_release(net, releases_dir, server_kind(), server, key);
+}
+
+std::optional<manifest::ClientRelease> waiting_server_release(const fs::path& releases_dir,
+                                                              std::string_view server, std::string_view key) {
+    auto release = offered(releases_dir, server_kind(), key);
+    std::error_code ec;
+    if (!release || manifest::parse_version(release->version) <= manifest::parse_version(server) ||
+        !fs::exists(releases_dir / release->file, ec)) {
+        return std::nullopt;
+    }
+    return release;
+}
+
+std::expected<std::string, std::string> unpack_server_release(const fs::path& releases_dir,
+                                                              const fs::path& fresh,
+                                                              const fs::path& extractor,
+                                                              std::string_view server, std::string_view key) {
+    const auto release = waiting_server_release(releases_dir, server, key);
+    if (!release) {
+        return std::unexpected("nie ma nowszej wersji serwera");
+    }
+    const fs::path zip = releases_dir / release->file;
+    const auto sha = sha256_file(zip);
+    std::error_code ec;
+    if (!sha || crypto::to_hex(*sha) != release->sha256) {
+        fs::remove(zip, ec);  // następne sprawdzenie pobierze ją od nowa
+        return std::unexpected("pobrana wersja jest uszkodzona; sprawdź nową wersję jeszcze raz");
+    }
+    fs::remove_all(fresh, ec);
+    fs::create_directories(fresh, ec);
+    if (ec) {
+        return std::unexpected("serwer nie może pisać w swoim folderze programu: " + ec.message());
+    }
+    // Rozpakowane pliki i kopia poprzednich, z zapasem.
+    if (const auto space = fs::space(fresh, ec); !ec && space.available < release->size * 6) {
+        return std::unexpected("za mało wolnego miejsca na nową wersję serwera");
+    }
+    archive::ExtractLimits limits;
+    limits.timeout = std::chrono::minutes(10);
+    if (const auto unpacked = archive::ArchiveExtractor(extractor).extract(zip, fresh, limits); !unpacked) {
+        return std::unexpected("rozpakowanie nowej wersji: " + unpacked.error());
+    }
+    if (!fs::exists(fresh / "es-server.exe", ec) || !fs::exists(fresh / "es-launcher.exe", ec)) {
+        return std::unexpected("w paczce nie ma programu serwera");
+    }
+    return release->version;
 }
 
 }  // namespace es::srv::emu

@@ -31,6 +31,7 @@ Window {
     property bool showAllJobs: false
     property bool confirmCancelQueue: false
     property bool confirmServerRestart: false
+    property bool confirmUpdate: false
 
     function count(key) {
         if (key === "gog") return 0
@@ -84,12 +85,29 @@ Window {
             font.pixelSize: 26
         }
 
+        Item {  // na każdej stronie: czeka nowa wersja serwera
+            id: updateNote
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: AdminState.update.available ? 60 : 0
+            visible: height > 0
+            ActionButton {
+                objectName: "updateNote"
+                anchors.centerIn: parent
+                text: "NOWA WERSJA " + (AdminState.update.available || "")
+                primary: true
+                size: 13
+                onActivated: for (var i = 0; i < root.sections.length; ++i) if (root.sections[i].key === "settings") root.section = i
+            }
+        }
+
         ListView {
             id: nav
             objectName: "nav"
             anchors.top: logo.bottom
             anchors.topMargin: 20
-            anchors.bottom: parent.bottom
+            anchors.bottom: updateNote.top
             width: parent.width
             model: root.sections
             currentIndex: root.section
@@ -371,6 +389,42 @@ Window {
             anchors.topMargin: 16
             spacing: 10
             height: visible ? implicitHeight : 0
+
+            Text {
+                objectName: "serverVersion"
+                readonly property var u: AdminState.update
+                visible: !!u.version
+                width: parent.width
+                wrapMode: Text.WordWrap
+                textFormat: Text.PlainText
+                color: u.available || u.failed ? Theme.text : Theme.textMuted
+                font.family: Theme.bodyFont; font.pixelSize: 15
+                text: "Wersja serwera: " + (u.version || "")
+                      + (u.failed ? ". Wersja " + u.failed + " nie uruchomiła się, więc wróciła poprzednia. Zamknij inne okna panelu i spróbuj ponownie." : "")
+                      + (u.available ? ". Nowa wersja " + u.available + " jest gotowa do zainstalowania." : "")
+                      + (root.confirmUpdate ? " Serwer dokończy bieżący krok pracy, zamknie się i sam uruchomi ponownie. W tym czasie gry nie da się pobrać." : "")
+            }
+            ButtonRow {
+                visible: !!AdminState.update.version
+                spacing: 12
+                ActionButton {
+                    objectName: "serverUpdateBtn"
+                    visible: !!AdminState.update.available
+                    text: root.confirmUpdate ? "POTWIERDŹ INSTALACJĘ" : "ZAINSTALUJ " + (AdminState.update.available || "")
+                    primary: true
+                    size: 13
+                    onActivated: {
+                        if (root.confirmUpdate) AdminState.installServerUpdate()
+                        root.confirmUpdate = !root.confirmUpdate
+                    }
+                }
+                ActionButton {
+                    objectName: "serverUpdateCheck"
+                    text: "SPRAWDŹ NOWĄ WERSJĘ"
+                    size: 13
+                    onActivated: AdminState.checkServerUpdate()
+                }
+            }
 
             ListenPanel { id: listenPanel; width: parent.width }
 

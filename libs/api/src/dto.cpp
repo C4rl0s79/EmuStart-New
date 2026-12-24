@@ -3187,6 +3187,20 @@ ParseResult<ServerListenChange> parse_server_listen_change(std::string_view body
     });
 }
 
+ParseResult<ServerUpdate> parse_server_update(std::string_view body) noexcept {
+    return parse_dto<ServerUpdate>(body, 1024, [](const json::value& v) {
+        Scope o(v, "", {"version", "available", "failed"});
+        ServerUpdate out;
+        out.version = o->str("version", valid_semver, "version");
+        o->require_present("available");
+        out.available = o->str_opt("available", valid_semver, "version");
+        o->require_present("failed");
+        out.failed = o->str_opt("failed", valid_semver, "version");
+        o.done();
+        return out;
+    });
+}
+
 ParseResult<WebAdminState> parse_web_admin_state(std::string_view body) noexcept {
     return parse_dto<WebAdminState>(body, kMaxResponseBody, [](const json::value& v) {
         Scope o(v, "", {"google_ready", "redirect_uri", "invites", "links"});
@@ -3460,6 +3474,11 @@ std::string to_json(const ServerListen& v) {
 
 std::string to_json(const ServerListenChange& v) {
     return dump(json::object{{"address", v.address}, {"port", v.port}});
+}
+
+std::string to_json(const ServerUpdate& v) {
+    return dump(json::object{
+        {"version", v.version}, {"available", opt_value(v.available)}, {"failed", opt_value(v.failed)}});
 }
 
 std::string to_json(const WebAdminState& v) {

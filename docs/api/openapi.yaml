@@ -2798,6 +2798,14 @@ components:
         port: {type: integer, minimum: 1, maximum: 65535}
         local_only: {type: boolean, description: "Żaden nasłuch nie jest osiągalny z innego urządzenia."}
         addresses: {type: array, maxItems: 64, items: {type: string, minLength: 1, maxLength: 64}}
+    ServerUpdate:
+      type: object
+      required: [version, available, failed]
+      additionalProperties: false
+      properties:
+        version: {type: string, maxLength: 64}
+        available: {type: [string, 'null'], maxLength: 64, description: "Nowsza wersja, już pobrana i z dobrym podpisem."}
+        failed: {type: [string, 'null'], maxLength: 64, description: "Wersja, która przed tym uruchomieniem nie wystartowała."}
     ServerListenChange:
       type: object
       required: [address, port]

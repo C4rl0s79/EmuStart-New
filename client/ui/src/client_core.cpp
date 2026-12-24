@@ -6,9 +6,9 @@
 #include "es/cli/app/enrollment.hpp"
 #include "es/cli/infra/client_db.hpp"
 #include "es/cli/infra/device_file.hpp"
-#include "es/cli/infra/self_update.hpp"
 #include "es/common/diag.hpp"
 #include "es/common/path.hpp"
+#include "es/update/self_update.hpp"
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -147,7 +147,7 @@ void ClientCore::start(const QString& root) {
     publishGroups();
     publishLibrary();
     emit started();
-    if (const auto failed = infra::take_failed_update(root_)) {
+    if (const auto failed = update::take_failed_update(update::client_at(root_))) {
         emit jobFinished(false,
                          QStringLiteral("Nowa wersja programu (%1) nie uruchomiła się. Wróciła poprzednia, "
                                         "a gry i ustawienia zostały bez zmian.")
@@ -668,7 +668,8 @@ void ClientCore::installProgram(const QStringList& args) {
     for (const QString& a : args) {
         client_args.push_back(a.toStdWString());
     }
-    if (const auto started = infra::begin_update(root_, release_->version, client_args); !started) {
+    if (const auto started = update::begin_update(update::client_at(root_), release_->version, client_args);
+        !started) {
         emit jobFinished(false, QStringLiteral("Podmiana programu: ") + qs(started.error()));
         return;
     }

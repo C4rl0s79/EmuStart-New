@@ -33,7 +33,7 @@ std::string_view job_kind_text(ServerJobKind kind) noexcept {
         case K::description_resolve:
             return "Pobieranie opisów gier";
         case K::client_release_check:
-            return "Sprawdzanie wersji klienta";
+            return "Sprawdzanie nowych wersji programu";
     }
     return to_string(kind);
 }

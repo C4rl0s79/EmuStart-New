@@ -50,6 +50,7 @@ es_add_library(es_cli_app
     es::manifest
     es::net
     es::storage
+    es::update
   TEST_SOURCES
     tests/test_account_prefs.cpp
     tests/test_admin_events.cpp

@@ -431,6 +431,13 @@ AdminResult<api::Job> AdminService::job_action(Id job_id, api::ServerJobAction a
     return job(job_id);
 }
 
+AdminResult<void> AdminService::update_requested(std::string_view actor) {
+    if (!audit(actor, "server.update")) {
+        return err(ErrorCode::internal);
+    }
+    return {};
+}
+
 AdminResult<void> AdminService::listen_changed(std::string_view actor) {
     if (!audit(actor, "server.listen")) {
         return err(ErrorCode::internal);

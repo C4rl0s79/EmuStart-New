@@ -605,6 +605,22 @@ AdminResult<void> AdminClient::restart_server() {
     return {};
 }
 
+AdminResult<api::ServerUpdate> AdminClient::server_update() {
+    auto body = call(bhttp::verb::get, "server/update", {}, 200);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return parsed(api::parse_server_update(*body), "wersja serwera");
+}
+
+AdminResult<void> AdminClient::install_server_update() {
+    auto body = call(bhttp::verb::post, "server/update", {}, 202);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return {};
+}
+
 AdminResult<ipc::PipeClient::Events> AdminClient::open_events() {
     auto c = ipc::PipeClient::connect(pipe_, image_, kConnectTimeout);
     if (!c) {

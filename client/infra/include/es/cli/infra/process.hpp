@@ -10,6 +10,7 @@
 // element w cudzysłowie (`&|<>^` dosłownie); `"`, `%` i nowa linia w ścieżce lub argumentach → błąd (R4-08).
 
 #include "es/cli/infra/package_files.hpp"
+#include "es/common/cmdline.hpp"
 
 #include <chrono>
 #include <cstdint>
@@ -21,8 +22,7 @@
 
 namespace es::cli::infra {
 
-// Wiersz poleceń, który `CommandLineToArgvW` rozbije dokładnie na `args`.
-[[nodiscard]] std::wstring quote_argv(const std::vector<std::wstring>& args);
+using common::quote_argv;
 
 // Argumenty `cmd.exe` dla skryptu `.bat`/`.cmd` (5c-35e, wspólne dla startu gry i kroku administratora):
 // `/d /v:off /s /c "<skrypt> <arg> …"`. Ścieżka skryptu zawsze w cudzysłowie, argument tylko gdy pusty albo

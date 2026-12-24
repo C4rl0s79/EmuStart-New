@@ -2,8 +2,8 @@
 add_subdirectory(infra)
 add_subdirectory(app)
 
-# es-launcher: podmiana programu klienta z cofaniem (8-1), bez Qt i bez okna konsoli.
-es_add_executable(es-launcher SOURCES launcher/main.cpp LINK es::common es::cli_infra)
+# es-launcher: podmiana programu klienta albo serwera z cofaniem (8-1, 8-3), bez Qt i bez okna konsoli.
+es_add_executable(es-launcher SOURCES launcher/main.cpp LINK es::common es::cli_infra es::update)
 set_target_properties(es-launcher PROPERTIES WIN32_EXECUTABLE ON)
 if(MSVC)
   target_link_options(es-launcher PRIVATE /ENTRY:wmainCRTStartup)

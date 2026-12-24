@@ -5,6 +5,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-3 — aktualizacja serwera z panelu (zaakceptowany 2026-12-24)
+
+Po 8-2 klient aktualizuje się na każdym serwerze sam, ale program serwera każdy właściciel podmieniał ręcznie.
+
+Zakres systemowy: jeden mechanizm podmiany i cofania dla obu programów (klient z 8-1, serwer teraz) i jedno zadanie sprawdzające wydania.
+U innych użytkowników: serwer bierze paczkę z publicznego wydania na GitHubie, bez plików autora i bez ustawień.
+
+| Część | Co robi |
+|---|---|
+| Wydanie | paczka serwera dostaje własny podpisany opis `serwer.json`; ten sam klucz |
+| Sprawdzanie | `client_release_check` pobiera też nowszy serwer do `<dane>/server-release`; przy każdym starcie i raz na dobę |
+| Panel | Ustawienia: wersja serwera, „SPRAWDŹ NOWĄ WERSJĘ” i „ZAINSTALUJ …”; pasek na każdej stronie, gdy nowa czeka. Po kliknięciu serwer sprawdza podpis i SHA-256, rozpakowuje, kończy bieżący krok zadania i zamyka się |
+| Podmiana | ten sam `es-launcher`: kopie plików, podmiana, start z tymi samymi argumentami. Serwer, który nie wstanie, jest cofany; czeka się bez limitu, bo kopia bazy przed jej zmianą trwa długo |
+| Baza | launcher jej nie kopiuje (bywa duża). Kopię przed zmianą układu robi serwer jak dotąd. Gdy po cofnięciu baza jest nowsza od programu, serwer proponuje przywrócenie tej kopii |
+
+Nie obejmuje: instalacji bez pytania, aktualizacji serwera ze strony www ani z klienta, usługi Windows.
+
 ### Plan: 8-2 — wydania klienta z GitHuba na każdym serwerze (uwaga użytkownika 2026-12-24)
 
 W 8-1 nowe wersje trafiały tylko na serwer, na który wgrał je komputer budujący. Na serwerach innych osób nie pojawiłyby się nigdy.

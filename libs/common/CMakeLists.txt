@@ -4,6 +4,7 @@ es_add_library(es_common
   ALIAS es::common
   SOURCES
     src/casefold.cpp
+    src/cmdline.cpp
     src/diag.cpp
     src/error_text.cpp
     src/path.cpp

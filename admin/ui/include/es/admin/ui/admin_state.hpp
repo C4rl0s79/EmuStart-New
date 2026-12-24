@@ -76,6 +76,7 @@ class AdminState : public QObject {
     Q_PROPERTY(QVariantMap newCode READ newCode NOTIFY newCodeChanged)
     Q_PROPERTY(QVariantList web READ web NOTIFY webChanged)          // zaproszenia i połączenia Google
     Q_PROPERTY(QVariantMap listen READ listen NOTIFY listenChanged)  // address, port, localOnly, addresses
+    Q_PROPERTY(QVariantMap update READ update NOTIFY updateChanged)  // version, available, failed (8-3)
     Q_PROPERTY(QVariantMap webInfo READ webInfo NOTIFY webChanged)   // googleReady, redirectUri
     Q_PROPERTY(QVariantMap newInvite READ newInvite NOTIFY newInviteChanged)
 
@@ -108,6 +109,7 @@ public:
     [[nodiscard]] QVariantMap newCode() const { return new_code_; }
     [[nodiscard]] QVariantList web() const { return web_rows_; }
     [[nodiscard]] QVariantMap listen() const { return listen_; }
+    [[nodiscard]] QVariantMap update() const { return update_; }
     [[nodiscard]] QVariantMap webInfo() const { return web_; }
     [[nodiscard]] QVariantMap newInvite() const { return new_invite_; }
     [[nodiscard]] QVariantMap gog() const { return gog_; }
@@ -180,6 +182,8 @@ public:
     Q_INVOKABLE void reloadServer();
     Q_INVOKABLE void saveListen(const QString& address, int port);
     Q_INVOKABLE void restartServer();
+    Q_INVOKABLE void checkServerUpdate();
+    Q_INVOKABLE void installServerUpdate();
     Q_INVOKABLE void setAutoDownload(int mode);
     // `download`, `check`, `repair`, `delete` dla gry z sekcji „Gry GOG”.
     Q_INVOKABLE void gogGameAction(const QString& productId, const QString& action);
@@ -219,6 +223,7 @@ signals:
     void backupChanged();
     void newCodeChanged();
     void listenChanged();
+    void updateChanged();
     void webChanged();
     void newInviteChanged();
     void gogChanged();
@@ -251,7 +256,7 @@ private:
     QVariantList web_rows_;
     QVariantList requests_, users_, codes_, devices_, jobs_, settings_, roots_, goggames_, gogextras_,
         emulators_, bios_, backup_;
-    QVariantMap backup_info_, listen_;
+    QVariantMap backup_info_, listen_, update_;
     QString bios_folder_;
     QVariantMap new_code_;
     QVariantMap secrets_;
