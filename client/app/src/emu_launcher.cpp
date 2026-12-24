@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cctype>
+#include <ctime>
 #include <format>
 #include <utility>
 
@@ -126,6 +127,11 @@ std::expected<EmuLaunchSpec, std::string> prepare_emu_launch(const EmuLaunchRequ
              retroarch_pads(emu_dir, infra::player_pads(), infra::game_controllers(), policy)) {
             policy[k] = v;
         }
+        if (req.achievements) {
+            for (const auto& [k, v] : ra_retroarch(*req.achievements)) {
+                policy[k] = v;
+            }
+        }
         const auto cfg_path = req.config_dir / "retroarch_append.cfg";
         if (const auto r =
                 write_retroarch_appendconfig(cfg_path, req.save_dir, req.state_dir, req.bios_dir, policy);
@@ -154,24 +160,25 @@ std::expected<EmuLaunchSpec, std::string> prepare_emu_launch(const EmuLaunchRequ
 
     // Pozostałe: polityka na stałe w pliku emulatora, foldery zapisów tylko na czas gry.
     std::error_code ec;
+    std::filesystem::path ini;
     if (fam == "duckstation") {
-        spec.session_ini = emu_dir / "settings.ini";
-        spec.session_values = {{"MemoryCards|Directory", common::utf8_of(req.save_dir)},
-                               {"Folders|SaveStates", common::utf8_of(req.state_dir)}};
+        ini = emu_dir / "settings.ini";
+        spec.session[ini] = {{"MemoryCards|Directory", common::utf8_of(req.save_dir)},
+                             {"Folders|SaveStates", common::utf8_of(req.state_dir)}};
         policy["BIOS|SearchDirectory"] = common::utf8_of(req.bios_dir);
-        if (!std::filesystem::exists(spec.session_ini, ec)) {
+        if (!std::filesystem::exists(ini, ec)) {
             policy["Main|SettingsVersion"] = "3";  // bez wersji DuckStation przywraca domyślne i kreatora
         }
     } else if (fam == "pcsx2") {
-        spec.session_ini = emu_dir / "inis" / "PCSX2.ini";
-        spec.session_values = {{"Folders|MemoryCards", common::utf8_of(req.save_dir)},
-                               {"Folders|Savestates", common::utf8_of(req.state_dir)}};
+        ini = emu_dir / "inis" / "PCSX2.ini";
+        spec.session[ini] = {{"Folders|MemoryCards", common::utf8_of(req.save_dir)},
+                             {"Folders|Savestates", common::utf8_of(req.state_dir)}};
         const auto bios = req.bios_dir / "pcsx2" / "bios";
         policy["Folders|Bios"] = common::utf8_of(bios);
-        if (const auto name = ps2_bios(bios, spec.session_ini)) {
+        if (const auto name = ps2_bios(bios, ini)) {
             policy["Filenames|BIOS"] = *name;
         }
-        if (!std::filesystem::exists(spec.session_ini, ec)) {
+        if (!std::filesystem::exists(ini, ec)) {
             policy["UI|SettingsVersion"] = "1";
         }
     } else if (fam == "dolphin") {
@@ -179,8 +186,8 @@ std::expected<EmuLaunchSpec, std::string> prepare_emu_launch(const EmuLaunchRequ
             return std::unexpected(r.error());
         }
     }
-    if (!spec.session_ini.empty()) {
-        if (const auto r = apply_ini_overrides(spec.session_ini, policy); !r) {
+    if (!ini.empty()) {
+        if (const auto r = apply_ini_overrides(ini, policy); !r) {
             return std::unexpected(r.error());
         }
     }
@@ -191,6 +198,11 @@ std::expected<EmuLaunchSpec, std::string> prepare_emu_launch(const EmuLaunchRequ
         return std::unexpected(r.error());
     }
 
+    if (req.achievements) {
+        for (auto& [file, values] : ra_session(fam, emu_dir, *req.achievements, std::time(nullptr))) {
+            spec.session[file].insert_range(values);
+        }
+    }
     spec.args = expand_emu_args(default_emu_args_template(fam), target_rom);
     return spec;
 }

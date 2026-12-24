@@ -92,6 +92,9 @@ public slots:
     // Klucz dostawcy grafik (7-4): sprawdzony u dostawcy, zapisany w `keys.bin`.
     void setArtKey(const QString& provider, const QString& key);
     void removeArtKey(const QString& provider);
+    void raLogin(const QString& user, const QString& password);
+    void raUse(const QString& family);
+    void raLogout();
     // Grafika wybrana w przeglądarce (7-6); pusty `ref` = domyślna.
     void chooseArt(const QString& gameId, const QString& kind, bool animated, const QString& provider,
                    const QString& ref);
@@ -125,6 +128,7 @@ signals:
     void gameMenuChanged(const QString& menu);
     void settingsLoaded(const QVariantMap& settings);
     void artSourcesLoaded(const QVariantList& sources);
+    void achievementsLoaded(const QVariantMap& state);
     // Wynik sprawdzenia aktualizacji w zdaniu dla gracza.
     void updatesChecked(const QString& summary);
     // Zgłoszenia urządzeń dla konta admin: id, login, deviceName.
@@ -162,6 +166,7 @@ private:
     void publishSettings();
     // `message` przy dostawcy `provider`; pusty = bez komunikatu.
     void publishArtSources(const QString& provider = {}, const QString& message = {}, bool failed = false);
+    void publishAchievements(const QString& message = {}, bool failed = false);
     void pollPending();
     void catchUp();
     void setOnline(bool online);

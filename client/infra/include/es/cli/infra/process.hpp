@@ -67,4 +67,7 @@ private:
     bool finished_ = false;
 };
 
+// Czy działa program z tego folderu albo jego podfolderów.
+[[nodiscard]] bool running_under(const std::filesystem::path& dir);
+
 }  // namespace es::cli::infra

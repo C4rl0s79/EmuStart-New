@@ -65,7 +65,7 @@ Item {
             keyClick(Qt.Key_Left)                 // wiersz bez wartości: lewo wraca do działów
             verify(!page.inRows)
 
-            for (var i = 0; i < 3; ++i) keyClick(Qt.Key_PageDown)
+            for (var i = 0; i < 4; ++i) keyClick(Qt.Key_PageDown)
             keyClick(Qt.Key_Return)
             compare(page.option.key, "updates.check_interval")
             keyClick(Qt.Key_Right)
@@ -110,6 +110,35 @@ Item {
             tryVerify(function () { return page.activeFocus })
             keyClick(Qt.Key_Down); keyClick(Qt.Key_Right)
             compare(AppState.settings.regions, "Europe,World,USA,Japan")
+        }
+
+        function test_achievements_login_and_logout() {
+            AppState.setAchievements({user: "", found: [{family: "pcsx2", label: "PCSX2", user: "Gracz"}]})
+            AppState.tv = true
+            host.width = 1920; host.height = 1080
+            var page = open("achievements")
+            compare(page.rows.map(function (r) { return r.key }), ["raLogin", "raUse"])
+            keyClick(Qt.Key_Return)
+            keyClick(Qt.Key_Return)
+            tryVerify(function () { return findChild(page, "raUser") && findChild(page, "raUser").activeFocus })
+            var form = findChild(page, "raLoader").item
+            for (var c of "gracz") keyClick(c)
+            keyClick(Qt.Key_Down)
+            verify(findChild(form, "raPassword").activeFocus)
+            for (c of "haslo") keyClick(c)
+            keyClick(Qt.Key_Return)
+            compare(AppState.achievements.checking, true)
+            compare(findChild(form, "raPassword").text, "")  // hasło nie zostaje w oknie
+            AppState.setAchievements({user: "", found: [], message: "Zła nazwa gracza albo hasło.", failed: true})
+            compare(findChild(form, "raMessage").text, "Zła nazwa gracza albo hasło.")
+            if (Samples.shotDir() !== "") { wait(300); grabImage(host).save(Samples.shotDir() + "/osiagniecia_logowanie.png") }
+            AppState.setAchievements({user: "Gracz", found: []})
+            tryVerify(function () { return !page.loggingIn && page.activeFocus })
+            compare(page.rows.map(function (r) { return r.key }), ["raAccount", "achievements.hardcore", "raLogout"])
+            compare(page.rows[1].value, "Wyłączony")
+            if (Samples.shotDir() !== "") { wait(300); grabImage(host).save(Samples.shotDir() + "/osiagniecia.png") }
+            AppState.setAchievements({})
+            host.height = 720
         }
 
         function test_hints_follow_pad_kind() {

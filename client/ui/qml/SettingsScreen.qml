@@ -30,6 +30,8 @@ FocusScope {
     readonly property var allLanguages: commonLanguages.concat(languages.filter(function (l) { return commonLanguages.indexOf(l) < 0 }))
         .map(function (l) { return {key: l, label: AppState.languageName(l)} })
     property bool editingArt: false
+    property bool loggingIn: false
+    readonly property string raUser: AppState.achievements.user || ""
     property int artStart: 0
 
     // values = [wartość, etykieta]..., field = pole AppState.settings, key = klucz w bazie; bez `values` wiersz otwiera
@@ -62,6 +64,16 @@ FocusScope {
                    "Które wydanie gry jest domyślne, gdy jest ich kilka. Dotyczy też gier już zainstalowanych bez własnego wyboru wersji. Zmiana wymaga połączenia z serwerem.")]},
         {key: "art", label: "Źródła grafik", items: AppState.artSources.map(function (s, i) {
             return {key: "art", start: i, label: s.label, opens: true, value: s.ready ? "klucz zapisany" : "brak klucza", help: s.about} })},
+        {key: "achievements", label: "Osiągnięcia", items: (raUser === ""
+            ? [{key: "raLogin", label: "Zaloguj do RetroAchievements", opens: true, help: raHelp("Zdobywaj osiągnięcia w grach na emulatorach RetroArch, DuckStation, PCSX2 i Dolphin.")}]
+                .concat((AppState.achievements.found || []).map(function (f) {
+                    return {key: "raUse", family: f.family, label: "Użyj konta z " + f.label, value: f.user,
+                            help: raHelp("To konto jest już wpisane w emulatorze. EmuStart użyje go we wszystkich.")} }))
+            : [{key: "raAccount", label: "Konto", value: raUser,
+                help: raHelp("Osiągnięcia działają dla wydań gier, które zna serwis. Tłumaczenia i rzadkie wersje często ich nie mają.")},
+               choice("achievements.hardcore", "hardcore", "Tryb hardcore", [["0", "Wyłączony"], ["1", "Włączony"]],
+                      "Osiągnięcia są więcej warte, ale w grze nie da się wczytywać stanów. Dotyczy następnej uruchomionej gry."),
+               {key: "raLogout", label: "Wyloguj", help: raHelp("Usuwa konto z tego komputera. Osiągnięcia zostają w serwisie.")}])},
         {key: "updates", label: "Aktualizacje", items: [
             choice("updates.check_interval", "interval", "Sprawdzanie aktualizacji", [["daily", "Codziennie"], ["weekly", "Co tydzień"]],
                    "Jak często program szuka nowych wersji gier."),
@@ -87,6 +99,9 @@ FocusScope {
         var i = Math.max(0, values.findIndex(function (v) { return v[0] === AppState.settings[field] }))
         return {key: key, label: label, cycles: true, values: values, index: i, value: values[i][1], help: help}
     }
+    function raHelp(text) {
+        return text + (AppState.achievements.message ? "\n\n" + AppState.achievements.message : "")
+    }
     function folderHelp(text) {
         return text + (AppState.tv ? " Folder zmienisz w widoku pulpitu." : " Sama nazwa oznacza folder obok programu.")
     }
@@ -101,6 +116,9 @@ FocusScope {
         else if (o.key === "kinds") choosingKinds = true
         else if (o.key === "languages") choosingLanguages = true
         else if (o.key === "art") { artStart = o.start; editingArt = true }
+        else if (o.key === "raLogin") loggingIn = true
+        else if (o.key === "raUse") { list.currentIndex = 0; AppState.raUse(o.family) }
+        else if (o.key === "raLogout") { list.currentIndex = 0; AppState.raLogout() }
         else if (o.key === "check") AppState.checkUpdatesNow()
         else if (o.key === "reconnect") reconnect()
         else if (o.opens) AppState.chooseFolder(o.key)
@@ -124,6 +142,7 @@ FocusScope {
         if (sections[section].key === "exit") exitRequested()
         else if (rows.length > 0) inRows = true
     }
+    onLoggingInChanged: if (!loggingIn) forceActiveFocus()
     onEditingArtChanged: if (!editingArt) forceActiveFocus()
     onChoosingSystemsChanged: if (!choosingSystems) forceActiveFocus()
     onChoosingKindsChanged: if (!choosingKinds) forceActiveFocus()
@@ -260,6 +279,14 @@ FocusScope {
         active: page.editingArt
         focus: active
         sourceComponent: ArtSources { size: page.size; start: page.artStart; onClosed: page.editingArt = false }
+        onLoaded: item.forceActiveFocus()
+    }
+    Loader {
+        id: raLoader
+        objectName: "raLoader"
+        anchors.fill: parent
+        active: page.loggingIn
+        sourceComponent: AchievementsLogin { size: page.size; onClosed: page.loggingIn = false }
         onLoaded: item.forceActiveFocus()
     }
     Loader {

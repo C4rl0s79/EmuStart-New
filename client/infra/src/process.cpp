@@ -3,6 +3,7 @@
 #include <windows.h>
 // po windows.h
 #include <shellapi.h>
+#include <tlhelp32.h>
 
 #include <algorithm>
 #include <array>
@@ -293,6 +294,33 @@ void GameProcess::terminate() noexcept {
     } else {
         TerminateJobObject(job_, 1);
     }
+}
+
+bool running_under(const std::filesystem::path& dir) {
+    std::error_code ec;
+    const auto real = std::filesystem::weakly_canonical(dir, ec);
+    const std::wstring prefix = (ec ? dir : real).wstring() + L'\\';
+    HANDLE list = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (list == INVALID_HANDLE_VALUE) {  // NOLINT(performance-no-int-to-ptr)
+        return false;
+    }
+    bool found = false;
+    PROCESSENTRY32W entry{};
+    entry.dwSize = sizeof entry;
+    std::wstring image(32768, L'\0');
+    for (BOOL ok = Process32FirstW(list, &entry); ok != 0 && !found; ok = Process32NextW(list, &entry)) {
+        HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ProcessID);
+        if (p == nullptr) {
+            continue;  // proces systemu albo innego konta
+        }
+        auto size = static_cast<DWORD>(image.size());
+        found = QueryFullProcessImageNameW(p, 0, image.data(), &size) != 0 && size > prefix.size() &&
+                CompareStringOrdinal(image.data(), static_cast<int>(prefix.size()), prefix.data(),
+                                     static_cast<int>(prefix.size()), TRUE) == CSTR_EQUAL;
+        CloseHandle(p);
+    }
+    CloseHandle(list);
+    return found;
 }
 
 }  // namespace es::cli::infra

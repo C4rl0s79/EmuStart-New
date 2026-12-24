@@ -77,7 +77,7 @@ enum class GameMenuAction { none, back, save, load, exit };
 
 // Menu EmuStart nad grą, której emulator nie ma własnego. Funkcje wołane z wątku, który czeka na koniec gry.
 struct GameMenu {
-    std::function<void(bool states)> open;  // `states`: emulator umie zapisać i wczytać stan
+    std::function<void(bool save, bool load)> open;  // co emulator umie i na co pozwala tryb gry
     std::function<void()> close;
     std::function<GameMenuAction()> action;  // wybór gracza, raz; `none` = jeszcze nic
 };

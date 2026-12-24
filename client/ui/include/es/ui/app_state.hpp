@@ -60,6 +60,8 @@ class AppState : public QObject {
     Q_PROPERTY(QString padKind MEMBER pad_kind_ NOTIFY padKindChanged)
     // Wszystkie systemy i sklepy biblioteki do wyboru widocznych (6b-18): key, label, games, shown.
     Q_PROPERTY(QVariantList artSources READ artSources NOTIFY artSourcesChanged)
+    // RetroAchievements: `user`, `found` ({family, label, user}), `checking`, `message`, `failed`.
+    Q_PROPERTY(QVariantMap achievements READ achievements NOTIFY achievementsChanged)
     Q_PROPERTY(QVariantList systems READ systems NOTIFY systemsChanged)
     Q_PROPERTY(QString updatesSummary READ updatesSummary NOTIFY updatesSummaryChanged)
     // Zgłoszenia urządzeń dla konta admin (id, login, deviceName); puste = brak albo nie admin.
@@ -107,6 +109,7 @@ public:
     [[nodiscard]] QVariantList systems() const;
     // Źródła grafik: id, label, about, keyPage, ready, checking, message, failed (7-4).
     [[nodiscard]] QVariantList artSources() const { return art_sources_; }
+    [[nodiscard]] QVariantMap achievements() const { return achievements_; }
     // Menu nad działającą grą (6b-21): "" / "basic" / "states".
     [[nodiscard]] QString gameMenu() const { return game_menu_; }
     [[nodiscard]] QString updatesSummary() const { return updates_summary_; }
@@ -120,6 +123,7 @@ public:
     Q_INVOKABLE void setJobFinished(bool ok, const QString& message);
     void setSettings(const QVariantMap& settings);
     Q_INVOKABLE void setArtSources(const QVariantList& sources);
+    Q_INVOKABLE void setAchievements(const QVariantMap& state);
 
     void setLibrary(std::vector<api::LibraryItem> items);
     void setGroups(std::shared_ptr<const LibraryGroups> groups);
@@ -163,6 +167,9 @@ public:
     // Grafika z przeglądarki dla gry; pusty `ref` = z powrotem domyślna.
     Q_INVOKABLE void chooseArt(const QString& gameId, const QString& kind, bool animated, const QString& ref);
     Q_INVOKABLE void removeArtKey(const QString& provider);
+    Q_INVOKABLE void raLogin(const QString& user, const QString& password);
+    Q_INVOKABLE void raUse(const QString& family);  // konto wpisane już w emulatorze
+    Q_INVOKABLE void raLogout();
     Q_INVOKABLE void setCollection(const QString& gameId, const QString& name, bool member);
     Q_INVOKABLE void setSeries(const QString& gameId, const QString& mode, const QString& name = {});
     Q_INVOKABLE void checkUpdatesNow();
@@ -185,6 +192,7 @@ signals:
     void updatesSummaryChanged();
     void systemsChanged();
     void artSourcesChanged();
+    void achievementsChanged();
     void pendingDevicesChanged();
 
 private:
@@ -229,6 +237,7 @@ private:
     QString updates_summary_;
     QVariantList pending_devices_;
     QVariantList art_sources_;
+    QVariantMap achievements_;
     QThread worker_;
     ClientCore* core_ = nullptr;
 };

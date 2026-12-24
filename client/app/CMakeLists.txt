@@ -13,6 +13,7 @@ es_add_library(es_cli_app
     src/series_sync.cpp
     src/device_approvals.cpp
     src/emu_config.cpp
+    src/achievements.cpp
     src/emu_input.cpp
     src/emu_launcher.cpp
     src/emu_session.cpp
@@ -57,6 +58,7 @@ es_add_library(es_cli_app
     tests/test_collections.cpp
     tests/test_series_sync.cpp
     tests/test_device_approvals.cpp
+    tests/test_achievements.cpp
     tests/test_emu_input.cpp
     tests/test_emu_launcher.cpp
     tests/test_emu_session.cpp
@@ -89,7 +91,7 @@ es_add_library(es_cli_app
     ZLIB::ZLIB
     liblzma::liblzma)
 target_link_libraries(es_cli_app PRIVATE ZLIB::ZLIB liblzma::liblzma)  # nagłówek Inno (5c-35d)
-target_link_libraries(es_cli_app PRIVATE advapi32 shell32 ole32 wintrust crypt32)  # rejestr, UAC, foldery, Authenticode
+target_link_libraries(es_cli_app PRIVATE advapi32 shell32 ole32 wintrust crypt32 OpenSSL::Crypto)  # rejestr, UAC, foldery, Authenticode
 if(MSVC AND TARGET es_cli_app_tests)
   target_compile_options(es_cli_app_tests PRIVATE /bigobj)
 endif()

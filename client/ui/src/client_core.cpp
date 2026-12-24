@@ -1,6 +1,7 @@
 #include "es/ui/client_core.hpp"
 
 #include "es/cli/app/account_prefs.hpp"
+#include "es/cli/app/achievements.hpp"
 #include "es/cli/app/collections.hpp"
 #include "es/cli/app/enrollment.hpp"
 #include "es/cli/infra/client_db.hpp"
@@ -140,6 +141,7 @@ void ClientCore::start(const QString& root) {
     }
     publishSettings();
     publishArtSources();
+    publishAchievements();
     publishGroups();
     publishLibrary();
     art_timer_ = new QTimer(this);  // NOLINT(cppcoreguidelines-owning-memory): rodzicem jest ten obiekt
@@ -188,13 +190,22 @@ void ClientCore::openSession() {
     launcher_ = std::make_unique<app::Launcher>(*session_, *installer_, *db_);
     launcher_->recover();
     launcher_->set_game_menu({.open =
-                                  [this](bool states) {
+                                  [this](bool save, bool load) {
                                       game_menu_ = app::GameMenuAction::none;
-                                      emit gameMenuChanged(states ? QStringLiteral("states")
-                                                                  : QStringLiteral("basic"));
+                                      emit gameMenuChanged(QStringLiteral("menu") +
+                                                           (save ? QStringLiteral(" save") : QString()) +
+                                                           (load ? QStringLiteral(" load") : QString()));
                                   },
                               .close = [this] { emit gameMenuChanged(QString()); },
                               .action = [this] { return game_menu_.exchange(app::GameMenuAction::none); }});
+    launcher_->set_achievements([this] {
+        auto account = keys_ ? app::ra_account(*keys_) : std::nullopt;
+        if (account) {
+            const auto on = updates_->setting("achievements.hardcore");
+            account->hardcore = on && *on && **on == "1";
+        }
+        return account;
+    });
     finalizer_ = std::make_unique<app::GogFinalizer>(*db_, *client_root_, registry_, app::run_elevated,
                                                      app::system_folders);
     // 5c-23: w czasie instalacji/naprawy gry GOG redist i HKLM idą do sesji `es-elevate` (jedno UAC); bez
@@ -333,6 +344,7 @@ void ClientCore::publishSettings() {
     m.insert(QStringLiteral("sort"), get("library.sort", "title"));
     m.insert(QStringLiteral("languages"), get(kLanguagesKey, ""));
     m.insert(QStringLiteral("pads"), get("pads.order", ""));
+    m.insert(QStringLiteral("hardcore"), get("achievements.hardcore", "0"));
     m.insert(QStringLiteral("regions"), get(kRegionsKey, "USA,World,Europe,Japan"));
     m.insert(QStringLiteral("gamesDir"), get(app::kGamesDirKey, ""));
     m.insert(QStringLiteral("romsDir"), get(app::kRomsDirKey, ""));
@@ -399,6 +411,76 @@ void ClientCore::setArtKey(const QString& provider, const QString& key) {
     }
 }
 
+void ClientCore::publishAchievements(const QString& message, bool failed) {
+    const auto account = keys_ ? app::ra_account(*keys_) : std::nullopt;
+    QVariantList found;
+    if (!account) {
+        for (const app::RaFound& f : app::ra_found(client_root_->root / "emulators")) {
+            const QString label = f.family == "duckstation" ? QStringLiteral("DuckStation")
+                                  : f.family == "pcsx2"     ? QStringLiteral("PCSX2")
+                                  : f.family == "dolphin"   ? QStringLiteral("Dolphin")
+                                                            : QStringLiteral("RetroArch");
+            found.append(QVariantMap{{QStringLiteral("family"), qs(f.family)},
+                                     {QStringLiteral("label"), label},
+                                     {QStringLiteral("user"), qs(f.account.user)}});
+        }
+    }
+    emit achievementsLoaded({{QStringLiteral("user"), account ? qs(account->user) : QString()},
+                             {QStringLiteral("found"), found},
+                             {QStringLiteral("message"), message},
+                             {QStringLiteral("failed"), failed}});
+}
+
+void ClientCore::raLogin(const QString& user, const QString& password) {
+    if (!keys_) {
+        publishAchievements(QStringLiteral("Nie da się otworzyć pliku kluczy na tym komputerze."), true);
+        return;
+    }
+    net::PublicHttpsOptions o;
+    o.allowed_hosts = {std::string(app::kRaHost)};
+    o.timeout = std::chrono::seconds(10);
+    o.max_response_bytes = std::size_t{1} << 20U;
+    o.max_redirects = 0;  // hasło nie idzie za przekierowaniem
+    net::PublicHttpsClient http(std::move(o));
+    QString message;
+    switch (app::ra_login(*keys_, utf8(user), utf8(password),
+                          [&](const net::PublicRequest& q) { return http.send(q); })) {
+        case app::KeyCheck::saved:
+            break;
+        case app::KeyCheck::malformed:
+            message = QStringLiteral("Podaj nazwę gracza i hasło.");
+            break;
+        case app::KeyCheck::rejected:
+            message = QStringLiteral("Zła nazwa gracza albo hasło.");
+            break;
+        case app::KeyCheck::unavailable:
+            message = QStringLiteral("RetroAchievements nie odpowiada. Spróbuj później.");
+            break;
+        case app::KeyCheck::not_saved:
+            message = QStringLiteral("Logowanie działa, ale nie da się go zapisać na dysku.");
+            break;
+    }
+    publishAchievements(message, !message.isEmpty());
+}
+
+void ClientCore::raUse(const QString& family) {
+    bool ok = false;
+    for (const app::RaFound& f : app::ra_found(client_root_->root / "emulators")) {
+        if (keys_ && f.family == utf8(family)) {
+            ok = app::ra_save(*keys_, f.account);
+        }
+    }
+    publishAchievements(ok ? QString() : QStringLiteral("Nie udało się przejąć konta z emulatora."), !ok);
+}
+
+void ClientCore::raLogout() {
+    const bool ok = keys_ && app::ra_logout(*keys_);
+    if (launcher_) {
+        launcher_->recover();  // konto po nieudanym przywróceniu
+    }
+    publishAchievements(ok ? QString() : QStringLiteral("Nie udało się wylogować."), !ok);
+}
+
 void ClientCore::removeArtKey(const QString& provider) {
     const auto id = api::parse<api::ArtProvider>(utf8(provider));
     const bool ok = id && keys_ && keys_->erase(app::art_key_name(*id));
@@ -444,7 +526,7 @@ void ClientCore::chooseArt(const QString& gameId, const QString& kind, bool anim
 }
 
 void ClientCore::setSetting(const QString& key, const QString& value) {
-    static const std::array<std::pair<const char*, std::array<const char*, 3>>, 6> kAllowed{{
+    static const std::array<std::pair<const char*, std::array<const char*, 3>>, 7> kAllowed{{
         {"profile", {"desktop", "tv", "desktop"}},
         {"updates.check_interval", {"daily", "weekly", "daily"}},
         {"updates.apply_policy", {"ask", "auto", "ask"}},
@@ -453,6 +535,7 @@ void ClientCore::setSetting(const QString& key, const QString& value) {
         {"tv.logo_size", {"small", "medium", "large"}},
         {"library.show", {"all", "installed", "missing"}},
         {"library.sort", {"title", "new", "old"}},
+        {"achievements.hardcore", {"0", "1", "0"}},
     }};
     const std::string k = utf8(key);
     if (k == kLanguagesKey || k == kRegionsKey) {

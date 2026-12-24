@@ -25,6 +25,7 @@ qt_add_qml_module(es_ui
   QML_FILES
     qml/ActionButton.qml
     qml/ArtPicker.qml
+    qml/AchievementsLogin.qml
     qml/ArtSources.qml
     qml/Backdrop.qml
     qml/ButtonRow.qml

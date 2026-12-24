@@ -4,6 +4,7 @@
 // manifestu instalacji, w katalogu pakietu, z rozszerzeniem `.exe` i bez punktów ponownej analizy na ścieżce
 // w chwili startu. Czas gry zapisywany lokalnie i wysyłany `POST /me/sessions`.
 
+#include "es/cli/app/achievements.hpp"
 #include "es/cli/app/emu_input.hpp"
 #include "es/cli/app/package_installer.hpp"
 #include "es/cli/infra/client_db.hpp"
@@ -88,6 +89,8 @@ public:
     void set_extractor(std::filesystem::path exe) { extractor_ = std::move(exe); }
     // Menu EmuStart w grze, której emulator nie ma własnego (6b-21).
     void set_game_menu(GameMenu menu) { menu_ = std::move(menu); }
+    // Konto RetroAchievements gracza na tę grę (7-16); brak = bez zmian w emulatorze.
+    void set_achievements(std::function<std::optional<RaAccount>()> get) { achievements_ = std::move(get); }
     // Wysyła niewysłane sesje paczkami po 100; wynik: liczba przyjętych.
     [[nodiscard]] ClientResult<std::size_t> upload_sessions();
 
@@ -105,6 +108,7 @@ private:
     infra::PlayLog log_;
     std::filesystem::path extractor_;
     GameMenu menu_;
+    std::function<std::optional<RaAccount>()> achievements_;
 };
 
 }  // namespace es::cli::app

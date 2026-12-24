@@ -116,7 +116,7 @@ TEST_CASE(
     const std::string ini = read_all(root / "ds" / "settings.ini");
     CHECK(ini.find("CheckAtStartup = false") != std::string::npos);
     CHECK(ini.find("ConfirmPowerOff = false") != std::string::npos);
-    CHECK(ds_spec->session_values.contains("MemoryCards|Directory"));
+    CHECK(ds_spec->session.at(root / "ds" / "settings.ini").contains("MemoryCards|Directory"));
 
     // 3. Deduplikacja ROM-u przez hardlink NTFS.
     const fs::path src_rom = root / "roms" / "orig.nes";

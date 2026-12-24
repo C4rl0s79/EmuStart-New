@@ -461,10 +461,12 @@ TestCase {
         win.width = 1920; win.height = 1080
         var loader = findChild(win.contentItem, "gameMenu")
         verify(!loader.active)
-        AppState.setGameMenu("basic")
+        AppState.setGameMenu("menu")
         tryVerify(function () { return loader.item && loader.item.activeFocus })
         compare(loader.item.items.map(function (i) { return i.key }), ["back", "exit"])
-        AppState.setGameMenu("states")
+        AppState.setGameMenu("menu save")  // hardcore: bez wczytywania stanów
+        compare(loader.item.items.map(function (i) { return i.key }), ["back", "save", "exit"])
+        AppState.setGameMenu("menu save load")
         compare(loader.item.items.map(function (i) { return i.key }), ["back", "save", "load", "exit"])
         if (Samples.shotDir() !== "") { wait(300); grabImage(win.contentItem).save(Samples.shotDir() + "/tv_menu_gry.png") }
         AppState.setGameMenu("")
