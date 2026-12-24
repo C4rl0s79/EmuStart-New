@@ -5,6 +5,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-18 — tryb diagnostyczny klienta i serwera (zaakceptowany 2026-12-24)
+
+Prośba użytkownika: rozbudowane logi obu programów do śledzenia na żywo przy instalacji, graniu i pobieraniu obrazów.
+
+- Ten sam program, bez osobnej wersji: tryb włącza pusty plik `diagnostyka.txt` obok programu, sprawdzany przy starcie. Bez pliku nic
+  się nie zmienia i nic nie jest dopisywane.
+- Klient, `data/logs/diagnostyka.log`: start, każde zapytanie do serwera i do internetu (host, ścieżka, kod, rozmiar, czas, prędkość),
+  praca `es-imgdec` (rozmiary, czas), zadania z paska (start, etapy, koniec), zacięcia okna od 200 ms z nazwą zadania, co minutę pamięć
+  i procesor, ostrzeżenia interfejsu. Do 20 MB, potem jeden poprzedni plik `.1`.
+- Serwer, w dotychczasowym logu: każde zapytanie (metoda, ścieżka, kod, rozmiar, czas przygotowania i wysyłania), co minutę pamięć i
+  procesor.
+- Prywatność: bez nagłówków, treści i części adresu po `?`; ścieżki z kodami jednorazowymi są zasłonięte.
+- Nie obejmuje: przełącznika w ustawieniach i wysyłania logów gdziekolwiek.
+
 ### Plan: 7-17 — szybsze przygotowanie animacji na wydajnych rdzeniach (zaakceptowany 2026-12-24)
 
 Decyzja użytkownika: podział na rdzenie, tylko wydajne, bez oszczędnych. Powód: jeden plik (ok. 600 klatek) przygotowuje się 7–19 s na
