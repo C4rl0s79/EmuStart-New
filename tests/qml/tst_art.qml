@@ -147,7 +147,7 @@ Item {
         }
 
         function test_uncertain_match_loads_best_and_lets_correct() {
-            var p = picker("Nieznana")
+            var p = picker("Nieznana", "gog:738")  // własna gra: inne testy zapamiętują tytuł dla gog:1
             tryVerify(function () { return AppState.art.games.length === 2 })
             tryCompare(AppState.art, "count", 50)  // grafiki najbliższego tytułu bez pytania
             compare(AppState.art.picked, AppState.art.games[0].id)
@@ -178,7 +178,7 @@ Item {
             // Następne otwarcie pokazuje od razu wskazaną grę.
             p.destroy()
             wait(0)
-            p = picker("Nieznana")
+            p = picker("Nieznana", "gog:738")
             tryCompare(AppState.art, "count", 50)
             compare(AppState.art.picked, "steamgriddb:2")
             verify(findChild(p, "artStatus").text.indexOf("Gra B") >= 0)

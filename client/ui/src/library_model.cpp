@@ -11,6 +11,7 @@
 #include <limits>
 #include <map>
 #include <set>
+#include <tuple>
 #include <utility>
 
 namespace es::ui {
@@ -543,17 +544,31 @@ QString LibraryModel::seriesPicture(const GroupTree::Tile& tile) const {
         .arg(top != votes.end() ? top->first : QLatin1StringView("action"));
 }
 
-// Tylko logo gry o nazwie serii: logo innej gry byłoby logo jednej części.
+// 8-9: logo gry o nazwie serii, a bez niej najwcześniejszej gry, która ma tę nazwę w tytule.
 QString LibraryModel::seriesLogo(const GroupTree::Tile& tile) const {
     const QString name = title_words(tile.path.back());
+    if (name.isEmpty()) {
+        return {};
+    }
+    QString out;
+    std::tuple<bool, int, qsizetype> rank;
     for (const int g : tile.games) {
         const api::LibraryItem& item = items_[static_cast<std::size_t>(g)];
         const auto it = logo_.find(item.id);
-        if (it != logo_.end() && !name.isEmpty() && title_words(item.title) == name) {
-            return QStringLiteral("image://es/") + qs(it->second);
+        if (it == logo_.end()) {
+            continue;
+        }
+        const QString title = title_words(item.title);
+        if (!(u' ' + title + u' ').contains(u' ' + name + u' ')) {
+            continue;
+        }
+        const std::tuple mine{title != name, item.year.value_or(10'000), title.size()};
+        if (out.isEmpty() || mine < rank) {
+            rank = mine;
+            out = QStringLiteral("image://es/") + qs(it->second);
         }
     }
-    return {};
+    return out;
 }
 
 QVariant LibraryModel::tileData(const GroupTree::Tile& tile, int role) const {

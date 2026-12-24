@@ -11,20 +11,23 @@ using es::ui::LibraryModel;
 
 TEST_CASE("Kafelek serii: logo gry o nazwie serii, ilustracja z paczki albo wedlug gatunku",
           "[fast][client]") {
-    const auto item = [](const char* id, const char* title, std::vector<std::string> genres) {
+    const auto item = [](const char* id, const char* title, std::vector<std::string> genres,
+                         std::optional<int> year = {}) {
         es::api::LibraryItem g;
         g.id = id;
         g.title = title;
         g.sort_title = title;
         g.genres = std::move(genres);
+        g.year = year;
         return g;
     };
     LibraryModel m;
     m.setItems({item("gog:1", "The Saga: Powrót", {"Racing"}), item("gog:2", "Saga", {"Racing"}),
                 item("gog:3", "Sagarmatha", {"Puzzle"}), item("gog:4", "Inna gra", {}),
-                item("gog:5", "Jeszcze inna", {})});
+                item("gog:5", "Jeszcze inna", {}), item("gog:6", "Saga 3", {"Racing"}, 1995),
+                item("gog:7", "Saga 2 - Dalej", {"Racing"}, 1991)});
     auto groups = std::make_shared<es::ui::LibraryGroups>();
-    for (const char* id : {"gog:1", "gog:2", "gog:3"}) {
+    for (const char* id : {"gog:1", "gog:2", "gog:3", "gog:6", "gog:7"}) {
         groups->series.push_back({id, std::vector<std::string>{"Saga"}, {}, 0, false});
     }
     for (const char* id : {"gog:4", "gog:5"}) {
@@ -44,7 +47,11 @@ TEST_CASE("Kafelek serii: logo gry o nazwie serii, ilustracja z paczki albo wedl
     CHECK(logo("Saga") == "image://es/" + QString::fromStdString(b));
     CHECK(logo("Obca").isEmpty());  // żaden tytuł nie jest nazwą serii: napis zamiast obcego logo
     m.setArt({}, {{"gog:1", a}, {"gog:3", c}});
-    CHECK(logo("Saga").isEmpty());  // 8-8: logo jednej części to nie logo serii
+    CHECK(logo("Saga") == "image://es/" + QString::fromStdString(a));  // 8-9: nazwa całym słowem w tytule
+    m.setArt({}, {{"gog:3", c}});
+    CHECK(logo("Saga").isEmpty());
+    m.setArt({}, {{"gog:6", c}, {"gog:7", b}, {"gog:1", a}});
+    CHECK(logo("Saga") == "image://es/" + QString::fromStdString(b));  // najwcześniejsza; bez roku na końcu
 
     const auto saga = m.get(m.rowOf("grp:Saga"));
     CHECK(saga.value("wide").toBool());

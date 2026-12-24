@@ -5,6 +5,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-9 — logo serii z pierwszej gry
+
+Decyzja użytkownika 2026-12-24, zastępuje 8-8: seria bez gry o swojej nazwie bierze logo pierwszej gry. Pomiar na 1863 seriach:
+982 mają grę o nazwie serii, w dalszych 646 nazwa serii stoi w tytule najwcześniejszej pasującej gry, 235 zostaje bez wzoru.
+
+- Kolejność: gra o nazwie serii, potem najwcześniejsza gra z tą nazwą w tytule (całe słowa), spośród gier, które mają już logo.
+- Gra bez nazwy serii w tytule nie daje logo, bo pokazywałoby inną nazwę. Taka seria ma ozdobny napis, jak dotąd.
+- Test okna grafik dostaje własną grę: korzystał z tytułu zapamiętanego przez inny test i padał na GitHubie.
+
+Czego nie zmienia: ilustracji kafelków, grafik gier i kolekcji gracza.
+Zakres systemowy: jedno miejsce wyboru logo (`LibraryModel::seriesLogo`), dla TV, komputera i podserii.
+U innych użytkowników: tak samo; logo pojawiają się w miarę pobierania grafik.
+
 ### Plan: 7-43 — serwis bez danego rodzaju grafik jest pomijany od razu
 
 Uwaga użytkownika 2026-12-24. IGDB nie ma logo, Libretro ma same okładki, a animacje mają tylko SteamGridDB i iiDB. Program
