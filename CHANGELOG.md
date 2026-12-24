@@ -5,6 +5,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-20 — zaznaczenie zawsze widoczne, szybsze małe zapisy
+
+Zgłoszenie użytkownika (2026-12-24): zaznaczenie wychodzi poza ekran, a lista się nie przewija, w kilku miejscach.
+
+- Siatka gier na pulpicie: przewijanie za zaznaczeniem było wyłączone (od początku, 4f-1).
+- Lista źródeł na pulpicie i menu panelu serwera: przewijanie ze stałą prędkością Qt nie nadążało za przytrzymanym klawiszem.
+- Źródła grafik: formularz nie przewijał się za polem. Jedna wspólna funkcja z oknem wyboru języków i dodatków.
+- Pozostałe listy (menu, ustawienia, wybór grafik) sprawdza ten sam test z przytrzymanym klawiszem.
+- Odstęp między ostatnią platformą a „Ustawienia (F10)”.
+- Z pomiarów 7-18: każdy zapis do serwera czekał ok. 45 ms na potwierdzenie pakietu; `no_delay` na połączeniach klienta i serwera.
+
 ### Plan: 7-19 — postęp startu serwera w oknie
 
 Zgłoszenie użytkownika (2026-12-24): po zaniku prądu dyski były zajęte, kopia bazy przed zmianą wersji trwała kilkanaście minut zamiast
