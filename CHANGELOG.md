@@ -5,6 +5,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-12 — animacje w bibliotece (propozycja, czeka na akceptację)
+
+Wcześniejsze decyzje: tło animowane gra od razu, gdy jest dostępne (2026-12-14); animacja tylko dla zaznaczonej pozycji po zatrzymaniu
+przewijania (ADR 0020); statyczna i animowana to osobne wybory, żadna nie zastępuje drugiej.
+
+- Co się rusza: okładka zaznaczonej gry (pulpit, lista i karuzela TV) oraz tło i logo tej gry w TV i na karcie gry. Reszta stoi. Start po
+  chwili bez przewijania; do tego czasu i przy braku animacji widać grafikę statyczną, bez pustego miejsca i bez migania.
+- Skąd: najpierw animacja wybrana przez gracza. Bez wyboru samo **tło** jest szukane w SteamGridDB, potem iiDB. Okładki i loga ruszają się
+  tylko po wyborze gracza.
+- Pobieranie: dopiero gdy gracz zatrzyma się na grze, nie dla całej biblioteki. Przygotowane pliki zostają na dysku w `data/images` z limitem
+  2 GB; najdawniej oglądane znikają pierwsze, wybrane przez gracza na końcu. Bez internetu grają te, które są na dysku.
+- Pauza: gdy działa gra albo okno programu jest nieaktywne. Dekodowanie nadal tylko w `es-imgdec`.
+- Ustawienia → Wygląd: „Animacje” włączone / wyłączone, domyślnie włączone; wyłączone także nie pobiera.
+- Pomiar przed scaleniem: pamięć i płynność przy przewijaniu 1000 gier z animacjami i bez.
+- Nie obejmuje: grafik platform w przeglądarce grafik (osobny krok) i animowania kilku okładek naraz.
+
 ### Plan: 7-16 — RetroAchievements (zaakceptowany 2026-12-24, po padach 6b-22, przed animacjami 7-12)
 
 Pytanie użytkownika 2026-12-24. Etap 0 (D3) odłożył je poza 1.0, w nowym programie nie ma nic poza usuwaniem kluczy `cheevos_*` z ustawień.
