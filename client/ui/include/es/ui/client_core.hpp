@@ -88,7 +88,10 @@ public slots:
     void chooseEmulator(const QString& gameId, const QString& key, bool system);
     void repair(const QString& gameId);
     // `saves`: "" = zapytaj przy konflikcie zapisów, "local" / "remote" = wybór gracza (6c-2).
-    void play(const QString& gameId, const QString& saves = {});
+    // `state`: szybki zapis, od którego gra ma ruszyć (6c-3).
+    void play(const QString& gameId, const QString& saves = {}, const QString& state = {});
+    void openSaves(const QString& gameId);
+    void changeSaves(const QString& gameId, const QString& what, const QString& name, const QString& value);
     // Okno odinstalowania: gra (gdy `removeGame`) i wybrane pliki extras; reszta extras zostaje.
     void remove(const QString& gameId, bool removeGame, const QStringList& extrasRemove);
     // Klucze: profile (desktop/tv), updates.check_interval (daily/weekly), updates.apply_policy (ask/auto).
@@ -141,6 +144,7 @@ signals:
     void gameMenuChanged(const QString& menu);
     // Zapisy gry zmienione tutaj i na innym urządzeniu: gameId, localAt, serverAt (ms), device.
     void saveConflict(const QVariantMap& conflict);
+    void savesLoaded(const QVariantMap& saves);
     void settingsLoaded(const QVariantMap& settings);
     void artSourcesLoaded(const QVariantList& sources);
     void achievementsLoaded(const QVariantMap& state);
@@ -244,6 +248,8 @@ private:
     bool runtime_running_ = false;
     std::unique_ptr<cli::app::PackageInstaller> installer_;
     std::unique_ptr<cli::app::Launcher> launcher_;
+    void publishSaves(const QString& gameId, const QString& message);
+    [[nodiscard]] QString savePicture(const std::filesystem::path& picture) const;
     cli::app::WindowsRegistry registry_;
     std::unique_ptr<cli::app::GogFinalizer> finalizer_;
     std::weak_ptr<cli::app::ElevatedSession> elevated_;  // sesja podniesienia bieżącej instalacji (5c-23)

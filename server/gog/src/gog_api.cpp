@@ -357,6 +357,12 @@ GogResult<std::optional<GogGameV2>> GogApi::game_v2(std::string_view product_id)
     const json::object* links = object_at(o, "_links");
     for (const auto& [key, kind] : kImages) {
         const json::object* link = object_at(links, key);
+        // `backgroundImage` to tło strony sklepu z wtopioną jasną mgłą; czyste jest w
+        // `galaxyBackgroundImage`.
+        if (const json::object* clean = object_at(links, "galaxyBackgroundImage");
+            clean != nullptr && kind == api::MediaKind::background) {
+            link = clean;
+        }
         auto href = text_of(link == nullptr ? nullptr : link->if_contains("href"), 4096);
         if (href && gog_image_url(*href)) {
             out.images.emplace_back(kind, std::move(*href));

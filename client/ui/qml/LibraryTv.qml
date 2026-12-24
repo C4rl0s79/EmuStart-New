@@ -141,15 +141,15 @@ FocusScope {
         onReadyChanged: if (ready) heroFade.restart()
         NumberAnimation on opacity { id: heroFade; running: false; to: 1; duration: 250 }
     }
-    // Przyciemnienie ku dołowi: tytuł, okładki i podpowiedzi czytelne na każdym tle.
+    // Tylko pod tytułem i podpowiedziami: wysokie tło (16:9) sięga aż tam, zwykłe hero kończy się wyżej (7-33).
     Rectangle {
-        anchors.fill: parent
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: parent.height * 0.24
         gradient: Gradient {
-            GradientStop { position: 0.0; color: Qt.rgba(Theme.background.r, Theme.background.g, Theme.background.b, 0.35) }
-            GradientStop { position: 0.2; color: Qt.rgba(Theme.background.r, Theme.background.g, Theme.background.b, 0.15) }
-            GradientStop { position: 0.45; color: Qt.rgba(Theme.background.r, Theme.background.g, Theme.background.b, 0.35) }
-            GradientStop { position: 0.75; color: Qt.rgba(Theme.background.r, Theme.background.g, Theme.background.b, 0.92) }
-            GradientStop { position: 1.0; color: Theme.background }
+            GradientStop { position: 0.0; color: Qt.rgba(Theme.background.r, Theme.background.g, Theme.background.b, 0) }
+            GradientStop { position: 0.4; color: Theme.background }
         }
     }
 
@@ -183,6 +183,8 @@ FocusScope {
 
         Text {
             objectName: "offlineNote"
+            style: Text.Outline
+            styleColor: Theme.background
             anchors.top: parent.top
             anchors.horizontalCenter: parent.horizontalCenter
             visible: AppState.phase === "offline"

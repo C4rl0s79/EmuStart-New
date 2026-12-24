@@ -5,6 +5,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-33 — hero bez mgły
+
+Zgłoszenie użytkownika 2026-12-24: tło gry jest za „mgłą”, o którą nikt nie prosił; przejście ma iść od dolnej krawędzi w dół.
+
+- Pliki: serwer brał z GOG `backgroundImage`, czyli tło strony sklepu z wtopioną białą mgłą (zmierzone: 569 z 569). Bierze teraz
+  czyste `galaxyBackgroundImage`; dawne pole tylko dla gier, które czystego nie mają.
+- Grom GOG hero od dostawcy zastępuje tło sklepu, tak jak logo. Wybór gracza nadal wygrywa.
+- Rysowanie: nic nie leży na obrazie. Przejście zaczyna się pod dolną krawędzią, z jej własnych kolorów do koloru tła.
+  Przyciemniony zostaje tylko pas pod tytułem i podpowiedziami w TV, bo wysokie tła (16:9) sięgają aż tam.
+- Nie obejmuje: karty gry, gdzie na obrazie leży opis i lekkie przyciemnienie trzyma jego czytelność.
+
+Zakres systemowy: jeden komponent hero dla biblioteki TV i karty gry, jedna reguła pierwszeństwa dla wszystkich gier GOG.
+U innych użytkowników: tak samo; serwer podmieni tła przy zwykłym sprawdzaniu GOG, klient pobierze hero w tle.
+
 ### Plan: 7-32 — gry, które serwis ma, a program ich nie znajduje
 
 Zgłoszenie użytkownika 2026-12-24: gra GOG ma logo ze sklepu, choć na SteamGridDB są jej wszystkie grafiki.

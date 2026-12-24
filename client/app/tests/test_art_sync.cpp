@@ -248,6 +248,8 @@ TEST_CASE("7-6: logo dostawcy zastepuje logo sklepu GOG, okladka sklepu zostaje"
     CHECK(app::ArtSync::pictures(db, api::MediaKind::logo).value().contains("gog:1"));
     CHECK(app::ArtSync::pictures(db, api::MediaKind::cover).value().empty());
     CHECK(app::replaces_store("gog:1", api::MediaKind::logo));
+    CHECK(app::replaces_store("gog:1", api::MediaKind::hero));
+    CHECK(app::ArtSync::pictures(db, api::MediaKind::hero).value().contains("gog:1"));
     CHECK_FALSE(app::replaces_store("gog:1", api::MediaKind::cover));
     CHECK_FALSE(app::replaces_store("steam:1", api::MediaKind::logo));
 }

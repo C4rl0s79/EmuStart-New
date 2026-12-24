@@ -684,6 +684,8 @@ TestCase {
         compare(hero.width, page.width)
         verify(hero.paintedWidth <= hero.width + 1 && hero.paintedHeight <= hero.height + 1)
         tryCompare(hero, "opacity", 1)
+        var fade = findChild(hero, "heroFade")  // 7-33: przejście pod obrazem, nie na nim
+        verify(fade.visible && fade.y >= Math.floor(hero.paintedHeight) && fade.height > 0)
         if (Samples.shotDir() !== "") { wait(300); grabImage(win.contentItem).save(Samples.shotDir() + "/tv_hero.png") }
         AppState.tv = false
     }

@@ -208,6 +208,7 @@ void AppState::startCore(const std::filesystem::path& root) {
     });
     connect(core_, &ClientCore::gameMenuChanged, this, &AppState::setGameMenu);
     connect(core_, &ClientCore::saveConflict, this, &AppState::setSaveConflict);
+    connect(core_, &ClientCore::savesLoaded, this, &AppState::setSaves);
     connect(core_, &ClientCore::jobProgress, this, &AppState::setJobProgress);
     connect(core_, &ClientCore::jobFinished, this, &AppState::setJobFinished);
     connect(core_, &ClientCore::settingsLoaded, this, [this](const QVariantMap& m) { setSettings(m); });
@@ -404,9 +405,25 @@ void AppState::repair(const QString& gameId) {
     post([c = core_, gameId] { c->repair(gameId); });
 }
 
-void AppState::play(const QString& gameId, const QString& saves) {
+void AppState::play(const QString& gameId, const QString& saves, const QString& state) {
     setSaveConflict({});
-    post([c = core_, gameId, saves] { c->play(gameId, saves); });
+    post([c = core_, gameId, saves, state] { c->play(gameId, saves, state); });
+}
+
+void AppState::openSaves(const QString& gameId) {
+    setSaves({});
+    post([c = core_, gameId] { c->openSaves(gameId); });
+}
+
+void AppState::changeSaves(const QString& gameId, const QString& what, const QString& name,
+                           const QString& value) {
+    setSaves({});
+    post([c = core_, gameId, what, name, value] { c->changeSaves(gameId, what, name, value); });
+}
+
+void AppState::setSaves(const QVariantMap& saves) {
+    saves_ = saves;
+    emit savesChanged();
 }
 
 void AppState::setSaveConflict(const QVariantMap& conflict) {
