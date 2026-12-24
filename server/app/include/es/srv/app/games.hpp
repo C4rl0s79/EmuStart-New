@@ -20,8 +20,8 @@
 namespace es::srv::app {
 
 struct GameConfig {
-    // Preferowane języki opisu w kolejności; brak trafienia → pierwszy dostępny.
-    std::vector<std::string> description_langs{"pl", "en"};
+    // Języki opisu, gdy brak go w językach gracza; brak trafienia → pierwszy dostępny.
+    std::vector<std::string> description_langs{"en"};
 };
 
 struct SavedDescription {
@@ -48,17 +48,19 @@ public:
         domain::Id game_id, api::DescriptionSource source, std::string_view lang, std::string_view raw,
         const ResolvedText* resolved = nullptr);
 
-    // `nullopt` = brak gry albo gra usunięta.
-    [[nodiscard]] std::expected<std::optional<api::GameDetails>, api::ErrorCode> details(domain::Id game_id);
+    // `nullopt` = brak gry albo gra usunięta. `languages`: języki gracza, od najważniejszego (opis).
+    [[nodiscard]] std::expected<std::optional<api::GameDetails>, api::ErrorCode> details(
+        domain::Id game_id, const std::vector<std::string>& languages = {});
     // Klucz gry z trasy (5c-29) → `details`; `validation_failed` = niepoprawny klucz, nullopt = brak gry.
     [[nodiscard]] std::expected<std::optional<api::GameDetails>, api::ErrorCode> details(
-        std::string_view key);
+        std::string_view key, const std::vector<std::string>& languages = {});
     // Klucz gry → numer wewnętrzny; nullopt = brak gry. Jedno miejsce tłumaczenia dla tras klienta.
     [[nodiscard]] std::expected<std::optional<domain::Id>, api::ErrorCode> resolve(std::string_view key);
 
 private:
     [[nodiscard]] std::optional<api::GameDescription> pick_description(
-        const std::vector<infra::DescriptionRow>& rows, std::optional<api::DescriptionSource> choice) const;
+        const std::vector<infra::DescriptionRow>& rows, std::optional<api::DescriptionSource> choice,
+        const std::vector<std::string>& languages) const;
 
     infra::LibraryStore* library_;
     infra::GameStore* games_;

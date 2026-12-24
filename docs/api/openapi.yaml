@@ -2151,9 +2151,11 @@ components:
         rom_languages:
           type: array
           maxItems: 16
+          description: Języki gracza, pierwszy = główny. Wybierają też język opisu gry.
           items: {$ref: '#/components/schemas/LanguageTag'}
         prefer_translation: {type: boolean, description: true = tłumaczenie fanowskie na pierwszy język z rom_languages wygrywa z oryginałem.}
         show_hidden_variants: {type: boolean}
+        saved: {type: boolean, readOnly: true, description: "Zawsze w odpowiedzi; false = konto nic nie zapisało i to wartości startowe."}
 
     # ---------------- runtime
     EmulatorChoice:

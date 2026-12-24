@@ -10,7 +10,7 @@ FocusScope {
 
     property string title
     property string note  // tekst nad przyciskami (np. co stanie się z odznaczonymi plikami)
-    // [{id, title, atLeastOne, single, items: [{key, label, bytes}]}]; kolejność pól = kolejność wyniku.
+    // [{id, title, atLeastOne, single, sideBySide, items: [{key, label, bytes}]}]; kolejność pól = kolejność wyniku.
     property var sections: []
     property var chosen: ({})  // id sekcji → zaznaczone klucze
     property string confirmText
@@ -235,7 +235,7 @@ FocusScope {
                                         quiet: true
                                             size: dialog.size * 0.9
                                             // Listy (DLC, extras) jedna pozycja pod drugą; języki obok siebie.
-                                            alignLeft: !sectionColumn.modelData.atLeastOne
+                                            alignLeft: !sectionColumn.modelData.atLeastOne && !sectionColumn.modelData.sideBySide
                                             width: alignLeft ? sectionColumn.width : implicitWidth
                                             onActivated: dialog.toggle(sectionColumn.modelData, modelData.key)
                                             onActiveFocusChanged: if (activeFocus) dialog.reveal(this)

@@ -22,6 +22,13 @@ FocusScope {
                                   {key: "program", label: "Programy i narzędzia"}, {key: "pirate", label: "Wersje pirackie i hacki"},
                                   {key: "unlicensed", label: "Gry bez licencji"}, {key: "bad_dump", label: "Uszkodzone kopie"}]
     readonly property var hiddenKinds: (AppState.settings.hide || "").split(",").filter(function (k) { return k !== "" })
+    property bool choosingLanguages: false
+    // Języki gracza (na koncie), pierwszy = główny.
+    readonly property var languages: (AppState.settings.languages || "").split(",").filter(function (l) { return l !== "" })
+    readonly property var commonLanguages: ["en", "pl", "de", "fr", "es", "it", "pt", "nl", "sv", "no", "da", "fi", "cs", "sk", "hu", "ro", "bg",
+                                            "hr", "uk", "ru", "tr", "el", "ja", "ko", "zh"]
+    readonly property var allLanguages: commonLanguages.concat(languages.filter(function (l) { return commonLanguages.indexOf(l) < 0 }))
+        .map(function (l) { return {key: l, label: languageName(l)} })
     property bool editingArt: false
     property int artStart: 0
 
@@ -46,6 +53,13 @@ FocusScope {
              help: folderHelp("Tu instalują się nowe gry GOG.")},
             {key: "dir.roms", label: "Folder ROM-ów", opens: !AppState.tv, value: AppState.settings.romsDir || "roms",
              help: folderHelp("Tu trafiają nowe ROM-y, każdy system we własnym podfolderze.")}]},
+        {key: "language", label: "Języki i wersje gier", items: [
+            {key: "languages", label: "Moje języki", opens: true,
+             value: languages.map(languageName).join(", "),
+             help: "Pierwszy jest główny: zaznacza się przy instalacji gier GOG i w nim są opisy, jeśli istnieją. Zapisane na koncie; zmiana wymaga połączenia z serwerem."},
+            choice("account.regions", "regions", "Wydania gier na konsole", [["USA,World,Europe,Japan", "Najpierw USA"],
+                   ["Europe,World,USA,Japan", "Najpierw Europa"], ["Japan,World,USA,Europe", "Najpierw Japonia"]],
+                   "Które wydanie gry jest domyślne, gdy jest ich kilka. Dotyczy też gier już zainstalowanych bez własnego wyboru wersji. Zmiana wymaga połączenia z serwerem.")]},
         {key: "art", label: "Źródła grafik", items: AppState.artSources.map(function (s, i) {
             return {key: "art", start: i, label: s.label, opens: true, value: s.ready ? "klucz zapisany" : "brak klucza", help: s.about} })},
         {key: "updates", label: "Aktualizacje", items: [
@@ -60,6 +74,7 @@ FocusScope {
         {key: "exit", label: "Wyjdź z EmuStart", items: []}
     ]
 
+    function languageName(l) { return Qt.locale(l).nativeLanguageName || l }
     function choice(key, field, label, values, help) {
         var i = Math.max(0, values.findIndex(function (v) { return v[0] === AppState.settings[field] }))
         return {key: key, label: label, cycles: true, values: values, index: i, value: values[i][1], help: help}
@@ -71,6 +86,7 @@ FocusScope {
         if (o.values) cycle(o, 1)
         else if (o.key === "systems") choosingSystems = true
         else if (o.key === "kinds") choosingKinds = true
+        else if (o.key === "languages") choosingLanguages = true
         else if (o.key === "art") { artStart = o.start; editingArt = true }
         else if (o.key === "check") AppState.checkUpdatesNow()
         else if (o.key === "reconnect") reconnect()
@@ -97,6 +113,7 @@ FocusScope {
     onEditingArtChanged: if (!editingArt) forceActiveFocus()
     onChoosingSystemsChanged: if (!choosingSystems) forceActiveFocus()
     onChoosingKindsChanged: if (!choosingKinds) forceActiveFocus()
+    onChoosingLanguagesChanged: if (!choosingLanguages) forceActiveFocus()
     Component.onCompleted: forceActiveFocus()
 
     Keys.onPressed: (event) => {
@@ -244,6 +261,26 @@ FocusScope {
             confirmText: "ZAPISZ"
             onConfirmed: (chosen) => page.saveSystems(chosen.systems || [])
             onCanceled: page.choosingSystems = false
+        }
+        onLoaded: Qt.callLater(function () { if (item) item.focusStart() })
+    }
+    Loader {
+        anchors.fill: parent
+        active: page.choosingLanguages
+        sourceComponent: OptionsDialog {
+            objectName: "languagesDialog"
+            size: page.size
+            title: "Moje języki"
+            sections: [{id: "main", title: "Główny język", atLeastOne: true, single: true, items: page.allLanguages},
+                       {id: "known", title: "Znam także", sideBySide: true, items: page.allLanguages}]
+            chosen: ({main: page.languages.slice(0, 1), known: page.languages.slice(1)})
+            confirmText: "ZAPISZ"
+            onConfirmed: (chosen) => {
+                var first = (chosen.main || [])[0]
+                if (first) AppState.setSetting("account.languages", [first].concat((chosen.known || []).filter(function (l) { return l !== first })).join(","))
+                page.choosingLanguages = false
+            }
+            onCanceled: page.choosingLanguages = false
         }
         onLoaded: Qt.callLater(function () { if (item) item.focusStart() })
     }

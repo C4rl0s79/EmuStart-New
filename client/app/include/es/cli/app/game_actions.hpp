@@ -74,6 +74,8 @@ public:
           finalizer_(&finalizer),
           provisioner_(&provisioner) {}
 
+    // Języki gracza od najważniejszego (7-15): domyślny język instalacji.
+    void set_languages(std::vector<std::string> languages) { languages_ = std::move(languages); }
     [[nodiscard]] ClientResult<GameView> view(const std::string& game_id);
     // Gra GOG: najpierw zależności (`gogr:*` do `redist/<id>`, tylko pliki), po plikach gry finalizacja
     // (ADR 0010). Odmowa UAC nie jest błędem: gra działa, wpisy HKLM czekają na ponowienie.
@@ -144,11 +146,13 @@ private:
     GogFinalizer* finalizer_;
     RuntimeProvisioner* provisioner_;
     std::function<std::shared_ptr<void>()> elevation_;
+    std::vector<std::string> languages_;
 };
 
-// Wybór domyślny: angielski, bez niego pierwszy język z indeksu; wszystkie DLC (decyzja użytkownika
-// 2026-12-14).
-[[nodiscard]] manifest::Selection default_selection(const manifest::EsIndex& index);
+// Wybór domyślny: najważniejszy język gracza (`player`), bez trafienia angielski, bez niego pierwszy z
+// indeksu; wszystkie DLC (decyzja użytkownika 2026-12-14).
+[[nodiscard]] manifest::Selection default_selection(const manifest::EsIndex& index,
+                                                    const std::vector<std::string>& player = {});
 // Wybór gracza: tylko języki z indeksu, w jego kolejności (pierwszy = główny); bez trafień = domyślny.
 // `dlcs`: tylko DLC z indeksu; nullopt = wszystkie.
 [[nodiscard]] manifest::Selection chosen_selection(
@@ -157,7 +161,8 @@ private:
 // DLC indeksu (product_id jednostek innych niż gra) z nazwami z `release.source.dlc_names`, po nazwie.
 [[nodiscard]] std::vector<DlcView> index_dlcs(const manifest::EsIndex& index);
 // Języki indeksu do pokazania graczowi: domyślny pierwszy, reszta alfabetycznie.
-[[nodiscard]] std::vector<std::string> index_languages(const manifest::EsIndex& index);
+[[nodiscard]] std::vector<std::string> index_languages(const manifest::EsIndex& index,
+                                                       const std::vector<std::string>& player = {});
 // `release.source.single_language` (5c-16): języki gry się wykluczają.
 [[nodiscard]] bool single_language(const manifest::EsIndex& index);
 

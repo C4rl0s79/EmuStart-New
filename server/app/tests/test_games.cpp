@@ -85,7 +85,9 @@ TEST_CASE("Opisy: kolejnosc zrodel, jezyk z listy serwera, wybor administratora"
     REQUIRE(g.service.save_description(game.id, api::DescriptionSource::steam, "en", "steam en").has_value());
     CHECK(g.text_of(game.id) == "steam en");
     REQUIRE(g.service.save_description(game.id, api::DescriptionSource::steam, "pl", "steam pl").has_value());
-    CHECK(g.text_of(game.id) == "steam pl");
+    CHECK(g.text_of(game.id) == "steam en");
+    CHECK(g.service.details(game.id, {"pl-PL", "en"}).value()->description->lang == "pl");
+    CHECK(g.service.details(game.id, {"cs"}).value()->description->lang == "en");  // nieznany: angielski
     REQUIRE(g.service.save_description(game.id, api::DescriptionSource::manual, "de", "manual").has_value());
     CHECK(g.text_of(game.id) == "manual");
     REQUIRE(g.store.set_description_choice(game.id, api::DescriptionSource::igdb).has_value());

@@ -188,6 +188,8 @@ TEST_CASE("GameActions: domyslny wybor jezyka bez pytania uzytkownika", "[fast][
                    mf::IndexUnit{.key = "b", .languages = {"pl"}},
                    mf::IndexUnit{.key = "e", .languages = {"en"}}};
     CHECK(app::index_languages(index) == std::vector<std::string>{"en", "de", "pl"});
+    CHECK(app::index_languages(index, {"pl-PL", "en"}) == std::vector<std::string>{"pl", "de", "en"});
+    CHECK(app::default_selection(index, {"cs"}).primary_language == "en");  // brak języka gracza: angielski
     const auto pl = app::chosen_selection(index, {"pl", "xx", "de", "pl"});
     CHECK(pl.languages == std::vector<std::string>{"pl", "de"});
     CHECK(pl.primary_language == "pl");

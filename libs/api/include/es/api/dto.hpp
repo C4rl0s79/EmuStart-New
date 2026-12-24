@@ -274,6 +274,17 @@ struct MediaRef {
     friend bool operator==(const MediaRef&, const MediaRef&) = default;
 };
 
+// `/me/preferences`: kolejność regionów i języki gracza (7-15).
+struct AccountPreferences {
+    std::vector<std::string> rom_regions{"USA", "World", "Europe", "Japan"};  // ≤ 16
+    std::vector<std::string> rom_languages{"en"};                             // ≤ 16, pierwszy = główny
+    bool prefer_translation = false;
+    bool show_hidden_variants = false;
+    bool saved = false;  // tylko odpowiedź: false = konto nic nie zapisało, to wartości startowe
+
+    friend bool operator==(const AccountPreferences&, const AccountPreferences&) = default;
+};
+
 inline constexpr std::size_t kMaxGameVariants = 512;
 
 // Wersja gry z ROM-ów (ADR 0021), pakiet `rom:<id>`.
@@ -1175,8 +1186,10 @@ struct Problem {
 [[nodiscard]] std::string to_json(const GameSeriesReport& v);
 [[nodiscard]] ParseResult<CollectionPage> parse_collection_page(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<CollectionReport> parse_collection_report(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<AccountPreferences> parse_account_preferences(std::string_view body) noexcept;
 [[nodiscard]] std::string to_json(const CollectionPage& v);
 [[nodiscard]] std::string to_json(const CollectionReport& v);
+[[nodiscard]] std::string to_json(const AccountPreferences& v);
 [[nodiscard]] ParseResult<ArtChoicePage> parse_art_choice_page(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<ArtChoiceReport> parse_art_choice_report(std::string_view body) noexcept;
 [[nodiscard]] std::string to_json(const ArtChoicePage& v);

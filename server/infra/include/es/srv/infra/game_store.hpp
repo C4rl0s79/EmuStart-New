@@ -47,6 +47,8 @@ public:
 
     [[nodiscard]] DbResult<void> save_description(domain::Id game_id, const DescriptionRow& row);
     [[nodiscard]] DbResult<std::vector<DescriptionRow>> descriptions(domain::Id game_id);
+    // Języki wszystkich kont (`user_prefs`), bez powtórzeń.
+    [[nodiscard]] DbResult<std::vector<std::string>> account_languages();
     // `nullopt` = wybór automatyczny.
     [[nodiscard]] DbResult<void> set_description_choice(domain::Id game_id,
                                                         std::optional<api::DescriptionSource> source);

@@ -36,6 +36,7 @@ ani modeli sprzętu z jednej instalacji. Zostały założenia w wartościach dom
   się przełożyć na język, pytania nie ma. Pytanie tylko z połączeniem z serwerem. Wartość startowa serwera i opisów to angielski (było
   pl, en); klient przy pierwszym połączeniu konta zapisuje języki z Windows. Opisy GOG: angielski i języki kont spośród pl, de, fr, ru,
   zh, bo tylko te GOG naprawdę tłumaczy (sprawdzone 2026-12-24); nowy język w ustawieniach = opisy pobrane przy następnym sprawdzeniu.
+  Naprawa po drodze: „WZNÓW INSTALACJĘ” zachowuje języki i DLC wybrane na początku (dotąd wracał wybór domyślny).
   Skutek uboczny: zmiana języków albo kolejności regionów zmienia domyślną wersję także gier już zainstalowanych, bez wyboru na koncie.
 - (2) Pierwsze uruchomienie serwera: wybór adresu sieciowego i portu w panelu. Dziś nasłuch `127.0.0.1:8443`, zmiana tylko w pliku.
 - (3) Pady: plan 6b-22; do tego podpowiedzi z nazwami przycisków podłączonego pada (Xbox, PlayStation, Nintendo).

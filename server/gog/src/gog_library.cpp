@@ -112,10 +112,28 @@ infra::DbResult<domain::Id> GogLibrary::ensure_game(const std::string& pid, cons
     return saved->id;
 }
 
+GogResult<std::vector<std::pair<std::string_view, std::string_view>>> GogLibrary::description_locales() {
+    const auto accounts = store_.account_languages();
+    if (!accounts) {
+        return std::unexpected(api::ErrorCode::internal);
+    }
+    std::vector<std::pair<std::string_view, std::string_view>> out;
+    for (const auto& l : kDescriptionLocales) {
+        if (l.second == "en" || std::ranges::any_of(*accounts, [&](const std::string& a) {
+                return std::string_view(a).substr(0, a.find('-')) == l.second;
+            })) {
+            out.push_back(l);
+        }
+    }
+    return out;
+}
+
 GogResult<void> GogLibrary::refresh(const std::string& pid, domain::Id game_id) {
-    constexpr std::array<std::pair<std::string_view, std::string_view>, 2> kLangs{
-        {{"en-US", "en"}, {"pl-PL", "pl"}}};
-    for (const auto& [locale, lang] : kLangs) {
+    const auto locales = description_locales();
+    if (!locales) {
+        return std::unexpected(locales.error());
+    }
+    for (const auto& [locale, lang] : *locales) {
         const FullFetch fetch = [&](const std::string& id) -> GogResult<std::optional<std::string>> {
             auto d = api_->description(id, locale);
             if (!d) {
@@ -291,8 +309,16 @@ GogResult<void> GogLibrary::refresh_if_stale(const std::string& pid) {
         return std::unexpected(api::ErrorCode::internal);
     }
     const std::int64_t now = now_();
-    const bool fresh = std::ranges::any_of(*rows, [&](const infra::DescriptionRow& r) {
-        return r.source == api::DescriptionSource::gog && r.checked_at && now - *r.checked_at < kRecheckMs;
+    const auto locales = description_locales();
+    if (!locales) {
+        return std::unexpected(locales.error());
+    }
+    // Świeża, gdy ma niedawny opis w każdym potrzebnym języku (nowy język konta = pobranie teraz).
+    const bool fresh = std::ranges::all_of(*locales, [&](const auto& l) {
+        return std::ranges::any_of(*rows, [&](const infra::DescriptionRow& r) {
+            return r.source == api::DescriptionSource::gog && r.lang == l.second && r.checked_at &&
+                   now - *r.checked_at < kRecheckMs;
+        });
     });
     // shortcut: gra, dla której GOG nie podaje logo (ani w v2, ani w produkcie), jest odświeżana przy każdym
     // `gog_check`; znacznik „sprawdzono” w `gog_media`, gdy takich gier okaże się dużo.

@@ -347,43 +347,6 @@ std::optional<std::pair<std::uint64_t, std::uint64_t>> byte_range(std::string_vi
     return std::pair{*first, std::min(*last, size - 1)};
 }
 
-bool valid_region_name(std::string_view s) noexcept {
-    if (s.size() < 2 || s.size() > 32) {
-        return false;
-    }
-    const auto alpha = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); };
-    if (!alpha(s.front())) {
-        return false;
-    }
-    return std::ranges::all_of(s.substr(1), [&](char c) { return alpha(c) || c == ' '; });
-}
-
-template <class Check>
-bool read_pref_array(const boost::json::object& obj, std::string_view key, Check&& check,
-                     std::vector<std::string>& out) {
-    const auto* v = obj.if_contains(key);
-    if (v == nullptr || !v->is_array()) {
-        return false;
-    }
-    const auto& arr = v->as_array();
-    if (arr.size() > 16) {
-        return false;
-    }
-    out.clear();
-    out.reserve(arr.size());
-    for (const auto& el : arr) {
-        if (!el.is_string()) {
-            return false;
-        }
-        const std::string_view sv = el.as_string();
-        if (!check(sv)) {
-            return false;
-        }
-        out.emplace_back(sv);
-    }
-    return true;
-}
-
 Response runtime_response(db::Database& db, std::int64_t user, std::int64_t game, std::string_view key,
                           std::optional<std::int64_t> variant) {
     auto rt = emu::resolve_game_runtime(db, user, game, variant);
@@ -425,24 +388,6 @@ std::optional<Response> rom_not_ready(const Dispatcher::RomPackageState& state_o
     res.set(bhttp::field::retry_after, "2");
     res.set(bhttp::field::cache_control, "no-store");
     return res;
-}
-
-std::string prefs_json(const emu::UserEmuPrefs& prefs) {
-    boost::json::array regions;
-    for (const auto& r : prefs.rom_regions) {
-        regions.push_back(boost::json::string(r));
-    }
-    boost::json::array langs;
-    for (const auto& l : prefs.rom_languages) {
-        langs.push_back(boost::json::string(l));
-    }
-    boost::json::object j{
-        {"rom_regions", std::move(regions)},
-        {"rom_languages", std::move(langs)},
-        {"prefer_translation", prefs.prefer_translation},
-        {"show_hidden_variants", prefs.show_hidden_variants},
-    };
-    return boost::json::serialize(j);
 }
 
 std::expected<std::optional<std::int64_t>, Response> parse_variant_query(std::string_view query) {
@@ -695,7 +640,15 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
             if (!key || !api::valid_game_key(*key)) {
                 return problem(ErrorCode::validation_failed, "id");
             }
-            auto details = games_->details(*key);
+            std::vector<std::string> languages;
+            if (emu_db_ != nullptr) {
+                auto prefs = emu::get_user_emu_prefs(*emu_db_, principal->user.id);
+                if (!prefs) {
+                    return problem(ErrorCode::internal, prefs.error());
+                }
+                languages = std::move(prefs->rom_languages);
+            }
+            auto details = games_->details(*key, languages);
             if (!details) {
                 return problem(details.error());
             }
@@ -1088,46 +1041,22 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
             if (!prefs) {
                 return problem(ErrorCode::internal, prefs.error());
             }
-            return json_response(bhttp::status::ok, prefs_json(*prefs));
+            return json_response(bhttp::status::ok, api::to_json(*prefs));
         }
         case api::RouteId::putMyPreferences: {
             if (emu_db_ == nullptr) {
                 return problem(ErrorCode::not_found, "moduł emulacji nieaktywny");
             }
-            boost::system::error_code ec;
-            const auto parsed = boost::json::parse(req.body(), ec);
-            if (ec) {
-                return problem(ErrorCode::bad_request, "zły JSON");
+            auto prefs = api::parse_account_preferences(req.body());
+            if (!prefs) {
+                return problem(prefs.error());
             }
-            if (!parsed.is_object()) {
-                return problem(ErrorCode::validation_failed, "body");
-            }
-            const auto& obj = parsed.as_object();
-            if (obj.size() != 4) {
-                return problem(ErrorCode::validation_failed, "body");
-            }
-            emu::UserEmuPrefs next_prefs;
-            if (!read_pref_array(obj, "rom_regions", valid_region_name, next_prefs.rom_regions)) {
-                return problem(ErrorCode::validation_failed, "rom_regions");
-            }
-            if (!read_pref_array(obj, "rom_languages", api::is_language_tag, next_prefs.rom_languages)) {
-                return problem(ErrorCode::validation_failed, "rom_languages");
-            }
-            const auto* pref_tr = obj.if_contains("prefer_translation");
-            if (pref_tr == nullptr || !pref_tr->is_bool()) {
-                return problem(ErrorCode::validation_failed, "prefer_translation");
-            }
-            next_prefs.prefer_translation = pref_tr->as_bool();
-            const auto* show_hid = obj.if_contains("show_hidden_variants");
-            if (show_hid == nullptr || !show_hid->is_bool()) {
-                return problem(ErrorCode::validation_failed, "show_hidden_variants");
-            }
-            next_prefs.show_hidden_variants = show_hid->as_bool();
-            const auto res = emu::put_user_emu_prefs(*emu_db_, principal->user.id, next_prefs);
+            const auto res = emu::put_user_emu_prefs(*emu_db_, principal->user.id, *prefs);
             if (!res) {
                 return problem(ErrorCode::internal, res.error());
             }
-            return json_response(bhttp::status::ok, prefs_json(next_prefs));
+            prefs->saved = true;
+            return json_response(bhttp::status::ok, api::to_json(*prefs));
         }
         default:
             // Trasy kolejnych ścieżek (biblioteka, pakiety, media...) jeszcze nie istnieją.

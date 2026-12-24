@@ -3,6 +3,7 @@
 es_add_library(es_cli_app
   ALIAS es::cli_app
   SOURCES
+    src/account_prefs.cpp
     src/art_provider.cpp
     src/art_sources.cpp
     src/art_sync.cpp
@@ -47,6 +48,7 @@ es_add_library(es_cli_app
     es::net
     es::storage
   TEST_SOURCES
+    tests/test_account_prefs.cpp
     tests/test_admin_events.cpp
     tests/test_art_provider.cpp
     tests/test_art_sources.cpp

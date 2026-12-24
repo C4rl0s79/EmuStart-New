@@ -481,6 +481,33 @@ Item {
                                      versions: [v.versions[0]]}, false), "version"))
         }
 
+        function test_translation_asked_once_then_game_starts() {
+            var v = {gameId: "gog:5", package: "rom:7", state: "installed", description: "", version: "(Japan)", versionChoice: "",
+                     versions: [{key: "7", label: "(Japan)"}, {key: "8", label: "(Japan) [T-En]"}],
+                     translation: {original: {key: "7", label: "(Japan)", lang: "ja"}, translated: {key: "8", label: "(Japan) [T-En]", lang: "en"}}}
+            var page = details(v, false)
+            findChild(page, "play").forceActiveFocus()
+            keyClick(Qt.Key_Return)
+            tryVerify(function () { var m = findChild(page, "translationMenu"); return m && m.activeFocus })
+            if (Samples.shotDir() !== "") { wait(300); grabImage(host).save(Samples.shotDir() + "/gra_tlumaczenie.png") }
+            keyClick(Qt.Key_Escape)  // cofnięcie: nic się nie dzieje, przycisk znów ma fokus
+            tryVerify(function () { return findChild(page, "play").activeFocus })
+            keyClick(Qt.Key_Return)
+            tryVerify(function () { var m = findChild(page, "translationMenu"); return m && m.activeFocus })
+            spy.target = page; spy.signalName = "chooseVersion"; spy.clear()
+            keyClick(Qt.Key_Return)
+            compare(spy.count, 1)
+            compare(spy.signalArguments[0][0], "8")
+            // Tłumaczenia nie ma na dysku: po wyborze rusza instalacja, już bez pytania.
+            spy.signalName = "install"; spy.clear()
+            page.view = {gameId: "gog:5", package: "rom:8", state: "none", description: "", version: "(Japan) [T-En]", versionChoice: "8",
+                         versions: v.versions}
+            tryCompare(spy, "count", 1)
+            page.view = Object.assign({}, page.view)  // kolejne odświeżenie niczego nie uruchamia
+            wait(50)
+            compare(spy.count, 1)
+        }
+
         function test_emulator_picked_for_game_and_system() {
             var v = {gameId: "gog:5", package: "rom:7", state: "none", description: "", emulated: true, emulator: "PCSX2",
                      emulatorKey: "pcsx2||stable", emulatorSource: "system",

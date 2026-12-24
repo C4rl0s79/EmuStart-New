@@ -395,6 +395,7 @@ std::expected<UserEmuPrefs, std::string> get_user_emu_prefs(db::Database& db, st
         prefs.rom_languages = parse_str_array(st->column_text(1), prefs.rom_languages);
         prefs.prefer_translation = st->column_int(2) != 0;
         prefs.show_hidden_variants = st->column_int(3) != 0;
+        prefs.saved = true;
     }
     return prefs;
 }

@@ -392,7 +392,9 @@ void AppState::setSetting(const QString& key, const QString& value) {
             {QStringLiteral("library.show"), QStringLiteral("show")},
             {QStringLiteral("library.hidden"), QStringLiteral("hidden")},
             {QStringLiteral("library.hide"), QStringLiteral("hide")},
-            {QStringLiteral("library.sort"), QStringLiteral("sort")}};
+            {QStringLiteral("library.sort"), QStringLiteral("sort")},
+            {QStringLiteral("account.languages"), QStringLiteral("languages")},
+            {QStringLiteral("account.regions"), QStringLiteral("regions")}};
         QVariantMap m = settings_;
         m.insert(kNames.value(key, key), value);
         setSettings(m);

@@ -61,7 +61,7 @@ std::optional<std::string> html_of(const json::value* v) {
 }
 
 bool known_locale(std::string_view locale) noexcept {
-    return locale == "en-US" || locale == "pl-PL";
+    return std::ranges::any_of(kDescriptionLocales, [&](const auto& l) { return l.first == locale; });
 }
 
 // „2023-05-15T13:12:47+0000” → ms od epoki. shortcut: przesunięcie strefy pomijane (GOG podaje +0000),
