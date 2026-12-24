@@ -5,6 +5,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-28 — płynne okno przy wielu animacjach (zgłoszenie użytkownika 2026-12-24)
+
+Objaw: przy kilkunastu animowanych plakatach naraz okno odświeża się raz na sekundę i przestaje reagować.
+Przyczyna: `AnimatedImage` z Qt dekoduje klatki w wątku okna. Pomiar na 65 animacjach z dysku (próba 14): klatka 480×720 to 2–4,5 ms,
+co 33–65 ms, czyli 3–13% rdzenia na jedną grafikę; dziennik pokazał zacięcia okna po 550–880 ms, jedno po drugim.
+
+Zakres systemowy: wspólny odtwarzacz dla wszystkich miejsc z `AnimatedImage` (kafelki i podgląd w wyborze grafik, okładki na pulpicie i w
+karuzeli TV, karta gry, tła), a nie sam ekran wyboru grafik.
+
+- Nowy element `MotionView` (C++): klatki dekodowane w puli wątków w tle o niskim priorytecie (połowa rdzeni, najwyżej 8), okno tylko
+  podmienia gotowy obraz. Dla jednej grafiki czeka najwyżej jedna klatka, więc pamięć nie rośnie.
+- Gdy procesor nie nadąża, zwalniają animacje, a nie okno. Klatki nie są nadrabiane.
+- Stoją: przy przewijaniu, poza ekranem, niewidoczne, w trakcie gry i w nieaktywnym oknie. Kafelki i podgląd w wyborze grafik dotąd nie
+  stawały w trakcie gry i w nieaktywnym oknie.
+- Sprawdzenie: test, że okno odpowiada przy wielu animacjach, i pomiar przed oraz po na prawdziwych plikach.
+- Nie obejmuje: dekodowania na karcie graficznej (karty nie dekodują WebP) i zmiany formatu przygotowanych plików.
+
 ### Plan: 7-27 — podgrupy wewnątrz serii
 
 Zgłoszenie i akceptacja użytkownika 2026-12-24. Węższa seria albo świat, które gra ma obok swojej serii, były
