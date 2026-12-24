@@ -328,4 +328,19 @@ TEST_CASE("8-11: wydania jednej gry pod roznymi tytulami", "[fast][server][emu]"
     REQUIRE(f.db.execute("UPDATE games SET deleted = 1 WHERE id = 12").has_value());
     REQUIRE(group_releases(f.db, library));
     CHECK(mains().empty());
+
+    // Setki gier pod jednym numerem to uszkodzone dane: nic się nie łączy.
+    REQUIRE(f.db.execute("WITH RECURSIVE n(i) AS (SELECT 100 UNION ALL SELECT i + 1 FROM n WHERE i < 164) "
+                         "INSERT INTO games(id, source, system_id, title, sort_title, rev, updated_at, "
+                         "launchbox_id) SELECT i, 'emu', 'snes', 'Gra', 'gra', 1, 1, 77 FROM n")
+                .has_value());
+    REQUIRE(
+        f.db.execute("INSERT INTO rom_variants(id, game_id, system_id, name) SELECT id, id, 'snes', 'Gra' "
+                     "FROM games WHERE launchbox_id = 77")
+            .has_value());
+    REQUIRE(group_releases(f.db, library));
+    CHECK(mains().empty());
+    REQUIRE(f.db.execute("UPDATE games SET deleted = 1 WHERE id = 164").has_value());
+    REQUIRE(group_releases(f.db, library));
+    CHECK(f.one("SELECT count(*) FROM games WHERE main_id = 100") == "63");
 }

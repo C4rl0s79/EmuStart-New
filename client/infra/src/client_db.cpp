@@ -477,6 +477,26 @@ db::DbResult<bool> LibraryCache::releases_current(std::int64_t rev) {
     return *text == std::to_string(rev);
 }
 
+db::DbResult<bool> LibraryCache::has_release(const std::vector<api::LibraryItem>& items) {
+    auto s = db_->prepare("SELECT 1 FROM releases WHERE game_id = ?1");
+    if (!s) {
+        return std::unexpected(std::move(s.error()));
+    }
+    for (const api::LibraryItem& g : items) {
+        if (!s->reset() || !s->bind_text(1, g.id)) {
+            return std::unexpected(db::DbError{db::DbErrc::misuse, 0, "odczyt wydań"});
+        }
+        auto row = s->step();
+        if (!row) {
+            return std::unexpected(std::move(row.error()));
+        }
+        if (*row) {
+            return true;
+        }
+    }
+    return false;
+}
+
 db::DbResult<std::map<std::string, std::string>> LibraryCache::release_titles() {
     auto s = db_->prepare("SELECT main_id, group_concat(title, char(10)) FROM releases GROUP BY main_id");
     if (!s) {

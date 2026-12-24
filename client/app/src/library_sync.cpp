@@ -89,7 +89,7 @@ void LibrarySync::refresh_releases(std::int64_t rev) {
             return;  // starszy serwer nie łączy wydań
         }
         auto page = api::parse_release_page(res->body());
-        if (!page || (page->more && page->rev <= since)) {
+        if (!page || (page->more && page->rev <= since) || all.size() > 1'000'000) {
             return;
         }
         since = page->rev;
@@ -139,8 +139,10 @@ ClientResult<std::int64_t> LibrarySync::on_delta(const api::LibraryDeltaEvent& d
     if (auto saved = cache_->apply(page, false); !saved) {
         return from_db(saved.error());
     }
-    if (!delta.deletes.empty()) {
-        refresh_releases(delta.rev);  // dołączone wydanie znika z listy, więc jest w `deletes`
+    // Dołączone wydanie znika z listy (`deletes`), odłączone na nią wraca.
+    const auto known = cache_->has_release(delta.upserts);
+    if (!delta.deletes.empty() || !known || *known) {
+        refresh_releases(delta.rev);
     }
     return delta.rev;
 }
