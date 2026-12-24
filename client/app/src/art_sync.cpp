@@ -14,6 +14,7 @@
 #include <cstring>
 #include <future>
 #include <iterator>
+#include <ranges>
 #include <span>
 #include <string_view>
 #include <thread>
@@ -32,6 +33,7 @@ constexpr std::int64_t kDay = 24LL * 3600 * 1000;
 constexpr std::int64_t kSearchAgain = 30 * kDay;  // brak wyniku wygasa: dostawcom przybywa grafik
 constexpr std::int64_t kDownloadAgain = kDay;
 constexpr std::size_t kPushEvery = 50;
+constexpr std::size_t kWaiting = 8;  // gier w pracy na jedno miejsce zapytania
 
 std::unexpected<ClientError> fail(ClientErrc code, std::string message) {
     return std::unexpected(ClientError{code, "grafiki dostawców: " + std::move(message)});
@@ -193,6 +195,7 @@ ClientResult<bool> ArtSync::begin() {
     files_done_ = files_blocked_ = false;
     look_for_files_ = true;
     off_.assign(options_.providers.size(), false);
+    free_at_.assign(options_.providers.size(), {});
     if (auto r = check_files(); !r) {
         return std::unexpected(std::move(r.error()));
     }
@@ -441,8 +444,14 @@ ClientResult<bool> ArtSync::ask(Job& job) {
             next_provider();
             continue;
         }
+        const auto now = std::chrono::steady_clock::now();
+        const bool wait = now < free_at_[job.provider];
         if (job.id) {
             if (job.kind < job.missing.size()) {
+                if (wait) {
+                    return true;
+                }
+                free_at_[job.provider] = now + p->interval;
                 job.page = std::async(std::launch::async, [p, id = *job.id, kind = job.missing[job.kind]] {
                     return p->art(id, {.kind = kind});
                 });
@@ -456,6 +465,9 @@ ClientResult<bool> ArtSync::ask(Job& job) {
         }
         if (job.missing.empty()) {
             return false;
+        }
+        if (wait) {
+            return true;
         }
         auto s = db_->prepare(
             "SELECT 1 FROM art_search WHERE target = ?1 AND provider = ?2 AND title = ?3 AND retry_at > ?4");
@@ -472,6 +484,7 @@ ClientResult<bool> ArtSync::ask(Job& job) {
             next_provider();
             continue;
         }
+        free_at_[job.provider] = now + p->interval;
         job.identified =
             std::async(std::launch::async, [p, game = job.game] { return identify_game(*p, game); });
         return true;
@@ -481,11 +494,13 @@ ClientResult<bool> ArtSync::ask(Job& job) {
 
 // Odpowiedź na zapytanie; następne wysyła `ask`.
 ClientResult<ArtSync::Progress> ArtSync::take(Job& job) {
-    // Limit: to samo zapytanie po przerwie. Odrzucony klucz albo awaria: reszta rundy bez tego dostawcy.
+    // Limit: to samo zapytanie po przerwie, inni dostawcy pracują dalej. Odrzucony klucz albo awaria: reszta
+    // rundy bez tego dostawcy.
     const auto stopped = [&](const ArtFail& f) -> ClientResult<Progress> {
         Progress out;
         if (f.why == ArtFail::Why::limited) {
-            out.wait = f.retry_after;
+            free_at_[job.provider] =
+                std::max(free_at_[job.provider], std::chrono::steady_clock::now() + f.retry_after);
         } else if (!off_[job.provider]) {
             off_[job.provider] = true;
             if (f.why == ArtFail::Why::rejected) {
@@ -560,11 +575,17 @@ ClientResult<ArtSync::Progress> ArtSync::next() {
             files_ = files_total_;
         }
     }
-    while (asking_.size() < options_.searches && at_ < queue_.size()) {
-        asking_.push_back(std::move(queue_[at_++]));
-    }
-    for (auto job = asking_.begin(); job != asking_.end();) {
-        if (!job->identified.valid() && !job->page.valid()) {
+    // Gry czekające na dostawcę nie zajmują miejsc zapytaniom; ich liczbę ogranicza `kWaiting`.
+    const auto busy = [](const Job& j) { return j.identified.valid() || j.page.valid(); };
+    auto running = static_cast<std::size_t>(std::ranges::count_if(asking_, busy));
+    for (auto job = asking_.begin(); running < options_.searches;) {
+        if (job == asking_.end()) {
+            if (at_ >= queue_.size() || asking_.size() >= options_.searches * kWaiting) {
+                break;
+            }
+            job = asking_.insert(job, std::move(queue_[at_++]));
+        }
+        if (!busy(*job)) {
             const auto more = ask(*job);
             if (!more) {
                 return std::unexpected(more.error());
@@ -576,6 +597,7 @@ ClientResult<ArtSync::Progress> ArtSync::next() {
                 }
                 continue;
             }
+            running += busy(*job) ? 1 : 0;
         }
         ++job;
     }
@@ -587,6 +609,16 @@ ClientResult<ArtSync::Progress> ArtSync::next() {
             return std::unexpected(std::move(r.error()));
         }
         return Progress{.done = true};
+    }
+
+    if (running == 0 && downloads_.empty()) {
+        const auto first = std::ranges::min(
+            asking_ | std::views::transform([&](const Job& j) { return free_at_[j.provider]; }));
+        const auto left = first - std::chrono::steady_clock::now();
+        if (left > std::chrono::seconds(1)) {
+            free_at_.assign(free_at_.size(), {});  // tę przerwę robi wywołujący
+            return Progress{.wait = std::chrono::ceil<std::chrono::seconds>(left)};
+        }
     }
 
     // Krótko: ten sam wątek obsługuje też polecenia gracza.
@@ -607,9 +639,7 @@ ClientResult<ArtSync::Progress> ArtSync::next() {
     }
     Progress out;
     for (auto job = asking_.begin(); job != asking_.end();) {
-        // Po odpowiedzi „za dużo zapytań” zbieramy też resztę: wysłane razem, więc przerwa jest wspólna.
-        const bool waiting = job->identified.valid() || job->page.valid();
-        if (!waiting || (out.wait.count() == 0 && !ready(job->identified) && !ready(job->page))) {
+        if (!ready(job->identified) && !ready(job->page)) {
             ++job;
             continue;
         }
@@ -620,9 +650,7 @@ ClientResult<ArtSync::Progress> ArtSync::next() {
         if (p->rejected) {
             out.rejected = p->rejected;
         }
-        const bool first = out.wait.count() == 0 && p->wait.count() > 0;
-        out.wait = std::max(out.wait, p->wait);
-        job = first ? asking_.begin() : std::next(job);
+        ++job;
     }
     return out;
 }

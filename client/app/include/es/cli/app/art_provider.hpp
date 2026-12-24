@@ -79,6 +79,7 @@ struct ArtAsk {
 
 struct ArtProviderClient {
     api::ArtProvider provider = api::ArtProvider::steamgriddb;
+    std::chrono::milliseconds interval{0};  // odstęp między zapytaniami o kolejne gry
     // Numer gry u dostawcy; nullopt = dostawca jej nie ma albo dopasowanie nie jest pewne.
     std::function<std::expected<std::optional<std::string>, ArtFail>(const ArtGame&)> identify;
     // Gry o podobnym tytule, do wyboru przez gracza.

@@ -24,6 +24,8 @@ struct SavedState {
 
 // Nazwa do porównań, w których wielkość liter się nie liczy (jak na Windows).
 [[nodiscard]] std::string folded_name(std::string_view name);
+// Czas zapisu pliku, UTC ms; 0 = nie da się odczytać.
+[[nodiscard]] std::int64_t file_time(const std::filesystem::path& file);
 
 // `<gra>.state<N>` (bez numeru = 0), `<seria> (<crc>).<NN>.p2s` i `<seria>_<N>.sav`.
 [[nodiscard]] std::optional<int> state_number(const std::string& name);

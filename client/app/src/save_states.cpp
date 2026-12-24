@@ -83,17 +83,6 @@ fs::path picture_of(fs::path state) {
     return state;
 }
 
-std::int64_t file_time(const fs::path& file) {
-    WIN32_FILE_ATTRIBUTE_DATA a{};
-    if (GetFileAttributesExW(file.c_str(), GetFileExInfoStandard, &a) == 0) {
-        return 0;
-    }
-    const auto ticks =
-        static_cast<std::int64_t>((static_cast<std::uint64_t>(a.ftLastWriteTime.dwHighDateTime) << 32U) |
-                                  a.ftLastWriteTime.dwLowDateTime);
-    return std::max<std::int64_t>(0, (ticks - 116'444'736'000'000'000) / 10'000);
-}
-
 std::set<std::string> used_names(const fs::path& dir) {
     std::set<std::string> out;
     std::error_code ec;
@@ -144,6 +133,17 @@ std::unexpected<ClientError> gone() {
 }
 
 }  // namespace
+
+std::int64_t file_time(const fs::path& file) {
+    WIN32_FILE_ATTRIBUTE_DATA a{};
+    if (GetFileAttributesExW(file.c_str(), GetFileExInfoStandard, &a) == 0) {
+        return 0;
+    }
+    const auto ticks =
+        static_cast<std::int64_t>((static_cast<std::uint64_t>(a.ftLastWriteTime.dwHighDateTime) << 32U) |
+                                  a.ftLastWriteTime.dwLowDateTime);
+    return std::max<std::int64_t>(0, (ticks - 116'444'736'000'000'000) / 10'000);
+}
 
 std::string folded_name(std::string_view name) {
     std::wstring w = common::path_of(std::string(name)).wstring();

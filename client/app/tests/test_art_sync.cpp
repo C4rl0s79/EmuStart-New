@@ -35,6 +35,7 @@ struct Rig {
     bool with_logo = false;
     unsigned file_status = 200;
     std::optional<app::ArtFail> fail;
+    bool second_provider = false;  // zna obie gry, nie zna limitów
 
     Rig() {
         es::db::Database sdb = open_server_db(f);
@@ -78,6 +79,15 @@ struct Rig {
                            ? app::ArtPage{}
                            : app::ArtPage{{{.ref = std::string(api::to_string(k)) + ".png"}}, false};
             };
+            if (second_provider) {
+                app::ArtProviderClient other = p;
+                other.provider = api::ArtProvider::libretro;
+                other.identify = [this](const app::ArtGame&) {
+                    ++identified;
+                    return std::expected<std::optional<std::string>, app::ArtFail>(std::nullopt);
+                };
+                o.providers.push_back(std::move(other));
+            }
             o.providers.push_back(std::move(p));
         }
         o.download = [this](const net::PublicRequest& q) -> net::NetResult<net::Response> {
@@ -236,6 +246,21 @@ TEST_CASE("7-35: gry szukane rownolegle, limit wspolny dla zapytan w toku", "[fa
     CHECK(sync.position() == sync.total());
     CHECK(r.files == 2);
     CHECK(app::ArtSync::pictures(db, api::MediaKind::cover).value().size() == 1);
+}
+
+TEST_CASE("7-36: limit jednego serwisu nie zatrzymuje drugiego", "[fast][client][media]") {
+    Rig r;
+    auto db = r.client("a.sqlite");
+    r.second_provider = true;
+    r.fail = app::ArtFail{app::ArtFail::Why::limited, std::chrono::seconds(90)};
+    auto sync = r.sync(db);
+    REQUIRE(sync.begin().value());
+    CHECK(drain(sync).wait == std::chrono::seconds(90));
+    CHECK(r.identified == 3);  // drugi serwis sprawdził obie gry, zanim wszystko stanęło
+    CHECK(db.query_text("SELECT count(*) FROM art_search").value() == "2");
+    r.fail.reset();
+    CHECK(drain(sync).done);
+    CHECK(sync.position() == sync.total());
 }
 
 TEST_CASE("7-5: reczny wybor wygrywa z automatycznym", "[fast][client][media]") {

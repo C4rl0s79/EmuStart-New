@@ -50,7 +50,7 @@ public:
     struct Progress {
         bool done = false;
         std::optional<api::ArtProvider> rejected;  // dostawca odrzucił klucz; praca idzie dalej bez niego
-        std::chrono::seconds wait{0};              // limit dostawcy: następny krok dopiero po tym czasie
+        std::chrono::seconds wait{0};  // wszyscy potrzebni dostawcy czekają: następny krok po tym czasie
     };
     // Zbiera gotowe odpowiedzi i wysyła następne zapytania; czeka najwyżej ułamek sekundy.
     [[nodiscard]] ClientResult<Progress> next();
@@ -113,7 +113,8 @@ private:
     [[nodiscard]] File fetch(const std::string& kind, const std::string& provider,
                              const std::string& ref) const;
     [[nodiscard]] ClientResult<void> save_file(const Download& d, const File& file);
-    [[nodiscard]] ClientResult<bool> ask(Job& job);  // false = gra skończona
+    [[nodiscard]] ClientResult<bool> ask(
+        Job& job);  // false = gra skończona; bez zapytania = czeka na dostawcę
     [[nodiscard]] ClientResult<Progress> take(Job& job);
     [[nodiscard]] bool answered() const;
     [[nodiscard]] ClientResult<void> mark_searched(const Job& job, std::int64_t again);
@@ -133,7 +134,8 @@ private:
     bool files_blocked_ = false;
     bool look_for_files_ = true;  // od ostatniego sprawdzenia coś się zmieniło
     std::size_t finished_ = 0;
-    std::vector<bool> off_;  // dostawcy wyłączeni do końca rundy
+    std::vector<bool> off_;                                       // dostawcy wyłączeni do końca rundy
+    std::vector<std::chrono::steady_clock::time_point> free_at_;  // dostawca przyjmie następne zapytanie
     // Na końcu: niszczone pierwsze, a zapytania w toku korzystają z `options_`.
     std::list<Job> asking_;
     std::list<Download> downloads_;
