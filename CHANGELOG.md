@@ -21,7 +21,8 @@ Pomiar, gdzie giną gry (23 100 sprawdzonych): 26% nierozpoznanych w IGDB, 30% r
   1. ten sam tytuł na innym systemie (trafność 99,1%),
   2. ten sam początek tytułu co co najmniej dwie różne gry ze wspólną serią (98,0%),
   3. początek tytułu równy nazwie znanej serii (92,9%).
-  Trafność zmierzona na grach o znanej serii. Razem 96,5%, serię zyskuje 1 449 gier.
+  Trafność zmierzona na grach o znanej serii. Razem 96,5%.
+  Wynik na całej bibliotece: w seriach widać 11 501 gier zamiast 9 068, w tym 408 automatów zamiast 285.
 - Reguły liczy klient przy budowaniu listy. Wynik nie trafia do bazy ani na serwer; wybór gracza ma pierwszeństwo.
 - Bez list tytułów w kodzie.
 - Bez zmian: rozpoznawanie kolekcji, ręczne serie, zasada „jeden tytuł na kilku platformach to nie seria”.
