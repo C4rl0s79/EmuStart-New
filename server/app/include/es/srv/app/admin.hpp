@@ -112,6 +112,9 @@ public:
                                                                     std::string_view actor);
     [[nodiscard]] AdminResult<void> delete_library_root(Id root_id, std::string_view actor);
 
+    // Wpis `server.listen` po zmianie adresu serwera w panelu (sam nasłuch przełącza `Server`).
+    [[nodiscard]] AdminResult<void> listen_changed(std::string_view actor);
+
     // Folder extras GOG (5b-5): ta sama kontrola co korzeń biblioteki; nie w katalogu danych serwera ani w
     // korzeniu biblioteki (i odwrotnie). `path` = null → extras nie są pobierane.
     [[nodiscard]] AdminResult<api::GogExtrasFolder> gog_extras_folder();

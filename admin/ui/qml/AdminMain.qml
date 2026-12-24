@@ -335,6 +335,16 @@ Window {
                 font.pixelSize: 15
                 textFormat: TextEdit.PlainText
             }
+            Text {
+                objectName: "newCodeLocalOnly"
+                visible: AdminState.listen.localOnly === true
+                width: parent.width
+                wrapMode: Text.WordWrap
+                textFormat: Text.PlainText
+                color: Theme.text
+                font.family: Theme.bodyFont; font.pixelSize: 15
+                text: "Serwer działa tylko na tym komputerze, więc inne urządzenie się nie połączy. Zmień adres w Ustawieniach i utwórz nowy kod."
+            }
             TextEdit {  // niewidoczny nośnik schowka: QML nie ma innego dostępu do schowka
                 id: linkClip
                 visible: false
@@ -359,6 +369,8 @@ Window {
             anchors.topMargin: 16
             spacing: 10
             height: visible ? implicitHeight : 0
+
+            ListenPanel { width: parent.width }
 
             ButtonRow {
                 spacing: 12

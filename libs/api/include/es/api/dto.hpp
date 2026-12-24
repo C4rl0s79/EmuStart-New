@@ -697,6 +697,21 @@ struct WebAdminState {
     friend bool operator==(const WebAdminState&, const WebAdminState&) = default;
 };
 
+// Adres nasłuchu serwera w panelu (`/admin/server/listen`): pierwszy nasłuch prywatny.
+struct ServerListen {
+    std::string address;
+    int port = 0;
+    bool local_only = false;             // żaden nasłuch nie jest osiągalny z innego urządzenia
+    std::vector<std::string> addresses;  // adresy IPv4 tego komputera do wyboru
+    friend bool operator==(const ServerListen&, const ServerListen&) = default;
+};
+
+struct ServerListenChange {
+    std::string address;
+    int port = 0;
+    friend bool operator==(const ServerListenChange&, const ServerListenChange&) = default;
+};
+
 struct WebInviteCreate {
     std::string email;
     std::optional<std::string> login;
@@ -1064,6 +1079,8 @@ struct SettingsPatch {
 [[nodiscard]] ParseResult<AdminUserPatch> parse_admin_user_patch(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<EnrollCodeCreate> parse_enroll_code_create(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<WebAdminState> parse_web_admin_state(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<ServerListen> parse_server_listen(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<ServerListenChange> parse_server_listen_change(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<WebInviteCreate> parse_web_invite_create(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<WebInviteCreated> parse_web_invite_created(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<SecretPut> parse_secret_put(std::string_view body) noexcept;
@@ -1097,6 +1114,8 @@ struct SettingsPatch {
 [[nodiscard]] std::string to_json(const AdminUserPatch& value);
 [[nodiscard]] std::string to_json(const EnrollCodeCreate& value);
 [[nodiscard]] std::string to_json(const WebAdminState& value);
+[[nodiscard]] std::string to_json(const ServerListen& value);
+[[nodiscard]] std::string to_json(const ServerListenChange& value);
 [[nodiscard]] std::string to_json(const WebInviteCreate& value);
 [[nodiscard]] std::string to_json(const WebInviteCreated& value);
 [[nodiscard]] std::string to_json(const EnrollCodeCreated& value);

@@ -431,6 +431,13 @@ AdminResult<api::Job> AdminService::job_action(Id job_id, api::ServerJobAction a
     return job(job_id);
 }
 
+AdminResult<void> AdminService::listen_changed(std::string_view actor) {
+    if (!audit(actor, "server.listen")) {
+        return err(ErrorCode::internal);
+    }
+    return {};
+}
+
 AdminResult<void> AdminService::purge_jobs(bool cancel_queued, std::optional<api::ServerJobKind> kind,
                                            std::string_view actor) {
     if (jobs_ == nullptr) {

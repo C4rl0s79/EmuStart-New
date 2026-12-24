@@ -2754,6 +2754,22 @@ components:
         redirect_uri: {type: string, maxLength: 512, description: "Pusty = strona wyłączona w konfiguracji."}
         invites: {type: array, maxItems: 1000, items: {$ref: '#/components/schemas/WebInviteInfo'}}
         links: {type: array, maxItems: 1000, items: {$ref: '#/components/schemas/WebLinkInfo'}}
+    ServerListen:
+      type: object
+      required: [address, port, local_only, addresses]
+      additionalProperties: false
+      properties:
+        address: {type: string, minLength: 1, maxLength: 64}
+        port: {type: integer, minimum: 1, maximum: 65535}
+        local_only: {type: boolean, description: "Żaden nasłuch nie jest osiągalny z innego urządzenia."}
+        addresses: {type: array, maxItems: 64, items: {type: string, minLength: 1, maxLength: 64}}
+    ServerListenChange:
+      type: object
+      required: [address, port]
+      additionalProperties: false
+      properties:
+        address: {type: string, minLength: 1, maxLength: 64}
+        port: {type: integer, minimum: 1, maximum: 65535}
     WebInviteCreate:
       type: object
       required: [email]

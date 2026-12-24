@@ -581,6 +581,22 @@ AdminResult<std::string> AdminClient::reload_server() {
     return std::string("Przeładowano konfigurację serwera");
 }
 
+AdminResult<api::ServerListen> AdminClient::server_listen() {
+    auto body = call(bhttp::verb::get, "server/listen", {}, 200);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return parsed(api::parse_server_listen(*body), "adres serwera");
+}
+
+AdminResult<api::ServerListen> AdminClient::set_server_listen(const api::ServerListenChange& change) {
+    auto body = call(bhttp::verb::put, "server/listen", api::to_json(change), 200);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return parsed(api::parse_server_listen(*body), "adres serwera");
+}
+
 AdminResult<void> AdminClient::restart_server() {
     auto body = call(bhttp::verb::post, "server/restart", {}, 202, 200);
     if (!body) {
