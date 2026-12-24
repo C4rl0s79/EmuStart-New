@@ -379,12 +379,20 @@ struct Server::Impl {
         return o;
     }
 
+    bool relistening = false;  // pod blokadą bazy
+
     // Przełączenie nasłuchów w działającym serwerze (panel). Gdy nowe nie wstają, wracają poprzednie.
     std::expected<void, std::string> relisten(const ServerConfig& next) {
+        if (relistening) {
+            return std::unexpected("trwa już zmiana adresu serwera");
+        }
         const ServerConfig previous = active;
         if (server) {
             // `stop` czeka na wątki, a te mogą czekać na blokadę bazy trzymaną przez to żądanie.
+            // W tym czasie drugie żądanie panelu nie może ruszyć tego samego nasłuchu.
+            relistening = true;
             app::DbLock::unlocked([this] { server->stop(); });
+            relistening = false;
             server.reset();
         }
         auto started = http::TlsServer::start(listen_options(next), *dispatcher, *hub);
@@ -393,8 +401,10 @@ struct Server::Impl {
             return {};
         }
         std::string why = "nasłuch: " + started.error();
+        std::cerr << "es-server: zmiana nasłuchu nie powiodła się: " << why << '\n';
         auto back = http::TlsServer::start(listen_options(previous), *dispatcher, *hub);
         if (!back) {
+            std::cerr << "es-server: brak nasłuchu, poprzedni adres też nie działa: " << back.error() << '\n';
             return std::unexpected(why + "; poprzedni adres też nie działa: " + back.error());
         }
         server = std::move(*back);
@@ -403,6 +413,8 @@ struct Server::Impl {
 
     api::ServerListen listen_info() {
         api::ServerListen out;
+        // Pytanie systemu o adresy może potrwać: bez blokady bazy, zanim odczytamy konfigurację.
+        app::DbLock::unlocked([&out] { out.addresses = local_addresses(); });
         const ListenAddress& first = active.private_listeners.front();
         out.address = first.address;
         out.port = server ? server->bound().front().port() : first.port;
@@ -410,7 +422,6 @@ struct Server::Impl {
                          std::ranges::all_of(active.private_listeners, [](const ListenAddress& l) {
                              return boost::asio::ip::make_address(l.address).is_loopback();
                          });
-        out.addresses = local_addresses();
         if (std::ranges::find(out.addresses, out.address) == out.addresses.end()) {
             out.addresses.push_back(out.address);
         }
@@ -435,9 +446,12 @@ struct Server::Impl {
         }
         const auto* bytes = reinterpret_cast<const std::uint8_t*>(next->data());
         if (storage::write_file_atomic(file, {bytes, next->size()}) != storage::AtomicWrite::ok) {
-            auto back = relisten(previous);
-            return std::unexpected("nie można zapisać pliku konfiguracji" +
-                                   (back ? std::string{} : "; " + back.error()));
+            if (relisten(previous)) {
+                return std::unexpected("nie można zapisać pliku konfiguracji; wrócił poprzedni adres");
+            }
+            return std::unexpected(
+                "nie można zapisać pliku konfiguracji i nie udało się wrócić do poprzedniego "
+                "adresu. Uruchom serwer ponownie, wróci adres z pliku.");
         }
         return {};
     }
