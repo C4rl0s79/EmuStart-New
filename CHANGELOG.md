@@ -203,6 +203,12 @@ Pomysł użytkownika 2026-12-23: jak w Batocerze, pad konfiguruje się w EmuStar
 - Każdy pad trafia do emulatora raz, właściwym źródłem (XInput albo SDL). Puste wpisy odbiornika są pomijane.
 - Kroki: (1) pady SDL działają w grach razem z Home i skrótami; (2) ekran „Pady” z kolejnością graczy; (3) własne mapowanie przycisków
   i wyłącznik dla pojedynczej gry. Emulatory: RetroArch, PCSX2, DuckStation, Dolphin; pozostałe później.
+- Ustalenia do kroku 1 (2026-12-24, sprawdzone w plikach zainstalowanych emulatorów i w EmustartNXT):
+  - PCSX2 i DuckStation nazywają pady SDL `SDL-n`; przyciski w PCSX2 to `FaceSouth` itd., w DuckStation `A` itd.
+  - Emulator dostaje przy starcie listę dozwolonych padów SDL (`SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT`, VID/PID pada gracza),
+    więc nie widzi atrap odbiornika. Do potwierdzenia na prawdziwym padzie: że numer jest wtedy zawsze `SDL-0`.
+  - Przepinane są tylko przypisania wpisane przez EmuStart. Sterowanie ustawione przez gracza w emulatorze zostaje.
+  - Home i Select czytane także z pada SDL, tylko w trakcie gry.
 - Test: wszystkie kolejności podłączania trzech padów dają tego samego gracza 1, dla każdej kolejności na liście, także z padem nieznanego modelu.
 - Nie obejmuje: gier z GOG i Steam (same czytają pada) ani zmiany kolejności w trakcie gry.
 
