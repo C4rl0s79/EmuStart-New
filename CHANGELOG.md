@@ -22,7 +22,7 @@ pomijane, jeśli dostawca nie zapisał, że jedno należy do drugiego.
 - Bez zmian: serie wpisane przez gracza nie dostają nowych grup, dema Amigi nie są zgadywane, nic nie trafia do bazy
   ani na serwer.
 - Zakres systemowy: jedno drzewo (`GroupTree::build_series`) dla wszystkich serii i systemów, w TV i na pulpicie.
-  Prototyp na całej bibliotece: serie z podgrupami około 79 → 196 z około 1 900. Wynik kodu dopiszę po pomiarze.
+  Wynik na całej bibliotece: serie z podgrupami 175 → 226, budowa drzewa 0,16–0,23 s w wydaniu.
 
 ### Plan: 7-26 — LT/RT przeskakuje do następnej litery
 

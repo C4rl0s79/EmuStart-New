@@ -211,6 +211,26 @@ TEST_CASE("7-27: brakujace nalezy do", "[fast][client]") {
     CHECK_FALSE(t.has({"Nowa Seria"}));
 }
 
+TEST_CASE("7-27: wielki swiat dzieli serie, obca seria nie", "[fast][client]") {
+    auto items = games(20);
+    std::vector<es::api::GameSeries> s{{"series:Seria", Names{"Marka"}, {}, 0, false},
+                                       {"series:Swiat", Names{"Marka"}, {}, 0, false}};
+    for (int i = 0; i < 20; ++i) {
+        items[static_cast<std::size_t>(i)].title = std::string(1, static_cast<char>('A' + i));
+        // 0-4: seria, z tego 0-1 w większym świecie; 5-12 sam świat; 13-19 obca seria, 4 i 13 łączą obie
+        s.push_back(i < 2    ? game(i, {"Seria"}, {"Swiat"})
+                    : i < 5  ? game(i, i == 4 ? Names{"Seria", "Obca"} : Names{"Seria"})
+                    : i < 13 ? game(i, {}, {"Swiat"})
+                             : game(i, i == 13 ? Names{"Seria", "Obca"} : Names{"Obca"}));
+    }
+    GroupTree t;
+    t.build_series(items, s);
+    CHECK(tiles(t.level({"Marka"}, kAll)) == std::vector<Path>{{"Marka", "Seria"}, {"Marka", "Swiat"}});
+    CHECK(tiles(t.level({"Marka", "Seria"}, kAll)) == std::vector<Path>{{"Marka", "Seria", "Swiat"}});
+    CHECK(t.games({"Marka", "Swiat"}).size() == 10);
+    CHECK(tiles(t.level({"Obca"}, kAll)).empty());
+}
+
 TEST_CASE("Serie: petla w danych i wiele swiatow nie wieszaja programu", "[fast][client]") {
     GroupTree t;
     std::vector<es::api::GameSeries> loop{game(0, {"A"}),
