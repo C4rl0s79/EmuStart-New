@@ -7,6 +7,8 @@ FocusScope {
 
     signal chosen(string key)
     signal exitRequested()
+    signal moved(string key)  // gracz przesunął zaznaczenie
+    property string restoreKey: AppState.library.filter
 
     readonly property real u: Theme.tvScale(width, height)
     readonly property real bodySize: Theme.tvText * u
@@ -16,14 +18,14 @@ FocusScope {
     function restore() {
         var d = systems.highlightMoveDuration
         systems.highlightMoveDuration = 0
-        systems.currentIndex = Math.max(0, AppState.sources.rowOf(AppState.library.filter))
+        systems.currentIndex = Math.max(0, AppState.sources.rowOf(restoreKey))
         systems.highlightMoveDuration = d
     }
 
     Keys.onPressed: (event) => {
         switch (Input.action(event)) {
-        case "left": case "up": systems.decrementCurrentIndex(); break
-        case "right": case "down": systems.incrementCurrentIndex(); break
+        case "left": case "up": systems.decrementCurrentIndex(); page.moved(AppState.sources.keyAt(systems.currentIndex)); break
+        case "right": case "down": systems.incrementCurrentIndex(); page.moved(AppState.sources.keyAt(systems.currentIndex)); break
         case "accept":
             if (systems.currentIndex >= 0)
                 page.chosen(AppState.sources.keyAt(systems.currentIndex))
@@ -37,7 +39,7 @@ FocusScope {
         page.restore()
         systems.forceActiveFocus()
     }
-    // Lista wczytana od nowa: zaznaczenie wraca na wybraną platformę.
+    // Lista wczytana od nowa: zaznaczenie zostaje na tej samej platformie.
     Connections {
         target: AppState.sources
         function onCountChanged() { page.restore() }

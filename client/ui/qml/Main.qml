@@ -6,7 +6,8 @@ Window {
     id: root
 
     property var details: null
-    property var lastGameId: null
+    property string lastKey  // zaznaczenie w bibliotece; ekrany powstają od nowa po każdym powrocie (8-5)
+    property string lastPlatform  // zaznaczenie w wyborze platformy, pusty = platforma biblioteki
     property bool settingsOpen: false
     property bool exitOpen: false
     property bool platformsOpen: false
@@ -191,26 +192,30 @@ Window {
     Component {
         id: desktopPage
         LibraryDesktop {
-            restoreGameId: root.lastGameId
+            restoreKey: root.lastKey
+            onCurrentKeyChanged: if (ready && currentKey !== "") root.lastKey = currentKey
             onSettingsRequested: root.settingsOpen = true
-            onOpened: (game) => { root.lastGameId = game.gameId; root.details = game; AppState.openGame(game.gameId) }
+            onOpened: (game) => { root.details = game; AppState.openGame(game.gameId) }
         }
     }
     Component {
         id: tvPage
         LibraryTv {
-            restoreGameId: root.lastGameId
-            onPlatformsRequested: root.platformsOpen = true
-            onOpened: (game) => { root.lastGameId = game.gameId; root.details = game; AppState.openGame(game.gameId) }
+            restoreKey: root.lastKey
+            onCurrentKeyChanged: if (ready && currentKey !== "") root.lastKey = currentKey
+            onPlatformsRequested: { root.lastPlatform = ""; root.platformsOpen = true }
+            onOpened: (game) => { root.details = game; AppState.openGame(game.gameId) }
         }
     }
     Component {
         id: platformsPage
         PlatformsTv {
+            restoreKey: root.lastPlatform !== "" ? root.lastPlatform : AppState.library.filter
+            onMoved: (key) => root.lastPlatform = key
             onExitRequested: root.exitOpen = true
             onChosen: (key) => {
                 if (key !== AppState.library.filter)
-                    root.lastGameId = null
+                    root.lastKey = ""
                 AppState.library.filter = key
                 root.platformsOpen = false
             }

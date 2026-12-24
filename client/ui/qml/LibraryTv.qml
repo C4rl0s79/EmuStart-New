@@ -6,7 +6,8 @@ import QtQuick
 FocusScope {
     id: page
 
-    property var restoreGameId: null
+    property string restoreKey  // zaznaczenie z poprzedniego pobytu (`library.keyAt`)
+    property bool ready: false
     signal platformsRequested()
     signal opened(var game)
 
@@ -15,7 +16,7 @@ FocusScope {
     readonly property alias flow: flow
     property int systemIndex: 0
     property bool filterOpen: false
-    property string filterFrom: ""  // gra sprzed otwarcia filtrów
+    property string filterFrom: ""  // zaznaczenie sprzed otwarcia filtrów
 
     function open() {
         if (AppState.library.enter(flow.currentIndex))  // seria albo kolekcja
@@ -64,7 +65,7 @@ FocusScope {
             if (row >= 0) page.jumpTo(row)
             else page.platformsRequested()
             break
-        case "options": filterFrom = current ? current.gameId : ""; page.filterOpen = true; break
+        case "options": filterFrom = currentKey; page.filterOpen = true; break
         case "prev": page.selectSystem(page.systemIndex - 1); break
         case "next": page.selectSystem(page.systemIndex + 1); break
         case "zoomOut": page.jumpTo(AppState.library.jump(flow.currentIndex, false)); break
@@ -79,11 +80,10 @@ FocusScope {
             if (AppState.sources.keyAt(i) === AppState.library.filter)
                 systemIndex = i
         }
-        if (restoreGameId !== null) {
-            var row = AppState.library.rowOf(restoreGameId)
-            if (row >= 0)
-                page.jumpTo(row)
-        }
+        var row = AppState.library.rowOf(restoreKey)
+        if (row >= 0)
+            page.jumpTo(row)
+        ready = true
         flow.forceActiveFocus()
     }
 
@@ -93,6 +93,7 @@ FocusScope {
         target: AppState.library
         function onModelReset() { ++page.revision }
     }
+    readonly property string currentKey: { page.revision; AppState.library.count; return AppState.library.keyAt(flow.currentIndex) }
     readonly property var current: {
         page.revision
         var g = AppState.library.count > 0 ? AppState.library.get(flow.currentIndex) : null

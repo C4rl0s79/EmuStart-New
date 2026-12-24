@@ -102,8 +102,10 @@ public:
     void setSearch(const QString& search);
     [[nodiscard]] int count() const { return static_cast<int>(tiles_.size() + visible_.size()); }
 
-    // Wiersz gry o `game_id` w bieżącym widoku; -1 = niewidoczna.
-    Q_INVOKABLE [[nodiscard]] int rowOf(const QString& gameId) const;
+    // Wiersz gry o `game_id` albo kafelka o kluczu z `keyAt` w bieżącym widoku; -1 = niewidoczny.
+    Q_INVOKABLE [[nodiscard]] int rowOf(const QString& key) const;
+    // `game_id`, a dla kafelka serii lub kolekcji `grp:` i nazwa; pusty = brak wiersza.
+    Q_INVOKABLE [[nodiscard]] QString keyAt(int row) const;
     // Pierwszy wiersz następnej albo poprzedniej litery (7-26), a w liście po roku: roku. Zawija się.
     Q_INVOKABLE [[nodiscard]] int jump(int row, bool forward) const;
     // Dane wiersza jako mapa (szczegóły gry).

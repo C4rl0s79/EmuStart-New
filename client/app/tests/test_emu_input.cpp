@@ -321,9 +321,7 @@ TEST_CASE("6b-21: PPSSPP bez wlasnego pliku sterowania zostaje bez zmian", "[es_
 TEST_CASE("8-5: Home w PPSSPP obsluguje emulator, dla kazdego pada XInput", "[es_cli_app][fast]") {
     const TempDir dir;
     const fs::path rel = "memstick/PSP/SYSTEM/controls.ini";
-    const auto pause = [&] {
-        return app::read_ini_section(dir.path / rel, "ControlMapping").at("Pause");
-    };
+    const auto pause = [&] { return app::read_ini_section(dir.path / rel, "ControlMapping").at("Pause"); };
     dir.write(rel, "[ControlMapping]\nPause = 1-111,20-4034,20-3,10-109\n");
     REQUIRE(app::prepare_emu_input("ppsspp", dir.path).has_value());
     CHECK(pause() == "1-111,20-4034,20-3,10-109,21-3,22-3,23-3");

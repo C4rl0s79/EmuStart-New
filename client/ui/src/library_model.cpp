@@ -655,8 +655,23 @@ void LibraryModel::setSearch(const QString& search) {
     rebuild();
 }
 
-int LibraryModel::rowOf(const QString& gameId) const {
-    const std::string id = gameId.toStdString();
+QString LibraryModel::keyAt(int row) const {
+    if (row < 0 || row >= count()) {
+        return {};
+    }
+    const auto at = static_cast<std::size_t>(row);
+    return at < tiles_.size() ? QStringLiteral("grp:") + qs(tiles_[at].path.back())
+                              : qs(items_[static_cast<std::size_t>(visible_[at - tiles_.size()])].id);
+}
+
+int LibraryModel::rowOf(const QString& key) const {
+    if (key.startsWith(QStringLiteral("grp:"))) {
+        const std::string name = key.sliced(4).toStdString();
+        const auto tile =
+            std::ranges::find_if(tiles_, [&](const GroupTree::Tile& t) { return t.path.back() == name; });
+        return tile != tiles_.end() ? static_cast<int>(tile - tiles_.begin()) : -1;
+    }
+    const std::string id = key.toStdString();
     const auto it = std::ranges::find(
         visible_, id, [&](int i) -> const std::string& { return items_[static_cast<std::size_t>(i)].id; });
     return it != visible_.end() ? static_cast<int>(it - visible_.begin()) + static_cast<int>(tiles_.size())
