@@ -5,8 +5,14 @@ import QtQuick
 FocusScope {
     id: page
 
-    property var restoreGameId: null
+    property string restoreKey  // zaznaczenie z poprzedniego pobytu (`library.keyAt`)
     property bool ready: false
+    property int revision: 0  // nowa lista o tej samej liczbie pozycji
+    readonly property string currentKey: { page.revision; AppState.library.count; return AppState.library.keyAt(grid.currentIndex) }
+    Connections {
+        target: AppState.library
+        function onModelReset() { ++page.revision }
+    }
     signal opened(var game)
     signal settingsRequested()
 
@@ -47,14 +53,11 @@ FocusScope {
             if (AppState.sources.keyAt(i) === AppState.library.filter)
                 sidebar.currentIndex = i
         }
+        search.text = AppState.library.search
+        var row = AppState.library.rowOf(restoreKey)
+        if (row >= 0)
+            page.show(row)  // 5c-36: przywrócona gra widoczna
         ready = true
-        if (restoreGameId !== null) {
-            var row = AppState.library.rowOf(restoreGameId)
-            if (row >= 0)
-            {
-                page.show(row)  // 5c-36: przywrócona gra widoczna
-            }
-        }
         grid.forceActiveFocus()
     }
 
