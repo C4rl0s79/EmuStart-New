@@ -2,6 +2,7 @@
 
 #include "portal_assets.hpp"
 
+#include "es/common/path.hpp"
 #include "es/common/url.hpp"
 #include "es/crypto/base64.hpp"
 #include "es/crypto/ct.hpp"
@@ -690,7 +691,7 @@ Response WebPortal::download(const Request& req, std::optional<FileSlice>* strea
     }
     Response res = with_headers(bhttp::status::ok, "application/octet-stream", {});
     res.set(bhttp::field::content_disposition,
-            "attachment; filename=\"" + release->file.filename().string() + "\"");
+            "attachment; filename=\"" + common::utf8_of(release->file.filename()) + "\"");
     *stream = std::move(slice);
     return res;
 }

@@ -74,6 +74,8 @@ Item {
 
             for (var i = 0; i < 4; ++i) keyClick(Qt.Key_PageDown)
             keyClick(Qt.Key_Return)
+            compare(page.option.key, "programVersion")
+            keyClick(Qt.Key_Down)
             compare(page.option.key, "updates.check_interval")
             keyClick(Qt.Key_Right)
             compare(AppState.settings.interval, "weekly")

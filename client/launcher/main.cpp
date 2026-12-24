@@ -10,7 +10,7 @@
 #include <chrono>
 #include <iostream>
 #include <string>
-#include <thread>
+#include <tuple>
 #include <vector>
 
 namespace infra = es::cli::infra;
@@ -45,7 +45,7 @@ bool trial(const fs::path& root, std::vector<std::wstring> args) {
         }
     }
     client->terminate();
-    (void)client->wait(std::chrono::seconds(10));
+    std::ignore = client->wait(std::chrono::seconds(10));  // cofanie i tak czeka na zwolnienie plików
     return false;
 }
 
