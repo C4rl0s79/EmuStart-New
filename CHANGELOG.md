@@ -5,6 +5,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-27 — podgrupy wewnątrz serii
+
+Zgłoszenie i akceptacja użytkownika 2026-12-24. Węższa seria albo świat, które gra ma obok swojej serii, były
+pomijane, jeśli dostawca nie zapisał, że jedno należy do drugiego.
+
+- Seria dzieli się na węższe serie i światy swoich gier (mniej różnych tytułów w całej bibliotece). Najpierw
+  najszersza z nich, w niej następne. Podgrupa z jedną grą dalej nie jest osobnym poziomem (7-22).
+- Seria trafia do szerszej, gdy wszystkie jej gry też tam należą, szersza ma co najmniej 1,5 raza więcej tytułów,
+  a jej nazwa zawiera się w nazwie węższej.
+- Gra dostaje też serie i światy wspólne dla gier o tym samym tytule, początku tytułu albo o tytule równym dalszej
+  części jej tytułu („Marka - Tytuł - Opis”), ale tylko spokrewnione z jej obecną serią albo światem.
+- Bez zmian: serie wpisane przez gracza nie dostają nowych grup, dema Amigi nie są zgadywane, nic nie trafia do bazy
+  ani na serwer.
+- Zakres systemowy: jedno drzewo (`GroupTree::build_series`) dla wszystkich serii i systemów, w TV i na pulpicie.
+  Prototyp na całej bibliotece: serie z podgrupami około 79 → 196 z około 1 900. Wynik kodu dopiszę po pomiarze.
+
 ### Plan: 7-26 — LT/RT przeskakuje do następnej litery
 
 Zgłoszenie użytkownika 2026-12-24: LB/RB zmienia platformę, więc LT/RT ma przeskakiwać litery w oglądanym systemie.
