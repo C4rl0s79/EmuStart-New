@@ -63,6 +63,7 @@ es_add_library(es_cli_app
     tests/test_igdb.cpp
     tests/test_client_update.cpp
     tests/test_collections.cpp
+    tests/test_save_states.cpp
     tests/test_save_sync.cpp
     tests/test_series_art.cpp
     tests/test_series_sync.cpp
