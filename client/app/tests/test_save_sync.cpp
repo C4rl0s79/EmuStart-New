@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <fstream>
 #include <iterator>
 #include <map>
@@ -84,6 +85,12 @@ TEST_CASE("6c-2: zapis idzie na drugi komputer i wraca, bez zmian nic sie nie dz
     a.put("karty/Zażółć.ps2", big);
     a.put("states/gra.state", "stan");
     a.put("states/.przed-gra/gra.state", "straz");  // nie jest zapisem
+    const fs::path foreign = f.dir.path / "obce";
+    fs::create_directories(foreign);
+    std::ofstream(foreign / "plik.txt") << "cudzy";
+    const std::string cmd =
+        "mklink /J \"" + (a.dir() / "obce").string() + "\" \"" + foreign.string() + "\" >nul";
+    REQUIRE(std::system(cmd.c_str()) == 0);  // NOLINT(cert-env33-c): test tworzy junction narzędziem systemu
     CHECK_FALSE(a.run());
     CHECK_FALSE(b.run());
     CHECK(b.files() == std::map<std::string, std::string>{
@@ -122,8 +129,8 @@ TEST_CASE("6c-2: zapisy zmienione w dwoch miejscach - gracz wybiera, druga wersj
     CHECK(conflict->local_at > 0);
     CHECK(conflict->server_at > 0);
     CHECK(conflict->device == "Laptop");
-    CHECK(b.files().at("gra.srm") == "z b");                         // samo pytanie niczego nie zmienia
-    CHECK(b.sync.catch_up(b.root, kGame.account, {}).value() == 0);  // w tle też nie
+    CHECK(b.files().at("gra.srm") == "z b");                              // samo pytanie niczego nie zmienia
+    CHECK(b.sync.catch_up(b.root, kGame.account, {}).value().left == 1);  // w tle też nie
 
     CHECK_FALSE(b.run(SaveChoice::remote));
     CHECK(b.files().at("gra.srm") == "z a");
@@ -167,11 +174,11 @@ TEST_CASE("6c-2: zaleglosci w tle, tylko zmienione gry", "[fast][client]") {
     app::Session session{enrolled(f), quick()};
     Computer a(f, session, "a");
     a.put("gra.srm", "sprzed synchronizacji");
-    CHECK(a.sync.catch_up(a.root, kGame.account, {}).value() == 1);
-    CHECK(a.sync.catch_up(a.root, kGame.account, {}).value() == 0);
+    CHECK(a.sync.catch_up(a.root, kGame.account, {}).value().done == 1);
+    CHECK(a.sync.catch_up(a.root, kGame.account, {}).value().done == 0);
     a.put("gra.srm", "bez polaczenia", 1);
-    CHECK(a.sync.catch_up(a.root, kGame.account, {}).value() == 1);
-    CHECK(a.sync.catch_up(a.root, "konto_inne", {}).value() == 0);
+    CHECK(a.sync.catch_up(a.root, kGame.account, {}).value().done == 1);
+    CHECK(a.sync.catch_up(a.root, "konto_inne", {}).value().done == 0);
     Computer b(f, session, "b");
     CHECK_FALSE(b.run());
     CHECK(b.files().at("gra.srm") == "bez polaczenia");
@@ -183,7 +190,10 @@ TEST_CASE("6c-2: nazwy, ktorych Windows nie zapisze, nie ruszaja folderu gry", "
     Computer a(f, session, "a");
     const std::string sha = es::crypto::to_hex(es::crypto::sha256(std::string_view("x")));
     std::int64_t base = 0;
-    for (const Names& names : {Names{"NUL.srm"}, Names{"karty/com1"}, Names{"Ż.srm", "ż.srm"}}) {
+    // Stany w paczce zapisów nadpisałyby stany gracza bez kopii.
+    for (const Names& names :
+         {Names{"NUL.srm"}, Names{"karty/com1"}, Names{"Ż.srm", "ż.srm"}, Names{"States/gra.state"},
+          Names{".przed-gra/gra.state"}, Names{"WHDLoad/Devs/Kickstarts/kick.rom"}}) {
         api::SaveCommit c{{kGame.family, kGame.core, 1, api::SaveKind::saves}, base, {}};
         for (const std::string& n : names) {
             c.files.push_back({n, 1, 1, {sha}});
@@ -226,4 +236,66 @@ TEST_CASE("6c-2: wolny numer stanu w kazdym emulatorze", "[fast][client]") {
     CHECK(older_goes_to("SLUS-20312 (AB12CD34).01.p2s") == "SLUS-20312 (AB12CD34).02.p2s");
     CHECK(older_goes_to("SLUS-01324_1.sav", {"SLUS-01324_2.sav"}) == "SLUS-01324_3.sav");
     CHECK(older_goes_to("SLUS-01324_resume.sav").empty());
+}
+
+TEST_CASE("6c-2: serwer z przywroconej kopii nie cofa postepu ani nie kasuje stanow", "[fast][client]") {
+    Fixture f;
+    app::Session session{enrolled(f), quick()};
+    Computer a(f, session, "a");
+    Computer b(f, session, "b");
+    a.put("gra.srm", "poziom 1");
+    a.put("states/gra.state", "stary");
+    CHECK_FALSE(a.run());
+    // `b` zna nowszą wersję, której przywrócony serwer już nie ma.
+    b.put("gra.srm", "poziom 9", 9);
+    b.put("states/gra.state1", "nowy", 9);
+    const auto known = [](const std::string& name, const std::string& text) {
+        return api::to_json(api::SaveFiles{{{name,
+                                             static_cast<std::int64_t>(text.size()),
+                                             9,
+                                             {es::crypto::to_hex(es::crypto::sha256(text))}}}});
+    };
+    for (const auto& [kind, json] : {std::pair{"saves", known("gra.srm", "poziom 9")},
+                                     std::pair{"states", known("gra.state1", "nowy")}}) {
+        auto s = b.db.prepare(
+            "INSERT INTO save_sync(account, game, family, core, slot, kind, version, files_json) "
+            "VALUES(?1, ?2, ?3, ?4, 1, ?5, 9000000000000000, ?6)");
+        REQUIRE(s.has_value());
+        REQUIRE((s->bind_text(1, kGame.account) && s->bind_text(2, kGame.key) &&
+                 s->bind_text(3, kGame.family) && s->bind_text(4, kGame.core) && s->bind_text(5, kind) &&
+                 s->bind_text(6, json)));
+        REQUIRE(s->step().has_value());
+    }
+    REQUIRE(b.run());  // pytanie zamiast cichego cofnięcia
+    CHECK(b.files().at("gra.srm") == "poziom 9");
+    CHECK_FALSE(b.run(SaveChoice::local));
+    CHECK(b.files() == std::map<std::string, std::string>{{"gra.srm", "poziom 9"},
+                                                          {"states/gra.state", "stary"},
+                                                          {"states/gra.state1", "nowy"}});
+}
+
+TEST_CASE("6c-2: zwykle podmiany nie wypieraja jedynej kopii odrzuconego zapisu", "[fast][client]") {
+    Fixture f;
+    app::Session session{enrolled(f), quick()};
+    Computer a(f, session, "a");
+    Computer b(f, session, "b");
+    a.put("gra.srm", "z a");
+    CHECK_FALSE(a.run());
+    b.put("gra.srm", "odrzucony", 1);
+    CHECK_FALSE(b.run(SaveChoice::remote));
+    for (int i = 2; i < 10; ++i) {
+        a.put("gra.srm", "gra " + std::to_string(i), i);
+        CHECK_FALSE(a.run());
+        CHECK_FALSE(b.run());
+    }
+    CHECK(b.files().at("gra.srm") == "gra 9");
+    CHECK(b.backups() == 6);  // pięć zwykłych i jedyna
+    bool kept = false;
+    for (const auto& e : fs::recursive_directory_iterator(b.root / "saves" / kGame.account / ".kopie")) {
+        if (e.is_regular_file()) {
+            std::ifstream in(e.path(), std::ios::binary);
+            kept = kept || std::string(std::istreambuf_iterator<char>(in), {}) == "odrzucony";
+        }
+    }
+    CHECK(kept);
 }

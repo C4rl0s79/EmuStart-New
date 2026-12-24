@@ -30,7 +30,6 @@ using Files = std::vector<api::SaveFile>;
 constexpr const char* kBackups = ".kopie";
 constexpr const char* kIncoming = ".pobierane";
 constexpr std::size_t kBackupsKept = 5;
-constexpr std::string_view kStatesDir = "states/";
 
 std::unexpected<ClientError> fail(ClientErrc code, std::string message) {
     return std::unexpected(ClientError{code, std::move(message)});
@@ -58,12 +57,40 @@ std::string folded(std::string_view name) {
     return common::utf8_of(fs::path(w));
 }
 
-// Nazwy, które Windows zapisze jako osobne pliki: bez urządzeń (`NUL`) i bez różnic samą wielkością liter.
-bool writable_names(const Files& files) {
+// Czego paczka nie obejmuje, w obie strony: stany mają własną, `.przed-gra` to straż numerów, a Kickstarts to
+// kopie BIOS-ów. Katalog podaje się z `/` na końcu.
+bool outside(std::string_view name, api::SaveKind kind) {
+    const std::string f = folded(name);
+    return (kind == api::SaveKind::saves && (f == "states" || f.starts_with("states/"))) ||
+           f.starts_with("whdload/devs/kickstarts/") || (f.starts_with('.') && f.contains('/'));
+}
+
+// Dowiązanie symboliczne albo junction: za nim są cudze pliki.
+bool linked(const fs::path& path) {
+    const DWORD a = GetFileAttributesW(path.c_str());
+    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+}
+
+// Treść na nośniku, zanim plik zastąpi poprzedni albo stanie się jego jedyną kopią (zanik prądu).
+// Pliku tylko do odczytu nie da się tak otworzyć; zostaje wtedy zwykły zapis systemu.
+bool flushed(const fs::path& file) {
+    HANDLE h = CreateFileW(file.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                           FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) {
+        return GetLastError() == ERROR_ACCESS_DENIED;
+    }
+    const bool ok = FlushFileBuffers(h) != 0;
+    CloseHandle(h);
+    return ok;
+}
+
+// Nazwy, które Windows zapisze jako osobne pliki tej paczki: bez urządzeń (`NUL`) i bez różnic samą
+// wielkością liter.
+bool writable_names(const Files& files, api::SaveKind kind) {
     std::set<std::string> seen;
     return std::ranges::all_of(files, [&](const api::SaveFile& f) {
         const auto rel = common::safe_rel(f.name);
-        return rel && *rel == f.name && seen.insert(folded(f.name)).second;
+        return rel && *rel == f.name && !outside(f.name, kind) && seen.insert(folded(f.name)).second;
     });
 }
 
@@ -282,16 +309,15 @@ ClientResult<Files> SaveSync::scan(const Bundle& b, const Files& known) {
     Files out;
     std::error_code ec;
     if (!fs::exists(b.dir, ec)) {
-        return out;
+        // Błąd dysku to nie pusty folder: pusty wolno zapełnić bez kopii.
+        return ec ? fail(ClientErrc::disk, "folder zapisów gry: " + ec.message()) : ClientResult<Files>(out);
     }
-    const bool states = b.key.kind == api::SaveKind::states;
     for (fs::recursive_directory_iterator it(b.dir, ec), end; !ec && it != end; it.increment(ec)) {
         std::string name = common::utf8_of(it->path().lexically_relative(b.dir));
         std::ranges::replace(name, '\\', '/');
-        if (it->is_symlink(ec) || it->is_directory(ec)) {
-            // Stany mają własną paczkę; `.przed-gra` to straż numerów, Kickstarts to kopie BIOS-ów.
-            if (it->is_symlink(ec) || (!states && name + "/" == kStatesDir) || name.starts_with('.') ||
-                folded(name) == "whdload/devs/kickstarts") {
+        const bool link = linked(it->path());
+        if (link || it->is_directory(ec)) {
+            if (link || outside(name + "/", b.key.kind)) {
                 it.disable_recursion_pending();
             }
             continue;
@@ -401,8 +427,8 @@ ClientResult<std::optional<std::int64_t>> SaveSync::push(const Bundle& b, std::i
 
 // Pliki wyniku zamiast obecnych. Wszystko nowe powstaje i jest sprawdzane obok, zanim zmieni się cokolwiek
 // w folderze gry.
-ClientResult<void> SaveSync::apply(const Bundle& b, const std::vector<SavePick>& picks, const Files& mine,
-                                   const Files& server, const Stage& stage) {
+ClientResult<void> SaveSync::apply(const Bundle& b, const std::vector<SavePick>& picks, const Files& known,
+                                   const Files& mine, const Files& server, const Stage& stage) {
     Files result;
     for (const SavePick& p : picks) {
         const auto* f = find(p.mine ? mine : server, p.source);
@@ -412,7 +438,7 @@ ClientResult<void> SaveSync::apply(const Bundle& b, const std::vector<SavePick>&
         result.push_back(*f);
         result.back().name = p.name;
     }
-    if (!writable_names(result)) {
+    if (!writable_names(result, b.key.kind)) {
         return fail(ClientErrc::protocol, "zapisy z serwera mają nazwy plików, których Windows nie zapisze");
     }
     const fs::path incoming = b.account_dir / kIncoming;
@@ -463,31 +489,42 @@ ClientResult<void> SaveSync::apply(const Bundle& b, const std::vector<SavePick>&
                 return disk("zapis pobranego pliku");
             }
         }
-        if (!set_mtime(part, f.mtime)) {
-            return disk("czas pobranego pliku");
+        if (!flushed(part) || !set_mtime(part, f.mtime)) {
+            return disk("zapis pobranego pliku");
         }
         ready.emplace_back(part, f.name);
     }
 
     if (!mine.empty()) {
+        // Plik, którego nie ma ani w wyniku, ani w żadnej wspólnej wersji, istnieje już tylko w tej kopii:
+        // takie kopie mają własny limit, żeby zwykłe podmiany ich nie wypierały.
+        const bool only_here = std::ranges::any_of(mine, [&](const api::SaveFile& f) {
+            const auto same_content = [&](const api::SaveFile& other) { return same(f, other); };
+            return std::ranges::none_of(result, same_content) && std::ranges::none_of(known, same_content) &&
+                   std::ranges::none_of(server, same_content);
+        });
+        const std::string group =
+            "-" + std::string(api::to_string(b.key.kind)) + (only_here ? "-jedyne" : "");
         const fs::path all = b.backups();
-        const fs::path copy = all / (utc_stamp() + "-" + std::string(api::to_string(b.key.kind)));
+        const fs::path copy = all / (utc_stamp() + group);
         for (const api::SaveFile& f : mine) {
             const fs::path to = copy / common::path_of(f.name);
             fs::create_directories(to.parent_path(), ec);
             if (!ec) {
                 fs::copy_file(b.dir / common::path_of(f.name), to, fs::copy_options::overwrite_existing, ec);
             }
-            if (ec) {
+            if (ec || !flushed(to)) {
                 return disk("kopia zapisów gry");
             }
         }
         std::vector<fs::path> old;
         for (fs::directory_iterator it(all, ec), end; !ec && it != end; it.increment(ec)) {
-            old.push_back(it->path());
+            if (it->path() != copy && common::utf8_of(it->path().filename()).ends_with(group)) {
+                old.push_back(it->path());
+            }
         }
         std::ranges::sort(old);
-        for (std::size_t i = 0; i + kBackupsKept < old.size(); ++i) {
+        for (std::size_t i = 0; i + kBackupsKept <= old.size(); ++i) {
             fs::remove_all(old[i], ec);
         }
         ec.clear();
@@ -538,6 +575,9 @@ ClientResult<std::optional<SaveConflict>> SaveSync::sync_bundle(const Bundle& b,
         auto base = base_of(b);
         if (!base) {
             return std::unexpected(std::move(base.error()));
+        }
+        if (*base && current.id != 0 && current.id < (*base)->version) {
+            base->reset();  // serwer z przywróconej kopii: jego starsza wersja nie może cicho cofnąć postępu
         }
         const Files known = *base ? (*base)->files : Files{};
         auto local = scan(b, known);
@@ -597,7 +637,7 @@ ClientResult<std::optional<SaveConflict>> SaveSync::sync_bundle(const Bundle& b,
         }
 
         if (replace) {
-            if (auto r = apply(b, picks, *local, server, stage); !r) {
+            if (auto r = apply(b, picks, known, *local, server, stage); !r) {
                 return std::unexpected(std::move(r.error()));
             }
             local = scan(b, *local);
@@ -652,14 +692,14 @@ ClientResult<std::optional<SaveConflict>> SaveSync::sync(const fs::path& root, c
     return std::nullopt;
 }
 
-ClientResult<std::size_t> SaveSync::catch_up(const fs::path& root, const std::string& account,
+ClientResult<SaveCatchUp> SaveSync::catch_up(const fs::path& root, const std::string& account,
                                              const Stage& stage) {
     std::vector<SaveGame> games;
     std::error_code ec;
     const auto folders = [&ec](const fs::path& dir) {
         std::vector<std::string> out;
         for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
-            if (it->is_directory(ec) && !it->is_symlink(ec)) {
+            if (it->is_directory(ec) && !linked(it->path())) {
                 out.push_back(common::utf8_of(it->path().filename()));
             }
         }
@@ -676,7 +716,7 @@ ClientResult<std::size_t> SaveSync::catch_up(const fs::path& root, const std::st
             }
         }
     }
-    std::size_t done = 0;
+    SaveCatchUp out;
     for (const SaveGame& game : games) {
         bool changed = false;
         for (const api::SaveKind kind : {api::SaveKind::saves, api::SaveKind::states}) {
@@ -690,7 +730,7 @@ ClientResult<std::size_t> SaveSync::catch_up(const fs::path& root, const std::st
                 return std::unexpected(std::move(base.error()));
             }
             const auto local = scan(b, *base ? (*base)->files : Files{});
-            changed = changed || (local && !local->empty() && (!*base || !same_set(*local, (*base)->files)));
+            changed = changed || !local || (!local->empty() && (!*base || !same_set(*local, (*base)->files)));
         }
         if (!changed) {
             continue;
@@ -699,9 +739,9 @@ ClientResult<std::size_t> SaveSync::catch_up(const fs::path& root, const std::st
         if (!r && r.error().code == ClientErrc::network) {
             return std::unexpected(r.error());
         }
-        done += r && !*r ? 1U : 0U;  // konflikt czeka na start gry, błąd jednej gry nie zatrzymuje reszty
+        ++(r && !*r ? out.done : out.left);  // błąd jednej gry nie zatrzymuje reszty
     }
-    return done;
+    return out;
 }
 
 }  // namespace es::cli::app

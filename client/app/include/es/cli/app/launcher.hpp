@@ -81,7 +81,7 @@ public:
         const api::RuntimeResolution& runtime, const std::function<void(const std::string&)>& stage = {},
         const std::function<void(const std::string&)>& notice = {}, SaveChoice saves = SaveChoice::ask);
     // Zapisy zmienione bez połączenia albo przed tą wersją programu; wynik: liczba gier.
-    [[nodiscard]] ClientResult<std::size_t> upload_saves(
+    [[nodiscard]] ClientResult<SaveCatchUp> upload_saves(
         const std::function<void(const std::string&)>& stage = {});
     // Ostatnie dane gry z serwera (odpowiedź `GET /games/{id}` i zestaw uruchomienia gry z ROM-u), na grę bez
     // połączenia.

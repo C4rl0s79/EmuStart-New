@@ -616,6 +616,9 @@ ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtim
         if (synced.error().code == ClientErrc::disk) {
             return std::unexpected(std::move(synced.error()));
         }
+        if (synced.error().code != ClientErrc::network) {
+            told("Gra używa zapisów z tego komputera: " + synced.error().message + ".");
+        }
     } else if (*synced) {
         PlayResult waiting;
         waiting.save_conflict = std::move(*synced);
@@ -688,10 +691,13 @@ ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtim
     return played;
 }
 
-ClientResult<std::size_t> Launcher::upload_saves(const std::function<void(const std::string&)>& stage) {
+ClientResult<SaveCatchUp> Launcher::upload_saves(const std::function<void(const std::string&)>& stage) {
+    if (infra::running_under(installer_->root_dir() / "emulators")) {
+        return SaveCatchUp{};  // emulator, który przeżył klienta, ma te pliki otwarte
+    }
     auto account = save_account();
     if (!account || account->empty()) {
-        return account ? ClientResult<std::size_t>(0) : std::unexpected(std::move(account.error()));
+        return account ? ClientResult<SaveCatchUp>{} : std::unexpected(std::move(account.error()));
     }
     return saves_.catch_up(installer_->root_dir(), account_folder(std::move(*account)), stage);
 }

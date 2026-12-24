@@ -18,6 +18,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 - Pobranie: pliki obok, sprawdzenie SHA-256, kopia dotychczasowych w `saves/konto_…/.kopie` (5 ostatnich na grę), dopiero potem podmiana.
 - Bez połączenia gra rusza na plikach lokalnych, a zmiana czeka. Zapisy gier granych przed tą wersją też zostaną wysłane w tle.
 - Emulatory z osobnym folderem na grę: RetroArch, DuckStation, PCSX2. Wszystko w slocie 1; sloty i ekran „Zapisy” w 6c-3.
+- Po recenzji bezpieczeństwa: serwer z przywróconej starszej bazy nie cofa zapisów po cichu; kopia, która jest
+  jedynym egzemplarzem zapisu, ma osobny limit; paczka zapisów nie może nadpisać stanów; pliki trafiają na nośnik
+  przed podmianą; foldery za dowiązaniem są pomijane; nieudana wysyłka jest pokazywana.
 - Poprawka 6c-1: serwer zrywał połączenie przy każdym żądaniu z treścią ponad 1 MiB, zanim sprawdził limit trasy.
 - Nie obejmuje: pozostałych emulatorów (6c-4), gier GOG (6c-5), wspólnych zapisów różnych rdzeni tego samego systemu, pobierania z
   wyprzedzeniem gier, których gracz tu nie uruchomił.

@@ -26,6 +26,12 @@ struct SaveConflict {
     std::string device;  // pusta = urządzenie usunięte
 };
 
+// Zaległości: gry wymienione i gry, których zapisy zostały tylko tutaj (błąd albo wybór przy starcie gry).
+struct SaveCatchUp {
+    std::size_t done = 0;
+    std::size_t left = 0;
+};
+
 struct SaveGame {
     std::string account;  // folder konta: `konto_<login>`
     std::string family;
@@ -64,8 +70,8 @@ public:
     [[nodiscard]] ClientResult<std::optional<SaveConflict>> sync(const std::filesystem::path& root,
                                                                  const SaveGame& game, SaveChoice choice,
                                                                  const Stage& stage);
-    // Foldery konta zmienione od ostatniej wymiany; wynik: gry, których zapisy udało się wymienić.
-    [[nodiscard]] ClientResult<std::size_t> catch_up(const std::filesystem::path& root,
+    // Foldery konta zmienione od ostatniej wymiany.
+    [[nodiscard]] ClientResult<SaveCatchUp> catch_up(const std::filesystem::path& root,
                                                      const std::string& account, const Stage& stage);
 
 private:
@@ -87,6 +93,7 @@ private:
                                                                  const std::vector<api::SaveFile>& files,
                                                                  const Stage& stage);
     [[nodiscard]] ClientResult<void> apply(const Bundle& b, const std::vector<SavePick>& picks,
+                                           const std::vector<api::SaveFile>& known,
                                            const std::vector<api::SaveFile>& mine,
                                            const std::vector<api::SaveFile>& server, const Stage& stage);
 
