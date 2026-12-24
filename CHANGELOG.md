@@ -5,6 +5,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-36 — limit jednego serwisu grafik nie zatrzymuje pozostałych
+
+Pomiar po 7-35 (5 minut): 460 zapytań na minutę zamiast 133, ale iiDB przyjmuje ok. 60 na minutę i odrzuciło 78 z 379. Każda
+odmowa wstrzymywała też pozostałe serwisy.
+
+- iiDB: najwyżej jedno zapytanie na sekundę, więc bez stałych odmów.
+- Po „za dużo zapytań” czeka tylko ten serwis, przez podany przez niego czas; gry, które go nie potrzebują, idą dalej.
+- Analiza kodu: czas pliku zapisu czytany jedną wspólną funkcją (fałszywy alarm analizatora o `last_write_time`).
+
+Zakres systemowy: reguła w `ArtSync`, wspólna dla wszystkich serwisów; odstęp jest cechą serwisu.
+U innych użytkowników: tak samo, limity należą do serwisów, a nie do komputera.
+
 ### Plan: 7-35 — szukanie i pobieranie grafik równolegle
 
 Zgłoszenie użytkownika 2026-12-24: szukanie brakujących grafik skończy się według programu za 32 godziny. Pomiar z 30 minut: 3994

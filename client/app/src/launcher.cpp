@@ -47,21 +47,15 @@ std::int64_t now_ms() {
 
 // UTC ms najnowszego pliku; 0 = pusty folder.
 std::int64_t newest_file(const fs::path& dir) {
-    fs::file_time_type newest{};
-    bool any = false;
+    std::int64_t newest = 0;
     std::error_code ec;
     for (fs::recursive_directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
         std::error_code bad;
-        const auto at = it->last_write_time(bad);
-        if (!bad && it->is_regular_file(bad) && (!any || at > newest)) {
-            newest = at;
-            any = true;
+        if (it->is_regular_file(bad)) {
+            newest = std::max(newest, file_time(it->path()));
         }
     }
-    return any ? std::chrono::duration_cast<std::chrono::milliseconds>(
-                     std::chrono::clock_cast<std::chrono::system_clock>(newest).time_since_epoch())
-                     .count()
-               : 0;
+    return newest;
 }
 
 std::string slashes(std::string p) {
