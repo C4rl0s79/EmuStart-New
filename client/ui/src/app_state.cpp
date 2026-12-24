@@ -8,6 +8,9 @@
 #endif
 #include <windows.h>
 // po windows.h
+#include "es/common/version.hpp"
+
+#include <QCoreApplication>
 #include <QCursor>
 #include <QGuiApplication>
 #include <QJsonArray>
@@ -211,6 +214,9 @@ void AppState::startCore(const std::filesystem::path& root) {
         updates_summary_ = summary;
         emit updatesSummaryChanged();
     });
+    connect(core_, &ClientCore::started, this, &AppState::coreStarted);
+    connect(core_, &ClientCore::programUpdateFound, this, &AppState::setNewVersion);
+    connect(core_, &ClientCore::restartRequested, this, [] { QCoreApplication::quit(); });
     connect(core_, &ClientCore::pendingDevices, this,
             [this](const QVariantList& items) { setPendingDevices(items); });
     {
@@ -608,6 +614,24 @@ void AppState::checkUpdatesNow() {
     updates_summary_ = QStringLiteral("Sprawdzam…");
     emit updatesSummaryChanged();
     post([c = core_] { c->checkUpdatesNow(); });
+}
+
+QString AppState::programVersion() const {
+    return QString::fromUtf8(common::kVersion.data(), static_cast<qsizetype>(common::kVersion.size()));
+}
+
+void AppState::setNewVersion(const QString& version, double bytes) {
+    if (version != new_version_) {
+        new_version_ = version;
+        new_version_bytes_ = bytes;
+        emit newVersionChanged();
+    }
+}
+
+void AppState::installProgram() {
+    emit installProgramRequested();
+    const QStringList args = force_tv_ ? QStringList{QStringLiteral("--tv")} : QStringList{};
+    post([c = core_, args] { c->installProgram(args); });
 }
 
 void AppState::decideDevice(qint64 requestId, bool allow) {

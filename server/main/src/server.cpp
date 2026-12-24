@@ -365,8 +365,9 @@ struct Server::Impl {
         active = cfg;
         dispatcher->set_hosts(hosts_of(cfg));
         const std::string web_host = cfg.public_listener ? cfg.tunnel_host : std::string{};
-        portal->configure({web_host, [this](std::string_view code) { return enroll_uri(code); },
-                           cfg.data_dir / "clients" / "EmuStart-windows.zip"});
+        portal->configure(
+            {web_host, [this](std::string_view code) { return enroll_uri(code); }, cfg.data_dir / "clients"});
+        dispatcher->set_clients_dir(cfg.data_dir / "clients");
         http::TlsServerOptions o;
         o.threads = 8;  // logowanie Google zajmuje wątek na czas zapytania (najwyżej 2 naraz, `WebPortal`)
         for (const ListenAddress& a : cfg.private_listeners) {

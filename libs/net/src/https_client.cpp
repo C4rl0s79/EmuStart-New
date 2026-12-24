@@ -276,6 +276,9 @@ NetResult<Response> HttpsClient::attempt(const Endpoint& endpoint, const Request
     if (request.bearer) {
         req.set(http::field::authorization, "Bearer " + *request.bearer);
     }
+    if (!request.range.empty()) {
+        req.set(http::field::range, request.range);
+    }
     if (!request.body.empty()) {
         req.set(http::field::content_type, "application/json");
         req.body() = request.body;

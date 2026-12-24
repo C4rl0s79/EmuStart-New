@@ -10,6 +10,7 @@ es_add_library(es_cli_infra
     src/package_store.cpp
     src/pads.cpp
     src/process.cpp
+    src/self_update.cpp
   PUBLIC_LINK
     es::api
     es::common
@@ -26,7 +27,8 @@ es_add_library(es_cli_infra
     tests/test_client_db.cpp
     tests/test_device_file.cpp
     tests/test_package_files.cpp
-    tests/test_process.cpp)
+    tests/test_process.cpp
+    tests/test_self_update.cpp)
 
 # Program testowy uruchamiania (drzewo procesów) dla testów es_cli_infra i es_cli_app.
 if(ES_BUILD_TESTS)

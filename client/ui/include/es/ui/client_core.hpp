@@ -7,6 +7,7 @@
 #include "es/api/dto.hpp"
 #include "es/cli/app/art_sources.hpp"
 #include "es/cli/app/art_sync.hpp"
+#include "es/cli/app/client_update.hpp"
 #include "es/cli/app/device_approvals.hpp"
 #include "es/cli/app/game_actions.hpp"
 #include "es/cli/app/gog_elevated.hpp"
@@ -104,9 +105,16 @@ public slots:
     // „auto”, „none” albo „own” z nazwą serii.
     void setSeries(const QString& gameId, const QString& mode, const QString& name);
     void checkUpdatesNow();
+    void installProgram(const QStringList& args);
     void decideDevice(qint64 requestId, bool allow);
 
 signals:
+    // Baza otwarta, polecenia przyjmowane (nowa wersja programu potwierdza tym swój start).
+    void started();
+    // Serwer ma nowszą wersję programu; `bytes` = rozmiar pobrania.
+    void programUpdateFound(const QString& version, double bytes);
+    // Nowa wersja gotowa do podmiany: program ma się zamknąć.
+    void restartRequested();
     // phase: "enroll" (brak rejestracji), "ready", "offline" (biblioteka z bazy, serwer niedostępny).
     void phaseChanged(const QString& phase, const QString& message);
     void libraryLoaded(const es::ui::LibraryItems& items);
@@ -137,6 +145,7 @@ signals:
 
 private:
     void openSession();
+    void checkProgram(bool force);
     void publishLibrary(bool force = false);
     void publishInstalled();
     void publishGroups();
@@ -228,6 +237,9 @@ private:
     std::unique_ptr<net::EventsClient> events_;
     std::unique_ptr<cli::infra::UpdateStore> updates_;
     std::map<std::string, cli::app::FoundGame> found_;  // klucz gry → folder bez wpisu w bazie
+    std::unique_ptr<cli::app::ClientUpdater> updater_;
+    std::optional<cli::app::ClientRelease> release_;
+    std::chrono::steady_clock::time_point program_check_{};  // następne pytanie o wersję programu
     std::unique_ptr<cli::app::UpdateScheduler> scheduler_;
     std::unique_ptr<cli::app::DeviceApprovals> approvals_;
     bool admin_ = true;  // do pierwszego 403 z /devices/pending

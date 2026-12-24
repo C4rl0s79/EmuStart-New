@@ -9,6 +9,7 @@
 #include "es/crypto/hex.hpp"
 #include "es/crypto/random.hpp"
 #include "es/srv/app/db_lock.hpp"
+#include "es/srv/infra/client_release.hpp"
 
 #include <boost/json.hpp>
 #include <qrcodegen.hpp>
@@ -666,11 +667,10 @@ Response WebPortal::me(const Request& req, std::string_view query) {
     if (!user || !*user) {
         return server_error();
     }
-    std::ifstream file(config_.client_file, std::ios::binary | std::ios::ate);
-    const auto size = file ? static_cast<std::uint64_t>(file.tellg()) : std::uint64_t{0};
+    const auto release = infra::find_client_release(config_.clients_dir, "windows");
     o["state"] = "in";
     o["account"] = (*user)->login;
-    o["program"] = size;
+    o["program"] = release ? release->size : std::uint64_t{0};
     return reply(o);
 }
 
@@ -679,17 +679,18 @@ Response WebPortal::download(const Request& req, std::optional<FileSlice>* strea
     if (it == sessions_.end() || it->second.user_id == 0) {
         return redirect("/");
     }
-    std::ifstream file(config_.client_file, std::ios::binary | std::ios::ate);
-    const auto size = file ? static_cast<std::uint64_t>(file.tellg()) : std::uint64_t{0};
-    if (stream == nullptr || size == 0) {
+    const auto release = infra::find_client_release(config_.clients_dir, "windows");
+    FileSlice slice;
+    if (release) {
+        slice.file.in = std::make_unique<std::ifstream>(release->file, std::ios::binary);
+        slice.length = release->size;
+    }
+    if (stream == nullptr || !release || !*slice.file.in) {
         return refuse(bhttp::status::not_found, "Serwer nie ma jeszcze tego programu.");
     }
     Response res = with_headers(bhttp::status::ok, "application/octet-stream", {});
-    res.set(bhttp::field::content_disposition, "attachment; filename=\"EmuStart-windows.zip\"");
-    FileSlice slice;
-    file.seekg(0);
-    slice.file.in = std::make_unique<std::ifstream>(std::move(file));
-    slice.length = size;
+    res.set(bhttp::field::content_disposition,
+            "attachment; filename=\"" + release->file.filename().string() + "\"");
     *stream = std::move(slice);
     return res;
 }

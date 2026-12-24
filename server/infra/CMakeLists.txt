@@ -8,6 +8,7 @@ es_add_library(es_srv_infra
     src/account_store.cpp
     src/audit_store.cpp
     src/cert_store.cpp
+    src/client_release.cpp
     src/content_store.cpp
     src/db_backup.cpp
         src/db_recovery.cpp

@@ -1170,32 +1170,64 @@ paths:
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
 
-  /client/release:
+  /client/{platform}/release:
     get:
       operationId: getClientRelease
       tags: [client]
-      summary: Bieżące wydanie klienta Windows z podpisem Ed25519 (ADR 0015)
+      summary: Bieżące wydanie klienta z podpisem Ed25519 (ADR 0015)
       description: |
-        Serwer pobiera wydanie z GitHub Releases (zadanie `client_release_check`), sprawdza podpis Ed25519 `release.json`
-        kluczem wkompilowanym w serwer i publikuje pliki jako pakiet `client:windows` (zwykłe trasy pakietów).
-        Klient sam sprawdza podpis kluczem wkompilowanym w klienta, zgodność `version` (> zainstalowanej, anti-rollback),
-        `api` i SHA-256 każdego pliku z manifestem pakietu. Brak wydania → 404.
+        Wydanie wgrywa na serwer `tools/publish_client.py` (`<dane serwera>/clients`). Klient sprawdza podpis kluczem
+        wkompilowanym w siebie, zanim odczyta pola, i przyjmuje tylko `version` wyższą od swojej. Brak wydania → 404.
       x-es-requires: {auth: bearer}
       x-es-errors: [unauthorized, not_found, rate_limited]
       parameters:
-        - $ref: '#/components/parameters/IfNoneMatch'
+        - $ref: '#/components/parameters/ClientPlatform'
       responses:
         '200':
           description: OK
           headers:
-            ETag: {$ref: '#/components/headers/ETag'}
             Cache-Control: {$ref: '#/components/headers/CacheControlNoCache'}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ClientRelease'}
-        '304': {$ref: '#/components/responses/NotModified'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  /client/{platform}/file:
+    get:
+      operationId: getClientFile
+      tags: [client]
+      summary: ZIP bieżącego wydania klienta
+      description: >-
+        `ETag` to SHA-256 pliku z podpisanego opisu; inna wartość w trakcie pobierania zakresami znaczy, że pojawiło się
+        nowe wydanie.
+      x-es-requires: {auth: bearer}
+      x-es-errors: [unauthorized, not_found, bad_request, rate_limited]
+      parameters:
+        - $ref: '#/components/parameters/ClientPlatform'
+        - $ref: '#/components/parameters/Range'
+      responses:
+        '200':
+          description: Cały plik.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Accept-Ranges: {$ref: '#/components/headers/AcceptRanges'}
+          content:
+            application/octet-stream:
+              schema: {type: string, contentMediaType: application/octet-stream}
+        '206':
+          description: Fragment pliku.
+          headers:
+            Content-Range: {$ref: '#/components/headers/ContentRange'}
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/octet-stream:
+              schema: {type: string, contentMediaType: application/octet-stream}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '416': {$ref: '#/components/responses/RangeNotSatisfiable'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
 
@@ -1232,6 +1264,11 @@ components:
         Serwer przechowuje tylko SHA-256 tokenu (access_tokens.token_hash).
 
   parameters:
+    ClientPlatform:
+      name: platform
+      in: path
+      required: true
+      schema: {type: string, enum: [windows]}
     Cursor:
       name: cursor
       in: query
@@ -2273,17 +2310,14 @@ components:
               games: {type: integer, minimum: 0, maximum: 1000000}
     ClientRelease:
       type: object
-      required: [version, package, index_sha256, release_json, signature]
+      required: [release, signature]
       additionalProperties: false
       description: >-
-        release_json to bajty podpisanego dokumentu (base64) z polami version, api, published_at i files[{path, sha256, size}];
-        signature = Ed25519 tych bajtów (base64). Klient weryfikuje podpis przed odczytem jakiegokolwiek pola.
+        release to podpisany dokument JSON (tekst) z polami api, product, platform, version, file, size, sha256 i
+        published_at; signature = Ed25519 bajtów UTF-8 tego tekstu.
       properties:
-        version: {$ref: '#/components/schemas/Semver'}
-        package: {type: string, const: 'client:windows'}
-        index_sha256: {$ref: '#/components/schemas/Sha256'}
-        release_json: {type: string, maxLength: 1048576, contentEncoding: base64}
-        signature: {type: string, pattern: '^[A-Za-z0-9+/]{86}==$'}
+        release: {type: string, maxLength: 8192}
+        signature: {type: string, pattern: '^[0-9a-f]{128}$'}
 
     # ---------------- pakiety (dokumenty kanoniczne, pełne reguły w es-manifest-v1)
     EsIndex:

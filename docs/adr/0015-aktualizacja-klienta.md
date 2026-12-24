@@ -1,6 +1,6 @@
 # ADR 0015: aktualizacja klienta z serwera EmuStart
 
-**Status:** przyjęta (O-9, 2026-11-25). Zamyka T-79 i rozbieżność z THREAT-MODEL §0 pkt 5.
+**Status:** przyjęta (O-9, 2026-11-25), zmieniona 2026-12-24 (8-1, niżej). Zamyka T-79 i rozbieżność z THREAT-MODEL §0 pkt 5.
 
 ## Kontekst
 Klient łączy się tylko z serwerem (ARCHITECTURE §3). Użytkownik wybrał aktualizację z serwera EmuStart: serwer pobiera wydanie z GitHub Releases i sprawdza podpis, bez Authenticode w 1.0 (O-9). Klient jest przenośny (ADR 0014), więc program leży w `<root>/app/`, zapisywalnym przez użytkownika, i działa w trakcie sprawdzania.
@@ -35,3 +35,12 @@ Klient łączy się tylko z serwerem (ARCHITECTURE §3). Użytkownik wybrał akt
 
 ## Historia zmian
 - 2026-11-25: pierwsza wersja.
+- 2026-12-24 (8-1, decyzja użytkownika): bez GitHuba. Obowiązuje poniższe zamiast odpowiednich punktów decyzji.
+  - Wydanie robi `tools/publish_client.py` na komputerze budującym i wgrywa je do `<dane serwera>/clients`: ZIP oraz
+    `windows.json` z podpisanym opisem (wersja, plik, rozmiar, SHA-256). Klucz prywatny leży tylko na tym komputerze.
+  - Serwer niczego nie pobiera i nie sprawdza podpisu: `GET /client/{platform}/release` i `/client/{platform}/file`, a strona
+    serwera daje ten sam ZIP. Podpis sprawdza klient, starszej ani tej samej wersji nie przyjmuje.
+  - Program leży wprost w `<root>`, więc podmieniane są pojedyncze zmienione pliki, każdy jednym `MoveFileEx`, z kopiami w
+    `<root>/update/old`. Po przerwaniu klient przy starcie oddaje sterowanie launcherowi, który cofa podmianę.
+  - `es-launcher` działa z kopii w `<root>/update/run`, więc może podmienić też siebie.
+  - Próba nowej wersji: potwierdzenie po otwarciu bazy i okna w 120 s; inaczej wracają pliki i baza klienta.

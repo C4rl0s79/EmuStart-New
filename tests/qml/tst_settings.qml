@@ -201,6 +201,19 @@ Item {
             AppState.setSetting("pads.order", "")
         }
 
+        function test_program_version_row() {
+            var page = open("updates")
+            compare(page.rows[0].key, "programVersion")
+            compare(page.rows[0].value, AppState.programVersion)
+            AppState.setNewVersion("0.1.999", 80000000)
+            compare(page.rows[0].value, "0.1.999")
+            spy.target = page; spy.signalName = "programRequested"; spy.clear()
+            keyClick(Qt.Key_Return)
+            keyClick(Qt.Key_Return)
+            compare(spy.count, 1)
+            AppState.setNewVersion("", 0)
+        }
+
         function test_exit_is_last_section() {
             var page = open("exit")
             keyClick(Qt.Key_Down)

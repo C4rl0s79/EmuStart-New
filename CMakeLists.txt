@@ -6,7 +6,9 @@ if(NOT DEFINED ES_BUILD_CLIENT OR NOT ES_BUILD_CLIENT STREQUAL "OFF")
   list(APPEND VCPKG_MANIFEST_FEATURES client)
 endif()
 
-project(EmuStartNew VERSION 0.1.0 LANGUAGES CXX)
+# Wydanie klienta: liczba commitów (tools/publish_client.py). 0 = budowanie robocze, nigdy nie nowsze od wydania.
+set(ES_BUILD_NUMBER 0 CACHE STRING "Trzeci człon wersji")
+project(EmuStartNew VERSION 0.1.${ES_BUILD_NUMBER} LANGUAGES CXX)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 

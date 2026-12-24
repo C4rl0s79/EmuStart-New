@@ -1,3 +1,4 @@
+#include "es/cli/infra/self_update.hpp"
 #include "es/common/diag.hpp"
 #include "es/common/version.hpp"
 #include "es/ui/app_state.hpp"
@@ -14,6 +15,7 @@
 #include <optional>
 #include <string>
 #include <system_error>
+#include <vector>
 
 Q_IMPORT_QML_PLUGIN(EmuStartPlugin)
 
@@ -52,6 +54,13 @@ int main(int argc, char* argv[]) {
     // Klient przenośny (ADR 0014): <root> = katalog programu, bez QStandardPaths.
     const std::filesystem::path root =
         std::filesystem::path(QCoreApplication::applicationDirPath().toStdWString());
+    std::vector<std::wstring> args;
+    for (const QString& a : QCoreApplication::arguments().mid(1)) {
+        args.push_back(a.toStdWString());
+    }
+    if (!es::cli::infra::may_start(root, args)) {
+        return 0;  // trwa podmiana programu; launcher uruchomi go zaraz sam
+    }
     std::optional<es::common::diag::Session> diagnostics;  // 7-18: plik obok programu włącza pomiary
     if (std::error_code ec; std::filesystem::exists(root / "diagnostyka.txt", ec)) {
         diagnostics.emplace(es::common::diag::file_sink(root / "data" / "logs" / "diagnostyka.log"));
@@ -76,5 +85,10 @@ int main(int argc, char* argv[]) {
     engine.addImageProvider(QStringLiteral("es"), new es::ui::EsImageProvider(root / "data" / "images"));
     engine.setInitialProperties({{QStringLiteral("manageFullscreen"), true}});
     engine.loadFromModule("EmuStart", "Main");
+    QObject::connect(state, &es::ui::AppState::coreStarted, &app, [&engine, root] {
+        if (!engine.rootObjects().isEmpty()) {
+            es::cli::infra::confirm_update(root);
+        }
+    });
     return QGuiApplication::exec();
 }
