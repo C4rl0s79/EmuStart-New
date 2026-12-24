@@ -5,7 +5,28 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
-### Plan: 6c — zapisy gier: synchronizacja, sloty, przegląd stanów i kosz (propozycja, czeka na akceptację)
+### Plan: 8-1 — aktualizacja klienta z serwera EmuStart (decyzja użytkownika 2026-12-24)
+
+Klient aktualizuje się sam z serwera, a nowy komputer pobiera program ze strony serwera, jak w EmustartNXT. Bez GitHuba: wydanie
+trafia na serwer prosto z komputera, na którym powstało. Zmienia ADR 0015 w tej części; podpis i cofanie zostają.
+
+Zakres systemowy: jedno wydanie dla każdego klienta i dla strony. Protokół podaje system (`windows`), więc wydania na inne systemy
+dojdą bez zmiany tras.
+
+| Część | Co robi |
+|---|---|
+| Wydanie | `tools/publish_client.py`: numer wersji z liczby commitów, budowa, ZIP z całym klientem, opis z SHA-256 i podpisem Ed25519, zapis do `<dane serwera>/clients` (opis jako ostatni) |
+| Serwer | `GET /client/release` (podpisany opis) i `GET /client/file` (ZIP kawałkami); strona daje ten sam plik |
+| Klient | sprawdza po połączeniu i co dobę; „Nowa wersja” w bibliotece i ustawieniach, na pulpicie i w TV; pobranie z postępem po kliknięciu; podpis sprawdza własnym kluczem, starszej wersji nie przyjmuje |
+| Podmiana | `es-launcher` czeka na zamknięcie klienta, podmienia pliki, uruchamia nowego. Gdy nowy nie wstanie, wracają stare pliki i kopia bazy klienta. Przerwana podmiana cofa się przy następnym starcie |
+
+Klucz prywatny leży poza repozytorium, na komputerze wydającym. Serwer jest dostępny z internetu, więc bez podpisu włamanie na niego
+dawałoby uruchomienie dowolnego programu u każdego gracza.
+
+Nie obejmuje: aktualizacji samego serwera, pobierania samych różnic (cały ZIP), aktualizacji bez pytania, wydań na inne systemy
+(Linux później, próby w WSL). Pierwszy raz klienta i serwer trzeba jeszcze podmienić ręcznie.
+
+### Plan: 6c — zapisy gier: synchronizacja, sloty, przegląd stanów i kosz (zaakceptowany 2026-12-24, po 8-1)
 
 Prośba użytkownika z 2026-12-23 i 2026-12-24. Zmienia wcześniejszą decyzję, że synchronizacja jest poza pierwszą wersją (ADR 0022).
 Wzór: EmustartNXT (`savesync`, `syncclient`, `savebundles`, `saveslots`, `saverules`, `ps2states`).
