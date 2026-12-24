@@ -78,7 +78,7 @@ client_update(id INTEGER PK CHECK(id=1), installed_version TEXT, pending_version
               state TEXT, backup_rel TEXT NULL, updated_at)            -- ADR 0015
 ```
 
-Zmiany w rewizji 2026-12-24 (7-32, migracja 10 `ponowne szukanie grafik`): usunięte wpisy `art_search` bez trafienia.
+Zmiany w rewizji 2026-12-24 (7-32, migracja 10 `ponowne szukanie grafik`): usunięte wpisy `art_search` bez trafienia i wszystkie dla gier GOG.
 
 Zmiany w rewizji 2026-12-24 (6c-3, migracja 9 `slot zapisow`): `save_slot`.
 

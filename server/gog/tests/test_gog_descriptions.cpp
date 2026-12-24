@@ -281,7 +281,8 @@ std::string v2_page(const std::string& cover, const std::string& background) {
     namespace json = boost::json;
     return json::serialize(json::object{
         {"_links", json::object{{"boxArtImage", json::object{{"href", cover}}},
-                                {"backgroundImage", json::object{{"href", background}}},
+                                {"backgroundImage", json::object{{"href", kImg + "mgla.jpg"}}},
+                                {"galaxyBackgroundImage", json::object{{"href", background}}},
                                 {"logo", json::object{{"href", kImg + "abc_logo.png"}}},
                                 {"iconSquare", json::object{{"href", "http://images.gog-statics.com/x.png"}}},
                                 {"store", json::object{{"href", "https://www.gog.com/en/game/x"}}}}},

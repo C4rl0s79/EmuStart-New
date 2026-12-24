@@ -68,7 +68,7 @@ ClientResult<void> save_choice(db::Database& db, const api::ArtChoice& c, bool p
 }  // namespace
 
 bool replaces_store(std::string_view target, MediaKind kind) {
-    return kind == MediaKind::logo && target.starts_with("gog:");
+    return (kind == MediaKind::logo || kind == MediaKind::hero) && target.starts_with("gog:");
 }
 
 ClientResult<void> ArtSync::choose(Session& session, db::Database& db, const api::ArtChoice& choice) {
@@ -225,7 +225,7 @@ ClientResult<bool> ArtSync::begin() {
             "EXISTS(SELECT 1 FROM images i WHERE i.game_id = l.game_id AND i.kind = 'cover') OR "
             "EXISTS(SELECT 1 FROM art_choice c WHERE c.target = l.game_id AND c.kind = 'cover' AND "
             "c.animated = 0), "
-            "EXISTS(SELECT 1 FROM images i WHERE i.game_id = l.game_id AND i.kind = 'background') OR "
+            "EXISTS(SELECT 1 FROM images i WHERE i.game_id = l.game_id AND i.kind = 'background'), "
             "EXISTS(SELECT 1 FROM art_choice c WHERE c.target = l.game_id AND c.kind = 'hero' AND c.animated "
             "= 0), "
             "EXISTS(SELECT 1 FROM images i WHERE i.game_id = l.game_id AND i.kind = 'logo'), "
@@ -245,14 +245,16 @@ ClientResult<bool> ArtSync::begin() {
             }
             Job job;
             job.target = s->column_text(0);
-            for (const auto& [col, kind] : {std::pair{3, MediaKind::cover}, std::pair{4, MediaKind::hero}}) {
-                if (s->column_int(col) == 0) {
+            if (s->column_int(3) == 0) {
+                job.missing.push_back(MediaKind::cover);
+            }
+            // Kolumny: grafika sklepu, grafika dostawcy.
+            for (const auto& [store, own, kind] :
+                 {std::tuple{4, 5, MediaKind::hero}, std::tuple{6, 7, MediaKind::logo}}) {
+                const bool enough = s->column_int(store) != 0 && !replaces_store(job.target, kind);
+                if (!enough && s->column_int(own) == 0) {
                     job.missing.push_back(kind);
                 }
-            }
-            const bool store_logo = s->column_int(5) != 0 && !replaces_store(job.target, MediaKind::logo);
-            if (!store_logo && s->column_int(6) == 0) {
-                job.missing.push_back(MediaKind::logo);
             }
             if (job.missing.empty()) {
                 ++ready_;

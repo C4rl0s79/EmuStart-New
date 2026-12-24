@@ -8,6 +8,8 @@
 #include "es/cli/infra/device_file.hpp"
 #include "es/common/diag.hpp"
 #include "es/common/path.hpp"
+#include "es/crypto/hash.hpp"
+#include "es/crypto/hex.hpp"
 #include "es/ui/library_model.hpp"
 #include "es/update/self_update.hpp"
 
@@ -21,6 +23,8 @@
 #include <array>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <map>
 #include <set>
 #include <span>
 #include <utility>
@@ -1859,14 +1863,14 @@ void ClientCore::remove(const QString& gameId, bool removeGame, const QStringLis
     }
 }
 
-void ClientCore::play(const QString& gameId, const QString& saves) {
+void ClientCore::play(const QString& gameId, const QString& saves, const QString& state) {
     const auto choice = saves == QStringLiteral("local")    ? app::SaveChoice::local
                         : saves == QStringLiteral("remote") ? app::SaveChoice::remote
                                                             : app::SaveChoice::ask;
     std::optional<app::SaveConflict> conflict;
     runJob(QStringLiteral("Gra uruchomiona"), gameId,
-           [this, choice, &conflict](const app::GameView& v, const app::InstallOptions& o) {
-               auto r = actions_->play(v, o, choice);
+           [this, choice, &conflict, &state](const app::GameView& v, const app::InstallOptions& o) {
+               auto r = actions_->play(v, o, choice, utf8(state));
                if (r) {
                    conflict = std::move(r->save_conflict);
                }
@@ -1874,10 +1878,153 @@ void ClientCore::play(const QString& gameId, const QString& saves) {
            });
     if (conflict) {
         emit saveConflict({{QStringLiteral("gameId"), gameId},
+                           {QStringLiteral("state"), state},
                            {QStringLiteral("localAt"), static_cast<double>(conflict->local_at)},
                            {QStringLiteral("serverAt"), static_cast<double>(conflict->server_at)},
                            {QStringLiteral("device"), QString::fromUtf8(conflict->device.c_str())}});
     }
+}
+
+// Miniatura mogła przyjść z innego urządzenia, więc dekoduje ją es-imgdec, a okno dostaje jego wynik.
+QString ClientCore::savePicture(const fs::path& picture) const {
+    constexpr std::uintmax_t kMaxPicture = std::uintmax_t{16} << 20U;
+    std::error_code ec;
+    if (picture.empty() || fs::file_size(picture, ec) > kMaxPicture || ec) {
+        return {};
+    }
+    std::ifstream in(picture, std::ios::binary);
+    const std::string bytes{std::istreambuf_iterator<char>(in), {}};
+    const fs::path dir = client_root_->data() / "images" / "podglad";
+    const fs::path file = dir / ("zapis-" + crypto::to_hex(crypto::sha256(bytes)) + ".webp");
+    if (!fs::exists(file, ec)) {
+        imgdec::DecodeRequest request;
+        request.orig_max = 1280;
+        const fs::path exe =
+            fs::path(QCoreApplication::applicationDirPath().toStdWString()) / "es-imgdec.exe";
+        const auto img = imgdec::ImageDecoder(exe).decode(
+            std::span(reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size()), request);  // NOLINT
+        if (!img || img->variants.empty()) {
+            return {};
+        }
+        const auto& out = img->variants.front().bytes;
+        fs::create_directories(dir, ec);
+        if (!app::write_atomic(file, {reinterpret_cast<const char*>(out.data()), out.size()})) {  // NOLINT
+            return {};
+        }
+    }
+    return QUrl::fromLocalFile(QString::fromStdWString(file.wstring())).toString();
+}
+
+void ClientCore::publishSaves(const QString& gameId, const QString& message) {
+    QVariantMap m{{QStringLiteral("gameId"), gameId}, {QStringLiteral("message"), message}};
+    const auto v = actions_ ? actions_->view(utf8(gameId))
+                            : app::ClientResult<app::GameView>(std::unexpected(
+                                  app::ClientError{app::ClientErrc::network, "brak połączenia z serwerem"}));
+    if (!v || !v->runtime) {
+        m[QStringLiteral("message")] = v ? qs(v->problem) : describe(v.error());
+        emit savesLoaded(m);
+        return;
+    }
+    const auto saves = launcher_->saves_of(*v->runtime);
+    if (!saves) {
+        m[QStringLiteral("message")] = describe(saves.error());
+        emit savesLoaded(m);
+        return;
+    }
+    if (!app::SaveSync::supported(saves->game.family)) {
+        m[QStringLiteral("message")] = QStringLiteral("Zapisów tego emulatora program jeszcze nie pokazuje.");
+        emit savesLoaded(m);
+        return;
+    }
+    m[QStringLiteral("slot")] = saves->game.slot;
+    QVariantList slots_list;
+    for (const auto& s : saves->places) {
+        slots_list.append(QVariantMap{{QStringLiteral("states"), static_cast<int>(s.states)},
+                                      {QStringLiteral("at"), static_cast<double>(s.at)}});
+    }
+    m[QStringLiteral("slots")] = slots_list;
+    const auto rows = [&](const std::vector<app::SavedState>& states, bool active) {
+        QVariantList out;
+        for (const app::SavedState& s : states) {
+            QVariantList free;
+            if (active) {
+                for (const int n : app::free_state_numbers(saves->dir, s.name)) {
+                    if (free.size() == 30) {
+                        break;  // RetroArch ma 999 miejsc
+                    }
+                    free.append(n);
+                }
+            }
+            out.append(QVariantMap{{QStringLiteral("name"), qs(s.name)},
+                                   {QStringLiteral("number"), s.number.value_or(-1)},
+                                   {QStringLiteral("at"), static_cast<double>(s.at)},
+                                   {QStringLiteral("free"), free},
+                                   {QStringLiteral("picture"), QString()}});
+        }
+        return out;
+    };
+    QVariantList states = rows(saves->states, true);
+    m[QStringLiteral("trash")] = rows(saves->trash, false);
+    QVariantList versions;
+    for (const auto& w : saves->versions) {
+        versions.append(QVariantMap{{QStringLiteral("kind"), qs(std::string(api::to_string(w.kind)))},
+                                    {QStringLiteral("id"), QString::number(w.version.id)},
+                                    {QStringLiteral("at"), static_cast<double>(w.version.saved_at)},
+                                    {QStringLiteral("device"), qs(w.version.device)}});
+    }
+    m[QStringLiteral("versions")] = versions;
+    m[QStringLiteral("states")] = states;
+    emit savesLoaded(m);  // lista od razu, miniatury po dekodowaniu
+    bool any = false;
+    for (qsizetype i = 0; i < states.size(); ++i) {
+        const QString picture = savePicture(saves->states[static_cast<std::size_t>(i)].picture);
+        if (!picture.isEmpty()) {
+            QVariantMap row = states[i].toMap();
+            row[QStringLiteral("picture")] = picture;
+            states[i] = row;
+            any = true;
+        }
+    }
+    if (any) {
+        m[QStringLiteral("states")] = states;
+        emit savesLoaded(m);
+    }
+}
+
+void ClientCore::openSaves(const QString& gameId) {
+    publishSaves(gameId, {});
+}
+
+void ClientCore::changeSaves(const QString& gameId, const QString& what, const QString& name,
+                             const QString& value) {
+    using What = app::SavesChange::What;
+    static const std::map<QString, What> kWhat{{QStringLiteral("slot"), What::slot},
+                                               {QStringLiteral("number"), What::number},
+                                               {QStringLiteral("copy"), What::copy},
+                                               {QStringLiteral("move"), What::move},
+                                               {QStringLiteral("remove"), What::remove},
+                                               {QStringLiteral("restore"), What::restore},
+                                               {QStringLiteral("savesVersion"), What::version},
+                                               {QStringLiteral("statesVersion"), What::version}};
+    const auto known = kWhat.find(what);
+    if (known == kWhat.end() || !actions_) {
+        return publishSaves(gameId, {});
+    }
+    app::SavesChange change;
+    change.what = known->second;
+    change.name = utf8(name);
+    change.kind = what == QStringLiteral("statesVersion") ? api::SaveKind::states : api::SaveKind::saves;
+    if (change.what == What::version) {
+        change.version = value.toLongLong();
+    } else {
+        change.number = value.toInt();
+    }
+    const auto v = actions_->view(utf8(gameId));
+    const auto done = !v            ? app::ClientResult<void>(std::unexpected(v.error()))
+                      : !v->runtime ? app::ClientResult<void>(std::unexpected(
+                                          app::ClientError{app::ClientErrc::protocol, v->problem}))
+                                    : launcher_->change_saves(*v->runtime, change);
+    publishSaves(gameId, done ? QString() : describe(done.error()));
 }
 
 // Zapisy z gier bez połączenia i sprzed 6c-2.

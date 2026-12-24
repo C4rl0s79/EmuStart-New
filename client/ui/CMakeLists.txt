@@ -54,6 +54,7 @@ qt_add_qml_module(es_ui
     qml/MoreMenu.qml
     qml/MotionImage.qml
     qml/PlatformsTv.qml
+    qml/SavesMenu.qml
     qml/SeriesTile.qml
     qml/SettingsScreen.qml
     qml/SmoothWheel.qml

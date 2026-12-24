@@ -226,9 +226,10 @@ CREATE TABLE save_slot(account TEXT, game TEXT, slot INTEGER NOT NULL, at INTEGE
 )sql";
 }
 
-// Nowa reguła dopasowania tytułów (7-32): gry bez trafienia są pytane jeszcze raz.
+// Pytane jeszcze raz: gry bez trafienia (nowa reguła dopasowania, 7-32) i gry GOG, którym brakuje hero od
+// dostawcy (7-33).
 std::string client_schema_0010_script() {
-    return "DELETE FROM art_search WHERE provider_game IS NULL;\n";
+    return "DELETE FROM art_search WHERE provider_game IS NULL OR target LIKE 'gog:%';\n";
 }
 
 db::DbResult<db::Database> open_client_db(const std::filesystem::path& file) {

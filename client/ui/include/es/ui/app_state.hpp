@@ -45,6 +45,9 @@ class AppState : public QObject {
     Q_PROPERTY(QString gameMenu READ gameMenu NOTIFY gameMenuChanged)
     // Pytanie, które zapisy gry wczytać (6c-2); pusta = brak pytania.
     Q_PROPERTY(QVariantMap saveConflict READ saveConflict WRITE setSaveConflict NOTIFY saveConflictChanged)
+    // Ekran „Zapisy” (6c-3): gameId, message (błąd), slot, slots [{states, at}], states i trash [{name,
+    // number, at, picture, free}], versions [{kind, id, at, device}]; pusta = wczytywanie.
+    Q_PROPERTY(QVariantMap saves READ saves WRITE setSaves NOTIFY savesChanged)
     Q_PROPERTY(bool jobActive READ jobActive NOTIFY jobChanged)
     Q_PROPERTY(bool jobBackground READ jobBackground NOTIFY jobChanged)
     Q_PROPERTY(QString jobTitle READ jobTitle NOTIFY jobChanged)
@@ -123,6 +126,8 @@ public:
     [[nodiscard]] QString gameMenu() const { return game_menu_; }
     [[nodiscard]] QVariantMap saveConflict() const { return save_conflict_; }
     void setSaveConflict(const QVariantMap& conflict);
+    [[nodiscard]] QVariantMap saves() const { return saves_; }
+    void setSaves(const QVariantMap& saves);
     [[nodiscard]] QString updatesSummary() const { return updates_summary_; }
     [[nodiscard]] QString programVersion() const;
     [[nodiscard]] QString newVersion() const { return new_version_; }
@@ -173,7 +178,11 @@ public:
     // back / save / load / exit
     Q_INVOKABLE void chooseGameMenu(const QString& key);
     Q_INVOKABLE void repair(const QString& gameId);
-    Q_INVOKABLE void play(const QString& gameId, const QString& saves = {});
+    Q_INVOKABLE void play(const QString& gameId, const QString& saves = {}, const QString& state = {});
+    Q_INVOKABLE void openSaves(const QString& gameId);
+    // `what`: slot / number / copy / move / remove / restore / savesVersion / statesVersion.
+    Q_INVOKABLE void changeSaves(const QString& gameId, const QString& what, const QString& name,
+                                 const QString& value);
     // `extrasRemove`: ścieżki z `game.extrasFiles` do usunięcia; reszta extras zostaje na dysku.
     Q_INVOKABLE void remove(const QString& gameId, bool removeGame, const QStringList& extrasRemove);
     Q_INVOKABLE void cancelJob();
@@ -201,6 +210,7 @@ signals:
     void gameChanged();
     void gameMenuChanged();
     void saveConflictChanged();
+    void savesChanged();
     void jobChanged();
     void settingsChanged();
     void padsChanged();
@@ -238,6 +248,7 @@ private:
     bool enroll_optional_ = false;
     QVariantMap game_;
     QVariantMap save_conflict_;
+    QVariantMap saves_;
     QString game_menu_;
     bool job_active_ = false;
     QString job_title_;

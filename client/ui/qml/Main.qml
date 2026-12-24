@@ -152,7 +152,7 @@ Window {
                                        + (conflict.device ? " (" + conflict.device + ")" : "")}]}]
             chosen: ({saves: [conflict.localAt >= conflict.serverAt ? "local" : "remote"]})
             confirmText: "GRAJ"
-            onConfirmed: (chosen) => AppState.play(conflict.gameId, chosen.saves[0])
+            onConfirmed: (chosen) => AppState.play(conflict.gameId, chosen.saves[0], conflict.state || "")
             onCanceled: AppState.saveConflict = ({})
         }
         onLoaded: Qt.callLater(function () { if (item) item.focusStart() })

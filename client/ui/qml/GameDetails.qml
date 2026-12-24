@@ -26,6 +26,7 @@ FocusScope {
     property bool artOpen: false
     property bool moreOpen: false
     property string grouping: ""  // collections / series
+    property bool savesOpen: false
     property string picking: ""  // version / emulator / systemEmulator
 
     readonly property real u: AppState.tv ? Theme.tvScale(width, height) : 1
@@ -186,6 +187,8 @@ FocusScope {
         }
         if (!jobActive && versions.length > 1)
             add("Gra", "version", "Wersja gry", view.version || "", true)
+        if (!jobActive && view.emulated === true)
+            add("Gra", "saves", "Zapisy", "", true)
         if (!jobActive && view.emulated === true) {
             add("Gra", "emulator", "Emulator tej gry", view.emulatorSource === "game" ? view.emulator || "" : "Automatycznie", true)
             add("Gra", "systemEmulator", "Emulator całego systemu", view.emulatorSource === "game" ? "" : view.emulator || "", true)
@@ -210,6 +213,7 @@ FocusScope {
         if (key === "repair") repair()
         else if (key === "extras_open") Qt.openUrlExternally(view.extrasUrl)
         else if (key === "art") artOpen = true
+        else if (key === "saves") savesOpen = true
         else if (key === "collections" || key === "series") grouping = key
         else if (key === "version" || key === "emulator" || key === "systemEmulator") picking = key
         else openDialog(key === "uninstall" || key === "remove_extras" ? "remove" : key)
@@ -220,7 +224,7 @@ FocusScope {
                 more: moreButton, close: closeButton}[name]
     }
     function focusFirst() {
-        if (dialogKind === "" && !artOpen && !moreOpen && picking === "" && grouping === "" && !askTranslation)
+        if (dialogKind === "" && !artOpen && !moreOpen && !savesOpen && picking === "" && grouping === "" && !askTranslation)
             buttonFor(actions[0]).forceActiveFocus()
     }
     onActionsChanged: focusFirst()
@@ -473,6 +477,19 @@ FocusScope {
             items: page.moreItems
             onChosen: (key) => page.runMore(key)
             onClosed: page.moreOpen = false
+        }
+        onLoaded: item.forceActiveFocus()
+        onActiveChanged: if (!active) page.focusFirst()
+    }
+
+    Loader {
+        anchors.fill: parent
+        active: page.savesOpen
+        focus: active
+        sourceComponent: SavesMenu {
+            gameId: page.game ? page.game.gameId : ""
+            size: page.bodySize
+            onClosed: page.savesOpen = false
         }
         onLoaded: item.forceActiveFocus()
         onActiveChanged: if (!active) page.focusFirst()

@@ -481,6 +481,40 @@ Item {
                                      versions: [v.versions[0]]}, false), "version"))
         }
 
+        // 6c-3: lista, slot, zapis i powrót o poziom; miniatura z lewej.
+        function test_saves_screen_levels() {
+            var page = details({gameId: "gog:5", package: "rom:7", state: "installed", description: "", emulated: true}, false)
+            more(page, "saves")
+            tryVerify(function () { var m = findChild(page, "savesMenu"); return m && m.activeFocus })
+            var m = findChild(page, "savesMenu")
+            tryVerify(function () { return AppState.saves.message !== undefined })  // bez serwera: komunikat, nie pusty ekran
+            compare(m.items.length, 1)
+            var at = new Date(2026, 11, 24, 20, 15).getTime()
+            AppState.saves = {gameId: "gog:5", message: "", slot: 2,
+                slots: [{states: 5, at: at}, {states: 2, at: at}, {states: 0, at: 0}, {states: 0, at: 0}],
+                states: [{name: "a.state3", number: 3, at: at, picture: "", free: [4, 5]}, {name: "a.state.auto", number: -1, at: at, picture: "", free: []}],
+                trash: [{name: "x/a.state1", number: 1, at: at, picture: "", free: []}],
+                versions: [{kind: "saves", id: "12", at: at, device: "Laptop"}, {kind: "states", id: "11", at: at, device: "Laptop"}]}
+            compare(m.items.map(function (i) { return i.key }), ["slots", "state:a.state3", "state:a.state.auto", "trash", "versions"])
+            compare(m.items[0].value.indexOf("2 zapisy"), 0)
+            if (Samples.shotDir() !== "") { wait(300); grabImage(host).save(Samples.shotDir() + "/gra_zapisy.png") }
+            keyClick(Qt.Key_Down); keyClick(Qt.Key_Return)
+            compare(m.title, "ZAPIS 3")
+            compare(m.items.map(function (i) { return i.key }), ["play", "number", "copy", "move", "remove"])
+            keyClick(Qt.Key_Down); keyClick(Qt.Key_Return)
+            compare(m.items.map(function (i) { return i.key }), ["4", "5"])
+            keyClick(Qt.Key_Escape); compare(m.title, "ZAPIS 3")
+            keyClick(Qt.Key_Down); keyClick(Qt.Key_Down); keyClick(Qt.Key_Down); keyClick(Qt.Key_Return)
+            compare(m.items.map(function (i) { return i.key }), ["1", "3", "4"])  // bez slotu, w którym już jest
+            keyClick(Qt.Key_Escape); keyClick(Qt.Key_Escape)
+            compare(m.title, "ZAPISY"); compare(m.current, 1)
+            keyClick(Qt.Key_Down); keyClick(Qt.Key_Return)  // automatyczny nie ma numeru
+            compare(m.items.map(function (i) { return i.key }), ["play", "remove"])
+            keyClick(Qt.Key_Escape); keyClick(Qt.Key_Escape)
+            tryVerify(function () { return findChild(page, "savesMenu") === null && findChild(page, "play").activeFocus })
+            AppState.saves = ({})
+        }
+
         function test_translation_asked_once_then_game_starts() {
             var v = {gameId: "gog:5", package: "rom:7", state: "installed", description: "", version: "(Japan)", versionChoice: "",
                      versions: [{key: "7", label: "(Japan)"}, {key: "8", label: "(Japan) [T-En]"}],

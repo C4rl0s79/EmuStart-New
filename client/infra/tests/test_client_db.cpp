@@ -129,9 +129,25 @@ TEST_CASE("7-25: zapomniane wyniki szukania tylko dla tytulow z dwiema nazwami",
                             "('gog:2', 'igdb', NULL, 'AC/DC', 9), ('gog:3', 'igdb', '5', 'C / D', 9)")
                     .has_value());
     }
-    auto db = open_client_db(dir.path / "client.sqlite").value();
+    auto db = es::db::open_and_migrate(dir.path / "client.sqlite", client_migrations().first(9),
+                                       kClientApplicationId)
+                  .value();
     CHECK(db.query_text("SELECT group_concat(game) FROM series_search").value() == "gog:2,gog:3");
     CHECK(db.query_text("SELECT group_concat(target) FROM art_search").value() == "gog:2,gog:3");
+}
+
+TEST_CASE("7-32: gry bez trafienia i gry GOG sa pytane od nowa", "[fast][client]") {
+    const Dir dir;
+    {
+        auto old = es::db::open_and_migrate(dir.path / "client.sqlite", client_migrations().first(9),
+                                            kClientApplicationId)
+                       .value();
+        REQUIRE(old.execute("INSERT INTO art_search VALUES('gog:1', 'igdb', '5', 'A', 9), "
+                            "('emu:nes:1', 'igdb', NULL, 'B', 9), ('emu:nes:2', 'igdb', '6', 'C', 9)")
+                    .has_value());
+    }
+    auto db = open_client_db(dir.path / "client.sqlite").value();
+    CHECK(db.query_text("SELECT group_concat(target) FROM art_search").value() == "emu:nes:2");
 }
 
 TEST_CASE("Baza klienta: strony biblioteki, rev dopiero po ostatniej stronie, usuniecia i czyszczenie",
