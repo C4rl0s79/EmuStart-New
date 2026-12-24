@@ -8,11 +8,13 @@
 #include "es/cli/infra/device_file.hpp"
 #include "es/common/diag.hpp"
 #include "es/common/path.hpp"
+#include "es/ui/library_model.hpp"
 #include "es/update/self_update.hpp"
 
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QLocale>
+#include <QSet>
 #include <QUrl>
 
 #include <algorithm>
@@ -145,6 +147,9 @@ void ClientCore::start(const QString& root) {
     publishArtSources();
     publishAchievements();
     publishGroups();
+    series_art_ = std::make_unique<app::SeriesArt>(client_root_->data() / "images",
+                                                   client_root_->data() / "series-art.json");
+    publishSeriesArt();
     publishLibrary();
     emit started();
     if (const auto failed = update::failed_update(update::client_at(root_))) {
@@ -174,6 +179,7 @@ void ClientCore::start(const QString& root) {
         runScheduler(false);
         startRuntime();
         syncArt();
+        syncSeriesArt();
     });
     pending_ = new QTimer(this);  // NOLINT(cppcoreguidelines-owning-memory): rodzicem jest ten obiekt
     pending_->setInterval(std::chrono::seconds(30));
@@ -821,6 +827,92 @@ void ClientCore::logoSlice() {
     QTimer::singleShot(0, this, &ClientCore::logoSlice);
 }
 
+void ClientCore::publishSeriesArt() {
+    QHash<QString, QString> out;
+    for (const api::SeriesArtItem& i : series_art_->items()) {
+        if (const QString key = title_words(i.name); !out.contains(key) && series_art_->present(i)) {
+            out.insert(key, qs(i.id));
+        }
+    }
+    emit seriesArtLoaded(out);
+}
+
+// Tylko serie z biblioteki gracza, nie cała paczka serwera.
+void ClientCore::syncSeriesArt() {
+    if (!session_ || !online_ || series_art_total_ > 0) {
+        return;
+    }
+    if (const auto r = series_art_->refresh(*session_); !r) {
+        artFailed(r.error().message);
+        return;
+    }
+    QSet<QString> wanted;
+    if (const auto known = app::load_series(*db_)) {
+        for (const api::GameSeries& s : *known) {
+            for (const std::string& name : s.series.value_or(std::vector<std::string>{})) {
+                wanted.insert(title_words(name));
+            }
+            for (const std::string& name : s.groups) {
+                wanted.insert(title_words(name));
+            }
+        }
+    }
+    series_art_queue_.clear();
+    for (const api::SeriesArtItem& i : series_art_->items()) {
+        if (wanted.remove(title_words(i.name)) && !series_art_->present(i)) {
+            series_art_queue_.push_back(i);
+        }
+    }
+    publishSeriesArt();
+    series_art_total_ = series_art_queue_.size();
+    if (series_art_total_ > 0) {
+        QTimer::singleShot(0, this, &ClientCore::seriesArtSlice);
+    }
+}
+
+void ClientCore::seriesArtSlice() {
+    if (series_art_total_ == 0) {
+        return;
+    }
+    if (media_running_ || runtime_running_) {
+        QTimer::singleShot(std::chrono::seconds(5), this, &ClientCore::seriesArtSlice);
+        return;
+    }
+    const fs::path exe = fs::path(QCoreApplication::applicationDirPath().toStdWString()) / "es-imgdec.exe";
+    const auto got =
+        session_ && online_ && !series_art_queue_.empty()
+            ? series_art_->fetch(*session_, series_art_queue_.back(),
+                                 [&exe](std::span<const std::uint8_t> b, const imgdec::DecodeRequest& r) {
+                                     return imgdec::ImageDecoder(exe).decode(b, r);
+                                 })
+            : std::unexpected(app::ClientError{});
+    if (got && *got == app::SeriesArt::Got::limited) {
+        QTimer::singleShot(std::chrono::seconds(5), this, &ClientCore::seriesArtSlice);
+        return;
+    }
+    if (got) {
+        if (*got == app::SeriesArt::Got::skipped) {
+            artFailed("ilustracja serii " + series_art_queue_.back().name + ": brak pliku albo to nie obraz");
+        }
+        series_art_queue_.pop_back();
+    }
+    const bool over = !got || series_art_queue_.empty();  // błąd: następna próba za godzinę
+    if (over || series_art_queue_.size() % 25 == 0) {
+        publishSeriesArt();
+    }
+    if (!over) {
+        showArtProgress();
+        QTimer::singleShot(0, this, &ClientCore::seriesArtSlice);
+        return;
+    }
+    series_art_total_ = 0;
+    if (art_ || series_) {
+        showArtProgress();
+    } else {
+        emit jobFinished(true, {});
+    }
+}
+
 void ClientCore::publishInstalled() {
     found_.clear();
     QStringList ids;
@@ -1234,6 +1326,12 @@ void ClientCore::artSlice() {
 
 // Jeden licznik na obie prace: tytuł zmieniany w trakcie zerowałby szacowany czas.
 void ClientCore::showArtProgress() {
+    if (series_art_total_ > 0) {
+        emit jobProgress(QStringLiteral("Pobieranie ilustracji serii"),
+                         static_cast<double>(series_art_total_ - series_art_queue_.size()),
+                         static_cast<double>(series_art_total_), QStringLiteral("items"), true);
+        return;
+    }
     const std::size_t done = (art_ ? art_->position() : 0) + (series_ ? series_->position() : 0);
     const std::size_t total = (art_ ? art_->total() : 0) + (series_ ? series_->total() : 0);
     emit jobProgress(!series_ ? QStringLiteral("Szukanie brakujących grafik")
@@ -1324,6 +1422,7 @@ void ClientCore::catchUp() {
     runScheduler(false);  // przy starcie, jeśli zaległe
     startRuntime();
     syncArt();
+    syncSeriesArt();
     pollPending();
 }
 
@@ -1409,6 +1508,7 @@ void ClientCore::endSession(const QString& message) {
     art_timer_->stop();
     stopSeries();
     art_.reset();
+    series_art_total_ = 0;
     runtime_running_ = false;
     pump_->stop();
     hourly_->stop();

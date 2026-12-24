@@ -544,6 +544,23 @@ struct GameSeriesReport {
     friend bool operator==(const GameSeriesReport&, const GameSeriesReport&) = default;
 };
 [[nodiscard]] bool valid_series_name(std::string_view s) noexcept;
+
+inline constexpr std::size_t kMaxSeriesArt = 3000;     // SeriesArtList.items; mieści się w `kMaxResponseBody`
+inline constexpr std::size_t kMaxSeriesArtName = 200;  // bajty
+[[nodiscard]] bool valid_series_art_name(std::string_view s) noexcept;
+
+// Ilustracje serii (8-6): nazwa pliku u właściciela serwera i identyfikator (`GET /series-art/{sha256}`).
+struct SeriesArtItem {
+    std::string name;
+    std::string id;
+
+    friend bool operator==(const SeriesArtItem&, const SeriesArtItem&) = default;
+};
+struct SeriesArtList {
+    std::vector<SeriesArtItem> items;  // przy powtórzonej nazwie obowiązuje pierwsza
+
+    friend bool operator==(const SeriesArtList&, const SeriesArtList&) = default;
+};
 [[nodiscard]] bool valid_series_entry(
     const GameSeries& v) noexcept;  // rozmiar, seria nie jest swoją nadrzędną
 
@@ -1213,6 +1230,8 @@ struct Problem {
 [[nodiscard]] ParseResult<GameSeriesReport> parse_game_series_report(std::string_view body) noexcept;
 [[nodiscard]] std::string to_json(const GameSeriesPage& v);
 [[nodiscard]] std::string to_json(const GameSeriesReport& v);
+[[nodiscard]] ParseResult<SeriesArtList> parse_series_art_list(std::string_view body) noexcept;
+[[nodiscard]] std::string to_json(const SeriesArtList& v);
 [[nodiscard]] ParseResult<CollectionPage> parse_collection_page(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<CollectionReport> parse_collection_report(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<AccountPreferences> parse_account_preferences(std::string_view body) noexcept;

@@ -47,6 +47,8 @@
     R(reportDeviceMedia, put, "/devices/me/media", bearer, any_role, any_network, 262144) \
     R(forgetDeviceMedia, delete_, "/devices/me/media", bearer, any_role, any_network, 0) \
     R(getMedia, get, "/media/{sha256}", bearer, any_role, any_network, 0) \
+    R(getSeriesArtList, get, "/series-art", bearer, any_role, any_network, 0) \
+    R(getSeriesArt, get, "/series-art/{sha256}", bearer, any_role, any_network, 0) \
     R(getPackageIndex, get, "/packages/{pkg}/index", bearer, any_role, any_network, 0) \
     R(getManifest, get, "/manifests/{sha256}", bearer, any_role, any_network, 0) \
     R(getChunk, get, "/packages/{pkg}/v/{index_sha256}/chunks/{sha256}", bearer, any_role, any_network, 0) \

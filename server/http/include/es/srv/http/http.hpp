@@ -14,6 +14,7 @@
 #include "es/srv/app/media.hpp"
 #include "es/srv/app/packages.hpp"
 #include "es/srv/emu/rom_package.hpp"
+#include "es/srv/infra/series_art.hpp"
 
 #include <boost/asio/ip/address.hpp>
 #include <boost/beast/http/message.hpp>
@@ -113,6 +114,7 @@ public:
     void set_portal(WebPortal* portal) noexcept { portal_ = portal; }
     // Katalog wydań klienta (8-1); pusty = brak wydań.
     void set_clients_dir(std::filesystem::path dir) { clients_dir_ = std::move(dir); }
+    void set_series_art(infra::SeriesArt* art) { series_art_ = art; }
     [[nodiscard]] const WebPortal* portal() const noexcept { return portal_; }
     // Token z ramki `auth` kanału zdarzeń; te same reguły co nagłówek `Authorization`.
     [[nodiscard]] app::AuthResult<app::Principal> authenticate(std::string_view access_token) {
@@ -137,6 +139,7 @@ private:
     RomPackageState rom_state_;
     WebPortal* portal_ = nullptr;
     std::filesystem::path clients_dir_;
+    infra::SeriesArt* series_art_ = nullptr;
 };
 
 }  // namespace es::srv::http

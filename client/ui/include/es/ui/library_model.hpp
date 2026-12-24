@@ -7,6 +7,7 @@
 #include "es/ui/group_tree.hpp"
 
 #include <QAbstractListModel>
+#include <QHash>
 #include <QObject>
 #include <QSet>
 #include <QString>
@@ -21,6 +22,9 @@
 #include <vector>
 
 namespace es::ui {
+
+// „The Seria: Podtytuł” → „seria podtytuł”: wspólny klucz tytułów gier, nazw serii i nazw plików ilustracji.
+[[nodiscard]] QString title_words(const std::string& title);
 
 class LibraryModel : public QAbstractListModel {
     Q_OBJECT
@@ -71,8 +75,8 @@ public:
     [[nodiscard]] QString crumbs() const;
     // Tło (hero) i logo: game_id → sha256 (hex) z lokalnej kopii.
     void setArt(std::map<std::string, std::string> hero, std::map<std::string, std::string> logo);
-    // Ilustracje serii (8-6): nazwa serii → sha256 (hex) z lokalnej kopii; brak = ilustracja ogólna.
-    void setSeriesArt(std::map<std::string, std::string> art);
+    // Ilustracje serii (8-6): `title_words` nazwy serii → plik lokalnej kopii; brak = ilustracja ogólna.
+    void setSeriesArt(QHash<QString, QString> art);
 
     [[nodiscard]] const std::vector<api::LibraryItem>& items() const noexcept { return items_; }
 
@@ -149,7 +153,7 @@ private:
     std::vector<QStringList> genres_;  // klucze gatunków, równolegle do `items_`
     std::map<std::string, std::string> hero_;
     std::map<std::string, std::string> logo_;
-    std::map<std::string, std::string> series_art_;
+    QHash<QString, QString> series_art_;
     std::shared_ptr<const LibraryGroups> groups_ = std::make_shared<const LibraryGroups>();
     GroupTree series_;
     GroupTree collections_;

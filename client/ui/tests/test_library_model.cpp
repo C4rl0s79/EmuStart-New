@@ -52,7 +52,7 @@ TEST_CASE("Kafelek serii: logo gry o nazwie serii, ilustracja z paczki albo wedl
     CHECK(saga.value("wide").toBool());
     CHECK(saga.value("cover").toString() == "qrc:/emustart/series/racing.jpg");
     CHECK(m.get(m.rowOf("grp:Obca")).value("cover").toString() == "qrc:/emustart/series/action.jpg");
-    m.setSeriesArt({{"Saga", a}});
+    m.setSeriesArt({{es::ui::title_words("The SAGA"), QString::fromStdString(a)}});
     CHECK(m.get(m.rowOf("grp:Saga")).value("cover").toString() == "image://es/" + QString::fromStdString(a));
 }
 
