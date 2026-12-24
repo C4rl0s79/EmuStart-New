@@ -343,3 +343,38 @@ TEST_CASE("6c-3: poprzednia wersja wraca, a obecna zostaje w historii", "[fast][
     CHECK_FALSE(b.run());
     CHECK(b.files().at("gra.srm") == "poziom 1");
 }
+
+TEST_CASE("6c-3: usuniety ostatni stan nie wraca, pusty folder bez znaku tak", "[fast][client]") {
+    Fixture f;
+    app::Session session{enrolled(f), quick()};
+    Computer a(f, session, "a");
+    Computer b(f, session, "b");
+    a.put("states/gra.state", "stan");
+    CHECK_FALSE(a.run());
+    CHECK_FALSE(b.run());
+
+    fs::remove(a.dir() / "states" / "gra.state");  // bez polecenia gracza
+    CHECK_FALSE(a.run());
+    CHECK(a.files().contains("states/gra.state"));
+
+    fs::remove(a.dir() / "states" / "gra.state");
+    app::SaveSync::mark_emptied(a.dir() / "states");
+    CHECK(a.sync.catch_up(a.root, kGame.account, {}).value().done == 1);  // także po powrocie sieci
+    CHECK(a.files().empty());
+    CHECK_FALSE(fs::exists(a.dir() / "states" / ".oprozniony"));
+    CHECK_FALSE(a.run());
+    CHECK(a.files().empty());
+    CHECK_FALSE(b.run());
+    CHECK(b.files().empty());
+
+    // Inne urządzenie dodało stan: usunięcie dotyczy tylko znanych.
+    b.put("states/gra.state1", "jeden");
+    CHECK_FALSE(b.run());
+    CHECK_FALSE(a.run());
+    b.put("states/gra.state2", "dwa", 5);
+    CHECK_FALSE(b.run());
+    fs::remove(a.dir() / "states" / "gra.state1");
+    app::SaveSync::mark_emptied(a.dir() / "states");
+    CHECK_FALSE(a.run());
+    CHECK(a.files() == std::map<std::string, std::string>{{"states/gra.state2", "dwa"}});
+}

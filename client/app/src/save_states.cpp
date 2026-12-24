@@ -296,10 +296,23 @@ ClientResult<void> restore_state(const fs::path& trash, const std::string& name,
     }
     const auto slash = name.find('/');
     const fs::path day = trash / common::path_of(name.substr(0, slash));
+    const fs::path file = common::path_of(name.substr(slash + 1));
+    std::error_code ec;
+    if (!state_number(name.substr(slash + 1)) && fs::exists(dir / file, ec)) {
+        // Autozapis jest jeden: obecny zamienia się miejscem z tym z kosza.
+        const fs::path aside = day / "obecny" / file;
+        if (auto r = put(dir / file, aside, true); !r) {
+            return r;
+        }
+        if (auto r = put(day / file, dir / file, true); !r) {
+            [[maybe_unused]] const auto back = put(aside, dir / file, true);
+            return r;
+        }
+        return put(aside, day / file, true);
+    }
     if (auto r = copy_state(day, name.substr(slash + 1), dir, true); !r) {
         return r;
     }
-    std::error_code ec;
     fs::remove_all(day, ec);
     return {};
 }

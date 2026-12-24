@@ -100,6 +100,10 @@ public:
     // (zapisy w
     // `<root>/saves`), uruchamia go i czeka na koniec jak `play`. Zapisy są wymieniane z serwerem przed grą
     // i po niej (6c-2); `save_conflict` w wyniku = gra nie ruszyła, gracz ma wybrać wersję.
+    // Zapisy na ekranie są z innego slotu niż wybrany teraz (zmieniło go inne urządzenie).
+    [[nodiscard]] bool other_slot_shown(const SaveGame& game) const {
+        return shown_ && shown_->key == game.key && shown_->slot != game.slot;
+    }
     [[nodiscard]] ClientResult<PlayResult> play_rom(
         const api::RuntimeResolution& runtime, const std::function<void(const std::string&)>& stage = {},
         const std::function<void(const std::string&)>& notice = {}, SaveChoice saves = SaveChoice::ask,
@@ -149,6 +153,7 @@ private:
     db::Database* db_;
     infra::PlayLog log_;
     SaveSync saves_;
+    std::optional<SaveGame> shown_;  // ostatnio pokazany ekran zapisów
     std::filesystem::path extractor_;
     GameMenu menu_;
     std::function<std::optional<RaAccount>()> achievements_;

@@ -59,6 +59,11 @@ bool outside(std::string_view name, api::SaveKind kind) {
            f.starts_with("whdload/devs/kickstarts/") || (f.starts_with('.') && f.contains('/'));
 }
 
+// Katalog-znak w `states`: pomijany jak każdy ukryty, znika po wymianie z serwerem.
+fs::path emptied_mark(const fs::path& states) {
+    return states / ".oprozniony";
+}
+
 // Dowiązanie symboliczne albo junction: za nim są cudze pliki.
 bool linked(const fs::path& path) {
     const DWORD a = GetFileAttributesW(path.c_str());
@@ -520,6 +525,11 @@ ClientResult<void> SaveSync::apply(const Bundle& b, const std::vector<SavePick>&
     return {};
 }
 
+void SaveSync::mark_emptied(const fs::path& states) {
+    std::error_code ec;
+    fs::create_directories(emptied_mark(states), ec);
+}
+
 ClientResult<std::optional<SaveConflict>> SaveSync::sync_bundle(const Bundle& b, SaveChoice choice,
                                                                 const Stage& stage) {
     // Powtórka, gdy inne urządzenie zapisało coś między odczytem a wysłaniem.
@@ -549,10 +559,14 @@ ClientResult<std::optional<SaveConflict>> SaveSync::sync_bundle(const Bundle& b,
             return std::unexpected(std::move(local.error()));
         }
 
+        std::error_code ec;
+        const bool emptied = b.key.kind == api::SaveKind::states && current.id != 0 && local->empty() &&
+                             fs::exists(emptied_mark(b.dir), ec);
+
         Files server;
         std::vector<SavePick> picks;
         bool replace = false;
-        if (current.id != 0 && (!*base || (*base)->version != current.id || local->empty())) {
+        if (current.id != 0 && (!*base || (*base)->version != current.id || (local->empty() && !emptied))) {
             auto body = get("/api/v1/me/saves/" + b.game.key + "/" + std::to_string(current.id));
             if (!body) {
                 return std::unexpected(std::move(body.error()));
@@ -574,7 +588,7 @@ ClientResult<std::optional<SaveConflict>> SaveSync::sync_bundle(const Bundle& b,
                 const auto* there = find(server, f.name);
                 return (before != nullptr && same(f, *before)) || (there != nullptr && same(f, *there));
             });
-            if (b.key.kind == api::SaveKind::states && !local->empty()) {
+            if (b.key.kind == api::SaveKind::states && (!local->empty() || emptied)) {
                 picks = merge_states(known, *local, server);
                 replace = true;
             } else if (nothing_new || choice == SaveChoice::remote) {
@@ -589,7 +603,7 @@ ClientResult<std::optional<SaveConflict>> SaveSync::sync_bundle(const Bundle& b,
                 }
                 return c;
             }
-        } else if (local->empty()) {
+        } else if (local->empty() && !emptied) {
             return std::nullopt;
         } else if (*base && current.id != 0 && same_set(*local, known)) {
             if (*local != known) {  // ten sam plik z nowym czasem: następnym razem bez czytania treści
@@ -652,6 +666,8 @@ ClientResult<std::optional<SaveConflict>> SaveSync::sync(const fs::path& root, c
         if (!r || *r) {
             return r;
         }
+        std::error_code ec;
+        fs::remove(emptied_mark(b.dir), ec);
     }
     return std::nullopt;
 }
@@ -700,7 +716,8 @@ ClientResult<SaveCatchUp> SaveSync::catch_up(const fs::path& root, const std::st
                 return std::unexpected(std::move(base.error()));
             }
             const auto local = scan(b, *base ? (*base)->files : Files{});
-            changed = changed || !local || (!local->empty() && (!*base || !same_set(*local, (*base)->files)));
+            const bool there = local && (!local->empty() || fs::exists(emptied_mark(b.dir), ec));
+            changed = changed || !local || (there && (!*base || !same_set(*local, (*base)->files)));
         }
         if (!changed) {
             continue;

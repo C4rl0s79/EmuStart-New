@@ -84,6 +84,10 @@ public:
     [[nodiscard]] static std::filesystem::path trash_of(const std::filesystem::path& root,
                                                         const SaveGame& game);
 
+    // Gracz sam usunął albo przeniósł ostatni stan z `states`. Bez tego znaku pusty folder znaczy nową
+    // instalację i stany wracają z serwera (ADR 0022).
+    static void mark_emptied(const std::filesystem::path& states);
+
     struct Version {
         api::SaveKind kind = api::SaveKind::saves;
         api::SaveVersion version;
