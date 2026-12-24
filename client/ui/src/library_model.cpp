@@ -249,7 +249,7 @@ QStringList LibraryModel::seriesNames() const {
 void LibraryModel::setHiddenSeries(const QString& value) {
     const bool all = value == QStringLiteral("*");
     QSet<QString> names;
-    for (const QJsonValue& v : QJsonDocument::fromJson(value.toUtf8()).array()) {
+    for (const auto v : QJsonDocument::fromJson(value.toUtf8()).array()) {
         names.insert(v.toString());
     }
     if (all != hide_all_series_ || names != hidden_series_) {

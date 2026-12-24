@@ -1,8 +1,8 @@
 #pragma once
 
 // Ilustracje serii z serwera (8-6): lista `GET /series-art`, obrazy `GET /series-art/{id}`. Każdy obraz
-// przechodzi przez `es-imgdec` i trafia do `data/images/<id>`. Lista zostaje na dysku, więc kafelki działają
-// bez serwera.
+// przechodzi przez `es-imgdec` i trafia do `data/images/<file(id)>`. Lista zostaje na dysku, więc kafelki
+// działają bez serwera.
 
 #include "es/api/dto.hpp"
 #include "es/cli/app/enrollment.hpp"
@@ -26,6 +26,9 @@ public:
     SeriesArt(std::filesystem::path images, std::filesystem::path index);
 
     [[nodiscard]] const std::vector<api::SeriesArtItem>& items() const noexcept { return items_; }
+    // Nazwa pliku w `images`. Nie samo `id`: katalog jest wspólny, a `id` podaje serwer i mógłby wskazać
+    // cudzy plik.
+    [[nodiscard]] static std::string file(const api::SeriesArtItem& item);
     [[nodiscard]] bool present(const api::SeriesArtItem& item) const;
     // Nowa lista z serwera; obrazy, których już na niej nie ma, znikają z dysku.
     [[nodiscard]] ClientResult<void> refresh(Session& session);
