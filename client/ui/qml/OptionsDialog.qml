@@ -167,14 +167,17 @@ FocusScope {
                     id: flick
                     objectName: "dialogList"
                     anchors.fill: parent
+                    anchors.leftMargin: -edge  // zaznaczone pole rośnie; bez zapasu lista ucina mu brzeg
                     anchors.rightMargin: scrollBar.visible ? dialog.size : 0
+                    readonly property real edge: dialog.size * 0.6
                     contentHeight: sectionsColumn.implicitHeight
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
                     SmoothWheel { id: flickWheel; target: flick }
                     Column {
                         id: sectionsColumn
-                        width: flick.width
+                        x: flick.edge
+                        width: flick.width - flick.edge
                         spacing: dialog.size
                         Repeater {
                             id: sectionRepeater
