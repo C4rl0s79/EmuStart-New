@@ -32,6 +32,14 @@ TEST_CASE("7-5: dopasowanie gry tylko pewne", "[fast][client]") {
     CHECK_FALSE(pick_game({"Doom", 1993, {}}, {{"2", "Doom", 2016}}));
     CHECK(pick_game({"Doom", std::nullopt, {}}, {{"1", "Doom", 1993}, {"3", "Doom II", 1994}}) == "1");
     CHECK_FALSE(pick_game({"(USA)", std::nullopt, {}}, {{"1", "[!]", std::nullopt}}));
+    // 7-32: kilka wpisów o tym samym tytule i rok wznowienia ze sklepu.
+    CHECK(pick_game({"Doom", 1993, {}}, {{"1", "Doom", 1995}, {"2", "Doom", 1993}, {"3", "Doom", 1993}}) ==
+          "2");
+    CHECK(pick_game({"Doom", 1993, {}}, {{"1", "Doom", std::nullopt}, {"2", "Doom", 1994}}) == "2");
+    const auto gog = app::art_game("gog:1", "Doom", 2012);
+    CHECK(pick_game(gog, {{"1", "Doom", 1993}, {"2", "Doom", 2016}}) == "2");
+    CHECK(pick_game(gog, {{"1", "Doom", 1993}}) == "1");
+    CHECK_FALSE(pick_game(app::art_game("emu:snes:1", "Doom", 2012), {{"1", "Doom", 1993}}));
 }
 
 TEST_CASE("7-5: SteamGridDB - adresy, klucz w naglowku, tylko pliki z jego serwera, bledy",
@@ -114,6 +122,13 @@ TEST_CASE("7-7: okno grafik bierze najblizszy tytul, a zapytanie sie skraca", "[
     // 7-25: dwie nazwy w tytule, początek tytułu bez numeru i podtytułu
     CHECK(app::title_names("A / B II / C") == V{"A / B II / C", "A", "B II", "C"});
     CHECK(app::title_names("AC/DC") == V{"AC/DC"});
+    CHECK(app::without_edition("A: The Definitive Edition") == "A");
+    CHECK(app::without_edition("A B - Director's Cut") == "A B");
+    CHECK(app::without_edition("A: B: 30th Anniversary Edition") == "A: B");
+    CHECK(app::without_edition("A 2 Gold") == "A 2");
+    CHECK(app::without_edition("A: Game of the Year Edition") == "A");
+    CHECK(app::without_edition("Gold") == "Gold");
+    CHECK(app::without_edition("Marigold") == "Marigold");
     CHECK(app::title_start("Mega Man X 2 - Cos (USA)") == "megamanx");
     CHECK(app::title_start("Gra II") == "gra");
     CHECK(app::title_start("Gra '98") == "gra");

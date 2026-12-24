@@ -349,21 +349,88 @@ std::optional<std::string> pick_game(const ArtGame& game, const std::vector<ArtC
     if (key.empty()) {
         return std::nullopt;
     }
-    std::vector<const ArtCandidate*> same;
+    // Serwisy mają kilka wpisów o tym samym tytule: wygrywa najbliższy rok, przy równym pierwszy na liście.
+    constexpr int kSameRelease = 2;
+    constexpr int kNoYear = 1000;
+    const ArtCandidate* best = nullptr;
+    int nearest = 0;
+    bool only = true;
     for (const ArtCandidate& c : found) {
-        if (title_key(c.title) == key && (!game.year || !c.year || std::abs(*game.year - *c.year) <= 2)) {
-            same.push_back(&c);
+        if (title_key(c.title) != key) {
+            continue;
+        }
+        const int years = game.year && c.year ? std::abs(*game.year - *c.year) : kNoYear;
+        if (years != kNoYear && years > kSameRelease && !game.reissue_year) {
+            continue;  // ten sam tytuł z innych lat to zwykle inna gra
+        }
+        only = best == nullptr;
+        if (best == nullptr || years < nearest) {
+            best = &c;
+            nearest = years;
         }
     }
-    if (same.size() > 1 && game.year) {
-        std::erase_if(same, [](const ArtCandidate* c) { return !c->year; });
+    // Bez roku gry nie wiadomo, który z kilku wpisów jest właściwy.
+    return best != nullptr && (game.year || only) ? std::optional(best->id) : std::nullopt;
+}
+
+std::string without_edition(const std::string& title) {
+    constexpr std::array<std::string_view, 14> kEditions{"game of the year edition",
+                                                         "game of the year",
+                                                         "goty edition",
+                                                         "goty",
+                                                         "director's cut",
+                                                         "director’s cut",
+                                                         "the final cut",
+                                                         "complete pack",
+                                                         "commander pack",
+                                                         "classic",
+                                                         "complete",
+                                                         "enhanced",
+                                                         "platinum",
+                                                         "gold"};
+    const auto lower = [](std::string s) {
+        std::ranges::transform(s, s.begin(),
+                               [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; });
+        return s;
+    };
+    std::string out = trimmed(title);
+    for (bool cut = true; cut;) {
+        cut = false;
+        const std::string low = lower(out);
+        std::size_t at = std::string::npos;
+        if (low.ends_with(" edition")) {  // „Definitive Edition”, „30th Anniversary Edition”
+            at = low.rfind(' ', low.size() - 9);
+            if (at != std::string::npos && low.substr(at).starts_with(" anniversary")) {
+                at = low.rfind(' ', at - 1);
+            }
+        }
+        for (const std::string_view e : kEditions) {
+            if (low.size() > e.size() + 1 && low.ends_with(e) && low[low.size() - e.size() - 1] == ' ') {
+                at = std::min(at, low.size() - e.size() - 1);
+            }
+        }
+        if (at != std::string::npos && at > 0) {
+            std::string left = trimmed(std::string_view(out).substr(0, at));
+            if (lower(left).ends_with(" the")) {
+                left = trimmed(std::string_view(left).substr(0, left.size() - 4));
+            }
+            if (!title_key(left).empty()) {
+                out = std::move(left);
+                cut = true;
+            }
+        }
     }
-    return same.size() == 1 ? std::optional(same.front()->id) : std::nullopt;
+    return out;
 }
 
 std::expected<std::optional<std::string>, ArtFail> identify_game(const ArtProviderClient& provider,
                                                                  const ArtGame& game) {
-    for (const std::string& name : title_names(game.title)) {
+    auto names = title_names(game.title);
+    // „Gold”, „GOTY” czy „Director's Cut” często nie mają osobnego wpisu: na końcu tytuł podstawowy.
+    if (auto plain = without_edition(game.title); title_key(plain) != title_key(game.title)) {
+        names.push_back(std::move(plain));
+    }
+    for (const std::string& name : names) {
         ArtGame named = game;
         named.title = name;
         auto id = provider.identify(named);
@@ -487,6 +554,8 @@ ArtGame art_game(std::string_view game_id, std::string title, std::optional<int>
     } else if (game_id.starts_with("emu:")) {
         const auto rest = game_id.substr(4);
         game.system = rest.substr(0, rest.find(':'));
+    } else if (game_id.starts_with("gog:")) {
+        game.reissue_year = true;
     }
     return game;
 }

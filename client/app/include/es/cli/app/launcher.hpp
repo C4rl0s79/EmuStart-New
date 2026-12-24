@@ -46,8 +46,8 @@ struct SavesView {
     };
     SaveGame game;  // `slot` = wybrany
     std::filesystem::path dir;
-    std::array<Slot, api::kSaveSlots> slots;
-    std::vector<SavedState> states;  // wybranego slotu
+    std::array<Slot, api::kSaveSlots> places;  // `slots` to makro Qt
+    std::vector<SavedState> states;            // wybranego slotu
     std::vector<SavedState> trash;
     std::vector<SaveSync::Version> versions;  // puste także bez połączenia
 };

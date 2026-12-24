@@ -319,7 +319,8 @@ ClientResult<bool> ArtSync::download_one() {
         "SELECT c.target, c.kind, c.provider, c.ref FROM art_choice c LEFT JOIN art_image i "
         "ON i.provider = c.provider AND i.ref = c.ref WHERE c.animated = 0 AND (i.ref IS NULL OR "
         "(i.sha256 IS NULL AND i.retry_at <= ?1)) AND (c.manual = 1 OR NOT EXISTS(SELECT 1 FROM art_choice m "
-        "WHERE m.target = c.target AND m.kind = c.kind AND m.animated = 0 AND m.manual = 1)) LIMIT 1");
+        "WHERE m.target = c.target AND m.kind = c.kind AND m.animated = 0 AND m.manual = 1)) "
+        "ORDER BY c.manual DESC LIMIT 1");  // na wybór gracza ktoś patrzy, reszta może poczekać
     if (!s) {
         return from_db(s.error());
     }

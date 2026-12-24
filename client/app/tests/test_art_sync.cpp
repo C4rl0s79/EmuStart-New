@@ -219,6 +219,22 @@ TEST_CASE("7-5: reczny wybor wygrywa z automatycznym", "[fast][client][media]") 
     CHECK(app::ArtSync::pictures(db, api::MediaKind::cover).value().at("gog:2").manual);
 }
 
+TEST_CASE("7-31: wybor gracza pobiera sie przed automatycznymi", "[fast][client][media]") {
+    Rig r;
+    auto db = r.client("a.sqlite");
+    REQUIRE(db.execute("INSERT INTO art_choice(target, kind, animated, manual, provider, ref) VALUES"
+                       "('gog:1', 'cover', 0, 0, 'steamgriddb', 'grid/auto.png'), "
+                       "('gog:2', 'cover', 0, 1, 'steamgriddb', 'grid/moja.png')")
+                .has_value());
+    auto sync = r.sync(db, false);
+    REQUIRE(sync.begin().value());
+    while (r.files == 0) {
+        REQUIRE_OK(sync.next());
+    }
+    CHECK(app::ArtSync::pictures(db, api::MediaKind::cover).value().contains("gog:2"));
+    CHECK_FALSE(app::ArtSync::pictures(db, api::MediaKind::cover).value().contains("gog:1"));
+}
+
 TEST_CASE("7-6: logo dostawcy zastepuje logo sklepu GOG, okladka sklepu zostaje", "[fast][client][media]") {
     Rig r;
     r.with_logo = true;
