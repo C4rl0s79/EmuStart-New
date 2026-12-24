@@ -89,6 +89,7 @@ struct Rig {
                 };
                 if (second_slow) {
                     other.interval = std::chrono::milliseconds(1);
+                    other.extra = true;
                     other.identify = p.identify;
                 }
                 o.providers.push_back(std::move(other));
@@ -304,7 +305,20 @@ TEST_CASE("7-37: wolny serwis pytany po szybkich", "[fast][client][media]") {
     r.second_provider = r.second_slow = true;  // wolny jest pierwszy na liście
     auto sync = r.sync(db);
     REQUIRE(sync.begin().value());
-    CHECK(drain(sync).done);
+    // 7-41: gry policzone przed serwisem dodatkowym, a on ma własny licznik.
+    bool extras = false;
+    for (int i = 0; i < 1000; ++i) {
+        const auto p = sync.next();
+        REQUIRE_OK(p);
+        CHECK(sync.position() <= sync.total());
+        extras = extras || (sync.extras() && sync.total() == 2);
+        if (p->done) {
+            break;
+        }
+    }
+    CHECK(extras);
+    CHECK_FALSE(sync.extras());
+    CHECK(sync.position() == sync.total());
     CHECK(db.query_text("SELECT group_concat(DISTINCT provider) FROM art_choice").value() == "steamgriddb");
     CHECK(db.query_text("SELECT count(DISTINCT provider) FROM art_search").value() ==
           "2");  // o brakujące pyta też wolny

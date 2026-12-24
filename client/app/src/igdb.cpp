@@ -33,6 +33,8 @@ constexpr std::string_view kGameFields =
     "id,slug,name,alternative_names.name,platforms,collections,franchises,franchise,first_release_date,"
     "version_parent,game_type";
 
+constexpr std::chrono::milliseconds kInterval{300};
+
 // Wspólny odstęp zapytań: grafiki i serie używają jednego klucza.
 void wait_turn() {
     static std::mutex mutex;
@@ -41,7 +43,7 @@ void wait_turn() {
     {
         const std::scoped_lock lock(mutex);
         mine = std::max(next, Clock::now());
-        next = mine + std::chrono::milliseconds(300);
+        next = mine + kInterval;
     }
     std::this_thread::sleep_until(mine);
 }
@@ -370,6 +372,7 @@ IgdbQuery igdb(const storage::SecretValue& key, const ArtSend& send) {
 ArtProviderClient igdb_art(const IgdbQuery& query) {
     ArtProviderClient out;
     out.provider = api::ArtProvider::igdb;
+    out.interval = kInterval;
     out.search = [query](const ArtGame& game) -> std::expected<std::vector<ArtCandidate>, ArtFail> {
         const auto rows = query("games", concat({"search \"", phrase(game.title),
                                                  "\"; fields id,name,first_release_date; limit 20;"}));

@@ -1375,9 +1375,10 @@ void ClientCore::showArtProgress() {
     }
     const std::size_t done = (art_ ? art_->position() : 0) + (series_ ? series_->position() : 0);
     const std::size_t total = (art_ ? art_->total() : 0) + (series_ ? series_->total() : 0);
-    emit jobProgress(!series_ ? QStringLiteral("Szukanie brakujących grafik")
-                     : art_   ? QStringLiteral("Szukanie grafik i serii gier")
-                              : QStringLiteral("Rozpoznawanie serii gier"),
+    emit jobProgress(!series_ && art_ && art_->extras() ? QStringLiteral("Szukanie dodatkowych grafik w iiDB")
+                     : !series_                         ? QStringLiteral("Szukanie brakujących grafik")
+                     : art_                             ? QStringLiteral("Szukanie grafik i serii gier")
+                                                        : QStringLiteral("Rozpoznawanie serii gier"),
                      static_cast<double>(done), static_cast<double>(total), QStringLiteral("items"), true);
 }
 

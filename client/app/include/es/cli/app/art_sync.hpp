@@ -56,8 +56,14 @@ public:
     [[nodiscard]] ClientResult<Progress> next();
 
     // Pliki do pobrania na starcie i wszystkie gry: gotowe i niedawno sprawdzone liczą się jako zrobione.
-    [[nodiscard]] std::size_t position() const noexcept { return files_ + ready_ + finished_; }
-    [[nodiscard]] std::size_t total() const noexcept { return files_total_ + ready_ + queue_.size(); }
+    // Po nich osobny licznik gier pytanych jeszcze w serwisie dodatkowym.
+    [[nodiscard]] bool extras() const noexcept { return finished_ == queue_.size() && extra_ > extra_done_; }
+    [[nodiscard]] std::size_t position() const noexcept {
+        return extras() ? extra_done_ : files_ + ready_ + finished_;
+    }
+    [[nodiscard]] std::size_t total() const noexcept {
+        return extras() ? extra_ : files_total_ + ready_ + queue_.size();
+    }
     [[nodiscard]] std::size_t downloaded() const noexcept { return downloaded_; }
 
     // Wybrane pliki są na dysku albo serwis plików nie odpowiada: teraz nic więcej nie przybędzie.
@@ -109,7 +115,11 @@ private:
         // Zapytanie w toku: najwyżej jedno z dwóch.
         std::future<std::expected<std::optional<std::string>, ArtFail>> identified;
         std::future<std::expected<ArtPage, ArtFail>> page;
+        bool extra = false;  // policzona: czeka już tylko na serwis dodatkowy
     };
+    [[nodiscard]] static bool busy(const Job& job);
+    [[nodiscard]] bool full(std::size_t provider) const;
+    void count();
     struct File {
         bool unavailable = false;  // awaria serwisu, nie pliku
         std::vector<std::uint8_t> bytes;
@@ -146,6 +156,8 @@ private:
     bool files_blocked_ = false;
     bool look_for_files_ = true;  // od ostatniego sprawdzenia coś się zmieniło
     std::size_t finished_ = 0;
+    std::size_t extra_ = 0;  // gry, które doszły do serwisu dodatkowego
+    std::size_t extra_done_ = 0;
     Matches matches_;
     std::vector<bool> off_;                                       // dostawcy wyłączeni do końca rundy
     std::vector<std::chrono::steady_clock::time_point> free_at_;  // dostawca przyjmie następne zapytanie
