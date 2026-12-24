@@ -5,6 +5,28 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 6c-3 — ekran „Zapisy” (szczegóły zaakceptowanego planu 6c)
+
+- **Slot to osobny folder.** Slot 1 zostaje tam, gdzie dziś; sloty 2–4 w `saves/konto_…/.sloty/<n>/…` z tym samym układem. Emulator
+  dostaje folder aktywnego slotu przy starcie, więc zmiana slotu nie przenosi plików i nie ma czego przerwać w połowie (EmustartNXT
+  przenosił pliki w trzech krokach ze znacznikiem w bazie).
+- **Aktywny slot jest wspólny dla urządzeń konta:** serwer pamięta go przy grze, wygrywa późniejszy wybór. Bez połączenia działa ostatni
+  znany, a wybór idzie po powrocie połączenia.
+- **Synchronizacja 6c-2 obejmuje wszystkie sloty:** przed grą i po grze aktywny, w tle zmienione.
+- **Ekran:** „Więcej → Zapisy” w szczegółach gry z emulatora, pulpit i TV. U góry 4 sloty (liczba stanów, data), niżej stany aktywnego
+  slotu od najnowszego: numer, data, miniatura. Pod stanem: wczytaj, zmień numer, kopiuj jako nowy numer, kopiuj albo przenieś do slotu,
+  usuń. Osobno kosz i poprzednie wersje.
+- **Wczytaj** uruchamia grę od wybranego stanu. W trybie hardcore RetroAchievements jest niedostępne.
+- **Kosz:** `.kosz` na tym urządzeniu, 10 ostatnich stanów na slot. Na innym urządzeniu usunięty stan odzyskuje się z poprzednich wersji.
+- **Poprzednie wersje:** lista z serwera (data, urządzenie). Przywrócenie robi z niej nową bieżącą wersję, a obecna zostaje w historii.
+- Zmiany plików są zablokowane, gdy działa emulator.
+- Nie obejmuje: miniatur stanów PCSX2 i DuckStation (obraz jest w środku pliku stanu; zostaje numer i data), stanów innych rdzeni tego
+  samego systemu, zmiany nazw slotów, kosza wspólnego dla urządzeń.
+
+Zakres systemowy: jeden ekran i jeden zestaw operacji dla każdej gry i rodziny emulatorów z 6c-2; numerowanie stanów to ta sama funkcja,
+której używa sumowanie stanów przy synchronizacji.
+U innych użytkowników: ścieżki z folderu programu i konta; bez serwera działają sloty i kosz, poprzednie wersje wymagają połączenia.
+
 ### Plan: 6c-2 — synchronizacja zapisów w kliencie (szczegóły zaakceptowanego planu 6c)
 
 - Przed grą klient porównuje folder zapisów z serwerem i pobiera nowsze; po grze wysyła zmiany. Ta sama reguła działa w obu miejscach
