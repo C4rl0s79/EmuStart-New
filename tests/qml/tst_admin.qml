@@ -556,6 +556,9 @@ TestCase {
         AdminState.setSection("listen", [{address: "127.0.0.1", port: 8443, localOnly: true, addresses: ["127.0.0.1", "192.168.1.10"]}])
         verify(findChild(win.contentItem, "listenNow").text.indexOf("tylko na tym komputerze") > 0)
         var save = findChild(win.contentItem, "listenSave")
+        verify(!findChild(win.contentItem, "listenPort").visible)  // zwinięte
+        if (Samples.shotDir() !== "") grabImage(win.contentItem).save(Samples.shotDir() + "/panel_adres_zwiniety.png")
+        findChild(win.contentItem, "listenEdit").activated()
         verify(!save.visible)  // nic się nie zmieniło
         findChild(win.contentItem, "listen_192.168.1.10").activated()
         verify(save.visible)

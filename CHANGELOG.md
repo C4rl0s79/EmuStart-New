@@ -44,6 +44,7 @@ ani modeli sprzętu z jednej instalacji. Zostały założenia w wartościach dom
   Serwer przełącza się od razu; gdy nowy adres nie działa, wraca stary nasłuch i stary plik (dziś nieudane przeładowanie zostawia serwer
   bez nasłuchu, więc ta sama naprawa obejmuje PRZEŁADUJ KONFIGURACJĘ). Urządzenia zarejestrowane wcześniej znają tylko stary adres:
   panel mówi o tym i prosi o drugie naciśnięcie. Gdy serwer słucha tylko na `127.0.0.1`, panel pokazuje to przy kodach rejestracji.
+  W Ustawieniach to jeden wiersz rozwijany przyciskiem ZMIEŃ ADRES SERWERA, żeby nie zabierał miejsca tabeli.
   Nie obejmuje: reguły zapory Windows i przekierowania portu na routerze (6b-16).
 - (3) Pady: plan 6b-22; do tego podpowiedzi z nazwami przycisków podłączonego pada (Xbox, PlayStation, Nintendo).
 - (4) Interfejs w innych językach: osobna decyzja, bo obejmuje wszystkie teksty klienta i panelu.

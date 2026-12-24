@@ -203,7 +203,7 @@ paths:
   /admin/server/listen:
     get:
       operationId: adminGetServerListen
-      tags: [admin-settings]
+      tags: [admin-system]
       summary: Adres i port pierwszego nasłuchu prywatnego oraz adresy tego komputera
       x-es-requires: {auth: local}
       responses:
@@ -215,7 +215,7 @@ paths:
         '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
     put:
       operationId: adminPutServerListen
-      tags: [admin-settings]
+      tags: [admin-system]
       summary: Zmiana adresu i portu; serwer przełącza się od razu
       description: >-
         Zmienia w `es-server.json` tylko `private[0]` i `hosts`. Gdy nowy adres nie działa, wraca poprzedni nasłuch,

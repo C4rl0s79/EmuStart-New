@@ -370,10 +370,17 @@ Window {
             spacing: 10
             height: visible ? implicitHeight : 0
 
-            ListenPanel { width: parent.width }
+            ListenPanel { id: listenPanel; width: parent.width }
 
             ButtonRow {
                 spacing: 12
+                ActionButton {
+                    objectName: "listenEdit"
+                    visible: !!AdminState.listen.address
+                    text: listenPanel.open ? "ANULUJ ZMIANĘ ADRESU" : "ZMIEŃ ADRES SERWERA"
+                    size: 13
+                    onActivated: listenPanel.open = !listenPanel.open
+                }
                 ActionButton {
                     objectName: "serverReloadBtn"
                     text: "PRZEŁADUJ KONFIGURACJĘ"
