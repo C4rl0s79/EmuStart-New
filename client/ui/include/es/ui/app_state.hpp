@@ -180,6 +180,8 @@ public:
     Q_INVOKABLE void repair(const QString& gameId);
     Q_INVOKABLE void play(const QString& gameId, const QString& saves = {}, const QString& state = {});
     Q_INVOKABLE void openSaves(const QString& gameId);
+    // Enter jak z prawdziwej klawiatury (z kodem sprzętowym), po wpisaniu tekstu klawiaturą ekranową.
+    Q_INVOKABLE void sendEnter();
     // `what`: slot / number / copy / move / remove / restore / savesVersion / statesVersion.
     Q_INVOKABLE void changeSaves(const QString& gameId, const QString& what, const QString& name,
                                  const QString& value);

@@ -202,6 +202,7 @@ FocusScope {
             font.family: Theme.bodyFont
             font.pixelSize: 18
             selectByMouse: !AppState.tv
+            Component.onCompleted: text = AppState.library.search  // wpisane w TV
             onTextChanged: AppState.library.search = text
             Keys.onPressed: (event) => {
                 if (event.key === Qt.Key_Space) return  // tu spacja pisze, a nie zatwierdza

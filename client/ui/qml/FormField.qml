@@ -10,6 +10,31 @@ FocusScope {
     property bool password: false
     property real size: 20
 
+    // A na padzie otwiera klawiaturę ekranową; po „Gotowe” pole dostaje Enter jak z prawdziwej klawiatury.
+    property Item keyboard: null
+    function openKeyboard() {
+        keyboard = keyboardC.createObject(field.Window.contentItem, {title: caption.text || field.placeholder, text: field.text, password: field.password, size: field.size})
+    }
+    function closeKeyboard(typed) {
+        keyboard.destroy()
+        keyboard = null
+        input.forceActiveFocus()
+        if (typed === undefined) return
+        field.text = typed
+        if (typed !== "") Qt.callLater(AppState.sendEnter)
+    }
+    Component.onDestruction: if (keyboard) keyboard.destroy()
+    Component {
+        id: keyboardC
+        ScreenKeyboard {
+            objectName: "screenKeyboard"
+            anchors.fill: parent
+            z: 100
+            onDone: (text) => field.closeKeyboard(text)
+            onCanceled: field.closeKeyboard()
+        }
+    }
+
     implicitWidth: 520
     implicitHeight: box.y + box.height
 
@@ -40,6 +65,10 @@ FocusScope {
             anchors.rightMargin: field.size * 0.7
             verticalAlignment: TextInput.AlignVCenter
             focus: true
+            Keys.onPressed: (event) => {
+                event.accepted = AppState.tv && event.nativeScanCode === 0 && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+                if (event.accepted) field.openKeyboard()
+            }
             color: Theme.text
             font.family: Theme.bodyFont
             font.pixelSize: field.size

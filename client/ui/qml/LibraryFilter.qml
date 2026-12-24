@@ -8,6 +8,9 @@ MoreMenu {
 
     property string facet: ""  // otwarty filtr; pusty = lista filtrów
     signal dismissed()
+    property bool typing: false  // klawiatura ekranowa nad listą (TV; na pulpicie jest pole szukania)
+    readonly property bool searchable: AppState.tv
+    readonly property int shift: searchable ? 1 : 0  // wiersz „Szukaj” przed filtrami
 
     readonly property var library: AppState.library
     readonly property var facets: [
@@ -34,10 +37,12 @@ MoreMenu {
     objectName: "libraryFilter"
     title: open ? open.label.toUpperCase() : "FILTRY"
     items: open ? valuesOf(open)
-                : facets.map(function (f) { return {key: f.key, label: f.label, value: valueOf(f), opens: true} })
-                        .concat(library.activeFilters > 0 ? [{key: "clear", label: "Wyczyść filtry"}] : [])
+                : (searchable ? [{key: "search", label: "Szukaj tytułu", value: library.search, opens: true}] : [])
+                        .concat(facets.map(function (f) { return {key: f.key, label: f.label, value: valueOf(f), opens: true} }))
+                        .concat(library.activeFilters > 0 || (searchable && library.search !== "") ? [{key: "clear", label: "Wyczyść filtry"}] : [])
     onChosen: (key) => {
-        if (key === "clear") { library.clearFilters(); current = 0; return }
+        if (key === "clear") { library.clearFilters(); if (searchable) library.search = ""; current = 0; return }
+        if (key === "search") { typing = true; return }
         if (!open) { enter(key); return }
         var f = facet
         leave()
@@ -53,6 +58,22 @@ MoreMenu {
     function leave() {
         var row = facets.findIndex(function (f) { return f.key === facet })
         facet = ""
-        current = row
+        current = row + shift
+    }
+
+    Loader {
+        anchors.fill: parent
+        active: filter.typing
+        focus: active
+        sourceComponent: ScreenKeyboard {
+            objectName: "screenKeyboard"
+            title: "Szukaj tytułu"
+            text: filter.library.search
+            size: filter.size
+            onDone: (text) => { filter.library.search = text.trim(); filter.typing = false }
+            onCanceled: filter.typing = false
+        }
+        onLoaded: item.forceActiveFocus()
+        onActiveChanged: if (!active) filter.forceActiveFocus()
     }
 }

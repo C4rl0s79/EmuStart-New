@@ -5,6 +5,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-34 — pisanie i szukanie z pada w TV
+
+Zgłoszenie użytkownika 2026-12-24: w trybie TV nie da się wpisać tytułu przy szukaniu.
+
+- Klawiatura ekranowa (jak w EmustartNXT): A wpisuje, X usuwa, Y spacja, LT wielkie litery, START gotowe, B anuluje. Są polskie litery
+  i znaki potrzebne w adresach i kluczach. Prawdziwa klawiatura nadal pisze bezpośrednio.
+- W TV otwiera ją A na każdym polu tekstowym: szukanie grafik, nowa kolekcja i seria, klucze serwisów, RetroAchievements, rejestracja.
+- W filtrach biblioteki TV dochodzi „Szukaj tytułu” (dotąd tylko na pulpicie).
+- Nie obejmuje: podpowiedzi słów i wklejania ze schowka.
+
+Zakres systemowy: jedno wspólne pole `FormField`, więc wszystkie ekrany dostają klawiaturę bez zmian u siebie.
+U innych użytkowników: działa z każdym padem, bo korzysta z tych samych akcji co reszta programu.
+
 ### Plan: 7-33 — hero bez mgły
 
 Zgłoszenie użytkownika 2026-12-24: tło gry jest za „mgłą”, o którą nikt nie prosił; przejście ma iść od dolnej krawędzi w dół.
