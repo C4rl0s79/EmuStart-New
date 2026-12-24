@@ -11,9 +11,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
   plików (nazwa, rozmiar, czas, skróty kawałków). Serwer trzyma bieżącą i 10 poprzednich.
 - Treść idzie w kawałkach do 4 MiB pod ich SHA-256, osobno dla każdego konta. Zmieniony jeden stan nie wysyła pozostałych, a
   poprzednie wersje nie powielają plików. Przerwana wysyłka zaczyna od brakujących kawałków.
-- Nowa wersja tylko wtedy, gdy klient podał numer bieżącej; inaczej odmowa (409) i nic się nie zmienia. Ta sama treść nie tworzy wersji.
+- Nowa wersja tylko wtedy, gdy klient podał numer bieżącej; inaczej odmowa (409) i nic się nie zmienia. Ta sama treść nie tworzy wersji,
+  nawet z innym czasem pliku. Plik brakujący albo ucięty na serwerze klient wysyła jeszcze raz.
 - Pusta lista zapisów jest odrzucana; pusta lista stanów jest dozwolona, bo gracz mógł je usunąć.
-- Limity: plik i paczka 1 GiB, 1000 plików, 20 GiB na konto. Nieużywane kawałki znikają po dobie.
+- Limity: plik i paczka 1 GiB, 1000 plików, 20 GiB na konto razem ze spisami. Nieużywane kawałki znikają po dobie. Gdy konto jest
+  pełne, serwer usuwa jego najstarsze poprzednie wersje; bieżących nigdy. Na dysku zostaje co najmniej 2 GiB wolnego miejsca.
+- Numer wersji rośnie z zegarem serwera, więc po zaniku prądu albo przywróceniu bazy z kopii klient nie pomyli dwóch różnych wersji.
 - Usunięcie pliku na jednym urządzeniu rozpozna klient (6c-2) z porównania z ostatnią wspólną wersją; serwer nie prowadzi listy usunięć.
 - Nie obejmuje: zapisów w kopii bazy (jest w niej tylko ich spis) i klienta.
 

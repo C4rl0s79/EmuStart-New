@@ -595,7 +595,8 @@ Decyzje części 7–8 mają pierwszeństwo przed wpisami wyżej, gdzie się ró
   wyliczoną z identyfikatora, więc serwer nie wskaże innego pliku we wspólnym katalogu grafik.
 - **Zapisy gier (6c-1):** serwer przyjmuje i oddaje bajty bez interpretowania. Kawałek trafia na dysk pod własnym SHA-256 w folderze
   konta; nazwy plików od klienta są tylko w bazie i nie tworzą ścieżek na serwerze. Konto widzi tylko swoje wersje i kawałki, a
-  odpowiedź „brakuje” nie zdradza, co mają inne konta. Limity: 4 MiB na żądanie, 1 GiB i 1000 plików na paczkę, 20 GiB na konto,
+  odpowiedź „brakuje” nie zdradza, co mają inne konta. Limity: 4 MiB na żądanie, 1 GiB i 1000 plików na paczkę, 20 GiB na konto
+  razem ze spisami, 2 GiB wolnego miejsca na dysku,
   1200 żądań na minutę na urządzenie. Klient (6c-2) sprawdza nazwy i skróty przed zapisem u siebie.
 - **Animacje (7-2):** nowe parsery w `es-imgdec`: giflib, libwebpdemux i własne dzielenie APNG na klatki. Ta sama izolacja; limity: 64 MB,
   płótno 16 Mpx, 1000 klatek, 2048 Mpx łącznie, liczone przed zakodowaniem kolejnej klatki, i limit czasu procesu.

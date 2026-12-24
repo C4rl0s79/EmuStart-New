@@ -13,10 +13,12 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace es::srv::infra {
 
-enum class SaveErrc : std::uint8_t { conflict, limit, internal };
+enum class SaveErrc : std::uint8_t { conflict, limit, invalid, internal };
 
 template <class T>
 using SaveResult = std::expected<T, SaveErrc>;
@@ -37,7 +39,8 @@ public:
     // Spis plików wersji; nullopt = nie ma jej w tej grze tego konta.
     [[nodiscard]] SaveResult<std::optional<std::string>> files(std::int64_t user, std::string_view game,
                                                                std::int64_t version);
-    // `conflict`, gdy `base` nie jest bieżącą wersją. Brakujące kawałki w wyniku = niczego nie zapisano.
+    // `conflict`, gdy `base` nie jest bieżącą wersją; `invalid`, gdy kawałki nie składają się na rozmiar
+    // pliku. Brakujące kawałki w wyniku = niczego nie zapisano.
     [[nodiscard]] SaveResult<api::SaveCommitResult> commit(std::int64_t user, std::int64_t device,
                                                            std::string_view game, const api::SaveCommit& c,
                                                            std::int64_t now);
@@ -52,7 +55,9 @@ public:
 
 private:
     [[nodiscard]] std::filesystem::path path_of(std::int64_t user, const std::string& sha) const;
-    [[nodiscard]] SaveResult<void> prune(std::int64_t user, std::int64_t now);
+    [[nodiscard]] SaveResult<void> make_room(std::int64_t user, std::int64_t need, std::int64_t now,
+                                             std::vector<std::string>& gone);
+    void remove_files(std::int64_t user, const std::vector<std::string>& gone) const;
 
     Database* db_;
     std::filesystem::path dir_;
