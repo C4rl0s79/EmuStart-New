@@ -327,5 +327,5 @@ TEST_CASE("8-11: wydania jednej gry pod roznymi tytulami", "[fast][server][emu]"
     CHECK(mains() == "11>12");
     REQUIRE(f.db.execute("UPDATE games SET deleted = 1 WHERE id = 12").has_value());
     REQUIRE(group_releases(f.db, library));
-    CHECK(mains() == "NULL");
+    CHECK(mains().empty());
 }
