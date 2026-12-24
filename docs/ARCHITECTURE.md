@@ -224,6 +224,7 @@ Zewnętrzne usługi wywołuje serwer: GOG, GitHub (emulatory i wydania klienta),
 1. Serwer (`client_release_check`, raz na dobę): najnowsze wydanie z GitHuba → podpis Ed25519 `windows.json`, wymagana wersja serwera → ZIP, SHA-256 → `<dane>/clients` → `GET /client/{platform}/release` i strona serwera.
 2. Klient: podpis własnym kluczem, `version` > zainstalowanej, SHA-256 ZIP-a, rozpakowanie do `<root>/update/new`.
 3. `es-launcher.exe --apply`: kopia zmienianych plików i `client.sqlite` do `update/old` → podmiana → start nowej wersji → potwierdzenie albo cofnięcie plików i bazy.
+4. Serwer: `client_release_check` → `<dane>/server-release` → zgoda w panelu → `server-update/new` → ten sam launcher (bez kopii bazy, próba bez limitu czasu).
 
 ### 6.10 Grafiki (ADR 0020)
 Docelowo (Etap 7, rewizja 2026-12-23; kroki w `plan/ETAPY.md`):
@@ -237,6 +238,7 @@ Docelowo (Etap 7, rewizja 2026-12-23; kroki w `plan/ETAPY.md`):
 | Target | Rodzaj | Zależy od | Zawartość |
 |---|---|---|---|
 | `es_common` | lib | – | `Result`, błędy, `safe_rel`/`safe_join`, UTF-8 ↔ UTF-16, case folding (tabela z `CaseFolding.txt`), zegar, `RateMeter`, redakcja logów (T-83) |
+| `es_update` | lib | common | Podmiana plików działającego programu z cofaniem: klient, serwer, `es-launcher` (ADR 0015) |
 | `es_crypto` | lib | common, OpenSSL | SHA-256, SHA-1, MD5, CRC32 (strumieniowo), Ed25519 (weryfikacja), porównanie w stałym czasie, losowe tokeny |
 | `es_manifest` | lib | common, crypto, Boost.JSON, zlib | EsIndex/EsManifest, kanoniczny JSON, walidacja, `select_units`, `merge_units`, `diff`, inflate z limitem |
 | `es_api` | lib | Boost.JSON | DTO, **wszystkie enumy z granicy** (X-macro), kody błędów, trasy, wersja API |

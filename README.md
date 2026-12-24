@@ -42,7 +42,7 @@ przyciskiem. Serwer stawiasz u siebie; nie ma żadnego wspólnego konta ani chmu
 - **Kopie zapasowe** bazy serwera, sprawdzanie jej po zaniku prądu i przywracanie ostatniej sprawnej kopii.
 - **Aktualizacje klienta** z Twojego serwera. Klient sprawdza podpis, a nieudaną aktualizację sam cofa.
 
-**W planach:** aktualizacja serwera przyciskiem w panelu, synchronizacja zapisów między urządzeniami, sloty zapisów z koszem,
+**W planach:** synchronizacja zapisów między urządzeniami, sloty zapisów z koszem,
 gry zainstalowane przez Steam, motywy, potem inne systemy niż Windows.
 
 ## <img src="assets/brand/icons/pobieranie.svg" width="32" align="center"> Instalacja
@@ -69,8 +69,9 @@ własnych kopii.
 Klient jest przenośny: program, gry i ustawienia leżą w jednym folderze, bez instalatora. Programy nie mają certyfikatu
 Windows, więc SmartScreen może ostrzec przy pierwszym uruchomieniu.
 
-**Aktualizacje.** Serwer raz na dobę sprawdza wydania w tym repozytorium i pobiera nowego klienta. Program serwera
-podmienia się na razie ręcznie: zamknij go i nadpisz pliki zawartością nowej paczki. Dane i `es-server.json` zostają.
+**Aktualizacje.** Serwer raz na dobę sprawdza wydania w tym repozytorium i pobiera nowego klienta. Nowa wersja
+serwera czeka na zgodę administratora: panel → Ustawienia → „ZAINSTALUJ”. Serwer sprawdza podpis, zamyka się i sam
+uruchamia ponownie, a gdy nowa wersja nie wstanie, wraca poprzednia. Dane i `es-server.json` zostają.
 
 **Dostęp spoza domu** jest domyślnie wyłączony. Możliwości (sieć prywatna, tunel, port publiczny) opisuje
 [ADR 0007](docs/adr/0007-siec-lan-i-tailscale.md).

@@ -18,7 +18,7 @@ U innych użytkowników: serwer bierze paczkę z publicznego wydania na GitHubie
 | Sprawdzanie | `client_release_check` pobiera też nowszy serwer do `<dane>/server-release`; przy każdym starcie i raz na dobę |
 | Panel | Ustawienia: wersja serwera, „SPRAWDŹ NOWĄ WERSJĘ” i „ZAINSTALUJ …”; pasek na każdej stronie, gdy nowa czeka. Po kliknięciu serwer sprawdza podpis i SHA-256, rozpakowuje, kończy bieżący krok zadania i zamyka się |
 | Podmiana | ten sam `es-launcher`: kopie plików, podmiana, start z tymi samymi argumentami. Serwer, który nie wstanie, jest cofany; czeka się bez limitu, bo kopia bazy przed jej zmianą trwa długo |
-| Baza | launcher jej nie kopiuje (bywa duża). Kopię przed zmianą układu robi serwer jak dotąd. Gdy po cofnięciu baza jest nowsza od programu, serwer proponuje przywrócenie tej kopii |
+| Baza | launcher jej nie kopiuje (bywa duża). Kopię przed zmianą układu robi serwer jak dotąd. Gdy po cofnięciu baza jest nowsza od programu, serwer sam przywraca tę kopię, a nowszą bazę zostawia obok; przy zwykłym starcie z nowszą bazą pyta |
 
 Nie obejmuje: instalacji bez pytania, aktualizacji serwera ze strony www ani z klienta, usługi Windows.
 
