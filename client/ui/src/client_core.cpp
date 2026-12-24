@@ -375,6 +375,8 @@ void ClientCore::publishSettings() {
     m.insert(QStringLiteral("policy"), get("updates.apply_policy", "ask"));
     m.insert(QStringLiteral("logoSize"), get("tv.logo_size", "medium"));
     m.insert(QStringLiteral("animations"), get("look.animations", "1"));
+    m.insert(QStringLiteral("seriesDesktop"), get("look.series_desktop", "picture"));
+    m.insert(QStringLiteral("seriesTv"), get("look.series_tv", "picture"));
     m.insert(QStringLiteral("artSize"), get("look.art_size", "1"));
     m.insert(QStringLiteral("show"), get("library.show", "all"));
     m.insert(QStringLiteral("hidden"), get("library.hidden", ""));
@@ -577,7 +579,7 @@ void ClientCore::rememberArt(const app::ArtSync::Matches& changed) {
 }
 
 void ClientCore::setSetting(const QString& key, const QString& value) {
-    static const std::array<std::pair<const char*, std::array<const char*, 3>>, 8> kAllowed{{
+    static const std::array<std::pair<const char*, std::array<const char*, 3>>, 10> kAllowed{{
         {"profile", {"desktop", "tv", "desktop"}},
         {"updates.check_interval", {"daily", "weekly", "daily"}},
         {"updates.apply_policy", {"ask", "auto", "ask"}},
@@ -585,6 +587,8 @@ void ClientCore::setSetting(const QString& key, const QString& value) {
         // rozmiar.
         {"tv.logo_size", {"small", "medium", "large"}},
         {"look.animations", {"0", "1", "0"}},
+        {"look.series_desktop", {"picture", "logo", "picture"}},
+        {"look.series_tv", {"picture", "logo", "picture"}},
         {"library.show", {"all", "installed", "missing"}},
         {"library.sort", {"title", "new", "old"}},
         {"achievements.hardcore", {"0", "1", "0"}},

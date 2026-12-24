@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Effects
 
 // Kafelek serii (8-6): ilustracja na całe pole 20:9, na niej logo gry, a bez logo nazwa serii.
+// `bare` (8-12): samo logo albo nazwa, bez ilustracji i tła.
 Item {
     id: tile
 
@@ -9,6 +10,7 @@ Item {
     property string picture
     property string logo
     property bool focused: false
+    property bool bare: false
     readonly property real corner: software ? 0 : height * 0.07
     readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
 
@@ -19,6 +21,8 @@ Item {
 
     Item {
         id: scene
+        objectName: "seriesScene"
+        visible: !tile.bare
         anchors.fill: parent
         layer.enabled: !tile.software  // zaokrąglone rogi; bez GPU zostają proste
         layer.smooth: true
@@ -32,7 +36,7 @@ Item {
         Image {
             objectName: "seriesPicture"
             anchors.fill: parent
-            source: tile.picture
+            source: tile.bare ? "" : tile.picture
             sourceSize.width: Math.ceil(tile.width)
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
@@ -58,13 +62,14 @@ Item {
         id: mark
         objectName: "seriesLogo"
         readonly property real ratio: implicitHeight > 0 ? implicitWidth / implicitHeight : 1
-        readonly property real w: Math.min(Math.sqrt(0.2 * tile.width * tile.height * ratio), tile.width * 0.8, tile.height * 0.52 * ratio)
+        readonly property real w: Math.min(Math.sqrt((tile.bare ? 0.4 : 0.2) * tile.width * tile.height * ratio),
+                                         tile.width * (tile.bare ? 0.9 : 0.8), tile.height * (tile.bare ? 0.8 : 0.52) * ratio)
         width: w
         height: w / ratio
         x: (tile.width - width) / 2
-        y: Math.min(tile.height * 0.68 - height / 2, tile.height * 0.94 - height)
+        y: tile.bare ? (tile.height - height) / 2 : Math.min(tile.height * 0.68 - height / 2, tile.height * 0.94 - height)
         source: tile.logo
-        sourceSize.width: Math.ceil(tile.width * 0.8)
+        sourceSize.width: Math.ceil(tile.width * 0.9)
         visible: status === Image.Ready
         asynchronous: true
     }
@@ -72,7 +77,7 @@ Item {
         objectName: "seriesName"
         visible: !mark.visible
         x: tile.width * 0.08
-        y: tile.height * 0.44
+        y: tile.height * (tile.bare ? 0.26 : 0.44)
         width: tile.width * 0.84
         height: tile.height * 0.48
         text: tile.title.toUpperCase()
@@ -94,7 +99,7 @@ Item {
         anchors.fill: parent
         radius: tile.corner
         color: "transparent"
-        border.color: tile.focused ? Theme.focusRing : Theme.surfaceRaised
+        border.color: tile.focused ? Theme.focusRing : tile.bare ? "transparent" : Theme.surfaceRaised
         border.width: tile.focused ? Math.max(3, tile.height * 0.02) : 1
         antialiasing: true
     }
