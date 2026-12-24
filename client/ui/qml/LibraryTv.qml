@@ -222,6 +222,7 @@ FocusScope {
                     gameId: slot.gameId
                     still: flow.moving
                     textSize: 30 * page.u
+                    badge: AppState.library.filter.startsWith("grp:")
                     focused: slot.PathView.isCurrentItem && flow.activeFocus
                 }
             }

@@ -11,6 +11,7 @@ Rectangle {
     property string gameId      // animacja okładki (7-12); pusty = bez
     property bool still: false  // widok się przewija albo kafelek jest poza ekranem
     property bool focused: false
+    property bool badge: false  // platforma także na okładce (7-22: serie i kolekcje)
     property real textSize: 16
 
     radius: width * 0.06
@@ -73,6 +74,32 @@ Rectangle {
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
         textFormat: Text.PlainText
+    }
+
+    Rectangle {
+        objectName: "platformBadge"
+        visible: tile.badge && tile.shown.visible && tile.system !== ""
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: tile.width * 0.05
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: Math.min(badgeText.implicitWidth + tile.textSize, tile.width * 0.92)
+        height: badgeText.implicitHeight + tile.textSize * 0.4
+        radius: height / 4
+        color: Theme.background
+        border.color: Theme.surfaceRaised
+        border.width: 1
+        Text {
+            id: badgeText
+            anchors.centerIn: parent
+            width: Math.min(implicitWidth, parent.width - tile.textSize * 0.6)
+            text: tile.system
+            elide: Text.ElideRight
+            color: Theme.text
+            font.family: Theme.bodyFont
+            font.pixelSize: tile.textSize * 0.8
+            font.bold: true
+            textFormat: Text.PlainText
+        }
     }
 
     Text {
