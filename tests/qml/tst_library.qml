@@ -136,6 +136,33 @@ TestCase {
         tryVerify(function () { return win.details === null && screen().item.flow !== undefined })
     }
 
+    // 7-26: LT/RT skacze o literę, w liście po roku o rok, bez przewijania karuzeli; na pulpicie tak samo.
+    function test_letter_jump() {
+        AppState.setSetting("library.sort", "old")
+        AppState.library.filter = "src:gog"
+        var grid = screen().item.grid
+        tryVerify(function () { return grid.activeFocus })
+        grid.currentIndex = 0
+        key(Qt.Key_ZoomIn)
+        compare(grid.currentIndex, 1)
+        key(Qt.Key_ZoomOut)
+        compare(grid.currentIndex, 0)
+        AppState.tv = true
+        tryVerify(function () { return screen().item.flow !== undefined })
+        var page = screen().item
+        tryVerify(function () { return page.flow.activeFocus })
+        page.jumpTo(5)
+        key(Qt.Key_ZoomIn)
+        compare(page.flow.currentIndex, 6)
+        verify(!page.flow.moving)
+        key(Qt.Key_ZoomOut)
+        compare(page.flow.currentIndex, 5)
+        AppState.setSetting("library.sort", "title")  // wszystkie na „G”: nie ma dokąd skoczyć
+        page.jumpTo(5)
+        key(Qt.Key_ZoomIn)
+        compare(page.flow.currentIndex, 5)
+    }
+
     // 5c-36: powrót ze szczegółów stoi od razu na tej samej grze — bez przewijania karuzeli od pierwszej gry.
     function test_tv_return_from_details_without_scrolling() {
         AppState.tv = true
@@ -680,7 +707,7 @@ TestCase {
         compare(lib.count, 2)  // „Gra SNES”, „Kraina”
         compare(page.current.title, "Gra SNES")
         compare(page.current.system, "20 gier")  // 7-25: trzy mają serię, reszta ten sam początek tytułu
-        key(Qt.Key_Right)
+        key(Qt.Key_ZoomIn)  // 7-26: następna litera
         compare(page.current.title, "Kraina")
         compare(page.current.system, "30 gier")
         if (Samples.shotDir() !== "") { wait(700); grabImage(win.contentItem).save(Samples.shotDir() + "/tv_serie.png") }

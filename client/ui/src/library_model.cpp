@@ -375,16 +375,57 @@ void LibraryModel::rebuild(bool keep) {
     }
 }
 
+constexpr std::int64_t kYear = 31'556'952;  // sekundy
+
+std::int64_t LibraryModel::released(int item) const {
+    const std::int64_t at = series_.released(item);
+    const auto& year = items_[static_cast<std::size_t>(item)].year;
+    return at != 0 ? at
+           : year  ? (std::int64_t{*year} - 1970) * kYear
+                   : std::numeric_limits<std::int64_t>::max();
+}
+
+QString LibraryModel::initial(int row) const {
+    const auto at = static_cast<std::size_t>(row);
+    std::string title;
+    if (at < tiles_.size()) {
+        title = tiles_[at].path.back();
+    } else {
+        const int item = visible_[at - tiles_.size()];
+        const auto& game = items_[static_cast<std::size_t>(item)];
+        if (filter_ == kSeriesKey) {
+            return QString::number(released(item) / kYear);
+        }
+        if (sort_ == QStringLiteral("new") || sort_ == QStringLiteral("old")) {
+            return QString::number(game.year.value_or(0));
+        }
+        title = game.sort_title;
+    }
+    const QString first = qs(title).normalized(QString::NormalizationForm_KD).left(1).toUpper();
+    return !first.isEmpty() && first.front().isLetter() ? first : QStringLiteral("#");
+}
+
+int LibraryModel::jump(int row, bool forward) const {
+    const int n = count();
+    if (row < 0 || row >= n) {
+        return row;
+    }
+    const QString from = initial(row);
+    int to = row;
+    do {
+        to = (to + (forward ? 1 : n - 1)) % n;
+    } while (to != row && initial(to) == from);
+    if (!forward && to != row) {
+        for (const QString group = initial(to); to > 0 && initial(to - 1) == group;) {
+            --to;
+        }
+    }
+    return to;
+}
+
 void LibraryModel::sortVisible(std::vector<int>& rows) const {
     if (filter_ == kSeriesKey) {  // zawsze od najstarszej, bez daty na końcu
-        std::ranges::stable_sort(rows, {}, [&](int i) {
-            const std::int64_t released = series_.released(i);
-            const auto& year = items_[static_cast<std::size_t>(i)].year;
-            constexpr std::int64_t kYear = 31'556'952;
-            return released != 0 ? released
-                   : year        ? (std::int64_t{*year} - 1970) * kYear
-                                 : std::numeric_limits<std::int64_t>::max();
-        });
+        std::ranges::stable_sort(rows, {}, [&](int i) { return released(i); });
         return;
     }
     if (sort_ == QStringLiteral("new") || sort_ == QStringLiteral("old")) {

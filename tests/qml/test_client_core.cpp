@@ -6,6 +6,7 @@
 #include "es/cli/infra/device_file.hpp"
 #include "es/srv/infra/library_store.hpp"
 #include "es/ui/client_core.hpp"
+#include "es/ui/library_model.hpp"
 
 #include <QCoreApplication>
 
@@ -14,6 +15,30 @@
 
 using namespace es_cli_test;
 namespace infra = es::cli::infra;
+
+TEST_CASE("7-26: skok do litery i do roku", "[fast][client]") {
+    std::vector<es::api::LibraryItem> items;
+    for (const char* title : {"1942", "[X]", "alfa", "Alibi", "\u00c1lamo", "beta", "Delta", "delta 2"}) {
+        auto& g = items.emplace_back();
+        g.id = "gog:" + std::to_string(items.size());
+        g.title = g.sort_title = title;
+        g.year = items.size() <= 3 ? 1990 : 1995;
+    }
+    es::ui::LibraryModel m;
+    CHECK(m.jump(-1, true) == -1);  // pusta lista
+    CHECK(m.jump(0, true) == 0);
+    m.setItems(items);
+    CHECK(m.jump(0, true) == 2);  // cyfry i znaki to jedna grupa
+    CHECK(m.jump(3, true) == 5);
+    CHECK(m.jump(5, true) == 6);
+    CHECK(m.jump(7, true) == 0);
+    CHECK(m.jump(7, false) == 5);
+    CHECK(m.jump(5, false) == 2);  // początek litery, nie jej koniec
+    CHECK(m.jump(1, false) == 6);
+    m.setSort("old");
+    CHECK(m.jump(0, true) == 3);
+    CHECK(m.jump(7, false) == 0);
+}
 
 TEST_CASE("6b-14: bez serwera tylko zainstalowane gry, po powrocie cala biblioteka", "[fast][client]") {
     int argc = 1;

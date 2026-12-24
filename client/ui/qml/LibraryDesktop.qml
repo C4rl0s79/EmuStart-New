@@ -346,6 +346,8 @@ FocusScope {
                 break
             case "down": moveCurrentIndexDown(); break
             case "accept": page.open(currentIndex); break
+            case "zoomOut": page.show(AppState.library.jump(currentIndex, false)); break
+            case "zoomIn": page.show(AppState.library.jump(currentIndex, true)); break
             case "back": if (!page.leaveGroup()) return; break
             default: return
             }

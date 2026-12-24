@@ -104,6 +104,8 @@ public:
 
     // Wiersz gry o `game_id` w bieżącym widoku; -1 = niewidoczna.
     Q_INVOKABLE [[nodiscard]] int rowOf(const QString& gameId) const;
+    // Pierwszy wiersz następnej albo poprzedniej litery (7-26), a w liście po roku: roku. Zawija się.
+    Q_INVOKABLE [[nodiscard]] int jump(int row, bool forward) const;
     // Dane wiersza jako mapa (szczegóły gry).
     Q_INVOKABLE [[nodiscard]] QVariantMap get(int row) const;
 
@@ -119,6 +121,8 @@ private:
     void rebuild(bool keep = false);
     void buildTrees();
     void sortVisible(std::vector<int>& rows) const;
+    [[nodiscard]] std::int64_t released(int item) const;  // sekundy; bez daty = koniec listy
+    [[nodiscard]] QString initial(int row) const;
     [[nodiscard]] const GroupTree* tree() const;
     [[nodiscard]] GroupTree::Path path() const { return stack_.empty() ? GroupTree::Path{} : stack_.back(); }
     // Pierwsza gra kafla, dla której `has` jest prawdą; -1 = żadna.

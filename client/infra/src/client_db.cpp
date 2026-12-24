@@ -368,7 +368,7 @@ db::DbResult<std::vector<api::LibraryItem>> LibraryCache::all(bool installed_onl
                      "WHERE ?1 = 0 OR EXISTS (SELECT 1 FROM packages_installed p WHERE p.state = 'installed' "
                      "AND (p.package_id = l.game_id OR p.package_id = "
                      "(SELECT b.rom_pkg FROM runtime_bindings b WHERE b.game_id = l.game_id))) "
-                     "ORDER BY sort_title, game_id");
+                     "ORDER BY sort_title COLLATE NOCASE, game_id");
     if (!s) {
         return std::unexpected(std::move(s.error()));
     }
