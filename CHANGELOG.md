@@ -5,6 +5,33 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-32 — gry, które serwis ma, a program ich nie znajduje
+
+Zgłoszenie użytkownika 2026-12-24: gra GOG ma logo ze sklepu, choć na SteamGridDB są jej wszystkie grafiki.
+
+- Zmierzone na bibliotece użytkownika (SteamGridDB): bez trafienia 153 z 564 przeszukanych gier GOG i 2888 z 5528 gier z emulatorów.
+- Przyczyny w regule wyboru: kilka wpisów o tym samym tytule = brak wyboru; rok różny o więcej niż 2 lata = brak wyboru, a GOG podaje
+  lata wznowień; dopisek wydania („Gold”, „GOTY”, „Director's Cut”) = inny tytuł.
+- Nowa reguła: z wpisów o tym samym tytule wygrywa najbliższy rok, przy równym pierwszy na liście serwisu. Grom GOG rok pomaga tylko
+  wybrać, a nie odrzuca. Gdy pełny tytuł nic nie daje, pytanie idzie jeszcze raz bez dopisku wydania.
+- Gry bez trafienia są pytane od nowa (migracja 10 bazy klienta), zamiast po 30 dniach.
+- Nie obejmuje: tytułów zapisanych zupełnie inaczej niż w serwisie i logo serii (osobny plan po pobraniu grafik).
+
+Zakres systemowy: jedna reguła dla wszystkich dostawców grafik oraz opisów i serii z IGDB; gry z emulatorów zachowują sprawdzanie roku.
+U innych użytkowników: tak samo; ponowne pytania rozkładają się w tle i nie zatrzymują programu.
+
+### Plan: 7-31 — wybrana grafika pobiera się przed automatycznymi
+
+Zgłoszenie użytkownika 2026-12-24: po wyborze okładki, tła i logo na ekranie nic się nie zmienia.
+
+- Przyczyna: wybór zapisuje się od razu, ale plik trafia do wspólnej kolejki pobierania ułożonej alfabetycznie. Przy zgłoszeniu stało
+  przed nim ponad 600 grafik znalezionych automatycznie, czyli około 6 minut czekania bez żadnej informacji.
+- Pliki wybrane ręcznie idą na początek kolejki. Reszta bez zmian.
+- Nie obejmuje: animacji (mają osobną kolejkę, w której są tylko wybory gracza).
+
+Zakres systemowy: jedna kolejka plików dla wszystkich gier, rodzajów grafik i dostawców, więc zmiana jest w jednym miejscu.
+U innych użytkowników: tak samo; im większa biblioteka, tym dłużej trwało czekanie.
+
 ### Plan: 6c-3 — ekran „Zapisy” (szczegóły zaakceptowanego planu 6c)
 
 - **Slot to osobny folder.** Slot 1 zostaje tam, gdzie dziś; sloty 2–4 w `saves/konto_…/.sloty/<n>/…` z tym samym układem. Emulator

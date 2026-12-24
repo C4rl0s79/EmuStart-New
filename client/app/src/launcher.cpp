@@ -775,11 +775,11 @@ ClientResult<SavesView> Launcher::saves_of(const api::RuntimeResolution& runtime
     out.game = std::move(*game);
     out.dir = SaveSync::dir_of(root, out.game) / "states";
     SaveGame other = out.game;
-    for (std::size_t i = 0; i < out.slots.size(); ++i) {
+    for (std::size_t i = 0; i < out.places.size(); ++i) {
         other.slot = static_cast<int>(i) + 1;
         const fs::path dir = SaveSync::dir_of(root, other);
         auto states = list_states(dir / "states");
-        out.slots[i] = {states.size(), newest_file(dir)};
+        out.places[i] = {states.size(), newest_file(dir)};
         if (other.slot == out.game.slot) {
             out.states = std::move(states);
         }

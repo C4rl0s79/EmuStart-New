@@ -25,12 +25,15 @@ namespace es::cli::app {
 [[nodiscard]] std::vector<std::string> title_names(const std::string& title);
 // Klucz początku tytułu, bez podtytułu i numeru: „Mega Man X 2 - Coś (USA)” → „megamanx”.
 [[nodiscard]] std::string title_start(std::string_view title);
+// Tytuł bez dopisku wydania z końca: „A 2 Gold” → „A 2”, „A: Definitive Edition” → „A”.
+[[nodiscard]] std::string without_edition(const std::string& title);
 
 struct ArtGame {
     std::string title;
     std::optional<int> year;
-    std::string steam_app;  // numer w Steam: dopasowanie bez porównywania tytułów
-    std::string system{};   // platforma gry z ROM-u („snes”)
+    std::string steam_app;      // numer w Steam: dopasowanie bez porównywania tytułów
+    std::string system{};       // platforma gry z ROM-u („snes”)
+    bool reissue_year = false;  // rok wznowienia ze sklepu (GOG): pomaga wybrać wpis, niczego nie odrzuca
 };
 // Gra z klucza biblioteki: „steam:<numer>”, „emu:<platforma>:<skrót>”.
 [[nodiscard]] ArtGame art_game(std::string_view game_id, std::string title, std::optional<int> year);
@@ -40,13 +43,13 @@ struct ArtCandidate {
     std::string title;
     std::optional<int> year;
 };
-// Pewne dopasowanie: ten sam tytuł, a rok (gdy znany) różny najwyżej o 2. Kilka gier o tym samym tytule bez
-// rozstrzygającego roku (remake) = brak wyboru, nigdy zgadywanie.
 // Coraz krótsze zapytania o ten sam tytuł, gdy pełny nic nie daje (reguła z PyLinksWeb).
 [[nodiscard]] std::vector<std::string> search_phrases(std::string_view title);
 // Wyniki od najbardziej podobnego do gry. Tylko do okna wyboru: automat w tle bierze wyłącznie pewne
 // (`pick_game`).
 void rank_games(const ArtGame& game, std::vector<ArtCandidate>& found);
+// Ten sam tytuł, a rok (gdy znany) różny najwyżej o 2; z kilku wpisów najbliższy rok, przy równym pierwszy
+// z listy. Kilka wpisów i nieznany rok gry = brak wyboru.
 [[nodiscard]] std::optional<std::string> pick_game(const ArtGame& game,
                                                    const std::vector<ArtCandidate>& found);
 
@@ -84,7 +87,7 @@ struct ArtProviderClient {
     std::function<std::expected<ArtPage, ArtFail>(const std::string& id, const ArtAsk&)> art;
 };
 
-// `identify` dla całego tytułu, a gdy nic nie da, dla każdej nazwy z „A / B”.
+// `identify` dla całego tytułu, potem dla każdej nazwy z „A / B”, na końcu dla tytułu bez dopisku wydania.
 [[nodiscard]] std::expected<std::optional<std::string>, ArtFail> identify_game(
     const ArtProviderClient& provider, const ArtGame& game);
 
