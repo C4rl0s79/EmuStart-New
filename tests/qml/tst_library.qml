@@ -922,6 +922,10 @@ TestCase {
         tryCompare(picture, "status", Image.Ready)
         verify(findChild(tile, "seriesName").visible)  // próbka nie ma logo
         verify(page.flow.path.gap * page.flow.width > tile.width * 0.5 * (1 + page.flow.path.side * 0.77))
+        AppState.setSetting("look.series_tv", "logo")  // 8-12: samo logo, tylko w tym widoku
+        verify(!findChild(tile, "seriesScene").visible)
+        verify(findChild(tile, "seriesName").visible)
+        if (Samples.shotDir() !== "") { wait(500); grabImage(win.contentItem).save(Samples.shotDir() + "/tv_serie_logo.png") }
         AppState.library.enter(AppState.library.rowOf("grp:Gra SNES"))
         verify(!page.wide)  // same gry: karuzela okładek jak dotąd
         verify(page.flow.currentItem.width < page.flow.currentItem.coverHeight)
@@ -937,6 +941,11 @@ TestCase {
         var cell = page.grid.itemAtIndex(0)
         tryCompare(findChild(cell, "seriesPicture"), "status", Image.Ready)
         compare(findChild(cell, "seriesCaption").text, "Gra SNES  ·  20 gier")
+        verify(findChild(cell, "seriesScene").visible)  // wybór dla TV nie zmienia pulpitu
+        AppState.setSetting("look.series_desktop", "logo")
+        verify(!findChild(cell, "seriesScene").visible)
+        AppState.setSetting("look.series_desktop", "picture")
+        AppState.setSetting("look.series_tv", "picture")
         if (Samples.shotDir() !== "") { wait(500); grabImage(win.contentItem).save(Samples.shotDir() + "/pulpit_serie.png") }
         AppState.library.filter = ""
         compare(page.grid.cellWidth, 184)

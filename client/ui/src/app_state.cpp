@@ -604,6 +604,8 @@ void AppState::setSetting(const QString& key, const QString& value) {
             {QStringLiteral("updates.apply_policy"), QStringLiteral("policy")},
             {QStringLiteral("tv.logo_size"), QStringLiteral("logoSize")},
             {QStringLiteral("look.animations"), QStringLiteral("animations")},
+            {QStringLiteral("look.series_desktop"), QStringLiteral("seriesDesktop")},
+            {QStringLiteral("look.series_tv"), QStringLiteral("seriesTv")},
             {QStringLiteral("look.art_size"), QStringLiteral("artSize")},
             {QStringLiteral("library.show"), QStringLiteral("show")},
             {QStringLiteral("library.hidden"), QStringLiteral("hidden")},

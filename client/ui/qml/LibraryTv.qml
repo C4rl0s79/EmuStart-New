@@ -240,6 +240,7 @@ FocusScope {
                     title: slot.title
                     picture: slot.wide ? slot.cover : ""
                     logo: slot.wide ? slot.logo : ""
+                    bare: AppState.settings.seriesTv === "logo"
                     focused: slot.PathView.isCurrentItem && flow.activeFocus
                 }
                 CoverTile {

@@ -41,6 +41,8 @@ FocusScope {
     property bool loggingIn: false
     readonly property string raUser: AppState.achievements.user || ""
     property int artStart: 0
+    readonly property var seriesLooks: [["picture", "Ilustracja z logo"], ["logo", "Samo logo"]]
+    readonly property string seriesHelp: "Seria bez logo pokazuje swoją nazwę. Każdy widok ma własny wybór."
 
     // values = [wartość, etykieta]..., field = pole AppState.settings, key = klucz w bazie; bez `values` wiersz otwiera
     // okno albo wykonuje czynność (`press`).
@@ -52,7 +54,9 @@ FocusScope {
             choice("tv.logo_size", "logoSize", "Logo gry w trybie TV", [["small", "Małe"], ["medium", "Średnie"], ["large", "Duże"]],
                    "Wielkość logo nad okładkami w bibliotece."),
             choice("look.animations", "animations", "Animacje", [["1", "Włączone"], ["0", "Wyłączone"]],
-                   "Ruchome okładki, tła i loga. Stoją w trakcie gry. Zajmują najwyżej 2 GB na dysku.")]},
+                   "Ruchome okładki, tła i loga. Stoją w trakcie gry. Zajmują najwyżej 2 GB na dysku."),
+            choice("look.series_desktop", "seriesDesktop", "Kafelki serii na pulpicie", seriesLooks, seriesHelp),
+            choice("look.series_tv", "seriesTv", "Kafelki serii w telewizorze", seriesLooks, seriesHelp)]},
         {key: "library", label: "Biblioteka", items: [
             choice("library.show", "show", "Pokazuj gry", [["all", "Wszystkie"], ["installed", "Zainstalowane"], ["missing", "Niezainstalowane"]],
                    "Które gry widać na liście."),

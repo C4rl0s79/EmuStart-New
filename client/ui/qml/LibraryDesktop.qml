@@ -349,6 +349,7 @@ FocusScope {
                 title: parent.title
                 picture: parent.wide ? parent.cover : ""
                 logo: parent.wide ? parent.logo : ""
+                bare: AppState.settings.seriesDesktop === "logo"
                 focused: parent.GridView.isCurrentItem && grid.activeFocus
             }
             Text {

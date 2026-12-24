@@ -5,6 +5,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-12 — wygląd kafelka serii do wyboru w każdym widoku
+
+Kafelek serii ma dwie postacie: ilustracja z logo (jak dotąd) albo samo logo bez tła. Bez logo w obu jest nazwa serii.
+Ustawienia → Wygląd dostają dwa wiersze: „Kafelki serii na pulpicie” i „Kafelki serii w telewizorze”. Domyślnie oba
+pokazują ilustrację. Deck dostanie własne ustawienie razem z ekranem, domyślnie samo logo.
+
+Zakres systemowy: jeden komponent `SeriesTile` rysuje wszystkie serie w obu widokach, więc zmiana obejmuje każdą serię;
+kafelki gier, platform i kolekcji użytkownika zostają bez zmian.
+
+Poprzednie wersje (Lumen: `tv/GroupArt.tsx`, `deck/DeckTab.tsx`; w EmustartNXT i PyLinksWeb brak kafelków serii):
+- logo grupy, a bez logo jej nazwa: przeniesione jako postać „samo logo”;
+- własne logo i tło grupy z pliku: pominięte tutaj, należy do 7-40 (własna grafika z pliku);
+- wybór między ilustracją a logo: brak odpowiednika, nowe.
+
+U innych użytkowników: bez ilustracji na serwerze kafelek ma ciemne pole z nazwą lub logo, jak dotąd; „samo logo” działa
+bez żadnych plików z serwera.
+
 ### Plan: 8-11 — wydania w innych językach to wersje jednej gry
 
 Zgłoszenie użytkownika 2026-12-24: wydanie niemieckie albo japońskie pod innym tytułem stoi na liście jako osobna gra, a powinno być
