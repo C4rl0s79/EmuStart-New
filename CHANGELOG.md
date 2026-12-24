@@ -5,6 +5,21 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-4 — zaznaczenie nie znika, gdy lista się skróci
+
+Zgłoszenie: w oknie grafik po wyjściu z pola „Szukaj” nie widać zaznaczenia i nie da się nic wybrać.
+
+Przyczyna: lista pamięta numer zaznaczonej pozycji także wtedy, gdy jej treść zastąpi krótsza. Numer spoza listy
+nie wskazuje niczego, więc nie ma ramki, a A nic nie robi.
+
+- Wspólny pomocnik list (`SmoothWheel`) wraca na pierwszą pozycję, gdy zaznaczenie wypadło poza listę.
+- Karuzela gier w TV nie korzysta z tego pomocnika, więc dostaje tę samą regułę u siebie.
+- Testy: okno grafik, biblioteka na komputerze (szukanie i filtr), karuzela TV.
+- Bez zmian: zaznaczenie, które nadal istnieje, zostaje; listy menu, wybór platform i tabele panelu już to mają.
+
+Zakres systemowy: wszystkie przewijane listy klienta z zaznaczeniem, nie samo okno grafik.
+U innych użytkowników: błąd nie zależy od komputera ani pada; wystarczy krótsza lista.
+
 ### Plan: 8-3 — aktualizacja serwera z panelu (zaakceptowany 2026-12-24)
 
 Po 8-2 klient aktualizuje się na każdym serwerze sam, ale program serwera każdy właściciel podmieniał ręcznie.

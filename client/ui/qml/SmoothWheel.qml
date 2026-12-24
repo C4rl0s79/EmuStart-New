@@ -36,6 +36,17 @@ WheelHandler {
             view.contentY = Math.max(0, Math.min(view.contentHeight - view.height, y + item.height + margin - view.height))
     }
 
+    // Krótsza lista: numer zaznaczenia spoza niej nie wskazuje niczego, nie widać go i nie da się nic wybrać (8-4).
+    readonly property Connections _shorter: Connections {
+        target: handler.target
+        ignoreUnknownSignals: true  // zwykły Flickable nie ma pozycji
+        function onCountChanged() { Qt.callLater(handler.keepSelection) }  // Qt poprawia numer jeszcze po tym sygnale
+    }
+    function keepSelection() {
+        if (handler.target && handler.target.count > 0 && handler.target.currentIndex >= handler.target.count)
+            handler.target.currentIndex = 0
+    }
+
     readonly property NumberAnimation _anim: NumberAnimation {
         id: anim
         target: handler.target

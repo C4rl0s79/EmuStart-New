@@ -272,6 +272,28 @@ Item {
             compare(spy.count, 1)
         }
 
+        // 8-4: krótsza lista (tu jedno logo) nie może zostawić zaznaczenia poza końcem.
+        function test_tv_selection_survives_shorter_list() {
+            AppState.tv = true
+            var p = picker("Gra")
+            var grid = findChild(p, "artGrid")
+            tryCompare(AppState.art, "count", 50)
+            tryVerify(function () { return grid.activeFocus })
+            grid.currentIndex = 30
+            findChild(p, "artTerm").forceActiveFocus()
+            keyClick(Qt.Key_PageUp)
+            compare(AppState.art.kind, "logo")
+            tryCompare(AppState.art, "count", 1)
+            keyClick(Qt.Key_Down)
+            verify(grid.activeFocus)
+            compare(grid.currentIndex, 0)
+            verify(grid.currentItem && grid.currentItem.current)
+            shot("tv_krotsza_lista")
+            spy.target = p; spy.signalName = "chosen"; spy.clear()
+            keyClick(Qt.Key_Return)
+            compare(spy.count, 1)
+        }
+
         function test_tv_not_found_leads_to_title_field() {
             AppState.tv = true
             var p = picker("Gra")
