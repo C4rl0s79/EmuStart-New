@@ -374,6 +374,25 @@ TestCase {
         compare(tile.border.width, 0)
     }
 
+    function test_platform_badge_on_cover() {
+        // 7-22: nazwa platformy na okładce, także długa i na poziomym pudełku; bez `badge` jej nie ma.
+        var c = Qt.createComponent("EmuStart", "CoverTile")
+        var row = createTemporaryQmlObject("import QtQuick; Row { x: 300; y: 150; spacing: 24 }", win.contentItem)
+        var names = [["GOG", 300, 400], ["MASTERSYSTEM", 600, 400], ["BARDZO DŁUGA NAZWA PLATFORMY", 300, 400]]
+        for (var i = 0; i < names.length; ++i) {
+            var svg = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='" + names[i][1] + "' height='" + names[i][2]
+                      + "'><rect width='600' height='400' fill='steelblue'/></svg>"
+            var tile = c.createObject(row, {width: 160, height: 240, title: "Gra", system: names[i][0], cover: svg, textSize: 17, badge: true})
+            tryCompare(findChild(tile, "coverArt"), "status", Image.Ready)
+            var badge = findChild(tile, "platformBadge")
+            verify(badge.visible)
+            verify(badge.width <= tile.width)
+        }
+        if (Samples.shotDir() !== "") { wait(300); grabImage(win.contentItem).save(Samples.shotDir() + "/plakietka.png") }
+        tile.badge = false
+        verify(!badge.visible)
+    }
+
     // 7-12: obok siebie ruszają się wszystkie wybrane animowane okładki, nie tylko zaznaczona.
     function motionOf(item, gameId) {
         if (item.objectName === "coverMotion" && item.gameId === gameId)
