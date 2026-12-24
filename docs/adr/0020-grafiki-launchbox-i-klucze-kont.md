@@ -107,7 +107,7 @@ wyłączany z zapisaną przyczyną, bez nieoficjalnego zamiennika. ArcadeDB zost
 - Kolejka na dostawcę, `Retry-After`, wznowienie po restarcie; statyczne przed animowanymi; pobieranie animowanych można wyłączyć.
 - `es-imgdec` trafia też do klienta. Wejście PNG, JPEG, WebP, GIF, APNG rozpoznane po treści, wyjście WebP (także animowany): przezroczystość,
   proporcje, czasy klatek i pętla zachowane, bez powiększania. Limity: bajty, wymiary, liczba klatek, suma pikseli wszystkich klatek.
-- Animacja w widoku tylko dla zaznaczonej pozycji po zatrzymaniu przewijania.
+- Animacja w widoku dla wszystkich widocznych pozycji, po zatrzymaniu przewijania (zmiana użytkownika 2026-12-24).
 
 ### Logo platform
 Klient pobiera je z ustalonych wersji zestawów Carbon (kolorowe) i Canvas (jednobarwne, rysowane w kolorze marki; tylko platformy, których
