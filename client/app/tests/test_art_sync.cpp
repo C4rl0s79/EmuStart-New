@@ -250,14 +250,23 @@ TEST_CASE("7-35: gry szukane rownolegle, limit wspolny dla zapytan w toku", "[fa
 
 TEST_CASE("7-36: limit jednego serwisu nie zatrzymuje drugiego", "[fast][client][media]") {
     Rig r;
+    {
+        es::db::Database sdb = open_server_db(r.f);
+        srv::infra::LibraryStore lib(sdb);
+        for (int i = 3; i <= 40; ++i) {
+            srv::domain::Game g;
+            g.title = g.sort_title = "Gra " + std::to_string(i);
+            REQUIRE(lib.save_game(g, std::to_string(i)).has_value());
+        }
+    }
     auto db = r.client("a.sqlite");
     r.second_provider = true;
     r.fail = app::ArtFail{app::ArtFail::Why::limited, std::chrono::seconds(90)};
     auto sync = r.sync(db);
     REQUIRE(sync.begin().value());
     CHECK(drain(sync).wait == std::chrono::seconds(90));
-    CHECK(r.identified == 3);  // drugi serwis sprawdził obie gry, zanim wszystko stanęło
-    CHECK(db.query_text("SELECT count(*) FROM art_search").value() == "2");
+    CHECK(r.identified == 41);  // drugi serwis sprawdził wszystkie gry, zanim praca stanęła
+    CHECK(db.query_text("SELECT count(*) FROM art_search").value() == "40");
     r.fail.reset();
     CHECK(drain(sync).done);
     CHECK(sync.position() == sync.total());

@@ -33,7 +33,6 @@ constexpr std::int64_t kDay = 24LL * 3600 * 1000;
 constexpr std::int64_t kSearchAgain = 30 * kDay;  // brak wyniku wygasa: dostawcom przybywa grafik
 constexpr std::int64_t kDownloadAgain = kDay;
 constexpr std::size_t kPushEvery = 50;
-constexpr std::size_t kWaiting = 8;  // gier w pracy na jedno miejsce zapytania
 
 std::unexpected<ClientError> fail(ClientErrc code, std::string message) {
     return std::unexpected(ClientError{code, "grafiki dostawców: " + std::move(message)});
@@ -190,6 +189,7 @@ ClientResult<void> ArtSync::push() {
 ClientResult<bool> ArtSync::begin() {
     queue_.clear();
     asking_.clear();
+    waiting_ = std::vector<std::list<Job>>(options_.providers.size());
     downloads_.clear();
     at_ = finished_ = downloaded_ = files_ = files_total_ = 0;
     files_done_ = files_blocked_ = false;
@@ -575,15 +575,23 @@ ClientResult<ArtSync::Progress> ArtSync::next() {
             files_ = files_total_;
         }
     }
-    // Gry czekające na dostawcę nie zajmują miejsc zapytaniom; ich liczbę ogranicza `kWaiting`.
+    // Gra czekająca na zajętego dostawcę odkłada się do `waiting_`, a jej miejsce bierze następna.
+    const auto idle = [this](std::size_t p) {
+        return !waiting_[p].empty() && std::chrono::steady_clock::now() >= free_at_[p];
+    };
     const auto busy = [](const Job& j) { return j.identified.valid() || j.page.valid(); };
     auto running = static_cast<std::size_t>(std::ranges::count_if(asking_, busy));
     for (auto job = asking_.begin(); running < options_.searches;) {
         if (job == asking_.end()) {
-            if (at_ >= queue_.size() || asking_.size() >= options_.searches * kWaiting) {
+            const auto free = std::views::iota(std::size_t{0}, waiting_.size());
+            if (const auto p = std::ranges::find_if(free, idle); p != free.end()) {
+                asking_.splice(job, waiting_[*p], waiting_[*p].begin());
+                --job;
+            } else if (at_ < queue_.size()) {
+                job = asking_.insert(job, std::move(queue_[at_++]));
+            } else {
                 break;
             }
-            job = asking_.insert(job, std::move(queue_[at_++]));
         }
         if (!busy(*job)) {
             const auto more = ask(*job);
@@ -597,11 +605,17 @@ ClientResult<ArtSync::Progress> ArtSync::next() {
                 }
                 continue;
             }
-            running += busy(*job) ? 1 : 0;
+            if (!busy(*job)) {
+                auto& waiting = waiting_[job->provider];
+                waiting.splice(waiting.end(), asking_, job++);
+                continue;
+            }
+            ++running;
         }
         ++job;
     }
-    if (asking_.empty() && downloads_.empty()) {
+    const bool waits = std::ranges::any_of(waiting_, [](const auto& jobs) { return !jobs.empty(); });
+    if (asking_.empty() && downloads_.empty() && !waits) {
         if (at_ < queue_.size() || (!files_done_ && !files_blocked_)) {
             return Progress{};
         }
@@ -612,8 +626,10 @@ ClientResult<ArtSync::Progress> ArtSync::next() {
     }
 
     if (running == 0 && downloads_.empty()) {
-        const auto first = std::ranges::min(
-            asking_ | std::views::transform([&](const Job& j) { return free_at_[j.provider]; }));
+        auto first = std::chrono::steady_clock::time_point::max();
+        for (std::size_t p = 0; p < waiting_.size(); ++p) {
+            first = waiting_[p].empty() ? first : std::min(first, free_at_[p]);
+        }
         const auto left = first - std::chrono::steady_clock::now();
         if (left > std::chrono::seconds(1)) {
             free_at_.assign(free_at_.size(), {});  // tę przerwę robi wywołujący
