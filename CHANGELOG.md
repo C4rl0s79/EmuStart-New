@@ -18,6 +18,8 @@ jednym rdzeniu, pobranie trwa poniżej sekundy.
 - Izolacja bez zmian: ten sam proces bez sieci i plików, bez procesów potomnych.
 - Sprawdzenie: test zgodności klatek i czasów z oryginałem, test wyboru rdzeni, pomiar czasu i rozmiaru przed i po.
 - Nie obejmuje: zwykłych obrazów (trwają ułamek sekundy) i odtwarzania.
+- Wynik pomiaru (8 wydajnych rdzeni, tło 1920×620 → 1280 px): 600 klatek 19,0 → 5,6 s, 385 klatek 11,5 → 3,3 s; plik większy o 0–10 %,
+  odchyłka od oryginału bez zmian. Resztę czasu zajmuje odczyt źródła, który idzie po kolei.
 
 ### Plan: 7-12 — animacje w bibliotece (zaakceptowany 2026-12-24, ze zmianą użytkownika)
 
