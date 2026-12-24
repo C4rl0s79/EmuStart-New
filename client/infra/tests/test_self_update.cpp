@@ -109,12 +109,51 @@ TEST_CASE("8-1: klient ustepuje trwajacej podmianie", "[fast][self_update]") {
     const Rig r;
     CHECK(infra::may_start(r.root, {}));  // przygotowane, nic nie podmieniono
     {
-        const auto lock = infra::UpdateLock::take(r.root);
+        const auto lock = infra::FileLock::take(r.root, infra::FileLock::Kind::update);
         REQUIRE(lock.has_value());
-        CHECK_FALSE(infra::UpdateLock::take(r.root).has_value());
+        bool busy = false;
+        CHECK_FALSE(infra::FileLock::take(r.root, infra::FileLock::Kind::update, &busy).has_value());
+        CHECK(busy);
+        CHECK(infra::FileLock::take(r.root, infra::FileLock::Kind::client).has_value());
         CHECK_FALSE(infra::may_start(r.root, {}));
         CHECK(infra::may_start(r.root, {std::wstring(infra::kPostUpdateArg)}));
     }
     r.put("update/state", "swap 0.1.9");
     CHECK(infra::may_start(r.root, {}));  // brak launchera: lepszy program w połowie niż żaden
+}
+
+TEST_CASE("8-1: nieudane cofniecie zachowuje kopie i nie wpuszcza kolejnej aktualizacji",
+          "[fast][self_update]") {
+    const Rig r;
+    fs::remove(r.root / "data/client.sqlite");
+    r.put("data/client.sqlite", "baza1");
+    CHECK(infra::apply_update(r.root, [&] {
+              fs::remove(r.root / "qml/A.qml");
+              fs::create_directories(r.root / "qml/A.qml/x");  // przywrócenie tego pliku się nie uda
+              return false;
+          }) == infra::UpdateOutcome::incomplete);
+    CHECK(r.get("update/state") == "swap 0.1.9");
+    CHECK(r.get("update/old/files/es-client.exe") == "stary");
+    CHECK_FALSE(infra::begin_update(r.root, "0.1.10", {}).has_value());
+    CHECK(r.get("update/state") == "swap 0.1.9");
+    fs::remove_all(r.root / "qml/A.qml");
+    CHECK(infra::recover_update(r.root) == infra::UpdateOutcome::restored);
+    r.check_old();
+}
+
+TEST_CASE("8-1: przerwana proba ma jedna szanse, stare potwierdzenie sie nie liczy", "[fast][self_update]") {
+    const Rig r;
+    struct Cut {};
+    r.put("update/ok", "ok");
+    CHECK_THROWS_AS(infra::apply_update(r.root,
+                                        [&]() -> bool {
+                                            CHECK_FALSE(infra::update_confirmed(r.root));
+                                            throw Cut{};
+                                        }),
+                    Cut);
+    CHECK(infra::may_start(r.root, {}));
+    CHECK(r.get("update/tried") == "1");
+    CHECK_FALSE(infra::start_recovery(r.root, {}));  // w teście nie ma launchera
+    CHECK(infra::recover_update(r.root) == infra::UpdateOutcome::restored);
+    r.check_old();
 }

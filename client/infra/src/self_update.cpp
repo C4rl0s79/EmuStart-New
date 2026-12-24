@@ -152,7 +152,7 @@ bool prepare(const fs::path& root, const std::vector<fs::path>& files) {
 void clean(const fs::path& root) {
     std::error_code ec;
     fs::remove(update_dir(root) / "state", ec);  // pierwszy: reszta bez niego nic nie znaczy
-    for (const char* name : {"new", "old", "files", "ok"}) {
+    for (const char* name : {"new", "old", "files", "ok", "tried"}) {
         fs::remove_all(update_dir(root) / name, ec);
     }
 }
@@ -203,15 +203,23 @@ fs::path update_dir(const fs::path& root) {
     return root / "update";
 }
 
-std::optional<UpdateLock> UpdateLock::take(const fs::path& root) {
-    HANDLE h = CreateFileW((root / "data" / "update.lock").c_str(), GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS,
+std::optional<FileLock> FileLock::take(const fs::path& root, Kind kind, bool* busy) {
+    const wchar_t* name = kind == Kind::client ? L"client.lock" : L"update.lock";
+    HANDLE h = CreateFileW((root / "data" / name).c_str(), GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS,
                            FILE_FLAG_DELETE_ON_CLOSE, nullptr);
-    return h == INVALID_HANDLE_VALUE ? std::nullopt : std::optional(UpdateLock(h));
+    if (h != INVALID_HANDLE_VALUE) {
+        return FileLock(h);
+    }
+    if (busy != nullptr) {
+        const DWORD e = GetLastError();
+        *busy = e == ERROR_SHARING_VIOLATION || e == ERROR_ACCESS_DENIED;
+    }
+    return std::nullopt;
 }
 
-UpdateLock::UpdateLock(UpdateLock&& other) noexcept : handle_(std::exchange(other.handle_, nullptr)) {}
+FileLock::FileLock(FileLock&& other) noexcept : handle_(std::exchange(other.handle_, nullptr)) {}
 
-UpdateLock::~UpdateLock() {
+FileLock::~FileLock() {
     if (handle_ != nullptr) {
         CloseHandle(handle_);
     }
@@ -219,6 +227,9 @@ UpdateLock::~UpdateLock() {
 
 FileResult<void> begin_update(const fs::path& root, std::string_view version,
                               const std::vector<std::wstring>& client_args) {
+    if (const State state = read_state(root); state.phase == kSwap || state.phase == kTrial) {
+        return std::unexpected("poprzednia aktualizacja nie jest dokończona; uruchom program ponownie");
+    }
     const fs::path run = update_dir(root) / "run";
     std::error_code ec;
     fs::remove_all(run, ec);
@@ -238,7 +249,7 @@ FileResult<void> begin_update(const fs::path& root, std::string_view version,
     if (!write_state(root, kStaged, version)) {
         return std::unexpected("nie da się zapisać stanu aktualizacji");
     }
-    std::vector<std::wstring> args{L"--apply", std::to_wstring(GetCurrentProcessId())};
+    std::vector<std::wstring> args{L"--apply"};
     args.insert(args.end(), client_args.begin(), client_args.end());
     auto started = GameProcess::start(run / "es-launcher.exe", args, run);
     if (!started) {
@@ -267,6 +278,11 @@ UpdateOutcome apply_update(const fs::path& root, const std::function<bool()>& tr
             break;
         }
     }
+    // Potwierdzenie z poprzedniej aktualizacji nie może zaliczyć tej próby.
+    for (const char* name : {"ok", "tried"}) {
+        fs::remove(update_dir(root) / name, ec);
+        ok = !fs::exists(update_dir(root) / name, ec) && ok;
+    }
     if (ok && write_state(root, kTrial, state.version) && trial()) {
         clean(root);
         return UpdateOutcome::installed;
@@ -276,7 +292,19 @@ UpdateOutcome apply_update(const fs::path& root, const std::function<bool()>& tr
 
 UpdateOutcome recover_update(const fs::path& root) {
     const State state = read_state(root);
-    return state.phase == kSwap ? roll_back(root, state.version) : UpdateOutcome::restored;
+    return state.phase == kSwap || state.phase == kTrial ? roll_back(root, state.version)
+                                                         : UpdateOutcome::restored;
+}
+
+bool start_recovery(const fs::path& root, const std::vector<std::wstring>& args) {
+    const std::string phase = read_state(root).phase;
+    if (phase != kSwap && phase != kTrial) {
+        return false;
+    }
+    const fs::path run = update_dir(root) / "run";
+    std::vector<std::wstring> out{L"--recover"};
+    out.insert(out.end(), args.begin(), args.end());
+    return GameProcess::start(run / "es-launcher.exe", out, run).has_value();
 }
 
 bool may_start(const fs::path& root, const std::vector<std::wstring>& args) {
@@ -287,19 +315,19 @@ bool may_start(const fs::path& root, const std::vector<std::wstring>& args) {
     if (state.phase.empty()) {
         return true;
     }
-    {
-        const auto lock = UpdateLock::take(root);
-        if (!lock) {
-            return false;
+    if (!FileLock::take(root, FileLock::Kind::update)) {
+        return false;
+    }
+    if (state.phase == kTrial) {
+        // Próbę przerwał np. zanik prądu: jeszcze jedna, a bez potwierdzenia wraca poprzednia wersja.
+        const fs::path tried = update_dir(root) / "tried";
+        std::error_code ec;
+        if (!fs::exists(tried, ec)) {
+            (void)write_durable(tried, "1");
+            return true;
         }
     }
-    if (state.phase != kSwap) {
-        return true;
-    }
-    const fs::path run = update_dir(root) / "run";
-    std::vector<std::wstring> out{L"--recover"};
-    out.insert(out.end(), args.begin(), args.end());
-    return !GameProcess::start(run / "es-launcher.exe", out, run).has_value();
+    return !start_recovery(root, args);
 }
 
 void confirm_update(const fs::path& root) {
@@ -307,7 +335,8 @@ void confirm_update(const fs::path& root) {
         return;
     }
     (void)write_durable(update_dir(root) / "ok", "ok");
-    if (const auto lock = UpdateLock::take(root)) {  // launcher już nie działa (np. zanik prądu)
+    if (const auto lock =
+            FileLock::take(root, FileLock::Kind::update)) {  // launcher już nie działa (np. zanik prądu)
         clean(root);
     }
 }

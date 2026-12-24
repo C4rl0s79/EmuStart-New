@@ -50,6 +50,8 @@ def sha256(path: Path) -> str:
 
 
 def keygen(path: Path) -> None:
+    if path.resolve().is_relative_to(ROOT):
+        sys.exit("klucz prywatny musi leżeć poza repozytorium")
     if path.exists():
         sys.exit(f"{path} już istnieje, nie nadpisuję klucza")
     key = Ed25519PrivateKey.generate()
@@ -75,6 +77,9 @@ def pack(build: Path, key_file: Path, out: Path) -> None:
         for must in ("es-client.exe", "es-launcher.exe", "es-extract.exe", "Qt6Core.dll", "vcruntime140.dll"):
             if must not in names:
                 sys.exit(f"paczka bez {must}")
+        said = subprocess.run([client / "es-client.exe", "--version"], capture_output=True, text=True).stdout.strip()
+        if said != f"es-client {version}":  # zmieniony numer bez ponownego budowania
+            sys.exit(f"program podaje {said!r}, a wydanie ma mieć {version}")
         with zipfile.ZipFile(out / name, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
             for p in files:
                 z.write(p, p.relative_to(client).as_posix())
