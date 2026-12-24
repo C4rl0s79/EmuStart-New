@@ -14,6 +14,7 @@
 #include "es/srv/app/media.hpp"
 #include "es/srv/app/packages.hpp"
 #include "es/srv/emu/rom_package.hpp"
+#include "es/srv/infra/save_store.hpp"
 #include "es/srv/infra/series_art.hpp"
 
 #include <boost/asio/ip/address.hpp>
@@ -115,6 +116,7 @@ public:
     // Katalog wydań klienta (8-1); pusty = brak wydań.
     void set_clients_dir(std::filesystem::path dir) { clients_dir_ = std::move(dir); }
     void set_series_art(infra::SeriesArt* art) { series_art_ = art; }
+    void set_saves(infra::SaveStore* saves) { saves_ = saves; }  // bez niego trasy zapisów dają 404
     [[nodiscard]] const WebPortal* portal() const noexcept { return portal_; }
     // Token z ramki `auth` kanału zdarzeń; te same reguły co nagłówek `Authorization`.
     [[nodiscard]] app::AuthResult<app::Principal> authenticate(std::string_view access_token) {
@@ -122,6 +124,8 @@ public:
     }
 
 private:
+    [[nodiscard]] Response saves_route(const RouteMatch& m, const Request& req, const app::Principal& who,
+                                       std::optional<FileSlice>* stream);
     [[nodiscard]] std::optional<Response> check_host_and_origin(const Request& request) const;
 
     app::AuthService* auth_;
@@ -133,6 +137,7 @@ private:
     int media_per_minute_ = 600;
     std::map<app::Id, std::pair<std::int64_t, int>> media_rate_;
     std::map<app::Id, std::pair<std::int64_t, int>> updates_rate_;
+    std::map<app::Id, std::pair<std::int64_t, int>> saves_rate_;
     ServerIdentity identity_;
     std::function<app::UnixMs()> now_;
     db::Database* emu_db_ = nullptr;
@@ -140,6 +145,7 @@ private:
     WebPortal* portal_ = nullptr;
     std::filesystem::path clients_dir_;
     infra::SeriesArt* series_art_ = nullptr;
+    infra::SaveStore* saves_ = nullptr;
 };
 
 }  // namespace es::srv::http

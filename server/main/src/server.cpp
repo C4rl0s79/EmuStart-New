@@ -51,6 +51,7 @@
 #include "es/srv/infra/library_store.hpp"
 #include "es/srv/infra/media_store.hpp"
 #include "es/srv/infra/migrations.hpp"
+#include "es/srv/infra/save_store.hpp"
 #include "es/srv/infra/secret_store.hpp"
 #include "es/srv/infra/series_art.hpp"
 #include "es/srv/main/start_progress.hpp"
@@ -339,6 +340,7 @@ struct Server::Impl {
     std::unique_ptr<net::PublicHttpsClient> emu_http;  // wydawcy emulatorów (allowlista ADR 0004)
     std::filesystem::path emu_downloads;               // paczki wydań emulatorów (6b-8b)
     std::unique_ptr<infra::SeriesArt> series_art;      // ilustracje serii (8-6); używa ich `dispatcher`
+    std::unique_ptr<infra::SaveStore> saves;           // zapisy gier (6c); używa ich `dispatcher`
     std::filesystem::path clients_dir;                 // wydanie klienta dla klientów i strony (8-2)
     std::filesystem::path releases_dir;                // nowsza wersja serwera do zainstalowania (8-3)
     std::atomic<bool> updating{false};
@@ -389,6 +391,7 @@ struct Server::Impl {
             {web_host, [this](std::string_view code) { return enroll_uri(code); }, clients_dir});
         dispatcher->set_clients_dir(clients_dir);
         dispatcher->set_series_art(series_art.get());
+        dispatcher->set_saves(saves.get());
         http::TlsServerOptions o;
         o.threads = 8;  // logowanie Google zajmuje wątek na czas zapytania (najwyżej 2 naraz, `WebPortal`)
         for (const ListenAddress& a : cfg.private_listeners) {
@@ -608,6 +611,7 @@ struct Server::Impl {
         content.set_gog_root(cfg.data_dir / "store" / "gog");
         emu_downloads = cfg.data_dir / "emu" / "downloads";
         clients_dir = cfg.data_dir / "clients";
+        saves = std::make_unique<infra::SaveStore>(db, cfg.data_dir / "saves");
         series_art = std::make_unique<infra::SeriesArt>(cfg.data_dir / "series-art");
         releases_dir = cfg.data_dir / "server-release";
         net::PublicHttpsOptions cdn_opt;

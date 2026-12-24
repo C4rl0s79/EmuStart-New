@@ -134,6 +134,8 @@
         X(google_client_id) X(google_client_secret)
 #define ES_ART_PROVIDER(X) \
     X(steamgriddb) X(iidb) X(igdb) X(libretro) X(arcadedb) X(thegamesdb)
+#define ES_SAVE_KIND(X) \
+    X(saves) X(states)
 #define ES_MEDIA_FETCH_SOURCE(X) \
     X(server) X(steamgriddb) X(launchbox) X(igdb)
 #define ES_SERVER_JOB_ACTION(X) \
@@ -209,6 +211,7 @@
     E(SecretName, ES_SECRET_NAME) \
     E(ArtProvider, ES_ART_PROVIDER) \
     E(MediaFetchSource, ES_MEDIA_FETCH_SOURCE) \
+    E(SaveKind, ES_SAVE_KIND) \
     E(ServerJobAction, ES_SERVER_JOB_ACTION) \
     E(GameChangedField, ES_GAME_CHANGED_FIELD) \
     E(ResyncReason, ES_RESYNC_REASON) \

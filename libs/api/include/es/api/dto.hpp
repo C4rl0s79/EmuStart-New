@@ -564,6 +564,71 @@ struct SeriesArtList {
 [[nodiscard]] bool valid_series_entry(
     const GameSeries& v) noexcept;  // rozmiar, seria nie jest swoją nadrzędną
 
+inline constexpr std::int64_t kSaveChunk = 4LL << 20U;      // każdy kawałek pliku poza ostatnim
+inline constexpr std::int64_t kMaxSaveBundle = 1LL << 30U;  // bajty wszystkich plików paczki
+inline constexpr std::size_t kMaxSaveFiles = 1000;
+inline constexpr std::size_t kMaxSaveBundles = 256;  // SaveList.bundles
+inline constexpr std::size_t kMaxSaveVersions = 11;  // bieżąca i 10 poprzednich
+inline constexpr int kSaveSlots = 4;
+
+// Paczka zapisów gry (6c). Pojęcia emulatora są tylko nazwami; serwer nie zna ich formatów.
+struct SaveBundleKey {
+    std::string family;
+    std::string core;  // `_` = rodzina bez rdzeni
+    int slot = 1;      // „przejście” gry
+    SaveKind kind = SaveKind::saves;
+
+    friend bool operator==(const SaveBundleKey&, const SaveBundleKey&) = default;
+};
+struct SaveVersion {
+    std::int64_t id = 0;        // rosną w obrębie serwera
+    std::int64_t saved_at = 0;  // UTC ms, zegar serwera
+    std::string device;         // pusta = urządzenie usunięte
+    std::int64_t files = 0;
+    std::int64_t size = 0;
+
+    friend bool operator==(const SaveVersion&, const SaveVersion&) = default;
+};
+struct SaveBundle {
+    SaveBundleKey key;
+    std::vector<SaveVersion> versions;  // od bieżącej
+
+    friend bool operator==(const SaveBundle&, const SaveBundle&) = default;
+};
+struct SaveList {
+    std::vector<SaveBundle> bundles;
+
+    friend bool operator==(const SaveList&, const SaveList&) = default;
+};
+struct SaveFile {
+    std::string name;  // ścieżka względna, `/`
+    std::int64_t size = 0;
+    std::int64_t mtime = 0;           // UTC ms
+    std::vector<std::string> chunks;  // SHA-256
+
+    friend bool operator==(const SaveFile&, const SaveFile&) = default;
+};
+struct SaveFiles {
+    std::vector<SaveFile> files;
+
+    friend bool operator==(const SaveFiles&, const SaveFiles&) = default;
+};
+struct SaveCommit {
+    SaveBundleKey key;
+    std::int64_t base = 0;  // bieżąca wersja, od której zaczynał klient; 0 = nie było żadnej
+    std::vector<SaveFile> files;
+
+    friend bool operator==(const SaveCommit&, const SaveCommit&) = default;
+};
+struct SaveCommitResult {
+    std::int64_t version = 0;          // 0 = jeszcze nie zapisano, najpierw `missing`
+    std::vector<std::string> missing;  // kawałki do wysłania
+
+    friend bool operator==(const SaveCommitResult&, const SaveCommitResult&) = default;
+};
+[[nodiscard]] bool valid_save_game(std::string_view s) noexcept;
+[[nodiscard]] bool valid_sha256_hex(std::string_view s) noexcept;
+
 inline constexpr std::size_t kMaxCollectionPage = 500;    // CollectionPage.items
 inline constexpr std::size_t kMaxCollectionReport = 100;  // CollectionReport.items
 
@@ -1230,6 +1295,14 @@ struct Problem {
 [[nodiscard]] ParseResult<GameSeriesReport> parse_game_series_report(std::string_view body) noexcept;
 [[nodiscard]] std::string to_json(const GameSeriesPage& v);
 [[nodiscard]] std::string to_json(const GameSeriesReport& v);
+[[nodiscard]] ParseResult<SaveList> parse_save_list(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<SaveFiles> parse_save_files(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<SaveCommit> parse_save_commit(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<SaveCommitResult> parse_save_commit_result(std::string_view body) noexcept;
+[[nodiscard]] std::string to_json(const SaveList& v);
+[[nodiscard]] std::string to_json(const SaveFiles& v);
+[[nodiscard]] std::string to_json(const SaveCommit& v);
+[[nodiscard]] std::string to_json(const SaveCommitResult& v);
 [[nodiscard]] ParseResult<SeriesArtList> parse_series_art_list(std::string_view body) noexcept;
 [[nodiscard]] std::string to_json(const SeriesArtList& v);
 [[nodiscard]] ParseResult<CollectionPage> parse_collection_page(std::string_view body) noexcept;

@@ -18,6 +18,7 @@ es_add_library(es_srv_infra
     src/library_root_store.cpp
     src/library_store.cpp
     src/media_store.cpp
+    src/save_store.cpp
     src/series_art.cpp
     src/migrations.cpp
     src/schema_0001.cpp
@@ -47,6 +48,7 @@ es_add_library(es_srv_infra
     src/schema_0025.cpp
     src/schema_0026.cpp
     src/schema_0027.cpp
+    src/schema_0028.cpp
     src/web_store.cpp
     src/settings_store.cpp
   PUBLIC_LINK
@@ -75,6 +77,7 @@ es_add_library(es_srv_infra
     tests/test_media_store.cpp
     tests/test_migrations.cpp
     tests/test_perf.cpp
+    tests/test_save_store.cpp
     tests/test_schema.cpp
     tests/test_secret_store.cpp
     tests/test_settings_store.cpp

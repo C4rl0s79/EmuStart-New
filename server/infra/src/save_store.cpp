@@ -1,0 +1,300 @@
+#include "es/srv/infra/save_store.hpp"
+
+#include "store_util.hpp"
+
+#include "es/storage/atomic_file.hpp"
+
+#include <algorithm>
+#include <set>
+#include <span>
+#include <system_error>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace es::srv::infra {
+
+namespace {
+
+constexpr std::int64_t kDay = 24LL * 3600 * 1000;
+constexpr std::int64_t kMaxUserBundles = 20'000;
+
+using Arg = std::variant<std::int64_t, std::string_view>;
+
+DbResult<Statement> prepared(Database& db, Sql sql, std::initializer_list<Arg> args) {
+    auto s = db.prepare(sql);
+    if (!s) {
+        return s;
+    }
+    int i = 0;
+    for (const Arg& a : args) {
+        ++i;
+        const auto r = std::holds_alternative<std::int64_t>(a)
+                           ? s->bind_int(i, std::get<std::int64_t>(a))
+                           : s->bind_text(i, std::get<std::string_view>(a));
+        if (!r) {
+            return std::unexpected(r.error());
+        }
+    }
+    return s;
+}
+
+SaveErrc internal(const DbError& /*e*/) {
+    return SaveErrc::internal;
+}
+
+DbResult<void> exec(Database& db, Sql sql, std::initializer_list<Arg> args) {
+    auto s = prepared(db, sql, args);
+    return detail::run(s);
+}
+
+}  // namespace
+
+std::filesystem::path SaveStore::path_of(std::int64_t user, const std::string& sha) const {
+    return dir_ / std::to_string(user) / sha.substr(0, 2) / sha;
+}
+
+SaveResult<api::SaveList> SaveStore::list(std::int64_t user, std::string_view game) {
+    auto s =
+        prepared(*db_,
+                 "SELECT v.family, v.core, v.slot, v.kind, v.id, v.saved_at, ifnull(d.name, ''), "
+                 "v.file_count, v.size FROM save_versions v LEFT JOIN devices d ON d.id = v.device_id "
+                 "WHERE v.user_id = ?1 AND v.game = ?2 ORDER BY v.family, v.core, v.slot, v.kind, v.id DESC",
+                 {user, game});
+    api::SaveList out;
+    for (;;) {
+        const auto row = detail::first_row(s);
+        if (!row) {
+            return std::unexpected(SaveErrc::internal);
+        }
+        if (!*row) {
+            return out;
+        }
+        const auto kind = api::parse<api::SaveKind>(s->column_text(3));
+        if (!kind) {
+            return std::unexpected(SaveErrc::internal);
+        }
+        const api::SaveBundleKey key{s->column_text(0), s->column_text(1), static_cast<int>(s->column_int(2)),
+                                     *kind};
+        if (out.bundles.empty() || out.bundles.back().key != key) {
+            out.bundles.push_back({key, {}});
+        }
+        out.bundles.back().versions.push_back(
+            {s->column_int(4), s->column_int(5), s->column_text(6), s->column_int(7), s->column_int(8)});
+    }
+}
+
+SaveResult<std::optional<std::string>> SaveStore::files(std::int64_t user, std::string_view game,
+                                                        std::int64_t version) {
+    auto s =
+        prepared(*db_, "SELECT files_json FROM save_versions WHERE id = ?1 AND user_id = ?2 AND game = ?3",
+                 {version, user, game});
+    const auto row = detail::first_row(s);
+    if (!row) {
+        return std::unexpected(SaveErrc::internal);
+    }
+    return *row ? std::optional(s->column_text(0)) : std::nullopt;
+}
+
+SaveResult<api::SaveCommitResult> SaveStore::commit(std::int64_t user, std::int64_t device,
+                                                    std::string_view game, const api::SaveCommit& c,
+                                                    std::int64_t now) {
+    const std::string_view kind = api::to_string(c.key.kind);
+    api::SaveFiles list{c.files};
+    std::ranges::sort(list.files, {}, &api::SaveFile::name);
+    const std::string body = api::to_json(list);
+
+    auto tx = db_->begin();
+    if (!tx) {
+        return std::unexpected(SaveErrc::internal);
+    }
+    std::int64_t current = 0;
+    std::set<std::string> have;  // kawałki bieżącej wersji: na pewno są, bez sprawdzania dysku
+    {
+        auto s = prepared(*db_,
+                          "SELECT id, files_json FROM save_versions WHERE user_id = ?1 AND game = ?2 AND "
+                          "family = ?3 AND core = ?4 AND slot = ?5 AND kind = ?6 ORDER BY id DESC LIMIT 1",
+                          {user, game, c.key.family, c.key.core, std::int64_t{c.key.slot}, kind});
+        const auto row = detail::first_row(s);
+        if (!row) {
+            return std::unexpected(SaveErrc::internal);
+        }
+        if (*row) {
+            current = s->column_int(0);
+            if (s->column_text(1) == body) {  // powtórzone żądanie po zgubionej odpowiedzi
+                return api::SaveCommitResult{current, {}};
+            }
+        }
+    }
+    if (c.base != current) {
+        return std::unexpected(SaveErrc::conflict);
+    }
+    if (current != 0) {
+        auto s = prepared(*db_, "SELECT sha256 FROM save_refs WHERE version_id = ?1", {current});
+        for (;;) {
+            const auto row = detail::first_row(s);
+            if (!row) {
+                return std::unexpected(SaveErrc::internal);
+            }
+            if (!*row) {
+                break;
+            }
+            have.insert(s->column_text(0));
+        }
+    } else {
+        auto s =
+            prepared(*db_,
+                     "SELECT (SELECT count(*) FROM (SELECT DISTINCT game, family, core, slot, kind FROM "
+                     "save_versions WHERE user_id = ?1)) >= ?3 OR (SELECT count(*) FROM (SELECT DISTINCT "
+                     "family, core, slot, kind FROM save_versions WHERE user_id = ?1 AND game = ?2)) >= ?4",
+                     {user, game, kMaxUserBundles, static_cast<std::int64_t>(api::kMaxSaveBundles)});
+        const auto row = detail::first_row(s);
+        if (!row) {
+            return std::unexpected(SaveErrc::internal);
+        }
+        if (!*row || s->column_int(0) != 0) {
+            return std::unexpected(SaveErrc::limit);
+        }
+    }
+
+    api::SaveCommitResult out;
+    std::set<std::string> wanted;
+    std::int64_t size = 0;
+    for (const api::SaveFile& f : list.files) {
+        size += f.size;
+        for (std::size_t i = 0; i < f.chunks.size(); ++i) {
+            const std::string& sha = f.chunks[i];
+            if (!wanted.insert(sha).second || have.contains(sha)) {
+                continue;
+            }
+            const auto file = chunk(user, sha);
+            if (!file) {
+                return std::unexpected(file.error());
+            }
+            if (!*file) {
+                out.missing.push_back(sha);
+            }
+        }
+    }
+    if (!out.missing.empty()) {
+        return out;
+    }
+
+    auto insert =
+        prepared(*db_,
+                 "INSERT INTO save_versions(user_id, game, family, core, slot, kind, device_id, "
+                 "saved_at, file_count, size, files_json) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, "
+                 "?10, ?11) RETURNING id",
+                 {user, game, c.key.family, c.key.core, std::int64_t{c.key.slot}, kind, device, now,
+                  static_cast<std::int64_t>(list.files.size()), size, body});
+    if (const auto row = detail::first_row(insert); !row || !*row) {
+        return std::unexpected(SaveErrc::internal);
+    }
+    out.version = insert->column_int(0);
+    if (!detail::run(insert)) {
+        return std::unexpected(SaveErrc::internal);
+    }
+    for (const std::string& sha : wanted) {
+        ES_TRY(exec(*db_, "INSERT INTO save_refs(version_id, user_id, sha256) VALUES(?1, ?2, ?3)",
+                    {out.version, user, sha})
+                   .transform_error(internal));
+    }
+    ES_TRY(
+        exec(*db_,
+             "DELETE FROM save_versions WHERE id IN (SELECT id FROM save_versions WHERE user_id = ?1 AND "
+             "game = ?2 AND family = ?3 AND core = ?4 AND slot = ?5 AND kind = ?6 ORDER BY id DESC LIMIT -1 "
+             "OFFSET ?7)",
+             {user, game, c.key.family, c.key.core, std::int64_t{c.key.slot}, kind,
+              static_cast<std::int64_t>(api::kMaxSaveVersions)})
+            .transform_error(internal));
+    ES_TRY(tx->commit().transform_error(internal));
+    ES_TRY(prune(user, now));
+    return out;
+}
+
+// Najpierw wiersz, potem plik: przerwanie zostawia najwyżej plik bez wpisu, który nadpisze ponowne wysłanie.
+SaveResult<void> SaveStore::prune(std::int64_t user, std::int64_t now) {
+    std::vector<std::string> gone;
+    auto s =
+        prepared(*db_,
+                 "DELETE FROM save_chunks WHERE user_id = ?1 AND used_at < ?2 AND NOT EXISTS(SELECT 1 "
+                 "FROM save_refs r WHERE r.user_id = ?1 AND r.sha256 = save_chunks.sha256) RETURNING sha256",
+                 {user, now - kDay});
+    for (;;) {
+        const auto row = detail::first_row(s);
+        if (!row) {
+            return std::unexpected(SaveErrc::internal);
+        }
+        if (!*row) {
+            break;
+        }
+        gone.push_back(s->column_text(0));
+    }
+    for (const std::string& sha : gone) {
+        std::error_code ec;
+        std::filesystem::remove(path_of(user, sha), ec);
+    }
+    return {};
+}
+
+SaveResult<bool> SaveStore::needs_chunk(std::int64_t user, const std::string& sha, std::int64_t size,
+                                        std::int64_t now) {
+    ES_TRY(
+        exec(*db_, "UPDATE save_chunks SET used_at = ?3 WHERE user_id = ?1 AND sha256 = ?2", {user, sha, now})
+            .transform_error(internal));
+    const auto known = chunk(user, sha);
+    if (!known) {
+        return std::unexpected(known.error());
+    }
+    if (*known) {
+        return false;
+    }
+    auto s = prepared(*db_,
+                      "SELECT (SELECT ifnull(sum(size), 0) FROM save_chunks WHERE user_id = ?1) + (SELECT "
+                      "ifnull(sum(length(files_json)), 0) FROM save_versions WHERE user_id = ?1)",
+                      {user});
+    const auto row = detail::first_row(s);
+    if (!row || !*row) {
+        return std::unexpected(SaveErrc::internal);
+    }
+    if (s->column_int(0) + size > max_user_bytes_) {
+        ES_TRY(prune(user, now));  // następna próba skorzysta ze zwolnionego miejsca
+        return std::unexpected(SaveErrc::limit);
+    }
+    return true;
+}
+
+bool SaveStore::write(std::int64_t user, const std::string& sha, std::string_view bytes) const {
+    const auto file = path_of(user, sha);
+    std::error_code ec;
+    std::filesystem::create_directories(file.parent_path(), ec);
+    const auto* data =
+        reinterpret_cast<const std::uint8_t*>(bytes.data());  // NOLINT(*-reinterpret-cast): bajty
+    return !ec && storage::write_file_atomic(file, std::span(data, bytes.size())) == storage::AtomicWrite::ok;
+}
+
+SaveResult<void> SaveStore::add_chunk(std::int64_t user, const std::string& sha, std::int64_t size,
+                                      std::int64_t now) {
+    return exec(*db_,
+                "INSERT OR REPLACE INTO save_chunks(user_id, sha256, size, used_at) VALUES(?1, ?2, ?3, ?4)",
+                {user, sha, size, now})
+        .transform_error(internal);
+}
+
+SaveResult<std::optional<SaveChunkFile>> SaveStore::chunk(std::int64_t user, const std::string& sha) {
+    auto s = prepared(*db_, "SELECT size FROM save_chunks WHERE user_id = ?1 AND sha256 = ?2", {user, sha});
+    const auto row = detail::first_row(s);
+    if (!row) {
+        return std::unexpected(SaveErrc::internal);
+    }
+    // Baza przywrócona z kopii może znać kawałek, którego nie ma na dysku: klient wyśle go jeszcze raz.
+    std::error_code ec;
+    SaveChunkFile out{path_of(user, sha), 0};
+    if (!*row || !std::filesystem::exists(out.path, ec)) {
+        return std::optional<SaveChunkFile>{};
+    }
+    out.size = static_cast<std::uint64_t>(s->column_int(0));
+    return std::optional(std::move(out));
+}
+
+}  // namespace es::srv::infra
