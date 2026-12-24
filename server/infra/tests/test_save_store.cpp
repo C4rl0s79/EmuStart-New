@@ -84,7 +84,8 @@ TEST_CASE("SaveStore 6c-1: wersje, brakujace kawalki, konflikt, powtorzone zadan
     REQUIRE(list.bundles.size() == 1);
     REQUIRE(list.bundles[0].versions.size() == 2);
     CHECK(list.bundles[0].versions[0] == api::SaveVersion{v2.version, 12, "Laptop", 2, 9});
-    const auto old = api::parse_save_files(f.store.files(1, "snes_a", v1.version).value().value()).value();
+    const auto old =
+        api::parse_save_files(f.store.files(1, "snes_a", v1.version).value().value_or("")).value();
     CHECK(old.files == first.files);
     CHECK_FALSE(f.store.files(1, "snes_b", v1.version).value().has_value());
 
@@ -112,7 +113,7 @@ TEST_CASE("SaveStore 6c-1: dziesiec poprzednich wersji i sprzatanie kawalkow", "
     CHECK(f.store.chunk(1, sha_of("stan 12")).value().has_value());
     // Plik zginął z dysku (baza z kopii): serwer prosi o niego jeszcze raz.
     f.upload(1, "inny", 2 * kDay);
-    fs::remove(f.store.chunk(1, sha_of("inny")).value()->path);
+    REQUIRE(fs::remove(f.dir.path() / "saves" / "1" / sha_of("inny").substr(0, 2) / sha_of("inny")));
     CHECK(f.store.commit(1, 5, "g", Saves::pack(base, {{"s", "inny"}}), 2 * kDay).value().missing.size() ==
           1);
 }
