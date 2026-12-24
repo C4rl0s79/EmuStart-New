@@ -32,6 +32,11 @@ ani modeli sprzętu z jednej instalacji. Zostały założenia w wartościach dom
 - (1c) Języki gracza: domyślnie z Windows i angielski na końcu, zapisane na koncie, zmiana w ustawieniach klienta (pulpit i TV) razem
   z kolejnością regionów. Decydują o zaznaczonym języku instalacji GOG, języku opisu i pytaniu z (1b). Dziś stałe pl/en bez ekranu,
   instalacja GOG zaznacza angielski, opisy GOG są tylko pl/en.
+  Ustalenia do (1b) i (1c), 2026-12-24: wersje „(Japan)” mają w bazie sam region, więc język bierze się z regionu, a gdy regionu nie da
+  się przełożyć na język, pytania nie ma. Pytanie tylko z połączeniem z serwerem. Wartość startowa serwera i opisów to angielski (było
+  pl, en); klient przy pierwszym połączeniu konta zapisuje języki z Windows. Opisy GOG: angielski i języki kont spośród pl, de, fr, ru,
+  zh, bo tylko te GOG naprawdę tłumaczy (sprawdzone 2026-12-24); nowy język w ustawieniach = opisy pobrane przy następnym sprawdzeniu.
+  Skutek uboczny: zmiana języków albo kolejności regionów zmienia domyślną wersję także gier już zainstalowanych, bez wyboru na koncie.
 - (2) Pierwsze uruchomienie serwera: wybór adresu sieciowego i portu w panelu. Dziś nasłuch `127.0.0.1:8443`, zmiana tylko w pliku.
 - (3) Pady: plan 6b-22; do tego podpowiedzi z nazwami przycisków podłączonego pada (Xbox, PlayStation, Nintendo).
 - (4) Interfejs w innych językach: osobna decyzja, bo obejmuje wszystkie teksty klienta i panelu.
