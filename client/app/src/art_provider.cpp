@@ -441,6 +441,14 @@ std::expected<std::optional<std::string>, ArtFail> identify_game(const ArtProvid
     return std::nullopt;
 }
 
+// Kod języka ISO 639-1; nieznany traktowany jak łaciński.
+static bool latin_script(std::string_view language) {
+    static constexpr std::array<std::string_view, 20> kOther = {"am", "ar", "be", "bg", "el", "fa", "he",
+                                                                "hi", "hy", "ja", "ka", "ko", "mk", "mn",
+                                                                "ru", "sr", "th", "uk", "ur", "zh"};
+    return !std::ranges::contains(kOther, language.substr(0, language.find_first_of("-_")));
+}
+
 ArtProviderClient steamgriddb(const storage::SecretValue& key, const ArtSend& send) {
     ArtProviderClient out;
     out.provider = api::ArtProvider::steamgriddb;
@@ -509,6 +517,9 @@ ArtProviderClient steamgriddb(const storage::SecretValue& key, const ArtSend& se
             if (item.thumb.ends_with(".webm")) {
                 item.thumb.clear();  // miniatura animacji to film, którego `es-imgdec` nie czyta
             }
+            const auto* language = o->if_contains("language");
+            item.latin = language == nullptr || !language->is_string() ||
+                         latin_script(std::string_view(language->get_string()));
             const auto* author = o->if_contains("author");
             const auto* name =
                 author != nullptr && author->is_object() ? author->get_object().if_contains("name") : nullptr;

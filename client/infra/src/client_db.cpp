@@ -12,7 +12,7 @@ namespace es::cli::infra {
 
 namespace {
 
-constexpr std::array<db::Migration, 11> kMigrations{{
+constexpr std::array<db::Migration, 12> kMigrations{{
     {1, "schemat_klienta", &client_schema_0001_script},
     {2, "klucze_gier", &client_schema_0002_script},
     {3, "grafiki_dostawcow", &client_schema_0003_script},
@@ -24,6 +24,7 @@ constexpr std::array<db::Migration, 11> kMigrations{{
     {9, "slot zapisow", &client_schema_0009_script},
     {10, "ponowne szukanie grafik", &client_schema_0010_script},
     {11, "gra w serwisie grafik", &client_schema_0011_script},
+    {12, "logo alfabetem lacinskim", &client_schema_0012_script},
 }};
 
 template <class T>
@@ -238,6 +239,15 @@ std::string client_schema_0011_script() {
     return R"sql(
 CREATE TABLE art_match(target TEXT, provider TEXT, provider_game TEXT NOT NULL, title TEXT NOT NULL,
   PRIMARY KEY(target, provider)) WITHOUT ROWID;
+)sql";
+}
+
+// 7-44: automatyczne logo wybierane jeszcze raz, z pominięciem innych alfabetów.
+std::string client_schema_0012_script() {
+    return R"sql(
+DELETE FROM art_search WHERE provider = 'steamgriddb' AND target IN
+  (SELECT target FROM art_choice WHERE provider = 'steamgriddb' AND kind = 'logo' AND manual = 0);
+DELETE FROM art_choice WHERE provider = 'steamgriddb' AND kind = 'logo' AND manual = 0;
 )sql";
 }
 

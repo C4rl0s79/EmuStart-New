@@ -97,6 +97,19 @@ TEST_CASE("7-5: SteamGridDB - adresy, klucz w naglowku, tylko pliki z jego serwe
     CHECK_FALSE(app::art_url(api::ArtProvider::steamgriddb, std::string(513, 'a')).has_value());
     CHECK_FALSE(app::art_url(api::ArtProvider::arcadedb, "a.png").has_value());
 
+    answers["logos/game/5"] =
+        R"({"success":true,"data":[{"url":"https://cdn2.steamgriddb.com/logo/a.png","language":"ja"},
+        {"url":"https://cdn2.steamgriddb.com/logo/b.png","language":"zh-tw"},
+        {"url":"https://cdn2.steamgriddb.com/logo/c.png","language":"en"},
+        {"url":"https://cdn2.steamgriddb.com/logo/d.png"}]})";
+    const auto logos = sgdb.art("5", {.kind = api::MediaKind::logo}).value().items;
+    REQUIRE(logos.size() == 4);  // okno grafik pokazuje wszystkie
+    CHECK_FALSE(logos[0].latin);
+    CHECK_FALSE(logos[1].latin);
+    CHECK(logos[2].latin);
+    CHECK(logos[3].latin);
+    answers.erase("logos/game/5");
+
     status = 404;
     CHECK(sgdb.art("5", {.kind = api::MediaKind::logo}).value().items.empty());
     using Why = app::ArtFail::Why;

@@ -80,6 +80,8 @@ client_update(id INTEGER PK CHECK(id=1), installed_version TEXT, pending_version
               state TEXT, backup_rel TEXT NULL, updated_at)            -- ADR 0015
 ```
 
+Zmiany w rewizji 2026-12-24 (7-44, migracja 12 `logo alfabetem lacinskim`): usunięte automatyczne logo ze SteamGridDB, do ponownego wyboru.
+
 Zmiany w rewizji 2026-12-24 (7-38, migracja 11 `gra w serwisie grafik`): `art_match`.
 
 Zmiany w rewizji 2026-12-24 (7-32, migracja 10 `ponowne szukanie grafik`): usunięte wpisy `art_search` bez trafienia i wszystkie dla gier GOG.
