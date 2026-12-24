@@ -5,6 +5,26 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 6c — zapisy gier: synchronizacja, sloty, przegląd stanów i kosz (propozycja, czeka na akceptację)
+
+Prośba użytkownika z 2026-12-23 i 2026-12-24. Zmienia wcześniejszą decyzję, że synchronizacja jest poza pierwszą wersją (ADR 0022).
+Wzór: EmustartNXT (`savesync`, `syncclient`, `savebundles`, `saveslots`, `saverules`, `ps2states`).
+
+Zakres systemowy: jeden mechanizm paczek zapisów dla wszystkich gier i emulatorów. Rodzina emulatora podaje tylko listę plików gry.
+
+| Krok | Zakres |
+|---|---|
+| 6c-1 | Serwer: paczki zapisów na konto, grę, slot i rodzaj; aktualna wersja i 10 poprzednich; odmowa, gdy klient nie zaczynał od bieżącej; limity rozmiaru. Protokół bez ścieżek i pojęć Windows, pod Androida, iOS i macOS |
+| 6c-2 | Klient: pobranie przed grą, wysłanie po grze, zaległości po powrocie połączenia, postęp na ekranie także w TV. Konflikt rozstrzyga gracz, druga wersja zostaje w kopii. Najpierw RetroArch, DuckStation i PCSX2, bo mają już folder na grę |
+| 6c-3 | Ekran „Zapisy” w szczegółach gry (pulpit i TV): 4 sloty „przejść”, lista stanów z miniaturą i datą, wczytanie, zmiana numeru, kopiowanie i przenoszenie między slotami, usunięcie do kosza i przywrócenie, poprzednie wersje z serwera |
+| 6c-4 | Pozostałe emulatory: wspólny folder, więc pliki gry wybierane po numerze gry albo płyty. Emulator, dla którego nie da się tego zrobić pewnie, jest pomijany z komunikatem, a nie zgadywany |
+| 6c-5 | Gry GOG: reguły miejsc zapisu z ludusavi-manifest (MIT) po numerze produktu, poprawki na serwerze i u gracza |
+
+Zasady z ADR 0022 bez zmian: pusty folder nie kasuje zapisów na serwerze, stany się sumują, przed podmianą powstaje kopia, bez
+połączenia gra rusza na plikach lokalnych. Stany zależą od wersji emulatora: niezgodny jest oznaczony, nie usuwany.
+
+Nie obejmuje: aplikacji na inne systemy, przenoszenia zapisów z EmustartNXT, gier ze Steam (ma własną chmurę).
+
 ### Plan: 7-30 — ostatnio wybrana grafika wygrywa (zgłoszenie użytkownika 2026-12-24)
 
 Dotąd nieruchoma i animowana były osobnymi wyborami, a animowana zawsze zasłaniała nieruchomą. Po wybraniu nieruchomej trzeba było
