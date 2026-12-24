@@ -909,7 +909,7 @@ TestCase {
     // 8-6: kafelek serii poziomy 20:9, ilustracja wczytana, sąsiedzi nie zachodzą na środkowy.
     function test_series_tiles_are_wide() {
         Samples.showGroups(true)
-        AppState.tv = true
+        AppState.setSetting("profile", "tv")
         tryVerify(function () { return screen().item.flow !== undefined })
         win.width = 1920; win.height = 1080
         AppState.library.filter = "grp:series"
@@ -932,7 +932,7 @@ TestCase {
         AppState.library.filter = "grp:collections"
         verify(!page.wide)
 
-        AppState.tv = false
+        AppState.setSetting("profile", "desktop")
         tryVerify(function () { return screen().item.grid !== undefined })
         page = screen().item
         page.sidebar.currentIndex = AppState.sources.rowOf("grp:series")
