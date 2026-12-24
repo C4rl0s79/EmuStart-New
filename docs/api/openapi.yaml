@@ -558,7 +558,11 @@ paths:
           application/json:
             schema: {$ref: '#/components/schemas/AccountPreferences'}
       responses:
-        '204': {description: Zapisano.}
+        '200':
+          description: Zapisane preferencje.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AccountPreferences'}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '413': {$ref: '#/components/responses/PayloadTooLarge'}
