@@ -164,25 +164,13 @@ FocusScope {
             width: parent.width * 0.26 * factor
             height: parent.height * 0.2 * factor
             source: page.settled && page.settled.logo ? page.settled.logo : ""
-            visible: status === Image.Ready && !logoMotion.ready
+            visible: status === Image.Ready
             fillMode: Image.PreserveAspectFit
             horizontalAlignment: Image.AlignLeft
             verticalAlignment: Image.AlignTop
             asynchronous: true
             sourceSize.width: Math.ceil(width)
             sourceSize.height: Math.ceil(height)
-        }
-
-        MotionImage {
-            id: logoMotion
-            objectName: "logoMotion"
-            anchors.fill: logo
-            kind: "logo"
-            gameId: heroCur.gameId
-            title: heroCur.title
-            still: page.scrolling
-            horizontalAlignment: Image.AlignLeft
-            verticalAlignment: Image.AlignTop
         }
 
         Text {

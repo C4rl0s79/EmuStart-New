@@ -1,5 +1,6 @@
 // Transport TLS (ADR 0006, 0007; R3-15): pin SPKI, tylko TLS 1.3, 431, 413, limity strefy publicznej; kanał
 // zdarzeń WebSocket (docs/api/events.md §2–6) przez prawdziwe gniazdo z krótkimi czasami.
+#include "es/common/diag.hpp"
 #include "es/srv/http/tls_server.hpp"
 #include "es/srv/infra/cert_store.hpp"
 #include "es/srv/infra/migrations.hpp"
@@ -338,6 +339,20 @@ TEST_CASE("TLS: klient z pinem SPKI dostaje /info przez TLS 1.3", "[fast][tls]")
     Client pub;
     REQUIRE(pub.connect(f.server->bound()[1]));
     CHECK(api::parse_server_info(pub.send(info_request())->body()).value().zone == api::NetworkZone::public_);
+}
+
+TEST_CASE("TLS 7-18: diagnostyka zapisuje zapytanie z kodem i czasami", "[fast][tls]") {
+    std::vector<std::string> got;
+    {
+        const es::common::diag::Session session([&](std::string_view s) { got.emplace_back(s); });
+        Fixture f;
+        Client c;
+        REQUIRE(c.connect(f.server->bound()[0]));
+        REQUIRE(c.send(info_request()).has_value());
+        REQUIRE(c.send(info_request()).has_value());  // druga odpowiedź: wpis pierwszej już jest
+    }
+    REQUIRE_FALSE(got.empty());
+    CHECK(got[0].starts_with("http GET /api/v1/info: 200, obsługa "));
 }
 
 TEST_CASE("TLS: klient tylko z TLS 1.2 nie nawiazuje polaczenia", "[fast][tls]") {

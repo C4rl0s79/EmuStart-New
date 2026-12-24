@@ -399,6 +399,7 @@ void ArtBrowser::close() {
 }
 
 void ArtBrowser::show(const QString& kind, bool animated) {
+    animated = animated && kind != QStringLiteral("logo");  // logo jest zawsze nieruchome
     const auto k = api::parse<api::MediaKind>(kind.toStdString());
     if (!k || (*k == kind_ && animated == animated_)) {
         return;

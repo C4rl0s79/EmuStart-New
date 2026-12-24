@@ -1,3 +1,4 @@
+#include "es/common/diag.hpp"
 #include "es/common/version.hpp"
 #include "es/ui/app_state.hpp"
 #include "es/ui/gamepad_input.hpp"
@@ -10,8 +11,26 @@
 #include <cstring>
 #include <filesystem>
 #include <iostream>
+#include <optional>
+#include <string>
+#include <system_error>
 
 Q_IMPORT_QML_PLUGIN(EmuStartPlugin)
+
+namespace {
+
+QtMessageHandler g_qt_messages = nullptr;
+
+void qt_message(QtMsgType type, const QMessageLogContext& context, const QString& text) {
+    if (type != QtDebugMsg) {
+        es::common::diag::line("Qt: " + text.toStdString());
+    }
+    if (g_qt_messages != nullptr) {
+        g_qt_messages(type, context, text);
+    }
+}
+
+}  // namespace
 
 int main(int argc, char* argv[]) {
     bool tv = false;
@@ -33,6 +52,12 @@ int main(int argc, char* argv[]) {
     // Klient przenośny (ADR 0014): <root> = katalog programu, bez QStandardPaths.
     const std::filesystem::path root =
         std::filesystem::path(QCoreApplication::applicationDirPath().toStdWString());
+    std::optional<es::common::diag::Session> diagnostics;  // 7-18: plik obok programu włącza pomiary
+    if (std::error_code ec; std::filesystem::exists(root / "diagnostyka.txt", ec)) {
+        diagnostics.emplace(es::common::diag::file_sink(root / "data" / "logs" / "diagnostyka.log"));
+        es::common::diag::line("start es-client " + std::string(es::common::kVersion));
+        g_qt_messages = qInstallMessageHandler(qt_message);
+    }
     es::ui::AppState* state = es::ui::AppState::instance();
     if (tv) {
         state->forceTv();

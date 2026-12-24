@@ -15,6 +15,7 @@ es_add_library(es_imgdec_client
     es::api
     es::crypto
   PRIVATE_LINK
+    es::common
     Boost::json
     Userenv)
 

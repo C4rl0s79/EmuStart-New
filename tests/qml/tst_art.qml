@@ -91,6 +91,23 @@ Item {
             compare(p.pickedNote, "")
         }
 
+        // Logo jest zawsze nieruchome; filtr „animowane” wraca przy okładce i tle, a pad nie traci zaznaczenia.
+        function test_logo_has_no_animations() {
+            var p = picker("Gra")
+            tryCompare(AppState.art, "count", 50)
+            findChild(p, "motion").forceActiveFocus()
+            keyClick(Qt.Key_Return)
+            verify(AppState.art.animated)
+            keyClick(Qt.Key_PageUp)
+            compare(AppState.art.kind, "logo")
+            verify(!AppState.art.animated)
+            verify(!findChild(p, "motion").visible)
+            verify(findChild(p, "artGrid").activeFocus)
+            keyClick(Qt.Key_PageDown)
+            compare(AppState.art.kind, "cover")
+            verify(AppState.art.animated)
+        }
+
         function test_animation_plays_in_preview() {
             var p = picker("Gra")
             tryCompare(AppState.art, "count", 50)

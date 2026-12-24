@@ -1,5 +1,6 @@
 // es-server: program konsoli (usługa Windows dochodzi z instalatorem). Ctrl+C, Ctrl+Break i zamknięcie
 // konsoli zatrzymują serwer porządnie.
+#include "es/common/diag.hpp"
 #include "es/common/path.hpp"
 #include "es/common/version.hpp"
 #include "es/srv/main/config.hpp"
@@ -185,6 +186,11 @@ int run(const std::vector<std::filesystem::path>& args) {
     // Log w plikach (5d-8): wszystko z `std::cerr` także do `<server_data>\logs`, nowy plik przy starcie i co
     // 24 h.
     es::srv::main::LogTee server_log(std::cerr, cfg->data_dir / "logs");
+    std::optional<es::common::diag::Session> diagnostics;  // 7-18: plik obok programu włącza pomiary
+    if (std::error_code ec; std::filesystem::exists(self_exe_path().parent_path() / "diagnostyka.txt", ec)) {
+        diagnostics.emplace([&server_log](std::string_view s) { server_log.note(s); });
+        es::common::diag::line("diagnostyka włączona");
+    }
     std::atomic<bool> restart_requested{false};
     opts.config_path = config;
     boost::asio::io_context signals_io;

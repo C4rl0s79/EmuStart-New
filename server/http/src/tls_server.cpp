@@ -1,5 +1,6 @@
 #include "es/srv/http/tls_server.hpp"
 
+#include "es/common/diag.hpp"
 #include "es/common/error_text.hpp"
 #include "es/srv/app/db_lock.hpp"
 #include "es/srv/http/web_portal.hpp"
@@ -36,6 +37,7 @@ namespace es::srv::http {
 namespace asio = boost::asio;
 namespace beast = boost::beast;
 namespace ssl = asio::ssl;
+namespace common = es::common;
 using asio::awaitable;
 using asio::ip::tcp;
 namespace websocket = beast::websocket;
@@ -305,12 +307,29 @@ struct TlsServer::Impl {
                 co_return;
             }
             const bool keep_alive = req.keep_alive();
+            const auto started = common::diag::Clock::now();
+            const std::string what = common::diag::on() ? std::string(req.method_string()) + ' ' +
+                                                              common::diag::address(req.target())
+                                                        : std::string();
             std::optional<FileSlice> slice;  // plik i dzierżawa chunka żyją do końca wysyłki
             Response res = dispatch(req, context, slice);
             res.version(11);
             res.keep_alive(keep_alive);
+            const std::int64_t handled = common::diag::ms_since(started);
+            const auto sending = common::diag::Clock::now();
+            const auto trace = [&](std::uint64_t bytes, bool ok) {
+                if (common::diag::on()) {
+                    common::diag::line("http " + what + ": " + std::to_string(res.result_int()) +
+                                       ", obsługa " + std::to_string(handled) + " ms, wysyłka " +
+                                       common::diag::amount(bytes, common::diag::ms_since(sending)) +
+                                       (ok ? "" : ", przerwana"));
+                }
+            };
             if (slice) {
-                if (!co_await write_slice(stream, res, *slice, options.idle_timeout) || !keep_alive) {
+                const std::uint64_t length = slice->length;
+                const bool ok = co_await write_slice(stream, res, *slice, options.idle_timeout);
+                trace(length, ok);
+                if (!ok || !keep_alive) {
                     break;
                 }
                 continue;
@@ -318,6 +337,7 @@ struct TlsServer::Impl {
             res.prepare_payload();
             beast::get_lowest_layer(stream).expires_after(options.idle_timeout);  // bez czasu obsługi
             auto [w_ec, w_n] = co_await bhttp::async_write(stream, res, kTuple);
+            trace(res.body().size(), !w_ec);
             if (w_ec || !keep_alive) {
                 break;
             }

@@ -3,6 +3,7 @@
 #include "ca_tls.hpp"
 #include "read_response.hpp"
 
+#include "es/common/diag.hpp"
 #include "es/common/error_text.hpp"
 #include "es/common/version.hpp"
 
@@ -474,18 +475,38 @@ NetResult<http::response<Body>> run(Shared& shared, const PublicHttpsOptions& o,
 
 }  // namespace
 
+namespace {
+
+template <class T>
+void trace(const PublicRequest& request, common::diag::Clock::time_point start, const NetResult<T>& res,
+           std::uint64_t bytes) {
+    namespace diag = common::diag;
+    diag::line("internet " + std::string(http::to_string(request.method)) + ' ' + diag::address(request.url) +
+               ": " +
+               (res ? std::to_string(res->result_int()) + ", " + diag::amount(bytes, diag::ms_since(start))
+                    : "błąd po " + std::to_string(diag::ms_since(start)) + " ms: " + res.error().message));
+}
+
+}  // namespace
+
 PublicHttpsClient::PublicHttpsClient(PublicHttpsOptions options)
     : options_(std::move(options)), shared_(std::make_shared<Shared>(options_)) {}
 
 NetResult<Response> PublicHttpsClient::send(const PublicRequest& request) {
-    return run<http::string_body>(*shared_, options_, request, options_.max_response_bytes,
-                                  [](auto&) -> NetResult<void> { return {}; });
+    const auto start = common::diag::Clock::now();
+    auto res = run<http::string_body>(*shared_, options_, request, options_.max_response_bytes,
+                                      [](auto&) -> NetResult<void> { return {}; });
+    if (common::diag::on()) {
+        trace(request, start, res, res ? res->body().size() : 0);
+    }
+    return res;
 }
 
 NetResult<Response> PublicHttpsClient::send_to_file(const PublicRequest& request,
                                                     const std::filesystem::path& file,
                                                     std::uint64_t max_bytes) {
     const std::u8string path = file.u8string();
+    const auto start = common::diag::Clock::now();
     auto res =
         run<http::file_body>(*shared_, options_, request, max_bytes, [&](auto& parser) -> NetResult<void> {
             beast::error_code ec;
@@ -497,6 +518,11 @@ NetResult<Response> PublicHttpsClient::send_to_file(const PublicRequest& request
             }
             return {};
         });
+    if (common::diag::on()) {
+        std::error_code ec;
+        const auto size = std::filesystem::file_size(file, ec);
+        trace(request, start, res, ec ? 0 : size);
+    }
     if (!res) {
         std::error_code ec;
         std::filesystem::remove(file, ec);

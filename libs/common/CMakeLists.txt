@@ -4,6 +4,7 @@ es_add_library(es_common
   ALIAS es::common
   SOURCES
     src/casefold.cpp
+    src/diag.cpp
     src/error_text.cpp
     src/path.cpp
     src/redact.cpp
@@ -12,6 +13,7 @@ es_add_library(es_common
     src/utf8.cpp
   TEST_SOURCES
     tests/test_casefold.cpp
+    tests/test_diag.cpp
     tests/test_error_text.cpp
     tests/test_path.cpp
     tests/test_path_edge.cpp

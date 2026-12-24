@@ -1,5 +1,6 @@
 #include "es/imgdec/image_decoder.hpp"
 
+#include "es/common/diag.hpp"
 #include "es/crypto/hash.hpp"
 
 #include <boost/json/parse.hpp>
@@ -434,9 +435,18 @@ MediaResult<ReencodedImage> ImageDecoder::decode(std::span<const std::uint8_t> b
         }
         args.insert(args.end(), {L"--variants", list});
     }
+    const auto start = common::diag::Clock::now();
     auto run_result = run(bytes, args, request.timeout, request.memory_limit);
     if (!run_result) {
         return std::unexpected(run_result.error());
+    }
+    if (common::diag::on()) {
+        common::diag::line(std::string("es-imgdec ") + (request.animated ? "animacja" : "obraz") + " do " +
+                           std::to_string(request.orig_max) + " px: wejście " + std::to_string(bytes.size()) +
+                           " B, wynik " + std::to_string(run_result->out.size()) + " B, " +
+                           std::to_string(common::diag::ms_since(start)) + " ms, kod " +
+                           std::to_string(run_result->exit_code) +
+                           (run_result->timed_out ? ", przekroczony czas" : ""));
     }
     if (run_result->too_large) {
         return fail(MediaErrc::invalid, "too_large");
