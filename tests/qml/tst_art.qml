@@ -19,8 +19,8 @@ Item {
 
         function init() { failOnWarning(/undefined|TypeError|ReferenceError/) }
         function cleanup() { AppState.tv = false }
-        function picker(title) {
-            var p = createTemporaryObject(pickerC, host, {game: {gameId: "gog:1", title: title, year: 1990}})
+        function picker(title, id) {
+            var p = createTemporaryObject(pickerC, host, {game: {gameId: id || "gog:1", title: title, year: 1990}})
             AppState.art.useSource("steamgriddb")
             AppState.art.show("cover", false)
             return p
@@ -311,7 +311,7 @@ Item {
 
         // 7-39: jedna lista ze wszystkich serwisów; wskazany tytuł obowiązuje w każdym z nich.
         function test_all_sources_together() {
-            var p = picker("Gra")
+            var p = picker("Gra", "gog:739")  // wskazany tytuł zostaje w pamięci tej gry
             AppState.art.useSource("all")
             tryCompare(AppState.art, "count", 51)
             verify(findChild(p, "source_all").primary)
