@@ -1,5 +1,9 @@
 #include "es/srv/app/db_lock.hpp"
 
+#include "es/common/diag.hpp"
+
+#include <string>
+
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -83,11 +87,28 @@ DbLock*& DbLock::current() noexcept {
     return held;
 }
 
-DbLock::DbLock(std::mutex& mu) : lock_(mu), previous_(current()) {
+void DbLock::acquire() {
+    lock_.lock();
+    since_ = std::chrono::steady_clock::now();
+}
+
+void DbLock::release() {
+    const auto held = std::chrono::steady_clock::now() - since_;
+    lock_.unlock();
+    if (held > std::chrono::seconds(1) && common::diag::on()) {
+        common::diag::line(
+            std::string("baza zajęta przez ") + (job_thread() ? "zadanie w tle" : "żądanie") + ": " +
+            std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(held).count()) + " ms");
+    }
+}
+
+DbLock::DbLock(std::mutex& mu) : lock_(mu, std::defer_lock), previous_(current()) {
+    acquire();
     current() = this;
 }
 
 DbLock::~DbLock() {
+    release();
     current() = previous_;
 }
 

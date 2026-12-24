@@ -51,8 +51,8 @@ public:
     // Paczka bez wyniku wraca w następnym przebiegu; false = trzecia awaria z rzędu, kończyć.
     [[nodiscard]] bool skip();
 
-    [[nodiscard]] std::size_t position() const noexcept { return at_; }
-    [[nodiscard]] std::size_t total() const noexcept { return queue_.size(); }
+    [[nodiscard]] std::size_t position() const noexcept { return ready_ + at_; }
+    [[nodiscard]] std::size_t total() const noexcept { return ready_ + queue_.size(); }
 
 private:
     [[nodiscard]] ClientResult<void> pull();
@@ -64,6 +64,7 @@ private:
     std::function<std::int64_t()> now_;
     std::vector<SeriesGame> queue_;
     std::size_t at_ = 0;
+    std::size_t ready_ = 0;  // już sprawdzone, liczą się do postępu
     std::size_t failures_ = 0;
     SeriesParents parents_;  // wspólne serie nadrzędne, także z poprzednich paczek i z serwera
 };

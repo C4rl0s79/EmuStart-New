@@ -290,7 +290,9 @@ FocusScope {
             clip: true
             model: page.art
             keyNavigationEnabled: false
-            highlightMoveDuration: 120
+            highlightFollowsCurrentItem: false
+            onCurrentIndexChanged: gridWheel.follow()
+            SmoothWheel { id: gridWheel; target: grid }
             readonly property real ratio: page.art.kind === "cover" ? 1.5 : page.art.kind === "hero" ? 0.33 : 0.5
             readonly property real wanted: (page.art.kind === "cover" ? 190 : 380) * page.tile * Math.max(1, page.u)
             readonly property int columns: Math.max(1, Math.floor(width / wanted))

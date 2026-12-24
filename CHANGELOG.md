@@ -15,6 +15,10 @@ Zgłoszenie użytkownika (2026-12-24): zaznaczenie wychodzi poza ekran, a lista 
 - Pozostałe listy (menu, ustawienia, wybór grafik) sprawdza ten sam test z przytrzymanym klawiszem.
 - Odstęp między ostatnią platformą a „Ustawienia (F10)”.
 - Z pomiarów 7-18: każdy zapis do serwera czekał ok. 45 ms na potwierdzenie pakietu; `no_delay` na połączeniach klienta i serwera.
+- Licznik szukania grafik i serii obejmuje gry już sprawdzone (liczył od zera po każdym starcie klienta).
+- Nieudany zapis wyborów na serwer nie przerywa szukania na godzinę: wynik jest w bazie klienta i idzie z następnym.
+- Serwer: suma SHA-256 pobranej paczki emulatora bez blokady bazy (244 MB = 21 s bez odpowiedzi dla klientów).
+- Diagnostyka: wpis, gdy ktoś trzyma bazę ponad sekundę. Przyczyna postoju z 10:52 jeszcze nieustalona.
 
 ### Plan: 7-19 — postęp startu serwera w oknie
 

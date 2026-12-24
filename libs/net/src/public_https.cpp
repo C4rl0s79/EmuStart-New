@@ -346,6 +346,10 @@ NetResult<http::response<Body>> hop(Shared& s, const PublicHttpsOptions& o, cons
                                       "połączenie z " + url.host + ": " + es::common::error_text(cec));
                         co_return;
                     }
+                    boost::system::error_code
+                        nec;  // 7-20: bez tego każdy zapis czekał ok. 45 ms na potwierdzenie pakietu
+                    (void)beast::get_lowest_layer(stream).socket().set_option(asio::ip::tcp::no_delay(true),
+                                                                              nec);
                     auto [hec] = co_await stream.async_handshake(ssl::stream_base::client, kTuple);
                     if (hec) {
                         result = hec == beast::error::timeout

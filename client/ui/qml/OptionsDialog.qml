@@ -92,13 +92,7 @@ FocusScope {
     }
     // Fokus zawsze w widoku listy.
     function reveal(item) {
-        flickWheel.stop()
-        var p = item.mapToItem(sectionsColumn, 0, 0)
-        var margin = dialog.size * 0.5
-        if (p.y - margin < flick.contentY)
-            flick.contentY = Math.max(0, p.y - margin)
-        else if (p.y + item.height + margin > flick.contentY + flick.height)
-            flick.contentY = Math.min(flick.contentHeight - flick.height, p.y + item.height + margin - flick.height)
+        flickWheel.reveal(item, dialog.size * 0.5)
     }
 
     Keys.onPressed: (event) => {

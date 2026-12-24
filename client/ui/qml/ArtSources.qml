@@ -46,7 +46,16 @@ FocusScope {
     Rectangle { anchors.fill: parent; color: Theme.background }
     MouseArea { anchors.fill: parent }
 
+    Connections {  // pole z fokusem w widoku, razem z opisem serwisu nad nim
+        target: page.Window.window
+        function onActiveFocusItemChanged() {
+            var item = Input.focused(page.focusables())
+            if (item) wheel.reveal(item, page.size * 6)
+        }
+    }
     Flickable {
+        id: flick
+        SmoothWheel { id: wheel; target: flick }
         anchors.fill: parent
         anchors.margins: AppState.tv ? parent.height * 0.05 : 40
         contentHeight: content.implicitHeight

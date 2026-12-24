@@ -13,7 +13,9 @@ ListView {
     clip: true
     boundsBehavior: Flickable.StopAtBounds
     keyNavigationEnabled: false
-    highlightMoveDuration: 120
+    highlightFollowsCurrentItem: false
+    onCurrentIndexChanged: wheel.follow()
+    SmoothWheel { id: wheel; target: list }
     spacing: size * 0.15
     delegate: Column {
         id: entry

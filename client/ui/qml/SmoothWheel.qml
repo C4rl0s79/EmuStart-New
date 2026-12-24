@@ -19,6 +19,23 @@ WheelHandler {
             handler.destY = handler.target.contentY
     }
 
+    // Zaznaczony wiersz zawsze w widoku, od razu: animacja Qt nie nadąża za przytrzymanym klawiszem (7-20).
+    function follow() {
+        handler.stop()
+        if (handler.target.currentIndex >= 0)
+            handler.target.positionViewAtIndex(handler.target.currentIndex, ListView.Contain)
+    }
+    // To samo dla elementu z fokusem w zwykłym Flickable.
+    function reveal(item, margin) {
+        handler.stop()
+        var view = handler.target
+        var y = item.mapToItem(view.contentItem, 0, 0).y
+        if (y - margin < view.contentY)
+            view.contentY = Math.max(0, y - margin)
+        else if (y + item.height + margin > view.contentY + view.height)
+            view.contentY = Math.max(0, Math.min(view.contentHeight - view.height, y + item.height + margin - view.height))
+    }
+
     readonly property NumberAnimation _anim: NumberAnimation {
         id: anim
         target: handler.target
