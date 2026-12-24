@@ -5,6 +5,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-43 — serwis bez danego rodzaju grafik jest pomijany od razu
+
+Uwaga użytkownika 2026-12-24. IGDB nie ma logo, Libretro ma same okładki, a animacje mają tylko SteamGridDB i iiDB. Program
+wysyłał takie zapytanie do kolejki serwisu i dostawał pustą listę, a przy IGDB kosztowało to 0,3 s z limitu.
+
+- Każdy serwis podaje, jakie rodzaje ma i czy ma animacje. Automat i okno grafik nie pytają o resztę ani nie rozpoznają gry
+  w serwisie, który nie ma niczego z brakujących rodzajów.
+- Okno: na zakładce serwisu bez danego rodzaju jest zdanie, że serwis go nie ma.
+
+Zakres systemowy: jedna reguła `offers`, używana przez automat (`ArtSync`) i okno (`ArtBrowser`), dla wszystkich serwisów.
+U innych użytkowników: tak samo.
+
 ### Plan: 8-8 — seria bez logo jednej ze swoich części
 
 Zgłoszenie użytkownika 2026-12-24: kafelki serii dalej pokazują logo jednej części. Pomiar na 2102 seriach: 141 brało logo gry,

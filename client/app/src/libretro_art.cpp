@@ -265,6 +265,7 @@ ArtProviderClient libretro_art(const ArtSend& send, std::filesystem::path lists)
     const auto all = std::make_shared<Lists>(send, std::move(lists));
     ArtProviderClient out;
     out.provider = api::ArtProvider::libretro;
+    out.kinds = {api::MediaKind::cover};
     out.identify = [all](const ArtGame& game) -> std::expected<std::optional<std::string>, ArtFail> {
         const std::string_view repo = libretro_repo(game.system);
         const std::string key = title_key(game.title);

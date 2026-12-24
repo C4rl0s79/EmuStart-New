@@ -134,7 +134,8 @@ private:
     };
     template <class Work, class Done>
     void run(QThreadPool& pool, const std::shared_ptr<std::atomic<int>>& current, Work work, Done done);
-    [[nodiscard]] std::vector<const cli::app::ArtProviderClient*> active() const;
+    // Serwisy na liście; bez `any` tylko te, które mają pokazywany rodzaj.
+    [[nodiscard]] std::vector<const cli::app::ArtProviderClient*> active(bool any = false) const;
     [[nodiscard]] const cli::app::ArtProviderClient& client(api::ArtProvider provider) const;
     [[nodiscard]] Feed& feed(api::ArtProvider provider);
     void start(api::ArtProvider provider);  // rozpoznaje grę w serwisie i bierze pierwszą stronę

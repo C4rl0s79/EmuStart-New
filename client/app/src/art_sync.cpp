@@ -525,6 +525,10 @@ ClientResult<bool> ArtSync::ask(Job& job) {
         const bool wait = now < free_at_[job.provider] || full(job.provider);
         if (job.id) {
             if (job.kind < job.missing.size()) {
+                if (!p->offers(job.missing[job.kind])) {
+                    ++job.kind;
+                    continue;
+                }
                 if (wait) {
                     return true;
                 }
@@ -542,6 +546,10 @@ ClientResult<bool> ArtSync::ask(Job& job) {
         }
         if (job.missing.empty()) {
             return false;
+        }
+        if (std::ranges::none_of(job.missing, [&](MediaKind k) { return p->offers(k); })) {
+            next_provider();
+            continue;
         }
         if (p->extra && !job.extra) {
             job.extra = true;

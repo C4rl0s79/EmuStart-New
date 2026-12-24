@@ -373,6 +373,7 @@ ArtProviderClient igdb_art(const IgdbQuery& query) {
     ArtProviderClient out;
     out.provider = api::ArtProvider::igdb;
     out.interval = kInterval;
+    out.kinds = {api::MediaKind::cover, api::MediaKind::hero};
     out.search = [query](const ArtGame& game) -> std::expected<std::vector<ArtCandidate>, ArtFail> {
         const auto rows = query("games", concat({"search \"", phrase(game.title),
                                                  "\"; fields id,name,first_release_date; limit 20;"}));

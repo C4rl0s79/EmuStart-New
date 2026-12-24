@@ -65,6 +65,7 @@ es::ui::ArtBrowser::Backend fake_art(const std::filesystem::path& dir) {
     es::ui::ArtBrowser::Backend b;
     b.dir = dir;
     app::ArtProviderClient p;
+    p.animated = true;
     p.identify = [](const app::ArtGame& g) -> std::expected<std::optional<std::string>, app::ArtFail> {
         return g.title == "Nieznana" ? std::nullopt : std::optional<std::string>("1");
     };
@@ -90,7 +91,9 @@ es::ui::ArtBrowser::Backend fake_art(const std::filesystem::path& dir) {
         return page;
     };
     b.providers.push_back(p);
-    p.provider = es::api::ArtProvider::igdb;  // drugi serwis: jedna strona, inne numery
+    p.provider = es::api::ArtProvider::igdb;  // drugi serwis: jedna strona, inne numery, bez logo i animacji
+    p.animated = false;
+    p.kinds = {es::api::MediaKind::cover, es::api::MediaKind::hero};
     p.identify = [](const app::ArtGame&) -> std::expected<std::optional<std::string>, app::ArtFail> {
         return "9";
     };

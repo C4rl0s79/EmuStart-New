@@ -444,6 +444,7 @@ std::expected<std::optional<std::string>, ArtFail> identify_game(const ArtProvid
 ArtProviderClient steamgriddb(const storage::SecretValue& key, const ArtSend& send) {
     ArtProviderClient out;
     out.provider = api::ArtProvider::steamgriddb;
+    out.animated = true;
     out.search = [key, send](const ArtGame& game) -> std::expected<std::vector<ArtCandidate>, ArtFail> {
         std::string term = game.title;
         if (const auto tag = term.find_first_of("(["); tag != std::string::npos && tag > 0) {
