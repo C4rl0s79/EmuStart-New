@@ -12,8 +12,13 @@ szuka od nowa po tytule i pokazuje pierwszą z listy, często obcą. Lista tytu�
 
 - Wskazanie tytułu z listy albo wybór grafiki po szukaniu zapamiętuje grę w tym serwisie (baza klienta, migracja 11).
 - Korzystają z tego: okno grafik, automatyczne szukanie brakujących i animowane tła.
-- Okno pokazuje wszystkie tytuły z odpowiedzi serwisu (najwyżej 24) i nie chowa ich po wyborze. Pod nimi podpowiedź, że
-  dokładniejszy tytuł daje inne wyniki: SteamGridDB podaje najwyżej ok. 10 na hasło.
+- Wybór tytułu jak w PyLinksWeb (`web/app.js`: `loadSuggest`, `pickSuggest`): pisanie pokazuje pod polem listę tytułów
+  z rokiem, a grafiki wczytują się dopiero po wskazaniu tytułu. Dotąd pisanie od razu wczytywało grafiki pierwszego.
+  Enter w polu wczytuje najbliższy tytuł. Powrót do pola pokazuje listę znowu.
+- Lista ma wszystkie tytuły z odpowiedzi serwisu (najwyżej 24). SteamGridDB podaje ok. 10 na hasło, więc pod listą jest
+  podpowiedź, żeby wpisać dokładniejszy tytuł.
+- Pozostałe różnice względem PyLinksWeb, poza tą zmianą: własna grafika z adresu lub pliku, adres sklepu Steam zamiast
+  tytułu, podgląd obecnie używanych grafik w oknie, pamiętana wielkość miniatur, wyniki serwisów na jednej liście.
 - Bez zmian: grafiki już wybrane. Zapamiętana gra nie przechodzi na inne urządzenia konta.
 
 Zakres systemowy: jedna tabela dla wszystkich gier i serwisów; wszystkie trzy miejsca, które szukają gry po tytule.
