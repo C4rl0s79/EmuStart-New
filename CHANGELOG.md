@@ -39,6 +39,12 @@ ani modeli sprzętu z jednej instalacji. Zostały założenia w wartościach dom
   Naprawa po drodze: „WZNÓW INSTALACJĘ” zachowuje języki i DLC wybrane na początku (dotąd wracał wybór domyślny).
   Skutek uboczny: zmiana języków albo kolejności regionów zmienia domyślną wersję także gier już zainstalowanych, bez wyboru na koncie.
 - (2) Pierwsze uruchomienie serwera: wybór adresu sieciowego i portu w panelu. Dziś nasłuch `127.0.0.1:8443`, zmiana tylko w pliku.
+  Ustalenia do (2), 2026-12-24: panel, Ustawienia: adres wybierany z adresów tego komputera, port wpisywany. Zmienia tylko pierwszy
+  nasłuch prywatny i dopisuje adres do `hosts`; reszta pliku bez zmian. Nasłuch publiczny dalej wyłącznie w pliku (ADR 0007, T-62).
+  Serwer przełącza się od razu; gdy nowy adres nie działa, wraca stary nasłuch i stary plik (dziś nieudane przeładowanie zostawia serwer
+  bez nasłuchu, więc ta sama naprawa obejmuje PRZEŁADUJ KONFIGURACJĘ). Urządzenia zarejestrowane wcześniej znają tylko stary adres:
+  panel mówi o tym i prosi o drugie naciśnięcie. Gdy serwer słucha tylko na `127.0.0.1`, panel pokazuje to przy kodach rejestracji.
+  Nie obejmuje: reguły zapory Windows i przekierowania portu na routerze (6b-16).
 - (3) Pady: plan 6b-22; do tego podpowiedzi z nazwami przycisków podłączonego pada (Xbox, PlayStation, Nintendo).
 - (4) Interfejs w innych językach: osobna decyzja, bo obejmuje wszystkie teksty klienta i panelu.
 - Test: czysty komputer bez danych, Windows w innym języku i kraju, pad inny niż XInput.
