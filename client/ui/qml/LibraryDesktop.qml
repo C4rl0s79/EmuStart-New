@@ -303,6 +303,7 @@ FocusScope {
             required property string title
             required property string system
             required property string cover
+            required property string gameId
             width: GridView.view.cellWidth
             height: GridView.view.cellHeight
             CoverTile {
@@ -311,6 +312,8 @@ FocusScope {
                 title: parent.title
                 system: parent.system
                 cover: parent.cover
+                gameId: parent.gameId
+                still: grid.moving || parent.y + parent.height <= grid.contentY || parent.y >= grid.contentY + grid.height
                 textSize: 17
                 focused: parent.GridView.isCurrentItem && grid.activeFocus
             }

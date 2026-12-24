@@ -44,6 +44,7 @@ using LibraryItems = std::shared_ptr<const std::vector<api::LibraryItem>>;
 struct LibraryArt {
     std::map<std::string, std::string> hero;
     std::map<std::string, std::string> logo;
+    std::vector<cli::app::ArtSync::Own> own;  // dla animacji
 };
 using LibraryArtPtr = std::shared_ptr<const LibraryArt>;
 using LibraryGroupsPtr = std::shared_ptr<const LibraryGroups>;

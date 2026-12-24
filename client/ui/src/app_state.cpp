@@ -87,6 +87,11 @@ void AppState::setNotice(const QString& notice) {
     }
 }
 
+void AppState::updateMotion() {
+    motion_.setActive(QGuiApplication::applicationState() == Qt::ApplicationActive &&
+                      !(job_active_ && job_title_ == QStringLiteral("Gra uruchomiona")));
+}
+
 void AppState::setPhase(const QString& phase) {
     if (phase != phase_) {
         phase_ = phase;
@@ -172,8 +177,10 @@ void AppState::startCore(const std::filesystem::path& root) {
             emit enrollErrorChanged();
         }
     });
-    connect(core_, &ClientCore::artLoaded, this,
-            [this](const LibraryArtPtr& art) { library_.setArt(art->hero, art->logo); });
+    connect(core_, &ClientCore::artLoaded, this, [this](const LibraryArtPtr& art) {
+        library_.setArt(art->hero, art->logo);
+        motion_.setChoices(art->own);
+    });
     connect(core_, &ClientCore::groupsLoaded, this,
             [this](const LibraryGroupsPtr& groups) { setGroups(groups); });
     connect(core_, &ClientCore::logosLoaded, this,
@@ -209,6 +216,18 @@ void AppState::startCore(const std::filesystem::path& root) {
         std::filesystem::remove_all(root / "data" / "images" / "podglad", ec);  // poprzednie uruchomienie
     }
     art_.setBackend([root] { return ArtBrowser::program(root); });
+    const auto motion = [this, root] {
+        motion_.setBackend([root] {
+            auto b = ArtBrowser::program(root);
+            b.dir = root / "data" / "images" / "ruch";
+            return b;
+        });
+    };
+    motion();
+    connect(core_, &ClientCore::artSourcesLoaded, this, motion);  // nowy albo usunięty klucz
+    connect(this, &AppState::phaseChanged, &motion_, &ArtMotion::retry);
+    connect(this, &AppState::jobChanged, this, &AppState::updateMotion);
+    connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, &AppState::updateMotion);
     worker_.start();
     const QString r = QString::fromStdWString(root.wstring());
     post([c = core_, r] { c->start(r); });
@@ -350,6 +369,7 @@ void AppState::setSettings(const QVariantMap& settings) {
     const std::uint32_t flags = hidden_flags(settings_);
     library_.setSort(settings_.value(QStringLiteral("sort")).toString());
     library_.setShow(settings_.value(QStringLiteral("show")).toString());
+    motion_.setOn(settings_.value(QStringLiteral("animations")).toString() != QStringLiteral("0"));
     if (hidden != before || flags != flags_before) {
         library_.setHidden(hidden);
         library_.setHiddenFlags(flags);
@@ -471,6 +491,7 @@ void AppState::setSetting(const QString& key, const QString& value) {
             {QStringLiteral("updates.check_interval"), QStringLiteral("interval")},
             {QStringLiteral("updates.apply_policy"), QStringLiteral("policy")},
             {QStringLiteral("tv.logo_size"), QStringLiteral("logoSize")},
+            {QStringLiteral("look.animations"), QStringLiteral("animations")},
             {QStringLiteral("library.show"), QStringLiteral("show")},
             {QStringLiteral("library.hidden"), QStringLiteral("hidden")},
             {QStringLiteral("library.hide"), QStringLiteral("hide")},

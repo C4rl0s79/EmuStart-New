@@ -4,6 +4,7 @@
 
 #include <QBuffer>
 #include <QCryptographicHash>
+#include <QDir>
 #include <QFile>
 #include <QImage>
 #include <QQmlContext>
@@ -134,6 +135,35 @@ es::ui::ArtBrowser::Backend fake_art(const std::filesystem::path& dir) {
 class Setup : public QObject {
     Q_OBJECT
 public:
+    // 7-12: animacje z dostawcy bez sieci. Wybrane okładki gog:1 i gog:2; `ownHero` = ręczne tło statyczne
+    // gog:1.
+    Q_INVOKABLE void motion(bool on, bool ownHero = false) {
+        using es::api::ArtProvider;
+        using es::api::MediaKind;
+        auto* m = es::ui::AppState::instance()->motion();
+        m->setLimit(std::uintmax_t{2} << 30U);
+        if (!on) {
+            m->setChoices({});
+            m->setBackend({});
+            return;
+        }
+        std::vector<es::cli::app::ArtSync::Own> own{
+            {"gog:1", MediaKind::cover, ArtProvider::steamgriddb, "1/1.png", true},
+            {"gog:2", MediaKind::cover, ArtProvider::steamgriddb, "1/2.png", true}};
+        if (ownHero) {
+            own.push_back({"gog:1", MediaKind::hero, ArtProvider::steamgriddb, "1/3.png", false});
+        }
+        m->setBackend(
+            [this] { return fake_art(std::filesystem::path(art_dir_.path().toStdWString()) / "ruch"); });
+        m->setChoices(own);
+    }
+    Q_INVOKABLE void motionActive(bool active) { es::ui::AppState::instance()->motion()->setActive(active); }
+    // Limit dysku 1 bajt: po przygotowaniu zostaje tylko najnowszy plik.
+    Q_INVOKABLE void motionLimit() { es::ui::AppState::instance()->motion()->setLimit(1); }
+    Q_INVOKABLE int motionFiles() const {
+        return static_cast<int>(
+            QDir(art_dir_.path() + QStringLiteral("/ruch")).entryList({QStringLiteral("*.webp")}).size());
+    }
     // Biblioteka jak bez serwera (tylko SNES) albo znowu pełna.
     Q_INVOKABLE void showLibrary(bool full) {
         auto games = sample_library();

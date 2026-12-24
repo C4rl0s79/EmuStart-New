@@ -5,7 +5,10 @@ Item {
     id: back
 
     property string picture: ""
-    readonly property bool own: picture !== "" && image.status !== Image.Error
+    property alias gameId: image.gameId
+    property alias title: image.title
+    property alias year: image.year
+    readonly property bool own: image.ready || (picture !== "" && image.status !== Image.Error)
     function shade(a) { return Qt.rgba(Theme.background.r, Theme.background.g, Theme.background.b, a) }
 
     Image {
@@ -22,7 +25,7 @@ Item {
         objectName: "backdropPicture"
         anchors.fill: parent
         source: back.picture
-        opacity: status === Image.Ready ? 1 : 0
+        opacity: ready ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: 250 } }
     }
     Rectangle {

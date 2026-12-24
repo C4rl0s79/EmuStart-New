@@ -112,20 +112,25 @@ FocusScope {
     }
     Backdrop {  // gra bez własnego tła albo z plikiem, którego nie da się wczytać
         anchors.fill: parent
-        visible: page.heroUrl === "" || heroCur.status === Image.Error
+        visible: !heroCur.ready && (page.heroUrl === "" || heroCur.status === Image.Error)
     }
     HeroImage {
         id: heroPrev
         anchors.fill: parent
-        visible: page.heroUrl !== ""
+        visible: page.heroUrl !== "" || heroCur.ready
         opacity: 1 - heroCur.opacity  // wyższe poprzednie tło nie wystaje spod nowego
     }
     HeroImage {
         id: heroCur
         objectName: "hero"
         anchors.fill: parent
+        gameId: page.settled && !page.settled.group ? page.settled.gameId : ""
+        title: page.settled ? page.settled.title : ""
+        year: page.settled && page.settled.year ? page.settled.year : 0
+        still: page.scrolling
         opacity: 0
         onStatusChanged: if (status === Image.Ready) heroFade.restart()
+        onReadyChanged: if (ready) heroFade.restart()
         NumberAnimation on opacity { id: heroFade; running: false; to: 1; duration: 250 }
     }
     // Przyciemnienie ku dołowi: tytuł, okładki i podpowiedzi czytelne na każdym tle.
@@ -159,13 +164,25 @@ FocusScope {
             width: parent.width * 0.26 * factor
             height: parent.height * 0.2 * factor
             source: page.settled && page.settled.logo ? page.settled.logo : ""
-            visible: status === Image.Ready
+            visible: status === Image.Ready && !logoMotion.ready
             fillMode: Image.PreserveAspectFit
             horizontalAlignment: Image.AlignLeft
             verticalAlignment: Image.AlignTop
             asynchronous: true
             sourceSize.width: Math.ceil(width)
             sourceSize.height: Math.ceil(height)
+        }
+
+        MotionImage {
+            id: logoMotion
+            objectName: "logoMotion"
+            anchors.fill: logo
+            kind: "logo"
+            gameId: heroCur.gameId
+            title: heroCur.title
+            still: page.scrolling
+            horizontalAlignment: Image.AlignLeft
+            verticalAlignment: Image.AlignTop
         }
 
         Text {
@@ -202,6 +219,7 @@ FocusScope {
                 required property string title
                 required property string system
                 required property string cover
+                required property string gameId
                 height: flow.height
                 coverHeight: flow.height * 0.68
                 width: coverHeight * 0.75
@@ -213,6 +231,8 @@ FocusScope {
                     title: slot.title
                     system: slot.system
                     cover: slot.cover
+                    gameId: slot.gameId
+                    still: flow.moving
                     textSize: 30 * page.u
                     focused: slot.PathView.isCurrentItem && flow.activeFocus
                 }

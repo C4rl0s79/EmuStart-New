@@ -338,6 +338,7 @@ void ClientCore::publishSettings() {
     m.insert(QStringLiteral("interval"), get("updates.check_interval", "daily"));
     m.insert(QStringLiteral("policy"), get("updates.apply_policy", "ask"));
     m.insert(QStringLiteral("logoSize"), get("tv.logo_size", "medium"));
+    m.insert(QStringLiteral("animations"), get("look.animations", "1"));
     m.insert(QStringLiteral("show"), get("library.show", "all"));
     m.insert(QStringLiteral("hidden"), get("library.hidden", ""));
     m.insert(QStringLiteral("hide"), get("library.hide", "beta,demo,program,pirate,bad_dump"));
@@ -519,20 +520,26 @@ void ClientCore::chooseArt(const QString& gameId, const QString& kind, bool anim
     art_chosen_ = true;
     publishLibrary(true);
     restartArt();
+    const auto own = app::ArtSync::own(*db_);
+    const bool moves = own && std::ranges::any_of(*own, [&](const app::ArtSync::Own& o) {
+                           return o.animated && o.kind == *k && o.target == utf8(gameId);
+                       });
     emit jobFinished(
-        true, animated && !ref.isEmpty()
-                  ? QStringLiteral("Wybór zapisany. Animacja odtwarza się na razie tylko w oknie grafik.")
-                  : QString());
+        true, ref.isEmpty() || !moves ? QString()
+              : animated ? QStringLiteral("Wybór zapisany. Animacja zagra w bibliotece, gdy się przygotuje.")
+                         : QStringLiteral("Wybór zapisany. Dalej gra wybrana animacja: usuniesz ją przy "
+                                          "filtrze „Animowane” przyciskiem „Przywróć domyślną”."));
 }
 
 void ClientCore::setSetting(const QString& key, const QString& value) {
-    static const std::array<std::pair<const char*, std::array<const char*, 3>>, 7> kAllowed{{
+    static const std::array<std::pair<const char*, std::array<const char*, 3>>, 8> kAllowed{{
         {"profile", {"desktop", "tv", "desktop"}},
         {"updates.check_interval", {"daily", "weekly", "daily"}},
         {"updates.apply_policy", {"ask", "auto", "ask"}},
         // shortcut: wybór rozmiaru logo tylko do oceny przez użytkownika (5c-21); po wyborze zostaje jeden
         // rozmiar.
         {"tv.logo_size", {"small", "medium", "large"}},
+        {"look.animations", {"0", "1", "0"}},
         {"library.show", {"all", "installed", "missing"}},
         {"library.sort", {"title", "new", "old"}},
         {"achievements.hardcore", {"0", "1", "0"}},
@@ -658,6 +665,9 @@ void ClientCore::publishLibrary(bool force) {
     auto art = std::make_shared<LibraryArt>();
     art->hero = pictures(api::MediaKind::hero);
     art->logo = pictures(api::MediaKind::logo);
+    if (auto own = app::ArtSync::own(*db_)) {
+        art->own = std::move(*own);
+    }
     emit artLoaded(art);
     queueLogos(*items);
     const bool changed = published_rev_ != *rev;

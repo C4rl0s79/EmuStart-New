@@ -52,8 +52,15 @@ Item {
             keyClick(Qt.Key_Down)
             keyClick(Qt.Key_Right)                // bez rdzenia brak wartości = „Małe”
             compare(AppState.settings.logoSize, "medium")
+            keyClick(Qt.Key_Down)
+            compare(page.option.key, "look.animations")
+            keyClick(Qt.Key_Right)
+            compare(AppState.settings.animations, "0")
+            verify(!AppState.motion.on)
+            keyClick(Qt.Key_Left)
+            verify(AppState.motion.on)
             keyClick(Qt.Key_Down)                 // koniec listy: bez wyjścia poza nią
-            compare(page.option.key, "tv.logo_size")
+            compare(page.option.key, "look.animations")
 
             keyClick(Qt.Key_PageDown)             // RB: następny dział, fokus zostaje w opcjach
             verify(page.inRows)

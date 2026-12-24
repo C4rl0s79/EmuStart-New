@@ -7,6 +7,11 @@ Item {
 
     property real size: 15
     property bool wrap: false  // wąskie miejsce: tekst postępu w kilku liniach, żeby czas do końca nie był ucięty
+    // Przygotowanie animacji dłuższe niż chwila; samo szukanie przy przeglądaniu listy nie miga komunikatem.
+    readonly property bool preparing: AppState.motion.preparing > 0
+    property bool animating: false
+    onPreparingChanged: { animating = false; if (preparing) motionLong.restart(); else motionLong.stop() }
+    Timer { id: motionLong; interval: 2000; onTriggered: bar.animating = true }
     implicitHeight: label.implicitHeight + (AppState.jobActive ? track.height + 6 : 0)
 
     function amount() {
@@ -37,7 +42,8 @@ Item {
         maximumLineCount: 3
         text: AppState.jobActive
               ? AppState.jobTitle + (AppState.jobTotal > 0 ? ": " + bar.amount() + bar.etaText(AppState.jobEta) : "…")
-              : (AppState.jobMessage.length > 0 ? AppState.jobMessage : "Zadania: brak aktywnych  ·  Gier: " + AppState.library.count)
+              : (AppState.jobMessage.length > 0 ? AppState.jobMessage
+                 : bar.animating ? "Przygotowuję animacje: " + AppState.motion.preparing + "…" : "Zadania: brak aktywnych  ·  Gier: " + AppState.library.count)
         color: !AppState.jobActive && AppState.jobMessage.length > 0 ? Theme.text : Theme.textMuted
         font.family: Theme.bodyFont
         font.pixelSize: bar.size
