@@ -30,6 +30,7 @@ struct EmuKeys {
     std::string screenshot;
     std::string record;
     std::string fast_forward;
+    bool native_home = false;        // Home pada XInput emulator obsługuje sam
     bool retroarch = false;          // tylko Home, poleceniem do RetroArcha
     bool hold_fast_forward = false;  // przyspieszenie działa, dopóki klawisz jest wciśnięty
 };

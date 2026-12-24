@@ -39,7 +39,7 @@ constexpr std::array<EmuArgEntry, 19> kEmuArgs{{
     {"cemu", "-f -g"},
     {"ares", "--fullscreen"},
     {"mgba", "-f"},
-    {"ppsspp", "--fullscreen --escape-exit"},
+    {"ppsspp", "--fullscreen --pause-menu-exit"},
     {"azahar", "-f"},
     {"snes9x", "-fullscreen"},
     {"ryujinx", "--fullscreen"},

@@ -740,6 +740,65 @@ TestCase {
         AppState.setJobFinished(true, "")
     }
 
+    // 8-5: zaznaczenie z listy zostaje po wyjściu z ustawień, nie tylko po otwarciu gry.
+    function throughSettings() {
+        key(Qt.Key_F10)
+        tryVerify(function () { return win.settingsOpen })
+        key(Qt.Key_Escape)
+        tryVerify(function () { return !win.settingsOpen && screen().item !== null })
+        return screen().item
+    }
+
+    function test_tv_selection_survives_settings() {
+        Samples.showGroups(true)
+        AppState.tv = true
+        tryVerify(function () { return screen().item.flow !== undefined })
+        screen().item.jumpTo(40)
+        compare(throughSettings().flow.currentIndex, 40)
+        key(Qt.Key_Right)
+        compare(throughSettings().flow.currentIndex, 41)
+        key(Qt.Key_PageDown)  // serie: kafelek nie ma identyfikatora gry
+        key(Qt.Key_Right)
+        compare(screen().item.current.title, "Kraina")
+        compare(throughSettings().current.title, "Kraina")
+        key(Qt.Key_Return)
+        key(Qt.Key_Right)
+        compare(throughSettings().current.title, "Saga Morza")
+        compare(AppState.library.crumbs, "Kraina")
+        Samples.showGroups(false)
+    }
+
+    function test_tv_platform_selection_survives_settings() {
+        AppState.tv = true
+        tryVerify(function () { return screen().item.flow !== undefined })
+        key(Qt.Key_Escape)
+        tryVerify(function () { return screen().item.systems !== undefined })
+        key(Qt.Key_Right)
+        key(Qt.Key_Right)
+        var chosen = screen().item.systems.currentIndex
+        compare(chosen, 2)
+        compare(throughSettings().systems.currentIndex, chosen)
+        Samples.showGroups(true)  // lista platform wczytana od nowa
+        var page = screen().item
+        tryVerify(function () { return page.systems.count === AppState.sources.count })
+        compare(AppState.sources.keyAt(page.systems.currentIndex), AppState.sources.keyAt(chosen + 2))
+        Samples.showGroups(false)
+        win.platformsOpen = false
+    }
+
+    function test_desktop_selection_and_search_survive_settings() {
+        var page = screen().item
+        page.searchField.text = "Gra"
+        page.grid.forceActiveFocus()
+        page.show(30)
+        page = throughSettings()
+        compare(page.searchField.text, "Gra")
+        compare(page.grid.currentIndex, 30)
+        AppState.tv = true  // ta sama gra po zmianie widoku
+        tryVerify(function () { return screen().item.flow !== undefined })
+        compare(screen().item.flow.currentIndex, 30)
+    }
+
     function test_tv_text_scales_with_screen_height() {
         AppState.tv = true
         tryVerify(function () { return screen().item.flow !== undefined })

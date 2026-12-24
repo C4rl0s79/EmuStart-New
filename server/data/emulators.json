@@ -52,7 +52,7 @@
       "asset_regex": "PPSSPP-v.*-Windows-x64\\.zip$",
       "update_policy": "auto",
       "savestate": {"kind": "manual"},
-      "args": "--fullscreen --escape-exit",
+      "args": "--fullscreen --pause-menu-exit",
       "portable": "",
       "keep": ["memstick/*"]
     },
