@@ -11,6 +11,7 @@
 #include <boost/asio/co_spawn.hpp>
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/post.hpp>
 #include <boost/asio/ssl.hpp>
 #include <boost/asio/use_awaitable.hpp>
 #include <boost/beast/core/file_base.hpp>
@@ -34,6 +35,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cctype>
 #include <charconv>
 #include <condition_variable>
@@ -42,6 +44,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string_view>
 #include <thread>
 #include <tuple>
@@ -251,6 +254,8 @@ struct PublicHttpsClient::Shared {
     std::condition_variable cv;
     std::size_t active = 0;
     std::map<std::string, Clock::time_point> next_start;
+    std::atomic<bool> stopping{false};
+    std::set<PooledConn*> running;  // pod `mu`: połączenia, które `cancel` ma zamknąć
 
     // `keep_alive`: wolne połączenia host:port jednej grupy (`connection_group`); inna grupa czyści pulę.
     std::mutex pool_mu;
@@ -289,6 +294,37 @@ public:
 
 private:
     std::function<void()> release_;
+};
+
+std::unexpected<NetError> canceled() {
+    return fail(NetErrc::unreachable, "przerwane: program się zamyka");
+}
+
+// Połączenie widoczne dla `cancel` na czas żądania.
+template <class Shared>
+class Running {
+public:
+    Running(Shared& s, PooledConn* conn) : shared_(s), conn_(conn) {
+        const std::lock_guard lock(s.mu);
+        started_ = !s.stopping;
+        if (started_) {
+            s.running.insert(conn);
+        }
+    }
+    Running(const Running&) = delete;
+    Running& operator=(const Running&) = delete;
+    Running(Running&&) = delete;
+    Running& operator=(Running&&) = delete;
+    ~Running() {
+        const std::lock_guard lock(shared_.mu);
+        shared_.running.erase(conn_);
+    }
+    [[nodiscard]] bool started() const { return started_; }
+
+private:
+    Shared& shared_;
+    PooledConn* conn_;
+    bool started_ = false;
 };
 
 template <class Body, class Shared, class Prepare>
@@ -389,8 +425,17 @@ NetResult<http::response<Body>> hop(Shared& s, const PublicHttpsOptions& o, cons
                     std::rethrow_exception(e);
                 }
             });
-        conn->ioc.restart();
-        conn->ioc.run();
+        {
+            const Running guard(s, conn.get());
+            if (!guard.started()) {
+                return canceled();
+            }
+            conn->ioc.restart();
+            conn->ioc.run();
+        }
+        if (!result && s.stopping) {
+            return canceled();
+        }
         if (!result && reused && idempotent) {
             conn.reset();  // połączenie z puli zamknięte przez serwer: raz na nowym
             continue;
@@ -427,6 +472,9 @@ NetResult<http::response<Body>> run(Shared& shared, const PublicHttpsOptions& o,
     for (int redirects = 0;; ++redirects) {
         if (!host_allowed(url->host, o.allowed_hosts)) {
             return fail(NetErrc::blocked, "host spoza allowlisty: " + url->host);
+        }
+        if (shared.stopping) {
+            return canceled();
         }
         auto addresses = resolve_checked(o, url->host);
         if (!addresses) {
@@ -497,6 +545,14 @@ void trace(const PublicRequest& request, common::diag::Clock::time_point start, 
 
 PublicHttpsClient::PublicHttpsClient(PublicHttpsOptions options)
     : options_(std::move(options)), shared_(std::make_shared<Shared>(options_)) {}
+
+void PublicHttpsClient::cancel() {
+    const std::lock_guard lock(shared_->mu);
+    shared_->stopping = true;
+    for (PooledConn* conn : shared_->running) {
+        asio::post(conn->ioc, [conn] { beast::get_lowest_layer(conn->stream).close(); });
+    }
+}
 
 NetResult<Response> PublicHttpsClient::send(const PublicRequest& request) {
     const auto start = common::diag::Clock::now();

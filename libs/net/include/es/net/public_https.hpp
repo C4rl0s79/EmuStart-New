@@ -72,6 +72,10 @@ public:
                                                    const std::filesystem::path& file,
                                                    std::uint64_t max_bytes);
 
+    // Zamykanie programu: trwające żądania kończą się błędem od razu, następne nie ruszają. Z dowolnego
+    // wątku.
+    void cancel();
+
 private:
     struct Shared;
     PublicHttpsOptions options_;

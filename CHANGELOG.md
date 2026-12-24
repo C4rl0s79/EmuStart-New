@@ -5,6 +5,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-5b — zamknięcie serwera nie czeka na pobieranie z internetu
+
+Wykryte przez testy na GitHubie: sześć testów serwera przekroczyło minutę. Zamykany serwer czekał, aż skończy się pobieranie listy
+gier z automatów, opisów LaunchBox, emulatorów albo wydań programu, a przy wolnym łączu to wiele minut.
+
+- `PublicHttpsClient::cancel()` przerywa trwające żądania i odrzuca następne. Serwer woła je przy zamykaniu dla `emu_http`.
+- Zadanie przerwane zamykaniem wraca do kolejki bez błędu i bez opóźnienia, rusza przy następnym starcie.
+- Testy serwera nie łączą się z internetem (`ServerOptions::internet`): dotąd każdy start testowego serwera pytał GitHuba i LaunchBox.
+- Bez zmian: pobieranie z GOG idzie małymi paczkami, więc zamykanie czeka najwyżej na jedną.
+
+Zakres systemowy: wszystkie zadania serwera, które pobierają przez `emu_http` (pięć rodzajów).
+U innych użytkowników: najbardziej skorzystają wolne łącza i pierwsze uruchomienie, gdy pobierane są całe listy.
+
 ### Plan: 8-5 — Home w PSP otwiera menu, powrót z menu na tę samą pozycję
 
 Zgłoszenia: w PSP przycisk Home od razu zamyka emulator, także przy przypisywaniu przycisków; po wyjściu z menu (Start)
