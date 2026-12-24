@@ -5,6 +5,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-22 — seria to co najmniej dwie różne gry, platforma na kafelkach
+
+Zgłoszenie użytkownika (2026-12-24): jedna gra wydana na kilku platformach nie jest serią; w widoku serii ma być widać platformę gry.
+Dotyczy całej biblioteki, w kodzie nie ma tytułów ani wyjątków.
+
+- Grupa jest serią, gdy ma co najmniej dwie różne gry (dotąd: dwie pozycje biblioteki). Ta sama gra liczy się raz: ten sam tytuł
+  (bez różnic w zapisie) albo ta sama data premiery ze źródła serii i te same numery w tytule (wydania regionalne pod inną nazwą).
+- Grupa z jedną grą na kilku platformach: jej pozycje stoją poziom wyżej, a na samej górze grupa znika. Gry zostają w swoich systemach.
+- Przy szukaniu liczy się cała seria, nie same trafienia, więc seria nie znika, gdy pasuje tylko jedna jej gra.
+- W seriach i kolekcjach każdy kafelek (pulpit i TV) ma u dołu nazwę platformy, a kafelek grupy liczbę gier.
+- Nie obejmuje: zmiany danych na serwerze i ponownego rozpoznawania; reguła działa przy wyświetlaniu.
+
 ### Plan: 7-21 — wersje emulatorów czekające na zgodę widoczne na górze
 
 Zgłoszenie użytkownika (2026-12-24): log mówi, że nowa wersja rdzenia FBNeo czeka na zatwierdzenie, a panel tego nie pokazuje;
