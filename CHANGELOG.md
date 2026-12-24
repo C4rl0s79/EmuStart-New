@@ -5,6 +5,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-35 — szukanie i pobieranie grafik równolegle
+
+Zgłoszenie użytkownika 2026-12-24: szukanie brakujących grafik skończy się według programu za 32 godziny. Pomiar z 30 minut: 3994
+zapytania jedno po drugim, prawie cały czas to czekanie na odpowiedzi serwisów, własne przerwy to ok. 7 s.
+
+- Do 12 gier szukanych naraz i do 6 plików pobieranych naraz, jednocześnie. Baza zostaje w jednym wątku.
+- Odstępy między zapytaniami do jednego serwisu zostają (100 ms, IGDB 300 ms); odpowiedź „za dużo zapytań” nadal zatrzymuje kolejkę
+  na czas podany przez serwis.
+- Zamknięcie programu i utrata serwera przerywają trwające zapytania.
+- Nie obejmuje: utrzymywania połączeń (osobna zmiana, gdy to nie wystarczy) i rozpoznawania serii.
+
+Zakres systemowy: wspólna kolejka `ArtSync`, więc dotyczy wszystkich serwisów, rodzajów grafik i gier.
+U innych użytkowników: bez ustawień; wolniejsze łącze ogranicza limit czasu jednego zapytania, jak dotąd.
+
 ### Plan: 7-34 — pisanie i szukanie z pada w TV
 
 Zgłoszenie użytkownika 2026-12-24: w trybie TV nie da się wpisać tytułu przy szukaniu.

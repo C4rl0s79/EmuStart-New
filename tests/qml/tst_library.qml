@@ -365,7 +365,7 @@ TestCase {
             var board = findChild(page, "screenKeyboard")
             key(Qt.Key_Down); key(Qt.Key_Return); key(Qt.Key_Up)  // a
             compare(board.text, "a")
-            key(Qt.Key_ZoomOut); key(Qt.Key_Return); key(Qt.Key_F2); key(Qt.Key_F3)
+            key(Qt.Key_Minus); key(Qt.Key_Return); key(Qt.Key_F2); key(Qt.Key_F3)
             compare(board.text, "a ")
             if (Samples.shotDir() !== "") { wait(300); grabImage(win.contentItem).save(Samples.shotDir() + "/tv_klawiatura.png") }
             board.text = "Steam 0"

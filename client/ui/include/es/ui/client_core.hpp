@@ -172,6 +172,7 @@ private:
     void artFailed(const std::string& message);
     [[nodiscard]] bool startArt();
     void artSlice();
+    void stopArt();
     // Serie gier (7-7c) równolegle z grafikami; zapytania paczki idą w osobnym wątku. true = praca trwa.
     [[nodiscard]] bool startSeries();
     void showArtProgress();

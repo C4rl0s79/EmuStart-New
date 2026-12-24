@@ -108,6 +108,16 @@ ClientCore::ClientCore(QObject* parent, std::chrono::milliseconds reconnect)
 
 ClientCore::~ClientCore() {
     stopSeries();
+    stopArt();
+}
+
+// Zapytania w toku wracają od razu z błędem, zamiast trzymać wątek do limitu czasu.
+void ClientCore::stopArt() {
+    if (art_) {
+        art_api_->cancel();
+        art_files_->cancel();
+        art_.reset();
+    }
 }
 
 void ClientCore::start(const QString& root) {
@@ -204,7 +214,7 @@ void ClientCore::openSession() {
     }
     art_timer_->stop();
     stopSeries();
-    art_.reset();  // trzyma wskaźnik poprzedniej sesji
+    stopArt();  // trzyma wskaźnik poprzedniej sesji
     prefs_.reset();
     session_ = std::make_unique<app::Session>(std::move(*id));
     installer_ = std::make_unique<app::PackageInstaller>(*session_, *db_, *client_root_);
@@ -1043,7 +1053,7 @@ std::map<std::string, std::string> ClientCore::pictures(api::MediaKind kind) {
 // Po zmianie klucza: trwająca praca trzyma jego kopię, a przerwa po limicie dotyczyła poprzedniego.
 void ClientCore::restartArt() {
     art_resume_ = {};
-    art_.reset();
+    stopArt();
     art_timer_->stop();
     syncArt();
 }
@@ -1234,8 +1244,12 @@ bool ClientCore::seriesSlice() {
 }
 
 bool ClientCore::startArt() {
-    const auto client = [](std::vector<std::string> hosts, std::chrono::seconds timeout, std::size_t max) {
+    constexpr std::size_t kSearches = 12;
+    constexpr std::size_t kDownloads = 6;
+    const auto client = [](std::vector<std::string> hosts, std::chrono::seconds timeout, std::size_t max,
+                           std::size_t connections) {
         net::PublicHttpsOptions o;
+        o.max_connections = connections;
         o.allowed_hosts = std::move(hosts);
         o.timeout = timeout;
         o.max_response_bytes = max;
@@ -1244,9 +1258,11 @@ bool ClientCore::startArt() {
         o.min_interval = std::chrono::milliseconds(100);
         return std::make_unique<net::PublicHttpsClient>(std::move(o));
     };
-    art_api_ = client(app::art_key_hosts(), std::chrono::seconds(10), std::size_t{16} << 20U);
-    art_files_ = client(app::art_file_hosts(), std::chrono::seconds(20), std::size_t{32} << 20U);
+    art_api_ = client(app::art_key_hosts(), std::chrono::seconds(10), std::size_t{16} << 20U, kSearches);
+    art_files_ = client(app::art_file_hosts(), std::chrono::seconds(20), std::size_t{32} << 20U, kDownloads);
     app::ArtSync::Options o;
+    o.searches = kSearches;
+    o.downloads = kDownloads;
     o.providers = app::art_providers(
         keys_ ? &*keys_ : nullptr, [this](const net::PublicRequest& q) { return art_api_->send(q); },
         client_root_->data() / "libretro", 100);
@@ -1262,7 +1278,7 @@ bool ClientCore::startArt() {
         artFailed(work.error().message);
     }
     if (!work || !*work) {
-        art_.reset();
+        stopArt();
         return false;
     }
     return true;
@@ -1271,7 +1287,7 @@ bool ClientCore::startArt() {
 void ClientCore::artSlice() {
     if (!session_ || !online_) {
         stopSeries();
-        art_.reset();
+        stopArt();
         return;
     }
     if (media_running_ || runtime_running_) {
@@ -1308,7 +1324,7 @@ void ClientCore::artSlice() {
         publishLibrary(true);
     }
     if (over) {
-        art_.reset();
+        stopArt();
         emit jobFinished(true, {});  // błąd sieci: następna próba za godzinę
         art_chosen_ = false;
         art_over_ = series;
@@ -1518,7 +1534,7 @@ void ClientCore::endSession(const QString& message) {
     media_queue_.clear();
     art_timer_->stop();
     stopSeries();
-    art_.reset();
+    stopArt();
     series_art_total_ = 0;
     runtime_running_ = false;
     pump_->stop();
