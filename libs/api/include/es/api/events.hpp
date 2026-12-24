@@ -83,6 +83,7 @@ struct JobProgressEvent {
     std::int64_t total = 0;
     std::optional<std::string> phase;   // faza zadania wieloetapowego, ≤ 32 znaki `[a-z_]`
     std::optional<std::string> target;  // ≤ 128
+    std::int64_t next_run_at = 0;       // ms UTC; ma sens w stanach `queued` i `retry_wait`
     friend bool operator==(const JobProgressEvent&, const JobProgressEvent&) = default;
 };
 // Nowe zgłoszenie urządzenia (events.md §4.10): konta `admin` w strefie prywatnej i panel.

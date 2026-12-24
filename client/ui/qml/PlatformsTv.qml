@@ -54,7 +54,7 @@ FocusScope {
         text: "PLATFORMY"
         color: Theme.text
         font.family: Theme.displayFont
-        font.pixelSize: 32 * page.u
+        font.pixelSize: 26 * page.u
         textFormat: Text.PlainText
     }
 
@@ -129,7 +129,7 @@ FocusScope {
             text: { AppState.sources.count; return AppState.sources.labelAt(systems.currentIndex).toUpperCase() }
             color: Theme.text
             font.family: Theme.displayFont
-            font.pixelSize: 32 * page.u
+            font.pixelSize: 26 * page.u
             textFormat: Text.PlainText
         }
         Text {

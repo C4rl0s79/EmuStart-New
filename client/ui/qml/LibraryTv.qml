@@ -261,7 +261,7 @@ FocusScope {
                       : AppState.notice.length > 0 ? AppState.notice : "Brak gier do pokazania. Zmień filtry przyciskiem X."
                 color: Theme.text
                 font.family: parent.game ? Theme.displayFont : Theme.bodyFont
-                font.pixelSize: 32 * page.u
+                font.pixelSize: 28 * page.u
                 textFormat: Text.PlainText
             }
             Text {

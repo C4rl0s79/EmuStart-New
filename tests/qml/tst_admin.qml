@@ -649,8 +649,16 @@ TestCase {
                                        {id: 2, kind: "gc", state: "queued", done: 0, total: 0, phase: "",
                                         target: "", next: Date.now()}])
         compare(AdminState.activity.length, 2)
-        verify(AdminState.activity[0].text.indexOf("Sprawdzanie magazynu GOG — zaplanowane na ") === 0)
-        verify(AdminState.activity[1].text.indexOf("— w kolejce") > 0)
+        verify(AdminState.activity[0].text.indexOf("Sprawdzanie magazynu GOG — zaplanowane: ") === 0)
+        verify(AdminState.activity[1].text.indexOf("— w kolejce, ruszy za chwilę") > 0)
+        // 7-24: termin także w tabeli Zadania
+        compare(AdminState.jobs[0].stateText, "zaplanowane")
+        compare(AdminState.jobs[0].progressText, "ruszy " + AdminState.jobStartText(later))
+        verify(AdminState.jobStartText(Date.now() + 3 * 86400 * 1000).length > 8)
+        compare(AdminState.jobStartText(Date.now()), "")
+        AdminState.setSection("jobs", [{id: 1, kind: "gog_verify", state: "running", done: 1, total: 9, phase: "scan", target: "", next: 0},
+                                       {id: 2, kind: "gc", state: "queued", done: 0, total: 0, phase: "", target: "", next: Date.now()}])
+        verify(AdminState.activity[0].text.indexOf("— w kolejce, ruszy po trwającym zadaniu") > 0)
         AdminState.setSection("jobs", [])
     }
 

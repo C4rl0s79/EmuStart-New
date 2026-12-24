@@ -349,7 +349,7 @@ FocusScope {
                 text: page.game ? page.game.title.toUpperCase() : ""
                 color: Theme.text
                 font.family: Theme.displayFont
-                font.pixelSize: AppState.tv ? 36 * page.u : 32
+                font.pixelSize: AppState.tv ? 30 * page.u : 32
                 wrapMode: Text.WordWrap
                 textFormat: Text.PlainText
             }
