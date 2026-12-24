@@ -109,7 +109,6 @@ SaveResult<api::SaveCommitResult> SaveStore::commit(std::int64_t user, std::int6
         return std::unexpected(SaveErrc::internal);
     }
     std::int64_t current = 0;
-    std::set<std::string> have;  // kawałki bieżącej wersji: na pewno są, bez sprawdzania dysku
     {
         auto s = prepared(*db_,
                           "SELECT id, files_json FROM save_versions WHERE user_id = ?1 AND game = ?2 AND "
@@ -129,19 +128,7 @@ SaveResult<api::SaveCommitResult> SaveStore::commit(std::int64_t user, std::int6
     if (c.base != current) {
         return std::unexpected(SaveErrc::conflict);
     }
-    if (current != 0) {
-        auto s = prepared(*db_, "SELECT sha256 FROM save_refs WHERE version_id = ?1", {current});
-        for (;;) {
-            const auto row = detail::first_row(s);
-            if (!row) {
-                return std::unexpected(SaveErrc::internal);
-            }
-            if (!*row) {
-                break;
-            }
-            have.insert(s->column_text(0));
-        }
-    } else {
+    if (current == 0) {
         auto s =
             prepared(*db_,
                      "SELECT (SELECT count(*) FROM (SELECT DISTINCT game, family, core, slot, kind FROM "
@@ -164,7 +151,7 @@ SaveResult<api::SaveCommitResult> SaveStore::commit(std::int64_t user, std::int6
         size += f.size;
         for (std::size_t i = 0; i < f.chunks.size(); ++i) {
             const std::string& sha = f.chunks[i];
-            if (!wanted.insert(sha).second || have.contains(sha)) {
+            if (!wanted.insert(sha).second) {
                 continue;
             }
             const auto file = chunk(user, sha);

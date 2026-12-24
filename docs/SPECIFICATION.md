@@ -46,8 +46,9 @@ Wersja 1.0 obejmuje:
 Bez połączenia z serwerem biblioteka pokazuje tylko gry zainstalowane na tym komputerze. Deck pokazuje tylko
 zainstalowane gry zawsze, także przy działającym serwerze (decyzja użytkownika 2026-12-22).
 
-Android, synchronizacja zapisów oraz obsługa starszych wersji
-nie są częścią pierwszej wersji.
+Zapisy gier są synchronizowane między urządzeniami konta przez serwer (plan 6c, ADR 0022).
+
+Android oraz obsługa starszych wersji nie są częścią pierwszej wersji.
 
 ## 3. Stack technologiczny
 

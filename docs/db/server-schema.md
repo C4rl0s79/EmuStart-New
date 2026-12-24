@@ -87,6 +87,14 @@ game_series(rev INTEGER PK AUTOINCREMENT, user_id NOT NULL,     -- 0 = wspólny 
             grps TEXT NOT NULL,                                 -- tablica JSON: światy i marki gry
             released INTEGER NOT NULL,                          -- premiera oryginału, sekundy UTC
             UNIQUE(target, user_id))                            -- 7-7c; najwyżej 20 000 serii na user_id
+save_versions(id PK AUTOINCREMENT, user_id → users ON DELETE CASCADE,
+              game TEXT, family TEXT, core TEXT, slot INTEGER, kind TEXT, -- klucz paczki; id = numer wersji
+              device_id NULL → devices ON DELETE SET NULL, saved_at INTEGER,
+              file_count INTEGER, size INTEGER, files_json TEXT)  -- 6c-1, migracja 28; IDX(user_id, game, family, core, slot, kind, id), IDX(device_id)
+save_chunks(user_id → users ON DELETE CASCADE, sha256 TEXT, size INTEGER, used_at INTEGER,
+            PK(user_id, sha256)) WITHOUT ROWID                 -- plik `<server_data>/saves/<user_id>/<aa>/<sha256>`
+save_refs(version_id → save_versions ON DELETE CASCADE, user_id INTEGER, sha256 TEXT,
+          PK(version_id, sha256)) WITHOUT ROWID                -- IDX(user_id, sha256); kawałek bez wpisu znika po dobie
 user_media_choice(user_id → users ON DELETE CASCADE, game_id → games, kind TEXT, media_id → media,
                   PK(user_id, game_id, kind)) WITHOUT ROWID            -- ADR 0020
 change_log(rev INTEGER PK AUTOINCREMENT, entity TEXT, entity_id INTEGER, op TEXT,
