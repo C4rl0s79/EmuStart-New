@@ -543,25 +543,17 @@ QString LibraryModel::seriesPicture(const GroupTree::Tile& tile) const {
         .arg(top != votes.end() ? top->first : QLatin1StringView("action"));
 }
 
-// Logo gry, której tytuł to nazwa serii albo od niej się zaczyna; najkrótszy tytuł jest najbliższy.
+// Tylko logo gry o nazwie serii: logo innej gry byłoby logo jednej części.
 QString LibraryModel::seriesLogo(const GroupTree::Tile& tile) const {
     const QString name = title_words(tile.path.back());
-    const std::string* best = nullptr;
-    qsizetype length = 0;
     for (const int g : tile.games) {
         const api::LibraryItem& item = items_[static_cast<std::size_t>(g)];
         const auto it = logo_.find(item.id);
-        if (it == logo_.end()) {
-            continue;
-        }
-        const QString title = title_words(item.title);
-        if (!name.isEmpty() && (title == name || title.startsWith(name + u' ')) &&
-            (best == nullptr || title.size() < length)) {
-            best = &it->second;
-            length = title.size();
+        if (it != logo_.end() && !name.isEmpty() && title_words(item.title) == name) {
+            return QStringLiteral("image://es/") + qs(it->second);
         }
     }
-    return best != nullptr ? QStringLiteral("image://es/") + qs(*best) : QString();
+    return {};
 }
 
 QVariant LibraryModel::tileData(const GroupTree::Tile& tile, int role) const {

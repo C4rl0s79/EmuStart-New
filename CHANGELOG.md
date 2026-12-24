@@ -5,6 +5,31 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-8 — seria bez logo jednej ze swoich części
+
+Zgłoszenie użytkownika 2026-12-24: kafelki serii dalej pokazują logo jednej części. Pomiar na 2102 seriach: 141 brało logo gry,
+której tytuł tylko zaczyna się od nazwy serii.
+
+- Logo daje wyłącznie gra o tytule równym nazwie serii. Bez takiej gry kafelek ma ozdobny napis z nazwą, jak serie bez logo.
+- Ogólne logo dla wszystkich serii (także do przyszłego decka) zostaje osobnym krokiem, po pobraniu wszystkich grafik.
+
+Zakres systemowy: jedno miejsce wyboru logo (`LibraryModel::seriesLogo`), dla TV, komputera i podserii.
+U innych użytkowników: tak samo.
+
+### Plan: 7-42 — znaleziona grafika kończy szukanie dla gry
+
+Reguła użytkownika 2026-12-24: automat bierze grafiki z pierwszego serwisu, a gdy tam ich nie ma, z następnego; po znalezieniu
+przechodzi do następnego tytułu. Dotąd pytał kolejne serwisy, dopóki brakowało choć tła albo logo.
+
+- Gra z okładką kończy szukanie po serwisie, który właśnie odpowiedział. Pierwszy serwis pytany jest zawsze, także o samo tło
+  i logo gry, która okładkę już ma.
+- Bez okładki szukanie idzie dalej po liście, jak dotąd.
+- Koszt, zmierzony na 967 grach z okładką z SteamGridDB sprawdzonych wszędzie: dalsze serwisy dołożyły im 49 teł i 10 logo.
+  Te można wybrać ręcznie w oknie grafik.
+
+Zakres systemowy: reguła w `ArtSync`, dla wszystkich gier i serwisów. Wybór ręczny bez zmian.
+U innych użytkowników: tak samo; pierwszym serwisem jest pierwszy, do którego mają klucz.
+
 ### Plan: 7-41 — najwolniejszy serwis nie wyznacza czasu szukania grafik
 
 Zgłoszenie użytkownika 2026-12-24: program podaje 59 h, wcześniej 32 h. Pomiar w działającym kliencie: iiDB kończy ok. 14 gier na
