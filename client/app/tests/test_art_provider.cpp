@@ -111,6 +111,23 @@ TEST_CASE("7-7: okno grafik bierze najblizszy tytul, a zapytanie sie skraca", "[
           V{"007 - Spy Who Loved Me", "Spy Who Loved Me", "007"});
     CHECK(app::search_phrases("Puzzle Bobble / Bust-A-Move").at(1) == "Puzzle Bobble");
     CHECK(app::search_phrases("").empty());
+    // 7-25: dwie nazwy w tytule, początek tytułu bez numeru i podtytułu
+    CHECK(app::title_names("A / B II / C") == V{"A / B II / C", "A", "B II", "C"});
+    CHECK(app::title_names("AC/DC") == V{"AC/DC"});
+    CHECK(app::title_start("Mega Man X 2 - Cos (USA)") == "megamanx");
+    CHECK(app::title_start("Gra II") == "gra");
+    CHECK(app::title_start("Gra '98") == "gra");
+    CHECK(app::title_start("1942") == "1942");
+    app::ArtProviderClient p;
+    int asked = 0;
+    p.identify = [&](const app::ArtGame& g) -> std::expected<std::optional<std::string>, app::ArtFail> {
+        ++asked;
+        return g.title == "B" ? std::optional<std::string>("7") : std::nullopt;
+    };
+    CHECK(app::identify_game(p, {"A / B", 1990, {}}).value() == "7");
+    CHECK(asked == 3);
+    CHECK_FALSE(app::identify_game(p, {"A", 1990, {}}).value());
+    CHECK(asked == 4);
 
     std::vector<app::ArtCandidate> found{{"1", "007 Racing", 2000},
                                          {"2", "Spy vs Spy", 1984},

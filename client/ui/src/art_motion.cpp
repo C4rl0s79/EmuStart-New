@@ -288,7 +288,7 @@ ArtMotion::Result ArtMotion::prepare(const ArtBrowser::Backend& b, const Item& i
                         continue;
                     }
                 }
-                const auto id = p->identify(item.game);
+                const auto id = app::identify_game(*p, item.game);
                 if (!id) {
                     refused(*p, id.error());
                     continue;

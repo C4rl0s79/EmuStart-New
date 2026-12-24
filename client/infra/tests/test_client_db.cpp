@@ -113,6 +113,29 @@ TEST_CASE("Baza klienta: forget czysci biblioteke i rev poprzedniego serwera", "
     }
 }
 
+TEST_CASE("7-25: zapomniane wyniki szukania tylko dla tytulow z dwiema nazwami", "[fast][client]") {
+    const Dir dir;
+    auto db = open_client_db(dir.path / "client.sqlite").value();
+    LibraryCache cache(db);
+    REQUIRE(cache
+                .apply({3,
+                        3,
+                        false,
+                        {game(1, "A / B", 1), game(2, "AC/DC", 2), game(3, "C / D", 3)},
+                        {},
+                        std::nullopt},
+                       true)
+                .has_value());
+    REQUIRE(db.execute("INSERT INTO series_search VALUES('gog:1', 9), ('gog:2', 9), ('gog:3', NULL)")
+                .has_value());
+    REQUIRE(db.execute("INSERT INTO art_search VALUES('gog:1', 'igdb', NULL, 'A / B', 9), "
+                       "('gog:2', 'igdb', NULL, 'AC/DC', 9), ('gog:3', 'igdb', '5', 'C / D', 9)")
+                .has_value());
+    REQUIRE(db.execute_script(client_schema_0007_script()).has_value());
+    CHECK(db.query_text("SELECT group_concat(game) FROM series_search").value() == "gog:2,gog:3");
+    CHECK(db.query_text("SELECT group_concat(target) FROM art_search").value() == "gog:2,gog:3");
+}
+
 TEST_CASE("Baza klienta: strony biblioteki, rev dopiero po ostatniej stronie, usuniecia i czyszczenie",
           "[fast][client]") {
     const Dir dir;

@@ -8,6 +8,7 @@
 #include <functional>
 #include <map>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -36,6 +37,8 @@ public:
         std::function<bool(const std::string&)> named;  // nazwa grupy pasuje do szukania
     };
 
+    // Gra bez serii dostaje ją od innych gier (7-25): ten sam tytuł, potem początek tytułu. Nie dotyczy gier
+    // ustawionych ręcznie; ręczne serie też nie przechodzą na inne gry.
     void build_series(const std::vector<api::LibraryItem>& items, const std::vector<api::GameSeries>& series);
     void build_collections(const std::vector<api::LibraryItem>& items,
                            const std::vector<api::CollectionEntry>& collections);
@@ -64,7 +67,14 @@ private:
     [[nodiscard]] Level level_at(int node, const Path& path, bool all, const Rules& rules) const;
     [[nodiscard]] bool one_game(std::vector<int> items) const;
 
+    struct TitleKeys {
+        std::vector<std::string> whole;   // `title_key` każdej nazwy
+        std::vector<std::string> starts;  // `title_start` każdej nazwy
+    };
+    const TitleKeys& keys_of(const std::string& title);
+
     std::vector<Node> nodes_{Node{}};
+    std::unordered_map<std::string, TitleKeys> keys_;  // drzewo powstaje od nowa przy każdej paczce serii
     std::vector<std::int64_t> released_;
     // Na pozycję biblioteki: numer tytułu i numer pary premiera + liczby z tytułu; -1 = nieznane.
     std::vector<std::pair<int, int>> same_;

@@ -19,6 +19,7 @@ constexpr std::array<db::Migration, 6> kMigrations{{
     {4, "filtry_biblioteki", &client_schema_0004_script},
     {5, "serie_gier", &client_schema_0005_script},
     {6, "kolekcje", &client_schema_0006_script},
+    {7, "tytuly z dwiema nazwami", &client_schema_0007_script},
 }};
 
 template <class T>
@@ -194,6 +195,15 @@ std::string client_schema_0006_script() {
 CREATE TABLE collections(name TEXT, game TEXT, member INTEGER NOT NULL, pending INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY(name, game)) WITHOUT ROWID;
 CREATE INDEX collections_pending ON collections(pending) WHERE pending = 1;
+)sql";
+}
+
+// 7-25: „A / B” szukane było jako jedna nazwa, więc zapamiętane „nie znaleziono” nic nie znaczy.
+std::string client_schema_0007_script() {
+    return R"sql(
+DELETE FROM series_search WHERE retry_at IS NOT NULL AND game IN
+  (SELECT game_id FROM library WHERE title LIKE '% / %');
+DELETE FROM art_search WHERE provider_game IS NULL AND title LIKE '% / %';
 )sql";
 }
 

@@ -21,6 +21,10 @@ namespace es::cli::app {
 // Tytuł do porównań: bez tagów w nawiasach, znaków i akcentów, przedimek z końca na początek, liczby rzymskie
 // jako arabskie („Legend of Zelda, The - Part III (USA)” → „thelegendofzeldapart3”).
 [[nodiscard]] std::string title_key(std::string_view title);
+// „Nazwa / Druga nazwa” (tak zapisuje automaty FBNeo) → cały tytuł i każda nazwa; inaczej sam tytuł.
+[[nodiscard]] std::vector<std::string> title_names(const std::string& title);
+// Klucz początku tytułu, bez podtytułu i numeru: „Mega Man X 2 - Coś (USA)” → „megamanx”.
+[[nodiscard]] std::string title_start(std::string_view title);
 
 struct ArtGame {
     std::string title;
@@ -79,6 +83,10 @@ struct ArtProviderClient {
     // Strona grafik, od najlepszej.
     std::function<std::expected<ArtPage, ArtFail>(const std::string& id, const ArtAsk&)> art;
 };
+
+// `identify` dla całego tytułu, a gdy nic nie da, dla każdej nazwy z „A / B”.
+[[nodiscard]] std::expected<std::optional<std::string>, ArtFail> identify_game(
+    const ArtProviderClient& provider, const ArtGame& game);
 
 [[nodiscard]] ArtProviderClient steamgriddb(const storage::SecretValue& key, const ArtSend& send);
 
