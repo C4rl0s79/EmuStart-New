@@ -75,7 +75,7 @@ public:
     };
     using Matches = std::map<std::pair<std::string, api::ArtProvider>, Match>;  // klucz gry i serwis
     [[nodiscard]] static ClientResult<Matches> matches(db::Database& db);
-    // Serwis pytany jest o tę grę od nowa.
+    // Serwis pytany jest o tę grę od nowa; pusty numer = wskazanie usunięte.
     [[nodiscard]] static ClientResult<void> remember(db::Database& db, const std::string& target,
                                                      api::ArtProvider provider, const Match& match);
 

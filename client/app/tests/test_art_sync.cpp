@@ -294,6 +294,8 @@ TEST_CASE("7-38: gra wskazana przez gracza wazniejsza niz szukanie po tytule", "
     CHECK(drain(sync).done);
     CHECK(app::ArtSync::pictures(db, api::MediaKind::cover).value().contains("gog:2"));
     CHECK(r.identified == 2);
+    REQUIRE(app::ArtSync::remember(db, "gog:2", api::ArtProvider::steamgriddb, {}).has_value());
+    CHECK(app::ArtSync::matches(db).value().empty());
 }
 
 TEST_CASE("7-37: wolny serwis pytany po szybkich", "[fast][client][media]") {

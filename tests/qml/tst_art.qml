@@ -21,6 +21,7 @@ Item {
         function cleanup() { AppState.tv = false }
         function picker(title) {
             var p = createTemporaryObject(pickerC, host, {game: {gameId: "gog:1", title: title, year: 1990}})
+            AppState.art.useSource("steamgriddb")
             AppState.art.show("cover", false)
             return p
         }
@@ -157,7 +158,7 @@ Item {
             wait(400)  // szuka samo po przerwie w pisaniu
             tryVerify(function () { return list.visible && AppState.art.games.length === 2 })
             // 7-38: samo pisanie nie zmienia grafik; dopiero wskazany tytuł.
-            compare(AppState.art.picked, "1")
+            compare(AppState.art.picked, "steamgriddb:1")
             compare(AppState.art.count, 50)
             shot("szukanie")
             keyClick(Qt.Key_Down)
@@ -176,7 +177,7 @@ Item {
             wait(0)
             p = picker("Nieznana")
             tryCompare(AppState.art, "count", 50)
-            compare(AppState.art.picked, "2")
+            compare(AppState.art.picked, "steamgriddb:2")
             verify(findChild(p, "artStatus").text.indexOf("Gra B") >= 0)
             AppState.art.search("awaria")
             tryVerify(function () { return findChild(p, "artStatus").text.indexOf("nie odpowiada") >= 0 })
@@ -308,6 +309,40 @@ Item {
             compare(spy.count, 1)
         }
 
+        // 7-39: jedna lista ze wszystkich serwisów; wskazany tytuł obowiązuje w każdym z nich.
+        function test_all_sources_together() {
+            var p = picker("Gra")
+            AppState.art.useSource("all")
+            tryCompare(AppState.art, "count", 51)
+            verify(findChild(p, "source_all").primary)
+            function refs() {
+                var out = []
+                for (var i = 0; i < AppState.art.count; ++i) out.push(AppState.art.refAt(i))
+                return out
+            }
+            verify(refs().indexOf("1/0.png") >= 0 && refs().indexOf("t_1080p/9.jpg") >= 0)
+            AppState.art.search("inna")
+            tryCompare(AppState.art.games, "length", 2)  // ten sam tytuł z dwóch serwisów raz
+            AppState.art.choose(AppState.art.games[1].id)
+            tryCompare(AppState.art, "count", 51)
+            verify(refs().indexOf("2/0.png") >= 0 && refs().indexOf("t_1080p/2.jpg") >= 0)
+            compare(AppState.art.pickedTitle, "Gra B")
+            shot("wszystkie")
+            AppState.art.useSource("steamgriddb")
+        }
+
+        function test_current_pictures_follow_choice() {
+            var p = picker("Gra")
+            tryCompare(AppState.art, "count", 50)
+            tryVerify(function () { return AppState.art.data(AppState.art.index(0, 0), 257).toString() !== "" })
+            compare(findChild(p, "current_cover").source.toString(), "")
+            p.choose(0)
+            tryVerify(function () { return findChild(p, "current_cover").ready })
+            shot("obecne")
+            p.resize(1.25)
+            compare(p.tile, 1.25)
+        }
+
         function test_tv_enter_shows_titles() {
             AppState.tv = true
             var p = picker("Gra")
@@ -317,13 +352,13 @@ Item {
             term.text = "inna"
             AppState.sendEnter()  // „Gotowe” klawiatury ekranowej
             tryVerify(function () { return findChild(p, "artTitles").visible })
-            compare(AppState.art.picked, "1")
+            compare(AppState.art.picked, "steamgriddb:1")
             keyClick(Qt.Key_Down)
             verify(findChild(p, "artTitlesList").activeFocus)
             shot("tv_tytuly")
             keyClick(Qt.Key_Down)
             keyClick(Qt.Key_Return)
-            compare(AppState.art.picked, "2")
+            compare(AppState.art.picked, "steamgriddb:2")
         }
 
         function test_tv_not_found_leads_to_title_field() {

@@ -249,11 +249,12 @@ void AppState::startCore(const std::filesystem::path& root) {
         art_.setMatches(m);
         motion_.setMatches(m);
     });
-    connect(&art_, &ArtBrowser::matched, this,
-            [this](const QString& game, const QString& provider, const QString& id, const QString& title) {
-                motion_.setMatch(game, art_.provider(), id);
-                post([c = core_, game, provider, id, title] { c->rememberArt(game, provider, id, title); });
-            });
+    connect(&art_, &ArtBrowser::matched, this, [this](const cli::app::ArtSync::Matches& changed) {
+        for (const auto& [key, match] : changed) {
+            motion_.setMatch(QString::fromStdString(key.first), key.second, match);
+        }
+        post([c = core_, changed] { c->rememberArt(changed); });
+    });
     connect(core_, &ClientCore::artSourcesLoaded, this, motion);  // nowy albo usunięty klucz
     connect(this, &AppState::phaseChanged, &motion_, &ArtMotion::retry);
     connect(this, &AppState::jobChanged, this, &AppState::updateMotion);
@@ -656,10 +657,14 @@ void AppState::setArtKey(const QString& provider, const QString& key) {
 }
 
 void AppState::chooseArt(const QString& gameId, const QString& kind, bool animated, const QString& ref) {
-    if (!ref.isEmpty() && gameId == art_.gameId()) {
-        art_.remember();
+    const auto from = art_.providerOf(ref);
+    if (!from && !ref.isEmpty()) {
+        return;
     }
-    const QString provider = QString::fromStdString(std::string(api::to_string(art_.provider())));
+    if (from && gameId == art_.gameId()) {
+        art_.remember(*from);
+    }
+    const QString provider = from ? QString::fromStdString(std::string(api::to_string(*from))) : QString();
     post([c = core_, gameId, kind, animated, provider, ref] {
         c->chooseArt(gameId, kind, animated, provider, ref);
     });
