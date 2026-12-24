@@ -18,7 +18,7 @@ FocusScope {
         : (picked[pickedKey] === "" ? "Przywrócono domyślną grafikę." : "Wybrano grafikę.")
           + (AppState.tv ? " " + Input.padName("LB / RB") + ": następny rodzaj." : " Możesz od razu zmienić pozostałe.")
 
-    readonly property real u: AppState.tv ? height / 1080 : 1
+    readonly property real u: AppState.tv ? Theme.tvScale(width, height) : 1
     readonly property real size: AppState.tv ? Theme.tvText * u : 18
     property real tile: 1  // wielkość miniatur: 0.7…2.2
     property int previewRow: -1

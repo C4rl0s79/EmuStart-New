@@ -187,11 +187,18 @@ TestCase {
             {id: 6, kind: "gog_ingest", state: "queued", done: 0, total: 0, target: "1207658924", progress: "—"}])
         tryVerify(function () { return bar.visible })
         compare(AdminState.current.title, "Sprawdzanie magazynu GOG")  // trwające: prawa połowa
+        var dot = findChild(bar, "workDot")
+        tryCompare(dot, "opacity", 0.3)  // miga
         verify(AdminState.current.detail.indexOf("katalogi: 120 z 256, szacuję czas") === 0, AdminState.current.detail)
         compare(AdminState.activity.length, 1)  // kolejka: lewa połowa
         verify(AdminState.activity[0].text.indexOf("Pobieranie gry GOG 1207658924 — w kolejce") === 0)
         verify(findChild(bar, "activityText") !== null)
         tryVerify(function () { return bar.height > 100 })
+        AdminState.setSection("jobs", [{id: 6, kind: "gog_ingest", state: "queued", done: 0, total: 0, target: "1207658924", progress: "—"}])
+        tryVerify(function () { return AdminState.current.title === undefined })
+        dot.dim = true  // 7-24: samo czekanie w kolejce nie odświeża okna
+        wait(700)
+        verify(dot.dim && dot.opacity === 1)
         AdminState.setSection("jobs", [
             {id: 5, kind: "gog_verify", state: "completed", done: 256, total: 256, phase: "scan", progress: "256 z 256"},
             {id: 6, kind: "gog_ingest", state: "completed", done: 0, total: 0, target: "1207658924", progress: "—"}])

@@ -28,7 +28,7 @@ FocusScope {
     property string grouping: ""  // collections / series
     property string picking: ""  // version / emulator / systemEmulator
 
-    readonly property real u: AppState.tv ? height / 1080 : 1
+    readonly property real u: AppState.tv ? Theme.tvScale(width, height) : 1
     readonly property real bodySize: AppState.tv ? Theme.tvText * u : 18
     readonly property bool loaded: view !== undefined && view.gameId !== undefined
     readonly property string pkgState: loaded ? view.state : ""
@@ -270,8 +270,10 @@ FocusScope {
 
         CoverTile {
             id: cover
-            width: height * 0.75
-            height: parent.height * 0.575
+            objectName: "detailsCover"
+            atTop: true
+            width: height * 2 / 3  // typowa okładka wypełnia ramkę; inne przylegają do góry
+            height: parent.height * 0.62
             title: page.game ? page.game.title : ""
             system: page.game ? page.game.system : ""
             cover: page.game && page.game.cover ? page.game.cover : ""
@@ -283,8 +285,7 @@ FocusScope {
         Column {
             id: factsColumn
             objectName: "facts"
-            anchors.top: cover.bottom
-            anchors.topMargin: 24 * page.u
+            y: cover.shownHeight + 24 * page.u
             width: cover.width
             spacing: 10 * page.u
             readonly property var rows: {
@@ -336,10 +337,9 @@ FocusScope {
         Column {
             id: infoColumn
             anchors.left: cover.right
-            anchors.leftMargin: AppState.tv ? 60 * page.u : 40
+            anchors.leftMargin: AppState.tv ? 44 * page.u : 32
             anchors.right: parent.right
             anchors.top: parent.top
-            anchors.topMargin: parent.height * (AppState.tv ? 0.2 : 0.1)  // góra dla tła
             anchors.bottom: parent.bottom
             anchors.bottomMargin: AppState.tv ? 70 * page.u : 40  // podpowiedzi na dole
             spacing: 18 * page.u
@@ -349,7 +349,7 @@ FocusScope {
                 text: page.game ? page.game.title.toUpperCase() : ""
                 color: Theme.text
                 font.family: Theme.displayFont
-                font.pixelSize: AppState.tv ? 52 * page.u : 36
+                font.pixelSize: AppState.tv ? 36 * page.u : 32
                 wrapMode: Text.WordWrap
                 textFormat: Text.PlainText
             }

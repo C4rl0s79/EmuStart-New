@@ -65,7 +65,7 @@ Window {
     Rectangle {
         id: tvJob
         objectName: "tvJob"
-        readonly property real u: root.height / 1080
+        readonly property real u: Theme.tvScale(root.width, root.height)
         readonly property bool onScreen: AppState.tv && (AppState.phase === "ready" || AppState.phase === "offline")
                                          && (root.settingsOpen || root.details === null)
         visible: onScreen && (AppState.jobActive || tvJobBar.animating || (AppState.jobMessage.length > 0 && messageTime.running))
@@ -97,7 +97,7 @@ Window {
         anchors.fill: parent
         active: root.exitOpen
         sourceComponent: OptionsDialog {
-            size: AppState.tv ? Theme.tvText * root.height / 1080 : 18
+            size: AppState.tv ? Theme.tvText * Theme.tvScale(root.width, root.height) : 18
             title: "Wyjść z EmuStart?"
             note: AppState.jobActive ? "Trwające zadanie zostanie przerwane. Pobieranie gry można potem wznowić." : ""
             allowEmpty: true
@@ -118,7 +118,7 @@ Window {
         active: AppState.gameMenu !== ""
         sourceComponent: MoreMenu {
             title: "GRA"
-            size: AppState.tv ? Theme.tvText * root.height / 1080 : 18
+            size: AppState.tv ? Theme.tvText * Theme.tvScale(root.width, root.height) : 18
             items: [{key: "back", label: "Wróć do gry"}]
                 .concat([{key: "save", label: "Zapisz stan"}, {key: "load", label: "Wczytaj stan"}]
                         .filter(function (e) { return AppState.gameMenu.split(" ").indexOf(e.key) >= 0 }))

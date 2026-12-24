@@ -8,7 +8,7 @@ FocusScope {
     signal closed()
     signal exitRequested()
 
-    readonly property real u: AppState.tv ? height / 1080 : 1
+    readonly property real u: AppState.tv ? Theme.tvScale(width, height) : 1
     readonly property real size: AppState.tv ? Theme.tvText * u : 18
     property int section: 0
     property bool inRows: false

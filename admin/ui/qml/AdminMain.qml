@@ -729,16 +729,21 @@ Window {
         visible: AdminState.activity.length > 0 || hasCurrent
         height: visible ? Math.max(lines.implicitHeight + 16, hasCurrent ? 112 : 0) : 0
         color: Theme.surfaceRaised
-        Rectangle {  // pulsujący wskaźnik: widać, że praca trwa
+        Rectangle {  // migający wskaźnik: widać, że praca trwa
+            objectName: "workDot"
             x: 20
             anchors.verticalCenter: parent.verticalCenter
             width: 12; height: 12; radius: 2
             color: Theme.primary
-            SequentialAnimation on opacity {
-                running: work.visible
-                loops: Animation.Infinite
-                NumberAnimation { from: 1; to: 0.25; duration: 600 }
-                NumberAnimation { from: 0.25; to: 1; duration: 600 }
+            // Bez płynnego przejścia: animacja odświeża całe okno z częstotliwością ekranu, a na komputerze bez
+            // karty graficznej rysuje to procesor (7-24: 159% rdzenia).
+            property bool dim: false
+            opacity: dim && work.hasCurrent ? 0.3 : 1
+            Timer {
+                interval: 600
+                repeat: true
+                running: work.visible && work.hasCurrent
+                onTriggered: parent.dim = !parent.dim
             }
         }
         // Lewa połowa: kolejka (reszta aktywnych zadań); całość, gdy nic nie trwa.

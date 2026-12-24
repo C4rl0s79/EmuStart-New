@@ -5,7 +5,7 @@ import QtQuick
 FocusScope {
     id: page
 
-    readonly property real u: AppState.tv ? height / 1080 : 1
+    readonly property real u: AppState.tv ? Theme.tvScale(width, height) : 1
     readonly property real size: AppState.tv ? Theme.tvText * u : 18
     readonly property var order: AppState.enrollOptional ? [link, login, password, device, connect, back] : [link, login, password, device, connect]
     readonly property alias linkField: link

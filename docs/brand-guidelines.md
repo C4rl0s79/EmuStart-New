@@ -79,7 +79,7 @@ Kolor nigdy nie jest jedynym nośnikiem informacji (stan zadania ma też ikonę 
 - Licencje leżą obok czcionek (`*-OFL.txt`) i muszą być dołączane do każdej dystrybucji.
 - Bungee i Press Start 2P tylko wersalikami i krótko (do kilku słów). Press Start 2P nigdy w akapitach.
 - Na ekranie jest jeden przycisk w Bungee: główna akcja. Pozostałe są na Sośnie, pogrubionym krojem systemowym.
-- Tryb TV przy 1080p: tekst 24 px, podpowiedzi pada 21 px, wiersz listy 60 px; wszystko rośnie z wysokością ekranu.
+- Tryb TV przy 1080p: tekst 22 px, podpowiedzi pada 19 px; skala z mniejszej z wartości: szerokość / 1920, wysokość / 1080.
 - Opcje i rzadsze czynności to wiersze list (ustawienia z działami, „Więcej…”), nie kolejne przyciski.
 - Bahnschrift i inne czcionki Windows nie są dystrybuowane z programem.
 

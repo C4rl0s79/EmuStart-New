@@ -6,7 +6,7 @@ FocusScope {
     id: overlay
 
     readonly property var request: AppState.pendingDevices.length > 0 ? AppState.pendingDevices[0] : null
-    readonly property real u: AppState.tv ? height / 1080 : 1
+    readonly property real u: AppState.tv ? Theme.tvScale(width, height) : 1
     readonly property real size: AppState.tv ? Theme.tvText * u : 18
     visible: request !== null
 
