@@ -111,8 +111,16 @@ Item {
             verify(!AppState.motion.on)
             keyClick(Qt.Key_Left)
             verify(AppState.motion.on)
+            keyClick(Qt.Key_Down)
+            compare(page.option.key, "look.series_desktop")
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Right)                // 8-12: osobny wybór dla TV
+            compare(AppState.settings.seriesTv, "logo")
+            verify(AppState.settings.seriesDesktop !== "logo")
+            keyClick(Qt.Key_Left)
+            compare(AppState.settings.seriesTv, "picture")
             keyClick(Qt.Key_Down)                 // koniec listy: bez wyjścia poza nią
-            compare(page.option.key, "look.animations")
+            compare(page.option.key, "look.series_tv")
 
             keyClick(Qt.Key_PageDown)             // RB: następny dział, fokus zostaje w opcjach
             verify(page.inRows)
