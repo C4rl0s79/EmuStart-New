@@ -112,5 +112,6 @@ TEST_CASE("Konfiguracja 7-15: zmiana adresu w panelu rusza tylko private[0] i ho
     const auto again = parse_config(with_private_address(*next, {"192.168.1.11", 9443}).value()).value();
     CHECK(again.hosts == std::vector<std::string>{"192.168.1.11", "127.0.0.1", "localhost"});
     CHECK_FALSE(with_private_address(text, {"0.0.0.0", 9443}).has_value());  // T-62
+    CHECK_FALSE(with_private_address(text, {"::ffff:0.0.0.0", 9443}).has_value());
     CHECK_FALSE(with_private_address(text, {"abc", 9443}).has_value());
 }

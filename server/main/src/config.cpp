@@ -90,6 +90,10 @@ ListenAddress listen_of(const json::value& v, const std::string& field, bool any
         bad(field + ".address",
             "nasłuch prywatny wymaga konkretnego adresu, nie " + out.address + " (ADR 0007)");
     }
+    // `::ffff:0.0.0.0` ominęłoby zakaz wyżej: gniazdo IPv6 na Windows przyjmuje też IPv4.
+    if (!any_allowed && ip.is_v6() && ip.to_v6().is_v4_mapped()) {
+        bad(field + ".address", "adres IPv4 podaj bez ::ffff:");
+    }
     if (!p->is_int64() || p->get_int64() < 1 || p->get_int64() > 65535) {
         bad(field + ".port", "port 1–65535");
     }
