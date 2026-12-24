@@ -255,6 +255,15 @@ TEST_CASE("GogLibrary: gra raz w bibliotece, opisy en i pl, odswiezenie po 7 dni
         REQUIRE(f.lib.refresh_if_stale("1000001").has_value());
         CHECK(f.gog.requests.size() == before);
     }
+    SECTION("blad dodatkowego jezyka: kolejne jezyki i metadane gry i tak sie odswiezaja") {
+        f.gog.pages[desc_url("1000001", "de-DE")] = desc_page("<p>Beschreibung</p>");
+        f.gog.queued[desc_url("1000001", "pl-PL")].push_back(reply(500, ""));
+        f.account_languages(R"(["pl","de"])");
+        const std::size_t before = f.gog.requests.size();
+        CHECK(f.lib.refresh("1000001", *id).has_value());
+        CHECK(f.gog.requests.size() == before + 4);  // en, pl (błąd), de, `v2/games`
+        CHECK(f.games.details(*id, {"de"}).value()->description->lang == "de");
+    }
     SECTION("blad sieci: poprzednie opisy zostaja") {
         f.gog.queued[desc_url("1000001", "en-US")].push_back(reply(500, ""));
         f.clock += 8 * kDay;

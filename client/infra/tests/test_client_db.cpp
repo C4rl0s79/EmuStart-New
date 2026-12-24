@@ -96,8 +96,10 @@ TEST_CASE("Baza klienta: forget czysci biblioteke i rev poprzedniego serwera", "
     REQUIRE(db.execute("INSERT INTO collections(name, game, member, pending) VALUES('RPG', 'gog:6', 1, 1)")
                 .has_value());
     REQUIRE(db.execute("INSERT INTO meta(key, value) VALUES('collections_rev', '7')").has_value());
+    REQUIRE(db.execute("INSERT INTO settings(key, value) VALUES('account.languages', 'de')").has_value());
     REQUIRE(cache.forget().has_value());
     CHECK(db.query_text("SELECT count(*) FROM meta WHERE key = 'collections_rev'").value() == "0");
+    CHECK(db.query_text("SELECT count(*) FROM settings WHERE key = 'account.languages'").value() == "0");
     CHECK_FALSE(cache.rev().value().has_value());
     CHECK(cache.count().value() == 0);
     // Grafiki i wybory poprzedniego serwera znikają; nowy serwer przysyła własne.

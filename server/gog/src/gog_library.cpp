@@ -133,7 +133,7 @@ GogResult<void> GogLibrary::refresh(const std::string& pid, domain::Id game_id) 
     if (!locales) {
         return std::unexpected(locales.error());
     }
-    for (const auto& [locale, lang] : *locales) {
+    const auto one = [&](std::string_view locale, std::string_view lang) -> GogResult<void> {
         const FullFetch fetch = [&](const std::string& id) -> GogResult<std::optional<std::string>> {
             auto d = api_->description(id, locale);
             if (!d) {
@@ -146,7 +146,7 @@ GogResult<void> GogLibrary::refresh(const std::string& pid, domain::Id game_id) 
             return std::unexpected(own.error());
         }
         if (!*own) {
-            continue;  // 404 albo brak `full`: bez wiersza GOG w tym języku
+            return {};  // 404 albo brak `full`: bez wiersza GOG w tym języku
         }
         auto resolved = resolve_description(pid, **own, fetch);
         if (!resolved) {
@@ -155,6 +155,15 @@ GogResult<void> GogLibrary::refresh(const std::string& pid, domain::Id game_id) 
         auto saved = games_->save_description(game_id, api::DescriptionSource::gog, lang, **own, &*resolved);
         if (!saved) {
             return std::unexpected(saved.error());
+        }
+        return {};
+    };
+    for (const auto& [locale, lang] : *locales) {
+        // Dodatkowy język jednego konta nie może odebrać innym opisu i metadanych gry.
+        if (auto r = one(locale, lang);
+            !r && (lang == "en" || r.error() == api::ErrorCode::gog_auth_required ||
+                   r.error() == api::ErrorCode::internal)) {
+            return r;
         }
     }
     return refresh_game(pid, game_id);
