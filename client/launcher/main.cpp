@@ -24,16 +24,17 @@ using es::cli::infra::GameProcess;
 
 namespace {
 
-// Żaden program z tego folderu nie działa (także drugi, uruchomiony obok): baza i pliki są wolne.
-bool closed(const update::Installation& in) {
+std::optional<update::FileLock> wait_for(const fs::path& file) {
     const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(60);
-    while (!update::FileLock::take(in.running_lock)) {
+    while (true) {
+        if (auto lock = update::FileLock::take(file)) {
+            return lock;
+        }
         if (std::chrono::steady_clock::now() > end) {
-            return false;
+            return std::nullopt;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
-    return true;
 }
 
 // `limit` puste = próba trwa, dopóki program działa.
@@ -92,17 +93,19 @@ int wmain(int argc, wchar_t** argv) {
     if (!apply && (args.empty() || args[0] != L"--recover")) {
         return 2;
     }
-    const auto lock = update::FileLock::take(in.update_lock);
-    if (!lock) {
-        return 3;
-    }
     const std::vector<std::wstring> program_args(args.begin() + 1, args.end());
     // Argument, bo blokada trwa do końca launchera.
     std::vector<std::wstring> back = program_args;
     back.emplace_back(update::kPostUpdateArg);
-    if (!closed(in)) {
-        if (is_server) {  // drugi serwer z tego folderu; ten, który się zamknął, ma dalej działać
-            update::abandon_update(in);
+    // Podmianę może właśnie robić launcher drugiego programu z tego folderu.
+    const auto lock = wait_for(in.update_lock);
+    if (lock && !update::update_pending(in)) {
+        return 3;  // zrobił to już inny launcher tego programu
+    }
+    // Żaden program z tego folderu nie działa (także drugi, uruchomiony obok): baza i pliki są wolne.
+    if (!lock || !wait_for(in.running_lock)) {
+        update::abandon_update(in);
+        if (is_server || !lock) {  // ten, który się zamknął, ma dalej działać
             std::ignore = update::start_program(root / in.exe, back, root);
         }
         return 4;  // niczego nie podmieniamy

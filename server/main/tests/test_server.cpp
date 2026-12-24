@@ -144,6 +144,10 @@ TEST_CASE("Serwer 8-3: po cofnietej aktualizacji wraca baza sprzed niej", "[fast
     CHECK(infra::newer_than_program(db));
     auto o = fast();
     o.failed_update = "0.2.0";
+    o.update_started = 1'798'027'230'000;  // jedyna dobra kopia jest starsza: bez pytania nie wraca
+    CHECK_FALSE(Server::start(config_for(dir), o).has_value());
+    CHECK(infra::newer_than_program(db));
+    o.update_started = 1'798'027'199'500;
     const auto s = Server::start(config_for(dir), o);
     REQUIRE(s.has_value());
     CHECK((*s)->server_id() == id);

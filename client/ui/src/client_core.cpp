@@ -147,11 +147,12 @@ void ClientCore::start(const QString& root) {
     publishGroups();
     publishLibrary();
     emit started();
-    if (const auto failed = update::take_failed_update(update::client_at(root_))) {
+    if (const auto failed = update::failed_update(update::client_at(root_))) {
         emit jobFinished(false,
                          QStringLiteral("Nowa wersja programu (%1) nie uruchomiła się. Wróciła poprzednia, "
                                         "a gry i ustawienia zostały bez zmian.")
-                             .arg(qs(*failed)));
+                             .arg(qs(failed->version)));
+        update::forget_failed_update(update::client_at(root_));
     }
     art_timer_ = new QTimer(this);  // NOLINT(cppcoreguidelines-owning-memory): rodzicem jest ten obiekt
     art_timer_->setSingleShot(true);

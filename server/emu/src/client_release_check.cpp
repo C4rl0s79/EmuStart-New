@@ -172,14 +172,31 @@ std::expected<std::string, std::string> unpack_server_release(const fs::path& re
     if (!release) {
         return std::unexpected("nie ma nowszej wersji serwera");
     }
-    const fs::path zip = releases_dir / release->file;
-    const auto sha = sha256_file(zip);
     std::error_code ec;
+    fs::remove_all(fresh, ec);  // resztki weszłyby do programu razem z nową wersją
+    if (!ec) {
+        fs::create_directories(fresh.parent_path(), ec);
+    }
+    // Sprawdzana i rozpakowywana jest ta sama kopia: folder danych bywa dostępny dla innych.
+    const fs::path zip = fresh.parent_path() / "paczka.zip";
+    if (!ec) {
+        fs::copy_file(releases_dir / release->file, zip, fs::copy_options::overwrite_existing, ec);
+    }
+    if (ec) {
+        return std::unexpected("serwer nie może pisać w swoim folderze programu: " + ec.message());
+    }
+    const struct Cleanup {
+        const fs::path& file;
+        ~Cleanup() {
+            std::error_code ignored;
+            fs::remove(file, ignored);
+        }
+    } cleanup{zip};
+    const auto sha = sha256_file(zip);
     if (!sha || crypto::to_hex(*sha) != release->sha256) {
-        fs::remove(zip, ec);  // następne sprawdzenie pobierze ją od nowa
+        fs::remove(releases_dir / release->file, ec);  // następne sprawdzenie pobierze ją od nowa
         return std::unexpected("pobrana wersja jest uszkodzona; sprawdź nową wersję jeszcze raz");
     }
-    fs::remove_all(fresh, ec);
     fs::create_directories(fresh, ec);
     if (ec) {
         return std::unexpected("serwer nie może pisać w swoim folderze programu: " + ec.message());

@@ -69,7 +69,7 @@ TEST_CASE("8-1: potwierdzona wersja zostaje", "[fast][self_update]") {
     CHECK(r.get("qml/A.qml") == "a2");
     CHECK(r.get("qml/B.qml") == "b2");
     CHECK(r.get("update/state") == "brak");
-    CHECK_FALSE(update::take_failed_update(r.in()).has_value());
+    CHECK_FALSE(update::failed_update(r.in()).has_value());
 }
 
 TEST_CASE("8-1: niepotwierdzona wersja wraca razem z baza", "[fast][self_update]") {
@@ -80,8 +80,9 @@ TEST_CASE("8-1: niepotwierdzona wersja wraca razem z baza", "[fast][self_update]
               return false;
           }) == update::UpdateOutcome::restored);
     r.check_old();
-    CHECK(update::take_failed_update(r.in()) == "0.1.9");
-    CHECK_FALSE(update::take_failed_update(r.in()).has_value());
+    CHECK(update::failed_update(r.in()).value().version == "0.1.9");
+    update::forget_failed_update(r.in());
+    CHECK_FALSE(update::failed_update(r.in()).has_value());
 }
 
 TEST_CASE("8-1: zablokowany plik cofa juz podmienione", "[fast][self_update]") {
@@ -172,11 +173,48 @@ TEST_CASE("8-3: serwer obok klienta: osobne pliki aktualizacji, baza bez kopii",
           }) == update::UpdateOutcome::restored);
     CHECK(r.get("es-server.exe") == "stary");
     CHECK_FALSE(update::in_trial(in));
-    CHECK(update::take_failed_update(in) == "0.2.0");
+    CHECK(update::failed_update(in).value().version == "0.2.0");
+    update::forget_failed_update(in);
     CHECK(r.get("update/state") == "staged 0.1.9");  // aktualizacja klienta nietknięta
 
     r.put("server-update/state", "staged 0.2.1");
     update::abandon_update(in);
     CHECK(update::may_start(in, {}));
-    CHECK(update::take_failed_update(in) == "0.2.1");
+    CHECK(update::failed_update(in).value().version == "0.2.1");
+}
+
+TEST_CASE("8-3: plik zajety przez inny program nie blokuje cofniecia", "[fast][self_update]") {
+    const Rig r;
+    r.put("update/state", "staged 0.1.9 1798027200000");
+    // Jak działający program: czytać wolno, podmienić nie.
+    const auto held = update::FileLock::share(r.root / "qml/A.qml");
+    REQUIRE(held.has_value());
+    CHECK(update::apply_update(r.in(), [] { return true; }) == update::UpdateOutcome::restored);
+    r.check_old();
+    CHECK(update::failed_update(r.in()).value().version == "0.1.9");
+    CHECK(update::failed_update(r.in()).value().started_ms == 1'798'027'200'000);
+    CHECK(r.get("update/log.txt").contains("A.qml"));
+}
+
+TEST_CASE("8-3: kilka serwerow z jednego folderu, launcher czeka na wszystkie", "[fast][self_update]") {
+    const Rig r;
+    const auto file = update::server_at(r.root).running_lock;
+    auto first = update::FileLock::share(file);
+    {
+        const auto second = update::FileLock::share(file);
+        REQUIRE(second.has_value());
+        first.reset();
+        CHECK_FALSE(update::FileLock::take(file).has_value());
+    }
+    CHECK(update::FileLock::take(file).has_value());
+    CHECK(update::client_at(r.root).update_lock == update::server_at(r.root).update_lock);
+}
+
+TEST_CASE("8-3: potwierdzona wersja nie jest cofana po przerwanym sprzataniu", "[fast][self_update]") {
+    const Rig r;
+    r.put("update/state", "trial 0.1.9");
+    r.put("update/tried", "1");
+    r.put("update/ok", "ok");
+    CHECK(update::may_start(r.in(), {}));
+    CHECK(r.get("update/state") == "brak");
 }
