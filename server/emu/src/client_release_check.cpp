@@ -1,11 +1,13 @@
 #include "es/srv/emu/client_release_check.hpp"
 
 #include "es/crypto/hex.hpp"
+#include "es/srv/app/db_lock.hpp"
 #include "es/srv/emu/release_source.hpp"
-#include "es/srv/infra/client_release.hpp"
 
 #include <fstream>
+#include <optional>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 namespace es::srv::emu {
@@ -14,18 +16,28 @@ namespace fs = std::filesystem;
 
 namespace {
 
-// Stare ZIP-y; plik właśnie pobierany przez klienta zostaje do następnego razu.
+// Stare ZIP-y i resztki przerwanych pobrań; plik właśnie pobierany przez klienta zostaje do następnego razu.
 void remove_old(const fs::path& dir, const std::string& keep) {
     std::vector<fs::path> old;
     std::error_code ec;
     for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
-        if (it->path().extension() == ".zip" && it->path().filename() != keep) {
+        const fs::path ext = it->path().extension();
+        if ((ext == ".zip" || ext == ".part") && it->path().filename() != keep) {
             old.push_back(it->path());
         }
     }
     for (const fs::path& p : old) {
         fs::remove(p, ec);
     }
+}
+
+std::optional<manifest::ClientRelease> offered(const fs::path& dir, std::string_view key) {
+    std::ifstream in(dir / "windows.json", std::ios::binary);
+    std::string text(manifest::kMaxClientRelease, '\0');
+    in.read(text.data(), static_cast<std::streamsize>(text.size()));
+    text.resize(static_cast<std::size_t>(in.gcount()));
+    auto release = manifest::parse_client_release(text, key);
+    return release ? std::optional(std::move(*release)) : std::nullopt;
 }
 
 }  // namespace
@@ -57,9 +69,20 @@ std::expected<std::string, std::string> check_client_release(const EmuNet& net, 
     if (!release) {
         return std::unexpected("wydanie odrzucone: " + release.error());
     }
-    const auto have = infra::find_client_release(clients_dir, "windows");
-    if (have && manifest::parse_version(have->version) >= manifest::parse_version(release->version)) {
-        return "bez zmian, wersja " + have->version;
+    const auto digest = crypto::sha256_from_hex(release->sha256);
+    // Wersja z opisu, także gdy brak ZIP-a: inaczej usunięty plik otwierałby drogę starszemu wydaniu.
+    if (const auto have = offered(clients_dir, key)) {
+        const auto mine = manifest::parse_version(have->version);
+        const auto theirs = manifest::parse_version(release->version);
+        if (mine > theirs) {
+            return "bez zmian, wersja " + have->version;
+        }
+        if (mine == theirs) {
+            const auto sha = app::DbLock::unlocked([&] { return sha256_file(clients_dir / have->file); });
+            if (sha && sha == digest) {
+                return "bez zmian, wersja " + have->version;
+            }  // brak albo uszkodzony ZIP, np. po zaniku prądu: pobranie od nowa
+        }
     }
     const auto needs = manifest::parse_version(release->server_min);
     if (!needs) {
@@ -73,9 +96,7 @@ std::expected<std::string, std::string> check_client_release(const EmuNet& net, 
     if (!zip || zip->asset != release->file) {
         return std::unexpected("wydanie bez pliku " + release->file);
     }
-    if (auto got = download_file(net, zip->url, clients_dir / release->file,
-                                 crypto::sha256_from_hex(release->sha256));
-        !got) {
+    if (auto got = download_file(net, zip->url, clients_dir / release->file, digest, release->size); !got) {
         return std::unexpected(got.error());
     }
     // Opis na końcu: od tej chwili serwer podaje nowe wydanie.

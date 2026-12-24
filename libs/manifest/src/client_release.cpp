@@ -34,6 +34,10 @@ std::int64_t number(const json::object& o, std::string_view key) {
     return v != nullptr && v->is_int64() ? v->get_int64() : -1;
 }
 
+std::optional<json::object> outer_of(std::string_view document) {
+    return document.size() > kMaxClientRelease ? std::nullopt : object_of(document);
+}
+
 // Sama nazwa pliku ZIP: opis nie wskaże niczego spoza katalogu wydań.
 bool plain_zip(std::string_view s) {
     return s.size() <= 100 && s.ends_with(".zip") && !s.starts_with('.') &&
@@ -82,13 +86,13 @@ std::optional<ProgramVersion> parse_version(std::string_view text) {
 }
 
 std::expected<ClientRelease, std::string> read_client_release(std::string_view document) {
-    const auto outer = object_of(document);
+    const auto outer = outer_of(document);
     return outer ? fields_of(text(*outer, "release")) : std::unexpected(std::string("zły opis"));
 }
 
 std::expected<ClientRelease, std::string> parse_client_release(std::string_view document,
                                                                std::string_view key_hex) {
-    const auto outer = object_of(document);
+    const auto outer = outer_of(document);
     if (!outer) {
         return std::unexpected("zły opis");
     }
