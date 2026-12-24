@@ -193,7 +193,7 @@ ArtBrowser::Backend ArtBrowser::program(const fs::path& root) {
         [http = client(app::art_key_hosts(), std::chrono::seconds(30), std::size_t{16} << 20U)](
             const net::PublicRequest& q) { return http->send(q); },
         root / "data" / "libretro");
-    b.download = [http = client(app::art_file_hosts(), std::chrono::seconds(180), std::size_t{64} << 20U)](
+    b.download = [http = client(app::art_file_hosts(), std::chrono::seconds(180), std::size_t{96} << 20U)](
                      const net::PublicRequest& q) { return http->send(q); };
     const fs::path exe = fs::path(QCoreApplication::applicationDirPath().toStdWString()) / "es-imgdec.exe";
     b.decode = [exe](std::span<const std::uint8_t> bytes, const imgdec::DecodeRequest& request) {

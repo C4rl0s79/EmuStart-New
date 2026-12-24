@@ -433,7 +433,6 @@ TEST_CASE("es-imgdec 7-2: animacja i obraz statyczny sie nie zastepuja, limity k
     for (const auto& input : {png_bytes(), jpeg_bytes(), webp_bytes(), anim_gif(1)}) {
         CHECK(error_of(dec.decode(input, req)) == "static");
     }
-    CHECK(error_of(dec.decode(anim_webp(0, 1001), req)) == "too_large");
     CHECK(error_of(dec.decode(bytes_of("to nie jest obraz"), req)) == "invalid");
     CHECK(error_of(dec.decode(png_header_only(9000, 9000), req)) == "too_large");
     auto cut = anim_gif(2);
@@ -447,6 +446,33 @@ TEST_CASE("es-imgdec 7-2: animacja i obraz statyczny sie nie zastepuja, limity k
     auto wide = anim_png();
     wide[8 + 25 + 20 + 12 + 3] = 255;
     CHECK(error_of(dec.decode(wide, req)) == "invalid");
+}
+
+// Serwisy mają pliki urwane w połowie i kilkuminutowe: gra to, co da się odczytać, od dwóch klatek.
+TEST_CASE("es-imgdec 7-29: urwana albo za dluga animacja gra poczatek", "[fast][imgdec]") {
+    ImageDecoder dec = decoder();
+    DecodeRequest req;
+    req.animated = true;
+
+    auto cut = anim_png();
+    cut.resize(cut.size() - 12);  // bez IEND
+    chunk(cut, "fcTL", {0, 0,   0, 3,
+                        0, 0,   0, static_cast<std::uint8_t>(kAw),
+                        0, 0,   0, static_cast<std::uint8_t>(kAh),
+                        0, 0,   0, 0,
+                        0, 0,   0, 0,
+                        0, 120, 3, 232,
+                        0, 0});
+    cut.insert(cut.end(), {0, 0, 255, 0, 'f', 'd', 'A', 'T', 0, 0, 0, 4, 1, 2, 3});  // urwany w danych klatki
+    const auto part = dec.decode(cut, req);
+    REQUIRE(part.has_value());
+    const Played p = play(part->variants[0].bytes);
+    CHECK(p.ms == std::vector<int>{120, 250});
+    CHECK(green(p.right[1]));
+
+    const auto lengthy = dec.decode(anim_webp(0, 2001), req);
+    REQUIRE(lengthy.has_value());
+    CHECK(play(lengthy->variants[0].bytes).ms.size() <= 2000);
 }
 
 TEST_CASE("es-imgdec 7-17: tylko wydajne rdzenie, przy jednakowych wybiera system", "[fast][imgdec]") {
