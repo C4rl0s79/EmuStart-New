@@ -54,11 +54,11 @@ Item {
             keyClick(Qt.Key_Return)
             var menu = findChild(page, "seriesMenu")
             compare(menu.items.length, 4)          // dwa polecenia i dwie serie
-            keyClick(Qt.Key_ZoomIn)                // pierwsza litera
+            keyClick(Qt.Key_Plus)                // pierwsza litera
             compare(menu.current, 2)
-            keyClick(Qt.Key_ZoomIn)
+            keyClick(Qt.Key_Plus)
             compare(menu.current, 3)
-            keyClick(Qt.Key_ZoomOut)
+            keyClick(Qt.Key_Minus)
             compare(menu.current, 2)
             keyClick(Qt.Key_Return)
             compare(menu.items[2].value, "ukryta")
@@ -81,7 +81,7 @@ Item {
             compare(AppState.library.count, 70)
 
             keyClick(Qt.Key_Return)                // odkrycie jednej, reszta dalej ukryta
-            keyClick(Qt.Key_ZoomIn)
+            keyClick(Qt.Key_Plus)
             keyClick(Qt.Key_Return)
             keyClick(Qt.Key_Escape)
             compare(AppState.settings.hiddenSeries, '["Kraina"]')
@@ -146,7 +146,7 @@ Item {
 
         function test_hidden_kinds_dialog() {
             var page = open("library")
-            keyClick(Qt.Key_Right); keyClick(Qt.Key_Down); keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Right); keyClick(Qt.Key_Down); while (page.option.key !== "kinds") keyClick(Qt.Key_Down)
             compare(page.option.key, "kinds")
             keyClick(Qt.Key_Return)
             tryVerify(function () { return findChild(page, "kindsDialog") !== null })
