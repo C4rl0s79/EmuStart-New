@@ -231,7 +231,7 @@ ClientResult<bool> ArtSync::begin() {
     queue_.clear();
     asking_.clear();
     // 7-37: gra nie czeka na wolnego dostawcę, zanim zapyta szybkich.
-    std::ranges::stable_partition(options_.providers, [](const auto& p) { return p.interval.count() == 0; });
+    std::ranges::stable_partition(options_.providers, [](const auto& p) { return !p.extra; });
     waiting_ = std::vector<std::list<Job>>(options_.providers.size());
     if (auto known = matches(*db_)) {
         matches_ = std::move(*known);
@@ -239,7 +239,7 @@ ClientResult<bool> ArtSync::begin() {
         return std::unexpected(std::move(known.error()));
     }
     downloads_.clear();
-    at_ = finished_ = downloaded_ = files_ = files_total_ = 0;
+    at_ = finished_ = extra_ = extra_done_ = downloaded_ = files_ = files_total_ = 0;
     files_done_ = files_blocked_ = false;
     look_for_files_ = true;
     off_.assign(options_.providers.size(), false);
@@ -480,6 +480,23 @@ ClientResult<void> ArtSync::mark_searched(const Job& job, std::int64_t again) {
 }
 
 // Następne zapytanie o grę; to, o co niedawno pytano, i wyłączeni dostawcy są pomijani.
+bool ArtSync::busy(const Job& job) {
+    return job.identified.valid() || job.page.valid();
+}
+
+// Serwis z odstępem i tak odpowiada po kolei: więcej zapytań tylko zajęłoby miejsca innym serwisom.
+bool ArtSync::full(std::size_t provider) const {
+    return options_.providers[provider].interval.count() > 0 &&
+           std::ranges::count_if(asking_, [&](const Job& j) { return j.provider == provider && busy(j); }) >=
+               2;
+}
+
+void ArtSync::count() {
+    if (++finished_ % kPushEvery == 0) {
+        std::ignore = push();  // zajęty serwer nie przerywa szukania: wybory czekają w bazie
+    }
+}
+
 ClientResult<bool> ArtSync::ask(Job& job) {
     const auto next_provider = [&job] {
         ++job.provider;
@@ -493,7 +510,7 @@ ClientResult<bool> ArtSync::ask(Job& job) {
             continue;
         }
         const auto now = std::chrono::steady_clock::now();
-        const bool wait = now < free_at_[job.provider];
+        const bool wait = now < free_at_[job.provider] || full(job.provider);
         if (job.id) {
             if (job.kind < job.missing.size()) {
                 if (wait) {
@@ -513,6 +530,11 @@ ClientResult<bool> ArtSync::ask(Job& job) {
         }
         if (job.missing.empty()) {
             return false;
+        }
+        if (p->extra && !job.extra) {
+            job.extra = true;
+            ++extra_;
+            count();
         }
         if (wait) {
             return true;
@@ -629,10 +651,9 @@ ClientResult<ArtSync::Progress> ArtSync::next() {
     }
     // Gra czekająca na zajętego dostawcę odkłada się do `waiting_`, a jej miejsce bierze następna.
     const auto idle = [this](std::size_t p) {
-        return !waiting_[p].empty() && std::chrono::steady_clock::now() >= free_at_[p];
+        return !waiting_[p].empty() && std::chrono::steady_clock::now() >= free_at_[p] && !full(p);
     };
-    const auto busy = [](const Job& j) { return j.identified.valid() || j.page.valid(); };
-    auto running = static_cast<std::size_t>(std::ranges::count_if(asking_, busy));
+    auto running = static_cast<std::size_t>(std::ranges::count_if(asking_, &ArtSync::busy));
     for (auto job = asking_.begin(); running < options_.searches;) {
         if (job == asking_.end()) {
             const auto free = std::views::iota(std::size_t{0}, waiting_.size());
@@ -651,10 +672,12 @@ ClientResult<ArtSync::Progress> ArtSync::next() {
                 return std::unexpected(more.error());
             }
             if (!*more) {
-                job = asking_.erase(job);
-                if (++finished_ % kPushEvery == 0) {
-                    std::ignore = push();  // zajęty serwer nie przerywa szukania: wybory czekają w bazie
+                if (job->extra) {
+                    ++extra_done_;
+                } else {
+                    count();
                 }
+                job = asking_.erase(job);
                 continue;
             }
             if (!busy(*job)) {

@@ -18,7 +18,10 @@ Item {
         when: windowShown
 
         function init() { failOnWarning(/undefined|TypeError|ReferenceError/) }
-        function cleanup() { AppState.tv = false }
+        function cleanup() {
+            AppState.setSetting("profile", "desktop")
+            AppState.setSetting("look.art_size", "1")
+        }
         function picker(title, id) {
             var p = createTemporaryObject(pickerC, host, {game: {gameId: id || "gog:1", title: title, year: 1990}})
             AppState.art.useSource("steamgriddb")
@@ -249,7 +252,7 @@ Item {
         }
 
         function test_tv_pad_only() {
-            AppState.tv = true
+            AppState.setSetting("profile", "tv")  // zapis wielkości miniatur wczytuje ustawienia od nowa
             var p = picker("Gra")
             var grid = findChild(p, "artGrid")
             tryCompare(AppState.art, "count", 50)

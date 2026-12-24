@@ -5,6 +5,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-41 — najwolniejszy serwis nie wyznacza czasu szukania grafik
+
+Zgłoszenie użytkownika 2026-12-24: program podaje 59 h, wcześniej 32 h. Pomiar w działającym kliencie: iiDB kończy ok. 14 gier na
+minutę, a licznik zalicza grę dopiero po nim. IGDB przyjmuje 200 zapytań na minutę, ale czekające na swoją kolej zajmują
+wszystkie miejsca, więc SteamGridDB stoi.
+
+- IGDB dostaje swój odstęp (0,3 s) do wspólnej kolejki, a serwis z odstępem najwyżej dwa zapytania naraz. Gra, która na niego
+  czeka, odchodzi na bok i nie zajmuje miejsca innym.
+- iiDB jest serwisem dodatkowym: licznik i czas dotyczą pozostałych, a po nich widać osobny etap „Szukanie dodatkowych grafik
+  w iiDB”. Pierwszeństwo serwisów się nie zmienia.
+
+Zakres systemowy: reguła w `ArtSync`, dla wszystkich gier i serwisów.
+U innych użytkowników: tak samo; bez klucza iiDB drugiego etapu nie ma.
+
 ### Plan: 7-39 — okno grafik: wszystkie serwisy naraz, obecne grafiki, pamiętana wielkość miniatur
 
 Polecenie użytkownika 2026-12-24: uzupełnić okno o to, co ma PyLinksWeb (`web/app.js`, `pylinks/api.py`, `services/art.py`).
