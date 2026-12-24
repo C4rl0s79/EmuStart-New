@@ -299,3 +299,47 @@ TEST_CASE("6c-2: zwykle podmiany nie wypieraja jedynej kopii odrzuconego zapisu"
     }
     CHECK(kept);
 }
+
+TEST_CASE("6c-3: slot wspolny dla urzadzen, kazdy ma osobne zapisy", "[fast][client]") {
+    Fixture f;
+    app::Session session{enrolled(f), quick()};
+    Computer a(f, session, "a");
+    Computer b(f, session, "b");
+    a.put("gra.srm", "slot 1");
+    CHECK_FALSE(a.run());
+    CHECK(a.sync.active_slot(kGame.account, kGame.key).value() == 1);
+    REQUIRE(a.sync.choose_slot(kGame.account, kGame.key, 2).has_value());
+    CHECK(b.sync.active_slot(kGame.account, kGame.key).value() == 2);
+
+    app::SaveGame second = kGame;
+    second.slot = 2;
+    const fs::path there = app::SaveSync::dir_of(a.root, second);
+    CHECK(there != a.dir());
+    fs::create_directories(there);
+    std::ofstream(there / "gra.srm", std::ios::binary) << "slot 2";
+    REQUIRE(a.sync.sync(a.root, second, SaveChoice::ask, {}).has_value());
+    REQUIRE(b.sync.sync(b.root, second, SaveChoice::ask, {}).has_value());
+    CHECK_FALSE(b.run());
+    CHECK(b.files().at("gra.srm") == "slot 1");
+    CHECK(fs::file_size(app::SaveSync::dir_of(b.root, second) / "gra.srm") == 6);
+    CHECK(a.files() == std::map<std::string, std::string>{{"gra.srm", "slot 1"}});
+}
+
+TEST_CASE("6c-3: poprzednia wersja wraca, a obecna zostaje w historii", "[fast][client]") {
+    Fixture f;
+    app::Session session{enrolled(f), quick()};
+    Computer a(f, session, "a");
+    a.put("gra.srm", "poziom 1");
+    CHECK_FALSE(a.run());
+    a.put("gra.srm", "poziom 2!", 5);
+    CHECK_FALSE(a.run());
+    auto old = a.sync.versions(kGame).value();
+    REQUIRE(old.size() == 1);
+    a.put("gra.srm", "poziom 3!!", 9);  // jeszcze niewysłany: też nie może przepaść
+    REQUIRE(a.sync.restore_version(a.root, kGame, old[0].kind, old[0].version.id, {}).has_value());
+    CHECK(a.files().at("gra.srm") == "poziom 1");
+    CHECK(a.sync.versions(kGame).value().size() == 3);
+    Computer b(f, session, "b");
+    CHECK_FALSE(b.run());
+    CHECK(b.files().at("gra.srm") == "poziom 1");
+}

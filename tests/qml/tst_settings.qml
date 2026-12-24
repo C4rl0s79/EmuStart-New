@@ -187,7 +187,12 @@ Item {
             keyClick(Qt.Key_Down)
             verify(findChild(form, "raPassword").activeFocus)
             for (c of "haslo") keyClick(c)
-            keyClick(Qt.Key_Return)
+            keyClick(Qt.Key_Return)  // 7-34: w TV A otwiera klawiaturę, „Gotowe” wysyła
+            var win = page.Window.contentItem
+            tryVerify(function () { var k = findChild(win, "screenKeyboard"); return k && k.activeFocus })
+            compare(findChild(win, "keyboardText").text, "●●●●●|")
+            keyClick(Qt.Key_F10)
+            tryVerify(function () { return AppState.achievements.checking === true })
             compare(AppState.achievements.checking, true)
             compare(findChild(form, "raPassword").text, "")  // hasło nie zostaje w oknie
             AppState.setAchievements({user: "", found: [], message: "Zła nazwa gracza albo hasło.", failed: true})

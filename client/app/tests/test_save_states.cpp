@@ -1,0 +1,109 @@
+// 6c-3: stany gry na dysku: numery, slot, kosz i start od wybranego stanu.
+#include "server_fixture.hpp"
+
+#include "es/cli/app/emu_session.hpp"
+#include "es/cli/app/save_states.hpp"
+
+#include <chrono>
+#include <fstream>
+#include <iterator>
+
+using namespace es::cli;
+using namespace es_cli_test;
+namespace fs = std::filesystem;
+
+namespace {
+
+void put(const fs::path& file, const std::string& text, int minute = 0) {
+    fs::create_directories(file.parent_path());
+    std::ofstream(file, std::ios::binary) << text;
+    fs::last_write_time(
+        file, std::chrono::clock_cast<std::chrono::file_clock>(
+                  std::chrono::sys_days{std::chrono::year{2026} / 12 / 1} + std::chrono::minutes(minute)));
+}
+
+std::string text(const fs::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), {}};
+}
+
+}  // namespace
+
+TEST_CASE("6c-3: zmiana numeru i kopia do slotu nigdy nie nadpisuja stanu", "[fast][client]") {
+    const Dir tmp;
+    const fs::path dir = tmp.path / "states";
+    const fs::path other = tmp.path / "slot2";
+    put(dir / "gra.state", "zero", 1);
+    put(dir / "gra.state.png", "obraz");
+    put(dir / "gra.state3", "trzy", 2);
+    put(dir / "gra.state.auto", "auto", 3);
+    const auto states = app::list_states(dir);
+    REQUIRE(states.size() == 3);  // miniatura nie jest stanem
+    CHECK(states[0].name == "gra.state.auto");
+    CHECK_FALSE(states[0].number);
+    CHECK(states[2].picture.filename() == "gra.state.png");
+
+    CHECK_FALSE(app::renumber_state(dir, "gra.state", 3).has_value());
+    CHECK(text(dir / "gra.state3") == "trzy");
+    REQUIRE(app::renumber_state(dir, "gra.state", 5).has_value());
+    CHECK(text(dir / "gra.state5") == "zero");
+    CHECK(text(dir / "gra.state5.png") == "obraz");
+    CHECK_FALSE(fs::exists(dir / "gra.state"));
+    CHECK(app::free_state_numbers(dir, "gra.state3").front() == 0);
+
+    put(other / "gra.state3", "cudzy");
+    REQUIRE(app::copy_state(dir, "gra.state3", other, false).has_value());
+    CHECK(text(other / "gra.state3") == "cudzy");
+    CHECK(text(other / "gra.state4") == "trzy");
+    REQUIRE(app::copy_state(dir, "gra.state5", other, true).has_value());
+    CHECK_FALSE(fs::exists(dir / "gra.state5"));
+    CHECK(text(other / "gra.state5.png") == "obraz");
+    CHECK_FALSE(app::copy_state(dir, "../slot2/gra.state3", dir, true).has_value());  // tylko z listy
+}
+
+TEST_CASE("6c-3: stan z kosza wraca, takze gdy numer jest juz zajety", "[fast][client]") {
+    const Dir tmp;
+    const fs::path dir = tmp.path / "states";
+    const fs::path trash = tmp.path / "kosz";
+    put(dir / "gra.state1", "stary");
+    REQUIRE(app::trash_state(dir, "gra.state1", trash).has_value());
+    CHECK(app::list_states(dir).empty());
+    put(dir / "gra.state1", "nowy");
+    const auto kept = app::list_trash(trash);
+    REQUIRE(kept.size() == 1);
+    REQUIRE(app::restore_state(trash, kept[0].name, dir).has_value());
+    CHECK(text(dir / "gra.state1") == "nowy");
+    CHECK(text(dir / "gra.state2") == "stary");
+    CHECK(app::list_trash(trash).empty());
+}
+
+TEST_CASE("6c-3: wybrany stan wczytuje sie jako autozapis, a autozapis gracza wraca", "[fast][client]") {
+    const Dir tmp;
+    const fs::path& dir = tmp.path;
+    const fs::path live = dir / "gra.state.auto";
+    put(dir / "gra.state2", "wybrany", 1);
+    put(live, "gracza", 2);
+    REQUIRE(app::begin_chosen_state(dir, "gra.state2").has_value());
+    CHECK(text(live) == "wybrany");
+    REQUIRE(app::end_chosen_state(dir).has_value());
+    CHECK(text(live) == "gracza");
+    CHECK(text(dir / "gra.state2") == "wybrany");
+
+    // Gra zapisała własny autozapis: ten zostaje.
+    REQUIRE(app::begin_chosen_state(dir, "gra.state2").has_value());
+    put(live, "z tej gry", 9);
+    REQUIRE(app::end_chosen_state(dir).has_value());
+    CHECK(text(live) == "z tej gry");
+
+    // Program zamknięty w trakcie: następny start najpierw przywraca.
+    REQUIRE(app::begin_chosen_state(dir, "gra.state2").has_value());
+    REQUIRE(app::begin_chosen_state(dir, "gra.state2").has_value());
+    REQUIRE(app::end_chosen_state(dir).has_value());
+    CHECK(text(live) == "z tej gry");
+
+    fs::remove(live);
+    REQUIRE(app::begin_chosen_state(dir, "gra.state2").has_value());
+    REQUIRE(app::end_chosen_state(dir).has_value());
+    CHECK_FALSE(fs::exists(live));
+    CHECK_FALSE(app::begin_chosen_state(dir, "gra.srm").has_value());
+}

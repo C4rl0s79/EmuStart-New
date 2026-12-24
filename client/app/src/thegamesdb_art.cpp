@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <utility>
@@ -86,8 +87,8 @@ public:
     std::expected<json::array, ArtFail> images(const std::string& id) {
         {
             const std::scoped_lock lock(mutex_);
-            if (id == images_of_) {
-                return images_;
+            if (const auto known = images_.find(id); known != images_.end()) {
+                return known->second;
             }
         }
         const auto body =
@@ -96,9 +97,10 @@ public:
             return std::unexpected(body.error());
         }
         const std::scoped_lock lock(mutex_);
-        images_of_ = id;
-        images_ = list(child(child(*body, "data"), "images"), id);
-        return images_;
+        if (images_.size() >= 64) {
+            images_.clear();  // gry szukane naraz mieszczą się z zapasem
+        }
+        return images_[id] = list(child(child(*body, "data"), "images"), id);
     }
 
 private:
@@ -136,8 +138,7 @@ private:
     int reserve_;
     std::mutex mutex_;
     std::optional<std::int64_t> left_;  // brak = jeszcze nie wiadomo
-    std::string images_of_;
-    json::array images_;
+    std::map<std::string, json::array> images_;
 };
 
 int platform_of(const ArtGame& game) {
