@@ -59,6 +59,7 @@ struct Fixture {
         cfg.private_listeners = {{"127.0.0.1", 0}};
         es::srv::main::ServerOptions o;
         o.test_hashing = true;
+        o.internet = false;
         o.media_per_minute = media_per_minute;
         o.schedule_maintenance = false;  // fikstura pisze do magazynu poza zadaniami (5c-31)
         o.now = std::move(now);          // puste = zegar systemowy

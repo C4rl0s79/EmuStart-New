@@ -121,6 +121,18 @@ struct InBackground {
     }
 };
 
+// Zadanie z siecią: przerwane zamykaniem serwera wraca do kolejki bez błędu i bez opóźnienia.
+struct Interruptible {
+    InBackground job;
+    const std::atomic<bool>* stopping;
+
+    app::JobStep operator()(app::JobContext& ctx) const {
+        app::JobStep step = job(ctx);
+        const bool failed = step.outcome == app::JobOutcome::retry || step.outcome == app::JobOutcome::fatal;
+        return failed && *stopping ? app::JobStep{app::JobOutcome::more, {}} : std::move(step);
+    }
+};
+
 // Zadanie z terminem dobowym, potrzebne od razu: harmonogram trzyma już w kolejce jutrzejsze i samo `enqueue`
 // oddałoby je bez zmiany terminu.
 bool queue_now(infra::JobStore& jobs, api::ServerJobKind kind, std::int64_t at) {
@@ -341,6 +353,7 @@ struct Server::Impl {
     std::atomic<std::uint64_t> job_steps{0};
     std::mutex wake_mu;
     std::condition_variable_any wake;
+    std::atomic<bool> stopping{false};
     std::jthread job_thread;
     std::jthread checkpoint_thread;
 
@@ -668,37 +681,46 @@ struct Server::Impl {
             return InBackground{[this](app::JobContext& x) { return rom_index_step(x); }}(c);
         });
         executor.on(api::ServerJobKind::dat_load,
-                    InBackground{[this](app::JobContext&) { return arcade_index_step(); }});
-        executor.on(api::ServerJobKind::launchbox_sync, InBackground{[this](app::JobContext& c) {
-                        const archive::ArchiveExtractor extractor(exe_dir() / "es-extract.exe");
-                        return emu::launchbox_step(c, db, emu_net(), extractor,
-                                                   emu_downloads.parent_path() / "launchbox", now());
-                    }});
+                    Interruptible{{[this](app::JobContext&) { return arcade_index_step(); }}, &stopping});
+        executor.on(api::ServerJobKind::launchbox_sync,
+                    Interruptible{{[this](app::JobContext& c) {
+                                      const archive::ArchiveExtractor extractor(exe_dir() / "es-extract.exe");
+                                      return emu::launchbox_step(c, db, emu_net(), extractor,
+                                                                 emu_downloads.parent_path() / "launchbox",
+                                                                 now());
+                                  }},
+                                  &stopping});
         net::PublicHttpsOptions emu_opt;
         for (const std::string_view h : emu::emu_allowed_hosts()) {
             emu_opt.allowed_hosts.emplace_back(h);
         }
         emu_opt.keep_alive = true;
+        if (!opt.internet) {
+            emu_opt.resolve = [](const std::string&) { return std::vector<boost::asio::ip::address>{}; };
+        }
         emu_http = std::make_unique<net::PublicHttpsClient>(std::move(emu_opt));
         executor.on(api::ServerJobKind::emu_check,
-                    InBackground{[this](app::JobContext& c) { return emu_check_step(c); }});
-        executor.on(api::ServerJobKind::client_release_check, InBackground{[this](app::JobContext&) {
-                        const auto own = emu::check_server_release(emu_net(), releases_dir, common::kVersion);
-                        const auto client =
-                            emu::check_client_release(emu_net(), clients_dir, common::kVersion);
-                        std::string error;
-                        for (const auto& [name, r] : {std::pair{"serwer", &own}, {"klient", &client}}) {
-                            std::cerr << "es-server: wydanie, " << name << ": "
-                                      << (*r ? **r : "blad — " + r->error()) << '\n';
-                            if (!*r) {
-                                error += std::string(error.empty() ? "" : "; ") + name + ": " + r->error();
-                            }
+                    Interruptible{{[this](app::JobContext& c) { return emu_check_step(c); }}, &stopping});
+        executor.on(
+            api::ServerJobKind::client_release_check,
+            Interruptible{
+                {[this](app::JobContext&) {
+                    const auto own = emu::check_server_release(emu_net(), releases_dir, common::kVersion);
+                    const auto client = emu::check_client_release(emu_net(), clients_dir, common::kVersion);
+                    std::string error;
+                    for (const auto& [name, r] : {std::pair{"serwer", &own}, {"klient", &client}}) {
+                        std::cerr << "es-server: wydanie, " << name << ": "
+                                  << (*r ? **r : "blad — " + r->error()) << '\n';
+                        if (!*r) {
+                            error += std::string(error.empty() ? "" : "; ") + name + ": " + r->error();
                         }
-                        return error.empty() ? app::JobStep{}
-                                             : app::JobStep{app::JobOutcome::retry, std::move(error)};
-                    }});
+                    }
+                    return error.empty() ? app::JobStep{}
+                                         : app::JobStep{app::JobOutcome::retry, std::move(error)};
+                }},
+                &stopping});
         executor.on(api::ServerJobKind::emu_ingest,
-                    InBackground{[this](app::JobContext& c) { return emu_ingest_step(c); }});
+                    Interruptible{{[this](app::JobContext& c) { return emu_ingest_step(c); }}, &stopping});
     }
 
     // `emu_check` (6b-8b): jedna potrzebna pozycja (emulator albo rdzeń) na krok — między pozycjami idą inne
@@ -1383,6 +1405,8 @@ void Server::stop() noexcept {
     }
     if (impl_->job_thread.joinable()) {
         impl_->job_thread.request_stop();
+        impl_->stopping = true;
+        impl_->emu_http->cancel();
         impl_->job_thread.join();
     }
     if (impl_->checkpoint_thread.joinable()) {

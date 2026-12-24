@@ -391,6 +391,35 @@ TEST_CASE("PublicHttps: limit tresci, plik docelowy i usuniecie przy bledzie", "
     CHECK_FALSE(std::filesystem::exists(file));
 }
 
+TEST_CASE("PublicHttps 8-5b: cancel przerywa pobieranie i nie wpuszcza nastepnych", "[fast][net]") {
+    using namespace std::chrono_literals;
+    const Dir dir;
+    const auto tls = material(dir, "a", {"api.test.example"});
+    std::atomic<bool> asked{false};
+    FakeServer server(tls, [&](const auto&) {
+        asked = true;
+        std::this_thread::sleep_for(2s);
+        return ok("x");
+    });
+    PublicHttpsClient client(options(tls.cert_pem));
+    const auto file = dir.path / "plik.bin";
+    std::thread stop([&] {
+        while (!asked) {
+            std::this_thread::sleep_for(5ms);
+        }
+        client.cancel();
+    });
+    const auto from = std::chrono::steady_clock::now();
+    const auto saved = client.send_to_file({.url = url("api.test.example", server.port())}, file, 5000);
+    const auto took = std::chrono::steady_clock::now() - from;
+    stop.join();
+    REQUIRE_FALSE(saved.has_value());
+    CHECK(took < 1900ms);
+    CHECK_FALSE(std::filesystem::exists(file));
+    CHECK_FALSE(client.send({.url = url("api.test.example", server.port())}).has_value());
+    CHECK(server.connections == 1);
+}
+
 TEST_CASE("PublicHttps: odstep miedzy zadaniami do hosta i limit rownoczesnych polaczen", "[fast][net]") {
     const Dir dir;
     const auto tls = material(dir, "a", {"api.test.example"});

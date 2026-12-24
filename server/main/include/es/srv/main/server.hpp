@@ -35,6 +35,7 @@ struct ServerOptions {
     // Harmonogram GC i `gog_verify`. Wyłączany w testach, które piszą do magazynu poza zadaniami (GC nie
     // widzi takiego zapisu i usuwa świeże chunki bez manifestu).
     bool schedule_maintenance = true;
+    bool internet = true;  // testy: `false` = pobieranie emulatorów, wydań i opisów kończy się błędem od razu
     // Panel lokalny (ADR 0019): nazwa named pipe; nullopt = bez panelu (testy, które go nie potrzebują).
     std::optional<std::wstring> admin_pipe = std::wstring(admin_ipc::kDefaultPipeName);
     // Sesja konsoli dla kontroli wywołującego; puste = WTSGetActiveConsoleSessionId (produkcja).

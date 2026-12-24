@@ -57,6 +57,7 @@ ServerConfig config_for(const Dir& dir) {
 ServerOptions fast() {
     ServerOptions o;
     o.test_hashing = true;
+    o.internet = false;
     o.job_tick = std::chrono::milliseconds(20);
     o.admin_pipe = std::nullopt;
     return o;
