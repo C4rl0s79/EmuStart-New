@@ -22,7 +22,7 @@ constexpr std::array<Migration, 28> kMigrations{{
     {22, "wybor_grafik", &schema_0022_script},       {23, "serie_gier", &schema_0023_script},
     {24, "opisy_launchbox", &schema_0024_script},    {25, "liczba_graczy", &schema_0025_script},
     {26, "serie_na_poziomach", &schema_0026_script}, {27, "kolekcje", &schema_0027_script},
-    {28, "zapisy_gier", &schema_0028_script},
+    {28, "zapisy_gier", &schema_0028_script},        {29, "slot_zapisow", &schema_0029_script},
 }};
 
 }  // namespace

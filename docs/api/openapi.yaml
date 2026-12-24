@@ -877,6 +877,41 @@ paths:
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
 
+  /me/saves/{game}/slot:
+    put:
+      operationId: putSaveSlot
+      tags: [saves]
+      summary: Slot zapisów, w którym gracz gra (6c-3)
+      description: Wspólny dla urządzeń konta. Wygrywa późniejszy `at`; odpowiedź podaje obowiązujący slot.
+      x-es-requires: {auth: bearer}
+      x-es-max-body: 256
+      x-es-rate-limit: 1200 żądań na minutę na urządzenie, wspólnie dla wszystkich tras zapisów
+      x-es-errors: [unauthorized, bad_request, validation_failed, limit_exceeded, rate_limited]
+      parameters:
+        - name: game
+          in: path
+          required: true
+          description: Klucz zapisów gry (`save_key`).
+          schema: {type: string, pattern: '^[a-z0-9_]{1,64}$'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SaveSlot'}
+      responses:
+        '200':
+          description: OK
+          headers:
+            Cache-Control: {$ref: '#/components/headers/CacheControlNoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SaveSlot'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
   /me/save-chunks/{sha256}:
     get:
       operationId: getSaveChunk
@@ -2811,11 +2846,19 @@ components:
         core: {type: string, pattern: '^[a-z0-9_]{1,64}$', description: '`_` = rodzina bez rdzeni.'}
         slot: {type: integer, minimum: 1, maximum: 4}
         kind: {$ref: '#/components/schemas/SaveKind'}
-    SaveList:
+    SaveSlot:
       type: object
-      required: [bundles]
+      required: [slot, at]
       additionalProperties: false
       properties:
+        slot: {type: integer, minimum: 1, maximum: 4}
+        at: {type: integer, format: int64, minimum: 0, description: 'Chwila wyboru, ms UTC; 0 = nikt nie wybierał.'}
+    SaveList:
+      type: object
+      required: [bundles, active]
+      additionalProperties: false
+      properties:
+        active: {$ref: '#/components/schemas/SaveSlot'}
         bundles:
           type: array
           maxItems: 256

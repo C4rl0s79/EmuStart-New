@@ -46,6 +46,7 @@
     R(getSaves, get, "/me/saves/{game}", bearer, any_role, any_network, 0) \
     R(getSaveFiles, get, "/me/saves/{game}/{version}", bearer, any_role, any_network, 0) \
     R(commitSave, post, "/me/saves/{game}", bearer, any_role, any_network, 1048576) \
+    R(putSaveSlot, put, "/me/saves/{game}/slot", bearer, any_role, any_network, 256) \
     R(putSaveChunk, put, "/me/save-chunks/{sha256}", bearer, any_role, any_network, 4194304) \
     R(getSaveChunk, get, "/me/save-chunks/{sha256}", bearer, any_role, any_network, 0) \
     R(getMediaPlan, get, "/me/media-plan", bearer, any_role, any_network, 0) \

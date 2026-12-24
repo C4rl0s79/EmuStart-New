@@ -606,6 +606,14 @@ Response Dispatcher::saves_route(const RouteMatch& m, const Request& req, const 
         }
         return *files ? json(std::move(**files)) : problem(ErrorCode::not_found);
     }
+    if (m.id == api::RouteId::putSaveSlot) {
+        const auto wanted = api::parse_save_slot(req.body());
+        if (!wanted) {
+            return from_parse(wanted);
+        }
+        const auto active = saves_->set_slot(user, game, *wanted, now_());
+        return active ? json(api::to_json(*active)) : failed(active.error());
+    }
     const auto commit = api::parse_save_commit(req.body());
     if (!commit) {
         return from_parse(commit);
@@ -977,6 +985,7 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
         case api::RouteId::getSaves:
         case api::RouteId::getSaveFiles:
         case api::RouteId::commitSave:
+        case api::RouteId::putSaveSlot:
         case api::RouteId::putSaveChunk:
         case api::RouteId::getSaveChunk:
             return saves_route(*m, req, *principal, stream);

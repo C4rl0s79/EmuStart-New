@@ -149,6 +149,18 @@ TEST_CASE("SaveStore 6c-1: numer wersji nie wraca po przywroceniu bazy", "[fast]
     CHECK(f.store.commit(1, 5, "g", Saves::pack(lost, {{"s", "a"}}), 3000).error() == SaveErrc::conflict);
 }
 
+TEST_CASE("SaveStore 6c-3: wybrany slot jest wspolny, pozniejszy wybor wygrywa", "[fast][saves]") {
+    Saves f;
+    CHECK(f.store.list(1, "g").value().active == api::SaveSlot{});
+    CHECK(f.store.set_slot(1, "g", {3, 500}, 1000).value() == api::SaveSlot{3, 500});
+    CHECK(f.store.set_slot(1, "g", {2, 400}, 1000).value() == api::SaveSlot{3, 500});
+    CHECK(f.store.set_slot(1, "g", {4, 99'999}, 1000).value() ==
+          api::SaveSlot{4, 1000});  // zegar w przyszłości
+    CHECK(f.store.set_slot(1, "g", {1, 1100}, 1200).value() == api::SaveSlot{1, 1100});
+    CHECK(f.store.list(1, "g").value().active == api::SaveSlot{1, 1100});
+    CHECK(f.store.list(2, "g").value().active == api::SaveSlot{});
+}
+
 TEST_CASE("SaveStore 6c-1: pelne konto oddaje najstarsza historie, nigdy biezace wersje", "[fast][saves]") {
     Saves f(std::int64_t{3} * 4096 + 2000);  // trzy kawałki i ich spisy
     std::int64_t base = 0;

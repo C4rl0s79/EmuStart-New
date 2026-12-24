@@ -595,8 +595,16 @@ struct SaveBundle {
 
     friend bool operator==(const SaveBundle&, const SaveBundle&) = default;
 };
+// Slot, w którym gracz gra (6c-3); wspólny dla urządzeń konta, wygrywa późniejszy wybór.
+struct SaveSlot {
+    int slot = 1;
+    std::int64_t at = 0;  // UTC ms, zegar urządzenia; 0 = nikt nie wybierał
+
+    friend bool operator==(const SaveSlot&, const SaveSlot&) = default;
+};
 struct SaveList {
     std::vector<SaveBundle> bundles;
+    SaveSlot active;
 
     friend bool operator==(const SaveList&, const SaveList&) = default;
 };
@@ -1296,10 +1304,12 @@ struct Problem {
 [[nodiscard]] std::string to_json(const GameSeriesPage& v);
 [[nodiscard]] std::string to_json(const GameSeriesReport& v);
 [[nodiscard]] ParseResult<SaveList> parse_save_list(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<SaveSlot> parse_save_slot(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<SaveFiles> parse_save_files(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<SaveCommit> parse_save_commit(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<SaveCommitResult> parse_save_commit_result(std::string_view body) noexcept;
 [[nodiscard]] std::string to_json(const SaveList& v);
+[[nodiscard]] std::string to_json(const SaveSlot& v);
 [[nodiscard]] std::string to_json(const SaveFiles& v);
 [[nodiscard]] std::string to_json(const SaveCommit& v);
 [[nodiscard]] std::string to_json(const SaveCommitResult& v);

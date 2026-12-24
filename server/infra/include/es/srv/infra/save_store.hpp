@@ -45,6 +45,10 @@ public:
                                                            std::string_view game, const api::SaveCommit& c,
                                                            std::int64_t now);
 
+    // Późniejszy wybór wygrywa; wynik = obowiązujący slot.
+    [[nodiscard]] SaveResult<api::SaveSlot> set_slot(std::int64_t user, std::string_view game,
+                                                     const api::SaveSlot& s, std::int64_t now);
+
     // Wysłanie kawałka: `needs_chunk` (false = już jest) → `write` bez blokady bazy → `add_chunk`.
     [[nodiscard]] SaveResult<bool> needs_chunk(std::int64_t user, const std::string& sha, std::int64_t size,
                                                std::int64_t now);
@@ -54,6 +58,7 @@ public:
     [[nodiscard]] SaveResult<std::optional<SaveChunkFile>> chunk(std::int64_t user, const std::string& sha);
 
 private:
+    [[nodiscard]] SaveResult<api::SaveSlot> slot(std::int64_t user, std::string_view game);
     [[nodiscard]] std::filesystem::path path_of(std::int64_t user, const std::string& sha) const;
     [[nodiscard]] SaveResult<void> make_room(std::int64_t user, std::int64_t need, std::int64_t now,
                                              std::vector<std::string>& gone);

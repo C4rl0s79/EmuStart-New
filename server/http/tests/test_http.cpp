@@ -1086,6 +1086,11 @@ TEST_CASE("6c-1: zapisy gier przez API - kawalki, wersje, konflikt, cudze konto"
     CHECK(s.call(bhttp::verb::get, "/api/v1/me/save-chunks/x", {}, token).result() ==
           bhttp::status::unprocessable_entity);
 
+    const auto slot = s.call(bhttp::verb::put, "/api/v1/me/saves/snes_a/slot", R"({"slot":2,"at":1})", token);
+    CHECK(es::api::parse_save_slot(slot.body()).value().slot == 2);
+    CHECK(s.call(bhttp::verb::put, "/api/v1/me/saves/snes_a/slot", R"({"slot":9,"at":1})", token).result() ==
+          bhttp::status::unprocessable_entity);
+
     commit.files[0].name = "gra.rtc";  // drugie urządzenie zaczynało od pustego
     CHECK(post(token).result() == bhttp::status::conflict);
 }
