@@ -5,6 +5,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-19 — postęp startu serwera w oknie
+
+Zgłoszenie użytkownika (2026-12-24): po zaniku prądu dyski były zajęte, kopia bazy przed zmianą wersji trwała kilkanaście minut zamiast
+43 s, a okno serwera nie pokazywało, że coś się dzieje.
+
+- Przy starcie odświeżana co sekundę linia w konsoli: kopia bazy (MB z ilu, ile zostało), sprawdzanie i pakowanie kopii, wczytywanie bazy.
+- Linia jest tylko w konsoli; log w pliku bez zmian.
+- Nie obejmuje: przyczyny pustego okna na serwerze użytkownika (nieustalona; ta sama wersja lokalnie wypisuje komunikat od razu).
+
 ### Plan: 7-18 — tryb diagnostyczny klienta i serwera (zaakceptowany 2026-12-24)
 
 Prośba użytkownika: rozbudowane logi obu programów do śledzenia na żywo przy instalacji, graniu i pobieraniu obrazów.
