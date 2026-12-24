@@ -10,7 +10,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 Zgłoszenie i akceptacja użytkownika 2026-12-24. Węższa seria albo świat, które gra ma obok swojej serii, były
 pomijane, jeśli dostawca nie zapisał, że jedno należy do drugiego.
 
-- Seria dzieli się na węższe serie i światy swoich gier (mniej różnych tytułów w całej bibliotece). Najpierw
+- Seria dzieli się na węższe serie i światy swoich gier (mniej różnych tytułów w całej bibliotece; większy świat z tej
+  samej rodziny też, gdy obejmuje mniej niż połowę serii). Najpierw
   najszersza z nich, w niej następne. Podgrupa musi leżeć w serii co najmniej w połowie albo mieć z nią wspólną
   nadrzędną, żeby kilka gier łączących dwie obce serie nie robiło z jednej części drugiej. Podgrupa z jedną grą dalej nie jest osobnym poziomem (7-22).
 - Seria nie trafia już pod mniejszą od siebie markę (dotąd bywało odwrotnie: duża marka pod jedną ze swoich serii).

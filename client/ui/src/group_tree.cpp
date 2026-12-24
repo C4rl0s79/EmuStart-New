@@ -214,6 +214,12 @@ public:
                     members_[a].push_back(g.title);
                 }
             }
+            for (const std::string& name : g.series) {
+                ++kind_[name];
+            }
+            for (const std::string& name : g.groups) {
+                --kind_[name];
+            }
         }
         for (auto& [name, titles] : members_) {
             unique(titles);
@@ -235,24 +241,37 @@ public:
         return it->second;
     }
 
-    // `a` może być podgrupą `b`: jest mniejsza i leży w niej co najmniej w połowie albo obie mają wspólną
-    // nadrzędną. Inaczej kilka gier łączących dwie obce serie robiłoby z jednej część drugiej.
+    // Mają wspólną nadrzędną i żadna nie leży nad drugą.
+    bool siblings(const std::string& a, const std::string& b) {
+        const auto& up = above_->of(b);
+        return !up.contains(a) && !above_->of(a).contains(b) &&
+               std::ranges::any_of(above_->of(a), [&](const std::string& n) { return up.contains(n); });
+    }
+    // `a` może być podgrupą `b`: mniejsza, która leży w niej co najmniej w połowie albo ma z nią wspólną
+    // nadrzędną (inaczej kilka gier łączących dwie obce serie robiłoby z jednej część drugiej), albo większy
+    // świat z tej samej rodziny, gdy obejmuje mniej niż połowę serii.
     bool part_of(const std::string& a, const std::string& b) {
         const auto [it, fresh] = part_.try_emplace({a, b});
-        if (fresh && narrower(a, b) && !above_->of(b).contains(a)) {
-            const auto& up = above_->of(b);
+        if (fresh && !above_->of(b).contains(a)) {
             std::vector<int> common;
             std::ranges::set_intersection(members_.at(a), members_.at(b), std::back_inserter(common));
-            it->second =
-                common.size() * 2 >= of(a) ||
-                std::ranges::any_of(above_->of(a), [&](const std::string& n) { return up.contains(n); });
+            it->second = narrower(a, b)
+                             ? common.size() * 2 >= of(a) || above_->of(a).contains(b) || siblings(a, b)
+                             : world(a) && !world(b) && common.size() * 2 < of(b) && siblings(a, b);
         }
         return it->second;
     }
 
 private:
+    // Częściej podawana jako świat albo marka niż jako seria.
+    [[nodiscard]] bool world(const std::string& name) const {
+        const auto it = kind_.find(name);
+        return it != kind_.end() && it->second < 0;
+    }
+
     Ancestors* above_;
     std::map<std::string, std::vector<int>> members_;
+    std::map<std::string, int> kind_;
     std::map<std::pair<std::string, std::string>, bool> part_;
     std::map<std::pair<std::string, std::string>, bool> inside_;
 };
@@ -539,13 +558,9 @@ void GroupTree::build_series(const std::vector<api::LibraryItem>& items,
             for (const Path& p : paths_of(name)) {
                 nest(names, sizes, p, out);
             }
-            // Węższy świat ma też własne miejsce pod wspólną nadrzędną: tam są wszystkie jego gry.
+            // Podgrupa z tej samej rodziny ma też własne miejsce pod wspólną nadrzędną, ze wszystkimi grami.
             for (const std::string& w : names) {
-                const bool sibling = sizes.narrower(w, name) && !above.of(name).contains(w) &&
-                                     std::ranges::any_of(above.of(w), [&](const std::string& a) {
-                                         return above.of(name).contains(a);
-                                     });
-                if (sibling && out.size() < kMaxPaths) {
+                if (sizes.part_of(w, name) && sizes.siblings(w, name) && out.size() < kMaxPaths) {
                     out.insert_range(paths_of(w));
                 }
             }
