@@ -138,10 +138,13 @@ TestCase {
 
     // 7-26: LT/RT skacze o literę, w liście po roku o rok, bez przewijania karuzeli; na pulpicie tak samo.
     function test_letter_jump() {
-        AppState.setSetting("library.sort", "old")
         AppState.library.filter = "src:gog"
         var grid = screen().item.grid
         tryVerify(function () { return grid.activeFocus })
+        grid.currentIndex = 5
+        key(Qt.Key_Plus)  // wszystkie na „G”: nie ma dokąd skoczyć
+        compare(grid.currentIndex, 5)
+        AppState.setSetting("library.sort", "old")
         grid.currentIndex = 0
         key(Qt.Key_Plus)
         compare(grid.currentIndex, 1)
@@ -156,10 +159,6 @@ TestCase {
         compare(page.flow.currentIndex, 6)
         verify(!page.flow.moving)
         key(Qt.Key_Minus)
-        compare(page.flow.currentIndex, 5)
-        AppState.setSetting("library.sort", "title")  // wszystkie na „G”: nie ma dokąd skoczyć
-        page.jumpTo(5)
-        key(Qt.Key_Plus)
         compare(page.flow.currentIndex, 5)
     }
 
