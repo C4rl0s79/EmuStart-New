@@ -5,6 +5,25 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 6c-2 — synchronizacja zapisów w kliencie (szczegóły zaakceptowanego planu 6c)
+
+- Przed grą klient porównuje folder zapisów z serwerem i pobiera nowsze; po grze wysyła zmiany. Ta sama reguła działa w obu miejscach
+  i przy zaległościach po powrocie połączenia. Pasek zadania pokazuje, co się dzieje, także w TV.
+- Klient pamięta ostatnią wspólną wersję (spis plików ze skrótami, baza klienta). Zmianę rozpoznaje treść, nie czas pliku.
+- Zmiana po jednej stronie: pobranie albo wysłanie. Zapisy zmienione po obu stronach: przed startem gry pytanie „z tego komputera czy z
+  serwera” z datami i nazwą urządzenia; gra rusza dopiero po wyborze. Po grze i w tle klient nie pyta, tylko czeka do następnego startu.
+- Stany zmienione po obu stronach sumują się: ten sam numer z inną treścią zostaje przy nowszym, starszy dostaje wolny numer. Stan
+  usunięty po jednej stronie, a niezmieniony po drugiej, zostaje usunięty.
+- Pusty folder nigdy nie kasuje zapisów na serwerze.
+- Pobranie: pliki obok, sprawdzenie SHA-256, kopia dotychczasowych w `saves/konto_…/.kopie` (5 ostatnich na grę), dopiero potem podmiana.
+- Bez połączenia gra rusza na plikach lokalnych, a zmiana czeka. Zapisy gier granych przed tą wersją też zostaną wysłane w tle.
+- Emulatory z osobnym folderem na grę: RetroArch, DuckStation, PCSX2. Wszystko w slocie 1; sloty i ekran „Zapisy” w 6c-3.
+- Nie obejmuje: pozostałych emulatorów (6c-4), gier GOG (6c-5), wspólnych zapisów różnych rdzeni tego samego systemu, pobierania z
+  wyprzedzeniem gier, których gracz tu nie uruchomił.
+
+Zakres systemowy: jedna funkcja dla każdej gry, emulatora i rodzaju paczki; serwer i klient sprawdzają nazwy plików tym samym kodem.
+U innych użytkowników: ścieżki liczone z folderu programu i konta; starszy serwer bez zapisów = gra działa jak dotąd.
+
 ### Plan: 6c-1 — zapisy gier na serwerze (szczegóły zaakceptowanego planu 6c)
 
 - Paczka zapisów: konto, gra (`save_key`), rodzina emulatora, rdzeń, slot 1–4 i rodzaj (zapisy albo stany). Wersja paczki to lista
