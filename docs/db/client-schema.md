@@ -42,6 +42,8 @@ runtime_packages(package_id TEXT PK, kind TEXT, index_sha256 BLOB, size INTEGER,
 save_locations(game_id, variant_id, emu_family TEXT, core TEXT, config_dir TEXT, serial TEXT NULL,
                rom_sha256 BLOB, path TEXT,                                      -- path względna wobec <root>
                PK(game_id, variant_id, emu_family, core)) WITHOUT ROWID         -- zapisy zależą od wariantu (ADR 0021)
+save_sync(account TEXT, game TEXT, family TEXT, core TEXT, slot, kind TEXT, version, files_json TEXT,
+          PK(account, game, family, core, slot, kind)) WITHOUT ROWID  -- ostatnia wersja zapisów wspólna z serwerem (6c-2)
 local_files(sha256 BLOB, rel_path TEXT, PK(sha256, rel_path)) WITHOUT ROWID     -- deduplikacja: ta sama treść → hardlink zamiast pobrania
 jobs(id PK,                                            -- wysyłany jako {job_id} w PUT /devices/me/jobs/{job_id} (C-12)
      package_id, kind TEXT,                            -- JobKind
@@ -74,6 +76,8 @@ update_schedule(id INTEGER PK CHECK(id=1), next_check_at INTEGER, last_result TE
 client_update(id INTEGER PK CHECK(id=1), installed_version TEXT, pending_version TEXT NULL,
               state TEXT, backup_rel TEXT NULL, updated_at)            -- ADR 0015
 ```
+
+Zmiany w rewizji 2026-12-24 (6c-2, migracja 8 `zapisy gier`): `save_sync`; `game` to `save_key`, `account` to folder konta.
 
 Zmiany w rewizji 2026-12-24 (7-7b, migracja 6 `kolekcje`): `collections`; `meta.collections_rev` to ostatni odebrany numer z
 `/me/collections`.

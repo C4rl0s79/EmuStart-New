@@ -708,6 +708,34 @@ TestCase {
         AppState.tv = false
     }
 
+    SignalSpy { id: conflictSpy; target: AppState; signalName: "saveConflictChanged" }
+    // 6c-2: zapisy zmienione w dwóch miejscach; wybór padem, zaznaczona nowsza wersja, Esc zamyka bez gry.
+    function test_save_conflict_asks_before_game() {
+        AppState.tv = true
+        tryVerify(function () { return screen().item.flow !== undefined })
+        win.width = 1920; win.height = 1080
+        var loader = findChild(win.contentItem, "saveConflictDialog")
+        verify(!loader.active)
+        var conflict = {gameId: "rom:1", localAt: 1000000, serverAt: 2000000, device: "Laptop"}
+        AppState.saveConflict = conflict
+        tryVerify(function () { return loader.item && findChild(loader.item, "dialogConfirm").activeFocus })
+        compare(loader.item.chosen.saves, ["remote"])
+        key(Qt.Key_Up)
+        verify(findChild(loader.item, "opt_saves_local").activeFocus)
+        key(Qt.Key_Return)
+        compare(loader.item.chosen.saves, ["local"])
+        if (Samples.shotDir() !== "") { wait(300); grabImage(win.contentItem).save(Samples.shotDir() + "/tv_zapisy_wybor.png") }
+        key(Qt.Key_Escape)
+        tryVerify(function () { return !loader.active && screen().activeFocus })
+        AppState.saveConflict = conflict
+        tryVerify(function () { return loader.item && findChild(loader.item, "dialogConfirm").activeFocus })
+        conflictSpy.clear()
+        key(Qt.Key_Return)
+        compare(conflictSpy.count, 1)  // GRAJ zamyka pytanie
+        tryVerify(function () { return !loader.active })
+        AppState.tv = false
+    }
+
     // 7-7e: w TV widać, co robi program; na pulpicie robi to pasek na dole biblioteki.
     function test_tv_shows_job_progress() {
         AppState.tv = true

@@ -1,0 +1,707 @@
+#include "es/cli/app/save_sync.hpp"
+
+#include "db_write.hpp"
+
+#include "es/common/path.hpp"
+#include "es/crypto/hash.hpp"
+#include "es/crypto/hex.hpp"
+
+#include <boost/beast/http/verb.hpp>
+#include <windows.h>
+
+#include <algorithm>
+#include <charconv>
+#include <chrono>
+#include <format>
+#include <fstream>
+#include <set>
+#include <string_view>
+#include <tuple>
+#include <utility>
+
+namespace es::cli::app {
+
+namespace {
+
+namespace fs = std::filesystem;
+namespace bhttp = boost::beast::http;
+using Files = std::vector<api::SaveFile>;
+
+constexpr const char* kBackups = ".kopie";
+constexpr const char* kIncoming = ".pobierane";
+constexpr std::size_t kBackupsKept = 5;
+constexpr std::string_view kStatesDir = "states/";
+
+std::unexpected<ClientError> fail(ClientErrc code, std::string message) {
+    return std::unexpected(ClientError{code, std::move(message)});
+}
+
+bool same(const api::SaveFile& a, const api::SaveFile& b) {
+    return a.size == b.size && a.chunks == b.chunks;
+}
+
+const api::SaveFile* find(const Files& files, std::string_view name) {
+    const auto it = std::ranges::find(files, name, &api::SaveFile::name);
+    return it != files.end() ? &*it : nullptr;
+}
+
+bool same_set(const Files& a, const Files& b) {
+    return a.size() == b.size() && std::ranges::all_of(a, [&](const api::SaveFile& f) {
+               const auto* other = find(b, f.name);
+               return other != nullptr && same(f, *other);
+           });
+}
+
+std::string folded(std::string_view name) {
+    std::wstring w = common::path_of(std::string(name)).wstring();
+    CharLowerBuffW(w.data(), static_cast<DWORD>(w.size()));
+    return common::utf8_of(fs::path(w));
+}
+
+// Nazwy, które Windows zapisze jako osobne pliki: bez urządzeń (`NUL`) i bez różnic samą wielkością liter.
+bool writable_names(const Files& files) {
+    std::set<std::string> seen;
+    return std::ranges::all_of(files, [&](const api::SaveFile& f) {
+        const auto rel = common::safe_rel(f.name);
+        return rel && *rel == f.name && seen.insert(folded(f.name)).second;
+    });
+}
+
+struct Stamp {
+    std::int64_t size = 0;
+    std::int64_t mtime = 0;  // UTC ms
+};
+
+constexpr std::int64_t kFiletimeUnix = 116'444'736'000'000'000;  // 100 ns od 1601 do 1970
+
+std::optional<Stamp> stamp_of(const fs::path& file) {
+    WIN32_FILE_ATTRIBUTE_DATA a{};
+    if (GetFileAttributesExW(file.c_str(), GetFileExInfoStandard, &a) == 0) {
+        return std::nullopt;
+    }
+    const auto join = [](DWORD high, DWORD low) {
+        return static_cast<std::int64_t>((static_cast<std::uint64_t>(high) << 32U) | low);
+    };
+    const std::int64_t ticks = join(a.ftLastWriteTime.dwHighDateTime, a.ftLastWriteTime.dwLowDateTime);
+    return Stamp{join(a.nFileSizeHigh, a.nFileSizeLow),
+                 std::max<std::int64_t>(0, (ticks - kFiletimeUnix) / 10'000)};
+}
+
+bool set_mtime(const fs::path& file, std::int64_t ms) {
+    const auto ticks = static_cast<std::uint64_t>(ms * 10'000 + kFiletimeUnix);
+    const FILETIME t{static_cast<DWORD>(ticks & 0xFFFFFFFFU), static_cast<DWORD>(ticks >> 32U)};
+    HANDLE h = CreateFileW(file.c_str(), FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                           FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    const bool ok = SetFileTime(h, nullptr, nullptr, &t) != 0;
+    CloseHandle(h);
+    return ok;
+}
+
+ClientResult<std::vector<std::string>> chunks_of(const fs::path& file, std::int64_t size) {
+    std::ifstream in(file, std::ios::binary);
+    std::vector<std::string> out;
+    std::string piece;
+    for (std::int64_t at = 0; at < size; at += api::kSaveChunk) {
+        piece.resize(static_cast<std::size_t>(std::min(api::kSaveChunk, size - at)));
+        if (!in.read(piece.data(), static_cast<std::streamsize>(piece.size()))) {
+            return fail(ClientErrc::disk, "odczyt zapisu gry: " + common::utf8_of(file.filename()));
+        }
+        out.push_back(crypto::to_hex(crypto::sha256(piece)));
+    }
+    return out;
+}
+
+// Numer wolny dla starszego z dwóch stanów; `nullopt` = nazwa bez numeru albo wszystkie zajęte.
+std::optional<std::string> free_state_name(const std::string& name, const std::set<std::string>& used) {
+    const auto digits_before = [&](std::size_t end) {
+        std::size_t from = end;
+        while (from > 0 && name[from - 1] >= '0' && name[from - 1] <= '9') {
+            --from;
+        }
+        return from;
+    };
+    // RetroArch: `<gra>.state<N>`, bez górnej granicy, następny po najwyższym.
+    if (const std::size_t from = digits_before(name.size()); name.substr(0, from).ends_with(".state")) {
+        const std::string prefix = name.substr(0, from);
+        unsigned top = 0;
+        for (const std::string& other : used) {
+            unsigned n = 0;
+            if (other.starts_with(folded(prefix))) {
+                const char* const end = other.data() + other.size();
+                const auto [stop, bad] = std::from_chars(other.data() + prefix.size(), end, n);
+                top = bad == std::errc{} && stop == end ? std::max(top, n) : top;
+            }
+        }
+        return prefix + std::to_string(top + 1);
+    }
+    // PCSX2 `<seria> (<crc>).<NN>.p2s` i DuckStation `<seria>_<N>.sav`: 10 miejsc na grę.
+    for (const auto& [ext, mark, width] :
+         {std::tuple{std::string_view(".p2s"), '.', 2}, std::tuple{std::string_view(".sav"), '_', 1}}) {
+        if (!name.ends_with(ext)) {
+            continue;
+        }
+        const std::size_t end = name.size() - ext.size();
+        const std::size_t from = digits_before(end);
+        if (from == end || from == 0 || name[from - 1] != mark) {
+            continue;
+        }
+        for (int n = 1; n <= 10; ++n) {
+            std::string next = name.substr(0, from) + std::format("{:0{}}", n, width) + std::string(ext);
+            if (!used.contains(folded(next))) {
+                return next;
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+std::string utc_stamp() {
+    return std::format("{:%Y%m%d-%H%M%S}",
+                       std::chrono::floor<std::chrono::milliseconds>(std::chrono::system_clock::now()));
+}
+
+std::string count_of(std::size_t done, std::size_t all) {
+    return " (" + std::to_string(done) + " z " + std::to_string(all) + ")";
+}
+
+}  // namespace
+
+struct SaveSync::Bundle {
+    fs::path account_dir;
+    fs::path dir;
+    SaveGame game;
+    api::SaveBundleKey key;
+
+    [[nodiscard]] fs::path backups() const {
+        return account_dir / kBackups / game.family / common::path_of(game.core) / common::path_of(game.key);
+    }
+};
+
+std::vector<SavePick> merge_states(const Files& base, const Files& mine, const Files& server) {
+    const auto picture_of_state = [](const Files& side, const std::string& name) {
+        return name.ends_with(".png") && find(side, name.substr(0, name.size() - 4)) != nullptr;
+    };
+    std::set<std::string> names;
+    std::set<std::string> used;
+    for (const Files* side : {&mine, &server}) {
+        for (const api::SaveFile& f : *side) {
+            used.insert(folded(f.name));
+            if (!picture_of_state(*side, f.name)) {
+                names.insert(f.name);
+            }
+        }
+    }
+    std::vector<SavePick> out;
+    const auto take = [&](const std::string& name, bool from_mine, const std::string& source) {
+        out.push_back({name, from_mine, source});
+        if (find(from_mine ? mine : server, source + ".png") != nullptr) {
+            out.push_back({name + ".png", from_mine, source + ".png"});
+        }
+    };
+    for (const std::string& name : names) {
+        const auto* m = find(mine, name);
+        const auto* s = find(server, name);
+        const auto* b = find(base, name);
+        // Miniatura po jednej stronie, a po drugiej zwykły plik o tej nazwie: bierze ją jej stan.
+        if ((m != nullptr && picture_of_state(mine, name)) ||
+            (s != nullptr && picture_of_state(server, name))) {
+            continue;
+        }
+        if (m == nullptr || s == nullptr) {
+            const auto* only = m != nullptr ? m : s;
+            if (b == nullptr ||
+                !same(*only, *b)) {  // niezmieniony od wspólnej wersji = usunięty po drugiej stronie
+                take(name, m != nullptr, name);
+            }
+            continue;
+        }
+        if (same(*m, *s) || (b != nullptr && same(*s, *b))) {
+            take(name, true, name);
+            continue;
+        }
+        if (b != nullptr && same(*m, *b)) {
+            take(name, false, name);
+            continue;
+        }
+        const bool mine_newer = m->mtime >= s->mtime;
+        take(name, mine_newer, name);
+        if (const auto next = free_state_name(name, used)) {
+            used.insert(folded(*next));
+            take(*next, !mine_newer, name);
+        }  // inaczej starszy zostaje w kopii na dysku albo w historii serwera
+    }
+    return out;
+}
+
+fs::path SaveSync::dir_of(const fs::path& root, const SaveGame& game) {
+    return root / "saves" / common::path_of(game.account) / game.family / common::path_of(game.core) /
+           common::path_of(game.key);
+}
+
+ClientResult<std::optional<SaveSync::Base>> SaveSync::base_of(const Bundle& b) {
+    auto s = db_->prepare(
+        "SELECT version, files_json FROM save_sync "
+        "WHERE account=?1 AND game=?2 AND family=?3 AND core=?4 AND slot=?5 AND kind=?6");
+    if (!s || !s->bind_text(1, b.game.account) || !s->bind_text(2, b.game.key) ||
+        !s->bind_text(3, b.key.family) || !s->bind_text(4, b.key.core) || !s->bind_int(5, b.key.slot) ||
+        !s->bind_text(6, api::to_string(b.key.kind))) {
+        return fail(ClientErrc::storage, "spis zapisów gry");
+    }
+    const auto row = s->step();
+    if (!row) {
+        return fail(ClientErrc::storage, "spis zapisów gry: " + row.error().message);
+    }
+    if (!*row) {
+        return std::nullopt;
+    }
+    auto files = api::parse_save_files(s->column_text(1));
+    if (!files) {
+        return std::nullopt;  // nieczytelny wpis = pierwsza wymiana, nic nie ginie
+    }
+    return Base{s->column_int(0), std::move(files->files)};
+}
+
+ClientResult<void> SaveSync::remember(const Bundle& b, std::int64_t version, const Files& files) {
+    const auto r = detail::write_row(
+        *db_,
+        "INSERT INTO save_sync(account, game, family, core, slot, kind, version, files_json) "
+        "VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT(account, game, family, core, slot, kind) "
+        "DO UPDATE SET version=excluded.version, files_json=excluded.files_json",
+        [&](detail::Bind& s) {
+            s.text(b.game.account).text(b.game.key).text(b.key.family).text(b.key.core).num(b.key.slot);
+            s.text(api::to_string(b.key.kind)).num(version).text(api::to_json(api::SaveFiles{files}));
+        });
+    return r ? ClientResult<void>{} : fail(ClientErrc::storage, "spis zapisów gry: " + r.error().message);
+}
+
+// Plik o tym samym rozmiarze i czasie co w `known` nie jest czytany ponownie.
+ClientResult<Files> SaveSync::scan(const Bundle& b, const Files& known) {
+    Files out;
+    std::error_code ec;
+    if (!fs::exists(b.dir, ec)) {
+        return out;
+    }
+    const bool states = b.key.kind == api::SaveKind::states;
+    for (fs::recursive_directory_iterator it(b.dir, ec), end; !ec && it != end; it.increment(ec)) {
+        std::string name = common::utf8_of(it->path().lexically_relative(b.dir));
+        std::ranges::replace(name, '\\', '/');
+        if (it->is_symlink(ec) || it->is_directory(ec)) {
+            // Stany mają własną paczkę; `.przed-gra` to straż numerów, Kickstarts to kopie BIOS-ów.
+            if (it->is_symlink(ec) || (!states && name + "/" == kStatesDir) || name.starts_with('.') ||
+                folded(name) == "whdload/devs/kickstarts") {
+                it.disable_recursion_pending();
+            }
+            continue;
+        }
+        const auto stamp = stamp_of(it->path());
+        if (!stamp) {
+            return fail(ClientErrc::disk, "odczyt zapisu gry: " + name);
+        }
+        api::SaveFile f{std::move(name), stamp->size, stamp->mtime, {}};
+        if (const auto* old = find(known, f.name); old && old->size == f.size && old->mtime == f.mtime) {
+            f.chunks = old->chunks;
+        } else {
+            auto chunks = f.size <= api::kMaxSaveBundle
+                              ? chunks_of(it->path(), f.size)
+                              : fail(ClientErrc::protocol, "zapis gry jest za duży, żeby go wysłać");
+            if (!chunks) {
+                return std::unexpected(std::move(chunks.error()));
+            }
+            f.chunks = std::move(*chunks);
+        }
+        out.push_back(std::move(f));
+    }
+    if (ec) {
+        return fail(ClientErrc::disk, "folder zapisów gry: " + ec.message());
+    }
+    std::ranges::sort(out, {}, &api::SaveFile::name);
+    return out;
+}
+
+ClientResult<std::string> SaveSync::get(const std::string& target) {
+    auto res = session_->send(net::Request{bhttp::verb::get, target, {}, std::nullopt});
+    if (!res) {
+        return std::unexpected(std::move(res.error()));
+    }
+    if (res->result_int() != 200) {
+        return fail(ClientErrc::protocol,
+                    "zapisy gry: serwer odpowiedział " + std::to_string(res->result_int()));
+    }
+    return std::move(res->body());
+}
+
+ClientResult<std::optional<std::int64_t>> SaveSync::push(const Bundle& b, std::int64_t base,
+                                                         const Files& files, const Stage& stage) {
+    const std::string body = api::to_json(api::SaveCommit{b.key, base, files});
+    if (!api::parse_save_commit(body)) {  // ten sam sprawdzian co na serwerze: nazwy, liczba plików, rozmiar
+        return fail(ClientErrc::protocol, "tych zapisów nie da się wysłać: nazwa pliku, liczba albo rozmiar");
+    }
+    // Drugi obieg po wysłaniu brakujących; trzeci, gdy serwer w tym czasie coś usunął.
+    for (int round = 0; round < 3; ++round) {
+        auto res = session_->send(
+            net::Request{bhttp::verb::post, "/api/v1/me/saves/" + b.game.key, body, std::nullopt});
+        if (!res) {
+            return std::unexpected(std::move(res.error()));
+        }
+        if (res->result_int() == 409) {
+            return std::nullopt;
+        }
+        const auto done = res->result_int() == 200 ? api::parse_save_commit_result(res->body())
+                                                   : api::ParseResult<api::SaveCommitResult>{};
+        if (res->result_int() != 200 || !done) {
+            return fail(ClientErrc::protocol,
+                        res->result_int() == 413
+                            ? "na koncie nie ma miejsca na zapisy"
+                            : "zapisy gry: serwer odpowiedział " + std::to_string(res->result_int()));
+        }
+        if (done->missing.empty()) {
+            return done->version;
+        }
+        std::size_t sent = 0;
+        for (const std::string& sha : done->missing) {
+            stage("Wysyłanie zapisów gry" + count_of(++sent, done->missing.size()));
+            const api::SaveFile* file = nullptr;
+            std::size_t index = 0;
+            for (const api::SaveFile& f : files) {
+                const auto at = std::ranges::find(f.chunks, sha);
+                if (at != f.chunks.end()) {
+                    file = &f;
+                    index = static_cast<std::size_t>(at - f.chunks.begin());
+                    break;
+                }
+            }
+            if (file == nullptr) {
+                return fail(ClientErrc::protocol, "zapisy gry: odpowiedź spoza kontraktu");
+            }
+            const std::int64_t from = static_cast<std::int64_t>(index) * api::kSaveChunk;
+            std::string piece(static_cast<std::size_t>(std::min(api::kSaveChunk, file->size - from)), '\0');
+            std::ifstream in(b.dir / common::path_of(file->name), std::ios::binary);
+            in.seekg(from);
+            if (!in.read(piece.data(), static_cast<std::streamsize>(piece.size()))) {
+                return fail(ClientErrc::disk, "odczyt zapisu gry: " + file->name);
+            }
+            net::Request put{bhttp::verb::put, "/api/v1/me/save-chunks/" + sha, std::move(piece),
+                             std::nullopt};
+            put.content_type = "application/octet-stream";
+            auto stored = session_->send(std::move(put));
+            if (!stored) {
+                return std::unexpected(std::move(stored.error()));
+            }
+            if (stored->result_int() != 204) {
+                return fail(ClientErrc::protocol,
+                            "zapisy gry: serwer odpowiedział " + std::to_string(stored->result_int()));
+            }
+        }
+    }
+    return fail(ClientErrc::protocol, "zapisy gry: serwer nie przyjął plików");
+}
+
+// Pliki wyniku zamiast obecnych. Wszystko nowe powstaje i jest sprawdzane obok, zanim zmieni się cokolwiek
+// w folderze gry.
+ClientResult<void> SaveSync::apply(const Bundle& b, const std::vector<SavePick>& picks, const Files& mine,
+                                   const Files& server, const Stage& stage) {
+    Files result;
+    for (const SavePick& p : picks) {
+        const auto* f = find(p.mine ? mine : server, p.source);
+        if (f == nullptr) {
+            return fail(ClientErrc::protocol, "zapisy gry: brak pliku " + p.source);
+        }
+        result.push_back(*f);
+        result.back().name = p.name;
+    }
+    if (!writable_names(result)) {
+        return fail(ClientErrc::protocol, "zapisy z serwera mają nazwy plików, których Windows nie zapisze");
+    }
+    const fs::path incoming = b.account_dir / kIncoming;
+    std::error_code ec;
+    const auto disk = [&](const std::string& what) {
+        std::error_code ignored;
+        fs::remove_all(incoming, ignored);
+        return fail(ClientErrc::disk, what + (ec ? ": " + ec.message() : std::string()));
+    };
+    fs::remove_all(incoming, ec);
+    fs::create_directories(incoming, ec);
+    if (ec) {
+        return disk("folder pobierania zapisów");
+    }
+    std::vector<std::pair<fs::path, std::string>> ready;  // plik obok → nazwa w folderze gry
+    for (std::size_t i = 0; i < picks.size(); ++i) {
+        const api::SaveFile& f = result[i];
+        const auto* here = find(mine, f.name);
+        if (here != nullptr && same(*here, f)) {
+            continue;
+        }
+        const fs::path part = incoming / std::to_string(i);
+        if (picks[i].mine) {
+            fs::copy_file(b.dir / common::path_of(picks[i].source), part, ec);
+            if (ec) {
+                return disk("kopia zapisu gry");
+            }
+        } else {
+            stage("Pobieranie zapisów gry" + count_of(i + 1, picks.size()));
+            std::ofstream out(part, std::ios::binary);
+            std::int64_t left = f.size;
+            for (const std::string& sha : f.chunks) {
+                auto piece = get("/api/v1/me/save-chunks/" + sha);
+                if (!piece) {
+                    fs::remove_all(incoming, ec);
+                    return std::unexpected(std::move(piece.error()));
+                }
+                if (static_cast<std::int64_t>(piece->size()) != std::min(api::kSaveChunk, left) ||
+                    crypto::to_hex(crypto::sha256(*piece)) != sha) {
+                    fs::remove_all(incoming, ec);
+                    return fail(ClientErrc::protocol, "zapis z serwera jest uszkodzony");
+                }
+                out.write(piece->data(), static_cast<std::streamsize>(piece->size()));
+                left -= static_cast<std::int64_t>(piece->size());
+            }
+            out.close();
+            if (!out) {
+                return disk("zapis pobranego pliku");
+            }
+        }
+        if (!set_mtime(part, f.mtime)) {
+            return disk("czas pobranego pliku");
+        }
+        ready.emplace_back(part, f.name);
+    }
+
+    if (!mine.empty()) {
+        const fs::path all = b.backups();
+        const fs::path copy = all / (utc_stamp() + "-" + std::string(api::to_string(b.key.kind)));
+        for (const api::SaveFile& f : mine) {
+            const fs::path to = copy / common::path_of(f.name);
+            fs::create_directories(to.parent_path(), ec);
+            if (!ec) {
+                fs::copy_file(b.dir / common::path_of(f.name), to, fs::copy_options::overwrite_existing, ec);
+            }
+            if (ec) {
+                return disk("kopia zapisów gry");
+            }
+        }
+        std::vector<fs::path> old;
+        for (fs::directory_iterator it(all, ec), end; !ec && it != end; it.increment(ec)) {
+            old.push_back(it->path());
+        }
+        std::ranges::sort(old);
+        for (std::size_t i = 0; i + kBackupsKept < old.size(); ++i) {
+            fs::remove_all(old[i], ec);
+        }
+        ec.clear();
+    }
+
+    std::set<std::string> kept;
+    for (const api::SaveFile& f : result) {
+        kept.insert(folded(f.name));
+    }
+    for (const api::SaveFile& f : mine) {
+        if (!kept.contains(folded(f.name))) {
+            fs::remove(b.dir / common::path_of(f.name), ec);
+            if (ec) {
+                return disk("usunięcie starego zapisu");
+            }
+        }
+    }
+    for (const auto& [part, name] : ready) {
+        const fs::path to = b.dir / common::path_of(name);
+        fs::create_directories(to.parent_path(), ec);
+        if (!ec) {
+            fs::rename(part, to, ec);
+        }
+        if (ec) {
+            return disk("podmiana zapisu gry");
+        }
+    }
+    fs::remove_all(incoming, ec);
+    return {};
+}
+
+ClientResult<std::optional<SaveConflict>> SaveSync::sync_bundle(const Bundle& b, SaveChoice choice,
+                                                                const Stage& stage) {
+    // Powtórka, gdy inne urządzenie zapisało coś między odczytem a wysłaniem.
+    for (int round = 0; round < 3; ++round) {
+        auto list_body = get("/api/v1/me/saves/" + b.game.key);
+        if (!list_body) {
+            return std::unexpected(std::move(list_body.error()));
+        }
+        const auto list = api::parse_save_list(*list_body);
+        if (!list) {
+            return fail(ClientErrc::protocol, "zapisy gry: odpowiedź spoza kontraktu");
+        }
+        const auto found = std::ranges::find(list->bundles, b.key, &api::SaveBundle::key);
+        const api::SaveVersion current = found != list->bundles.end() && !found->versions.empty()
+                                             ? found->versions.front()
+                                             : api::SaveVersion{};
+        auto base = base_of(b);
+        if (!base) {
+            return std::unexpected(std::move(base.error()));
+        }
+        const Files known = *base ? (*base)->files : Files{};
+        auto local = scan(b, known);
+        if (!local) {
+            return std::unexpected(std::move(local.error()));
+        }
+
+        Files server;
+        std::vector<SavePick> picks;
+        bool replace = false;
+        if (current.id != 0 && (!*base || (*base)->version != current.id || local->empty())) {
+            auto body = get("/api/v1/me/saves/" + b.game.key + "/" + std::to_string(current.id));
+            if (!body) {
+                return std::unexpected(std::move(body.error()));
+            }
+            auto files = api::parse_save_files(*body);
+            if (!files) {
+                return fail(ClientErrc::protocol, "zapisy gry: odpowiedź spoza kontraktu");
+            }
+            server = std::move(files->files);
+            if (same_set(*local, server)) {
+                if (auto r = remember(b, current.id, *local); !r) {
+                    return std::unexpected(std::move(r.error()));
+                }
+                return std::nullopt;
+            }
+            // Każdy plik gracza jest we wspólnej wersji albo na serwerze: tutaj nic nowego nie powstało.
+            const bool nothing_new = std::ranges::all_of(*local, [&](const api::SaveFile& f) {
+                const auto* before = find(known, f.name);
+                const auto* there = find(server, f.name);
+                return (before != nullptr && same(f, *before)) || (there != nullptr && same(f, *there));
+            });
+            if (b.key.kind == api::SaveKind::states && !local->empty()) {
+                picks = merge_states(known, *local, server);
+                replace = true;
+            } else if (nothing_new || choice == SaveChoice::remote) {
+                for (const api::SaveFile& f : server) {
+                    picks.push_back({f.name, false, f.name});
+                }
+                replace = true;
+            } else if (choice == SaveChoice::ask) {
+                SaveConflict c{0, current.saved_at, current.device};
+                for (const api::SaveFile& f : *local) {
+                    c.local_at = std::max(c.local_at, f.mtime);
+                }
+                return c;
+            }
+        } else if (local->empty()) {
+            return std::nullopt;
+        } else if (*base && current.id != 0 && same_set(*local, known)) {
+            if (*local != known) {  // ten sam plik z nowym czasem: następnym razem bez czytania treści
+                if (auto r = remember(b, current.id, *local); !r) {
+                    return std::unexpected(std::move(r.error()));
+                }
+            }
+            return std::nullopt;
+        }
+
+        if (replace) {
+            if (auto r = apply(b, picks, *local, server, stage); !r) {
+                return std::unexpected(std::move(r.error()));
+            }
+            local = scan(b, *local);
+            if (!local) {
+                return std::unexpected(std::move(local.error()));
+            }
+            // Wspólna jest wersja serwera; to, co doszło z tego urządzenia, poniżej idzie jako następna.
+            const bool level = same_set(*local, server);
+            if (auto r = remember(b, current.id, level ? *local : server); !r) {
+                return std::unexpected(std::move(r.error()));
+            }
+            if (level) {
+                return std::nullopt;
+            }
+        }
+        const auto version = push(b, current.id, *local, stage);
+        if (!version) {
+            return std::unexpected(version.error());
+        }
+        if (*version) {
+            if (auto r = remember(b, **version, *local); !r) {
+                return std::unexpected(std::move(r.error()));
+            }
+            return std::nullopt;
+        }
+    }
+    return fail(ClientErrc::network, "zapisy gry zmienia teraz inne urządzenie");
+}
+
+ClientResult<std::optional<SaveConflict>> SaveSync::sync(const fs::path& root, const SaveGame& game,
+                                                         SaveChoice choice, const Stage& stage) {
+    if (!supported(game.family) || !api::valid_save_game(game.key)) {
+        return std::nullopt;
+    }
+    if (session_->offline()) {
+        return fail(ClientErrc::network, "serwer nie odpowiada");
+    }
+    const Stage told = stage ? stage : [](const std::string&) {};
+    const fs::path dir = dir_of(root, game);
+    const fs::path account = root / "saves" / common::path_of(game.account);
+    // Zapisy pierwsze: przy konflikcie stany też czekają na decyzję.
+    for (const api::SaveKind kind : {api::SaveKind::saves, api::SaveKind::states}) {
+        const Bundle b{account,
+                       kind == api::SaveKind::states ? dir / "states" : dir,
+                       game,
+                       {game.family, game.core, 1, kind}};
+        auto r = sync_bundle(b, choice, told);
+        if (!r || *r) {
+            return r;
+        }
+    }
+    return std::nullopt;
+}
+
+ClientResult<std::size_t> SaveSync::catch_up(const fs::path& root, const std::string& account,
+                                             const Stage& stage) {
+    std::vector<SaveGame> games;
+    std::error_code ec;
+    const auto folders = [&ec](const fs::path& dir) {
+        std::vector<std::string> out;
+        for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+            if (it->is_directory(ec) && !it->is_symlink(ec)) {
+                out.push_back(common::utf8_of(it->path().filename()));
+            }
+        }
+        return out;
+    };
+    const fs::path home = root / "saves" / common::path_of(account);
+    for (const std::string& family : folders(home)) {
+        if (!supported(family)) {
+            continue;
+        }
+        for (const std::string& core : folders(home / family)) {
+            for (const std::string& key : folders(home / family / common::path_of(core))) {
+                games.push_back({account, family, core, key});
+            }
+        }
+    }
+    std::size_t done = 0;
+    for (const SaveGame& game : games) {
+        bool changed = false;
+        for (const api::SaveKind kind : {api::SaveKind::saves, api::SaveKind::states}) {
+            const fs::path dir = dir_of(root, game);
+            const Bundle b{home,
+                           kind == api::SaveKind::states ? dir / "states" : dir,
+                           game,
+                           {game.family, game.core, 1, kind}};
+            auto base = base_of(b);
+            if (!base) {
+                return std::unexpected(std::move(base.error()));
+            }
+            const auto local = scan(b, *base ? (*base)->files : Files{});
+            changed = changed || (local && !local->empty() && (!*base || !same_set(*local, (*base)->files)));
+        }
+        if (!changed) {
+            continue;
+        }
+        const auto r = sync(root, game, SaveChoice::ask, stage);
+        if (!r && r.error().code == ClientErrc::network) {
+            return std::unexpected(r.error());
+        }
+        done += r && !*r ? 1U : 0U;  // konflikt czeka na start gry, błąd jednej gry nie zatrzymuje reszty
+    }
+    return done;
+}
+
+}  // namespace es::cli::app

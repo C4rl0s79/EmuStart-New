@@ -43,6 +43,8 @@ class AppState : public QObject {
     // Gra z ekranu szczegółów (z serwera): gameId, title, description, package, state.
     Q_PROPERTY(QVariantMap game READ game NOTIFY gameChanged)
     Q_PROPERTY(QString gameMenu READ gameMenu NOTIFY gameMenuChanged)
+    // Pytanie, które zapisy gry wczytać (6c-2); pusta = brak pytania.
+    Q_PROPERTY(QVariantMap saveConflict READ saveConflict WRITE setSaveConflict NOTIFY saveConflictChanged)
     Q_PROPERTY(bool jobActive READ jobActive NOTIFY jobChanged)
     Q_PROPERTY(bool jobBackground READ jobBackground NOTIFY jobChanged)
     Q_PROPERTY(QString jobTitle READ jobTitle NOTIFY jobChanged)
@@ -119,6 +121,8 @@ public:
     [[nodiscard]] QVariantMap achievements() const { return achievements_; }
     // Menu nad działającą grą (6b-21): "" / "basic" / "states".
     [[nodiscard]] QString gameMenu() const { return game_menu_; }
+    [[nodiscard]] QVariantMap saveConflict() const { return save_conflict_; }
+    void setSaveConflict(const QVariantMap& conflict);
     [[nodiscard]] QString updatesSummary() const { return updates_summary_; }
     [[nodiscard]] QString programVersion() const;
     [[nodiscard]] QString newVersion() const { return new_version_; }
@@ -169,7 +173,7 @@ public:
     // back / save / load / exit
     Q_INVOKABLE void chooseGameMenu(const QString& key);
     Q_INVOKABLE void repair(const QString& gameId);
-    Q_INVOKABLE void play(const QString& gameId);
+    Q_INVOKABLE void play(const QString& gameId, const QString& saves = {});
     // `extrasRemove`: ścieżki z `game.extrasFiles` do usunięcia; reszta extras zostaje na dysku.
     Q_INVOKABLE void remove(const QString& gameId, bool removeGame, const QStringList& extrasRemove);
     Q_INVOKABLE void cancelJob();
@@ -196,6 +200,7 @@ signals:
     void enrollingChanged();
     void gameChanged();
     void gameMenuChanged();
+    void saveConflictChanged();
     void jobChanged();
     void settingsChanged();
     void padsChanged();
@@ -232,6 +237,7 @@ private:
     bool enrolling_ = false;
     bool enroll_optional_ = false;
     QVariantMap game_;
+    QVariantMap save_conflict_;
     QString game_menu_;
     bool job_active_ = false;
     QString job_title_;

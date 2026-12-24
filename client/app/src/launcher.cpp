@@ -31,6 +31,12 @@ std::unexpected<ClientError> fail(ClientErrc code, std::string message) {
     return std::unexpected(ClientError{code, std::move(message)});
 }
 
+// Przedrostek i `~`: login może być nazwą zastrzeżoną Windows albo kończyć się kropką.
+std::string account_folder(std::string login) {
+    std::ranges::replace(login, '.', '~');
+    return "konto_" + login;
+}
+
 std::int64_t now_ms() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
                std::chrono::system_clock::now().time_since_epoch())
@@ -459,7 +465,9 @@ void Launcher::recover() {
 }
 
 ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtime,
-                                            const std::function<void(const std::string&)>& stage) {
+                                            const std::function<void(const std::string&)>& stage,
+                                            const std::function<void(const std::string&)>& notice,
+                                            SaveChoice choice) {
     const auto package = [&](const std::string& id) { return installer_->installed(id); };
     const auto names = [](const mf::EsManifest& m) {
         std::vector<std::string> out;
@@ -563,10 +571,9 @@ ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtim
     if (account->empty()) {
         return fail(ClientErrc::protocol, "połącz się raz z serwerem, żeby zapisy trafiły na właściwe konto");
     }
-    // Przedrostek i `~`: login może być nazwą zastrzeżoną Windows albo kończyć się kropką.
-    std::ranges::replace(*account, '.', '~');
-    const fs::path saves = root / "saves" / ("konto_" + *account) / family / core_name /
-                           common::path_of(runtime.launch_profile.save_key);
+    const SaveGame save_game{account_folder(std::move(*account)), family, core_name,
+                             runtime.launch_profile.save_key};
+    const fs::path saves = SaveSync::dir_of(root, save_game);
     req.save_dir = saves;
     req.state_dir = saves / "states";
     req.bios_dir = root / "bios" / "all";
@@ -591,6 +598,30 @@ ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtim
         install_kickstarts(req.bios_dir, req.save_dir);
     }
 
+    const bool retroarch = family == "retroarch";
+    if (retroarch) {
+        if (auto r = release_states(req.state_dir); !r) {  // po awarii w trakcie poprzedniej gry
+            return fail(ClientErrc::disk, r.error());
+        }
+    }
+    const auto told = [&](const std::string& text) {
+        if (notice) {
+            notice(text);
+        }
+    };
+    if (stage) {
+        stage("Sprawdzanie zapisów gry");
+    }
+    if (auto synced = saves_.sync(root, save_game, choice, stage); !synced) {
+        if (synced.error().code == ClientErrc::disk) {
+            return std::unexpected(std::move(synced.error()));
+        }
+    } else if (*synced) {
+        PlayResult waiting;
+        waiting.save_conflict = std::move(*synced);
+        return waiting;
+    }
+
     if (auto r = end_emu_session(root); !r) {
         return fail(ClientErrc::disk, r.error());
     }
@@ -608,7 +639,6 @@ ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtim
     if (auto r = record_emu_save_location(*db_, req, *spec); !r) {
         return fail(ClientErrc::storage, "miejsce zapisów gry: " + r.error());
     }
-    const bool retroarch = !spec->append_cfg.empty();
     if (retroarch) {
         if (auto r = guard_states(req.state_dir); !r) {
             return fail(ClientErrc::disk, r.error());
@@ -645,7 +675,25 @@ ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtim
         }
     }
     fs::remove_all(work, ec);  // rozpakowana gra; nieudane usunięcie powtórzy następny start
+    if (stage) {
+        stage("Wysyłanie zapisów gry");
+    }
+    if (const auto sent = saves_.sync(root, save_game, SaveChoice::ask, stage); !sent) {
+        told(sent.error().code == ClientErrc::network
+                 ? "Zapisy gry zostały na tym komputerze; wyślę je po powrocie połączenia."
+                 : "Zapisy gry zostały tylko na tym komputerze: " + sent.error().message + ".");
+    } else if (*sent) {
+        told("Zapisy tej gry zmieniło też inne urządzenie; przy następnym uruchomieniu wybierzesz wersję.");
+    }
     return played;
+}
+
+ClientResult<std::size_t> Launcher::upload_saves(const std::function<void(const std::string&)>& stage) {
+    auto account = save_account();
+    if (!account || account->empty()) {
+        return account ? ClientResult<std::size_t>(0) : std::unexpected(std::move(account.error()));
+    }
+    return saves_.catch_up(installer_->root_dir(), account_folder(std::move(*account)), stage);
 }
 
 ClientResult<std::size_t> Launcher::upload_sessions() {

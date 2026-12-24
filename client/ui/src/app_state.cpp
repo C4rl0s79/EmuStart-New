@@ -207,6 +207,7 @@ void AppState::startCore(const std::filesystem::path& root) {
         emit gameChanged();
     });
     connect(core_, &ClientCore::gameMenuChanged, this, &AppState::setGameMenu);
+    connect(core_, &ClientCore::saveConflict, this, &AppState::setSaveConflict);
     connect(core_, &ClientCore::jobProgress, this, &AppState::setJobProgress);
     connect(core_, &ClientCore::jobFinished, this, &AppState::setJobFinished);
     connect(core_, &ClientCore::settingsLoaded, this, [this](const QVariantMap& m) { setSettings(m); });
@@ -403,8 +404,16 @@ void AppState::repair(const QString& gameId) {
     post([c = core_, gameId] { c->repair(gameId); });
 }
 
-void AppState::play(const QString& gameId) {
-    post([c = core_, gameId] { c->play(gameId); });
+void AppState::play(const QString& gameId, const QString& saves) {
+    setSaveConflict({});
+    post([c = core_, gameId, saves] { c->play(gameId, saves); });
+}
+
+void AppState::setSaveConflict(const QVariantMap& conflict) {
+    if (save_conflict_ != conflict) {
+        save_conflict_ = conflict;
+        emit saveConflictChanged();
+    }
 }
 
 void AppState::remove(const QString& gameId, bool removeGame, const QStringList& extrasRemove) {

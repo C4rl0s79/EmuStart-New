@@ -280,7 +280,7 @@ NetResult<Response> HttpsClient::attempt(const Endpoint& endpoint, const Request
         req.set(http::field::range, request.range);
     }
     if (!request.body.empty()) {
-        req.set(http::field::content_type, "application/json");
+        req.set(http::field::content_type, request.content_type);
         req.body() = request.body;
     }
     req.prepare_payload();
