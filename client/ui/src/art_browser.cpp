@@ -334,6 +334,7 @@ void ArtBrowser::open(const QString& gameId, const QString& title, int year) {
         }
         backend_ = std::move(made);
     }
+    emit sourcesChanged();
     if (!backend_ || backend_->providers.empty()) {
         message_ =
             QStringLiteral("Brak klucza do serwisu z grafikami. Dodaj go w Ustawieniach → Źródła grafik.");
@@ -689,12 +690,16 @@ void ArtBrowser::remember(api::ArtProvider provider) {
 }
 
 void ArtBrowser::loadMore() {
+    bool asked = false;
     for (std::size_t i = 0; i < feeds_.size(); ++i) {
         if (feeds_[i].more && !feeds_[i].busy) {
             fetchPage(feeds_[i].provider, feeds_[i].page + 1);
+            asked = true;
         }
     }
-    emit changed();
+    if (asked) {
+        emit changed();
+    }
 }
 
 void ArtBrowser::fetchPage(api::ArtProvider provider, int page) {
