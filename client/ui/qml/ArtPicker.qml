@@ -27,7 +27,8 @@ FocusScope {
 
     readonly property real u: AppState.tv ? Theme.tvScale(width, height) : 1
     readonly property real size: AppState.tv ? Theme.tvText * u : 18
-    property real tile: 1  // wielkość miniatur: 0.7…2.2
+    property real tile: Number(AppState.settings.artSize || 1)  // wielkość miniatur: 0.7…2.2
+    property var pickedFile: ({})  // rodzaj → plik wybranej tu grafiki
     property int previewRow: -1
     property bool optionsOpen: false  // TV: pasek opcji tylko pod X; rodzaj grafiki zmieniają LB/RB
     readonly property var kinds: [{key: "cover", label: "OKŁADKA"}, {key: "hero", label: "TŁO"}, {key: "logo", label: "LOGO"}]
@@ -73,9 +74,17 @@ FocusScope {
         if (on) (sourceTabs.count > 0 ? sourceTabs.itemAt(0) : restoreButton).forceActiveFocus()
         else grid.forceActiveFocus()
     }
-    function resize(f) { tile = Math.max(0.7, Math.min(2.2, tile * f)) }
+    function resize(f) {
+        tile = Math.max(0.7, Math.min(2.2, tile * f))
+        AppState.setSetting("look.art_size", tile.toFixed(3))
+    }
     function choose(row) {
-        if (row >= 0 && row < art.count) pickRef(art.refAt(row))
+        if (row >= 0 && row < art.count) {
+            var files = Object.assign({}, pickedFile)
+            files[art.kind] = art.data(art.index(row, 0), 257)  // FileRole
+            pickedFile = files
+            pickRef(art.refAt(row))
+        }
         if (previewRow >= 0) closePreview()
     }
     function pickRef(ref) {
@@ -191,7 +200,7 @@ FocusScope {
             }
             ButtonRow {
                 id: searchRow
-                width: parent.width
+                width: parent.width - current.width - page.size
                 spacing: page.size * 0.6
                 FormField {
                     id: term
@@ -221,7 +230,7 @@ FocusScope {
                 }
             }
             ButtonRow {
-                width: parent.width
+                width: parent.width - current.width - page.size
                 visible: !AppState.tv || page.optionsOpen
                 spacing: page.size * 0.4
                 Repeater {
@@ -248,7 +257,10 @@ FocusScope {
                         primary: page.art.source === modelData.id
                         quiet: true
                         size: page.size
-                        onActivated: page.art.useSource(modelData.id)
+                        onActivated: {
+                            page.art.useSource(modelData.id)
+                            page.searchNow(false)  // lista tytułów z tego serwisu
+                        }
                     }
                 }
                 ActionButton { id: smaller; objectName: "smaller"; text: "−"; visible: !AppState.tv; primary: false; quiet: true; size: page.size; onActivated: page.resize(1 / 1.25) }
@@ -274,6 +286,57 @@ FocusScope {
                 font.family: Theme.bodyFont
                 font.pixelSize: page.size
                 textFormat: Text.PlainText
+            }
+        }
+
+        // Grafiki, których gra używa teraz; po wyborze od razu nowe.
+        Row {
+            id: current
+            objectName: "artCurrent"
+            anchors.right: parent.right
+            y: top.y + searchRow.y
+            height: page.size * 3.6
+            spacing: page.size * 0.5
+            Repeater {
+                model: page.kinds
+                Rectangle {
+                    id: slot
+                    required property var modelData
+                    readonly property string hash: page.game ? page.game[modelData.key] || "" : ""
+                    readonly property url file: page.pickedFile[modelData.key] || (hash ? "image://es/" + hash : "")
+                    width: height * (modelData.key === "cover" ? 0.667 : 2)
+                    height: current.height
+                    color: Theme.surface
+                    border.color: page.art.kind === modelData.key ? Theme.primary : Theme.surfaceRaised
+                    border.width: 1
+                    MotionView {
+                        objectName: "current_" + slot.modelData.key
+                        anchors.fill: parent
+                        anchors.margins: 2
+                        visible: !still.visible
+                        source: still.visible ? "" : slot.file
+                        paused: true
+                    }
+                    Image {
+                        id: still
+                        anchors.fill: parent
+                        anchors.margins: 2
+                        visible: slot.file.toString().indexOf("image:") === 0
+                        source: visible ? slot.file : ""
+                        sourceSize.height: height
+                        fillMode: Image.PreserveAspectFit
+                        asynchronous: true
+                    }
+                    Text {
+                        anchors.centerIn: parent
+                        visible: slot.file.toString() === ""
+                        text: "brak"
+                        color: Theme.textMuted
+                        font.family: Theme.bodyFont
+                        font.pixelSize: page.size * 0.7
+                        textFormat: Text.PlainText
+                    }
+                }
             }
         }
 
@@ -345,8 +408,7 @@ FocusScope {
         GridView {
             id: grid
             objectName: "artGrid"
-            anchors.top: top.bottom
-            anchors.topMargin: page.size * 0.5
+            y: Math.max(top.y + top.height, current.y + current.height) + page.size * 0.5
             anchors.bottom: footer.top
             anchors.bottomMargin: page.size * 0.6
             width: parent.width

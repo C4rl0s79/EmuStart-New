@@ -122,16 +122,23 @@ ClientResult<ArtSync::Matches> ArtSync::matches(db::Database& db) {
 
 ClientResult<void> ArtSync::remember(db::Database& db, const std::string& target, api::ArtProvider provider,
                                      const Match& match) {
-    if (auto r = write(
-            db,
-            db::Sql("INSERT OR REPLACE INTO art_match(target, provider, provider_game, title) "
-                    "VALUES(?1, ?2, ?3, ?4)"),
-            [&](Bind& b) { b.text(target).text(api::to_string(provider)).text(match.id).text(match.title); });
-        !r) {
+    const db::Sql drop("DELETE FROM art_match WHERE target = ?1 AND provider = ?2");
+    const auto key = [&](Bind& b) { b.text(target).text(api::to_string(provider)); };
+    if (match.id.empty()) {
+        if (auto r = write(db, drop, key); !r) {
+            return r;
+        }
+    } else if (auto r =
+                   write(db,
+                         db::Sql("INSERT OR REPLACE INTO art_match(target, provider, provider_game, title) "
+                                 "VALUES(?1, ?2, ?3, ?4)"),
+                         [&](Bind& b) {
+                             b.text(target).text(api::to_string(provider)).text(match.id).text(match.title);
+                         });
+               !r) {
         return r;
     }
-    return write(db, db::Sql("DELETE FROM art_search WHERE target = ?1 AND provider = ?2"),
-                 [&](Bind& b) { b.text(target).text(api::to_string(provider)); });
+    return write(db, db::Sql("DELETE FROM art_search WHERE target = ?1 AND provider = ?2"), key);
 }
 
 ClientResult<void> ArtSync::pull() {

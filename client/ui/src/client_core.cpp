@@ -375,6 +375,7 @@ void ClientCore::publishSettings() {
     m.insert(QStringLiteral("policy"), get("updates.apply_policy", "ask"));
     m.insert(QStringLiteral("logoSize"), get("tv.logo_size", "medium"));
     m.insert(QStringLiteral("animations"), get("look.animations", "1"));
+    m.insert(QStringLiteral("artSize"), get("look.art_size", "1"));
     m.insert(QStringLiteral("show"), get("library.show", "all"));
     m.insert(QStringLiteral("hidden"), get("library.hidden", ""));
     m.insert(QStringLiteral("hide"), get("library.hide", "beta,demo,program,pirate,bad_dump"));
@@ -563,15 +564,12 @@ void ClientCore::chooseArt(const QString& gameId, const QString& kind, bool anim
                          : QString());
 }
 
-void ClientCore::rememberArt(const QString& gameId, const QString& provider, const QString& id,
-                             const QString& title) {
-    const auto p = api::parse<api::ArtProvider>(utf8(provider));
-    if (!p || id.isEmpty()) {
-        return;
-    }
-    if (const auto r = app::ArtSync::remember(*db_, utf8(gameId), *p, {utf8(id), utf8(title)}); !r) {
-        emit jobFinished(false, describe(r.error()));
-        return;
+void ClientCore::rememberArt(const app::ArtSync::Matches& changed) {
+    for (const auto& [key, match] : changed) {
+        if (const auto r = app::ArtSync::remember(*db_, key.first, key.second, match); !r) {
+            emit jobFinished(false, describe(r.error()));
+            return;
+        }
     }
     if (session_ && online_) {
         restartArt();
@@ -610,12 +608,14 @@ void ClientCore::setSetting(const QString& key, const QString& value) {
             v.pop_back();
         }
     }
-    const bool ok = folder || k == "library.hidden" || k == "library.hide" ||
-                    (k == "pads.order" && v.size() <= 64U * 1024U) ||
-                    (k == "library.hidden_series" && v.size() <= 1024U * 1024U) ||
-                    std::ranges::any_of(kAllowed, [&](const auto& e) {
-                        return k == e.first && std::ranges::find(e.second, v) != e.second.end();
-                    });
+    const bool ok =
+        folder || k == "library.hidden" || k == "library.hide" ||
+        (k == "look.art_size" && v.size() <= 8 && value.toDouble() >= 0.7 && value.toDouble() <= 2.2) ||
+        (k == "pads.order" && v.size() <= 64U * 1024U) ||
+        (k == "library.hidden_series" && v.size() <= 1024U * 1024U) ||
+        std::ranges::any_of(kAllowed, [&](const auto& e) {
+            return k == e.first && std::ranges::find(e.second, v) != e.second.end();
+        });
     if (ok && updates_ && updates_->set_setting(k, v)) {
         publishSettings();
         if (folder) {

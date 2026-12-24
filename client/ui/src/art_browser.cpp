@@ -150,6 +150,14 @@ fs::path fetch_art(const ArtBrowser::Backend& b, api::ArtProvider provider, cons
 
 namespace {
 
+QString title_id(api::ArtProvider provider, const std::string& id) {
+    return qs(std::string(api::to_string(provider)) + ":" + id);
+}
+
+std::string label(const std::string& title, std::optional<int> year) {
+    return title + (year ? " (" + std::to_string(*year) + ")" : "");
+}
+
 QUrl url_of(const fs::path& file) {
     return file.empty() ? QUrl() : QUrl::fromLocalFile(QString::fromStdWString(file.wstring()));
 }
@@ -157,6 +165,7 @@ QUrl url_of(const fs::path& file) {
 }  // namespace
 
 ArtBrowser::ArtBrowser(QObject* parent) : QAbstractListModel(parent) {
+    asks_.setMaxThreadCount(6);
     pool_.setMaxThreadCount(3);
     heavy_.setMaxThreadCount(std::clamp(QThread::idealThreadCount() / 4, 1, 3));
     full_.setMaxThreadCount(1);
@@ -261,10 +270,14 @@ QString ArtBrowser::infoAt(int row) const {
     if (row < 0 || row >= count()) {
         return {};
     }
-    const app::ArtItem& a = items_[static_cast<std::size_t>(row)].art;
+    const auto& [provider, a, thumb, asked, was_failed] = items_[static_cast<std::size_t>(row)];
     QString out = a.w > 0 && a.h > 0 ? QStringLiteral("%1 × %2").arg(a.w).arg(a.h) : QString();
     if (!a.author.empty()) {
         out += (out.isEmpty() ? QString() : QStringLiteral("  ·  ")) + qs(a.author);
+    }
+    if (feeds_.size() > 1) {
+        out +=
+            (out.isEmpty() ? QString() : QStringLiteral("  ·  ")) + qs(std::string(app::art_label(provider)));
     }
     return out;
 }
@@ -273,14 +286,16 @@ void ArtBrowser::restart() {
     ++*list_;
     ++*names_;
     ++*shown_;
+    asks_.clear();
     pool_.clear();
     heavy_.clear();
     full_.clear();
     beginResetModel();
     items_.clear();
     endResetModel();
-    busy_ = more_ = false;
-    page_ = 0;
+    feeds_.clear();
+    searching_ = false;
+    pending_ = 0;
     message_.clear();
     preview_.clear();
     preview_failed_ = false;
@@ -288,25 +303,25 @@ void ArtBrowser::restart() {
     emit previewChanged();
 }
 
-void ArtBrowser::failed(const app::ArtFail& f) {
-    busy_ = false;
+void ArtBrowser::failed(api::ArtProvider provider, const app::ArtFail& f) {
     using Why = app::ArtFail::Why;
-    message_ = f.why == Why::rejected
-                   ? QStringLiteral("Serwis nie przyjmuje klucza. Wpisz nowy w Ustawieniach → Źródła grafik.")
-               : f.why == Why::limited
-                   ? QStringLiteral("Serwis prosi o przerwę. Spróbuj za %1 s.").arg(f.retry_after.count())
-                   : QStringLiteral("Serwis grafik nie odpowiada. Spróbuj ponownie później.");
-    emit changed();
+    const QString who = QString::fromUtf8(app::art_label(provider).data(),
+                                          static_cast<qsizetype>(app::art_label(provider).size()));
+    message_ =
+        f.why == Why::rejected
+            ? QStringLiteral("%1 nie przyjmuje klucza. Wpisz nowy w Ustawieniach → Źródła grafik.").arg(who)
+        : f.why == Why::limited
+            ? QStringLiteral("%1 prosi o przerwę. Spróbuj za %2 s.").arg(who).arg(f.retry_after.count())
+            : QStringLiteral("%1 nie odpowiada. Spróbuj ponownie później.").arg(who);
 }
 
 void ArtBrowser::open(const QString& gameId, const QString& title, int year) {
     restart();
     kept_.clear();
     picks_.clear();
-    game_id_ = gameId;
+    titles_.clear();
     games_.clear();
-    picked_.clear();
-    picked_title_.clear();
+    game_id_ = gameId;
     game_ = app::art_game(gameId.toStdString(), title.toStdString(),
                           year > 0 ? std::optional(year) : std::nullopt);
     backend_ = nullptr;
@@ -325,45 +340,91 @@ void ArtBrowser::open(const QString& gameId, const QString& title, int year) {
         emit changed();
         return;
     }
-    if (client() == nullptr) {  // ostatnio wybrany serwis zostaje, o ile dalej ma klucz
-        provider_ = backend_->providers.front().provider;
+    if (only_ && !std::ranges::contains(backend_->providers, *only_, &app::ArtProviderClient::provider)) {
+        only_.reset();  // ostatnio wybrany serwis zostaje, o ile dalej ma klucz
+    }
+    const std::string id = gameId.toStdString();
+    for (const auto& [key, match] : matches_) {
+        if (key.first == id) {
+            picks_[key.second] = match;
+            // Pozostałe serwisy szukają tytułu wskazanego przez gracza, nie tego z biblioteki.
+            game_.title = match.title.substr(0, match.title.rfind(" ("));
+            game_.year.reset();
+            game_.steam_app.clear();
+        }
     }
     trim(backend_->dir);
-    identify();
+    load();
 }
 
-const app::ArtProviderClient* ArtBrowser::client() const {
-    if (!backend_) {
-        return nullptr;
+std::vector<const app::ArtProviderClient*> ArtBrowser::active() const {
+    std::vector<const app::ArtProviderClient*> out;
+    if (backend_) {
+        for (const app::ArtProviderClient& p : backend_->providers) {
+            if (!only_ || *only_ == p.provider) {
+                out.push_back(&p);
+            }
+        }
     }
-    const auto it = std::ranges::find(backend_->providers, provider_, &app::ArtProviderClient::provider);
-    return it == backend_->providers.end() ? nullptr : &*it;
+    return out;
 }
 
-void ArtBrowser::identify() {
-    if (const auto it = matches_.find({game_id_.toStdString(), provider_}); it != matches_.end()) {
-        picked_title_ = qs(it->second.title);
-        pick(qs(it->second.id));
+const app::ArtProviderClient& ArtBrowser::client(api::ArtProvider provider) const {
+    return *std::ranges::find(backend_->providers, provider, &app::ArtProviderClient::provider);
+}
+
+ArtBrowser::Feed& ArtBrowser::feed(api::ArtProvider provider) {
+    return *std::ranges::find(feeds_, provider, &Feed::provider);
+}
+
+void ArtBrowser::start(api::ArtProvider provider) {
+    if (const auto it = picks_.find(provider); it != picks_.end()) {
+        if (!it->second.id.empty()) {
+            fetchPage(provider, 0);
+        }
         return;
     }
-    busy_ = true;
-    emit changed();
+    feed(provider).busy = true;
     run(
-        pool_, list_, [b = backend_, p = client(), game = game_] { return app::identify_game(*p, game); },
-        [this](const std::expected<std::optional<std::string>, app::ArtFail>& id) {
+        asks_, list_,
+        [b = backend_, p = &client(provider), game = game_] { return app::identify_game(*p, game); },
+        [this, provider](const std::expected<std::optional<std::string>, app::ArtFail>& id) {
+            feed(provider).busy = false;
             if (!id) {
-                failed(id.error());
-            } else if (*id) {
-                pick(qs(**id));
+                failed(provider, id.error());
             } else {
-                search(qs(game_.title), true);  // niepewne: najbliższy tytuł i lista do poprawienia
+                picks_[provider] = {id->value_or(""), {}};
+                if (*id) {
+                    fetchPage(provider, 0);
+                }
             }
+            settle();
         });
+}
+
+void ArtBrowser::settle() {
+    if (!busy() && items_.empty() && message_.isEmpty()) {
+        const bool known = std::ranges::any_of(feeds_, [&](const Feed& f) {
+            const auto it = picks_.find(f.provider);
+            return it != picks_.end() && !it->second.id.empty();
+        });
+        if (!known) {
+            search(qs(game_.title), true);  // niepewne: najbliższy tytuł i lista do poprawienia
+            return;
+        }
+        message_ = animated_ ? QStringLiteral("Nie ma animowanych grafik tego rodzaju dla tej gry.")
+                             : QStringLiteral("Nie ma grafik tego rodzaju dla tej gry.");
+    }
+    emit changed();
 }
 
 QVariantList ArtBrowser::sources() const {
     QVariantList out;
     if (backend_) {
+        if (backend_->providers.size() > 1) {
+            out.append(QVariantMap{{QStringLiteral("id"), QStringLiteral("all")},
+                                   {QStringLiteral("label"), QStringLiteral("Wszystkie")}});
+        }
         for (const app::ArtProviderClient& p : backend_->providers) {
             out.append(QVariantMap{{QStringLiteral("id"), qs(std::string(api::to_string(p.provider)))},
                                    {QStringLiteral("label"), qs(std::string(app::art_label(p.provider)))}});
@@ -373,38 +434,54 @@ QVariantList ArtBrowser::sources() const {
 }
 
 QString ArtBrowser::source() const {
-    return qs(std::string(api::to_string(provider_)));
+    return only_ ? qs(std::string(api::to_string(*only_))) : QStringLiteral("all");
+}
+
+QString ArtBrowser::picked() const {
+    for (const Feed& f : feeds_) {
+        if (const auto it = picks_.find(f.provider); it != picks_.end() && !it->second.id.empty()) {
+            return title_id(f.provider, it->second.id);
+        }
+    }
+    return {};
+}
+
+QString ArtBrowser::pickedTitle() const {
+    for (const Feed& f : feeds_) {
+        if (const auto it = picks_.find(f.provider); it != picks_.end() && !it->second.title.empty()) {
+            return qs(it->second.title);
+        }
+    }
+    return {};
+}
+
+std::optional<api::ArtProvider> ArtBrowser::providerOf(const QString& ref) const {
+    const std::string wanted = ref.toStdString();
+    const auto it = std::ranges::find_if(items_, [&](const Item& i) { return i.art.ref == wanted; });
+    return it == items_.end() ? std::nullopt : std::optional(it->provider);
 }
 
 void ArtBrowser::useSource(const QString& id) {
     const auto p = api::parse<api::ArtProvider>(id.toStdString());
-    if (!p || *p == provider_ || !backend_ ||
-        !std::ranges::contains(backend_->providers, *p, &app::ArtProviderClient::provider)) {
+    if (p == only_ || !backend_ ||
+        (p && !std::ranges::contains(backend_->providers, *p, &app::ArtProviderClient::provider))) {
         return;
     }
     keep();
-    provider_ = *p;
-    restart();
+    only_ = p;
+    titles_.clear();
     games_.clear();
-    picked_.clear();
-    picked_title_.clear();
-    if (const auto it = picks_.find(provider_); it != picks_.end()) {
-        picked_ = it->second.first;
-        picked_title_ = it->second.second;
-        load();
-        return;
-    }
-    identify();
+    restart();
+    load();
 }
 
 void ArtBrowser::close() {
     restart();
     kept_.clear();
     picks_.clear();
+    titles_.clear();
     game_id_.clear();
     games_.clear();
-    picked_.clear();
-    picked_title_.clear();
     emit changed();
 }
 
@@ -417,171 +494,229 @@ void ArtBrowser::show(const QString& kind, bool animated) {
     keep();
     kind_ = *k;
     animated_ = animated;
-    if (picked_.isEmpty()) {
-        emit changed();  // trwa rozpoznawanie albo czeka wybór gry; lista przyjdzie po nim
+    restart();
+    if (active().empty()) {
+        emit changed();
         return;
     }
-    restart();
     load();
 }
 
 // Lista z miniaturami zostaje do wyjścia z wyboru grafik: powrót do rodzaju albo serwisu nie pyta od nowa.
 void ArtBrowser::keep() {
-    if (picked_.isEmpty()) {
-        return;
-    }
-    picks_[provider_] = {picked_, picked_title_};
     if (items_.empty()) {
         return;
     }
     for (Item& i : items_) {
         i.asked = i.failed || !i.thumb.isEmpty();  // przerwane pobieranie zacznie się znowu
     }
-    kept_[{provider_, picked_, kind_, animated_}] = {items_, page_, more_};
+    for (Feed& f : feeds_) {
+        f.busy = false;
+    }
+    kept_[{only_, kind_, animated_}] = {items_, feeds_};
 }
 
 void ArtBrowser::load() {
-    const auto it = kept_.find({provider_, picked_, kind_, animated_});
-    if (it == kept_.end()) {
-        fetchPage(0);
-        return;
+    if (const auto it = kept_.find({only_, kind_, animated_}); it != kept_.end()) {
+        beginResetModel();
+        items_ = it->second.items;
+        endResetModel();
+        feeds_ = it->second.feeds;
+        emit countChanged();
+    } else {
+        for (const app::ArtProviderClient* p : active()) {
+            feeds_.push_back({.provider = p->provider});
+        }
     }
-    beginResetModel();
-    items_ = it->second.items;
-    endResetModel();
-    page_ = it->second.page;
-    more_ = it->second.more;
-    emit countChanged();
-    emit changed();
+    for (std::size_t i = 0; i < feeds_.size(); ++i) {
+        if (feeds_[i].page < 0) {  // nowa lista albo serwis, który poprzednio nie zdążył
+            start(feeds_[i].provider);
+        }
+    }
+    settle();
 }
 
 void ArtBrowser::search(const QString& title, bool show) {
-    if (client() == nullptr || title.trimmed().isEmpty()) {
+    auto asked = active();
+    if (asked.empty() || title.trimmed().isEmpty()) {
         return;
     }
+    if (asked.size() > 1) {  // miesięczna pula zapytań: nie na każde wpisane słowo
+        std::erase_if(asked, [](const auto* p) { return p->provider == api::ArtProvider::thegamesdb; });
+    }
     if (show) {
-        keep();
+        kept_.clear();  // listy poprzedniej gry
         restart();
-        picked_.clear();
-        picked_title_.clear();
-        busy_ = true;
+        searching_ = true;
     }
     ++*names_;
+    titles_.clear();
     games_.clear();
     message_.clear();
+    pending_ = static_cast<int>(asked.size());
     emit changed();
-    run(
-        full_, names_,
-        [b = backend_, p = client(),
-         game =
-             [&] {
-                 app::ArtGame g = game_;
-                 g.title = title.trimmed().toStdString();
-                 return g;
-             }()]() -> std::expected<std::vector<app::ArtCandidate>, app::ArtFail> {
-            for (const std::string& phrase : app::search_phrases(game.title)) {
-                auto found = p->search(app::ArtGame{phrase, {}, {}, game.system});
-                if (!found || !found->empty()) {
-                    if (found) {
-                        app::rank_games(game, *found);
+    app::ArtGame game = game_;
+    game.title = title.trimmed().toStdString();
+    for (const app::ArtProviderClient* p : asked) {
+        run(
+            asks_, names_,
+            [b = backend_, p, game]() -> std::expected<std::vector<app::ArtCandidate>, app::ArtFail> {
+                for (const std::string& phrase : app::search_phrases(game.title)) {
+                    auto found = p->search(app::ArtGame{phrase, {}, {}, game.system});
+                    if (!found || !found->empty()) {
+                        if (found) {
+                            app::rank_games(game, *found);
+                        }
+                        return found;
                     }
-                    return found;
                 }
-            }
-            return std::vector<app::ArtCandidate>{};
-        },
-        [this, show](const std::expected<std::vector<app::ArtCandidate>, app::ArtFail>& found) {
-            if (!found) {
-                failed(found.error());
-                return;
-            }
-            setGames(*found, show);
-        });
+                return std::vector<app::ArtCandidate>{};
+            },
+            [this, show, game, provider = p->provider](
+                const std::expected<std::vector<app::ArtCandidate>, app::ArtFail>& found) {
+                --pending_;
+                if (found) {
+                    addTitles(provider, *found);
+                } else {
+                    failed(provider, found.error());
+                }
+                if (pending_ == 0) {
+                    if (titles_.empty() && message_.isEmpty()) {
+                        message_ = QStringLiteral(
+                            "Serwisy nie znają takiego tytułu. Wpisz inny, na przykład krótszy.");
+                    }
+                    searching_ = false;
+                    if (show && !titles_.empty()) {
+                        showNearest(game);
+                        return;
+                    }
+                }
+                emit changed();
+            });
+    }
 }
 
-void ArtBrowser::setGames(const std::vector<app::ArtCandidate>& found, bool show) {
-    constexpr std::size_t kShown = 24;  // krótkie hasło w zbiorze Libretro daje ich tysiące
-    if (show) {
-        busy_ = false;
-    }
-    for (std::size_t i = 0; i < std::min(found.size(), kShown); ++i) {
+// Późniejsze serwisy tylko dokładają na końcu: pozycja pod kursorem nie zmienia się w trakcie wybierania.
+void ArtBrowser::addTitles(api::ArtProvider provider, const std::vector<app::ArtCandidate>& found) {
+    const std::size_t limit = only_ || backend_->providers.size() == 1 ? 24 : 10;  // Libretro podaje tysiące
+    for (std::size_t i = 0; i < std::min(found.size(), limit); ++i) {
         const app::ArtCandidate& c = found[i];
-        games_.append(
-            QVariantMap{{QStringLiteral("id"), qs(c.id)},
-                        {QStringLiteral("title"),
-                         qs(c.title) + (c.year ? QStringLiteral(" (%1)").arg(*c.year) : QString())}});
-    }
-    if (!found.empty()) {
-        if (show) {
-            picked_title_ = games_.front().toMap().value(QStringLiteral("title")).toString();
-            pick(qs(found.front().id));
-        } else {
-            emit changed();
+        const std::string key = app::title_key(c.title);
+        const auto same = std::ranges::find_if(titles_, [&](const Title& t) {
+            return !t.ids.contains(provider) && app::title_key(t.name) == key &&
+                   (!t.year || !c.year || *t.year == *c.year);
+        });
+        if (same == titles_.end()) {
+            titles_.push_back({c.title, c.year, {{provider, c.id}}});
+            continue;
         }
-        return;
+        same->ids.emplace(provider, c.id);
+        if (!same->year) {
+            same->year = c.year;
+        }
     }
-    message_ = QStringLiteral("Serwis nie zna takiego tytułu. Wpisz inny, na przykład krótszy.");
-    emit changed();
+    games_.clear();
+    for (const Title& t : titles_) {
+        games_.append(
+            QVariantMap{{QStringLiteral("id"), title_id(t.ids.begin()->first, t.ids.begin()->second)},
+                        {QStringLiteral("title"), qs(label(t.name, t.year))}});
+    }
 }
 
-void ArtBrowser::pick(const QString& id) {
-    keep();
-    restart();
-    picked_ = id;
+void ArtBrowser::showNearest(const app::ArtGame& game) {
+    std::vector<app::ArtCandidate> all;
+    for (std::size_t i = 0; i < titles_.size(); ++i) {
+        all.push_back({std::to_string(i), titles_[i].name, titles_[i].year});
+    }
+    app::rank_games(game, all);
+    const Title& best = titles_[std::stoul(all.front().id)];
+    for (const app::ArtProviderClient* p : active()) {
+        const auto it = best.ids.find(p->provider);
+        picks_[p->provider] = {it == best.ids.end() ? std::string() : it->second,
+                               label(best.name, best.year)};
+    }
     load();
 }
 
 void ArtBrowser::choose(const QString& id) {
     const auto it = std::ranges::find_if(
-        games_, [&](const QVariant& g) { return g.toMap().value(QStringLiteral("id")).toString() == id; });
-    if (it == games_.end()) {
+        titles_, [&](const Title& t) { return title_id(t.ids.begin()->first, t.ids.begin()->second) == id; });
+    if (it == titles_.end()) {
         return;
     }
-    const QString title = it->toMap().value(QStringLiteral("title")).toString();
-    keep();  // przed zmianą tytułu: zapisuje poprzednią grę
-    picked_title_ = title;
+    const std::string target = game_id_.toStdString();
+    app::ArtSync::Matches changes;
     restart();
-    picked_ = id;
+    kept_.clear();
+    for (const app::ArtProviderClient* p : active()) {
+        const auto own = it->ids.find(p->provider);
+        if (own != it->ids.end()) {
+            picks_[p->provider] = {own->second, label(it->name, it->year)};
+        } else {
+            picks_.erase(p->provider);  // ten serwis poszuka wskazanego tytułu sam
+            if (matches_.erase({target, p->provider}) > 0) {
+                changes[{target, p->provider}] = {};
+            }
+        }
+    }
+    game_.title = it->name;
+    game_.year = it->year;
+    game_.steam_app.clear();
+    game_.reissue_year = false;
+    for (const auto& [provider, own] : it->ids) {
+        auto& known = matches_[{target, provider}];
+        if (known != picks_[provider]) {
+            known = picks_[provider];
+            changes[{target, provider}] = known;
+        }
+    }
     load();
-    remember();
+    if (!changes.empty()) {
+        emit matched(changes);
+    }
 }
 
-void ArtBrowser::remember() {
-    if (picked_title_.isEmpty()) {  // serwis sam rozpoznał grę
-        return;
+void ArtBrowser::remember(api::ArtProvider provider) {
+    const auto it = picks_.find(provider);
+    if (it == picks_.end() || it->second.id.empty() || it->second.title.empty()) {
+        return;  // serwis sam rozpoznał grę
     }
-    const app::ArtSync::Match match{picked_.toStdString(), picked_title_.toStdString()};
-    auto& known = matches_[{game_id_.toStdString(), provider_}];
-    if (known != match) {
-        known = match;
-        emit matched(game_id_, source(), picked_, picked_title_);
+    const std::pair key{game_id_.toStdString(), provider};
+    if (matches_[key] != it->second) {
+        matches_[key] = it->second;
+        emit matched({{key, it->second}});
     }
 }
 
 void ArtBrowser::loadMore() {
-    if (more_ && !busy_) {
-        fetchPage(page_ + 1);
+    for (std::size_t i = 0; i < feeds_.size(); ++i) {
+        if (feeds_[i].more && !feeds_[i].busy) {
+            fetchPage(feeds_[i].provider, feeds_[i].page + 1);
+        }
     }
+    emit changed();
 }
 
-void ArtBrowser::fetchPage(int page) {
-    busy_ = true;
-    message_.clear();
-    emit changed();
+void ArtBrowser::fetchPage(api::ArtProvider provider, int page) {
+    feed(provider).busy = true;
     const app::ArtAsk ask{kind_, animated_, page};
     run(
-        pool_, list_,
-        [b = backend_, p = client(), id = picked_.toStdString(), ask] { return p->art(id, ask); },
-        [this, page](const std::expected<app::ArtPage, app::ArtFail>& got) {
+        asks_, list_,
+        [b = backend_, p = &client(provider), id = picks_[provider].id, ask] { return p->art(id, ask); },
+        [this, provider, page](const std::expected<app::ArtPage, app::ArtFail>& got) {
+            Feed& f = feed(provider);
+            f.busy = false;
             if (!got) {
-                failed(got.error());
+                failed(provider, got.error());
+                settle();
                 return;
             }
             std::vector<Item> fresh;
             for (const app::ArtItem& a : got->items) {
-                const auto same = [&](const Item& i) { return i.art.ref == a.ref; };
-                if (app::art_url(provider_, a.ref) && std::ranges::none_of(items_, same)) {
-                    fresh.push_back({a, {}, false, false});  // strony mogą się przesunąć: bez powtórek
+                const auto same = [&](const Item& i) { return i.provider == provider && i.art.ref == a.ref; };
+                if (app::art_url(provider, a.ref) && std::ranges::none_of(items_, same)) {
+                    fresh.push_back(
+                        {provider, a, {}, false, false});  // strony mogą się przesunąć: bez powtórek
                 }
             }
             if (!fresh.empty()) {
@@ -590,15 +725,9 @@ void ArtBrowser::fetchPage(int page) {
                 endInsertRows();
                 emit countChanged();
             }
-            busy_ = false;
-            page_ = page;
-            more_ = got->more;
-            if (items_.empty()) {
-                message_ = animated_
-                               ? QStringLiteral("Serwis nie ma animowanych grafik tego rodzaju dla tej gry.")
-                               : QStringLiteral("Serwis nie ma grafik tego rodzaju dla tej gry.");
-            }
-            emit changed();
+            f.page = page;
+            f.more = got->more;
+            settle();
         });
 }
 
@@ -613,8 +742,8 @@ void ArtBrowser::loadThumb(int row) {
     const bool whole = moving || item.art.thumb.empty();
     run(
         moving ? heavy_ : pool_, list_,
-        [b = backend_, p = provider_, ref = whole ? item.art.ref : item.art.thumb, moving, current = list_,
-         mine = list_->load()] {
+        [b = backend_, p = item.provider, ref = whole ? item.art.ref : item.art.thumb, moving,
+         current = list_, mine = list_->load()] {
             return fetch_art(*b, p, ref, moving, moving ? kAnimatedTile : kThumbSide,
                              [&] { return *current != mine; });
         },
@@ -641,8 +770,9 @@ void ArtBrowser::openPreview(int row) {
     }
     run(
         full_, shown_,
-        [b = backend_, p = provider_, ref = items_[static_cast<std::size_t>(row)].art.ref, moving = animated_,
-         current = shown_, mine = shown_->load()] {
+        [b = backend_, p = items_[static_cast<std::size_t>(row)].provider,
+         ref = items_[static_cast<std::size_t>(row)].art.ref, moving = animated_, current = shown_,
+         mine = shown_->load()] {
             return fetch_art(*b, p, ref, moving, moving ? kAnimatedSide : kFullSide,
                              [&] { return *current != mine; });
         },

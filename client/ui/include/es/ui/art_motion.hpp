@@ -45,7 +45,7 @@ public:
     void setBackend(std::function<ArtBrowser::Backend()> make);
     void setChoices(std::vector<cli::app::ArtSync::Own> own);
     void setMatches(cli::app::ArtSync::Matches matches) { matches_ = std::move(matches); }
-    void setMatch(const QString& gameId, api::ArtProvider provider, const QString& id);
+    void setMatch(const QString& gameId, api::ArtProvider provider, const cli::app::ArtSync::Match& match);
     void setOn(bool on);
     void setActive(bool active);
     void setLimit(std::uintmax_t bytes) { limit_ = bytes; }

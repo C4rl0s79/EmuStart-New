@@ -5,6 +5,26 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-39 — okno grafik: wszystkie serwisy naraz, obecne grafiki, pamiętana wielkość miniatur
+
+Polecenie użytkownika 2026-12-24: uzupełnić okno o to, co ma PyLinksWeb (`web/app.js`, `pylinks/api.py`, `services/art.py`).
+Zachowania PyLinksWeb i decyzje:
+
+- Wyniki wszystkich serwisów na jednej liście (`_all_candidates`) → tu: źródło „Wszystkie”, domyślne. Lista tytułów też jest
+  ze wszystkich serwisów, więc nie kończy się na ok. 10 pozycjach SteamGridDB. TheGamesDB ma miesięczną pulę zapytań, więc
+  nie jest pytane przy pisaniu.
+- Pasek obecnie używanych grafik (`renderSteamCurrent`) → tu: małe podglądy okładki, tła i logo obok pola szukania.
+- Pamiętana wielkość miniatur (`pk_thumb_size`) → tu: ustawienie klienta.
+- Własna grafika z adresu lub pliku i adres sklepu Steam (`_own_image_candidate`, `_steam_cdn_candidates`) → osobny krok
+  7-40, bo plik musi trafić na serwer.
+- Pominięte: pasek postępu miniatur (każdy kafelek pokazuje swój stan), „Odśwież” i „Pokaż więcej” (lista doczytuje się sama).
+
+Gdy żaden serwis nie rozpozna gry na pewno, okno pokazuje najbliższy tytuł ze wszystkich, jak dotąd. Wskazanie tytułu
+zapamiętuje grę w każdym serwisie, który ją ma, i usuwa stare wskazania w pozostałych.
+
+Zakres systemowy: jedno okno dla wszystkich gier, platform i rodzajów grafik; każdy serwis z kluczem idzie tą samą drogą.
+U innych użytkowników: przy jednym serwisie okno wygląda jak dotąd.
+
 ### Plan: 7-38 — gra wskazana w serwisie grafik zostaje zapamiętana, lista tytułów bez ucinania
 
 Zgłoszenie użytkownika 2026-12-24. Wybrane grafiki się zapisują, ale gra wskazana w serwisie nie: przy każdym otwarciu okno

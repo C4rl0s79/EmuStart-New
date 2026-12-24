@@ -151,8 +151,12 @@ QUrl ArtMotion::file(const QString& gameId, const QString& kind) const {
     return may(gameId, kind) ? ready_.value(key_of(kind, gameId)) : QUrl();
 }
 
-void ArtMotion::setMatch(const QString& gameId, api::ArtProvider provider, const QString& id) {
-    matches_[{gameId.toStdString(), provider}].id = id.toStdString();
+void ArtMotion::setMatch(const QString& gameId, api::ArtProvider provider, const app::ArtSync::Match& match) {
+    if (match.id.empty()) {
+        matches_.erase({gameId.toStdString(), provider});
+    } else {
+        matches_[{gameId.toStdString(), provider}] = match;
+    }
     const QString key = key_of(QStringLiteral("hero"), gameId);
     if (!chosen_.contains(key)) {
         ready_.remove(key);

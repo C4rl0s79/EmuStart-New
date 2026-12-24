@@ -14,6 +14,7 @@
 #include <QVariantList>
 #include <QtQmlIntegration/qqmlintegration.h>
 
+#include <algorithm>
 #include <atomic>
 #include <filesystem>
 #include <functional>
@@ -70,15 +71,15 @@ public:
     [[nodiscard]] QHash<int, QByteArray> roleNames() const override;
 
     [[nodiscard]] int count() const { return static_cast<int>(items_.size()); }
-    [[nodiscard]] bool busy() const noexcept { return busy_; }
-    [[nodiscard]] bool more() const noexcept { return more_; }
+    [[nodiscard]] bool busy() const { return searching_ || std::ranges::any_of(feeds_, &Feed::busy); }
+    [[nodiscard]] bool more() const { return std::ranges::any_of(feeds_, &Feed::more); }
     [[nodiscard]] QString message() const { return message_; }
     [[nodiscard]] QString gameId() const { return game_id_; }
     [[nodiscard]] QString kind() const;
     [[nodiscard]] bool animated() const noexcept { return animated_; }
     [[nodiscard]] QVariantList games() const { return games_; }
-    [[nodiscard]] QString picked() const { return picked_; }
-    [[nodiscard]] QString pickedTitle() const { return picked_title_; }
+    [[nodiscard]] QString picked() const;
+    [[nodiscard]] QString pickedTitle() const;
     [[nodiscard]] QVariantList sources() const;
     [[nodiscard]] QString source() const;
     [[nodiscard]] QUrl preview() const { return preview_; }
@@ -90,73 +91,88 @@ public:
     Q_INVOKABLE void show(const QString& kind, bool animated);
     // Tytuły do wyboru; `show` = od razu grafiki najbliższego.
     Q_INVOKABLE void search(const QString& title, bool show = false);
-    Q_INVOKABLE void pick(const QString& id);
     Q_INVOKABLE void choose(const QString& id);  // gracz wskazał grę: zapamiętana
-    void remember();                             // pokazana gra jest właściwa
+    void remember(api::ArtProvider provider);    // pokazana gra jest właściwa
     void setMatches(cli::app::ArtSync::Matches matches) { matches_ = std::move(matches); }
+    [[nodiscard]] std::optional<api::ArtProvider> providerOf(const QString& ref) const;
     Q_INVOKABLE void loadMore();
     // Miniatura widocznego kafelka; animacja bez miniatury wczytuje się cała, po jednej.
     Q_INVOKABLE void loadThumb(int row);
     Q_INVOKABLE void openPreview(int row);
     Q_INVOKABLE [[nodiscard]] QString refAt(int row) const;
     Q_INVOKABLE [[nodiscard]] QString infoAt(int row) const;
-    [[nodiscard]] api::ArtProvider provider() const noexcept { return provider_; }
 
 signals:
     void countChanged();
     void changed();
     void previewChanged();
-    void matched(const QString& gameId, const QString& provider, const QString& id, const QString& title);
+    void matched(const es::cli::app::ArtSync::Matches& changed);  // pusty numer = zapomnij
 
 private:
     struct Item {
+        api::ArtProvider provider;
         cli::app::ArtItem art;
         QUrl thumb;
         bool asked = false;
         bool failed = false;
     };
+    struct Feed {  // jeden serwis na liście
+        api::ArtProvider provider;
+        int page = -1;  // ostatnia wczytana
+        bool more = false;
+        bool busy = false;
+    };
     struct Kept {
         std::vector<Item> items;
-        int page = 0;
-        bool more = false;
+        std::vector<Feed> feeds;
+    };
+    struct Title {  // tytuł do wyboru, złożony z wpisów serwisów
+        std::string name;
+        std::optional<int> year;
+        std::map<api::ArtProvider, std::string> ids;
     };
     template <class Work, class Done>
     void run(QThreadPool& pool, const std::shared_ptr<std::atomic<int>>& current, Work work, Done done);
-    [[nodiscard]] const cli::app::ArtProviderClient* client() const;
-    void identify();
-    void restart();  // unieważnia trwające zapytania i czyści listę
+    [[nodiscard]] std::vector<const cli::app::ArtProviderClient*> active() const;
+    [[nodiscard]] const cli::app::ArtProviderClient& client(api::ArtProvider provider) const;
+    [[nodiscard]] Feed& feed(api::ArtProvider provider);
+    void start(api::ArtProvider provider);  // rozpoznaje grę w serwisie i bierze pierwszą stronę
+    void settle();                          // jeden z serwisów skończył
+    void restart();                         // unieważnia trwające zapytania i czyści listę
     void keep();
     void load();
-    void fetchPage(int page);
-    void failed(const cli::app::ArtFail& f);
-    void setGames(const std::vector<cli::app::ArtCandidate>& found, bool show);
+    void fetchPage(api::ArtProvider provider, int page);
+    void failed(api::ArtProvider provider, const cli::app::ArtFail& f);
+    void addTitles(api::ArtProvider provider, const std::vector<cli::app::ArtCandidate>& found);
+    void showNearest(const cli::app::ArtGame& game);
 
     std::function<Backend()> make_;
     std::shared_ptr<const Backend> backend_;
-    api::ArtProvider provider_ = api::ArtProvider::steamgriddb;
+    std::optional<api::ArtProvider> only_;  // brak = wszystkie serwisy naraz
+    std::vector<Feed> feeds_;
+    std::vector<Title> titles_;
+    bool searching_ = false;  // szukanie, po którym od razu będą grafiki
+    int pending_ = 0;         // serwisy, które jeszcze nie podały tytułów
     std::vector<Item> items_;
-    std::map<std::tuple<api::ArtProvider, QString, api::MediaKind, bool>, Kept> kept_;
-    std::map<api::ArtProvider, std::pair<QString, QString>> picks_;  // gra pokazana w serwisie: numer, tytuł
+    std::map<std::tuple<std::optional<api::ArtProvider>, api::MediaKind, bool>, Kept> kept_;
+    // Gra pokazana w serwisie: pusty numer = serwis jej nie ma, pusty tytuł = rozpoznał ją sam.
+    std::map<api::ArtProvider, cli::app::ArtSync::Match> picks_;
     cli::app::ArtSync::Matches matches_;
     QString game_id_;
-    cli::app::ArtGame game_;
+    cli::app::ArtGame game_;  // o tę grę pytane są serwisy
     QString message_;
     QVariantList games_;
-    QString picked_;
-    QString picked_title_;
     api::MediaKind kind_ = api::MediaKind::cover;
     bool animated_ = false;
-    bool busy_ = false;
-    bool more_ = false;
-    int page_ = 0;
     QUrl preview_;
     bool preview_failed_ = false;
     std::shared_ptr<std::atomic<int>> list_ = std::make_shared<std::atomic<int>>(0);
     std::shared_ptr<std::atomic<int>> names_ = std::make_shared<std::atomic<int>>(0);
     std::shared_ptr<std::atomic<int>> shown_ = std::make_shared<std::atomic<int>>(0);
-    QThreadPool pool_;   // zapytania i miniatury
+    QThreadPool asks_;   // zapytania: serwisy odpowiadają niezależnie
+    QThreadPool pool_;   // miniatury
     QThreadPool heavy_;  // animacje: po jednej, dekodowanie zajmuje rdzeń i pamięć
-    QThreadPool full_;   // duży podgląd i tytuły nie czekają za miniaturami
+    QThreadPool full_;   // duży podgląd nie czeka za miniaturami
 };
 
 // Nazwa pliku grafiki w `Backend::dir`.
