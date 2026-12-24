@@ -44,9 +44,7 @@ TEST_CASE("Kafelek serii: logo gry o nazwie serii, ilustracja z paczki albo wedl
     CHECK(logo("Saga") == "image://es/" + QString::fromStdString(b));
     CHECK(logo("Obca").isEmpty());  // żaden tytuł nie jest nazwą serii: napis zamiast obcego logo
     m.setArt({}, {{"gog:1", a}, {"gog:3", c}});
-    CHECK(logo("Saga") == "image://es/" + QString::fromStdString(a));  // bez „The”
-    m.setArt({}, {{"gog:3", c}});
-    CHECK(logo("Saga").isEmpty());  // „Sagarmatha” to inne słowo
+    CHECK(logo("Saga").isEmpty());  // 8-8: logo jednej części to nie logo serii
 
     const auto saga = m.get(m.rowOf("grp:Saga"));
     CHECK(saga.value("wide").toBool());

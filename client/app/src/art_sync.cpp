@@ -20,6 +20,7 @@
 #include <thread>
 #include <tuple>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 namespace es::cli::app {
@@ -257,6 +258,7 @@ ClientResult<bool> ArtSync::begin() {
     if (!options_.providers.empty()) {
         // Gry, o które niedawno pytano już wszystkie serwisy.
         std::unordered_map<std::string, std::size_t> asked;
+        std::unordered_set<std::string> asked_first;
         auto known = db_->prepare("SELECT target, provider, title FROM art_search WHERE retry_at > ?1");
         if (!known) {
             return from_db(known.error());
@@ -276,7 +278,11 @@ ClientResult<bool> ArtSync::begin() {
             if (std::ranges::any_of(options_.providers, [&](const ArtProviderClient& p) {
                     return api::to_string(p.provider) == provider;
                 })) {
-                ++asked[known->column_text(0) + '\n' + known->column_text(2)];
+                const std::string game = known->column_text(0) + '\n' + known->column_text(2);
+                ++asked[game];
+                if (api::to_string(options_.providers.front().provider) == provider) {
+                    asked_first.insert(game);
+                }
             }
         }
         auto s = db_->prepare(
@@ -322,8 +328,11 @@ ClientResult<bool> ArtSync::begin() {
             const auto year = s->column_int(2);
             job.game = art_game(job.target, s->column_text(1),
                                 year > 0 ? std::optional(static_cast<int>(year)) : std::nullopt);
-            if (const auto n = asked.find(job.target + '\n' + job.game.title);
-                n != asked.end() && n->second == options_.providers.size()) {
+            const std::string game = job.target + '\n' + job.game.title;
+            const bool cover = !std::ranges::contains(job.missing, MediaKind::cover);
+            if (const auto n = asked.find(game);
+                (cover && asked_first.contains(game)) ||
+                (n != asked.end() && n->second == options_.providers.size())) {
                 ++ready_;
                 continue;
             }
@@ -504,6 +513,9 @@ ClientResult<bool> ArtSync::ask(Job& job) {
         job.kind = 0;
     };
     while (job.provider < options_.providers.size()) {
+        if (job.provider > 0 && !std::ranges::contains(job.missing, MediaKind::cover)) {
+            return false;  // okładka jest: następny tytuł
+        }
         const ArtProviderClient* p = &options_.providers[job.provider];
         if (off_[job.provider]) {
             next_provider();

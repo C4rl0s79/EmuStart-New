@@ -305,13 +305,14 @@ TEST_CASE("7-37: wolny serwis pytany po szybkich", "[fast][client][media]") {
     r.second_provider = r.second_slow = true;  // wolny jest pierwszy na liście
     auto sync = r.sync(db);
     REQUIRE(sync.begin().value());
-    // 7-41: gry policzone przed serwisem dodatkowym, a on ma własny licznik.
+    // 7-41: gry policzone przed serwisem dodatkowym, a on ma własny licznik. 7-42: gra z okładką już tam nie
+    // idzie.
     bool extras = false;
     for (int i = 0; i < 1000; ++i) {
         const auto p = sync.next();
         REQUIRE_OK(p);
         CHECK(sync.position() <= sync.total());
-        extras = extras || (sync.extras() && sync.total() == 2);
+        extras = extras || (sync.extras() && sync.total() == 1);
         if (p->done) {
             break;
         }
