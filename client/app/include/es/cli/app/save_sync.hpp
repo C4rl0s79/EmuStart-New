@@ -5,6 +5,7 @@
 
 #include "es/api/dto.hpp"
 #include "es/cli/app/enrollment.hpp"
+#include "es/cli/app/save_states.hpp"
 #include "es/db/sqlite.hpp"
 
 #include <cstddef>
@@ -37,6 +38,7 @@ struct SaveGame {
     std::string family;
     std::string core;  // `_` = rodzina bez rdzeni
     std::string key;   // `LaunchProfile.save_key`
+    int slot = 1;
 };
 
 // Skąd wziąć plik wyniku: `source` to nazwa po stronie gracza (`mine`) albo serwera.
@@ -74,12 +76,39 @@ public:
     [[nodiscard]] ClientResult<SaveCatchUp> catch_up(const std::filesystem::path& root,
                                                      const std::string& account, const Stage& stage);
 
+    // Slot, w którym gracz gra (6c-3): wspólny dla urządzeń konta, bez serwera ostatni znany. Slot 1 leży
+    // tam, gdzie zapisy sprzed slotów, pozostałe w `.sloty/<n>` z tym samym układem.
+    [[nodiscard]] ClientResult<int> active_slot(const std::string& account, const std::string& key);
+    [[nodiscard]] ClientResult<void> choose_slot(const std::string& account, const std::string& key,
+                                                 int slot);
+    [[nodiscard]] static std::filesystem::path trash_of(const std::filesystem::path& root,
+                                                        const SaveGame& game);
+
+    struct Version {
+        api::SaveKind kind = api::SaveKind::saves;
+        api::SaveVersion version;
+    };
+    // Poprzednie wersje z serwera, od najnowszej, bez bieżącej.
+    [[nodiscard]] ClientResult<std::vector<Version>> versions(const SaveGame& game);
+    // Zapisy: cała poprzednia wersja zamiast obecnej. Stany: brakujące wracają, obecne zostają.
+    [[nodiscard]] ClientResult<void> restore_version(const std::filesystem::path& root, const SaveGame& game,
+                                                     api::SaveKind kind, std::int64_t id, const Stage& stage);
+
 private:
     struct Bundle;
     struct Base {
         std::int64_t version = 0;
         std::vector<api::SaveFile> files;
     };
+    [[nodiscard]] static std::filesystem::path account_dir(const std::filesystem::path& root,
+                                                           const std::string& account, int slot);
+    [[nodiscard]] ClientResult<api::SaveSlot> known_slot(const std::string& account, const std::string& key,
+                                                         bool* pending = nullptr);
+    [[nodiscard]] ClientResult<void> store_slot(const std::string& account, const std::string& key,
+                                                const api::SaveSlot& slot, bool pending);
+    [[nodiscard]] ClientResult<void> send_slot(const std::string& account, const std::string& key,
+                                               const api::SaveSlot& slot);
+    [[nodiscard]] ClientResult<void> send_slots(const std::string& account);
     [[nodiscard]] ClientResult<std::optional<Base>> base_of(const Bundle& b);
     [[nodiscard]] ClientResult<void> remember(const Bundle& b, std::int64_t version,
                                               const std::vector<api::SaveFile>& files);

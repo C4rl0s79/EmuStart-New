@@ -12,6 +12,7 @@ es_add_library(es_cli_app
     src/wikidata.cpp
     src/client_update.cpp
     src/collections.cpp
+    src/save_states.cpp
     src/save_sync.cpp
     src/series_art.cpp
     src/series_sync.cpp
