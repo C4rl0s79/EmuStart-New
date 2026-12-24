@@ -1,6 +1,8 @@
 #include "es/ui/library_model.hpp"
 
 #include <QHash>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QUrl>
 
 #include <algorithm>
@@ -214,17 +216,57 @@ const GroupTree* LibraryModel::tree() const {
     return filter_ == kSeriesKey ? &series_ : filter_ == kCollectionsKey ? &collections_ : nullptr;
 }
 
-int LibraryModel::groupCount(const QString& key) const {
+std::vector<GroupTree::Tile> LibraryModel::topTiles(const QString& key) const {
     const GroupTree& t = key == kSeriesKey ? series_ : collections_;
+    return t
+        .level({}, {.shown =
+                        [this](int i) {
+                            const api::LibraryItem& g = items_[static_cast<std::size_t>(i)];
+                            return !hidden_.contains(item_key(g)) && !has_flag(g, hidden_flags_);
+                        },
+                    .found = [](int) { return true; },
+                    .named = [](const std::string&) { return false; }})
+        .tiles;
+}
+
+// Kafel bywa podgrupą, gdy reszta jego świata odpadła przez filtry: liczy się każda nazwa na ścieżce.
+bool LibraryModel::seriesHidden(const GroupTree::Tile& tile) const {
+    return hide_all_series_ ||
+           (!hidden_series_.isEmpty() &&
+            std::ranges::any_of(tile.path, [this](const auto& n) { return hidden_series_.contains(qs(n)); }));
+}
+
+int LibraryModel::groupCount(const QString& key) const {
+    if (key == kSeriesKey && hide_all_series_) {
+        return 0;
+    }
+    const auto tiles = topTiles(key);
     return static_cast<int>(
-        t.level({}, {.shown =
-                         [this](int i) {
-                             const api::LibraryItem& g = items_[static_cast<std::size_t>(i)];
-                             return !hidden_.contains(item_key(g)) && !has_flag(g, hidden_flags_);
-                         },
-                     .found = [](int) { return true; },
-                     .named = [](const std::string&) { return false; }})
-            .tiles.size());
+        std::ranges::count_if(tiles, [&](const auto& t) { return key != kSeriesKey || !seriesHidden(t); }));
+}
+
+QStringList LibraryModel::seriesNames() const {
+    QStringList out;
+    for (const GroupTree::Tile& t : topTiles(kSeriesKey)) {
+        out.append(qs(t.path.back()));
+    }
+    std::ranges::sort(
+        out, [](const QString& a, const QString& b) { return QString::localeAwareCompare(a, b) < 0; });
+    out.erase(std::ranges::unique(out).begin(), out.end());
+    return out;
+}
+
+void LibraryModel::setHiddenSeries(const QString& value) {
+    const bool all = value == QStringLiteral("*");
+    QSet<QString> names;
+    for (const QJsonValue& v : QJsonDocument::fromJson(value.toUtf8()).array()) {
+        names.insert(v.toString());
+    }
+    if (all != hide_all_series_ || names != hidden_series_) {
+        hide_all_series_ = all;
+        hidden_series_ = std::move(names);
+        rebuild();
+    }
 }
 
 bool LibraryModel::enter(int row) {
@@ -381,6 +423,9 @@ void LibraryModel::rebuild(bool keep) {
                          }});
         rows = std::move(level.games);
         tiles = std::move(level.tiles);
+        if (filter_ == kSeriesKey && stack_.empty()) {
+            std::erase_if(tiles, [this](const GroupTree::Tile& x) { return seriesHidden(x); });
+        }
         std::ranges::sort(tiles, [](const GroupTree::Tile& a, const GroupTree::Tile& b) {
             return QString::localeAwareCompare(qs(a.path.back()), qs(b.path.back())) < 0;
         });

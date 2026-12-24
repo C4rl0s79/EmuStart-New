@@ -8,11 +8,25 @@ FocusScope {
     property string title: "WIĘCEJ"
     property real size: 24
     property alias current: list.currentIndex
+    property var hints: [{button: "A", label: "Wybierz"}, {button: "B", label: "Zamknij"}]
     property string placeholder: ""  // niepusty = na dole pole na własną nazwę
     signal chosen(string key)
     signal typed(string text)
     signal closed()
 
+    // LT/RT: początek następnej albo poprzedniej grupy (w długich listach grupa = litera).
+    function jumpGroup(step) {
+        function group(k) { return items[k].group || "" }
+        function start(k) { while (k > 0 && group(k - 1) === group(k)) --k; return k }
+        var i = list.currentIndex
+        if (step > 0) {
+            var next = i + 1
+            while (next < items.length && group(next) === group(i)) ++next
+            list.currentIndex = next < items.length ? next : i
+        } else {
+            list.currentIndex = start(i) < i ? start(i) : start(Math.max(0, i - 1))
+        }
+    }
     function toField() { if (placeholder !== "") field.forceActiveFocus() }
     Component.onCompleted: forceActiveFocus()
     Keys.onPressed: (event) => {
@@ -35,6 +49,8 @@ FocusScope {
             break
         case "prev": list.currentIndex = Math.max(0, list.currentIndex - 10); break
         case "next": list.currentIndex = Math.min(list.count - 1, list.currentIndex + 10); break
+        case "zoomOut": menu.jumpGroup(-1); break
+        case "zoomIn": menu.jumpGroup(1); break
         case "accept": if (list.count > 0) menu.chosen(items[list.currentIndex].key); break
         case "back": case "left": case "options": menu.closed(); break
         }
@@ -92,7 +108,7 @@ FocusScope {
             anchors.bottom: parent.bottom
             anchors.bottomMargin: parent.height * 0.05
             textSize: menu.size
-            hints: AppState.tv ? [{button: "A", label: "Wybierz"}, {button: "B", label: "Zamknij"}] : []
+            hints: AppState.tv ? menu.hints : []
         }
     }
 }

@@ -418,16 +418,22 @@ void AppState::cancelJob() {
 void AppState::setSettings(const QVariantMap& settings) {
     const QSet<QString> before = hidden_systems(settings_);
     const std::uint32_t flags_before = hidden_flags(settings_);
+    const QString series = QStringLiteral("hiddenSeries");
+    const bool series_changed = settings_.value(series).toString() != settings.value(series).toString();
     settings_ = settings;
     const QSet<QString> hidden = hidden_systems(settings_);
     const std::uint32_t flags = hidden_flags(settings_);
     library_.setSort(settings_.value(QStringLiteral("sort")).toString());
     library_.setShow(settings_.value(QStringLiteral("show")).toString());
     motion_.setOn(settings_.value(QStringLiteral("animations")).toString() != QStringLiteral("0"));
-    if (hidden != before || flags != flags_before) {
+    if (hidden != before || flags != flags_before || series_changed) {
         library_.setHidden(hidden);
         library_.setHiddenFlags(flags);
+        library_.setHiddenSeries(settings_.value(series).toString());
         rebuildSources();
+        if (sources_.rowOf(library_.filter()) < 0) {
+            library_.setFilter(QString());  // otwarta pozycja panelu właśnie zniknęła
+        }
         emit systemsChanged();
     }
     emit settingsChanged();
@@ -549,6 +555,7 @@ void AppState::setSetting(const QString& key, const QString& value) {
             {QStringLiteral("library.show"), QStringLiteral("show")},
             {QStringLiteral("library.hidden"), QStringLiteral("hidden")},
             {QStringLiteral("library.hide"), QStringLiteral("hide")},
+            {QStringLiteral("library.hidden_series"), QStringLiteral("hiddenSeries")},
             {QStringLiteral("library.sort"), QStringLiteral("sort")},
             {QStringLiteral("account.languages"), QStringLiteral("languages")},
             {QStringLiteral("pads.order"), QStringLiteral("pads")},

@@ -29,6 +29,8 @@ Item {
             AppState.setSetting("library.show", "all")
             AppState.setSetting("library.hidden", "")
             AppState.setSetting("library.hide", "")
+            AppState.setSetting("library.hidden_series", "")
+            Samples.showGroups(false)
             AppState.tv = false
         }
 
@@ -38,6 +40,56 @@ Item {
             for (var i = 0; page.sections[page.section].key !== section && i < 10; ++i) keyClick(Qt.Key_Down)
             compare(page.sections[page.section].key, section)
             return page
+        }
+
+        // 8-7: serie widoczne wszystkie, żadna albo wybrane; sama klawiatura, zapis przy wyjściu z listy.
+        function test_hide_series() {
+            Samples.showGroups(true)
+            AppState.library.filter = "grp:series"
+            compare(AppState.library.count, 2)
+            var page = open("library")
+            keyClick(Qt.Key_Right)
+            while (page.option.key !== "series") keyClick(Qt.Key_Down)
+            compare(page.option.value, "wszystkie")
+            keyClick(Qt.Key_Return)
+            var menu = findChild(page, "seriesMenu")
+            compare(menu.items.length, 4)          // dwa polecenia i dwie serie
+            keyClick(Qt.Key_ZoomIn)                // pierwsza litera
+            compare(menu.current, 2)
+            keyClick(Qt.Key_ZoomIn)
+            compare(menu.current, 3)
+            keyClick(Qt.Key_ZoomOut)
+            compare(menu.current, 2)
+            keyClick(Qt.Key_Return)
+            compare(menu.items[2].value, "ukryta")
+            compare(menu.current, 2)               // zaznaczenie zostaje
+            if (Samples.shotDir() !== "") { wait(300); grabImage(host).save(Samples.shotDir() + "/ust_serie.png") }
+            keyClick(Qt.Key_Escape)
+            verify(page.activeFocus)
+            compare(AppState.settings.hiddenSeries, '["Gra SNES"]')
+            compare(page.option.value, "ukryte: 1")
+            compare(AppState.library.count, 1)
+
+            keyClick(Qt.Key_Return)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Return)                // ukryj wszystkie
+            keyClick(Qt.Key_Escape)
+            compare(AppState.settings.hiddenSeries, "*")
+            compare(page.option.value, "żadna")
+            compare(AppState.sources.rowOf("grp:series"), -1)
+            compare(AppState.library.filter, "")   // otwarta pozycja zniknęła
+            compare(AppState.library.count, 70)
+
+            keyClick(Qt.Key_Return)                // odkrycie jednej, reszta dalej ukryta
+            keyClick(Qt.Key_ZoomIn)
+            keyClick(Qt.Key_Return)
+            keyClick(Qt.Key_Escape)
+            compare(AppState.settings.hiddenSeries, '["Kraina"]')
+            keyClick(Qt.Key_Return)
+            keyClick(Qt.Key_Return)                // pokaż wszystkie
+            keyClick(Qt.Key_Escape)
+            compare(AppState.settings.hiddenSeries, "")
+            verify(AppState.sources.rowOf("grp:series") > 0)
         }
 
         function test_change_values_with_keys_and_close() {

@@ -355,6 +355,7 @@ void ClientCore::publishSettings() {
     m.insert(QStringLiteral("show"), get("library.show", "all"));
     m.insert(QStringLiteral("hidden"), get("library.hidden", ""));
     m.insert(QStringLiteral("hide"), get("library.hide", "beta,demo,program,pirate,bad_dump"));
+    m.insert(QStringLiteral("hiddenSeries"), get("library.hidden_series", ""));
     m.insert(QStringLiteral("sort"), get("library.sort", "title"));
     m.insert(QStringLiteral("languages"), get(kLanguagesKey, ""));
     m.insert(QStringLiteral("pads"), get("pads.order", ""));
@@ -573,6 +574,7 @@ void ClientCore::setSetting(const QString& key, const QString& value) {
     }
     const bool ok = folder || k == "library.hidden" || k == "library.hide" ||
                     (k == "pads.order" && v.size() <= 64U * 1024U) ||
+                    (k == "library.hidden_series" && v.size() <= 1024U * 1024U) ||
                     std::ranges::any_of(kAllowed, [&](const auto& e) {
                         return k == e.first && std::ranges::find(e.second, v) != e.second.end();
                     });
