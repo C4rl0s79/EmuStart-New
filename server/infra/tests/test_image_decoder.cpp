@@ -25,6 +25,7 @@
 #include <zlib.h>
 
 #include <array>
+#include <cstdlib>
 #include <fstream>
 #include <string>
 #include <vector>
@@ -446,4 +447,75 @@ TEST_CASE("es-imgdec 7-2: animacja i obraz statyczny sie nie zastepuja, limity k
     auto wide = anim_png();
     wide[8 + 25 + 20 + 12 + 3] = 255;
     CHECK(error_of(dec.decode(wide, req)) == "invalid");
+}
+
+TEST_CASE("es-imgdec 7-17: tylko wydajne rdzenie, przy jednakowych wybiera system", "[fast][imgdec]") {
+    CHECK(fast_cores({}) == 0);
+    CHECK(fast_cores(std::array{Core{0, 0}, Core{1, 0}}) == 0);
+    CHECK(fast_cores(std::array{Core{0, 1}, Core{1, 0}, Core{2, 0}, Core{3, 1}}) == 0b1001);
+    CHECK(fast_cores(std::array{Core{0, 0}, Core{1, 1}, Core{2, 2}}) == 0b100);
+
+    DWORD_PTR mine = 0;
+    DWORD_PTR all = 0;
+    REQUIRE(GetProcessAffinityMask(GetCurrentProcess(), &mine, &all) != 0);
+    const std::uint64_t fast = fast_cores(system_cores());
+    const auto got = decoder().run({}, {L"--animated", L"--probe-cores"}, 10s).value();
+    CHECK(std::stoull(got.out) == (fast != 0 ? fast : mine));
+}
+
+// Odcinki koduje kilka wątków: kolejność, czasy i przezroczyste brzegi muszą przetrwać złożenie.
+TEST_CASE("es-imgdec 7-17: dluga animacja zlozona z odcinkow jest zgodna ze zrodlem", "[fast][imgdec]") {
+    constexpr int kFrames = 101;
+    WebPAnimEncoderOptions opt;
+    REQUIRE(WebPAnimEncoderOptionsInit(&opt) != 0);
+    WebPAnimEncoder* enc = WebPAnimEncoderNew(kAw, kAh, &opt);
+    WebPConfig config;
+    REQUIRE(WebPConfigInit(&config) != 0);
+    config.lossless = 1;
+    int at = 0;
+    std::vector<int> ms;
+    for (int f = 0; f < kFrames; ++f) {
+        // Nieprzezroczysta jest na zmianę tylko lewa i tylko prawa połowa; jasność rośnie z numerem klatki.
+        std::vector<std::uint8_t> px(static_cast<std::size_t>(kAw) * kAh * 4, 0);
+        for (int y = 0; y < kAh; ++y) {
+            for (int x = 0; x < kAw; ++x) {
+                if ((x < kAw / 2) == (f % 2 == 0)) {
+                    const std::size_t i = ((static_cast<std::size_t>(y) * kAw) + x) * 4;
+                    px[i] = px[i + 1] = px[i + 2] = static_cast<std::uint8_t>(20 + (f * 2));
+                    px[i + 3] = 255;
+                }
+            }
+        }
+        WebPPicture pic;
+        REQUIRE(WebPPictureInit(&pic) != 0);
+        pic.use_argb = 1;
+        pic.width = kAw;
+        pic.height = kAh;
+        REQUIRE(WebPPictureImportRGBA(&pic, px.data(), kAw * 4) != 0);
+        REQUIRE(WebPAnimEncoderAdd(enc, &pic, at, &config) != 0);
+        WebPPictureFree(&pic);
+        ms.push_back(20 + (f % 7));
+        at += ms.back();
+    }
+    REQUIRE(WebPAnimEncoderAdd(enc, nullptr, at, nullptr) != 0);
+    WebPData data;
+    WebPDataInit(&data);
+    REQUIRE(WebPAnimEncoderAssemble(enc, &data) != 0);
+    const std::vector<std::uint8_t> src(data.bytes, data.bytes + data.size);  // NOLINT(*-pointer-arithmetic)
+    WebPDataClear(&data);
+    WebPAnimEncoderDelete(enc);
+
+    DecodeRequest req;
+    req.animated = true;
+    const Played p = play(decoder().decode(src, req).value().variants[0].bytes);
+    CHECK(p.ms == ms);
+    REQUIRE(p.left.size() == kFrames);
+    for (std::size_t f = 0; f < p.left.size(); ++f) {
+        INFO("klatka " << f);
+        const auto& on = f % 2 == 0 ? p.left[f] : p.right[f];
+        const auto& off = f % 2 == 0 ? p.right[f] : p.left[f];
+        CHECK(off[3] == 0);
+        CHECK(on[3] == 255);
+        CHECK(std::abs(static_cast<int>(on[0]) - static_cast<int>(20 + (f * 2))) <= 4);
+    }
 }

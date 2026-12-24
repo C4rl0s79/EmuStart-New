@@ -3,7 +3,7 @@
 // bajty wariantów (zawsze ponownie kodowany WebP). Błąd: wiersz {"error":"..."} i kod wyjścia 2. Proces nie
 // otwiera plików ani sieci; uruchamia go `ImageDecoder` w AppContainer bez uprawnień, z Job Object i limitem
 // czasu. Z `--animated` wejściem jest animacja (WebP, GIF, APNG), a wyjściem jeden animowany WebP; klatki są
-// dekodowane i kodowane po kolei, nigdy wszystkie naraz w pamięci.
+// dekodowane po kolei i kodowane odcinkami w kilku wątkach, nigdy wszystkie naraz w pamięci.
 #include "es/common/version.hpp"
 
 #include <gif_lib.h>
@@ -16,17 +16,23 @@
 #include <zlib.h>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
+#include <condition_variable>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <deque>
+#include <exception>
 #include <functional>
 #include <iostream>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -578,6 +584,20 @@ std::optional<std::pair<int, int>> target_size(const Image& img, const std::stri
     return std::pair{width, std::max(1, static_cast<int>(std::lround(img.h * k)))};
 }
 
+std::vector<std::uint8_t> encode_picture(WebPPicture& pic, const WebPConfig& config) {
+    WebPMemoryWriter writer;
+    WebPMemoryWriterInit(&writer);
+    pic.writer = WebPMemoryWrite;
+    pic.custom_ptr = &writer;
+    const int ok = WebPEncode(&config, &pic);
+    std::vector<std::uint8_t> out(writer.mem, writer.mem + writer.size);  // NOLINT(*-pointer-arithmetic)
+    WebPMemoryWriterClear(&writer);
+    if (ok == 0) {
+        fail("internal");
+    }
+    return out;
+}
+
 std::vector<std::uint8_t> encode(const Image& img, int w, int h) {
     WebPConfig config;
     WebPPicture pic;
@@ -595,30 +615,295 @@ std::vector<std::uint8_t> encode(const Image& img, int w, int h) {
     if ((w != img.w || h != img.h) && WebPPictureRescale(&pic, w, h) == 0) {
         fail("internal");
     }
-    WebPMemoryWriter writer;
-    WebPMemoryWriterInit(&writer);
-    pic.writer = WebPMemoryWrite;
-    pic.custom_ptr = &writer;
-    const int ok = WebPEncode(&config, &pic);
-    std::vector<std::uint8_t> out(writer.mem, writer.mem + writer.size);  // NOLINT(*-pointer-arithmetic)
-    WebPMemoryWriterClear(&writer);
-    if (ok == 0) {
-        fail("internal");
-    }
-    return out;
+    return encode_picture(pic, config);
 }
+
+using PicturePtr = std::unique_ptr<WebPPicture, void (*)(WebPPicture*)>;
+using EncoderPtr = std::unique_ptr<WebPAnimEncoder, void (*)(WebPAnimEncoder*)>;
+using MuxPtr = std::unique_ptr<WebPMux, void (*)(WebPMux*)>;
+
+struct OwnedData {
+    WebPData data{};
+    OwnedData() { WebPDataInit(&data); }
+    OwnedData(const OwnedData&) = delete;
+    OwnedData& operator=(const OwnedData&) = delete;
+    OwnedData(OwnedData&&) = delete;
+    OwnedData& operator=(OwnedData&&) = delete;
+    ~OwnedData() { WebPDataClear(&data); }
+};
+
+// Rdzenie przydzielone temu procesowi (`ImageDecoder` daje animacjom tylko wydajne).
+int core_count() {
+#ifdef _WIN32
+    DWORD_PTR mine = 0;
+    DWORD_PTR all = 0;
+    if (GetProcessAffinityMask(GetCurrentProcess(), &mine, &all) != 0 && mine != 0) {
+        return std::popcount(static_cast<std::uint64_t>(mine));
+    }
+#endif
+    return static_cast<int>(std::max(1U, std::thread::hardware_concurrency()));
+}
+
+// Kodowanie animacji odcinkami po `kPart` klatek w kilku wątkach (7-17). Odcinki rozpoczynają się po kolei, a
+// klatki przychodzą po kolei, więc najstarszy niegotowy odcinek zawsze ma wątek i limit pamięci nie
+// zakleszcza.
+class ParallelEncoder {
+public:
+    ParallelEncoder(int src_w, int src_h, int w, int h) : w_(w), h_(h) {
+        const std::size_t src = static_cast<std::size_t>(src_w) * src_h * 4;
+        const std::size_t dst = static_cast<std::size_t>(w) * h * 4;
+        const std::size_t fit = kThreadMemory / ((src * 2) + (dst * 6));  // kopia klatki, płótna kodera
+        const int threads = std::clamp(static_cast<int>(std::min<std::size_t>(fit, 64)), 1, core_count());
+        for (int i = 0; i < threads; ++i) {
+            threads_.emplace_back([this] { work(); });
+        }
+    }
+    ParallelEncoder(const ParallelEncoder&) = delete;
+    ParallelEncoder& operator=(const ParallelEncoder&) = delete;
+    ParallelEncoder(ParallelEncoder&&) = delete;
+    ParallelEncoder& operator=(ParallelEncoder&&) = delete;
+    ~ParallelEncoder() { stop(); }
+
+    void add(const Image& canvas, int ms) {
+        std::unique_lock lock(mutex_);
+        room_.wait(lock, [&] { return error_ || waiting_ == 0 || waiting_ + canvas.rgba.size() <= kQueue; });
+        if (error_) {
+            std::rethrow_exception(error_);
+        }
+        if (parts_.empty() || parts_.back()->added == kPart) {
+            if (!parts_.empty()) {
+                parts_.back()->closed = true;
+            }
+            parts_.push_back(std::make_unique<Part>());
+        }
+        Part& part = *parts_.back();
+        part.frames.push_back(Frame{canvas, ms});
+        ++part.added;
+        waiting_ += canvas.rgba.size();
+        ready_.notify_all();
+    }
+
+    // Kończy wątki i składa odcinki w jeden plik.
+    std::vector<std::uint8_t> finish(int plays) {
+        {
+            const std::scoped_lock lock(mutex_);
+            if (!parts_.empty()) {
+                parts_.back()->closed = true;
+            }
+            finished_ = true;
+        }
+        ready_.notify_all();
+        threads_.clear();  // jthread: czeka na koniec
+        if (error_) {
+            std::rethrow_exception(error_);
+        }
+        const MuxPtr mux(WebPMuxNew(), WebPMuxDelete);
+        const WebPMuxAnimParams params{0, plays};
+        if (!mux || WebPMuxSetCanvasSize(mux.get(), w_, h_) != WEBP_MUX_OK ||
+            WebPMuxSetAnimationParams(mux.get(), &params) != WEBP_MUX_OK) {
+            fail("internal");
+        }
+        for (const auto& part : parts_) {
+            append(mux.get(), *part);
+        }
+        OwnedData done;
+        if (WebPMuxAssemble(mux.get(), &done.data) != WEBP_MUX_OK) {
+            fail("internal");
+        }
+        return {done.data.bytes, done.data.bytes + done.data.size};  // NOLINT(*-pointer-arithmetic)
+    }
+
+private:
+    static constexpr int kPart = 12;
+    static constexpr std::size_t kQueue = std::size_t{192} << 20U;         // klatki czekające na wątek
+    static constexpr std::size_t kThreadMemory = std::size_t{384} << 20U;  // razem na wątki
+
+    struct Frame {
+        Image image;
+        int ms = 0;
+    };
+    struct Part {
+        std::deque<Frame> frames;
+        int added = 0;
+        bool closed = false;
+        // Wynik wątku:
+        int total_ms = 0;
+        OwnedData webp;
+        std::vector<std::uint8_t> first;  // pełna pierwsza klatka, gdy koder ją przyciął
+    };
+
+    void stop() {
+        {
+            const std::scoped_lock lock(mutex_);
+            finished_ = true;
+            if (!error_) {
+                error_ = std::make_exception_ptr(Failure{"internal"});
+            }
+        }
+        ready_.notify_all();
+        threads_.clear();
+    }
+
+    void work() {
+        try {
+            for (;;) {
+                Part* part = nullptr;
+                {
+                    std::unique_lock lock(mutex_);
+                    ready_.wait(lock, [&] { return error_ || next_ < parts_.size() || finished_; });
+                    if (error_ || next_ >= parts_.size()) {
+                        return;
+                    }
+                    part = parts_[next_++].get();
+                }
+                encode_part(*part);
+            }
+        } catch (...) {
+            {
+                const std::scoped_lock lock(mutex_);
+                if (!error_) {
+                    error_ = std::current_exception();
+                }
+            }
+            ready_.notify_all();
+            room_.notify_all();
+        }
+    }
+
+    std::optional<Frame> take(Part& part) {
+        std::unique_lock lock(mutex_);
+        ready_.wait(lock, [&] { return error_ || !part.frames.empty() || part.closed; });
+        if (error_ || part.frames.empty()) {
+            return std::nullopt;
+        }
+        Frame f = std::move(part.frames.front());
+        part.frames.pop_front();
+        waiting_ -= f.image.rgba.size();
+        room_.notify_all();
+        return f;
+    }
+
+    void encode_part(Part& part) {
+        WebPConfig config;
+        WebPAnimEncoderOptions opt;
+        if (WebPConfigInit(&config) == 0 || WebPAnimEncoderOptionsInit(&opt) == 0) {
+            fail("internal");
+        }
+        config.quality = kAnimQuality;
+        config.method = 2;  // setki klatek: szybkość ważniejsza od kilku procent rozmiaru
+        const EncoderPtr enc(WebPAnimEncoderNew(w_, h_, &opt), WebPAnimEncoderDelete);
+        WebPPicture first;
+        if (!enc || WebPPictureInit(&first) == 0) {
+            fail("internal");
+        }
+        const PicturePtr first_guard(&first, WebPPictureFree);
+        bool started = false;
+        while (auto f = take(part)) {
+            WebPPicture pic;
+            if (WebPPictureInit(&pic) == 0) {
+                fail("internal");
+            }
+            const PicturePtr guard(&pic, WebPPictureFree);
+            pic.use_argb = 1;
+            pic.width = f->image.w;
+            pic.height = f->image.h;
+            if (WebPPictureImportRGBA(&pic, f->image.rgba.data(), f->image.w * 4) == 0 ||
+                ((w_ != pic.width || h_ != pic.height) && WebPPictureRescale(&pic, w_, h_) == 0) ||
+                (!started && WebPPictureCopy(&pic, &first) == 0) ||
+                WebPAnimEncoderAdd(enc.get(), &pic, part.total_ms, &config) == 0) {
+                fail("internal");
+            }
+            started = true;
+            part.total_ms += f->ms;
+        }
+        {
+            const std::scoped_lock lock(mutex_);
+            if (error_) {
+                return;
+            }
+        }
+        if (WebPAnimEncoderAdd(enc.get(), nullptr, part.total_ms, nullptr) == 0 ||
+            WebPAnimEncoderAssemble(enc.get(), &part.webp.data) == 0) {
+            fail("internal");
+        }
+        // Koder wycina z pierwszej klatki przezroczyste brzegi. Na początku pliku to nie przeszkadza, w
+        // środku zostałby tam obraz z poprzedniego odcinka, więc taka klatka jest kodowana w całości.
+        const MuxPtr mux(WebPMuxCreate(&part.webp.data, 0), WebPMuxDelete);
+        WebPMuxFrameInfo info{};
+        if (!mux || WebPMuxGetFrame(mux.get(), 1, &info) != WEBP_MUX_OK) {
+            fail("internal");
+        }
+        int fw = 0;
+        int fh = 0;
+        const bool known = WebPGetInfo(info.bitstream.bytes, info.bitstream.size, &fw, &fh) != 0;
+        WebPDataClear(&info.bitstream);
+        if (!known) {
+            fail("internal");
+        }
+        if (fw != w_ || fh != h_) {
+            part.first = encode_picture(first, config);
+        }
+    }
+
+    void append(WebPMux* out, const Part& part) const {
+        const MuxPtr in(WebPMuxCreate(&part.webp.data, 0), WebPMuxDelete);
+        int frames = 0;
+        if (!in || WebPMuxNumChunks(in.get(), WEBP_CHUNK_ANMF, &frames) != WEBP_MUX_OK) {
+            fail("internal");
+        }
+        const bool single =
+            frames == 0;  // odcinek z jedną klatką koder zapisuje jako zwykły obraz, bez czasu
+        for (int i = 1; i <= std::max(frames, 1); ++i) {
+            WebPMuxFrameInfo info{};
+            if (WebPMuxGetFrame(in.get(), static_cast<std::uint32_t>(i), &info) != WEBP_MUX_OK) {
+                fail("internal");
+            }
+            const OwnedBitstream owned{&info.bitstream};
+            WebPMuxFrameInfo put = info;
+            put.id = WEBP_CHUNK_ANMF;
+            if (single) {
+                put.duration = part.total_ms;
+            }
+            if (i == 1) {
+                put.blend_method = WEBP_MUX_NO_BLEND;
+                if (!part.first.empty()) {
+                    put.bitstream = WebPData{part.first.data(), part.first.size()};
+                    put.x_offset = 0;
+                    put.y_offset = 0;
+                }
+            }
+            if (WebPMuxPushFrame(out, &put, 1) != WEBP_MUX_OK) {
+                fail("internal");
+            }
+        }
+    }
+
+    struct OwnedBitstream {
+        WebPData* data;
+        explicit OwnedBitstream(WebPData* d) : data(d) {}
+        OwnedBitstream(const OwnedBitstream&) = delete;
+        OwnedBitstream& operator=(const OwnedBitstream&) = delete;
+        OwnedBitstream(OwnedBitstream&&) = delete;
+        OwnedBitstream& operator=(OwnedBitstream&&) = delete;
+        ~OwnedBitstream() { WebPDataClear(data); }
+    };
+
+    int w_;
+    int h_;
+    std::mutex mutex_;
+    std::condition_variable ready_;  // nowa klatka, nowy odcinek albo koniec
+    std::condition_variable room_;   // zwolniło się miejsce w kolejce
+    std::vector<std::unique_ptr<Part>> parts_;
+    std::size_t next_ = 0;
+    std::size_t waiting_ = 0;
+    bool finished_ = false;
+    std::exception_ptr error_;
+    std::vector<std::jthread> threads_;  // ostatnie: niszczone jako pierwsze
+};
 
 // Animacja → jeden animowany WebP `orig`: te same czasy klatek, pętla, proporcje i przezroczystość.
 Variant encode_animation(const std::vector<std::uint8_t>& in, int orig_max) {
-    std::unique_ptr<WebPAnimEncoder, void (*)(WebPAnimEncoder*)> enc(nullptr, WebPAnimEncoderDelete);
-    WebPConfig config;
-    WebPAnimEncoderOptions opt;
-    if (WebPConfigInit(&config) == 0 || WebPAnimEncoderOptionsInit(&opt) == 0) {
-        fail("internal");
-    }
-    config.quality = kAnimQuality;
-    config.thread_level = 1;
-    config.method = 2;  // setki klatek: szybkość ważniejsza od kilku procent rozmiaru
+    std::optional<ParallelEncoder> enc;
     Variant out{"orig", 0, 0, {}};
     int frames = 0;
     std::int64_t at_ms = 0;
@@ -630,26 +915,15 @@ Variant encode_animation(const std::vector<std::uint8_t>& in, int orig_max) {
         }
         if (!enc) {
             std::tie(out.w, out.h) = target_size(canvas, "orig", orig_max).value();
-            enc.reset(WebPAnimEncoderNew(out.w, out.h, &opt));
-        }
-        WebPPicture pic;
-        if (!enc || WebPPictureInit(&pic) == 0) {
-            fail("internal");
-        }
-        const std::unique_ptr<WebPPicture, void (*)(WebPPicture*)> guard(&pic, WebPPictureFree);
-        pic.use_argb = 1;
-        pic.width = canvas.w;
-        pic.height = canvas.h;
-        if (WebPPictureImportRGBA(&pic, canvas.rgba.data(), canvas.w * 4) == 0 ||
-            ((out.w != canvas.w || out.h != canvas.h) && WebPPictureRescale(&pic, out.w, out.h) == 0) ||
-            WebPAnimEncoderAdd(enc.get(), &pic, static_cast<int>(at_ms), &config) == 0) {
-            fail("internal");
+            enc.emplace(canvas.w, canvas.h, out.w, out.h);
         }
         // Klatka do 10 ms to w praktyce „bez podanego czasu”: przeglądarki pokazują ją 100 ms.
-        at_ms += ms <= 10 ? 100 : ms;
+        const int shown = ms <= 10 ? 100 : ms;
+        at_ms += shown;
         if (at_ms > 3'600'000) {
             fail("too_large");
         }
+        enc->add(canvas, shown);
     };
     int plays = 0;
     if (has_sig(in, "\x89PNG\r\n\x1a\n")) {
@@ -661,26 +935,10 @@ Variant encode_animation(const std::vector<std::uint8_t>& in, int orig_max) {
     } else {
         fail(has_sig(in, "\xFF\xD8\xFF") ? "static" : "invalid");
     }
-    if (frames < 2) {
+    if (!enc || frames < 2) {
         fail("static");
     }
-    WebPData raw{};
-    WebPDataInit(&raw);
-    const std::unique_ptr<WebPData, void (*)(WebPData*)> raw_guard(&raw, WebPDataClear);
-    if (WebPAnimEncoderAdd(enc.get(), nullptr, static_cast<int>(at_ms), nullptr) == 0 ||
-        WebPAnimEncoderAssemble(enc.get(), &raw) == 0) {
-        fail("internal");
-    }
-    const std::unique_ptr<WebPMux, void (*)(WebPMux*)> mux(WebPMuxCreate(&raw, 1), WebPMuxDelete);
-    WebPMuxAnimParams params{0, plays};
-    WebPData done{};
-    WebPDataInit(&done);
-    const std::unique_ptr<WebPData, void (*)(WebPData*)> done_guard(&done, WebPDataClear);
-    if (!mux || WebPMuxSetAnimationParams(mux.get(), &params) != WEBP_MUX_OK ||
-        WebPMuxAssemble(mux.get(), &done) != WEBP_MUX_OK) {
-        fail("internal");
-    }
-    out.webp.assign(done.bytes, done.bytes + done.size);
+    out.webp = enc->finish(plays);
     return out;
 }
 
@@ -773,6 +1031,13 @@ int run(const std::vector<std::wstring>& args) {
         }
         if (a == L"--probe-file" && has_value) {
             return probe_file(args[i + 1]);
+        }
+        if (a == L"--probe-cores") {
+            DWORD_PTR mine = 0;
+            DWORD_PTR all = 0;
+            (void)GetProcessAffinityMask(GetCurrentProcess(), &mine, &all);
+            std::cout << mine << '\n';
+            return 0;
         }
         if (a == L"--probe-hang") {
             Sleep(INFINITE);

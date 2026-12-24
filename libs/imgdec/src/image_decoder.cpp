@@ -6,6 +6,7 @@
 #include <boost/json/value.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <mutex>
 #include <set>
@@ -235,6 +236,47 @@ bool is_webp(std::string_view b) {
 
 }  // namespace
 
+std::uint64_t fast_cores(std::span<const Core> cores) {
+    if (cores.empty()) {
+        return 0;
+    }
+    const auto [slow, fast] = std::ranges::minmax(cores, {}, &Core::efficiency);
+    std::uint64_t mask = 0;
+    for (const Core& c : cores) {
+        if (slow.efficiency != fast.efficiency && c.efficiency == fast.efficiency) {
+            mask |= std::uint64_t{1} << c.number;
+        }
+    }
+    return mask;
+}
+
+std::vector<Core> system_cores() {
+    ULONG size = 0;
+    (void)GetSystemCpuSetInformation(nullptr, 0, &size, nullptr, 0);
+    std::vector<std::byte> buf(size);
+    std::vector<Core> out;
+    if (size == 0 || GetSystemCpuSetInformation(reinterpret_cast<PSYSTEM_CPU_SET_INFORMATION>(buf.data()),
+                                                size, &size, nullptr, 0) == 0) {  // NOLINT
+        return out;
+    }
+    for (std::size_t at = 0; at + sizeof(SYSTEM_CPU_SET_INFORMATION) <= size;) {
+        SYSTEM_CPU_SET_INFORMATION one{};
+        std::memcpy(&one, &buf[at], sizeof one);
+        if (one.Size == 0) {
+            break;
+        }
+        at += one.Size;
+        if (one.Type != CpuSetInformation) {
+            continue;
+        }
+        if (one.CpuSet.Group != 0) {
+            return {};  // ponad 64 procesory: maska procesu obejmuje jedną grupę, wybór zostaje systemowi
+        }
+        out.push_back(Core{one.CpuSet.LogicalProcessorIndex, one.CpuSet.EfficiencyClass});
+    }
+    return out;
+}
+
 MediaResult<ProcessRun> ImageDecoder::run(std::span<const std::uint8_t> input,
                                           const std::vector<std::wstring>& args,
                                           std::chrono::milliseconds timeout, std::size_t memory_limit) {
@@ -295,9 +337,12 @@ MediaResult<ProcessRun> ImageDecoder::run(std::span<const std::uint8_t> input,
     }
     const std::wstring cwd = exe_.parent_path().native();
     PROCESS_INFORMATION pi{};
+    // Animacja zajmuje wszystkie przydzielone rdzenie na kilka sekund: tylko wydajne i z niższym priorytetem.
+    const bool heavy = std::ranges::find(args, L"--animated") != args.end();
     if (CreateProcessW(exe_.c_str(), cmd.data(), nullptr, nullptr, TRUE,
-                       EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | CREATE_NO_WINDOW, nullptr,
-                       cwd.c_str(), &si.StartupInfo, &pi) == 0) {
+                       EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | CREATE_NO_WINDOW |
+                           (heavy ? BELOW_NORMAL_PRIORITY_CLASS : 0),
+                       nullptr, cwd.c_str(), &si.StartupInfo, &pi) == 0) {
         return fail(MediaErrc::io_error, "uruchomienie es-imgdec: błąd " + std::to_string(GetLastError()));
     }
     Handle process(pi.hProcess);
@@ -325,6 +370,12 @@ MediaResult<ProcessRun> ImageDecoder::run(std::span<const std::uint8_t> input,
     in_r.reset();
     out_w.reset();
     nul.reset();
+    if (heavy) {
+        // Maska spoza przydziału programu jest odrzucana: wtedy zostają rdzenie wybrane przez system.
+        if (const std::uint64_t mask = fast_cores(system_cores()); mask != 0) {
+            (void)SetProcessAffinityMask(process.get(), static_cast<DWORD_PTR>(mask));
+        }
+    }
     ResumeThread(thread.get());
 
     ProcessRun result;

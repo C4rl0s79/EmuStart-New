@@ -63,6 +63,15 @@ struct ProcessRun {
     std::string out;         // stdout
 };
 
+// Procesor logiczny i jego klasa wydajności według Windows (wyższa = wydajniejszy).
+struct Core {
+    unsigned number = 0;
+    unsigned efficiency = 0;
+};
+[[nodiscard]] std::vector<Core> system_cores();
+// Maska najwydajniejszych; 0 = wszystkie jednakowe albo nieznane, wybór zostaje systemowi.
+[[nodiscard]] std::uint64_t fast_cores(std::span<const Core> cores);
+
 class ImageDecoder {
 public:
     // `exe` = pełna ścieżka `es-imgdec.exe`.
