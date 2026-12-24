@@ -98,7 +98,7 @@ Window {
                 text: "NOWA WERSJA " + (AdminState.update.available || "")
                 primary: true
                 size: 13
-                onActivated: for (var i = 0; i < root.sections.length; ++i) if (root.sections[i].key === "settings") root.section = i
+                onActivated: root.section = root.sections.findIndex(s => s.key === "settings")
             }
         }
 

@@ -2,6 +2,7 @@
 #include "es/api/dto.hpp"
 #include "es/srv/admin_ipc/pipe.hpp"
 #include "es/srv/infra/db_backup.hpp"
+#include "es/srv/infra/db_recovery.hpp"
 #include "es/srv/infra/job_store.hpp"
 #include "es/srv/infra/migrations.hpp"
 #include "es/srv/main/server.hpp"
