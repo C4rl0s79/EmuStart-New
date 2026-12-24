@@ -5,6 +5,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-17 — szybsze przygotowanie animacji na wydajnych rdzeniach (zaakceptowany 2026-12-24)
+
+Decyzja użytkownika: podział na rdzenie, tylko wydajne, bez oszczędnych. Powód: jeden plik (ok. 600 klatek) przygotowuje się 7–19 s na
+jednym rdzeniu, pobranie trwa poniżej sekundy.
+
+- `es-imgdec` zmniejsza i zapisuje klatki animacji w kilku wątkach (odcinki kolejnych klatek, potem złożone w jeden plik). Odczyt źródła
+  zostaje po kolei. Czasy klatek, pętla, przezroczystość i limity (klatki, piksele, pamięć 1 GB, czas) bez zmian.
+- Wydajne rdzenie wskazuje Windows (klasa wydajności), nic nie jest wpisane na stałe. Proces dostaje tylko te rdzenie; gdy wszystkie są
+  jednakowe, używa wszystkich. Niższy priorytet, żeby okno programu zostało płynne.
+- Skutek uboczny: plik może być nieco większy (każdy odcinek zaczyna się pełną klatką).
+- Izolacja bez zmian: ten sam proces bez sieci i plików, bez procesów potomnych.
+- Sprawdzenie: test zgodności klatek i czasów z oryginałem, test wyboru rdzeni, pomiar czasu i rozmiaru przed i po.
+- Nie obejmuje: zwykłych obrazów (trwają ułamek sekundy) i odtwarzania.
+
 ### Plan: 7-12 — animacje w bibliotece (zaakceptowany 2026-12-24, ze zmianą użytkownika)
 
 Zmiana użytkownika: gdy obok siebie leży kilka animowanych okładek, ruszają się **wszystkie widoczne**, nie tylko zaznaczona. Zastępuje
