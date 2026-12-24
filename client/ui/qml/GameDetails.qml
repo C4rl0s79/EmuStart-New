@@ -43,7 +43,27 @@ FocusScope {
     readonly property var versions: loaded && view.versions ? view.versions : []  // wersje ROM-u [{key, label}]
     // Otwarte okno: "" = brak, "install", "dlc", "extras", "remove", "variant".
     property string dialogKind: ""
-    onViewChanged: { dialogKind = ""; moreOpen = false; picking = "" }
+    // Pytanie „oryginał czy tłumaczenie” (7-15): wybór zapisuje wersję na koncie, a po odświeżeniu gry rusza to, co gracz
+    // nacisnął. `awaited` = wersja, na którą czeka start.
+    property bool askTranslation: false
+    property string awaited: ""
+    onViewChanged: {
+        dialogKind = ""; moreOpen = false; picking = ""; askTranslation = false
+        var start = awaited !== "" && loaded && view.versionChoice === awaited
+        awaited = ""
+        if (start) Qt.callLater(page.runMain)
+    }
+    onPickingChanged: awaited = ""
+    function startMain() {
+        if (view.translation) askTranslation = true
+        else runMain()
+    }
+    function runMain() {
+        if (mainAction === "install") openDialog("install")
+        else if (mainAction === "adopt") adopt()
+        else if (mainAction === "resume") install([], false, [], undefined)
+        else if (mainAction === "play") play()
+    }
 
     function extraLabel(f) { return f.name }
     function extrasItems(onlyOnDisk) {
@@ -200,7 +220,7 @@ FocusScope {
                 more: moreButton, close: closeButton}[name]
     }
     function focusFirst() {
-        if (dialogKind === "" && !artOpen && !moreOpen && picking === "" && grouping === "")
+        if (dialogKind === "" && !artOpen && !moreOpen && picking === "" && grouping === "" && !askTranslation)
             buttonFor(actions[0]).forceActiveFocus()
     }
     onActionsChanged: focusFirst()
@@ -341,13 +361,13 @@ FocusScope {
                 objectName: "actions"
                 spacing: page.bodySize * 0.7
                 ActionButton { id: installButton; objectName: "install"; text: "ZAINSTALUJ"; size: page.bodySize * 1.25
-                               visible: page.actions.indexOf("install") >= 0; onActivated: page.openDialog("install") }
+                               visible: page.actions.indexOf("install") >= 0; onActivated: page.startMain() }
                 ActionButton { id: adoptButton; objectName: "adopt"; text: "PRZYŁĄCZ"; size: page.bodySize * 1.25
-                               visible: page.actions.indexOf("adopt") >= 0; onActivated: page.adopt() }
+                               visible: page.actions.indexOf("adopt") >= 0; onActivated: page.startMain() }
                 ActionButton { id: resumeButton; objectName: "resume"; text: "WZNÓW INSTALACJĘ"; size: page.bodySize * 1.25
-                               visible: page.actions.indexOf("resume") >= 0; onActivated: page.install([], false, [], undefined) }
+                               visible: page.actions.indexOf("resume") >= 0; onActivated: page.startMain() }
                 ActionButton { id: playButton; objectName: "play"; text: "GRAJ"; size: page.bodySize * 1.25
-                               visible: page.actions.indexOf("play") >= 0; onActivated: page.play() }
+                               visible: page.actions.indexOf("play") >= 0; onActivated: page.startMain() }
                 ActionButton { id: cancelButton; objectName: "cancel"; text: "ANULUJ"; size: page.bodySize * 1.25; primary: false; quiet: true
                                visible: page.actions.indexOf("cancel") >= 0; onActivated: page.cancel() }
                 ActionButton { id: moreButton; objectName: "more"; text: "Więcej…"; size: page.bodySize * 1.25; primary: false; quiet: true
@@ -528,6 +548,30 @@ FocusScope {
             }
             onClosed: page.picking = ""
             Component.onCompleted: current = Math.max(0, items.findIndex(function (i) { return i.key === choice }))
+        }
+        onLoaded: item.forceActiveFocus()
+        onActiveChanged: if (!active) page.focusFirst()
+    }
+
+    Loader {
+        anchors.fill: parent
+        active: page.askTranslation
+        focus: active
+        sourceComponent: MoreMenu {
+            readonly property var offer: page.view.translation || {translated: {key: "", label: "", lang: ""}, original: {key: "", label: "", lang: ""}}
+            objectName: "translationMenu"
+            title: "W JAKIM JĘZYKU GRAĆ?"
+            size: page.bodySize
+            items: [{key: offer.translated.key, value: offer.translated.label,
+                     label: "Tłumaczenie fanowskie: " + Qt.locale(offer.translated.lang).nativeLanguageName},
+                    {key: offer.original.key, value: offer.original.label,
+                     label: "Oryginał: " + Qt.locale(offer.original.lang).nativeLanguageName}]
+            onChosen: (key) => {
+                page.askTranslation = false
+                page.awaited = key
+                page.chooseVersion(key)
+            }
+            onClosed: page.askTranslation = false
         }
         onLoaded: item.forceActiveFocus()
         onActiveChanged: if (!active) page.focusFirst()

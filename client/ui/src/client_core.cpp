@@ -1,5 +1,6 @@
 #include "es/ui/client_core.hpp"
 
+#include "es/cli/app/account_prefs.hpp"
 #include "es/cli/app/collections.hpp"
 #include "es/cli/app/enrollment.hpp"
 #include "es/cli/infra/client_db.hpp"
@@ -8,6 +9,7 @@
 
 #include <QCoreApplication>
 #include <QDateTime>
+#include <QLocale>
 #include <QUrl>
 
 #include <algorithm>
@@ -65,6 +67,25 @@ QString describe(const app::ClientError& e) {
 }
 
 constexpr auto kReconnectMax = std::chrono::minutes(5);
+// Kopia preferencji konta w ustawieniach: wartości po przecinku, do pokazania bez połączenia.
+constexpr const char* kLanguagesKey = "account.languages";
+constexpr const char* kRegionsKey = "account.regions";
+
+std::vector<std::string> strings(const QStringList& list) {
+    std::vector<std::string> out;
+    for (const QString& s : list) {
+        out.push_back(s.toStdString());
+    }
+    return out;
+}
+
+std::string joined(const std::vector<std::string>& items) {
+    std::string out;
+    for (const std::string& i : items) {
+        out += (out.empty() ? "" : ",") + i;
+    }
+    return out;
+}
 const QString kRevoked = QStringLiteral("Urządzenie zostało unieważnione. Zarejestruj je ponownie.");
 
 }  // namespace
@@ -161,6 +182,7 @@ void ClientCore::openSession() {
     art_timer_->stop();
     stopSeries();
     art_.reset();  // trzyma wskaźnik poprzedniej sesji
+    prefs_.reset();
     session_ = std::make_unique<app::Session>(std::move(*id));
     installer_ = std::make_unique<app::PackageInstaller>(*session_, *db_, *client_root_);
     launcher_ = std::make_unique<app::Launcher>(*session_, *installer_, *db_);
@@ -210,6 +232,7 @@ void ClientCore::openSession() {
     provisioner_ = std::make_unique<app::RuntimeProvisioner>(*session_, *installer_, *db_);
     actions_ =
         std::make_unique<app::GameActions>(*session_, *installer_, *launcher_, *finalizer_, *provisioner_);
+    applyLanguages();
     actions_->set_elevation([this]() -> std::shared_ptr<void> {
         std::shared_ptr<app::ElevatedSession> s =
             app::ElevatedSession::open(client_root_->root / "es-elevate.exe");
@@ -256,6 +279,44 @@ void ClientCore::openSession() {
     }
 }
 
+void ClientCore::syncPreferences() {
+    auto prefs = app::sync_preferences(*session_, strings(QLocale::system().uiLanguages()));
+    if (!prefs) {
+        return;  // zostają języki z ostatniego połączenia
+    }
+    prefs_ = std::move(*prefs);
+    (void)updates_->set_setting(kLanguagesKey, joined(prefs_->rom_languages));
+    (void)updates_->set_setting(kRegionsKey, joined(prefs_->rom_regions));
+    applyLanguages();
+    publishSettings();
+}
+
+void ClientCore::applyLanguages() {
+    const auto saved = updates_->setting(kLanguagesKey);
+    const QStringList list = saved && *saved ? qs(**saved).split(QLatin1Char(','), Qt::SkipEmptyParts)
+                                             : QLocale::system().uiLanguages();
+    const auto languages = strings(list);
+    actions_->set_languages(saved && *saved ? languages : app::player_languages(languages));
+}
+
+// Języki i kolejność regionów są na koncie, więc zmiana wymaga serwera.
+void ClientCore::setPreference(const std::string& key, const QString& value) {
+    const auto list = strings(value.split(QLatin1Char(','), Qt::SkipEmptyParts));
+    if (!prefs_ || list.empty()) {
+        return;
+    }
+    api::AccountPreferences next = *prefs_;
+    (key == kLanguagesKey ? next.rom_languages : next.rom_regions) = list;
+    if (auto r = app::save_preferences(*session_, next); !r) {
+        emit jobFinished(false, describe(r.error()));
+        return;
+    }
+    prefs_ = std::move(next);
+    (void)updates_->set_setting(key, joined(list));
+    applyLanguages();
+    publishSettings();
+}
+
 void ClientCore::publishSettings() {
     QVariantMap m;
     const auto get = [this](const char* key, const char* fallback) {
@@ -270,6 +331,8 @@ void ClientCore::publishSettings() {
     m.insert(QStringLiteral("hidden"), get("library.hidden", ""));
     m.insert(QStringLiteral("hide"), get("library.hide", "beta,demo,program,pirate,bad_dump"));
     m.insert(QStringLiteral("sort"), get("library.sort", "title"));
+    m.insert(QStringLiteral("languages"), get(kLanguagesKey, ""));
+    m.insert(QStringLiteral("regions"), get(kRegionsKey, "USA,World,Europe,Japan"));
     m.insert(QStringLiteral("gamesDir"), get(app::kGamesDirKey, ""));
     m.insert(QStringLiteral("romsDir"), get(app::kRomsDirKey, ""));
     emit settingsLoaded(m);
@@ -391,6 +454,10 @@ void ClientCore::setSetting(const QString& key, const QString& value) {
         {"library.sort", {"title", "new", "old"}},
     }};
     const std::string k = utf8(key);
+    if (k == kLanguagesKey || k == kRegionsKey) {
+        setPreference(k, value);
+        return;
+    }
     std::string v = utf8(value);
     const bool folder = k == app::kGamesDirKey || k == app::kRomsDirKey;
     if (folder) {
@@ -1088,6 +1155,7 @@ void ClientCore::runtimeSlice() {
 // Zaległości wobec serwera; bez połączenia czekają na nie do `pumpEvents`, bo każde pytanie blokuje wątek.
 void ClientCore::catchUp() {
     catch_up_ = false;
+    syncPreferences();
     syncMedia();
     runScheduler(false);  // przy starcie, jeśli zaległe
     startRuntime();
@@ -1344,6 +1412,19 @@ void ClientCore::openGame(const QString& gameId) {
         }
     }
     m.insert(QStringLiteral("versions"), versions);
+    if (online_ && prefs_ && v->runtime) {
+        if (const auto o = app::translation_offer(v->details, prefs_->rom_languages)) {
+            const auto entry = [&](std::int64_t id, const std::string& lang) {
+                const auto r = std::ranges::find(v->details.variants, id, &api::RomVariant::id);
+                return QVariantMap{{QStringLiteral("key"), QString::number(id)},
+                                   {QStringLiteral("label"), label(r->name)},
+                                   {QStringLiteral("lang"), qs(lang)}};
+            };
+            m.insert(QStringLiteral("translation"),
+                     QVariantMap{{QStringLiteral("original"), entry(o->original, o->original_lang)},
+                                 {QStringLiteral("translated"), entry(o->translated, o->translated_lang)}});
+        }
+    }
     // Emulatory gry z ROM-u: `emulator` = bieżący, wybór gry i systemu ("" = wybór serwera).
     if (v->details.source == api::GameSource::emu) {
         QVariantList emulators;
@@ -1405,16 +1486,6 @@ void ClientCore::runJob(
     publishInstalled();
     openGame(gameId);
 }
-
-namespace {
-std::vector<std::string> strings(const QStringList& list) {
-    std::vector<std::string> out;
-    for (const QString& s : list) {
-        out.push_back(s.toStdString());
-    }
-    return out;
-}
-}  // namespace
 
 void ClientCore::install(const QString& gameId, const QStringList& languages, bool withExtras,
                          const QStringList& extrasSkipped, const QVariant& dlcs) {

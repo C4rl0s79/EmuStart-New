@@ -18,12 +18,7 @@ struct ServiceError {
     std::string detail;
 };
 
-struct UserEmuPrefs {
-    std::vector<std::string> rom_regions = {"USA", "World", "Europe", "Japan"};
-    std::vector<std::string> rom_languages = {"pl", "en"};
-    bool prefer_translation = false;
-    bool show_hidden_variants = false;
-};
+using UserEmuPrefs = api::AccountPreferences;
 
 // Wszystkie pakiety `bios_set`, `emulator`, `emu_core` w wersji `current`, w kolejności instalacji (ADR
 // 0018): BIOS-y, potem według liczby gier obsługiwanych systemów.

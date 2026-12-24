@@ -60,6 +60,8 @@ public:
     [[nodiscard]] GogResult<void> prefetch_media(const std::string& pid);
 
 private:
+    // Angielski i języki kont, w których GOG ma opisy: pary (`locale`, język).
+    [[nodiscard]] GogResult<std::vector<std::pair<std::string_view, std::string_view>>> description_locales();
     [[nodiscard]] GogResult<void> refresh_game(const std::string& pid, domain::Id game_id);
     // Grafiki v2; bez logo w v2 — logo produktu (`GogProductInfo::logo`), jak GogGui. Błąd API = bez logo.
     [[nodiscard]] std::vector<std::pair<api::MediaKind, std::string>> images_of(const std::string& pid,

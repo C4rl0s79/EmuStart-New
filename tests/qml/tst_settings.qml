@@ -97,6 +97,20 @@ Item {
             compare(page.option.value, "2 z 7")
         }
 
+        function test_languages_dialog_and_regions() {
+            var page = open("language")
+            keyClick(Qt.Key_Right)
+            compare(page.option.key, "languages")
+            keyClick(Qt.Key_Return)
+            tryVerify(function () { return findChild(page, "languagesDialog") !== null })
+            if (Samples.shotDir() !== "") { wait(300); grabImage(page).save(Samples.shotDir() + "/ust_jezyki.png") }
+            findChild(page, "languagesDialog").confirmed({main: ["de"], known: ["en", "de", "pl"]})
+            compare(AppState.settings.languages, "de,en,pl")  // główny pierwszy, bez powtórzenia
+            tryVerify(function () { return page.activeFocus })
+            keyClick(Qt.Key_Down); keyClick(Qt.Key_Right)
+            compare(AppState.settings.regions, "Europe,World,USA,Japan")
+        }
+
         function test_exit_is_last_section() {
             var page = open("exit")
             keyClick(Qt.Key_Down)

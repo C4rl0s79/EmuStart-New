@@ -195,6 +195,16 @@ struct LibraryFixture : Fixture {
     std::int64_t clock = 100 * kDay;
     es::srv::app::GameService games{library, store, media, {}, [this] { return clock; }};
     GogLibrary lib{db, api, games, [this] { return clock; }};
+
+    void account_languages(const std::string& json) {
+        auto s = db.prepare("INSERT OR REPLACE INTO user_prefs(user_id, rom_languages_json) VALUES(1, ?1)");
+        REQUIRE(
+            db.execute("INSERT OR IGNORE INTO users(id, login, pw_hash, role, created_at) VALUES(1, 'gracz', "
+                       "'x', 'user', 1)")
+                .has_value());
+        REQUIRE(s->bind_text(1, json).has_value());
+        REQUIRE(s->step().has_value());
+    }
 };
 
 }  // namespace
@@ -212,6 +222,7 @@ TEST_CASE("GogLibrary: gra raz w bibliotece, opisy en i pl, odswiezenie po 7 dni
     f.gog.pages[desc_url("1000001", "en-US")] =
         desc_page("<p>Opis</p><script>alert(1)</script>\n<ul><li>product_feature_1000001</li></ul>");
     f.gog.pages[desc_url("1000001", "pl-PL")] = desc_page("product_description_1000001");
+    f.account_languages(R"(["pl-PL","cs","en"])");  // czeskiego GOG nie tłumaczy
     REQUIRE(f.lib.refresh("1000001", *id).has_value());
     auto rows = f.store.descriptions(*id).value();
     REQUIRE(rows.size() == 2);
@@ -234,6 +245,15 @@ TEST_CASE("GogLibrary: gra raz w bibliotece, opisy en i pl, odswiezenie po 7 dni
         REQUIRE(f.lib.refresh_if_stale("1000001").has_value());
         CHECK(f.gog.requests.size() == before + 3);            // opisy en, pl i `v2/games` (404)
         CHECK(f.lib.refresh_if_stale("9999999").has_value());  // gra spoza biblioteki: nic
+    }
+    SECTION("nowy jezyk konta: opisy pobrane od razu, potem znow swieze") {
+        f.gog.pages[desc_url("1000001", "de-DE")] = desc_page("<p>Beschreibung</p>");
+        f.account_languages(R"(["de","pl","en"])");
+        REQUIRE(f.lib.refresh_if_stale("1000001").has_value());
+        CHECK(f.games.details(*id, {"de"}).value()->description->lang == "de");
+        const std::size_t before = f.gog.requests.size();
+        REQUIRE(f.lib.refresh_if_stale("1000001").has_value());
+        CHECK(f.gog.requests.size() == before);
     }
     SECTION("blad sieci: poprzednie opisy zostaja") {
         f.gog.queued[desc_url("1000001", "en-US")].push_back(reply(500, ""));

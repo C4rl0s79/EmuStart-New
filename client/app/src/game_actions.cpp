@@ -1,5 +1,6 @@
 #include "es/cli/app/game_actions.hpp"
 
+#include "es/cli/app/account_prefs.hpp"
 #include "es/common/path.hpp"
 #include "es/manifest/plan.hpp"
 
@@ -34,18 +35,19 @@ namespace json = boost::json;
 manifest::Selection chosen_languages(const manifest::EsIndex& index,
                                      const std::vector<std::string>& languages);
 
-manifest::Selection default_selection(const manifest::EsIndex& index) {
+manifest::Selection default_selection(const manifest::EsIndex& index,
+                                      const std::vector<std::string>& player) {
     std::set<std::string> langs;
     for (const manifest::IndexUnit& u : index.units) {
         langs.insert(u.languages.begin(), u.languages.end());
     }
     manifest::Selection s;
-    const auto en =
-        std::ranges::find_if(langs, [](const std::string& l) { return l == "en" || l.starts_with("en-"); });
-    if (en != langs.end()) {
-        s.primary_language = *en;
-    } else if (!langs.empty()) {
-        s.primary_language = *langs.begin();
+    // Angielski za językami gracza, reszta w kolejności indeksu.
+    const auto rank = [&](const std::string& l) {
+        return language_rank(player, l).value_or(player.size() + (language_rank({"en"}, l) ? 0 : 1));
+    };
+    if (!langs.empty()) {
+        s.primary_language = *std::ranges::min_element(langs, {}, rank);
     }
     if (!s.primary_language.empty()) {
         s.languages = {s.primary_language};
@@ -103,12 +105,13 @@ bool single_language(const manifest::EsIndex& index) {
     return v != nullptr && v->is_bool() && v->get_bool();
 }
 
-std::vector<std::string> index_languages(const manifest::EsIndex& index) {
+std::vector<std::string> index_languages(const manifest::EsIndex& index,
+                                         const std::vector<std::string>& player) {
     std::set<std::string> langs;
     for (const manifest::IndexUnit& u : index.units) {
         langs.insert(u.languages.begin(), u.languages.end());
     }
-    const std::string first = default_selection(index).primary_language;
+    const std::string first = default_selection(index, player).primary_language;
     std::vector<std::string> out;
     if (!first.empty()) {
         out.push_back(first);
@@ -261,7 +264,8 @@ ClientResult<GameView> GameActions::view(const std::string& game_id) {
         (v.state == PackageState::none ||
          (v.state == PackageState::installed && v.package->starts_with("gog:")))) {
         if (auto index = installer_->index_of(*v.package); index) {
-            if (auto langs = index_languages(*index); langs.size() > 1 && v.state == PackageState::none) {
+            if (auto langs = index_languages(*index, languages_);
+                langs.size() > 1 && v.state == PackageState::none) {
                 v.languages = std::move(langs);
                 v.single_language = single_language(*index);
                 if (const auto* b = index->source_fields.if_contains("build_id");
@@ -455,7 +459,7 @@ ClientResult<void> GameActions::choose_dlcs(const GameView& game, const std::vec
     if (!saved) {
         return std::unexpected(std::move(saved.error()));
     }
-    manifest::Selection selection = saved->value_or(default_selection(*index));
+    manifest::Selection selection = saved->value_or(default_selection(*index, languages_));
     selection.dlcs = chosen_selection(*index, {}, dlcs).dlcs;
     return installer_->reselect(*pkg, selection, options);
 }
@@ -485,7 +489,21 @@ ClientResult<void> GameActions::install(const GameView& game, const InstallOptio
     if (!index) {
         return std::unexpected(std::move(index.error()));
     }
-    const manifest::Selection selection = chosen_selection(*index, languages, dlcs);
+    std::vector<std::string> langs =
+        languages.empty() ? default_selection(*index, languages_).languages : languages;
+    std::optional<std::vector<std::string>> parts = dlcs;
+    if (game.state == PackageState::installing && languages.empty() &&
+        !dlcs) {  // wznowienie: wybór z początku
+        auto saved = installer_->selection(*pkg);
+        if (!saved) {
+            return std::unexpected(std::move(saved.error()));
+        }
+        if (*saved && (!(*saved)->languages.empty() || langs.empty())) {
+            langs = (*saved)->languages;
+            parts = (*saved)->dlcs;
+        }
+    }
+    const manifest::Selection selection = chosen_selection(*index, langs, parts);
     std::vector<std::string> deps;
     if (gog) {
         deps = index->requires_;

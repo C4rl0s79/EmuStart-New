@@ -181,6 +181,24 @@ DbResult<std::vector<DescriptionRow>> GameStore::descriptions(Id game_id) {
     }
 }
 
+DbResult<std::vector<std::string>> GameStore::account_languages() {
+    auto s = db_->prepare("SELECT DISTINCT j.value FROM user_prefs, json_each(rom_languages_json) j");
+    if (!s) {
+        return std::unexpected(s.error());
+    }
+    std::vector<std::string> out;
+    for (;;) {
+        auto row = s->step();
+        if (!row) {
+            return std::unexpected(row.error());
+        }
+        if (!*row) {
+            return out;
+        }
+        out.push_back(s->column_text(0));
+    }
+}
+
 DbResult<void> GameStore::set_description_choice(Id game_id, std::optional<api::DescriptionSource> source) {
     auto s = db_->prepare(
         "INSERT INTO description_choice(game_id, source) VALUES(?1, ?2) "

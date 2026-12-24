@@ -140,6 +140,9 @@ private:
     void mediaSlice();
     // Grafiki od dostawców (7-5): po grafikach sklepu i emulatorach, po jednym zapytaniu na przebieg pętli.
     void syncArt();
+    void syncPreferences();
+    void setPreference(const std::string& key, const QString& value);
+    void applyLanguages();
     void restartArt();
     void artFailed(const std::string& message);
     [[nodiscard]] bool startArt();
@@ -225,7 +228,8 @@ private:
     QTimer* hourly_ = nullptr;
     QTimer* pending_ = nullptr;
     std::optional<std::int64_t> published_rev_;
-    bool online_ = false;  // bez serwera biblioteka to tylko zainstalowane gry
+    std::optional<api::AccountPreferences> prefs_;  // puste, dopóki serwer nie odpowie
+    bool online_ = false;                           // bez serwera biblioteka to tylko zainstalowane gry
     std::chrono::steady_clock::time_point next_connect_{};
     std::chrono::milliseconds reconnect_base_;
     std::chrono::milliseconds reconnect_;  // rośnie po nieudanych próbach

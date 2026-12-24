@@ -1011,6 +1011,10 @@ TEST_CASE("API 6b-6: runtime/packages (RuntimeSet/ETag), games/runtime?variant, 
                   R"({"variant_id":null})")
               .result_int() == 200);
 
+    const auto fresh =
+        es::api::parse_account_preferences(call_rt(bhttp::verb::get, "/api/v1/me/preferences").body())
+            .value();
+    CHECK(fresh == es::api::AccountPreferences{});  // nic nie zapisano: `saved` = false
     // GET/PUT /api/v1/me/preferences: 400, 422 (zły wzorzec i >16 elementów), 200 + puste tablice.
     CHECK(call_rt(bhttp::verb::put, "/api/v1/me/preferences", "{").result_int() == 400);
     CHECK(call_rt(bhttp::verb::put, "/api/v1/me/preferences", R"({"rom_languages":["bad lang!"]})")
@@ -1032,4 +1036,5 @@ TEST_CASE("API 6b-6: runtime/packages (RuntimeSet/ETag), games/runtime?variant, 
     CHECK(pj.at("rom_regions").as_array().empty());
     CHECK(pj.at("prefer_translation").as_bool());
     CHECK(pj.at("show_hidden_variants").as_bool());
+    CHECK(pj.at("saved").as_bool());
 }

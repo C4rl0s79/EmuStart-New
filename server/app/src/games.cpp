@@ -65,10 +65,18 @@ std::expected<SavedDescription, ErrorCode> GameService::save_description(domain:
 }
 
 std::optional<api::GameDescription> GameService::pick_description(
-    const std::vector<infra::DescriptionRow>& rows, std::optional<api::DescriptionSource> choice) const {
-    const auto lang_rank = [this](const std::string& lang) {
-        const auto it = std::ranges::find(config_.description_langs, lang);
-        return static_cast<std::size_t>(it - config_.description_langs.begin());
+    const std::vector<infra::DescriptionRow>& rows, std::optional<api::DescriptionSource> choice,
+    const std::vector<std::string>& languages) const {
+    // Porównanie po języku bez odmiany: `pt-BR` gracza pasuje do opisu `pt`.
+    const auto rank_in = [](const std::vector<std::string>& list, std::string_view lang) {
+        const auto base = [](std::string_view s) { return s.substr(0, s.find('-')); };
+        const auto it =
+            std::ranges::find_if(list, [&](const std::string& l) { return base(l) == base(lang); });
+        return static_cast<std::size_t>(it - list.begin());
+    };
+    const auto lang_rank = [&](const std::string& lang) {
+        const std::size_t own = rank_in(languages, lang);
+        return own < languages.size() ? own : own + rank_in(config_.description_langs, lang);
     };
     std::vector<const infra::DescriptionRow*> candidates;
     for (const infra::DescriptionRow& r : rows) {
@@ -110,15 +118,17 @@ std::expected<std::optional<domain::Id>, ErrorCode> GameService::resolve(std::st
     return *id;
 }
 
-std::expected<std::optional<api::GameDetails>, ErrorCode> GameService::details(std::string_view key) {
+std::expected<std::optional<api::GameDetails>, ErrorCode> GameService::details(
+    std::string_view key, const std::vector<std::string>& languages) {
     const auto id = resolve(key);
     if (!id) {
         return std::unexpected(id.error());
     }
-    return *id ? details(**id) : std::optional<api::GameDetails>{};
+    return *id ? details(**id, languages) : std::optional<api::GameDetails>{};
 }
 
-std::expected<std::optional<api::GameDetails>, ErrorCode> GameService::details(domain::Id game_id) {
+std::expected<std::optional<api::GameDetails>, ErrorCode> GameService::details(
+    domain::Id game_id, const std::vector<std::string>& languages) {
     const auto game = library_->find_game(game_id);
     if (!game) {
         return std::unexpected(ErrorCode::internal);
@@ -163,7 +173,7 @@ std::expected<std::optional<api::GameDetails>, ErrorCode> GameService::details(d
         }
         out.ext = std::move(e);
     }
-    out.description = pick_description(*rows, *choice);
+    out.description = pick_description(*rows, *choice, languages);
     auto media = media_->game_media(game_id);
     if (!media) {
         return std::unexpected(ErrorCode::internal);

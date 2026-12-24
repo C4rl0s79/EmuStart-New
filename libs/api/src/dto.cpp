@@ -2660,6 +2660,39 @@ ParseResult<EmulatorChoiceRequest> parse_emulator_choice_request(std::string_vie
     });
 }
 
+ParseResult<AccountPreferences> parse_account_preferences(std::string_view body) noexcept {
+    return parse_dto<AccountPreferences>(
+        body, request_limit(RouteId::putMyPreferences), [](const json::value& v) {
+            Scope o(v, "",
+                    {"rom_regions", "rom_languages", "prefer_translation", "show_hidden_variants", "saved"});
+            AccountPreferences out;
+            out.rom_regions =
+                read_unique_strings(o->child("rom_regions"), "/rom_regions", 16, valid_rom_region);
+            out.rom_languages =
+                read_unique_strings(o->child("rom_languages"), "/rom_languages", 16, valid_language_tag);
+            out.prefer_translation = o->boolean("prefer_translation");
+            out.show_hidden_variants = o->boolean("show_hidden_variants");
+            out.saved = o->find("saved") != nullptr && o->boolean_value("saved");
+            o.done();
+            return out;
+        });
+}
+
+std::string to_json(const AccountPreferences& v) {
+    const auto list = [](const std::vector<std::string>& items) {
+        json::array a;
+        for (const std::string& i : items) {
+            a.emplace_back(i);
+        }
+        return a;
+    };
+    return dump(json::object{{"rom_regions", list(v.rom_regions)},
+                             {"rom_languages", list(v.rom_languages)},
+                             {"prefer_translation", v.prefer_translation},
+                             {"show_hidden_variants", v.show_hidden_variants},
+                             {"saved", v.saved}});
+}
+
 ParseResult<RuntimeResolution> parse_runtime_resolution(std::string_view body) noexcept {
     return parse_dto<RuntimeResolution>(body, kMaxResponseBody, [](const json::value& v) {
         Scope o(v, "",

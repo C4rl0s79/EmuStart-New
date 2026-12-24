@@ -8,6 +8,7 @@
 #include "es/srv/gog/gog_auth.hpp"
 #include "es/srv/infra/gog_store.hpp"
 
+#include <array>
 #include <cstddef>
 #include <optional>
 #include <span>
@@ -72,6 +73,10 @@ struct GogDescription {
     std::optional<std::string> whats_cool;
 };
 
+// Języki, na które GOG naprawdę tłumaczy opisy (sprawdzone 2026-12-24); w innych oddaje tekst angielski.
+inline constexpr std::array<std::pair<std::string_view, std::string_view>, 6> kDescriptionLocales{
+    {{"en-US", "en"}, {"pl-PL", "pl"}, {"de-DE", "de"}, {"fr-FR", "fr"}, {"ru-RU", "ru"}, {"zh-Hans", "zh"}}};
+
 // Błędy: gog_auth_required; upstream_unavailable (sieć, 5xx, inny status); unsupported_format (odpowiedź
 // 200, ale niezrozumiała albo za duża).
 class GogApi {
@@ -95,7 +100,7 @@ public:
     // sprzedawane jako DLC (5c-11). Jedna reguła dla synchronizacji i pobierania.
     [[nodiscard]] GogResult<std::vector<GogExtra>> extras_with_dlcs(
         std::string_view product_id, const std::vector<std::string>& owned_dlcs);
-    // `api.gog.com/products/{pid}?expand=description&locale=…` (`en-US`, `pl-PL`); nullopt = 404.
+    // `api.gog.com/products/{pid}?expand=description&locale=…` (`kDescriptionLocales`); nullopt = 404.
     [[nodiscard]] GogResult<std::optional<GogDescription>> description(std::string_view product_id,
                                                                        std::string_view locale);
     // `api.gog.com/v2/games/{pid}?locale=…`: pole `description` (krok 2 ADR 0012); nullopt = 404 albo brak.
