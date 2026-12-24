@@ -4,6 +4,7 @@
 #include "es/crypto/hash.hpp"
 #include "es/srv/app/db_lock.hpp"
 #include "es/srv/emu/release_verifier.hpp"
+#include "es/srv/infra/settings_store.hpp"
 
 #include <algorithm>
 #include <array>
@@ -105,6 +106,10 @@ api::ReleaseChannel release_channel(const EmulatorDef& emulator) noexcept {
 
 std::string core_package_id(std::string_view core) {
     return "core:" + std::string(core) + (core == kCapsimg ? ":stable" : ":nightly");
+}
+
+std::string core_waiting_key(std::string_view core) {
+    return "emu.core_waiting." + std::string(core);
 }
 
 std::filesystem::path download_dir(const std::filesystem::path& dir, std::string_view item,
@@ -219,19 +224,33 @@ std::expected<EmuCheckResult, std::string> check_item(db::Database& db, const Em
         if (!current) {
             return std::unexpected(current.error());
         }
+        const auto core = std::ranges::find(catalog.cores, item.core, &CoreDef::name);
+        const bool manual = core != catalog.cores.end() && core->update_policy == api::UpdatePolicy::manual;
+        // Panel pokazuje wersję czekającą na zgodę (7-21).
+        const auto waiting = [&](const std::optional<std::string>& version) {
+            return !manual ||
+                   infra::SettingsStore(db).set_text(core_waiting_key(item.core), version).has_value();
+        };
         if (on_disk || *current == latest->version) {
+            if (!waiting(std::nullopt)) {
+                return std::unexpected("baza: wersja rdzenia do zgody");
+            }
             out.outcome = "bez zmian";
             return out;
         }
         // Rdzeń z polityką `manual` (FBNeo): po pierwszej wersji nowa czeka na zgodę (ADR 0017).
-        const auto core = std::ranges::find(catalog.cores, item.core, &CoreDef::name);
-        if (!approved && !current->empty() && core != catalog.cores.end() &&
-            core->update_policy == api::UpdatePolicy::manual) {
+        if (!approved && !current->empty() && manual) {
+            if (!waiting(latest->version)) {
+                return std::unexpected("baza: wersja rdzenia do zgody");
+            }
             out.outcome = "nowa wersja czeka na zatwierdzenie";
             return out;
         }
         if (auto sha = download_file(net, latest->url, target, latest->digest); !sha) {
             return std::unexpected(sha.error());
+        }
+        if (!waiting(std::nullopt)) {
+            return std::unexpected("baza: wersja rdzenia do zgody");
         }
         out.outcome = "pobrany";
         return out;

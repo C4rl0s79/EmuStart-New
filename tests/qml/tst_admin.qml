@@ -508,6 +508,21 @@ TestCase {
         compare(c.map(function (x) { return x.label }), ["AKTUALIZUJ"])
         c[0].run()
         compare(AdminState.lastAction, "updateCore:fbneo")
+        // 7-21: czekające na zgodę zawsze na górze, także po sortowaniu; ten sam id emulatora i rdzenia to dwa wiersze
+        AdminState.setSection("emulators", [
+            {id: "ares", title: "ares", kind: "emulator", version: "1", releaseId: 0, pendingId: 0, manualCore: false, onTop: false},
+            {id: "mgba", title: "mGBA", kind: "rdzeń", version: "2", releaseId: 0, pendingId: 0, manualCore: false, onTop: false},
+            {id: "fbneo", title: "FBNeo", kind: "rdzeń", version: "3", releaseId: 0, pendingId: 0, manualCore: true, onTop: true},
+            {id: "mgba", title: "mGBA", kind: "emulator", version: "4", releaseId: 0, pendingId: 9, manualCore: false, onTop: true}])
+        var order = function () { return table.shown.map(function (r) { return r.version }) }
+        compare(order(), ["3", "4", "1", "2"])
+        table.toggleSort("version")
+        compare(order(), ["3", "4", "1", "2"])
+        table.toggleSort("version")
+        compare(order(), ["4", "3", "2", "1"])
+        table.toggleSort("version")
+        verify(table.keyOf(table.shown[1]) !== table.keyOf(table.shown[3]))
+        compare(win.actionsFor("emulators", table.shown[0]).map(function (x) { return x.label }), ["ZATWIERDŹ"])
         compare(AdminState.emulatorText("", "", "", false), "jeszcze niepobrany")
         compare(AdminState.emulatorText("v1", "", "", false), "gotowy")
         verify(AdminState.emulatorText("v1", "v2", "savestate_incompatible", false).indexOf("UWAGA") > 0)

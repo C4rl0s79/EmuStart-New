@@ -886,7 +886,7 @@ struct AdminEmulatorItem {
     std::optional<std::string> version;  // pakiet dla klientów; brak = jeszcze niepobrany
     std::optional<std::int64_t> size;
     std::optional<std::int64_t> release_id;  // wydanie `current` (wycofanie); rdzenie nie mają
-    std::optional<std::int64_t> pending_id;  // wydanie czekające na zgodę
+    std::optional<std::int64_t> pending_id;  // wydanie czekające na zgodę; rdzeń: tylko `pending_version`
     std::optional<std::string> pending_version;
     std::optional<std::string> pending_sha256;
     std::optional<ReleaseHoldReason> hold_reason;

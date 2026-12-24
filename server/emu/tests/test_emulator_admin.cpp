@@ -89,7 +89,13 @@ TEST_CASE("6b-9a: lista, zgoda ze skrotem, odrzucenie, wycofanie", "[fast][serve
     REQUIRE(f.pack(fbneo).starts_with("spakowany"));
     f.stamp = "Wed, 23 Dec 2026 06:38:04 GMT";
     CHECK(f.check(fbneo) == "nowa wersja czeka na zatwierdzenie");
+    list = admin.list().value();
+    CHECK(item(list, "fbneo", true)->pending_version == "nightly-20261223");  // 7-21: widoczna w panelu
+    CHECK(item(list, "fbneo", true)->hold_reason == es::api::ReleaseHoldReason::manual_policy);
+    CHECK_FALSE(item(list, "fbneo", true)->pending_id.has_value());
+    CHECK(es::api::parse_admin_emulator_list(es::api::to_json(list)).value() == list);
     CHECK(check_item(f.db, f.catalog, f.net, f.dir / "dl", fbneo, 1, true).value().outcome == "pobrany");
+    CHECK_FALSE(item(admin.list().value(), "fbneo", true)->pending_version.has_value());
 
     auto log = f.db.prepare("SELECT COUNT(*) FROM audit_log WHERE action LIKE 'emulator.%'");
     REQUIRE(log->step().value());

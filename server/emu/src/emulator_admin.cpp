@@ -8,6 +8,7 @@
 #include "es/srv/emu/release_verifier.hpp"
 #include "es/srv/infra/audit_store.hpp"
 #include "es/srv/infra/library_root_store.hpp"
+#include "es/srv/infra/settings_store.hpp"
 
 #include <algorithm>
 #include <span>
@@ -93,6 +94,16 @@ app::AdminResult<api::AdminEmulatorList> EmulatorAdmin::list() {
         if (*row) {
             x.version = package->column_text(0);
             x.size = package->column_int(1);
+        }
+        if (x.core && x.version && x.update_policy == api::UpdatePolicy::manual) {
+            auto waiting = infra::SettingsStore(*db_).text(core_waiting_key(item.core));
+            if (!waiting) {
+                return err(ErrorCode::internal);
+            }
+            if (*waiting && **waiting != *x.version) {
+                x.pending_version = std::move(**waiting);
+                x.hold_reason = api::ReleaseHoldReason::manual_policy;
+            }
         }
         out.items.push_back(std::move(x));
     }

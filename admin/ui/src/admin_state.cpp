@@ -342,6 +342,7 @@ public:
                     {"pendingId", QVariant::fromValue<qint64>(x.pending_id.value_or(0))},
                     {"pendingSha", x.pending_sha256 ? qs(*x.pending_sha256) : QString()},
                     {"manualCore", manual_core && x.version.has_value()},
+                    {"onTop", !pending.isEmpty()},
                     {"stateText", !pending.isEmpty()  ? QStringLiteral("czeka na zgodę: ") + pending
                                   : version.isEmpty() ? QStringLiteral("niepobrany")
                                                       : QStringLiteral("gotowy")},
