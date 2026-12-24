@@ -38,6 +38,7 @@
 #include <charconv>
 #include <condition_variable>
 #include <exception>
+#include <fstream>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -519,9 +520,10 @@ NetResult<Response> PublicHttpsClient::send_to_file(const PublicRequest& request
             return {};
         });
     if (common::diag::on()) {
-        std::error_code ec;
-        const auto size = std::filesystem::file_size(file, ec);
-        trace(request, start, res, ec ? 0 : size);
+        std::ifstream in(file,
+                         std::ios::binary | std::ios::ate);  // bez `file_size`: fałszywy alarm clang-tidy
+        const std::streamoff size = in ? static_cast<std::streamoff>(in.tellg()) : 0;
+        trace(request, start, res, size > 0 ? static_cast<std::uint64_t>(size) : 0);
     }
     if (!res) {
         std::error_code ec;
