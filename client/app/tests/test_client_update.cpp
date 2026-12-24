@@ -116,7 +116,7 @@ TEST_CASE("8-1: tylko nowsze wydanie z naszym podpisem", "[fast][client_update]"
 
     app::ClientUpdater real(r.session, r.root, {.key = std::string(app::kReleaseKey), .installed = "0.1.6"});
     CHECK_FALSE(real.check().has_value());  // podpis innym kluczem
-    r.publish("0.1.8", "es-server");  // inny program: serwer go nie podaje, a klient i tak by odrzucił
+    r.publish("0.1.8", "es-server");        // inny program: serwer go nie podaje, a klient i tak by odrzucił
     CHECK_FALSE(r.updater().check().value().has_value());
     std::ifstream in(r.clients() / "windows.json", std::ios::binary);
     const std::string other{std::istreambuf_iterator<char>(in), {}};

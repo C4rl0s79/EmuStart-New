@@ -3,11 +3,12 @@
 </p>
 
 <p align="center">
-  <b>Arcade, konsole retro, GOG i Steam w jednej bibliotece — na pulpicie i na telewizorze, z padem w ręku.</b>
+  <b>Automaty, konsole retro, komputery i gry z GOG w jednej bibliotece — na pulpicie i na telewizorze, z padem w ręku.</b>
 </p>
 
 <p align="center">
-  <img alt="Status" src="https://img.shields.io/badge/status-w%20budowie%20(etap%205%2F8)-F2C14E?labelColor=17261C">
+  <img alt="Status" src="https://img.shields.io/badge/status-w%20budowie-F2C14E?labelColor=17261C">
+  <a href="https://github.com/C4rl0s79/EmuStart-New/releases/latest"><img alt="Wydanie" src="https://img.shields.io/github/v/release/C4rl0s79/EmuStart-New?label=wydanie&labelColor=17261C&color=F2C14E"></a>
   <img alt="Platforma" src="https://img.shields.io/badge/platforma-Windows-9CC26A?labelColor=17261C">
   <img alt="C++" src="https://img.shields.io/badge/C%2B%2B-23-9CC26A?labelColor=17261C">
   <img alt="Qt" src="https://img.shields.io/badge/Qt-6%20%2F%20QML-9CC26A?labelColor=17261C">
@@ -17,33 +18,81 @@
 
 ## <img src="assets/brand/icons/start.svg" width="32" align="center"> Czym jest EmuStart
 
-EmuStart to domowy serwer gier i lekki klient. Serwer trzyma całą bibliotekę — ROM-y, emulatory, BIOS-y, gry z GOG
-i wiedzę o grach ze Steam — i sam ją aktualizuje. Klient pokazuje ją jako jedną kolekcję, pobiera to, czego
-potrzebujesz, i uruchamia grę jednym przyciskiem. Działa w domu i poza nim.
+EmuStart to domowy serwer gier i lekki klient. Serwer trzyma całą bibliotekę: ROM-y, emulatory, BIOS-y i gry z GOG, i sam
+ją aktualizuje. Klient pokazuje ją jako jedną kolekcję, pobiera to, w co chcesz zagrać, i uruchamia grę jednym
+przyciskiem. Serwer stawiasz u siebie; nie ma żadnego wspólnego konta ani chmury autora.
 
 | | |
 |---|---|
-| <img src="assets/brand/icons/biblioteka.svg" width="40"> | **Jedna biblioteka.** Twoje ROM-y, gry z GOG i Steam w jednej kolekcji — serwer sam je rozpoznaje, dobiera okładki i opisy, a różne wersje tej samej gry (regiony, tłumaczenia) łączy w jedną pozycję. Działa płynnie także przy dziesiątkach tysięcy gier. |
-| <img src="assets/brand/icons/pobieranie.svg" width="40"> | **Pobierz i graj.** Emulatory, rdzenie i BIOS-y instalują się same; gry pobierasz, kiedy chcesz, ze wznawianiem i weryfikacją SHA-256. |
-| <img src="assets/brand/icons/serwer.svg" width="40"> | **Serwer, który pilnuje porządku.** Aktualizuje GOG i emulatory (bez psucia stanów zapisu), czyta ROM-y na miejscu, nigdy ich nie rusza. |
-| <img src="assets/brand/icons/gracze.svg" width="40"> | **Dla domowników.** Konto dla każdego, zatwierdzanie nowych urządzeń, własne grafiki i ustawienia. |
+| <img src="assets/brand/icons/biblioteka.svg" width="40"> | **Jedna biblioteka.** Serwer rozpoznaje ROM-y dla 75 systemów, a wersje regionalne i tłumaczenia łączy w jedną pozycję. Do tego gry z Twojego konta GOG. Są serie, własne kolekcje, filtry i ukrywanie dem, bet i hacków. |
+| <img src="assets/brand/icons/pobieranie.svg" width="40"> | **Pobierz i graj.** Emulator i BIOS potrzebne do gry instalują się razem z nią. Pobieranie można przerwać i wznowić, a pliki są sprawdzane sumą SHA-256. |
+| <img src="assets/brand/icons/serwer.svg" width="40"> | **Porządek na serwerze.** Serwer aktualizuje gry z GOG i emulatory. Gdy nowy emulator mógłby zepsuć stany zapisu, czeka na zgodę administratora. ROM-y czyta na miejscu i nigdy ich nie zmienia. |
+| <img src="assets/brand/icons/gracze.svg" width="40"> | **Dla domowników.** Każdy ma swoje konto, zapisy, kolekcje i grafiki. Nowe urządzenie dołącza się kodem lub zaproszeniem. |
+
+## Co już działa
+
+- **Dwa widoki:** pulpit (mysz i klawiatura) oraz tryb TV obsługiwany samym padem.
+- **Emulatory:** RetroArch z rdzeniami, DuckStation, PCSX2, PPSSPP, Dolphin, Cemu, RPCS3, xemu, Xenia, MAME i inne, razem 20.
+  Pady konfiguruje klient, a o kolejności graczy decydujesz Ty.
+- **GOG:** instalacja z wyborem języka, dodatki (extras), DLC, aktualizacje i weryfikacja plików.
+- **Grafiki i opisy:** okładki, tła i logo z kilku serwisów, także animowane, opisy z bazy LaunchBox, serie gier z IGDB.
+  Część serwisów wymaga własnego, darmowego klucza, który zostaje na Twoim komputerze.
+- **RetroAchievements** w emulatorach, które je obsługują.
+- **Bez serwera** klient pokazuje i uruchamia gry już zainstalowane.
+- **Kopie zapasowe** bazy serwera, sprawdzanie jej po zaniku prądu i przywracanie ostatniej sprawnej kopii.
+- **Aktualizacje klienta** z Twojego serwera. Klient sprawdza podpis, a nieudaną aktualizację sam cofa.
+
+**W planach:** aktualizacja serwera przyciskiem w panelu, synchronizacja zapisów między urządzeniami, sloty zapisów z koszem,
+gry zainstalowane przez Steam, motywy, potem inne systemy niż Windows.
+
+## <img src="assets/brand/icons/pobieranie.svg" width="32" align="center"> Instalacja
+
+Potrzebny jest 64-bitowy Windows (program jest tworzony i sprawdzany na Windows 11) i miejsce na gry. EmuStart nie zawiera gier ani BIOS-ów. Używaj
+własnych kopii.
+
+**Serwer**
+
+1. Pobierz `EmuStart-serwer-…-windows.zip` z [najnowszego wydania](https://github.com/C4rl0s79/EmuStart-New/releases/latest)
+   i rozpakuj do wybranego folderu.
+2. Uruchom `es-server.exe`. Za pierwszym razem utworzy obok siebie `es-server.json` i folder danych, a potem otworzy panel.
+3. W panelu:
+   - **Ustawienia:** wybierz adres sieciowy komputera. Na początku serwer działa tylko na tym komputerze.
+   - **Biblioteka:** wskaż foldery z grami. **BIOS-y:** wskaż folder z BIOS-ami.
+   - **GOG:** zaloguj się, jeśli chcesz mieć te gry w bibliotece.
+   - **Konta** i **Kody:** załóż konto i utwórz kod dla urządzenia.
+
+**Klient**
+
+1. Pobierz `EmuStart-…-windows.zip` z tego samego wydania i rozpakuj do folderu, w którym mają leżeć gry.
+2. Uruchom `es-client.exe` i wklej link rejestracji z panelu.
+
+Klient jest przenośny: program, gry i ustawienia leżą w jednym folderze, bez instalatora. Programy nie mają certyfikatu
+Windows, więc SmartScreen może ostrzec przy pierwszym uruchomieniu.
+
+**Aktualizacje.** Serwer raz na dobę sprawdza wydania w tym repozytorium i pobiera nowego klienta. Program serwera
+podmienia się na razie ręcznie: zamknij go i nadpisz pliki zawartością nowej paczki. Dane i `es-server.json` zostają.
+
+**Dostęp spoza domu** jest domyślnie wyłączony. Możliwości (sieć prywatna, tunel, port publiczny) opisuje
+[ADR 0007](docs/adr/0007-siec-lan-i-tailscale.md).
 
 ## <img src="assets/brand/icons/biblioteka.svg" width="32" align="center"> Z czego się składa
 
 | Część | Co robi |
 |---|---|
-| **EmuStart Server** (`server/`) | Biblioteka, API HTTPS + WebSocket, pobieranie i aktualizacje GOG, indeks ROM-ów, katalog emulatorów. C++23, Boost.Asio, Beast, SQLite. |
-| **EmuStart** (`client/`) | Klient Windows w Qt 6 / QML: tryb pulpitu i tryb TV z padem. Przenośny — cały w wybranym katalogu. |
-| **EmuStart Admin** (`admin/`) | Panel administracyjny, działa tylko na komputerze z serwerem. |
-| Biblioteki wspólne (`libs/`) | Kontrakty API, kryptografia, bezpieczne ścieżki — jedna implementacja dla serwera i klienta. |
+| **Serwer** (`server/`) | Biblioteka, API HTTPS i WebSocket, strona www, GOG, indeks ROM-ów, katalog emulatorów. C++23, Boost.Asio, Beast, SQLite. |
+| **Klient** (`client/`) | Program dla Windows w Qt 6 / QML: pulpit i tryb TV. |
+| **Panel** (`admin/`) | Administracja, dostępna tylko na komputerze z serwerem: w oknie serwera albo jako `es-admin.exe`. |
+| **Biblioteki wspólne** (`libs/`) | Kontrakty API, kryptografia, bezpieczne ścieżki: jedna implementacja dla serwera i klienta. |
 
-Szczegóły: [specyfikacja](docs/SPECIFICATION.md), [architektura](docs/ARCHITECTURE.md), [plan etapów](docs/plan/ETAPY.md).
+Dokumentacja: [specyfikacja](docs/SPECIFICATION.md), [architektura](docs/ARCHITECTURE.md), [decyzje](docs/adr),
+[API](docs/api/openapi.yaml), [bezpieczeństwo](docs/security).
 
 ## <img src="assets/brand/icons/serwer.svg" width="32" align="center"> Budowanie
 
-Wymagania: Windows 11, Visual Studio 2022 (MSVC), CMake ≥ 3.28, Ninja, vcpkg (`VCPKG_ROOT`), Qt 6 dla klienta.
+Wymagania: Windows 11, Visual Studio 2022 lub nowszy (MSVC), CMake ≥ 3.28, Ninja, vcpkg (`VCPKG_ROOT`), Python 3, Qt 6.8
+dla klienta i panelu.
 
-W „Developer PowerShell for VS 2022”, w katalogu repozytorium:
+W „Developer PowerShell for VS”, w katalogu repozytorium:
 
 ```powershell
 cmake --preset windows-msvc-debug
@@ -53,18 +102,16 @@ ctest --preset windows-msvc-debug -L fast
 
 ## <img src="assets/brand/icons/start.svg" width="32" align="center"> Stan prac
 
-| Etap | | |
+| Etap | Zakres | Stan |
 |---|---|---|
-| 0–1 | Audyt i architektura | ✅ |
-| 2 | Repozytorium, szkielet, CI | ✅ |
-| 3 | Serwer core | ✅ |
-| 4 | Klient core i szkielet UI | ✅ |
-| 5 | GOG | ⏳ w toku |
-| 6 | Steam i emulacja | |
-| 7 | UI, grafiki, wydajność | |
-| 8 | Utwardzenie i wydanie | |
+| 0–2 | Audyt, architektura, szkielet i CI | ✅ |
+| 3–4 | Podstawy serwera i klienta | ✅ |
+| 5 | GOG | ✅ |
+| 6 | Emulacja | ✅ działa, zostają zapisy i gry ze Steam |
+| 7 | Interfejs, grafiki, wydajność | ⏳ w toku |
+| 8 | Aktualizacje, utwardzenie, wydanie | ⏳ w toku |
 
-Historia zmian: [CHANGELOG.md](CHANGELOG.md).
+Szczegóły: [plan etapów](docs/plan/ETAPY.md) i [historia zmian](CHANGELOG.md).
 
 ## <img src="assets/brand/icons/gracze.svg" width="32" align="center"> Marka
 
