@@ -23,6 +23,9 @@ dojdą bez zmiany tras.
 Klucz prywatny leży poza repozytorium, na komputerze wydającym. Serwer jest dostępny z internetu, więc bez podpisu włamanie na niego
 dawałoby uruchomienie dowolnego programu u każdego gracza.
 
+Po przeglądzie bezpieczeństwa: z jednego folderu działa jeden klient (drugie uruchomienie pokazuje otwarte okno), bo podmiana i cofanie
+ruszają wspólną bazę. Gdy nie da się przywrócić wszystkich plików, klient nie startuje, tylko mówi, co zrobić.
+
 Nie obejmuje: aktualizacji samego serwera, pobierania samych różnic (cały ZIP), aktualizacji bez pytania, wydań na inne systemy
 (Linux później, próby w WSL). Pierwszy raz klienta i serwer trzeba jeszcze podmienić ręcznie.
 

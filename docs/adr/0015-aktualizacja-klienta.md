@@ -44,3 +44,6 @@ Klient łączy się tylko z serwerem (ARCHITECTURE §3). Użytkownik wybrał akt
     `<root>/update/old`. Po przerwaniu klient przy starcie oddaje sterowanie launcherowi, który cofa podmianę.
   - `es-launcher` działa z kopii w `<root>/update/run`, więc może podmienić też siebie.
   - Próba nowej wersji: potwierdzenie po otwarciu bazy i okna w 120 s; inaczej wracają pliki i baza klienta.
+  - Klient trzyma `data/client.lock`, launcher `data/update.lock`; podmiana rusza dopiero, gdy żaden klient z tego folderu nie działa.
+  - Wersja bez potwierdzenia, przerwana np. zanikiem prądu, dostaje jeszcze jeden start, potem jest cofana. Gdy klient w ogóle się nie
+    ładuje, `es-launcher.exe` uruchomiony z folderu programu dokańcza cofanie.
