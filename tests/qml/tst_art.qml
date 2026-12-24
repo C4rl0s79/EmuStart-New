@@ -173,6 +173,7 @@ Item {
             verify(!list.visible)
             // Następne otwarcie pokazuje od razu wskazaną grę.
             p.destroy()
+            wait(0)
             p = picker("Nieznana")
             tryCompare(AppState.art, "count", 50)
             compare(AppState.art.picked, "2")
@@ -307,11 +308,29 @@ Item {
             compare(spy.count, 1)
         }
 
+        function test_tv_enter_shows_titles() {
+            AppState.tv = true
+            var p = picker("Gra")
+            tryCompare(AppState.art, "count", 50)
+            var term = findChild(p, "artTerm")
+            term.forceActiveFocus()
+            term.text = "inna"
+            AppState.sendEnter()  // „Gotowe” klawiatury ekranowej
+            tryVerify(function () { return findChild(p, "artTitles").visible })
+            compare(AppState.art.picked, "1")
+            keyClick(Qt.Key_Down)
+            verify(findChild(p, "artTitlesList").activeFocus)
+            shot("tv_tytuly")
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Return)
+            compare(AppState.art.picked, "2")
+        }
+
         function test_tv_not_found_leads_to_title_field() {
             AppState.tv = true
             var p = picker("Gra")
             tryCompare(AppState.art, "count", 50)
-            AppState.art.search("awaria")
+            AppState.art.search("awaria", true)
             tryCompare(AppState.art, "count", 0)
             keyClick(Qt.Key_Down)
             verify(findChild(p, "artTerm").activeFocus)

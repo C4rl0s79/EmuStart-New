@@ -14,7 +14,7 @@ szuka od nowa po tytule i pokazuje pierwszą z listy, często obcą. Lista tytu�
 - Korzystają z tego: okno grafik, automatyczne szukanie brakujących i animowane tła.
 - Wybór tytułu jak w PyLinksWeb (`web/app.js`: `loadSuggest`, `pickSuggest`): pisanie pokazuje pod polem listę tytułów
   z rokiem, a grafiki wczytują się dopiero po wskazaniu tytułu. Dotąd pisanie od razu wczytywało grafiki pierwszego.
-  Enter w polu wczytuje najbliższy tytuł. Powrót do pola pokazuje listę znowu.
+  Enter w polu wczytuje najbliższy tytuł; w TV „Gotowe” na klawiaturze ekranowej pokazuje listę. Powrót do pola pokazuje listę znowu.
 - Lista ma wszystkie tytuły z odpowiedzi serwisu (najwyżej 24). SteamGridDB podaje ok. 10 na hasło, więc pod listą jest
   podpowiedź, żeby wpisać dokładniejszy tytuł.
 - Pozostałe różnice względem PyLinksWeb, poza tą zmianą: własna grafika z adresu lub pliku, adres sklepu Steam zamiast

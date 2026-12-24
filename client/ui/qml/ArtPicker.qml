@@ -127,7 +127,7 @@ FocusScope {
         else if (a === "right") move(1)
         else if (a === "left") move(-1)
         else if (a === "up" || a === "down") { if (!from) move(1) }
-        else if (a === "accept" && term.activeFocus) searchNow(true)
+        else if (a === "accept" && term.activeFocus) searchNow(!AppState.tv)  // w TV Enter to „Gotowe” klawiatury: najpierw lista
         else return
         event.accepted = true
     }
