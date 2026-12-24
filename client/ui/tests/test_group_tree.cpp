@@ -107,6 +107,44 @@ TEST_CASE("7-22: jedna gra na kilku platformach to nie seria", "[fast][client]")
     CHECK(t.level({}, search).tiles.size() == 1);  // jedno trafienie: seria dalej widoczna
 }
 
+TEST_CASE("7-25: gra bez serii dostaje ja od innych gier", "[fast][client]") {
+    auto items = games(16);
+    const auto put = [&](int i, const char* title) { items[static_cast<std::size_t>(i)].title = title; };
+    put(0, "Alfa");
+    put(1, "Alfa II");
+    put(2, "Alfa (Japan)");    // rozpoznana bez serii: ten sam tytuł
+    put(3, "Nihon / Alfa 3");  // jeszcze niesprawdzona: początek jednej z nazw
+    put(4, "Alfa");            // gracz: bez serii
+    put(5, "Beta 2");          // początek równy nazwie serii
+    put(6, "Beta: Poczatek");
+    put(7, "Gamma");  // ten sam tytuł, dwie różne serie: bez zgadywania
+    put(8, "Gamma");
+    put(9, "Gamma");
+    put(10, "Alfa");  // demo na Amigę
+    items[10].system_id = "amigawhddemos";
+    put(11, "Delta");  // serię ustawił gracz: zostaje przy tej grze
+    put(12, "Delta");
+    put(13, "Epsilon 1");
+    put(14, "Epsilon 2");
+    put(15, "Epsilon 3");
+    auto none = game(4, {});
+    none.manual = true;
+    auto own = game(11, {"Moja"});
+    own.manual = true;
+    GroupTree t;
+    t.build_series(items,
+                   {game(0, {"Alfa"}), game(1, {"Alfa"}), game(2, {}, {"Marka"}), none, game(6, {"Beta"}),
+                    game(7, {"G1"}), game(8, {"G2"}), own, game(13, {"Eps", "X"}), game(14, {"Eps", "Y"})});
+    CHECK(t.games({"Alfa"}) == std::vector{0, 1, 2, 3});
+    CHECK(t.games({"Beta"}) == std::vector{5, 6});
+    CHECK(t.games({"G1"}) == std::vector{7});
+    CHECK(t.games({"G2"}) == std::vector{8});
+    CHECK(t.games({"Moja"}) == std::vector{11});
+    CHECK(t.games({"Eps"}) == std::vector{13, 14, 15});  // tylko to, co wspólne
+    CHECK(t.games({"X"}) == std::vector{13});
+    CHECK_FALSE(t.has({"Marka"}));  // gra 2 ma już serię
+}
+
 TEST_CASE("Serie: petla w danych i wiele swiatow nie wieszaja programu", "[fast][client]") {
     GroupTree t;
     std::vector<es::api::GameSeries> loop{game(0, {"A"}),

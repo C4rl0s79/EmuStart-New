@@ -127,6 +127,33 @@ TEST_CASE("7-7c: serie - numer sklepu, platforma, poziomy, remake przy oryginale
     }
 }
 
+TEST_CASE("7-25: serie - tytul z dwiema nazwami szukany po kazdej z nich", "[fast][client]") {
+    const app::IgdbQuery q = [](std::string_view endpoint,
+                                const std::string& body) -> std::expected<json::array, app::ArtFail> {
+        const auto has = [&](std::string_view s) { return body.find(s) != std::string::npos; };
+        if (has("where name = (")) {
+            CHECK((has("\"Pierwsza 2\"") && has("\"Druga: Cos\"")));
+            return json::parse(R"([{"id":5,"name":"Druga: Cos","platforms":[52],"collections":[1]}])")
+                .as_array();
+        }
+        if (has("search \"")) {
+            CHECK_FALSE(has("/"));
+            return has("Inna") ? json::parse(R"([{"id":6,"name":"INNA","collections":[1]}])").as_array()
+                               : json::array{};
+        }
+        return endpoint == "collections"
+                   ? json::parse(R"([{"id":1,"name":"Seria","games":[5,6]}])").as_array()
+                   : json::array{};
+    };
+    const std::vector<app::SeriesGame> games{{"emu:1", "Pierwsza 2 / Druga - Cos", "fbneo"},
+                                             {"emu:2", "Nieznana / Inna", "fbneo"}};
+    const auto r = app::find_series(q, games);
+    REQUIRE(r);
+    REQUIRE(r->games.size() == 2);
+    CHECK(r->games[0].series == std::vector<std::string>{"Seria"});
+    CHECK(r->games[1].series == std::vector<std::string>{"Seria"});
+}
+
 TEST_CASE("7-7: IGDB - okladki i tla, bez logo, animacji i zrzutow ekranu", "[fast][client]") {
     int asked = 0;
     const app::IgdbQuery q = [&](std::string_view endpoint,

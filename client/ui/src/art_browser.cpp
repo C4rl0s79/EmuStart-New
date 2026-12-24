@@ -341,7 +341,7 @@ void ArtBrowser::identify() {
     busy_ = true;
     emit changed();
     run(
-        pool_, list_, [b = backend_, p = client(), game = game_] { return p->identify(game); },
+        pool_, list_, [b = backend_, p = client(), game = game_] { return app::identify_game(*p, game); },
         [this](const std::expected<std::optional<std::string>, app::ArtFail>& id) {
             if (!id) {
                 failed(id.error());
