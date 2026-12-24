@@ -3234,7 +3234,9 @@ components:
           anyOf: [{$ref: '#/components/schemas/Id64'}, {type: 'null'}]
           description: Wydanie current (do wycofania); rdzenie nie mają wydań.
         pending_id: {anyOf: [{$ref: '#/components/schemas/Id64'}, {type: 'null'}]}
-        pending_version: {anyOf: [{type: string, maxLength: 256}, {type: 'null'}]}
+        pending_version:
+          anyOf: [{type: string, maxLength: 256}, {type: 'null'}]
+          description: Wersja czekająca na zgodę. Rdzeń nie ma wydań, więc pending_id i pending_sha256 = null.
         pending_sha256: {anyOf: [{$ref: '#/components/schemas/Sha256'}, {type: 'null'}]}
         hold_reason: {anyOf: [{$ref: '#/components/schemas/ReleaseHoldReason'}, {type: 'null'}]}
     AdminEmulatorList:

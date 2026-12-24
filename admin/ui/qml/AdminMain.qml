@@ -701,7 +701,7 @@ Window {
                 e.push({label: "ODRZUĆ", primary: false, run: function () { AdminState.emulatorAction(row.id, row.pendingId, "reject") }})
             }
             if (row.manualCore)
-                e.push({label: "AKTUALIZUJ", primary: true, run: function () { AdminState.updateCore(row.id) }})
+                e.push({label: row.onTop ? "ZATWIERDŹ" : "AKTUALIZUJ", primary: true, run: function () { AdminState.updateCore(row.id) }})
             if (row.releaseId > 0)
                 e.push({label: root.confirmEmulator === row.releaseId ? "POTWIERDŹ WYCOFANIE" : "WYCOFAJ", primary: false,
                         run: function () {

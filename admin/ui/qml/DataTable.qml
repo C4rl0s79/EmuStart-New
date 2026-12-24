@@ -3,7 +3,7 @@ import EmuStart
 
 // Tabela sekcji panelu: nagłówek, wiersze z kolumnami i przyciskami akcji. `columns` = [{key, label, width, bar?,
 // sortBy?}] (`bar`: pole z ułamkiem 0–1 → pasek postępu pod tekstem; `sortBy`: pole do sortowania zamiast tekstu,
-// np. bajty). Klik w nagłówek: rosnąco → malejąco → kolejność z `rows`; `shown` = wiersze w widocznej kolejności.
+// np. bajty). Wiersz z `onTop` (czeka na decyzję) jest zawsze przed resztą. Klik w nagłówek: rosnąco → malejąco → kolejność z `rows`; `shown` = wiersze w widocznej kolejności.
 // `actions(row)` = [{label, primary, run: function}]. Góra/dół wybiera wiersz, lewo/prawo przycisk, Enter wywołuje.
 FocusScope {
     id: table
@@ -15,11 +15,14 @@ FocusScope {
     readonly property var shown: sortRows(rows, sortKey, sortDesc)
 
     function sortRows(arr, key, desc) {
-        if (!arr || key === "") return arr || []
+        if (!arr) return []
+        if (key === "" && !arr.some(function (r) { return r.onTop })) return arr
         var col = columns.find(function (c) { return c.key === key })
         var f = col && col.sortBy ? col.sortBy : key
         var idx = arr.map(function (r, i) { return {r: r, i: i} })
         idx.sort(function (a, b) {
+            if (!a.r.onTop !== !b.r.onTop) return a.r.onTop ? -1 : 1
+            if (key === "") return a.i - b.i
             var x = a.r[f], y = b.r[f]
             var c = typeof x === "number" && typeof y === "number" ? x - y
                     : String(x === undefined ? "" : x).localeCompare(String(y === undefined ? "" : y))
@@ -54,7 +57,7 @@ FocusScope {
     // przesuwa zaznaczenia na inne — PAUZA/ANULUJ trafiają w wybrane).
     function keyOf(row) {
         if (row === undefined) return undefined
-        if (row.id !== undefined) return "id:" + row.id
+        if (row.id !== undefined) return "id:" + row.id + "/" + (row.kind || "")  // emulator i rdzeń mGBA: ten sam id
         if (row.extraId !== undefined) return "x:" + row.productId + "/" + row.extraId
         if (row.productId !== undefined) return "p:" + row.productId
         return row.key === undefined ? undefined : "k:" + row.key
