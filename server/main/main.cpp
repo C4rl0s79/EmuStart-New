@@ -210,8 +210,12 @@ int run(const std::vector<std::filesystem::path>& args) {
         }
     }
     // Launcher podmienia pliki dopiero, gdy żaden serwer z tego folderu nie działa.
-    const auto running = es::update::FileLock::take(program.running_lock);
-    if (!es::update::may_start(program, std::vector<std::wstring>(args.begin(), args.end()))) {
+    const auto running = es::update::FileLock::share(program.running_lock);
+    std::vector<std::wstring> start_args = same_args;  // launcher działa z innego folderu bieżącego
+    if (std::ranges::find(args, std::filesystem::path(es::update::kPostUpdateArg)) != args.end()) {
+        start_args.emplace_back(es::update::kPostUpdateArg);
+    }
+    if (!es::update::may_start(program, start_args)) {
         std::cout << "es-server: trwa aktualizacja programu, serwer za chwilę uruchomi się sam\n";
         return 0;
     }
@@ -233,8 +237,9 @@ int run(const std::vector<std::filesystem::path>& args) {
     std::string new_version;
     opts.config_path = config;
     opts.update_files = program.dir / "new";
-    opts.failed_update = es::update::take_failed_update(program);
-    if (opts.failed_update) {
+    if (const auto failed = es::update::failed_update(program)) {
+        opts.failed_update = failed->version;
+        opts.update_started = failed->started_ms;
         std::cerr << "es-server: wersja " << *opts.failed_update
                   << " nie uruchomiła się, wróciła poprzednia\n";
     }
@@ -261,6 +266,7 @@ int run(const std::vector<std::filesystem::path>& args) {
                 return;
             }
             std::cerr << "es-server: aktualizacja programu: " << r.error() << '\n';
+            es::update::mark_failed(program, new_version);
         }
         if (const auto r =
                 es::update::start_program(self_exe_path(), same_args, std::filesystem::current_path());
@@ -285,6 +291,7 @@ int run(const std::vector<std::filesystem::path>& args) {
         }
         return 1;
     }
+    es::update::forget_failed_update(program);  // dopiero teraz: baza jest już przywrócona
     {
         std::ostringstream started;
         started << "es-server " << es::common::kVersion << ", server_id " << (*server)->server_id()
@@ -327,7 +334,7 @@ int run(const std::vector<std::filesystem::path>& args) {
         int rc = 1;
         if (!engine.rootObjects().isEmpty()) {
             es::update::confirm_update(program);
-            rc = QGuiApplication::exec();
+            rc = restart_requested.load() ? 0 : QGuiApplication::exec();
         } else {
             write_ui_log("loadFromModule(EsAdmin, AdminMain): rootObjects empty");
         }

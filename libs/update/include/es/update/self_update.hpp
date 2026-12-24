@@ -6,6 +6,7 @@
 // zmienianych plików i danych do `<dir>/old`, podmienia pliki i uruchamia nową wersję. Bez jej potwierdzenia
 // przywraca kopie. `<dir>/state` mówi, co zostało do cofnięcia po przerwaniu.
 
+#include <cstdint>
 #include <expected>
 #include <filesystem>
 #include <functional>
@@ -23,9 +24,9 @@ using Result = std::expected<T, std::string>;
 struct Installation {
     std::filesystem::path root;
     std::wstring exe;
-    std::filesystem::path dir;                // robocze pliki aktualizacji
-    std::filesystem::path running_lock;       // trzyma ją działający program
-    std::filesystem::path update_lock;        // trzyma ją launcher
+    std::filesystem::path dir;           // robocze pliki aktualizacji
+    std::filesystem::path running_lock;  // trzyma ją działający program
+    std::filesystem::path update_lock;   // trzyma ją launcher; jedna na folder, bo część plików jest wspólna
     std::vector<std::filesystem::path> data;  // kopiowane przed podmianą i cofane razem z programem
 };
 [[nodiscard]] Installation client_at(const std::filesystem::path& root);
@@ -45,6 +46,8 @@ public:
     // nullopt = ktoś ją trzyma albo nie da się utworzyć pliku (`busy` mówi, że to pierwsze).
     [[nodiscard]] static std::optional<FileLock> take(const std::filesystem::path& file,
                                                       bool* busy = nullptr);
+    // Wspólna dla kilku programów; dopóki trwa, `take` się nie uda.
+    [[nodiscard]] static std::optional<FileLock> share(const std::filesystem::path& file);
     FileLock(FileLock&& other) noexcept;
     FileLock& operator=(FileLock&&) = delete;
     FileLock(const FileLock&) = delete;
@@ -83,9 +86,17 @@ void confirm_update(const Installation& in);
 [[nodiscard]] bool update_confirmed(const Installation& in);
 // Działa nowa wersja, która jeszcze nie potwierdziła startu.
 [[nodiscard]] bool in_trial(const Installation& in);
+// Jest co podmieniać albo cofać.
+[[nodiscard]] bool update_pending(const Installation& in);
 // Launcher: niczego nie podmieniono i nie będzie; pliki aktualizacji znikają.
 void abandon_update(const Installation& in);
-// Wersja, której instalacja się nie udała; zwracana raz.
-[[nodiscard]] std::optional<std::string> take_failed_update(const Installation& in);
+struct FailedUpdate {
+    std::string version;
+    std::int64_t started_ms = 0;  // 0 = nieznany
+};
+void mark_failed(const Installation& in, std::string_view version);
+// Wersja, której instalacja się nie udała, dopóki program jej nie zapomni.
+[[nodiscard]] std::optional<FailedUpdate> failed_update(const Installation& in);
+void forget_failed_update(const Installation& in);
 
 }  // namespace es::update

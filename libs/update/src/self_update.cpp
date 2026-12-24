@@ -6,7 +6,9 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <charconv>
 #include <chrono>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <system_error>
@@ -82,6 +84,14 @@ bool copy_durable(const fs::path& from, const fs::path& to) {
     }
     SetFileAttributesW(to.c_str(), FILE_ATTRIBUTE_NORMAL);
     return flush_file(to);
+}
+
+// Jedyny ślad po launcherze, który nie ma okna.
+void note(const Installation& in, const std::string& text) {
+    std::ofstream out(in.dir / "log.txt", std::ios::binary | std::ios::app);
+    out << std::format("{:%Y-%m-%d %H:%M:%S}Z ",
+                       std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()))
+        << text << '\n';
 }
 
 State read_state(const Installation& in) {
@@ -174,7 +184,12 @@ UpdateOutcome roll_back(const Installation& in, const std::string& version) {
     for (std::string line; std::getline(list, line);) {
         const fs::path rel = common::path_of(line);
         if (fs::exists(old / "files" / rel, ec)) {
-            ok = restore(old / "files" / rel, in.root / rel) && ok;
+            // Niepodmieniony plik może trzymać inny program z tego folderu: nie ma czego przywracać.
+            if (!same_file(old / "files" / rel, in.root / rel) &&
+                !restore(old / "files" / rel, in.root / rel)) {
+                note(in, "nie da się przywrócić pliku " + line);
+                ok = false;
+            }
         } else {
             fs::remove(in.root / rel, ec);
         }
@@ -194,6 +209,7 @@ UpdateOutcome roll_back(const Installation& in, const std::string& version) {
     if (!ok) {
         return UpdateOutcome::incomplete;
     }
+    note(in, "wróciła poprzednia wersja zamiast " + version);
     (void)write_durable(in.dir / "failed", version);
     clean(in);
     return UpdateOutcome::restored;
@@ -207,16 +223,12 @@ Installation client_at(const fs::path& root) {
             L"es-client.exe",
             root / "update",
             data / "client.lock",
-            data / "update.lock",
+            root / "es-update.lock",
             {data / "client.sqlite", data / "client.sqlite-wal", data / "client.sqlite-shm"}};
 }
 
 Installation server_at(const fs::path& root) {
-    return {root,
-            L"es-server.exe",
-            root / "server-update",
-            root / "es-server.lock",
-            root / "es-server-update.lock",
+    return {root, L"es-server.exe", root / "server-update", root / "es-server.lock", root / "es-update.lock",
             {}};
 }
 
@@ -250,6 +262,12 @@ std::optional<FileLock> FileLock::take(const fs::path& file, bool* busy) {
     return std::nullopt;
 }
 
+std::optional<FileLock> FileLock::share(const fs::path& file) {
+    // Bez usuwania przy zamknięciu: pierwszy zamknięty program zabrałby plik pozostałym.
+    HANDLE h = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_ALWAYS, 0, nullptr);
+    return h == INVALID_HANDLE_VALUE ? std::nullopt : std::optional(FileLock(h));
+}
+
 FileLock::FileLock(FileLock&& other) noexcept : handle_(std::exchange(other.handle_, nullptr)) {}
 
 FileLock::~FileLock() {
@@ -279,7 +297,10 @@ Result<void> begin_update(const Installation& in, std::string_view version,
     if (!copied || ec) {
         return std::unexpected("nie da się przygotować programu podmieniającego pliki");
     }
-    if (!write_state(in, kStaged, version)) {
+    // Czas odróżnia kopię bazy zrobioną przez nową wersję od starszych.
+    const auto now = std::chrono::floor<std::chrono::milliseconds>(std::chrono::system_clock::now());
+    if (!write_state(in, kStaged,
+                     std::string(version) + " " + std::to_string(now.time_since_epoch().count()))) {
         return std::unexpected("nie da się zapisać stanu aktualizacji");
     }
     std::vector<std::wstring> args{L"--apply"};
@@ -294,6 +315,7 @@ UpdateOutcome apply_update(const Installation& in, const std::function<bool()>& 
     }
     const auto files = changed_files(in);
     if (!files || !prepare(in, *files) || !write_state(in, kSwap, state.version)) {
+        note(in, "nie da się przygotować podmiany na " + state.version);
         (void)write_durable(in.dir / "failed", state.version);
         clean(in);
         return UpdateOutcome::restored;
@@ -303,6 +325,7 @@ UpdateOutcome apply_update(const Installation& in, const std::function<bool()>& 
     for (const fs::path& rel : *files) {
         fs::create_directories((in.root / rel).parent_path(), ec);
         if (!replace_patiently(in.dir / "new" / rel, in.root / rel)) {
+            note(in, "plik zajęty: " + common::utf8_of(rel));
             ok = false;
             break;
         }
@@ -347,6 +370,10 @@ bool may_start(const Installation& in, const std::vector<std::wstring>& args) {
     if (!FileLock::take(in.update_lock)) {
         return false;
     }
+    if (state.phase == kTrial && update_confirmed(in)) {  // sprzątanie przerwane po potwierdzeniu
+        clean(in);
+        return true;
+    }
     if (state.phase == kTrial) {
         // Próbę przerwał np. zanik prądu: jeszcze jedna, a bez potwierdzenia wraca poprzednia wersja.
         const fs::path tried = in.dir / "tried";
@@ -374,6 +401,10 @@ bool update_confirmed(const Installation& in) {
     return fs::exists(in.dir / "ok", ec);
 }
 
+bool update_pending(const Installation& in) {
+    return !read_state(in).phase.empty();
+}
+
 bool in_trial(const Installation& in) {
     return read_state(in).phase == kTrial;
 }
@@ -385,12 +416,26 @@ void abandon_update(const Installation& in) {
     }
 }
 
-std::optional<std::string> take_failed_update(const Installation& in) {
-    const fs::path file = in.dir / "failed";
-    std::string version = read_text(file);
+void mark_failed(const Installation& in, std::string_view version) {
+    (void)write_durable(in.dir / "failed", version);
+}
+
+std::optional<FailedUpdate> failed_update(const Installation& in) {
+    const std::string text = read_text(in.dir / "failed");
+    if (text.empty()) {
+        return std::nullopt;
+    }
+    const std::size_t space = text.find(' ');
+    FailedUpdate out{text.substr(0, space), 0};
+    if (space != std::string::npos) {
+        std::from_chars(text.data() + space + 1, text.data() + text.size(), out.started_ms);
+    }
+    return out;
+}
+
+void forget_failed_update(const Installation& in) {
     std::error_code ec;
-    fs::remove(file, ec);
-    return version.empty() ? std::nullopt : std::optional(std::move(version));
+    fs::remove(in.dir / "failed", ec);
 }
 
 }  // namespace es::update

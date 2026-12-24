@@ -1066,10 +1066,11 @@ std::expected<void, std::string> recover_database(const infra::BackupSource& sou
     }
     // Po nieudanej aktualizacji wraca kopia, którą nowa wersja zrobiła tuż przed zmianą układu: bez pytania,
     // bo serwer bez okna nie miałby kto odpowiedzieć.
-    const bool after_update = options.failed_update && infra::newer_than_program(file);
-    if (!after_update &&
-        (!options.confirm_restore ||
-         !options.confirm_restore({**damage, *name, infra::backup_time(*name).value_or(0)}))) {
+    // Starsza kopia oznacza utratę zmian, więc o nią zawsze pytamy.
+    const std::int64_t made = infra::backup_time(*name).value_or(0);
+    const bool after_update = options.failed_update && infra::newer_than_program(file) &&
+                              options.update_started > 0 && made / 1000 >= options.update_started / 1000;
+    if (!after_update && (!options.confirm_restore || !options.confirm_restore({**damage, *name, made}))) {
         infra::drop_staged_backup(file);
         return std::unexpected("bazy danych nie da się użyć (" + **damage + "); kopia " + *name +
                                " nie została przywrócona");

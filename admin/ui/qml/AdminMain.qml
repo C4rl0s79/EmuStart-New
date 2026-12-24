@@ -400,7 +400,7 @@ Window {
                 color: u.available || u.failed ? Theme.text : Theme.textMuted
                 font.family: Theme.bodyFont; font.pixelSize: 15
                 text: "Wersja serwera: " + (u.version || "") + "."
-                      + (u.failed ? " Wersja " + u.failed + " nie uruchomiła się, więc wróciła poprzednia. Zamknij inne okna panelu i spróbuj ponownie." : "")
+                      + (u.failed ? " Wersja " + u.failed + " nie uruchomiła się, więc wróciła poprzednia. Zamknij inne okna panelu oraz inne programy EmuStart z tego folderu i spróbuj ponownie." : "")
                       + (u.available ? " Nowa wersja " + u.available + " jest gotowa do zainstalowania." : "")
                       + (root.confirmUpdate ? " Serwer dokończy bieżący krok pracy, zamknie się i sam uruchomi ponownie. W tym czasie gry nie da się pobrać." : "")
             }

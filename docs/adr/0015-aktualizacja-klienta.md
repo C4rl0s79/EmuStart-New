@@ -60,7 +60,10 @@ Klient łączy się tylko z serwerem (ARCHITECTURE §3). Użytkownik wybrał akt
   - Paczka serwera ma własny opis `serwer.json` (`product: es-server`, ten sam klucz). `client_release_check` pobiera nowszą do
     `<dane>/server-release`; instaluje tylko administrator w panelu lokalnym (`POST /admin/server/update`).
   - Podpis, SHA-256 i wersja są sprawdzane jeszcze raz przy instalacji. Rozpakowuje `es-extract` do `<root>/server-update/new`.
-  - Blokady `es-server.lock` i `es-server-update.lock`; klient i serwer mogą leżeć w jednym folderze.
+  - Klient i serwer mogą leżeć w jednym folderze. Launcher bierze wspólną `es-update.lock`; `es-server.lock` trzymają wspólnie
+    wszystkie serwery z folderu, a podmiana czeka, aż zamknie się ostatni. Gdy drugi program trzyma wspólny plik (np. Qt), podmiana
+    się nie udaje i wraca poprzednia wersja. Po cofnięciu jednego programu wspólne pliki mogą być starsze niż drugi program.
+  - Co się nie udało, launcher dopisuje do `log.txt` w folderze aktualizacji.
   - Próba serwera nie ma limitu czasu: kopia bazy przed zmianą układu bywa długa. Kończy ją potwierdzenie albo koniec procesu.
-  - Launcher nie kopiuje bazy. Gdy po cofnięciu jest nowsza od programu, serwer przywraca najnowszą kopię, którą umie otworzyć,
-    a nowszą bazę zostawia obok.
+  - Launcher nie kopiuje bazy. Gdy po cofnięciu jest nowsza od programu, serwer bez pytania przywraca tylko kopię zrobioną po
+    rozpoczęciu tej aktualizacji. O starszą pyta, a bez okna nie startuje. Nowsza baza zostaje obok.

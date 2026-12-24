@@ -49,6 +49,7 @@ struct ServerOptions {
     std::function<void(const std::string& version)> on_update_requested;
     std::filesystem::path update_files;        // puste = bez instalowania z panelu
     std::optional<std::string> failed_update;  // ta wersja przed chwilą nie wystartowała i wróciła poprzednia
+    std::int64_t update_started = 0;           // ms; tylko kopia bazy od tej chwili wraca bez pytania
 };
 
 class Server {
