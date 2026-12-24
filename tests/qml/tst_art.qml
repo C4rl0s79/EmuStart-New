@@ -270,7 +270,7 @@ Item {
             compare(p.tile, 1.25)
 
             keyClick(Qt.Key_F2)  // X: opcje
-            tryVerify(function () { return findChild(p, "source_steamgriddb").activeFocus })
+            tryVerify(function () { return findChild(p, "source_all").activeFocus })
             verify(!findChild(p, "kind_cover").visible)
             shot("tv_opcje")
             keyClick(Qt.Key_Escape)
