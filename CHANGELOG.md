@@ -5,6 +5,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 7-23 — zanik prądu, zajęty dysk, nazwa serii na kafelku
+
+Prośba użytkownika (2026-12-24): nazwa serii na jej kafelku i zabezpieczenie serwera przed zanikami prądu.
+
+- Kafelek serii i kolekcji (pulpit i TV): na okładce nazwa grupy i pod nią liczba gier. Kafelki gier bez zmian.
+- Znacznik pracy w `<server_data>`: powstaje przy starcie, znika przy porządnym zamknięciu. Został = serwer wyłączono nagle.
+  Plik jest otwarty na wyłączność, więc drugi serwer na tych samych danych nie ruszy i powie dlaczego.
+- Po nagłym wyłączeniu baza jest sprawdzana przed użyciem (z postępem w oknie serwera). Po zwykłym zamknięciu bez sprawdzania.
+- Uszkodzona baza: serwer pokazuje datę najnowszej sprawnej kopii i pyta, czy ją przywrócić; bez zgody nie rusza niczego i się zamyka.
+  Uszkodzone pliki zostają obok pod inną nazwą. Zanik prądu w trakcie przywracania: następny start je kończy.
+- Zmiany z klientów i z panelu trafiają na nośnik w ok. sekundę (dotąd do 30 s), w osobnym wątku, bez czekania klientów.
+- Dziennik bazy przenosi do pliku wyłącznie wątek w tle; zapis pod blokadą bazy już tego nie robi (zajęty dysk zatrzymywał wszystkich).
+- Pliki gier GOG zapisane w ostatnich 10 minutach przed nagłym wyłączeniem są sprawdzane w pierwszej kolejności, uszkodzone pobierane ponownie.
+- Diagnostyka: przy zapytaniach HTTP adres pytającego (tylko w pliku diagnostyki, włączanym ręcznie).
+- Nie obejmuje: kopii szukanych poza folderem lokalnym serwera, wstrzymywania innych zadań na zajętym dysku (robi to już
+  weryfikacja GOG), klienta.
+
 ### Plan: 7-22 — seria to co najmniej dwie różne gry, platforma na kafelkach
 
 Zgłoszenie użytkownika (2026-12-24): jedna gra wydana na kilku platformach nie jest serią; w widoku serii ma być widać platformę gry.
