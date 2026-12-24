@@ -1049,7 +1049,7 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
             }
             auto prefs = api::parse_account_preferences(req.body());
             if (!prefs) {
-                return problem(prefs.error());
+                return from_parse(prefs);
             }
             const auto res = emu::put_user_emu_prefs(*emu_db_, principal->user.id, *prefs);
             if (!res) {

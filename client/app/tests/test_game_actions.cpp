@@ -459,6 +459,20 @@ TEST_CASE("GameActions 5c-8: DLC - wszystkie przy instalacji, nazwy z indeksu, z
     CHECK_FALSE(v.dlcs[0].selected);
     CHECK(v.dlcs[1].selected);
 
+    // Przerwana instalacja wznowiona bez pytania: wybór z początku, nie domyślny.
+    REQUIRE_OK(c.actions.uninstall(v));
+    int n = 0;
+    app::InstallOptions cancel;
+    cancel.cancel = [&] { return ++n > 1; };
+    CHECK_FALSE(c.actions.install(c.actions.view(game_id).value(), cancel, {}, false, {},
+                                  std::vector<std::string>{"20"}));
+    v = c.actions.view(game_id).value();
+    REQUIRE(v.state == app::PackageState::installing);
+    REQUIRE_OK(c.actions.install(v));
+    CHECK(fs::exists(dir / "dlc" / "fabula.pak"));
+    CHECK_FALSE(fs::exists(dir / "dlc" / "zbroja.pak"));
+    v = c.actions.view(game_id).value();
+
     // Domyślnie (bez wyboru) wszystkie DLC.
     REQUIRE_OK(c.actions.uninstall(v));
     REQUIRE_OK(c.actions.install(c.actions.view(game_id).value()));
