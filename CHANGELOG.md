@@ -12,10 +12,11 @@ gier z automatów, opisów LaunchBox, emulatorów albo wydań programu, a przy w
 
 - `PublicHttpsClient::cancel()` przerywa trwające żądania i odrzuca następne. Serwer woła je przy zamykaniu dla `emu_http`.
 - Zadanie przerwane zamykaniem wraca do kolejki bez błędu i bez opóźnienia, rusza przy następnym starcie.
+  Przegląd: przerwana pozycja emulatora i niepełna lista automatów też nie są uznawane za załatwione.
 - Testy serwera nie łączą się z internetem (`ServerOptions::internet`): dotąd każdy start testowego serwera pytał GitHuba i LaunchBox.
 - Bez zmian: pobieranie z GOG idzie małymi paczkami, więc zamykanie czeka najwyżej na jedną.
 
-Zakres systemowy: wszystkie zadania serwera, które pobierają przez `emu_http` (pięć rodzajów).
+Zakres systemowy: wszystkie zadania serwera, które pobierają przez `emu_http` (cztery rodzaje).
 U innych użytkowników: najbardziej skorzystają wolne łącza i pierwsze uruchomienie, gdy pobierane są całe listy.
 
 ### Plan: 8-5 — Home w PSP otwiera menu, powrót z menu na tę samą pozycję
