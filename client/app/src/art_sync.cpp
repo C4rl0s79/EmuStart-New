@@ -13,6 +13,7 @@
 #include <cstring>
 #include <span>
 #include <string_view>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 
@@ -484,7 +485,8 @@ ClientResult<ArtSync::Progress> ArtSync::next() {
         const std::size_t before = at_;
         auto p = search(queue_[at_]);
         if (p && at_ != before && at_ % kPushEvery == 0) {
-            (void)push();  // zajęty serwer nie przerywa szukania: wybory czekają w bazie na następny zapis
+            std::ignore =
+                push();  // zajęty serwer nie przerywa szukania: wybory czekają w bazie na następny zapis
         }
         return p;
     }

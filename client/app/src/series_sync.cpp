@@ -12,6 +12,7 @@
 #include <optional>
 #include <set>
 #include <string_view>
+#include <tuple>
 #include <utility>
 
 namespace es::cli::app {
@@ -339,7 +340,7 @@ ClientResult<void> SeriesSync::save(const SeriesFound& found) {
         return from_db(c.error());
     }
     at_ += std::min(found.games.size(), queue_.size() - at_);
-    (void)push();  // zajęty serwer nie przerywa rozpoznawania: wyniki idą z następną paczką
+    std::ignore = push();  // zajęty serwer nie przerywa rozpoznawania: wyniki idą z następną paczką
     return {};
 }
 
