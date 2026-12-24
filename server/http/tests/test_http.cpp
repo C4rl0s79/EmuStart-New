@@ -1038,3 +1038,54 @@ TEST_CASE("API 6b-6: runtime/packages (RuntimeSet/ETag), games/runtime?variant, 
     CHECK(pj.at("show_hidden_variants").as_bool());
     CHECK(pj.at("saved").as_bool());
 }
+
+TEST_CASE("6c-1: zapisy gier przez API - kawalki, wersje, konflikt, cudze konto", "[fast][http][saves]") {
+    Server s;
+    infra::SaveStore saves(s.db, s.media_dir.path / "saves");
+    const auto [device, token] = s.login("alice");
+    const auto [device2, other] = s.login("admin");
+    CHECK(s.call(bhttp::verb::get, "/api/v1/me/saves/snes_a", {}, token).result() ==
+          bhttp::status::not_found);
+    s.dispatcher.set_saves(&saves);
+
+    const std::string text = "stan gry";
+    const std::string sha = es::crypto::to_hex(es::crypto::sha256(text));
+    es::api::SaveCommit commit{
+        {"retroarch", "snes9x", 1, es::api::SaveKind::saves}, 0, {{"gra.srm", 8, 1, {sha}}}};
+    const auto post = [&](const std::string& who) {
+        return s.call(bhttp::verb::post, "/api/v1/me/saves/snes_a", es::api::to_json(commit), who);
+    };
+    const auto put = [&](const std::string& body, const char* type) {
+        Request req{bhttp::verb::put, "/api/v1/me/save-chunks/" + sha, 11};
+        req.set(bhttp::field::host, "emustart.lan:8443");
+        req.set(bhttp::field::content_type, type);
+        req.set(bhttp::field::authorization, "Bearer " + token);
+        req.body() = body;
+        req.prepare_payload();
+        return s.dispatcher.handle(req, Context{NetworkZone::private_, "192.168.1.5"});
+    };
+    CHECK(es::api::parse_save_commit_result(post(token).body()).value().missing == std::vector{sha});
+    CHECK(put(text, "application/json").result() == bhttp::status::unsupported_media_type);
+    CHECK(put("inne bajty", "application/octet-stream").result() == bhttp::status::unprocessable_entity);
+    CHECK(put(text, "application/octet-stream").result() == bhttp::status::no_content);
+    const auto version = es::api::parse_save_commit_result(post(token).body()).value().version;
+    REQUIRE(version > 0);
+
+    const std::string files = "/api/v1/me/saves/snes_a/" + std::to_string(version);
+    CHECK(es::api::parse_save_list(s.call(bhttp::verb::get, "/api/v1/me/saves/snes_a", {}, token).body())
+              .value()
+              .bundles.size() == 1);
+    CHECK(es::api::parse_save_files(s.call(bhttp::verb::get, files, {}, token).body()).value().files ==
+          commit.files);
+    CHECK(s.call(bhttp::verb::get, "/api/v1/me/save-chunks/" + sha, {}, token).body() == text);
+    CHECK(s.call(bhttp::verb::get, files, {}, other).result() == bhttp::status::not_found);
+    CHECK(s.call(bhttp::verb::get, "/api/v1/me/save-chunks/" + sha, {}, other).result() ==
+          bhttp::status::not_found);
+    CHECK(s.call(bhttp::verb::get, "/api/v1/me/saves/A.B", {}, token).result() ==
+          bhttp::status::unprocessable_entity);
+    CHECK(s.call(bhttp::verb::get, "/api/v1/me/save-chunks/x", {}, token).result() ==
+          bhttp::status::unprocessable_entity);
+
+    commit.files[0].mtime = 2;  // drugie urządzenie zaczynało od pustego
+    CHECK(post(token).result() == bhttp::status::conflict);
+}

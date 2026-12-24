@@ -291,6 +291,37 @@ TEST_CASE("DTO 7-7c: serie gier i serie nadrzedne - round-trip i odrzucenia", "[
     CHECK_FALSE(parse_game_series_report(to_json(report)).has_value());
 }
 
+TEST_CASE("DTO 6c-1: zapisy gier - round-trip i odrzucenia", "[fast][dto][saves]") {
+    const std::string sha(64, 'a');
+    const SaveBundleKey key{"pcsx2", "_", 2, SaveKind::states};
+    const SaveList list{{{key, {{7, 1000, "Sal\xC3\xB3n", 2, 30}}}}};
+    CHECK(parse_save_list(to_json(list)).value() == list);
+    CHECK_FALSE(parse_save_list(to_json(SaveList{{{key, {}}}})).has_value());
+    const SaveCommitResult result{0, {sha}};
+    CHECK(parse_save_commit_result(to_json(result)).value() == result);
+
+    const auto accepts = [&](std::vector<SaveFile> files, SaveBundleKey k) {
+        return parse_save_commit(to_json(SaveCommit{std::move(k), 3, std::move(files)})).has_value();
+    };
+    const SaveFile good{"karty/gra.ps2", kSaveChunk + 1, 5, {sha, sha}};
+    const SaveCommit commit{key, 3, {good, {"pusty.srm", 0, 5, {}}}};
+    CHECK(parse_save_commit(to_json(commit)).value() == commit);
+    CHECK(parse_save_files(to_json(SaveFiles{commit.files})).value().files == commit.files);
+    CHECK(accepts({}, key));
+    CHECK_FALSE(accepts({}, {"pcsx2", "_", 2, SaveKind::saves}));  // pusty folder nie kasuje zapisów
+    CHECK_FALSE(accepts({good}, {"pcsx2", "_", 5, SaveKind::saves}));
+    CHECK_FALSE(accepts({good}, {"PCSX2", "_", 1, SaveKind::saves}));
+    for (const char* name : {"../x", "/x", "a//b", "C:/x", "a\\b", "", "x\ny"}) {
+        INFO(name);
+        CHECK_FALSE(accepts({{name, 1, 5, {sha}}}, key));
+    }
+    CHECK_FALSE(accepts({{"a", 1, 5, {}}}, key));
+    CHECK_FALSE(accepts({{"a", 1, 5, {sha, sha}}}, key));
+    CHECK_FALSE(accepts({{"a", 1, 5, {sha}}, {"A", 1, 5, {sha}}}, key));
+    CHECK_FALSE(
+        accepts({{"a", kMaxSaveBundle, 5, std::vector<std::string>(256, sha)}, {"b", 1, 5, {sha}}}, key));
+}
+
 TEST_CASE("DTO 8-6: ilustracje serii - round-trip i odrzucenia", "[fast][dto][media]") {
     const std::string id(64, 'a');
     const SeriesArtList list{{{"Pok\xC3\xA9mon", id}, {"Saga", id}}};

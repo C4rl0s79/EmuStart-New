@@ -512,6 +512,106 @@ std::expected<EventsAdmission, Response> Dispatcher::admit_events(const Request&
     return out;
 }
 
+// Zapisy gier (6c-1).
+constexpr int kSaveRequestsPerMinute = 1200;
+
+Response Dispatcher::saves_route(const RouteMatch& m, const Request& req, const app::Principal& who,
+                                 std::optional<FileSlice>* stream) {
+    if (saves_ == nullptr) {
+        return problem(ErrorCode::not_found);
+    }
+    if (over_limit(saves_rate_[who.device.id], now_(), kSaveRequestsPerMinute)) {
+        return problem(ErrorCode::rate_limited);
+    }
+    const auto failed = [](infra::SaveErrc e) {
+        switch (e) {
+            case infra::SaveErrc::conflict:
+                return problem(ErrorCode::conflict, "zapis zmieniło inne urządzenie");
+            case infra::SaveErrc::limit:
+                return problem(ErrorCode::limit_exceeded, "brak miejsca na zapisy konta");
+            case infra::SaveErrc::internal:
+                break;
+        }
+        return problem(ErrorCode::internal);
+    };
+    const auto json = [](std::string body) {
+        Response res = json_response(bhttp::status::ok, std::move(body));
+        res.set(bhttp::field::cache_control, "no-store");
+        return res;
+    };
+    const std::int64_t user = who.user.id;
+
+    if (m.id == api::RouteId::putSaveChunk || m.id == api::RouteId::getSaveChunk) {
+        const std::string sha(m.param("sha256").value_or(""));
+        if (!api::valid_sha256_hex(sha)) {
+            return problem(ErrorCode::validation_failed, "sha256");
+        }
+        if (m.id == api::RouteId::getSaveChunk) {
+            const auto found = saves_->chunk(user, sha);
+            if (!found) {
+                return failed(found.error());
+            }
+            infra::ChunkFile file;
+            if (*found) {
+                file.in = std::make_unique<std::ifstream>((*found)->path, std::ios::binary);
+            }
+            if (!*found || !*file.in) {
+                return problem(ErrorCode::not_found);
+            }
+            Response res{bhttp::status::ok, 11};
+            res.set(bhttp::field::etag, "\"" + sha + "\"");
+            res.set(bhttp::field::cache_control, "no-store");
+            res.set(bhttp::field::accept_ranges, "bytes");
+            res.set(bhttp::field::content_type, "application/octet-stream");
+            return send_file(req, std::move(res), std::move(file), (*found)->size, stream);
+        }
+        if (req.body().empty() ||
+            app::DbLock::unlocked([&] { return crypto::to_hex(crypto::sha256(req.body())); }) != sha) {
+            return problem(ErrorCode::hash_mismatch);
+        }
+        const auto size = static_cast<std::int64_t>(req.body().size());
+        const auto needed = saves_->needs_chunk(user, sha, size, now_());
+        if (!needed) {
+            return failed(needed.error());
+        }
+        if (*needed) {
+            if (!app::DbLock::unlocked([&] { return saves_->write(user, sha, req.body()); })) {
+                return problem(ErrorCode::insufficient_space, "zapis pliku na serwerze nie powiódł się");
+            }
+            if (const auto added = saves_->add_chunk(user, sha, size, now_()); !added) {
+                return failed(added.error());
+            }
+        }
+        return Response{bhttp::status::no_content, 11};
+    }
+
+    const std::string game(m.param("game").value_or(""));
+    if (!api::valid_save_game(game)) {
+        return problem(ErrorCode::validation_failed, "game");
+    }
+    if (m.id == api::RouteId::getSaves) {
+        const auto list = saves_->list(user, game);
+        return list ? json(api::to_json(*list)) : failed(list.error());
+    }
+    if (m.id == api::RouteId::getSaveFiles) {
+        const auto version = parse_id(m.param("version").value_or(""));
+        if (!version) {
+            return problem(ErrorCode::validation_failed, "version");
+        }
+        auto files = saves_->files(user, game, *version);
+        if (!files) {
+            return failed(files.error());
+        }
+        return *files ? json(std::move(**files)) : problem(ErrorCode::not_found);
+    }
+    const auto commit = api::parse_save_commit(req.body());
+    if (!commit) {
+        return from_parse(commit);
+    }
+    const auto done = saves_->commit(user, who.device.id, game, *commit, now_());
+    return done ? json(api::to_json(*done)) : failed(done.error());
+}
+
 Response Dispatcher::handle(const Request& req, const Context& ctx, std::optional<FileSlice>* stream) {
     if (portal_ != nullptr && portal_->handles(req, ctx)) {
         return portal_->handle(req, ctx, stream);  // własna kontrola Host i Origin
@@ -542,7 +642,8 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
     }
     if (!req.body().empty()) {
         const auto ct = req.find(bhttp::field::content_type);
-        if (ct == req.end() || !is_json(ct->value())) {
+        const bool binary = m->id == api::RouteId::putSaveChunk;
+        if (ct == req.end() || !(binary ? ct->value() == "application/octet-stream" : is_json(ct->value()))) {
             return unsupported_media();
         }
     }
@@ -871,6 +972,12 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
             }
             return Response{bhttp::status::no_content, 11};
         }
+        case api::RouteId::getSaves:
+        case api::RouteId::getSaveFiles:
+        case api::RouteId::commitSave:
+        case api::RouteId::putSaveChunk:
+        case api::RouteId::getSaveChunk:
+            return saves_route(*m, req, *principal, stream);
         case api::RouteId::forgetDeviceMedia: {
             if (auto r = media_->forget(principal->device.id); !r) {
                 return problem(r.error());

@@ -5,6 +5,21 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 6c-1 — zapisy gier na serwerze (szczegóły zaakceptowanego planu 6c)
+
+- Paczka zapisów: konto, gra (`save_key`), rodzina emulatora, rdzeń, slot 1–4 i rodzaj (zapisy albo stany). Wersja paczki to lista
+  plików (nazwa, rozmiar, czas, skróty kawałków). Serwer trzyma bieżącą i 10 poprzednich.
+- Treść idzie w kawałkach do 4 MiB pod ich SHA-256, osobno dla każdego konta. Zmieniony jeden stan nie wysyła pozostałych, a
+  poprzednie wersje nie powielają plików. Przerwana wysyłka zaczyna od brakujących kawałków.
+- Nowa wersja tylko wtedy, gdy klient podał numer bieżącej; inaczej odmowa (409) i nic się nie zmienia. Ta sama treść nie tworzy wersji.
+- Pusta lista zapisów jest odrzucana; pusta lista stanów jest dozwolona, bo gracz mógł je usunąć.
+- Limity: plik i paczka 1 GiB, 1000 plików, 20 GiB na konto. Nieużywane kawałki znikają po dobie.
+- Usunięcie pliku na jednym urządzeniu rozpozna klient (6c-2) z porównania z ostatnią wspólną wersją; serwer nie prowadzi listy usunięć.
+- Nie obejmuje: zapisów w kopii bazy (jest w niej tylko ich spis) i klienta.
+
+Zakres systemowy: jeden mechanizm dla wszystkich gier i emulatorów; serwer nie zna ich formatów ani nazw folderów.
+U innych użytkowników: protokół bez ścieżek i pojęć Windows; każde konto ma osobne pliki i limit.
+
 ### Plan: 8-7 — ukrywanie serii w ustawieniach klienta
 
 Prośba użytkownika 2026-12-24: w opcjach klienta ukrywanie serii: wszystkie, żadne albo wybrane.

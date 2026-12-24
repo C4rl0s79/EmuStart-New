@@ -3985,4 +3985,185 @@ std::string to_json(const SettingsPatch& v) {
     return dump(o);
 }
 
+// --- Zapisy gier (6c) ---
+
+bool valid_save_game(std::string_view s) noexcept {
+    return valid_word64(s);
+}
+
+bool valid_sha256_hex(std::string_view s) noexcept {
+    return valid_sha256(s);
+}
+
+namespace {
+
+bool valid_save_name(std::string_view s) noexcept {
+    return s.size() <= 200 && valid_rel_path(s);
+}
+
+bool valid_device_label(std::string_view s) noexcept {
+    return s.size() <= 1024;
+}
+
+SaveBundleKey read_save_key(const json::value& v, const std::string& ptr) {
+    Scope o(v, ptr, {"family", "core", "slot", "kind"});
+    SaveBundleKey out;
+    out.family = o->str("family", valid_word32, "family");
+    out.core = o->str("core", valid_word64, "core");
+    out.slot = o->small_int("slot", 1, kSaveSlots);
+    out.kind = o->enum_of<SaveKind>("kind");
+    o.done();
+    return out;
+}
+
+std::string read_sha(const json::value& v, const std::string& ptr) {
+    if (!v.is_string() || !valid_sha256(std::string_view{v.get_string()})) {
+        invalid(ptr, "niepoprawna wartość: sha256");
+    }
+    return std::string(std::string_view{v.get_string()});
+}
+
+std::vector<SaveFile> read_save_files(Obj& o) {
+    auto out = o.array("files", kMaxSaveFiles, [](const json::value& v, const std::string& ptr) {
+        Scope e(v, ptr, {"name", "size", "mtime", "chunks"});
+        SaveFile f;
+        f.name = e->str("name", valid_save_name, "ścieżka względna");
+        f.size = e->unix_ms("size");
+        f.mtime = e->unix_ms("mtime");
+        f.chunks = e->array("chunks", static_cast<std::size_t>(kMaxSaveBundle / kSaveChunk), read_sha);
+        e.done();
+        if (f.size > kMaxSaveBundle ||
+            static_cast<std::int64_t>(f.chunks.size()) != (f.size + kSaveChunk - 1) / kSaveChunk) {
+            invalid(ptr, "liczba kawałków nie zgadza się z rozmiarem");
+        }
+        return f;
+    });
+    // Dwie nazwy różniące się wielkością liter to na Windows jeden plik.
+    std::set<std::string> names;
+    std::int64_t total = 0;
+    for (const SaveFile& f : out) {
+        total += f.size;
+        std::string name = f.name;
+        std::ranges::transform(name, name.begin(), [](char c) {
+            return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+        });
+        if (!names.insert(std::move(name)).second || total > kMaxSaveBundle) {
+            invalid("/files", "powtórzona nazwa albo za duża paczka");
+        }
+    }
+    return out;
+}
+
+json::object save_key_value(const SaveBundleKey& k) {
+    return {{"family", k.family}, {"core", k.core}, {"slot", k.slot}, {"kind", to_string(k.kind)}};
+}
+
+json::array save_files_value(const std::vector<SaveFile>& files) {
+    json::array out;
+    out.reserve(files.size());
+    for (const SaveFile& f : files) {
+        out.emplace_back(json::object{
+            {"name", f.name}, {"size", f.size}, {"mtime", f.mtime}, {"chunks", names_value(f.chunks)}});
+    }
+    return out;
+}
+
+}  // namespace
+
+ParseResult<SaveList> parse_save_list(std::string_view body) noexcept {
+    return parse_dto<SaveList>(body, kMaxResponseBody, [](const json::value& v) {
+        Scope o(v, "", {"bundles"});
+        SaveList out;
+        out.bundles = o->array("bundles", kMaxSaveBundles, [](const json::value& b, const std::string& ptr) {
+            Scope e(b, ptr, {"key", "versions"});
+            SaveBundle bundle;
+            bundle.key = read_save_key(e->child("key"), child_pointer(ptr, "key"));
+            bundle.versions =
+                e->array("versions", kMaxSaveVersions, [](const json::value& i, const std::string& p) {
+                    Scope s(i, p, {"id", "saved_at", "device", "files", "size"});
+                    SaveVersion version;
+                    version.id = s->id("id");
+                    version.saved_at = s->unix_ms("saved_at");
+                    version.device = s->str("device", valid_device_label, "device");
+                    version.files = s->unix_ms("files");
+                    version.size = s->unix_ms("size");
+                    s.done();
+                    return version;
+                });
+            e.done();
+            if (bundle.versions.empty()) {
+                invalid(ptr, "paczka bez wersji");
+            }
+            return bundle;
+        });
+        o.done();
+        return out;
+    });
+}
+
+ParseResult<SaveFiles> parse_save_files(std::string_view body) noexcept {
+    return parse_dto<SaveFiles>(body, kMaxResponseBody, [](const json::value& v) {
+        Scope o(v, "", {"files"});
+        SaveFiles out{read_save_files(*o)};
+        o.done();
+        return out;
+    });
+}
+
+ParseResult<SaveCommit> parse_save_commit(std::string_view body) noexcept {
+    return parse_dto<SaveCommit>(body, request_limit(RouteId::commitSave), [](const json::value& v) {
+        Scope o(v, "", {"key", "base", "files"});
+        SaveCommit out;
+        out.key = read_save_key(o->child("key"), "/key");
+        out.base = o->unix_ms("base");
+        out.files = read_save_files(*o);
+        if (out.files.empty() && out.key.kind == SaveKind::saves) {
+            invalid("/files", "pusta lista nie usuwa zapisów");
+        }
+        o.done();
+        return out;
+    });
+}
+
+ParseResult<SaveCommitResult> parse_save_commit_result(std::string_view body) noexcept {
+    return parse_dto<SaveCommitResult>(body, kMaxResponseBody, [](const json::value& v) {
+        Scope o(v, "", {"version", "missing"});
+        SaveCommitResult out;
+        out.version = o->unix_ms("version");
+        out.missing = o->array(
+            "missing", kMaxSaveFiles + static_cast<std::size_t>(kMaxSaveBundle / kSaveChunk), read_sha);
+        o.done();
+        return out;
+    });
+}
+
+std::string to_json(const SaveList& v) {
+    json::array bundles;
+    for (const SaveBundle& b : v.bundles) {
+        json::array versions;
+        for (const SaveVersion& i : b.versions) {
+            versions.emplace_back(json::object{{"id", i.id},
+                                               {"saved_at", i.saved_at},
+                                               {"device", i.device},
+                                               {"files", i.files},
+                                               {"size", i.size}});
+        }
+        bundles.emplace_back(json::object{{"key", save_key_value(b.key)}, {"versions", std::move(versions)}});
+    }
+    return dump(json::object{{"bundles", std::move(bundles)}});
+}
+
+std::string to_json(const SaveFiles& v) {
+    return dump(json::object{{"files", save_files_value(v.files)}});
+}
+
+std::string to_json(const SaveCommit& v) {
+    return dump(
+        json::object{{"key", save_key_value(v.key)}, {"base", v.base}, {"files", save_files_value(v.files)}});
+}
+
+std::string to_json(const SaveCommitResult& v) {
+    return dump(json::object{{"version", v.version}, {"missing", names_value(v.missing)}});
+}
+
 }  // namespace es::api
