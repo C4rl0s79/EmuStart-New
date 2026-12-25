@@ -176,6 +176,9 @@ std::expected<void, std::string> copy_database(const fs::path& from, const fs::p
     if (!db) {
         return fail("baza: " + db.error().message);
     }
+    // VACUUM czyta strony w kolejności kluczy: bez bazy w pamięci dysk talerzowy daje 0,4 MB/s (2026-12-25).
+    std::atomic<std::uint64_t> read{0};
+    read_through(from, read, stop);
     const std::stop_callback cancel(stop, [&db] { db->interrupt(); });
     auto s = db->prepare("VACUUM INTO ?1");
     if (!s || !s->bind_text(1, common::utf8_of(to))) {
@@ -243,6 +246,17 @@ std::vector<std::string> list_backups(const fs::path& dir) {
     }
     std::ranges::sort(out, std::greater{});  // nazwa zaczyna się od daty
     return out;
+}
+
+void read_through(const fs::path& file, std::atomic<std::uint64_t>& done, const std::stop_token& stop) {
+    std::vector<char> buf(std::size_t{4} << 20U);
+    for (const auto& f : {file, fs::path(file.native() + L"-wal")}) {
+        std::ifstream in(f, std::ios::binary);
+        while (!stop.stop_requested() &&
+               (in.read(buf.data(), static_cast<std::streamsize>(buf.size())) || in.gcount() > 0)) {
+            done += static_cast<std::uint64_t>(in.gcount());
+        }
+    }
 }
 
 std::expected<fs::path, std::string> make_backup(const BackupSource& source, std::int64_t now_ms,

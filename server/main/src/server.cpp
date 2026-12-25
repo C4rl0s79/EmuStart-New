@@ -1042,17 +1042,6 @@ std::uint64_t size_of(const std::filesystem::path& file) {
                : (std::uint64_t{d.nFileSizeHigh} << 32U) | d.nFileSizeLow;
 }
 
-// Plik bazy i dziennik po kolei do pamięci systemu.
-void read_through(const std::filesystem::path& file, std::atomic<std::uint64_t>& done) {
-    std::vector<char> buf(std::size_t{4} << 20U);
-    for (const auto& f : {file, std::filesystem::path(file.native() + L"-wal")}) {
-        std::ifstream in(f, std::ios::binary);
-        while (in.read(buf.data(), static_cast<std::streamsize>(buf.size())) || in.gcount() > 0) {
-            done += static_cast<std::uint64_t>(in.gcount());
-        }
-    }
-}
-
 // 7-23: po nagłym wyłączeniu baza jest sprawdzana, a uszkodzona wraca z kopii — tylko za zgodą użytkownika.
 std::expected<void, std::string> recover_database(const infra::BackupSource& source,
                                                   const ServerOptions& options, bool unclean) {
@@ -1075,7 +1064,7 @@ std::expected<void, std::string> recover_database(const infra::BackupSource& sou
         const StartProgress progress([&done, &read, whole] {
             return read ? StepState{"sprawdzanie bazy"} : StepState{"wczytywanie bazy", done, whole};
         });
-        read_through(file, done);
+        infra::read_through(file, done);
         read = true;
         damage = infra::database_damage(file, true);
     } else {
@@ -1129,7 +1118,7 @@ void warm_database(infra::Database& db, const std::filesystem::path& file) {
     progress.emplace([&done, &read, whole] {
         return read ? StepState{"przegląd tabel bazy"} : StepState{"wczytywanie bazy", done, whole};
     });
-    read_through(file, done);
+    infra::read_through(file, done);
     read = true;
     // Przegląd tabel, które pobieranie GOG zapisuje przy każdej paczce (indeksy z losowym kluczem).
     for (const db::Sql& q : infra::kChunkWarmQueries) {
@@ -1247,7 +1236,7 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
             if (copied > 0 && !std::filesystem::exists(journal, none)) {
                 return StepState{"sprawdzanie kopii bazy"};
             }
-            return StepState{"kopia bazy", copied, whole};
+            return copied > 0 ? StepState{"kopia bazy", copied, whole} : StepState{"wczytywanie bazy"};
         });
         if (auto made = infra::make_backup(backup_source, options.now ? options.now() : system_now());
             !made) {
