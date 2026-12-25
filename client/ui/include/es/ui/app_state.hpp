@@ -24,6 +24,7 @@
 #include <QtQmlIntegration/qqmlintegration.h>
 
 #include <optional>
+#include <utility>
 
 namespace es::ui {
 
@@ -339,7 +340,8 @@ private:
     QString job_message_;
     bool job_running_ = false;  // zadanie gracza trwa (8-33)
     QString job_game_;
-    int settings_sent_ = 0;  // ustawienia w drodze do zapisu
+    std::pair<int, int> group_tiles_{0, 0};  // kafle serii i kolekcji w panelu źródeł
+    int settings_sent_ = 0;                  // ustawienia w drodze do zapisu
     std::optional<QVariantMap> late_settings_;
     bool job_background_ = false;
     QElapsedTimer message_clock_;

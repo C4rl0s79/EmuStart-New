@@ -245,17 +245,59 @@ void LibraryModel::setItems(std::vector<api::LibraryItem> items) {
 }
 
 void LibraryModel::buildTrees() {
+    ++series_wanted_;
+    series_late_ = false;
     series_.build_series(items_, groups_->series);
     collections_.build_collections(items_, groups_->collections);
     members_.clear();
 }
 
 void LibraryModel::setGroups(std::shared_ptr<const LibraryGroups> groups) {
+    constexpr std::size_t kQuick = 2000;  // tyle gier układa się w kilkanaście ms
     groups_ = std::move(groups);
-    buildTrees();
-    if (tree() != nullptr) {
+    if (items_.size() <= kQuick) {
+        buildTrees();
+        if (tree() != nullptr) {
+            rebuild(true);
+        }
+        emit grouped();
+        return;
+    }
+    ++series_wanted_;
+    series_late_ = true;
+    collections_.build_collections(items_, groups_->collections);
+    if (filter_ == kCollectionsKey) {
         rebuild(true);
     }
+    if (!series_job_.valid()) {
+        buildSeriesAside();
+    }
+}
+
+// Drzewo serii 34 tys. gier liczy się ok. 0,3 s, a przy rozpoznawaniu serii co chwilę od nowa.
+void LibraryModel::buildSeriesAside() {
+    series_job_ =
+        std::async(std::launch::async, [this, items = items_, groups = groups_, wanted = series_wanted_] {
+            auto made = std::make_shared<GroupTree>();
+            made->build_series(items, groups->series);
+            QMetaObject::invokeMethod(
+                this,
+                [this, made, wanted] {
+                    series_job_.get();
+                    if (wanted == series_wanted_) {
+                        series_ = std::move(*made);
+                        series_late_ = false;
+                        members_.clear();
+                        if (filter_ == kSeriesKey) {
+                            rebuild(true);
+                        }
+                        emit grouped();
+                    } else if (series_late_) {
+                        buildSeriesAside();  // w tym czasie przyszły nowsze serie
+                    }
+                },
+                Qt::QueuedConnection);
+        });
 }
 
 const GroupTree* LibraryModel::tree() const {

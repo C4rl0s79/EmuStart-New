@@ -19,6 +19,7 @@
 
 #include <array>
 #include <cstdint>
+#include <future>
 #include <map>
 #include <memory>
 #include <string>
@@ -162,6 +163,8 @@ signals:
     void filtersChanged();
     void filtersEdited(const QString& json);  // zmiana gracza, do zapisania
     void crumbsChanged();
+    // Serie i kolekcje z `setGroups` są już w widoku (drzewo serii dużej biblioteki powstaje w tle, 8-33).
+    void grouped();
     // Lista przeładowana przez pracę w tle, nie przez gracza: widok wraca na swoje miejsce (8-25).
     void refreshed();
 
@@ -169,6 +172,7 @@ private:
     // `keep` = praca w tle: przy tych samych wierszach odświeżają się tylko ich dane.
     void rebuild(bool keep = false, bool resetting = false);
     void buildTrees();
+    void buildSeriesAside();
     void sortVisible(std::vector<int>& rows) const;
     [[nodiscard]] std::int64_t released(int item) const;  // sekundy; bez daty = koniec listy
     [[nodiscard]] QString initial(int row) const;
@@ -196,6 +200,9 @@ private:
     QHash<QString, QString> series_art_;
     std::shared_ptr<const LibraryGroups> groups_ = std::make_shared<const LibraryGroups>();
     GroupTree series_;
+    int series_wanted_ = 0;         // rośnie z każdą zmianą gier albo serii
+    bool series_late_ = false;      // `series_` nie ma jeszcze ostatnich serii
+    std::future<void> series_job_;  // koniec modelu czeka na niego
     GroupTree collections_;
     std::vector<GroupTree::Path> stack_;  // otwarte kafle, ostatni = bieżący
     std::vector<GroupTree::Tile> tiles_;  // wiersze przed grami
