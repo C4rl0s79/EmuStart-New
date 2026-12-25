@@ -544,9 +544,13 @@ TEST_CASE("8-36: wolny serwer nie zatrzymuje polecen, a stara sesja nie zmienia 
                      [&](const QVariantMap& m) { sort = m["sort"].toString(); });
     core.start(QString::fromStdWString(root.wstring()));
     REQUIRE(pump([&] { return phase == QStringLiteral("ready"); }));
-    const auto count = [&](const char* sql) {
+    const auto waiting = [&] {
         auto db = infra::open_client_db(root / "data" / "client.sqlite").value();
-        return db.query_int(sql).value();
+        return db
+            .query_text(
+                "SELECT (SELECT count(*) FROM collections WHERE pending = 1) + (SELECT count(*) FROM series "
+                "WHERE pending = 1) + (SELECT count(*) FROM setting_pending)")
+            .value();
     };
 
     constexpr int kDelay = 400;
@@ -589,14 +593,10 @@ TEST_CASE("8-36: wolny serwer nie zatrzymuje polecen, a stara sesja nie zmienia 
         timed([&] { core.setSeries("gog:100", "own", i % 2 != 0 ? "Druga" : "Trzecia"); });
     }
     CHECK(worst < std::chrono::milliseconds(kDelay));
-    REQUIRE(pump([&] {
-        return count(
-                   "SELECT (SELECT count(*) FROM collections WHERE pending = 1) + (SELECT count(*) FROM "
-                   "series WHERE pending = 1) + (SELECT count(*) FROM setting_pending)") == 0;
-    }));
+    REQUIRE(pump([&] { return waiting() == "0"; }));
     {
         auto db = open_server_db(f);
-        CHECK(db.query_int("SELECT member FROM user_collections WHERE name = 'Wieczor'").value() == 1);
+        CHECK(db.query_text("SELECT member FROM user_collections WHERE name = 'Wieczor'").value() == "1");
         CHECK(db.query_text("SELECT value FROM user_settings WHERE key = 'library.sort'").value() == "old");
         CHECK(db.query_text("SELECT series FROM game_series WHERE user_id > 0")
                   .value()
