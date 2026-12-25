@@ -300,6 +300,32 @@ TEST_CASE("6c-5: zapis gry GOG idzie na serwer i wchodzi na drugim komputerze", 
     CHECK(read_file(second.game() / "save" / "gracz.sav") == "a b|");
     CHECK(read_file(second.game() / "save" / "slot.dat") == "postep");
 
+    // Aktualizacja: zapis zrobiony poza programem trafia do paczki, zanim plik zostanie podmieniony.
+    put(second.game() / "save" / "slot.dat", "poza programem");
+    second.installer.set_before_update(
+        [&](const std::string& package) { return second.launcher.keep_gog_saves(package); });
+    publish(f, {{"bin/game.exe", {probe}}, {"goggame-7.info", {"{}"}}, {"save/slot.dat", {"nowy fabryczny"}}},
+            "2");
+    REQUIRE_OK(second.installer.update("gog:7"));
+    CHECK(read_file(second.game() / "save" / "slot.dat") == "nowy fabryczny");
+    REQUIRE_OK(second.launcher.play("gog:7", "gog:7", there));
+    CHECK(read_file(second.game() / "save" / "slot.dat") == "poza programem");
+
+    // Pliki innego gracza, których nie da się zabrać: gra nie rusza na cudzych zapisach.
+    const fs::path journal = second.root.root / "data" / "zapisy-gog" / "7.json";
+    std::string other = read_file(journal);
+    other.replace(other.find("konto_alice"), 11, "konto_basia");
+    put(journal, other);
+    for (int i = 0; i < 1001; ++i) {
+        put(second.game() / "save" / ("duzo" + std::to_string(i)), "x");
+    }
+    CHECK(second.launcher.play("gog:7", "gog:7", there).error().code == app::ClientErrc::disk);
+    put(journal, std::string(other).replace(other.find("konto_basia"), 11, "konto_alice"));
+    CHECK(second.launcher.play("gog:7", "gog:7", there).has_value());
+    for (int i = 0; i < 1001; ++i) {
+        fs::remove(second.game() / "save" / ("duzo" + std::to_string(i)));
+    }
+
     // Bez reguły gra działa, a gracz dostaje wyjaśnienie.
     std::string said;
     REQUIRE_OK(second.launcher.play("gog:7", "gog:7", there, {}, [&](const std::string& s) { said = s; }));
