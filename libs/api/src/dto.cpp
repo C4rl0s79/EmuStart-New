@@ -705,7 +705,7 @@ std::vector<std::string> read_unique_strings(const json::value& v, const std::st
 LibraryItem read_library_item(const json::value& v, const std::string& ptr) {
     Scope o(v, ptr,
             {"id", "source", "system_id", "title", "sort_title", "year", "cover_sha256", "flags", "genres",
-             "players", "rev"});
+             "players", "developer", "regions", "size", "rev"});
     LibraryItem out;
     out.id = o->str("id", valid_game_key, "id");
     out.source = o->enum_of<GameSource>("source");
@@ -736,6 +736,11 @@ LibraryItem read_library_item(const json::value& v, const std::string& ptr) {
         out.genres = read_unique_strings(*genres, child_pointer(ptr, "genres"), 16, valid_genre);
     }
     out.players = o->small_int_opt("players", 1, 1000);
+    out.developer = o->str_opt("developer", valid_title, "developer");
+    if (const json::value* regions = o->find("regions")) {
+        out.regions = read_unique_strings(*regions, child_pointer(ptr, "regions"), 16, valid_genre);
+    }
+    out.size = o->id_opt("size");
     out.rev = o->id("rev");
     o.done();
     return out;
@@ -1268,6 +1273,15 @@ json::value to_value(const LibraryItem& v) {
     }
     if (v.players) {
         o["players"] = *v.players;
+    }
+    if (v.developer) {
+        o["developer"] = *v.developer;
+    }
+    if (!v.regions.empty()) {
+        o["regions"] = json::array(v.regions.begin(), v.regions.end());
+    }
+    if (v.size) {
+        o["size"] = *v.size;
     }
     return o;
 }

@@ -226,3 +226,25 @@ TEST_CASE("Baza klienta: gry Steam przezywaja migawke serwera i sa zawsze zainst
     CHECK(cache.set_steam({}).value());
     CHECK(cache.count().value() == 0);
 }
+
+TEST_CASE("8-32: dane filtrow w bazie klienta i czas gry", "[fast][client]") {
+    const Dir dir;
+    auto db = open_client_db(dir.path / "client.sqlite").value();
+    LibraryCache cache(db);
+    es::api::LibraryItem g;
+    g.id = "gog:1";
+    g.title = g.sort_title = "a";
+    g.developer = "Konami";
+    g.regions = {"USA", "Japan"};
+    g.size = 5'000'000'000;
+    REQUIRE(cache.upsert(g).has_value());
+    CHECK(cache.find("gog:1").value() == g);
+
+    PlayLog log(db);
+    REQUIRE(log.add("gog:1", 100, 150).has_value());
+    REQUIRE(log.add("gog:1", 200, 210).has_value());
+    REQUIRE(log.add("gog:2", 300, 290).has_value());  // cofnięty zegar
+    const auto played = log.played().value();
+    CHECK(played.at("gog:1") == Played{210, 60});
+    CHECK(played.at("gog:2") == Played{290, 0});
+}

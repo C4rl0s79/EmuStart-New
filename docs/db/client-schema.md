@@ -20,6 +20,7 @@ meta(key TEXT PK, value TEXT) WITHOUT ROWID            -- library_rev, server_id
 library(game_id TEXT PK, source TEXT, system_id TEXT NULL, title, sort_title, year,
         cover_sha256 BLOB, flags INTEGER,              -- bitmaska GameFlag
         genres_json TEXT NULL, players INTEGER NULL,   -- do filtrów (6b-20)
+        developer TEXT NULL, regions_json TEXT NULL, size INTEGER NULL,   -- do filtrów i sortowania (8-32)
         rev INTEGER)                                   IDX(sort_title), IDX(system_id, sort_title)
 releases(game_id TEXT PK, main_id TEXT, title TEXT) WITHOUT ROWID   IDX(main_id)
                                                        -- wydanie dołączone do gry main_id (8-11), kopia /library/releases

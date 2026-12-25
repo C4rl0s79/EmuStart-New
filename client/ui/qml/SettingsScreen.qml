@@ -68,7 +68,8 @@ FocusScope {
             choice("look.series_desktop", "seriesDesktop", "Kafelki serii na pulpicie", seriesLooks, seriesHelp),
             choice("look.series_tv", "seriesTv", "Kafelki serii w telewizorze", seriesLooks, seriesHelp)]},
         {key: "library", label: "Biblioteka", items: [
-            choice("library.show", "show", "Pokazuj gry", [["all", "Wszystkie"], ["installed", "Zainstalowane"], ["missing", "Niezainstalowane"]],
+            choice("library.show", "show", "Pokazuj gry", [["all", "Wszystkie"], ["installed", "Zainstalowane"], ["missing", "Niezainstalowane"],
+                                                    ["played", "Grane"], ["unplayed", "Niegrane"]],
                    "Które gry widać na liście."),
             {key: "systems", label: "Widoczne systemy", opens: true,
              value: (AppState.systems.length - hiddenSystems) + " z " + AppState.systems.length,

@@ -41,6 +41,10 @@ std::vector<es::api::LibraryItem> sample_library() {
                 g.genres = i % 2 == 0 ? std::vector<std::string>{"Platform"}
                                       : std::vector<std::string>{"Action", "Puzzle"};
                 g.players = i <= 5 ? 4 : 1;
+                g.developer = i <= 3 ? "Capcom" : "Konami";  // 8-32
+                g.regions =
+                    i % 2 == 0 ? std::vector<std::string>{"Japan", "USA"} : std::vector<std::string>{"Japan"};
+                g.size = 1000 + i;
                 if (i == 20) {
                     g.flags = {es::api::GameFlag::demo};
                 }

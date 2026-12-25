@@ -110,3 +110,38 @@ TEST_CASE("LibraryStore: niepoprawne dane i nieznane id odrzucone bez wpisu w dz
     REQUIRE(db.execute("INSERT INTO settings(key, value) VALUES('library.min_rev', '17')").has_value());
     CHECK(store.min_rev().value() == 17);
 }
+
+TEST_CASE("8-32: producent, regiony i rozmiar z wydaniami; zmiana trafia do gry z listy", "[fast][library]") {
+    Database db = migrated();
+    LibraryStore store(db);
+    const Game a = store.save_game(game("A")).value();
+    const Game b = store.save_game(game("B")).value();
+    const std::string ids = std::to_string(a.id) + "," + std::to_string(b.id);
+    REQUIRE(db.execute("INSERT INTO systems(id, name) VALUES('t', 'T')").has_value());
+    REQUIRE(
+        db.execute("INSERT INTO game_meta(game_id, developer) SELECT id, 'Konami' FROM games").has_value());
+    REQUIRE(
+        db.execute("INSERT INTO rom_variants(game_id, system_id, regions_json, size) "
+                   "SELECT id, 't', CASE title WHEN 'A' THEN '[\"USA\"]' ELSE '[\"USA\",\"Europe\"]' END, "
+                   "CASE title WHEN 'A' THEN 5 ELSE 9 END FROM games")
+            .has_value());
+    REQUIRE(
+        db.execute("UPDATE games SET main_id = (SELECT id FROM games WHERE title = 'A') WHERE title = 'B'")
+            .has_value());
+    INFO(ids);
+    const auto snap = store.snapshot(0, 10).value();
+    REQUIRE(snap.size() == 1);
+    CHECK(snap[0].developer == "Konami");
+    CHECK(snap[0].regions.size() == 2);
+    CHECK(snap[0].size == 9);
+
+    const auto rev = store.find_game(b.id).value()->rev;
+    REQUIRE(store.touch_game(b.id).has_value());
+    const auto changes = store.changes_since(rev, 10).value();
+    REQUIRE(changes.size() == 1);
+    CHECK(changes[0].id == a.id);
+    CHECK(changes[0].game.has_value());
+
+    REQUIRE(db.execute("UPDATE game_meta SET developer = 'zly' || char(10)").has_value());
+    CHECK_FALSE(store.snapshot(0, 10).value().front().developer.has_value());
+}

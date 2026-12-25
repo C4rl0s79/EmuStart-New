@@ -15,10 +15,10 @@ namespace {
 
 namespace http = boost::beast::http;
 
-constexpr std::array<std::string_view, 11> kShared{
-    "achievements.hardcore", "deck.layout",    "library.hidden",    "library.hidden_series",
-    "library.hide",          "library.show",   "library.sort",      "look.animations",
-    "look.series_desktop",   "look.series_tv", "xenia.full_version"};
+constexpr std::array<std::string_view, 12> kShared{
+    "library.filters",       "achievements.hardcore", "deck.layout",    "library.hidden",
+    "library.hidden_series", "library.hide",          "library.show",   "library.sort",
+    "look.animations",       "look.series_desktop",   "look.series_tv", "xenia.full_version"};
 
 std::unexpected<ClientError> fail(ClientErrc code, std::string message) {
     return std::unexpected(ClientError{code, "ustawienia gracza: " + std::move(message)});

@@ -600,6 +600,7 @@ void ClientCore::publishSettings() {
     m.insert(QStringLiteral("hide"), get("library.hide", "beta,demo,prototype,program,pirate,bad_dump"));
     m.insert(QStringLiteral("hiddenSeries"), get("library.hidden_series", ""));
     m.insert(QStringLiteral("sort"), get("library.sort", "title"));
+    m.insert(QStringLiteral("filters"), get("library.filters", ""));
     m.insert(QStringLiteral("languages"), get(kLanguagesKey, ""));
     m.insert(QStringLiteral("pads"), get("pads.order", ""));
     m.insert(QStringLiteral("hardcore"), get("achievements.hardcore", "0"));
@@ -800,7 +801,7 @@ namespace {
 
 // Poza folderami, które mają własne sprawdzenie. Ta sama reguła dla wyboru gracza i wartości z serwera.
 bool valid_setting(const std::string& k, const std::string& v) {
-    static const std::array<std::pair<const char*, std::array<const char*, 3>>, 12> kAllowed{{
+    static const std::array<std::pair<const char*, std::array<std::string_view, 6>>, 12> kAllowed{{
         {"profile", {"desktop", "tv", "desktop"}},
         {"updates.check_interval", {"daily", "weekly", "daily"}},
         {"updates.apply_policy", {"ask", "auto", "ask"}},
@@ -810,8 +811,8 @@ bool valid_setting(const std::string& k, const std::string& v) {
         {"look.animations", {"0", "1", "0"}},
         {"look.series_desktop", {"picture", "logo", "picture"}},
         {"look.series_tv", {"picture", "logo", "picture"}},
-        {"library.show", {"all", "installed", "missing"}},
-        {"library.sort", {"title", "new", "old"}},
+        {"library.show", {"all", "installed", "missing", "played", "unplayed"}},
+        {"library.sort", {"title", "new", "old", "recent", "time", "size"}},
         {"achievements.hardcore", {"0", "1", "0"}},
         {"deck.enabled", {"0", "1", "0"}},
         {"xenia.full_version", {"0", "1", "0"}},
@@ -819,10 +820,10 @@ bool valid_setting(const std::string& k, const std::string& v) {
     const auto number = [&v] { return QString::fromStdString(v).toDouble(); };
     return k == "library.hidden" || k == "library.hide" ||
            (k == "look.art_size" && v.size() <= 8 && number() >= 0.7 && number() <= 2.2) ||
-           (k == "pads.order" && v.size() <= 64U * 1024U) ||
+           ((k == "pads.order" || k == "library.filters") && v.size() <= 64U * 1024U) ||
            ((k == "library.hidden_series" || k == "deck.layout") && v.size() <= 1024U * 1024U) ||
            std::ranges::any_of(kAllowed, [&](const auto& e) {
-               return k == e.first && std::ranges::find(e.second, v) != e.second.end();
+               return k == e.first && !v.empty() && std::ranges::find(e.second, v) != e.second.end();
            });
 }
 
@@ -1247,6 +1248,15 @@ void ClientCore::publishInstalled() {
         }
     }
     emit installedLoaded(ids);
+    if (db_) {
+        if (const auto played = infra::PlayLog(*db_).played()) {
+            QVariantMap m;
+            for (const auto& [id, p] : *played) {
+                m.insert(qs(id), QVariantList{static_cast<qint64>(p.last), static_cast<qint64>(p.time)});
+            }
+            emit playedLoaded(m);
+        }
+    }
 }
 
 void ClientCore::syncMedia() {

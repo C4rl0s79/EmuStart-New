@@ -189,7 +189,8 @@ GogResult<void> GogLibrary::refresh_game(const std::string& pid, domain::Id game
         m.genres = v.genres;
     }
     m.release_date = v.release_date ? v.release_date : m.release_date;
-    const bool relist = m.genres != meta->value_or(api::GameMeta{}).genres;  // gatunki są na liście klientów
+    const api::GameMeta was = meta->value_or(api::GameMeta{});
+    const bool relist = m.genres != was.genres || m.developer != was.developer;  // są na liście klientów
     if (m != meta->value_or(api::GameMeta{})) {
         if (auto r = store_.save_meta(game_id, m); !r) {
             return std::unexpected(api::ErrorCode::internal);

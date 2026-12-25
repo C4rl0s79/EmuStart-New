@@ -1,8 +1,8 @@
 import QtQuick
 
 // Filtry i sortowanie biblioteki, wspólne dla pulpitu i TV: lista filtrów, A otwiera wartości z liczbą gier, wybór od
-// razu zmienia bibliotekę i wraca do listy. B cofa o poziom. Filtry działają do zamknięcia programu, sortowanie i
-// „Pokazuj” są w ustawieniach.
+// razu zmienia bibliotekę i wraca do listy. B cofa o poziom. Filtry są zapamiętane
+// osobno dla każdej platformy, sortowanie i „Pokazuj” są wspólne.
 MoreMenu {
     id: filter
 
@@ -15,12 +15,17 @@ MoreMenu {
     readonly property var library: AppState.library
     readonly property var facets: [
         {key: "sort", label: "Sortowanie", now: AppState.settings.sort || "title",
-         values: [["title", "Według tytułu"], ["new", "Od najnowszych"], ["old", "Od najstarszych"]]},
+         values: [["title", "Według tytułu"], ["new", "Od najnowszych"], ["old", "Od najstarszych"],
+                  ["recent", "Ostatnio grane"], ["time", "Najdłużej grane"], ["size", "Największe"]]},
         {key: "genre", label: "Gatunek", now: library.genre, any: "Wszystkie"},
         {key: "decade", label: "Dekada", now: library.decade, any: "Wszystkie"},
         {key: "players", label: "Liczba graczy", now: library.players, any: "Dowolna"},
+        {key: "region", label: "Region", now: library.region, any: "Wszystkie"},
+        {key: "developer", label: "Producent", now: library.developer, any: "Wszyscy"},
         {key: "show", label: "Pokazuj gry", now: AppState.settings.show || "all",
-         values: [["all", "Wszystkie"], ["installed", "Zainstalowane"], ["missing", "Niezainstalowane"]]}]
+         values: [["all", "Wszystkie"], ["installed", "Zainstalowane"], ["missing", "Niezainstalowane"],
+                  ["played", "Grane"], ["unplayed", "Niegrane"]]}]
+        .filter(function (f) { return f.values || f.now !== "" || library.facet(f.key).length > 0 })
     readonly property var open: facets.find(function (f) { return f.key === facet }) || null
 
     function valueOf(f) {

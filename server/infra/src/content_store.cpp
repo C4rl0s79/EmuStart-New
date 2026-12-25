@@ -11,6 +11,7 @@
 #include "es/common/path.hpp"
 #include "es/crypto/hex.hpp"
 #include "es/manifest/inflate.hpp"
+#include "es/srv/infra/library_store.hpp"
 #include "es/storage/atomic_file.hpp"
 
 #include <boost/json/parse.hpp>
@@ -427,7 +428,15 @@ ContentResult<void> ContentStore::commit_version(Id version_id, UnixMs now, Unix
         ES_TRY(pkg);
         ES_TRY(pkg->bind_text(1, package_id));
         ES_TRY(pkg->bind_int(2, version_id));
-        return run(pkg);
+        ES_TRY(run(pkg));
+        // Rozmiar gry jest na liście klientów.
+        auto game = db_->prepare(
+            "SELECT game_id FROM packages WHERE id = ?1 AND kind = 'gog_game' AND game_id IS NOT NULL");
+        ES_TRY(game);
+        ES_TRY(game->bind_text(1, package_id));
+        auto found = first_row(game);
+        ES_TRY(found);
+        return *found ? LibraryStore(*db_).touch_game(game->column_int(0)) : DbResult<void>{};
     };
     ES_TRY(apply().transform_error(from_db));
     return tx->commit().transform_error(from_db);

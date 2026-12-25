@@ -515,6 +515,15 @@ TEST_CASE("8-31: skan platformy po przeniesieniu folderu, wspolne pliki i nieczy
     REQUIRE(scan_rom_root(db, 1, t.dir, systems, 2000, {}, {}, "fbneo").has_value());
     CHECK(count(db, "SELECT COUNT(*) FROM root_file_paths WHERE rel_path = 'mame/mslug.zip'") == 1);
 
+    // 8-32: nowa wersja zmienia dane gry na liście klientów, skan bez zmian nie.
+    const auto rev = [&] { return count(db, "SELECT rev FROM games WHERE system_id = 'gba'"); };
+    const auto before = rev();
+    REQUIRE(scan_rom_root(db, 1, t.dir, systems, 2100).has_value());
+    CHECK(rev() == before);
+    t.file("gba/Gra (Japan).gba", "gg");
+    REQUIRE(scan_rom_root(db, 1, t.dir, systems, 2200).has_value());
+    CHECK(rev() > before);
+
     // Folder zniknął: skan platformy zapomina wersję i ścieżkę.
     fs::rename(t.dir / "gba", t.dir / "schowek");
     REQUIRE(scan_rom_root(db, 1, t.dir, systems, 3000, {}, {}, "gba").has_value());

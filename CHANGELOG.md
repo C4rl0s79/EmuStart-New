@@ -5,6 +5,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-32 — sortowanie i filtry biblioteki
+
+- Sortowanie: dochodzą „Ostatnio grane”, „Najdłużej grane” i „Największe”. Gry bez tych danych stoją na końcu, według tytułu.
+- Filtry: dochodzą region i producent, a w „Pokazuj gry” także „Grane” i „Niegrane”. Przy każdej wartości stoi liczba gier. Producenci są od największej liczby gier, reszta według nazwy.
+- Filtry są pamiętane osobno dla każdej platformy i każdego gracza, także po zamknięciu programu. Sortowanie i „Pokazuj gry” zostają wspólne dla całej biblioteki, jak dotąd.
+- Serwer dosyła w bibliotece region, producenta i rozmiar gry. Dane już ma, niczego nie pobiera. Zmiana danych gry podnosi jej numer zmiany, więc klient dostaje tylko różnice.
+- Rozmiar gry z ROM-em to największa z jej wersji. Czas gry i data ostatniej gry pochodzą z gier uruchomionych na tym komputerze.
+- Zakres systemowy: jedna lista gier (`LibraryModel`) dla pulpitu, TV, serii, kolekcji i Decka oraz jedno menu filtrów `LibraryFilter.qml`; wszystkie platformy, GOG i Steam.
+- Poprzednie wersje: `options.js` starego EmuStartu. Przeniesione: region, producent, grane i niegrane, sortowanie według ostatniej gry, czasu i rozmiaru, pamięć osobno dla platformy, liczby przy wartościach. Pominięte: „tylko przypięte”, bo są ulubione i kolekcje.
+- U innych użytkowników: filtr bez żadnej wartości na danej platformie nie jest pokazywany, więc biblioteka bez opisów nie ma pustych list.
+- Nie wchodzi: czas gry z innych komputerów gracza, rozmiar instalatorów GOG, których serwer jeszcze nie pobrał.
+
 ### Plan: 8-31 — ustawienia platformy
 
 Zgłoszenie użytkownika 2026-12-25: emulator całej platformy dało się zmienić tylko ze strony gry, a strona gry ma zmieniać wyłącznie tę grę.

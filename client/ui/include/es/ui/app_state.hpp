@@ -115,6 +115,7 @@ public:
     [[nodiscard]] bool autostart() const;
     void setAutostart(bool on);
     Q_INVOKABLE void setInstalled(const QStringList& ids);
+    Q_INVOKABLE void setPlayed(const QVariantMap& played);
     [[nodiscard]] ArtBrowser* art() noexcept { return &art_; }
     [[nodiscard]] ArtMotion* motion() noexcept { return &motion_; }
     [[nodiscard]] bool tv() const noexcept { return tv_; }

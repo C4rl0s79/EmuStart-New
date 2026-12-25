@@ -120,6 +120,39 @@ QString genre_label(const QString& key) {
     return it != kGenres.end() ? QString::fromUtf8(it->label) : key.left(1).toUpper() + key.mid(1);
 }
 
+// Nazwy regionów No-Intro po polsku; pozostałe („USA”, „Hong Kong”…) brzmią tak samo.
+QString region_label(const QString& key) {
+    static const QHash<QString, QString> kNames{
+        {QStringLiteral("Europe"), QStringLiteral("Europa")},
+        {QStringLiteral("Japan"), QStringLiteral("Japonia")},
+        {QStringLiteral("World"), QStringLiteral("Cały świat")},
+        {QStringLiteral("Taiwan"), QStringLiteral("Tajwan")},
+        {QStringLiteral("Germany"), QStringLiteral("Niemcy")},
+        {QStringLiteral("Asia"), QStringLiteral("Azja")},
+        {QStringLiteral("Brazil"), QStringLiteral("Brazylia")},
+        {QStringLiteral("France"), QStringLiteral("Francja")},
+        {QStringLiteral("China"), QStringLiteral("Chiny")},
+        {QStringLiteral("Spain"), QStringLiteral("Hiszpania")},
+        {QStringLiteral("Canada"), QStringLiteral("Kanada")},
+        {QStringLiteral("Italy"), QStringLiteral("Włochy")},
+        {QStringLiteral("Russia"), QStringLiteral("Rosja")},
+        {QStringLiteral("Netherlands"), QStringLiteral("Holandia")},
+        {QStringLiteral("Sweden"), QStringLiteral("Szwecja")},
+        {QStringLiteral("UK"), QStringLiteral("Wielka Brytania")},
+        {QStringLiteral("Argentina"), QStringLiteral("Argentyna")},
+        {QStringLiteral("Denmark"), QStringLiteral("Dania")},
+        {QStringLiteral("India"), QStringLiteral("Indie")},
+        {QStringLiteral("Finland"), QStringLiteral("Finlandia")},
+        {QStringLiteral("Portugal"), QStringLiteral("Portugalia")},
+        {QStringLiteral("Switzerland"), QStringLiteral("Szwajcaria")},
+        {QStringLiteral("Greece"), QStringLiteral("Grecja")},
+        {QStringLiteral("Belgium"), QStringLiteral("Belgia")},
+        {QStringLiteral("Mexico"), QStringLiteral("Meksyk")},
+        {QStringLiteral("New Zealand"), QStringLiteral("Nowa Zelandia")},
+        {QStringLiteral("Hungary"), QStringLiteral("Węgry")}};
+    return kNames.value(key, key);
+}
+
 QString decade_key(const api::LibraryItem& g) {
     return g.year ? QString::number(*g.year / 10 * 10) : QString();
 }
@@ -438,7 +471,9 @@ bool LibraryModel::passes(std::size_t i, const QString& skip) const {
     const api::LibraryItem& g = items_[i];
     if (hidden_.contains(item_key(g)) || has_flag(g, hidden_flags_) ||
         (show_ == QStringLiteral("installed") && !installed_.contains(qs(g.id))) ||
-        (show_ == QStringLiteral("missing") && installed_.contains(qs(g.id)))) {
+        (show_ == QStringLiteral("missing") && installed_.contains(qs(g.id))) ||
+        (show_ == QStringLiteral("played") && !played_.contains(qs(g.id))) ||
+        (show_ == QStringLiteral("unplayed") && played_.contains(qs(g.id)))) {
         return false;
     }
     if (!only_.isEmpty() && !only_.contains(qs(g.id))) {
@@ -460,6 +495,14 @@ bool LibraryModel::passes(std::size_t i, const QString& skip) const {
     }
     if (!players_.isEmpty() && skip != QStringLiteral("players") &&
         g.players.value_or(0) < players_.toInt()) {
+        return false;
+    }
+    if (!region_.isEmpty() && skip != QStringLiteral("region") &&
+        std::ranges::find(g.regions, region_.toStdString()) == g.regions.end()) {
+        return false;
+    }
+    if (!developer_.isEmpty() && skip != QStringLiteral("developer") &&
+        g.developer.value_or(std::string()) != developer_.toStdString()) {
         return false;
     }
     const QString needle = skip == QStringLiteral("search") ? QString() : search_.trimmed();
@@ -598,6 +641,15 @@ void LibraryModel::sortVisible(std::vector<int>& rows) const {
             const auto& year = items_[static_cast<std::size_t>(i)].year;
             return !year ? 10'000 : newest ? -*year : *year;
         });
+        return;
+    }
+    // Największa wartość pierwsza, bez wartości na końcu; przy równych zostaje kolejność tytułów.
+    if (const bool recent = sort_ == QStringLiteral("recent"); recent || sort_ == QStringLiteral("time")) {
+        std::ranges::stable_sort(rows, std::ranges::greater{},
+                                 [&](int i) { return played(i, recent ? 0 : 1); });
+    } else if (sort_ == QStringLiteral("size")) {
+        std::ranges::stable_sort(rows, std::ranges::greater{},
+                                 [&](int i) { return items_[static_cast<std::size_t>(i)].size.value_or(0); });
     }
 }
 
@@ -700,21 +752,80 @@ QVariant LibraryModel::tileData(const GroupTree::Tile& tile, int role) const {
     }
 }
 
+std::array<std::pair<QString, QString*>, 5> LibraryModel::facets() {
+    return {{{QStringLiteral("genre"), &genre_},
+             {QStringLiteral("decade"), &decade_},
+             {QStringLiteral("players"), &players_},
+             {QStringLiteral("region"), &region_},
+             {QStringLiteral("developer"), &developer_}}};
+}
+
+void LibraryModel::loadFacets() {
+    const QJsonObject view = saved_.value(filter_).toObject();
+    for (const auto& [name, field] : facets()) {
+        *field = view.value(name).toString();
+    }
+}
+
+void LibraryModel::keepFacets() {
+    QJsonObject view;
+    for (const auto& [name, field] : facets()) {
+        if (!field->isEmpty()) {
+            view.insert(name, *field);
+        }
+    }
+    if (view.isEmpty()) {
+        saved_.remove(filter_);
+    } else {
+        saved_.insert(filter_, view);
+    }
+    rebuild();
+    emit filtersChanged();
+    emit filtersEdited(saved_.isEmpty()
+                           ? QString()
+                           : QString::fromUtf8(QJsonDocument(saved_).toJson(QJsonDocument::Compact)));
+}
+
+void LibraryModel::setFilters(const QString& json) {
+    const QJsonObject all = QJsonDocument::fromJson(json.toUtf8()).object();
+    if (all != saved_) {
+        const bool here = all.value(filter_) != saved_.value(filter_);
+        saved_ = all;
+        if (here) {
+            loadFacets();
+            rebuild();
+            emit filtersChanged();
+        }
+    }
+}
+
 void LibraryModel::setFacet(QString& field, const QString& value) {
     if (field != value) {
         field = value;
-        rebuild();
-        emit filtersChanged();
+        keepFacets();
     }
 }
 
 void LibraryModel::clearFilters() {
     if (activeFilters() > 0) {
-        genre_.clear();
-        decade_.clear();
-        players_.clear();
-        rebuild();
-        emit filtersChanged();
+        for (const auto& [name, field] : facets()) {
+            field->clear();
+        }
+        keepFacets();
+    }
+}
+
+qint64 LibraryModel::played(int item, int what) const {
+    return played_.value(qs(items_[static_cast<std::size_t>(item)].id)).toList().value(what).toLongLong();
+}
+
+void LibraryModel::setPlayed(QVariantMap played) {
+    if (played != played_) {
+        played_ = std::move(played);
+        if (sort_ == QStringLiteral("recent") || sort_ == QStringLiteral("time") ||
+            show_ == QStringLiteral("played") || show_ == QStringLiteral("unplayed")) {
+            rebuild(true);
+        }
     }
 }
 
@@ -733,9 +844,11 @@ void LibraryModel::setSort(const QString& sort) {
 }
 
 QString LibraryModel::facetLabel(const QString& name, const QString& key) const {
-    return name == QStringLiteral("genre")    ? genre_label(key)
-           : name == QStringLiteral("decade") ? key + QStringLiteral("–") + QString::number(key.toInt() + 9)
-                                              : key + QStringLiteral(" i więcej");
+    return name == QStringLiteral("genre")     ? genre_label(key)
+           : name == QStringLiteral("decade")  ? key + QStringLiteral("–") + QString::number(key.toInt() + 9)
+           : name == QStringLiteral("players") ? key + QStringLiteral(" i więcej")
+           : name == QStringLiteral("region")  ? region_label(key)
+                                               : key;
 }
 
 QVariantList LibraryModel::facet(const QString& name) const {
@@ -752,6 +865,14 @@ QVariantList LibraryModel::facet(const QString& name) const {
             if (const QString d = decade_key(items_[i]); !d.isEmpty()) {
                 ++counts[d];
             }
+        } else if (name == QStringLiteral("region")) {
+            for (const std::string& r : items_[i].regions) {
+                ++counts[qs(r)];
+            }
+        } else if (name == QStringLiteral("developer")) {
+            if (items_[i].developer) {
+                ++counts[qs(*items_[i].developer)];
+            }
         } else {
             for (const int n : {2, 3, 4}) {
                 if (items_[i].players.value_or(0) >= n) {
@@ -767,10 +888,13 @@ QVariantList LibraryModel::facet(const QString& name) const {
                         {QStringLiteral("label"), facetLabel(name, key)},
                         {QStringLiteral("games"), n}});
     }
-    if (name == QStringLiteral("genre")) {
-        std::ranges::sort(rows, [](const QVariantMap& a, const QVariantMap& b) {
-            return QString::localeAwareCompare(a.value(QStringLiteral("label")).toString(),
-                                               b.value(QStringLiteral("label")).toString()) < 0;
+    const auto text = [](const QVariantMap& m) { return m.value(QStringLiteral("label")).toString(); };
+    const auto games = [](const QVariantMap& m) { return m.value(QStringLiteral("games")).toInt(); };
+    if (name == QStringLiteral("developer")) {  // tysiące nazw: najpierw ci, od których jest najwięcej gier
+        std::ranges::stable_sort(rows, std::ranges::greater{}, games);
+    } else if (name == QStringLiteral("genre") || name == QStringLiteral("region")) {
+        std::ranges::sort(rows, [&](const QVariantMap& a, const QVariantMap& b) {
+            return QString::localeAwareCompare(text(a), text(b)) < 0;
         });
     }
     return {rows.begin(), rows.end()};
@@ -846,8 +970,13 @@ void LibraryModel::setFilter(const QString& filter) {
     filter_ = filter;
     const bool inside = !stack_.empty();
     stack_.clear();
+    const int before = activeFilters();
+    loadFacets();
     emit filterChanged();
     rebuild();
+    if (before > 0 || activeFilters() > 0) {
+        emit filtersChanged();
+    }
     if (inside) {
         emit crumbsChanged();
     }

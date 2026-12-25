@@ -25,15 +25,24 @@ constexpr std::string_view kEntityGame = "game";
 #define ES_GAME_KEY                                                                                  \
     "(SELECT g.source || ':' || e.ext_id FROM game_ext_ids e WHERE e.game_id = g.id AND e.source = " \
     "g.source)"
-// Gatunki i liczba graczy do filtrów listy; stoją zaraz po kluczu gry.
-#define ES_GAME_FACETS                                                 \
-    ", (SELECT m.genres_json FROM game_meta m WHERE m.game_id = g.id)" \
-    ", (SELECT m.players FROM game_meta m WHERE m.game_id = g.id)"
+// Dane do filtrów i sortowania listy, z wydaniami dołączonymi do gry; stoją zaraz po kluczu gry.
+#define ES_GAME_FACETS                                                                                  \
+    ", (SELECT m.genres_json FROM game_meta m WHERE m.game_id = g.id)"                                  \
+    ", (SELECT m.players FROM game_meta m WHERE m.game_id = g.id)"                                      \
+    ", (SELECT m.developer FROM game_meta m WHERE m.game_id = g.id)"                                    \
+    ", (SELECT json_group_array(DISTINCT r.value) FROM rom_variants v, json_each(v.regions_json) r "    \
+    "WHERE v.game_id IN (SELECT x.id FROM games x WHERE x.id = g.id OR x.main_id = g.id))"              \
+    ", COALESCE((SELECT MAX(v.size) FROM rom_variants v "                                               \
+    "WHERE v.game_id IN (SELECT x.id FROM games x WHERE x.id = g.id OR x.main_id = g.id)), "            \
+    "(SELECT SUM(m.size) FROM packages p JOIN package_versions pv ON pv.package_id = p.id AND "         \
+    "pv.state = 'current' JOIN version_units u ON u.version_id = pv.id JOIN manifests m ON m.sha256 = " \
+    "u.manifest_sha256 WHERE p.game_id = g.id AND p.kind = 'gog_game'))"
 constexpr std::string_view kOpUpsert = "upsert";
 constexpr std::string_view kOpDelete = "delete";
 
 // Kolumny gry w stałej kolejności (od `first`): id, source, system_id, title, sort_title, year, flags,
-// cover_sha256, rev, deleted, klucz gry (`ES_GAME_KEY`), gatunki, gracze.
+// cover_sha256, rev, deleted, klucz gry (`ES_GAME_KEY`), gatunki, gracze, producent,
+// regiony, rozmiar.
 Game read_game(const Statement& s, int first) {
     Game g;
     g.id = s.column_int(first);
@@ -63,6 +72,19 @@ Game read_game(const Statement& s, int first) {
     }
     if (const auto players = opt_int(s, first + 12)) {
         g.players = static_cast<int>(*players);
+    }
+    // Opis z zewnątrz: tekst, którego klient by nie przyjął, nie może zatrzymać całej strony biblioteki.
+    if (std::string dev = s.column_text(first + 13);
+        !dev.empty() && dev.size() <= 256 &&
+        std::ranges::none_of(dev, [](unsigned char c) { return c < 0x20U || c == 0x7FU; })) {
+        g.developer = std::move(dev);
+    }
+    if (!s.column_is_null(first + 14)) {
+        g.regions = detail::parse_genres(s.column_text(first + 14)).value_or(std::vector<std::string>{});
+        g.regions.resize(std::min<std::size_t>(g.regions.size(), 16));
+    }
+    if (const auto size = opt_int(s, first + 15); size && *size > 0) {
+        g.size = *size;
     }
     return g;
 }
@@ -191,6 +213,25 @@ DbResult<bool> LibraryStore::delete_game(Id id) {
 DbResult<void> LibraryStore::log_game(Id id, bool deleted) {
     ES_TRY(log_change(*db_, id, deleted ? kOpDelete : kOpUpsert));
     return {};
+}
+
+DbResult<void> LibraryStore::touch_game(Id id) {
+    auto s = db_->prepare(
+        "SELECT id FROM games WHERE deleted = 0 AND main_id IS NULL AND "
+        "id = (SELECT COALESCE(main_id, id) FROM games WHERE id = ?1)");
+    if (s) {
+        ES_TRY(s->bind_int(1, id));
+    }
+    auto row = first_row(s);
+    if (!row) {
+        return std::unexpected(row.error());
+    }
+    if (!*row) {
+        return {};
+    }
+    const Id shown = s->column_int(0);
+    ES_TRY(s->reset());
+    return log_game(shown, false);
 }
 
 DbResult<std::optional<Game>> LibraryStore::find_game(Id id) {
