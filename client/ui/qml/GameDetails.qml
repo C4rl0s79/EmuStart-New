@@ -364,14 +364,14 @@ FocusScope {
                 id: logo
                 objectName: "detailsLogo"
                 width: Math.min(parent.width, 620 * page.u)
-                height: 150 * page.u
+                height: status === Image.Ready ? Math.min(150 * page.u, width * implicitHeight / implicitWidth) : 150 * page.u
                 source: page.game && page.game.logo ? page.game.logo : ""
                 visible: source.toString() !== "" && status !== Image.Error
                 fillMode: Image.PreserveAspectFit
                 horizontalAlignment: Image.AlignLeft
                 verticalAlignment: Image.AlignTop
                 asynchronous: true
-                sourceSize.height: Math.ceil(height)
+                sourceSize.height: Math.ceil(150 * page.u)
             }
             Text {
                 objectName: "detailsTitle"
@@ -461,6 +461,8 @@ FocusScope {
                 visible: page.jobActive || (AppState.tv && AppState.jobActive) || AppState.jobMessage.length > 0
                 size: page.bodySize
             }
+            // Opis zaczyna się w dolnej połowie: nad nim widać tło, a tekst nie leży na jasnym obrazie.
+            Item { width: 1; height: Math.max(0, infoColumn.height * 0.52 - y - infoColumn.spacing) }
             // Cały opis w wolnym miejscu; dłuższy przewija się strzałkami / padem góra-dół i kółkiem myszy.
             Flickable {
                 id: descFlick

@@ -968,7 +968,7 @@ TestCase {
         var facts = findChild(page, "facts")
         var top = function (item) { return item.mapToItem(page, 0, 0).y }
         verify(title.visible)
-        compare(title.font.pixelSize, 30)
+        tryCompare(title.font, "pixelSize", 30)  // po zmianie rozmiaru okna
         verify(top(title) <= 24 && top(facts) <= 24)
         page.view = {gameId: page.game.gameId, package: "rom:7", state: "installed", emulated: true, emulator: "RetroArch (PUAE)",
                      version: "(Europe) (Disk 1)", versions: [{key: "7", label: "(Europe) (Disk 1)"}, {key: "8", label: "(USA)"}],
@@ -981,7 +981,7 @@ TestCase {
         wait(50)
         for (const b of page.buttons())
             verify(!b.visible || b.mapToItem(page, b.width, 0).x <= facts.mapToItem(page, 0, 0).x, b.objectName)
-        verify(findChild(page, "descriptionArea").height > page.height * 0.4)
+        verify(findChild(page, "descriptionArea").height > page.height * 0.35)
         if (Samples.shotDir() !== "") { wait(500); grabImage(win.contentItem).save(Samples.shotDir() + "/tv_strona_gry.png") }
     }
 
