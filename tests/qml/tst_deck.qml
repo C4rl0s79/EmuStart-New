@@ -240,7 +240,7 @@ TestCase {
         compare(keys(), "")
         tryVerify(function () { return findChild(window("deckStrip").contentItem, "deckStatusText").text.indexOf("ukryte") > 0 })
         deck.run("reset")
-        compare(keys(), "sys:snes=1 sys:psx=1")
+        compare(keys(), "sys:psx=1 sys:snes=1")  // własna kolejność znika
     }
 
     function find(items, label) {
