@@ -23,11 +23,13 @@ Window {
         {key: "devices", label: "Urządzenia"}, {key: "jobs", label: "Zadania"}, {key: "settings", label: "Ustawienia"},
         {key: "roots", label: "Biblioteka"}, {key: "gog", label: "GOG"}, {key: "goggames", label: "Gry GOG"},
         {key: "gogextras", label: "Extras GOG"}, {key: "updates", label: "Aktualizacje"},
+        {key: "platforms", label: "Platformy"},
         {key: "emulators", label: "Emulatory"}, {key: "bios", label: "BIOS-y"},
         {key: "backup", label: "Kopie"}]
     property var confirmRoot: -1  // USUŃ korzeń: drugie naciśnięcie potwierdza
     property string confirmGame: ""  // USUŃ Z MAGAZYNU grę GOG: drugie naciśnięcie potwierdza
     property real confirmEmulator: 0  // WYCOFAJ wydanie emulatora: drugie naciśnięcie potwierdza
+    property string platformId: ""  // platforma, której domyślny emulator się wybiera
     property bool showAllJobs: false
     property bool confirmCancelQueue: false
     property bool confirmServerRestart: false
@@ -253,6 +255,43 @@ Window {
                 text: row ? row.title + " " + row.version + " — " + row.note : ""
                 color: Theme.text; font.family: Theme.bodyFont; font.pixelSize: 15
                 textFormat: Text.PlainText
+            }
+        }
+
+        // Platformy (8-31): wybór domyślnego emulatora dla wiersza, na którym naciśnięto EMULATOR.
+        Column {
+            id: platformsBar
+            objectName: "platformsBar"
+            readonly property var row: AdminState.platforms.find(function (p) { return p.id === root.platformId })
+            visible: root.sections[root.section].key === "platforms"
+            anchors.top: heading.bottom
+            anchors.topMargin: 16
+            width: parent.width
+            height: visible ? implicitHeight : 0
+            spacing: 10
+            Text {
+                objectName: "platformNote"
+                width: parent.width
+                wrapMode: Text.Wrap
+                text: platformsBar.row ? platformsBar.row.title + ": wybierz domyślny emulator. Gracz z własnym wyborem zostaje przy swoim."
+                                       : "Domyślny emulator platformy i skan samych jej ROM-ów. Emulator, którego serwer jeszcze nie ma, pobierze się sam."
+                color: Theme.text; font.family: Theme.bodyFont; font.pixelSize: 15
+                textFormat: Text.PlainText
+            }
+            Flow {
+                visible: platformsBar.row !== undefined
+                width: parent.width
+                spacing: 8
+                Repeater {
+                    model: platformsBar.row ? [{key: "", label: "Kolejność z katalogu"}].concat(platformsBar.row.options) : []
+                    ActionButton {
+                        required property var modelData
+                        objectName: "platformOption"
+                        text: modelData.label; size: 13
+                        primary: modelData.key === platformsBar.row.choice
+                        onActivated: { AdminState.setPlatformEmulator(root.platformId, modelData.key); root.platformId = "" }
+                    }
+                }
             }
         }
 
@@ -623,6 +662,7 @@ Window {
                 anchors.top: (modelData.key === "users" ? newUser : modelData.key === "codes" ? newCode
                               : modelData.key === "web" ? webPanel : modelData.key === "roots" ? newRoot : modelData.key === "goggames" ? gameSearch
                               : modelData.key === "gogextras" ? extrasFilter
+                              : modelData.key === "platforms" ? platformsBar
                               : modelData.key === "emulators" ? emulatorsBar
                               : modelData.key === "bios" ? biosBar
                               : modelData.key === "backup" ? backupPanel
@@ -659,6 +699,8 @@ Window {
                     gogextras: [{key: "game", label: "Gra", width: 260}, {key: "name", label: "Extras", width: 380},
                                 {key: "size", label: "Rozmiar", width: 90, sortBy: "bytes"},
                                 {key: "stateText", label: "Stan", width: 220}],
+                    platforms: [{key: "title", label: "Platforma", width: 320}, {key: "emulatorText", label: "Emulator", width: 300},
+                                {key: "sourceText", label: "Skąd", width: 130}],
                     emulators: [{key: "title", label: "Nazwa", width: 210}, {key: "kind", label: "Rodzaj", width: 90},
                                 {key: "version", label: "Wersja", width: 170},
                                 {key: "size", label: "Rozmiar", width: 90, sortBy: "sizeRaw"},
@@ -675,6 +717,7 @@ Window {
                            : modelData.key === "gogextras" ? "Brak extras. Pojawią się po pobraniu gier GOG (z wybranym folderem extras)."
                            : modelData.key === "goggames" ? (root.gameQuery.trim() !== "" ? "Brak gier o takim tytule."
                                                              : "Brak gier GOG. Zaloguj konto i użyj SPRAWDŹ AKTUALIZACJE w sekcji Aktualizacje.")
+                           : modelData.key === "platforms" ? "Brak platform. Pojawią się po znalezieniu pierwszych ROM-ów."
                            : modelData.key === "emulators" ? "Brak emulatorów. Pojawią się, gdy w bibliotece będą gry na konsole."
                            : modelData.key === "bios" ? "Lista pojawi się, gdy serwer pobierze RetroArcha."
                            : "Brak pozycji."
@@ -748,6 +791,9 @@ Window {
             if (row.decision !== "exclude_admin")
                 x.push({label: "POMIŃ", primary: false, run: function () { AdminState.gogExtraDecision(row.productId, row.extraId, false) }})
             return x
+        case "platforms":
+            return [{label: "SKANUJ ROM-Y", primary: true, run: function () { AdminState.scanPlatform(row.id) }},
+                    {label: "EMULATOR", primary: false, run: function () { root.platformId = root.platformId === row.id ? "" : row.id }}]
         case "emulators":
             var e = []
             if (row.pendingId > 0) {

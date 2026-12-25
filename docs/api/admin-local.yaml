@@ -1337,6 +1337,25 @@ paths:
         '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
         '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
 
+  /admin/systems/{system_id}/scan:
+    post:
+      operationId: adminScanSystem
+      tags: [admin-emulation]
+      summary: Skan ROM-ów jednej platformy we wszystkich folderach biblioteki
+      description: Kolejkuje rom_index z celem `system:<id>`. Wpis w audit_log.
+      x-es-requires: {auth: local}
+      x-es-errors: [unauthorized, forbidden, not_found, limit_exceeded, rate_limited]
+      parameters:
+        - $ref: 'openapi.yaml#/components/parameters/SystemIdPath'
+      responses:
+        '204': {description: Zadanie w kolejce.}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '413': {$ref: 'openapi.yaml#/components/responses/PayloadTooLarge'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
   /admin/emulators:
     get:
       operationId: adminListEmulators

@@ -881,6 +881,9 @@ struct Server::Impl {
     // zamknięcie serwera czeka najwyżej na jeden skan.
     app::JobStep rom_index_step(app::JobContext& c) {
         const std::string& target = c.job().target;
+        const std::string only = target.starts_with(emu::kSystemScanTarget)
+                                     ? target.substr(emu::kSystemScanTarget.size())
+                                     : std::string();
         std::vector<std::pair<std::int64_t, std::string>> roots;
         {
             auto st = db.prepare("SELECT id, path FROM library_roots WHERE kind = 'roms' ORDER BY id");
@@ -892,7 +895,7 @@ struct Server::Impl {
                 if (!row || !*row) {
                     break;
                 }
-                if (target.empty() || target == std::to_string(st->column_int(0))) {
+                if (target.empty() || !only.empty() || target == std::to_string(st->column_int(0))) {
                     roots.emplace_back(st->column_int(0), st->column_text(1));
                 }
             }
@@ -924,7 +927,7 @@ struct Server::Impl {
                 app::DbLock::relocked(
                     [&] { std::ignore = c.set_progress(static_cast<std::int64_t>(seen), 0, "scan"); });
             },
-            [](const std::function<void()>& fn) { app::DbLock::unlocked(fn); });
+            [](const std::function<void()>& fn) { app::DbLock::unlocked(fn); }, only);
         if (!res) {
             return {app::JobOutcome::fatal, res.error()};
         }

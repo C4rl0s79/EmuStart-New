@@ -124,7 +124,7 @@ public:
         emit connected();
         for (const char* s :
              {"requests", "users", "codes", "web", "devices", "jobs", "settings", "secrets", "gog", "roots",
-              "goggames", "gogextras", "emulators", "bios", "backup", "update"}) {
+              "goggames", "gogextras", "platforms", "emulators", "bios", "backup", "update"}) {
             if (!client_) {
                 break;  // połączenie zerwane w trakcie ładowania — bez rekurencji connectTo -> refresh
             }
@@ -329,6 +329,33 @@ public:
                                 {"decision", qs(std::string(api::to_string(x.decision)))},
                                 {"pending", pending},
                                 {"stateText", state}});
+            }
+        } else if (section == QStringLiteral("platforms")) {
+            auto r = client_->platforms();
+            if (!report(r))
+                return;
+            const auto key = [](const api::EmulatorChoice& c) {
+                return qs(c.emulator + "|" + c.core.value_or("") + "|" +
+                          std::string(api::to_string(c.channel)));
+            };
+            for (const api::SystemEmulators& x : r->items) {
+                QVariantList options;
+                QString standard;
+                QString chosen;
+                for (const api::EmulatorOption& o : x.options) {
+                    options << QVariantMap{{"key", key(o.choice)}, {"label", qs(o.display)}};
+                    if (o.is_default)
+                        standard = qs(o.display);
+                    if (x.choice == o.choice)
+                        chosen = qs(o.display);
+                }
+                out.push_back(QVariantMap{{"id", qs(x.system_id)},
+                                          {"title", qs(x.title)},
+                                          {"options", options},
+                                          {"choice", x.choice ? key(*x.choice) : QString()},
+                                          {"emulatorText", chosen.isEmpty() ? standard : chosen},
+                                          {"sourceText", chosen.isEmpty() ? QStringLiteral("z katalogu")
+                                                                          : QStringLiteral("Twój wybór")}});
             }
         } else if (section == QStringLiteral("emulators")) {
             auto r = client_->emulators();
@@ -739,10 +766,10 @@ QStringList AdminState::sectionsFor(const QString& kind) {
     static const QStringList kLibrary{"gog_ingest",  "rom_index",      "dat_load",
                                       "media_fetch", "launchbox_sync", "description_resolve"};
     if (kLibrary.contains(kind)) {
-        out << QStringLiteral("roots");
+        out << QStringLiteral("roots") << QStringLiteral("platforms");
     }
     if (kind.startsWith(QStringLiteral("emu_"))) {
-        out << QStringLiteral("emulators") << QStringLiteral("bios");
+        out << QStringLiteral("emulators") << QStringLiteral("platforms") << QStringLiteral("bios");
     }
     if (kind == QStringLiteral("client_release_check")) {
         out << QStringLiteral("update");
@@ -1160,6 +1187,9 @@ void AdminState::applySection(const QString& name, const QVariantList& items) {
     } else if (name == QStringLiteral("gogextras")) {
         gogextras_ = items;
         emit gogextrasChanged();
+    } else if (name == QStringLiteral("platforms")) {
+        platforms_ = items;
+        emit platformsChanged();
     } else if (name == QStringLiteral("emulators")) {
         emulators_ = items;
         emit emulatorsChanged();
@@ -1445,6 +1475,26 @@ void AdminState::emulatorAction(const QString& id, qint64 releaseId, const QStri
 void AdminState::updateCore(const QString& core) {
     post([c = core_, n = utf8(core)] { c->act(c->client_->update_core(n), {"jobs"}); },
          QStringLiteral("updateCore:") + core);
+}
+
+void AdminState::setPlatformEmulator(const QString& id, const QString& key) {
+    std::optional<api::EmulatorChoice> choice;
+    if (const QStringList p = key.split(u'|'); p.size() == 3) {
+        const auto channel = api::parse<api::ReleaseChannel>(utf8(p[2]));
+        if (!channel) {
+            return;
+        }
+        choice = api::EmulatorChoice{
+            utf8(p[0]), p[1].isEmpty() ? std::nullopt : std::optional<std::string>(utf8(p[1])), *channel};
+    }
+    post([c = core_, i = utf8(id),
+          choice] { c->act(c->client_->set_platform_emulator(i, choice), {"platforms", "jobs"}); },
+         QStringLiteral("setPlatformEmulator:%1:%2").arg(id, key));
+}
+
+void AdminState::scanPlatform(const QString& id) {
+    post([c = core_, i = utf8(id)] { c->act(c->client_->scan_platform(i), {"jobs"}); },
+         QStringLiteral("scanPlatform:") + id);
 }
 
 void AdminState::setBiosFolder(const QString& path) {

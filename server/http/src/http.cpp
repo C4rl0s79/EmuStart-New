@@ -1840,6 +1840,12 @@ Response AdminDispatcher::handle(const Request& req, std::string_view actor) {
         return reply(emulators_->systems(),
                      [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });
     }
+    if (emulators_ != nullptr && is(bhttp::verb::post, {"systems", "*", "scan"})) {
+        if (auto bad = body_ok(0)) {
+            return std::move(*bad);
+        }
+        return reply_void(emulators_->scan(seg[1], actor));
+    }
     if (emulators_ != nullptr && is(bhttp::verb::put, {"systems", "*", "emulator"})) {
         if (auto bad = body_ok(1024)) {
             return std::move(*bad);

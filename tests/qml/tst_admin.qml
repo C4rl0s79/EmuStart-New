@@ -484,6 +484,30 @@ TestCase {
         AdminState.setSection("goggames", [])
     }
 
+    function test_platforms_section() {
+        AdminState.setSection("platforms", [
+            {id: "ps2", title: "PlayStation 2", emulatorText: "PCSX2", sourceText: "z katalogu", choice: "",
+             options: [{key: "pcsx2||stable", label: "PCSX2"}, {key: "retroarch|pcsx2|nightly", label: "RetroArch: LRPS2"}]},
+            {id: "xbox360", title: "Xbox 360", emulatorText: "Xenia", sourceText: "z katalogu", choice: "",
+             options: [{key: "xenia||stable", label: "Xenia"}]}])
+        win.section = win.sections.findIndex(function (s) { return s.key === "platforms" })
+        var table = findChild(win.contentItem, "table_platforms")
+        compare(table.rows.length, 2)
+        var a = win.actionsFor("platforms", table.rows[1])
+        compare(a.map(function (x) { return x.label }), ["SKANUJ ROM-Y", "EMULATOR"])
+        a[0].run()
+        compare(AdminState.lastAction, "scanPlatform:xbox360")
+        win.actionsFor("platforms", table.rows[0])[1].run()
+        verify(findChild(win.contentItem, "platformNote").text.indexOf("PlayStation 2") === 0)
+        var buttons = findChild(win.contentItem, "platformsBar").children[1].children
+                      .filter(function (b) { return b.objectName === "platformOption" })
+        compare(buttons.map(function (b) { return b.text }), ["Kolejność z katalogu", "PCSX2", "RetroArch: LRPS2"])
+        buttons[2].activated()
+        compare(AdminState.lastAction, "setPlatformEmulator:ps2:retroarch|pcsx2|nightly")
+        compare(win.platformId, "")
+        AdminState.setSection("platforms", [])
+    }
+
     function test_emulators_section() {
         AdminState.setSection("emulators", [
             {id: "duckstation", title: "DuckStation", kind: "emulator", version: "v1", size: "60 MB", sizeRaw: 1, source: "x",

@@ -12,13 +12,13 @@ Zgłoszenie użytkownika 2026-12-25: emulator całej platformy dało się zmieni
 - Opcje platformy otwierane z samej platformy: w TV przyciskiem z paska podpowiedzi na liście platform, na pulpicie prawym przyciskiem myszy na platformie. Pozycje: „Emulator” i „Ukryj platformę”.
 - Ustawienia → Emulatory → „Emulatory platform”: lista wszystkich platform z wybranym emulatorem.
 - Ze strony gry znika „Emulator systemu”. Zostaje „Emulator”, tylko dla tej gry i ważniejszy od wyboru platformy.
-- Panel serwera, dział „Emulatory”: domyślny emulator każdej platformy dla wszystkich graczy, z powrotem do kolejności z katalogu. Wybór ma własną tabelę, bo kolejność z katalogu jest wpisywana od nowa przy każdym starcie serwera.
+- Panel serwera, nowy dział „Platformy”: domyślny emulator każdej platformy dla wszystkich graczy, z powrotem do kolejności z katalogu. Wybór ma własną tabelę, bo kolejność z katalogu jest wpisywana od nowa przy każdym starcie serwera.
 - Wybór dla gry, wybór dla platformy i ukrycie platformy są osobne dla każdego gracza; panel ustawia tylko wartość dla graczy bez własnego wyboru.
 - Kolejność ważności: wybór gracza dla gry, wybór gracza dla platformy, domyślny z panelu, katalog.
 - Serwer pobiera emulator wybrany w panelu, jeśli jeszcze go nie ma. Do tego czasu gry używają dotychczasowego.
 - Serwer podaje jednym zapytaniem platformy konta, dostępne emulatory i obecny wybór. Zapis używa istniejącego adresu.
 - „Automatycznie” przywraca wybór serwera. Wybór zostaje na koncie gracza, więc działa na wszystkich jego komputerach.
-- Panel serwera: skanowanie ROM-ów jednej platformy. Czyta tylko foldery tej platformy, a gry pozostałych zostawia bez zmian, także przy usuwaniu wpisów po zniknięciu pliku.
+- Ten sam dział: skanowanie ROM-ów jednej platformy, która ma już gry. Pierwszą grę nowej platformy znajduje pełny skan. Czyta tylko foldery tej platformy, a gry pozostałych zostawia bez zmian, także przy usuwaniu wpisów po zniknięciu pliku.
 - Nie wchodzi: zmiana wyboru bez połączenia z serwerem.
 
 Zakres systemowy: wszystkie platformy z grami emulowanymi, pulpit, TV i ustawienia; GOG i Steam nie mają emulatora, więc dostają tylko ukrywanie.

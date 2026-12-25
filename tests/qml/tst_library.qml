@@ -1085,6 +1085,52 @@ TestCase {
         verify(!page.grid.itemAtIndex(0).children[0].badge)
     }
 
+    // 8-31: opcje platformy z listy platform (X) i prawym przyciskiem na pulpicie; emulator wybiera gracz.
+    function test_platform_options() {
+        AppState.systemEmulators = {items: [{id: "snes", label: "Super Nintendo", choice: "", options: [
+            {key: "snes9x||stable", label: "Snes9x", standard: true},
+            {key: "retroarch|snes9x|nightly", label: "RetroArch: Snes9x", standard: false}]}]}
+        AppState.tv = true
+        tryVerify(function () { return screen().item.flow !== undefined })
+        key(Qt.Key_Escape)
+        tryVerify(function () { return screen().item.systems !== undefined })
+        var page = screen().item
+        key(Qt.Key_F2)  // „Wszystkie”: to nie platforma, więc bez opcji
+        verify(!page.optionsOpen)
+        page.systems.currentIndex = AppState.sources.rowOf("sys:snes")
+        key(Qt.Key_F2)
+        var menu
+        tryVerify(function () { menu = findChild(page, "platformMenu"); return menu !== null && menu.activeFocus })
+        compare(menu.items.map(function (i) { return i.key }), ["emulator", "hide"])
+        compare(menu.items[0].value, "Automatycznie")
+        if (Samples.shotDir() !== "") { win.width = 1920; win.height = 1080; wait(300); grabImage(win.contentItem).save(Samples.shotDir() + "/tv_opcje_platformy.png") }
+        key(Qt.Key_Return)
+        tryVerify(function () { menu = findChild(page, "platformEmulators"); return menu !== null && menu.activeFocus })
+        compare(menu.items.map(function (i) { return i.label }), ["Automatycznie", "Snes9x", "RetroArch: Snes9x"])
+        compare(menu.items.map(function (i) { return i.value }), ["wybrany", "domyślny", ""])
+        key(Qt.Key_Escape)
+        tryVerify(function () { menu = findChild(page, "platformMenu"); return menu !== null && menu.activeFocus })
+        key(Qt.Key_Down); key(Qt.Key_Return)  // ukrycie
+        tryVerify(function () { return AppState.sources.rowOf("sys:snes") < 0 })
+        verify(!page.optionsOpen)
+        tryVerify(function () { return page.systems.activeFocus })
+        AppState.setSetting("library.hidden", "")
+        tryVerify(function () { return AppState.sources.rowOf("sys:snes") >= 0 })
+        win.platformsOpen = false
+
+        AppState.tv = false
+        tryVerify(function () { return screen().item.openPlatform !== undefined })
+        page = screen().item
+        page.openPlatform(0)
+        compare(page.platformKey, "")
+        page.openPlatform(AppState.sources.rowOf("src:gog"))
+        tryVerify(function () { menu = findChild(page, "platformMenu"); return menu !== null && menu.activeFocus })
+        compare(menu.items.map(function (i) { return i.key }), ["hide"])  // sklep nie ma emulatora
+        key(Qt.Key_Escape)
+        tryVerify(function () { return findChild(page, "platformMenu") === null })
+        AppState.systemEmulators = {}
+    }
+
     function test_game_group_menus() {
         Samples.showGroups(true)
         AppState.tv = true

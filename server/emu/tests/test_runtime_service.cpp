@@ -131,6 +131,9 @@ TEST_CASE("6b-6: list_runtime_packages, user_prefs, variant_choice i resolve_gam
     // Domyślny z panelu (8-31): niepobrany nie blokuje gry, wybór gracza jest ważniejszy, null wraca do
     // katalogu.
     CHECK(set_default_emulator(*db, "nes", fceumm).error().code == es::api::ErrorCode::validation_failed);
+    REQUIRE(db->execute("INSERT INTO system_defaults(system_id, choice_key, priority) "
+                        "VALUES('nes', 'core:snes9x', 99)")
+                .has_value());
     const auto all = list_system_emulators(*db, std::nullopt);
     REQUIRE(all.has_value());
     REQUIRE(all->items.at(0).options.size() > 1);

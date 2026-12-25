@@ -118,7 +118,27 @@ Item {
         }
 
         // 8-7: serie widoczne wszystkie, żadna albo wybrane; sama klawiatura, zapis przy wyjściu z listy.
-        function test_hide_series() {
+        function test_platform_emulators() {
+        AppState.systemEmulators = {items: [
+            {id: "ps2", label: "PlayStation 2", choice: "retroarch|pcsx2|nightly", options: [
+                {key: "pcsx2||stable", label: "PCSX2", standard: true}, {key: "retroarch|pcsx2|nightly", label: "RetroArch: LRPS2", standard: false}]},
+            {id: "snes", label: "Super Nintendo", choice: "", options: [{key: "snes9x||stable", label: "Snes9x", standard: true}]}]}
+        page.choosingPlatforms = true
+        var m
+        tryVerify(function () { m = findChild(page, "platformList"); return m !== null && m.activeFocus })
+        compare(m.items.map(function (i) { return i.value }), ["RetroArch: LRPS2", "Automatycznie"])
+        keyClick(Qt.Key_Down); keyClick(Qt.Key_Return)
+        tryVerify(function () { m = findChild(page, "platformEmulators"); return m !== null && m.activeFocus })
+        compare(m.items[0].value, "wybrany")
+        keyClick(Qt.Key_Escape)
+        tryVerify(function () { m = findChild(page, "platformList"); return m !== null && m.activeFocus })
+        compare(m.current, 1)  // powrót na tę samą platformę
+        keyClick(Qt.Key_Escape)
+        verify(!page.choosingPlatforms)
+        AppState.systemEmulators = {}
+    }
+
+    function test_hide_series() {
             Samples.showGroups(true)
             AppState.library.filter = "grp:series"
             compare(AppState.library.count, 2)

@@ -6,6 +6,7 @@
 #include "es/srv/emu/emu_check.hpp"
 #include "es/srv/emu/release_source.hpp"
 #include "es/srv/emu/release_verifier.hpp"
+#include "es/srv/emu/rom_indexer.hpp"
 #include "es/srv/emu/runtime_service.hpp"
 #include "es/srv/infra/audit_store.hpp"
 #include "es/srv/infra/library_root_store.hpp"
@@ -236,6 +237,26 @@ app::AdminResult<void> EmulatorAdmin::set_default(std::string_view system_id,
                                (choice ? choice->core.value_or(choice->emulator) : std::string("katalog"));
     if ((choice && !jobs_->enqueue(api::ServerJobKind::emu_check, "", 0, now_(), now_())) ||
         !audit(actor, "emulator.set_default", detail)) {
+        return err(ErrorCode::internal);
+    }
+    return {};
+}
+
+app::AdminResult<void> EmulatorAdmin::scan(std::string_view system_id, std::string_view actor) {
+    auto known = db_->prepare("SELECT 1 FROM systems WHERE id = ?1");
+    if (!known || !known->bind_text(1, system_id)) {
+        return err(ErrorCode::internal);
+    }
+    const auto row = known->step();
+    if (!row) {
+        return err(ErrorCode::internal);
+    }
+    if (!*row) {
+        return err(ErrorCode::not_found);
+    }
+    const std::string target = std::string(kSystemScanTarget) + std::string(system_id);
+    if (!jobs_->enqueue(api::ServerJobKind::rom_index, target, 0, now_(), now_()) ||
+        !audit(actor, "library.scan_system", system_id)) {
         return err(ErrorCode::internal);
     }
     return {};
