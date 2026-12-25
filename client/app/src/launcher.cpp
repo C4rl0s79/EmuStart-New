@@ -386,13 +386,16 @@ ClientResult<std::unique_ptr<Launcher::GogGame>> Launcher::gog_game(const std::s
     return out;
 }
 
-bool Launcher::gog_saves_unknown(const std::string& package_id) {
-    if (!package_id.starts_with("gog:") ||
-        !installer_->base_dir(std::string(kGogSavesKey) + package_id.substr(4), "").empty()) {
-        return package_id.starts_with("gog:");  // wskazany folder można zmienić
+std::optional<Launcher::GogSavesPlace> Launcher::gog_saves_place(const std::string& package_id) {
+    if (!package_id.starts_with("gog:")) {
+        return std::nullopt;
     }
+    const bool own = !installer_->base_dir(std::string(kGogSavesKey) + package_id.substr(4), "").empty();
     const auto game = gog_game(package_id);
-    return game && (*game)->saves.sets.empty();
+    if (!game) {
+        return own ? std::optional(GogSavesPlace{.own = true}) : std::nullopt;
+    }
+    return GogSavesPlace{!(*game)->saves.sets.empty(), (*game)->registry, own};
 }
 
 ClientResult<void> Launcher::keep_gog_saves(const std::string& package_id) {

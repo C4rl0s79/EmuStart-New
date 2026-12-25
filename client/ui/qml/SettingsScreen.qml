@@ -139,11 +139,11 @@ FocusScope {
                             help: raHelp("To konto jest już wpisane w emulatorze. EmuStart użyje go we wszystkich.")} }))
             : [{key: "raAccount", label: "Konto", value: raUser,
                 help: raHelp("Osiągnięcia działają dla wydań gier, które zna serwis. Tłumaczenia i rzadkie wersje często ich nie mają.")},
-               choice("achievements.hardcore", "hardcore", "Tryb hardcore", [["0", "Wyłączony"], ["1", "Włączony"]],
+               choice("achievements.hardcore", "hardcore", "Tryb bez szybkich zapisów (hardcore)", [["0", "Wyłączony"], ["1", "Włączony"]],
                       "Osiągnięcia są więcej warte, ale w grze nie da się wczytywać stanów. Dotyczy następnej uruchomionej gry."),
                {key: "raLogout", label: "Wyloguj", help: raHelp("Usuwa konto z tego komputera. Osiągnięcia zostają w serwisie.")}])},
         {key: "deck", label: "Deck", items: [
-            choice("deck.enabled", "deck", "Deck na pulpicie", [["0", "Wyłączony"], ["1", "Włączony"]],
+            choice("deck.enabled", "deck", "Deck – szybki pasek gier", [["0", "Wyłączony"], ["1", "Włączony"]],
                    "Pasek u góry pulpitu z zainstalowanymi grami. Najedź na niego, a rozwinie się panel; dwuklik uruchamia grę. "
                    + "Zamknięcie okna programu chowa je wtedy do ikony przy zegarze. W trybie telewizora Deck się nie pokazuje.")]
             .concat(AppState.settings.deck === "1" && !AppState.tv ? [{key: "deckGroups", label: "Grupy Decka", opens: true,
@@ -327,11 +327,29 @@ FocusScope {
             font.pixelSize: page.size * 1.6
             textFormat: Text.PlainText
         }
-        Column {
+        Flickable {
             id: tabs
+            objectName: "sectionTabs"
             anchors.top: heading.bottom
             anchors.topMargin: page.size
+            anchors.bottom: hints.top
+            anchors.bottomMargin: page.size
             width: page.size * (safe.wide ? 16 : 12)
+            contentHeight: tabColumn.height
+            clip: contentHeight > height
+            boundsBehavior: Flickable.StopAtBounds
+            interactive: !AppState.tv
+            // Wybrany dział zawsze widoczny, także w niskim oknie.
+            function follow() {
+                var row = tabColumn.children[page.section]
+                if (row) contentY = Math.max(0, Math.min(Math.max(0, contentHeight - height), Math.max(row.y + row.height - height, Math.min(contentY, row.y))))
+            }
+            onHeightChanged: follow()
+            onContentHeightChanged: follow()
+            Connections { target: page; function onSectionChanged() { tabs.follow() } }
+            Column {
+            id: tabColumn
+            width: tabs.width
             spacing: page.size * 0.25
             Repeater {
                 model: page.sections.length
@@ -345,6 +363,7 @@ FocusScope {
                     selected: page.section === index
                     onActivated: { page.show(index); page.inRows = false; if (page.sections[index].key === "exit") page.enter() }
                 }
+            }
             }
         }
         Rectangle {

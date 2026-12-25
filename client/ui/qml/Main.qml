@@ -52,7 +52,14 @@ Window {
     readonly property bool deckOn: AppState.settings.deck === "1" && !AppState.tv && AppState.phase !== "accounts"
     property bool menuOnly: false  // pokazane tylko na czas menu nad grą
     onClosing: (close) => {
-        if (deckOn) { close.accepted = false; visible = false }
+        if (deckOn) {
+            close.accepted = false
+            visible = false
+            if (AppState.settings.deckTold !== "1" && deckLoader.item) {
+                deckLoader.item.notice("EmuStart działa dalej w tle. Otworzysz go albo zamkniesz ikoną obok zegara.")
+                AppState.setSetting("deck.told", "1")
+            }
+        }
         else if (manageFullscreen) Qt.exit(0)
     }
     onDeckOnChanged: if (!deckOn && !visible) reveal()
@@ -194,11 +201,12 @@ Window {
             function when(ms) { return new Date(ms).toLocaleString(Qt.locale("pl_PL"), "d MMMM yyyy, HH:mm") }
             size: AppState.tv ? Theme.tvText * Theme.tvScale(root.width, root.height) : 18
             title: "Który zapis gry wczytać?"
-            note: "Zapisy zmieniły się na tym komputerze i na innym urządzeniu. Druga wersja zostanie w kopii."
+            note: "Zapisy zmieniły się na tym komputerze i na innym urządzeniu. Zaznaczony jest nowszy według daty; jeśli dalej zaszła inna wersja, wybierz ją. Druga zostanie w kopii."
             sections: [{id: "saves", title: "Zapis", atLeastOne: true, single: true, items: [
-                {key: "local", label: "Z tego komputera, " + when(conflict.localAt)},
+                {key: "local", label: "Z tego komputera, " + when(conflict.localAt) + (conflict.localAt >= conflict.serverAt ? " · nowszy" : "")},
                 {key: "remote", label: "Z serwera, " + when(conflict.serverAt)
-                                       + (conflict.device ? " (" + conflict.device + ")" : "")}]}]
+                                       + (conflict.device ? " (" + conflict.device + ")" : "")
+                                       + (conflict.serverAt > conflict.localAt ? " · nowszy" : "")}]}]
             chosen: ({saves: [conflict.localAt >= conflict.serverAt ? "local" : "remote"]})
             confirmText: "GRAJ"
             onConfirmed: (chosen) => AppState.play(conflict.gameId, chosen.saves[0], conflict.state || "")

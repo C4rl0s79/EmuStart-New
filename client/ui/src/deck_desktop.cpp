@@ -274,6 +274,20 @@ void DeckDesktop::setTopmost(bool on) {
     }
 }
 
+void DeckDesktop::notice(const QString& text) {
+    if (!tray_) {
+        return;
+    }
+    NOTIFYICONDATAW data = tray_->base();
+    data.uFlags = NIF_INFO;
+    data.dwInfoFlags = NIIF_INFO;
+    constexpr std::wstring_view title = L"EmuStart";
+    std::ranges::copy(title, data.szInfoTitle);
+    const std::wstring body = text.left(static_cast<qsizetype>(std::size(data.szInfo)) - 1).toStdWString();
+    std::ranges::copy(body, data.szInfo);
+    Shell_NotifyIconW(NIM_MODIFY, &data);
+}
+
 void DeckDesktop::popup(const QVariantList& items) {
     if (!tray_) {
         return;

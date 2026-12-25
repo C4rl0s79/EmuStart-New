@@ -43,6 +43,8 @@ public:
     // Menu systemowe przy kursorze: {label, id, checked, main, items}; pusta nazwa = kreska. Wybór daje
     // `chosen`.
     Q_INVOKABLE void popup(const QVariantList& items);
+    // Dymek przy ikonie obok zegara.
+    Q_INVOKABLE void notice(const QString& text);
     void setTopmost(bool on);
     Q_INVOKABLE [[nodiscard]] bool hovered(QObject* window, int margin) const;
 

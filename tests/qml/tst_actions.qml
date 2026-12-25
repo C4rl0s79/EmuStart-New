@@ -367,7 +367,7 @@ Item {
             spy.target = page; spy.signalName = "chooseDlcs"; spy.clear()
             more(page, "dlc")
             var d = dialogOf(page)
-            verify(findChild(d, "dialogTitle").text.indexOf("DLC: ") === 0)
+            verify(findChild(d, "dialogTitle").text.indexOf("Dodatki do gry: ") === 0)
             compare(d.chosen.dlc, ["100", "102"])  // jak na dysku
             verify(!findChild(d, "all_dlc").visible)  // krótka lista bez WSZYSTKIE/ŻADNE
             verify(!findChild(d, "dialogScrollBar").visible)
@@ -473,8 +473,18 @@ Item {
             verify(!page.connectButton.activeFocus)
         }
 
+        function test_gog_saves_status() {
+            var page = details({gameId: "gog:5", package: "gog:7", state: "installed", description: "", savesPlace: "unknown", savesFolder: true}, false)
+            verify(findChild(page, "fact_Zapisy").text.indexOf("Tylko na tym komputerze") > 0)
+            verify(findChild(page, "option_saves_folder") !== null)
+            page.destroy(); wait(0)
+            page = details({gameId: "gog:5", package: "gog:7", state: "installed", description: "", savesPlace: "synced", savesFolder: false}, false)
+            verify(findChild(page, "fact_Zapisy") !== null)
+            compare(findChild(page, "option_saves_folder"), null)
+        }
+
         function test_install_cost_text() {
-            var page = details({gameId: "gog:5", package: "gog:7", state: "none", cost: {download: 24.1e9, disk: 31e9, free: 40e9, drive: "D:"}}, false)
+            var page = details({gameId: "gog:5", package: "gog:7", state: "none", description: "", cost: {download: 24.1e9, disk: 31e9, free: 40e9, drive: "D:"}}, false)
             compare(findChild(page, "status").text, "Pobieranie: ok. 24,1 GB · na dysku: ok. 31,0 GB · wolne na D: 40,0 GB")
             verify(page.costText({download: 1, disk: 31e9, free: 30e9, drive: "D:"}).indexOf("brakuje 1,0 GB") > 0)
             compare(page.costText(undefined), "")
@@ -544,7 +554,7 @@ Item {
             var v = {gameId: "gog:5", package: "rom:7", state: "none", description: "", version: "(Europe)", versionChoice: "7",
                      versions: [{key: "7", label: "(Europe)"}, {key: "8", label: "(USA) (Rev 1)"}, {key: "9", label: "(Japan) (Demo)"}]}
             var page = details(v, false)
-            compare(findChild(page, "fact_Wersja").text, "Wersja: (Europe)")
+            compare(findChild(page, "fact_Wydanie").text, "Wydanie: (Europe)")
             more(page, "version")
             tryVerify(function () { var m = findChild(page, "versionMenu"); return m && m.activeFocus })
             var m = findChild(page, "versionMenu")
@@ -686,7 +696,7 @@ Item {
             page.openDialog("variant")
             tryVerify(function () { return dialogOf(page) !== null })
             var d = dialogOf(page)
-            compare(findChild(d, "dialogTitle").text, "Wariant: Gra")
+            compare(findChild(d, "dialogTitle").text, "Sposób uruchomienia: Gra")
             var confirm = findChild(d, "dialogConfirm")
             compare(confirm.text, "WYBIERZ")
             tryVerify(function () { return confirm.activeFocus })

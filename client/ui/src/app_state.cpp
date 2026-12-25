@@ -1030,6 +1030,7 @@ void AppState::setSetting(const QString& key, const QString& value) {
             {QStringLiteral("look.art_size"), QStringLiteral("artSize")},
             {QStringLiteral("deck.enabled"), QStringLiteral("deck")},
             {QStringLiteral("deck.layout"), QStringLiteral("deckLayout")},
+            {QStringLiteral("deck.told"), QStringLiteral("deckTold")},
             {QStringLiteral("library.show"), QStringLiteral("show")},
             {QStringLiteral("library.hidden"), QStringLiteral("hidden")},
             {QStringLiteral("library.hide"), QStringLiteral("hide")},
