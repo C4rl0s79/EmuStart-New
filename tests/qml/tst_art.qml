@@ -86,7 +86,7 @@ Item {
             // Wybór wraca do listy i nie zamyka okna: grafika jest oznaczona, LB/RB od razu daje następny rodzaj.
             tryVerify(function () { return grid.activeFocus && !preview.visible })
             compare(p.picked.cover, "1/4.png")
-            verify(findChild(p, "artStatus").text.indexOf("Wybrano") === 0)
+            tryVerify(function () { return findChild(p, "artStatus").text.indexOf("Wybrano") === 0 })  // po „Wczytuję kolejne…”
             p.picked = {"cover": "1/4.png", "cover+": "1/5.png"}
             p.pickRef("1/4.png")
             compare(p.picked["cover+"], undefined)  // nieruchoma zastępuje animację
