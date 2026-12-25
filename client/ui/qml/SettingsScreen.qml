@@ -41,6 +41,9 @@ FocusScope {
     property bool editingArt: false
     property bool loggingIn: false
     property bool settingPin: false
+    property bool clearingPin: false
+    onPlayerChanged: if (!player.pin) clearingPin = false  // rdzeń przyjął PIN i go usunął
+    onClearingPinChanged: if (!clearingPin) forceActiveFocus()
     property bool choosingEmu: false
     property bool removingPlayer: false
     readonly property var player: AppState.player
@@ -124,7 +127,7 @@ FocusScope {
         {key: "player", label: "Gracz", items: [
             {key: "changePlayer", label: "Zmień albo dodaj gracza", opens: true, value: player.name || "",
              help: playerBusy + "Program uruchomi się od nowa i zapyta, kto gra. Każdy ma własne konto, zapisy, grafiki, serie i wygląd. Gry i emulatory są wspólne."},
-            player.pin ? {key: "clearPin", label: "Usuń PIN", help: "Program przestanie pytać o PIN tego gracza."}
+            player.pin ? {key: "clearPin", label: "Usuń PIN", opens: true, help: "Program zapyta o obecny PIN i przestanie pytać o niego przy starcie."}
                        : {key: "setPin", label: "Ustaw PIN", opens: true,
                           help: "Program zapyta o PIN przed wczytaniem tego gracza. To ochrona przed pomyłką i ciekawością domowników, nie przed kimś, kto ma dostęp do plików komputera."}]
             .concat(player.others > 0 ? [{key: "removePlayer", label: "Usuń gracza z tego komputera", opens: true,
@@ -172,7 +175,7 @@ FocusScope {
         else if (o.key === "changePlayer") { if (playerBusy === "") AppState.changePlayer() }
         else if (o.key === "setPin") settingPin = true
         else if (o.key === "emuSettings") { AppState.openEmuSettings(); choosingEmu = true }
-        else if (o.key === "clearPin") AppState.setPin("")
+        else if (o.key === "clearPin") clearingPin = true
         else if (o.key === "removePlayer") removingPlayer = playerBusy === ""
         else if (o.key === "raUse") { list.currentIndex = 0; AppState.raUse(o.family) }
         else if (o.key === "raLogout") { list.currentIndex = 0; AppState.raLogout() }
@@ -379,12 +382,29 @@ FocusScope {
         sourceComponent: PinDialog {
             size: page.size
             title: "NOWY PIN"
-            note: "4–8 cyfr. Zapomnianego PIN-u nie da się odczytać: na ekranie wyboru trzeba wtedy usunąć gracza i dodać go od nowa."
+            note: "4–8 cyfr. Gdy program odrzuci PIN, wpisz go jeszcze raz. Zapomnianego PIN-u nie da się odczytać: na ekranie wyboru trzeba wtedy usunąć gracza i dodać go od nowa."
             confirmText: "ZAPISZ"
             onEntered: (pin) => { AppState.setPin(pin); page.settingPin = false }
             onCanceled: page.settingPin = false
         }
         onLoaded: item.forceActiveFocus()
+    }
+    Loader {
+        id: clearPinLoader
+        property bool sent: false  // komunikat dopiero po wpisaniu, nie z poprzedniego razu
+        objectName: "clearPinLoader"
+        anchors.fill: parent
+        active: page.clearingPin
+        focus: active
+        sourceComponent: PinDialog {
+            size: page.size
+            title: "OBECNY PIN"
+            message: clearPinLoader.sent ? AppState.playersMessage : ""
+            confirmText: "USUŃ PIN"
+            onEntered: (pin) => { clearPinLoader.sent = true; AppState.setPin("", pin) }
+            onCanceled: page.clearingPin = false
+        }
+        onLoaded: { sent = false; item.forceActiveFocus() }
     }
     Loader {
         objectName: "removePlayerLoader"

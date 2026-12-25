@@ -5,6 +5,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 6d-4 — wzmocnienie PIN-u gracza (zlecone 2026-12-25)
+
+- Wzmocnienie ochrony PIN-u; szczegóły celowo poza repozytorium. Usunięcie PIN-u wymaga podania obecnego.
+- Bez zmian: PIN jest blokadą na ekranie, nie ochroną plików. Zapomniany PIN: usunięcie gracza i dodanie od nowa.
+- Zakres systemowy: jedna wspólna funkcja dla obu miejsc, które przyjmują PIN, w widoku pulpitu i TV.
+- Poprzednie wersje (`pinauth.py`, `profiles.py`): zasady przeniesione, skrót scrypt pominięty, bo PIN leży już zaszyfrowany kluczem Windows.
+- U innych użytkowników: działa bez ustawień; istniejące PIN-y zostają.
+- Sprawdzenie: testy rdzenia i ekranu ustawień.
+
 ### Plan: 8-28 — kafelki na całą szerokość i animacje bez czarnego mignięcia (zgłoszone 2026-12-25)
 
 - Siatka na pulpicie dzieli całą szerokość między kolumny. Kafelki gier i serii rosną, zamiast zostawiać pusty pas po prawej.

@@ -74,6 +74,18 @@ Item {
             compare(page.rows.map(function (r) { return r.key }), ["changePlayer", "setPin"])
             AppState.setPlayer({name: "ala", pin: true, others: 1})
             compare(page.rows.map(function (r) { return r.key }), ["changePlayer", "clearPin", "removePlayer"])
+            // 6d-4: usunięcie PIN-u pyta o obecny, a okno znika dopiero, gdy rdzeń go przyjmie.
+            page.clearingPin = true
+            var ask = findChild(page, "clearPinLoader").item
+            compare(findChild(ask, "pinMessage").text, "")
+            findChild(ask, "pinField").text = "1234"
+            ask.send()
+            AppState.setPlayers([], "Zły PIN.")
+            compare(findChild(ask, "pinMessage").text, "Zły PIN.")
+            verify(page.clearingPin)
+            AppState.setPlayer({name: "ala", pin: false, others: 1})
+            verify(!page.clearingPin)
+            AppState.setPlayer({name: "ala", pin: true, others: 1})
             verify(page.playerBusy === "")
             AppState.setJobProgress("Instalacja", 1, 2, "B", false)
             verify(page.playerBusy.indexOf("Instalacja") >= 0)  // trwa zadanie: gracza nie zmienia się w trakcie

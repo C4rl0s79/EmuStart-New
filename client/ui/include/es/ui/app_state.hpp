@@ -178,7 +178,7 @@ public:
     Q_INVOKABLE void setPlayer(const QVariantMap& player);
     Q_INVOKABLE void choosePlayer(qint64 id, const QString& pin);
     Q_INVOKABLE void newPlayer();
-    Q_INVOKABLE void setPin(const QString& pin);
+    Q_INVOKABLE void setPin(const QString& pin, const QString& old = {});
     Q_INVOKABLE void removePlayer(qint64 id = 0);
     // Program uruchamia się od nowa z wyborem gracza.
     Q_INVOKABLE void changePlayer();
