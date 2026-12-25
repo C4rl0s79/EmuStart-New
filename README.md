@@ -42,11 +42,11 @@ przyciskiem. Serwer stawiasz u siebie; nie ma żadnego wspólnego konta ani chmu
 - **Kopie zapasowe** bazy serwera, sprawdzanie jej po zaniku prądu i przywracanie ostatniej sprawnej kopii.
 - **Aktualizacje klienta** z Twojego serwera. Klient sprawdza podpis, a nieudaną aktualizację sam cofa.
 
-- **Zapisy** z RetroArch, DuckStation i PCSX2 wędrują między Twoimi komputerami, mają sloty, kosz i poprzednie wersje.
+- **Zapisy** z 13 emulatorów wędrują między Twoimi komputerami. RetroArch, DuckStation i PCSX2 mają też sloty, kosz i poprzednie wersje.
 - **Steam:** gry już zainstalowane przez Steam są w bibliotece i uruchamiają się przez niego.
-- **Kilku graczy** na jednym komputerze: każdy ma własne konto, zapisy, grafiki i wygląd, opcjonalnie PIN.
+- **Kilku graczy** na jednym komputerze: każdy ma własne konto, zapisy, ustawienia emulatorów, grafiki i wygląd, opcjonalnie PIN.
 
-**W planach:** zapisy z pozostałych emulatorów i gier GOG, motywy, potem inne systemy niż Windows.
+**W planach:** zapisy gier GOG, motywy, potem inne systemy niż Windows.
 
 ## <img src="assets/brand/icons/pobieranie.svg" width="32" align="center"> Instalacja
 
@@ -111,7 +111,7 @@ ctest --preset windows-msvc-debug -L fast
 | 0–2 | Audyt, architektura, szkielet i CI | ✅ |
 | 3–4 | Podstawy serwera i klienta | ✅ |
 | 5 | GOG | ✅ |
-| 6 | Emulacja | ✅ działa, zostają zapisy części emulatorów i gier GOG |
+| 6 | Emulacja | ✅ działa, zostają zapisy gier GOG |
 | 7 | Interfejs, grafiki, wydajność | ⏳ w toku |
 | 8 | Aktualizacje, utwardzenie, wydanie | ⏳ w toku |
 
