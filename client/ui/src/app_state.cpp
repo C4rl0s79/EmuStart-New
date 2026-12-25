@@ -131,7 +131,20 @@ void AppState::setPhase(const QString& phase) {
     }
 }
 
-void AppState::setLibrary(std::vector<api::LibraryItem> items) {
+void AppState::setLibrary(std::vector<api::LibraryItem> items, const std::vector<api::LibraryItem>* whole) {
+    if (whole == nullptr) {
+        whole_.reset();
+    } else {
+        if (!whole_) {
+            whole_ = std::make_unique<LibraryModel>();
+            whole_->setHidden(hidden_systems(settings_));
+            whole_->setHiddenFlags(hidden_flags(settings_));
+            whole_->setGroups(groups_);
+            whole_->setSeriesArt(series_art_);
+        }
+        whole_->setArt({}, logos_art_);
+        whole_->setItems(*whole);
+    }
     library_.setItems(std::move(items));
     rebuildSources();
     rebuildDeck();
@@ -196,7 +209,7 @@ void AppState::rebuildDeckTabs() {
     for (const api::LibraryItem& g : deck_.items()) {
         here.insert(QString::fromStdString(g.id));
     }
-    for (LibraryModel::SeriesTab& s : library_.seriesWith(here)) {
+    for (LibraryModel::SeriesTab& s : (whole_ ? *whole_ : library_).seriesWith(here)) {
         const QString key = QStringLiteral("ser:") + s.name;
         QVariantMap row = tab(key, s.name, static_cast<int>(s.games.size()), s.logo);
         row.insert(QStringLiteral("series"), true);
@@ -224,7 +237,11 @@ void AppState::setGroups(std::shared_ptr<const LibraryGroups> groups) {
     const int series = library_.groupCount(QStringLiteral("grp:series"));
     const int collections = library_.groupCount(QStringLiteral("grp:collections"));
     deck_.setGroups(groups);
-    library_.setGroups(std::move(groups));
+    if (whole_) {
+        whole_->setGroups(groups);
+    }
+    library_.setGroups(groups);
+    groups_ = std::move(groups);
     rebuildDeckTabs();
     emit groupsChanged();
     if (series != library_.groupCount(QStringLiteral("grp:series")) ||
@@ -289,6 +306,10 @@ void AppState::startCore(const std::filesystem::path& root) {
     });
     connect(core_, &ClientCore::artLoaded, this, [this](const LibraryArtPtr& art) {
         library_.setArt(art->hero, art->logo);
+        logos_art_ = art->logo;
+        if (whole_) {
+            whole_->setArt({}, logos_art_);
+        }
         rebuildDeckTabs();
         motion_.setChoices(art->own);
     });
@@ -296,6 +317,10 @@ void AppState::startCore(const std::filesystem::path& root) {
             [this](const LibraryGroupsPtr& groups) { setGroups(groups); });
     connect(core_, &ClientCore::seriesArtLoaded, this, [this](const QHash<QString, QString>& art) {
         library_.setSeriesArt(art);
+        series_art_ = art;
+        if (whole_) {
+            whole_->setSeriesArt(art);
+        }
         rebuildDeckTabs();
     });
     connect(core_, &ClientCore::logosLoaded, this, [this](const QHash<QString, QString>& logos) {
@@ -304,8 +329,9 @@ void AppState::startCore(const std::filesystem::path& root) {
     });
     connect(core_, &ClientCore::releaseTitlesLoaded, this,
             [this](const QHash<QString, QString>& titles) { library_.setReleaseTitles(titles); });
-    connect(core_, &ClientCore::libraryLoaded, this,
-            [this](const LibraryItems& items) { setLibrary(std::vector<api::LibraryItem>(*items)); });
+    connect(
+        core_, &ClientCore::libraryLoaded, this,
+        [this](const LibraryItems& items, const LibraryItems& whole) { setLibrary(*items, whole.get()); });
     connect(core_, &ClientCore::installedLoaded, this, [this](const QStringList& ids) { setInstalled(ids); });
     connect(core_, &ClientCore::enrollFailed, this, [this](const QString& message) {
         enroll_error_ = message;
@@ -603,8 +629,12 @@ void AppState::setSettings(const QVariantMap& settings) {
         emit systemsChanged();
     }
     deck_.setSort(settings_.value(QStringLiteral("sort")).toString());
-    deck_.setHidden(hidden);
-    deck_.setHiddenFlags(flags);
+    for (LibraryModel* m : {&deck_, whole_.get()}) {
+        if (m != nullptr) {
+            m->setHidden(hidden);
+            m->setHiddenFlags(flags);
+        }
+    }
     if (deck_changed || hidden != before || flags != flags_before || series_changed) {
         rebuildDeck();
     }

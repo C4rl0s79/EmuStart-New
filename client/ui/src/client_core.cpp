@@ -628,6 +628,9 @@ void ClientCore::setSetting(const QString& key, const QString& value) {
         if (folder) {
             publishInstalled();
         }
+        if (k == "deck.enabled" && !online_) {
+            publishLibrary(true);  // Deck potrzebuje całej biblioteki
+        }
     }
 }
 
@@ -795,7 +798,13 @@ void ClientCore::publishLibrary(bool force) {
         }
         emit releaseTitlesLoaded(other);
     }
-    emit libraryLoaded(std::make_shared<const std::vector<api::LibraryItem>>(std::move(*items)));
+    LibraryItems whole;  // Deck ustala z niej serie zainstalowanych gier
+    if (const auto deck = updates_->setting("deck.enabled"); !online_ && deck && *deck == "1") {
+        if (auto every = cache_->all(false)) {
+            whole = std::make_shared<const std::vector<api::LibraryItem>>(std::move(*every));
+        }
+    }
+    emit libraryLoaded(std::make_shared<const std::vector<api::LibraryItem>>(std::move(*items)), whole);
     if (changed && !force) {
         syncMedia();
         syncArt();
