@@ -61,10 +61,12 @@ class ClientCore : public QObject {
     Q_OBJECT
 
 public:
-    // `reconnect`: odstęp prób połączenia (testy: krótszy).
+    // `reconnect`: odstęp prób połączenia (testy: krótszy). `elevate`: testy nie pytają Windows o zgodę
+    // i nie zmieniają rejestru.
     explicit ClientCore(QObject* parent = nullptr,
                         std::chrono::milliseconds reconnect = std::chrono::seconds(30),
-                        std::optional<std::filesystem::path> steam = cli::app::steam_folder());
+                        std::optional<std::filesystem::path> steam = cli::app::steam_folder(),
+                        cli::app::Elevate elevate = cli::app::run_elevated);
     ~ClientCore() override;
 
     // Ustawiane z wątku UI bez kolejki (anulowanie trwającej instalacji).
@@ -339,6 +341,7 @@ private:
     std::map<std::filesystem::path, std::tuple<std::uintmax_t, std::filesystem::file_time_type, QString>>
         save_pictures_;
     cli::app::WindowsRegistry registry_;
+    cli::app::Elevate elevate_;
     std::unique_ptr<cli::app::GogFinalizer> finalizer_;
     std::weak_ptr<cli::app::ElevatedSession> elevated_;  // sesja podniesienia bieżącej instalacji (5c-23)
     std::unique_ptr<cli::app::GameActions> actions_;
