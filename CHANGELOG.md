@@ -31,6 +31,31 @@ Zakres systemowy: wszystkie trzy programy z oknem (klient, panel, serwer z panel
 pobieranie nowej wersji programu i oba miejsca instalujące pakiety.
 U innych użytkowników: bez nowych ustawień i bez zmian w bazie.
 
+### Plan: 8-23 — serwer nie blokuje bazy na czas sieci i dysku, szybciej się zamyka (zaakceptowany 2026-12-25)
+
+Ustalenia z audytu całego repozytorium, każde sprawdzone w kodzie przed poprawką.
+
+| Ustalenie | Zmiana |
+|---|---|
+| F-03: plan pobierania gry GOG czekał na wątki z siecią, trzymając blokadę bazy | `check_game` oddaje blokadę na cały odczyt planu; zagnieżdżone `DbLock::unlocked` nic nie robi |
+| F-04d, F-04e: zamykanie serwera nie przerywało zapytań do GOG, a żądania czekające na swoją kolej nie widziały przerwania | `Server::stop` przerywa trzech klientów GOG; zadania wracają do kolejki bez błędu i bez przesunięcia punktu kontrolnego |
+| Przegląd: przerwane pobieranie kawałków ponawiało każdy z nich trzy razy z odstępem | przy zamykaniu bez ponowień; język nie jest wtedy uznawany za wycofany |
+| F-02: zmiana biblioteki mogła wyjść do klienta przed `hello` | kolejka połączenia przyjmuje ramki dopiero od `hello`; wcześniejsze zmiany obejmuje jego `server_rev` |
+| F-09a: sprzątanie magazynu przeglądało dysk i pytało bazę o każdy plik pod jedną blokadą | przegląd dysku bez blokady, sprawdzanie i usuwanie paczkami po 1000 plików |
+| F-09b: każda paczka sprzątania czytała wszystkie wycinki SFC | bez nowych wersji pakietów odczyt jest pomijany |
+
+Odświeżenie tokenu GOG ma osobnego klienta, którego zamykanie nie przerywa: urwana odpowiedź mogłaby zgubić nowy token i wylogować konto.
+
+Bez zmian: F-07 (plik ROM, który wrócił na dysk, jest liczony od nowa i dopiero wtedy ma stan `ok`; przywrócenie `ok` bez liczenia
+przepuściłoby plik wcześniej oznaczony jako zmieniony) i F-14 (pojedynczą nieudaną grę sprawdza okresowe sprawdzenie).
+
+Poprzednie wersje (EmustartNXT `gogarchive.py`, `server.py`): brak odpowiednika. Praca szła w wątkach `daemon`, które system ucinał przy
+wyjściu, a jednej wspólnej blokady bazy nie było.
+
+Zakres systemowy: sprawdzone wszystkie miejsca w `server/gog`, które czekają na wątki robocze, i wszyscy klienci HTTP serwera. Klient logowania
+Google zostaje: działa w żądaniu, nie w zadaniu, i ma własny limit czasu.
+U innych użytkowników: bez nowych ustawień i bez zmian w bazie.
+
 ### Plan: 6c-4 — zapisy pozostałych emulatorów osobno dla gracza i gry
 
 Krok zaakceptowanego planu 6c. Naprawia też utratę zapisów: mGBA, melonDS i ares domyślnie zapisują obok pliku gry, a grę z archiwum klient

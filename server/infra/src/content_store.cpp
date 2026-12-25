@@ -1502,6 +1502,9 @@ ContentResult<std::optional<GcRun>> ContentStore::gc_delete(const GcRun& run_sta
 }
 
 DbResult<void> ContentStore::add_sfc_parts(std::vector<Digest>& sorted) {
+    if (sorted.empty()) {
+        return {};
+    }
     std::vector<Digest> extra;
     ES_TRY(for_rows(*db_,
                     "SELECT c.sha256, s.chunks FROM chunks c JOIN sfc_containers s ON s.sha256 = c.loc_sfc "
@@ -1554,6 +1557,44 @@ DbResult<void> ContentStore::remove_gog_chunk(const Digest& sha) {
     return {};
 }
 
+std::vector<Digest> ContentStore::old_chunk_files() const {
+    std::vector<Digest> out;
+    std::error_code ec;
+    const std::filesystem::path chunks_dir = dir_ / "chunks";
+    if (!std::filesystem::is_directory(chunks_dir, ec)) {
+        return out;
+    }
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(chunks_dir, ec)) {
+        if (!entry.is_regular_file(ec) || !older_than_hour(entry.path())) {
+            continue;
+        }
+        if (const auto sha = crypto::sha256_from_hex(common::utf8_of(entry.path().filename()))) {
+            out.push_back(*sha);
+        } else {
+            std::filesystem::remove(entry.path(), ec);
+        }
+    }
+    return out;
+}
+
+ContentResult<void> ContentStore::remove_stray_chunks(std::span<const Digest> files) {
+    auto known = db_->prepare("SELECT 1 FROM chunks WHERE sha256 = ?1");
+    for (const Digest& sha : files) {
+        const auto present = [&]() -> DbResult<bool> {
+            ES_TRY(known);
+            ES_TRY(known->reset());
+            ES_TRY(known->bind_blob(1, bytes_of(sha)));
+            return first_row(known);
+        }();
+        ES_TRY(present.transform_error(from_db));
+        if (!*present) {
+            std::error_code ec;
+            std::filesystem::remove(dir_ / chunk_rel(sha), ec);
+        }
+    }
+    return {};
+}
+
 ContentResult<void> ContentStore::gc_finish(Id run_id, UnixMs now, std::string_view error) {
     std::vector<std::pair<Id, Digest>> retired;
     ES_TRY(for_rows(*db_, "SELECT id, index_sha256 FROM package_versions WHERE state = 'retired'",
@@ -1572,27 +1613,6 @@ ContentResult<void> ContentStore::gc_finish(Id run_id, UnixMs now, std::string_v
     ES_TRY(db_->execute("DELETE FROM sfc_containers WHERE NOT EXISTS "
                         "(SELECT 1 FROM chunks WHERE chunks.loc_sfc = sfc_containers.sha256)")
                .transform_error(from_db));
-    // AUD-06: pliki bez wiersza w bazie (przerwany zapis przed INSERT) starsze niż próg trwających zapisów.
-    if (error.empty()) {
-        const std::filesystem::path chunks_dir = dir_ / "chunks";
-        if (std::filesystem::is_directory(chunks_dir, ec)) {
-            for (const auto& entry : std::filesystem::recursive_directory_iterator(chunks_dir, ec)) {
-                if (!entry.is_regular_file(ec) || !older_than_hour(entry.path())) {
-                    continue;
-                }
-                const std::string name = common::utf8_of(entry.path().filename());
-                const auto sha = crypto::sha256_from_hex(name);
-                if (!sha) {
-                    std::filesystem::remove(entry.path(), ec);
-                    continue;
-                }
-                const auto present = has_row(*db_, "SELECT 1 FROM chunks WHERE sha256 = ?1", *sha);
-                if (present && !*present) {
-                    std::filesystem::remove(entry.path(), ec);
-                }
-            }
-        }
-    }
     auto upd = db_->prepare("UPDATE gc_runs SET phase = 'done', finished_at = ?2, error = ?3 WHERE id = ?1");
     const auto done = [&]() -> DbResult<void> {
         ES_TRY(upd);

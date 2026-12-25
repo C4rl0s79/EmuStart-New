@@ -381,6 +381,10 @@ public:
     // Faza 4: do `batch` wpisów od `run.position`. Pomija czytane chunki i treść wersji dodanych po
     // zamrożeniu. Zwraca stan po paczce albo nullopt, gdy lista się skończyła.
     [[nodiscard]] ContentResult<std::optional<GcRun>> gc_delete(const GcRun& run, std::size_t batch);
+    // AUD-06: pliki chunków starsze niż próg trwających zapisów; sam dysk, bez bazy (wołać bez blokady).
+    [[nodiscard]] std::vector<crypto::Sha256Digest> old_chunk_files() const;
+    // Usuwa z tej listy pliki bez wiersza w bazie (przerwany zapis przed INSERT).
+    [[nodiscard]] ContentResult<void> remove_stray_chunks(std::span<const crypto::Sha256Digest> files);
     // Faza 5: pliki indeksów i ChunkSetów wersji `retired`, lista zamrożona, `gc_runs.phase = done`.
     [[nodiscard]] ContentResult<void> gc_finish(domain::Id run_id, domain::UnixMs now,
                                                 std::string_view error = {});

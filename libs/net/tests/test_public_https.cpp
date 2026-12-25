@@ -425,6 +425,29 @@ TEST_CASE("PublicHttps 8-5b: cancel przerywa pobieranie i nie wpuszcza nastepnyc
     CHECK(server.connections == 1);
 }
 
+TEST_CASE("PublicHttps 8-23: cancel budzi zadania czekajace na miejsce i na odstep", "[fast][net]") {
+    using namespace std::chrono_literals;
+    const Dir dir;
+    const auto tls = material(dir, "a", {"api.test.example"});
+    FakeServer server(tls, [](const auto&) { return ok(); });
+    PublicHttpsOptions o = options(tls.cert_pem);
+    o.max_connections = 1;
+    o.min_interval = 20s;
+    PublicHttpsClient client(o);
+    const auto send = [&] {
+        return client.send({.url = url("api.test.example", server.port())}).has_value();
+    };
+    REQUIRE(send());
+    const auto from = std::chrono::steady_clock::now();
+    auto spaced = std::async(std::launch::async, send);  // jedno czeka na odstęp, drugie na miejsce
+    auto queued = std::async(std::launch::async, send);
+    CHECK(spaced.wait_for(100ms) == std::future_status::timeout);
+    client.cancel();
+    CHECK_FALSE(spaced.get());
+    CHECK_FALSE(queued.get());
+    CHECK(std::chrono::steady_clock::now() - from < 10s);
+}
+
 TEST_CASE("PublicHttps: odstep miedzy zadaniami do hosta i limit rownoczesnych polaczen", "[fast][net]") {
     const Dir dir;
     const auto tls = material(dir, "a", {"api.test.example"});

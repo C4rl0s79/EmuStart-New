@@ -32,7 +32,7 @@ public:
     template <class F>
     static decltype(auto) unlocked(F&& f) {
         DbLock* held = current();
-        if (held == nullptr) {
+        if (held == nullptr || !held->lock_.owns_lock()) {  // bez blokady albo już wewnątrz `unlocked`
             return std::forward<F>(f)();
         }
         held->release();

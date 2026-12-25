@@ -112,6 +112,17 @@ TEST_CASE("FrameQueue: przepelnienie zastepuje zmiany biblioteki jedna podpowied
     CHECK(q.push(frame(api::EventType::library_delta), 16) == FrameQueue::Push::queued);
 }
 
+TEST_CASE("FrameQueue 8-23: przed hello nic nie wchodzi do kolejki polaczenia", "[fast][events]") {
+    FrameQueue q;
+    q.start_with_hello();
+    CHECK(q.push(frame(api::EventType::library_delta), 5) == FrameQueue::Push::dropped);
+    CHECK(q.empty());
+    REQUIRE(q.push(frame(api::EventType::hello), 6) == FrameQueue::Push::queued);
+    REQUIRE(q.push(frame(api::EventType::library_delta), 7) == FrameQueue::Push::queued);
+    CHECK(q.pop()->type == api::EventType::hello);
+    CHECK(q.pop()->type == api::EventType::library_delta);
+}
+
 TEST_CASE("FrameQueue: kolejka pelna ramek spoza biblioteki to wolny odbiorca, limit bajtow",
           "[fast][events]") {
     FrameQueue q(2, std::size_t{1} << 20U);

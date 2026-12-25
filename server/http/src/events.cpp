@@ -50,6 +50,10 @@ void FrameQueue::set_hint(std::int64_t rev) {
 }
 
 FrameQueue::Push FrameQueue::push(QueuedFrame frame, std::int64_t current_rev) {
+    if (hello_first_ && frame.type != api::EventType::hello) {
+        return Push::dropped;
+    }
+    hello_first_ = false;
     if (hint_pending_ && is_library_frame(frame.type)) {
         set_hint(current_rev);
         return Push::dropped;
