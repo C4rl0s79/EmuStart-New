@@ -5,6 +5,25 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-17 — szybka kopia bazy przed aktualizacją
+
+Zgłoszenie użytkownika 2026-12-25: pierwszy start nowej wersji serwera zapowiada 37 minut na kopię bazy 988 MB.
+
+Przyczyna: `VACUUM INTO` czyta strony w kolejności kluczy, czyli losowo po pliku. Gdy baza nie jest jeszcze w pamięci
+systemu, dysk talerzowy daje ok. 0,4 MB/s. Logi: ta sama kopia trwała 25 minut rano i poniżej minuty wieczorem.
+Serwer wczytuje bazę po kolei dopiero po aktualizacji.
+
+1. Wczytanie pliku bazy i dziennika po kolei tuż przed kopiowaniem, w jednym wspólnym miejscu (`copy_database`).
+2. Okno pokazuje wtedy „wczytywanie bazy”, a po nim jak dotąd postęp kopii i czas do końca.
+
+Zakres systemowy: `copy_database` to jedyne miejsce kopiujące bazę: przed aktualizacją, raz na dobę i na żądanie;
+`read_through` przeniesione z `server.cpp`, używają go też sprawdzanie po nagłym wyłączeniu i start serwera.
+
+Poprzednie wersje (EmustartNXT `mediastore.py`, `launchbox.py`): brak odpowiednika, tam `VACUUM` działał w miejscu, bez
+kopii przed aktualizacją.
+
+U innych użytkowników: na dysku SSD i przy małej bazie bez zauważalnej różnicy; mało pamięci to najwyżej dawna szybkość.
+
 ### Plan: 8-16 — Deck: serie, animowane okładki i start z Windows
 
 Krok 5, ostatni z przyjętej koncepcji Decka (8-14).

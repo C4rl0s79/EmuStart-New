@@ -4,6 +4,7 @@
 // Najpierw powstaje lokalnie (`<server_data>\backup`), potem trafia do folderu użytkownika. Folder bywa
 // niedostępny (dysk chmury bez zalogowania): kopia czeka lokalnie i jest dostarczana przy następnej próbie.
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -34,6 +35,10 @@ struct BackupSource {
 [[nodiscard]] std::optional<std::int64_t> backup_time(std::string_view file_name) noexcept;
 // Nazwy kopii w katalogu, od najnowszej. Brak katalogu = pusta lista.
 [[nodiscard]] std::vector<std::string> list_backups(const std::filesystem::path& dir);
+
+// Plik bazy i dziennik po kolei do pamięci systemu; `done` rośnie o odczytane bajty.
+void read_through(const std::filesystem::path& file, std::atomic<std::uint64_t>& done,
+                  const std::stop_token& stop = {});
 
 // Spójna, sprawdzona kopia działającej bazy w `local_dir`; wynik: ścieżka ZIP. Po błędzie nie zostają pliki
 // tymczasowe.
