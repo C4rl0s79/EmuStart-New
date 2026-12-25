@@ -12,6 +12,23 @@ FocusScope {
     Connections {
         target: AppState.library
         function onModelReset() { ++page.revision }
+        // Lista zmieniona w tle (8-25): to samo miejsce i ta sama zaznaczona gra.
+        function onModelAboutToBeReset() {
+            var y = gridWheel.animating ? gridWheel.destY : grid.contentY
+            var line = Math.max(0, Math.floor(y / grid.cellHeight))
+            page.place = {current: AppState.library.keyAt(grid.currentIndex), y: y, line: line,
+                          top: AppState.library.keyAt(line * grid.columns)}
+        }
+        function onRefreshed() {
+            var was = page.place
+            var current = AppState.library.rowOf(was.current)
+            if (current >= 0) grid.currentIndex = current
+            var top = AppState.library.rowOf(was.top)
+            var line = top >= 0 ? Math.floor(top / grid.columns) : was.line
+            grid.forceLayout()
+            gridWheel.stop()
+            grid.contentY = Math.max(0, Math.min(grid.contentHeight - grid.height, was.y + (line - was.line) * grid.cellHeight))
+        }
     }
     signal opened(var game)
     signal settingsRequested()
@@ -20,6 +37,7 @@ FocusScope {
     readonly property alias sidebar: sidebar
     readonly property alias searchField: search
     property bool filterOpen: false
+    property var place: null  // miejsce na liście sprzed przeładowania
 
     function show(row) {
         grid.currentIndex = row

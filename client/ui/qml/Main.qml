@@ -321,9 +321,12 @@ Window {
             // Nowa okładka po wyborze: wiersz gry jest kopią z chwili otwarcia.
             Connections {
                 target: AppState.library
-                function onModelReset() {
+                function onModelReset() { renew() }
+                function onDataChanged() { renew() }
+                function renew() {
                     var row = root.details ? AppState.library.rowOf(root.details.gameId) : -1
-                    if (row >= 0) root.details = AppState.library.get(row)
+                    var game = row >= 0 ? AppState.library.get(row) : null
+                    if (game && JSON.stringify(game) !== JSON.stringify(root.details)) root.details = game
                 }
             }
         }

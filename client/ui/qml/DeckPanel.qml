@@ -119,6 +119,7 @@ Window {
             Connections {
                 target: AppState.deck
                 function onModelReset() { ++list.revision; panel.pointed = "" }
+                function onDataChanged() { ++list.revision }
             }
             Connections {
                 target: panel.host

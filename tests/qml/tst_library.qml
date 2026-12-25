@@ -228,6 +228,40 @@ TestCase {
         verify(item.y >= view.contentY - 1 && item.y + item.height <= view.contentY + view.height + 1, "wiersz ucięty")
     }
 
+    // 8-25: okładki dochodzą w tle, a lista zostaje tam, gdzie gracz ją przewinął.
+    function test_background_refresh_keeps_place() {
+        var page = screen().item
+        var grid = page.grid
+        page.show(2)
+        var chosen = page.currentKey
+        grid.contentY = grid.cellHeight * 3 + 40
+        var top = AppState.library.keyAt(3 * grid.columns)
+        Samples.refreshLibrary(0)
+        wait(50)
+        compare(grid.contentY, grid.cellHeight * 3 + 40)
+        compare(page.currentKey, chosen)
+        Samples.refreshLibrary(grid.columns)
+        wait(50)
+        compare(AppState.library.count, 70 + grid.columns)
+        compare(grid.contentY, grid.cellHeight * 4 + 40)
+        compare(AppState.library.keyAt(4 * grid.columns), top)
+        compare(page.currentKey, chosen)
+        compare(grid.currentIndex, 2 + grid.columns)
+        Samples.showLibrary(true)
+        wait(50)
+        compare(grid.contentY, grid.cellHeight * 3 + 40)
+        AppState.tv = true
+        tryVerify(function () { return screen().item && screen().item.flow !== undefined })
+        page = screen().item
+        page.jumpTo(5)
+        chosen = page.currentKey
+        Samples.refreshLibrary(3)
+        wait(50)
+        compare(page.currentKey, chosen)
+        compare(page.flow.currentIndex, 8)
+        Samples.showLibrary(true)
+    }
+
     function test_desktop_selection_stays_on_screen() {
         win.height = 420
         var page = screen().item

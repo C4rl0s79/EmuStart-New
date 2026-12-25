@@ -193,7 +193,9 @@ LibraryModel::LibraryModel(QObject* parent) : QAbstractListModel(parent) {}
 void LibraryModel::setItems(std::vector<api::LibraryItem> items) {
     // Ta sama lista gier (np. po pobraniu okładki): drzewa grup zostają.
     const bool same = std::ranges::equal(items, items_, {}, &api::LibraryItem::id, &api::LibraryItem::id);
-    beginResetModel();
+    if (!same) {
+        beginResetModel();
+    }
     items_ = std::move(items);
     genres_.assign(items_.size(), {});
     for (std::size_t i = 0; i < items_.size(); ++i) {
@@ -206,7 +208,7 @@ void LibraryModel::setItems(std::vector<api::LibraryItem> items) {
     if (!same) {
         buildTrees();
     }
-    rebuild(false, true);
+    rebuild(true, !same);
 }
 
 void LibraryModel::buildTrees() {
@@ -329,7 +331,7 @@ void LibraryModel::setHiddenSeries(const QString& value) {
     if (all != hide_all_series_ || names != hidden_series_) {
         hide_all_series_ = all;
         hidden_series_ = std::move(names);
-        rebuild();
+        rebuild(true);
     }
 }
 
@@ -514,19 +516,25 @@ void LibraryModel::rebuild(bool keep, bool resetting) {
         }
     }
     sortVisible(rows);
-    if (!keep || rows != visible_ || tiles != tiles_) {
+    const bool changed = !keep || resetting || rows != visible_ || tiles != tiles_;
+    if (changed) {
         if (!resetting) {
             beginResetModel();
         }
         visible_ = std::move(rows);
         tiles_ = std::move(tiles);
         endResetModel();
+    } else if (count() > 0) {
+        emit dataChanged(index(0), index(count() - 1));
     }
     if (count() != before) {
         emit countChanged();
     }
     if (stack_.size() != depth) {
         emit crumbsChanged();
+    }
+    if (keep && changed) {
+        emit refreshed();
     }
 }
 
@@ -856,7 +864,7 @@ void LibraryModel::setInstalled(QSet<QString> ids) {
     if (ids != installed_) {
         installed_ = std::move(ids);
         if (show_ == QStringLiteral("installed") || show_ == QStringLiteral("missing")) {
-            rebuild();
+            rebuild(true);
         }
     }
 }
@@ -864,7 +872,7 @@ void LibraryModel::setInstalled(QSet<QString> ids) {
 void LibraryModel::setHidden(QSet<QString> keys) {
     if (keys != hidden_) {
         hidden_ = std::move(keys);
-        rebuild();
+        rebuild(true);
     }
 }
 
@@ -929,32 +937,40 @@ void SourcesModel::rebuild(const std::vector<api::LibraryItem>& items, const QSe
             ++sources[source_key(g)];
         }
     }
-    beginResetModel();
-    entries_.clear();
-    entries_.push_back({QString(), QStringLiteral("Wszystkie"), shown});
+    std::vector<Entry> next;
+    next.push_back({QString(), QStringLiteral("Wszystkie"), shown});
     if (series > 0) {
-        entries_.push_back({kSeriesKey, QStringLiteral("Serie"), series});
+        next.push_back({kSeriesKey, QStringLiteral("Serie"), series});
     }
     if (collections > 0) {
-        entries_.push_back({kCollectionsKey, QStringLiteral("Kolekcje"), collections});
+        next.push_back({kCollectionsKey, QStringLiteral("Kolekcje"), collections});
     }
     for (const auto& [key, label] : {std::pair{QStringLiteral("fam:pc"), QStringLiteral("PC")},
                                      std::pair{QStringLiteral("fam:console"), QStringLiteral("Konsole")},
                                      std::pair{QStringLiteral("fam:computer"), QStringLiteral("Komputery")},
                                      std::pair{QStringLiteral("fam:arcade"), QStringLiteral("Arcade")}}) {
         if (const auto it = families.find(key); it != families.end()) {
-            entries_.push_back({key, label, it->second});
+            next.push_back({key, label, it->second});
         }
     }
     for (const api::GameSource s : {api::GameSource::gog, api::GameSource::steam, api::GameSource::emu}) {
         const QString key = QStringLiteral("src:") + qs(std::string(api::to_string(s)));
         if (const auto it = sources.find(key); it != sources.end()) {
-            entries_.push_back({key, source_label(s), it->second});
+            next.push_back({key, source_label(s), it->second});
         }
     }
     for (const auto& [key, n] : systems) {
-        entries_.push_back({key, key.mid(4).toUpper(), n});
+        next.push_back({key, key.mid(4).toUpper(), n});
     }
+    if (std::ranges::equal(next, entries_, {}, &Entry::key, &Entry::key)) {
+        if (next != entries_) {
+            entries_ = std::move(next);
+            emit dataChanged(index(0), index(count() - 1));
+        }
+        return;
+    }
+    beginResetModel();
+    entries_ = std::move(next);
     endResetModel();
     emit countChanged();
 }
