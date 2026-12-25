@@ -81,7 +81,7 @@ public slots:
     void choosePlayer(qint64 id, const QString& pin);
     void newPlayer();
     // PIN bieżącego gracza; pusty = bez PIN-u.
-    void setPin(const QString& pin);
+    void setPin(const QString& pin, const QString& old = {});  // `old`: dotychczasowy, gdy PIN już jest
     // Usuwa gracza (0 = bieżącego) z tego komputera; program uruchamia się od nowa.
     void removePlayer(qint64 id);
     void enroll(const QString& link, const QString& login, const QString& password,
@@ -243,8 +243,9 @@ private:
     std::unique_ptr<cli::app::Session> session_;
     std::unique_ptr<db::Database> db_;
     std::unique_ptr<cli::infra::AccountStore> accounts_;
-    int pin_tries_ = 0;
-    std::chrono::steady_clock::time_point pin_wait_{};
+    // Jedyne miejsce sprawdzania PIN-u (6d-4): pusty wynik = przyjęty, inaczej komunikat.
+    [[nodiscard]] QString checkPin(qint64 id, const QString& pin);
+    qint64 pin_ready_ = 0;  // stan sprawdzania PIN-u (6d-4)
     std::unique_ptr<cli::infra::LibraryCache> cache_;
     std::unique_ptr<cli::app::LibrarySync> sync_;
     std::unique_ptr<cli::app::MediaSync> media_;

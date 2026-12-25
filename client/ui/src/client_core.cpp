@@ -30,6 +30,8 @@
 #include <map>
 #include <set>
 #include <span>
+#include <sstream>
+#include <tuple>
 #include <utility>
 
 namespace es::ui {
@@ -134,6 +136,10 @@ struct Pin {
     [[nodiscard]] bool asks() const { return value || unknown; }
 };
 
+std::string pin_guard(std::int64_t id) {
+    return "pin.guard:" + std::to_string(id);
+}  // złe próby gracza
+
 Pin pin_of(const fs::path& folder) {
     const auto keys = storage::SecretStore::open(folder / "keys.bin");
     return keys ? Pin{keys->get(kPin)}
@@ -193,32 +199,60 @@ void ClientCore::publishPlayers(const QString& message) {
         }
     }
     emit playersLoaded(out, message);
-    emit phaseChanged(QStringLiteral("accounts"), {});
+    if (!cache_) {  // gracz już otwarty (odmowa usunięcia PIN-u): ekran zostaje
+        emit phaseChanged(QStringLiteral("accounts"), {});
+    }
+}
+
+QString ClientCore::checkPin(qint64 id, const QString& pin) {
+    const Pin wanted = pin_of(accounts_->folder(id));
+    if (wanted.unknown) {
+        return QStringLiteral("Nie da się teraz odczytać PIN-u. Spróbuj za chwilę.");
+    }
+    if (!wanted.value) {
+        return {};
+    }
+    const std::string key = pin_guard(id);
+    const auto stored = updates_->setting(key);
+    if (!stored) {
+        return QStringLiteral("Nie da się teraz sprawdzić PIN-u: ") + qs(stored.error().message);
+    }
+    int tries = 0;
+    std::int64_t last = 0;
+    std::istringstream(stored->value_or("")) >> tries >> last;
+    const std::int64_t now = QDateTime::currentMSecsSinceEpoch();
+    const auto save = [&](int n) {
+        return updates_->set_setting(key, std::to_string(n) + " " + std::to_string(now));
+    };
+    if (last > now) {  // zegar cofnięty: czekanie liczy się od teraz, nie do dawnej daty
+        last = now;
+        if (const auto r = save(tries); !r) {
+            return QStringLiteral("Nie da się teraz sprawdzić PIN-u: ") + qs(r.error().message);
+        }
+    }
+    const std::int64_t wait =
+        tries < 3 ? 0 : std::min<std::int64_t>(300'000, std::int64_t{2000} << std::min(tries - 3, 8));
+    if (const std::int64_t left = last + wait - now; left > 0) {
+        return QStringLiteral("Za dużo złych PIN-ów. Spróbuj za %1 s.").arg((left + 999) / 1000);
+    }
+    const bool good = crypto::ct_equal(wanted.value->reveal(), utf8(pin));
+    // 6d-4: celowe, nie upraszczać.
+    const bool repeated = good && pin_ready_ == id;
+    pin_ready_ = good && !repeated ? id : 0;
+    if (const auto r = save(repeated ? 0 : std::min(tries + 1, 1000)); !r) {
+        pin_ready_ = 0;
+        return QStringLiteral("Nie da się teraz sprawdzić PIN-u: ") + qs(r.error().message);
+    }
+    return repeated ? QString() : QStringLiteral("Zły PIN.");
 }
 
 void ClientCore::choosePlayer(qint64 id, const QString& pin) {
     if (cache_ || !accounts_) {
         return;  // gracz już wybrany
     }
-    const Pin wanted = pin_of(accounts_->folder(id));
-    if (wanted.unknown) {
-        publishPlayers(QStringLiteral("Nie da się teraz odczytać PIN-u. Spróbuj za chwilę."));
+    if (const QString refused = checkPin(id, pin); !refused.isEmpty()) {
+        publishPlayers(refused);
         return;
-    }
-    if (wanted.value) {
-        const auto now = std::chrono::steady_clock::now();
-        if (now < pin_wait_) {
-            publishPlayers(QStringLiteral("Za dużo złych PIN-ów. Spróbuj za %1 s.")
-                               .arg(std::chrono::ceil<std::chrono::seconds>(pin_wait_ - now).count()));
-            return;
-        }
-        if (!crypto::ct_equal(wanted.value->reveal(), utf8(pin))) {
-            if (++pin_tries_ >= 5) {
-                pin_wait_ = now + std::chrono::seconds(30);
-            }
-            publishPlayers(QStringLiteral("Zły PIN."));
-            return;
-        }
     }
     if (const auto r = accounts_->activate(id); !r) {
         publishPlayers(QStringLiteral("Nie da się wczytać danych gracza: ") + qs(r.error().message));
@@ -258,14 +292,22 @@ void ClientCore::publishPlayer() {
                       QString::fromStdWString(client_root_->account_dir().wstring()));
 }
 
-void ClientCore::setPin(const QString& pin) {
+void ClientCore::setPin(const QString& pin, const QString& old) {
     if (!keys_) {
+        return;
+    }
+    const auto id = accounts_->active();
+    const QString refused = id ? checkPin(*id, old) : qs(id.error().message);
+    if (!refused.isEmpty()) {
+        publishPlayers(refused);
         return;
     }
     const std::string value = utf8(pin);
     const auto saved = value.empty() ? keys_->erase(kPin) : keys_->set(kPin, storage::SecretValue(value));
     if (!saved) {
         emit jobFinished(false, QStringLiteral("Nie da się zapisać PIN-u: ") + qs(saved.error().message));
+    } else {
+        std::ignore = updates_->set_setting(pin_guard(*id), "0 0");  // nowy PIN: licznik od zera
     }
     publishPlayer();
 }

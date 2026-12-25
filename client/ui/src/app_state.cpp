@@ -318,8 +318,8 @@ void AppState::newPlayer() {
     post([c = core_] { c->newPlayer(); });
 }
 
-void AppState::setPin(const QString& pin) {
-    post([c = core_, pin] { c->setPin(pin); });
+void AppState::setPin(const QString& pin, const QString& old) {
+    post([c = core_, pin, old] { c->setPin(pin, old); });
 }
 
 void AppState::removePlayer(qint64 id) {

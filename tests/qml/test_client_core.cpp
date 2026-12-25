@@ -4,11 +4,13 @@
 
 #include "es/cli/infra/client_db.hpp"
 #include "es/cli/infra/device_file.hpp"
+#include "es/cli/infra/package_store.hpp"
 #include "es/srv/infra/library_store.hpp"
 #include "es/ui/client_core.hpp"
 #include "es/ui/library_model.hpp"
 
 #include <QCoreApplication>
+#include <QDateTime>
 
 #include <algorithm>
 #include <functional>
@@ -209,8 +211,53 @@ TEST_CASE("6d-1: wybor gracza, PIN i nowy gracz", "[fast][client]") {
         CHECK(asked.phase == QStringLiteral("accounts"));
         CHECK(asked.message == QStringLiteral("Zły PIN."));
         asked.core.choosePlayer(1, QStringLiteral("1234"));
-        CHECK(asked.phase == QStringLiteral("ready"));
-        asked.core.setPin({});
+        CHECK(asked.phase == QStringLiteral("accounts"));
+        CHECK(asked.message == QStringLiteral("Zły PIN."));
+        asked.core.choosePlayer(1, QStringLiteral("9999"));
+        asked.core.choosePlayer(1, QStringLiteral("1234"));
+        CHECK(asked.message.startsWith(QStringLiteral("Za dużo złych PIN-ów")));
+    }
+    const auto guard = [&](const std::string& value) {
+        auto db = infra::open_client_db(root / "data" / "client.sqlite").value();
+        REQUIRE(infra::UpdateStore(db).set_setting("pin.guard:1", value).has_value());
+    };
+    const auto ms = [] { return QDateTime::currentMSecsSinceEpoch(); };
+    guard("8 " + std::to_string(ms()));
+    {
+        Run asked(root);  // blokada przetrwała ponowne uruchomienie
+        asked.core.choosePlayer(1, QStringLiteral("1234"));
+        CHECK(asked.message.startsWith(QStringLiteral("Za dużo złych PIN-ów")));
+        CHECK(asked.phase == QStringLiteral("accounts"));
+    }
+    guard("8 " + std::to_string(ms() + 86'400'000LL));  // zegar cofnięty o dobę: najwyżej 64 s
+    {
+        Run asked(root);
+        asked.core.choosePlayer(1, QStringLiteral("1234"));
+        CHECK(asked.message == QStringLiteral("Za dużo złych PIN-ów. Spróbuj za 64 s."));
+    }
+    guard("0 0");
+    {
+        Run asked(root);
+        asked.core.choosePlayer(1, QStringLiteral("1234"));
+        asked.core.choosePlayer(1, QStringLiteral("1234"));
+        REQUIRE(asked.phase == QStringLiteral("ready"));
+        asked.core.setPin({});  // bez obecnego PIN-u nie znika
+        asked.core.setPin(QStringLiteral("5678"), QStringLiteral("9999"));
+        asked.core.setPin({}, QStringLiteral("1234"));
+        CHECK(asked.player["pin"].toBool());
+        CHECK(asked.phase == QStringLiteral("ready"));  // odmowa nie wraca do wyboru gracza
+    }
+    guard("0 0");
+    {
+        Run asked(root);
+        asked.core.choosePlayer(1, QStringLiteral("1234"));
+        asked.core.choosePlayer(1, QStringLiteral("1234"));
+        REQUIRE(asked.phase == QStringLiteral("ready"));
+        asked.core.setPin({}, QStringLiteral("1234"));
+        CHECK(asked.player["pin"].toBool());
+        CHECK(asked.phase == QStringLiteral("ready"));  // odmowa nie wraca do wyboru gracza
+        asked.core.setPin({}, QStringLiteral("1234"));
+        CHECK_FALSE(asked.player["pin"].toBool());
     }
     {
         Run add(root, QStringLiteral("players"));
