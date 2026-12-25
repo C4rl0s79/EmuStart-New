@@ -97,8 +97,30 @@ void AppState::setNotice(const QString& notice) {
 }
 
 void AppState::updateMotion() {
-    motion_.setActive(QGuiApplication::applicationState() == Qt::ApplicationActive &&
-                      !(job_active_ && job_title_ == QStringLiteral("Gra uruchomiona")));
+    const bool playing = job_active_ && job_title_ == QStringLiteral("Gra uruchomiona");
+    motion_.setActive(QGuiApplication::applicationState() == Qt::ApplicationActive && !playing,
+                      deck_moving_ && !playing);
+}
+
+void AppState::setDeckMoving(bool on) {
+    deck_moving_ = on;
+    updateMotion();
+}
+
+void AppState::showDeckTab(const QString& key) {
+    deck_key_ = key;
+    deck_.showTab(key, deck_series_.value(key));
+}
+
+bool AppState::autostart() const {
+    return autostart_ && autostart_->on();
+}
+
+void AppState::setAutostart(bool on) {
+    if (autostart_) {
+        autostart_->set(on);
+        emit autostartChanged();
+    }
 }
 
 void AppState::setPhase(const QString& phase) {
@@ -135,7 +157,7 @@ void AppState::rebuildDeck() {
     rebuildDeckTabs();
 }
 
-// Kolekcje, potem platformy; w obu najpierw te z największą liczbą gier.
+// Kolekcje, platformy, serie; w każdej grupie najpierw te z największą liczbą gier.
 void AppState::rebuildDeckTabs() {
     QVariantList tabs;
     const auto add = [&tabs](std::vector<QVariantMap> group) {
@@ -167,9 +189,28 @@ void AppState::rebuildDeckTabs() {
                             logo.startsWith(QStringLiteral("qrc:")) ? QString() : logo));
     }
     add(std::move(group));
+    // Skład serii z całej biblioteki: z samych zainstalowanych gier nie da się go odgadnąć.
+    group.clear();
+    deck_series_.clear();
+    QSet<QString> here;
+    for (const api::LibraryItem& g : deck_.items()) {
+        here.insert(QString::fromStdString(g.id));
+    }
+    for (LibraryModel::SeriesTab& s : library_.seriesWith(here)) {
+        const QString key = QStringLiteral("ser:") + s.name;
+        QVariantMap row = tab(key, s.name, static_cast<int>(s.games.size()), s.logo);
+        row.insert(QStringLiteral("series"), true);
+        row.insert(QStringLiteral("picture"), s.picture);
+        group.push_back(std::move(row));
+        deck_series_.insert(key, std::move(s.games));
+    }
+    add(std::move(group));
     if (tabs != deck_tabs_) {
         deck_tabs_ = std::move(tabs);
         emit deckTabsChanged();
+    }
+    if (deck_series_.contains(deck_key_)) {  // otwarta seria: mogły dojść albo zniknąć gry
+        showDeckTab(deck_key_);
     }
 }
 
@@ -183,8 +224,8 @@ void AppState::setGroups(std::shared_ptr<const LibraryGroups> groups) {
     const int series = library_.groupCount(QStringLiteral("grp:series"));
     const int collections = library_.groupCount(QStringLiteral("grp:collections"));
     deck_.setGroups(groups);
-    rebuildDeckTabs();
     library_.setGroups(std::move(groups));
+    rebuildDeckTabs();
     emit groupsChanged();
     if (series != library_.groupCount(QStringLiteral("grp:series")) ||
         collections != library_.groupCount(QStringLiteral("grp:collections"))) {
@@ -248,12 +289,15 @@ void AppState::startCore(const std::filesystem::path& root) {
     });
     connect(core_, &ClientCore::artLoaded, this, [this](const LibraryArtPtr& art) {
         library_.setArt(art->hero, art->logo);
+        rebuildDeckTabs();
         motion_.setChoices(art->own);
     });
     connect(core_, &ClientCore::groupsLoaded, this,
             [this](const LibraryGroupsPtr& groups) { setGroups(groups); });
-    connect(core_, &ClientCore::seriesArtLoaded, this,
-            [this](const QHash<QString, QString>& art) { library_.setSeriesArt(art); });
+    connect(core_, &ClientCore::seriesArtLoaded, this, [this](const QHash<QString, QString>& art) {
+        library_.setSeriesArt(art);
+        rebuildDeckTabs();
+    });
     connect(core_, &ClientCore::logosLoaded, this, [this](const QHash<QString, QString>& logos) {
         sources_.setLogos(logos);
         rebuildDeckTabs();
@@ -330,6 +374,8 @@ void AppState::startCore(const std::filesystem::path& root) {
         traceUi();
     }
     connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, &AppState::updateMotion);
+    autostart_.emplace(QCoreApplication::applicationFilePath().toStdWString());
+    autostart_->follow();
     worker_.start();
     const QString r = QString::fromStdWString(root.wstring());
     post([c = core_, r] { c->start(r); });
@@ -538,6 +584,8 @@ void AppState::setSettings(const QVariantMap& settings) {
     const std::uint32_t flags_before = hidden_flags(settings_);
     const QString series = QStringLiteral("hiddenSeries");
     const bool series_changed = settings_.value(series).toString() != settings.value(series).toString();
+    const auto differs = [&](const QString& name) { return settings_.value(name) != settings.value(name); };
+    const bool deck_changed = differs(QStringLiteral("deck"));
     settings_ = settings;
     const QSet<QString> hidden = hidden_systems(settings_);
     const std::uint32_t flags = hidden_flags(settings_);
@@ -557,7 +605,9 @@ void AppState::setSettings(const QVariantMap& settings) {
     deck_.setSort(settings_.value(QStringLiteral("sort")).toString());
     deck_.setHidden(hidden);
     deck_.setHiddenFlags(flags);
-    rebuildDeck();
+    if (deck_changed || hidden != before || flags != flags_before || series_changed) {
+        rebuildDeck();
+    }
     emit settingsChanged();
     mergePads();
     setTv(settings_.value(QStringLiteral("profile")).toString() == QStringLiteral("tv") || force_tv_);
@@ -667,6 +717,9 @@ void AppState::setPendingDevices(const QVariantList& items) {
 }
 
 void AppState::setSetting(const QString& key, const QString& value) {
+    if (key == QStringLiteral("deck.enabled") && value == QStringLiteral("0")) {
+        setAutostart(false);  // bez Decka program otwierałby przy starcie systemu całe okno
+    }
     if (core_ == nullptr) {  // testy QML: bez rdzenia
         static const QMap<QString, QString> kNames{
             {QStringLiteral("profile"), QStringLiteral("profile")},

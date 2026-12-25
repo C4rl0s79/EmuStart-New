@@ -126,9 +126,10 @@ void ArtMotion::setOn(bool on) {
     }
 }
 
-void ArtMotion::setActive(bool active) {
-    if (active != active_) {
+void ArtMotion::setActive(bool active, bool deck) {
+    if (active != active_ || deck != deck_) {
         active_ = active;
+        deck_ = deck;
         ++*generation_;
         queue_.clear();  // po powrocie widok zgłosi widoczne od nowa
         bump();
@@ -168,7 +169,7 @@ void ArtMotion::setMatch(const QString& gameId, api::ArtProvider provider, const
 void ArtMotion::want(const QString& gameId, const QString& title, int year, const QString& kind) {
     const QString key = key_of(kind, gameId);
     const qint64 now = clock_.elapsed();
-    if (!active_ || !may(gameId, kind) || ready_.contains(key) || busy_.contains(key) ||
+    if ((!active_ && !deck_) || !may(gameId, kind) || ready_.contains(key) || busy_.contains(key) ||
         failed_.value(key) > now) {
         return;
     }

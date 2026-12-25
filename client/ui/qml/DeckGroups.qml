@@ -45,7 +45,7 @@ Window {
         x: 20
         y: 16
         width: parent.width - 40
-        text: "Ptaszek pokazuje zakładkę na pasku. Przeciągnij, żeby zmienić kolejność; dwuklik zmienia nazwę."
+        text: "Ptaszek pokazuje zakładkę na pasku; serie są na końcu listy. Przeciągnij, żeby zmienić kolejność; dwuklik zmienia nazwę."
         color: Theme.textMuted
         font.family: Theme.bodyFont
         font.pixelSize: 15
@@ -83,7 +83,7 @@ Window {
         delegate: Rectangle {
             id: line
             required property int index
-            readonly property var tab: page.host.allTabs[index] || ({label: "", name: "", games: 0, hidden: false})
+            readonly property var tab: page.host.allTabs[index] || ({label: "", name: "", games: 0, hidden: false, series: false})
             objectName: "deckGroup_" + index
             width: ListView.view.width
             height: 40
@@ -131,7 +131,7 @@ Window {
                 id: count
                 x: parent.width - width - 12
                 height: parent.height
-                text: "gier: " + line.tab.games
+                text: (line.tab.series ? "seria  ·  " : "") + "gier: " + line.tab.games
                 color: Theme.textMuted
                 font.family: Theme.bodyFont
                 font.pixelSize: 14
@@ -187,7 +187,7 @@ Window {
             ActionButton { size: 16; quiet: true; primary: false; visible: !page.renaming; text: "Wyżej"; onActivated: page.host.move(page.chosen, page.row - 1) }
             ActionButton { size: 16; quiet: true; primary: false; visible: !page.renaming; text: "Niżej"; onActivated: page.host.move(page.chosen, page.row + 1) }
             ActionButton { size: 16; quiet: true; primary: false; visible: !page.renaming; text: "Zmień nazwę"; onActivated: page.rename() }
-            ActionButton { size: 16; quiet: true; primary: false; visible: !page.renaming; text: "Wszystkie"; onActivated: page.host.eachTab({hidden: false}) }
+            ActionButton { size: 16; quiet: true; primary: false; visible: !page.renaming; text: page.host.allTabs.some(function (t) { return t.series }) ? "Wszystkie bez serii" : "Wszystkie"; onActivated: page.host.eachTab({hidden: false}, true) }
             ActionButton { size: 16; quiet: true; primary: false; visible: !page.renaming; text: "Żadna"; onActivated: page.host.eachTab({hidden: true}) }
             ActionButton { size: 16; quiet: true; primary: false; visible: page.renaming; text: "Anuluj"; onActivated: page.finish(false) }
             ActionButton { size: 16; text: page.renaming ? "Zapisz" : "Gotowe"; onActivated: page.renaming ? page.finish(true) : page.close() }

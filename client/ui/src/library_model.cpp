@@ -245,9 +245,34 @@ std::vector<std::pair<QString, int>> LibraryModel::collectionSizes() const {
     return out;
 }
 
-void LibraryModel::showTab(const QString& key) {
+std::vector<LibraryModel::SeriesTab> LibraryModel::seriesWith(const QSet<QString>& ids) const {
+    std::vector<SeriesTab> out;
+    if (ids.isEmpty()) {
+        return out;
+    }
+    for (const GroupTree::Tile& t : topTiles(kSeriesKey)) {
+        QSet<QString> games;
+        for (const int g : t.games) {
+            if (const QString id = qs(items_[static_cast<std::size_t>(g)].id); ids.contains(id)) {
+                games.insert(id);
+            }
+        }
+        if (!games.isEmpty() && !seriesHidden(t)) {
+            out.push_back({qs(t.path.back()), std::move(games), seriesLogo(t), seriesPicture(t)});
+        }
+    }
+    return out;
+}
+
+void LibraryModel::showTab(const QString& key, QSet<QString> only) {
     const bool collection = key.startsWith(kCollection);
-    setFilter(collection ? QString(kCollectionsKey) : key);
+    const bool changed = only != only_;
+    only_ = std::move(only);
+    const QString filter = collection ? QString(kCollectionsKey) : only_.isEmpty() ? key : QString();
+    if (changed && filter == filter_) {
+        rebuild();
+    }
+    setFilter(filter);
     const std::vector<GroupTree::Path> stack =
         collection ? std::vector<GroupTree::Path>{{key.mid(kCollection.size()).toStdString()}}
                    : std::vector<GroupTree::Path>{};
@@ -388,6 +413,9 @@ bool LibraryModel::passes(std::size_t i, const QString& skip) const {
         (show_ == QStringLiteral("missing") && installed_.contains(qs(g.id)))) {
         return false;
     }
+    if (!only_.isEmpty() && !only_.contains(qs(g.id))) {
+        return false;
+    }
     if (tree() != nullptr) {
         if (skip != QStringLiteral("search") && i < members_.size() && members_[i] == 0) {
             return false;
@@ -522,7 +550,7 @@ int LibraryModel::jump(int row, bool forward) const {
 }
 
 void LibraryModel::sortVisible(std::vector<int>& rows) const {
-    if (filter_ == kSeriesKey) {  // zawsze od najstarszej, bez daty na końcu
+    if (filter_ == kSeriesKey || !only_.isEmpty()) {  // zawsze od najstarszej, bez daty na końcu
         std::ranges::stable_sort(rows, {}, [&](int i) { return released(i); });
         return;
     }

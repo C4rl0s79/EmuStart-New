@@ -30,6 +30,7 @@ class ArtMotion : public QObject {
     QML_ANONYMOUS
     Q_PROPERTY(bool on READ on NOTIFY changed)          // ustawienie gracza
     Q_PROPERTY(bool active READ active NOTIFY changed)  // okno aktywne i nie trwa gra
+    Q_PROPERTY(bool deck READ deck NOTIFY changed)      // otwarty panel Decka i nie trwa gra (8-16)
     Q_PROPERTY(int preparing READ preparing NOTIFY changed)
     Q_PROPERTY(int revision READ revision NOTIFY changed)  // odświeża `file` i `may` w QML
 
@@ -47,12 +48,13 @@ public:
     void setMatches(cli::app::ArtSync::Matches matches) { matches_ = std::move(matches); }
     void setMatch(const QString& gameId, api::ArtProvider provider, const cli::app::ArtSync::Match& match);
     void setOn(bool on);
-    void setActive(bool active);
+    void setActive(bool active, bool deck = false);
     void setLimit(std::uintmax_t bytes) { limit_ = bytes; }
     void retry();  // znowu jest połączenie: nieudane jeszcze raz
 
     [[nodiscard]] bool on() const noexcept { return on_; }
     [[nodiscard]] bool active() const noexcept { return active_; }
+    [[nodiscard]] bool deck() const noexcept { return deck_; }
     [[nodiscard]] int preparing() const noexcept { return static_cast<int>(queue_.size()) + running_; }
     [[nodiscard]] int revision() const noexcept { return revision_; }
 
@@ -113,6 +115,7 @@ private:
     std::shared_ptr<Pauses> pauses_ = std::make_shared<Pauses>();
     bool on_ = true;
     bool active_ = true;
+    bool deck_ = false;
     QThreadPool pool_;  // na końcu: niszczona pierwsza, czeka na zadania
 };
 
