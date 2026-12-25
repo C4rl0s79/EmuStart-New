@@ -133,6 +133,7 @@ Item {
             compare(AppState.game.gameId, "gog:2")
             Samples.failGame("gog:2", "nieudane odświeżenie")
             compare(AppState.game.gameId, "gog:2")  // ostatnie dane zostają
+            Samples.clearMessage()  // stan jest wspólny dla wszystkich testów
             AppState.openGame("")
         }
 
