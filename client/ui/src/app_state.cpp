@@ -56,10 +56,7 @@ std::uint32_t hidden_flags(const QVariantMap& settings) {
 AppState::AppState(QObject* parent) : QObject(parent) {}
 
 AppState::~AppState() {
-    if (core_ != nullptr) {
-        worker_.quit();
-        worker_.wait();
-    }
+    stopCore();
 }
 
 AppState* AppState::instance() {
@@ -289,12 +286,13 @@ void AppState::post(F&& f) {
     }
 }
 
-void AppState::stopCore() {
+void AppState::stopCore(QDeadlineTimer limit) {
     if (core_ != nullptr) {
-        core_->requestCancel();
+        core_->requestStop();
         worker_.quit();
-        worker_.wait();
-        core_ = nullptr;
+        if (worker_.wait(limit)) {
+            core_ = nullptr;
+        }
     }
 }
 

@@ -66,14 +66,14 @@ public:
     [[nodiscard]] db::DbResult<void> remove(const std::string& package_id);
     // Nowy katalog pakietu (po przeniesieniu plików).
     [[nodiscard]] db::DbResult<void> set_rel_dir(const std::string& package_id, const std::string& rel_dir);
-    [[nodiscard]] db::DbResult<void> set_selection(const std::string& package_id,
-                                                   const std::string& selection_json);
     // Pakiety w stanie `installed`, po `package_id`.
     [[nodiscard]] db::DbResult<std::vector<PackageRef>> installed();
 
-    // Dziennik aktualizacji zapisany w jednej transakcji (wszystkie kroki `pending`).
-    [[nodiscard]] db::DbResult<void> write_journal(std::int64_t job_id,
-                                                   const std::vector<JournalStep>& steps);
+    // Dziennik aktualizacji (wszystkie kroki `pending`) i nowy wybór pakietu w jednej transakcji: po awarii
+    // `recover()` kończy podmianę zgodną z tym wyborem.
+    [[nodiscard]] db::DbResult<void> write_journal(std::int64_t job_id, const std::vector<JournalStep>& steps,
+                                                   const std::string& package_id,
+                                                   const std::optional<std::string>& selection_json);
     [[nodiscard]] db::DbResult<std::vector<JournalStep>> pending_steps(std::int64_t job_id);
     [[nodiscard]] db::DbResult<void> step_done(std::int64_t job_id, std::int64_t seq);
     // Ostatni krok: nowy indeks i manifest pakietu, usunięcie dziennika i zadania — jedna transakcja.

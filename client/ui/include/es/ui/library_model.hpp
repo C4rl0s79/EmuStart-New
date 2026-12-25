@@ -148,7 +148,7 @@ signals:
 
 private:
     // `keep` = bez odświeżania widoku, gdy wynik jest ten sam (praca w tle).
-    void rebuild(bool keep = false);
+    void rebuild(bool keep = false, bool resetting = false);
     void buildTrees();
     void sortVisible(std::vector<int>& rows) const;
     [[nodiscard]] std::int64_t released(int item) const;  // sekundy; bez daty = koniec listy

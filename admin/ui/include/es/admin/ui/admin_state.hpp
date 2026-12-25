@@ -23,6 +23,7 @@
 
 #include <atomic>
 #include <filesystem>
+#include <future>
 #include <map>
 #include <memory>
 #include <thread>
@@ -141,6 +142,7 @@ public:
 
     // Łączy z serwerem na wątku roboczym (aplikacja; testy QML podstawiają dane przez `setSection`).
     void start(std::wstring pipe, std::filesystem::path server_image);
+    void stop();  // przed wyjściem z `main`: `instance()` nie jest niszczone
     // Testy QML: dane sekcji bez serwera; wywołania akcji trafiają wtedy do `lastAction`.
     Q_INVOKABLE void setSection(const QString& name, const QVariantList& items);
     Q_PROPERTY(QString lastAction READ lastAction NOTIFY lastActionChanged)
@@ -293,6 +295,7 @@ private:
     std::wstring pipe_;
     std::filesystem::path image_;
     std::thread events_;
+    std::future<void> events_end_;
     std::atomic<bool> stopping_{false};
 };
 

@@ -572,6 +572,18 @@ ClientResult<std::pair<infra::InstalledPackage, mf::EsManifest>> load_installed(
 
 ClientResult<void> PackageInstaller::install(const std::string& package_id, const std::string& requested_dir,
                                              const mf::Selection& selection, const InstallOptions& options) {
+    for (int attempt = 0;; ++attempt) {
+        auto r = install_once(package_id, requested_dir, selection, options);
+        if (r || r.error().code != ClientErrc::version_gone || attempt == 2) {
+            return r;
+        }
+    }
+}
+
+ClientResult<void> PackageInstaller::install_once(const std::string& package_id,
+                                                  const std::string& requested_dir,
+                                                  const mf::Selection& selection,
+                                                  const InstallOptions& options) {
     if (!requested_dir.empty() && !safe_dir(requested_dir)) {
         return fail(ClientErrc::protocol, "katalog pakietu: niedozwolona ścieżka");
     }
@@ -1006,13 +1018,8 @@ ClientResult<void> PackageInstaller::update_once(const std::string& package_id, 
     const std::int64_t last = static_cast<std::int64_t>(steps.size());
     steps.push_back(
         {last, "commit", crypto::to_hex(r->manifest_sha)});  // sql-lint-allow: krok dziennika, nie SQL
-    // Nowy wybór zapisany przed dziennikiem: po awarii `recover()` kończy podmianę zgodną z tym wyborem.
-    if (chosen != nullptr) {
-        if (auto s = store_.set_selection(package_id, selection_json(*chosen)); !s) {
-            return from_db(s.error());
-        }
-    }
-    if (auto w = store_.write_journal(*job, steps); !w) {
+    const auto choice = chosen != nullptr ? std::optional(selection_json(*chosen)) : std::nullopt;
+    if (auto w = store_.write_journal(*job, steps, package_id, choice); !w) {
         return from_db(w.error());
     }
     return replay(package_id, *job);

@@ -203,13 +203,10 @@ void LibraryModel::setItems(std::vector<api::LibraryItem> items) {
             }
         }
     }
-    tiles_.clear();
-    visible_.clear();
     if (!same) {
         buildTrees();
     }
-    endResetModel();
-    rebuild();
+    rebuild(false, true);
 }
 
 void LibraryModel::buildTrees() {
@@ -467,7 +464,7 @@ bool LibraryModel::passes(std::size_t i, const QString& skip) const {
     return needle.isEmpty() || titled(g, needle);
 }
 
-void LibraryModel::rebuild(bool keep) {
+void LibraryModel::rebuild(bool keep, bool resetting) {
     const int before = count();
     const std::size_t depth = stack_.size();
     std::vector<int> rows;
@@ -518,7 +515,9 @@ void LibraryModel::rebuild(bool keep) {
     }
     sortVisible(rows);
     if (!keep || rows != visible_ || tiles != tiles_) {
-        beginResetModel();
+        if (!resetting) {
+            beginResetModel();
+        }
         visible_ = std::move(rows);
         tiles_ = std::move(tiles);
         endResetModel();

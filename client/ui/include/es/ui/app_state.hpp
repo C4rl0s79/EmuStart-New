@@ -12,6 +12,7 @@
 #include "es/ui/client_core.hpp"
 #include "es/ui/library_model.hpp"
 
+#include <QDeadlineTimer>
 #include <QElapsedTimer>
 #include <QObject>
 #include <QQmlEngine>
@@ -147,7 +148,8 @@ public:
     [[nodiscard]] QVariantMap player() const { return player_; }
     [[nodiscard]] bool relaunch() const noexcept { return relaunch_; }
     // Kończy wątek roboczy i zamyka bazę, zanim ruszy następny proces.
-    void stopCore();
+    // Po limicie wątek działa dalej (trwa gra albo zapytanie do serwera) i kończy go koniec procesu.
+    void stopCore(QDeadlineTimer limit = QDeadlineTimer(QDeadlineTimer::Forever));
     [[nodiscard]] QVariantMap achievements() const { return achievements_; }
     // Menu nad działającą grą (6b-21): "" / "basic" / "states".
     [[nodiscard]] QString gameMenu() const { return game_menu_; }

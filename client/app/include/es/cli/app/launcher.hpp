@@ -141,6 +141,8 @@ public:
     void set_extractor(std::filesystem::path exe) { extractor_ = std::move(exe); }
     // Menu EmuStart w grze, której emulator nie ma własnego (6b-21).
     void set_game_menu(GameMenu menu) { menu_ = std::move(menu); }
+    // Program się zamyka: przygotowana gra już nie startuje.
+    void set_stopping(std::function<bool()> stopping) { stopping_ = std::move(stopping); }
     // Konto RetroAchievements gracza na tę grę (7-16); brak = bez zmian w emulatorze.
     void set_achievements(std::function<std::optional<RaAccount>()> get) { achievements_ = std::move(get); }
     // Wysyła niewysłane sesje paczkami po 100; wynik: liczba przyjętych.
@@ -167,6 +169,7 @@ private:
     std::optional<SaveGame> shown_;  // ostatnio pokazany ekran zapisów
     std::filesystem::path extractor_;
     GameMenu menu_;
+    std::function<bool()> stopping_;
     std::function<std::optional<RaAccount>()> achievements_;
 };
 

@@ -915,13 +915,25 @@ void AdminState::liveRefresh(const QString& kind, bool finished) {
 }
 
 AdminState::~AdminState() {
+    stop();
+}
+
+void AdminState::stop() {
     stopping_ = true;
+    // Zawieszony serwer nie odpowiada na potoku: wątki kończy wtedy koniec procesu.
+    constexpr int kStopMs = 5000;
     if (events_.joinable()) {
-        events_.join();
+        if (events_end_.wait_for(std::chrono::milliseconds(kStopMs)) == std::future_status::ready) {
+            events_.join();
+        } else {
+            events_.detach();
+        }
     }
     if (core_ != nullptr) {
         worker_.quit();
-        worker_.wait();
+        if (worker_.wait(kStopMs)) {
+            core_ = nullptr;
+        }
     }
 }
 
@@ -1244,7 +1256,9 @@ void AdminState::start(std::wstring pipe, std::filesystem::path server_image) {
         emit connectionChanged();
         setMessage({});
         if (!events_.joinable()) {
-            events_ = std::thread([this] { eventsLoop(); });
+            std::packaged_task<void()> loop([this] { eventsLoop(); });
+            events_end_ = loop.get_future();
+            events_ = std::thread(std::move(loop));
         }
     });
     connect(core_, &AdminWorker::failed, this, [this](const QString& m, bool offline) {

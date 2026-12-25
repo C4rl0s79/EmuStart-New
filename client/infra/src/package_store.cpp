@@ -266,15 +266,6 @@ db::DbResult<void> PackageStore::set_rel_dir(const std::string& package_id, cons
     return run(s);
 }
 
-db::DbResult<void> PackageStore::set_selection(const std::string& package_id,
-                                               const std::string& selection_json) {
-    auto s = db_->prepare("UPDATE packages_installed SET selection_json = ?2 WHERE package_id = ?1");
-    if (!s || !s->bind_text(1, package_id) || !s->bind_text(2, selection_json)) {
-        return std::unexpected(bind_error());
-    }
-    return run(s);
-}
-
 db::DbResult<std::vector<PackageRef>> PackageStore::installed() {
     auto s = db_->prepare(
         "SELECT package_id, index_sha256 FROM packages_installed WHERE state = 'installed' ORDER BY "
@@ -295,10 +286,21 @@ db::DbResult<std::vector<PackageRef>> PackageStore::installed() {
     }
 }
 
-db::DbResult<void> PackageStore::write_journal(std::int64_t job_id, const std::vector<JournalStep>& steps) {
+db::DbResult<void> PackageStore::write_journal(std::int64_t job_id, const std::vector<JournalStep>& steps,
+                                               const std::string& package_id,
+                                               const std::optional<std::string>& selection_json) {
     auto tx = db_->begin();
     if (!tx) {
         return std::unexpected(std::move(tx.error()));
+    }
+    if (selection_json) {
+        auto s = db_->prepare("UPDATE packages_installed SET selection_json = ?2 WHERE package_id = ?1");
+        if (!s || !s->bind_text(1, package_id) || !s->bind_text(2, *selection_json)) {
+            return std::unexpected(bind_error());
+        }
+        if (auto r = run(s); !r) {
+            return r;
+        }
     }
     for (const JournalStep& st : steps) {
         auto s = db_->prepare(
