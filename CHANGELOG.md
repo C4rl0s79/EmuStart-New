@@ -5,6 +5,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-25 — przewinięta lista nie wraca sama na górę (zgłoszone i zaakceptowane 2026-12-25)
+
+Pobieranie grafik i serii w tle co chwilę wczytywało całą bibliotekę od nowa. Widok gubił wtedy przewinięcie i wracał do zaznaczonej gry.
+
+- Te same gry na liście: zmieniają się tylko dane kafelków (okładka), lista się nie przeładowuje. Dotyczy pulpitu, TV, Decka i listy platform.
+- Lista rzeczywiście się zmieniła (nowa gra, zmiana serii, ukrycie systemu): widok wraca do tego samego miejsca i tej samej zaznaczonej gry.
+- Zmiana filtra, szukania, sortowania i wejście do serii zaczynają od góry jak dotąd.
+
+Zakres systemowy: wspólny model biblioteki i lista platform, czyli wszystkie widoki, które z nich korzystają. Pozostałe listy (ustawienia,
+zapisy, gracze, Deck) mają za model liczbę wierszy albo własną listę i praca w tle ich nie przewija.
+
+Poprzednie wersje: `app_state.cpp` miał już takie porównanie tylko dla Decka; jest przeniesione do modelu wspólnego. W starym serwerze
+(`igdbseries.py`) brak odpowiednika, bo nie ma on listy gier; widok starego klienta nie był sprawdzany.
+
+U innych użytkowników: działa bez ustawień.
+
 ### Plan: 6c-5 — zapisy gier GOG osobno dla gracza i na wszystkich jego komputerach
 
 Ostatni krok zaakceptowanego planu 6c. Gra GOG zapisuje tam, gdzie chce: we własnym folderze, w Dokumentach albo w AppData. Zapisy domowników

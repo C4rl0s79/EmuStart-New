@@ -145,9 +145,11 @@ signals:
     void countChanged();
     void filtersChanged();
     void crumbsChanged();
+    // Lista przeładowana przez pracę w tle, nie przez gracza: widok wraca na swoje miejsce (8-25).
+    void refreshed();
 
 private:
-    // `keep` = bez odświeżania widoku, gdy wynik jest ten sam (praca w tle).
+    // `keep` = praca w tle: przy tych samych wierszach odświeżają się tylko ich dane.
     void rebuild(bool keep = false, bool resetting = false);
     void buildTrees();
     void sortVisible(std::vector<int>& rows) const;
@@ -233,6 +235,7 @@ private:
         QString key;
         QString label;
         int count = 0;
+        bool operator==(const Entry&) const = default;
     };
     std::vector<Entry> entries_;
     QHash<QString, QString> logos_;

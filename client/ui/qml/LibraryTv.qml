@@ -16,6 +16,7 @@ FocusScope {
     readonly property alias flow: flow
     property int systemIndex: 0
     property bool filterOpen: false
+    property string place: ""  // zaznaczona gra sprzed przeładowania listy
     property string filterFrom: ""  // zaznaczenie sprzed otwarcia filtrów
 
     function open() {
@@ -92,6 +93,13 @@ FocusScope {
     Connections {
         target: AppState.library
         function onModelReset() { ++page.revision }
+        function onDataChanged() { ++page.revision }
+        // Lista zmieniona w tle (8-25): zaznaczona zostaje ta sama gra.
+        function onModelAboutToBeReset() { page.place = AppState.library.keyAt(flow.currentIndex) }
+        function onRefreshed() {
+            var row = AppState.library.rowOf(page.place)
+            if (row >= 0 && row !== flow.currentIndex) page.jumpTo(row)
+        }
     }
     readonly property string currentKey: { page.revision; AppState.library.count; return AppState.library.keyAt(flow.currentIndex) }
     readonly property var current: {

@@ -69,12 +69,15 @@ TEST_CASE("8-24: odswiezenie biblioteki nie pokazuje pustej listy", "[fast][clie
         items[i].title = items[i].sort_title = "Gra " + std::to_string(i);
     }
     std::vector<int> seen;
+    int fresh = 0;
     QObject::connect(&m, &LibraryModel::modelReset, [&] { seen.push_back(m.count()); });
+    QObject::connect(&m, &LibraryModel::dataChanged, [&] { ++fresh; });
     m.setItems(items);
     m.setItems(items);
     items.pop_back();
     m.setItems(items);
-    CHECK(seen == std::vector<int>{3, 3, 2});
+    CHECK(seen == std::vector<int>{3, 2});
+    CHECK(fresh == 1);  // 8-25: te same gry nie przeładowują listy
 }
 
 TEST_CASE("Ukryte serie: wybrane, wszystkie i zadne", "[fast][client]") {

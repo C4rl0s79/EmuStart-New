@@ -221,6 +221,18 @@ public:
         }
         es::ui::AppState::instance()->setLibrary(std::move(games), full ? nullptr : &whole);
     }
+    // Praca w tle: nowa okładka (te same gry) albo też `more` nowych gier na początku listy.
+    Q_INVOKABLE void refreshLibrary(int more) {
+        auto games = sample_library();
+        games.back().cover_sha256 = std::string(64, 'a');
+        for (int i = 0; i < more; ++i) {
+            es::api::LibraryItem g = games.front();
+            g.id = "gog:nowa" + std::to_string(i);
+            g.title = g.sort_title = "AAA " + std::to_string(i);
+            games.insert(games.begin(), g);
+        }
+        es::ui::AppState::instance()->setLibrary(std::move(games), nullptr);
+    }
     // Świat „Kraina” z dwiema seriami (30 gier GOG po połowie), osobna seria SNES, kolekcja; `favorites`: też
     // „ulubione”.
     Q_INVOKABLE void showGroups(bool on, bool favorites = false) {
