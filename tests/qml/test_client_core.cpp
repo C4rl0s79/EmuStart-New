@@ -1,6 +1,6 @@
 // Rdzeń klienta (wątek roboczy UI) przeciw prawdziwemu es-server: utrata i powrót połączenia przełączają
 // bibliotekę między pełną a samymi zainstalowanymi grami.
-#include "../../client/app/tests/server_fixture.hpp"
+#include "../../client/app/tests/package_fixture.hpp"
 
 #include "es/cli/infra/client_db.hpp"
 #include "es/cli/infra/device_file.hpp"
@@ -102,7 +102,7 @@ TEST_CASE("6b-14: bez serwera tylko zainstalowane gry, po powrocie cala bibliote
     core.startEnroll();
     CHECK(phase == QStringLiteral("enroll"));
     core.cancelEnroll();
-    CHECK(phase == QStringLiteral("ready"));
+    REQUIRE(wait_for([&] { return phase == QStringLiteral("ready"); }));  // po zadaniach w tle (8-33)
     CHECK(games == all);
 
     f.admin.reset();
@@ -300,4 +300,108 @@ TEST_CASE("6d-1: wybor gracza, PIN i nowy gracz", "[fast][client]") {
     }
     Run last(root);
     CHECK(last.phase == QStringLiteral("ready"));
+}
+
+TEST_CASE("8-33: w trakcie instalacji dzialaja ustawienia i inne gry, zadania ida po kolei",
+          "[fast][client]") {
+    int argc = 1;
+    char name[] = "es_ui_core_tests";
+    char* argv[] = {name, nullptr};
+    const QCoreApplication app(argc, argv);
+
+    Fixture f;
+    {
+        auto db = open_server_db(f);
+        es::srv::infra::LibraryStore store(db);
+        for (const char* pid : {"7", "8"}) {
+            es::srv::domain::Game g;
+            g.title = std::string("Gra ") + pid;
+            g.sort_title = g.title;
+            REQUIRE(store.save_game(g, pid).has_value());
+        }
+    }
+    const auto files = [](char first) {
+        std::vector<TestFile> out;
+        for (int i = 0; i < 60; ++i) {
+            out.push_back({"plik" + std::to_string(i), {std::string(20'000, first) + std::to_string(i)}});
+        }
+        return out;
+    };
+    publish(f, files('a'), "1", 60'000, "gog:7", "Gra7");
+    publish(f, files('b'), "1", 60'000, "gog:8", "Gra8");
+    const auto root = f.dir.path / "klient";
+    {
+        const auto client = infra::ClientRoot::open(root).value();
+        REQUIRE(infra::save_device(client.device_file(), enrolled(f)).has_value());
+    }
+    const auto pump = [](const std::function<bool()>& done) {
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+        while (!done() && std::chrono::steady_clock::now() < until) {
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        }
+        return done();
+    };
+    const auto state_of = [&](const std::string& id) {
+        auto db = infra::open_client_db(root / "data" / "client.sqlite").value();
+        auto s = db.prepare("SELECT state FROM packages_installed WHERE package_id = ?1");
+        REQUIRE(s.has_value());
+        REQUIRE(s->bind_text(1, "gog:" + id).has_value());
+        return s->step().value() ? s->column_text(0) : std::string();
+    };
+    {
+        es::ui::ClientCore core(nullptr, std::chrono::milliseconds(200), std::nullopt);
+        std::vector<std::string> log;  // kolejność zadań
+        QString profile;
+        QString opened;
+        QObject::connect(&core, &es::ui::ClientCore::jobRunning, [&](bool on, const QString& game) {
+            log.push_back(on ? "start " + game.toStdString() : "koniec");
+        });
+        QObject::connect(&core, &es::ui::ClientCore::settingsLoaded,
+                         [&](const QVariantMap& m) { profile = m["profile"].toString(); });
+        QObject::connect(&core, &es::ui::ClientCore::gameLoaded,
+                         [&](const QVariantMap& g) { opened = g["gameId"].toString(); });
+        core.start(QString::fromStdWString(root.wstring()));
+
+        core.openGame("gog:7");
+        core.install("gog:7", {}, false, {}, {});
+        REQUIRE(pump([&] { return log == std::vector<std::string>{"start gog:7"}; }));
+        // Bez pętli zdarzeń koniec zadania nie może tu dojść: polecenia działają w jego trakcie.
+        core.setSetting("profile", "tv");
+        CHECK(profile == "tv");
+        core.openGame("gog:8");
+        CHECK(opened == "gog:8");
+        core.setCollection("gog:8", "Teraz", true);
+        bool ended = false;
+        QObject::connect(&core, &es::ui::ClientCore::playEnded,
+                         [&](const QString&, bool ok) { ended = !ok; });
+        core.play("gog:8");
+        CHECK(ended);  // gra nie wystartuje sama po instalacji
+        core.install("gog:8", {}, false, {}, {});
+        CHECK(log.size() == 1);
+
+        REQUIRE(pump([&] { return log.size() == 4; }));
+        CHECK(log == std::vector<std::string>{"start gog:7", "koniec", "start gog:8", "koniec"});
+        CHECK(opened == "gog:8");  // koniec pierwszej instalacji nie podmienił otwartej strony
+        CHECK(state_of("7") == "installed");
+        CHECK(state_of("8") == "installed");
+
+        core.setSetting("profile", "kosmos");  // odrzucone: ekran dostaje prawdziwą wartość
+        CHECK(profile == "tv");
+
+        core.remove("gog:7", true, {});
+        REQUIRE(pump([&] { return log.size() == 6; }));
+        CHECK(state_of("7").empty());
+        core.install("gog:7", {}, false, {}, {});
+        REQUIRE(pump([&] { return log.size() == 7; }));
+        core.requestStop();
+    }  // zamknięcie w trakcie: czeka na przerwanie zadania
+    CHECK(state_of("7") != "");  // do wznowienia albo już gotowe, nigdy zgubione
+
+    es::ui::ClientCore again(nullptr, std::chrono::milliseconds(200), std::nullopt);
+    int ends = 0;
+    QObject::connect(&again, &es::ui::ClientCore::jobRunning, [&](bool on, const QString&) { ends += !on; });
+    again.start(QString::fromStdWString(root.wstring()));
+    again.install("gog:7", {}, false, {}, {});
+    REQUIRE(pump([&] { return ends == 1; }));
+    CHECK(state_of("7") == "installed");
 }
