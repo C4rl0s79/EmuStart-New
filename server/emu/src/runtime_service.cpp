@@ -208,7 +208,7 @@ struct SystemOption {
     api::EmulatorOption option;
     api::EmulatorFamily family = api::EmulatorFamily::retroarch;
     bool available = false;
-    bool by_admin = false;  // wybrany w panelu, przed kolejnością z katalogu
+    bool by_admin = false;  // wybrany w panelu inny niż pierwszy z katalogu
 };
 
 // Emulatory i rdzenie systemu od domyślnego (`system_defaults`), z informacją, czy serwer ma ich wersję.
@@ -217,7 +217,8 @@ std::expected<std::vector<SystemOption>, ServiceError> system_options(db::Databa
     auto st = db.prepare(
         "SELECT d.choice_key, COALESCE(e.id, 'retroarch'), COALESCE(e.display, c.display, d.choice_key), "
         "COALESCE(e.family, 'retroarch'), COALESCE(e.source_type = 'buildbot_nightly', 1), "
-        "a.choice_key IS NOT NULL "
+        "a.choice_key IS NOT NULL AND d.priority > (SELECT MIN(priority) FROM system_defaults "
+        "WHERE system_id = ?1) "
         "FROM system_defaults d LEFT JOIN emulators e ON 'emu:' || e.id = d.choice_key "
         "LEFT JOIN cores c ON 'core:' || c.name = d.choice_key "
         "LEFT JOIN system_choice a ON a.system_id = d.system_id AND a.choice_key = d.choice_key "
@@ -737,10 +738,11 @@ std::expected<api::SystemEmulatorList, ServiceError> list_system_emulators(
             return std::unexpected(options.error());
         }
         for (SystemOption& o : *options) {
-            if (user_id && !o.available) {
-                continue;
+            const bool picked = choice_key(o.option.choice) == chosen;
+            if (user_id && !o.available && !picked) {
+                continue;  // wybrany zostaje na liście także bez wersji na serwerze: gracz widzi, co zmienić
             }
-            if (choice_key(o.option.choice) == chosen) {
+            if (picked) {
                 x.choice = o.option.choice;
             }
             x.options.push_back(std::move(o.option));

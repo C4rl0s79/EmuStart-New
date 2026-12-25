@@ -498,3 +498,42 @@ TEST_CASE("8-31: skan jednej platformy nie rusza pozostalych", "[fast][server][e
     CHECK(count(db, "SELECT COUNT(*) FROM games WHERE deleted = 0 AND title LIKE 'Zniknie%'") == 0);
     CHECK(count(db, "SELECT COUNT(*) FROM games WHERE deleted = 0") == 3);
 }
+
+TEST_CASE("8-31: skan platformy po przeniesieniu folderu, wspolne pliki i nieczytelny folder",
+          "[fast][server][emu]") {
+    const Tree t("es-rom-scan-move");
+    t.file("mame/mslug.zip");
+    fs::create_directories(t.dir / "fbneo");
+    fs::create_hard_link(t.dir / "mame" / "mslug.zip", t.dir / "fbneo" / "mslug.zip");
+    t.file("gba/Gra (USA).gba", "g");
+    auto db = fresh_db();
+    const auto systems = catalog();
+    REQUIRE(db.execute("INSERT INTO library_roots(id, kind, path) VALUES(1, 'roms', 'test')").has_value());
+    REQUIRE(scan_rom_root(db, 1, t.dir, systems, 1000).has_value());
+
+    // Plik wspólny: ścieżka w folderze drugiej platformy zostaje.
+    REQUIRE(scan_rom_root(db, 1, t.dir, systems, 2000, {}, {}, "fbneo").has_value());
+    CHECK(count(db, "SELECT COUNT(*) FROM root_file_paths WHERE rel_path = 'mame/mslug.zip'") == 1);
+
+    // Folder zniknął: skan platformy zapomina wersję i ścieżkę.
+    fs::rename(t.dir / "gba", t.dir / "schowek");
+    REQUIRE(scan_rom_root(db, 1, t.dir, systems, 3000, {}, {}, "gba").has_value());
+    CHECK(count(db, "SELECT COUNT(*) FROM rom_variants WHERE system_id = 'gba'") == 0);
+    CHECK(count(db, "SELECT COUNT(*) FROM root_file_paths WHERE rel_path LIKE 'gba/%'") == 0);
+
+    // Folder zajęty na wyłączność nie jest pusty: gry i ścieżki zostają, w skanie platformy i pełnym.
+    const HANDLE h = CreateFileW((t.dir / "mame").c_str(), FILE_LIST_DIRECTORY, 0, nullptr, OPEN_EXISTING,
+                                 FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    REQUIRE(h != INVALID_HANDLE_VALUE);
+    const auto one = scan_rom_root(db, 1, t.dir, systems, 4000, {}, {}, "mame");
+    const auto all = scan_rom_root(db, 1, t.dir, systems, 5000);
+    CloseHandle(h);
+    REQUIRE(one.has_value());
+    REQUIRE(all.has_value());
+    CHECK(one->unreadable == 1);
+    CHECK(all->unreadable == 1);
+    CHECK(count(db, "SELECT COUNT(*) FROM rom_variants WHERE system_id = 'mame'") == 1);
+    CHECK(count(db, "SELECT COUNT(*) FROM root_file_paths WHERE rel_path = 'mame/mslug.zip'") == 1);
+    REQUIRE(scan_rom_root(db, 1, t.dir, systems, 6000).has_value());
+    CHECK(count(db, "SELECT COUNT(*) FROM rom_variants WHERE system_id = 'mame'") == 1);
+}

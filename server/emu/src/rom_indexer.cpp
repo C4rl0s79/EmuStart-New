@@ -213,6 +213,7 @@ std::optional<std::uint64_t> volume_serial(const fs::path& dir) {
 // Cały korzeń (głębokość do kMaxDepth): pliki i katalogi.
 bool walk_root(const fs::path& root, std::vector<Listed>& files, std::vector<DirNode>& all_dirs,
                std::uint64_t& reparse, const std::function<void(std::uint64_t)>& on_progress,
+               std::vector<std::string>& unreadable,
                const std::function<bool(const DirNode&)>& descend = {}) {
     const auto vol = volume_serial(root);
     if (!vol) {
@@ -225,8 +226,11 @@ bool walk_root(const fs::path& root, std::vector<Listed>& files, std::vector<Dir
         stack.pop_back();
         std::vector<DirNode> sub;
         const fs::path dir = node.rel.empty() ? root : root / common::path_of(node.rel);
-        if (!list_dir(dir, *vol, node.rel, files, sub, reparse) && node.rel.empty()) {
-            return false;
+        if (!list_dir(dir, *vol, node.rel, files, sub, reparse)) {
+            if (node.rel.empty()) {
+                return false;
+            }
+            unreadable.push_back(node.rel);
         }
         for (DirNode& d : sub) {
             all_dirs.push_back(d);
@@ -724,11 +728,13 @@ std::expected<ScanStats, std::string> scan_rom_root(
     std::vector<Listed> files;
     std::vector<DirNode> dirs;
     std::vector<SystemDir> sys_dirs;
+    std::vector<std::string> other_dirs;  // foldery pozostałych platform przy skanie jednej
+    std::vector<std::string> unreadable;
     std::vector<std::pair<SystemDir, std::vector<FoundGame>>> found;
     bool walked = false;
     run_unlocked([&] {
         if (only_system.empty()) {
-            walked = walk_root(root_path, files, dirs, stats.skipped_reparse, on_progress);
+            walked = walk_root(root_path, files, dirs, stats.skipped_reparse, on_progress, unreadable);
             if (!walked) {
                 return;
             }
@@ -736,14 +742,20 @@ std::expected<ScanStats, std::string> scan_rom_root(
         } else {
             // Najpierw same foldery platform (z pulą tłumaczeń poziom niżej), potem wejście tylko do
             // wybranych.
-            walked = walk_root(root_path, files, dirs, stats.skipped_reparse, {}, [&](const DirNode& d) {
-                return d.rel.find('/') == std::string::npos && is_translation_pool(d.name) &&
-                       !match_folder(systems, strip_pool_tag(d.name));
-            });
+            walked = walk_root(
+                root_path, files, dirs, stats.skipped_reparse, {}, unreadable, [&](const DirNode& d) {
+                    return d.rel.find('/') == std::string::npos && is_translation_pool(d.name) &&
+                           !match_folder(systems, strip_pool_tag(d.name));
+                });
             if (!walked) {
                 return;
             }
             sys_dirs = system_dirs(root_path, dirs, systems, stats.unknown);
+            for (const SystemDir& s : sys_dirs) {
+                if (s.system_id != only_system) {
+                    other_dirs.push_back(s.rel);
+                }
+            }
             std::erase_if(sys_dirs, [&](const SystemDir& s) { return s.system_id != only_system; });
             files.clear();
             dirs.clear();
@@ -753,11 +765,12 @@ std::expected<ScanStats, std::string> scan_rom_root(
                 });
             };
             walked =
-                walk_root(root_path, files, dirs, stats.skipped_reparse, on_progress, [&](const DirNode& d) {
-                    return inside(d.rel) || std::ranges::any_of(sys_dirs, [&](const SystemDir& s) {
-                               return s.rel.starts_with(d.rel + "/");
-                           });
-                });
+                walk_root(root_path, files, dirs, stats.skipped_reparse, on_progress, unreadable,
+                          [&](const DirNode& d) {
+                              return inside(d.rel) || std::ranges::any_of(sys_dirs, [&](const SystemDir& s) {
+                                         return s.rel.starts_with(d.rel + "/");
+                                     });
+                          });
             if (!walked) {
                 return;
             }
@@ -783,6 +796,14 @@ std::expected<ScanStats, std::string> scan_rom_root(
         return std::unexpected("skan ROM-ów: katalog niedostępny: " + common::utf8_of(root_path));
     }
     stats.paths_seen = files.size();
+    // Folder platformy, którego nie dało się odczytać, to nie pusty folder: nic z korzenia nie znika.
+    stats.unreadable =
+        static_cast<std::uint64_t>(std::ranges::count_if(unreadable, [&](const std::string& rel) {
+            const std::string top = rel.substr(0, rel.find('/'));
+            return is_translation_pool(top) || std::ranges::any_of(sys_dirs, [&](const SystemDir& s) {
+                       return s.rel.empty() || rel == s.rel || rel.starts_with(s.rel + "/");
+                   });
+        }));
 
     auto find_obj =
         db.prepare("SELECT id, size, mtime_ns FROM file_objects WHERE vol_serial = ?1 AND file_id = ?2");
@@ -1132,38 +1153,63 @@ std::expected<ScanStats, std::string> scan_rom_root(
     }
 
     const std::string only(only_system);  // pusty tekst, nie NULL: warunek `?3 IN ('', …)`
-    const auto forget_paths = [&] {
-        if (only_system.empty()) {
+    // Skan jednej platformy zapomina też stare ścieżki jej plików po przeniesieniu folderu, ale nie te w
+    // folderach innych platform (MAME i FBNeo mają wspólne pliki).
+    const auto forget_paths = [&]() -> bool {
+        if (only.empty()) {
             return exec(db, "DELETE FROM root_file_paths WHERE root_id = ?1 AND seen_at < ?2", root_id,
                         now_ms);
         }
-        return std::ranges::all_of(sys_dirs, [&](const SystemDir& s) {
-            const std::string prefix = s.rel.empty() ? std::string() : s.rel + "/";
-            return exec(db,
-                        "DELETE FROM root_file_paths WHERE root_id = ?1 AND seen_at < ?2 AND "
-                        "substr(rel_path, 1, length(?3)) = ?3",
-                        root_id, now_ms, prefix);
+        const auto under = [](std::string_view rel, const std::string& dir) {
+            return dir.empty() || rel.starts_with(dir + "/");
+        };
+        auto st = db.prepare(
+            "SELECT p.rel_path, EXISTS (SELECT 1 FROM rom_files f JOIN rom_variants v ON v.id = f.variant_id "
+            "WHERE f.object_id = p.object_id AND v.system_id = ?3) FROM root_file_paths p "
+            "WHERE p.root_id = ?1 AND p.seen_at < ?2");
+        if (!st || !st->bind_int(1, root_id) || !st->bind_int(2, now_ms) || !st->bind_text(3, only)) {
+            return false;
+        }
+        std::vector<std::string> old;
+        for (;;) {
+            const auto row = st->step();
+            if (!row) {
+                return false;
+            }
+            if (!*row) {
+                break;
+            }
+            std::string rel = st->column_text(0);
+            if (std::ranges::any_of(sys_dirs, [&](const SystemDir& s) { return under(rel, s.rel); }) ||
+                (st->column_int(1) != 0 &&
+                 std::ranges::none_of(other_dirs, [&](const std::string& d) { return under(rel, d); }))) {
+                old.push_back(std::move(rel));
+            }
+        }
+        return std::ranges::all_of(old, [&](const std::string& rel) {
+            return exec(db, "DELETE FROM root_file_paths WHERE root_id = ?1 AND rel_path = ?2", root_id, rel);
         });
     };
     // Zniknięte: ścieżki, wersje (z wyborami kont) i gry bez wersji; obiekty bez ścieżek → `missing`.
     // Pliki na dysku nie są nigdy zmieniane (serwer nie zapisuje w korzeniu ROM-ów).
-    if (!exec(db,
-              "DELETE FROM user_variant_choice WHERE variant_id IN "
-              "(SELECT id FROM rom_variants WHERE root_id = ?1 AND seen_at < ?2 AND ?3 IN ('', system_id))",
-              root_id, now_ms, only) ||
-        !exec(db,
-              "DELETE FROM variant_overrides WHERE variant_id IN "
-              "(SELECT id FROM rom_variants WHERE root_id = ?1 AND seen_at < ?2 AND ?3 IN ('', system_id))",
-              root_id, now_ms, only) ||
-        !exec(db,
-              "DELETE FROM rom_identity WHERE variant_id IN "
-              "(SELECT id FROM rom_variants WHERE root_id = ?1 AND seen_at < ?2 AND ?3 IN ('', system_id))",
-              root_id, now_ms, only) ||
-        !exec(db, "DELETE FROM rom_variants WHERE root_id = ?1 AND seen_at < ?2 AND ?3 IN ('', system_id)",
-              root_id, now_ms, only) ||
-        !forget_paths() ||
-        !db.execute("UPDATE file_objects SET state = 'missing' WHERE state <> 'missing' AND NOT EXISTS "
-                    "(SELECT 1 FROM root_file_paths r WHERE r.object_id = file_objects.id)")) {
+    if (stats.unreadable == 0 &&
+        (!forget_paths() ||
+         !exec(db,
+               "DELETE FROM user_variant_choice WHERE variant_id IN "
+               "(SELECT id FROM rom_variants WHERE root_id = ?1 AND seen_at < ?2 AND ?3 IN ('', system_id))",
+               root_id, now_ms, only) ||
+         !exec(db,
+               "DELETE FROM variant_overrides WHERE variant_id IN "
+               "(SELECT id FROM rom_variants WHERE root_id = ?1 AND seen_at < ?2 AND ?3 IN ('', system_id))",
+               root_id, now_ms, only) ||
+         !exec(db,
+               "DELETE FROM rom_identity WHERE variant_id IN "
+               "(SELECT id FROM rom_variants WHERE root_id = ?1 AND seen_at < ?2 AND ?3 IN ('', system_id))",
+               root_id, now_ms, only) ||
+         !exec(db, "DELETE FROM rom_variants WHERE root_id = ?1 AND seen_at < ?2 AND ?3 IN ('', system_id)",
+               root_id, now_ms, only) ||
+         !db.execute("UPDATE file_objects SET state = 'missing' WHERE state <> 'missing' AND NOT EXISTS "
+                     "(SELECT 1 FROM root_file_paths r WHERE r.object_id = file_objects.id)"))) {
         return std::unexpected("skan ROM-ów: sprzątanie zniknętych");
     }
     std::vector<std::int64_t> gone;

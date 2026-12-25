@@ -901,8 +901,10 @@ struct Server::Impl {
             }
         }
         std::size_t idx = 0;  // punkt kontrolny: indeks następnego korzenia
+        bool failed = false;  // `!` w punkcie kontrolnym: któryś korzeń się nie udał
         if (auto cp = c.checkpoint("rom"); cp && *cp) {
             idx = static_cast<std::size_t>(std::strtoull((*cp)->c_str(), nullptr, 10));
+            failed = (*cp)->ends_with('!');
         }
         if (idx >= roots.size()) {
             const auto stale = emu::stale_rom_packages(db);
@@ -917,6 +919,10 @@ struct Server::Impl {
             if (!queue_now(jobs, api::ServerJobKind::launchbox_sync, now())) {  // opisy nowych gier
                 return {app::JobOutcome::retry, "rom_index: opisy gier"};
             }
+            if (failed) {
+                return {app::JobOutcome::fatal,
+                        "skan ROM-ów: folder biblioteki niedostępny, resztę przeskanowano"};
+            }
             return {app::JobOutcome::done};
         }
         const auto [rid, rpath] = roots[idx];
@@ -929,11 +935,17 @@ struct Server::Impl {
             },
             [](const std::function<void()>& fn) { app::DbLock::unlocked(fn); }, only);
         if (!res) {
-            return {app::JobOutcome::fatal, res.error()};
+            std::cerr << "es-server: " << res.error() << '\n';  // reszta folderów i tak się przeskanuje
+            failed = true;
+        } else {
+            if (res->unreadable > 0) {
+                std::cerr << "es-server: skan ROM-ów: nieczytelne foldery: " << res->unreadable
+                          << ", nic nie usunięto z listy: " << rpath << '\n';
+            }
+            std::ignore = c.set_progress(static_cast<std::int64_t>(res->paths_seen),
+                                         static_cast<std::int64_t>(res->paths_seen), "scan");
         }
-        std::ignore = c.set_progress(static_cast<std::int64_t>(res->paths_seen),
-                                     static_cast<std::int64_t>(res->paths_seen), "scan");
-        if (!c.set_checkpoint("rom", std::to_string(idx + 1))) {
+        if (!c.set_checkpoint("rom", std::to_string(idx + 1) + (failed ? "!" : ""))) {
             return {app::JobOutcome::fatal, "rom_index: checkpoint"};
         }
         return {app::JobOutcome::more};

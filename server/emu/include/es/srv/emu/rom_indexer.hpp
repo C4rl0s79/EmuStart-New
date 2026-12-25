@@ -52,6 +52,7 @@ struct ScanStats {
     std::uint64_t objects_reused = 0;   // bez zmian albo drugi link tego samego pliku (hardlink)
     std::uint64_t skipped_reparse = 0;
     std::uint64_t variants = 0;
+    std::uint64_t unreadable = 0;  // folderów platform nie dało się odczytać: skan niczego wtedy nie usuwa
     std::vector<std::string> unknown;  // foldery bez rozpoznanego systemu
 };
 
