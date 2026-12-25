@@ -231,7 +231,7 @@ void DeckDesktop::pin(QObject* window) {
     if (w == nullptr) {
         return;
     }
-    if (std::ranges::find(pinned_, w) == pinned_.end()) {
+    if (std::ranges::none_of(pinned_, [w](const auto& p) { return p == w; })) {
         pinned_.emplace_back(w);
     }
     if (on_windows()) {
