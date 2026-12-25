@@ -182,7 +182,12 @@ FocusScope {
                 MouseArea {
                     anchors.fill: parent
                     enabled: !AppState.tv
-                    onClicked: { sidebar.currentIndex = index; sidebar.forceActiveFocus() }
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    onClicked: (mouse) => {
+                        if (mouse.button === Qt.RightButton) { page.openPlatform(index); return }
+                        sidebar.currentIndex = index
+                        sidebar.forceActiveFocus()
+                    }
                 }
             }
 
@@ -191,11 +196,34 @@ FocusScope {
                 case "up": decrementCurrentIndex(); break
                 case "down": incrementCurrentIndex(); break
                 case "right": case "accept": grid.forceActiveFocus(); break
+                case "options": page.openPlatform(currentIndex); break
                 default: return
                 }
                 event.accepted = true
             }
         }
+    }
+    // Prawy przycisk albo F2 na platformie (8-31); klucz zapamiętany, bo lista może się w tym czasie zmienić.
+    property string platformKey: ""
+    property string platformLabel: ""
+    function openPlatform(row) {
+        var key = AppState.sources.keyAt(row)
+        if (!key.startsWith("sys:") && !key.startsWith("src:")) return
+        platformLabel = AppState.sources.labelAt(row)
+        platformKey = key
+    }
+    Loader {
+        anchors.fill: parent
+        z: 100
+        active: page.platformKey !== ""
+        sourceComponent: PlatformMenu {
+            size: 18
+            platform: page.platformKey
+            label: page.platformLabel
+            onClosed: page.platformKey = ""
+        }
+        onLoaded: item.forceActiveFocus()
+        onActiveChanged: if (!active) sidebar.forceActiveFocus()
     }
 
     Rectangle {

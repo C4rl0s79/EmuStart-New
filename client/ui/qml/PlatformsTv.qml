@@ -14,6 +14,11 @@ FocusScope {
     readonly property real bodySize: Theme.tvText * u
     readonly property alias systems: systems
 
+    readonly property string currentKey: { AppState.sources.count; return AppState.sources.keyAt(systems.currentIndex) }
+    readonly property bool hasOptions: currentKey.startsWith("sys:") || currentKey.startsWith("src:")
+    property bool optionsOpen: false
+    function openOptions() { if (hasOptions) optionsOpen = true }
+
     // Bez animacji: powrót nie przejeżdża przez całą listę.
     function restore() {
         var d = systems.highlightMoveDuration
@@ -30,6 +35,7 @@ FocusScope {
             if (systems.currentIndex >= 0)
                 page.chosen(AppState.sources.keyAt(systems.currentIndex))
             break
+        case "options": page.openOptions(); break
         case "back": page.exitRequested(); break
         default: return
         }
@@ -155,6 +161,19 @@ FocusScope {
         anchors.bottomMargin: page.height * 0.05
         anchors.horizontalCenter: parent.horizontalCenter
         textSize: page.bodySize
-        hints: [{button: "A", label: "Otwórz"}, {button: "START", label: "Ustawienia"}, {button: "B", label: "Wyjdź"}]
+        hints: [{button: "A", label: "Otwórz"}].concat(page.hasOptions ? [{button: "X", label: "Opcje"}] : [], [{button: "START", label: "Ustawienia"}, {button: "B", label: "Wyjdź"}])
+    }
+
+    Loader {
+        anchors.fill: parent
+        active: page.optionsOpen
+        sourceComponent: PlatformMenu {
+            size: page.bodySize
+            onClosed: page.optionsOpen = false
+            Component.onCompleted: label = AppState.sources.labelAt(systems.currentIndex)
+            platform: page.currentKey
+        }
+        onLoaded: item.forceActiveFocus()
+        onActiveChanged: if (!active) systems.forceActiveFocus()
     }
 }

@@ -17,7 +17,7 @@ FocusScope {
     signal chooseDlcs(var dlcs)
     signal chooseTask(string key)
     signal chooseVersion(string key)
-    signal chooseEmulator(string key, bool system)
+    signal chooseEmulator(string key)
     signal repair()
     signal play()
     signal remove(bool removeGame, var extrasRemove)
@@ -26,7 +26,7 @@ FocusScope {
     property bool artOpen: false
     property string grouping: ""  // collections / series
     property bool savesOpen: false
-    property string picking: ""  // version / emulator / systemEmulator
+    property string picking: ""  // version / emulator
 
     readonly property real u: AppState.tv ? Theme.tvScale(width, height) : 1
     readonly property real bodySize: AppState.tv ? Theme.tvText * u : 18
@@ -188,7 +188,6 @@ FocusScope {
         if (!jobActive && view.emulated === true) {
             add("saves", "Zapisy")
             add("emulator", "Emulator")
-            add("systemEmulator", "Emulator systemu")
         }
         if (idle && installed && dlcs.length > 0)
             add("dlc", "DLC " + dlcDefault().length + "/" + dlcs.length)
@@ -213,7 +212,7 @@ FocusScope {
         else if (key === "art") artOpen = true
         else if (key === "saves") savesOpen = true
         else if (key === "collections" || key === "series") grouping = key
-        else if (key === "version" || key === "emulator" || key === "systemEmulator") picking = key
+        else if (key === "version" || key === "emulator") picking = key
         else openDialog(key === "uninstall" || key === "remove_extras" ? "remove" : key)
     }
 
@@ -606,11 +605,11 @@ FocusScope {
         focus: active
         sourceComponent: MoreMenu {
             readonly property bool version: page.picking === "version"
-            readonly property bool chosenHere: page.view.emulatorSource === (page.picking === "emulator" ? "game" : "system")
+            readonly property bool chosenHere: page.view.emulatorSource === "game"
             readonly property string mark: version ? "wybrana" : "wybrany"
             readonly property string choice: version ? page.view.versionChoice || "" : chosenHere ? page.view.emulatorKey || "" : ""
             objectName: "versionMenu"
-            title: version ? "WERSJA GRY" : page.picking === "emulator" ? "EMULATOR TEJ GRY" : "EMULATOR SYSTEMU"
+            title: version ? "WERSJA GRY" : "EMULATOR TEJ GRY"
             size: page.bodySize
             items: [{key: "", label: "Automatycznie", value: choice === "" ? mark : ""}].concat((version ? page.versions : page.view.emulators || []).map(function (v) {
                 return {key: v.key, label: v.label, value: v.key === choice ? mark : ""} }))
@@ -618,7 +617,7 @@ FocusScope {
                 var kind = page.picking
                 page.picking = ""
                 if (kind === "version") page.chooseVersion(key)
-                else page.chooseEmulator(key, kind === "systemEmulator")
+                else page.chooseEmulator(key)
             }
             onClosed: page.picking = ""
             Component.onCompleted: current = Math.max(0, items.findIndex(function (i) { return i.key === choice }))

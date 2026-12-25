@@ -641,7 +641,7 @@ std::string GameActions::emulator_key(const api::EmulatorChoice& choice) {
            std::string(api::to_string(choice.channel));
 }
 
-ClientResult<void> GameActions::choose_emulator(const GameView& game, const std::string& key, bool system) {
+ClientResult<void> GameActions::choose_emulator(const GameView& game, const std::string& key) {
     std::optional<api::EmulatorChoice> choice;
     if (!key.empty()) {
         if (!game.runtime) {
@@ -655,11 +655,7 @@ ClientResult<void> GameActions::choose_emulator(const GameView& game, const std:
         }
         choice = it->choice;
     }
-    if (!system) {
-        return provisioner_->choose_game_emulator(game.details.id, choice);
-    }
-    return game.details.system_id ? provisioner_->choose_system_emulator(*game.details.system_id, choice)
-                                  : fail(ClientErrc::protocol, "gra nie ma systemu");
+    return provisioner_->choose_game_emulator(game.details.id, choice);
 }
 
 ClientResult<PlayResult> GameActions::play(const GameView& game, const InstallOptions& options,

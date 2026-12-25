@@ -99,7 +99,10 @@ public slots:
     void chooseDlcs(const QString& gameId, const QStringList& dlcs);
     void chooseTask(const QString& gameId, const QString& key);
     void chooseVersion(const QString& gameId, const QString& key);
-    void chooseEmulator(const QString& gameId, const QString& key, bool system);
+    void chooseEmulator(const QString& gameId, const QString& key);
+    // Emulatory platform i wybór gracza (8-31); `key` pusty = wybór serwera.
+    void openSystemEmulators();
+    void chooseSystemEmulator(const QString& system, const QString& key);
     void repair(const QString& gameId);
     // `saves`: "" = zapytaj przy konflikcie zapisów, "local" / "remote" = wybór gracza (6c-2).
     // `state`: szybki zapis, od którego gra ma ruszyć (6c-3).
@@ -174,6 +177,7 @@ signals:
     void saveConflict(const QVariantMap& conflict);
     void savesLoaded(const QVariantMap& saves);
     void emuSettingsLoaded(const QVariantMap& settings);
+    void systemEmulatorsLoaded(const QVariantMap& list);
     // Koniec `play` (8-14); `ok` = gra się zamknęła albo czeka na wybór zapisu.
     void playEnded(const QString& gameId, bool ok);
     void settingsLoaded(const QVariantMap& settings);
@@ -282,6 +286,7 @@ private:
     std::optional<storage::SecretStore> keys_;  // brak = plik uszkodzony albo z innego komputera
     // Emulatory, rdzenie i BIOS-y w tle, po jednym pakiecie (ADR 0018).
     std::unique_ptr<cli::app::RuntimeProvisioner> provisioner_;
+    es::api::SystemEmulatorList system_emulators_;  // ostatnio pokazane, z nich wybiera gracz
     std::vector<api::RuntimePackage> runtime_queue_;
     std::size_t runtime_pos_ = 0;
     double runtime_done_ = 0;
