@@ -31,7 +31,8 @@ class LibraryModel : public QAbstractListModel {
     Q_OBJECT
     QML_ELEMENT
     QML_UNCREATABLE("dostępny przez AppState.library")
-    // "" = wszystkie; "src:gog", "src:steam"; "sys:<system_id>"; "grp:series", "grp:collections" (7-7b).
+    // "" = wszystkie; "src:gog", "src:steam"; "sys:<system_id>"; "grp:series", "grp:collections" (7-7b);
+    // "fam:pc", "fam:console", "fam:computer", "fam:arcade" (8-21).
     Q_PROPERTY(QString filter READ filter WRITE setFilter NOTIFY filterChanged)
     Q_PROPERTY(QString search READ search WRITE setSearch NOTIFY searchChanged)
     Q_PROPERTY(int count READ count NOTIFY countChanged)

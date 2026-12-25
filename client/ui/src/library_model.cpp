@@ -1,8 +1,10 @@
 #include "es/ui/library_model.hpp"
 
+#include <QFile>
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QUrl>
 
 #include <algorithm>
@@ -126,6 +128,26 @@ constexpr QLatin1StringView kGroups{"grp:"};
 constexpr QLatin1StringView kSeriesKey{"grp:series"};
 constexpr QLatin1StringView kCollectionsKey{"grp:collections"};
 constexpr QLatin1StringView kCollection{"col:"};
+
+// Rodzaj platformy (8-21): „fam:console”, „fam:computer”, „fam:arcade”; gry z GOG i Steama to „fam:pc”.
+QString family_key(const api::LibraryItem& g) {
+    static const QHash<QString, QString> families = [] {
+        QHash<QString, QString> out;
+        QFile file(QStringLiteral(":/emustart/systems.json"));
+        if (file.open(QIODevice::ReadOnly)) {
+            for (const auto s :
+                 QJsonDocument::fromJson(file.readAll())[QStringLiteral("systems")].toArray()) {
+                out.insert(s[QStringLiteral("id")].toString(),
+                           QStringLiteral("fam:") + s[QStringLiteral("family")].toString());
+            }
+        }
+        return out;
+    }();
+    if (g.system_id) {
+        return families.value(qs(*g.system_id));
+    }
+    return g.source == api::GameSource::emu ? QString() : QStringLiteral("fam:pc");
+}
 
 // Gatunek → ilustracja ogólna serii (`assets/brand/series/<nazwa>.jpg`); pusty = gatunek nic nie mówi.
 QLatin1StringView picture_kind(const QString& genre) {
@@ -427,7 +449,8 @@ bool LibraryModel::passes(std::size_t i, const QString& skip) const {
         if (skip != QStringLiteral("search") && i < members_.size() && members_[i] == 0) {
             return false;
         }
-    } else if (!filter_.isEmpty() && filter_ != source_key(g) && filter_ != system_key(g)) {
+    } else if (!filter_.isEmpty() && filter_ != source_key(g) && filter_ != system_key(g) &&
+               filter_ != family_key(g)) {
         return false;
     }
     if (!genre_.isEmpty() && skip != QStringLiteral("genre") && !genres_[i].contains(genre_)) {
@@ -894,11 +917,13 @@ void SourcesModel::rebuild(const std::vector<api::LibraryItem>& items, const QSe
     int shown = 0;
     std::map<QString, int> sources;
     std::map<QString, int> systems;  // posortowane po kluczu = po nazwie systemu
+    std::map<QString, int> families;
     for (const api::LibraryItem& g : items) {
         if (hidden.contains(item_key(g)) || has_flag(g, hidden_flags)) {
             continue;
         }
         ++shown;
+        ++families[family_key(g)];
         if (g.system_id) {
             ++systems[system_key(g)];
         } else {
@@ -913,6 +938,14 @@ void SourcesModel::rebuild(const std::vector<api::LibraryItem>& items, const QSe
     }
     if (collections > 0) {
         entries_.push_back({kCollectionsKey, QStringLiteral("Kolekcje"), collections});
+    }
+    for (const auto& [key, label] : {std::pair{QStringLiteral("fam:pc"), QStringLiteral("PC")},
+                                     std::pair{QStringLiteral("fam:console"), QStringLiteral("Konsole")},
+                                     std::pair{QStringLiteral("fam:computer"), QStringLiteral("Komputery")},
+                                     std::pair{QStringLiteral("fam:arcade"), QStringLiteral("Arcade")}}) {
+        if (const auto it = families.find(key); it != families.end()) {
+            entries_.push_back({key, label, it->second});
+        }
     }
     for (const api::GameSource s : {api::GameSource::gog, api::GameSource::steam, api::GameSource::emu}) {
         const QString key = QStringLiteral("src:") + qs(std::string(api::to_string(s)));
@@ -957,7 +990,7 @@ QVariant SourcesModel::data(const QModelIndex& index, int role) const {
                 // Własne ilustracje (7-7k): „Wszystkie” i GOG nie mają logo w zestawach.
                 return e.key.isEmpty()                      ? QStringLiteral("qrc:/emustart/platform-all.png")
                        : e.key == QStringLiteral("src:gog") ? QStringLiteral("qrc:/emustart/platform-gog.png")
-                       : e.key.startsWith(kGroups)
+                       : e.key.startsWith(kGroups) || e.key.startsWith(QStringLiteral("fam:"))
                            ? QStringLiteral("qrc:/emustart/platform-%1.png").arg(e.key.mid(kGroups.size()))
                            : QString();
             }

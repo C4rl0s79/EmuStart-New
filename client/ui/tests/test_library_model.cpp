@@ -152,3 +152,36 @@ TEST_CASE("8-16: seria z dwoch swiatow to jedna zakladka Decka", "[fast][client]
     CHECK(tabs.front().name == "Wspolna");
     CHECK(tabs.front().games.size() == 4);
 }
+
+TEST_CASE("8-21: kategorie PC, konsole, komputery i arcade", "[fast][client]") {
+    std::vector<es::api::LibraryItem> items;
+    for (const char* system : {"", "psx", "snes", "amiga", "mame", "fbneo", "neogeo", "nieznany"}) {
+        es::api::LibraryItem g;
+        g.id = "g" + std::to_string(items.size());
+        g.title = "Gra";
+        g.source = *system == '\0' ? es::api::GameSource::gog : es::api::GameSource::emu;
+        if (*system != '\0') {
+            g.system_id = system;
+        }
+        items.push_back(std::move(g));
+    }
+    LibraryModel m;
+    m.setItems(items);
+    const auto games = [&](const char* key) {
+        m.setFilter(key);
+        return m.count();
+    };
+    CHECK(games("fam:pc") == 1);
+    CHECK(games("fam:console") == 2);
+    CHECK(games("fam:computer") == 1);
+    CHECK(games("fam:arcade") == 3);
+
+    es::ui::SourcesModel all;
+    all.rebuild(items);
+    CHECK(all.gamesAt(all.rowOf("fam:arcade")) == 3);
+    CHECK(all.labelAt(all.rowOf("fam:computer")) == "Komputery");
+    es::ui::SourcesModel some;
+    some.rebuild(items, {"sys:mame", "sys:amiga"});  // ukryta platforma nie liczy się w kategorii
+    CHECK(some.gamesAt(some.rowOf("fam:arcade")) == 2);
+    CHECK(some.rowOf("fam:computer") == -1);
+}

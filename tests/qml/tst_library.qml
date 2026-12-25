@@ -83,7 +83,7 @@ TestCase {
         key(Qt.Key_Left)
         key(Qt.Key_Left)
         verify(page.sidebar.activeFocus)
-        key(Qt.Key_Down)
+        for (var n = AppState.sources.rowOf("src:gog"); n > 0; --n) key(Qt.Key_Down)
         compare(AppState.library.filter, "src:gog")
         compare(AppState.library.count, 30)
         key(Qt.Key_Right)
@@ -118,11 +118,12 @@ TestCase {
         key(Qt.Key_Left); key(Qt.Key_Left)
         compare(page.flow.currentIndex, AppState.library.count - 1)  // zawija się jak karuzela
 
-        // RB: następny system (GOG), LB wraca do „Wszystkie”.
-        key(Qt.Key_PageDown)
+        // RB: następna pozycja, na końcu kategorii GOG; LB wraca do „Wszystkie”.
+        var gog = AppState.sources.rowOf("src:gog")
+        for (var n = 0; n < gog; ++n) key(Qt.Key_PageDown)
         compare(AppState.library.filter, "src:gog")
         compare(page.flow.currentIndex, 0)
-        key(Qt.Key_PageUp)
+        for (n = 0; n < gog; ++n) key(Qt.Key_PageUp)
         compare(AppState.library.filter, "")
 
         // Kliknięcie myszą nie zmienia fokusu ani elementu (mysz nie steruje w TV).
@@ -246,7 +247,7 @@ TestCase {
     function test_desktop_return_from_details_keeps_filter() {
         var page = screen().item
         tryVerify(function () { return page.grid.activeFocus })
-        page.sidebar.currentIndex = 1
+        page.sidebar.currentIndex = AppState.sources.rowOf("src:gog")
         compare(AppState.library.filter, "src:gog")
         key(Qt.Key_Return)
         tryVerify(function () { return win.details !== null })
@@ -254,7 +255,7 @@ TestCase {
         tryVerify(function () { return win.details === null && screen().item.grid !== undefined })
         page = screen().item
         compare(AppState.library.filter, "src:gog")
-        compare(page.sidebar.currentIndex, 1)
+        compare(page.sidebar.currentIndex, AppState.sources.rowOf("src:gog"))
     }
 
     // 6b-18: filtr zainstalowanych i ukryte systemy.
@@ -273,7 +274,8 @@ TestCase {
         button.activated()
         compare(AppState.settings.show, "all")
 
-        compare(AppState.systems.length, AppState.sources.count - 1)
+        compare(AppState.systems.length, AppState.sources.count - 3)  // bez „Wszystkie”, PC i Konsol
+        verify(!AppState.systems.some(function (s) { return s.key.startsWith("fam:") }))
         AppState.setSetting("library.hidden", "sys:snes")
         compare(AppState.library.count, 50)
         compare(AppState.sources.rowOf("sys:snes"), -1)
@@ -415,8 +417,9 @@ TestCase {
         compare(AppState.library.count, 20)
 
         // Filtr, który został, ma ten sam klucz pod innym numerem po powrocie serwera.
-        if (row.tv) page.selectSystem(1)
-        else page.sidebar.currentIndex = 1
+        var snes = AppState.sources.rowOf("sys:snes")
+        if (row.tv) page.selectSystem(snes)
+        else page.sidebar.currentIndex = snes
         compare(AppState.library.filter, "sys:snes")
         AppState.setPhase("ready")
         Samples.showLibrary(true)
@@ -605,6 +608,16 @@ TestCase {
         compare(picture.source.toString(), "qrc:/emustart/platform-all.png")
         tryCompare(picture, "status", Image.Ready)
         key(Qt.Key_Right)
+        compare(AppState.sources.keyAt(page.systems.currentIndex), "fam:pc")
+        picture = findChild(page.systems.currentItem, "platformLogo")
+        compare(picture.source.toString(), "qrc:/emustart/platform-pc.png")
+        tryCompare(picture, "status", Image.Ready)
+        if (Samples.shotDir() !== "") {
+            win.width = 1920; win.height = 1080
+            wait(700)
+            grabImage(win.contentItem).save(Samples.shotDir() + "/platformy_kategorie.png")
+        }
+        page.systems.currentIndex = AppState.sources.rowOf("src:gog")
         compare(AppState.sources.keyAt(page.systems.currentIndex), "src:gog")
         picture = findChild(page.systems.currentItem, "platformLogo")
         compare(picture.source.toString(), "qrc:/emustart/platform-gog.png")
@@ -902,7 +915,7 @@ TestCase {
         if (Samples.shotDir() !== "") { wait(700); grabImage(win.contentItem).save(Samples.shotDir() + "/tv_platforma_serie.png") }
         win.platformsOpen = false
         Samples.showGroups(false)
-        compare(AppState.sources.keyAt(1), "src:gog")
+        compare(AppState.sources.keyAt(1), "fam:pc")
         compare(lib.filter, "")
     }
 
