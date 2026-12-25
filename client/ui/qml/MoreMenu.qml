@@ -1,6 +1,6 @@
 import QtQuick
 
-// „Więcej…” i wersje na karcie gry: lista wysuwana z prawej. Nowe czynności dochodzą jako wiersze, nie jako przyciski.
+// Lista wysuwana z prawej: wersje, emulatory, kolekcje, seria i zapisy na stronie gry.
 FocusScope {
     id: menu
 

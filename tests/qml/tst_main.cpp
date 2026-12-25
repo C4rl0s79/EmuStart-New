@@ -220,8 +220,9 @@ public:
         }
         es::ui::AppState::instance()->setLibrary(std::move(games));
     }
-    // Świat „Kraina” z dwiema seriami (30 gier GOG po połowie), osobna seria SNES, dwie kolekcje.
-    Q_INVOKABLE void showGroups(bool on) {
+    // Świat „Kraina” z dwiema seriami (30 gier GOG po połowie), osobna seria SNES, kolekcja; `favorites`: też
+    // „ulubione”.
+    Q_INVOKABLE void showGroups(bool on, bool favorites = false) {
         using Names = std::vector<std::string>;
         auto groups = std::make_shared<es::ui::LibraryGroups>();
         for (const es::api::LibraryItem& g : on ? sample_library() : std::vector<es::api::LibraryItem>()) {
@@ -234,6 +235,9 @@ public:
             }
             if (n == 1) {
                 groups->collections.push_back({"Na wieczór", g.id, true});
+                if (favorites) {
+                    groups->collections.push_back({"ulubione", g.id, true});
+                }
             }
         }
         es::ui::AppState::instance()->setGroups(std::move(groups));

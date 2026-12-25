@@ -5,6 +5,30 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-13 — strona gry w układzie Lumena
+
+Zgłoszenie użytkownika 2026-12-25 ze zrzutem strony gry z Lumena: ten układ jest bardziej funkcjonalny, a logo, przyciski
+i ramka ze szczegółami mają stać jeszcze wyżej, zaraz przy górnej krawędzi. Ulubione to sama gwiazdka.
+
+- Z lewej od góry: logo gry (bez logo jej tytuł), wiersz ze stanem, GRAJ albo ZAINSTALUJ, wszystkie czynności jako
+  mniejsze przyciski w zawijanym rzędzie i opis. Panel „Więcej…” ze strony gry znika.
+- Z prawej od góry: ramka ze szczegółami. Dochodzą system, wersja (także gdy gra ma tylko jeden plik), wariant i emulator.
+- Gwiazdka dopisuje grę do kolekcji „Ulubione” albo ją z niej usuwa; to samo robi X na padzie. Kolekcja jest zapisana
+  na koncie, więc widać ją na każdym urządzeniu i w Kolekcjach.
+- Okładka znika ze strony gry, tak jak na zrzucie: miejsce dostają tło, przyciski i opis.
+- Po zamknięciu okna fokus wraca na przycisk, który je otworzył.
+
+Zakres systemowy: jedna strona `GameDetails` pokazuje każdą grę na pulpicie i w TV, więc zmiana obejmuje wszystkie gry
+i oba widoki; kafelki w bibliotece, serwer i API zostają bez zmian.
+
+Poprzednie wersje (Lumen: `screens/Details.tsx`, `components/GameOptions.tsx`, `store/prefs.ts`):
+- układ, logo z tytułem zapasowym, czynności w rzędzie, ulubione pod X: przeniesione;
+- lista ulubionych w pliku jednego komputera: przeniesione jako kolekcja na koncie;
+- liczba graczy, ocena, czas gry, ostatnie granie, rozmiar: pominięte, nasz serwer nie podaje ich klientowi;
+- nazwa w LaunchBox do poprawienia ręcznie: pominięte, to osobna funkcja.
+
+U innych użytkowników: bez logo widać tytuł, bez tła salon gier; ulubione działają od razu, bez ustawiania.
+
 ### Plan: 8-12 — wygląd kafelka serii do wyboru w każdym widoku
 
 Kafelek serii ma dwie postacie: ilustracja z logo (jak dotąd) albo samo logo bez tła. Bez logo w obu jest nazwa serii.

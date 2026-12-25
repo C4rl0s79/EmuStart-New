@@ -36,15 +36,13 @@ Item {
             var page = createTemporaryObject(detailsC, host,
                 {game: {gameId: "gog:1", title: "Gra", system: "GOG", year: 1999},
                  view: {gameId: "gog:1", title: "Gra", description: "", package: "", state: "none"}})
-            tryVerify(function () { return findChild(page, "more").activeFocus })
-            keyClick(Qt.Key_Return)
-            tryVerify(function () { return findChild(page, "moreMenu") !== null })
-            keyClick(Qt.Key_Down)    // kolekcje, seria, „Zmień grafiki”
-            keyClick(Qt.Key_Down)
+            tryVerify(function () { return findChild(page, "close").activeFocus })
+            for (var i = 0; i < 4; ++i) keyClick(Qt.Key_Right)  // gwiazdka, kolekcje, seria, grafiki
+            verify(findChild(page, "option_art").activeFocus)
             keyClick(Qt.Key_Return)
             tryVerify(function () { var g = findChild(page, "artGrid"); return g && g.activeFocus })
             keyClick(Qt.Key_Escape)
-            tryVerify(function () { return findChild(page, "more").activeFocus })
+            tryVerify(function () { return findChild(page, "option_art").activeFocus })
             verify(!page.artOpen)
         }
 
