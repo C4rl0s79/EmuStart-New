@@ -5,6 +5,29 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-22 — gry zainstalowane przez Steam i loga GOG i Steam w Decku
+
+Życzenie użytkownika 2026-12-25: pokazać to, co Steam już zainstalował, i uruchamiać te gry. Instalowanie i usuwanie zostaje w Steamie.
+Deck ma pokazywać prawdziwe loga GOG i Steam.
+
+Poprzednie wersje (Lumen, przeczytane `local.ts`, `manifests.ts`, `actions.ts`, `registry.ts` i `steam.test.ts`; PyLinksWeb `scan_pc.py`):
+przeniesione są biblioteki z `libraryfolders.vdf` w obu formatach, manifesty, pomijanie narzędzi, uruchamianie przez
+`steam://rungameid` i numer uruchomionej gry z rejestru. Pominięte zgodnie z zakresem: konto i klucz Steam Web API, gry niezainstalowane,
+kolekcje i skróty Steama, postęp pobierania, instalacja i usuwanie, czas gry. Pominięte są też zapasowe wpisy HKLM i dodatkowe foldery
+z `scan_pc.py`: Steam uruchomiony choć raz ma wpis użytkownika, a wszystkie jego dyski są w `libraryfolders.vdf`.
+
+- Klient czyta listę z plików Steama przy starcie i co 30 sekund, bez konta i bez zapisu w folderze Steama. Gry są w bibliotece,
+  w „PC”, w kategorii Steam i w Decku.
+- GRAJ przekazuje grę Steamowi i czeka na jej koniec, więc Deck i okno wracają jak po innych grach.
+- Grafiki, serie i kolekcje działają jak dla pozostałych gier, po numerze Steam.
+- Logo GOG pochodzi z zestawu znaków firm i pobiera się tak jak loga platform. W wyborze platform zostaje dotychczasowa ilustracja GOG.
+
+Czego nie zmienia: serwera, gier GOG i emulowanych. Programy kupione w Steamie, które nie są grami, też są na liście, bo pliki Steama ich
+nie odróżniają.
+Zakres systemowy: sprawdzone wszystkie miejsca czytające lokalną bibliotekę: lista, wyszukiwanie, Deck, grafiki, serie, praca bez serwera
+i wymiana całej biblioteki przez serwer, która nie może usunąć gier Steam.
+U innych użytkowników: folder Steama z rejestru, dowolna liczba dysków; bez Steama nic się nie pokazuje.
+
 ### Plan: 8-21 — kategorie PC, Konsole, Komputery i Arcade
 
 Życzenie użytkownika 2026-12-25: obok „Wszystkie”, „Serie” i „Kolekcje” mają dojść PC (GOG, Steam), konsole, komputery retro i Arcade

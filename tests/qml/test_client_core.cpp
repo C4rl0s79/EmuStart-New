@@ -69,7 +69,7 @@ TEST_CASE("6b-14: bez serwera tylko zainstalowane gry, po powrocie cala bibliote
         REQUIRE(s->step().has_value());
     }
 
-    es::ui::ClientCore core(nullptr, std::chrono::milliseconds(200));
+    es::ui::ClientCore core(nullptr, std::chrono::milliseconds(200), std::nullopt);
     QString phase;
     std::vector<std::string> games;
     QObject::connect(&core, &es::ui::ClientCore::phaseChanged,
@@ -129,7 +129,7 @@ TEST_CASE("7-7b: kolekcje i poprawka serii bez polaczenia", "[fast][client]") {
     const QCoreApplication app(argc, argv);
     const Dir dir;
 
-    es::ui::ClientCore core(nullptr, std::chrono::milliseconds(200));
+    es::ui::ClientCore core(nullptr, std::chrono::milliseconds(200), std::nullopt);
     es::ui::LibraryGroupsPtr groups;
     QObject::connect(&core, &es::ui::ClientCore::groupsLoaded,
                      [&](const es::ui::LibraryGroupsPtr& g) { groups = g; });

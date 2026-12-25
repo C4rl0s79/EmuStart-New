@@ -20,6 +20,11 @@ constexpr std::string_view kPlain =
     "https://raw.githubusercontent.com/Siddy212/canvas-es-de/c615aa94313646199f1b0e6c5478b7fe6839e8c4/_inc/"
     "system-logo/";
 
+// Znaki firm (CC0).
+constexpr std::string_view kSimple =
+    "https://raw.githubusercontent.com/simple-icons/simple-icons/708f8d0e4e09029cd553a6158a8d5620b3696fad/"
+    "icons/";
+
 constexpr std::array kLogos = std::to_array<SystemLogo>({
     {"sys:psx", "psx", "50b4eef143d63208cf8d28833fbc65ea5aa68855dd24291c348b44cdb11ceeaa", LogoSet::carbon,
      "light"},
@@ -167,6 +172,8 @@ constexpr std::array kLogos = std::to_array<SystemLogo>({
      ""},
     {"sys:neogeo", "neogeo", "e93e12adf2cbb9ac906a7a53f918afe71672e72475ac87fc0adbb23fe93cf1a3",
      LogoSet::carbon, "light"},
+    {"src:gog", "gogdotcom", "6f8071eecbec845e9da0800beeef0fa74bf58af1f8bed82a2d88657f8add7cbe",
+     LogoSet::simple, "light"},
     {"src:steam", "steam", "4244e9408a8755093bb292305302fa323bdc3fd186408c09094418a763a05f79",
      LogoSet::carbon, "light"},
 });
@@ -210,8 +217,9 @@ bool fetch_system_logo(const SystemLogo& logo, const std::filesystem::path& dir,
         }
     }
     const std::string name(logo.file);
-    const auto body = get(logo.set == LogoSet::carbon ? std::string(kColor) + name + "/art/system.svg"
-                                                      : std::string(kPlain) + name + ".svg");
+    const auto body = get(logo.set == LogoSet::carbon
+                              ? std::string(kColor) + name + "/art/system.svg"
+                              : std::string(logo.set == LogoSet::canvas ? kPlain : kSimple) + name + ".svg");
     if (!body || crypto::to_hex(crypto::sha256(*body)) != logo.sha256) {
         return false;
     }

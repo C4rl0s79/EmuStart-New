@@ -15,6 +15,7 @@
 #include "es/cli/app/media_sync.hpp"
 #include "es/cli/app/series_art.hpp"
 #include "es/cli/app/series_sync.hpp"
+#include "es/cli/app/steam_library.hpp"
 #include "es/cli/app/system_logos.hpp"
 #include "es/cli/app/update_scheduler.hpp"
 #include "es/net/public_https.hpp"
@@ -57,7 +58,8 @@ class ClientCore : public QObject {
 public:
     // `reconnect`: odstęp prób połączenia (testy: krótszy).
     explicit ClientCore(QObject* parent = nullptr,
-                        std::chrono::milliseconds reconnect = std::chrono::seconds(30));
+                        std::chrono::milliseconds reconnect = std::chrono::seconds(30),
+                        std::optional<std::filesystem::path> steam = cli::app::steam_folder());
     ~ClientCore() override;
 
     // Ustawiane z wątku UI bez kolejki (anulowanie trwającej instalacji).
@@ -166,6 +168,7 @@ private:
     void checkProgram(bool force);
     void publishLibrary(bool force = false);
     void publishInstalled();
+    void scanSteam();
     void publishGroups();
     void syncCollections();
     void syncMedia();
@@ -274,6 +277,8 @@ private:
     bool admin_ = true;  // do pierwszego 403 z /devices/pending
     QTimer* hourly_ = nullptr;
     QTimer* pending_ = nullptr;
+    QTimer* steam_ = nullptr;
+    std::optional<std::filesystem::path> steam_folder_;
     std::optional<std::int64_t> published_rev_;
     std::optional<api::AccountPreferences> prefs_;  // puste, dopóki serwer nie odpowie
     bool online_ = false;                           // bez serwera biblioteka to tylko zainstalowane gry

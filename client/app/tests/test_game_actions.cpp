@@ -561,12 +561,11 @@ TEST_CASE("6b-13: zainstalowana gra GOG startuje bez serwera", "[fast][client]")
     REQUIRE_OK(v);
     REQUIRE_OK(c.actions.install(*v));
     CHECK_FALSE(c.session.offline());
-    // Lista bez serwera: tylko zainstalowane (gra Steam z biblioteki się nie pokazuje).
+    // Lista bez serwera: tylko zainstalowane.
     infra::LibraryCache cache(c.db);
     api::LibraryPage page;
-    page.upserts = {
-        {.id = game_id, .title = "Gra testowa", .sort_title = "Gra testowa"},
-        {.id = "steam:42", .source = api::GameSource::steam, .title = "Inna", .sort_title = "Inna"}};
+    page.upserts = {{.id = game_id, .title = "Gra testowa", .sort_title = "Gra testowa"},
+                    {.id = "gog:42", .title = "Inna", .sort_title = "Inna"}};
     REQUIRE(cache.apply(page, true).has_value());
     CHECK(cache.all()->size() == 2);
     const auto local = cache.all(true);

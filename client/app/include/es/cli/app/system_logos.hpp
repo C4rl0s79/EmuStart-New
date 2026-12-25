@@ -15,7 +15,7 @@
 
 namespace es::cli::app {
 
-enum class LogoSet : std::uint8_t { carbon, canvas };
+enum class LogoSet : std::uint8_t { carbon, canvas, simple };
 
 struct SystemLogo {
     std::string_view key;     // klucz pozycji biblioteki: `sys:<id>` albo `src:<źródło>`

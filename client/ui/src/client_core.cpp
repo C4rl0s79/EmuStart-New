@@ -99,8 +99,9 @@ const QString kRevoked = QStringLiteral("Urządzenie zostało unieważnione. Zar
 
 }  // namespace
 
-ClientCore::ClientCore(QObject* parent, std::chrono::milliseconds reconnect)
-    : QObject(parent), reconnect_base_(reconnect), reconnect_(reconnect) {
+ClientCore::ClientCore(QObject* parent, std::chrono::milliseconds reconnect,
+                       std::optional<std::filesystem::path> steam)
+    : QObject(parent), steam_folder_(std::move(steam)), reconnect_base_(reconnect), reconnect_(reconnect) {
     qRegisterMetaType<LibraryItems>();
     qRegisterMetaType<LibraryArtPtr>();
     qRegisterMetaType<LibraryGroupsPtr>();
@@ -201,6 +202,11 @@ void ClientCore::start(const QString& root) {
     pending_ = new QTimer(this);  // NOLINT(cppcoreguidelines-owning-memory): rodzicem jest ten obiekt
     pending_->setInterval(std::chrono::seconds(30));
     connect(pending_, &QTimer::timeout, this, &ClientCore::pollPending);
+    steam_ = new QTimer(this);  // NOLINT(cppcoreguidelines-owning-memory): rodzicem jest ten obiekt
+    steam_->setInterval(std::chrono::seconds(30));
+    connect(steam_, &QTimer::timeout, this, &ClientCore::scanSteam);
+    steam_->start();
+    scanSteam();
     openSession();
 }
 
@@ -1623,7 +1629,34 @@ void ClientCore::enroll(const QString& link, const QString& login, const QString
     openSession();
 }
 
+// Serwer nie zna gier Steam: wszystko, co o nich wiadomo, jest na tym komputerze.
+void ClientCore::scanSteam() {
+    const auto games = steam_folder_ ? app::steam_games(*steam_folder_) : std::vector<api::LibraryItem>{};
+    if (!games) {
+        return;  // Steam właśnie zapisuje listę: następna próba za 30 s
+    }
+    if (const auto changed = cache_->set_steam(*games); changed && *changed) {
+        publishInstalled();
+        publishLibrary(true);
+        syncArt();
+    }
+}
+
 std::optional<app::GameView> ClientCore::view(const QString& gameId) {
+    if (gameId.startsWith(QStringLiteral("steam:"))) {
+        const auto game = cache_->find(utf8(gameId));
+        if (!game || !*game) {
+            emit jobFinished(false, QStringLiteral("Tej gry nie ma już w Steamie na tym komputerze."));
+            return std::nullopt;
+        }
+        app::GameView v;
+        v.details.id = (*game)->id;
+        v.details.source = api::GameSource::steam;
+        v.details.title = (*game)->title;
+        v.package = (*game)->id;
+        v.state = app::PackageState::installed;
+        return v;
+    }
     if (!actions_) {
         emit jobFinished(false, QStringLiteral("Brak połączenia z serwerem."));
         return std::nullopt;
@@ -1929,6 +1962,11 @@ void ClientCore::play(const QString& gameId, const QString& saves, const QString
     bool ok = false;
     runJob(QStringLiteral("Gra uruchomiona"), gameId,
            [this, choice, &conflict, &state, &ok](const app::GameView& v, const app::InstallOptions& o) {
+               if (v.details.source == api::GameSource::steam) {
+                   auto played = app::play_steam(v.details.id, app::steam_host(), o.cancel);
+                   ok = played.has_value();
+                   return played;
+               }
                auto r = actions_->play(v, o, choice, utf8(state));
                if (r) {
                    conflict = std::move(r->save_conflict);

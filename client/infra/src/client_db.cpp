@@ -263,7 +263,7 @@ db::DbResult<db::Database> open_client_db(const std::filesystem::path& file) {
 }
 
 db::DbResult<void> LibraryCache::clear() {
-    if (auto r = db_->execute("DELETE FROM library"); !r) {
+    if (auto r = db_->execute("DELETE FROM library WHERE source <> 'steam'"); !r) {
         return r;
     }
     return db_->execute("DELETE FROM meta WHERE key = 'library_rev'");
@@ -296,14 +296,66 @@ db::DbResult<void> LibraryCache::forget() {
     return tx->commit();
 }
 
-db::DbResult<void> LibraryCache::apply(const api::LibraryPage& page, bool clear_first) {
-    auto tx = db_->begin();
-    if (!tx) {
-        return fail_db<void>(std::move(tx.error()));
+namespace {
+
+db::DbResult<void> run(db::DbResult<db::Statement>& s) {
+    if (!s) {
+        return std::unexpected(s.error());
     }
-    const auto run = [](db::DbResult<db::Statement>& s) -> db::DbResult<void> {
+    for (;;) {
+        auto row = s->step();
+        if (!row) {
+            return std::unexpected(std::move(row.error()));
+        }
+        if (!*row) {
+            return {};
+        }
+    }
+}
+
+}  // namespace
+
+db::DbResult<void> LibraryCache::upsert(const api::LibraryItem& item) {
+    auto s = db_->prepare(
+        "INSERT INTO library(game_id, source, system_id, title, sort_title, year, cover_sha256, flags, "
+        "rev, genres_json, players) "
+        "VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) ON CONFLICT(game_id) DO UPDATE SET source "
+        "= "
+        "excluded.source, "
+        "system_id = excluded.system_id, title = excluded.title, sort_title = excluded.sort_title, "
+        "year = excluded.year, cover_sha256 = excluded.cover_sha256, flags = excluded.flags, rev = "
+        "excluded.rev, genres_json = excluded.genres_json, players = excluded.players");
+    if (!s) {
+        return std::unexpected(std::move(s.error()));
+    }
+    std::uint32_t flags = 0;
+    for (const api::GameFlag f : item.flags) {
+        flags |= api::mask_bit(f);
+    }
+    const auto cover = item.cover_sha256 ? crypto::sha256_from_hex(*item.cover_sha256) : std::nullopt;
+    const bool bound =
+        s->bind_text(1, item.id) && s->bind_text(2, api::to_string(item.source)) &&
+        (item.system_id ? s->bind_text(3, *item.system_id) : s->bind_null(3)) &&
+        s->bind_text(4, item.title) && s->bind_text(5, item.sort_title) &&
+        (item.year ? s->bind_int(6, *item.year) : s->bind_null(6)) &&
+        (cover ? s->bind_blob(7, std::as_bytes(std::span(*cover))) : s->bind_null(7)) &&
+        s->bind_int(8, flags) && s->bind_int(9, item.rev) &&
+        (item.genres.empty() ? s->bind_null(10)
+                             : s->bind_text(10, boost::json::serialize(boost::json::array(
+                                                    item.genres.begin(), item.genres.end())))) &&
+        (item.players ? s->bind_int(11, *item.players) : s->bind_null(11));
+    if (!bound) {
+        return std::unexpected(db::DbError{db::DbErrc::misuse, 0, "wiązanie wiersza biblioteki"});
+    }
+    return run(s);
+}
+
+db::DbResult<bool> LibraryCache::set_steam(const std::vector<api::LibraryItem>& games) {
+    std::map<std::string, std::string> known;
+    {
+        auto s = db_->prepare("SELECT game_id, title FROM library WHERE source = 'steam'");
         if (!s) {
-            return std::unexpected(s.error());
+            return std::unexpected(std::move(s.error()));
         }
         for (;;) {
             auto row = s->step();
@@ -311,48 +363,48 @@ db::DbResult<void> LibraryCache::apply(const api::LibraryPage& page, bool clear_
                 return std::unexpected(std::move(row.error()));
             }
             if (!*row) {
-                return {};
+                break;
             }
+            known.emplace(s->column_text(0), s->column_text(1));
         }
-    };
+    }
+    std::map<std::string, std::string> now;
+    for (const api::LibraryItem& g : games) {
+        now.emplace(g.id, g.title);
+    }
+    if (known == now) {
+        return false;
+    }
+    auto tx = db_->begin();
+    if (!tx) {
+        return std::unexpected(std::move(tx.error()));
+    }
+    if (auto r = db_->execute("DELETE FROM library WHERE source = 'steam'"); !r) {
+        return std::unexpected(std::move(r.error()));
+    }
+    for (const api::LibraryItem& g : games) {
+        if (auto r = upsert(g); !r) {
+            return std::unexpected(std::move(r.error()));
+        }
+    }
+    if (auto r = tx->commit(); !r) {
+        return std::unexpected(std::move(r.error()));
+    }
+    return true;
+}
+
+db::DbResult<void> LibraryCache::apply(const api::LibraryPage& page, bool clear_first) {
+    auto tx = db_->begin();
+    if (!tx) {
+        return fail_db<void>(std::move(tx.error()));
+    }
     if (clear_first) {
         if (auto r = clear(); !r) {
             return r;
         }
     }
     for (const api::LibraryItem& item : page.upserts) {
-        auto s = db_->prepare(
-            "INSERT INTO library(game_id, source, system_id, title, sort_title, year, cover_sha256, flags, "
-            "rev, genres_json, players) "
-            "VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) ON CONFLICT(game_id) DO UPDATE SET source "
-            "= "
-            "excluded.source, "
-            "system_id = excluded.system_id, title = excluded.title, sort_title = excluded.sort_title, "
-            "year = excluded.year, cover_sha256 = excluded.cover_sha256, flags = excluded.flags, rev = "
-            "excluded.rev, genres_json = excluded.genres_json, players = excluded.players");
-        if (!s) {
-            return std::unexpected(std::move(s.error()));
-        }
-        std::uint32_t flags = 0;
-        for (const api::GameFlag f : item.flags) {
-            flags |= api::mask_bit(f);
-        }
-        const auto cover = item.cover_sha256 ? crypto::sha256_from_hex(*item.cover_sha256) : std::nullopt;
-        const bool bound =
-            s->bind_text(1, item.id) && s->bind_text(2, api::to_string(item.source)) &&
-            (item.system_id ? s->bind_text(3, *item.system_id) : s->bind_null(3)) &&
-            s->bind_text(4, item.title) && s->bind_text(5, item.sort_title) &&
-            (item.year ? s->bind_int(6, *item.year) : s->bind_null(6)) &&
-            (cover ? s->bind_blob(7, std::as_bytes(std::span(*cover))) : s->bind_null(7)) &&
-            s->bind_int(8, flags) && s->bind_int(9, item.rev) &&
-            (item.genres.empty() ? s->bind_null(10)
-                                 : s->bind_text(10, boost::json::serialize(boost::json::array(
-                                                        item.genres.begin(), item.genres.end())))) &&
-            (item.players ? s->bind_int(11, *item.players) : s->bind_null(11));
-        if (!bound) {
-            return std::unexpected(db::DbError{db::DbErrc::misuse, 0, "wiązanie wiersza biblioteki"});
-        }
-        if (auto r = run(s); !r) {
+        if (auto r = upsert(item); !r) {
             return r;
         }
     }
@@ -418,7 +470,8 @@ db::DbResult<std::vector<api::LibraryItem>> LibraryCache::all(bool installed_onl
     auto s = db_->prepare(
         "SELECT " ES_LIBRARY_COLUMNS
         " FROM library l "
-        "WHERE ?1 = 0 OR EXISTS (SELECT 1 FROM packages_installed p WHERE p.state = 'installed' "
+        "WHERE ?1 = 0 OR l.source = 'steam' OR EXISTS (SELECT 1 FROM packages_installed p "
+        "WHERE p.state = 'installed' "
         "AND (p.package_id = l.game_id OR p.package_id = "
         "(SELECT b.rom_pkg FROM runtime_bindings b WHERE b.game_id = l.game_id) OR p.package_id IN "
         "(SELECT b.rom_pkg FROM releases r JOIN runtime_bindings b ON b.game_id = r.game_id "

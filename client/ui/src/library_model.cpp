@@ -985,21 +985,27 @@ QVariant SourcesModel::data(const QModelIndex& index, int role) const {
         case CountRole:
             return e.count;
         case LogoRole: {
-            const QString logo = logos_.value(e.key);
-            if (logo.isEmpty()) {
-                // Własne ilustracje (7-7k): „Wszystkie” i GOG nie mają logo w zestawach.
+            const QString logo = this->logo(e.key);
+            // Własne ilustracje (7-7k): „Wszystkie” nie ma logo, GOG ma je tylko w Decku.
+            if (logo.isEmpty() || (e.key == QStringLiteral("src:gog") && !logo.startsWith(u"file:"))) {
                 return e.key.isEmpty()                      ? QStringLiteral("qrc:/emustart/platform-all.png")
                        : e.key == QStringLiteral("src:gog") ? QStringLiteral("qrc:/emustart/platform-gog.png")
                        : e.key.startsWith(kGroups) || e.key.startsWith(QStringLiteral("fam:"))
                            ? QStringLiteral("qrc:/emustart/platform-%1.png").arg(e.key.mid(kGroups.size()))
                            : QString();
             }
-            const bool own = logo.contains(u'.');  // plik gracza; inaczej SHA-256 w lokalnej kopii
-            return own ? QUrl::fromLocalFile(logo).toString() : QStringLiteral("image://es/") + logo;
+            return logo;
         }
         default:
             return {};
     }
+}
+
+QString SourcesModel::logo(const QString& key) const {
+    const QString logo = logos_.value(key);
+    return logo.isEmpty()        ? QString()
+           : logo.contains(u'.') ? QUrl::fromLocalFile(logo).toString()   // plik gracza
+                                 : QStringLiteral("image://es/") + logo;  // SHA-256 w lokalnej kopii
 }
 
 QHash<int, QByteArray> SourcesModel::roleNames() const {

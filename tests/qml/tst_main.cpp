@@ -303,7 +303,8 @@ public slots:
         es::ui::AppState::instance()->art()->setBackend(
             [this] { return fake_art(art_dir_.path().toStdWString()); });
         es::ui::AppState::instance()->setLibrary(sample_library());
-        es::ui::AppState::instance()->sources()->setLogos({{QStringLiteral("sys:snes"), QString(64, u'e')}});
+        es::ui::AppState::instance()->sources()->setLogos({{QStringLiteral("sys:snes"), QString(64, u'e')},
+                                                           {QStringLiteral("src:gog"), QString(64, u'd')}});
         // Tło i logo tylko dla pierwszej gry (gog:1): reszta bez grafik (5c-19).
         es::ui::AppState::instance()->library()->setArt({{"gog:1", std::string(64, 'b')}},
                                                         {{"gog:1", std::string(64, 'c')}});

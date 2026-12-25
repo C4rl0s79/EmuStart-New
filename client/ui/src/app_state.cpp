@@ -198,11 +198,7 @@ void AppState::rebuildDeckTabs() {
         if (key.startsWith(QStringLiteral("fam:"))) {
             continue;  // te same gry są już w zakładkach platform
         }
-        const QString logo =
-            sources_.data(sources_.index(sources_.rowOf(key)), SourcesModel::LogoRole).toString();
-        // Ilustracja zastępcza z programu nie jest logo: zakładka pokazuje wtedy nazwę.
-        group.push_back(tab(key, platforms.labelAt(i), platforms.gamesAt(i),
-                            logo.startsWith(QStringLiteral("qrc:")) ? QString() : logo));
+        group.push_back(tab(key, platforms.labelAt(i), platforms.gamesAt(i), sources_.logo(key)));
     }
     add(std::move(group));
     // Skład serii z całej biblioteki: z samych zainstalowanych gier nie da się go odgadnąć.

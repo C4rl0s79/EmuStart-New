@@ -42,6 +42,7 @@ es_add_library(es_cli_app
     src/runtime_provisioner.cpp
     src/iidb_art.cpp
     src/libretro_art.cpp
+    src/steam_library.cpp
     src/system_logos.cpp
     src/thegamesdb_art.cpp
     src/update_scheduler.cpp
@@ -91,6 +92,7 @@ es_add_library(es_cli_app
     tests/test_runtime_provisioner.cpp
     tests/test_iidb_art.cpp
     tests/test_libretro_art.cpp
+    tests/test_steam_library.cpp
     tests/test_system_logos.cpp
     tests/test_thegamesdb_art.cpp
     tests/test_chunk_budget.cpp
