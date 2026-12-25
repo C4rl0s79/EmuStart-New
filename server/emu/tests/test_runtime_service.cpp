@@ -98,6 +98,15 @@ TEST_CASE("6b-6: list_runtime_packages, user_prefs, variant_choice i resolve_gam
     CHECK(rt_def->options[0].display == "RetroArch: Nestopia UE");
     CHECK(resolve_game_runtime(*db, 1, 10, 999).error().code == es::api::ErrorCode::validation_failed);
 
+    // 8-30: gra ze sklepu Xbox 360, nie dodatek leżący przed nią.
+    REQUIRE(db->execute("UPDATE rom_files SET pkg_path = '58410001/000D0000/AAAA' WHERE variant_id = 101")
+                .has_value());
+    REQUIRE(db->execute("INSERT INTO rom_files(variant_id, pkg_path, object_id) SELECT variant_id, "
+                        "'58410001/00000002/0000', object_id FROM rom_files "
+                        "WHERE variant_id = 101")
+                .has_value());
+    CHECK(resolve_game_runtime(*db, 1, 10)->launch_profile.entry == "58410001/000D0000/AAAA");
+
     // Wybór emulatora: gra > system > domyślny; wybrany bez wersji na serwerze → konflikt, bez zamiany.
     using es::api::EmulatorChoice;
     using es::api::ReleaseChannel;

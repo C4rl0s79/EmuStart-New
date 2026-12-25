@@ -588,6 +588,25 @@ NameLocales name_locales(std::string_view name) {
     return out;
 }
 
+std::optional<X360File> x360_file(std::string_view path) {
+    static const std::regex kPath("[0-9a-f]{8}/([0-9a-f]{8})/[^/]+", std::regex::icase);
+    std::match_results<std::string_view::const_iterator> m;
+    if (!std::regex_match(path.begin(), path.end(), m, kPath)) {
+        return std::nullopt;
+    }
+    const std::string kind = lower_ascii(m[1].str());
+    static constexpr std::array<std::pair<std::string_view, X360File>, 6> kKinds{{
+        {"000d0000", X360File::arcade},
+        {"00007000", X360File::disc},
+        {"00004000", X360File::installed},
+        {"00080000", X360File::demo},
+        {"00000002", X360File::addon},
+        {"000b0000", X360File::addon},  // aktualizacja
+    }};
+    const auto* const hit = std::ranges::find(kKinds, kind, &std::pair<std::string_view, X360File>::first);
+    return hit != kKinds.end() ? hit->second : X360File::other;
+}
+
 std::string rom_game_ext_id(std::string_view system_id, std::string_view base) {
     return std::string(system_id) + ":" + crypto::to_hex(crypto::sha256(base)).substr(0, 16);
 }

@@ -252,6 +252,39 @@ TEST_CASE("6b-4: gry jak w NXT - cue+bin, m3u, plyty bez m3u, gra-katalog, tluma
     CHECK(count(db, "SELECT SUM(id) FROM rom_variants") == before);
 }
 
+TEST_CASE("8-30: gry Xbox 360 ze sklepu maja tytul z pliku, same dodatki nie sa gra", "[fast][server][emu]") {
+    const Tree t("es-rom-scan-x360");
+    const auto package = [](std::u16string_view shop, std::u16string_view game) {
+        std::string b(0x1800, '\0');
+        b.replace(0, 4, "LIVE");
+        for (const auto& [at, text] :
+             {std::pair<std::size_t, std::u16string_view>{0x411, shop}, {0x1691, game}}) {
+            for (std::size_t i = 0; i < text.size(); ++i) {
+                b[at + 2 * i] = static_cast<char>(text[i] >> 8U);
+                b[at + 2 * i + 1] = static_cast<char>(text[i] & 0xFFU);
+            }
+        }
+        return b;
+    };
+    t.file("xbox360/58410001/000D0000/AAAA", package(u"Skrot", u"Gra\u2122 vs. Test\n"));
+    t.file("xbox360/58410001/00000002/0000", package(u"Dodatek", u"Dodatek"));
+    t.file("xbox360/58410002/00080000/BBBB", package(u"Proba", u""));
+    t.file("xbox360/58410003/000B0000/CCCC", package(u"Aktualizacja", u"Aktualizacja"));
+    t.file("xbox360/58410004/000D0000/DDDD", "uszkodzony");
+    t.file("xbox360/58410005/default.xex");
+    t.file("xbox360/Gra vs. Test (USA).iso");
+    auto db = fresh_db();
+    const auto systems = catalog();
+    REQUIRE(db.execute("INSERT INTO library_roots(id, kind, path) VALUES(1, 'roms', 'test')").has_value());
+    REQUIRE(scan_rom_root(db, 1, t.dir, systems, 1000).has_value());
+    CHECK(count(db, "SELECT COUNT(*) FROM rom_variants") == 5);
+    CHECK(count(db,
+                "SELECT COUNT(*) FROM rom_variants v JOIN games g ON g.id = v.game_id "
+                "WHERE g.title = 'Gra vs. Test'") == 2);
+    CHECK(count(db, "SELECT COUNT(*) FROM games WHERE title = 'Proba' AND flags <> 0") == 1);
+    CHECK(count(db, "SELECT COUNT(*) FROM games WHERE title IN ('58410004', '58410005')") == 2);
+}
+
 TEST_CASE("6b-18: korzen, ktory sam jest folderem systemu", "[fast][server][emu]") {
     const Tree t("es-rom-scan-root-system");
     t.file("WHDLoad/Games/1869_v1.0_AGA.lha", "a");

@@ -844,6 +844,7 @@ void AppState::setSetting(const QString& key, const QString& value) {
             {QStringLiteral("library.sort"), QStringLiteral("sort")},
             {QStringLiteral("account.languages"), QStringLiteral("languages")},
             {QStringLiteral("pads.order"), QStringLiteral("pads")},
+            {QStringLiteral("xenia.full_version"), QStringLiteral("xeniaFull")},
             {QStringLiteral("account.regions"), QStringLiteral("regions")}};
         QVariantMap m = settings_;
         m.insert(kNames.value(key, key), value);

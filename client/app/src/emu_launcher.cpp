@@ -226,6 +226,9 @@ std::expected<EmuLaunchSpec, std::string> prepare_emu_launch(const EmuLaunchRequ
             {"Settings\\Win\\Files|Dir:SRAM", common::utf8_of(req.save_dir)},
             {"Settings\\Win\\Files|Dir:Savestates", common::utf8_of(req.state_dir)}};
     }
+    if (fam == "xenia" && req.full_version) {
+        spec.args.emplace_back("--license_mask=1");
+    }
     spec.args.append_range(expand_emu_args(default_emu_args_template(fam), target_rom));
     return spec;
 }
