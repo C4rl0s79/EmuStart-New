@@ -50,9 +50,9 @@ MoreMenu {
         if (key === "search") { typing = true; return }
         if (!open) { enter(key); return }
         var f = facet
-        leave()
         if (f === "sort" || f === "show") AppState.setSetting("library." + f, key)
         else library[f] = key
+        leave()  // po zmianie: „Wyczyść filtry” wydłuża listę, a to zeruje podświetlenie
     }
     onClosed: open ? leave() : dismissed()
 

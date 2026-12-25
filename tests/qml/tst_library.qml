@@ -482,6 +482,7 @@ TestCase {
         key(Qt.Key_Return); key(Qt.Key_Down); key(Qt.Key_Return)
         compare(AppState.library.genre, "action")
         compare(AppState.library.count, 10)
+        compare(panel.current, data.tv ? 2 : 1)
         compare(panel.items[data.tv ? 2 : 1].value, "Akcja")
         if (Samples.shotDir() !== "") { wait(300); grabImage(win.contentItem).save(Samples.shotDir() + "/filtry_lista_" + data.tag + ".png") }
         key(Qt.Key_Escape)
