@@ -257,8 +257,8 @@ bool copy_mtime(const fs::path& from, const fs::path& to) {
 }
 
 bool SaveSync::synced(const std::string& family) {
-    return supported(family) || has_shared_saves(family) || family == "mgba" || family == "melonds" ||
-           family == "ares" || family == "snes9x";
+    return supported(family) || has_shared_saves(family) || family == "gog" || family == "mgba" ||
+           family == "melonds" || family == "ares" || family == "snes9x";
 }
 
 fs::path SaveSync::dir_of(const fs::path& root, const SaveGame& game) {

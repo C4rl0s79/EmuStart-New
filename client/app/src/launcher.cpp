@@ -2,6 +2,7 @@
 
 #include "es/cli/app/emu_launcher.hpp"
 #include "es/cli/app/emu_session.hpp"
+#include "es/cli/app/gog_finalizer.hpp"
 #include "es/cli/app/gog_inno.hpp"
 #include "es/cli/app/rom_prepare.hpp"
 #include "es/cli/app/save_swap.hpp"
@@ -33,6 +34,11 @@ namespace mf = es::manifest;
 std::unexpected<ClientError> fail(ClientErrc code, std::string message) {
     return std::unexpected(ClientError{code, std::move(message)});
 }
+
+constexpr std::string_view kSavesWait =
+    "Zapisy gry zostały na tym komputerze; wyślę je po powrocie połączenia.";
+constexpr std::string_view kSavesChanged =
+    "Zapisy tej gry zmieniło też inne urządzenie; przy następnym uruchomieniu wybierzesz wersję.";
 
 // Przedrostek i `~`: login może być nazwą zastrzeżoną Windows albo kończyć się kropką.
 std::string account_folder(std::string login) {
@@ -353,8 +359,57 @@ ClientResult<std::vector<LaunchTask>> Launcher::tasks(const std::string& package
     return out;
 }
 
+ClientResult<std::unique_ptr<Launcher::GogGame>> Launcher::gog_game(const std::string& package_id,
+                                                                    const std::string& title) {
+    auto pkg = installer_->installed(package_id);
+    if (!pkg) {
+        return std::unexpected(std::move(pkg.error()));
+    }
+    auto out = std::make_unique<GogGame>();
+    out->files = std::move(pkg->second);
+    GogSaves& s = out->saves;
+    s.root = installer_->root_dir();
+    s.product = package_id.substr(4);
+    s.game = installer_->dir_of(pkg->first);
+    s.files = &out->files;
+    const std::string own = installer_->base_dir(std::string(kGogSavesKey) + s.product, "");
+    auto rules = gog_save_rules(gog_catalog_ ? gog_catalog_() : std::string(), s.product, title,
+                                system_folders(s.game), common::path_of(own));
+    s.sets = std::move(rules.sets);
+    out->registry = rules.registry;
+    return out;
+}
+
+bool Launcher::gog_saves_unknown(const std::string& package_id, const std::string& title) {
+    if (!package_id.starts_with("gog:") ||
+        !installer_->base_dir(std::string(kGogSavesKey) + package_id.substr(4), "").empty()) {
+        return package_id.starts_with("gog:");  // wskazany folder można zmienić
+    }
+    const auto game = gog_game(package_id, title);
+    return game && (*game)->saves.sets.empty();
+}
+
+ClientResult<void> Launcher::keep_gog_saves(const std::string& package_id, const std::string& title) {
+    const auto account = save_account();
+    if (!account || account->empty()) {
+        return account ? ClientResult<void>{} : std::unexpected(account.error());
+    }
+    const auto game = gog_game(package_id, title);
+    if (!game) {
+        return std::unexpected(game.error());
+    }
+    if ((*game)->saves.sets.empty()) {
+        return {};
+    }
+    const auto kept = collect_gog_saves((*game)->saves, account_folder(*account));
+    return kept ? ClientResult<void>{} : fail(ClientErrc::disk, kept.error());
+}
+
 ClientResult<PlayResult> Launcher::play(const std::string& package_id, const std::string& game_id,
-                                        const LaunchTask& task) {
+                                        const LaunchTask& task, const std::string& title,
+                                        const std::function<void(const std::string&)>& stage,
+                                        const std::function<void(const std::string&)>& notice,
+                                        SaveChoice choice) {
     auto pkg = installer_->installed(package_id);
     if (!pkg) {
         return std::unexpected(std::move(pkg.error()));
@@ -388,7 +443,86 @@ ClientResult<PlayResult> Launcher::play(const std::string& package_id, const std
         cwd = dir;
     }
 
-    return run(game_id, (dir / exe_rel).lexically_normal(), split_args(task.arguments), cwd);
+    const auto start = [&] {
+        return run(game_id, (dir / exe_rel).lexically_normal(), split_args(task.arguments), cwd);
+    };
+    if (!package_id.starts_with("gog:") || !gog_catalog_) {
+        return start();
+    }
+    const auto told = [&](const std::string& text) {
+        if (notice) {
+            notice(text);
+        }
+    };
+    const auto shown = [&](const std::string& text) {
+        if (stage) {
+            stage(text);
+        }
+    };
+    const auto game = gog_game(package_id, title);
+    if (!game) {
+        return std::unexpected(game.error());
+    }
+    auto account = save_account();
+    if (!account) {
+        return std::unexpected(std::move(account.error()));
+    }
+    const GogSaves& files = (*game)->saves;
+    if (files.sets.empty() || account->empty()) {
+        shown("Gra uruchomiona");
+        told(account->empty() ? "Zapisy gry zostają na tym komputerze: program nie był jeszcze połączony."
+             : (*game)->registry
+                 ? "Zapisy tej gry są w rejestrze Windows i zostają tylko na tym komputerze."
+                 : "Program nie zna miejsca zapisów tej gry, więc zostają tylko na tym komputerze.");
+        return start();
+    }
+    if (infra::running_under(dir)) {
+        return fail(ClientErrc::protocol, "ta gra już działa; zamknij ją, zanim uruchomisz ją ponownie");
+    }
+    const SaveGame mine{account_folder(std::move(*account)), "gog", "_", files.product};
+    shown("Sprawdzanie zapisów gry");
+    const auto taken = collect_gog_saves(files, mine.account);
+    if (!taken) {
+        // Bez pewnej kopii nie wolno podmienić plików gry; gra rusza na tych, które ma.
+        shown("Gra uruchomiona");
+        told("Zapisy tej gry zostają tylko na tym komputerze i są wspólne dla graczy: " + taken.error() +
+             ".");
+        return start();
+    }
+    const fs::path& root = files.root;
+    if (auto synced = saves_.sync(root, mine, choice, stage); !synced) {
+        if (synced.error().code == ClientErrc::disk) {
+            return std::unexpected(std::move(synced.error()));
+        }
+        if (synced.error().code != ClientErrc::network) {
+            told("Gra używa zapisów z tego komputera: " + synced.error().message + ".");
+        }
+    } else if (*synced) {
+        PlayResult waiting;
+        waiting.save_conflict = std::move(*synced);
+        return waiting;
+    }
+    if (auto r = place_gog_saves(files, mine.account); !r) {
+        return fail(ClientErrc::disk, "nie mogę wstawić zapisów gry (" + r.error() + "); spróbuj ponownie");
+    }
+    shown("Gra uruchomiona");
+    auto played = start();
+    if (!played) {
+        return played;
+    }
+    shown("Wysyłanie zapisów gry");
+    if (auto r = collect_gog_saves(files, mine.account); !r) {
+        told("Zapisy gry zostały u gry, zabiorę je przy następnym uruchomieniu: " + r.error() + ".");
+        return played;
+    }
+    if (const auto sent = saves_.sync(root, mine, SaveChoice::ask, stage); !sent) {
+        told(sent.error().code == ClientErrc::network
+                 ? std::string(kSavesWait)
+                 : "Zapisy gry zostały tylko na tym komputerze: " + sent.error().message + ".");
+    } else if (*sent) {
+        told(std::string(kSavesChanged));
+    }
+    return played;
 }
 
 ClientResult<PlayResult> Launcher::run(const std::string& game_id, const fs::path& exe,
@@ -773,10 +907,10 @@ ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtim
     }
     if (const auto sent = saves_.sync(root, played_saves, SaveChoice::ask, stage); !sent) {
         told(sent.error().code == ClientErrc::network
-                 ? "Zapisy gry zostały na tym komputerze; wyślę je po powrocie połączenia."
+                 ? std::string(kSavesWait)
                  : "Zapisy gry zostały tylko na tym komputerze: " + sent.error().message + ".");
     } else if (*sent) {
-        told("Zapisy tej gry zmieniło też inne urządzenie; przy następnym uruchomieniu wybierzesz wersję.");
+        told(std::string(kSavesChanged));
     }
     return played;
 }

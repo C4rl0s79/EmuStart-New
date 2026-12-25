@@ -36,6 +36,7 @@ es_add_library(es_cli_app
     src/gog_redist.cpp
     src/eta.cpp
     src/media_sync.cpp
+    src/gog_saves.cpp
     src/gog_script.cpp
     src/gog_windows.cpp
     src/launcher.cpp
@@ -89,6 +90,7 @@ es_add_library(es_cli_app
     tests/test_gog_redist.cpp
     tests/test_eta.cpp
     tests/test_media_sync.cpp
+    tests/test_gog_saves.cpp
     tests/test_gog_script.cpp
     tests/test_launcher.cpp
     tests/test_library_sync.cpp

@@ -17,6 +17,7 @@
 
 #include <QCoreApplication>
 #include <QDateTime>
+#include <QFile>
 #include <QLocale>
 #include <QSet>
 #include <QUrl>
@@ -394,6 +395,10 @@ void ClientCore::openSession() {
                               .close = [this] { emit gameMenuChanged(QString()); },
                               .action = [this] { return game_menu_.exchange(app::GameMenuAction::none); }});
     launcher_->set_stopping([this] { return stopping_.load(); });
+    launcher_->set_gog_saves([] {
+        QFile file(QStringLiteral(":/emustart/gog_saves.json"));
+        return file.open(QIODevice::ReadOnly) ? file.readAll().toStdString() : std::string();
+    });
     launcher_->set_achievements([this] {
         auto account = keys_ ? app::ra_account(*keys_) : std::nullopt;
         if (account) {
@@ -807,6 +812,17 @@ void ClientCore::setSetting(const QString& key, const QString& value) {
         while (v.ends_with('/')) {
             v.pop_back();
         }
+    }
+    if (k.starts_with(app::kGogSavesKey)) {  // folder zapisów gry GOG spoza spisu (6c-5)
+        if (!app::gog_own_folder_ok(common::path_of(v), app::system_folders({}))) {
+            emit jobFinished(
+                false,
+                QStringLiteral("Tego folderu nie da się użyć: wskaż folder z zapisami tej jednej gry."));
+        } else if (db_ && app::save_setting(*db_, k, v)) {
+            emit jobFinished(true,
+                             QStringLiteral("Od następnej gry zapisy z tego folderu trafią na serwer."));
+        }
+        return;
     }
     if ((folder || valid_setting(k, v)) && db_ && app::save_setting(*db_, k, v)) {
         publishSettings();
@@ -1919,6 +1935,8 @@ void ClientCore::openGame(const QString& gameId) {
         languages.append(qs(l));
     }
     m.insert(QStringLiteral("languages"), languages);
+    m.insert(QStringLiteral("savesUnknown"), v->package && v->state == app::PackageState::installed &&
+                                                 launcher_->gog_saves_unknown(*v->package, v->details.title));
     m.insert(QStringLiteral("singleLanguage"), v->single_language);
     // Extras: "" = brak, "available" = na serwerze, "installed" = na dysku (`extrasUrl` otwiera folder).
     m.insert(QStringLiteral("extras"), !v->extras            ? QString()
