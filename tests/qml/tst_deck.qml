@@ -267,6 +267,8 @@ TestCase {
         deck.show()
         var picture = findChild(window("deckPanel").contentItem, "deckPicture")
         verify(picture.source.toString() !== "")
+        tryCompare(window("deckPanel"), "shown", 1)
+        if (Samples.shotDir() !== "") { wait(400); grabImage(window("deckPanel").contentItem).save(Samples.shotDir() + "/deck_seria.png") }
         choose("Ilustracja serii")
         compare(picture.source.toString(), "")
         AppState.setInstalled(["gog:3", "gog:4", "gog:20", "gog:43"])
@@ -351,6 +353,25 @@ TestCase {
         compare(strip.width, 500)                 // wymiary ekranu zostają
         choose("Wyłącz Deck")
         compare(AppState.settings.deck, "0")
+    }
+
+    // Start z Windows: okno zostaje schowane, dopóki nie jest potrzebne.
+    function test_starts_hidden() {
+        var c = Qt.createComponent("EmuStart", "Main")
+        AppState.setPhase("loading")
+        win = c.createObject(null, {startHidden: true})
+        AppState.setPhase("ready")
+        wait(50)
+        compare(win.visible, false)
+        AppState.setPhase("enroll")
+        compare(win.visible, true)
+        win.destroy()
+        AppState.setPhase("loading")
+        AppState.setSetting("deck.enabled", "0")
+        win = c.createObject(null, {startHidden: true})
+        compare(win.visible, false)
+        AppState.setPhase("ready")
+        compare(win.visible, true)                  // bez Decka nie byłoby jak otworzyć programu
     }
 
     function test_main_window_hides() {
