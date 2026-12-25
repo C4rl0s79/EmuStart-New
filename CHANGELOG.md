@@ -5,6 +5,21 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-18 — opisy i łączenie wydań od razu po aktualizacji serwera
+
+Po aktualizacji serwera 2026-12-25 łączenie wydań tej samej gry (8-11) nie zadziałało: robi je import LaunchBox, a ten
+czekał na swój dobowy termin. Nowe reguły importu działałyby więc dopiero do 24 godzin po aktualizacji.
+
+1. Zadanie LaunchBox staje w kolejce przy każdym starcie serwera, tak jak sprawdzanie nowych wersji. Bez zmian w bazie,
+   grach i regułach kończy się od razu; paczka nadal pobiera się najwyżej raz na 7 dni.
+
+Zakres systemowy: sprawdzone wszystkie zadania dobowe serwera: skan ROM-ów ma już własny wyzwalacz po zmianie reguł,
+wydania programu ruszają przy starcie, a sprzątanie, sprawdzanie magazynu i emulatorów nie zależą od wersji serwera.
+
+Poprzednie wersje (EmustartNXT `launchbox.py`): brak odpowiednika, tam bazę budował osobny krok uruchamiany ręcznie.
+
+U innych użytkowników: tak samo, bez ustawień.
+
 ### Plan: 8-17 — szybka kopia bazy przed aktualizacją
 
 Zgłoszenie użytkownika 2026-12-25: pierwszy start nowej wersji serwera zapowiada 37 minut na kopię bazy 988 MB.

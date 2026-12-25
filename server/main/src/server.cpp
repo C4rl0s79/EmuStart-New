@@ -1295,10 +1295,12 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
     auto impl = std::make_unique<Impl>(std::move(*marker), cfg, options, std::move(*db), std::move(*secrets),
                                        std::move(*tls), std::move(*id));
     Impl* raw = impl.get();
-    // Nowe wersje programów od razu, bez czekania na dobowy termin.
+    // Nowe wersje programów od razu, bez czekania na dobowy termin. Tak samo opisy: nowa wersja serwera może
+    // inaczej dopasowywać gry, a bez zmian zadanie kończy się od razu.
     if (options.schedule_maintenance &&
-        !queue_now(raw->jobs, api::ServerJobKind::client_release_check, raw->now())) {
-        return std::unexpected("baza: sprawdzenie wydań");
+        (!queue_now(raw->jobs, api::ServerJobKind::client_release_check, raw->now()) ||
+         !queue_now(raw->jobs, api::ServerJobKind::launchbox_sync, raw->now()))) {
+        return std::unexpected("baza: zadania po starcie");
     }
     if (unclean) {
         const auto recheck = impl->content.recheck_last_gog_chunks(kUnsafeWindowMs);
