@@ -239,7 +239,7 @@ TEST_CASE("8-32: dane filtrow w bazie klienta i czas gry", "[fast][client]") {
     g.size = 5'000'000'000;
     es::api::LibraryPage page;
     page.upserts = {g};
-    REQUIRE(cache.apply(page).has_value());
+    REQUIRE(cache.apply(page, true).has_value());
     CHECK(cache.find("gog:1").value() == g);
 
     PlayLog log(db);
