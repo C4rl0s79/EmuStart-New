@@ -2301,6 +2301,14 @@ components:
           maxItems: 16
           items: {type: string, maxLength: 64}
         players: {type: integer, minimum: 1, maximum: 1000, description: największa liczba graczy}
+        developer: {type: string, minLength: 1, maxLength: 256}
+        regions:
+          type: array
+          description: regiony wersji gry, np. USA
+          uniqueItems: true
+          maxItems: 16
+          items: {type: string, maxLength: 64}
+        size: {type: integer, minimum: 1, maximum: 9007199254740991, description: bajty największej wersji albo plików gry}
         rev: {type: integer, minimum: 1, maximum: 9007199254740991}
     GameRelease:
       type: object

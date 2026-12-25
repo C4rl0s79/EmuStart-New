@@ -35,9 +35,12 @@ struct Game {
     std::string sort_title;
     std::optional<int> year;
     std::uint32_t flags = 0;  // bitmaska `GameFlag` (`mask_bit`)
-    // Tylko do odczytu, z `game_meta`: zapis gry ich nie rusza.
+    // Tylko do odczytu, z `game_meta`, wersji i pakietów: zapis gry ich nie rusza.
     std::vector<std::string> genres;
     std::optional<int> players;
+    std::optional<std::string> developer;
+    std::vector<std::string> regions;
+    std::optional<std::int64_t> size;
     std::optional<Sha256> cover_sha256;
     std::int64_t rev = 0;
     bool deleted = false;

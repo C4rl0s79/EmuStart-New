@@ -94,19 +94,25 @@ bool group_releases(db::Database& db, infra::LibraryStore& library, const System
         return false;
     }
     std::vector<std::pair<std::int64_t, std::int64_t>> changes;
+    std::set<std::int64_t> touched;
     for (auto& [at, list] : *groups) {
         std::ranges::sort(list, {}, rank);
         for (const Release& r : list) {
             const std::int64_t main = at.second == 0 || r.id == list.front().id ? 0 : list.front().id;
             if (main != r.had) {
                 changes.emplace_back(r.id, main);
+                // Gra z listy zyskuje albo traci wydanie, a z nim regiony i rozmiar.
+                touched.insert({main, r.had});
             }
         }
     }
-    return std::ranges::all_of(changes, [&](const auto& c) {
-        return up->reset() && up->bind_int(1, c.first) && up->bind_int(2, c.second) && up->step() &&
-               library.log_game(c.first, c.second != 0);
-    });
+    return std::ranges::all_of(changes,
+                               [&](const auto& c) {
+                                   return up->reset() && up->bind_int(1, c.first) &&
+                                          up->bind_int(2, c.second) && up->step() &&
+                                          library.log_game(c.first, c.second != 0);
+                               }) &&
+           std::ranges::all_of(touched, [&](std::int64_t id) { return library.touch_game(id).has_value(); });
 }
 
 }  // namespace es::srv::emu

@@ -21,6 +21,9 @@ LibraryItem item(std::int64_t id) {
     it.flags = {GameFlag::has_dlc, GameFlag::multi_disc};
     it.genres = {"Action", "Puzzle"};
     it.players = 4;
+    it.developer = "Konami";
+    it.regions = {"USA", "Europe"};
+    it.size = 5'000'000'000;
     it.rev = 7;
     return it;
 }

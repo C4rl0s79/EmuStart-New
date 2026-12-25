@@ -162,6 +162,7 @@ signals:
     void logosLoaded(const QHash<QString, QString>& logos);
     // Zainstalowane i znalezione na dysku (6b-18), po każdej zmianie.
     void installedLoaded(const QStringList& ids);
+    void playedLoaded(const QVariantMap& played);  // `LibraryModel::setPlayed`
     void enrollFailed(const QString& message);
     // `state`: none / installing / installed; `package` pusty = brak pakietu.
     void gameLoaded(const QVariantMap& game);

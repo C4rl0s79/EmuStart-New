@@ -130,6 +130,29 @@ struct DirNode {
 constexpr int kMaxDepth = 12;
 constexpr std::size_t kMaxSheetBytes = std::size_t{64} * 1024U;
 
+// Regiony i największy rozmiar wersji każdej gry: tyle z wersji jest na liście klientów.
+using GameFacts = std::map<std::int64_t, std::pair<std::int64_t, std::set<std::string>>>;
+
+std::optional<GameFacts> game_facts(db::Database& db) {
+    auto st = db.prepare("SELECT game_id, COALESCE(size, 0), COALESCE(regions_json, '') FROM rom_variants");
+    if (!st) {
+        return std::nullopt;
+    }
+    GameFacts out;
+    for (;;) {
+        const auto row = st->step();
+        if (!row) {
+            return std::nullopt;
+        }
+        if (!*row) {
+            return out;
+        }
+        auto& [size, regions] = out[st->column_int(0)];
+        size = std::max(size, st->column_int(1));
+        regions.insert(st->column_text(2));
+    }
+}
+
 std::string utf8(std::wstring_view w) {
     return common::utf8_of(fs::path(std::wstring(w)));
 }
@@ -824,6 +847,10 @@ std::expected<ScanStats, std::string> scan_rom_root(
     if (!tx) {
         return std::unexpected("skan ROM-ów: begin");
     }
+    const auto facts = game_facts(db);
+    if (!facts) {
+        return std::unexpected("skan ROM-ów: dane gier");
+    }
     std::unordered_map<std::string, std::int64_t> object_of;  // rel → file_objects.id
     std::unordered_map<std::string, std::uint64_t> size_of;
     std::map<std::pair<std::uint64_t, std::array<std::byte, 16>>, std::int64_t> seen_ids;
@@ -1240,6 +1267,24 @@ std::expected<ScanStats, std::string> scan_rom_root(
     }
     if (!group_releases(db, library, systems)) {
         return std::unexpected("skan ROM-ów: wydania gier");
+    }
+    const auto now_facts = game_facts(db);
+    if (!now_facts) {
+        return std::unexpected("skan ROM-ów: dane gier");
+    }
+    std::set<std::int64_t> touched;
+    for (const auto& [id, f] : *facts) {
+        if (const auto it = now_facts->find(id); it == now_facts->end() || it->second != f) {
+            touched.insert(id);
+        }
+    }
+    for (const auto& [id, f] : *now_facts) {
+        if (!facts->contains(id)) {
+            touched.insert(id);
+        }
+    }
+    if (!std::ranges::all_of(touched, [&](std::int64_t id) { return library.touch_game(id).has_value(); })) {
+        return std::unexpected("skan ROM-ów: dane gier");
     }
     if (only_system.empty() &&
         !exec(db, "UPDATE library_roots SET last_scan_at = ?1, unknown_json = ?2 WHERE id = ?3", now_ms,

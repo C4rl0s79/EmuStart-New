@@ -390,6 +390,51 @@ TestCase {
         compare(lib.get(0).title, "Gra GOG 01")
     }
 
+    // 8-32: region, producent, grane, nowe sortowania i filtry pamiętane osobno dla platformy.
+    function test_filters_per_platform_and_played() {
+        var lib = AppState.library
+        lib.filter = "sys:snes"
+        var all = lib.count
+        compare(lib.facet("developer").map(function (d) { return d.key + d.games }), ["Konami" + (all - 3), "Capcom3"])
+        compare(lib.facet("region").map(function (r) { return r.label }), ["Japonia", "USA"])
+        lib.developer = "Capcom"
+        lib.region = "USA"
+        compare(lib.count, 1)
+        compare(lib.get(0).title, "Gra SNES 02")
+        lib.filter = "sys:psx"
+        compare(lib.activeFilters, 0)
+        compare(lib.count, 8)
+        lib.filter = "sys:snes"
+        compare(lib.activeFilters, 2)
+        compare(JSON.parse(AppState.settings.filters)["sys:snes"].region, "USA")
+        lib.clearFilters()
+        compare(AppState.settings.filters, "")
+        AppState.setSetting("library.filters", JSON.stringify({"sys:snes": {developer: "Capcom"}}))  // z konta
+        compare(lib.count, 3)
+        lib.clearFilters()
+
+        AppState.setSetting("library.sort", "size")
+        verify(lib.get(0).title > lib.get(1).title)
+        AppState.setPlayed(({}))
+        var a = lib.keyAt(5), b = lib.keyAt(9), played = {}
+        played[a] = [100, 50]
+        played[b] = [200, 10]
+        AppState.setPlayed(played)
+        AppState.setSetting("library.sort", "recent")
+        compare([lib.keyAt(0), lib.keyAt(1)], [b, a])
+        verify(lib.get(2).title < lib.get(3).title)  // bez daty: według tytułu
+        AppState.setSetting("library.sort", "time")
+        compare([lib.keyAt(0), lib.keyAt(1)], [a, b])
+        AppState.setSetting("library.show", "played")
+        compare(lib.count, 2)
+        AppState.setSetting("library.show", "unplayed")
+        compare(lib.count, all - 2)
+        AppState.setSetting("library.show", "all")
+        AppState.setSetting("library.sort", "title")
+        AppState.setPlayed(({}))
+        lib.filter = ""
+    }
+
     function test_filter_panel_with_pad_data() {
         return [{tag: "pulpit", tv: false}, {tag: "tv", tv: true}]
     }

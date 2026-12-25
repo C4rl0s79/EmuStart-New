@@ -37,6 +37,9 @@ public:
     [[nodiscard]] DbResult<bool> delete_game(domain::Id id);
     // Wpis dziennika dla gry zapisanej poza `save_game` (skan ROM-ów), w transakcji wywołującego.
     [[nodiscard]] DbResult<void> log_game(domain::Id id, bool deleted);
+    // Zmieniły się dane gry widoczne na liście: wpis dla niej albo dla gry, której jest wydaniem; usunięta =
+    // nic.
+    [[nodiscard]] DbResult<void> touch_game(domain::Id id);
     [[nodiscard]] DbResult<std::optional<domain::Game>> find_game(domain::Id id);
 
     // Największy `rev` w dzienniku (0 dla pustej biblioteki).

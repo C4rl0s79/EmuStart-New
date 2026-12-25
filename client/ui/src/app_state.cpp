@@ -53,7 +53,10 @@ std::uint32_t hidden_flags(const QVariantMap& settings) {
 
 }  // namespace
 
-AppState::AppState(QObject* parent) : QObject(parent) {}
+AppState::AppState(QObject* parent) : QObject(parent) {
+    connect(&library_, &LibraryModel::filtersEdited, this,
+            [this](const QString& json) { setSetting(QStringLiteral("library.filters"), json); });
+}
 
 AppState::~AppState() {
     stopCore();
@@ -152,6 +155,11 @@ void AppState::setInstalled(const QStringList& ids) {
     installed_ = QSet<QString>(ids.begin(), ids.end());
     library_.setInstalled(installed_);
     rebuildDeck();
+}
+
+void AppState::setPlayed(const QVariantMap& played) {
+    library_.setPlayed(played);
+    deck_.setPlayed(played);
 }
 
 void AppState::rebuildDeck() {
@@ -377,6 +385,7 @@ void AppState::startCore(const std::filesystem::path& root, const QString& mode)
         core_, &ClientCore::libraryLoaded, this,
         [this](const LibraryItems& items, const LibraryItems& whole) { setLibrary(*items, whole.get()); });
     connect(core_, &ClientCore::installedLoaded, this, [this](const QStringList& ids) { setInstalled(ids); });
+    connect(core_, &ClientCore::playedLoaded, this, &AppState::setPlayed);
     connect(core_, &ClientCore::enrollFailed, this, [this](const QString& message) {
         enroll_error_ = message;
         enrolling_ = false;
@@ -708,6 +717,7 @@ void AppState::setSettings(const QVariantMap& settings) {
     const QSet<QString> hidden = hidden_systems(settings_);
     const std::uint32_t flags = hidden_flags(settings_);
     library_.setSort(settings_.value(QStringLiteral("sort")).toString());
+    library_.setFilters(settings_.value(QStringLiteral("filters")).toString());
     library_.setShow(settings_.value(QStringLiteral("show")).toString());
     motion_.setOn(settings_.value(QStringLiteral("animations")).toString() != QStringLiteral("0"));
     if (hidden != before || flags != flags_before || series_changed) {
@@ -863,6 +873,7 @@ void AppState::setSetting(const QString& key, const QString& value) {
             {QStringLiteral("library.hide"), QStringLiteral("hide")},
             {QStringLiteral("library.hidden_series"), QStringLiteral("hiddenSeries")},
             {QStringLiteral("library.sort"), QStringLiteral("sort")},
+            {QStringLiteral("library.filters"), QStringLiteral("filters")},
             {QStringLiteral("account.languages"), QStringLiteral("languages")},
             {QStringLiteral("pads.order"), QStringLiteral("pads")},
             {QStringLiteral("xenia.full_version"), QStringLiteral("xeniaFull")},

@@ -38,6 +38,7 @@ inline constexpr std::int64_t kClientApplicationId = 0x45534331;  // „ESC1”
 [[nodiscard]] std::string client_schema_0014_script();
 [[nodiscard]] std::string client_schema_0015_script();
 [[nodiscard]] std::string client_schema_0016_script();
+[[nodiscard]] std::string client_schema_0017_script();
 
 // Otwiera i migruje `file` (WAL, klucze obce).
 [[nodiscard]] db::DbResult<db::Database> open_client_db(const std::filesystem::path& file);
@@ -81,6 +82,12 @@ private:
 };
 
 // Sesje gry (`play_sessions`): zapis przy końcu gry, wysyłka do serwera paczkami, oznaczenie przyjętych.
+struct Played {
+    std::int64_t last = 0;  // koniec ostatniej gry
+    std::int64_t time = 0;  // razem, w tej samej jednostce
+    friend bool operator==(const Played&, const Played&) = default;
+};
+
 class PlayLog {
 public:
     explicit PlayLog(db::Database& database) noexcept : db_(&database) {}
@@ -88,6 +95,7 @@ public:
     // Id sesji = `client_session_id` po stronie serwera.
     [[nodiscard]] db::DbResult<std::int64_t> add(const std::string& game_id, std::int64_t started_at,
                                                  std::int64_t ended_at);
+    [[nodiscard]] db::DbResult<std::map<std::string, Played>> played();  // gry uruchomione na tym komputerze
     [[nodiscard]] db::DbResult<std::vector<api::PlaySession>> pending(std::size_t limit);
     [[nodiscard]] db::DbResult<void> mark_uploaded(const std::vector<std::int64_t>& ids);
 

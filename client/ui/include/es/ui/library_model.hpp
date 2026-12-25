@@ -8,13 +8,16 @@
 
 #include <QAbstractListModel>
 #include <QHash>
+#include <QJsonObject>
 #include <QObject>
 #include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QVariantList>
+#include <QVariantMap>
 #include <QtQmlIntegration/qqmlintegration.h>
 
+#include <array>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -41,6 +44,8 @@ class LibraryModel : public QAbstractListModel {
     Q_PROPERTY(QString genre READ genre WRITE setGenre NOTIFY filtersChanged)
     Q_PROPERTY(QString decade READ decade WRITE setDecade NOTIFY filtersChanged)
     Q_PROPERTY(QString players READ players WRITE setPlayers NOTIFY filtersChanged)
+    Q_PROPERTY(QString region READ region WRITE setRegion NOTIFY filtersChanged)
+    Q_PROPERTY(QString developer READ developer WRITE setDeveloper NOTIFY filtersChanged)
     Q_PROPERTY(int activeFilters READ activeFilters NOTIFY filtersChanged)
     // Otwarta seria albo kolekcja ze wszystkimi poziomami („Świat › Seria”); "" = nie w grupie.
     Q_PROPERTY(QString crumbs READ crumbs NOTIFY crumbsChanged)
@@ -101,7 +106,13 @@ public:
 
     [[nodiscard]] QString filter() const { return filter_; }
     void setFilter(const QString& filter);
-    // Ustawienia gracza (6b-18): „all”, „installed”, „missing” i ukryte systemy (klucze jak w `filter`).
+    // Filtry każdej pozycji panelu (8-32): JSON {pozycja: {filtr: wartość}}, zapisywany jako ustawienie
+    // gracza.
+    void setFilters(const QString& json);
+    // Gra → [koniec ostatniej gry, łączny czas], tylko gry uruchomione na tym komputerze.
+    void setPlayed(QVariantMap played);
+    // Ustawienia gracza (6b-18): „all”, „installed”, „missing”, „played”, „unplayed” i ukryte systemy (klucze
+    // jak w `filter`).
     void setShow(const QString& show);
     void setInstalled(QSet<QString> ids);
     // Widoczne od następnego `setItems`.
@@ -111,19 +122,24 @@ public:
     void setHiddenSeries(const QString& value);
     Q_INVOKABLE [[nodiscard]] QStringList seriesNames() const;  // wszystkie, także ukryte
     void setHiddenFlags(std::uint32_t mask);  // `GameFlag`: gra z którymś z nich znika z listy
-    void setSort(const QString& sort);        // „title”, „new”, „old”
+    void setSort(const QString& sort);        // „title”, „new”, „old”, „recent”, „time”, „size”
     [[nodiscard]] QString genre() const { return genre_; }
     void setGenre(const QString& v) { setFacet(genre_, v); }
     [[nodiscard]] QString decade() const { return decade_; }
     void setDecade(const QString& v) { setFacet(decade_, v); }
     [[nodiscard]] QString players() const { return players_; }
     void setPlayers(const QString& v) { setFacet(players_, v); }
+    [[nodiscard]] QString region() const { return region_; }
+    void setRegion(const QString& v) { setFacet(region_, v); }
+    [[nodiscard]] QString developer() const { return developer_; }
+    void setDeveloper(const QString& v) { setFacet(developer_, v); }
     [[nodiscard]] int activeFilters() const {
-        return int{!genre_.isEmpty()} + int{!decade_.isEmpty()} + int{!players_.isEmpty()};
+        return int{!genre_.isEmpty()} + int{!decade_.isEmpty()} + int{!players_.isEmpty()} +
+               int{!region_.isEmpty()} + int{!developer_.isEmpty()};
     }
     Q_INVOKABLE void clearFilters();
-    // Wartości filtra „genre”, „decade”, „players” wśród gier, które przechodzą pozostałe: {key, label,
-    // games}.
+    // Wartości filtra („genre”, „decade”, „players”, „region”, „developer”) wśród gier, które przechodzą
+    // pozostałe: {key, label, games}.
     Q_INVOKABLE [[nodiscard]] QVariantList facet(const QString& name) const;
     Q_INVOKABLE [[nodiscard]] QString facetLabel(const QString& name, const QString& key) const;
     [[nodiscard]] QString search() const { return search_; }
@@ -144,6 +160,7 @@ signals:
     void searchChanged();
     void countChanged();
     void filtersChanged();
+    void filtersEdited(const QString& json);  // zmiana gracza, do zapisania
     void crumbsChanged();
     // Lista przeładowana przez pracę w tle, nie przez gracza: widok wraca na swoje miejsce (8-25).
     void refreshed();
@@ -165,6 +182,10 @@ private:
     [[nodiscard]] QString seriesPicture(const GroupTree::Tile& tile) const;
     [[nodiscard]] QString seriesLogo(const GroupTree::Tile& tile) const;
     void setFacet(QString& field, const QString& value);
+    [[nodiscard]] std::array<std::pair<QString, QString*>, 5> facets();
+    void loadFacets();  // zapamiętane dla `filter_`, bez przebudowy
+    void keepFacets();
+    [[nodiscard]] qint64 played(int item, int what) const;  // 0 = kiedy, 1 = jak długo
     // `skip` = filtr, którego wartości właśnie są liczone.
     [[nodiscard]] bool passes(std::size_t i, const QString& skip = {}) const;
 
@@ -195,6 +216,10 @@ private:
     QString genre_;
     QString decade_;
     QString players_;
+    QString region_;
+    QString developer_;
+    QJsonObject saved_;  // filtry wszystkich pozycji panelu
+    QVariantMap played_;
     QString search_;
 };
 

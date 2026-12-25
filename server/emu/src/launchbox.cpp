@@ -393,8 +393,9 @@ db::DbResult<bool> save(infra::GameStore& games, infra::LibraryStore& library, d
         ES_TRY(e.year ? up->bind_int(2, *e.year) : up->bind_null(2));
         ES_TRY(up->step());
     }
-    // Rok, gatunki i liczba graczy są na liście klientów.
-    if (had_year != e.year || had_players != e.players || after.genres != before.genres) {
+    // Rok, gatunki, producent i liczba graczy są na liście klientów.
+    if (had_year != e.year || had_players != e.players || after.genres != before.genres ||
+        after.developer != before.developer) {
         changed = true;
         ES_TRY(library.log_game(id, false));
     }

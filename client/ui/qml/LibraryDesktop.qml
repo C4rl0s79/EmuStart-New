@@ -277,7 +277,7 @@ FocusScope {
     ActionButton {
         id: showButton
         objectName: "showFilter"
-        readonly property var modes: [["all", "WSZYSTKIE"], ["installed", "ZAINSTALOWANE"], ["missing", "NIEZAINSTALOWANE"]]
+        readonly property var modes: [["all", "WSZYSTKIE"], ["installed", "ZAINSTALOWANE"], ["missing", "NIEZAINSTALOWANE"], ["played", "GRANE"], ["unplayed", "NIEGRANE"]]
         readonly property int mode: Math.max(0, modes.findIndex(function (m) { return m[0] === AppState.settings.show }))
         anchors.right: filterButton.left
         anchors.rightMargin: 8

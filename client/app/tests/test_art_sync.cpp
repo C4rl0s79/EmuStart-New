@@ -358,6 +358,11 @@ TEST_CASE("7-44: automat pomija logo innym alfabetem", "[fast][client][media]") 
                        "VALUES('x', 'logo', 0, 1, 'steamgriddb', 'reczne.png')")
                 .has_value());
     REQUIRE(db.execute("DROP TABLE setting_pending").has_value());
+    for (const auto sql : {es::db::Sql("ALTER TABLE library DROP COLUMN developer"),
+                           es::db::Sql("ALTER TABLE library DROP COLUMN regions_json"),
+                           es::db::Sql("ALTER TABLE library DROP COLUMN size")}) {
+        REQUIRE(db.execute(sql).has_value());
+    }
     REQUIRE(db.execute("DROP TABLE accounts").has_value());  // późniejsze migracje pójdą drugi raz
     REQUIRE(db.execute("PRAGMA user_version = 11").has_value());
     db = r.client("a.sqlite");

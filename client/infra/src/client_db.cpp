@@ -12,7 +12,7 @@ namespace es::cli::infra {
 
 namespace {
 
-constexpr std::array<db::Migration, 16> kMigrations{{
+constexpr std::array<db::Migration, 17> kMigrations{{
     {1, "schemat_klienta", &client_schema_0001_script},
     {2, "klucze_gier", &client_schema_0002_script},
     {3, "grafiki_dostawcow", &client_schema_0003_script},
@@ -29,6 +29,7 @@ constexpr std::array<db::Migration, 16> kMigrations{{
     {14, "gracze na komputerze", &client_schema_0014_script},
     {15, "ustawienia gracza do wyslania", &client_schema_0015_script},
     {16, "ponowne szukanie serii", &client_schema_0016_script},
+    {17, "producent, regiony i rozmiar gry", &client_schema_0017_script},
 }};
 
 template <class T>
@@ -36,8 +37,30 @@ db::DbResult<T> fail_db(db::DbError e) {
     return std::unexpected(std::move(e));
 }
 
-#define ES_LIBRARY_COLUMNS \
-    "game_id, source, system_id, title, sort_title, year, rev, flags, genres_json, players"
+#define ES_LIBRARY_COLUMNS                                                                    \
+    "game_id, source, system_id, title, sort_title, year, rev, flags, genres_json, players, " \
+    "developer, regions_json, size"
+
+std::vector<std::string> read_strings(const db::Statement& s, int column) {
+    std::vector<std::string> out;
+    if (s.column_is_null(column)) {
+        return out;
+    }
+    boost::system::error_code ec;
+    const boost::json::value v = boost::json::parse(s.column_text(column), ec);
+    if (const auto* list = ec ? nullptr : v.if_array()) {
+        for (const boost::json::value& g : *list) {
+            if (g.is_string()) {
+                out.emplace_back(g.get_string());
+            }
+        }
+    }
+    return out;
+}
+
+std::string strings_json(const std::vector<std::string>& v) {
+    return boost::json::serialize(boost::json::array(v.begin(), v.end()));
+}
 
 api::LibraryItem read_item(const db::Statement& s) {
     api::LibraryItem item;
@@ -58,19 +81,16 @@ api::LibraryItem read_item(const db::Statement& s) {
             item.flags.push_back(f);
         }
     }
-    if (!s.column_is_null(8)) {
-        boost::system::error_code ec;
-        const boost::json::value v = boost::json::parse(s.column_text(8), ec);
-        if (const auto* list = ec ? nullptr : v.if_array()) {
-            for (const boost::json::value& g : *list) {
-                if (g.is_string()) {
-                    item.genres.emplace_back(g.get_string());
-                }
-            }
-        }
-    }
+    item.genres = read_strings(s, 8);
     if (!s.column_is_null(9)) {
         item.players = static_cast<int>(s.column_int(9));
+    }
+    if (!s.column_is_null(10)) {
+        item.developer = s.column_text(10);
+    }
+    item.regions = read_strings(s, 11);
+    if (!s.column_is_null(12)) {
+        item.size = s.column_int(12);
     }
     return item;
 }
@@ -225,6 +245,16 @@ DELETE FROM series_search WHERE retry_at IS NOT NULL AND game NOT IN
 )sql";
 }
 
+// 8-32: dane filtrów i sortowania; biblioteka przychodzi jeszcze raz w całości.
+std::string client_schema_0017_script() {
+    return R"sql(
+ALTER TABLE library ADD COLUMN developer TEXT;
+ALTER TABLE library ADD COLUMN regions_json TEXT;
+ALTER TABLE library ADD COLUMN size INTEGER;
+DELETE FROM meta WHERE key = 'library_rev';
+)sql";
+}
+
 // 6c-2: ostatnia wersja zapisów wspólna z serwerem; `files_json` = `SaveFiles` z czasami plików na dysku.
 std::string client_schema_0008_script() {
     return R"sql(
@@ -347,13 +377,15 @@ db::DbResult<void> run(db::DbResult<db::Statement>& s) {
 db::DbResult<void> LibraryCache::upsert(const api::LibraryItem& item) {
     auto s = db_->prepare(
         "INSERT INTO library(game_id, source, system_id, title, sort_title, year, cover_sha256, flags, "
-        "rev, genres_json, players) "
-        "VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) ON CONFLICT(game_id) DO UPDATE SET source "
+        "rev, genres_json, players, developer, regions_json, size) "
+        "VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14) ON CONFLICT(game_id) DO UPDATE "
+        "SET source "
         "= "
         "excluded.source, "
         "system_id = excluded.system_id, title = excluded.title, sort_title = excluded.sort_title, "
         "year = excluded.year, cover_sha256 = excluded.cover_sha256, flags = excluded.flags, rev = "
-        "excluded.rev, genres_json = excluded.genres_json, players = excluded.players");
+        "excluded.rev, genres_json = excluded.genres_json, players = excluded.players, "
+        "developer = excluded.developer, regions_json = excluded.regions_json, size = excluded.size");
     if (!s) {
         return std::unexpected(std::move(s.error()));
     }
@@ -369,10 +401,11 @@ db::DbResult<void> LibraryCache::upsert(const api::LibraryItem& item) {
         (item.year ? s->bind_int(6, *item.year) : s->bind_null(6)) &&
         (cover ? s->bind_blob(7, std::as_bytes(std::span(*cover))) : s->bind_null(7)) &&
         s->bind_int(8, flags) && s->bind_int(9, item.rev) &&
-        (item.genres.empty() ? s->bind_null(10)
-                             : s->bind_text(10, boost::json::serialize(boost::json::array(
-                                                    item.genres.begin(), item.genres.end())))) &&
-        (item.players ? s->bind_int(11, *item.players) : s->bind_null(11));
+        (item.genres.empty() ? s->bind_null(10) : s->bind_text(10, strings_json(item.genres))) &&
+        (item.players ? s->bind_int(11, *item.players) : s->bind_null(11)) &&
+        (item.developer ? s->bind_text(12, *item.developer) : s->bind_null(12)) &&
+        (item.regions.empty() ? s->bind_null(13) : s->bind_text(13, strings_json(item.regions))) &&
+        (item.size ? s->bind_int(14, *item.size) : s->bind_null(14));
     if (!bound) {
         return std::unexpected(db::DbError{db::DbErrc::misuse, 0, "wiązanie wiersza biblioteki"});
     }
@@ -608,6 +641,26 @@ db::DbResult<std::int64_t> PlayLog::add(const std::string& game_id, std::int64_t
         return std::unexpected(std::move(r.error()));
     }
     return db_->last_insert_rowid();
+}
+
+db::DbResult<std::map<std::string, Played>> PlayLog::played() {
+    auto s = db_->prepare(
+        "SELECT game_id, max(ended_at), sum(max(ended_at - started_at, 0)) FROM play_sessions "
+        "WHERE game_id IS NOT NULL GROUP BY game_id");
+    if (!s) {
+        return std::unexpected(std::move(s.error()));
+    }
+    std::map<std::string, Played> out;
+    for (;;) {
+        auto row = s->step();
+        if (!row) {
+            return std::unexpected(std::move(row.error()));
+        }
+        if (!*row) {
+            return out;
+        }
+        out[s->column_text(0)] = {s->column_int(1), s->column_int(2)};
+    }
 }
 
 db::DbResult<std::vector<api::PlaySession>> PlayLog::pending(std::size_t limit) {
