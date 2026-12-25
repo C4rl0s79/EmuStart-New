@@ -15,6 +15,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 - Zakres systemowy: jedna lista gier (`LibraryModel`) dla pulpitu, TV, serii, kolekcji i Decka oraz jedno menu filtrów `LibraryFilter.qml`; wszystkie platformy, GOG i Steam.
 - Poprzednie wersje: `options.js` starego EmuStartu. Przeniesione: region, producent, grane i niegrane, sortowanie według ostatniej gry, czasu i rozmiaru, pamięć osobno dla platformy, liczby przy wartościach. Pominięte: „tylko przypięte”, bo są ulubione i kolekcje.
 - U innych użytkowników: filtr bez żadnej wartości na danej platformie nie jest pokazywany, więc biblioteka bez opisów nie ma pustych list.
+- Po wybraniu wartości podświetlenie zostaje na zmienionym filtrze, zamiast wracać na górę listy.
 - Nie wchodzi: czas gry z innych komputerów gracza, rozmiar instalatorów GOG, których serwer jeszcze nie pobrał.
 
 ### Plan: 8-31 — ustawienia platformy
