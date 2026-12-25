@@ -215,10 +215,11 @@ public:
     // Biblioteka jak bez serwera (tylko SNES) albo znowu pełna.
     Q_INVOKABLE void showLibrary(bool full) {
         auto games = sample_library();
+        const auto whole = games;
         if (!full) {
             std::erase_if(games, [](const es::api::LibraryItem& g) { return g.system_id != "snes"; });
         }
-        es::ui::AppState::instance()->setLibrary(std::move(games));
+        es::ui::AppState::instance()->setLibrary(std::move(games), full ? nullptr : &whole);
     }
     // Świat „Kraina” z dwiema seriami (30 gier GOG po połowie), osobna seria SNES, kolekcja; `favorites`: też
     // „ulubione”.

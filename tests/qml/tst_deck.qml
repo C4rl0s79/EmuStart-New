@@ -275,6 +275,13 @@ TestCase {
         compare(AppState.deck.count, 3)             // otwarta seria widzi nową grę
         deck.select("sys:snes")
         compare(AppState.deck.count, 1)
+        // Bez serwera program ma tylko zainstalowane gry; serie Decka zostają.
+        var before = deck.allTabs.filter(function (t) { return t.key === "ser:Gra SNES" }).length
+        compare(before, 1)
+        Samples.showLibrary(false)
+        compare(deck.allTabs.filter(function (t) { return t.key === "ser:Gra SNES" }).length, 1)
+        verify(deck.allTabs.every(function (t) { return t.key !== "ser:Kraina" }))  // jej gier wtedy nie ma na liście
+        Samples.showLibrary(true)
         AppState.setSetting("library.hidden_series", "*")
         verify(deck.allTabs.some(function (t) { return t.key === "ser:Kraina" }))  // Deck ma własny wybór serii
         AppState.setSetting("library.hidden_series", "")

@@ -124,7 +124,8 @@ signals:
     void restartRequested();
     // phase: "enroll" (brak rejestracji), "ready", "offline" (biblioteka z bazy, serwer niedostępny).
     void phaseChanged(const QString& phase, const QString& message);
-    void libraryLoaded(const es::ui::LibraryItems& items);
+    // `whole`: cała zapisana biblioteka, gdy `items` to tylko zainstalowane (bez serwera, włączony Deck).
+    void libraryLoaded(const es::ui::LibraryItems& items, const es::ui::LibraryItems& whole);
     // Tytuły innych wydań gry (8-11), przed `libraryLoaded`.
     void releaseTitlesLoaded(const QHash<QString, QString>& titles);
     void artLoaded(const es::ui::LibraryArtPtr& art);

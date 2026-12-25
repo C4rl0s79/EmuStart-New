@@ -161,7 +161,9 @@ public:
     Q_INVOKABLE void setArtSources(const QVariantList& sources);
     Q_INVOKABLE void setAchievements(const QVariantMap& state);
 
-    void setLibrary(std::vector<api::LibraryItem> items);
+    // `whole`: cała biblioteka, gdy `items` to tylko zainstalowane; serie Decka.
+    void setLibrary(std::vector<api::LibraryItem> items,
+                    const std::vector<api::LibraryItem>* whole = nullptr);
     void setGroups(std::shared_ptr<const LibraryGroups> groups);
     // Rdzeń klienta dla `<root>` na wątku roboczym (aplikacja; testy QML go nie uruchamiają).
     void startCore(const std::filesystem::path& root);
@@ -261,9 +263,13 @@ private:
     LibraryModel library_;
     SourcesModel sources_;
     LibraryModel deck_;
+    std::unique_ptr<LibraryModel> whole_;  // bez serwera: cała biblioteka do serii Decka; brak = `library_`
     QVariantList deck_tabs_;
     QHash<QString, QSet<QString>> deck_series_;  // zakładka serii → jej zainstalowane gry
     QString deck_key_;
+    std::shared_ptr<const LibraryGroups> groups_ = std::make_shared<const LibraryGroups>();
+    std::map<std::string, std::string> logos_art_;
+    QHash<QString, QString> series_art_;
     bool deck_moving_ = false;
     std::optional<Autostart> autostart_;  // brak = testy QML
     QSet<QString> installed_;
