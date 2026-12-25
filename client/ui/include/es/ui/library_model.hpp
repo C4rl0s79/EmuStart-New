@@ -69,7 +69,7 @@ public:
     // Zakładka Decka (8-14): klucz `filter` albo „col:<nazwa>” = gry jednej kolekcji.
     // „ser:<nazwa>” = tylko gry `only`, od najstarszej.
     void showTab(const QString& key, QSet<QString> only = {});
-    // Widoczne serie, w których jest któraś z gier `ids`.
+    // Serie, w których jest któraś z gier `ids`; także ukryte w widoku „Serie”, bo Deck ma własny wybór.
     struct SeriesTab {
         QString name;
         QSet<QString> games;  // tylko te z `ids`

@@ -10,7 +10,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 Krok 5, ostatni z przyjętej koncepcji Decka (8-14).
 
 1. Serie w „Grupach”: każda seria z co najmniej jedną zainstalowaną grą, na początku ukryta. Gracz zaznacza te, które chce
-   mieć na pasku. Skład serii pochodzi z całej biblioteki, a zakładka pokazuje z niej zainstalowane gry od najstarszej.
+   mieć na pasku, niezależnie od serii ukrytych w programie. Skład serii pochodzi z całej biblioteki, a zakładka pokazuje z niej zainstalowane gry od najstarszej.
 2. Zakładka serii to samo przezroczyste logo, a bez niego nazwa. Ilustracja serii jest przyciemnionym tłem panelu; wyłącza
    się ją w menu Decka, niezależnie od widoków programu.
 3. Animowane okładki ruszają się w otwartym panelu, także gdy okno programu jest schowane; stoją po zwinięciu, w trakcie
