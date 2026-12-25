@@ -117,12 +117,53 @@ std::expected<SystemsCatalog, std::string> load_systems_json(std::string_view te
     return out;
 }
 
+std::expected<void, std::string> load_releases_json(std::string_view text, SystemsCatalog& systems) {
+    boost::system::error_code ec;
+    const json::value doc = json::parse(text, ec);
+    const auto* root = ec ? nullptr : doc.if_object();
+    const auto* all = root != nullptr ? root->if_contains("systems") : nullptr;
+    if (all == nullptr || !all->is_object()) {
+        return std::unexpected("releases.json: nieprawidłowy JSON");
+    }
+    int game = 0;
+    for (const auto& [system, games] : all->get_object()) {
+        if (!games.is_array()) {
+            return std::unexpected("releases.json: gry systemu nie są tablicą");
+        }
+        auto& titles = systems.releases[std::string(system)];
+        for (const json::value& list : games.get_array()) {
+            ++game;
+            if (!list.is_array()) {
+                return std::unexpected("releases.json: tytuły gry nie są tablicą");
+            }
+            for (const json::value& title : list.get_array()) {
+                if (!title.is_string()) {
+                    return std::unexpected("releases.json: tytuł nie jest tekstem");
+                }
+                titles.try_emplace(std::string(title.get_string()), game);
+            }
+        }
+    }
+    return {};
+}
+
 std::expected<SystemsCatalog, std::string> load_systems_file(const fs::path& path) {
     auto text = read_text_file(path);
     if (!text) {
         return std::unexpected(std::move(text.error()));
     }
-    return load_systems_json(*text);
+    auto systems = load_systems_json(*text);
+    if (!systems) {
+        return systems;
+    }
+    const auto releases = read_text_file(path.parent_path() / "releases.json");
+    if (!releases) {
+        return std::unexpected(releases.error());
+    }
+    if (auto ok = load_releases_json(*releases, *systems); !ok) {
+        return std::unexpected(std::move(ok.error()));
+    }
+    return systems;
 }
 
 std::expected<EmulatorCatalog, std::string> load_emulators_json(std::string_view emulators_text,

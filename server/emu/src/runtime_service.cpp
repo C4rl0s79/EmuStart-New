@@ -126,7 +126,7 @@ std::expected<std::vector<api::RomVariant>, std::string> ranked_variants(db::Dat
         api::mask_bit(api::RomVariantTag::pirate) | api::mask_bit(api::RomVariantTag::unlicensed) |
         api::mask_bit(api::RomVariantTag::program) | api::mask_bit(api::RomVariantTag::bad_dump);
     constexpr std::size_t kNone = (std::numeric_limits<std::size_t>::max)();
-    using Score = std::tuple<int, int, int, std::size_t, std::size_t, int, std::int64_t>;
+    using Score = std::tuple<int, int, int, std::size_t, std::size_t, bool, int, std::int64_t>;
     std::vector<std::pair<Score, api::RomVariant>> scored;
     while (true) {
         const auto r = st->step();
@@ -172,10 +172,15 @@ std::expected<std::vector<api::RomVariant>, std::string> ranked_variants(db::Dat
             const std::size_t rank = tlang.empty() ? language : lang_rank(prefs.rom_languages, tlang);
             trans_pen = !is_trans ? 1 : (rank < kNone ? 0 : 2);
         }
-        const int hidden_pen = !prefs.show_hidden_variants && v.hidden ? 1 : 0;
+        // Zwykłe wydanie zawsze przed betą, prototypem czy hackiem (8-20); ustawienie konta tylko je
+        // pokazuje.
+        constexpr std::uint32_t kOddMask = kHiddenMask | api::mask_bit(api::RomVariantTag::prototype) |
+                                           api::mask_bit(api::RomVariantTag::hack);
+        const int odd_pen = (tags & kOddMask) != 0U ? 1 : 0;
         // Klon z automatu dopiero za zestawem głównym (NXT: domyślny jest rodzic).
         const int alt_pen = (tags & api::mask_bit(api::RomVariantTag::alternate)) != 0U ? 1 : 0;
-        const Score score{hidden_pen, trans_pen, alt_pen, region, language, -revision_of(v.name), v.id};
+        const Score score{
+            odd_pen, trans_pen, alt_pen, region, language, is_reissue(v.name), -revision_of(v.name), v.id};
         scored.emplace_back(score, std::move(v));
     }
     std::ranges::sort(scored, {}, &std::pair<Score, api::RomVariant>::first);

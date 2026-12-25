@@ -382,7 +382,7 @@ void ClientCore::publishSettings() {
     m.insert(QStringLiteral("artSize"), get("look.art_size", "1"));
     m.insert(QStringLiteral("show"), get("library.show", "all"));
     m.insert(QStringLiteral("hidden"), get("library.hidden", ""));
-    m.insert(QStringLiteral("hide"), get("library.hide", "beta,demo,program,pirate,bad_dump"));
+    m.insert(QStringLiteral("hide"), get("library.hide", "beta,demo,prototype,program,pirate,bad_dump"));
     m.insert(QStringLiteral("hiddenSeries"), get("library.hidden_series", ""));
     m.insert(QStringLiteral("sort"), get("library.sort", "title"));
     m.insert(QStringLiteral("languages"), get(kLanguagesKey, ""));

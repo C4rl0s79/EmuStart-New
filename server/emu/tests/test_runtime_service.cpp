@@ -190,7 +190,7 @@ TEST_CASE("6b-6: list_runtime_packages, user_prefs, variant_choice i resolve_gam
     empty_prefs.show_hidden_variants = true;
     empty_prefs.rom_languages = {"pl"};
     REQUIRE(put_user_emu_prefs(*db, 1, empty_prefs).has_value());
-    CHECK(resolve_game_runtime(*db, 1, 10)->variant_id == 103);  // ukryte + tłumaczenie
+    CHECK(resolve_game_runtime(*db, 1, 10)->variant_id == 101);  // beta nigdy przed zwykłym wydaniem
 
     // list_runtime_packages wypełnia total_size i systems.
     const std::string fake_sha(32, 'm');

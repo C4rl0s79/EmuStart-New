@@ -1067,7 +1067,7 @@ std::expected<ScanStats, std::string> scan_rom_root(
     if (!update_hide_flags(db, library)) {
         return std::unexpected("skan ROM-ów: oznaczenia gier");
     }
-    if (!group_releases(db, library)) {
+    if (!group_releases(db, library, systems)) {
         return std::unexpected("skan ROM-ów: wydania gier");
     }
     if (!exec(db, "UPDATE library_roots SET last_scan_at = ?1, unknown_json = ?2 WHERE id = ?3", now_ms,

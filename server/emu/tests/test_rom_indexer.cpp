@@ -57,6 +57,12 @@ TEST_CASE("6b-3: disc_of, merge_discs, playlist_entries, translations i HIDE_GRO
     CHECK(is_translation_pool("[T-En]Collection"));
     CHECK(strip_pool_tag("Nintendo - Super Famicom [T-En] Collection") == "Nintendo - Super Famicom");
 
+    CHECK(detect_variant_tags("Zagle Demo Disc - May 2002 (USA)") ==
+          es::api::mask_bit(es::api::RomVariantTag::demo));
+    CHECK(detect_variant_tags("Democracy Discovery (USA)") == 0U);
+    CHECK(is_reissue("Game (Europe) (Budget)"));
+    CHECK(is_reissue("Game (Japan) (PlayStation the Best)"));
+    CHECK_FALSE(is_reissue("The Best Budget Hits (USA)"));
     const auto tags = detect_variant_tags("Game (USA) (Beta 2, Proto) [T-Pl]");
     CHECK((tags & es::api::mask_bit(es::api::RomVariantTag::beta)) != 0U);
     CHECK((tags & es::api::mask_bit(es::api::RomVariantTag::prototype)) != 0U);

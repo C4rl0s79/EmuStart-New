@@ -597,6 +597,13 @@ bool is_bios_name(std::string_view name) {
     return std::regex_search(name.begin(), name.end(), kBios);
 }
 
+bool is_reissue(std::string_view name) {
+    static const std::regex kReissue(
+        R"(\((?:[^)]*\b(?:best|hits!?|budget|essentials|classics|platinum|price|fukyuuban|reprint|virtual console)\b[^)]*|hit squad[^)]*|value 1500|super value 2800|xplosiv|valusoft|sold out (?:software|extreme)|major wave|spike library)\))",
+        std::regex::icase);
+    return std::regex_search(name.begin(), name.end(), kReissue);
+}
+
 std::uint32_t detect_variant_tags(std::string_view name) {
     static const std::regex kBrackets(R"([\(\[]([^\)\]]+)[\)\]])");
     static const std::regex kBeta(
@@ -616,6 +623,16 @@ std::uint32_t detect_variant_tags(std::string_view name) {
     std::uint32_t mask = 0;
     if (is_translation(name)) {
         mask |= api::mask_bit(api::RomVariantTag::translation);
+    }
+    // Płyty z demami i programy testowe mają to w tytule, nie w nawiasie (reguły Retool).
+    static const std::regex kDemoTitle(
+        R"(\bdemo[- ]?(cd|dis[ck])\b|\bkiosk\b|\btaikenban\b|\btrial edition\b|@barai)", std::regex::icase);
+    static const std::regex kProgTitle(R"(\b(sample|check) program\b)", std::regex::icase);
+    if (std::regex_search(name.begin(), name.end(), kDemoTitle)) {
+        mask |= api::mask_bit(api::RomVariantTag::demo);
+    }
+    if (std::regex_search(name.begin(), name.end(), kProgTitle)) {
+        mask |= api::mask_bit(api::RomVariantTag::program);
     }
     const std::string s(name);
     for (std::sregex_iterator it(s.begin(), s.end(), kBrackets), end; it != end; ++it) {

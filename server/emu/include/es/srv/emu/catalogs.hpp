@@ -30,6 +30,9 @@ struct SystemsCatalog {
     int rev = 0;
     std::vector<SystemDef> systems;
     std::unordered_map<std::string, std::size_t> by_key;  // id i aliasy (małe litery) -> indeks
+    // `releases.json` (8-20): system → `launchbox_key` tytułu → numer gry; ten sam numer = wydania jednej
+    // gry.
+    std::unordered_map<std::string, std::unordered_map<std::string, int>> releases;
 
     [[nodiscard]] const SystemDef* find(std::string_view key) const noexcept;
     [[nodiscard]] std::string family_of(std::string_view key) const;
@@ -68,6 +71,9 @@ struct EmulatorCatalog {
 };
 
 [[nodiscard]] std::expected<SystemsCatalog, std::string> load_systems_json(std::string_view text);
+[[nodiscard]] std::expected<void, std::string> load_releases_json(std::string_view text,
+                                                                  SystemsCatalog& systems);
+// Razem z `releases.json` z tego samego folderu.
 [[nodiscard]] std::expected<SystemsCatalog, std::string> load_systems_file(const std::filesystem::path& path);
 
 [[nodiscard]] std::expected<EmulatorCatalog, std::string> load_emulators_json(std::string_view emulators_text,
