@@ -110,9 +110,16 @@ ClientCore::ClientCore(QObject* parent, std::chrono::milliseconds reconnect,
     qRegisterMetaType<LibraryItems>();
     qRegisterMetaType<LibraryArtPtr>();
     qRegisterMetaType<LibraryGroupsPtr>();
+    job_side_ = new QObject;  // NOLINT(cppcoreguidelines-owning-memory): usuwa go koniec wątku
+    job_side_->moveToThread(&job_thread_);
+    connect(&job_thread_, &QThread::finished, job_side_, &QObject::deleteLater);
+    job_thread_.start();
 }
 
 ClientCore::~ClientCore() {
+    stopping_ = true;
+    job_thread_.quit();
+    job_thread_.wait();  // zadanie używa pól tego obiektu
     stopSeries();
     stopArt();
 }
@@ -387,6 +394,9 @@ void ClientCore::openAccount() {
     hourly_ = new QTimer(this);  // NOLINT(cppcoreguidelines-owning-memory): rodzicem jest ten obiekt
     hourly_->setInterval(std::chrono::hours(1));
     connect(hourly_, &QTimer::timeout, this, [this] {
+        if (playing_) {
+            return;
+        }
         if (!online_) {
             catch_up_ = true;  // pytanie wyłączonego serwera blokuje wątek
             return;
@@ -408,6 +418,84 @@ void ClientCore::openAccount() {
     openSession();
 }
 
+// Dwa komplety (8-33): dla krótkich poleceń i dla zadań. Każdy na swoim połączeniu z bazą.
+ClientCore::Services ClientCore::makeServices(db::Database& db) {
+    Services s;
+    s.installer = std::make_unique<app::PackageInstaller>(*session_, db, *client_root_);
+    s.launcher = std::make_unique<app::Launcher>(*session_, *s.installer, db);
+    s.launcher->set_game_menu({.open =
+                                   [this](bool save, bool load) {
+                                       game_menu_ = app::GameMenuAction::none;
+                                       emit gameMenuChanged(QStringLiteral("menu") +
+                                                            (save ? QStringLiteral(" save") : QString()) +
+                                                            (load ? QStringLiteral(" load") : QString()));
+                                   },
+                               .close = [this] { emit gameMenuChanged(QString()); },
+                               .action = [this] { return game_menu_.exchange(app::GameMenuAction::none); }});
+    s.launcher->set_stopping([this] { return stopping_.load(); });
+    s.installer->set_before_update([l = s.launcher.get()](const std::string& package) {
+        return package.starts_with("gog:") ? l->keep_gog_saves(package) : app::ClientResult<void>{};
+    });
+    s.launcher->set_gog_saves([] {
+        QFile file(QStringLiteral(":/emustart/gog_saves.json"));
+        return file.open(QIODevice::ReadOnly) ? file.readAll().toStdString() : std::string();
+    });
+    s.launcher->set_achievements([this] { return job_account_; });
+    s.finalizer = std::make_unique<app::GogFinalizer>(db, *client_root_, registry_, app::run_elevated,
+                                                      app::system_folders);
+    // 5c-23: w czasie instalacji/naprawy gry GOG redist i HKLM idą do sesji `es-elevate` (jedno UAC); bez
+    // sesji jak dawniej — okno UAC na krok.
+    s.finalizer->set_redist_runner(
+        [this](const fs::path& exe, const std::wstring& args, std::string_view id) {
+            if (auto up = elevated_.lock(); up && up->state() != app::ElevatedSession::State::failed) {
+                return up->run_redist(id);
+            }
+            return app::run_redist_checked(exe, args, id);
+        });
+    s.finalizer->set_reg_importer(
+        [this](const std::vector<app::RegValue>& values, bool remove,
+               const std::vector<app::RegValue>& keys) -> std::optional<app::ClientResult<app::ElevatedRun>> {
+            if (auto up = elevated_.lock(); up && up->state() != app::ElevatedSession::State::failed) {
+                return up->import_reg(values, remove, keys);
+            }
+            return std::nullopt;
+        });
+    s.finalizer->set_op_runner([this](const app::AdminOp& op) -> app::ClientResult<app::ElevatedRun> {
+        if (!op.admin) {
+            return app::run_admin_op(op, app::run_hidden);
+        }
+        if (auto up = elevated_.lock(); up && up->state() != app::ElevatedSession::State::failed) {
+            return up->run_admin(op);
+        }
+        return app::run_admin_op(op, app::run_elevated_in);
+    });
+    s.finalizer->set_sdb_runner([this](const fs::path& file, const std::string& guid,
+                                       bool remove) -> std::optional<app::ClientResult<app::ElevatedRun>> {
+        if (auto up = elevated_.lock(); up && up->state() != app::ElevatedSession::State::failed) {
+            return up->run_sdb(file, guid, remove);
+        }
+        return std::nullopt;
+    });
+    s.provisioner = std::make_unique<app::RuntimeProvisioner>(*session_, *s.installer, db);
+    s.actions = std::make_unique<app::GameActions>(*session_, *s.installer, *s.launcher, *s.finalizer,
+                                                   *s.provisioner);
+    s.actions->set_elevation([this]() -> std::shared_ptr<void> {
+        std::shared_ptr<app::ElevatedSession> up =
+            app::ElevatedSession::open(client_root_->root / "es-elevate.exe");
+        elevated_ = up;
+        // Dziennik stanu sesji: przy błędzie każdy krok wraca do własnego okna UAC.
+        using State = app::ElevatedSession::State;
+        std::ofstream(client_root_->data() / "logs" / "es-elevate.log", std::ios::app)
+            << QDateTime::currentDateTime().toString(Qt::ISODate).toStdString() << ' '
+            << (up->state() == State::active     ? "aktywna"
+                : up->state() == State::declined ? "odmowa"
+                                                 : "błąd: ")
+            << up->failure() << '\n';
+        return up;
+    });
+    return s;
+}
+
 void ClientCore::openSession() {
     auto id = infra::load_device(client_root_->device_file());
     if (!id) {
@@ -419,94 +507,33 @@ void ClientCore::openSession() {
                                  "urządzenie ponownie."));
         return;
     }
+    if (!job_db_) {
+        auto db = infra::open_client_db(client_root_->data() / "client.sqlite");
+        if (!db) {
+            emit phaseChanged(QStringLiteral("offline"),
+                              QStringLiteral("Nie da się otworzyć bazy klienta: ") + qs(db.error().message));
+            return;
+        }
+        job_db_ = std::make_unique<db::Database>(std::move(*db));
+    }
     art_timer_->stop();
     stopSeries();
     stopArt();  // trzyma wskaźnik poprzedniej sesji
     prefs_.reset();
     session_ = std::make_unique<app::Session>(std::move(*id));
-    installer_ = std::make_unique<app::PackageInstaller>(*session_, *db_, *client_root_);
-    launcher_ = std::make_unique<app::Launcher>(*session_, *installer_, *db_);
+    Services now = makeServices(*db_);
+    installer_ = std::move(now.installer);
+    launcher_ = std::move(now.launcher);
+    finalizer_ = std::move(now.finalizer);
+    provisioner_ = std::move(now.provisioner);
+    actions_ = std::move(now.actions);
+    job_ = makeServices(*job_db_);
+    job_updates_ = std::make_unique<infra::UpdateStore>(*job_db_);
     launcher_->recover();
-    launcher_->set_game_menu({.open =
-                                  [this](bool save, bool load) {
-                                      game_menu_ = app::GameMenuAction::none;
-                                      emit gameMenuChanged(QStringLiteral("menu") +
-                                                           (save ? QStringLiteral(" save") : QString()) +
-                                                           (load ? QStringLiteral(" load") : QString()));
-                                  },
-                              .close = [this] { emit gameMenuChanged(QString()); },
-                              .action = [this] { return game_menu_.exchange(app::GameMenuAction::none); }});
-    launcher_->set_stopping([this] { return stopping_.load(); });
-    installer_->set_before_update([this](const std::string& package) {
-        return package.starts_with("gog:") ? launcher_->keep_gog_saves(package) : app::ClientResult<void>{};
-    });
-    launcher_->set_gog_saves([] {
-        QFile file(QStringLiteral(":/emustart/gog_saves.json"));
-        return file.open(QIODevice::ReadOnly) ? file.readAll().toStdString() : std::string();
-    });
-    launcher_->set_achievements([this] {
-        auto account = keys_ ? app::ra_account(*keys_) : std::nullopt;
-        if (account) {
-            const auto on = updates_->setting("achievements.hardcore");
-            account->hardcore = on && *on && **on == "1";
-        }
-        return account;
-    });
-    finalizer_ = std::make_unique<app::GogFinalizer>(*db_, *client_root_, registry_, app::run_elevated,
-                                                     app::system_folders);
-    // 5c-23: w czasie instalacji/naprawy gry GOG redist i HKLM idą do sesji `es-elevate` (jedno UAC); bez
-    // sesji jak dawniej — okno UAC na krok.
-    finalizer_->set_redist_runner([this](const fs::path& exe, const std::wstring& args, std::string_view id) {
-        if (auto s = elevated_.lock(); s && s->state() != app::ElevatedSession::State::failed) {
-            return s->run_redist(id);
-        }
-        return app::run_redist_checked(exe, args, id);
-    });
-    finalizer_->set_reg_importer(
-        [this](const std::vector<app::RegValue>& values, bool remove,
-               const std::vector<app::RegValue>& keys) -> std::optional<app::ClientResult<app::ElevatedRun>> {
-            if (auto s = elevated_.lock(); s && s->state() != app::ElevatedSession::State::failed) {
-                return s->import_reg(values, remove, keys);
-            }
-            return std::nullopt;
-        });
-    finalizer_->set_op_runner([this](const app::AdminOp& op) -> app::ClientResult<app::ElevatedRun> {
-        if (!op.admin) {
-            return app::run_admin_op(op, app::run_hidden);
-        }
-        if (auto s = elevated_.lock(); s && s->state() != app::ElevatedSession::State::failed) {
-            return s->run_admin(op);
-        }
-        return app::run_admin_op(op, app::run_elevated_in);
-    });
-    finalizer_->set_sdb_runner([this](const fs::path& file, const std::string& guid,
-                                      bool remove) -> std::optional<app::ClientResult<app::ElevatedRun>> {
-        if (auto s = elevated_.lock(); s && s->state() != app::ElevatedSession::State::failed) {
-            return s->run_sdb(file, guid, remove);
-        }
-        return std::nullopt;
-    });
-    provisioner_ = std::make_unique<app::RuntimeProvisioner>(*session_, *installer_, *db_);
-    actions_ =
-        std::make_unique<app::GameActions>(*session_, *installer_, *launcher_, *finalizer_, *provisioner_);
     applyLanguages();
-    actions_->set_elevation([this]() -> std::shared_ptr<void> {
-        std::shared_ptr<app::ElevatedSession> s =
-            app::ElevatedSession::open(client_root_->root / "es-elevate.exe");
-        elevated_ = s;
-        // Dziennik stanu sesji: przy błędzie każdy krok wraca do własnego okna UAC.
-        using State = app::ElevatedSession::State;
-        std::ofstream(client_root_->data() / "logs" / "es-elevate.log", std::ios::app)
-            << QDateTime::currentDateTime().toString(Qt::ISODate).toStdString() << ' '
-            << (s->state() == State::active     ? "aktywna"
-                : s->state() == State::declined ? "odmowa"
-                                                : "błąd: ")
-            << s->failure() << '\n';
-        return s;
-    });
     sync_ = std::make_unique<app::LibrarySync>(*session_, *cache_);
     media_ = std::make_unique<app::MediaSync>(*session_, *db_, client_root_->data() / "images");
-    scheduler_ = std::make_unique<app::UpdateScheduler>(*installer_, *updates_);
+    scheduler_ = std::make_unique<app::UpdateScheduler>(*job_.installer, *job_updates_);
     approvals_ = std::make_unique<app::DeviceApprovals>(*session_);
     updater_ = std::make_unique<app::ClientUpdater>(*session_, root_);
     program_check_ = {};
@@ -558,18 +585,21 @@ void ClientCore::applyLanguages() {
     const QStringList list = saved && *saved ? qs(**saved).split(QLatin1Char(','), Qt::SkipEmptyParts)
                                              : QLocale::system().uiLanguages();
     const auto languages = strings(list);
-    actions_->set_languages(saved && *saved ? languages : app::player_languages(languages));
+    languages_ = saved && *saved ? languages : app::player_languages(languages);
+    actions_->set_languages(languages_);  // `job_.actions` dostaje je przed zadaniem
 }
 
 // Języki i kolejność regionów są na koncie, więc zmiana wymaga serwera.
 void ClientCore::setPreference(const std::string& key, const QString& value) {
     const auto list = strings(value.split(QLatin1Char(','), Qt::SkipEmptyParts));
     if (!prefs_ || list.empty()) {
+        publishSettings();  // ekran pokazał już nową wartość
         return;
     }
     api::AccountPreferences next = *prefs_;
     (key == kLanguagesKey ? next.rom_languages : next.rom_regions) = list;
     if (auto r = app::save_preferences(*session_, next); !r) {
+        publishSettings();
         emit jobFinished(false, describe(r.error()));
         return;
     }
@@ -735,9 +765,11 @@ void ClientCore::raUse(const QString& family) {
 
 void ClientCore::raLogout() {
     const bool ok = keys_ && app::ra_logout(*keys_);
-    if (launcher_) {
-        launcher_->recover();  // konto po nieudanym przywróceniu
-    }
+    exclusive([this] {
+        if (launcher_) {
+            launcher_->recover();  // konto po nieudanym przywróceniu
+        }
+    });
     publishAchievements(ok ? QString() : QStringLiteral("Nie udało się wylogować."), !ok);
 }
 
@@ -883,6 +915,8 @@ void ClientCore::setSetting(const QString& key, const QString& value) {
         if (app::shared_setting(k)) {
             syncSettings();
         }
+    } else if (updates_) {
+        publishSettings();  // ekran pokazał już odrzuconą wartość
     }
 }
 
@@ -891,31 +925,43 @@ void ClientCore::runScheduler(bool force) {
         emit updatesChecked(QStringLiteral("Brak połączenia z serwerem."));
         return;
     }
-    const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
-                         std::chrono::system_clock::now().time_since_epoch())
-                         .count();
-    auto run = scheduler_->run_if_due(now, force);
-    if (!run) {
-        emit updatesChecked(describe(run.error()));
-        return;
+    if (force && playerJob()) {
+        emit updatesChecked(QStringLiteral("Sprawdzę po zakończeniu bieżącego zadania."));
     }
-    if (!*run) {
-        return;  // jeszcze nie pora
-    }
-    const auto& r = **run;
-    // Nieudane usunięcie ponowi następne sprawdzenie.
-    [[maybe_unused]] const auto pruned = provisioner_->prune(r.gone);
-    QString s = r.applied.empty() && r.pending.empty()
-                    ? QStringLiteral("Wszystko aktualne.")
-                    : QStringLiteral("Zaktualizowano: %1, czeka na decyzję: %2.")
-                          .arg(r.applied.size())
-                          .arg(r.pending.size());
-    if (!r.failed.empty()) {
-        s += QStringLiteral(" Nie udało się: %1 (%2).")
-                 .arg(r.failed.size())
-                 .arg(QString::fromStdString(r.errors.front()));
-    }
-    emit updatesChecked(s);
+    exclusive([this, force] {
+        const auto run = std::make_shared<std::optional<decltype(scheduler_->run_if_due(0, force))>>();
+        const auto work = [this, force, run] {
+            const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                 std::chrono::system_clock::now().time_since_epoch())
+                                 .count();
+            *run = scheduler_->run_if_due(now, force);
+            if (**run && ***run) {
+                // Nieudane usunięcie ponowi następne sprawdzenie.
+                [[maybe_unused]] const auto pruned = job_.provisioner->prune((***run)->gone);
+            }
+        };
+        const auto done = [this, run] {
+            if (!**run) {
+                emit updatesChecked(describe((*run)->error()));
+                return;
+            }
+            if (!***run) {
+                return;  // jeszcze nie pora
+            }
+            const auto& r = ****run;
+            QString s = r.applied.empty() && r.pending.empty()
+                            ? QStringLiteral("Wszystko aktualne.")
+                            : QStringLiteral("Zaktualizowano: %1, czeka na decyzję: %2.")
+                                  .arg(r.applied.size())
+                                  .arg(r.pending.size());
+            if (!r.failed.empty()) {
+                s +=
+                    QStringLiteral(" Nie udało się: %1 (%2).").arg(r.failed.size()).arg(qs(r.errors.front()));
+            }
+            emit updatesChecked(s);
+        };
+        startJob({.work = work, .done = done, .background = true});
+    });
 }
 
 void ClientCore::checkUpdatesNow() {
@@ -946,44 +992,62 @@ void ClientCore::installProgram(const QStringList& args) {
     if (!updater_ || !release_) {
         return;
     }
-    cancel_ = false;
     const QString title = QStringLiteral("Pobieranie nowej wersji programu");
-    emit jobProgress(title, 0, static_cast<double>(release_->size), QStringLiteral("bytes"));
-    auto r = updater_->download(
-        *release_,
-        [&](std::uint64_t done, std::uint64_t total) {
-            emit jobProgress(title, static_cast<double>(done), static_cast<double>(total),
-                             QStringLiteral("bytes"));
-        },
-        [this] { return cancel_ || stopping_; },
-        [this] {
-            emit jobProgress(QStringLiteral("Przygotowanie nowej wersji programu"), 0, 0,
-                             QStringLiteral("bytes"));
-        });
-    if (!r) {
-        if (r.error().code == app::ClientErrc::version_gone) {
-            checkProgram(true);
-        }
-        emit jobFinished(false, describe(r.error()));
-        return;
+    if (playerJob()) {
+        emit jobFinished(true, QStringLiteral("W kolejce: %1. Zacznie się po bieżącym zadaniu.").arg(title));
+    } else {
+        cancel_ = false;
+        emit jobProgress(title, 0, static_cast<double>(release_->size), QStringLiteral("bytes"));
     }
-    if (stopping_) {
-        return;
-    }
-    std::vector<std::wstring> client_args;
-    for (const QString& a : args) {
-        client_args.push_back(a.toStdWString());
-    }
-    if (const auto started = update::begin_update(update::client_at(root_), release_->version, client_args);
-        !started) {
-        emit jobFinished(false, QStringLiteral("Podmiana programu: ") + qs(started.error()));
-        return;
-    }
-    emit jobFinished(true, QStringLiteral("Uruchamiam nową wersję programu…"));
-    emit restartRequested();
+    exclusive([this, args, title, release = *release_] {
+        const auto r = std::make_shared<std::optional<decltype(updater_->download(release, {}, {}, {}))>>();
+        const auto work = [this, title, release, r] {
+            app::ClientUpdater updater(*session_, root_);  // `updater_` w tym czasie może pytać o wersję
+            *r = updater.download(
+                release,
+                [&](std::uint64_t done, std::uint64_t total) {
+                    emit jobProgress(title, static_cast<double>(done), static_cast<double>(total),
+                                     QStringLiteral("bytes"));
+                },
+                [this] { return cancel_ || stopping_; },
+                [this] {
+                    emit jobProgress(QStringLiteral("Przygotowanie nowej wersji programu"), 0, 0,
+                                     QStringLiteral("bytes"));
+                });
+        };
+        const auto done = [this, args, release, r] {
+            if (!**r) {
+                const auto& error = (*r)->error();
+                if (error.code == app::ClientErrc::version_gone) {
+                    checkProgram(true);
+                }
+                emit jobFinished(false, describe(error));
+                return;
+            }
+            if (stopping_) {
+                return;
+            }
+            std::vector<std::wstring> client_args;
+            for (const QString& a : args) {
+                client_args.push_back(a.toStdWString());
+            }
+            if (const auto started =
+                    update::begin_update(update::client_at(root_), release.version, client_args);
+                !started) {
+                emit jobFinished(false, QStringLiteral("Podmiana programu: ") + qs(started.error()));
+                return;
+            }
+            emit jobFinished(true, QStringLiteral("Uruchamiam nową wersję programu…"));
+            emit restartRequested();
+        };
+        startJob({.work = work, .done = done});
+    });
 }
 
 void ClientCore::pollPending() {
+    if (playing_) {
+        return;
+    }
     if (!approvals_ || !admin_ || session_->offline()) {  // pytanie wyłączonego serwera blokuje wątek
         return;
     }
@@ -1095,6 +1159,9 @@ void ClientCore::queueLogos(const std::vector<api::LibraryItem>& items) {
 }
 
 void ClientCore::logoSlice() {
+    if (resting(&ClientCore::logoSlice)) {
+        return;
+    }
     if (logo_queue_.empty()) {
         return;
     }
@@ -1181,6 +1248,9 @@ void ClientCore::syncSeriesArt() {
 }
 
 void ClientCore::seriesArtSlice() {
+    if (resting(&ClientCore::seriesArtSlice)) {
+        return;
+    }
     if (series_art_total_ == 0) {
         return;
     }
@@ -1282,6 +1352,9 @@ void ClientCore::syncMedia() {
 }
 
 void ClientCore::mediaSlice() {
+    if (resting(&ClientCore::mediaSlice)) {
+        return;
+    }
     // Porcja na jeden przebieg pętli zdarzeń: polecenia z UI (GRAJ, ZAINSTALUJ) wchodzą między porcje.
     constexpr std::size_t kSlice = 25;
     constexpr int kMaxRounds = 100;
@@ -1595,6 +1668,9 @@ bool ClientCore::startArt() {
 }
 
 void ClientCore::artSlice() {
+    if (resting(&ClientCore::artSlice)) {
+        return;
+    }
     if (!session_ || !online_) {
         stopSeries();
         stopArt();
@@ -1689,7 +1765,7 @@ void ClientCore::startRuntime() {
         runtime_total_ += static_cast<double>(p.size);
     }
     runtime_running_ = true;
-    QTimer::singleShot(0, this, &ClientCore::runtimeSlice);
+    exclusive([this] { runtimeSlice(); });
 }
 
 void ClientCore::runtimeSlice() {
@@ -1713,38 +1789,46 @@ void ClientCore::runtimeSlice() {
         emit jobFinished(runtime_no_space_ == 0 && runtime_failed_ == 0, message);
         return;
     }
-    const api::RuntimePackage& p = runtime_queue_[runtime_pos_];
-    auto last = std::chrono::steady_clock::time_point{};
-    const auto show = [&](double done) {
-        emit jobProgress(QStringLiteral("Emulatory i BIOS-y"), runtime_done_ + done, runtime_total_,
-                         QStringLiteral("bytes"), true);
+    const auto r = std::make_shared<std::optional<app::ClientResult<void>>>();
+    const api::RuntimePackage p = runtime_queue_[runtime_pos_];
+    const auto work = [this, r, p, before = runtime_done_, total = runtime_total_] {
+        auto last = std::chrono::steady_clock::time_point{};
+        app::InstallOptions o;
+        o.pause = [this] { return yield_ || stopping_; };
+        o.progress = [&](std::uint64_t done, std::uint64_t) {
+            const auto now = std::chrono::steady_clock::now();
+            if (now - last >= std::chrono::milliseconds(250)) {
+                last = now;
+                emit jobProgress(QStringLiteral("Emulatory i BIOS-y"), before + static_cast<double>(done),
+                                 total, QStringLiteral("bytes"), true);
+            }
+        };
+        *r = job_.provisioner->install(p.package, o);
     };
-    app::InstallOptions o;
-    o.pause = [this] { return waiting_.load() > 0 || stopping_; };
-    o.progress = [&](std::uint64_t done, std::uint64_t) {
-        const auto now = std::chrono::steady_clock::now();
-        if (now - last >= std::chrono::milliseconds(250)) {
-            last = now;
-            show(static_cast<double>(done));
+    const auto done = [this, r, p] {
+        if (!runtime_running_ || stopping_) {
+            return;
         }
-    };
-    const auto r = provisioner_->install(p.package, o);
-    if (r || r.error().code != app::ClientErrc::paused) {
-        if (!r && r.error().code == app::ClientErrc::network) {
+        const auto code = **r ? std::nullopt : std::optional((*r)->error().code);
+        if (code == app::ClientErrc::network) {
             runtime_running_ = false;  // serwer niedostępny: stan zostaje, następna próba za godzinę
             emit jobFinished(true, {});
             return;
         }
-        if (!r && r.error().code == app::ClientErrc::no_space) {
-            runtime_no_space_ += static_cast<double>(p.size);
-        } else if (!r) {
-            ++runtime_failed_;
+        if (code != app::ClientErrc::paused) {
+            if (code == app::ClientErrc::no_space) {
+                runtime_no_space_ += static_cast<double>(p.size);
+            } else if (code) {
+                ++runtime_failed_;
+            }
+            runtime_done_ += static_cast<double>(p.size);
+            ++runtime_pos_;
+            emit jobProgress(QStringLiteral("Emulatory i BIOS-y"), runtime_done_, runtime_total_,
+                             QStringLiteral("bytes"), true);
         }
-        runtime_done_ += static_cast<double>(p.size);
-        ++runtime_pos_;
-        show(0);
-    }
-    QTimer::singleShot(0, this, &ClientCore::runtimeSlice);
+        exclusive([this] { runtimeSlice(); });  // za poleceniami gracza, które już czekają
+    };
+    startJob({.work = work, .done = done, .background = true});
 }
 
 // Zaległości wobec serwera; bez połączenia czekają na nie do `pumpEvents`, bo każde pytanie blokuje wątek.
@@ -1776,7 +1860,7 @@ void ClientCore::setOnline(bool online) {
 }
 
 void ClientCore::pumpEvents() {
-    if (!session_) {
+    if (!session_ || playing_) {
         return;
     }
     if (!events_) {
@@ -1862,13 +1946,20 @@ void ClientCore::startEnroll() {
 }
 
 void ClientCore::cancelEnroll() {
-    if (session_) {
-        openSession();
-    }
+    exclusive([this] {
+        if (session_) {
+            openSession();
+        }
+    });
 }
 
 void ClientCore::enroll(const QString& link, const QString& login, const QString& password,
                         const QString& deviceName) {
+    exclusive([=, this] { enrollNow(link, login, password, deviceName); });
+}
+
+void ClientCore::enrollNow(const QString& link, const QString& login, const QString& password,
+                           const QString& deviceName) {
     auto target = app::parse_enroll_uri(utf8(link.trimmed()));
     if (!target) {
         emit enrollFailed(QStringLiteral("To nie jest link rejestracji EmuStart (esn-enroll:…)."));
@@ -1908,6 +1999,9 @@ void ClientCore::enroll(const QString& link, const QString& login, const QString
 
 // Serwer nie zna gier Steam: wszystko, co o nich wiadomo, jest na tym komputerze.
 void ClientCore::scanSteam() {
+    if (playing_) {
+        return;
+    }
     const auto games = steam_folder_ ? app::steam_games(*steam_folder_) : std::vector<api::LibraryItem>{};
     if (!games) {
         return;  // Steam właśnie zapisuje listę: następna próba za 30 s
@@ -1947,6 +2041,7 @@ std::optional<app::GameView> ClientCore::view(const QString& gameId) {
 }
 
 void ClientCore::openGame(const QString& gameId) {
+    shown_game_ = gameId;
     const auto v = view(gameId);
     if (!v) {
         return;
@@ -2094,44 +2189,127 @@ void ClientCore::openGame(const QString& gameId) {
     emit gameLoaded(m);
 }
 
+void ClientCore::exclusive(std::function<void()> f) {
+    job_queue_.push_back(std::move(f));
+    nextJob();
+}
+
+void ClientCore::nextJob() {
+    while (!job_running_ && !job_queue_.empty()) {
+        const auto f = std::move(job_queue_.front());
+        job_queue_.pop_front();
+        f();
+    }
+    yield_ = !job_queue_.empty();
+}
+
+void ClientCore::startJob(Job job) {
+    job_running_ = true;
+    job_background_ = job.background;
+    playing_ = job.playing;
+    if (job_.actions) {
+        job_.actions->set_languages(languages_);
+        job_.launcher->follow_shown(*launcher_);
+    }
+    job_account_ = keys_ ? app::ra_account(*keys_) : std::nullopt;
+    if (job_account_) {
+        const auto on = updates_->setting("achievements.hardcore");
+        job_account_->hardcore = on && *on && **on == "1";
+    }
+    if (!job.background) {
+        emit jobRunning(true, job.game);
+    }
+    QMetaObject::invokeMethod(
+        job_side_,
+        [this, job = std::move(job)] {
+            job.work();
+            QMetaObject::invokeMethod(
+                this,
+                [this, done = job.done] {
+                    job_running_ = playing_ = false;
+                    if (!job_background_) {
+                        cancel_ = false;  // anulowanie dotyczyło tego zadania, nie następnego
+                        emit jobRunning(false, {});
+                    }
+                    done();
+                    nextJob();
+                },
+                Qt::QueuedConnection);
+        },
+        Qt::QueuedConnection);
+}
+
+bool ClientCore::resting(void (ClientCore::*slice)()) {
+    if (playing_) {
+        job_queue_.emplace_back([this, slice] { (this->*slice)(); });
+    }
+    return playing_;
+}
+
 void ClientCore::runJob(
     const QString& title, const QString& gameId,
-    const std::function<app::ClientResult<void>(const app::GameView&, const app::InstallOptions&)>& op) {
+    std::function<app::ClientResult<void>(const app::GameView&, const app::InstallOptions&)> op,
+    std::function<void()> after, bool playing) {
     if (stopping_) {
         return;
     }
-    const auto v = view(gameId);
-    if (!v) {
-        return;
+    if (playerJob()) {
+        emit jobFinished(true, QStringLiteral("W kolejce: %1. Zacznie się po bieżącym zadaniu.").arg(title));
+    } else {
+        cancel_ = false;
+        emit jobProgress(title, 0, 0, QStringLiteral("bytes"));
     }
-    cancel_ = false;
-    auto last = std::chrono::steady_clock::time_point{};
-    QString current = title;  // nazwa etapu zostaje przy liczbach tego etapu
-    app::InstallOptions o;
-    o.cancel = [this] { return cancel_.load(); };
-    o.pause = [this] { return stopping_.load(); };
-    o.progress = [&](std::uint64_t done, std::uint64_t total) {
-        const auto now = std::chrono::steady_clock::now();
-        if (now - last >= std::chrono::milliseconds(250) || done == total) {
-            last = now;
-            emit jobProgress(current, static_cast<double>(done), static_cast<double>(total),
-                             QStringLiteral("bytes"));
+    exclusive([this, title, gameId, op = std::move(op), after = std::move(after), playing] {
+        auto v = view(gameId);
+        if (!v) {
+            if (after) {
+                after();
+            }
+            return;
         }
-    };
-    QString notes;
-    o.notice = [&notes](const std::string& text) {
-        notes += (notes.isEmpty() ? QString() : QStringLiteral(" ")) + QString::fromUtf8(text.c_str());
-    };
-    o.stage = [&](const std::string& name) {
-        current = QString::fromUtf8(name.c_str());
-        last = {};
-        emit jobProgress(current, 0, 0, QStringLiteral("bytes"));
-    };
-    emit jobProgress(title, 0, 0, QStringLiteral("bytes"));
-    const auto r = op(*v, o);
-    emit jobFinished(r.has_value(), r ? notes : describe(r.error()));
-    publishInstalled();
-    openGame(gameId);
+        struct Result {
+            std::optional<app::ClientResult<void>> value;
+            QString notes;
+        };
+        const auto result = std::make_shared<Result>();
+        const auto work = [this, title, op, result, v = std::move(*v)] {
+            auto last = std::chrono::steady_clock::time_point{};
+            QString current = title;  // nazwa etapu zostaje przy liczbach tego etapu
+            app::InstallOptions o;
+            o.cancel = [this] { return cancel_.load(); };
+            o.pause = [this] { return stopping_.load(); };
+            o.progress = [&](std::uint64_t done, std::uint64_t total) {
+                const auto now = std::chrono::steady_clock::now();
+                if (now - last >= std::chrono::milliseconds(250) || done == total) {
+                    last = now;
+                    emit jobProgress(current, static_cast<double>(done), static_cast<double>(total),
+                                     QStringLiteral("bytes"));
+                }
+            };
+            o.notice = [&](const std::string& text) {
+                result->notes += (result->notes.isEmpty() ? QString() : QStringLiteral(" ")) + qs(text);
+            };
+            o.stage = [&](const std::string& name) {
+                current = qs(name);
+                last = {};
+                emit jobProgress(current, 0, 0, QStringLiteral("bytes"));
+            };
+            emit jobProgress(title, 0, 0, QStringLiteral("bytes"));
+            result->value = op(v, o);
+        };
+        const auto done = [this, gameId, result, after] {
+            const auto& r = *result->value;
+            emit jobFinished(r.has_value(), r ? result->notes : describe(r.error()));
+            publishInstalled();
+            if (shown_game_ == gameId) {
+                openGame(gameId);  // gracz mógł w tym czasie otworzyć inną grę
+            }
+            if (after) {
+                after();
+            }
+        };
+        startJob({.work = work, .done = done, .playing = playing, .game = gameId});
+    });
 }
 
 void ClientCore::install(const QString& gameId, const QStringList& languages, bool withExtras,
@@ -2141,11 +2319,10 @@ void ClientCore::install(const QString& gameId, const QStringList& languages, bo
     const auto chosen = dlcs.isValid() && !dlcs.isNull()
                             ? std::optional<std::vector<std::string>>(strings(dlcs.toStringList()))
                             : std::nullopt;
-    runJob(
-        QStringLiteral("Instalacja"), gameId,
-        [this, &langs, &skipped, &chosen, withExtras](const app::GameView& v, const app::InstallOptions& o) {
-            return actions_->install(v, o, langs, withExtras, skipped, chosen);
-        });
+    runJob(QStringLiteral("Instalacja"), gameId,
+           [this, langs, skipped, chosen, withExtras](const app::GameView& v, const app::InstallOptions& o) {
+               return job_.actions->install(v, o, langs, withExtras, skipped, chosen);
+           });
 }
 
 void ClientCore::adopt(const QString& gameId) {
@@ -2156,15 +2333,15 @@ void ClientCore::adopt(const QString& gameId) {
     }
     runJob(QStringLiteral("Sprawdzanie plików gry"), gameId,
            [this, found = it->second](const app::GameView& v, const app::InstallOptions& o) {
-               return actions_->adopt(v, found, o);
+               return job_.actions->adopt(v, found, o);
            });
 }
 
 void ClientCore::chooseDlcs(const QString& gameId, const QStringList& dlcs) {
     const auto chosen = strings(dlcs);
     runJob(QStringLiteral("Zmiana DLC"), gameId,
-           [this, &chosen](const app::GameView& v, const app::InstallOptions& o) {
-               return actions_->choose_dlcs(v, chosen, o);
+           [this, chosen](const app::GameView& v, const app::InstallOptions& o) {
+               return job_.actions->choose_dlcs(v, chosen, o);
            });
 }
 
@@ -2258,76 +2435,92 @@ void ClientCore::chooseSystemEmulator(const QString& system, const QString& key)
 void ClientCore::installExtras(const QString& gameId, const QStringList& skipped) {
     const auto skip = strings(skipped);
     runJob(QStringLiteral("Pobieranie extras"), gameId,
-           [this, &skip](const app::GameView& v, const app::InstallOptions& o) {
-               return actions_->install_extras(v, o, skip);
+           [this, skip](const app::GameView& v, const app::InstallOptions& o) {
+               return job_.actions->install_extras(v, o, skip);
            });
 }
 
 void ClientCore::chooseExtras(const QString& gameId, const QStringList& skipped) {
     const auto skip = strings(skipped);
     runJob(QStringLiteral("Zmiana extras"), gameId,
-           [this, &skip](const app::GameView& v, const app::InstallOptions& o) {
-               return actions_->choose_extras(v, skip, o);
+           [this, skip](const app::GameView& v, const app::InstallOptions& o) {
+               return job_.actions->choose_extras(v, skip, o);
            });
 }
 
 void ClientCore::repair(const QString& gameId) {
-    runJob(QStringLiteral("Naprawa"), gameId,
-           [this](const app::GameView& v, const app::InstallOptions& o) { return actions_->repair(v, o); });
+    runJob(QStringLiteral("Naprawa"), gameId, [this](const app::GameView& v, const app::InstallOptions& o) {
+        return job_.actions->repair(v, o);
+    });
 }
 
 void ClientCore::remove(const QString& gameId, bool removeGame, const QStringList& extrasRemove) {
     const auto drop = strings(extrasRemove);
-    runJob(QStringLiteral("Odinstalowanie"), gameId,
-           [this, &drop, removeGame](const app::GameView& v, const app::InstallOptions& o) {
-               return actions_->remove(v, removeGame, drop, o);
-           });
-    if (!online_) {
-        publishLibrary(true);  // odinstalowana gra znika z listy
-    }
+    runJob(
+        QStringLiteral("Odinstalowanie"), gameId,
+        [this, drop, removeGame](const app::GameView& v, const app::InstallOptions& o) {
+            return job_.actions->remove(v, removeGame, drop, o);
+        },
+        [this] {
+            if (!online_) {
+                publishLibrary(true);  // odinstalowana gra znika z listy
+            }
+        });
 }
 
 void ClientCore::play(const QString& gameId, const QString& saves, const QString& state) {
     const auto choice = saves == QStringLiteral("local")    ? app::SaveChoice::local
                         : saves == QStringLiteral("remote") ? app::SaveChoice::remote
                                                             : app::SaveChoice::ask;
-    std::optional<app::SaveConflict> conflict;
-    bool ok = false;
-    runJob(QStringLiteral("Gra uruchomiona"), gameId,
-           [this, choice, &conflict, &state, &ok](const app::GameView& v, const app::InstallOptions& o) {
-               if (v.details.source == api::GameSource::steam) {
-                   auto played = app::play_steam(v.details.id, app::steam_host(),
-                                                 [this] { return cancel_ || stopping_; });
-                   ok = played.has_value();
-                   if (!played) {
-                       return app::ClientResult<void>(std::unexpected(played.error()));
-                   }
-                   if (played->count() > 0) {
-                       const std::int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(
-                                                    std::chrono::system_clock::now().time_since_epoch())
-                                                    .count();
-                       if (auto r = infra::PlayLog(*db_).add(v.details.id, now - played->count(), now); !r) {
-                           return app::ClientResult<void>(std::unexpected(app::ClientError{
-                               app::ClientErrc::storage, "zapis sesji gry: " + r.error().message}));
-                       }
-                   }
-                   return app::ClientResult<void>{};
-               }
-               auto r = actions_->play(v, o, choice, utf8(state));
-               if (r) {
-                   conflict = std::move(r->save_conflict);
-               }
-               ok = r.has_value();
-               return r ? app::ClientResult<void>{} : app::ClientResult<void>(std::unexpected(r.error()));
-           });
-    if (conflict) {
-        emit saveConflict({{QStringLiteral("gameId"), gameId},
-                           {QStringLiteral("state"), state},
-                           {QStringLiteral("localAt"), static_cast<double>(conflict->local_at)},
-                           {QStringLiteral("serverAt"), static_cast<double>(conflict->server_at)},
-                           {QStringLiteral("device"), QString::fromUtf8(conflict->device.c_str())}});
+    if (playerJob()) {  // gra nie może wystartować sama, gdy instalacja skończy się za godzinę
+        emit jobFinished(false, QStringLiteral("Trwa inne zadanie. Grę uruchomisz, gdy się skończy."));
+        emit playEnded(gameId, false);
+        return;
     }
-    emit playEnded(gameId, ok);
+    struct Result {
+        std::optional<app::SaveConflict> conflict;
+        bool ok = false;
+    };
+    const auto result = std::make_shared<Result>();
+    runJob(
+        QStringLiteral("Gra uruchomiona"), gameId,
+        [this, choice, state, result](const app::GameView& v, const app::InstallOptions& o) {
+            if (v.details.source == api::GameSource::steam) {
+                auto played =
+                    app::play_steam(v.details.id, app::steam_host(), [this] { return cancel_ || stopping_; });
+                result->ok = played.has_value();
+                if (!played) {
+                    return app::ClientResult<void>(std::unexpected(played.error()));
+                }
+                if (played->count() > 0) {
+                    const std::int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                                 std::chrono::system_clock::now().time_since_epoch())
+                                                 .count();
+                    if (auto r = infra::PlayLog(*job_db_).add(v.details.id, now - played->count(), now); !r) {
+                        return app::ClientResult<void>(std::unexpected(app::ClientError{
+                            app::ClientErrc::storage, "zapis sesji gry: " + r.error().message}));
+                    }
+                }
+                return app::ClientResult<void>{};
+            }
+            auto r = job_.actions->play(v, o, choice, utf8(state));
+            if (r) {
+                result->conflict = std::move(r->save_conflict);
+            }
+            result->ok = r.has_value();
+            return r ? app::ClientResult<void>{} : app::ClientResult<void>(std::unexpected(r.error()));
+        },
+        [this, gameId, state, result] {
+            if (const auto& c = result->conflict) {
+                emit saveConflict({{QStringLiteral("gameId"), gameId},
+                                   {QStringLiteral("state"), state},
+                                   {QStringLiteral("localAt"), static_cast<double>(c->local_at)},
+                                   {QStringLiteral("serverAt"), static_cast<double>(c->server_at)},
+                                   {QStringLiteral("device"), qs(c->device)}});
+            }
+            emit playEnded(gameId, result->ok);
+        },
+        true);
 }
 
 // Miniatura mogła przyjść z innego urządzenia, więc dekoduje ją es-imgdec, a okno dostaje jego wynik.
@@ -2481,12 +2674,17 @@ void ClientCore::changeSaves(const QString& gameId, const QString& what, const Q
     } else {
         change.number = value.toInt();
     }
-    const auto v = actions_->view(utf8(gameId));
-    const auto done = !v            ? app::ClientResult<void>(std::unexpected(v.error()))
-                      : !v->runtime ? app::ClientResult<void>(std::unexpected(
-                                          app::ClientError{app::ClientErrc::protocol, v->problem}))
-                                    : launcher_->change_saves(*v->runtime, change);
-    publishSaves(gameId, done ? QString() : describe(done.error()));
+    if (playerJob()) {
+        publishSaves(gameId, QStringLiteral("Zmiana zapisów zaczeka na koniec bieżącego zadania."));
+    }
+    exclusive([this, gameId, change] {
+        const auto v = actions_->view(utf8(gameId));
+        const auto done = !v            ? app::ClientResult<void>(std::unexpected(v.error()))
+                          : !v->runtime ? app::ClientResult<void>(std::unexpected(
+                                              app::ClientError{app::ClientErrc::protocol, v->problem}))
+                                        : launcher_->change_saves(*v->runtime, change);
+        publishSaves(gameId, done ? QString() : describe(done.error()));
+    });
 }
 
 void ClientCore::openEmuSettings() {
@@ -2528,32 +2726,46 @@ void ClientCore::restoreEmuSettings(const QString& family, const QString& versio
     if (!launcher_) {
         return;
     }
-    const auto done = launcher_->restore_emu_settings(utf8(family), version.toLongLong());
-    emit jobFinished(
-        done.has_value(),
-        done ? QStringLiteral("Poprzednie ustawienia wrócą przy następnej grze.") : describe(done.error()));
+    exclusive([this, family, version] {
+        const auto done = launcher_->restore_emu_settings(utf8(family), version.toLongLong());
+        emit jobFinished(done.has_value(),
+                         done ? QStringLiteral("Poprzednie ustawienia wrócą przy następnej grze.")
+                              : describe(done.error()));
+    });
 }
 
 // Zapisy z gier bez połączenia i sprzed 6c-2.
 void ClientCore::syncSaves() {
-    if (!launcher_ || !online_) {
-        return;
-    }
-    bool shown = false;
-    const auto sent = launcher_->upload_saves([&](const std::string& text) {
-        shown = true;
-        emit jobProgress(QString::fromUtf8(text.c_str()), 0, 0, QStringLiteral("items"), true);
+    exclusive([this] {
+        if (!job_.launcher || !online_) {
+            return;
+        }
+        struct Result {
+            std::optional<decltype(job_.launcher->upload_saves({}))> sent;
+            bool shown = false;
+        };
+        const auto result = std::make_shared<Result>();
+        const auto work = [this, result] {
+            result->sent = job_.launcher->upload_saves([&](const std::string& text) {
+                result->shown = true;
+                emit jobProgress(qs(text), 0, 0, QStringLiteral("items"), true);
+            });
+        };
+        const auto done = [this, result] {
+            const auto& sent = *result->sent;
+            if (sent && sent->left > 0) {
+                emit jobFinished(false,
+                                 QStringLiteral("Zapisy %1 gier zostały tylko na tym komputerze. Szczegóły "
+                                                "pokażę przy uruchomieniu gry.")
+                                     .arg(sent->left));
+            } else if (result->shown) {
+                emit jobFinished(sent.has_value(),
+                                 sent ? QStringLiteral("Zapisy gier są na serwerze.")
+                                      : QStringLiteral("Zapisy gier wyślę po powrocie połączenia."));
+            }
+        };
+        startJob({.work = work, .done = done, .background = true});
     });
-    if (sent && sent->left > 0) {
-        emit jobFinished(false,
-                         QStringLiteral("Zapisy %1 gier zostały tylko na tym komputerze. Szczegóły pokażę "
-                                        "przy uruchomieniu gry.")
-                             .arg(sent->left));
-    } else if (shown) {
-        emit jobFinished(sent.has_value(), sent
-                                               ? QStringLiteral("Zapisy gier są na serwerze.")
-                                               : QStringLiteral("Zapisy gier wyślę po powrocie połączenia."));
-    }
 }
 
 }  // namespace es::ui

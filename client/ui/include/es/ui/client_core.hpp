@@ -27,6 +27,7 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QThread>
 #include <QTimer>
 #include <QVariant>
 #include <QVariantList>
@@ -34,7 +35,9 @@
 
 #include <atomic>
 #include <chrono>
+#include <deque>
 #include <filesystem>
+#include <functional>
 #include <future>
 #include <map>
 #include <memory>
@@ -70,9 +73,6 @@ public:
     void requestStop() noexcept { stopping_ = true; }
     // Wybór z menu w grze: wątek roboczy czeka wtedy na koniec gry, więc też flaga atomowa.
     void requestGameMenu(cli::app::GameMenuAction action) noexcept { game_menu_ = action; }
-    // Polecenie z UI czeka w kolejce: instalacja w tle ustępuje mu przy następnym kawałku pliku.
-    void commandPosted() noexcept { ++waiting_; }
-    void commandStarted() noexcept { --waiting_; }
 
 public slots:
     // `mode`: "hidden" = start razem z Windows (bez pytania o gracza, gdy ostatni nie ma PIN-u), "players" =
@@ -171,6 +171,8 @@ signals:
     void jobProgress(const QString& title, double done, double total, const QString& unit,
                      bool background = false);
     void jobFinished(bool ok, const QString& message);
+    // Zadanie gracza (nie praca w tle) ruszyło albo się skończyło; `gameId` puste = dotyczy programu.
+    void jobRunning(bool running, const QString& gameId);
     // Menu EmuStart nad działającą grą: "" = zamknięte, "states" = z zapisem i wczytaniem stanu, "basic" =
     // bez.
     void gameMenuChanged(const QString& menu);
@@ -195,6 +197,8 @@ private:
     void publishPlayers(const QString& message = {});
     void publishPlayer();
     void openSession();
+    void enrollNow(const QString& link, const QString& login, const QString& password,
+                   const QString& deviceName);
     void checkProgram(bool force);
     void publishLibrary(bool force = false);
     void publishInstalled();
@@ -239,9 +243,35 @@ private:
     void setOnline(bool online);
     void runScheduler(bool force);
     [[nodiscard]] std::optional<cli::app::GameView> view(const QString& gameId);
+    // Długie zadania (8-33) idą po jednym w osobnym wątku, z własną bazą i usługami; ten wątek zostaje wolny
+    // dla poleceń gracza.
+    struct Services {
+        std::unique_ptr<cli::app::PackageInstaller> installer;
+        std::unique_ptr<cli::app::Launcher> launcher;
+        std::unique_ptr<cli::app::GogFinalizer> finalizer;
+        std::unique_ptr<cli::app::RuntimeProvisioner> provisioner;
+        std::unique_ptr<cli::app::GameActions> actions;
+    };
+    struct Job {
+        std::function<void()> work;  // w wątku zadań: tylko `job_` i `job_db_`
+        std::function<void()> done;  // z powrotem w tym wątku
+        bool background = false;     // ustępuje poleceniom gracza
+        bool playing = false;
+        QString game;
+    };
+    [[nodiscard]] Services makeServices(db::Database& db);
+    // `f` w tym wątku, gdy żadne zadanie nie trwa; inaczej po nim, w kolejności zgłoszeń.
+    void exclusive(std::function<void()> f);
+    void nextJob();
+    void startJob(Job job);  // tylko z `exclusive`
+    [[nodiscard]] bool playerJob() const { return job_running_ && !job_background_; }
+    // W czasie gry praca w tle czeka na jej koniec.
+    [[nodiscard]] bool resting(void (ClientCore::*slice)());
     void runJob(const QString& title, const QString& gameId,
-                const std::function<cli::app::ClientResult<void>(const cli::app::GameView&,
-                                                                 const cli::app::InstallOptions&)>& op);
+                std::function<cli::app::ClientResult<void>(const cli::app::GameView&,
+                                                           const cli::app::InstallOptions&)>
+                    op,
+                std::function<void()> after = {}, bool playing = false);
 
     std::filesystem::path root_;
     std::unique_ptr<cli::infra::ClientRoot> client_root_;
@@ -330,7 +360,19 @@ private:
     std::atomic<bool> cancel_{false};
     std::atomic<bool> stopping_{false};
     std::atomic<cli::app::GameMenuAction> game_menu_{cli::app::GameMenuAction::none};
-    std::atomic<int> waiting_{0};
+    std::unique_ptr<db::Database> job_db_;
+    std::unique_ptr<cli::infra::UpdateStore> job_updates_;
+    Services job_;
+    std::optional<cli::app::RaAccount> job_account_;  // ustawiane przed zadaniem, czytane w jego wątku
+    std::vector<std::string> languages_;
+    std::deque<std::function<void()>> job_queue_;
+    bool job_running_ = false;
+    bool job_background_ = false;
+    bool playing_ = false;
+    std::atomic<bool> yield_{false};  // ktoś czeka: praca w tle ma się wstrzymać
+    QString shown_game_;              // ostatnio otwarta strona gry
+    QThread job_thread_;
+    QObject* job_side_ = nullptr;  // żyje w `job_thread_`
 };
 
 }  // namespace es::ui

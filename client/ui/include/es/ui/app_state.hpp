@@ -62,6 +62,8 @@ class AppState : public QObject {
                    systemEmulatorsChanged)
     Q_PROPERTY(QVariantMap emuSettings READ emuSettings WRITE setEmuSettings NOTIFY emuSettingsChanged)
     Q_PROPERTY(bool jobActive READ jobActive NOTIFY jobChanged)
+    // Gra, której dotyczy trwające zadanie; puste = całego programu albo praca w tle.
+    Q_PROPERTY(QString jobGame READ jobGame NOTIFY jobChanged)
     Q_PROPERTY(bool jobBackground READ jobBackground NOTIFY jobChanged)
     Q_PROPERTY(QString jobTitle READ jobTitle NOTIFY jobChanged)
     Q_PROPERTY(double jobDone READ jobDone NOTIFY jobChanged)
@@ -132,6 +134,7 @@ public:
     [[nodiscard]] bool enrollOptional() const noexcept { return enroll_optional_; }
     [[nodiscard]] QVariantMap game() const { return game_; }
     [[nodiscard]] bool jobActive() const noexcept { return job_active_; }
+    [[nodiscard]] QString jobGame() const { return job_game_; }
     [[nodiscard]] bool jobBackground() const noexcept { return job_background_; }
     [[nodiscard]] QString jobTitle() const { return job_title_; }
     [[nodiscard]] double jobDone() const noexcept { return job_done_; }
@@ -334,6 +337,10 @@ private:
     es::cli::app::Eta eta_;
     QElapsedTimer eta_clock_;
     QString job_message_;
+    bool job_running_ = false;  // zadanie gracza trwa (8-33)
+    QString job_game_;
+    int settings_sent_ = 0;  // ustawienia w drodze do zapisu
+    std::optional<QVariantMap> late_settings_;
     bool job_background_ = false;
     QElapsedTimer message_clock_;
     QVariantMap settings_{{QStringLiteral("profile"), QStringLiteral("desktop")},
