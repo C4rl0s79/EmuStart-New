@@ -401,7 +401,6 @@ void AppState::startCore(const std::filesystem::path& root) {
     }
     connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, &AppState::updateMotion);
     autostart_.emplace(QCoreApplication::applicationFilePath().toStdWString());
-    autostart_->follow();
     worker_.start();
     const QString r = QString::fromStdWString(root.wstring());
     post([c = core_, r] { c->start(r); });
@@ -627,6 +626,10 @@ void AppState::setSettings(const QVariantMap& settings) {
             library_.setFilter(QString());  // otwarta pozycja panelu właśnie zniknęła
         }
         emit systemsChanged();
+    }
+    if (deck_changed && autostart_ &&
+        settings_.value(QStringLiteral("deck")).toString() == QStringLiteral("1")) {
+        autostart_->follow();
     }
     deck_.setSort(settings_.value(QStringLiteral("sort")).toString());
     for (LibraryModel* m : {&deck_, whole_.get()}) {

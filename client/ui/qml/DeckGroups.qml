@@ -35,7 +35,9 @@ Window {
     }
     function pick(index) {
         if (index < 0 || index >= host.allTabs.length) return
-        chosen = host.allTabs[index].key
+        var key = host.allTabs[index].key
+        if (renaming && key !== chosen) finish(true)  // wpisana nazwa należy do poprzedniej zakładki
+        chosen = key
         list.positionViewAtIndex(index, ListView.Contain)
     }
     onVisibleChanged: if (visible) { if (row < 0) pick(0); list.forceActiveFocus() }

@@ -71,8 +71,12 @@ void Autostart::follow() const {
     if (now.empty() || now.front() != L'"' || end == std::wstring::npos) {
         return;
     }
+    const std::filesystem::path old = now.substr(1, end - 1);
     std::error_code ec;
-    if (!std::filesystem::exists(now.substr(1, end - 1), ec) && !ec) {
+    if (!std::filesystem::exists(old.root_path(), ec) || ec) {
+        return;  // odłączony dysk albo udział: tamten program wróci
+    }
+    if (!std::filesystem::exists(old, ec) && !ec) {
         const std::wstring text = command();
         RegSetKeyValueW(HKEY_CURRENT_USER, run_.c_str(), kName, REG_SZ, text.c_str(),
                         static_cast<DWORD>((text.size() + 1) * sizeof(wchar_t)));

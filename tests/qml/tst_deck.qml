@@ -228,6 +228,17 @@ TestCase {
         if (Samples.shotDir() !== "") { wait(200); grabImage(win.contentItem).save(Samples.shotDir() + "/deck_grupy.png") }
         win.finish(true)
         compare(deck.tabs[0].label, "Moje SNES")
+        // kliknięcie innego wiersza w trakcie zmiany nazwy: nazwa trafia do właściwej zakładki
+        win.rename()
+        findChild(win.contentItem, "deckGroupName").text = "SNES dwa"
+        mouseClick(list, 200, 60)
+        verify(!win.renaming)
+        compare(deck.allTabs[0].label, "SNES dwa")
+        compare(deck.allTabs[1].label, deck.allTabs[1].name)
+        win.pick(0)
+        win.rename()
+        findChild(win.contentItem, "deckGroupName").text = "Moje SNES"
+        win.finish(true)
         // zakładka bez gier wraca z nazwą i miejscem; nowa staje na końcu
         AppState.setInstalled(["gog:63"])
         compare(keys(), "sys:psx=1")
