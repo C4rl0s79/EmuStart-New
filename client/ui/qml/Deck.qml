@@ -9,7 +9,7 @@ Item {
     signal settingsRequested()
     signal exitRequested()
 
-    property var allTabs: []  // także ukryte, w kolejności gracza: {key, label, name, games, logo, hidden}
+    property var allTabs: []  // także ukryte, w kolejności gracza: {key, label, name, games, logo, hidden, series, picture}
     readonly property var tabs: allTabs.filter(function (t) { return !t.hidden })
     readonly property int current: Math.max(0, tabs.findIndex(function (t) { return t.key === layout.active }))
     readonly property var tab: tabs.length > 0 ? tabs[current] : null
@@ -30,6 +30,8 @@ Item {
     readonly property string fit: ["stretch", "cover", "contain"].indexOf(look.fit) >= 0 ? look.fit : square ? "cover" : "stretch"
     readonly property bool labels: layout.options.labels !== false
     readonly property bool logos: layout.options.logos !== false
+    readonly property bool pictures: layout.options.pictures !== false
+    readonly property bool moving: open && layout.options.motion !== false
     readonly property bool autoHide: layout.options.autoHide !== false
     readonly property bool topmost: layout.options.topmost === true
     readonly property real cover: number(layout.options.opacity, 0.4, 1, 0.9)
@@ -81,7 +83,8 @@ Item {
         var next = AppState.deckTabs.map(function (t) {
             var own = object(layout.tabs[t.key])
             return {key: t.key, name: t.label, label: typeof own.title === "string" && own.title !== "" ? own.title : t.label,
-                    games: t.games, logo: t.logo, hidden: own.hidden === true}
+                    games: t.games, logo: t.logo, series: t.series === true, picture: t.picture || "",
+                    hidden: typeof own.hidden === "boolean" ? own.hidden : t.series === true}  // serie wybiera gracz
         })
         next = next.map(function (t, i) { return [place(t), i, t] }).sort(function (a, b) { return a[0] - b[0] || a[1] - b[1] })
                    .map(function (x) { return x[2] })
@@ -95,9 +98,9 @@ Item {
         // Zakładki, które teraz nie mają gier, nie tracą zapisu.
         store("order", names.concat(layout.order.filter(function (k) { return names.indexOf(k) < 0 })))
     }
-    function eachTab(fields) {
+    function eachTab(fields, skipSeries) {
         var next = Object.assign({}, layout.tabs)
-        allTabs.forEach(function (t) { next[t.key] = Object.assign({}, object(next[t.key]), fields) })
+        allTabs.forEach(function (t) { if (!skipSeries || !t.series) next[t.key] = Object.assign({}, object(next[t.key]), fields) })
         store("tabs", next)
     }
 
@@ -127,9 +130,12 @@ Item {
             {label: "Panel", items: [{label: "Szerokość", items: pick("screen", "panelWidth", panelShare, percent([0.7, 0.84, 0.94, 1]))},
                                      {label: "Największa wysokość", items: pick("screen", "height", heightShare, percent([0.5, 0.65, 0.8, 0.92]))},
                                      {label: "Przewijanie", items: pick("option", "scroll", scroll, [[0.15, "Wolne"], [0.28, "Normalne"], [0.45, "Szybkie"], [0.7, "Bardzo szybkie"]])},
-                                     toggle("labels", labels, "Podpisy pod okładkami"), toggle("autoHide", autoHide, "Zwijaj po zjechaniu myszą")]},
+                                     toggle("labels", labels, "Podpisy pod okładkami"),
+                                     toggle("pictures", pictures, "Ilustracja serii w tle"),
+                                     toggle("motion", layout.options.motion !== false, "Animowane okładki"), toggle("autoHide", autoHide, "Zwijaj po zjechaniu myszą")]},
             {label: "Krycie tła", items: pick("option", "opacity", cover, percent([0.5, 0.7, 0.8, 0.9, 1]))},
             toggle("topmost", topmost, "Zawsze na wierzchu"),
+            {label: "Uruchamiaj z Windows", id: "autostart", checked: AppState.autostart},
             {label: "Ustaw wszystko od nowa", items: [{label: "Tak, przywróć domyślne zakładki i wygląd", id: "reset"}]},
             line, {label: "Ustawienia programu", id: "settings"}, {label: "Wyłącz Deck", id: "off"}, {label: "Zamknij EmuStart", id: "exit"}])
     }
@@ -146,12 +152,18 @@ Item {
         else if (id === "all") eachTab({cols: columns, shape: square ? "square" : "portrait", fit: fit})
         else if (id === "reset") layout = {active: "", order: [], tabs: {}, options: {}, screens: layout.screens}
         else if (id === "groups") openGroups()
+        else if (id === "autostart") {
+            var on = !AppState.autostart
+            AppState.autostart = on
+            if (AppState.autostart !== on) tell("Windows nie pozwolił zmienić uruchamiania przy starcie.")
+        }
         else if (id === "open") mainRequested(null)
         else if (id === "settings") settingsRequested()
         else if (id === "exit") exitRequested()
         else if (id === "off") AppState.setSetting("deck.enabled", "0")
         if (id === "reset") saving.restart()
     }
+    function tell(text) { note = text; noteTime.restart() }
     function openGroups() {
         groups.show()
         groups.raise()
@@ -183,8 +195,7 @@ Item {
     function play(game, tile) {
         if (starting) return
         if (AppState.jobActive && !AppState.jobBackground) {
-            note = "Trwa: " + AppState.jobTitle + ". Grę uruchomisz, gdy się skończy."
-            noteTime.restart()
+            tell("Trwa: " + AppState.jobTitle + ". Grę uruchomisz, gdy się skończy.")
             return
         }
         starting = game
@@ -194,6 +205,7 @@ Item {
     }
 
     onLayoutChanged: arrange()
+    onMovingChanged: AppState.setDeckMoving(moving)
     onKeyChanged: AppState.showDeckTab(key)
     onTabsChanged: if (tabs.length === 0) fold()
     Component.onCompleted: {
@@ -202,7 +214,7 @@ Item {
         strip.visible = true
         desktop.pin(strip)
     }
-    Component.onDestruction: if (saving.running) save()
+    Component.onDestruction: { AppState.setDeckMoving(false); if (saving.running) save() }
 
     Timer { id: saving; interval: 600; onTriggered: deck.save() }
     Timer { id: noteTime; interval: 6000; onTriggered: deck.note = "" }

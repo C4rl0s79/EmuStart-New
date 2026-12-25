@@ -12,6 +12,7 @@ qt_add_qml_module(es_ui
     include/es/ui/art_browser.hpp
     include/es/ui/art_motion.hpp
     include/es/ui/client_core.hpp
+    include/es/ui/autostart.hpp
     include/es/ui/deck_desktop.hpp
     include/es/ui/deck_layer.hpp
     include/es/ui/gamepad_input.hpp
@@ -23,6 +24,7 @@ qt_add_qml_module(es_ui
     src/art_browser.cpp
     src/art_motion.cpp
     src/client_core.cpp
+    src/autostart.cpp
     src/deck_desktop.cpp
     src/gamepad_input.cpp
     src/group_tree.cpp
@@ -114,7 +116,7 @@ endif()
 
 # Mapowanie pada bez Qt i SDL (Catch2).
 if(ES_BUILD_TESTS)
-  add_executable(es_ui_tests tests/test_deck_layer.cpp tests/test_pad_mapping.cpp "${PROJECT_SOURCE_DIR}/tests/support/no_crt_dialogs.cpp")
+  add_executable(es_ui_tests tests/test_autostart.cpp src/autostart.cpp tests/test_deck_layer.cpp tests/test_pad_mapping.cpp "${PROJECT_SOURCE_DIR}/tests/support/no_crt_dialogs.cpp")
   target_include_directories(es_ui_tests PRIVATE include)
   target_link_libraries(es_ui_tests PRIVATE Catch2::Catch2WithMain)
   es_apply_warnings(es_ui_tests)

@@ -20,11 +20,12 @@ Window {
     // Tylko w programie (client/main): w testach okno nie zajmuje ekranu.
     property bool manageFullscreen: false
     property bool fullscreen: AppState.tv
+    property bool startHidden: false  // start razem z Windows (8-16)
     property int windowedVisibility: Window.Windowed
 
     width: 1280
     height: 720
-    visible: true
+    visible: !startHidden
     title: "EmuStart"
     color: Theme.background
 
@@ -62,6 +63,10 @@ Window {
     }
     Connections {
         target: AppState
+        // Schowane okno wraca, gdy bez niego nic się nie da zrobić: rejestracja albo wyłączony Deck.
+        function onPhaseChanged() {
+            if (!root.visible && (AppState.phase === "enroll" || AppState.phase !== "loading" && !root.deckOn)) root.reveal()
+        }
         function onGameMenuChanged() {
             if (AppState.gameMenu !== "" && !root.visible) { root.reveal(); root.menuOnly = true }
             else if (AppState.gameMenu === "" && root.menuOnly) { root.menuOnly = false; root.visible = false }

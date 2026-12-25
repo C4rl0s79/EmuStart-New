@@ -54,6 +54,16 @@ Window {
         border.color: Qt.rgba(1, 1, 1, 0.13)
         clip: true
 
+        Image {
+            objectName: "deckPicture"
+            anchors.fill: parent
+            anchors.margins: 5  // zaokrąglone rogi panelu
+            source: panel.host.pictures && panel.host.tab ? panel.host.tab.picture : ""
+            sourceSize.width: Math.ceil(width)
+            fillMode: Image.PreserveAspectCrop
+            asynchronous: true
+            opacity: 0.3
+        }
         MouseArea {
             anchors.fill: parent
             acceptedButtons: Qt.RightButton
@@ -132,6 +142,7 @@ Window {
                 readonly property int first: index * panel.host.columns
                 width: ListView.view.width
                 height: tiles.height + panel.gap
+                readonly property bool seen: y + height > list.contentY && y < list.contentY + list.height
                 Row {
                     id: tiles
                     spacing: panel.gap
@@ -154,6 +165,7 @@ Window {
                                 Image {
                                     id: cover
                                     anchors.fill: parent
+                                    visible: !motion.ready
                                     source: cell.game.cover || ""
                                     sourceSize.width: Math.ceil(panel.sharpWidth)
                                     retainWhileLoading: true
@@ -161,8 +173,18 @@ Window {
                                     fillMode: panel.host.fit === "cover" ? Image.PreserveAspectCrop
                                               : panel.host.fit === "contain" ? Image.PreserveAspectFit : Image.Stretch
                                 }
+                                MotionImage {
+                                    id: motion
+                                    objectName: "deckMotion"
+                                    anchors.fill: parent
+                                    gameId: panel.host.fit === "cover" ? "" : cell.game.gameId || ""
+                                    title: cell.game.title || ""
+                                    live: AppState.motion.deck
+                                    still: !line.seen || wheel.animating
+                                    visible: ready
+                                }
                                 Text {
-                                    visible: cover.status !== Image.Ready
+                                    visible: cover.status !== Image.Ready && !motion.ready
                                     anchors.fill: parent
                                     anchors.margins: parent.width * 0.08
                                     text: cell.game.title || ""

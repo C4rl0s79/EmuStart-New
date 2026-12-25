@@ -10,11 +10,12 @@ MotionView {
     property int year: 0
     property string kind: "cover"
     property bool still: false  // widok się przewija albo grafika jest poza ekranem
-    readonly property bool wanted: AppState.motion.revision >= 0 && !still && AppState.motion.active
+    property bool live: AppState.motion.active  // panel Decka ma własny warunek (8-16)
+    readonly property bool wanted: AppState.motion.revision >= 0 && !still && live
                                    && AppState.motion.may(gameId, kind) && source.toString() === ""
 
     source: AppState.motion.revision >= 0 ? AppState.motion.file(gameId, kind) : ""
-    paused: still || !AppState.motion.active
+    paused: still || !live
     opacity: ready ? 1 : 0
     Behavior on opacity { NumberAnimation { duration: 250 } }
 

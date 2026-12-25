@@ -67,7 +67,16 @@ public:
     // Kolekcje z liczbą widocznych gier (zakładki Decka).
     [[nodiscard]] std::vector<std::pair<QString, int>> collectionSizes() const;
     // Zakładka Decka (8-14): klucz `filter` albo „col:<nazwa>” = gry jednej kolekcji.
-    void showTab(const QString& key);
+    // „ser:<nazwa>” = tylko gry `only`, od najstarszej.
+    void showTab(const QString& key, QSet<QString> only = {});
+    // Widoczne serie, w których jest któraś z gier `ids`.
+    struct SeriesTab {
+        QString name;
+        QSet<QString> games;  // tylko te z `ids`
+        QString logo;
+        QString picture;
+    };
+    [[nodiscard]] std::vector<SeriesTab> seriesWith(const QSet<QString>& ids) const;
     // Wejście w kafel grupy; false = wiersz jest grą.
     Q_INVOKABLE bool enter(int row);
     // Poziom wyżej: wiersz kafla, z którego wyszedł gracz; -1 = to już najwyższy poziom.
@@ -172,6 +181,7 @@ private:
     QString show_;
     [[nodiscard]] bool titled(const api::LibraryItem& g, const QString& needle) const;
 
+    QSet<QString> only_;  // gry otwartej serii w Decku; pusty = bez ograniczenia
     QSet<QString> installed_;
     QHash<QString, QString> release_titles_;  // gra → tytuły innych wydań
     QSet<QString> hidden_;

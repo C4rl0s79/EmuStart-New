@@ -14,8 +14,10 @@ TestCase {
 
     property var deck: null
     property var win: null
+    property bool motionBefore: true
 
     function init() {
+        motionBefore = AppState.motion.active
         AppState.tv = false
         AppState.setSetting("library.hidden", "")
         AppState.setSetting("library.hide", "")
@@ -37,6 +39,7 @@ TestCase {
         Samples.showGroups(false)
         AppState.setJobFinished(true, "")
         wait(0)
+        Samples.motionActive(motionBefore)
     }
     function make() {
         var c = Qt.createComponent("EmuStart", "Deck")
@@ -241,6 +244,60 @@ TestCase {
         tryVerify(function () { return findChild(window("deckStrip").contentItem, "deckStatusText").text.indexOf("ukryte") > 0 })
         deck.run("reset")
         compare(keys(), "sys:psx=1 sys:snes=1")  // własna kolejność znika
+    }
+
+    function test_series() {
+        Samples.showGroups(true)
+        // Pełna biblioteka zna świat „Kraina”; na komputerze jest z niego jedna i dwie gry.
+        AppState.setInstalled(["gog:20", "gog:3", "gog:43", "gog:63"])
+        make()
+        compare(keys().indexOf("ser:"), -1)         // serie wybiera gracz
+        var all = deck.allTabs.filter(function (t) { return t.series })
+        verify(all.length > 0)
+        compare(all[0].key, "ser:Kraina")
+        compare(all[0].games, 2)
+        verify(all[0].picture !== "")
+        deck.eachTab({hidden: false}, true)
+        compare(keys().indexOf("ser:"), -1)
+        deck.change("tabs", "ser:Kraina", "hidden", false)
+        verify(keys().indexOf("ser:Kraina=2") > 0)
+        deck.select("ser:Kraina")
+        compare(AppState.deck.count, 2)
+        compare(AppState.deck.get(0).gameId, "gog:20")  // od najstarszej premiery
+        deck.show()
+        var picture = findChild(window("deckPanel").contentItem, "deckPicture")
+        verify(picture.source.toString() !== "")
+        choose("Ilustracja serii")
+        compare(picture.source.toString(), "")
+        AppState.setInstalled(["gog:3", "gog:4", "gog:20", "gog:43"])
+        compare(AppState.deck.count, 3)             // otwarta seria widzi nową grę
+        deck.select("sys:snes")
+        compare(AppState.deck.count, 1)
+        AppState.setSetting("library.hidden_series", "*")
+        compare(deck.allTabs.filter(function (t) { return t.series }).length, 0)
+        AppState.setSetting("library.hidden_series", "")
+    }
+
+    function test_motion_only_in_open_panel() {
+        make()
+        Samples.motionActive(false)
+        verify(!AppState.motion.deck)
+        deck.show()
+        verify(AppState.motion.deck)
+        deck.fold()
+        AppState.setJobProgress("Gra uruchomiona", 0, 0, "", false)
+        deck.show()
+        verify(!AppState.motion.deck)               // w trakcie gry wszystko stoi
+        deck.fold()
+        AppState.setJobFinished(true, "")
+        deck.show()
+        verify(AppState.motion.deck)
+        choose("Animowane okładki")
+        verify(!AppState.motion.deck)
+        choose("Animowane okładki")
+        verify(AppState.motion.deck)
+        deck.fold()
+        verify(!AppState.motion.deck)
     }
 
     function find(items, label) {

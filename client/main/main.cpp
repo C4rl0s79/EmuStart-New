@@ -39,6 +39,7 @@ void qt_message(QtMsgType type, const QMessageLogContext& context, const QString
 
 int main(int argc, char* argv[]) {
     bool tv = false;
+    bool hidden = false;  // start razem z Windows (8-16)
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--version") == 0) {
             std::cout << "es-client " << es::common::kVersion << '\n';
@@ -46,6 +47,9 @@ int main(int argc, char* argv[]) {
         }
         if (std::strcmp(argv[i], "--tv") == 0) {
             tv = true;
+        }
+        if (std::strcmp(argv[i], "--deck") == 0) {
+            hidden = true;
         }
     }
 
@@ -72,6 +76,9 @@ int main(int argc, char* argv[]) {
         if (auto lock = es::update::FileLock::take(program.running_lock, &busy)) {
             only.emplace(std::move(*lock));
         }
+    }
+    if (busy && hidden) {
+        return 0;
     }
     if (busy) {
         if (es::ui::show_running_client()) {
@@ -108,7 +115,8 @@ int main(int argc, char* argv[]) {
         Qt::QueuedConnection);
     // Silnik przejmuje dostawcę na własność.
     engine.addImageProvider(QStringLiteral("es"), new es::ui::EsImageProvider(root / "data" / "images"));
-    engine.setInitialProperties({{QStringLiteral("manageFullscreen"), true}});
+    engine.setInitialProperties(
+        {{QStringLiteral("manageFullscreen"), true}, {QStringLiteral("startHidden"), hidden}});
     engine.loadFromModule("EmuStart", "Main");
     QObject::connect(state, &es::ui::AppState::coreStarted, &app, [&engine, program] {
         if (!engine.rootObjects().isEmpty()) {

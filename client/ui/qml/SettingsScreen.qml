@@ -78,7 +78,9 @@ FocusScope {
                    "Pasek u góry pulpitu z zainstalowanymi grami. Najedź na niego, a rozwinie się panel; dwuklik uruchamia grę. "
                    + "Zamknięcie okna programu chowa je wtedy do ikony przy zegarze. W trybie telewizora Deck się nie pokazuje.")]
             .concat(AppState.settings.deck === "1" && !AppState.tv ? [{key: "deckGroups", label: "Grupy Decka", opens: true,
-                help: "Kolejność, widoczność i nazwy zakładek. Wygląd i wymiary są w menu pod prawym przyciskiem na pasku Decka."}] : [])},
+                help: "Kolejność, widoczność i nazwy zakładek. Wygląd i wymiary są w menu pod prawym przyciskiem na pasku Decka."},
+               {key: "autostart", label: "Uruchamiaj z Windows", value: AppState.autostart ? "Tak" : "Nie",
+                help: "Po zalogowaniu pojawia się sam Deck, a okno programu zostaje schowane."}] : [])},
         {key: "language", label: "Języki i wersje gier", items: [
             {key: "languages", label: "Moje języki", opens: true,
              value: languages.map(function (l) { return AppState.languageName(l) }).join(", "),
@@ -143,6 +145,7 @@ FocusScope {
         if (o.values) cycle(o, 1)
         else if (o.key === "systems") choosingSystems = true
         else if (o.key === "deckGroups") deckGroupsRequested()
+        else if (o.key === "autostart") AppState.autostart = !AppState.autostart
         else if (o.key === "series") openSeries()
         else if (o.key === "kinds") choosingKinds = true
         else if (o.key === "languages") choosingLanguages = true

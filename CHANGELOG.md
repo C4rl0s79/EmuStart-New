@@ -5,6 +5,31 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-16 — Deck: serie, animowane okładki i start z Windows
+
+Krok 5, ostatni z przyjętej koncepcji Decka (8-14).
+
+1. Serie w „Grupach”: każda seria z co najmniej jedną zainstalowaną grą, na początku ukryta. Gracz zaznacza te, które chce
+   mieć na pasku. Skład serii pochodzi z całej biblioteki, a zakładka pokazuje z niej zainstalowane gry od najstarszej.
+2. Zakładka serii to samo przezroczyste logo, a bez niego nazwa. Ilustracja serii jest przyciemnionym tłem panelu; wyłącza
+   się ją w menu Decka, niezależnie od widoków programu.
+3. Animowane okładki ruszają się w otwartym panelu, także gdy okno programu jest schowane; stoją po zwinięciu, w trakcie
+   gry i na wierszach poza widokiem. Osobny wyłącznik w menu. Przy „Wypełnij, utnij brzegi” okładka się nie rusza:
+   odtwarzacz pokazuje animację zawsze w całości.
+4. „Uruchamiaj z Windows” w menu i w Ustawieniach → Deck. Program startuje schowany; okno pokazuje się, gdy trzeba
+   zarejestrować urządzenie albo Deck jest wyłączony. Wyłączenie Decka usuwa wpis.
+
+Zakres systemowy: serie używają tych samych zakładek, ustawień i okna „Grupy…” co kolekcje i platformy; animacje mają jeden
+warunek w `ArtMotion` dla wszystkich widoków; tabela serii i logo to ten sam kod co w bibliotece, bez drugiego zgadywania.
+
+Poprzednie wersje (PyLinksDeck `autostart.py`, `deck_app.py`, `series_order.py`; Lumen `index.ts` `setAutostart`,
+`refreshAutostartPath`, `--deck`):
+- wpis `Run` konta, start schowany, wpis idący za przeniesionym programem, stan z Menedżera zadań: przeniesione;
+- Harmonogram zadań dla programu z prawami administratora: brak odpowiednika, klient ich nie wymaga;
+- kolejność serii według premier: przeniesiona; własna kolejność gier w serii: pominięta, osobny krok.
+
+U innych użytkowników: nic nie włącza się samo; wpis dotyczy tylko konta i folderu, z którego uruchomiono program.
+
 ### Plan: 8-15 — Deck: okno „Grupy…”, menu i wygląd zakładek
 
 Krok 4 przyjętej koncepcji Decka (8-14).

@@ -8,6 +8,7 @@
 #include "es/cli/app/eta.hpp"
 #include "es/ui/art_browser.hpp"
 #include "es/ui/art_motion.hpp"
+#include "es/ui/autostart.hpp"
 #include "es/ui/client_core.hpp"
 #include "es/ui/library_model.hpp"
 
@@ -21,6 +22,8 @@
 #include <QVariantMap>
 #include <QtQmlIntegration/qqmlintegration.h>
 
+#include <optional>
+
 namespace es::ui {
 
 class AppState : public QObject {
@@ -30,9 +33,11 @@ class AppState : public QObject {
     Q_PROPERTY(es::ui::LibraryModel* library READ library CONSTANT)
     Q_PROPERTY(es::ui::SourcesModel* sources READ sources CONSTANT)
     // Deck (8-14): gry zainstalowane na tym komputerze w otwartej zakładce i zakładki: key, label, games,
-    // logo. Puste przy wyłączonym Decku.
+    // logo, series, picture. Puste przy wyłączonym Decku.
     Q_PROPERTY(es::ui::LibraryModel* deck READ deck CONSTANT)
     Q_PROPERTY(QVariantList deckTabs READ deckTabs NOTIFY deckTabsChanged)
+    // Start razem z Windows (8-16); po odmowie systemu zostaje false.
+    Q_PROPERTY(bool autostart READ autostart WRITE setAutostart NOTIFY autostartChanged)
     Q_PROPERTY(es::ui::ArtBrowser* art READ art CONSTANT)
     Q_PROPERTY(es::ui::ArtMotion* motion READ motion CONSTANT)
     Q_PROPERTY(bool tv READ tv WRITE setTv NOTIFY tvChanged)
@@ -97,7 +102,10 @@ public:
     [[nodiscard]] SourcesModel* sources() noexcept { return &sources_; }
     [[nodiscard]] LibraryModel* deck() noexcept { return &deck_; }
     [[nodiscard]] QVariantList deckTabs() const { return deck_tabs_; }
-    Q_INVOKABLE void showDeckTab(const QString& key) { deck_.showTab(key); }
+    Q_INVOKABLE void showDeckTab(const QString& key);
+    Q_INVOKABLE void setDeckMoving(bool on);  // okładki w otwartym panelu mogą się ruszać
+    [[nodiscard]] bool autostart() const;
+    void setAutostart(bool on);
     Q_INVOKABLE void setInstalled(const QStringList& ids);
     [[nodiscard]] ArtBrowser* art() noexcept { return &art_; }
     [[nodiscard]] ArtMotion* motion() noexcept { return &motion_; }
@@ -227,6 +235,7 @@ signals:
     void padKindChanged();
     void groupsChanged();
     void deckTabsChanged();
+    void autostartChanged();
     void playEnded(const QString& gameId, bool ok);
     void updatesSummaryChanged();
     void newVersionChanged();
@@ -253,6 +262,10 @@ private:
     SourcesModel sources_;
     LibraryModel deck_;
     QVariantList deck_tabs_;
+    QHash<QString, QSet<QString>> deck_series_;  // zakładka serii → jej zainstalowane gry
+    QString deck_key_;
+    bool deck_moving_ = false;
+    std::optional<Autostart> autostart_;  // brak = testy QML
     QSet<QString> installed_;
     ArtBrowser art_;
     ArtMotion motion_;
