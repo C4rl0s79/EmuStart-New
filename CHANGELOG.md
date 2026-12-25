@@ -19,6 +19,7 @@ Zgłoszenie użytkownika 2026-12-25: emulator całej platformy dało się zmieni
 - Serwer podaje jednym zapytaniem platformy konta, dostępne emulatory i obecny wybór. Zapis używa istniejącego adresu.
 - „Automatycznie” przywraca wybór serwera. Wybór zostaje na koncie gracza, więc działa na wszystkich jego komputerach.
 - Ten sam dział: skanowanie ROM-ów jednej platformy, która ma już gry. Pierwszą grę nowej platformy znajduje pełny skan. Czyta tylko foldery tej platformy, a gry pozostałych zostawia bez zmian, także przy usuwaniu wpisów po zniknięciu pliku.
+- Folder platformy, którego nie da się odczytać, nie jest traktowany jak pusty: skan, także pełny, niczego wtedy nie usuwa z listy. Niedostępny folder biblioteki nie przerywa skanu pozostałych.
 - Nie wchodzi: zmiana wyboru bez połączenia z serwerem.
 
 Zakres systemowy: wszystkie platformy z grami emulowanymi, pulpit, TV i ustawienia; GOG i Steam nie mają emulatora, więc dostają tylko ukrywanie.

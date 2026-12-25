@@ -1023,7 +1023,10 @@ namespace {
 
 void decorateOneJob(QVariantMap& j, const QHash<QString, QString>& titles) {
     QString what = kind_label(j.value(QStringLiteral("kind")).toString());
-    const QString target = j.value(QStringLiteral("target")).toString();
+    QString target = j.value(QStringLiteral("target")).toString();
+    if (target.startsWith(QStringLiteral("system:"))) {
+        target = target.mid(7);  // skan jednej platformy
+    }
     if (!target.isEmpty()) {
         const QString title = titles.value(target);
         what += title.isEmpty() ? QStringLiteral(" ") + target : QStringLiteral(": ") + title;

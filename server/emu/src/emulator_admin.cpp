@@ -235,7 +235,10 @@ app::AdminResult<void> EmulatorAdmin::set_default(std::string_view system_id,
     }
     const std::string detail = std::string(system_id) + ": " +
                                (choice ? choice->core.value_or(choice->emulator) : std::string("katalog"));
-    if ((choice && !jobs_->enqueue(api::ServerJobKind::emu_check, "", 0, now_(), now_())) ||
+    // Sam wybrany emulator: trwające sprawdzanie wszystkich mogło już minąć jego miejsce. Rdzenie są zawsze
+    // na liście.
+    const std::string target = choice && !choice->core ? choice->emulator : std::string();
+    if ((choice && !jobs_->enqueue(api::ServerJobKind::emu_check, target, 0, now_(), now_())) ||
         !audit(actor, "emulator.set_default", detail)) {
         return err(ErrorCode::internal);
     }
