@@ -56,6 +56,15 @@ std::uint32_t hidden_flags(const QVariantMap& settings) {
 AppState::AppState(QObject* parent) : QObject(parent) {
     connect(&library_, &LibraryModel::filtersEdited, this,
             [this](const QString& json) { setSetting(QStringLiteral("library.filters"), json); });
+    connect(&library_, &LibraryModel::grouped, this, [this] {
+        rebuildDeckTabs();
+        emit groupsChanged();
+        const std::pair tiles{library_.groupCount(QStringLiteral("grp:series")),
+                              library_.groupCount(QStringLiteral("grp:collections"))};
+        if (tiles != group_tiles_) {
+            rebuildSources();
+        }
+    });
 }
 
 AppState::~AppState() {
@@ -140,6 +149,7 @@ void AppState::setLibrary(std::vector<api::LibraryItem> items, const std::vector
             whole_->setHidden(hidden_systems(settings_));
             whole_->setHiddenFlags(hidden_flags(settings_));
             whole_->setGroups(groups_);
+            connect(whole_.get(), &LibraryModel::grouped, this, &AppState::rebuildDeckTabs);
             whole_->setSeriesArt(series_art_);
         }
         whole_->setArt({}, logos_art_);
@@ -232,26 +242,20 @@ void AppState::rebuildDeckTabs() {
 }
 
 void AppState::rebuildSources() {
-    sources_.rebuild(library_.items(), hidden_systems(settings_), hidden_flags(settings_),
-                     library_.groupCount(QStringLiteral("grp:series")),
-                     library_.groupCount(QStringLiteral("grp:collections")));
+    group_tiles_ = {library_.groupCount(QStringLiteral("grp:series")),
+                    library_.groupCount(QStringLiteral("grp:collections"))};
+    sources_.rebuild(library_.items(), hidden_systems(settings_), hidden_flags(settings_), group_tiles_.first,
+                     group_tiles_.second);
 }
 
 void AppState::setGroups(std::shared_ptr<const LibraryGroups> groups) {
-    const int series = library_.groupCount(QStringLiteral("grp:series"));
-    const int collections = library_.groupCount(QStringLiteral("grp:collections"));
+    groups_ = groups;
     deck_.setGroups(groups);
     if (whole_) {
         whole_->setGroups(groups);
     }
-    library_.setGroups(groups);
-    groups_ = std::move(groups);
-    rebuildDeckTabs();
-    emit groupsChanged();
-    if (series != library_.groupCount(QStringLiteral("grp:series")) ||
-        collections != library_.groupCount(QStringLiteral("grp:collections"))) {
-        rebuildSources();
-    }
+    library_.setGroups(std::move(groups));
+    emit groupsChanged();  // ulubione i kolekcje od razu, serie z `grouped`
 }
 
 void AppState::setCollection(const QString& gameId, const QString& name, bool member) {

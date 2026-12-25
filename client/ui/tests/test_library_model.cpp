@@ -1,8 +1,10 @@
 // Kafelek serii (8-6): skąd bierze się logo i ilustracja.
 #include "es/ui/library_model.hpp"
 
+#include <QCoreApplication>
 #include <catch2/catch_test_macros.hpp>
 
+#include <chrono>
 #include <memory>
 #include <string>
 #include <vector>
@@ -203,4 +205,44 @@ TEST_CASE("8-21: kategorie PC, konsole, komputery i arcade", "[fast][client]") {
     some.rebuild(items, {"sys:mame", "sys:amiga"});  // ukryta platforma nie liczy się w kategorii
     CHECK(some.gamesAt(some.rowOf("fam:arcade")) == 2);
     CHECK(some.rowOf("fam:computer") == -1);
+}
+
+TEST_CASE("8-33: serie duzej biblioteki powstaja w tle, wygrywa ostatnia zmiana", "[fast][client]") {
+    int argc = 1;
+    char name[] = "es_ui_core_tests";
+    char* argv[] = {name, nullptr};
+    const QCoreApplication app(argc, argv);
+    std::vector<es::api::LibraryItem> items(3000);
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        items[i].id = "gog:" + std::to_string(i);
+        items[i].title = items[i].sort_title = "Tytul " + std::to_string(i);
+    }
+    const auto groups = [](const char* series) {
+        auto g = std::make_shared<es::ui::LibraryGroups>();
+        for (const char* id : {"gog:1", "gog:2"}) {
+            g->series.push_back({id, std::vector<std::string>{series}, {}, 0, false});
+        }
+        g->collections.push_back({"Wieczorem", "gog:3", true});
+        return g;
+    };
+    int ready = 0;
+    {
+        LibraryModel m;
+        QObject::connect(&m, &LibraryModel::grouped, [&] { ++ready; });
+        m.setItems(items);
+        m.setFilter("grp:series");
+        m.setGroups(groups("Pierwsza"));
+        CHECK(ready == 0);
+        CHECK(m.groupCount("grp:collections") == 1);  // kolekcje bez czekania
+        m.setGroups(groups("Druga"));
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+        while (ready == 0 && std::chrono::steady_clock::now() < until) {
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        }
+        CHECK(ready == 1);
+        CHECK(m.rowOf("grp:Druga") >= 0);
+        CHECK(m.rowOf("grp:Pierwsza") < 0);
+        m.setGroups(groups("Trzecia"));
+    }  // koniec modelu w trakcie liczenia
+    CHECK(ready == 1);
 }
