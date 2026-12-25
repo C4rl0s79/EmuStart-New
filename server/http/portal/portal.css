@@ -98,8 +98,8 @@ body { font: 16px/1.5 system-ui, "Segoe UI", Roboto, sans-serif; overflow-x: hid
 .muted { color: var(--dim); font-weight: 400; }
 .connect { display: flex; gap: 24px; flex-wrap: wrap; align-items: center; }
 .connect-text { flex: 1 1 340px; }
-.connect ol { padding-left: 20px; margin: 8px 0 16px; }
-.connect li { margin: 4px 0; }
+.card ol { padding-left: 20px; margin: 8px 0 16px; }
+.card li { margin: 4px 0; }
 .code-box { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; flex: 0 1 auto; }
 .qr { background: #fff; padding: 10px; border-radius: 12px; line-height: 0; box-shadow: 0 0 30px rgba(45, 226, 255, 0.35); }
 .qr svg { width: 240px; height: 240px; display: block; }

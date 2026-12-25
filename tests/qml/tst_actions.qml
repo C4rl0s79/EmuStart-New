@@ -446,7 +446,15 @@ Item {
         function test_enroll_form_with_keyboard_only() {
             var page = createTemporaryObject(enrollC, host)
             tryVerify(function () { return page.linkField.activeFocus })
-            keyClick(Qt.Key_E)
+            var link = "esn-enroll:?host=dom&port=8443&fp=" + "ab".repeat(32)
+            page.linkField.text = "https://zla.strona"      // 8-38: zły link nie daje przycisku POŁĄCZ
+            compare(page.kind, "bad")
+            verify(!page.connectButton.visible)
+            page.linkField.text = link + "&code=ABCD"       // link z kodem: bez loginu i hasła
+            verify(page.connectButton.visible && !page.loginField.visible)
+            page.linkField.text = link
+            verify(page.loginField.visible && !page.connectButton.visible)
+            keyClick(Qt.Key_Down); verify(page.pasteButton.activeFocus)
             keyClick(Qt.Key_Down)
             verify(page.loginField.activeFocus)
             keyClick(Qt.Key_A)
@@ -458,11 +466,18 @@ Item {
             spy.target = page; spy.signalName = "submitted"; spy.clear()
             keyClick(Qt.Key_Return)
             compare(spy.count, 1)
-            compare(spy.signalArguments[0][0], "e")
+            compare(spy.signalArguments[0][0], link)
             compare(spy.signalArguments[0][1], "a")
             compare(spy.signalArguments[0][2], "x")
             keyClick(Qt.Key_Up)
             verify(!page.connectButton.activeFocus)
+        }
+
+        function test_install_cost_text() {
+            var page = details({gameId: "gog:5", package: "gog:7", state: "none", cost: {download: 24.1e9, disk: 31e9, free: 40e9, drive: "D:"}}, false)
+            compare(findChild(page, "status").text, "Pobieranie: ok. 24,1 GB · na dysku: ok. 31,0 GB · wolne na D: 40,0 GB")
+            verify(page.costText({download: 1, disk: 31e9, free: 30e9, drive: "D:"}).indexOf("brakuje 1,0 GB") > 0)
+            compare(page.costText(undefined), "")
         }
 
         function test_background_is_game_hero_or_hall() {

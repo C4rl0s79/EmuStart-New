@@ -43,6 +43,17 @@ struct InstallOptions {
 inline constexpr const char* kGamesDirKey = "dir.games";
 inline constexpr const char* kRomsDirKey = "dir.roms";
 
+// Dysk katalogu, który może jeszcze nie istnieć: wolne miejsce ma najbliższy istniejący katalog wyżej.
+struct DiskPlace {
+    std::string drive;  // np. "D:"
+    std::optional<std::uint64_t> free;
+};
+[[nodiscard]] DiskPlace disk_place(std::filesystem::path dir);
+// Miejsce potrzebne na pliki o tym rozmiarze: z zapasem 5% (T-44).
+[[nodiscard]] constexpr std::uint64_t with_reserve(std::uint64_t bytes) {
+    return bytes + bytes / 20U;
+}
+
 class PackageInstaller {
 public:
     PackageInstaller(Session& session, db::Database& database, infra::ClientRoot root) noexcept

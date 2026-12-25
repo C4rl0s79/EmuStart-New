@@ -149,6 +149,15 @@ FocusScope {
         return extrasFiles.filter(function (f) { return chosenExtras.indexOf(f.path) < 0 })
                           .map(function (f) { return f.path })
     }
+    // Rozmiar liczy rdzeń z planu pakietu; tu tylko słowa.
+    function costText(c) {
+        if (!c || c.disk === undefined) return ""
+        function gb(b) { return b < 1e9 ? Math.max(1, Math.round(b / 1e6)) + " MB" : (b / 1e9).toLocaleString(Qt.locale("pl_PL"), "f", 1) + " GB" }
+        return "Pobieranie: ok. " + gb(c.download) + " · na dysku: ok. " + gb(c.disk)
+               + (c.free < 0 ? "" : c.free < c.disk
+                  ? "\nNa dysku " + c.drive + " brakuje " + gb(c.disk - c.free) + ". Zwolnij miejsce albo wybierz inny folder w Ustawieniach, w dziale „Miejsce na gry”."
+                  : " · wolne na " + c.drive + " " + gb(c.free))
+    }
     function openDialog(kind) {
         dialogKind = kind
         // Gra bez wyboru (jeden język, bez extras): instalacja od razu, bez pustego okna.
@@ -476,6 +485,7 @@ FocusScope {
                           + " Pliki zmienione ręcznie (np. mody) wrócą do oryginału."
                       : page.view.unfinished === true && !page.jobActive
                         ? "Gra wymaga dokończenia przygotowania: Windows zapyta o zgodę na instalację jej bibliotek i ustawień."
+                      : page.mainAction === "install" ? page.costText(page.view.cost)
                       : ""
                 color: Theme.textMuted
                 font.family: Theme.bodyFont
@@ -697,11 +707,15 @@ FocusScope {
             note: page.dialogKind === "adopt"
                     ? "Folder: " + (page.view.foundDir || "") + ". Program sprawdzi pliki w tym folderze i pobierze z serwera brakujące albo inne. "
                       + "Pliki zmienione ręcznie (np. mody) wrócą do oryginału. " + page.askNote
-                  : page.dialogKind === "install" ? page.askNote
+                  : page.dialogKind === "install" ? page.costText(AppState.installCost.package === page.view.package ? AppState.installCost : page.view.cost) + "\n" + page.askNote
                   : page.dialogKind === "remove" ? "Odznaczone extras zostają na dysku. " + (page.pkgState !== "none" ? page.askNote : "")
                   : page.dialogKind === "dlc" ? "Odznaczone DLC zostaną usunięte z dysku."
                   : page.dialogKind === "extras" && page.extras === "installed"
                     ? "Odznaczone pliki zostaną usunięte z dysku." : ""
+            showTotal: page.dialogKind !== "install"
+            onChosenChanged: if (page.dialogKind === "install" && sections.length > 0)
+                AppState.measureInstall(page.view.package, chosen.lang || [], page.dlcs.length > 0 ? chosen.dlc || [] : undefined,
+                                        page.extrasFiles.reduce(function (sum, f) { return sum + ((chosen.extras || []).indexOf(f.path) >= 0 ? f.bytes : 0) }, 0))
             onConfirmed: (chosen) => page.confirmDialog(chosen)
             onCanceled: page.dialogKind = ""
         }

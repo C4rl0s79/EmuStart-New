@@ -76,6 +76,12 @@ QString short_text(const app::ClientError& e) {
                 "pomoże, skopiuj szczegóły w Ustawieniach, w dziale „Pomoc”.");
         case app::ClientErrc::cancelled:
             return QStringLiteral("Anulowano.");
+        case app::ClientErrc::denied:
+            return QStringLiteral("Administrator serwera odrzucił ten komputer. Zapytaj go o powód.");
+        case app::ClientErrc::expired:
+            return QStringLiteral(
+                "Nikt nie zatwierdził tego komputera na czas. Połącz się jeszcze raz albo weź nowy link ze "
+                "strony serwera.");
         case app::ClientErrc::token_lost:
             // R3-06: serwer wydaje klucz urządzenia tylko raz, więc ponowienie go nie zwróci.
             return QStringLiteral(
@@ -94,6 +100,13 @@ QString describe(const app::ClientError& e) {
         remember_problem(text, QStringLiteral("kod %1: %2").arg(static_cast<int>(e.code)).arg(qs(e.message)));
     }
     return text;
+}
+
+QVariantMap cost_map(const app::InstallCost& c) {
+    return {{QStringLiteral("download"), static_cast<double>(c.download)},
+            {QStringLiteral("disk"), static_cast<double>(c.disk)},
+            {QStringLiteral("free"), c.place.free ? static_cast<double>(*c.place.free) : -1.0},
+            {QStringLiteral("drive"), qs(c.place.drive)}};
 }
 
 QStringList strings_of(const std::vector<std::string>& list) {
@@ -668,6 +681,11 @@ void ClientCore::opened(const app::ClientResult<std::int64_t>& synced) {
                               : describe(synced.error()));
     } else {
         emit phaseChanged(QStringLiteral("ready"), {});
+        if (std::exchange(just_enrolled_, false)) {
+            emit jobFinished(
+                true, QStringLiteral("Połączono. Przygotowuję gry i grafiki w tle. Możesz już przeglądać "
+                                     "bibliotekę i instalować gry."));
+        }
     }
     online_ = synced.has_value();
     if (const std::string login = session_->login(); !login.empty() && accounts_->rename(login)) {
@@ -1165,16 +1183,11 @@ void ClientCore::publishFolders(const QString& message, bool failed) {
     for (const auto& [key, fallback] : {std::pair{app::kGamesDirKey, "games"}, {app::kRomsDirKey, "roms"}}) {
         const std::string set = installer_->base_dir(key, fallback);
         const fs::path dir = (client_root_->root / common::path_of(set)).lexically_normal().make_preferred();
-        fs::path there = dir;
-        std::error_code ec;
-        while (!fs::exists(there, ec) && there.has_relative_path()) {
-            there = there.parent_path();
-        }
-        const auto space = fs::space(there, ec);
+        const app::DiskPlace place = app::disk_place(dir);
         m.insert(QString::fromLatin1(key),
                  QVariantMap{{QStringLiteral("path"), qs(common::utf8_of(dir))},
                              {QStringLiteral("custom"), set != fallback},
-                             {QStringLiteral("free"), ec ? -1.0 : static_cast<double>(space.available)}});
+                             {QStringLiteral("free"), place.free ? static_cast<double>(*place.free) : -1.0}});
     }
     emit foldersLoaded(m);
 }
@@ -2037,8 +2050,8 @@ void ClientCore::runtimeSlice() {
             const auto now = std::chrono::steady_clock::now();
             if (now - last >= std::chrono::milliseconds(250)) {
                 last = now;
-                emit jobProgress(QStringLiteral("Emulatory i BIOS-y"), before + static_cast<double>(done),
-                                 total, QStringLiteral("bytes"), true);
+                emit jobProgress(QStringLiteral("Przygotowuję gry na konsole"),
+                                 before + static_cast<double>(done), total, QStringLiteral("bytes"), true);
             }
         };
         *r = job_.provisioner->install(p.package, o);
@@ -2061,7 +2074,7 @@ void ClientCore::runtimeSlice() {
             }
             runtime_done_ += static_cast<double>(p.size);
             ++runtime_pos_;
-            emit jobProgress(QStringLiteral("Emulatory i BIOS-y"), runtime_done_, runtime_total_,
+            emit jobProgress(QStringLiteral("Przygotowuję gry na konsole"), runtime_done_, runtime_total_,
                              QStringLiteral("bytes"), true);
         }
         exclusive([this] { runtimeSlice(); });  // za poleceniami gracza, które już czekają
@@ -2199,6 +2212,10 @@ void ClientCore::startEnroll() {
     }
 }
 
+void ClientCore::stopEnroll() {
+    enroll_cancel_ = true;
+}
+
 void ClientCore::cancelEnroll() {
     enroll_cancel_ = true;
     exclusive([this] {
@@ -2221,12 +2238,14 @@ void ClientCore::enrollNow(const QString& link, const QString& login, const QStr
         emit enrollFailed(QStringLiteral("To nie jest link rejestracji EmuStart (esn-enroll:…)."));
         return;
     }
+    const bool with_code = target->code.has_value();
     const auto id = std::make_shared<app::ClientResult<infra::DeviceIdentity>>(
         std::unexpected(app::ClientError{app::ClientErrc::cancelled, {}}));
     const auto work = [this, id, target = std::move(*target),
                        who = app::Credentials{utf8(login), utf8(password), utf8(deviceName)}] {
         app::EnrollOptions o;
         o.cancelled = [this] { return enroll_cancel_ || stopping_; };
+        o.waiting = [this] { emit enrollWaiting(); };
         o.sleep = [&](std::chrono::seconds time) {  // rezygnacja nie czeka na następne pytanie
             const auto until = std::chrono::steady_clock::now() + time;
             while (!o.cancelled() && std::chrono::steady_clock::now() < until) {
@@ -2235,9 +2254,13 @@ void ClientCore::enrollNow(const QString& link, const QString& login, const QStr
         };
         *id = app::enroll(target, who, o);
     };
-    const auto done = [this, id, login] {
+    const auto done = [this, id, login, with_code] {
         if (enroll_cancel_ || !*id) {
-            emit enrollFailed(enroll_cancel_ ? QString() : describe(id->error()));
+            const QString link_expired = QStringLiteral(
+                "Serwer nie przyjął linku. Mógł wygasnąć albo został już użyty. Wróć na stronę serwera i weź "
+                "nowy link.");
+            const bool used = !*id && with_code && id->error().code == app::ClientErrc::rejected;
+            emit enrollFailed(enroll_cancel_ ? QString() : used ? link_expired : describe(id->error()));
             return;
         }
         closeLink();
@@ -2271,6 +2294,7 @@ void ClientCore::enrolled(const infra::DeviceIdentity& id, const QString& login)
                           qs(saved.error().message));
         return;
     }
+    just_enrolled_ = true;
     openSession();
 }
 
@@ -2340,6 +2364,35 @@ void ClientCore::openGame(const QString& gameId) {
                 return;
             }
             publishGame(gameId, *p->view, p->saves_unknown);
+        });
+}
+
+void ClientCore::measureInstall(const QString& package, const QStringList& languages, const QVariant& dlcs,
+                                double extrasBytes) {
+    if (!link_) {
+        return;
+    }
+    const int turn = ++measure_;
+    const auto chosen = dlcs.isValid() && !dlcs.isNull()
+                            ? std::optional<std::vector<std::string>>(strings(dlcs.toStringList()))
+                            : std::nullopt;
+    ask(
+        player_net_,
+        [this, turn, chosen, package = utf8(package), langs = strings(languages), languages = languages_,
+         extras = static_cast<std::uint64_t>(std::max(extrasBytes, 0.0))](
+            Link& l) -> std::optional<app::ClientResult<app::InstallCost>> {
+            if (turn != measure_) {
+                return std::nullopt;  // gracz zmienił już wybór
+            }
+            l.player.actions->set_languages(languages);
+            return l.player.actions->cost(package, langs, chosen, extras);
+        },
+        [this, turn, package](const std::optional<app::ClientResult<app::InstallCost>>& cost) {
+            if (cost && turn == measure_) {
+                QVariantMap m = *cost ? cost_map(**cost) : QVariantMap{};
+                m.insert(QStringLiteral("package"), package);
+                emit installMeasured(m);
+            }
         });
 }
 
@@ -2451,6 +2504,9 @@ void ClientCore::publishGame(const QString& gameId, const app::GameView& v, bool
         }
     }
     m.insert(QStringLiteral("versions"), versions);
+    if (v.cost) {
+        m.insert(QStringLiteral("cost"), cost_map(*v.cost));
+    }
     if (online_ && prefs_ && v.runtime) {
         if (const auto o = app::translation_offer(v.details, prefs_->rom_languages)) {
             const auto entry = [](std::int64_t id, const std::string& lang) {

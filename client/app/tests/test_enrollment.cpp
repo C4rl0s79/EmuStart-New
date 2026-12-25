@@ -78,8 +78,11 @@ TEST_CASE("Klient: zgloszenie bez kodu zatwierdzone w panelu, odrzucone i zle ha
                         .result() == bhttp::status::no_content);
         }
     };
+    int waiting = 0;
+    o.waiting = [&] { ++waiting; };
     const auto approved = app::enroll(target, {"alice", kHaslo, "Telewizor"}, o);
     REQUIRE(approved.has_value());
+    CHECK(waiting == 1);
     CHECK(approved->device_token.starts_with("esd_"));
 
     o.sleep = [&f](std::chrono::seconds) {

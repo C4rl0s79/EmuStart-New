@@ -49,6 +49,8 @@ class AppState : public QObject {
     Q_PROPERTY(QString phase READ phase NOTIFY phaseChanged)
     Q_PROPERTY(QString enrollError READ enrollError NOTIFY enrollErrorChanged)
     Q_PROPERTY(bool enrolling READ enrolling NOTIFY enrollingChanged)
+    Q_PROPERTY(bool enrollWaiting READ enrollWaiting NOTIFY enrollingChanged)  // na zgodę administratora
+    Q_PROPERTY(QVariantMap installCost READ installCost WRITE setInstallCost NOTIFY installCostChanged)
     // Ekran rejestracji otwarty z Ustawień: można wrócić do dotychczasowego serwera.
     Q_PROPERTY(bool enrollOptional READ enrollOptional NOTIFY phaseChanged)
     // Gra z ekranu szczegółów (z serwera): gameId, title, description, package, state.
@@ -224,6 +226,15 @@ public:
                             const QString& deviceName);
     Q_INVOKABLE void startEnroll();
     Q_INVOKABLE void cancelEnroll();
+    Q_INVOKABLE void stopEnroll();
+    // "" = pusty, "bad", "code" = wystarczy sam link, "login" = potrzebne login i hasło.
+    Q_INVOKABLE [[nodiscard]] static QString linkKind(const QString& link);
+    Q_INVOKABLE [[nodiscard]] static QString clipboardText();  // tylko po naciśnięciu „Wklej”
+    Q_INVOKABLE void measureInstall(const QString& package, const QStringList& languages,
+                                    const QVariant& dlcs, double extrasBytes);
+    [[nodiscard]] bool enrollWaiting() const noexcept { return enroll_waiting_; }
+    [[nodiscard]] QVariantMap installCost() const { return install_cost_; }
+    void setInstallCost(const QVariantMap& cost);
     Q_INVOKABLE void openGame(const QString& gameId);
     // `languages`: wybór gracza z `game.languages` (pierwszy = główny); pusty = domyślny.
     // `extrasSkipped` / `skipped`: ścieżki z `game.extrasFiles` odznaczone przez gracza.
@@ -284,6 +295,7 @@ signals:
     void phaseChanged();
     void enrollErrorChanged();
     void enrollingChanged();
+    void installCostChanged();
     void gameChanged();
     void gameMenuChanged();
     void saveConflictChanged();
@@ -345,6 +357,8 @@ private:
     QString phase_ = QStringLiteral("ready");
     QString enroll_error_;
     bool enrolling_ = false;
+    bool enroll_waiting_ = false;
+    QVariantMap install_cost_;
     bool enroll_optional_ = false;
     QVariantMap game_;
     QVariantMap save_conflict_;

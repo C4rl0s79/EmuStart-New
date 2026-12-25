@@ -93,6 +93,9 @@ public slots:
     // Połączenie z serwerem od nowa: ekran rejestracji; plik urządzenia zostaje do udanej rejestracji.
     void startEnroll();
     void cancelEnroll();
+    void stopEnroll();  // przerywa łączenie, formularz zostaje
+    void measureInstall(const QString& package, const QStringList& languages, const QVariant& dlcs,
+                        double extrasBytes);
     void openGame(const QString& gameId);
     // `extrasSkipped` / `skipped`: ścieżki plików extras odznaczone przez gracza.
     void install(const QString& gameId, const QStringList& languages, bool withExtras,
@@ -170,6 +173,8 @@ signals:
     void installedLoaded(const QStringList& ids);
     void playedLoaded(const QVariantMap& played);  // `LibraryModel::setPlayed`
     void enrollFailed(const QString& message);
+    void enrollWaiting();                           // z wątku zadań
+    void installMeasured(const QVariantMap& cost);  // {package, download, disk, free, drive}
     // `state`: none / installing / installed; `package` pusty = brak pakietu.
     // `asked` w danych = gra, o którą pytał ekran (8-35).
     void gameLoaded(const QVariantMap& game);
@@ -442,6 +447,8 @@ private:
     std::atomic<bool> cancel_{false};
     std::atomic<bool> stopping_{false};
     std::atomic<bool> enroll_cancel_{false};
+    bool just_enrolled_ = false;
+    std::atomic<int> measure_{0};
     std::atomic<int> page_{0};  // strona gry, o którą gracz pytał ostatnio
     std::atomic<cli::app::GameMenuAction> game_menu_{cli::app::GameMenuAction::none};
     std::unique_ptr<db::Database> job_db_;

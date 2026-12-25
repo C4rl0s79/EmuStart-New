@@ -62,16 +62,30 @@
       <button class="link logout">Wyloguj</button></div>
   </header>
 
+  <section class="card">
+    <h2>1. Pobierz EmuStart dla Windows</h2>
+    <div id="program" class="dl"><a class="btn" href="/dl/emustart-windows" download>Pobierz</a><span id="programSize" class="muted meta"></span></div>
+    <p id="noProgram" class="muted" hidden>Na tym serwerze nie ma jeszcze programu do pobrania. Poproś o niego administratora serwera.</p>
+  </section>
+
+  <section class="card">
+    <h2>2. Rozpakuj i uruchom</h2>
+    <ol>
+      <li>Kliknij pobrany plik ZIP prawym przyciskiem i wybierz „Wyodrębnij wszystkie”. Wskaż dysk, na którym jest miejsce na gry.</li>
+      <li>Otwórz rozpakowany folder i uruchom <b>es-client.exe</b>. Nie uruchamiaj go z wnętrza pliku ZIP i nie przenoś samego pliku EXE, bo program potrzebuje całego folderu.</li>
+    </ol>
+    <p class="muted">Windows może ostrzec, że nie zna wydawcy. Uruchom program tylko wtedy, gdy plik pochodzi z tej strony i znasz osobę, która prowadzi ten serwer.</p>
+  </section>
+
   <section class="card connect">
     <div class="connect-text">
-      <h2>Połącz urządzenie</h2>
-      <p>Zainstaluj EmuStart na komputerze, a potem potwierdź go linkiem albo kodem QR:</p>
+      <h2>3. Połącz komputer</h2>
+      <p>Gdy EmuStart jest już otwarty i prosi o link:</p>
       <ol>
-        <li>Naciśnij „Pokaż link i QR”.</li>
-        <li>Skopiuj link i wklej go w EmuStart w polu „Link rejestracji”.</li>
-        <li>Login i hasło zostaw puste i naciśnij POŁĄCZ.</li>
+        <li>Naciśnij tutaj „Pokaż link”. Link działa krótko i tylko raz; nowy weźmiesz w każdej chwili.</li>
+        <li>Naciśnij „Kopiuj link”, a w EmuStart „Wklej link” i „Połącz”.</li>
       </ol>
-      <button id="newCode" class="btn">Pokaż link i QR</button>
+      <button id="newCode" class="btn">Pokaż link</button>
     </div>
     <div id="codeBox" class="code-box" hidden>
       <div id="qr" class="qr"></div>
@@ -81,11 +95,6 @@
         <button id="copyLink" class="btn ghost">Kopiuj link</button>
       </div>
     </div>
-  </section>
-
-  <section id="program" class="card" hidden>
-    <h2>EmuStart dla Windows</h2>
-    <div class="dl"><a class="btn" href="/dl/emustart-windows" download>Pobierz</a><span id="programSize" class="muted meta"></span></div>
   </section>
 
   <section class="card">
