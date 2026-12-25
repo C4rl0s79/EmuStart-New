@@ -15,7 +15,7 @@ Dwa audyty użytkownika z 2026-12-25: użyteczność dla osób nietechnicznych (
 - **8-38, od strony serwera do pierwszej gry** (UX-01, 02, 03, 04, 05). Strona serwera prowadzi: pobierz, rozpakuj, uruchom, połącz. Połączenie pokazuje etapy i da się je anulować. Przed instalacją widać rozmiar pobierania, potrzebne miejsce i dysk.
 - **8-39, zapisy, Deck i dostępność** (UX-15, 17, 22, 23). Stan synchronizacji zapisów na karcie gry, prostsze nazwy, opis przycisków dla czytników ekranu, jasna informacja o działaniu w tle.
 
-Po tych krokach powstaje wydanie, z którego serwer i klient aktualizują się same. Krok 8-34 idzie po nim.
+Po tych krokach cała różnica od ostatniej wersji przechodzi code review, a potwierdzone usterki są poprawiane. Dopiero potem powstaje wydanie, z którego serwer i klient aktualizują się same. Krok 8-34 idzie po nim.
 
 Zakres systemowy: wszystkie ekrany klienta na pulpicie, w TV i w Decku oraz wszystkie polecenia `ClientCore`; GOG, Steam i emulatory. Wspólne komponenty (`OptionsDialog`, `ActionButton`, `MoreMenu`, `JobBar`) są zmieniane raz dla wszystkich widoków.
 
