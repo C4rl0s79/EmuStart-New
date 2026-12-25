@@ -34,7 +34,7 @@ FocusScope {
             title: page.label.toUpperCase()
             size: page.size
             items: (page.platform.startsWith("sys:") ? [{key: "emulator", label: "Emulator", value: page.current()}] : [])
-                .concat([{key: "hide", label: "Ukryj platformę", value: "wróci w Ustawieniach"}])
+                .concat([{key: "hide", label: "Ukryj platformę", value: "cofniesz w Ustawieniach"}])
             onChosen: (key) => {
                 if (key === "emulator") { page.picking = true; return }
                 AppState.hideSystem(page.platform)
