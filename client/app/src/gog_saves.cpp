@@ -7,6 +7,7 @@
 #include "es/cli/infra/package_files.hpp"
 #include "es/common/path.hpp"
 #include "es/crypto/hash.hpp"
+#include "es/crypto/hex.hpp"
 
 #include <boost/json.hpp>
 #include <windows.h>
@@ -104,8 +105,7 @@ std::optional<std::string> expand(std::string_view rule, const ScriptFolders& f,
             {"winPublic", slashed(f.public_documents.parent_path())},
             {"winProgramData", slashed(f.program_data)},
         }};
-        const auto* const at =
-            std::ranges::find(places, name, &std::pair<std::string_view, std::string>::first);
+        const auto at = std::ranges::find(places, name, &std::pair<std::string_view, std::string>::first);
         if (at == places.end() || at->second.empty()) {
             return std::nullopt;
         }
