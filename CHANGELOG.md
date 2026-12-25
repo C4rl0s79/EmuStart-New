@@ -5,6 +5,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-21 — kategorie PC, Konsole, Komputery i Arcade
+
+Życzenie użytkownika 2026-12-25: obok „Wszystkie”, „Serie” i „Kolekcje” mają dojść PC (GOG, Steam), konsole, komputery retro i Arcade
+(FBNeo, MAME).
+
+Poprzednie wersje (EmustartNXT `systems.py`, `catalog.py`; PyLinksWeb): rodzaj systemu był tam tylko do rozpoznawania automatów,
+wyboru kategorii brak odpowiednika.
+
+- Cztery pozycje w liście platform, po „Kolekcjach”, na pulpicie i w TV. Otwierają gry wszystkich platform danego rodzaju, a filtry,
+  szukanie i sortowanie działają w nich jak w „Wszystkie”. Pozycja bez gier się nie pokazuje.
+- Rodzaj platformy pochodzi z `server/data/systems.json`, wbudowanego w klienta. Neo Geo jest w Arcade.
+- Ukryte platformy i rodzaje gier nie wchodzą do kategorii ani do liczników.
+- Każda kategoria ma własną ilustrację w stylu pozostałych.
+
+Czego nie zmienia: osobnych platform, serii i kolekcji. Deck nie dostaje kategorii, bo powtarzałyby gry z jego zakładek.
+Zakres systemowy: wszystkie 75 platform z katalogu oraz oba ekrany wyboru; nowa platforma w katalogu trafia do kategorii sama.
+U innych użytkowników: działa od razu, także bez połączenia z serwerem.
+
 ### Plan: 8-20 — wydania jednej gry scala własna lista tytułów
 
 Życzenie użytkownika 2026-12-25: ta sama gra pod różnymi tytułami to jeden tytuł z wyborem wersji, bez LaunchBox i bez szukania plików

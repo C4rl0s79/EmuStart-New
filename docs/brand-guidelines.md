@@ -164,3 +164,8 @@ light, soft rim light, cinematic, high detail, unbranded`.
 - Wszystkie: `group of three classic video game machines side by side, an arcade cabinet, a home console with gamepad and a CRT computer`
 - Serie (seed 8102, wejdzie z widokiem serii): `row of four matching video game boxes standing on a small shelf like a book series, blank covers in
   green and gold, a gamepad leaning in front`
+- Kategorie (2026-12-25, `platform-pc.png`, `-console`, `-computer`, `-arcade`; seed 8101, komputer 8102):
+  `modern gaming desktop PC tower with a glass side panel and glowing yellow fans, next to a wide flat screen monitor, keyboard and mouse`;
+  `classic home video game console with a cartridge slot and two wired gamepads lying in front of it`;
+  `1980s home computer with a built in keyboard in one wedge shaped case, a small CRT monitor standing on top, a joystick and a floppy disk
+  drive beside it`; `one upright arcade cabinet with a big screen, two joysticks and rows of round buttons, three quarter view`

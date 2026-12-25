@@ -78,6 +78,10 @@ qt_add_resources(es_ui "es_ui_fonts"
     "${PROJECT_SOURCE_DIR}/assets/brand/platform-all.png"
     "${PROJECT_SOURCE_DIR}/assets/brand/platform-gog.png"
     "${PROJECT_SOURCE_DIR}/assets/brand/platform-series.png"
+    "${PROJECT_SOURCE_DIR}/assets/brand/platform-pc.png"
+    "${PROJECT_SOURCE_DIR}/assets/brand/platform-console.png"
+    "${PROJECT_SOURCE_DIR}/assets/brand/platform-computer.png"
+    "${PROJECT_SOURCE_DIR}/assets/brand/platform-arcade.png"
     "${PROJECT_SOURCE_DIR}/assets/brand/series/action.jpg"
     "${PROJECT_SOURCE_DIR}/assets/brand/series/shooter.jpg"
     "${PROJECT_SOURCE_DIR}/assets/brand/series/platform.jpg"
@@ -92,6 +96,11 @@ qt_add_resources(es_ui "es_ui_fonts"
     "${PROJECT_SOURCE_DIR}/assets/brand/platform-collections.png"
     "${PROJECT_SOURCE_DIR}/assets/brand/fonts/Bungee-Regular.ttf"
     "${PROJECT_SOURCE_DIR}/assets/brand/fonts/PressStart2P-Regular.ttf")
+# Rodzaj platformy (konsola, komputer, automat): ten sam katalog, co na serwerze.
+qt_add_resources(es_ui "es_ui_systems"
+  PREFIX "/emustart"
+  BASE "${PROJECT_SOURCE_DIR}/server/data"
+  FILES "${PROJECT_SOURCE_DIR}/server/data/systems.json")
 target_include_directories(es_ui PUBLIC include)
 # Rejestracja typów generowana przez Qt dołącza nagłówki po samej nazwie pliku.
 target_include_directories(es_ui PRIVATE include/es/ui)

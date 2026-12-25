@@ -195,6 +195,9 @@ void AppState::rebuildDeckTabs() {
     platforms.rebuild(deck_.items(), hidden_systems(settings_), hidden_flags(settings_));
     for (int i = 1; i < platforms.count(); ++i) {  // 0 = „Wszystkie”
         const QString key = platforms.keyAt(i);
+        if (key.startsWith(QStringLiteral("fam:"))) {
+            continue;  // te same gry są już w zakładkach platform
+        }
         const QString logo =
             sources_.data(sources_.index(sources_.rowOf(key)), SourcesModel::LogoRole).toString();
         // Ilustracja zastępcza z programu nie jest logo: zakładka pokazuje wtedy nazwę.
@@ -265,6 +268,9 @@ QVariantList AppState::systems() const {
     QVariantList out;
     for (int i = 1; i < every.count(); ++i) {  // 0 = „Wszystkie”
         const QString key = every.keyAt(i);
+        if (key.startsWith(QStringLiteral("fam:"))) {
+            continue;  // ukrywa się platformy, nie kategorie
+        }
         out.append(QVariantMap{{QStringLiteral("key"), key},
                                {QStringLiteral("label"), every.labelAt(i)},
                                {QStringLiteral("games"), every.data(every.index(i), SourcesModel::CountRole)},
