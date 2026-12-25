@@ -981,7 +981,8 @@ TestCase {
         wait(50)
         for (const b of page.buttons())
             verify(!b.visible || b.mapToItem(page, b.width, 0).x <= facts.mapToItem(page, 0, 0).x, b.objectName)
-        verify(findChild(page, "descriptionArea").height > page.height * 0.35)
+        verify(top(findChild(page, "descriptionPanel")) < page.height * 0.35)  // opis zaraz pod przyciskami
+        verify(!findChild(page, "descriptionArea").scrollable)
         if (Samples.shotDir() !== "") { wait(500); grabImage(win.contentItem).save(Samples.shotDir() + "/tv_strona_gry.png") }
     }
 
