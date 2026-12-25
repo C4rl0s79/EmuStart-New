@@ -22,7 +22,8 @@ TestCase {
         AppState.setSetting("library.hidden", "")
         AppState.setSetting("library.hide", "")
         AppState.setSetting("library.sort", "title")
-        AppState.library.clearFilters()
+        AppState.setSetting("library.filters", "")
+        AppState.setSetting("profile", "desktop")
         var component = Qt.createComponent("EmuStart", "Main")
         compare(component.status, Component.Ready, component.errorString())
         win = component.createObject(null)
@@ -37,6 +38,7 @@ TestCase {
     function cleanup() {
         if (win) win.destroy()
         win = null
+        AppState.setSetting("profile", "desktop")
         AppState.tv = false
     }
 
@@ -313,6 +315,12 @@ TestCase {
         compare(AppState.settings.show, "missing")
         compare(AppState.library.count, 70)
         button.activated()
+        compare(AppState.settings.show, "played")
+        compare(AppState.library.count, 0)
+        button.activated()
+        compare(AppState.settings.show, "unplayed")
+        compare(AppState.library.count, 70)
+        button.activated()
         compare(AppState.settings.show, "all")
 
         compare(AppState.systems.length, AppState.sources.count - 3)  // bez „Wszystkie”, PC i Konsol
@@ -348,7 +356,7 @@ TestCase {
     }
 
     function test_tv_selection_survives_shorter_list() {
-        AppState.tv = true
+        AppState.setSetting("profile", "tv")
         tryVerify(function () { return screen().item && screen().item.flow !== undefined })
         var flow = screen().item.flow
         flow.currentIndex = 60
@@ -439,7 +447,7 @@ TestCase {
         return [{tag: "pulpit", tv: false}, {tag: "tv", tv: true}]
     }
     function test_filter_panel_with_pad(data) {
-        AppState.tv = data.tv
+        AppState.setSetting("profile", data.tv ? "tv" : "desktop")
         tryVerify(function () { return screen().item && (data.tv ? screen().item.flow : screen().item.grid) })
         var page = screen().item
         if (data.tv) { tryVerify(function () { return page.flow.activeFocus }); key(Qt.Key_F2) }

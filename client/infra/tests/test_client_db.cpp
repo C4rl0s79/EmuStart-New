@@ -119,10 +119,10 @@ TEST_CASE("7-25: zapomniane wyniki szukania tylko dla tytulow z dwiema nazwami",
         auto old = es::db::open_and_migrate(dir.path / "client.sqlite", client_migrations().first(6),
                                             kClientApplicationId)
                        .value();
-        LibraryCache cache(old);
-        const api::LibraryPage page{
-            3, 3, false, {game(1, "A / B", 1), game(2, "AC/DC", 2), game(3, "C / D", 3)}, {}, std::nullopt};
-        REQUIRE(cache.apply(page, true).has_value());
+        REQUIRE(old.execute("INSERT INTO library(game_id, source, title, sort_title, rev) VALUES"
+                            "('gog:1', 'gog', 'A / B', 'a / b', 1), ('gog:2', 'gog', 'AC/DC', 'ac/dc', 2), "
+                            "('gog:3', 'gog', 'C / D', 'c / d', 3)")
+                    .has_value());
         REQUIRE(old.execute("INSERT INTO series_search VALUES('gog:1', 9), ('gog:2', 9), ('gog:3', NULL)")
                     .has_value());
         REQUIRE(old.execute("INSERT INTO art_search VALUES('gog:1', 'igdb', NULL, 'A / B', 9), "
