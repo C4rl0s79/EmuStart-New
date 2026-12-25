@@ -83,6 +83,11 @@ TEST_CASE("Launcher: zadania z goggame.info, gra czeka na drzewo, sesja idzie na
     CHECK(tasks[0].primary);
     CHECK(tasks[0].path == "bin/game.exe");
 
+    c.launcher.set_stopping([] { return true; });  // 8-24: zamykany program nie uruchamia gry
+    CHECK(c.launcher.play("gog:7", "gog:7", tasks[0]).error().code == app::ClientErrc::paused);
+    CHECK_FALSE(fs::exists(marker));
+    c.launcher.set_stopping({});
+
     const auto played = c.launcher.play("gog:7", "gog:7", tasks[0]);
     REQUIRE(played.has_value());
     CHECK(read_file(marker) == "a b|");  // potomek skończył przed powrotem `play`

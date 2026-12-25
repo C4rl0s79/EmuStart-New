@@ -338,6 +338,7 @@ int run(const std::vector<std::filesystem::path>& args) {
         } else {
             write_ui_log("loadFromModule(EsAdmin, AdminMain): rootObjects empty");
         }
+        es::admin::ui::AdminState::instance()->stop();
         stopping.store(true);
         if (!status->active()) {
             std::cout << "es-server: zatrzymywanie\n" << std::flush;

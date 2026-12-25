@@ -139,6 +139,8 @@ int main(int argc, char* argv[]) {
             next.append(QStringLiteral("--tv"));
         }
         QProcess::startDetached(QCoreApplication::applicationFilePath(), next);
+    } else {
+        state->stopCore(QDeadlineTimer(5000));
     }
     return code;
 }

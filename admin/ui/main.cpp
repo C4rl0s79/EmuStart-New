@@ -122,7 +122,9 @@ int wmain(int argc, wchar_t** argv) {
             write_log("loadFromModule(EsAdmin, AdminMain): rootObjects empty");
             return 1;
         }
-        return QGuiApplication::exec();
+        const int code = QGuiApplication::exec();
+        es::admin::ui::AdminState::instance()->stop();
+        return code;
     } catch (const std::exception& e) {
         write_log(std::string("wyjatek: ") + e.what());
         std::cerr << "es-admin: wyjatek: " << e.what() << '\n';

@@ -394,6 +394,9 @@ ClientResult<PlayResult> Launcher::play(const std::string& package_id, const std
 ClientResult<PlayResult> Launcher::run(const std::string& game_id, const fs::path& exe,
                                        const std::vector<std::wstring>& args, const fs::path& cwd,
                                        GameShortcuts* shortcuts, const infra::EnvVars& env) {
+    if (stopping_ && stopping_()) {
+        return fail(ClientErrc::paused, "program się zamyka");
+    }
     const std::int64_t started = now_ms();
     auto game = infra::GameProcess::start(exe, args, cwd, env);
     if (!game) {

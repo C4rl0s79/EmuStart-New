@@ -97,6 +97,9 @@ public:
 
 private:
     // `chosen`: nowy wybór (zmiana także przy tej samej wersji); nullptr = zapisany wybór, tylko nowa wersja.
+    [[nodiscard]] ClientResult<void> install_once(const std::string& package_id, const std::string& rel_dir,
+                                                  const manifest::Selection& selection,
+                                                  const InstallOptions& options);
     [[nodiscard]] ClientResult<void> update_once(const std::string& package_id, const InstallOptions& options,
                                                  const manifest::Selection* chosen);
     [[nodiscard]] ClientResult<void> replay(const std::string& package_id, std::int64_t job_id);

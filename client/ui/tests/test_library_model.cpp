@@ -61,6 +61,22 @@ TEST_CASE("Kafelek serii: logo gry o nazwie serii, ilustracja z paczki albo wedl
     CHECK(m.get(m.rowOf("grp:Saga")).value("cover").toString() == "image://es/" + QString::fromStdString(a));
 }
 
+TEST_CASE("8-24: odswiezenie biblioteki nie pokazuje pustej listy", "[fast][client]") {
+    LibraryModel m;
+    std::vector<es::api::LibraryItem> items(3);
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        items[i].id = "gog:" + std::to_string(i);
+        items[i].title = items[i].sort_title = "Gra " + std::to_string(i);
+    }
+    std::vector<int> seen;
+    QObject::connect(&m, &LibraryModel::modelReset, [&] { seen.push_back(m.count()); });
+    m.setItems(items);
+    m.setItems(items);
+    items.pop_back();
+    m.setItems(items);
+    CHECK(seen == std::vector<int>{3, 3, 2});
+}
+
 TEST_CASE("Ukryte serie: wybrane, wszystkie i zadne", "[fast][client]") {
     LibraryModel m;
     std::vector<es::api::LibraryItem> items;

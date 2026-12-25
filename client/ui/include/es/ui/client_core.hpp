@@ -66,6 +66,8 @@ public:
 
     // Ustawiane z wątku UI bez kolejki (anulowanie trwającej instalacji).
     void requestCancel() noexcept { cancel_ = true; }
+    // Zamykanie programu: pobieranie zostaje do wznowienia (anulowanie usunęłoby pobrane pliki).
+    void requestStop() noexcept { stopping_ = true; }
     // Wybór z menu w grze: wątek roboczy czeka wtedy na koniec gry, więc też flaga atomowa.
     void requestGameMenu(cli::app::GameMenuAction action) noexcept { game_menu_ = action; }
     // Polecenie z UI czeka w kolejce: instalacja w tle ustępuje mu przy następnym kawałku pliku.
@@ -261,6 +263,7 @@ private:
     QTimer* art_timer_ = nullptr;
     std::unique_ptr<cli::app::SeriesSync> series_;
     std::function<cli::app::SeriesResult(std::vector<cli::app::SeriesGame>)> series_ask_;
+    std::shared_ptr<net::PublicHttpsClient> series_http_;
     std::atomic<bool> series_stop_{false};
     std::future<cli::app::SeriesResult> series_result_;  // po `series_stop_`: niszczenie czeka na wątek
     bool series_due_ = false;
@@ -318,6 +321,7 @@ private:
     bool catch_up_ = false;                // start bez serwera: zaległości po połączeniu
     QTimer* pump_ = nullptr;
     std::atomic<bool> cancel_{false};
+    std::atomic<bool> stopping_{false};
     std::atomic<cli::app::GameMenuAction> game_menu_{cli::app::GameMenuAction::none};
     std::atomic<int> waiting_{0};
 };

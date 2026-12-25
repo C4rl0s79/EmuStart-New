@@ -20,6 +20,7 @@
 #include <boost/beast/websocket/ssl.hpp>
 
 #include <exception>
+#include <tuple>
 
 namespace es::net {
 
@@ -217,6 +218,11 @@ NetResult<void> EventsClient::send(const std::string& text) {
         s.ioc.run_one_until(deadline);
     }
     if (!done) {
+        // Zapis wskazuje na `text`, `done` i `ec`: musi się skończyć, zanim ta funkcja wróci.
+        boost::system::error_code ignored;
+        std::ignore = beast::get_lowest_layer(*s.ws).socket().close(ignored);
+        while (!done && s.ioc.run_one() > 0) {
+        }
         return fail(NetErrc::timeout, "kanał zdarzeń: zapis nie zakończył się w czasie");
     }
     if (ec) {

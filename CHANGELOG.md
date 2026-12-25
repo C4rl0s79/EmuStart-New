@@ -5,6 +5,32 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-24 — klient zamyka się porządnie i nie gubi pracy w toku (zaakceptowany 2026-12-25)
+
+Ustalenia z audytu całego repozytorium, każde sprawdzone w kodzie przed poprawką.
+
+| Ustalenie | Zmiana |
+|---|---|
+| F-04: przy wyjściu wątki klienta i panelu ucinał koniec procesu | klient, panel i okno serwera zatrzymują je przed wyjściem z `main` |
+| F-04a: pobieranie emulatorów w tle nie znało prośby o koniec | osobna flaga zamykania wstrzymuje je przy najbliższym kawałku pliku |
+| F-04b: rozpoznawanie serii trzymało zamykanie do 30 s | zapytania w toku są przerywane, jak przy grafikach |
+| F-04c: nowe zadanie kasowało prośbę o koniec | flagi zamykania nikt nie zeruje, a zadanie po niej się nie zaczyna |
+| Przegląd: gra albo nowa wersja programu mogła wystartować już po prośbie o koniec | sprawdzenie w jednym miejscu, przez które idzie każda gra, i przed podmianą programu |
+| F-05: odświeżenie biblioteki na chwilę pokazywało pustą listę | jedna wymiana zawartości zamiast dwóch |
+| F-01: wysyłka przerwana limitem czasu zostawiała zapis wskazujący na zwolnioną pamięć | połączenie jest zamykane, a zapis kończy się przed wyjściem z funkcji |
+| F-08: nowy wybór DLC i dziennik podmiany szły w dwóch transakcjach | jedna transakcja |
+| F-15: nowa instalacja nie ponawiała, gdy serwer w trakcie wycofał wersję | ta sama reguła co przy aktualizacji, w jednym miejscu dla gier i emulatorów |
+
+Zamykanie wstrzymuje pobieranie, a nie anuluje: anulowanie usuwa pobrane pliki. Dotyczy to też zmiany gracza w trakcie pobierania.
+Klient czeka na wątek najwyżej 5 s. Gdy gra działa albo serwer nie odpowiada, kończy się jak dotąd, a zapisy dośle następny start.
+
+Poprzednie wersje (Lumen `index.ts`, silnik `goginstall.py`): przeniesione dwie zasady, czyli zatrzymanie pracy przed wyjściem oraz
+wznawianie przerwanej instalacji.
+
+Zakres systemowy: wszystkie trzy programy z oknem (klient, panel, serwer z panelem), wszystkie zadania klienta idące przez `runJob`,
+pobieranie nowej wersji programu i oba miejsca instalujące pakiety.
+U innych użytkowników: bez nowych ustawień i bez zmian w bazie.
+
 ### Plan: 6c-4 — zapisy pozostałych emulatorów osobno dla gracza i gry
 
 Krok zaakceptowanego planu 6c. Naprawia też utratę zapisów: mGBA, melonDS i ares domyślnie zapisują obok pliku gry, a grę z archiwum klient

@@ -177,6 +177,27 @@ TEST_CASE("Aktualizacja: wersja wycofana w trakcie (410) - nowy indeks i plan", 
     CHECK(c.installer.check().value().changed.empty());
 }
 
+TEST_CASE("Instalacja 8-24: wersja wycofana w trakcie (410) - nowy indeks i plan", "[fast][client]") {
+    Fixture f;
+    fs::create_directories(f.dir.path / "klient" / "data");
+    Client c(f);
+    publish(f, v2(), "2");
+    bool published = false;
+    app::InstallOptions o;
+    o.pause = [&] {
+        if (!published) {
+            published = true;
+            auto v3 = v2();
+            v3[0].pieces.back() = "trzeci koniec";
+            publish(f, v3, "3", 0);
+        }
+        return false;
+    };
+    REQUIRE_OK(c.installer.install("gog:7", "games/Gra", {}, o));
+    CHECK(published);
+    CHECK(read_file(c.game() / "bin" / "game.exe") == kBig + "trzeci koniec");
+}
+
 TEST_CASE("Harmonogram: termin z rozrzutem, ask zostawia, auto naklada", "[fast][client]") {
     Fixture f;
     fs::create_directories(f.dir.path / "klient" / "data");

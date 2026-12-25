@@ -393,6 +393,7 @@ void ClientCore::openSession() {
                                   },
                               .close = [this] { emit gameMenuChanged(QString()); },
                               .action = [this] { return game_menu_.exchange(app::GameMenuAction::none); }});
+    launcher_->set_stopping([this] { return stopping_.load(); });
     launcher_->set_achievements([this] {
         auto account = keys_ ? app::ra_account(*keys_) : std::nullopt;
         if (account) {
@@ -890,7 +891,7 @@ void ClientCore::installProgram(const QStringList& args) {
             emit jobProgress(title, static_cast<double>(done), static_cast<double>(total),
                              QStringLiteral("bytes"));
         },
-        [this] { return cancel_.load(); },
+        [this] { return cancel_ || stopping_; },
         [this] {
             emit jobProgress(QStringLiteral("Przygotowanie nowej wersji programu"), 0, 0,
                              QStringLiteral("bytes"));
@@ -900,6 +901,9 @@ void ClientCore::installProgram(const QStringList& args) {
             checkProgram(true);
         }
         emit jobFinished(false, describe(r.error()));
+        return;
+    }
+    if (stopping_) {
         return;
     }
     std::vector<std::wstring> client_args;
@@ -1373,11 +1377,15 @@ void ClientCore::syncArt() {
 
 void ClientCore::stopSeries() {
     series_stop_ = true;
+    if (series_http_) {
+        series_http_->cancel();
+    }
     if (series_result_.valid()) {
-        series_result_.wait();  // najwyżej jedna runda zapytań, do 30 s
+        series_result_.wait();
         series_result_ = {};
     }
     series_.reset();
+    series_http_.reset();
     series_stop_ = false;
 }
 
@@ -1388,8 +1396,9 @@ bool ClientCore::startSeries() {
     o.total_timeout = std::chrono::seconds(30);
     o.max_response_bytes = std::size_t{16} << 20U;
     o.max_redirects = 0;  // klucz nie idzie za przekierowaniem
-    const app::ArtSend send = [this, http = std::make_shared<net::PublicHttpsClient>(std::move(o))](
-                                  const net::PublicRequest& q) -> net::NetResult<net::Response> {
+    series_http_ = std::make_shared<net::PublicHttpsClient>(std::move(o));
+    const app::ArtSend send =
+        [this, http = series_http_](const net::PublicRequest& q) -> net::NetResult<net::Response> {
         if (series_stop_) {
             return std::unexpected(net::NetError{});
         }
@@ -1638,7 +1647,7 @@ void ClientCore::runtimeSlice() {
                          QStringLiteral("bytes"), true);
     };
     app::InstallOptions o;
-    o.pause = [this] { return waiting_.load() > 0; };
+    o.pause = [this] { return waiting_.load() > 0 || stopping_; };
     o.progress = [&](std::uint64_t done, std::uint64_t) {
         const auto now = std::chrono::steady_clock::now();
         if (now - last >= std::chrono::milliseconds(250)) {
@@ -2013,6 +2022,9 @@ void ClientCore::openGame(const QString& gameId) {
 void ClientCore::runJob(
     const QString& title, const QString& gameId,
     const std::function<app::ClientResult<void>(const app::GameView&, const app::InstallOptions&)>& op) {
+    if (stopping_) {
+        return;
+    }
     const auto v = view(gameId);
     if (!v) {
         return;
@@ -2022,6 +2034,7 @@ void ClientCore::runJob(
     QString current = title;  // nazwa etapu zostaje przy liczbach tego etapu
     app::InstallOptions o;
     o.cancel = [this] { return cancel_.load(); };
+    o.pause = [this] { return stopping_.load(); };
     o.progress = [&](std::uint64_t done, std::uint64_t total) {
         const auto now = std::chrono::steady_clock::now();
         if (now - last >= std::chrono::milliseconds(250) || done == total) {
@@ -2158,7 +2171,8 @@ void ClientCore::play(const QString& gameId, const QString& saves, const QString
     runJob(QStringLiteral("Gra uruchomiona"), gameId,
            [this, choice, &conflict, &state, &ok](const app::GameView& v, const app::InstallOptions& o) {
                if (v.details.source == api::GameSource::steam) {
-                   auto played = app::play_steam(v.details.id, app::steam_host(), o.cancel);
+                   auto played = app::play_steam(v.details.id, app::steam_host(),
+                                                 [this] { return cancel_ || stopping_; });
                    ok = played.has_value();
                    return played;
                }

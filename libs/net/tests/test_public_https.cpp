@@ -2,6 +2,7 @@
 // adresów po DNS, przekierowania, weryfikacja certyfikatu i nazwy, limity. Atrapa słucha na 127.0.0.1, a
 // nazwy
 // `*.test.example` rozwiązuje funkcja testu; loopback jest wpuszczany tylko tam, gdzie test tego chce.
+#include "es/net/events_client.hpp"
 #include "es/net/public_https.hpp"
 #include "es/srv/infra/cert_store.hpp"
 #include "es/srv/infra/secret_store.hpp"
@@ -12,6 +13,8 @@
 #include <boost/beast/core/flat_buffer.hpp>
 #include <boost/beast/http.hpp>
 #include <boost/beast/ssl/ssl_stream.hpp>
+#include <boost/beast/websocket.hpp>
+#include <boost/beast/websocket/ssl.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -20,10 +23,12 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <future>
 #include <mutex>
 #include <random>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 using namespace es::net;
@@ -516,4 +521,40 @@ TEST_CASE("PublicHttps: prawdziwy host GOG przez magazyn CA Windows", "[.live]")
     const auto res = client.send({.url = "https://api.gog.com/products/1207658924"});
     REQUIRE(res.has_value());
     CHECK(res->result_int() < 500);
+}
+
+TEST_CASE("Events 8-24: wysylka po limicie czasu konczy zapis i zamyka polaczenie", "[fast][net]") {
+    using namespace std::chrono_literals;
+    const Dir dir;
+    const auto tls = material(dir, "a", {"api.test.example"});
+    asio::io_context ioc;
+    ssl::context ctx(ssl::context::tls_server);
+    ctx.use_certificate_chain(asio::buffer(tls.cert_pem));
+    const std::string key(tls.key_pem.reveal());
+    ctx.use_private_key(asio::buffer(key), ssl::context::pem);
+    tcp::acceptor acceptor(ioc, tcp::endpoint(asio::ip::make_address("127.0.0.1"), 0));
+    std::promise<void> done;
+    std::thread server([&, finished = done.get_future()] {
+        tcp::socket socket(ioc);
+        boost::system::error_code ec;
+        std::ignore = acceptor.accept(socket, ec);
+        beast::websocket::stream<beast::ssl_stream<tcp::socket>> ws(std::move(socket), ctx);
+        ws.next_layer().handshake(ssl::stream_base::server, ec);
+        ws.accept(ec);
+        finished.wait();  // serwer przestaje czytać: bufory gniazda się zapełniają
+    });
+    es::net::EventsOptions o;
+    o.connect_timeout = 1s;
+    es::net::EventsClient client({{"127.0.0.1", acceptor.local_endpoint().port()}}, tls.spki_sha256,
+                                 "api.test.example", o);
+    const auto connected = client.connect("token");
+    if (connected) {
+        const auto sent = client.send(std::string(std::size_t{64} << 20U, 'x'));
+        CHECK((!sent && sent.error().code == NetErrc::timeout));
+        CHECK_FALSE(client.read(10ms).has_value());
+        CHECK_FALSE(client.send("x").has_value());
+    }
+    done.set_value();
+    server.join();
+    REQUIRE(connected.has_value());
 }

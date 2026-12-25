@@ -99,12 +99,7 @@ ClientResult<void> RuntimeProvisioner::fetch(const std::string& package_id, cons
     if (*state == std::optional<std::string>("installed")) {
         return {};
     }
-    for (int attempt = 0;; ++attempt) {
-        auto r = installer_->install(package_id, rel_dir, {}, options);
-        if (r || r.error().code != ClientErrc::version_gone || attempt == 2) {
-            return r;
-        }
-    }
+    return installer_->install(package_id, rel_dir, {}, options);
 }
 
 ClientResult<void> RuntimeProvisioner::install(const std::string& package_id, const InstallOptions& options) {
@@ -241,6 +236,9 @@ ClientResult<void> RuntimeProvisioner::wait_ready(const std::string& package_id,
         for (int i = 0; i < 10; ++i) {  // sekunda przerwy, anulowanie od razu
             if (options.cancel && options.cancel()) {
                 return fail(ClientErrc::cancelled, "przerwane na żądanie");
+            }
+            if (options.pause && options.pause()) {
+                return fail(ClientErrc::paused, "wstrzymane");
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
         }
