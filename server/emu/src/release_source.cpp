@@ -59,11 +59,14 @@ std::expected<std::vector<NeededItem>, std::string> needed_items(db::Database& d
         if (!top->reset() || !top->bind_text(1, system)) {
             return std::unexpected("needed_items: bind");
         }
-        auto choice = top->step();
-        if (!choice) {
-            return std::unexpected("needed_items: " + choice.error().message);
-        }
-        if (*choice) {
+        for (;;) {
+            const auto choice = top->step();
+            if (!choice) {
+                return std::unexpected("needed_items: " + choice.error().message);
+            }
+            if (!*choice) {
+                break;
+            }
             const std::string key = top->column_text(0);
             if (key.starts_with("emu:")) {
                 emus[key.substr(4)].insert(system);

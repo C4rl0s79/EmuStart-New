@@ -110,6 +110,8 @@ FocusScope {
                       "Osiągnięcia są więcej warte, ale w grze nie da się wczytywać stanów. Dotyczy następnej uruchomionej gry."),
                {key: "raLogout", label: "Wyloguj", help: raHelp("Usuwa konto z tego komputera. Osiągnięcia zostają w serwisie.")}])},
         {key: "emulators", label: "Emulatory", items: [
+            {key: "platformEmus", label: "Emulatory platform", opens: true,
+             help: "Emulator dla wszystkich gier danej platformy. Każdy gracz wybiera swój. Wybór przy pojedynczej grze jest ważniejszy."},
             {key: "emuSettings", label: "Przywróć poprzednie ustawienia", opens: true,
              help: "Każdy gracz ma własne ustawienia emulatorów, te same na wszystkich swoich komputerach. Zapisują się po każdej grze. "
                    + "Ekran, dźwięk i foldery zostają osobne dla komputera. Jeśli jakaś zmiana coś zepsuła, wybierz wersję sprzed niej."},
@@ -176,6 +178,7 @@ FocusScope {
         else if (o.key === "raLogin") loggingIn = true
         else if (o.key === "changePlayer") { if (playerBusy === "") AppState.changePlayer() }
         else if (o.key === "setPin") settingPin = true
+        else if (o.key === "platformEmus") { AppState.openSystemEmulators(); choosingPlatforms = true }
         else if (o.key === "emuSettings") { AppState.openEmuSettings(); choosingEmu = true }
         else if (o.key === "clearPin") clearingPin = true
         else if (o.key === "removePlayer") removingPlayer = playerBusy === ""
@@ -236,6 +239,10 @@ FocusScope {
     onLoggingInChanged: if (!loggingIn) forceActiveFocus()
     onSettingPinChanged: if (!settingPin) forceActiveFocus()
     onChoosingEmuChanged: if (!choosingEmu) forceActiveFocus()
+    property bool choosingPlatforms: false
+    property var platform: null  // {id, label} platformy, której emulator się wybiera
+    property int platformRow: 0
+    onChoosingPlatformsChanged: if (!choosingPlatforms) forceActiveFocus()
     onRemovingPlayerChanged: if (!removingPlayer) forceActiveFocus()
     onEditingArtChanged: if (!editingArt) forceActiveFocus()
     onChoosingSystemsChanged: if (!choosingSystems) forceActiveFocus()
@@ -446,6 +453,37 @@ FocusScope {
             onCanceled: page.choosingSystems = false
         }
         onLoaded: Qt.callLater(function () { if (item) item.focusStart() })
+    }
+    Loader {
+        anchors.fill: parent
+        active: page.choosingPlatforms && page.platform === null
+        sourceComponent: MoreMenu {
+            readonly property var platforms: AppState.systemEmulators.items || []
+            objectName: "platformList"
+            size: page.size
+            title: "EMULATORY PLATFORM"
+            hints: [{button: "A", label: "Zmień"}, {button: "LT RT", label: "Litera"}, {button: "B", label: "Zamknij"}]
+            items: platforms.length > 0 ? platforms.map(function (s, i) {
+                       var o = s.options.find(function (x) { return x.key === s.choice })
+                       return {key: String(i), label: s.label, value: o ? o.label : "Automatycznie", group: page.letter(s.label)} })
+                   : [{key: "", label: AppState.systemEmulators.message || (AppState.systemEmulators.items ? "Na serwerze nie ma jeszcze gier." : "Wczytywanie…")}]
+            onItemsChanged: current = Math.min(page.platformRow, items.length - 1)
+            onChosen: (key) => { if (key !== "") { page.platformRow = Number(key); page.platform = platforms[key] } }
+            onClosed: { page.platformRow = 0; page.choosingPlatforms = false }
+        }
+        onLoaded: item.forceActiveFocus()
+    }
+    Loader {
+        anchors.fill: parent
+        active: page.platform !== null
+        sourceComponent: PlatformMenu {
+            size: page.size
+            emulatorOnly: true
+            platform: "sys:" + page.platform.id
+            label: page.platform.label
+            onClosed: page.platform = null
+        }
+        onLoaded: item.forceActiveFocus()
     }
     Loader {
         anchors.fill: parent

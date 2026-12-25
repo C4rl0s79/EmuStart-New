@@ -58,6 +58,8 @@ class AppState : public QObject {
     // Ekran „Zapisy” (6c-3): gameId, message (błąd), slot, slots [{states, at}], states i trash [{name,
     // number, at, picture, free}], versions [{kind, id, at, device}]; pusta = wczytywanie.
     Q_PROPERTY(QVariantMap saves READ saves WRITE setSaves NOTIFY savesChanged)
+    Q_PROPERTY(QVariantMap systemEmulators READ systemEmulators WRITE setSystemEmulators NOTIFY
+                   systemEmulatorsChanged)
     Q_PROPERTY(QVariantMap emuSettings READ emuSettings WRITE setEmuSettings NOTIFY emuSettingsChanged)
     Q_PROPERTY(bool jobActive READ jobActive NOTIFY jobChanged)
     Q_PROPERTY(bool jobBackground READ jobBackground NOTIFY jobChanged)
@@ -157,6 +159,8 @@ public:
     void setSaveConflict(const QVariantMap& conflict);
     [[nodiscard]] QVariantMap saves() const { return saves_; }
     [[nodiscard]] QVariantMap emuSettings() const { return emu_settings_; }
+    [[nodiscard]] QVariantMap systemEmulators() const { return system_emulators_; }
+    void setSystemEmulators(const QVariantMap& list);
     void setEmuSettings(const QVariantMap& settings);
     void setSaves(const QVariantMap& saves);
     [[nodiscard]] QString updatesSummary() const { return updates_summary_; }
@@ -215,7 +219,10 @@ public:
     Q_INVOKABLE static QString languageName(const QString& tag);
     Q_INVOKABLE void chooseVersion(const QString& gameId, const QString& key);
     // Emulator gry albo całego systemu: `key` z `game.emulators`; pusty = wybór serwera.
-    Q_INVOKABLE void chooseEmulator(const QString& gameId, const QString& key, bool system);
+    Q_INVOKABLE void chooseEmulator(const QString& gameId, const QString& key);
+    Q_INVOKABLE void openSystemEmulators();
+    Q_INVOKABLE void chooseSystemEmulator(const QString& system, const QString& key);
+    Q_INVOKABLE void hideSystem(const QString& key);
     // back / save / load / exit
     Q_INVOKABLE void chooseGameMenu(const QString& key);
     Q_INVOKABLE void repair(const QString& gameId);
@@ -257,6 +264,7 @@ signals:
     void saveConflictChanged();
     void savesChanged();
     void emuSettingsChanged();
+    void systemEmulatorsChanged();
     void jobChanged();
     void settingsChanged();
     void padsChanged();
@@ -314,6 +322,7 @@ private:
     QVariantMap save_conflict_;
     QVariantMap saves_;
     QVariantMap emu_settings_;
+    QVariantMap system_emulators_;
     QString game_menu_;
     bool job_active_ = false;
     QString job_title_;

@@ -713,11 +713,11 @@ std::expected<void, ServiceError> set_system_emulator_choice(
 std::expected<api::SystemEmulatorList, ServiceError> list_system_emulators(
     db::Database& db, std::optional<std::int64_t> user_id) {
     auto st = db.prepare(
-        "SELECT s.id, s.display, COALESCE(CASE WHEN ?1 IS NULL THEN "
+        "SELECT s.id, COALESCE(s.name, s.id), COALESCE(CASE WHEN ?1 IS NULL THEN "
         "(SELECT choice_key FROM system_choice WHERE system_id = s.id) ELSE "
         "(SELECT choice_key FROM user_system_choice WHERE user_id = ?1 AND system_id = s.id) END, '') "
         "FROM systems s WHERE EXISTS (SELECT 1 FROM games g WHERE g.system_id = s.id AND g.source = 'emu' "
-        "AND g.deleted = 0) ORDER BY s.display, s.id");
+        "AND g.deleted = 0) ORDER BY s.name, s.id");
     if (!st || (user_id && !st->bind_int(1, *user_id))) {
         return db_error("emulatory systemów");
     }

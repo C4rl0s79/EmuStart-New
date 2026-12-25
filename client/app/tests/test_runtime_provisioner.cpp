@@ -131,15 +131,22 @@ TEST_CASE("6b-11b: emulatory z serwera, gra z ROM-u z przygotowaniem na serwerze
     REQUIRE(v->runtime->options.size() == 2);
     const std::string mgba = "retroarch|mgba|nightly";
     CHECK(app::GameActions::emulator_key(v->runtime->options.back().choice) == mgba);
-    REQUIRE_OK(c.actions.choose_emulator(*v, mgba, true));
+    const auto list = c.provisioner.system_emulators();
+    REQUIRE_OK(list);
+    REQUIRE(list->items.size() == 1);
+    CHECK(list->items[0].system_id == "snes");
+    CHECK_FALSE(list->items[0].choice.has_value());
+    CHECK(list->items[0].options == v->runtime->options);
+    REQUIRE_OK(c.provisioner.choose_system_emulator("snes", v->runtime->options.back().choice));
+    CHECK(c.provisioner.system_emulators()->items.at(0).choice == v->runtime->options.back().choice);
     CHECK(core_now() == "core:mgba:nightly");
     CHECK(c.actions.view(key)->runtime->choice_source == es::api::RuntimeChoiceSource::system);
-    REQUIRE_OK(c.actions.choose_emulator(*v, "retroarch|snes9x|nightly", false));
+    REQUIRE_OK(c.actions.choose_emulator(*v, "retroarch|snes9x|nightly"));
     CHECK(core_now() == "core:snes9x:nightly");
     CHECK(c.actions.view(key)->runtime->choice_source == es::api::RuntimeChoiceSource::game);
-    CHECK(c.actions.choose_emulator(*v, "obcy||stable", false).error().code == app::ClientErrc::protocol);
-    REQUIRE_OK(c.actions.choose_emulator(*v, "", false));
-    REQUIRE_OK(c.actions.choose_emulator(*v, "", true));
+    CHECK(c.actions.choose_emulator(*v, "obcy||stable").error().code == app::ClientErrc::protocol);
+    REQUIRE_OK(c.actions.choose_emulator(*v, ""));
+    REQUIRE_OK(c.provisioner.choose_system_emulator("snes", std::nullopt));
     CHECK(c.actions.view(key)->runtime->choice_source == es::api::RuntimeChoiceSource::default_);
 
     v = c.actions.view(key);

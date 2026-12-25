@@ -48,6 +48,7 @@ public:
     // Emulator wybrany na koncie dla gry albo całego systemu; nullopt = wybór serwera.
     [[nodiscard]] ClientResult<void> choose_game_emulator(const std::string& game_id,
                                                           const std::optional<api::EmulatorChoice>& choice);
+    [[nodiscard]] ClientResult<api::SystemEmulatorList> system_emulators();
     [[nodiscard]] ClientResult<void> choose_system_emulator(const std::string& system_id,
                                                             const std::optional<api::EmulatorChoice>& choice);
     // Brakujące pakiety zestawu, na końcu ROM (serwer może go najpierw przygotować), potem zapis zestawu.

@@ -2183,16 +2183,66 @@ void ClientCore::chooseVersion(const QString& gameId, const QString& key) {
     openGame(gameId);
 }
 
-void ClientCore::chooseEmulator(const QString& gameId, const QString& key, bool system) {
+void ClientCore::chooseEmulator(const QString& gameId, const QString& key) {
     const auto v = view(gameId);
     if (!v) {
         return;
     }
-    if (auto r = actions_->choose_emulator(*v, key.toStdString(), system); !r) {
+    if (auto r = actions_->choose_emulator(*v, key.toStdString()); !r) {
         emit jobFinished(false, describe(r.error()));
         return;
     }
     openGame(gameId);
+}
+
+void ClientCore::openSystemEmulators() {
+    system_emulators_ = {};
+    const auto list = provisioner_ && online_
+                          ? provisioner_->system_emulators()
+                          : app::ClientResult<es::api::SystemEmulatorList>(std::unexpected(
+                                app::ClientError{app::ClientErrc::network, "brak połączenia z serwerem"}));
+    QVariantMap m;
+    QVariantList items;
+    if (!list) {
+        m[QStringLiteral("message")] = describe(list.error());
+    } else {
+        system_emulators_ = *list;
+        for (const auto& s : list->items) {
+            QVariantList options;
+            for (const auto& o : s.options) {
+                options.append(
+                    QVariantMap{{QStringLiteral("key"), qs(app::GameActions::emulator_key(o.choice))},
+                                {QStringLiteral("label"), qs(o.display)},
+                                {QStringLiteral("standard"), o.is_default}});
+            }
+            items.append(QVariantMap{{QStringLiteral("id"), qs(s.system_id)},
+                                     {QStringLiteral("label"), qs(s.title)},
+                                     {QStringLiteral("choice"),
+                                      s.choice ? qs(app::GameActions::emulator_key(*s.choice)) : QString()},
+                                     {QStringLiteral("options"), options}});
+        }
+    }
+    m[QStringLiteral("items")] = items;
+    emit systemEmulatorsLoaded(m);
+}
+
+void ClientCore::chooseSystemEmulator(const QString& system, const QString& key) {
+    const auto id = utf8(system);
+    const auto wanted = utf8(key);
+    std::optional<es::api::EmulatorChoice> choice;
+    for (const auto& s : system_emulators_.items) {
+        for (const auto& o : s.options) {
+            if (s.system_id == id && app::GameActions::emulator_key(o.choice) == wanted) {
+                choice = o.choice;
+            }
+        }
+    }
+    if (!provisioner_ || (!wanted.empty() && !choice)) {
+        emit jobFinished(false, QStringLiteral("Tego emulatora nie ma już na liście serwera."));
+    } else if (const auto r = provisioner_->choose_system_emulator(id, choice); !r) {
+        emit jobFinished(false, describe(r.error()));
+    }
+    openSystemEmulators();
 }
 
 void ClientCore::installExtras(const QString& gameId, const QStringList& skipped) {

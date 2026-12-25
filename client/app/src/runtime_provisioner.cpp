@@ -195,6 +195,21 @@ ClientResult<void> RuntimeProvisioner::choose_game_emulator(
                       api::to_json(api::EmulatorChoiceRequest{choice}), "wybór emulatora");
 }
 
+ClientResult<api::SystemEmulatorList> RuntimeProvisioner::system_emulators() {
+    auto res = get(*session_, "/api/v1/me/systems/emulators");
+    if (!res) {
+        return std::unexpected(std::move(res.error()));
+    }
+    if (res->result_int() != 200) {
+        return refused(*res, "emulatory platform");
+    }
+    auto list = api::parse_system_emulator_list(res->body());
+    if (!list) {
+        return fail(ClientErrc::protocol, "emulatory platform: odpowiedź spoza kontraktu");
+    }
+    return std::move(*list);
+}
+
 ClientResult<void> RuntimeProvisioner::choose_system_emulator(
     const std::string& system_id, const std::optional<api::EmulatorChoice>& choice) {
     return put_choice("/api/v1/me/systems/" + system_id + "/emulator",

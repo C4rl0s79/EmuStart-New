@@ -119,9 +119,9 @@ public:
                                                     std::optional<std::int64_t> variant) {
         return provisioner_->choose_variant(game_id, variant);
     }
-    // Emulator dla gry albo całego jej systemu; `key` z `emulator_key`, pusty = wybór serwera.
-    [[nodiscard]] ClientResult<void> choose_emulator(const GameView& game, const std::string& key,
-                                                     bool system);
+    // Emulator tylko dla tej gry (platforma: `RuntimeProvisioner`, 8-31); `key` z `emulator_key`, pusty =
+    // wybór serwera.
+    [[nodiscard]] ClientResult<void> choose_emulator(const GameView& game, const std::string& key);
     [[nodiscard]] static std::string emulator_key(const api::EmulatorChoice& choice);
     [[nodiscard]] ClientResult<void> choose_task(const GameView& game, const std::string& key);
     // Zadanie główne (lub wybrany wariant z bazy); czeka na koniec gry, potem wysyła sesje. Gra z ROM-u:

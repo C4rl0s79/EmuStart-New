@@ -113,6 +113,13 @@ TEST_CASE(
     CHECK_FALSE(has("dolphin", ""));  // brak gier GameCube/Wii
     CHECK_FALSE(has("mame", ""));
     CHECK_FALSE(has("", "capsimg"));  // bez Amigi
+    // Wybrany w panelu pobiera się obok domyślnego z katalogu (8-31).
+    REQUIRE(db->execute("INSERT INTO system_defaults(system_id, choice_key, priority) "
+                        "VALUES('nes', 'emu:dolphin', 99)")
+                .has_value());
+    CHECK(needed_items(*db, *emus).value().size() == items.size());
+    REQUIRE(db->execute("INSERT INTO system_choice VALUES('nes', 'emu:dolphin')").has_value());
+    CHECK(needed_items(*db, *emus).value().size() == items.size() + 1);
     REQUIRE(db->execute("INSERT INTO rom_variants(id, game_id, system_id, name) VALUES (4, 1, 'amiga', 'D')")
                 .has_value());
     const auto amiga = needed_items(*db, *emus).value();

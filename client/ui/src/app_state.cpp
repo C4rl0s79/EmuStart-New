@@ -391,6 +391,7 @@ void AppState::startCore(const std::filesystem::path& root, const QString& mode)
     connect(core_, &ClientCore::saveConflict, this, &AppState::setSaveConflict);
     connect(core_, &ClientCore::savesLoaded, this, &AppState::setSaves);
     connect(core_, &ClientCore::emuSettingsLoaded, this, &AppState::setEmuSettings);
+    connect(core_, &ClientCore::systemEmulatorsLoaded, this, &AppState::setSystemEmulators);
     connect(core_, &ClientCore::playEnded, this, &AppState::playEnded);
     connect(core_, &ClientCore::jobProgress, this, &AppState::setJobProgress);
     connect(core_, &ClientCore::jobFinished, this, &AppState::setJobFinished);
@@ -589,8 +590,28 @@ void AppState::chooseVersion(const QString& gameId, const QString& key) {
     post([c = core_, gameId, key] { c->chooseVersion(gameId, key); });
 }
 
-void AppState::chooseEmulator(const QString& gameId, const QString& key, bool system) {
-    post([c = core_, gameId, key, system] { c->chooseEmulator(gameId, key, system); });
+void AppState::chooseEmulator(const QString& gameId, const QString& key) {
+    post([c = core_, gameId, key] { c->chooseEmulator(gameId, key); });
+}
+
+void AppState::openSystemEmulators() {
+    post([c = core_] { c->openSystemEmulators(); });
+}
+
+void AppState::chooseSystemEmulator(const QString& system, const QString& key) {
+    post([c = core_, system, key] { c->chooseSystemEmulator(system, key); });
+}
+
+void AppState::setSystemEmulators(const QVariantMap& list) {
+    system_emulators_ = list;
+    emit systemEmulatorsChanged();
+}
+
+void AppState::hideSystem(const QString& key) {
+    QStringList hidden = settings_[QStringLiteral("hidden")].toString().split(u',', Qt::SkipEmptyParts);
+    if (!hidden.contains(key)) {
+        setSetting(QStringLiteral("library.hidden"), (hidden << key).join(u','));
+    }
 }
 
 void AppState::setGameMenu(const QString& menu) {
