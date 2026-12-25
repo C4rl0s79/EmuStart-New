@@ -117,6 +117,13 @@ std::vector<HWND> windows_of(const ProcessIds& pids) {
     return out;
 }
 
+// Bez okien, które nie przyjmują fokusu (pasek i panel Decka).
+std::vector<HWND> focusable_windows(const ProcessIds& pids) {
+    auto out = windows_of(pids);
+    std::erase_if(out, [](HWND w) { return (GetWindowLongPtrW(w, GWL_EXSTYLE) & WS_EX_NOACTIVATE) != 0; });
+    return out;
+}
+
 }  // namespace
 
 std::uint16_t xinput_buttons() {
@@ -145,7 +152,12 @@ bool has_foreground(const ProcessIds& pids) {
 }
 
 void bring_to_front(const ProcessIds& pids) {
-    const auto windows = windows_of(pids);
+    // Okno programu schowane przez Deck pokazuje dopiero wątek okna.
+    auto windows = focusable_windows(pids);
+    for (int i = 0; windows.empty() && i < 50; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        windows = focusable_windows(pids);
+    }
     if (windows.empty()) {
         return;
     }

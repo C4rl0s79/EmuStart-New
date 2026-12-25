@@ -377,6 +377,8 @@ void ClientCore::publishSettings() {
     m.insert(QStringLiteral("animations"), get("look.animations", "1"));
     m.insert(QStringLiteral("seriesDesktop"), get("look.series_desktop", "picture"));
     m.insert(QStringLiteral("seriesTv"), get("look.series_tv", "picture"));
+    m.insert(QStringLiteral("deck"), get("deck.enabled", "0"));
+    m.insert(QStringLiteral("deckLayout"), get("deck.layout", ""));
     m.insert(QStringLiteral("artSize"), get("look.art_size", "1"));
     m.insert(QStringLiteral("show"), get("library.show", "all"));
     m.insert(QStringLiteral("hidden"), get("library.hidden", ""));
@@ -579,7 +581,7 @@ void ClientCore::rememberArt(const app::ArtSync::Matches& changed) {
 }
 
 void ClientCore::setSetting(const QString& key, const QString& value) {
-    static const std::array<std::pair<const char*, std::array<const char*, 3>>, 10> kAllowed{{
+    static const std::array<std::pair<const char*, std::array<const char*, 3>>, 11> kAllowed{{
         {"profile", {"desktop", "tv", "desktop"}},
         {"updates.check_interval", {"daily", "weekly", "daily"}},
         {"updates.apply_policy", {"ask", "auto", "ask"}},
@@ -592,6 +594,7 @@ void ClientCore::setSetting(const QString& key, const QString& value) {
         {"library.show", {"all", "installed", "missing"}},
         {"library.sort", {"title", "new", "old"}},
         {"achievements.hardcore", {"0", "1", "0"}},
+        {"deck.enabled", {"0", "1", "0"}},
     }};
     const std::string k = utf8(key);
     if (k == kLanguagesKey || k == kRegionsKey) {
@@ -615,7 +618,7 @@ void ClientCore::setSetting(const QString& key, const QString& value) {
     const bool ok =
         folder || k == "library.hidden" || k == "library.hide" ||
         (k == "look.art_size" && v.size() <= 8 && value.toDouble() >= 0.7 && value.toDouble() <= 2.2) ||
-        (k == "pads.order" && v.size() <= 64U * 1024U) ||
+        ((k == "pads.order" || k == "deck.layout") && v.size() <= 64U * 1024U) ||
         (k == "library.hidden_series" && v.size() <= 1024U * 1024U) ||
         std::ranges::any_of(kAllowed, [&](const auto& e) {
             return k == e.first && std::ranges::find(e.second, v) != e.second.end();
@@ -1914,12 +1917,14 @@ void ClientCore::play(const QString& gameId, const QString& saves, const QString
                         : saves == QStringLiteral("remote") ? app::SaveChoice::remote
                                                             : app::SaveChoice::ask;
     std::optional<app::SaveConflict> conflict;
+    bool ok = false;
     runJob(QStringLiteral("Gra uruchomiona"), gameId,
-           [this, choice, &conflict, &state](const app::GameView& v, const app::InstallOptions& o) {
+           [this, choice, &conflict, &state, &ok](const app::GameView& v, const app::InstallOptions& o) {
                auto r = actions_->play(v, o, choice, utf8(state));
                if (r) {
                    conflict = std::move(r->save_conflict);
                }
+               ok = r.has_value();
                return r ? app::ClientResult<void>{} : app::ClientResult<void>(std::unexpected(r.error()));
            });
     if (conflict) {
@@ -1929,6 +1934,7 @@ void ClientCore::play(const QString& gameId, const QString& saves, const QString
                            {QStringLiteral("serverAt"), static_cast<double>(conflict->server_at)},
                            {QStringLiteral("device"), QString::fromUtf8(conflict->device.c_str())}});
     }
+    emit playEnded(gameId, ok);
 }
 
 // Miniatura mogła przyjść z innego urządzenia, więc dekoduje ją es-imgdec, a okno dostaje jego wynik.

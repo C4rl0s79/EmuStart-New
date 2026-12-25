@@ -5,6 +5,43 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-14 — Deck na pulpicie
+
+Koncepcja przyjęta przez użytkownika 2026-12-25: pasek zakładek na pulpicie z zainstalowanymi grami, zachowanie jak
+w PyLinksDeck, dane i uruchamianie wprost z klienta EmuStart. Ta część daje wersję do wypróbowania (kroki 1–3).
+
+1. Deck jest częścią programu klienta i ma dwa osobne okna: pasek u góry pulpitu i panel z grami pod nim. Leżą nad tapetą,
+   pod oknami innych programów, bez zabierania fokusu, poza Alt+Tab. Co 3 sekundy i po restarcie Explorera program
+   sprawdza, czy pulpit ich nie zasłonił.
+2. Zakładki powstają same: kolekcje, potem platformy, tylko z zainstalowanymi grami (także przy połączeniu z serwerem).
+   Najechanie otwiera panel, wyjazd myszy go zwija; kółko na pasku zmienia zakładkę, Ctrl+kółko w panelu liczbę kolumn,
+   przeciągnięcie dolnej krawędzi wysokość. Kolumny są pamiętane dla zakładki, wysokość dla ekranu.
+3. Podwójne kliknięcie uruchamia grę tak samo jak „Graj”: ten sam zapis, wersja i emulator. Pasek pokazuje, co się
+   dzieje, z postępem i czasem do końca. Główne okno pojawia się tylko przy pytaniu albo błędzie. Drugie podwójne
+   kliknięcie w trakcie nie uruchamia gry drugi raz.
+- Włącznik: Ustawienia → Deck, domyślnie wyłączony. Przy włączonym Decku zamknięcie głównego okna chowa je do ikony
+  przy zegarze; stamtąd można otworzyć program i ustawienia, wyłączyć Deck albo zamknąć całość.
+- W trybie TV Deck się nie pokazuje, bo tam program zajmuje cały ekran i ukrywa kursor.
+- Potem (kroki 4–5): okno „Grupy…”, menu i wygląd zakładek, wymiary paska, serie wybrane przez gracza, animacje, start
+  razem z Windows.
+
+Zakres systemowy: jeden model i jedno okno obsługują wszystkie platformy i kolekcje; start gry idzie przez wspólne
+`ClientCore::play`; zamykanie programu dostaje jedno miejsce, bo schowane okno nie może zatrzymać wyjścia ani aktualizacji.
+Serwer, API i widoki biblioteki zostają bez zmian.
+
+Poprzednie wersje (PyLinksDeck: `winshell.py`, `dock.py`, `panel.py`, `tiles.py`, `deck_app.py`, `profiles.py`, `launch_fx.py`,
+`launcher.py`, `autostart.py`, `single.py`, `spine.py`, `series_order.py`; Lumen: `deckWindow.ts`, `desktopLayer.ts`, `deck.ts`,
+`DeckApp.tsx`, `deckPlay.ts`):
+- dwa okna, warstwa nad pulpitem, wymiary, kółko, Ctrl+kółko, przeciąganie, efekt startu: przeniesione z PyLinksDeck;
+- kliknięcie otwartej zakładki zwija panel, ochrona przed podwójnym startem, okno tylko przy pytaniu, ikona przy zegarze:
+  przeniesione z Lumena;
+- jedno okno zmieniające rozmiar i kopia danych przesyłana między programami: pominięte, to było źródło błędów;
+- gry w trakcie pobierania w Decku: pominięte, użytkownik chce tylko zainstalowane;
+- foldery PyLinksWeb i pliki .lnk: pominięte, EmuStart ma własną listę gier;
+- grzbiet platformy na kaflu, ręczna kolejność w serii: pominięte teraz, osobny krok.
+
+U innych użytkowników: Deck jest wyłączony, dopóki ktoś go nie włączy; zakładki i wymiary wynikają z ich gier i ekranu.
+
 ### Plan: 8-13 — strona gry w układzie Lumena
 
 Zgłoszenie użytkownika 2026-12-25 ze zrzutem strony gry z Lumena: ten układ jest bardziej funkcjonalny, a logo, przyciski

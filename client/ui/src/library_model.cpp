@@ -125,6 +125,7 @@ QString decade_key(const api::LibraryItem& g) {
 constexpr QLatin1StringView kGroups{"grp:"};
 constexpr QLatin1StringView kSeriesKey{"grp:series"};
 constexpr QLatin1StringView kCollectionsKey{"grp:collections"};
+constexpr QLatin1StringView kCollection{"col:"};
 
 // Gatunek → ilustracja ogólna serii (`assets/brand/series/<nazwa>.jpg`); pusty = gatunek nic nie mówi.
 QLatin1StringView picture_kind(const QString& genre) {
@@ -234,6 +235,27 @@ int LibraryModel::groupCount(const QString& key) const {
     const auto tiles = topTiles(key);
     return static_cast<int>(
         std::ranges::count_if(tiles, [&](const auto& t) { return key != kSeriesKey || !seriesHidden(t); }));
+}
+
+std::vector<std::pair<QString, int>> LibraryModel::collectionSizes() const {
+    std::vector<std::pair<QString, int>> out;
+    for (const GroupTree::Tile& t : topTiles(kCollectionsKey)) {
+        out.emplace_back(qs(t.path.back()), static_cast<int>(t.games.size()));
+    }
+    return out;
+}
+
+void LibraryModel::showTab(const QString& key) {
+    const bool collection = key.startsWith(kCollection);
+    setFilter(collection ? QString(kCollectionsKey) : key);
+    const std::vector<GroupTree::Path> stack =
+        collection ? std::vector<GroupTree::Path>{{key.mid(kCollection.size()).toStdString()}}
+                   : std::vector<GroupTree::Path>{};
+    if (stack != stack_) {
+        stack_ = stack;
+        rebuild();
+        emit crumbsChanged();
+    }
 }
 
 QStringList LibraryModel::seriesNames() const {

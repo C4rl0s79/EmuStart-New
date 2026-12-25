@@ -29,6 +29,10 @@ class AppState : public QObject {
     QML_SINGLETON
     Q_PROPERTY(es::ui::LibraryModel* library READ library CONSTANT)
     Q_PROPERTY(es::ui::SourcesModel* sources READ sources CONSTANT)
+    // Deck (8-14): gry zainstalowane na tym komputerze w otwartej zakładce i zakładki: key, label, games,
+    // logo. Puste przy wyłączonym Decku.
+    Q_PROPERTY(es::ui::LibraryModel* deck READ deck CONSTANT)
+    Q_PROPERTY(QVariantList deckTabs READ deckTabs NOTIFY deckTabsChanged)
     Q_PROPERTY(es::ui::ArtBrowser* art READ art CONSTANT)
     Q_PROPERTY(es::ui::ArtMotion* motion READ motion CONSTANT)
     Q_PROPERTY(bool tv READ tv WRITE setTv NOTIFY tvChanged)
@@ -91,6 +95,10 @@ public:
 
     [[nodiscard]] LibraryModel* library() noexcept { return &library_; }
     [[nodiscard]] SourcesModel* sources() noexcept { return &sources_; }
+    [[nodiscard]] LibraryModel* deck() noexcept { return &deck_; }
+    [[nodiscard]] QVariantList deckTabs() const { return deck_tabs_; }
+    Q_INVOKABLE void showDeckTab(const QString& key) { deck_.showTab(key); }
+    Q_INVOKABLE void setInstalled(const QStringList& ids);
     [[nodiscard]] ArtBrowser* art() noexcept { return &art_; }
     [[nodiscard]] ArtMotion* motion() noexcept { return &motion_; }
     [[nodiscard]] bool tv() const noexcept { return tv_; }
@@ -218,6 +226,8 @@ signals:
     void padsChanged();
     void padKindChanged();
     void groupsChanged();
+    void deckTabsChanged();
+    void playEnded(const QString& gameId, bool ok);
     void updatesSummaryChanged();
     void newVersionChanged();
     void coreStarted();
@@ -234,11 +244,16 @@ private:
     void post(F&& f);
 
     void rebuildSources();
+    void rebuildDeck();
+    void rebuildDeckTabs();
     void traceUi();
     void updateMotion();  // animacje stoją w nieaktywnym oknie i w trakcie gry
 
     LibraryModel library_;
     SourcesModel sources_;
+    LibraryModel deck_;
+    QVariantList deck_tabs_;
+    QSet<QString> installed_;
     ArtBrowser art_;
     ArtMotion motion_;
     bool tv_ = false;

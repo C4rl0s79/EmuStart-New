@@ -1,0 +1,248 @@
+#include "es/ui/deck_desktop.hpp"
+
+#include "es/ui/deck_layer.hpp"
+
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+// po windows.h
+#include <QCursor>
+#include <QGuiApplication>
+#include <QScreen>
+#include <QWindow>
+#include <shellapi.h>
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <string_view>
+
+namespace es::ui {
+
+namespace {
+
+constexpr const wchar_t* kTrayClass = L"EmuStartDeckTray";
+constexpr UINT kTrayEvent = WM_APP + 1;
+
+UINT show_message() {
+    static const UINT id = RegisterWindowMessageW(L"EmuStartShow");
+    return id;
+}
+
+UINT taskbar_message() {
+    static const UINT id = RegisterWindowMessageW(L"TaskbarCreated");
+    return id;
+}
+
+bool on_windows() {  // testy działają bez okien systemu
+    return QGuiApplication::platformName() == QStringLiteral("windows");
+}
+
+std::vector<TopWindow> top_windows() {
+    constexpr std::size_t kMax = 20'000;  // kolejność zmienia się w trakcie; pętla nie może krążyć
+    std::vector<TopWindow> out;
+    for (HWND w = GetTopWindow(nullptr); w != nullptr && out.size() < kMax; w = GetWindow(w, GW_HWNDNEXT)) {
+        std::array<wchar_t, 32> name{};
+        const int n = GetClassNameW(w, name.data(), static_cast<int>(name.size()));
+        const std::wstring_view cls(name.data(), static_cast<std::size_t>(std::max(n, 0)));
+        out.push_back({reinterpret_cast<std::uintptr_t>(w), cls == L"Progman" || cls == L"WorkerW",
+                       IsWindowVisible(w) != 0});
+    }
+    return out;
+}
+
+void place(QWindow& window) {
+    const HWND own = reinterpret_cast<HWND>(window.winId());
+    const DeckPlace to = deck_place(top_windows(), window.winId());
+    if (to.kind == DeckPlace::Kind::top || to.kind == DeckPlace::Kind::below) {
+        const HWND after = to.kind == DeckPlace::Kind::top ? HWND_TOP : reinterpret_cast<HWND>(to.after);
+        SetWindowPos(own, after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+}
+
+}  // namespace
+
+bool show_running_client() {
+    const HWND tray = FindWindowW(kTrayClass, nullptr);
+    if (tray == nullptr) {
+        return false;
+    }
+    AllowSetForegroundWindow(ASFW_ANY);
+    return PostMessageW(tray, show_message(), 0, 0) != 0;
+}
+
+struct DeckDesktop::Tray {
+    explicit Tray(DeckDesktop& owner) : deck(owner) {
+        WNDCLASSW cls{};
+        cls.lpfnWndProc = &Tray::proc;
+        cls.hInstance = GetModuleHandleW(nullptr);
+        cls.lpszClassName = kTrayClass;
+        RegisterClassW(&cls);  // drugi raz w procesie: już jest
+        // Zwykłe ukryte okno: okna „tylko na komunikaty” nie dostają wiadomości o starcie Explorera.
+        window = CreateWindowExW(WS_EX_TOOLWINDOW, kTrayClass, L"EmuStart Deck", WS_POPUP, 0, 0, 0, 0,
+                                 nullptr, nullptr, cls.hInstance, this);
+        icon =
+            static_cast<HICON>(LoadImageW(cls.hInstance, L"IDI_ICON1", IMAGE_ICON,
+                                          GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0));
+        add();
+    }
+    ~Tray() {
+        NOTIFYICONDATAW data = base();
+        Shell_NotifyIconW(NIM_DELETE, &data);
+        DestroyWindow(window);
+        DestroyIcon(icon);
+    }
+    Tray(const Tray&) = delete;
+    Tray& operator=(const Tray&) = delete;
+    Tray(Tray&&) = delete;
+    Tray& operator=(Tray&&) = delete;
+
+    [[nodiscard]] NOTIFYICONDATAW base() const {
+        NOTIFYICONDATAW data{};
+        data.cbSize = sizeof(data);
+        data.hWnd = window;
+        data.uID = 1;
+        return data;
+    }
+    void add() const {
+        NOTIFYICONDATAW data = base();
+        data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+        data.uCallbackMessage = kTrayEvent;
+        data.hIcon = icon;
+        constexpr std::wstring_view tip = L"EmuStart";
+        std::ranges::copy(tip, data.szTip);
+        Shell_NotifyIconW(NIM_ADD, &data);
+    }
+    void menu() const {
+        enum : UINT { open = 1, settings, off, exit };
+        const HMENU m = CreatePopupMenu();
+        AppendMenuW(m, MF_STRING, open, L"Otwórz EmuStart");
+        AppendMenuW(m, MF_STRING, settings, L"Ustawienia");
+        AppendMenuW(m, MF_STRING, off, L"Wyłącz Deck");
+        AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(m, MF_STRING, exit, L"Zamknij EmuStart");
+        SetMenuDefaultItem(m, open, FALSE);
+        POINT at{};
+        GetCursorPos(&at);
+        SetForegroundWindow(window);  // inaczej menu nie zamyka się po kliknięciu obok
+        const BOOL chosen =
+            TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, at.x, at.y, 0, window, nullptr);
+        DestroyMenu(m);
+        // Kolejką: obsługa może usunąć ten obiekt, a jesteśmy w jego procedurze okna.
+        const auto later = [this](void (DeckDesktop::*signal)()) {
+            QMetaObject::invokeMethod(&deck, signal, Qt::QueuedConnection);
+        };
+        switch (chosen) {
+            case open:
+                return later(&DeckDesktop::openRequested);
+            case settings:
+                return later(&DeckDesktop::settingsRequested);
+            case off:
+                return later(&DeckDesktop::offRequested);
+            case exit:
+                return later(&DeckDesktop::exitRequested);
+            default:
+                return;
+        }
+    }
+
+    static LRESULT CALLBACK proc(HWND w, UINT message, WPARAM wp, LPARAM lp) {
+        if (message == WM_NCCREATE) {
+            const auto* made =
+                reinterpret_cast<const CREATESTRUCTW*>(lp);  // NOLINT(performance-no-int-to-ptr)
+            SetWindowLongPtrW(w, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(made->lpCreateParams));
+        }
+        // NOLINTNEXTLINE(performance-no-int-to-ptr)
+        const auto* tray = reinterpret_cast<const Tray*>(GetWindowLongPtrW(w, GWLP_USERDATA));
+        if (tray != nullptr) {
+            if (message == kTrayEvent && LOWORD(lp) == WM_LBUTTONUP) {
+                QMetaObject::invokeMethod(&tray->deck, &DeckDesktop::openRequested, Qt::QueuedConnection);
+                return 0;
+            }
+            if (message == kTrayEvent && LOWORD(lp) == WM_RBUTTONUP) {
+                tray->menu();
+                return 0;
+            }
+            if (message == show_message()) {
+                QMetaObject::invokeMethod(&tray->deck, &DeckDesktop::openRequested, Qt::QueuedConnection);
+                return 0;
+            }
+            if (message == taskbar_message()) {  // Explorer wstał od nowa: ikona i pulpit są nowe
+                tray->add();
+                tray->deck.guard(true);
+            }
+        }
+        return DefWindowProcW(w, message, wp, lp);
+    }
+
+    DeckDesktop& deck;
+    HWND window = nullptr;
+    HICON icon = nullptr;
+};
+
+DeckDesktop::DeckDesktop(QObject* parent) : QObject(parent) {
+    measure();
+    if (on_windows()) {
+        tray_ = std::make_unique<Tray>(*this);
+    }
+    timer_.setInterval(std::chrono::seconds(3));
+    connect(&timer_, &QTimer::timeout, this, [this] {
+        measure();
+        guard(false);
+    });
+    timer_.start();
+}
+
+DeckDesktop::~DeckDesktop() = default;
+
+void DeckDesktop::measure() {
+    const QScreen* s = QGuiApplication::primaryScreen();
+    if (s == nullptr) {
+        return;  // ekran odłączony; wróci przy następnym sprawdzeniu
+    }
+    const QString key = QStringLiteral("%1x%2@%3")
+                            .arg(s->geometry().width())
+                            .arg(s->geometry().height())
+                            .arg(s->devicePixelRatio());
+    if (s->availableGeometry() != area_ || s->geometry() != screen_ || key != screen_key_) {
+        area_ = s->availableGeometry();
+        screen_ = s->geometry();
+        screen_key_ = key;
+        emit areaChanged();
+    }
+}
+
+void DeckDesktop::guard(bool all) {
+    std::erase_if(pinned_, [](const auto& w) { return w.isNull(); });
+    if (!on_windows()) {
+        return;
+    }
+    const auto order = top_windows();
+    for (const auto& w : pinned_) {
+        if (w->isVisible() && (all || under_desktop(order, w->winId()))) {
+            place(*w);
+        }
+    }
+}
+
+void DeckDesktop::pin(QObject* window) {
+    auto* w = qobject_cast<QWindow*>(window);
+    if (w == nullptr) {
+        return;
+    }
+    if (std::ranges::find(pinned_, w) == pinned_.end()) {
+        pinned_.emplace_back(w);
+    }
+    if (on_windows()) {
+        place(*w);
+    }
+}
+
+bool DeckDesktop::hovered(QObject* window, int margin) const {
+    const auto* w = qobject_cast<const QWindow*>(window);
+    return w != nullptr && w->isVisible() &&
+           w->geometry().adjusted(-margin, -margin, margin, margin).contains(QCursor::pos());
+}
+
+}  // namespace es::ui

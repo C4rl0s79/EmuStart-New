@@ -1,0 +1,209 @@
+import QtQuick
+import QtQuick.Window
+import QtTest
+import EmuStart
+
+// Deck (8-14): zakładki tylko z zainstalowanych gier, panel, kolumny, start gry i chowanie głównego okna.
+// Dane: tst_main.cpp (gog:1–30 GOG, 43–62 SNES, 63–70 PSX).
+TestCase {
+    id: tc
+    name: "Deck"
+    when: windowShown
+    width: 400
+    height: 300
+
+    property var deck: null
+    property var win: null
+
+    function init() {
+        AppState.tv = false
+        AppState.setSetting("library.hidden", "")
+        AppState.setSetting("library.hide", "")
+        AppState.setSetting("library.sort", "title")
+        AppState.setSetting("deck.layout", "")
+        AppState.setSetting("deck.enabled", "1")
+        var ids = ["gog:1", "gog:2"]
+        for (var i = 43; i <= 62; ++i) ids.push("gog:" + i)
+        AppState.setInstalled(ids)
+    }
+    function cleanup() {
+        if (deck) deck.destroy()
+        if (win) win.destroy()
+        deck = win = null
+        AppState.saveConflict = ({})
+        AppState.setInstalled([])
+        AppState.setSetting("deck.enabled", "0")
+        AppState.setSetting("deck.layout", "")
+        Samples.showGroups(false)
+        AppState.setJobFinished(true, "")
+        wait(0)
+    }
+    function make() {
+        var c = Qt.createComponent("EmuStart", "Deck")
+        compare(c.status, Component.Ready, c.errorString())
+        deck = c.createObject(tc)
+        deck.area = Qt.rect(0, 0, 1000, 800)
+        deck.hold = true  // kursor testu nie leży nad paskiem
+    }
+    function window(name) {
+        for (var i = 0; i < deck.data.length; ++i)
+            if (deck.data[i].objectName === name) return deck.data[i]
+        return null
+    }
+    function keys() { return deck.tabs.map(function (t) { return t.key + "=" + t.games }).join(" ") }
+
+    function test_tabs_only_installed() {
+        make()
+        compare(keys(), "sys:snes=20 src:gog=2")
+        compare(AppState.deck.count, 20)
+        AppState.setInstalled(["gog:63"])
+        compare(keys(), "sys:psx=1")
+        compare(AppState.deck.count, 1)
+        AppState.setSetting("library.hidden", "sys:psx")
+        compare(keys(), "")
+        tryVerify(function () { return findChild(window("deckStrip").contentItem, "deckStatus").visible })
+        deck.show()
+        verify(!deck.open)
+        AppState.setSetting("deck.enabled", "0")
+        compare(AppState.deck.count, 0)
+    }
+
+    function test_collection_tabs() {
+        Samples.showGroups(true)
+        var ids = []
+        for (var i = 1; i <= 70; ++i) ids.push("gog:" + i)
+        AppState.setInstalled(ids)
+        make()
+        var first = deck.tabs[0]
+        verify(first.key.indexOf("col:") === 0, first.key)
+        compare(AppState.deck.count, first.games)
+        verify(first.games < 70)
+        deck.press("sys:snes")
+        compare(AppState.deck.count, 20)
+        deck.press(first.key)
+        compare(AppState.deck.count, first.games)
+    }
+
+    function test_open_and_tabs() {
+        make()
+        var strip = window("deckStrip"), panel = window("deckPanel")
+        verify(strip.visible)
+        compare(strip.width, 860)
+        compare(strip.x, 70)
+        verify(!panel.visible)
+        deck.show()
+        tryCompare(panel, "shown", 1)
+        compare(panel.width, 940)
+        compare(panel.y, 54)
+        verify(panel.height <= 640 && panel.y + panel.height <= 792, panel.height)
+        deck.step(1)
+        compare(deck.key, "src:gog")
+        deck.step(1)
+        compare(deck.key, "sys:snes")
+        deck.press("sys:snes")  // otwarta zakładka: panel się zwija
+        verify(deck.dismissed)
+        tryCompare(panel, "visible", false)
+        deck.press("src:gog")
+        verify(deck.open)
+        deck.hold = false       // kursor poza paskiem: zwija się sam
+        tryCompare(deck, "open", false, 3000)
+    }
+
+    function test_mouse_on_tab() {
+        make()
+        var strip = window("deckStrip")
+        var tab = null
+        tryVerify(function () { tab = findChild(strip.contentItem, "deckTab_src:gog"); return tab !== null && tab.width > 0 })
+        mousePress(tab)
+        compare(deck.key, "src:gog")
+        verify(deck.open)
+        mouseRelease(tab)
+        mouseWheel(tab, 10, 10, 0, -120)
+        compare(deck.key, "sys:snes")
+    }
+
+    function test_columns_and_height_are_kept() {
+        make()
+        var panel = window("deckPanel")
+        deck.show()
+        tryCompare(panel, "shown", 1)
+        compare(deck.columns, 8)
+        var games = findChild(panel.contentItem, "deckGames")
+        mouseWheel(games, 50, 50, 0, 120, Qt.NoButton, Qt.ControlModifier)
+        compare(deck.columns, 7)
+        fuzzyCompare(panel.tileWidth * 7 + 8 * 6, games.width, 0.01)
+        deck.step(1)
+        compare(deck.columns, 8)  // każda zakładka ma swoje
+        deck.step(-1)
+        deck.change("screens", deck.screenKey, "height", 0.5)
+        compare(deck.panelMax, 400)
+        tryVerify(function () { return AppState.settings.deckLayout !== "" }, 2000)
+        deck.destroy()
+        wait(0)
+        make()
+        compare(deck.columns, 7)
+        compare(deck.heightShare, 0.5)
+        AppState.setSetting("deck.layout", "{\"tabs\":[1],\"screens\":{\"x\":null},\"active\":7}")  // uszkodzony wpis
+        compare(deck.columns, 8)
+        compare(deck.key, "sys:snes")
+    }
+
+    function test_play() {
+        make()
+        var panel = window("deckPanel")
+        var asked = []
+        deck.mainRequested.connect(function (game) { asked.push(game ? game.gameId : "") })
+        deck.show()
+        tryCompare(panel, "shown", 1)
+        var id = AppState.deck.get(0).gameId
+        var tile = findChild(panel.contentItem, "deckGame_" + id)
+        verify(tile !== null)
+        if (Samples.shotDir() !== "") {
+            wait(300)
+            grabImage(panel.contentItem).save(Samples.shotDir() + "/deck_panel.png")
+            grabImage(window("deckStrip").contentItem).save(Samples.shotDir() + "/deck_pasek.png")
+        }
+        mouseDoubleClickSequence(tile, tile.width / 2, 40)
+        compare(deck.starting.gameId, id)
+        verify(!deck.open)
+        var status = findChild(window("deckStrip").contentItem, "deckStatusText")
+        verify(status.text.indexOf(deck.starting.title) > 0, status.text)
+        deck.play(AppState.deck.get(1), null)  // drugi start w trakcie: nic
+        compare(deck.starting.gameId, id)
+        AppState.playEnded("gog:2", false)     // cudza gra
+        compare(deck.starting.gameId, id)
+        AppState.playEnded(id, true)
+        compare(deck.starting, null)
+        compare(asked.length, 0)
+
+        deck.play(AppState.deck.get(0), null)
+        AppState.saveConflict = ({gameId: id, localAt: 1, serverAt: 2})
+        AppState.playEnded(id, true)
+        compare(asked.join("|"), "")  // samo okno z pytaniem
+        compare(asked.length, 1)
+        AppState.saveConflict = ({})
+
+        deck.play(AppState.deck.get(0), null)
+        AppState.playEnded(id, false)
+        compare(asked[1], id)
+
+        AppState.setJobProgress("Instalacja", 1, 2, "bytes")
+        deck.play(AppState.deck.get(0), null)
+        compare(deck.starting, null)
+        verify(deck.note.indexOf("Instalacja") > 0, deck.note)
+    }
+
+    function test_main_window_hides() {
+        var c = Qt.createComponent("EmuStart", "Main")
+        win = c.createObject(null)
+        tryCompare(win, "visible", true)
+        win.close()
+        tryCompare(win, "visible", false)
+        AppState.setGameMenu("menu")   // Home w grze: okno na czas menu
+        compare(win.visible, true)
+        AppState.setGameMenu("")
+        compare(win.visible, false)
+        AppState.setSetting("deck.enabled", "0")
+        compare(win.visible, true)
+    }
+}

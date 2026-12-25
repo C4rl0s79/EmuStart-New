@@ -1,6 +1,7 @@
 #include "es/common/diag.hpp"
 #include "es/common/version.hpp"
 #include "es/ui/app_state.hpp"
+#include "es/ui/deck_desktop.hpp"
 #include "es/ui/gamepad_input.hpp"
 #include "es/ui/image_provider.hpp"
 #include "es/update/self_update.hpp"
@@ -49,6 +50,7 @@ int main(int argc, char* argv[]) {
     }
 
     QGuiApplication app(argc, argv);
+    QGuiApplication::setQuitOnLastWindowClosed(false);  // decyduje Main.qml: przy Decku okno się chowa
     QGuiApplication::setApplicationName(QStringLiteral("EmuStart"));
     QGuiApplication::setApplicationVersion(
         QString::fromUtf8(es::common::kVersion.data(), static_cast<qsizetype>(es::common::kVersion.size())));
@@ -72,6 +74,9 @@ int main(int argc, char* argv[]) {
         }
     }
     if (busy) {
+        if (es::ui::show_running_client()) {
+            return 0;
+        }
         if (HWND window = FindWindowW(nullptr, L"EmuStart"); window != nullptr) {
             ShowWindow(window, IsIconic(window) != 0 ? SW_RESTORE : SW_SHOW);
             SetForegroundWindow(window);
