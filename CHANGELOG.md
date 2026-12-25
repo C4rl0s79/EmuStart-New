@@ -5,6 +5,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-29 — dokumenty wewnętrzne poza repozytorium (zlecone 2026-12-25)
+
+- Katalog `docs/security` znika z repozytorium i trafia do `.gitignore`; dokumenty są przechowywane lokalnie. README traci odnośnik.
+- Bez zmian: kod, testy i działanie programu. Numery wymagań w komentarzach zostają.
+- Zakres systemowy: jedyny katalog z takimi dokumentami; pozostałe odwołania to nazwy w komentarzach, nie odnośniki do plików.
+- Poprzednie wersje (EmustartNXT, `README.md`): krótki dział dla użytkownika o jego danych pominięty, bo to nie dokument wewnętrzny;
+  opis w nagłówku `secure.py` pominięty, bo to komentarz do kodu. Dokumentów wewnętrznych tam nie było: brak odpowiednika.
+- U innych użytkowników: nic się nie zmienia.
+
 ### Plan: 6d-4 — wzmocnienie PIN-u gracza (zlecone 2026-12-25)
 
 - Wzmocnienie ochrony PIN-u; szczegóły celowo poza repozytorium. Usunięcie PIN-u wymaga podania obecnego.
