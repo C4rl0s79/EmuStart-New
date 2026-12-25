@@ -80,7 +80,7 @@ Kolor nigdy nie jest jedynym nośnikiem informacji (stan zadania ma też ikonę 
 - Bungee i Press Start 2P tylko wersalikami i krótko (do kilku słów). Press Start 2P nigdy w akapitach.
 - Na ekranie jest jeden przycisk w Bungee: główna akcja. Pozostałe są na Sośnie, pogrubionym krojem systemowym.
 - Tryb TV przy 1080p: tekst 18 px, podpowiedzi pada 16 px; skala z mniejszej z wartości: szerokość / 1920, wysokość / 1080.
-- Opcje i rzadsze czynności to wiersze list (ustawienia z działami, „Więcej…”), nie kolejne przyciski.
+- Opcje i rzadsze czynności to wiersze list (ustawienia z działami, „Więcej…”), nie kolejne przyciski. Wyjątek: strona gry, gdzie wszystkie czynności są przyciskami w zawijanym rzędzie (8-13).
 - Bahnschrift i inne czcionki Windows nie są dystrybuowane z programem.
 
 ## 4. Logo

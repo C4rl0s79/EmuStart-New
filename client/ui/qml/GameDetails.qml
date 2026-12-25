@@ -1,8 +1,8 @@
 import QtQuick
 
-// Szczegóły gry: tło, okładka, tytuł, opis z serwera i jedna główna akcja zależna od stanu pakietu (GRAJ, ZAINSTALUJ,
-// PRZYŁĄCZ, WZNÓW, w trakcie zadania ANULUJ). Reszta czynności jest pod „WIĘCEJ…” (`MoreMenu`, na padzie też X), B
-// wraca. Wybór (języki, DLC, extras) i to, co usunąć, w osobnych oknach (`OptionsDialog`).
+// Strona gry (8-13): logo, główna akcja zależna od stanu pakietu (GRAJ, ZAINSTALUJ, PRZYŁĄCZ, WZNÓW, w trakcie zadania
+// ANULUJ), pod nią wszystkie czynności i opis, z prawej ramka ze szczegółami. X = ulubione, B wraca. Wybór (języki, DLC,
+// extras) i to, co usunąć, w osobnych oknach (`OptionsDialog`).
 FocusScope {
     id: page
 
@@ -24,7 +24,6 @@ FocusScope {
     signal cancel()
     signal chooseArt(string kind, bool animated, string ref)
     property bool artOpen: false
-    property bool moreOpen: false
     property string grouping: ""  // collections / series
     property bool savesOpen: false
     property string picking: ""  // version / emulator / systemEmulator
@@ -49,7 +48,7 @@ FocusScope {
     property bool askTranslation: false
     property string awaited: ""
     onViewChanged: {
-        dialogKind = ""; moreOpen = false; picking = ""; askTranslation = false
+        dialogKind = ""; picking = ""; askTranslation = false
         var start = awaited !== "" && loaded && view.versionChoice === awaited
         awaited = ""
         if (start) Qt.callLater(page.runMain)
@@ -172,44 +171,40 @@ FocusScope {
                                          : pkgState === "installing" ? "resume"
                                          : view.found ? "adopt"  // pliki gry są na dysku (6b-18)
                                          : "install"
-    // Przyciski na ekranie; powrót jako przycisk tylko tam, gdzie nie ma pada z B.
-    readonly property var actions: (mainAction !== "" ? [mainAction] : []).concat(["more"], AppState.tv ? [] : ["close"])
-    readonly property var moreItems: {
+    // Główny rząd; powrót jako przycisk tylko tam, gdzie nie ma pada z B.
+    readonly property var actions: (mainAction !== "" ? [mainAction] : []).concat(AppState.tv ? [] : ["close"])
+    readonly property var options: {
         var out = []
-        function add(group, key, label, value, opens) { out.push({group: group, key: key, label: label, value: value || "", opens: opens === true}) }
+        function add(key, label) { out.push({key: key, label: label}) }
         var idle = !jobActive && hasPackage
         var installed = pkgState === "installed"
-        if (idle && installed && view.package.indexOf("gog:") === 0)
-            add("Gra", "repair", "Sprawdź i napraw pliki")
-        if (idle && installed && launchTasks.length > 1) {
-            var task = launchTasks.find(function (t) { return t.key === selectedTask }) || launchTasks[0]
-            add("Gra", "variant", "Wariant uruchomienia", task.label, true)
-        }
+        add("collections", "Kolekcje")
+        add("series", "Seria")
+        add("art", "Grafiki")
         if (!jobActive && versions.length > 1)
-            add("Gra", "version", "Wersja gry", view.version || "", true)
-        if (!jobActive && view.emulated === true)
-            add("Gra", "saves", "Zapisy", "", true)
+            add("version", "Wersja")
+        if (idle && installed && launchTasks.length > 1)
+            add("variant", "Wariant")
         if (!jobActive && view.emulated === true) {
-            add("Gra", "emulator", "Emulator tej gry", view.emulatorSource === "game" ? view.emulator || "" : "Automatycznie", true)
-            add("Gra", "systemEmulator", "Emulator całego systemu", view.emulatorSource === "game" ? "" : view.emulator || "", true)
+            add("saves", "Zapisy")
+            add("emulator", "Emulator")
+            add("systemEmulator", "Emulator systemu")
         }
         if (idle && installed && dlcs.length > 0)
-            add("Gra", "dlc", "DLC", dlcDefault().length + " z " + dlcs.length, true)
+            add("dlc", "DLC " + dlcDefault().length + "/" + dlcs.length)
         if (idle && pkgState !== "installing" && extrasFiles.length > 0 && extras !== "")
-            add("Gra", "extras", "Extras", (extras === "installed" ? extrasDefault().length + " z " : "") + extrasFiles.length, true)
+            add("extras", "Extras")
         if (idle && pkgState !== "installing" && extras === "installed")
-            add("Gra", "extras_open", "Otwórz folder extras")
-        add("Gra", "collections", "Kolekcje", "", true)
-        add("Gra", "series", "Seria", "", true)
-        add("Wygląd", "art", "Zmień grafiki", "", true)
+            add("extras_open", "Folder extras")
+        if (idle && installed && view.package.indexOf("gog:") === 0)
+            add("repair", "Sprawdź pliki")
         if (idle && installed)
-            add("Dysk", "uninstall", "Odinstaluj", "", true)
+            add("uninstall", "Odinstaluj")
         else if (idle && pkgState === "none" && !view.found && extras === "installed")
-            add("Dysk", "remove_extras", "Usuń extras", "", true)
+            add("remove_extras", "Usuń extras")
         return out
     }
-    function runMore(key) {
-        moreOpen = false
+    function runOption(key) {
         if (key === "repair") repair()
         else if (key === "extras_open") Qt.openUrlExternally(view.extrasUrl)
         else if (key === "art") artOpen = true
@@ -219,21 +214,44 @@ FocusScope {
         else openDialog(key === "uninstall" || key === "remove_extras" ? "remove" : key)
     }
 
+    // Ulubione to zwykła kolekcja konta o tej nazwie.
+    readonly property string favorites: "Ulubione"
+    property bool favorite: false
+    function refreshFavorite() {
+        favorite = game !== null && AppState.library.collectionChoices(game.gameId).some(function (c) {
+            return c.on && c.key.toLowerCase() === favorites.toLowerCase() })
+    }
+    function toggleFavorite() { if (game) AppState.setCollection(game.gameId, favorites, !favorite) }
+    onGameChanged: refreshFavorite()
+    Connections { target: AppState; function onGroupsChanged() { page.refreshFavorite() } }
+
     function buttonFor(name) {
         return {cancel: cancelButton, adopt: adoptButton, play: playButton, resume: resumeButton, install: installButton,
-                more: moreButton, close: closeButton}[name]
+                close: closeButton, favorite: favoriteButton}[name]
     }
-    function focusFirst() {
-        if (dialogKind === "" && !artOpen && !moreOpen && !savesOpen && picking === "" && grouping === "" && !askTranslation)
-            buttonFor(actions[0]).forceActiveFocus()
+    function buttons() {
+        var out = actions.map(buttonFor).concat([favoriteButton])
+        for (var i = 0; i < optionButtons.count; ++i)
+            if (optionButtons.itemAt(i)) out.push(optionButtons.itemAt(i))
+        return out
     }
-    onActionsChanged: focusFirst()
-    onDialogKindChanged: focusFirst()
-    Component.onCompleted: focusFirst()
+    // Fokus wraca na przycisk, który otworzył okno; gdy go już nie ma, na główną akcję.
+    property string focusKey: ""
+    function restoreFocus() {
+        if (dialogKind !== "" || artOpen || savesOpen || picking !== "" || grouping !== "" || askTranslation)
+            return
+        var all = buttons()
+        var last = all.find(function (b) { return b.visible && b.objectName === focusKey })
+        ;(last || all[0]).forceActiveFocus()
+    }
+    onActionsChanged: { focusKey = ""; restoreFocus() }
+    onOptionsChanged: Qt.callLater(restoreFocus)  // przyciski powstają od nowa
+    onDialogKindChanged: restoreFocus()
+    Component.onCompleted: restoreFocus()
 
     Keys.onPressed: (event) => {
         var a = Input.action(event)
-        var items = actions.map(buttonFor)
+        var items = buttons()
         var from = Input.focused(items)
         // Przewinięty opis najpierw wraca na początek, dopiero potem „w górę” zmienia linię przycisków.
         var next = from && (a === "down" || (a === "up" && descFlick.contentY <= 0)) ? Input.vertical(items, from, a === "down") : null
@@ -242,17 +260,11 @@ FocusScope {
         } else if (next) {
             next.forceActiveFocus()
         } else if (a === "options") {
-            moreOpen = true
+            toggleFavorite()
         } else if ((a === "up" || a === "down") && descFlick.scrollable) {
             descFlick.scrollBy((a === "down" ? 1 : -1) * Math.round(page.bodySize * 1.25 * 5))  // 5 linii; całe piksele (contentY się zaokrągla)
-        } else if (a === "left" || a === "right") {
-            for (var i = 0; i < actions.length; ++i) {
-                if (buttonFor(actions[i]).activeFocus) {
-                    var j = Math.max(0, Math.min(actions.length - 1, i + (a === "right" ? 1 : -1)))
-                    buttonFor(actions[j]).forceActiveFocus()
-                    break
-                }
-            }
+        } else if ((a === "left" || a === "right") && from) {
+            items[Math.max(0, Math.min(items.length - 1, items.indexOf(from) + (a === "right" ? 1 : -1)))].forceActiveFocus()
         } else {
             return
         }
@@ -271,68 +283,69 @@ FocusScope {
     Item {
         anchors.fill: parent
         anchors.margins: AppState.tv ? parent.height * 0.05 : 40
+        anchors.topMargin: 24 * page.u  // treść zaraz przy górnej krawędzi
 
-        CoverTile {
-            id: cover
-            objectName: "detailsCover"
-            atTop: true
-            width: height * 2 / 3  // typowa okładka wypełnia ramkę; inne przylegają do góry
-            height: parent.height * 0.62
-            title: page.game ? page.game.title : ""
-            system: page.game ? page.game.system : ""
-            cover: page.game && page.game.cover ? page.game.cover : ""
-            gameId: page.game ? page.game.gameId : ""
-            textSize: AppState.tv ? 22 * page.u : 20
-        }
-
-        // Szczegóły pod okładką: tylko pola, które serwer zna.
-        Column {
-            id: factsColumn
+        // Ramka ze szczegółami: tylko pola, które są znane.
+        Rectangle {
+            id: factsPanel
             objectName: "facts"
-            y: cover.shownHeight + 24 * page.u
-            width: cover.width
-            spacing: 10 * page.u
-            readonly property var rows: {
-                if (!page.loaded)
-                    return []
-                var v = page.view
-                var out = []
-                if (v.version && page.versions.length > 1) out.push({k: "Wersja", v: v.version})
-                if (v.developer) out.push({k: "Studio", v: v.developer})
-                if (v.publisher) out.push({k: "Wydawca", v: v.publisher})
-                if (v.releaseDate) {
-                    var d = Date.fromLocaleString(Qt.locale("C"), v.releaseDate, "yyyy-MM-dd")
-                    out.push({k: "Data wydania",
-                              v: isNaN(d.getTime()) ? v.releaseDate : d.toLocaleDateString(Qt.locale("pl_PL"), "d MMMM yyyy")})
+            visible: factsColumn.rows.length > 0
+            anchors.right: parent.right
+            anchors.top: parent.top
+            width: Math.min(400 * page.u, parent.width * 0.32)
+            height: Math.min(factsColumn.height + 2 * factsColumn.y, infoColumn.height)
+            clip: true
+            radius: 12 * page.u
+            color: Qt.rgba(Theme.surface.r, Theme.surface.g, Theme.surface.b, 0.88)
+            border.color: Theme.surfaceRaised
+            Column {
+                id: factsColumn
+                x: 22 * page.u
+                y: 18 * page.u
+                width: parent.width - 2 * x
+                spacing: 10 * page.u
+                readonly property var rows: {
+                    var out = []
+                    function add(k, v) { if (v) out.push({k: k, v: v}) }
+                    if (page.game) add("System", page.game.system)
+                    if (!page.loaded)
+                        return out
+                    var v = page.view
+                    add("Wersja", v.version)
+                    if (page.launchTasks.length > 1)
+                        add("Wariant", (page.launchTasks.find(function (t) { return t.key === page.selectedTask }) || page.launchTasks[0]).label)
+                    add("Emulator", v.emulator)
+                    add("Gatunki", v.genres ? v.genres.join(", ") : "")
+                    var d = v.releaseDate ? Date.fromLocaleString(Qt.locale("C"), v.releaseDate, "yyyy-MM-dd") : null
+                    add("Data wydania", !d ? "" : isNaN(d.getTime()) ? v.releaseDate : d.toLocaleDateString(Qt.locale("pl_PL"), "d MMMM yyyy"))
+                    add("Studio", v.developer)
+                    add("Wydawca", v.publisher)
+                    return out
                 }
-                if (v.genres && v.genres.length > 0) out.push({k: "Gatunki", v: v.genres.join(", ")})
-                return out
-            }
-            Repeater {
-                model: factsColumn.rows
-                Item {
-                    id: fact
-                    required property var modelData
-                    readonly property string text: modelData.k + ": " + modelData.v
-                    objectName: "fact_" + modelData.k
-                    width: factsColumn.width
-                    height: factValue.implicitHeight
-                    Text {
-                        text: fact.modelData.k
-                        color: Theme.textMuted
-                        font: factValue.font
-                        textFormat: Text.PlainText
-                    }
-                    Text {
-                        id: factValue
-                        x: page.bodySize * 6.2
-                        width: parent.width - x
-                        text: fact.modelData.v
-                        color: Theme.text
-                        font.family: Theme.bodyFont
-                        font.pixelSize: page.bodySize * 0.88
-                        wrapMode: Text.WordWrap
-                        textFormat: Text.PlainText
+                Repeater {
+                    model: factsColumn.rows
+                    Column {
+                        id: fact
+                        required property var modelData
+                        readonly property string text: modelData.k + ": " + modelData.v
+                        objectName: "fact_" + modelData.k
+                        width: factsColumn.width
+                        Text {
+                            text: fact.modelData.k
+                            color: Theme.textMuted
+                            font.family: Theme.bodyFont
+                            font.pixelSize: page.bodySize * 0.85
+                            textFormat: Text.PlainText
+                        }
+                        Text {
+                            width: parent.width
+                            text: fact.modelData.v
+                            color: Theme.text
+                            font.family: Theme.bodyFont
+                            font.pixelSize: page.bodySize
+                            wrapMode: Text.Wrap  // nazwa pliku bywa jednym długim słowem
+                            textFormat: Text.PlainText
+                        }
                     }
                 }
             }
@@ -340,15 +353,29 @@ FocusScope {
 
         Column {
             id: infoColumn
-            anchors.left: cover.right
-            anchors.leftMargin: AppState.tv ? 44 * page.u : 32
-            anchors.right: parent.right
+            anchors.left: parent.left
+            anchors.right: factsPanel.visible ? factsPanel.left : parent.right
+            anchors.rightMargin: factsPanel.visible ? 40 * page.u : 0
             anchors.top: parent.top
             anchors.bottom: parent.bottom
             anchors.bottomMargin: AppState.tv ? 70 * page.u : 40  // podpowiedzi na dole
-            spacing: 18 * page.u
+            spacing: 16 * page.u
+            Image {
+                id: logo
+                objectName: "detailsLogo"
+                width: Math.min(parent.width, 620 * page.u)
+                height: 150 * page.u
+                source: page.game && page.game.logo ? page.game.logo : ""
+                visible: source.toString() !== "" && status !== Image.Error
+                fillMode: Image.PreserveAspectFit
+                horizontalAlignment: Image.AlignLeft
+                verticalAlignment: Image.AlignTop
+                asynchronous: true
+                sourceSize.height: Math.ceil(height)
+            }
             Text {
                 objectName: "detailsTitle"
+                visible: !logo.visible
                 width: parent.width
                 text: page.game ? page.game.title.toUpperCase() : ""
                 color: Theme.text
@@ -367,21 +394,47 @@ FocusScope {
             }
             ButtonRow {
                 objectName: "actions"
+                visible: page.actions.length > 0
                 spacing: page.bodySize * 0.7
-                ActionButton { id: installButton; objectName: "install"; text: "ZAINSTALUJ"; size: page.bodySize * 1.25
-                               visible: page.actions.indexOf("install") >= 0; onActivated: page.startMain() }
-                ActionButton { id: adoptButton; objectName: "adopt"; text: "PRZYŁĄCZ"; size: page.bodySize * 1.25
-                               visible: page.actions.indexOf("adopt") >= 0; onActivated: page.startMain() }
-                ActionButton { id: resumeButton; objectName: "resume"; text: "WZNÓW INSTALACJĘ"; size: page.bodySize * 1.25
-                               visible: page.actions.indexOf("resume") >= 0; onActivated: page.startMain() }
-                ActionButton { id: playButton; objectName: "play"; text: "GRAJ"; size: page.bodySize * 1.25
-                               visible: page.actions.indexOf("play") >= 0; onActivated: page.startMain() }
-                ActionButton { id: cancelButton; objectName: "cancel"; text: "ANULUJ"; size: page.bodySize * 1.25; primary: false; quiet: true
-                               visible: page.actions.indexOf("cancel") >= 0; onActivated: page.cancel() }
-                ActionButton { id: moreButton; objectName: "more"; text: "Więcej…"; size: page.bodySize * 1.25; primary: false; quiet: true
-                               visible: page.actions.indexOf("more") >= 0; onActivated: page.moreOpen = true }
-                ActionButton { id: closeButton; objectName: "close"; text: "Wróć do biblioteki"; size: page.bodySize * 1.25; primary: false; quiet: true
-                               visible: page.actions.indexOf("close") >= 0; onActivated: page.closed() }
+                component Main: ActionButton {
+                    size: page.bodySize * 1.4
+                    visible: page.actions.indexOf(objectName) >= 0
+                    onActiveFocusChanged: if (activeFocus) page.focusKey = objectName
+                }
+                Main { id: installButton; objectName: "install"; text: "ZAINSTALUJ"; onActivated: page.startMain() }
+                Main { id: adoptButton; objectName: "adopt"; text: "PRZYŁĄCZ"; onActivated: page.startMain() }
+                Main { id: resumeButton; objectName: "resume"; text: "WZNÓW INSTALACJĘ"; onActivated: page.startMain() }
+                Main { id: playButton; objectName: "play"; text: "GRAJ"; onActivated: page.startMain() }
+                Main { id: cancelButton; objectName: "cancel"; text: "ANULUJ"; primary: false; quiet: true; onActivated: page.cancel() }
+                Main { id: closeButton; objectName: "close"; text: "Wróć do biblioteki"; primary: false; quiet: true; onActivated: page.closed() }
+            }
+            ButtonRow {
+                objectName: "options"
+                spacing: page.bodySize * 0.5
+                component Option: ActionButton {
+                    size: page.bodySize * 1.05
+                    primary: false
+                    quiet: true
+                    onActiveFocusChanged: if (activeFocus) page.focusKey = objectName
+                }
+                Option {
+                    id: favoriteButton
+                    objectName: "favorite"
+                    text: page.favorite ? "★" : "☆"
+                    Accessible.role: Accessible.Button
+                    Accessible.name: page.favorite ? "Usuń z ulubionych" : "Dodaj do ulubionych"
+                    onActivated: page.toggleFavorite()
+                }
+                Repeater {
+                    id: optionButtons
+                    model: page.options
+                    Option {
+                        required property var modelData
+                        objectName: "option_" + modelData.key
+                        text: modelData.label
+                        onActivated: page.runOption(modelData.key)
+                    }
+                }
             }
             Text {
                 objectName: "status"
@@ -452,34 +505,19 @@ FocusScope {
             anchors.bottom: parent.bottom
             textSize: page.bodySize
             hints: descFlick.scrollable
-                   ? [{button: "A", label: "Wybierz"}, {button: "X", label: "Więcej"}, {button: "↕", label: "Przewiń opis"}, {button: "B", label: "Wróć"}]
-                   : [{button: "A", label: "Wybierz"}, {button: "X", label: "Więcej"}, {button: "B", label: "Wróć"}]
+                   ? [{button: "A", label: "Wybierz"}, {button: "X", label: page.favorite ? "Usuń z ulubionych" : "Do ulubionych"}, {button: "↕", label: "Przewiń opis"}, {button: "B", label: "Wróć"}]
+                   : [{button: "A", label: "Wybierz"}, {button: "X", label: page.favorite ? "Usuń z ulubionych" : "Do ulubionych"}, {button: "B", label: "Wróć"}]
         }
 
         Text {
             visible: !AppState.tv
             anchors.bottom: parent.bottom
-            text: descFlick.scrollable ? "↑↓ — przewiń opis    Esc — wróć do biblioteki" : "Esc — wróć do biblioteki"
+            text: descFlick.scrollable ? "↑↓ — przewiń opis    F2 — ulubione    Esc — wróć do biblioteki" : "F2 — ulubione    Esc — wróć do biblioteki"
             color: Theme.textMuted
             textFormat: Text.PlainText
             font.family: Theme.bodyFont
             font.pixelSize: 15
         }
-    }
-
-    Loader {
-        anchors.fill: parent
-        active: page.moreOpen
-        focus: active
-        sourceComponent: MoreMenu {
-            objectName: "moreMenu"
-            size: page.bodySize
-            items: page.moreItems
-            onChosen: (key) => page.runMore(key)
-            onClosed: page.moreOpen = false
-        }
-        onLoaded: item.forceActiveFocus()
-        onActiveChanged: if (!active) page.focusFirst()
     }
 
     Loader {
@@ -492,7 +530,7 @@ FocusScope {
             onClosed: page.savesOpen = false
         }
         onLoaded: item.forceActiveFocus()
-        onActiveChanged: if (!active) page.focusFirst()
+        onActiveChanged: if (!active) page.restoreFocus()
     }
 
     // Kolekcje: naciśnięcie dodaje albo usuwa grę, lista zostaje otwarta. Seria: jedno naciśnięcie wybiera i zamyka.
@@ -543,7 +581,7 @@ FocusScope {
             Connections { target: AppState; function onGroupsChanged() { groupMenu.refresh() } }
         }
         onLoaded: if (!item.activeFocus) item.forceActiveFocus()
-        onActiveChanged: if (!active) page.focusFirst()
+        onActiveChanged: if (!active) page.restoreFocus()
     }
 
     // Wersja ROM-u i emulator: jedno naciśnięcie wybiera i zamyka. Pierwsza pozycja = wybór serwera.
@@ -571,7 +609,7 @@ FocusScope {
             Component.onCompleted: current = Math.max(0, items.findIndex(function (i) { return i.key === choice }))
         }
         onLoaded: item.forceActiveFocus()
-        onActiveChanged: if (!active) page.focusFirst()
+        onActiveChanged: if (!active) page.restoreFocus()
     }
 
     Loader {
@@ -593,7 +631,7 @@ FocusScope {
             onClosed: page.askTranslation = false
         }
         onLoaded: item.forceActiveFocus()
-        onActiveChanged: if (!active) page.focusFirst()
+        onActiveChanged: if (!active) page.restoreFocus()
     }
 
     // Okno wyboru nad ekranem gry; zamknięcie oddaje fokus rzędowi akcji.
@@ -640,6 +678,6 @@ FocusScope {
             onClosed: page.artOpen = false
             onChosen: (kind, animated, ref) => page.chooseArt(kind, animated, ref)
         }
-        onActiveChanged: if (!active) page.focusFirst()
+        onActiveChanged: if (!active) page.restoreFocus()
     }
 }

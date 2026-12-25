@@ -951,7 +951,8 @@ TestCase {
         compare(page.grid.cellWidth, 184)
         Samples.showGroups(false)
     }
-    // 7-24: litery w TV zależą też od szerokości, a strona gry nie ma pustego miejsca nad tytułem ani przy okładce.
+    // 7-24: litery w TV zależą też od szerokości. 8-13: logo i ramka przy górnej krawędzi, a najdłuższy zestaw czynności
+    // mieści się obok ramki i zostawia miejsce na opis.
     function test_tv_details_layout() {
         compare(Theme.tvScale(1920, 1080), 1)
         compare(Theme.tvScale(1920, 1200), 1)
@@ -962,19 +963,26 @@ TestCase {
         screen().item.open()
         tryVerify(function () { return win.details !== null && findChild(screen().item, "detailsTitle") !== null })
         var page = screen().item
-        page.game = {gameId: page.game.gameId, system: "AMIGA", year: 1991, title: "Bardzo długi tytuł gry, który zajmuje więcej niż jeden wiersz - część pierwsza",
-                     cover: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='300'><rect width='200' height='300' fill='steelblue'/></svg>"}
-        var cover = findChild(page, "detailsCover")
+        page.game = {gameId: page.game.gameId, system: "AMIGA", year: 1991, title: "Bardzo długi tytuł gry, który zajmuje więcej niż jeden wiersz - część pierwsza"}
         var title = findChild(page, "detailsTitle")
-        tryVerify(function () { return cover.shown.visible && cover.shown.paintedWidth > 0 })
-        verify(Math.abs(title.mapToItem(page, 0, 0).y - cover.mapToItem(page, 0, 0).y) < 2)
-        verify(cover.width - cover.shown.paintedWidth < 4)
+        var facts = findChild(page, "facts")
+        var top = function (item) { return item.mapToItem(page, 0, 0).y }
+        verify(title.visible)
         compare(title.font.pixelSize, 30)
+        verify(top(title) <= 24 && top(facts) <= 24)
+        page.view = {gameId: page.game.gameId, package: "rom:7", state: "installed", emulated: true, emulator: "RetroArch (PUAE)",
+                     version: "(Europe) (Disk 1)", versions: [{key: "7", label: "(Europe) (Disk 1)"}, {key: "8", label: "(USA)"}],
+                     description: "Opis gry pobrany z serwera. ".repeat(60), developer: "Studio", publisher: "Wydawca",
+                     releaseDate: "1991-02-09", genres: ["Akcja", "Przygodowa"]}
+        page.game = Object.assign({}, page.game, {logo: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='400' height='100'><rect width='400' height='100' fill='gold'/></svg>"})
+        var logo = findChild(page, "detailsLogo")
+        tryCompare(logo, "status", Image.Ready)
+        verify(logo.visible && !title.visible && top(logo) <= 24)
+        wait(50)
+        for (const b of page.buttons())
+            verify(!b.visible || b.mapToItem(page, b.width, 0).x <= facts.mapToItem(page, 0, 0).x, b.objectName)
+        verify(findChild(page, "descriptionArea").height > page.height * 0.4)
         if (Samples.shotDir() !== "") { wait(500); grabImage(win.contentItem).save(Samples.shotDir() + "/tv_strona_gry.png") }
-        page.game = Object.assign({}, page.game, {cover: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='300' height='200'><rect width='300' height='200' fill='steelblue'/></svg>"})
-        tryVerify(function () { return cover.shown.visible && cover.shownHeight < cover.width })  // szeroka okładka
-        verify(findChild(page, "facts").y < cover.height * 0.6)
-        if (Samples.shotDir() !== "") { wait(300); grabImage(win.contentItem).save(Samples.shotDir() + "/tv_strona_gry_szeroka.png") }
     }
 
     function test_desktop_series_and_search() {
@@ -1023,9 +1031,9 @@ TestCase {
         tryVerify(function () { return screen().item.flow !== undefined })
         win.width = 1920; win.height = 1080
         screen().item.open()  // Gra GOG 01
-        tryVerify(function () { return win.details !== null && screen().item.runMore !== undefined })
+        tryVerify(function () { return win.details !== null && screen().item.runOption !== undefined })
         var page = screen().item
-        page.runMore("collections")
+        page.runOption("collections")
         var menu
         tryVerify(function () { menu = findChild(page, "groupMenu"); return menu !== null && menu.activeFocus })
         compare(menu.items.length, 1)
@@ -1041,7 +1049,7 @@ TestCase {
         verify(!findChild(menu, "moreField").activeFocus)
         key(Qt.Key_Escape)
         tryVerify(function () { return page.grouping === "" })
-        page.runMore("series")
+        page.runOption("series")
         tryVerify(function () { menu = findChild(page, "groupMenu"); return menu !== null && menu.activeFocus })
         compare(menu.items.map(function (i) { return i.label }).slice(0, 4), ["Automatycznie", "Bez serii", "Saga Lasu", "Gra SNES"])
         compare(menu.items[0].value, "✓")

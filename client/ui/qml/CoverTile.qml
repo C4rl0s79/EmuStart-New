@@ -13,8 +13,6 @@ Rectangle {
     property bool focused: false
     property bool named: false  // tytuł także na okładce (7-23: kafelek serii albo kolekcji)
     property bool badge: false  // platforma także na okładce (7-22: serie i kolekcje)
-    property bool atTop: false  // okładka przy górnej krawędzi pola zamiast przy dolnej (strona gry)
-    readonly property real shownHeight: shown.visible ? shown.paintedHeight + 2 * frame : height
     property real textSize: 16
 
     radius: width * 0.06
@@ -37,7 +35,7 @@ Rectangle {
         asynchronous: true
         cache: true
         fillMode: Image.PreserveAspectFit
-        verticalAlignment: tile.atTop ? Image.AlignTop : Image.AlignBottom
+        verticalAlignment: Image.AlignBottom
         // Rozmiar dekodowania od kafelka, nie od ramki fokusu: zmiana fokusu nie wczytuje obrazu od nowa (miganie).
         sourceSize.width: Math.ceil(tile.width)
         sourceSize.height: Math.ceil(tile.height)
@@ -49,13 +47,12 @@ Rectangle {
         gameId: tile.gameId
         title: tile.title
         still: tile.still
-        atTop: tile.atTop
-        atBottom: !tile.atTop
+        atBottom: true
         visible: ready
     }
     Rectangle {  // ramka na brzegu okładki, nie pola
         visible: tile.shown.visible
-        y: tile.atTop ? 0 : parent.height - height
+        y: parent.height - height
         anchors.horizontalCenter: parent.horizontalCenter
         width: tile.shown.paintedWidth + 2 * tile.frame
         height: tile.shown.paintedHeight + 2 * tile.frame

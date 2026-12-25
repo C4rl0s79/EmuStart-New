@@ -35,21 +35,18 @@ Item {
             for (const n of ["install", "adopt", "resume", "play", "cancel"]) {
                 if (findChild(page, n).visible) names.push(n)
             }
-            return names.concat(page.moreItems.map(function (i) { return i.key })
+            return names.concat(page.options.map(function (i) { return i.key })
                                     .filter(function (k) { return ["repair", "uninstall", "remove_extras"].indexOf(k) >= 0 }))
         }
-        function hasMore(page, key) { return page.moreItems.some(function (i) { return i.key === key }) }
-        // „Więcej…” z klawiatury: X, strzałki do wiersza, Enter.
+        function hasMore(page, key) { return page.options.some(function (i) { return i.key === key }) }
+        // Czynność z rzędu przycisków, samymi klawiszami od pierwszego przycisku.
         function more(page, key) {
-            findChild(page, "more").forceActiveFocus()
-            keyClick(Qt.Key_F2)
-            tryVerify(function () { var m = findChild(page, "moreMenu"); return m && m.activeFocus })
-            var at = page.moreItems.findIndex(function (i) { return i.key === key })
-            verify(at >= 0)
-            for (var i = 0; i < at; ++i) keyClick(Qt.Key_Down)
-            compare(findChild(page, "moreMenu").current, at)
+            page.buttons()[0].forceActiveFocus()
+            var at = page.buttons().findIndex(function (b) { return b.objectName === "option_" + key })
+            verify(at > 0)
+            for (var i = 0; i < at; ++i) keyClick(Qt.Key_Right)
+            verify(findChild(page, "option_" + key).activeFocus)
             keyClick(Qt.Key_Return)
-            tryVerify(function () { return findChild(page, "moreMenu") === null })
         }
 
         function test_buttons_follow_package_state() {
@@ -114,12 +111,12 @@ Item {
             compare(area.contentY, 0)
             for (i = 0; i < 4 && area.contentY === 0; ++i) keyClick(Qt.Key_Down)  // najpierw niższe linie przycisków
             verify(area.contentY > 0)
-            verify(Input.focused(page.actions.map(page.buttonFor)) !== null)  // fokus zostaje na przyciskach
+            verify(Input.focused(page.buttons()) !== null)  // fokus zostaje na przyciskach
             keyClick(Qt.Key_Up)
             compare(area.contentY, 0)
         }
 
-        function test_facts_under_cover() {
+        function test_facts_panel() {
             // 5c-17: studio, wydawca, data (po polsku), gatunki; brakujące pola pominięte.
             var page = details({gameId: "gog:5", package: "gog:7", state: "none", description: "", developer: "Techland",
                                 publisher: "Techland", releaseDate: "2016-02-09", genres: ["Action", "FPP"]}, false)
@@ -140,18 +137,17 @@ Item {
             keyClick(Qt.Key_Return)
             compare(spy.count, 1)
             keyClick(Qt.Key_Right)
-            verify(findChild(page, "more").activeFocus)
+            verify(findChild(page, "close").activeFocus)
+            keyClick(Qt.Key_Right)
+            verify(findChild(page, "favorite").activeFocus)
             spy.signalName = "repair"; spy.clear()
             more(page, "repair")
             compare(spy.count, 1)
-            tryVerify(function () { return findChild(page, "play").activeFocus })
-            // B zamyka tylko panel, nie kartę gry.
-            spy.signalName = "closed"; spy.clear()
-            keyClick(Qt.Key_F2)
-            tryVerify(function () { return page.moreOpen })
-            keyClick(Qt.Key_Escape)
-            verify(!page.moreOpen)
-            compare(spy.count, 0)
+            verify(findChild(page, "option_repair").activeFocus)
+            // Nowe dane gry tworzą przyciski od nowa; fokus zostaje na tym samym.
+            page.view = Object.assign({}, page.view, {description: "Nowy"})
+            wait(0)
+            tryVerify(function () { return findChild(page, "option_repair").activeFocus })
             // ODINSTALUJ otwiera okno (sama gra, zaznaczona); potwierdzenie wysyła remove(gra, bez extras).
             spy.signalName = "remove"; spy.clear()
             more(page, "uninstall")
@@ -163,7 +159,7 @@ Item {
             compare(spy.count, 1)
             compare(spy.signalArguments[0][0], true)
             compare(spy.signalArguments[0][1], [])
-            tryVerify(function () { return findChild(page, "play").activeFocus })
+            tryVerify(function () { return findChild(page, "option_uninstall").activeFocus })
             spy.signalName = "closed"; spy.clear()
             keyClick(Qt.Key_Escape)
             compare(spy.count, 1)
@@ -425,6 +421,19 @@ Item {
             tryVerify(function () { return findChild(page, "hall").visible })  // uszkodzona grafika
         }
 
+        // 8-13: gwiazdka pokazuje, czy gra jest w kolekcji „Ulubione” (wielkość liter bez znaczenia).
+        function test_favorite_star() {
+            var page = details({gameId: "gog:5", package: "gog:7", state: "none", description: ""}, false)
+            var star = findChild(page, "favorite")
+            page.game = AppState.library.get(0)
+            compare(star.text, "☆")
+            Samples.showGroups(true, true)
+            compare(star.text, "★")
+            Samples.showGroups(true)
+            compare(star.text, "☆")
+            Samples.showGroups(false)
+        }
+
         function test_shots() {
             if (Samples.shotDir() === "") skip("bez ES_QML_SHOTS")
             AppState.tv = true
@@ -437,14 +446,10 @@ Item {
                      launchTasks: [{key: "p", label: "DirectX 11"}, {key: "q", label: "DirectX 9"}], selectedTask: "p"}
             for (const hero of ["file:///" + Samples.shotDir() + "/hero.png", ""]) {
                 var page = details(v, false)
-                page.game = {gameId: "gog:5", title: "Przykładowa gra z długim tytułem", system: "GOG", year: 2016, hero: hero}
+                page.game = {gameId: "gog:5", title: "Przykładowa gra z długim tytułem", system: "GOG", year: 2016, hero: hero, logo: hero ? "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='620' height='150'><text y='115' font-size='120' font-weight='bold' fill='gold'>LOGO GRY</text></svg>" : ""}
                 wait(900)
                 grabImage(host).save(Samples.shotDir() + (hero ? "/gra.png" : "/gra_bez_hero.png"))
                 if (hero) {
-                    page.moreOpen = true
-                    wait(300)
-                    grabImage(host).save(Samples.shotDir() + "/gra_wiecej.png")
-                    page.moreOpen = false
                     page.openDialog("dlc")
                     wait(300)
                     grabImage(host).save(Samples.shotDir() + "/gra_dlc.png")
@@ -534,7 +539,7 @@ Item {
             keyClick(Qt.Key_Down); keyClick(Qt.Key_Return)  // automatyczny nie ma numeru
             compare(m.items.map(function (i) { return i.key }), ["play", "remove"])
             keyClick(Qt.Key_Escape); keyClick(Qt.Key_Escape)
-            tryVerify(function () { return findChild(page, "savesMenu") === null && findChild(page, "play").activeFocus })
+            tryVerify(function () { return findChild(page, "savesMenu") === null && findChild(page, "option_saves").activeFocus })
             AppState.saves = ({})
         }
 
