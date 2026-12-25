@@ -89,7 +89,7 @@ uruchamia ponownie, a gdy nowa wersja nie wstanie, wraca poprzednia. Dane i `es-
 | **Biblioteki wspólne** (`libs/`) | Kontrakty API, kryptografia, bezpieczne ścieżki: jedna implementacja dla serwera i klienta. |
 
 Dokumentacja: [specyfikacja](docs/SPECIFICATION.md), [architektura](docs/ARCHITECTURE.md), [decyzje](docs/adr),
-[API](docs/api/openapi.yaml), [bezpieczeństwo](docs/security).
+[API](docs/api/openapi.yaml).
 
 ## <img src="assets/brand/icons/serwer.svg" width="32" align="center"> Budowanie
 

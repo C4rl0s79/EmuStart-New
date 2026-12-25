@@ -32,3 +32,6 @@ __pycache__/
 secrets.bin
 device.bin
 keys.bin
+
+# Dokumenty bezpieczeństwa: tylko lokalnie, poza repozytorium
+docs/security/
