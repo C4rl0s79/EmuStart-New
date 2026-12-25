@@ -71,9 +71,9 @@ Item {
         function test_player_section() {
             AppState.setPlayer({name: "ala", pin: false, others: 0})
             var page = open("player")
-            compare(page.rows.map(function (r) { return r.key }), ["changePlayer", "setPin"])
+            compare(page.rows.map(function (r) { return r.key }), ["changePlayer", "setPin", "connection", "reconnect"])
             AppState.setPlayer({name: "ala", pin: true, others: 1})
-            compare(page.rows.map(function (r) { return r.key }), ["changePlayer", "clearPin", "removePlayer"])
+            compare(page.rows.map(function (r) { return r.key }), ["changePlayer", "clearPin", "removePlayer", "connection", "reconnect"])
             // 6d-4: usunięcie PIN-u pyta o obecny, a okno znika dopiero, gdy rdzeń go przyjmie.
             page.clearingPin = true
             var ask = findChild(page, "clearPinLoader").item
@@ -95,7 +95,7 @@ Item {
 
         // 6d-3: poprzednie ustawienia emulatora z listy, sama klawiatura.
         function test_emulator_settings() {
-            var page = open("emulators")
+            var page = open("advanced")
             keyClick(Qt.Key_Right)
             keyClick(Qt.Key_Down)  // pod „Emulatory platform”
             keyClick(Qt.Key_Return)
@@ -126,7 +126,7 @@ Item {
                 {id: "ps2", label: "PlayStation 2", choice: "retroarch|pcsx2|nightly", options: [
                     {key: "pcsx2||stable", label: "PCSX2", standard: true}, {key: "retroarch|pcsx2|nightly", label: "RetroArch: LRPS2", standard: false}]},
                 {id: "snes", label: "Super Nintendo", choice: "", options: [{key: "snes9x||stable", label: "Snes9x", standard: true}]}]}
-            var page = open("emulators")
+            var page = open("advanced")
             keyClick(Qt.Key_Right)
             keyClick(Qt.Key_Return)
             verify(page.choosingPlatforms)
@@ -200,7 +200,15 @@ Item {
             keyClick(Qt.Key_Right)                // z działu do opcji
             verify(page.inRows)
             compare(page.option.key, "profile")
-            keyClick(Qt.Key_Right)                // widok → TV
+            keyClick(Qt.Key_Right)                // widok → TV dopiero po zgodzie (8-37)
+            verify(page.askingTv)
+            compare(AppState.settings.profile, "desktop")
+            findChild(page, "tvLoader").item.canceled()
+            verify(!page.askingTv && !AppState.tv)
+            tryVerify(function () { return page.activeFocus })
+            keyClick(Qt.Key_Right)
+            findChild(page, "tvLoader").item.confirmed({})
+            tryVerify(function () { return page.activeFocus })
             compare(AppState.settings.profile, "tv")
             verify(AppState.tv)
             keyClick(Qt.Key_Down)
@@ -226,8 +234,14 @@ Item {
 
             keyClick(Qt.Key_PageDown)             // RB: następny dział, fokus zostaje w opcjach
             verify(page.inRows)
+            compare(page.sections[page.section].key, "pads")
+            keyClick(Qt.Key_PageDown)
             compare(page.option.key, "library.show")
-            keyClick(Qt.Key_Return)
+            keyClick(Qt.Key_Return)               // 8-37: A pokazuje wszystkie wartości
+            compare(findChild(page, "valuesLoader").item.items.length, 5)
+            compare(AppState.settings.show, "all")
+            keyClick(Qt.Key_Down); keyClick(Qt.Key_Return)
+            tryVerify(function () { return page.activeFocus && page.picking === null })
             compare(AppState.settings.show, "installed")
             keyClick(Qt.Key_Down)
             compare(page.option.key, "systems")
@@ -244,8 +258,9 @@ Item {
             keyClick(Qt.Key_Left)
             compare(AppState.settings.interval, "daily")
             keyClick(Qt.Key_Down)
-            keyClick(Qt.Key_Return)
+            keyClick(Qt.Key_Return); keyClick(Qt.Key_Down); keyClick(Qt.Key_Return)
             compare(AppState.settings.policy, "auto")
+            tryVerify(function () { return page.activeFocus })
 
             spy.target = page; spy.signalName = "closed"; spy.clear()
             keyClick(Qt.Key_Escape)               // najpierw do działów, potem wyjście
@@ -269,8 +284,9 @@ Item {
         }
 
         function test_languages_dialog_and_regions() {
-            var page = open("language")
+            var page = open("library")
             keyClick(Qt.Key_Right)
+            while (page.option.key !== "languages") keyClick(Qt.Key_Down)
             compare(page.option.key, "languages")
             keyClick(Qt.Key_Return)
             tryVerify(function () { return findChild(page, "languagesDialog") !== null })
@@ -383,6 +399,50 @@ Item {
             AppState.setNewVersion("", 0)
         }
 
+        // 8-37: foldery gier z pełną ścieżką i miejscem; błąd widać w tym samym dziale.
+        function test_game_folders() {
+            AppState.folders = {message: "Tego folderu nie da się użyć: brak dysku", failed: true,
+                                "dir.games": {path: "D:\\Gry", custom: true, free: 12.3e9}, "dir.roms": {path: "C:\\EmuStart\\roms", custom: false, free: -1}}
+            var page = open("places")
+            keyClick(Qt.Key_Right)
+            compare(page.option.value, "D:\\Gry")
+            verify(page.option.help.indexOf("12,3 GB") > 0 && page.option.help.indexOf("brak dysku") > 0)
+            keyClick(Qt.Key_Return)
+            var menu = findChild(page, "folderLoader").item
+            compare(menu.items.map(function (i) { return i.key }), ["choose", "show", "default"])
+            menu.chosen("default")
+            compare(AppState.settings["dir.games"], "games")
+            tryVerify(function () { return page.activeFocus })
+            keyClick(Qt.Key_Down)
+            verify(page.option.help.indexOf("GB") < 0)  // nieznane miejsce nie udaje zera
+            keyClick(Qt.Key_Return)
+            compare(findChild(page, "folderLoader").item.items.length, 2)
+            keyClick(Qt.Key_Escape)
+            AppState.folders = {}
+        }
+
+        // Mysz nad wierszem zmienia tylko opis, Enter nadal działa na zaznaczony wiersz.
+        function test_hover_describes_only() {
+            var page = open("look")
+            keyClick(Qt.Key_Right)
+            var row = findChild(page, "row_look.animations")
+            mouseMove(row, 20, 10)
+            tryVerify(function () { return page.described && page.described.key === "look.animations" })
+            compare(page.option.key, "profile")
+            mouseMove(page, 5, 5)
+            tryVerify(function () { return page.described.key === "profile" })
+        }
+
+        function test_problem_history() {
+            AppState.setJobFinished(false, "Za mało miejsca na dysku D:.")
+            compare(AppState.problems[0].text, "Za mało miejsca na dysku D:.")
+            verify(AppState.problemsText().indexOf("Za mało miejsca") > 0)
+            var page = open("help")
+            compare(page.rows[0].key, "copyProblems")
+            compare(page.rows[1].label, "Za mało miejsca na dysku D:.")
+            Samples.clearMessage()
+        }
+
         function test_exit_is_last_section() {
             var page = open("exit")
             keyClick(Qt.Key_Down)
@@ -411,8 +471,9 @@ Item {
         }
 
         function test_reconnect_opens_enroll_screen_and_back_keeps_server() {
-            var page = open("server")
+            var page = open("player")
             keyClick(Qt.Key_Return)
+            while (page.option.key !== "reconnect") keyClick(Qt.Key_Down)
             spy.target = page; spy.signalName = "closed"; spy.clear()
             keyClick(Qt.Key_Return)
             compare(spy.count, 1)
@@ -434,8 +495,9 @@ Item {
         function test_art_sources_key_entry() {
             AppState.setArtSources([{id: "steamgriddb", label: "SteamGridDB", about: "Okładki",
                                      keyPage: "https://example.test/klucz", ready: false, message: "", failed: false}])
-            var page = open("art")
+            var page = open("advanced")
             keyClick(Qt.Key_Right)
+            while (page.option.key !== "art") keyClick(Qt.Key_Down)
             keyClick(Qt.Key_Return)
             verify(page.editingArt)
             tryVerify(function () { var k = findChild(page, "artKey0"); return k && k.activeFocus })
@@ -446,12 +508,13 @@ Item {
             verify(findChild(page, "artSave0").activeFocus)
             verify(!findChild(page, "artDrop0").visible)
             keyClick(Qt.Key_Return)
-            compare(key.text, "")
+            compare(key.text, "ab")  // 8-37: znika dopiero po przyjęciu przez serwis
             compare(findChild(page, "artSave0").text, "SPRAWDZAM…")
             AppState.setArtSources([{id: "steamgriddb", label: "SteamGridDB", about: "Okładki",
                                      keyPage: "https://example.test/klucz", ready: true, message: "Działa", failed: false}])
             verify(findChild(page, "artDrop0").visible)
             compare(findChild(page, "artMessage0").text, "Działa")
+            compare(key.text, "")
             keyClick(Qt.Key_Escape)
             verify(!page.editingArt)
             tryVerify(function () { return page.activeFocus })

@@ -242,6 +242,9 @@ void LibraryModel::setItems(std::vector<api::LibraryItem> items) {
         buildTrees();
     }
     rebuild(true, !same);
+    if (!same) {
+        emit gamesChanged();
+    }
 }
 
 void LibraryModel::buildTrees() {
@@ -968,6 +971,10 @@ QVariant LibraryModel::data(const QModelIndex& index, int role) const {
         case GroupRole:
         case WideRole:
             return false;
+        case StatusRole:
+            return installed_.contains(qs(g.id))    ? QStringLiteral("ready")
+                   : unfinished_.contains(qs(g.id)) ? QStringLiteral("paused")
+                                                    : QString();
         case YearRole:
             return g.year ? QVariant(*g.year) : QVariant();
         case CoverRole:  // `cover_sha256` = okładka zapisana lokalnie (ClientCore), pusty = tytuł zamiast
@@ -987,7 +994,7 @@ QVariant LibraryModel::data(const QModelIndex& index, int role) const {
 QHash<int, QByteArray> LibraryModel::roleNames() const {
     return {{GameIdRole, "gameId"}, {TitleRole, "title"}, {SystemRole, "system"}, {SourceRole, "source"},
             {YearRole, "year"},     {CoverRole, "cover"}, {HeroRole, "hero"},     {LogoRole, "logo"},
-            {GroupRole, "group"},   {WideRole, "wide"}};
+            {GroupRole, "group"},   {WideRole, "wide"},   {StatusRole, "status"}};
 }
 
 void LibraryModel::setArt(std::map<std::string, std::string> hero, std::map<std::string, std::string> logo) {
@@ -1036,7 +1043,22 @@ void LibraryModel::setInstalled(QSet<QString> ids) {
         installed_ = std::move(ids);
         if (show_ == QStringLiteral("installed") || show_ == QStringLiteral("missing")) {
             rebuild(true);
+        } else {
+            statusChanged();
         }
+    }
+}
+
+void LibraryModel::setUnfinished(QSet<QString> ids) {
+    if (ids != unfinished_) {
+        unfinished_ = std::move(ids);
+        statusChanged();
+    }
+}
+
+void LibraryModel::statusChanged() {
+    if (count() > 0) {
+        emit dataChanged(index(0), index(count() - 1), {StatusRole});
     }
 }
 

@@ -90,11 +90,14 @@ FocusScope {
                     readonly property var order: [key, secret, save, open, drop]
                     width: content.width
                     spacing: page.size * 0.6
+                    // Wpisany klucz zostaje do poprawienia, a znika po przyjęciu przez serwis.
+                    readonly property bool saved: source.ready === true && !source.checking && !source.failed
+                    onSavedChanged: if (saved) { key.text = ""; secret.text = "" }
                     Text {
                         objectName: "artState" + row.index
                         width: parent.width
                         wrapMode: Text.WordWrap
-                        text: row.source.label + (row.source.ready ? ": klucz zapisany" : ": brak klucza")
+                        text: row.source.label + (row.source.ready ? ": połączone" : ": niepołączone")
                         color: Theme.text
                         font.family: Theme.bodyFont
                         font.pixelSize: page.size * 1.2
@@ -137,8 +140,6 @@ FocusScope {
                             onActivated: {
                                 if (row.source.checking) return
                                 AppState.setArtKey(row.source.id, key.text.trim() + (secret.visible ? ":" + secret.text.trim() : ""))
-                                key.text = ""
-                                secret.text = ""
                             }
                         }
                         ActionButton {

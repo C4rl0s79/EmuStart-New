@@ -15,7 +15,17 @@ FocusScope {
     property int section: 0
     property bool inRows: false
     readonly property var rows: sections[section].items
+    // Mysz nad wierszem pokazuje opis, zanim cokolwiek się zmieni.
     readonly property var option: inRows ? rows[list.currentIndex] || null : null
+    readonly property var described: list.hovered >= 0 ? rows[list.hovered] || option : option
+    property var picking: null      // opcja z otwartą listą wartości
+    property string folderKey: ""   // folder z otwartym menu
+    property bool askingTv: false
+    property bool copied: false
+    property string startSection: ""
+    onPickingChanged: if (picking === null && !askingTv) forceActiveFocus()
+    onFolderKeyChanged: if (folderKey === "") forceActiveFocus()
+    onAskingTvChanged: if (!askingTv) forceActiveFocus()
     readonly property int hiddenSystems: AppState.systems.filter(function (s) { return !s.shown }).length
     property bool choosingSystems: false
     property bool choosingKinds: false
@@ -58,7 +68,7 @@ FocusScope {
     // values = [wartość, etykieta]..., field = pole AppState.settings, key = klucz w bazie; bez `values` wiersz otwiera
     // okno albo wykonuje czynność (`press`).
     readonly property var sections: [
-        {key: "look", label: "Wygląd", items: [
+        {key: "look", label: "Wygląd i sterowanie", items: [
             choice("profile", "profile", "Widok", [["desktop", "Pulpit"], ["tv", "Telewizor (pad)"]],
                    "Telewizor to pełny ekran z obsługą pada. Pulpit działa z myszą i klawiaturą."),
             // Tymczasowo (5c-21): wybór rozmiaru logo w trybie TV do oceny; po decyzji zostaje jeden.
@@ -68,7 +78,15 @@ FocusScope {
                    "Ruchome okładki, tła i loga. Stoją w trakcie gry. Zajmują najwyżej 2 GB na dysku."),
             choice("look.series_desktop", "seriesDesktop", "Kafelki serii na pulpicie", seriesLooks, seriesHelp),
             choice("look.series_tv", "seriesTv", "Kafelki serii w telewizorze", seriesLooks, seriesHelp)]},
-        {key: "library", label: "Biblioteka", items: [
+        {key: "pads", label: "Pady", items: AppState.pads.length === 0
+            ? [{key: "noPads", label: "Nie wykryto pada", help: "Podłącz pada, a pojawi się na liście."}]
+            : AppState.pads.map(function (p) {
+                return {key: "pad", pad: p.id, label: p.name, cycles: true, value: p.player > 0 ? "Gracz " + p.player : "niepodłączony",
+                        help: "W grach na emulatorach graczem 1 jest pierwszy podłączony pad z tej listy. " +
+                              (AppState.tv ? Input.padName("A") + " ustawia pada na początku, lewo i prawo przesuwają go w górę i w dół."
+                                           : "Enter albo kliknięcie ustawia pada na początku, strzałki w lewo i w prawo przesuwają go w górę i w dół.")}
+            })},
+        {key: "library", label: "Gry", items: [
             choice("library.show", "show", "Pokazuj gry", [["all", "Wszystkie"], ["installed", "Zainstalowane"], ["missing", "Niezainstalowane"],
                                                     ["played", "Grane"], ["unplayed", "Niegrane"]],
                    "Które gry widać na liście."),
@@ -80,45 +98,15 @@ FocusScope {
              help: "Ukryta seria znika z widoku „Serie” na tym komputerze. Jej gry zostają na liście wszystkich gier i na swoich platformach."},
             {key: "kinds", label: "Ukryte rodzaje gier", opens: true, value: hiddenKinds.length + " z " + kinds.length,
              help: "Dema, wersje beta, hacki i podobne. Gra z choć jedną zwykłą wersją zostaje na liście."},
-            {key: "dir.games", label: "Folder gier GOG", opens: !AppState.tv, value: AppState.settings.gamesDir || "games",
-             help: folderHelp("Tu instalują się nowe gry GOG.")},
-            {key: "dir.roms", label: "Folder ROM-ów", opens: !AppState.tv, value: AppState.settings.romsDir || "roms",
-             help: folderHelp("Tu trafiają nowe ROM-y, każdy system we własnym podfolderze.")}]},
-        {key: "deck", label: "Deck", items: [
-            choice("deck.enabled", "deck", "Deck na pulpicie", [["0", "Wyłączony"], ["1", "Włączony"]],
-                   "Pasek u góry pulpitu z zainstalowanymi grami. Najedź na niego, a rozwinie się panel; dwuklik uruchamia grę. "
-                   + "Zamknięcie okna programu chowa je wtedy do ikony przy zegarze. W trybie telewizora Deck się nie pokazuje.")]
-            .concat(AppState.settings.deck === "1" && !AppState.tv ? [{key: "deckGroups", label: "Grupy Decka", opens: true,
-                help: "Kolejność, widoczność i nazwy zakładek. Wygląd i wymiary są w menu pod prawym przyciskiem na pasku Decka."},
-               {key: "autostart", label: "Uruchamiaj z Windows", value: AppState.autostart ? "Tak" : "Nie",
-                help: "Po zalogowaniu pojawia się sam Deck, a okno programu zostaje schowane."}] : [])},
-        {key: "language", label: "Języki i wersje gier", items: [
             {key: "languages", label: "Moje języki", opens: true,
              value: languages.map(function (l) { return AppState.languageName(l) }).join(", "),
              help: "Pierwszy jest główny: zaznacza się przy instalacji gier GOG i w nim są opisy, jeśli istnieją. Zapisane na koncie; zmiana wymaga połączenia z serwerem."},
             choice("account.regions", "regions", "Wydania gier na konsole", [["USA,World,Europe,Japan", "Najpierw USA"],
                    ["Europe,World,USA,Japan", "Najpierw Europa"], ["Japan,World,USA,Europe", "Najpierw Japonia"]],
                    "Które wydanie gry jest domyślne, gdy jest ich kilka. Dotyczy też gier już zainstalowanych bez własnego wyboru wersji. Zmiana wymaga połączenia z serwerem.")]},
-        {key: "art", label: "Źródła grafik", items: AppState.artSources.map(function (s, i) {
-            return {key: "art", start: i, label: s.label, opens: true, value: s.ready ? "klucz zapisany" : "brak klucza", help: s.about} })},
-        {key: "achievements", label: "Osiągnięcia", items: (raUser === ""
-            ? [{key: "raLogin", label: "Zaloguj do RetroAchievements", opens: true, help: raHelp("Zdobywaj osiągnięcia w grach na emulatorach RetroArch, DuckStation, PCSX2 i Dolphin.")}]
-                .concat((AppState.achievements.found || []).map(function (f) {
-                    return {key: "raUse", family: f.family, label: "Użyj konta z " + f.label, value: f.user,
-                            help: raHelp("To konto jest już wpisane w emulatorze. EmuStart użyje go we wszystkich.")} }))
-            : [{key: "raAccount", label: "Konto", value: raUser,
-                help: raHelp("Osiągnięcia działają dla wydań gier, które zna serwis. Tłumaczenia i rzadkie wersje często ich nie mają.")},
-               choice("achievements.hardcore", "hardcore", "Tryb hardcore", [["0", "Wyłączony"], ["1", "Włączony"]],
-                      "Osiągnięcia są więcej warte, ale w grze nie da się wczytywać stanów. Dotyczy następnej uruchomionej gry."),
-               {key: "raLogout", label: "Wyloguj", help: raHelp("Usuwa konto z tego komputera. Osiągnięcia zostają w serwisie.")}])},
-        {key: "emulators", label: "Emulatory", items: [
-            {key: "platformEmus", label: "Emulatory platform", opens: true,
-             help: "Emulator dla wszystkich gier danej platformy. Każdy gracz wybiera swój. Wybór przy pojedynczej grze jest ważniejszy."},
-            {key: "emuSettings", label: "Przywróć poprzednie ustawienia", opens: true,
-             help: "Każdy gracz ma własne ustawienia emulatorów, te same na wszystkich swoich komputerach. Zapisują się po każdej grze. "
-                   + "Ekran, dźwięk i foldery zostają osobne dla komputera. Jeśli jakaś zmiana coś zepsuła, wybierz wersję sprzed niej."},
-            choice("xenia.full_version", "xeniaFull", "Pełna wersja gier Xbox 360 ze sklepu", [["0", "Wyłączona"], ["1", "Włączona"]],
-                   "Bez tego gry ze sklepu mogą uruchamiać się jako wersje próbne. Włącz, jeśli masz kupione pełne wersje. Dotyczy następnej uruchomionej gry.")]},
+        {key: "places", label: "Miejsce na gry", items: [
+            folder("dir.games", "Gry komputerowe (GOG)", "Tu instalują się nowe gry GOG."),
+            folder("dir.roms", "Gry na konsole i automaty", "Tu trafiają nowe ROM-y, każda platforma we własnym podfolderze.")]},
         {key: "updates", label: "Aktualizacje", items: [
             AppState.newVersion !== ""
                 ? {key: "program", label: "Zainstaluj nową wersję programu", opens: true, value: AppState.newVersion,
@@ -130,26 +118,55 @@ FocusScope {
             choice("updates.apply_policy", "policy", "Nowe wersje gier", [["ask", "Pytaj przed instalacją"], ["auto", "Instaluj automatycznie"]],
                    "Co zrobić, gdy jest nowa wersja zainstalowanej gry."),
             {key: "check", label: "Sprawdź aktualizacje teraz", help: AppState.updatesSummary}]},
-        {key: "player", label: "Gracz", items: [
+        {key: "player", label: "Konto i serwer", items: [
             {key: "changePlayer", label: "Zmień albo dodaj gracza", opens: true, value: player.name || "",
              help: playerBusy + "Program uruchomi się od nowa i zapyta, kto gra. Każdy ma własne konto, zapisy, grafiki, serie i wygląd. Gry i emulatory są wspólne."},
             player.pin ? {key: "clearPin", label: "Usuń PIN", opens: true, help: "Program zapyta o obecny PIN i przestanie pytać o niego przy starcie."}
                        : {key: "setPin", label: "Ustaw PIN", opens: true,
                           help: "Program zapyta o PIN przed wczytaniem tego gracza. To ochrona przed pomyłką i ciekawością domowników, nie przed kimś, kto ma dostęp do plików komputera."}]
             .concat(player.others > 0 ? [{key: "removePlayer", label: "Usuń gracza z tego komputera", opens: true,
-                help: playerBusy + "Usuwa jego ustawienia i klucze z tego komputera. Konto na serwerze, gry i zapisy zostają."}] : [])},
-        {key: "server", label: "Serwer", items: [
+                help: playerBusy + "Usuwa jego ustawienia i klucze z tego komputera. Konto na serwerze, gry i zapisy zostają."}] : [])
+            .concat([
+            {key: "connection", label: "Połączenie z serwerem", value: AppState.phase === "offline" ? "brak" : "działa",
+             help: AppState.phase === "offline" ? "Program sam ponawia próbę co kilka minut. Wybierz ten wiersz, żeby spróbować teraz. Zainstalowane gry działają bez serwera."
+                                                : "Program jest połączony z serwerem EmuStart."},
             {key: "reconnect", label: "Połącz z serwerem od nowa", opens: true,
-             help: "Otwiera ekran rejestracji. Potrzebny jest nowy link albo kod z serwera."}]},
-        // Kolejność graczy (6b-22): numer zależy od listy, nie od kolejności podłączania.
-        {key: "pads", label: "Pady", items: AppState.pads.length === 0
-            ? [{key: "noPads", label: "Nie wykryto pada", help: "Podłącz pada, a pojawi się na liście."}]
-            : AppState.pads.map(function (p) {
-                return {key: "pad", pad: p.id, label: p.name, cycles: true, value: p.player > 0 ? "Gracz " + p.player : "niepodłączony",
-                        help: "W grach na emulatorach graczem 1 jest pierwszy podłączony pad z tej listy. " +
-                              (AppState.tv ? Input.padName("A") + " ustawia pada na początku, lewo i prawo przesuwają go w górę i w dół."
-                                           : "Enter albo kliknięcie ustawia pada na początku, strzałki w lewo i w prawo przesuwają go w górę i w dół.")}
-            })},
+             help: "Otwiera ekran rejestracji. Potrzebny jest nowy link albo kod z serwera."}])},
+        {key: "achievements", label: "Osiągnięcia", items: (raUser === ""
+            ? [{key: "raLogin", label: "Zaloguj do RetroAchievements", opens: true, help: raHelp("Zdobywaj osiągnięcia w grach na emulatorach RetroArch, DuckStation, PCSX2 i Dolphin.")}]
+                .concat((AppState.achievements.found || []).map(function (f) {
+                    return {key: "raUse", family: f.family, label: "Użyj konta z " + f.label, value: f.user,
+                            help: raHelp("To konto jest już wpisane w emulatorze. EmuStart użyje go we wszystkich.")} }))
+            : [{key: "raAccount", label: "Konto", value: raUser,
+                help: raHelp("Osiągnięcia działają dla wydań gier, które zna serwis. Tłumaczenia i rzadkie wersje często ich nie mają.")},
+               choice("achievements.hardcore", "hardcore", "Tryb hardcore", [["0", "Wyłączony"], ["1", "Włączony"]],
+                      "Osiągnięcia są więcej warte, ale w grze nie da się wczytywać stanów. Dotyczy następnej uruchomionej gry."),
+               {key: "raLogout", label: "Wyloguj", help: raHelp("Usuwa konto z tego komputera. Osiągnięcia zostają w serwisie.")}])},
+        {key: "deck", label: "Deck", items: [
+            choice("deck.enabled", "deck", "Deck na pulpicie", [["0", "Wyłączony"], ["1", "Włączony"]],
+                   "Pasek u góry pulpitu z zainstalowanymi grami. Najedź na niego, a rozwinie się panel; dwuklik uruchamia grę. "
+                   + "Zamknięcie okna programu chowa je wtedy do ikony przy zegarze. W trybie telewizora Deck się nie pokazuje.")]
+            .concat(AppState.settings.deck === "1" && !AppState.tv ? [{key: "deckGroups", label: "Grupy Decka", opens: true,
+                help: "Kolejność, widoczność i nazwy zakładek. Wygląd i wymiary są w menu pod prawym przyciskiem na pasku Decka."},
+               {key: "autostart", label: "Uruchamiaj z Windows", cycles: true, values: [["0", "Nie"], ["1", "Tak"]],
+                index: AppState.autostart ? 1 : 0, value: AppState.autostart ? "Tak" : "Nie",
+                help: "Po zalogowaniu pojawia się sam Deck, a okno programu zostaje schowane."}] : [])},
+        {key: "advanced", label: "Zaawansowane", items: [
+            {group: "Emulatory", key: "platformEmus", label: "Emulatory platform", opens: true,
+             help: "Emulator dla wszystkich gier danej platformy. Każdy gracz wybiera swój. Wybór przy pojedynczej grze jest ważniejszy."},
+            {group: "Emulatory", key: "emuSettings", label: "Przywróć poprzednie ustawienia", opens: true,
+             help: "Każdy gracz ma własne ustawienia emulatorów, te same na wszystkich swoich komputerach. Zapisują się po każdej grze. "
+                   + "Ekran, dźwięk i foldery zostają osobne dla komputera. Jeśli jakaś zmiana coś zepsuła, wybierz wersję sprzed niej."},
+            choice("xenia.full_version", "xeniaFull", "Pełna wersja gier Xbox 360 ze sklepu", [["0", "Wyłączona"], ["1", "Włączona"]],
+                   "Bez tego gry ze sklepu mogą uruchamiać się jako wersje próbne. Włącz, jeśli masz kupione pełne wersje. Dotyczy następnej uruchomionej gry.")]
+            .concat(AppState.artSources.map(function (s, i) {
+            return {key: "art", start: i, group: "Dodatkowe grafiki (opcjonalne)", label: s.label, opens: true, value: s.ready ? "połączone" : "niepołączone", help: s.about + " Niepotrzebne do grania: gry mają już grafiki z serwera."} }))},
+        {key: "help", label: "Pomoc", items: [
+            {key: "copyProblems", label: "Kopiuj szczegóły dla administratora", value: copied ? "skopiowane" : "",
+             help: "Kopiuje wersję programu i ostatnie błędy, bez haseł, kluczy i nazwy konta Windows. Wklej je w wiadomości do osoby, która prowadzi serwer."}]
+            .concat(AppState.problems.length === 0 ? [{key: "noProblems", group: "Ostatnie błędy", label: "Nie było żadnych błędów"}]
+                : AppState.problems.map(function (p) {
+                    return {key: "problem", group: "Ostatnie błędy", label: p.text, value: new Date(p.at).toLocaleString(Qt.locale("pl_PL"), "d MMM, HH:mm"), help: p.text} }))},
         {key: "exit", label: "Wyjdź z EmuStart", items: []}
     ]
 
@@ -160,8 +177,17 @@ FocusScope {
     function raHelp(text) {
         return text + (AppState.achievements.message ? "\n\n" + AppState.achievements.message : "")
     }
-    function folderHelp(text) {
-        return text + (AppState.tv ? " Folder zmienisz w widoku pulpitu." : " Sama nazwa oznacza folder obok programu.")
+    function folder(key, label, help) {
+        var f = AppState.folders[key] || ({})
+        return {key: key, label: label, opens: true, value: f.path || "",
+                help: help + (f.path ? "\n\n" + f.path : "") + (f.free >= 0 ? "\nWolne miejsce: " + (f.free / 1e9).toLocaleString(Qt.locale("pl_PL"), "f", 1) + " GB" : "")
+                      + (AppState.folders.message ? "\n\n" + AppState.folders.message : "")
+                      + (AppState.tv ? "\n\nInny folder wskażesz w widoku komputerowym." : "")}
+    }
+    function apply(o, value) {
+        if (o.key === "profile" && value === "tv" && !AppState.tv) askingTv = true
+        else if (o.key === "autostart") AppState.autostart = value === "1"
+        else AppState.setSetting(o.key, value)
     }
     function movePad(o, index) {
         list.currentIndex = Math.max(0, Math.min(rows.length - 1, index))
@@ -169,10 +195,11 @@ FocusScope {
     }
     function press(o) {
         if (o.pad) { movePad(o, 0); return }
-        if (o.values) cycle(o, 1)
+        if (o.values) picking = o
         else if (o.key === "systems") choosingSystems = true
         else if (o.key === "deckGroups") deckGroupsRequested()
-        else if (o.key === "autostart") AppState.autostart = !AppState.autostart
+        else if (o.key === "connection") { if (AppState.phase === "offline") AppState.connectNow() }
+        else if (o.key === "copyProblems") { AppState.copyProblems(); copied = true }
         else if (o.key === "series") openSeries()
         else if (o.key === "kinds") choosingKinds = true
         else if (o.key === "languages") choosingLanguages = true
@@ -189,11 +216,11 @@ FocusScope {
         else if (o.key === "check") AppState.checkUpdatesNow()
         else if (o.key === "program") programRequested()
         else if (o.key === "reconnect") reconnect()
-        else if (o.opens) AppState.chooseFolder(o.key)
+        else if (o.key.startsWith("dir.")) folderKey = o.key
     }
     function cycle(o, step) {
         if (o.pad) { movePad(o, list.currentIndex + step); return }
-        AppState.setSetting(o.key, o.values[(o.index + step + o.values.length) % o.values.length][0])
+        apply(o, o.values[(o.index + step + o.values.length) % o.values.length][0])
     }
     function saveSystems(shown) {
         AppState.setSetting("library.hidden", AppState.systems.map(function (s) { return s.key })
@@ -252,7 +279,12 @@ FocusScope {
     onChoosingKindsChanged: if (!choosingKinds) forceActiveFocus()
     onChoosingSeriesChanged: if (!choosingSeries) forceActiveFocus()
     onChoosingLanguagesChanged: if (!choosingLanguages) forceActiveFocus()
-    Component.onCompleted: forceActiveFocus()
+    Component.onCompleted: {
+        AppState.openFolders()
+        var at = sections.findIndex(function (s) { return s.key === startSection })
+        if (at >= 0) { show(at); enter() }
+        forceActiveFocus()
+    }
 
     Keys.onPressed: (event) => {
         var a = Input.action(event)
@@ -349,7 +381,7 @@ FocusScope {
                 width: parent.width
                 visible: safe.wide && text !== ""
                 wrapMode: Text.WordWrap
-                text: page.option ? page.option.label : ""
+                text: page.described ? page.described.label : ""
                 color: Theme.text
                 font.family: Theme.bodyFont
                 font.weight: Font.DemiBold
@@ -361,12 +393,22 @@ FocusScope {
                 width: parent.width
                 wrapMode: Text.WordWrap
                 lineHeight: 1.2
-                text: page.option ? page.option.help || "" : ""
+                text: page.described ? page.described.help || "" : ""
                 color: Theme.textMuted
                 font.family: Theme.bodyFont
                 font.pixelSize: page.size * 0.92
                 textFormat: Text.PlainText
             }
+        }
+        ActionButton {
+            objectName: "settingsBack"
+            visible: !AppState.tv
+            anchors.right: parent.right
+            anchors.verticalCenter: heading.verticalCenter
+            primary: false
+            size: page.size
+            text: "Wróć do biblioteki"
+            onActivated: page.closed()
         }
         HintsBar {
             id: hints
@@ -378,6 +420,60 @@ FocusScope {
         }
     }
 
+    Loader {
+        objectName: "valuesLoader"
+        anchors.fill: parent
+        active: page.picking !== null
+        sourceComponent: MoreMenu {
+            size: page.size
+            title: page.picking.label.toUpperCase()
+            note: page.picking.help || ""
+            items: page.picking.values.map(function (v, i) { return {key: v[0], label: v[1], value: i === page.picking.index ? "wybrane" : ""} })
+            Component.onCompleted: current = page.picking.index
+            onChosen: (key) => { var o = page.picking; page.picking = null; page.apply(o, key) }
+            onClosed: page.picking = null
+        }
+        onLoaded: item.forceActiveFocus()
+    }
+    Loader {
+        objectName: "folderLoader"
+        anchors.fill: parent
+        active: page.folderKey !== ""
+        sourceComponent: MoreMenu {
+            readonly property var place: AppState.folders[page.folderKey] || ({})
+            size: page.size
+            title: page.folderKey === "dir.games" ? "GRY KOMPUTEROWE" : "GRY NA KONSOLE"
+            note: (place.path || "") + "\n\nZmiana dotyczy nowych gier. Dotychczasowe gry i zapisy zostają tam, gdzie są."
+            items: (AppState.tv ? [] : [{key: "choose", label: "Zmień folder", opens: true}, {key: "show", label: "Otwórz folder"}])
+                .concat(place.custom ? [{key: "default", label: "Przywróć domyślny"}] : [])
+                .concat(AppState.tv && !place.custom ? [{key: "", label: "Folder domyślny"}] : [])
+            onChosen: (key) => {
+                var folder = page.folderKey
+                page.folderKey = ""
+                if (key === "choose") AppState.chooseFolder(folder)
+                else if (key === "show") AppState.showFolder(folder)
+                else if (key === "default") AppState.setSetting(folder, folder === "dir.games" ? "games" : "roms")
+            }
+            onClosed: page.folderKey = ""
+        }
+        onLoaded: item.forceActiveFocus()
+    }
+    Loader {
+        objectName: "tvLoader"
+        anchors.fill: parent
+        active: page.askingTv
+        sourceComponent: OptionsDialog {
+            size: page.size
+            title: "Włączyć widok telewizora?"
+            note: "To pełny ekran sterowany padem albo klawiaturą: strzałki wybierają, Enter otwiera, Esc wraca, F10 otwiera ustawienia. "
+                  + "Do widoku komputerowego wrócisz w ustawieniach albo klikając myszą dwa razy."
+            allowEmpty: true
+            confirmText: "WŁĄCZ"
+            onConfirmed: { page.askingTv = false; AppState.setSetting("profile", "tv") }
+            onCanceled: page.askingTv = false
+        }
+        onLoaded: Qt.callLater(function () { if (item) item.focusStart() })
+    }
     Loader {
         id: artLoader
         anchors.fill: parent

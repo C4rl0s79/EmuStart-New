@@ -11,6 +11,7 @@ Rectangle {
     property bool focused: false
     property bool selected: false  // wybrany dział, gdy fokus jest po prawej
     property real size: 24
+    readonly property bool hovering: mouse.containsMouse
     signal activated()
 
     implicitHeight: size * 2.5
@@ -56,6 +57,8 @@ Rectangle {
         textFormat: Text.PlainText
     }
     MouseArea {
+        id: mouse
+        hoverEnabled: enabled
         anchors.fill: parent
         enabled: !AppState.tv
         onClicked: row.activated()

@@ -40,6 +40,8 @@ class LibraryModel : public QAbstractListModel {
     Q_PROPERTY(QString filter READ filter WRITE setFilter NOTIFY filterChanged)
     Q_PROPERTY(QString search READ search WRITE setSearch NOTIFY searchChanged)
     Q_PROPERTY(int count READ count NOTIFY countChanged)
+    // Wszystkie znane gry, także ukryte i odfiltrowane; 0 = nie ma czego pokazać.
+    Q_PROPERTY(int games READ games NOTIFY gamesChanged)
     // Filtry gracza (6b-20): klucze z `facet()`, "" = bez filtra. `activeFilters` = ile z nich jest
     // ustawionych.
     Q_PROPERTY(QString genre READ genre WRITE setGenre NOTIFY filtersChanged)
@@ -61,8 +63,9 @@ public:
         CoverRole,
         HeroRole,
         LogoRole,
-        GroupRole,  // kafel serii albo kolekcji; false = gra
-        WideRole    // kafel serii (8-6): poziomy 20:9 z ilustracją i logo
+        GroupRole,   // kafel serii albo kolekcji; false = gra
+        StatusRole,  // „ready” = zainstalowana, „paused” = wstrzymana instalacja, pusty = do pobrania
+        WideRole     // kafel serii (8-6): poziomy 20:9 z ilustracją i logo
     };
 
     explicit LibraryModel(QObject* parent = nullptr);
@@ -116,6 +119,8 @@ public:
     // jak w `filter`).
     void setShow(const QString& show);
     void setInstalled(QSet<QString> ids);
+    void setUnfinished(QSet<QString> ids);
+    [[nodiscard]] int games() const { return static_cast<int>(items_.size()); }
     // Widoczne od następnego `setItems`.
     void setReleaseTitles(QHash<QString, QString> titles) { release_titles_ = std::move(titles); }
     void setHidden(QSet<QString> keys);
@@ -160,6 +165,7 @@ signals:
     void filterChanged();
     void searchChanged();
     void countChanged();
+    void gamesChanged();
     void filtersChanged();
     void filtersEdited(const QString& json);  // zmiana gracza, do zapisania
     void crumbsChanged();
@@ -213,7 +219,9 @@ private:
     [[nodiscard]] bool titled(const api::LibraryItem& g, const QString& needle) const;
 
     QSet<QString> only_;  // gry otwartej serii w Decku; pusty = bez ograniczenia
+    void statusChanged();
     QSet<QString> installed_;
+    QSet<QString> unfinished_;
     QHash<QString, QString> release_titles_;  // gra → tytuły innych wydań
     QSet<QString> hidden_;
     QSet<QString> hidden_series_;

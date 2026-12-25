@@ -2,6 +2,7 @@
 
 #include "es/cli/infra/pads.hpp"
 #include "es/common/diag.hpp"
+#include "es/ui/problem_log.hpp"
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -10,8 +11,11 @@
 // po windows.h
 #include "es/common/version.hpp"
 
+#include <QClipboard>
 #include <QCoreApplication>
 #include <QCursor>
+#include <QDateTime>
+#include <QDesktopServices>
 #include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -20,6 +24,7 @@
 #include <QLocale>
 #include <QSysInfo>
 #include <QTimer>
+#include <QUrl>
 #include <QWindow>
 #include <shobjidl.h>
 #include <wrl/client.h>
@@ -423,6 +428,10 @@ void AppState::startCore(const std::filesystem::path& root, const QString& mode)
         emit updatesSummaryChanged();
     });
     connect(core_, &ClientCore::started, this, &AppState::coreStarted);
+    connect(core_, &ClientCore::foldersLoaded, this, &AppState::setFolders);
+    connect(core_, &ClientCore::unfinishedLoaded, this, [this](const QStringList& ids) {
+        library_.setUnfinished(QSet<QString>(ids.begin(), ids.end()));
+    });
     connect(core_, &ClientCore::programUpdateFound, this, &AppState::setNewVersion);
     connect(core_, &ClientCore::restartRequested, this, [] {
         QCoreApplication::exit();  // nie `quit`: ono pyta okna, a przy Decku główne tylko się chowa
@@ -551,6 +560,7 @@ void AppState::takeGame(const QVariantMap& game) {
     emit gameChanged();
 }
 void AppState::failGame(const QString& gameId, const QString& message) {
+    addProblem(message);
     if (gameId != asked_game_) {
         return;
     }
@@ -573,6 +583,71 @@ void AppState::install(const QString& gameId, const QStringList& languages, bool
     post([c = core_, gameId, languages, withExtras, extrasSkipped, dlcs] {
         c->install(gameId, languages, withExtras, extrasSkipped, dlcs);
     });
+}
+
+void AppState::setFolders(const QVariantMap& folders) {
+    folders_ = folders;
+    emit foldersChanged();
+}
+
+void AppState::openFolders() {
+    post([c = core_] { c->publishFolders(); });
+}
+
+void AppState::showFolder(const QString& key) const {
+    std::filesystem::path dir(
+        folders_.value(key).toMap().value(QStringLiteral("path")).toString().toStdWString());
+    std::error_code ec;
+    while (!std::filesystem::exists(dir, ec) && dir.has_relative_path()) {
+        dir = dir.parent_path();  // powstanie przy pierwszej grze
+    }
+    if (!dir.empty()) {
+        QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdWString(dir.wstring())));
+    }
+}
+
+void AppState::connectNow() {
+    post([c = core_] { c->connectNow(); });
+}
+
+void AppState::resetView() {
+    library_.clearFilters();
+    library_.setSearch({});
+    setSetting(QStringLiteral("library.show"), QStringLiteral("all"));
+}
+
+void AppState::addProblem(const QString& text) {
+    if (text.isEmpty() || text == QStringLiteral("Anulowano.")) {
+        return;
+    }
+    problems_.prepend(QVariantMap{{QStringLiteral("at"), QDateTime::currentMSecsSinceEpoch()},
+                                  {QStringLiteral("text"), text},
+                                  {QStringLiteral("details"), problem_details(text)}});
+    while (problems_.size() > 20) {
+        problems_.removeLast();
+    }
+    emit problemsChanged();
+}
+
+QString AppState::problemsText() const {
+    QString out = QStringLiteral("EmuStart %1, połączenie: %2\n").arg(programVersion(), phase_);
+    for (const QVariant& v : problems_) {
+        const QVariantMap p = v.toMap();
+        out += QStringLiteral("\n%1  %2\n")
+                   .arg(QDateTime::fromMSecsSinceEpoch(p.value(QStringLiteral("at")).toLongLong())
+                            .toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")),
+                        p.value(QStringLiteral("text")).toString());
+        if (const QString details = p.value(QStringLiteral("details")).toString(); !details.isEmpty()) {
+            out += QStringLiteral("    %1\n").arg(details);
+        }
+    }
+    return redacted(out);
+}
+
+void AppState::copyProblems() const {
+    if (auto* c = QGuiApplication::clipboard(); c != nullptr) {
+        c->setText(problemsText());
+    }
 }
 
 void AppState::adopt(const QString& gameId) {
@@ -870,6 +945,9 @@ void AppState::setJobProgress(const QString& title, double done, double total, c
 }
 
 void AppState::setJobFinished(bool ok, const QString& message) {
+    if (!ok) {
+        addProblem(message);
+    }
     if (job_running_) {  // krótkie polecenie albo praca w tle; zadanie gracza trwa dalej
         if (!message.isEmpty()) {
             message_clock_.start();
@@ -896,6 +974,9 @@ void AppState::setPendingDevices(const QVariantList& items) {
 }
 
 void AppState::setSetting(const QString& key, const QString& value) {
+    if (key == QStringLiteral("profile")) {
+        force_tv_ = false;  // wybór gracza jest ważniejszy niż `--tv`
+    }
     if (key == QStringLiteral("deck.enabled") && value == QStringLiteral("0")) {
         setAutostart(false);  // bez Decka program otwierałby przy starcie systemu całe okno
     }

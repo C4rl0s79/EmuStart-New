@@ -9,6 +9,8 @@ Window {
     property string lastKey  // zaznaczenie w bibliotece; ekrany powstają od nowa po każdym powrocie (8-5)
     property string lastPlatform  // zaznaczenie w wyborze platformy, pusty = platforma biblioteki
     property bool settingsOpen: false
+    property string settingsSection: ""  // dział otwarty od razu
+    onSettingsOpenChanged: if (!settingsOpen) settingsSection = ""
     property bool exitOpen: false
     property bool platformsOpen: false
     property bool updateOpen: false
@@ -139,7 +141,7 @@ Window {
             size: Theme.tvText * 0.88 * tvJob.u
             wrap: true
         }
-        Timer { id: messageTime; interval: 15000 }
+        Timer { id: messageTime; interval: AppState.jobMessage.startsWith("Błąd:") ? 30000 : 15000 }
         Connections {
             target: AppState
             function onJobChanged() { if (AppState.jobMessage.length > 0) messageTime.restart() }
@@ -227,6 +229,43 @@ Window {
         onActiveChanged: if (!active) screen.forceActiveFocus()
     }
 
+    // Wyjście awaryjne z widoku TV (8-37): mysz niczym nie steruje, ale dwa kliknięcia wracają do widoku komputerowego.
+    MouseArea {
+        id: tvEscape
+        objectName: "tvEscape"
+        property bool asked: false
+        anchors.fill: parent
+        z: 30
+        enabled: AppState.tv && AppState.gameMenu === ""
+        onEnabledChanged: asked = false
+        onClicked: {
+            if (asked) AppState.setSetting("profile", "desktop")
+            else { asked = true; tvEscapeTime.restart() }
+        }
+        Timer { id: tvEscapeTime; interval: 10000; onTriggered: tvEscape.asked = false }
+        Rectangle {
+            readonly property real u: Theme.tvScale(root.width, root.height)
+            visible: tvEscape.asked
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: parent.height * 0.05
+            width: escapeText.width + 48 * u
+            height: escapeText.height + 32 * u
+            radius: 12 * u
+            color: Theme.surface
+            border.color: Theme.focusRing
+            border.width: 2
+            Text {
+                id: escapeText
+                anchors.centerIn: parent
+                text: "Kliknij jeszcze raz, aby wrócić do widoku komputerowego."
+                color: Theme.text
+                font.family: Theme.bodyFont
+                font.pixelSize: Theme.tvText * parent.u
+                textFormat: Text.PlainText
+            }
+        }
+    }
+
     // Nad wszystkim: zgłoszenia nowych urządzeń dla konta admin.
     DeviceApproval {
         id: approval
@@ -260,6 +299,7 @@ Window {
     Component {
         id: settingsPage
         SettingsScreen {
+            startSection: root.settingsSection
             onClosed: root.settingsOpen = false
             onExitRequested: root.exitOpen = true
             onProgramRequested: root.updateOpen = true
@@ -271,7 +311,7 @@ Window {
         LibraryDesktop {
             restoreKey: root.lastKey
             onCurrentKeyChanged: if (ready && currentKey !== "") root.lastKey = currentKey
-            onSettingsRequested: root.settingsOpen = true
+            onSettingsRequested: (section) => { root.settingsSection = section; root.settingsOpen = true }
             onOpened: (game) => { root.details = game; AppState.openGame(game.gameId) }
         }
     }
@@ -280,6 +320,7 @@ Window {
         LibraryTv {
             restoreKey: root.lastKey
             onCurrentKeyChanged: if (ready && currentKey !== "") root.lastKey = currentKey
+            onSettingsRequested: (section) => { root.settingsSection = section; root.settingsOpen = true }
             onPlatformsRequested: { root.lastPlatform = ""; root.platformsOpen = true }
             onOpened: (game) => { root.details = game; AppState.openGame(game.gameId) }
         }

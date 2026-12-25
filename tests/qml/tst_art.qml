@@ -244,6 +244,9 @@ Item {
             keyClick(Qt.Key_Right)
             verify(findChild(s, "artOpen0").activeFocus)
             findChild(s, "artSave0").activated()
+            compare(findChild(s, "artKey0").text, "abc")  // 8-37: po odmowie zostaje do poprawienia
+            AppState.setArtSources([{id: "igdb", label: "IGDB", about: "Serie", keyPage: "https://x", ready: true, checking: false,
+                                     failed: false, keyLabel: "Client ID", secretLabel: "Client Secret"}])
             compare(findChild(s, "artSecret0").text, "")
             compare(findChild(s, "artKey0").text, "")
             AppState.setArtSources([])

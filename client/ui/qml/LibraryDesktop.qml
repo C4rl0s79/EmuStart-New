@@ -31,7 +31,8 @@ FocusScope {
         }
     }
     signal opened(var game)
-    signal settingsRequested()
+    signal settingsRequested(string section)
+    property string filterFacet: ""  // filtr otwarty od razu
 
     readonly property alias grid: grid
     readonly property alias sidebar: sidebar
@@ -111,15 +112,15 @@ FocusScope {
             MouseArea {
                 anchors.fill: parent
                 enabled: !AppState.tv
-                onClicked: page.settingsRequested()
+                onClicked: page.settingsRequested("")
             }
         }
 
         Text {
             id: offlineNote
             objectName: "offlineNote"
-            anchors.bottom: settingsLink.top
-            anchors.bottomMargin: visible ? 16 : 0
+            anchors.bottom: connectNow.top
+            anchors.bottomMargin: visible ? 12 : 0
             x: 24
             width: parent.width - 48
             height: visible ? implicitHeight : 0
@@ -130,6 +131,20 @@ FocusScope {
             font.family: Theme.bodyFont
             font.pixelSize: 16
             textFormat: Text.PlainText
+        }
+
+        ActionButton {
+            id: connectNow
+            objectName: "connectNow"
+            anchors.bottom: settingsLink.top
+            anchors.bottomMargin: visible ? 16 : 0
+            x: 24
+            height: visible ? implicitHeight : 0
+            visible: AppState.phase === "offline"
+            primary: false
+            size: 15
+            text: "Połącz teraz"
+            onActivated: AppState.connectNow()
         }
 
         ListView {
@@ -242,7 +257,7 @@ FocusScope {
             id: search
             anchors.fill: parent
             anchors.leftMargin: 16
-            anchors.rightMargin: 16
+            anchors.rightMargin: 48
             verticalAlignment: TextInput.AlignVCenter
             color: Theme.text
             font.family: Theme.bodyFont
@@ -250,6 +265,10 @@ FocusScope {
             selectByMouse: !AppState.tv
             Component.onCompleted: text = AppState.library.search  // wpisane w TV
             onTextChanged: AppState.library.search = text
+            Connections {  // „Resetuj widok”
+                target: AppState.library
+                function onSearchChanged() { if (search.text !== AppState.library.search) search.text = AppState.library.search }
+            }
             Keys.onPressed: (event) => {
                 if (event.key === Qt.Key_Space) return  // tu spacja pisze, a nie zatwierdza
                 var a = Input.action(event)
@@ -261,6 +280,23 @@ FocusScope {
                     event.accepted = true
                 }
             }
+        }
+        Text {
+            objectName: "searchClear"
+            anchors.right: parent.right
+            width: 48
+            height: parent.height
+            visible: search.text.length > 0
+            text: "✕"
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            color: Theme.text
+            font.family: Theme.bodyFont
+            font.pixelSize: 18
+            textFormat: Text.PlainText
+            Accessible.role: Accessible.Button
+            Accessible.name: "Wyczyść wyszukiwanie"
+            MouseArea { anchors.fill: parent; enabled: !AppState.tv; onClicked: { search.text = ""; search.forceActiveFocus() } }
         }
         Text {
             anchors.verticalCenter: parent.verticalCenter
@@ -285,7 +321,7 @@ FocusScope {
         text: "POKAŻ: " + modes[mode][1]
         primary: mode > 0
         size: 16
-        onActivated: AppState.setSetting("library.show", modes[(mode + 1) % modes.length][0])
+        onActivated: { page.filterFacet = "show"; page.filterOpen = true }
         Keys.onLeftPressed: search.forceActiveFocus()
         Keys.onRightPressed: filterButton.forceActiveFocus()
         Keys.onDownPressed: grid.forceActiveFocus()
@@ -299,20 +335,26 @@ FocusScope {
         text: "FILTRY" + (AppState.library.activeFilters > 0 ? " (" + AppState.library.activeFilters + ")" : "")
         primary: AppState.library.activeFilters > 0
         size: 16
-        onActivated: page.filterOpen = true
+        onActivated: { page.filterFacet = ""; page.filterOpen = true }
         Keys.onLeftPressed: showButton.forceActiveFocus()
         Keys.onDownPressed: grid.forceActiveFocus()
     }
 
-    Text {
+    EmptyLibrary {
+        id: empty
         objectName: "emptyLibrary"
+        z: 1
         anchors.centerIn: grid
-        visible: AppState.library.count === 0
-        text: "Brak gier do pokazania."
-        color: Theme.textMuted
-        font.family: Theme.bodyFont
-        font.pixelSize: 18
-        textFormat: Text.PlainText
+        width: Math.min(grid.width - 32, 560)
+    }
+    ViewChips {
+        id: chips
+        objectName: "viewChips"
+        anchors.left: searchBox.left
+        anchors.top: searchBox.bottom
+        anchors.topMargin: visible ? 12 : 0
+        width: filterButton.x + filterButton.width - searchBox.x
+        onRemoved: grid.forceActiveFocus()
     }
 
     // Otwarta seria albo kolekcja; kliknięcie albo Esc = poziom wyżej.
@@ -321,7 +363,7 @@ FocusScope {
         objectName: "crumbs"
         anchors.left: searchBox.left
         anchors.right: filterButton.right
-        anchors.top: searchBox.bottom
+        anchors.top: chips.bottom
         anchors.topMargin: visible ? 12 : 0
         height: visible ? implicitHeight : 0
         visible: AppState.library.crumbs !== ""
@@ -371,6 +413,7 @@ FocusScope {
             required property bool group
             required property bool wide
             required property string logo
+            required property string status
             width: GridView.view.cellWidth
             height: GridView.view.cellHeight
             CoverTile {
@@ -386,6 +429,7 @@ FocusScope {
                 textSize: 17
                 named: parent.group
                 badge: AppState.library.filter.startsWith("grp:")
+                mark: AppState.settings.show === "installed" ? "" : parent.status
                 focused: parent.GridView.isCurrentItem && grid.activeFocus
             }
             SeriesTile {
@@ -434,7 +478,7 @@ FocusScope {
                 else moveCurrentIndexUp()
                 break
             case "down": moveCurrentIndexDown(); break
-            case "accept": page.open(currentIndex); break
+            case "accept": if (AppState.library.count === 0) empty.act(); else page.open(currentIndex); break
             case "zoomOut": page.show(AppState.library.jump(currentIndex, false)); break
             case "zoomIn": page.show(AppState.library.jump(currentIndex, true)); break
             case "back": if (!page.leaveGroup()) return; break
@@ -442,16 +486,6 @@ FocusScope {
             }
             event.accepted = true
         }
-    }
-
-    Text {
-        anchors.centerIn: grid
-        visible: AppState.library.count === 0
-        text: AppState.notice.length > 0 ? AppState.notice : "Brak gier dla tego filtra."
-        color: Theme.textMuted
-        font.family: Theme.bodyFont
-        font.pixelSize: 20
-        textFormat: Text.PlainText
     }
 
     Rectangle {
@@ -474,7 +508,12 @@ FocusScope {
         z: 5
         active: page.filterOpen
         focus: active
-        sourceComponent: LibraryFilter { size: 18; onDismissed: page.filterOpen = false }
+        sourceComponent: LibraryFilter {
+            size: 18
+            Component.onCompleted: if (page.filterFacet !== "") enter(page.filterFacet)
+            onDismissed: page.filterOpen = false
+            onSettingsRequested: { page.filterOpen = false; page.settingsRequested("library") }
+        }
         onLoaded: item.forceActiveFocus()
         onActiveChanged: if (!active) filterButton.forceActiveFocus()
     }

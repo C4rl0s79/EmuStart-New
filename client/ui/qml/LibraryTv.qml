@@ -10,6 +10,7 @@ FocusScope {
     property bool ready: false
     signal platformsRequested()
     signal opened(var game)
+    signal settingsRequested(string section)
 
     readonly property real u: Theme.tvScale(width, height)
     readonly property real bodySize: Theme.tvText * u
@@ -60,7 +61,7 @@ FocusScope {
         // Karuzela zawija się (widać koniec listy po lewej stronie początku), więc nawigacja też.
         case "left": flow.decrementCurrentIndex(); break
         case "right": flow.incrementCurrentIndex(); break
-        case "accept": page.open(); break
+        case "accept": if (AppState.library.count === 0) empty.act(); else page.open(); break
         case "back":
             var row = AppState.library.leave()
             if (row >= 0) page.jumpTo(row)
@@ -236,6 +237,7 @@ FocusScope {
                 required property bool group
                 required property bool wide
                 required property string logo
+                required property string status
                 height: flow.height
                 coverHeight: flow.height * (page.wide ? 0.62 : 0.68)
                 width: coverHeight * (wide ? 20 / 9 : 0.75)
@@ -261,6 +263,7 @@ FocusScope {
                     still: flow.moving
                     textSize: 22 * page.u
                     named: slot.group
+                    mark: AppState.settings.show === "installed" ? "" : slot.status
                     badge: AppState.library.filter.startsWith("grp:")
                     focused: slot.PathView.isCurrentItem && flow.activeFocus
                 }
@@ -295,7 +298,7 @@ FocusScope {
                 horizontalAlignment: Text.AlignHCenter
                 elide: Text.ElideRight
                 text: parent.game ? parent.game.title.toUpperCase()
-                      : AppState.notice.length > 0 ? AppState.notice : "Brak gier do pokazania. Zmień filtry przyciskiem X."
+                      : ""  // powód pokazuje `EmptyLibrary`
                 color: Theme.text
                 font.family: parent.game ? Theme.displayFont : Theme.bodyFont
                 font.pixelSize: 28 * page.u
@@ -306,7 +309,8 @@ FocusScope {
                 objectName: "focusedMeta"
                 anchors.horizontalCenter: parent.horizontalCenter
                 visible: parent.game !== null
-                text: parent.game ? parent.game.system + (parent.game.year ? "  ·  " + parent.game.year : "") : ""
+                text: parent.game ? parent.game.system + (parent.game.year ? "  ·  " + parent.game.year : "")
+                                    + (parent.game.group ? "" : parent.game.status === "ready" ? "  ·  Gotowa do gry" : parent.game.status === "paused" ? "  ·  Wstrzymana" : "  ·  Do pobrania") : ""
                 color: Theme.text
                 font.family: Theme.bodyFont
                 font.pixelSize: page.bodySize
@@ -314,12 +318,20 @@ FocusScope {
             }
         }
 
+        EmptyLibrary {
+            id: empty
+            objectName: "emptyLibrary"
+            anchors.centerIn: parent
+            width: parent.width * 0.6
+            size: page.bodySize
+        }
+
         HintsBar {
             id: hints
             anchors.bottom: parent.bottom
             anchors.horizontalCenter: parent.horizontalCenter
             textSize: page.bodySize
-            hints: [{button: "A", label: page.current && page.current.group ? "Otwórz" : "Szczegóły"}, {button: "LB RB", label: "System"},
+            hints: [{button: "A", label: !page.current && empty.action !== "" ? empty.action.charAt(0) + empty.action.slice(1).toLowerCase() : page.current && page.current.group ? "Otwórz" : "Szczegóły"}, {button: "LB RB", label: "System"},
                     {button: "LT RT", label: page.current && !page.current.group && (AppState.library.filter === "grp:series" || AppState.settings.sort === "new" || AppState.settings.sort === "old") ? "Rok" : "Litera"},
                     {button: "X", label: "Filtry" + (AppState.library.activeFilters > 0 ? " (" + AppState.library.activeFilters + ")" : "")},
                     {button: "START", label: "Ustawienia"},
@@ -331,7 +343,11 @@ FocusScope {
         anchors.fill: parent
         active: page.filterOpen
         focus: active
-        sourceComponent: LibraryFilter { size: page.bodySize; onDismissed: page.filterOpen = false }
+        sourceComponent: LibraryFilter {
+            size: page.bodySize
+            onDismissed: page.filterOpen = false
+            onSettingsRequested: { page.filterOpen = false; page.settingsRequested("library") }
+        }
         onLoaded: item.forceActiveFocus()
         onActiveChanged: if (!active) { page.jumpTo(Math.max(0, AppState.library.rowOf(page.filterFrom))); flow.forceActiveFocus() }
     }

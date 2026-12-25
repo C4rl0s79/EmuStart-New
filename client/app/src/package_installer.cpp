@@ -16,6 +16,7 @@
 #include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <mutex>
 #include <optional>
@@ -512,8 +513,10 @@ ClientResult<void> check_space(fs::path root, std::uint64_t needed) {
     }
     const auto space = fs::space(root, ec);
     if (!ec && space.available < needed) {
-        return fail(ClientErrc::no_space, "za mało miejsca: potrzeba " + std::to_string(needed) +
-                                              " B, wolne " + std::to_string(space.available) + " B");
+        return fail(ClientErrc::no_space,
+                    std::format("Za mało miejsca na dysku {}. Potrzeba {:.1f} GB, wolne {:.1f} GB.",
+                                common::utf8_of(root.root_name()), static_cast<double>(needed) / 1e9,
+                                static_cast<double>(space.available) / 1e9));
     }
     return {};
 }

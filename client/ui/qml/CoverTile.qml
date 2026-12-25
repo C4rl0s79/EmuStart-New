@@ -14,6 +14,7 @@ Rectangle {
     property bool named: false  // tytuł także na okładce (7-23: kafelek serii albo kolekcji)
     property bool badge: false  // platforma także na okładce (7-22: serie i kolekcje)
     property real textSize: 16
+    property string mark: ""    // „ready” albo „paused” (8-37); znak, nie sam kolor
 
     radius: width * 0.06
     antialiasing: true
@@ -127,6 +128,30 @@ Rectangle {
                 font.bold: !tile.named
                 textFormat: Text.PlainText
             }
+        }
+    }
+
+    Rectangle {
+        objectName: "statusMark"
+        visible: tile.mark !== ""
+        anchors.right: parent.right
+        anchors.rightMargin: tile.width * 0.05
+        y: (tile.shown.visible ? parent.height - tile.shown.paintedHeight : 0) + tile.width * 0.05
+        width: Math.max(height, markText.implicitWidth + tile.textSize * 0.7)
+        height: tile.textSize * 1.4
+        radius: height / 2
+        color: Theme.background
+        border.color: Theme.accentPixel
+        border.width: 1
+        Text {
+            id: markText
+            anchors.centerIn: parent
+            text: tile.mark === "ready" ? "✓" : "Wstrzymana"
+            color: Theme.text
+            font.family: Theme.bodyFont
+            font.pixelSize: tile.textSize * 0.8
+            font.bold: true
+            textFormat: Text.PlainText
         }
     }
 
