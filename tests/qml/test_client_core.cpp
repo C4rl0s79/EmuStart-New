@@ -392,10 +392,10 @@ TEST_CASE("8-33: w trakcie instalacji dzialaja ustawienia i inne gry, zadania id
         REQUIRE(pump([&] { return log.size() == 6; }));
         CHECK(state_of("7").empty());
         core.install("gog:7", {}, false, {}, {});
-        REQUIRE(pump([&] { return log.size() == 7; }));
+        REQUIRE(pump([&] { return !state_of("7").empty(); }));  // instalacja już zapisana w bazie
         core.requestStop();
     }  // zamknięcie w trakcie: czeka na przerwanie zadania
-    CHECK(state_of("7") != "");  // do wznowienia albo już gotowe, nigdy zgubione
+    CHECK_FALSE(state_of("7").empty());  // do wznowienia albo już gotowe, nigdy zgubione
 
     es::ui::ClientCore again(nullptr, std::chrono::milliseconds(200), std::nullopt);
     int ends = 0;
