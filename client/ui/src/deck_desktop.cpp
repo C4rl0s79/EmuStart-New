@@ -54,6 +54,12 @@ std::vector<TopWindow> top_windows() {
 
 void place(QWindow& window) {
     const HWND own = reinterpret_cast<HWND>(window.winId());
+    // Qt przy `WindowDoesNotAcceptFocus` nie ustawia stylu: okno trafiałoby do menu nad grą jako okno
+    // programu.
+    const LONG_PTR style = GetWindowLongPtrW(own, GWL_EXSTYLE);
+    if ((style & WS_EX_NOACTIVATE) == 0) {
+        SetWindowLongPtrW(own, GWL_EXSTYLE, style | WS_EX_NOACTIVATE);
+    }
     const DeckPlace to = deck_place(top_windows(), window.winId());
     if (to.kind == DeckPlace::Kind::top || to.kind == DeckPlace::Kind::below) {
         const HWND after = to.kind == DeckPlace::Kind::top ? HWND_TOP : reinterpret_cast<HWND>(to.after);
@@ -233,6 +239,8 @@ void DeckDesktop::pin(QObject* window) {
     }
     if (std::ranges::none_of(pinned_, [w](const auto& p) { return p == w; })) {
         pinned_.emplace_back(w);
+        // Pokazane okno system stawia na wierzchu, a QML pokazuje je czasem dopiero po `pin`.
+        connect(w, &QWindow::visibleChanged, this, [this] { guard(true); }, Qt::QueuedConnection);
     }
     if (on_windows()) {
         place(*w);
