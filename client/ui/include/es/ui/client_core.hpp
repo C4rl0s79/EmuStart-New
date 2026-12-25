@@ -365,6 +365,7 @@ private:
     std::size_t media_downloaded_ = 0;
     int media_rounds_ = 0;
     bool media_running_ = false;
+    bool media_busy_ = false;  // porcja albo plan w wątku sieci
     bool media_resynced_ = false;
     std::shared_ptr<ArtRun> art_;
     std::shared_ptr<SeriesRun> series_;
@@ -385,6 +386,7 @@ private:
     // Ilustracje serii z serwera, po jednej na przebieg pętli zdarzeń.
     std::unique_ptr<cli::app::SeriesArt> series_art_;
     std::vector<api::SeriesArtItem> series_art_queue_;
+    bool series_art_busy_ = false;
     std::size_t series_art_total_ = 0;              // 0 = nic się nie pobiera
     std::optional<storage::SecretStore> keys_;      // brak = plik uszkodzony albo z innego komputera
     es::api::SystemEmulatorList system_emulators_;  // ostatnio pokazane, z nich wybiera gracz

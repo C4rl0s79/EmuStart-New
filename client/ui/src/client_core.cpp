@@ -191,7 +191,7 @@ void ClientCore::closeLink() {
     link_.reset();
     link_open_ = false;
     // Wyniki kroków w toku już nie wrócą.
-    media_running_ = false;
+    media_running_ = media_busy_ = series_art_busy_ = false;
     media_queue_.clear();
     runtime_running_ = false;
     series_art_total_ = 0;
@@ -1438,7 +1438,7 @@ void ClientCore::seriesArtSlice() {
     if (resting(&ClientCore::seriesArtSlice)) {
         return;
     }
-    if (series_art_total_ == 0) {
+    if (series_art_total_ == 0 || series_art_busy_) {
         return;
     }
     if (media_running_ || runtime_running_) {
@@ -1450,6 +1450,7 @@ void ClientCore::seriesArtSlice() {
         return;
     }
     const fs::path exe = fs::path(QCoreApplication::applicationDirPath().toStdWString()) / "es-imgdec.exe";
+    series_art_busy_ = true;
     ask(
         back_net_,
         [item = series_art_queue_.back(), exe](Link& l) {
@@ -1462,6 +1463,7 @@ void ClientCore::seriesArtSlice() {
 }
 
 void ClientCore::seriesArtStep(const app::ClientResult<app::SeriesArt::Got>& got) {
+    series_art_busy_ = false;
     if (got && *got == app::SeriesArt::Got::limited) {
         QTimer::singleShot(std::chrono::seconds(5), this, &ClientCore::seriesArtSlice);
         return;
@@ -1541,6 +1543,7 @@ void ClientCore::planMedia(bool first) {
         bool forgot = false;
         app::ClientResult<std::vector<api::MediaPlanItem>> items;
     };
+    media_busy_ = true;
     ask(
         back_net_,
         // Raz na uruchomienie (5c-20): serwer zapomina, co urządzenie ma, i planuje od zera; pliki obecne na
@@ -1550,6 +1553,7 @@ void ClientCore::planMedia(bool first) {
             return Plan{forgot, l.media.plan()};
         },
         [this, first](Plan plan) {
+            media_busy_ = false;
             media_resynced_ = media_resynced_ || plan.forgot;
             if (!plan.items || plan.items->empty()) {
                 // Serwer niedostępny albo nic do pobrania: bez komunikatu (biblioteka działa offline).
@@ -1585,11 +1589,12 @@ void ClientCore::mediaSlice() {
     }
     // Między porcjami wchodzi pozostała praca tego wątku.
     constexpr std::size_t kSlice = 25;
-    if (!media_running_) {
+    if (!media_running_ || media_busy_ || media_queue_.empty()) {
         return;
     }
     const std::size_t n = std::min(kSlice, media_queue_.size() - media_pos_);
     const auto from = media_queue_.begin() + static_cast<std::ptrdiff_t>(media_pos_);
+    media_busy_ = true;
     ask(
         back_net_,
         [items = std::vector(from, from + static_cast<std::ptrdiff_t>(n))](Link& l) {
@@ -1600,9 +1605,7 @@ void ClientCore::mediaSlice() {
 
 void ClientCore::mediaStep(const app::ClientResult<app::MediaSync::Batch>& batch) {
     constexpr int kMaxRounds = 100;
-    if (!media_running_) {
-        return;
-    }
+    media_busy_ = false;
     if (!batch) {
         mediaOver(false, describe(batch.error()));
         return;
