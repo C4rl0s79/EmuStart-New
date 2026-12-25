@@ -403,7 +403,7 @@ ClientResult<void> GameActions::install_extras(const GameView& game, const Insta
 ClientResult<void> GameActions::choose_extras(const GameView& game, const std::vector<std::string>& skipped,
                                               const InstallOptions& options) {
     if (!game.extras || !game.extras_installed) {
-        return fail(ClientErrc::protocol, "extras nie są pobrane");
+        return fail(ClientErrc::protocol, "materiały dodatkowe nie są pobrane");
     }
     auto index = installer_->index_of(*game.extras);
     if (!index) {
@@ -443,7 +443,7 @@ ClientResult<void> GameActions::remove(const GameView& game, bool remove_game,
 
 ClientResult<void> GameActions::remove_extras(const GameView& game) {
     if (!game.extras || !game.extras_installed) {
-        return fail(ClientErrc::protocol, "extras nie są pobrane");
+        return fail(ClientErrc::protocol, "materiały dodatkowe nie są pobrane");
     }
     return installer_->uninstall(*game.extras);
 }

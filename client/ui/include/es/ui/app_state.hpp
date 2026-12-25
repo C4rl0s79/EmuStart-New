@@ -324,6 +324,7 @@ signals:
     void pendingDevicesChanged();
 
 private:
+    void openEnroll();
     explicit AppState(QObject* parent = nullptr);
     void setNotice(const QString& notice);
     void addProblem(const QString& text);

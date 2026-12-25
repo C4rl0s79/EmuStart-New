@@ -471,6 +471,13 @@ TEST_CASE("8-33: w trakcie instalacji dzialaja ustawienia i inne gry, zadania id
         CHECK(ended);  // gra nie wystartuje sama po instalacji
         core.install("gog:8", {}, false, {}, {});
         CHECK(log.size() == 1);
+        ended = false;
+        core.play("gog:8");  // ma już zadanie w kolejce: Deck i tak dostaje odpowiedź
+        CHECK(ended);
+        bool enrolling = false;
+        QObject::connect(&core, &es::ui::ClientCore::enrollOpened, [&] { enrolling = true; });
+        core.startEnroll();
+        CHECK_FALSE(enrolling);  // łączenie od nowa nie przerywa instalacji
 
         REQUIRE(pump([&] { return log.size() == 4; }));
         CHECK(log == std::vector<std::string>{"start gog:7", "koniec", "start gog:8", "koniec"});
@@ -478,6 +485,18 @@ TEST_CASE("8-33: w trakcie instalacji dzialaja ustawienia i inne gry, zadania id
             [&] { return opened == "gog:8"; }));  // koniec pierwszej instalacji nie podmienił otwartej strony
         CHECK(state_of("7") == "installed");
         CHECK(state_of("8") == "installed");
+
+        // Własny folder gier i powrót do domyślnego.
+        QVariantMap places;
+        QObject::connect(&core, &es::ui::ClientCore::foldersLoaded,
+                         [&](const QVariantMap& m) { places = m; });
+        const auto own = f.dir.path / "inne gry";
+        std::filesystem::create_directories(own);
+        core.setSetting("dir.games", QString::fromStdWString(own.generic_wstring()));
+        CHECK(places["dir.games"].toMap()["custom"].toBool());
+        core.setSetting("dir.games", "games");
+        CHECK_FALSE(places["failed"].toBool());
+        CHECK_FALSE(places["dir.games"].toMap()["custom"].toBool());
 
         core.setSetting("profile", "kosmos");  // odrzucone: ekran dostaje prawdziwą wartość
         CHECK(profile == "tv");
@@ -530,6 +549,7 @@ TEST_CASE("8-36: wolny serwer nie zatrzymuje polecen, a stara sesja nie zmienia 
     QStringList phases;
     QStringList opened;
     QString sort;
+    QString languages;
     es::ui::LibraryGroupsPtr groups;
     using es::ui::ClientCore;
     QObject::connect(&core, &ClientCore::phaseChanged, [&](const QString& p, const QString&) {
@@ -540,8 +560,10 @@ TEST_CASE("8-36: wolny serwer nie zatrzymuje polecen, a stara sesja nie zmienia 
                      [&](const QVariantMap& g) { opened.append(g["gameId"].toString()); });
     QObject::connect(&core, &ClientCore::groupsLoaded,
                      [&](const es::ui::LibraryGroupsPtr& g) { groups = g; });
-    QObject::connect(&core, &ClientCore::settingsLoaded,
-                     [&](const QVariantMap& m) { sort = m["sort"].toString(); });
+    QObject::connect(&core, &ClientCore::settingsLoaded, [&](const QVariantMap& m) {
+        sort = m["sort"].toString();
+        languages = m["languages"].toString();
+    });
     core.start(QString::fromStdWString(root.wstring()));
     REQUIRE(pump([&] { return phase == QStringLiteral("ready"); }));
     const auto waiting = [&] {
@@ -581,6 +603,9 @@ TEST_CASE("8-36: wolny serwer nie zatrzymuje polecen, a stara sesja nie zmienia 
     timed([&] { core.checkUpdatesNow(); });
     CHECK(groups->collections.size() == 1);  // zmiana lokalna widoczna od razu
     CHECK(sort == "new");
+    core.setSetting("account.languages", "pl,de");
+    core.setSetting("library.sort", "title");  // inne ustawienie nie cofa wyboru w drodze na serwer
+    CHECK(languages == "pl,de");
 
     // Zmiana w czasie wysyłania poprzedniej nie ginie.
     for (int i = 0; i < 12; ++i) {

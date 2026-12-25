@@ -432,7 +432,7 @@ Item {
             compare(visibleActions(only), ["install", "remove_extras"])
             more(only, "remove_extras")
             d = dialogOf(only)
-            verify(d.title.indexOf("Usunięcie extras") === 0)
+            verify(d.title.indexOf("Usunięcie materiałów dodatkowych") === 0)
             compare(findChild(d, "dialogConfirm").text, "USUŃ ZAZNACZONE")
             verify(findChild(d, "opt_game_game") === null)
             spy.target = only; spy.clear(); tryVerify(function () { return findChild(d, "dialogCancel").activeFocus })

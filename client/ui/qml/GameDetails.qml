@@ -711,7 +711,7 @@ FocusScope {
                     ? "Folder: " + (page.view.foundDir || "") + ". Program sprawdzi pliki w tym folderze i pobierze z serwera brakujące albo inne. "
                       + "Pliki zmienione ręcznie (np. mody) wrócą do oryginału. " + page.askNote
                   : page.dialogKind === "install" ? (installNote !== "" ? installNote + "\n" : "") + page.askNote
-                  : page.dialogKind === "remove" ? "Odznaczone extras zostają na dysku. " + (page.pkgState !== "none" ? page.askNote : "")
+                  : page.dialogKind === "remove" ? "Odznaczone pliki zostają na dysku. " + (page.pkgState !== "none" ? page.askNote : "")
                   : page.dialogKind === "dlc" ? "Odznaczone DLC zostaną usunięte z dysku."
                   : page.dialogKind === "extras" && page.extras === "installed"
                     ? "Odznaczone pliki zostaną usunięte z dysku." : ""

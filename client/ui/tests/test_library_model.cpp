@@ -217,6 +217,7 @@ TEST_CASE("8-33: serie duzej biblioteki powstaja w tle, wygrywa ostatnia zmiana"
     for (std::size_t i = 0; i < items.size(); ++i) {
         items[i].id = "gog:" + std::to_string(i);
         items[i].title = items[i].sort_title = "Tytul " + std::to_string(i);
+        items[i].year = i % 2 == 0 ? 1995 : 2005;
     }
     const auto groups = [](const char* series) {
         auto g = std::make_shared<es::ui::LibraryGroups>();
@@ -243,9 +244,20 @@ TEST_CASE("8-33: serie duzej biblioteki powstaja w tle, wygrywa ostatnia zmiana"
         CHECK(ready == 1);
         CHECK(m.rowOf("grp:Druga") >= 0);
         CHECK(m.rowOf("grp:Pierwsza") < 0);
+        // Otwarta kolekcja: gotowe drzewo serii nie zmienia jej filtrów na filtry całej biblioteki.
+        m.setFilter("grp:collections");
+        REQUIRE(m.enter(0));
+        const auto one = m.facet("decade").size();
+        m.setGroups(groups("Czwarta"));
+        const auto later = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+        while (ready == 1 && std::chrono::steady_clock::now() < later) {
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        }
+        CHECK(ready == 2);
+        CHECK(m.facet("decade").size() == one);
         m.setGroups(groups("Trzecia"));
     }  // koniec modelu w trakcie liczenia
-    CHECK(ready == 1);
+    CHECK(ready == 2);
 }
 
 TEST_CASE("Stan gry na okladce i liczba wszystkich gier", "[fast][client]") {

@@ -173,6 +173,7 @@ signals:
     void installedLoaded(const QStringList& ids);
     void playedLoaded(const QVariantMap& played);  // `LibraryModel::setPlayed`
     void enrollFailed(const QString& message);
+    void enrollOpened();
     void enrollWaiting();                           // z wątku zadań
     void installMeasured(const QVariantMap& cost);  // {package, download, disk, free, drive}
     // `state`: none / installing / installed; `package` pusty = brak pakietu.
@@ -346,6 +347,8 @@ private:
     void nextJob();
     void startJob(Job job);  // tylko z `exclusive`
     [[nodiscard]] bool playerJob() const { return job_running_ && !job_background_; }
+    // Zadanie gracza trwa albo czeka w kolejce, np. za pracą w tle.
+    [[nodiscard]] bool busy() const { return playerJob() || !job_games_.isEmpty(); }
     // W czasie gry praca w tle czeka na jej koniec.
     [[nodiscard]] bool resting(void (ClientCore::*slice)());
     void runJob(const QString& title, const QString& gameId,

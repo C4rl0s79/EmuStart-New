@@ -1134,7 +1134,7 @@ ClientResult<void> Launcher::change_saves(const api::RuntimeResolution& runtime,
     const bool to_slot = change.what == SavesChange::What::copy || change.what == SavesChange::What::move;
     if (to_slot) {
         if (change.number < 1 || change.number > api::kSaveSlots) {
-            return fail(ClientErrc::protocol, "nie ma takiego slotu");
+            return fail(ClientErrc::protocol, "nie ma takiego miejsca na zapisy");
         }
         target.slot = change.number;
     }
