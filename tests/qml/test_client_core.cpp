@@ -20,6 +20,11 @@
 using namespace es_cli_test;
 namespace infra = es::cli::infra;
 
+// Odmowa zamiast okna Windows: test nie zmienia rejestru komputera, na którym działa.
+es::cli::app::ElevatedRun no_uac(const std::filesystem::path& /*exe*/, const std::wstring& /*args*/) {
+    return {};
+}
+
 TEST_CASE("7-26: skok do litery i do roku", "[fast][client]") {
     std::vector<es::api::LibraryItem> items;
     for (const char* title : {"1942", "[X]", "alfa", "Alibi", "\u00c1lamo", "beta", "Delta", "delta 2"}) {
@@ -73,7 +78,7 @@ TEST_CASE("6b-14: bez serwera tylko zainstalowane gry, po powrocie cala bibliote
         REQUIRE(s->step().has_value());
     }
 
-    es::ui::ClientCore core(nullptr, std::chrono::milliseconds(200), std::nullopt);
+    es::ui::ClientCore core(nullptr, std::chrono::milliseconds(200), std::nullopt, no_uac);
     QString phase;
     std::vector<std::string> games;
     QObject::connect(&core, &es::ui::ClientCore::phaseChanged,
@@ -133,7 +138,7 @@ TEST_CASE("7-7b: kolekcje i poprawka serii bez polaczenia", "[fast][client]") {
     const QCoreApplication app(argc, argv);
     const Dir dir;
 
-    es::ui::ClientCore core(nullptr, std::chrono::milliseconds(200), std::nullopt);
+    es::ui::ClientCore core(nullptr, std::chrono::milliseconds(200), std::nullopt, no_uac);
     es::ui::LibraryGroupsPtr groups;
     QObject::connect(&core, &es::ui::ClientCore::groupsLoaded,
                      [&](const es::ui::LibraryGroupsPtr& g) { groups = g; });
@@ -176,7 +181,7 @@ TEST_CASE("6d-1: wybor gracza, PIN i nowy gracz", "[fast][client]") {
         REQUIRE(infra::save_device(client.device_file(), enrolled(f)).has_value());
     }
     struct Run {
-        es::ui::ClientCore core{nullptr, std::chrono::milliseconds(200), std::nullopt};
+        es::ui::ClientCore core{nullptr, std::chrono::milliseconds(200), std::nullopt, no_uac};
         QString phase, message;
         QVariantList players;
         QVariantMap player;
@@ -349,7 +354,7 @@ TEST_CASE("8-33: w trakcie instalacji dzialaja ustawienia i inne gry, zadania id
         return s->step().value() ? s->column_text(0) : std::string();
     };
     {
-        es::ui::ClientCore core(nullptr, std::chrono::milliseconds(200), std::nullopt);
+        es::ui::ClientCore core(nullptr, std::chrono::milliseconds(200), std::nullopt, no_uac);
         std::vector<std::string> log;  // kolejność zadań
         QString profile;
         QString opened;
@@ -397,7 +402,7 @@ TEST_CASE("8-33: w trakcie instalacji dzialaja ustawienia i inne gry, zadania id
     }  // zamknięcie w trakcie: czeka na przerwanie zadania
     CHECK_FALSE(state_of("7").empty());  // do wznowienia albo już gotowe, nigdy zgubione
 
-    es::ui::ClientCore again(nullptr, std::chrono::milliseconds(200), std::nullopt);
+    es::ui::ClientCore again(nullptr, std::chrono::milliseconds(200), std::nullopt, no_uac);
     int ends = 0;
     QObject::connect(&again, &es::ui::ClientCore::jobRunning, [&](bool on, const QString&) { ends += !on; });
     again.start(QString::fromStdWString(root.wstring()));

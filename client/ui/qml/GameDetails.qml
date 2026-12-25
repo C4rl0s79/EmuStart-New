@@ -89,7 +89,8 @@ FocusScope {
     function dlcDefault() {
         return dlcs.filter(function (d) { return d.selected }).map(function (d) { return d.id })
     }
-    readonly property var dialogSections: {
+    // Funkcje, nie właściwości: okno otwiera się, zanim zależne właściwości się przeliczą.
+    function dialogSections() {
         if (dialogKind === "install") {
             var s = []
             if (languages.length > 1)
@@ -122,7 +123,7 @@ FocusScope {
         }
         return []
     }
-    readonly property var dialogDefaults: {
+    function dialogDefaults() {
         var d = {}
         if (dialogKind === "install") {
             d.lang = languages.length > 0 ? [languages[0]] : []
@@ -151,7 +152,7 @@ FocusScope {
     function openDialog(kind) {
         dialogKind = kind
         // Gra bez wyboru (jeden język, bez extras): instalacja od razu, bez pustego okna.
-        if (kind === "install" && dialogSections.length === 0) {
+        if (kind === "install" && dialogSections().length === 0) {
             dialogKind = ""
             install([], false, [], undefined)
         }
@@ -705,8 +706,8 @@ FocusScope {
             onCanceled: page.dialogKind = ""
         }
         onLoaded: {
-            item.sections = page.dialogSections  // raz: odświeżenie gry nie zmienia otwartego okna
-            item.chosen = page.dialogDefaults
+            item.sections = page.dialogSections()  // raz: odświeżenie gry nie zmienia otwartego okna
+            item.chosen = page.dialogDefaults()
             Qt.callLater(function () { if (item) item.focusStart() })  // po ustaleniu widoczności przycisków
         }
     }

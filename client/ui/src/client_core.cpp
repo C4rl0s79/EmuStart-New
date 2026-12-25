@@ -105,8 +105,12 @@ const QString kRevoked = QStringLiteral("Urządzenie zostało unieważnione. Zar
 }  // namespace
 
 ClientCore::ClientCore(QObject* parent, std::chrono::milliseconds reconnect,
-                       std::optional<std::filesystem::path> steam)
-    : QObject(parent), steam_folder_(std::move(steam)), reconnect_base_(reconnect), reconnect_(reconnect) {
+                       std::optional<std::filesystem::path> steam, app::Elevate elevate)
+    : QObject(parent),
+      elevate_(std::move(elevate)),
+      steam_folder_(std::move(steam)),
+      reconnect_base_(reconnect),
+      reconnect_(reconnect) {
     qRegisterMetaType<LibraryItems>();
     qRegisterMetaType<LibraryArtPtr>();
     qRegisterMetaType<LibraryGroupsPtr>();
@@ -441,8 +445,8 @@ ClientCore::Services ClientCore::makeServices(db::Database& db) {
         return file.open(QIODevice::ReadOnly) ? file.readAll().toStdString() : std::string();
     });
     s.launcher->set_achievements([this] { return job_account_; });
-    s.finalizer = std::make_unique<app::GogFinalizer>(db, *client_root_, registry_, app::run_elevated,
-                                                      app::system_folders);
+    s.finalizer =
+        std::make_unique<app::GogFinalizer>(db, *client_root_, registry_, elevate_, app::system_folders);
     // 5c-23: w czasie instalacji/naprawy gry GOG redist i HKLM idą do sesji `es-elevate` (jedno UAC); bez
     // sesji jak dawniej — okno UAC na krok.
     s.finalizer->set_redist_runner(
