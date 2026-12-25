@@ -31,7 +31,7 @@ Item {
             sourceSize.width: Math.ceil(width)
         }
         Rectangle {  // wyższe tło statyczne nie wystaje spod animowanego
-            visible: motion.ready
+            visible: motion.ready && motion.opacity === 1
             width: hero.width
             height: Math.ceil(still_.paintedHeight)
             color: Theme.background

@@ -37,7 +37,7 @@ Item {
             objectName: "seriesPicture"
             anchors.fill: parent
             source: tile.bare ? "" : tile.picture
-            sourceSize.width: Math.ceil(tile.width)
+            sourceSize.width: Math.ceil(tile.width / 64) * 64
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
         }

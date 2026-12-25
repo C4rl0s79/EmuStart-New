@@ -320,8 +320,12 @@ FocusScope {
         readonly property int total: AppState.library.count
         readonly property bool wide: { grid.revision; return total > 0 && AppState.library.get(0).wide === true }
         readonly property bool onlyWide: { grid.revision; return wide && AppState.library.get(total - 1).wide === true }
-        cellWidth: wide ? 368 : 184
-        cellHeight: onlyWide ? 210 : 264
+        // Kolumny dzielą całą szerokość (8-28), więc kafelki rosną zamiast zostawiać pusty pas po prawej.
+        readonly property int baseWidth: wide ? 368 : 184
+        readonly property int columns: Math.max(1, Math.floor(width / baseWidth))
+        readonly property real coverHeight: 240 * cellWidth / baseWidth
+        cellWidth: Math.max(baseWidth, Math.floor(width / columns))
+        cellHeight: Math.round(onlyWide ? (cellWidth - 24) * 9 / 20 + 55 : coverHeight + 24)
         model: AppState.library
         keyNavigationEnabled: false
         highlightFollowsCurrentItem: false
@@ -329,8 +333,6 @@ FocusScope {
         boundsBehavior: Flickable.StopAtBounds
         SmoothWheel { id: gridWheel; target: grid }
         onCurrentIndexChanged: gridWheel.follow()
-
-        readonly property int columns: Math.max(1, Math.floor(width / cellWidth))
 
         delegate: Item {
             required property int index
@@ -346,7 +348,7 @@ FocusScope {
             CoverTile {
                 visible: !parent.wide
                 height: parent.height - 24
-                width: 160
+                width: height * 2 / 3
                 anchors.centerIn: parent
                 title: parent.title
                 system: parent.system

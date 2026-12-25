@@ -31,14 +31,15 @@ Rectangle {
         anchors.fill: parent
         anchors.margins: tile.frame
         source: tile.cover
-        visible: status === Image.Ready && !motion.ready
+        visible: status === Image.Ready && motion.opacity < 1  // aż animacja całkiem ją zasłoni
         asynchronous: true
         cache: true
         fillMode: Image.PreserveAspectFit
         verticalAlignment: Image.AlignBottom
         // Rozmiar dekodowania od kafelka, nie od ramki fokusu: zmiana fokusu nie wczytuje obrazu od nowa (miganie).
-        sourceSize.width: Math.ceil(tile.width)
-        sourceSize.height: Math.ceil(tile.height)
+        // Skok co 64 px: przeciąganie krawędzi okna nie dekoduje okładek przy każdym pikselu.
+        sourceSize.width: Math.ceil(tile.width / 64) * 64
+        sourceSize.height: Math.ceil(tile.height / 64) * 64
     }
     MotionImage {
         id: motion

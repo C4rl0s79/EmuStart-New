@@ -267,6 +267,13 @@ TestCase {
         var page = screen().item
         tryVerify(function () { return page.grid.activeFocus })
         verify(page.grid.contentHeight > page.grid.height)
+        tryVerify(function () { return page.grid.cellHeight > page.grid.height })  // 8-28: rząd wyższy od okna też idzie za zaznaczeniem
+        keyClick(Qt.Key_Down)
+        compare(page.grid.contentY, page.grid.itemAtIndex(page.grid.currentIndex).y)
+        keyClick(Qt.Key_Up)
+        compare(page.grid.contentY, 0)
+        win.height = 460
+        tryVerify(function () { return page.grid.cellHeight < page.grid.height })
         hold(page.grid, Qt.Key_Down, 8)
         verify(page.grid.contentY > 0)
         hold(page.grid, Qt.Key_Up, 5)
@@ -544,6 +551,11 @@ TestCase {
                 screen().item.flow.currentIndex = AppState.library.rowOf("gog:1")
             tryVerify(bothMove, 5000)
             verify(!motionOf(screen().item, "gog:3").ready)  // bez wyboru okładka stoi
+            // 8-28: okładka zostaje pod animacją, aż ta całkiem ją zasłoni; inaczej kafelek miga na czarno.
+            var moving = motionOf(screen().item, "gog:1"), art = findChild(moving.parent, "coverArt")
+            compare(art.visible, art.status === Image.Ready && moving.opacity < 1)
+            tryCompare(moving, "opacity", 1)
+            verify(!art.visible)
         }
         Samples.motionActive(false)  // gra albo nieaktywne okno
         verify(motionOf(screen().item, "gog:1").paused && motionOf(screen().item, "gog:2").paused)
@@ -984,7 +996,7 @@ TestCase {
         page = screen().item
         page.sidebar.currentIndex = AppState.sources.rowOf("grp:series")
         page.grid.forceLayout()
-        compare(page.grid.cellWidth, 368)
+        verify(page.grid.cellWidth >= 368 && page.grid.width - page.grid.columns * page.grid.cellWidth < page.grid.columns)
         var cell = page.grid.itemAtIndex(0)
         tryCompare(findChild(cell, "seriesPicture"), "status", Image.Ready)
         compare(findChild(cell, "seriesCaption").text, "Gra SNES  ·  20 gier")
@@ -995,7 +1007,7 @@ TestCase {
         AppState.setSetting("look.series_tv", "picture")
         if (Samples.shotDir() !== "") { wait(500); grabImage(win.contentItem).save(Samples.shotDir() + "/pulpit_serie.png") }
         AppState.library.filter = ""
-        compare(page.grid.cellWidth, 184)
+        verify(page.grid.cellWidth >= 184 && page.grid.width - page.grid.columns * page.grid.cellWidth < page.grid.columns)
         Samples.showGroups(false)
     }
     // 7-24: litery w TV zależą też od szerokości. 8-13: logo i ramka przy górnej krawędzi, a najdłuższy zestaw czynności

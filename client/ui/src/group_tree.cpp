@@ -185,6 +185,69 @@ private:
     std::set<std::string> seen_;
 };
 
+// Serwisy piszą tę samą serię różnie („The X”, „x”, „X video games”): zostaje jedna pisownia, najczęstsza w
+// bibliotece.
+std::vector<api::GameSeries> one_spelling(std::vector<api::GameSeries> all) {
+    std::unordered_map<std::string, std::string> keys;
+    const auto key_of = [&](const std::string& name) -> const std::string& {
+        const auto [it, fresh] = keys.try_emplace(name);
+        if (fresh) {
+            std::string key = cli::app::title_key(name);
+            for (const std::string_view tail : {"videogameseries", "videogames", "videogame"}) {
+                if (key.size() > tail.size() && key.ends_with(tail)) {
+                    key.resize(key.size() - tail.size());
+                    break;
+                }
+            }
+            it->second = key.empty() ? name : std::move(key);
+        }
+        return it->second;
+    };
+    std::map<std::string, std::map<std::string, int>> used;
+    for (const api::GameSeries& s : all) {
+        for (const std::string& name : s.series.value_or(Names{})) {
+            ++used[key_of(name)][name];
+        }
+        for (const std::string& name : s.groups) {
+            ++used[key_of(name)][name];
+        }
+        if (s.target.starts_with(kSeries)) {
+            const std::string name = s.target.substr(kSeries.size());
+            used[key_of(name)].try_emplace(name);
+        }
+    }
+    std::unordered_map<std::string, std::string> best;
+    for (const auto& [key, names] : used) {
+        // „X (Koei)” tylko wtedy, gdy nikt nie pisze samego „X”.
+        best[key] = std::ranges::max_element(names, {}, [](const auto& n) {
+                        return std::pair(!n.first.contains(" ("), n.second);
+                    })->first;
+    }
+    const auto rename = [&](Names& names) {
+        Names out;
+        for (const std::string& name : names) {
+            if (const std::string& one = best[key_of(name)]; std::ranges::find(out, one) == out.end()) {
+                out.push_back(one);
+            }
+        }
+        names = std::move(out);
+    };
+    for (api::GameSeries& s : all) {
+        if (s.series) {
+            rename(*s.series);
+        }
+        rename(s.groups);
+        if (s.target.starts_with(kSeries)) {
+            const std::string name = best[key_of(s.target.substr(kSeries.size()))];
+            s.target = std::string(kSeries) + name;
+            if (s.series) {
+                std::erase(*s.series, name);
+            }
+        }
+    }
+    return all;
+}
+
 // Gra i nazwy, do których należy.
 struct Placed {
     int item = 0;
@@ -333,7 +396,8 @@ const GroupTree::TitleKeys& GroupTree::keys_of(const std::string& title) {
 }
 
 void GroupTree::build_series(const std::vector<api::LibraryItem>& items,
-                             const std::vector<api::GameSeries>& series) {
+                             const std::vector<api::GameSeries>& given) {
+    const auto series = one_spelling(given);
     nodes_.assign(1, Node{});
     released_.assign(items.size(), 0);
     same_.assign(items.size(), {-1, -1});
@@ -372,7 +436,7 @@ void GroupTree::build_series(const std::vector<api::LibraryItem>& items,
             continue;
         }
         if (s.target.starts_with(kSeries)) {
-            up[s.target.substr(kSeries.size())] = *s.series;
+            up[s.target.substr(kSeries.size())].append_range(*s.series);
         } else if (const auto it = index.find(s.target); it != index.end()) {
             const auto at = static_cast<std::size_t>(it->second);
             released_[at] = s.order;

@@ -4,6 +4,9 @@
 #include <boost/json.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+#include <mutex>
+
 using namespace es::cli;
 namespace net = es::net;
 namespace json = boost::json;
@@ -151,6 +154,47 @@ TEST_CASE("7-25: serie - tytul z dwiema nazwami szukany po kazdej z nich", "[fas
     REQUIRE(r->games.size() == 2);
     CHECK(r->games[0].series == std::vector<std::string>{"Seria"});
     CHECK(r->games[1].series == std::vector<std::string>{"Seria"});
+}
+
+TEST_CASE("8-26: serie - podobny tytul, inne wydania i sam poczatek tytulu", "[fast][client]") {
+    std::vector<std::string> asked;
+    std::mutex lock;
+    const app::IgdbQuery q = [&](std::string_view endpoint,
+                                 const std::string& body) -> std::expected<json::array, app::ArtFail> {
+        const auto has = [&](std::string_view s) { return body.find(s) != std::string::npos; };
+        const auto rows = [](std::string_view s) { return json::parse(s).as_array(); };
+        if (has("search \"")) {
+            const std::scoped_lock held(lock);
+            asked.push_back(body.substr(0, body.find(';')));
+        }
+        if (has("search \"Ganbare")) {
+            return rows(
+                R"([{"id":1,"name":"Ganbare Goemon 3: Shishi Juurokubee","platforms":[58],"collections":[1]},
+                            {"id":2,"name":"Ganbare Goemon 2: Shishi Jurokubei","platforms":[58],"collections":[2]},
+                            {"id":3,"name":"Ganbare Goemon 3: Shishi Jurokube","platforms":[6],"collections":[2]}])");
+        }
+        if (has("search \"Kraina\"")) {
+            return rows(R"([{"id":4,"name":"Kraina: Droga do Domu","platforms":[8],"collections":[1]}])");
+        }
+        if (has("where name = (") && has("\"Tytul w USA\"")) {
+            return rows(R"([{"id":5,"name":"Tytul w USA","platforms":[29],"collections":[1]}])");
+        }
+        return endpoint == "collections" ? rows(R"([{"id":1,"name":"Seria","games":[1,4,5]}])")
+                                         : json::array{};
+    };
+    const std::vector<app::SeriesGame> games{
+        {"emu:1", "Ganbare Goemon 3 - Shishi Jurokubei (Japan)", "snes", {}},
+        {"emu:2", "Kraina - Drogha do Domu", "ps2", {}},
+        {"emu:3", "Tytul w Europie", "megadrive", {"Tytul w USA"}},
+        {"emu:4", "Ganbare Goemon 4 - Shishi Jurokubei", "snes", {}}};  // inna część
+    const auto r = app::find_series(q, games);
+    REQUIRE(r);
+    using Names = std::vector<std::string>;
+    CHECK(r->games[0].series == Names{"Seria"});
+    CHECK(r->games[1].series == Names{"Seria"});
+    CHECK(r->games[2].series == Names{"Seria"});
+    CHECK(r->games[3].series.empty());
+    CHECK(std::ranges::contains(asked, "search \"Kraina\""));
 }
 
 TEST_CASE("7-7: IGDB - okladki i tla, bez logo, animacji i zrzutow ekranu", "[fast][client]") {

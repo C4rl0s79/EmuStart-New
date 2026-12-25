@@ -166,7 +166,7 @@ Window {
                                 Image {
                                     id: cover
                                     anchors.fill: parent
-                                    visible: !motion.ready
+                                    visible: motion.opacity < 1
                                     source: cell.game.cover || ""
                                     sourceSize.width: Math.ceil(panel.sharpWidth)
                                     retainWhileLoading: true

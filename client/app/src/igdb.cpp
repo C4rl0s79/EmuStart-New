@@ -234,11 +234,71 @@ std::optional<int> year_of_release(std::int64_t seconds) {
     return static_cast<int>(std::chrono::year_month_day(day).year());
 }
 
+std::vector<std::string> names_of(const SeriesGame& game) {
+    auto out = title_names(game.title);
+    out.insert(out.end(), game.others.begin(), game.others.end());
+    return out;
+}
+
+// Wydanie japońskie bywa tylko pod osobnym numerem Famicoma albo Super Famicoma.
+bool on_platform(const json::object& row, int platform) {
+    const auto all = numbers(row, "platforms");
+    return std::ranges::contains(all, platform) || (platform == 18 && std::ranges::contains(all, 99)) ||
+           (platform == 19 && std::ranges::contains(all, 58));
+}
+
+// Podobieństwo pisowni dwóch kluczy tytułu (Dice na parach liter, jak w starym EmuStart). Inne liczby to inna
+// część serii, a pary bajtów pisma niełacińskiego nic nie mówią: wtedy 0.
+double similarity(const std::string& a, const std::string& b) {
+    const auto digits = [](const std::string& key) {
+        std::string out;
+        std::ranges::copy_if(key, std::back_inserter(out), [](char c) { return c >= '0' && c <= '9'; });
+        return out;
+    };
+    const auto latin = [](const std::string& key) {
+        return key.size() > 4 && std::ranges::all_of(key, [](char c) { return c > 0; });
+    };
+    if (!latin(a) || !latin(b) || digits(a) != digits(b)) {
+        return 0;
+    }
+    const auto pairs = [](const std::string& key) {
+        std::set<std::string> out;
+        for (std::size_t i = 0; i + 1 < key.size(); ++i) {
+            out.insert(key.substr(i, 2));
+        }
+        return out;
+    };
+    const auto pa = pairs(a);
+    const auto pb = pairs(b);
+    const auto same = std::ranges::count_if(pa, [&](const std::string& p) { return pb.contains(p); });
+    return 2.0 * static_cast<double>(same) / static_cast<double>(pa.size() + pb.size());
+}
+
+double similarity(const std::vector<std::string>& keys, const json::object& row) {
+    std::vector<std::string> names{title_key(text(row, "name"))};
+    if (const auto* alt = row.if_contains("alternative_names"); alt != nullptr && alt->is_array()) {
+        for (const json::value& v : alt->get_array()) {
+            if (v.is_object()) {
+                names.push_back(title_key(text(v.get_object(), "name")));
+            }
+        }
+    }
+    double best = 0;
+    for (const std::string& key : keys) {
+        for (const std::string& name : names) {
+            best = std::max(best, similarity(key, name));
+        }
+    }
+    return best;
+}
+
+constexpr double kSimilar = 0.80;  // próg starego EmuStart
+
 // Gra o tym samym tytule: najpierw zgodna platforma, potem nie mod ani fork, gra główna, wcześniejsze
-// wydanie.
-std::optional<json::object> pick(const SeriesGame& game, const json::array& rows) {
+// wydanie. `similar`: bez dokładnego tytułu wystarcza podobny, ale tylko na tej samej platformie.
+std::optional<json::object> pick(const SeriesGame& game, const json::array& rows, bool similar) {
     std::vector<std::string> keys;
-    for (const std::string& name : title_names(game.title)) {
+    for (const std::string& name : names_of(game)) {
         if (auto key = title_key(name); !key.empty()) {
             keys.push_back(std::move(key));
         }
@@ -250,15 +310,30 @@ std::optional<json::object> pick(const SeriesGame& game, const json::array& rows
             found.push_back(o);
         }
     }
+    if (found.empty() && similar && platform) {
+        double best = kSimilar;
+        for (const json::value& v : rows) {
+            const auto* o = v.if_object();
+            if (o == nullptr || !on_platform(*o, *platform)) {
+                continue;
+            }
+            const double score = similarity(keys, *o);
+            if (score > best) {
+                found.clear();
+            }
+            if (score >= best) {
+                best = score;
+                found.push_back(o);
+            }
+        }
+    }
     const auto prefer = [&found](const auto& keep) {
         if (std::ranges::any_of(found, keep)) {
             std::erase_if(found, [&](const json::object* o) { return !keep(o); });
         }
     };
     if (platform) {
-        prefer([&](const json::object* o) {
-            return std::ranges::contains(numbers(*o, "platforms"), *platform);
-        });
+        prefer([&](const json::object* o) { return on_platform(*o, *platform); });
     }
     prefer(
         [](const json::object* o) { return number(*o, "game_type") != 5 && number(*o, "game_type") != 12; });
@@ -444,30 +519,69 @@ ArtProviderClient igdb_art(const IgdbQuery& query) {
 }
 
 std::optional<int> igdb_platform(std::string_view system) {
-    static constexpr std::array<std::pair<std::string_view, int>, 45> kPlatforms{
-        {{"", 6},           {"psx", 7},
-         {"ps2", 8},        {"ps3", 9},
-         {"ps4", 48},       {"psp", 38},
-         {"psvita", 46},    {"nes", 18},
-         {"fds", 51},       {"snes", 19},
-         {"snesmsu1", 19},  {"n64", 4},
-         {"gb", 33},        {"gbc", 22},
-         {"gba", 24},       {"nds", 20},
-         {"n3ds", 37},      {"switch", 130},
-         {"gamecube", 21},  {"wii", 5},
-         {"wiiu", 41},      {"mastersystem", 64},
-         {"megadrive", 29}, {"gamegear", 35},
-         {"sega32x", 30},   {"segacd", 78},
-         {"saturn", 32},    {"dreamcast", 23},
-         {"pcengine", 86},  {"pc98", 149},
-         {"atari2600", 59}, {"atari5200", 66},
-         {"atari7800", 60}, {"atarijaguar", 62},
-         {"lynx", 61},      {"3do", 50},
-         {"amiga", 16},     {"amigawhdgames", 16},
-         {"c64", 15},       {"msx", 27},
-         {"msx2", 53},      {"ngp", 119},
-         {"xbox", 11},      {"xbox360", 12},
-         {"mame", 52}}};
+    static constexpr std::array<std::pair<std::string_view, int>, 63> kPlatforms{{{"", 6},
+                                                                                  {"psx", 7},
+                                                                                  {"ps2", 8},
+                                                                                  {"ps3", 9},
+                                                                                  {"ps4", 48},
+                                                                                  {"psp", 38},
+                                                                                  {"psvita", 46},
+                                                                                  {"nes", 18},
+                                                                                  {"fds", 51},
+                                                                                  {"snes", 19},
+                                                                                  {"snesmsu1", 19},
+                                                                                  {"n64", 4},
+                                                                                  {"gb", 33},
+                                                                                  {"gbc", 22},
+                                                                                  {"gba", 24},
+                                                                                  {"nds", 20},
+                                                                                  {"n3ds", 37},
+                                                                                  {"switch", 130},
+                                                                                  {"gamecube", 21},
+                                                                                  {"wii", 5},
+                                                                                  {"wiiu", 41},
+                                                                                  {"mastersystem", 64},
+                                                                                  {"megadrive", 29},
+                                                                                  {"gamegear", 35},
+                                                                                  {"sega32x", 30},
+                                                                                  {"segacd", 78},
+                                                                                  {"saturn", 32},
+                                                                                  {"dreamcast", 23},
+                                                                                  {"pcengine", 86},
+                                                                                  {"pc98", 149},
+                                                                                  {"atari2600", 59},
+                                                                                  {"atari5200", 66},
+                                                                                  {"atari7800", 60},
+                                                                                  {"atarijaguar", 62},
+                                                                                  {"lynx", 61},
+                                                                                  {"3do", 50},
+                                                                                  {"amiga", 16},
+                                                                                  {"amigawhdgames", 16},
+                                                                                  {"c64", 15},
+                                                                                  {"msx", 27},
+                                                                                  {"msx2", 53},
+                                                                                  {"ngp", 119},
+                                                                                  {"xbox", 11},
+                                                                                  {"xbox360", 12},
+                                                                                  {"mame", 52},
+                                                                                  {"zxspectrum", 26},
+                                                                                  {"atarist", 63},
+                                                                                  {"atari800", 65},
+                                                                                  {"colecovision", 68},
+                                                                                  {"intellivision", 67},
+                                                                                  {"vic20", 71},
+                                                                                  {"virtualboy", 87},
+                                                                                  {"wswan", 57},
+                                                                                  {"wswanc", 123},
+                                                                                  {"ngpc", 120},
+                                                                                  {"pico", 339},
+                                                                                  {"satellaview", 306},
+                                                                                  {"sufami", 58},
+                                                                                  {"pokemini", 166},
+                                                                                  {"n64dd", 416},
+                                                                                  {"gameandwatch", 307},
+                                                                                  {"channelf", 127},
+                                                                                  {"amigawhddemos", 16}}};
     if (system == "fbneo") {
         system = "mame";
     }
@@ -518,6 +632,35 @@ void drop_ancestors(std::vector<std::string>& names, const std::vector<std::stri
     });
 }
 
+static std::expected<void, ArtFail> search_titles(
+    const IgdbQuery& query, const std::map<std::string, std::vector<const SeriesGame*>>& searches,
+    std::map<std::string, json::object>& found) {
+    constexpr std::size_t kAtOnce = 4;  // IGDB pozwala na 8 otwartych zapytań
+    for (auto it = searches.begin(); it != searches.end();) {
+        std::vector<std::pair<const std::vector<const SeriesGame*>*,
+                              std::future<std::expected<json::array, ArtFail>>>>
+            answers;
+        for (; it != searches.end() && answers.size() < kAtOnce; ++it) {
+            answers.emplace_back(&it->second, std::async(std::launch::async, [&query, &title = it->first] {
+                return query("games",
+                             concat({"search \"", title, "\"; fields ", kGameFields, "; limit 50;"}));
+            }));
+        }
+        for (auto& [wanted, answer] : answers) {
+            const auto rows = answer.get();
+            if (!rows) {
+                return std::unexpected(rows.error());
+            }
+            for (const SeriesGame* g : *wanted) {
+                if (auto best = pick(*g, *rows, true)) {
+                    found.emplace(g->id, std::move(*best));
+                }
+            }
+        }
+    }
+    return {};
+}
+
 std::expected<SeriesFound, ArtFail> find_series(const IgdbQuery& query,
                                                 const std::vector<SeriesGame>& games) {
     auto known = by_store(query, games);
@@ -536,7 +679,7 @@ std::expected<SeriesFound, ArtFail> find_series(const IgdbQuery& query,
     if (!by_title.empty()) {
         std::set<std::string> titles;
         for (const SeriesGame* g : by_title) {
-            for (const std::string& name : title_names(g->title)) {
+            for (const std::string& name : names_of(*g)) {
                 titles.insert({plain_title(name), phrase(name), igdb_title(name)});
             }
         }
@@ -551,43 +694,35 @@ std::expected<SeriesFound, ArtFail> find_series(const IgdbQuery& query,
             return std::unexpected(rows.error());
         }
         for (const SeriesGame* g : by_title) {
-            if (auto best = pick(*g, *rows)) {
+            if (auto best = pick(*g, *rows, false)) {
                 found.emplace(g->id, std::move(*best));
             }
         }
     }
-    // Reszta przez wyszukiwarkę; ona przyjmuje po jednym tytule. Ta sama gra bywa na kilku platformach.
-    std::map<std::string, std::vector<const SeriesGame*>> searches;
-    for (const SeriesGame* g : by_title) {
-        if (!found.contains(g->id)) {
-            for (const std::string& name : title_names(g->title)) {
-                if (auto words = phrase(name); !words.empty()) {
+    // Reszta przez wyszukiwarkę; ona przyjmuje po jednym tytule. Ta sama gra bywa na kilku platformach. Na
+    // końcu sam początek tytułu: podtytuł w innej pisowni potrafi ukryć grę przed wyszukiwarką.
+    for (const bool start_only : {false, true}) {
+        std::map<std::string, std::vector<const SeriesGame*>> searches;
+        for (const SeriesGame* g : by_title) {
+            if (found.contains(g->id)) {
+                continue;
+            }
+            for (std::string name : names_of(*g)) {
+                if (start_only) {
+                    name = plain_title(std::move(name));
+                    const auto cut = std::min(name.find(" - "), name.find(": "));
+                    if (cut == std::string::npos || cut < 3) {
+                        continue;
+                    }
+                    name.resize(cut);
+                }
+                if (auto words = phrase(std::move(name)); !words.empty()) {
                     searches[std::move(words)].push_back(g);
                 }
             }
         }
-    }
-    constexpr std::size_t kAtOnce = 4;  // IGDB pozwala na 8 otwartych zapytań
-    for (auto it = searches.begin(); it != searches.end();) {
-        std::vector<std::pair<const std::vector<const SeriesGame*>*,
-                              std::future<std::expected<json::array, ArtFail>>>>
-            answers;
-        for (; it != searches.end() && answers.size() < kAtOnce; ++it) {
-            answers.emplace_back(&it->second, std::async(std::launch::async, [&query, &title = it->first] {
-                return query("games",
-                             concat({"search \"", title, "\"; fields ", kGameFields, "; limit 50;"}));
-            }));
-        }
-        for (auto& [wanted, answer] : answers) {
-            const auto rows = answer.get();
-            if (!rows) {
-                return std::unexpected(rows.error());
-            }
-            for (const SeriesGame* g : *wanted) {
-                if (auto best = pick(*g, *rows)) {
-                    found.emplace(g->id, std::move(*best));
-                }
-            }
+        if (auto r = search_titles(query, searches, found); !r) {
+            return std::unexpected(r.error());
         }
     }
 

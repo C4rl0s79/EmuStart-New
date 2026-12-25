@@ -136,6 +136,22 @@ TEST_CASE("7-25: zapomniane wyniki szukania tylko dla tytulow z dwiema nazwami",
     CHECK(db.query_text("SELECT group_concat(target) FROM art_search").value() == "gog:2,gog:3");
 }
 
+TEST_CASE("8-26: gry nieznalezione sa szukane od nowa, znane bez serii nie", "[fast][client]") {
+    const Dir dir;
+    {
+        auto old = es::db::open_and_migrate(dir.path / "client.sqlite", client_migrations().first(15),
+                                            kClientApplicationId)
+                       .value();
+        REQUIRE(old.execute("INSERT INTO series_search VALUES('a', 9), ('b', 9), ('c', NULL), ('d', 9)")
+                    .has_value());
+        REQUIRE(old.execute("INSERT INTO series(target, manual, series, grps, released) VALUES"
+                            "('a', 0, '[]', '[]', 0), ('b', 0, '[]', '[]', 5)")
+                    .has_value());
+    }
+    auto db = open_client_db(dir.path / "client.sqlite").value();
+    CHECK(db.query_text("SELECT group_concat(game) FROM series_search").value() == "b,c");
+}
+
 TEST_CASE("7-32: gry bez trafienia i gry GOG sa pytane od nowa", "[fast][client]") {
     const Dir dir;
     {
