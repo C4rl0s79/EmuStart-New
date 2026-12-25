@@ -2704,6 +2704,27 @@ json::object choice_value(const EmulatorChoice& c) {
             {"channel", to_string(c.channel)}};
 }
 
+EmulatorOption read_emulator_option(const json::value& e, const std::string& p) {
+    Scope s(e, p, {"emulator", "core", "channel", "display", "is_default"});
+    EmulatorOption x;
+    x.choice = read_choice(*s);
+    x.display = s->str("display", valid_display_text, "display");
+    x.is_default = s->boolean("is_default");
+    s.done();
+    return x;
+}
+
+json::array emulator_options_value(const std::vector<EmulatorOption>& items) {
+    json::array out;
+    for (const EmulatorOption& x : items) {
+        json::object e = choice_value(x.choice);
+        e["display"] = x.display;
+        e["is_default"] = x.is_default;
+        out.push_back(std::move(e));
+    }
+    return out;
+}
+
 std::string read_package(const json::value& e, const std::string& p) {
     if (!e.is_string() || !valid_any_package(std::string_view{e.get_string()})) {
         invalid(p, "niepoprawna wartość: id pakietu");
@@ -2753,6 +2774,30 @@ ParseResult<EmulatorChoiceRequest> parse_emulator_choice_request(std::string_vie
             out.choice = read_choice(*s);
             s.done();
         }
+        o.done();
+        return out;
+    });
+}
+
+ParseResult<SystemEmulatorList> parse_system_emulator_list(std::string_view body) noexcept {
+    return parse_dto<SystemEmulatorList>(body, kMaxResponseBody, [](const json::value& v) {
+        Scope o(v, "", {"items"});
+        SystemEmulatorList out;
+        out.items = o->array("items", 1024, [](const json::value& e, const std::string& p) {
+            Scope s(e, p, {"system_id", "title", "choice", "options"});
+            SystemEmulators x;
+            x.system_id = s->str("system_id", valid_system_id, "system_id");
+            x.title = s->str("title", valid_display_text, "title");
+            s->require_present("choice");
+            if (const json::value* c = s->find("choice")) {
+                Scope chosen(*c, child_pointer(p, "choice"), {"emulator", "core", "channel"});
+                x.choice = read_choice(*chosen);
+                chosen.done();
+            }
+            x.options = s->array("options", 32, read_emulator_option);
+            s.done();
+            return x;
+        });
         o.done();
         return out;
     });
@@ -2808,15 +2853,7 @@ ParseResult<RuntimeResolution> parse_runtime_resolution(std::string_view body) n
         out.bios = o->array("bios", 8, read_package);
         out.choice_source = o->enum_of<RuntimeChoiceSource>("choice_source");
         out.launch_profile = read_launch_profile(o->child("launch_profile"), "/launch_profile");
-        out.options = o->array("options", 32, [](const json::value& e, const std::string& p) {
-            Scope s(e, p, {"emulator", "core", "channel", "display", "is_default"});
-            EmulatorOption x;
-            x.choice = read_choice(*s);
-            x.display = s->str("display", valid_display_text, "display");
-            x.is_default = s->boolean("is_default");
-            s.done();
-            return x;
-        });
+        out.options = o->array("options", 32, read_emulator_option);
         o.done();
         return out;
     });
@@ -2844,6 +2881,18 @@ ParseResult<RuntimeSet> parse_runtime_set(std::string_view body) noexcept {
     });
 }
 
+std::string to_json(const SystemEmulatorList& v) {
+    json::array items;
+    for (const SystemEmulators& x : v.items) {
+        items.push_back(
+            json::object{{"system_id", x.system_id},
+                         {"title", x.title},
+                         {"choice", x.choice ? json::value(choice_value(*x.choice)) : json::value(nullptr)},
+                         {"options", emulator_options_value(x.options)}});
+    }
+    return dump(json::object{{"items", std::move(items)}});
+}
+
 std::string to_json(const EmulatorChoiceRequest& v) {
     return json::serialize(
         json::object{{"choice", v.choice ? json::value(choice_value(*v.choice)) : json::value(nullptr)}});
@@ -2857,13 +2906,7 @@ std::string to_json(const RuntimeResolution& v) {
     for (const EmulatorSetting& s : v.launch_profile.settings) {
         settings.push_back(json::object{{"section", s.section}, {"key", s.key}, {"value", s.value}});
     }
-    json::array options;
-    for (const EmulatorOption& x : v.options) {
-        json::object e = choice_value(x.choice);
-        e["display"] = x.display;
-        e["is_default"] = x.is_default;
-        options.push_back(std::move(e));
-    }
+    json::array options = emulator_options_value(v.options);
     return json::serialize(
         json::object{{"game_id", v.game_id},
                      {"system_id", v.system_id},

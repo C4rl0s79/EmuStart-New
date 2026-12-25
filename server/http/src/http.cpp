@@ -1182,6 +1182,14 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
             }
             return runtime_response(*emu_db_, principal->user.id, **gid, *key, *variant);
         }
+        case api::RouteId::listSystemEmulators: {
+            if (emu_db_ == nullptr) {
+                return problem(ErrorCode::not_found, "moduł emulacji nieaktywny");
+            }
+            const auto list = emu::list_system_emulators(*emu_db_, principal->user.id);
+            return list ? json_response(bhttp::status::ok, api::to_json(*list))
+                        : problem(list.error().code, list.error().detail);
+        }
         case api::RouteId::setGameEmulatorChoice:
         case api::RouteId::setSystemEmulatorChoice: {
             if (emu_db_ == nullptr) {
@@ -1827,6 +1835,20 @@ Response AdminDispatcher::handle(const Request& req, std::string_view actor) {
     if (emulators_ != nullptr && is(bhttp::verb::get, {"emulators"})) {
         return reply(emulators_->list(),
                      [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });
+    }
+    if (emulators_ != nullptr && is(bhttp::verb::get, {"systems", "emulators"})) {
+        return reply(emulators_->systems(),
+                     [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });
+    }
+    if (emulators_ != nullptr && is(bhttp::verb::put, {"systems", "*", "emulator"})) {
+        if (auto bad = body_ok(1024)) {
+            return std::move(*bad);
+        }
+        const auto body = api::parse_emulator_choice_request(req.body());
+        if (!body) {
+            return from_parse(body);
+        }
+        return reply_void(emulators_->set_default(seg[1], body->choice, actor));
     }
     if (emulators_ != nullptr && is(bhttp::verb::get, {"bios"})) {
         return reply(emulators_->bios(),

@@ -53,6 +53,13 @@ struct GameVariants {
 [[nodiscard]] std::expected<void, ServiceError> set_game_emulator_choice(
     db::Database& db, std::int64_t user_id, std::int64_t game_id,
     const std::optional<api::EmulatorChoice>& choice);
+// Systemy z grami, ich emulatory i wybór: konta `user_id` (tylko emulatory, które serwer już ma) albo panelu,
+// gdy brak konta (wszystkie z katalogu; wybrany serwer pobierze).
+[[nodiscard]] std::expected<api::SystemEmulatorList, ServiceError> list_system_emulators(
+    db::Database& db, std::optional<std::int64_t> user_id);
+// Domyślny emulator systemu dla graczy bez własnego wyboru; null = kolejność z katalogu.
+[[nodiscard]] std::expected<void, ServiceError> set_default_emulator(
+    db::Database& db, std::string_view system_id, const std::optional<api::EmulatorChoice>& choice);
 [[nodiscard]] std::expected<void, ServiceError> set_system_emulator_choice(
     db::Database& db, std::int64_t user_id, std::string_view system_id,
     const std::optional<api::EmulatorChoice>& choice);

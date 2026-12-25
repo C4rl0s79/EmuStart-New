@@ -1292,6 +1292,51 @@ paths:
         '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
         '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
 
+  /admin/systems/emulators:
+    get:
+      operationId: adminListSystemEmulators
+      tags: [admin-emulation]
+      summary: Systemy z grami, emulatory z katalogu i domyślny z panelu (null = kolejność z katalogu)
+      x-es-requires: {auth: local}
+      x-es-errors: [unauthorized, forbidden, rate_limited]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/SystemEmulatorList'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
+  /admin/systems/{system_id}/emulator:
+    put:
+      operationId: adminSetSystemEmulator
+      tags: [admin-emulation]
+      summary: Domyślny emulator systemu dla graczy bez własnego wyboru
+      description: Kolejkuje emu_check, który pobiera wybrany emulator. Wpis w audit_log.
+      x-es-requires: {auth: local}
+      x-es-max-body: 1024
+      x-es-errors: [unauthorized, forbidden, not_found, bad_request, validation_failed, limit_exceeded, rate_limited]
+      parameters:
+        - $ref: 'openapi.yaml#/components/parameters/SystemIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: 'openapi.yaml#/components/schemas/EmulatorChoiceRequest'}
+      responses:
+        '204': {description: Zapisano.}
+        '400': {$ref: 'openapi.yaml#/components/responses/BadRequest'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '413': {$ref: 'openapi.yaml#/components/responses/PayloadTooLarge'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
   /admin/emulators:
     get:
       operationId: adminListEmulators

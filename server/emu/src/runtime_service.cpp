@@ -208,6 +208,7 @@ struct SystemOption {
     api::EmulatorOption option;
     api::EmulatorFamily family = api::EmulatorFamily::retroarch;
     bool available = false;
+    bool by_admin = false;  // wybrany w panelu, przed kolejnością z katalogu
 };
 
 // Emulatory i rdzenie systemu od domyślnego (`system_defaults`), z informacją, czy serwer ma ich wersję.
@@ -215,10 +216,12 @@ std::expected<std::vector<SystemOption>, ServiceError> system_options(db::Databa
                                                                       std::string_view system_id) {
     auto st = db.prepare(
         "SELECT d.choice_key, COALESCE(e.id, 'retroarch'), COALESCE(e.display, c.display, d.choice_key), "
-        "COALESCE(e.family, 'retroarch'), COALESCE(e.source_type = 'buildbot_nightly', 1) "
+        "COALESCE(e.family, 'retroarch'), COALESCE(e.source_type = 'buildbot_nightly', 1), "
+        "a.choice_key IS NOT NULL "
         "FROM system_defaults d LEFT JOIN emulators e ON 'emu:' || e.id = d.choice_key "
-        "LEFT JOIN cores c ON 'core:' || c.name = d.choice_key WHERE d.system_id = ?1 "
-        "ORDER BY d.priority, d.choice_key LIMIT 32");
+        "LEFT JOIN cores c ON 'core:' || c.name = d.choice_key "
+        "LEFT JOIN system_choice a ON a.system_id = d.system_id AND a.choice_key = d.choice_key "
+        "WHERE d.system_id = ?1 ORDER BY a.choice_key IS NULL, d.priority, d.choice_key LIMIT 32");
     auto has = db.prepare("SELECT 1 FROM package_versions WHERE package_id = ?1 AND state = 'current'");
     if (!st || !has || !st->bind_text(1, system_id)) {
         return db_error("emulatory systemu");
@@ -253,6 +256,7 @@ std::expected<std::vector<SystemOption>, ServiceError> system_options(db::Databa
         o.option.choice.channel =
             st->column_int(4) != 0 ? api::ReleaseChannel::nightly : api::ReleaseChannel::stable;
         o.option.display = (core ? "RetroArch: " : "") + st->column_text(2);
+        o.by_admin = st->column_int(5) != 0;
         o.option.is_default = out.empty();
         o.family = api::parse<api::EmulatorFamily>(st->column_text(3)).value_or(o.family);
         const auto ready = on_server(choice_package(o.option.choice));
@@ -594,10 +598,12 @@ std::expected<api::RuntimeResolution, ServiceError> resolve_game_runtime(
         return std::unexpected(
             ServiceError{api::ErrorCode::conflict, "serwer nie zna emulatora dla tego systemu"});
     }
-    const auto pick =
-        key->empty() ? options->begin() : std::ranges::find_if(*options, [&](const SystemOption& o) {
-            return choice_key(o.option.choice) == *key;
-        });
+    // Wybrany w panelu, ale jeszcze niepobrany: na razie domyślny z katalogu.
+    const bool waiting = options->front().by_admin && !options->front().available && options->size() > 1;
+    const auto pick = key->empty() ? options->begin() + (waiting ? 1 : 0)
+                                   : std::ranges::find_if(*options, [&](const SystemOption& o) {
+                                         return choice_key(o.option.choice) == *key;
+                                     });
     if (pick == options->end() || !pick->available) {
         return std::unexpected(ServiceError{
             api::ErrorCode::conflict,
@@ -700,6 +706,71 @@ std::expected<void, ServiceError> set_system_emulator_choice(
     if (!st || !st->bind_int(1, user_id) || !st->bind_text(2, system_id) ||
         (choice && !st->bind_text(3, choice_key(*choice))) || !st->step()) {
         return db_error("zapis wyboru emulatora");
+    }
+    return {};
+}
+
+std::expected<api::SystemEmulatorList, ServiceError> list_system_emulators(
+    db::Database& db, std::optional<std::int64_t> user_id) {
+    auto st = db.prepare(
+        "SELECT s.id, s.display, COALESCE(CASE WHEN ?1 IS NULL THEN "
+        "(SELECT choice_key FROM system_choice WHERE system_id = s.id) ELSE "
+        "(SELECT choice_key FROM user_system_choice WHERE user_id = ?1 AND system_id = s.id) END, '') "
+        "FROM systems s WHERE EXISTS (SELECT 1 FROM games g WHERE g.system_id = s.id AND g.source = 'emu' "
+        "AND g.deleted = 0) ORDER BY s.display, s.id");
+    if (!st || (user_id && !st->bind_int(1, *user_id))) {
+        return db_error("emulatory systemów");
+    }
+    api::SystemEmulatorList out;
+    while (true) {
+        const auto row = st->step();
+        if (!row) {
+            return db_error("emulatory systemów");
+        }
+        if (!*row) {
+            return out;
+        }
+        api::SystemEmulators x{st->column_text(0), st->column_text(1), {}, {}};
+        const std::string chosen = st->column_text(2);
+        auto options = system_options(db, x.system_id);
+        if (!options) {
+            return std::unexpected(options.error());
+        }
+        for (SystemOption& o : *options) {
+            if (user_id && !o.available) {
+                continue;
+            }
+            if (choice_key(o.option.choice) == chosen) {
+                x.choice = o.option.choice;
+            }
+            x.options.push_back(std::move(o.option));
+        }
+        if (!x.options.empty()) {
+            out.items.push_back(std::move(x));
+        }
+    }
+}
+
+std::expected<void, ServiceError> set_default_emulator(db::Database& db, std::string_view system_id,
+                                                       const std::optional<api::EmulatorChoice>& choice) {
+    const auto options = system_options(db, system_id);
+    if (!options) {
+        return std::unexpected(options.error());
+    }
+    if (options->empty()) {
+        return std::unexpected(ServiceError{api::ErrorCode::not_found, "nieznany system"});
+    }
+    if (choice &&
+        !std::ranges::any_of(*options, [&](const SystemOption& o) { return o.option.choice == *choice; })) {
+        return std::unexpected(ServiceError{api::ErrorCode::validation_failed, "choice"});
+    }
+    auto st = choice ? db.prepare(
+                           "INSERT INTO system_choice(system_id, choice_key) VALUES(?1, ?2) "
+                           "ON CONFLICT(system_id) DO UPDATE SET choice_key = excluded.choice_key")
+                     : db.prepare("DELETE FROM system_choice WHERE system_id = ?1");
+    if (!st || !st->bind_text(1, system_id) || (choice && !st->bind_text(2, choice_key(*choice))) ||
+        !st->step()) {
+        return db_error("zapis domyślnego emulatora");
     }
     return {};
 }

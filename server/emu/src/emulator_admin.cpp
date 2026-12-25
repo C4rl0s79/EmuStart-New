@@ -6,6 +6,7 @@
 #include "es/srv/emu/emu_check.hpp"
 #include "es/srv/emu/release_source.hpp"
 #include "es/srv/emu/release_verifier.hpp"
+#include "es/srv/emu/runtime_service.hpp"
 #include "es/srv/infra/audit_store.hpp"
 #include "es/srv/infra/library_root_store.hpp"
 #include "es/srv/infra/settings_store.hpp"
@@ -212,6 +213,29 @@ app::AdminResult<void> EmulatorAdmin::update_core(std::string_view core, std::st
     const std::string target = "core:" + std::string(core);
     if (!jobs_->enqueue(api::ServerJobKind::emu_check, target, 0, now_(), now_()) ||
         !audit(actor, "emulator.update_core", target)) {
+        return err(ErrorCode::internal);
+    }
+    return {};
+}
+
+app::AdminResult<api::SystemEmulatorList> EmulatorAdmin::systems() {
+    auto list = list_system_emulators(*db_, std::nullopt);
+    if (!list) {
+        return err(list.error().code);
+    }
+    return std::move(*list);
+}
+
+app::AdminResult<void> EmulatorAdmin::set_default(std::string_view system_id,
+                                                  const std::optional<api::EmulatorChoice>& choice,
+                                                  std::string_view actor) {
+    if (const auto saved = set_default_emulator(*db_, system_id, choice); !saved) {
+        return err(saved.error().code);
+    }
+    const std::string detail = std::string(system_id) + ": " +
+                               (choice ? choice->core.value_or(choice->emulator) : std::string("katalog"));
+    if ((choice && !jobs_->enqueue(api::ServerJobKind::emu_check, "", 0, now_(), now_())) ||
+        !audit(actor, "emulator.set_default", detail)) {
         return err(ErrorCode::internal);
     }
     return {};

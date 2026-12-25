@@ -600,6 +600,24 @@ paths:
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
 
+  /me/systems/emulators:
+    get:
+      operationId: listSystemEmulators
+      tags: [runtime]
+      summary: Systemy z grami, dostępne emulatory i wybór konta (null = domyślny)
+      x-es-requires: {auth: bearer}
+      x-es-errors: [unauthorized, not_found, rate_limited]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SystemEmulatorList'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
   /me/systems/{system_id}/emulator:
     put:
       operationId: setSystemEmulatorChoice
@@ -2569,6 +2587,26 @@ components:
         channel: {$ref: '#/components/schemas/ReleaseChannel'}
         display: {type: string, maxLength: 64}
         is_default: {type: boolean}
+    SystemEmulatorList:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 1024
+          items:
+            type: object
+            required: [system_id, title, choice, options]
+            additionalProperties: false
+            properties:
+              system_id: {$ref: '#/components/schemas/SystemId'}
+              title: {type: string}
+              choice: {anyOf: [{$ref: '#/components/schemas/EmulatorChoice'}, {type: 'null'}]}
+              options:
+                type: array
+                maxItems: 32
+                items: {$ref: '#/components/schemas/EmulatorOption'}
     EmulatorSetting:
       type: object
       required: [section, key, value]

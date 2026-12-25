@@ -242,6 +242,7 @@ emulator_releases(id PK, emulator_id → emulators, channel TEXT,       -- Relea
                   fetched_at, UNIQUE(emulator_id, channel, version))   IDX(state)
 cores(name TEXT PK, display, systems_json, info_display_version TEXT NULL) WITHOUT ROWID
 system_defaults(system_id → systems, choice_key TEXT, priority INTEGER, PK(system_id, choice_key)) WITHOUT ROWID
+system_choice(system_id PK → systems ON DELETE CASCADE, choice_key TEXT) WITHOUT ROWID  -- domyślny z panelu, przed `system_defaults`
 user_system_choice(user_id → users ON DELETE CASCADE, system_id, choice_key, PK(user_id, system_id)) WITHOUT ROWID
 user_game_choice(user_id → users ON DELETE CASCADE, game_id → games, choice_key, PK(user_id, game_id)) WITHOUT ROWID
 emulator_policy(emulator_id → emulators, section TEXT, key TEXT, value TEXT,
