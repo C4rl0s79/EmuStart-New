@@ -773,11 +773,11 @@ ClientResult<api::SaveSlot> SaveSync::known_slot(const std::string& account, con
                                                  bool* pending) {
     auto s = db_->prepare("SELECT slot, at, pending FROM save_slot WHERE account=?1 AND game=?2");
     if (!s || !s->bind_text(1, account) || !s->bind_text(2, key)) {
-        return fail(ClientErrc::storage, "wybrany slot zapisów");
+        return fail(ClientErrc::storage, "wybrane miejsce na zapisy");
     }
     const auto row = s->step();
     if (!row) {
-        return fail(ClientErrc::storage, "wybrany slot zapisów: " + row.error().message);
+        return fail(ClientErrc::storage, "wybrane miejsce na zapisy: " + row.error().message);
     }
     if (!*row) {
         return api::SaveSlot{};
@@ -795,7 +795,8 @@ ClientResult<void> SaveSync::store_slot(const std::string& account, const std::s
         "INSERT OR REPLACE INTO save_slot(account, game, slot, at, pending) "
         "VALUES(?1, ?2, ?3, ?4, ?5)",
         [&](detail::Bind& s) { s.text(account).text(key).num(slot.slot).num(slot.at).num(pending); });
-    return r ? ClientResult<void>{} : fail(ClientErrc::storage, "wybrany slot zapisów: " + r.error().message);
+    return r ? ClientResult<void>{}
+             : fail(ClientErrc::storage, "wybrane miejsce na zapisy: " + r.error().message);
 }
 
 ClientResult<void> SaveSync::send_slot(const std::string& account, const std::string& key,
@@ -818,12 +819,12 @@ ClientResult<void> SaveSync::send_slots(const std::string& account) {
     {
         auto s = db_->prepare("SELECT game, slot, at FROM save_slot WHERE account=?1 AND pending=1");
         if (!s || !s->bind_text(1, account)) {
-            return fail(ClientErrc::storage, "wybrany slot zapisów");
+            return fail(ClientErrc::storage, "wybrane miejsce na zapisy");
         }
         for (;;) {
             const auto row = s->step();
             if (!row) {
-                return fail(ClientErrc::storage, "wybrany slot zapisów: " + row.error().message);
+                return fail(ClientErrc::storage, "wybrane miejsce na zapisy: " + row.error().message);
             }
             if (!*row) {
                 break;
@@ -864,7 +865,7 @@ ClientResult<int> SaveSync::active_slot(const std::string& account, const std::s
 
 ClientResult<void> SaveSync::choose_slot(const std::string& account, const std::string& key, int slot) {
     if (slot < 1 || slot > api::kSaveSlots || !api::valid_save_game(key)) {
-        return fail(ClientErrc::protocol, "nie ma takiego slotu");
+        return fail(ClientErrc::protocol, "nie ma takiego miejsca na zapisy");
     }
     const auto before = known_slot(account, key);
     if (!before) {

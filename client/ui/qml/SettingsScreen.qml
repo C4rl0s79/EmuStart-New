@@ -131,7 +131,7 @@ FocusScope {
              help: AppState.phase === "offline" ? "Program sam ponawia próbę co kilka minut. Wybierz ten wiersz, żeby spróbować teraz. Zainstalowane gry działają bez serwera."
                                                 : "Program jest połączony z serwerem EmuStart."},
             {key: "reconnect", label: "Połącz z serwerem od nowa", opens: true,
-             help: "Otwiera ekran rejestracji. Potrzebny jest nowy link albo kod z serwera."}])},
+             help: "Otwiera ekran łączenia. Potrzebny jest nowy link ze strony serwera."}])},
         {key: "achievements", label: "Osiągnięcia", items: (raUser === ""
             ? [{key: "raLogin", label: "Zaloguj do RetroAchievements", opens: true, help: raHelp("Zdobywaj osiągnięcia w grach na emulatorach RetroArch, DuckStation, PCSX2 i Dolphin.")}]
                 .concat((AppState.achievements.found || []).map(function (f) {

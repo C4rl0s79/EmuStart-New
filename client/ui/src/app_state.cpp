@@ -396,6 +396,7 @@ void AppState::startCore(const std::filesystem::path& root, const QString& mode)
         emit enrollErrorChanged();
         emit enrollingChanged();
     });
+    connect(core_, &ClientCore::enrollOpened, this, &AppState::openEnroll);
     connect(core_, &ClientCore::enrollWaiting, this, [this] {
         enroll_waiting_ = true;
         emit enrollingChanged();
@@ -416,7 +417,8 @@ void AppState::startCore(const std::filesystem::path& root, const QString& mode)
                 job_running_ = running;
                 job_game_ = game;
                 job_game_title_ = title;
-                if (running) {
+                // Następne zadanie z kolejki rusza od razu: wynik poprzedniego musi zostać do przeczytania.
+                if (running && (!message_clock_.isValid() || message_clock_.elapsed() >= 10'000)) {
                     job_message_.clear();
                 }
                 emit jobChanged();
@@ -544,11 +546,18 @@ void AppState::enroll(const QString& link, const QString& login, const QString& 
 }
 
 void AppState::startEnroll() {
+    if (core_ == nullptr) {
+        openEnroll();
+        return;
+    }
+    post([c = core_] { c->startEnroll(); });  // rdzeń odmawia w trakcie zadania z grą
+}
+
+void AppState::openEnroll() {
     enroll_error_.clear();
     emit enrollErrorChanged();
     enroll_optional_ = true;
     setPhase(QStringLiteral("enroll"));
-    post([c = core_] { c->startEnroll(); });
 }
 
 void AppState::stopEnroll() {

@@ -60,7 +60,7 @@ QString short_text(const app::ClientError& e) {
         case app::ClientErrc::network:
             return QStringLiteral("Serwer nie odpowiada. Sprawdź połączenie i spróbuj ponownie.");
         case app::ClientErrc::pin_mismatch:
-            return QStringLiteral("Klucz serwera nie zgadza się z kodem rejestracji. Nie łączę się.");
+            return QStringLiteral("Klucz serwera nie zgadza się z linkiem do połączenia. Nie łączę się.");
         case app::ClientErrc::rejected:
             return QStringLiteral("Serwer odrzucił dane logowania albo urządzenie.");
         case app::ClientErrc::forbidden:
@@ -787,11 +787,14 @@ void ClientCore::publishSettings() {
     m.insert(QStringLiteral("hiddenSeries"), get("library.hidden_series", ""));
     m.insert(QStringLiteral("sort"), get("library.sort", "title"));
     m.insert(QStringLiteral("filters"), get("library.filters", ""));
-    m.insert(QStringLiteral("languages"), get(kLanguagesKey, ""));
+    // Wybór w drodze na serwer: inaczej ekran wróciłby do starego, a następna zmiana by go zgubiła.
+    m.insert(QStringLiteral("languages"),
+             prefs_next_ ? qs(joined(prefs_next_->rom_languages)) : get(kLanguagesKey, ""));
     m.insert(QStringLiteral("pads"), get("pads.order", ""));
     m.insert(QStringLiteral("hardcore"), get("achievements.hardcore", "0"));
     m.insert(QStringLiteral("xeniaFull"), get("xenia.full_version", "0"));
-    m.insert(QStringLiteral("regions"), get(kRegionsKey, "USA,World,Europe,Japan"));
+    m.insert(QStringLiteral("regions"),
+             prefs_next_ ? qs(joined(prefs_next_->rom_regions)) : get(kRegionsKey, "USA,World,Europe,Japan"));
     m.insert(QStringLiteral("gamesDir"), get(app::kGamesDirKey, ""));
     m.insert(QStringLiteral("romsDir"), get(app::kRomsDirKey, ""));
     emit settingsLoaded(m);
@@ -1086,7 +1089,7 @@ void ClientCore::setSetting(const QString& key, const QString& value) {
     }
     std::string v = utf8(value);
     const bool folder = k == app::kGamesDirKey || k == app::kRomsDirKey;
-    if (folder) {
+    if (folder && v != (k == app::kGamesDirKey ? "games" : "roms")) {  // domyślny leży w folderze programu
         const auto dir = infra::ClientRoot::check(common::path_of(v));
         if (!dir) {
             publishFolders(QStringLiteral("Tego folderu nie da się użyć: ") + qs(dir.error().message), true);
@@ -2209,6 +2212,13 @@ void ClientCore::endSession(const QString& message) {
 }
 
 void ClientCore::startEnroll() {
+    if (busy()) {  // łączenie czekałoby na koniec zadania, a „Anuluj” nic by nie dało
+        emit jobFinished(false,
+                         QStringLiteral("Trwa zadanie z grą. Poczekaj na jego koniec albo je anuluj, a "
+                                        "potem połącz się z serwerem od nowa."));
+        return;
+    }
+    emit enrollOpened();
     if (session_) {
         endSession({});
     }
@@ -2237,7 +2247,8 @@ void ClientCore::enrollNow(const QString& link, const QString& login, const QStr
                            const QString& deviceName) {
     auto target = app::parse_enroll_uri(utf8(link.trimmed()));
     if (!target) {
-        emit enrollFailed(QStringLiteral("To nie jest link rejestracji EmuStart (esn-enroll:…)."));
+        emit enrollFailed(
+            QStringLiteral("To nie jest link do połączenia z EmuStart (zaczyna się od esn-enroll:)."));
         return;
     }
     const bool with_code = target->code.has_value();
@@ -2257,11 +2268,11 @@ void ClientCore::enrollNow(const QString& link, const QString& login, const QStr
         *id = app::enroll(target, who, o);
     };
     const auto done = [this, id, login, with_code] {
-        if (enroll_cancel_ || !*id) {
+        if (!*id) {  // przyjęty komputer zapisujemy także po „Anuluj”: serwer wydaje klucz tylko raz
             const QString link_expired = QStringLiteral(
                 "Serwer nie przyjął linku. Mógł wygasnąć albo został już użyty. Wróć na stronę serwera i weź "
                 "nowy link.");
-            const bool used = !*id && with_code && id->error().code == app::ClientErrc::rejected;
+            const bool used = with_code && id->error().code == app::ClientErrc::rejected;
             emit enrollFailed(enroll_cancel_ ? QString() : used ? link_expired : describe(id->error()));
             return;
         }
@@ -2870,8 +2881,8 @@ void ClientCore::play(const QString& gameId, const QString& saves, const QString
     const auto choice = saves == QStringLiteral("local")    ? app::SaveChoice::local
                         : saves == QStringLiteral("remote") ? app::SaveChoice::remote
                                                             : app::SaveChoice::ask;
-    if (playerJob() &&
-        !job_games_.value(gameId)) {  // gra nie może wystartować sama, gdy instalacja skończy się za godzinę
+    // Gra nie może wystartować sama, gdy instalacja, także dopiero czekająca, skończy się za godzinę.
+    if (!job_games_.value(gameId) && busy()) {
         emit jobFinished(false, QStringLiteral("Trwa inne zadanie. Grę uruchomisz, gdy się skończy."));
         emit playEnded(gameId, false);
         return;

@@ -290,8 +290,8 @@ void LibraryModel::buildSeriesAside() {
                     if (wanted == series_wanted_) {
                         series_ = std::move(*made);
                         series_late_ = false;
-                        members_.clear();
                         if (filter_ == kSeriesKey) {
+                            members_.clear();
                             rebuild(true);
                         }
                         emit grouped();
