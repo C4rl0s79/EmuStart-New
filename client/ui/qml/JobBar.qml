@@ -38,10 +38,10 @@ Item {
         objectName: "jobLabel"
         width: parent.width
         elide: Text.ElideRight
-        wrapMode: AppState.jobActive && !bar.wrap ? Text.NoWrap : Text.WordWrap  // komunikat po zadaniu: w całości
+        wrapMode: AppState.jobActive && !bar.wrap && AppState.jobMessage === "" ? Text.NoWrap : Text.WordWrap  // komunikat po zadaniu: w całości
         maximumLineCount: 3
         text: AppState.jobActive
-              ? AppState.jobTitle + (AppState.jobTotal > 0 ? ": " + bar.amount() + bar.etaText(AppState.jobEta) : "…")
+              ? (AppState.jobMessage !== "" ? AppState.jobMessage + "\n" : "") + AppState.jobTitle + (AppState.jobTotal > 0 ? ": " + bar.amount() + bar.etaText(AppState.jobEta) : "…")
               : (AppState.jobMessage.length > 0 ? AppState.jobMessage
                  : bar.animating ? "Przygotowuję animacje: " + AppState.motion.preparing + "…" : "Zadania: brak aktywnych  ·  Gier: " + AppState.library.count)
         color: !AppState.jobActive && AppState.jobMessage.length > 0 ? Theme.text : Theme.textMuted

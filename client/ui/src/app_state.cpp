@@ -283,14 +283,7 @@ QVariantList AppState::systems() const {
 template <class F>
 void AppState::post(F&& f) {
     if (core_ != nullptr) {
-        core_->commandPosted();
-        QMetaObject::invokeMethod(
-            core_,
-            [c = core_, f = std::forward<F>(f)] {
-                c->commandStarted();
-                f();
-            },
-            Qt::QueuedConnection);
+        QMetaObject::invokeMethod(core_, std::forward<F>(f), Qt::QueuedConnection);
     }
 }
 
@@ -404,7 +397,21 @@ void AppState::startCore(const std::filesystem::path& root, const QString& mode)
     connect(core_, &ClientCore::playEnded, this, &AppState::playEnded);
     connect(core_, &ClientCore::jobProgress, this, &AppState::setJobProgress);
     connect(core_, &ClientCore::jobFinished, this, &AppState::setJobFinished);
-    connect(core_, &ClientCore::settingsLoaded, this, [this](const QVariantMap& m) { setSettings(m); });
+    connect(core_, &ClientCore::jobRunning, this, [this](bool running, const QString& game) {
+        job_running_ = running;
+        job_game_ = game;
+        if (running) {
+            job_message_.clear();
+        }
+        emit jobChanged();
+    });
+    connect(core_, &ClientCore::settingsLoaded, this, [this](const QVariantMap& m) {
+        if (settings_sent_ > 0) {
+            late_settings_ = m;  // starsze niż to, co gracz właśnie wybrał
+        } else {
+            setSettings(m);
+        }
+    });
     connect(core_, &ClientCore::achievementsLoaded, this, &AppState::setAchievements);
     connect(core_, &ClientCore::artSourcesLoaded, this, [this](const QVariantList& l) { setArtSources(l); });
     connect(core_, &ClientCore::updatesChecked, this, [this](const QString& summary) {
@@ -813,6 +820,9 @@ void AppState::applyPads(QVariantList known, bool save) {
 
 void AppState::setJobProgress(const QString& title, double done, double total, const QString& unit,
                               bool background) {
+    if (background && job_running_) {
+        return;  // pasek pokazuje zadanie gracza
+    }
     job_background_ = background;
     // Praca w tle nie zasłania od razu komunikatu o wyniku gry albo instalacji.
     if (background && !job_message_.isEmpty() && message_clock_.isValid() &&
@@ -830,11 +840,21 @@ void AppState::setJobProgress(const QString& title, double done, double total, c
     job_done_ = done;
     job_total_ = total;
     job_unit_ = unit;
-    job_message_.clear();
+    if (!job_running_ || !message_clock_.isValid() || message_clock_.elapsed() >= 10'000) {
+        job_message_.clear();  // w trakcie zadania: wynik krótkiego polecenia widać przez chwilę nad postępem
+    }
     emit jobChanged();
 }
 
 void AppState::setJobFinished(bool ok, const QString& message) {
+    if (job_running_) {  // krótkie polecenie albo praca w tle; zadanie gracza trwa dalej
+        if (!message.isEmpty()) {
+            message_clock_.start();
+            job_message_ = ok ? message : QStringLiteral("Błąd: ") + message;
+            emit jobChanged();
+        }
+        return;
+    }
     job_active_ = false;
     if (job_background_ && message.isEmpty()) {
         job_background_ = false;
@@ -856,7 +876,7 @@ void AppState::setSetting(const QString& key, const QString& value) {
     if (key == QStringLiteral("deck.enabled") && value == QStringLiteral("0")) {
         setAutostart(false);  // bez Decka program otwierałby przy starcie systemu całe okno
     }
-    if (core_ == nullptr) {  // testy QML: bez rdzenia
+    {  // na ekranie od razu; odrzuconą wartość cofnie `settingsLoaded`
         static const QMap<QString, QString> kNames{
             {QStringLiteral("profile"), QStringLiteral("profile")},
             {QStringLiteral("updates.check_interval"), QStringLiteral("interval")},
@@ -876,14 +896,30 @@ void AppState::setSetting(const QString& key, const QString& value) {
             {QStringLiteral("library.filters"), QStringLiteral("filters")},
             {QStringLiteral("account.languages"), QStringLiteral("languages")},
             {QStringLiteral("pads.order"), QStringLiteral("pads")},
+            {QStringLiteral("achievements.hardcore"), QStringLiteral("hardcore")},
             {QStringLiteral("xenia.full_version"), QStringLiteral("xeniaFull")},
             {QStringLiteral("account.regions"), QStringLiteral("regions")}};
-        QVariantMap m = settings_;
-        m.insert(kNames.value(key, key), value);
-        setSettings(m);
+        if (core_ == nullptr || kNames.contains(key)) {
+            QVariantMap m = settings_;
+            m.insert(kNames.value(key, key), value);
+            setSettings(m);
+        }
+    }
+    if (core_ == nullptr) {  // testy QML: bez rdzenia
         return;
     }
-    post([c = core_, key, value] { c->setSetting(key, value); });
+    ++settings_sent_;
+    post([this, c = core_, key, value] {
+        c->setSetting(key, value);
+        QMetaObject::invokeMethod(
+            this,
+            [this] {
+                if (--settings_sent_ == 0 && late_settings_) {
+                    setSettings(*std::exchange(late_settings_, std::nullopt));
+                }
+            },
+            Qt::QueuedConnection);
+    });
 }
 
 void AppState::setArtSources(const QVariantList& sources) {

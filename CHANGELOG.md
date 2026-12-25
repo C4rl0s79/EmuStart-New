@@ -5,6 +5,47 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-34 — emulatory gotowe do gry bez ustawiania plików systemowych
+
+Zgłoszenie użytkownika 2026-12-25: gra z pierwszego Xboxa otwiera xemu z pustą listą plików systemowych. Program ma być dla osób, które nie wiedzą, czym jest BIOS.
+
+Przyczyna: serwer dobiera pliki systemowe tylko dla rdzeni RetroArcha, DuckStation i PCSX2. Dla pozostałych samodzielnych emulatorów nie ma listy potrzebnych plików, więc panel nie pokazuje braku, a klient niczego nie wpisuje do ich ustawień.
+
+- Katalog emulatorów dostaje listę potrzebnych plików systemowych z sumami kontrolnymi. Obejmuje każdy samodzielny emulator, który bez nich nie uruchomi gry.
+- Serwer szuka ich w folderze BIOS-ów po sumie, także pod inną nazwą, i wysyła razem z resztą.
+- xemu: ustawienia w folderze EmuStartu zamiast w profilu Windows, wpisane trzy pliki, bez ekranu powitalnego. Pusty dysk konsoli z oficjalnego wydania projektu xemu, osobny dla każdego gracza, bo są na nim zapisy gier.
+- Pliki, które emulator musi sam zainstalować (oprogramowanie PS3 i PS Vita), klient instaluje przed pierwszą grą, z widocznym postępem.
+- Brak pliku: gra się nie uruchamia, a strona gry mówi zwykłym językiem, czego brakuje i że dodaje to administrator serwera. Panel pokazuje brakujące pliki z nazwą i platformą.
+- Testy: każdy emulator z katalogu ma opis potrzeb albo jawny wpis, że niczego nie potrzebuje; zła suma jest odrzucana; ustawienia xemu po przygotowaniu; komunikat przy braku.
+- Nie wchodzi: pobieranie BIOS-ów z internetu. Są objęte prawami autorskimi i dostarcza je administrator.
+
+Zakres systemowy: wszystkie 20 emulatorów z katalogu, panel (lista BIOS-ów), pakiet BIOS-ów, uruchamianie gry na pulpicie, TV i Decku.
+
+Poprzednie wersje: `emulators.py` starego EmuStartu znał tylko argumenty startu xemu, a `ingame.py` przygotowywał pliki systemowe jedynie dla DuckStation i PCSX2. Przeniesione: oba te przypadki, już działają. Dodane: reszta emulatorów, bo stary program też ich nie obsługiwał.
+
+U innych użytkowników: lista i sumy są takie same dla każdego, nic nie zależy od nazw folderów jednego serwera. Bez plików widać, czego brakuje, zamiast pustego okna emulatora.
+
+### Plan: 8-33 — długie zadanie nie blokuje programu
+
+Zgłoszenie użytkownika 2026-12-25: w trakcie instalacji gry nie dało się zmienić widoku na TV. Zmiana zadziałała dopiero po końcu instalacji.
+
+Przyczyna: instalacja, naprawa, usuwanie i uruchomiona gra działają w tym samym wątku co krótkie polecenia. Ustawienia, otwarcie strony innej gry, ulubione i wybór emulatora czekają w kolejce do ich końca.
+
+- Długie zadania dostają własny wątek, własne połączenie z bazą oraz własny instalator i uruchamianie gier. Wątek krótkich poleceń zostaje zawsze wolny.
+- Zadania nadal idą po jednym. Kolejne czeka w kolejce zadań i nie blokuje reszty programu.
+- Ustawienie działa na ekranie od razu po wyborze, zanim zostanie zapisane. Odrzucona wartość wraca do poprzedniej.
+- Do kolejki zadań trafia też wszystko, co zmienia te same pliki: zapisy gry, przywracanie ustawień emulatora, wysyłanie zapisów i pobieranie emulatorów w tle.
+- Zmiana gracza, aktualizacja programu i zamknięcie czekają na bezpieczne przerwanie zadania, jak dotąd.
+- Osobna usterka z tego samego zgłoszenia: samo przejście na widok TV zatrzymało okno na 3,3 s. Najpierw pomiar na bibliotece 35 tysięcy gier, potem naprawa przyczyny.
+- Testy: w trakcie trwającego zadania działa zmiana ustawienia, otwarcie innej gry i ulubione; dwa zadania nie nakładają się; zamknięcie w trakcie niczego nie gubi.
+- Nie wchodzi: dwa pobierania naraz i lista kolejki na ekranie.
+
+Zakres systemowy: wszystkie zadania klienta uruchamiane przez `runJob` (instalacja, przejęcie, DLC, extras, sprawdzanie, naprawa, usuwanie, gra) i wszystkie polecenia ekranów; pulpit, TV i Deck; GOG, Steam i emulatory.
+
+Poprzednie wersje: `goglib.py` i `launcher.py` starego EmuStartu miały osobny wątek zadań i osobny wątek gry, a `library.py` otwierał połączenie z bazą dla każdego wątku. Przeniesione: osobny wątek i osobne połączenie. Pominięte: osobny wątek dla każdej drobnej operacji, bo krótkie polecenia zostają w jednej kolejności.
+
+U innych użytkowników: przy wolnym łączu instalacja trwa godzinami, więc blokada była tam jeszcze bardziej dokuczliwa. Zmiana nie zależy od szybkości sieci ani dysku.
+
 ### Plan: 8-32 — sortowanie i filtry biblioteki
 
 - Sortowanie: dochodzą „Ostatnio grane”, „Najdłużej grane” i „Największe”. Gry bez tych danych stoją na końcu, według tytułu.

@@ -304,6 +304,7 @@ Window {
             game: root.details
             view: AppState.game
             jobActive: AppState.jobActive && !AppState.jobBackground
+                       && (AppState.jobGame === "" || AppState.jobGame === root.details.gameId)
             onClosed: root.details = null
             onInstall: (languages, withExtras, extrasSkipped, dlcs) => AppState.install(game.gameId, languages, withExtras, extrasSkipped, dlcs)
             onAdopt: AppState.adopt(game.gameId)
