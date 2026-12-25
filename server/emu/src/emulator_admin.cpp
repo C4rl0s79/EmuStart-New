@@ -256,7 +256,7 @@ app::AdminResult<void> EmulatorAdmin::scan(std::string_view system_id, std::stri
     }
     const std::string target = std::string(kSystemScanTarget) + std::string(system_id);
     if (!jobs_->enqueue(api::ServerJobKind::rom_index, target, 0, now_(), now_()) ||
-        !audit(actor, "library.scan_system", system_id)) {
+        !audit(actor, "library.scan_system", std::string(system_id))) {
         return err(ErrorCode::internal);
     }
     return {};
