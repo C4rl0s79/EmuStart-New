@@ -32,7 +32,7 @@ Item {
         }
         function visibleActions(page) {
             var names = []
-            for (const n of ["install", "adopt", "resume", "play", "cancel"]) {
+            for (const n of ["install", "adopt", "resume", "play", "cancel", "retry"]) {
                 if (findChild(page, n).visible) names.push(n)
             }
             return names.concat(page.options.map(function (i) { return i.key })
@@ -68,8 +68,17 @@ Item {
             compare(visibleActions(found), ["adopt"])
             verify(findChild(found, "status").text.indexOf("w tej samej wersji") >= 0)
             tryVerify(function () { return findChild(found, "adopt").activeFocus })
+            // 8-35: najpierw pytanie z opisem skutków, zaznaczone ANULUJ.
             spy.target = found; spy.signalName = "adopt"; spy.clear()
             keyClick(Qt.Key_Return)
+            tryVerify(function () { var c = findChild(found, "dialogCancel"); return c && c.activeFocus })
+            verify(findChild(found, "dialogNote").text.indexOf("mody") > 0)
+            keyClick(Qt.Key_Return)
+            compare(spy.count, 0)
+            tryVerify(function () { return findChild(found, "adopt").activeFocus })
+            keyClick(Qt.Key_Return)
+            tryVerify(function () { var c = findChild(found, "dialogCancel"); return c && c.activeFocus })
+            keyClick(Qt.Key_Left); keyClick(Qt.Key_Return)
             compare(spy.count, 1)
 
             var noPkg = details({gameId: "gog:5", package: "", state: "none", description: ""}, false)
@@ -99,6 +108,50 @@ Item {
             spy.target = loading; spy.signalName = "closed"; spy.clear()
             keyClick(Qt.Key_Return)
             compare(spy.count, 1)
+        }
+
+        // 8-35: odpowiedź o poprzedniej grze nie trafia na stronę następnej; błąd ma „Spróbuj ponownie”.
+        function test_only_the_asked_game_is_shown() {
+            AppState.openGame("gog:1")
+            AppState.openGame("gog:2")
+            Samples.takeGame({asked: "gog:1", gameId: "gog:1"})
+            compare(AppState.game.gameId, undefined)
+            Samples.failGame("gog:1", "stary błąd")
+            compare(AppState.game.failed, undefined)
+            Samples.failGame("gog:2", "serwer nie odpowiada")
+            compare(AppState.game.failed, "serwer nie odpowiada")
+
+            var page = details(AppState.game, false)
+            compare(visibleActions(page), ["retry"])
+            verify(findChild(page, "status").text.indexOf("serwer nie odpowiada") > 0)
+            spy.target = page; spy.signalName = "retry"; spy.clear()
+            tryVerify(function () { return findChild(page, "retry").activeFocus })
+            keyClick(Qt.Key_Return)
+            compare(spy.count, 1)
+
+            Samples.takeGame({asked: "gog:2", gameId: "gog:2"})
+            compare(AppState.game.gameId, "gog:2")
+            Samples.failGame("gog:2", "nieudane odświeżenie")
+            compare(AppState.game.gameId, "gog:2")  // ostatnie dane zostają
+            AppState.openGame("")
+        }
+
+        // 8-35: odświeżenie danych w tle nie zamyka okna ani nie zmienia tego, co gracz w nim zaznaczył.
+        function test_refresh_keeps_open_dialog() {
+            var v = {gameId: "gog:5", package: "gog:7", state: "installed", description: "",
+                     dlcs: [{id: "1", title: "A", bytes: 1, selected: true}, {id: "2", title: "B", bytes: 1, selected: true}]}
+            var page = details(v, false)
+            page.runOption("dlc")
+            tryVerify(function () { var c = findChild(page, "dialogConfirm"); return c && c.activeFocus })
+            findChild(page, "opt_dlc_2").forceActiveFocus()
+            keyClick(Qt.Key_Return)
+            page.view = JSON.parse(JSON.stringify(v))
+            compare(page.dialogKind, "dlc")
+            verify(findChild(page, "opt_dlc_2").activeFocus)
+            compare(findChild(page, "optionsDialog").chosen.dlc, ["1"])
+            v.state = "none"
+            page.view = JSON.parse(JSON.stringify(v))
+            compare(page.dialogKind, "")  // plików już nie ma: okno nie ma czego dotyczyć
         }
 
         function test_long_description_full_and_scrolls_with_keys() {
@@ -542,6 +595,15 @@ Item {
             compare(m.title, "ZAPISY"); compare(m.current, 1)
             keyClick(Qt.Key_Down); keyClick(Qt.Key_Return)  // automatyczny nie ma numeru
             compare(m.items.map(function (i) { return i.key }), ["play", "remove"])
+            keyClick(Qt.Key_Escape)
+            // 8-35: przywrócenie wersji pyta, zaznaczone ANULUJ.
+            m.current = 4; keyClick(Qt.Key_Return)
+            compare(m.title, "PRZYWRÓĆ WERSJĘ")
+            keyClick(Qt.Key_Return)
+            tryVerify(function () { var c = findChild(page, "dialogCancel"); return c && c.activeFocus })
+            keyClick(Qt.Key_Return)
+            tryVerify(function () { return m.activeFocus })
+            compare(m.title, "PRZYWRÓĆ WERSJĘ")
             keyClick(Qt.Key_Escape); keyClick(Qt.Key_Escape)
             tryVerify(function () { return findChild(page, "savesMenu") === null && findChild(page, "option_saves").activeFocus })
             AppState.saves = ({})

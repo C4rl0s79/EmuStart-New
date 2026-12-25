@@ -248,6 +248,7 @@ ClientResult<GameView> GameActions::view(const std::string& game_id) {
                                              : PackageState::none;
         }
         if (v.state == PackageState::installed && v.details.source != api::GameSource::emu) {
+            v.unfinished = finalizer_->unfinished(*v.package);
             if (auto tasks = launcher_->tasks(*v.package); tasks && !tasks->empty()) {
                 v.launch_tasks = std::move(*tasks);
                 const auto saved = launcher_->selected_task(game_id);
@@ -434,12 +435,12 @@ ClientResult<void> GameActions::run_redists(const std::vector<std::string>& deps
             return std::unexpected(std::move(r.error()));
         }
         if (r->pending && options.notice) {
-            options.notice("Bez zgody w oknie UAC: biblioteka " + id +
-                           " zainstaluje się po wybraniu NAPRAW.");
+            options.notice("Nie było zgody w oknie Windows: biblioteka " + id +
+                           " zainstaluje się po wybraniu „Dokończ przygotowanie”.");
         }
         if (!r->failure.empty() && options.notice) {
             options.notice("Biblioteka " + id + " nie zainstalowała się: " + r->failure +
-                           ". Gra może nie działać; NAPRAW spróbuje ponownie.");
+                           ". Gra może nie działać; „Sprawdź i napraw” spróbuje ponownie.");
         }
     }
     return {};
@@ -560,8 +561,8 @@ ClientResult<void> GameActions::install(const GameView& game, const InstallOptio
     }
     if (done->hklm_pending && options.notice) {
         options.notice(
-            "Gra zainstalowana. Bez zgody w oknie UAC: wpisy rejestru gry zostaną dodane przy jej "
-            "następnym uruchomieniu.");
+            "Gra zainstalowana, ale nie było zgody w oknie Windows. Program zapyta o nią przy następnym "
+            "uruchomieniu gry albo po wybraniu „Dokończ przygotowanie”.");
     }
     // Extras pobrane przed grą przechodzą do jej katalogu; nowe pobierane po grze (gra działa bez nich).
     if (auto r = place_extras(game); !r) {
@@ -582,7 +583,7 @@ ClientResult<void> GameActions::repair(const GameView& game, const InstallOption
         return std::unexpected(std::move(pkg.error()));
     }
     if (!pkg->starts_with("gog:") || game.state != PackageState::installed) {
-        return fail(ClientErrc::protocol, "NAPRAW: tylko zainstalowana gra GOG");
+        return fail(ClientErrc::protocol, "sprawdzić i naprawić można tylko zainstalowaną grę GOG");
     }
     const auto elevated = elevation_ ? elevation_() : nullptr;  // jedno UAC na całą naprawę
     auto index = installer_->index_of(*pkg);
@@ -615,7 +616,7 @@ ClientResult<void> GameActions::repair(const GameView& game, const InstallOption
         return std::unexpected(std::move(done.error()));
     }
     if (done->hklm_pending && options.notice) {
-        options.notice("Bez zgody w oknie UAC: wpisy rejestru gry nadal czekają.");
+        options.notice("Nie było zgody w oknie Windows: przygotowanie gry nadal czeka.");
     }
     if (options.stage) {
         options.stage("Sprawdzanie plików");

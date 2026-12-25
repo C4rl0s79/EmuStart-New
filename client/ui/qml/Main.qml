@@ -316,6 +316,7 @@ Window {
             onChooseEmulator: (key) => AppState.chooseEmulator(game.gameId, key)
             onRepair: AppState.repair(game.gameId)
             onPlay: AppState.play(game.gameId)
+            onRetry: AppState.openGame(game.gameId)
             onRemove: (removeGame, extrasRemove) => AppState.remove(game.gameId, removeGame, extrasRemove)
             onCancel: AppState.cancelJob()
             onChooseArt: (kind, animated, ref) => AppState.chooseArt(game.gameId, kind, animated, ref)

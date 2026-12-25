@@ -59,6 +59,7 @@ struct GameView {
     // Zadania startowe zainstalowanej gry (5c-42) i klucz wybranego wariantu.
     std::vector<LaunchTask> launch_tasks;
     std::string selected_task;
+    bool unfinished = false;  // instalacja czeka na zgodę w oknie UAC (8-35)
     // Gra z ROM-u: zestaw pakietów z serwera; bez niego `problem` mówi graczowi, dlaczego.
     std::optional<api::RuntimeResolution> runtime;
     std::string problem;

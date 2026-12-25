@@ -101,6 +101,8 @@ public:
                                                       const std::string& except);
     // Stan: nullopt = nie finalizowana, false = zakończona, true = czeka na krok HKLM (odmowa UAC).
     [[nodiscard]] ClientResult<std::optional<bool>> state(const std::string& package_id);
+    // Czy gra albo jej biblioteka czeka na zgodę w oknie UAC (8-35).
+    [[nodiscard]] bool unfinished(const std::string& package_id);
     // Instalator zależności `dependency` (`gogr:<id>`) z katalogu `dir`: raz na komputer (wiersz `redist`),
     // nieznany albo odrzucony = pominięty z wpisem w dzienniku `finalize-gogr-<id>.log`.
     [[nodiscard]] ClientResult<RedistResult> run_redist(const std::string& dependency,

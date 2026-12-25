@@ -15,6 +15,7 @@ FocusScope {
     property var chosen: ({})  // id sekcji → zaznaczone klucze
     property string confirmText
     property bool allowEmpty: false  // potwierdzenie także bez zaznaczonych pól
+    property bool careful: false  // zmienia albo usuwa coś na dysku: na start zaznaczone jest ANULUJ
     property real size: 18
     signal confirmed(var chosen)
     signal canceled()
@@ -88,7 +89,7 @@ FocusScope {
         return out
     }
     function focusStart() {
-        (canConfirm ? confirmButton : cancelButton).forceActiveFocus()
+        (canConfirm && !careful ? confirmButton : cancelButton).forceActiveFocus()
     }
     // Fokus zawsze w widoku listy.
     function reveal(item) {

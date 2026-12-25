@@ -165,14 +165,16 @@ signals:
     void playedLoaded(const QVariantMap& played);  // `LibraryModel::setPlayed`
     void enrollFailed(const QString& message);
     // `state`: none / installing / installed; `package` pusty = brak pakietu.
+    // `asked` w danych = gra, o którą pytał ekran (8-35).
     void gameLoaded(const QVariantMap& game);
+    void gameFailed(const QString& gameId, const QString& message);
     // unit: "bytes" (pobieranie, instalacja) albo "items" (sztuki, np. grafiki). `background`: praca w tle,
     // przyciski gry zostają dostępne.
     void jobProgress(const QString& title, double done, double total, const QString& unit,
                      bool background = false);
     void jobFinished(bool ok, const QString& message);
     // Zadanie gracza (nie praca w tle) ruszyło albo się skończyło; `gameId` puste = dotyczy programu.
-    void jobRunning(bool running, const QString& gameId);
+    void jobRunning(bool running, const QString& gameId, const QString& gameTitle);
     // Menu EmuStart nad działającą grą: "" = zamknięte, "states" = z zapisem i wczytaniem stanu, "basic" =
     // bez.
     void gameMenuChanged(const QString& menu);
@@ -242,7 +244,8 @@ private:
     void catchUp();
     void setOnline(bool online);
     void runScheduler(bool force);
-    [[nodiscard]] std::optional<cli::app::GameView> view(const QString& gameId);
+    // `page`: błąd należy do otwartej strony gry, a nie do paska zadań.
+    [[nodiscard]] std::optional<cli::app::GameView> view(const QString& gameId, bool page = false);
     // Długie zadania (8-33) idą po jednym w osobnym wątku, z własną bazą i usługami; ten wątek zostaje wolny
     // dla poleceń gracza.
     struct Services {
@@ -258,6 +261,7 @@ private:
         bool background = false;     // ustępuje poleceniom gracza
         bool playing = false;
         QString game;
+        QString game_title;
     };
     [[nodiscard]] Services makeServices(db::Database& db);
     // `f` w tym wątku, gdy żadne zadanie nie trwa; inaczej po nim, w kolejności zgłoszeń.
@@ -272,6 +276,8 @@ private:
                                                            const cli::app::InstallOptions&)>
                     op,
                 std::function<void()> after = {}, bool playing = false);
+    QHash<QString, bool> job_games_;  // gry z zadaniem trwającym albo w kolejce; true = uruchamianie
+    QString job_title_;               // tytuł zadania na czas po oknie UAC
 
     std::filesystem::path root_;
     std::unique_ptr<cli::infra::ClientRoot> client_root_;

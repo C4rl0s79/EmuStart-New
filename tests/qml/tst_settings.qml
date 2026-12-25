@@ -109,6 +109,9 @@ Item {
             compare(menu.items[0].value, "Laptop")
             keyClick(Qt.Key_Return)
             verify(!page.choosingEmu)
+            tryVerify(function () { var c = findChild(page, "dialogCancel"); return c && c.activeFocus })  // 8-35
+            keyClick(Qt.Key_Return)
+            compare(page.restoringEmu, null)
             AppState.emuSettings = {}
             keyClick(Qt.Key_Down)
             compare(page.option.key, "xenia.full_version")
