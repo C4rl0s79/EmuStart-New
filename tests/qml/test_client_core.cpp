@@ -566,6 +566,7 @@ TEST_CASE("8-36: wolny serwer nie zatrzymuje polecen, a stara sesja nie zmienia 
     });
     core.start(QString::fromStdWString(root.wstring()));
     REQUIRE(pump([&] { return phase == QStringLiteral("ready"); }));
+    REQUIRE(pump([&] { return !languages.isEmpty(); }));  // języki konta wczytane z serwera
     const auto waiting = [&] {
         auto db = infra::open_client_db(root / "data" / "client.sqlite").value();
         return db
