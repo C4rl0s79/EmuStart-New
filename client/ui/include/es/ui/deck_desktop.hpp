@@ -7,6 +7,7 @@
 #include <QRect>
 #include <QString>
 #include <QTimer>
+#include <QVariantList>
 #include <QtQmlIntegration/qqmlintegration.h>
 
 #include <memory>
@@ -26,6 +27,8 @@ class DeckDesktop : public QObject {
     Q_PROPERTY(QRect area MEMBER area_ NOTIFY areaChanged)
     Q_PROPERTY(QRect screen MEMBER screen_ NOTIFY areaChanged)
     Q_PROPERTY(QString screenKey MEMBER screen_key_ NOTIFY areaChanged)
+    // Nad oknami programów zamiast tuż nad pulpitem; nie wtedy, gdy coś zajmuje cały ekran.
+    Q_PROPERTY(bool topmost MEMBER topmost_ WRITE setTopmost NOTIFY topmostChanged)
 
 public:
     explicit DeckDesktop(QObject* parent = nullptr);
@@ -37,14 +40,18 @@ public:
 
     // Okno tuż nad pulpitem; od teraz pilnowane, gdy Explorer podniesie pulpit.
     Q_INVOKABLE void pin(QObject* window);
+    // Menu systemowe przy kursorze: {label, id, checked, main, items}; pusta nazwa = kreska. Wybór daje
+    // `chosen`.
+    Q_INVOKABLE void popup(const QVariantList& items);
+    void setTopmost(bool on);
     Q_INVOKABLE [[nodiscard]] bool hovered(QObject* window, int margin) const;
 
 signals:
     void areaChanged();
+    void topmostChanged();
     void openRequested();
-    void settingsRequested();
-    void offRequested();
-    void exitRequested();
+    void menuRequested();
+    void chosen(const QString& id);
 
 private:
     struct Tray;
@@ -55,6 +62,7 @@ private:
     QRect area_;
     QRect screen_;
     QString screen_key_;
+    bool topmost_ = false;
     QTimer timer_;
     std::unique_ptr<Tray> tray_;
 };

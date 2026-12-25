@@ -5,6 +5,33 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-15 — Deck: okno „Grupy…”, menu i wygląd zakładek
+
+Krok 4 przyjętej koncepcji Decka (8-14).
+
+1. Prawy przycisk na pasku, w panelu i na ikonie przy zegarze otwiera jedno wspólne menu.
+2. „Grupy…”: kolejność zakładek (przeciąganie albo Wyżej/Niżej), widoczność, własna nazwa, Wszystkie/Żadna. Zmiany działają
+   od razu. Nowa zakładka dochodzi na końcu; ustawienia zakładki bez zainstalowanych gier zostają na później.
+3. Wygląd osobno dla zakładki: kafel 2:3 albo kwadrat, liczba kafli w wierszu, okładka rozciągnięta, wypełniająca albo cała;
+   jednym poleceniem można go przenieść na wszystkie zakładki.
+4. Wspólne: podpisy, logo zamiast nazw, szybkość przewijania, krycie tła, zwijanie po zjechaniu myszą, „zawsze na wierzchu”
+   (z przerwą, gdy jakaś gra albo film zajmuje cały ekran). Dla ekranu: szerokość i wysokość paska oraz panelu.
+5. Logo, które na zakładce wyszłoby niższe niż 11 px, zastępuje nazwa.
+
+Zakres systemowy: jedno menu budowane z danych służy paskowi, panelowi i ikonie; zakładki kolekcji i platform mają te same
+ustawienia i ten sam zapis (`deck.layout`), więc serie z kroku 5 dostaną je bez dodatkowego kodu.
+
+Poprzednie wersje (PyLinksDeck: `deck_app.py` `_menu`, `groups_dialog.py`, `profiles.py`; Lumen: `deckWindow.ts` `menu`,
+`logoFit.ts`, `deck.ts` `syncGroups`):
+- grupy, kształt, kolumny, dopasowanie, „zastosuj do wszystkich”, przewijanie, podpisy, logotypy, wymiary, krycie,
+  chowanie, „zawsze na wierzchu”, „ustaw od nowa”: przeniesione z PyLinksDeck;
+- otwarcie i zamknięcie programu w tym samym menu, najmniejsze czytelne logo, dopisywanie nowych zakładek: przeniesione z Lumena;
+- przyciski OK/Anuluj w „Grupach”: pominięte, zmianę widać od razu na pasku i da się ją cofnąć;
+- grzbiet platformy: pominięty, osobny krok; katalog PyLinksWeb, czyszczenie miniatur, odświeżanie biblioteki: brak
+  odpowiednika, EmuStart robi to sam; start z Windows i animacje: krok 5.
+
+U innych użytkowników: bez zmian w ustawieniach Deck wygląda jak dotąd; wymiary są częścią ich ekranu, nie pikselami.
+
 ### Plan: 8-14 — Deck na pulpicie
 
 Koncepcja przyjęta przez użytkownika 2026-12-25: pasek zakładek na pulpicie z zainstalowanymi grami, zachowanie jak

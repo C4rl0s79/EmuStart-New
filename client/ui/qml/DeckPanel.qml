@@ -50,9 +50,15 @@ Window {
         y: (panel.shown - 1) * height
         opacity: panel.shown
         radius: 14
-        color: Qt.rgba(Theme.background.r, Theme.background.g, Theme.background.b, 0.93)
+        color: Qt.rgba(Theme.background.r, Theme.background.g, Theme.background.b, panel.host.cover)
         border.color: Qt.rgba(1, 1, 1, 0.13)
         clip: true
+
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.RightButton
+            onPressed: Qt.callLater(panel.host.menu)
+        }
 
         Item {
             id: header
@@ -79,7 +85,7 @@ Window {
                 id: hint
                 anchors.right: parent.right
                 height: parent.height
-                text: "Dwuklik uruchamia  ·  Ctrl + kółko zmienia wielkość"
+                text: "Dwuklik uruchamia  ·  Ctrl + kółko zmienia wielkość  ·  prawy przycisk: menu"
                 color: Theme.textMuted
                 font.family: Theme.bodyFont
                 font.pixelSize: 13
@@ -112,7 +118,7 @@ Window {
                 id: wheel
                 target: list
                 acceptedModifiers: Qt.NoModifier
-                stepPx: Math.max(48, 0.28 * list.height)
+                stepPx: Math.max(48, panel.host.scroll * list.height)
             }
             WheelHandler {
                 acceptedModifiers: Qt.ControlModifier
@@ -143,7 +149,7 @@ Window {
                             Rectangle {
                                 id: tile
                                 width: parent.width
-                                height: Math.round(width * 1.5)
+                                height: Math.round(width * (panel.host.square ? 1 : 1.5))
                                 color: cover.status === Image.Ready ? "transparent" : Theme.surface
                                 Image {
                                     id: cover
@@ -152,7 +158,8 @@ Window {
                                     sourceSize.width: Math.ceil(panel.sharpWidth)
                                     retainWhileLoading: true
                                     asynchronous: true
-                                    fillMode: Image.Stretch
+                                    fillMode: panel.host.fit === "cover" ? Image.PreserveAspectCrop
+                                              : panel.host.fit === "contain" ? Image.PreserveAspectFit : Image.Stretch
                                 }
                                 Text {
                                     visible: cover.status !== Image.Ready
@@ -184,6 +191,7 @@ Window {
                             }
                             Text {
                                 id: caption
+                                visible: panel.host.labels
                                 width: parent.width
                                 text: cell.game.title || ""
                                 color: Theme.text

@@ -52,13 +52,56 @@ std::vector<TopWindow> top_windows() {
     return out;
 }
 
-void place(QWindow& window) {
+// Gra, film albo prezentacja na całym ekranie: Deck na wierzchu by je zasłonił.
+bool full_screen_running() {
+    QUERY_USER_NOTIFICATION_STATE state{};
+    return SUCCEEDED(SHQueryUserNotificationState(&state)) &&
+           (state == QUNS_BUSY || state == QUNS_RUNNING_D3D_FULL_SCREEN || state == QUNS_PRESENTATION_MODE);
+}
+
+bool is_topmost(QWindow& window) {
+    return (GetWindowLongPtrW(reinterpret_cast<HWND>(window.winId()), GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+}
+
+HMENU build_menu(const QVariantList& items, QStringList& ids) {
+    const HMENU menu = CreatePopupMenu();
+    for (const QVariant& entry : items) {
+        const QVariantMap item = entry.toMap();
+        const QString label =
+            item.value(QStringLiteral("label")).toString().replace(QLatin1Char('&'), QStringLiteral("&&"));
+        const QVariantList inner = item.value(QStringLiteral("items")).toList();
+        const auto* text = reinterpret_cast<const wchar_t*>(label.utf16());
+        if (label.isEmpty()) {
+            AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        } else if (!inner.isEmpty()) {
+            AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(build_menu(inner, ids)), text);
+        } else {
+            ids.append(item.value(QStringLiteral("id")).toString());
+            const auto id = static_cast<UINT>(ids.size());  // od 1: 0 = nic nie wybrano
+            AppendMenuW(menu, item.value(QStringLiteral("checked")).toBool() ? MF_CHECKED : MF_STRING, id,
+                        text);
+            if (item.value(QStringLiteral("main")).toBool()) {
+                SetMenuDefaultItem(menu, id, FALSE);
+            }
+        }
+    }
+    return menu;
+}
+
+void place(QWindow& window, bool topmost) {
     const HWND own = reinterpret_cast<HWND>(window.winId());
     // Qt przy `WindowDoesNotAcceptFocus` nie ustawia stylu: okno trafiałoby do menu nad grą jako okno
     // programu.
     const LONG_PTR style = GetWindowLongPtrW(own, GWL_EXSTYLE);
     if ((style & WS_EX_NOACTIVATE) == 0) {
         SetWindowLongPtrW(own, GWL_EXSTYLE, style | WS_EX_NOACTIVATE);
+    }
+    constexpr UINT kOrderOnly = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+    if (topmost != is_topmost(window)) {
+        SetWindowPos(own, topmost ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, kOrderOnly);
+    }
+    if (topmost) {
+        return;
     }
     auto order = top_windows();
     for (;;) {
@@ -67,8 +110,7 @@ void place(QWindow& window) {
             return;
         }
         const HWND after = to.kind == DeckPlace::Kind::top ? HWND_TOP : reinterpret_cast<HWND>(to.after);
-        if (SetWindowPos(own, after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) != 0 ||
-            to.kind == DeckPlace::Kind::top) {
+        if (SetWindowPos(own, after, 0, 0, 0, 0, kOrderOnly) != 0 || to.kind == DeckPlace::Kind::top) {
             return;
         }
         // Pod okno programu z prawami administratora system nie wpuszcza: następne w górę.
@@ -129,39 +171,6 @@ struct DeckDesktop::Tray {
         std::ranges::copy(tip, data.szTip);
         Shell_NotifyIconW(NIM_ADD, &data);
     }
-    void menu() const {
-        enum : UINT { open = 1, settings, off, exit };
-        const HMENU m = CreatePopupMenu();
-        AppendMenuW(m, MF_STRING, open, L"Otwórz EmuStart");
-        AppendMenuW(m, MF_STRING, settings, L"Ustawienia");
-        AppendMenuW(m, MF_STRING, off, L"Wyłącz Deck");
-        AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(m, MF_STRING, exit, L"Zamknij EmuStart");
-        SetMenuDefaultItem(m, open, FALSE);
-        POINT at{};
-        GetCursorPos(&at);
-        SetForegroundWindow(window);  // inaczej menu nie zamyka się po kliknięciu obok
-        const BOOL chosen =
-            TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, at.x, at.y, 0, window, nullptr);
-        DestroyMenu(m);
-        // Kolejką: obsługa może usunąć ten obiekt, a jesteśmy w jego procedurze okna.
-        const auto later = [this](void (DeckDesktop::*signal)()) {
-            QMetaObject::invokeMethod(&deck, signal, Qt::QueuedConnection);
-        };
-        switch (chosen) {
-            case open:
-                return later(&DeckDesktop::openRequested);
-            case settings:
-                return later(&DeckDesktop::settingsRequested);
-            case off:
-                return later(&DeckDesktop::offRequested);
-            case exit:
-                return later(&DeckDesktop::exitRequested);
-            default:
-                return;
-        }
-    }
-
     static LRESULT CALLBACK proc(HWND w, UINT message, WPARAM wp, LPARAM lp) {
         if (message == WM_NCCREATE) {
             const auto* made =
@@ -176,7 +185,7 @@ struct DeckDesktop::Tray {
                 return 0;
             }
             if (message == kTrayEvent && LOWORD(lp) == WM_RBUTTONUP) {
-                tray->menu();
+                QMetaObject::invokeMethod(&tray->deck, &DeckDesktop::menuRequested, Qt::QueuedConnection);
                 return 0;
             }
             if (message == show_message()) {
@@ -233,10 +242,11 @@ void DeckDesktop::guard(bool all) {
     if (!on_windows()) {
         return;
     }
+    const bool top = topmost_ && !full_screen_running();
     const auto order = top_windows();
     for (const auto& w : pinned_) {
-        if (w->isVisible() && (all || under_desktop(order, w->winId()))) {
-            place(*w);
+        if (w->isVisible() && (all || top != is_topmost(*w) || under_desktop(order, w->winId()))) {
+            place(*w, top);
         }
     }
 }
@@ -252,7 +262,35 @@ void DeckDesktop::pin(QObject* window) {
         connect(w, &QWindow::visibleChanged, this, [this] { guard(true); }, Qt::QueuedConnection);
     }
     if (on_windows()) {
-        place(*w);
+        place(*w, topmost_ && !full_screen_running());
+    }
+}
+
+void DeckDesktop::setTopmost(bool on) {
+    if (on != topmost_) {
+        topmost_ = on;
+        emit topmostChanged();
+        guard(true);
+    }
+}
+
+void DeckDesktop::popup(const QVariantList& items) {
+    if (!tray_) {
+        return;
+    }
+    const QPointer<DeckDesktop> self(this);
+    QStringList ids;
+    const HMENU menu = build_menu(items, ids);
+    POINT at{};
+    GetCursorPos(&at);
+    SetForegroundWindow(tray_->window);  // inaczej menu nie zamyka się po kliknięciu obok
+    const BOOL picked =
+        TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, at.x, at.y, 0, tray_->window, nullptr);
+    DestroyMenu(menu);  // razem z podmenu
+    if (self && picked > 0 && picked <= ids.size()) {
+        // Kolejką: wybór może wyłączyć Deck, a z nim ten obiekt.
+        QMetaObject::invokeMethod(
+            this, [this, id = ids.at(picked - 1)] { emit chosen(id); }, Qt::QueuedConnection);
     }
 }
 

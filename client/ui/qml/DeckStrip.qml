@@ -17,8 +17,14 @@ Window {
     Rectangle {
         anchors.fill: parent
         radius: Math.min(14, height / 3)
-        color: Qt.rgba(Theme.background.r, Theme.background.g, Theme.background.b, 0.88)
+        color: Qt.rgba(Theme.background.r, Theme.background.g, Theme.background.b, strip.host.cover)
         border.color: Qt.rgba(1, 1, 1, 0.13)
+
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.RightButton
+            onPressed: Qt.callLater(strip.host.menu)
+        }
 
         HoverHandler {
             onHoveredChanged: {
@@ -79,7 +85,7 @@ Window {
                     sourceSize.height: Math.ceil(height * 2)
                     fillMode: Image.PreserveAspectFit
                     asynchronous: true
-                    visible: status === Image.Ready
+                    visible: strip.host.logos && status === Image.Ready && paintedHeight >= 11  // niższe jest nieczytelne
                 }
                 Text {
                     visible: !logo.visible
@@ -99,7 +105,12 @@ Window {
                     id: mouse
                     anchors.fill: parent
                     hoverEnabled: true
-                    onPressed: strip.host.press(tab.modelData.key)
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    onPressed: (event) => {
+                        if (event.button === Qt.LeftButton) { strip.host.press(tab.modelData.key); return }
+                        strip.host.select(tab.modelData.key)  // menu dotyczy zakładki pod kursorem
+                        Qt.callLater(strip.host.menu)
+                    }
                 }
             }
         }
@@ -118,6 +129,7 @@ Window {
                 height: parent.height
                 text: strip.busy ? "Uruchamiam: " + (strip.host.starting ? strip.host.starting.title : "")
                       : strip.host.note !== "" ? strip.host.note
+                      : strip.host.allTabs.length > 0 ? "Wszystkie zakładki są ukryte. Prawy przycisk → Grupy…"
                       : "Brak zainstalowanych gier. Zainstaluj grę w EmuStart, a pojawi się tutaj."
                 color: Theme.text
                 font.family: Theme.bodyFont
