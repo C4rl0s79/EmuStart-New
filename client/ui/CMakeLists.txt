@@ -38,6 +38,7 @@ qt_add_qml_module(es_ui
     qml/ButtonRow.qml
     qml/CoverTile.qml
     qml/Deck.qml
+    qml/DeckGroups.qml
     qml/DeckPanel.qml
     qml/DeckStrip.qml
     qml/DeviceApproval.qml

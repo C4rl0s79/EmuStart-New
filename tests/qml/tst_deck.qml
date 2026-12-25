@@ -198,6 +198,104 @@ TestCase {
         verify(deck.note.indexOf("Instalacja") > 0, deck.note)
     }
 
+    function test_groups_window() {
+        AppState.setInstalled(["gog:1", "gog:43", "gog:44", "gog:63", "gog:64", "gog:65"])
+        make()
+        compare(keys(), "sys:psx=3 sys:snes=2 src:gog=1")
+        deck.run("groups")
+        var win = window("deckGroupsWindow")
+        tryVerify(function () { return win.visible && findChild(win.contentItem, "deckGroup_2") !== null })
+        var list = findChild(win.contentItem, "deckGroupList")
+        compare(win.chosen, "sys:psx")
+        // przeciągnięcie pierwszej zakładki na koniec
+        mousePress(list, 200, 20)
+        mouseMove(list, 200, 60)
+        mouseMove(list, 200, 100)
+        mouseRelease(list, 200, 100)
+        compare(keys(), "sys:snes=2 src:gog=1 sys:psx=3")
+        compare(win.chosen, "sys:psx")
+        mouseClick(list, 20, 60)                  // ptaszek przy drugiej
+        compare(keys(), "sys:snes=2 sys:psx=3")
+        compare(deck.allTabs.length, 3)
+        list.forceActiveFocus()
+        win.requestActivate()
+        win.pick(0)
+        win.rename()
+        findChild(win.contentItem, "deckGroupName").text = "  Moje SNES "
+        if (Samples.shotDir() !== "") { wait(200); grabImage(win.contentItem).save(Samples.shotDir() + "/deck_grupy.png") }
+        win.finish(true)
+        compare(deck.tabs[0].label, "Moje SNES")
+        // zakładka bez gier wraca z nazwą i miejscem; nowa staje na końcu
+        AppState.setInstalled(["gog:63"])
+        compare(keys(), "sys:psx=1")
+        AppState.setInstalled(["gog:43", "gog:63"])
+        compare(keys(), "sys:snes=1 sys:psx=1")
+        compare(deck.tabs[0].label, "Moje SNES")
+        win.pick(0)
+        win.rename()
+        findChild(win.contentItem, "deckGroupName").text = ""
+        win.finish(true)
+        compare(deck.tabs[0].label, deck.tabs[0].name)
+        deck.eachTab({hidden: true})
+        compare(keys(), "")
+        tryVerify(function () { return findChild(window("deckStrip").contentItem, "deckStatusText").text.indexOf("ukryte") > 0 })
+        deck.run("reset")
+        compare(keys(), "sys:snes=1 sys:psx=1")
+    }
+
+    function find(items, label) {
+        for (var i = 0; i < items.length; ++i) {
+            if (items[i].label.indexOf(label) === 0) return items[i]
+            var inner = items[i].items ? find(items[i].items, label) : null
+            if (inner) return inner
+        }
+        return null
+    }
+    function checked(label) { return find(deck.menuItems(), label).checked }
+    function choose(label) { deck.run(find(deck.menuItems(), label).id) }
+
+    function test_menu() {
+        make()
+        var panel = window("deckPanel"), strip = window("deckStrip")
+        deck.show()
+        tryCompare(panel, "shown", 1)
+        verify(checked("Okładka 2:3") && checked("Rozciągnij") && !checked("Kwadrat"))
+        choose("Kwadrat")
+        verify(checked("Kwadrat") && checked("Wypełnij"))  // kwadrat domyślnie nie zniekształca okładek
+        compare(find(deck.menuItems(), "Kafli w wierszu").items.filter(function (i) { return i.checked }).length, 1)
+        deck.run("look cols 5")
+        compare(deck.columns, 5)
+        var tile = findChild(panel.contentItem, "deckGame_" + AppState.deck.get(0).gameId)
+        tryVerify(function () { return Math.abs(tile.width - panel.tileWidth) < 1 })
+        choose("Podpisy")
+        verify(!checked("Podpisy"))
+        tryVerify(function () { return Math.abs(tile.height - Math.round(tile.width)) <= 1 })
+        deck.step(1)
+        verify(!deck.square)                      // wygląd jest osobny dla zakładki
+        deck.step(-1)
+        choose("Zastosuj do wszystkich")
+        deck.step(1)
+        verify(deck.square)
+        compare(deck.columns, 5)
+        deck.run("screen barWidth 0.5")
+        deck.run("screen barHeight 72")
+        compare(strip.width, 500)
+        compare(strip.height, 72)
+        compare(panel.y, 80)
+        verify(panel.y + panel.height <= 792)
+        choose("Zwijaj po")
+        deck.hold = false
+        wait(900)
+        verify(deck.open)                         // bez zwijania po zjechaniu myszą
+        choose("Zawsze na wierzchu")
+        verify(deck.topmost)
+        choose("Tak, przywróć")
+        verify(!deck.topmost && !deck.square && deck.labels && deck.autoHide)
+        compare(strip.width, 500)                 // wymiary ekranu zostają
+        choose("Wyłącz Deck")
+        compare(AppState.settings.deck, "0")
+    }
+
     function test_main_window_hides() {
         var c = Qt.createComponent("EmuStart", "Main")
         win = c.createObject(null)

@@ -68,6 +68,7 @@ Window {
         }
     }
     Loader {
+        id: deckLoader
         objectName: "deck"
         active: root.deckOn && root.manageFullscreen
         sourceComponent: Deck {
@@ -252,6 +253,7 @@ Window {
             onClosed: root.settingsOpen = false
             onExitRequested: root.exitOpen = true
             onProgramRequested: root.updateOpen = true
+            onDeckGroupsRequested: if (deckLoader.item) deckLoader.item.openGroups()
         }
     }
     Component {

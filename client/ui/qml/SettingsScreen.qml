@@ -8,6 +8,7 @@ FocusScope {
     signal closed()
     signal exitRequested()
     signal programRequested()
+    signal deckGroupsRequested()
 
     readonly property real u: AppState.tv ? Theme.tvScale(width, height) : 1
     readonly property real size: AppState.tv ? Theme.tvText * u : 18
@@ -75,7 +76,9 @@ FocusScope {
         {key: "deck", label: "Deck", items: [
             choice("deck.enabled", "deck", "Deck na pulpicie", [["0", "Wyłączony"], ["1", "Włączony"]],
                    "Pasek u góry pulpitu z zainstalowanymi grami. Najedź na niego, a rozwinie się panel; dwuklik uruchamia grę. "
-                   + "Zamknięcie okna programu chowa je wtedy do ikony przy zegarze. W trybie telewizora Deck się nie pokazuje.")]},
+                   + "Zamknięcie okna programu chowa je wtedy do ikony przy zegarze. W trybie telewizora Deck się nie pokazuje.")]
+            .concat(AppState.settings.deck === "1" && !AppState.tv ? [{key: "deckGroups", label: "Grupy Decka", opens: true,
+                help: "Kolejność, widoczność i nazwy zakładek. Wygląd i wymiary są w menu pod prawym przyciskiem na pasku Decka."}] : [])},
         {key: "language", label: "Języki i wersje gier", items: [
             {key: "languages", label: "Moje języki", opens: true,
              value: languages.map(function (l) { return AppState.languageName(l) }).join(", "),
@@ -139,6 +142,7 @@ FocusScope {
         if (o.pad) { movePad(o, 0); return }
         if (o.values) cycle(o, 1)
         else if (o.key === "systems") choosingSystems = true
+        else if (o.key === "deckGroups") deckGroupsRequested()
         else if (o.key === "series") openSeries()
         else if (o.key === "kinds") choosingKinds = true
         else if (o.key === "languages") choosingLanguages = true
