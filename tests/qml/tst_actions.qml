@@ -209,9 +209,11 @@ Item {
             spy.signalName = "remove"; spy.clear()
             more(page, "uninstall")
             compare(spy.count, 0)
-            tryVerify(function () { return findChild(page, "dialogConfirm") !== null
-                                           && findChild(page, "dialogConfirm").activeFocus })
+            // 8-35: na start zaznaczone jest ANULUJ, więc sam Enter niczego nie usuwa.
+            tryVerify(function () { return findChild(page, "dialogCancel") !== null
+                                           && findChild(page, "dialogCancel").activeFocus })
             verify(findChild(page, "opt_game_game").text.indexOf("✓") === 0)
+            keyClick(Qt.Key_Left)
             keyClick(Qt.Key_Return)
             compare(spy.count, 1)
             compare(spy.signalArguments[0][0], true)
@@ -432,7 +434,8 @@ Item {
             verify(d.title.indexOf("Usunięcie extras") === 0)
             compare(findChild(d, "dialogConfirm").text, "USUŃ ZAZNACZONE")
             verify(findChild(d, "opt_game_game") === null)
-            spy.target = only; spy.clear()
+            spy.target = only; spy.clear(); tryVerify(function () { return findChild(d, "dialogCancel").activeFocus })
+            keyClick(Qt.Key_Left)
             keyClick(Qt.Key_Return)
             compare(spy.count, 1)
             compare(spy.signalArguments[0][0], false)
