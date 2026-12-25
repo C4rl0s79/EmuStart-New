@@ -46,8 +46,16 @@ std::filesystem::path save_path_of(std::string_view family, const std::filesyste
     if (family == "vita3k") {
         return emu_dir / "portable" / "fs" / "ux0" / "user";
     }
-    const bool redirected = family == "retroarch" || family == "duckstation" || family == "pcsx2";
+    const bool redirected = family == "retroarch" || family == "duckstation" || family == "pcsx2" ||
+                            family == "mgba" || family == "melonds" || family == "ares" || family == "snes9x";
     return redirected ? save_dir : emu_dir;
+}
+
+// Ścieżka z `/`: bez znaków ucieczki w TOML i w argumentach.
+std::string slashed(const std::filesystem::path& p) {
+    std::string out = common::utf8_of(p);
+    std::ranges::replace(out, '\\', '/');
+    return out;
 }
 
 // Główny plik BIOS-u PS2: wybrany przez gracza, jeśli jest w folderze, inaczej pierwszy `.bin`.
@@ -203,7 +211,22 @@ std::expected<EmuLaunchSpec, std::string> prepare_emu_launch(const EmuLaunchRequ
             spec.session[file].insert_range(values);
         }
     }
-    spec.args = expand_emu_args(default_emu_args_template(fam), target_rom);
+    // Bez tego zapis trafia obok gry, czyli przy grze z archiwum do folderu kasowanego po wyjściu.
+    const std::string own_saves = slashed(req.save_dir);
+    const std::string own_states = slashed(req.state_dir);
+    if (fam == "mgba") {
+        spec.args = {"-C", "savegamePath=" + own_saves, "-C", "savestatePath=" + own_states};
+    } else if (fam == "ares") {
+        spec.args = {"--setting", "Paths/Saves=" + own_saves + "/"};
+    } else if (fam == "melonds") {
+        spec.session[emu_dir / "melonDS.toml"] = {{"Instance0|SaveFilePath", "\"" + own_saves + "\""},
+                                                  {"Instance0|SavestatePath", "\"" + own_states + "\""}};
+    } else if (fam == "snes9x") {
+        spec.session[emu_dir / "snes9x.conf"] = {
+            {"Settings\\Win\\Files|Dir:SRAM", common::utf8_of(req.save_dir)},
+            {"Settings\\Win\\Files|Dir:Savestates", common::utf8_of(req.state_dir)}};
+    }
+    spec.args.append_range(expand_emu_args(default_emu_args_template(fam), target_rom));
     return spec;
 }
 

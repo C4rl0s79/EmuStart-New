@@ -2,6 +2,7 @@
 
 #include "db_write.hpp"
 
+#include "es/cli/app/save_swap.hpp"
 #include "es/common/path.hpp"
 #include "es/crypto/hash.hpp"
 #include "es/crypto/hex.hpp"
@@ -246,9 +247,18 @@ std::vector<SavePick> merge_states(const Files& base, const Files& mine, const F
     return out;
 }
 
+bool flush_file(const fs::path& file) {
+    return flushed(file);
+}
+
 bool copy_mtime(const fs::path& from, const fs::path& to) {
     const auto stamp = stamp_of(from);
     return stamp && set_mtime(to, stamp->mtime);
+}
+
+bool SaveSync::synced(const std::string& family) {
+    return supported(family) || has_shared_saves(family) || family == "mgba" || family == "melonds" ||
+           family == "ares" || family == "snes9x";
 }
 
 fs::path SaveSync::dir_of(const fs::path& root, const SaveGame& game) {
@@ -669,7 +679,7 @@ ClientResult<std::optional<SaveConflict>> SaveSync::sync_bundle(const Bundle& b,
 
 ClientResult<std::optional<SaveConflict>> SaveSync::sync(const fs::path& root, const SaveGame& game,
                                                          SaveChoice choice, const Stage& stage) {
-    if ((!supported(game.family) && game.key != kSettings) || !api::valid_save_game(game.key)) {
+    if ((!synced(game.family) && game.key != kSettings) || !api::valid_save_game(game.key)) {
         return std::nullopt;
     }
     if (session_->offline()) {
@@ -720,7 +730,7 @@ ClientResult<SaveCatchUp> SaveSync::catch_up(const fs::path& root, const std::st
         for (const std::string& family : folders(all)) {
             for (const std::string& core : folders(all / family)) {
                 for (const std::string& key : folders(all / family / common::path_of(core))) {
-                    if (supported(family) || key == kSettings) {
+                    if (synced(family) || key == kSettings) {
                         games.push_back({account, family, core, key, slot});
                     }
                 }

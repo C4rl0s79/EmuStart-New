@@ -2237,7 +2237,13 @@ void ClientCore::publishSaves(const QString& gameId, const QString& message) {
         return;
     }
     if (!app::SaveSync::supported(saves->game.family)) {
-        m[QStringLiteral("message")] = QStringLiteral("Zapisów tego emulatora program jeszcze nie pokazuje.");
+        m[QStringLiteral("message")] =
+            app::SaveSync::synced(saves->game.family)
+                ? QStringLiteral(
+                      "Zapisy tej gry są osobne dla każdego gracza i trafiają na serwer, ale program "
+                      "jeszcze nie pokazuje ich listy dla tego emulatora.")
+                : QStringLiteral(
+                      "Zapisy tego emulatora zostają tylko na tym komputerze i są wspólne dla graczy.");
         emit savesLoaded(m);
         return;
     }
