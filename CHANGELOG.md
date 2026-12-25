@@ -5,6 +5,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-35…8-39 — poprawki po audycie użyteczności i audycie współbieżności klienta
+
+Dwa audyty użytkownika z 2026-12-25: użyteczność dla osób nietechnicznych (UX-01…23) i współbieżność klienta (CORE-01…11). Każdy punkt jest sprawdzany w kodzie przed zmianą. CORE-01 i CORE-04 naprawił krok 8-33. Opcje na ekranie gry zostają tam, gdzie są (decyzja użytkownika), więc UX-11 nie wchodzi.
+
+- **8-35, właściwa gra i bezpieczne potwierdzenia** (CORE-05, 06, 07, 10; UX-10, 12, 13, 14, 16). Strona gry przyjmuje tylko dane swojej gry; spóźniona odpowiedź o innej grze jest pomijana. Nieudane wczytanie pokazuje błąd i „Spróbuj ponownie”. Odświeżenie danych nie zamyka otwartego okna wyboru. Pasek zadania podaje nazwę gry. Szybkie powtórne kliknięcie ulubionych liczy się od ostatniego wyboru, a drugie GRAJ albo ZAINSTALUJ nie tworzy drugiego zadania. Wykorzystanie gry z dysku, przywrócenie zapisów i ustawień oraz usuwanie wymagają potwierdzenia, a zaznaczony na start jest „Anuluj”. Przed pytaniem Windows o uprawnienia program mówi, po co ono jest.
+- **8-36, sieć poza wątkiem poleceń** (CORE-02, 03, 08, 09, 11). Kolekcje, ustawienia, grafiki, serie i ponowne łączenie czekają na serwer w osobnych wątkach z własnym połączeniem z bazą. Zmiana lokalna zapisuje się od razu, a wysyłka idzie obok. Wynik poprzedniej sesji nie zmienia nowej. Test ze sztucznie wolnym serwerem mierzy czas reakcji.
+- **8-37, biblioteka, ustawienia i błędy** (UX-06, 07, 08, 09, 18, 19, 20, 21). Pusta biblioteka podaje powód i jedno działanie. „Resetuj widok” przywraca wszystkie gry. Okładka pokazuje, czy gra jest gotowa. Folder gier ma pełną ścieżkę, wolne miejsce, powrót do domyślnego i błąd na miejscu. Ustawienie pokazuje opis przed zmianą. Z widoku TV można wrócić myszą. Ważne komunikaty mają historię i kopiowanie szczegółów.
+- **8-38, od strony serwera do pierwszej gry** (UX-01, 02, 03, 04, 05). Strona serwera prowadzi: pobierz, rozpakuj, uruchom, połącz. Połączenie pokazuje etapy i da się je anulować. Przed instalacją widać rozmiar pobierania, potrzebne miejsce i dysk.
+- **8-39, zapisy, Deck i dostępność** (UX-15, 17, 22, 23). Stan synchronizacji zapisów na karcie gry, prostsze nazwy, opis przycisków dla czytników ekranu, jasna informacja o działaniu w tle.
+
+Po tych krokach powstaje wydanie, z którego serwer i klient aktualizują się same. Krok 8-34 idzie po nim.
+
+Zakres systemowy: wszystkie ekrany klienta na pulpicie, w TV i w Decku oraz wszystkie polecenia `ClientCore`; GOG, Steam i emulatory. Wspólne komponenty (`OptionsDialog`, `ActionButton`, `MoreMenu`, `JobBar`) są zmieniane raz dla wszystkich widoków.
+
+Poprzednie wersje: `web/app.js`, `web/options.js` i `launcher.py` starego EmuStartu. Przeniesione: osobny wątek zadań (8-33), nazwa gry przy postępie, potwierdzenie przed usunięciem. Pominięte: cofanie w ciemno po kliknięciu poza okno, bo pad nie ma takiego gestu.
+
+U innych użytkowników: wolne łącze, mały dysk, brak pada i brak kont w serwisach grafik to zwykłe warunki, dla których te punkty powstały. Nic nie zależy od konkretnego komputera ani serwera.
+
 ### Plan: 8-34 — emulatory gotowe do gry bez ustawiania plików systemowych
 
 Zgłoszenie użytkownika 2026-12-25: gra z pierwszego Xboxa otwiera xemu z pustą listą plików systemowych. Program ma być dla osób, które nie wiedzą, czym jest BIOS.
