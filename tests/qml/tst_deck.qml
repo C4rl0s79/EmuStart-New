@@ -100,6 +100,11 @@ TestCase {
         compare(deck.key, "src:gog")
         deck.step(1)
         compare(deck.key, "sys:snes")
+        deck.show()
+        deck.openedAt = Date.now()
+        deck.press("sys:snes")  // kliknięcie zaraz po najechaniu: zostaje otwarty
+        verify(deck.open)
+        deck.openedAt = 0
         deck.press("sys:snes")  // otwarta zakładka: panel się zwija
         verify(deck.dismissed)
         tryCompare(panel, "visible", false)

@@ -60,10 +60,19 @@ void place(QWindow& window) {
     if ((style & WS_EX_NOACTIVATE) == 0) {
         SetWindowLongPtrW(own, GWL_EXSTYLE, style | WS_EX_NOACTIVATE);
     }
-    const DeckPlace to = deck_place(top_windows(), window.winId());
-    if (to.kind == DeckPlace::Kind::top || to.kind == DeckPlace::Kind::below) {
+    auto order = top_windows();
+    for (;;) {
+        const DeckPlace to = deck_place(order, window.winId());
+        if (to.kind != DeckPlace::Kind::top && to.kind != DeckPlace::Kind::below) {
+            return;
+        }
         const HWND after = to.kind == DeckPlace::Kind::top ? HWND_TOP : reinterpret_cast<HWND>(to.after);
-        SetWindowPos(own, after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        if (SetWindowPos(own, after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) != 0 ||
+            to.kind == DeckPlace::Kind::top) {
+            return;
+        }
+        // Pod okno programu z prawami administratora system nie wpuszcza: następne w górę.
+        std::erase_if(order, [&to](const TopWindow& w) { return w.id == to.after; });
     }
 }
 

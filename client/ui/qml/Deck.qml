@@ -14,6 +14,7 @@ Item {
     readonly property var tab: tabs.length > 0 ? tabs[current] : null
     readonly property string key: tab ? tab.key : ""
     property bool open: false
+    property real openedAt: 0
     property bool hold: false       // trwa przeciąganie krawędzi: panel się nie zwija
     property bool dismissed: false  // zwinięty kliknięciem: otworzy się po ponownym najechaniu
     property var starting: null     // gra uruchomiona z Decka, od kliknięcia do jej zamknięcia
@@ -67,11 +68,13 @@ Item {
         folding.away = 0
         if (open || tabs.length === 0 || panelRoom < 60) return
         open = true
+        openedAt = Date.now()
         panel.visible = true
         desktop.pin(panel)
     }
     function fold() { open = false }
-    function press(name) {  // kliknięcie zakładki: otwarta się zwija
+    function press(name) {  // kliknięcie zakładki: otwarta się zwija, ale nie ta, którą dopiero otworzyło najechanie
+        if (open && name === key && Date.now() - openedAt < 400) return
         if (open && name === key) { dismissed = true; fold(); return }
         select(name)
         show()
