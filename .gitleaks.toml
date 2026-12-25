@@ -2,7 +2,7 @@
 # Domyślne reguły gitleaks zostają w całości. Wyjątki: (1) jedna wartość — publiczny `client_secret` programu
 # GOG Galaxy (ten sam w każdej instalacji, nie sekret użytkownika; decyzja 2026-12-07, ADR 0001); (2) testy funkcji
 # redact, które celowo zawierają sztuczne sekrety („kanarki”, np. fałszywe bloki PEM PRIVATE KEY), żeby sprawdzić,
-# że redakcja je usuwa. Nowy plik testów redakcji musi pasować do wzorca niżej; każdy inny sekret dalej wywala CI.
+# że redakcja je usuwa; (3) wygenerowana lista tytułów gier, tylko reguła generic-api-key. Nowy plik testów redakcji musi pasować do wzorca niżej; każdy inny sekret dalej wywala CI.
 
 [extend]
 useDefault = true
@@ -14,3 +14,8 @@ regexes = ['''9d85c43b1482497dbbce61f6e4aa173a433796eeae2ca8c5f6129f2dc4de46d9''
 [[allowlists]]
 description = "Kanarki w testach redakcji sekretów (libs/common/tests/test_redact*.cpp)"
 paths = ['''^libs/common/tests/test_redact[A-Za-z0-9_]*\.cpp$''']
+
+[[allowlists]]
+description = "Klucze tytułów gier (8-20): po „hockey” i „jockey” reguła bierze następny tytuł za klucz API; inne reguły dalej działają"
+targetRules = ["generic-api-key"]
+paths = ['''^server/data/releases\.json$''']
