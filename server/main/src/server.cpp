@@ -26,6 +26,7 @@
 #include "es/srv/emu/emu_package.hpp"
 #include "es/srv/emu/emulator_admin.hpp"
 #include "es/srv/emu/launchbox.hpp"
+#include "es/srv/emu/release_groups.hpp"
 #include "es/srv/emu/release_verifier.hpp"
 #include "es/srv/emu/rom_indexer.hpp"
 #include "es/srv/emu/rom_package.hpp"
@@ -673,6 +674,11 @@ struct Server::Impl {
         // systemów.
         if (auto sys = emu::load_systems_file(exe_dir() / "data" / "systems.json")) {
             systems = std::move(*sys);
+            // Nowa lista tytułów działa od razu po aktualizacji serwera, bez czekania na skan (8-20).
+            if (auto tx = db.begin();
+                !tx || !emu::group_releases(db, library_store, systems) || !tx->commit()) {
+                std::cerr << "es-server: scalanie wydań gier nie powiodło się\n";
+            }
             if (auto emus = emu::load_emulators_dir(exe_dir() / "data", systems)) {
                 if (auto seeded = emu::seed_catalogs(db, systems, *emus); !seeded) {
                     std::cerr << "es-server: katalogi emulacji: " << seeded.error() << '\n';

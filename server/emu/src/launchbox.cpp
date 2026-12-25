@@ -7,7 +7,6 @@
 #include "es/crypto/hex.hpp"
 #include "es/srv/app/db_lock.hpp"
 #include "es/srv/domain/description.hpp"
-#include "es/srv/emu/release_groups.hpp"
 #include "es/srv/infra/game_store.hpp"
 #include "es/srv/infra/library_store.hpp"
 #include "es/srv/infra/settings_store.hpp"
@@ -535,10 +534,6 @@ std::expected<LaunchboxImport, std::string> import_launchbox(
             on_progress(to, library->ids.size());
         }
         app::DbLock::unlocked([] {});  // klienci między paczkami
-    }
-    auto tx = db.begin();
-    if (!tx || !group_releases(db, changes) || !tx->commit()) {
-        return db_fail();
     }
     return out;
 }

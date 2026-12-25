@@ -84,8 +84,11 @@ struct NameLocales {
 // Maska bitowa `es::api::RomVariantTag` wykryta z nawiasów `(...)` i `[...]` w nazwie ROM-u.
 // Podnieś przy każdej zmianie rozpoznawania folderów, nazw albo oznaczeń: serwer skanuje wtedy foldery od
 // nowa.
-inline constexpr int kRomRulesRev = 3;
+inline constexpr int kRomRulesRev = 4;
 
+// Tańsze wznowienie („Budget”, „Greatest Hits”, „PlayStation the Best”): ta sama gra, ale nie pierwotne
+// wydanie.
+[[nodiscard]] bool is_reissue(std::string_view name);
 [[nodiscard]] std::uint32_t detect_variant_tags(std::string_view name);
 
 // Plik BIOS-u konsoli oznaczony w nazwie („[BIOS] …”): nie jest grą i nie trafia do biblioteki.

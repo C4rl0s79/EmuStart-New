@@ -5,6 +5,28 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-20 — wydania jednej gry scala własna lista tytułów
+
+Życzenie użytkownika 2026-12-25: ta sama gra pod różnymi tytułami to jeden tytuł z wyborem wersji, bez LaunchBox i bez szukania plików
+przez użytkownika. Pliki na dysku zostają; zmienia się tylko lista gier i domyślna wersja.
+
+Poprzednie wersje (EmustartNXT, przeczytane `library.py` z `HIDE_GROUPS`, `arcade.py`, `launchbox.py`): ukrywanie rodzajów i klony z
+automatów już przeniesione; listy tytułów regionalnych brak odpowiednika.
+
+Zmiany:
+
+- `tools/gen_releases.py` tworzy `server/data/releases.json` z danych No-Intro (kartridże), Wikidanych i jednorazowo z list Retool
+  (płyty). Licencje pozwalają na rozpowszechnianie; opis i licencja Retool leżą obok pliku. Lista jest częścią serwera.
+- Serwer scala wydania po tej liście, przy starcie i po każdym skanie. LaunchBox daje już tylko opisy.
+- Beta, prototyp, demo i hack nie łączą dwóch gier. Pod tytułem zwykłej gry są jej wersją, nigdy domyślną, gdy jest zwykłe wydanie.
+- Przy tym samym regionie i języku pierwotne wydanie jest przed tańszym wznowieniem.
+- Dema i programy z oznaczeniem w tytule, bez nawiasu, są rozpoznawane.
+- Prototypy są domyślnie ukryte, jak bety i dema. Kto zapisał własny wybór, ma go dalej.
+
+Czego nie zmienia: automatów, GOG, plików, zapisów i ręcznie wybranych wersji.
+Zakres systemowy: wszystkie systemy konsol i komputerów z listy oraz każde miejsce, które wybiera domyślną wersję.
+U innych użytkowników: działa od razu po aktualizacji serwera, bez pobierania i ustawień.
+
 ### Plan: 8-18 — opisy i łączenie wydań od razu po aktualizacji serwera
 
 Po aktualizacji serwera 2026-12-25 łączenie wydań tej samej gry (8-11) nie zadziałało: robi je import LaunchBox, a ten

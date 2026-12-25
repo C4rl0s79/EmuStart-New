@@ -280,36 +280,32 @@ TEST_CASE("LaunchBox: prawdziwa baza", "[.real]") {
     }
 }
 
-TEST_CASE("8-11: wydania jednej gry pod roznymi tytulami", "[fast][server][emu]") {
+TEST_CASE("8-20: wydania jednej gry pod roznymi tytulami", "[fast][server][emu]") {
     LaunchboxFixture f;
-    f.write_xml(R"(<LaunchBox>
-  <Game><Name>Sand</Name><DatabaseID>20</DatabaseID><Platform>Super Nintendo Entertainment System</Platform></Game>
-  <Game><Name>Quest</Name><DatabaseID>21</DatabaseID><Platform>Super Nintendo Entertainment System</Platform></Game>
-  <GameAlternateName><AlternateName>Sand II</AlternateName><DatabaseID>20</DatabaseID></GameAlternateName>
-  <GameAlternateName><AlternateName>Wueste</AlternateName><DatabaseID>20</DatabaseID></GameAlternateName>
-  <GameAlternateName><AlternateName>Quest 2</AlternateName><DatabaseID>21</DatabaseID></GameAlternateName>
-</LaunchBox>)");
     f.game(11, "snes", "Sand II");
     f.game(12, "snes", "Sand");
-    f.game(13, "snes", "Wueste");
+    f.game(13, "snes", "Wueste, The");
     f.game(14, "snes", "Quest");
-    f.game(15, "snes", "Quest 2");
+    f.game(15, "nes", "Sand II");  // ta sama nazwa na innym systemie to inna gra
     REQUIRE(f.db.execute("INSERT INTO rom_variants(id, game_id, system_id, name, regions_json) VALUES "
                          "(1, 11, 'snes', 'Sand II (Europe)', '[\"Europe\"]'), "
                          "(2, 12, 'snes', 'Sand (USA)', '[\"USA\"]'), "
-                         "(3, 13, 'snes', 'Wueste (Germany)', '[\"Germany\"]'), "
+                         "(3, 13, 'snes', 'Wueste, The (Germany)', '[\"Germany\"]'), "
                          "(4, 14, 'snes', 'Quest (USA)', '[\"USA\"]'), "
-                         "(5, 15, 'snes', 'Quest 2 (USA)', '[\"USA\"]')")
+                         "(5, 15, 'nes', 'Sand II (USA)', '[\"USA\"]')")
                 .has_value());
-    f.import();
     const auto mains = [&f] {
         return f.one(
             "SELECT group_concat(id || '>' || main_id, ' ') FROM (SELECT id, main_id FROM games "
             "WHERE main_id IS NOT NULL ORDER BY id)");
     };
-    // Inny numer w innym kraju to ta sama gra; dwa numery w jednym kraju to dwie części.
-    CHECK(mains() == "11>12 13>12");
+    SystemsCatalog list;
+    REQUIRE(load_releases_json(
+                R"({"systems": {"snes": [["sand", "sandii", "wueste"], ["quest", "quest2"]]}})", list)
+                .has_value());
     infra::LibraryStore library(f.db);
+    REQUIRE(group_releases(f.db, library, list));
+    CHECK(mains() == "11>12 13>12");  // na liście stoi tytuł z USA
     const auto listed = library.snapshot(0, 100);
     REQUIRE(listed.has_value());
     CHECK(std::ranges::none_of(*listed, [](const auto& g) { return g.id == 11 || g.id == 13; }));
@@ -318,29 +314,34 @@ TEST_CASE("8-11: wydania jednej gry pod roznymi tytulami", "[fast][server][emu]"
     CHECK(std::ranges::none_of(*changes, [](const auto& c) { return c.id == 11 && c.game; }));
 
     const auto rev = library.server_rev().value();
-    f.import();
+    REQUIRE(group_releases(f.db, library, list));
     CHECK(library.server_rev().value() == rev);  // bez zmian nic nie idzie do klientów
 
-    // Poprawione dane rozdzielają gry same.
-    REQUIRE(f.db.execute("UPDATE games SET launchbox_id = NULL WHERE id = 13").has_value());
-    REQUIRE(group_releases(f.db, library));
+    // Poprawiona lista rozdziela gry sama.
+    SystemsCatalog fixed;
+    REQUIRE(load_releases_json(R"({"systems": {"snes": [["sand", "sandii"]]}})", fixed).has_value());
+    REQUIRE(group_releases(f.db, library, fixed));
     CHECK(mains() == "11>12");
     REQUIRE(f.db.execute("UPDATE games SET deleted = 1 WHERE id = 12").has_value());
-    REQUIRE(group_releases(f.db, library));
+    REQUIRE(group_releases(f.db, library, fixed));
     CHECK(mains().empty());
 
-    // Setki gier pod jednym numerem to uszkodzone dane: nic się nie łączy.
-    REQUIRE(f.db.execute("WITH RECURSIVE n(i) AS (SELECT 100 UNION ALL SELECT i + 1 FROM n WHERE i < 164) "
-                         "INSERT INTO games(id, source, system_id, title, sort_title, rev, updated_at, "
-                         "launchbox_id) SELECT i, 'emu', 'snes', 'Gra', 'gra', 1, 1, 77 FROM n")
-                .has_value());
-    REQUIRE(
-        f.db.execute("INSERT INTO rom_variants(id, game_id, system_id, name) SELECT id, id, 'snes', 'Gra' "
-                     "FROM games WHERE launchbox_id = 77")
-            .has_value());
-    REQUIRE(group_releases(f.db, library));
-    CHECK(mains().empty());
-    REQUIRE(f.db.execute("UPDATE games SET deleted = 1 WHERE id = 164").has_value());
-    REQUIRE(group_releases(f.db, library));
-    CHECK(f.one("SELECT count(*) FROM games WHERE main_id = 100") == "63");
+    CHECK_FALSE(load_releases_json(R"({"systems": {"snes": [["sand", 1]]}})", fixed).has_value());
+    CHECK_FALSE(load_releases_json("[]", fixed).has_value());
+}
+
+// Klucze w pliku liczy skrypt; muszą być takie jak na serwerze, inaczej lista po cichu nic nie łączy.
+TEST_CASE("8-20: lista z repozytorium pasuje do kluczy serwera", "[fast][server][emu]") {
+    const auto s = load_systems_file(fs::path(ES_SERVER_DATA_DIR) / "systems.json").value();
+    const auto same = [&s](const char* system, const char* a, const char* b) {
+        const auto& t = s.releases.at(system);
+        return t.contains(launchbox_key(a)) && t.at(launchbox_key(a)) == t.at(launchbox_key(b));
+    };
+    CHECK(same("gba", "Mega Man Zero 2", "Rockman Zero 2"));
+    CHECK(same("ps3", "Golden Compass, The", "Lyra no Bouken - Ougon no Rashinban"));
+    CHECK(same("snes", "Final Fantasy II", "Final Fantasy IV"));
+    CHECK_FALSE(same("snes", "Final Fantasy II", "Final Fantasy III"));
+    for (const auto& [system, titles] : s.releases) {
+        CHECK(s.find(system) != nullptr);
+    }
 }
